@@ -186,3 +186,19 @@ server/*.json
 server/.fabric/
 tools/guard/guard
 tools/probe/build/
+
+# Per-instance runtime state
+client/*/data/
+client/*/downloads/
+client/*/servers.dat*
+client/*/config/fabric/
+client/*/config/*fingerprint.json
+client/*/config/lithium.properties
+client/*/config/sodium-mixins.properties
+client/*/config/BBEConfig.json
+client/*/config/c2me.toml
+client/*/config/transition.json
+client/*/config/trender.json
+client/*/config/zfastnoise.mixin.properties
+client/sodium-min/config/sodium-options.json
+client/vulkan-min/config/vulkanmod_settings.json

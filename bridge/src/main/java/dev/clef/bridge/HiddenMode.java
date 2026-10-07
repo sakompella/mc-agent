@@ -49,6 +49,7 @@ public final class HiddenMode {
             org.lwjgl.glfw.GLFW.glfwInitHint(org.lwjgl.glfw.GLFW.GLFW_COCOA_MENUBAR, org.lwjgl.glfw.GLFW.GLFW_FALSE);
             if (MAC) {
                 MacActivation.requireAccessoryPolicy();
+                MacActivation.beginRenderActivity();
             }
             System.err.println("[clef-bridge] hidden mode: pre-init safety set");
         } catch (Throwable t) {
@@ -104,6 +105,10 @@ public final class HiddenMode {
         Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
         Files.writeString(tmp, report + "\n", StandardCharsets.UTF_8);
         Files.move(tmp, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    public static void endRenderActivity() {
+        if (ENABLED && MAC) MacActivation.endRenderActivity();
     }
 
     /** Native tinyfd dialogs would open a visible window; in hidden mode they go to stderr instead. */

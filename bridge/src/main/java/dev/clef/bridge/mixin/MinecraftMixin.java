@@ -10,10 +10,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import dev.clef.bridge.HiddenMode;
 @Mixin(Minecraft.class)
 public class MinecraftMixin {
+ private long clef$displayStart;
  @Inject(require=1, method="runTick", at=@At("HEAD"))
  private void clef$frameStart(boolean render, CallbackInfo ci) { ClefBridge.frameStart(); }
  @Inject(require=1, method="runTick", at=@At(value="INVOKE", target="Lcom/mojang/blaze3d/platform/Window;updateDisplay(Lcom/mojang/blaze3d/TracyFrameCapture;)V"))
- private void clef$capture(boolean render, CallbackInfo ci) { if(render) ClefBridge.capture(); }
+ private void clef$capture(boolean render, CallbackInfo ci) { if(render) ClefBridge.capture(); clef$displayStart = System.nanoTime(); }
+ @Inject(require=1, method="runTick", at=@At(value="INVOKE", target="Lcom/mojang/blaze3d/platform/Window;updateDisplay(Lcom/mojang/blaze3d/TracyFrameCapture;)V", shift=At.Shift.AFTER))
+ private void clef$displayTime(boolean render, CallbackInfo ci) { ClefBridge.displayMs = (System.nanoTime() - clef$displayStart) / 1e6; }
  @Inject(require=1, method="tick", at=@At("HEAD"))
  private void clef$input(CallbackInfo ci) { ClefBridge.tick(); }
  @Inject(require=1, method="close", at=@At("HEAD"))

@@ -32,11 +32,13 @@ public final class ClefBridge implements ClientModInitializer {
  static volatile Frame newest;
  static volatile Map<String,Object> health = Map.of("ok", false);
  static volatile double captureSubmitMs;
+ public static volatile double displayMs;
  static final java.util.concurrent.atomic.AtomicLong captureCalls = new java.util.concurrent.atomic.AtomicLong(), captureNanos = new java.util.concurrent.atomic.AtomicLong(), captureMaxNanos = new java.util.concurrent.atomic.AtomicLong();
  static Config config;
  static HttpServer server;
  static ExecutorService http;
  static long lastCapture, frameId;
+ static final boolean VULKAN = FabricLoader.getInstance().isModLoaded("vulkanmod");
  static String rendererDescription;
  static String rendererInfo() {
   if (rendererDescription != null) return rendererDescription;
@@ -45,9 +47,12 @@ public final class ClefBridge implements ClientModInitializer {
   if (FabricLoader.getInstance().isModLoaded("vulkanmod")) {
    try {
     Object device = Class.forName("net.vulkanmod.vulkan.device.DeviceManager").getField("device").get(null);
-    description += " / " + device.getClass().getMethod("driverInfo").invoke(device);
+    description += " / driver " + device.getClass().getField("driverVersion").get(device);
+    Object provider = Class.forName("org.lwjgl.vulkan.VK").getMethod("getFunctionProvider").invoke(null);
+    if (provider instanceof org.lwjgl.system.SharedLibrary library) description += " / " + library.getName();
    } catch (ReflectiveOperationException e) { LOG.debug("Vulkan driver detail unavailable",e); }
   }
+  LOG.info("Renderer: {}", description);
   return rendererDescription = description;
  }
  record Frame(long id, long capturedAt, double readbackMs, BufferedImage image) {}
@@ -79,15 +84,21 @@ public final class ClefBridge implements ClientModInitializer {
  public static void capture() {
   if (server == null) return;
   Minecraft mc = Minecraft.getInstance();
+  if (!VULKAN) {
+   try { GlFrameCapture.poll(); }
+   catch (Exception e) { BUSY.set(false); LOG.warn("PBO readback failed", e); }
+  }
   try {
    health = Map.of("ok",true,"minecraft_version","1.21.11","renderer", rendererInfo(),
-    "window_width",mc.getWindow().getWidth(),"window_height",mc.getWindow().getHeight(),"fps",mc.getFps());
+    "window_width",mc.getWindow().getWidth(),"window_height",mc.getWindow().getHeight(),"fps",mc.getFps(),"throttle_reason",mc.getFramerateLimitTracker().getThrottleReason().toString(),
+    "fps_limit",mc.getFramerateLimitTracker().getFramerateLimit(),"display_ms",displayMs);
   } catch (Exception e) { /* Renderer startup may not be complete. */ }
   long now = System.nanoTime();
   if (now - lastCapture < config.capture_interval_ms * 1000000L || !BUSY.compareAndSet(false,true)) return;
   lastCapture = now; long capturedAt = System.currentTimeMillis(); long id = ++frameId;
   try {
-   Screenshot.takeScreenshot(mc.getMainRenderTarget(), image -> {
+   if (!VULKAN) GlFrameCapture.submit(id, capturedAt);
+   else Screenshot.takeScreenshot(mc.getMainRenderTarget(), image -> {
     double readback = (System.nanoTime() - now) / 1e6;
     try { CONVERT.execute(() -> convert(image, id, capturedAt, readback)); }
     catch (RejectedExecutionException e) { image.close(); BUSY.set(false); }
@@ -138,6 +149,8 @@ public final class ClefBridge implements ClientModInitializer {
   for(String a:HELD) down(a, Minecraft.getInstance().screen == null);
  }
  public static void close() {
+  HiddenMode.endRenderActivity();
+  if (!VULKAN) GlFrameCapture.close();
   if(server != null) { server.stop(0); server=null; }
   if(http != null) http.shutdownNow(); CONVERT.shutdownNow();
  }

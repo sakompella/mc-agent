@@ -14,10 +14,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * In hidden mode the GLFW window is created invisible and nothing may show, focus, resize to
- * fullscreen, re-icon or re-cursor it. The GL context and main render target still work, so frames
- * render and can be read back. Every injection is require = 1: a wrong target fails at load.
+ * fullscreen, re-icon or re-cursor it. The main render target still works, so frames render and
+ * can be read back. Every injection is require = 1: a wrong target fails at load.
+ *
+ * <p>Shared by the OpenGL and VulkanMod renderers. VulkanMod @Overwrites setMode, toggleFullScreen,
+ * updateVsync, updateDisplay, onResize and onFramebufferResize, and redirects every glfwWindowHint
+ * call in the constructor. Priority 1100 makes Mixin apply this class after VulkanMod's (default
+ * 1000), so the HEAD injections see the overwritten bodies. Renderer-specific vsync handling lives
+ * in {@link WindowGlSwapIntervalMixin} and {@link WindowVulkanVsyncMixin}.
  */
-@Mixin(Window.class)
+@Mixin(value = Window.class, priority = 1100)
 public abstract class WindowMixin {
  private static final String CREATE_WINDOW = "Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J";
 
@@ -76,12 +82,6 @@ public abstract class WindowMixin {
  @Inject(method = "updateRawMouseInput", at = @At("HEAD"), cancellable = true, require = 1)
  private void clef$noRawMouse(boolean enabled, CallbackInfo ci) {
   if (HiddenMode.enabled()) ci.cancel();
- }
-
- // vsync waits on a display the hidden window is not on; always swap without waiting.
- @ModifyArg(method = "updateVsync", at = @At(value = "INVOKE", target = "Lorg/lwjgl/glfw/GLFW;glfwSwapInterval(I)V"), index = 0, require = 1)
- private int clef$noVsync(int interval) {
-  return HiddenMode.enabled() ? 0 : interval;
  }
 
  // Vanilla shows a native dialog before throwing WindowInitFailed; log to stderr instead.

@@ -1,13 +1,20 @@
 {
   "required": true,
   "package": "dev.clef.bridge.mixin",
+  "plugin": "dev.clef.bridge.ClefMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "client": [
     "MinecraftMixin",
+    "FramerateLimitMixin",
+    "FrameLimiterSleepMixin",
     "GlxMixin",
     "InputConstantsMixin",
     "GameNarratorMixin",
     "WindowMixin",
+    "WindowGlSwapIntervalMixin",
+    "WindowVulkanVsyncMixin",
+    "WindowSizingMixin",
+    "VulkanGlfwInitMixin",
     "KeyMappingAccessor"
   ],
   "injectors": {

@@ -12,8 +12,51 @@ import org.lwjgl.system.macosx.ObjCRuntime;
 final class MacActivation {
     /** NSApplicationActivationPolicyAccessory. */
     static final long POLICY_ACCESSORY = 1L;
+    private static final long USER_INITIATED_ALLOWING_IDLE_SYSTEM_SLEEP = 0x00EFFFFFL;
+    private static final long LATENCY_CRITICAL = 0xFF00000000L;
 
     private MacActivation() {}
+
+    private static long activity;
+    private static long processInfo;
+
+    static void beginRenderActivity() {
+        if (activity != 0) return;
+        processInfo = JNI.invokePPP(ObjCRuntime.objc_getClass("NSProcessInfo"), selector("processInfo"), msgSend());
+        try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            long reason = JNI.invokePPPP(ObjCRuntime.objc_getClass("NSString"), selector("stringWithUTF8String:"),
+                org.lwjgl.system.MemoryUtil.memAddress(stack.UTF8("User requested hidden Minecraft frames")), msgSend());
+            // NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical. Without
+            // LatencyCritical, AppKit coalesces timers for this hidden app and the frame limiter's
+            // glfwWaitEventsTimeout wakes only every ~100 ms (10 FPS). No display-sleep assertion.
+            activity = JNI.invokePPJPP(processInfo, selector("beginActivityWithOptions:reason:"),
+                USER_INITIATED_ALLOWING_IDLE_SYSTEM_SLEEP | LATENCY_CRITICAL, reason, msgSend());
+        }
+        if (activity == 0) throw new IllegalStateException("beginActivity returned nil");
+        JNI.invokePPP(activity, selector("retain"), msgSend());
+        raiseCallingThreadQos();
+    }
+
+    /** QOS_CLASS_USER_INTERACTIVE. */
+    private static final int QOS_USER_INTERACTIVE = 0x21;
+
+    /**
+     * A hidden Accessory app's threads get large timer leeway, so short sleeps in the render loop
+     * oversleep. Must be called on the render (main) thread. Logged, not fatal: it affects speed only.
+     */
+    private static void raiseCallingThreadQos() {
+        long fn = org.lwjgl.system.macosx.DynamicLinkLoader.dlsym(
+            org.lwjgl.system.macosx.DynamicLinkLoader.RTLD_DEFAULT, "pthread_set_qos_class_self_np");
+        int rc = fn == 0 ? -1 : JNI.invokeI(QOS_USER_INTERACTIVE, 0, fn);
+        System.err.println("[clef-bridge] render thread QoS user-interactive rc=" + rc);
+    }
+
+    static void endRenderActivity() {
+        if (activity == 0) return;
+        JNI.invokePPPV(processInfo, selector("endActivity:"), activity, msgSend());
+        JNI.invokePPV(activity, selector("release"), msgSend());
+        activity = 0;
+    }
 
     record WindowState(long policy, boolean appActive, boolean nsWindowVisible, boolean keyWindow) {
         boolean safe() {

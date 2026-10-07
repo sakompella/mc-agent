@@ -98,9 +98,10 @@ final class BridgeHttp {
    var headers=x.getResponseHeaders();
    headers.set("Content-Type","image/"+format); headers.set("Cache-Control","no-store");
    headers.set("X-Frame-Width",Integer.toString(width)); headers.set("X-Frame-Height",Integer.toString(height));
-   headers.set("X-Frame-Width",Integer.toString(width)); headers.set("X-Frame-Height",Integer.toString(height));
+   headers.set("X-Source-Width",Integer.toString(f.image().getWidth())); headers.set("X-Source-Height",Integer.toString(f.image().getHeight()));
    headers.set("X-Frame-Id",Long.toString(f.id())); headers.set("X-Captured-At-Ms",Long.toString(f.capturedAt()));
    headers.set("X-Age-Ms",Long.toString(Math.max(0,System.currentTimeMillis()-f.capturedAt())));
+   headers.set("X-Readback-Timing",ClefBridge.VULKAN ? "submit-to-callback" : "render-thread-cpu");
    headers.set("X-Readback-Ms",Double.toString(f.readbackMs())); headers.set("X-Encode-Ms",Double.toString((System.nanoTime()-start)/1e6));
    byte[] body=bytes.toByteArray(); x.sendResponseHeaders(200,body.length); x.getResponseBody().write(body);
   } finally { ENCODERS.release(); }
