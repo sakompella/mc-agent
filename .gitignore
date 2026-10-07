@@ -184,3 +184,5 @@ __pycache__/
 server/.variant
 server/*.json
 server/.fabric/
+tools/guard/guard
+tools/probe/build/

@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Launch a client instance in clef-bridge hidden mode, wrapped by tools/guard/guard.
+
+Usage: run_hidden_client.py INSTANCE {title,world} [--deadline-ms N] [--handshake-ms M]
+
+  title: no quick-play; the game stops at the title screen.
+  world: quick-play into the server from client/make_launch_cmd.py (127.0.0.1:25565).
+
+The mod jar in client/INSTANCE/mods must be byte-identical to bridge/build/libs. The guard kills the
+whole process group if the game is frontmost, shows any on-screen window, or never writes the
+handshake. Prints the guard's JSON summary; logs go to logs/hidden-client/.
+"""
+import argparse
+import hashlib
+import os
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "client"))
+import make_launch_cmd  # noqa: E402
+
+BRIDGE_JAR = ROOT / "bridge/build/libs/clef-bridge-0.1.0.jar"
+GUARD = ROOT / "tools/guard/guard"
+HIDDEN_JVM = ["-Djava.awt.headless=true", "-Dapple.awt.UIElement=true", "-Dclef.hidden=true"]
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def hidden_command(instance: Path, stage: str, handshake: Path) -> list[str]:
+    cmd = make_launch_cmd.build(str(instance))
+    if "-XstartOnFirstThread" not in cmd:
+        raise SystemExit("launch command lacks -XstartOnFirstThread")
+    cmd = [cmd[0], *HIDDEN_JVM, f"-Dclef.handshake={handshake}", *cmd[1:]]
+    for flag, size in (("--width", "320"), ("--height", "240")):
+        cmd[cmd.index(flag) + 1] = size
+    if stage == "title":
+        i = cmd.index("--quickPlayMultiplayer")
+        del cmd[i : i + 2]
+    if "--fullscreen" in cmd:
+        raise SystemExit("launch command asks for fullscreen")
+    return cmd
+
+
+def main() -> int:
+    p = argparse.ArgumentParser()
+    p.add_argument("instance")
+    p.add_argument("stage", choices=["title", "world"])
+    p.add_argument("--deadline-ms", type=int)
+    p.add_argument("--handshake-ms", type=int, default=15000)
+    args = p.parse_args()
+
+    instance = ROOT / "client" / args.instance
+    mods = list((instance / "mods").glob("clef-bridge*.jar"))
+    if len(mods) != 1 or sha256(mods[0]) != sha256(BRIDGE_JAR):
+        raise SystemExit(f"{instance}/mods must hold exactly one clef-bridge jar equal to {BRIDGE_JAR}")
+    deadline = args.deadline_ms or {"title": 25000, "world": 40000}[args.stage]
+
+    out = ROOT / "logs/hidden-client"
+    out.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    handshake = out / f"handshake-{args.stage}-{stamp}"
+    guard = [str(GUARD), "--deadline-ms", str(deadline), "--handshake-file", str(handshake),
+             "--handshake-ms", str(args.handshake_ms), "--log", str(out / f"guard-{args.stage}-{stamp}.jsonl"), "--"]
+    os.chdir(instance)
+    os.execv(str(GUARD), guard + hidden_command(instance, args.stage, handshake))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

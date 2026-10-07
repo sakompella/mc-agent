@@ -11,7 +11,7 @@ Build with `./gradlew --project-cache-dir "$HOME/.cache/clef-bridge-gradle" buil
 The first launch writes `config/clef-bridge.json`:
 
 ```json
-{"bind":"127.0.0.1","port":8766,"token":"","capture_interval_ms":50,"hidden_window":false}
+{"bind":"127.0.0.1","port":8766,"token":"","capture_interval_ms":50}
 ```
 
 Non-loopback bind requires a nonempty token. With any configured token, all endpoints require `Authorization: Bearer <token>`, including health. HTTP is unencrypted. Use a private network or tunnel; do not expose this port to the public Internet. Configuration errors disable the bridge and log a reason; they do not stop the game. Interval must be 10..60000 ms. Restart after changing config.
@@ -60,6 +60,14 @@ Runtime measurements and renderer results are recorded below after verification.
 
 ## Hidden window
 
-Set `hidden_window:true` to create the GLFW window with GLFW_VISIBLE=false. It stays windowed and fullscreen toggles are blocked. The context and main render target still exist. Capture reads that target, not the desktop. On macOS the bridge sets GLFW_COCOA_MENUBAR=false before initialization and calls NSApplication.setActivationPolicy with Accessory policy before window creation through LWJGL's ObjC runtime. The ObjC code is isolated behind a macOS check and failures are logged, not fatal. This is implemented but unverified on macOS. GLFW may activate the application earlier during Cocoa initialization. No claim of zero startup activation is made without native testing.
+Hidden mode is switched on only by the JVM property `-Dclef.hidden=true`; the config cannot turn it on or off, so a bad config or a failed HTTP server never makes the window visible. Run with `-XstartOnFirstThread -Djava.awt.headless=true -Dapple.awt.UIElement=true -Dclef.hidden=true`, and optionally `-Dclef.handshake=PATH`. In hidden mode:
+
+- Right before `glfwInit` (in `GLX._initGlfw`), the bridge sets `GLFW_COCOA_MENUBAR=false` and the NSApplication Accessory activation policy, and checks the policy took. Any failure halts the JVM with status 86.
+- Right before `glfwCreateWindow`, it sets `VISIBLE`, `FOCUSED`, `FOCUS_ON_SHOW`, `AUTO_ICONIFY` and `COCOA_RETINA_FRAMEBUFFER` to false and forces monitor 0.
+- After the window exists and before any frame, it checks GLFW visible/focused, NSWindow `isVisible`/`isKeyWindow`, the policy, and `NSApp isActive`. Any failure halts with status 87. On success it writes the handshake file.
+- It cancels `setMode`, `toggleFullScreen`, `updateFullscreen`, `changeFullscreenVideoMode`, `setIcon`, `selectCursor`, raw mouse input and `InputConstants.grabOrReleaseMouse` (no OS cursor warp or capture), forces swap interval 0, and sends every `tinyfd_messageBox` dialog to stderr.
+- `Minecraft.isWindowActive()` returns true (virtual focus), so the game does not pause or throttle for lost focus.
+
+Use `tools/guard/guard` around every hidden launch; see `tools/run_hidden_client.py`. Mixin targets are checked in `MIXIN_TARGETS.md`.
 
 Loom's local project cache is a `.gradle` symlink to the VM's `~/.cache/clef-bridge-loom`. Do not copy this symlink to a different machine. `runClient` has an explicit absolute working directory of `~/clef-bridge-run`. Loom's runDir setting alone treats absolute paths as relative; the task override prevents runtime files from being written under the mounted source folder.

@@ -1,53 +1,79 @@
 package dev.clef.bridge;
 
-import java.util.Locale;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.lwjgl.system.JNI;
+import org.lwjgl.system.macosx.DynamicLinkLoader;
+import org.lwjgl.system.macosx.ObjCRuntime;
 
 /**
- * macOS only: makes the process an "accessory" app (no Dock icon, no menu bar, never frontmost)
- * so a hidden bridge window does not steal activation. Does nothing on other systems.
- *
- * <p>Call on the main thread after glfwInit and before glfwCreateWindow. Failures are logged and
- * ignored. The LWJGL ObjC classes live in {@link Native} so Linux and Windows never load them.
+ * macOS only, via the Objective-C runtime: makes the process an Accessory app (no Dock icon, no
+ * menu bar) and reads back window and app state. Every method throws on failure; callers decide
+ * to halt. Only {@link HiddenMode} calls this, and only on macOS.
  */
-public final class MacActivation {
-    private static final Logger LOG = LoggerFactory.getLogger("clef-bridge");
+final class MacActivation {
     /** NSApplicationActivationPolicyAccessory. */
-    private static final long POLICY_ACCESSORY = 1L;
-    private static boolean done;
+    static final long POLICY_ACCESSORY = 1L;
 
     private MacActivation() {}
 
-    public static synchronized void suppressActivation() {
-        if (done || !System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac")) {
-            return;
-        }
-        done = true;
-        try {
-            if (!Native.setAccessoryPolicy()) {
-                LOG.warn("NSApp rejected setActivationPolicy:Accessory");
-            }
-        } catch (Throwable t) {
-            LOG.warn("Could not suppress macOS activation: {}", t.toString());
+    record WindowState(long policy, boolean appActive, boolean nsWindowVisible, boolean keyWindow) {
+        boolean safe() {
+            return policy == POLICY_ACCESSORY && !appActive && !nsWindowVisible && !keyWindow;
         }
     }
 
-    private static final class Native {
-        static boolean setAccessoryPolicy() {
-            long msgSend = org.lwjgl.system.macosx.ObjCRuntime.getLibrary().getFunctionAddress("objc_msgSend");
-            long nsApplication = org.lwjgl.system.macosx.ObjCRuntime.objc_getClass("NSApplication");
-            long sharedApplication = org.lwjgl.system.macosx.ObjCRuntime.sel_getUid("sharedApplication");
-            long setPolicy = org.lwjgl.system.macosx.ObjCRuntime.sel_getUid("setActivationPolicy:");
-            if (msgSend == 0 || nsApplication == 0 || sharedApplication == 0 || setPolicy == 0) {
-                throw new IllegalStateException("ObjC runtime symbol missing");
-            }
-            long app = org.lwjgl.system.JNI.invokePPP(nsApplication, sharedApplication, msgSend);
-            if (app == 0) {
-                throw new IllegalStateException("NSApplication.sharedApplication returned nil");
-            }
-            // BOOL return is one byte; mask because the int return may carry garbage upper bits.
-            return (org.lwjgl.system.JNI.invokePPJI(app, setPolicy, POLICY_ACCESSORY, msgSend) & 0xFF) != 0;
+    /** Sets the Accessory policy (idempotent) and confirms NSApp reports it. */
+    static void requireAccessoryPolicy() {
+        long app = sharedApplication();
+        if (policy(app) != POLICY_ACCESSORY) {
+            boolean accepted = bool(JNI.invokePPJI(app, selector("setActivationPolicy:"), POLICY_ACCESSORY, msgSend()));
+            if (!accepted) throw new IllegalStateException("setActivationPolicy:Accessory returned NO");
         }
+        long now = policy(app);
+        if (now != POLICY_ACCESSORY) throw new IllegalStateException("activationPolicy is " + now + " after set");
+    }
+
+    static WindowState windowState(long glfwWindow) {
+        long nsWindow = org.lwjgl.glfw.GLFWNativeCocoa.glfwGetCocoaWindow(glfwWindow);
+        if (nsWindow == 0L) throw new IllegalStateException("glfwGetCocoaWindow returned nil");
+        long app = sharedApplication();
+        return new WindowState(
+            policy(app),
+            bool(JNI.invokePPP(app, selector("isActive"), msgSend())),
+            bool(JNI.invokePPP(nsWindow, selector("isVisible"), msgSend())),
+            bool(JNI.invokePPP(nsWindow, selector("isKeyWindow"), msgSend())));
+    }
+
+    private static long sharedApplication() {
+        // objc_getClass returns 0 until AppKit is loaded; GLFW links it, but do not rely on that.
+        if (DynamicLinkLoader.dlopen("/System/Library/Frameworks/AppKit.framework/AppKit",
+                DynamicLinkLoader.RTLD_LAZY | DynamicLinkLoader.RTLD_GLOBAL) == 0L) {
+            throw new IllegalStateException("dlopen AppKit failed");
+        }
+        long cls = ObjCRuntime.objc_getClass("NSApplication");
+        if (cls == 0L) throw new IllegalStateException("NSApplication class not found");
+        long app = JNI.invokePPP(cls, selector("sharedApplication"), msgSend());
+        if (app == 0L) throw new IllegalStateException("NSApplication.sharedApplication returned nil");
+        return app;
+    }
+
+    private static long policy(long app) {
+        return JNI.invokePPP(app, selector("activationPolicy"), msgSend());
+    }
+
+    private static long selector(String name) {
+        long sel = ObjCRuntime.sel_getUid(name);
+        if (sel == 0L) throw new IllegalStateException("selector missing: " + name);
+        return sel;
+    }
+
+    private static long msgSend() {
+        long fn = ObjCRuntime.getLibrary().getFunctionAddress("objc_msgSend");
+        if (fn == 0L) throw new IllegalStateException("objc_msgSend missing");
+        return fn;
+    }
+
+    /** ObjC BOOL is one byte; the upper bits of the return register are undefined. */
+    private static boolean bool(long raw) {
+        return (raw & 0xFF) != 0;
     }
 }

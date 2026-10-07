@@ -1,53 +1,92 @@
 package dev.clef.bridge.mixin;
 
 import com.mojang.blaze3d.platform.Window;
-import dev.clef.bridge.ClefBridge;
-import dev.clef.bridge.MacActivation;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.cursor.CursorType;
+import dev.clef.bridge.HiddenMode;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Keeps the GLFW window hidden when {@link ClefBridge#hiddenWindow()} is true. The GL context and
- * main render target are unaffected, so frames still render and can be read back.
+ * In hidden mode the GLFW window is created invisible and nothing may show, focus, resize to
+ * fullscreen, re-icon or re-cursor it. The GL context and main render target still work, so frames
+ * render and can be read back. Every injection is require = 1: a wrong target fails at load.
  */
 @Mixin(Window.class)
 public abstract class WindowMixin {
  private static final String CREATE_WINDOW = "Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J";
 
- @Shadow private boolean fullscreen;
- @Shadow private boolean actuallyFullscreen;
+ @Shadow @Final private long handle;
 
- @Inject(method = "<init>", at = @At(value = "INVOKE", target = CREATE_WINDOW))
- private void clef$hideWindow(CallbackInfo ci) {
-  if (!ClefBridge.hiddenWindow()) return;
-  MacActivation.suppressActivation();
-  GLFW.glfwWindowHint(GLFW.GLFW_VISIBLE, GLFW.GLFW_FALSE);
+ @Inject(method = "<init>", at = @At(value = "INVOKE", target = CREATE_WINDOW), require = 1)
+ private void clef$hiddenHints(CallbackInfo ci) {
+  HiddenMode.beforeCreateWindow();
  }
 
  // glfwCreateWindow(width, height, title, monitor, share): index 3 is the fullscreen monitor.
- @ModifyArg(method = "<init>", at = @At(value = "INVOKE", target = CREATE_WINDOW), index = 3)
+ @ModifyArg(method = "<init>", at = @At(value = "INVOKE", target = CREATE_WINDOW), index = 3, require = 1)
  private long clef$noFullscreenMonitor(long monitor) {
-  return ClefBridge.hiddenWindow() ? 0L : monitor;
+  return HiddenMode.enabled() ? 0L : monitor;
  }
 
- // setMode() always ends in glfwSetWindowMonitor, which can map the window on X11 even with a null
- // monitor. The constructor has already set x, y, width, height and the windowed* fields before it
- // calls setMode(), so skipping it keeps the requested size.
- @Inject(method = "setMode", at = @At("HEAD"), cancellable = true)
+ @Inject(method = "<init>", at = @At("TAIL"), require = 1)
+ private void clef$checkInvariants(CallbackInfo ci) {
+  HiddenMode.afterCreateWindow(handle);
+ }
+
+ // setMode() always ends in glfwSetWindowMonitor. The constructor has already set position, size
+ // and the windowed* fields, and setWindowed() stores its size before calling setMode(), so the
+ // virtual size survives while the real window stays untouched.
+ @Inject(method = "setMode", at = @At("HEAD"), cancellable = true, require = 1)
  private void clef$skipSetMode(CallbackInfo ci) {
-  if (!ClefBridge.hiddenWindow()) return;
-  fullscreen = false;
-  actuallyFullscreen = false;
-  ci.cancel();
+  if (HiddenMode.enabled()) ci.cancel();
  }
 
- @Inject(method = "toggleFullScreen", at = @At("HEAD"), cancellable = true)
+ @Inject(method = "toggleFullScreen", at = @At("HEAD"), cancellable = true, require = 1)
  private void clef$noToggleFullscreen(CallbackInfo ci) {
-  if (ClefBridge.hiddenWindow()) ci.cancel();
+  if (HiddenMode.enabled()) ci.cancel();
+ }
+
+ @Inject(method = "updateFullscreen", at = @At("HEAD"), cancellable = true, require = 1)
+ private void clef$noUpdateFullscreen(CallbackInfo ci) {
+  if (HiddenMode.enabled()) ci.cancel();
+ }
+
+ @Inject(method = "changeFullscreenVideoMode", at = @At("HEAD"), cancellable = true, require = 1)
+ private void clef$noFullscreenVideoMode(CallbackInfo ci) {
+  if (HiddenMode.enabled()) ci.cancel();
+ }
+
+ // On macOS this calls NSApplication.setApplicationIconImage.
+ @Inject(method = "setIcon", at = @At("HEAD"), cancellable = true, require = 1)
+ private void clef$noIcon(CallbackInfo ci) {
+  if (HiddenMode.enabled()) ci.cancel();
+ }
+
+ @Inject(method = "selectCursor", at = @At("HEAD"), cancellable = true, require = 1)
+ private void clef$noCursorChange(CursorType cursor, CallbackInfo ci) {
+  if (HiddenMode.enabled()) ci.cancel();
+ }
+
+ @Inject(method = "updateRawMouseInput", at = @At("HEAD"), cancellable = true, require = 1)
+ private void clef$noRawMouse(boolean enabled, CallbackInfo ci) {
+  if (HiddenMode.enabled()) ci.cancel();
+ }
+
+ // vsync waits on a display the hidden window is not on; always swap without waiting.
+ @ModifyArg(method = "updateVsync", at = @At(value = "INVOKE", target = "Lorg/lwjgl/glfw/GLFW;glfwSwapInterval(I)V"), index = 0, require = 1)
+ private int clef$noVsync(int interval) {
+  return HiddenMode.enabled() ? 0 : interval;
+ }
+
+ // Vanilla shows a native dialog before throwing WindowInitFailed; log to stderr instead.
+ @Redirect(method = "bootCrash", at = @At(value = "INVOKE", target = HiddenMode.TINYFD_MESSAGE_BOX), require = 1)
+ private static boolean clef$noBootCrashDialog(CharSequence title, CharSequence message, CharSequence dialogType, CharSequence iconType, boolean defaultButton) {
+  return HiddenMode.messageBox(title, message, dialogType, iconType, defaultButton);
  }
 }

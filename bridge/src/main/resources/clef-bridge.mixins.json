@@ -4,6 +4,9 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "MinecraftMixin",
+    "GlxMixin",
+    "InputConstantsMixin",
+    "GameNarratorMixin",
     "WindowMixin",
     "KeyMappingAccessor"
   ],

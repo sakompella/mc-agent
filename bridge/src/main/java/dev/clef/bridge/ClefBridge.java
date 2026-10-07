@@ -52,9 +52,8 @@ public final class ClefBridge implements ClientModInitializer {
  }
  record Frame(long id, long capturedAt, double readbackMs, BufferedImage image) {}
  static final class Config {
-  String bind = "127.0.0.1"; int port = 8766; String token = ""; long capture_interval_ms = 50; boolean hidden_window = false;
+  String bind = "127.0.0.1"; int port = 8766; String token = ""; long capture_interval_ms = 50;
  }
- public static boolean hiddenWindow() { return config != null && config.hidden_window; }
  static Thread daemon(Runnable r, String name) { Thread t = new Thread(r,name); t.setDaemon(true); return t; }
  @Override public void onInitializeClient() {
   System.setProperty("java.awt.headless", "true");
@@ -67,9 +66,6 @@ public final class ClefBridge implements ClientModInitializer {
    else { config = new Config(); Files.createDirectories(path.getParent()); Files.writeString(path, JSON.toJson(config)); }
    if (config == null || config.bind == null || config.port < 1 || config.port > 65535 || config.capture_interval_ms < 10 || config.capture_interval_ms > 60000)
     throw new IllegalArgumentException("Invalid bridge config");
-   if (hiddenWindow() && System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac")) {
-    org.lwjgl.glfw.GLFW.glfwInitHint(org.lwjgl.glfw.GLFW.GLFW_COCOA_MENUBAR, org.lwjgl.glfw.GLFW.GLFW_FALSE);
-   }
    InetAddress bind = InetAddress.getByName(config.bind);
    if (!bind.isLoopbackAddress() && (config.token == null || config.token.isBlank()))
     throw new IllegalArgumentException("Non-loopback bind requires token");

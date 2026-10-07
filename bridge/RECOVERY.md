@@ -40,7 +40,7 @@ with file I/O remapped to a staging dir and shell/network calls stubbed.
 ## API (default http://127.0.0.1:8766)
 
 Config file `config/clef-bridge.json` (created with defaults on first start):
-`bind` ("127.0.0.1"), `port` (8766), `token` (""), `capture_interval_ms` (50, range 10..60000), `hidden_window` (false).
+`bind` ("127.0.0.1"), `port` (8766), `token` (""), `capture_interval_ms` (50, range 10..60000). (`hidden_window` was removed; hidden mode is `-Dclef.hidden=true`, see README.)
 - A non-loopback `bind` needs a non-empty `token`. Otherwise the bridge disables itself (logs an error).
 - With a token set, send `Authorization: Bearer <token>`. Missing or wrong -> 401.
 - With no token on loopback, the `Host` header must be localhost/127.0.0.1/[::1] with the port (DNS rebinding guard).
@@ -59,7 +59,7 @@ Endpoints:
   `capture_submit_*` and `capture_calls`. `POST /stats/reset`.
 - Never returns coordinates, entities, blocks, inventory or server data.
 
-## Hidden window mode (`hidden_window: true`)
+## Hidden window mode (historical; now `-Dclef.hidden=true`, see README)
 
 What the transcripts show:
 1. `WindowMixin` sets `GLFW_VISIBLE=false` before `glfwCreateWindow`, passes monitor 0 (no fullscreen), blocks `toggleFullScreen`.
