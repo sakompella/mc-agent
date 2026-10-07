@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Create the three client instances (mods, config, options.txt). Never launches anything.
+
+Downloads each mod into client/_mods_cache, checks its sha512, then copies it into
+client/<instance>/mods. The pack configs come from the Simply Optimized & Up to Date
+1.21.11 mrpack in _research/tmp (skipped if the file is missing).
+"""
+import hashlib, json, shutil, urllib.request, zipfile
+from pathlib import Path
+
+CLIENT = Path(__file__).resolve().parent
+ROOT = CLIENT.parent
+CACHE = CLIENT / "_mods_cache"
+BRIDGE_JAR = ROOT / "bridge/build/libs/clef-bridge-0.1.0.jar"
+MRPACK = ROOT / "_research/tmp/simply-optimized-up-to-date-1.21.11.mrpack"
+
+MODS = json.loads((CLIENT / "mods.json").read_text())
+INSTANCES = {
+    "sodium-min": (8766, ["sodium", "lithium"]),
+    "vulkan-min": (8767, ["vulkan", "lithium"]),
+    "sodium-full": (8768, [
+        "sodium", "lithium", "fabric-api", "cloth", "ferrite", "if", "ec", "mc", "sl",
+        "krypton", "c2me", "modernfix", "badopt", "zfn", "bbe",
+    ]),
+}
+# pack configs that match a mod in sodium-full (c2me.toml skipped: pack targets c2me 0.3.7, we use 0.4.0-alpha)
+PACK_CONFIGS = [
+    "badoptimizations.txt", "entityculling.json", "ferritecore.mixin.properties",
+    "immediatelyfast.json", "lithium.properties", "modernfix-mixins.properties",
+    "moreculling.toml", "sodium-options.json",
+]
+OPTIONS = (CLIENT / "options.template.txt").read_text()
+
+
+def fetch(mod: dict) -> Path:
+    path = CACHE / mod["file"]
+    if not path.exists():
+        CACHE.mkdir(exist_ok=True)
+        req = urllib.request.Request(mod["url"], headers={"User-Agent": "clef-minecraft/0.1"})
+        path.write_bytes(urllib.request.urlopen(req).read())
+    actual = hashlib.sha512(path.read_bytes()).hexdigest()
+    if actual != mod["sha512"]:
+        raise SystemExit(f"sha512 mismatch for {mod['file']}")
+    return path
+
+
+def build(name: str, port: int, mod_keys: list[str]) -> None:
+    inst = CLIENT / name
+    mods_dir, cfg = inst / "mods", inst / "config"
+    shutil.rmtree(mods_dir, ignore_errors=True)
+    mods_dir.mkdir(parents=True)
+    cfg.mkdir(exist_ok=True)
+    for key in mod_keys:
+        shutil.copy(fetch(MODS[key]), mods_dir)
+    shutil.copy(BRIDGE_JAR, mods_dir)
+    (inst / "options.txt").write_text(OPTIONS)
+    (cfg / "clef-bridge.json").write_text(json.dumps({"port": port, "hidden_window": True}, indent=2) + "\n")
+    if name == "sodium-full" and MRPACK.exists():
+        with zipfile.ZipFile(MRPACK) as z:
+            for conf in PACK_CONFIGS:
+                (cfg / conf).write_bytes(z.read(f"overrides/config/{conf}"))
+
+
+if __name__ == "__main__":
+    for name, (port, keys) in INSTANCES.items():
+        build(name, port, keys)
+        print("built", name)
