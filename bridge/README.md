@@ -1,0 +1,65 @@
+# Clef Bridge
+
+Client-only Fabric mod for Minecraft Java 1.21.11. Java 21, Fabric Loader 0.19.5, Loom 1.14.10, official Mojang mappings. No Fabric API dependency.
+
+## Install
+
+Build with `./gradlew --project-cache-dir "$HOME/.cache/clef-bridge-gradle" build`. Gradle downloads dependencies to `~/.gradle`. The dev game directory is `~/clef-bridge-run`, not the mounted source folder. Copy `build/libs/clef-bridge-0.1.0.jar` into the `mods` folder of a Prism instance with Minecraft 1.21.11 and Fabric Loader 0.19.5. Run vanilla, Sodium, or VulkanMod separately. Do not combine Sodium and VulkanMod.
+
+## Config
+
+The first launch writes `config/clef-bridge.json`:
+
+```json
+{"bind":"127.0.0.1","port":8766,"token":"","capture_interval_ms":50,"hidden_window":false}
+```
+
+Non-loopback bind requires a nonempty token. With any configured token, all endpoints require `Authorization: Bearer <token>`, including health. HTTP is unencrypted. Use a private network or tunnel; do not expose this port to the public Internet. Configuration errors disable the bridge and log a reason; they do not stop the game. Interval must be 10..60000 ms. Restart after changing config.
+
+The API never returns coordinates, entities, blocks, inventory contents, or server state. It only returns rendered pixels, renderer information, timing, and status messages. Screenshots can naturally show anything visible in the game, including menus or chat.
+
+## API
+
+- `GET /health`: `ok`, `minecraft_version`, `renderer`, `window_width`, `window_height`, `fps`. The renderer string uses the game's GPU-device renderer, vendor, and version methods.
+- `GET /frame?format=jpeg&width=640&height=360&quality=85`: newest available image. PNG also supported. Width 1..1920, height 1..1080, JPEG quality 1..100. Explicit width/height stretches to that shape. Headers `X-Frame-Id`, `X-Captured-At-Ms`, `X-Age-Ms`, `X-Readback-Ms`, `X-Encode-Ms`. No frame queue. 503 before the first frame; 429 if both encoder slots are busy. Responses are not cached.
+- `POST /input`: validates the whole request before queueing it. Returns 202 on admission, 400 for invalid JSON/names/types, 429 if the bounded input queue is full. Applies at the next client tick.
+- `GET /stats`: frame interval statistics since reset. `POST /stats/reset` clears them.
+
+```json
+{"hold":["forward"],"release":[],"tap":["jump"],"release_all":false,"look":{"yaw_deg":30.0,"pitch_deg":-10.0}}
+```
+
+Names: `forward`, `back`, `left`, `right`, `jump`, `sneak`, `sprint`, `attack`, `use`, `inventory`, `drop`, `hotbar_1` through `hotbar_9`, `close_screen`. Names are case-sensitive. Missing fields mean no action. Unknown fields, duplicate fields, nulls, and non-finite look values are rejected. Look values are degree deltas, not absolute angles. Positive yaw turns right; positive pitch looks down. Player.turn uses vanilla interpolation and pitch clamping. No movement or view state is returned.
+
+A hold keeps the key down until released. Tap increments the mapping's click count and presses it for one client tick; it then goes up unless also held. `close_screen` calls the current screen's onClose behavior and never opens a pause menu. `release_all` releases bridge-held actions, not unrelated physical keyboard input. Request order is release_all, release, hold, tap, look. Physical input may conflict with injected input. No disconnect watchdog is implemented: release held keys explicitly.
+
+## Capture and timing
+
+A mixin captures after drawing and before Window.updateDisplay. It calls Screenshot.takeScreenshot(RenderTarget, Consumer<NativeImage>). Vanilla forwards to the async readback overload. VulkanMod overrides that overload, using its Vulkan texture-to-buffer readback. Image conversion, downscale, and encoding run off the render thread. Only one readback/conversion is in flight. Slow capture skips intervals rather than queueing frames. Render-thread screenshot submission and the renderer's own readback callback still have costs; moving encoding off-thread cannot remove those.
+
+`X-Captured-At-Ms` is the epoch time at screenshot submission, not encode completion. `X-Readback-Ms` is submission-to-callback latency, including waiting across frames. `X-Age-Ms` is measured when the response is prepared. `X-Encode-Ms` includes scale and compression, not HTTP transmission. `capture_submit_ms` in stats is the latest render-thread screenshot-call duration, not a GPU time.
+
+Stats use monotonic intervals between render-loop starts, including frame cap, tick, GPU wait, and scheduling delay. `frames` counts completed intervals, so the first frame after reset establishes a baseline. `wall_seconds` sums those intervals. Mean FPS is intervals divided by that wall time. Percentiles use nearest rank. **1% low FPS** is 1000 divided by the mean milliseconds of the slowest ceil(N*0.01) intervals. After one million samples, percentiles and 1% low use a deterministic uniform reservoir sample; totals and max remain exact, and `dropped_samples` reports the difference. Reset between benchmark segments.
+
+## Background operation
+
+Set these in the instance's `options.txt` while the game is stopped:
+
+```text
+pauseOnLostFocus:false
+inactivityFpsLimit:"minimized"
+```
+
+The minimized setting disables the AFK/unfocused reduction, but a truly minimized window can still be limited by vanilla, the renderer, or the window system. Keep the window non-minimized and attached to the isolated GUI session. Occlusion or session disconnect behavior on macOS must be tested there. The bridge does not pretend the window is focused and does not bypass macOS scheduling. Avoid Dynamic FPS and other background-throttling mods during tests. For benchmarks, also set `enableVsync:false` and choose a fixed `maxFps`, window size, and render/simulation distance.
+
+## Verification
+
+`./gradlew --project-cache-dir "$HOME/.cache/clef-bridge-gradle" test` checks strict input parsing and statistics. `PYTHONPATH=.. python3 tests/verify_bridge.py --output examples` performs live pixel/input/timing checks using the stdlib client at `../minecraft_control/bridge.py`. Hash changes alone are not proof of movement. Inspect captured frames to check the visual result.
+
+Runtime measurements and renderer results are recorded below after verification. Linux software-renderer timings are not estimates of Apple M4 performance.
+
+## Hidden window
+
+Set `hidden_window:true` to create the GLFW window with GLFW_VISIBLE=false. It stays windowed and fullscreen toggles are blocked. The context and main render target still exist. Capture reads that target, not the desktop. On macOS the bridge sets GLFW_COCOA_MENUBAR=false before initialization and calls NSApplication.setActivationPolicy with Accessory policy before window creation through LWJGL's ObjC runtime. The ObjC code is isolated behind a macOS check and failures are logged, not fatal. This is implemented but unverified on macOS. GLFW may activate the application earlier during Cocoa initialization. No claim of zero startup activation is made without native testing.
+
+Loom's local project cache is a `.gradle` symlink to the VM's `~/.cache/clef-bridge-loom`. Do not copy this symlink to a different machine. `runClient` has an explicit absolute working directory of `~/clef-bridge-run`. Loom's runDir setting alone treats absolute paths as relative; the task override prevents runtime files from being written under the mounted source folder.

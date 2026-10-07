@@ -147,3 +147,27 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# Local-only material: full histories, raw results, site config, run notes
+.private/
+
+# clef-minecraft
+_*.md
+_research/
+server/world*/
+server/libraries/
+server/versions/
+server/logs/
+client/
+logs/
+*.jar
+.gradle/
+build/
+server/.rcon-password
+server/server.properties
+server/mods/
+server/run.pid
+server/.fabric/
+bench/results/*.tmp
+_work/
+__pycache__/

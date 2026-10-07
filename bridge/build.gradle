@@ -1,0 +1,17 @@
+plugins { id 'fabric-loom' version '1.14.10'; id 'maven-publish' }
+version = '0.1.0'
+group = 'dev.clef'
+base { archivesName = 'clef-bridge' }
+repositories { mavenCentral() }
+dependencies {
+ minecraft 'com.mojang:minecraft:1.21.11'
+ mappings loom.officialMojangMappings()
+ modImplementation 'net.fabricmc:fabric-loader:0.19.5'
+ testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+ testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+ if (project.hasProperty('rendererJar')) modRuntimeOnly files(project.property('rendererJar'))
+}
+loom { runs { client { runDir = System.getProperty('user.home') + '/clef-bridge-run'; vmArg '-Djava.awt.headless=true'; if (project.hasProperty('nativeDir')) vmArg '-Dorg.lwjgl.librarypath=' + project.property('nativeDir'); if (project.hasProperty('testServer')) { programArgs '--quickPlayMultiplayer', 'localhost:25575', '--width', '1280', '--height', '720' } } } }
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) }; withSourcesJar() }
+tasks.withType(JavaCompile).configureEach { options.release = 21 }
+test { useJUnitPlatform() }
