@@ -149,6 +149,7 @@ public final class ClefBridge implements ClientModInitializer {
   for(String a:HELD) down(a, Minecraft.getInstance().screen == null);
  }
  public static void close() {
+  HiddenFrameLimiter.close();
   HiddenMode.endRenderActivity();
   if (!VULKAN) GlFrameCapture.close();
   if(server != null) { server.stop(0); server=null; }

@@ -37,8 +37,8 @@ final class BridgeHttp {
    String path = x.getRequestURI().getPath(), method=x.getRequestMethod();
    switch(path) {
     case "/health" -> { require(method,"GET"); json(x,200,ClefBridge.health); }
-    case "/stats" -> { require(method,"GET"); var stats=new HashMap<>(ClefBridge.STATS.snapshot()); stats.put("capture_submit_ms",ClefBridge.captureSubmitMs); long n=ClefBridge.captureCalls.get(); stats.put("capture_calls",n); stats.put("capture_submit_mean_ms",n==0?0:ClefBridge.captureNanos.get()/1e6/n); stats.put("capture_submit_max_ms",ClefBridge.captureMaxNanos.get()/1e6); json(x,200,stats); }
-    case "/stats/reset" -> { require(method,"POST"); ClefBridge.STATS.reset(); ClefBridge.captureCalls.set(0); ClefBridge.captureNanos.set(0); ClefBridge.captureMaxNanos.set(0); json(x,200,Map.of("ok",true)); }
+    case "/stats" -> { require(method,"GET"); var stats=new HashMap<>(ClefBridge.STATS.snapshot()); stats.putAll(LimiterStats.snapshot()); stats.put("capture_submit_ms",ClefBridge.captureSubmitMs); long n=ClefBridge.captureCalls.get(); stats.put("capture_calls",n); stats.put("capture_submit_mean_ms",n==0?0:ClefBridge.captureNanos.get()/1e6/n); stats.put("capture_submit_max_ms",ClefBridge.captureMaxNanos.get()/1e6); json(x,200,stats); }
+    case "/stats/reset" -> { require(method,"POST"); ClefBridge.STATS.reset(); LimiterStats.reset(); ClefBridge.captureCalls.set(0); ClefBridge.captureNanos.set(0); ClefBridge.captureMaxNanos.set(0); json(x,200,Map.of("ok",true)); }
     case "/input" -> {
      require(method,"POST"); byte[] body=x.getRequestBody().readNBytes(8193);
      if(body.length>8192) throw new IllegalArgumentException("Body exceeds 8192 bytes");

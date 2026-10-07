@@ -23,7 +23,7 @@ The API never returns coordinates, entities, blocks, inventory contents, or serv
 - `GET /health`: `ok`, `minecraft_version`, `renderer`, `window_width`, `window_height`, `fps`. The renderer string uses the game's GPU-device renderer, vendor, and version methods.
 - `GET /frame?format=jpeg&width=640&height=360&quality=85`: newest available image. PNG also supported. Width 1..1920, height 1..1080, JPEG quality 1..100. Explicit width/height stretches to that shape. Headers `X-Frame-Id`, `X-Captured-At-Ms`, `X-Age-Ms`, `X-Readback-Ms`, `X-Encode-Ms`. No frame queue. 503 before the first frame; 429 if both encoder slots are busy. Responses are not cached.
 - `POST /input`: validates the whole request before queueing it. Returns 202 on admission, 400 for invalid JSON/names/types, 429 if the bounded input queue is full. Applies at the next client tick.
-- `GET /stats`: frame interval statistics since reset. `POST /stats/reset` clears them.
+- `GET /stats`: frame interval, capture, and limiter sleep statistics since reset. `POST /stats/reset` clears them.
 
 ```json
 {"hold":["forward"],"release":[],"tap":["jump"],"release_all":false,"look":{"yaw_deg":30.0,"pitch_deg":-10.0}}
@@ -39,6 +39,8 @@ A mixin captures after drawing and before Window.updateDisplay. It calls Screens
 
 `X-Captured-At-Ms` is the epoch time at screenshot submission, not encode completion. `X-Readback-Ms` is submission-to-callback latency, including waiting across frames. `X-Age-Ms` is measured when the response is prepared. `X-Encode-Ms` includes scale and compression, not HTTP transmission. `capture_submit_ms` in stats is the latest render-thread screenshot-call duration, not a GPU time.
 
+`limiter_sleep_calls`, `limiter_requested_{mean,p50,p95,max}_ms`, and `limiter_actual_{mean,p50,p95,max}_ms` measure each hidden-mode limiter wait. Actual sleep excludes the following GLFW event poll. Requested and actual percentiles use the same reservoir rules as frame statistics.
+
 Stats use monotonic intervals between render-loop starts, including frame cap, tick, GPU wait, and scheduling delay. `frames` counts completed intervals, so the first frame after reset establishes a baseline. `wall_seconds` sums those intervals. Mean FPS is intervals divided by that wall time. Percentiles use nearest rank. **1% low FPS** is 1000 divided by the mean milliseconds of the slowest ceil(N*0.01) intervals. After one million samples, percentiles and 1% low use a deterministic uniform reservoir sample; totals and max remain exact, and `dropped_samples` reports the difference. Reset between benchmark segments.
 
 ## Background operation
@@ -50,7 +52,7 @@ pauseOnLostFocus:false
 inactivityFpsLimit:"minimized"
 ```
 
-The minimized setting disables the AFK/unfocused reduction, but a truly minimized window can still be limited by vanilla, the renderer, or the window system. Keep the window non-minimized and attached to the isolated GUI session. Occlusion or session disconnect behavior on macOS must be tested there. The bridge does not pretend the window is focused and does not bypass macOS scheduling. Avoid Dynamic FPS and other background-throttling mods during tests. For benchmarks, also set `enableVsync:false` and choose a fixed `maxFps`, window size, and render/simulation distance.
+The minimized setting disables the AFK/unfocused reduction, but a truly minimized window can still be limited by vanilla, the renderer, or the window system. Keep the window non-minimized and attached to the isolated GUI session. Occlusion or session disconnect behavior on macOS must be tested there. Outside hidden mode, the bridge does not pretend the window is focused. Hidden mode uses virtual game focus and a minimal-coalescing macOS frame timer; see RENDERERS.md. Avoid Dynamic FPS and other background-throttling mods during tests. For benchmarks, also set `enableVsync:false` and choose a fixed `maxFps`, window size, and render/simulation distance.
 
 ## Verification
 

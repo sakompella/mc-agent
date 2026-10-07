@@ -26,9 +26,8 @@ final class MacActivation {
         try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
             long reason = JNI.invokePPPP(ObjCRuntime.objc_getClass("NSString"), selector("stringWithUTF8String:"),
                 org.lwjgl.system.MemoryUtil.memAddress(stack.UTF8("User requested hidden Minecraft frames")), msgSend());
-            // NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical. Without
-            // LatencyCritical, AppKit coalesces timers for this hidden app and the frame limiter's
-            // glfwWaitEventsTimeout wakes only every ~100 ms (10 FPS). No display-sleep assertion.
+            // Keep user-requested rendering work out of App Nap without a display-sleep assertion.
+            // This alone does not prevent normal-urgency kernel timers from being coalesced.
             activity = JNI.invokePPJPP(processInfo, selector("beginActivityWithOptions:reason:"),
                 USER_INITIATED_ALLOWING_IDLE_SYSTEM_SLEEP | LATENCY_CRITICAL, reason, msgSend());
         }
@@ -41,8 +40,8 @@ final class MacActivation {
     private static final int QOS_USER_INTERACTIVE = 0x21;
 
     /**
-     * A hidden Accessory app's threads get large timer leeway, so short sleeps in the render loop
-     * oversleep. Must be called on the render (main) thread. Logged, not fatal: it affects speed only.
+     * Runs on the render (main) thread. This does not change the app's activation policy.
+     * Logged, not fatal: it affects scheduling priority only, not hidden-mode safety.
      */
     private static void raiseCallingThreadQos() {
         long fn = org.lwjgl.system.macosx.DynamicLinkLoader.dlsym(
