@@ -15,7 +15,11 @@ JAVA = Path.home() / "Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/H
 VERSION = "fabric-1.21.11-0.19.5"
 OS, ARCH = "osx", "arm64"
 QUICK_PLAY = "127.0.0.1:25565"
-EXTRA_JVM = ["-Xms512M", "-Xmx2G"]
+EXTRA_JVM = [
+    "-Xms512M",
+    "-Xmx2G",
+    f"-Xlog:gc*:file={CLIENT.parent}/run/logs/client-gc.log:time,uptime,level,tags:filecount=3,filesize=10m",
+]
 
 
 def load(version: str) -> dict:
