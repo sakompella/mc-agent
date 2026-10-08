@@ -76,6 +76,7 @@ cmd_up() {
 cmd_down() {
   unload_agent client
   pkill -f 'tools/guard/guard' 2>/dev/null || true
+  pkill -9 -f 'clef.handshake=' 2>/dev/null || true  # a game left behind by a dead guard
   "$ROOT/server/run.sh" stop || true
   unload_agent server
   echo down

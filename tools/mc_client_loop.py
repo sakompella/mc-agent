@@ -82,15 +82,24 @@ def watch_rss(proc: subprocess.Popen) -> None:
             f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} rss_mb={tree_rss_mb(proc.pid):.0f}\n")
 
 
+def kill_orphans() -> None:
+    """If the guard dies by SIGKILL it cannot kill the game; the game then keeps the pipe and the port."""
+    subprocess.run(["pkill", "-9", "-f", "clef.handshake="], check=False)
+
+
 def run_once(log: RotatingLog) -> int:
     global child
+    kill_orphans()
     cmd = [sys.executable, str(ROOT / "tools/run_hidden_client.py"), INSTANCE, "world",
            "--deadline-ms", "0", "--sample-ms", str(GUARD_TICK_MS), "--handshake-ms", "30000"]
     child = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     threading.Thread(target=watch_rss, args=(child,), daemon=True).start()
-    for line in child.stdout:
-        log.write(line)
-    return child.wait()
+    reader = threading.Thread(target=lambda: [log.write(line) for line in child.stdout], daemon=True)
+    reader.start()
+    code = child.wait()
+    kill_orphans()
+    reader.join(timeout=5)
+    return code
 
 
 def on_term(_signum, _frame) -> None:
