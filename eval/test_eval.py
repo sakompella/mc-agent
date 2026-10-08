@@ -92,6 +92,15 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(client.url, "http://localhost:8080/v1/systemone")
         self.assertEqual(systemone_request(CASE, b"png")["seed"], 42)
 
+    def test_openjev_defaults_and_no_image(self):
+        with patch.dict("os.environ", {"OPENJEV_API_KEY": "k"}, clear=True):
+            client = JevSystemOne("openjev")
+        self.assertEqual(client.url, "https://api.codiv.ai/v1/systemone")
+        self.assertEqual(client.headers["Authorization"], "Bearer k")
+        request = systemone_request(CASE, None, "base", client.model)
+        self.assertEqual(request["model"], "openjev-latest")
+        self.assertNotIn("images", request)
+
     def test_noul_conversion(self):
         q = [{"id": "visible", "choices": [{"id": "yes"}, {"id": "no"}]}]
         a = normalize_answers({"visible": {"type": "noul", "noul": 0.8}}, q)

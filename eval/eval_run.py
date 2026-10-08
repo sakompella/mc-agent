@@ -12,7 +12,7 @@ from adapters import JevSystemOne, VARIANTS, normalize_answers, visible_input
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--backend", choices=["local", "clef_cloud", "djev"], default="local"
+        "--backend", choices=["local", "clef_cloud", "djev", "openjev"], default="local"
     )
     parser.add_argument("--manifest", type=Path, default=Path("eval/manifest.jsonl"))
     parser.add_argument("--output", type=Path, required=True)
@@ -25,12 +25,14 @@ def main():
     parser.add_argument(
         "--no-image",
         action="store_true",
-        help="Local visual ablation; use base variant",
+        help="Visual ablation (local or openjev); use base variant",
     )
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
-    if args.no_image and (args.backend != "local" or args.variants != ["base"]):
-        parser.error("--no-image requires local backend and --variants base")
+    if args.no_image and (
+        args.backend not in ("local", "openjev") or args.variants != ["base"]
+    ):
+        parser.error("--no-image requires local or openjev backend and --variants base")
     cases = [json.loads(line) for line in args.manifest.read_text().splitlines()]
     if args.limit:
         cases = cases[: args.limit]
@@ -93,7 +95,7 @@ def main():
                     usage = {"input_tokens": decision.input_tokens}
                 else:
                     answers, latency, usage = controller.decide(
-                        case, image_path.read_bytes(), variant
+                        case, None if args.no_image else image_path.read_bytes(), variant
                     )
                 record = {
                     "id": case["id"],

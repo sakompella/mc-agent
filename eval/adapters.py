@@ -56,7 +56,8 @@ def visible_input(case, variant="base"):
 
 def systemone_request(case, image, variant="base", model=None):
     request = visible_input(case, variant)
-    request["images"] = ["data:image/png;base64," + base64.b64encode(image).decode()]
+    if image is not None:
+        request["images"] = ["data:image/png;base64," + base64.b64encode(image).decode()]
     # A fixed sampling seed is not the construction seed.
     request["seed"] = 42
     if model:
@@ -107,9 +108,18 @@ class JevSystemOne:
             key = os.environ.get("DJEV_API_KEY", "")
             self.model = os.environ.get("DJEV_MODEL")
             self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "60"))
+        elif backend == "openjev":
+            self.url = (
+                os.environ.get("OPENJEV_BASE_URL", "https://api.codiv.ai").rstrip("/")
+                + "/v1/systemone"
+            )
+            key = os.environ["OPENJEV_API_KEY"]
+            self.model = os.environ.get("OPENJEV_MODEL", "openjev-latest")
+            self.headers_extra = {"User-Agent": "clef-minecraft-eval/1.0"}
+            self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "60"))
         else:
             raise ValueError(backend)
-        self.headers = {"Content-Type": "application/json"}
+        self.headers = {"Content-Type": "application/json", **getattr(self, "headers_extra", {})}
         if key:
             self.headers["Authorization"] = "Bearer " + key
         self.next_at = 0.0
@@ -132,6 +142,10 @@ class JevSystemOne:
             except urllib.error.HTTPError as error:
                 if error.code not in (429, 502, 503, 504) or attempt == 3:
                     raise
+                if error.code == 429:
+                    if b"quota_exceeded" in error.read():
+                        raise
+                    self.interval *= 2
                 time.sleep(float(error.headers.get("Retry-After", 2**attempt * 5)))
         self.next_at = time.monotonic() + self.interval
         if "success" in result and not result["success"]:
