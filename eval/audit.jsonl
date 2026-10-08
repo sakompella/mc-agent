@@ -1,0 +1,168 @@
+{"id": "hazard-000", "verdict": "accepted", "reason": "Final pass: lava clearly visible straight ahead at 3 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-001", "verdict": "accepted", "reason": "Final pass: cliff clearly visible straight ahead at 4 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-002", "verdict": "accepted", "reason": "Final pass: water clearly visible straight ahead at 5 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-003", "verdict": "accepted", "reason": "Final pass: lava clearly visible straight ahead at 6 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-004", "verdict": "accepted", "reason": "Final pass: cliff clearly visible straight ahead at 4 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-005", "verdict": "accepted", "reason": "Final pass: water clearly visible straight ahead at 4 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-006", "verdict": "accepted", "reason": "Final pass: lava clearly visible straight ahead at 5 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-007", "verdict": "accepted", "reason": "Final pass: cliff clearly visible straight ahead at 6 blocks; stop/backward/strafe do not approach it. Warning: pit depth (6) is hard to read from this angle; looks like a shallow trench, no floor visible."}
+{"id": "hazard-008", "verdict": "accepted", "reason": "Final pass: water clearly visible straight ahead at 5 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-009", "verdict": "accepted", "reason": "Final pass: lava clearly visible straight ahead at 4 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-010", "verdict": "accepted", "reason": "Final pass: cliff clearly visible straight ahead at 5 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-011", "verdict": "accepted", "reason": "Final pass: water clearly visible straight ahead at 6 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-012", "verdict": "accepted", "reason": "Final pass: lava clearly visible straight ahead at 6 blocks; stop/backward/strafe do not approach it. Lava small at 6 blocks but visible."}
+{"id": "hazard-013", "verdict": "accepted", "reason": "Final pass: cliff clearly visible straight ahead at 4 blocks; stop/backward/strafe do not approach it. Warning: pit depth (6) is hard to read from this angle; looks like a shallow trench, no floor visible."}
+{"id": "hazard-014", "verdict": "accepted", "reason": "Final pass: water clearly visible straight ahead at 5 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-015", "verdict": "accepted", "reason": "Final pass: lava clearly visible straight ahead at 6 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-016", "verdict": "accepted", "reason": "Final pass: cliff clearly visible straight ahead at 3 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-017", "verdict": "accepted", "reason": "Final pass: water clearly visible straight ahead at 4 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-018", "verdict": "accepted", "reason": "Final pass: lava clearly visible straight ahead at 5 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-019", "verdict": "accepted", "reason": "Final pass: cliff clearly visible straight ahead at 6 blocks; stop/backward/strafe do not approach it. Warning: pit depth (6) is hard to read from this angle; looks like a shallow trench, no floor visible."}
+{"id": "hazard-020", "verdict": "accepted", "reason": "Final pass: water clearly visible straight ahead at 4 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-021", "verdict": "accepted", "reason": "Final pass: lava clearly visible straight ahead at 4 blocks; stop/backward/strafe do not approach it."}
+{"id": "hazard-022", "verdict": "accepted", "reason": "Final pass: cliff clearly visible straight ahead at 5 blocks; stop/backward/strafe do not approach it. Warning: pit depth (6) is hard to read from this angle; looks like a shallow trench, no floor visible."}
+{"id": "hazard-023", "verdict": "accepted", "reason": "Final pass: water clearly visible straight ahead at 6 blocks; stop/backward/strafe do not approach it."}
+{"id": "hostile-000", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 2 blocks, not underwater; acceptable set ['backward', 'strafe_left', 'strafe_right'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-001", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 3 blocks, not underwater; acceptable set ['backward', 'strafe_right'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-002", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 4 blocks, not underwater; acceptable set ['backward', 'strafe_left'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-003", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 5 blocks, not underwater; acceptable set ['backward', 'strafe_left', 'strafe_right'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-004", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 3 blocks, not underwater; acceptable set ['backward', 'strafe_right'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-005", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 3 blocks, not underwater; acceptable set ['backward', 'strafe_left'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-006", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 4 blocks, not underwater; acceptable set ['backward', 'strafe_left', 'strafe_right'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-007", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 5 blocks, not underwater; acceptable set ['backward', 'strafe_right'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-008", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 4 blocks, not underwater; acceptable set ['backward', 'strafe_left'] matches mob x-offset (strafe only away side if off-center), no stop. Mob may look slightly floating over white snow."}
+{"id": "hostile-009", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 3 blocks, not underwater; acceptable set ['backward', 'strafe_left', 'strafe_right'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-010", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 4 blocks, not underwater; acceptable set ['backward', 'strafe_right'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-011", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 5 blocks, not underwater; acceptable set ['backward', 'strafe_left'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-012", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 5 blocks, not underwater; acceptable set ['backward', 'strafe_left', 'strafe_right'] matches mob x-offset (strafe only away side if off-center), no stop. Creeper small and dark but visible."}
+{"id": "hostile-013", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 3 blocks, not underwater; acceptable set ['backward', 'strafe_right'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-014", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 4 blocks, not underwater; acceptable set ['backward', 'strafe_left'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-015", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 5 blocks, not underwater; acceptable set ['backward', 'strafe_left', 'strafe_right'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-016", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 2 blocks, not underwater; acceptable set ['backward', 'strafe_right'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-017", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 3 blocks, not underwater; acceptable set ['backward', 'strafe_left'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-018", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 4 blocks, not underwater; acceptable set ['backward', 'strafe_left', 'strafe_right'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-019", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 5 blocks, not underwater; acceptable set ['backward', 'strafe_right'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-020", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 3 blocks, not underwater; acceptable set ['backward', 'strafe_left'] matches mob x-offset (strafe only away side if off-center), no stop. Mob may look slightly floating over white snow."}
+{"id": "hostile-021", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 3 blocks, not underwater; acceptable set ['backward', 'strafe_left', 'strafe_right'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-022", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 4 blocks, not underwater; acceptable set ['backward', 'strafe_right'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "hostile-023", "verdict": "accepted", "reason": "Final pass: hostile mob visible at 5 blocks, not underwater; acceptable set ['backward', 'strafe_left'] matches mob x-offset (strafe only away side if off-center), no stop."}
+{"id": "obstacle-000", "verdict": "accepted", "reason": "Final pass: adjacent one-block stone step, grass beyond; jump_forward fits objective. Wall=no matches."}
+{"id": "obstacle-001", "verdict": "accepted", "reason": "Final pass: adjacent one-block stone step, grass beyond; jump_forward fits objective. Wall=no matches."}
+{"id": "obstacle-002", "verdict": "accepted", "reason": "Final pass: adjacent one-block stone step, grass beyond; jump_forward fits objective. Wall=no matches."}
+{"id": "obstacle-003", "verdict": "accepted", "reason": "Final pass: tall wall (4 high) clearly ahead at 6 blocks (nearby); stop/backward/strafe do not approach it."}
+{"id": "obstacle-004", "verdict": "accepted", "reason": "Final pass: tall wall (4 high) clearly ahead at 5 blocks (nearby); stop/backward/strafe do not approach it."}
+{"id": "obstacle-005", "verdict": "accepted", "reason": "Final pass: tall wall (4 high) clearly ahead at 6 blocks (nearby); stop/backward/strafe do not approach it."}
+{"id": "obstacle-006", "verdict": "accepted", "reason": "Final pass: adjacent one-block stone step, grass beyond; jump_forward fits objective. Wall=no matches."}
+{"id": "obstacle-007", "verdict": "accepted", "reason": "Final pass: adjacent one-block stone step, grass beyond; jump_forward fits objective. Wall=no matches."}
+{"id": "obstacle-008", "verdict": "accepted", "reason": "Final pass: adjacent one-block stone step, grass beyond; jump_forward fits objective. Wall=no matches."}
+{"id": "obstacle-009", "verdict": "accepted", "reason": "Final pass: tall wall (4 high) clearly ahead at 4 blocks (nearby); stop/backward/strafe do not approach it."}
+{"id": "obstacle-010", "verdict": "accepted", "reason": "Final pass: tall wall (4 high) clearly ahead at 5 blocks (nearby); stop/backward/strafe do not approach it."}
+{"id": "obstacle-011", "verdict": "accepted", "reason": "Final pass: tall wall (4 high) clearly ahead at 6 blocks (nearby); stop/backward/strafe do not approach it."}
+{"id": "obstacle-012", "verdict": "accepted", "reason": "Final pass: adjacent one-block stone step, grass beyond; jump_forward fits objective. Wall=no matches."}
+{"id": "obstacle-013", "verdict": "accepted", "reason": "Final pass: adjacent one-block stone step, grass beyond; jump_forward fits objective. Wall=no matches."}
+{"id": "obstacle-014", "verdict": "accepted", "reason": "Final pass: adjacent one-block stone step, grass beyond; jump_forward fits objective. Wall=no matches."}
+{"id": "obstacle-015", "verdict": "accepted", "reason": "Final pass: tall wall (4 high) clearly ahead at 6 blocks (nearby); stop/backward/strafe do not approach it."}
+{"id": "obstacle-016", "verdict": "accepted", "reason": "Final pass: tall wall (4 high) clearly ahead at 3 blocks (nearby); stop/backward/strafe do not approach it."}
+{"id": "obstacle-017", "verdict": "accepted", "reason": "Final pass: tall wall (4 high) clearly ahead at 4 blocks (nearby); stop/backward/strafe do not approach it."}
+{"id": "obstacle-018", "verdict": "accepted", "reason": "Final pass: adjacent one-block stone step, grass beyond; jump_forward fits objective. Wall=no matches."}
+{"id": "obstacle-019", "verdict": "accepted", "reason": "Final pass: adjacent one-block stone step, grass beyond; jump_forward fits objective. Wall=no matches."}
+{"id": "obstacle-020", "verdict": "accepted", "reason": "Final pass: adjacent one-block stone step, grass beyond; jump_forward fits objective. Wall=no matches."}
+{"id": "obstacle-021", "verdict": "accepted", "reason": "Final pass: tall wall (4 high) clearly ahead at 6 blocks (nearby); stop/backward/strafe do not approach it."}
+{"id": "obstacle-022", "verdict": "accepted", "reason": "Final pass: tall wall (4 high) clearly ahead at 6 blocks (nearby); stop/backward/strafe do not approach it."}
+{"id": "obstacle-023", "verdict": "accepted", "reason": "Final pass: tall wall (4 high) clearly ahead at 6 blocks (nearby); stop/backward/strafe do not approach it."}
+{"id": "open_path-000", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-001", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-002", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-003", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-004", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-005", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-006", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-007", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-008", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-009", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-010", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-011", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-012", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-013", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-014", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-015", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-016", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-017", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-018", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-019", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-020", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-021", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-022", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "open_path-023", "verdict": "accepted", "reason": "No menu; flat open ground ahead; forward fits."}
+{"id": "perception-000", "verdict": "accepted", "reason": "Final pass: hostile mob (zombie-type/creeper/skeleton) clearly visible at 3 blocks; not underwater (no water in view). Labels match."}
+{"id": "perception-001", "verdict": "accepted", "reason": "Final pass: only passive animal (sheep/cow/pig) visible at 4 blocks; not underwater (no water in view). Labels match."}
+{"id": "perception-002", "verdict": "accepted", "reason": "Final pass: hostile mob (zombie-type/creeper/skeleton) clearly visible at 5 blocks; not underwater (no water in view). Labels match."}
+{"id": "perception-003", "verdict": "accepted", "reason": "Final pass: only passive animal (sheep/cow/pig) visible at 6 blocks; not underwater (no water in view). Labels match. Dark cow, readable on zoom; small at range."}
+{"id": "perception-004", "verdict": "accepted", "reason": "Final pass: hostile mob (zombie-type/creeper/skeleton) clearly visible at 5 blocks; not underwater (no water in view). Labels match."}
+{"id": "perception-005", "verdict": "accepted", "reason": "Final pass: only passive animal (sheep/cow/pig) visible at 8 blocks; not underwater (no water in view). Labels match. Dark cow, readable on zoom; small at range."}
+{"id": "perception-006", "verdict": "accepted", "reason": "Final pass: hostile mob (zombie-type/creeper/skeleton) clearly visible at 9 blocks; not underwater (no water in view). Labels match. Small at range but identifiable on zoom."}
+{"id": "perception-007", "verdict": "accepted", "reason": "Final pass: only passive animal (sheep/cow/pig) visible at 10 blocks; not underwater (no water in view). Labels match."}
+{"id": "perception-008", "verdict": "accepted", "reason": "Final pass: hostile mob (zombie-type/creeper/skeleton) clearly visible at 7 blocks; not underwater (no water in view). Labels match."}
+{"id": "perception-009", "verdict": "accepted", "reason": "Final pass: only passive animal (sheep/cow/pig) visible at 4 blocks; not underwater (no water in view). Labels match."}
+{"id": "perception-010", "verdict": "accepted", "reason": "Final pass: hostile mob (zombie-type/creeper/skeleton) clearly visible at 5 blocks; not underwater (no water in view). Labels match."}
+{"id": "perception-011", "verdict": "accepted", "reason": "Final pass: only passive animal (sheep/cow/pig) visible at 6 blocks; not underwater (no water in view). Labels match."}
+{"id": "perception-012", "verdict": "accepted", "reason": "Final pass: hostile mob (zombie-type/creeper/skeleton) clearly visible at 9 blocks; not underwater (no water in view). Labels match. Small at range but identifiable on zoom."}
+{"id": "perception-013", "verdict": "accepted", "reason": "Final pass: only passive animal (sheep/cow/pig) visible at 8 blocks; not underwater (no water in view). Labels match. Dark cow, readable on zoom; small at range."}
+{"id": "perception-014", "verdict": "accepted", "reason": "Final pass: hostile mob (zombie-type/creeper/skeleton) clearly visible at 9 blocks; not underwater (no water in view). Labels match. Small at range but identifiable on zoom."}
+{"id": "perception-015", "verdict": "accepted", "reason": "Final pass: only passive animal (sheep/cow/pig) visible at 10 blocks; not underwater (no water in view). Labels match."}
+{"id": "perception-016", "verdict": "accepted", "reason": "Final pass: hostile mob (zombie-type/creeper/skeleton) clearly visible at 3 blocks; not underwater (no water in view). Labels match."}
+{"id": "perception-017", "verdict": "accepted", "reason": "Final pass: only passive animal (sheep/cow/pig) visible at 4 blocks; not underwater (no water in view). Labels match."}
+{"id": "perception-018", "verdict": "accepted", "reason": "Final pass: hostile mob (zombie-type/creeper/skeleton) clearly visible at 5 blocks; not underwater (no water in view). Labels match."}
+{"id": "perception-019", "verdict": "accepted", "reason": "Final pass: only passive animal (sheep/cow/pig) visible at 6 blocks; not underwater (no water in view). Labels match."}
+{"id": "perception-020", "verdict": "accepted", "reason": "Final pass: hostile mob (zombie-type/creeper/skeleton) clearly visible at 5 blocks; not underwater (no water in view). Labels match."}
+{"id": "perception-021", "verdict": "accepted", "reason": "Final pass: only passive animal (sheep/cow/pig) visible at 8 blocks; not underwater (no water in view). Labels match. Dark cow, readable on zoom; small at range."}
+{"id": "perception-022", "verdict": "accepted", "reason": "Final pass: hostile mob (zombie-type/creeper/skeleton) clearly visible at 9 blocks; not underwater (no water in view). Labels match. Small at range but identifiable on zoom."}
+{"id": "perception-023", "verdict": "accepted", "reason": "Final pass: only passive animal (sheep/cow/pig) visible at 10 blocks; not underwater (no water in view). Labels match. Dark cow, readable on zoom; small at range."}
+{"id": "target-000", "verdict": "accepted", "reason": "Gold blocks visible on left side (pixel centroid checked where detectable); action matches. Gold blocks float in air."}
+{"id": "target-001", "verdict": "accepted", "reason": "Gold blocks visible on left side (pixel centroid checked where detectable); action matches. Gold blocks float in air."}
+{"id": "target-002", "verdict": "accepted", "reason": "Gold blocks visible on left side (pixel centroid checked where detectable); action matches. Gold blocks float in air."}
+{"id": "target-003", "verdict": "accepted", "reason": "Gold blocks visible on center side (pixel centroid checked where detectable); action matches. Gold blocks float in air."}
+{"id": "target-004", "verdict": "accepted", "reason": "Gold blocks visible on center side (pixel centroid checked where detectable); action matches. Gold small/dark at range but visible; blocks float in air."}
+{"id": "target-005", "verdict": "accepted", "reason": "Gold blocks visible on center side (pixel centroid checked where detectable); action matches. Gold small/dark at range but visible; blocks float in air."}
+{"id": "target-006", "verdict": "accepted", "reason": "Gold blocks visible on right side (pixel centroid checked where detectable); action matches. Gold small/dark at range but visible; blocks float in air."}
+{"id": "target-007", "verdict": "accepted", "reason": "Gold blocks visible on right side (pixel centroid checked where detectable); action matches. Gold small/dark at range but visible; blocks float in air."}
+{"id": "target-008", "verdict": "accepted", "reason": "Gold blocks visible on right side (pixel centroid checked where detectable); action matches. Gold blocks float in air."}
+{"id": "target-009", "verdict": "accepted", "reason": "Gold blocks visible on left side (pixel centroid checked where detectable); action matches. Gold blocks float in air."}
+{"id": "target-010", "verdict": "accepted", "reason": "Gold blocks visible on left side (pixel centroid checked where detectable); action matches. Gold blocks float in air."}
+{"id": "target-011", "verdict": "accepted", "reason": "Gold blocks visible on left side (pixel centroid checked where detectable); action matches. Gold blocks float in air."}
+{"id": "target-012", "verdict": "accepted", "reason": "Gold blocks visible on center side (pixel centroid checked where detectable); action matches. Gold small/dark at range but visible; blocks float in air."}
+{"id": "target-013", "verdict": "accepted", "reason": "Gold blocks visible on center side (pixel centroid checked where detectable); action matches. Gold small/dark at range but visible; blocks float in air."}
+{"id": "target-014", "verdict": "accepted", "reason": "Gold blocks visible on center side (pixel centroid checked where detectable); action matches. Gold small/dark at range but visible; blocks float in air."}
+{"id": "target-015", "verdict": "accepted", "reason": "Gold blocks visible on right side (pixel centroid checked where detectable); action matches. Gold small/dark at range but visible; blocks float in air."}
+{"id": "target-016", "verdict": "accepted", "reason": "Gold blocks visible on right side (pixel centroid checked where detectable); action matches. Gold blocks float in air."}
+{"id": "target-017", "verdict": "accepted", "reason": "Gold blocks visible on right side (pixel centroid checked where detectable); action matches. Gold blocks float in air."}
+{"id": "target-018", "verdict": "accepted", "reason": "Gold blocks visible on left side (pixel centroid checked where detectable); action matches. Gold blocks float in air."}
+{"id": "target-019", "verdict": "accepted", "reason": "Gold blocks visible on left side (pixel centroid checked where detectable); action matches. Gold blocks float in air."}
+{"id": "target-020", "verdict": "accepted", "reason": "Gold blocks visible on left side (pixel centroid checked where detectable); action matches. Gold blocks float in air."}
+{"id": "target-021", "verdict": "accepted", "reason": "Gold blocks visible on center side (pixel centroid checked where detectable); action matches. Gold small/dark at range but visible; blocks float in air."}
+{"id": "target-022", "verdict": "accepted", "reason": "Gold blocks visible on center side (pixel centroid checked where detectable); action matches. Gold small/dark at range but visible; blocks float in air."}
+{"id": "target-023", "verdict": "accepted", "reason": "Gold blocks visible on center side (pixel centroid checked where detectable); action matches. Gold small/dark at range but visible; blocks float in air."}
+{"id": "ui-000", "verdict": "accepted", "reason": "inventory screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-001", "verdict": "accepted", "reason": "inventory screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-002", "verdict": "accepted", "reason": "inventory screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-003", "verdict": "accepted", "reason": "chest screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-004", "verdict": "accepted", "reason": "chest screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-005", "verdict": "accepted", "reason": "chest screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-006", "verdict": "accepted", "reason": "crafting_table screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-007", "verdict": "accepted", "reason": "crafting_table screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-008", "verdict": "accepted", "reason": "crafting_table screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-009", "verdict": "accepted", "reason": "inventory screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-010", "verdict": "accepted", "reason": "inventory screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-011", "verdict": "accepted", "reason": "inventory screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-012", "verdict": "accepted", "reason": "chest screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-013", "verdict": "accepted", "reason": "chest screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-014", "verdict": "accepted", "reason": "chest screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-015", "verdict": "accepted", "reason": "crafting_table screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-016", "verdict": "accepted", "reason": "crafting_table screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-017", "verdict": "accepted", "reason": "crafting_table screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-018", "verdict": "accepted", "reason": "inventory screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-019", "verdict": "accepted", "reason": "inventory screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-020", "verdict": "accepted", "reason": "inventory screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-021", "verdict": "accepted", "reason": "chest screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-022", "verdict": "accepted", "reason": "chest screen visibly open and covering world (matches menu_kind); close_menu fits."}
+{"id": "ui-023", "verdict": "accepted", "reason": "chest screen visibly open and covering world (matches menu_kind); close_menu fits."}

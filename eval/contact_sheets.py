@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Make labeled contact sheets for human visual review, not model input."""
+
+import json
+from collections import defaultdict
+from pathlib import Path
+from PIL import Image, ImageDraw
+
+root = Path(__file__).resolve().parent
+cases = list(map(json.loads, (root / "manifest.jsonl").read_text().splitlines()))
+groups = defaultdict(list)
+for case in cases:
+    if "setting" in case:
+        groups[case["category"]].append(case)
+(root / "contact_sheets").mkdir(exist_ok=True)
+for category, cases in groups.items():
+    for start in range(0, len(cases), 12):
+        batch = cases[start : start + 12]
+        sheet = Image.new("RGB", (4 * 320, 3 * 205), "white")
+        draw = ImageDraw.Draw(sheet)
+        for j, case in enumerate(batch):
+            x, y = (j % 4) * 320, (j // 4) * 205
+            with Image.open(root / case["image"]) as image:
+                sheet.paste(image.resize((320, 180)), (x, y))
+            labels = ";".join(
+                q["id"] + "=" + "/".join(q["acceptable"])
+                for q in case["questions"]
+                if q["id"] != "action"
+            )
+            draw.text((x, y + 180), case["id"] + " " + case["setting"], fill="black")
+            draw.text((x, y + 192), labels, fill="black")
+        sheet.save(
+            root / "contact_sheets" / f"{category}-{start // 12}.jpg", quality=90
+        )

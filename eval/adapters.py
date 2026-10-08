@@ -1,0 +1,144 @@
+"""Backend requests contain pixels and visible-task text, never labels or provenance."""
+
+from __future__ import annotations
+import base64
+import json
+import math
+import os
+import time
+import urllib.error
+import urllib.request
+
+VARIANTS = ("base", "compact", "explicit")
+EXPLICIT_ACTIONS = {
+    "forward": "Walk straight ahead without jumping or turning",
+    "forward_left": "Walk forward and turn the camera left toward a target on the left",
+    "forward_right": "Walk forward and turn the camera right toward a target on the right",
+    "strafe_left": "Move sideways left; keep the camera facing the same direction",
+    "strafe_right": "Move sideways right; keep the camera facing the same direction",
+    "jump_forward": "Jump and move straight forward to climb a one-block step",
+    "backward": "Walk backward away from what is ahead",
+    "stop": "Stay in place; do not move closer to anything",
+    "close_menu": "Close the visible inventory or menu",
+}
+
+
+def visible_input(case, variant="base"):
+    if variant not in (*VARIANTS, "noul_probe"):
+        raise ValueError(variant)
+    objective = case["objective"]
+    if variant == "compact":
+        objective = "Minecraft goal: " + objective
+    elif variant == "explicit":
+        objective = (
+            "You control the player shown in this screenshot. "
+            + objective
+            + " Choose only the next short control, not a complete plan."
+        )
+    questions = {}
+    for q in case["questions"]:
+        binary = {c["id"] for c in q["choices"]} == {"yes", "no"}
+        if variant == "noul_probe" and binary:
+            questions[q["id"]] = {"type": "noul", "instructions": q["text"]}
+            continue
+        criteria = {c["id"]: c["description"] for c in q["choices"]}
+        if q["id"] == "action" and variant == "compact":
+            criteria = {k: k.replace("_", " ") for k in criteria}
+        elif q["id"] == "action" and variant == "explicit":
+            criteria = dict(EXPLICIT_ACTIONS)
+        questions[q["id"]] = {
+            "type": "choice",
+            "instructions": q["text"],
+            "criteria": criteria,
+        }
+    return {"state": {"objective": objective}, "questions": questions}
+
+
+def systemone_request(case, image, variant="base", model=None):
+    request = visible_input(case, variant)
+    request["images"] = ["data:image/png;base64," + base64.b64encode(image).decode()]
+    # A fixed sampling seed is not the construction seed.
+    request["seed"] = 42
+    if model:
+        request["model"] = model
+    return request
+
+
+def normalize_answers(answers, questions):
+    normalized = {}
+    for q in questions:
+        answer = answers[q["id"]]
+        ids = [c["id"] for c in q["choices"]]
+        if answer.get("type") == "noul":
+            p = float(answer["noul"])
+            probs = {"yes": p, "no": 1 - p}
+        else:
+            probs = {k: float(v) for k, v in answer["probabilities"].items()}
+        if set(probs) != set(ids):
+            raise ValueError(f"Choice mismatch for {q['id']}: {probs}")
+        if any(not math.isfinite(p) or p < 0 or p > 1 for p in probs.values()):
+            raise ValueError("Invalid probability")
+        if abs(sum(probs.values()) - 1) > 0.002:
+            raise ValueError(f"Probabilities do not sum to one: {probs}")
+        total = sum(probs.values())
+        probs = {k: v / total for k, v in probs.items()}
+        normalized[q["id"]] = {
+            "type": "choice",
+            "choice": max(ids, key=lambda k: probs[k]),
+            "probabilities": probs,
+            "confidence": max(probs.values()),
+        }
+    return normalized
+
+
+class JevSystemOne:
+    """Shared DJev and Cloudflare HTTP transport. No credentials means no call."""
+
+    def __init__(self, backend):
+        if backend == "clef_cloud":
+            account = os.environ["CF_ACCOUNT_ID"]
+            key = os.environ["CF_API_TOKEN"]
+            model = os.environ.get("CF_CLEF_MODEL", "@cf/cloudflare/clef-flash")
+            self.url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}"
+            self.model = None
+            self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "20"))
+        elif backend == "djev":
+            self.url = os.environ["DJEV_BASE_URL"].rstrip("/") + "/v1/systemone"
+            key = os.environ.get("DJEV_API_KEY", "")
+            self.model = os.environ.get("DJEV_MODEL")
+            self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "60"))
+        else:
+            raise ValueError(backend)
+        self.headers = {"Content-Type": "application/json"}
+        if key:
+            self.headers["Authorization"] = "Bearer " + key
+        self.next_at = 0.0
+
+    def decide(self, case, image, variant):
+        time.sleep(max(0, self.next_at - time.monotonic()))
+        request = systemone_request(case, image, variant, self.model)
+        # Cloudflare model selection belongs in the URL, not request body.
+        if "api.cloudflare.com/" in self.url:
+            request.pop("seed", None)
+        started = time.perf_counter()
+        for attempt in range(4):
+            try:
+                req = urllib.request.Request(
+                    self.url, data=json.dumps(request).encode(), headers=self.headers
+                )
+                with urllib.request.urlopen(req, timeout=180) as response:
+                    result = json.load(response)
+                break
+            except urllib.error.HTTPError as error:
+                if error.code not in (429, 502, 503, 504) or attempt == 3:
+                    raise
+                time.sleep(float(error.headers.get("Retry-After", 2**attempt * 5)))
+        self.next_at = time.monotonic() + self.interval
+        if "success" in result and not result["success"]:
+            raise RuntimeError(result)
+        result = result.get("result", result)
+        return (
+            normalize_answers(result["answers"], case["questions"]),
+            time.perf_counter() - started,
+            result.get("usage", {}),
+        )

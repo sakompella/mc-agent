@@ -1,0 +1,34 @@
+{
+  "dataset_version": 1,
+  "world_seed": 424242,
+  "world_seed_response": "Seed: [424242]",
+  "minecraft_version": "1.21.11",
+  "renderer": "Sodium-min / OpenGL / Apple M4",
+  "image_size": [
+    640,
+    360
+  ],
+  "cases": 168,
+  "questions": 360,
+  "action_questions": 144,
+  "natural_cases": 126,
+  "arena_cases": 42,
+  "hard_cases": 28,
+  "model_repo": "mlx-community/clef-flash-4bit",
+  "model_revision": "140bf7e037f5fa95a96535feca112f46c15927cf",
+  "main_variants": [
+    "base",
+    "compact",
+    "explicit"
+  ],
+  "supplemental_variants": [
+    "noul_probe",
+    "base_no_image"
+  ],
+  "label_audit": "168 accepted, 0 rejected; 22 initial audit failures rebuilt",
+  "notes": [
+    "Natural regeneration assumes this existing server world; the quarry is not pristine seed terrain.",
+    "Block clone restoration does not snapshot entities, item drops, or random ticks.",
+    "The model receives no metadata, labels, category, split, pose, or RCON commands."
+  ]
+}

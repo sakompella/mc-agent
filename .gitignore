@@ -210,6 +210,10 @@ run/
 # Site-specific bridge config (copy client/clef-bridge.example.json)
 client/*/config/clef-bridge.json
 
+# Eval set
+eval/__pycache__/
+eval/_transfer.tar.gz
+
 # clef-m5
 clef-m5/.venv/
 clef-m5/.hf-cache/
