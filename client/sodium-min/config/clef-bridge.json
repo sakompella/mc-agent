@@ -1,4 +1,13 @@
 {
-  "port": 8766,
-  "hidden_window": true
+ "bind": "0.0.0.0",
+ "port": 8766,
+ "token_file": "/Users/USER/repos/clef-minecraft/run/bridge-token",
+ "allow": [
+  "127.0.0.0/8",
+  "::1",
+  "10.200.55.229",
+  "100.64.0.9",
+  "10.200.0.0/16"
+ ],
+ "hidden_window": true
 }

@@ -1,6 +1,8 @@
 // guard: run one command in its own process group and SIGKILL it the moment it shows itself on screen.
 //
-// Usage: guard --deadline-ms N [--handshake-file PATH --handshake-ms M] [--log PATH] -- <cmd...>
+// Usage: guard --deadline-ms N [--sample-ms P] [--handshake-file PATH --handshake-ms M] [--log PATH] -- <cmd...>
+//
+// --deadline-ms 0 means no deadline; every breach check stays on. --sample-ms sets the tick (default 10).
 //
 // Plain CLI: it never creates an NSApplication, never runs NSApp, never activates anything.
 // It only reads NSWorkspace (frontmost app) and CGWindowList (window metadata).
@@ -24,7 +26,8 @@ enum Exit: Int32 {
 }
 
 struct Options {
-    var deadlineMs: Int
+    var deadlineMs: Int?  // nil: run until the child exits or a breach
+    var sampleMs: Int
     var handshakeFile: String?
     var handshakeMs: Int?
     var logPath: String?
@@ -33,7 +36,7 @@ struct Options {
 
 func parseOptions(_ args: [String]) -> Options? {
     guard let sep = args.firstIndex(of: "--"), sep + 1 < args.count else { return nil }
-    var deadline: Int?, hsFile: String?, hsMs: Int?, log: String?
+    var deadline: Int?, sample = 10, hsFile: String?, hsMs: Int?, log: String?
     var i = 0
     let flags = Array(args[..<sep])
     while i < flags.count {
@@ -41,6 +44,7 @@ func parseOptions(_ args: [String]) -> Options? {
         let value = flags[i + 1]
         switch flags[i] {
         case "--deadline-ms": deadline = Int(value)
+        case "--sample-ms": sample = Int(value) ?? 0
         case "--handshake-file": hsFile = value
         case "--handshake-ms": hsMs = Int(value)
         case "--log": log = value
@@ -48,10 +52,10 @@ func parseOptions(_ args: [String]) -> Options? {
         }
         i += 2
     }
-    guard let d = deadline, d > 0 else { return nil }
+    guard let d = deadline, d >= 0, sample >= 1 else { return nil }
     if (hsFile == nil) != (hsMs == nil) { return nil }
     if let m = hsMs, m <= 0 { return nil }
-    return Options(deadlineMs: d, handshakeFile: hsFile, handshakeMs: hsMs, logPath: log,
+    return Options(deadlineMs: d == 0 ? nil : d, sampleMs: sample, handshakeFile: hsFile, handshakeMs: hsMs, logPath: log,
                    command: Array(args[(sep + 1)...]))
 }
 
@@ -119,6 +123,8 @@ func windows(_ option: CGWindowListOption, owners: Set<pid_t>) -> [WindowInfo]? 
 final class Log {
     private let handle: FileHandle?
     private let start: Date
+    private let capBytes = 20_000_000  // long runs: past this, only breaches and the summary are logged
+    private var written = 0
     init(path: String?, start: Date) {
         self.start = start
         if let path {
@@ -131,7 +137,11 @@ final class Log {
         line["event"] = event
         line["t_ms"] = Int(Date().timeIntervalSince(start) * 1000)
         guard let data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) else { return }
+        let critical = event == "breach" || event == "summary" || event == "child_exited"
+        if written > capBytes && !critical { return }
         handle?.write(data + Data("\n".utf8))
+        written += data.count + 1
+        if written > capBytes && !critical { handle?.write(Data("{\"event\":\"log_capped\"}\n".utf8)) }
     }
 }
 
@@ -152,7 +162,7 @@ func onSignal(_: Int32) {
 // MARK: main
 
 guard let opts = parseOptions(Array(CommandLine.arguments.dropFirst())) else {
-    FileHandle.standardError.write(Data("usage: guard --deadline-ms N [--handshake-file PATH --handshake-ms M] [--log PATH] -- <cmd...>\n".utf8))
+    FileHandle.standardError.write(Data("usage: guard --deadline-ms N [--sample-ms P] [--handshake-file PATH --handshake-ms M] [--log PATH] -- <cmd...>\n".utf8))
     exit(Exit.usage.rawValue)
 }
 
@@ -207,11 +217,13 @@ func breach(_ code: Exit, _ why: String, _ info: [String: Any] = [:]) {
     log.write("breach", ["reason": why, "detail": info])
 }
 
-let samplePeriod = 0.010
+let samplePeriod = Double(opts.sampleMs) / 1000
 let fullWindowScanEvery = 10  // the all-windows scan is slow; on-screen windows are checked every tick
 var nextTick = Date()
 var sampleNanosTotal: UInt64 = 0
 var sampleNanosMax: UInt64 = 0
+let heartbeatEveryMs = 300_000
+var lastHeartbeatMs = 0
 while outcome == nil {
     nextTick = max(nextTick.addingTimeInterval(samplePeriod), Date())
     // Spinning the run loop lets NSWorkspace refresh frontmostApplication; it may return early.
@@ -274,7 +286,12 @@ while outcome == nil {
             breach(.handshakeTimeout, "handshake_missing", ["path": hs]); break
         }
     }
-    if now >= opts.deadlineMs {
+    if now - lastHeartbeatMs >= heartbeatEveryMs {
+        lastHeartbeatMs = now
+        log.write("heartbeat", ["samples": samples, "tree": tree.count, "windows": maxWindows,
+                                "sample_ms_mean": Double(sampleNanosTotal) / Double(samples) / 1e6])
+    }
+    if let deadline = opts.deadlineMs, now >= deadline {
         log.write("deadline", [:])
         kill(-targetPgid, SIGTERM)
         let termAt = Date()

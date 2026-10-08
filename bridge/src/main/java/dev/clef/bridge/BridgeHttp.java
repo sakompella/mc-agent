@@ -20,6 +20,7 @@ final class BridgeHttp {
  private static final Semaphore ENCODERS = new Semaphore(2);
  static void handle(HttpExchange x) throws IOException {
   try {
+   if (!ClefBridge.allowlist.allows(x.getRemoteAddress().getAddress())) { json(x,403,Map.of("error","Source address not allowed")); return; }
    if (x.getRequestHeaders().containsKey("Origin")) { json(x,403,Map.of("error","Browser origins are not allowed")); return; }
    if (x.getRequestMethod().equals("POST") && !"application/json".equalsIgnoreCase(x.getRequestHeaders().getFirst("Content-Type"))) { json(x,415,Map.of("error","Content-Type must be application/json")); return; }
    String token = ClefBridge.config.token;

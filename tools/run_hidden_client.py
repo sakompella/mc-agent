@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Launch a client instance in clef-bridge hidden mode, wrapped by tools/guard/guard.
 
-Usage: run_hidden_client.py INSTANCE {title,world} [--deadline-ms N] [--handshake-ms M]
+Usage: run_hidden_client.py INSTANCE {title,world} [--deadline-ms N] [--sample-ms P] [--handshake-ms M]
 
   title: no quick-play; the game stops at the title screen.
   world: quick-play into the server from client/make_launch_cmd.py (127.0.0.1:25565).
@@ -10,6 +10,8 @@ The mod jar in client/INSTANCE/mods must be byte-identical to bridge/build/libs.
 whole process group if the game is frontmost, shows any on-screen window, or never writes the
 handshake. Prints the guard's JSON summary; logs go to logs/hidden-client/.
 """
+from __future__ import annotations
+
 import argparse
 import hashlib
 import os
@@ -49,7 +51,8 @@ def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("instance")
     p.add_argument("stage", choices=["title", "world"])
-    p.add_argument("--deadline-ms", type=int)
+    p.add_argument("--deadline-ms", type=int, help="0 = no deadline (long runs); default is 25 s title / 40 s world")
+    p.add_argument("--sample-ms", type=int, help="guard tick; default 10 ms")
     p.add_argument("--handshake-ms", type=int, default=15000)
     args = p.parse_args()
 
@@ -57,13 +60,14 @@ def main() -> int:
     mods = list((instance / "mods").glob("clef-bridge*.jar"))
     if len(mods) != 1 or sha256(mods[0]) != sha256(BRIDGE_JAR):
         raise SystemExit(f"{instance}/mods must hold exactly one clef-bridge jar equal to {BRIDGE_JAR}")
-    deadline = args.deadline_ms or {"title": 25000, "world": 40000}[args.stage]
+    deadline = {"title": 25000, "world": 40000}[args.stage] if args.deadline_ms is None else args.deadline_ms
 
     out = ROOT / "logs/hidden-client"
     out.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     handshake = out / f"handshake-{args.stage}-{stamp}"
-    guard = [str(GUARD), "--deadline-ms", str(deadline), "--handshake-file", str(handshake),
+    sample = ["--sample-ms", str(args.sample_ms)] if args.sample_ms else []
+    guard = [str(GUARD), "--deadline-ms", str(deadline), *sample, "--handshake-file", str(handshake),
              "--handshake-ms", str(args.handshake_ms), "--log", str(out / f"guard-{args.stage}-{stamp}.jsonl"), "--"]
     os.chdir(instance)
     os.execv(str(GUARD), guard + hidden_command(instance, args.stage, handshake))

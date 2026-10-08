@@ -35,6 +35,7 @@ public final class ClefBridge implements ClientModInitializer {
  public static volatile double displayMs;
  static final java.util.concurrent.atomic.AtomicLong captureCalls = new java.util.concurrent.atomic.AtomicLong(), captureNanos = new java.util.concurrent.atomic.AtomicLong(), captureMaxNanos = new java.util.concurrent.atomic.AtomicLong();
  static Config config;
+ static volatile SourceAllowlist allowlist = SourceAllowlist.parse(null);
  static HttpServer server;
  static ExecutorService http;
  static long lastCapture, frameId;
@@ -57,7 +58,7 @@ public final class ClefBridge implements ClientModInitializer {
  }
  record Frame(long id, long capturedAt, double readbackMs, BufferedImage image) {}
  static final class Config {
-  String bind = "127.0.0.1"; int port = 8766; String token = ""; long capture_interval_ms = 50;
+  String bind = "127.0.0.1"; int port = 8766; String token = ""; long capture_interval_ms = 50; java.util.List<String> allow = null; String token_file = "";
  }
  static Thread daemon(Runnable r, String name) { Thread t = new Thread(r,name); t.setDaemon(true); return t; }
  @Override public void onInitializeClient() {
@@ -69,11 +70,14 @@ public final class ClefBridge implements ClientModInitializer {
    var path = FabricLoader.getInstance().getConfigDir().resolve("clef-bridge.json");
    if (Files.exists(path)) config = JSON.fromJson(Files.readString(path), Config.class);
    else { config = new Config(); Files.createDirectories(path.getParent()); Files.writeString(path, JSON.toJson(config)); }
+   if (config != null && config.token_file != null && !config.token_file.isBlank() && (config.token == null || config.token.isBlank()))
+    config.token = Files.readString(java.nio.file.Path.of(config.token_file)).trim();
    if (config == null || config.bind == null || config.port < 1 || config.port > 65535 || config.capture_interval_ms < 10 || config.capture_interval_ms > 60000)
     throw new IllegalArgumentException("Invalid bridge config");
    InetAddress bind = InetAddress.getByName(config.bind);
    if (!bind.isLoopbackAddress() && (config.token == null || config.token.isBlank()))
     throw new IllegalArgumentException("Non-loopback bind requires token");
+   allowlist = SourceAllowlist.parse(config.allow);
    server = HttpServer.create(new InetSocketAddress(bind, config.port), 16);
    http = new ThreadPoolExecutor(2, 4, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(16), r -> daemon(r,"clef-http"), new ThreadPoolExecutor.AbortPolicy());
    server.setExecutor(http); server.createContext("/", BridgeHttp::handle); server.start();

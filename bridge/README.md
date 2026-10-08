@@ -8,13 +8,22 @@ Build with `./gradlew --project-cache-dir "$HOME/.cache/clef-bridge-gradle" buil
 
 ## Config
 
-The first launch writes `config/clef-bridge.json`:
+The first launch writes `config/clef-bridge.json` with these defaults (loopback, no token):
 
 ```json
 {"bind":"127.0.0.1","port":8766,"token":"","capture_interval_ms":50}
 ```
 
-Non-loopback bind requires a nonempty token. With any configured token, all endpoints require `Authorization: Bearer <token>`, including health. HTTP is unencrypted. Use a private network or tunnel; do not expose this port to the public Internet. Configuration errors disable the bridge and log a reason; they do not stop the game. Interval must be 10..60000 ms. Restart after changing config.
+Full config, as used for remote access:
+
+```json
+{"bind":"0.0.0.0","port":8766,"token_file":"/path/to/run/bridge-token","allow":["127.0.0.0/8","::1","10.200.55.229","100.64.0.9","10.200.0.0/16"],"capture_interval_ms":50}
+```
+
+- `token`: the bearer token. `token_file`: read the token from this file (trimmed) when `token` is empty. Use the file so the config can be committed without the secret.
+- `allow`: source-IP allowlist. Entries are `ip` or `ip/prefix`, IPv4 or IPv6. If the key is missing, only loopback is allowed. An empty list allows nobody. A bad entry disables the bridge. A client outside the list gets 403 before any other check, including the token check.
+- Non-loopback bind requires a nonempty token (after `token_file` is read). With any configured token, all endpoints require `Authorization: Bearer <token>`, including health; a wrong or missing token gets 401. The loopback Host-header check applies only when no token is set, so LAN clients can use any Host. Browser requests (any `Origin` header) are always 403.
+- HTTP is unencrypted. Use a private network or tunnel; do not expose this port to the public Internet. Configuration errors disable the bridge and log a reason; they do not stop the game. Interval must be 10..60000 ms. Restart after changing config.
 
 The API never returns coordinates, entities, blocks, inventory contents, or server state. It only returns rendered pixels, renderer information, timing, and status messages. Screenshots can naturally show anything visible in the game, including menus or chat.
 

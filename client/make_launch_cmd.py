@@ -4,6 +4,8 @@
 Usage: make_launch_cmd.py            -> writes launch_cmd.txt (template, <WORK_DIR> placeholder)
        make_launch_cmd.py INSTANCE   -> prints the command for client/INSTANCE (shell-quoted)
 """
+from __future__ import annotations
+
 import json, shlex, sys
 from pathlib import Path
 
