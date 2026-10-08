@@ -6,3 +6,5 @@ _*.md
 results/raw/
 .bridge-token
 eval/screenshots/
+.bridge-url
+results/

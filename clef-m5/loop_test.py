@@ -19,7 +19,7 @@ from PIL import Image
 from benchmark import parse_size
 from minecraft_control import metrics
 from minecraft_control.clef_runtime import ClefController
-from minecraft_control.live import DEFAULT_TOKEN_FILE, DEFAULT_URL, YAW_STEP_DEG, Bridge, read_token
+from minecraft_control.live import DEFAULT_TOKEN_FILE, YAW_STEP_DEG, Bridge, default_url, read_token
 from minecraft_control.schema import bundled_questions
 
 TARGET_RATES_HZ = (1, 2, 3, 5, 10)
@@ -45,7 +45,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--frames", type=Path, help="folder of PNG screenshots to replay in a loop")
-    source.add_argument("--bridge", nargs="?", const=DEFAULT_URL, help=f"live Clef Bridge URL (default {DEFAULT_URL})")
+    source.add_argument("--bridge", nargs="?", const="default", help="live Clef Bridge URL (default: $CLEF_BRIDGE_URL or .bridge-url)")
     parser.add_argument("--token-file", type=Path, default=DEFAULT_TOKEN_FILE)
     parser.add_argument("--size", type=parse_size, default=(640, 360), help="live frame size WxH asked from the bridge")
     parser.add_argument("--objective", default="Explore the world on foot without taking damage.")
@@ -58,6 +58,8 @@ def main() -> None:
     parser.add_argument("--summary", default="results/loop_summary.json")
     parser.add_argument("--frames-out", type=Path, help="folder to save a few live frames")
     args = parser.parse_args()
+    if args.bridge == "default":
+        args.bridge = default_url()
     if args.act and not args.bridge:
         parser.error("--act needs --bridge")
 

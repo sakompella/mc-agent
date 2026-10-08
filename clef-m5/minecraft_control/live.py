@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import time
 import urllib.request
 from dataclasses import dataclass, field
@@ -15,8 +16,17 @@ from pathlib import Path
 
 from PIL import Image
 
-DEFAULT_URL = "http://10.200.75.201:8766"
-DEFAULT_TOKEN_FILE = Path(__file__).resolve().parent.parent / ".bridge-token"
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+DEFAULT_TOKEN_FILE = PROJECT_DIR / ".bridge-token"
+BRIDGE_URL_FILE = PROJECT_DIR / ".bridge-url"
+
+
+def default_url() -> str:
+    """The bridge URL comes from $CLEF_BRIDGE_URL or the untracked .bridge-url file."""
+    url = os.environ.get("CLEF_BRIDGE_URL") or (BRIDGE_URL_FILE.read_text().strip() if BRIDGE_URL_FILE.exists() else "")
+    if not url:
+        raise SystemExit("set CLEF_BRIDGE_URL or write the bridge URL to .bridge-url")
+    return url
 YAW_STEP_DEG = 15.0  # view turn per decision for forward_left / forward_right
 
 MOVEMENT_KEYS: dict[str, tuple[str, ...]] = {
@@ -62,8 +72,8 @@ class FrameResult:
 
 
 class Bridge:
-    def __init__(self, url: str = DEFAULT_URL, token: str | None = None, timeout_s: float = 10.0):
-        self.url = url.rstrip("/")
+    def __init__(self, url: str | None = None, token: str | None = None, timeout_s: float = 10.0):
+        self.url = (url or default_url()).rstrip("/")
         self.token = token if token is not None else read_token()
         self.timeout_s = timeout_s
 
