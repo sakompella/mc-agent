@@ -1,0 +1,45 @@
+{
+  "macos": "26.6",
+  "macos_build": "25G72",
+  "hardware_model": "Mac17,3",
+  "chip": "Apple M5",
+  "chip_is_base_m5": true,
+  "cpu_cores": {
+    "performance": "4",
+    "efficiency": "6"
+  },
+  "gpu_cores": 10,
+  "physical_memory_bytes": 17179869184,
+  "python": "3.12.15",
+  "packages": {
+    "mlx": "0.32.3",
+    "mlx-metal": "0.32.3",
+    "mlx-vlm": "0.7.6",
+    "mlx-lm": null,
+    "transformers": "5.19.0",
+    "huggingface_hub": "1.33.0",
+    "pillow": "12.3.0",
+    "numpy": "2.5.3"
+  },
+  "mlx_default_device": "Device(gpu, 0)",
+  "mlx_device_info": {
+    "device_name": "Apple M5",
+    "max_recommended_working_set_size": 12713115648,
+    "memory_size": 17179869184,
+    "architecture": "applegpu_g17g",
+    "max_buffer_length": 9534832640,
+    "resource_limit": 499000
+  },
+  "model_repo": "mlx-community/clef-flash-4bit",
+  "model_revision": "140bf7e037f5fa95a96535feca112f46c15927cf",
+  "model_quantization": {
+    "group_size": 64,
+    "bits": 4,
+    "mode": "affine"
+  },
+  "model_download_bytes": 6213939776,
+  "benchmark_git": {
+    "commit": null,
+    "dirty": false
+  }
+}

@@ -205,3 +205,11 @@ client/vulkan-min/config/vulkanmod_settings.json
 
 # Runtime secrets, pids, launchd plists
 run/
+
+# clef-m5
+clef-m5/.venv/
+clef-m5/.hf-cache/
+clef-m5/.bridge-token
+clef-m5/.bridge-url
+clef-m5/results/
+
