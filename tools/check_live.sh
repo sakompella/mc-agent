@@ -5,10 +5,9 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SECONDS_TO_RUN=${1:-60}
 RCON="python3 $ROOT/bench/rcon.py"
-M5() {
-  ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR USER@mac-b-vm \
-    "ssh -o BatchMode=yes -o ConnectTimeout=10 mac-b-host CONFIRM $(printf %q "$1")" 2>&1 | sed '1,/^=\{20,\}$/d' | sed '1,/^=\{20,\}$/d'
-}
+# run/site.env sets M5_SSH: a command that runs its one argument as a shell command on the Clef Mac.
+[[ -f $ROOT/run/site.env ]] && source "$ROOT/run/site.env"
+M5() { $M5_SSH "$1"; }
 pos() { $RCON "data get entity ClefBot Pos" | sed 's/.*: //'; }
 
 fail=0

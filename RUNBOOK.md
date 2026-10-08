@@ -17,17 +17,17 @@ tools/mc.sh logs [-f] [server|client|guard]
 
 | What | Where |
 | --- | --- |
-| Bridge (HTTP, token) | `0.0.0.0:8766`, e.g. `http://10.200.75.201:8766` (LAN), `http://100.64.0.8:8766` (Tailscale) |
+| Bridge (HTTP, token) | `0.0.0.0:8766`, e.g. `http://<m4-lan-ip>:8766` (LAN), `http://<m4-tailnet-ip>:8766` (Tailscale) |
 | Minecraft server | `127.0.0.1:25565` only |
 | RCON | `127.0.0.1:25575` only; password in `server/.rcon-password` |
 | Bridge token | `run/bridge-token` (mode 600, gitignored) |
-| Bridge config | `client/sodium-min/config/clef-bridge.json` (reads the token from `token_file`) |
+| Bridge config | `client/sodium-min/config/clef-bridge.json`, not in git. Copy `client/clef-bridge.example.json` there and fill in `token_file` and `allow`. |
 | LaunchAgent plists | `run/launchd/` (symlinked into `~/Library/LaunchAgents` while up) |
 | Logs | `run/logs/server.out`, `run/logs/client.log` (rotated, 3 x 10 MB), `run/logs/client-rss.log`, `logs/hidden-client/guard-world-*.jsonl` |
 
-Call the bridge: `curl -H "Authorization: Bearer $(cat run/bridge-token)" http://10.200.75.201:8766/health`. API: see `bridge/README.md`.
+Call the bridge: `curl -H "Authorization: Bearer $(cat run/bridge-token)" http://<m4-lan-ip>:8766/health`. API: see `bridge/README.md`.
 
-Source IPs allowed: loopback, `10.200.55.229` (M5), `100.64.0.9` (mac-b-vm), `10.200.0.0/16`. Others get 403. Edit `allow` in the bridge config, then restart the client. Both machines use DHCP: if the M4 address changes, the URL changes, not the allowlist (unless the M5 address changes too).
+Source IPs allowed: loopback, `<m5-lan-ip>` (M5), `<vm-tailnet-ip>` (the Linux VM), `<lan-cidr>`. Others get 403. Edit `allow` in the bridge config, then restart the client. Both machines use DHCP: if the M4 address changes, the URL changes, not the allowlist (unless the M5 address changes too).
 
 ## Rotate the token
 
@@ -55,4 +55,4 @@ The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) a
 
 ## Reset and end-to-end check
 - `tools/mc.sh reset` teleports ClefBot back to the fixed open-plains spawn (900.5 77 101.5, yaw 0). `up` does this too.
-- `tools/check_live.sh [seconds]` runs the whole chain: stack status, a Clef loop on the M5 (`~/sandbox/clef-minecraft-bench/run_loop.sh`), the player's position before and after, and a check that the M5 runs no java. Exit 0 means every check passed.
+- `tools/check_live.sh [seconds]` needs `run/site.env` to set `M5_SSH`, a command that runs one shell command on the Clef Mac. It runs the whole chain: stack status, a Clef loop on the M5 (`~/sandbox/clef-minecraft-bench/run_loop.sh`), the player's position before and after, and a check that the M5 runs no java. Exit 0 means every check passed.

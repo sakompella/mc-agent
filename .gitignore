@@ -207,6 +207,9 @@ client/vulkan-min/config/vulkanmod_settings.json
 run/
 .audit/
 
+# Site-specific bridge config (copy client/clef-bridge.example.json)
+client/*/config/clef-bridge.json
+
 # clef-m5
 clef-m5/.venv/
 clef-m5/.hf-cache/

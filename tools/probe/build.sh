@@ -3,7 +3,7 @@
 # Jars are fetched into build/lib; nothing is installed globally.
 set -eu
 cd "$(dirname "$0")"
-JAVA_HOME="${JAVA_HOME:-/Users/USER/Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home}"
+JAVA_HOME="${JAVA_HOME:-$HOME/Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home}"
 LIB=build/lib
 mkdir -p "$LIB" build/classes
 MAVEN=https://repo1.maven.org/maven2/org/lwjgl

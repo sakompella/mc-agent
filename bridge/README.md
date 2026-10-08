@@ -17,7 +17,7 @@ The first launch writes `config/clef-bridge.json` with these defaults (loopback,
 Full config, as used for remote access:
 
 ```json
-{"bind":"0.0.0.0","port":8766,"token_file":"/path/to/run/bridge-token","allow":["127.0.0.0/8","::1","10.200.55.229","100.64.0.9","10.200.0.0/16"],"capture_interval_ms":50}
+{"bind":"0.0.0.0","port":8766,"token_file":"/path/to/run/bridge-token","allow":["127.0.0.0/8","::1","<m5-lan-ip>","<lan-cidr>"],"capture_interval_ms":50}
 ```
 
 - `token`: the bearer token. `token_file`: read the token from this file (trimmed) when `token` is empty. Use the file so the config can be committed without the secret.

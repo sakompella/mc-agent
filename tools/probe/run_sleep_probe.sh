@@ -2,7 +2,7 @@
 # No GUI initialization. Both probes finish in about six seconds.
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
-JAVA_HOME="${JAVA_HOME:-/Users/USER/Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home}"
+JAVA_HOME="${JAVA_HOME:-$HOME/Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home}"
 LIB="$HERE/build/lib"
 CP="$HERE/build/classes:$LIB/lwjgl-3.3.3.jar:$LIB/lwjgl-3.3.3-natives-macos-arm64.jar"
 MODE="${1:-sleep}"

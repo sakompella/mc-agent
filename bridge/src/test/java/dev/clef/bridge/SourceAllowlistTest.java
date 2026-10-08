@@ -16,14 +16,14 @@ class SourceAllowlistTest {
         var list = SourceAllowlist.parse(null);
         assertTrue(allows(list, "127.0.0.1"));
         assertTrue(allows(list, "::1"));
-        assertFalse(allows(list, "10.200.55.229"));
+        assertFalse(allows(list, "192.0.2.10"));
     }
 
     @Test
     void cidrAndSingleAddresses() throws Exception {
-        var list = SourceAllowlist.parse(List.of("127.0.0.0/8", "100.64.0.9", "10.200.0.0/16"));
-        assertTrue(allows(list, "10.200.55.229"));
-        assertTrue(allows(list, "10.200.255.1"));
+        var list = SourceAllowlist.parse(List.of("127.0.0.0/8", "100.64.0.9", "198.51.100.0/24"));
+        assertTrue(allows(list, "198.51.100.10"));
+        assertTrue(allows(list, "198.51.100.250"));
         assertFalse(allows(list, "10.111.0.1"));
         assertTrue(allows(list, "100.64.0.9"));
         assertFalse(allows(list, "100.64.0.10"));

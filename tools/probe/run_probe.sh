@@ -6,7 +6,7 @@ set -eu
 MODE="${1:?usage: run_probe.sh init|fbo}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-JAVA="${JAVA_HOME:-/Users/USER/Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home}/bin/java"
+JAVA="${JAVA_HOME:-$HOME/Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home}/bin/java"
 LIB="$HERE/build/lib"
 OUT="$ROOT/logs/probe"
 mkdir -p "$OUT"

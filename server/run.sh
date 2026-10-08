@@ -4,7 +4,7 @@
 # Variant picks which jars in mods-<variant>/ are symlinked into mods/.
 set -euo pipefail
 cd "$(dirname "$0")"
-JAVA=/Users/USER/Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home/bin/java
+JAVA="${JAVA_HOME:-$HOME/Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home}/bin/java"
 PIDFILE=run.pid
 mkdir -p logs
 

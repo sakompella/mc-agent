@@ -37,7 +37,7 @@ time.sleep(args.warmup)
 health = json.loads(get("/health")[0])
 pid = None
 if args.instance:
-    pattern = r"^/Users/USER/Library/Java/.*/bin/java .*" + args.instance
+    pattern = rf"^{Path.home()}/Library/Java/.*/bin/java .*" + args.instance
     matches = subprocess.check_output(["pgrep", "-f", pattern], text=True).split()
     if len(matches) != 1:
         raise RuntimeError("Expected one client Java pid")
