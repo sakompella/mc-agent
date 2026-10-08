@@ -205,6 +205,7 @@ client/vulkan-min/config/vulkanmod_settings.json
 
 # Runtime secrets, pids, launchd plists
 run/
+.audit/
 
 # clef-m5
 clef-m5/.venv/

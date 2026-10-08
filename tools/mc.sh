@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Persistent Minecraft stack on this Mac: dedicated server + hidden client, as user LaunchAgents.
-# Usage: tools/mc.sh up | down | status | logs [-f] [server|client|guard]
+# Usage: tools/mc.sh up | reset | down | status | logs [-f] [server|client|guard]
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -9,6 +9,9 @@ DOMAIN=gui/$(id -u)
 AGENTS_DIR=$HOME/Library/LaunchAgents
 BRIDGE=http://127.0.0.1:8766
 RCON="python3 $ROOT/bench/rcon.py"
+# Open plains with a clear view (seed 424242), chosen from frames in logs/scene/grid2.jpg.
+SPAWN_XYZ="900 77 101"
+SPAWN_POSE="900.5 77 101.5 0 5"
 
 label() { echo "dev.clef.mc.$1"; }
 is_loaded() { launchctl print "$DOMAIN/$(label "$1")" >/dev/null 2>&1; }
@@ -41,7 +44,7 @@ server_done() { [[ $ROOT/server/logs/latest.log -nt $RUN/.server-start ]] && gre
 bridge_up() { bridge_get /health | grep -q '"ok":true'; }
 
 set_scene() {
-  for cmd in "time set noon" "weather clear" "gamerule spawn_mobs false" "gamerule advance_time false" "gamerule advance_weather false"; do
+  for cmd in "time set noon" "weather clear" "difficulty peaceful" "gamerule spawn_mobs false" "gamerule advance_time false" "gamerule advance_weather false" "setworldspawn $SPAWN_XYZ"; do
     echo "rcon: $cmd -> $($RCON "$cmd")"
   done
 }
@@ -70,7 +73,16 @@ cmd_up() {
     launchctl kickstart -k "$DOMAIN/$(label client)"
   fi
   wait_for 180 "bridge /health" bridge_up
+  wait_for 60 "player online" player_online
+  place_player
   echo "up. bridge: $BRIDGE (token: $RUN/bridge-token)"
+}
+
+player_online() { $RCON "list" | grep -q ClefBot; }
+
+place_player() {
+  echo "rcon: $($RCON "spawnpoint ClefBot $SPAWN_XYZ")"
+  echo "rcon: $($RCON "tp ClefBot $SPAWN_POSE")"
 }
 
 cmd_down() {
@@ -117,8 +129,9 @@ cmd_logs() {
 
 case ${1:-} in
   up) cmd_up ;;
+  reset) place_player ;;
   down) cmd_down ;;
   status) cmd_status ;;
   logs) shift; cmd_logs "$@" ;;
-  *) echo "usage: $0 up | down | status | logs [-f] [server|client|guard]" >&2; exit 2 ;;
+  *) echo "usage: $0 up | reset | down | status | logs [-f] [server|client|guard]" >&2; exit 2 ;;
 esac

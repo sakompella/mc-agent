@@ -52,3 +52,7 @@ The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) a
 - Server `player-idle-timeout=0`: no idle kick. The client has no AFK limiter: the bridge forces the frame limit to NONE (`throttle_reason` in `/health`).
 - Client heap is capped at 2 GB (`-Xmx2G`). RSS of the whole client tree is sampled to `run/logs/client-rss.log`; check it for growth.
 - `run/logs/server.out` is moved to `server.out.1` on each `up`.
+
+## Reset and end-to-end check
+- `tools/mc.sh reset` teleports ClefBot back to the fixed open-plains spawn (900.5 77 101.5, yaw 0). `up` does this too.
+- `tools/check_live.sh [seconds]` runs the whole chain: stack status, a Clef loop on the M5 (`~/sandbox/clef-minecraft-bench/run_loop.sh`), the player's position before and after, and a check that the M5 runs no java. Exit 0 means every check passed.
