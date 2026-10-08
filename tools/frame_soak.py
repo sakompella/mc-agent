@@ -6,7 +6,6 @@ Usage: python3 tools/frame_soak.py --minutes 60 --window 10 --out logs/soak/<nam
 """
 import argparse
 import json
-import re
 import subprocess
 import time
 import urllib.request
@@ -32,7 +31,7 @@ def game_pid() -> int | None:
 
 def cpu_seconds_and_rss(pid: int) -> tuple[float, int]:
     fields = subprocess.run(["ps", "-o", "time=,rss=", "-p", str(pid)], capture_output=True, text=True).stdout.split()
-    parts = [float(p) for p in re.split("[:]", fields[0])]
+    parts = [float(p) for p in fields[0].split(":")]
     seconds = sum(v * 60 ** i for i, v in enumerate(reversed(parts)))
     return seconds, int(fields[1]) // 1024
 
@@ -53,6 +52,8 @@ def main() -> None:
     a = p.parse_args()
     a.out.parent.mkdir(parents=True, exist_ok=True)
     pid = game_pid()
+    if pid is None:
+        raise SystemExit("no hidden client running; start it with tools/mc.sh up")
     bridge("/stats/reset", b"{}")
     cpu0, _ = cpu_seconds_and_rss(pid)
     t0 = time.monotonic()
