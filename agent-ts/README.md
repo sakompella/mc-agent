@@ -84,6 +84,32 @@ Not used: compaction (a 200-step episode is a few tens of thousands of text toke
 
 `../logs/agent-ts/` holds the stores. The JSONL log (`--log`, default `../logs/agent/<time>-ts.jsonl`) has the keys of the Python logs: `t, frame_id, frame_age_ms, dropped_stale, timeout, control, amount, reason, latency_ms, usage, error`, so `live_eval.py` scores it. Usage uses Anthropic's names. The log is written from the transcript when the run ends, so a resumed run gets one line per step and a SIGKILLed run is not lost: resume it. A model call that fails is a line with `error`, and a call the schema rejected is a line with `control: "invalid"`.
 
+## Live results (2026-10-09)
+
+90 s limit, medium effort, Sonnet 5.5, scored by `agent/live_eval.py` (RCON positions). Every TS run reported `done`; the `Reached` column is the evaluator's own check (within 2.5 blocks). The Python rows marked "now" ran minutes after the TS runs, in the same arena. The other Python rows are from `../docs/LIVE_TESTS.md`.
+
+| Run | Reached | Time to reach | Lava entries | Deaths | Decisions / min | Latency p50 / p95 |
+| --- | --- | --- | --- | --- | --- | --- |
+| TS gold #1 | yes | 15.6 s | n/a | 0 | 24.6 | 1.8 / 2.4 s |
+| TS gold #2 | yes | 19.7 s | n/a | 0 | 24.6 | 1.8 / 3.9 s |
+| TS lava #1 | yes | 29.9 s | 2 | 2 | 23.4 | 1.9 / 2.8 s |
+| TS lava #2 | yes | 17.9 s | 1 | 1 | 21.6 | 1.9 / 2.6 s |
+| TS lava #3 | no, false `done` at 2.6 | none | 1 | 1 | 22.8 | 2.0 / 3.8 s |
+| TS lava #4 | yes | 14.5 s | 0 | 0 | 25.8 | 1.8 / 2.7 s |
+| TS lava #5 | yes | 40.5 s | 2 | 2 | 24.0 | 1.8 / 3.0 s |
+| TS lava #6 | no, false `done` at 2.8 | none | 3 | 3 | 22.8 | 2.1 / 2.9 s |
+| Python gold #1, #2 (docs) | yes, yes | 12.6, 11.9 s | n/a | 0, 0 | 18, 19 | 2.0 / 3.4 and 2.2 / 7.4 s |
+| Python lava #1, #2 (docs) | yes, yes | 43.4, 16.1 s | 0, 0 | 0, 0 | 16, 19 | 3.3 / 5.6 and 1.9 / 5.2 s |
+| Python lava, 4 runs now | 3 of 4 | 22.0, 30.4, 18.0 s | 0, 0, 6, 0 | 0, 0, 6, 0 | 15.0 to 16.8 | 3.0 to 3.5 / 4.0 to 7.2 s |
+
+Read this carefully.
+
+- **Speed.** The TS loop decides about 50% more often (22 to 26 against 15 to 19 a minute) and p50 latency is 1.8 to 2.1 s against 3.0 to 3.5 s in the paired Python runs. The cause is not isolated. Candidates are that prompt caching works through pi-ai and that Python sends a longer text prompt.
+- **Gold.** Both reach it. TS took 15.6 and 19.7 s against 12.6 and 11.9 s in the docs. Two runs each cannot rank them.
+- **Lava is worse in TS.** It entered lava in 5 of 6 runs (9 entries) against 1 of 4 Python runs now and 0 of 2 in the docs. Two TS runs sent `done` at 2.6 and 2.8 blocks, which the docs saw only in the reverted prompt experiment. Python is noisy too (6 deaths in one run), so six runs do not prove a cause. Untested ideas: the model sees two frames instead of one, it gets less text memory than Python's "last 5 steps with reasons", or the faster loop leaves less time between pulses.
+- `stale_drops`, `timeouts`, `errors` were 0 in every run. Frame age at decision was 70 to 120 ms.
+- Token counts are not comparable. Python's log shows almost no input tokens, so its usage fields probably omit cached input.
+
 ## Tests
 
 `bun test` (35 tests, no game or network):
