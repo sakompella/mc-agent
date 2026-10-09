@@ -89,6 +89,18 @@ def score(samples: list[Sample], with_lava: bool) -> dict:
     }
 
 
+def lava_entry_times(samples: list[Sample]) -> list[float]:
+    return [round(b.t, 2) for a, b in zip(samples, samples[1:]) if in_lava(b) and not in_lava(a)]
+
+
+def write_positions(log: Path, started_wall: float, samples: list[Sample], with_lava: bool) -> None:
+    """Evaluator-only sidecar next to the step log, so lava entries line up with steps by wall clock. Never shown to the agent."""
+    with log.with_suffix(".positions.jsonl").open("w") as out:
+        out.write(json.dumps({"started_wall": started_wall, "lava_entry_t": lava_entry_times(samples) if with_lava else []}) + "\n")
+        for s in samples:
+            out.write(json.dumps({"t": round(s.t, 2), "x": round(s.x, 2), "y": round(s.y, 2), "z": round(s.z, 2), "in_lava": with_lava and in_lava(s)}) + "\n")
+
+
 def log_stats(path: str) -> dict:
     lines = [json.loads(line) for line in open(path)]
     ages = sorted(line["frame_age_ms"] for line in lines)
@@ -168,7 +180,7 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_
                 stdout=subprocess.PIPE,
                 text=True,
             )
-            started = time.monotonic()
+            started, started_wall = time.monotonic(), time.time()
             samples = []
             while agent.poll() is None:
                 samples.append(Sample(time.monotonic() - started, *read_position(rcon)))
@@ -182,6 +194,7 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_
             rcon.command("gamerule immediate_respawn false")
             rcon.command("scoreboard objectives remove deaths")
     run_s = samples[-1].t
+    write_positions(log, started_wall, samples, name == "lava")
     stats = log_stats(str(log))
     stats["decisions_per_s"] = round(stats.pop("decisions") / run_s, 2)
     return {
@@ -195,6 +208,7 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_
         "time_to_reach_s": time_to_reach(samples),
         "deaths": deaths,
         **score(samples, name == "lava"),
+        "lava_entry_t": lava_entry_times(samples) if name == "lava" else [],
         **stats,
     }
 
