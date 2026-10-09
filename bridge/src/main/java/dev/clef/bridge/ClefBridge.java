@@ -26,7 +26,8 @@ public final class ClefBridge implements ClientModInitializer {
  static final Gson JSON = new Gson();
  static final FrameStats STATS = new FrameStats();
  static final ArrayBlockingQueue<InputRequest> INPUT = new ArrayBlockingQueue<>(128);
- static final Set<String> HELD = new HashSet<>(), TAPS = new HashSet<>();
+ static final HoldExpiry HOLDS = new HoldExpiry(System.currentTimeMillis());
+ static final Set<String> TAPS = new HashSet<>();
  static final ExecutorService CONVERT = Executors.newSingleThreadExecutor(r -> daemon(r, "clef-convert"));
  static final AtomicBoolean BUSY = new AtomicBoolean();
  static volatile Frame newest;
@@ -139,18 +140,21 @@ public final class ClefBridge implements ClientModInitializer {
  }
  public static void tick() {
   if (server == null) return;
-  for(String a:TAPS) if(!HELD.contains(a)) down(a,false);
+  long now = System.currentTimeMillis();
+  for(String a:TAPS) if(!HOLDS.held().contains(a)) down(a,false);
   TAPS.clear();
   InputRequest r;
   while((r=INPUT.poll()) != null) {
-   if(r.releaseAll()) { for(String a:HELD) down(a,false); HELD.clear(); }
-   for(String a:r.release()) { HELD.remove(a); TAPS.remove(a); down(a,false); }
-   for(String a:r.hold()) { if(HELD.add(a)) press(a); }
+   HOLDS.noteInput(now);
+   if(r.releaseAll()) { for(String a:HOLDS.held()) down(a,false); HOLDS.releaseAll(); }
+   for(String a:r.release()) { HOLDS.release(a); TAPS.remove(a); down(a,false); }
+   for(String a:r.hold()) { if(HOLDS.hold(a, now, r.holdMs())) press(a); }
    for(String a:r.tap()) { press(a); TAPS.add(a); }
    var player = Minecraft.getInstance().player;
    if(player != null) player.turn(r.yawDeg()/0.15, r.pitchDeg()/0.15);
   }
-  for(String a:HELD) down(a, Minecraft.getInstance().screen == null);
+  for(String a:HOLDS.expire(now)) down(a,false);
+  for(String a:HOLDS.held()) down(a, Minecraft.getInstance().screen == null);
  }
  public static void close() {
   HiddenFrameLimiter.close();

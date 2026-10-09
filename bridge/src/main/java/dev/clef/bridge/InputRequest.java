@@ -16,8 +16,10 @@ import java.util.stream.IntStream;
  *
  * <p>JSON body: an object with optional fields {@code hold}, {@code release}, {@code tap} (arrays of
  * names in {@link #NAMES}), {@code release_all} (boolean) and {@code look}, an object with optional
- * finite numbers {@code yaw_deg} and {@code pitch_deg} (missing means 0). Unknown or duplicate
- * fields, in the body or in {@code look}, are rejected.
+ * finite numbers {@code yaw_deg} and {@code pitch_deg} (missing means 0). {@code hold_ms} is an
+ * optional integer 1..{@link #MAX_HOLD_MS}: the keys in {@code hold} are released that long after
+ * the request is applied (missing means held until released). Unknown or duplicate fields, in the
+ * body or in {@code look}, are rejected.
  */
 public record InputRequest(
         List<String> hold,
@@ -25,10 +27,12 @@ public record InputRequest(
         List<String> tap,
         boolean releaseAll,
         double yawDeg,
-        double pitchDeg) {
+        double pitchDeg,
+        long holdMs) {
 
     public static final int MAX_BODY_CHARS = 4096;
     public static final int MAX_NAMES_PER_LIST = 32;
+    public static final long MAX_HOLD_MS = 5000;
 
     public static final Set<String> NAMES;
 
@@ -41,7 +45,16 @@ public record InputRequest(
         NAMES = java.util.Collections.unmodifiableSet(names);
     }
 
+    public InputRequest(
+            List<String> hold, List<String> release, List<String> tap, boolean releaseAll, double yawDeg, double pitchDeg) {
+        this(hold, release, tap, releaseAll, yawDeg, pitchDeg, 0);
+    }
+
+    /** {@code holdMs} 0 means no expiry. */
     public InputRequest {
+        if (holdMs < 0 || holdMs > MAX_HOLD_MS) {
+            throw new IllegalArgumentException("holdMs must be 0.." + MAX_HOLD_MS);
+        }
         hold = validatedNames("hold", hold);
         release = validatedNames("release", release);
         tap = validatedNames("tap", tap);
@@ -81,6 +94,7 @@ public record InputRequest(
         List<String> tap = List.of();
         boolean releaseAll = false;
         double[] look = {0.0, 0.0};
+        long holdMs = 0;
         Set<String> seen = new HashSet<>();
         reader.beginObject();
         while (reader.hasNext()) {
@@ -99,11 +113,20 @@ public record InputRequest(
                     releaseAll = reader.nextBoolean();
                 }
                 case "look" -> look = readLook(reader);
+                case "hold_ms" -> {
+                    if (reader.peek() != JsonToken.NUMBER) {
+                        throw new IllegalArgumentException("hold_ms must be an integer");
+                    }
+                    holdMs = reader.nextLong();
+                    if (holdMs < 1 || holdMs > MAX_HOLD_MS) {
+                        throw new IllegalArgumentException("hold_ms must be 1.." + MAX_HOLD_MS);
+                    }
+                }
                 default -> throw new IllegalArgumentException("unknown field: " + field);
             }
         }
         reader.endObject();
-        return new InputRequest(hold, release, tap, releaseAll, look[0], look[1]);
+        return new InputRequest(hold, release, tap, releaseAll, look[0], look[1], holdMs);
     }
 
     private static double[] readLook(JsonReader reader) throws IOException {

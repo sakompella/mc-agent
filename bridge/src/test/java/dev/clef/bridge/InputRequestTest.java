@@ -37,6 +37,20 @@ class InputRequestTest {
     }
 
     @Test
+    void holdMsIsOptionalAndBounded() {
+        assertEquals(0, InputRequest.parse("{\"hold\":[\"forward\"]}").holdMs());
+        assertEquals(250, InputRequest.parse("{\"hold\":[\"forward\"],\"hold_ms\":250}").holdMs());
+        assertEquals(5000, InputRequest.parse("{\"hold_ms\":5000}").holdMs());
+        rejects("{\"hold_ms\":0}");
+        rejects("{\"hold_ms\":-1}");
+        rejects("{\"hold_ms\":5001}");
+        rejects("{\"hold_ms\":2.5}");
+        rejects("{\"hold_ms\":\"250\"}");
+        rejects("{\"hold_ms\":null}");
+        rejects("{\"hold_ms\":1,\"hold_ms\":2}");
+    }
+
+    @Test
     void everyNameIsAccepted() {
         String all = InputRequest.NAMES.stream().map(n -> "\"" + n + "\"").collect(Collectors.joining(","));
         assertEquals(InputRequest.NAMES.size(), InputRequest.parse("{\"tap\":[" + all + "]}").tap().size());
