@@ -23,6 +23,7 @@ SETTLE_S = 0.15
 NEW_FRAME_POLL_S = 0.02
 MEMORY_STEPS = 5
 MAX_STEPS = 200
+NOTES_CHARS = 400
 
 PULSE_MS = (250, 500, 1000)
 TURN_DEG = (15, 45, 90)
@@ -38,7 +39,7 @@ NO_AMOUNT = ("stop", "close_menu", "respawn", "done")
 CONTROLS = (*HELD_KEYS, *TURNS, *NO_AMOUNT)
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
-PROMPT_NAMES = ("v01",)
+PROMPT_NAMES = ("v01", "general", "general_notes")
 DEFAULT_PROMPT = "v01"
 NO_RECENT = "(none yet)"
 PLACEHOLDER = re.compile(r"\{(objective|recent|notes)\}")
@@ -68,6 +69,7 @@ class Action:
     control: str
     amount: int | None  # duration_ms for held keys, degrees for turns
     reason: str
+    notes: str = ""  # the agent's own running memory, only asked for by the *_notes prompts
 
     def request(self) -> dict:
         """The bridge request. A pulse replaces whatever was held; held keys expire after hold_ms."""
@@ -95,13 +97,13 @@ def parse_action(text: str) -> Action:
     """Anything invalid becomes stop."""
     try:
         raw = json.loads(text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip())
-        control, reason = raw["control"], str(raw.get("reason", ""))[:200]
+        control, reason, notes = raw["control"], str(raw.get("reason", ""))[:200], str(raw.get("notes") or "")[:NOTES_CHARS]
         if control in HELD_KEYS and raw.get("duration_ms") in PULSE_MS:
-            return Action(control, raw["duration_ms"], reason)
+            return Action(control, raw["duration_ms"], reason, notes)
         if control in TURNS and raw.get("turn_deg") in TURN_DEG:
-            return Action(control, raw["turn_deg"], reason)
+            return Action(control, raw["turn_deg"], reason, notes)
         if control in NO_AMOUNT:
-            return Action(control, None, reason)
+            return Action(control, None, reason, notes)
         return stop(f"invalid action: {text}")
     except (ValueError, KeyError, TypeError, AttributeError):
         return stop(f"unparsable reply: {text}")
@@ -124,7 +126,8 @@ def build_request(objective: str, png: bytes, memory: list[Action], prompt: Prom
     """Only the screenshot, the objective and the agent's own recent actions go in."""
     prompt = prompt or load_prompt()
     recent = "\n".join(f"{i}. {a.control} {a.amount or ''} - {a.reason}" for i, a in enumerate(memory, 1))
-    text = prompt.render_step(objective=objective, recent=recent or NO_RECENT)
+    notes = memory[-1].notes if memory else ""
+    text = prompt.render_step(objective=objective, recent=recent or NO_RECENT, notes=notes or NO_RECENT)
     return {
         "model": MODEL,
         "max_tokens": 1024,
@@ -168,7 +171,8 @@ class Sonnet:
 
     def decide(self, objective: str, frame: Frame, memory: list[Action]) -> Verdict:
         text, usage = self.endpoint.text(build_request(objective, frame.png, memory, self.prompt))
-        return Verdict(parse_action(text), usage)
+        action = parse_action(text)
+        return Verdict(action, usage, {"notes": action.notes} if action.notes else {})
 
 
 def run(

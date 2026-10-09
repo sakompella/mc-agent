@@ -57,5 +57,30 @@ class PromptFiles(unittest.TestCase):
                 self.assertNotRegex(sonnet.Prompt(name, "", step).render_step(objective="", recent="", notes=""), r"\{(objective|recent|notes)\}")
 
 
+class Notes(unittest.TestCase):
+    def test_notes_are_parsed_and_capped(self):
+        action = sonnet.parse_action('{"control":"stop","reason":"r","notes":"%s"}' % ("n" * 1000))
+        self.assertEqual(action.notes, "n" * sonnet.NOTES_CHARS)
+        self.assertEqual(sonnet.parse_action('{"control":"stop","notes":null}').notes, "")
+        self.assertEqual(sonnet.parse_action('{"control":"stop"}').notes, "")
+
+    def test_last_notes_come_back_only_in_prompts_that_ask_for_them(self):
+        memory = [Action("forward", 250, "a", "old plan"), Action("turn_left", 45, "b", "new plan")]
+        asked = sonnet.build_request("walk to the gold block", b"png", memory, sonnet.load_prompt("general_notes"))
+        text = asked["messages"][0]["content"][1]["text"]
+        self.assertIn("new plan", text)
+        self.assertNotIn("old plan", text)
+        plain = sonnet.build_request("walk to the gold block", b"png", memory, sonnet.load_prompt("general"))
+        self.assertNotIn("plan", plain["messages"][0]["content"][1]["text"])
+
+    def test_first_step_has_no_notes_yet(self):
+        text = sonnet.build_request("x", b"png", [], sonnet.load_prompt("general_notes"))["messages"][0]["content"][1]["text"]
+        self.assertIn("Your notes: (none yet)", text)
+
+    def test_memory_without_notes_says_none_yet(self):
+        text = sonnet.build_request("x", b"png", [Action("stop", None, "r")], sonnet.load_prompt("general_notes"))["messages"][0]["content"][1]["text"]
+        self.assertIn("Your notes: (none yet)", text)
+
+
 if __name__ == "__main__":
     unittest.main()
