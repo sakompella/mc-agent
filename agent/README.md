@@ -1,5 +1,19 @@
 # Screenshot-only agent loop
 
+## Sonnet mode (default)
+
+Claude Sonnet 5.5 is the whole brain. Each step it gets the newest frame, the objective and its last 5 (control, reason) pairs. It returns JSON `{control, duration_ms | turn_deg, reason}`. There are no fixed questions and no policy table. Code in `agent/sonnet.py` parses the reply at the boundary (anything invalid becomes `stop`) and sends one bounded pulse: 250, 500 or 1000 ms for forward, jump_forward, strafe_left/right and back_off, and 15, 45 or 90 degrees for turns. `done` ends the episode as `reached`. `stop` and `close_menu` need no amount.
+
+The call goes to the endpoint (`model-endpoint.example/v1/messages`, model `claude-sonnet-5-5`, adaptive thinking, medium effort) over one reused `httpx.Client`. The key comes from `$MODEL_API_KEY` or `~/.prime/agent/models.json` and is never logged. A call that takes over 8 s is dropped and logged. Steps are capped by `--max-steps`.
+
+```sh
+uv run --with httpx --with python-dotenv python -m agent "walk to the gold block" --seconds 90
+```
+
+Jev mode is still here: `--backend pplx|clef_cloud|openjev`. The rest of this file describes it.
+
+---
+
 Reads the newest frame from the hidden client's bridge, asks a fixed set of visual questions, maps the answers to one short control, and sends it. The model sees pixels and the objective text, nothing else.
 
 ## Run

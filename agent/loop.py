@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from agent import sonnet
 from agent.backends import BACKENDS, DEFAULT_ENV_FILE, DEFAULT_TIMEOUT_S, DecisionTimeout, make_backend
 from agent.bridge import Bridge, Frame
 from agent.policy import PULSES, Approach, Control, GaveUp, State, choose
@@ -113,8 +114,9 @@ def run(backend, bridge: Bridge, objective: str, seconds: float, max_age_ms: flo
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Screenshot-only Minecraft agent loop.")
+    parser.add_argument("--max-steps", type=int, default=sonnet.MAX_STEPS)
     parser.add_argument("objective", nargs="?", default="walk to the gold block")
-    parser.add_argument("--backend", choices=BACKENDS, default="pplx")
+    parser.add_argument("--backend", choices=("sonnet", *BACKENDS), default="sonnet", help="sonnet is the whole brain; the rest are Jev-mode deciders")
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--max-age-ms", type=float, default=DEFAULT_MAX_AGE_MS)
     parser.add_argument("--timeout-s", type=float, default=DEFAULT_TIMEOUT_S, help="per decision request")
@@ -122,6 +124,11 @@ def main() -> None:
     parser.add_argument("--log", type=Path, help="JSONL path, default logs/agent/<time>-<backend>.jsonl")
     args = parser.parse_args()
     log_path = args.log or LOG_DIR / f"{datetime.now():%Y%m%d-%H%M%S}-{args.backend}.jsonl"
+    if args.backend == "sonnet":
+        outcome = sonnet.run(sonnet.Sonnet(sonnet.api_key()), Bridge(), args.objective, args.seconds, log_path, args.max_steps)
+        print(f"log: {log_path}")
+        print(f"outcome: {outcome}")
+        return
     backend = make_backend(args.backend, args.env_file, args.timeout_s)
     outcome = run(backend, Bridge(), args.objective, args.seconds, args.max_age_ms, log_path)
     print(f"log: {log_path}")

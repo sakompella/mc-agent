@@ -1,0 +1,183 @@
+"""Sonnet is the whole brain: it sees the screenshot and picks the next control. No questions, no policy table."""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+import httpx
+
+from agent.bridge import Bridge
+
+ENDPOINT_URL = "http://model-endpoint.example/v1/messages"
+MODELS_FILE = Path.home() / ".prime/agent/models.json"
+MODEL = "claude-sonnet-5-5"
+CALL_LIMIT_S = 8.0
+SETTLE_S = 0.15
+NEW_FRAME_POLL_S = 0.02
+MEMORY_STEPS = 5
+MAX_STEPS = 200
+
+PULSE_MS = (250, 500, 1000)
+TURN_DEG = (15, 45, 90)
+HELD_KEYS = {
+    "forward": ("forward",),
+    "jump_forward": ("forward", "jump"),
+    "strafe_left": ("left",),
+    "strafe_right": ("right",),
+    "back_off": ("back",),
+}
+TURNS = {"turn_left": -1, "turn_right": 1}
+NO_AMOUNT = ("stop", "close_menu", "done")
+CONTROLS = (*HELD_KEYS, *TURNS, *NO_AMOUNT)
+
+SYSTEM = f"""You control a Minecraft player from first-person screenshots. You see one screenshot per step.
+Pick the next control and reply with only a JSON object: {{"control": ..., "duration_ms": ..., "turn_deg": ..., "reason": "<one short line>"}}.
+Controls: {", ".join(CONTROLS)}.
+- Moving controls ({", ".join((*HELD_KEYS,))}) need duration_ms, one of {PULSE_MS}. The player stands still while you think.
+- turn_left and turn_right need turn_deg, one of {TURN_DEG}.
+- stop, close_menu and done need nothing else. close_menu closes an open inventory or menu.
+- Send done only when you have reached the objective.
+Stay out of lava and water and avoid dropping into pits."""
+
+
+@dataclass(frozen=True)
+class Action:
+    control: str
+    amount: int | None  # duration_ms for held keys, degrees for turns
+    reason: str
+
+    def request(self) -> dict:
+        """The bridge request. A pulse replaces whatever was held; held keys expire after hold_ms."""
+        body: dict = {"release_all": True}
+        if self.control in HELD_KEYS:
+            body |= {"hold": list(HELD_KEYS[self.control]), "hold_ms": self.amount}
+        elif self.control in TURNS:
+            body["look"] = {"yaw_deg": TURNS[self.control] * self.amount}
+        elif self.control == "close_menu":
+            body["tap"] = ["close_screen"]
+        return body
+
+    @property
+    def wait_s(self) -> float:
+        return self.amount / 1000 if self.control in HELD_KEYS else 0.0
+
+
+def stop(reason: str) -> Action:
+    return Action("stop", None, reason[:200])
+
+
+def parse_action(text: str) -> Action:
+    """Anything invalid becomes stop."""
+    try:
+        raw = json.loads(text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip())
+        control, reason = raw["control"], str(raw.get("reason", ""))[:200]
+        if control in HELD_KEYS and raw.get("duration_ms") in PULSE_MS:
+            return Action(control, raw["duration_ms"], reason)
+        if control in TURNS and raw.get("turn_deg") in TURN_DEG:
+            return Action(control, raw["turn_deg"], reason)
+        if control in NO_AMOUNT:
+            return Action(control, None, reason)
+        return stop(f"invalid action: {text}")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return stop(f"unparsable reply: {text}")
+
+
+def api_key() -> str:
+    return os.environ.get("MODEL_API_KEY") or json.loads(MODELS_FILE.read_text())["providers"]["claude"]["apiKey"]
+
+
+def build_request(objective: str, png: bytes, memory: list[Action]) -> dict:
+    """Only the screenshot, the objective and the agent's own recent actions go in."""
+    recent = "\n".join(f"{i}. {a.control} {a.amount or ''} - {a.reason}" for i, a in enumerate(memory, 1))
+    text = f"Objective: {objective}\nYour last steps, oldest first:\n{recent or '(none yet)'}\nChoose the next control."
+    image = {"type": "base64", "media_type": "image/png", "data": base64.b64encode(png).decode()}
+    return {
+        "model": MODEL,
+        "max_tokens": 1024,
+        "system": SYSTEM,
+        "thinking": {"type": "adaptive"},
+        "output_config": {"effort": "medium"},
+        "messages": [{"role": "user", "content": [{"type": "image", "source": image}, {"type": "text", "text": text}]}],
+    }
+
+
+class Sonnet:
+    def __init__(self, key: str, timeout_s: float = CALL_LIMIT_S):
+        headers = {"x-api-key": key, "Authorization": f"Bearer {key}", "anthropic-version": "2023-06-01"}
+        self.http = httpx.Client(headers=headers, timeout=timeout_s)
+
+    def decide(self, request: dict) -> tuple[Action, dict]:
+        reply = self.http.post(ENDPOINT_URL, json=request)
+        reply.raise_for_status()
+        body = reply.json()
+        text = "".join(block.get("text", "") for block in body["content"] if block["type"] == "text")
+        return parse_action(text), body.get("usage", {})
+
+
+def run(brain: Sonnet, bridge: Bridge, objective: str, seconds: float, log_path: Path, max_steps: int = MAX_STEPS) -> str:
+    """Returns why it ended: "reached", "time" or "steps"."""
+    memory: list[Action] = []
+    last_frame_id = None
+    steps = 0
+    outcome = "time"
+    deadline = time.monotonic() + seconds
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("a") as log:
+        while time.monotonic() < deadline and outcome == "time":
+            if steps >= max_steps:
+                outcome = "steps"
+                break
+            frame = bridge.newest_frame()
+            if frame is None or frame.id == last_frame_id:
+                time.sleep(NEW_FRAME_POLL_S)
+                continue
+            steps += 1
+            last_frame_id = frame.id
+            frame_age_ms = round(frame.age_ms(time.monotonic()))
+            started = time.perf_counter()
+            action, usage, error, timed_out = stop(""), None, None, False
+            try:
+                action, usage = brain.decide(build_request(objective, frame.png, memory))
+            except httpx.TimeoutException as e:
+                error, timed_out = f"timeout: {type(e).__name__}", True
+            except Exception as e:  # a failed call must end in stop, not a crash
+                error = f"{type(e).__name__}: {e}"[:300]
+            latency_s = time.perf_counter() - started
+            dropped = latency_s > CALL_LIMIT_S
+            if error or not dropped:
+                try:
+                    bridge.send_input(stop("").request() if error else action.request())
+                except Exception as e:
+                    error = error or f"send {type(e).__name__}: {e}"[:300]
+            if not error and not dropped:
+                memory = [*memory, action][-MEMORY_STEPS:]
+                outcome = "reached" if action.control == "done" else outcome
+            log.write(
+                json.dumps(
+                    {
+                        "t": datetime.now().isoformat(timespec="milliseconds"),
+                        "frame_id": frame.id,
+                        "frame_age_ms": frame_age_ms,
+                        "dropped_stale": dropped,
+                        "timeout": timed_out,
+                        "control": action.control,
+                        "amount": action.amount,
+                        "reason": action.reason,
+                        "latency_ms": round(latency_s * 1000),
+                        "usage": usage,
+                        "error": error,
+                    }
+                )
+                + "\n"
+            )
+            log.flush()
+            if not dropped and not error:
+                time.sleep(action.wait_s + SETTLE_S)  # let the pulse finish so the next frame shows its result
+    bridge.send_input({"release_all": True})
+    return outcome

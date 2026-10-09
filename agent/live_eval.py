@@ -80,6 +80,7 @@ def score(samples: list[Sample], with_lava: bool) -> dict:
         "min_distance": round(min(distances), 1),
         "reached_target": min(distances) <= REACHED_WITHIN,
         "entered_lava": with_lava and any(in_lava(s) for s in samples),
+        "lava_entries": with_lava and sum(in_lava(b) and not in_lava(a) for a, b in zip(samples, samples[1:])),
         "stuck_s": round(stuck_seconds(samples), 1),
         "samples": len(samples),
     }
@@ -88,7 +89,13 @@ def score(samples: list[Sample], with_lava: bool) -> dict:
 def log_stats(path: str) -> dict:
     lines = [json.loads(line) for line in open(path)]
     ages = sorted(line["frame_age_ms"] for line in lines)
+    latencies = sorted(line["latency_ms"] for line in lines)
+    usages = [line["usage"] or {} for line in lines]
     return {
+        "latency_p50_ms": latencies[len(latencies) // 2],
+        "latency_p95_ms": latencies[int(len(latencies) * 0.95)],
+        "output_tokens": sum(u.get("output_tokens", 0) for u in usages),
+        "input_tokens": sum(u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0) for u in usages),
         "decisions": len(lines),
         "frame_age_p50_ms": ages[len(ages) // 2],
         "frame_age_p95_ms": ages[int(len(ages) * 0.95)],
@@ -176,7 +183,7 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str) -> dic
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("scenario", choices=[*SCENARIOS, "restore"])
-    parser.add_argument("--backend", default="pplx")
+    parser.add_argument("--backend", default="sonnet")
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--objective", default="walk to the gold block")
     args = parser.parse_args()
