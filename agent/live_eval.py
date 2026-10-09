@@ -134,6 +134,7 @@ def restore_world(rcon: Rcon) -> None:
 def run_scenario(name: str, backend: str, seconds: float, objective: str) -> dict:
     with Rcon() as rcon:
         save_world(rcon)
+        rcon.command("gamerule immediate_respawn true")  # the bridge cannot click Respawn
         try:
             for command in SCENARIOS[name]:
                 rcon.command(command)
@@ -165,6 +166,7 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str) -> dic
         finally:
             rcon.command("tp ClefBot 900.5 77 101.5 0 5")
             restore_world(rcon)
+            rcon.command("gamerule immediate_respawn false")
     run_s = samples[-1].t
     stats = log_stats(str(log))
     stats["decisions_per_s"] = round(stats.pop("decisions") / run_s, 2)
