@@ -6,13 +6,29 @@ import hashlib
 import json
 import sys
 from pathlib import Path
-from adapters import JevSystemOne, VARIANTS, normalize_answers, visible_input
+from adapters import (
+    D1_MODELS,
+    D1SystemOne,
+    JevSystemOne,
+    VARIANTS,
+    normalize_answers,
+    visible_input,
+)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--backend", choices=["local", "clef_cloud", "djev", "openjev"], default="local"
+        "--backend",
+        choices=["local", "clef_cloud", "djev", "openjev", "d1"],
+        default="local",
+    )
+    parser.add_argument("--model-id", choices=list(D1_MODELS), default="LiquidAI/d1-3B")
+    parser.add_argument(
+        "--revision",
+        "--model-revision",
+        dest="model_revision",
+        help="Hugging Face commit SHA or ref, resolved to a pinned SHA",
     )
     parser.add_argument("--manifest", type=Path, default=Path("eval/manifest.jsonl"))
     parser.add_argument("--output", type=Path, required=True)
@@ -25,29 +41,39 @@ def main():
     parser.add_argument(
         "--no-image",
         action="store_true",
-        help="Visual ablation (local or openjev); use base variant",
+        help="Visual ablation (local, d1, or openjev); use base variant",
     )
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
     if args.no_image and (
-        args.backend not in ("local", "openjev") or args.variants != ["base"]
+        args.backend not in ("local", "d1", "openjev") or args.variants != ["base"]
     ):
-        parser.error("--no-image requires local or openjev backend and --variants base")
+        parser.error(
+            "--no-image requires local, d1, or openjev backend and --variants base"
+        )
+    if args.backend in ("local", "d1"):
+        if "sandbox/clef-minecraft-bench" not in str(Path.cwd().resolve()):
+            parser.error("Local model is restricted to the M5 sandbox")
+    result_backend = (
+        D1_MODELS[args.model_id][0] if args.backend == "d1" else args.backend
+    )
     cases = [json.loads(line) for line in args.manifest.read_text().splitlines()]
     if args.limit:
         cases = cases[: args.limit]
     args.output.parent.mkdir(parents=True, exist_ok=True)
     done = (
         {
-            (r["id"], r["variant"]): r
+            (
+                (r["backend"], r["variant"], r["id"])
+                if args.backend == "d1"
+                else (r["id"], r["variant"])
+            ): r
             for r in map(json.loads, args.output.read_text().splitlines())
         }
         if args.output.exists()
         else {}
     )
     if args.backend == "local":
-        if "sandbox/clef-minecraft-bench" not in str(Path.cwd().resolve()):
-            parser.error("Local model is restricted to the M5 sandbox")
         sys.path.insert(0, str(Path.cwd()))
         from PIL import Image
         from minecraft_control.clef_runtime import (
@@ -58,6 +84,12 @@ def main():
 
         controller = ClefController()
         print(f"Loaded model in {controller.load_s:.2f}s", flush=True)
+    elif args.backend == "d1":
+        controller = D1SystemOne(args.model_id, args.model_revision)
+        print(
+            f"Loaded {controller.model_repo}@{controller.model_revision} in {controller.load_s:.2f}s",
+            flush=True,
+        )
     else:
         controller = JevSystemOne(args.backend)
     with args.output.open("a") as output:
@@ -72,14 +104,26 @@ def main():
                     (b"" if args.no_image else image_path.read_bytes())
                     + json.dumps(visible, sort_keys=True).encode()
                 ).hexdigest()
-                previous = done.get((case["id"], result_variant))
+                key = (
+                    (result_backend, result_variant, case["id"])
+                    if args.backend == "d1"
+                    else (case["id"], result_variant)
+                )
+                previous = done.get(key)
                 if previous:
                     if (
                         previous.get("input_sha256") != fingerprint
-                        or previous["backend"] != args.backend
+                        or previous["backend"] != result_backend
                     ):
                         raise ValueError(
                             "Existing results have different inputs or backend; choose a new output file"
+                        )
+                    if args.backend == "d1" and (
+                        previous.get("model_repo") != controller.model_repo
+                        or previous.get("model_revision") != controller.model_revision
+                    ):
+                        raise ValueError(
+                            "Existing results have a different model revision; choose a new output file"
                         )
                     continue
                 if args.backend == "local":
@@ -95,11 +139,13 @@ def main():
                     usage = {"input_tokens": decision.input_tokens}
                 else:
                     answers, latency, usage = controller.decide(
-                        case, None if args.no_image else image_path.read_bytes(), variant
+                        case,
+                        None if args.no_image else image_path.read_bytes(),
+                        variant,
                     )
                 record = {
                     "id": case["id"],
-                    "backend": args.backend,
+                    "backend": result_backend,
                     "variant": result_variant,
                     "answers": answers,
                     "latency_s": latency,
@@ -109,6 +155,9 @@ def main():
                 if args.backend == "local":
                     record["model_repo"] = MODEL_REPO
                     record["model_revision"] = MODEL_REVISION
+                elif args.backend == "d1":
+                    record["model_repo"] = controller.model_repo
+                    record["model_revision"] = controller.model_revision
                 output.write(json.dumps(record) + "\n")
                 output.flush()
                 print(f"{variant} {case['id']} {latency:.3f}s", flush=True)

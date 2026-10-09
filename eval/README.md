@@ -44,3 +44,44 @@ python3 eval/score.py --results eval/results/minecraft_eval.jsonl
 `eval_run.py --backend clef_cloud` requires `CF_ACCOUNT_ID` and `CF_API_TOKEN`. Optional `CF_CLEF_MODEL` defaults to `@cf/cloudflare/clef-flash`. Use a different results file for the larger `@cf/cloudflare/clef` model. `--backend djev` requires `DJEV_BASE_URL`; `DJEV_API_KEY` and `DJEV_MODEL` are optional for your own server. The shared adapter posts to `/v1/systemone` for DJev and the Workers AI account URL for Clef. `EVAL_REQUESTS_PER_MINUTE` defaults to 20 for Clef cloud and 60 for DJev. HTTP retry/backoff and resumability are built in. No API has been called without credentials.
 
 Sources checked 2026-10-07: DJev server https://raw.githubusercontent.com/mmastrac/djev/main/structured_server.py (request parsing and `jev_answer` inspected directly); Cloudflare https://developers.cloudflare.com/workers-ai/models/clef-flash/ and https://blog.cloudflare.com/clef-decision-models/ (see `_research/decision_models.md`, direct docs fetch returned 403). The Cloudflare envelope still needs one credentialed live smoke test. Local runtime revision is pinned by `minecraft_control/clef_runtime.py` on the M5. Minecraft/Fabric provenance is in `bridge/README.md`; version metadata sources are https://meta.fabricmc.net and https://api.modrinth.com/v2.
+
+## Run d1 on the M5 only
+
+Use the same `~/sandbox/clef-minecraft-bench` checkout as local Clef. Keep d1 dependencies in a
+separate environment so they do not change Clef's environment. MPS is required. The adapter does not
+fall back to CPU or CUDA.
+
+```sh
+cd ~/sandbox/clef-minecraft-bench
+export PATH=/opt/homebrew/bin:$PATH HF_HOME="$PWD/.hf-cache"
+uv venv .venv-d1 --python 3.12
+uv pip install --python .venv-d1/bin/python "transformers>=5.15" torch torchvision pillow soundfile
+.venv-d1/bin/python eval/eval_run.py --backend d1 --model-id LiquidAI/d1-3B --output results/d1_eval.jsonl
+.venv-d1/bin/python eval/eval_run.py --backend d1 --model-id LiquidAI/d1-omni-600M --output results/d1_eval.jsonl
+.venv-d1/bin/python eval/eval_run.py --backend d1 --model-id LiquidAI/d1-3B --variants base --no-image --output results/d1_eval.jsonl
+.venv-d1/bin/python eval/eval_run.py --backend d1 --model-id LiquidAI/d1-omni-600M --variants base --no-image --output results/d1_eval.jsonl
+```
+
+`d1-3B` uses bfloat16. `d1-omni-600M` uses float16, as its model card recommends. Both load with
+`trust_remote_code=True`. Review the repository code before running it. `--revision` accepts a
+commit SHA or a Hugging Face ref. `--model-revision` is an alias. Without it, the adapter resolves
+`main` to a SHA before loading. Each result records `model_repo` and the pinned `model_revision`. To
+reproduce the top-level model load, pass its recorded SHA with `--revision`. Upstream remote code
+can load tokenizer, processor, or other dependencies from separate repository refs. The recorded
+top-level SHA does not pin those lazy loads, so full dependency reproducibility is not guaranteed.
+
+The combined `d1_eval.jsonl` resumes by backend, prompt variant, and case ID. Backend names are
+`d1-3b` and `d1-omni-600m`. One model's results do not skip the other model's cases. Changed inputs
+or a changed revision for the same model require a new output file. The other backends retain their
+existing resume behavior. Run one writer at a time.
+
+`latency_s` measures `system_one` under `torch.inference_mode()`, with MPS synchronization before
+and after the call. It excludes model loading and PNG decode but includes model preprocessing.
+No-image runs pass `images=None`. `usage` retains the model's token counts and adds
+`process_peak_rss_bytes`, `mps_allocated_bytes`, and `mps_driver_bytes`. RSS is the cumulative
+process peak from `resource.ru_maxrss`, measured in bytes on macOS. The MPS counters are current
+allocated and driver memory after each call, not peaks.
+
+Model cards read directly for this adapter are [d1-3B](https://huggingface.co/LiquidAI/d1-3B) and
+[d1-omni-600M](https://huggingface.co/LiquidAI/d1-omni-600M). The mock tests run without torch,
+transformers, model downloads, or an MPS device.

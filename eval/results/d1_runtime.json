@@ -1,0 +1,114 @@
+{
+  "date": "2026-10-09",
+  "device": "Apple M5 MacBook Air, 16 GB, MPS",
+  "runtime": {
+    "transformers": "5.19.0",
+    "torch": "2.14.1",
+    "torchvision": "0.29.1",
+    "python": "3.12.15"
+  },
+  "model_revisions": {
+    "d1-3B": "051bcc464b01b9f92942b364d9586b0ef5912432",
+    "d1-omni-600M": "02b55d7076f15129e59ab3f94783f32c4b088674"
+  },
+  "counts": {
+    "d1-3b/base": 168,
+    "d1-3b/compact": 168,
+    "d1-3b/explicit": 168,
+    "d1-3b/base_no_image": 168,
+    "d1-omni-600m/base": 168,
+    "d1-omni-600m/compact": 168,
+    "d1-omni-600m/explicit": 168,
+    "d1-omni-600m/base_no_image": 168
+  },
+  "measurements": {
+    "d1-3b/base": {
+      "latency_s": {
+        "p50": 0.3630700000212528,
+        "p95": 0.37236375000793487,
+        "p99": 0.6618687500013039
+      },
+      "max_process_peak_rss_bytes": 741720064,
+      "max_observed_mps_driver_bytes": 7319175168,
+      "max_observed_mps_allocated_bytes": 6265003008,
+      "first_decision_s": 3.2375293750083074
+    },
+    "d1-3b/compact": {
+      "latency_s": {
+        "p50": 0.339218917011749,
+        "p95": 0.367894500028342,
+        "p99": 0.5148289159988053
+      },
+      "max_process_peak_rss_bytes": 762003456,
+      "max_observed_mps_driver_bytes": 7319552000,
+      "max_observed_mps_allocated_bytes": 6265003008,
+      "first_decision_s": 0.39562216599006206
+    },
+    "d1-3b/explicit": {
+      "latency_s": {
+        "p50": 0.3911984160076827,
+        "p95": 0.4058432500460185,
+        "p99": 0.5404751670430414
+      },
+      "max_process_peak_rss_bytes": 781271040,
+      "max_observed_mps_driver_bytes": 7319912448,
+      "max_observed_mps_allocated_bytes": 6265003008,
+      "first_decision_s": 0.5404751670430414
+    },
+    "d1-3b/base_no_image": {
+      "latency_s": {
+        "p50": 0.13516370800789446,
+        "p95": 0.14256933296564966,
+        "p99": 0.27819237497169524
+      },
+      "max_process_peak_rss_bytes": 457654272,
+      "max_observed_mps_driver_bytes": 7325433856,
+      "max_observed_mps_allocated_bytes": 6265003008,
+      "first_decision_s": 1.428263292007614
+    },
+    "d1-omni-600m/base": {
+      "latency_s": {
+        "p50": 0.10735908400965855,
+        "p95": 0.13792508299229667,
+        "p99": 0.5821309579769149
+      },
+      "max_process_peak_rss_bytes": 3884466176,
+      "max_observed_mps_driver_bytes": 2365538304,
+      "max_observed_mps_allocated_bytes": 1175245824,
+      "first_decision_s": 0.5821309579769149
+    },
+    "d1-omni-600m/compact": {
+      "latency_s": {
+        "p50": 0.0969067090190947,
+        "p95": 0.131406333995983,
+        "p99": 0.1346896250033751
+      },
+      "max_process_peak_rss_bytes": 3884466176,
+      "max_observed_mps_driver_bytes": 2365734912,
+      "max_observed_mps_allocated_bytes": 1175245824,
+      "first_decision_s": 0.10190720797982067
+    },
+    "d1-omni-600m/explicit": {
+      "latency_s": {
+        "p50": 0.11634795798454434,
+        "p95": 0.1572224999545142,
+        "p99": 0.15986120799789205
+      },
+      "max_process_peak_rss_bytes": 3884466176,
+      "max_observed_mps_driver_bytes": 2372222976,
+      "max_observed_mps_allocated_bytes": 1175245824,
+      "first_decision_s": 0.12079941702540964
+    },
+    "d1-omni-600m/base_no_image": {
+      "latency_s": {
+        "p50": 0.03967687499243766,
+        "p95": 0.058800166996661574,
+        "p99": 0.06366162496851757
+      },
+      "max_process_peak_rss_bytes": 3886792704,
+      "max_observed_mps_driver_bytes": 1255079936,
+      "max_observed_mps_allocated_bytes": 1175245824,
+      "first_decision_s": 0.4370818749885075
+    }
+  }
+}

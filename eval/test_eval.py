@@ -2,9 +2,13 @@ import base64
 import copy
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 import io
-from adapters import JevSystemOne
+import contextlib
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+from adapters import D1_MODELS, D1SystemOne, JevSystemOne
 from adapters import normalize_answers, systemone_request
 from score import metrics, baselines
 
@@ -148,6 +152,188 @@ class AdapterTests(unittest.TestCase):
         )
         self.assertEqual(result["accuracy"], 1)
         self.assertEqual(result["brier"], 0)
+
+
+class D1Tests(unittest.TestCase):
+    def fake_modules(self):
+        torch = MagicMock()
+        torch.backends.mps.is_available.return_value = True
+        torch.inference_mode.side_effect = contextlib.nullcontext
+        torch.mps.current_allocated_memory.return_value = 123
+        torch.mps.driver_allocated_memory.return_value = 456
+        model = MagicMock()
+        model.to.return_value = model
+        model.eval.return_value = model
+        model.system_one.return_value = {
+            "answers": {"side": {"probabilities": {"left": 0.7, "right": 0.3}}},
+            "usage": {"input_tokens": 17, "output_tokens": 0},
+        }
+        auto = MagicMock()
+        auto.from_pretrained.return_value = model
+        hub = MagicMock()
+        hub.HfApi.return_value.model_info.return_value.sha = "a" * 40
+        image = MagicMock()
+        image.open.return_value.__enter__.return_value.convert.return_value = (
+            "rgb image"
+        )
+        modules = {
+            "torch": torch,
+            "transformers": SimpleNamespace(AutoModel=auto),
+            "huggingface_hub": hub,
+            "PIL": SimpleNamespace(Image=image),
+        }
+        return modules, torch, auto, model, image
+
+    def test_load_mps_dtype_and_resolved_pin(self):
+        for model_id, (_, dtype) in D1_MODELS.items():
+            modules, torch, auto, model, _ = self.fake_modules()
+            with patch.dict("sys.modules", modules):
+                client = D1SystemOne(model_id)
+            auto.from_pretrained.assert_called_once_with(
+                model_id,
+                revision="a" * 40,
+                trust_remote_code=True,
+                dtype=getattr(torch, dtype),
+            )
+            model.to.assert_called_once_with("mps")
+            self.assertEqual(client.model_revision, "a" * 40)
+
+    def test_mps_required_before_download(self):
+        modules, torch, auto, _, _ = self.fake_modules()
+        torch.backends.mps.is_available.return_value = False
+        with (
+            patch.dict("sys.modules", modules),
+            self.assertRaisesRegex(RuntimeError, "MPS"),
+        ):
+            D1SystemOne()
+        auto.from_pretrained.assert_not_called()
+        modules["huggingface_hub"].HfApi.assert_not_called()
+
+    def test_decision_isolation_normalization_and_memory(self):
+        modules, torch, _, model, image = self.fake_modules()
+        with patch.dict("sys.modules", modules), patch("sys.platform", "darwin"):
+            client = D1SystemOne(revision="b" * 40)
+            with patch.object(
+                client.resource,
+                "getrusage",
+                return_value=SimpleNamespace(ru_maxrss=789),
+            ):
+                answers, _, usage = client.decide(CASE, b"png", "base")
+                first_call = model.system_one.call_args
+                altered = copy.deepcopy(CASE)
+                altered["questions"][0]["acceptable"] = ["right"]
+                altered["questions"][0]["best"] = "right"
+                altered["provenance"] = {"cheat": "right"}
+                client.decide(altered, b"png", "base")
+            self.assertEqual(first_call, model.system_one.call_args)
+            self.assertEqual(first_call.args[0], {"objective": CASE["objective"]})
+            self.assertEqual(first_call.kwargs, {"images": ["rgb image"]})
+            self.assertNotIn("secret", json.dumps(first_call.args))
+            self.assertEqual(answers["side"]["choice"], "left")
+            self.assertEqual(answers["side"]["confidence"], 0.7)
+            self.assertEqual(
+                usage,
+                {
+                    "input_tokens": 17,
+                    "output_tokens": 0,
+                    "process_peak_rss_bytes": 789,
+                    "mps_allocated_bytes": 123,
+                    "mps_driver_bytes": 456,
+                },
+            )
+            image.open.assert_called()
+            self.assertEqual(torch.mps.synchronize.call_count, 5)
+            modules["huggingface_hub"].HfApi.assert_not_called()
+
+    def test_no_image_and_decode_outside_timer(self):
+        modules, torch, _, model, image = self.fake_modules()
+        events = []
+        with patch.dict("sys.modules", modules):
+            client = D1SystemOne(revision="b" * 40)
+            image.open.side_effect = lambda _: (events.append("decode") or MagicMock())
+            torch.mps.synchronize.side_effect = lambda: events.append("sync")
+            model.system_one.side_effect = lambda *a, **k: (
+                events.append("model")
+                or {"answers": {"side": {"probabilities": {"left": 0.7, "right": 0.3}}}}
+            )
+            with patch("adapters.time.perf_counter", side_effect=[10, 12]):
+                _, latency, _ = client.decide(CASE, b"png", "base")
+            self.assertEqual(events, ["decode", "sync", "model", "sync"])
+            self.assertEqual(latency, 2)
+            image.open.reset_mock()
+            client.decide(CASE, None, "base")
+            image.open.assert_not_called()
+            self.assertIsNone(model.system_one.call_args.kwargs["images"])
+
+    def test_runner_resume_separates_models_and_rejects_revision_change(self):
+        import eval_run
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = root / "manifest.jsonl"
+            manifest.write_text(json.dumps(CASE) + "\n")
+            output = root / "d1_eval.jsonl"
+            controller = MagicMock()
+            controller.load_s = 0
+            controller.model_revision = "a" * 40
+            controller.decide.return_value = ({}, 0.1, {})
+
+            def load(model_id, revision):
+                controller.model_repo = model_id
+                return controller
+
+            with (
+                patch("eval_run.D1SystemOne", side_effect=load),
+                patch(
+                    "eval_run.Path.cwd",
+                    return_value=Path("/tmp/sandbox/clef-minecraft-bench"),
+                ),
+            ):
+                for model_id in D1_MODELS:
+                    argv = [
+                        "eval_run.py",
+                        "--backend",
+                        "d1",
+                        "--model-id",
+                        model_id,
+                        "--manifest",
+                        str(manifest),
+                        "--output",
+                        str(output),
+                        "--variants",
+                        "base",
+                        "--no-image",
+                    ]
+                    with patch("sys.argv", argv):
+                        eval_run.main()
+                        eval_run.main()
+                records = [json.loads(line) for line in output.read_text().splitlines()]
+                self.assertEqual(
+                    {r["backend"] for r in records}, {"d1-3b", "d1-omni-600m"}
+                )
+                self.assertEqual(len(records), 2)
+                self.assertEqual(controller.decide.call_count, 2)
+                self.assertTrue(all(r["variant"] == "base_no_image" for r in records))
+                controller.decide.assert_called_with(CASE, None, "base")
+                controller.model_revision = "b" * 40
+                with (
+                    patch("sys.argv", argv),
+                    self.assertRaisesRegex(ValueError, "revision"),
+                ):
+                    eval_run.main()
+
+    def test_runner_sandbox_guard_precedes_loading(self):
+        import eval_run
+
+        with (
+            patch("sys.argv", ["eval_run.py", "--backend", "d1", "--output", "unused"]),
+            patch("eval_run.Path.cwd", return_value=Path("/tmp/not-the-sandbox")),
+            patch("eval_run.D1SystemOne") as load,
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            with self.assertRaises(SystemExit):
+                eval_run.main()
+        load.assert_not_called()
 
 
 if __name__ == "__main__":

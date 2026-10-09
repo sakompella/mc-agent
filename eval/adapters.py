@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 import base64
+import io
 import json
 import math
 import os
 import time
 import urllib.error
 import urllib.request
+
+D1_MODELS = {
+    "LiquidAI/d1-3B": ("d1-3b", "bfloat16"),
+    "LiquidAI/d1-omni-600M": ("d1-omni-600m", "float16"),
+}
 
 VARIANTS = ("base", "compact", "explicit")
 EXPLICIT_ACTIONS = {
@@ -57,7 +63,9 @@ def visible_input(case, variant="base"):
 def systemone_request(case, image, variant="base", model=None):
     request = visible_input(case, variant)
     if image is not None:
-        request["images"] = ["data:image/png;base64," + base64.b64encode(image).decode()]
+        request["images"] = [
+            "data:image/png;base64," + base64.b64encode(image).decode()
+        ]
     # A fixed sampling seed is not the construction seed.
     request["seed"] = 42
     if model:
@@ -119,7 +127,10 @@ class JevSystemOne:
             self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "60"))
         else:
             raise ValueError(backend)
-        self.headers = {"Content-Type": "application/json", **getattr(self, "headers_extra", {})}
+        self.headers = {
+            "Content-Type": "application/json",
+            **getattr(self, "headers_extra", {}),
+        }
         if key:
             self.headers["Authorization"] = "Bearer " + key
         self.next_at = 0.0
@@ -156,3 +167,72 @@ class JevSystemOne:
             time.perf_counter() - started,
             result.get("usage", {}),
         )
+
+
+class D1SystemOne:
+    """MPS-only local decisions with a pinned Hugging Face revision."""
+
+    def __init__(self, model_id="LiquidAI/d1-3B", revision=None):
+        import resource
+        import sys
+        import torch
+        from huggingface_hub import HfApi
+        from transformers import AutoModel
+
+        self.backend, dtype = D1_MODELS[model_id]
+        if not torch.backends.mps.is_available():
+            raise RuntimeError("d1 requires an available MPS device")
+        if (
+            revision
+            and len(revision) == 40
+            and all(c in "0123456789abcdef" for c in revision)
+        ):
+            self.model_revision = revision
+        else:
+            self.model_revision = (
+                HfApi().model_info(model_id, revision=revision or "main").sha
+            )
+        self.model_repo = model_id
+        self.torch = torch
+        self.resource = resource
+        self.rss_scale = 1 if sys.platform == "darwin" else 1024
+        started = time.perf_counter()
+        self.model = (
+            AutoModel.from_pretrained(
+                model_id,
+                revision=self.model_revision,
+                trust_remote_code=True,
+                dtype=getattr(torch, dtype),
+            )
+            .to("mps")
+            .eval()
+        )
+        torch.mps.synchronize()
+        self.load_s = time.perf_counter() - started
+
+    def decide(self, case, image, variant):
+        from PIL import Image
+
+        visible = visible_input(case, variant)
+        images = None
+        if image is not None:
+            with Image.open(io.BytesIO(image)) as decoded:
+                images = [decoded.convert("RGB")]
+        with self.torch.inference_mode():
+            self.torch.mps.synchronize()
+            started = time.perf_counter()
+            result = self.model.system_one(
+                visible["state"], visible["questions"], images=images
+            )
+            self.torch.mps.synchronize()
+            latency = time.perf_counter() - started
+        usage = {
+            **result.get("usage", {}),
+            "process_peak_rss_bytes": self.resource.getrusage(
+                self.resource.RUSAGE_SELF
+            ).ru_maxrss
+            * self.rss_scale,
+            "mps_allocated_bytes": self.torch.mps.current_allocated_memory(),
+            "mps_driver_bytes": self.torch.mps.driver_allocated_memory(),
+        }
+        return normalize_answers(result["answers"], case["questions"]), latency, usage
