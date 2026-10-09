@@ -1,31 +1,28 @@
 import { defineExtension, defineTool, GenerationTask, hook, section, type ToolExecutionApi, type ToolExecutionResult } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
-import { type Clock, type Frame, frameAgeMs, frameMeta, type Game, isStale, nextFrame } from "./bridge.ts";
-import { type Action, ActParams, CONTROLS, type InputBody, inputBody, parseAct, PULSE_MS, pulseMs, TURN_DEG } from "./controls.ts";
-import { keepRecentFrames } from "./context.ts";
-import { EpisodeDoc, type EpisodeState, type Outcome } from "./episode.ts";
+import { frameMeta, isStale } from "./bridge.ts";
+import { type Deps, DEFAULT_LOOP } from "./config.ts";
+import { type Action, ActParams, CONTROLS, inputBody, parseAct, PULSE_MS, pulseMs, TURN_DEG } from "./controls.ts";
+import { elideOldFrames } from "./context.ts";
+import { EpisodeDoc, type EpisodeState, type Outcome, type RunningAction } from "./episode.ts";
+import { nudgeText, runningResult } from "./events.ts";
+import { createPulseTask, type PulseInput } from "./pulse.ts";
 
-export type LoopConfig = {
-	/** A decision older than this, counted from the frame it was made on, is not sent. */
-	staleLimitMs: number;
-	/** Wait after a pulse so the next frame shows its result. */
-	settleMs: number;
-	frameWaitMs: number;
-	/** Images kept in each request. */
-	keepFrames: number;
-};
-export const DEFAULT_LOOP: LoopConfig = { staleLimitMs: 8000, settleMs: 150, frameWaitMs: 3000, keepFrames: 2 };
+export { DEFAULT_LOOP, type LoopConfig } from "./config.ts";
 
-export const SYSTEM_PROMPT = `You control a Minecraft player from first-person screenshots. The objective and the first screenshot arrive in the first message. Each act result brings the next screenshot.
-Only the newest two screenshots stay in your context. The "Executed ..." lines in act results are your record of earlier steps.
-Call act exactly once per turn. The player stands still while you think.
+export const SYSTEM_PROMPT = `You control a Minecraft player from first-person screenshots. The objective and the first screenshot arrive in the first message.
 Controls: ${CONTROLS.join(", ")}.
 - Moving controls (forward, jump_forward, strafe_left, strafe_right, back_off) need duration_ms, one of ${PULSE_MS.join(", ")}.
 - turn_left and turn_right need turn_deg, one of ${TURN_DEG.join(", ")}.
 - stop, close_menu and respawn need nothing else. close_menu closes an open inventory or menu. A "You Died" death screen needs respawn, because close_menu does not respawn.
 - Call done only when you have reached the objective. That ends the episode.
-Stay out of lava and water and avoid dropping into pits.`;
+Stay out of lava and water and avoid dropping into pits.
+
+Nothing blocks. act answers at once with "running: <control>, id N" and the player carries it out in the background. When it finishes you get a new message, "done: id N, ...", with the newest screenshot. Do not wait, poll or ask for it: after you call act, end your turn. You are called again when something happens.
+Each act has an id. A newer act replaces the one still running: the keys are released and the old id never reports. Use stop to cancel one.
+Messages can also arrive at any time from the owner. A line that starts with "New objective" replaces the objective. Each carries the newest screenshot.
+Call act once per turn. Only the newest screenshots stay in your context, in steps. The "running" and "done" lines are your record of earlier steps.`;
 
 /** What a step records in its tool result. `log.ts` turns these into the JSONL lines. */
 export type StepDetails = {
@@ -40,7 +37,6 @@ export type StepDetails = {
 	latencyMs: number;
 	dropped: boolean;
 	error: string | null;
-	nextFrameId: number | null;
 };
 
 type Decision = {
@@ -52,10 +48,8 @@ type Decision = {
 	endOutcome: Outcome | null;
 };
 
-type Deps = { game: Game; clock: Clock; config: LoopConfig };
-
 const text = (value: string) => ({ type: "text" as const, text: value });
-const image = (frame: Frame) => ({ type: "image" as const, data: Buffer.from(frame.png).toString("base64"), mimeType: "image/png" });
+const image = (png: Uint8Array) => ({ type: "image" as const, data: Buffer.from(png).toString("base64"), mimeType: "image/png" as const });
 
 function endOf(state: Readonly<EpisodeState>, nowMs: number): Outcome | null {
 	if (state.outcome !== null) return state.outcome;
@@ -72,138 +66,136 @@ function decide(state: Readonly<EpisodeState>, nowMs: number, token: string, sta
 	return { ...base, verdict: stale ? "stale" : "send", endOutcome: null };
 }
 
-/** What one tool call does to the game. `done` sends nothing and ends the episode. */
-type Step = { control: string; amount: number | null; reason: string; request: InputBody | null; moveMs: number; finishes: boolean };
+type Call = { control: string; amount: number | null; reason: string };
 
-const stepOf = (action: Action): Step => ({
-	control: action.control,
-	amount: action.amount,
-	reason: action.reason,
-	request: inputBody(action),
-	moveMs: pulseMs(action),
-	finishes: false,
+/** What the call says about itself and the frame it was decided on. The log lines are made from this. */
+const detailsOf = (call: Call, decision: Decision, state: Readonly<EpisodeState>, extra: Partial<StepDetails> = {}): StepDetails => ({
+	kind: "step",
+	step: decision.step,
+	atMs: decision.startedAtMs,
+	control: call.control,
+	amount: call.amount,
+	reason: call.reason,
+	frameId: state.frame?.id ?? null,
+	frameAgeMs: Math.round(state.frame?.ageMsAtFetch ?? 0),
+	latencyMs: state.frame === null ? 0 : Math.round(decision.startedAtMs - state.frame.fetchedAtMs),
+	dropped: decision.verdict === "stale",
+	error: null,
+	...extra,
 });
-const doneStep = (reason: string): Step => ({ control: "done", amount: null, reason, request: null, moveMs: 0, finishes: true });
 
-/**
- * One decision on the frame the model last saw. The decision is memoised before anything is sent, so a rerun after a
- * crash never sends the same pulse twice: the first run may or may not have sent it, and a held key expires on its own.
- */
-async function runStep(step: Step, deps: Deps, api: ToolExecutionApi, context: Context): Promise<ToolExecutionResult> {
-	const { game, clock, config } = deps;
+type Api = ToolExecutionApi;
+
+/** Read the episode, decide what this call may do, and remember the decision so a rerun after a crash repeats it. */
+async function decision(deps: Deps, api: Api, context: Context): Promise<{ state: Readonly<EpisodeState>; decision: Decision }> {
 	const state = await api.snapshot(EpisodeDoc, api.conversationId, context);
 	if (state === undefined) throw new Error("episode document missing");
 	const token = crypto.randomUUID();
-	const candidate = decide(state, clock.now(), token, config.staleLimitMs);
-	const decision = await api.memo<Decision>(`step-${candidate.step}`, candidate, context);
-	const firstRun = decision.token === token;
-	const decidedOn = state.frame;
-	const detail = (extra: Partial<StepDetails>): StepDetails => ({
-		kind: "step",
-		step: decision.step,
-		atMs: decision.startedAtMs,
-		control: step.control,
-		amount: step.amount,
-		reason: step.reason,
-		frameId: decidedOn?.id ?? null,
-		frameAgeMs: Math.round(decidedOn?.ageMsAtFetch ?? 0),
-		latencyMs: decidedOn === null ? 0 : Math.round(decision.startedAtMs - decidedOn.fetchedAtMs),
-		dropped: decision.verdict === "stale",
-		error: null,
-		nextFrameId: null,
-		...extra,
-	});
-
-	if (decision.verdict === "end") {
-		const outcome = decision.endOutcome ?? "time";
-		await api.commit(async (tx) => {
-			const doc = await tx.doc(EpisodeDoc, api.conversationId);
-			doc.outcome ??= outcome;
-			doc.step = decision.step;
-		}, context);
-		await game.sendInput({ release_all: true }).catch(() => undefined);
-		return { content: [text(`The episode is over (${outcome}).`)], details: detail({}), control: { terminate: true } };
-	}
-
-	let error: string | null = null;
-	const sends = decision.verdict === "send";
-	if (sends && firstRun && step.request !== null) {
-		try {
-			await game.sendInput(step.request);
-		} catch (e) {
-			error = `send ${(e as Error).name}: ${(e as Error).message}`.slice(0, 300);
-		}
-	}
-	if (sends && !step.finishes && error === null) await clock.sleep(step.moveMs + config.settleMs);
-
-	if (sends && step.finishes) {
-		await api.commit(async (tx) => {
-			const doc = await tx.doc(EpisodeDoc, api.conversationId);
-			doc.outcome = "reached";
-			doc.step = decision.step;
-		}, context);
-		await game.sendInput({ release_all: true }).catch(() => undefined);
-		return { content: [text("Episode ended: you reported the objective reached.")], details: detail({}), control: { terminate: true } };
-	}
-
-	const frame = await nextFrame(game, decidedOn?.id ?? null, clock, config.frameWaitMs).catch((e: Error) => {
-		error ??= `frame ${e.name}: ${e.message}`.slice(0, 300);
-		return null;
-	});
-	await api.commit(async (tx) => {
-		const doc = await tx.doc(EpisodeDoc, api.conversationId);
-		doc.step = decision.step;
-		if (frame !== null) doc.frame = frameMeta(frame);
-	}, context);
-
-	const heading = decision.verdict === "stale"
-		? `Not executed. Your decision came ${(detailLatencySeconds(decision, decidedOn))} s after the frame, so the scene may have changed. Choose again from this frame.`
-		: `Executed ${step.control}${step.amount === null ? "" : ` ${step.amount}`}.`;
-	const body = frame === null ? [text(`${heading} No new frame arrived. Try again.`)] : [text(`${heading} Next frame:`), image(frame)];
-	return {
-		content: body,
-		isError: error !== null,
-		details: detail({ error, nextFrameId: frame?.id ?? null }),
-	};
+	const candidate = decide(state, deps.clock.now(), token, deps.config.staleLimitMs);
+	return { state, decision: await api.memo<Decision>("decision", candidate, context) };
 }
 
-const detailLatencySeconds = (decision: Decision, frame: Readonly<{ fetchedAtMs: number }> | null): string =>
-	frame === null ? "0" : ((decision.startedAtMs - frame.fetchedAtMs) / 1000).toFixed(1);
+async function endEpisode(deps: Deps, api: Api, context: Context, outcome: Outcome, step: number): Promise<void> {
+	await api.commit(async (tx) => {
+		const doc = await tx.doc(EpisodeDoc, api.conversationId);
+		doc.outcome ??= outcome;
+		doc.action = null;
+		doc.step = Math.max(doc.step, step);
+	}, context);
+	await deps.game.sendInput({ release_all: true }).catch(() => undefined);
+}
 
 export function createEpisodeExtension(deps: Deps) {
-	const act = defineTool({
+	const { game, clock, config } = deps;
+	const pulse = createPulseTask(deps);
+
+	/** The model's act: validate, record, start the pulse in the background and answer at once. */
+	async function act(action: Action, api: Api, context: Context): Promise<ToolExecutionResult> {
+		const { state, decision: d } = await decision(deps, api, context);
+		const call: Call = { control: action.control, amount: action.amount, reason: action.reason };
+		if (d.verdict === "end") {
+			const outcome = d.endOutcome ?? "time";
+			await endEpisode(deps, api, context, outcome, d.step);
+			return { content: [text(`The episode is over (${outcome}).`)], details: detailsOf(call, d, state), control: { terminate: true } };
+		}
+		if (d.verdict === "stale") {
+			const frame = await game.newestFrame().catch(() => null);
+			await api.commit(async (tx) => {
+				const doc = await tx.doc(EpisodeDoc, api.conversationId);
+				doc.step = Math.max(doc.step, d.step);
+				if (frame !== null) doc.frame = frameMeta(frame);
+			}, context);
+			const seconds = state.frame === null ? "0" : ((d.startedAtMs - state.frame.fetchedAtMs) / 1000).toFixed(1);
+			const heading = `Not executed. Your decision came ${seconds} s after the frame, so the scene may have changed. Choose again from this frame.`;
+			return { content: frame === null ? [text(heading)] : [text(heading), image(frame.png)], details: detailsOf(call, d, state) };
+		}
+		const running: RunningAction = { id: d.step, control: action.control, amount: action.amount, startedAtMs: d.startedAtMs };
+		const input: PulseInput = {
+			id: d.step,
+			control: action.control,
+			amount: action.amount,
+			request: inputBody(action),
+			moveMs: pulseMs(action),
+			afterFrameId: state.frame?.id ?? null,
+		};
+		const replaced = await api.commit(async (tx) => {
+			const doc = await tx.doc(EpisodeDoc, api.conversationId);
+			if (doc.step >= d.step) return null;
+			const previous = doc.action === null ? null : { ...doc.action };
+			doc.step = d.step;
+			doc.action = running;
+			await tx.createTask(pulse, input, { ownership: { kind: "conversation" }, conversationId: api.conversationId, background: true });
+			return previous;
+		}, context);
+		return { content: [text(runningResult(running, replaced, d.startedAtMs))], details: detailsOf(call, d, state), control: { terminate: true } };
+	}
+
+	async function done(reason: string, api: Api, context: Context): Promise<ToolExecutionResult> {
+		const { state, decision: d } = await decision(deps, api, context);
+		const call: Call = { control: "done", amount: null, reason };
+		const outcome: Outcome = d.verdict === "end" ? (d.endOutcome ?? "time") : "reached";
+		await endEpisode(deps, api, context, outcome, d.step);
+		const message = outcome === "reached" ? "Episode ended: you reported the objective reached." : `The episode is over (${outcome}).`;
+		return { content: [text(message)], details: detailsOf(call, d, state), control: { terminate: true } };
+	}
+
+	const actTool = defineTool({
 		name: "act",
-		description: "Send one bounded control to the player. Returns the next screenshot.",
+		description:
+			"Send one bounded control to the player. It never blocks: it returns at once with \"running: <control>, id N\" and the player carries it out in the background. " +
+			"When it finishes, a message \"done: id N\" arrives with the newest screenshot. Do not wait or poll. " +
+			"A newer act replaces the one still running: the keys are released and the older id never reports. stop cancels without moving.",
 		parameters: ActParams,
 		replay: "safe",
 		executionMode: "sequential",
 		execute: async (args, api, context) => {
 			const parsed = parseAct(args);
-			const result = await runStep(stepOf(parsed.action), deps, api, context);
+			const result = await act(parsed.action, api, context);
 			if (parsed.ok) return result;
 			return { ...result, content: [text(`Invalid action (${parsed.why}); treated as stop.`), ...(result.content ?? [])] };
 		},
 	});
-	const done = defineTool({
+	const doneTool = defineTool({
 		name: "done",
-		description: "End the episode because the objective is reached.",
+		description: "End the episode because the objective is reached. Cancels any running act.",
 		parameters: Type.Object({ reason: Type.String({ description: "One short line." }) }),
 		replay: "safe",
 		executionMode: "sequential",
-		execute: (args, api, context) => runStep(doneStep(args.reason), deps, api, context),
+		execute: (args, api, context) => done(args.reason, api, context),
 	});
 
 	return defineExtension({
 		name: "clef-episode",
-		tools: [act, done],
+		tools: [actTool, doneTool],
+		tasks: [pulse],
 		sections: [section("rules", () => SYSTEM_PROMPT, { tag: false })],
 		hooks: [
 			hook(GenerationTask, {
-				beforeRequest: ({ messages }) => ({ messages: keepRecentFrames(messages, deps.config.keepFrames) }),
+				beforeRequest: ({ messages }) => ({ messages: elideOldFrames(messages, config.frameWindow) }),
 				onYield: async (_answer, api, context) => {
 					const state = await api.snapshot(EpisodeDoc, api.conversationId, context);
-					if (state === undefined || endOf(state, deps.clock.now()) !== null) return undefined;
-					return { continue: "Call act to choose the next control, or done if the objective is reached." };
+					if (state === undefined || state.action !== null || endOf(state, clock.now()) !== null) return undefined;
+					return { continue: nudgeText };
 				},
 			}),
 		],

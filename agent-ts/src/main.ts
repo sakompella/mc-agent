@@ -5,6 +5,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { Bridge, REPO_ROOT, systemClock } from "./bridge.ts";
 import { apiKeyFromModelsFile, createEndpointModels, MODEL_SPECS, type ModelName } from "./model.ts";
 import { runEpisode } from "./run.ts";
+import { steerFileOf } from "./steer.ts";
 
 const STORE_DIR = join(REPO_ROOT, "logs", "agent-ts");
 const DEFAULT_SECONDS = 60;
@@ -50,6 +51,7 @@ const storePath = resuming ? (values.resume === "latest" ? latestStore() : value
 const spec = MODEL_SPECS[values.model as ModelName];
 const { models, ref } = createEndpointModels(spec, apiKeyFromModelsFile());
 const game = new Bridge();
+console.error(`steer: echo "..." >> ${steerFileOf(storePath)}`);
 
 const stopOnSignal = (signal: NodeJS.Signals) => () => {
 	console.error(`${signal}: releasing keys; run --resume ${storePath} to continue`);
@@ -65,6 +67,7 @@ const result = await runEpisode({
 	thinkingLevel: spec.thinking.kind === "disabled" ? "low" : spec.thinking.effort,
 	game,
 	clock: systemClock,
+	steerFile: steerFileOf(storePath),
 	episode: resuming
 		? undefined
 		: {

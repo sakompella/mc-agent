@@ -1,5 +1,6 @@
 import type { AssistantMessage, Message, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
+import { failedActionId } from "./events.ts";
 import type { StepDetails } from "./tools.ts";
 
 /** The line shape of the Python agent's logs, which `agent/live_eval.py` reads. */
@@ -31,6 +32,9 @@ const anthropicUsage = (message: AssistantMessage): Record<string, number> => ({
 
 const isStep = (details: unknown): details is StepDetails => typeof details === "object" && details !== null && (details as { kind?: unknown }).kind === "step";
 
+const firstText = (content: string | readonly { type: string; text?: string }[]): string =>
+	typeof content === "string" ? content : (content.find((block) => block.type === "text")?.text ?? "");
+
 const messageOf = (entry: EntryRecord): Message | undefined => entry.model?.[0];
 
 /** A call the harness refused before the tool ran, such as an amount outside the fixed set. Nothing is sent. */
@@ -54,10 +58,11 @@ function rejectedCall(message: ToolResultMessage, usage: Record<string, number> 
 /**
  * One line per decision, derived from the transcript. A failed model call is a line too, so timeouts and errors
  * count as in the Python logs. The transcript is the source of truth: a run that resumed after a crash still gets
- * exactly one line per step.
+ * exactly one line per step. A pulse that failed to send reports it in a later event, which fills the `error` of its line.
  */
 export function logLines(entries: readonly EntryRecord[]): LogLine[] {
 	const lines: LogLine[] = [];
+	const lineOfStep = new Map<number, LogLine>();
 	const usageByCall = new Map<string, Record<string, number>>();
 	let lastFrameId: number | null = null;
 	let previousAt = 0;
@@ -82,12 +87,16 @@ export function logLines(entries: readonly EntryRecord[]): LogLine[] {
 					error,
 				});
 			}
+		} else if (message.role === "user") {
+			const failed = failedActionId(firstText(message.content));
+			const line = failed === null ? undefined : lineOfStep.get(failed);
+			if (line !== undefined) line.error = firstText(message.content).slice(0, 300);
 		} else if (message.role === "toolResult" && !isStep(message.details)) {
 			if (message.isError) lines.push(rejectedCall(message, usageByCall.get(message.toolCallId) ?? null, lastFrameId, previousAt));
 		} else if (message.role === "toolResult" && isStep(message.details)) {
 			const d = message.details;
-			lastFrameId = d.nextFrameId ?? lastFrameId;
-			lines.push({
+			lastFrameId = d.frameId ?? lastFrameId;
+			const line: LogLine = {
 				t: localIso(d.atMs),
 				frame_id: d.frameId,
 				frame_age_ms: d.frameAgeMs,
@@ -99,7 +108,9 @@ export function logLines(entries: readonly EntryRecord[]): LogLine[] {
 				latency_ms: d.latencyMs,
 				usage: usageByCall.get(message.toolCallId) ?? null,
 				error: d.error,
-			});
+			};
+			lines.push(line);
+			lineOfStep.set(d.step, line);
 		}
 		previousAt = message.timestamp;
 	}

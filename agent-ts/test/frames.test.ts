@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import type { Message } from "@earendil-works/pi-ai";
 import { Bridge, type Clock, type Frame, frameAgeMs, frameFromResponse, type Game, isStale, nextFrame } from "../src/bridge.ts";
-import { keepRecentFrames, OMITTED_FRAME } from "../src/context.ts";
+import { elideOldFrames, OMITTED_FRAME, omittedFrames } from "../src/context.ts";
 
 const frame = (id: number): Frame => ({ id, png: new Uint8Array([id]), ageMsAtFetch: 10, fetchedAtMs: 1000 });
 
@@ -82,7 +82,7 @@ describe("Bridge over HTTP", () => {
 	});
 });
 
-describe("keepRecentFrames", () => {
+describe("elideOldFrames", () => {
 	const png = { type: "image" as const, data: "AA==", mimeType: "image/png" };
 	const user = (n: number): Message => ({ role: "user", content: [{ type: "text", text: `u${n}` }, png], timestamp: n });
 	const result = (n: number): Message => ({
@@ -93,29 +93,55 @@ describe("keepRecentFrames", () => {
 		isError: false,
 		timestamp: n,
 	});
+	const transcript = (frames: number): Message[] => [user(0), ...Array.from({ length: frames - 1 }, (_, i) => result(i + 1))];
 	const countImages = (messages: readonly Message[]) =>
 		messages.reduce((sum, m) => sum + (m.role === "assistant" || typeof m.content === "string" ? 0 : m.content.filter((b) => b.type === "image").length), 0);
+	const window = { max: 6, batch: 3 };
 
-	test("keeps only the newest frames as images and leaves their text", () => {
-		const out = keepRecentFrames([user(0), result(1), result(2), result(3)], 2);
-		expect(countImages(out)).toBe(2);
-		const first = out[0]!;
-		expect(first.role === "user" && first.content).toEqual([{ type: "text", text: "u0" }, { type: "text", text: OMITTED_FRAME }]);
-		expect(out[3]).toEqual(result(3));
+	test("nothing changes until the window is full", () => {
+		expect(elideOldFrames(transcript(6), window)).toEqual(transcript(6));
 	});
 
-	test("never keeps more than asked, never drops a message, never reorders", () => {
+	test("past the window the oldest frames become text, in whole batches, and the text stays", () => {
+		const out = elideOldFrames(transcript(7), window);
+		expect(countImages(out)).toBe(4);
+		const first = out[0]!;
+		expect(first.role === "user" && first.content).toEqual([{ type: "text", text: "u0" }, { type: "text", text: OMITTED_FRAME }]);
+		expect(out.at(-1)).toEqual(result(6));
+	});
+
+	test("the newest frame is always an image, no message is dropped or reordered, the window holds", () => {
 		fc.assert(
-			fc.property(fc.integer({ min: 0, max: 30 }), fc.integer({ min: 0, max: 4 }), (steps, keep) => {
-				const messages = [user(0), ...Array.from({ length: steps }, (_, i) => result(i + 1))];
-				const out = keepRecentFrames(messages, keep);
-				return countImages(out) === Math.min(keep, messages.length) && out.map((m) => m.timestamp).join() === messages.map((m) => m.timestamp).join();
+			fc.property(fc.integer({ min: 1, max: 60 }), fc.integer({ min: 2, max: 12 }), fc.integer({ min: 1, max: 6 }), (frames, max, batch) => {
+				const w = { max: Math.max(max, batch + 1), batch };
+				const messages = transcript(frames);
+				const out = elideOldFrames(messages, w);
+				const shown = countImages(out);
+				return shown >= 1 && shown <= Math.max(w.max, 1) && out.map((m) => m.timestamp).join() === messages.map((m) => m.timestamp).join() && countImages([out.at(-1)!]) === 1;
 			}),
 		);
 	});
 
+	test("the prefix is stable from one turn to the next except when a batch is dropped, so the cache keeps hitting", () => {
+		fc.assert(
+			fc.property(fc.integer({ min: 1, max: 80 }), (frames) => {
+				const before = elideOldFrames(transcript(frames), window);
+				const after = elideOldFrames(transcript(frames + 1), window);
+				const sameCut = omittedFrames(frames, window) === omittedFrames(frames + 1, window);
+				const prefixKept = before.every((message, i) => JSON.stringify(message) === JSON.stringify(after[i]));
+				return sameCut === prefixKept;
+			}),
+		);
+	});
+
+	test("a batch is dropped once per `batch` turns", () => {
+		const cuts = Array.from({ length: 40 }, (_, i) => omittedFrames(i + 1, window));
+		const changes = cuts.filter((cut, i) => i > 0 && cut !== cuts[i - 1]).length;
+		expect(changes).toBeLessThanOrEqual(Math.ceil(40 / window.batch));
+	});
+
 	test("a plain-text user message passes through", () => {
 		const plain: Message = { role: "user", content: "hi", timestamp: 1 };
-		expect(keepRecentFrames([plain], 1)).toEqual([plain]);
+		expect(elideOldFrames([plain], window)).toEqual([plain]);
 	});
 });
