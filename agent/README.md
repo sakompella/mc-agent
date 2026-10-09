@@ -12,6 +12,8 @@ The call goes to the endpoint (`model-endpoint.example/v1/messages`, model `clau
 uv run --with httpx --with python-dotenv python -m agent "walk to the gold block" --seconds 90
 ```
 
+Other LLM modes, same loop and logs: `--backend haiku` (Haiku, three-word reply, fast), `planner` (Sonnet writes an instruction, Haiku acts), `vote --samples 5 --threshold 0.6` (Haiku sampled N times at once, act on vote share). Speed flags `--frame 320x180:jpeg:70` and `--overlap 0.4`. Details and results are in ../docs/AGENT_LOOP.md. `python -m agent.vote_eval` scores voting offline on 30 eval cases.
+
 Jev mode is still here: `--backend pplx|clef_cloud|openjev`. The rest of this file describes it.
 
 ---

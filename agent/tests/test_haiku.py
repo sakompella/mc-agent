@@ -45,12 +45,12 @@ class ParseLetter(unittest.TestCase):
 
 class ParseReply(unittest.TestCase):
     def test_where_then_letter(self):
-        self.assertEqual(parse_reply("left L"), "L")
-        self.assertEqual(parse_reply("Mid, F"), "F")
-        self.assertEqual(parse_reply("**none** R"), "R")
+        self.assertEqual(parse_reply("left clear L"), "L")
+        self.assertEqual(parse_reply("Mid, clear, F"), "F")
+        self.assertEqual(parse_reply("**none** wall R"), "R")
 
     def test_rejects_a_missing_or_unknown_where_and_extra_words(self):
-        for text in ["", "F", "left", "up F", "left L now", "left ?", "left forward"]:
+        for text in ["", "F", "left L", "left clear", "up clear F", "left floor F", "left clear L now", "left clear ?", "left clear forward"]:
             self.assertEqual(parse_reply(text), NO_VOTE, text)
 
 
@@ -81,7 +81,7 @@ class Tally(unittest.TestCase):
 
 class HaikuBrain(unittest.TestCase):
     def test_request_has_thinking_disabled_and_tiny_output(self):
-        endpoint = FakeEndpoint(["mid F"])
+        endpoint = FakeEndpoint(["mid clear F"])
         Haiku(endpoint).decide("walk to the gold block", FRAME, [])
         request = endpoint.requests[0]
         self.assertEqual(request["thinking"], {"type": "disabled"})
@@ -89,7 +89,7 @@ class HaikuBrain(unittest.TestCase):
         self.assertEqual(request["model"], haiku.HAIKU_MODEL)
 
     def test_vote_sends_n_requests_and_stops_below_threshold(self):
-        endpoint = FakeEndpoint(["mid F", "mid F", "left L", "right R", "mid F"])
+        endpoint = FakeEndpoint(["mid clear F", "mid clear F", "left clear L", "right clear R", "mid clear F"])
         verdict = Haiku(endpoint, samples=5, threshold=0.7).decide("x", FRAME, [])
         self.assertEqual(len(endpoint.requests), 5)
         self.assertEqual(verdict.action.control, "stop")  # F has 0.6
@@ -97,12 +97,12 @@ class HaikuBrain(unittest.TestCase):
         self.assertEqual(verdict.usage["input_tokens"], 50)
 
     def test_vote_acts_at_threshold(self):
-        endpoint = FakeEndpoint(["mid F"])
+        endpoint = FakeEndpoint(["mid clear F"])
         verdict = Haiku(endpoint, samples=3, threshold=1.0).decide("x", FRAME, [])
         self.assertEqual(verdict.action, LETTERS["F"])
 
     def test_memory_is_shown_as_letters(self):
-        endpoint = FakeEndpoint(["mid F"])
+        endpoint = FakeEndpoint(["mid clear F"])
         Haiku(endpoint).decide("x", FRAME, [LETTERS["F"], LETTERS["L"], Action("stop", None, "")])
         self.assertIn("F L S", endpoint.requests[0]["messages"][0]["content"][1]["text"])
 
@@ -112,14 +112,14 @@ class PlannedBrain(unittest.TestCase):
         return [r["model"] for r in endpoint.requests]
 
     def test_plans_first_then_only_executes(self):
-        endpoint = FakeEndpoint(["F"], ["Walk forward."])
+        endpoint = FakeEndpoint(["mid clear F"], ["Walk forward."])
         brain = Planned(endpoint, refresh_every=3)
         for _ in range(3):
             brain.decide("x", FRAME, [])
         self.assertEqual(self.kinds(endpoint), [haiku.PLANNER_MODEL] + [haiku.HAIKU_MODEL] * 3)
 
     def test_refreshes_every_n_steps(self):
-        endpoint = FakeEndpoint(["F"], ["Walk."])
+        endpoint = FakeEndpoint(["mid clear F"], ["Walk."])
         brain = Planned(endpoint, refresh_every=2)
         for _ in range(5):
             brain.decide("x", FRAME, [])
@@ -127,7 +127,7 @@ class PlannedBrain(unittest.TestCase):
 
     def test_each_report_triggers_a_refresh_and_never_ends_the_episode(self):
         for report in "XUT":
-            endpoint = FakeEndpoint(["F", report, "F"], ["Walk."])
+            endpoint = FakeEndpoint(["mid clear F", f"mid clear {report}", "mid clear F"], ["Walk."])
             brain = Planned(endpoint, refresh_every=99)
             brain.decide("x", FRAME, [])
             reported = brain.decide("x", FRAME, [])
@@ -136,13 +136,13 @@ class PlannedBrain(unittest.TestCase):
             self.assertEqual(self.kinds(endpoint).count(haiku.PLANNER_MODEL), 2, report)
 
     def test_planner_done_ends_the_episode_without_calling_haiku(self):
-        endpoint = FakeEndpoint(["F"], ["DONE."])
+        endpoint = FakeEndpoint(["mid clear F"], ["DONE."])
         verdict = Planned(endpoint).decide("x", FRAME, [])
         self.assertEqual(verdict.action.control, "done")
         self.assertEqual(self.kinds(endpoint), [haiku.PLANNER_MODEL])
 
     def test_executor_prompt_has_the_instruction(self):
-        endpoint = FakeEndpoint(["F"], ["Turn left until the gold is centred."])
+        endpoint = FakeEndpoint(["mid clear F"], ["Turn left until the gold is centred."])
         Planned(endpoint).decide("x", FRAME, [])
         self.assertIn("Turn left until the gold is centred.", endpoint.requests[1]["messages"][0]["content"][1]["text"])
 

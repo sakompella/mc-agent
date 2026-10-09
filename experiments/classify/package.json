@@ -1,0 +1,8 @@
+{
+  "name": "classify-experiment",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@earendil-works/pi-ai": "^1.1.0"
+  }
+}

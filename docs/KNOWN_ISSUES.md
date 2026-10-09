@@ -12,7 +12,13 @@ Shadow bug closed (2026-10-09). The backup now goes to x + 2000, y = 200, so not
 
 ## 3. Latency
 
-About 3 s per decision. The bot stands still while it waits, because pulses expire. Ideas are a lower effort or `between_tools` on easy frames, shorter reasons, smaller frames, and overlapping the frame fetch with inference.
+Sonnet takes about 2 to 3 s per decision (p95 up to 7 s). Haiku takes about 1.1 s (p95 1.4 s), and that is the floor of the request through the endpoint: image size, output length, a reused client and explicit caching changed it by under 100 ms (see AGENT_LOOP.md). Haiku modes are fast but not reliable enough in the lava scene (LIVE_TESTS.md). Next ideas: a code-side hazard guard on the letters the model sends, a Sonnet check only when Haiku says `lava`, `water` or `drop`, or a faster planner with a smaller frame.
+
+## 3b. Haiku loop gaps
+
+- 3 to 10% of replies do not parse and become `stop`. Log the raw reply to see why.
+- Haiku reports `clear` with lava ahead, and says the target is `mid` when none is visible.
+- Two live runs per cell cannot rank prompts. Run 5 or more before keeping a prompt change.
 
 ## 4. Leftover world edits and backups
 

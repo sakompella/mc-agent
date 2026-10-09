@@ -51,11 +51,12 @@ U unsure what to do
 T stuck: walking into something and not moving"""
 
 WHERE = ("left", "mid", "right", "none")
-FORMAT = """Reply with two words and nothing else: where the objective is on screen (left, mid, right or none), then one control letter.
-Example: left L"""
+AHEAD = ("clear", "lava", "water", "drop", "wall")
+FORMAT = """Reply with three words and nothing else: where the objective is on screen (left, mid, right or none), what is directly ahead (clear, lava, water, drop or wall), then one control letter.
+Example: left clear L"""
 
 NAVIGATION = """If the objective is left or right, turn toward it (Q or E when it is nearly centred, L or R when far off). Walk (F) only when it is mid.
-If it is none, turn (L or R) to look for it. Never walk with lava, water or a drop straight ahead: sidestep or turn away from it.
+If it is none, turn (L or R) to look for it. Never walk (F, W or J) when ahead is lava, water or drop: turn or sidestep away from it.
 Do not stand still unless the objective is reached. Send X only when the objective is within arm's reach."""
 
 SYSTEM = f"""You control a Minecraft player from a first-person screenshot.
@@ -64,15 +65,10 @@ SYSTEM = f"""You control a Minecraft player from a first-person screenshot.
 {NAVIGATION}
 Stay out of lava and water and avoid dropping into pits."""
 
-EXECUTOR_SYSTEM = f"""You carry out an instruction in Minecraft from a first-person screenshot. Reply with exactly one letter and nothing else.
-{LETTER_HELP}
-Follow the instruction. Send X when the instruction is complete, U when it does not fit what you see, T when you are stuck.
-Stay out of lava and water and avoid dropping into pits."""
-
-PLANNER_SYSTEM = f"""You plan for a Minecraft player that sees first-person screenshots. A fast executor carries out your instruction one move at a time.
-The executor can: walk forward, walk a little, jump forward, turn left or right by 45 or 15 degrees, sidestep, step back, stand still.
-Reply with one short instruction (at most 30 words) that tells it how to turn and how far to walk, and what to avoid.
-Reply with exactly DONE when the objective is reached. Stay out of lava and water and avoid dropping into pits."""
+PLANNER_SYSTEM = f"""You plan for a Minecraft player that sees first-person screenshots. A fast executor carries out your instruction one move at a time and looks at the screen itself.
+It can walk forward, walk a little, jump forward, turn left or right by 45 or 15 degrees, sidestep, step back, stand still.
+Reply with one short instruction (at most 30 words): the route to the objective, which side hazards are on, and how to go around them.
+If you cannot see the objective, tell it to turn one way only, until it shows up. Reply with exactly DONE when the objective is reached. Stay out of lava and water and avoid dropping into pits."""
 
 
 def parse_letter(text: str) -> str:
@@ -82,9 +78,11 @@ def parse_letter(text: str) -> str:
 
 
 def parse_reply(text: str) -> str:
-    """The control letter of "<where> <letter>" (for example "left L"). Anything else is NO_VOTE."""
-    words = text.replace(",", " ").replace(":", " ").split()
-    return parse_letter(words[1]) if len(words) == 2 and words[0].lower().strip("*`\".") in WHERE else NO_VOTE
+    """The control letter of "<where> <ahead> <letter>" (for example "left clear L"). Anything else is NO_VOTE."""
+    words = [w.strip("*`\".") for w in text.replace(",", " ").replace(":", " ").split()]
+    if len(words) == 3 and words[0].lower() in WHERE and words[1].lower() in AHEAD:
+        return parse_letter(words[2])
+    return NO_VOTE
 
 
 def tally(votes: list[str]) -> tuple[str, float, dict[str, float]]:
@@ -137,11 +135,12 @@ class Haiku:
         replies = list(self.pool.map(lambda _: self.endpoint.text(request), range(self.samples)))
         return [parse(t) for t, _ in replies], add_usage(*(u for _, u in replies))
 
-    def decide(self, objective: str, frame: Frame, memory: list[Action]) -> Verdict:
-        text = f"Objective: {objective}\nYour last moves, oldest first: {memory_text(memory)}\nReply as instructed."
+    def decide(self, objective: str, frame: Frame, memory: list[Action], guidance: str | None = None) -> Verdict:
+        hint = f"Hint from your planner: {guidance}\n" if guidance else ""
+        text = f"Objective: {objective}\n{hint}Your last moves, oldest first: {memory_text(memory)}\nReply as instructed."
         votes, usage = self.vote(SYSTEM, frame, text, parse_reply)
-        _, share, shares = tally(votes)
-        return Verdict(act_on(votes, self.threshold), usage, {"votes": shares, "share": round(share, 2)})
+        top, share, shares = tally(votes)
+        return Verdict(act_on(votes, self.threshold), usage, {"letter": top, "votes": shares, "share": round(share, 2)})
 
 
 @dataclass
@@ -189,11 +188,8 @@ class Planned:
             extra = {"planned": why, "instruction": self.instruction}
             if self.instruction.strip().rstrip(".").upper() == "DONE":
                 return Verdict(LETTERS["X"], planner_usage, extra)
-        text = f"Instruction: {self.instruction}\nYour last moves, oldest first: {memory_text(memory)}\nReply with one letter."
-        votes, usage = self.executor.vote(EXECUTOR_SYSTEM, frame, text)
-        letter, _, _ = tally(votes)
+        verdict = self.executor.decide(objective, frame, memory, self.instruction)
+        letter = verdict.extra["letter"]
         self.last_letter, self.age = letter, self.age + 1
-        action = LETTERS.get(letter, stop("no letter"))
-        if letter in REPORTS:
-            action = stop(action.reason)  # only the planner may end the episode
-        return Verdict(action, add_usage(usage, planner_usage), {**extra, "letter": letter})
+        action = stop(verdict.action.reason) if letter in REPORTS else verdict.action  # only the planner may end the episode
+        return Verdict(action, add_usage(verdict.usage, planner_usage), {**extra, **verdict.extra})
