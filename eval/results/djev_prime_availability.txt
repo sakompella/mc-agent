@@ -1,0 +1,21 @@
+Installed 42 packages in 166ms
+Error fetching availability page 1: API key unauthorized. Please check that your
+API key has the correct permissions, generate a new one at 
+https://app.primeintellect.ai/dashboard/tokens or run 'prime login' to configure
+a new API key.
+Error fetching availability page 1: API key unauthorized. Please check that your
+API key has the correct permissions, generate a new one at 
+https://app.primeintellect.ai/dashboard/tokens or run 'prime login' to configure
+a new API key.
+{
+  "gpu_resources": [],
+  "total_count": 0,
+  "filters": {
+    "gpu_type": null,
+    "gpu_count": null,
+    "regions": null,
+    "socket": null,
+    "provider": null,
+    "group_similar": true
+  }
+}

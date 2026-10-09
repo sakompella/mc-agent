@@ -100,6 +100,13 @@ def normalize_answers(answers, questions):
     return normalized
 
 
+def pplx_request(request):
+    """Perplexity Decisions puts images inside an array `state`, after the text."""
+    state = ["Objective: " + request["state"]["objective"]]
+    state += [{"type": "image_url", "image_url": {"url": url}} for url in request.get("images", [])]
+    return {"model": request["model"], "state": state, "questions": request["questions"]}
+
+
 class JevSystemOne:
     """Shared DJev and Cloudflare HTTP transport. No credentials means no call."""
 
@@ -125,8 +132,15 @@ class JevSystemOne:
             self.model = os.environ.get("OPENJEV_MODEL", "openjev-latest")
             self.headers_extra = {"User-Agent": "clef-minecraft-eval/1.0"}
             self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "60"))
+        elif backend == "pplx":
+            self.url = "https://openrouter.ai/api/alpha/decisions"
+            key = os.environ["OPENROUTER_API_KEY"]
+            self.model = os.environ.get("PPLX_MODEL", "perplexity/pplx-decider-v1.1-27b")
+            self.headers_extra = {"User-Agent": "clef-minecraft-eval/1.0"}
+            self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "60"))
         else:
             raise ValueError(backend)
+        self.backend = backend
         self.headers = {
             "Content-Type": "application/json",
             **getattr(self, "headers_extra", {}),
@@ -153,6 +167,8 @@ class JevSystemOne:
         # Cloudflare model selection belongs in the URL, not request body.
         if "api.cloudflare.com/" in self.url:
             request.pop("seed", None)
+        if self.backend == "pplx":
+            request = pplx_request(request)
         started = time.perf_counter()
         for attempt in range(4):
             try:
@@ -179,10 +195,13 @@ class JevSystemOne:
         if "success" in result and not result["success"]:
             raise RuntimeError(result)
         result = result.get("result", result)
+        usage = result.get("usage", {})
+        if self.backend == "pplx":
+            usage = {**usage, "resolved_model": result.get("model")}
         return (
             normalize_answers(result["answers"], case["questions"]),
             time.perf_counter() - started,
-            result.get("usage", {}),
+            usage,
         )
 
 

@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from adapters import D1_MODELS, D1SystemOne, JevSystemOne
-from adapters import normalize_answers, systemone_request
+from adapters import normalize_answers, pplx_request, systemone_request
 from score import metrics, baselines
 
 CASE = {
@@ -36,6 +36,14 @@ CASE = {
 
 
 class AdapterTests(unittest.TestCase):
+    def test_pplx_request_moves_image_into_state(self):
+        payload = pplx_request(systemone_request(CASE, b"png", model="m"))
+        self.assertEqual(set(payload), {"model", "state", "questions"})
+        text, image = payload["state"]
+        self.assertEqual(text, "Objective: Find the gold blocks.")
+        self.assertEqual(base64.b64decode(image["image_url"]["url"].split(",")[1]), b"png")
+        self.assertEqual(len(pplx_request(systemone_request(CASE, None, model="m"))["state"]), 1)
+
     def test_request_allowlist_and_image_roundtrip(self):
         payload = systemone_request(CASE, b"png")
         self.assertEqual(set(payload), {"state", "questions", "images", "seed"})
