@@ -3,7 +3,7 @@
 `agent/live_eval.py` runs the agent against a built scene and scores it with RCON. The model never sees the scoring.
 
 ```sh
-python -m agent.live_eval gold   # or lava; --seconds 60 by default
+python -m agent.live_eval gold   # or lava or search; --seconds 60 by default
 python -m agent.live_eval restore
 ```
 
@@ -15,6 +15,7 @@ python -m agent.live_eval restore
 | --- | --- |
 | `gold` | A gold block 9 ahead and 5 to the left of the spawn, on a stone floor |
 | `lava` | The same scene with a lava pool in the way |
+| `search` | The gold scene, but the player starts facing west (yaw 90), so the gold is behind it and out of view and it has to look around |
 
 A run backs up the test area to a box 2000 blocks east at y = 200 (forceloaded, open sky, so it shades nothing), builds the scene, runs the loop, scores it and restores the area. `restore` does nothing unless `logs/agent/live_world_changes.json` exists. `immediate_respawn` is on only during runs.
 
