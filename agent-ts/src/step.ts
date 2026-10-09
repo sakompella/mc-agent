@@ -15,8 +15,8 @@ export type StepInput = { round: number; afterFrameId: number | null; steer: str
 
 type Answer = { text: string; usage: JsonObject | null; error: string | null; timedOut: boolean; latencyMs: number };
 
-/** A sent action: what the pulse has to do, and the frame it was decided on. */
-export type Pulse = { id: number; request: InputBody; moveMs: number; frameId: number };
+/** What a sent action has to do, and the frame it was decided on. */
+export type PulseJob = { id: number; request: InputBody; moveMs: number; frameId: number };
 
 /**
  * One decision and its pulse. `see` fetches a new frame, `ask` makes the model call, `act` turns the reply into a log line and
@@ -28,10 +28,10 @@ export type StepState =
 	| { phase: "see" }
 	| { phase: "ask"; frame: FrameMeta; png: string }
 	| { phase: "act"; frame: FrameMeta; frameBytes: number; answer: Answer }
-	| { phase: "send"; pulse: Pulse }
-	| { phase: "sending"; pulse: Pulse }
-	| { phase: "wait"; pulse: Pulse; sentAtMs: number; error: string | null }
-	| { phase: "report"; pulse: Pulse };
+	| { phase: "send"; pulse: PulseJob }
+	| { phase: "sending"; pulse: PulseJob }
+	| { phase: "wait"; pulse: PulseJob; sentAtMs: number; error: string | null }
+	| { phase: "report"; pulse: PulseJob };
 
 export type StepResult = "sent" | "dropped" | "failed" | "done" | "replaced" | "ended";
 
