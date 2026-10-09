@@ -120,9 +120,9 @@ def make_executor(name: str, endpoint: sonnet.Endpoint, effort: str):
     return luna.Luna(luna.ResponsesEndpoint(luna.responses_key()), effort) if name == "luna" else haiku.Haiku(endpoint)
 
 
-def make_brain(name: str, endpoint: sonnet.Endpoint, samples: int, threshold: float, executor: str = "haiku", effort: str = "low"):
+def make_brain(name: str, endpoint: sonnet.Endpoint, samples: int, threshold: float, executor: str = "haiku", effort: str = "low", prompt: str = sonnet.DEFAULT_PROMPT):
     return {
-        "sonnet": lambda: sonnet.Sonnet(endpoint),
+        "sonnet": lambda: sonnet.Sonnet(endpoint, sonnet.load_prompt(prompt)),
         "haiku": lambda: haiku.Haiku(endpoint),
         "luna": lambda: make_executor("luna", endpoint, effort),
         "vote": lambda: haiku.Haiku(endpoint, samples, threshold),
@@ -151,13 +151,14 @@ def main() -> None:
     parser.add_argument("--threshold", type=float, default=0.6, help="vote: least vote share to act on")
     parser.add_argument("--effort", choices=luna.EFFORTS, default="low", help="luna: reasoning effort")
     parser.add_argument("--executor", choices=EXECUTORS, default="haiku", help="planner: which model acts on each frame")
+    parser.add_argument("--prompt", choices=sonnet.PROMPT_NAMES, default=sonnet.DEFAULT_PROMPT, help="sonnet: which agent/prompts/ variant")
     parser.add_argument("--frame", default="640x360", help="WIDTHxHEIGHT, add :jpeg or :jpeg:QUALITY for JPEG")
     parser.add_argument("--overlap", type=float, default=1.0, help="share of a pulse to wait before fetching the next frame")
     parser.add_argument("--log", type=Path, help="JSONL path, default logs/agent/<time>-<backend>.jsonl")
     args = parser.parse_args()
     log_path = args.log or LOG_DIR / f"{datetime.now():%Y%m%d-%H%M%S}-{args.backend}.jsonl"
     if args.backend in BRAINS:
-        brain = make_brain(args.backend, sonnet.Endpoint(sonnet.api_key()), args.samples, args.threshold, args.executor, args.effort)
+        brain = make_brain(args.backend, sonnet.Endpoint(sonnet.api_key()), args.samples, args.threshold, args.executor, args.effort, args.prompt)
         bridge = Bridge(query=parse_frame_spec(args.frame))
         outcome = sonnet.run(brain, bridge, args.objective, args.seconds, log_path, args.max_steps, args.overlap)
         print(f"log: {log_path}")

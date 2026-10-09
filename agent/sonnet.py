@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -36,14 +37,30 @@ TURNS = {"turn_left": -1, "turn_right": 1}
 NO_AMOUNT = ("stop", "close_menu", "respawn", "done")
 CONTROLS = (*HELD_KEYS, *TURNS, *NO_AMOUNT)
 
-SYSTEM = f"""You control a Minecraft player from first-person screenshots. You see one screenshot per step.
-Pick the next control and reply with only a JSON object: {{"control": ..., "duration_ms": ..., "turn_deg": ..., "reason": "<one short line>"}}.
-Controls: {", ".join(CONTROLS)}.
-- Moving controls ({", ".join((*HELD_KEYS,))}) need duration_ms, one of {PULSE_MS}. The player stands still while you think.
-- turn_left and turn_right need turn_deg, one of {TURN_DEG}.
-- stop, close_menu, respawn and done need nothing else. close_menu closes an open inventory or menu. A \"You Died\" death screen needs respawn, because close_menu does not respawn.
-- Send done only when you have reached the objective.
-Stay out of lava and water and avoid dropping into pits."""
+PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+PROMPT_NAMES = ("v01",)
+DEFAULT_PROMPT = "v01"
+NO_RECENT = "(none yet)"
+PLACEHOLDER = re.compile(r"\{(objective|recent|notes)\}")
+
+
+@dataclass(frozen=True)
+class Prompt:
+    """Two files in agent/prompts/: the system text as is, and the per-step user text with {placeholders}. See prompts/README.md."""
+
+    name: str
+    system: str
+    step: str
+
+    def render_step(self, **values: str) -> str:
+        """One pass, so a placeholder inside a value is left alone."""
+        return PLACEHOLDER.sub(lambda m: values[m[1]], self.step)
+
+
+def load_prompt(name: str = DEFAULT_PROMPT) -> Prompt:
+    suffix = "" if name == "v01" else f"_{name}"
+    read = lambda stem: (PROMPTS_DIR / f"{stem}{suffix}.md").read_text().rstrip("\n")
+    return Prompt(name, read("system"), read("step"))
 
 
 @dataclass(frozen=True)
@@ -103,14 +120,15 @@ def image_block(image: bytes) -> dict:
     return {"type": "image", "source": {"type": "base64", "media_type": media_type(image), "data": data}}
 
 
-def build_request(objective: str, png: bytes, memory: list[Action]) -> dict:
+def build_request(objective: str, png: bytes, memory: list[Action], prompt: Prompt | None = None) -> dict:
     """Only the screenshot, the objective and the agent's own recent actions go in."""
+    prompt = prompt or load_prompt()
     recent = "\n".join(f"{i}. {a.control} {a.amount or ''} - {a.reason}" for i, a in enumerate(memory, 1))
-    text = f"Objective: {objective}\nYour last steps, oldest first:\n{recent or '(none yet)'}\nChoose the next control."
+    text = prompt.render_step(objective=objective, recent=recent or NO_RECENT)
     return {
         "model": MODEL,
         "max_tokens": 1024,
-        "system": SYSTEM,
+        "system": prompt.system,
         "thinking": {"type": "adaptive"},
         "output_config": {"effort": "medium"},
         "messages": [{"role": "user", "content": [image_block(png), {"type": "text", "text": text}]}],
@@ -144,11 +162,12 @@ class Endpoint:
 class Sonnet:
     """Sonnet is the whole brain."""
 
-    def __init__(self, endpoint: Endpoint):
+    def __init__(self, endpoint: Endpoint, prompt: Prompt | None = None):
         self.endpoint = endpoint
+        self.prompt = prompt or load_prompt()
 
     def decide(self, objective: str, frame: Frame, memory: list[Action]) -> Verdict:
-        text, usage = self.endpoint.text(build_request(objective, frame.png, memory))
+        text, usage = self.endpoint.text(build_request(objective, frame.png, memory, self.prompt))
         return Verdict(parse_action(text), usage)
 
 
