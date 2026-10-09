@@ -13,6 +13,18 @@ tools/mc.sh logs [-f] [server|client|guard]
 
 `up` is safe to repeat. It sets noon, clear weather, `spawn_mobs false`, `advance_time false`, `advance_weather false`.
 
+## Server variant
+
+The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 54846016 bytes).
+
+- sha256: `5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba`
+- Source: `https://fill-data.papermc.io/v1/objects/<sha256>/paper-1.21.11-132.jar` (PaperMC downloads service, `/v3/projects/paper/versions/1.21.11/builds/latest`).
+- `server/run.sh` pins the build and the hash. It downloads the jar when missing and refuses a jar with a different hash. To change builds, edit `PAPER_BUILD` and `PAPER_SHA256` in `server/run.sh`.
+- Java 21 (temurin), heap `-Xms1G -Xmx3G`, same `server.properties`, seed, port and RCON as before.
+- On first start Paper moves the nether and end into `world_nether` and `world_the_end`. Back up `server/world*` before switching variants.
+- `server/run.sh start|run lithium` or `vanilla` still runs Fabric. The launchd plist passes `paper`, set in `tools/mc_plists.py`.
+- The hidden client stays Fabric 1.21.11 with Sodium and clef-bridge.
+
 ## Ports and files
 
 | What | Where |

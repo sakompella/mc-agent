@@ -1,29 +1,46 @@
 #!/usr/bin/env bash
-# Usage: run.sh start [lithium|vanilla] [--fresh] | run [lithium|vanilla] | stop | status
+# Usage: run.sh start [paper|lithium|vanilla] [--fresh] | run [paper|lithium|vanilla] | stop | status
 # "run" stays in the foreground (for launchd); "start" detaches.
-# Variant picks which jars in mods-<variant>/ are symlinked into mods/.
+# paper (default) runs the pinned Paper jar. lithium and vanilla run Fabric; the variant
+# picks which jars in mods-<variant>/ are symlinked into mods/.
 set -euo pipefail
 cd "$(dirname "$0")"
 JAVA="${JAVA_HOME:-$HOME/Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home}/bin/java"
 PIDFILE=run.pid
+PAPER_BUILD=132
+PAPER_JAR=paper-1.21.11-$PAPER_BUILD.jar
+PAPER_SHA256=5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba
+PAPER_URL=https://fill-data.papermc.io/v1/objects/$PAPER_SHA256/$PAPER_JAR
 mkdir -p logs
+
+paper_sha_ok() { [[ -f $PAPER_JAR && $(shasum -a 256 "$PAPER_JAR" | cut -d' ' -f1) == "$PAPER_SHA256" ]]; }
+
+fetch_paper() {
+  paper_sha_ok && return 0
+  curl -fsSL -A "clef-minecraft/1.0 (local dev server)" -o "$PAPER_JAR" "$PAPER_URL"
+  paper_sha_ok || { rm -f "$PAPER_JAR"; echo "paper sha256 mismatch" >&2; exit 3; }
+}
 
 is_running() { [[ -f $PIDFILE ]] && kill -0 "$(cat $PIDFILE)" 2>/dev/null; }
 
 case "${1:-}" in
   start|run)
-    variant=${2:-lithium}
-    [[ -d mods-$variant ]] || { echo "no mods-$variant" >&2; exit 2; }
+    variant=${2:-paper}
+    case $variant in
+      paper) fetch_paper; launch_jar=$PAPER_JAR ;;
+      lithium|vanilla) [[ -d mods-$variant ]] || { echo "no mods-$variant" >&2; exit 2; }; launch_jar=fabric-server-launch.jar ;;
+      *) echo "unknown variant $variant" >&2; exit 2 ;;
+    esac
     is_running && { echo "already running ($(cat $PIDFILE))"; exit 1; }
-    [[ ${3:-} == --fresh ]] && rm -rf world
+    [[ ${3:-} == --fresh ]] && rm -rf world world_nether world_the_end
     find mods -mindepth 1 -maxdepth 1 -delete
     for jar in mods-$variant/*.jar; do [[ -e $jar ]] && ln -s "../$jar" "mods/$(basename "$jar")"; done
     echo "$variant" > .variant
     if [[ $1 == run ]]; then
       echo $$ > $PIDFILE  # exec keeps this pid
-      exec "$JAVA" -Djava.awt.headless=true -Xms1G -Xmx3G -jar fabric-server-launch.jar nogui < /dev/null
+      exec "$JAVA" -Djava.awt.headless=true -Xms1G -Xmx3G -jar "$launch_jar" nogui < /dev/null
     fi
-    perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$JAVA" -Djava.awt.headless=true -Xms1G -Xmx3G -jar fabric-server-launch.jar nogui \
+    perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$JAVA" -Djava.awt.headless=true -Xms1G -Xmx3G -jar "$launch_jar" nogui \
       > "logs/console-$variant.log" 2>&1 < /dev/null &
     echo $! > $PIDFILE
     echo "started $variant pid $(cat $PIDFILE)"
@@ -39,5 +56,5 @@ case "${1:-}" in
   status)
     if is_running; then echo "running pid $(cat $PIDFILE) variant $(cat .variant 2>/dev/null)"; else echo "stopped"; exit 1; fi
     ;;
-  *) echo "usage: $0 start|run [lithium|vanilla] [--fresh] | stop | status" >&2; exit 2;;
+  *) echo "usage: $0 start|run [paper|lithium|vanilla] [--fresh] | stop | status" >&2; exit 2;;
 esac

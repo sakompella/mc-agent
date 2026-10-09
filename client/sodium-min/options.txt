@@ -20,7 +20,7 @@ gamma:0.5
 guiScale:0
 maxAnisotropyBit:2
 textureFiltering:0
-maxFps:120
+maxFps:30
 improvedTransparency:false
 inactivityFpsLimit:"afk"
 mipmapLevels:0
@@ -30,7 +30,7 @@ reducedDebugInfo:false
 renderClouds:"false"
 cloudRange:2
 renderDistance:6
-simulationDistance:5
+simulationDistance:6
 screenEffectScale:1.0
 soundDevice:""
 vignette:true

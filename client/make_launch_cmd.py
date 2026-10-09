@@ -17,7 +17,7 @@ OS, ARCH = "osx", "arm64"
 QUICK_PLAY = "127.0.0.1:25565"
 EXTRA_JVM = [
     "-Xms512M",
-    "-Xmx2G",
+    "-Xmx5G",
     f"-Xlog:gc*:file={CLIENT.parent}/run/logs/client-gc.log:time,uptime,level,tags:filecount=3,filesize=10m",
 ]
 
