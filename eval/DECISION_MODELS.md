@@ -1,0 +1,231 @@
+# Decision models (Jev style) handoff
+
+Status as of 2026-10-09. Every number below comes from `eval/scores.json` and `eval/results/*.jsonl` unless it names another source. Read `eval/README.md` and `eval/DESIGN.md` for dataset and scoring rules.
+
+## 1. What a decision model is here
+
+A decision model reads a state (text, optionally screenshots) plus typed questions. It returns probabilities, not generated text. Jev defined the "SystemOne" API. Clef, Clef-Flash, OpenJev, DJev and Perplexity Decider all follow it, with small protocol differences (section 3).
+
+Request shape (Jev/Clef/OpenJev):
+
+```json
+{"state": "Objective: reach the tree", "images": ["data:image/png;base64,..."],
+ "questions": {"action": {"type": "choice", "instructions": "...", "criteria": {"forward": "...", "stop": "..."}},
+               "wall": {"type": "noul", "instructions": "Is there a tall wall ahead?"}}}
+```
+
+Response: `answers[id]` holds `choice` + `probabilities` + `confidence` for `choice` questions, and `noul` (probability of yes) for `noul` questions. Plus `usage`.
+
+The eval gives one 640x360 PNG, an objective and the questions. Per case: 1 action question (9 actions, 144 cases) and perception questions (216 total). Labels and scene provenance are never sent. Dataset: 168 cases, 7 categories (obstacle, hazard, hostile, open_path, target, ui, perception).
+
+| Variant | Meaning |
+|---|---|
+| `base` | Schema descriptions |
+| `compact` | Short action names |
+| `explicit` | Longer literal descriptions and objective framing |
+| `base_no_image` (`--no-image`) | Same as base, no pixels. Measures what labels leak without vision |
+| `noul_probe` | 24-case perception probe, local Clef only |
+
+Reference points: uniform random action accuracy (exact expectation) 21.9%. Category-majority action baseline 81.2% (it gets category ids, so it is not deployable). A no-pixel prior on question ids gets 64.6% (reviewer, section 5).
+
+## 2. Every model tried
+
+All rows: 168 cases, 4 runs each (base, compact, explicit, base no-image), from the files in `eval/results/`.
+
+How each ran:
+
+| Model | Runs on | Result file |
+|---|---|---|
+| Clef-Flash 4-bit (`mlx-community/clef-flash-4bit`) | Local MLX on the M5 (16 GB) | `minecraft_eval_final.jsonl` (+ `noul_probe`) |
+| OpenJev `openjev-latest` | Codiv hosted, `https://api.codiv.ai/v1/systemone` | `openjev_eval.jsonl` |
+| d1-3B, d1-omni-600M (Liquid) | Local M5 MPS, isolated `.venv-d1` (see `D1_RESULTS.md`) | `d1_eval.jsonl` |
+| `@cf/cloudflare/clef-flash`, `@cf/cloudflare/clef` (27B) | Cloudflare Workers AI | `clef_cloud_flash_eval.jsonl`, `clef_cloud_27b_eval.jsonl`, `clef_cloud_usage.json` |
+| `pplx-decider-v1.1-27b` (resolved `pplx-decider-v1.1-27b-20261006`) | OpenRouter | `pplx_eval.jsonl` |
+
+Accuracy (%). Action = acceptable-set accuracy over 144 action questions. Perception = 216 questions (includes the all-no underwater check, which inflates it). Per-category columns are action accuracy on base, 24 questions each.
+
+| Model | Action base / compact / explicit | Perception base | No-image action / perception | Base action: obstacle / hazard / hostile |
+|---|---|---|---|---|
+| Clef-Flash 4-bit (local MLX) | 41.0 / 54.9 / 42.4 | 92.6 | 20.8 / 47.2 | 0.0 / 0.0 / 25.0 |
+| OpenJev (Codiv) | 58.3 / 62.5 / 68.8 | 89.8 | 22.9 / 47.7 | 0.0 / 4.2 / 62.5 |
+| d1-3B (local MPS) | 39.6 / 26.4 / 31.2 | 66.7 | 20.8 / 47.2 | 0.0 / 0.0 / 0.0 |
+| d1-omni-600M (local MPS) | 19.4 / 20.1 / 20.1 | 48.1 | 22.9 / 47.7 | 0.0 / 0.0 / 0.0 |
+| CF clef-flash | 42.4 / 55.6 / 45.8 | 92.6 | 20.8 / 47.2 | 0.0 / 0.0 / 25.0 |
+| CF clef (27B) | 79.9 / 80.6 / 84.0 | 92.1 | 22.2 / 47.2 | 50.0 / 75.0 / 66.7 |
+| pplx-decider-v1.1-27b (OpenRouter) | 84.7 / 86.1 / 84.0 | 92.6 | 21.5 / 58.3 | 45.8 / 100.0 / 95.8 |
+
+Calibration, latency and cost, all on base. ECE and mean confidence are for action questions (10 bins, acceptable-set correctness). Latency is per request in ms, nearest-rank over 168 decisions, so it includes the first cold call. Tokens are mean input tokens per decision. Cost is per 1,000 decisions at list price (Codiv and OpenJev use free signup credit, local runs cost nothing).
+
+| Model | Action ECE / mean confidence | Latency p50 / p95 / p99 ms | Input tokens | USD per 1,000 |
+|---|---|---|---|---|
+| Clef-Flash 4-bit (local MLX) | 0.164 / 0.516 | 1082 / 1221 / 1437 | 621 | 0.0000 |
+| OpenJev (Codiv) | 0.284 / 0.866 | 746 / 1079 / 1279 | 540 | 0.0000 |
+| d1-3B (local MPS) | 0.217 / 0.540 | 363 / 372 / 662 | 397 | 0.0000 |
+| d1-omni-600M (local MPS) | 0.555 / 0.744 | 107 / 138 / 582 | 718 | 0.0000 |
+| CF clef-flash | 0.195 / 0.565 | 714 / 1105 / 1406 | 621 | 0.0559 |
+| CF clef (27B) | 0.127 / 0.672 | 889 / 1680 / 1967 | 621 | 0.1490 |
+| pplx-decider-v1.1-27b (OpenRouter) | 0.120 / 0.729 | 343 / 628 / 799 | 848 | 0.0169 |
+
+Timing boundaries differ. Local Clef uses its own MLX timer. d1 wraps `system_one` with MPS sync and excludes PNG decode. OpenJev, Cloudflare and OpenRouter include HTTP. Cloudflare Clef-Flash runs the same model as local Clef-Flash (the 4-bit build differs slightly), so action base differs by 1.4 points.
+
+Notes that matter:
+
+- Perplexity Decider is the best model on this set and is the cheapest hosted one: 1,000 base decisions cost about $0.017. All 672 pplx rows cost about $0.0098 total. It does best on hazard and hostile, but still gets only 45.8% on obstacle.
+- Cloudflare `clef` 27B is second. Latency is the weakest of the hosted options (p95 1.7 s).
+- Obstacle is the weak category. Only the 27B models (Cloudflare clef, pplx) clear 45%. Every other model scores 0.0% at base (see section 5 for the `close_menu`/`forward` bias).
+- Cloudflare free allowance: 10,000 Neurons per day. Flash base uses about 5.1 Neurons per decision and clef 27B about 13.5. Free decisions per day: about 1969 (Flash) and 738 (27B).
+- d1 memory (M5): d1-3B peak process RSS 0.781 GB, MPS driver max 7.325 GB. d1-omni-600M peak RSS 3.887 GB, MPS driver max 2.372 GB. Do not add the columns.
+- `no-image` perception on pplx is 58.3% against about 47% for the rest, which suggests it uses question-set priors more (not verified). Read its no-image row together with section 5.
+
+## 3. How to call each one
+
+Run all commands from the repo root unless stated. Never launch Minecraft or Java on the M5. Runs are resumable by case id and variant, and refuse to resume if model-visible inputs changed.
+
+### Local Clef-Flash (M5 only)
+
+```sh
+cd ~/sandbox/clef-minecraft-bench
+export PATH=/opt/homebrew/bin:$PATH HF_HOME="$PWD/.hf-cache"
+uv run python eval/eval_run.py --backend local --output results/minecraft_eval.jsonl
+uv run python eval/eval_run.py --backend local --variants noul_probe --output results/minecraft_eval.jsonl
+uv run python eval/eval_run.py --backend local --variants base --no-image --output results/minecraft_eval.jsonl
+```
+
+Runtime revision is pinned by `minecraft_control/clef_runtime.py` on the M5. Needs `mlx-vlm>=0.7.4,<0.8`. The 4-bit build is 6.2 GB.
+
+### d1 (M5 only, MPS required, no CPU fallback)
+
+```sh
+uv venv .venv-d1 --python 3.12
+uv pip install --python .venv-d1/bin/python "transformers>=5.15" torch torchvision pillow soundfile
+.venv-d1/bin/python eval/eval_run.py --backend d1 --model-id LiquidAI/d1-3B --output results/d1_eval.jsonl
+.venv-d1/bin/python eval/eval_run.py --backend d1 --model-id LiquidAI/d1-omni-600M --output results/d1_eval.jsonl
+```
+
+Add `--variants base --no-image` for the no-image runs. Uses `trust_remote_code=True`. Pin with `--revision <sha>`.
+
+### OpenJev (Codiv)
+
+| Item | Value |
+|---|---|
+| Endpoint | `https://api.codiv.ai/v1/systemone` |
+| Auth | Bearer key from `~/.config/codiv/api_key`, passed as `OPENJEV_API_KEY` (`export OPENJEV_API_KEY=$(cat ~/.config/codiv/api_key)`); never print it |
+| Quirk | A custom `User-Agent` is required (the adapter sends `clef-minecraft-eval/1.0`). Default Python agents get Cloudflare error 1010 |
+| Balance | No balance API. Docs advertise 100M free input tokens. The four OpenJev runs used about 540 tokens per decision |
+| Model | `openjev-latest` (env `OPENJEV_MODEL`). It can drift, so freeze a version if offered |
+| Rate | `EVAL_REQUESTS_PER_MINUTE`, default 60 |
+
+```sh
+python3 eval/eval_run.py --backend openjev --output eval/results/openjev_eval.jsonl
+python3 eval/eval_run.py --backend openjev --variants base --no-image --output eval/results/openjev_eval.jsonl
+```
+
+Read the key from the file into the environment variable the adapter expects. Check `eval/adapters.py` (`JevSystemOne`, `openjev` branch) for the variable name.
+
+### Cloudflare Workers AI (Clef-Flash and Clef 27B)
+
+| Item | Value |
+|---|---|
+| Endpoint | `POST https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/run/@cf/cloudflare/clef-flash` (or `.../clef`) |
+| Login | `bunx cf auth login` (device flow) |
+| Token file | `~/Library/Preferences/cloudflare/config/default.json` |
+| Account id | `bunx cf auth whoami` |
+| Env | `CF_ACCOUNT_ID`, `CF_API_TOKEN`, optional `CF_TOKEN_FILE` (re-read on 401 when the OAuth token expires), `CF_CLEF_MODEL` (default `@cf/cloudflare/clef-flash`) |
+| Quirk | The model is in the URL, so the adapter drops `seed` from the body |
+| Free tier | 10,000 Neurons per day. Clef-Flash $0.09 per M input tokens, Clef $0.24 per M. Output is not billed |
+| Rate | `EVAL_REQUESTS_PER_MINUTE`, default 20 in the adapter (client choice, not the provider limit) |
+
+```sh
+export CF_ACCOUNT_ID=... CF_TOKEN_FILE=~/Library/Preferences/cloudflare/config/default.json
+python3 eval/eval_run.py --backend clef_cloud --output eval/results/clef_cloud_flash_eval.jsonl
+CF_CLEF_MODEL=@cf/cloudflare/clef python3 eval/eval_run.py --backend clef_cloud --output eval/results/clef_cloud_27b_eval.jsonl
+```
+
+Result labels are `clef_cloud_flash` and `clef_cloud_27b`. `--no-image` works. Pricing notes: `_research/cloudflare_clef_pricing.md`.
+
+### Perplexity Decider via OpenRouter
+
+| Item | Value |
+|---|---|
+| Endpoint | `POST https://openrouter.ai/api/alpha/decisions` |
+| Source of path | The `openrouter` Python SDK, not the public docs |
+| Auth | `OPENROUTER_API_KEY` in `~/repos/projects/mc-agent-tampering/.env` (gitignored, never print) |
+| Model | `perplexity/pplx-decider-v1.1-27b` (env `PPLX_MODEL`). Responses report the resolved model `pplx-decider-v1.1-27b-20261006` and a `cost` field |
+| State shape | `state` must be an array: `[text, {"type":"image_url","image_url":{"url":"data:image/png;base64,..."}}]`. No top-level `images`. `pplx_request()` in `eval/adapters.py` does the conversion |
+| Price | $0.02 per M input tokens |
+| Rate | `EVAL_REQUESTS_PER_MINUTE`, default 60 |
+
+```sh
+set -a; . ~/repos/projects/mc-agent-tampering/.env; set +a
+python3 eval/eval_run.py --backend pplx --output eval/results/pplx_eval.jsonl
+python3 eval/eval_run.py --backend pplx --variants base --no-image --output eval/results/pplx_eval.jsonl
+```
+
+Perplexity's own docs describe `POST /v1/decisions` with the same image-in-state shape. Not tested here.
+
+### Score everything
+
+```sh
+python3 eval/score.py --results eval/results/*.jsonl --output eval/scores.json
+python3 -m unittest discover -s eval -p test_eval.py   # 16 tests
+```
+
+The scorer keys groups by `backend/variant`. Pass all result files, or earlier groups drop out of `scores.json`.
+
+## 4. What was ruled out, and what remains
+
+| Candidate | Outcome | Why |
+|---|---|---|
+| DJev (DiffusionGemma-26B Jev clone, `snowicarus/diffusiongemma-26b-djev-v10-step160`) | Blocked, never scored | About 48 GB at BF16 and 19 GB at NVFP4. No Mac build with image support (`mmastrac/diffgemma` is text only). Prime Intellect key rejected as unauthorized for availability and pod list. RunPod: no credentials. Colab Pro G4 attempt: the vLLM fork overlay failed against Colab's system Python, and the owner stopped it for cost. Spend: $0. Evidence: `eval/results/djev_eval_blocker.json`, `djev_prime_*.txt`, `djev_runpod_prices.txt`, `eval/_djev_pod.json`. Scripts: `eval/djev_colab/` |
+| Kev, APUS-OpenJev, Strands Decider, GLiNER-Decide, Laya, Von | Not run | Alternatives survey (section 6) found them unfit |
+| Verdict | Not run | Text only, cannot take screenshots |
+| 27B local models | Not pursued | They fit the 32 GB M4 but take about 3 to 4 s per decision |
+| Clef-Flash 8-bit | Not pursued | No speed gain over 4-bit |
+| d1-3B, d1-omni-600M | Scored, rejected | Fast (p50 363 and 107 ms) but weak. See table. d1-3B scores 0% on obstacle, hazard and hostile at base |
+
+Remaining candidates: Qwen3.5-4B local (thinking off, short constrained answer), Vev-4B (NVIDIA-first, noncommercial weights, no Mac benchmark), JEV-27B-VL.
+
+DJev Colab details: the MCP server `colab` is in `~/.mcporter/mcporter.json` (`uvx git+https://github.com/googlecolab/colab-mcp`, lifecycle `keep-alive`). Its `BROWSER` env points at `~/.mcporter/colab-capture-url.sh`, which saves the auth URL to `~/.mcporter/colab-last-url`. Working copies of the setup are in `/tmp/djev_colab/` (also holds tokens, do not copy those). Safe copies: `eval/djev_colab/setup.sh` (installs the vLLM stack, pins `VLLM_BASE`, `VLLM_REF`, `DJEV_REF`, model revision `858cc144...`, starts the DJev server and a tunnel, reports progress to a relay) and `eval/djev_colab/overlay_vllm.py` (the overlay that failed).
+
+## 5. Reviewer findings
+
+Full text: [`_research/full_review.md`](../_research/full_review.md). The review covered the earlier Clef, OpenJev and d1 runs only. It predates the Cloudflare and Perplexity results, so apply its caveats to them too.
+
+| Finding | Detail |
+|---|---|
+| Question-set leak | `visible_input()` hides category, but question ids and wording reveal the scene family. A prior keyed on the tuple of question ids, with no pixels, gets 93/144 (64.6%) overall and 15/24 on hard. The category-aware reference gets 117/144 (81.25%) |
+| Obstacle failures | OpenJev explicit got 1/24 obstacles, Clef compact 1/24. Clef base picks `close_menu` on all 24 obstacle images, yet its wall-versus-step answer is right on all 24. OpenJev explicit picks `forward` on 23/24. Test option-order and position bias before blaming vision |
+| Decomposition diagnostic | Mapping existing perception answers to actions with a category-specific rule gives 130/144 (Clef base) and 133/144 (OpenJev explicit). The rule used the category hint, so this is a diagnostic, not a model score |
+| Label and split issues | Pit depth is not clearly visible in screenshots. Dropped items clutter scenes. All 28 hard images are natural scenes from three locations, and hazard type, target side and time of day share the same `i % 3` cycle. Every scene uses night vision. Hostile mobs have `NoAI:1b` |
+| Scoring | Stop is accepted for all hazards and tall walls. Uniform random is 21.91% exactly (24.3% was one seed). 48 of 216 perception questions are all-no underwater checks |
+| Uncertainty | 95% Wilson intervals are wide (Clef compact 46.7 to 62.8, OpenJev explicit 60.8 to 75.8). One hard action moves the total 4.17 points |
+| Bridge | No key expiry in `InputRequest` or `tick()`. `/input` returns 202 on queueing, not on application. A stalled model call can leave keys held. Needs an independent release deadline |
+| Latency corrections | The brief's 534-token, 770 ms prefill profile and "at least 400 ms network" claim are unsupported. The MLX card's 0.31 s is text on an M5 Max. Client pacing (3 s Cloudflare, 1 s OpenJev) sits outside `latency_s` |
+| Provenance | Fingerprints omit labels. Hosted records did not store the resolved model (the pplx rows now do) |
+
+Consequence for the new rows: pplx and Cloudflare 27B beat the 81.25% category-majority baseline only on action, and the leak applies to every model equally. Do not read 84.7% as proven control quality. Re-run on a fresh set with a universal schema first (review section 5, experiment 1).
+
+## 6. Where everything lives
+
+| What | Where |
+|---|---|
+| Research notes | `/Users/USER/repos/clef-minecraft/_research/`: `decision_models.md`, `cloudflare_clef_pricing.md`, `full_review.md`, `_full_review_brief.md` |
+| Alternatives survey | a T3 thread, and `/tmp/handoff-cheap-jev-alternatives.md` (temp dir, may be purged) |
+| Colab MCP | `~/.mcporter/mcporter.json` server `colab`, keep-alive. URL capture: `~/.mcporter/colab-capture-url.sh` |
+| DJev Colab scripts | `/tmp/djev_colab/`, safe copies in `eval/djev_colab/` |
+| DJev blocker evidence | `eval/results/djev_*`, `eval/_djev_pod.json` |
+| Eval code | `eval/adapters.py` (transports), `eval/eval_run.py` (runner), `eval/score.py`, `eval/test_eval.py` |
+| Scores | `eval/scores.json` |
+| d1 report | `eval/D1_RESULTS.md` |
+| Private mirror | `~/repos/projects/mc-agent-tampering/eval/` (also holds `.env` with the OpenRouter key) |
+| Credentials | Codiv `~/.config/codiv/api_key`. Cloudflare via `bunx cf auth login`. OpenRouter in the mirror's `.env`. None are committed |
+
+### Recommendation
+
+| Role | Choice | Reason |
+|---|---|---|
+| Hosted default | Perplexity Decider (`pplx-decider-v1.1-27b`) | Highest action accuracy (84.7% base), p50 343 ms, about $0.017 per 1,000 decisions |
+| Fallback | Clef 27B on Cloudflare | 79.9% base, free allowance, same SystemOne shape. Slower (p95 1680 ms) |
+| Offline work | Local Clef-Flash 4-bit | Works without network. Use `compact` (54.9% action) |
+
+Before trusting any of them near hazards: fix the schema leak, add the bridge input expiry, and re-score on fresh scenes.
