@@ -1,9 +1,12 @@
 import json
 import tempfile
+import threading
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 
-from agent.live_eval import LAVA_POOL, Sample, lava_entry_times, write_positions
+from agent.live_eval import LAVA_POOL, Sample, arena_lock, lava_entry_times, write_positions
 
 X0, Z0, _, _ = LAVA_POOL
 OUT, IN = Sample(0.0, X0 - 3.5, 77.0, Z0 + 0.5), Sample(0.0, X0 + 0.5, 76.5, Z0 + 0.5)
@@ -28,6 +31,33 @@ class LavaEntryTimesTest(unittest.TestCase):
             header, *rows = map(json.loads, log.with_suffix(".positions.jsonl").read_text().splitlines())
         self.assertEqual(header, {"started_wall": 1000.0, "lava_entry_t": [0.2]})
         self.assertEqual([r["in_lava"] for r in rows], [False, True])
+
+
+class ArenaLockTest(unittest.TestCase):
+    def test_a_second_holder_waits_until_the_first_leaves(self):
+        with tempfile.TemporaryDirectory() as d:
+            lock = Path(d) / "run" / "arena.lock"
+            second_in = threading.Event()
+            notice = StringIO()
+
+            def second():
+                with redirect_stderr(notice), arena_lock(lock):
+                    second_in.set()
+
+            with arena_lock(lock):
+                waiter = threading.Thread(target=second)
+                waiter.start()
+                self.assertFalse(second_in.wait(0.5), "second holder got in while the first held the lock")
+            self.assertTrue(second_in.wait(5), "second holder never got in after release")
+            waiter.join()
+            self.assertIn("waiting for arena", notice.getvalue())
+
+    def test_the_lock_is_free_again_after_use(self):
+        with tempfile.TemporaryDirectory() as d:
+            lock = Path(d) / "arena.lock"
+            for _ in range(2):
+                with arena_lock(lock):
+                    pass
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ Facing south (+z), east (+x) is on the player's left. The gold target is 9 block
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import math
 import re
@@ -13,6 +14,8 @@ import shlex
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,6 +34,7 @@ BACKUP_DX = 2000  # far enough east that the copy shades nothing near the arena
 BACKUP_Y = 200  # open sky there, so the copy overwrites no terrain
 LOG_DIR = Path(__file__).resolve().parent.parent / "logs" / "agent"
 CHANGES = LOG_DIR / "live_world_changes.json"
+ARENA_LOCK = Path(__file__).resolve().parent.parent / "run" / "arena.lock"
 LAVA_POOL = (898, 103, 902, 107)  # x0 z0 x1 z1, one block deep, top level with the floor
 
 FLOOR = ["fill 880 76 90 920 76 140 stone", "fill 880 77 90 920 84 140 air"]
@@ -155,8 +159,28 @@ def restore_world(rcon: Rcon) -> None:
     CHANGES.unlink(missing_ok=True)
 
 
+@contextmanager
+def arena_lock(path: Path = ARENA_LOCK) -> Iterator[None]:
+    """Exclusive flock on the arena, so concurrent live runs queue up instead of rebuilding the same blocks under each other.
+
+    The kernel drops the lock when the process dies, so a crashed run never leaves a stale lock. The notice goes to stderr
+    because stdout carries the result line.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("waiting for arena", file=sys.stderr, flush=True)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
 def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_args: list[str] = (), agent_cmd: list[str] = ()) -> dict:
-    with Rcon() as rcon:
+    with arena_lock(), Rcon() as rcon:
         save_world(rcon)
         rcon.command("scoreboard objectives add deaths deathCount")
         rcon.command("gamerule immediate_respawn true")  # the bridge cannot click Respawn
@@ -223,7 +247,7 @@ def main() -> None:
     parser.add_argument("--agent-cmd", default="", help='score an external agent instead of -m agent, e.g. "bun run agent-ts/src/main.ts"; --backend then only labels the log')
     args = parser.parse_args()
     if args.scenario == "restore":
-        with Rcon() as rcon:
+        with arena_lock(), Rcon() as rcon:
             restore_world(rcon)
         return
     print(json.dumps(run_scenario(args.scenario, args.backend, args.seconds, args.objective, shlex.split(args.agent_args), shlex.split(args.agent_cmd))))
