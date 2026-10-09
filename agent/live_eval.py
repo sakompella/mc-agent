@@ -24,6 +24,10 @@ REACHED_WITHIN = 2.5
 STUCK_WINDOW_S = 2.0
 STUCK_BELOW_BLOCKS = 0.5
 SAMPLE_S = 0.2
+BOX = (880, 76, 90, 920, 84, 140)  # every block the scenarios touch
+BACKUP_Y = 200
+LOG_DIR = Path(__file__).resolve().parent.parent / "logs" / "agent"
+CHANGES = LOG_DIR / "live_world_changes.json"
 LAVA_POOL = (898, 103, 902, 107)  # x0 z0 x1 z1, one block deep, top level with the floor
 
 FLOOR = ["fill 880 76 90 920 76 140 stone", "fill 880 77 90 920 84 140 air"]
@@ -81,50 +85,105 @@ def score(samples: list[Sample], with_lava: bool) -> dict:
     }
 
 
+def log_stats(path: str) -> dict:
+    lines = [json.loads(line) for line in open(path)]
+    ages = sorted(line["frame_age_ms"] for line in lines)
+    return {
+        "decisions": len(lines),
+        "frame_age_p50_ms": ages[len(ages) // 2],
+        "frame_age_p95_ms": ages[int(len(ages) * 0.95)],
+        "timeouts": sum(line["timeout"] for line in lines),
+        "stale_drops": sum(line["dropped_stale"] for line in lines),
+        "errors": sum(bool(line["error"]) and not line["timeout"] for line in lines),
+    }
+
+
+def time_to_reach(samples: list[Sample]) -> float | None:
+    return next((round(s.t, 1) for s in samples if distance_to_gold(s) <= REACHED_WITHIN), None)
+
+
+def backup_origin(i: int) -> str:
+    return f"{BOX[0]} {BACKUP_Y + i} {BOX[2]}"
+
+
+def save_world(rcon: Rcon) -> None:
+    """Copy the test box to a backup box high above it, and record where, so `restore` is exact."""
+    x0, y0, z0, x1, y1, z1 = BOX
+    rcon.command(f"forceload add {x0} {z0} {x1} {z1}")
+    rcon.command(f"clone {x0} {y0} {z0} {x1} {y1} {z1} {x0} {BACKUP_Y} {z0}")
+    CHANGES.parent.mkdir(parents=True, exist_ok=True)
+    CHANGES.write_text(json.dumps({"box": BOX, "backup_y": BACKUP_Y}))
+
+
+def restore_world(rcon: Rcon) -> None:
+    x0, y0, z0, x1, y1, z1 = BOX
+    height = y1 - y0
+    rcon.command(f"clone {x0} {BACKUP_Y} {z0} {x1} {BACKUP_Y + height} {z1} {x0} {y0} {z0}")
+    rcon.command(f"fill {x0} {BACKUP_Y} {z0} {x1} {BACKUP_Y + height} {z1} air")
+    rcon.command(f"forceload remove {x0} {z0} {x1} {z1}")
+    CHANGES.unlink(missing_ok=True)
+
+
 def run_scenario(name: str, backend: str, seconds: float, objective: str) -> dict:
     with Rcon() as rcon:
-        for command in SCENARIOS[name]:
-            rcon.command(command)
-        rcon.command("effect clear ClefBot")
-        rcon.command("tp ClefBot 900.5 77 101.5 0 5")
-        time.sleep(1)
-        log = (
-            Path(__file__).resolve().parent.parent
-            / "logs"
-            / "agent"
-            / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}-{backend}.jsonl"
-        )
-        agent = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "agent",
-                objective,
-                "--backend",
-                backend,
-                "--seconds",
-                str(seconds),
-                "--log",
-                str(log),
-            ],
-            stdout=subprocess.DEVNULL,
-        )
-        started = time.monotonic()
-        samples = []
-        while agent.poll() is None:
-            samples.append(Sample(time.monotonic() - started, *read_position(rcon)))
-            time.sleep(SAMPLE_S)
-        rcon.command("tp ClefBot 900.5 77 101.5 0 5")
-    return {"scenario": name, "backend": backend, "log": str(log), **score(samples, name == "lava")}
+        save_world(rcon)
+        try:
+            for command in SCENARIOS[name]:
+                rcon.command(command)
+            rcon.command("tp ClefBot 900.5 77 101.5 0 5")
+            time.sleep(1)
+            log = LOG_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}-{backend}.jsonl"
+            agent = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "agent",
+                    objective,
+                    "--backend",
+                    backend,
+                    "--seconds",
+                    str(seconds),
+                    "--log",
+                    str(log),
+                ],
+                stdout=subprocess.PIPE,
+                text=True,
+            )
+            started = time.monotonic()
+            samples = []
+            while agent.poll() is None:
+                samples.append(Sample(time.monotonic() - started, *read_position(rcon)))
+                time.sleep(SAMPLE_S)
+            outcome = agent.stdout.read().strip().splitlines()[-1].removeprefix("outcome: ")
+        finally:
+            rcon.command("tp ClefBot 900.5 77 101.5 0 5")
+            restore_world(rcon)
+    run_s = samples[-1].t
+    stats = log_stats(str(log))
+    stats["decisions_per_s"] = round(stats.pop("decisions") / run_s, 2)
+    return {
+        "scenario": name,
+        "backend": backend,
+        "log": str(log),
+        "agent_outcome": outcome,
+        "run_s": round(run_s, 1),
+        "time_to_reach_s": time_to_reach(samples),
+        **score(samples, name == "lava"),
+        **stats,
+    }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("scenario", choices=SCENARIOS)
+    parser.add_argument("scenario", choices=[*SCENARIOS, "restore"])
     parser.add_argument("--backend", default="pplx")
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--objective", default="walk to the gold block")
     args = parser.parse_args()
+    if args.scenario == "restore":
+        with Rcon() as rcon:
+            restore_world(rcon)
+        return
     print(json.dumps(run_scenario(args.scenario, args.backend, args.seconds, args.objective)))
 
 

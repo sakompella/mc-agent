@@ -4,7 +4,8 @@ from hypothesis import given, strategies as st
 
 from agent.bridge import Frame
 from agent.loop import decide
-from agent.policy import Control
+from agent.backends import DecisionTimeout
+from agent.policy import Approach, Control
 from agent.schema import QUESTIONS, Perception
 
 
@@ -23,7 +24,7 @@ class FakeBackend:
         return answers, 0.1, {}
 
 
-CLEAR = {"menu": "no", "ahead": "open", "hazard": "none", "hostile": "none", "target": "ahead"}
+CLEAR = {"menu": "no", "arrived": "no", "ahead": "open", "hazard": "none", "hostile": "none", "target": "ahead"}
 
 
 class FrameAge(unittest.TestCase):
@@ -47,16 +48,16 @@ class FrameAge(unittest.TestCase):
 
 class DecideFailsSafe(unittest.TestCase):
     def test_good_answers_choose_a_control(self):
-        d = decide(FakeBackend(CLEAR), {}, frame())
+        d = decide(FakeBackend(CLEAR), {}, frame(), Approach())
         self.assertEqual((d.control, d.error), (Control.FORWARD, None))
 
     def test_backend_error_means_stop(self):
-        d = decide(FakeBackend(error=TimeoutError("slow")), {}, frame())
+        d = decide(FakeBackend(error=DecisionTimeout("slow")), {}, frame(), Approach())
         self.assertEqual(d.control, Control.STOP)
-        self.assertIn("TimeoutError", d.error)
+        self.assertTrue(d.timed_out)
 
     def test_unknown_choice_means_stop(self):
-        d = decide(FakeBackend({**CLEAR, "ahead": "lava_lake"}), {}, frame())
+        d = decide(FakeBackend({**CLEAR, "ahead": "lava_lake"}), {}, frame(), Approach())
         self.assertEqual(d.control, Control.STOP)
 
     def test_every_question_is_in_the_parse(self):

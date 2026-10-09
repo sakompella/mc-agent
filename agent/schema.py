@@ -84,6 +84,14 @@ QUESTIONS = (
         },
     ),
     Question(
+        "arrived",
+        "Is the target block directly ahead of the player and within about 2 blocks?",
+        {
+            "yes": "The target is right in front, within 2 blocks",
+            "no": "The target is farther, off to a side, or not visible",
+        },
+    ),
+    Question(
         "target",
         "Where is the target named in the objective?",
         {
@@ -104,6 +112,7 @@ def eval_case(objective: str) -> dict:
 @dataclass(frozen=True)
 class Perception:
     menu_open: bool
+    arrived: bool
     ahead: Ahead
     hazard: Hazard
     hostile: Side | None
@@ -120,6 +129,7 @@ class Perception:
         pick = {q.id: answers[q.id]["choice"] for q in QUESTIONS}
         return Perception(
             menu_open=pick["menu"] == "yes",
+            arrived=pick["arrived"] == "yes",
             ahead=Ahead(pick["ahead"]),
             hazard=Hazard(pick["hazard"]),
             hostile=None if pick["hostile"] == NONE else Side(pick["hostile"]),
