@@ -52,8 +52,9 @@ server_log() { vm "journalctl --user -o cat --no-pager _SYSTEMD_INVOCATION_ID=\$
 server_done() { server_log | grep -q 'Done ('; }
 bridge_up() { bridge_get /health | grep -q '"ok":true'; }
 
+# Force-loaded chunks keep ticking; a killed eval_gen or live_eval leaves its arenas loaded (3072 chunks once cost ~7 ms per tick).
 set_scene() {
-  for cmd in "time set noon" "weather clear" "difficulty peaceful" "gamerule spawn_mobs false" "gamerule advance_time false" "gamerule advance_weather false" "setworldspawn $SPAWN_XYZ"; do
+  for cmd in "forceload remove all" "time set noon" "weather clear" "difficulty peaceful" "gamerule spawn_mobs false" "gamerule advance_time false" "gamerule advance_weather false" "setworldspawn $SPAWN_XYZ"; do
     echo "rcon: $cmd -> $($RCON "$cmd")"
   done
 }

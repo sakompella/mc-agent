@@ -34,6 +34,6 @@ These files exist only in the `clef-minecraft` checkout. The mirror does not hav
 
 Fixed. `test_a_detour_always_ends` now disables the `too_slow` health check and the deadline, because it generates 40 filtered perceptions per example. 26 tests passed three times in a row.
 
-## 7. Unrelated forceloaded chunks
+## 7. Leftover forceloaded chunks
 
-`forceload query` lists 3072 forceloaded chunks around x 2000 to 4000, z 2000 to 3000. The live tests did not add them. Someone should check whether they are needed.
+Fixed. 3072 chunks around x 2000 to 4000, z 2000 to 3000 stayed forceloaded after an `eval_gen` run was killed partway; its `finally` cleanup never ran. They kept ticking: removing them took the server's average tick from 7.6 ms to 0.7 ms (p99 9.3 ms to 1.5 ms). `tools/mc.sh up` now runs `forceload remove all` first, so a killed `eval_gen` or `live_eval` can't leave arenas loaded across restarts. Only `eval_gen`, `live_eval` and the server bench forceload chunks, and none of them run during `mc.sh up`.
