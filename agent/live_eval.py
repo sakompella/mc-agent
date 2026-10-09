@@ -143,7 +143,7 @@ def restore_world(rcon: Rcon) -> None:
     CHANGES.unlink(missing_ok=True)
 
 
-def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_args: list[str] = ()) -> dict:
+def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_args: list[str] = (), agent_cmd: list[str] = ()) -> dict:
     with Rcon() as rcon:
         save_world(rcon)
         rcon.command("scoreboard objectives add deaths deathCount")
@@ -154,14 +154,11 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_
             rcon.command(f"tp {PLAYER} 900.5 77 101.5 0 5")
             time.sleep(1)
             log = LOG_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}-{backend}.jsonl"
+            # An external agent gets "<objective> --seconds N --log FILE" and prints "outcome: ..." last.
+            command = [*agent_cmd, objective] if agent_cmd else [sys.executable, "-m", "agent", objective, "--backend", backend]
             agent = subprocess.Popen(
                 [
-                    sys.executable,
-                    "-m",
-                    "agent",
-                    objective,
-                    "--backend",
-                    backend,
+                    *command,
                     "--seconds",
                     str(seconds),
                     "--log",
@@ -191,6 +188,7 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_
         "scenario": name,
         "backend": backend,
         "agent_args": agent_args,
+        "agent_cmd": agent_cmd,
         "log": str(log),
         "agent_outcome": outcome,
         "run_s": round(run_s, 1),
@@ -208,12 +206,13 @@ def main() -> None:
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--objective", default="walk to the gold block")
     parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--frame 320x180:jpeg --overlap 0.5"')
+    parser.add_argument("--agent-cmd", default="", help='score an external agent instead of -m agent, e.g. "bun run agent-ts/src/main.ts"; --backend then only labels the log')
     args = parser.parse_args()
     if args.scenario == "restore":
         with Rcon() as rcon:
             restore_world(rcon)
         return
-    print(json.dumps(run_scenario(args.scenario, args.backend, args.seconds, args.objective, shlex.split(args.agent_args))))
+    print(json.dumps(run_scenario(args.scenario, args.backend, args.seconds, args.objective, shlex.split(args.agent_args), shlex.split(args.agent_cmd))))
 
 
 if __name__ == "__main__":
