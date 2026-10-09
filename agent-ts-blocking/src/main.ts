@@ -7,7 +7,7 @@ import { apiKeyFromModelsFile, CALL_LIMIT_MS, createEndpointModels, ENDPOINT_URL
 import { DEFAULT_PROMPT, loadPrompts } from "./prompt.ts";
 import { runEpisode } from "./run.ts";
 
-const STORE_DIR = join(REPO_ROOT, "logs", "agent-ts");
+const STORE_DIR = join(REPO_ROOT, "logs", "agent-ts-blocking");
 const DEFAULT_SECONDS = 60;
 const DEFAULT_MAX_STEPS = 200;
 
