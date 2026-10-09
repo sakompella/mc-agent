@@ -1,14 +1,16 @@
 // Measures prompt-cache use of an agent build on a synthetic game, with a real model and no Minecraft.
-// Usage: bun scripts/cache-probe.ts [--root DIR] [--steps N]
+// Usage: bun scripts/cache-probe.ts [--root DIR] [--steps N] [--steer "message"] [--seconds N] [--model sonnet|sonnet-low]
+// --steer sends that message to the async build after 12 s and prints the events around it.
 // DIR is an agent-ts checkout (default: this one), so the blocking build and the async build run the same probe.
 import { deflateSync } from "node:zlib";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 
-const { values } = parseArgs({ options: { root: { type: "string", default: join(import.meta.dir, "..") }, steps: { type: "string", default: "24" } } });
+const { values } = parseArgs({ options: { root: { type: "string", default: join(import.meta.dir, "..") }, steps: { type: "string", default: "24" }, steer: { type: "string" }, seconds: { type: "string", default: "600" }, model: { type: "string", default: "sonnet" } } });
 const root = resolve(values.root!);
-const { createEndpointModels, apiKeyFromModelsFile, SONNET_5_5 } = await import(join(root, "src/model.ts"));
+const { createEndpointModels, apiKeyFromModelsFile, MODEL_SPECS } = await import(join(root, "src/model.ts"));
 const { runEpisode } = await import(join(root, "src/run.ts"));
 const { systemClock } = await import(join(root, "src/bridge.ts"));
 const { logLines } = await import(join(root, "src/log.ts"));
@@ -59,7 +61,13 @@ const game = {
 	},
 };
 
-const { models, ref } = createEndpointModels(SONNET_5_5, apiKeyFromModelsFile());
+const steerFile = join(tmpdir(), `cache-probe-${process.pid}.steer`);
+if (values.steer !== undefined) {
+	const { sendSteer } = await import(join(root, "src/steer.ts"));
+	setTimeout(() => sendSteer(steerFile, values.steer!), 12_000);
+}
+
+const { models, ref } = createEndpointModels(MODEL_SPECS[values.model as "sonnet"], apiKeyFromModelsFile());
 const started = Date.now();
 const result = await runEpisode({
 	storage: new MemoryStorage(),
@@ -68,8 +76,16 @@ const result = await runEpisode({
 	thinkingLevel: "medium",
 	game,
 	clock: systemClock,
-	episode: { objective: "walk to the gold block, which is a yellow square somewhere ahead", seconds: 600, maxSteps: Number(values.steps), logPath: "/tmp/cache-probe.jsonl" },
+	steerFile,
+	episode: { objective: "walk to the gold block, which is a yellow square somewhere ahead", seconds: Number(values.seconds), maxSteps: Number(values.steps), logPath: "/tmp/cache-probe.jsonl" },
 });
+if (values.steer !== undefined) {
+	for (const entry of result.entries)
+		for (const m of entry.model ?? []) {
+			if (m.role === "assistant") console.error("assistant:", m.content.map((b: { type: string; text?: string; name?: string; arguments?: unknown }) => (b.type === "text" ? b.text : b.type === "toolCall" ? `${b.name}(${JSON.stringify(b.arguments)})` : "")).join(" "));
+			else if (m.role === "user" || m.role === "toolResult") console.error(m.role + ":", typeof m.content === "string" ? m.content : m.content.map((b: { type: string; text?: string }) => (b.type === "text" ? b.text : "[img]")).join(" "));
+		}
+}
 const lines = logLines(result.entries).filter((l: { usage: unknown }) => l.usage !== null);
 const sum = (key: string) => lines.reduce((s: number, l: { usage: Record<string, number> }) => s + (l.usage[key] ?? 0), 0);
 const n = lines.length;

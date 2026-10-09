@@ -23,7 +23,9 @@ export type ModelSpec = {
 
 export const SONNET_5_5: ModelSpec = { id: "claude-sonnet-5-5", thinking: { kind: "adaptive", effort: "medium" }, maxTokens: 1024 };
 export const HAIKU_5_5: ModelSpec = { id: "claude-haiku-5-5", thinking: { kind: "disabled" }, maxTokens: 1024 };
-export const MODEL_SPECS = { sonnet: SONNET_5_5, haiku: HAIKU_5_5 } as const;
+/** Sonnet 5.5 at its lowest thinking setting: the fastest setting that still scored best offline. */
+export const SONNET_5_5_FAST: ModelSpec = { id: "claude-sonnet-5-5", thinking: { kind: "between_tools", effort: "low" }, maxTokens: 1024 };
+export const MODEL_SPECS = { sonnet: SONNET_5_5, "sonnet-low": SONNET_5_5_FAST, haiku: HAIKU_5_5 } as const;
 export type ModelName = keyof typeof MODEL_SPECS;
 
 type ThinkingFields = { thinking?: { type: string }; output_config?: { effort: Effort } };

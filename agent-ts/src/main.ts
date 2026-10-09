@@ -11,7 +11,7 @@ const STORE_DIR = join(REPO_ROOT, "logs", "agent-ts");
 const DEFAULT_SECONDS = 60;
 const DEFAULT_MAX_STEPS = 200;
 
-const USAGE = `usage: bun run src/main.ts "<objective>" [--seconds N] [--model sonnet|haiku] [--log FILE] [--store FILE] [--max-steps N]
+const USAGE = `usage: bun run src/main.ts "<objective>" [--seconds N] [--model sonnet|sonnet-low|haiku] [--log FILE] [--store FILE] [--max-steps N]
        bun run src/main.ts --resume <store-file | latest>
 The last stdout line is "outcome: reached|time|steps|stopped".`;
 

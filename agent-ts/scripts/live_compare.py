@@ -25,12 +25,12 @@ VARIANTS = {
     "python": [],
     "blocking": ["--backend", "ts-blocking", "--agent-cmd", "bun run ../agent-ts-blocking/src/main.ts"],
     "async": ["--backend", "ts-async", "--agent-cmd", "bun run ../agent-ts/src/main.ts"],
+    "async-low": ["--backend", "ts-async-low", "--agent-cmd", "bun run ../agent-ts/src/main.ts --model sonnet-low"],
 }
 
 
-def schedule(lava: int, gold: int) -> list[tuple[str, str, int]]:
+def schedule(lava: int, gold: int, names: list[str]) -> list[tuple[str, str, int]]:
     """(variant, scenario, rep) in rounds. The variant order rotates each round."""
-    names = list(VARIANTS)
     plan = []
     for rep in range(max(lava, gold)):
         order = names[rep % len(names) :] + names[: rep % len(names)]
@@ -49,7 +49,7 @@ def done_keys(out: Path) -> set[tuple[str, str, int]]:
 def run(args: argparse.Namespace) -> None:
     out = Path(args.out)
     finished = done_keys(out)
-    for variant, scenario, rep in schedule(args.lava, args.gold):
+    for variant, scenario, rep in schedule(args.lava, args.gold, args.variants):
         if (variant, scenario, rep) in finished:
             continue
         command = [*PYTHON, scenario, "--seconds", str(args.seconds), *VARIANTS[variant]]
@@ -117,6 +117,7 @@ def main() -> None:
     p.add_argument("--gold", type=int, default=5)
     p.add_argument("--seconds", type=float, default=90)
     p.add_argument("--pause", type=float, default=5)
+    p.add_argument("--variants", nargs="+", choices=list(VARIANTS), default=["python", "blocking", "async"])
     p.set_defaults(func=run)
     p = sub.add_parser("summary")
     p.add_argument("file")
