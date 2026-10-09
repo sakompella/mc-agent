@@ -135,6 +135,18 @@ class JevSystemOne:
             self.headers["Authorization"] = "Bearer " + key
         self.next_at = 0.0
 
+    def refresh_token_source(self):
+        """Reread the Cloudflare CLI's OAuth token after it expires; False if unchanged."""
+        path = os.environ.get("CF_TOKEN_FILE")
+        if not path:
+            return False
+        with open(path) as f:
+            token = json.load(f)["oauth_token"]
+        if self.headers.get("Authorization") == "Bearer " + token:
+            return False
+        self.headers["Authorization"] = "Bearer " + token
+        return True
+
     def decide(self, case, image, variant):
         time.sleep(max(0, self.next_at - time.monotonic()))
         request = systemone_request(case, image, variant, self.model)
@@ -151,13 +163,18 @@ class JevSystemOne:
                     result = json.load(response)
                 break
             except urllib.error.HTTPError as error:
-                if error.code not in (429, 502, 503, 504) or attempt == 3:
+                if error.code == 401 and self.refresh_token_source():
+                    continue
+                if error.code not in (413, 429, 502, 503, 504) or attempt == 3:
                     raise
                 if error.code == 429:
                     if b"quota_exceeded" in error.read():
                         raise
                     self.interval *= 2
                 time.sleep(float(error.headers.get("Retry-After", 2**attempt * 5)))
+            except (TimeoutError, urllib.error.URLError):
+                if attempt == 3:
+                    raise
         self.next_at = time.monotonic() + self.interval
         if "success" in result and not result["success"]:
             raise RuntimeError(result)

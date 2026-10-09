@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 from adapters import (
@@ -14,6 +15,12 @@ from adapters import (
     normalize_answers,
     visible_input,
 )
+
+
+CLEF_CLOUD_LABELS = {
+    "@cf/cloudflare/clef-flash": "clef_cloud_flash",
+    "@cf/cloudflare/clef": "clef_cloud_27b",
+}
 
 
 def main():
@@ -46,17 +53,20 @@ def main():
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
     if args.no_image and (
-        args.backend not in ("local", "d1", "openjev") or args.variants != ["base"]
+        args.backend not in ("local", "d1", "openjev", "clef_cloud") or args.variants != ["base"]
     ):
         parser.error(
-            "--no-image requires local, d1, or openjev backend and --variants base"
+            "--no-image requires local, d1, openjev, or clef_cloud backend and --variants base"
         )
     if args.backend in ("local", "d1"):
         if "sandbox/clef-minecraft-bench" not in str(Path.cwd().resolve()):
             parser.error("Local model is restricted to the M5 sandbox")
-    result_backend = (
-        D1_MODELS[args.model_id][0] if args.backend == "d1" else args.backend
-    )
+    result_backend = {
+        "d1": lambda: D1_MODELS[args.model_id][0],
+        "clef_cloud": lambda: CLEF_CLOUD_LABELS[
+            os.environ.get("CF_CLEF_MODEL", "@cf/cloudflare/clef-flash")
+        ],
+    }.get(args.backend, lambda: args.backend)()
     cases = [json.loads(line) for line in args.manifest.read_text().splitlines()]
     if args.limit:
         cases = cases[: args.limit]
