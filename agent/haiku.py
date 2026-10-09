@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from typing import Protocol
 
 from agent.bridge import Frame
 from agent.sonnet import Action, Endpoint, Verdict, image_block, stop
@@ -112,6 +113,12 @@ def add_usage(*usages: dict) -> dict:
     return dict(total)
 
 
+def executor_text(objective: str, memory: list[Action], guidance: str | None = None) -> str:
+    """The user turn every fast executor gets: objective, optional planner hint, own last moves as letters."""
+    hint = f"Hint from your planner: {guidance}\n" if guidance else ""
+    return f"Objective: {objective}\n{hint}Your last moves, oldest first: {memory_text(memory)}\nReply as instructed."
+
+
 def letter_request(system: str, frame: Frame, text: str, temperature: float | None = None) -> dict:
     request = {
         "model": HAIKU_MODEL,
@@ -136,11 +143,13 @@ class Haiku:
         return [parse(t) for t, _ in replies], add_usage(*(u for _, u in replies))
 
     def decide(self, objective: str, frame: Frame, memory: list[Action], guidance: str | None = None) -> Verdict:
-        hint = f"Hint from your planner: {guidance}\n" if guidance else ""
-        text = f"Objective: {objective}\n{hint}Your last moves, oldest first: {memory_text(memory)}\nReply as instructed."
-        votes, usage = self.vote(SYSTEM, frame, text, parse_reply)
+        votes, usage = self.vote(SYSTEM, frame, executor_text(objective, memory, guidance), parse_reply)
         top, share, shares = tally(votes)
         return Verdict(act_on(votes, self.threshold), usage, {"letter": top, "votes": shares, "share": round(share, 2)})
+
+
+class Executor(Protocol):
+    def decide(self, objective: str, frame: Frame, memory: list[Action], guidance: str | None = None) -> Verdict: ...
 
 
 @dataclass
@@ -149,13 +158,13 @@ class Planned:
 
     endpoint: Endpoint
     refresh_every: int = REFRESH_EVERY
-    executor: Haiku = field(init=False)
+    executor: Executor | None = None  # Haiku on the same endpoint unless given
     instruction: str | None = None
     age: int = 0
     last_letter: str = "S"
 
     def __post_init__(self):
-        self.executor = Haiku(self.endpoint)
+        self.executor = self.executor or Haiku(self.endpoint)
 
     def plan(self, objective: str, frame: Frame, memory: list[Action], why: str) -> tuple[str, dict]:
         text = (

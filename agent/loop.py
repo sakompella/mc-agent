@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from agent import haiku, sonnet
+from agent import haiku, luna, sonnet
 from agent.backends import BACKENDS, DEFAULT_ENV_FILE, DEFAULT_TIMEOUT_S, DecisionTimeout, make_backend
 from agent.bridge import Bridge, Frame, frame_query
 from agent.policy import PULSES, Approach, Control, GaveUp, State, choose
@@ -112,15 +112,21 @@ def run(backend, bridge: Bridge, objective: str, seconds: float, max_age_ms: flo
     return outcome
 
 
-BRAINS = ("sonnet", "haiku", "vote", "planner")
+BRAINS = ("sonnet", "haiku", "luna", "vote", "planner")
+EXECUTORS = ("haiku", "luna")
 
 
-def make_brain(name: str, endpoint: sonnet.Endpoint, samples: int, threshold: float):
+def make_executor(name: str, endpoint: sonnet.Endpoint, effort: str):
+    return luna.Luna(luna.ResponsesEndpoint(luna.responses_key()), effort) if name == "luna" else haiku.Haiku(endpoint)
+
+
+def make_brain(name: str, endpoint: sonnet.Endpoint, samples: int, threshold: float, executor: str = "haiku", effort: str = "low"):
     return {
         "sonnet": lambda: sonnet.Sonnet(endpoint),
         "haiku": lambda: haiku.Haiku(endpoint),
+        "luna": lambda: make_executor("luna", endpoint, effort),
         "vote": lambda: haiku.Haiku(endpoint, samples, threshold),
-        "planner": lambda: haiku.Planned(endpoint),
+        "planner": lambda: haiku.Planned(endpoint, executor=make_executor(executor, endpoint, effort)),
     }[name]()
 
 
@@ -143,13 +149,15 @@ def main() -> None:
     parser.add_argument("--env-file", type=Path, default=DEFAULT_ENV_FILE)
     parser.add_argument("--samples", type=int, default=5, help="vote: parallel samples per frame")
     parser.add_argument("--threshold", type=float, default=0.6, help="vote: least vote share to act on")
+    parser.add_argument("--effort", choices=luna.EFFORTS, default="low", help="luna: reasoning effort")
+    parser.add_argument("--executor", choices=EXECUTORS, default="haiku", help="planner: which model acts on each frame")
     parser.add_argument("--frame", default="640x360", help="WIDTHxHEIGHT, add :jpeg or :jpeg:QUALITY for JPEG")
     parser.add_argument("--overlap", type=float, default=1.0, help="share of a pulse to wait before fetching the next frame")
     parser.add_argument("--log", type=Path, help="JSONL path, default logs/agent/<time>-<backend>.jsonl")
     args = parser.parse_args()
     log_path = args.log or LOG_DIR / f"{datetime.now():%Y%m%d-%H%M%S}-{args.backend}.jsonl"
     if args.backend in BRAINS:
-        brain = make_brain(args.backend, sonnet.Endpoint(sonnet.api_key()), args.samples, args.threshold)
+        brain = make_brain(args.backend, sonnet.Endpoint(sonnet.api_key()), args.samples, args.threshold, args.executor, args.effort)
         bridge = Bridge(query=parse_frame_spec(args.frame))
         outcome = sonnet.run(brain, bridge, args.objective, args.seconds, log_path, args.max_steps, args.overlap)
         print(f"log: {log_path}")

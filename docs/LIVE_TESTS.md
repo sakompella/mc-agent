@@ -7,7 +7,7 @@ python -m agent.live_eval gold   # or lava; --seconds 60 by default
 python -m agent.live_eval restore
 ```
 
-`--backend` defaults to `sonnet`. `restore` undoes a run that was cut short.
+`--backend` defaults to `sonnet`. Other values: `haiku`, `luna` (with `--agent-args "--effort none|low"`), `planner` (with `--agent-args "--executor luna --effort low"`), `vote`. `restore` undoes a run that was cut short.
 
 ## Scenarios
 

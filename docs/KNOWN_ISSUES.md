@@ -12,7 +12,7 @@ Shadow bug closed (2026-10-09). The backup now goes to x + 2000, y = 200, so not
 
 ## 3. Latency
 
-Sonnet takes about 2 to 3 s per decision (p95 up to 7 s). Haiku takes about 1.1 s (p95 1.4 s), and that is the floor of the request through the endpoint: image size, output length, a reused client and explicit caching changed it by under 100 ms (see AGENT_LOOP.md). Haiku modes are fast but not reliable enough in the lava scene (LIVE_TESTS.md). Next ideas: a code-side hazard guard on the letters the model sends, a Sonnet check only when Haiku says `lava`, `water` or `drop`, or a faster planner with a smaller frame.
+Sonnet takes about 2 to 3 s per decision (p95 up to 7 s). Haiku takes about 1.1 s (p95 1.4 s), and that is the floor of the request through the endpoint: image size, output length, a reused client and explicit caching changed it by under 100 ms (see AGENT_LOOP.md). Haiku modes are fast but not reliable enough in the lava scene (LIVE_TESTS.md). Luna (none or low) reaches the gold more often than Haiku but takes about 2 s a decision and also walks into lava in every run. Next ideas: a code-side hazard guard on the letters the model sends, a Sonnet check only when Haiku says `lava`, `water` or `drop`, or a faster planner with a smaller frame.
 
 ## 3b. Haiku loop gaps
 
