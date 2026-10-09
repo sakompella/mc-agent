@@ -13,6 +13,18 @@ PAPER_SHA256=5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba
 PAPER_URL=https://fill-data.papermc.io/v1/objects/$PAPER_SHA256/$PAPER_JAR
 mkdir -p logs
 
+# Aikar's flags (https://docs.papermc.io/paper/aikars-flags). Owner chose -Xms256M instead of Xms=Xmx.
+AIKAR_FLAGS=(
+  -Xms256M -Xmx3G -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200
+  -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch
+  -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M
+  -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4
+  -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90
+  -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem
+  -XX:MaxTenuringThreshold=1 -Dusing.aikars.flags=https://mcflags.emc.gs -Daikars.new.flags=true
+)
+FABRIC_FLAGS=(-Xms1G -Xmx3G)
+
 paper_sha_ok() { [[ -f $PAPER_JAR && $(shasum -a 256 "$PAPER_JAR" | cut -d' ' -f1) == "$PAPER_SHA256" ]]; }
 
 fetch_paper() {
@@ -27,8 +39,8 @@ case "${1:-}" in
   start|run)
     variant=${2:-paper}
     case $variant in
-      paper) fetch_paper; launch_jar=$PAPER_JAR ;;
-      lithium|vanilla) [[ -d mods-$variant ]] || { echo "no mods-$variant" >&2; exit 2; }; launch_jar=fabric-server-launch.jar ;;
+      paper) fetch_paper; launch_jar=$PAPER_JAR; jvm_flags=("${AIKAR_FLAGS[@]}") ;;
+      lithium|vanilla) [[ -d mods-$variant ]] || { echo "no mods-$variant" >&2; exit 2; }; launch_jar=fabric-server-launch.jar; jvm_flags=("${FABRIC_FLAGS[@]}") ;;
       *) echo "unknown variant $variant" >&2; exit 2 ;;
     esac
     is_running && { echo "already running ($(cat $PIDFILE))"; exit 1; }
@@ -38,9 +50,9 @@ case "${1:-}" in
     echo "$variant" > .variant
     if [[ $1 == run ]]; then
       echo $$ > $PIDFILE  # exec keeps this pid
-      exec "$JAVA" -Djava.awt.headless=true -Xms1G -Xmx3G -jar "$launch_jar" nogui < /dev/null
+      exec "$JAVA" -Djava.awt.headless=true "${jvm_flags[@]}" -jar "$launch_jar" nogui < /dev/null
     fi
-    perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$JAVA" -Djava.awt.headless=true -Xms1G -Xmx3G -jar "$launch_jar" nogui \
+    perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$JAVA" -Djava.awt.headless=true "${jvm_flags[@]}" -jar "$launch_jar" nogui \
       > "logs/console-$variant.log" 2>&1 < /dev/null &
     echo $! > $PIDFILE
     echo "started $variant pid $(cat $PIDFILE)"
