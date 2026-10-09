@@ -1,5 +1,7 @@
 # Screenshot-only agent loop
 
+Overview, owner rules, live results and known issues are in [../docs/README.md](../docs/README.md).
+
 ## Sonnet mode (default)
 
 Claude Sonnet 5.5 is the whole brain. Each step it gets the newest frame, the objective and its last 5 (control, reason) pairs. It returns JSON `{control, duration_ms | turn_deg, reason}`. There are no fixed questions and no policy table. Code in `agent/sonnet.py` parses the reply at the boundary (anything invalid becomes `stop`) and sends one bounded pulse: 250, 500 or 1000 ms for forward, jump_forward, strafe_left/right and back_off, and 15, 45 or 90 degrees for turns. `done` ends the episode as `reached`. `stop` and `close_menu` need no amount.

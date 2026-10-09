@@ -5,3 +5,4 @@
 The project tests whether a small local vision model can steer Minecraft. A hidden Minecraft client runs on an M4 MacBook Air. Clef-Flash runs in MLX on an M5 MacBook Air, reads each frame, and picks the next control.
 
 Read `docs/OVERVIEW.md` for the layout and results. Read `RUNBOOK.md` for the commands.
+The Minecraft agent docs (owner rules, stack, live tests, known issues) start at `docs/README.md`.

@@ -1,0 +1,55 @@
+# Stack
+
+Server, client and bridge. Commands live in `../RUNBOOK.md`.
+
+## Where it runs
+
+The server runs on the M4 today. It is moving to the M5's Linux VM (mac-b-vm). See `../RUNBOOK.md` for the current location. The hidden client and the bridge run on the M4 (see [OWNER_RULES.md](OWNER_RULES.md)).
+
+## Server
+
+Paper 1.21.11 build 132, started by `server/run.sh`. The script pins the build and its sha256.
+
+| Setting | Value |
+| --- | --- |
+| Address | `127.0.0.1:25565` only, offline mode |
+| Java flags | Aikar's flags, `-Xms256M -Xmx3G` |
+| View and simulation distance | 6 |
+| RCON | `127.0.0.1:25575`, password in `server/.rcon-password` |
+| Idle kick | off (`player-idle-timeout=0`) |
+
+The `lithium` and `vanilla` variants of `run.sh` still run Fabric. Paper settings and the reason for each are in `../server/PAPER_CONFIG.md`.
+
+`tools/mc.sh up` also sets noon, clear weather, peaceful, no mob spawns, and frozen time and weather. It puts `lamo` at the spawn, 900.5 77 101.5.
+
+## Client
+
+A hidden Fabric 1.21.11 client with Sodium, Lithium and the `clef-bridge` mod. Files are in `client/sodium-min`. The window guard is in `tools/guard/`.
+
+| Setting | Value | Source |
+| --- | --- | --- |
+| Frame cap | 30 FPS, VSync off | `client/sodium-min/options.txt` |
+| Render and simulation distance | 6 | `client/sodium-min/options.txt` |
+| Window | 854x480 | `client/sodium-min/options.txt` |
+| Java heap | `-Xms512M -Xmx5G` | `client/make_launch_cmd.py` |
+| Captured frames | 640x360 | `agent/bridge.py` |
+
+## Bridge
+
+An HTTP server inside the client mod. The agent reaches it at `127.0.0.1:8766` with the token from `run/bridge-token`. The config in use binds `0.0.0.0:8766` and allows only listed source IPs. Details and the allowlist are in `../bridge/README.md`.
+
+- `/frame` returns a PNG with frame id and age headers.
+- `/input` takes hold, tap, look and `release_all`.
+  - `hold_ms` (1 to 5000) releases the held keys by itself after that time.
+  - `respawn` is a tap that works only on the death screen.
+- `/stats` and `/health` report timing and status.
+- Watchdog. If no `/input` arrives for 3 s, the mod releases every key.
+
+The API never returns coordinates, blocks, entities or server state.
+
+## Watch as a spectator
+
+Spectators do not appear in `lamo`'s screenshots.
+
+1. Join `127.0.0.1:25565` with Minecraft Release 1.21.11.
+2. Over RCON, run `gamemode spectator <name>`, then `spectate lamo <name>`. Use `bench/rcon.py "<cmd>"`.
