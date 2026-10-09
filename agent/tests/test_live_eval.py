@@ -8,7 +8,8 @@ from io import StringIO
 from pathlib import Path
 
 from agent import server_telemetry
-from agent.live_eval import LAVA_POOL, Sample, arena_lock, lava_entry_times, score_on_server, write_positions
+from agent import live_eval
+from agent.live_eval import LAVA_POOL, Sample, arena_lock, lava_entry_times, save_world, score_on_server, write_positions
 
 X0, Z0, _, _ = LAVA_POOL
 OUT, IN = Sample(0.0, X0 - 3.5, 77.0, Z0 + 0.5), Sample(0.0, X0 + 0.5, 76.5, Z0 + 0.5)
@@ -60,6 +61,38 @@ class ArenaLockTest(unittest.TestCase):
             for _ in range(2):
                 with arena_lock(lock):
                     pass
+
+
+class RecordingRcon:
+    def __init__(self):
+        self.sent = []
+
+    def command(self, text):
+        self.sent.append(text)
+        return ""
+
+
+class SaveWorldTest(unittest.TestCase):
+    def test_a_stale_record_is_restored_before_the_new_backup_is_taken(self):
+        with tempfile.TemporaryDirectory() as d:
+            record = Path(d) / "live_world_changes.json"
+            record.write_text("{}")
+            rcon = RecordingRcon()
+            with mock.patch.object(live_eval, "CHANGES", record):
+                save_world(rcon)
+            clones = [i for i, c in enumerate(rcon.sent) if c.startswith("clone")]
+            self.assertEqual(len(clones), 2)
+            back_to_arena, arena_to_backup = (rcon.sent[i].split() for i in clones)
+            self.assertGreater(int(back_to_arena[1]), 2000, "first clone reads the far backup")
+            self.assertLess(int(arena_to_backup[1]), 2000, "second clone reads the arena")
+            self.assertTrue(record.exists(), "the new record is written")
+
+    def test_without_a_record_only_the_new_backup_is_taken(self):
+        with tempfile.TemporaryDirectory() as d:
+            rcon = RecordingRcon()
+            with mock.patch.object(live_eval, "CHANGES", Path(d) / "live_world_changes.json"):
+                save_world(rcon)
+            self.assertEqual(sum(c.startswith("clone") for c in rcon.sent), 1)
 
 
 class ScoreOnServerTest(unittest.TestCase):

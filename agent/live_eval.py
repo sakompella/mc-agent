@@ -139,7 +139,12 @@ def backup_corner(box: tuple[int, ...] = BOX) -> tuple[int, int, int, int, int, 
 
 
 def save_world(rcon: Rcon) -> None:
-    """Copy the test box to the far backup box, then record that, so `restore` is exact. A crash before the record leaves only a harmless copy."""
+    """Copy the test box to the far backup box, then record that, so `restore` is exact. A crash before the record leaves only a harmless copy.
+
+    A record already on disk means an earlier run died with the scene still built. Its backup is the real arena, so it goes back first.
+    Otherwise the scene would be copied over the backup and become the arena for good.
+    """
+    restore_world(rcon)
     x0, y0, z0, x1, y1, z1 = BOX
     bx0, by0, bz0, bx1, _, bz1 = backup_corner()
     rcon.command(f"forceload add {x0} {z0} {x1} {z1}")
