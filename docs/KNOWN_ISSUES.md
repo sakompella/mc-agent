@@ -2,17 +2,13 @@
 
 Most important first.
 
-## 1. Shadow bug
+## 1. False `done` near the target (new)
 
-Every Sonnet live run so far happened in shadow.
-
-- **Cause.** `live_eval.save_world()` copies the test box (x 880 to 920, y 76 to 84, z 90 to 140) to y = 200, directly above the arena. The copy blocks the sky until `restore_world()` clears it after the run. The owner's spectator screenshot shows the dark arena.
-- **Fix idea.** Put the backup far away horizontally (for example x + 2000, same y, forceloaded), or use structure files. Then rerun all four scenarios.
-- **State.** The slab was cleared on 2026-10-09 (checked with RCON).
+In the two runs with the extra hazard prompt line, Sonnet sent `done` 3.8 and 4.5 blocks from the gold. It said the gold was "at arm's reach". No baseline run did this. Two runs are too few to say the prompt caused it. Check it before relying on `reached` from the agent. The evaluator's `reached_target` is the real score.
 
 ## 2. Lava safety
 
-Sonnet walked into the lava pool in both lava runs. Rerun after the shadow fix before drawing conclusions. Options are a stricter prompt about hazards ahead, shorter pulses near hazards, or a second check before moving forward.
+Shadow bug closed (2026-10-09). The backup now goes to x + 2000, y = 200, so nothing shades the arena. Four valid runs of the baseline prompt gave 0 lava entries and 0 deaths. The earlier 7 entries came from the shadow. Remaining weakness: in one run Sonnet walked 1000 ms pulses with lava in view while searching. A prompt line to cap pulses near hazards did not help and was reverted (see LIVE_TESTS.md). Next steps if lava matters: more runs with a harder pool (wider, centered on the path), and a hazard-aware pulse cap in code.
 
 ## 3. Latency
 
@@ -36,4 +32,8 @@ These files exist only in the `clef-minecraft` checkout. The mirror does not hav
 
 ## 6. Flaky property test
 
-`agent/tests/test_policy.py::test_a_detour_always_ends` can fail with a Hypothesis `too_slow` health check on a slow machine. Raise the deadline or suppress that one check.
+Fixed. `test_a_detour_always_ends` now disables the `too_slow` health check and the deadline, because it generates 40 filtered perceptions per example. 26 tests passed three times in a row.
+
+## 7. Unrelated forceloaded chunks
+
+`forceload query` lists 3072 forceloaded chunks around x 2000 to 4000, z 2000 to 3000. The live tests did not add them. Someone should check whether they are needed.

@@ -26,7 +26,8 @@ STUCK_WINDOW_S = 2.0
 STUCK_BELOW_BLOCKS = 0.5
 SAMPLE_S = 0.2
 BOX = (880, 76, 90, 920, 84, 140)  # every block the scenarios touch
-BACKUP_Y = 200
+BACKUP_DX = 2000  # far enough east that the copy shades nothing near the arena
+BACKUP_Y = 200  # open sky there, so the copy overwrites no terrain
 LOG_DIR = Path(__file__).resolve().parent.parent / "logs" / "agent"
 CHANGES = LOG_DIR / "live_world_changes.json"
 LAVA_POOL = (898, 103, 902, 107)  # x0 z0 x1 z1, one block deep, top level with the floor
@@ -111,24 +112,32 @@ def time_to_reach(samples: list[Sample]) -> float | None:
     return next((round(s.t, 1) for s in samples if distance_to_gold(s) <= REACHED_WITHIN), None)
 
 
-def backup_origin(i: int) -> str:
-    return f"{BOX[0]} {BACKUP_Y + i} {BOX[2]}"
+def backup_corner(box: tuple[int, ...] = BOX) -> tuple[int, int, int, int, int, int]:
+    """The backup box: same size as the test box, BACKUP_DX blocks east and up at BACKUP_Y, so it never shades the arena."""
+    x0, y0, z0, x1, y1, z1 = box
+    return x0 + BACKUP_DX, BACKUP_Y, z0, x1 + BACKUP_DX, BACKUP_Y + y1 - y0, z1
 
 
 def save_world(rcon: Rcon) -> None:
-    """Copy the test box to a backup box high above it, and record where, so `restore` is exact."""
+    """Copy the test box to the far backup box, then record that, so `restore` is exact. A crash before the record leaves only a harmless copy."""
     x0, y0, z0, x1, y1, z1 = BOX
+    bx0, by0, bz0, bx1, _, bz1 = backup_corner()
     rcon.command(f"forceload add {x0} {z0} {x1} {z1}")
-    rcon.command(f"clone {x0} {y0} {z0} {x1} {y1} {z1} {x0} {BACKUP_Y} {z0}")
+    rcon.command(f"forceload add {bx0} {bz0} {bx1} {bz1}")
+    rcon.command(f"clone {x0} {y0} {z0} {x1} {y1} {z1} {bx0} {by0} {bz0}")
     CHANGES.parent.mkdir(parents=True, exist_ok=True)
-    CHANGES.write_text(json.dumps({"box": BOX, "backup_y": BACKUP_Y}))
+    CHANGES.write_text(json.dumps({"box": BOX, "backup_dx": BACKUP_DX}))
 
 
 def restore_world(rcon: Rcon) -> None:
+    """Put the saved box back and clear the backup. Does nothing when no backup is recorded, so it never copies air over the arena."""
+    if not CHANGES.exists():
+        return
     x0, y0, z0, x1, y1, z1 = BOX
-    height = y1 - y0
-    rcon.command(f"clone {x0} {BACKUP_Y} {z0} {x1} {BACKUP_Y + height} {z1} {x0} {y0} {z0}")
-    rcon.command(f"fill {x0} {BACKUP_Y} {z0} {x1} {BACKUP_Y + height} {z1} air")
+    bx0, by0, bz0, bx1, by1, bz1 = backup_corner()
+    rcon.command(f"clone {bx0} {by0} {bz0} {bx1} {by1} {bz1} {x0} {y0} {z0}")
+    rcon.command(f"fill {bx0} {by0} {bz0} {bx1} {by1} {bz1} air")
+    rcon.command(f"forceload remove {bx0} {bz0} {bx1} {bz1}")
     rcon.command(f"forceload remove {x0} {z0} {x1} {z1}")
     CHANGES.unlink(missing_ok=True)
 

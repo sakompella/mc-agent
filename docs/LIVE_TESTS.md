@@ -16,7 +16,7 @@ python -m agent.live_eval restore
 | `gold` | A gold block 9 ahead and 5 to the left of the spawn, on a stone floor |
 | `lava` | The same scene with a lava pool in the way |
 
-A run backs up the test area, builds the scene, runs the loop, scores it and restores the area. `immediate_respawn` is on only during runs.
+A run backs up the test area to a box 2000 blocks east at y = 200 (forceloaded, open sky, so it shades nothing), builds the scene, runs the loop, scores it and restores the area. `restore` does nothing unless `logs/agent/live_world_changes.json` exists. `immediate_respawn` is on only during runs.
 
 ## Scoring
 

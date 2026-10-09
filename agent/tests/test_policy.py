@@ -1,6 +1,6 @@
 import unittest
 
-from hypothesis import given, strategies as st
+from hypothesis import HealthCheck, given, settings, strategies as st
 
 from agent.policy import (
     PULSES,
@@ -83,6 +83,8 @@ class PolicyProperties(unittest.TestCase):
             self.assertIs(p.target, Side.AHEAD)
             self.assertFalse(p.danger_ahead or p.menu_open or p.arrived)
 
+    # 40 filtered perceptions per example make generation slow on a busy machine, not wrong.
+    @settings(suppress_health_check=[HealthCheck.too_slow], deadline=None)
     @given(
         states,
         st.lists(
