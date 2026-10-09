@@ -18,3 +18,4 @@ Other places to look:
 - `../agent/README.md` has the agent flags, the question set and the policy table.
 - `../eval/DECISION_MODELS.md` lists every decision model tried and the offline results.
 - `../bench/RESULTS.md` has the renderer and server benchmarks.
+- V0_1.md: what v0.1 is, how to run it, and how it scored.
