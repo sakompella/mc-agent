@@ -60,7 +60,7 @@ test("a finished episode opened again reports its outcome and sends nothing", as
 	expect(readFileSync(inputs, "utf8").startsWith(sent.trimEnd())).toBe(true);
 }, 60_000);
 
-test("a process killed while a pulse is in flight resumes, delivers that pulse's done event, and sends nothing twice", async () => {
+test("a process killed while a pulse is in flight resumes, finishes the episode, and sends nothing twice", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "agent-ts-resume-"));
 	const store = join(dir, "episode.sqlite");
 	const inputs = join(dir, "inputs.jsonl");
@@ -82,7 +82,7 @@ test("a process killed while a pulse is in flight resumes, delivers that pulse's
 	expect(second.stderr).toContain("episode resumed");
 	expect(second.stdout.trim().split("\n").at(-1)).toBe("outcome: reached");
 	expect(holds(inputs)).toHaveLength(4);
-	expect(second.stderr).toContain("done events: 4");
+	expect(second.stderr).toContain("decisions: 5");
 
 	const lines = readFileSync(`${store}.jsonl`, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { control: string; error: string | null });
 	expect(lines.map((l) => l.control)).toEqual(["forward", "forward", "forward", "forward", "done"]);

@@ -16,8 +16,6 @@ export type FrameMeta = {
 };
 export type Frame = FrameMeta & { png: Uint8Array };
 
-export const frameAgeMs = (frame: FrameMeta, nowMs: number): number => frame.ageMsAtFetch + (nowMs - frame.fetchedAtMs);
-export const isStale = (frame: FrameMeta, nowMs: number, limitMs: number): boolean => frameAgeMs(frame, nowMs) > limitMs;
 export const frameMeta = ({ id, ageMsAtFetch, fetchedAtMs }: FrameMeta): FrameMeta => ({ id, ageMsAtFetch, fetchedAtMs });
 
 export function frameFromResponse(headers: Headers, body: Uint8Array, nowMs: number): Frame {

@@ -2,8 +2,10 @@ import { mkdirSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { Bridge, REPO_ROOT, systemClock } from "./bridge.ts";
-import { apiKeyFromModelsFile, createEndpointModels, MODEL_SPECS, type ModelName } from "./model.ts";
+import { readFileSync } from "node:fs";
+import { Bridge, BRIDGE_URL, REPO_ROOT, systemClock, TOKEN_FILE } from "./bridge.ts";
+import { apiKeyFromModelsFile, MODEL_SPECS, type ModelName, ENDPOINT_URL, endpointBrain } from "./model.ts";
+import { loadPrompts, PROMPTS_DIR } from "./prompt.ts";
 import { runEpisode } from "./run.ts";
 import { steerFileOf } from "./steer.ts";
 
@@ -12,6 +14,7 @@ const DEFAULT_SECONDS = 60;
 const DEFAULT_MAX_STEPS = 200;
 
 const USAGE = `usage: bun run src/main.ts "<objective>" [--seconds N] [--model sonnet|sonnet-low|haiku] [--log FILE] [--store FILE] [--max-steps N]
+         [--prompt v01] [--prompts-dir DIR] [--endpoint-url URL] [--bridge-url URL] [--bridge-token-file FILE]
        bun run src/main.ts --resume <store-file | latest>
 The last stdout line is "outcome: reached|time|steps|stopped".`;
 
@@ -24,6 +27,11 @@ const { values, positionals } = parseArgs({
 		store: { type: "string" },
 		resume: { type: "string" },
 		"max-steps": { type: "string", default: String(DEFAULT_MAX_STEPS) },
+		prompt: { type: "string", default: "v01" },
+		"prompts-dir": { type: "string", default: PROMPTS_DIR },
+		"endpoint-url": { type: "string", default: ENDPOINT_URL },
+		"bridge-url": { type: "string", default: BRIDGE_URL },
+		"bridge-token-file": { type: "string", default: TOKEN_FILE },
 	},
 });
 
@@ -49,8 +57,8 @@ mkdirSync(STORE_DIR, { recursive: true });
 const resuming = values.resume !== undefined;
 const storePath = resuming ? (values.resume === "latest" ? latestStore() : values.resume!) : (values.store ?? join(STORE_DIR, `${stamp()}.sqlite`));
 const spec = MODEL_SPECS[values.model as ModelName];
-const { models, ref } = createEndpointModels(spec, apiKeyFromModelsFile());
-const game = new Bridge();
+const brain = endpointBrain(apiKeyFromModelsFile(), values["endpoint-url"]);
+const game = new Bridge(values["bridge-url"], readFileSync(values["bridge-token-file"]!, "utf8").trim());
 console.error(`steer: echo "..." >> ${steerFileOf(storePath)}`);
 
 const stopOnSignal = (signal: NodeJS.Signals) => () => {
@@ -62,9 +70,9 @@ process.on("SIGTERM", stopOnSignal("SIGTERM"));
 
 const result = await runEpisode({
 	storage: await openNodeSqliteStorage(storePath),
-	models,
-	model: ref,
-	thinkingLevel: spec.thinking.kind === "disabled" ? "low" : spec.thinking.effort,
+	brain,
+	model: spec,
+	prompts: loadPrompts(values["prompts-dir"], values.prompt),
 	game,
 	clock: systemClock,
 	steerFile: steerFileOf(storePath),

@@ -3,53 +3,31 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryStorage } from "@earendil-works/pi-durable";
-import { DEFAULT_LOOP, type LoopConfig } from "../src/config.ts";
-import { omittedFrames } from "../src/context.ts";
-import { LOG_KEYS } from "./python-log-keys.ts";
-import { logLines } from "../src/log.ts";
-import { runEpisode, type RunResult } from "../src/run.ts";
+import type { LogLine } from "../src/episode.ts";
+import { type Brain, SONNET_5_5 } from "../src/model.ts";
+import { runEpisode } from "../src/run.ts";
 import { sendSteer } from "../src/steer.ts";
-import { act, describeTranscript, done, FakeGame, forward, HeldClock, imagesIn, ManualClock, scriptedModel, type Turn, until } from "./support.ts";
+import { done, FakeGame, FIXTURE_PROMPTS, forward, HeldClock, ManualClock, reply, scriptedBrain, turn, until, userText, USAGE } from "./support.ts";
+import { EXTRA_LOG_KEYS, LOG_KEYS } from "./python-log-keys.ts";
 
-type Setup = {
-	seconds?: number;
-	maxSteps?: number;
-	loop?: LoopConfig;
-	steerFile?: string;
-	beforeStep?: (n: number, clock: ManualClock) => void;
-};
+type Setup = { seconds?: number; maxSteps?: number; steerFile?: string; onRequest?: Parameters<typeof scriptedBrain>[1] };
 
 const episode = (setup: Setup) => ({ objective: "walk to the gold block", seconds: setup.seconds ?? 60, maxSteps: setup.maxSteps ?? 200, logPath: `/tmp/agent-ts-test-${crypto.randomUUID()}.jsonl` });
 
-async function play(turns: readonly Turn[], setup: Setup = {}) {
+const run = (brain: Brain, game: FakeGame, clock: ManualClock | HeldClock, setup: Setup) =>
+	runEpisode({ storage: new MemoryStorage(), game, clock, brain, model: SONNET_5_5, prompts: FIXTURE_PROMPTS, steerFile: setup.steerFile, episode: episode(setup) });
+
+async function play(replies: readonly string[], setup: Setup = {}) {
 	const clock = new ManualClock();
 	const game = new FakeGame(clock);
-	const requests: { images: number; messages: string[] }[] = [];
-	let call = 0;
-	const { models, ref } = scriptedModel(turns, (context) => {
-		setup.beforeStep?.(call++, clock);
-		requests.push({ images: imagesIn(context.messages), messages: context.messages.map((m) => JSON.stringify(m)) });
-	});
-	const result = await runEpisode({
-		storage: new MemoryStorage(),
-		models,
-		model: ref,
-		thinkingLevel: "medium",
-		game,
-		clock,
-		loop: setup.loop,
-		steerFile: setup.steerFile,
-		episode: episode(setup),
-	});
-	return { result, game, clock, requests, lines: logLines(result.entries) };
+	const { brain, requests } = scriptedBrain(replies, (request, call) => setup.onRequest?.(request, call));
+	const result = await run(brain, game, clock, setup);
+	return { result, game, clock, requests, lines: result.state.lines };
 }
 
-const resultTexts = (result: RunResult) =>
-	result.entries.flatMap((e) => (e.model ?? []).flatMap((m) => (m.role === "toolResult" ? m.content.filter((b) => b.type === "text").map((b) => b.text) : [])));
-
 describe("the episode loop", () => {
-	test("act sends bounded controls and done ends the episode as reached", async () => {
-		const { result, game, lines } = await play([forward(500), act("turn_left", { turn_deg: 45 }), forward(250), done]);
+	test("each reply is one bounded control, and done ends the episode as reached", async () => {
+		const { result, game, lines } = await play([forward(500), turn(45), forward(250), done]);
 		expect(result.outcome).toBe("reached");
 		expect(game.actions).toEqual([
 			{ release_all: true, hold: ["forward"], hold_ms: 500 },
@@ -61,129 +39,114 @@ describe("the episode loop", () => {
 		expect(result.state.step).toBe(4);
 	});
 
-	test("the transcript is a log of events: the call, its running result at once, then the done event with a frame", async () => {
-		const { result } = await play([forward(500), act("turn_left", { turn_deg: 45 }), done]);
-		expect(describeTranscript(result.entries)).toEqual([
-			"user: Objective: walk to the gold block [img]",
-			"call: act",
-			"result: running: forward 500, id 1.",
-			"user: done: id 1, forward 500. Newest frame attached. [img]",
-			"call: act",
-			"result: running: turn_left 45, id 2.",
-			"user: done: id 2, turn_left 45. Newest frame attached. [img]",
-			"call: done",
-			"result: Episode ended: you reported the objective reached.",
-		]);
+	test("every request is one user turn with one frame, the objective and the last 5 steps, whatever came before", async () => {
+		const { requests } = await play([...Array.from({ length: 8 }, (_, i) => reply("forward", { duration_ms: 250, reason: `reason${i}` })), done]);
+		expect(requests).toHaveLength(9);
+		for (const request of requests) {
+			expect(Object.keys(request)).toEqual(["model", "max_tokens", "system", "thinking", "output_config", "messages"]);
+			expect(request.system).toBe(FIXTURE_PROMPTS.system);
+			expect(request.messages).toHaveLength(1);
+			expect(request.messages[0]!.content.map((b) => b.type)).toEqual(["image", "text"]);
+			expect(userText(request)).toStartWith("Objective: walk to the gold block\nYour last steps, oldest first:\n");
+			expect(userText(request)).toEndWith("\nChoose the next control.");
+		}
+		expect(userText(requests[0]!)).toContain("(none yet)");
+		expect(userText(requests[8]!).split("\n").slice(2, -1)).toEqual([3, 4, 5, 6, 7].map((i, k) => `${k + 1}. forward 250 - reason${i}`));
 	});
 
-	test("the stored transcript keeps every frame", async () => {
-		const { result } = await play([forward(), forward(), forward(), done]);
-		const stored = result.entries.flatMap((e) => e.model ?? []).reduce((n, m) => n + imagesIn([m]), 0);
-		expect(stored).toBe(4);
+	test("the frame in a request is the frame the player sees after the pulse, not an older one", async () => {
+		const { requests } = await play([forward(), forward(), done]);
+		const png = (i: number) => (requests[i]!.messages[0]!.content[0] as { source: { data: string } }).source.data;
+		expect(new Set(requests.map((_, i) => png(i))).size).toBe(3);
 	});
 
-	test("old frames leave the request in whole batches and the request prefix is otherwise untouched", async () => {
-		const loop = { ...DEFAULT_LOOP, frameWindow: { max: 3, batch: 2 } };
-		const { requests, result } = await play([...Array.from({ length: 12 }, () => forward()), done], { loop });
-		expect(result.outcome).toBe("reached");
-		expect(Math.max(...requests.map((r) => r.images))).toBeLessThanOrEqual(3);
-		const prefixBroken = requests.flatMap((r, i) => (i > 0 && !requests[i - 1]!.messages.every((m, k) => m === r.messages[k]) ? [i] : []));
-		const frames = (i: number) => i + 1;
-		const expected = requests.flatMap((_, i) => (i > 0 && omittedFrames(frames(i), loop.frameWindow) !== omittedFrames(frames(i - 1), loop.frameWindow) ? [i] : []));
-		expect(prefixBroken).toEqual(expected);
-		expect(prefixBroken.length).toBeGreaterThan(0);
-		expect(prefixBroken.length).toBeLessThan(requests.length / 2);
-	});
-
-	test("the log lines have exactly the keys the Python logs have", async () => {
+	test("the log lines have the keys of the Python logs, plus the thinking tokens and the step", async () => {
 		const { lines } = await play([forward(), done]);
-		for (const line of lines) expect(Object.keys(line).sort()).toEqual([...LOG_KEYS].sort());
-		expect(lines[0]!.usage).toMatchObject({ input_tokens: expect.any(Number), output_tokens: expect.any(Number) });
-		expect(lines[0]!.frame_id).toBe(1);
-		expect(lines[0]!.frame_age_ms).toBe(20);
+		for (const line of lines) expect(Object.keys(line).sort()).toEqual([...LOG_KEYS, ...EXTRA_LOG_KEYS].sort());
+		expect(lines[0]).toMatchObject({ usage: USAGE, thinking_tokens: 245, frame_id: 1, frame_age_ms: 20, error: null, step: 1 });
 	});
 
-	test("a decision that comes too late is dropped, not sent, and answered with a fresh frame at once", async () => {
-		const { game, lines, result, requests } = await play([forward(), forward(), done], { beforeStep: (n, clock) => n === 1 && clock.advance(9000) });
+	test("a decision that takes over 8 s is not sent and not remembered, and the next one starts at once", async () => {
+		const clock = new ManualClock();
+		const game = new FakeGame(clock);
+		game.animated = true;
+		const { brain, requests } = scriptedBrain([forward(), forward(), done], (_, call) => {
+			if (call === 1) clock.advance(9000);
+		});
+		const result = await run(brain, game, clock, {});
 		expect(game.actions).toHaveLength(1);
-		expect(lines[1]).toMatchObject({ control: "forward", dropped_stale: true });
-		expect(lines[1]!.latency_ms).toBeGreaterThanOrEqual(9000);
-		expect(resultTexts(result).some((t) => t.startsWith("Not executed."))).toBe(true);
+		expect(result.state.lines[1]).toMatchObject({ control: "forward", dropped_stale: true });
+		expect(result.state.lines[1]!.latency_ms).toBeGreaterThanOrEqual(9000);
 		expect(requests).toHaveLength(3);
+		expect(userText(requests[2]!).split("\n")[2]).toBe("1. forward 250 - test");
+		expect(userText(requests[2]!).split("\n")).toHaveLength(4);
 	});
 
-	test("an action with a missing amount becomes stop and the model is told", async () => {
-		const { game, result } = await play([act("forward"), done]);
-		expect(game.actions).toEqual([]);
-		expect(game.inputs[0]).toEqual({ release_all: true });
-		expect(resultTexts(result).some((t) => t.startsWith("Invalid action"))).toBe(true);
-	});
-
-	test("an amount outside the fixed set is rejected before the tool runs", async () => {
-		const { game, result } = await play([act("forward", { duration_ms: 300 }), forward(), done]);
-		expect(game.actions).toHaveLength(1);
+	test("a failed model call sends stop, is logged with its error, and is not remembered", async () => {
+		const clock = new ManualClock();
+		const game = new FakeGame(clock);
+		let calls = 0;
+		const requests: string[] = [];
+		const brain: Brain = async (request) => {
+			requests.push(userText(request));
+			calls += 1;
+			if (calls === 2) throw new Error("HTTP 500: boom");
+			return { text: calls === 1 ? forward() : done, usage: USAGE };
+		};
+		const result = await run(brain, game, clock, {});
 		expect(result.outcome).toBe("reached");
-		const rejected = logLines(result.entries).filter((line) => line.control === "invalid");
-		expect(rejected).toHaveLength(1);
-		expect(rejected[0]!.error).not.toBeNull();
+		expect(result.state.lines.map((l) => l.error)).toEqual([null, "Error: HTTP 500: boom", null]);
+		expect(result.state.lines[1]).toMatchObject({ control: "stop", reason: "", usage: null, thinking_tokens: null });
+		expect(game.inputs.slice(0, 2)).toEqual([{ release_all: true, hold: ["forward"], hold_ms: 250 }, { release_all: true }]);
+		expect(requests[1]).toContain("1. forward 250 - test");
+		expect(requests[2]).toBe(requests[1]);
 	});
 
-	test("a failed send comes back as a failed event, lands in the log, and the loop goes on", async () => {
+	test("an invalid reply becomes a stop that is sent and remembered, as in v0.1", async () => {
+		const { game, lines, requests } = await play(["fly away", done]);
+		expect(lines[0]).toMatchObject({ control: "stop", reason: "unparsable reply: fly away", error: null });
+		expect(game.inputs[0]).toEqual({ release_all: true });
+		expect(userText(requests[1]!)).toContain("1. stop  - unparsable reply: fly away");
+	});
+
+	test("a failed send is written into the line of its step, and the loop goes on", async () => {
 		const clock = new ManualClock();
 		const game = new FakeGame(clock);
 		game.failInput = true;
-		const { models, ref } = scriptedModel([forward(), done]);
-		const result = await runEpisode({ storage: new MemoryStorage(), models, model: ref, thinkingLevel: "medium", game, clock, episode: episode({ maxSteps: 10 }) });
-		expect(describeTranscript(result.entries).some((l) => l.startsWith("user: failed: id 1, forward 250: send Error: bridge /input 500"))).toBe(true);
-		expect(logLines(result.entries)[0]!.error).toContain("bridge /input 500");
+		game.animated = true;
+		const { brain } = scriptedBrain([forward(), done]);
+		const result = await run(brain, game, clock, { maxSteps: 10 });
+		expect(result.state.lines[0]!.error).toContain("bridge /input 500");
 		expect(result.outcome).toBe("reached");
 	});
 
-	test("past the deadline the next act sends nothing and the outcome is time", async () => {
-		const { result, game, lines } = await play([forward(), forward(), forward()], { seconds: 30, beforeStep: (n, clock) => n === 1 && clock.advance(31_000) });
-		expect(result.outcome).toBe("time");
-		expect(game.actions).toHaveLength(1);
-		expect(lines.at(-1)).toMatchObject({ control: "forward", dropped_stale: false });
-	});
-
-	test("the call that ends the episode writes its own result before everything is aborted", async () => {
+	test("past the deadline nothing more is sent and the outcome is time", async () => {
 		const clock = new ManualClock();
 		const game = new FakeGame(clock);
-		game.releaseDelayMs = 300;
-		const { models, ref } = scriptedModel([forward(), done]);
-		const result = await runEpisode({ storage: new MemoryStorage(), models, model: ref, thinkingLevel: "medium", game, clock, episode: episode({}) });
-		expect(describeTranscript(result.entries).at(-1)).toBe("result: Episode ended: you reported the objective reached.");
-		expect(logLines(result.entries).map((l) => l.control)).toEqual(["forward", "done"]);
+		const { brain } = scriptedBrain([forward(), forward(), forward()], (_, call) => {
+			if (call === 1) clock.advance(31_000);
+		});
+		const result = await run(brain, game, clock, { seconds: 30 });
+		expect(result.outcome).toBe("time");
+		expect(game.actions).toHaveLength(1);
 	});
 
 	test("the step cap ends the episode as steps", async () => {
-		const { result, game } = await play([forward(), forward(), forward(), forward()], { maxSteps: 2 });
+		const { result, game, requests } = await play([forward(), forward(), forward(), forward()], { maxSteps: 2 });
 		expect(result.outcome).toBe("steps");
 		expect(game.actions).toHaveLength(2);
-	});
-
-	test("a plain-text reply with nothing running is nudged back to a tool call", async () => {
-		const { result, game } = await play([forward(), { text: "I think I am there." }, done]);
-		expect(result.outcome).toBe("reached");
-		expect(game.actions).toHaveLength(1);
-		expect(describeTranscript(result.entries).some((l) => l.startsWith("user: No action is running."))).toBe(true);
+		expect(requests).toHaveLength(2);
 	});
 });
 
 /** Runs an episode on a clock that stands still, so a pulse stays in flight until the test lets it finish. */
-function startHeld(turns: readonly Turn[], onRequest?: () => void | Promise<void>) {
+function startHeld(replies: readonly string[], onRequest?: Setup["onRequest"]) {
 	const clock = new HeldClock();
 	const game = new FakeGame(clock);
 	const steerFile = join(mkdtempSync(join(tmpdir(), "agent-ts-steer-")), "episode.steer");
-	const requests: string[][] = [];
-	const { models, ref } = scriptedModel(turns, async (context) => {
-		requests.push(describeTranscript([{ id: 0, conversationId: 0, kind: "x", model: context.messages } as never]));
-		await onRequest?.();
-	});
-	const run = runEpisode({ storage: new MemoryStorage(), models, model: ref, thinkingLevel: "medium", game, clock, steerFile, episode: episode({ seconds: 600 }) });
+	const { brain, requests } = scriptedBrain(replies, onRequest);
 	let finished = false;
-	const finishing = run.finally(() => (finished = true));
-	/** Lets every pulse in flight finish, however many there are. */
+	const finishing = run(brain, game, clock, { seconds: 600, steerFile }).finally(() => (finished = true));
 	const letPulsesFinish = async () => {
 		while (!finished) {
 			clock.advance(2000);
@@ -193,101 +156,85 @@ function startHeld(turns: readonly Turn[], onRequest?: () => void | Promise<void
 	return { game, steerFile, requests, run: finishing, letPulsesFinish };
 }
 
-describe("nothing blocks", () => {
-	test("steering reaches the model while a pulse is still running, with the newest frame", async () => {
-		const t = startHeld([forward(1000), { text: "Noted, carrying on." }, done]);
-		await until("the first pulse to be sent", () => t.game.actions.length === 1);
+describe("nothing blocks, and the request stays v0.1's", () => {
+	test("without steering the next decision waits for the pulse and its settle time", async () => {
+		const t = startHeld([forward(1000), done]);
+		await until("the pulse to be sent", () => t.game.actions.length === 1);
+		await Bun.sleep(150);
 		expect(t.requests).toHaveLength(1);
-		sendSteer(t.steerFile, "look out for the lava on the left");
-		await until("the model to be called again", () => t.requests.length === 2);
-		expect(t.requests[1]).toEqual([
-			"user: Objective: walk to the gold block [img]",
-			"call: act",
-			"result: running: forward 1000, id 1.",
-			"user: Message from the owner: look out for the lava on the left Newest frame attached. [img]",
-		]);
-		expect(t.game.actions).toHaveLength(1);
-		await t.letPulsesFinish();
-		const result = await t.run;
-		expect(result.outcome).toBe("reached");
-		const text = describeTranscript(result.entries);
-		expect(text.filter((l) => l.startsWith("user: No action is running."))).toHaveLength(0);
-		expect(text.some((l) => l.startsWith("user: done: id 1, forward 1000."))).toBe(true);
-	});
-
-	test("a line that starts with objective: becomes a new objective", async () => {
-		const t = startHeld([forward(500), { text: "Understood." }, done]);
-		await until("the first pulse to be sent", () => t.game.actions.length === 1);
-		sendSteer(t.steerFile, "objective: stand on the stone");
-		await until("the model to be called again", () => t.requests.length === 2);
-		expect(t.requests[1]!.at(-1)).toStartWith("user: New objective from the owner: stand on the stone");
-		await t.letPulsesFinish();
-		await t.run;
-	});
-
-	test("steering that arrives while the model is thinking is placed after its act, and the run goes on", async () => {
-		let steered = false;
-		const t = startHeld([forward(500), done], async () => {
-			if (steered) return;
-			steered = true;
-			sendSteer(t.steerFile, "go slowly");
-			await Bun.sleep(400);
-		});
-		await until("the model to be called twice", () => t.requests.length >= 2);
-		expect(t.requests[1]!.some((l) => l.startsWith("user: Message from the owner: go slowly"))).toBe(true);
 		await t.letPulsesFinish();
 		expect((await t.run).outcome).toBe("reached");
+		expect(t.requests).toHaveLength(2);
 	});
 
-	test("a newer act replaces the running one: keys released, the old id never reports", async () => {
-		const t = startHeld([forward(1000), act("turn_left", { turn_deg: 45 }), done]);
-		await until("the first pulse to be sent", () => t.game.actions.length === 1);
-		sendSteer(t.steerFile, "turn instead");
-		await until("the second pulse to be sent", () => t.game.actions.length === 2);
+	test("a steering line starts a decision at once: its text joins that step, the running pulse is released", async () => {
+		const t = startHeld([forward(1000), reply("stop"), done]);
+		await until("the pulse to be sent", () => t.game.actions.length === 1);
+		sendSteer(t.steerFile, "look out for the lava on the left");
+		await until("the second request", () => t.requests.length === 2);
+		expect(t.game.inputs.at(-1)).toEqual({ release_all: true });
+		const text = userText(t.requests[1]!);
+		expect(text).toStartWith("Objective: walk to the gold block\nYour last steps, oldest first:\n1. forward 1000 - test\nChoose the next control.");
+		expect(text).toEndWith("\nMessage from the owner: look out for the lava on the left");
+		expect(t.requests[1]!.messages).toHaveLength(1);
 		await t.letPulsesFinish();
 		const result = await t.run;
-		expect(t.game.actions).toEqual([
-			{ release_all: true, hold: ["forward"], hold_ms: 1000 },
-			{ release_all: true, look: { yaw_deg: -45 } },
-		]);
-		const text = describeTranscript(result.entries);
-		expect(text.some((l) => l.startsWith("result: running: turn_left 45, id 2. It replaced id 1 (forward 1000"))).toBe(true);
-		expect(text.some((l) => l.startsWith("user: done: id 1"))).toBe(false);
-		expect(text.filter((l) => l.startsWith("user: done: id 2"))).toHaveLength(1);
 		expect(result.outcome).toBe("reached");
+		expect(t.requests).toHaveLength(3);
+		expect(userText(t.requests[2]!)).not.toContain("Message from the owner");
 	});
 
-	test("two acts in one turn: the second replaces the first, and only the second reports", async () => {
-		const t = startHeld([{ calls: [forward(1000), act("turn_right", { turn_deg: 15 })] }, done]);
-		await until("both calls to be answered", () => t.game.actions.length >= 1);
+	test("the pulse that was released never starts another decision", async () => {
+		const t = startHeld([forward(250), done]);
+		await until("the pulse to be sent", () => t.game.actions.length === 1);
+		sendSteer(t.steerFile, "hi");
+		await until("the second request", () => t.requests.length === 2);
+		await t.letPulsesFinish();
+		await t.run;
+		expect(t.requests).toHaveLength(2);
+	});
+
+	test("a line that starts with objective: replaces the objective in every later request", async () => {
+		const t = startHeld([forward(500), forward(250), done]);
+		await until("the pulse to be sent", () => t.game.actions.length === 1);
+		sendSteer(t.steerFile, "objective: stand on the stone");
+		await until("the second request", () => t.requests.length === 2);
+		expect(userText(t.requests[1]!)).toStartWith("Objective: stand on the stone\n");
+		expect(userText(t.requests[1]!)).toEndWith("New objective from the owner: stand on the stone");
+		await t.letPulsesFinish();
+		await t.run;
+		expect(userText(t.requests[2]!)).toStartWith("Objective: stand on the stone\n");
+	});
+
+	test("a reply that was in flight when the owner spoke is not sent", async () => {
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		const t = startHeld([forward(500), turn(15), done], async (_, call) => {
+			if (call === 0) await gate;
+		});
+		await until("the first request", () => t.requests.length === 1);
+		sendSteer(t.steerFile, "go slowly");
+		await until("the second request", () => t.requests.length === 2);
+		release();
+		await until("the second reply to be sent", () => t.game.actions.length === 1);
+		await Bun.sleep(50);
 		await t.letPulsesFinish();
 		const result = await t.run;
-		const text = describeTranscript(result.entries);
-		expect(text.filter((l) => l.startsWith("result: running:"))).toEqual(["result: running: forward 1000, id 1.", expect.stringContaining("turn_right 15, id 2. It replaced id 1")]);
-		expect(text.filter((l) => l.startsWith("user: done:"))).toHaveLength(1);
-		expect(t.game.actions.at(-1)).toEqual({ release_all: true, look: { yaw_deg: 15 } });
+		expect(result.outcome).toBe("reached");
+		expect(t.game.actions).toEqual([{ release_all: true, look: { yaw_deg: -15 } }]);
+		const superseded = result.state.lines.filter((l: LogLine) => l.superseded);
+		expect(superseded).toHaveLength(1);
+		expect(superseded[0]).toMatchObject({ control: "forward", dropped_stale: true });
+		expect(userText(t.requests[1]!)).toEndWith("Message from the owner: go slowly");
+		expect(userText(t.requests[1]!)).toContain("(none yet)");
 	});
 
-	test("stop cancels a running pulse and reports once", async () => {
-		const t = startHeld([forward(1000), act("stop"), done]);
-		await until("the first pulse to be sent", () => t.game.actions.length === 1);
-		sendSteer(t.steerFile, "stop now");
-		await until("stop to be sent", () => t.game.inputs.length >= 2);
-		await t.letPulsesFinish();
-		const result = await t.run;
-		const text = describeTranscript(result.entries);
-		expect(text.some((l) => l.startsWith("result: running: stop, id 2. It replaced id 1"))).toBe(true);
-		expect(text.some((l) => l.startsWith("user: done: id 1"))).toBe(false);
-		expect(t.game.inputs[1]).toEqual({ release_all: true });
-	});
-
-	test("done cancels the running pulse and ends the episode", async () => {
+	test("done ends the episode and releases the keys", async () => {
 		const t = startHeld([forward(1000), done]);
-		await until("the first pulse to be sent", () => t.game.actions.length === 1);
+		await until("the pulse to be sent", () => t.game.actions.length === 1);
 		sendSteer(t.steerFile, "you are there");
 		const result = await t.run;
 		expect(result.outcome).toBe("reached");
-		expect(describeTranscript(result.entries).some((l) => l.startsWith("user: done: id 1"))).toBe(false);
 		expect(t.game.inputs.at(-1)).toEqual({ release_all: true });
 	});
 });

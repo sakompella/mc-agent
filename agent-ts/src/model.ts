@@ -1,10 +1,10 @@
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type Api, createModels, createProvider, type Model, type Models, type ProviderStreams, type StreamOptions } from "@earendil-works/pi-ai";
-import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
+import type { JsonObject } from "@earendil-works/pi-durable";
+import { stepText, type Prompts, type Remembered } from "./prompt.ts";
 
 export const ENDPOINT_URL = "http://model-endpoint.example";
-export const PROVIDER_ID = "claude";
 const MODELS_FILE = join(homedir(), ".prime/agent/models.json");
 
 type Effort = "low" | "medium" | "high";
@@ -15,20 +15,16 @@ type Effort = "low" | "medium" | "high";
  */
 export type Thinking = { kind: "adaptive"; effort: Effort } | { kind: "between_tools"; effort: Effort } | { kind: "disabled" };
 
-export type ModelSpec = {
-	id: string;
-	thinking: Thinking;
-	maxTokens: number;
-};
+export type ModelSpec = { id: string; thinking: Thinking; maxTokens: number };
 
+/** v0.1's model: `MODEL`, `thinking` and `output_config` of `build_request` in `agent/sonnet.py`. */
 export const SONNET_5_5: ModelSpec = { id: "claude-sonnet-5-5", thinking: { kind: "adaptive", effort: "medium" }, maxTokens: 1024 };
 export const HAIKU_5_5: ModelSpec = { id: "claude-haiku-5-5", thinking: { kind: "disabled" }, maxTokens: 1024 };
-/** Sonnet 5.5 at its lowest thinking setting: the fastest setting that still scored best offline. */
 export const SONNET_5_5_FAST: ModelSpec = { id: "claude-sonnet-5-5", thinking: { kind: "between_tools", effort: "low" }, maxTokens: 1024 };
 export const MODEL_SPECS = { sonnet: SONNET_5_5, "sonnet-low": SONNET_5_5_FAST, haiku: HAIKU_5_5 } as const;
 export type ModelName = keyof typeof MODEL_SPECS;
 
-type ThinkingFields = { thinking?: { type: string }; output_config?: { effort: Effort } };
+type ThinkingFields = { thinking: { type: string }; output_config?: { effort: Effort } };
 
 /** The request fields for a thinking setting. Omitting them is not "off": Haiku 5.5 then thinks by default. */
 export function thinkingFields(thinking: Thinking): ThinkingFields {
@@ -36,59 +32,62 @@ export function thinkingFields(thinking: Thinking): ThinkingFields {
 	return { thinking: { type: thinking.kind }, output_config: { effort: thinking.effort } };
 }
 
-export function modelDefinition(spec: ModelSpec, baseUrl = ENDPOINT_URL): Model<"anthropic-messages"> {
+export type ModelRequest = {
+	model: string;
+	max_tokens: number;
+	system: string;
+	thinking: { type: string };
+	output_config?: { effort: Effort };
+	messages: { role: "user"; content: ({ type: "image"; source: { type: "base64"; media_type: "image/png" | "image/jpeg"; data: string } } | { type: "text"; text: string })[] }[];
+};
+
+export type StepContext = { objective: string; memory: readonly Remembered[]; owner: readonly string[]; image: Uint8Array };
+
+const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47];
+/** `media_type` of `agent/sonnet.py`: PNG when the bytes start like one, otherwise JPEG. */
+const mediaTypeOf = (image: Uint8Array): "image/png" | "image/jpeg" => (PNG_MAGIC.every((byte, i) => image[i] === byte) ? "image/png" : "image/jpeg");
+
+/** The whole request of one step, shaped like `build_request` in `agent/sonnet.py`: one user turn, the frame first, then the text. */
+export function buildRequest(spec: ModelSpec, prompts: Prompts, step: StepContext): ModelRequest {
 	return {
-		id: spec.id,
-		name: spec.id,
-		api: "anthropic-messages",
-		provider: PROVIDER_ID,
-		baseUrl,
-		reasoning: spec.thinking.kind !== "disabled",
-		input: ["text", "image"],
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 1_000_000,
-		maxTokens: spec.maxTokens,
-		// Keeps pi-ai from sending `thinking: disabled` itself. `withThinking` sets the field for every model.
-		thinkingLevelMap: { off: null },
-		compat: { forceAdaptiveThinking: true, supportsTemperature: false },
+		model: spec.id,
+		max_tokens: spec.maxTokens,
+		system: prompts.system,
+		...thinkingFields(spec.thinking),
+		messages: [
+			{
+				role: "user",
+				content: [
+					{ type: "image", source: { type: "base64", media_type: mediaTypeOf(step.image), data: Buffer.from(step.image).toString("base64") } },
+					{ type: "text", text: stepText(prompts, step.objective, step.memory, step.owner) },
+				],
+			},
+		],
 	};
 }
 
-/** pi-ai builds the thinking fields from its own levels. We replace them so `between_tools` and the exact effort reach the wire. */
-function withThinking(streams: ProviderStreams, thinking: Thinking): ProviderStreams {
-	const override = <O extends StreamOptions>(options?: O): O => ({
-		...options,
-		onPayload: async (payload: unknown, model: Model<Api>) => {
-			const inner = (await options?.onPayload?.(payload, model)) ?? payload;
-			const { thinking: _drop, output_config: _dropEffort, ...rest } = inner as Record<string, unknown>;
-			return { ...rest, ...thinkingFields(thinking) };
-		},
-	}) as O;
-	return {
-		...streams,
-		stream: (model, context, options) => streams.stream(model, context, override(options)),
-		streamSimple: (model, context, options) => streams.streamSimple(model, context, override(options)),
-	};
-}
+export type Reply = { text: string; usage: JsonObject };
+
+/** One model call. It rejects on any failure, and on `signal`. */
+export type Brain = (request: ModelRequest, signal: AbortSignal) => Promise<Reply>;
 
 export function apiKeyFromModelsFile(): string {
 	const key = process.env.MODEL_API_KEY;
 	if (key) return key;
-	const file = JSON.parse(require("node:fs").readFileSync(MODELS_FILE, "utf8")) as { providers: Record<string, { apiKey: string }> };
-	return file.providers[PROVIDER_ID]!.apiKey;
+	const file = JSON.parse(readFileSync(MODELS_FILE, "utf8")) as { providers: Record<string, { apiKey: string }> };
+	return file.providers["claude"]!.apiKey;
 }
 
-/** pi-ai models for one spec on the endpoint. The key is held in a closure and never logged. */
-export function createEndpointModels(spec: ModelSpec, apiKey: string, baseUrl = ENDPOINT_URL): { models: Models; ref: { provider: string; modelId: string } } {
-	const provider = createProvider({
-		id: PROVIDER_ID,
-		name: "the endpoint (Claude)",
-		baseUrl,
-		auth: { apiKey: { name: "the endpoint key", resolve: async () => ({ auth: { apiKey } }) } },
-		models: [modelDefinition(spec, baseUrl)],
-		api: withThinking(anthropicMessagesApi(), spec.thinking),
-	});
-	const models = createModels();
-	models.setProvider(provider);
-	return { models, ref: { provider: PROVIDER_ID, modelId: spec.id } };
+type MessagesBody = { content: { type: string; text?: string }[]; usage?: JsonObject };
+
+/** A plain non-streaming call to the endpoint, as `Endpoint.text` in `agent/sonnet.py` makes it. The key stays in this closure. */
+export function endpointBrain(apiKey: string, baseUrl = ENDPOINT_URL): Brain {
+	const headers = { "x-api-key": apiKey, Authorization: `Bearer ${apiKey}`, "anthropic-version": "2023-06-01", "content-type": "application/json" };
+	return async (request, signal) => {
+		const response = await fetch(`${baseUrl}/v1/messages`, { method: "POST", headers, body: JSON.stringify(request), signal });
+		if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`);
+		const body = (await response.json()) as MessagesBody;
+		const text = body.content.map((block) => (block.type === "text" ? (block.text ?? "") : "")).join("");
+		return { text, usage: body.usage ?? {} };
+	};
 }

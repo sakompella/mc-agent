@@ -1,5 +1,3 @@
-import { StringEnum, type Static, Type } from "@earendil-works/pi-ai";
-
 export const PULSE_MS = [250, 500, 1000] as const;
 export const TURN_DEG = [15, 45, 90] as const;
 
@@ -11,7 +9,7 @@ const HELD_KEYS = {
 	back_off: ["back"],
 } as const;
 const TURN_SIGN = { turn_left: -1, turn_right: 1 } as const;
-const NO_AMOUNT = ["stop", "close_menu", "respawn"] as const;
+const NO_AMOUNT = ["stop", "close_menu", "respawn", "done"] as const;
 
 export type Pulse = (typeof PULSE_MS)[number];
 export type Turn = (typeof TURN_DEG)[number];
@@ -28,44 +26,38 @@ export type Action =
 	| { control: TurnControl; amount: Turn; reason: string }
 	| { control: PlainControl; amount: null; reason: string };
 
-export const ActParams = Type.Object({
-	control: StringEnum(CONTROLS, { description: "The control to send." }),
-	duration_ms: Type.Optional(
-		Type.Unsafe<Pulse>({ type: "integer", enum: [...PULSE_MS], description: "Pulse length. Required for moving controls." }),
-	),
-	turn_deg: Type.Optional(
-		Type.Unsafe<Turn>({ type: "integer", enum: [...TURN_DEG], description: "Required for turn_left and turn_right." }),
-	),
-	reason: Type.String({ description: "One short line: why this control." }),
-});
-export type ActArgs = Static<typeof ActParams>;
-
-export type Parsed = { ok: true; action: Action } | { ok: false; why: string; action: Action };
-
 const MAX_REASON = 200;
 const isOneOf = <T extends number>(options: readonly T[], value: unknown): value is T => options.includes(value as T);
-const isHeld = (c: Control): c is HeldControl => c in HELD_KEYS;
-const isTurn = (c: Control): c is TurnControl => c in TURN_SIGN;
+const isHeld = (control: string): control is HeldControl => Object.hasOwn(HELD_KEYS, control);
+const isTurn = (control: string): control is TurnControl => Object.hasOwn(TURN_SIGN, control);
+const isPlain = (control: string): control is PlainControl => (NO_AMOUNT as readonly string[]).includes(control);
 
 export const stop = (reason: string): Action => ({ control: "stop", amount: null, reason: reason.slice(0, MAX_REASON) });
 
-/** Anything invalid becomes `stop`, with `why` for the model. The schema already rejects bad enum values. */
-export function parseAct(args: ActArgs): Parsed {
-	const reason = args.reason.slice(0, MAX_REASON);
-	const { control } = args;
-	if (isHeld(control)) {
-		if (isOneOf(PULSE_MS, args.duration_ms)) return { ok: true, action: { control, amount: args.duration_ms, reason } };
-		return invalid(`${control} needs duration_ms, one of ${PULSE_MS.join(", ")}`);
-	}
-	if (isTurn(control)) {
-		if (isOneOf(TURN_DEG, args.turn_deg)) return { ok: true, action: { control, amount: args.turn_deg, reason } };
-		return invalid(`${control} needs turn_deg, one of ${TURN_DEG.join(", ")}`);
-	}
-	return { ok: true, action: { control, amount: null, reason } };
-}
+const FENCE = "```";
+const removePrefix = (text: string, prefix: string) => (text.startsWith(prefix) ? text.slice(prefix.length) : text);
+const removeSuffix = (text: string, suffix: string) => (text.endsWith(suffix) ? text.slice(0, -suffix.length) : text);
 
-function invalid(why: string): Parsed {
-	return { ok: false, why, action: stop(`invalid action: ${why}`) };
+/** The reply is JSON, optionally in a code fence. Anything invalid becomes `stop`, as in v0.1's `parse_action`. */
+export function parseAction(text: string): Action {
+	const unparsable = () => stop(`unparsable reply: ${text}`);
+	let raw: unknown;
+	try {
+		raw = JSON.parse(removeSuffix(removePrefix(removePrefix(text.trim(), `${FENCE}json`), FENCE), FENCE).trim());
+	} catch {
+		return unparsable();
+	}
+	if (typeof raw !== "object" || raw === null || Array.isArray(raw) || !("control" in raw)) return unparsable();
+	const fields = raw as { control: unknown; reason?: unknown; duration_ms?: unknown; turn_deg?: unknown };
+	if (typeof fields.control === "object" && fields.control !== null) return unparsable();
+	const reason = String(fields.reason ?? "").slice(0, MAX_REASON);
+	const { control } = fields;
+	if (typeof control === "string") {
+		if (isHeld(control) && isOneOf(PULSE_MS, fields.duration_ms)) return { control, amount: fields.duration_ms, reason };
+		if (isTurn(control) && isOneOf(TURN_DEG, fields.turn_deg)) return { control, amount: fields.turn_deg, reason };
+		if (isPlain(control)) return { control, amount: null, reason };
+	}
+	return stop(`invalid action: ${text}`);
 }
 
 export type InputBody = {
