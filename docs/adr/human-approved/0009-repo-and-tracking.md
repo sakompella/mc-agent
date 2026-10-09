@@ -1,0 +1,21 @@
+# 0009. One repo, GitHub issues, ADRs split by approval
+
+- Status: accepted
+- Date: 2026-10-09
+- Approved by: Owner, 2026-10-09
+
+## Context
+
+The project had grown across two repos.
+
+## Decision
+
+Everything lives in `mc-agent-tampering` (private, `sakompella/mc-agent-tampering`), as one context without workspace tooling. Work is tracked in GitHub Issues through `gh`, with the default triage labels. ADRs are split into `human-approved/` and `ai-approved/`.
+
+## Consequences
+
+`clef-minecraft` is retired once its content and runtime move here.
+
+## Evidence
+
+AGENTS.md, docs/agents/

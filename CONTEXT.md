@@ -1,0 +1,51 @@
+# Context
+
+The project's vocabulary. Use these terms in issues, code, tests and docs. Decisions live in `docs/adr/`.
+
+## Players and machines
+
+- **lamo**: the agent's Minecraft player. A play on "LM" (language model). The name lives in `client/player_name.txt`.
+- **owner**: the person who runs this project and approves decisions (see `docs/adr/human-approved/`).
+- **M4**: the MacBook Air that runs the Minecraft clients. Hostname `mac-a`.
+- **M5**: the MacBook Air that hosts the `mac-b-vm` Linux VM. Nothing Minecraft runs on its macOS.
+- **mac-b-vm**: the Linux VM on the M5 that runs the Paper server.
+
+## The stack
+
+- **server**: the Paper 1.21.11 Minecraft server in `mac-b-vm`. Its settings are recorded in `server/PAPER_CONFIG.md`.
+- **hidden client**: the Fabric client on the M4 that `lamo` plays through, kept off screen by the **guard**.
+- **bridge**: the `clef-bridge` mod inside the hidden client. It serves frames and accepts input over HTTP.
+- **frame**: one screenshot from the bridge, 640x360, with an id and an age.
+- **frame age**: how old a frame is when it's used.
+- **telemetry**: server-side event logs about tracked players, written by the plugin in `server-plugin/`. Evaluator data only.
+- **model endpoint**: the Anthropic- or OpenAI-compatible service that model calls go to (ADR-0007).
+
+## The agent
+
+- **agent**: the program that turns frames into input. **v0.1** is the tagged version: one model, Claude Sonnet 5.5, doing everything.
+- **harness**: the loop around the model. There are three: the Python harness (`agent/`, the reference), the **blocking** TS harness (`agent-ts-blocking/`) and the **async** TS harness (`agent-ts/`).
+- **brain** or **backend**: which model and settings a harness uses (`--backend`).
+- **step**: one decision: frame in, one control out.
+- **control**: one action from the fixed set: forward, jump_forward, strafe_left, strafe_right, back_off, turn_left, turn_right, stop, close_menu, respawn, done.
+- **pulse**: a control's bounded press: 250, 500 or 1000 ms, sent with **hold_ms** so it ends on its own.
+- **turn**: a camera turn of 15, 45 or 90 degrees.
+- **reason**: the short text the model gives with each control. The last 5 control and reason pairs are the agent's memory.
+- **steering**: text the owner sends into a running episode (async harness only).
+- **watchdog**: the bridge's 3 s timer that releases every key if input stops.
+- **System One**: fast, instinctual decision-making: Jev-style decision models, or minimal-thinking executors. Not used in v0.1.
+- **System Two**: here, only "not System One": the model thinks as much as it chooses.
+- **executor** and **planner**: in experiments, a fast model that acts and a slower model that writes its instructions.
+
+## Testing
+
+- **episode** or **run**: one agent session with one objective, up to a time limit.
+- **objective**: the task given to the agent, such as "walk to the gold block".
+- **scenario**: a scene built for a run: `gold`, `lava`, `search`.
+- **arena**: the fixed area where scenarios are built, saved and restored. One run at a time, enforced by `run/arena.lock`.
+- **live eval**: running and scoring scenarios in the real game with `agent/live_eval.py`.
+- **reached**: `lamo` got within 2.5 blocks of the target.
+- **lava entry**: `lamo` stepped into the lava pool. Counted per run and in total.
+- **false done**: the agent said `done` before reaching the target.
+- **decisions per minute**: steps taken per minute of a run.
+- **eval set**: the offline screenshots in `eval/`, built with RCON. A diagnostic only (ADR-0017).
+- **case**: one eval screenshot with its questions and acceptable answers.

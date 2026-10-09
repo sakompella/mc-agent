@@ -1,0 +1,33 @@
+# Architecture decision records
+
+Decisions are split by who approved them.
+
+- `human-approved/`: the owner explicitly made or approved the decision. These win any conflict.
+- `ai-approved/`: an agent made the decision while working. The owner hasn't explicitly approved it yet.
+
+Rules:
+
+- New decisions an agent makes go in `ai-approved/`.
+- Move an ADR to `human-approved/` only when the owner explicitly approves it, and update its `Approved by` line with who and when.
+- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0018.
+- To change a decision, write a new ADR that supersedes the old one, and set the old one's status to `superseded by NNNN`.
+
+| ADR | Decision | Approved by |
+|---|---|---|
+| [0001](human-approved/0001-screenshot-only-agent.md) | The agent sees only what a player sees | owner |
+| [0002](human-approved/0002-machines.md) | Clients on the M4, server in the M5 Linux VM | owner |
+| [0003](human-approved/0003-paper-vanilla-server.md) | Paper server that plays like vanilla | owner |
+| [0004](human-approved/0004-client-settings.md) | Client settings | owner |
+| [0005](human-approved/0005-player-name.md) | The agent player is `lamo` | owner |
+| [0006](human-approved/0006-v0-1-one-model.md) | v0.1: one model is the whole agent | owner |
+| [0007](human-approved/0007-model-route.md) | Model calls go through configured endpoints | owner |
+| [0008](human-approved/0008-ts-harnesses.md) | TypeScript harnesses on pi-durable, blocking and non-blocking | owner |
+| [0009](human-approved/0009-repo-and-tracking.md) | One repo, GitHub issues, ADRs split by approval | owner |
+| [0010](human-approved/0010-server-telemetry.md) | Server-side telemetry for scoring | owner |
+| [0011](human-approved/0011-short-general-prompt.md) | A short, general player prompt | owner |
+| [0012](ai-approved/0012-hidden-fabric-client.md) | Hidden Fabric client with a bridge mod | agent |
+| [0013](ai-approved/0013-bridge-api.md) | Bridge HTTP API with expiring input | agent |
+| [0014](ai-approved/0014-bounded-controls.md) | Bounded controls, one action per step | agent |
+| [0015](ai-approved/0015-live-eval.md) | Live scoring in a restored arena | agent |
+| [0016](ai-approved/0016-keep-adaptive-thinking.md) | Keep adaptive thinking at medium effort | agent |
+| [0017](ai-approved/0017-offline-eval-diagnostic-only.md) | The offline eval set is a diagnostic | agent |

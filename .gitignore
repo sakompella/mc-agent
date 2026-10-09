@@ -229,3 +229,5 @@ clef-m5/.bridge-token
 clef-m5/.bridge-url
 clef-m5/results/
 
+# The global git ignore excludes AGENTS.md; this repo tracks it.
+!AGENTS.md
