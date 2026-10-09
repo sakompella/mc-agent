@@ -9,6 +9,7 @@ import argparse
 import json
 import math
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -142,7 +143,7 @@ def restore_world(rcon: Rcon) -> None:
     CHANGES.unlink(missing_ok=True)
 
 
-def run_scenario(name: str, backend: str, seconds: float, objective: str) -> dict:
+def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_args: list[str] = ()) -> dict:
     with Rcon() as rcon:
         save_world(rcon)
         rcon.command("scoreboard objectives add deaths deathCount")
@@ -165,6 +166,7 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str) -> dic
                     str(seconds),
                     "--log",
                     str(log),
+                    *agent_args,
                 ],
                 stdout=subprocess.PIPE,
                 text=True,
@@ -188,6 +190,7 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str) -> dic
     return {
         "scenario": name,
         "backend": backend,
+        "agent_args": agent_args,
         "log": str(log),
         "agent_outcome": outcome,
         "run_s": round(run_s, 1),
@@ -204,12 +207,13 @@ def main() -> None:
     parser.add_argument("--backend", default="sonnet")
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--objective", default="walk to the gold block")
+    parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--frame 320x180:jpeg --overlap 0.5"')
     args = parser.parse_args()
     if args.scenario == "restore":
         with Rcon() as rcon:
             restore_world(rcon)
         return
-    print(json.dumps(run_scenario(args.scenario, args.backend, args.seconds, args.objective)))
+    print(json.dumps(run_scenario(args.scenario, args.backend, args.seconds, args.objective, shlex.split(args.agent_args))))
 
 
 if __name__ == "__main__":

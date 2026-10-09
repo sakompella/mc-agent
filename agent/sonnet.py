@@ -6,13 +6,13 @@ import base64
 import json
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 import httpx
 
-from agent.bridge import Bridge
+from agent.bridge import Bridge, Frame
 
 ENDPOINT_URL = "http://model-endpoint.example/v1/messages"
 MODELS_FILE = Path.home() / ".prime/agent/models.json"
@@ -94,36 +94,77 @@ def api_key() -> str:
     return os.environ.get("MODEL_API_KEY") or json.loads(MODELS_FILE.read_text())["providers"]["claude"]["apiKey"]
 
 
+def media_type(image: bytes) -> str:
+    return "image/png" if image.startswith(b"\x89PNG") else "image/jpeg"
+
+
+def image_block(image: bytes) -> dict:
+    data = base64.b64encode(image).decode()
+    return {"type": "image", "source": {"type": "base64", "media_type": media_type(image), "data": data}}
+
+
 def build_request(objective: str, png: bytes, memory: list[Action]) -> dict:
     """Only the screenshot, the objective and the agent's own recent actions go in."""
     recent = "\n".join(f"{i}. {a.control} {a.amount or ''} - {a.reason}" for i, a in enumerate(memory, 1))
     text = f"Objective: {objective}\nYour last steps, oldest first:\n{recent or '(none yet)'}\nChoose the next control."
-    image = {"type": "base64", "media_type": "image/png", "data": base64.b64encode(png).decode()}
     return {
         "model": MODEL,
         "max_tokens": 1024,
         "system": SYSTEM,
         "thinking": {"type": "adaptive"},
         "output_config": {"effort": "medium"},
-        "messages": [{"role": "user", "content": [{"type": "image", "source": image}, {"type": "text", "text": text}]}],
+        "messages": [{"role": "user", "content": [image_block(png), {"type": "text", "text": text}]}],
     }
 
 
-class Sonnet:
+@dataclass(frozen=True)
+class Verdict:
+    """What a brain returns for one frame. `extra` goes into the log line."""
+
+    action: Action
+    usage: dict
+    extra: dict = field(default_factory=dict)
+
+
+class Endpoint:
+    """One reused httpx.Client for every call to the endpoint. Safe to share between threads."""
+
     def __init__(self, key: str, timeout_s: float = CALL_LIMIT_S):
         headers = {"x-api-key": key, "Authorization": f"Bearer {key}", "anthropic-version": "2023-06-01"}
         self.http = httpx.Client(headers=headers, timeout=timeout_s)
 
-    def decide(self, request: dict) -> tuple[Action, dict]:
+    def text(self, request: dict) -> tuple[str, dict]:
         reply = self.http.post(ENDPOINT_URL, json=request)
         reply.raise_for_status()
         body = reply.json()
         text = "".join(block.get("text", "") for block in body["content"] if block["type"] == "text")
-        return parse_action(text), body.get("usage", {})
+        return text, body.get("usage", {})
 
 
-def run(brain: Sonnet, bridge: Bridge, objective: str, seconds: float, log_path: Path, max_steps: int = MAX_STEPS) -> str:
-    """Returns why it ended: "reached", "time" or "steps"."""
+class Sonnet:
+    """Sonnet is the whole brain."""
+
+    def __init__(self, endpoint: Endpoint):
+        self.endpoint = endpoint
+
+    def decide(self, objective: str, frame: Frame, memory: list[Action]) -> Verdict:
+        text, usage = self.endpoint.text(build_request(objective, frame.png, memory))
+        return Verdict(parse_action(text), usage)
+
+
+def run(
+    brain,
+    bridge: Bridge,
+    objective: str,
+    seconds: float,
+    log_path: Path,
+    max_steps: int = MAX_STEPS,
+    overlap: float = 1.0,
+) -> str:
+    """Returns why it ended: "reached", "time" or "steps".
+
+    `brain.decide(objective, frame, memory)` returns a Verdict. `overlap` is the share of a pulse to wait before the next
+    frame is fetched: 1.0 waits the whole pulse, lower values let the next request run while the pulse is still going."""
     memory: list[Action] = []
     last_frame_id = None
     steps = 0
@@ -143,9 +184,10 @@ def run(brain: Sonnet, bridge: Bridge, objective: str, seconds: float, log_path:
             last_frame_id = frame.id
             frame_age_ms = round(frame.age_ms(time.monotonic()))
             started = time.perf_counter()
-            action, usage, error, timed_out = stop(""), None, None, False
+            action, usage, extra, error, timed_out = stop(""), None, {}, None, False
             try:
-                action, usage = brain.decide(build_request(objective, frame.png, memory))
+                verdict = brain.decide(objective, frame, memory)
+                action, usage, extra = verdict.action, verdict.usage, verdict.extra
             except httpx.TimeoutException as e:
                 error, timed_out = f"timeout: {type(e).__name__}", True
             except Exception as e:  # a failed call must end in stop, not a crash
@@ -174,12 +216,14 @@ def run(brain: Sonnet, bridge: Bridge, objective: str, seconds: float, log_path:
                         "latency_ms": round(latency_s * 1000),
                         "usage": usage,
                         "error": error,
+                        "frame_bytes": len(frame.png),
+                        **extra,
                     }
                 )
                 + "\n"
             )
             log.flush()
             if not dropped and not error:
-                time.sleep(action.wait_s + SETTLE_S)  # let the pulse finish so the next frame shows its result
+                time.sleep(action.wait_s * overlap + SETTLE_S)  # let the pulse finish so the next frame shows its result
     bridge.send_input({"release_all": True})
     return outcome

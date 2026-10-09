@@ -14,6 +14,10 @@ TOKEN_FILE = Path(__file__).resolve().parent.parent / "run" / "bridge-token"
 FRAME_QUERY = "format=png&width=640&height=360"
 
 
+def frame_query(width: int = 640, height: int = 360, fmt: str = "png", quality: int = 80) -> str:
+    return f"format={fmt}&width={width}&height={height}" + (f"&quality={quality}" if fmt == "jpeg" else "")
+
+
 @dataclass(frozen=True)
 class Frame:
     id: int
@@ -33,13 +37,14 @@ class Frame:
 
 
 class Bridge:
-    def __init__(self, url: str = BRIDGE_URL, token_file: Path = TOKEN_FILE):
+    def __init__(self, url: str = BRIDGE_URL, token_file: Path = TOKEN_FILE, query: str = FRAME_QUERY):
         self.url = url
+        self.query = query
         self.auth = {"Authorization": "Bearer " + token_file.read_text().strip()}
 
     def newest_frame(self) -> Frame | None:
         """None while the bridge has no frame yet (503) or is busy (429)."""
-        request = urllib.request.Request(f"{self.url}/frame?{FRAME_QUERY}", headers=self.auth)
+        request = urllib.request.Request(f"{self.url}/frame?{self.query}", headers=self.auth)
         try:
             with urllib.request.urlopen(request, timeout=5) as response:
                 return Frame.from_response(response.headers, response.read(), time.monotonic())
