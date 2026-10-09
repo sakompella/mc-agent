@@ -4,9 +4,19 @@ Paper 1.21.11 build 132. Goal: match vanilla gameplay and mechanics. Keep Paper'
 
 Sources: https://docs.papermc.io/paper/vanilla and https://gist.github.com/Earthcomputer/2296da33b8cc91dba81b48103c0e1fe3.
 
+## Location
+
+The server runs in the Linux VM `mac-b-vm` (on the M5), not on the M4. Layout and operation are in `RUNBOOK.md`.
+
+- Files: `~/clef-server/server/` on the VM's own disk. The jar, worlds, `config/`, `plugins/`, `spigot.yml` and `bukkit.yml` were copied from the M4 on 2026-10-09. The Paper jar sha256 matches `PAPER_SHA256` in `run.sh`. Same seed (424242), same config and same flags.
+- Process: systemd user unit `clef-mc.service` (`server/clef-mc.service`), restarts on a crash. Control it with `tools/mc.sh`.
+- Network: offline mode, so `server-ip` is the VM's Tailscale IP only (never `0.0.0.0`) for both the game port 25565 and RCON 25575. Whitelist on and enforced for `lamo` and `owner_player`. `server.properties` is not in git; the RCON password is only there and in `run/site.env` on the M4.
+- Differences from the M4 copy: `server-ip`, `white-list`, `enforce-whitelist`, `rcon.password`, and the spark background profiler is off (`plugins/spark/config.json`). With it on, OpenJDK 21.0.12.1 on aarch64 crashed with SIGSEGV in the profiler.
+- The old M4 `server/` copy is a rollback only. Nothing starts it.
+
 ## JVM
 
-`run.sh` passes Aikar's flags to the paper variant, with `-Xms256M -Xmx3G` (owner's choice; Aikar recommends Xms=Xmx). Java 21 accepts every flag.
+`run.sh` passes Aikar's flags to the paper variant, with `-Xms256M -Xmx3G` (owner's choice; Aikar recommends Xms=Xmx). Java 21 accepts every flag. The VM runs OpenJDK 21.0.12.1 (apt `openjdk-21-jre-headless`, build 21.0.12.1+1-1~26.04.4).
 
 ## Redstone
 

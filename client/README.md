@@ -20,8 +20,8 @@ Lithium does not need it. `vulkan-min` has no Sodium: Sodium declares `breaks vu
 - `check_mods.py` checks `depends`, `breaks` and `conflicts`, including nested jars.
 
 ## Launch (later, by hand)
-Replace `<WORK_DIR>` in `launch_cmd.txt` with the instance path, or run `python3 client/make_launch_cmd.py sodium-min`.
-Auto-join comes from `--quickPlayMultiplayer 127.0.0.1:25565`. Add your own JVM flags. Username is the one line in `player_name.txt` (`lamo`), offline.
+Replace `<WORK_DIR>` and `<SERVER>` in `launch_cmd.txt` with the instance path and the server address, or run `python3 client/make_launch_cmd.py sodium-min`.
+Auto-join comes from `--quickPlayMultiplayer`, set to `MC_SERVER_HOST:MC_SERVER_PORT` in `run/site.env` (the server runs in the VM, see `RUNBOOK.md`; default `127.0.0.1:25565`). Add your own JVM flags. Username is the one line in `player_name.txt` (`lamo`), offline.
 
 ## Notes
 - `graphicsPreset` is `custom`, with each fast setting written out. 1.21.11 has no `graphicsMode` key.

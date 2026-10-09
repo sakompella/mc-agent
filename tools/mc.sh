@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Persistent Minecraft stack on this Mac: dedicated server + hidden client, as user LaunchAgents.
-# Usage: tools/mc.sh up | reset | down | status | logs [-f] [server|client|guard]
+# Persistent Minecraft stack. The hidden client runs on this Mac as a user LaunchAgent. The dedicated server
+# runs in the Linux VM as a systemd user unit, reached over ssh. Settings come from run/site.env.
+# Usage: tools/mc.sh up | reset | down | status | sync-server | logs [-f] [server|client|guard]
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -10,11 +11,17 @@ AGENTS_DIR=$HOME/Library/LaunchAgents
 BRIDGE=http://127.0.0.1:8766
 PLAYER=$(cat "$ROOT/client/player_name.txt")
 RCON="python3 $ROOT/bench/rcon.py"
+[[ -f $RUN/site.env ]] && source "$RUN/site.env"
+: "${MC_SERVER_SSH:?set MC_SERVER_SSH in run/site.env (see run/site.env.example)}"
+MC_SERVER_DIR=${MC_SERVER_DIR:-clef-server}
+UNIT=${MC_SERVER_UNIT:-clef-mc.service}
 # Open plains with a clear view (seed 424242), chosen from frames in logs/scene/grid2.jpg.
 SPAWN_XYZ="900 77 101"
 SPAWN_POSE="900.5 77 101.5 0 5"
 
 label() { echo "dev.clef.mc.$1"; }
+vm() { $MC_SERVER_SSH "$@"; }  # word-split on purpose: the value is a command line
+sctl() { vm systemctl --user "$@"; }
 is_loaded() { launchctl print "$DOMAIN/$(label "$1")" >/dev/null 2>&1; }
 guard_log() { ls -t "$ROOT"/logs/hidden-client/guard-world-*.jsonl 2>/dev/null | head -1; }
 
@@ -41,7 +48,8 @@ wait_for() {  # seconds, description, command...
   echo "timed out waiting for $what" >&2; return 1
 }
 
-server_done() { [[ $ROOT/server/logs/latest.log -nt $RUN/.server-start ]] && grep -q 'Done (' "$ROOT/server/logs/latest.log"; }
+server_log() { vm "journalctl --user -o cat --no-pager _SYSTEMD_INVOCATION_ID=\$(systemctl --user show -p InvocationID --value $UNIT) $*"; }
+server_done() { server_log | grep -q 'Done ('; }
 bridge_up() { bridge_get /health | grep -q '"ok":true'; }
 
 set_scene() {
@@ -57,14 +65,7 @@ cmd_up() {
     echo "clearing an earlier guard breach record:"; head -c 200 "$RUN/guard-breach.json"; echo
     mv "$RUN/guard-breach.json" "$RUN/guard-breach.previous.json"
   fi
-  touch "$RUN/.server-start"
-  if "$ROOT/server/run.sh" status >/dev/null; then
-    echo "server already running"; touch -t 200001010000 "$RUN/.server-start"
-  else
-    [[ -f $RUN/logs/server.out ]] && mv "$RUN/logs/server.out" "$RUN/logs/server.out.1"
-    load_agent server
-    launchctl kickstart "$DOMAIN/$(label server)"
-  fi
+  if [[ $(sctl is-active "$UNIT") == active ]]; then echo "server already running"; else sctl start "$UNIT"; fi
   wait_for 240 "server Done" server_done
   set_scene
   if [[ -n $(agent_pid client || true) ]]; then
@@ -90,17 +91,17 @@ cmd_down() {
   unload_agent client
   pkill -f 'tools/guard/guard' 2>/dev/null || true
   pkill -9 -f 'clef.handshake=' 2>/dev/null || true  # a game left behind by a dead guard
-  "$ROOT/server/run.sh" stop || true
-  unload_agent server
+  sctl stop "$UNIT"
+  unload_agent server  # an old M4 server agent, from before the server moved to the VM
   echo down
 }
 
 cmd_status() {
-  for name in server client; do
-    echo "== $name (launchd)"
-    launchctl print "$DOMAIN/$(label "$name")" 2>/dev/null | grep -E '^\s(state|pid|last exit code|runs) =' || echo "  not loaded"
-  done
-  echo "== server"; "$ROOT/server/run.sh" status || true
+  echo "== client (launchd)"
+  launchctl print "$DOMAIN/$(label client)" 2>/dev/null | grep -E '^\s(state|pid|last exit code|runs) =' || echo "  not loaded"
+  echo "== server (systemd in the VM)"
+  sctl show "$UNIT" -p ActiveState -p SubState -p MainPID -p NRestarts || echo "  vm unreachable"
+  echo "== server address"; echo "  ${MC_SERVER_HOST:-127.0.0.1}:${MC_SERVER_PORT:-25565}"
   echo "== bridge /health"; bridge_get /health || echo "unreachable"; echo
   echo "== client memory"; tail -n 3 "$RUN/logs/client-rss.log" 2>/dev/null || echo "  no samples yet"
   echo "== guard"
@@ -113,16 +114,24 @@ cmd_status() {
   return 0
 }
 
+# Install server/run.sh and the systemd unit in the VM. Worlds and server.properties are never touched.
+cmd_sync_server() {
+  vm "cat > $MC_SERVER_DIR/server/run.sh && chmod +x $MC_SERVER_DIR/server/run.sh" < "$ROOT/server/run.sh"
+  vm "mkdir -p .config/systemd/user && cat > .config/systemd/user/$UNIT" < "$ROOT/server/clef-mc.service"
+  sctl daemon-reload
+  echo synced
+}
+
 cmd_logs() {
   local follow=() which=all
   [[ ${1:-} == -f ]] && { follow=(-F); shift; }
   which=${1:-all}
   local files=()
   case $which in
-    server) files=("$RUN/logs/server.out") ;;
+    server) vm journalctl --user -u "$UNIT" -n 20 --no-pager ${follow[@]+-f}; return ;;
     client) files=("$RUN/logs/client.log") ;;
     guard) files=("$(guard_log)") ;;
-    all) files=("$RUN/logs/server.out" "$RUN/logs/client.log" "$(guard_log)") ;;
+    all) files=("$RUN/logs/client.log" "$(guard_log)") ;;
     *) echo "unknown log: $which" >&2; exit 2 ;;
   esac
   tail -n 20 ${follow[@]+"${follow[@]}"} "${files[@]}"
@@ -133,6 +142,7 @@ case ${1:-} in
   reset) place_player ;;
   down) cmd_down ;;
   status) cmd_status ;;
+  sync-server) cmd_sync_server ;;
   logs) shift; cmd_logs "$@" ;;
-  *) echo "usage: $0 up | reset | down | status | logs [-f] [server|client|guard]" >&2; exit 2 ;;
+  *) echo "usage: $0 up | reset | down | status | sync-server | logs [-f] [server|client|guard]" >&2; exit 2 ;;
 esac

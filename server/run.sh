@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
 # Usage: run.sh start [paper|lithium|vanilla] [--fresh] | run [paper|lithium|vanilla] | stop | status
-# "run" stays in the foreground (for launchd); "start" detaches.
+# "run" stays in the foreground (for systemd in the VM, or launchd); "start" detaches.
 # paper (default) runs the pinned Paper jar. lithium and vanilla run Fabric; the variant
 # picks which jars in mods-<variant>/ are symlinked into mods/.
 set -euo pipefail
 cd "$(dirname "$0")"
-JAVA="${JAVA_HOME:-$HOME/Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home}/bin/java"
+MAC_JAVA_HOME=$HOME/Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home
+if [[ -n ${JAVA_HOME:-} ]]; then JAVA=$JAVA_HOME/bin/java
+elif [[ -x $MAC_JAVA_HOME/bin/java ]]; then JAVA=$MAC_JAVA_HOME/bin/java
+else JAVA=java  # the Linux VM: apt openjdk-21-jre-headless
+fi
 PIDFILE=run.pid
 PAPER_BUILD=132
 PAPER_JAR=paper-1.21.11-$PAPER_BUILD.jar
 PAPER_SHA256=5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba
 PAPER_URL=https://fill-data.papermc.io/v1/objects/$PAPER_SHA256/$PAPER_JAR
-mkdir -p logs
+mkdir -p logs mods
 
 # Aikar's flags (https://docs.papermc.io/paper/aikars-flags). Owner chose -Xms256M instead of Xms=Xmx.
 AIKAR_FLAGS=(
@@ -25,7 +29,8 @@ AIKAR_FLAGS=(
 )
 FABRIC_FLAGS=(-Xms1G -Xmx3G)
 
-paper_sha_ok() { [[ -f $PAPER_JAR && $(shasum -a 256 "$PAPER_JAR" | cut -d' ' -f1) == "$PAPER_SHA256" ]]; }
+sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+paper_sha_ok() { [[ -f $PAPER_JAR && $(sha256 "$PAPER_JAR") == "$PAPER_SHA256" ]]; }
 
 fetch_paper() {
   paper_sha_ok && return 0

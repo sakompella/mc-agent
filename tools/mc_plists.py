@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Write the dev.clef.mc.* LaunchAgent plists into run/launchd/. Prints their paths."""
+"""Write the dev.clef.mc.* LaunchAgent plists into run/launchd/. Prints their paths.
+
+Only the client runs on the M4. The server is a systemd user unit in the Linux VM (server/clef-mc.service).
+"""
 from __future__ import annotations
 
 import os
@@ -35,9 +38,6 @@ def agent(name: str, argv: list[str], cwd: Path, keep_alive: dict | None) -> dic
 
 
 AGENTS = {
-    # Only a crash (killed by a signal) restarts the server; a clean RCON stop does not.
-    "server": agent("server", ["/bin/bash", str(ROOT / "server/run.sh"), "run", "paper"],
-                    ROOT / "server", {"Crashed": True}),
     # No KeepAlive: tools/mc_client_loop.py owns the restart policy (3 crashes, never after a guard breach).
     "client": agent("client", [PYTHON, str(ROOT / "tools/mc_client_loop.py")], ROOT, None),
 }

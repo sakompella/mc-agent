@@ -204,7 +204,8 @@ client/sodium-min/config/sodium-options.json
 client/vulkan-min/config/vulkanmod_settings.json
 
 # Runtime secrets, pids, launchd plists
-run/
+run/*
+!run/site.env.example
 .audit/
 
 # Site-specific bridge config (copy client/clef-bridge.example.json)

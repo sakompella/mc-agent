@@ -4,7 +4,7 @@ Server, client and bridge. Commands live in `../RUNBOOK.md`.
 
 ## Where it runs
 
-The server runs on the M4 today. It is moving to the M5's Linux VM (mac-b-vm). See `../RUNBOOK.md` for the current location. The hidden client and the bridge run on the M4 (see [OWNER_RULES.md](OWNER_RULES.md)).
+The server runs in the M5's Linux VM (`mac-b-vm`). See `../RUNBOOK.md` for commands. The hidden client and the bridge run on the M4 (see [OWNER_RULES.md](OWNER_RULES.md)).
 
 ## Server
 
@@ -12,10 +12,11 @@ Paper 1.21.11 build 132, started by `server/run.sh`. The script pins the build a
 
 | Setting | Value |
 | --- | --- |
-| Address | `127.0.0.1:25565` only, offline mode |
+| Host | Linux VM `mac-b-vm` on the M5, `~/clef-server/server`, systemd user unit `clef-mc.service`, OpenJDK 21.0.12 |
+| Address | `100.64.0.9:25565` (Tailscale only), offline mode, whitelist enforced (`lamo`, `owner_player`) |
 | Java flags | Aikar's flags, `-Xms256M -Xmx3G` |
 | View and simulation distance | 6 |
-| RCON | `127.0.0.1:25575`, password in `server/.rcon-password` |
+| RCON | `100.64.0.9:25575`; host, port and password in `run/site.env` (untracked, see `run/site.env.example`) |
 | Idle kick | off (`player-idle-timeout=0`) |
 
 The `lithium` and `vanilla` variants of `run.sh` still run Fabric. Paper settings and the reason for each are in `../server/PAPER_CONFIG.md`.
@@ -51,5 +52,5 @@ The API never returns coordinates, blocks, entities or server state.
 
 Spectators do not appear in `lamo`'s screenshots.
 
-1. Join `127.0.0.1:25565` with Minecraft Release 1.21.11.
+1. Join `100.64.0.9:25565` with Minecraft Release 1.21.11, from a machine on the tailnet. The name must be on the whitelist.
 2. Over RCON, run `gamemode spectator <name>`, then `spectate lamo <name>`. Use `bench/rcon.py "<cmd>"`.

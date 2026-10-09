@@ -8,7 +8,7 @@ An agent plays Minecraft from what a normal player sees: the screenshot, an obje
 
 ## Machines
 
-- Minecraft and Java run only on the M4 (`mac-a`, 32 GB). Never on the M5 Mac.
+- Minecraft clients run only on the M4 (`mac-a`, 32 GB). The Paper server runs in the Linux VM `mac-b-vm` on the M5 (the owner's explicit exception). Nothing Minecraft runs on the M5's macOS itself.
 - The M5 is for model inference only (MLX Clef-Flash), and only when asked.
 - The server is moving into a Linux VM on the M5 (mac-b-vm). See [STACK.md](STACK.md) and `../RUNBOOK.md` for the current state.
 

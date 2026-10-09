@@ -1,17 +1,27 @@
 #!/usr/bin/env python3
-"""Minimal RCON client (Source RCON protocol). CLI: rcon.py <command...>"""
+"""Minimal RCON client (Source RCON protocol). CLI: rcon.py <command...>
+
+Host, port and password come from MC_SERVER_HOST, MC_RCON_PORT and MC_RCON_PASSWORD in run/site.env.
+With none set it talks to a local server (127.0.0.1:25575, password in server/.rcon-password).
+"""
 import socket, struct, sys
 from pathlib import Path
+
+import site_env
 
 PASSWORD_FILE = Path(__file__).resolve().parent.parent / "server" / ".rcon-password"
 AUTH, EXEC = 3, 2
 
 
 class Rcon:
-    def __init__(self, host="127.0.0.1", port=25575, password=None, timeout=30):
+    def __init__(self, host=None, port=None, password=None, timeout=30):
+        env = site_env.load()
+        host = host or env.get("MC_SERVER_HOST", "127.0.0.1")
+        port = port or int(env.get("MC_RCON_PORT", "25575"))
+        if password is None:
+            password = env.get("MC_RCON_PASSWORD") or PASSWORD_FILE.read_text().strip()
         self.sock = socket.create_connection((host, port), timeout=timeout)
         self._id = 0
-        password = password if password is not None else PASSWORD_FILE.read_text().strip()
         if self._request(AUTH, password)[0] == -1:
             raise PermissionError("RCON auth failed")
 

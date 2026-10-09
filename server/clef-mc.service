@@ -1,0 +1,17 @@
+[Unit]
+Description=Paper 1.21.11 for the clef-minecraft hidden client
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+# server/run.sh execs java, so the unit's main process is the JVM and SIGTERM saves and stops Paper.
+WorkingDirectory=%h/clef-server/server
+ExecStart=/bin/bash run.sh run paper
+# A clean stop (RCON `stop`, systemctl stop) stays stopped. A crash restarts.
+Restart=on-failure
+RestartSec=10
+SuccessExitStatus=143
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target

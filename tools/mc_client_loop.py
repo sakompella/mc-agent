@@ -22,6 +22,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "bench"))
+import site_env  # noqa: E402
+
 RUN = ROOT / "run"
 LOGS = RUN / "logs"
 INSTANCE = "sodium-min"
@@ -37,7 +40,7 @@ child: subprocess.Popen | None = None
 
 def server_up() -> bool:
     try:
-        socket.create_connection(("127.0.0.1", 25565), timeout=2).close()
+        socket.create_connection(site_env.server_address(), timeout=2).close()
         return True
     except OSError:
         return False

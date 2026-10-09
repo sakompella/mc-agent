@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Build the java command line for a client instance from the installed version JSONs.
 
-Usage: make_launch_cmd.py            -> writes launch_cmd.txt (template, <WORK_DIR> placeholder)
+Usage: make_launch_cmd.py            -> writes launch_cmd.txt (template, <WORK_DIR> and <SERVER> placeholders)
        make_launch_cmd.py INSTANCE   -> prints the command for client/INSTANCE (shell-quoted)
+
+The server to quick-play into is MC_SERVER_HOST:MC_SERVER_PORT from run/site.env (default 127.0.0.1:25565).
 """
 from __future__ import annotations
 
@@ -10,11 +12,13 @@ import json, shlex, sys
 from pathlib import Path
 
 CLIENT = Path(__file__).resolve().parent
+sys.path.insert(0, str(CLIENT.parent / "bench"))
+import site_env  # noqa: E402
+
 MAIN = CLIENT / "main"
 JAVA = Path.home() / "Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home/bin/java"
 VERSION = "fabric-1.21.11-0.19.5"
 OS, ARCH = "osx", "arm64"
-QUICK_PLAY = "127.0.0.1:25565"
 EXTRA_JVM = [
     "-Xms512M",
     "-Xmx5G",
@@ -67,7 +71,7 @@ def library_paths(libs: list[dict]) -> list[Path]:
     return paths
 
 
-def build(work_dir: str) -> list[str]:
+def build(work_dir: str, server: str | None = None) -> list[str]:
     child, parent = load(VERSION), load(child_parent := "1.21.11")
     features = {"is_quick_play_multiplayer": True, "has_custom_resolution": True}
     classpath = library_paths(parent["libraries"]) + library_paths(child["libraries"])
@@ -83,7 +87,7 @@ def build(work_dir: str) -> list[str]:
         "auth_uuid": "00000000-0000-0000-0000-000000000000", "auth_access_token": "0",
         "clientid": "", "auth_xuid": "", "version_type": "release",
         "resolution_width": "854", "resolution_height": "480",
-        "quickPlayMultiplayer": QUICK_PLAY, "path": str(log_cfg),
+        "quickPlayMultiplayer": server or "{}:{}".format(*site_env.server_address()), "path": str(log_cfg),
     }
     jvm = flatten(parent["arguments"]["jvm"] + child["arguments"]["jvm"], features)
     jvm.append(f"-Dlog4j.configurationFile={log_cfg}")
@@ -102,6 +106,6 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         print(shlex.join(build(str(CLIENT / sys.argv[1]))))
     else:
-        tpl = shlex.join(build("<WORK_DIR>")).replace("'<WORK_DIR>'", "<WORK_DIR>")
+        tpl = shlex.join(build("<WORK_DIR>", "<SERVER>")).replace("'<WORK_DIR>'", "<WORK_DIR>").replace("'<SERVER>'", "<SERVER>")
         (CLIENT / "launch_cmd.txt").write_text(tpl + "\n")
         print(tpl)

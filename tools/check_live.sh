@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end check: M4 stack healthy, Clef on the M5 drives the player, no java on the M5.
+# End-to-end check: client on the M4 and server in the VM healthy, Clef on the M5 drives the player, no java on the M5.
 # Usage: tools/check_live.sh [seconds]
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -15,7 +15,8 @@ fail=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
 
 status=$("$ROOT/tools/mc.sh" status)
-check "client and server running" '[[ $(grep -c "state = running" <<<"$status") -eq 2 ]]'
+check "client running (launchd)" '[[ $(grep -c "state = running" <<<"$status") -eq 1 ]]'
+check "server running (systemd in the VM)" 'grep -q "SubState=running" <<<"$status"'
 check "bridge healthy" 'grep -q "\"ok\":true" <<<"$status"'
 check "no guard breach" '! grep -q "GUARD BREACH" <<<"$status"'
 

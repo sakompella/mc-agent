@@ -15,7 +15,7 @@ import argparse, json, re, statistics, subprocess, sys, time
 from datetime import datetime
 from pathlib import Path
 
-from rcon import Rcon
+from rcon import PASSWORD_FILE, Rcon
 
 ROOT = Path(__file__).resolve().parent.parent
 SERVER = ROOT / "server"
@@ -36,14 +36,14 @@ def parse_tick_query(text):
     return {"avg": float(avg), "p50": float(p50), "p95": float(p95), "p99": float(p99), "ticks": int(n)}
 
 
-def cpu_seconds(pid):
-    out = subprocess.run(["ps", "-o", "time=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+def cpu_seconds(pid, prefix=()):
+    out = subprocess.run([*prefix, "ps", "-o", "time=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
     parts = [float(p) for p in out.replace("-", ":").split(":")]
     return sum(v * 60**i for i, v in enumerate(reversed(parts)))
 
 
-def rss_mb(pid):
-    out = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True).stdout
+def rss_mb(pid, prefix=()):
+    out = subprocess.run([*prefix, "ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True).stdout
     return int(out.strip()) / 1024
 
 
@@ -60,7 +60,7 @@ def connect(timeout=30):
     deadline = time.time() + timeout
     while True:
         try:
-            return Rcon()
+            return Rcon("127.0.0.1", 25575, PASSWORD_FILE.read_text().strip())  # the local server it just started
         except OSError:
             if time.time() > deadline:
                 raise
