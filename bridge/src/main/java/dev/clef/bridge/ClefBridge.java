@@ -10,6 +10,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.DeathScreen;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -129,11 +130,15 @@ public final class ClefBridge implements ClientModInitializer {
   };
  }
  static void down(String action, boolean value) {
-  if (!action.equals("close_screen")) ((KeyMappingAccessor)key(action)).clef$down(value);
+  if (!action.equals("close_screen") && !action.equals("respawn")) ((KeyMappingAccessor)key(action)).clef$down(value);
  }
  static void press(String action) {
   var mc = Minecraft.getInstance();
   if (action.equals("close_screen")) { if(mc.screen != null) mc.screen.onClose(); return; }
+  if (action.equals("respawn")) {
+   if (mc.screen instanceof DeathScreen && mc.player != null) { mc.player.respawn(); mc.setScreen(null); }
+   return;
+  }
   if (mc.screen != null || mc.player == null) return;
   KeyMapping k = key(action); down(action,true);
   var accessor = (KeyMappingAccessor) k; accessor.clef$clicks(accessor.clef$clicks()+1);

@@ -8,6 +8,7 @@ RUN=$ROOT/run
 DOMAIN=gui/$(id -u)
 AGENTS_DIR=$HOME/Library/LaunchAgents
 BRIDGE=http://127.0.0.1:8766
+PLAYER=$(cat "$ROOT/client/player_name.txt")
 RCON="python3 $ROOT/bench/rcon.py"
 # Open plains with a clear view (seed 424242), chosen from frames in logs/scene/grid2.jpg.
 SPAWN_XYZ="900 77 101"
@@ -78,11 +79,11 @@ cmd_up() {
   echo "up. bridge: $BRIDGE (token: $RUN/bridge-token)"
 }
 
-player_online() { $RCON "list" | grep -q ClefBot; }
+player_online() { $RCON "list" | grep -q "$PLAYER"; }
 
 place_player() {
-  echo "rcon: $($RCON "spawnpoint ClefBot $SPAWN_XYZ")"
-  echo "rcon: $($RCON "tp ClefBot $SPAWN_POSE")"
+  echo "rcon: $($RCON "spawnpoint $PLAYER $SPAWN_XYZ")"
+  echo "rcon: $($RCON "tp $PLAYER $SPAWN_POSE")"
 }
 
 cmd_down() {

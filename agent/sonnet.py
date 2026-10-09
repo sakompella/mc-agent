@@ -33,7 +33,7 @@ HELD_KEYS = {
     "back_off": ("back",),
 }
 TURNS = {"turn_left": -1, "turn_right": 1}
-NO_AMOUNT = ("stop", "close_menu", "done")
+NO_AMOUNT = ("stop", "close_menu", "respawn", "done")
 CONTROLS = (*HELD_KEYS, *TURNS, *NO_AMOUNT)
 
 SYSTEM = f"""You control a Minecraft player from first-person screenshots. You see one screenshot per step.
@@ -41,7 +41,7 @@ Pick the next control and reply with only a JSON object: {{"control": ..., "dura
 Controls: {", ".join(CONTROLS)}.
 - Moving controls ({", ".join((*HELD_KEYS,))}) need duration_ms, one of {PULSE_MS}. The player stands still while you think.
 - turn_left and turn_right need turn_deg, one of {TURN_DEG}.
-- stop, close_menu and done need nothing else. close_menu closes an open inventory or menu.
+- stop, close_menu, respawn and done need nothing else. close_menu closes an open inventory or menu. A \"You Died\" death screen needs respawn, because close_menu does not respawn.
 - Send done only when you have reached the objective.
 Stay out of lava and water and avoid dropping into pits."""
 
@@ -61,6 +61,8 @@ class Action:
             body["look"] = {"yaw_deg": TURNS[self.control] * self.amount}
         elif self.control == "close_menu":
             body["tap"] = ["close_screen"]
+        elif self.control == "respawn":
+            body["tap"] = ["respawn"]
         return body
 
     @property

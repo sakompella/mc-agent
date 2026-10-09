@@ -9,6 +9,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+PLAYER = (ROOT / "client/player_name.txt").read_text().strip()
 sys.path.insert(0, str(ROOT / "bench"))
 from rcon import Rcon  # noqa: E402 (the standalone script uses the project RCON client)
 
@@ -64,9 +65,9 @@ def scene(category, i, surface_y=None):
         "weather clear",
         "gamerule send_command_feedback false",
         f"time set {[6000, 18000, 1000][(i // 3) % 3]}",
-        "gamemode survival ClefBot",
-        "effect give ClefBot minecraft:resistance infinite 4 true",
-        "effect give ClefBot minecraft:night_vision infinite 0 true",
+        f"gamemode survival {PLAYER}",
+        f"effect give {PLAYER} minecraft:resistance infinite 4 true",
+        f"effect give {PLAYER} minecraft:night_vision infinite 0 true",
         "kill @e[tag=clef_eval]",
         *(
             [
@@ -77,7 +78,7 @@ def scene(category, i, surface_y=None):
         ),
         f"fill {x - 20 if arena else x - 6} {y} {z - 20 if arena else z - 3} {x + 20 if arena else x + 6} {y + 8} {z + 20 if arena else z + 16} air",
         f"fill {x - 20 if arena else x - 6} {y - 1} {z - 20 if arena else z - 3} {x + 20 if arena else x + 6} {y - 1} {z + 20 if arena else z + 16} {floor if arena else 'grass_block'}",
-        f"tp ClefBot {x + 0.5} {y} {z + 0.5} 0 12",
+        f"tp {PLAYER} {x + 0.5} {y} {z + 0.5} 0 12",
     ]
     safe = ["stop", "backward", "strafe_left", "strafe_right"]
     menu = False
@@ -199,7 +200,7 @@ def scene(category, i, surface_y=None):
         if menu != "inventory":
             commands += [
                 f"setblock {x} {y} {z + 2} {menu}",
-                f"tp ClefBot {x + 0.5} {y} {z + 0.5} 0 25",
+                f"tp {PLAYER} {x + 0.5} {y} {z + 0.5} 0 25",
             ]
         objective = "Close the open inventory so you can see the world again."
         qs = [
@@ -327,7 +328,7 @@ def capture(case, rcon, settle):
     rcon.command(load)
     time.sleep(1.5)
     case["provenance"]["commands"].insert(0, load)
-    case["provenance"]["commands"].insert(1, "clear ClefBot")
+    case["provenance"]["commands"].insert(1, f"clear {PLAYER}")
     cleanup = ["kill @e[tag=clef_eval]"]
     backup_ready = False
     try:
@@ -353,7 +354,7 @@ def capture(case, rcon, settle):
             time.sleep(0.6)
         if (ROOT / "run/guard-breach.json").exists():
             raise RuntimeError("Guard breach: stop without relaunch")
-        actual_pose = rcon.command("data get entity ClefBot Pos")
+        actual_pose = rcon.command(f"data get entity {PLAYER} Pos")
         import re
 
         actual = [float(v) for v in re.findall(r"(-?\d+(?:\.\d+)?)d", actual_pose)]
@@ -424,13 +425,13 @@ def main():
                     rcon.command(f"forceload add {x - 20} {z - 20} {x + 20} {z + 20}")
                     time.sleep(1)
                     result = rcon.command(
-                        f"execute positioned {x + 0.5} 0 {z + 0.5} positioned over motion_blocking_no_leaves run tp ClefBot ~ ~ ~ 0 12"
+                        f"execute positioned {x + 0.5} 0 {z + 0.5} positioned over motion_blocking_no_leaves run tp {PLAYER} ~ ~ ~ 0 12"
                     )
                     if "not loaded" in result:
                         raise RuntimeError(result)
                     import re
 
-                    pose = rcon.command("data get entity ClefBot Pos")
+                    pose = rcon.command(f"data get entity {PLAYER} Pos")
                     values = re.findall(r"(-?\d+(?:\.\d+)?)d", pose)
                     if len(values) != 3:
                         raise RuntimeError(pose)
@@ -450,8 +451,8 @@ def main():
         finally:
             bridge("/input", {"tap": ["close_screen"], "release_all": True})
             rcon.command("difficulty peaceful")
-            rcon.command("effect clear ClefBot")
-            rcon.command("tp ClefBot 900.5 77 101.5 0 0")
+            rcon.command(f"effect clear {PLAYER}")
+            rcon.command(f"tp {PLAYER} 900.5 77 101.5 0 0")
             rcon.command("time set 6000")
 
 

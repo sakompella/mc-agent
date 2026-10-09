@@ -77,7 +77,7 @@ def build(work_dir: str) -> list[str]:
         "natives_directory": str(MAIN / "bin" / VERSION),
         "launcher_name": "clef", "launcher_version": "0.1",
         "classpath": ":".join(map(str, classpath)),
-        "auth_player_name": "ClefBot", "version_name": VERSION,
+        "auth_player_name": (CLIENT / "player_name.txt").read_text().strip(), "version_name": VERSION,
         "game_directory": work_dir, "assets_root": str(MAIN / "assets"),
         "assets_index_name": parent["assetIndex"]["id"],
         "auth_uuid": "00000000-0000-0000-0000-000000000000", "auth_access_token": "0",

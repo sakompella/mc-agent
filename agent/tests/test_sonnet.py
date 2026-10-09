@@ -17,6 +17,9 @@ class ParseAction(unittest.TestCase):
                      '{"control":"forward","duration_ms":"500"}', '{"reason":"x"}']:
             self.assertEqual(parse_action(text).control, "stop", text)
 
+    def test_respawn_taps_respawn(self):
+        self.assertEqual(parse_action('{"control":"respawn","reason":"dead"}').request()["tap"], ["respawn"])
+
     def test_pulse_bounds(self):
         for control in sonnet.HELD_KEYS:
             for ms in sonnet.PULSE_MS:
@@ -37,7 +40,7 @@ class BuildRequest(unittest.TestCase):
         self.assertNotIn("reason2", text)
         self.assertIn("reason7", text)
         blob = json.dumps({k: v for k, v in request.items() if k != "messages"}) + text
-        for private in ["RCON", "rcon", "coordinate", "ClefBot", "900.5", "lava pool", "906"]:
+        for private in ["RCON", "rcon", "coordinate", "lamo", "900.5", "lava pool", "906"]:
             self.assertNotIn(private, blob)
         self.assertEqual(request["output_config"], {"effort": "medium"})
 

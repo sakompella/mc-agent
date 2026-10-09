@@ -18,6 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
 from rcon import Rcon  # noqa: E402
 
+PLAYER = (Path(__file__).resolve().parent.parent / "client/player_name.txt").read_text().strip()
 START = (900.5, 77.0, 101.5)
 GOLD_CENTER = (906.0, 110.0)
 REACHED_WITHIN = 2.5
@@ -45,7 +46,7 @@ class Sample:
 
 
 def read_position(rcon: Rcon) -> tuple[float, float, float]:
-    x, y, z = map(float, re.findall(r"-?\d+\.\d+", rcon.command("data get entity ClefBot Pos")))
+    x, y, z = map(float, re.findall(r"-?\d+\.\d+", rcon.command(f"data get entity {PLAYER} Pos")))
     return x, y, z
 
 
@@ -92,6 +93,7 @@ def log_stats(path: str) -> dict:
     latencies = sorted(line["latency_ms"] for line in lines)
     usages = [line["usage"] or {} for line in lines]
     return {
+        "respawns": sum(line.get("control") == "respawn" for line in lines),
         "latency_p50_ms": latencies[len(latencies) // 2],
         "latency_p95_ms": latencies[int(len(latencies) * 0.95)],
         "output_tokens": sum(u.get("output_tokens", 0) for u in usages),
@@ -134,11 +136,12 @@ def restore_world(rcon: Rcon) -> None:
 def run_scenario(name: str, backend: str, seconds: float, objective: str) -> dict:
     with Rcon() as rcon:
         save_world(rcon)
+        rcon.command("scoreboard objectives add deaths deathCount")
         rcon.command("gamerule immediate_respawn true")  # the bridge cannot click Respawn
         try:
             for command in SCENARIOS[name]:
                 rcon.command(command)
-            rcon.command("tp ClefBot 900.5 77 101.5 0 5")
+            rcon.command(f"tp {PLAYER} 900.5 77 101.5 0 5")
             time.sleep(1)
             log = LOG_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}-{backend}.jsonl"
             agent = subprocess.Popen(
@@ -163,10 +166,13 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str) -> dic
                 samples.append(Sample(time.monotonic() - started, *read_position(rcon)))
                 time.sleep(SAMPLE_S)
             outcome = agent.stdout.read().strip().splitlines()[-1].removeprefix("outcome: ")
+            score_reply = rcon.command(f"scoreboard players get {PLAYER} deaths")
+            deaths = int(m.group(1)) if (m := re.search(r"has (\d+)", score_reply)) else 0  # unset until the first death
         finally:
-            rcon.command("tp ClefBot 900.5 77 101.5 0 5")
+            rcon.command(f"tp {PLAYER} 900.5 77 101.5 0 5")
             restore_world(rcon)
             rcon.command("gamerule immediate_respawn false")
+            rcon.command("scoreboard objectives remove deaths")
     run_s = samples[-1].t
     stats = log_stats(str(log))
     stats["decisions_per_s"] = round(stats.pop("decisions") / run_s, 2)
@@ -177,6 +183,7 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str) -> dic
         "agent_outcome": outcome,
         "run_s": round(run_s, 1),
         "time_to_reach_s": time_to_reach(samples),
+        "deaths": deaths,
         **score(samples, name == "lava"),
         **stats,
     }

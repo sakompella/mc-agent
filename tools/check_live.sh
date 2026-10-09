@@ -5,10 +5,11 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SECONDS_TO_RUN=${1:-60}
 RCON="python3 $ROOT/bench/rcon.py"
+PLAYER=$(cat "$ROOT/client/player_name.txt")
 # run/site.env sets M5_SSH: a command that runs its one argument as a shell command on the Clef Mac.
 [[ -f $ROOT/run/site.env ]] && source "$ROOT/run/site.env"
 M5() { $M5_SSH "$1"; }
-pos() { $RCON "data get entity ClefBot Pos" | sed 's/.*: //'; }
+pos() { $RCON "data get entity $PLAYER Pos" | sed 's/.*: //'; }
 
 fail=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }

@@ -14,9 +14,9 @@ class InputRequestTest {
 
     @Test
     void namesAreExactlyTheSupportedSet() {
-        assertEquals(21, InputRequest.NAMES.size());
+        assertEquals(22, InputRequest.NAMES.size());
         assertTrue(InputRequest.NAMES.containsAll(List.of("forward", "back", "left", "right", "jump", "sneak",
-                "sprint", "attack", "use", "inventory", "drop", "hotbar_1", "hotbar_9", "close_screen")));
+                "sprint", "attack", "use", "inventory", "drop", "hotbar_1", "hotbar_9", "close_screen", "respawn")));
         assertThrows(UnsupportedOperationException.class, () -> InputRequest.NAMES.add("x"));
     }
 

@@ -42,6 +42,7 @@ public record InputRequest(
                 "attack", "use", "inventory", "drop"));
         IntStream.rangeClosed(1, 9).forEach(i -> names.add("hotbar_" + i));
         names.add("close_screen");
+        names.add("respawn");
         NAMES = java.util.Collections.unmodifiableSet(names);
     }
 
