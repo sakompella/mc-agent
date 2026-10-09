@@ -64,13 +64,18 @@ def haiku_request(case: dict, frame: Frame) -> dict:
     return haiku.letter_request(system, frame, text)
 
 
-def sonnet_request(case: dict, frame: Frame) -> dict:
-    system, text = live_request(case, frame)
-    return {
-        "model": "claude-sonnet-5-5", "max_tokens": 1024, "system": system,
-        "thinking": {"type": "adaptive"}, "output_config": {"effort": "medium"},
-        "messages": [{"role": "user", "content": [image_block(frame.png), {"type": "text", "text": text}]}],
-    }
+def sonnet_request(thinking: str, effort: str):
+    """`between_tools` is Sonnet 5.5's lowest thinking setting; `disabled` returns 400."""
+
+    def build(case: dict, frame: Frame) -> dict:
+        system, text = live_request(case, frame)
+        return {
+            "model": "claude-sonnet-5-5", "max_tokens": 1024, "system": system,
+            "thinking": {"type": thinking}, "output_config": {"effort": effort},
+            "messages": [{"role": "user", "content": [image_block(frame.png), {"type": "text", "text": text}]}],
+        }
+
+    return build
 
 
 def luna_request(effort: str):
@@ -85,7 +90,10 @@ MODELS = {
     "haiku_disabled": Model("haiku_disabled", haiku_request, lambda: Endpoint(api_key())),
     "luna_none": Model("luna_none", luna_request("none"), lambda: luna.ResponsesEndpoint(luna.responses_key())),
     "luna_low": Model("luna_low", luna_request("low"), lambda: luna.ResponsesEndpoint(luna.responses_key())),
-    "sonnet_medium": Model("sonnet_medium", sonnet_request, lambda: Endpoint(api_key())),
+    "sonnet_medium": Model("sonnet_medium", sonnet_request("adaptive", "medium"), lambda: Endpoint(api_key())),
+    "sonnet_low": Model("sonnet_low", sonnet_request("adaptive", "low"), lambda: Endpoint(api_key())),
+    "sonnet_bt_low": Model("sonnet_bt_low", sonnet_request("between_tools", "low"), lambda: Endpoint(api_key())),
+    "sonnet_bt_medium": Model("sonnet_bt_medium", sonnet_request("between_tools", "medium"), lambda: Endpoint(api_key())),
 }
 
 
