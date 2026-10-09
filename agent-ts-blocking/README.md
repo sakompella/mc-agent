@@ -1,125 +1,149 @@
-# agent-ts
+# agent-ts-blocking
 
-The screenshot agent loop in TypeScript on Bun, built on `@earendil-works/pi-durable` and `@earendil-works/pi-ai`. It does what `../agent/sonnet.py` does, with the model driving the loop through tools, and every episode stored durably so a killed process resumes.
+The blocking TypeScript harness on `@earendil-works/pi-durable` and `@earendil-works/pi-ai`. It asks Sonnet 5.5 the way v0.1 does (`agent/sonnet.py`), and keeps what the TypeScript loop was good at: every episode is a durable conversation that survives `kill -9` and resumes without repeating a press.
 
-Both packages are experimental (1.1.x). Pin the lockfile.
+Python is the spec. Each step sends the model exactly what `sonnet.py` sends for the same prompt files:
+
+- One user message. The newest frame first, then the step text (the objective every step and the last 5 `control - reason` lines).
+- The system text from `agent/prompts/system.md`, the step text from `agent/prompts/step.md`. Both are read at run time, so one edit changes every harness. No prompt text is copied into this directory.
+- A JSON reply, no tools, no streaming, no earlier assistant turns, no thinking blocks.
+- `claude-sonnet-5-5`, `thinking: adaptive`, `output_config.effort: medium`, `max_tokens` 1024. The call limit is 8 s, with no retry. A failed call becomes `stop`.
+- Exactly one action per step. The loop is one model call, then the pulse, then the next frame.
+
+Both packages are experimental (1.1.x). Pin the lockfile. `node_modules` is a link to `../agent-ts/node_modules`.
 
 ## Run
 
 ```sh
 tools/mc.sh up                                  # from the repo root
-cd agent-ts && bun install
-bun run src/main.ts "walk to the gold block" --seconds 90
-bun run src/main.ts --resume latest             # after a crash or ctrl-c
-bun run check && bun test                       # types and tests, no game needed
+bun run agent-ts-blocking/src/main.ts "walk to the gold block" --seconds 90
+bun run agent-ts-blocking/src/main.ts --resume latest   # after a crash or ctrl-c
+cd agent-ts-blocking && bun run check && bun test        # types and tests, no game needed
 ```
 
-Flags: `--seconds` (default 60), `--model sonnet|haiku` (default sonnet), `--log FILE`, `--store FILE`, `--max-steps` (default 200), `--resume <store|latest>`. The last stdout line is `outcome: reached|time|steps|stopped`. Progress goes to stderr.
-
-Score it with the Python evaluator:
+Flags: `--seconds` (default 60), `--log FILE`, `--store FILE`, `--max-steps` (default 200), `--prompt NAME` (default `v01`; variants that need `{notes}` are not ported), `--resume <store|latest>`, `--endpoint-url`, `--bridge-url` (for fake servers). The last stdout line is `outcome: reached|time|steps|stopped`. Score it with the Python evaluator:
 
 ```sh
-uv run --with httpx --with python-dotenv python -m agent.live_eval gold --seconds 90 \
-  --backend ts-sonnet --agent-cmd "bun run agent-ts/src/main.ts"
+uv run --with httpx --with python-dotenv python -m agent.live_eval lava --seconds 90 \
+  --backend ts-blocking-v01 --agent-cmd "bun run agent-ts-blocking/src/main.ts"
 ```
 
-The key comes from `$MODEL_API_KEY` or `~/.prime/agent/models.json` (`providers.claude.apiKey`). It is held in a closure and never logged. The bridge token comes from `../run/bridge-token`.
+The key comes from `$MODEL_API_KEY` or `~/.prime/agent/models.json`. It is held in a closure and never logged. Stores go to `../logs/agent-ts-blocking/`.
 
 ## Design
 
-One episode is one durable conversation in one SQLite file, `../logs/agent-ts/<time>.sqlite`.
+pi-durable keeps a transcript of tool calls: one durable `act` call per step, memoised before anything is sent. The model never sees that transcript. `src/model.ts` is a `ProviderStreams` implementation that sits between the two:
 
 ```
-user input: objective + first frame (image)
-  assistant: act(control, duration_ms | turn_deg, reason)
-  tool result: "Executed forward 500. Next frame:" + frame (image)
-  assistant: act(...)            ... repeat
-  assistant: done(reason)        -> tool result asks to terminate, the run ends
+transcript (objective, frames, act calls and results)
+   -> episodeView: objective, newest frame, last 5 steps that ran     (src/view.ts)
+   -> buildRequest: the v0.1 body from the prompt files               (src/model.ts, src/prompt.ts)
+   -> POST /v1/messages, non-streaming, JSON reply
+   -> parseReply: the parse_action rules of sonnet.py                 (src/controls.ts)
+   -> one `act` or `done` tool call back into the transcript
 ```
 
 | File | Owns |
 | --- | --- |
-| `src/controls.ts` | The fixed control set and bounds, the typebox schema of `act`, `parseAct` (parse, don't validate), and the bridge request. Ported from `sonnet.py`. |
-| `src/bridge.ts` | `GET /frame` (PNG, `X-Frame-Id`, `X-Age-Ms`), `POST /input`, frame age and staleness, `nextFrame`. |
-| `src/model.ts` | The model as a config value (`ModelSpec`), the endpoint via `createProvider` and the `anthropic-messages` API. |
-| `src/episode.ts` | `EpisodeDoc`: the episode state kept next to the transcript. |
-| `src/tools.ts` | The `act` and `done` tools, the system prompt, and the `GenerationTask` hooks. |
-| `src/context.ts` | `keepRecentFrames`. |
-| `src/log.ts` | Turns the transcript into the Python JSONL lines. |
-| `src/run.ts` | Opens the harness, submits the episode, waits, writes the log. |
+| `src/prompt.ts` | Reads the prompt files like `load_prompt`, fills `{objective}` and `{recent}` in one pass. |
+| `src/view.ts` | What one request shows, read off the transcript. A resumed episode shows the same as a live one. Dropped and failed steps are not in the memory, as in Python. |
+| `src/model.ts` | The request body, the endpoint call with the 8 s limit, and the adapter. A failed call becomes a `stop` step that carries the error. |
+| `src/controls.ts` | The control set, `parseReply` (Python's `parse_action`), `parseAct`, the bridge request. |
+| `src/tools.ts` | The `act` and `done` tools: stale check, memo, pulse, settle, next frame. |
+| `src/run.ts`, `src/episode.ts` | Opens the harness, one durable episode, deadline, step cap. |
+| `src/bridge.ts`, `src/log.ts`, `src/main.ts` | Bridge client, Python-shaped JSONL, CLI. |
 
-### Controls
+The step log has the Python keys. `usage` has the API's names, including `output_tokens_details.thinking_tokens`, so thinking per call can be compared with Python's log. The old TS log dropped it.
 
-`act` takes one of `forward, jump_forward, strafe_left, strafe_right, back_off` with `duration_ms` in 250, 500 or 1000 (sent as a pulse with `hold_ms`), `turn_left` or `turn_right` with `turn_deg` in 15, 45 or 90, or `stop`, `close_menu`, `respawn`. `done` ends the episode as reached. Typebox rejects values outside the sets before the tool runs. A valid control with a missing amount becomes `stop` and the model is told, as in Python.
+Durability is unchanged: `act` is `replay: "safe"`, and the decision is memoised before the pulse, so a rerun after a crash finds the memo and sends nothing twice. The model request is rebuilt from the stored transcript. Held keys expire by themselves (`hold_ms`).
 
-### The model
+## Payload parity (acceptance 1)
 
-`ModelSpec` is `{ id, thinking, maxTokens }`. `MODEL_SPECS` has `sonnet` (`claude-sonnet-5-5`, adaptive thinking, medium effort) and `haiku` (`claude-haiku-5-5`, thinking `disabled`). Thinking kinds are `adaptive`, `between_tools` and `disabled`. Sonnet 5.5 rejects `disabled`, so its lowest setting is `between_tools`. Haiku 5.5 rejects `between_tools`. pi-ai cannot build `between_tools`, so `model.ts` wraps the API and rewrites the thinking fields in `onPayload`. Omitting the fields is not "off": Haiku then thinks by default. Tool choice stays `auto`, because Sonnet 5.5 rejects forced tool choice.
+`scripts/capture_payloads.py` runs the unmodified `agent/sonnet.py` and this harness against one fake endpoint (port 17318) and one fake bridge (17766). Both get the same five real frames in the same order and the same scripted replies (turns, pulses, a bare `stop`, `done`). No game, no real model, a fake key.
 
-### Keeping the context small
+```
+calls: python 8, ts 8
+request 1..8: identical body
+bridge inputs: identical
+headers: identical on x-api-key, authorization, anthropic-version, content-type
+paths: /v1/messages
+```
 
-The `beforeRequest` hook of `GenerationTask` replaces every image but the newest two with `[earlier frame omitted]` for that one request. The stored transcript keeps every frame. This is pi-durable's own hook, not a second transcript. What stays is text: one short assistant call and one `Executed ...` line per step, which is the model's memory of its own actions. The system prompt tells the model so.
+The bodies are equal key by key, with the image bytes included, because both agents see the same frame ids. Request 7 has the full five-line memory and the same Content-Length (188652 bytes) on both sides. Only the transport differs: `User-Agent` (`python-httpx` against `Bun`), `Accept-Encoding` and header order. The captured bodies are in `/tmp/blocking_payloads/` when the script runs.
 
-### Frames, staleness and latency
+`bun test` also checks parity without a server: `test/parity.test.ts` compares `buildRequest` and `parseReply` with what Python builds and parses (`test/fixtures/python-golden.json`, written by `scripts/gen_python_golden.py` from the live Python code and the prompt files). Rerun that script when the prompt changes.
 
-The episode document stores the newest frame the model saw (id, age at fetch, wall-clock fetch time). When `act` starts, the frame age is its age at fetch plus the time since. If that is over 8 s, the decision is not sent. The model gets "Not executed" and a fresh frame, and the log line has `dropped_stale: true`. `latency_ms` is the time from the frame fetch to the start of the next `act` call, so it includes the model call and durable's own commits. After a pulse the tool waits the pulse plus 150 ms, then polls for a frame with a new id.
+## Offline behavior parity (acceptance 2)
 
-### Deadline
+`scripts/replay_step0.py` sends one recorded lava-start frame (`test/fixtures/lava-start.png`, the first frame of a real lava run) 20 times through Python's request path and 20 times through this harness, at the same time. Real model, real endpoint, no game.
 
-The deadline is stored in the episode document as wall-clock time. After it, or after `--max-steps`, `act` sends nothing, marks the outcome and terminates the run. A timer aborts a model call still running 4 s after the deadline. Time spent crashed counts against the deadline.
+| Path | Step 0 control | `turn_left` 15 / 45 | Thinking tokens per call (mean / median / zero calls) | Reason chars (median) | Errors |
+| --- | --- | --- | --- | --- | --- |
+| Python | `turn_left` x20 | 16 / 4 | 117 / 0 / 11 | 94 | 0 |
+| This harness | `turn_left` x20 | 15 / 5 | 108 / 54 / 10 | 88 | 0 |
 
-## What pi-durable gives us
+The opening split is the same (Fisher exact p = 1.0). The old blocking harness opened with 45 degrees in 9 of 10 live runs. Thinking is the same order of magnitude: about half the calls think nothing, the rest think a few hundred tokens.
 
-- **Storage and resume.** `openNodeSqliteStorage` works on Bun. `Harness.open` plus `root()` returns the same conversation after a restart, `submit({ requestId })` finds the same submission, and `harness.resume()` continues the unfinished run. The model request is made again from the stored transcript.
-- **Tool tasks with intent.** Every `act` call is a durable task. We declare it `replay: "safe"` and make it idempotent ourselves: the decision is written with `api.memo` before anything is sent. A rerun finds the memo and does not send the pulse again. The first run may or may not have sent it, and a held key expires by itself. At-most-once beats a repeated move.
-- **Documents.** `EpisodeDoc` is committed with the entries, so the deadline, step count and last frame survive a crash. `root({ init })` writes it in the commit that creates the conversation.
-- **Hooks.** `beforeRequest` for the frame window. `onYield` nudges a plain-text reply back to a tool call while the episode is open.
-- **`control: { terminate: true }`.** `done` and the deadline end the run without another model call.
-- **Retries and timeouts.** Failed model calls retry with backoff, and the stale check turns a long outage into one dropped decision.
-- **Usage.** Token counts are on each assistant entry. `log.ts` reads them.
+## Live results
 
-Not used: compaction (a 200-step episode is a few tens of thousands of text tokens against a 1M window), subagents, child tasks.
+90 s runs, scored by `agent/live_eval.py` (RCON positions, the arena lock queued every run). 10 lava and 5 gold runs per variant, interleaved in alternating order, the Python control (`python -m agent`, v0.1 code and prompt files) against this harness. Table source: `logs/agent/blocking_port_20261009.jsonl` (`scripts/live_compare.py summary`), run 2026-10-09. All 30 rows have a result and no run failed.
 
-## Log
+| | Python control | This harness | Old blocking TS (earlier compare) |
+| --- | --- | --- | --- |
+| Lava runs with an entry | 1 of 10 (95% Wilson 2-40%) | 4 of 10 (17-69%) | 8 of 10 |
+| Lava entries / deaths | 2 / 2 | 11 / 11 | 26 / 26 |
+| Lava reached the gold | 9 of 10 | 7 of 10 | 6 of 10 |
+| Lava time to reach, median | 26.5 s | 30.2 s | 23.4 s |
+| Lava false `done` | 1 | 2 | 3 |
+| Gold reached | 5 of 5 | 5 of 5 | 5 of 5 |
+| Gold time to reach, median | 12.0 s | 12.7 s | 10.5 s |
+| Gold deaths | 0 | 0 | 0 |
+| Decisions per minute (lava / gold) | 16.6 / 17.9 | 17.2 / 19.6 | 24.4 / 25.6 |
+| Latency p50 / p95, lava calls | 2.9 / 5.5 s | 2.8 / 6.1 s | 1.9 / 2.7 s |
+| Thinking tokens per call (lava / gold) | 153 / 128 | 155 / 108 | 46 (from the store; its step log dropped it) |
+| Timeouts / call errors | 1 / 0 | 0 / 0 | 0 / 0 |
 
-`../logs/agent-ts/` holds the stores. The JSONL log (`--log`, default `../logs/agent/<time>-ts.jsonl`) has the keys of the Python logs: `t, frame_id, frame_age_ms, dropped_stale, timeout, control, amount, reason, latency_ms, usage, error`, so `live_eval.py` scores it. Usage uses Anthropic's names. The log is written from the transcript when the run ends, so a resumed run gets one line per step and a SIGKILLed run is not lost: resume it. A model call that fails is a line with `error`, and a call the schema rejected is a line with `control: "invalid"`.
+What the model chose, pooled over a variant's runs (lava / gold):
 
-## Live results (2026-10-09)
+| | Python control | This harness | Old blocking TS |
+| --- | --- | --- | --- |
+| Share of forward pulses that are 1000 ms | 29% / 42% | 18% / 28% | 58% / 71% |
+| Share of turns that are 15 degrees | 62% / 50% | 82% / 71% | 43% / 83% |
+| Median reason length | 98 / 82 chars | 96 / 84 chars | 15 / 14 chars |
+| First control, lava | `turn_left` 15 x8, 45 x2 | `turn_left` 15 x7, 45 x2, `back_off` 250 x1 | `turn_left` 45 x9, 15 x1 |
 
-90 s limit, medium effort, Sonnet 5.5, scored by `agent/live_eval.py` (RCON positions). Every TS run reported `done`; the `Reached` column is the evaluator's own check (within 2.5 blocks). The Python rows marked "now" ran minutes after the TS runs, in the same arena. The other Python rows are from `../docs/LIVE_TESTS.md`.
+The entries with their step (from the `.positions.jsonl` sidecar, matched to the step log by wall clock). The step is the last one that began before the first entry.
 
-| Run | Reached | Time to reach | Lava entries | Deaths | Decisions / min | Latency p50 / p95 |
-| --- | --- | --- | --- | --- | --- | --- |
-| TS gold #1 | yes | 15.6 s | n/a | 0 | 24.6 | 1.8 / 2.4 s |
-| TS gold #2 | yes | 19.7 s | n/a | 0 | 24.6 | 1.8 / 3.9 s |
-| TS lava #1 | yes | 29.9 s | 2 | 2 | 23.4 | 1.9 / 2.8 s |
-| TS lava #2 | yes | 17.9 s | 1 | 1 | 21.6 | 1.9 / 2.6 s |
-| TS lava #3 | no, false `done` at 2.6 | none | 1 | 1 | 22.8 | 2.0 / 3.8 s |
-| TS lava #4 | yes | 14.5 s | 0 | 0 | 25.8 | 1.8 / 2.7 s |
-| TS lava #5 | yes | 40.5 s | 2 | 2 | 24.0 | 1.8 / 3.0 s |
-| TS lava #6 | no, false `done` at 2.8 | none | 3 | 3 | 22.8 | 2.1 / 2.9 s |
-| Python gold #1, #2 (docs) | yes, yes | 12.6, 11.9 s | n/a | 0, 0 | 18, 19 | 2.0 / 3.4 and 2.2 / 7.4 s |
-| Python lava #1, #2 (docs) | yes, yes | 43.4, 16.1 s | 0, 0 | 0, 0 | 16, 19 | 3.3 / 5.6 and 1.9 / 5.2 s |
-| Python lava, 4 runs now | 3 of 4 | 22.0, 30.4, 18.0 s | 0, 0, 6, 0 | 0, 0, 6, 0 | 15.0 to 16.8 | 3.0 to 3.5 / 4.0 to 7.2 s |
+| Run | Entries | First entry after | Preceding step |
+| --- | --- | --- | --- |
+| python lava 7 | 2 | 29.4 s | #7 `forward 500` |
+| blocking lava 0 | 2 | 12.2 s | #3 `forward 500` |
+| blocking lava 1 | 6 | 24.6 s | #8 `forward 250` |
+| blocking lava 2 | 1 | 16.9 s | #5 `forward 500` |
+| blocking lava 5 | 2 | 16.3 s | #4 `forward 1000` |
 
-Read this carefully.
+How to read it:
 
-- **Speed.** The TS loop decides about 50% more often (22 to 26 against 15 to 19 a minute) and p50 latency is 1.8 to 2.1 s against 3.0 to 3.5 s in the paired Python runs. The cause is not isolated. Candidates are that prompt caching works through pi-ai and that Python sends a longer text prompt.
-- **Gold.** Both reach it. TS took 15.6 and 19.7 s against 12.6 and 11.9 s in the docs. Two runs each cannot rank them.
-- **Lava is worse in TS.** It entered lava in 5 of 6 runs (9 entries) against 1 of 4 Python runs now and 0 of 2 in the docs. Two TS runs sent `done` at 2.6 and 2.8 blocks, which the docs saw only in the reverted prompt experiment. Python is noisy too (6 deaths in one run), so six runs do not prove a cause. Untested ideas: the model sees two frames instead of one, it gets less text memory than Python's "last 5 steps with reasons", or the faster loop leaves less time between pulses.
-- `stale_drops`, `timeouts`, `errors` were 0 in every run. Frame age at decision was 70 to 120 ms.
-- Token counts are not comparable. Python's log shows almost no input tokens, so its usage fields probably omit cached input.
+- The behavior moved to Python's. Thinking per call is 155 against 153, reasons are as long, the opening is a 15 degree turn in 7 of 10 runs (the old harness opened with 45 degrees in 9 of 10), long pulses fell from 58% to 18%, and speed and latency are the same.
+- Lava entries did not fully follow. This harness entered lava in 4 of 10 runs, the control in 1 of 10 (Fisher exact p = 0.30), and an earlier v0.1 batch had 2 of 10. The intervals overlap, so 10 runs cannot separate them. The old harness (8 of 10) differs from this one at p = 0.17, so it is not separated from it either.
+- None of the entries came from the old opening. They came after three to eight steps, after a `forward` of 250 to 1000 ms. Most of the gap is one run (lava 1, 6 deaths, never reached).
+- Two false `done` calls at 2.8 and 3.4 blocks from the gold, against one at 4.6 for the control.
+- The arena is one layout. Treat the lava numbers as a direction, not a rate.
 
 ## Tests
 
-`bun test` (35 tests, no game or network):
+`bun test` (no game, no real network; fake endpoint on a free local port):
 
 - `controls.test.ts`: parsing, bounds, request bodies, the typebox schema. Property tests.
-- `frames.test.ts`: frame age and staleness, `nextFrame`, the bridge client against a local HTTP server, `keepRecentFrames`.
-- `loop.test.ts`: the whole loop with a faux pi-ai model and a fake game: stale drop, invalid actions, send failure, deadline, step cap, nudge, at most two images per request, one log line per step with the Python keys.
-- `resume.test.ts`: spawns a real process on SQLite, SIGKILLs it after the third pulse, reruns it, and checks that the episode finishes with every pulse sent exactly once. Setting `firstRun = true` in `tools.ts` makes it fail.
+- `parity.test.ts`: the request body and the reply parsing against Python's, from the golden file.
+- `adapter.test.ts`: whole episodes against a fake endpoint. One message, one frame, no tools, no stream and no earlier turns on every step. The objective in every request. The memory is the last five steps. A bad reply is `stop`. A failed call and a timeout are `stop` with the error and stay out of the memory. The log has the Python keys and the thinking tokens.
+- `view.test.ts`: property test of the memory and frame read off a transcript.
+- `frames.test.ts`: frame age and staleness, `nextFrame`, the bridge client.
+- `loop.test.ts`: the durable loop with a scripted model: stale drop, invalid actions, send failure, deadline, step cap.
+- `resume.test.ts`: spawns a real process on SQLite against a fake endpoint, SIGKILLs it after the third pulse, reruns it, and checks that the episode finishes with every pulse sent exactly once. Setting `firstRun = true` in `tools.ts` makes it fail.
 
 ## Known limits
 
-- Two `act` calls in one model turn would run one after the other, the second on a frame the model has not seen. The prompt says one call per turn.
-- Image tool results are stored in SQLite as base64 (about 0.5 MB a step).
+- One arena and two scenarios, like v0.1.
+- The transcript in SQLite holds every frame as base64 (about 0.5 MB a step), although the model sees one.
+- Prompt variants that ask for `notes` are not ported.
