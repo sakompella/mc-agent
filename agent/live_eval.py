@@ -22,6 +22,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
 from rcon import Rcon  # noqa: E402
 
+from agent import server_telemetry  # noqa: E402
+
 PLAYER = (Path(__file__).resolve().parent.parent / "client/player_name.txt").read_text().strip()
 START = (900.5, 77.0, 101.5)
 GOLD_CENTER = (906.0, 110.0)
@@ -40,7 +42,8 @@ LAVA_POOL = (898, 103, 902, 107)  # x0 z0 x1 z1, one block deep, top level with 
 FLOOR = ["fill 880 76 90 920 76 140 stone", "fill 880 77 90 920 84 140 air"]
 GOLD = ["fill 905 77 109 906 77 110 gold_block"]
 LAVA = ["fill 898 76 103 902 76 107 lava"]
-SCENARIOS = {"gold": FLOOR + GOLD, "lava": FLOOR + GOLD + LAVA}
+SCENARIOS = {"gold": FLOOR + GOLD, "lava": FLOOR + GOLD + LAVA, "search": FLOOR + GOLD}
+START_YAW = {"search": 90}  # facing west (-x), so the gold to the south-east is behind the player and out of view
 
 
 @dataclass(frozen=True)
@@ -179,7 +182,37 @@ def arena_lock(path: Path = ARENA_LOCK) -> Iterator[None]:
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 
+def stop_server_run(rcon) -> dict | None:
+    try:
+        return server_telemetry.stop_run(rcon)
+    except server_telemetry.Unavailable as unavailable:
+        print(f"server telemetry stop failed: {unavailable}", file=sys.stderr)
+        return None
+
+
+def score_on_server(log: Path, server_run, stop_reply: dict | None, unavailable: str | None, started_wall: float, rcon_result: dict) -> dict:
+    """Pulls the run's server events next to the step log (as <log>.server.jsonl) and scores them. The RCON sampler's numbers stay as the cross-check."""
+    if server_run is None:
+        return {"server": {"status": f"off: {unavailable}"}, "disagreements": []}
+    if stop_reply is None:
+        return {"server": {"status": "run was not closed, events not fetched"}, "disagreements": []}
+    try:
+        text = server_telemetry.fetch_events(server_run.run_id)
+    except (server_telemetry.Unavailable, subprocess.SubprocessError) as error:
+        return {"server": {"status": f"fetch failed: {error}"}, "disagreements": []}
+    log.with_suffix(".server.jsonl").write_text(text)
+    server = server_telemetry.summarize(server_telemetry.parse_events(text), PLAYER, server_run.clock, started_wall, GOLD_CENTER, REACHED_WITHIN)
+    steps = [json.loads(line) for line in log.read_text().splitlines()]
+    server["lava_entry_steps"] = [server_telemetry.step_before(wall, steps) for wall in server["lava_entry_wall"]]
+    server["dropped"] = stop_reply["dropped"]
+    server["capture"] = stop_reply["capture"]
+    return {"server": {"status": "ok", **server}, "disagreements": server_telemetry.disagreements(rcon_result, server)}
+
+
 def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_args: list[str] = (), agent_cmd: list[str] = ()) -> dict:
+    server_run = None
+    server_stop = None
+    server_unavailable = None
     with arena_lock(), Rcon() as rcon:
         save_world(rcon)
         rcon.command("scoreboard objectives add deaths deathCount")
@@ -187,9 +220,14 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_
         try:
             for command in SCENARIOS[name]:
                 rcon.command(command)
-            rcon.command(f"tp {PLAYER} 900.5 77 101.5 0 5")
+            rcon.command(f"tp {PLAYER} 900.5 77 101.5 {START_YAW.get(name, 0)} 5")
             time.sleep(1)
             log = LOG_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}-{backend}.jsonl"
+            try:
+                server_run = server_telemetry.start_run(rcon, server_telemetry.run_id_for(log))
+            except server_telemetry.Unavailable as unavailable:
+                print(f"server telemetry off: {unavailable}", file=sys.stderr)
+                server_unavailable = str(unavailable)
             # An external agent gets "<objective> --seconds N --log FILE" and prints "outcome: ..." last.
             command = [*agent_cmd, objective] if agent_cmd else [sys.executable, "-m", "agent", objective, "--backend", backend]
             agent = subprocess.Popen(
@@ -210,9 +248,13 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_
                 samples.append(Sample(time.monotonic() - started, *read_position(rcon)))
                 time.sleep(SAMPLE_S)
             outcome = agent.stdout.read().strip().splitlines()[-1].removeprefix("outcome: ")
+            if server_run:
+                server_stop = stop_server_run(rcon)
             score_reply = rcon.command(f"scoreboard players get {PLAYER} deaths")
             deaths = int(m.group(1)) if (m := re.search(r"has (\d+)", score_reply)) else 0  # unset until the first death
         finally:
+            if server_run and not server_stop:
+                stop_server_run(rcon)
             rcon.command(f"tp {PLAYER} 900.5 77 101.5 0 5")
             restore_world(rcon)
             rcon.command("gamerule immediate_respawn false")
@@ -221,7 +263,7 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_
     write_positions(log, started_wall, samples, name == "lava")
     stats = log_stats(str(log))
     stats["decisions_per_s"] = round(stats.pop("decisions") / run_s, 2)
-    return {
+    result = {
         "scenario": name,
         "backend": backend,
         "agent_args": agent_args,
@@ -235,6 +277,7 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_
         "lava_entry_t": lava_entry_times(samples) if name == "lava" else [],
         **stats,
     }
+    return {**result, **score_on_server(log, server_run, server_stop, server_unavailable, started_wall, result)}
 
 
 def main() -> None:

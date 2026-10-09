@@ -2,11 +2,13 @@ import json
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from contextlib import redirect_stderr
 from io import StringIO
 from pathlib import Path
 
-from agent.live_eval import LAVA_POOL, Sample, arena_lock, lava_entry_times, write_positions
+from agent import server_telemetry
+from agent.live_eval import LAVA_POOL, Sample, arena_lock, lava_entry_times, score_on_server, write_positions
 
 X0, Z0, _, _ = LAVA_POOL
 OUT, IN = Sample(0.0, X0 - 3.5, 77.0, Z0 + 0.5), Sample(0.0, X0 + 0.5, 76.5, Z0 + 0.5)
@@ -58,6 +60,42 @@ class ArenaLockTest(unittest.TestCase):
             for _ in range(2):
                 with arena_lock(lock):
                     pass
+
+
+class ScoreOnServerTest(unittest.TestCase):
+    CLOCK = server_telemetry.ClockOffset(seconds=0.0, rtt_ms=2.0)
+    RCON = {"lava_entries": 1, "deaths": 0, "reached_target": False, "time_to_reach_s": None}
+    STOP = {"dropped": 0, "capture": {"calls": 2}}
+
+    @staticmethod
+    def event(ms: int, in_lava: bool) -> dict:
+        return {"tick": ms // 50, "ms": ms, "player": "lamo", "type": "tick", "x": 900.5, "y": 77.0, "z": 101.5, "in_lava": in_lava}
+
+    def test_events_are_saved_beside_the_log_and_a_lava_entry_names_the_step_before_it(self):
+        events = [self.event(1_000_000, False), self.event(1_000_050, True)]
+        text = "".join(json.dumps(e) + "\n" for e in events)
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "run.jsonl"
+            step = {"t": "2026-10-09T12:00:00.000", "control": "forward", "amount": 500, "reason": "go"}
+            log.write_text(json.dumps(step) + "\n")
+            wall = 1_000_050 / 1000
+            with mock.patch.object(server_telemetry, "fetch_events", return_value=text):
+                with mock.patch.object(server_telemetry, "step_before", return_value={"step": 0}) as pick:
+                    result = score_on_server(log, server_telemetry.ServerRun("run", self.CLOCK), self.STOP, None, 999.0, self.RCON)
+            self.assertEqual(log.with_suffix(".server.jsonl").read_text(), text)
+        pick.assert_called_once_with(wall, [step])
+        self.assertEqual(result["server"]["lava_entries"], 1)
+        self.assertEqual(result["server"]["lava_entry_steps"], [{"step": 0}])
+        self.assertEqual(result["disagreements"], [])
+
+    def test_a_missing_plugin_leaves_the_rcon_result_alone(self):
+        result = score_on_server(Path("unused.jsonl"), None, None, "no /lamo", 0.0, self.RCON)
+        self.assertEqual(result, {"server": {"status": "off: no /lamo"}, "disagreements": []})
+
+    def test_a_failed_fetch_is_reported_not_raised(self):
+        with mock.patch.object(server_telemetry, "fetch_events", side_effect=server_telemetry.Unavailable("ssh down")):
+            result = score_on_server(Path("unused.jsonl"), server_telemetry.ServerRun("run", self.CLOCK), self.STOP, None, 0.0, self.RCON)
+        self.assertIn("fetch failed", result["server"]["status"])
 
 
 if __name__ == "__main__":
