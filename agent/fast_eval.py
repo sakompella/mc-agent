@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import math
 import random
 import statistics
@@ -25,7 +26,7 @@ from agent.vote_eval import action_question
 
 ROOT = Path(__file__).resolve().parent.parent
 EVAL_DIR = ROOT / "eval"
-RESULTS = EVAL_DIR / "results" / "fast_executor_100.jsonl"
+RESULTS = EVAL_DIR / "results" / os.environ.get("FAST_EVAL_RESULTS", "fast_executor_100.jsonl")
 IDS = EVAL_DIR / "results" / "fast_executor_100_ids.json"
 SAMPLE_SIZE = 100
 SEED = 20261009
