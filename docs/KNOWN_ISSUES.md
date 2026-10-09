@@ -25,7 +25,7 @@ Sonnet takes about 2 to 3 s per decision (p95 up to 7 s). Haiku takes about 1.1 
 - The stone floor from the first runs is still at y = 76 around the spawn. The original grass and flowers there are lost.
 - The old ClefBot player file is in `backups/playerdata-044613`.
 - A world backup from before the Paper switch is in `backups/20261009-042212`.
-- Both backups are ignored through `.git/info/exclude`. They exist only in the `clef-minecraft` checkout, not in the mirror.
+- Both backups are in the ignored `backups/` folder. They are not in git.
 
 ## 5. Untracked files
 
@@ -33,8 +33,6 @@ Decide whether to commit or ignore each one.
 
 - Paper's `server/bukkit.yml`, `server/commands.yml`, `server/help.yml`, `server/permissions.yml` and `server/plugins/`.
 - Two test scripts, `tools/effort_test.py` and `tools/compact_test.py`.
-
-These files exist only in the `clef-minecraft` checkout. The mirror does not have them.
 
 ## 6. Flaky property test
 

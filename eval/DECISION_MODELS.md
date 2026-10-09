@@ -209,7 +209,7 @@ Consequence for the new rows: pplx and Cloudflare 27B beat the 81.25% category-m
 
 | What | Where |
 |---|---|
-| Research notes | `/Users/USER/repos/clef-minecraft/_research/`: `decision_models.md`, `cloudflare_clef_pricing.md`, `full_review.md`, `_full_review_brief.md` |
+| Research notes | `_research/` (not in git): `decision_models.md`, `cloudflare_clef_pricing.md`, `full_review.md`, `_full_review_brief.md` |
 | Alternatives survey | a T3 thread, and `/tmp/handoff-cheap-jev-alternatives.md` (temp dir, may be purged) |
 | Colab MCP | `~/.mcporter/mcporter.json` server `colab`, keep-alive. URL capture: `~/.mcporter/colab-capture-url.sh` |
 | DJev Colab scripts | `/tmp/djev_colab/`, safe copies in `eval/djev_colab/` |
