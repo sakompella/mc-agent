@@ -65,6 +65,19 @@ ssh <target> cat clef-server/server/plugins/LamoTelemetry/runs/<id>.jsonl
 
 This adds no listener, port or token. RCON replies are cut at 4096 bytes, too small for a minute of 20 Hz samples, so RCON carries only the commands and short JSON replies.
 
+## Overhead
+
+Measured 2026-10-09 with `bench/plugin_overhead.py`, which turns recording on and off every 10 s inside one server process, so JVM warm-up and drift hit both states. Tick time is the mean of `tick query` windows of 5 s.
+
+| Case | On | Off | On minus off |
+| --- | --- | --- | --- |
+| lamo idle, 36 and 35 windows | 1.292 ms (p95 1.78) | 1.249 ms (p95 1.79) | +0.038 +/- 0.031 ms |
+| Sonnet agent walking, 24 and 24 windows | 1.317 ms (p95 2.05) | 1.317 ms (p95 1.99) | 0.000 +/- 0.064 ms |
+
+The plugin's own meter agrees. In three 60 s runs the capture took 54 to 58 us per call on the main thread (a sample every tick), with a worst call of 0.5 to 4 ms. That is 0.11% of the 50 ms tick. A 60 s run writes about 400 KB.
+
+With no run open, the sampler returns at its first line and the handlers return before reading anything.
+
 ## Tests
 
 `./gradlew test` covers the JSON writer, run ids, command parsing, the tracked-player list and the recorder (ordering, completeness at stop, idle routing, refusal of reused ids, dropping when full).

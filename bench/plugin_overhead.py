@@ -75,7 +75,7 @@ def main() -> None:
                     rcon.command(scene)
                 rcon.command(f"tp {live_eval.PLAYER} 900.5 77 101.5 0 5")
                 time.sleep(1)
-                agent = subprocess.Popen([sys.executable, "-m", "agent", WALK, "--seconds", str(seconds), "--log", "/tmp/plugin_overhead_agent.jsonl"], stdout=subprocess.DEVNULL, cwd=ROOT)
+                agent = subprocess.Popen(["uv", "run", "--with", "httpx", "--with", "python-dotenv", "python", "-m", "agent", WALK, "--seconds", str(seconds), "--log", "/tmp/plugin_overhead_agent.jsonl"], stdout=subprocess.DEVNULL, cwd=ROOT)
             rows = windows(rcon, seconds, agent)
         finally:
             if agent and agent.poll() is None:

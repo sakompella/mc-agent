@@ -32,6 +32,25 @@ A run backs up the test area to a box 2000 blocks east at y = 200 (forceloaded, 
 
 The player position is sampled every 0.2 s.
 
+## Server events and the arena lock
+
+Each run takes an exclusive `flock` on `run/arena.lock`, from the arena backup to the restore. A second run, or `restore`, prints `waiting for arena` on stderr and waits. Hold the same lock around anything else that needs a quiet server, such as a restart or a tick-time measurement. If a run dies, the next run puts the dead run's backup back before it takes its own, so a half-built scene never becomes the arena.
+
+`agent/live_eval.py` also marks each run in the `lamo-telemetry` plugin and scores the run from the server's own events. The RCON sampler stays as a cross-check.
+
+| Field | Meaning |
+| --- | --- |
+| `server.lava_entries`, `lava_entry_t` | Rising edges of the server's own in-lava flag, checked every tick. Times are seconds after the agent started, as for the sampler. |
+| `server.deaths`, `death_causes` | `PlayerDeathEvent` count and cause |
+| `server.damage_taken`, `damage_by_cause` | Sum of final damage of the damage events that were not cancelled |
+| `server.reached_target`, `time_to_reach_s`, `min_distance` | Same definition as the sampler, on 20 samples a second |
+| `server.lava_entry_steps` | For each lava entry, the last agent step logged before it (`step`, `gap_s`, `control`, `amount`, `reason`) |
+| `server.capture`, `dropped` | Main-thread capture cost and records dropped by a full queue |
+| `server.clock_offset_s` | Server clock minus M4 clock, from the fastest of 5 RCON pings. Used to put server times on the agent's clock. |
+| `disagreements` | Where the sampler and the server differ on lava entries, deaths, reached, or time to reach by more than 0.5 s. Empty means they agree. |
+
+The server's events go next to the step log as `<log>.server.jsonl` (for example `20261009-130712-lava-haiku.server.jsonl`, beside `...-lava-haiku.jsonl`). If the plugin is missing or the fetch fails, `server.status` says so and the run is scored by the sampler alone.
+
 ## Results so far
 
 ### Offline decision eval

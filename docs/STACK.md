@@ -23,6 +23,15 @@ The `lithium` and `vanilla` variants of `run.sh` still run Fabric. Paper setting
 
 `tools/mc.sh up` also sets noon, clear weather, peaceful, no mob spawns, and frozen time and weather. It puts `lamo` at the spawn, 900.5 77 101.5.
 
+## Server telemetry
+
+The `lamo-telemetry` plugin (`../server-plugin/lamo-telemetry/`, installed by `tools/mc.sh sync-server`, loaded at server start) writes what happens to `lamo` to JSONL on the server: a position sample every tick during a run, plus damage with cause, deaths, respawns, teleports, game mode changes, inventory open and close, joins and quits, chat, commands and block changes. It is for the evaluator only, like RCON. The agent never sees it.
+
+- Runs are marked over RCON: `lamo run start <id>`, `lamo run stop`, `lamo run status`. Each run is one file, `plugins/LamoTelemetry/runs/<id>.jsonl` in the VM.
+- `agent/live_eval.py` marks every run and pulls the file over the VM's ssh target (`MC_SERVER_SSH`). The plugin opens no port. Format and event list: `../server-plugin/lamo-telemetry/README.md`.
+- Cost. Capture takes about 55 us of main-thread time per tick. Inside one server process, tick time with recording on minus off was +0.04 +/- 0.03 ms with the player idle and 0.00 +/- 0.06 ms with an agent walking (mean of 5 s `tick query` windows, 24 to 36 per state). Measure again with `bench/plugin_overhead.py`.
+- A run left open by a dead process is closed by the next `live_eval` run. The server needs a restart to load a changed jar. Restart it only while holding `run/arena.lock` (see LIVE_TESTS.md).
+
 ## Client
 
 A hidden Fabric 1.21.11 client with Sodium, Lithium and the `clef-bridge` mod. Files are in `client/sodium-min`. The window guard is in `tools/guard/`.

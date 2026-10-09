@@ -11,7 +11,7 @@ tools/mc.sh up           # start the VM unit (if needed) -> wait for Done -> RCO
 tools/mc.sh down         # stop the client, then stop the VM unit (SIGTERM; Paper saves the worlds)
 tools/mc.sh status       # client launchd state, VM unit state, bridge /health, client RSS, latest guard events, any breach
 tools/mc.sh logs [-f] [server|client|guard]   # server logs come from the VM journal
-tools/mc.sh sync-server  # copy server/run.sh and server/clef-mc.service to the VM, reload systemd
+tools/mc.sh sync-server  # copy server/run.sh and server/clef-mc.service to the VM, reload systemd, build and install the lamo-telemetry jar (sha256 checked)
 ```
 
 `mc.sh` reaches the VM with `MC_SERVER_SSH` from `run/site.env`.
