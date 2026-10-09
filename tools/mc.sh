@@ -115,11 +115,31 @@ cmd_status() {
   return 0
 }
 
-# Install server/run.sh and the systemd unit in the VM. Worlds and server.properties are never touched.
+sha256_of() { shasum -a 256 | cut -d' ' -f1; }
+
+# Build the lamo-telemetry plugin (the jar is reproducible), copy it next to its sha256 check, then move it into
+# plugins/ in one rename so a running server never sees a half-written jar. Paper loads it on the next restart.
+install_plugin() {
+  local src=$ROOT/server-plugin/lamo-telemetry plugins=$MC_SERVER_DIR/server/plugins sha remote_sha
+  (cd "$src" && ./gradlew --no-daemon -q jar)
+  sha=$(sha256_of < "$src/build/libs/lamo-telemetry.jar")
+  vm "mkdir -p $plugins/LamoTelemetry && cat > $plugins/lamo-telemetry.jar.new" < "$src/build/libs/lamo-telemetry.jar"
+  remote_sha=$(vm "sha256sum $plugins/lamo-telemetry.jar.new" | cut -d' ' -f1)
+  if [[ $remote_sha != "$sha" ]]; then
+    vm "rm -f $plugins/lamo-telemetry.jar.new"
+    echo "lamo-telemetry sha256 mismatch: local $sha, VM $remote_sha" >&2; return 1
+  fi
+  vm "mv $plugins/lamo-telemetry.jar.new $plugins/lamo-telemetry.jar"
+  vm "cat > $plugins/LamoTelemetry/player_name.txt" < "$ROOT/client/player_name.txt"
+  echo "lamo-telemetry.jar sha256 $sha (restart the server to load a changed jar)"
+}
+
+# Install server/run.sh, the systemd unit and the lamo-telemetry plugin in the VM. Worlds and server.properties are never touched.
 cmd_sync_server() {
   vm "cat > $MC_SERVER_DIR/server/run.sh && chmod +x $MC_SERVER_DIR/server/run.sh" < "$ROOT/server/run.sh"
   vm "mkdir -p .config/systemd/user && cat > .config/systemd/user/$UNIT" < "$ROOT/server/clef-mc.service"
   sctl daemon-reload
+  install_plugin
   echo synced
 }
 
