@@ -1,0 +1,14 @@
+name: LamoTelemetry
+version: ${version}
+main: dev.clef.lamo.LamoTelemetryPlugin
+api-version: '1.21.11'
+description: Writes what happens to the tracked player to JSONL files, for the evaluator only.
+commands:
+  lamo:
+    description: Mark telemetry runs
+    usage: /lamo run start <id> | run stop | run status
+    permission: lamo.admin
+permissions:
+  lamo.admin:
+    description: Control telemetry runs. Console, RCON and operators. The tracked player is not an operator.
+    default: op
