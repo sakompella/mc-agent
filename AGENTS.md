@@ -20,6 +20,7 @@ Checks, from the repo root. None needs the game.
 python -m unittest discover -s liveeval/tests -t .
 (cd agent-ts && bun run check && bun test --timeout 20000)
 (cd agent-ts-blocking && bun run check && bun test --timeout 20000)
+(cd tools && python -m unittest discover -s . -p "test_*.py")
 ```
 
 Rules that are easy to break:

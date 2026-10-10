@@ -13,7 +13,7 @@ bun run src/main.ts --resume latest                          # after a crash or 
 bun run check && bun test --timeout 20000                    # types and tests, no game needed
 ```
 
-Flags: `--seconds` (60), `--model sonnet|sonnet-low|haiku`, `--prompt v01` (any variant of `prompts/`), `--log`, `--store`, `--max-steps` (200), `--resume`, and for tests `--prompts-dir`, `--endpoint-url`, `--bridge-url`, `--bridge-token-file`. The last stdout line is `outcome: reached|time|steps|stopped`. The key comes from `$MODEL_API_KEY` or `~/.prime/agent/models.json`, lives in a closure and is never logged.
+Flags: `--seconds` (60), `--model sonnet|sonnet-v01|sonnet-low|haiku`, `--prompt v01` (any variant of `prompts/`), `--run-dir`, `--label`, `--log`, `--store`, `--max-steps` (200), `--resume`, `--keep-store`, `--abandon`, and for tests `--prompts-dir`, `--endpoint-url`, `--bridge-url`, `--bridge-token-file`. The environment can set `CLEF_RUN_DIR` and `CLEF_RUN_CONTEXT` (a JSON object for the manifest), which is how `liveeval` passes a run on. The last stdout line is `outcome: reached|time|steps|stopped`. The key comes from `$MODEL_API_KEY` or `~/.prime/agent/models.json`, lives in a closure and is never logged.
 
 Score it live: `python -m liveeval gold --seconds 60` (the default agent of the evaluator, label `ts-async`; see `../docs/LIVE_TESTS.md`). `python agent-ts/scripts/live_compare.py run --out logs/agent/async_port.jsonl` interleaves it with the blocking harness; `summary FILE` prints the table.
 
@@ -22,15 +22,15 @@ Score it live: `python -m liveeval gold --seconds 60` (the default agent of the 
 Each step is one request, built by `buildRequest` in `src/model.ts`:
 
 - `system`: `prompts/system.md`, as is. The user text is `prompts/step.md` with `{objective}` and `{recent}` filled in one pass. The frame comes first, then the text.
-- One user turn, one frame (the newest, fetched after the last pulse and its 150 ms settle), the objective, the last 5 `control amount - reason` lines. No tools, no `stream`, no earlier assistant turns, no thinking blocks, no earlier frames. `thinking: adaptive`, `output_config.effort: medium`, `max_tokens: 1024`.
+- One user turn, one frame (the newest, fetched after the last pulse and its 150 ms settle), the objective, the last 5 `control amount - reason` lines. No tools, no `stream`, no earlier assistant turns, no thinking blocks, no earlier frames. `thinking: {type: adaptive, display: summarized}`, `output_config.effort: medium`, `max_tokens: 1024`.
 - The reply is JSON text. `parseAction` turns it into one action. Anything invalid becomes `stop`.
 
-Differences from v0.1's request: none, except what steering adds.
+Differences from v0.1's request: `display: "summarized"` (below), and what steering adds. `--model sonnet-v01` sends v0.1's exact request, without `display`.
 
 - A steer line adds `Message from the owner: ...` (or `New objective from the owner: ...`) as extra lines after the step text of the step it starts. `objective: ...` also replaces the objective for every later step.
 - A decision that an owner message replaced is not sent and not remembered.
 
-With no steering the request is byte-identical to v0.1's for the same frame and history. On 2026-10-09 a script (`payload_parity.py`, removed with the Python agent) ran Python v0.1 and this harness against one fake endpoint and one fake bridge and compared all 6 request bodies, the headers and the bridge inputs. Result: bodies identical (keys, order, text, image hash) for steps 0 to 5, same four headers, same `/input` bodies. Nothing runs Python now. `test/prompt.test.ts` builds the golden requests of `test/fixtures/v01_requests.json` byte for byte. That file is frozen: it records the request v0.1 made, and nothing regenerates it.
+With `--model sonnet-v01` and no steering the request is byte-identical to v0.1's for the same frame and history. On 2026-10-09 a script (`payload_parity.py`, removed with the Python agent) ran Python v0.1 and this harness against one fake endpoint and one fake bridge and compared all 6 request bodies, the headers and the bridge inputs. Result: bodies identical (keys, order, text, image hash) for steps 0 to 5, same four headers, same `/input` bodies. Nothing runs Python now. `test/prompt.test.ts` builds the golden requests of `test/fixtures/v01_requests.json` byte for byte. That file is frozen: it records the request v0.1 made, and nothing regenerates it.
 
 ## How a step runs
 
@@ -48,7 +48,39 @@ report   clear the action and start the next step
 - **Timing.** Without steering the next decision starts when the pulse and its settle are over, as in v0.1. A reply that took over 8 s is logged as `dropped_stale` and not sent. A failed call sends `stop` and is not remembered.
 - **Steering.** `src/steer.ts` watches `<store>.steer` (one message per line). New lines start a new step at once, with their text in its request. The running pulse is released (`release_all`), a model call in flight is dropped when it answers, and the old pulse's task ends. The steer file offset is committed with the new step, so a restart admits nothing twice.
 - **Durability.** A crash in `sending` assumes the pulse went out (at most once). A held key expires on its own. A rerun of `ask` repeats at most the model call. `test/resume.test.ts` SIGKILLs a real process, including mid-pulse, and checks every pulse is sent exactly once.
-- **Log.** `--log` has the keys of the v0.1 log plus `thinking_tokens` (from `usage.output_tokens_details.thinking_tokens`) and `step`. The log is written from the episode document when the run ends, so a resumed run has one line per step.
+- **Log.** `steps.jsonl` (or `--log`) has the keys of the v0.1 log plus the step, the thinking tokens, the phase times and the links to the call and the frame (see "Run directory"). It is written from the episode document when the run ends, so a resumed run has one line per step.
+
+## Run directory
+
+Every run writes `logs/runs/<run-id>/` (`--run-dir`, `$CLEF_RUN_DIR`, or `logs/runs/<time>-<label>`). Nothing is deleted or overwritten by a later step, so any decision can be replayed, read, or used as training data. `../docs/LIVE_TESTS.md` ("Logs") has the whole layout and the index. What the agent writes:
+
+| File | Holds |
+|---|---|
+| `manifest.json` | Git commit and dirty flag, sha256 of each prompt file, model and request fields, limits, loop settings, objective, label, `context` from the evaluator, start, end, outcome, steps, size. |
+| `steps.jsonl` | One line per decision, the keys of the v0.1 log plus `step`, `call`, `frame_file`, `frame_sha256`, `stop_reason`, `model_id`, `request_id`, `parse_error`, `thinking_summary`, `steer` (with arrival times) and `phases`. |
+| `calls.jsonl` | One line per model call, also those that failed, timed out or were replaced: the request body (the image is its file name, sha256 and size), the whole response (all content blocks, `stop_reason`, usage, model id, response headers such as `request-id`), the error with status and body, latency, frame age at fetch and at the request, and the owner messages it carried. |
+| `frames/<id>-<sha12>.png` | The exact frame sent, once per content. A frame the model saw twice is saved once. |
+| `events.jsonl` | `started`, `resumed`, `steer` (the lines, when read), `superseded`, `ended`. |
+| `bridge_stats.jsonl` | The bridge's `/stats` at the start, about every 10 s, and at the end. |
+| `store.jsonl`, `frames/store-*.png` | The episode's SQLite store as text, once the episode ends (below). |
+
+`phases` has `see_ms` (waiting for a new frame), `ask_ms`, `act_ms`, `send_ms`, `wait_ms`, `report_ms`, `step_ms`, and the frame's age at the request and when the control was sent. `send_ms`, `wait_ms`, `report_ms` and `step_ms` are null for a pulse that an owner message released first. `restoreRequest` in `src/runlog.ts` rebuilds the exact request body from a `calls.jsonl` line and the frame file, so a call can be replayed byte for byte.
+
+**The store is working state, not a log.** When an episode ends (`reached`, `time`, `steps`), the harness exports its SQLite store to `store.jsonl` (one line per row of every table, with the table name and id, and base64 images as files under `frames/`), rebuilds every row from those files, compares it to the database, and only then deletes the `.sqlite`. The check is in `manifest.json` (`store_export`). If it fails, the store stays. `--keep-store` skips all of this. A stopped or killed run keeps its store so `--resume` works. `--resume <store> --abandon` exports and deletes it without running.
+
+## Thinking summaries
+
+Sonnet 5.5 returns readable thinking summaries through the endpoint. The default `sonnet` model sets `thinking: {type: adaptive, display: "summarized"}`. `omitted` is the API's default on this model, so without the field every thinking block is empty. `thinking_display_probe` (`scripts/thinking_probe.ts`) sent one recorded frame (`test/fixtures/lava-start.png`) 80 times with and 80 times without `display`, interleaved, on 2026-10-10:
+
+| 80 calls each | `display` omitted | `summarized` |
+|---|---|---|
+| Calls that thought | 30 | 29 |
+| Calls with readable thinking text | 0 | 29 |
+| Thinking tokens per call (mean) | 117 | 113 |
+| Thinking tokens, calls that thought (mean) | 312 | 312 |
+| Latency p50 / mean / p95 | 1.62 / 2.53 / 5.29 s | 1.67 / 2.63 / 5.25 s |
+
+Mann-Whitney on latency p = 0.61 and on thinking tokens p = 0.83. The first 20 calls alone looked worse for `summarized` (mean 2.9 against 2.3 s), but the 60 that followed did not, so that gap was noise: whether the model thinks at all decides the latency (1.5 s without, 4.2 s with). A summary exists only when the model thought, so a quick step has `thinking_summary: null`. The raw data is in `logs/thinking_display_probe_20261010.json` (gitignored).
 
 ## Offline parity (no game)
 
@@ -109,15 +141,20 @@ Read this carefully.
 | `src/steer.ts`, `src/steer-cli.ts` | The steer file watcher and a one-line sender. |
 | `src/run.ts` | Opens the harness, starts the first step, watches the deadline, writes the log. |
 | `src/bridge.ts` | `GET /frame`, `POST /input`, `nextFrame`. |
-| `src/log.ts` | Log time format, thinking tokens, JSONL. |
+| `src/log.ts` | Log time format, thinking tokens, phase times, JSONL. |
+| `src/runlog.ts` | `RunLog`, the run directory writer: frames, calls, events, bridge stats, manifest. `redactRequest` and `restoreRequest`. |
+| `src/manifest.ts` | The manifest, git state, prompt hashes, and the line of the run in `logs/runs/index.jsonl`. |
+| `src/store-export.ts`, `src/store.ts` | SQLite store to text, the byte-for-byte check, and the delete after it. `scripts/export_store.ts` runs it on one store. |
+| `scripts/thinking_probe.ts` | The with and without `display: summarized` comparison. |
 | `scripts/live_compare.py` | Interleaved live runs of this harness and the blocking one, and a summary table. |
 
 ## Tests
 
-`bun test --timeout 20000` (46 tests, no game, no network): parsing and request bodies with property tests, the request shape against the frozen v0.1 golden file, the loop on a fake model and game (memory, drops, failures, deadline, step cap), steering on a held clock (a steer starts a step at once, supersedes a pulse, drops a reply in flight, replaces the objective), and `resume.test.ts` (SIGKILL and resume on SQLite).
+`bun test --timeout 20000` (74 tests, no game, no network): parsing and request bodies with property tests, the request shape against the frozen v0.1 golden file, the loop on a fake model and game (memory, drops, failures, deadline, step cap), steering on a held clock (a steer starts a step at once, supersedes a pulse, drops a reply in flight, replaces the objective), `resume.test.ts` (SIGKILL and resume on SQLite), `runlog.test.ts` (frames, request restore, calls, phases, steering, bridge stats, the index), `store-export.test.ts` (export and the check, with tampered exports) and `main.test.ts` (the process against a fake bridge and a fake endpoint: a full run directory, `--keep-store`, `--abandon`, no key in any file).
 
 ## Known limits
 
-- Image data is stored in the SQLite episode document as base64 (about 0.5 MB a step).
+- Image data is stored in the SQLite episode document as base64 while the episode runs (about 0.5 MB a step). It is exported to `frames/` and the store deleted when the episode ends.
+- A killed process loses `steps.jsonl` (it is written at the end). `calls.jsonl`, `frames/` and `events.jsonl` are appended as the run goes, so they survive.
 - No prompt cache is used, as in v0.1.
 - A steered step has an extra line that v0.1's request does not have, so steered runs are not v0.1 runs.

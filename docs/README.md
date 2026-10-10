@@ -8,6 +8,7 @@ Each file answers one question.
 | [STACK.md](STACK.md) | What runs where, and how do I watch it? |
 | AGENT_LOOP.md | How does the agent decide, and what was tried before it? |
 | [LIVE_TESTS.md](LIVE_TESTS.md) | What do the live scenarios measure, and what did they show? |
+| [LOGS.md](LOGS.md) | What does a run log, where, and how long is it kept? |
 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | What is broken or unfinished, in priority order? |
 
 Other places to look:
