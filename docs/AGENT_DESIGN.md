@@ -8,7 +8,7 @@ As of 2026-10-10 the design is agreed in outline. Stage 1, the offline core and 
 
 A **player** is a human. The AI is **the agent**; its character in the game is `lamo`.
 
-**Async** means the Unreal-style design. The model calls a tool, gets "running, id N" back at once, the action happens in the background, and its completion arrives later as an event in the same conversation. The **goal-first harness** is today's `agent-ts`: one rebuilt request per step, aimed at one objective that ends with `done`.
+**Async** means the Unreal-style design. The model calls a tool and gets an immediate "running" reply; the action happens in the background, and its real result arrives later as a separate message in the same conversation. How a running action is referred to is up to each tool: an id, a new call that replaces the old one, or something else. The **goal-first harness** is today's `agent-ts`: one rebuilt request per step, aimed at one objective that ends with `done`.
 
 ## What the agent has to do
 
@@ -24,7 +24,7 @@ Cost shapes it too. Paid decision calls (Perplexity Decider through OpenRouter) 
 
 The agent is one long-lived Sonnet conversation with mostly non-blocking tools, a movement controller underneath it, and pieces of code that keep it fast and safe.
 
-Tools that start something in the game (`act`, setting the movement controller's instruction, handing off to the GUI controller) are async: they return "running, id N" at once and report completion as an event. A tool may block and return its answer directly only when it's quick and doesn't touch the game, such as `notes` or `recall`. When unsure, make it async.
+Tools that start something in the game (`act`, setting the movement controller's instruction, handing off to the GUI controller) are async: they reply "running" at once and report the result later. A tool may block and return its answer directly only when it's quick and doesn't touch the game, such as `notes` or `recall`. When unsure, make it async.
 
 | Part | Job |
 |---|---|
@@ -44,7 +44,7 @@ Our evidence carries one warning. The old async version made Sonnet think 3-5 ti
 
 ### How a move happens
 
-1. The movement controller (in the world) or the GUI controller (in a menu) proposes one bounded input. Sonnet's own proposals go through `act`, which returns "running, id N" at once, so it can keep thinking or answer events.
+1. The movement controller (in the world) or the GUI controller (in a menu) proposes one bounded input. Sonnet's own proposals go through `act`, which replies "running" at once, so it can keep thinking or answer events.
 2. The reply is checked before it can act. Is it still relevant? Did anything unsafe happen since its frame? Is the frame too old? Do the pixel checks still agree? A stale reply is rejected, not followed.
 3. The input controller sends the move as 250 ms leases, renewed until the move's own deadline. A pixel check can end it early.
 4. The bridge reports when the input was applied, not only accepted. That report, the outcome and the newest frame return to the conversation as an event.
