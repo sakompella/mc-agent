@@ -1,8 +1,7 @@
 # mc-agent-tampering
 
-**This repository is private.** It is not visible to the public. Since 2026-10-08 it may hold machine-specific details: hostnames, LAN and Tailscale addresses, local paths and run logs. Earlier commits keep those details out of git, in the ignored `.private/` folder, because the repository was public then. Do not make it public again without removing them.
+**This repository is private.** Its history contains machine-specific details: hostnames, LAN and Tailscale addresses, local paths and run logs. Do not make it public without removing them from the whole history.
 
-The project tests whether a small local vision model can steer Minecraft. A hidden Minecraft client runs on an M4 MacBook Air. Clef-Flash runs in MLX on an M5 MacBook Air, reads each frame, and picks the next control.
+An agent plays Minecraft from what a player sees. v0.1 is one model, Claude Sonnet 5.5, choosing every control from the screenshot, the objective and its last few steps. A hidden Minecraft client and its bridge mod run on an M4 MacBook Air; the Paper server runs in a Linux VM on an M5 MacBook Air.
 
-Read `docs/OVERVIEW.md` for the layout and results. Read `RUNBOOK.md` for the commands.
-The Minecraft agent docs (owner rules, stack, live tests, known issues) start at `docs/README.md`.
+Start with `AGENTS.md`, then `CONTEXT.md` for the vocabulary, `docs/README.md` for the docs and `RUNBOOK.md` for the commands. Decisions are in `docs/adr/`.
