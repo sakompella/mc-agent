@@ -4,47 +4,57 @@ The owner keeps every log, so any decision can be replayed, studied, used to imp
 
 ## One directory per run
 
-`logs/runs/<run-id>/`. The run id is `YYYYMMDD-HHMMSS-<scene>-<label>` in local time (for example `20261010-101500-gold-0-async`). The agent writes its files (`../agent-ts/README.md`, "Run directory"), and `liveeval` writes the evaluator's.
+`logs/runs/<run-id>/`. The run id is `YYYYMMDD-HHMMSS-<scene>-<label>` in local time (for example `20261010-062301-gold-0-async`). The async agent writes its files (`../agent-ts/README.md`, "Run directory"), and `liveeval` writes the evaluator's. The agent stamps its own times in UTC (`...Z`), `liveeval` and the old harness in local time. `tools/logs_archive.py` reads both.
 
 | File | Written by | Holds |
 |---|---|---|
-| `manifest.json` | agent | Git commit and dirty flag, sha256 of each prompt file, model and request fields, limits, objective, label, `context` (scene family, seed and digest from `liveeval`), start, end, outcome, steps, size, and the check of the store export. |
-| `steps.jsonl` | agent | One line per decision. The keys `liveeval` reads, plus the step, the parsed action and `parse_error`, thinking tokens and summary, `stop_reason`, `request_id`, the frame file and hash, the owner messages with their arrival times, and the phase times (`see`, `ask`, `act`, `send`, `wait`, `report`, and the frame's age at the request and at the send). |
-| `calls.jsonl` | agent | One line per model call, failed and replaced ones too. The request body (the image is its file name, sha256 and size), the whole response with every content block, usage and response headers, the error with status and body, and the latency. |
-| `frames/` | agent | The exact PNG the model saw, named `<frame-id>-<sha12>.png`, once per content. |
-| `events.jsonl`, `bridge_stats.jsonl` | agent | Start, resume, steering, end. The bridge's `/stats` every 10 s. |
-| `store.jsonl`, `frames/store-*.png` | agent | The agent's SQLite store as text, written when the episode ends (below). |
+| `manifest.json` | agent | `status` (`running` while the agent lives, `finished` at the end, nothing else), start and end, outcome, steps, argv, limits, model and request fields, controllers, objective, label, and `context` (scene family, seed and digest from `liveeval`). Once the session is exported it also has `session_export` (below). |
+| `steps.jsonl` | agent | One line per controller step (`liveeval` reads it): the step, path, control and amount, reason, action and decision ids, the frame's age, latency, usage, timeout, `dropped_stale` and error. |
+| `calls.jsonl` | agent | One line per model call, the main model's and the movement and GUI controllers': service, model, latency, stop reason, usage, tool calls, text and thinking summary, and the error. |
+| `events.jsonl` | agent | Every session event: boot, operator messages, turns, decisions, actions, `say` and `claim`, timers. |
+| `frames/` | agent | The frames the controllers saw, named `<sha256[:16]>.png`, once per content. |
+| `session.sqlite` | agent | The agent's pi-durable store, with the whole conversation. Working state while the run lives. Becomes `session.jsonl` (below). |
+| `session.jsonl` | `tools/logs_archive.py` | The store as text, one line per row. |
 | `server.jsonl` | `liveeval` | The lamo-telemetry events of the run. Evaluator data only. |
 | `positions.jsonl` | `liveeval` | The RCON position samples and the lava entry times. |
 | `result.json` | `liveeval` | The full result row. |
 | `agent.stderr.log` | `liveeval` | What the agent printed to stderr. |
 
-Privileged data (positions, telemetry, the scene) is in the evaluator's files and in the manifest `context`. It never reaches a model request. A request in `calls.jsonl` is what the model was sent and nothing else. `restoreRequest` (`agent-ts/src/runlog.ts`) rebuilds the exact body from a line and the frame file, so a call can be sent again byte for byte.
+Privileged data (positions, telemetry, the scene) is in the evaluator's files and in the manifest `context`. It never reaches a model request. `calls.jsonl` and `session.jsonl` hold what the models were sent and what they answered, and nothing else.
 
 ## The index
 
-`logs/runs/index.jsonl` has one line per run, keyed by `run_id`. It holds times, harness, label, model and thinking, prompt, objective, outcome, steps, scene family and seed, git commit and dirty flag, bytes, a `result` summary (reached, time, lava entries, deaths, latency) once `liveeval` has scored the run, and `archived` once the run is packed. The agent appends its line when a run ends. `liveeval` replaces it with the result on it (`tools/runlog.py`, `reindex`). The old logs are in it too (below).
+`logs/runs/index.jsonl` has one line per run, keyed by `run_id`. It holds times, harness, label, model and thinking, prompt, objective, outcome, steps, scene family and seed, git commit and dirty flag, bytes, a `result` summary (reached, time, lava entries, deaths, latency) once `liveeval` has scored the run, and `archived` once the run is packed. The agent or `liveeval` appends the line when a run ends, and `liveeval` replaces it with the result on it (`tools/runlog.py`, `reindex`). The old logs are in it too (below).
 
-## The store is working state
+## The session store becomes text
 
-The agent's SQLite store is for `--resume`, not a log. When an episode ends with `reached`, `time` or `steps`, the agent exports the store into the run directory (`store.jsonl`: one line per row of every table with the table name and id, and base64 images as files under `frames/`), rebuilds every row from those files, compares each with the database byte for byte, and only then deletes the `.sqlite`. The check goes in `manifest.json` (`store_export`). If it fails, the store stays. A stopped or killed run keeps its store, so `--resume` works. `--resume <store> --abandon` exports and deletes it, `--keep-store` skips all of this.
+`session.sqlite` is the agent's working state. Once the run is done, the owner wants text, so `tools/logs_archive.py` converts it. A run is done when its manifest says `finished`. A `running` manifest means the agent may still write, and a killed agent leaves `running` forever. Neither is ever touched.
+
+For each finished run with a `session.sqlite` that nothing has written to for 10 minutes (`--grace-minutes`):
+
+1. It writes `session.jsonl`: a schema line, then one line `{"table": ..., "row": {...}}` per row of every table. A blob is `{"$blob": <base64>}`. A base64 PNG inside a row becomes `@@frame:<sha256>@@`, and the picture is the file `frames/<sha256[:16]>.png`. The recorder has saved most of these already, and the tool writes the rest.
+2. It rebuilds every row from the text and the frame files, and compares them with a fresh read of the database, table by table (an empty table too). It also runs `PRAGMA quick_check`.
+3. Only if all match, it writes `session_export` into `manifest.json` (file, rows per table, sha256 of the text) and deletes `session.sqlite`, `-wal` and `-shm`. If the check fails, the text is removed and the store stays.
+
+This runs as soon as a run is old enough to be quiet, not after `--days`. A crash between the steps is safe: the next pass redoes the export. The async agent has no command that resumes a finished run from its store, and the text holds every row.
 
 ## Retention
 
-`python tools/logs_archive.py pack` (by hand or from cron) packs each finished run older than 7 days (`--days`) into `logs/runs/<run-id>.tar.zst`, at zstd level 19 with long-distance matching. It reads the archive back and compares the sha256 of every file with the original before it removes the directory, and it puts `archived` on the index line. It never touches a run that is running, interrupted, stopped, or whose store was not exported. A second run changes nothing. `--dry-run` lists what it would do, `--keep-originals` keeps the directories.
+`python tools/logs_archive.py pack` (by hand or from cron) first exports sessions as above. It then packs each finished run older than 7 days (`--days`) into `logs/runs/<run-id>.tar.zst`, at zstd level 19 with long-distance matching. It reads the archive back and compares the sha256 of every file with the original before it removes the directory, and it puts `archived` on the index line. It never packs a run that is running, was killed, or still has a store. It also leaves a run alone that finished without an outcome (a smoke run). A second run changes nothing. `--dry-run` lists what it would do and touches nothing, `--keep-originals` keeps the directories.
 
 `python tools/logs_archive.py extract <run-id>` brings a run back and leaves a `.extracted` marker. After `--days` more days `pack` removes the extracted copy if it still matches the archive.
 
-PNG frames are stored as they are. Nothing re-encodes an image. Text compresses 7 to 9 times, frames 1.0 times (see "Sizes").
+PNG frames are stored as they are. Nothing re-encodes an image. Text compresses 7 to 20 times, frames 1.0 to 1.3 times (see "Sizes").
 
 ## The old logs
 
+- The goal-first harness (removed, ADR-0020, tag `harnesses-final`) exported its store itself into `store.jsonl` and `frames/store-*.png`, checked it byte for byte, and set `store_deleted` in the manifest. `tools/logs_archive.py` takes those runs as they are.
 - `tools/logs_backfill.py` (removed after it ran; it's at tag `harnesses-final`) turned every old SQLite store (`logs/agent-ts`, `logs/agent-ts-blocking`) into `logs/runs/legacy-<dir>-<stamp>/` with `store.jsonl`, `frames/` and a manifest. Each store was checked twice (the TypeScript exporter byte for byte, a Python check against the database), and only then deleted. A store whose episode had no outcome yet was left alone.
 - Its `logs` command indexed the step logs and result files in `logs/agent/` (kind `steps` and `results`). Those files stay where they are, unchanged.
 
 ## Sizes
 
-Measured on 2026-10-10 with a real 90 s run through the real endpoint and bridge (`20261010-010837-live-proof`). The mac-b-vm VM was unreachable, so the client sat on a "Connection Lost" screen and no scene was built. The request, the response and the frames are real. The scoring files (`server.jsonl`, `positions.jsonl`, `result.json`) are not in this run.
+Two measurements. The first is a run of the goal-first harness, kept as a baseline: a real 90 s run through the real endpoint and bridge (`20261010-010837-live-proof`). The mac-b-vm VM was unreachable, so the client sat on a "Connection Lost" screen and no scene was built. The request, the response and the frames are real. The scoring files (`server.jsonl`, `positions.jsonl`, `result.json`) are not in this run.
 
 | | Total | Per step (31 steps) |
 |---|---|---|
@@ -52,10 +62,23 @@ Measured on 2026-10-10 with a real 90 s run through the real endpoint and bridge
 | `frames/` (33 PNGs, 110 to 255 kB each) | 7.77 MB | 250 kB |
 | `calls.jsonl` | 170 kB | 5.5 kB |
 | `steps.jsonl` | 36 kB | 1.2 kB |
-| `store.jsonl` (the episode store, once) | 101 kB | 3.3 kB |
+| `store.jsonl` (the goal-first store, once) | 101 kB | 3.3 kB |
 | `bridge_stats.jsonl`, `events.jsonl`, `manifest.json` | 10 kB | 0.3 kB |
 
 Frames are 96% of a run. Plan on 6 to 12 MB for a 90 s run at 20 to 40 steps. A run that `liveeval` scores adds `positions.jsonl` (about 450 samples) and `server.jsonl`.
+
+The second is an async-agent run scored by `liveeval` (`20261010-062301-gold-0-async`, 73 steps, 47 s). The whole directory is 11 MB, with 64 frames at 8.4 MB.
+
+| | Size |
+|---|---|
+| `session.sqlite` | 1.49 MB |
+| `session.jsonl` (the same rows, 733, as text) | 285 kB |
+| `server.jsonl` | 305 kB |
+| `events.jsonl` | 145 kB |
+| `calls.jsonl` | 44 kB |
+| `steps.jsonl` | 23 kB |
+
+Packed at level 19 with the session as text, that run's text part goes from 816 kB to 41 kB (19.8 times) and its frames from 9.10 MB to 7.01 MB (1.3 times). The archive is 7.05 MB.
 
 Packed (`tools/logs_archive.py`, level 19, long mode):
 
@@ -70,4 +93,4 @@ The PNGs are already compressed, and the archive does not change them, so they t
 
 ## Tests
 
-`(cd tools && python -m unittest discover -s . -p "test_*.py")` for the index, the archive and the migration. `agent-ts` has the recorder, the export and the process tests (`bun test`).
+`(cd tools && python -m unittest discover -s . -p "test_*.py")` for the index and the archive, including the session export on synthetic run directories (finished, running, killed, already packed, a failed check). `agent-ts` has the recorder tests (`bun test`).
