@@ -67,7 +67,7 @@ The minimized setting disables the AFK/unfocused reduction, but a truly minimize
 
 ## Verification
 
-`./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" test` checks strict input parsing and statistics. `PYTHONPATH=.. python3 tests/verify_bridge.py --output examples` performs live pixel/input/timing checks using the stdlib client at `../minecraft_control/bridge.py`. Hash changes alone are not proof of movement. Inspect captured frames to check the visual result.
+`./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" test` checks strict input parsing and statistics. `PYTHONPATH=.. python3 tests/verify_bridge.py --output examples` performs live pixel/input/timing checks using the stdlib client at `../minecraft_control/bridge.py`. `python3 tests/replay_protocol.py --token-file ../run/bridge-token` prints a normalized transcript of every request case above; diff two transcripts to check that a change kept the protocol. Hash changes alone are not proof of movement. Inspect captured frames to check the visual result.
 
 Runtime measurements and renderer results are recorded below after verification. Linux software-renderer timings are not estimates of Apple M4 performance.
 
