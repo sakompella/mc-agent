@@ -1,0 +1,177 @@
+import { createModels, fauxProvider, type FauxProviderHandle } from "@earendil-works/pi-ai";
+import { MemoryStorage, type Storage } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { VirtualClock } from "../clock.ts";
+import { type CompactionConfig, DEFAULT_COMPACTION } from "../compaction.ts";
+import type { OperatorCommand } from "../domain.ts";
+import { FrameStore, type FrameStoreLimits } from "../frames.ts";
+import type { BootId, MessageId, SessionId } from "../ids.ts";
+import { text } from "../ids.ts";
+import type { FrameAnalyzer } from "../observation.ts";
+import { ScriptedGui, ScriptedMovement, type GuiScript, type MovementScript } from "../policy/scripted.ts";
+import type { ReduceConfig } from "../reduce.ts";
+import { DEFAULT_REDUCE } from "../reduce.ts";
+import { context } from "../controller.ts";
+import { AgentRuntime } from "../runtime.ts";
+import { GameSim, type SimOptions } from "./game-sim.ts";
+import { type AgentScript, hourGuiScript, hourMovementScript, scriptedAgent } from "./hour-script.ts";
+import { decodeFrame } from "./render.ts";
+import { World, type WorldEvent, type WorldOptions } from "./world.ts";
+
+/** The analyzer of the simulator: it reads the stand-in pixels back out of the frame bytes, and nothing else. */
+export const simAnalyzer: FrameAnalyzer = {
+	features: (png) => {
+		const r = decodeFrame(png);
+
+		return r === null ? null : { scene: r.scene, signature: `${r.view}:${r.crack}:${r.wood}:${r.screen}`, tracking: r.target !== "none" };
+	},
+};
+
+export type HarnessOptions = {
+	/** A pi-durable storage, a sqlite file path, or nothing for memory. */
+	storage?: Storage | string;
+	world?: readonly WorldEvent[];
+	worldOptions?: WorldOptions;
+	agentLatencyMs?: (call: number) => number;
+	movementLatencyMs?: (call: number) => number;
+	guiLatencyMs?: (call: number) => number;
+	movementScript?: MovementScript;
+	guiScript?: GuiScript;
+	/** The agent presses the inventory every this many finished jobs. */
+	inventoryEvery?: number;
+	leaveUnhandled?: string;
+	sim?: Partial<SimOptions>;
+	compaction?: Partial<CompactionConfig>;
+	reduce?: Partial<ReduceConfig>;
+	frameLimits?: FrameStoreLimits;
+	canaries?: readonly string[];
+};
+
+export const SESSION_ID = "session-1" as SessionId;
+
+const MODEL = { provider: "faux-agent", modelId: "faux-sonnet" } as const;
+
+/** Everything of a simulated run, on one virtual clock: the world, the bridge, the agent and its models. */
+export class Harness {
+	readonly said: string[] = [];
+	readonly claims: string[] = [];
+	readonly errors: unknown[] = [];
+	runtime!: AgentRuntime;
+	movement!: ScriptedMovement;
+	gui!: ScriptedGui;
+	readonly faux: FauxProviderHandle;
+	readonly agent: AgentScript;
+	private launches = 0;
+	private storage!: Storage;
+	private simLoop: Promise<void> | null = null;
+	private messages = 0;
+
+	private constructor(
+		readonly clock: VirtualClock,
+		readonly world: World,
+		readonly sim: GameSim,
+		readonly store: FrameStore,
+		private readonly options: HarnessOptions,
+	) {
+		this.faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, reasoning: false, input: ["text", "image"], contextWindow: options.compaction?.contextWindow ?? DEFAULT_COMPACTION.contextWindow }] });
+		this.agent = scriptedAgent({ clock, ...(options.agentLatencyMs === undefined ? {} : { latencyMs: options.agentLatencyMs }), ...(options.inventoryEvery === undefined ? {} : { inventoryEvery: options.inventoryEvery }), ...(options.leaveUnhandled === undefined ? {} : { leaveUnhandled: options.leaveUnhandled }) });
+		this.agent.install(this.faux);
+	}
+
+	static async create(options: HarnessOptions = {}): Promise<Harness> {
+		const clock = new VirtualClock(0);
+		const world = new World(options.world ?? [], options.worldOptions);
+		const sim = new GameSim({ clock, world, ...options.sim });
+		const harness = new Harness(clock, world, sim, new FrameStore(options.frameLimits), options);
+		await harness.open();
+
+		return harness;
+	}
+
+	private async open(): Promise<void> {
+		const { options, clock } = this;
+		const given = options.storage;
+		this.storage = given === undefined ? new MemoryStorage() : typeof given === "string" ? await openNodeSqliteStorage(given) : given;
+		const models = createModels();
+		models.setProvider(this.faux.provider);
+		const readFrame = (image: Parameters<FrameStore["read"]>[0]) => this.store.read(image).unwrapOr(new Uint8Array());
+		this.movement = new ScriptedMovement(options.movementScript ?? hourMovementScript(readFrame), { clock, latencyMs: options.movementLatencyMs ?? (() => 350) });
+		this.gui = new ScriptedGui(options.guiScript ?? hourGuiScript, { clock, latencyMs: options.guiLatencyMs ?? (() => 900) });
+		this.launches += 1;
+		this.runtime = await AgentRuntime.open({
+			port: this.sim,
+			clock,
+			storage: this.storage,
+			models,
+			model: MODEL,
+			movement: this.movement,
+			gui: this.gui,
+			analyzer: simAnalyzer,
+			store: this.store,
+			session: SESSION_ID,
+			profile: { name: text("lamo", 60), about: text("A curious character who likes building and helping the owner.", 120) },
+			processBoot: `proc-${this.launches}` as BootId,
+			reduce: { ...DEFAULT_REDUCE, ...options.reduce },
+			compaction: { ...DEFAULT_COMPACTION, ...options.compaction },
+			...(options.canaries === undefined ? {} : { canaries: options.canaries }),
+			onSay: (reply) => this.said.push(reply.text),
+			onClaim: (claim) => this.claims.push(claim),
+			onError: (error) => this.errors.push(error),
+		});
+	}
+
+	/** Awaits work that depends on the virtual clock, moving time along until it is done. */
+	drive<T>(work: Promise<T>, maxMs = 60_000): Promise<T> {
+		return this.clock.until(work, maxMs);
+	}
+
+	/** Starts the bridge, if it is not running, and the agent. */
+	async start(): Promise<void> {
+		if (this.simLoop === null) this.simLoop = this.sim.start();
+		const started = await this.drive(this.runtime.start());
+
+		if (started.isErr()) throw new Error(started.error.message);
+	}
+
+	run(ms: number, stepMs = 1000): Promise<void> {
+		return this.clock.run(ms, stepMs);
+	}
+
+	/** The owner writes to the agent. */
+	async owner(textValue: string, kind: "message" | "remember-request" = "message"): Promise<MessageId> {
+		this.messages += 1;
+		const id = `msg-${this.messages}` as MessageId;
+		const command: OperatorCommand = { kind, id, text: text(textValue, 500) };
+		await this.drive(this.runtime.send(command));
+
+		return id;
+	}
+
+	/** The agent process dies: nothing is released, nothing is written, the bridge and the world go on. */
+	async crash(): Promise<void> {
+		this.runtime.abandon();
+		await this.closeController();
+	}
+
+	/** Closing waits for the conversation's tasks. A model call that sleeps on the virtual clock would never end, so they are aborted and time moves on. */
+	private async closeController(): Promise<void> {
+		const { controller } = this.runtime;
+		await this.drive(controller.root.abort(context, { background: true })).catch(() => undefined);
+		await this.drive(controller.close()).catch(() => undefined);
+	}
+
+	/** A new agent process on the same storage and the same bridge. Its start reconciles whatever the old one left live. */
+	async restart(): Promise<void> {
+		await this.open();
+		const started = await this.drive(this.runtime.start());
+
+		if (started.isErr()) throw new Error(started.error.message);
+	}
+
+	async finish(): Promise<void> {
+		await this.drive(this.runtime.shutdown());
+		this.sim.stop();
+		await this.clock.advance(100);
+		await this.closeController();
+	}
+}
