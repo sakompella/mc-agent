@@ -22,6 +22,7 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Callable
+from typing import Any
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -145,9 +146,8 @@ def wait_for_server(timeout_s: float, probe: Callable[[], str | None] = probe_se
         now = clock()
         if now >= deadline:
             raise ServerDown(reason)
-        player_missing = reason.endswith("is not on the server")
-        missing_since = (missing_since or now) if player_missing else None
-        if rejoin and player_missing and not kicked and now - missing_since >= REJOIN_AFTER_S:
+        missing_since = (now if missing_since is None else missing_since) if reason.endswith("is not on the server") else None
+        if rejoin and missing_since is not None and not kicked and now - missing_since >= REJOIN_AFTER_S:
             print(f"{run.PLAYER} is off the server, restarting the client", file=sys.stderr, flush=True)
             rejoin()
             kicked = True
@@ -191,18 +191,22 @@ def execute(
             attempt = tally(rows)[1][key] + 1
             run_id = run.make_run_id(scene, arm.label)
             context = {"suite": chosen.name, "layout": layout.id, "pass": key.pass_no, "arm": arm.label, "order": place, "attempt": attempt}
-            row = {**context, "family": scene.family, "seed": scene.seed, "scene_digest": scene.digest, "run_id": run_id, "run_dir": str(run.RUNS_DIR / run_id), "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            row: dict[str, Any] = {**context, "family": scene.family, "seed": scene.seed, "scene_digest": scene.digest, "run_id": run_id, "run_dir": str(run.RUNS_DIR / run_id), "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            bug = None
             try:
                 result = runner(scene, arm.label, seconds, list(arm.agent_cmd), list(arm.agent_args), context=context, run_id=run_id)
-                row |= {"status": "ok", "failure": None, "result": result}
+                row.update(status="ok", failure=None, result=result)
+                outcome = _summary(result)
             except Exception as error:  # noqa: BLE001 - every cause becomes a recorded reason, and KeyboardInterrupt still stops the loop
-                bug = error
-                row |= {"status": "failed", "failure": failure_of(error), "result": None}
+                failure = failure_of(error)
+                row.update(status="failed", failure=failure, result=None)
+                outcome = f"FAILED {failure['kind']}: {failure['message']}"
+                bug = error if failure["kind"] == "error" else None
             append_row(out, row)
             rows.append(row)
-            if row["failure"] and row["failure"]["kind"] == "error":
-                raise bug  # a bug in the evaluator, not a bad run: retrying it for every layout would only repeat it
-            log(f"[{number}/{total}] {layout.id} pass {key.pass_no} {arm.label} attempt {attempt}: " + (_summary(row["result"]) if row["status"] == "ok" else f"FAILED {row['failure']['kind']}: {row['failure']['message']}"))
+            if bug:
+                raise bug  # an evaluator bug, not a bad run: retrying it for every layout would only repeat it
+            log(f"[{number}/{total}] {layout.id} pass {key.pass_no} {arm.label} attempt {attempt}: {outcome}")
     done, failures = tally(rows)
     wanted = {key for key, _ in steps}
     return Counter(ok=len(wanted & done), exhausted=len({k for k in wanted if k not in done and failures[k] > retries}))
@@ -213,7 +217,7 @@ def _summary(result: dict) -> str:
 
 
 def main(argv: list[str]) -> None:
-    parser = argparse.ArgumentParser(prog="python -m liveeval compare", description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(prog="python -m liveeval compare", description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--suite", default="v1")
     parser.add_argument("--arms", nargs="+", type=Path, required=True, help="arm JSON files")
     parser.add_argument("--passes", type=int, default=1)

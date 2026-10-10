@@ -23,7 +23,7 @@ import shlex
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -284,7 +284,7 @@ def agent_outcome_line(agent: subprocess.Popen, stderr_file: Path) -> str:
     return lines[-1].removeprefix("outcome: ")
 
 
-def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], agent_args: list[str] = (), context: dict | None = None, run_id: str | None = None) -> dict:
+def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], agent_args: Sequence[str] = (), context: dict | None = None, run_id: str | None = None) -> dict:
     """Builds the scene, runs the agent in it, scores the run and puts the arena back. Raises RunFailed when the agent leaves no score."""
     run_id = run_id or make_run_id(scene, label)
     run_dir = RUNS_DIR / run_id

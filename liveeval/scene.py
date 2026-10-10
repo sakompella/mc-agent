@@ -213,7 +213,7 @@ class Scene:
     def path_length(self) -> int | None:
         """Steps of the shortest route over the block grid from the start to within GOAL_RADIUS of the gold, never
         touching a hazard cell or a cell next to one. None when there is none."""
-        grid, tx, tz = self.grid, *self.target
+        grid, (tx, tz) = self.grid, self.target
         unsafe = {(x + dx, z + dz) for x, z in grid.hazard for dx in (-1, 0, 1) for dz in (-1, 0, 1)}
         start = self.start.cell
         seen, queue = {start: 0}, deque([start])
