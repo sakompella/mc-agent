@@ -77,6 +77,11 @@ internal object BridgeHttp {
                 val input = InputRequest.parse(String(body))
                 if (Lamo.INPUT.offer(input)) json(x, 202, mapOf("ok" to true)) else json(x, 429, mapOf("error" to "Input queue full"))
             }
+            "/screen" -> {
+                expect(method, "GET")
+                val report = Lamo.screen ?: return json(x, 503, mapOf("error" to "No screen state yet"))
+                json(x, 200, report.wire())
+            }
             "/frame" -> {
                 expect(method, "GET")
                 frame(x)

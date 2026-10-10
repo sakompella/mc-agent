@@ -40,6 +40,9 @@ object Lamo : ClientModInitializer {
 
     @Volatile internal var newest: Frame? = null
     @Volatile internal var health: Map<String, Any> = mapOf("ok" to false)
+
+    /** The newest screen snapshot, written on the client thread once per tick; HTTP threads only read it. */
+    @Volatile internal var screen: ScreenReport? = null
     @Volatile internal var captureSubmitMs = 0.0
 
     @JvmField @Volatile
@@ -50,6 +53,7 @@ object Lamo : ClientModInitializer {
     private var lastCapture = 0L
     private var frameId = 0L
     private var rendererDescription: String? = null
+    private var screenReadFailed = false
 
     private class Running(val config: BridgeConfig, val server: HttpServer, val http: ExecutorService)
 
@@ -249,6 +253,18 @@ object Lamo : ClientModInitializer {
         for (action in holds.expire(now)) down(action, false)
         val noScreen = Minecraft.getInstance().screen == null
         for (action in holds.held) down(action, noScreen)
+        publishScreen()
+    }
+
+    private fun publishScreen() {
+        try {
+            screen = ScreenReader.read(Minecraft.getInstance())
+            screenReadFailed = false
+        } catch (e: Exception) {
+            screen = null
+            if (!screenReadFailed) LOG.warn("Screen read failed", e)
+            screenReadFailed = true
+        }
     }
 
     @JvmStatic

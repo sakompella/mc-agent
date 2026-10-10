@@ -15,7 +15,8 @@
     "WindowVulkanVsyncMixin",
     "WindowSizingMixin",
     "VulkanGlfwInitMixin",
-    "KeyMappingAccessor"
+    "KeyMappingAccessor",
+    "ChatComponentAccessor"
   ],
   "injectors": {
     "defaultRequire": 1
