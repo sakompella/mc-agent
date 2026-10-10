@@ -137,7 +137,7 @@ The server's events go in the run directory as `server.jsonl`, beside `steps.jso
 
 ## Results so far
 
-The rows below were measured with the Python agent (v0.1 and its experiments), before it was removed (ADR-0018). `--backend` and the Haiku, Luna, planner and vote modes were flags of that agent. The async TS harness has its own live results in `agent-ts/README.md`.
+The rows below, except the v1 baseline, were measured with the Python agent (v0.1 and its experiments), before it was removed (ADR-0018). `--backend` and the Haiku, Luna, planner and vote modes were flags of that agent. The async TS harness has its own live results in `agent-ts/README.md`.
 
 ### Offline decision eval
 

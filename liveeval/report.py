@@ -224,7 +224,7 @@ def disagreement_note(rows: list[dict]) -> str:
     ok = [r["result"] for r in rows if r["status"] == "ok"]
     off = sum(r.get("server", {}).get("status") != "ok" for r in ok)
     split = sum(bool(r.get("disagreements")) for r in ok)
-    return f"{off} of {len(ok)} runs had no server events and were scored by the RCON sampler. The sampler and the server disagreed on {split} runs."
+    return f"{off} of {len(ok)} runs had no server events and were scored by the RCON sampler. Runs where the sampler and the server disagree: {split}."
 
 
 def build(rows: list[dict], names: list[str]) -> str:
