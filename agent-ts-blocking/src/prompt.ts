@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { REPO_ROOT } from "./bridge.ts";
 import type { Action } from "./controls.ts";
 
-/** The system prompt and the per-step text live in files that `agent/sonnet.py` reads too (`load_prompt`). Never copy their text into code. */
-export const PROMPT_DIR = join(REPO_ROOT, "agent", "prompts");
+/** The system prompt and the per-step text live in the files of `prompts/`, shared with the other harness. Never copy their text into code. */
+export const PROMPT_DIR = join(REPO_ROOT, "prompts");
 export const MEMORY_STEPS = 5;
 
 export type Prompts = { system: string; step: string };

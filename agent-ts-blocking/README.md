@@ -5,7 +5,7 @@ The blocking TypeScript harness on `@earendil-works/pi-durable` and `@earendil-w
 Python is the spec. Each step sends the model exactly what `sonnet.py` sends for the same prompt files:
 
 - One user message. The newest frame first, then the step text (the objective every step and the last 5 `control - reason` lines).
-- The system text from `agent/prompts/system.md`, the step text from `agent/prompts/step.md`. Both are read at run time, so one edit changes every harness. No prompt text is copied into this directory.
+- The system text from `prompts/system.md`, the step text from `prompts/step.md`. Both are read at run time, so one edit changes every harness. No prompt text is copied into this directory.
 - A JSON reply, no tools, no streaming, no earlier assistant turns, no thinking blocks.
 - `claude-sonnet-5-5`, `thinking: adaptive`, `output_config.effort: medium`, `max_tokens` 1024. The call limit is 8 s, with no retry. A failed call becomes `stop`.
 - Exactly one action per step. The loop is one model call, then the pulse, then the next frame.

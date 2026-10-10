@@ -2,7 +2,7 @@
 
     cd <repo root> && uv run --with httpx --with python-dotenv python agent-ts-blocking/scripts/gen_python_golden.py
 
-Output is `test/fixtures/python-golden.json`: what Python builds from the prompt files in `agent/prompts/`. Rerun it
+Output is `test/fixtures/python-golden.json`: what Python builds from the prompt files in `prompts/`. Rerun it
 whenever the prompt or the Python request code changes, and the TS tests then check against the new Python.
 """
 

@@ -151,7 +151,7 @@ def main() -> None:
     parser.add_argument("--threshold", type=float, default=0.6, help="vote: least vote share to act on")
     parser.add_argument("--effort", choices=luna.EFFORTS, default="low", help="luna: reasoning effort")
     parser.add_argument("--executor", choices=EXECUTORS, default="haiku", help="planner: which model acts on each frame")
-    parser.add_argument("--prompt", choices=sonnet.PROMPT_NAMES, default=sonnet.DEFAULT_PROMPT, help="sonnet: which agent/prompts/ variant")
+    parser.add_argument("--prompt", choices=sonnet.PROMPT_NAMES, default=sonnet.DEFAULT_PROMPT, help="sonnet: which prompts/ variant")
     parser.add_argument("--frame", default="640x360", help="WIDTHxHEIGHT, add :jpeg or :jpeg:QUALITY for JPEG")
     parser.add_argument("--overlap", type=float, default=1.0, help="share of a pulse to wait before fetching the next frame")
     parser.add_argument("--log", type=Path, help="JSONL path, default logs/agent/<time>-<backend>.jsonl")

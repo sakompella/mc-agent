@@ -1,6 +1,6 @@
 # Prompts
 
-The text Sonnet sees. `agent/sonnet.py` reads these files at run time, and the TypeScript harnesses read the same files, so one edit changes every harness.
+The text Sonnet sees. The Python v0.1 loop and the TypeScript harnesses read the same files at run time, so one edit changes every harness.
 
 A variant is a pair of files. `v01` is `system.md` and `step.md`. Any other variant `NAME` is `system_NAME.md` and `step_NAME.md`. Select one with `--prompt NAME` (`python -m agent`).
 

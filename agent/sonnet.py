@@ -38,7 +38,7 @@ TURNS = {"turn_left": -1, "turn_right": 1}
 NO_AMOUNT = ("stop", "close_menu", "respawn", "done")
 CONTROLS = (*HELD_KEYS, *TURNS, *NO_AMOUNT)
 
-PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 PROMPT_NAMES = ("v01", "general", "general_notes")
 DEFAULT_PROMPT = "v01"
 NO_RECENT = "(none yet)"
@@ -47,7 +47,7 @@ PLACEHOLDER = re.compile(r"\{(objective|recent|notes)\}")
 
 @dataclass(frozen=True)
 class Prompt:
-    """Two files in agent/prompts/: the system text as is, and the per-step user text with {placeholders}. See prompts/README.md."""
+    """Two files in prompts/: the system text as is, and the per-step user text with {placeholders}. See prompts/README.md."""
 
     name: str
     system: str

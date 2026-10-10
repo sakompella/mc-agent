@@ -13,7 +13,7 @@ bun run src/main.ts --resume latest                          # after a crash or 
 bun run check && bun test --timeout 20000                    # types and tests, no game needed
 ```
 
-Flags: `--seconds` (60), `--model sonnet|sonnet-low|haiku`, `--prompt v01` (any variant of `agent/prompts/`), `--log`, `--store`, `--max-steps` (200), `--resume`, and for tests `--prompts-dir`, `--endpoint-url`, `--bridge-url`, `--bridge-token-file`. The last stdout line is `outcome: reached|time|steps|stopped`. The key comes from `$MODEL_API_KEY` or `~/.prime/agent/models.json`, lives in a closure and is never logged.
+Flags: `--seconds` (60), `--model sonnet|sonnet-low|haiku`, `--prompt v01` (any variant of `prompts/`), `--log`, `--store`, `--max-steps` (200), `--resume`, and for tests `--prompts-dir`, `--endpoint-url`, `--bridge-url`, `--bridge-token-file`. The last stdout line is `outcome: reached|time|steps|stopped`. The key comes from `$MODEL_API_KEY` or `~/.prime/agent/models.json`, lives in a closure and is never logged.
 
 Score it live: `python agent-ts/scripts/live_compare.py run --out logs/agent/async_port.jsonl` (interleaves it with the Python control through `agent.live_eval --agent-cmd`; `summary FILE` prints the table).
 
@@ -21,7 +21,7 @@ Score it live: `python agent-ts/scripts/live_compare.py run --out logs/agent/asy
 
 Each step is one request, built by `buildRequest` in `src/model.ts`:
 
-- `system`: `agent/prompts/system.md`, as is. The user text is `agent/prompts/step.md` with `{objective}` and `{recent}` filled in one pass. The frame comes first, then the text.
+- `system`: `prompts/system.md`, as is. The user text is `prompts/step.md` with `{objective}` and `{recent}` filled in one pass. The frame comes first, then the text.
 - One user turn, one frame (the newest, fetched after the last pulse and its 150 ms settle), the objective, the last 5 `control amount - reason` lines. No tools, no `stream`, no earlier assistant turns, no thinking blocks, no earlier frames. `thinking: adaptive`, `output_config.effort: medium`, `max_tokens: 1024`.
 - The reply is JSON text. `parseAction` turns it into one action. Anything invalid becomes `stop`.
 
@@ -102,7 +102,7 @@ Read this carefully.
 | File | Owns |
 |---|---|
 | `src/controls.ts` | The control set and bounds, `parseAction` (parse, don't validate), the bridge request. |
-| `src/prompt.ts` | Reads `agent/prompts/`, fills the step template. |
+| `src/prompt.ts` | Reads `prompts/`, fills the step template. |
 | `src/model.ts` | Model specs, `buildRequest`, the plain endpoint call. |
 | `src/step.ts` | The step task. |
 | `src/episode.ts` | `EpisodeDoc`: deadline, step counter, memory, running action, log lines, outcome. |

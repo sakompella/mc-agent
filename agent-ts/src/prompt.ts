@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT } from "./bridge.ts";
 
-/** The files `agent/sonnet.py` also reads. See `agent/prompts/README.md`. */
-export const PROMPTS_DIR = join(REPO_ROOT, "agent", "prompts");
+/** The prompt files, shared with the other harness. See `prompts/README.md`. */
+export const PROMPTS_DIR = join(REPO_ROOT, "prompts");
 
 /** `system` is sent as it is. `step` is the template of the user text, with the placeholders `{objective}`, `{recent}` and `{notes}`. */
 export type Prompts = { system: string; step: string };
