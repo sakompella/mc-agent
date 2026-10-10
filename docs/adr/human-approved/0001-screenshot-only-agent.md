@@ -1,21 +1,39 @@
-# 0001. The agent sees only what a player sees
+# 0001. The agent gets only what is on the player's screen
 
-- Status: accepted
+- Status: accepted (amended 2026-10-10)
 - Date: 2026-10-09
-- Approved by: Owner, original brief (2026-10-07)
+- Approved by: Owner, original brief (2026-10-07); amended by the owner 2026-10-10
 
 ## Context
 
-The project tests whether a model can play Minecraft from the screen, like a person.
+The project tests whether a model can play Minecraft like a person. The first rule was screenshot-only: everything the agent knows had to come from pixels. On 2026-10-10 the owner relaxed how information may be obtained, not what information is allowed: parsing the screen with a model is slow and not more honest than reading the same thing from the client.
 
 ## Decision
 
-The agent gets the screenshot, the objective and its own past actions and reasons. Coordinates, block and entity data, RCON and server events never go into a model request. They may be used only to build scenes and to score runs.
+A model may receive only information that is visible on the player's screen at that moment, at normal settings, with no debug screen (F3). Where it comes from does not matter: the `lamo` client mod may read it from game internals instead of a model reading it from pixels.
+
+Allowed, because a player reads it off the screen:
+
+- the rendered frame;
+- which screen is open (the game world, inventory, a container, crafting, chat, the death screen, a menu) and its title;
+- the HUD as shown: health, hunger, armor, air, experience level, the hotbar with item icons, counts and the selected slot;
+- inventory and container contents while that screen is open;
+- chat and system messages while they are on screen, such as death messages;
+- item tooltips while one is shown.
+
+Not allowed, because it isn't on the screen:
+
+- coordinates, facing as numbers, or anything from the debug screen;
+- what block or entity is where in the world (the agent sees the world only as pixels), including anything behind other blocks, out of view or in unloaded chunks;
+- exact distances, mob health, entity ids, server state, RCON output, telemetry;
+- facts computed from hidden state (paths, reach, raycasts).
+
+The objective, the owner's messages and the agent's own past actions, reasons and notes are allowed as before. Privileged data may still be used to build scenes and to score runs, never as model input.
 
 ## Consequences
 
-Scoring needs a separate evaluator path (`agent/live_eval.py`, the telemetry plugin). Any new input to the model must be checked against this rule.
+Screen and HUD state from the client mod can route input (movement controller in the world, GUI controller in menus) and can go into model requests as text. Every new input field must be checked against the two lists above; a field that is on screen only sometimes is sent only while it is on screen.
 
 ## Evidence
 
-docs/OWNER_RULES.md
+docs/OWNER_RULES.md, docs/AGENT_DESIGN.md
