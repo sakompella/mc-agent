@@ -14,7 +14,7 @@ An agent plays Minecraft from what a normal player sees: the screenshot, an obje
 
 ## Models
 
-- For now there are no Jev or Jev-like decision models. Claude Sonnet 5.5 does everything in the loop. The Jev code stays in the repo but is not to be used.
+- For now there are no Jev or Jev-like decision models. Claude Sonnet 5.5 does everything in the loop. The Jev policy and backends went away with the Python agent (ADR-0018). Only the offline adapters in `eval/adapters.py` remain.
 - Workers use Sonnet 5.5 at medium effort or higher for real work.
 - Verify every worker's output yourself before reporting. Run the tests, read the diffs and check live state.
 

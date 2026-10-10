@@ -9,7 +9,7 @@ Rules:
 
 - New decisions an agent makes go in `ai-approved/`.
 - Move an ADR to `human-approved/` only when the owner explicitly approves it, and update its `Approved by` line with who and when.
-- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0018.
+- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0019.
 - To change a decision, write a new ADR that supersedes the old one, and set the old one's status to `superseded by NNNN`.
 
 | ADR | Decision | Approved by |
@@ -31,3 +31,4 @@ Rules:
 | [0015](ai-approved/0015-live-eval.md) | Live scoring in a restored arena | agent |
 | [0016](ai-approved/0016-keep-adaptive-thinking.md) | Keep adaptive thinking at medium effort | agent |
 | [0017](ai-approved/0017-offline-eval-diagnostic-only.md) | The offline eval set is a diagnostic | agent |
+| [0018](human-approved/0018-async-ts-harness-is-the-agent.md) | The async TS harness is the agent; the Python agent is removed | owner |

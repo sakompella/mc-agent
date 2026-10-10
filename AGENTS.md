@@ -6,7 +6,21 @@ Start with:
 
 - `CONTEXT.md` for the vocabulary.
 - `docs/OWNER_RULES.md` for the owner's standing rules. The binding decisions are in `docs/adr/human-approved/`.
-- `docs/README.md` for the docs index, `docs/V0_1.md` for the current agent, `RUNBOOK.md` for commands.
+- `docs/README.md` for the docs index, `agent-ts/README.md` for the agent, `docs/V0_1.md` for the v0.1 baseline, `RUNBOOK.md` for commands.
+
+Layout in one line each:
+
+- `agent-ts/` is the agent: the async TypeScript harness (ADR-0018). `agent-ts-blocking/` is the other TS harness, kept until the owner decides. The Python loop is gone. Find it at tag `v0.1`.
+- `prompts/` holds the prompt files that both harnesses read.
+- `liveeval/` is the Python evaluator. It scores any agent in the real game (`python -m liveeval gold`). `eval/` is the offline eval set.
+
+Checks, from the repo root. None needs the game.
+
+```sh
+python -m unittest discover -s liveeval/tests -t .
+(cd agent-ts && bun run check && bun test --timeout 20000)
+(cd agent-ts-blocking && bun run check && bun test --timeout 20000)
+```
 
 Rules that are easy to break:
 

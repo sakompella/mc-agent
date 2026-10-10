@@ -22,8 +22,9 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 ## The agent
 
-- **agent**: the program that turns frames into input. **v0.1** is the tagged version: one model, Claude Sonnet 5.5, doing everything.
-- **harness**: the loop around the model. There are three: the Python harness (`agent/`, the reference), the **blocking** TS harness (`agent-ts-blocking/`) and the **async** TS harness (`agent-ts/`).
+- **agent**: the program that turns frames into input. It is the async TS harness (`agent-ts/`, ADR-0018). **v0.1** is the tagged version, `v0.1`: the Python loop with one model, Claude Sonnet 5.5, doing everything. The agent sends the same request.
+- **harness**: the loop around the model. There are two: the **async** TS harness (`agent-ts/`, the agent) and the **blocking** TS harness (`agent-ts-blocking/`, kept until the owner decides). The Python harness was removed (it is at tag `v0.1`).
+- **evaluator**: the code that builds scenes, runs an agent and scores it from server state: `liveeval/`. It knows nothing about any one agent. It runs a command and reads the step log.
 - **brain** or **backend**: which model and settings a harness uses (`--backend`).
 - **step**: one decision: frame in, one control out.
 - **control**: one action from the fixed set: forward, jump_forward, strafe_left, strafe_right, back_off, turn_left, turn_right, stop, close_menu, respawn, done.
@@ -42,7 +43,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **objective**: the task given to the agent, such as "walk to the gold block".
 - **scenario**: a scene built for a run: `gold`, `lava`, `search`.
 - **arena**: the fixed area where scenarios are built, saved and restored. One run at a time, enforced by `run/arena.lock`.
-- **live eval**: running and scoring scenarios in the real game with `agent/live_eval.py`.
+- **live eval**: running and scoring scenarios in the real game with `python -m liveeval`.
 - **reached**: `lamo` got within 2.5 blocks of the target.
 - **lava entry**: `lamo` stepped into the lava pool. Counted per run and in total.
 - **false done**: the agent said `done` before reaching the target.

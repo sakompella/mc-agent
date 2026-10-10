@@ -1,13 +1,15 @@
 # Live tests
 
-`agent/live_eval.py` runs the agent against a built scene and scores it with RCON. The model never sees the scoring.
+`liveeval/` runs an agent against a built scene and scores it with RCON and the server's telemetry. The model never sees the scoring. The default agent is the async TypeScript harness (`agent-ts/`, ADR-0018).
 
 ```sh
-python -m agent.live_eval gold   # or lava or search; --seconds 60 by default
-python -m agent.live_eval restore
+python -m liveeval gold   # or lava or search; --seconds 60 by default
+python -m liveeval restore
 ```
 
-`--backend` defaults to `sonnet`. Other values: `haiku`, `luna` (with `--agent-args "--effort none|low"`), `planner` (with `--agent-args "--executor luna --effort low"`), `vote`. `restore` undoes a run that was cut short.
+The agent is `bun run agent-ts/src/main.ts`, run from the repo root, and the result is labelled `ts-async`. To score another agent, pass `--agent-cmd "<command>" --label <name>`. The command gets `"<objective>" --seconds N --log FILE` and must write one JSON line per decision to the log (the keys `liveeval/run.py` `log_stats` reads: `frame_age_ms`, `latency_ms`, `usage`, `control`, `timeout`, `dropped_stale`, `error`) and print `outcome: ...` last. `--agent-args "--model sonnet-low"` adds flags to the agent. `restore` undoes a run that was cut short.
+
+Interleaved comparisons of two agents: `python agent-ts/scripts/live_compare.py run --out FILE` (async against blocking), and `summary FILE`.
 
 ## Scenarios
 
@@ -37,7 +39,7 @@ The player position is sampled every 0.2 s.
 
 Each run takes an exclusive `flock` on `run/arena.lock`, from the arena backup to the restore. A second run, or `restore`, prints `waiting for arena` on stderr and waits. Hold the same lock around anything else that needs a quiet server, such as a restart or a tick-time measurement. If a run dies, the next run puts the dead run's backup back before it takes its own, so a half-built scene never becomes the arena.
 
-`agent/live_eval.py` also marks each run in the `lamo-telemetry` plugin and scores the run from the server's own events. The RCON sampler stays as a cross-check.
+`liveeval/` also marks each run in the `lamo-telemetry` plugin and scores the run from the server's own events. The RCON sampler stays as a cross-check.
 
 | Field | Meaning |
 | --- | --- |
@@ -53,6 +55,8 @@ Each run takes an exclusive `flock` on `run/arena.lock`, from the arena backup t
 The server's events go next to the step log as `<log>.server.jsonl` (for example `20261009-130712-lava-haiku.server.jsonl`, beside `...-lava-haiku.jsonl`). If the plugin is missing or the fetch fails, `server.status` says so and the run is scored by the sampler alone.
 
 ## Results so far
+
+The rows below were measured with the Python agent (v0.1 and its experiments), before it was removed (ADR-0018). `--backend` and the Haiku, Luna, planner and vote modes were flags of that agent. The async TS harness has its own live results in `agent-ts/README.md`.
 
 ### Offline decision eval
 
