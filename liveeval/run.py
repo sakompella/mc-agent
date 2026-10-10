@@ -1,4 +1,10 @@
-"""Live scenarios for the agent loop, scored with RCON. The model never sees any of this.
+"""Live scenarios for an agent, scored with RCON and the server's telemetry. The model never sees any of this.
+
+    python -m liveeval gold|lava|search [--seconds N] [--agent-cmd CMD --label NAME]
+    python -m liveeval restore
+
+The agent is any command that takes "<objective> --seconds N --log FILE", writes one JSON line per decision to the log
+(the keys `log_stats` reads) and prints "outcome: ..." last. The default is the async TypeScript harness.
 
 Facing south (+z), east (+x) is on the player's left. The gold target is 9 blocks ahead and 5 to the left.
 """
@@ -22,9 +28,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
 from rcon import Rcon  # noqa: E402
 
-from agent import server_telemetry  # noqa: E402
+from liveeval import server_telemetry  # noqa: E402
 
-PLAYER = (Path(__file__).resolve().parent.parent / "client/player_name.txt").read_text().strip()
+ROOT = Path(__file__).resolve().parent.parent
+PLAYER = (ROOT / "client/player_name.txt").read_text().strip()
+DEFAULT_AGENT_CMD = ["bun", "run", "agent-ts/src/main.ts"]  # relative to ROOT, where the agent runs
+DEFAULT_LABEL = "ts-async"
 START = (900.5, 77.0, 101.5)
 GOLD_CENTER = (906.0, 110.0)
 REACHED_WITHIN = 2.5
@@ -34,9 +43,9 @@ SAMPLE_S = 0.2
 BOX = (880, 76, 90, 920, 84, 140)  # every block the scenarios touch
 BACKUP_DX = 2000  # far enough east that the copy shades nothing near the arena
 BACKUP_Y = 200  # open sky there, so the copy overwrites no terrain
-LOG_DIR = Path(__file__).resolve().parent.parent / "logs" / "agent"
+LOG_DIR = ROOT / "logs" / "agent"
 CHANGES = LOG_DIR / "live_world_changes.json"
-ARENA_LOCK = Path(__file__).resolve().parent.parent / "run" / "arena.lock"
+ARENA_LOCK = ROOT / "run" / "arena.lock"
 LAVA_POOL = (898, 103, 902, 107)  # x0 z0 x1 z1, one block deep, top level with the floor
 
 FLOOR = ["fill 880 76 90 920 76 140 stone", "fill 880 77 90 920 84 140 air"]
@@ -214,7 +223,7 @@ def score_on_server(log: Path, server_run, stop_reply: dict | None, unavailable:
     return {"server": {"status": "ok", **server}, "disagreements": server_telemetry.disagreements(rcon_result, server)}
 
 
-def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_args: list[str] = (), agent_cmd: list[str] = ()) -> dict:
+def run_scenario(name: str, label: str, seconds: float, objective: str, agent_cmd: list[str], agent_args: list[str] = ()) -> dict:
     server_run = None
     server_stop = None
     server_unavailable = None
@@ -227,25 +236,17 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_
                 rcon.command(command)
             rcon.command(f"tp {PLAYER} 900.5 77 101.5 {START_YAW.get(name, 0)} 5")
             time.sleep(1)
-            log = LOG_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}-{backend}.jsonl"
+            log = LOG_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}-{label}.jsonl"
             try:
                 server_run = server_telemetry.start_run(rcon, server_telemetry.run_id_for(log))
             except server_telemetry.Unavailable as unavailable:
                 print(f"server telemetry off: {unavailable}", file=sys.stderr)
                 server_unavailable = str(unavailable)
-            # An external agent gets "<objective> --seconds N --log FILE" and prints "outcome: ..." last.
-            command = [*agent_cmd, objective] if agent_cmd else [sys.executable, "-m", "agent", objective, "--backend", backend]
             agent = subprocess.Popen(
-                [
-                    *command,
-                    "--seconds",
-                    str(seconds),
-                    "--log",
-                    str(log),
-                    *agent_args,
-                ],
+                [*agent_cmd, objective, "--seconds", str(seconds), "--log", str(log), *agent_args],
                 stdout=subprocess.PIPE,
                 text=True,
+                cwd=ROOT,
             )
             started, started_wall = time.monotonic(), time.time()
             samples = []
@@ -270,7 +271,7 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_
     stats["decisions_per_s"] = round(stats.pop("decisions") / run_s, 2)
     result = {
         "scenario": name,
-        "backend": backend,
+        "label": label,
         "agent_args": agent_args,
         "agent_cmd": agent_cmd,
         "log": str(log),
@@ -285,20 +286,26 @@ def run_scenario(name: str, backend: str, seconds: float, objective: str, agent_
     return {**result, **score_on_server(log, server_run, server_stop, server_unavailable, started_wall, result)}
 
 
+def agent_label(agent_cmd: list[str], label: str | None) -> str:
+    return label or (DEFAULT_LABEL if agent_cmd == DEFAULT_AGENT_CMD else "custom")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("scenario", choices=[*SCENARIOS, "restore"])
-    parser.add_argument("--backend", default="sonnet")
+    parser.add_argument("--label", help=f"names the agent in the log file and the result (default {DEFAULT_LABEL} for the default agent, else custom)")
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--objective", default="walk to the gold block")
-    parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--frame 320x180:jpeg --overlap 0.5"')
-    parser.add_argument("--agent-cmd", default="", help='score an external agent instead of -m agent, e.g. "bun run agent-ts/src/main.ts"; --backend then only labels the log')
+    parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--model sonnet-low"')
+    parser.add_argument("--agent-cmd", default=shlex.join(DEFAULT_AGENT_CMD), help="the agent to score, run from the repository root")
     args = parser.parse_args()
     if args.scenario == "restore":
         with arena_lock(), Rcon() as rcon:
             restore_world(rcon)
         return
-    print(json.dumps(run_scenario(args.scenario, args.backend, args.seconds, args.objective, shlex.split(args.agent_args), shlex.split(args.agent_cmd))))
+    agent_cmd = shlex.split(args.agent_cmd)
+    label = agent_label(agent_cmd, args.label)
+    print(json.dumps(run_scenario(args.scenario, label, args.seconds, args.objective, agent_cmd, shlex.split(args.agent_args))))
 
 
 if __name__ == "__main__":

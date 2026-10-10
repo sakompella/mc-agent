@@ -57,7 +57,7 @@ Every line has `tick` (server tick), `ms` (epoch ms on the server clock), `playe
 
 ## Fetch
 
-`agent/live_eval.py` marks each run over RCON and pulls the file over the VM's ssh target (`MC_SERVER_SSH` in `run/site.env`):
+`liveeval/` marks each run over RCON and pulls the file over the VM's ssh target (`MC_SERVER_SSH` in `run/site.env`):
 
 ```sh
 ssh <target> cat clef-server/server/plugins/LamoTelemetry/runs/<id>.jsonl

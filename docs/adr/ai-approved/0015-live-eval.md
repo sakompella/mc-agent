@@ -10,7 +10,7 @@ Live runs must be comparable and must not damage the world.
 
 ## Decision
 
-`agent/live_eval.py` builds the scene, saves the arena to x+2000 under open sky, runs the agent, scores from privileged state, and restores the arena. An exclusive lock on `run/arena.lock` serializes runs. `mc.sh up` clears leftover forceloads. Each run writes a positions sidecar.
+`liveeval/run.py` builds the scene, saves the arena to x+2000 under open sky, runs the agent, scores from privileged state, and restores the arena. An exclusive lock on `run/arena.lock` serializes runs. `mc.sh up` clears leftover forceloads. Each run writes a positions sidecar.
 
 ## Consequences
 

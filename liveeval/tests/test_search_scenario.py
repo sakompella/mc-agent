@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from agent import live_eval
+from liveeval import run as live_eval
 
 
 class SearchScenario(unittest.TestCase):

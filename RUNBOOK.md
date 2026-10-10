@@ -18,6 +18,16 @@ tools/mc.sh sync-server  # copy server/run.sh and server/clef-mc.service to the 
 
 `up` is safe to repeat. It sets noon, clear weather, `spawn_mobs false`, `advance_time false`, `advance_weather false`.
 
+## Score an agent live
+
+```sh
+python -m liveeval gold --seconds 60     # or lava or search; scores the async TypeScript agent (label ts-async)
+python -m liveeval gold --agent-cmd "bun run agent-ts-blocking/src/main.ts" --label ts-blocking
+python -m liveeval restore               # put the arena back after a run that was cut short
+```
+
+It needs the stack up (`tools/mc.sh up`) and nothing but the standard library on the Python side. The agent runs from the repo root as `<command> "<objective>" --seconds N --log FILE`, so any agent that writes the step log and ends with `outcome: ...` can be scored. Scenarios, scoring and the arena lock are in `docs/LIVE_TESTS.md`.
+
 ## Server variant
 
 The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 54846016 bytes).

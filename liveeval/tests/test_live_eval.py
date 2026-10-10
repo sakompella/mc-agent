@@ -7,9 +7,9 @@ from contextlib import redirect_stderr
 from io import StringIO
 from pathlib import Path
 
-from agent import server_telemetry
-from agent import live_eval
-from agent.live_eval import LAVA_POOL, Sample, arena_lock, lava_entry_times, save_world, score_on_server, write_positions
+from liveeval import run as live_eval
+from liveeval import server_telemetry
+from liveeval.run import LAVA_POOL, Sample, arena_lock, lava_entry_times, save_world, score_on_server, write_positions
 
 X0, Z0, _, _ = LAVA_POOL
 OUT, IN = Sample(0.0, X0 - 3.5, 77.0, Z0 + 0.5), Sample(0.0, X0 + 0.5, 76.5, Z0 + 0.5)

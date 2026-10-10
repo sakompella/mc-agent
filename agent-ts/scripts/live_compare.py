@@ -1,10 +1,10 @@
-"""Interleaves live runs of the Python v0.1 agent (control) and the async harness, then summarizes them.
+"""Interleaves live runs of the async and the blocking harness, then summarizes them.
 
     cd <repo root> && python agent-ts/scripts/live_compare.py run --out logs/agent/async_port.jsonl --lava 10 --gold 5
     python agent-ts/scripts/live_compare.py summary logs/agent/async_port.jsonl
 
-`run` skips runs already in the file, so it resumes after an interruption. Each run is `agent.live_eval` with
-`--agent-cmd`. live_eval holds the arena lock, so runs from other workers queue. Alternating the order each round
+`run` skips runs already in the file, so it resumes after an interruption. Each run is `python -m liveeval`. It holds the
+arena lock, so runs from other workers queue. Alternating the order each round
 spreads slow drift in the arena over both variants.
 """
 
@@ -21,10 +21,10 @@ from datetime import datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-EVAL = ["uv", "run", "--with", "httpx", "--with", "python-dotenv", "python", "-m", "agent.live_eval"]
+EVAL = [sys.executable, "-m", "liveeval"]
 VARIANTS = {
-    "python": ["--backend", "sonnet"],
-    "async": ["--backend", "ts-async-v01", "--agent-cmd", "bun run agent-ts/src/main.ts"],
+    "async": ["--label", "ts-async"],
+    "blocking": ["--label", "ts-blocking", "--agent-cmd", "bun run agent-ts-blocking/src/main.ts"],
 }
 
 

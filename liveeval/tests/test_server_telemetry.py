@@ -2,7 +2,7 @@ import json
 import unittest
 from datetime import datetime
 
-from agent.server_telemetry import ClockOffset, Unavailable, command, disagreements, measure_clock, parse_events, run_id_for, start_run, step_before, summarize
+from liveeval.server_telemetry import ClockOffset, Unavailable, command, disagreements, measure_clock, parse_events, run_id_for, start_run, step_before, summarize
 from pathlib import Path
 
 CLOCK = ClockOffset(seconds=2.0, rtt_ms=3.0)

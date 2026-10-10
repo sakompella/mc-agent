@@ -5,7 +5,7 @@ Alternates the plugin's run on and off every BLOCK_WINDOWS windows of `tick quer
 drift hit both states equally. Holds the arena lock, so no other live run disturbs it.
 
 python3 bench/plugin_overhead.py idle [seconds]      # lamo stands at the spawn
-python3 bench/plugin_overhead.py moving [seconds]    # a Sonnet agent walks lamo around for the whole time
+python3 bench/plugin_overhead.py moving [seconds]    # the default agent walks lamo around for the whole time
 """
 import json
 import math
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "bench")]
 from rcon import Rcon  # noqa: E402
 
-from agent import live_eval, server_telemetry  # noqa: E402
+from liveeval import run as live_eval, server_telemetry  # noqa: E402
 from tick_query import WINDOW  # noqa: E402
 
 WINDOW_S = 5
@@ -75,7 +75,7 @@ def main() -> None:
                     rcon.command(scene)
                 rcon.command(f"tp {live_eval.PLAYER} 900.5 77 101.5 0 5")
                 time.sleep(1)
-                agent = subprocess.Popen(["uv", "run", "--with", "httpx", "--with", "python-dotenv", "python", "-m", "agent", WALK, "--seconds", str(seconds), "--log", "/tmp/plugin_overhead_agent.jsonl"], stdout=subprocess.DEVNULL, cwd=ROOT)
+                agent = subprocess.Popen([*live_eval.DEFAULT_AGENT_CMD, WALK, "--seconds", str(seconds), "--log", "/tmp/plugin_overhead_agent.jsonl"], stdout=subprocess.DEVNULL, cwd=ROOT)
             rows = windows(rcon, seconds, agent)
         finally:
             if agent and agent.poll() is None:
