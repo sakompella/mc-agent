@@ -56,7 +56,10 @@ def text_prompt(questions: Sequence[AskedQuestion]) -> str:
         lines.append(f"{q.id}: {q.text}")
         lines += [f"  {cid}: {text}" for cid, text in q.choices]
     shape = ", ".join(f'"{q.id}": "<option id>"' for q in questions)
-    lines += ["", f"Reply with only a JSON object that gives one option id for each question id: {{{shape}}}."]
+    lines += [
+        "",
+        f"Reply with only a JSON object that gives one option id for each question id: {{{shape}}}.",
+    ]
     return "\n".join(lines)
 
 
@@ -66,7 +69,9 @@ def env_value(name: str, env_file: Path = ROOT / ".env") -> str:
         return os.environ[name]
     if env_file.exists():
         for line in env_file.read_text().splitlines():
-            if (m := re.match(r"\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*?)\s*$", line)) and m.group(1) == name:
+            if (
+                m := re.match(r"\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*?)\s*$", line)
+            ) and m.group(1) == name:
                 return m.group(2).strip("'\"")
     raise CallFailed(f"{name} is not set in the environment or in {env_file}")
 
@@ -83,7 +88,9 @@ def endpoint_key() -> str:
 def endpoint_price(model_id: str) -> dict | None:
     """The list price per million tokens the owner's models file gives, for a list-equivalent cost of the calls."""
     try:
-        models = json.loads(MODELS_FILE.read_text())["providers"]["claude"]["models"]
+        models = json.loads(MODELS_FILE.read_text())["providers"]["claude"][
+            "models"
+        ]
     except (OSError, KeyError, ValueError):
         return None
     return next((m.get("cost") for m in models if m["id"] == model_id), None)
@@ -97,8 +104,16 @@ def _post(url: str, body: dict, headers: dict[str, str], secret: str) -> dict:
             with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
                 return json.load(response)
         except urllib.error.HTTPError as error:
-            text = error.read().decode(errors="replace").replace(secret, "[redacted]")[:300]
-            if error.code not in RETRY_STATUSES or attempt == RETRIES or "quota_exceeded" in text:
+            text = (
+                error.read()
+                .decode(errors="replace")
+                .replace(secret, "[redacted]")[:300]
+            )
+            if (
+                error.code not in RETRY_STATUSES
+                or attempt == RETRIES
+                or "quota_exceeded" in text
+            ):
                 raise CallFailed(f"HTTP {error.code}: {text}") from None
         except (TimeoutError, urllib.error.URLError) as error:
             if attempt == RETRIES:
@@ -107,7 +122,9 @@ def _post(url: str, body: dict, headers: dict[str, str], secret: str) -> dict:
     raise AssertionError("unreachable")
 
 
-def parse_choices(text: str, questions: Sequence[AskedQuestion]) -> dict[str, str | None]:
+def parse_choices(
+    text: str, questions: Sequence[AskedQuestion]
+) -> dict[str, str | None]:
     """The last JSON object in a reply, keeping only valid option ids."""
     found = None
     for match in re.finditer(r"\{[^{}]*\}", text):
@@ -116,7 +133,10 @@ def parse_choices(text: str, questions: Sequence[AskedQuestion]) -> dict[str, st
         except ValueError:
             continue
     found = found if isinstance(found, dict) else {}
-    return {q.id: (found.get(q.id) if found.get(q.id) in dict(q.choices) else None) for q in questions}
+    return {
+        q.id: (found.get(q.id) if found.get(q.id) in dict(q.choices) else None)
+        for q in questions
+    }
 
 
 @dataclass(frozen=True)
@@ -130,20 +150,66 @@ class Claude:
 
     def ask(self, png: bytes, questions: Sequence[AskedQuestion]) -> Reply:
         key = endpoint_key()
-        thinking = {"thinking": {"type": "disabled"}} if self.effort is None else {"thinking": {"type": "adaptive"}, "output_config": {"effort": self.effort}}
-        image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(png).decode()}}
-        body = {"model": self.model_id, "max_tokens": self.max_tokens, **thinking, "messages": [{"role": "user", "content": [image, {"type": "text", "text": text_prompt(questions)}]}]}
-        headers = {"x-api-key": key, "Authorization": f"Bearer {key}", "anthropic-version": "2023-06-01", "content-type": "application/json"}
+        thinking = (
+            {"thinking": {"type": "disabled"}}
+            if self.effort is None
+            else {
+                "thinking": {"type": "adaptive"},
+                "output_config": {"effort": self.effort},
+            }
+        )
+        image = {
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": base64.b64encode(png).decode(),
+            },
+        }
+        body = {
+            "model": self.model_id,
+            "max_tokens": self.max_tokens,
+            **thinking,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        image,
+                        {"type": "text", "text": text_prompt(questions)},
+                    ],
+                }
+            ],
+        }
+        headers = {
+            "x-api-key": key,
+            "Authorization": f"Bearer {key}",
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+        }
         started = time.perf_counter()
         reply = _post(f"{ENDPOINT_URL}/v1/messages", body, headers, key)
         latency = round((time.perf_counter() - started) * 1000)
-        text = "".join(b.get("text", "") for b in reply.get("content", []) if b.get("type") == "text")
+        text = "".join(
+            b.get("text", "")
+            for b in reply.get("content", [])
+            if b.get("type") == "text"
+        )
         usage = reply.get("usage", {})
-        tokens_in = usage.get("input_tokens", 0) + usage.get("cache_read_input_tokens", 0) + usage.get("cache_creation_input_tokens", 0)
+        tokens_in = (
+            usage.get("input_tokens", 0)
+            + usage.get("cache_read_input_tokens", 0)
+            + usage.get("cache_creation_input_tokens", 0)
+        )
         tokens_out = usage.get("output_tokens", 0)
         price = endpoint_price(self.model_id)
-        cost = None if price is None else (tokens_in * price["input"] + tokens_out * price["output"]) / 1e6
-        return Reply(parse_choices(text, questions), latency, tokens_in, tokens_out, cost)
+        cost = (
+            None
+            if price is None
+            else (tokens_in * price["input"] + tokens_out * price["output"]) / 1e6
+        )
+        return Reply(
+            parse_choices(text, questions), latency, tokens_in, tokens_out, cost
+        )
 
 
 @dataclass(frozen=True)
@@ -156,10 +222,29 @@ class Decider:
         key = env_value("OPENROUTER_API_KEY")
         body = {
             "model": DECIDER_MODEL,
-            "state": [INTRO, {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png).decode()}}],
-            "questions": {q.id: {"type": "choice", "instructions": q.text, "criteria": dict(q.choices)} for q in questions},
+            "state": [
+                INTRO,
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": "data:image/png;base64," + base64.b64encode(png).decode()
+                    },
+                },
+            ],
+            "questions": {
+                q.id: {
+                    "type": "choice",
+                    "instructions": q.text,
+                    "criteria": dict(q.choices),
+                }
+                for q in questions
+            },
         }
-        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": USER_AGENT}
+        headers = {
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
+        }
         started = time.perf_counter()
         reply = _post(DECIDER_URL, body, headers, key)
         latency = round((time.perf_counter() - started) * 1000)
@@ -172,10 +257,22 @@ class Decider:
         cost = usage.get("cost", result.get("cost"))
         answers = {}
         for q in questions:
-            probabilities = (result.get("answers") or {}).get(q.id, {}).get("probabilities") or {}
-            scored = {c: float(p) for c, p in probabilities.items() if c in dict(q.choices)}
+            probabilities = (result.get("answers") or {}).get(q.id, {}).get(
+                "probabilities"
+            ) or {}
+            scored = {
+                c: float(p) for c, p in probabilities.items() if c in dict(q.choices)
+            }
             answers[q.id] = max(scored, key=scored.__getitem__) if scored else None
-        return Reply(answers, latency, tokens_in, tokens_out, float(cost) if cost is not None else tokens_in * DECIDER_PRICE_PER_MTOK / 1e6)
+        return Reply(
+            answers,
+            latency,
+            tokens_in,
+            tokens_out,
+            float(cost)
+            if cost is not None
+            else tokens_in * DECIDER_PRICE_PER_MTOK / 1e6,
+        )
 
 
 MODELS = {
@@ -184,6 +281,7 @@ MODELS = {
         Decider(),
         Claude("haiku-5.5", "claude-haiku-5-5", None, 400),
         Claude("sonnet-5.5-medium", "claude-sonnet-5-5", "medium", 8000),
+        Claude("sonnet-5.5-high", "claude-sonnet-5-5", "high", 8000),
         Claude("opus-5.5-medium", "claude-opus-5-5", "medium", 8000),
     )
 }
