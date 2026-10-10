@@ -126,7 +126,7 @@ def write_positions(path: Path, started_wall: float, samples: list[Sample], scen
 
 
 def log_stats(path: str) -> dict:
-    lines = [json.loads(line) for line in open(path)]
+    lines = [json.loads(line) for line in Path(path).read_text().splitlines()]
     ages = sorted(line["frame_age_ms"] for line in lines)
     latencies = sorted(line["latency_ms"] for line in lines)
     usages = [line["usage"] or {} for line in lines]
@@ -277,7 +277,8 @@ def index_run(run_dir: Path) -> None:
 
 
 def agent_outcome_line(agent: subprocess.Popen, stderr_file: Path) -> str:
-    lines = agent.stdout.read().strip().splitlines()
+    with agent.stdout as stdout:
+        lines = stdout.read().strip().splitlines()
     if not lines or not lines[-1].startswith("outcome: "):
         tail = stderr_file.read_text()[-300:].strip()
         raise RunFailed(f"agent exit {agent.returncode} with no outcome line: {tail or 'no stderr'}")
@@ -288,13 +289,13 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
     """Builds the scene, runs the agent in it, scores the run and puts the arena back. Raises RunFailed when the agent leaves no score."""
     run_id = run_id or make_run_id(scene, label)
     run_dir = RUNS_DIR / run_id
-    run_dir.mkdir(parents=True)
     log, stderr_file = run_dir / "steps.jsonl", run_dir / "agent.stderr.log"
     context = {"label": label, "scenario": scene_id(scene), "family": scene.family, "seed": scene.seed, "scene_digest": scene.digest, **(context or {})}
     server_run = None
     server_stop = None
     server_unavailable = None
     with arena_lock(), Rcon() as rcon:
+        run_dir.mkdir(parents=True)  # after the connect, so an unreachable server leaves no empty directory
         save_world(rcon)
         rcon.command("scoreboard objectives add deaths deathCount")
         rcon.command("gamerule immediate_respawn true")  # the bridge cannot click Respawn
