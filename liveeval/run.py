@@ -262,8 +262,12 @@ def make_run_id(scene: Scene, label: str) -> str:
 
 
 def run_dir_env(run_dir: Path, context: dict) -> dict[str, str]:
-    """The agent writes its own files into the run directory and copies the context into its manifest. Env vars, so agents that ignore them still run."""
-    return {**os.environ, "CLEF_RUN_DIR": str(run_dir), "CLEF_RUN_CONTEXT": json.dumps(context)}
+    """The agent writes its own files into the run directory and copies the context into its manifest. Env vars, so agents that ignore them still run.
+
+    The CLEF_RUN_* copies are for agent-ts, which reads those names until it moves to LAMO_RUN_*.
+    """
+    env = {"LAMO_RUN_DIR": str(run_dir), "LAMO_RUN_CONTEXT": json.dumps(context)}
+    return {**os.environ, **env, **{name.replace("LAMO_", "CLEF_", 1): value for name, value in env.items()}}
 
 
 def index_run(run_dir: Path) -> None:

@@ -1,6 +1,6 @@
 # Runbook: Minecraft server in the VM, hidden client on the M4
 
-The Paper server runs in the Linux VM (`mac-b-vm`, on the M5) as a systemd user unit, `clef-mc.service`. The hidden client runs on the M4 as a user LaunchAgent, `dev.clef.mc.client`, in `gui/$(id -u)`. The client joins the server over Tailscale. The Clef model runs on the M5; only frames and inputs cross the network. No Minecraft client and no Java ever run on the M5 macOS host. Only the server runs in the VM.
+The Paper server runs in the Linux VM (`mac-b-vm`, on the M5) as a systemd user unit, `clef-mc.service`. The hidden client runs on the M4 as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`. The client joins the server over Tailscale. The Clef model runs on the M5; only frames and inputs cross the network. No Minecraft client and no Java ever run on the M5 macOS host. Only the server runs in the VM.
 
 Machine-specific values (server address, ports, RCON password, ssh command) live in `run/site.env`, which is not in git. `run/site.env.example` documents every key.
 

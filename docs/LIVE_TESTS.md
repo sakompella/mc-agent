@@ -112,7 +112,7 @@ So 10 runs per arm see almost nothing: 4 of 10 against 6 of 10 has a 5% chance o
 
 The player position is sampled every 0.2 s.
 
-Every run has a directory, `logs/runs/<run-id>/`, with the run id `<YYYYMMDD-HHMMSS>-<family>-<seed>-<label>`. The evaluator passes it to the agent as `CLEF_RUN_DIR` and the scene and arm as JSON in `CLEF_RUN_CONTEXT`, and the agent writes its own files there. The evaluator adds `steps.jsonl` (the step log it passes with `--log`), `agent.stderr.log`, `positions.jsonl`, `server.jsonl` and `result.json`, and updates `logs/runs/index.jsonl`. `compare` also writes the results-file row as `row.json`. The full layout of the directory is in [LOGS.md](LOGS.md).
+Every run has a directory, `logs/runs/<run-id>/`, with the run id `<YYYYMMDD-HHMMSS>-<family>-<seed>-<label>`. The evaluator passes it to the agent as `LAMO_RUN_DIR` and the scene and arm as JSON in `LAMO_RUN_CONTEXT` (also as `CLEF_RUN_DIR` and `CLEF_RUN_CONTEXT` until `agent-ts` reads the new names), and the agent writes its own files there. The evaluator adds `steps.jsonl` (the step log it passes with `--log`), `agent.stderr.log`, `positions.jsonl`, `server.jsonl` and `result.json`, and updates `logs/runs/index.jsonl`. `compare` also writes the results-file row as `row.json`. The full layout of the directory is in [LOGS.md](LOGS.md).
 
 Each run starts with the player parked in the box corner, healed and with any fire from the last run out, so a scene is never built on the player and one run's lava does not carry into the next.
 

@@ -19,7 +19,7 @@ UNIT=${MC_SERVER_UNIT:-clef-mc.service}
 SPAWN_XYZ="900 77 101"
 SPAWN_POSE="900.5 77 101.5 0 5"
 
-label() { echo "dev.clef.mc.$1"; }
+label() { echo "dev.lamo.mc.$1"; }
 vm() { $MC_SERVER_SSH "$@"; }  # word-split on purpose: the value is a command line
 sctl() { vm systemctl --user "$@"; }
 is_loaded() { launchctl print "$DOMAIN/$(label "$1")" >/dev/null 2>&1; }
@@ -38,6 +38,13 @@ load_agent() {
 unload_agent() {
   is_loaded "$1" && launchctl bootout "$DOMAIN/$(label "$1")" || true
   rm -f "$AGENTS_DIR/$(label "$1").plist"
+}
+
+# Before the rename to lamo the client agent was dev.clef.mc.client. Boot it out so two clients never run.
+retire_old_agent() {
+  local old=dev.clef.mc.client
+  launchctl print "$DOMAIN/$old" >/dev/null 2>&1 && launchctl bootout "$DOMAIN/$old" || true
+  rm -f "$AGENTS_DIR/$old.plist" "$RUN/launchd/$old.plist"
 }
 
 agent_pid() { launchctl print "$DOMAIN/$(label "$1")" 2>/dev/null | awk '/^\tpid = /{print $3}'; }
@@ -69,6 +76,7 @@ cmd_up() {
   if [[ $(sctl is-active "$UNIT") == active ]]; then echo "server already running"; else sctl start "$UNIT"; fi
   wait_for 240 "server Done" server_done
   set_scene
+  retire_old_agent
   if [[ -n $(agent_pid client || true) ]]; then
     echo "client already running"
   else
@@ -90,6 +98,7 @@ place_player() {
 
 cmd_down() {
   unload_agent client
+  retire_old_agent
   pkill -f 'tools/guard/guard' 2>/dev/null || true
   pkill -9 -f 'lamo.handshake=' 2>/dev/null || true  # a game left behind by a dead guard
   sctl stop "$UNIT"

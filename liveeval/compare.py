@@ -36,7 +36,7 @@ DEFAULT_RETRIES = 2
 DEFAULT_RCON_WAIT_MIN = 15
 PROBE_INTERVAL_S = 10
 REJOIN_AFTER_S = 60  # RCON is back but `lamo` is not: the client sat through the outage on a disconnect screen
-CLIENT_UNIT = "dev.clef.mc.client"
+CLIENT_UNIT = "dev.lamo.mc.client"
 
 
 class ServerDown(Exception):

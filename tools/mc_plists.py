@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the dev.clef.mc.* LaunchAgent plists into run/launchd/. Prints their paths.
+"""Write the dev.lamo.mc.* LaunchAgent plists into run/launchd/. Prints their paths.
 
 Only the client runs on the M4. The server is a systemd user unit in the Linux VM (server/clef-mc.service).
 """
@@ -20,7 +20,7 @@ BASE_ENV = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(Path.home())}
 
 def agent(name: str, argv: list[str], cwd: Path, keep_alive: dict | None) -> dict:
     plist = {
-        "Label": f"dev.clef.mc.{name}",
+        "Label": f"dev.lamo.mc.{name}",
         "ProgramArguments": argv,
         "WorkingDirectory": str(cwd),
         "EnvironmentVariables": BASE_ENV,
@@ -47,7 +47,7 @@ def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     LOGS.mkdir(parents=True, exist_ok=True)
     for name, plist in AGENTS.items():
-        path = OUT / f"dev.clef.mc.{name}.plist"
+        path = OUT / f"dev.lamo.mc.{name}.plist"
         path.write_bytes(plistlib.dumps(plist))
         os.chmod(path, 0o644)
         print(path)

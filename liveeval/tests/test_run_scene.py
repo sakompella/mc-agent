@@ -14,11 +14,11 @@ AGENT = textwrap.dedent(
     """
     import json, os, sys, time
     log = sys.argv[sys.argv.index("--log") + 1]
-    context = json.loads(os.environ["CLEF_RUN_CONTEXT"])
+    context = json.loads(os.environ["LAMO_RUN_CONTEXT"])
     time.sleep(0.5)
     line = {"frame_age_ms": 50, "latency_ms": 900, "usage": None, "control": "forward", "timeout": False, "dropped_stale": 0, "error": None}
     open(log, "w").write(json.dumps(line) + "\\n")
-    open(os.environ["CLEF_RUN_DIR"] + "/context.json", "w").write(json.dumps(context))
+    open(os.environ["LAMO_RUN_DIR"] + "/context.json", "w").write(json.dumps(context))
     print("outcome: time")
     """
 )
