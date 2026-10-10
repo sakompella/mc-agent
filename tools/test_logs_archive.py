@@ -2,11 +2,14 @@
 
 import json
 import os
+import base64
+import hashlib
 import random
+import sqlite3
 import tempfile
 import time
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -14,6 +17,7 @@ import logs_archive
 import runlog
 
 PNG = bytes([0x89, 0x50, 0x4E, 0x47]) + random.Random(1).randbytes(5000)
+SESSION_IMAGE = logs_archive.PNG_MAGIC + random.Random(2).randbytes(5000)
 
 
 def make_run(
@@ -47,6 +51,36 @@ def make_run(
     )
     (run_dir / "frames" / "00000001-aaaaaaaaaaaa.png").write_bytes(PNG)
     return run_dir
+
+
+def make_session(run_dir: Path, *, age_days: float = 1) -> list[tuple]:
+    """A session.sqlite in WAL mode with a PNG inside a row, a blob, a float and an empty table. Returns the rows of `entries`."""
+    db = run_dir / logs_archive.SESSION_DB
+    conn = sqlite3.connect(db)
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute(
+        "CREATE TABLE entries (id INTEGER PRIMARY KEY, record TEXT NOT NULL, raw BLOB, score REAL)"
+    )
+    conn.execute("CREATE TABLE empty (id INTEGER PRIMARY KEY)")
+    image = base64.b64encode(SESSION_IMAGE).decode()
+    record = (
+        '{"content":[{"type":"image","data":"' + image + '","mimeType":"image/png"}]}'
+    )
+    conn.executemany(
+        "INSERT INTO entries VALUES (?, ?, ?, ?)",
+        [
+            (1, record, b"\x00\xff", 0.1),
+            (2, "plain \u00e9 text", None, 3.0),
+            (3, "x" * 1500, b"", None),
+        ],
+    )
+    conn.commit()
+    rows = conn.execute("SELECT * FROM entries ORDER BY id").fetchall()
+    conn.close()
+    old = time.time() - age_days * 86400
+    for path in run_dir.glob(f"{logs_archive.SESSION_DB}*"):
+        os.utime(path, (old, old))
+    return rows
 
 
 def tree(path: Path) -> dict[str, bytes]:
@@ -143,6 +177,169 @@ class PackTests(unittest.TestCase):
         self.assertFalse(report["removed_dir"])
         self.assertTrue(run.exists())
         self.assertTrue((self.runs / "a.tar.zst").exists())
+
+
+class SessionExportTests(unittest.TestCase):
+    def setUp(self):
+        self.runs = Path(tempfile.mkdtemp())
+
+    def pack(self, days=7, dry_run=False, grace=10):
+        return logs_archive.pack(self.runs, days, 3, dry_run, False, grace)
+
+    def stores(self, run: Path) -> list[Path]:
+        return sorted(run.glob(f"{logs_archive.SESSION_DB}*"))
+
+    def test_a_finished_run_gets_text_and_the_store_is_deleted_but_a_young_run_is_not_packed(
+        self,
+    ):
+        run = make_run(self.runs, "a", days_ago=1)
+        rows = make_session(run)
+        (report,) = self.pack()
+        self.assertEqual(
+            report, {"run_id": "a", "exported": "session.jsonl", "rows": 3}
+        )
+        self.assertEqual(self.stores(run), [])
+        rebuilt = logs_archive.read_session_text(run / "session.jsonl", run)
+        self.assertEqual(rebuilt["entries"], rows)
+        self.assertEqual(rebuilt.get("empty", []), [])
+        check = json.loads((run / "manifest.json").read_text())["session_export"]
+        self.assertEqual(check["tables"], {"empty": 0, "entries": 3})
+        self.assertEqual(check["sha256"], logs_archive.sha256_of(run / "session.jsonl"))
+        self.assertTrue(run.is_dir())
+
+    def test_a_png_in_a_row_becomes_a_frame_file_and_the_text_stays_small(self):
+        run = make_run(self.runs, "a", days_ago=1)
+        make_session(run)
+        self.pack()
+        sha = hashlib.sha256(SESSION_IMAGE).hexdigest()
+        self.assertEqual(
+            (run / "frames" / f"{sha[:16]}.png").read_bytes(), SESSION_IMAGE
+        )
+        self.assertIn(f"@@frame:{sha}@@", (run / "session.jsonl").read_text())
+        self.assertLess((run / "session.jsonl").stat().st_size, len(SESSION_IMAGE))
+
+    def test_an_old_finished_run_is_exported_then_packed_in_one_pass_and_extracts_back(
+        self,
+    ):
+        run = make_run(self.runs, "a")
+        rows = make_session(run)
+        reports = self.pack()
+        self.assertEqual([next(iter(r)) for r in reports], ["run_id", "run_id"])
+        self.assertIn("exported", reports[0])
+        self.assertTrue(reports[1]["packed"])
+        self.assertFalse(run.exists())
+        target = logs_archive.extract(self.runs, "a")
+        self.assertEqual(self.stores(target), [])
+        rebuilt = logs_archive.read_session_text(target / "session.jsonl", target)
+        self.assertEqual(rebuilt["entries"], rows)
+
+    def test_running_interrupted_and_recently_written_runs_keep_their_store(self):
+        running = make_run(
+            self.runs, "running", status="running", ended_at=None, outcome=None
+        )
+        interrupted = make_run(
+            self.runs, "interrupted", status="interrupted", outcome=None
+        )
+        fresh = make_run(self.runs, "fresh", days_ago=0.0001)
+        for run in (running, interrupted):
+            make_session(run, age_days=30)
+        make_session(fresh, age_days=0)
+        before = {r.name: tree(r) for r in (running, interrupted, fresh)}
+        self.assertEqual(self.pack(), [])
+        for run in (running, interrupted, fresh):
+            self.assertEqual(tree(run), before[run.name])
+
+    def test_a_second_pass_changes_nothing(self):
+        make_session(make_run(self.runs, "young", days_ago=1))
+        make_session(make_run(self.runs, "old"))
+        self.assertEqual(len(self.pack()), 3)
+        snapshot = {p.name: p.stat().st_mtime_ns for p in self.runs.iterdir()}
+        self.assertEqual(self.pack(), [])
+        self.assertEqual(
+            {p.name: p.stat().st_mtime_ns for p in self.runs.iterdir()}, snapshot
+        )
+
+    def test_a_failed_check_keeps_the_store_and_leaves_no_text(self):
+        run = make_run(self.runs, "a")
+        make_session(run)
+        database = (run / logs_archive.SESSION_DB).read_bytes()
+        manifest = (run / "manifest.json").read_bytes()
+        with mock.patch.object(logs_archive, "session_matches", return_value=False):
+            (report,) = self.pack()
+        self.assertIn("failed", report)
+        self.assertEqual((run / logs_archive.SESSION_DB).read_bytes(), database)
+        self.assertEqual((run / "manifest.json").read_bytes(), manifest)
+        self.assertFalse((run / "session.jsonl").exists())
+
+    def test_the_check_notices_a_changed_row_a_changed_frame_and_a_missing_frame(self):
+        run = make_run(self.runs, "a", days_ago=1)
+        make_session(run)
+        db, text = run / logs_archive.SESSION_DB, run / "session.jsonl"
+        logs_archive.write_session_text(db, run, text)
+        self.assertTrue(logs_archive.session_matches(db, text, run))
+        original = text.read_text()
+        text.write_text(original.replace("plain", "plaiN"))
+        self.assertFalse(logs_archive.session_matches(db, text, run))
+        text.write_text(original)
+        frame = next(
+            (run / "frames").glob(
+                f"{hashlib.sha256(SESSION_IMAGE).hexdigest()[:16]}.png"
+            )
+        )
+        frame.write_bytes(SESSION_IMAGE + b"x")
+        with self.assertRaises(ValueError):
+            logs_archive.session_matches(db, text, run)
+        frame.unlink()
+        with self.assertRaises(OSError):
+            logs_archive.session_matches(db, text, run)
+
+    def test_an_export_that_stopped_before_the_delete_is_redone_by_the_next_pass(self):
+        run = make_run(self.runs, "a", days_ago=1)
+        make_session(run)
+        logs_archive.write_session_text(
+            run / logs_archive.SESSION_DB, run, run / "session.jsonl"
+        )
+        long_ago = time.time() - 86400
+        for path in self.stores(run):
+            os.utime(path, (long_ago, long_ago))
+        (report,) = self.pack()
+        self.assertIn("exported", report)
+        self.assertEqual(self.stores(run), [])
+
+    def test_dry_run_lists_both_steps_and_changes_nothing(self):
+        young = make_run(self.runs, "young", days_ago=1)
+        old = make_run(self.runs, "old")
+        make_session(young)
+        make_session(old)
+        before = tree(young), tree(old)
+        self.assertEqual(
+            self.pack(dry_run=True),
+            [
+                {"run_id": "old", "would": "export session and pack"},
+                {"run_id": "young", "would": "export session"},
+            ],
+        )
+        self.assertEqual((tree(young), tree(old)), before)
+
+    def test_the_async_agents_utc_end_time_is_compared_in_local_time(self):
+        ended = datetime.now().astimezone() - timedelta(days=10)
+        stamp = ended.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        make_run(self.runs, "old", ended_at=stamp)
+        (report,) = self.pack()
+        self.assertTrue(report["packed"])
+        young = datetime.now().astimezone() - timedelta(days=1)
+        make_run(
+            self.runs, "young", ended_at=young.astimezone(timezone.utc).isoformat()
+        )
+        self.assertEqual(self.pack(), [])
+
+    def test_an_already_packed_run_is_left_alone(self):
+        make_session(make_run(self.runs, "a"))
+        self.pack()
+        archive = self.runs / "a.tar.zst"
+        stamp = archive.stat().st_mtime_ns
+        self.assertEqual(self.pack(), [])
+        self.assertEqual(archive.stat().st_mtime_ns, stamp)
 
 
 class ExtractTests(unittest.TestCase):
