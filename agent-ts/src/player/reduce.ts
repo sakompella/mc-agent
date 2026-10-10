@@ -12,7 +12,10 @@ import type {
 	EventBody,
 	Evidence,
 	Goal,
+	HistoryKind,
+	HistoryLine,
 	MemoryPatch,
+	Period,
 	MotorIntent,
 	ObservationMeta,
 	OperatorCommand,
@@ -39,6 +42,12 @@ const MAX_FRAMES = 16;
 const MAX_DIRECTIVES = 5;
 const MAX_ESCALATIONS = 8;
 const REPEATED_FAILURES = 3;
+/** The rolling history keeps this many lines in full. Past it the oldest HISTORY_FOLD lines become one short period account. */
+export const HISTORY_MAX = 1200;
+const HISTORY_FOLD = 400;
+const MAX_PERIODS = 48;
+const MAX_TRAIL = 4;
+const MAX_ACCOUNT = 1200;
 
 export function initialSession(args: { id: SessionId; profile: PlayerProfile }): PlayerSession {
 	return {
@@ -56,10 +65,15 @@ export function initialSession(args: { id: SessionId; profile: PlayerProfile }):
 		inbox: [],
 		commitments: [],
 		memory: emptyMemory(),
+		account: null,
+		history: [],
+		periods: [],
+		trail: [],
+		bootCount: 0,
 		plan: null,
 		directives: [],
 		escalations: [],
-		control: { fence: fence(1), intent: null, action: null, applied: [] },
+		control: { bridgeSession: null, fence: fence(1), intent: null, action: null, applied: [] },
 		screen: "play",
 		belongings: { kind: "known" },
 		wakes: [],
@@ -140,13 +154,66 @@ const live = (s: ActionState | null): s is Exclude<ActionState, { kind: "termina
 
 // Small immutable helpers. Each returns a new session.
 
-type Draft = { s: PlayerSession; effects: Effect[] };
+type Draft = { s: PlayerSession; effects: Effect[]; at: Instant };
+
+const clock = (line: HistoryLine): string => `${Math.floor(line.at / 60_000)}:${String(Math.floor((line.at % 60_000) / 1000)).padStart(2, "0")}`;
+
+/** One short account of a stretch of history: what it chose, which activities it began, how much happened, and its last account. */
+export function foldLines(lines: readonly HistoryLine[]): Period {
+	const first = lines[0]!;
+	const last = lines.at(-1)!;
+	const pick = (kind: HistoryKind, n: number, width: number): string[] => [...new Set(lines.filter((l) => l.kind === kind).map((l) => l.text.slice(0, width)))].slice(0, n);
+	const parts = [`b${first.boot} ${clock(first)} to b${last.boot} ${clock(last)}`];
+	const activities = pick("activity", 8, 80);
+	if (activities.length > 0) parts.push(`activities: ${activities.join("; ")}`);
+	const chose = pick("chose", 4, 50);
+	if (chose.length > 0) parts.push(`chose, for example: ${chose.join("; ")}`);
+	const events = lines.filter((l) => l.kind === "event").length;
+	if (events > 0) parts.push(`${events} events (${pick("event", 3, 50).join("; ")})`);
+	const talk = [...pick("heard", 3, 80).map((t) => `heard "${t}"`), ...pick("said", 2, 80).map((t) => `said "${t}"`)];
+	if (talk.length > 0) parts.push(talk.join("; "));
+	const steps = lines.reduce((n, l) => n + (l.kind === "fast" ? (l.count ?? 1) : 0), 0);
+	if (steps > 0) parts.push(`${steps} fast steps`);
+	const account = lines.findLast((l) => l.kind === "account");
+	if (account !== undefined) parts.push(`it said: ${account.text.slice(0, 160)}`);
+	return { text: text(parts.join(". "), 700), lines: lines.length };
+}
+
+function addHistory(d: Draft, kind: HistoryKind, line: string, at: Instant): void {
+	const entry: HistoryLine = { boot: d.s.bootCount, at, kind, text: text(line, 400) };
+	let history = [...d.s.history, entry];
+	let { periods } = d.s;
+	if (history.length > HISTORY_MAX) {
+		periods = [...periods, foldLines(history.slice(0, HISTORY_FOLD))];
+		history = history.slice(HISTORY_FOLD);
+		if (periods.length > MAX_PERIODS) {
+			const [a, b, ...rest] = periods;
+			periods = [{ text: text(`${a!.text} | ${b!.text}`, 700), lines: a!.lines + b!.lines }, ...rest];
+		}
+	}
+	d.s = { ...d.s, history, periods };
+}
+
+/** The fast controller takes many small steps. They share one line that counts them. */
+function addFastStep(d: Draft, line: string, at: Instant): void {
+	const last = d.s.history.at(-1);
+	if (last !== undefined && last.kind === "fast" && last.boot === d.s.bootCount && at - last.at < 60_000) {
+		const count = (last.count ?? 1) + 1;
+		d.s = { ...d.s, history: [...d.s.history.slice(0, -1), { ...last, count, text: text(`the fast controller took ${count} steps (latest: ${line})`, 400) }] };
+		return;
+	}
+	addHistory(d, "fast", `the fast controller took 1 step (${line})`, at);
+	const added = d.s.history.at(-1)!;
+	d.s = { ...d.s, history: [...d.s.history.slice(0, -1), { ...added, count: 1 }] };
+}
 
 const addNote = (d: Draft, line: string): void => {
 	d.s = { ...d.s, notes: keepLast([...d.s.notes, line], MAX_NOTES) };
+	addHistory(d, "event", line, d.at);
 };
-const addRecent = (d: Draft, line: string): void => {
+const addRecent = (d: Draft, line: string, history = true): void => {
 	d.s = { ...d.s, recent: keepLast([...d.s.recent, line], MAX_RECENT) };
+	if (history) addHistory(d, "outcome", line, d.at);
 };
 const addWake = (d: Draft, reason: WakeReason, at: Instant): void => {
 	d.s = { ...d.s, wakes: [...d.s.wakes.filter((w) => w.reason !== reason), { reason, at }] };
@@ -204,6 +271,7 @@ function startActivity(d: Draft, args: { origin: Activity["origin"]; purpose: Bo
 	setActivity(d, activity);
 	d.s = { ...d.s, current: id };
 	bumpActivity(d);
+	addHistory(d, "activity", `began: ${args.purpose}${args.origin.kind === "request" ? " (the owner asked)" : args.origin.kind === "planner" ? " (the plan said so)" : ""}`, args.at);
 	return activity;
 }
 
@@ -244,6 +312,7 @@ const surveyDraft = {
 function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 	const first = d.s.boot === null;
 	const at = e.at;
+	d.s = { ...d.s, bootCount: d.s.bootCount + 1, trail: [] };
 	const wasStopped = d.s.mode === "stopped" || d.s.mode === "paused";
 	d.s = {
 		...d.s,
@@ -265,7 +334,7 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 		addRecent(d, describeOutcome(running.action, outcome));
 		setControl(d, { action: { kind: "terminal", id: running.action.id, action: running.action, outcome } });
 	}
-	setControl(d, { applied: [] });
+	setControl(d, { applied: [], bridgeSession: e.bridge });
 	if (first) {
 		startActivity(d, { origin: { kind: "self" }, ...surveyDraft, returnTo: null, reviewAfter: REVIEW_MS, at });
 		addWake(d, "startup", at);
@@ -369,7 +438,8 @@ function onAction(d: Draft, e: Extract<SessionEvent, { kind: "action" }>): void 
 	}
 	if (incoming.kind !== "terminal") return;
 	const { outcome, action } = incoming;
-	addRecent(d, describeOutcome(action, outcome));
+	const routine = action.path === "fast" && (outcome.kind === "expired" || outcome.kind === "superseded");
+	addRecent(d, describeOutcome(action, outcome), !routine);
 	const alert = outcome.kind === "condition-met" && outcome.condition.kind !== "screen-changed";
 	if (outcome.kind === "condition-met" && outcome.condition.kind === "no-visible-progress") addWake(d, "no-progress", e.at);
 	if (outcome.kind === "application-unknown") addNote(d, "an input's outcome is unknown; look before repeating it");
@@ -382,6 +452,7 @@ function enqueueMessage(d: Draft, message: { id: MessageId; kind: "message" | "r
 	if (message.kind === "remember-request") addCommitment(d, { kind: "standing", text: message.text }, message.id, null, at);
 	bumpActivity(d);
 	addWake(d, "message", at);
+	addHistory(d, "heard", `${message.kind === "remember-request" ? "the owner asked me to remember: " : "the owner said: "}${message.text}`, at);
 	addNote(d, `new message ${message.id}`);
 }
 
@@ -416,20 +487,26 @@ function settleMode(d: Draft): void {
 }
 
 function intentOf(draft: NonNullable<Extract<DecisionReply, { kind: "intend" }>["intent"]>, activity: ActivityId, at: Instant, rev: PlayerSession["activityRevision"]): VisualIntent {
-	return { ...draft, revision: rev, activity, validUntil: plus(at, Math.max(INTENT_TTL_MS, draft.reviewAfterMs + 5000)) };
+	return { ...draft, revision: rev, activity, validUntil: plus(at, Math.max(INTENT_TTL_MS, draft.reviewAfterMs + 5000)), reviewAt: plus(at, draft.reviewAfterMs) };
 }
 
 function applyReply(d: Draft, reply: DecisionReply, e: Extract<SessionEvent, { kind: "decision-returned" }>, action: AcceptedAction | null): void {
 	const at = e.at;
 	const observation = d.s.frames.used[e.basis.observation];
+	if (reply.account !== undefined) {
+		d.s = { ...d.s, account: text(reply.account, MAX_ACCOUNT) };
+		addHistory(d, "account", reply.account, at);
+	}
 	switch (reply.kind) {
 		case "act": {
 			if (action === null) return;
 			const previous = d.s.control.action;
-			if (live(previous)) addRecent(d, describeOutcome(previous.action, { kind: "superseded", by: action.id }));
+			if (live(previous)) addRecent(d, describeOutcome(previous.action, { kind: "superseded", by: action.id }), previous.action.path !== "fast");
 			d.s = { ...d.s, counters: { ...d.s.counters, action: d.s.counters.action + 1 } };
 			setControl(d, { action: { kind: "proposed", action } });
 			d.effects.push({ kind: "start-action", action });
+			if (action.path === "fast") addFastStep(d, describeIntent(action.proposal.intent), at);
+			else addHistory(d, "chose", `${describeIntent(action.proposal.intent)}: ${action.proposal.reason}`, at);
 			const activity = d.s.activities[d.s.current!];
 			if (activity !== undefined) setActivity(d, { ...activity, progressAt: at });
 			applyMemory(d, reply.memory, e.basis.memoryRevision, observation, at);
@@ -479,6 +556,7 @@ function applyReply(d: Draft, reply: DecisionReply, e: Extract<SessionEvent, { k
 			const gone = new Set(reply.discharge);
 			if (gone.size > 0) d.s = { ...d.s, commitments: d.s.commitments.filter((c) => !gone.has(c.id)) };
 			d.effects.push({ kind: "say", replyTo: reply.replyTo, text: reply.text });
+			addHistory(d, "said", reply.text, at);
 			return;
 		}
 		case "wait": {
@@ -506,6 +584,7 @@ function applyChange(d: Draft, reply: Extract<DecisionReply, { kind: "activity-u
 	const activity = d.s.activities[reply.activity]!;
 	const goal = currentGoal(d.s, activity);
 	const { change } = reply;
+	addHistory(d, "activity", `${change.kind}${"result" in change ? `: ${change.result}` : "note" in change ? `: ${change.note}` : "why" in change ? `: ${change.why}` : ""} (${activity.purpose})`, at);
 	const frameEvidence: Evidence = [{ kind: "pixels", observation: e.basis.observation, region: "full" }];
 	switch (change.kind) {
 		case "progress":
@@ -546,6 +625,7 @@ function applyChange(d: Draft, reply: Extract<DecisionReply, { kind: "activity-u
 			if (goal !== undefined) setGoal(d, { ...goal, state: { kind: "active", next: objective } });
 			d.s = { ...d.s, current: activity.id };
 			bumpActivity(d);
+			if (change.intent !== null) setControl(d, { intent: intentOf(change.intent, activity.id, at, d.s.activityRevision) });
 			return;
 		}
 		case "abandon":
@@ -564,6 +644,7 @@ function applyChange(d: Draft, reply: Extract<DecisionReply, { kind: "activity-u
 			setGoal(d, { id, parent: goal?.id ?? null, revision: nextRevision(d.s.activityRevision), objective: change.intention, visibleSuccess: change.visibleSuccess, state: { kind: "active", next: change.intention }, attempts: 0 });
 			setActivity(d, { ...activity, goals: [...activity.goals, id], progressAt: at, state: { kind: "active", intention: change.intention, reviewAt: plus(at, change.reviewAfterMs) } });
 			bumpActivity(d);
+			if (change.intent !== null) setControl(d, { intent: intentOf(change.intent, activity.id, at, d.s.activityRevision) });
 			return;
 		}
 	}
@@ -590,11 +671,28 @@ function onDecisionReturned(d: Draft, e: Extract<SessionEvent, { kind: "decision
 	settleMode(d);
 }
 
+/** A driver call is a review. The next one is due a full interval later, and the progress clock starts again. */
+function markReviewed(d: Draft, at: Instant): void {
+	const activity = d.s.current === null ? undefined : d.s.activities[d.s.current];
+	if (activity !== undefined && (activity.state.kind === "active" || activity.state.kind === "candidate-complete")) {
+		setActivity(d, { ...activity, progressAt: at, state: { ...activity.state, reviewAt: plus(at, REVIEW_MS) } });
+	}
+	const intent = d.s.control.intent;
+	if (intent !== null) setControl(d, { intent: { ...intent, reviewAt: plus(at, intent.reviewAfterMs) } });
+}
+
 function onDecisionFailed(d: Draft, e: Extract<SessionEvent, { kind: "decision-failed" }>): void {
 	const slot = e.path === "driver" ? d.s.inflight.driver : d.s.inflight.fast;
 	if (slot === null || slot.decision !== e.decision) return;
 	d.s = { ...d.s, inflight: { ...d.s.inflight, [e.path === "driver" ? "driver" : "fast"]: null }, failures: { ...d.s.failures, calls: d.s.failures.calls + 1 } };
 	if (e.why === "aborted") return;
+	if (e.path === "fast") {
+		if (e.why === "refused") {
+			addWake(d, "controller-asks", e.at);
+			addNote(d, `the fast controller asks for help${e.detail === null ? "" : `: ${e.detail}`}`);
+		}
+		return;
+	}
 	if (e.path === "driver") {
 		revokeInput(d, "decision-failed");
 		addRecent(d, `the call failed (${e.why}); input was stopped.`);
@@ -636,7 +734,7 @@ function onConnection(d: Draft, e: Extract<SessionEvent, { kind: "connection" }>
 
 /** Applies one event to a session. Pure: the same session and event always give the same transition. */
 export function reduce(state: PlayerSession, event: SessionEvent, limits: AdmissionLimits = DEFAULT_LIMITS): Transition {
-	const d: Draft = { s: { ...state, cursor: event.id }, effects: [] };
+	const d: Draft = { s: { ...state, cursor: event.id }, effects: [], at: event.at };
 	switch (event.kind) {
 		case "boot":
 			onBoot(d, event);
@@ -650,14 +748,20 @@ export function reduce(state: PlayerSession, event: SessionEvent, limits: Admiss
 		case "message":
 			enqueueMessage(d, event.message, event.at);
 			break;
-		case "activity-review-due":
+		case "activity-review-due": {
 			addWake(d, "review-due", event.at);
+			const activity = d.s.current === null ? undefined : d.s.activities[d.s.current];
+			if (activity !== undefined && event.at - activity.progressAt >= REVIEW_MS) addWake(d, "no-progress", event.at);
 			break;
+		}
 		case "decision-started": {
 			const inflight = { decision: event.decision, startedAt: event.at, basis: event.basis };
 			recordFrame(d, event.observation);
 			d.s = { ...d.s, inflight: { ...d.s.inflight, [event.basis.path === "driver" ? "driver" : "fast"]: inflight }, counters: { ...d.s.counters, decision: d.s.counters.decision + 1 } };
-			if (event.basis.path === "driver") d.s = { ...d.s, wakes: [], notes: [], recalled: [] };
+			if (event.basis.path === "driver") {
+				d.s = { ...d.s, wakes: [], notes: [], recalled: [], trail: keepLast([...d.s.trail, { image: event.observation.image, at: event.at, boot: d.s.bootCount }], MAX_TRAIL) };
+				markReviewed(d, event.at);
+			}
 			break;
 		}
 		case "decision-returned":
@@ -674,6 +778,14 @@ export function reduce(state: PlayerSession, event: SessionEvent, limits: Admiss
 			break;
 		case "operator":
 			onOperator(d, event.command, event.at);
+			break;
+		case "timer":
+			if (event.timer === "summary-due") addWake(d, "summary-due", event.at);
+			else if (d.s.control.intent !== null && d.s.control.intent.revision === event.intentRevision) {
+				revokeInput(d, "mode");
+				addWake(d, "intent-ended", event.at);
+				addNote(d, "the visual intent expired; the controller stopped");
+			}
 			break;
 		case "directive":
 			d.s = { ...d.s, directives: keepLast([...d.s.directives, event.directive], MAX_DIRECTIVES) };

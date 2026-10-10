@@ -4,7 +4,8 @@ import { admit, DEFAULT_LIMITS } from "../../src/player/admit.ts";
 import type { DecisionReply, Evidence, MemoryPatch, PlayerSession } from "../../src/player/domain.ts";
 import { instant, parseText, revision, text, type MemoryId, type MessageId, type ObservationId } from "../../src/player/ids.ts";
 import { applyPatch, emptyMemory, invalidate, MEMORY_MAX_ENTRIES, select } from "../../src/player/memory.ts";
-import { buildPacket, DRIVER_BUDGET, findEvaluatorLeaks, renderDriverText, selectMemory } from "../../src/player/packet.ts";
+import { buildPacket, cardStrategy, DRIVER_BUDGET, findEvaluatorLeaks, renderDriverText, selectMemory, threadStrategy } from "../../src/player/packet.ts";
+import { HISTORY_MAX } from "../../src/player/reduce.ts";
 import { parseDecisionReply, scopeOf } from "../../src/player/reply.ts";
 import { initialSession, replay } from "../../src/player/reduce.ts";
 import { move, profile, Rig, SESSION, t } from "./support.ts";
@@ -185,6 +186,50 @@ describe("packets", () => {
 		expect(findEvaluatorLeaks(packet)).toEqual([]);
 		expect(findEvaluatorLeaks({ nested: [{ seed: 4 }] })).toEqual(["$.nested[0].seed"]);
 		expect(findEvaluatorLeaks({ a: "lava_side-17" }, ["lava_side"])).toEqual(["$.a=lava_side"]);
+	});
+});
+
+describe("thread context", () => {
+	const talk = (rig: Rig, n: number, from = 0) => {
+		for (let i = from; i < from + n; i++) rig.advance(1000).send({ kind: "message", message: { id: `msg${i}` as MessageId, kind: "message", text: t(`the owner says something number ${i}`), at: instant(rig.t) } });
+	};
+	const packetOf = (rig: Rig, strategy = threadStrategy()) => buildPacket({ state: rig.state, observation: rig.observation(), memory: selectMemory(rig.state, strategy), now: instant(rig.t), strategy });
+
+	test("history is rich text in time order, and a longer history keeps the earlier lines as its prefix", () => {
+		const rig = new Rig().boot();
+		talk(rig, 30);
+		const early = packetOf(rig);
+		talk(rig, 20, 30);
+		const later = packetOf(rig);
+		expect(early.history.length).toBeGreaterThan(30);
+		expect([...later.history].slice(0, early.history.length)).toEqual([...early.history]);
+		expect(later.history.some((l) => l.includes("the owner said: the owner says something number 49"))).toBe(true);
+		expect(renderDriverText(later)).toContain("What has happened, oldest first");
+	});
+
+	test("past the bound the oldest lines fold into a short period account, and the history stays bounded", () => {
+		const rig = new Rig().boot();
+		talk(rig, HISTORY_MAX);
+		expect(rig.state.history.length).toBeLessThanOrEqual(HISTORY_MAX);
+		expect(rig.state.periods.length).toBeGreaterThan(0);
+		expect(rig.state.periods[0]!.text).toContain("heard");
+		const packet = packetOf(rig);
+		expect(packet.periods.length).toBe(rig.state.periods.length);
+		expect(packet.accounting.tokens).toBeLessThanOrEqual(packet.accounting.ceiling);
+	});
+
+	test("card and thread differ only in what they carry: the card has no history and one picture", () => {
+		const rig = new Rig().boot();
+		rig.reply(rig.start(), { kind: "wait", reason: t("looking around"), reviewAfterMs: 5000 as never, account: t("I am getting my bearings.") });
+		rig.reply(rig.start(), { kind: "wait", reason: t("still looking"), reviewAfterMs: 5000 as never });
+		const card = packetOf(rig, cardStrategy());
+		const thread = packetOf(rig, threadStrategy());
+		expect(card.history).toHaveLength(0);
+		expect(card.images).toHaveLength(1);
+		expect(thread.images.length).toBeGreaterThan(1);
+		expect(thread.account).toBe("I am getting my bearings.");
+		expect(card.account).toBe("I am getting my bearings.");
+		expect(thread.history.some((l) => l.includes("[account]"))).toBe(true);
 	});
 });
 

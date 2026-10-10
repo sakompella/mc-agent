@@ -8,6 +8,7 @@ import type {
 	CommandId,
 	CommitmentId,
 	ControlFence,
+	ControlSessionId,
 	DecisionId,
 	DirectiveId,
 	DurationMs,
@@ -181,7 +182,8 @@ export type Rejection =
 	| "no-candidate"
 	| "memory-conflict"
 	| "unsupported"
-	| "never-applied";
+	| "never-applied"
+	| "clock-uncertain";
 
 export type ActionOutcome =
 	| { kind: "expired" }
@@ -210,7 +212,7 @@ export type VisualIntentDraft = {
 	reviewAfterMs: DurationMs;
 	stopWhen: readonly StopCondition[];
 };
-export type VisualIntent = VisualIntentDraft & { revision: Revision; activity: ActivityId; validUntil: Instant };
+export type VisualIntent = VisualIntentDraft & { revision: Revision; activity: ActivityId; validUntil: Instant; reviewAt: Instant };
 
 // Memory
 
@@ -280,13 +282,17 @@ export type ActivityChange =
 	| { kind: "candidate-complete"; result: BoundedText }
 	| { kind: "complete"; result: BoundedText }
 	| { kind: "suspend"; why: BoundedText; resumeWhen: BoundedText }
-	| { kind: "resume" }
+	| { kind: "resume"; intent: VisualIntentDraft | null }
 	| { kind: "abandon"; why: BoundedText }
-	| { kind: "revise"; intention: BoundedText; visibleSuccess: BoundedText; reviewAfterMs: DurationMs };
+	| { kind: "revise"; intention: BoundedText; visibleSuccess: BoundedText; reviewAfterMs: DurationMs; intent: VisualIntentDraft | null };
 
 export type CommitmentDraft = { kind: CommitmentKind; text: BoundedText };
 
-export type DecisionReply =
+export type DecisionReply = DecisionBody & {
+	/** The player's free-form running account of what it is doing and why. A new one replaces the old. */
+	account?: BoundedText;
+};
+export type DecisionBody =
 	| { kind: "act"; action: ActionProposal; memory: MemoryPatch | null }
 	| { kind: "intend"; activity: ActivityDraft; intent: VisualIntentDraft | null; commitment: CommitmentDraft | null; memory: MemoryPatch | null }
 	| { kind: "activity-update"; activity: ActivityId; change: ActivityChange; evidence: readonly EvidenceRef[] }
@@ -296,7 +302,18 @@ export type DecisionReply =
 	| { kind: "wait"; reason: BoundedText; reviewAfterMs: DurationMs }
 	| { kind: "reflect"; memory: MemoryPatch };
 
+/** What a request cost, as the harness counted it before sending. The adapter logs the real size beside it. */
+export type RequestSize = { strategy: "card" | "thread"; tokens: number; chars: number; images: number; historyLines: number; omitted: Record<string, number> };
+
 export type DecisionFailure = "timeout" | "parse" | "transport" | "refused" | "aborted";
+
+// History: a long, rolling account in plain text. It is what makes a long context possible without a transcript of tool calls.
+
+export type HistoryKind = "chose" | "outcome" | "event" | "said" | "heard" | "activity" | "account" | "fast";
+export type HistoryLine = { boot: number; at: Instant; kind: HistoryKind; text: BoundedText; /** Steps of the fast controller this line stands for. */ count?: number };
+/** Older history, folded into one short account per period. */
+export type Period = { text: BoundedText; lines: number };
+export type TrailFrame = { image: ImageRef; at: Instant; boot: number };
 
 // Events
 
@@ -331,14 +348,15 @@ export type WakeReason =
 export type Wake = { reason: WakeReason; at: Instant };
 
 export type EventBody =
-	| { kind: "boot"; boot: BootId; capabilities: readonly MotorCapability[] }
+	| { kind: "boot"; boot: BootId; capabilities: readonly MotorCapability[]; bridge: BridgeSessionRef | null }
 	| { kind: "visual"; observation: ObservationMeta; signal: VisualSignal }
 	| { kind: "action"; action: ActionId; state: ActionState }
 	| { kind: "message"; message: UserMessage }
 	| { kind: "activity-review-due"; activity: ActivityId | null }
-	| { kind: "decision-started"; decision: DecisionId; basis: DecisionBasis; observation: ObservationMeta; packetSha: string }
+	| { kind: "decision-started"; decision: DecisionId; basis: DecisionBasis; observation: ObservationMeta; packetSha: string; size: RequestSize }
 	| { kind: "decision-returned"; decision: DecisionId; basis: DecisionBasis; reply: DecisionReply }
-	| { kind: "decision-failed"; decision: DecisionId; path: DecisionPath; why: DecisionFailure }
+	| { kind: "decision-failed"; decision: DecisionId; path: DecisionPath; why: DecisionFailure; detail: BoundedText | null }
+	| { kind: "timer"; timer: "summary-due" | "intent-expired"; intentRevision: Revision | null }
 	| { kind: "connection"; what: "frames" | "bridge"; state: "lost" | "restored" }
 	| { kind: "budget"; state: "ok" | "throttled" | "exhausted" }
 	| { kind: "operator"; command: OperatorCommand }
@@ -352,7 +370,11 @@ export type SessionEvent = EventBody & { id: EventId; at: Instant };
 
 export type AppliedInput = { action: ActionId; kind: MotorIntent["kind"]; direction: Direction | null; at: Instant };
 
+/** The bridge control session this process holds, and the bridge boot it belongs to. The next process reads it to reconcile. */
+export type BridgeSessionRef = { session: ControlSessionId; boot: BootId };
+
 export type ControlState = {
+	bridgeSession: BridgeSessionRef | null;
 	fence: ControlFence;
 	intent: VisualIntent | null;
 	action: ActionState | null;
@@ -389,6 +411,13 @@ export type PlayerSession = {
 	inbox: readonly UserMessage[];
 	commitments: readonly Commitment[];
 	memory: MemoryState;
+	/** What the player says it is doing and why, in its own words. */
+	account: BoundedText | null;
+	history: readonly HistoryLine[];
+	periods: readonly Period[];
+	/** The frames of the last few driver calls, oldest first. Only these go back into a request as pictures. */
+	trail: readonly TrailFrame[];
+	bootCount: number;
 	/** The planner's plan. Null until one is written. Revision-checked like memory. */
 	plan: Plan | null;
 	directives: readonly Directive[];

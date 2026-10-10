@@ -1,4 +1,4 @@
-import type { ActivityChange, ActivityDraft, ActionProposal, CommitmentDraft, DecisionReply, Direction, EvidenceRef, MemoryEntryDraft, MemoryPatch, MotorIntent, Rect01, StopCondition, TapKey, VisualAnchor, VisualIntentDraft, MotorCapability, Evidence, Invalidation } from "./domain.ts";
+import type { DecisionBody, ActivityChange, ActivityDraft, ActionProposal, CommitmentDraft, DecisionReply, Direction, EvidenceRef, MemoryEntryDraft, MemoryPatch, MotorIntent, Rect01, StopCondition, TapKey, VisualAnchor, VisualIntentDraft, MotorCapability, Evidence, Invalidation } from "./domain.ts";
 import { HOTBAR_KEYS, INTERACT_MS, LOOK_OVER_MS, MOVE_MS } from "./domain.ts";
 import { digestOf } from "./digest.ts";
 import type { ActivityId, CommitmentId, Revision, DurationMs, MemoryId, MessageId, ObservationId, VisualAnchorId } from "./ids.ts";
@@ -172,9 +172,9 @@ function parseActivityDraft(raw: unknown, scope: ReplyScope): Parsed<ActivityDra
 	if (!isObj(raw)) return fail("activity must be an object");
 	const purpose = needText(raw, "purpose", TEXT.purpose);
 	if (!purpose.ok) return purpose;
-	const intention = needText(raw, "intention", TEXT.note);
+	const intention = raw.intention === undefined || raw.intention === null ? ok(purpose.value) : needText(raw, "intention", TEXT.note);
 	if (!intention.ok) return intention;
-	const success = needText(raw, "visible_success", TEXT.note);
+	const success = raw.visible_success === undefined || raw.visible_success === null ? ok(parseText("it feels done", TEXT.note)!) : needText(raw, "visible_success", TEXT.note);
 	if (!success.ok) return success;
 	const review = seconds(raw.review_after_s, 30_000, DURATION.review);
 	if (!review.ok) return review;
@@ -230,7 +230,7 @@ function parseCommitment(raw: unknown): Parsed<CommitmentDraft | null> {
 	return kind === null || body === null ? fail("commitment needs kind (standing, deferred, follow) and text") : ok({ kind, text: body });
 }
 
-function parseChange(raw: unknown): Parsed<ActivityChange> {
+function parseChange(raw: unknown, scope: ReplyScope): Parsed<ActivityChange> {
 	if (!isObj(raw)) return fail("change must be an object");
 	switch (raw.kind) {
 		case "progress": {
@@ -247,8 +247,10 @@ function parseChange(raw: unknown): Parsed<ActivityChange> {
 			const resume = needText(raw, "resume_when", TEXT.reason);
 			return why.ok && resume.ok ? ok({ kind: "suspend", why: why.value, resumeWhen: resume.value }) : fail("suspend needs why and resume_when");
 		}
-		case "resume":
-			return ok({ kind: "resume" });
+		case "resume": {
+			const intent = parseIntentDraft(raw.intent, scope);
+			return intent.ok ? ok({ kind: "resume", intent: intent.value }) : intent;
+		}
 		case "abandon": {
 			const why = needText(raw, "why", TEXT.reason);
 			return why.ok ? ok({ kind: "abandon", why: why.value }) : why;
@@ -257,8 +259,10 @@ function parseChange(raw: unknown): Parsed<ActivityChange> {
 			const intention = needText(raw, "intention", TEXT.note);
 			const success = needText(raw, "visible_success", TEXT.note);
 			const review = seconds(raw.review_after_s, 30_000, DURATION.review);
+			const intent = parseIntentDraft(raw.intent, scope);
 			if (!intention.ok || !success.ok || !review.ok) return fail("revise needs intention, visible_success and review_after_s");
-			return ok({ kind: "revise", intention: intention.value, visibleSuccess: success.value, reviewAfterMs: review.value });
+			if (!intent.ok) return intent;
+			return ok({ kind: "revise", intention: intention.value, visibleSuccess: success.value, reviewAfterMs: review.value, intent: intent.value });
 		}
 		default:
 			return fail("change kind is progress, candidate-complete, complete, suspend, resume, abandon or revise");
@@ -283,6 +287,16 @@ export function parseDecisionReply(textReply: string, scope: ReplyScope): Parsed
 		return fail("not JSON");
 	}
 	if (!isObj(raw)) return fail("the reply must be one JSON object");
+	const body = parseBody(raw, scope);
+	if (!body.ok) return body;
+	if (raw.account === undefined || raw.account === null) return body;
+	const account = parseText(raw.account, MAX_ACCOUNT);
+	return account === null ? fail("account must be text") : ok({ ...body.value, account });
+}
+
+const MAX_ACCOUNT = 1200;
+
+function parseBody(raw: Obj, scope: ReplyScope): Parsed<DecisionBody> {
 	switch (raw.kind) {
 		case "act": {
 			const action = parseAction(raw, scope);
@@ -305,7 +319,7 @@ export function parseDecisionReply(textReply: string, scope: ReplyScope): Parsed
 		case "activity-update": {
 			const activity = parseId<"Activity">(raw.activity);
 			if (activity === null || !scope.activities.has(activity)) return fail("activity must be an activity id from the packet");
-			const change = parseChange(raw.change);
+			const change = parseChange(raw.change, scope);
 			const evidence = parseEvidence(raw.evidence, scope);
 			if (!change.ok) return change;
 			if (!evidence.ok) return evidence;

@@ -29,7 +29,7 @@ export class Rig {
 	}
 
 	boot(capabilities: readonly MotorCapability[] = ALL_CAPS): this {
-		this.send({ kind: "boot", boot: BOOT, capabilities });
+		this.send({ kind: "boot", boot: BOOT, capabilities, bridge: null });
 		return this;
 	}
 
@@ -54,7 +54,7 @@ export class Rig {
 		const observation = this.observation(ageMs);
 		const decision = `d${this.state.counters.decision + 1}` as DecisionId;
 		const basis = basisOf(this.state, observation, path);
-		this.send({ kind: "decision-started", decision, basis, observation, packetSha: "x" });
+		this.send({ kind: "decision-started", decision, basis, observation, packetSha: "x", size: { strategy: "card", tokens: 0, chars: 0, images: 1, historyLines: 0, omitted: {} } });
 		return { decision, basis, observation };
 	}
 
