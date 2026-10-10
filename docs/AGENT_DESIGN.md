@@ -2,13 +2,13 @@
 
 This is the design for the next version of the agent. It's a Minecraft agent that runs for hours, keeps choosing what to do, and plays from what a human player would see. It explains the shape of the design and why it took that shape. Commands live in `RUNBOOK.md`, settled decisions in `docs/adr/`, and the vocabulary in `CONTEXT.md`.
 
-As of 2026-10-10 the design is agreed in outline. Stage 1, the offline core and a simulator, is being built in `agent-ts/`. Nothing below runs against the live game yet. The agent that runs today is the goal-first harness (`agent-ts/`, described in `docs/AGENT_LOOP.md`).
+As of 2026-10-10 the design is agreed in outline. Stage 1, the offline core and a simulator, is built in `agent-ts/`, and the agent plays the live game through the current bridge, which emulates the protocol of "Safety and recovery" without receipts (`agent-ts/README.md`, "Live").
 
 ## Words
 
 A **player** is a human. The AI is **the agent**; its character in the game is `lamo`.
 
-**Async** means the Unreal-style design. The model calls a tool and gets an immediate "running" reply; the action happens in the background, and its real result arrives later as a separate message in the same conversation. How a running action is referred to is up to each tool. One example is "running, id N", where a later message reports the result for id N. Others are a new call that replaces or restarts the old one, or something else. The **goal-first harness** is today's `agent-ts`: one rebuilt request per step, aimed at one objective that ends with `done`.
+**Async** means the Unreal-style design. The model calls a tool and gets an immediate "running" reply; the action happens in the background, and its real result arrives later as a separate message in the same conversation. How a running action is referred to is up to each tool. One example is "running, id N", where a later message reports the result for id N. Others are a new call that replaces or restarts the old one, or something else. The **goal-first harness** was the earlier `agent-ts` (tag `harnesses-final`): one rebuilt request per step, aimed at one objective that ends with `done`.
 
 ## What the agent has to do
 

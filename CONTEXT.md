@@ -23,9 +23,9 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 ## The agent
 
 - **player**: a human playing Minecraft (for example the owner joining the server). The AI is **the agent**, never "the player"; its in-game character is `lamo`.
-- **agent**: the program that turns frames into input. It is the **goal-first harness** (`agent-ts/`, called the "async TS harness" in ADR-0018). **v0.1** is the tagged version, `v0.1`: the Python loop with one model, Claude Sonnet 5.5, doing everything. The agent sends the same request.
-- **harness**: the loop around the model. The agent is the async design (`docs/AGENT_DESIGN.md`). The **goal-first harness** (`agent-ts/` outside `src/player/`: one rebuilt v0.1-style request per step, a JSON reply, the press in a background phase) stays only until the new agent lands. The **blocking** harness was removed (ADR-0020); both are at tag `harnesses-final`, and the Python harness is at tag `v0.1`.
-- **async**: the Unreal-style design. The model calls tools that return "running, id N" at once, the action runs in the background, and its completion arrives later as an event in one long-lived conversation (`agent-ts` at `2cbd0fd`, and the player being built). Don't use "async" for the goal-first harness.
+- **agent**: the program that turns frames into input: the async agent in `agent-ts/` (`docs/AGENT_DESIGN.md`, ADR-0020). **v0.1** is the tagged version, `v0.1`: the Python loop with one model, Claude Sonnet 5.5, doing everything.
+- **harness**: the loop around the model. The agent is the async design (`docs/AGENT_DESIGN.md`). The **goal-first harness** (one rebuilt v0.1-style request per step, a JSON reply, the press in a background phase) was removed when the async agent landed. The **blocking** harness was removed (ADR-0020); both are at tag `harnesses-final`, and the Python harness is at tag `v0.1`.
+- **async**: the Unreal-style design. The model calls tools that return "running, id N" at once, the action runs in the background, and its completion arrives later as an event in one long-lived conversation (`agent-ts/`). Don't use "async" for the goal-first harness.
 - **evaluator**: the code that builds scenes, runs an agent and scores it from server state: `liveeval/`. It knows nothing about any one agent. It runs a command and reads the step log.
 - **brain** or **backend**: which model and settings a harness uses (`--backend`).
 - **step**: one decision: frame in, one control out.

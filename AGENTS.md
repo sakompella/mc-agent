@@ -10,8 +10,7 @@ Start with:
 
 Layout in one line each:
 
-- `agent-ts/` holds the agent: the async agent of `docs/AGENT_DESIGN.md` (stage 1, the offline core and simulator, is built; there is no live port yet). The goal-first loop and the blocking harness are gone (ADR-0020); tag `harnesses-final` has both, and tag `v0.1` has the Python loop.
-- `prompts/` holds the prompt files of the removed goal-first loop. Nothing reads them now.
+- `agent-ts/` holds the agent: the async agent of `docs/AGENT_DESIGN.md` (stage 1, the offline core and simulator, is built, and it plays live through the current bridge). The goal-first loop and the blocking harness are gone (ADR-0020); tag `harnesses-final` has both, and tag `v0.1` has the Python loop.
 - `liveeval/` is the Python evaluator. It scores any agent in the real game (`python -m liveeval gold`). `eval/` is the offline eval set.
 
 Checks, from the repo root. None needs the game.

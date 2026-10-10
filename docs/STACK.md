@@ -42,7 +42,7 @@ A hidden Fabric 1.21.11 client with Sodium, Lithium and the `lamo` mod. Files ar
 | Render and simulation distance | 6 | `client/sodium-min/options.txt` |
 | Window | 854x480 | `client/sodium-min/options.txt` |
 | Java heap | `-Xms512M -Xmx5G` | `client/make_launch_cmd.py` |
-| Captured frames | 640x360 | `agent-ts/src/bridge.ts` |
+| Captured frames | 640x360 | `agent-ts/src/live/bridge-port.ts` |
 
 ## Bridge
 
