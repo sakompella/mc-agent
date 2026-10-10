@@ -8,7 +8,7 @@ import { DeadlineExceeded, VirtualClock } from "../src/clock.ts";
 import type { MessageId } from "../src/ids.ts";
 import { instant, parseBlock, parseId, parseText } from "../src/ids.ts";
 import { describeEvent, journalLines, searchJournal } from "../src/journal.ts";
-import { initialSession, replay, reminderText } from "../src/reduce.ts";
+import { DEFAULT_REDUCE, initialSession, replay, reminderText } from "../src/reduce.ts";
 import { initialScreen, parseScreenState, renderScreenState, type ScreenState } from "../src/screen.ts";
 import { limitImages, register, type AgentTool } from "../src/tools.ts";
 import { gameScreen, move, profile, Rig, SESSION, t } from "./support.ts";
@@ -186,6 +186,30 @@ describe("reduce", () => {
 		expect(later?.urgent && later.text.includes('"come back"')).toBe(true);
 	});
 
+	test("a claim waits for a second look: the first is held with a new picture, a repeat 1 to 60 s later is said and recorded", () => {
+		const said = (rig: Rig) => rig.effects.filter((e) => e.kind === "say" || e.kind === "claim").map((e) => e.kind);
+		const rig = new Rig().boot();
+		rig.effects.length = 0;
+		rig.send({ kind: "say", replyTo: null, text: t("I am at the gold block"), claim: true });
+		expect(said(rig)).toEqual([]);
+		const check = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : [])).at(-1);
+		expect(check?.frame === true && check.text.startsWith('You claimed: "I am at the gold block"')).toBe(true);
+		rig.advance(300).send({ kind: "say", replyTo: null, text: t("I am at the gold block"), claim: true });
+		expect(said(rig)).toEqual([]);
+		rig.advance(2500).send({ kind: "say", replyTo: null, text: t("I am at the gold block"), claim: true });
+		expect(said(rig)).toEqual(["say", "claim"]);
+		expect(rig.state.claims).toHaveLength(1);
+		expect(rig.state.claimCheck).toBeNull();
+		rig.send({ kind: "say", replyTo: null, text: t("hello"), claim: false });
+		expect(said(rig)).toEqual(["say", "claim", "say"]);
+		rig.send({ kind: "say", replyTo: null, text: t("done again"), claim: true });
+		rig.advance(61_000).send({ kind: "say", replyTo: null, text: t("done again"), claim: true });
+		expect(rig.state.claims).toHaveLength(1);
+		const unchecked = new Rig({ ...DEFAULT_REDUCE, claimCheck: null }).boot();
+		unchecked.send({ kind: "say", replyTo: null, text: t("done"), claim: true });
+		expect(unchecked.state.claims).toHaveLength(1);
+	});
+
 	test("a screen opening hands the input to the GUI controller and the instruction waits", () => {
 		const rig = new Rig().boot().instruct();
 		rig.advance(200).signal({ kind: "screen", value: "inventory" }, inventory());
@@ -323,7 +347,7 @@ describe("notes, reminders and compaction pieces", () => {
 
 	test("a reminder arrives every N turns, not on ordinary turns, and 0 turns it off", () => {
 		const reminders = (every: number, turns: number) => {
-			const rig = new Rig({ limits: DEFAULT_LIMITS, reminderEvery: every }).boot();
+			const rig = new Rig({ ...DEFAULT_REDUCE, reminderEvery: every }).boot();
 			rig.send(msg("msg-1", "remember the chest"));
 			rig.effects.length = 0;
 
@@ -339,7 +363,7 @@ describe("notes, reminders and compaction pieces", () => {
 	});
 
 	test("writing notes or compacting counts as having shown them, so the count starts again", () => {
-		const rig = new Rig({ limits: DEFAULT_LIMITS, reminderEvery: 3 }).boot();
+		const rig = new Rig({ ...DEFAULT_REDUCE, reminderEvery: 3 }).boot();
 		rig.send({ kind: "notes", text: t("n") });
 		rig.send({ kind: "turn" });
 		rig.send({ kind: "turn" });

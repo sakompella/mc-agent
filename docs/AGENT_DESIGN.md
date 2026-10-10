@@ -75,7 +75,7 @@ Notes and your messages need to stay in view without being repeated every turn. 
 
 Earlier drafts had activity records, goal trees and a separate store of commitments. They're gone. They came from the rebuilt-request design, where the harness had to hold "what I'm doing" in structured form. In one long conversation, the conversation and the notes carry it.
 
-"I'm done" claims are a lightweight event the agent emits. They change nothing in the agent; the evaluator checks them against telemetry.
+"I'm done" claims are a lightweight event the agent emits. They change nothing in the agent; the evaluator checks them against telemetry. A claim gets a second look first: the harness holds it and shows the agent a new picture, and only a repeat claim 1 to 60 s later counts.
 
 ## Compaction
 

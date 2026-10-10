@@ -89,6 +89,9 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 		}
 
 		if (passive) return fauxAssistantMessage(fauxText("I am resting."));
+		const held = /^You claimed: "([^"]*)"/.exec(body);
+
+		if (held !== null) return fauxAssistantMessage([fauxText("Still true."), fauxToolCall("say", { text: held[1] ?? "", claim: true })], { stopReason: "toolUse" });
 
 		if (view !== null && view.target === "tree" && view.near && view.screen === "game" && !following) {
 			if (view.wood >= goal) {

@@ -273,6 +273,8 @@ export type AgentSession = {
 	/** The last time health dropped, on this boot's clock. */
 	lastDamageAt: Instant | null;
 	claims: readonly Claim[];
+	/** A claim the agent made and has not yet confirmed after a second look at a newer picture. */
+	claimCheck: Claim | null;
 	compactions: number;
 	counters: { action: number; decision: number; instruction: number };
 };

@@ -86,6 +86,11 @@ export class GameSim implements GamePortV2 {
 
 	private bootId = (): BootId => bootId(`bridge-boot-${this.salt}-${this.bootNo}`);
 	private nowBridge = (): number => this.options.clock.now() + this.offset;
+
+	/** The bridge's clock now. A hold that has not ended yet is checked against it. */
+	bridgeNow(): number {
+		return this.nowBridge();
+	}
 	private latency = (): Promise<void> => this.options.clock.sleep(this.transport + this.faults.extraTransportMs);
 
 	/** The bridge's game loop: world, held keys, queue and frames, every tick. */
@@ -344,7 +349,7 @@ export function checkBridgeLog(sim: GameSim, slackMs: number): string[] {
 	}
 
 	for (const h of sim.holds) {
-		const end = h.to ?? Number.POSITIVE_INFINITY;
+		const end = h.to ?? sim.bridgeNow();
 
 		if (end > h.deadline + slackMs) problems.push(`${h.commandId} held ${end - h.deadline} ms past its deadline`);
 	}

@@ -435,7 +435,9 @@ export class AgentRuntime implements ToolHost {
 			reply = id.value;
 		}
 
-		await this.dispatch({ kind: "say", replyTo: reply, text: parsed.value, claim });
+		const transition = await this.dispatch({ kind: "say", replyTo: reply, text: parsed.value, claim });
+
+		if (!transition.effects.some((e) => e.kind === "say")) return Result.ok("Not sent yet: a claim counts only after a second look. A new picture follows as an event; check it, then call say with claim again if it shows the job done.");
 
 		return Result.ok(`Sent${reply === null ? "" : `, and ${reply} counts as handled`}${claim ? ". Your claim was recorded" : ""}.`);
 	}

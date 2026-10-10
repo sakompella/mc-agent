@@ -62,6 +62,7 @@ describe("compaction follows the game", () => {
 
 			if (h.runtime.state.compactions > seen) {
 				seen = h.runtime.state.compactions;
+				await chat(h, 1, 1000 + round);
 				const summary = summaryOf(h.agent.requests.at(-1) ?? []);
 				expect(summary).toContain("KEEP the red door closed and tell me when the chest is full");
 				const journal = await h.runtime.controller.journal();

@@ -105,6 +105,10 @@ describe("blocking tools and the owner", () => {
 		const recalled = await h.drive(h.runtime.recall("job wood", 5));
 		expect(recalled.isOk() && recalled.value).toMatch(/Job \d+ done|notes became/);
 		expect(h.claims.length).toBeGreaterThan(0);
+		const checks = h.runtime.notices.filter((n) => n.notice.text.startsWith("You claimed:"));
+		expect(checks.length).toBeGreaterThanOrEqual(h.claims.length);
+		expect(checks.every((n) => n.notice.frame)).toBe(true);
+		expect(toolResults(lastRequest(h), "say").some((r) => r.startsWith("Not sent yet"))).toBe(true);
 		const everything = JSON.stringify([h.agent.requests.at(-1), recalled.isOk() ? recalled.value : ""]);
 		expect(findEvaluatorLeaks(everything, ["forest", "4242001", "world-digest-canary", "123.5", "-77.25"])).toEqual([]);
 	});

@@ -18,7 +18,7 @@ The main model sees one append-only conversation. Events arrive as user messages
 | Tool | Kind | What it does |
 |---|---|---|
 | `move`, `stop`, `interact`, `look`, `press`, `gui` | async | start something in the game and answer "running" at once; the result comes later as an event |
-| `notes`, `recall`, `say` | blocking | quick, never touch the game: the scratchpad, a search of the agent's own journal, talking to the owner (`claim` records a "finished" claim for the evaluator) |
+| `notes`, `recall`, `say` | blocking | quick, never touch the game: the scratchpad, a search of the agent's own journal, talking to the owner (`claim` marks a "finished" claim for the evaluator; it is held and the agent shown a new picture, and only a repeat 1 to 60 s later is said and recorded) |
 
 The types enforce the rule. `BlockingTool` has no `touchesGame` flag, so a blocking tool that touches the game does not compile (`src/tools.ts`). An async tool ends the turn once every call of a round is async.
 

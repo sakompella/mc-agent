@@ -11,7 +11,7 @@ import { deciderModel, deciderProvider } from "./policy/decider.ts";
 import { haikuMockModel, haikuMockProvider } from "./policy/haiku-mock.ts";
 import type { ControlPacket } from "./policy/policy.ts";
 
-const USAGE = `usage: bun run src/calibrate-hazard.ts [--labels FILE] [--runs DIR] [--backend decider|haiku|both] [--out FILE]
+const USAGE = `usage: bun run src/calibrate-hazard.ts [--labels FILE] [--runs DIR] [--backend decider|haiku|both] [--instruction TEXT] [--out FILE]
 Replays labelled saved frames through the movement controller's questions, offline. Every row of --out holds the frame, its label,
 the hazard probability and action of each backend, and the lava share of the pixel check. The summary is the share of each label
 where a forward step would be stopped: by the pixel check, by each backend, and by either (what the live veto does). Labels: near (lava or a drop within about two blocks straight ahead), ahead (in the path but
@@ -23,6 +23,7 @@ const { values } = parseArgs({
 		runs: { type: "string", default: join(REPO_ROOT, "logs", "runs") },
 		backend: { type: "string", default: "both" },
 		out: { type: "string", default: `/tmp/hazard-calibration-${Date.now()}.jsonl` },
+		instruction: { type: "string", default: "walk to the gold block" },
 		help: { type: "boolean", default: false },
 	},
 });
@@ -62,7 +63,7 @@ const never = new AbortController().signal;
 
 async function measure(item: (typeof labelled)[number]): Promise<Row> {
 	const png = new Uint8Array(readFileSync(join(values.runs, item.run, "frames", `${item.frame}.png`)));
-	const packet: ControlPacket = { image: { sha256: item.frame, bytes: png.length }, ageMs: 300, instruction: "walk to the gold block", input: { running: null, remainingMs: null }, outcomes: [], screen: "game" };
+	const packet: ControlPacket = { image: { sha256: item.frame, bytes: png.length }, ageMs: 300, instruction: values.instruction, input: { running: null, remainingMs: null }, outcomes: [], screen: "game" };
 	const row: Row = { ...item, lava: lavaShare(png), hazard: {}, action: {} };
 
 	for (const name of chosen) {
