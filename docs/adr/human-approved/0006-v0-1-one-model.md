@@ -10,7 +10,7 @@ Experiments with fast "System One" executors and Jev-style decision models were 
 
 ## Decision
 
-v0.1 is one model, Claude Sonnet 5.5 with adaptive thinking at medium effort, deciding every step from the frame, the objective and its last 5 steps. No Jev or Jev-like decision models for now. "System Two" here only means not minimizing thinking; the prompt doesn't ask for deliberation.
+v0.1 is one model, Claude Sonnet 5.5 with adaptive thinking at medium effort, deciding every step from the frame, the objective and its last 5 steps. v0.1 itself uses no Jev-like decision model. Since 2026-10-10 (owner) Jev-like models are allowed in later versions as an option: a design that uses one must also offer an alternative without one (see ADR-0019). "System Two" here only means not minimizing thinking; the prompt doesn't ask for deliberation.
 
 ## Consequences
 
