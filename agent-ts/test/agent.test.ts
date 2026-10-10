@@ -113,6 +113,20 @@ describe("blocking tools and the owner", () => {
 		expect(findEvaluatorLeaks(everything, ["forest", "4242001", "world-digest-canary", "123.5", "-77.25"])).toEqual([]);
 	});
 
+	test("the HUD the session reports follows the screen between signals: health that rises reaches it within about a second", async () => {
+		const h = await make();
+		await h.run(2000);
+		h.world.health = 14;
+		await h.run(1500, 100);
+		expect(h.runtime.state.screen.hud?.health).toBe(14);
+		h.world.health = 18;
+		await h.run(1500, 100);
+		expect(h.runtime.state.screen.hud?.health).toBe(18);
+		const refreshes = (await h.runtime.controller.journal()).filter((e) => e.kind === "screen");
+		expect(refreshes.length).toBeGreaterThanOrEqual(1);
+		expect(refreshes.length).toBeLessThanOrEqual(4);
+	});
+
 	test("an objective sent before the start is in the first turn, with the first picture", async () => {
 		const h = await Harness.create();
 		open.push(h);

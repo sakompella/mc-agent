@@ -15,10 +15,11 @@ import { InputController, type InputConfig } from "./input-controller.ts";
 import type { BootId, MessageId, SessionId } from "./ids.ts";
 import { duration, instant, parseBlock, parseDuration, parseId, parseText, text, TEXT, visualAnchorId } from "./ids.ts";
 import { journalLines, searchJournal } from "./journal.ts";
-import { FrameHub, type FrameAnalyzer, type HubConfig, type HubEvent } from "./observation.ts";
+import { DEFAULT_HUB, FrameHub, type FrameAnalyzer, type HubConfig, type HubEvent } from "./observation.ts";
 import type { GamePortV2, InputStatus } from "./port.ts";
 import type { ControlPolicy, GuiPolicy } from "./policy/policy.ts";
 import { type ReduceConfig, DEFAULT_REDUCE, reminderText } from "./reduce.ts";
+import type { ScreenState } from "./screen.ts";
 import { register, limitImages } from "./tools.ts";
 
 export type RuntimeDeps = {
@@ -98,6 +99,7 @@ export class AgentRuntime implements ToolHost {
 	private loops: Promise<unknown>[] = [];
 	private submitted = 0;
 	private lastPictures = 0;
+	private lastScreenRefreshAt = Number.NEGATIVE_INFINITY;
 
 	private constructor(
 		private readonly deps: RuntimeDeps,
@@ -294,6 +296,20 @@ export class AgentRuntime implements ToolHost {
 		const { signals, screen, ...meta } = event.frame.observation;
 
 		for (const signal of signals) this.track(this.dispatch({ kind: "visual", observation: meta, signal, screen }));
+
+		if (signals.length === 0) this.refreshScreen(screen);
+	}
+
+	/** Keeps the session's screen state current between signals, so the text in notices and the GUI controller's packet is not stale. */
+	private refreshScreen(screen: ScreenState): void {
+		const now = this.deps.clock.now();
+		const current = this.state.screen;
+
+		if (now - this.lastScreenRefreshAt < (this.deps.hub ?? DEFAULT_HUB).screenRefreshMs) return;
+
+		if (screen.kind !== current.kind || JSON.stringify(screen) === JSON.stringify(current)) return;
+		this.lastScreenRefreshAt = now;
+		this.track(this.dispatch({ kind: "screen", screen }));
 	}
 
 	private async tickLoop(): Promise<void> {

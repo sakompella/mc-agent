@@ -498,6 +498,9 @@ export function reduce(state: AgentSession, event: SessionEvent, config: ReduceC
 		case "visual":
 			onVisual(d, event);
 			break;
+		case "screen":
+			if (event.screen.kind === d.s.screen.kind) d.s = { ...d.s, screen: event.screen };
+			break;
 		case "action":
 			onAction(d, event);
 			break;

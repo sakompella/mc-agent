@@ -210,6 +210,16 @@ describe("reduce", () => {
 		expect(unchecked.state.claims).toHaveLength(1);
 	});
 
+	test("a screen refresh changes the HUD, chat and slots of the same screen, and never the screen kind", () => {
+		const rig = new Rig().boot();
+		rig.send({ kind: "screen", screen: { ...gameScreen(), hud: { health: 12, hunger: 9, armor: 0, air: null, xpLevel: 0 }, chat: ["hello"] } });
+		expect(rig.state.screen.hud?.health).toBe(12);
+		expect(rig.state.screen.chat).toEqual(["hello"]);
+		rig.send({ kind: "screen", screen: { ...gameScreen(), kind: "inventory", title: "Inventory" } });
+		expect(rig.state.screen.kind).toBe("game");
+		expect(rig.effects.filter((e) => e.kind === "notify")).toHaveLength(1);
+	});
+
 	test("a screen opening hands the input to the GUI controller and the instruction waits", () => {
 		const rig = new Rig().boot().instruct();
 		rig.advance(200).signal({ kind: "screen", value: "inventory" }, inventory());

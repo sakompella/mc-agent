@@ -25,9 +25,11 @@ export type HubConfig = {
 	stallMs: number;
 	/** Damage is reported at most this often, so a long fall is one event. */
 	damageDebounceMs: number;
+	/** A screen state that changed without a signal (the HUD, chat, slots) reaches the session at most this often. */
+	screenRefreshMs: number;
 };
 
-export const DEFAULT_HUB: HubConfig = { pollMs: 100, stallMs: 1500, damageDebounceMs: 1000 };
+export const DEFAULT_HUB: HubConfig = { pollMs: 100, stallMs: 1500, damageDebounceMs: 1000, screenRefreshMs: 1000 };
 
 export type HubFrame = { observation: Observation; features: FrameFeatures };
 
