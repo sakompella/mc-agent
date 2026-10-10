@@ -1,6 +1,6 @@
 # Prompts
 
-The text Sonnet sees. Both TypeScript harnesses (`agent-ts/`, `agent-ts-blocking/`) read these files at run time, so one edit changes both. The removed Python loop read the same files.
+The text Sonnet sees. The goal-first harness (`agent-ts/`) reads these files at run time. The removed Python loop and blocking harness read the same files.
 
 A variant is a pair of files. `v01` is `system.md` and `step.md`. They hold v0.1's exact text and are pinned by the golden requests in the tests, so new wording goes into a new variant instead. Any other variant `NAME` is `system_NAME.md` and `step_NAME.md`. Select one with `--prompt NAME` (`bun run agent-ts/src/main.ts`).
 
@@ -21,7 +21,7 @@ Written `{name}`. Replace in one pass, so a placeholder that appears inside a va
 |---|---|
 | `{objective}` | The objective text, for example `walk to the gold block`. |
 | `{recent}` | The agent's last 5 steps, oldest first, one per line as `N. control amount - reason`. `amount` is empty when the control has none. With no steps the value is `(none yet)`. |
-| `{notes}` | Only in variants whose system text asks for `notes` (`general_notes`). The removed Python loop filled it from the last accepted reply. Neither TypeScript harness keeps notes: `agent-ts/` always fills `(none yet)` and `agent-ts-blocking/` refuses the variant. |
+| `{notes}` | Only in variants whose system text asks for `notes` (`general_notes`). The removed Python loop filled it from the last accepted reply. The goal-first harness keeps no notes and always fills `(none yet)`. |
 
 TypeScript: `step.replace(/\{(objective|recent|notes)\}/g, (_, key) => values[key])`.
 

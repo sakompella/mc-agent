@@ -1,6 +1,6 @@
 # 0008. TypeScript harnesses on pi-durable, blocking and non-blocking
 
-- Status: accepted. The line "Python stays the reference" is superseded by [0018](0018-async-ts-harness-is-the-agent.md)
+- Status: superseded by [0020](0020-async-agent-only.md). (Earlier, the line "Python stays the reference" was superseded by [0018](0018-async-ts-harness-is-the-agent.md).)
 - Date: 2026-10-09
 - Approved by: Owner, 2026-10-09 (request parity relaxed to "generally similar" the same day)
 

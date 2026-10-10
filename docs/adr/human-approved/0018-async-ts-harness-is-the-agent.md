@@ -1,6 +1,6 @@
 # 0018. The async TS harness is the agent; the Python agent is removed
 
-- Status: accepted
+- Status: superseded by [0020](0020-async-agent-only.md) for the choice of agent. The removal of the Python agent stands.
 - Date: 2026-10-09
 - Approved by: Owner, 2026-10-09
 

@@ -10,8 +10,8 @@ class DefaultAgent(unittest.TestCase):
 
     def test_label_names_the_default_agent_and_marks_any_other_as_custom(self):
         self.assertEqual(agent_label(DEFAULT_AGENT_CMD, None), DEFAULT_LABEL)
-        self.assertEqual(agent_label(["bun", "run", "agent-ts-blocking/src/main.ts"], None), "custom")
-        self.assertEqual(agent_label(["bun", "run", "agent-ts-blocking/src/main.ts"], "ts-blocking"), "ts-blocking")
+        self.assertEqual(agent_label(["bun", "run", "other/agent.ts"], None), "custom")
+        self.assertEqual(agent_label(["bun", "run", "other/agent.ts"], "other"), "other")
 
 
 if __name__ == "__main__":

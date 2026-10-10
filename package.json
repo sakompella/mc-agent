@@ -1,10 +1,10 @@
 {
   "name": "mc-agent-tampering-lint",
   "private": true,
-  "description": "Lint tooling only. The packages are agent-ts/ and agent-ts-blocking/.",
+  "description": "Lint tooling only. The package is agent-ts/.",
   "type": "module",
   "scripts": {
-    "lint": "oxlint agent-ts agent-ts-blocking"
+    "lint": "oxlint agent-ts"
   },
   "devDependencies": {
     "@oxlint/plugins": "1.87.0",

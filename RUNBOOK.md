@@ -22,7 +22,6 @@ tools/mc.sh sync-server  # copy server/run.sh and server/clef-mc.service to the 
 
 ```sh
 python -m liveeval gold --seconds 60     # or lava or search; scores the async TypeScript agent (label ts-async)
-python -m liveeval gold --agent-cmd "bun run agent-ts-blocking/src/main.ts" --label ts-blocking
 python -m liveeval cliff:12              # any <family>:<seed>; families: gold lava lava_side two_pools cliff search wall
 python -m liveeval restore               # put the arena back after a run that was cut short
 ```
