@@ -18,6 +18,7 @@ import type { CallUsage, ControlPolicy, GuiPolicy } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
 import { AgentRuntime } from "../runtime.ts";
 import { BridgePort } from "./bridge-port.ts";
+import { OwnerInbox } from "./inbox.ts";
 import { lavaAhead, pixelAnalyzer } from "./pixels.ts";
 import { type CallCost, StepLog, type StepUsage } from "./steps.ts";
 
@@ -29,8 +30,11 @@ export type MovementBackend = (typeof MOVEMENT_BACKENDS)[number];
 export type EpisodeOutcome = "reached" | "time" | "stopped";
 
 export type EpisodeOptions = {
-	objective: string;
+	/** The owner's first message, for a liveeval episode, which ends when the agent claims it is done. Null for an open session, which a claim does not end. */
+	objective: string | null;
 	seconds: number;
+	/** The file the owner appends messages to, one per line. Default: `inbox.txt` in the run directory. */
+	inbox: string | null;
 	/** The step log liveeval reads. Default: `steps.jsonl` in the run directory. */
 	log: string | null;
 	movement: MovementBackend;
@@ -75,13 +79,14 @@ class CallCosts {
 }
 
 /**
- * One live episode for liveeval: the agent plays through the lamo bridge, the objective is the owner's first message, and the episode
- * ends at the time limit, when the agent claims it is done, or on SIGINT or SIGTERM. Every key is released at the end. The run directory
- * gets the manifest, every model call, the session events, the frames the decisions used and the agent's own sqlite store.
+ * One live run. A liveeval episode has an objective, the owner's first message, and ends at the time limit, when the agent claims it is
+ * done, or on SIGINT or SIGTERM. An open session has no objective and ends only at the time limit or on a signal. In both, every line
+ * appended to the inbox file is an owner message. Every key is released at the end. The run directory gets the manifest, every model
+ * call, the session events, the frames the decisions used and the agent's own sqlite store.
  */
 export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcome> {
 	const context = runContext();
-	const label = Value.Check(LabelledContext, context) ? context.label : "async";
+	const label = Value.Check(LabelledContext, context) ? context.label : options.objective === null ? "session" : "async";
 	const dir = runDirectory(REPO_ROOT, label);
 	const stepsFile = options.log ?? join(dir, "steps.jsonl");
 	const movementName = options.movement === "decider" ? "decider" : "haiku-mock";
@@ -191,6 +196,8 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		},
 		onClaim: (claim) => {
 			recorder.event("claim", { text: claim });
+
+			if (options.objective === null) return;
 			claimed = true;
 			wake();
 		},
@@ -217,7 +224,9 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 
 	process.on("SIGINT", stop("SIGINT"));
 	process.on("SIGTERM", stop("SIGTERM"));
-	await runtime.send({ kind: "message", id: messageId("objective"), text: text(`${options.objective}. When you have done it, tell me with say and set claim.`, 500) });
+
+	if (options.objective !== null) await runtime.send({ kind: "message", id: messageId("objective"), text: text(`${options.objective}. When you have done it, tell me with say and set claim.`, 500) });
+	const inbox = new OwnerInbox(options.inbox ?? join(dir, "inbox.txt"));
 	const started = await runtime.start();
 
 	if (started.isErr()) {
@@ -226,10 +235,22 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		throw new Error(`the bridge did not start: ${started.error.message}`);
 	}
 
-	console.error(`run: ${dir}\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}`);
+	console.error(`run: ${dir}\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nowner inbox: ${inbox.file} (append one line per message)`);
+	let messages = 0;
+
+	const readInbox = setInterval(() => {
+		for (const line of inbox.poll()) {
+			messages += 1;
+			const id = messageId(`owner-${messages}`);
+			recorder.event("owner", { id, text: line });
+			runtime.send({ kind: "message", id, text: text(line, 500) }).catch((error) => recorder.event("error", { error: String(error) }));
+		}
+	}, 500);
+
 	const timer = setTimeout(wake, options.seconds * 1000);
 	await ended;
 	clearTimeout(timer);
+	clearInterval(readInbox);
 	const outcome: EpisodeOutcome = stopped ? "stopped" : claimed ? "reached" : "time";
 	await runtime.shutdown();
 	await runtime.controller.root.abort(background, { background: true }).catch(() => undefined);

@@ -8,6 +8,7 @@ bun run check                         # tsc --noEmit
 bun test --timeout 20000              # 105 tests, about 15 s, no game and no network (live.test.ts runs a fake bridge on localhost)
 bun run src/main.ts --sim --minutes 10   # the agent in the simulator with a scripted model
 bun run src/main.ts "walk to the gold block" --seconds 90 [--movement decider|haiku]   # live, from the repo root
+bun run src/main.ts --session --seconds 600   # an open session with no objective; the owner appends lines to <run dir>/inbox.txt
 bun run src/smoke.ts all              # one real call to each service; needs the endpoint on model-endpoint.example and OPENROUTER_API_KEY in ../.env
 ```
 
@@ -51,8 +52,9 @@ Stage 1 gates, all checked in `hour.test.ts`: no revoked or expired input applie
 
 ## Live
 
-`src/main.ts "<objective>" --seconds N --log FILE` is the contract `liveeval` runs (`../docs/LIVE_TESTS.md`). The objective becomes the owner's first message. The episode ends at `--seconds`, when the agent claims it is done (`say` with `claim`), or on SIGINT or SIGTERM; every key is released at the end. The last stdout line is `outcome: reached|time|stopped` (`reached` means the agent claimed it, not that it got there). Backends: the main conversation is Sonnet 5.5, adaptive thinking at medium effort, through the endpoint; the movement controller is the Decider (`--movement decider`, the default) or Haiku 5.5 with structured outputs (`--movement haiku`); the GUI controller is Sonnet 5.5 at low effort.
+`src/main.ts "<objective>" --seconds N --log FILE` is the contract `liveeval` runs (`../docs/LIVE_TESTS.md`). The objective becomes the owner's first message, quoted in the first notice with the first picture. The episode ends at `--seconds`, when the agent claims it is done (`say` with `claim`), or on SIGINT or SIGTERM; every key is released at the end. The last stdout line is `outcome: reached|time|stopped` (`reached` means the agent claimed it, not that it got there). Backends: the main conversation is Sonnet 5.5, adaptive thinking at medium effort, through the endpoint; the movement controller is the Decider (`--movement decider`, the default) or Haiku 5.5 with structured outputs (`--movement haiku`); the GUI controller is Sonnet 5.5 at low effort.
 
+- `--session` runs an open session instead: no objective, and a claim does not end it, only `--seconds` or a signal. In either mode the owner writes to the agent by appending lines to the inbox file (`--inbox FILE`, default `inbox.txt` in the run directory), one message per line, for example `printf '%s\n' "come to the house" >> logs/runs/<run>/inbox.txt`; `live/inbox.ts` reads it twice a second.
 - `live/bridge-port.ts` is `GamePortV2` over the current bridge (`../mod/README.md`), which has no receipts, fencing or bridge clock. It emulates them honestly: a 2xx answer to `/input` is applied, a 4xx refused, a timeout or 5xx unknown. Generations are checked on this side, a revoke sends `release_all`, and every hold carries `hold_ms`, so no key outlives its lease even if the process dies. A tap or look whose outcome is unknown is never sent again. A click at a point is refused: the bridge has none. The bridge clock is this process's clock.
 - The screen state comes from the mod's `GET /screen` when it serves one (`live/mod-screen.ts` maps its keys). A 404 means it does not: the screen and HUD are then unknown (`hud: null`), and the agent is told to read menus and health from the picture.
 - `live/pixels.ts` decodes the PNG frames into a 16x9 brightness grid for the change and view-jump checks. It tracks nothing, so no anchor is ever reported lost.

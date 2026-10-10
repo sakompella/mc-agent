@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { deflateSync } from "node:zlib";
 import { join } from "node:path";
 import fc from "fast-check";
@@ -8,6 +9,7 @@ import type { AcceptedAction, ActionOutcome, EventBody, MotorIntent } from "../s
 import { bridgeInstant, commandId, fence, instant, mintId, observationId, sessionId, text } from "../src/ids.ts";
 import { InputController } from "../src/input-controller.ts";
 import { BridgePort, type InputBody } from "../src/live/bridge-port.ts";
+import { OwnerInbox } from "../src/live/inbox.ts";
 import { parseModScreen } from "../src/live/mod-screen.ts";
 import { GROUND_AHEAD, lavaAhead, lavaShare, lumaGrid, pixelAnalyzer } from "../src/live/pixels.ts";
 import type { BridgeInput, ControlSession, SubmitCommand } from "../src/port.ts";
@@ -370,5 +372,24 @@ describe("live pixels and the mod's screen", () => {
 		expect(parseModScreen({ screen: "pause" }).unwrap("pause").kind).toBe("menu");
 		expect(parseModScreen({ screen: "world", hud: { health: 99, hunger: 20 } }).isErr()).toBe(true);
 		expect(parseModScreen({ kind: "game" }).isErr()).toBe(true);
+	});
+});
+
+describe("the owner's inbox file", () => {
+	test("each complete line appended after the start is one message; old lines, blank lines and a line still being written are not", () => {
+		const file = join(mkdtempSync(join(tmpdir(), "inbox-")), "inbox.txt");
+		writeFileSync(file, "written before the session\n");
+		const inbox = new OwnerInbox(file);
+		expect(inbox.poll()).toEqual([]);
+		appendFileSync(file, "come to the house\n\n  bring wood  \nhalf a li");
+		expect(inbox.poll()).toEqual(["come to the house", "bring wood"]);
+		appendFileSync(file, "ne\n");
+		expect(inbox.poll()).toEqual(["half a line"]);
+		expect(inbox.poll()).toEqual([]);
+		writeFileSync(file, "after a truncation\n");
+		expect(inbox.poll()).toEqual(["after a truncation"]);
+		const fresh = new OwnerInbox(join(mkdtempSync(join(tmpdir(), "inbox-")), "new.txt"));
+		appendFileSync(fresh.file, "hello\n");
+		expect(fresh.poll()).toEqual(["hello"]);
 	});
 });
