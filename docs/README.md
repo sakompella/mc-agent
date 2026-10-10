@@ -23,3 +23,4 @@ Other places to look:
 - `../bench/RESULTS.md` has the renderer and server benchmarks.
 - V0_1.md: what v0.1 was (the tagged Python loop), how it scored, and the prompt comparison.
 - [adr/](adr/README.md): the decisions. ADR-0018 is why the async TS harness is the agent.
+- [AGENT_DESIGN.md](AGENT_DESIGN.md): the design for the next agent: async, long-running, memory, compaction, safety, build order.
