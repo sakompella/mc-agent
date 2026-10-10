@@ -22,8 +22,9 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 ## The agent
 
-- **agent**: the program that turns frames into input. It is the async TS harness (`agent-ts/`, ADR-0018). **v0.1** is the tagged version, `v0.1`: the Python loop with one model, Claude Sonnet 5.5, doing everything. The agent sends the same request.
-- **harness**: the loop around the model. There are two: the **async** TS harness (`agent-ts/`, the agent) and the **blocking** TS harness (`agent-ts-blocking/`, kept until the owner decides). The Python harness was removed (it is at tag `v0.1`).
+- **agent**: the program that turns frames into input. It is the **goal-first harness** (`agent-ts/`, called the "async TS harness" in ADR-0018). **v0.1** is the tagged version, `v0.1`: the Python loop with one model, Claude Sonnet 5.5, doing everything. The agent sends the same request.
+- **harness**: the loop around the model. There are two today: the **goal-first harness** (`agent-ts/`, the agent: one rebuilt v0.1-style request per step, a JSON reply, the press in a background phase) and the **blocking** TS harness (`agent-ts-blocking/`, kept until the owner decides). The Python harness was removed (it is at tag `v0.1`).
+- **async**: the Unreal-style design. The model calls tools that return "running, id N" at once, the action runs in the background, and its completion arrives later as an event in one long-lived conversation (`agent-ts` at `2cbd0fd`, and the player being built). Don't use "async" for the goal-first harness.
 - **evaluator**: the code that builds scenes, runs an agent and scores it from server state: `liveeval/`. It knows nothing about any one agent. It runs a command and reads the step log.
 - **brain** or **backend**: which model and settings a harness uses (`--backend`).
 - **step**: one decision: frame in, one control out.
@@ -31,7 +32,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **pulse**: a control's bounded press: 250, 500 or 1000 ms, sent with **hold_ms** so it ends on its own.
 - **turn**: a camera turn of 15, 45 or 90 degrees.
 - **reason**: the short text the model gives with each control. The last 5 control and reason pairs are the agent's memory.
-- **steering**: text the owner sends into a running episode (async harness only).
+- **steering**: text the owner sends into a running episode or session (the goal-first harness and async designs; not the blocking harness).
 - **watchdog**: the bridge's 3 s timer that releases every key if input stops.
 - **System One**: fast, instinctual decision-making: Jev-style decision models, or minimal-thinking executors. Not used in v0.1.
 - **System Two**: here, only "not System One": the model thinks as much as it chooses.
