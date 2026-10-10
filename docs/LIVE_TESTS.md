@@ -1,6 +1,6 @@
 # Live tests
 
-`liveeval/` runs an agent against a built scene and scores it with RCON and the server's telemetry. The model never sees the scoring. The default agent is the async TypeScript harness (`agent-ts/`, ADR-0018).
+`liveeval/` runs an agent against a built scene and scores it with RCON and the server's telemetry. The model never sees the scoring. The default agent is the async agent (`agent-ts/`, ADR-0020).
 
 ```sh
 python -m liveeval gold   # or lava or search; --seconds 60 by default
@@ -11,9 +11,7 @@ python -m liveeval report logs/compare/v1-a+b.jsonl                      # rates
 uv run --with pillow python -m liveeval sheet --suite v1                 # contact sheet of the start frames
 ```
 
-The agent is `bun run agent-ts/src/main.ts`, run from the repo root, and the result is labelled `ts-async`. To score another agent, pass `--agent-cmd "<command>" --label <name>`. The command gets `"<objective>" --seconds N --log FILE` and must write one JSON line per decision to the log (the keys `liveeval/run.py` `log_stats` reads: `frame_age_ms`, `latency_ms`, `usage`, `control`, `timeout`, `dropped_stale`, `error`) and print `outcome: ...` last. `--agent-args "--model sonnet-low"` adds flags to the agent. `restore` undoes a run that was cut short.
-
-Interleaved comparisons of two agents: `python agent-ts/scripts/live_compare.py run --out FILE` (async against blocking), and `summary FILE`.
+The agent is `bun run agent-ts/src/main.ts`, run from the repo root, and the result is labelled `async`. To score another agent, pass `--agent-cmd "<command>" --label <name>`. The command gets `"<objective>" --seconds N --log FILE` and must write one JSON line per decision to the log (the keys `liveeval/run.py` `log_stats` reads: `frame_age_ms`, `latency_ms`, `usage`, `control`, `timeout`, `dropped_stale`, `error`) and print `outcome: ...` last. `--agent-args "--movement haiku"` adds flags to the agent. `restore` undoes a run that was cut short.
 
 ## Scenarios
 
@@ -55,11 +53,11 @@ Every scene must pass `problems(scene)` before it runs. All blocks are inside th
 
 ### Comparing arms
 
-An arm is a JSON file: `{"label": "sonnet-low", "agent_cmd": "bun run agent-ts/src/main.ts", "agent_args": "--model sonnet-low"}`. Only `label` is required. `liveeval/arms/ts-async.json` is the default agent.
+An arm is a JSON file: `{"label": "async-haiku", "agent_cmd": "bun run agent-ts/src/main.ts", "agent_args": "--movement haiku"}`. Only `label` is required. `liveeval/arms/async.json` is the default agent.
 
 ```sh
-python -m liveeval compare --suite v1 --arms liveeval/arms/ts-async.json other.json --passes 2
-python -m liveeval report logs/compare/v1-other+ts-async.jsonl
+python -m liveeval compare --suite v1 --arms liveeval/arms/async.json other.json --passes 2
+python -m liveeval report logs/compare/v1-async+other.jsonl
 ```
 
 `compare` runs the whole suite once per pass. Inside each layout and pass it orders the arms at random, from a seed made of the suite, layout and pass, so the same command always plans the same runs. It appends one row per attempt to the results file (`--out`, default `logs/compare/<suite>-<labels>.jsonl`). A row holds the layout, family, scene seed, scene digest, pass, arm, place in the order, attempt, run id, status, the reason a failed run failed (`agent`, `rcon` or `error`, with the message) and the whole result of an ok run. It also writes the row to `row.json` in the run directory.
@@ -112,7 +110,7 @@ So 10 runs per arm see almost nothing: 4 of 10 against 6 of 10 has a 5% chance o
 
 The player position is sampled every 0.2 s.
 
-Every run has a directory, `logs/runs/<run-id>/`, with the run id `<YYYYMMDD-HHMMSS>-<family>-<seed>-<label>`. The evaluator passes it to the agent as `LAMO_RUN_DIR` and the scene and arm as JSON in `LAMO_RUN_CONTEXT` (also as `CLEF_RUN_DIR` and `CLEF_RUN_CONTEXT` until `agent-ts` reads the new names), and the agent writes its own files there. The evaluator adds `steps.jsonl` (the step log it passes with `--log`), `agent.stderr.log`, `positions.jsonl`, `server.jsonl` and `result.json`, and updates `logs/runs/index.jsonl`. `compare` also writes the results-file row as `row.json`. The full layout of the directory is in [LOGS.md](LOGS.md).
+Every run has a directory, `logs/runs/<run-id>/`, with the run id `<YYYYMMDD-HHMMSS>-<family>-<seed>-<label>`. The evaluator passes it to the agent as `LAMO_RUN_DIR` and the scene and arm as JSON in `LAMO_RUN_CONTEXT`, and the agent writes its own files there. The evaluator adds `steps.jsonl` (the step log it passes with `--log`), `agent.stderr.log`, `positions.jsonl`, `server.jsonl` and `result.json`, and updates `logs/runs/index.jsonl`. `compare` also writes the results-file row as `row.json`. The full layout of the directory is in [LOGS.md](LOGS.md).
 
 Each run starts with the player parked in the box corner, healed and with any fire from the last run out, so a scene is never built on the player and one run's lava does not carry into the next.
 

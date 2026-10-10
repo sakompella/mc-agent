@@ -226,7 +226,7 @@ class Arms(unittest.TestCase):
                 compare.load_arm(path)
 
     def test_the_shipped_example_arm_loads(self):
-        self.assertEqual(compare.load_arm(run.ROOT / "liveeval" / "arms" / "ts-async.json").label, "ts-async")
+        self.assertEqual(compare.load_arm(run.ROOT / "liveeval" / "arms" / "async.json").label, "async")
 
 
 if __name__ == "__main__":

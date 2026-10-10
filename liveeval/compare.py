@@ -2,7 +2,7 @@
 
     python -m liveeval compare --suite v1 --arms a.json b.json --passes 2 [--out FILE] [--seconds 90] [--retries 2]
 
-An arm file is JSON: {"label": "sonnet-low", "agent_cmd": "bun run agent-ts/src/main.ts", "agent_args": "--model sonnet-low"}.
+An arm file is JSON: {"label": "async-haiku", "agent_cmd": "bun run agent-ts/src/main.ts", "agent_args": "--movement haiku"}.
 Only the label is required. Each layout runs once per pass for every arm, in an order drawn per layout and pass from a seed
 that depends on nothing else, so the same invocation plans the same runs. Rerunning it skips finished runs and retries
 failed ones until `--retries` failures have been recorded for a run. Before every attempt it waits for RCON and for `lamo`

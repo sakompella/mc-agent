@@ -4,7 +4,7 @@ The owner keeps every log, so any decision can be replayed, studied, used to imp
 
 ## One directory per run
 
-`logs/runs/<run-id>/`. The run id is `YYYYMMDD-HHMMSS-<scene>-<label>` in local time (for example `20261010-101500-gold-0-ts-async`). The agent writes its files (`../agent-ts/README.md`, "Run directory"), and `liveeval` writes the evaluator's.
+`logs/runs/<run-id>/`. The run id is `YYYYMMDD-HHMMSS-<scene>-<label>` in local time (for example `20261010-101500-gold-0-async`). The agent writes its files (`../agent-ts/README.md`, "Run directory"), and `liveeval` writes the evaluator's.
 
 | File | Written by | Holds |
 |---|---|---|

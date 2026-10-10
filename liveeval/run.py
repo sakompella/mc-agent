@@ -6,7 +6,7 @@
 
 A scene is `liveeval.scene.Scene`. `gold`, `lava` and `search` are seed 0 of those families. The agent is any command that
 takes "<objective> --seconds N --log FILE", writes one JSON line per decision to the log (the keys `log_stats` reads)
-and prints "outcome: ..." last. The default is the async TypeScript harness. Each run gets a directory,
+and prints "outcome: ..." last. The default is the async agent in agent-ts/. Each run gets a directory,
 logs/runs/<run-id>/, which the agent also fills (see `run_dir_env`).
 """
 
@@ -37,7 +37,7 @@ from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, Scene  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 PLAYER = (ROOT / "client/player_name.txt").read_text().strip()
 DEFAULT_AGENT_CMD = ["bun", "run", "agent-ts/src/main.ts"]  # relative to ROOT, where the agent runs
-DEFAULT_LABEL = "ts-async"
+DEFAULT_LABEL = "async"
 SPAWN_POSE = "900.5 77 101.5 0 5"  # where the player is left after a run
 PARK_POSE = f"{PARK_CELL[0] + 0.5:g} 77 {PARK_CELL[1] + 0.5:g} 0 5"  # where it waits while a scene is built, so nothing is built on it
 MAX_BURN_WAIT_S = 12
@@ -262,12 +262,8 @@ def make_run_id(scene: Scene, label: str) -> str:
 
 
 def run_dir_env(run_dir: Path, context: dict) -> dict[str, str]:
-    """The agent writes its own files into the run directory and copies the context into its manifest. Env vars, so agents that ignore them still run.
-
-    The CLEF_RUN_* copies are for agent-ts, which reads those names until it moves to LAMO_RUN_*.
-    """
-    env = {"LAMO_RUN_DIR": str(run_dir), "LAMO_RUN_CONTEXT": json.dumps(context)}
-    return {**os.environ, **env, **{name.replace("LAMO_", "CLEF_", 1): value for name, value in env.items()}}
+    """The agent writes its own files into the run directory and copies the context into its manifest. Env vars, so agents that ignore them still run."""
+    return {**os.environ, "LAMO_RUN_DIR": str(run_dir), "LAMO_RUN_CONTEXT": json.dumps(context)}
 
 
 def index_run(run_dir: Path) -> None:
@@ -394,7 +390,7 @@ def main() -> None:
     parser.add_argument("--label", help=f"names the agent in the run id and the result (default {DEFAULT_LABEL} for the default agent, else custom)")
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--objective", help="replaces the scene's objective text")
-    parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--model sonnet-low"')
+    parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--movement haiku"')
     parser.add_argument("--agent-cmd", default=shlex.join(DEFAULT_AGENT_CMD), help="the agent to score, run from the repository root")
     args = parser.parse_args()
     if args.scene == "restore":
