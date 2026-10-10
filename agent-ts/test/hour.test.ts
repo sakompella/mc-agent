@@ -6,8 +6,8 @@ import { initialSession, replay } from "../src/reduce.ts";
 import { text } from "../src/ids.ts";
 import { checkBridgeLog } from "../src/sim/game-sim.ts";
 import { Harness, SESSION_ID } from "../src/sim/harness.ts";
-import type { Message } from "@earendil-works/pi-ai";
 import { findEvaluatorLeaks } from "./leaks.ts";
+import { pictures } from "./support.ts";
 
 const MIN = 60_000;
 
@@ -16,8 +16,6 @@ const SMALL = { contextWindow: 16_000, softFraction: 0.5, reserveTokens: 1500, k
 const CANARIES = ["forest", "4242001", "world-digest-canary", "123.5", "-77.25"];
 
 const KEEP = "KEEP the chest labelled WOOD and tell me when it is full";
-
-const pictures = (messages: readonly Message[]): number => messages.filter((m) => m.role === "user" && typeof m.content !== "string" && m.content.some((b) => b.type === "image")).length;
 
 async function until(h: Harness, atMs: number): Promise<void> {
 	if (atMs > h.clock.now()) await h.run(atMs - h.clock.now());

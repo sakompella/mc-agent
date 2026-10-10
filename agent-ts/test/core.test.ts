@@ -3,18 +3,18 @@ import type { Message } from "@earendil-works/pi-ai";
 import { Type } from "@earendil-works/pi-ai";
 import fc from "fast-check";
 import { admit, DEFAULT_LIMITS } from "../src/admit.ts";
+import { degrees, type VisualSignal } from "../src/domain.ts";
 import { agentTools } from "../src/agent-tools.ts";
 import { buildSummary, isBusy, DEFAULT_COMPACTION, shouldCompactEarly, SUMMARY_MARK } from "../src/compaction.ts";
 import { DeadlineExceeded, VirtualClock } from "../src/clock.ts";
-import type { MessageId } from "../src/ids.ts";
-import { instant, parseBlock, parseId, parseText } from "../src/ids.ts";
+import { bridgeInstant, commandId, instant, messageId, parseBlock, parseId, parseText, visualAnchorId } from "../src/ids.ts";
 import { describeEvent, journalLines, searchJournal } from "../src/journal.ts";
 import { DEFAULT_REDUCE, initialSession, replay, reminderText } from "../src/reduce.ts";
 import { initialScreen, parseScreenState, renderScreenState, type ScreenState } from "../src/screen.ts";
-import { limitImages, register, type AgentTool } from "../src/tools.ts";
-import { gameScreen, move, profile, Rig, SESSION, t } from "./support.ts";
+import { executor, limitImages, register, type AgentTool } from "../src/tools.ts";
+import { gameScreen, move, pictures, profile, Rig, SESSION, t } from "./support.ts";
 
-const msg = (id: string, body: string) => ({ kind: "message", message: { id: id as MessageId, kind: "message", text: t(body), at: instant(0) } }) as const;
+const msg = (id: string, body: string) => ({ kind: "message", message: { id: messageId(id), kind: "message", text: t(body), at: instant(0) } }) as const;
 
 const inventory = (patch: Partial<ScreenState> = {}): ScreenState => gameScreen({ kind: "inventory", title: "Inventory", ...patch });
 
@@ -56,9 +56,9 @@ describe("parsing at the boundary", () => {
 			fc.property(fc.string(), fc.integer({ min: 5, max: 400 }), (raw, max) => {
 				const parsed = parseText("t", raw, max);
 
-				if (parsed.isErr()) return raw.replace(/[\s\u0000-\u001f\u007f]+/g, "") === "";
+				if (parsed.isErr()) return raw.replace(/[\s\p{Cc}]+/gu, "") === "";
 
-				return parsed.value.length <= max && !/[\u0000-\u001f\u007f]/.test(parsed.value) && parsed.value === parsed.value.trim();
+				return parsed.value.length <= max && !/\p{Cc}/u.test(parsed.value) && parsed.value === parsed.value.trim();
 			}),
 		);
 	});
@@ -84,16 +84,13 @@ describe("the screen state is a closed type", () => {
 		const forbidden = ["x", "y", "z", "position", "coordinates", "pos", "yaw", "pitch", "biome", "seed", "hotbar", "selectedSlot", "distance", "mobHealth", "entities", "blockAt", "targetBlock", "dimension", "gameTime", "server"];
 		fc.assert(
 			fc.property(fc.constantFrom(...forbidden), fc.constantFrom("screen", "hud", "slot"), fc.integer({ min: -1000, max: 1000 }), (key, level, value) => {
-				const raw = structuredClone(good) as Record<string, unknown>;
+				const extra = { [key]: value };
+				const forbiddenField = { ...good, ...extra };
+				const forbiddenInHud = { ...good, hud: { ...good.hud, ...extra } };
+				const forbiddenInSlot = { ...good, kind: "inventory", slots: [{ slot: 0, item: "Oak Log", count: 1, tooltip: null, ...extra }] };
+				const raw = level === "screen" ? forbiddenField : level === "hud" ? forbiddenInHud : forbiddenInSlot;
 
-				if (level === "screen") raw[key] = value;
-				else if (level === "hud") (raw.hud as Record<string, unknown>)[key] = value;
-				else {
-					raw.kind = "inventory";
-					raw.slots = [{ slot: 0, item: "Oak Log", count: 1, tooltip: null, [key]: value }];
-				}
-
-				return parseScreenState(raw as never).isErr();
+				return parseScreenState(raw).isErr();
 			}),
 		);
 	});
@@ -133,12 +130,12 @@ describe("tools", () => {
 	test("an async tool ends its turn once started; a blocking one does not", async () => {
 		const { Result } = await import("better-result");
 		const params = Type.Object({});
-		const started = register<typeof params>({ kind: "async", touchesGame: true, name: "a", description: "d", parameters: params, start: async () => Result.ok("Running.") });
-		const quick = register<typeof params>({ kind: "blocking", replay: "safe", name: "b", description: "d", parameters: params, run: async () => Result.ok("done") });
-		const api = {} as never;
-		const run = async (tool: typeof started) => tool.execute({}, api, undefined as never);
-		expect((await run(started)).control).toEqual({ terminate: true });
-		expect((await run(quick)).control).toBeUndefined();
+		const started: AgentTool<typeof params> = { kind: "async", touchesGame: true, name: "a", description: "d", parameters: params, start: async () => Result.ok("Running.") };
+		const quick: AgentTool<typeof params> = { kind: "blocking", replay: "safe", name: "b", description: "d", parameters: params, run: async () => Result.ok("done") };
+		expect((await executor(started)({})).control).toEqual({ terminate: true });
+		expect((await executor(quick)({})).control).toBeUndefined();
+		expect(register(started).replay).toBe("unsafe");
+		expect(register(quick).replay).toBe("safe");
 	});
 
 	test("old pictures become a line of text before any text is dropped, and the newest are kept", () => {
@@ -148,11 +145,10 @@ describe("tools", () => {
 			fc.property(fc.integer({ min: 1, max: 12 }), fc.integer({ min: 0, max: 6 }), (count, keep) => {
 				const messages = Array.from({ length: count }, (_, i) => user(i));
 				const limited = limitImages(messages, keep);
-				const pictures = limited.filter((m) => m.role === "user" && typeof m.content !== "string" && m.content.some((b) => b.type === "image")).length;
-				const texts = limited.every((m, i) => m.role === "user" && typeof m.content !== "string" && m.content.some((b) => b.type === "text" && b.text.startsWith(`event ${i}`)));
-				const newestKept = limited.slice(Math.max(0, count - keep)).every((m) => m.role === "user" && typeof m.content !== "string" && m.content.some((b) => b.type === "image"));
+				const texts = limited.every((m, i) => m.role === "user" && Array.isArray(m.content) && m.content.some((b) => b.type === "text" && b.text.startsWith(`event ${i}`)));
+				const newestKept = limited.slice(Math.max(0, count - keep)).every((m) => pictures([m]) === 1);
 
-				return pictures === Math.min(count, keep) && texts && newestKept;
+				return pictures(limited) === Math.min(count, keep) && texts && newestKept;
 			}),
 		);
 	});
@@ -269,19 +265,19 @@ describe("reduce", () => {
 					else if (o.k === "message") rig.send(msg(`msg-${o.n}`, `please do thing ${o.n}`));
 					else if (o.k === "instruct") rig.instruct();
 					else if (o.k === "turn") rig.send({ kind: "turn" });
-					else if (o.k === "say") rig.send({ kind: "say", replyTo: o.n % 2 === 0 ? (`msg-${o.n}` as MessageId) : null, text: t("ok"), claim: o.n % 3 === 0 });
+					else if (o.k === "say") rig.send({ kind: "say", replyTo: o.n % 2 === 0 ? messageId(`msg-${o.n}`) : null, text: t("ok"), claim: o.n % 3 === 0 });
 					else if (o.k === "signal") {
-						const signals = [
+						const signals: [VisualSignal, ScreenState][] = [
 							[damage, gameScreen()],
 							[{ kind: "screen", value: "inventory" }, inventory()],
 							[{ kind: "screen", value: "game" }, gameScreen()],
 							[{ kind: "death", seen: t("died") }, gameScreen()],
 							[{ kind: "scene-change" }, gameScreen()],
-							[{ kind: "tracking-lost", anchor: "a" }, gameScreen()],
-						] as const;
+							[{ kind: "tracking-lost", anchor: visualAnchorId("a") }, gameScreen()],
+						];
 
 						const [sig, screen] = signals[o.pick]!;
-						rig.signal(sig as never, screen);
+						rig.signal(sig, screen);
 					} else {
 						const started = rig.start(o.pick % 2 === 0 ? "movement" : "gui");
 						rig.returned(started, o.pick % 3 === 0 ? { intent: { kind: "tap", key: "close_screen" }, stopWhen: [], reason: t("x") } : move());
@@ -337,8 +333,8 @@ describe("admission", () => {
 		if (proposed?.kind !== "proposed") throw new Error("the first action should be proposed");
 		const before = rig.start();
 		rig.advance(100);
-		rig.send({ kind: "action", action: proposed.action.id, state: { kind: "running", action: proposed.action, command: "c1" as never, appliedAt: 1 as never, appliedLocal: instant(rig.t) } });
-		const turn = { intent: { kind: "look", yaw: -45 as never, pitch: 0 as never, overMs: 0 }, stopWhen: [], reason: t("turn") } as const;
+		rig.send({ kind: "action", action: proposed.action.id, state: { kind: "running", action: proposed.action, command: commandId("c1"), appliedAt: bridgeInstant(1), appliedLocal: instant(rig.t) } });
+		const turn = { intent: { kind: "look", yaw: degrees(-45), pitch: degrees(0), overMs: 0 }, stopWhen: [], reason: t("turn") } as const;
 		expect(admit(turn, before.basis, rig.state, at(rig), before.decision).isErr()).toBe(true);
 		expect(admit(move(), before.basis, rig.state, at(rig), before.decision).isOk()).toBe(true);
 		expect(admit(move("left"), before.basis, rig.state, at(rig), before.decision).isErr()).toBe(true);
@@ -360,7 +356,7 @@ describe("notes, reminders and compaction pieces", () => {
 		const text = reminderText(rig.state);
 		expect(text).toContain("Please bring me three torches, before night.");
 		expect(text).toContain("Doing: wood.\nCome back: base. Failed: bridge.");
-		rig.send({ kind: "say", replyTo: "msg-1" as MessageId, text: t("done"), claim: false });
+		rig.send({ kind: "say", replyTo: messageId("msg-1"), text: t("done"), claim: false });
 		expect(reminderText(rig.state)).not.toContain("three torches");
 	});
 
@@ -440,6 +436,6 @@ describe("the journal as the agent reads it", () => {
 		expect(hits.join("\n")).not.toMatch(/seed|scene_digest|rcon|telemetry/i);
 		expect(searchJournal(lines, "zzzz", 5)).toEqual([]);
 
-		for (const event of rig.journal) for (const line of describeEvent(event)) expect(typeof line).toBe("string");
+		for (const event of rig.journal) for (const line of describeEvent(event)) expect(line).toBeTypeOf("string");
 	});
 });

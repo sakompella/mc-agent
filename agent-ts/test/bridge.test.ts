@@ -1,15 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { VirtualClock } from "../src/clock.ts";
 import type { AcceptedAction, ActionProposal, EventBody, Observation } from "../src/domain.ts";
-import type { BridgeInstant, CommandId, ControlFence, ObservationId, SessionId } from "../src/ids.ts";
-import { instant, text } from "../src/ids.ts";
+import { bootId, bridgeInstant, commandId, controlSessionId, fence as fenceOf, instant, mintId, observationId, sessionId, text } from "../src/ids.ts";
 import { InputController } from "../src/input-controller.ts";
 import { initialScreen } from "../src/screen.ts";
 import { checkBridgeLog, GameSim } from "../src/sim/game-sim.ts";
 import { World } from "../src/sim/world.ts";
 import type { BridgeFrameRef } from "../src/port.ts";
 
-const SESSION = "s" as SessionId;
+const SESSION = sessionId("s");
 
 const OFFSET = 7_000_000;
 
@@ -19,7 +18,7 @@ class Bench {
 	readonly sim = new GameSim({ clock: this.clock, world: this.world, bridgeOffsetMs: OFFSET });
 	readonly events: EventBody[] = [];
 	readonly input: InputController;
-	frame: BridgeFrameRef = { boot: "x" as never, seq: 0 };
+	frame: BridgeFrameRef = { boot: bootId("x"), seq: 0 };
 	private n = 0;
 
 	constructor() {
@@ -34,10 +33,19 @@ class Bench {
 		await this.clock.until(this.input.start());
 	}
 
+	/** The session and generation the input controller holds once it has started. */
+	lease() {
+		const { session, generation } = this.input.inspect();
+
+		if (session === null) throw new Error("the input controller holds no session after boot");
+
+		return { session, generation };
+	}
+
 	action(proposal: ActionProposal, ms = 600, fence = 1): AcceptedAction {
 		this.n += 1;
 
-		return { id: `act${this.n}` as never, decision: null, path: "direct", fence: fence as ControlFence, basedOn: "o1" as ObservationId, issuedAt: instant(this.clock.now()), validUntil: instant(this.clock.now() + ms), proposal };
+		return { id: mintId<"Action">("act", this.n), decision: null, path: "direct", fence: fenceOf(fence), basedOn: observationId("o1"), issuedAt: instant(this.clock.now()), validUntil: instant(this.clock.now() + ms), proposal };
 	}
 
 	terminal(id: string) {
@@ -55,16 +63,15 @@ describe("the simulated bridge keeps the rules of the real protocol", () => {
 		void b.sim.start();
 		await b.clock.advance(100);
 		b.frame = { boot: b.sim.boot, seq: 1 };
-		const refused = (await b.clock.until(b.sim.submit({ session: "none" as never, generation: 1, sequence: 1, commandId: "c1" as CommandId, sourceFrame: b.frame, deadline: (b.clock.now() + OFFSET + 500) as BridgeInstant, input: { kind: "hold", keys: ["forward"] } }))).unwrap("r");
+		const refused = (await b.clock.until(b.sim.submit({ session: controlSessionId("none"), generation: 1, sequence: 1, commandId: commandId("c1"), sourceFrame: b.frame, deadline: bridgeInstant(b.clock.now() + OFFSET + 500), input: { kind: "hold", keys: ["forward"] } }))).unwrap("r");
 		expect(refused).toMatchObject({ result: "rejected", reason: "stale-generation" });
 	});
 
 	test("a held key is released at its deadline, a repeated command id gets its first receipt, and nothing is applied twice", async () => {
 		const b = new Bench();
 		await b.boot();
-		const session = b.input.inspect().session as never;
-		const generation = b.input.inspect().generation;
-		const command = { session, generation, sequence: 1, commandId: "c1" as CommandId, sourceFrame: b.frame, deadline: (b.clock.now() + OFFSET + 300) as BridgeInstant, input: { kind: "hold", keys: ["forward"] } as const };
+		const { session, generation } = b.lease();
+		const command = { session, generation, sequence: 1, commandId: commandId("c1"), sourceFrame: b.frame, deadline: bridgeInstant(b.clock.now() + OFFSET + 300), input: { kind: "hold", keys: ["forward"] } as const };
 		const first = (await b.clock.until(b.sim.submit(command))).unwrap("first");
 		const again = (await b.clock.until(b.sim.submit({ ...command, sequence: 2 }))).unwrap("again");
 		expect(first.result).toBe("admitted");
@@ -80,14 +87,13 @@ describe("the simulated bridge keeps the rules of the real protocol", () => {
 	test("a command whose deadline has passed is refused and never applied, and a bad sequence is refused", async () => {
 		const b = new Bench();
 		await b.boot();
-		const session = b.input.inspect().session as never;
-		const generation = b.input.inspect().generation;
+		const { session, generation } = b.lease();
 		const base = { session, generation, sourceFrame: b.frame, input: { kind: "hold", keys: ["forward"] } as const };
-		const late = (await b.clock.until(b.sim.submit({ ...base, sequence: 1, commandId: "late" as CommandId, deadline: (b.clock.now() + OFFSET - 10) as BridgeInstant }))).unwrap("late");
+		const late = (await b.clock.until(b.sim.submit({ ...base, sequence: 1, commandId: commandId("late"), deadline: bridgeInstant(b.clock.now() + OFFSET - 10) }))).unwrap("late");
 		expect(late).toMatchObject({ result: "rejected", reason: "expired" });
-		const ok = (await b.clock.until(b.sim.submit({ ...base, sequence: 5, commandId: "ok" as CommandId, deadline: (b.clock.now() + OFFSET + 200) as BridgeInstant }))).unwrap("ok");
+		const ok = (await b.clock.until(b.sim.submit({ ...base, sequence: 5, commandId: commandId("ok"), deadline: bridgeInstant(b.clock.now() + OFFSET + 200) }))).unwrap("ok");
 		expect(ok.result).toBe("admitted");
-		const reused = (await b.clock.until(b.sim.submit({ ...base, sequence: 4, commandId: "reused" as CommandId, deadline: (b.clock.now() + OFFSET + 200) as BridgeInstant }))).unwrap("reused");
+		const reused = (await b.clock.until(b.sim.submit({ ...base, sequence: 4, commandId: commandId("reused"), deadline: bridgeInstant(b.clock.now() + OFFSET + 200) }))).unwrap("reused");
 		expect(reused).toMatchObject({ result: "rejected", reason: "bad-sequence" });
 		await b.clock.advance(300);
 		expect(b.sim.applied.map((a) => a.commandId)).not.toContain("late");
@@ -96,14 +102,13 @@ describe("the simulated bridge keeps the rules of the real protocol", () => {
 	test("a revoke installs its fence at once, drops queued input, releases held keys at the next tick, and bars older generations", async () => {
 		const b = new Bench();
 		await b.boot();
-		const session = b.input.inspect().session as never;
-		const generation = b.input.inspect().generation;
-		await b.clock.until(b.sim.submit({ session, generation, sequence: 1, commandId: "h" as CommandId, sourceFrame: b.frame, deadline: (b.clock.now() + OFFSET + 2000) as BridgeInstant, input: { kind: "hold", keys: ["forward"] } }));
+		const { session, generation } = b.lease();
+		await b.clock.until(b.sim.submit({ session, generation, sequence: 1, commandId: commandId("h"), sourceFrame: b.frame, deadline: bridgeInstant(b.clock.now() + OFFSET + 2000), input: { kind: "hold", keys: ["forward"] } }));
 		await b.clock.advance(120);
 		expect(forwardKeys(b)).toEqual(["forward"]);
 		const receipt = (await b.clock.until(b.sim.revoke(session, generation + 1))).unwrap("revoke");
 		expect(receipt.generation).toBe(generation + 1);
-		const old = (await b.clock.until(b.sim.submit({ session, generation, sequence: 2, commandId: "old" as CommandId, sourceFrame: b.frame, deadline: (b.clock.now() + OFFSET + 500) as BridgeInstant, input: { kind: "hold", keys: ["back"] } }))).unwrap("old");
+		const old = (await b.clock.until(b.sim.submit({ session, generation, sequence: 2, commandId: commandId("old"), sourceFrame: b.frame, deadline: bridgeInstant(b.clock.now() + OFFSET + 500), input: { kind: "hold", keys: ["back"] } }))).unwrap("old");
 		expect(old).toMatchObject({ result: "rejected", reason: "stale-generation" });
 		await b.clock.advance(80);
 		expect(forwardKeys(b)).toEqual([]);
@@ -116,7 +121,7 @@ describe("the simulated bridge keeps the rules of the real protocol", () => {
 		const before = b.sim.boot;
 		b.sim.restart();
 		expect(b.sim.boot).not.toBe(before);
-		const refused = (await b.clock.until(b.sim.submit({ session: b.input.inspect().session as never, generation: 1, sequence: 1, commandId: "c" as CommandId, sourceFrame: b.frame, deadline: (b.clock.now() + OFFSET + 500) as BridgeInstant, input: { kind: "release" } }))).unwrap("r");
+		const refused = (await b.clock.until(b.sim.submit({ session: b.lease().session, generation: 1, sequence: 1, commandId: commandId("c"), sourceFrame: b.frame, deadline: bridgeInstant(b.clock.now() + OFFSET + 500), input: { kind: "release" } }))).unwrap("r");
 		expect(refused.result).toBe("rejected");
 	});
 });
@@ -148,7 +153,7 @@ describe("the input controller", () => {
 		const second = b.action(hold("back"), 400);
 		await b.clock.until(b.input.replace(second));
 		expect(b.terminal(first.id)).toEqual([{ kind: "superseded", by: second.id }]);
-		await b.clock.until(b.input.stop(5 as ControlFence, "safety"));
+		await b.clock.until(b.input.stop(fenceOf(5), "safety"));
 		const stale = b.action(hold("forward"), 400, 2);
 		const sent = b.sim.applied.length;
 		await b.clock.until(b.input.replace(stale));
@@ -167,7 +172,7 @@ describe("the input controller", () => {
 		await b.clock.until(b.input.replace(action));
 		await b.clock.advance(300);
 		const frame = (await b.clock.until(b.sim.newestFrame())).unwrap("f")!;
-		const observation = { id: "o9" as ObservationId, signals: [{ kind: "damage", from: 20, to: 12 }], screen: initialScreen(), bridgeBoot: frame.ref.boot, frameSeq: frame.ref.seq, capturedAtUtc: frame.capturedAtUtc, receivedAt: instant(b.clock.now()), captureAgeUpperMs: 10, image: { sha256: "x", bytes: 1 } } as Observation;
+		const observation: Observation = { id: observationId("o9"), signals: [{ kind: "damage", from: 20, to: 12 }], screen: initialScreen(), bridgeBoot: frame.ref.boot, frameSeq: frame.ref.seq, capturedAtUtc: frame.capturedAtUtc, receivedAt: instant(b.clock.now()), captureAgeUpperMs: 10, image: { sha256: "x", bytes: 1 } };
 		b.input.onHub({ kind: "frame", frame: { observation, features: { scene: 1, signature: 1, tracking: false } } });
 		const stoppedAt = b.clock.now();
 		await b.clock.advance(400);

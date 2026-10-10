@@ -5,7 +5,9 @@ import { Harness } from "../../src/sim/harness.ts";
  * A whole simulated agent in its own process, on a sqlite file. `first` runs until an input is live and then waits to be killed.
  * `second` opens the same file with a fresh bridge, as after a crash, and plays on for a while.
  */
-const [mode, store, progress] = process.argv.slice(2) as [string, string, string];
+const [mode, store, progress] = process.argv.slice(2);
+
+if (mode === undefined || store === undefined || progress === undefined) throw new Error("usage: agent-child.ts <first|second> <store file> <progress file>");
 
 const say = (line: string) => appendFileSync(progress, `${line}\n`);
 

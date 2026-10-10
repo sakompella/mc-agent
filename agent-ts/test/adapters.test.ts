@@ -2,9 +2,11 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type ClassifierAnswer, type ClassifierContext, type ClassifierResult, createModels } from "@earendil-works/pi-ai";
+import type { JsonValue } from "@earendil-works/chord";
+import { type ClassifierAnswer, type ClassifierApi, type ClassifierContext, type ClassifierModel, type ClassifierResult, createModels } from "@earendil-works/pi-ai";
 import fc from "fast-check";
-import { thinkingFields, HAIKU_5_5 } from "../src/endpoint.ts";
+import { thinkingFields } from "../src/endpoint.ts";
+import { observationId } from "../src/ids.ts";
 import { findEvaluatorLeaks } from "./leaks.ts";
 import { guiRequest, parseGuiAnswer, sonnetGui } from "../src/policy/gui-sonnet.ts";
 import { SONNET_LOW } from "../src/endpoint.ts";
@@ -34,19 +36,25 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 type SentRequest = { url: string; headers: Record<string, string>; body: any };
 
-const json = (body: unknown, init: ResponseInit = {}) => new Response(JSON.stringify(body), { status: 200, ...init, headers: { "content-type": "application/json", ...init.headers } });
+const json = (body: JsonValue, init: ResponseInit = {}) => new Response(JSON.stringify(body), { status: 200, ...init, headers: { "content-type": "application/json", ...init.headers } });
+
+/** A function as a `fetch`: Bun's type has a `preconnect` member beside the call. */
+const asFetch = (call: (url: string | URL | Request, init?: RequestInit) => Promise<Response>): typeof globalThis.fetch => Object.assign(call, { preconnect: () => undefined });
+
+/** A copy of a response that can be read again. Bun's type of `clone()` is not its type of `Response`, so the copy is built anew. */
+const copyOf = async (response: Response): Promise<Response> => new Response(await response.clone().arrayBuffer(), { status: response.status, headers: Object.fromEntries(response.headers.entries()) });
 
 /** A fetch that answers from a script, in order, and keeps what it was sent. */
 function scriptedFetch(script: (Response | ((request: SentRequest) => Response))[]) {
 	const sent: SentRequest[] = [];
 
-	const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+	const fetch = asFetch(async (url, init) => {
 		const request = { url: String(url), headers: Object.fromEntries(new Headers(init?.headers).entries()), body: JSON.parse(String(init?.body ?? "{}")) };
 		sent.push(request);
 		const next = script[Math.min(sent.length - 1, script.length - 1)]!;
 
-		return typeof next === "function" ? next(request) : next.clone();
-	}) as typeof globalThis.fetch;
+		return next instanceof Function ? next(request) : copyOf(next);
+	});
 
 	return { fetch, sent };
 }
@@ -70,6 +78,18 @@ const controlPacket = (over: Partial<ControlPacket> = {}): ControlPacket => ({
 const haikuAnswer = (values: Record<string, string>, usage = { input_tokens: 700, output_tokens: 20 }) =>
 	json({ id: "msg_1", model: "claude-haiku-5-5", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(values) }], usage });
 
+const choiceAnswer = (answer: ClassifierAnswer | undefined) => {
+	if (answer?.type !== "choice") throw new Error("a choice answer was expected");
+
+	return answer;
+};
+
+const boolAnswer = (answer: ClassifierAnswer | undefined) => {
+	if (answer?.type !== "bool") throw new Error("a bool answer was expected");
+
+	return answer;
+};
+
 const FAST_CONTEXT = (): ClassifierContext => controlContext(controlPacket(), PNG);
 
 describe("haiku mock request", () => {
@@ -92,8 +112,9 @@ describe("haiku mock request", () => {
 	test("the frame comes first and the text names the intent, the held input and the last outcomes only", () => {
 		const [image, body] = request.messages[0]!.content;
 		expect(image).toMatchObject({ type: "image", source: { type: "base64", media_type: "image/png" } });
-		expect(body).toMatchObject({ type: "text" });
-		const text = (body as { text: string }).text;
+
+		if (body?.type !== "text") throw new Error("the picture is followed by the text");
+		const { text } = body;
 		expect(text).toContain("Walk toward the open area ahead.");
 		expect(text).toContain("forward, 200 ms left");
 		expect(text).toContain("look left applied");
@@ -135,7 +156,7 @@ describe("haiku mock service", () => {
 	test("N samples become vote shares, the top share wins, and a bool is the share of yes", async () => {
 		const { result, sent } = await classifyWith({ samples: 4 }, [answer("forward-short", "no"), answer("forward-short", "yes"), answer("stop", "yes"), answer("forward-short", "yes")]);
 		expect(sent).toHaveLength(4);
-		const action = result.answers.action as Extract<ClassifierAnswer, { type: "choice" }>;
+		const action = choiceAnswer(result.answers.action);
 		expect(action.choice).toBe("forward-short");
 		expect(action.probabilities["forward-short"]).toBe(0.75);
 		expect(action.probabilities.stop).toBe(0.25);
@@ -162,8 +183,8 @@ describe("haiku mock service", () => {
 		const prose = await classifyWith({}, [json({ content: [{ type: "text", text: "go forward" }] })]);
 		expect(prose.result.stopReason).toBe("error");
 		expect(prose.result.errorMessage).toContain("not JSON");
-		const shapeless = await classifyWith({}, [json({ content: "go forward" })]);
-		expect(shapeless.result.errorMessage).toContain("malformed response");
+		const notAReply = await classifyWith({}, [json({ content: "go forward" })]);
+		expect(notAReply.result.errorMessage).toContain("malformed response");
 	});
 
 	test("an answer outside the enum is malformed", async () => {
@@ -187,12 +208,12 @@ describe("haiku mock service", () => {
 				fc.array(fc.record({ action: fc.constantFrom(...MOVEMENT_CHOICE_IDS), hazard: fc.constantFrom("yes", "no"), screen: fc.constantFrom(...SCREENS) }), { minLength: 1, maxLength: 7 }),
 				async (votes) => {
 					const { result } = await classifyWith({ samples: votes.length }, votes.map((v) => haikuAnswer(v)));
-					const action = result.answers.action as Extract<ClassifierAnswer, { type: "choice" }>;
+					const action = choiceAnswer(result.answers.action);
 					const shares = Object.values(action.probabilities);
 					const top = Math.max(...shares);
 					const yes = votes.filter((v) => v.hazard === "yes").length / votes.length;
 
-					return Math.abs(shares.reduce((a, b) => a + b, 0) - 1) < 1e-9 && action.probabilities[action.choice] === top && action.confidence === top && (result.answers.hazard as { probability: number }).probability === yes;
+					return Math.abs(shares.reduce((a, b) => a + b, 0) - 1) < 1e-9 && action.probabilities[action.choice] === top && action.confidence === top && boolAnswer(result.answers.hazard).probability === yes;
 				},
 			),
 			{ numRuns: 50 },
@@ -215,7 +236,7 @@ describe("haiku mock service", () => {
 });
 
 describe("decider service", () => {
-	const choice = (probabilities: Record<string, number>) => ({ type: "choice", choice: Object.keys(probabilities)[0], probabilities, confidence: 0.5 });
+	const choice = (probabilities: Record<string, number>) => ({ type: "choice", choice: Object.keys(probabilities).join("|"), probabilities, confidence: 0.5 });
 	const rest = (top: string, p: number) => Object.fromEntries(MOVEMENT_CHOICE_IDS.map((id) => [id, id === top ? p : (1 - p) / (MOVEMENT_CHOICE_IDS.length - 1)]));
 	const screens = (top: string) => Object.fromEntries(SCREENS.map((id) => [id, id === top ? 0.96 : 0.01]));
 	const good = { action: choice(rest("forward-short", 0.8)), hazard: choice({ yes: 0.1, no: 0.9 }), screen: choice(screens("play")) };
@@ -372,10 +393,10 @@ const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => 
 	const seen: ClassifierContext[] = [];
 
 	const models = {
-		classify: async (_model: unknown, context: ClassifierContext) => {
+		classify: async (_model: ClassifierModel<ClassifierApi>, context: ClassifierContext) => {
 			seen.push(context);
 
-			return typeof result === "function" ? result(context) : result;
+			return result instanceof Function ? result(context) : result;
 		},
 	};
 
@@ -500,8 +521,8 @@ describe("the movement controller on a classifier", () => {
 
 
 describe("the GUI controller on Sonnet", () => {
-	const packet: GuiPacket = { observation: "o1" as never, image: { sha256: "abc", bytes: PNG.length }, ageMs: 120, screenText: 'Screen: inventory "Inventory".\nHealth 20, hunger 20, armor 0, XP level 0.', instruction: "put the logs in the chest", recent: ["click at 50%, 40% of the screen"] };
-	const reply = (values: Record<string, unknown>) => json({ content: [{ type: "text", text: JSON.stringify(values) }], usage: { input_tokens: 800, output_tokens: 30 } });
+	const packet: GuiPacket = { observation: observationId("o1"), image: { sha256: "abc", bytes: PNG.length }, ageMs: 120, screenText: 'Screen: inventory "Inventory".\nHealth 20, hunger 20, armor 0, XP level 0.', instruction: "put the logs in the chest", recent: ["click at 50%, 40% of the screen"] };
+	const reply = (values: JsonValue) => json({ content: [{ type: "text", text: JSON.stringify(values) }], usage: { input_tokens: 800, output_tokens: 30 } });
 
 	test("the request is one bounded turn: the picture first, then the screen text, the instruction and the last actions, at low effort", () => {
 		const request = guiRequest(SONNET_LOW, packet, PNG);
@@ -543,7 +564,7 @@ describe("the GUI controller on Sonnet", () => {
 		const failed = await sonnetGui({ readFrame, fetch: echo.fetch, apiKey: () => Result.ok(SECRET) }).propose(packet, NEVER);
 		expect(failed.isErr() && failed.error.why).toBe("refused");
 		expect(failed.isErr() && failed.error.message).not.toContain(SECRET);
-		const down = await sonnetGui({ readFrame, fetch: (async () => Promise.reject(new TypeError(`connect ECONNREFUSED ${SECRET}`))) as never, apiKey: () => Result.ok(SECRET) }).propose(packet, NEVER);
+		const down = await sonnetGui({ readFrame, fetch: asFetch(async () => Promise.reject(new TypeError(`connect ECONNREFUSED ${SECRET}`))), apiKey: () => Result.ok(SECRET) }).propose(packet, NEVER);
 		expect(down.isErr() && down.error.why).toBe("transport");
 		expect(down.isErr() && down.error.message).not.toContain(SECRET);
 	});

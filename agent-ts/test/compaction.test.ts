@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Message } from "@earendil-works/pi-ai";
 import { SUMMARY_MARK } from "../src/compaction.ts";
 import { Harness } from "../src/sim/harness.ts";
+import { pictures } from "./support.ts";
 
 const SMALL = { contextWindow: 12_000, softFraction: 0.5, reserveTokens: 1200, keepRecentTokens: 900, backgroundTokens: 0, minIntervalMs: 15_000, keepImages: 2 };
 
@@ -20,8 +21,6 @@ afterEach(async () => {
 });
 
 const summaryOf = (messages: readonly Message[]): string => messages.map((m) => JSON.stringify(m)).find((t) => t.includes(SUMMARY_MARK)) ?? "";
-
-const pictures = (messages: readonly Message[]): number => messages.filter((m) => m.role === "user" && typeof m.content !== "string" && m.content.some((b) => b.type === "image")).length;
 
 /** The owner chats while the agent has nothing else to do, which grows the conversation without any game activity. */
 async function chat(h: Harness, count: number, from = 0, everyMs = 3000): Promise<void> {

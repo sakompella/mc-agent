@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { initialSession, replay } from "../src/reduce.ts";
 import { text } from "../src/ids.ts";
 import { checkBridgeLog } from "../src/sim/game-sim.ts";
@@ -19,7 +21,7 @@ afterEach(async () => {
 
 /** The outcome of every action that ended, in journal order. */
 const outcomes = async (h: Harness): Promise<[string, string, string][]> =>
-	(await h.runtime.controller.journal()).flatMap((e) => (e.kind === "action" && e.state.kind === "terminal" ? [[e.state.id, e.state.outcome.kind, e.state.outcome.kind === "rejected" ? e.state.outcome.reason : ""] as [string, string, string]] : []));
+	(await h.runtime.controller.journal()).flatMap((e): [string, string, string][] => (e.kind === "action" && e.state.kind === "terminal" ? [[e.state.id, e.state.outcome.kind, e.state.outcome.kind === "rejected" ? e.state.outcome.reason : ""]] : []));
 
 describe("a crash and a restart", () => {
 	test("a crash before the bridge saw the command: the restart finds it never applied and does not repeat it", async () => {
@@ -111,7 +113,7 @@ describe("a crash and a restart", () => {
 		const done = /DONE (.*)/.exec(readFileSync(progress, "utf8"));
 
 		if (done === null) throw new Error(`the second process did not finish: ${out} ${err}`);
-		const result = JSON.parse(done[1] ?? "{}") as { cursor: number; claims: number; wood: number };
+		const result = Value.Parse(Type.Object({ cursor: Type.Number(), claims: Type.Number(), wood: Type.Number() }), JSON.parse(done[1] ?? "{}"));
 		expect(result.cursor).toBeGreaterThan(ready);
 
 		const h = await Harness.create({ file: store });

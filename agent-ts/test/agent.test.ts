@@ -4,6 +4,7 @@ import { SUMMARY_MARK } from "../src/compaction.ts";
 import { messageId, text } from "../src/ids.ts";
 import { Harness } from "../src/sim/harness.ts";
 import { findEvaluatorLeaks } from "./leaks.ts";
+import { pictures } from "./support.ts";
 
 const open: Harness[] = [];
 
@@ -20,12 +21,10 @@ afterEach(async () => {
 });
 
 const userTexts = (messages: readonly Message[]): string[] =>
-	messages.flatMap((m) => (m.role === "user" ? [typeof m.content === "string" ? m.content : m.content.map((b) => (b.type === "text" ? b.text : "")).join("\n")] : []));
+	messages.flatMap((m) => (m.role === "user" ? [Array.isArray(m.content) ? m.content.map((b) => (b.type === "text" ? b.text : "")).join("\n") : m.content] : []));
 
 const toolResults = (messages: readonly Message[], name: string): string[] =>
 	messages.flatMap((m) => (m.role === "toolResult" && m.toolName === name ? [m.content.map((b) => (b.type === "text" ? b.text : "")).join("")] : []));
-
-const pictures = (messages: readonly Message[]): number => messages.filter((m) => m.role === "user" && typeof m.content !== "string" && m.content.some((b) => b.type === "image")).length;
 
 const lastRequest = (h: Harness): readonly Message[] => h.agent.requests.at(-1) ?? [];
 
