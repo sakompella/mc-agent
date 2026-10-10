@@ -26,8 +26,9 @@ The agent is one long-lived Sonnet conversation with non-blocking tools, a movem
 
 | Part | Job |
 |---|---|
-| Sonnet 5.5 (adaptive thinking, medium effort) | Decides what to do, reacts to events, sets the movement controller's instruction or takes over directly (menus, respawn), writes its notes, talks to you. |
-| Movement controller | Always present. A model that turns one short visual instruction ("walk to that trunk") into one bounded move from the newest frame, about twice a second. Its backend is swappable. |
+| Sonnet 5.5 (adaptive thinking, medium effort) | Decides what to do, reacts to events, sets the movement controller's instruction, writes its notes, talks to you. |
+| GUI controller | Sonnet 5.5 at low effort. Takes over whenever the screen isn't the game world (inventory, chest, crafting, chat, any menu), clicks and types through bounded UI inputs, then hands back. |
+| Movement controller | Always present, movement only. A model that turns one short visual instruction ("walk to that trunk") into one bounded move from the newest frame, about twice a second. Its backend is swappable. |
 | Observation hub | Keeps only the newest frame (no backlog) and runs cheap pixel checks: HUD change, death or menu screen, a tracked target lost, no visible change. |
 | Input controller | The only part that sends input. It turns admitted moves into short leases, stops them when a pixel check fires, and fences off stale commands. |
 | Session controller | The one durable reducer. It orders events, decides what wakes Sonnet, and checks every model reply before it can act. |
@@ -41,7 +42,7 @@ Our evidence carries one warning. The old async version made Sonnet think 3-5 ti
 
 ### How a move happens
 
-1. The movement controller, or Sonnet for menus and recovery, proposes one bounded move. Sonnet's own proposals go through `act`, which returns "running, id N" at once, so it can keep thinking or answer events.
+1. The movement controller (in the world) or the GUI controller (in a menu) proposes one bounded input. Sonnet's own proposals go through `act`, which returns "running, id N" at once, so it can keep thinking or answer events.
 2. The reply is checked before it can act. Is it still relevant? Did anything unsafe happen since its frame? Is the frame too old? Do the pixel checks still agree? A stale reply is rejected, not followed.
 3. The input controller sends the move as 250 ms leases, renewed until the move's own deadline. A pixel check can end it early.
 4. The bridge reports when the input was applied, not only accepted. That report, the outcome and the newest frame return to the conversation as an event.
@@ -54,7 +55,7 @@ Your messages, possible damage on the HUD, a death, menu or disconnect screen, a
 
 ### The movement controller
 
-Sonnet alone would pause for about 3 s per move. So movement always goes through a faster model underneath it. Sonnet sets a short visual instruction and the movement controller follows it from pixels, with the same checks and leases as any other move. It starts with navigation only; deaths, menus and choosing what to do stay with Sonnet.
+Sonnet alone would pause for about 3 s per move. So movement always goes through a faster model underneath it. Sonnet sets a short visual instruction and the movement controller follows it from pixels, with the same checks and leases as any other move. It handles movement only. Its choices include `not_movement`; when it picks that, or the screen isn't the game world, the GUI controller takes over and the movement controller pauses. Choosing what to do stays with the main Sonnet.
 
 The main backend is Perplexity Decider through OpenRouter (ADR-0019). It took about 0.34 s per decision offline and costs about $0.12-0.15 an hour at two decisions a second. For development, a mock backed by Claude Haiku 5.5 through the endpoint stands in. Its output is held to the allowed choices with structured outputs (a JSON schema with an enum). The mock tests the control path, not safety: Haiku is slower, at about 1.5 s, and walked into lava in earlier tests.
 
@@ -66,7 +67,7 @@ Memory has three layers, all owned by the agent.
 
 - **The conversation.** Recent turns verbatim, the last few frames as images and older frames as short text.
 - **Notes.** One scratchpad the agent writes itself with a `notes` tool, replacing the whole text each time. It holds what the agent is doing and why, what to come back to, what failed and where it left things. The harness keeps a copy but never edits it. Every version goes into the journal.
-- **The journal.** Everything that happened, including events, frames, requests and replies. A `recall` tool searches it and returns the matching text, with a frame where useful.
+- **The journal.** Everything the agent saw and did: its frames, replies, notes and events. It counts as memory because the agent can read it. A `recall` tool searches it and returns the matching text, with a frame where useful. Evaluator data (telemetry, RCON, scene setup) is stored apart and never searchable.
 
 Notes and your messages need to stay in view without being repeated every turn. They appear when they change, after every compaction (word for word, at the head of the new conversation), and as a reminder event every N agent turns. N defaults to 20 and is configurable; 0 turns reminders off. A message from you that hasn't clearly been handled gets the same reminders and is quoted word for word in every compaction summary.
 
@@ -92,7 +93,7 @@ Anthropic's compaction on demand (beta `compact-2026-09-04`) would compact on th
 - **Keys can't stay stuck.** Every input carries a deadline in the bridge's own clock. A new control session revokes everything older, late commands are discarded, and repeated command ids return the same receipt. This needs a new bridge protocol, `GamePortV2`, with `acquire`, `submit`, `revoke` and `status`. The current `/input` only reports that a request was accepted.
 - **Crashes and restarts.** Running moves are marked unknown, the agent takes a fresh look, and only then continues. An old lease is never resumed.
 - **Model failures.** A timeout, a rate limit or an unreadable reply means no new movement and a fresh look.
-- **Death.** The death screen stops all input. Sonnet respawns through the normal button and notes that its belongings and location are uncertain.
+- **Death.** Respawning is handled on the client side (an auto-respawn option in the bridge mod, or the vanilla `immediate_respawn` gamerule), so no model has to click Respawn. The agent learns it died from what it can see: the chat death message, the HUD reset, the view jumping. It notes that its belongings and location are uncertain.
 
 ## Later: a planning layer
 
