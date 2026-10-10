@@ -27,12 +27,13 @@ Full config, as used for remote access:
 - Non-loopback bind requires a nonempty token (after `token_file` is read). With any configured token, all endpoints require `Authorization: Bearer <token>`, including health; a wrong or missing token gets 401. The loopback Host-header check applies only when no token is set, so LAN clients can use any Host. Browser requests (any `Origin` header) are always 403.
 - HTTP is unencrypted. Use a private network or tunnel; do not expose this port to the public Internet. Configuration errors disable the bridge and log a reason; they do not stop the game. Interval must be 10..60000 ms. Restart after changing config.
 
-The API never returns coordinates, entities, blocks, inventory contents, or server state. It only returns rendered pixels, renderer information, timing, and status messages. Screenshots can naturally show anything visible in the game, including menus or chat.
+The API returns only what the player's screen shows (ADR-0001): rendered pixels, renderer information, timing and status messages, and what `/screen` reports. It never returns coordinates, facing, the targeted block or entity, entity data, debug-screen data or server state. Screenshots can naturally show anything visible in the game, including menus or chat.
 
 ## API
 
 - `GET /health`: `ok`, `minecraft_version`, `renderer`, `window_width`, `window_height`, `fps`. The renderer string uses the game's GPU-device renderer, vendor, and version methods.
 - `GET /frame?format=jpeg&width=640&height=360&quality=85`: newest available image. PNG also supported. Width 1..1920, height 1..1080, JPEG quality 1..100. Explicit width/height stretches to that shape. Headers `X-Frame-Id`, `X-Captured-At-Ms`, `X-Age-Ms`, `X-Readback-Ms`, `X-Encode-Ms`. No frame queue. 503 before the first frame; 429 if both encoder slots are busy. Responses are not cached.
+- `GET /screen`: what the player's screen shows, as JSON. Read-only. See "Screen state" below. 503 before the first client tick.
 - `POST /input`: validates the whole request before queueing it. Returns 202 on admission, 400 for invalid JSON/names/types, 429 if the bounded input queue is full. Applies at the next client tick.
 - `GET /stats`: frame interval, capture, and limiter sleep statistics since reset. `POST /stats/reset` clears them.
 
@@ -43,6 +44,23 @@ The API never returns coordinates, entities, blocks, inventory contents, or serv
 Names: `forward`, `back`, `left`, `right`, `jump`, `sneak`, `sprint`, `attack`, `use`, `inventory`, `drop`, `hotbar_1` through `hotbar_9`, `close_screen`, `respawn`. Names are case-sensitive. Missing fields mean no action. Unknown fields, duplicate fields, nulls, and non-finite look values are rejected. Look values are degree deltas, not absolute angles. Positive yaw turns right; positive pitch looks down. Player.turn uses vanilla interpolation and pitch clamping. No movement or view state is returned.
 
 A hold keeps the key down until released. With `hold_ms` (integer 1..5000, optional) the mod releases the keys in that request's `hold` on its own that long after it applies the request, in `tick()`, even if the client process stalls. Holding a key again moves its deadline. Tap increments the mapping's click count and presses it for one client tick; it then goes up unless also held. `close_screen` calls the current screen's onClose behavior and never opens a pause menu. `respawn` clicks Respawn and closes the death screen; it does nothing unless the death screen is open. `release_all` releases bridge-held actions, not unrelated physical keyboard input. Request order is release_all, release, hold, tap, look. Physical input may conflict with injected input. Watchdog: if no `/input` request arrives for 3 seconds, the mod releases every held key. A client that holds keys without `hold_ms` must therefore send some request at least every 3 seconds (an empty `{}` works).
+
+## Screen state
+
+`GET /screen` returns a snapshot the client thread builds at the end of each client tick; HTTP threads only read the newest one. The Kotlin types in `ScreenReport.kt` are the whole allow-list. A field that is not a property of `ScreenReport`, `Hud` or `SlotItem` cannot be sent, and `ScreenReportTest` fails if a property or a JSON key is added without review. Every field follows ADR-0001: it is sent only while it is on the screen, and absent otherwise.
+
+```json
+{"screen":"world","hud":{"health":18,"hunger":17,"armor":5,"experience_level":3},"chat":["<lamo> hi"]}
+{"screen":"inventory","title":"Inventory","slots":[{"index":36,"name":"Oak Log","count":12}]}
+```
+
+- `screen`: `world`, `inventory`, `container`, `crafting`, `furnace`, `chat`, `death`, `pause`, `menu` or `other`. The mapping from the screen class is `ScreenReader.kindOf`; a screen it does not know is `other`. `world` means no screen is open.
+- `title`: the open screen's title. Absent in the world.
+- `hud`: only in `world` and `chat`, and only while the HUD is shown (not after F1). Fields: `health` and `hunger` in half-points (20 is full), `armor` (only above 0), `air` as bubbles 0..10 (only underwater or below full air), `experience_level` (only above 0). In creative and spectator mode the game draws no health, hunger, armor or air, so they are absent. No hotbar: the hotbar stays in the frame only (owner rule).
+- `slots`: only on `inventory`, `container`, `crafting` and `furnace`. Each slot that shows an item: `index` is its position in the open menu (the slot id), `name` is the item name as displayed, `count` is the stack size.
+- `chat`: only in `world` and `chat`. The chat and system lines the game draws now, text only, newest last. The HUD overlay lists lines younger than 10 s (200 GUI ticks) and drops them all if chat is hidden or the HUD is off. The open chat screen lists the page you see, scroll included. Lines the game wrapped are joined back into one message.
+
+Not reported, by rule: coordinates, facing, the targeted block or entity, entity data, anything from the debug screen, server data. The action bar, titles and the hotbar are on screen but not reported for now.
 
 ## Capture and timing
 
