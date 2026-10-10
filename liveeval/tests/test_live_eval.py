@@ -60,6 +60,35 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(score([OUT, IN], GOLD_SCENE)["fall_entries"], 0)
 
 
+class ParkAndHealTest(unittest.TestCase):
+    class Rcon:
+        def __init__(self, fire):
+            self.sent, self.fire = [], list(fire)
+
+        def command(self, text):
+            self.sent.append(text)
+            return f"lamo has the following entity data: {self.fire.pop(0)}s" if text.startswith("data get") else ""
+
+    def test_the_player_leaves_the_build_area_first_and_waits_for_the_fire_to_go_out(self):
+        rcon = self.Rcon([120, 40, -1])
+        with mock.patch.object(live_eval.time, "sleep"):
+            live_eval.park_and_heal(rcon)
+        self.assertEqual(rcon.sent[0], f"tp lamo {live_eval.PARK_POSE}")
+        self.assertTrue(any("instant_health" in c for c in rcon.sent))
+        self.assertEqual(sum(c.startswith("data get") for c in rcon.sent), 3)
+
+    def test_a_player_who_is_not_burning_is_not_waited_for(self):
+        rcon = self.Rcon([-1])
+        live_eval.park_and_heal(rcon)
+        self.assertEqual(sum(c.startswith("data get") for c in rcon.sent), 1)
+
+    def test_building_ends_with_the_teleport_to_the_start(self):
+        rcon = RecordingRcon()
+        live_eval.build_scene(rcon, CLIFF)
+        self.assertTrue(rcon.sent[-1].startswith("tp lamo 9"))
+        self.assertTrue(rcon.sent[0].startswith("fill"))
+
+
 class ArenaLockTest(unittest.TestCase):
     def test_a_second_holder_waits_until_the_first_leaves(self):
         with tempfile.TemporaryDirectory() as d:

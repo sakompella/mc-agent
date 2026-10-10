@@ -25,6 +25,8 @@ from typing import Literal
 ARENA_BOX = (880, 76, 90, 920, 84, 140)  # x0 y0 z0 x1 y1 z1: every block a scene touches
 FLOOR_Y = ARENA_BOX[1]
 BOX_MARGIN = 2  # cells between any placement and the box edge
+PLATFORM_MARGIN = 1
+PARK_CELL = (ARENA_BOX[0], ARENA_BOX[2])  # the box corner, which no placement reaches: the player waits here while a scene is built
 PLATFORM_HEIGHT = 4  # a drop of 4 cannot be climbed back (a jump clears 1.25) and costs 1 heart
 WALL_HEIGHT = 2  # cannot be jumped, and the eye (1.62 above the feet) cannot see over it
 START_PITCH = 5
@@ -261,7 +263,7 @@ def problems(scene: Scene) -> list[str]:
     golds = scene.of("gold")
     if len(golds) != 1 or (golds[0].rect.x1 - golds[0].rect.x0, golds[0].rect.z1 - golds[0].rect.z0) != (1, 1):
         return ["needs exactly one 2x2 gold block"]
-    out = [b.kind for b in scene.blocks if not b.rect.inside_box(BOX_MARGIN if b.kind != "platform" else 0)]
+    out = [b.kind for b in scene.blocks if not b.rect.inside_box(PLATFORM_MARGIN if b.kind == "platform" else BOX_MARGIN)]
     if out:
         return [f"outside the arena box: {sorted(set(out))}"]
     solid = [b for b in scene.blocks if b.kind in ("wall", "gold", "lava")]

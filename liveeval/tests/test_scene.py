@@ -73,6 +73,10 @@ class EveryGeneratedScene(unittest.TestCase):
         for family, seed, scene in self.scenes():
             self.assertGreaterEqual(scene.grid.distance_to_hazard(scene.start.x, scene.start.z), S.START_HAZARD_CLEARANCE, f"{family} {seed}")
 
+    def test_nothing_is_built_on_the_parking_cell(self):
+        for family, seed, scene in self.scenes():
+            self.assertFalse(any(b.rect.contains(*S.PARK_CELL) for b in scene.blocks), f"{family} {seed}")
+
     def test_a_platform_scene_starts_on_the_platform(self):
         for seed in SEEDS:
             scene = Scene.from_seed("cliff", seed)

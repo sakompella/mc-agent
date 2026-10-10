@@ -63,8 +63,11 @@ class Capture(unittest.TestCase):
         seen, rcon = [], Rcon()
         frames = self.run_capture(rcon, lambda: (seen.append(len(rcon.sent)) or b"png", 10))[1]
         self.assertEqual([name for name, _ in frames], ["a", "b"])
-        built = [i for i, c in enumerate(rcon.sent) if c.startswith("tp")]
-        self.assertTrue(all(b < s for b, s in zip(built, seen)))
+        for (_, scene), at in zip(self.SCENES, seen):
+            last_tp = next(c for c in reversed(rcon.sent[:at]) if c.startswith("tp"))
+            pose = scene.start
+            self.assertEqual(last_tp, f"tp {sheet.run.PLAYER} {pose.x:g} {pose.y} {pose.z:g} {pose.yaw} {pose.pitch}")
+            self.assertTrue(any(c.startswith("fill") for c in rcon.sent[:at]))
         self.assertTrue(rcon.sent[-1].startswith("forceload remove"), "the box is restored last")
         self.assertTrue(any("gold_block" in c for c in rcon.sent))
 

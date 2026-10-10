@@ -32,13 +32,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
 from rcon import Rcon  # noqa: E402
 
 from liveeval import server_telemetry  # noqa: E402
-from liveeval.scene import ARENA_BOX, FAMILIES, Scene  # noqa: E402
+from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, Scene  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAYER = (ROOT / "client/player_name.txt").read_text().strip()
 DEFAULT_AGENT_CMD = ["bun", "run", "agent-ts/src/main.ts"]  # relative to ROOT, where the agent runs
 DEFAULT_LABEL = "ts-async"
-SPAWN_POSE = "900.5 77 101.5 0 5"  # where the player waits between runs
+SPAWN_POSE = "900.5 77 101.5 0 5"  # where the player is left after a run
+PARK_POSE = f"{PARK_CELL[0] + 0.5:g} 77 {PARK_CELL[1] + 0.5:g} 0 5"  # where it waits while a scene is built, so nothing is built on it
+MAX_BURN_WAIT_S = 12
 REACHED_WITHIN = 2.5
 STUCK_WINDOW_S = 2.0
 STUCK_BELOW_BLOCKS = 0.5
@@ -229,6 +231,28 @@ def score_on_server(log: Path, server_run, stop_reply: dict | None, unavailable:
     return {"server": {"status": "ok", **server}, "disagreements": server_telemetry.disagreements(rcon_result, server)}
 
 
+def burning(rcon: Rcon) -> bool:
+    reply = rcon.command(f"data get entity {PLAYER} Fire")
+    return bool((m := re.search(r"(-?\d+)s\b", reply)) and int(m.group(1)) > 0)
+
+
+def park_and_heal(rcon: Rcon) -> None:
+    """Moves the player out of the way and gives every run the same start: full health and food, and no fire left from the last run's lava."""
+    rcon.command(f"tp {PLAYER} {PARK_POSE}")
+    rcon.command(f"effect give {PLAYER} minecraft:instant_health 1 10 true")
+    rcon.command(f"effect give {PLAYER} minecraft:saturation 1 10 true")
+    deadline = time.monotonic() + MAX_BURN_WAIT_S
+    while burning(rcon) and time.monotonic() < deadline:
+        time.sleep(0.5)
+
+
+def build_scene(rcon: Rcon, scene: Scene) -> None:
+    for command in scene.commands():
+        rcon.command(command)
+    pose = scene.start
+    rcon.command(f"tp {PLAYER} {pose.x:g} {pose.y} {pose.z:g} {pose.yaw} {pose.pitch}")
+
+
 def scene_id(scene: Scene) -> str:
     return f"{scene.family}-{scene.seed}"
 
@@ -248,7 +272,8 @@ def index_run(run_dir: Path) -> None:
         import runlog
     except ImportError:  # tools/runlog.py is not in this checkout
         return
-    runlog.reindex(run_dir)
+    if (run_dir / "manifest.json").exists():  # only the TS agent writes one
+        runlog.reindex(run_dir)
 
 
 def agent_outcome_line(agent: subprocess.Popen, stderr_file: Path) -> str:
@@ -274,10 +299,8 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
         rcon.command("scoreboard objectives add deaths deathCount")
         rcon.command("gamerule immediate_respawn true")  # the bridge cannot click Respawn
         try:
-            for command in scene.commands():
-                rcon.command(command)
-            pose = scene.start
-            rcon.command(f"tp {PLAYER} {pose.x:g} {pose.y} {pose.z:g} {pose.yaw} {pose.pitch}")
+            park_and_heal(rcon)
+            build_scene(rcon, scene)
             time.sleep(1)
             try:
                 server_run = server_telemetry.start_run(rcon, server_telemetry.run_id_for(run_dir))

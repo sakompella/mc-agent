@@ -54,10 +54,8 @@ def capture(scenes: list[tuple[str, Scene]], rcon, grab: Callable[[], tuple[byte
     run.save_world(rcon)
     try:
         for scene_name, scene in scenes:
-            for command in scene.commands():
-                rcon.command(command)
-            pose = scene.start
-            rcon.command(f"tp {run.PLAYER} {pose.x:g} {pose.y} {pose.z:g} {pose.yaw} {pose.pitch}")
+            run.park_and_heal(rcon)
+            run.build_scene(rcon, scene)
             time.sleep(settle)
             frames.append((scene_name, fresh_frame(grab)))
     finally:
