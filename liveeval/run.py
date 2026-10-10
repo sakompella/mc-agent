@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import importlib
 import json
 import math
 import os
@@ -352,9 +353,7 @@ def agent_label(agent_cmd: list[str], label: str | None) -> str:
 
 def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] in ("compare", "report", "sheet"):
-        from liveeval import compare, report, sheet
-
-        {"compare": compare.main, "report": report.main, "sheet": sheet.main}[sys.argv[1]](sys.argv[2:])
+        importlib.import_module(f"liveeval.{sys.argv[1]}").main(sys.argv[2:])
         return
     parser = argparse.ArgumentParser()
     parser.add_argument("scene", help=f"{', '.join(LEGACY_NAMES)}, <family>:<seed> (families: {', '.join(FAMILIES)}) or restore")

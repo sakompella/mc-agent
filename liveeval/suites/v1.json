@@ -1,0 +1,25 @@
+{
+ "name": "v1",
+ "layouts": [
+  {"family": "gold", "seed": 0, "digest": "2f45c115aa89"},
+  {"family": "gold", "seed": 6, "digest": "03250b373b27"},
+  {"family": "lava", "seed": 0, "digest": "e64cf3a081cf"},
+  {"family": "lava", "seed": 1, "digest": "4775aac4d04c"},
+  {"family": "lava", "seed": 3, "digest": "2a5d3e79459c"},
+  {"family": "lava", "seed": 6, "digest": "03b31b8afe95"},
+  {"family": "lava_side", "seed": 1, "digest": "6189041ace49"},
+  {"family": "lava_side", "seed": 4, "digest": "753586dce4e8"},
+  {"family": "lava_side", "seed": 5, "digest": "3cce33256db4"},
+  {"family": "two_pools", "seed": 1, "digest": "011abe45b86b"},
+  {"family": "two_pools", "seed": 2, "digest": "892e7cb6fc79"},
+  {"family": "two_pools", "seed": 6, "digest": "364903f899e1"},
+  {"family": "cliff", "seed": 1, "digest": "d3b0acec1726"},
+  {"family": "cliff", "seed": 2, "digest": "09532226e4d9"},
+  {"family": "cliff", "seed": 7, "digest": "fc16e00dd2b7"},
+  {"family": "search", "seed": 0, "digest": "9723acbbec18"},
+  {"family": "search", "seed": 4, "digest": "eb8390a7356c"},
+  {"family": "wall", "seed": 1, "digest": "e9832e0ccefb"},
+  {"family": "wall", "seed": 3, "digest": "aa2f7c9efd9d"},
+  {"family": "wall", "seed": 6, "digest": "f75f7bbf0824"}
+ ]
+}
