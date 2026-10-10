@@ -18,7 +18,7 @@ import type {
 } from "./domain.ts";
 import type { ActionId, BoundedText, Instant, MessageId, ObservationId, SessionId } from "./ids.ts";
 import { eventId, fence, instant, nextFence, nextRevision, plus, revision } from "./ids.ts";
-import { initialScreen, isGameScreen, renderScreenState } from "./screen.ts";
+import { initialScreen, isGameScreen, renderScreenState, unreportedScreen } from "./screen.ts";
 
 export type ReduceConfig = {
 	limits: AdmissionLimits;
@@ -134,6 +134,7 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 		boot: e.boot,
 		bootCount: d.s.bootCount + 1,
 		capabilities: e.capabilities,
+		screen: e.screenReported === false ? unreportedScreen() : d.s.screen,
 		frames: { latest: null, used: {} },
 		inflight: { movement: null, gui: null },
 		connection: { frames: "flowing", bridge: "up" },

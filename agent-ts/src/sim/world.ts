@@ -1,6 +1,6 @@
 import type { TapKey } from "../domain.ts";
 import type { BridgeKey } from "../port.ts";
-import { initialScreen, type ScreenKind, type ScreenState } from "../screen.ts";
+import { FULL_HUD, initialScreen, type ScreenKind, type ScreenState } from "../screen.ts";
 import type { Rendered } from "./render.ts";
 
 /** Things that happen to the agent whatever it does. Times are ms from the start of the world. */
@@ -83,7 +83,7 @@ export class World {
 			...base,
 			kind: this.screen,
 			title: open ? "Inventory" : this.screen === "death" ? "You died!" : null,
-			hud: { ...base.hud, health: Math.max(0, this.health) },
+			hud: { ...FULL_HUD, health: Math.max(0, this.health) },
 			slots: open ? [{ slot: 0, item: this.wood > 0 ? "Oak Log" : null, count: this.wood, tooltip: this.wood > 0 ? "Oak Log" : null }] : [],
 			chat: this.chat.filter((c) => c.until > nowMs).map((c) => c.text),
 		};

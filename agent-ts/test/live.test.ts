@@ -1,0 +1,304 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import fc from "fast-check";
+import { systemClock } from "../src/clock.ts";
+import type { AcceptedAction, ActionOutcome, EventBody, MotorIntent } from "../src/domain.ts";
+import { bridgeInstant, commandId, fence, instant, mintId, observationId, sessionId, text } from "../src/ids.ts";
+import { InputController } from "../src/input-controller.ts";
+import { BridgePort, type InputBody } from "../src/live/bridge-port.ts";
+import { parseModScreen } from "../src/live/mod-screen.ts";
+import { lumaGrid, pixelAnalyzer } from "../src/live/pixels.ts";
+import type { BridgeInput, ControlSession, SubmitCommand } from "../src/port.ts";
+import { renderScreenState, unreportedScreen } from "../src/screen.ts";
+
+const FRAME = new Uint8Array(readFileSync(join(import.meta.dir, "fixtures", "frame.png")));
+
+const TOKEN = "test-token";
+
+type Mode = "ok" | "slow" | "500" | "400" | "429" | "drop";
+
+/** The current lamo bridge as mod/README.md describes it, over real HTTP: `/health`, `/frame`, `/input` and, when asked, `/screen`. */
+class FakeBridge {
+	readonly inputs: InputBody[] = [];
+	mode: Mode = "ok";
+	screen: object | null = null;
+	frameStatus = 200;
+	private readonly server: ReturnType<typeof Bun.serve>;
+
+	constructor() {
+		this.server = Bun.serve({ port: 0, fetch: (request) => this.handle(request) });
+	}
+
+	get url(): string {
+		return `http://127.0.0.1:${this.server.port}`;
+	}
+
+	private async handle(request: Request): Promise<Response> {
+		if (request.headers.get("Authorization") !== `Bearer ${TOKEN}`) return new Response("no", { status: 401 });
+		const path = new URL(request.url).pathname;
+
+		if (path === "/health") return Response.json({ ok: true });
+
+		if (path === "/screen") return this.screen === null ? new Response("not found", { status: 404 }) : Response.json(this.screen);
+
+		if (path === "/frame") return this.frameStatus === 200 ? new Response(FRAME, { headers: { "X-Frame-Id": "7", "X-Age-Ms": "12", "X-Captured-At-Ms": String(Date.now() - 12) } }) : new Response("", { status: this.frameStatus });
+
+		if (path !== "/input") return new Response("", { status: 404 });
+		// SAFETY: the tests send only bodies the port built from InputBody.
+		const body = (await request.json()) as InputBody;
+		this.inputs.push(body);
+
+		switch (this.mode) {
+			case "ok":
+				return new Response("", { status: 202 });
+			case "slow":
+				await Bun.sleep(400);
+
+				return new Response("", { status: 202 });
+			case "drop":
+				return new Promise<Response>(() => undefined);
+			default:
+				return new Response("", { status: Number(this.mode) });
+		}
+	}
+
+	stop(): void {
+		void this.server.stop(true);
+	}
+}
+
+const portOf = (bridge: FakeBridge, timeoutMs = 150) => new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, timeoutMs });
+
+const SESSION = sessionId("live-test");
+
+async function opened(bridge: FakeBridge, timeoutMs?: number): Promise<{ port: BridgePort; control: ControlSession }> {
+	const port = portOf(bridge, timeoutMs);
+	(await port.capabilities()).unwrap("capabilities");
+	const control = (await port.acquire(SESSION)).unwrap("acquire");
+
+	return { port, control };
+}
+
+let n = 0;
+
+const command = (port: BridgePort, control: ControlSession, input: BridgeInput, leaseMs = 250, id?: string): SubmitCommand => ({
+	session: control.id,
+	generation: control.generation,
+	sequence: ++n,
+	commandId: commandId(id ?? `c${n}`),
+	sourceFrame: { boot: port.boot, seq: 1 },
+	deadline: bridgeInstant(systemClock.now() + leaseMs),
+	input,
+});
+
+describe("BridgePort over the current bridge", () => {
+	test("a 2xx answer is applied: the receipt is admitted, status shows it applied, and the hold went out with hold_ms", async () => {
+		const bridge = new FakeBridge();
+		const { port, control } = await opened(bridge);
+		const sent = command(port, control, { kind: "hold", keys: ["forward"] });
+		const receipt = (await port.submit(sent)).unwrap("submit");
+		expect(receipt).toMatchObject({ result: "admitted", duplicate: false });
+		const status = (await port.status(control.id)).unwrap("status");
+		expect(status.commands.find((c) => c.commandId === sent.commandId)).toMatchObject({ state: "applied" });
+		expect(status.held).toEqual(["forward"]);
+		expect(bridge.inputs.at(-1)).toMatchObject({ hold: ["forward"], release: [] });
+		expect(bridge.inputs.at(-1)?.hold_ms).toBeGreaterThan(200);
+		expect((await port.submit(sent)).unwrap("again")).toMatchObject({ result: "admitted", duplicate: true });
+		expect(bridge.inputs.filter((b) => b.hold !== undefined)).toHaveLength(1);
+		bridge.stop();
+	});
+
+	test("every hold carries hold_ms within the mod's 1..5000 and never past its deadline", async () => {
+		const bridge = new FakeBridge();
+		const { port, control } = await opened(bridge);
+		await fc.assert(
+			fc.asyncProperty(fc.integer({ min: 2, max: 20_000 }), fc.subarray(["forward", "back", "left", "right", "jump", "sneak"] as const, { minLength: 1 }), async (lease, keys) => {
+				const receipt = (await port.submit(command(port, control, { kind: "hold", keys }, lease))).unwrap("submit");
+				const body = bridge.inputs.at(-1)!;
+
+				if (receipt.result === "rejected") return receipt.reason === "expired";
+
+				return body.hold_ms !== undefined && body.hold_ms >= 1 && body.hold_ms <= 5000 && body.hold_ms <= lease;
+			}),
+			{ numRuns: 60 },
+		);
+		expect(bridge.inputs.filter((b) => b.hold !== undefined).every((b) => b.hold_ms !== undefined)).toBe(true);
+		bridge.stop();
+	});
+
+	test("a timeout leaves the outcome unknown; a hold may be sent again, a tap is never sent twice", async () => {
+		const bridge = new FakeBridge();
+		const { port, control } = await opened(bridge);
+		bridge.mode = "slow";
+		const tap = command(port, control, { kind: "tap", key: "inventory" }, 1000);
+		expect((await port.submit(tap)).isErr()).toBe(true);
+		const taps = bridge.inputs.filter((b) => b.tap !== undefined).length;
+		bridge.mode = "ok";
+		const again = await port.submit(tap);
+		expect(again.isErr() && again.error.message).toContain("not sent again");
+		expect(bridge.inputs.filter((b) => b.tap !== undefined)).toHaveLength(taps);
+		bridge.mode = "drop";
+		const holdCommand = command(port, control, { kind: "hold", keys: ["forward"] }, 1000);
+		expect((await port.submit(holdCommand)).isErr()).toBe(true);
+		bridge.mode = "ok";
+		expect((await port.submit(holdCommand)).unwrap("resent")).toMatchObject({ result: "admitted" });
+		bridge.stop();
+	});
+
+	test("a 5xx is unknown, a 400 is refused as unsupported, a 429 is a full queue, and a click is refused without a request", async () => {
+		const bridge = new FakeBridge();
+		const { port, control } = await opened(bridge);
+		bridge.mode = "500";
+		expect((await port.submit(command(port, control, { kind: "release" }))).isErr()).toBe(true);
+		bridge.mode = "400";
+		expect((await port.submit(command(port, control, { kind: "look", yaw: 15, pitch: 0, overMs: 0 }))).unwrap("400")).toMatchObject({ result: "rejected", reason: "unsupported" });
+		bridge.mode = "429";
+		expect((await port.submit(command(port, control, { kind: "tap", key: "hotbar-2" }))).unwrap("429")).toMatchObject({ result: "rejected", reason: "queue-full" });
+		bridge.mode = "ok";
+		const sentBefore = bridge.inputs.length;
+		expect((await port.submit(command(port, control, { kind: "click", at: { x: 0.5, y: 0.5 }, button: "left", modifier: "none" }))).unwrap("click")).toMatchObject({ result: "rejected", reason: "unsupported" });
+		expect(bridge.inputs).toHaveLength(sentBefore);
+		bridge.stop();
+	});
+
+	test("a revoke sends release_all and fences the old generation, even when the release is lost", async () => {
+		const bridge = new FakeBridge();
+		const { port, control } = await opened(bridge);
+		(await port.submit(command(port, control, { kind: "hold", keys: ["forward"] }, 1000))).unwrap("hold");
+		const stop = (await port.revoke(control.id, control.generation + 1)).unwrap("revoke");
+		expect(stop.generation).toBe(control.generation + 1);
+		expect(bridge.inputs.at(-1)).toEqual({ release_all: true });
+		expect((await port.status(control.id)).unwrap("status").held).toEqual([]);
+		expect((await port.submit(command(port, control, { kind: "hold", keys: ["forward"] }))).unwrap("stale")).toMatchObject({ result: "rejected", reason: "stale-generation" });
+		bridge.mode = "drop";
+		const lost = (await port.revoke(control.id, stop.generation + 1)).unwrap("revoke while the bridge is silent");
+		expect(lost.generation).toBe(stop.generation + 1);
+		bridge.stop();
+	});
+
+	test("a hold replaces the held set: keys no longer held are released in the same request", async () => {
+		const bridge = new FakeBridge();
+		const { port, control } = await opened(bridge);
+		(await port.submit(command(port, control, { kind: "hold", keys: ["forward", "jump"] }))).unwrap("first");
+		(await port.submit(command(port, control, { kind: "hold", keys: ["left"] }))).unwrap("second");
+		expect(bridge.inputs.at(-1)).toMatchObject({ hold: ["left"], release: ["forward", "jump"] });
+		bridge.stop();
+	});
+
+	test("without GET /screen the frames carry no screen, and the agent is told the screen and HUD are not reported", async () => {
+		const bridge = new FakeBridge();
+		const port = portOf(bridge);
+		expect((await port.capabilities()).unwrap("caps").screenReported).toBe(false);
+		const frame = (await port.newestFrame()).unwrap("frame");
+		expect(frame).toMatchObject({ ref: { seq: 7 }, ageMsAtFetch: 12, screen: null });
+		expect(renderScreenState(unreportedScreen())).toContain("does not report the screen");
+		bridge.frameStatus = 503;
+		expect((await port.newestFrame()).unwrap("503")).toBeNull();
+		bridge.stop();
+	});
+
+	test("with GET /screen the mod's screen state comes with every frame, in the agent's closed shape", async () => {
+		const bridge = new FakeBridge();
+		bridge.screen = { screen: "inventory", title: "Inventory", slots: [{ index: 3, name: "Oak Log", count: 4 }], chat: ["lamo joined the game"], x: 12 };
+		const port = portOf(bridge);
+		expect((await port.capabilities()).unwrap("caps").screenReported).toBe(true);
+		const frame = (await port.newestFrame()).unwrap("frame");
+		expect(frame?.screen).toEqual({ kind: "inventory", title: "Inventory", hud: null, slots: [{ slot: 3, item: "Oak Log", count: 4, tooltip: null }], chat: ["lamo joined the game"] });
+		bridge.stop();
+	});
+});
+
+describe("the input controller over BridgePort", () => {
+	const action = (intent: MotorIntent, ms: number): AcceptedAction => ({
+		id: mintId<"Action">("act", ++n),
+		decision: null,
+		path: "direct",
+		fence: fence(1),
+		basedOn: observationId("o1"),
+		issuedAt: instant(systemClock.now()),
+		validUntil: instant(systemClock.now() + ms),
+		proposal: { intent, stopWhen: [], reason: text("test", 20) },
+	});
+
+	async function rig(bridge: FakeBridge) {
+		const port = portOf(bridge);
+		(await port.capabilities()).unwrap("caps");
+		const events: EventBody[] = [];
+		const input = new InputController({ port, clock: systemClock, session: SESSION, emit: async (body) => void events.push(body), frameRefOf: () => ({ boot: port.boot, seq: 1 }), lastChangeAt: () => 0 });
+		(await input.start()).unwrap("start");
+
+		const outcome = async (id: string): Promise<ActionOutcome | undefined> => {
+			for (let i = 0; i < 100; i++) {
+				const found = events.find((e) => e.kind === "action" && e.state.kind === "terminal" && e.state.id === id);
+
+				if (found?.kind === "action" && found.state.kind === "terminal") return found.state.outcome;
+				await Bun.sleep(20);
+			}
+
+			return undefined;
+		};
+
+		return { input, outcome, events };
+	}
+
+	test("a walk is sent as bounded leases and ends expired; nothing is held after it", async () => {
+		const bridge = new FakeBridge();
+		const { input, outcome } = await rig(bridge);
+		const walk = action({ kind: "move", direction: "forward", gait: "walk", jump: false, duration: 500 }, 500);
+		await input.replace(walk);
+		expect(await outcome(walk.id)).toEqual({ kind: "expired" });
+		const holds = bridge.inputs.filter((b) => b.hold !== undefined);
+		expect(holds.length).toBeGreaterThan(1);
+		expect(holds.every((b) => b.hold_ms !== undefined && b.hold_ms <= 250)).toBe(true);
+		bridge.stop();
+	});
+
+	test("a bridge that stops answering makes the outcome unknown, not applied", async () => {
+		const bridge = new FakeBridge();
+		const { input, outcome } = await rig(bridge);
+		bridge.mode = "drop";
+		const tap = action({ kind: "tap", key: "hotbar-1" }, 1000);
+		await input.replace(tap);
+		expect(await outcome(tap.id)).toMatchObject({ kind: "application-unknown" });
+		expect(bridge.inputs.filter((b) => b.tap !== undefined)).toHaveLength(1);
+		bridge.stop();
+	});
+
+	test("a stop sends release_all", async () => {
+		const bridge = new FakeBridge();
+		const { input } = await rig(bridge);
+		const walk = action({ kind: "move", direction: "forward", gait: "walk", jump: false, duration: 1000 }, 1000);
+		await input.replace(walk);
+		await input.stop(fence(2), "operator-stop");
+		expect(bridge.inputs.at(-1)).toEqual({ release_all: true });
+		bridge.stop();
+	});
+});
+
+describe("live pixels and the mod's screen", () => {
+	test("the PNG decoder reads the bridge's frame into a brightness grid: sky above, ground below", () => {
+		const grid = lumaGrid(FRAME, 16, 9)!;
+		expect(grid.cells).toHaveLength(144);
+		const mean = (row: number) => grid.cells.slice(row * 16, row * 16 + 16).reduce((a, b) => a + b, 0) / 16;
+		expect(mean(0)).toBeGreaterThan(mean(8));
+		expect(lumaGrid(new Uint8Array([1, 2, 3]), 16, 9)).toBeNull();
+	});
+
+	test("the analyzer's signature stays put for the same picture and moves for a different one", () => {
+		const analyzer = pixelAnalyzer();
+		const first = analyzer.features(FRAME)!;
+		expect(analyzer.features(FRAME)).toEqual(first);
+		const other = pixelAnalyzer({ change: 0, jump: 1000 });
+		const a = other.features(FRAME)!;
+		expect(other.features(FRAME)!.signature).not.toEqual(a.signature);
+	});
+
+	test("the mod's screen keys map to the agent's: world is game, furnace a container, and an absent HUD is null", () => {
+		expect(parseModScreen({ screen: "world", hud: { health: 18, hunger: 20 } }).unwrap("world")).toEqual({ kind: "game", title: null, hud: { health: 18, hunger: 20, armor: 0, air: null, xpLevel: 0 }, slots: [], chat: [] });
+		expect(parseModScreen({ screen: "furnace", title: "Furnace" }).unwrap("furnace")).toMatchObject({ kind: "container", hud: null });
+		expect(parseModScreen({ screen: "pause" }).unwrap("pause").kind).toBe("menu");
+		expect(parseModScreen({ screen: "world", hud: { health: 99, hunger: 20 } }).isErr()).toBe(true);
+		expect(parseModScreen({ kind: "game" }).isErr()).toBe(true);
+	});
+});

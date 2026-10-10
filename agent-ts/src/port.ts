@@ -20,11 +20,13 @@ export type BridgeFrameRef = { boot: BootId; seq: number };
 /** The mod reports the screen state beside the frame. It is null when the mod does not report one. */
 export type BridgeFrame = { ref: BridgeFrameRef; png: Uint8Array; ageMsAtFetch: number; capturedAtUtc: string; screen: ScreenState | null };
 
-export type BridgeCapabilities = { boot: BootId; capabilities: readonly MotorCapability[] };
+/** `screenReported` says whether frames come with the mod's screen state. Without it the screen and the HUD are unknown. */
+export type BridgeCapabilities = { boot: BootId; capabilities: readonly MotorCapability[]; screenReported: boolean };
 
 export type ControlSession = { id: ControlSessionId; generation: number; boot: BootId };
 
-export type SubmitRefusal = "expired" | "stale-generation" | "bad-sequence" | "boot-mismatch" | "queue-full";
+/** `unsupported`: the bridge has no such input, such as a click at a point on the current bridge. */
+export type SubmitRefusal = "expired" | "stale-generation" | "bad-sequence" | "boot-mismatch" | "queue-full" | "unsupported";
 
 /** The answer to a submit. `admitted` means queued for the next tick, not applied. A repeated command id gets its first receipt back. */
 export type AdmissionReceipt = { commandId: CommandId; boot: BootId; duplicate: boolean } & ({ result: "admitted"; admittedAt: BridgeInstant } | { result: "rejected"; reason: SubmitRefusal });

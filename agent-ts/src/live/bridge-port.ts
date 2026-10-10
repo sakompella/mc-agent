@@ -1,0 +1,335 @@
+import type { JsonValue } from "@earendil-works/chord";
+import { Result } from "better-result";
+import type { Clock } from "../clock.ts";
+import type { MotorCapability, TapKey } from "../domain.ts";
+import { type BootId, bootId, bridgeInstant, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "../ids.ts";
+import {
+	type AdmissionReceipt,
+	type BridgeCapabilities,
+	type BridgeFrame,
+	type BridgeInput,
+	type BridgeKey,
+	type CommandStatus,
+	type ControlSession,
+	type GamePortV2,
+	type InputStatus,
+	PortError,
+	type PortResult,
+	type StopReceipt,
+	type SubmitCommand,
+	type SubmitRefusal,
+} from "../port.ts";
+import type { ScreenState } from "../screen.ts";
+import { parseModScreen } from "./mod-screen.ts";
+
+/** The body of `POST /input` (mod/README.md). Every hold carries `hold_ms`, so the mod lets go by itself even if this process dies. */
+export type InputBody = { hold?: BridgeKey[]; hold_ms?: number; release?: BridgeKey[]; tap?: string[]; release_all?: boolean; look?: { yaw_deg: number; pitch_deg: number } };
+
+export type BridgePortOptions = {
+	baseUrl: string;
+	token: string;
+	clock: Clock;
+	fetch?: typeof globalThis.fetch;
+	/** The most one request may take. Past it the outcome of an input is unknown. */
+	timeoutMs?: number;
+};
+
+/** The longest `hold_ms` the mod accepts. */
+const MAX_HOLD_MS = 5000;
+
+const FRAME_QUERY = "format=png&width=640&height=360";
+
+const STATUS_MEMORY = 128;
+
+const TAP_NAME: Record<TapKey, string> = {
+	inventory: "inventory",
+	close_screen: "close_screen",
+	respawn: "respawn",
+	"hotbar-1": "hotbar_1",
+	"hotbar-2": "hotbar_2",
+	"hotbar-3": "hotbar_3",
+	"hotbar-4": "hotbar_4",
+	"hotbar-5": "hotbar_5",
+	"hotbar-6": "hotbar_6",
+	"hotbar-7": "hotbar_7",
+	"hotbar-8": "hotbar_8",
+	"hotbar-9": "hotbar_9",
+};
+
+/** Inputs that set a state, so sending one twice is the same as sending it once. A tap or a look sent twice happens twice. */
+const idempotent = (input: BridgeInput): boolean => input.kind === "hold" || input.kind === "release";
+
+type Sent = { kind: "applied" } | { kind: "refused"; reason: SubmitRefusal } | { kind: "unknown"; message: string };
+
+/**
+ * `GamePortV2` over the current lamo bridge, which has no receipts, fencing, bridge clock or command ids. This emulates them on this side,
+ * honestly: a 2xx answer to `/input` counts as applied (the mod applies it at the next tick), a 4xx as refused, and a timeout, a 5xx or a
+ * broken connection as unknown. Generations and sequences are checked here, since this process is the only one that sends input. A revoke
+ * sends `release_all`. The bridge clock is this process's clock, so deadlines become `hold_ms` and no key outlives its lease. A frame comes
+ * with the mod's screen state when the mod serves `GET /screen`; a 404 there means it does not, and frames then carry no screen.
+ */
+export class BridgePort implements GamePortV2 {
+	readonly boot: BootId = bootId(`lamo-bridge-${Math.random().toString(16).slice(2, 8)}`);
+	private generation = 0;
+	private sessionNo = 0;
+	private session: ControlSessionId | null = null;
+	private lastSequence = 0;
+	private readonly receipts = new Map<CommandId, AdmissionReceipt>();
+	private readonly statuses = new Map<CommandId, CommandStatus>();
+	/** Commands whose send ended without an answer. A tap or look among them is never sent again. */
+	private readonly unknown = new Set<CommandId>();
+	private held: { keys: readonly BridgeKey[]; until: number } | null = null;
+	private releasedAt: number | null = null;
+	private screenEndpoint: "unknown" | "present" | "absent" = "unknown";
+	private readonly send: typeof globalThis.fetch;
+	private readonly timeoutMs: number;
+	private readonly auth: Record<string, string>;
+
+	constructor(private readonly options: BridgePortOptions) {
+		this.send = options.fetch ?? globalThis.fetch;
+		this.timeoutMs = options.timeoutMs ?? 1000;
+		this.auth = { Authorization: `Bearer ${options.token}` };
+	}
+
+	private now = (): number => this.options.clock.now();
+
+	private get(path: string): Promise<Result<Response, PortError>> {
+		return Result.tryPromise({
+			try: () => this.send(`${this.options.baseUrl}${path}`, { headers: this.auth, signal: AbortSignal.timeout(this.timeoutMs) }),
+			catch: (error) => new PortError({ message: `GET ${path}: ${String(error)}` }),
+		});
+	}
+
+	/** `GET /health` says the mod is up. A click at a point is not on the current bridge, so `ui` covers its key taps only. */
+	async capabilities(): PortResult<BridgeCapabilities> {
+		const health = await this.get("/health");
+
+		if (health.isErr()) return Result.err(health.error);
+
+		if (!health.value.ok) return Result.err(new PortError({ message: `GET /health answered ${health.value.status}` }));
+		await health.value.arrayBuffer();
+		await this.probeScreen();
+		const capabilities: MotorCapability[] = ["move", "look", "interact", "ui"];
+
+		return Result.ok({ boot: this.boot, capabilities, screenReported: this.screenEndpoint === "present" });
+	}
+
+	private async probeScreen(): Promise<void> {
+		if (this.screenEndpoint !== "unknown") return;
+		const answer = await this.get("/screen");
+
+		if (answer.isErr()) return;
+		await answer.value.arrayBuffer();
+
+		if (answer.value.status === 404) this.screenEndpoint = "absent";
+		else if (answer.value.ok) this.screenEndpoint = "present";
+	}
+
+	/** The bridge has no clock of its own on the wire, so its clock is this one. The offset is zero and known exactly. */
+	async time(): PortResult<ReturnType<typeof bridgeInstant>> {
+		return Result.ok(bridgeInstant(this.now()));
+	}
+
+	async newestFrame(): PortResult<BridgeFrame | null> {
+		const [answer, screen] = await Promise.all([this.get(`/frame?${FRAME_QUERY}`), this.screen()]);
+
+		if (answer.isErr()) return Result.err(answer.error);
+		const response = answer.value;
+
+		if (response.status === 429 || response.status === 503) {
+			await response.arrayBuffer();
+
+			return Result.ok(null);
+		}
+
+		if (!response.ok) return Result.err(new PortError({ message: `GET /frame answered ${response.status}` }));
+		const seq = Number(response.headers.get("X-Frame-Id"));
+		const age = Number(response.headers.get("X-Age-Ms"));
+		const captured = Number(response.headers.get("X-Captured-At-Ms"));
+
+		if (!Number.isInteger(seq) || !Number.isFinite(age)) return Result.err(new PortError({ message: "GET /frame came without X-Frame-Id or X-Age-Ms" }));
+		const png = new Uint8Array(await response.arrayBuffer());
+		const capturedAtUtc = new Date(Number.isFinite(captured) ? captured : Date.now() - age).toISOString();
+
+		return Result.ok({ ref: { boot: this.boot, seq }, png, ageMsAtFetch: age, capturedAtUtc, screen });
+	}
+
+	/** The mod's screen state, or null when it serves none, or this one could not be read. */
+	private async screen(): Promise<ScreenState | null> {
+		if (this.screenEndpoint === "absent") return null;
+		const answer = await this.get("/screen");
+
+		if (answer.isErr()) return null;
+
+		if (answer.value.status === 404) {
+			await answer.value.arrayBuffer();
+			this.screenEndpoint = "absent";
+
+			return null;
+		}
+
+		if (!answer.value.ok) {
+			await answer.value.arrayBuffer();
+
+			return null;
+		}
+
+		this.screenEndpoint = "present";
+		// SAFETY: a response body that parses is JSON data; parseModScreen checks its shape.
+		const body = await Result.tryPromise(() => answer.value.json() as Promise<JsonValue>);
+
+		return body.isOk() ? parseModScreen(body.value).unwrapOr(null) : null;
+	}
+
+	/** A new control session fences every older one and releases whatever the bridge holds. */
+	async acquire(_session: SessionId): PortResult<ControlSession> {
+		this.generation += 1;
+		this.sessionNo += 1;
+		this.session = controlSessionId(`control-${this.sessionNo}`);
+		this.lastSequence = 0;
+		const released = await this.post({ release_all: true });
+
+		if (released.kind === "unknown") return Result.err(new PortError({ message: `release_all on acquire: ${released.message}` }));
+		this.markReleased();
+
+		return Result.ok({ id: this.session, generation: this.generation, boot: this.boot });
+	}
+
+	private markReleased(): void {
+		this.held = null;
+		this.releasedAt = this.now();
+	}
+
+	async submit(command: SubmitCommand): PortResult<AdmissionReceipt> {
+		const known = this.receipts.get(command.commandId);
+
+		if (known !== undefined) return Result.ok({ ...known, duplicate: true });
+
+		if (this.unknown.has(command.commandId) && !idempotent(command.input)) return Result.err(new PortError({ message: `${command.commandId} was sent once with no answer; it is not sent again, so it cannot happen twice` }));
+		const now = this.now();
+		const refusal = this.refusalOf(command, now);
+
+		if (refusal !== null) return Result.ok(this.refuse(command.commandId, refusal, now));
+		const body = this.bodyOf(command.input, command.deadline - now);
+
+		if (body === null) return Result.ok(this.refuse(command.commandId, "unsupported", now));
+		this.lastSequence = command.sequence;
+		const sent = await this.post(body);
+
+		if (sent.kind === "unknown") {
+			this.unknown.add(command.commandId);
+
+			return Result.err(new PortError({ message: sent.message }));
+		}
+
+		if (sent.kind === "refused") return Result.ok(this.refuse(command.commandId, sent.reason, this.now()));
+		this.unknown.delete(command.commandId);
+		const appliedAt = this.now();
+		this.noteApplied(command.input, command.deadline, appliedAt);
+		const receipt: AdmissionReceipt = { commandId: command.commandId, boot: this.boot, duplicate: false, result: "admitted", admittedAt: bridgeInstant(appliedAt) };
+		this.remember(command.commandId, receipt, { commandId: command.commandId, state: "applied", appliedAt: bridgeInstant(appliedAt), endedAt: command.input.kind === "hold" ? command.deadline : bridgeInstant(appliedAt) });
+
+		return Result.ok(receipt);
+	}
+
+	private refusalOf(command: SubmitCommand, now: number): SubmitRefusal | null {
+		if (command.sourceFrame.boot !== this.boot) return "boot-mismatch";
+
+		if (command.session !== this.session || command.generation !== this.generation) return "stale-generation";
+
+		if (command.sequence <= this.lastSequence && !this.unknown.has(command.commandId)) return "bad-sequence";
+
+		if (command.deadline <= now) return "expired";
+
+		return null;
+	}
+
+	/** The request for one input. A hold replaces the held set, so keys that were held and are not in it are released in the same request. */
+	private bodyOf(input: BridgeInput, leaseMs: number): InputBody | null {
+		switch (input.kind) {
+			case "hold": {
+				const before = this.held?.keys ?? [];
+
+				return { release: before.filter((key) => !input.keys.includes(key)), hold: [...input.keys], hold_ms: Math.min(MAX_HOLD_MS, Math.max(1, Math.floor(leaseMs))) };
+			}
+
+			case "release":
+				return { release_all: true };
+			case "look":
+				return { look: { yaw_deg: input.yaw, pitch_deg: input.pitch } };
+			case "tap":
+				return { tap: [TAP_NAME[input.key]] };
+			case "click":
+				return null;
+		}
+	}
+
+	private noteApplied(input: BridgeInput, deadline: number, at: number): void {
+		if (input.kind === "hold") this.held = { keys: input.keys, until: Math.min(deadline, at + MAX_HOLD_MS) };
+		else if (input.kind === "release") this.markReleased();
+	}
+
+	private refuse(commandId: CommandId, reason: SubmitRefusal, now: number): AdmissionReceipt {
+		const receipt: AdmissionReceipt = { commandId, boot: this.boot, duplicate: false, result: "rejected", reason };
+		this.remember(commandId, receipt, { commandId, state: reason === "expired" ? "expired" : "rejected", endedAt: bridgeInstant(now) });
+
+		return receipt;
+	}
+
+	private remember(commandId: CommandId, receipt: AdmissionReceipt, status: CommandStatus): void {
+		this.receipts.set(commandId, receipt);
+		this.statuses.set(commandId, status);
+
+		for (const oldest of this.receipts.keys()) {
+			if (this.receipts.size <= STATUS_MEMORY) break;
+			this.receipts.delete(oldest);
+			this.statuses.delete(oldest);
+		}
+	}
+
+	/** One `/input` request. 2xx is applied, 429 is a full queue, any other 4xx is refused, and everything else is unknown. */
+	private async post(body: InputBody): Promise<Sent> {
+		const answer = await Result.tryPromise(() =>
+			this.send(`${this.options.baseUrl}/input`, {
+				method: "POST",
+				headers: { ...this.auth, "Content-Type": "application/json" },
+				body: JSON.stringify(body),
+				signal: AbortSignal.timeout(this.timeoutMs),
+			}),
+		);
+
+		if (answer.isErr()) return { kind: "unknown", message: `POST /input: ${String(answer.error.cause ?? answer.error.message)}` };
+		const response = answer.value;
+		await response.arrayBuffer().catch(() => undefined);
+
+		if (response.ok) return { kind: "applied" };
+
+		if (response.status === 429) return { kind: "refused", reason: "queue-full" };
+
+		if (response.status >= 400 && response.status < 500) return { kind: "refused", reason: "unsupported" };
+
+		return { kind: "unknown", message: `POST /input answered ${response.status}` };
+	}
+
+	/** The fence takes hold here at once. The release is sent too; if it is lost, the holds still end at their own `hold_ms`. */
+	async revoke(session: ControlSessionId, generation: number): PortResult<StopReceipt> {
+		const installedAt = this.now();
+
+		if (session === this.session) {
+			this.generation = Math.max(this.generation, generation);
+			const released = await this.post({ release_all: true });
+
+			if (released.kind === "applied") this.markReleased();
+		}
+
+		return Result.ok({ generation: this.generation, installedAt: bridgeInstant(installedAt) });
+	}
+
+	async status(_session: ControlSessionId): PortResult<InputStatus> {
+		const now = this.now();
+		const held = this.held !== null && this.held.until > now ? this.held.keys : [];
+		const commands = [...this.statuses.values()].slice(-64).map((c): CommandStatus => (c.state === "applied" && c.endedAt !== undefined && c.endedAt <= now && c.appliedAt !== c.endedAt ? { ...c, state: "expired" } : c));
+
+		return Result.ok({ boot: this.boot, generation: this.generation, commands, held, releasedAt: this.releasedAt === null ? null : bridgeInstant(this.releasedAt) });
+	}
+}

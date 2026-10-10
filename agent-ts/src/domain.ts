@@ -196,7 +196,8 @@ export type DecisionFailure = "timeout" | "parse" | "transport" | "refused" | "a
 // Events
 
 export type EventBody =
-	| { kind: "boot"; boot: BootId; capabilities: readonly MotorCapability[]; bridge: BridgeSessionRef | null }
+	/** `screenReported` is false when the mod reports no screen state, so the screen and the HUD are unknown. Journals from before it lack it. */
+	| { kind: "boot"; boot: BootId; capabilities: readonly MotorCapability[]; bridge: BridgeSessionRef | null; screenReported?: boolean }
 	| { kind: "visual"; observation: ObservationMeta; signal: VisualSignal; screen: ScreenState }
 	| { kind: "action"; action: ActionId; state: ActionState }
 	| { kind: "message"; message: UserMessage }

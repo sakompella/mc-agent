@@ -23,7 +23,8 @@ export type Hud = { health: number; hunger: number; armor: number; air: number |
 /** One slot of an open inventory or container. The tooltip is what a hover would show for the item already on screen. */
 export type SlotState = { slot: number; item: string | null; count: number; tooltip: string | null };
 
-export type ScreenState = { kind: ScreenKind; title: string | null; hud: Hud; slots: readonly SlotState[]; chat: readonly string[] };
+/** `hud` is null while the HUD is not shown, or when the mod does not report it. */
+export type ScreenState = { kind: ScreenKind; title: string | null; hud: Hud | null; slots: readonly SlotState[]; chat: readonly string[] };
 
 export class BadScreenState extends TaggedError("BadScreenState")<{ message: string }> {}
 
@@ -40,7 +41,7 @@ const SlotSchema = Type.Object({ slot: Type.Integer({ minimum: 0, maximum: 999 }
 
 /** The whole contract of a screen state. `additionalProperties: false` at every level is what keeps coordinates, world data and the hotbar out. */
 const ScreenSchema = Type.Object(
-	{ kind: Type.Union(SCREEN_KINDS.map((k) => Type.Literal(k))), title: Nullable(Line), hud: HudSchema, slots: Type.Array(SlotSchema, { maxItems: 120 }), chat: Type.Array(Line, { maxItems: 12 }) },
+	{ kind: Type.Union(SCREEN_KINDS.map((k) => Type.Literal(k))), title: Nullable(Line), hud: Nullable(HudSchema), slots: Type.Array(SlotSchema, { maxItems: 120 }), chat: Type.Array(Line, { maxItems: 12 }) },
 	{ additionalProperties: false },
 );
 
@@ -59,11 +60,16 @@ export function parseScreenState(raw: JsonValue): Result<ScreenState, BadScreenS
 	return Result.ok(raw);
 }
 
+/** The game world always shows the HUD, so a game screen without one is a screen the mod did not report. */
+const UNREPORTED = "The game does not report the screen or the HUD here, so the game world is assumed. Read open menus, health and hunger from the picture.";
+
 /** The screen as text for a request: the open screen, the HUD values, slot contents while one is open and the chat on screen. No hotbar. */
 export function renderScreenState(state: ScreenState): string {
 	const parts = [`Screen: ${state.kind}${state.title === null ? "" : ` "${state.title}"`}.`];
 	const { hud } = state;
-	parts.push(`Health ${hud.health}, hunger ${hud.hunger}, armor ${hud.armor}${hud.air === null ? "" : `, air ${hud.air}`}, XP level ${hud.xpLevel}.`);
+
+	if (hud === null) parts.push(isGameScreen(state.kind) ? UNREPORTED : "The HUD is not shown.");
+	else parts.push(`Health ${hud.health}, hunger ${hud.hunger}, armor ${hud.armor}${hud.air === null ? "" : `, air ${hud.air}`}, XP level ${hud.xpLevel}.`);
 
 	if (state.slots.length > 0) {
 		parts.push("Open slots:", ...state.slots.filter((s) => s.item !== null).map((s) => `- slot ${s.slot}: ${s.count} ${s.item}${s.tooltip === null ? "" : ` (${s.tooltip})`}`));
@@ -74,4 +80,12 @@ export function renderScreenState(state: ScreenState): string {
 	return parts.join("\n");
 }
 
-export const initialScreen = (): ScreenState => ({ kind: "game", title: null, hud: { health: 20, hunger: 20, armor: 0, air: null, xpLevel: 0 }, slots: [], chat: [] });
+/**
+ * What the agent knows of the screen when the mod reports none: nothing. The game world is assumed, because the movement controller
+ * walks only there, and the text says that menus and the HUD must be read from the picture.
+ */
+export const unreportedScreen = (): ScreenState => ({ kind: "game", title: null, hud: null, slots: [], chat: [] });
+
+export const FULL_HUD: Hud = { health: 20, hunger: 20, armor: 0, air: null, xpLevel: 0 };
+
+export const initialScreen = (): ScreenState => ({ kind: "game", title: null, hud: FULL_HUD, slots: [], chat: [] });

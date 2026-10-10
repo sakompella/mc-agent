@@ -184,7 +184,7 @@ export class GameSim implements GamePortV2 {
 	async capabilities(): PortResult<BridgeCapabilities> {
 		await this.latency();
 
-		return Result.ok({ boot: this.boot, capabilities: this.caps });
+		return Result.ok({ boot: this.boot, capabilities: this.caps, screenReported: true });
 	}
 
 	async time(): PortResult<BridgeInstant> {

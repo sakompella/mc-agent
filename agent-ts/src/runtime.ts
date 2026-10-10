@@ -262,7 +262,7 @@ export class AgentRuntime implements ToolHost {
 		if (taken.isErr()) return Result.err(new ToolRefusal({ message: taken.error.message }));
 		const bridge = this.input.inspect().session;
 		this.controller.harness.resume();
-		await this.dispatch({ kind: "boot", boot: this.deps.processBoot, capabilities: caps.value.capabilities, bridge: bridge === null ? null : { session: bridge, boot: taken.value.boot } });
+		await this.dispatch({ kind: "boot", boot: this.deps.processBoot, capabilities: caps.value.capabilities, screenReported: caps.value.screenReported, bridge: bridge === null ? null : { session: bridge, boot: taken.value.boot } });
 
 		if (wasLive !== null && reconciled !== null) await this.dispatch({ kind: "action", action: wasLive.id, state: { kind: "terminal", id: wasLive.id, action: wasLive, outcome: reconciled } });
 		this.hub.subscribe((event) => this.onHub(event));

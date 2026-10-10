@@ -58,7 +58,7 @@ const oneShot = (intent: MotorIntent): BridgeInput => {
 	}
 };
 
-const REFUSAL: Record<SubmitRefusal, Rejection> = { expired: "expired", "stale-generation": "stale-fence", "bad-sequence": "unsupported", "boot-mismatch": "stale-frame", "queue-full": "unsupported" };
+const REFUSAL: Record<SubmitRefusal, Rejection> = { expired: "expired", "stale-generation": "stale-fence", "bad-sequence": "unsupported", "boot-mismatch": "stale-frame", "queue-full": "unsupported", unsupported: "unsupported" };
 
 /** What a stop condition's signal looked like, in words for the outcome. */
 const seenOf = (signal: VisualSignal): ReturnType<typeof text> => {

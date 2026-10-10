@@ -4,7 +4,7 @@ import type { FrameStore } from "./frames.ts";
 import type { BootId, ObservationId } from "./ids.ts";
 import { instant, observationId, text } from "./ids.ts";
 import type { BridgeFrame, BridgeFrameRef, GamePortV2 } from "./port.ts";
-import { initialScreen, type ScreenState } from "./screen.ts";
+import { unreportedScreen, type ScreenState } from "./screen.ts";
 
 /** What a pixel check reads from a frame. Stage 3 reads real pixels. The simulator reads its stand-in. */
 export type FrameFeatures = {
@@ -167,7 +167,7 @@ export class FrameHub implements ObservationHub {
 		if (features === null) return;
 		this.count += 1;
 		const image = this.store.put(frame.png);
-		const screen = frame.screen ?? initialScreen();
+		const screen = frame.screen ?? unreportedScreen();
 
 		const meta: ObservationMeta = {
 			id: observationId(`${this.idPrefix}-${this.count}`),
@@ -209,16 +209,19 @@ export class FrameHub implements ObservationHub {
 		const newChat = screen.chat.filter((line) => !before.screen.chat.includes(line));
 		const deathLine = newChat.find((line) => DEATH_LINE.test(line));
 
-		if (screen.kind === "game" && screen.hud.health >= 10 && !screen.chat.some((line) => DEATH_LINE.test(line))) this.deathReported = false;
+		const health = screen.hud?.health ?? null;
+		const healthBefore = before.screen.hud?.health ?? null;
+
+		if (screen.kind === "game" && health !== null && health >= 10 && !screen.chat.some((line) => DEATH_LINE.test(line))) this.deathReported = false;
 
 		if ((screen.kind === "death" && before.screen.kind !== "death") || deathLine !== undefined) {
 			if (!this.deathReported) {
 				this.deathReported = true;
 				signals.push({ kind: "death", seen: text(deathLine !== undefined ? `the chat says "${deathLine}"` : "the death screen is up", 200) });
 			}
-		} else if (screen.hud.health < before.screen.hud.health && now - this.lastDamageAt >= this.config.damageDebounceMs && !this.deathReported) {
+		} else if (health !== null && healthBefore !== null && health < healthBefore && now - this.lastDamageAt >= this.config.damageDebounceMs && !this.deathReported) {
 			this.lastDamageAt = now;
-			signals.push({ kind: "damage", from: before.screen.hud.health, to: screen.hud.health });
+			signals.push({ kind: "damage", from: healthBefore, to: health });
 		}
 
 		if (screen.kind !== before.screen.kind) signals.push({ kind: "screen", value: screen.kind });

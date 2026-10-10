@@ -1,0 +1,52 @@
+import type { JsonValue } from "@earendil-works/chord";
+import { Type } from "@earendil-works/pi-ai";
+import { Result } from "better-result";
+import { Value } from "typebox/value";
+import { BadScreenState, type Hud, parseScreenState, type ScreenKind, type ScreenState } from "../screen.ts";
+
+/**
+ * The body of the mod's `GET /screen`, as its author planned it on 2026-10-10: snake_case keys, each absent while the game does not show
+ * it. This is read here and turned into the agent's closed `ScreenState`; keys outside this list are ignored, so nothing else reaches a model.
+ */
+const MOD_KINDS = ["world", "inventory", "container", "crafting", "furnace", "chat", "death", "pause", "menu", "other"] as const;
+
+const ModScreenSchema = Type.Object({
+	screen: Type.Union(MOD_KINDS.map((k) => Type.Literal(k))),
+	title: Type.Optional(Type.String()),
+	hud: Type.Optional(
+		Type.Object({
+			health: Type.Optional(Type.Number()),
+			hunger: Type.Optional(Type.Number()),
+			armor: Type.Optional(Type.Number()),
+			air: Type.Optional(Type.Number()),
+			experience_level: Type.Optional(Type.Number()),
+		}),
+	),
+	slots: Type.Optional(Type.Array(Type.Object({ index: Type.Integer(), name: Type.Optional(Type.String()), count: Type.Integer() }))),
+	chat: Type.Optional(Type.Array(Type.String())),
+});
+
+const KIND = { world: "game", inventory: "inventory", container: "container", crafting: "crafting", furnace: "container", chat: "chat", death: "death", pause: "menu", menu: "menu", other: "other" } as const satisfies Record<(typeof MOD_KINDS)[number], ScreenKind>;
+
+const clip = (line: string): string => (line.length <= 200 ? line : `${line.slice(0, 199)}…`);
+
+/** The vanilla HUD hides the armor bar at 0 and the level number at 0, so those default to 0. Without health and hunger there is no HUD. */
+function hudOf(raw: { health?: number; hunger?: number; armor?: number; air?: number; experience_level?: number } | undefined): Hud | null {
+	if (raw?.health === undefined || raw.hunger === undefined) return null;
+
+	return { health: raw.health, hunger: raw.hunger, armor: raw.armor ?? 0, air: raw.air ?? null, xpLevel: raw.experience_level ?? 0 };
+}
+
+export function parseModScreen(raw: JsonValue): Result<ScreenState, BadScreenState> {
+	if (!Value.Check(ModScreenSchema, raw)) return Result.err(new BadScreenState({ message: "GET /screen did not answer a screen state" }));
+	const kind: ScreenKind = KIND[raw.screen];
+	const slotted = kind === "inventory" || kind === "container" || kind === "crafting";
+
+	return parseScreenState({
+		kind,
+		title: raw.title === undefined ? null : clip(raw.title),
+		hud: hudOf(raw.hud),
+		slots: slotted ? (raw.slots ?? []).slice(0, 120).map((s) => ({ slot: s.index, item: s.name === undefined ? null : clip(s.name), count: s.count, tooltip: null })) : [],
+		chat: (raw.chat ?? []).slice(-12).map(clip),
+	});
+}
