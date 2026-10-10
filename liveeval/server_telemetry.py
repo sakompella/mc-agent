@@ -42,8 +42,9 @@ class ServerRun:
     clock: ClockOffset
 
 
-def run_id_for(log: Path) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]", "-", log.stem)[:80]
+def run_id_for(run_dir: Path) -> str:
+    """The server's run id is the run directory's name, cleaned and capped."""
+    return re.sub(r"[^A-Za-z0-9._-]", "-", run_dir.name)[:80]
 
 
 def command(rcon, args: str) -> dict:

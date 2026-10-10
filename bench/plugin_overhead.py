@@ -20,6 +20,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "bench")]
 from rcon import Rcon  # noqa: E402
 
 from liveeval import run as live_eval, server_telemetry  # noqa: E402
+from liveeval.scene import Scene  # noqa: E402
 from tick_query import WINDOW  # noqa: E402
 
 WINDOW_S = 5
@@ -71,8 +72,8 @@ def main() -> None:
         try:
             if mode == "moving":
                 live_eval.save_world(rcon)
-                for scene in live_eval.SCENARIOS["gold"]:
-                    rcon.command(scene)
+                for command in Scene.from_seed("gold", 0).commands():
+                    rcon.command(command)
                 rcon.command(f"tp {live_eval.PLAYER} 900.5 77 101.5 0 5")
                 time.sleep(1)
                 agent = subprocess.Popen([*live_eval.DEFAULT_AGENT_CMD, WALK, "--seconds", str(seconds), "--log", "/tmp/plugin_overhead_agent.jsonl"], stdout=subprocess.DEVNULL, cwd=ROOT)

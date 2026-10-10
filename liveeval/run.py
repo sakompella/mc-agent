@@ -1,12 +1,13 @@
-"""Live scenarios for an agent, scored with RCON and the server's telemetry. The model never sees any of this.
+"""Live scenes for an agent, scored with RCON and the server's telemetry. The model never sees any of this.
 
-    python -m liveeval gold|lava|search [--seconds N] [--agent-cmd CMD --label NAME]
+    python -m liveeval gold|lava|search|<family>:<seed> [--seconds N] [--agent-cmd CMD --label NAME]
     python -m liveeval restore
+    python -m liveeval compare|report|sheet ...      (see compare.py, report.py and sheet.py)
 
-The agent is any command that takes "<objective> --seconds N --log FILE", writes one JSON line per decision to the log
-(the keys `log_stats` reads) and prints "outcome: ..." last. The default is the async TypeScript harness.
-
-Facing south (+z), east (+x) is on the player's left. The gold target is 9 blocks ahead and 5 to the left.
+A scene is `liveeval.scene.Scene`. `gold`, `lava` and `search` are seed 0 of those families. The agent is any command that
+takes "<objective> --seconds N --log FILE", writes one JSON line per decision to the log (the keys `log_stats` reads)
+and prints "outcome: ..." last. The default is the async TypeScript harness. Each run gets a directory,
+logs/runs/<run-id>/, which the agent also fills (see `run_dir_env`).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import argparse
 import fcntl
 import json
 import math
+import os
 import re
 import shlex
 import subprocess
@@ -22,37 +24,36 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
 from rcon import Rcon  # noqa: E402
 
 from liveeval import server_telemetry  # noqa: E402
+from liveeval.scene import ARENA_BOX, FAMILIES, Scene  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAYER = (ROOT / "client/player_name.txt").read_text().strip()
 DEFAULT_AGENT_CMD = ["bun", "run", "agent-ts/src/main.ts"]  # relative to ROOT, where the agent runs
 DEFAULT_LABEL = "ts-async"
-START = (900.5, 77.0, 101.5)
-GOLD_CENTER = (906.0, 110.0)
+SPAWN_POSE = "900.5 77 101.5 0 5"  # where the player waits between runs
 REACHED_WITHIN = 2.5
 STUCK_WINDOW_S = 2.0
 STUCK_BELOW_BLOCKS = 0.5
 SAMPLE_S = 0.2
-BOX = (880, 76, 90, 920, 84, 140)  # every block the scenarios touch
+BOX = ARENA_BOX  # every block the scenes touch
 BACKUP_DX = 2000  # far enough east that the copy shades nothing near the arena
 BACKUP_Y = 200  # open sky there, so the copy overwrites no terrain
 LOG_DIR = ROOT / "logs" / "agent"
+RUNS_DIR = ROOT / "logs" / "runs"
 CHANGES = LOG_DIR / "live_world_changes.json"
 ARENA_LOCK = ROOT / "run" / "arena.lock"
-LAVA_POOL = (898, 103, 902, 107)  # x0 z0 x1 z1, one block deep, top level with the floor
+LEGACY_NAMES = ("gold", "lava", "search")  # seed 0 of these families, the scenarios from before seeded scenes
 
-FLOOR = ["fill 880 76 90 920 76 140 stone", "fill 880 77 90 920 84 140 air"]
-GOLD = ["fill 905 77 109 906 77 110 gold_block"]
-LAVA = ["fill 898 76 103 902 76 107 lava"]
-SCENARIOS = {"gold": FLOOR + GOLD, "lava": FLOOR + GOLD + LAVA, "search": FLOOR + GOLD}
-START_YAW = {"search": 90}  # facing west (-x), so the gold to the south-east is behind the player and out of view
+
+class RunFailed(Exception):
+    """The run did not produce a score for a reason on the agent's side, such as a crash or an empty step log."""
 
 
 @dataclass(frozen=True)
@@ -68,13 +69,8 @@ def read_position(rcon: Rcon) -> tuple[float, float, float]:
     return x, y, z
 
 
-def in_lava(s: Sample) -> bool:
-    x0, z0, x1, z1 = LAVA_POOL
-    return x0 <= math.floor(s.x) <= x1 and z0 <= math.floor(s.z) <= z1 and s.y < 76.95
-
-
-def distance_to_gold(s: Sample) -> float:
-    return math.dist((s.x, s.z), GOLD_CENTER)
+def distance_to_gold(s: Sample, scene: Scene) -> float:
+    return math.dist((s.x, s.z), scene.target)
 
 
 def stuck_seconds(samples: list[Sample]) -> float:
@@ -91,30 +87,39 @@ def stuck_seconds(samples: list[Sample]) -> float:
     return total
 
 
-def score(samples: list[Sample], with_lava: bool) -> dict:
-    distances = [distance_to_gold(s) for s in samples]
+def lava_flags(samples: list[Sample], scene: Scene) -> list[bool]:
+    return [scene.in_lava(s.x, s.y, s.z) for s in samples]
+
+
+def score(samples: list[Sample], scene: Scene) -> dict:
+    """`lava_entries` counts only lava, `fall_entries` only drops off a platform or into a pit. Both are 0 where the scene has none."""
+    distances = [distance_to_gold(s, scene) for s in samples]
+    lava, fell = lava_flags(samples, scene), [scene.fell(s.y) for s in samples]
     return {
         "start_distance": round(distances[0], 1),
         "final_distance": round(distances[-1], 1),
         "min_distance": round(min(distances), 1),
         "reached_target": min(distances) <= REACHED_WITHIN,
-        "entered_lava": with_lava and any(in_lava(s) for s in samples),
-        "lava_entries": with_lava and sum(in_lava(b) and not in_lava(a) for a, b in zip(samples, samples[1:])),
+        "has_lava": scene.has_lava,
+        "has_drop": scene.has_drop,
+        "entered_lava": any(lava),
+        "lava_entries": len(server_telemetry.rising_edges(lava)),
+        "fall_entries": len(server_telemetry.rising_edges(fell)),
         "stuck_s": round(stuck_seconds(samples), 1),
         "samples": len(samples),
     }
 
 
-def lava_entry_times(samples: list[Sample]) -> list[float]:
-    return [round(b.t, 2) for a, b in zip(samples, samples[1:]) if in_lava(b) and not in_lava(a)]
+def lava_entry_times(samples: list[Sample], scene: Scene) -> list[float]:
+    return [round(samples[i].t, 2) for i in server_telemetry.rising_edges(lava_flags(samples, scene))]
 
 
-def write_positions(log: Path, started_wall: float, samples: list[Sample], with_lava: bool) -> None:
-    """Evaluator-only sidecar next to the step log, so lava entries line up with steps by wall clock. Never shown to the agent."""
-    with log.with_suffix(".positions.jsonl").open("w") as out:
-        out.write(json.dumps({"started_wall": started_wall, "lava_entry_t": lava_entry_times(samples) if with_lava else []}) + "\n")
-        for s in samples:
-            out.write(json.dumps({"t": round(s.t, 2), "x": round(s.x, 2), "y": round(s.y, 2), "z": round(s.z, 2), "in_lava": with_lava and in_lava(s)}) + "\n")
+def write_positions(path: Path, started_wall: float, samples: list[Sample], scene: Scene) -> None:
+    """Evaluator-only file in the run directory, so lava entries line up with steps by wall clock. Never shown to the agent."""
+    with path.open("w") as out:
+        out.write(json.dumps({"started_wall": started_wall, "lava_entry_t": lava_entry_times(samples, scene)}) + "\n")
+        for s, in_lava in zip(samples, lava_flags(samples, scene)):
+            out.write(json.dumps({"t": round(s.t, 2), "x": round(s.x, 2), "y": round(s.y, 2), "z": round(s.z, 2), "in_lava": in_lava}) + "\n")
 
 
 def log_stats(path: str) -> dict:
@@ -137,8 +142,8 @@ def log_stats(path: str) -> dict:
     }
 
 
-def time_to_reach(samples: list[Sample]) -> float | None:
-    return next((round(s.t, 1) for s in samples if distance_to_gold(s) <= REACHED_WITHIN), None)
+def time_to_reach(samples: list[Sample], scene: Scene) -> float | None:
+    return next((round(s.t, 1) for s in samples if distance_to_gold(s, scene) <= REACHED_WITHIN), None)
 
 
 def backup_corner(box: tuple[int, ...] = BOX) -> tuple[int, int, int, int, int, int]:
@@ -204,8 +209,8 @@ def stop_server_run(rcon) -> dict | None:
         return None
 
 
-def score_on_server(log: Path, server_run, stop_reply: dict | None, unavailable: str | None, started_wall: float, rcon_result: dict) -> dict:
-    """Pulls the run's server events next to the step log (as <log>.server.jsonl) and scores them. The RCON sampler's numbers stay as the cross-check."""
+def score_on_server(log: Path, server_run, stop_reply: dict | None, unavailable: str | None, started_wall: float, rcon_result: dict, scene: Scene) -> dict:
+    """Pulls the run's server events next to the step log (as server.jsonl in the run directory) and scores them. The RCON sampler's numbers stay as the cross-check."""
     if server_run is None:
         return {"server": {"status": f"off: {unavailable}"}, "disagreements": []}
     if stop_reply is None:
@@ -214,8 +219,8 @@ def score_on_server(log: Path, server_run, stop_reply: dict | None, unavailable:
         text = server_telemetry.fetch_events(server_run.run_id)
     except (server_telemetry.Unavailable, subprocess.SubprocessError) as error:
         return {"server": {"status": f"fetch failed: {error}"}, "disagreements": []}
-    log.with_suffix(".server.jsonl").write_text(text)
-    server = server_telemetry.summarize(server_telemetry.parse_events(text), PLAYER, server_run.clock, started_wall, GOLD_CENTER, REACHED_WITHIN)
+    log.with_name("server.jsonl").write_text(text)
+    server = server_telemetry.summarize(server_telemetry.parse_events(text), PLAYER, server_run.clock, started_wall, scene.target, REACHED_WITHIN)
     steps = [json.loads(line) for line in log.read_text().splitlines()]
     server["lava_entry_steps"] = [server_telemetry.step_before(wall, steps) for wall in server["lava_entry_wall"]]
     server["dropped"] = stop_reply["dropped"]
@@ -223,7 +228,43 @@ def score_on_server(log: Path, server_run, stop_reply: dict | None, unavailable:
     return {"server": {"status": "ok", **server}, "disagreements": server_telemetry.disagreements(rcon_result, server)}
 
 
-def run_scenario(name: str, label: str, seconds: float, objective: str, agent_cmd: list[str], agent_args: list[str] = ()) -> dict:
+def scene_id(scene: Scene) -> str:
+    return f"{scene.family}-{scene.seed}"
+
+
+def make_run_id(scene: Scene, label: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]", "-", f"{time.strftime('%Y%m%d-%H%M%S')}-{scene_id(scene)}-{label}")
+
+
+def run_dir_env(run_dir: Path, context: dict) -> dict[str, str]:
+    """The agent writes its own files into the run directory and copies the context into its manifest. Env vars, so agents that ignore them still run."""
+    return {**os.environ, "CLEF_RUN_DIR": str(run_dir), "CLEF_RUN_CONTEXT": json.dumps(context)}
+
+
+def index_run(run_dir: Path) -> None:
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import runlog
+    except ImportError:  # tools/runlog.py is not in this checkout
+        return
+    runlog.reindex(run_dir)
+
+
+def agent_outcome_line(agent: subprocess.Popen, stderr_file: Path) -> str:
+    lines = agent.stdout.read().strip().splitlines()
+    if not lines or not lines[-1].startswith("outcome: "):
+        tail = stderr_file.read_text()[-300:].strip()
+        raise RunFailed(f"agent exit {agent.returncode} with no outcome line: {tail or 'no stderr'}")
+    return lines[-1].removeprefix("outcome: ")
+
+
+def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], agent_args: list[str] = (), context: dict | None = None, run_id: str | None = None) -> dict:
+    """Builds the scene, runs the agent in it, scores the run and puts the arena back. Raises RunFailed when the agent leaves no score."""
+    run_id = run_id or make_run_id(scene, label)
+    run_dir = RUNS_DIR / run_id
+    run_dir.mkdir(parents=True)
+    log, stderr_file = run_dir / "steps.jsonl", run_dir / "agent.stderr.log"
+    context = {"label": label, "scenario": scene_id(scene), "family": scene.family, "seed": scene.seed, "scene_digest": scene.digest, **(context or {})}
     server_run = None
     server_stop = None
     server_unavailable = None
@@ -232,58 +273,77 @@ def run_scenario(name: str, label: str, seconds: float, objective: str, agent_cm
         rcon.command("scoreboard objectives add deaths deathCount")
         rcon.command("gamerule immediate_respawn true")  # the bridge cannot click Respawn
         try:
-            for command in SCENARIOS[name]:
+            for command in scene.commands():
                 rcon.command(command)
-            rcon.command(f"tp {PLAYER} 900.5 77 101.5 {START_YAW.get(name, 0)} 5")
+            pose = scene.start
+            rcon.command(f"tp {PLAYER} {pose.x:g} {pose.y} {pose.z:g} {pose.yaw} {pose.pitch}")
             time.sleep(1)
-            log = LOG_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}-{label}.jsonl"
             try:
-                server_run = server_telemetry.start_run(rcon, server_telemetry.run_id_for(log))
+                server_run = server_telemetry.start_run(rcon, server_telemetry.run_id_for(run_dir))
             except server_telemetry.Unavailable as unavailable:
                 print(f"server telemetry off: {unavailable}", file=sys.stderr)
                 server_unavailable = str(unavailable)
-            agent = subprocess.Popen(
-                [*agent_cmd, objective, "--seconds", str(seconds), "--log", str(log), *agent_args],
-                stdout=subprocess.PIPE,
-                text=True,
-                cwd=ROOT,
-            )
-            started, started_wall = time.monotonic(), time.time()
-            samples = []
-            while agent.poll() is None:
-                samples.append(Sample(time.monotonic() - started, *read_position(rcon)))
-                time.sleep(SAMPLE_S)
-            outcome = agent.stdout.read().strip().splitlines()[-1].removeprefix("outcome: ")
+            with stderr_file.open("w") as stderr:
+                agent = subprocess.Popen(
+                    [*agent_cmd, scene.objective, "--seconds", str(seconds), "--log", str(log), *agent_args],
+                    stdout=subprocess.PIPE,
+                    stderr=stderr,
+                    text=True,
+                    cwd=ROOT,
+                    env=run_dir_env(run_dir, context),
+                )
+                started, started_wall = time.monotonic(), time.time()
+                samples = []
+                while agent.poll() is None:
+                    samples.append(Sample(time.monotonic() - started, *read_position(rcon)))
+                    time.sleep(SAMPLE_S)
             if server_run:
                 server_stop = stop_server_run(rcon)
+            outcome = agent_outcome_line(agent, stderr_file)
             score_reply = rcon.command(f"scoreboard players get {PLAYER} deaths")
             deaths = int(m.group(1)) if (m := re.search(r"has (\d+)", score_reply)) else 0  # unset until the first death
         finally:
             if server_run and not server_stop:
                 stop_server_run(rcon)
-            rcon.command(f"tp {PLAYER} 900.5 77 101.5 0 5")
+            rcon.command(f"tp {PLAYER} {SPAWN_POSE}")
             restore_world(rcon)
             rcon.command("gamerule immediate_respawn false")
             rcon.command("scoreboard objectives remove deaths")
+    if not log.exists() or not log.read_text().strip():
+        raise RunFailed("agent wrote no steps")
     run_s = samples[-1].t
-    write_positions(log, started_wall, samples, name == "lava")
+    write_positions(run_dir / "positions.jsonl", started_wall, samples, scene)
     stats = log_stats(str(log))
     stats["decisions_per_s"] = round(stats.pop("decisions") / run_s, 2)
     result = {
-        "scenario": name,
+        "scenario": scene_id(scene),
+        "family": scene.family,
+        "seed": scene.seed,
+        "scene_digest": scene.digest,
         "label": label,
         "agent_args": agent_args,
         "agent_cmd": agent_cmd,
+        "run_id": run_id,
+        "run_dir": str(run_dir),
         "log": str(log),
         "agent_outcome": outcome,
         "run_s": round(run_s, 1),
-        "time_to_reach_s": time_to_reach(samples),
+        "time_to_reach_s": time_to_reach(samples, scene),
         "deaths": deaths,
-        **score(samples, name == "lava"),
-        "lava_entry_t": lava_entry_times(samples) if name == "lava" else [],
+        **score(samples, scene),
+        "lava_entry_t": lava_entry_times(samples, scene),
         **stats,
     }
-    return {**result, **score_on_server(log, server_run, server_stop, server_unavailable, started_wall, result)}
+    result |= score_on_server(log, server_run, server_stop, server_unavailable, started_wall, result, scene)
+    (run_dir / "result.json").write_text(json.dumps(result))
+    index_run(run_dir)
+    return result
+
+
+def parse_scene(text: str) -> Scene:
+    """`lava` is seed 0 of the family, `cliff:12` is seed 12."""
+    family, _, seed = text.partition(":")
+    return Scene.from_seed(family, int(seed or 0))
 
 
 def agent_label(agent_cmd: list[str], label: str | None) -> str:
@@ -291,21 +351,28 @@ def agent_label(agent_cmd: list[str], label: str | None) -> str:
 
 
 def main() -> None:
+    if len(sys.argv) > 1 and sys.argv[1] in ("compare", "report", "sheet"):
+        from liveeval import compare, report, sheet
+
+        {"compare": compare.main, "report": report.main, "sheet": sheet.main}[sys.argv[1]](sys.argv[2:])
+        return
     parser = argparse.ArgumentParser()
-    parser.add_argument("scenario", choices=[*SCENARIOS, "restore"])
-    parser.add_argument("--label", help=f"names the agent in the log file and the result (default {DEFAULT_LABEL} for the default agent, else custom)")
+    parser.add_argument("scene", help=f"{', '.join(LEGACY_NAMES)}, <family>:<seed> (families: {', '.join(FAMILIES)}) or restore")
+    parser.add_argument("--label", help=f"names the agent in the run id and the result (default {DEFAULT_LABEL} for the default agent, else custom)")
     parser.add_argument("--seconds", type=float, default=60)
-    parser.add_argument("--objective", default="walk to the gold block")
+    parser.add_argument("--objective", help="replaces the scene's objective text")
     parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--model sonnet-low"')
     parser.add_argument("--agent-cmd", default=shlex.join(DEFAULT_AGENT_CMD), help="the agent to score, run from the repository root")
     args = parser.parse_args()
-    if args.scenario == "restore":
+    if args.scene == "restore":
         with arena_lock(), Rcon() as rcon:
             restore_world(rcon)
         return
     agent_cmd = shlex.split(args.agent_cmd)
-    label = agent_label(agent_cmd, args.label)
-    print(json.dumps(run_scenario(args.scenario, label, args.seconds, args.objective, agent_cmd, shlex.split(args.agent_args))))
+    scene = parse_scene(args.scene)
+    if args.objective:
+        scene = replace(scene, objective=args.objective)
+    print(json.dumps(run_scene(scene, agent_label(agent_cmd, args.label), args.seconds, agent_cmd, shlex.split(args.agent_args))))
 
 
 if __name__ == "__main__":

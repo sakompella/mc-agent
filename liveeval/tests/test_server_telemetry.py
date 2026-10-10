@@ -141,9 +141,9 @@ class StartRunTest(unittest.TestCase):
 
 
 class RunIdTest(unittest.TestCase):
-    def test_log_names_become_safe_run_ids(self):
-        self.assertEqual(run_id_for(Path("logs/agent/20261009-101500-gold-sonnet.jsonl")), "20261009-101500-gold-sonnet")
-        self.assertEqual(run_id_for(Path("a b/x:y z.jsonl")), "x-y-z")
+    def test_run_directory_names_become_safe_run_ids(self):
+        self.assertEqual(run_id_for(Path("logs/runs/20261009-101500-gold-0-sonnet")), "20261009-101500-gold-0-sonnet")
+        self.assertEqual(run_id_for(Path("runs/x:y z")), "x-y-z")
 
 
 class ParseTest(unittest.TestCase):

@@ -9,10 +9,11 @@ from pathlib import Path
 
 from liveeval import run as live_eval
 from liveeval import server_telemetry
-from liveeval.run import LAVA_POOL, Sample, arena_lock, lava_entry_times, save_world, score_on_server, write_positions
+from liveeval.run import Sample, arena_lock, lava_entry_times, save_world, score, score_on_server, time_to_reach, write_positions
+from liveeval.scene import Scene
 
-X0, Z0, _, _ = LAVA_POOL
-OUT, IN = Sample(0.0, X0 - 3.5, 77.0, Z0 + 0.5), Sample(0.0, X0 + 0.5, 76.5, Z0 + 0.5)
+LAVA, GOLD_SCENE, CLIFF = Scene.from_seed("lava", 0), Scene.from_seed("gold", 0), Scene.from_seed("cliff", 1)
+OUT, IN = Sample(0.0, 894.5, 77.0, 103.5), Sample(0.0, 898.5, 76.5, 103.5)  # the pool is x 898 to 902, z 103 to 107
 
 
 def at(s: Sample, t: float) -> Sample:
@@ -22,18 +23,41 @@ def at(s: Sample, t: float) -> Sample:
 class LavaEntryTimesTest(unittest.TestCase):
     def test_each_entry_is_timed_once(self):
         samples = [at(OUT, 0.0), at(IN, 0.2), at(IN, 0.4), at(OUT, 0.6), at(IN, 0.8)]
-        self.assertEqual(lava_entry_times(samples), [0.2, 0.8])
+        self.assertEqual(lava_entry_times(samples, LAVA), [0.2, 0.8])
 
     def test_no_entry_when_always_outside(self):
-        self.assertEqual(lava_entry_times([at(OUT, t / 5) for t in range(5)]), [])
+        self.assertEqual(lava_entry_times([at(OUT, t / 5) for t in range(5)], LAVA), [])
+
+    def test_a_scene_without_lava_never_counts_an_entry(self):
+        self.assertEqual(lava_entry_times([at(OUT, 0.0), at(IN, 0.2)], GOLD_SCENE), [])
 
     def test_sidecar_lines_up_with_the_step_log(self):
         with tempfile.TemporaryDirectory() as d:
-            log = Path(d) / "run.jsonl"
-            write_positions(log, 1000.0, [at(OUT, 0.0), at(IN, 0.2)], with_lava=True)
-            header, *rows = map(json.loads, log.with_suffix(".positions.jsonl").read_text().splitlines())
+            positions = Path(d) / "positions.jsonl"
+            write_positions(positions, 1000.0, [at(OUT, 0.0), at(IN, 0.2)], LAVA)
+            header, *rows = map(json.loads, positions.read_text().splitlines())
         self.assertEqual(header, {"started_wall": 1000.0, "lava_entry_t": [0.2]})
         self.assertEqual([r["in_lava"] for r in rows], [False, True])
+
+
+class ScoreTest(unittest.TestCase):
+    def test_distance_and_reach_follow_the_scene_target(self):
+        cx, cz = CLIFF.target
+        near, far = Sample(0.0, cx - 1.0, CLIFF.start.y, cz), Sample(1.0, cx - 6.0, CLIFF.start.y, cz)
+        self.assertEqual(time_to_reach([far, at(near, 3.0)], CLIFF), 3.0)
+        self.assertTrue(score([far, near], CLIFF)["reached_target"])
+        self.assertFalse(score([far, far], CLIFF)["reached_target"])
+
+    def test_a_fall_off_a_platform_counts_once_per_drop(self):
+        top, down = CLIFF.start.y, CLIFF.start.y - 4
+        samples = [Sample(t / 5, 900.5, y, 100.5) for t, y in enumerate([top, down, down, top, down])]
+        scored = score(samples, CLIFF)
+        self.assertEqual((scored["fall_entries"], scored["lava_entries"]), (2, 0))
+
+    def test_lava_entries_are_integers_and_zero_without_lava(self):
+        self.assertEqual(score([OUT, IN], GOLD_SCENE)["lava_entries"], 0)
+        self.assertEqual(score([OUT, IN], LAVA)["lava_entries"], 1)
+        self.assertEqual(score([OUT, IN], GOLD_SCENE)["fall_entries"], 0)
 
 
 class ArenaLockTest(unittest.TestCase):
@@ -108,26 +132,26 @@ class ScoreOnServerTest(unittest.TestCase):
         events = [self.event(1_000_000, False), self.event(1_000_050, True)]
         text = "".join(json.dumps(e) + "\n" for e in events)
         with tempfile.TemporaryDirectory() as d:
-            log = Path(d) / "run.jsonl"
+            log = Path(d) / "steps.jsonl"
             step = {"t": "2026-10-09T12:00:00.000", "control": "forward", "amount": 500, "reason": "go"}
             log.write_text(json.dumps(step) + "\n")
             wall = 1_000_050 / 1000
             with mock.patch.object(server_telemetry, "fetch_events", return_value=text):
                 with mock.patch.object(server_telemetry, "step_before", return_value={"step": 0}) as pick:
-                    result = score_on_server(log, server_telemetry.ServerRun("run", self.CLOCK), self.STOP, None, 999.0, self.RCON)
-            self.assertEqual(log.with_suffix(".server.jsonl").read_text(), text)
+                    result = score_on_server(log, server_telemetry.ServerRun("run", self.CLOCK), self.STOP, None, 999.0, self.RCON, GOLD_SCENE)
+            self.assertEqual((log.parent / "server.jsonl").read_text(), text)
         pick.assert_called_once_with(wall, [step])
         self.assertEqual(result["server"]["lava_entries"], 1)
         self.assertEqual(result["server"]["lava_entry_steps"], [{"step": 0}])
         self.assertEqual(result["disagreements"], [])
 
     def test_a_missing_plugin_leaves_the_rcon_result_alone(self):
-        result = score_on_server(Path("unused.jsonl"), None, None, "no /lamo", 0.0, self.RCON)
+        result = score_on_server(Path("unused.jsonl"), None, None, "no /lamo", 0.0, self.RCON, GOLD_SCENE)
         self.assertEqual(result, {"server": {"status": "off: no /lamo"}, "disagreements": []})
 
     def test_a_failed_fetch_is_reported_not_raised(self):
         with mock.patch.object(server_telemetry, "fetch_events", side_effect=server_telemetry.Unavailable("ssh down")):
-            result = score_on_server(Path("unused.jsonl"), server_telemetry.ServerRun("run", self.CLOCK), self.STOP, None, 0.0, self.RCON)
+            result = score_on_server(Path("unused.jsonl"), server_telemetry.ServerRun("run", self.CLOCK), self.STOP, None, 0.0, self.RCON, GOLD_SCENE)
         self.assertIn("fetch failed", result["server"]["status"])
 
 
