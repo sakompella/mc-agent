@@ -5,7 +5,7 @@ The agent: one long Sonnet 5.5 conversation on pi-durable that plays Minecraft t
 ```sh
 bun install
 bun run check                         # tsc --noEmit
-bun test --timeout 20000              # 105 tests, about 15 s, no game and no network (live.test.ts runs a fake bridge on localhost)
+bun test --timeout 20000              # 116 tests, about 10 s, no game and no network (live.test.ts runs a fake bridge on localhost)
 bun run src/main.ts --sim --minutes 10   # the agent in the simulator with a scripted model
 bun run src/main.ts "walk to the gold block" --seconds 90 [--movement decider|haiku]   # live, from the repo root
 bun run src/main.ts --session --seconds 600   # an open session with no objective; the owner appends lines to <run dir>/inbox.txt
