@@ -154,6 +154,18 @@ describe("haiku mock service", () => {
 		expect(JSON.stringify(none.result)).not.toContain(SECRET);
 	});
 
+	test("null cache counts in the usage are read as zero, and a reply that is not JSON text is malformed", async () => {
+		const usage = { input_tokens: 700, output_tokens: 20, cache_creation_input_tokens: null, cache_read_input_tokens: 5 };
+		const counted = await classifyWith({}, [json({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ action: "stop", hazard: "no" }) }], usage })]);
+		expect(counted.result.stopReason).toBe("stop");
+		expect(counted.result.usage).toMatchObject({ input: 705, output: 20 });
+		const prose = await classifyWith({}, [json({ content: [{ type: "text", text: "go forward" }] })]);
+		expect(prose.result.stopReason).toBe("error");
+		expect(prose.result.errorMessage).toContain("not JSON");
+		const shapeless = await classifyWith({}, [json({ content: "go forward" })]);
+		expect(shapeless.result.errorMessage).toContain("malformed response");
+	});
+
 	test("an answer outside the enum is malformed", async () => {
 		const { result } = await classifyWith({}, [answer("fly")]);
 		expect(result.stopReason).toBe("error");
@@ -244,15 +256,27 @@ describe("decider service", () => {
 
 	test("probabilities are validated as the Python does, then renormalised", () => {
 		const ids = ["yes", "no"];
-		const normalised = normalizeAnswer("q", ids, { probabilities: { yes: 0.2005, no: 0.8 } });
+		const normalised = normalizeAnswer("q", ids, { probabilities: { yes: 0.2005, no: 0.8 } }).unwrap("normalised");
 		expect(normalised.yes).toBeCloseTo(0.2005 / 1.0005, 12);
 		expect(normalised.yes! + normalised.no!).toBeCloseTo(1, 12);
-		expect(() => normalizeAnswer("q", ids, { probabilities: { yes: 0.2, no: 0.2 } })).toThrow("do not sum to one");
-		expect(() => normalizeAnswer("q", ids, { probabilities: { yes: 1.2, no: -0.2 } })).toThrow("invalid probability");
-		expect(() => normalizeAnswer("q", ids, { probabilities: { yes: 0.5, maybe: 0.5 } })).toThrow("choices do not match");
-		expect(() => normalizeAnswer("q", ids, { probabilities: { yes: 1 } })).toThrow("choices do not match");
-		expect(() => normalizeAnswer("q", ids, { type: "refusal" })).toThrow("refused");
-		expect(() => normalizeAnswer("q", ids, undefined)).toThrow("malformed");
+		const failure = (...args: Parameters<typeof normalizeAnswer>) => normalizeAnswer(...args).match({ ok: () => "ok", err: (error) => error.message });
+		expect(failure("q", ids, { probabilities: { yes: 0.2, no: 0.2 } })).toContain("do not sum to one");
+		expect(failure("q", ids, { probabilities: { yes: 1.2, no: -0.2 } })).toContain("invalid probability");
+		expect(failure("q", ids, { probabilities: { yes: 0.5, maybe: 0.5 } })).toContain("choices do not match");
+		expect(failure("q", ids, { probabilities: { yes: 1 } })).toContain("choices do not match");
+		expect(failure("q", ids, { type: "refusal" })).toContain("refused");
+		expect(failure("q", ids, undefined)).toContain("malformed");
+	});
+
+	test("a reply that is not an object, or that reports a failure, is an error", async () => {
+		const notObject = await classifyWith([json("nope")]);
+		expect(notObject.result.errorMessage).toContain("malformed response");
+		const failed = await classifyWith([json({ success: false, result: { answers: good, usage } })]);
+		expect(failed.result.stopReason).toBe("error");
+		expect(failed.result.errorMessage).toContain("reported a failure");
+		const noAnswers = await classifyWith([json({ usage })]);
+		expect(noAnswers.result.errorMessage).toContain("no answers");
+		expect(noAnswers.result.usage?.input).toBe(1225);
 	});
 
 	test("malformed answers are an error, and the usage of the billed call is kept", async () => {

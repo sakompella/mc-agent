@@ -14,8 +14,11 @@ import {
 	type Provider,
 	createProvider,
 } from "@earendil-works/pi-ai";
+import { Result } from "better-result";
+import { type Static, Type } from "typebox";
+import { Value } from "typebox/value";
 import { apiKeyFromModelsFile, HAIKU_5_5, ENDPOINT_URL, thinkingFields } from "../endpoint.ts";
-import { abortableSleep, choiceIds, guarded, HttpError, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "./wire.ts";
+import { abortableSleep, BadReply, choiceIds, guarded, HttpError, OptionalCount, parseReply, readJson, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "./wire.ts";
 
 export const HAIKU_MOCK_API = "haiku-mock-decisions";
 
@@ -98,30 +101,40 @@ export function haikuRequest(model: ClassifierModel<ClassifierApi>, context: Cla
 
 type Sample = { values: Record<string, string>; input: number; output: number };
 
-function parseSample(body: { content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number }; stop_reason?: string }, context: ClassifierContext): Sample {
-	if (body.stop_reason === "refusal") throw new Error("the model refused to answer");
-	const text = (body.content ?? []).map((block) => (block.type === "text" ? (block.text ?? "") : "")).join("");
-	let raw: unknown;
+const ReplySchema = Type.Object({
+	content: Type.Optional(Type.Array(Type.Object({ type: Type.String(), text: Type.Optional(Type.String()) }))),
+	usage: Type.Optional(Type.Object({ input_tokens: OptionalCount, output_tokens: OptionalCount, cache_creation_input_tokens: OptionalCount, cache_read_input_tokens: OptionalCount })),
+	stop_reason: Type.Optional(Type.String()),
+});
 
-	try {
-		raw = JSON.parse(text);
-	} catch {
-		throw new Error("malformed answer: not JSON");
-	}
+/** The model's text is one JSON object. Its values are checked against the questions' own choices. */
+const AnswerObject = Type.Record(Type.String(), Type.Unknown());
 
+type HaikuReply = Static<typeof ReplySchema>;
+
+function parseSample(reply: HaikuReply, context: ClassifierContext): Result<Sample, BadReply> {
+	const malformed = (why: string) => Result.err(new BadReply({ message: `malformed answer: ${why}` }));
+
+	if (reply.stop_reason === "refusal") return Result.err(new BadReply({ message: "the model refused to answer" }));
+	const text = (reply.content ?? []).map((block) => (block.type === "text" ? (block.text ?? "") : "")).join("");
+	const json = Result.try(() => JSON.parse(text));
+
+	if (json.isErr()) return malformed("not JSON");
+
+	if (!Value.Check(AnswerObject, json.value)) return malformed("not an object");
 	const values: Record<string, string> = {};
 
 	for (const [id, question] of Object.entries(context.questions)) {
-		const value = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>)[id] : undefined;
+		const value = json.value[id];
 
-		if (typeof value !== "string" || !choiceIds(question).includes(value)) throw new Error(`malformed answer: no allowed value for ${id}`);
+		if (!Value.Check(Type.Union(choiceIds(question).map((choice) => Type.Literal(choice))), value)) return malformed(`no allowed value for ${id}`);
 		values[id] = value;
 	}
 
-	const usage = body.usage ?? {};
-	const input = tokenCount(usage.input_tokens) + tokenCount(usage.cache_creation_input_tokens) + tokenCount(usage.cache_read_input_tokens);
+	const usage = reply.usage;
+	const input = tokenCount(usage?.input_tokens) + tokenCount(usage?.cache_creation_input_tokens) + tokenCount(usage?.cache_read_input_tokens);
 
-	return { values, input, output: tokenCount(usage.output_tokens) };
+	return Result.ok({ values, input, output: tokenCount(usage?.output_tokens) });
 }
 
 /** Vote shares of the samples for each question. A bool's probability is the share of "yes". */
@@ -154,7 +167,11 @@ export function haikuMockProvider(options: HaikuMockOptions = {}): Provider {
 
 		if (!response.ok) throw new HttpError(response.status, response.headers, await response.text());
 
-		return parseSample((await response.json()) as Parameters<typeof parseSample>[0], context);
+		const sample = parseReply(ReplySchema, await readJson(response), "response").andThen((reply) => parseSample(reply, context));
+
+		if (sample.isErr()) throw sample.error;
+
+		return sample.value;
 	};
 
 	const classify = (model: ClassifierModel<ClassifierApi>, context: ClassifierContext, callOptions?: ClassifierOptions) =>

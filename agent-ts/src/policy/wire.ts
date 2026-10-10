@@ -1,4 +1,8 @@
+import type { JsonValue } from "@earendil-works/chord";
 import type { ClassifierApi, ClassifierModel, ClassifierOptions, ClassifierResult, ImageContent, Usage } from "@earendil-works/pi-ai";
+import { Result, TaggedError } from "better-result";
+import { type Static, type TSchema, Type } from "typebox";
+import { Value } from "typebox/value";
 
 /** Sleeps for `ms`, or rejects when `signal` aborts. Services take it as an option so tests run on virtual time. */
 export type Sleep = (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -32,6 +36,19 @@ export class HttpError extends Error {
 	}
 }
 
+/** A service answer that does not have the shape its contract names. */
+export class BadReply extends TaggedError("BadReply")<{ message: string }> {}
+
+/** A token count or a cost. Services send it as a number, leave it out, or send null. */
+export const OptionalCount = Type.Optional(Type.Union([Type.Number(), Type.Null()]));
+
+/** The reply as the type of `schema`, or a `BadReply` that names `what`. The schema is the one place a service's JSON is trusted. */
+export const parseReply = <Schema extends TSchema>(schema: Schema, reply: JsonValue, what: string): Result<Static<Schema>, BadReply> =>
+	Value.Check(schema, reply) ? Result.ok(reply) : Result.err(new BadReply({ message: `malformed ${what}` }));
+
+/** The JSON of a response body. `JSON.parse` yields JSON data, so the type is accurate; whether it has the expected shape is for `parseReply`. */
+export const readJson = async (response: Response): Promise<JsonValue> => JSON.parse(await response.text());
+
 /** The text with every occurrence of the secret removed, so a key cannot reach a message, a log or a recorder. */
 export const scrub = (text: string, secret: string | undefined): string => (secret === undefined || secret === "" ? text : text.split(secret).join("[redacted]"));
 
@@ -51,7 +68,11 @@ export function usageOf(model: ClassifierModel<ClassifierApi>, input: number, ou
 	return { input, output, cacheRead: 0, cacheWrite: 0, totalTokens: input + output, cost: { ...priced, cacheRead: 0, cacheWrite: 0, total: costUsd ?? priced.input + priced.output } };
 }
 
-export const tokenCount = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0);
+export const tokenCount = (value: number | null | undefined): number => {
+	const count = value ?? 0;
+
+	return Number.isFinite(count) && count > 0 ? count : 0;
+};
 
 /**
  * Runs one classify call and never rejects, like the built-in classifiers. A failure becomes `stopReason` "error" with a message

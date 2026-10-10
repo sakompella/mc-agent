@@ -5,6 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { JsonValue } from "@earendil-works/chord";
 import {
 	type ClassifierAnswer,
 	type ClassifierApi,
@@ -14,8 +15,11 @@ import {
 	type Provider,
 	createProvider,
 } from "@earendil-works/pi-ai";
+import { Result } from "better-result";
+import { type Static, Type } from "typebox";
+import { Value } from "typebox/value";
 import { REPO_ROOT } from "../paths.ts";
-import { abortableSleep, choiceIds, dataUrl, guarded, HttpError, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "./wire.ts";
+import { abortableSleep, BadReply, choiceIds, dataUrl, guarded, HttpError, OptionalCount, parseReply, readJson, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "./wire.ts";
 
 export const DECIDER_API = "openrouter-decider-alpha";
 
@@ -94,7 +98,7 @@ const label = (key: string): string => `${key.charAt(0).toUpperCase()}${key.slic
 /** The state as the text the Decider reads: "Objective: ..." first, as in the eval, then one line for each other field. */
 export function stateText(state: ClassifierContext["state"]): string {
 	return Object.entries(state)
-		.map(([key, value]) => `${label(key)}: ${typeof value === "string" ? value : JSON.stringify(value)}`)
+		.map(([key, value]) => `${label(key)}: ${Value.Check(Type.String(), value) ? value : JSON.stringify(value)}`)
 		.join("\n");
 }
 
@@ -119,49 +123,79 @@ export function deciderRequest(model: ClassifierModel<ClassifierApi>, context: C
 	};
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+/** A probability the service sends as a number or, like Python's `float()` reads it, as numeric text. */
+const Numeric = Type.Union([Type.Number(), Type.String()]);
 
-/** Probabilities as `normalize_answers` reads them: the ids must match, each is in 0..1, the sum is 1 within 0.002, then they are renormalised. */
-export function normalizeAnswer(id: string, ids: readonly string[], answer: unknown): Record<string, number> {
-	if (!isRecord(answer)) throw new Error(`malformed answer for ${id}`);
+const AnswerSchema = Type.Object({ type: Type.Optional(Type.String()), noul: Type.Optional(Numeric), probabilities: Type.Optional(Type.Record(Type.String(), Numeric)) });
 
-	if (answer.type === "refusal") throw new Error(`the Decider refused to answer ${id}`);
-	let probs: Record<string, number>;
+const BodyFields = {
+	answers: Type.Optional(Type.Record(Type.String(), AnswerSchema)),
+	usage: Type.Optional(Type.Object({ input_tokens: OptionalCount, prompt_tokens: OptionalCount, output_tokens: OptionalCount, completion_tokens: OptionalCount, cost: OptionalCount })),
+	cost: OptionalCount,
+};
 
-	if (answer.type === "noul") {
-		const p = Number(answer.noul);
-		probs = { yes: p, no: 1 - p };
-	} else {
-		if (!isRecord(answer.probabilities)) throw new Error(`malformed answer for ${id}: no probabilities`);
-		probs = Object.fromEntries(Object.entries(answer.probabilities).map(([key, value]) => [key, Number(value)]));
-	}
+const BodySchema = Type.Object(BodyFields);
 
-	const keys = Object.keys(probs);
+/** The reply is the body, or wraps it in `result` next to a `success` flag. */
+const ReplySchema = Type.Object({ ...BodyFields, success: Type.Optional(Type.Boolean()), result: Type.Optional(BodySchema) });
 
-	if (keys.length !== ids.length || !ids.every((choice) => choice in probs)) throw new Error(`malformed answer for ${id}: choices do not match`);
+export type DeciderAnswer = Static<typeof AnswerSchema>;
 
-	if (Object.values(probs).some((p) => !Number.isFinite(p) || p < 0 || p > 1)) throw new Error(`malformed answer for ${id}: invalid probability`);
-	const total = Object.values(probs).reduce((sum, p) => sum + p, 0);
+export type DeciderBody = Static<typeof BodySchema>;
 
-	if (Math.abs(total - 1) > SUM_TOLERANCE) throw new Error(`malformed answer for ${id}: probabilities do not sum to one`);
+/** The body of a reply, unwrapped from `result` when it is wrapped. A reply that reports a failure is an error. */
+export function parseDeciderReply(reply: JsonValue): Result<DeciderBody, BadReply> {
+	const parsed = parseReply(ReplySchema, reply, "response");
 
-	return Object.fromEntries(Object.entries(probs).map(([key, p]) => [key, p / total]));
+	if (parsed.isErr()) return Result.err(parsed.error);
+
+	if (parsed.value.success === false) return Result.err(new BadReply({ message: "the service reported a failure" }));
+
+	return Result.ok(parsed.value.result ?? parsed.value);
 }
 
-function parseAnswers(context: ClassifierContext, answers: unknown): Record<string, ClassifierAnswer> {
-	if (!isRecord(answers)) throw new Error("malformed response: no answers");
+/** Probabilities as `normalize_answers` reads them: the ids must match, each is in 0..1, the sum is 1 within 0.002, then they are renormalised. */
+export function normalizeAnswer(id: string, ids: readonly string[], answer: DeciderAnswer | undefined): Result<Record<string, number>, BadReply> {
+	const malformed = (why: string) => Result.err(new BadReply({ message: `malformed answer for ${id}: ${why}` }));
 
-	return Object.fromEntries(
-		Object.entries(context.questions).map(([id, question]): [string, ClassifierAnswer] => {
-			const ids = choiceIds(question);
-			const probs = normalizeAnswer(id, ids, answers[id]);
+	if (answer === undefined) return malformed("none given");
 
-			if (question.type === "bool") return [id, { type: "bool", probability: probs.yes! }];
-			const choice = topOf(ids, probs);
+	if (answer.type === "refusal") return Result.err(new BadReply({ message: `the Decider refused to answer ${id}` }));
 
-			return [id, { type: "choice", choice, probabilities: probs, confidence: probs[choice]! }];
-		}),
-	);
+	if (answer.type !== "noul" && answer.probabilities === undefined) return malformed("no probabilities");
+	const probs = answer.type === "noul" ? { yes: Number(answer.noul), no: 1 - Number(answer.noul) } : Object.fromEntries(Object.entries(answer.probabilities ?? {}).map(([key, value]) => [key, Number(value)]));
+	const keys = Object.keys(probs);
+
+	if (keys.length !== ids.length || !ids.every((choice) => choice in probs)) return malformed("choices do not match");
+
+	if (Object.values(probs).some((p) => !Number.isFinite(p) || p < 0 || p > 1)) return malformed("invalid probability");
+	const total = Object.values(probs).reduce((sum, p) => sum + p, 0);
+
+	if (Math.abs(total - 1) > SUM_TOLERANCE) return malformed("probabilities do not sum to one");
+
+	return Result.ok(Object.fromEntries(Object.entries(probs).map(([key, p]) => [key, p / total])));
+}
+
+function parseAnswers(context: ClassifierContext, answers: DeciderBody["answers"]): Result<Record<string, ClassifierAnswer>, BadReply> {
+	if (answers === undefined) return Result.err(new BadReply({ message: "malformed response: no answers" }));
+	const parsed: Record<string, ClassifierAnswer> = {};
+
+	for (const [id, question] of Object.entries(context.questions)) {
+		const ids = choiceIds(question);
+		const probs = normalizeAnswer(id, ids, answers[id]);
+
+		if (probs.isErr()) return Result.err(probs.error);
+
+		if (question.type === "bool") {
+			parsed[id] = { type: "bool", probability: probs.value.yes! };
+			continue;
+		}
+
+		const choice = topOf(ids, probs.value);
+		parsed[id] = { type: "choice", choice, probabilities: probs.value, confidence: probs.value[choice]! };
+	}
+
+	return Result.ok(parsed);
 }
 
 /** Seconds, or an HTTP date, as a wait in ms. */
@@ -179,7 +213,7 @@ export function deciderProvider(options: DeciderOptions = {}): Provider {
 	const { apiKey = deciderApiKey, fetch: send = globalThis.fetch, sleep = abortableSleep } = options;
 
 	/** One retry at most, and only when the service says to wait: 429, 502, 503 or 504 with a short Retry-After. A spent quota is not retried. */
-	const post = async (url: string, key: string, body: unknown, signal: AbortSignal | undefined): Promise<unknown> => {
+	const post = async (url: string, key: string, body: DeciderRequest, signal: AbortSignal | undefined): Promise<JsonValue> => {
 		for (let attempt = 0; ; attempt += 1) {
 			const response = await send(url, {
 				method: "POST",
@@ -188,7 +222,7 @@ export function deciderProvider(options: DeciderOptions = {}): Provider {
 				signal,
 			});
 
-			if (response.ok) return response.json();
+			if (response.ok) return readJson(response);
 			const text = await response.text();
 			const wait = retryWaitMs(response.headers);
 
@@ -207,14 +241,17 @@ export function deciderProvider(options: DeciderOptions = {}): Provider {
 			const url = `${model.baseUrl.replace(/\/+$/u, "")}/decisions`;
 			const reply = await post(url, callOptions.apiKey, deciderRequest(model, context), requestSignal(callOptions));
 
-			if (!isRecord(reply)) throw new Error("malformed response");
+			const parsed = parseDeciderReply(reply);
 
-			if (reply.success === false) throw new Error("the service reported a failure");
-			const body = isRecord(reply.result) ? reply.result : reply;
-			const usage = isRecord(body.usage) ? body.usage : {};
+			if (parsed.isErr()) throw parsed.error;
+			const body = parsed.value;
+			const usage = body.usage;
 			// Billed even when the answers are malformed, so usage is set before they are parsed.
-			result.usage = usageOf(model, tokenCount(usage.input_tokens ?? usage.prompt_tokens), tokenCount(usage.output_tokens ?? usage.completion_tokens), [usage.cost, body.cost].find((cost) => typeof cost === "number") as number | undefined);
-			result.answers = parseAnswers(context, body.answers);
+			result.usage = usageOf(model, tokenCount(usage?.input_tokens ?? usage?.prompt_tokens), tokenCount(usage?.output_tokens ?? usage?.completion_tokens), usage?.cost ?? body.cost ?? undefined);
+			const answers = parseAnswers(context, body.answers);
+
+			if (answers.isErr()) throw answers.error;
+			result.answers = answers.value;
 		});
 
 	return createProvider({

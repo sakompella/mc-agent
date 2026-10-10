@@ -40,12 +40,12 @@ export class RunRecorder {
 		return sha;
 	}
 
-	/** One model exchange, whole: the request as sent, the response as received, the usage and the time it took. */
-	call(record: Record<string, unknown>): void {
+	/** One model exchange, whole: the request as sent, the response as received, the usage and the time it took. The fields are only written, so the caller's own object type is accepted as it is. */
+	call<Entry extends object>(record: Entry): void {
 		appendFileSync(join(this.dir, "calls.jsonl"), `${JSON.stringify({ t: new Date().toISOString(), ...record })}\n`);
 	}
 
-	event(kind: string, data: Record<string, unknown> = {}): void {
+	event<Data extends object>(kind: string, data?: Data): void {
 		appendFileSync(join(this.dir, "events.jsonl"), `${JSON.stringify({ t: new Date().toISOString(), kind, ...data })}\n`);
 	}
 

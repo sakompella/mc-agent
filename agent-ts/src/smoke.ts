@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { JsonValue } from "@earendil-works/chord";
 import { createModels } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
+import { Result } from "better-result";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { controlContext } from "./policy/classifier.ts";
 import { apiKeyFromModelsFile, endpointProvider, SONNET_LOW } from "./endpoint.ts";
 import { systemClock } from "./clock.ts";
@@ -41,7 +45,12 @@ const never = new AbortController().signal;
 
 const packet: ControlPacket = { image, ageMs: 80, instruction: "walk to the gold block ahead", input: { running: null, remainingMs: null }, outcomes: [], screen: "game" };
 
-const redacted = (body: object) => JSON.parse(JSON.stringify(body, (_key, value) => (typeof value === "string" && value.length > 400 ? `[${value.length} characters]` : value))) as object;
+const LongText = Type.String({ minLength: 401 });
+
+const clipLongText = (_key: string, value: JsonValue): JsonValue => (Value.Check(LongText, value) ? `[${value.length} characters]` : value);
+
+/** A request's JSON with each long string (an image) replaced by its length. */
+const redacted = (requestJson: string): JsonValue => JSON.parse(requestJson, clipLongText);
 
 async function haiku(samples: number): Promise<void> {
 	const models = createModels();
@@ -51,7 +60,7 @@ async function haiku(samples: number): Promise<void> {
 	const started = performance.now();
 	const result = await models.classify(model, context, { signal: never, timeoutMs: 20_000 });
 	const ms = Math.round(performance.now() - started);
-	recorder.call({ service: `haiku-mock x${samples}`, request: redacted(haikuRequest(model, context)), frame: frameSha, answers: result.answers, stop_reason: result.stopReason, error: result.errorMessage ?? null, usage: result.usage ?? null, latency_ms: ms });
+	recorder.call({ service: `haiku-mock x${samples}`, request: redacted(JSON.stringify(haikuRequest(model, context))), frame: frameSha, answers: result.answers, stop_reason: result.stopReason, error: result.errorMessage ?? null, usage: result.usage ?? null, latency_ms: ms });
 	rows.push({ service: `haiku x${samples}`, ok: result.stopReason === "stop", ms, input: result.usage?.input ?? 0, output: result.usage?.output ?? 0, cost: "$0", note: JSON.stringify(Object.fromEntries(Object.entries(result.answers).map(([id, a]) => [id, a.type === "choice" ? a.choice : a.type === "bool" ? a.probability : a.type]))) });
 }
 
@@ -64,7 +73,7 @@ async function decider(): Promise<void> {
 	const result = await models.classify(model, context, { signal: never, timeoutMs: 20_000 });
 	const ms = Math.round(performance.now() - started);
 	const cost = result.usage?.cost.total ?? 0;
-	recorder.call({ service: "decider", request: redacted(deciderRequest(model, context)), frame: frameSha, answers: result.answers, stop_reason: result.stopReason, error: result.errorMessage ?? null, usage: result.usage ?? null, latency_ms: ms });
+	recorder.call({ service: "decider", request: redacted(JSON.stringify(deciderRequest(model, context))), frame: frameSha, answers: result.answers, stop_reason: result.stopReason, error: result.errorMessage ?? null, usage: result.usage ?? null, latency_ms: ms });
 	rows.push({ service: "decider", ok: result.stopReason === "stop" && cost < 0.001, ms, input: result.usage?.input ?? 0, output: result.usage?.output ?? 0, cost: `$${cost.toFixed(6)}`, note: String(result.errorMessage ?? (result.answers.action?.type === "choice" ? result.answers.action.choice : "")) });
 }
 
@@ -73,7 +82,7 @@ async function gui(): Promise<void> {
 	const started = performance.now();
 	const answer = await sonnetGui({ readFrame }).propose(guiPacket, never);
 	const ms = Math.round(performance.now() - started);
-	recorder.call({ service: "gui-sonnet-low", request: redacted(guiRequest(SONNET_LOW, guiPacket, FRAME)), frame: frameSha, answer: answer.isOk() ? answer.value : String(answer.error.message), latency_ms: ms });
+	recorder.call({ service: "gui-sonnet-low", request: redacted(JSON.stringify(guiRequest(SONNET_LOW, guiPacket, FRAME))), frame: frameSha, answer: answer.isOk() ? answer.value : String(answer.error.message), latency_ms: ms });
 	const usage = answer.isOk() ? answer.value.usage : null;
 	rows.push({ service: "gui sonnet low", ok: answer.isOk(), ms, input: usage?.inputTokens ?? 0, output: usage?.outputTokens ?? 0, cost: "unpriced", note: answer.isOk() ? answer.value.kind : answer.error.message });
 }
@@ -124,13 +133,20 @@ async function main(maxTurns: number): Promise<void> {
 	sim.stop();
 }
 
-const steps: Record<string, () => Promise<void>> = { haiku: async () => (await haiku(1), await haiku(3)), decider, gui, main: () => main(3) };
+const steps = new Map<string, () => Promise<void>>([
+	["haiku", async () => (await haiku(1), await haiku(3))],
+	["decider", decider],
+	["gui", gui],
+	["main", () => main(3)],
+]);
 
-for (const name of which === "all" ? Object.keys(steps) : [which]) {
-	const step = steps[name];
+for (const name of which === "all" ? steps.keys() : [which]) {
+	const step = steps.get(name);
 
 	if (step === undefined) throw new Error(`unknown step ${name}`);
-	await step().catch((error: unknown) => rows.push({ service: name, ok: false, ms: 0, input: 0, output: 0, cost: "-", note: String(error instanceof Error ? error.message : error) }));
+	const outcome = await Result.tryPromise(step);
+
+	if (outcome.isErr()) rows.push({ service: name, ok: false, ms: 0, input: 0, output: 0, cost: "-", note: outcome.error.message });
 }
 
 recorder.event("smoke_done", { rows });
