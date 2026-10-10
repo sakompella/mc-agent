@@ -91,7 +91,7 @@ export const MOVEMENT_CHOICE_CRITERIA: Record<MovementChoice, string> = {
 	"look-right-small": "Turn the camera a little to the right",
 	stop: "Stay in place",
 	"not-movement": "This is not a movement situation: a menu, an item or a block needs handling, not walking",
-	"ask-main": "The picture is unclear, or the instruction no longer fits it. Ask the main model",
+	"ask-main": "The picture is unclear, or the instruction no longer fits it, for example the thing it names is not in the picture any more. Ask the main model",
 };
 
 /** A choice turned into a proposal. The reason is the choice itself. */
