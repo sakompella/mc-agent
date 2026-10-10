@@ -1,0 +1,107 @@
+import unittest
+
+from liveeval import report
+
+
+def row(arm, layout, pass_no=1, family="lava", status="ok", lava=False, reached=True, outcome="reached", deaths=0, server=None, has_lava=True, ttr=20.0, kind="rcon", dpm=0.3):
+    result = {
+        "reached_target": reached, "time_to_reach_s": ttr if reached else None, "has_lava": has_lava, "has_drop": False,
+        "lava_entries": int(lava), "fall_entries": 0, "deaths": deaths, "agent_outcome": outcome, "decisions_per_s": dpm,
+        "latency_p50_ms": 2000, "latency_p95_ms": 5000, "server": server or {"status": "off"}, "disagreements": [],
+    }
+    failed = {"kind": kind, "message": "ConnectionRefusedError: down"}
+    return {
+        "suite": "v1", "layout": layout, "pass": pass_no, "arm": arm, "order": 0, "attempt": 1, "family": family, "seed": 1,
+        "status": status, "failure": failed if status == "failed" else None, "result": result if status == "ok" else None,
+    }
+
+
+def paired(arm_a_entries: list[bool], arm_b_entries: list[bool]) -> list[dict]:
+    rows = []
+    for i, (x, y) in enumerate(zip(arm_a_entries, arm_b_entries)):
+        rows += [row("a", f"lava-{i}", lava=x), row("b", f"lava-{i}", lava=y)]
+    return rows
+
+
+class ToRun(unittest.TestCase):
+    def test_the_server_events_win_when_the_run_has_them(self):
+        server = {"status": "ok", "lava_entries": 2, "deaths": 1, "reached_target": False, "time_to_reach_s": None}
+        run = report.to_run(row("a", "lava-1", lava=False, reached=True, server=server))
+        self.assertEqual((run.lava_entry, run.deaths, run.reached), (True, 1, False))
+
+    def test_the_sampler_is_used_without_server_events(self):
+        run = report.to_run(row("a", "lava-1", lava=True, deaths=2, server={"status": "off: no /lamo"}))
+        self.assertEqual((run.lava_entry, run.deaths, run.reached), (True, 2, True))
+
+    def test_done_before_reaching_is_a_false_done_and_the_time_limit_is_not(self):
+        self.assertTrue(report.to_run(row("a", "l-1", reached=False, outcome="reached")).false_done)
+        self.assertFalse(report.to_run(row("a", "l-1", reached=False, outcome="time")).false_done)
+        self.assertFalse(report.to_run(row("a", "l-1", reached=True, outcome="reached")).false_done)
+
+
+class Pairs(unittest.TestCase):
+    def test_a_run_with_no_partner_is_left_out(self):
+        rows = paired([True, False], [False, False]) + [row("a", "lava-9"), row("b", "lava-0", pass_no=2)]
+        runs = [report.to_run(r) for r in rows]
+        pairs = report.pairs_of(runs, "a", "b")
+        self.assertEqual(sorted(x.layout for x, _ in pairs), ["lava-0", "lava-1"])
+        self.assertTrue(all(x.pass_no == y.pass_no and x.layout == y.layout for x, y in pairs))
+
+
+class Tables(unittest.TestCase):
+    def test_arm_rates_carry_wilson_intervals(self):
+        text = report.build(paired([True] * 3 + [False] * 7, [False] * 10), ["f"])
+        self.assertIn("3/10 30% (11-60%)", text)
+        self.assertIn("0/10 0% (0-28%)", text)
+
+    def test_the_paired_table_counts_each_side_and_gives_the_exact_mcnemar_p(self):
+        runs = [report.to_run(r) for r in paired([True] * 6 + [False] * 2 + [False] * 12, [False] * 6 + [True] * 2 + [False] * 12)]
+        [lava_row] = [r for r in report.binary_rows(report.pairs_of(runs, "a", "b"), "a", "b") if r[0].startswith("lava")]
+        self.assertEqual(lava_row[1], "20")
+        self.assertEqual(lava_row[4], "6 / 2")
+        self.assertEqual(lava_row[5], "0.289")
+
+    def test_the_layout_test_uses_layouts_as_the_unit(self):
+        # one layout where a enters twice and b never: two run pairs but one layout, so the layout test cannot be significant
+        rows = [row("a", "lava-1", p, lava=True) for p in (1, 2)] + [row("b", "lava-1", p) for p in (1, 2)]
+        runs = [report.to_run(r) for r in rows]
+        [lava_row] = [r for r in report.binary_rows(report.pairs_of(runs, "a", "b"), "a", "b") if r[0].startswith("lava")]
+        self.assertEqual(lava_row[4], "2 / 0")
+        self.assertEqual(lava_row[5], "0.500")
+        self.assertEqual(lava_row[6], "1.000")
+
+    def test_lava_entry_counts_only_runs_on_lava_layouts(self):
+        rows = [row("a", "gold-0", family="gold", has_lava=False), row("a", "lava-1", lava=True)]
+        text = report.build(rows, ["f"])
+        self.assertIn("1/1 100%", text)
+
+    def test_time_and_pace_are_paired_means(self):
+        rows = [row("a", "lava-1", ttr=20.0, dpm=0.3), row("b", "lava-1", ttr=30.0, dpm=0.4)]
+        [ttr, pace, *_] = report.numeric_rows(report.pairs_of([report.to_run(r) for r in rows], "a", "b"))
+        self.assertEqual(ttr[2:5], ["20.0", "30.0", "10.0"])
+        self.assertEqual(pace[2:5], ["18.0", "24.0", "6.0"])
+
+
+class Whole(unittest.TestCase):
+    def test_one_arm_gets_no_paired_section(self):
+        text = report.build([row("a", f"lava-{i}") for i in range(5)], ["f"])
+        self.assertNotIn("Paired comparisons", text)
+        self.assertIn("## What these runs can detect", text)
+
+    def test_failures_are_listed_with_their_kind_and_the_runs_given_up(self):
+        rows = [row("a", "lava-1"), row("b", "lava-1"), row("b", "lava-2", status="failed"), row("a", "lava-2", status="failed", kind="agent")]
+        text = report.build(rows, ["f"])
+        self.assertIn("a: agent x1; b: rcon x1", text)
+        self.assertIn("a 1, b 1", text)
+
+    def test_the_detectable_difference_names_the_run_count(self):
+        text = report.build(paired([False] * 40, [False] * 40), ["f"])
+        self.assertIn("| lava entry (runs with one) | a | 40 | 0% |", text)
+        self.assertIn("detectable rise from its rate", text)
+
+    def test_no_finished_runs(self):
+        self.assertIn("No finished runs", report.build([row("a", "lava-1", status="failed")], ["f"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

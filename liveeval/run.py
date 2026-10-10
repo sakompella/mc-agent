@@ -285,14 +285,17 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
                 print(f"server telemetry off: {unavailable}", file=sys.stderr)
                 server_unavailable = str(unavailable)
             with stderr_file.open("w") as stderr:
-                agent = subprocess.Popen(
-                    [*agent_cmd, scene.objective, "--seconds", str(seconds), "--log", str(log), *agent_args],
-                    stdout=subprocess.PIPE,
-                    stderr=stderr,
-                    text=True,
-                    cwd=ROOT,
-                    env=run_dir_env(run_dir, context),
-                )
+                try:
+                    agent = subprocess.Popen(
+                        [*agent_cmd, scene.objective, "--seconds", str(seconds), "--log", str(log), *agent_args],
+                        stdout=subprocess.PIPE,
+                        stderr=stderr,
+                        text=True,
+                        cwd=ROOT,
+                        env=run_dir_env(run_dir, context),
+                    )
+                except OSError as error:
+                    raise RunFailed(f"agent did not start: {error}") from error
                 started, started_wall = time.monotonic(), time.time()
                 samples = []
                 while agent.poll() is None:
@@ -314,7 +317,10 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
         raise RunFailed("agent wrote no steps")
     run_s = samples[-1].t
     write_positions(run_dir / "positions.jsonl", started_wall, samples, scene)
-    stats = log_stats(str(log))
+    try:
+        stats = log_stats(str(log))
+    except (KeyError, ValueError, IndexError, TypeError) as error:  # a line that is not JSON or lacks a key `log_stats` reads
+        raise RunFailed(f"step log unreadable: {type(error).__name__}: {error}") from error
     stats["decisions_per_s"] = round(stats.pop("decisions") / run_s, 2)
     result = {
         "scenario": scene_id(scene),
