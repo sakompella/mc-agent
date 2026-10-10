@@ -22,14 +22,14 @@ Cost shapes it too. Paid decision calls (Perplexity Decider through OpenRouter) 
 
 ## The shape
 
-The agent is one long-lived Sonnet conversation with non-blocking tools, plus pieces of code that keep it fast and safe.
+The agent is one long-lived Sonnet conversation with non-blocking tools, a movement controller underneath it, and pieces of code that keep it fast and safe.
 
 | Part | Job |
 |---|---|
-| Sonnet 5.5 (adaptive thinking, medium effort) | Decides what to do, reacts to events, chooses moves or sets an instruction for the fast controller, writes its notes, talks to you. |
-| Fast controller (optional) | A decision model that turns one short visual instruction ("walk to that trunk") into one bounded move from the newest frame, about twice a second. |
+| Sonnet 5.5 (adaptive thinking, medium effort) | Decides what to do, reacts to events, sets the movement controller's instruction or takes over directly (menus, respawn), writes its notes, talks to you. |
+| Movement controller | Always present. A model that turns one short visual instruction ("walk to that trunk") into one bounded move from the newest frame, about twice a second. Its backend is swappable. |
 | Observation hub | Keeps only the newest frame (no backlog) and runs cheap pixel checks: HUD change, death or menu screen, a tracked target lost, no visible change. |
-| Motor controller | The only part that sends input. It turns admitted moves into short leases, stops them when a pixel check fires, and fences off stale commands. |
+| Input controller | The only part that sends input. It turns admitted moves into short leases, stops them when a pixel check fires, and fences off stale commands. |
 | Session controller | The one durable reducer. It orders events, decides what wakes Sonnet, and checks every model reply before it can act. |
 | Recorder | Writes everything to the run directory for logs and replay. Models never read it. |
 
@@ -41,24 +41,24 @@ Our evidence carries one warning. The old async version made Sonnet think 3-5 ti
 
 ### How a move happens
 
-1. Sonnet calls `act` with one bounded move. It gets "running, id N" back at once and can keep thinking or answer events.
+1. The movement controller, or Sonnet for menus and recovery, proposes one bounded move. Sonnet's own proposals go through `act`, which returns "running, id N" at once, so it can keep thinking or answer events.
 2. The reply is checked before it can act. Is it still relevant? Did anything unsafe happen since its frame? Is the frame too old? Do the pixel checks still agree? A stale reply is rejected, not followed.
-3. The motor controller sends the move as 250 ms leases, renewed until the move's own deadline. A pixel check can end it early.
+3. The input controller sends the move as 250 ms leases, renewed until the move's own deadline. A pixel check can end it early.
 4. The bridge reports when the input was applied, not only accepted. That report, the outcome and the newest frame return to the conversation as an event.
 
-A newer `act` replaces the running one. Only one move is ever in force.
+A newer move, from either source, replaces the running one. Only one move is ever in force.
 
 ### What wakes Sonnet
 
 Your messages, possible damage on the HUD, a death, menu or disconnect screen, a lost target, a move finishing, and no visible progress for a set time. Frames on their own don't, so a thousand new frames never become a thousand calls.
 
-### The fast controller
+### The movement controller
 
-With Sonnet alone, the agent still pauses for about 3 s per move; the leases and pixel checks only make those pauses safe. Sustained movement needs a faster decider underneath. Sonnet sets a short visual instruction and the fast controller follows it from pixels, with the same checks and leases as Sonnet's own moves. It starts with navigation only; deaths, menus and choosing what to do stay with Sonnet.
+Sonnet alone would pause for about 3 s per move. So movement always goes through a faster model underneath it. Sonnet sets a short visual instruction and the movement controller follows it from pixels, with the same checks and leases as any other move. It starts with navigation only; deaths, menus and choosing what to do stay with Sonnet.
 
-The candidate is Perplexity Decider through OpenRouter (ADR-0019). It took about 0.34 s per decision offline and costs about $0.12-0.15 an hour at two decisions a second. For development, a mock backed by Claude Haiku 5.5 through the endpoint stands in. Its output is held to the allowed choices with structured outputs (a JSON schema with an enum). The mock tests the control path, not safety: Haiku is slower, at about 1.5 s, and walked into lava in earlier tests.
+The main backend is Perplexity Decider through OpenRouter (ADR-0019). It took about 0.34 s per decision offline and costs about $0.12-0.15 an hour at two decisions a second. For development, a mock backed by Claude Haiku 5.5 through the endpoint stands in. Its output is held to the allowed choices with structured outputs (a JSON schema with an enum). The mock tests the control path, not safety: Haiku is slower, at about 1.5 s, and walked into lava in earlier tests.
 
-A Sonnet-only version is always kept (ADR-0006).
+The backend is a setting, not a design choice. ADR-0006 asks for an option without a Jev-like model; that's a movement controller backed by an ordinary model, such as Haiku with structured outputs. It's slower than the Decider, so it's the fallback, not the target.
 
 ## Memory
 
@@ -110,7 +110,7 @@ One long conversation can still drift, because the model that steers is also the
 2. Saved-frame comparison: Sonnet against the Decider on reviewed frames, under $0.05.
 3. Bridge protocol with receipts and fencing, then a few short live checks.
 4. Overlap alone, where the next decision starts while the current move still runs.
-5. Sonnet alone against Sonnet with the Decider, about 80 paired runs.
+5. Movement-controller backends compared: the Decider against the non-Jev fallback, about 80 paired runs.
 6. Three 10-minute sessions per version, then a one-hour session.
 
 The full proposal this document grew from is `_research/harness_design.md` (local only, gitignored). Where the two disagree, this document wins: it includes the owner's changes since.

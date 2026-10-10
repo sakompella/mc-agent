@@ -37,6 +37,8 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **watchdog**: the bridge's 3 s timer that releases every key if input stops.
 - **System One**: fast, instinctual decision-making: Jev-style decision models, or minimal-thinking executors. Not used in v0.1.
 - **System Two**: here, only "not System One": the model thinks as much as it chooses.
+- **movement controller**: the model under Sonnet that turns a short visual instruction into one bounded move about twice a second. Always present in the agent design; its backend is swappable (Perplexity Decider, or an ordinary model such as Haiku as the non-Jev fallback).
+- **input controller**: the code that sends input to the bridge as short leases and stops it on pixel checks.
 - **executor** and **planner**: in experiments, a fast model that acts and a slower model that writes its instructions.
 
 ## Testing
