@@ -217,6 +217,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 
 	process.on("SIGINT", stop("SIGINT"));
 	process.on("SIGTERM", stop("SIGTERM"));
+	await runtime.send({ kind: "message", id: messageId("objective"), text: text(`${options.objective}. When you have done it, tell me with say and set claim.`, 500) });
 	const started = await runtime.start();
 
 	if (started.isErr()) {
@@ -226,7 +227,6 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	}
 
 	console.error(`run: ${dir}\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}`);
-	await runtime.send({ kind: "message", id: messageId("objective"), text: text(`${options.objective}. When you have done it, tell me with say and set claim.`, 500) });
 	const timer = setTimeout(wake, options.seconds * 1000);
 	await ended;
 	clearTimeout(timer);

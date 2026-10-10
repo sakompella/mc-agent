@@ -170,6 +170,22 @@ describe("reduce", () => {
 		expect(rig.state.recent.at(-1)).toContain("not accepted");
 	});
 
+	test("a message before the first boot waits for the boot notice, which quotes it; after the boot a message is its own urgent notice", () => {
+		const rig = new Rig();
+		rig.send(msg("objective", "walk to the gold block"));
+		expect(rig.effects.filter((e) => e.kind === "notify")).toEqual([]);
+		rig.boot();
+		const notices = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
+		expect(notices).toHaveLength(1);
+		expect(notices[0]!.text).toStartWith("The game session has started");
+		expect(notices[0]!.text).toContain('The owner wrote (objective): "walk to the gold block"');
+		expect(notices[0]!.frame).toBe(true);
+		expect(rig.state.inbox.map((m) => String(m.id))).toEqual(["objective"]);
+		rig.send(msg("later", "come back"));
+		const later = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : [])).at(-1);
+		expect(later?.urgent && later.text.includes('"come back"')).toBe(true);
+	});
+
 	test("a screen opening hands the input to the GUI controller and the instruction waits", () => {
 		const rig = new Rig().boot().instruct();
 		rig.advance(200).signal({ kind: "screen", value: "inventory" }, inventory());

@@ -246,7 +246,11 @@ export class AgentRuntime implements ToolHost {
 		await this.controller.root.submit({ type: "input", content, whenBusy: notice.urgent ? "steer" : "followUp", requestId }, context);
 	}
 
-	/** Boots the session, takes the bridge, and starts the loops. A live action from the last process is reconciled with the bridge first. */
+	/**
+	 * Boots the session, takes the bridge, and starts the loops. A live action from the last process is reconciled with the bridge first.
+	 * One frame is fetched before the boot event, so the first notice carries a picture; send owner messages before this and that notice
+	 * quotes them too.
+	 */
 	async start(): Promise<Result<void, ToolRefusal>> {
 		const { port } = this.deps;
 		const { controller } = this;
@@ -266,6 +270,7 @@ export class AgentRuntime implements ToolHost {
 
 		if (taken.isErr()) return Result.err(new ToolRefusal({ message: taken.error.message }));
 		const bridge = this.input.inspect().session;
+		await this.hub.pollOnce();
 		this.controller.harness.resume();
 		await this.dispatch({ kind: "boot", boot: this.deps.processBoot, capabilities: caps.value.capabilities, screenReported: caps.value.screenReported, bridge: bridge === null ? null : { session: bridge, boot: taken.value.boot } });
 

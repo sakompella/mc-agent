@@ -61,7 +61,8 @@ describe("a crash and a restart", () => {
 
 		if (live === null || live.kind === "terminal") throw new Error("an action should be live");
 		const id = live.action.id;
-		await h.run(30, 10);
+
+		for (let waited = 0; waited < 200 && h.world.taps.length === 0; waited += 10) await h.run(10, 10);
 		expect(h.world.taps).toEqual(["inventory"]);
 		await h.crash();
 		await h.restart();

@@ -153,7 +153,8 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 	setControl(d, { applied: [], bridgeSession: e.bridge, instruction: null, owner: "none", gui: { instruction: null, recent: [] }, steps: { count: 0, since: d.at } });
 
 	if (first) {
-		notify(d, false, `The game session has started. You are ${d.s.profile.name}. Look at the picture, decide what is worth doing, and begin. Write notes if you want to keep track of something.\n${screenText(d)}`);
+		const waiting = d.s.inbox.map((m) => ` ${ownerMessageText(m)}`).join("");
+		notify(d, false, `The game session has started. You are ${d.s.profile.name}.${waiting} Look at the picture, decide what is worth doing, and begin. Write notes if you want to keep track of something.\n${screenText(d)}`);
 
 		return;
 	}
@@ -260,10 +261,15 @@ function onAction(d: Draft, e: Extract<SessionEvent, { kind: "action" }>): void 
 	else if (action.path === "direct" && outcome.kind !== "superseded") notify(d, false, `Your action finished. ${line}\n${screenText(d)}`);
 }
 
+const ownerMessageText = (message: { id: MessageId; kind: "message" | "remember-request"; text: BoundedText }): string =>
+	`The owner ${message.kind === "remember-request" ? "asked you to remember this" : "wrote"} (${message.id}): "${message.text}"\nIf you have dealt with it, say so with the say tool and its reply_to.`;
+
+/** A message that arrives before the first boot is kept for the first notice, so the first turn sees it with the first picture. */
 function enqueueMessage(d: Draft, message: { id: MessageId; kind: "message" | "remember-request"; text: BoundedText }): void {
 	if (d.s.inbox.some((m) => m.id === message.id)) return;
 	d.s = { ...d.s, inbox: [...d.s.inbox, { ...message, at: d.at }] };
-	notify(d, true, `The owner ${message.kind === "remember-request" ? "asked you to remember this" : "wrote"} (${message.id}): "${message.text}"\nIf you have dealt with it, say so with the say tool and its reply_to.`);
+
+	if (d.s.mode !== "starting") notify(d, true, ownerMessageText(message));
 }
 
 function onOperator(d: Draft, command: OperatorCommand): void {

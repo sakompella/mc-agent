@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Message } from "@earendil-works/pi-ai";
 import { SUMMARY_MARK } from "../src/compaction.ts";
+import { messageId, text } from "../src/ids.ts";
 import { Harness } from "../src/sim/harness.ts";
 import { findEvaluatorLeaks } from "./leaks.ts";
 
@@ -106,6 +107,18 @@ describe("blocking tools and the owner", () => {
 		expect(h.claims.length).toBeGreaterThan(0);
 		const everything = JSON.stringify([h.agent.requests.at(-1), recalled.isOk() ? recalled.value : ""]);
 		expect(findEvaluatorLeaks(everything, ["forest", "4242001", "world-digest-canary", "123.5", "-77.25"])).toEqual([]);
+	});
+
+	test("an objective sent before the start is in the first turn, with the first picture", async () => {
+		const h = await Harness.create();
+		open.push(h);
+		await h.runtime.send({ kind: "message", id: messageId("objective"), text: text("walk to the gold block", 500) });
+		await h.start();
+		await h.run(3000);
+		const first = h.agent.requests[0] ?? [];
+		expect(userTexts(first)).toHaveLength(1);
+		expect(userTexts(first)[0]).toContain('The owner wrote (objective): "walk to the gold block"');
+		expect(pictures(first)).toBe(1);
 	});
 
 	test("an owner message interrupts a turn in progress, the agent answers, and it counts as handled", async () => {
