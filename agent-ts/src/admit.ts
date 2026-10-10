@@ -1,7 +1,7 @@
 import { Result, TaggedError } from "better-result";
 import type { AcceptedAction, ActionProposal, AgentSession, DecisionBasis, MotorCapability, MotorIntent, ObservationMeta, Rejection, StopCondition } from "./domain.ts";
 import type { ActionId, DecisionId, Instant } from "./ids.ts";
-import { elapsed, mintId, plus } from "./ids.ts";
+import { elapsed, instant, mintId, plus } from "./ids.ts";
 import { isGameScreen, type ScreenKind } from "./screen.ts";
 
 /** The age and deadline limits. Proposed values from the design; the experiments tune them. */
@@ -129,7 +129,7 @@ export function admit(proposal: ActionProposal, basis: DecisionBasis, session: A
 	let validUntil: Instant;
 
 	if (duration === null) validUntil = plus(now, limits.oneShotMs);
-	else if (basis.path === "movement") validUntil = Math.min(plus(now, duration), plus(captureTime(observation), limits.movementDeadlineMs)) as Instant;
+	else if (basis.path === "movement") validUntil = instant(Math.min(plus(now, duration), plus(captureTime(observation), limits.movementDeadlineMs)));
 	else validUntil = plus(now, duration);
 
 	if (validUntil <= now) return refuse("expired");

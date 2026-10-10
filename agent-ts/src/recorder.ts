@@ -27,6 +27,7 @@ export class RunRecorder {
 	saveFrame(png: Uint8Array): string {
 		const sha = sha256Hex(png);
 		writeFileSync(join(this.dir, "frames", `${sha.slice(0, 16)}.png`), png);
+
 		return sha;
 	}
 
@@ -40,14 +41,16 @@ export class RunRecorder {
 	}
 
 	end(status: string): void {
-		this.manifest({ status, ended_at: new Date().toISOString() as string });
+		this.manifest({ status, ended_at: new Date().toISOString() });
 	}
 }
 
 /** The run directory: `$LAMO_RUN_DIR` when the evaluator sets it, else `logs/runs/<stamp>-<label>` under the repo. */
 export function runDirectory(repoRoot: string, label: string): string {
 	const fromEnv = process.env.LAMO_RUN_DIR;
+
 	if (fromEnv !== undefined && fromEnv !== "") return fromEnv;
 	const stamp = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
+
 	return join(repoRoot, "logs", "runs", `${stamp}-${label}`);
 }

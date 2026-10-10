@@ -1,7 +1,7 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord";
 import type { Models } from "@earendil-works/pi-ai";
-import { type AgentChange, type Conversation, type Cursor, defineDoc, defineEntry, type EntryId, type EntryRecord, Harness, type HarnessSettings, type JsonObject, type RegistryReader, type Storage } from "@earendil-works/pi-durable";
+import { type AgentChange, type Conversation, type Cursor, defineDoc, defineEntry, type EntryId, Harness, type HarnessSettings, type JsonObject, type RegistryReader, type Storage } from "@earendil-works/pi-durable";
 import type { Clock } from "./clock.ts";
 import type { AgentProfile, AgentSession, EventBody, SessionEvent, Transition } from "./domain.ts";
 import { eventId, instant, type Instant, type SessionId } from "./ids.ts";
@@ -34,7 +34,7 @@ export type ControllerOptions = {
 	fresh: { id: SessionId; profile: AgentProfile };
 	config?: ReduceConfig;
 	snapshotEvery?: number;
-	onReport?: (error: unknown) => void;
+	onReport?: (error: Error) => void;
 	/** The conversation's model and instructions. Used only when the root conversation is created. */
 	agent?: AgentChange;
 };
@@ -43,7 +43,17 @@ const SNAPSHOT_EVERY = 256;
 
 const PAGE = 500;
 
+// SAFETY: a session or an event is plain data, so its JSON round trip is a JsonObject.
 const asJson = (value: AgentSession | SessionEvent): JsonObject => JSON.parse(JSON.stringify(value)) as JsonObject;
+
+// SAFETY: the snapshot is written only from a reduced AgentSession.
+const sessionOf = (json: JsonObject): AgentSession => JSON.parse(JSON.stringify(json)) as AgentSession;
+
+// SAFETY: the journal entry kind is written only by dispatchFrom, which stores a SessionEvent as its data.
+const eventOf = (data: JsonValue | undefined): SessionEvent => data as SessionEvent;
+
+// SAFETY: the id was read from a pi-durable entry and stored verbatim in the snapshot.
+const entryIdOf = (id: number): EntryId => id as EntryId;
 
 /**
  * The one durable reducer, and the owner of the pi-durable harness whose root conversation is the agent's long conversation. Every change
@@ -68,13 +78,13 @@ export class SessionController {
 	static async open(options: ControllerOptions): Promise<SessionController> {
 		const harness = await Harness.open(
 			options.storage,
-			{ models: options.models, registry: options.registry, now: () => options.clock.now(), ...(options.settings === undefined ? {} : { settings: options.settings }), ...(options.onReport === undefined ? {} : { onReport: options.onReport }) },
+			{ models: options.models, registry: options.registry, now: () => options.clock.now(), settings: options.settings, onReport: (error) => options.onReport?.(error instanceof Error ? error : new Error(String(error))) },
 			context,
 		);
 
 		const root = await harness.root(context, options.agent === undefined ? undefined : { agent: options.agent });
 		const snapshot = (await harness.snapshot(SnapshotDoc, root.id, context)) ?? { session: null, cursor: 0, lastEntry: null };
-		let state = snapshot.session === null ? initialSession(options.fresh.id, options.fresh.profile) : (JSON.parse(JSON.stringify(snapshot.session)) as AgentSession);
+		let state = snapshot.session === null ? initialSession(options.fresh.id, options.fresh.profile) : sessionOf(snapshot.session);
 		const config = options.config ?? DEFAULT_REDUCE;
 
 		for (const event of await SessionController.readFrom(root, snapshot.lastEntry)) {
@@ -89,10 +99,11 @@ export class SessionController {
 		let cursor: Cursor | undefined;
 
 		do {
-			const page = await root.commit((tx) => tx.scanEntries({ conversationId: root.id, order: "ascending", ...(after === null ? {} : { minEntryId: after as unknown as EntryId }) }, PAGE, cursor), context);
+			const query = { conversationId: root.id, order: "ascending" as const, minEntryId: after === null ? undefined : entryIdOf(after) };
+			const page = await root.commit((tx) => tx.scanEntries(query, PAGE, cursor), context);
 
-			for (const entry of page.items as readonly EntryRecord[]) {
-				if (JournalEntry.is(entry)) events.push(entry.data as unknown as SessionEvent);
+			for (const entry of page.items) {
+				if (JournalEntry.is(entry)) events.push(eventOf(entry.data));
 			}
 
 			cursor = page.next;
@@ -124,6 +135,7 @@ export class SessionController {
 			const body = make(this.current, at);
 
 			if (body === null) return null;
+			// SAFETY: a body, an id and a time are a complete SessionEvent; the spread of a union loses the pairing the compiler tracks.
 			const event = { ...body, id: eventId(this.current.cursor + 1), at } as SessionEvent;
 			const transition = reduce(this.current, event, this.options.config ?? DEFAULT_REDUCE);
 			const snapshotDue = event.id - this.snapshotCursor >= (this.options.snapshotEvery ?? SNAPSHOT_EVERY);
@@ -134,7 +146,7 @@ export class SessionController {
 				const doc = await tx.doc(SnapshotDoc, this.root.id);
 				doc.session = asJson(transition.state);
 				doc.cursor = event.id;
-				doc.lastEntry = entry.id as unknown as number;
+				doc.lastEntry = entry.id;
 			}, context);
 			this.current = transition.state;
 
@@ -160,7 +172,7 @@ export class SessionController {
 			const doc = await tx.doc(SnapshotDoc, this.root.id);
 			doc.session = asJson(state);
 			doc.cursor = state.cursor;
-			doc.lastEntry = (last.items[0]?.id as unknown as number | undefined) ?? null;
+			doc.lastEntry = last.items[0]?.id ?? null;
 		}, context);
 		this.snapshotCursor = state.cursor;
 	}

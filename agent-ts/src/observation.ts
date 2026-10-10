@@ -2,7 +2,7 @@ import type { Clock } from "./clock.ts";
 import type { Observation, ObservationMeta, VisualAnchor, VisualSignal } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
 import type { BootId, ObservationId } from "./ids.ts";
-import { instant, text } from "./ids.ts";
+import { instant, observationId, text } from "./ids.ts";
 import type { BridgeFrame, BridgeFrameRef, GamePortV2 } from "./port.ts";
 import { initialScreen, type ScreenState } from "./screen.ts";
 
@@ -170,7 +170,7 @@ export class FrameHub implements ObservationHub {
 		const screen = frame.screen ?? initialScreen();
 
 		const meta: ObservationMeta = {
-			id: `${this.idPrefix}-${this.count}` as ObservationId,
+			id: observationId(`${this.idPrefix}-${this.count}`),
 			bridgeBoot: frame.ref.boot,
 			frameSeq: frame.ref.seq,
 			capturedAtUtc: frame.capturedAtUtc,
@@ -181,7 +181,11 @@ export class FrameHub implements ObservationHub {
 
 		this.refs.set(meta.id, frame.ref);
 
-		if (this.refs.size > REF_MEMORY) this.refs.delete(this.refs.keys().next().value as ObservationId);
+		for (const oldest of this.refs.keys()) {
+			if (this.refs.size <= REF_MEMORY) break;
+			this.refs.delete(oldest);
+		}
+
 		const signals = this.signalsFor(features, screen, now);
 
 		if (signals.length > 0) this.store.pin(image);

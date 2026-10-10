@@ -5,21 +5,27 @@ import { Harness } from "../src/sim/harness.ts";
 import { findEvaluatorLeaks } from "./leaks.ts";
 
 const open: Harness[] = [];
+
 const make = async (options: Parameters<typeof Harness.create>[0] = {}): Promise<Harness> => {
 	const h = await Harness.create(options);
 	open.push(h);
 	await h.start();
+
 	return h;
 };
+
 afterEach(async () => {
 	for (const h of open.splice(0)) await h.finish().catch(() => undefined);
 });
 
 const userTexts = (messages: readonly Message[]): string[] =>
 	messages.flatMap((m) => (m.role === "user" ? [typeof m.content === "string" ? m.content : m.content.map((b) => (b.type === "text" ? b.text : "")).join("\n")] : []));
+
 const toolResults = (messages: readonly Message[], name: string): string[] =>
 	messages.flatMap((m) => (m.role === "toolResult" && m.toolName === name ? [m.content.map((b) => (b.type === "text" ? b.text : "")).join("")] : []));
+
 const pictures = (messages: readonly Message[]): number => messages.filter((m) => m.role === "user" && typeof m.content !== "string" && m.content.some((b) => b.type === "image")).length;
+
 const lastRequest = (h: Harness): readonly Message[] => h.agent.requests.at(-1) ?? [];
 
 describe("async tools", () => {
@@ -121,6 +127,7 @@ describe("blocking tools and the owner", () => {
 		expect(h.runtime.state.inbox.map((m) => String(m.text))).toContain("KEEP the red door closed, please");
 		const reminders = userTexts(lastRequest(h)).filter((e) => e.startsWith("A reminder"));
 		expect(reminders.length).toBeGreaterThanOrEqual(2);
+
 		for (const r of reminders) expect(r).toContain("KEEP the red door closed, please");
 	});
 

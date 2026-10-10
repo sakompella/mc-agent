@@ -7,6 +7,8 @@ import { sha256Hex } from "./digest.ts";
 /** A frame the store dropped, as its bound requires. */
 export class FrameGone extends TaggedError("FrameGone")<{ sha256: string; message: string }> {}
 
+export type FrameStats = { frames: number; pinned: number; bytes: number };
+
 export type FrameStoreLimits = {
 	/** Frames kept for evidence without being used by a call: the observer's recent past. */
 	ring: number;
@@ -78,7 +80,7 @@ export class FrameStore {
 		this.trim();
 	}
 
-	get stats(): { frames: number; pinned: number; bytes: number } {
+	get stats(): FrameStats {
 		return { frames: this.sizes.size, pinned: this.pins.size, bytes: this.bytes };
 	}
 

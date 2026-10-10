@@ -77,7 +77,13 @@ export const stampOf = (line: JournalLine): string => `b${line.boot} ${Math.floo
 /** The lines that best match the query, in time order. A line needs at least one of its words. */
 export function searchJournal(lines: readonly JournalLine[], query: string, limit: number): string[] {
 	const wanted = new Set(words(query));
-	const scored = lines.map((line, index) => ({ line, index, score: words(line.text).filter((w) => wanted.has(w)).length })).filter((s) => s.score > 0);
+
+	const scored = lines.flatMap((line, index) => {
+		const score = words(line.text).filter((w) => wanted.has(w)).length;
+
+		return score > 0 ? [{ line, index, score }] : [];
+	});
+
 	const best = scored.sort((a, b) => b.score - a.score || b.index - a.index).slice(0, limit);
 
 	return best.sort((a, b) => a.index - b.index).map((s) => `${stampOf(s.line)} ${s.line.text}`);

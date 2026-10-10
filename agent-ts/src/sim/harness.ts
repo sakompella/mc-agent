@@ -5,8 +5,7 @@ import { VirtualClock } from "../clock.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "../compaction.ts";
 import type { OperatorCommand } from "../domain.ts";
 import { FrameStore, type FrameStoreLimits } from "../frames.ts";
-import type { BootId, MessageId, SessionId } from "../ids.ts";
-import { text } from "../ids.ts";
+import { bootId, type MessageId, messageId, sessionId, text } from "../ids.ts";
 import type { FrameAnalyzer } from "../observation.ts";
 import { ScriptedGui, ScriptedMovement, type GuiScript, type MovementScript } from "../policy/scripted.ts";
 import type { ReduceConfig } from "../reduce.ts";
@@ -28,8 +27,10 @@ export const simAnalyzer: FrameAnalyzer = {
 };
 
 export type HarnessOptions = {
-	/** A pi-durable storage, a sqlite file path, or nothing for memory. */
-	storage?: Storage | string;
+	/** A pi-durable storage. */
+	storage?: Storage;
+	/** A sqlite file. With neither this nor `storage` the run is in memory. */
+	file?: string;
 	world?: readonly WorldEvent[];
 	worldOptions?: WorldOptions;
 	agentLatencyMs?: (call: number) => number;
@@ -47,7 +48,7 @@ export type HarnessOptions = {
 	canaries?: readonly string[];
 };
 
-export const SESSION_ID = "session-1" as SessionId;
+export const SESSION_ID = sessionId("session-1");
 
 const MODEL = { provider: "faux-agent", modelId: "faux-sonnet" } as const;
 
@@ -55,7 +56,7 @@ const MODEL = { provider: "faux-agent", modelId: "faux-sonnet" } as const;
 export class Harness {
 	readonly said: string[] = [];
 	readonly claims: string[] = [];
-	readonly errors: unknown[] = [];
+	readonly errors: string[] = [];
 	runtime!: AgentRuntime;
 	movement!: ScriptedMovement;
 	gui!: ScriptedGui;
@@ -74,7 +75,7 @@ export class Harness {
 		private readonly options: HarnessOptions,
 	) {
 		this.faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, reasoning: false, input: ["text", "image"], contextWindow: options.compaction?.contextWindow ?? DEFAULT_COMPACTION.contextWindow }] });
-		this.agent = scriptedAgent({ clock, ...(options.agentLatencyMs === undefined ? {} : { latencyMs: options.agentLatencyMs }), ...(options.inventoryEvery === undefined ? {} : { inventoryEvery: options.inventoryEvery }), ...(options.leaveUnhandled === undefined ? {} : { leaveUnhandled: options.leaveUnhandled }) });
+		this.agent = scriptedAgent({ clock, latencyMs: options.agentLatencyMs, inventoryEvery: options.inventoryEvery, leaveUnhandled: options.leaveUnhandled });
 		this.agent.install(this.faux);
 	}
 
@@ -90,8 +91,7 @@ export class Harness {
 
 	private async open(): Promise<void> {
 		const { options, clock } = this;
-		const given = options.storage;
-		this.storage = given === undefined ? new MemoryStorage() : typeof given === "string" ? await openNodeSqliteStorage(given) : given;
+		this.storage = options.storage ?? (options.file === undefined ? new MemoryStorage() : await openNodeSqliteStorage(options.file));
 		const models = createModels();
 		models.setProvider(this.faux.provider);
 		const readFrame = (image: Parameters<FrameStore["read"]>[0]) => this.store.read(image).unwrapOr(new Uint8Array());
@@ -110,13 +110,13 @@ export class Harness {
 			store: this.store,
 			session: SESSION_ID,
 			profile: { name: text("lamo", 60), about: text("A curious character who likes building and helping the owner.", 120) },
-			processBoot: `proc-${this.launches}` as BootId,
+			processBoot: bootId(`proc-${this.launches}`),
 			reduce: { ...DEFAULT_REDUCE, ...options.reduce },
 			compaction: { ...DEFAULT_COMPACTION, ...options.compaction },
-			...(options.canaries === undefined ? {} : { canaries: options.canaries }),
+			canaries: options.canaries,
 			onSay: (reply) => this.said.push(reply.text),
 			onClaim: (claim) => this.claims.push(claim),
-			onError: (error) => this.errors.push(error),
+			onError: (what) => this.errors.push(what),
 		});
 	}
 
@@ -140,7 +140,7 @@ export class Harness {
 	/** The owner writes to the agent. */
 	async owner(textValue: string, kind: "message" | "remember-request" = "message"): Promise<MessageId> {
 		this.messages += 1;
-		const id = `msg-${this.messages}` as MessageId;
+		const id = messageId(`msg-${this.messages}`);
 		const command: OperatorCommand = { kind, id, text: text(textValue, 500) };
 		await this.drive(this.runtime.send(command));
 

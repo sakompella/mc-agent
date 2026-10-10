@@ -10,8 +10,11 @@ import type { Message } from "@earendil-works/pi-ai";
 import { findEvaluatorLeaks } from "./leaks.ts";
 
 const MIN = 60_000;
+
 const SMALL = { contextWindow: 16_000, softFraction: 0.5, reserveTokens: 1500, keepRecentTokens: 1200, backgroundTokens: 0, minIntervalMs: 2 * MIN, keepImages: 3 };
+
 const CANARIES = ["forest", "4242001", "world-digest-canary", "123.5", "-77.25"];
+
 const KEEP = "KEEP the chest labelled WOOD and tell me when it is full";
 
 const pictures = (messages: readonly Message[]): number => messages.filter((m) => m.role === "user" && typeof m.content !== "string" && m.content.some((b) => b.type === "image")).length;
@@ -26,8 +29,9 @@ describe("a synthetic hour", () => {
 		async () => {
 			const dir = mkdtempSync(join(tmpdir(), "agent-hour-"));
 			const file = join(dir, "agent.sqlite");
+
 			const h = await Harness.create({
-				storage: file,
+				file,
 				world: [
 					{ at: 20 * MIN, kind: "owner-appears" },
 					{ at: 25 * MIN, kind: "owner-leaves" },
@@ -41,6 +45,7 @@ describe("a synthetic hour", () => {
 				frameLimits: { ring: 200, pinned: 400, maxBytes: 4 * 1024 * 1024 },
 				canaries: CANARIES,
 			});
+
 			await h.start();
 
 			await until(h, 5 * MIN);
@@ -68,10 +73,12 @@ describe("a synthetic hour", () => {
 			expect(h.world.deaths).toHaveLength(2);
 			const afterLastDeath = h.claims.length;
 			expect(afterLastDeath).toBeGreaterThan(10);
+
 			for (const death of deaths) {
 				expect(journal.some((e) => e.id > death.id && e.kind === "say" && e.claim)).toBe(true);
 				expect(journal.some((e) => e.id > death.id && e.kind === "instruction" && e.instruction !== null)).toBe(true);
 			}
+
 			expect(state.mode).toBe("playing");
 			expect(h.said.some((s) => s.includes("On my way"))).toBe(true);
 			expect(h.world.wood).toBeGreaterThan(2);
@@ -109,8 +116,10 @@ describe("a synthetic hour", () => {
 			const rebuilt = replay(initialSession(SESSION_ID, { name: text("lamo", 60), about: text("A curious character who likes building and helping the owner.", 120) }), journal);
 			expect(JSON.stringify(rebuilt)).toBe(JSON.stringify(state));
 			let inGui = false;
+
 			for (const e of journal) {
 				if (e.kind === "visual" && e.signal.kind === "screen") inGui = e.signal.value !== "game";
+
 				if (inGui && e.kind === "decision-started") expect(e.basis.path).toBe("gui");
 			}
 

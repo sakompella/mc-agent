@@ -78,6 +78,7 @@ export async function guarded(
 }
 
 /** The ids of an answer set, in the order the question lists them. */
+// SAFETY: a choice question carries its criteria as text by id.
 export const choiceIds = (question: { type: string; criteria: unknown }): string[] => (question.type === "bool" ? ["yes", "no"] : Object.keys(question.criteria as Record<string, string>));
 
 /** The top id of a share table. A tie goes to the earlier id, so the answer does not depend on map order. */

@@ -17,33 +17,43 @@ import { type ControlPacket, MOVEMENT_CHOICE_IDS, MOVEMENT_CHOICES } from "../sr
 import { HttpError, scrub } from "../src/policy/wire.ts";
 
 const SCREENS = ["game", "inventory"] as const;
+
 const SECRET = "sk-test-SECRET-0123456789";
+
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+
 const readFrame = () => PNG;
+
 const NEVER = new AbortController().signal;
 
 const tmp = mkdtempSync(join(tmpdir(), "adapters-"));
+
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 // Fakes
 
 type SentRequest = { url: string; headers: Record<string, string>; body: any };
+
 const json = (body: unknown, init: ResponseInit = {}) => new Response(JSON.stringify(body), { status: 200, ...init, headers: { "content-type": "application/json", ...init.headers } });
 
 /** A fetch that answers from a script, in order, and keeps what it was sent. */
 function scriptedFetch(script: (Response | ((request: SentRequest) => Response))[]) {
 	const sent: SentRequest[] = [];
+
 	const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
 		const request = { url: String(url), headers: Object.fromEntries(new Headers(init?.headers).entries()), body: JSON.parse(String(init?.body ?? "{}")) };
 		sent.push(request);
 		const next = script[Math.min(sent.length - 1, script.length - 1)]!;
+
 		return typeof next === "function" ? next(request) : next.clone();
 	}) as typeof globalThis.fetch;
+
 	return { fetch, sent };
 }
 
 const virtualSleep = () => {
 	const slept: number[] = [];
+
 	return { slept, sleep: async (ms: number) => void slept.push(ms) };
 };
 
@@ -100,11 +110,13 @@ describe("haiku mock request", () => {
 
 describe("haiku mock service", () => {
 	const answer = (action: string, hazard = "no", screen = "play") => haikuAnswer({ action, hazard, screen });
+
 	const classifyWith = async (options: Parameters<typeof haikuMockProvider>[0], script: Parameters<typeof scriptedFetch>[0]) => {
 		const { fetch, sent } = scriptedFetch(script);
 		const models = createModels();
 		models.setProvider(haikuMockProvider({ apiKey: () => SECRET, fetch, ...options }));
 		const result = await models.classify(haikuMockModel("http://endpoint.test"), FAST_CONTEXT());
+
 		return { result, sent };
 	};
 
@@ -167,6 +179,7 @@ describe("haiku mock service", () => {
 					const shares = Object.values(action.probabilities);
 					const top = Math.max(...shares);
 					const yes = votes.filter((v) => v.hazard === "yes").length / votes.length;
+
 					return Math.abs(shares.reduce((a, b) => a + b, 0) - 1) < 1e-9 && action.probabilities[action.choice] === top && action.confidence === top && (result.answers.hazard as { probability: number }).probability === yes;
 				},
 			),
@@ -201,6 +214,7 @@ describe("decider service", () => {
 		const models = createModels();
 		models.setProvider(deciderProvider({ apiKey: () => SECRET, fetch, sleep: clock.sleep }));
 		const result = await models.classify(deciderModel(), FAST_CONTEXT());
+
 		return { result, sent, clock };
 	};
 
@@ -250,12 +264,14 @@ describe("decider service", () => {
 
 	test("it retries once on 429, 502, 503 or 504 after Retry-After, and no more", async () => {
 		const ok = json({ answers: good, usage });
+
 		for (const status of [429, 502, 503, 504]) {
 			const { result, sent, clock } = await classifyWith([new Response("busy", { status, headers: { "retry-after": "2" } }), ok]);
 			expect(result.stopReason).toBe("stop");
 			expect(sent).toHaveLength(2);
 			expect(clock.slept).toEqual([2000]);
 		}
+
 		const twice = await classifyWith([new Response("busy", { status: 429, headers: { "retry-after": "1" } }), new Response("busy", { status: 503 })]);
 		expect(twice.sent).toHaveLength(2);
 		expect(twice.result.stopReason).toBe("error");
@@ -330,12 +346,15 @@ const answers = (action: string, hazard: number, extra: Partial<ClassifierResult
 
 const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => ClassifierResult), options: { hazardThreshold?: number; askMainHazard?: number } = {}) => {
 	const seen: ClassifierContext[] = [];
+
 	const models = {
 		classify: async (_model: unknown, context: ClassifierContext) => {
 			seen.push(context);
+
 			return typeof result === "function" ? result(context) : result;
 		},
 	};
+
 	return { policy: classifierPolicy({ models, model: haikuMockModel(), readFrame, ...options }), seen };
 };
 
@@ -386,10 +405,13 @@ describe("the movement controller on a classifier", () => {
 
 	test("a failed classify becomes a DecisionError with the cause named", async () => {
 		const failing = (errorMessage: string, stopReason: ClassifierResult["stopReason"] = "error") => policyOver({ ...answers("stop", 0), stopReason, errorMessage, answers: {} }).policy.propose(controlPacket(), NEVER);
+
 		const why = async (message: string, stop?: ClassifierResult["stopReason"]) => {
 			const outcome = await failing(message, stop);
+
 			return outcome.isErr() ? outcome.error.why : "ok";
 		};
+
 		expect(await why("Decider error HTTP 400: bad request")).toBe("refused");
 		expect(await why("request timed out")).toBe("timeout");
 		expect(await why("answers malformed")).toBe("parse");
@@ -410,11 +432,14 @@ describe("the movement controller on a classifier", () => {
 		await fc.assert(
 			fc.asyncProperty(choices, fc.double({ min: 0, max: 1, noNaN: true }), fc.constantFrom("game", "inventory", "container"), async (choice, hazard, screen) => {
 				const outcome = await policyOver(answers(choice, hazard)).policy.propose(controlPacket({ screen }), NEVER);
+
 				if (outcome.isErr()) return false;
 				const result = outcome.value;
+
 				if (result.kind === "hand-back") return true;
 				const intent = result.proposal.intent;
 				const known = Object.values(MOVEMENT_CHOICES).some((c) => JSON.stringify(c) === JSON.stringify(intent));
+
 				return known && !(isForward(intent) && hazard > DEFAULT_HAZARD_THRESHOLD);
 			}),
 		);

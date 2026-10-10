@@ -12,9 +12,14 @@ if (!values.sim) {
 	process.exit(2);
 }
 
-const h = await Harness.create({ ...(values.store === undefined ? {} : { storage: values.store }), world: [{ at: 4 * 60_000, kind: "die" }] });
+const h = await Harness.create({ file: values.store, world: [{ at: 4 * 60_000, kind: "die" }] });
+
 await h.start();
+
 await h.run(Number(values.minutes) * 60_000);
+
 const { state } = h.runtime;
+
 console.log(`simulated ${values.minutes} minutes: ${state.cursor} events, ${state.turns.total} agent turns, ${state.compactions} compactions, ${h.claims.length} claims, wood ${h.world.wood}`);
+
 await h.finish();

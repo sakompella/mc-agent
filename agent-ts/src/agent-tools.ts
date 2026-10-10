@@ -1,7 +1,7 @@
 import { Type } from "@earendil-works/pi-ai";
 import type { Result } from "better-result";
 import type { MotorIntent, Rect01 } from "./domain.ts";
-import { HOTBAR_KEYS, INTERACT_MS, LOOK_OVER_MS } from "./domain.ts";
+import { degrees, HOTBAR_KEYS, INTERACT_MS, LOOK_OVER_MS } from "./domain.ts";
 import { type AgentTool, type AsyncTool, type BlockingTool, ToolRefusal } from "./tools.ts";
 
 /** What the tools need from the running agent. The runtime implements it. */
@@ -59,7 +59,7 @@ const look = (host: ToolHost): AsyncTool<ReturnType<typeof lookSchema>> => ({
 	name: "look",
 	description: "Turn the camera by a bounded angle. Positive yaw turns right, negative left. Replies at once; the result comes later as an event.",
 	parameters: lookSchema(),
-	start: (args) => host.direct({ kind: "look", yaw: args.yaw_degrees as never, pitch: (args.pitch_degrees ?? 0) as never, overMs: args.over_ms ?? 0 }, "look"),
+	start: (args) => host.direct({ kind: "look", yaw: degrees(args.yaw_degrees), pitch: degrees(args.pitch_degrees ?? 0), overMs: args.over_ms ?? 0 }, "look"),
 });
 
 const pressSchema = () => Type.Object({ key: Type.Union([Type.Literal("inventory"), Type.Literal("close_screen"), Type.Literal("respawn"), ...HOTBAR_KEYS.map((k) => Type.Literal(k))]) });
@@ -120,6 +120,7 @@ const say: (host: ToolHost) => BlockingTool<ReturnType<typeof saySchema>> = (hos
 });
 
 /** Every tool, bound to a host. */
+// SAFETY: each tool is an AgentTool over its own parameters; the array erases that parameter type, and only register() reads it back.
 export const agentTools = (host: ToolHost): AgentTool[] => [move(host), stop(host), interact(host), look(host), press(host), gui(host), notes(host), recall(host), say(host)] as AgentTool[];
 
 export { ToolRefusal };

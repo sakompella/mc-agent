@@ -64,7 +64,7 @@ export function limitImages(messages: readonly Message[], keep: number): Message
 	for (let i = messages.length - 1; i >= 0 && seen < keep; i--) {
 		const message = messages[i];
 
-		if (message === undefined || message.role !== "user" || typeof message.content === "string") continue;
+		if (message === undefined || message.role !== "user" || !Array.isArray(message.content)) continue;
 
 		if (message.content.some((block) => block.type === "image")) {
 			kept.add(message);
@@ -73,7 +73,7 @@ export function limitImages(messages: readonly Message[], keep: number): Message
 	}
 
 	return messages.map((message) => {
-		if (message.role !== "user" || typeof message.content === "string" || kept.has(message)) return message;
+		if (message.role !== "user" || !Array.isArray(message.content) || kept.has(message)) return message;
 
 		if (!message.content.some((block) => block.type === "image")) return message;
 

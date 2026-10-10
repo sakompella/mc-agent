@@ -6,20 +6,25 @@ import { Harness } from "../../src/sim/harness.ts";
  * `second` opens the same file with a fresh bridge, as after a crash, and plays on for a while.
  */
 const [mode, store, progress] = process.argv.slice(2) as [string, string, string];
+
 const say = (line: string) => appendFileSync(progress, `${line}\n`);
 
-const h = await Harness.create({ storage: store, leaveUnhandled: "KEEP", compaction: { contextWindow: 16_000, softFraction: 0.5, reserveTokens: 1500, keepRecentTokens: 1200, backgroundTokens: 0, minIntervalMs: 60_000, keepImages: 3 } });
+const h = await Harness.create({ file: store, leaveUnhandled: "KEEP", compaction: { contextWindow: 16_000, softFraction: 0.5, reserveTokens: 1500, keepRecentTokens: 1200, backgroundTokens: 0, minIntervalMs: 60_000, keepImages: 3 } });
+
 await h.start();
 
 if (mode === "first") {
 	await h.run(5000);
 	await h.owner("KEEP the chest labelled WOOD, and tell me when it is full");
 	await h.run(4000);
+
 	for (let i = 0; i < 400; i++) {
 		const action = h.runtime.state.control.action;
+
 		if (action !== null && action.kind !== "terminal" && h.runtime.state.notes.text !== null) break;
 		await h.run(50, 50);
 	}
+
 	say(`READY ${h.runtime.state.cursor}`);
 	setInterval(() => undefined, 1000);
 } else {

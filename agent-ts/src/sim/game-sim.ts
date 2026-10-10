@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import type { Clock } from "../clock.ts";
-import type { BootId, BridgeInstant, CommandId, ControlSessionId, SessionId } from "../ids.ts";
+import { type BootId, type BridgeInstant, bootId, bridgeInstant, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "../ids.ts";
 import type { AdmissionReceipt, BridgeCapabilities, BridgeFrame, BridgeInput, BridgeKey, CommandStatus, ControlSession, GamePortV2, InputStatus, PortResult, StopReceipt, SubmitCommand, SubmitRefusal } from "../port.ts";
 import { PortError } from "../port.ts";
 import type { MotorCapability } from "../domain.ts";
@@ -22,6 +22,9 @@ export type SimOptions = {
 	/** Serve this picture in every frame instead of the stand-in. The smoke run uses a real screenshot. */
 	framePng?: Uint8Array;
 };
+
+/** Faults a test can set on the bridge. */
+export type Faults = { dropSubmits: number; loseResponses: number; stallFramesUntil: number; stallMode: "none" | "503" | "frozen"; extraTransportMs: number };
 
 type Pending = { commandId: CommandId; generation: number; sequence: number; input: BridgeInput; deadline: number; admittedAt: number };
 
@@ -69,7 +72,7 @@ export class GameSim implements GamePortV2 {
 	private readonly caps: readonly MotorCapability[];
 	private readonly epoch: number;
 	/** Faults a test can set. */
-	readonly faults = { dropSubmits: 0, loseResponses: 0, stallFramesUntil: 0, stallMode: "none" as "none" | "503" | "frozen", extraTransportMs: 0 };
+	readonly faults: Faults = { dropSubmits: 0, loseResponses: 0, stallFramesUntil: 0, stallMode: "none", extraTransportMs: 0 };
 
 	constructor(private readonly options: SimOptions) {
 		this.offset = options.bridgeOffsetMs ?? 7_000_000;
@@ -81,7 +84,7 @@ export class GameSim implements GamePortV2 {
 		this.boot = this.bootId();
 	}
 
-	private bootId = (): BootId => `bridge-boot-${this.salt}-${this.bootNo}` as BootId;
+	private bootId = (): BootId => bootId(`bridge-boot-${this.salt}-${this.bootNo}`);
 	private nowBridge = (): number => this.options.clock.now() + this.offset;
 	private latency = (): Promise<void> => this.options.clock.sleep(this.transport + this.faults.extraTransportMs);
 
@@ -125,13 +128,13 @@ export class GameSim implements GamePortV2 {
 		const status = this.statuses.get(p.commandId)!;
 
 		if (p.deadline <= now) {
-			this.statuses.set(p.commandId, { ...status, state: "expired", endedAt: now as BridgeInstant });
+			this.statuses.set(p.commandId, { ...status, state: "expired", endedAt: bridgeInstant(now) });
 
 			return;
 		}
 
 		if (p.generation !== this.generation) {
-			this.statuses.set(p.commandId, { ...status, state: "revoked", endedAt: now as BridgeInstant });
+			this.statuses.set(p.commandId, { ...status, state: "revoked", endedAt: bridgeInstant(now) });
 
 			return;
 		}
@@ -139,7 +142,7 @@ export class GameSim implements GamePortV2 {
 		const { world, clock } = this.options;
 		this.lastInputAt = now;
 		this.applied.push({ commandId: p.commandId, boot: this.boot, generation: p.generation, acceptedGenerationAtApply: this.generation, sequence: p.sequence, kind: p.input.kind, deadline: p.deadline, appliedAt: now, appliedClock: clock.now() });
-		this.statuses.set(p.commandId, { ...status, state: "applied", appliedAt: now as BridgeInstant });
+		this.statuses.set(p.commandId, { ...status, state: "applied", appliedAt: bridgeInstant(now) });
 		const { input } = p;
 
 		switch (input.kind) {
@@ -186,7 +189,7 @@ export class GameSim implements GamePortV2 {
 
 	async time(): PortResult<BridgeInstant> {
 		await this.latency();
-		const answer = this.nowBridge() as BridgeInstant;
+		const answer = bridgeInstant(this.nowBridge());
 		await this.latency();
 
 		return Result.ok(answer);
@@ -207,7 +210,7 @@ export class GameSim implements GamePortV2 {
 		await this.latency();
 		this.generation += 1;
 		this.sessionNo += 1;
-		this.session = `control-${this.bootNo}-${this.sessionNo}` as ControlSessionId;
+		this.session = controlSessionId(`control-${this.bootNo}-${this.sessionNo}`);
 		this.lastSequence = 0;
 		this.dropPending("revoked");
 		this.releaseNeeded = true;
@@ -216,7 +219,7 @@ export class GameSim implements GamePortV2 {
 	}
 
 	private dropPending(state: "revoked"): void {
-		for (const p of this.pending.splice(0)) this.statuses.set(p.commandId, { ...this.statuses.get(p.commandId)!, state, endedAt: this.nowBridge() as BridgeInstant });
+		for (const p of this.pending.splice(0)) this.statuses.set(p.commandId, { ...this.statuses.get(p.commandId)!, state, endedAt: bridgeInstant(this.nowBridge()) });
 	}
 
 	async submit(args: SubmitCommand): PortResult<AdmissionReceipt> {
@@ -250,7 +253,7 @@ export class GameSim implements GamePortV2 {
 		const refuse = (reason: SubmitRefusal): AdmissionReceipt => {
 			const receipt: AdmissionReceipt = { commandId: args.commandId, boot: this.boot, duplicate: false, result: "rejected", reason };
 			this.receipts.set(args.commandId, receipt);
-			this.statuses.set(args.commandId, { commandId: args.commandId, state: reason === "expired" ? "expired" : "rejected", endedAt: now as BridgeInstant });
+			this.statuses.set(args.commandId, { commandId: args.commandId, state: reason === "expired" ? "expired" : "rejected", endedAt: bridgeInstant(now) });
 
 			return receipt;
 		};
@@ -266,14 +269,16 @@ export class GameSim implements GamePortV2 {
 		if (this.pending.length >= this.queueMax) return refuse("queue-full");
 		this.lastSequence = args.sequence;
 		this.pending.push({ commandId: args.commandId, generation: args.generation, sequence: args.sequence, input: args.input, deadline: args.deadline, admittedAt: now });
-		const receipt: AdmissionReceipt = { commandId: args.commandId, boot: this.boot, duplicate: false, result: "admitted", admittedAt: now as BridgeInstant };
+		const receipt: AdmissionReceipt = { commandId: args.commandId, boot: this.boot, duplicate: false, result: "admitted", admittedAt: bridgeInstant(now) };
 		this.receipts.set(args.commandId, receipt);
 		this.statuses.set(args.commandId, { commandId: args.commandId, state: "queued" });
 
 		if (this.receipts.size > 512) {
-			const oldest = this.receipts.keys().next().value as CommandId;
-			this.receipts.delete(oldest);
-			this.statuses.delete(oldest);
+			for (const oldest of this.receipts.keys()) {
+				if (this.receipts.size <= 512) break;
+				this.receipts.delete(oldest);
+				this.statuses.delete(oldest);
+			}
 		}
 
 		return receipt;
@@ -292,13 +297,13 @@ export class GameSim implements GamePortV2 {
 
 		await this.latency();
 
-		return Result.ok({ generation: this.generation, installedAt: now as BridgeInstant });
+		return Result.ok({ generation: this.generation, installedAt: bridgeInstant(now) });
 	}
 
 	async status(_session: ControlSessionId): PortResult<InputStatus> {
 		await this.latency();
 
-		return Result.ok({ boot: this.boot, generation: this.generation, commands: [...this.statuses.values()].slice(-64), held: this.held?.keys ?? [], releasedAt: this.releasedAt as BridgeInstant | null });
+		return Result.ok({ boot: this.boot, generation: this.generation, commands: [...this.statuses.values()].slice(-64), held: this.held?.keys ?? [], releasedAt: this.releasedAt === null ? null : bridgeInstant(this.releasedAt) });
 	}
 
 	/** The bridge restarts: a new boot id, nothing held, no memory of commands. The world goes on. */

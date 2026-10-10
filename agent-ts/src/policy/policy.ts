@@ -1,5 +1,5 @@
 import { type Result, TaggedError } from "better-result";
-import type { ActionProposal, DecisionFailure, ImageRef, MotorIntent } from "../domain.ts";
+import { type ActionProposal, type DecisionFailure, degrees, type ImageRef, type MotorIntent } from "../domain.ts";
 import type { BoundedText, ObservationId } from "../ids.ts";
 import { text } from "../ids.ts";
 
@@ -70,13 +70,14 @@ export const MOVEMENT_CHOICES = {
 	"back-short": { kind: "move", direction: "back", gait: "walk", jump: false, duration: 250 },
 	"strafe-left-short": { kind: "move", direction: "left", gait: "walk", jump: false, duration: 250 },
 	"strafe-right-short": { kind: "move", direction: "right", gait: "walk", jump: false, duration: 250 },
-	"look-left-small": { kind: "look", yaw: -15 as never, pitch: 0 as never, overMs: 0 },
-	"look-right-small": { kind: "look", yaw: 15 as never, pitch: 0 as never, overMs: 0 },
+	"look-left-small": { kind: "look", yaw: degrees(-15), pitch: degrees(0), overMs: 0 },
+	"look-right-small": { kind: "look", yaw: degrees(15), pitch: degrees(0), overMs: 0 },
 	stop: { kind: "stop" },
 } as const satisfies Record<string, MotorIntent>;
 
 export type MovementChoice = keyof typeof MOVEMENT_CHOICES | "not-movement" | "ask-main";
 
+// SAFETY: Object.keys of a const object lists exactly its keys.
 export const MOVEMENT_CHOICE_IDS = [...(Object.keys(MOVEMENT_CHOICES) as (keyof typeof MOVEMENT_CHOICES)[]), "not-movement", "ask-main"] as const satisfies readonly MovementChoice[];
 
 /** What each choice means, in the words every backend is asked with. Fixed across scenes. */

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { controlContext } from "./policy/classifier.ts";
-import { apiKeyFromModelsFile, endpointProvider, HAIKU_5_5, SONNET_LOW } from "./endpoint.ts";
+import { apiKeyFromModelsFile, endpointProvider, SONNET_LOW } from "./endpoint.ts";
 import { systemClock } from "./clock.ts";
 import { deciderModel, deciderProvider, deciderRequest } from "./policy/decider.ts";
 import { guiRequest, sonnetGui } from "./policy/gui-sonnet.ts";
@@ -17,23 +17,30 @@ import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
 import { ScriptedGui, ScriptedMovement } from "./policy/scripted.ts";
 import { hourGuiScript, hourMovementScript } from "./sim/hour-script.ts";
-import type { BootId, SessionId } from "./ids.ts";
-import { text } from "./ids.ts";
+import { bootId, messageId, observationId, sessionId, text } from "./ids.ts";
 
 /**
  * One real call per service, to prove the wire formats, recorded in a run directory. Nothing more: the Decider costs
  * under $0.001, Sonnet is a few calls. The frame is a saved screenshot. No game runs. Usage: `bun run src/smoke.ts [haiku|decider|gui|main|all]`.
  */
 const FRAME = new Uint8Array(readFileSync(join(import.meta.dir, "..", "test", "fixtures", "frame.png")));
+
 const which = process.argv[2] ?? "all";
+
 const recorder = new RunRecorder(runDirectory(REPO_ROOT, "agent-smoke"), "agent-smoke");
+
 const frameSha = recorder.saveFrame(FRAME);
+
 const image = { sha256: frameSha, bytes: FRAME.length };
+
 const readFrame = () => FRAME;
+
 const rows: { service: string; ok: boolean; ms: number; input: number; output: number; cost: string; note: string }[] = [];
+
 const never = new AbortController().signal;
 
 const packet: ControlPacket = { image, ageMs: 80, instruction: "walk to the gold block ahead", input: { running: null, remainingMs: null }, outcomes: [], screen: "game" };
+
 const redacted = (body: object) => JSON.parse(JSON.stringify(body, (_key, value) => (typeof value === "string" && value.length > 400 ? `[${value.length} characters]` : value))) as object;
 
 async function haiku(samples: number): Promise<void> {
@@ -62,7 +69,7 @@ async function decider(): Promise<void> {
 }
 
 async function gui(): Promise<void> {
-	const guiPacket: GuiPacket = { observation: "o1" as never, image, ageMs: 80, screenText: 'Screen: inventory "Inventory".\nHealth 20, hunger 20, armor 0, XP level 0.', instruction: "close the inventory", recent: [] };
+	const guiPacket: GuiPacket = { observation: observationId("o1"), image, ageMs: 80, screenText: 'Screen: inventory "Inventory".\nHealth 20, hunger 20, armor 0, XP level 0.', instruction: "close the inventory", recent: [] };
 	const started = performance.now();
 	const answer = await sonnetGui({ readFrame }).propose(guiPacket, never);
 	const ms = Math.round(performance.now() - started);
@@ -74,6 +81,7 @@ async function gui(): Promise<void> {
 /** The main conversation on Sonnet 5.5 through the endpoint, as pi-durable runs it: tools, events, the picture. The bridge is the simulator serving a real screenshot. */
 async function main(maxTurns: number): Promise<void> {
 	const key = apiKeyFromModelsFile();
+
 	if (key.isErr()) throw new Error(key.error.message);
 	const models = createModels();
 	models.setProvider(endpointProvider(key.value));
@@ -82,6 +90,7 @@ async function main(maxTurns: number): Promise<void> {
 	const store = new FrameStore();
 	const read = (i: Parameters<FrameStore["read"]>[0]) => store.read(i).unwrapOr(new Uint8Array());
 	const errors: string[] = [];
+
 	const runtime = await AgentRuntime.open({
 		port: sim,
 		clock: systemClock,
@@ -92,16 +101,19 @@ async function main(maxTurns: number): Promise<void> {
 		gui: new ScriptedGui(hourGuiScript, { clock: systemClock }),
 		analyzer: { features: () => ({ scene: 1, signature: 1, tracking: false }) },
 		store,
-		session: "smoke" as SessionId,
+		session: sessionId("smoke"),
 		profile: { name: text("lamo", 60), about: text("A curious character.", 100) },
-		processBoot: "smoke-1" as BootId,
+		processBoot: bootId("smoke-1"),
 		onError: (error) => errors.push(String(error)),
 	});
+
 	void sim.start();
 	const started = performance.now();
 	const result = await runtime.start();
+
 	if (result.isErr()) throw new Error(result.error.message);
-	await runtime.send({ kind: "message", id: "msg-1" as never, text: text("Hello lamo. Please look around and tell me what you see.", 200) });
+	await runtime.send({ kind: "message", id: messageId("msg-1"), text: text("Hello lamo. Please look around and tell me what you see.", 200) });
+
 	while (runtime.state.turns.total < maxTurns && performance.now() - started < 90_000) await Bun.sleep(250);
 	const ms = Math.round(performance.now() - started);
 	const journal = await runtime.controller.journal();
@@ -113,13 +125,20 @@ async function main(maxTurns: number): Promise<void> {
 }
 
 const steps: Record<string, () => Promise<void>> = { haiku: async () => (await haiku(1), await haiku(3)), decider, gui, main: () => main(3) };
+
 for (const name of which === "all" ? Object.keys(steps) : [which]) {
 	const step = steps[name];
+
 	if (step === undefined) throw new Error(`unknown step ${name}`);
 	await step().catch((error: unknown) => rows.push({ service: name, ok: false, ms: 0, input: 0, output: 0, cost: "-", note: String(error instanceof Error ? error.message : error) }));
 }
+
 recorder.event("smoke_done", { rows });
+
 recorder.end("finished");
+
 console.table(rows);
+
 console.log(`run directory: ${recorder.dir}`);
+
 process.exit(rows.every((r) => r.ok) ? 0 : 1);

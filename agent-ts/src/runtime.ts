@@ -1,6 +1,7 @@
 import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
 import { CompactionTask, createRegistry, defineExtension, type Storage, GenerationTask, hook, type ModelRef, type UserInput } from "@earendil-works/pi-durable";
 import { Result } from "better-result";
+import type { ErrorSink } from "./errors.ts";
 import { AGENT_SYSTEM_PROMPT } from "./agent-prompt.ts";
 import { agentTools, type ToolHost, ToolRefusal } from "./agent-tools.ts";
 import type { Clock } from "./clock.ts";
@@ -11,8 +12,8 @@ import { describeIntent } from "./describe.ts";
 import type { ActionOutcome, AcceptedAction, AgentProfile, AgentSession, EventBody, MotorIntent, Notice, OperatorCommand, Rect01, Transition } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
-import type { BootId, DurationMs, MessageId, SessionId } from "./ids.ts";
-import { instant, parseBlock, parseDuration, parseId, parseText, text, TEXT } from "./ids.ts";
+import type { BootId, MessageId, SessionId } from "./ids.ts";
+import { duration, instant, parseBlock, parseDuration, parseId, parseText, text, TEXT, visualAnchorId } from "./ids.ts";
 import { journalLines, searchJournal } from "./journal.ts";
 import { FrameHub, type FrameAnalyzer, type HubConfig, type HubEvent } from "./observation.ts";
 import type { GamePortV2, InputStatus } from "./port.ts";
@@ -41,9 +42,11 @@ export type RuntimeDeps = {
 	hub?: HubConfig;
 	input?: InputConfig;
 	controllers?: ControllersConfig;
+	/** Values that must never reach a model. A notice that holds one is dropped and reported. The tests plant evaluator values here. */
+	canaries?: readonly string[];
 	onSay?: (reply: { replyTo: string | null; text: string }) => void;
 	onClaim?: (claim: string) => void;
-	onError?: (error: unknown) => void;
+	onError?: ErrorSink;
 };
 
 /**
@@ -70,7 +73,7 @@ const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base6
 const tokensOf = (message: Message): number => {
 	if (message.role === "assistant") return Math.ceil(JSON.stringify(message.content).length / 4);
 
-	return Math.ceil((typeof message.content === "string" ? message.content : JSON.stringify(message.content.map((b) => (b.type === "image" ? "image" : b)))).length / 4);
+	return Math.ceil((Array.isArray(message.content) ? JSON.stringify(message.content.map((b) => (b.type === "image" ? "image" : b))) : message.content).length / 4);
 };
 
 /** The imperative shell: it owns the loops, the network and the clock, and hands every decision to the reducer. */
@@ -98,8 +101,8 @@ export class AgentRuntime implements ToolHost {
 	) {
 		const { port, clock } = deps;
 		this.hub = new FrameHub(port, deps.analyzer, deps.store, clock, deps.processBoot, deps.hub);
-		this.input = new InputController({ port, clock, session: deps.session, emit: (body) => this.dispatch(body), frameRefOf: (id) => this.hub.frameRefOf(id), lastChangeAt: () => this.hub.lastChangeAt, ...(deps.onError === undefined ? {} : { onError: deps.onError }), ...(deps.input === undefined ? {} : { config: deps.input }) });
-		this.controllers = new Controllers({ controller, hub: this.hub, store: deps.store, clock, movement: deps.movement, gui: deps.gui, apply: (t) => this.apply(t), ...(deps.controllers === undefined ? {} : { config: deps.controllers }), ...(deps.onError === undefined ? {} : { onError: deps.onError }) });
+		this.input = new InputController({ port, clock, session: deps.session, emit: async (body) => void (await this.dispatch(body)), frameRefOf: (id) => this.hub.frameRefOf(id), lastChangeAt: () => this.hub.lastChangeAt, onError: deps.onError, config: deps.input });
+		this.controllers = new Controllers({ controller, hub: this.hub, store: deps.store, clock, movement: deps.movement, gui: deps.gui, apply: (t) => this.apply(t), config: deps.controllers, onError: deps.onError });
 	}
 
 	/** Opens the storage, builds the conversation with its tools and hooks, and returns the runtime. Nothing runs until `start`. */
@@ -130,7 +133,7 @@ export class AgentRuntime implements ToolHost {
 					hook(GenerationTask, {
 						beforeRequest: (request) => {
 							const messages = limitImages(request.messages, compaction.keepImages);
-							live().lastPictures = messages.filter((m) => m.role === "user" && typeof m.content !== "string" && m.content.some((b) => b.type === "image")).length;
+							live().lastPictures = messages.filter((m) => m.role === "user" && Array.isArray(m.content) && m.content.some((b) => b.type === "image")).length;
 
 							return { messages };
 						},
@@ -156,7 +159,7 @@ export class AgentRuntime implements ToolHost {
 			fresh: { id: deps.session, profile: deps.profile },
 			agent: { model: deps.model, thinkingLevel: "medium", instructions: AGENT_SYSTEM_PROMPT },
 			config: deps.reduce ?? DEFAULT_REDUCE,
-			...(deps.onError === undefined ? {} : { onReport: deps.onError }),
+			onReport: (error) => deps.onError?.(String(error)),
 		});
 
 		self = new AgentRuntime(deps, controller);
@@ -173,7 +176,7 @@ export class AgentRuntime implements ToolHost {
 	}
 
 	private track<T>(promise: Promise<T>): void {
-		const tracked = promise.catch((error) => this.deps.onError?.(error)).finally(() => this.work.delete(tracked));
+		const tracked = promise.catch((error) => this.deps.onError?.(String(error))).finally(() => this.work.delete(tracked));
 		this.work.add(tracked);
 	}
 
@@ -216,6 +219,14 @@ export class AgentRuntime implements ToolHost {
 
 	/** Puts an event into the conversation as a user message, with the newest picture when it asks for one. Urgent ones interrupt a turn. */
 	private async notify(notice: Notice, requestId: string): Promise<void> {
+		const leaked = (this.deps.canaries ?? []).filter((value) => notice.text.includes(value));
+
+		if (leaked.length > 0) {
+			this.deps.onError?.(`a notice held an evaluator value and was not sent: ${leaked.join(", ")}`);
+
+			return;
+		}
+
 		const frame = notice.frame ? this.hub.latest(10_000) : null;
 		const content: UserInput = [{ type: "text", text: notice.text }];
 
@@ -251,7 +262,7 @@ export class AgentRuntime implements ToolHost {
 		if (taken.isErr()) return Result.err(new ToolRefusal({ message: taken.error.message }));
 		const bridge = this.input.inspect().session;
 		this.controller.harness.resume();
-		await this.dispatch({ kind: "boot", boot: this.deps.processBoot, capabilities: caps.value.capabilities, bridge: bridge === null ? null : { session: bridge as never, boot: taken.value.boot } });
+		await this.dispatch({ kind: "boot", boot: this.deps.processBoot, capabilities: caps.value.capabilities, bridge: bridge === null ? null : { session: bridge, boot: taken.value.boot } });
 
 		if (wasLive !== null && reconciled !== null) await this.dispatch({ kind: "action", action: wasLive.id, state: { kind: "terminal", id: wasLive.id, action: wasLive, outcome: reconciled } });
 		this.hub.subscribe((event) => this.onHub(event));
@@ -284,7 +295,7 @@ export class AgentRuntime implements ToolHost {
 				await this.controllers.tick();
 				this.maybeCompact();
 			} catch (error) {
-				this.deps.onError?.(error);
+				this.deps.onError?.(String(error));
 			}
 
 			await clock.sleep(every);
@@ -322,7 +333,7 @@ export class AgentRuntime implements ToolHost {
 		this.track(this.dispatch({ kind: "turn" }));
 	}
 
-	onCompaction(messages: readonly Message[]): { summary: string } {
+	onCompaction(messages: readonly Message[]) {
 		const now = instant(this.deps.clock.now());
 		const summary = buildSummary(this.state, messages, now);
 		this.lastCompactedAt = now;
@@ -342,8 +353,8 @@ export class AgentRuntime implements ToolHost {
 
 		if (ttl.isErr()) return Result.err(new ToolRefusal({ message: `seconds ${ttl.error.message}.` }));
 		const frame = this.hub.latest(10_000);
-		const anchor = region === null || frame === null ? null : { id: `anchor-${frame.observation.frameSeq}` as never, observation: frame.observation.id, region };
-		const transition = await this.dispatch({ kind: "instruction", instruction: { text: parsed.value, anchor, ttlMs: ttl.value, progressWindowMs: 8000 as DurationMs }, observation: frame?.observation.id ?? null });
+		const anchor = region === null || frame === null ? null : { id: visualAnchorId(`anchor-${frame.observation.frameSeq}`), observation: frame.observation.id, region };
+		const transition = await this.dispatch({ kind: "instruction", instruction: { text: parsed.value, anchor, ttlMs: ttl.value, progressWindowMs: duration(8000) }, observation: frame?.observation.id ?? null });
 		const { control, screen } = transition.state;
 		const waiting = control.owner === "gui" ? ` A ${screen.kind} screen is open, so the GUI controller has the input; movement starts when the game screen is back.` : "";
 

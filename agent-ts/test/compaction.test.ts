@@ -4,18 +4,23 @@ import { SUMMARY_MARK } from "../src/compaction.ts";
 import { Harness } from "../src/sim/harness.ts";
 
 const SMALL = { contextWindow: 12_000, softFraction: 0.5, reserveTokens: 1200, keepRecentTokens: 900, backgroundTokens: 0, minIntervalMs: 15_000, keepImages: 2 };
+
 const open: Harness[] = [];
+
 const make = async (options: Parameters<typeof Harness.create>[0] = {}): Promise<Harness> => {
 	const h = await Harness.create({ compaction: SMALL, leaveUnhandled: "KEEP", ...options });
 	open.push(h);
 	await h.start();
+
 	return h;
 };
+
 afterEach(async () => {
 	for (const h of open.splice(0)) await h.finish().catch(() => undefined);
 });
 
 const summaryOf = (messages: readonly Message[]): string => messages.map((m) => JSON.stringify(m)).find((t) => t.includes(SUMMARY_MARK)) ?? "";
+
 const pictures = (messages: readonly Message[]): number => messages.filter((m) => m.role === "user" && typeof m.content !== "string" && m.content.some((b) => b.type === "image")).length;
 
 /** The owner chats while the agent has nothing else to do, which grows the conversation without any game activity. */
@@ -51,8 +56,10 @@ describe("compaction follows the game", () => {
 		await h.owner("KEEP the red door closed and tell me when the chest is full");
 		await h.run(3000);
 		let seen = 0;
+
 		for (let round = 0; round < 12 && seen < 3; round++) {
 			await chat(h, 12, round * 12);
+
 			if (h.runtime.state.compactions > seen) {
 				seen = h.runtime.state.compactions;
 				const summary = summaryOf(h.agent.requests.at(-1) ?? []);
@@ -63,6 +70,7 @@ describe("compaction follows the game", () => {
 				expect(notes?.kind === "notes" && summary.includes(JSON.stringify(notes.text).slice(1, -1))).toBe(true);
 			}
 		}
+
 		expect(h.runtime.state.compactions).toBeGreaterThanOrEqual(3);
 		expect(h.runtime.state.inbox.map((m) => String(m.text))).toContain("KEEP the red door closed and tell me when the chest is full");
 		expect(JSON.stringify(h.agent.requests.at(-1)).includes("KEEP the red door closed and tell me when the chest is full")).toBe(true);
@@ -90,6 +98,7 @@ describe("compaction follows the game", () => {
 		await h.run(5000);
 		await h.drive(h.runtime.direct({ kind: "hold-interaction", button: "use", duration: 2000, anchor: null }, "hold use"));
 		const running = h.runtime.state.control.action;
+
 		if (running === null || running.kind === "terminal") throw new Error("an action should be live");
 		const { id, validUntil } = running.action;
 		await h.drive(h.runtime.compactNow("a compaction while an action runs"));
@@ -111,6 +120,7 @@ describe("pictures in the conversation", () => {
 	test("a request carries at most the last few pictures, and older ones become a line of text", async () => {
 		const h = await make();
 		await h.run(60_000);
+
 		for (const request of h.agent.requests) expect(pictures(request)).toBeLessThanOrEqual(SMALL.keepImages);
 		expect(h.agent.requests.some((request) => JSON.stringify(request).includes("an earlier picture, no longer attached"))).toBe(true);
 		expect(h.runtime.requestLog.length).toBe(h.agent.requests.length);

@@ -8,8 +8,11 @@ import { checkBridgeLog } from "../src/sim/game-sim.ts";
 import { Harness, SESSION_ID } from "../src/sim/harness.ts";
 
 const CHILD = join(import.meta.dir, "fixtures", "agent-child.ts");
+
 const open: Harness[] = [];
+
 const scratch = () => mkdtempSync(join(tmpdir(), "agent-crash-"));
+
 afterEach(async () => {
 	for (const h of open.splice(0)) await h.finish().catch(() => undefined);
 });
@@ -20,7 +23,7 @@ const outcomes = async (h: Harness): Promise<[string, string, string][]> =>
 
 describe("a crash and a restart", () => {
 	test("a crash before the bridge saw the command: the restart finds it never applied and does not repeat it", async () => {
-		const h = await Harness.create({ storage: join(scratch(), "a.sqlite") });
+		const h = await Harness.create({ file: join(scratch(), "a.sqlite") });
 		open.push(h);
 		await h.start();
 		await h.run(3000);
@@ -31,6 +34,7 @@ describe("a crash and a restart", () => {
 		const reply = await h.drive(h.runtime.direct({ kind: "tap", key: "inventory" }, "open the inventory"));
 		expect(reply.isOk()).toBe(true);
 		const live = h.runtime.state.control.action;
+
 		if (live === null || live.kind === "terminal") throw new Error("an action should be live");
 		const id = live.action.id;
 		await h.crash();
@@ -45,7 +49,7 @@ describe("a crash and a restart", () => {
 	});
 
 	test("a crash after the bridge applied it: the restart finds it ran, and the key was pressed once", async () => {
-		const h = await Harness.create({ storage: join(scratch(), "b.sqlite") });
+		const h = await Harness.create({ file: join(scratch(), "b.sqlite") });
 		open.push(h);
 		await h.start();
 		await h.run(3000);
@@ -54,6 +58,7 @@ describe("a crash and a restart", () => {
 		await h.run(4000);
 		await h.drive(h.runtime.direct({ kind: "tap", key: "inventory" }, "open the inventory"));
 		const live = h.runtime.state.control.action;
+
 		if (live === null || live.kind === "terminal") throw new Error("an action should be live");
 		const id = live.action.id;
 		await h.run(30, 10);
@@ -68,7 +73,7 @@ describe("a crash and a restart", () => {
 	});
 
 	test("the keys are released by the bridge's own lease when the agent dies mid-move", async () => {
-		const h = await Harness.create({ storage: join(scratch(), "c.sqlite") });
+		const h = await Harness.create({ file: join(scratch(), "c.sqlite") });
 		open.push(h);
 		await h.start();
 		await h.run(2500);
@@ -86,13 +91,16 @@ describe("a crash and a restart", () => {
 		const first = spawn("first");
 		const errors = new Response(first.stderr).text();
 		const started = Date.now();
+
 		while (!existsSync(progress) || !readFileSync(progress, "utf8").includes("READY")) {
 			if (Date.now() - started > 40_000) {
 				first.kill("SIGKILL");
 				throw new Error(`the first process never got ready: ${await errors}`);
 			}
+
 			await Bun.sleep(20);
 		}
+
 		first.kill("SIGKILL");
 		await first.exited;
 		const ready = Number(/READY (\d+)/.exec(readFileSync(progress, "utf8"))?.[1]);
@@ -100,11 +108,12 @@ describe("a crash and a restart", () => {
 		const second = spawn("second");
 		const [out, err] = await Promise.all([new Response(second.stdout).text(), new Response(second.stderr).text(), second.exited]);
 		const done = /DONE (.*)/.exec(readFileSync(progress, "utf8"));
+
 		if (done === null) throw new Error(`the second process did not finish: ${out} ${err}`);
 		const result = JSON.parse(done[1] ?? "{}") as { cursor: number; claims: number; wood: number };
 		expect(result.cursor).toBeGreaterThan(ready);
 
-		const h = await Harness.create({ storage: store });
+		const h = await Harness.create({ file: store });
 		open.push(h);
 		const journal = await h.runtime.controller.journal();
 		expect(journal.map((e) => Number(e.id))).toEqual(journal.map((_, i) => i + 1));

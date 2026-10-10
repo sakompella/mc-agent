@@ -1,15 +1,19 @@
 import { type AssistantMessage, type Message, fauxAssistantMessage, fauxText, fauxToolCall, type FauxProviderHandle, type TranscriptContext } from "@earendil-works/pi-ai";
 import type { Clock } from "../clock.ts";
-import { text } from "../ids.ts";
+import { observationId, text } from "../ids.ts";
 import type { GuiScript, MovementScript } from "../policy/scripted.ts";
 import { proposalOf, type ReadFrame } from "../policy/policy.ts";
 import { decodeFrame, type Rendered } from "./render.ts";
 
 /** What the scripted agent knows: only what the model would be shown. It reads the newest picture out of the transcript and the event text. */
-const lastUser = (context: TranscriptContext): { text: string; view: Rendered | null } => {
+type Seen = { text: string; view: Rendered | null };
+
+const lastUser = (context: TranscriptContext): Seen => {
 	const message = [...context.messages].reverse().find((m) => m.role === "user");
 
-	if (message === undefined || typeof message.content === "string") return { text: typeof message?.content === "string" ? message.content : "", view: null };
+	if (message === undefined) return { text: "", view: null };
+
+	if (!Array.isArray(message.content)) return { text: message.content, view: null };
 	const body = message.content.map((b) => (b.type === "text" ? b.text : "")).join("\n");
 	const image = message.content.find((b) => b.type === "image");
 
@@ -26,7 +30,7 @@ export type AgentScriptOptions = {
 	leaveUnhandled?: string;
 };
 
-export type AgentScript = { calls: number; /** When true the agent only answers the owner and ignores everything else, so a test can hold it idle. */ passive: boolean; seen: { text: string; view: Rendered | null }[]; /** Every request the model was sent, in order. */ requests: (readonly Message[])[]; install(faux: FauxProviderHandle): void };
+export type AgentScript = { calls: number; /** When true the agent only answers the owner and ignores everything else, so a test can hold it idle. */ passive: boolean; seen: Seen[]; /** Every request the model was sent, in order. */ requests: (readonly Message[])[]; install(faux: FauxProviderHandle): void };
 
 const MOVE_WORDS = /session has started|Your action finished|ended|handed back|stopped|restarted|lost sight|You died|screen is back|keeps failing|not a movement|Nothing in the picture/i;
 
@@ -42,7 +46,7 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 	let goal = 2;
 	let following = false;
 	let passive = false;
-	const seen: AgentScript["seen"] = [];
+	const seen: Seen[] = [];
 	const requests: (readonly Message[])[] = [];
 
 	const answer = async (context: TranscriptContext, signal: AbortSignal | undefined): Promise<AssistantMessage> => {
@@ -163,7 +167,7 @@ export function hourMovementScript(readFrame: ReadFrame): MovementScript {
 export const hourGuiScript: GuiScript = (packet) => {
 	if (!packet.screenText.startsWith("Screen: inventory")) return { kind: "done", ok: true, outcome: text("the screen is the game again; I looked through the inventory and closed it", 200), usage: null };
 
-	if (packet.recent.length === 0) return { kind: "act", proposal: { intent: { kind: "ui-click", at: { x: 0.5, y: 0.5 }, button: "left", modifier: "none", screenEvidence: "x" as never }, stopWhen: [], reason: text("look at the first slot", 60) }, usage: null };
+	if (packet.recent.length === 0) return { kind: "act", proposal: { intent: { kind: "ui-click", at: { x: 0.5, y: 0.5 }, button: "left", modifier: "none", screenEvidence: observationId("x") }, stopWhen: [], reason: text("look at the first slot", 60) }, usage: null };
 
 	return { kind: "act", proposal: { intent: { kind: "tap", key: "close_screen" }, stopWhen: [], reason: text("close the inventory", 60) }, usage: null };
 };

@@ -14,7 +14,9 @@ import { limitImages, register, type AgentTool } from "../src/tools.ts";
 import { gameScreen, move, profile, Rig, SESSION, t } from "./support.ts";
 
 const msg = (id: string, body: string) => ({ kind: "message", message: { id: id as MessageId, kind: "message", text: t(body), at: instant(0) } }) as const;
+
 const inventory = (patch: Partial<ScreenState> = {}): ScreenState => gameScreen({ kind: "inventory", title: "Inventory", ...patch });
+
 const damage = { kind: "damage", from: 20, to: 14 } as const;
 
 describe("the clock never hangs a run", () => {
@@ -27,9 +29,11 @@ describe("the clock never hangs a run", () => {
 		const virtual = new VirtualClock(0, { virtualMs: 1000, wallMs: 60_000, timers: 1000 });
 		await expect(virtual.advance(5000)).rejects.toBeInstanceOf(DeadlineExceeded);
 		const storm = new VirtualClock(0, { virtualMs: 1e9, wallMs: 60_000, timers: 50 });
+
 		const forever = async () => {
 			for (;;) await storm.sleep(1);
 		};
+
 		void forever();
 		await expect(storm.advance(10_000)).rejects.toBeInstanceOf(DeadlineExceeded);
 	});
@@ -50,7 +54,9 @@ describe("parsing at the boundary", () => {
 		fc.assert(
 			fc.property(fc.string(), fc.integer({ min: 5, max: 400 }), (raw, max) => {
 				const parsed = parseText("t", raw, max);
+
 				if (parsed.isErr()) return raw.replace(/[\s\u0000-\u001f\u007f]+/g, "") === "";
+
 				return parsed.value.length <= max && !/[\u0000-\u001f\u007f]/.test(parsed.value) && parsed.value === parsed.value.trim();
 			}),
 		);
@@ -58,6 +64,7 @@ describe("parsing at the boundary", () => {
 
 	test("ids are short and plain, and anything else is an error", () => {
 		expect(parseId("id", "msg-12").isOk()).toBe(true);
+
 		for (const bad of ["", "a b", "x".repeat(65), "../etc"]) expect(parseId("id", bad).isErr()).toBe(true);
 	});
 });
@@ -68,6 +75,7 @@ describe("the screen state is a closed type", () => {
 	test("a screen state with only what a screen shows parses and renders without a hotbar", () => {
 		const parsed = parseScreenState(good);
 		expect(parsed.isOk()).toBe(true);
+
 		if (parsed.isOk()) expect(renderScreenState(parsed.value)).not.toMatch(/hotbar/i);
 	});
 
@@ -76,12 +84,14 @@ describe("the screen state is a closed type", () => {
 		fc.assert(
 			fc.property(fc.constantFrom(...forbidden), fc.constantFrom("screen", "hud", "slot"), fc.integer({ min: -1000, max: 1000 }), (key, level, value) => {
 				const raw = structuredClone(good) as Record<string, unknown>;
+
 				if (level === "screen") raw[key] = value;
 				else if (level === "hud") (raw.hud as Record<string, unknown>)[key] = value;
 				else {
 					raw.kind = "inventory";
 					raw.slots = [{ slot: 0, item: "Oak Log", count: 1, tooltip: null, [key]: value }];
 				}
+
 				return parseScreenState(raw as never).isErr();
 			}),
 		);
@@ -132,6 +142,7 @@ describe("tools", () => {
 				const pictures = limited.filter((m) => m.role === "user" && typeof m.content !== "string" && m.content.some((b) => b.type === "image")).length;
 				const texts = limited.every((m, i) => m.role === "user" && typeof m.content !== "string" && m.content.some((b) => b.type === "text" && b.text.startsWith(`event ${i}`)));
 				const newestKept = limited.slice(Math.max(0, count - keep)).every((m) => m.role === "user" && typeof m.content !== "string" && m.content.some((b) => b.type === "image"));
+
 				return pictures === Math.min(count, keep) && texts && newestKept;
 			}),
 		);
@@ -192,6 +203,7 @@ describe("reduce", () => {
 			fc.property(fc.array(op, { minLength: 1, maxLength: 80 }), (ops) => {
 				const rig = new Rig().boot();
 				let lastFence = rig.state.control.fence;
+
 				for (const o of ops) {
 					if (o.k === "time") rig.advance(o.ms);
 					else if (o.k === "boot") rig.boot();
@@ -208,19 +220,26 @@ describe("reduce", () => {
 							[{ kind: "scene-change" }, gameScreen()],
 							[{ kind: "tracking-lost", anchor: "a" }, gameScreen()],
 						] as const;
+
 						const [sig, screen] = signals[o.pick]!;
 						rig.signal(sig as never, screen);
 					} else {
 						const started = rig.start(o.pick % 2 === 0 ? "movement" : "gui");
 						rig.returned(started, o.pick % 3 === 0 ? { intent: { kind: "tap", key: "close_screen" }, stopWhen: [], reason: t("x") } : move());
 					}
+
 					const st = rig.state;
+
 					if (st.control.fence < lastFence) return false;
 					lastFence = st.control.fence;
+
 					if (st.recent.length > 12 || Object.keys(st.frames.used).length > 16 || st.claims.length > 50) return false;
+
 					if (st.control.owner === "movement" && st.control.instruction === null) return false;
 				}
+
 				const rebuilt = replay(initialSession(SESSION, profile), rig.journal);
+
 				return JSON.stringify(rebuilt) === JSON.stringify(rig.state) && JSON.stringify(JSON.parse(JSON.stringify(rig.state))) === JSON.stringify(rig.state);
 			}),
 			{ numRuns: 300 },
@@ -236,6 +255,7 @@ describe("admission", () => {
 		const started = rig.start();
 		const verdict = admit(move(), started.basis, rig.state, at(rig, 300), started.decision, DEFAULT_LIMITS);
 		expect(verdict.isOk()).toBe(true);
+
 		if (verdict.isOk()) expect(verdict.value.proposal.stopWhen.map((s) => s.kind)).toEqual(["screen-changed", "hud-alert"]);
 	});
 
@@ -254,6 +274,7 @@ describe("admission", () => {
 		const first = rig.start();
 		rig.returned(first, move());
 		const proposed = rig.state.control.action;
+
 		if (proposed?.kind !== "proposed") throw new Error("the first action should be proposed");
 		const before = rig.start();
 		rig.advance(100);
@@ -289,9 +310,12 @@ describe("notes, reminders and compaction pieces", () => {
 			const rig = new Rig({ limits: DEFAULT_LIMITS, reminderEvery: every }).boot();
 			rig.send(msg("msg-1", "remember the chest"));
 			rig.effects.length = 0;
+
 			for (let i = 0; i < turns; i++) rig.send({ kind: "turn" });
+
 			return rig.effects.filter((e) => e.kind === "notify" && e.notice.text.startsWith("A reminder")).length;
 		};
+
 		expect(reminders(5, 4)).toBe(0);
 		expect(reminders(5, 5)).toBe(1);
 		expect(reminders(5, 23)).toBe(4);
@@ -323,6 +347,7 @@ describe("notes, reminders and compaction pieces", () => {
 		expect(summary).toContain("Please keep the red door closed.");
 		expect(summary).toContain("Gathering wood. Door request pending.");
 		const live = rig.state.control.action;
+
 		if (live?.kind !== "proposed") throw new Error("an action should be live");
 		expect(summary).toContain(live.action.id);
 		expect(summary).toContain(`generation ${rig.state.control.fence}`);
@@ -355,6 +380,7 @@ describe("the journal as the agent reads it", () => {
 		expect(hits.length).toBeGreaterThanOrEqual(3);
 		expect(hits.join("\n")).not.toMatch(/seed|scene_digest|rcon|telemetry/i);
 		expect(searchJournal(lines, "zzzz", 5)).toEqual([]);
+
 		for (const event of rig.journal) for (const line of describeEvent(event)) expect(typeof line).toBe("string");
 	});
 });

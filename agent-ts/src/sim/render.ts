@@ -41,5 +41,6 @@ export function decodeFrame(png: Uint8Array): Rendered | null {
 	if (!MAGIC.every((b, i) => png[i] === b)) return null;
 	const length = (png[4] ?? 0) * 256 + (png[5] ?? 0);
 
+	// SAFETY: the bytes were written by encodeFrame in this module, which writes a Rendered.
 	return Result.try(() => JSON.parse(new TextDecoder().decode(png.subarray(6, 6 + length))) as Rendered).unwrapOr(null);
 }

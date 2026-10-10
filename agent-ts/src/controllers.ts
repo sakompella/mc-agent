@@ -2,8 +2,9 @@ import { Result } from "better-result";
 import type { Clock } from "./clock.ts";
 import type { SessionController } from "./controller.ts";
 import type { AgentSession, DecisionBasis, DecisionFailure, DecisionPath } from "./domain.ts";
-import type { BoundedText, DecisionId, Instant, ObservationId } from "./ids.ts";
-import { instant, mintId, text } from "./ids.ts";
+import type { DecisionId, Instant, ObservationId } from "./ids.ts";
+import { decisionId, instant, text } from "./ids.ts";
+import type { ErrorSink } from "./errors.ts";
 import type { FrameHub } from "./observation.ts";
 import { type ControlPacket, type ControlPolicy, DecisionError, type GuiPacket, type GuiPolicy } from "./policy/policy.ts";
 import { renderScreenState } from "./screen.ts";
@@ -42,7 +43,7 @@ export type ControllersDeps = {
 	gui: GuiPolicy;
 	config?: ControllersConfig;
 	apply: (transition: Transition | null) => Promise<void>;
-	onError?: (error: unknown) => void;
+	onError?: ErrorSink;
 };
 
 type Call = { decision: DecisionId; abort: AbortController };
@@ -77,7 +78,7 @@ export class Controllers {
 	}
 
 	private track(work: Promise<void>): void {
-		const flight = work.catch((error) => this.deps.onError?.(error)).finally(() => this.flights.delete(flight));
+		const flight = work.catch((error) => this.deps.onError?.(String(error))).finally(() => this.flights.delete(flight));
 		this.flights.add(flight);
 	}
 
@@ -143,7 +144,7 @@ export class Controllers {
 
 		if (frame === null || frame.observation.id === this.lastMovementFrame) return;
 		hub.track(control.instruction.anchor);
-		const decision = mintId<"Decision">("d", s.counters.decision + 1) as DecisionId;
+		const decision = decisionId(s.counters.decision + 1);
 		let packet: ControlPacket | null = null;
 
 		const started = await controller.dispatchFrom((state, at) => {
@@ -229,7 +230,7 @@ export class Controllers {
 		const frame = hub.latest(this.config.guiMaxFrameAgeMs);
 
 		if (frame === null) return;
-		const decision = mintId<"Decision">("d", s.counters.decision + 1) as DecisionId;
+		const decision = decisionId(s.counters.decision + 1);
 		let packet: GuiPacket | null = null;
 
 		const started = await controller.dispatchFrom((state, at) => {
@@ -263,7 +264,7 @@ export class Controllers {
 			ok: (answer) =>
 				answer.kind === "act"
 					? this.dispatch({ kind: "decision-returned", decision, basis: this.startedBasis(decision, basis), proposal: answer.proposal })
-					: this.dispatch({ kind: "gui-finished", outcome: answer.outcome as BoundedText, ok: answer.ok }),
+					: this.dispatch({ kind: "gui-finished", outcome: answer.outcome, ok: answer.ok }),
 			err: (error) => this.failed(decision, "gui", error),
 		});
 	}

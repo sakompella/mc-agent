@@ -1,4 +1,7 @@
+import type { JsonValue } from "@earendil-works/chord";
+import { Type } from "@earendil-works/pi-ai";
 import { Result } from "better-result";
+import { Value } from "typebox/value";
 import type { ActionProposal } from "../domain.ts";
 import { HOTBAR_KEYS } from "../domain.ts";
 import { parseText, text } from "../ids.ts";
@@ -29,11 +32,19 @@ export type GuiSonnetOptions = {
 	timeoutMs?: number;
 };
 
-type Obj = { readonly [key: string]: unknown };
-
-const asObject = (value: unknown): Obj | null => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Obj) : null);
-
 const fail = (why: "parse" | "transport" | "refused" | "timeout" | "aborted", message: string): Result<never, DecisionError> => Result.err(new DecisionError({ why, message }));
+
+const Fraction = Type.Number({ minimum: 0, maximum: 1 });
+
+const ClickSchema = Type.Object({ action: Type.Literal("click"), x: Fraction, y: Fraction, button: Type.Optional(Type.Union([Type.Literal("left"), Type.Literal("right")])), modifier: Type.Optional(Type.Union([Type.Literal("none"), Type.Literal("shift")])), reason: Type.Optional(Type.String()) });
+
+const KeySchema = Type.Object({ action: Type.Literal("key"), key: Type.Union([Type.Literal("close_screen"), Type.Literal("inventory"), ...HOTBAR_KEYS.map((k) => Type.Literal(k))]), reason: Type.Optional(Type.String()) });
+
+const DoneSchema = Type.Object({ action: Type.Literal("done"), ok: Type.Optional(Type.Boolean()), outcome: Type.String({ minLength: 1 }) });
+
+const AnswerSchema = Type.Union([ClickSchema, KeySchema, DoneSchema]);
+
+const ResponseSchema = Type.Object({ content: Type.Array(Type.Object({ type: Type.String(), text: Type.Optional(Type.String()) })), usage: Type.Optional(Type.Object({ input_tokens: Type.Optional(Type.Number()), output_tokens: Type.Optional(Type.Number()) })) });
 
 /** The request of one GUI call. The picture comes first, then the text, as in every request here. */
 export function guiRequest(spec: ModelSpec, packet: GuiPacket, frame: Uint8Array) {
@@ -56,46 +67,26 @@ export function guiRequest(spec: ModelSpec, packet: GuiPacket, frame: Uint8Array
 	};
 }
 
-const KEYS: readonly string[] = ["close_screen", "inventory", ...HOTBAR_KEYS];
-
 /** Reads the reply text into a GUI answer. Anything else is a parse failure. */
 export function parseGuiAnswer(reply: string, packet: GuiPacket, usage: CallUsage | null): Result<GuiAnswer, DecisionError> {
 	const body = reply.trim().replace(/^```(?:json)?/u, "").replace(/```$/u, "").trim();
-	const parsed = Result.try(() => JSON.parse(body) as unknown);
-	const raw = parsed.isOk() ? asObject(parsed.value) : null;
+	// SAFETY: JSON.parse yields JSON data; the schema check on the next lines is what narrows it.
+	const parsed = Result.try(() => JSON.parse(body) as JsonValue);
 
-	if (raw === null) return fail("parse", "the GUI reply is not one JSON object");
+	if (parsed.isErr()) return fail("parse", "the GUI reply is not JSON");
+	const raw = parsed.value;
+
+	if (!Value.Check(AnswerSchema, raw)) return fail("parse", "the GUI reply is not a click, a key press or done");
 	const act = (proposal: ActionProposal): Result<GuiAnswer, DecisionError> => Result.ok({ kind: "act", proposal, usage });
-	const reason = text(typeof raw.reason === "string" ? raw.reason : String(raw.action), 60);
 
-	switch (raw.action) {
-		case "click": {
-			const { x, y } = raw;
-
-			if (typeof x !== "number" || typeof y !== "number" || x < 0 || x > 1 || y < 0 || y > 1) return fail("parse", "click needs x and y from 0 to 1");
-			const button = raw.button === "right" ? "right" : "left";
-			const modifier = raw.modifier === "shift" ? "shift" : "none";
-
-			return act({ intent: { kind: "ui-click", at: { x, y }, button, modifier, screenEvidence: packet.observation }, stopWhen: [], reason });
-		}
-
-		case "key": {
-			const key = typeof raw.key === "string" ? KEYS.find((k) => k === raw.key) : undefined;
-
-			if (key === undefined) return fail("parse", `key is one of ${KEYS.join(", ")}`);
-
-			return act({ intent: { kind: "tap", key: key as "inventory" }, stopWhen: [], reason });
-		}
-
-		case "done": {
-			const outcome = parseText("outcome", typeof raw.outcome === "string" ? raw.outcome : "", 300);
-
-			return outcome.isErr() ? fail("parse", "done needs an outcome") : Result.ok({ kind: "done", ok: raw.ok !== false, outcome: outcome.value, usage });
-		}
-
-		default:
-			return fail("parse", "action is click, key or done");
+	if (raw.action === "click") {
+		return act({ intent: { kind: "ui-click", at: { x: raw.x, y: raw.y }, button: raw.button ?? "left", modifier: raw.modifier ?? "none", screenEvidence: packet.observation }, stopWhen: [], reason: text(raw.reason ?? "click", 60) });
 	}
+
+	if (raw.action === "key") return act({ intent: { kind: "tap", key: raw.key }, stopWhen: [], reason: text(raw.reason ?? raw.key, 60) });
+	const outcome = parseText("outcome", raw.outcome, 300);
+
+	return outcome.isErr() ? fail("parse", "done needs an outcome") : Result.ok({ kind: "done", ok: raw.ok !== false, outcome: outcome.value, usage });
 }
 
 /** The GUI controller on Sonnet 5.5 at low effort, through the endpoint. The key stays in this closure. */
@@ -129,9 +120,12 @@ export function sonnetGui(options: GuiSonnetOptions): GuiPolicy {
 				return fail([400, 401, 403, 422].includes(response.status) ? "refused" : "transport", error.message);
 			}
 
-			const body = (await response.json()) as { content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
-			const reply = (body.content ?? []).map((b) => (b.type === "text" ? (b.text ?? "") : "")).join("");
-			const usage: CallUsage = { inputTokens: body.usage?.input_tokens ?? 0, outputTokens: body.usage?.output_tokens ?? 0, costUsd: null };
+			// SAFETY: a response body that parses is JSON data; the schema check on the next lines is what narrows it.
+			const body = await Result.tryPromise(() => response.json() as Promise<JsonValue>);
+
+			if (body.isErr() || !Value.Check(ResponseSchema, body.value)) return fail("parse", "the endpoint's answer is not a messages response");
+			const reply = body.value.content.map((b) => (b.type === "text" ? (b.text ?? "") : "")).join("");
+			const usage: CallUsage = { inputTokens: body.value.usage?.input_tokens ?? 0, outputTokens: body.value.usage?.output_tokens ?? 0, costUsd: null };
 
 			return parseGuiAnswer(reply, packet, usage);
 		},

@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import type { Clock } from "../clock.ts";
-import type { ControlPacket, ControlPolicy, DecisionError, GuiAnswer, GuiPacket, GuiPolicy, PolicyResult } from "./policy.ts";
+import { type ControlPacket, type ControlPolicy, DecisionError, type GuiAnswer, type GuiPacket, type GuiPolicy, type PolicyResult } from "./policy.ts";
 
 /** A controller that answers from a function. The tests use it for the movement and GUI controllers: the path, not the play. */
 export type MovementScript = (packet: ControlPacket, call: number) => PolicyResult | DecisionError;
@@ -15,7 +15,7 @@ export type ScriptedOptions = {
 
 const settle = <T>(answer: T | DecisionError, isError: (value: T | DecisionError) => value is DecisionError): Result<T, DecisionError> => (isError(answer) ? Result.err(answer) : Result.ok(answer));
 
-const isFailure = <T>(answer: T | DecisionError): answer is DecisionError => typeof answer === "object" && answer !== null && "_tag" in answer && answer._tag === "DecisionError";
+const isFailure = <T>(answer: T | DecisionError): answer is DecisionError => answer instanceof DecisionError;
 
 export class ScriptedMovement implements ControlPolicy {
 	calls = 0;

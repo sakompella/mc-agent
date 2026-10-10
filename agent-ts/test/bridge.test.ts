@@ -10,6 +10,7 @@ import { World } from "../src/sim/world.ts";
 import type { BridgeFrameRef } from "../src/port.ts";
 
 const SESSION = "s" as SessionId;
+
 const OFFSET = 7_000_000;
 
 class Bench {
@@ -35,6 +36,7 @@ class Bench {
 
 	action(proposal: ActionProposal, ms = 600, fence = 1): AcceptedAction {
 		this.n += 1;
+
 		return { id: `act${this.n}` as never, decision: null, path: "direct", fence: fence as ControlFence, basedOn: "o1" as ObservationId, issuedAt: instant(this.clock.now()), validUntil: instant(this.clock.now() + ms), proposal };
 	}
 
@@ -44,6 +46,7 @@ class Bench {
 }
 
 const hold = (direction: "forward" | "back" = "forward", duration: 250 | 500 | 1000 = 1000): ActionProposal => ({ intent: { kind: "move", direction, gait: "walk", jump: false, duration }, stopWhen: [{ kind: "hud-alert" }], reason: text("go", 20) });
+
 const forwardKeys = (b: Bench) => b.sim.heldKeys;
 
 describe("the simulated bridge keeps the rules of the real protocol", () => {

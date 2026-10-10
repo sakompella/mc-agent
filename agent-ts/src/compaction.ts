@@ -73,7 +73,7 @@ const KEPT_DIGEST = 2000;
 const textOf = (message: Message): string => {
 	if (message.role === "toolResult") return message.content.map((b) => (b.type === "text" ? b.text : "")).join(" ");
 
-	if (typeof message.content === "string") return message.content;
+	if (!Array.isArray(message.content)) return message.content;
 
 	return message.content.map((b) => (b.type === "text" ? b.text : "")).join(" ");
 };

@@ -1,8 +1,9 @@
 import { Result } from "better-result";
 import type { Clock } from "./clock.ts";
 import type { AcceptedAction, ActionOutcome, ActionState, CancelReason, EventBody, MotorIntent, Rejection, StopCondition, VisualSignal } from "./domain.ts";
-import type { BootId, BridgeInstant, CommandId, ControlFence, Instant, ObservationId, SessionId } from "./ids.ts";
-import { elapsed, instant, text } from "./ids.ts";
+import type { BootId, BridgeInstant, CommandId, ControlFence, ControlSessionId, Instant, ObservationId, SessionId } from "./ids.ts";
+import { bridgeInstant, commandId as makeCommandId, elapsed, fence as controlFence, instant, plus, text } from "./ids.ts";
+import type { ErrorSink } from "./errors.ts";
 import type { HubEvent } from "./observation.ts";
 import type { AdmissionReceipt, BridgeFrameRef, BridgeInput, BridgeKey, ControlSession, GamePortV2, PortError, StopReceipt, SubmitRefusal } from "./port.ts";
 
@@ -17,21 +18,21 @@ export type InputConfig = {
 
 export const DEFAULT_INPUT: InputConfig = { leaseMs: 250, refreshMs: 100, maxClockUncertaintyMs: 100, resyncEveryMs: 30_000 };
 
-export type InputSnapshot = { fence: ControlFence; generation: number; session: string | null; running: AcceptedAction | null; clock: { offsetMs: number; uncertaintyMs: number } | null };
+export type InputSnapshot = { fence: ControlFence; generation: number; session: ControlSessionId | null; running: AcceptedAction | null; clock: { offsetMs: number; uncertaintyMs: number } | null };
 
 export type InputDeps = {
 	port: GamePortV2;
 	clock: Clock;
 	session: SessionId;
 	/** Reports an action's progress to the session. */
-	emit: (body: EventBody) => Promise<unknown>;
+	emit: (body: EventBody) => Promise<void>;
 	/** The bridge's name for a frame the harness saw. */
 	frameRefOf: (id: ObservationId) => BridgeFrameRef | null;
 	/** When the picture last changed at all, on the same clock. */
 	lastChangeAt: () => number;
 	config?: InputConfig;
 	/** Told of a failure that has no caller to return it to, such as a journal write after the process lost its storage. */
-	onError?: (error: unknown) => void;
+	onError?: ErrorSink;
 };
 
 type Running = { action: AcceptedAction; abort: AbortController; commandPrefix: string; done: Promise<void>; startedAt: Instant };
@@ -101,7 +102,7 @@ export class InputController {
 	private control: ControlSession | null = null;
 	private generation = 0;
 	private sequence = 0;
-	private floor = 0 as ControlFence;
+	private floor = controlFence(0);
 	private sync: { offsetMs: number; uncertaintyMs: number; at: number } | null = null;
 	private running: Running | null = null;
 	private readonly config: InputConfig;
@@ -152,10 +153,10 @@ export class InputController {
 
 	/** The deadline on the bridge's clock, moved earlier by the clock error so a late key can never outlive the local deadline. */
 	private toBridge(local: Instant, sync: { offsetMs: number; uncertaintyMs: number }): BridgeInstant {
-		return (local + sync.offsetMs - sync.uncertaintyMs) as BridgeInstant;
+		return bridgeInstant(local + sync.offsetMs - sync.uncertaintyMs);
 	}
 
-	private terminal(action: AcceptedAction, outcome: ActionOutcome): Promise<unknown> {
+	private terminal(action: AcceptedAction, outcome: ActionOutcome): Promise<void> {
 		const state: ActionState = { kind: "terminal", id: action.id, action, outcome };
 
 		return this.deps.emit({ kind: "action", action: action.id, state });
@@ -204,7 +205,7 @@ export class InputController {
 		});
 
 		entry.done = body(settled)
-			.catch((error) => this.deps.onError?.(error))
+			.catch((error) => this.deps.onError?.(String(error)))
 			.finally(() => {
 				if (this.running === entry) this.running = null;
 			});
@@ -213,7 +214,7 @@ export class InputController {
 	}
 
 	private async submit(entry: Running, n: number, input: BridgeInput, deadline: Instant, frame: BridgeFrameRef): Promise<Submitted> {
-		const commandId = `${entry.commandPrefix}.${n}` as CommandId;
+		const commandId = makeCommandId(`${entry.commandPrefix}.${n}`);
 		const control = this.control;
 		const sync = this.sync;
 
@@ -270,7 +271,7 @@ export class InputController {
 				const now = instant(clock.now());
 
 				if (now >= action.validUntil) break;
-				const lease = Math.min(now + this.config.leaseMs, action.validUntil) as Instant;
+				const lease = instant(Math.min(now + this.config.leaseMs, action.validUntil));
 				const sent = await this.submit(entry, ++n, { kind: "hold", keys }, lease, frame);
 
 				if (abort.signal.aborted) return;
@@ -373,7 +374,7 @@ export class InputController {
 
 	/** Ends all input under `fence`: later actions with an older fence are refused, and the bridge revokes the generation. */
 	async stop(fence: ControlFence, reason: CancelReason): Promise<StopReceipt | null> {
-		this.floor = Math.max(this.floor, fence) as ControlFence;
+		this.floor = controlFence(Math.max(this.floor, fence));
 		const entry = this.running;
 
 		if (entry !== null && entry.action.fence < fence) {
@@ -392,8 +393,8 @@ export class InputController {
 			.unwrapOr(null);
 	}
 
-	private report(work: Promise<unknown>): void {
-		work.catch((error) => this.deps.onError?.(error));
+	private report(work: Promise<void | Submitted>): void {
+		work.catch((error) => this.deps.onError?.(String(error)));
 	}
 
 	/** What the guard does with a frame: stop the running action when one of its conditions holds. */
@@ -433,7 +434,7 @@ export class InputController {
 		const frame = this.deps.frameRefOf(entry.action.basedOn);
 		const now = instant(this.deps.clock.now());
 
-		if (frame !== null) this.report(this.submit({ ...entry, commandPrefix: `${entry.action.id}.stop` }, 1, { kind: "release" }, (now + this.config.leaseMs) as Instant, frame));
+		if (frame !== null) this.report(this.submit({ ...entry, commandPrefix: `${entry.action.id}.stop` }, 1, { kind: "release" }, plus(now, this.config.leaseMs), frame));
 		await this.terminal(entry.action, condition === null ? { kind: "cancelled", reason: "safety" } : { kind: "condition-met", condition, seen });
 	}
 }

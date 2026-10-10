@@ -17,7 +17,7 @@ import type {
 	VisualSignal,
 } from "./domain.ts";
 import type { ActionId, BoundedText, Instant, MessageId, ObservationId, SessionId } from "./ids.ts";
-import { fence, mintId, nextFence, nextRevision, plus, revision } from "./ids.ts";
+import { eventId, fence, instant, nextFence, nextRevision, plus, revision } from "./ids.ts";
 import { initialScreen, isGameScreen, renderScreenState } from "./screen.ts";
 
 export type ReduceConfig = {
@@ -48,9 +48,9 @@ export function initialSession(id: SessionId, profile: AgentProfile): AgentSessi
 		boot: null,
 		bootCount: 0,
 		capabilities: [],
-		cursor: 0 as AgentSession["cursor"],
+		cursor: eventId(0),
 		safetyRevision: revision(0),
-		control: { bridgeSession: null, fence: fence(1), owner: "none", instruction: null, gui: { instruction: null, recent: [] }, action: null, applied: [], steps: { count: 0, since: 0 as Instant } },
+		control: { bridgeSession: null, fence: fence(1), owner: "none", instruction: null, gui: { instruction: null, recent: [] }, action: null, applied: [], steps: { count: 0, since: instant(0) } },
 		screen: initialScreen(),
 		frames: { latest: null, used: {} },
 		inbox: [],
@@ -102,7 +102,9 @@ function revokeInput(d: Draft, reason: CancelReason, keepInstruction = false): v
 		setControl(d, { action: { kind: "terminal", id: running.action.id, action: running.action, outcome } });
 	}
 
-	setControl(d, { fence: next, ...(keepInstruction ? {} : { instruction: null, owner: d.s.control.owner === "movement" ? "none" : d.s.control.owner }) });
+	setControl(d, { fence: next });
+
+	if (!keepInstruction) setControl(d, { instruction: null, owner: d.s.control.owner === "movement" ? "none" : d.s.control.owner });
 	d.effects.push({ kind: "revoke", fence: next, reason });
 }
 

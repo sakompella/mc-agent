@@ -74,6 +74,9 @@ export type LookDuration = (typeof LOOK_OVER_MS)[number];
 
 export type Degrees = Brand<number, "Degrees">;
 
+// SAFETY: the tools and the controllers bound an angle to -90..90 before it is branded.
+export const degrees = (n: number): Degrees => n as Degrees;
+
 export const HOTBAR_KEYS = ["hotbar-1", "hotbar-2", "hotbar-3", "hotbar-4", "hotbar-5", "hotbar-6", "hotbar-7", "hotbar-8", "hotbar-9"] as const;
 
 export type HotbarKey = (typeof HOTBAR_KEYS)[number];

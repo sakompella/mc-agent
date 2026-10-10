@@ -50,7 +50,11 @@ type ThinkingFields = { thinking: { type: string; display?: string }; output_con
 export function thinkingFields(thinking: Thinking): ThinkingFields {
 	if (thinking.kind === "disabled") return { thinking: { type: "disabled" } };
 
-	return { thinking: { type: "adaptive", ...(thinking.display === undefined ? {} : { display: thinking.display }) }, output_config: { effort: thinking.effort } };
+	const fields: ThinkingFields = { thinking: { type: "adaptive" }, output_config: { effort: thinking.effort } };
+
+	if (thinking.display !== undefined) fields.thinking.display = thinking.display;
+
+	return fields;
 }
 
 /**
