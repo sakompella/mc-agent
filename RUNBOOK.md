@@ -23,10 +23,21 @@ tools/mc.sh sync-server  # copy server/run.sh and server/clef-mc.service to the 
 ```sh
 python -m liveeval gold --seconds 60     # or lava or search; scores the async TypeScript agent (label ts-async)
 python -m liveeval gold --agent-cmd "bun run agent-ts-blocking/src/main.ts" --label ts-blocking
+python -m liveeval cliff:12              # any <family>:<seed>; families: gold lava lava_side two_pools cliff search wall
 python -m liveeval restore               # put the arena back after a run that was cut short
 ```
 
 It needs the stack up (`tools/mc.sh up`) and nothing but the standard library on the Python side. The agent runs from the repo root as `<command> "<objective>" --seconds N --log FILE`, so any agent that writes the step log and ends with `outcome: ...` can be scored. Scenarios, scoring and the arena lock are in `docs/LIVE_TESTS.md`.
+
+## Compare agents over a suite
+
+```sh
+uv run --with pillow python -m liveeval sheet --suite v1       # contact sheet of the 20 start frames (logs/sheet-v1.png), Pillow only here
+python -m liveeval compare --suite v1 --arms liveeval/arms/ts-async.json other.json --passes 2
+python -m liveeval report logs/compare/v1-other+ts-async.jsonl
+```
+
+An arm is a JSON file with a `label` and optionally `agent_cmd` and `agent_args`. `compare` appends one row per attempt and resumes when you run the same command again, so a crash or a VM drop costs only the run in flight. It waits up to 15 minutes for RCON and for `lamo`, restarts the hidden client once if `lamo` stays off, and stops with a message if the server stays down. One pass of `v1` is 20 runs per arm at about 100 s each. How many runs a comparison needs is in `docs/LIVE_TESTS.md` ("Power note"). Run it from the M4 with the stack up; it takes the arena lock for each run.
 
 ## Server variant
 

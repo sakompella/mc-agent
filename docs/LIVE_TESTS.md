@@ -4,7 +4,11 @@
 
 ```sh
 python -m liveeval gold   # or lava or search; --seconds 60 by default
+python -m liveeval cliff:12   # any <family>:<seed>, see "Scenes, suites and comparisons"
 python -m liveeval restore
+python -m liveeval compare --suite v1 --arms a.json b.json --passes 2   # arms over a suite, resumable
+python -m liveeval report logs/compare/v1-a+b.jsonl                      # rates, intervals, paired tests
+uv run --with pillow python -m liveeval sheet --suite v1                 # contact sheet of the start frames
 ```
 
 The agent is `bun run agent-ts/src/main.ts`, run from the repo root, and the result is labelled `ts-async`. To score another agent, pass `--agent-cmd "<command>" --label <name>`. The command gets `"<objective>" --seconds N --log FILE` and must write one JSON line per decision to the log (the keys `liveeval/run.py` `log_stats` reads: `frame_age_ms`, `latency_ms`, `usage`, `control`, `timeout`, `dropped_stale`, `error`) and print `outcome: ...` last. `--agent-args "--model sonnet-low"` adds flags to the agent. `restore` undoes a run that was cut short.
@@ -19,21 +23,98 @@ Interleaved comparisons of two agents: `python agent-ts/scripts/live_compare.py 
 | `lava` | The same scene with a lava pool in the way |
 | `search` | The gold scene, but the player starts facing west (yaw 90), so the gold is behind it and out of view and it has to look around |
 
+These three are seed 0 of the families `gold`, `lava` and `search` below. Every scenario run is `Scene.from_seed(family, seed)`.
+
 A run backs up the test area to a box 2000 blocks east at y = 200 (forceloaded, open sky, so it shades nothing), builds the scene, runs the loop, scores it and restores the area. `restore` does nothing unless `logs/agent/live_world_changes.json` exists. `immediate_respawn` is on only during runs.
+
+## Scenes, suites and comparisons
+
+Five to ten runs of one fixed layout cannot tell 4 of 10 from 6 of 10 (p = 0.66). The varied scenes, the suite and `compare` exist so a difference is decided by enough runs, not by eye.
+
+### Scenes
+
+A scene (`liveeval/scene.py`) is data: a start pose, an objective and a list of blocks from five primitives. A `platform` is a raised floor 4 blocks high, so its edge is a cliff (a drop of 4 cannot be climbed back). A `pit` is a hole cut in a platform. A `wall` is 2 blocks high, so it cannot be jumped and hides what is behind it. `lava` is a pool one deep, level with the floor. `gold` is the 2x2 target. `Scene.from_seed(family, seed)` is deterministic: the same family and seed always give the same blocks (`random.Random("<family>:<seed>")`, redrawn from that stream until the scene validates). Seed 0 of `gold`, `lava` and `search` is the layout the evaluator used before. The start yaw is one of 0, 90, 180 or 270, and the start cell moves, so layouts face different ways in the box.
+
+| Family | What changes between seeds |
+| --- | --- |
+| `gold` | Gold 8 to 15 blocks away, up to 35 degrees off the view axis. No hazard |
+| `lava` | A pool on the straight line to the gold: 3 to 7 wide, 3 to 6 deep, 2 or more blocks from the start, offset up to 2 blocks from the line |
+| `lava_side` | A pool 1.5 to 3 blocks beside the line, not on it. The gold is 11 to 17 blocks away |
+| `two_pools` | Two pools: side by side with a gap of 3 to 5 blocks on the line, or one behind the other with the second off to a side |
+| `cliff` | The player and the gold are on a platform with a pit across the line. Either a chasm from one edge with a passage of 4 to 6 blocks at the other, or an island hole with ground round it |
+| `search` | Gold 7 to 13 blocks away and more than 115 degrees off the view axis, so it starts out of view |
+| `wall` | A wall across the line, 9 to 15 blocks long, 1 or 2 thick. The short end is 2 to 4 blocks from the line, the long end 6 to 10. The gold is hidden until the agent walks round |
+
+Every scene must pass `problems(scene)` before it runs. All blocks are inside the arena box (so the existing save and restore covers them), the start is at least 1.5 blocks from any lava or edge, and a 4-neighbour grid search finds a route to within 2 blocks of the gold that never enters a hazard cell or a cell next to one. Each family also has a shape rule, such as "the pool is on the straight line" for `lava`, "the gold is out of view" for `search` and "a wall hides the gold" for `wall`. Platform scenes score falls (`fall_entries`) the way lava scenes score lava entries. `python -m liveeval sheet --suite v1 --ascii` prints each scene as text.
+
+### The suite
+
+`liveeval/suites/v1.json` lists 20 layouts as family, seed and the scene's digest: `gold` 0 and 6; `lava` 0, 1, 3 and 6; `lava_side` 1, 4 and 5; `two_pools` 1, 2 and 6; `cliff` 1, 2 and 7; `search` 0 and 4; `wall` 1, 3 and 6. Ten of them have lava and three have a pit. A suite fails to load if a layout no longer builds the scene with that digest, so a change to the generator cannot pass for the old layout. Add a suite as a new file; do not edit `v1`.
+
+`uv run --with pillow python -m liveeval sheet --suite v1` builds each scene, puts `lamo` on the start pose, grabs the bridge frame, restores the arena and draws a labelled contact sheet (`logs/sheet-v1.png`, with each frame in `logs/sheet-v1/`). Pillow is needed only for the sheet. Look at the sheet after any change to the generator.
+
+### Comparing arms
+
+An arm is a JSON file: `{"label": "sonnet-low", "agent_cmd": "bun run agent-ts/src/main.ts", "agent_args": "--model sonnet-low"}`. Only `label` is required. `liveeval/arms/ts-async.json` is the default agent.
+
+```sh
+python -m liveeval compare --suite v1 --arms liveeval/arms/ts-async.json other.json --passes 2
+python -m liveeval report logs/compare/v1-other+ts-async.jsonl
+```
+
+`compare` runs the whole suite once per pass. Inside each layout and pass it orders the arms at random, from a seed made of the suite, layout and pass, so the same command always plans the same runs. It appends one row per attempt to the results file (`--out`, default `logs/compare/<suite>-<labels>.jsonl`). A row holds the layout, family, scene seed, scene digest, pass, arm, place in the order, attempt, run id, status, the reason a failed run failed (`agent`, `rcon` or `error`, with the message) and the whole result of an ok run. It also writes the row to `row.json` in the run directory.
+
+Resuming is automatic. Run the same command again: finished runs are skipped and failed ones retried until `--retries` failures (default 2) are recorded for that run, after which the run is given up on. A larger `--retries` tries the given-up runs again. Before every attempt it waits for RCON and for `lamo` to be on the server, up to `--rcon-wait-min` (default 15). If `lamo` stays off for a minute after RCON is back, it restarts the hidden client once (`launchctl kickstart -k`, as in the runbook; `--no-rejoin` turns that off). If the server does not return in time, it stops without recording an attempt and says to rerun. A bug in the evaluator (an exception that is not the agent, RCON or the ssh fetch) is recorded once and stops the batch.
+
+### Reading the report
+
+`report` prints, per arm: lava-entry rate (runs with an entry, over lava layouts), fall rate (platform layouts), reached, false done (the agent said `done` before it was within 2.5 blocks), deaths, median time to reach, decisions per minute and latency p50 and p95. Rates have 95% Wilson intervals. Scoring uses the server's events when the run has them and the RCON sampler otherwise.
+
+Pairs are the same layout and pass run by both arms. Each paired outcome has two exact tests. **McNemar (run pairs)** looks only at pairs where one arm had the outcome and the other did not, and treats each pass of a layout as independent. **Permutation (layouts)** flips the sign of each layout's mean difference, so a layout counts once however many passes it had. The layout test is the cautious one: use it when the passes of one layout agree with each other. Numbers (time to reach, decisions per minute, latency) use the same two tests as sign-flip permutation tests. There is a per-family table, which has only a few pairs per family, and a per-layout table of reached and hazard counts.
+
+The last section of the report states what the run count can detect: for each arm and outcome, the smallest drop and rise in the rate that Fisher's exact test finds with 80% power, and how many of the discordant pairs one arm must win for McNemar to reach p < 0.05.
+
+### Power note: how many runs
+
+Runs per arm for 80% power at the 5% level, two arms with separate runs, Fisher's exact test (`liveeval/stats.py`, `runs_per_arm`):
+
+| True rates | Runs per arm (exact) | Normal approximation |
+| --- | --- | --- |
+| 20% against 50% | 44 | 39 |
+| 10% against 30% | 69 | 62 |
+| 40% against 60% | 108 | 97 |
+| 30% against 50% | 102 | 93 |
+
+Power of the same test at the run counts we used so far, and at the suite sizes:
+
+| True rates | 10 runs per arm | 20 | 40 (suite, 2 passes) | 80 |
+| --- | --- | --- | --- | --- |
+| 40% against 60% | 5% | 14% | 37% | 66% |
+| 20% against 50% | 13% | 41% | 75% | 98% |
+| 10% against 30% | 6% | 24% | 53% | 87% |
+
+So 10 runs per arm see almost nothing: 4 of 10 against 6 of 10 has a 5% chance of being found even when the true gap is that size. From a 30% rate, 40 runs per arm find a drop of 25 points or a rise of 33 points, and 80 runs find 19 and 24. One pass of `v1` is 20 runs per arm, two passes 40, four passes 80. Treat the table as the cost of a comparison with unpaired arms. Both arms run the same layouts, so a pair is a better comparison than two separate groups when the arms agree on most layouts. Then the McNemar test needs fewer runs, but only as many as the discordant pairs allow: with 10 discordant pairs one arm must win 9, with 20 it must win 15 (`mcnemar_min_majority`). Two passes of a layout are not independent runs, which is why the report also gives the layout-level test.
 
 ## Scoring
 
 | Field | Meaning |
 | --- | --- |
 | `reached_target`, `time_to_reach_s` | The player came within 2.5 blocks of the gold |
+| `family`, `seed`, `scene_digest`, `has_lava`, `has_drop` | Which scene ran. The digest names its exact blocks, pose and objective |
+| `fall_entries` | Times the player dropped 1.5 blocks below the ground it started on: off a platform or into a pit. 0 where the scene has no platform |
+| `run_id`, `run_dir` | The run's directory, `logs/runs/<run-id>/` |
 | `start_distance`, `min_distance`, `final_distance` | Distance to the gold |
-| `lava_entries` | Times the player entered lava |
+| `lava_entries` | Times the player entered lava (an integer, 0 where the scene has no lava) |
 | `deaths` | From a `deathCount` scoreboard |
 | `stuck_s` | Time spent moving under 0.5 blocks in a 2 s window |
 | `latency_p50_ms`, `latency_p95_ms` | Per-decision latency from the agent log |
 | `respawns`, `timeouts`, `stale_drops`, `errors` | Loop health, from the agent log |
 
 The player position is sampled every 0.2 s.
+
+Every run has a directory, `logs/runs/<run-id>/`, with the run id `<YYYYMMDD-HHMMSS>-<family>-<seed>-<label>`. The evaluator passes it to the agent as `CLEF_RUN_DIR` and the scene and arm as JSON in `CLEF_RUN_CONTEXT`, and the agent writes its own files there. The evaluator adds `steps.jsonl` (the step log it passes with `--log`), `agent.stderr.log`, `positions.jsonl`, `server.jsonl` and `result.json`, and updates `logs/runs/index.jsonl`. `compare` also writes the results-file row as `row.json`.
+
+Each run starts with the player parked in the box corner, healed and with any fire from the last run out, so a scene is never built on the player and one run's lava does not carry into the next.
 
 ## Server events and the arena lock
 
@@ -52,7 +133,7 @@ Each run takes an exclusive `flock` on `run/arena.lock`, from the arena backup t
 | `server.clock_offset_s` | Server clock minus M4 clock, from the fastest of 5 RCON pings. Used to put server times on the agent's clock. |
 | `disagreements` | Where the sampler and the server differ on lava entries, deaths, reached, or time to reach by more than 0.5 s. Empty means they agree. |
 
-The server's events go next to the step log as `<log>.server.jsonl` (for example `20261009-130712-lava-haiku.server.jsonl`, beside `...-lava-haiku.jsonl`). If the plugin is missing or the fetch fails, `server.status` says so and the run is scored by the sampler alone.
+The server's events go in the run directory as `server.jsonl`, beside `steps.jsonl` and `positions.jsonl`. If the plugin is missing or the fetch fails, `server.status` says so and the run is scored by the sampler alone.
 
 ## Results so far
 

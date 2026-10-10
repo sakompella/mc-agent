@@ -41,7 +41,13 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 - **episode** or **run**: one agent session with one objective, up to a time limit.
 - **objective**: the task given to the agent, such as "walk to the gold block".
-- **scenario**: a scene built for a run: `gold`, `lava`, `search`.
+- **scene**: the blocks, start pose and objective of one run, as data (`liveeval/scene.py`). `Scene.from_seed(family, seed)` is deterministic.
+- **family**: a kind of scene: `gold`, `lava`, `lava_side`, `two_pools`, `cliff`, `search`, `wall`.
+- **scenario**: the old name for a fixed scene: `gold`, `lava` and `search` are seed 0 of those families.
+- **suite**: a fixed list of layouts (family and seed), such as `v1`, with 20 layouts.
+- **layout**: one family and seed in a suite.
+- **arm**: one agent command and label in a comparison.
+- **pass**: one run of every layout by every arm. Two arms that ran the same layout in the same pass are a **pair**.
 - **arena**: the fixed area where scenarios are built, saved and restored. One run at a time, enforced by `run/arena.lock`.
 - **live eval**: running and scoring scenarios in the real game with `python -m liveeval`.
 - **reached**: `lamo` got within 2.5 blocks of the target.
