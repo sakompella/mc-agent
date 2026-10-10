@@ -8,7 +8,7 @@ As of 2026-10-10 the design is agreed in outline. Stage 1, the offline core and 
 
 A **player** is a human. The AI is **the agent**; its character in the game is `lamo`.
 
-**Async** means the Unreal-style design. The model calls a tool and gets an immediate "running" reply; the action happens in the background, and its real result arrives later as a separate message in the same conversation. How a running action is referred to is up to each tool: an id, a new call that replaces the old one, or something else. The **goal-first harness** is today's `agent-ts`: one rebuilt request per step, aimed at one objective that ends with `done`.
+**Async** means the Unreal-style design. The model calls a tool and gets an immediate "running" reply; the action happens in the background, and its real result arrives later as a separate message in the same conversation. How a running action is referred to is up to each tool. One example is "running, id N", where a later message reports the result for id N. Others are a new call that replaces or restarts the old one, or something else. The **goal-first harness** is today's `agent-ts`: one rebuilt request per step, aimed at one objective that ends with `done`.
 
 ## What the agent has to do
 
