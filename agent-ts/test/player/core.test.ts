@@ -1,305 +1,360 @@
 import { describe, expect, test } from "bun:test";
+import type { Message } from "@earendil-works/pi-ai";
+import { Type } from "@earendil-works/pi-ai";
 import fc from "fast-check";
 import { admit, DEFAULT_LIMITS } from "../../src/player/admit.ts";
-import type { DecisionReply, Evidence, MemoryPatch, PlayerSession } from "../../src/player/domain.ts";
-import { instant, parseText, revision, text, type MemoryId, type MessageId, type ObservationId } from "../../src/player/ids.ts";
-import { applyPatch, emptyMemory, invalidate, MEMORY_MAX_ENTRIES, select } from "../../src/player/memory.ts";
-import { buildPacket, cardStrategy, DRIVER_BUDGET, findEvaluatorLeaks, renderDriverText, selectMemory, threadStrategy } from "../../src/player/packet.ts";
-import { HISTORY_MAX } from "../../src/player/reduce.ts";
-import { parseDecisionReply, scopeOf } from "../../src/player/reply.ts";
-import { initialSession, replay } from "../../src/player/reduce.ts";
-import { move, profile, Rig, SESSION, t } from "./support.ts";
+import { buildSummary, isBusy, DEFAULT_COMPACTION, shouldCompactEarly, SUMMARY_MARK } from "../../src/player/compaction.ts";
+import { DeadlineExceeded, VirtualClock } from "../../src/player/clock.ts";
+import type { MessageId } from "../../src/player/ids.ts";
+import { instant, parseBlock, parseId, parseText } from "../../src/player/ids.ts";
+import { describeEvent, journalLines, searchJournal } from "../../src/player/journal.ts";
+import { initialSession, replay, reminderText } from "../../src/player/reduce.ts";
+import { initialScreen, parseScreenState, renderScreenState, type ScreenState } from "../../src/player/screen.ts";
+import { limitImages, register, type AgentTool } from "../../src/player/tools.ts";
+import { gameScreen, move, profile, Rig, SESSION, t } from "./support.ts";
 
-const evidence = (o = "o0"): Evidence => [{ kind: "pixels", observation: o as ObservationId, region: "full" }];
-const draft = (body: string, kind: "landmark" | "experience" = "landmark") => ({ kind, text: text(body, 300), evidence: evidence(), activity: null, invalidatedBy: [] as const });
+const msg = (id: string, body: string) => ({ kind: "message", message: { id: id as MessageId, kind: "message", text: t(body), at: instant(0) } }) as const;
+const inventory = (patch: Partial<ScreenState> = {}): ScreenState => gameScreen({ kind: "inventory", title: "Inventory", ...patch });
+const damage = { kind: "damage", from: 20, to: 14 } as const;
 
-describe("text and ids", () => {
+describe("the clock never hangs a run", () => {
+	test("awaiting a sleep that nothing advances is caught by `until`, not left to spin", async () => {
+		const clock = new VirtualClock(0);
+		await expect(clock.until(clock.sleep(10_000_000), 1000)).rejects.toBeInstanceOf(DeadlineExceeded);
+	});
+
+	test("a clock refuses to run past its own virtual and real limits", async () => {
+		const virtual = new VirtualClock(0, { virtualMs: 1000, wallMs: 60_000, timers: 1000 });
+		await expect(virtual.advance(5000)).rejects.toBeInstanceOf(DeadlineExceeded);
+		const storm = new VirtualClock(0, { virtualMs: 1e9, wallMs: 60_000, timers: 50 });
+		const forever = async () => {
+			for (;;) await storm.sleep(1);
+		};
+		void forever();
+		await expect(storm.advance(10_000)).rejects.toBeInstanceOf(DeadlineExceeded);
+	});
+
+	test("timers fire in order and work awaited on them runs between", async () => {
+		const clock = new VirtualClock(0);
+		const order: number[] = [];
+		void clock.sleep(30).then(() => order.push(30));
+		void clock.sleep(10).then(() => order.push(10));
+		await clock.advance(50);
+		expect(order).toEqual([10, 30]);
+		expect(clock.now()).toBe(50);
+	});
+});
+
+describe("parsing at the boundary", () => {
 	test("parsed text is never longer than its bound and has no control characters", () => {
 		fc.assert(
 			fc.property(fc.string(), fc.integer({ min: 5, max: 400 }), (raw, max) => {
-				const parsed = parseText(raw, max);
-				if (parsed === null) return raw.replace(/[\s\u0000-\u001f\u007f]+/g, "") === "";
-				return parsed.length <= max && !/[\u0000-\u001f\u007f]/.test(parsed) && parsed === parsed.trim();
+				const parsed = parseText("t", raw, max);
+				if (parsed.isErr()) return raw.replace(/[\s\u0000-\u001f\u007f]+/g, "") === "";
+				return parsed.value.length <= max && !/[\u0000-\u001f\u007f]/.test(parsed.value) && parsed.value === parsed.value.trim();
 			}),
 		);
 	});
+
+	test("ids are short and plain, and anything else is an error", () => {
+		expect(parseId("id", "msg-12").isOk()).toBe(true);
+		for (const bad of ["", "a b", "x".repeat(65), "../etc"]) expect(parseId("id", bad).isErr()).toBe(true);
+	});
 });
 
-describe("memory", () => {
-	test("a patch written under an old revision is refused, and the memory is unchanged", () => {
-		const first = applyPatch(emptyMemory(), revision(0), { add: [draft("shelter by the river")], supersede: [] }, "2026-10-10T10:00:00Z");
-		expect(first.kind).toBe("committed");
-		if (first.kind !== "committed") return;
-		const stale = applyPatch(first.memory, revision(0), { add: [draft("another")], supersede: [] }, "2026-10-10T10:00:01Z");
-		expect(stale).toEqual({ kind: "conflict", current: revision(1) });
+describe("the screen state is a closed type", () => {
+	const good = { kind: "game", title: null, hud: { health: 20, hunger: 20, armor: 0, air: null, xpLevel: 3 }, slots: [], chat: ["lamo joined"] };
+
+	test("a screen state with only what a screen shows parses and renders without a hotbar", () => {
+		const parsed = parseScreenState(good);
+		expect(parsed.isOk()).toBe(true);
+		if (parsed.isOk()) expect(renderScreenState(parsed.value)).not.toMatch(/hotbar/i);
 	});
 
-	test("the store never holds more than its bound, however many patches arrive", () => {
+	test("no forbidden field can be added at any level: coordinates, world data, distances, mob health, the hotbar", () => {
+		const forbidden = ["x", "y", "z", "position", "coordinates", "pos", "yaw", "pitch", "biome", "seed", "hotbar", "selectedSlot", "distance", "mobHealth", "entities", "blockAt", "targetBlock", "dimension", "gameTime", "server"];
 		fc.assert(
-			fc.property(fc.array(fc.integer({ min: 1, max: 40 }), { minLength: 1, maxLength: 30 }), (sizes) => {
-				let memory = emptyMemory();
-				for (const n of sizes) {
-					const patch: MemoryPatch = { add: Array.from({ length: n }, (_, i) => draft(`claim ${i} about ${n}`, i % 2 === 0 ? "experience" : "landmark")), supersede: [] };
-					const result = applyPatch(memory, memory.revision, patch, "2026-10-10T10:00:00Z");
-					if (result.kind !== "committed") return false;
-					memory = result.memory;
-					if (Object.keys(memory.entries).length > MEMORY_MAX_ENTRIES) return false;
+			fc.property(fc.constantFrom(...forbidden), fc.constantFrom("screen", "hud", "slot"), fc.integer({ min: -1000, max: 1000 }), (key, level, value) => {
+				const raw = structuredClone(good) as Record<string, unknown>;
+				if (level === "screen") raw[key] = value;
+				else if (level === "hud") (raw.hud as Record<string, unknown>)[key] = value;
+				else {
+					raw.kind = "inventory";
+					raw.slots = [{ slot: 0, item: "Oak Log", count: 1, tooltip: null, [key]: value }];
 				}
-				return true;
+				return parseScreenState(raw as never).isErr();
 			}),
 		);
 	});
 
-	test("a selection stays inside its token budget and never offers a superseded entry", () => {
+	test("slots show only while an inventory or container is open", () => {
+		const slots = [{ slot: 0, item: "Oak Log", count: 4, tooltip: "Oak Log" }];
+		expect(parseScreenState({ ...good, slots }).isErr()).toBe(true);
+		expect(parseScreenState({ ...good, kind: "inventory", title: "Inventory", slots }).isOk()).toBe(true);
+	});
+
+	test("the type itself has no place for a hotbar or a position", () => {
+		// @ts-expect-error a screen state has no hotbar
+		const withHotbar: ScreenState = { ...initialScreen(), hotbar: [] };
+		// @ts-expect-error a screen state has no coordinates
+		const withPosition: ScreenState = { ...initialScreen(), x: 1 };
+		expect([withHotbar, withPosition]).toHaveLength(2);
+	});
+});
+
+describe("tools", () => {
+	test("a blocking tool cannot say it touches the game", () => {
+		const params = Type.Object({});
+		const fine: AgentTool<typeof params> = { kind: "blocking", replay: "safe", name: "n", description: "d", parameters: params, run: async () => (await import("better-result")).Result.ok("ok") };
+		// @ts-expect-error blocking tools never touch the game
+		const bad: AgentTool<typeof params> = { ...fine, touchesGame: true };
+		expect([fine, bad]).toHaveLength(2);
+	});
+
+	test("an async tool ends its turn once started; a blocking one does not", async () => {
+		const { Result } = await import("better-result");
+		const params = Type.Object({});
+		const started = register<typeof params>({ kind: "async", touchesGame: true, name: "a", description: "d", parameters: params, start: async () => Result.ok("Running.") });
+		const quick = register<typeof params>({ kind: "blocking", replay: "safe", name: "b", description: "d", parameters: params, run: async () => Result.ok("done") });
+		const api = {} as never;
+		const run = async (tool: typeof started) => tool.execute({}, api, undefined as never);
+		expect((await run(started)).control).toEqual({ terminate: true });
+		expect((await run(quick)).control).toBeUndefined();
+	});
+
+	test("old pictures become a line of text before any text is dropped, and the newest are kept", () => {
+		const image = { type: "image" as const, data: "AA==", mimeType: "image/png" };
+		const user = (n: number): Message => ({ role: "user", content: [{ type: "text", text: `event ${n}` }, image], timestamp: n });
 		fc.assert(
-			fc.property(fc.array(fc.string({ minLength: 3, maxLength: 120 }), { minLength: 1, maxLength: 40 }), fc.integer({ min: 0, max: 400 }), fc.string(), (bodies, budget, query) => {
-				const added = applyPatch(emptyMemory(), revision(0), { add: bodies.map((b) => draft(b)), supersede: [] }, "u");
-				if (added.kind !== "committed") return false;
-				const dead = added.added[0] as MemoryId;
-				const swept = applyPatch(added.memory, added.memory.revision, { add: [], supersede: [{ id: dead, reason: text("old", 10) }] }, "u");
-				if (swept.kind !== "committed") return false;
-				const picked = select(swept.memory, { activity: null, text: query, recalled: [], budgetTokens: budget });
-				return picked.tokens <= budget && picked.entries.every((e) => e.id !== dead);
+			fc.property(fc.integer({ min: 1, max: 12 }), fc.integer({ min: 0, max: 6 }), (count, keep) => {
+				const messages = Array.from({ length: count }, (_, i) => user(i));
+				const limited = limitImages(messages, keep);
+				const pictures = limited.filter((m) => m.role === "user" && typeof m.content !== "string" && m.content.some((b) => b.type === "image")).length;
+				const texts = limited.every((m, i) => m.role === "user" && typeof m.content !== "string" && m.content.some((b) => b.type === "text" && b.text.startsWith(`event ${i}`)));
+				const newestKept = limited.slice(Math.max(0, count - keep)).every((m) => m.role === "user" && typeof m.content !== "string" && m.content.some((b) => b.type === "image"));
+				return pictures === Math.min(count, keep) && texts && newestKept;
 			}),
 		);
-	});
-
-	test("death makes a belongings claim uncertain and keeps its evidence", () => {
-		const added = applyPatch(emptyMemory(), revision(0), { add: [{ ...draft("I left wood in the chest"), invalidatedBy: ["death"] }, draft("the river bend")], supersede: [] }, "u");
-		if (added.kind !== "committed") throw new Error("patch");
-		const after = invalidate(added.memory, "death");
-		const states = Object.values(after.entries).map((e) => [e.text as string, e.status as string]);
-		expect(states).toContainEqual(["I left wood in the chest", "uncertain"]);
-		expect(states).toContainEqual(["the river bend", "current"]);
-		expect(after.revision).toBe(revision(2));
-	});
-});
-
-describe("reply parsing", () => {
-	const rig = new Rig().boot();
-	const started = rig.start();
-	const packet = buildPacket({ state: rig.state, observation: started.observation, memory: selectMemory(rig.state), now: instant(rig.t) });
-	const scope = scopeOf(packet);
-	const parse = (value: unknown) => parseDecisionReply(JSON.stringify(value), scope);
-
-	test("a move is parsed, and anything off the grid is refused", () => {
-		expect(parse({ kind: "act", intent: { kind: "move", direction: "forward", duration_ms: 500 }, reason: "walk" })).toMatchObject({ ok: true, value: { kind: "act", action: { intent: { kind: "move", duration: 500 } } } });
-		for (const bad of [{ kind: "move", direction: "forward", duration_ms: 700 }, { kind: "move", direction: "up", duration_ms: 500 }, { kind: "look", yaw_deg: 400 }, { kind: "tap", key: "drop" }]) {
-			expect(parse({ kind: "act", intent: bad, reason: "x" }).ok).toBe(false);
-		}
-	});
-
-	test("text that is not one JSON object fails, fenced JSON does not", () => {
-		expect(parseDecisionReply("walk forward", scope).ok).toBe(false);
-		expect(parseDecisionReply("[1]", scope).ok).toBe(false);
-		const fenced = `\`\`\`json\n${JSON.stringify({ kind: "wait", reason: "looking", review_after_s: 5 })}\n\`\`\``;
-		expect(parseDecisionReply(fenced, scope).ok).toBe(true);
-	});
-
-	test("an id the packet did not show is refused", () => {
-		expect(parse({ kind: "say", text: "hi", reply_to: "msg-9" }).ok).toBe(false);
-		expect(parse({ kind: "activity-update", activity: "a99", change: { kind: "resume" } }).ok).toBe(false);
-		expect(parse({ kind: "reflect", memory: { supersede: [{ id: "m1", reason: "x" }] } }).ok).toBe(false);
-	});
-
-	test("random JSON never throws and never yields an invalid parse", () => {
-		fc.assert(fc.property(fc.jsonValue(), (value) => {
-			const result = parse(value);
-			return result.ok || typeof result.error === "string";
-		}));
-	});
-});
-
-describe("admission", () => {
-	const ready = () => {
-		const rig = new Rig().boot();
-		const a = rig.state.current!;
-		expect(rig.state.activities[a]?.state.kind).toBe("active");
-		return rig;
-	};
-	const admitAt = (rig: Rig, started: ReturnType<Rig["start"]>, reply: DecisionReply, afterMs = 0) =>
-		admit(reply, started.basis, { session: rig.state, now: instant(rig.t + afterMs), decision: started.decision, limits: DEFAULT_LIMITS });
-	const act: DecisionReply = { kind: "act", action: move(), memory: null };
-
-	test("a fresh move on the current basis is admitted with the harness's stop conditions", () => {
-		const rig = ready();
-		const started = rig.start();
-		const verdict = admitAt(rig, started, act, 300);
-		expect(verdict.kind).toBe("admitted");
-		if (verdict.kind === "admitted") expect(verdict.action?.proposal.stopWhen.map((s) => s.kind)).toEqual(["screen-changed", "hud-alert"]);
-	});
-
-	test("a safety change after the frame makes the reply stale, and so does an old frame", () => {
-		const rig = ready();
-		const started = rig.start();
-		rig.advance(100).signal((o) => ({ kind: "hud-change", evidence: { kind: "pixels", observation: o.id, region: "full" }, suspected: "damage" }));
-		expect(admitAt(rig, started, act)).toEqual({ kind: "rejected", reason: "stale-basis" });
-		const slow = ready();
-		const late = slow.start();
-		expect(admitAt(slow, late, act, 4100)).toEqual({ kind: "rejected", reason: "stale-frame" });
-		expect(admitAt(slow, late, act, 3000).kind).toBe("admitted");
-	});
-
-	test("a fast reply has a 1 s age limit and a hard deadline 1250 ms after capture", () => {
-		const rig = ready();
-		rig.reply(rig.start(), { kind: "intend", activity: { purpose: t("gather"), intention: t("walk to the tree"), visibleSuccess: t("tree adjacent"), origin: { kind: "self" }, interrupt: { how: "abandon", why: t("survey done") }, reviewAfterMs: 30_000 as never }, intent: { instruction: t("approach the tree"), anchor: null, allowed: ["move"], reviewAfterMs: 10_000 as never, stopWhen: [] }, commitment: null, memory: null });
-		const fast = rig.start("fast", 100);
-		const long: DecisionReply = { kind: "act", action: move("forward", 1000), memory: null };
-		const verdict = admitAt(rig, fast, long, 200);
-		expect(verdict.kind).toBe("admitted");
-		if (verdict.kind === "admitted") expect(verdict.action!.validUntil).toBe(instant(rig.t - 100 + 1250));
-		expect(admitAt(rig, fast, act, 950)).toEqual({ kind: "rejected", reason: "stale-frame" });
-	});
-
-	test("a reply chosen before a move was applied may continue it but may not turn", () => {
-		const rig = ready();
-		rig.reply(rig.start(), act);
-		const proposed = rig.state.control.action;
-		if (proposed?.kind !== "proposed") throw new Error("the first action should be proposed");
-		const before = rig.start();
-		rig.advance(100);
-		rig.send({ kind: "action", action: proposed.action.id, state: { kind: "running", action: proposed.action, command: "c1" as never, appliedAt: 1 as never, appliedLocal: instant(rig.t) } });
-		const turn: DecisionReply = { kind: "act", action: { intent: { kind: "look", yaw: -45 as never, pitch: 0 as never, overMs: 0 }, stopWhen: [], reason: t("turn") }, memory: null };
-		expect(admitAt(rig, before, turn)).toEqual({ kind: "rejected", reason: "intervening-input" });
-		expect(admitAt(rig, before, act).kind).toBe("admitted");
-		expect(admitAt(rig, before, { kind: "act", action: move("left"), memory: null })).toEqual({ kind: "rejected", reason: "intervening-input" });
-	});
-});
-
-describe("packets", () => {
-	test("a packet stays under its token ceiling and keeps every open commitment, however much memory there is", () => {
-		const rig = new Rig().boot();
-		rig.send({ kind: "message", message: { id: "msg1" as MessageId, kind: "remember-request", text: t("Come back to the base before night."), at: instant(rig.t) } });
-		const many = applyPatch(rig.state.memory, rig.state.memory.revision, { add: Array.from({ length: 200 }, (_, i) => draft(`landmark number ${i} ${"far ".repeat(20)}`)), supersede: [] }, "u");
-		if (many.kind !== "committed") throw new Error("patch");
-		const state: PlayerSession = { ...rig.state, memory: many.memory };
-		const packet = buildPacket({ state, observation: rig.observation(), memory: selectMemory(state), now: instant(rig.t) });
-		expect(packet.accounting.tokens).toBeLessThanOrEqual(DRIVER_BUDGET.total);
-		expect(packet.commitments.map((c) => c.text)).toContain("Come back to the base before night.");
-		expect(packet.accounting.omitted.memories).toBeGreaterThan(0);
-		expect(renderDriverText(packet)).toContain("Come back to the base");
-	});
-
-	test("a packet holds no evaluator key or value, even when the run context is full of them", () => {
-		const rig = new Rig().boot();
-		const packet = buildPacket({ state: rig.state, observation: rig.observation(), memory: selectMemory(rig.state), now: instant(rig.t) });
-		expect(findEvaluatorLeaks(packet)).toEqual([]);
-		expect(findEvaluatorLeaks({ nested: [{ seed: 4 }] })).toEqual(["$.nested[0].seed"]);
-		expect(findEvaluatorLeaks({ a: "lava_side-17" }, ["lava_side"])).toEqual(["$.a=lava_side"]);
-	});
-});
-
-describe("thread context", () => {
-	const talk = (rig: Rig, n: number, from = 0) => {
-		for (let i = from; i < from + n; i++) rig.advance(1000).send({ kind: "message", message: { id: `msg${i}` as MessageId, kind: "message", text: t(`the owner says something number ${i}`), at: instant(rig.t) } });
-	};
-	const packetOf = (rig: Rig, strategy = threadStrategy()) => buildPacket({ state: rig.state, observation: rig.observation(), memory: selectMemory(rig.state, strategy), now: instant(rig.t), strategy });
-
-	test("history is rich text in time order, and a longer history keeps the earlier lines as its prefix", () => {
-		const rig = new Rig().boot();
-		talk(rig, 30);
-		const early = packetOf(rig);
-		talk(rig, 20, 30);
-		const later = packetOf(rig);
-		expect(early.history.length).toBeGreaterThan(30);
-		expect([...later.history].slice(0, early.history.length)).toEqual([...early.history]);
-		expect(later.history.some((l) => l.includes("the owner said: the owner says something number 49"))).toBe(true);
-		expect(renderDriverText(later)).toContain("What has happened, oldest first");
-	});
-
-	test("past the bound the oldest lines fold into a short period account, and the history stays bounded", () => {
-		const rig = new Rig().boot();
-		talk(rig, HISTORY_MAX);
-		expect(rig.state.history.length).toBeLessThanOrEqual(HISTORY_MAX);
-		expect(rig.state.periods.length).toBeGreaterThan(0);
-		expect(rig.state.periods[0]!.text).toContain("heard");
-		const packet = packetOf(rig);
-		expect(packet.periods.length).toBe(rig.state.periods.length);
-		expect(packet.accounting.tokens).toBeLessThanOrEqual(packet.accounting.ceiling);
-	});
-
-	test("card and thread differ only in what they carry: the card has no history and one picture", () => {
-		const rig = new Rig().boot();
-		rig.reply(rig.start(), { kind: "wait", reason: t("looking around"), reviewAfterMs: 5000 as never, account: t("I am getting my bearings.") });
-		rig.reply(rig.start(), { kind: "wait", reason: t("still looking"), reviewAfterMs: 5000 as never });
-		const card = packetOf(rig, cardStrategy());
-		const thread = packetOf(rig, threadStrategy());
-		expect(card.history).toHaveLength(0);
-		expect(card.images).toHaveLength(1);
-		expect(thread.images.length).toBeGreaterThan(1);
-		expect(thread.account).toBe("I am getting my bearings.");
-		expect(card.account).toBe("I am getting my bearings.");
-		expect(thread.history.some((l) => l.includes("[account]"))).toBe(true);
 	});
 });
 
 describe("reduce", () => {
-	test("the journal replays to the same state, which is plain JSON", () => {
-		const rig = new Rig().boot();
-		const started = rig.start();
-		rig.reply(started, { kind: "intend", activity: { purpose: t("gather wood"), intention: t("walk to the tree"), visibleSuccess: t("a tree is adjacent"), origin: { kind: "self" }, interrupt: { how: "abandon", why: t("survey done") }, reviewAfterMs: 30_000 as never }, intent: null, commitment: null, memory: null });
-		rig.advance(500).signal((o) => ({ kind: "screen", evidence: { kind: "pixels", observation: o.id, region: "full" }, value: "death" }));
-		const rebuilt = replay(initialSession({ id: SESSION, profile }), rig.journal);
-		expect(rebuilt).toEqual(rig.state);
-		expect(JSON.parse(JSON.stringify(rig.state))).toEqual(rig.state);
+	test("a death clears the instruction, marks the mode, and tells the agent what was seen", () => {
+		const rig = new Rig().boot().instruct();
+		expect(rig.state.control.instruction).not.toBeNull();
+		rig.advance(500).signal({ kind: "death", seen: t("the chat says lamo was slain by a zombie") });
 		expect(rig.state.mode).toBe("recovering");
-		expect(rig.state.belongings.kind).toBe("uncertain");
+		expect(rig.state.control.instruction).toBeNull();
+		const notice = rig.effects.filter((e) => e.kind === "notify").at(-1);
+		expect(notice?.kind === "notify" && notice.notice.urgent && notice.notice.text.includes("lamo was slain")).toBe(true);
+	});
+
+	test("damage revokes input, makes earlier replies stale, and a stale movement reply is refused", () => {
+		const rig = new Rig().boot().instruct();
+		const started = rig.start();
+		rig.advance(100).signal(damage);
+		expect(rig.effects.some((e) => e.kind === "revoke")).toBe(true);
+		rig.returned(started, move());
+		expect(rig.state.control.action?.kind).not.toBe("proposed");
+		expect(rig.state.recent.at(-1)).toContain("not accepted");
+	});
+
+	test("a screen opening hands the input to the GUI controller and the instruction waits", () => {
+		const rig = new Rig().boot().instruct();
+		rig.advance(200).signal({ kind: "screen", value: "inventory" }, inventory());
+		expect(rig.state.control.owner).toBe("gui");
+		expect(rig.state.control.instruction).not.toBeNull();
+		rig.advance(2000).send({ kind: "gui-finished", outcome: t("closed the inventory"), ok: true });
+		rig.signal({ kind: "screen", value: "game" }, gameScreen());
+		expect(rig.state.control.owner).toBe("movement");
+	});
+
+	test("the controllers never both hold the input: a GUI reply is refused while movement owns it", () => {
+		const rig = new Rig().boot().instruct();
+		const started = rig.start("gui");
+		rig.returned(started, { intent: { kind: "tap", key: "close_screen" }, stopWhen: [], reason: t("close") });
+		expect(rig.state.control.action).toBeNull();
 	});
 
 	const op = fc.oneof(
-		fc.record({ k: fc.constant("reply" as const), pick: fc.integer({ min: 0, max: 5 }), driver: fc.boolean() }),
+		fc.record({ k: fc.constant("movement" as const), pick: fc.integer({ min: 0, max: 3 }) }),
 		fc.record({ k: fc.constant("signal" as const), pick: fc.integer({ min: 0, max: 5 }) }),
-		fc.record({ k: fc.constant("message" as const), n: fc.integer({ min: 0, max: 1000 }) }),
+		fc.record({ k: fc.constant("message" as const), n: fc.integer({ min: 0, max: 50 }) }),
+		fc.record({ k: fc.constant("instruct" as const) }),
+		fc.record({ k: fc.constant("turn" as const) }),
+		fc.record({ k: fc.constant("say" as const), n: fc.integer({ min: 0, max: 50 }) }),
 		fc.record({ k: fc.constant("time" as const), ms: fc.integer({ min: 1, max: 5000 }) }),
 		fc.record({ k: fc.constant("boot" as const) }),
 	);
 
 	test("any run of events keeps the session consistent, bounded and replayable", () => {
 		fc.assert(
-			fc.property(fc.array(op, { minLength: 1, maxLength: 60 }), (ops) => {
+			fc.property(fc.array(op, { minLength: 1, maxLength: 80 }), (ops) => {
 				const rig = new Rig().boot();
 				let lastFence = rig.state.control.fence;
 				for (const o of ops) {
 					if (o.k === "time") rig.advance(o.ms);
 					else if (o.k === "boot") rig.boot();
-					else if (o.k === "message") rig.send({ kind: "message", message: { id: `msg${o.n}` as MessageId, kind: o.n % 2 === 0 ? "message" : "remember-request", text: t(`please ${o.n}`), at: instant(rig.t) } });
+					else if (o.k === "message") rig.send(msg(`msg-${o.n}`, `please do thing ${o.n}`));
+					else if (o.k === "instruct") rig.instruct();
+					else if (o.k === "turn") rig.send({ kind: "turn" });
+					else if (o.k === "say") rig.send({ kind: "say", replyTo: o.n % 2 === 0 ? (`msg-${o.n}` as MessageId) : null, text: t("ok"), claim: o.n % 3 === 0 });
 					else if (o.k === "signal") {
-						const screens = ["play", "menu", "death", "play", "disconnect", "unknown"] as const;
-						rig.signal((ob) => (o.pick % 3 === 0 ? { kind: "hud-change", evidence: { kind: "pixels", observation: ob.id, region: "full" }, suspected: "fire" } : { kind: "screen", evidence: { kind: "pixels", observation: ob.id, region: "full" }, value: screens[o.pick]! }));
+						const signals = [
+							[damage, gameScreen()],
+							[{ kind: "screen", value: "inventory" }, inventory()],
+							[{ kind: "screen", value: "game" }, gameScreen()],
+							[{ kind: "death", seen: t("died") }, gameScreen()],
+							[{ kind: "scene-change" }, gameScreen()],
+							[{ kind: "tracking-lost", anchor: "a" }, gameScreen()],
+						] as const;
+						const [sig, screen] = signals[o.pick]!;
+						rig.signal(sig as never, screen);
 					} else {
-						const s = rig.start(o.driver ? "driver" : "fast");
-						const replies: DecisionReply[] = [
-							{ kind: "act", action: move(), memory: null },
-							{ kind: "act", action: { intent: { kind: "tap", key: "respawn" }, stopWhen: [], reason: t("r") }, memory: null },
-							{ kind: "wait", reason: t("look"), reviewAfterMs: 5000 as never },
-							{ kind: "intend", activity: { purpose: t(`p${o.pick}`), intention: t("go"), visibleSuccess: t("done"), origin: { kind: "self" }, interrupt: { how: "suspend", why: t("w"), resumeWhen: t("later") }, reviewAfterMs: 30_000 as never }, intent: null, commitment: { kind: "standing", text: t("keep going") }, memory: { add: [draft(`note ${o.pick}`)], supersede: [] } },
-							{ kind: "say", replyTo: null, text: t("hello"), commitment: null, discharge: [] },
-							{ kind: "recall", query: t("wood") },
-						];
-						rig.reply(s, replies[o.pick]!);
+						const started = rig.start(o.pick % 2 === 0 ? "movement" : "gui");
+						rig.returned(started, o.pick % 3 === 0 ? { intent: { kind: "tap", key: "close_screen" }, stopWhen: [], reason: t("x") } : move());
 					}
 					const st = rig.state;
 					if (st.control.fence < lastFence) return false;
 					lastFence = st.control.fence;
-					if (st.current !== null && !["active", "candidate-complete"].includes(st.activities[st.current]?.state.kind ?? "")) return false;
-					if (st.recent.length > 12 || st.notes.length > 6 || Object.keys(st.frames.used).length > 16) return false;
-					if (Object.keys(st.memory.entries).length > MEMORY_MAX_ENTRIES) return false;
+					if (st.recent.length > 12 || Object.keys(st.frames.used).length > 16 || st.claims.length > 50) return false;
+					if (st.control.owner === "movement" && st.control.instruction === null) return false;
 				}
-				const rebuilt = replay(initialSession({ id: SESSION, profile }), rig.journal);
+				const rebuilt = replay(initialSession(SESSION, profile), rig.journal);
 				return JSON.stringify(rebuilt) === JSON.stringify(rig.state) && JSON.stringify(JSON.parse(JSON.stringify(rig.state))) === JSON.stringify(rig.state);
 			}),
-			{ numRuns: 200 },
+			{ numRuns: 300 },
 		);
 	});
+});
 
-	test("a revoke effect leaves no live action behind", () => {
+describe("admission", () => {
+	const at = (rig: Rig, afterMs = 0) => instant(rig.t + afterMs);
+
+	test("a fresh move under the current instruction is admitted with the stop conditions the harness adds", () => {
+		const rig = new Rig().boot().instruct();
+		const started = rig.start();
+		const verdict = admit(move(), started.basis, rig.state, at(rig, 300), started.decision, DEFAULT_LIMITS);
+		expect(verdict.isOk()).toBe(true);
+		if (verdict.isOk()) expect(verdict.value.proposal.stopWhen.map((s) => s.kind)).toEqual(["screen-changed", "hud-alert"]);
+	});
+
+	test("a movement reply has a 1 s age limit and a hard deadline 1250 ms after capture", () => {
+		const rig = new Rig().boot().instruct();
+		const started = rig.start("movement", 100);
+		const long = { ...move("forward", 1000) };
+		const ok = admit(long, started.basis, rig.state, at(rig, 200), started.decision);
+		expect(ok.isOk() && ok.value.validUntil).toBe(instant(rig.t - 100 + 1250));
+		const late = admit(move(), started.basis, rig.state, at(rig, 950), started.decision);
+		expect(late.isErr() && late.error.reason).toBe("stale-frame");
+	});
+
+	test("a reply chosen before a move was applied may continue it but may not turn", () => {
+		const rig = new Rig().boot().instruct();
+		const first = rig.start();
+		rig.returned(first, move());
+		const proposed = rig.state.control.action;
+		if (proposed?.kind !== "proposed") throw new Error("the first action should be proposed");
+		const before = rig.start();
+		rig.advance(100);
+		rig.send({ kind: "action", action: proposed.action.id, state: { kind: "running", action: proposed.action, command: "c1" as never, appliedAt: 1 as never, appliedLocal: instant(rig.t) } });
+		const turn = { intent: { kind: "look", yaw: -45 as never, pitch: 0 as never, overMs: 0 }, stopWhen: [], reason: t("turn") } as const;
+		expect(admit(turn, before.basis, rig.state, at(rig), before.decision).isErr()).toBe(true);
+		expect(admit(move(), before.basis, rig.state, at(rig), before.decision).isOk()).toBe(true);
+		expect(admit(move("left"), before.basis, rig.state, at(rig), before.decision).isErr()).toBe(true);
+	});
+
+	test("input is refused on a screen where it means nothing", () => {
+		const rig = new Rig().boot().instruct();
+		rig.signal({ kind: "screen", value: "inventory" }, inventory());
+		const direct = rig.start("movement");
+		expect(admit(move(), { ...direct.basis, path: "direct" }, rig.state, at(rig), null).isErr()).toBe(true);
+	});
+});
+
+describe("notes, reminders and compaction pieces", () => {
+	test("the reminder is a notes copy and every unhandled message, word for word", () => {
 		const rig = new Rig().boot();
-		const s = rig.start();
-		rig.reply(s, { kind: "act", action: move(), memory: null });
-		expect(rig.state.control.action?.kind).toBe("proposed");
-		rig.advance(100).signal((o) => ({ kind: "hud-change", evidence: { kind: "pixels", observation: o.id, region: "full" }, suspected: "damage" }));
-		expect(rig.effects.some((e) => e.kind === "revoke")).toBe(true);
-		expect(rig.state.control.action?.kind).toBe("terminal");
-		expect(rig.state.control.intent).toBeNull();
+		rig.send(msg("msg-1", "Please bring me three torches, before night."));
+		rig.send({ kind: "notes", text: parseBlock("notes", "Doing: wood.\nCome back: base. Failed: bridge.", 6000).unwrap("notes") });
+		const text = reminderText(rig.state);
+		expect(text).toContain("Please bring me three torches, before night.");
+		expect(text).toContain("Doing: wood.\nCome back: base. Failed: bridge.");
+		rig.send({ kind: "say", replyTo: "msg-1" as MessageId, text: t("done"), claim: false });
+		expect(reminderText(rig.state)).not.toContain("three torches");
+	});
+
+	test("a reminder arrives every N turns, not on ordinary turns, and 0 turns it off", () => {
+		const reminders = (every: number, turns: number) => {
+			const rig = new Rig({ limits: DEFAULT_LIMITS, reminderEvery: every }).boot();
+			rig.send(msg("msg-1", "remember the chest"));
+			rig.effects.length = 0;
+			for (let i = 0; i < turns; i++) rig.send({ kind: "turn" });
+			return rig.effects.filter((e) => e.kind === "notify" && e.notice.text.startsWith("A reminder")).length;
+		};
+		expect(reminders(5, 4)).toBe(0);
+		expect(reminders(5, 5)).toBe(1);
+		expect(reminders(5, 23)).toBe(4);
+		expect(reminders(0, 100)).toBe(0);
+	});
+
+	test("writing notes or compacting counts as having shown them, so the count starts again", () => {
+		const rig = new Rig({ limits: DEFAULT_LIMITS, reminderEvery: 3 }).boot();
+		rig.send({ kind: "notes", text: t("n") });
+		rig.send({ kind: "turn" });
+		rig.send({ kind: "turn" });
+		rig.send({ kind: "compaction", tokensBefore: 10, summaryChars: 10 });
+		rig.effects.length = 0;
+		rig.send({ kind: "turn" });
+		rig.send({ kind: "turn" });
+		expect(rig.effects.filter((e) => e.kind === "notify")).toHaveLength(0);
+		rig.send({ kind: "turn" });
+		expect(rig.effects.filter((e) => e.kind === "notify")).toHaveLength(1);
+	});
+
+	test("a summary carries notes and unhandled owner messages verbatim, and the running action and its generation", () => {
+		const rig = new Rig().boot().instruct();
+		rig.send(msg("msg-1", "Please keep the red door closed."));
+		rig.send({ kind: "notes", text: t("Gathering wood. Door request pending.") });
+		const started = rig.start();
+		rig.returned(started, move());
+		const summary = buildSummary(rig.state, [], instant(rig.t));
+		expect(summary.startsWith(SUMMARY_MARK)).toBe(true);
+		expect(summary).toContain("Please keep the red door closed.");
+		expect(summary).toContain("Gathering wood. Door request pending.");
+		const live = rig.state.control.action;
+		if (live?.kind !== "proposed") throw new Error("an action should be live");
+		expect(summary).toContain(live.action.id);
+		expect(summary).toContain(`generation ${rig.state.control.fence}`);
+	});
+
+	test("the agent is busy while it moves, holds input, has a menu open or was just hurt", () => {
+		const config = DEFAULT_COMPACTION;
+		const idle = new Rig().boot();
+		expect(isBusy(idle.state, instant(idle.t), config)).toBe(false);
+		expect(shouldCompactEarly(idle.state, 600_000, instant(idle.t), null, config)).toBe(true);
+		expect(shouldCompactEarly(idle.state, 100_000, instant(idle.t), null, config)).toBe(false);
+		expect(shouldCompactEarly(idle.state, 600_000, instant(idle.t), idle.t - 1000, config)).toBe(false);
+		const moving = new Rig().boot().instruct();
+		expect(isBusy(moving.state, instant(moving.t), config)).toBe(true);
+		const hurt = new Rig().boot().signal(damage);
+		expect(isBusy(hurt.state, instant(hurt.t + 2000), config)).toBe(true);
+		expect(isBusy(hurt.state, instant(hurt.t + 20_000), config)).toBe(false);
+	});
+});
+
+describe("the journal as the agent reads it", () => {
+	test("search returns only agent-visible lines, never evaluator data", () => {
+		const rig = new Rig().boot();
+		rig.send(msg("msg-1", "build a wooden hut near the river"));
+		rig.send({ kind: "notes", text: t("the hut goes near the river") });
+		rig.signal(damage);
+		rig.send({ kind: "say", replyTo: null, text: t("I will build the hut"), claim: false });
+		const lines = journalLines(rig.journal);
+		const hits = searchJournal(lines, "hut river", 10);
+		expect(hits.length).toBeGreaterThanOrEqual(3);
+		expect(hits.join("\n")).not.toMatch(/seed|scene_digest|rcon|telemetry/i);
+		expect(searchJournal(lines, "zzzz", 5)).toEqual([]);
+		for (const event of rig.journal) for (const line of describeEvent(event)) expect(typeof line).toBe("string");
 	});
 });

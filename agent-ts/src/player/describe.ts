@@ -1,0 +1,55 @@
+import type { ActionOutcome, AcceptedAction, MotorIntent, Rejection } from "./domain.ts";
+
+export const describeIntent = (intent: MotorIntent): string => {
+	switch (intent.kind) {
+		case "move":
+			return `walk ${intent.direction} for ${intent.duration} ms`;
+		case "look":
+			return `turn the camera ${intent.yaw} degrees`;
+		case "tap":
+			return `press ${intent.key}`;
+		case "hold-interaction":
+			return `hold ${intent.button} for ${intent.duration} ms`;
+		case "ui-click":
+			return `click at ${Math.round(intent.at.x * 100)}%, ${Math.round(intent.at.y * 100)}% of the screen`;
+		case "stop":
+			return "release all keys";
+	}
+};
+
+const REFUSALS: Record<Rejection, string> = {
+	"stale-basis": "something unsafe or relevant changed since the picture it was based on",
+	"stale-fence": "a newer stop or instruction had already ended that authority",
+	"stale-frame": "the picture it was based on was too old to act on",
+	"intervening-input": "other input had been applied since the picture, so the geometry may have changed",
+	"wrong-owner": "another part holds the input right now (the GUI controller, or the movement controller is not running)",
+	"wrong-screen": "that input makes no sense on the screen that is open",
+	capability: "the bridge does not offer that kind of input",
+	expired: "its time had already run out",
+	mode: "the agent is paused, stopped or not in a state to act",
+	unsupported: "the bridge refused it",
+	"never-applied": "the bridge never received it",
+	"clock-uncertain": "the clocks of the program and the game disagree too much to give a safe deadline",
+};
+
+export const describeRefusal = (reason: Rejection): string => REFUSALS[reason];
+
+/** What an action came to, in words the agent can use. "Expired" says only that the authority ended, never that something was reached. */
+export function describeOutcome(action: AcceptedAction, outcome: ActionOutcome): string {
+	const what = describeIntent(action.proposal.intent);
+
+	switch (outcome.kind) {
+		case "expired":
+			return `${what}: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.`;
+		case "condition-met":
+			return `${what}: stopped early because ${outcome.condition.kind === "hud-alert" ? "health dropped" : outcome.condition.kind === "screen-changed" ? "the screen changed" : outcome.condition.kind}. ${outcome.seen}`;
+		case "cancelled":
+			return `${what}: cancelled (${outcome.reason}).`;
+		case "superseded":
+			return `${what}: replaced by a newer action.`;
+		case "rejected":
+			return `${what}: not applied, because ${REFUSALS[outcome.reason]}.`;
+		case "application-unknown":
+			return `${what}: UNKNOWN whether the bridge applied it. Look at the picture before repeating it.`;
+	}
+}
