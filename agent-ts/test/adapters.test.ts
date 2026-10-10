@@ -344,7 +344,7 @@ const answers = (action: string, hazard: number, extra: Partial<ClassifierResult
 	...extra,
 });
 
-const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => ClassifierResult), options: { hazardThreshold?: number; askMainHazard?: number } = {}) => {
+const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => ClassifierResult), options: { hazardThreshold?: number; askMainHazard?: number; groundCheck?: () => boolean } = {}) => {
 	const seen: ClassifierContext[] = [];
 
 	const models = {
@@ -385,6 +385,28 @@ describe("the movement controller on a classifier", () => {
 		expect(ask).toMatchObject({ kind: "hand-back", reason: "unsure" });
 		const back = (await policyOver(answers("back-short", 0.95)).policy.propose(controlPacket(), NEVER)).unwrap("back");
 		expect(back.kind).toBe("act");
+	});
+
+	test("the pixel check of the ground ahead vetoes a forward step even when the model sees no hazard, and leaves other moves alone", async () => {
+		const options = { groundCheck: () => true };
+		const forward = (await policyOver(answers("forward-medium", 0.01), options).policy.propose(controlPacket(), NEVER)).unwrap("forward");
+		expect(forward).toMatchObject({ kind: "act", proposal: { intent: { kind: "stop" }, reason: "stop: lava on the ground ahead" } });
+		const strafe = (await policyOver(answers("strafe-left-short", 0.01), options).policy.propose(controlPacket(), NEVER)).unwrap("strafe");
+		expect(strafe.kind === "act" && strafe.proposal.intent).toEqual(MOVEMENT_CHOICES["strafe-left-short"]);
+	});
+
+	test("three vetoed forward steps in a row hand back to the main model, and an allowed step in between starts the count again", async () => {
+		const script = [0.5, 0.5, 0.05, 0.5, 0.5, 0.5];
+		let call = 0;
+		const { policy } = policyOver(() => answers("forward-short", script[call++]!));
+		const kinds: string[] = [];
+
+		for (const _ of script) {
+			const result = (await policy.propose(controlPacket(), NEVER)).unwrap("step");
+			kinds.push(result.kind === "hand-back" ? `back:${result.reason}` : result.proposal.intent.kind);
+		}
+
+		expect(kinds).toEqual(["stop", "stop", "move", "stop", "stop", "back:unsure"]);
 	});
 
 	test("not-movement hands the screen to the GUI controller, and so does any move on a screen that is not the game", async () => {
