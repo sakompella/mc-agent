@@ -80,6 +80,8 @@ export function endpointProvider(apiKey: string): Provider {
 				contextWindow: 1_000_000,
 				maxTokens: 128_000,
 				thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" },
+				// Without it pi-ai sends budget thinking (`type: enabled`); Sonnet 5.5 is meant to run adaptive at an effort level.
+				compat: { forceAdaptiveThinking: true },
 			},
 		],
 		api: anthropicMessagesApi(),
