@@ -40,7 +40,8 @@ def dir_bytes(path: Path) -> int:
 
 def entry_from_manifest(manifest: dict, bytes_: int | None = None) -> dict:
     """The index line of a manifest. `agent-ts/src/manifest.ts` `indexEntry` builds the same line, and the fixtures in `tools/fixtures/` pin both."""
-    thinking = manifest["model"]["request_fields"]["thinking"]
+    model = manifest.get("model") or {}
+    thinking = (model.get("request_fields") or {}).get("thinking") or {}
     git = manifest.get("git") or {}
     context = manifest.get("context") or {}
     size = manifest.get("size") or {}
@@ -52,11 +53,11 @@ def entry_from_manifest(manifest: dict, bytes_: int | None = None) -> dict:
         "status": manifest["status"],
         "harness": manifest["harness"],
         "label": manifest["label"],
-        "model": manifest["model"]["id"],
+        "model": model.get("id"),
         "thinking": "+".join(
             part for part in (thinking.get("type"), thinking.get("display")) if part
         ),
-        "prompt": manifest["prompt"]["variant"],
+        "prompt": (manifest.get("prompt") or {}).get("variant"),
         "objective": manifest["objective"],
         "outcome": manifest["outcome"],
         "steps": manifest["steps"],
