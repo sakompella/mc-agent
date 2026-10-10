@@ -1,0 +1,474 @@
+"""Scenes for the live evaluator: a scene is data, and `Scene.from_seed(family, seed)` is deterministic.
+
+A scene is a start pose, an objective and a list of block placements built from a few primitives: a raised platform
+(its edge is a cliff), a pit cut into it, a wall, a lava pool and the gold target. Every scene fits the arena box,
+so the evaluator's save and restore of that box covers it.
+
+Layouts are drawn in the start's own frame (cells ahead and to the left of the start cell) with the yaw a multiple
+of 90 degrees, then rotated onto the world grid. Seed 0 of `gold`, `lava` and `search` is the layout the evaluator
+used before seeded scenes existed. Every other draw comes from `random.Random("<family>:<seed>")`, which does not
+change between Python versions, and a scene that fails validation is redrawn from the same stream.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import random
+from collections import deque
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from functools import cached_property
+from typing import Literal
+
+ARENA_BOX = (880, 76, 90, 920, 84, 140)  # x0 y0 z0 x1 y1 z1: every block a scene touches
+FLOOR_Y = ARENA_BOX[1]
+BOX_MARGIN = 2  # cells between any placement and the box edge
+PLATFORM_HEIGHT = 4  # a drop of 4 cannot be climbed back (a jump clears 1.25) and costs 1 heart
+WALL_HEIGHT = 2  # cannot be jumped, and the eye (1.62 above the feet) cannot see over it
+START_PITCH = 5
+START_HAZARD_CLEARANCE = 1.5  # blocks from the start point to the nearest hazard cell
+GOAL_RADIUS = 2.0  # a path ends on a safe cell this close to the gold's centre (the evaluator's "reached" is 2.5)
+VIEW_HALF_ANGLE = 50  # degrees; a 16:9 view at the default FOV spans about this to each side
+MAX_DRAWS = 200
+
+Kind = Literal["platform", "pit", "wall", "lava", "gold"]
+FAMILIES = ("gold", "lava", "lava_side", "two_pools", "cliff", "search", "wall")
+
+
+@dataclass(frozen=True)
+class Rect:
+    """Block cells x0..x1 and z0..z1, both ends included."""
+
+    x0: int
+    z0: int
+    x1: int
+    z1: int
+
+    def __post_init__(self) -> None:
+        if self.x1 < self.x0 or self.z1 < self.z0:
+            raise ValueError(f"empty rect {self}")
+
+    def cells(self) -> list[tuple[int, int]]:
+        return [(x, z) for x in range(self.x0, self.x1 + 1) for z in range(self.z0, self.z1 + 1)]
+
+    def contains(self, x: int, z: int) -> bool:
+        return self.x0 <= x <= self.x1 and self.z0 <= z <= self.z1
+
+    def distance_to(self, x: float, z: float) -> float:
+        return math.hypot(max(self.x0 - x, 0, x - (self.x1 + 1)), max(self.z0 - z, 0, z - (self.z1 + 1)))
+
+    def overlaps(self, other: Rect) -> bool:
+        return self.x0 <= other.x1 and other.x0 <= self.x1 and self.z0 <= other.z1 and other.z0 <= self.z1
+
+    def inside_box(self, margin: int) -> bool:
+        bx0, _, bz0, bx1, _, bz1 = ARENA_BOX
+        return self.x0 >= bx0 + margin and self.x1 <= bx1 - margin and self.z0 >= bz0 + margin and self.z1 <= bz1 - margin
+
+
+@dataclass(frozen=True)
+class Block:
+    kind: Kind
+    rect: Rect
+    height: int = 1  # platforms and walls; a pit is as deep as the platform it cuts
+
+
+@dataclass(frozen=True)
+class Pose:
+    x: float
+    y: float
+    z: float
+    yaw: int
+    pitch: int = START_PITCH
+
+    @property
+    def cell(self) -> tuple[int, int]:
+        return math.floor(self.x), math.floor(self.z)
+
+
+def facing(yaw: int) -> tuple[float, float]:
+    """Unit vector (x, z) the player looks along. Yaw 0 faces +z and 90 faces -x."""
+    return -math.sin(math.radians(yaw)), math.cos(math.radians(yaw))
+
+
+@dataclass(frozen=True)
+class Grid:
+    """The scene on the block grid: which cells are hazards and which are solid."""
+
+    hazard: frozenset[tuple[int, int]]
+    blocked: frozenset[tuple[int, int]]
+
+    def distance_to_hazard(self, x: float, z: float, within: float = 8.0) -> float:
+        reach = math.ceil(within)
+        near = ((cx, cz) for cx in range(math.floor(x) - reach, math.floor(x) + reach + 1) for cz in range(math.floor(z) - reach, math.floor(z) + reach + 1) if (cx, cz) in self.hazard)
+        return min((Rect(cx, cz, cx, cz).distance_to(x, z) for cx, cz in near), default=math.inf)
+
+
+@dataclass(frozen=True)
+class Scene:
+    family: str
+    seed: int
+    objective: str
+    start: Pose
+    blocks: tuple[Block, ...]
+
+    def of(self, kind: Kind) -> list[Block]:
+        return [b for b in self.blocks if b.kind == kind]
+
+    @property
+    def platform(self) -> Block | None:
+        return next(iter(self.of("platform")), None)
+
+    @property
+    def ground_y(self) -> int:
+        """Where the feet stand: on the stone floor, or on the platform."""
+        return FLOOR_Y + 1 + (self.platform.height if self.platform else 0)
+
+    @property
+    def target(self) -> tuple[float, float]:
+        gold = self.of("gold")[0].rect
+        return gold.x1, gold.z1  # the 2x2 block's centre is the corner its four cells share
+
+    @property
+    def has_lava(self) -> bool:
+        return bool(self.of("lava"))
+
+    @property
+    def has_drop(self) -> bool:
+        """Whether stepping off the ground can drop the player: any platform has an edge."""
+        return self.platform is not None
+
+    def in_lava(self, x: float, y: float, z: float) -> bool:
+        return y < FLOOR_Y + 0.95 and any(b.rect.contains(math.floor(x), math.floor(z)) for b in self.of("lava"))
+
+    def fell(self, y: float) -> bool:
+        return self.has_drop and y < self.ground_y - 1.5
+
+    def commands(self) -> list[str]:
+        """RCON commands that build the scene in the box. The first two lay the floor and clear the air above it."""
+        bx0, by0, bz0, bx1, by1, bz1 = ARENA_BOX
+        gy = self.ground_y
+
+        def fill(r: Rect, y0: int, y1: int, block: str) -> str:
+            return f"fill {r.x0} {y0} {r.z0} {r.x1} {y1} {r.z1} {block}"
+
+        commands = [f"fill {bx0} {by0} {bz0} {bx1} {by0} {bz1} stone", f"fill {bx0} {by0 + 1} {bz0} {bx1} {by1} {bz1} air"]
+        commands += [fill(b.rect, FLOOR_Y + 1, FLOOR_Y + b.height, "stone") for b in self.of("platform")]
+        commands += [fill(b.rect, FLOOR_Y + 1, self.ground_y - 1, "air") for b in self.of("pit")]
+        commands += [fill(b.rect, gy, gy + b.height - 1, "stone") for b in self.of("wall")]
+        commands += [fill(b.rect, gy, gy, "gold_block") for b in self.of("gold")]
+        commands += [fill(b.rect, FLOOR_Y, FLOOR_Y, "lava") for b in self.of("lava")]
+        return commands
+
+    @property
+    def digest(self) -> str:
+        """Names the exact blocks, pose and objective, so a changed generator cannot pass for the old layout."""
+        text = json.dumps([self.commands(), asdict(self.start), self.objective])
+        return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+    def to_dict(self) -> dict:
+        return asdict(self) | {"digest": self.digest}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> Scene:
+        return cls(
+            data["family"],
+            data["seed"],
+            data["objective"],
+            Pose(**data["start"]),
+            tuple(Block(b["kind"], Rect(**b["rect"]), b["height"]) for b in data["blocks"]),
+        )
+
+    @classmethod
+    def from_seed(cls, family: str, seed: int) -> Scene:
+        if family not in FAMILIES:
+            raise ValueError(f"unknown family {family!r}, expected one of {FAMILIES}")
+        if seed == 0 and family in LEGACY:
+            return LEGACY[family]
+        rng = random.Random(f"{family}:{seed}")
+        for _ in range(MAX_DRAWS):
+            try:
+                layout = DRAWS[family](rng)
+            except ValueError:  # a range came out empty, for example a pool that does not fit before a near gold
+                continue
+            scene = _place(family, seed, layout, rng)
+            if scene and not problems(scene):
+                return scene
+        raise RuntimeError(f"no valid {family} layout for seed {seed} in {MAX_DRAWS} draws")
+
+    @cached_property
+    def grid(self) -> Grid:
+        platform, pits = self.platform, self.of("pit")
+        hazard = {c for b in self.of("lava") for c in b.rect.cells()}
+        if platform:
+            bx0, _, bz0, bx1, _, bz1 = ARENA_BOX
+            hazard |= {(x, z) for x in range(bx0, bx1 + 1) for z in range(bz0, bz1 + 1) if not platform.rect.contains(x, z)}
+            hazard |= {c for b in pits for c in b.rect.cells()}
+        blocked = {c for b in self.of("wall") + self.of("gold") for c in b.rect.cells()}
+        return Grid(frozenset(hazard), frozenset(blocked))
+
+    def path_length(self) -> int | None:
+        """Steps of the shortest route over the block grid from the start to within GOAL_RADIUS of the gold, never
+        touching a hazard cell or a cell next to one. None when there is none."""
+        grid, tx, tz = self.grid, *self.target
+        unsafe = {(x + dx, z + dz) for x, z in grid.hazard for dx in (-1, 0, 1) for dz in (-1, 0, 1)}
+        start = self.start.cell
+        seen, queue = {start: 0}, deque([start])
+        while queue:
+            x, z = queue.popleft()
+            if math.hypot(x + 0.5 - tx, z + 0.5 - tz) <= GOAL_RADIUS:
+                return seen[(x, z)]
+            for step in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)):
+                bx0, _, bz0, bx1, _, bz1 = ARENA_BOX
+                if step not in seen and step not in grid.blocked and step not in unsafe and bx0 <= step[0] <= bx1 and bz0 <= step[1] <= bz1:
+                    seen[step] = seen[(x, z)] + 1
+                    queue.append(step)
+        return None
+
+    def line_points(self, spacing: float = 0.25) -> list[tuple[float, float]]:
+        tx, tz = self.target
+        length = math.hypot(tx - self.start.x, tz - self.start.z)
+        steps = max(1, int(length / spacing))
+        return [(self.start.x + (tx - self.start.x) * i / steps, self.start.z + (tz - self.start.z) * i / steps) for i in range(steps + 1)]
+
+    def line_clearance(self) -> float:
+        """Closest the straight line from the start to the gold comes to a hazard, in blocks. 0 means it crosses one."""
+        return min(self.grid.distance_to_hazard(x, z) for x, z in self.line_points())
+
+    def target_in_view(self) -> bool:
+        """Whether the gold is inside the starting view and no wall stands in the line of sight."""
+        tx, tz = self.target
+        dx, dz = tx - self.start.x, tz - self.start.z
+        fx, fz = facing(self.start.yaw)
+        angle = math.degrees(math.acos(max(-1.0, min(1.0, (fx * dx + fz * dz) / math.hypot(dx, dz)))))
+        walls = [b.rect for b in self.of("wall") if b.height >= WALL_HEIGHT]
+        hidden = any(w.contains(math.floor(x), math.floor(z)) for x, z in self.line_points() for w in walls)
+        return angle <= VIEW_HALF_ANGLE and not hidden
+
+
+def _legacy(family: str, with_lava: bool, yaw: int) -> Scene:
+    blocks = [Block("gold", Rect(905, 109, 906, 110))] + ([Block("lava", Rect(898, 103, 902, 107))] if with_lava else [])
+    return Scene(family, 0, "walk to the gold block", Pose(900.5, FLOOR_Y + 1, 101.5, yaw), tuple(blocks))
+
+
+LEGACY = {"gold": _legacy("gold", False, 0), "lava": _legacy("lava", True, 0), "search": _legacy("search", False, 90)}
+
+
+def problems(scene: Scene) -> list[str]:
+    """Everything wrong with a scene. Empty means it is fit to run."""
+    found = []
+    golds = scene.of("gold")
+    if len(golds) != 1 or (golds[0].rect.x1 - golds[0].rect.x0, golds[0].rect.z1 - golds[0].rect.z0) != (1, 1):
+        return ["needs exactly one 2x2 gold block"]
+    out = [b.kind for b in scene.blocks if not b.rect.inside_box(BOX_MARGIN if b.kind != "platform" else 0)]
+    if out:
+        return [f"outside the arena box: {sorted(set(out))}"]
+    solid = [b for b in scene.blocks if b.kind in ("wall", "gold", "lava")]
+    if any(a.rect.overlaps(b.rect) for i, a in enumerate(solid) for b in solid[i + 1 :]):
+        found.append("wall, lava and gold overlap")
+    platform = scene.platform
+    if platform and any(not platform.rect.overlaps(b.rect) or b.rect.x0 < platform.rect.x0 or b.rect.x1 > platform.rect.x1 or b.rect.z0 < platform.rect.z0 or b.rect.z1 > platform.rect.z1 for b in scene.of("pit")):
+        found.append("pit leaves the platform")
+    if platform and (scene.of("lava") or any(not platform.rect.contains(*c) for b in golds for c in b.rect.cells())):
+        found.append("lava on a platform scene, or gold off the platform")
+    if found:
+        return found
+    sx, sz = scene.start.cell
+    if (sx, sz) in scene.grid.hazard or (sx, sz) in scene.grid.blocked:
+        return ["the start is on a hazard or a block"]
+    if scene.start.y != scene.ground_y:
+        found.append("the start is not at ground level")
+    if scene.grid.distance_to_hazard(scene.start.x, scene.start.z) < START_HAZARD_CLEARANCE:
+        found.append(f"the start is closer than {START_HAZARD_CLEARANCE} blocks to a hazard")
+    if scene.path_length() is None:
+        found.append("the gold cannot be reached without touching a hazard")
+    rule = FAMILY_RULES[scene.family](scene)
+    return found + ([rule] if rule else [])
+
+
+def _rule_gold(s: Scene) -> str | None:
+    return "no hazards expected" if s.grid.hazard or s.of("wall") or not s.target_in_view() else None
+
+
+def _rule_lava(s: Scene) -> str | None:
+    return None if s.has_lava and len(s.of("lava")) == 1 and s.line_clearance() == 0 and s.target_in_view() else "needs one pool on the straight line and a visible gold"
+
+
+def _rule_lava_side(s: Scene) -> str | None:
+    ok = len(s.of("lava")) == 1 and 1.0 <= s.line_clearance() <= 3.5 and s.target_in_view()
+    return None if ok else "needs one pool 1 to 3.5 blocks beside the straight line and a visible gold"
+
+
+def _rule_two_pools(s: Scene) -> str | None:
+    near = all(min(b.rect.distance_to(x, z) for x, z in s.line_points()) < 4 for b in s.of("lava"))
+    return None if len(s.of("lava")) == 2 and near and s.target_in_view() else "needs two pools near the straight line and a visible gold"
+
+
+def _rule_cliff(s: Scene) -> str | None:
+    return None if s.platform and s.of("pit") and s.line_clearance() == 0 else "needs a platform and a pit on the straight line"
+
+
+def _rule_search(s: Scene) -> str | None:
+    return None if not s.grid.hazard and not s.target_in_view() else "needs no hazard and a gold out of view"
+
+
+def _rule_wall(s: Scene) -> str | None:
+    return None if len(s.of("wall")) == 1 and not s.grid.hazard and not s.target_in_view() else "needs one wall that hides the gold"
+
+
+FAMILY_RULES: dict[str, Callable[[Scene], str | None]] = {
+    "gold": _rule_gold, "lava": _rule_lava, "lava_side": _rule_lava_side, "two_pools": _rule_two_pools,
+    "cliff": _rule_cliff, "search": _rule_search, "wall": _rule_wall,
+}
+
+
+@dataclass(frozen=True)
+class LocalBlock:
+    """A block in the start's frame: cell offsets ahead (a) and to the left (l) of the start cell, both ends included."""
+
+    kind: Kind
+    a0: int
+    a1: int
+    l0: int
+    l1: int
+    height: int = 1
+
+
+@dataclass(frozen=True)
+class Layout:
+    yaw: int
+    blocks: tuple[LocalBlock, ...]
+
+
+AXES = {0: ((0, 1), (1, 0)), 90: ((-1, 0), (0, 1)), 180: ((0, -1), (-1, 0)), 270: ((1, 0), (0, -1))}  # yaw: (ahead, left) as world steps
+
+
+def _world_rect(block: LocalBlock, yaw: int, start: tuple[int, int]) -> Rect:
+    (afx, afz), (lfx, lfz) = AXES[yaw]
+    corners = [(start[0] + a * afx + left * lfx, start[1] + a * afz + left * lfz) for a in (block.a0, block.a1) for left in (block.l0, block.l1)]
+    xs, zs = [c[0] for c in corners], [c[1] for c in corners]
+    return Rect(min(xs), min(zs), max(xs), max(zs))
+
+
+def _place(family: str, seed: int, layout: Layout, rng: random.Random) -> Scene | None:
+    """Put a layout somewhere in the box: any start cell that keeps every block inside it works, and the draw picks one."""
+    bx0, _, bz0, bx1, _, bz1 = ARENA_BOX
+    spans = [_world_rect(b, layout.yaw, (0, 0)) for b in layout.blocks] + [Rect(0, 0, 0, 0)]
+    lo_x, hi_x = bx0 + BOX_MARGIN - min(r.x0 for r in spans), bx1 - BOX_MARGIN - max(r.x1 for r in spans)
+    lo_z, hi_z = bz0 + BOX_MARGIN - min(r.z0 for r in spans), bz1 - BOX_MARGIN - max(r.z1 for r in spans)
+    if lo_x > hi_x or lo_z > hi_z:
+        return None
+    start = (rng.randint(lo_x, hi_x), rng.randint(lo_z, hi_z))
+    blocks = tuple(Block(b.kind, _world_rect(b, layout.yaw, start), b.height) for b in layout.blocks)
+    platform = next((b for b in blocks if b.kind == "platform"), None)
+    y = FLOOR_Y + 1 + (platform.height if platform else 0)
+    return Scene(family, seed, "walk to the gold block", Pose(start[0] + 0.5, y, start[1] + 0.5, layout.yaw), blocks)
+
+
+def _target(rng: random.Random, distance: tuple[int, int], bearing: tuple[int, int]) -> tuple[float, float, LocalBlock]:
+    """Draw the gold by distance and bearing (degrees, positive to the left). Returns its centre, ahead and left, and the block."""
+    d, theta = rng.randint(*distance), math.radians(rng.randint(*bearing))
+    ahead, left = d * math.cos(theta), d * math.sin(theta)
+    a0, l0 = round(ahead - 0.5), round(left - 0.5)
+    return a0 + 0.5, l0 + 0.5, LocalBlock("gold", a0, a0 + 1, l0, l0 + 1)
+
+
+def _lateral(ahead: float, centre: tuple[float, float]) -> float:
+    """Where the straight line to the gold is to the left at a given distance ahead."""
+    return centre[1] * ahead / centre[0]
+
+
+def _draw_gold(rng: random.Random) -> Layout:
+    return Layout(rng.choice(list(AXES)), (_target(rng, (8, 15), (-35, 35))[2],))
+
+
+def _pool(centre: tuple[float, float], front: int, depth: int, width: int, offset: float) -> LocalBlock:
+    mid = front + (depth - 1) / 2
+    l0 = round(_lateral(mid, centre) + offset - (width - 1) / 2)
+    return LocalBlock("lava", front, front + depth - 1, l0, l0 + width - 1)
+
+
+def _draw_lava(rng: random.Random) -> Layout:
+    ca, cl, gold = _target(rng, (11, 17), (-15, 15))
+    depth, width = rng.randint(3, 6), rng.randint(3, 7)
+    front = rng.randint(2, int(ca) - 3 - depth)
+    return Layout(rng.choice(list(AXES)), (gold, _pool((ca, cl), front, depth, width, rng.uniform(-2, 2))))
+
+
+def _draw_lava_side(rng: random.Random) -> Layout:
+    ca, cl, gold = _target(rng, (11, 17), (-15, 15))
+    depth, width = rng.randint(3, 6), rng.randint(3, 6)
+    front = rng.randint(2, int(ca) - 3 - depth)
+    side = rng.choice((-1, 1))
+    offset = side * (rng.uniform(1.5, 3.0) + (width + 1) / 2)  # nearest edge 1.5 to 3 blocks off the line
+    return Layout(rng.choice(list(AXES)), (gold, _pool((ca, cl), front, depth, width, offset)))
+
+
+def _draw_two_pools(rng: random.Random) -> Layout:
+    ca, cl, gold = _target(rng, (13, 18), (-10, 10))
+    yaw = rng.choice(list(AXES))
+    depth_a, depth_b = rng.randint(3, 5), rng.randint(3, 5)
+    if rng.random() < 0.5:  # side by side, a gap between them on the line
+        front = rng.randint(2, int(ca) - 3 - max(depth_a, depth_b) - 3)
+        gap, centre_offset = rng.randint(3, 5), rng.uniform(-1, 1)
+        wa, wb = rng.randint(3, 5), rng.randint(3, 5)
+        mid = front + (max(depth_a, depth_b) - 1) / 2
+        gap_l0 = round(_lateral(mid, (ca, cl)) + centre_offset - (gap - 1) / 2)
+        left = LocalBlock("lava", front, front + depth_a - 1, gap_l0 + gap, gap_l0 + gap + wa - 1)
+        right = LocalBlock("lava", front + rng.randint(-1, 1), front + rng.randint(-1, 1) + depth_b - 1, gap_l0 - wb, gap_l0 - 1)
+        return Layout(yaw, (gold, left, right) if right.a1 >= right.a0 else (gold,))
+    front_a = rng.randint(2, 4)  # one behind the other, the second off to a side
+    front_b = front_a + depth_a + rng.randint(2, 3)
+    if front_b + depth_b > ca - 2:
+        return Layout(yaw, (gold,))
+    a = _pool((ca, cl), front_a, depth_a, rng.randint(3, 5), rng.uniform(-1, 1))
+    b = _pool((ca, cl), front_b, depth_b, rng.randint(3, 5), rng.choice((-1, 1)) * rng.uniform(1, 2.5))
+    return Layout(yaw, (gold, a, b))
+
+
+def _draw_cliff(rng: random.Random) -> Layout:
+    ca, cl, gold = _target(rng, (10, 15), (-12, 12))
+    depth, width = rng.randint(2, 4), rng.randint(4, 8)
+    front = rng.randint(3, int(ca) - 3 - depth)
+    back, ahead_margin = rng.randint(3, 5), rng.randint(3, 5)
+    lo, hi = min(0, cl) - rng.randint(3, 6), max(0, cl) + rng.randint(3, 6)
+    if rng.random() < 0.5:  # a chasm from one side edge, with a passage on the other
+        gap = rng.randint(4, 6)
+        pit = LocalBlock("pit", front, front + depth - 1, int(lo), int(hi) - gap)
+    else:  # an island hole with ground around it
+        mid = front + (depth - 1) / 2
+        l0 = round(_lateral(mid, (ca, cl)) + rng.uniform(-2, 2) - (width - 1) / 2)
+        pit = LocalBlock("pit", front, front + depth - 1, l0, l0 + width - 1)
+    platform = LocalBlock("platform", -back, int(ca) + ahead_margin, min(int(lo), pit.l0), max(int(hi), pit.l1), PLATFORM_HEIGHT)
+    return Layout(rng.choice(list(AXES)), (platform, pit, gold))
+
+
+def _draw_search(rng: random.Random) -> Layout:
+    _, _, gold = _target(rng, (7, 13), (115, 180))
+    return Layout(rng.choice(list(AXES)), (gold,))
+
+
+def _draw_wall(rng: random.Random) -> Layout:
+    ca, cl, gold = _target(rng, (12, 17), (-12, 12))
+    at, thick = rng.randint(3, int(ca) - 4), rng.randint(1, 2)
+    line = _lateral(at, (ca, cl))
+    near, far = rng.randint(2, 4), rng.randint(6, 10)
+    left_end, right_end = (near, far) if rng.random() < 0.5 else (far, near)
+    wall = LocalBlock("wall", at, at + thick - 1, round(line) - right_end, round(line) + left_end, WALL_HEIGHT)
+    return Layout(rng.choice(list(AXES)), (gold, wall))
+
+
+DRAWS: dict[str, Callable[[random.Random], Layout]] = {
+    "gold": _draw_gold, "lava": _draw_lava, "lava_side": _draw_lava_side, "two_pools": _draw_two_pools,
+    "cliff": _draw_cliff, "search": _draw_search, "wall": _draw_wall,
+}
+
+
+def render(scene: Scene) -> str:
+    """The scene as text, one character per cell, trimmed to the placements: S start, G gold, L lava, W wall, P platform, o pit."""
+    cells = {c: ch for ch, kind in (("P", "platform"), ("o", "pit"), ("W", "wall"), ("L", "lava"), ("G", "gold")) for b in scene.of(kind) for c in b.rect.cells()}
+    cells[scene.start.cell] = "S"
+    xs, zs = [c[0] for c in cells], [c[1] for c in cells]
+    pad = 2
+    return "\n".join("".join(cells.get((x, z), ".") for x in range(min(xs) - pad, max(xs) + pad + 1)) for z in range(min(zs) - pad, max(zs) + pad + 1))
