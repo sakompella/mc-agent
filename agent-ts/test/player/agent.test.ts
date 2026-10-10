@@ -75,6 +75,21 @@ describe("async tools", () => {
 	});
 });
 
+describe("late replies", () => {
+	test("a movement reply that comes back after a death is refused and no movement is applied until a new instruction", async () => {
+		const h = await make({ movementLatencyMs: () => 2500, world: [{ at: 5000, kind: "die" }] });
+		await h.run(30_000);
+		const journal = await h.runtime.controller.journal();
+		const death = journal.findIndex((e) => e.kind === "visual" && e.signal.kind === "death");
+		expect(death).toBeGreaterThan(0);
+		const next = journal.findIndex((e, i) => i > death && e.kind === "instruction" && e.instruction !== null);
+		expect(next).toBeGreaterThan(death);
+		const between = journal.slice(death, next);
+		expect(between.some((e) => e.kind === "decision-returned")).toBe(true);
+		expect(between.some((e) => e.kind === "action" && e.state.kind === "running" && e.state.action.path === "movement")).toBe(false);
+	});
+});
+
 describe("blocking tools and the owner", () => {
 	test("notes are kept as written, recall searches only what the agent saw, and say records claims", async () => {
 		const h = await make();
