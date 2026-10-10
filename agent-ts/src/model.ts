@@ -17,7 +17,7 @@ export type Thinking = { kind: "adaptive"; effort: Effort } | { kind: "between_t
 
 export type ModelSpec = { id: string; thinking: Thinking; maxTokens: number };
 
-/** v0.1's model: `MODEL`, `thinking` and `output_config` of `build_request` in `agent/sonnet.py`. */
+/** v0.1's model: `MODEL`, `thinking` and `output_config` of `build_request` in `agent/sonnet.py` (tag `v0.1`). */
 export const SONNET_5_5: ModelSpec = { id: "claude-sonnet-5-5", thinking: { kind: "adaptive", effort: "medium" }, maxTokens: 1024 };
 export const HAIKU_5_5: ModelSpec = { id: "claude-haiku-5-5", thinking: { kind: "disabled" }, maxTokens: 1024 };
 export const SONNET_5_5_FAST: ModelSpec = { id: "claude-sonnet-5-5", thinking: { kind: "between_tools", effort: "low" }, maxTokens: 1024 };
@@ -44,10 +44,10 @@ export type ModelRequest = {
 export type StepContext = { objective: string; memory: readonly Remembered[]; owner: readonly string[]; image: Uint8Array };
 
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47];
-/** `media_type` of `agent/sonnet.py`: PNG when the bytes start like one, otherwise JPEG. */
+/** `media_type` of v0.1's `agent/sonnet.py`: PNG when the bytes start like one, otherwise JPEG. */
 const mediaTypeOf = (image: Uint8Array): "image/png" | "image/jpeg" => (PNG_MAGIC.every((byte, i) => image[i] === byte) ? "image/png" : "image/jpeg");
 
-/** The whole request of one step, shaped like `build_request` in `agent/sonnet.py`: one user turn, the frame first, then the text. */
+/** The whole request of one step, shaped like `build_request` in v0.1's `agent/sonnet.py`: one user turn, the frame first, then the text. */
 export function buildRequest(spec: ModelSpec, prompts: Prompts, step: StepContext): ModelRequest {
 	return {
 		model: spec.id,
@@ -80,7 +80,7 @@ export function apiKeyFromModelsFile(): string {
 
 type MessagesBody = { content: { type: string; text?: string }[]; usage?: JsonObject };
 
-/** A plain non-streaming call to the endpoint, as `Endpoint.text` in `agent/sonnet.py` makes it. The key stays in this closure. */
+/** A plain non-streaming call to the endpoint, as `Endpoint.text` in v0.1's `agent/sonnet.py` made it. The key stays in this closure. */
 export function endpointBrain(apiKey: string, baseUrl = ENDPOINT_URL): Brain {
 	const headers = { "x-api-key": apiKey, Authorization: `Bearer ${apiKey}`, "anthropic-version": "2023-06-01", "content-type": "application/json" };
 	return async (request, signal) => {

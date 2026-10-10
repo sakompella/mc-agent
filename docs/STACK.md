@@ -42,7 +42,7 @@ A hidden Fabric 1.21.11 client with Sodium, Lithium and the `clef-bridge` mod. F
 | Render and simulation distance | 6 | `client/sodium-min/options.txt` |
 | Window | 854x480 | `client/sodium-min/options.txt` |
 | Java heap | `-Xms512M -Xmx5G` | `client/make_launch_cmd.py` |
-| Captured frames | 640x360 | `agent/bridge.py` |
+| Captured frames | 640x360 | `agent-ts/src/bridge.ts` |
 
 ## Bridge
 

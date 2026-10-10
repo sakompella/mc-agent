@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { MemoryStorage } from "@earendil-works/pi-durable";
-import { LOG_KEYS } from "./python-log-keys.ts";
+import { LOG_KEYS } from "./log-keys.ts";
 import { logLines } from "../src/log.ts";
 import { runEpisode, type RunResult } from "../src/run.ts";
 import { act, done, FakeGame, forward, imagesIn, ManualClock, scriptedModel, type Turn } from "./support.ts";

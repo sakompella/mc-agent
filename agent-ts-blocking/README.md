@@ -1,11 +1,11 @@
 # agent-ts-blocking
 
-The blocking TypeScript harness on `@earendil-works/pi-durable` and `@earendil-works/pi-ai`. It asks Sonnet 5.5 the way v0.1 does (`agent/sonnet.py`), and keeps what the TypeScript loop was good at: every episode is a durable conversation that survives `kill -9` and resumes without repeating a press.
+The blocking TypeScript harness on `@earendil-works/pi-durable` and `@earendil-works/pi-ai`. It asks Sonnet 5.5 the way v0.1 does (the Python loop `agent/sonnet.py`, removed from the tree and kept at tag `v0.1`), and keeps what the TypeScript loop was good at: every episode is a durable conversation that survives `kill -9` and resumes without repeating a press.
 
-Python is the spec. Each step sends the model exactly what `sonnet.py` sends for the same prompt files:
+The v0.1 Python loop is the spec. Each step sends the model exactly what `sonnet.py` sent for the same prompt files:
 
 - One user message. The newest frame first, then the step text (the objective every step and the last 5 `control - reason` lines).
-- The system text from `prompts/system.md`, the step text from `prompts/step.md`. Both are read at run time, so one edit changes every harness. No prompt text is copied into this directory.
+- The system text from `prompts/system.md`, the step text from `prompts/step.md`. Both are read at run time, so one edit changes both harnesses. No prompt text is copied into this directory.
 - A JSON reply, no tools, no streaming, no earlier assistant turns, no thinking blocks.
 - `claude-sonnet-5-5`, `thinking: adaptive`, `output_config.effort: medium`, `max_tokens` 1024. The call limit is 8 s, with no retry. A failed call becomes `stop`.
 - Exactly one action per step. The loop is one model call, then the pulse, then the next frame.
@@ -21,11 +21,11 @@ bun run agent-ts-blocking/src/main.ts --resume latest   # after a crash or ctrl-
 cd agent-ts-blocking && bun run check && bun test        # types and tests, no game needed
 ```
 
-Flags: `--seconds` (default 60), `--log FILE`, `--store FILE`, `--max-steps` (default 200), `--prompt NAME` (default `v01`; variants that need `{notes}` are not ported), `--resume <store|latest>`, `--endpoint-url`, `--bridge-url` (for fake servers). The last stdout line is `outcome: reached|time|steps|stopped`. Score it with the Python evaluator:
+Flags: `--seconds` (default 60), `--log FILE`, `--store FILE`, `--max-steps` (default 200), `--prompt NAME` (default `v01`; variants that need `{notes}` are not ported), `--resume <store|latest>`, `--endpoint-url`, `--bridge-url` (for fake servers). The last stdout line is `outcome: reached|time|steps|stopped`. Score it with the evaluator:
 
 ```sh
-uv run --with httpx --with python-dotenv python -m agent.live_eval lava --seconds 90 \
-  --backend ts-blocking-v01 --agent-cmd "bun run agent-ts-blocking/src/main.ts"
+python -m liveeval lava --seconds 90 --label ts-blocking \
+  --agent-cmd "bun run agent-ts-blocking/src/main.ts"
 ```
 
 The key comes from `$MODEL_API_KEY` or `~/.prime/agent/models.json`. It is held in a closure and never logged. Stores go to `../logs/agent-ts-blocking/`.
@@ -51,7 +51,7 @@ transcript (objective, frames, act calls and results)
 | `src/controls.ts` | The control set, `parseReply` (Python's `parse_action`), `parseAct`, the bridge request. |
 | `src/tools.ts` | The `act` and `done` tools: stale check, memo, pulse, settle, next frame. |
 | `src/run.ts`, `src/episode.ts` | Opens the harness, one durable episode, deadline, step cap. |
-| `src/bridge.ts`, `src/log.ts`, `src/main.ts` | Bridge client, Python-shaped JSONL, CLI. |
+| `src/bridge.ts`, `src/log.ts`, `src/main.ts` | Bridge client, JSONL in the keys `liveeval` reads, CLI. |
 
 The step log has the Python keys. `usage` has the API's names, including `output_tokens_details.thinking_tokens`, so thinking per call can be compared with Python's log. The old TS log dropped it.
 
@@ -59,7 +59,7 @@ Durability is unchanged: `act` is `replay: "safe"`, and the decision is memoised
 
 ## Payload parity (acceptance 1)
 
-`scripts/capture_payloads.py` runs the unmodified `agent/sonnet.py` and this harness against one fake endpoint (port 17318) and one fake bridge (17766). Both get the same five real frames in the same order and the same scripted replies (turns, pulses, a bare `stop`, `done`). No game, no real model, a fake key.
+On 2026-10-09 a script (`capture_payloads.py`, removed with the Python agent) ran the unmodified `agent/sonnet.py` and this harness against one fake endpoint (port 17318) and one fake bridge (17766). Both get the same five real frames in the same order and the same scripted replies (turns, pulses, a bare `stop`, `done`). No game, no real model, a fake key.
 
 ```
 calls: python 8, ts 8
@@ -69,13 +69,13 @@ headers: identical on x-api-key, authorization, anthropic-version, content-type
 paths: /v1/messages
 ```
 
-The bodies are equal key by key, with the image bytes included, because both agents see the same frame ids. Request 7 has the full five-line memory and the same Content-Length (188652 bytes) on both sides. Only the transport differs: `User-Agent` (`python-httpx` against `Bun`), `Accept-Encoding` and header order. The captured bodies are in `/tmp/blocking_payloads/` when the script runs.
+The bodies are equal key by key, with the image bytes included, because both agents see the same frame ids. Request 7 has the full five-line memory and the same Content-Length (188652 bytes) on both sides. Only the transport differs: `User-Agent` (`python-httpx` against `Bun`), `Accept-Encoding` and header order. 
 
-`bun test` also checks parity without a server: `test/parity.test.ts` compares `buildRequest` and `parseReply` with what Python builds and parses (`test/fixtures/python-golden.json`, written by `scripts/gen_python_golden.py` from the live Python code and the prompt files). Rerun that script when the prompt changes.
+`bun test` still checks parity without a server: `test/parity.test.ts` compares `buildRequest` and `parseReply` with what the Python loop built and parsed. The reference is `test/fixtures/python-golden.json`. It is a frozen record of v0.1's request and parse. `gen_python_golden.py` wrote it from the live Python code and nothing regenerates it now. The golden requests embed the `v01` prompt text, which is v0.1's own and stays as it is. New wording goes into a new prompt variant.
 
 ## Offline behavior parity (acceptance 2)
 
-`scripts/replay_step0.py` sends one recorded lava-start frame (`test/fixtures/lava-start.png`, the first frame of a real lava run) 20 times through Python's request path and 20 times through this harness, at the same time. Real model, real endpoint, no game.
+`replay_step0.py` (removed with the Python agent) sent one recorded lava-start frame (`test/fixtures/lava-start.png`, the first frame of a real lava run) 20 times through Python's request path and 20 times through this harness, at the same time. Real model, real endpoint, no game. `scripts/replay_step0.ts` still sends the frame through this harness alone.
 
 | Path | Step 0 control | `turn_left` 15 / 45 | Thinking tokens per call (mean / median / zero calls) | Reason chars (median) | Errors |
 | --- | --- | --- | --- | --- | --- |
@@ -86,7 +86,7 @@ The opening split is the same (Fisher exact p = 1.0). The old blocking harness o
 
 ## Live results
 
-90 s runs, scored by `agent/live_eval.py` (RCON positions, the arena lock queued every run). 10 lava and 5 gold runs per variant, interleaved in alternating order, the Python control (`python -m agent`, v0.1 code and prompt files) against this harness. Table source: `logs/agent/blocking_port_20261009.jsonl` (`scripts/live_compare.py summary`), run 2026-10-09. All 30 rows have a result and no run failed.
+90 s runs, scored by the evaluator (`liveeval/`: RCON positions, the arena lock queued every run). 10 lava and 5 gold runs per variant, interleaved in alternating order, the Python control (`python -m agent`, v0.1 code and prompt files) against this harness. Table source: `logs/agent/blocking_port_20261009.jsonl`, run 2026-10-09. `scripts/live_compare.py` now interleaves this harness with the async one, since the Python control is gone. All 30 rows have a result and no run failed.
 
 | | Python control | This harness | Old blocking TS (earlier compare) |
 | --- | --- | --- | --- |
@@ -135,7 +135,7 @@ How to read it:
 `bun test` (no game, no real network; fake endpoint on a free local port):
 
 - `controls.test.ts`: parsing, bounds, request bodies, the typebox schema. Property tests.
-- `parity.test.ts`: the request body and the reply parsing against Python's, from the golden file.
+- `parity.test.ts`: the request body and the reply parsing against v0.1's, from the frozen golden file.
 - `adapter.test.ts`: whole episodes against a fake endpoint. One message, one frame, no tools, no stream and no earlier turns on every step. The objective in every request. The memory is the last five steps. A bad reply is `stop`. A failed call and a timeout are `stop` with the error and stay out of the memory. The log has the Python keys and the thinking tokens.
 - `view.test.ts`: property test of the memory and frame read off a transcript.
 - `frames.test.ts`: frame age and staleness, `nextFrame`, the bridge client.

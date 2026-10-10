@@ -11,7 +11,7 @@ export type Prompts = { system: string; step: string };
 
 export const DEFAULT_PROMPT = "v01";
 
-/** Read as UTF-8 with the trailing newlines removed, as `load_prompt` does. */
+/** Read as UTF-8 with the trailing newlines removed, as v0.1's `load_prompt` did. */
 const readPrompt = (dir: string, stem: string, variant: string): string => {
 	const suffix = variant === DEFAULT_PROMPT ? "" : `_${variant}`;
 	return readFileSync(join(dir, `${stem}${suffix}.md`), "utf8").replace(/\n+$/, "");
@@ -24,7 +24,7 @@ export function loadPrompts(dir = PROMPT_DIR, variant = DEFAULT_PROMPT): Prompts
 	return prompts;
 }
 
-/** The agent's own recent steps, oldest first, numbered from 1. Same lines as `build_request` in `agent/sonnet.py`. */
+/** The agent's own recent steps, oldest first, numbered from 1. Same lines as `build_request` in v0.1's `agent/sonnet.py`. */
 export const recentLines = (memory: readonly Action[]): string =>
 	memory.map((a, i) => `${i + 1}. ${a.control} ${a.amount ?? ""} - ${a.reason}`).join("\n");
 

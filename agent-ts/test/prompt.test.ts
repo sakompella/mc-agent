@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { REPO_ROOT } from "../src/bridge.ts";
+import { CONTROLS, PULSE_MS, TURN_DEG } from "../src/controls.ts";
 import { buildRequest, SONNET_5_5, SONNET_5_5_FAST, HAIKU_5_5 } from "../src/model.ts";
-import { loadPrompts, stepText } from "../src/prompt.ts";
+import { loadPrompts, PROMPTS_DIR, stepText } from "../src/prompt.ts";
 import { FIXTURE_PROMPTS } from "./support.ts";
 
 const memory = (n: number) => Array.from({ length: n }, (_, i) => ({ control: "forward", amount: 250, reason: `reason${i}` }));
@@ -31,7 +31,7 @@ describe("the step text", () => {
 describe("the request", () => {
 	const request = buildRequest(SONNET_5_5, FIXTURE_PROMPTS, { objective: "o", memory: memory(2), owner: [], image: Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 1) });
 
-	test("has the fields and key order of build_request in agent/sonnet.py", () => {
+	test("has the fields and key order of build_request in v0.1's agent/sonnet.py", () => {
 		expect(Object.keys(request)).toEqual(["model", "max_tokens", "system", "thinking", "output_config", "messages"]);
 		expect(request).toMatchObject({ model: "claude-sonnet-5-5", max_tokens: 1024, thinking: { type: "adaptive" }, output_config: { effort: "medium" } });
 		expect(request.system).toBe(FIXTURE_PROMPTS.system);
@@ -76,7 +76,7 @@ describe("loadPrompts", () => {
 
 describe("the requests v0.1 made before its prompts moved into files", () => {
 	type Golden = { name: string; objective: string; image_hex: string; memory: [string, number | null, string][]; request: unknown };
-	const golden: Golden[] = JSON.parse(readFileSync(join(REPO_ROOT, "agent", "tests", "fixtures", "v01_requests.json"), "utf8"));
+	const golden: Golden[] = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "v01_requests.json"), "utf8"));
 
 	for (const { name, objective, image_hex, memory, request } of golden) {
 		test(`${name}: key order and bytes match`, () => {
@@ -84,6 +84,31 @@ describe("the requests v0.1 made before its prompts moved into files", () => {
 			const steps = memory.map(([control, amount, reason]) => ({ control, amount, reason }));
 			const built = buildRequest(SONNET_5_5, loadPrompts(), { objective, memory: steps, owner: [], image });
 			expect(JSON.stringify(built)).toBe(JSON.stringify(request));
+		});
+	}
+});
+
+describe("every variant in prompts/", () => {
+	const variants = readdirSync(PROMPTS_DIR)
+		.filter((name) => /^system(_.+)?\.md$/.test(name))
+		.map((name) => name.replace(/^system_?/, "").replace(/\.md$/, "") || "v01");
+
+	test("there are the three that were compared", () => {
+		expect(variants.sort()).toEqual(["general", "general_notes", "v01"]);
+	});
+
+	for (const variant of variants) {
+		test(`${variant}: the system text names every control and bound the code accepts`, () => {
+			const { system } = loadPrompts(PROMPTS_DIR, variant);
+			for (const control of CONTROLS) expect(system).toContain(control);
+			for (const amount of [...PULSE_MS, ...TURN_DEG]) expect(system).toContain(String(amount));
+		});
+
+		test(`${variant}: the step text uses only placeholders that are filled`, () => {
+			const prompts = loadPrompts(PROMPTS_DIR, variant);
+			expect(prompts.step).toContain("{objective}");
+			expect(prompts.step).toContain("{recent}");
+			expect(stepText(prompts, "", [])).not.toMatch(/\{(objective|recent|notes)\}/);
 		});
 	}
 });

@@ -4,14 +4,32 @@
 """
 
 import json
-import sys
+from collections import Counter
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from agent import haiku, vote_eval  # noqa: E402
 
 RESULTS = Path(__file__).parent / "results"
 THRESHOLDS = (0.5, 0.7, 0.9)
+BINS = 5
+
+
+def tally(votes: list[str]) -> tuple[str, float]:
+    """The winning letter and its vote share. Ties go to the first letter in sorted order. A bad reply counts in the denominator."""
+    counts = Counter(votes)
+    top, n = min(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    return top, n / len(votes)
+
+
+def expected_calibration_error(pairs: list[tuple[float, bool]]) -> float:
+    """Mean gap between confidence and accuracy over BINS equal-width confidence bins, weighted by bin size."""
+    weighted_gaps = 0.0
+    for b in range(BINS):
+        lo, hi = b / BINS, (b + 1) / BINS
+        inside = [(c, ok) for c, ok in pairs if lo < c <= hi or (b == 0 and c == 0)]
+        if inside:
+            confidence = round(sum(c for c, _ in inside) / len(inside), 3)
+            accuracy = round(sum(ok for _, ok in inside) / len(inside), 3)
+            weighted_gaps += len(inside) * abs(confidence - accuracy)
+    return round(weighted_gaps / max(len(pairs), 1), 3)
 
 
 def rows(name: str) -> list[dict]:
@@ -31,7 +49,7 @@ def pairs_from_classifier(records: list[dict], temperature: str) -> list[tuple[f
 def pairs_from_votes(records: list[dict]) -> list[tuple[float, bool]]:
     out = []
     for r in records:
-        top, share, _ = haiku.tally(r["votes"])
+        top, share = tally(r["votes"])
         out.append((share, top in r["acceptable"]))
     return out
 
@@ -41,7 +59,7 @@ def summary(pairs: list[tuple[float, bool]]) -> dict:
     result = {
         "accuracy": round(sum(ok for _, ok in pairs) / n, 3),
         "mean_confidence": round(sum(c for c, _ in pairs) / n, 3),
-        "ece": vote_eval.calibration(pairs)["ece"],
+        "ece": expected_calibration_error(pairs),
     }
     for t in THRESHOLDS:
         acted = [ok for c, ok in pairs if c >= t]

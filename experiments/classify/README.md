@@ -1,6 +1,6 @@
 # classify experiment
 
-Scores local vision models as decision models on the 30 eval action cases in `sample.json` (5 per category, same sample as `agent/vote_eval.py`).
+Scores local vision models as decision models on the 30 eval action cases in `sample.json` (5 per category, the sample that `agent/vote_eval.py` drew, now only in git history).
 
 - `classify.mjs` registers a pi-ai classifier that sends the image to llama-server (`/v1/chat/completions` with logprobs) and reuses pi-ai's prompt and softmax. pi-ai's own `llama-cpp-classify` rejects images. `--api systemone-raw` posts to llama-server's native `/v1/systemone` instead.
 - `score.py` scores `results/*.jsonl` next to Haiku's vote results.

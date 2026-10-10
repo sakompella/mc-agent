@@ -14,7 +14,7 @@ type Golden = {
 	requests: { objective: string; png_base64: string; memory: { control: string; amount: number | null; reason: string }[]; body: unknown }[];
 	replies: { text: string; control: string; amount: number | null; reason: string }[];
 };
-/** Written by `scripts/gen_python_golden.py` from the Python agent. */
+/** Frozen. It records what the v0.1 Python agent (`agent/sonnet.py` at tag `v0.1`) built and parsed. */
 const golden = JSON.parse(readFileSync(join(FIXTURES, "python-golden.json"), "utf8")) as Golden;
 
 const png = (data: string) => ({ type: "image" as const, data, mimeType: "image/png" });
@@ -38,7 +38,7 @@ function transcript(objective: string, frame: string, memory: Golden["requests"]
 	return [{ role: "user", content: [{ type: "text", text: objective }, png(frame)], timestamp: 0 }, ...steps];
 }
 
-describe("the request matches the one agent/sonnet.py builds", () => {
+describe("the request matches the one v0.1's agent/sonnet.py built", () => {
 	test("the same body for the same prompt files, objective, frame and last steps", () => {
 		expect(golden.requests.length).toBeGreaterThan(4);
 		for (const case_ of golden.requests) {
@@ -56,7 +56,7 @@ describe("the request matches the one agent/sonnet.py builds", () => {
 	});
 });
 
-describe("a reply is parsed as parse_action in agent/sonnet.py does", () => {
+describe("a reply is parsed as parse_action in v0.1's agent/sonnet.py was", () => {
 	test("every recorded reply gives the same control, amount and reason", () => {
 		expect(golden.replies.length).toBeGreaterThan(20);
 		for (const row of golden.replies) {

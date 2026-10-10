@@ -8,7 +8,7 @@ import { type Brain, SONNET_5_5 } from "../src/model.ts";
 import { runEpisode } from "../src/run.ts";
 import { sendSteer } from "../src/steer.ts";
 import { done, FakeGame, FIXTURE_PROMPTS, forward, HeldClock, ManualClock, reply, scriptedBrain, turn, until, userText, USAGE } from "./support.ts";
-import { EXTRA_LOG_KEYS, LOG_KEYS } from "./python-log-keys.ts";
+import { EXTRA_LOG_KEYS, LOG_KEYS } from "./log-keys.ts";
 
 type Setup = { seconds?: number; maxSteps?: number; steerFile?: string; onRequest?: Parameters<typeof scriptedBrain>[1] };
 

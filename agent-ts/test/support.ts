@@ -69,7 +69,7 @@ export class FakeGame implements Game {
 	}
 }
 
-/** The system text of v0.1, copied from `SYSTEM` in `agent/sonnet.py`. The harness reads whatever prompts directory it is given. */
+/** The system text of v0.1, copied from `SYSTEM` in v0.1's `agent/sonnet.py`. The harness reads whatever prompts directory it is given. */
 export const FIXTURE_PROMPTS = loadPrompts(join(import.meta.dir, "fixtures", "prompts"));
 
 export const reply = (control: string, extra: Record<string, unknown> = {}): string => JSON.stringify({ control, reason: "test", ...extra });

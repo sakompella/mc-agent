@@ -2,7 +2,7 @@ import type { AssistantMessage, Message, ToolResultMessage } from "@earendil-wor
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { StepDetails } from "./tools.ts";
 
-/** The line shape of the Python agent's logs, which `agent/live_eval.py` reads. */
+/** The line shape of a step log, which `liveeval/run.py` reads. The v0.1 Python agent wrote the same keys. */
 export type LogLine = {
 	t: string;
 	frame_id: number | null;

@@ -88,7 +88,7 @@ const unfence = (text: string): string => {
 	return (withoutOpen.endsWith("```") ? withoutOpen.slice(0, -3) : withoutOpen).trim();
 };
 
-/** The JSON reply of the model, parsed as `parse_action` in `agent/sonnet.py` does. Anything invalid becomes `stop`. */
+/** The JSON reply of the model, parsed as `parse_action` in v0.1's `agent/sonnet.py` was. Anything invalid becomes `stop`. */
 export function parseReply(text: string): Reply {
 	const unparsable = (): Reply => ({ kind: "act", action: stop(`unparsable reply: ${text}`) });
 	let raw: unknown;

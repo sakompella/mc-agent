@@ -4,7 +4,7 @@ import { type Action, CONTROLS, inputBody, parseAction, PULSE_MS, pulseMs, TURN_
 
 const json = (fields: Record<string, unknown>) => JSON.stringify(fields);
 
-describe("parseAction, the cases of `ParseAction` in agent/tests/test_sonnet.py", () => {
+describe("parseAction, the cases of `ParseAction` in v0.1's agent/tests/test_sonnet.py", () => {
 	test("valid replies, with or without a code fence", () => {
 		expect(parseAction('{"control":"forward","duration_ms":500,"reason":"go"}')).toEqual({ control: "forward", amount: 500, reason: "go" });
 		expect(parseAction('```json\n{"control":"turn_left","turn_deg":45,"reason":"r"}\n```')).toEqual({ control: "turn_left", amount: 45, reason: "r" });

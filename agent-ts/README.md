@@ -1,6 +1,6 @@
 # agent-ts
 
-The screenshot agent on Bun, built on `@earendil-works/pi-durable`. It asks the model the way the Python v0.1 loop does (`agent/sonnet.py`), but it does not block: the pulse runs in a background task, a steer line can start a decision at once, and an episode survives `kill -9`.
+This is the agent (ADR-0018). It is a screenshot agent on Bun, built on `@earendil-works/pi-durable`. It asks the model the way the v0.1 Python loop did (`agent/sonnet.py`, removed from the tree and kept at tag `v0.1`), but it does not block: the pulse runs in a background task, a steer line can start a decision at once, and an episode survives `kill -9`.
 
 ## Run
 
@@ -15,7 +15,7 @@ bun run check && bun test --timeout 20000                    # types and tests, 
 
 Flags: `--seconds` (60), `--model sonnet|sonnet-low|haiku`, `--prompt v01` (any variant of `prompts/`), `--log`, `--store`, `--max-steps` (200), `--resume`, and for tests `--prompts-dir`, `--endpoint-url`, `--bridge-url`, `--bridge-token-file`. The last stdout line is `outcome: reached|time|steps|stopped`. The key comes from `$MODEL_API_KEY` or `~/.prime/agent/models.json`, lives in a closure and is never logged.
 
-Score it live: `python agent-ts/scripts/live_compare.py run --out logs/agent/async_port.jsonl` (interleaves it with the Python control through `agent.live_eval --agent-cmd`; `summary FILE` prints the table).
+Score it live: `python -m liveeval gold --seconds 60` (the default agent of the evaluator, label `ts-async`; see `../docs/LIVE_TESTS.md`). `python agent-ts/scripts/live_compare.py run --out logs/agent/async_port.jsonl` interleaves it with the blocking harness; `summary FILE` prints the table.
 
 ## What the model sees
 
@@ -25,12 +25,12 @@ Each step is one request, built by `buildRequest` in `src/model.ts`:
 - One user turn, one frame (the newest, fetched after the last pulse and its 150 ms settle), the objective, the last 5 `control amount - reason` lines. No tools, no `stream`, no earlier assistant turns, no thinking blocks, no earlier frames. `thinking: adaptive`, `output_config.effort: medium`, `max_tokens: 1024`.
 - The reply is JSON text. `parseAction` turns it into one action. Anything invalid becomes `stop`.
 
-Differences from Python's request: none, except what steering adds.
+Differences from v0.1's request: none, except what steering adds.
 
 - A steer line adds `Message from the owner: ...` (or `New objective from the owner: ...`) as extra lines after the step text of the step it starts. `objective: ...` also replaces the objective for every later step.
 - A decision that an owner message replaced is not sent and not remembered.
 
-With no steering the request is byte-identical to Python's for the same frame and history. `scripts/payload_parity.py` shows it: it runs Python v0.1 and this harness against one fake endpoint and one fake bridge (ports 16318 and 16766) and compares all 6 request bodies, the headers and the bridge inputs. Result on 2026-10-09: bodies identical (keys, order, text, image hash) for steps 0 to 5, same four headers, same `/input` bodies. `test/prompt.test.ts` also builds the golden requests of `agent/tests/fixtures/v01_requests.json` byte for byte.
+With no steering the request is byte-identical to v0.1's for the same frame and history. On 2026-10-09 a script (`payload_parity.py`, removed with the Python agent) ran Python v0.1 and this harness against one fake endpoint and one fake bridge and compared all 6 request bodies, the headers and the bridge inputs. Result: bodies identical (keys, order, text, image hash) for steps 0 to 5, same four headers, same `/input` bodies. Nothing runs Python now. `test/prompt.test.ts` builds the golden requests of `test/fixtures/v01_requests.json` byte for byte. That file is frozen: it records the request v0.1 made, and nothing regenerates it.
 
 ## How a step runs
 
@@ -45,14 +45,14 @@ wait     sleep until sent + hold_ms + 150 ms (a wall-clock time in the checkpoin
 report   clear the action and start the next step
 ```
 
-- **Timing.** Without steering the next decision starts when the pulse and its settle are over, as in Python. A reply that took over 8 s is logged as `dropped_stale` and not sent. A failed call sends `stop` and is not remembered.
+- **Timing.** Without steering the next decision starts when the pulse and its settle are over, as in v0.1. A reply that took over 8 s is logged as `dropped_stale` and not sent. A failed call sends `stop` and is not remembered.
 - **Steering.** `src/steer.ts` watches `<store>.steer` (one message per line). New lines start a new step at once, with their text in its request. The running pulse is released (`release_all`), a model call in flight is dropped when it answers, and the old pulse's task ends. The steer file offset is committed with the new step, so a restart admits nothing twice.
 - **Durability.** A crash in `sending` assumes the pulse went out (at most once). A held key expires on its own. A rerun of `ask` repeats at most the model call. `test/resume.test.ts` SIGKILLs a real process, including mid-pulse, and checks every pulse is sent exactly once.
-- **Log.** `--log` has the keys of the Python log plus `thinking_tokens` (from `usage.output_tokens_details.thinking_tokens`) and `step`. The log is written from the episode document when the run ends, so a resumed run has one line per step.
+- **Log.** `--log` has the keys of the v0.1 log plus `thinking_tokens` (from `usage.output_tokens_details.thinking_tokens`) and `step`. The log is written from the episode document when the run ends, so a resumed run has one line per step.
 
 ## Offline parity (no game)
 
-`scripts/replay_step0.py` runs one recorded lava-start frame (`test/fixtures/lava-start.png`) N times through Python's `Sonnet.decide` and through a one-step episode of this harness, at the same time, against the real endpoint.
+`replay_step0.py` (removed with the Python agent) ran one recorded lava-start frame (`test/fixtures/lava-start.png`) N times through Python's `Sonnet.decide` and through a one-step episode of this harness, at the same time, against the real endpoint. The table is its result.
 
 | 60 calls each | Python v0.1 | async harness |
 |---|---|---|
@@ -62,7 +62,7 @@ report   clear the action and start the next step
 
 Runs of 20 and 40: 11/9 and 30/10 for Python, 14/6 and 25/15 here. Fisher exact on the 60: p = 0.84. The opening is not 45 degrees every time, as it was in the old TS runs (10 of 10), and the thinking tokens and reasons are Python's size. Latency p50 was 1.7 to 2.0 s in both.
 
-## Live results (2026-10-09, 90 s, interleaved with the Python control)
+## Live results (2026-10-09, 90 s, interleaved with the Python v0.1 control)
 
 Code at `5dcae99`. Rows: `logs/agent/async_port.jsonl`. 10 lava and 5 gold runs per variant, one arena layout. "Lava runs" is runs with at least one entry (95% Wilson interval).
 
@@ -102,7 +102,7 @@ Read this carefully.
 | File | Owns |
 |---|---|
 | `src/controls.ts` | The control set and bounds, `parseAction` (parse, don't validate), the bridge request. |
-| `src/prompt.ts` | Reads `prompts/`, fills the step template. |
+| `src/prompt.ts` | Reads `../prompts/`, fills the step template. |
 | `src/model.ts` | Model specs, `buildRequest`, the plain endpoint call. |
 | `src/step.ts` | The step task. |
 | `src/episode.ts` | `EpisodeDoc`: deadline, step counter, memory, running action, log lines, outcome. |
@@ -110,14 +110,14 @@ Read this carefully.
 | `src/run.ts` | Opens the harness, starts the first step, watches the deadline, writes the log. |
 | `src/bridge.ts` | `GET /frame`, `POST /input`, `nextFrame`. |
 | `src/log.ts` | Log time format, thinking tokens, JSONL. |
-| `scripts/` | `payload_parity.py`, `replay_step0.py`, `live_compare.py`. |
+| `scripts/live_compare.py` | Interleaved live runs of this harness and the blocking one, and a summary table. |
 
 ## Tests
 
-`bun test --timeout 20000` (46 tests, no game, no network): parsing and request bodies with property tests, the request shape against the v0.1 golden file, the loop on a fake model and game (memory, drops, failures, deadline, step cap), steering on a held clock (a steer starts a step at once, supersedes a pulse, drops a reply in flight, replaces the objective), and `resume.test.ts` (SIGKILL and resume on SQLite).
+`bun test --timeout 20000` (46 tests, no game, no network): parsing and request bodies with property tests, the request shape against the frozen v0.1 golden file, the loop on a fake model and game (memory, drops, failures, deadline, step cap), steering on a held clock (a steer starts a step at once, supersedes a pulse, drops a reply in flight, replaces the objective), and `resume.test.ts` (SIGKILL and resume on SQLite).
 
 ## Known limits
 
 - Image data is stored in the SQLite episode document as base64 (about 0.5 MB a step).
-- No prompt cache is used, as in Python.
-- A steered step has an extra line that Python's request does not have, so steered runs are not v0.1 runs.
+- No prompt cache is used, as in v0.1.
+- A steered step has an extra line that v0.1's request does not have, so steered runs are not v0.1 runs.

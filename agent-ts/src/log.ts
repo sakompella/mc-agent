@@ -9,5 +9,5 @@ export const thinkingTokens = (usage: JsonObject | null): number | null => {
 	return typeof details?.thinking_tokens === "number" ? details.thinking_tokens : null;
 };
 
-/** The log file: one JSON line per decision, ready for `agent/live_eval.py`. */
+/** The log file: one JSON line per decision, ready for `liveeval/run.py`. */
 export const toJsonl = (lines: readonly LogLine[]): string => lines.map((line) => `${JSON.stringify(line)}\n`).join("");

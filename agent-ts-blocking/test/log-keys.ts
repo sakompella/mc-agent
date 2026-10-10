@@ -1,2 +1,2 @@
-/** The keys `agent/sonnet.py` writes per step. `agent/live_eval.py` reads them. */
+/** The keys of a step line. `liveeval` reads them, and the v0.1 Python loop wrote the same ones. */
 export const LOG_KEYS = ["t", "frame_id", "frame_age_ms", "dropped_stale", "timeout", "control", "amount", "reason", "latency_ms", "usage", "error"] as const;

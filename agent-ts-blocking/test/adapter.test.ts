@@ -8,7 +8,7 @@ import { loadPrompts, stepText } from "../src/prompt.ts";
 import { runEpisode } from "../src/run.ts";
 import { type EndpointAnswer, type EndpointRequest, startFakeEndpoint } from "./fake-endpoint.ts";
 import { FakeGame, ManualClock } from "./support.ts";
-import { LOG_KEYS } from "./python-log-keys.ts";
+import { LOG_KEYS } from "./log-keys.ts";
 
 const prompts = loadPrompts();
 const say = (control: string, extra: Record<string, unknown> = {}): EndpointAnswer => ({ text: JSON.stringify({ control, reason: `why ${control}`, ...extra }) });

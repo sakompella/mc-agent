@@ -22,15 +22,15 @@ import { episodeView, type EpisodeView } from "./view.ts";
 export const ENDPOINT_URL = "http://model-endpoint.example";
 export const PROVIDER_ID = "claude";
 const MODELS_FILE = join(homedir(), ".prime/agent/models.json");
-/** `CALL_LIMIT_S` in `agent/sonnet.py`: no retry, a call that takes longer fails the step. */
+/** `CALL_LIMIT_S` in v0.1's `agent/sonnet.py`: no retry, a call that takes longer fails the step. */
 export const CALL_LIMIT_MS = 8000;
 
 export type ModelSpec = { id: string; effort: "low" | "medium" | "high"; maxTokens: number };
 
-/** Claude Sonnet 5.5 with adaptive thinking at medium effort, as in `agent/sonnet.py`. */
+/** Claude Sonnet 5.5 with adaptive thinking at medium effort, as in v0.1's `agent/sonnet.py`. */
 export const SONNET_5_5: ModelSpec = { id: "claude-sonnet-5-5", effort: "medium", maxTokens: 1024 };
 
-/** The Messages request of one decision. The same body `build_request` makes in `agent/sonnet.py` for the same prompt files. */
+/** The Messages request of one decision. The same body `build_request` made in v0.1's `agent/sonnet.py` for the same prompt files. */
 export function buildRequest(spec: ModelSpec, prompts: Prompts, view: EpisodeView) {
 	return {
 		model: spec.id,
