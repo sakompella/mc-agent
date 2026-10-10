@@ -1,0 +1,439 @@
+import { Result } from "better-result";
+import type { Clock } from "./clock.ts";
+import type { AcceptedAction, ActionOutcome, ActionState, CancelReason, EventBody, MotorIntent, Rejection, StopCondition, VisualSignal } from "./domain.ts";
+import type { BootId, BridgeInstant, CommandId, ControlFence, Instant, ObservationId, SessionId } from "./ids.ts";
+import { elapsed, instant, text } from "./ids.ts";
+import type { HubEvent } from "./observation.ts";
+import type { AdmissionReceipt, BridgeFrameRef, BridgeInput, BridgeKey, ControlSession, GamePortV2, PortError, StopReceipt, SubmitRefusal } from "./port.ts";
+
+export type InputConfig = {
+	/** How long one submitted hold lasts at the bridge. A refresh keeps the action's own hard end. */
+	leaseMs: number;
+	refreshMs: number;
+	/** The most clock-offset uncertainty a movement may be sent under. */
+	maxClockUncertaintyMs: number;
+	resyncEveryMs: number;
+};
+
+export const DEFAULT_INPUT: InputConfig = { leaseMs: 250, refreshMs: 100, maxClockUncertaintyMs: 100, resyncEveryMs: 30_000 };
+
+export type InputSnapshot = { fence: ControlFence; generation: number; session: string | null; running: AcceptedAction | null; clock: { offsetMs: number; uncertaintyMs: number } | null };
+
+export type InputDeps = {
+	port: GamePortV2;
+	clock: Clock;
+	session: SessionId;
+	/** Reports an action's progress to the session. */
+	emit: (body: EventBody) => Promise<unknown>;
+	/** The bridge's name for a frame the harness saw. */
+	frameRefOf: (id: ObservationId) => BridgeFrameRef | null;
+	/** When the picture last changed at all, on the same clock. */
+	lastChangeAt: () => number;
+	config?: InputConfig;
+	/** Told of a failure that has no caller to return it to, such as a journal write after the process lost its storage. */
+	onError?: (error: unknown) => void;
+};
+
+type Running = { action: AcceptedAction; abort: AbortController; commandPrefix: string; done: Promise<void>; startedAt: Instant };
+
+const heldKeys = (intent: MotorIntent): readonly BridgeKey[] | null => {
+	if (intent.kind === "move") return [intent.direction, ...(intent.jump ? (["jump"] as const) : []), ...(intent.gait === "sneak" ? (["sneak"] as const) : [])];
+
+	if (intent.kind === "hold-interaction") return [intent.button];
+
+	return null;
+};
+
+const oneShot = (intent: MotorIntent): BridgeInput => {
+	switch (intent.kind) {
+		case "look":
+			return { kind: "look", yaw: intent.yaw, pitch: intent.pitch, overMs: intent.overMs };
+		case "tap":
+			return { kind: "tap", key: intent.key };
+		case "ui-click":
+			return { kind: "click", at: intent.at, button: intent.button, modifier: intent.modifier };
+		default:
+			return { kind: "release" };
+	}
+};
+
+const REFUSAL: Record<SubmitRefusal, Rejection> = { expired: "expired", "stale-generation": "stale-fence", "bad-sequence": "unsupported", "boot-mismatch": "stale-frame", "queue-full": "unsupported" };
+
+/** What a stop condition's signal looked like, in words for the outcome. */
+const seenOf = (signal: VisualSignal): ReturnType<typeof text> => {
+	switch (signal.kind) {
+		case "damage":
+			return text(`Health dropped from ${signal.from} to ${signal.to}.`, 200);
+		case "death":
+			return text(`You died: ${signal.seen}.`, 200);
+		case "screen":
+			return text(`The screen is now ${signal.value}.`, 200);
+		case "tracking-lost":
+			return text("The tracked target left the picture.", 200);
+		case "scene-change":
+			return text("The whole view changed.", 200);
+	}
+};
+
+const matches = (condition: StopCondition, signal: VisualSignal): boolean => {
+	switch (condition.kind) {
+		case "screen-changed":
+			return signal.kind === "screen";
+		case "hud-alert":
+			return signal.kind === "damage" || signal.kind === "death";
+		case "anchor-lost":
+			return signal.kind === "tracking-lost" && signal.anchor === condition.anchor;
+		case "scene-change":
+			return signal.kind === "scene-change";
+		case "no-visible-progress":
+			return false;
+	}
+};
+
+type Submitted = { receipt: AdmissionReceipt } | { unknown: CommandId };
+
+/**
+ * The only part that sends input. It turns an accepted action into leases, refuses what the fence or the clock forbids, stops on the
+ * action's conditions, and says honestly when it cannot tell whether an input was applied. Model latency never reaches it: an action's
+ * authority ends at its own hard deadline whatever else happens.
+ */
+export class InputController {
+	private control: ControlSession | null = null;
+	private generation = 0;
+	private sequence = 0;
+	private floor = 0 as ControlFence;
+	private sync: { offsetMs: number; uncertaintyMs: number; at: number } | null = null;
+	private running: Running | null = null;
+	private readonly config: InputConfig;
+
+	constructor(private readonly deps: InputDeps) {
+		this.config = deps.config ?? DEFAULT_INPUT;
+	}
+
+	/** Takes the control session, which fences every earlier one, and measures the clock offset. */
+	async start(): Promise<Result<{ boot: BootId }, PortError>> {
+		const synced = await this.resync();
+
+		if (synced.isErr()) return Result.err(synced.error);
+		const taken = await this.deps.port.acquire(this.deps.session);
+
+		return taken.map((control) => {
+			this.control = control;
+			this.generation = control.generation;
+			this.sequence = 0;
+
+			return { boot: control.boot };
+		});
+	}
+
+	/** The handshake: three round trips, the shortest wins, and its half round trip is the error bound. */
+	async resync(): Promise<Result<void, PortError>> {
+		let best: { offsetMs: number; uncertaintyMs: number } | null = null;
+
+		for (let i = 0; i < 3; i++) {
+			const t0 = this.deps.clock.now();
+			const bridge = await this.deps.port.time();
+			const t1 = this.deps.clock.now();
+
+			if (bridge.isErr()) return Result.err(bridge.error);
+			const candidate = { offsetMs: bridge.value - (t0 + t1) / 2, uncertaintyMs: (t1 - t0) / 2 };
+
+			if (best === null || candidate.uncertaintyMs < best.uncertaintyMs) best = candidate;
+		}
+
+		if (best !== null) this.sync = { ...best, at: this.deps.clock.now() };
+
+		return Result.ok(undefined);
+	}
+
+	inspect(): InputSnapshot {
+		return { fence: this.floor, generation: this.generation, session: this.control?.id ?? null, running: this.running?.action ?? null, clock: this.sync === null ? null : { offsetMs: this.sync.offsetMs, uncertaintyMs: this.sync.uncertaintyMs } };
+	}
+
+	/** The deadline on the bridge's clock, moved earlier by the clock error so a late key can never outlive the local deadline. */
+	private toBridge(local: Instant, sync: { offsetMs: number; uncertaintyMs: number }): BridgeInstant {
+		return (local + sync.offsetMs - sync.uncertaintyMs) as BridgeInstant;
+	}
+
+	private terminal(action: AcceptedAction, outcome: ActionOutcome): Promise<unknown> {
+		const state: ActionState = { kind: "terminal", id: action.id, action, outcome };
+
+		return this.deps.emit({ kind: "action", action: action.id, state });
+	}
+
+	private async refuse(action: AcceptedAction, reason: Rejection): Promise<ActionState> {
+		const state: ActionState = { kind: "terminal", id: action.id, action, outcome: { kind: "rejected", reason } };
+		await this.deps.emit({ kind: "action", action: action.id, state });
+
+		return state;
+	}
+
+	/** Starts an action. Resolves when the bridge has answered the first command, or the action was refused. The lease loop goes on after. */
+	async replace(action: AcceptedAction): Promise<ActionState> {
+		const { clock } = this.deps;
+
+		if (action.fence < this.floor) return this.refuse(action, "stale-fence");
+
+		if (action.validUntil <= instant(clock.now())) return this.refuse(action, "expired");
+
+		if (this.control === null || this.sync === null) return this.refuse(action, "capability");
+
+		if (clock.now() - this.sync.at > this.config.resyncEveryMs) await this.resync();
+
+		if (this.sync.uncertaintyMs > this.config.maxClockUncertaintyMs) return this.refuse(action, "clock-uncertain");
+		const frame = this.deps.frameRefOf(action.basedOn);
+
+		if (frame === null) return this.refuse(action, "stale-frame");
+
+		const previous = this.running;
+
+		if (previous !== null) {
+			previous.abort.abort();
+			await this.terminal(previous.action, { kind: "superseded", by: action.id });
+		}
+
+		const abort = new AbortController();
+		const entry: Running = { action, abort, commandPrefix: action.id, startedAt: instant(clock.now()), done: Promise.resolve() };
+		this.running = entry;
+		const held = heldKeys(action.proposal.intent);
+		const body = held === null ? this.runOneShot(entry, frame) : this.runHold(entry, held, frame);
+		let settled: (state: ActionState) => void = () => undefined;
+
+		const firstAnswer = new Promise<ActionState>((resolve) => {
+			settled = resolve;
+		});
+
+		entry.done = body(settled)
+			.catch((error) => this.deps.onError?.(error))
+			.finally(() => {
+				if (this.running === entry) this.running = null;
+			});
+
+		return firstAnswer;
+	}
+
+	private async submit(entry: Running, n: number, input: BridgeInput, deadline: Instant, frame: BridgeFrameRef): Promise<Submitted> {
+		const commandId = `${entry.commandPrefix}.${n}` as CommandId;
+		const control = this.control;
+		const sync = this.sync;
+
+		if (control === null || sync === null) return { unknown: commandId };
+		const sequence = ++this.sequence;
+
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const sent = await this.deps.port.submit({ session: control.id, generation: this.generation, sequence, commandId, sourceFrame: frame, deadline: this.toBridge(deadline, sync), input });
+
+			if (sent.isOk()) return { receipt: sent.value };
+		}
+
+		return { unknown: commandId };
+	}
+
+	private runOneShot(entry: Running, frame: BridgeFrameRef) {
+		return async (settled: (s: ActionState) => void): Promise<void> => {
+			const { action } = entry;
+
+			const finish = async (outcome: ActionOutcome): Promise<void> => {
+				await this.terminal(action, outcome);
+				settled({ kind: "terminal", id: action.id, action, outcome });
+			};
+
+			const sent = await this.submit(entry, 1, oneShot(action.proposal.intent), action.validUntil, frame);
+
+			if ("unknown" in sent) return finish({ kind: "application-unknown", command: sent.unknown });
+
+			if (sent.receipt.result === "rejected") return finish({ kind: "rejected", reason: REFUSAL[sent.receipt.reason] });
+			const command = sent.receipt.commandId;
+			settled({ kind: "admitted", action, command });
+			const applied = await this.awaitApplied(entry, command, action.validUntil);
+
+			if (applied === null) return;
+			await this.deps.emit({ kind: "action", action: action.id, state: { kind: "running", action, command, appliedAt: applied, appliedLocal: instant(this.deps.clock.now()) } });
+			await this.terminal(action, { kind: "expired" });
+		};
+	}
+
+	private runHold(entry: Running, keys: readonly BridgeKey[], frame: BridgeFrameRef) {
+		return async (settled: (s: ActionState) => void): Promise<void> => {
+			const { action, abort } = entry;
+			const { clock } = this.deps;
+			let n = 0;
+			let reported = false;
+
+			const finish = async (outcome: ActionOutcome): Promise<void> => {
+				await this.terminal(action, outcome);
+
+				if (!reported) settled({ kind: "terminal", id: action.id, action, outcome });
+			};
+
+			for (;;) {
+				const now = instant(clock.now());
+
+				if (now >= action.validUntil) break;
+				const lease = Math.min(now + this.config.leaseMs, action.validUntil) as Instant;
+				const sent = await this.submit(entry, ++n, { kind: "hold", keys }, lease, frame);
+
+				if (abort.signal.aborted) return;
+
+				if ("unknown" in sent) return finish({ kind: "application-unknown", command: sent.unknown });
+
+				if (sent.receipt.result === "rejected") return finish({ kind: "rejected", reason: REFUSAL[sent.receipt.reason] });
+
+				if (!reported) {
+					reported = true;
+					settled({ kind: "admitted", action, command: sent.receipt.commandId });
+					const appliedAt = await this.awaitApplied(entry, sent.receipt.commandId, lease);
+
+					if (appliedAt === null) return;
+					await this.deps.emit({ kind: "action", action: action.id, state: { kind: "running", action, command: sent.receipt.commandId, appliedAt, appliedLocal: instant(clock.now()) } });
+				}
+
+				if (abort.signal.aborted) return;
+
+				if (lease >= action.validUntil) {
+					await this.sleep(elapsed(instant(clock.now()), action.validUntil), abort.signal);
+					break;
+				}
+
+				await this.sleep(this.config.refreshMs, abort.signal);
+
+				if (abort.signal.aborted) return;
+			}
+
+			if (abort.signal.aborted) return;
+			await this.terminal(action, { kind: "expired" });
+		};
+	}
+
+	private sleep(ms: number, signal: AbortSignal): Promise<void> {
+		if (signal.aborted || ms <= 0) return Promise.resolve();
+
+		return new Promise<void>((resolve) => {
+			signal.addEventListener("abort", () => resolve(), { once: true });
+			void this.deps.clock.sleep(ms).then(resolve);
+		});
+	}
+
+	/** Polls the bridge's status until the command shows as applied. A command that expired or was revoked first never ran. */
+	private async awaitApplied(entry: Running, command: CommandId, until: Instant): Promise<BridgeInstant | null> {
+		const { clock, port } = this.deps;
+		const { action, abort } = entry;
+		const control = this.control;
+
+		if (control === null) return null;
+
+		while (!abort.signal.aborted) {
+			const status = await port.status(control.id);
+
+			if (status.isErr()) {
+				await this.sleep(this.config.refreshMs, abort.signal);
+
+				if (clock.now() > until + 1000) {
+					await this.terminal(action, { kind: "application-unknown", command });
+
+					return null;
+				}
+
+				continue;
+			}
+
+			const mine = status.value.commands.find((c) => c.commandId === command);
+
+			if (mine?.appliedAt !== undefined && (mine.state === "applied" || mine.state === "expired")) return mine.appliedAt;
+
+			if (mine?.state === "expired" || mine?.state === "rejected") {
+				await this.terminal(action, { kind: "rejected", reason: "expired" });
+
+				return null;
+			}
+
+			if (mine?.state === "revoked") {
+				await this.terminal(action, { kind: "cancelled", reason: "safety" });
+
+				return null;
+			}
+
+			if (mine === undefined && clock.now() > until + 500) {
+				await this.terminal(action, { kind: "application-unknown", command });
+
+				return null;
+			}
+
+			await this.sleep(25, abort.signal);
+		}
+
+		return null;
+	}
+
+	/** Stops the lease loop without touching the bridge, as a dying process would. Only crash tests call it. */
+	abandon(): void {
+		this.running?.abort.abort();
+		this.running = null;
+	}
+
+	/** Ends all input under `fence`: later actions with an older fence are refused, and the bridge revokes the generation. */
+	async stop(fence: ControlFence, reason: CancelReason): Promise<StopReceipt | null> {
+		this.floor = Math.max(this.floor, fence) as ControlFence;
+		const entry = this.running;
+
+		if (entry !== null && entry.action.fence < fence) {
+			entry.abort.abort();
+			this.running = null;
+			await this.terminal(entry.action, { kind: "cancelled", reason });
+		}
+
+		if (this.control === null) return null;
+		const revoked = await this.deps.port.revoke(this.control.id, this.generation + 1);
+
+		return revoked
+			.tap((receipt) => {
+				this.generation = receipt.generation;
+			})
+			.unwrapOr(null);
+	}
+
+	private report(work: Promise<unknown>): void {
+		work.catch((error) => this.deps.onError?.(error));
+	}
+
+	/** What the guard does with a frame: stop the running action when one of its conditions holds. */
+	onHub(event: HubEvent): void {
+		const entry = this.running;
+
+		if (entry === null) return;
+
+		if (event.kind === "stalled") {
+			this.report(this.guardStop(entry, null, text("Pictures stopped arriving.", 200)));
+
+			return;
+		}
+
+		if (event.kind !== "frame") return;
+
+		for (const signal of event.frame.observation.signals) {
+			const hit = entry.action.proposal.stopWhen.find((c) => matches(c, signal));
+
+			if (hit !== undefined) {
+				this.report(this.guardStop(entry, hit, seenOf(signal)));
+
+				return;
+			}
+		}
+
+		const window = entry.action.proposal.stopWhen.find((c): c is Extract<StopCondition, { kind: "no-visible-progress" }> => c.kind === "no-visible-progress");
+		const idle = this.deps.clock.now() - Math.max(this.deps.lastChangeAt(), entry.startedAt);
+
+		if (window !== undefined && idle >= window.windowMs) this.report(this.guardStop(entry, window, text("Nothing in the picture changed.", 200)));
+	}
+
+	private async guardStop(entry: Running, condition: StopCondition | null, seen: ReturnType<typeof text>): Promise<void> {
+		if (this.running !== entry || entry.abort.signal.aborted) return;
+		entry.abort.abort();
+		this.running = null;
+		const frame = this.deps.frameRefOf(entry.action.basedOn);
+		const now = instant(this.deps.clock.now());
+
+		if (frame !== null) this.report(this.submit({ ...entry, commandPrefix: `${entry.action.id}.stop` }, 1, { kind: "release" }, (now + this.config.leaseMs) as Instant, frame));
+		await this.terminal(entry.action, condition === null ? { kind: "cancelled", reason: "safety" } : { kind: "condition-met", condition, seen });
+	}
+}

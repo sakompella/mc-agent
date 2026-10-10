@@ -1,0 +1,56 @@
+import { Result, TaggedError } from "better-result";
+import type { MotorCapability, Point01, TapKey } from "./domain.ts";
+import type { BootId, BridgeInstant, CommandId, ControlSessionId, SessionId } from "./ids.ts";
+import type { ScreenState } from "./screen.ts";
+
+/** The game-facing protocol of section 7 of the design. The real bridge speaks it in stage 3. The simulator speaks it now. */
+
+export type BridgeKey = "forward" | "back" | "left" | "right" | "jump" | "sneak" | "attack" | "use";
+
+/** One bounded input. A `hold` replaces the held state; it is not queued behind earlier holds. */
+export type BridgeInput =
+	| { kind: "hold"; keys: readonly BridgeKey[] }
+	| { kind: "release" }
+	| { kind: "look"; yaw: number; pitch: number; overMs: number }
+	| { kind: "tap"; key: TapKey }
+	| { kind: "click"; at: Point01; button: "left" | "right"; modifier: "none" | "shift" };
+
+export type BridgeFrameRef = { boot: BootId; seq: number };
+
+/** The mod reports the screen state beside the frame. It is null when the mod does not report one. */
+export type BridgeFrame = { ref: BridgeFrameRef; png: Uint8Array; ageMsAtFetch: number; capturedAtUtc: string; screen: ScreenState | null };
+
+export type BridgeCapabilities = { boot: BootId; capabilities: readonly MotorCapability[] };
+
+export type ControlSession = { id: ControlSessionId; generation: number; boot: BootId };
+
+export type SubmitRefusal = "expired" | "stale-generation" | "bad-sequence" | "boot-mismatch" | "queue-full";
+
+/** The answer to a submit. `admitted` means queued for the next tick, not applied. A repeated command id gets its first receipt back. */
+export type AdmissionReceipt = { commandId: CommandId; boot: BootId; duplicate: boolean } & ({ result: "admitted"; admittedAt: BridgeInstant } | { result: "rejected"; reason: SubmitRefusal });
+
+/** `installedAt` is when the fence took hold. The release of held keys is reported by `status`, when the game tick applies it. */
+export type StopReceipt = { generation: number; installedAt: BridgeInstant };
+
+export type CommandStatus = { commandId: CommandId; state: "queued" | "applied" | "expired" | "revoked" | "rejected"; appliedAt?: BridgeInstant; endedAt?: BridgeInstant };
+
+export type InputStatus = { boot: BootId; generation: number; commands: readonly CommandStatus[]; held: readonly BridgeKey[]; releasedAt: BridgeInstant | null };
+
+/** A failed call. It says nothing about whether the bridge saw the request. */
+export class PortError extends TaggedError("PortError")<{ message: string }> {}
+
+export type PortResult<T> = Promise<Result<T, PortError>>;
+
+export interface GamePortV2 {
+	capabilities(): PortResult<BridgeCapabilities>;
+	/** The bridge's monotonic clock now, for the clock-offset handshake. */
+	time(): PortResult<BridgeInstant>;
+	/** Null while the bridge has no frame yet or is busy. */
+	newestFrame(): PortResult<BridgeFrame | null>;
+	acquire(session: SessionId): PortResult<ControlSession>;
+	submit(command: SubmitCommand): PortResult<AdmissionReceipt>;
+	revoke(session: ControlSessionId, generation: number): PortResult<StopReceipt>;
+	status(session: ControlSessionId): PortResult<InputStatus>;
+}
+
+export type SubmitCommand = { session: ControlSessionId; generation: number; sequence: number; commandId: CommandId; sourceFrame: BridgeFrameRef; deadline: BridgeInstant; input: BridgeInput };

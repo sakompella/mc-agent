@@ -1,0 +1,348 @@
+import { Result } from "better-result";
+import type { Clock } from "../clock.ts";
+import type { BootId, BridgeInstant, CommandId, ControlSessionId, SessionId } from "../ids.ts";
+import type { AdmissionReceipt, BridgeCapabilities, BridgeFrame, BridgeInput, BridgeKey, CommandStatus, ControlSession, GamePortV2, InputStatus, PortResult, StopReceipt, SubmitCommand, SubmitRefusal } from "../port.ts";
+import { PortError } from "../port.ts";
+import type { MotorCapability } from "../domain.ts";
+import { encodeFrame } from "./render.ts";
+import type { World } from "./world.ts";
+
+export type SimOptions = {
+	clock: Clock;
+	world: World;
+	/** The bridge clock reads the process clock plus this. The player must not assume they agree. */
+	bridgeOffsetMs?: number;
+	/** One-way transport delay of every call. */
+	transportMs?: number;
+	tickMs?: number;
+	queueMax?: number;
+	capabilities?: readonly MotorCapability[];
+	/** The UTC of clock time 0. */
+	epochUtcMs?: number;
+	/** Serve this picture in every frame instead of the stand-in. The smoke run uses a real screenshot. */
+	framePng?: Uint8Array;
+};
+
+type Pending = { commandId: CommandId; generation: number; sequence: number; input: BridgeInput; deadline: number; admittedAt: number };
+
+/** What the bridge applied, for the gates to check from outside the simulator's own logic. */
+export type AppliedRecord = { commandId: CommandId; boot: BootId; generation: number; acceptedGenerationAtApply: number; sequence: number; kind: BridgeInput["kind"]; deadline: number; appliedAt: number; appliedClock: number };
+
+export type RevokeRecord = { boot: BootId; generation: number; installedAt: number };
+
+/** A key held from a `hold` until the tick that released it. */
+export type HoldInterval = { commandId: CommandId; boot: BootId; from: number; to: number | null; deadline: number; fromClock: number; toClock: number | null };
+
+const WATCHDOG_MS = 3000;
+
+/**
+ * The bridge as section 7 describes it, in memory. It enforces what the real bridge will: one control session owns the keys,
+ * a command carries a generation, a sequence, an id and a deadline on the bridge's own clock, a revoke installs its fence at once,
+ * the game tick applies or discards queued commands and releases expired holds, and a command id seen twice gets its first receipt.
+ */
+export class GameSim implements GamePortV2 {
+	readonly applied: AppliedRecord[] = [];
+	readonly revokes: RevokeRecord[] = [];
+	readonly holds: HoldInterval[] = [];
+	boot: BootId;
+	private bootNo = 1;
+	/** Makes the boot ids of this bridge differ from those of any other bridge, as two real bridge processes would. */
+	private readonly salt = Math.random().toString(16).slice(2, 8);
+	private generation = 0;
+	private sessionNo = 0;
+	private session: ControlSessionId | null = null;
+	private lastSequence = 0;
+	private pending: Pending[] = [];
+	private receipts = new Map<CommandId, AdmissionReceipt>();
+	private statuses = new Map<CommandId, CommandStatus>();
+	private held: { keys: readonly BridgeKey[]; until: number; commandId: CommandId; interval: HoldInterval } | null = null;
+	private lastInputAt = 0;
+	private releasedAt: number | null = null;
+	private releaseNeeded = false;
+	private frame: BridgeFrame | null = null;
+	private frameSeq = 0;
+	private running = false;
+	private readonly offset: number;
+	private readonly transport: number;
+	private readonly tick: number;
+	private readonly queueMax: number;
+	private readonly caps: readonly MotorCapability[];
+	private readonly epoch: number;
+	/** Faults a test can set. */
+	readonly faults = { dropSubmits: 0, loseResponses: 0, stallFramesUntil: 0, stallMode: "none" as "none" | "503" | "frozen", extraTransportMs: 0 };
+
+	constructor(private readonly options: SimOptions) {
+		this.offset = options.bridgeOffsetMs ?? 7_000_000;
+		this.transport = options.transportMs ?? 4;
+		this.tick = options.tickMs ?? 50;
+		this.queueMax = options.queueMax ?? 16;
+		this.caps = options.capabilities ?? ["move", "look", "interact", "ui"];
+		this.epoch = options.epochUtcMs ?? Date.UTC(2026, 9, 10, 10, 0, 0);
+		this.boot = this.bootId();
+	}
+
+	private bootId = (): BootId => `bridge-boot-${this.salt}-${this.bootNo}` as BootId;
+	private nowBridge = (): number => this.options.clock.now() + this.offset;
+	private latency = (): Promise<void> => this.options.clock.sleep(this.transport + this.faults.extraTransportMs);
+
+	/** The bridge's game loop: world, held keys, queue and frames, every tick. */
+	async start(): Promise<void> {
+		this.running = true;
+		this.renderFrame();
+
+		while (this.running) {
+			await this.options.clock.sleep(this.tick);
+			this.step();
+		}
+	}
+	stop(): void {
+		this.running = false;
+	}
+
+	private step(): void {
+		const { clock, world } = this.options;
+		const now = this.nowBridge();
+
+		if (this.releaseNeeded) this.release(now);
+
+		for (const p of this.pending.splice(0)) this.apply(p, now);
+
+		if (this.held !== null && (this.held.until <= now || now - this.lastInputAt > WATCHDOG_MS)) this.release(now);
+		world.step(this.tick, clock.now(), new Set(this.held?.keys ?? []));
+		this.renderFrame();
+	}
+
+	private renderFrame(): void {
+		if (this.faults.stallMode === "frozen" && this.options.clock.now() < this.faults.stallFramesUntil && this.frame !== null) return;
+		this.frameSeq += 1;
+		const clockNow = this.options.clock.now();
+		this.frame = { ref: { boot: this.boot, seq: this.frameSeq }, png: this.options.framePng ?? encodeFrame(this.options.world.rendered(), this.frameSeq), ageMsAtFetch: 0, capturedAtUtc: new Date(this.epoch + clockNow).toISOString(), screen: this.options.world.screenState(clockNow) };
+		this.capturedAt = clockNow;
+	}
+	private capturedAt = 0;
+
+	private apply(p: Pending, now: number): void {
+		const status = this.statuses.get(p.commandId)!;
+
+		if (p.deadline <= now) {
+			this.statuses.set(p.commandId, { ...status, state: "expired", endedAt: now as BridgeInstant });
+
+			return;
+		}
+
+		if (p.generation !== this.generation) {
+			this.statuses.set(p.commandId, { ...status, state: "revoked", endedAt: now as BridgeInstant });
+
+			return;
+		}
+
+		const { world, clock } = this.options;
+		this.lastInputAt = now;
+		this.applied.push({ commandId: p.commandId, boot: this.boot, generation: p.generation, acceptedGenerationAtApply: this.generation, sequence: p.sequence, kind: p.input.kind, deadline: p.deadline, appliedAt: now, appliedClock: clock.now() });
+		this.statuses.set(p.commandId, { ...status, state: "applied", appliedAt: now as BridgeInstant });
+		const { input } = p;
+
+		switch (input.kind) {
+			case "hold": {
+				if (this.held !== null) this.release(now);
+				const interval: HoldInterval = { commandId: p.commandId, boot: this.boot, from: now, to: null, deadline: p.deadline, fromClock: clock.now(), toClock: null };
+				this.holds.push(interval);
+				this.held = { keys: input.keys, until: p.deadline, commandId: p.commandId, interval };
+				break;
+			}
+
+			case "release":
+				this.release(now);
+				break;
+			case "look":
+				world.look(clock.now());
+				break;
+			case "tap":
+				world.tap(input.key);
+				break;
+			case "click":
+				world.click(clock.now());
+				break;
+		}
+	}
+
+	private release(now: number): void {
+		this.releaseNeeded = false;
+
+		if (this.held !== null) {
+			this.held.interval.to = now;
+			this.held.interval.toClock = this.options.clock.now();
+			this.held = null;
+		}
+
+		this.releasedAt = now;
+	}
+
+	async capabilities(): PortResult<BridgeCapabilities> {
+		await this.latency();
+
+		return Result.ok({ boot: this.boot, capabilities: this.caps });
+	}
+
+	async time(): PortResult<BridgeInstant> {
+		await this.latency();
+		const answer = this.nowBridge() as BridgeInstant;
+		await this.latency();
+
+		return Result.ok(answer);
+	}
+
+	async newestFrame(): PortResult<BridgeFrame | null> {
+		await this.latency();
+		const clockNow = this.options.clock.now();
+
+		if (this.faults.stallMode === "503" && clockNow < this.faults.stallFramesUntil) return Result.ok(null);
+
+		if (this.frame === null) return Result.ok(null);
+
+		return Result.ok({ ...this.frame, ageMsAtFetch: clockNow - this.capturedAt });
+	}
+
+	async acquire(_session: SessionId): PortResult<ControlSession> {
+		await this.latency();
+		this.generation += 1;
+		this.sessionNo += 1;
+		this.session = `control-${this.bootNo}-${this.sessionNo}` as ControlSessionId;
+		this.lastSequence = 0;
+		this.dropPending("revoked");
+		this.releaseNeeded = true;
+
+		return Result.ok({ id: this.session, generation: this.generation, boot: this.boot });
+	}
+
+	private dropPending(state: "revoked"): void {
+		for (const p of this.pending.splice(0)) this.statuses.set(p.commandId, { ...this.statuses.get(p.commandId)!, state, endedAt: this.nowBridge() as BridgeInstant });
+	}
+
+	async submit(args: SubmitCommand): PortResult<AdmissionReceipt> {
+		if (this.faults.dropSubmits > 0) {
+			this.faults.dropSubmits -= 1;
+			await this.latency();
+
+			return Result.err(new PortError({ message: "submit lost before it arrived" }));
+		}
+
+		await this.latency();
+		const receipt = this.admitSubmit(args);
+
+		if (this.faults.loseResponses > 0) {
+			this.faults.loseResponses -= 1;
+
+			return Result.err(new PortError({ message: "submit response lost" }));
+		}
+
+		await this.latency();
+
+		return Result.ok(receipt);
+	}
+
+	private admitSubmit(args: SubmitCommand): AdmissionReceipt {
+		const known = this.receipts.get(args.commandId);
+
+		if (known !== undefined) return { ...known, duplicate: true };
+		const now = this.nowBridge();
+
+		const refuse = (reason: SubmitRefusal): AdmissionReceipt => {
+			const receipt: AdmissionReceipt = { commandId: args.commandId, boot: this.boot, duplicate: false, result: "rejected", reason };
+			this.receipts.set(args.commandId, receipt);
+			this.statuses.set(args.commandId, { commandId: args.commandId, state: reason === "expired" ? "expired" : "rejected", endedAt: now as BridgeInstant });
+
+			return receipt;
+		};
+
+		if (args.sourceFrame.boot !== this.boot) return refuse("boot-mismatch");
+
+		if (args.session !== this.session || args.generation !== this.generation) return refuse("stale-generation");
+
+		if (args.sequence <= this.lastSequence) return refuse("bad-sequence");
+
+		if (args.deadline <= now) return refuse("expired");
+
+		if (this.pending.length >= this.queueMax) return refuse("queue-full");
+		this.lastSequence = args.sequence;
+		this.pending.push({ commandId: args.commandId, generation: args.generation, sequence: args.sequence, input: args.input, deadline: args.deadline, admittedAt: now });
+		const receipt: AdmissionReceipt = { commandId: args.commandId, boot: this.boot, duplicate: false, result: "admitted", admittedAt: now as BridgeInstant };
+		this.receipts.set(args.commandId, receipt);
+		this.statuses.set(args.commandId, { commandId: args.commandId, state: "queued" });
+
+		if (this.receipts.size > 512) {
+			const oldest = this.receipts.keys().next().value as CommandId;
+			this.receipts.delete(oldest);
+			this.statuses.delete(oldest);
+		}
+
+		return receipt;
+	}
+
+	async revoke(session: ControlSessionId, generation: number): PortResult<StopReceipt> {
+		await this.latency();
+		const now = this.nowBridge();
+
+		if (session === this.session) {
+			this.generation = Math.max(this.generation, generation);
+			this.revokes.push({ boot: this.boot, generation: this.generation, installedAt: now });
+			this.dropPending("revoked");
+			this.releaseNeeded = true;
+		}
+
+		await this.latency();
+
+		return Result.ok({ generation: this.generation, installedAt: now as BridgeInstant });
+	}
+
+	async status(_session: ControlSessionId): PortResult<InputStatus> {
+		await this.latency();
+
+		return Result.ok({ boot: this.boot, generation: this.generation, commands: [...this.statuses.values()].slice(-64), held: this.held?.keys ?? [], releasedAt: this.releasedAt as BridgeInstant | null });
+	}
+
+	/** The bridge restarts: a new boot id, nothing held, no memory of commands. The world goes on. */
+	restart(): void {
+		this.bootNo += 1;
+		this.boot = this.bootId();
+		this.generation = 0;
+		this.session = null;
+		this.pending = [];
+		this.receipts.clear();
+		this.statuses.clear();
+		this.held = null;
+		this.releaseNeeded = false;
+		this.lastSequence = 0;
+		this.frame = null;
+	}
+
+	/** Keys held right now, for tests that look at the world rather than the log. */
+	get heldKeys(): readonly BridgeKey[] {
+		return this.held?.keys ?? [];
+	}
+}
+
+/**
+ * The gates on what the bridge applied, checked from the logs. A command was applied only if the fence it carried was the newest,
+ * no revoke with a newer generation had been installed before, and its deadline had not passed. No key stays held past the hold's deadline
+ * by more than a tick plus the allowed clock error.
+ */
+export function checkBridgeLog(sim: GameSim, slackMs: number): string[] {
+	const problems: string[] = [];
+
+	for (const a of sim.applied) {
+		if (a.appliedAt > a.deadline) problems.push(`${a.commandId} applied after its deadline`);
+
+		if (a.generation !== a.acceptedGenerationAtApply) problems.push(`${a.commandId} applied under an old generation`);
+
+		if (sim.revokes.some((r) => r.boot === a.boot && r.generation > a.generation && r.installedAt <= a.appliedAt)) problems.push(`${a.commandId} applied after a newer revoke`);
+	}
+
+	for (const h of sim.holds) {
+		const end = h.to ?? Number.POSITIVE_INFINITY;
+
+		if (end > h.deadline + slackMs) problems.push(`${h.commandId} held ${end - h.deadline} ms past its deadline`);
+	}
+
+	return problems;
+}

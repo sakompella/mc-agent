@@ -1,0 +1,234 @@
+import type { Clock } from "./clock.ts";
+import type { Observation, ObservationMeta, VisualAnchor, VisualSignal } from "./domain.ts";
+import type { FrameStore } from "./frames.ts";
+import type { BootId, ObservationId } from "./ids.ts";
+import { instant, text } from "./ids.ts";
+import type { BridgeFrame, BridgeFrameRef, GamePortV2 } from "./port.ts";
+import { initialScreen, type ScreenState } from "./screen.ts";
+
+/** What a pixel check reads from a frame. Stage 3 reads real pixels. The simulator reads its stand-in. */
+export type FrameFeatures = {
+	/** Changes when the whole view jumps. */
+	scene: string | number;
+	/** Changes when the picture changes at all. Walking toward something changes it; standing still does not. */
+	signature: string | number;
+	tracking: boolean;
+};
+
+export interface FrameAnalyzer {
+	features(png: Uint8Array): FrameFeatures | null;
+}
+
+export type HubConfig = {
+	pollMs: number;
+	/** No new frame for this long is a stall. */
+	stallMs: number;
+	/** Damage is reported at most this often, so a long fall is one event. */
+	damageDebounceMs: number;
+};
+
+export const DEFAULT_HUB: HubConfig = { pollMs: 100, stallMs: 1500, damageDebounceMs: 1000 };
+
+export type HubFrame = { observation: Observation; features: FrameFeatures };
+
+export type HubEvent = { kind: "frame"; frame: HubFrame } | { kind: "stalled" } | { kind: "flowing" };
+
+export type HubListener = (event: HubEvent) => void;
+
+export interface ObservationHub {
+	latest(maxAgeMs: number): HubFrame | null;
+	after(observation: ObservationId, signal: AbortSignal): Promise<HubFrame>;
+}
+
+/** A line of chat that says the player died. It is what the screen shows, so it is fair to read. */
+const DEATH_LINE = /\b(was slain|was shot|was killed|died|fell from|drowned|burned to death|blew up|starved|suffocated|hit the ground|went up in flames|was pricked|tried to swim in lava)\b/i;
+
+/**
+ * Polls the bridge into a latest-frame slot, one fetch at a time, and runs the cheap checks: the screen and the HUD from the mod's screen
+ * state, a lost target and a view jump from the pixels. It never reads evaluator files. A new frame replaces the slot, so a slow reader sees
+ * the newest frame and never a backlog.
+ */
+export class FrameHub implements ObservationHub {
+	private slot: HubFrame | null = null;
+	private previous: { features: FrameFeatures; screen: ScreenState } | null = null;
+	private lastSeq = -1;
+	private lastBoot: BootId | null = null;
+	private lastNewAt: number;
+	private lastDamageAt = Number.NEGATIVE_INFINITY;
+	private deathReported = false;
+	private stalled = false;
+	private running = false;
+	private count = 0;
+	private tracked: VisualAnchor | null = null;
+	private readonly listeners = new Set<HubListener>();
+	private readonly waiters: { after: ObservationId; resolve: (f: HubFrame) => void }[] = [];
+	private readonly refs = new Map<ObservationId, BridgeFrameRef>();
+	/** When the picture last changed at all. The movement progress check reads it. */
+	lastChangeAt: number;
+	/** Frames dropped without being looked at, because a newer one replaced them. */
+	replaced = 0;
+
+	constructor(
+		private readonly port: Pick<GamePortV2, "newestFrame">,
+		private readonly analyzer: FrameAnalyzer,
+		private readonly store: FrameStore,
+		private readonly clock: Clock,
+		private readonly idPrefix: BootId,
+		private readonly config: HubConfig = DEFAULT_HUB,
+	) {
+		this.lastNewAt = clock.now();
+		this.lastChangeAt = clock.now();
+	}
+
+	subscribe(listener: HubListener): () => void {
+		this.listeners.add(listener);
+
+		return () => this.listeners.delete(listener);
+	}
+
+	/** Watch an anchor: a `tracking-lost` signal follows when the analyzer stops finding something there. */
+	track(anchor: VisualAnchor | null): void {
+		this.tracked = anchor;
+	}
+
+	/** The bridge's own name for a frame the hub made an observation of, for as long as it remembers it. */
+	frameRefOf(id: ObservationId): BridgeFrameRef | null {
+		return this.refs.get(id) ?? null;
+	}
+
+	latest(maxAgeMs: number): HubFrame | null {
+		const frame = this.slot;
+
+		if (frame === null) return null;
+		const age = this.clock.now() - frame.observation.receivedAt + frame.observation.captureAgeUpperMs;
+
+		return age <= maxAgeMs ? frame : null;
+	}
+
+	after(observation: ObservationId, signal: AbortSignal): Promise<HubFrame> {
+		if (this.slot !== null && this.slot.observation.id !== observation) return Promise.resolve(this.slot);
+
+		return new Promise((resolve, reject) => {
+			const waiter = { after: observation, resolve };
+			this.waiters.push(waiter);
+			signal.addEventListener(
+				"abort",
+				() => {
+					this.waiters.splice(this.waiters.indexOf(waiter), 1);
+					reject(signal.reason);
+				},
+				{ once: true },
+			);
+		});
+	}
+
+	async start(): Promise<void> {
+		this.running = true;
+
+		while (this.running) {
+			await this.pollOnce();
+			await this.clock.sleep(this.config.pollMs);
+		}
+	}
+
+	stop(): void {
+		this.running = false;
+	}
+
+	async pollOnce(): Promise<void> {
+		const startedAt = this.clock.now();
+		const fetched = await this.port.newestFrame();
+		const now = this.clock.now();
+		const frame = fetched.unwrapOr(null);
+
+		if (frame === null || (frame.ref.seq === this.lastSeq && frame.ref.boot === this.lastBoot)) {
+			if (!this.stalled && now - this.lastNewAt > this.config.stallMs) {
+				this.stalled = true;
+				this.emit({ kind: "stalled" });
+			}
+
+			return;
+		}
+
+		if (this.stalled) {
+			this.stalled = false;
+			this.emit({ kind: "flowing" });
+		}
+
+		this.lastNewAt = now;
+		this.lastSeq = frame.ref.seq;
+		this.lastBoot = frame.ref.boot;
+		this.ingest(frame, startedAt, now);
+	}
+
+	private ingest(frame: BridgeFrame, startedAt: number, now: number): void {
+		const features = this.analyzer.features(frame.png);
+
+		if (features === null) return;
+		this.count += 1;
+		const image = this.store.put(frame.png);
+		const screen = frame.screen ?? initialScreen();
+
+		const meta: ObservationMeta = {
+			id: `${this.idPrefix}-${this.count}` as ObservationId,
+			bridgeBoot: frame.ref.boot,
+			frameSeq: frame.ref.seq,
+			capturedAtUtc: frame.capturedAtUtc,
+			receivedAt: instant(now),
+			captureAgeUpperMs: Math.ceil(frame.ageMsAtFetch + (now - startedAt)),
+			image,
+		};
+
+		this.refs.set(meta.id, frame.ref);
+
+		if (this.refs.size > REF_MEMORY) this.refs.delete(this.refs.keys().next().value as ObservationId);
+		const signals = this.signalsFor(features, screen, now);
+
+		if (signals.length > 0) this.store.pin(image);
+
+		if (this.previous === null || this.previous.features.signature !== features.signature || this.previous.screen.kind !== screen.kind) this.lastChangeAt = now;
+		const observation: Observation = { ...meta, signals, screen };
+
+		if (this.slot !== null) this.replaced += 1;
+		this.slot = { observation, features };
+		this.previous = { features, screen };
+
+		for (const waiter of this.waiters.splice(0)) waiter.resolve(this.slot);
+		this.emit({ kind: "frame", frame: this.slot });
+	}
+
+	private signalsFor(features: FrameFeatures, screen: ScreenState, now: number): VisualSignal[] {
+		const before = this.previous;
+
+		if (before === null) return [];
+		const signals: VisualSignal[] = [];
+		const newChat = screen.chat.filter((line) => !before.screen.chat.includes(line));
+		const deathLine = newChat.find((line) => DEATH_LINE.test(line));
+
+		if (screen.kind === "game" && screen.hud.health >= 10 && !screen.chat.some((line) => DEATH_LINE.test(line))) this.deathReported = false;
+
+		if ((screen.kind === "death" && before.screen.kind !== "death") || deathLine !== undefined) {
+			if (!this.deathReported) {
+				this.deathReported = true;
+				signals.push({ kind: "death", seen: text(deathLine !== undefined ? `the chat says "${deathLine}"` : "the death screen is up", 200) });
+			}
+		} else if (screen.hud.health < before.screen.hud.health && now - this.lastDamageAt >= this.config.damageDebounceMs && !this.deathReported) {
+			this.lastDamageAt = now;
+			signals.push({ kind: "damage", from: before.screen.hud.health, to: screen.hud.health });
+		}
+
+		if (screen.kind !== before.screen.kind) signals.push({ kind: "screen", value: screen.kind });
+
+		if (features.scene !== before.features.scene) signals.push({ kind: "scene-change" });
+
+		if (this.tracked !== null && before.features.tracking && !features.tracking) signals.push({ kind: "tracking-lost", anchor: this.tracked.id });
+
+		return signals;
+	}
+
+	private emit(event: HubEvent): void {
+		for (const listener of this.listeners) listener(event);
+	}
+}
+
+const REF_MEMORY = 512;

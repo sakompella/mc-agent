@@ -1,0 +1,179 @@
+import type { TapKey } from "../domain.ts";
+import type { BridgeKey } from "../port.ts";
+import { initialScreen, type ScreenKind, type ScreenState } from "../screen.ts";
+import type { Rendered } from "./render.ts";
+
+/** Things that happen to the agent whatever it does. Times are ms from the start of the world. */
+export type WorldEvent = { at: number; kind: "die" | "owner-appears" | "owner-leaves" };
+
+const TREE_DISTANCES = [12, 9, 15, 8, 11];
+
+const WALK_PER_MS = 0.0043;
+
+const OWNER_DRIFT_PER_MS = 0.003;
+
+const NEAR_BLOCKS = 1.5;
+
+const CHOP_MS = 1600;
+
+const DYING_MS = 600;
+
+const FLASH_MS = 300;
+
+const CHAT_LIFE_MS = 10_000;
+
+const MAX_HEALTH = 20;
+
+export type WorldOptions = {
+	/** The client respawns the agent after this long on the death screen. Null leaves the death screen up until a respawn tap. */
+	autoRespawnMs?: number | null;
+};
+
+/** A very small world: trees to walk to and chop, an owner who walks away, a death. It exists to give frames and screen states something to show. */
+export class World {
+	screen: ScreenKind = "game";
+	scene = 1;
+	wood = 0;
+	health = MAX_HEALTH;
+	target: Rendered["target"] = "tree";
+	distance = TREE_DISTANCES[0] ?? 12;
+	private treeNo = 0;
+	private chopMs = 0;
+	private dyingMs = 0;
+	private deadMs = 0;
+	private fired = 0;
+	private chat: { text: string; until: number }[] = [];
+	/** What the evaluator would know. The agent never reads it. */
+	readonly evaluator = { family: "forest", seed: 4242001, scene_digest: "world-digest-canary", x: 123.5, y: 64, z: -77.25 };
+	readonly deaths: number[] = [];
+	readonly taps: TapKey[] = [];
+	readonly clicks: number[] = [];
+	readonly looks: number[] = [];
+	travelled = 0;
+
+	constructor(
+		private readonly script: readonly WorldEvent[] = [],
+		private readonly options: WorldOptions = {},
+	) {}
+
+	private get autoRespawnMs(): number | null {
+		return this.options.autoRespawnMs === undefined ? 1500 : this.options.autoRespawnMs;
+	}
+
+	rendered(): Rendered {
+		return {
+			screen: this.screen,
+			flash: this.dyingMs > DYING_MS - FLASH_MS,
+			scene: this.scene,
+			target: this.target,
+			near: this.target !== "none" && this.distance <= NEAR_BLOCKS,
+			crack: Math.min(4, Math.floor(this.chopMs / (CHOP_MS / 4))),
+			wood: this.wood,
+			hearts: Math.ceil(this.health / 2),
+			view: Math.round((20 - Math.min(20, this.distance)) * 2),
+		};
+	}
+
+	/** What the mod would report from the client: the open screen, the HUD and the chat on screen. No hotbar, no world data. */
+	screenState(nowMs: number): ScreenState {
+		const base = initialScreen();
+		const open = this.screen === "inventory";
+
+		return {
+			...base,
+			kind: this.screen,
+			title: open ? "Inventory" : this.screen === "death" ? "You died!" : null,
+			hud: { ...base.hud, health: Math.max(0, this.health) },
+			slots: open ? [{ slot: 0, item: this.wood > 0 ? "Oak Log" : null, count: this.wood, tooltip: this.wood > 0 ? "Oak Log" : null }] : [],
+			chat: this.chat.filter((c) => c.until > nowMs).map((c) => c.text),
+		};
+	}
+
+	step(dtMs: number, nowMs: number, held: ReadonlySet<BridgeKey>): void {
+		for (let next = this.script[this.fired]; next !== undefined && next.at <= nowMs; next = this.script[this.fired]) {
+			this.fired += 1;
+			this.fire(next, nowMs);
+		}
+
+		if (this.dyingMs > 0) {
+			this.dyingMs -= dtMs;
+			this.health = Math.max(2, MAX_HEALTH - Math.round(((DYING_MS - this.dyingMs) / DYING_MS) * 18));
+
+			if (this.dyingMs <= 0) {
+				this.dyingMs = 0;
+				this.screen = "death";
+				this.wood = 0;
+				this.health = 0;
+				this.deadMs = 0;
+			}
+
+			return;
+		}
+
+		if (this.screen === "death") {
+			this.deadMs += dtMs;
+
+			if (this.autoRespawnMs !== null && this.deadMs >= this.autoRespawnMs) this.respawn();
+
+			return;
+		}
+
+		if (this.screen !== "game") return;
+		const walked = ((held.has("forward") ? 1 : 0) - (held.has("back") ? 1 : 0)) * WALK_PER_MS * dtMs;
+		this.travelled += Math.abs(walked);
+
+		if (this.target === "owner") this.distance = Math.max(0.5, this.distance + OWNER_DRIFT_PER_MS * dtMs - walked);
+		else if (this.target === "tree") this.distance = Math.max(0, this.distance - walked);
+		const near = this.target === "tree" && this.distance <= NEAR_BLOCKS;
+
+		if (near && held.has("attack")) {
+			this.chopMs += dtMs;
+
+			if (this.chopMs >= CHOP_MS) {
+				this.wood += 1;
+				this.chopMs = 0;
+				this.treeNo += 1;
+				this.distance = TREE_DISTANCES[this.treeNo % TREE_DISTANCES.length] ?? 12;
+			}
+		} else this.chopMs = 0;
+	}
+
+	private fire(event: WorldEvent, nowMs: number): void {
+		if (event.kind === "die") {
+			this.dyingMs = DYING_MS;
+			this.deaths.push(event.at);
+			this.chat.push({ text: "lamo was slain by a zombie", until: nowMs + CHAT_LIFE_MS });
+		} else if (event.kind === "owner-appears") {
+			this.target = "owner";
+			this.distance = 6;
+		} else {
+			this.target = "tree";
+			this.distance = TREE_DISTANCES[this.treeNo % TREE_DISTANCES.length] ?? 12;
+		}
+	}
+
+	private respawn(): void {
+		this.screen = "game";
+		this.health = MAX_HEALTH;
+		this.scene += 1;
+		this.treeNo += 2;
+		this.target = "tree";
+		this.distance = TREE_DISTANCES[this.treeNo % TREE_DISTANCES.length] ?? 12;
+	}
+
+	tap(key: TapKey): void {
+		this.taps.push(key);
+
+		if (key === "respawn" && this.screen === "death") this.respawn();
+		else if (key === "inventory" && this.screen === "game") this.screen = "inventory";
+		else if (key === "close_screen" && this.screen === "inventory") this.screen = "game";
+	}
+
+	click(nowMs: number): void {
+		this.clicks.push(nowMs);
+	}
+
+	look(nowMs: number): void {
+		this.looks.push(nowMs);
+	}
+}
