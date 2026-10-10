@@ -53,6 +53,7 @@ Offline: no game, no live client. It measures how well each model judges 3D spac
 ```sh
 python -m liveeval spatial build                       # label frames in logs/runs/* and freeze logs/probe/spatial-v1/manifest.json
 python -m liveeval spatial ask --model decider         # or haiku-5.5, sonnet-5.5-medium, opus-5.5-medium; resumes
+python -m liveeval spatial relabel                     # after a labeller fix: new labels, same frames, answers kept
 python -m liveeval spatial report --to /tmp/spatial.md
 ```
 

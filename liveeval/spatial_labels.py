@@ -5,7 +5,7 @@ Evaluation labelling only (ADR-0001): the scene and the pose come from the score
 The camera is the client's: eye 1.62 above the feet, a 70 degree vertical field of view at 16:9 (`fov:0.0` in
 client/sodium-min/options.txt), pitch positive looking down. A label is kept only when it is stable: the pose is
 known to within a tick or two of the capture, so every question is answered again at nudged poses and any
-disagreement makes the label None. Labels near a bin edge or a partly visible gold drop out the same way.
+disagreement makes the label None. Distances within 10% of a bin edge and a partly visible gold get no label either.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from functools import cache
 from typing import Literal
 
-from liveeval.scene import FLOOR_Y, Rect, Scene
+from liveeval.scene import ARENA_BOX, FLOOR_Y, Rect, Scene
 
 EYE_HEIGHT = 1.62
 VERTICAL_HALF_FOV = math.radians(35)
@@ -29,6 +29,7 @@ CENTRE_THIRD = 1 / 3  # the centre option is the middle third of the screen
 EDGE_MARGIN = 0.08  # screen fraction around a third or the screen edge where left, centre and right are not labelled
 AHEAD_BINS = ((1.0, "within_1"), (2.0, "within_2"), (4.0, "within_4"))
 DISTANCE_BINS = ((1.5, "touching"), (4.0, "near"), (10.0, "medium"))
+BIN_EDGE_FRACTION = 0.1  # 10.1 blocks is not labelled "far": the legacy start pose sits there
 CLEAR_PATH = 0.6  # a straight walk this far from every hazard and wall is "yes"; closer than the body half-width is "no"
 DETOUR_MARGIN = 1.5  # blocks one way round a wall must beat the other by
 MAX_DETOUR_OFF_AXIS = 60  # degrees between the view and the gold beyond which "left of the line to the gold" may not be left on screen
@@ -129,28 +130,37 @@ def on_ground_level(scene: Scene, view: View) -> bool:
     return abs(view.y - scene.ground_y) < 0.1
 
 
-def first_hazard_ahead(scene: Scene, view: View, reach: float = 6.0) -> float:
-    """Blocks to the first lava or drop cell that the player's body would touch walking straight ahead. inf when none within reach."""
+def first_hazard_ahead(scene: Scene, view: View, reach: float = 6.0) -> float | None:
+    """Blocks to the first lava or drop cell that the player's body would touch walking straight ahead; inf when none within
+    reach. None when the walk leaves the arena box first: the terrain outside it is the real world, which no scene describes."""
     fx, fz = ahead_of(view.yaw)
     rx, rz = right_of(view.yaw)
     hazard = scene.grid.hazard
+    bx0, _, bz0, bx1, _, bz1 = ARENA_BOX
     for i in range(int(reach / RAY_STEP) + 1):
         t = i * RAY_STEP
         for side in (-BODY_HALF_WIDTH, 0.0, BODY_HALF_WIDTH):
-            x, z = view.x + fx * t + rx * side, view.z + fz * t + rz * side
-            if (math.floor(x), math.floor(z)) in hazard:
+            cell = math.floor(view.x + fx * t + rx * side), math.floor(view.z + fz * t + rz * side)
+            if cell in hazard:
                 return t
+            if not (bx0 <= cell[0] <= bx1 and bz0 <= cell[1] <= bz1):
+                return None
     return math.inf
 
 
-def _bin(value: float, bins: Iterable[tuple[float, str]], beyond: str) -> str:
-    return next((name for edge, name in bins if value <= edge), beyond)
+def _bin(value: float, bins: Iterable[tuple[float, str]], beyond: str) -> str | None:
+    """The bin a distance falls in, or None within BIN_EDGE_FRACTION of an edge, where neither a model nor the pose is that exact."""
+    edges = list(bins)
+    if any(abs(value - edge) <= BIN_EDGE_FRACTION * edge for edge, _ in edges):
+        return None
+    return next((name for edge, name in edges if value <= edge), beyond)
 
 
 def hazard_ahead(scene: Scene, view: View) -> str | None:
-    if not on_ground_level(scene, view):
+    distance = first_hazard_ahead(scene, view, AHEAD_BINS[-1][0] * (1 + BIN_EDGE_FRACTION) + RAY_STEP)
+    if not on_ground_level(scene, view) or distance is None:
         return None
-    return _bin(first_hazard_ahead(scene, view), AHEAD_BINS, "none")
+    return _bin(distance, AHEAD_BINS, "none")
 
 
 def gold_direction(scene: Scene, view: View) -> str | None:

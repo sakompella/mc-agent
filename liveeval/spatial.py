@@ -2,6 +2,7 @@
 
     python -m liveeval spatial build [--runs DIR] [--out DIR] [--size N]   freeze a labelled frame set as a manifest
     python -m liveeval spatial ask --model NAME [--out DIR]                ask one model every question, resumably
+    python -m liveeval spatial relabel [--out DIR]                         recompute the frozen set's labels after a labeller fix
     python -m liveeval spatial report [--out DIR] [--to FILE]              accuracy, confusions, latency and cost
 
 An offline evaluation. Frames come from logs/runs/*, the pose at each frame's capture from the scorer's server.jsonl, and
@@ -288,9 +289,10 @@ LABEL_METHOD = {
     "pose": "The server tick nearest the capture (plugin log, 20 per second) on the machine clock via the scorer's clock offset. Async runs: capture time is the bridge's capturedAtUtc. Goal-first runs: request start minus frame_age_ask_ms. Frames off the ground, dead, or in a non-game screen are dropped.",
     "stability": "Each label is recomputed with the position nudged by pose_step blocks and yaw and pitch by pose_turn degrees (0.1 block and 2 degrees plus the motion within 0.15 s of the capture); any disagreement drops the label.",
     "camera": "Eye 1.62 above the feet, vertical FOV 70 degrees, 16:9.",
-    "hazard_ahead": "First lava, pit or off-platform cell met by the body (centre and 0.3 to each side) walking along the horizontal facing; bins at 1, 2 and 4 blocks. Only on the scene's ground level.",
+    "hazard_ahead": "First lava, pit or off-platform cell met by the body (centre and 0.3 to each side) walking along the horizontal facing; bins at 1, 2 and 4 blocks. Only on the scene's ground level, and dropped when the walk leaves the arena box before a hazard (outside it is real terrain, such as the water past the box edge).",
     "gold_direction": "Gold centre projected on screen, thirds of the width; not_in_view when no point of the gold's faces is on screen and in line of sight (walls and the platform occlude). Dropped when partly visible or within 0.08 of a third or the screen edge.",
     "gold_distance": "Horizontal distance from the feet to the gold's centre, bins at 1.5, 4 and 10; not_in_view as above.",
+    "bin_edges": "hazard_ahead and gold_distance give no label within 10% of a bin edge.",
     "straight_walk": "Only while the gold is in view and on the ground: the straight segment to where the body first touches the gold is yes when it stays 0.6 blocks from every hazard and wall cell, no when it comes within 0.3, else dropped.",
     "wall_detour": "Wall grown by 0.3 blocks; no_wall when the straight line to the gold misses it. Otherwise shortest corner-to-corner walk round each side of that line; dropped unless the wall crossing is on screen, the gold is within 60 degrees of the view, and one side is shorter by 1.5 blocks.",
 }
@@ -377,17 +379,57 @@ def ask(out: Path, model_name: str, concurrency: int = CONCURRENCY, limit: int |
     print(f"{model_name}: {len(rows)} rows, {errors} errors, ${spent:.5f}", file=sys.stderr)
 
 
+def relabel(out: Path) -> dict:
+    """Recompute the labels of a frozen set with the current labeller, keeping its frames. The answers do not depend on the
+    labels, so they stay valid; the previous manifest is kept next to it."""
+    path = out / "manifest.json"
+    manifest = load_manifest(out)
+    previous = out / f"manifest.before-relabel-{datetime.now():%Y%m%d-%H%M%S}.json"
+    previous.write_text(path.read_text())
+    changed = 0
+    for item in manifest["items"]:
+        pose = PoseEstimate(L.View(**item["view"]), item["pose_step"], item["pose_turn"], steady=True)
+        labels = {k: v for k, v in label_frame(Scene.from_seed(item["family"], item["seed"]), pose).items() if v is not None}
+        changed += labels != item["labels"]
+        item["labels"] = labels
+    manifest["method"] = LABEL_METHOD
+    manifest.setdefault("relabelled", []).append({"at": datetime.now().astimezone().isoformat(timespec="seconds"), "changed_items": changed, "previous": previous.name})
+    path.write_text(json.dumps(manifest, indent=1))
+    return {"changed_items": changed, "previous": previous.name}
+
+
 def model_rows(out: Path) -> dict[str, dict[str, dict]]:
     return {p.stem: load_answers(p) for p in sorted((out / "answers").glob("*.jsonl"))}
 
 
-def score(manifest: dict, rows: dict[str, dict]) -> dict[str, dict]:
-    """Per question: answered-correct counts, and (truth, answer) pairs. A missing or invalid answer counts as wrong."""
-    scores = {}
-    for q in QUESTIONS:
-        pairs = [(item["labels"][q.id], (rows.get(item["id"], {}).get("answers") or {}).get(q.id) or "invalid") for item in manifest["items"] if q.id in item["labels"]]
-        scores[q.id] = {"pairs": pairs, "n": len(pairs), "correct": sum(t == a for t, a in pairs)}
-    return scores
+@dataclass(frozen=True)
+class Row:
+    """A line of the report: a question over some of the frames, its labels optionally merged into coarser ones."""
+
+    name: str
+    question: str
+    families: frozenset[str] | None = None  # None: every family
+    merge: tuple[tuple[str, str], ...] = ()  # (label, merged label)
+
+    def label(self, value: str) -> str:
+        return dict(self.merge).get(value, value)
+
+
+NEAR_HAZARD = (("within_1", "within_2"), ("within_4", "clear"), ("none", "clear"))
+ROWS = (
+    *(Row(q.id, q.id) for q in QUESTIONS),
+    Row("hazard_within_2 (merged)", "hazard_ahead", merge=NEAR_HAZARD),
+    Row("wall_detour (wall layouts)", "wall_detour", frozenset({"wall"})),
+)
+
+
+def score(manifest: dict, rows: dict[str, dict], row: Row) -> list[tuple[str, str]]:
+    """(truth, answer) pairs for a report row. A missing or invalid answer is "invalid", which counts as wrong."""
+    return [
+        (row.label(item["labels"][row.question]), row.label((rows.get(item["id"], {}).get("answers") or {}).get(row.question) or "invalid"))
+        for item in manifest["items"]
+        if row.question in item["labels"] and (row.families is None or item["family"] in row.families)
+    ]
 
 
 def balanced_accuracy(pairs: list[tuple[str, str]]) -> float:
@@ -405,30 +447,32 @@ def report(out: Path) -> str:
     manifest, models = load_manifest(out), model_rows(out)
     lines = [f"Set: {len(manifest['items'])} frames from {len({i['run'] for i in manifest['items']})} runs (`{out / 'manifest.json'}`).", ""]
     lines += ["| Question | n | labels | chance (uniform / majority) | " + " | ".join(models) + " |", "|---|---:|---|---|" + "---|" * len(models)]
-    scored = {name: score(manifest, rows) for name, rows in models.items()}
-    for q in QUESTIONS:
-        truths = Counter(i["labels"][q.id] for i in manifest["items"] if q.id in i["labels"])
+    pairs = {(name, row.name): score(manifest, rows, row) for name, rows in models.items() for row in ROWS}
+    for row in ROWS:
+        truths = Counter(t for t, _ in score(manifest, {}, row))
         n = sum(truths.values())
         cells = []
         for name in models:
-            s = scored[name][q.id]
-            lo, hi = wilson(s["correct"], s["n"])
-            cells.append(f"{_pct(s['correct'] / s['n'])} [{_pct(lo)}, {_pct(hi)}], bal {_pct(balanced_accuracy(s['pairs']))}")
+            p = pairs[name, row.name]
+            correct = sum(t == a for t, a in p)
+            lo, hi = wilson(correct, n)
+            cells.append(f"{_pct(correct / n)} [{_pct(lo)}, {_pct(hi)}], bal {_pct(balanced_accuracy(p))}")
         labels = ", ".join(f"{k} {v}" for k, v in truths.most_common())
-        lines.append(f"| {q.id} | {n} | {labels} | {_pct(1 / len(q.choices))} / {_pct(truths.most_common(1)[0][1] / n)} | " + " | ".join(cells) + " |")
-    lines += ["", "Cells: accuracy [Wilson 95%], then balanced accuracy (mean recall over the true labels).", "", "Most common confusions (truth -> answer, count):", ""]
+        lines.append(f"| {row.name} | {n} | {labels} | {_pct(1 / len(truths))} / {_pct(truths.most_common(1)[0][1] / n)} | " + " | ".join(cells) + " |")
+    lines += ["", "Cells: accuracy [Wilson 95%], then balanced accuracy (mean recall over the true labels). Uniform chance is over the labels present.", "", "Most common confusions (truth -> answer, count):", ""]
     for name in models:
         parts = []
-        for q in QUESTIONS:
-            wrong = Counter((t, a) for t, a in scored[name][q.id]["pairs"] if t != a).most_common(2)
-            parts.append(f"{q.id}: " + (", ".join(f"{t}->{a} {c}" for (t, a), c in wrong) or "none"))
+        for row in ROWS[: len(QUESTIONS)]:
+            wrong = Counter((t, a) for t, a in pairs[name, row.name] if t != a).most_common(2)
+            parts.append(f"{row.name}: " + (", ".join(f"{t}->{a} {c}" for (t, a), c in wrong) or "none"))
         lines.append(f"- {name}: " + "; ".join(parts))
-    lines += ["", "| Model | calls | errors | median latency (s) | p90 latency (s) | cost (USD) |", "|---|---:|---:|---:|---:|---|"]
+    lines += ["", "| Model | calls | errors | invalid answers | median latency (s) | p90 latency (s) | cost (USD) |", "|---|---:|---:|---:|---:|---:|---|"]
     for name, rows in models.items():
         latencies = [r["latency_ms"] / 1000 for r in rows.values() if r.get("latency_ms") is not None]
         costs = [r["cost_usd"] for r in rows.values() if r.get("cost_usd") is not None]
-        cost = f"{sum(costs):.4f}" if costs else "no list price"
-        lines.append(f"| {name} | {len(rows)} | {sum(bool(r.get('error')) for r in rows.values())} | {quantile(latencies, 0.5):.2f} | {quantile(latencies, 0.9):.2f} | {cost} |")
+        invalid = sum(v is None for r in rows.values() for v in (r.get("answers") or {}).values())
+        cost = "no list price" if not costs else f"{sum(costs):.4f}" + ("" if name == "decider" else "")
+        lines.append(f"| {name} | {len(rows)} | {sum(bool(r.get('error')) for r in rows.values())} | {invalid} | {quantile(latencies, 0.5):.2f} | {quantile(latencies, 0.9):.2f} | {cost} |")
     return "\n".join(lines) + "\n"
 
 
@@ -442,14 +486,17 @@ def main(argv: list[str]) -> None:
     a.add_argument("--model", required=True, choices=sorted(M.MODELS))
     a.add_argument("--concurrency", type=int, default=CONCURRENCY)
     a.add_argument("--limit", type=int, help="ask at most this many frames, for a smoke test")
+    sub.add_parser("relabel", help="recompute the frozen set's labels with the current labeller")
     r = sub.add_parser("report", help="print the results table")
     r.add_argument("--to", type=Path, help="also write the report to this file")
-    for p in (b, a, r):
+    for p in sub.choices.values():
         p.add_argument("--out", type=Path, default=PROBE_DIR)
     args = parser.parse_args(argv)
     if args.command == "build":
         manifest = build(args.runs, args.out, args.size, PLAYER)
         print(json.dumps({"labelled_frames": manifest["labelled_frames"], "chosen": len(manifest["items"]), "skipped": manifest["skipped"]}))
+    elif args.command == "relabel":
+        print(json.dumps(relabel(args.out)))
     elif args.command == "ask":
         ask(args.out, args.model, args.concurrency, args.limit)
     else:

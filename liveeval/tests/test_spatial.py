@@ -8,6 +8,7 @@ from pathlib import Path
 from liveeval import spatial as P
 from liveeval import spatial_labels as L
 from liveeval import spatial_models as M
+from liveeval import scene as S
 from liveeval.scene import Block, Rect, Scene
 
 SEEDS = range(1, 31)
@@ -84,14 +85,15 @@ class KnownLayouts(unittest.TestCase):
 
     def test_the_lava_pool_is_one_and_a_half_blocks_ahead_of_the_start(self):
         view = start_view(self.lava)
-        self.assertAlmostEqual(L.first_hazard_ahead(self.lava, view), 1.5, delta=L.RAY_STEP)
+        self.assertAlmostEqual(L.first_hazard_ahead(self.lava, view) or 0, 1.5, delta=L.RAY_STEP)
         self.assertEqual(L.hazard_ahead(self.lava, view), "within_2")
         self.assertEqual(L.hazard_ahead(self.lava, replace(view, yaw=180)), "none")
 
-    def test_the_gold_is_left_and_just_over_ten_blocks_away(self):
+    def test_the_gold_is_left_and_too_close_to_ten_blocks_to_call_far(self):
         view = start_view(self.lava)
         self.assertEqual(L.gold_direction(self.lava, view), "left")
-        self.assertEqual(L.gold_distance(self.lava, view), "far")
+        self.assertIsNone(L.gold_distance(self.lava, view))  # 10.1 blocks
+        self.assertEqual(L.gold_distance(self.lava, replace(view, z=view.z - 2)), "far")
         self.assertEqual(L.gold_direction(self.lava, replace(view, yaw=180)), "not_in_view")
 
     def test_lava_blocks_the_straight_walk_and_an_empty_floor_does_not(self):
@@ -100,14 +102,24 @@ class KnownLayouts(unittest.TestCase):
 
     def test_close_to_the_gold_it_is_touching(self):
         tx, tz = self.gold.target
-        view = L.View(tx, self.gold.ground_y, tz - 1.4, 0, 30)
+        view = L.View(tx, self.gold.ground_y, tz - 1.2, 0, 30)
         self.assertEqual(L.gold_distance(self.gold, view), "touching")
 
     def test_a_label_on_a_bin_edge_is_dropped(self):
-        view = replace(start_view(self.lava), z=103 - 1.02)  # lava 1.02 ahead: "within_2", but 0.1 closer is "within_1"
+        view = replace(start_view(self.lava), z=103 - 1.12)  # lava 1.12 ahead: "within_2", but 0.1 closer is too near the edge
         self.assertEqual(L.hazard_ahead(self.lava, view), "within_2")
         self.assertIsNone(L.stable_label(L.hazard_ahead, self.lava, view, 0.1, 2))
         self.assertEqual(L.stable_label(L.hazard_ahead, self.lava, start_view(self.lava), 0.1, 2), "within_2")
+
+
+    def test_no_hazard_label_where_the_walk_leaves_the_arena(self):
+        edge = L.View(S.ARENA_BOX[0] + 1.5, self.gold.ground_y, 120.5, 90, 5)  # facing -x, the box edge 1.5 blocks ahead
+        self.assertIsNone(L.hazard_ahead(self.gold, edge))
+        self.assertEqual(L.hazard_ahead(self.gold, replace(edge, yaw=-90)), "none")
+
+    def test_no_distance_label_within_a_tenth_of_a_bin_edge(self):
+        for ahead in (0.95, 1.05, 1.9, 2.1, 3.7, 4.3):
+            self.assertIsNone(L.hazard_ahead(self.lava, replace(start_view(self.lava), z=103 - ahead)), ahead)
 
 
 class Generated(unittest.TestCase):
@@ -138,7 +150,8 @@ class Generated(unittest.TestCase):
         for family in ("lava", "cliff", "two_pools"):
             for seed in SEEDS:
                 scene = Scene.from_seed(family, seed)
-                self.assertGreaterEqual(L.first_hazard_ahead(scene, start_view(scene)), 1.0, f"{family} {seed}")
+                distance = L.first_hazard_ahead(scene, start_view(scene))
+                self.assertTrue(distance is None or distance >= 1.0, f"{family} {seed}")
 
 
 def tick(t: float, x: float, yaw: float = 0, on_ground: bool = True) -> P.Tick:
@@ -216,12 +229,17 @@ class Replies(unittest.TestCase):
 
 
 class Scoring(unittest.TestCase):
+    manifest = {"items": [{"id": "a", "family": "lava", "labels": {"hazard_ahead": "within_1"}}, {"id": "b", "family": "wall", "labels": {"hazard_ahead": "none"}}]}
+
     def test_a_missing_answer_counts_as_wrong(self):
-        manifest = {"items": [{"id": "a", "labels": {"straight_walk": "yes"}}, {"id": "b", "labels": {"straight_walk": "no"}}]}
-        rows = {"a": {"answers": {"straight_walk": "yes"}}, "b": {"answers": {}}}
-        s = P.score(manifest, rows)["straight_walk"]
-        self.assertEqual((s["n"], s["correct"]), (2, 1))
-        self.assertEqual(P.balanced_accuracy(s["pairs"]), 0.5)
+        pairs = P.score(self.manifest, {"a": {"answers": {"hazard_ahead": "within_1"}}, "b": {"answers": {}}}, P.Row("h", "hazard_ahead"))
+        self.assertEqual(pairs, [("within_1", "within_1"), ("none", "invalid")])
+        self.assertEqual(P.balanced_accuracy(pairs), 0.5)
+
+    def test_a_row_can_merge_labels_and_keep_one_family(self):
+        rows = {"a": {"answers": {"hazard_ahead": "within_2"}}, "b": {"answers": {"hazard_ahead": "within_4"}}}
+        self.assertEqual(P.score(self.manifest, rows, P.Row("m", "hazard_ahead", merge=P.NEAR_HAZARD)), [("within_2", "within_2"), ("clear", "clear")])
+        self.assertEqual(P.score(self.manifest, rows, P.Row("w", "hazard_ahead", frozenset({"wall"}))), [("none", "within_4")])
 
 
 if __name__ == "__main__":
