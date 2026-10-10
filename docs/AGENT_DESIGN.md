@@ -22,7 +22,9 @@ Cost shapes it too. Paid decision calls (Perplexity Decider through OpenRouter) 
 
 ## The shape
 
-The agent is one long-lived Sonnet conversation with non-blocking tools, a movement controller underneath it, and pieces of code that keep it fast and safe.
+The agent is one long-lived Sonnet conversation with mostly non-blocking tools, a movement controller underneath it, and pieces of code that keep it fast and safe.
+
+Tools that start something in the game (`act`, setting the movement controller's instruction, handing off to the GUI controller) are async: they return "running, id N" at once and report completion as an event. A tool may block and return its answer directly only when it's quick and doesn't touch the game, such as `notes` or `recall`. When unsure, make it async.
 
 | Part | Job |
 |---|---|
