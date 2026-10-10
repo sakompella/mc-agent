@@ -48,7 +48,7 @@ export const haikuMockModel = (baseUrl: string = ENDPOINT_URL): ClassifierModel<
 	contextWindow: 200_000,
 });
 
-const SYSTEM = "You are a fast decision service for a player in Minecraft. You judge one screenshot. Answer every question with one of its allowed values, as one JSON object.";
+const SYSTEM = "You are a fast decision service for an agent playing Minecraft. You judge one screenshot. Answer every question with one of its allowed values, as one JSON object.";
 
 type JsonSchema = { type: "object"; properties: Record<string, { type: "string"; enum: string[] }>; required: string[]; additionalProperties: false };
 

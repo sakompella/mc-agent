@@ -1,5 +1,5 @@
 import { appendFileSync } from "node:fs";
-import { Harness } from "../../../src/player/sim/harness.ts";
+import { Harness } from "../../src/sim/harness.ts";
 
 /**
  * A whole simulated agent in its own process, on a sqlite file. `first` runs until an input is live and then waits to be killed.

@@ -40,7 +40,7 @@ export const MOVEMENT_QUESTIONS: ClassifierContext["questions"] = {
 	},
 	hazard: {
 		type: "bool",
-		instructions: "Is there lava, water, a drop or a hostile mob ahead of the player or underfoot?",
+		instructions: "Is there lava, water, a drop or a hostile mob ahead of the character or underfoot?",
 		criteria: { true: "Yes, at least one of them is ahead or underfoot", false: "No, the way ahead and the ground look safe" },
 	},
 };

@@ -1,8 +1,8 @@
-import type { AgentSession, EventBody, MotorCapability, ObservationMeta, SessionEvent, Transition, VisualSignal, Effect, ActionProposal, DecisionBasis } from "../../src/player/domain.ts";
-import type { BoundedText, BootId, DecisionId, EventId, Instant, ObservationId, SessionId } from "../../src/player/ids.ts";
-import { eventId, instant, text } from "../../src/player/ids.ts";
-import { DEFAULT_REDUCE, initialSession, type ReduceConfig, reduce } from "../../src/player/reduce.ts";
-import { initialScreen, type ScreenState } from "../../src/player/screen.ts";
+import type { AgentSession, EventBody, MotorCapability, ObservationMeta, SessionEvent, Transition, VisualSignal, Effect, ActionProposal, DecisionBasis } from "../src/domain.ts";
+import type { BoundedText, BootId, DecisionId, EventId, Instant, ObservationId, SessionId } from "../src/ids.ts";
+import { eventId, instant, text } from "../src/ids.ts";
+import { DEFAULT_REDUCE, initialSession, type ReduceConfig, reduce } from "../src/reduce.ts";
+import { initialScreen, type ScreenState } from "../src/screen.ts";
 
 export const SESSION = "s1" as SessionId;
 export const BOOT = "boot-1" as BootId;

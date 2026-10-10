@@ -2,10 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initialSession, replay } from "../../src/player/reduce.ts";
-import { text } from "../../src/player/ids.ts";
-import { checkBridgeLog } from "../../src/player/sim/game-sim.ts";
-import { Harness, SESSION_ID } from "../../src/player/sim/harness.ts";
+import { initialSession, replay } from "../src/reduce.ts";
+import { text } from "../src/ids.ts";
+import { checkBridgeLog } from "../src/sim/game-sim.ts";
+import { Harness, SESSION_ID } from "../src/sim/harness.ts";
 
 const CHILD = join(import.meta.dir, "fixtures", "agent-child.ts");
 const open: Harness[] = [];

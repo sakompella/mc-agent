@@ -10,7 +10,7 @@ import type { World } from "./world.ts";
 export type SimOptions = {
 	clock: Clock;
 	world: World;
-	/** The bridge clock reads the process clock plus this. The player must not assume they agree. */
+	/** The bridge clock reads the process clock plus this. The agent must not assume they agree. */
 	bridgeOffsetMs?: number;
 	/** One-way transport delay of every call. */
 	transportMs?: number;

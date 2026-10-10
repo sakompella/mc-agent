@@ -22,9 +22,9 @@ import { text } from "./ids.ts";
 
 /**
  * One real call per service, to prove the wire formats, recorded in a run directory. Nothing more: the Decider costs
- * under $0.001, Sonnet is a few calls. The frame is a saved screenshot. No game runs. Usage: `bun run src/player/smoke.ts [haiku|decider|gui|main|all]`.
+ * under $0.001, Sonnet is a few calls. The frame is a saved screenshot. No game runs. Usage: `bun run src/smoke.ts [haiku|decider|gui|main|all]`.
  */
-const FRAME = new Uint8Array(readFileSync(join(import.meta.dir, "..", "..", "test", "player", "fixtures", "frame.png")));
+const FRAME = new Uint8Array(readFileSync(join(import.meta.dir, "..", "test", "fixtures", "frame.png")));
 const which = process.argv[2] ?? "all";
 const recorder = new RunRecorder(runDirectory(REPO_ROOT, "agent-smoke"), "agent-smoke");
 const frameSha = recorder.saveFrame(FRAME);

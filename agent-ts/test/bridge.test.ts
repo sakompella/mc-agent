@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { VirtualClock } from "../../src/player/clock.ts";
-import type { AcceptedAction, ActionProposal, EventBody, Observation } from "../../src/player/domain.ts";
-import type { BridgeInstant, CommandId, ControlFence, ObservationId, SessionId } from "../../src/player/ids.ts";
-import { instant, text } from "../../src/player/ids.ts";
-import { InputController } from "../../src/player/input-controller.ts";
-import { initialScreen } from "../../src/player/screen.ts";
-import { checkBridgeLog, GameSim } from "../../src/player/sim/game-sim.ts";
-import { World } from "../../src/player/sim/world.ts";
-import type { BridgeFrameRef } from "../../src/player/port.ts";
+import { VirtualClock } from "../src/clock.ts";
+import type { AcceptedAction, ActionProposal, EventBody, Observation } from "../src/domain.ts";
+import type { BridgeInstant, CommandId, ControlFence, ObservationId, SessionId } from "../src/ids.ts";
+import { instant, text } from "../src/ids.ts";
+import { InputController } from "../src/input-controller.ts";
+import { initialScreen } from "../src/screen.ts";
+import { checkBridgeLog, GameSim } from "../src/sim/game-sim.ts";
+import { World } from "../src/sim/world.ts";
+import type { BridgeFrameRef } from "../src/port.ts";
 
 const SESSION = "s" as SessionId;
 const OFFSET = 7_000_000;

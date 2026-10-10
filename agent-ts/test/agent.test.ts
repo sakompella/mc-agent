@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Message } from "@earendil-works/pi-ai";
-import { SUMMARY_MARK } from "../../src/player/compaction.ts";
-import { Harness } from "../../src/player/sim/harness.ts";
+import { SUMMARY_MARK } from "../src/compaction.ts";
+import { Harness } from "../src/sim/harness.ts";
 import { findEvaluatorLeaks } from "./leaks.ts";
 
 const open: Harness[] = [];

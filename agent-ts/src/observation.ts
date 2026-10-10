@@ -40,7 +40,7 @@ export interface ObservationHub {
 	after(observation: ObservationId, signal: AbortSignal): Promise<HubFrame>;
 }
 
-/** A line of chat that says the player died. It is what the screen shows, so it is fair to read. */
+/** A line of chat that says the agent died. It is what the screen shows, so it is fair to read. */
 const DEATH_LINE = /\b(was slain|was shot|was killed|died|fell from|drowned|burned to death|blew up|starved|suffocated|hit the ground|went up in flames|was pricked|tried to swim in lava)\b/i;
 
 /**

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Message } from "@earendil-works/pi-ai";
-import { SUMMARY_MARK } from "../../src/player/compaction.ts";
-import { Harness } from "../../src/player/sim/harness.ts";
+import { SUMMARY_MARK } from "../src/compaction.ts";
+import { Harness } from "../src/sim/harness.ts";
 
 const SMALL = { contextWindow: 12_000, softFraction: 0.5, reserveTokens: 1200, keepRecentTokens: 900, backgroundTokens: 0, minIntervalMs: 15_000, keepImages: 2 };
 const open: Harness[] = [];
