@@ -49,7 +49,7 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 - Java 21, Aikar's flags with `-Xms256M -Xmx3G` (`AIKAR_FLAGS` in `server/run.sh`). In the VM: OpenJDK 21.0.12.1 from apt (`openjdk-21-jre-headless`). Seed 424242.
 - On first start Paper moves the nether and end into `world_nether` and `world_the_end`. Back up `server/world*` before switching variants.
 - `server/run.sh start|run lithium` or `vanilla` still runs Fabric. The systemd unit passes `paper`, set in `server/clef-mc.service`.
-- The hidden client stays Fabric 1.21.11 with Sodium and clef-bridge.
+- The hidden client stays Fabric 1.21.11 with Sodium and lamo.
 
 ## Ports and files
 
@@ -62,13 +62,13 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 | Server unit (VM) | `~/.config/systemd/user/clef-mc.service`, a copy of `server/clef-mc.service`. Linger is on for the VM user. |
 | Site settings | `run/site.env` (mode 600, not in git), documented in `run/site.env.example` |
 | Bridge token | `run/bridge-token` (mode 600, gitignored) |
-| Bridge config | `client/sodium-min/config/clef-bridge.json`, not in git. Copy `client/clef-bridge.example.json` there and fill in `token_file` and `allow`. |
+| Bridge config | `client/sodium-min/config/lamo.json`, not in git. Copy `client/lamo.example.json` there and fill in `token_file` and `allow`. |
 | LaunchAgent plists | `run/launchd/` (symlinked into `~/Library/LaunchAgents` while up) |
 | Logs | Server: `tools/mc.sh logs server` (VM journal) and `~/clef-server/server/logs/latest.log` in the VM. Client: `run/logs/client.log` (rotated, 3 x 10 MB), `run/logs/client-rss.log`, `logs/hidden-client/guard-world-*.jsonl` |
 
 The bridge listens on `0.0.0.0:8766`, not only on loopback. It needs the bearer token and a source IP on the allowlist.
 
-Call the bridge: `curl -H "Authorization: Bearer $(cat run/bridge-token)" http://<m4-lan-ip>:8766/health`. API: see `bridge/README.md`.
+Call the bridge: `curl -H "Authorization: Bearer $(cat run/bridge-token)" http://<m4-lan-ip>:8766/health`. API: see `mod/README.md`.
 
 Source IPs allowed: loopback, `<m5-lan-ip>` (M5), `<vm-tailnet-ip>` (the Linux VM), `<lan-cidr>`. Others get 403. Edit `allow` in the bridge config, then restart the client. Both machines use DHCP: if the M4 address changes, the URL changes, not the allowlist (unless the M5 address changes too).
 

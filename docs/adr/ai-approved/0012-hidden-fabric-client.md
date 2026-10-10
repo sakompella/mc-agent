@@ -10,7 +10,7 @@ The agent needs frames and input without a visible window or OS-level input.
 
 ## Decision
 
-Fabric 1.21.11 with Sodium and Lithium, plus the `clef-bridge` mod, which captures frames and applies input inside the game. A guard process enforces that the window stays hidden.
+Fabric 1.21.11 with Sodium and Lithium, plus the `lamo` mod, which captures frames and applies input inside the game. A guard process enforces that the window stays hidden.
 
 ## Consequences
 

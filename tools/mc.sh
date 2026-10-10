@@ -91,7 +91,7 @@ place_player() {
 cmd_down() {
   unload_agent client
   pkill -f 'tools/guard/guard' 2>/dev/null || true
-  pkill -9 -f 'clef.handshake=' 2>/dev/null || true  # a game left behind by a dead guard
+  pkill -9 -f 'lamo.handshake=' 2>/dev/null || true  # a game left behind by a dead guard
   sctl stop "$UNIT"
   unload_agent server  # an old M4 server agent, from before the server moved to the VM
   echo down

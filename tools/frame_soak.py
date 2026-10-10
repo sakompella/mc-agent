@@ -25,7 +25,7 @@ def bridge(path: str, data: bytes | None = None) -> dict:
 
 
 def game_pid() -> int | None:
-    out = subprocess.run(["pgrep", "-f", f"^{Path.home()}/Library/Java/.*/bin/java .*clef.hidden=true"], capture_output=True, text=True).stdout.split()
+    out = subprocess.run(["pgrep", "-f", f"^{Path.home()}/Library/Java/.*/bin/java .*lamo.hidden=true"], capture_output=True, text=True).stdout.split()
     return int(out[0]) if out else None
 
 

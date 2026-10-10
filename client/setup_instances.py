@@ -11,7 +11,7 @@ from pathlib import Path
 CLIENT = Path(__file__).resolve().parent
 ROOT = CLIENT.parent
 CACHE = CLIENT / "_mods_cache"
-BRIDGE_JAR = ROOT / "bridge/build/libs/clef-bridge-0.1.0.jar"
+BRIDGE_JAR = ROOT / "mod/build/libs/lamo-0.1.0.jar"
 MRPACK = ROOT / "_research/tmp/simply-optimized-up-to-date-1.21.11.mrpack"
 
 MODS = json.loads((CLIENT / "mods.json").read_text())
@@ -54,7 +54,7 @@ def build(name: str, port: int, mod_keys: list[str]) -> None:
         shutil.copy(fetch(MODS[key]), mods_dir)
     shutil.copy(BRIDGE_JAR, mods_dir)
     (inst / "options.txt").write_text(OPTIONS)
-    (cfg / "clef-bridge.json").write_text(json.dumps({"port": port, "hidden_window": True}, indent=2) + "\n")
+    (cfg / "lamo.json").write_text(json.dumps({"port": port}, indent=2) + "\n")
     if name == "sodium-full" and MRPACK.exists():
         with zipfile.ZipFile(MRPACK) as z:
             for conf in PACK_CONFIGS:

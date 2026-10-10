@@ -1,0 +1,86 @@
+# lamo
+
+Client-only Fabric mod for Minecraft Java 1.21.11. Kotlin 2.4.21 on Java 21, Fabric Loader 0.19.5, Loom 1.14.10, official Mojang mappings. It needs Fabric Language Kotlin 1.14.2+kotlin.2.4.21 at runtime (the Kotlin standard library). No Fabric API dependency.
+
+The mixins in `src/main/java/.../mixin/` stay Java. Fabric's Kotlin guide says mixin classes cannot be Kotlin files, and Mixin itself documents no Kotlin support. Each mixin only forwards to a Kotlin `object` method marked `@JvmStatic`. Tests are JUnit 5 and jqwik property tests.
+
+## Install
+
+Build with `./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build`. Gradle downloads dependencies to `~/.gradle`. The dev game directory is `~/lamo-run`, not the mounted source folder. Copy `build/libs/lamo-0.1.0.jar` and `fabric-language-kotlin-1.14.2+kotlin.2.4.21.jar` (see `client/mods.json`) into the `mods` folder of a Prism instance with Minecraft 1.21.11 and Fabric Loader 0.19.5. Run vanilla, Sodium, or VulkanMod separately. Do not combine Sodium and VulkanMod.
+
+## Config
+
+The first launch writes `config/lamo.json` with these defaults (loopback, no token). An instance set up before the rename from clef-bridge still has `config/clef-bridge.json`: the first launch moves it to `lamo.json` and logs a warning.
+
+```json
+{"bind":"127.0.0.1","port":8766,"token":"","capture_interval_ms":50}
+```
+
+Full config, as used for remote access:
+
+```json
+{"bind":"0.0.0.0","port":8766,"token_file":"/path/to/run/bridge-token","allow":["127.0.0.0/8","::1","<m5-lan-ip>","<lan-cidr>"],"capture_interval_ms":50}
+```
+
+- `token`: the bearer token. `token_file`: read the token from this file (trimmed) when `token` is empty. Use the file so the config can be committed without the secret.
+- `allow`: source-IP allowlist. Entries are `ip` or `ip/prefix`, IPv4 or IPv6. If the key is missing, only loopback is allowed. An empty list allows nobody. A bad entry disables the bridge. A client outside the list gets 403 before any other check, including the token check.
+- Non-loopback bind requires a nonempty token (after `token_file` is read). With any configured token, all endpoints require `Authorization: Bearer <token>`, including health; a wrong or missing token gets 401. The loopback Host-header check applies only when no token is set, so LAN clients can use any Host. Browser requests (any `Origin` header) are always 403.
+- HTTP is unencrypted. Use a private network or tunnel; do not expose this port to the public Internet. Configuration errors disable the bridge and log a reason; they do not stop the game. Interval must be 10..60000 ms. Restart after changing config.
+
+The API never returns coordinates, entities, blocks, inventory contents, or server state. It only returns rendered pixels, renderer information, timing, and status messages. Screenshots can naturally show anything visible in the game, including menus or chat.
+
+## API
+
+- `GET /health`: `ok`, `minecraft_version`, `renderer`, `window_width`, `window_height`, `fps`. The renderer string uses the game's GPU-device renderer, vendor, and version methods.
+- `GET /frame?format=jpeg&width=640&height=360&quality=85`: newest available image. PNG also supported. Width 1..1920, height 1..1080, JPEG quality 1..100. Explicit width/height stretches to that shape. Headers `X-Frame-Id`, `X-Captured-At-Ms`, `X-Age-Ms`, `X-Readback-Ms`, `X-Encode-Ms`. No frame queue. 503 before the first frame; 429 if both encoder slots are busy. Responses are not cached.
+- `POST /input`: validates the whole request before queueing it. Returns 202 on admission, 400 for invalid JSON/names/types, 429 if the bounded input queue is full. Applies at the next client tick.
+- `GET /stats`: frame interval, capture, and limiter sleep statistics since reset. `POST /stats/reset` clears them.
+
+```json
+{"hold":["forward"],"hold_ms":250,"release":[],"tap":["jump"],"release_all":false,"look":{"yaw_deg":30.0,"pitch_deg":-10.0}}
+```
+
+Names: `forward`, `back`, `left`, `right`, `jump`, `sneak`, `sprint`, `attack`, `use`, `inventory`, `drop`, `hotbar_1` through `hotbar_9`, `close_screen`, `respawn`. Names are case-sensitive. Missing fields mean no action. Unknown fields, duplicate fields, nulls, and non-finite look values are rejected. Look values are degree deltas, not absolute angles. Positive yaw turns right; positive pitch looks down. Player.turn uses vanilla interpolation and pitch clamping. No movement or view state is returned.
+
+A hold keeps the key down until released. With `hold_ms` (integer 1..5000, optional) the mod releases the keys in that request's `hold` on its own that long after it applies the request, in `tick()`, even if the client process stalls. Holding a key again moves its deadline. Tap increments the mapping's click count and presses it for one client tick; it then goes up unless also held. `close_screen` calls the current screen's onClose behavior and never opens a pause menu. `respawn` clicks Respawn and closes the death screen; it does nothing unless the death screen is open. `release_all` releases bridge-held actions, not unrelated physical keyboard input. Request order is release_all, release, hold, tap, look. Physical input may conflict with injected input. Watchdog: if no `/input` request arrives for 3 seconds, the mod releases every held key. A client that holds keys without `hold_ms` must therefore send some request at least every 3 seconds (an empty `{}` works).
+
+## Capture and timing
+
+A mixin captures after drawing and before Window.updateDisplay. It calls Screenshot.takeScreenshot(RenderTarget, Consumer<NativeImage>). Vanilla forwards to the async readback overload. VulkanMod overrides that overload, using its Vulkan texture-to-buffer readback. Image conversion, downscale, and encoding run off the render thread. Only one readback/conversion is in flight. Slow capture skips intervals rather than queueing frames. Render-thread screenshot submission and the renderer's own readback callback still have costs; moving encoding off-thread cannot remove those.
+
+`X-Captured-At-Ms` is the epoch time at screenshot submission, not encode completion. `X-Readback-Ms` is submission-to-callback latency, including waiting across frames. `X-Age-Ms` is measured when the response is prepared. `X-Encode-Ms` includes scale and compression, not HTTP transmission. `capture_submit_ms` in stats is the latest render-thread screenshot-call duration, not a GPU time.
+
+`limiter_sleep_calls`, `limiter_requested_{mean,p50,p95,max}_ms`, and `limiter_actual_{mean,p50,p95,max}_ms` measure each hidden-mode limiter wait. Actual sleep excludes the following GLFW event poll. Requested and actual percentiles use the same reservoir rules as frame statistics.
+
+Stats use monotonic intervals between render-loop starts, including frame cap, tick, GPU wait, and scheduling delay. `frames` counts completed intervals, so the first frame after reset establishes a baseline. `wall_seconds` sums those intervals. Mean FPS is intervals divided by that wall time. Percentiles use nearest rank. **1% low FPS** is 1000 divided by the mean milliseconds of the slowest ceil(N*0.01) intervals. After one million samples, percentiles and 1% low use a deterministic uniform reservoir sample; totals and max remain exact, and `dropped_samples` reports the difference. Reset between benchmark segments.
+
+## Background operation
+
+Set these in the instance's `options.txt` while the game is stopped:
+
+```text
+pauseOnLostFocus:false
+inactivityFpsLimit:"minimized"
+```
+
+The minimized setting disables the AFK/unfocused reduction, but a truly minimized window can still be limited by vanilla, the renderer, or the window system. Keep the window non-minimized and attached to the isolated GUI session. Occlusion or session disconnect behavior on macOS must be tested there. Outside hidden mode, the bridge does not pretend the window is focused. Hidden mode uses virtual game focus and a minimal-coalescing macOS frame timer; see RENDERERS.md. Avoid Dynamic FPS and other background-throttling mods during tests. For benchmarks, also set `enableVsync:false` and choose a fixed `maxFps`, window size, and render/simulation distance.
+
+## Verification
+
+`./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" test` checks strict input parsing and statistics. `PYTHONPATH=.. python3 tests/verify_bridge.py --output examples` performs live pixel/input/timing checks using the stdlib client at `../minecraft_control/bridge.py`. Hash changes alone are not proof of movement. Inspect captured frames to check the visual result.
+
+Runtime measurements and renderer results are recorded below after verification. Linux software-renderer timings are not estimates of Apple M4 performance.
+
+## Hidden window
+
+Hidden mode is switched on only by the JVM property `-Dlamo.hidden=true`; the config cannot turn it on or off, so a bad config or a failed HTTP server never makes the window visible. Run with `-XstartOnFirstThread -Djava.awt.headless=true -Dapple.awt.UIElement=true -Dlamo.hidden=true`, and optionally `-Dlamo.handshake=PATH`. The old `-Dclef.hidden` property halts the JVM with status 86, so a launcher from before the rename cannot start a visible window. In hidden mode:
+
+- Right before `glfwInit` (in `GLX._initGlfw`), the bridge sets `GLFW_COCOA_MENUBAR=false` and the NSApplication Accessory activation policy, and checks the policy took. Any failure halts the JVM with status 86.
+- Right before `glfwCreateWindow`, it sets `VISIBLE`, `FOCUSED`, `FOCUS_ON_SHOW`, `AUTO_ICONIFY` and `COCOA_RETINA_FRAMEBUFFER` to false and forces monitor 0.
+- After the window exists and before any frame, it checks GLFW visible/focused, NSWindow `isVisible`/`isKeyWindow`, the policy, and `NSApp isActive`. Any failure halts with status 87. On success it writes the handshake file.
+- It cancels `setMode`, `toggleFullScreen`, `updateFullscreen`, `changeFullscreenVideoMode`, `setIcon`, `selectCursor`, raw mouse input and `InputConstants.grabOrReleaseMouse` (no OS cursor warp or capture), forces swap interval 0, and sends every `tinyfd_messageBox` dialog to stderr.
+- `Minecraft.isWindowActive()` returns true (virtual focus), so the game does not pause or throttle for lost focus.
+
+Use `tools/guard/guard` around every hidden launch; see `tools/run_hidden_client.py`. Mixin targets are checked in `MIXIN_TARGETS.md`.
+
+Loom's local project cache is a `.gradle` symlink to the VM's `~/.cache/lamo-loom`. Do not copy this symlink to a different machine. `runClient` has an explicit absolute working directory of `~/lamo-run`. Loom's runDir setting alone treats absolute paths as relative; the task override prevents runtime files from being written under the mounted source folder.

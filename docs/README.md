@@ -15,7 +15,7 @@ Other places to look:
 
 - `../RUNBOOK.md` has the commands for the whole stack.
 - `../server/PAPER_CONFIG.md` lists every Paper setting changed and why.
-- `../bridge/README.md` has the bridge API and how to rebuild the mod.
+- `../mod/README.md` has the bridge API and how to rebuild the mod.
 - `../agent-ts/README.md` has the agent: flags, the request, how a step runs, tests and live results.
 - `../prompts/README.md` has the prompt files and their placeholders.
 - `../liveeval/` is the live evaluator. Commands are in `LIVE_TESTS.md`.

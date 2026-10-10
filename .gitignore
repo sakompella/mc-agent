@@ -212,7 +212,9 @@ run/*
 !run/site.env.example
 .audit/
 
-# Site-specific bridge config (copy client/clef-bridge.example.json)
+# Site-specific bridge config (copy client/lamo.example.json). clef-bridge.json is its name before the
+# rename; the mod moves it to lamo.json on its first start.
+client/*/config/lamo.json
 client/*/config/clef-bridge.json
 
 # Eval set

@@ -24,5 +24,5 @@ esac
 exec "$ROOT/tools/guard/guard" --deadline-ms 3000 $HS_ARGS --log "$OUT/guard-$MODE-$STAMP.jsonl" -- \
   "$JAVA" -XstartOnFirstThread -Djava.awt.headless=true -Dapple.awt.UIElement=true \
   -Dorg.lwjgl.system.SharedLibraryExtractPath="$HERE/build/natives" \
-  -Dclef.handshake="$HANDSHAKE" \
+  -Dlamo.handshake="$HANDSHAKE" \
   -cp "$CP" Probe "$MODE"

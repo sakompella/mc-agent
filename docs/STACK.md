@@ -34,7 +34,7 @@ The `lamo-telemetry` plugin (`../server-plugin/lamo-telemetry/`, installed by `t
 
 ## Client
 
-A hidden Fabric 1.21.11 client with Sodium, Lithium and the `clef-bridge` mod. Files are in `client/sodium-min`. The window guard is in `tools/guard/`.
+A hidden Fabric 1.21.11 client with Sodium, Lithium and the `lamo` mod. Files are in `client/sodium-min`. The window guard is in `tools/guard/`.
 
 | Setting | Value | Source |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ A hidden Fabric 1.21.11 client with Sodium, Lithium and the `clef-bridge` mod. F
 
 ## Bridge
 
-An HTTP server inside the client mod. The agent reaches it at `127.0.0.1:8766` with the token from `run/bridge-token`. The config in use binds `0.0.0.0:8766` and allows only listed source IPs. Details and the allowlist are in `../bridge/README.md`.
+An HTTP server inside the client mod. The agent reaches it at `127.0.0.1:8766` with the token from `run/bridge-token`. The config in use binds `0.0.0.0:8766` and allows only listed source IPs. Details and the allowlist are in `../mod/README.md`.
 
 - `/frame` returns a PNG with frame id and age headers.
 - `/input` takes hold, tap, look and `release_all`.

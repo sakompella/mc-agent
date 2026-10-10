@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "lamo",
+  "version": "0.1.0",
+  "name": "Lamo",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      {
+        "adapter": "kotlin",
+        "value": "dev.lamo.Lamo"
+      }
+    ]
+  },
+  "mixins": [
+    "lamo.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-language-kotlin": ">=1.14.2+kotlin.2.4.21"
+  }
+}

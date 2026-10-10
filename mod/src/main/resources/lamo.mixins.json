@@ -1,0 +1,23 @@
+{
+  "required": true,
+  "package": "dev.lamo.mixin",
+  "plugin": "dev.lamo.LamoMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "MinecraftMixin",
+    "FramerateLimitMixin",
+    "FrameLimiterSleepMixin",
+    "GlxMixin",
+    "InputConstantsMixin",
+    "GameNarratorMixin",
+    "WindowMixin",
+    "WindowGlSwapIntervalMixin",
+    "WindowVulkanVsyncMixin",
+    "WindowSizingMixin",
+    "VulkanGlfwInitMixin",
+    "KeyMappingAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

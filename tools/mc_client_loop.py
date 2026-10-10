@@ -87,7 +87,7 @@ def watch_rss(proc: subprocess.Popen) -> None:
 
 def kill_orphans() -> None:
     """If the guard dies by SIGKILL it cannot kill the game; the game then keeps the pipe and the port."""
-    subprocess.run(["pkill", "-9", "-f", "clef.handshake="], check=False)
+    subprocess.run(["pkill", "-9", "-f", "lamo.handshake="], check=False)
 
 
 def run_once(log: RotatingLog) -> int:

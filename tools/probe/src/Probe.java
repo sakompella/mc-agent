@@ -15,7 +15,7 @@ import org.lwjgl.system.macosx.DynamicLinkLoader;
 import org.lwjgl.system.macosx.ObjCRuntime;
 
 /**
- * Smallest test of the clef-bridge hidden-window recipe with the same LWJGL 3.3.3 / GLFW 3.4.0
+ * Smallest test of the lamo hidden-window recipe with the same LWJGL 3.3.3 / GLFW 3.4.0
  * natives as Minecraft 1.21.11.
  *
  *   init: Accessory policy + COCOA_MENUBAR=false, glfwInit, report, glfwTerminate.
@@ -147,7 +147,7 @@ public final class Probe {
     }
 
     static void writeHandshake() {
-        String path = System.getProperty("clef.handshake");
+        String path = System.getProperty("lamo.handshake");
         if (path == null || path.isBlank()) return;
         try {
             Path target = Path.of(path);
@@ -159,7 +159,7 @@ public final class Probe {
         }
     }
 
-    // --- Objective-C, same calls as dev.clef.bridge.MacActivation ---
+    // --- Objective-C, same calls as dev.lamo.MacActivation ---
 
     static long app() {
         require(DynamicLinkLoader.dlopen("/System/Library/Frameworks/AppKit.framework/AppKit",

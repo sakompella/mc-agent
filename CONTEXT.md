@@ -14,7 +14,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 - **server**: the Paper 1.21.11 Minecraft server in `mac-b-vm`. Its settings are recorded in `server/PAPER_CONFIG.md`.
 - **hidden client**: the Fabric client on the M4 that `lamo` plays through, kept off screen by the **guard**.
-- **bridge**: the `clef-bridge` mod inside the hidden client. It serves frames and accepts input over HTTP.
+- **bridge**: the `lamo` mod inside the hidden client. It serves frames and accepts input over HTTP.
 - **frame**: one screenshot from the bridge, 640x360, with an id and an age.
 - **frame age**: how old a frame is when it's used.
 - **telemetry**: server-side event logs about tracked players, written by the plugin in `server-plugin/`. Evaluator data only.

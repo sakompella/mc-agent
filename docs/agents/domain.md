@@ -23,7 +23,7 @@ Single-context repo (most repos):
 │   │   └── 0001-screenshot-only-agent.md
 │   └── ai-approved/
 │       └── 0012-hidden-fabric-client.md
-└── agent-ts/, liveeval/, bridge/, server/, ...
+└── agent-ts/, liveeval/, mod/, server/, ...
 ```
 
 This repo is single-context.

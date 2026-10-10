@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Launch a client instance in clef-bridge hidden mode, wrapped by tools/guard/guard.
+"""Launch a client instance in lamo hidden mode, wrapped by tools/guard/guard.
 
 Usage: run_hidden_client.py INSTANCE {title,world} [--deadline-ms N] [--sample-ms P] [--handshake-ms M]
 
@@ -23,9 +23,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "client"))
 import make_launch_cmd  # noqa: E402
 
-BRIDGE_JAR = ROOT / "bridge/build/libs/clef-bridge-0.1.0.jar"
+BRIDGE_JAR = ROOT / "mod/build/libs/lamo-0.1.0.jar"
 GUARD = ROOT / "tools/guard/guard"
-HIDDEN_JVM = ["-Djava.awt.headless=true", "-Dapple.awt.UIElement=true", "-Dclef.hidden=true"]
+HIDDEN_JVM = ["-Djava.awt.headless=true", "-Dapple.awt.UIElement=true", "-Dlamo.hidden=true"]
 
 
 def sha256(path: Path) -> str:
@@ -36,7 +36,7 @@ def hidden_command(instance: Path, stage: str, handshake: Path) -> list[str]:
     cmd = make_launch_cmd.build(str(instance))
     if "-XstartOnFirstThread" not in cmd:
         raise SystemExit("launch command lacks -XstartOnFirstThread")
-    cmd = [cmd[0], *HIDDEN_JVM, f"-Dclef.handshake={handshake}", *cmd[1:]]
+    cmd = [cmd[0], *HIDDEN_JVM, f"-Dlamo.handshake={handshake}", *cmd[1:]]
     for flag, size in (("--width", "320"), ("--height", "240")):
         cmd[cmd.index(flag) + 1] = size
     if stage == "title":
@@ -57,9 +57,11 @@ def main() -> int:
     args = p.parse_args()
 
     instance = ROOT / "client" / args.instance
-    mods = list((instance / "mods").glob("clef-bridge*.jar"))
+    if stale := list((instance / "mods").glob("clef-bridge*.jar")):
+        raise SystemExit(f"remove {stale[0]}: clef-bridge was renamed to lamo, and both would load")
+    mods = list((instance / "mods").glob("lamo*.jar"))
     if len(mods) != 1 or sha256(mods[0]) != sha256(BRIDGE_JAR):
-        raise SystemExit(f"{instance}/mods must hold exactly one clef-bridge jar equal to {BRIDGE_JAR}")
+        raise SystemExit(f"{instance}/mods must hold exactly one lamo jar equal to {BRIDGE_JAR}")
     deadline = {"title": 25000, "world": 40000}[args.stage] if args.deadline_ms is None else args.deadline_ms
 
     out = ROOT / "logs/hidden-client"

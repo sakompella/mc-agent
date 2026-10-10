@@ -1,4 +1,4 @@
-package dev.clef.bridge;
+package dev.lamo;
 
 import java.lang.management.ManagementFactory;
 import java.util.Arrays;
