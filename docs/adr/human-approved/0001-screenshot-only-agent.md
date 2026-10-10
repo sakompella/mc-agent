@@ -1,6 +1,6 @@
 # 0001. The agent gets only what is on the player's screen
 
-- Status: accepted (amended 2026-10-10)
+- Status: accepted (amended twice on 2026-10-10)
 - Date: 2026-10-09
 - Approved by: Owner, original brief (2026-10-07); amended by the owner 2026-10-10
 
@@ -28,7 +28,7 @@ Not allowed, because it isn't on the screen:
 - exact distances, mob health, entity ids, server state, RCON output, telemetry;
 - facts computed from hidden state (paths, reach, raycasts).
 
-The objective, the owner's messages and the agent's own past actions, reasons and notes are allowed as before. Privileged data may still be used to build scenes and to score runs, never as model input.
+The objective, the owner's messages and the agent's own past actions, reasons and notes are allowed as before. The agent may also keep numeric estimates built only from its own inputs, such as a heading summed from its own look turns or a distance estimated from how long it held a movement key (owner, 2026-10-10). A human couldn't track them this precisely, but that isn't a real advantage over human play. These estimates must come from the commands the agent sent, never from game state, and they drift when a move is blocked; treat them as estimates. Privileged data may still be used to build scenes and to score runs, never as model input.
 
 ## Consequences
 
