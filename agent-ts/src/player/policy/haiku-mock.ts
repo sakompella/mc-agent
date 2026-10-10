@@ -14,11 +14,13 @@ import {
 	type Provider,
 	createProvider,
 } from "@earendil-works/pi-ai";
-import { apiKeyFromModelsFile, HAIKU_5_5, ENDPOINT_URL, thinkingFields } from "../../model.ts";
+import { apiKeyFromModelsFile, HAIKU_5_5, ENDPOINT_URL, thinkingFields } from "../endpoint.ts";
 import { abortableSleep, choiceIds, guarded, HttpError, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "./wire.ts";
 
 export const HAIKU_MOCK_API = "haiku-mock-decisions";
+
 export const HAIKU_MOCK_PROVIDER = "haiku-mock";
+
 const MAX_TOKENS = 128;
 
 export type HaikuMockOptions = {
@@ -62,10 +64,12 @@ export type HaikuRequest = {
 
 const questionText = (id: string, question: ClassifierContext["questions"][string]): string => {
 	if (question.type === "score") throw new Error("the Haiku mock answers choice and bool questions only");
+
 	const meanings =
 		question.type === "bool"
 			? [`yes: ${question.criteria.true}`, `no: ${question.criteria.false}`]
 			: Object.entries(question.criteria).map(([choice, description]) => `${choice}: ${description}`);
+
 	return [`Question ${id}: ${question.instructions}`, ...meanings.map((line) => `- ${line}`)].join("\n");
 };
 
@@ -73,6 +77,7 @@ export function haikuRequest(model: ClassifierModel<ClassifierApi>, context: Cla
 	const entries = Object.entries(context.questions);
 	const properties = Object.fromEntries(entries.map(([id, question]) => [id, { type: "string" as const, enum: choiceIds(question) }]));
 	const text = [`State:\n${JSON.stringify(context.state)}`, ...entries.map(([id, question]) => questionText(id, question))].join("\n\n");
+
 	return {
 		model: model.id,
 		max_tokens: MAX_TOKENS,
@@ -97,19 +102,25 @@ function parseSample(body: { content?: { type: string; text?: string }[]; usage?
 	if (body.stop_reason === "refusal") throw new Error("the model refused to answer");
 	const text = (body.content ?? []).map((block) => (block.type === "text" ? (block.text ?? "") : "")).join("");
 	let raw: unknown;
+
 	try {
 		raw = JSON.parse(text);
 	} catch {
 		throw new Error("malformed answer: not JSON");
 	}
+
 	const values: Record<string, string> = {};
+
 	for (const [id, question] of Object.entries(context.questions)) {
 		const value = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>)[id] : undefined;
+
 		if (typeof value !== "string" || !choiceIds(question).includes(value)) throw new Error(`malformed answer: no allowed value for ${id}`);
 		values[id] = value;
 	}
+
 	const usage = body.usage ?? {};
 	const input = tokenCount(usage.input_tokens) + tokenCount(usage.cache_creation_input_tokens) + tokenCount(usage.cache_read_input_tokens);
+
 	return { values, input, output: tokenCount(usage.output_tokens) };
 }
 
@@ -119,15 +130,18 @@ export function tally(context: ClassifierContext, samples: readonly Sample[]): C
 		Object.entries(context.questions).map(([id, question]) => {
 			const ids = choiceIds(question);
 			const shares = Object.fromEntries(ids.map((choice) => [choice, samples.filter((s) => s.values[id] === choice).length / samples.length]));
+
 			if (question.type === "bool") return [id, { type: "bool" as const, probability: shares.yes! }];
 			const choice = topOf(ids, shares);
+
 			return [id, { type: "choice" as const, choice, probabilities: shares, confidence: shares[choice]! }];
 		}),
 	);
 }
 
 export function haikuMockProvider(options: HaikuMockOptions = {}): Provider {
-	const { apiKey = apiKeyFromModelsFile, latencyMs = 0, samples = 1, fetch: send = globalThis.fetch, sleep = abortableSleep } = options;
+	const { apiKey = () => apiKeyFromModelsFile().unwrapOr(""), latencyMs = 0, samples = 1, fetch: send = globalThis.fetch, sleep = abortableSleep } = options;
+
 	if (!Number.isInteger(samples) || samples < 1) throw new Error("samples is a positive integer");
 
 	const callOnce = async (model: ClassifierModel<ClassifierApi>, context: ClassifierContext, key: string, signal: AbortSignal | undefined): Promise<Sample> => {
@@ -137,7 +151,9 @@ export function haikuMockProvider(options: HaikuMockOptions = {}): Provider {
 			body: JSON.stringify(haikuRequest(model, context)),
 			signal,
 		});
+
 		if (!response.ok) throw new HttpError(response.status, response.headers, await response.text());
+
 		return parseSample((await response.json()) as Parameters<typeof parseSample>[0], context);
 	};
 
@@ -148,7 +164,9 @@ export function haikuMockProvider(options: HaikuMockOptions = {}): Provider {
 			const settled = await Promise.allSettled(Array.from({ length: samples }, () => callOnce(model, context, callOptions.apiKey!, signal)));
 			const kept = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
 			const failed = settled.find((s) => s.status === "rejected");
+
 			if (kept.length === 0 && failed?.status === "rejected") throw failed.reason;
+
 			if (latencyMs > 0) await sleep(latencyMs, signal);
 			result.answers = tally(context, kept);
 			result.usage = usageOf(

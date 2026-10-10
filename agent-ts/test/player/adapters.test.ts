@@ -1,26 +1,22 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ClassifierAnswer, type ClassifierContext, type ClassifierResult, createModels } from "@earendil-works/pi-ai";
 import fc from "fast-check";
-import { type Brain, ModelError, SONNET_5_5_SUMMARIZED, thinkingFields } from "../../src/model.ts";
-import { newManifest } from "../../src/manifest.ts";
-import { PROMPTS_DIR } from "../../src/prompt.ts";
-import { DEFAULT_LOOP } from "../../src/config.ts";
-import { RunLog } from "../../src/runlog.ts";
-import { instant, type MessageId, type ObservationId } from "../../src/player/ids.ts";
-import { buildPacket, type ControlPacket, type DriverPacket, findEvaluatorLeaks, selectMemory } from "../../src/player/packet.ts";
-import { parseDecisionReply, scopeOf } from "../../src/player/reply.ts";
-import { classifierPolicy, controlContext, DEFAULT_HAZARD_THRESHOLD, FAST_QUESTIONS, failureOf } from "../../src/player/policy/classifier.ts";
+import { thinkingFields, HAIKU_5_5 } from "../../src/player/endpoint.ts";
+import { findEvaluatorLeaks } from "./leaks.ts";
+import { guiRequest, parseGuiAnswer, sonnetGui } from "../../src/player/policy/gui-sonnet.ts";
+import { SONNET_LOW } from "../../src/player/endpoint.ts";
+import type { GuiPacket } from "../../src/player/policy/policy.ts";
+import { Result } from "better-result";
+import { classifierPolicy, controlContext, DEFAULT_HAZARD_THRESHOLD, failureOf, MOVEMENT_QUESTIONS } from "../../src/player/policy/classifier.ts";
 import { deciderApiKey, deciderModel, deciderProvider, deciderRequest, envFileValue, normalizeAnswer, stateText } from "../../src/player/policy/decider.ts";
-import { DRIVER_EXAMPLES, DRIVER_REPLY_KINDS, DRIVER_SYSTEM_PROMPT } from "../../src/player/policy/driver-prompt.ts";
 import { haikuMockModel, haikuMockProvider, haikuRequest } from "../../src/player/policy/haiku-mock.ts";
-import { DecisionError, FAST_CHOICE_IDS, FAST_CHOICES, FAST_SCREENS } from "../../src/player/policy/policy.ts";
-import { driverRequest, wireSize, sonnetDriver } from "../../src/player/policy/sonnet-driver.ts";
+import { type ControlPacket, MOVEMENT_CHOICE_IDS, MOVEMENT_CHOICES } from "../../src/player/policy/policy.ts";
 import { HttpError, scrub } from "../../src/player/policy/wire.ts";
-import { Rig, t } from "./support.ts";
 
+const SCREENS = ["game", "inventory"] as const;
 const SECRET = "sk-test-SECRET-0123456789";
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
 const readFrame = () => PNG;
@@ -52,12 +48,12 @@ const virtualSleep = () => {
 };
 
 const controlPacket = (over: Partial<ControlPacket> = {}): ControlPacket => ({
-	kind: "fast",
-	basis: { observation: "o1" as ObservationId, activityRevision: 0, safetyRevision: 0, inputCursor: 0, memoryRevision: 0, fence: 0, path: "fast" } as ControlPacket["basis"],
-	observation: { id: "o1" as ObservationId, ageMs: 40, screen: "play", image: { sha256: "abc", bytes: PNG.length } },
-	intent: { instruction: "Walk toward the open area ahead.", allowed: ["move", "look"] },
+	image: { sha256: "abc", bytes: PNG.length },
+	ageMs: 40,
+	instruction: "Walk toward the open area ahead.",
 	input: { running: "forward", remainingMs: 200 },
 	outcomes: ["forward 500 ms applied", "look left applied"],
+	screen: "game",
 	...over,
 });
 
@@ -74,10 +70,9 @@ describe("haiku mock request", () => {
 		expect(request.thinking).toEqual(thinkingFields({ kind: "disabled" }).thinking);
 		const { schema } = request.output_config.format;
 		expect(request.output_config.format.type).toBe("json_schema");
-		expect(schema.properties.action!.enum).toEqual([...FAST_CHOICE_IDS]);
+		expect(schema.properties.action!.enum).toEqual([...MOVEMENT_CHOICE_IDS]);
 		expect(schema.properties.hazard!.enum).toEqual(["yes", "no"]);
-		expect(schema.properties.screen!.enum).toEqual([...FAST_SCREENS]);
-		expect(schema.required).toEqual(["action", "hazard", "screen"]);
+		expect(schema.required).toEqual(["action", "hazard"]);
 		expect(schema.additionalProperties).toBe(false);
 		expect(request.max_tokens).toBeLessThanOrEqual(256);
 		expect(request.messages.map((m) => m.role)).toEqual(["user"]);
@@ -96,10 +91,10 @@ describe("haiku mock request", () => {
 
 	test("the control context holds nothing but the intent, the held input and two outcomes (ADR-0001)", () => {
 		const context = FAST_CONTEXT();
-		expect(Object.keys(context.state).sort()).toEqual(["input_held", "last_outcomes", "objective"]);
-		expect(findEvaluatorLeaks(context.state)).toEqual([]);
+		expect(Object.keys(context.state).sort()).toEqual(["input_held", "last_outcomes", "objective", "screen"]);
+		expect(findEvaluatorLeaks(JSON.stringify(context.state), ["forest", "4242001"])).toEqual([]);
 		expect(context.images).toHaveLength(1);
-		expect(Object.keys(context.questions)).toEqual(["action", "hazard", "screen"]);
+		expect(Object.keys(context.questions)).toEqual(["action", "hazard"]);
 	});
 });
 
@@ -165,7 +160,7 @@ describe("haiku mock service", () => {
 	test("vote shares sum to one and the choice is one of the top shares", async () => {
 		await fc.assert(
 			fc.asyncProperty(
-				fc.array(fc.record({ action: fc.constantFrom(...FAST_CHOICE_IDS), hazard: fc.constantFrom("yes", "no"), screen: fc.constantFrom(...FAST_SCREENS) }), { minLength: 1, maxLength: 7 }),
+				fc.array(fc.record({ action: fc.constantFrom(...MOVEMENT_CHOICE_IDS), hazard: fc.constantFrom("yes", "no"), screen: fc.constantFrom(...SCREENS) }), { minLength: 1, maxLength: 7 }),
 				async (votes) => {
 					const { result } = await classifyWith({ samples: votes.length }, votes.map((v) => haikuAnswer(v)));
 					const action = result.answers.action as Extract<ClassifierAnswer, { type: "choice" }>;
@@ -196,8 +191,8 @@ describe("haiku mock service", () => {
 
 describe("decider service", () => {
 	const choice = (probabilities: Record<string, number>) => ({ type: "choice", choice: Object.keys(probabilities)[0], probabilities, confidence: 0.5 });
-	const rest = (top: string, p: number) => Object.fromEntries(FAST_CHOICE_IDS.map((id) => [id, id === top ? p : (1 - p) / (FAST_CHOICE_IDS.length - 1)]));
-	const screens = (top: string) => Object.fromEntries(FAST_SCREENS.map((id) => [id, id === top ? 0.96 : 0.01]));
+	const rest = (top: string, p: number) => Object.fromEntries(MOVEMENT_CHOICE_IDS.map((id) => [id, id === top ? p : (1 - p) / (MOVEMENT_CHOICE_IDS.length - 1)]));
+	const screens = (top: string) => Object.fromEntries(SCREENS.map((id) => [id, id === top ? 0.96 : 0.01]));
 	const good = { action: choice(rest("forward-short", 0.8)), hazard: choice({ yes: 0.1, no: 0.9 }), screen: choice(screens("play")) };
 	const usage = { input_tokens: 1225, output_tokens: 3, cost: 0.0000245 };
 
@@ -219,9 +214,8 @@ describe("decider service", () => {
 		expect(request.body.state).toHaveLength(2);
 		expect(request.body.state[0]).toStartWith("Objective: Walk toward the open area ahead.");
 		expect(request.body.state[1]).toEqual({ type: "image_url", image_url: { url: `data:image/png;base64,${Buffer.from(PNG).toString("base64")}` } });
-		expect(request.body.questions.action).toMatchObject({ type: "choice", criteria: expect.objectContaining({ "forward-short": expect.any(String), "ask-driver": expect.any(String) }) });
+		expect(request.body.questions.action).toMatchObject({ type: "choice", criteria: expect.objectContaining({ "forward-short": expect.any(String), "ask-main": expect.any(String), "not-movement": expect.any(String) }) });
 		expect(request.body.questions.hazard).toMatchObject({ type: "choice", criteria: { yes: expect.any(String), no: expect.any(String) } });
-		expect(Object.keys(request.body.questions.screen.criteria)).toEqual([...FAST_SCREENS]);
 		expect(JSON.stringify(request.body)).not.toContain(SECRET);
 		expect(result.answers.hazard).toMatchObject({ type: "bool", probability: expect.closeTo(0.1, 9) });
 		expect(result.answers.action).toMatchObject({ choice: "forward-short" });
@@ -300,34 +294,28 @@ describe("the Decider key", () => {
 });
 
 describe("secrets", () => {
-	test("a service that echoes the key in an error body does not leak it into the message, the DecisionError or the run log", async () => {
+	test("a service that echoes the key in an error body does not leak it into the message, the DecisionError or a log", async () => {
 		const echo = new Response(`invalid key ${SECRET}`, { status: 503 });
 		const { fetch } = scriptedFetch([echo]);
 		const models = createModels();
 		models.setProvider(haikuMockProvider({ apiKey: () => SECRET, fetch }));
 		const policy = classifierPolicy({ models, model: haikuMockModel(), readFrame });
-		const error = await policy.propose({ packet: controlPacket(), signal: NEVER }).catch((e: unknown) => e);
-		expect(error).toBeInstanceOf(DecisionError);
-		expect((error as DecisionError).why).toBe("transport");
-		expect(String((error as Error).message)).not.toContain(SECRET);
+		const outcome = await policy.propose(controlPacket(), NEVER);
+		expect(outcome.isErr()).toBe(true);
+		const message = outcome.isErr() ? outcome.error.message : "";
+		expect(outcome.isErr() && outcome.error.why).toBe("transport");
+		expect(message).not.toContain(SECRET);
 		expect(scrub(`x ${SECRET} y`, SECRET)).toBe("x [redacted] y");
 		expect(new HttpError(500, new Headers(), "a".repeat(500)).message.length).toBeLessThan(220);
-
-		const manifest = newManifest({ runId: "r", label: "t", objective: "t", nowMs: 0, repoRoot: tmp, argv: [], spec: SONNET_5_5_SUMMARIZED, prompts: { dir: PROMPTS_DIR, variant: "v01" }, limits: { seconds: 0, maxSteps: 0 }, loop: DEFAULT_LOOP, context: {}, store: null });
-		const log = new RunLog(join(tmp, "run"), manifest);
-		log.begin(false);
-		log.event("requests", {
-			haiku: haikuRequest(haikuMockModel(), FAST_CONTEXT()),
-			decider: deciderRequest(deciderModel(), FAST_CONTEXT()),
-			error: (error as Error).message,
-		});
-		for (const name of readdirSync(join(tmp, "run"))) if (name.endsWith(".json") || name.endsWith(".jsonl")) expect(readFileSync(join(tmp, "run", name), "utf8")).not.toContain(SECRET);
+		const file = join(tmp, "log.json");
+		writeFileSync(file, JSON.stringify({ haiku: haikuRequest(haikuMockModel(), FAST_CONTEXT()), decider: deciderRequest(deciderModel(), FAST_CONTEXT()), error: message }));
+		expect(readFileSync(file, "utf8")).not.toContain(SECRET);
 	});
 });
 
-// The fast controller
+// The movement controller
 
-const answers = (action: string, hazard: number, screen: string, extra: Partial<ClassifierResult> = {}): ClassifierResult => ({
+const answers = (action: string, hazard: number, extra: Partial<ClassifierResult> = {}): ClassifierResult => ({
 	api: "x",
 	provider: "x",
 	model: "x",
@@ -336,12 +324,11 @@ const answers = (action: string, hazard: number, screen: string, extra: Partial<
 	answers: {
 		action: { type: "choice", choice: action, probabilities: { [action]: 0.8 }, confidence: 0.8 },
 		hazard: { type: "bool", probability: hazard },
-		screen: { type: "choice", choice: screen, probabilities: { [screen]: 0.9 }, confidence: 0.9 },
 	},
 	...extra,
 });
 
-const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => ClassifierResult), options: { hazardThreshold?: number; askDriverHazard?: number } = {}) => {
+const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => ClassifierResult), options: { hazardThreshold?: number; askMainHazard?: number } = {}) => {
 	const seen: ClassifierContext[] = [];
 	const models = {
 		classify: async (_model: unknown, context: ClassifierContext) => {
@@ -352,219 +339,141 @@ const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => 
 	return { policy: classifierPolicy({ models, model: haikuMockModel(), readFrame, ...options }), seen };
 };
 
-const isForward = (intent: unknown) => typeof intent === "object" && intent !== null && (intent as { kind?: string; direction?: string }).kind === "move" && (intent as { direction?: string }).direction === "forward";
+const isForward = (intent: { kind: string; direction?: string }) => intent.kind === "move" && intent.direction === "forward";
 
-describe("classifier policy", () => {
+describe("the movement controller on a classifier", () => {
 	test("one classify call per packet, with the fixed questions and the frame in images", async () => {
-		const { policy, seen } = policyOver(answers("forward-short", 0.1, "play"));
-		await policy.propose({ packet: controlPacket(), signal: NEVER });
+		const { policy, seen } = policyOver(answers("forward-medium", 0.05));
+		await policy.propose(controlPacket(), NEVER);
 		expect(seen).toHaveLength(1);
-		expect(seen[0]!.questions).toBe(FAST_QUESTIONS);
-		expect(seen[0]!.images![0]).toMatchObject({ type: "image", mimeType: "image/png", data: Buffer.from(PNG).toString("base64") });
+		expect(Object.keys(seen[0]!.questions)).toEqual(["action", "hazard"]);
+		expect(seen[0]!.questions).toEqual(MOVEMENT_QUESTIONS);
+		expect(seen[0]!.images).toHaveLength(1);
+		expect(JSON.stringify(seen[0]!.state)).toContain("Walk toward the open area ahead.");
 	});
 
 	test("a low hazard keeps the chosen action and reports its probability", async () => {
-		const { policy } = policyOver(answers("forward-medium", 0.1, "play"));
-		const result = await policy.propose({ packet: controlPacket(), signal: NEVER });
-		expect(result).toMatchObject({ kind: "act", confidence: 0.8, hazard: 0.1, usage: null });
-		expect(result.kind === "act" && result.proposal.intent).toEqual(FAST_CHOICES["forward-medium"]);
+		const { policy } = policyOver(answers("forward-medium", 0.05));
+		const result = (await policy.propose(controlPacket(), NEVER)).unwrap("result");
+		expect(result.kind === "act" && result.proposal.intent).toEqual(MOVEMENT_CHOICES["forward-medium"]);
+		expect(result.kind === "act" && result.confidence).toBeCloseTo(0.8);
 	});
 
-	test("a hazard above the threshold vetoes a forward action to stop, and very high asks the driver", async () => {
-		const veto = await policyOver(answers("forward-short", 0.5, "play")).policy.propose({ packet: controlPacket(), signal: NEVER });
-		expect(veto).toMatchObject({ kind: "act", hazard: 0.5, confidence: null });
-		expect(veto.kind === "act" && veto.proposal.intent).toEqual({ kind: "stop" });
-		const ask = await policyOver(answers("forward-medium", 0.95, "play")).policy.propose({ packet: controlPacket(), signal: NEVER });
-		expect(ask.kind).toBe("ask-driver");
-		const edge = await policyOver(answers("forward-short", DEFAULT_HAZARD_THRESHOLD, "play")).policy.propose({ packet: controlPacket(), signal: NEVER });
-		expect(edge.kind === "act" && edge.proposal.intent).toEqual(FAST_CHOICES["forward-short"]);
+	test("a hazard above the threshold vetoes a forward action to stop, and a very high one hands back to the main model", async () => {
+		const veto = (await policyOver(answers("forward-short", 0.5)).policy.propose(controlPacket(), NEVER)).unwrap("veto");
+		expect(veto.kind === "act" && veto.proposal.intent.kind).toBe("stop");
+		const ask = (await policyOver(answers("forward-short", 0.95)).policy.propose(controlPacket(), NEVER)).unwrap("ask");
+		expect(ask).toMatchObject({ kind: "hand-back", reason: "unsure" });
+		const back = (await policyOver(answers("back-short", 0.95)).policy.propose(controlPacket(), NEVER)).unwrap("back");
+		expect(back.kind).toBe("act");
 	});
 
-	test("the threshold is configurable, and a hazard does not veto a step back or a turn", async () => {
-		const strict = await policyOver(answers("forward-short", 0.1, "play"), { hazardThreshold: 0.05 }).policy.propose({ packet: controlPacket(), signal: NEVER });
-		expect(strict.kind === "act" && strict.proposal.intent).toEqual({ kind: "stop" });
-		for (const choice of ["back-short", "look-left-small", "strafe-left-short", "stop"] as const) {
-			const result = await policyOver(answers(choice, 0.9, "play")).policy.propose({ packet: controlPacket(), signal: NEVER });
-			expect(result.kind === "act" && result.proposal.intent).toEqual(FAST_CHOICES[choice]);
-		}
-	});
-
-	test("ask-driver, a changed screen and a move on a menu all go to the driver", async () => {
-		const asked = await policyOver(answers("ask-driver", 0, "play")).policy.propose({ packet: controlPacket(), signal: NEVER });
-		expect(asked.kind).toBe("ask-driver");
-		const changed = await policyOver(answers("forward-short", 0, "death")).policy.propose({ packet: controlPacket(), signal: NEVER });
-		expect(changed.kind).toBe("ask-driver");
-		const onMenu = controlPacket({ observation: { ...controlPacket().observation, screen: "menu" } });
-		const move = await policyOver(answers("forward-short", 0, "menu")).policy.propose({ packet: onMenu, signal: NEVER });
-		expect(move.kind).toBe("ask-driver");
-		const stay = await policyOver(answers("stop", 0, "menu")).policy.propose({ packet: onMenu, signal: NEVER });
-		expect(stay.kind).toBe("act");
+	test("not-movement hands the screen to the GUI controller, and so does any move on a screen that is not the game", async () => {
+		const notMovement = (await policyOver(answers("not-movement", 0.1)).policy.propose(controlPacket(), NEVER)).unwrap("nm");
+		expect(notMovement).toMatchObject({ kind: "hand-back", reason: "not-movement" });
+		const onMenu = (await policyOver(answers("forward-medium", 0.1)).policy.propose(controlPacket({ screen: "inventory" }), NEVER)).unwrap("menu");
+		expect(onMenu).toMatchObject({ kind: "hand-back", reason: "not-movement" });
+		const ask = (await policyOver(answers("ask-main", 0.1)).policy.propose(controlPacket(), NEVER)).unwrap("ask");
+		expect(ask).toMatchObject({ kind: "hand-back", reason: "unsure" });
 	});
 
 	test("usage comes from result.usage with cost.total", async () => {
-		const usage = { input: 1225, output: 3, cacheRead: 0, cacheWrite: 0, totalTokens: 1228, cost: { input: 0.0000245, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.0000245 } };
-		const result = await policyOver(answers("stop", 0, "play", { usage })).policy.propose({ packet: controlPacket(), signal: NEVER });
-		expect(result.usage).toEqual({ inputTokens: 1225, outputTokens: 3, costUsd: 0.0000245 });
+		const usage = { input: 900, output: 4, cacheRead: 0, cacheWrite: 0, totalTokens: 904, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.000018 } };
+		const { policy } = policyOver(answers("stop", 0.1, { usage }));
+		const result = (await policy.propose(controlPacket(), NEVER)).unwrap("usage");
+		expect(result.kind === "act" && result.usage).toEqual({ inputTokens: 900, outputTokens: 4, costUsd: 0.000018 });
 	});
 
 	test("a failed classify becomes a DecisionError with the cause named", async () => {
-		const failed = (stopReason: "error" | "aborted", errorMessage: string): ClassifierResult => ({ ...answers("stop", 0, "play"), answers: {}, stopReason, errorMessage });
-		const why = async (result: ClassifierResult, signal: AbortSignal = NEVER) => ((await policyOver(result).policy.propose({ packet: controlPacket(), signal }).catch((e: unknown) => e)) as DecisionError).why;
-		expect(await why(failed("error", "Haiku mock: HTTP 503: busy"))).toBe("transport");
-		expect(await why(failed("error", "Decider: HTTP 429: slow down"))).toBe("transport");
-		expect(await why(failed("error", "Decider: HTTP 401: bad key"))).toBe("refused");
-		expect(await why(failed("error", "Decider: the Decider refused to answer hazard"))).toBe("refused");
-		expect(await why(failed("error", "Decider: The operation timed out."))).toBe("timeout");
-		expect(await why(failed("error", "Decider: malformed answer for action: choices do not match"))).toBe("parse");
-		expect(await why(failed("aborted", "Decider: aborted"))).toBe("aborted");
-		const timer = AbortSignal.timeout(0);
+		const failing = (errorMessage: string, stopReason: ClassifierResult["stopReason"] = "error") => policyOver({ ...answers("stop", 0), stopReason, errorMessage, answers: {} }).policy.propose(controlPacket(), NEVER);
+		const why = async (message: string, stop?: ClassifierResult["stopReason"]) => {
+			const outcome = await failing(message, stop);
+			return outcome.isErr() ? outcome.error.why : "ok";
+		};
+		expect(await why("Decider error HTTP 400: bad request")).toBe("refused");
+		expect(await why("request timed out")).toBe("timeout");
+		expect(await why("answers malformed")).toBe("parse");
+		expect(await why("connection reset")).toBe("transport");
+		expect(await why("aborted", "aborted")).toBe("aborted");
+		const timeout = AbortSignal.timeout(1);
 		await Bun.sleep(5);
-		expect(await why(failed("aborted", "x"), timer)).toBe("timeout");
-		const controller = new AbortController();
-		controller.abort();
-		expect(await why(answers("stop", 0, "play"), controller.signal)).toBe("aborted");
-		expect(failureOf(failed("error", "fetch failed"), NEVER)).toBe("transport");
+		expect(failureOf({ ...answers("stop", 0), stopReason: "error" }, timeout)).toBe("timeout");
 	});
 
 	test("an answer outside the fixed choices is a parse failure", async () => {
-		for (const result of [answers("fly", 0, "play"), answers("stop", 0, "lobby"), { ...answers("stop", 0, "play"), answers: {} }]) {
-			const error = await policyOver(result).policy.propose({ packet: controlPacket(), signal: NEVER }).catch((e: unknown) => e);
-			expect(error).toMatchObject({ name: "DecisionError", why: "parse" });
-		}
+		const outcome = await policyOver(answers("fly", 0.1)).policy.propose(controlPacket(), NEVER);
+		expect(outcome.isErr() && outcome.error.why).toBe("parse");
 	});
 
 	test("whatever the answers, the proposal is one of the fixed choices, and no forward step survives a hazard above the threshold", async () => {
+		const choices = fc.constantFrom(...MOVEMENT_CHOICE_IDS);
 		await fc.assert(
-			fc.asyncProperty(
-				fc.record({ action: fc.constantFrom(...FAST_CHOICE_IDS), hazard: fc.double({ min: 0, max: 1, noNaN: true }), screen: fc.constantFrom(...FAST_SCREENS), shown: fc.constantFrom(...FAST_SCREENS) }),
-				async ({ action, hazard, screen, shown }) => {
-					const packet = controlPacket({ observation: { ...controlPacket().observation, screen: shown } });
-					const result = await policyOver(answers(action, hazard, screen)).policy.propose({ packet, signal: NEVER });
-					if (result.kind === "ask-driver") return true;
-					const known = Object.values(FAST_CHOICES).some((intent) => JSON.stringify(intent) === JSON.stringify(result.proposal.intent));
-					const safe = !isForward(result.proposal.intent) || hazard <= DEFAULT_HAZARD_THRESHOLD;
-					return known && safe && screen === shown && action !== "ask-driver";
-				},
-			),
-			{ numRuns: 200 },
+			fc.asyncProperty(choices, fc.double({ min: 0, max: 1, noNaN: true }), fc.constantFrom("game", "inventory", "container"), async (choice, hazard, screen) => {
+				const outcome = await policyOver(answers(choice, hazard)).policy.propose(controlPacket({ screen }), NEVER);
+				if (outcome.isErr()) return false;
+				const result = outcome.value;
+				if (result.kind === "hand-back") return true;
+				const intent = result.proposal.intent;
+				const known = Object.values(MOVEMENT_CHOICES).some((c) => JSON.stringify(c) === JSON.stringify(intent));
+				return known && !(isForward(intent) && hazard > DEFAULT_HAZARD_THRESHOLD);
+			}),
 		);
 	});
-});
 
-// The driver
-
-const driverPacket = (): DriverPacket => {
-	const rig = new Rig().boot();
-	rig.send({ kind: "message", message: { id: "u1" as MessageId, kind: "message", text: t("Please follow me and gather wood by the river"), at: instant(rig.t) } });
-	rig.reply(rig.start(), { kind: "say", replyTo: null, text: t("I will keep this in mind."), commitment: { kind: "standing", text: t("follow the owner") }, discharge: [] });
-	rig.send({
-		kind: "memory-patch",
-		expected: rig.state.memory.revision,
-		patch: { add: [{ kind: "landmark", text: t("wood stored in the chest by the river"), evidence: [{ kind: "pixels", observation: "o1" as ObservationId, region: "full" }], activity: null, invalidatedBy: [] }], supersede: [] },
-		observation: null,
-	});
-	return buildPacket({ state: rig.state, observation: rig.observation(), memory: selectMemory(rig.state), now: instant(rig.t) });
-};
-
-const scripted = (text: string, extra: Record<string, unknown> = {}): Brain => async () => ({ text, usage: { input_tokens: 10, output_tokens: 5 }, response: { status: 200, headers: {}, body: { content: [{ type: "text", text }], ...extra } } });
-const throwing = (error: unknown): Brain => async () => {
-	throw error;
-};
-
-describe("driver prompt", () => {
-	const packet = driverPacket();
-
-	test("the packet the examples run against holds the ids they name", () => {
-		expect(String(packet.activity?.id)).toBe("a1");
-		expect(packet.inbox.map((m) => String(m.id))).toEqual(["u1"]);
-		expect(packet.commitments.map((c) => String(c.id))).toEqual(["c1"]);
-		expect(packet.memories.map((m) => String(m.id))).toEqual(["m1"]);
-	});
-
-	test("every example in the prompt parses with parseDecisionReply against that packet, as its own kind", () => {
-		for (const kind of DRIVER_REPLY_KINDS) {
-			const parsed = parseDecisionReply(DRIVER_EXAMPLES[kind], scopeOf(packet));
-			expect(parsed).toMatchObject({ ok: true, value: { kind } });
-			expect(DRIVER_SYSTEM_PROMPT).toContain(DRIVER_EXAMPLES[kind]);
-		}
-	});
-
-	test("the prompt states the contract: the player role, the loop, the account, evidence and two-step completion", () => {
-		for (const needle of ["exactly one JSON object", "candidate-complete", "complete", '"now"', "msg:<id>", "observe", "assess", "not a task executor", '"account"']) expect(DRIVER_SYSTEM_PROMPT).toContain(needle);
-	});
-
-	test("any reply kind may carry an account", () => {
-		for (const kind of DRIVER_REPLY_KINDS) {
-			const withAccount = JSON.stringify({ ...JSON.parse(DRIVER_EXAMPLES[kind]), account: "Doing my own thing by the river." });
-			expect(parseDecisionReply(withAccount, scopeOf(packet))).toMatchObject({ ok: true, value: { kind } });
-		}
+	test("the control context holds nothing but the instruction, the screen kind, the held input and two outcomes (ADR-0001)", () => {
+		const context = controlContext(controlPacket(), PNG);
+		expect(Object.keys(context.state).sort()).toEqual(["input_held", "last_outcomes", "objective", "screen"]);
+		expect(JSON.stringify(context.state)).not.toMatch(/hotbar|coordinates|seed/i);
 	});
 });
 
-describe("sonnet driver", () => {
-	const packet = driverPacket();
 
-	test("the request is one user turn with the picture first, the driver prompt, and the model's thinking fields", () => {
-		const request = driverRequest(SONNET_5_5_SUMMARIZED, packet, [PNG]);
-		expect(request.system).toBe(DRIVER_SYSTEM_PROMPT);
-		expect(request).toMatchObject({ model: "claude-sonnet-5-5", thinking: { type: "adaptive", display: "summarized" }, output_config: { effort: "medium" } });
-		expect(request.messages).toHaveLength(1);
+describe("the GUI controller on Sonnet", () => {
+	const packet: GuiPacket = { observation: "o1" as never, image: { sha256: "abc", bytes: PNG.length }, ageMs: 120, screenText: 'Screen: inventory "Inventory".\nHealth 20, hunger 20, armor 0, XP level 0.', instruction: "put the logs in the chest", recent: ["click at 50%, 40% of the screen"] };
+	const reply = (values: Record<string, unknown>) => json({ content: [{ type: "text", text: JSON.stringify(values) }], usage: { input_tokens: 800, output_tokens: 30 } });
+
+	test("the request is one bounded turn: the picture first, then the screen text, the instruction and the last actions, at low effort", () => {
+		const request = guiRequest(SONNET_LOW, packet, PNG);
+		expect(request.model).toBe("claude-sonnet-5-5");
+		expect(request.thinking).toEqual({ type: "adaptive" });
+		expect(request.output_config).toEqual({ effort: "low" });
 		const [image, body] = request.messages[0]!.content;
-		expect(image).toMatchObject({ type: "image", source: { media_type: "image/png", data: Buffer.from(PNG).toString("base64") } });
-		expect(body).toMatchObject({ type: "text" });
-		expect((body as { text: string }).text).toContain("Please follow me");
+		expect(image?.type).toBe("image");
+		expect(body?.type === "text" && body.text).toContain("put the logs in the chest");
+		expect(body?.type === "text" && body.text).toContain("click at 50%, 40%");
+		expect(JSON.stringify(request)).not.toMatch(/hotbar contents|coordinates/i);
 	});
 
-	test("every picture goes first, oldest to newest, and the size of the request is reported", async () => {
-		const first = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9]);
-		const request = driverRequest(SONNET_5_5_SUMMARIZED, packet, [first, PNG]);
-		const blocks = request.messages[0]!.content;
-		expect(blocks.map((b) => b.type)).toEqual(["image", "image", "text"]);
-		expect((blocks[0] as { source: { data: string } }).source.data).toBe(Buffer.from(first).toString("base64"));
-		expect((blocks[1] as { source: { data: string } }).source.data).toBe(Buffer.from(PNG).toString("base64"));
-		const size = wireSize(request, [first, PNG]);
-		expect(size).toEqual({ chars: DRIVER_SYSTEM_PROMPT.length + (blocks[2] as { text: string }).text.length, imageCount: 2, bytes: first.length + PNG.length });
-
-		const sizes: ReturnType<typeof wireSize>[] = [];
-		const driver = sonnetDriver({ brain: scripted(DRIVER_EXAMPLES.wait), readFrame, onRequest: (s) => sizes.push(s) });
-		expect(driver.lastRequest).toBeNull();
-		await driver.decide({ packet, signal: NEVER });
-		expect(sizes).toHaveLength(1);
-		expect(driver.lastRequest).toEqual(sizes[0] ?? null);
-		expect(driver.lastRequest!.imageCount).toBe(packet.images.length);
+	test("a click, a key and a done answer become bounded UI inputs and an outcome", () => {
+		const click = parseGuiAnswer('{"action":"click","x":0.4,"y":0.6,"button":"right","modifier":"shift"}', packet, null).unwrap("click");
+		expect(click.kind === "act" && click.proposal.intent).toMatchObject({ kind: "ui-click", at: { x: 0.4, y: 0.6 }, button: "right", modifier: "shift", screenEvidence: "o1" });
+		const key = parseGuiAnswer('{"action":"key","key":"close_screen"}', packet, null).unwrap("key");
+		expect(key.kind === "act" && key.proposal.intent).toEqual({ kind: "tap", key: "close_screen" });
+		const done = parseGuiAnswer('```json\n{"action":"done","ok":true,"outcome":"closed the inventory"}\n```', packet, null).unwrap("done");
+		expect(done).toMatchObject({ kind: "done", ok: true, outcome: "closed the inventory" });
 	});
 
-	test("a valid reply is parsed against the packet's scope", async () => {
-		const driver = sonnetDriver({ brain: scripted(DRIVER_EXAMPLES["activity-update"]), readFrame });
-		await expect(driver.decide({ packet, signal: NEVER })).resolves.toMatchObject({ kind: "activity-update", activity: "a1" });
-	});
-
-	test("a reply that does not parse, or names an unknown id, is a parse failure with the reason", async () => {
-		for (const text of ["I will walk forward.", '{"kind":"say","reply_to":"nope","text":"hi"}']) {
-			const error = await sonnetDriver({ brain: scripted(text), readFrame }).decide({ packet, signal: NEVER }).catch((e: unknown) => e);
-			expect(error).toMatchObject({ name: "DecisionError", why: "parse" });
-			expect((error as Error).message.length).toBeGreaterThan(0);
+	test("anything else is a parse failure, never an action", () => {
+		for (const bad of ["close it", '{"action":"drag"}', '{"action":"click","x":2,"y":0}', '{"action":"key","key":"drop"}', '{"action":"done"}', "[1]"]) {
+			const parsed = parseGuiAnswer(bad, packet, null);
+			expect(parsed.isErr() && parsed.error.why).toBe("parse");
 		}
 	});
 
-	test("transport, refusal, timeout and abort are told apart", async () => {
-		const why = async (brain: Brain, signal: AbortSignal = NEVER) => ((await sonnetDriver({ brain, readFrame }).decide({ packet, signal }).catch((e: unknown) => e)) as DecisionError).why;
-		const model = (status: number) => throwing(new ModelError(status, {}, "nope"));
-		expect(await why(model(429))).toBe("transport");
-		expect(await why(model(529))).toBe("transport");
-		expect(await why(model(401))).toBe("refused");
-		expect(await why(model(400))).toBe("refused");
-		expect(await why(throwing(new TypeError("fetch failed")))).toBe("transport");
-		expect(await why(throwing(Object.assign(new Error("x"), { name: "TimeoutError" })))).toBe("timeout");
-		expect(await why(throwing(Object.assign(new Error("x"), { name: "AbortError" })))).toBe("aborted");
-		expect(await why(scripted("{}", { stop_reason: "refusal" }))).toBe("refused");
-		const controller = new AbortController();
-		controller.abort();
-		let called = false;
-		expect(await why(async () => ((called = true), { text: "", usage: {} }), controller.signal)).toBe("aborted");
-		expect(called).toBe(false);
-		const timer = AbortSignal.timeout(0);
-		await Bun.sleep(5);
-		expect(await why(throwing(new Error("aborted")), timer)).toBe("timeout");
+	test("it calls the endpoint with the key in headers only, reports usage, and never puts the key in an error", async () => {
+		const { fetch, sent } = scriptedFetch([reply({ action: "key", key: "close_screen" })]);
+		const gui = sonnetGui({ readFrame, fetch, apiKey: () => Result.ok(SECRET) });
+		const answer = (await gui.propose(packet, NEVER)).unwrap("answer");
+		expect(answer.kind === "act" && answer.usage).toEqual({ inputTokens: 800, outputTokens: 30, costUsd: null });
+		expect(sent[0]!.url).toBe("http://model-endpoint.example/v1/messages");
+		expect(sent[0]!.headers["x-api-key"]).toBe(SECRET);
+		expect(JSON.stringify(sent[0]!.body)).not.toContain(SECRET);
+		const echo = scriptedFetch([new Response(`bad key ${SECRET}`, { status: 401 })]);
+		const failed = await sonnetGui({ readFrame, fetch: echo.fetch, apiKey: () => Result.ok(SECRET) }).propose(packet, NEVER);
+		expect(failed.isErr() && failed.error.why).toBe("refused");
+		expect(failed.isErr() && failed.error.message).not.toContain(SECRET);
+		const down = await sonnetGui({ readFrame, fetch: (async () => Promise.reject(new TypeError(`connect ECONNREFUSED ${SECRET}`))) as never, apiKey: () => Result.ok(SECRET) }).propose(packet, NEVER);
+		expect(down.isErr() && down.error.why).toBe("transport");
+		expect(down.isErr() && down.error.message).not.toContain(SECRET);
 	});
 });

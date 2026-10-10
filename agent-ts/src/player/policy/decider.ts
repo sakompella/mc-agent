@@ -14,19 +14,28 @@ import {
 	type Provider,
 	createProvider,
 } from "@earendil-works/pi-ai";
-import { REPO_ROOT } from "../../bridge.ts";
+import { REPO_ROOT } from "../paths.ts";
 import { abortableSleep, choiceIds, dataUrl, guarded, HttpError, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "./wire.ts";
 
 export const DECIDER_API = "openrouter-decider-alpha";
+
 export const DECIDER_PROVIDER = "openrouter-decider";
+
 export const DECIDER_MODEL_ID = "perplexity/pplx-decider-v1.1-27b";
+
 export const DECIDER_BASE_URL = "https://openrouter.ai/api/alpha";
+
 const USER_AGENT = "clef-minecraft-eval/1.0";
+
 const KEY_NAME = "OPENROUTER_API_KEY";
+
 const RETRY_STATUSES = [429, 502, 503, 504];
+
 /** A wait longer than this is not worth it for a controller that decides twice a second. */
 const MAX_RETRY_WAIT_MS = 5_000;
+
 const DEFAULT_RETRY_WAIT_MS = 1_000;
+
 const SUM_TOLERANCE = 0.002;
 
 export type DeciderOptions = {
@@ -41,23 +50,30 @@ export type DeciderOptions = {
 /** The value of `name` in a dotenv file, or undefined. The file is read and never printed. */
 export function envFileValue(file: string, name: string): string | undefined {
 	let text: string;
+
 	try {
 		text = readFileSync(file, "utf8");
 	} catch {
 		return undefined;
 	}
+
 	for (const line of text.split("\n")) {
 		const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/u.exec(line);
+
 		if (match?.[1] !== name) continue;
 		const value = match[2]!.replace(/^(["'])(.*)\1$/u, "$2");
+
 		return value === "" ? undefined : value;
 	}
+
 	return undefined;
 }
 
 export function deciderApiKey(env: Record<string, string | undefined> = process.env, envFile: string = join(REPO_ROOT, ".env")): string {
 	const key = env[KEY_NAME] || envFileValue(envFile, KEY_NAME);
+
 	if (!key) throw new Error(`${KEY_NAME} is not set in the environment or in the repo .env`);
+
 	return key;
 }
 
@@ -96,6 +112,7 @@ export function deciderRequest(model: ClassifierModel<ClassifierApi>, context: C
 			Object.entries(context.questions).map(([id, question]) => {
 				if (question.type === "score") throw new Error("the Decider adapter answers choice and bool questions only");
 				const criteria = question.type === "bool" ? { yes: question.criteria.true, no: question.criteria.false } : question.criteria;
+
 				return [id, { type: "choice" as const, instructions: question.instructions, criteria }];
 			}),
 		),
@@ -107,8 +124,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 /** Probabilities as `normalize_answers` reads them: the ids must match, each is in 0..1, the sum is 1 within 0.002, then they are renormalised. */
 export function normalizeAnswer(id: string, ids: readonly string[], answer: unknown): Record<string, number> {
 	if (!isRecord(answer)) throw new Error(`malformed answer for ${id}`);
+
 	if (answer.type === "refusal") throw new Error(`the Decider refused to answer ${id}`);
 	let probs: Record<string, number>;
+
 	if (answer.type === "noul") {
 		const p = Number(answer.noul);
 		probs = { yes: p, no: 1 - p };
@@ -116,22 +135,30 @@ export function normalizeAnswer(id: string, ids: readonly string[], answer: unkn
 		if (!isRecord(answer.probabilities)) throw new Error(`malformed answer for ${id}: no probabilities`);
 		probs = Object.fromEntries(Object.entries(answer.probabilities).map(([key, value]) => [key, Number(value)]));
 	}
+
 	const keys = Object.keys(probs);
+
 	if (keys.length !== ids.length || !ids.every((choice) => choice in probs)) throw new Error(`malformed answer for ${id}: choices do not match`);
+
 	if (Object.values(probs).some((p) => !Number.isFinite(p) || p < 0 || p > 1)) throw new Error(`malformed answer for ${id}: invalid probability`);
 	const total = Object.values(probs).reduce((sum, p) => sum + p, 0);
+
 	if (Math.abs(total - 1) > SUM_TOLERANCE) throw new Error(`malformed answer for ${id}: probabilities do not sum to one`);
+
 	return Object.fromEntries(Object.entries(probs).map(([key, p]) => [key, p / total]));
 }
 
 function parseAnswers(context: ClassifierContext, answers: unknown): Record<string, ClassifierAnswer> {
 	if (!isRecord(answers)) throw new Error("malformed response: no answers");
+
 	return Object.fromEntries(
 		Object.entries(context.questions).map(([id, question]): [string, ClassifierAnswer] => {
 			const ids = choiceIds(question);
 			const probs = normalizeAnswer(id, ids, answers[id]);
+
 			if (question.type === "bool") return [id, { type: "bool", probability: probs.yes! }];
 			const choice = topOf(ids, probs);
+
 			return [id, { type: "choice", choice, probabilities: probs, confidence: probs[choice]! }];
 		}),
 	);
@@ -140,9 +167,11 @@ function parseAnswers(context: ClassifierContext, answers: unknown): Record<stri
 /** Seconds, or an HTTP date, as a wait in ms. */
 const retryWaitMs = (headers: Headers): number => {
 	const raw = headers.get("retry-after");
+
 	if (raw === null) return DEFAULT_RETRY_WAIT_MS;
 	const seconds = Number(raw);
 	const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(raw) - Date.now();
+
 	return Number.isFinite(ms) ? Math.max(0, ms) : DEFAULT_RETRY_WAIT_MS;
 };
 
@@ -158,13 +187,16 @@ export function deciderProvider(options: DeciderOptions = {}): Provider {
 				body: JSON.stringify(body),
 				signal,
 			});
+
 			if (response.ok) return response.json();
 			const text = await response.text();
 			const wait = retryWaitMs(response.headers);
+
 			if (attempt === 0 && RETRY_STATUSES.includes(response.status) && !text.includes("quota_exceeded") && wait <= MAX_RETRY_WAIT_MS) {
 				await sleep(wait, signal);
 				continue;
 			}
+
 			throw new HttpError(response.status, response.headers, text);
 		}
 	};
@@ -174,7 +206,9 @@ export function deciderProvider(options: DeciderOptions = {}): Provider {
 			if (callOptions?.apiKey === undefined) throw new Error(`no API key for provider ${model.provider}`);
 			const url = `${model.baseUrl.replace(/\/+$/u, "")}/decisions`;
 			const reply = await post(url, callOptions.apiKey, deciderRequest(model, context), requestSignal(callOptions));
+
 			if (!isRecord(reply)) throw new Error("malformed response");
+
 			if (reply.success === false) throw new Error("the service reported a failure");
 			const body = isRecord(reply.result) ? reply.result : reply;
 			const usage = isRecord(body.usage) ? body.usage : {};

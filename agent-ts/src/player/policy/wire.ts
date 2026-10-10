@@ -6,14 +6,17 @@ export type Sleep = (ms: number, signal?: AbortSignal) => Promise<void>;
 export const abortableSleep: Sleep = (ms, signal) =>
 	new Promise((resolve, reject) => {
 		if (signal?.aborted) return reject(signal.reason);
+
 		const onAbort = () => {
 			clearTimeout(timer);
 			reject(signal?.reason);
 		};
+
 		const timer = setTimeout(() => {
 			signal?.removeEventListener("abort", onAbort);
 			resolve();
 		}, Math.max(0, ms));
+
 		signal?.addEventListener("abort", onAbort, { once: true });
 	});
 
@@ -37,12 +40,14 @@ export const dataUrl = (image: ImageContent): string => `data:${image.mimeType};
 /** The caller's signal joined with the call's own time limit. */
 export const requestSignal = (options: ClassifierOptions | undefined): AbortSignal | undefined => {
 	const timeout = options?.timeoutMs === undefined ? undefined : AbortSignal.timeout(options.timeoutMs);
+
 	return options?.signal !== undefined && timeout !== undefined ? AbortSignal.any([options.signal, timeout]) : (options?.signal ?? timeout);
 };
 
 /** Token counts priced at the model's catalog rates. A service that reports its own cost gives it as `costUsd`. */
 export function usageOf(model: ClassifierModel<ClassifierApi>, input: number, output: number, costUsd?: number): Usage {
 	const priced = { input: (input * model.cost.input) / 1e6, output: (output * model.cost.output) / 1e6 };
+
 	return { input, output, cacheRead: 0, cacheWrite: 0, totalTokens: input + output, cost: { ...priced, cacheRead: 0, cacheWrite: 0, total: costUsd ?? priced.input + priced.output } };
 }
 
@@ -59,6 +64,7 @@ export async function guarded(
 	run: (result: ClassifierResult) => Promise<void>,
 ): Promise<ClassifierResult> {
 	const result: ClassifierResult = { api: model.api, provider: model.provider, model: model.id, answers: {}, stopReason: "stop", timestamp: Date.now() };
+
 	try {
 		await run(result);
 	} catch (error) {
@@ -67,6 +73,7 @@ export async function guarded(
 		result.stopReason = options?.signal?.aborted ? "aborted" : "error";
 		result.errorMessage = `${label}: ${scrub(message, options?.apiKey)}`;
 	}
+
 	return result;
 }
 

@@ -1,24 +1,27 @@
-import type { ActionProposal, DecisionFailure, DecisionReply, ImageRef, MotorIntent } from "../domain.ts";
-import type { BoundedText } from "../ids.ts";
+import { type Result, TaggedError } from "better-result";
+import type { ActionProposal, DecisionFailure, ImageRef, MotorIntent } from "../domain.ts";
+import type { BoundedText, ObservationId } from "../ids.ts";
 import { text } from "../ids.ts";
-import type { ControlPacket, DriverPacket } from "../packet.ts";
 
-/** Reads the bytes of a frame the hub kept. The packet carries only the content id. */
+/** Reads the bytes of a frame the hub kept. The packets carry only the content id. */
 export type ReadFrame = (image: ImageRef) => Uint8Array;
 
 /** What a call cost, as the service reported it. */
 export type CallUsage = { inputTokens: number; outputTokens: number; costUsd: number | null };
 
 /** A model call that failed. `why` is what the session records. */
-export class DecisionError extends Error {
-	override readonly name = "DecisionError";
-	constructor(
-		readonly why: DecisionFailure,
-		message: string,
-	) {
-		super(message);
-	}
-}
+export class DecisionError extends TaggedError("DecisionError")<{ why: DecisionFailure; message: string }> {}
+
+/** What the movement controller sees: one frame, the instruction, what is held, the last two outcomes and the screen as text. No archive. */
+export type ControlPacket = {
+	image: ImageRef;
+	ageMs: number;
+	instruction: string;
+	input: { running: string | null; remainingMs: number | null };
+	outcomes: readonly string[];
+	/** The screen kind the mod reports, so the controller can tell when it is not the game world. */
+	screen: string;
+};
 
 export type PolicyResult =
 	| {
@@ -30,23 +33,38 @@ export type PolicyResult =
 			hazard: number | null;
 			usage: CallUsage | null;
 	  }
-	| { kind: "ask-driver"; why: BoundedText; usage: CallUsage | null };
+	| { kind: "hand-back"; reason: "not-movement" | "unsure"; why: BoundedText; usage: CallUsage | null };
 
 /**
- * The fast visual controller. It sees one frame, a short intent and the last two outcomes, and picks one bounded action.
- * Every implementation answers the same fixed questions, so a scene never changes the question set.
+ * The movement controller. It picks one bounded movement from a frame and a short instruction. Every backend answers the same fixed
+ * questions, so a scene never changes the question set. Its choices include `not-movement`, which hands the screen to the GUI controller.
  */
 export interface ControlPolicy {
-	propose(args: { packet: ControlPacket; signal: AbortSignal }): Promise<PolicyResult>;
+	propose(packet: ControlPacket, signal: AbortSignal): Promise<Result<PolicyResult, DecisionError>>;
 }
 
-/** The Sonnet driver. It returns a parsed reply, or throws a DecisionError. */
-export interface Driver {
-	decide(args: { packet: DriverPacket; signal: AbortSignal }): Promise<DecisionReply>;
+/** What the GUI controller sees: the current frame, the screen as text, the instruction from the main model and its own last actions. */
+export type GuiPacket = {
+	observation: ObservationId;
+	image: ImageRef;
+	ageMs: number;
+	screenText: string;
+	instruction: string | null;
+	recent: readonly string[];
+};
+
+export type GuiAnswer =
+	| { kind: "act"; proposal: ActionProposal; usage: CallUsage | null }
+	/** The GUI controller is finished, or stuck. `outcome` is rich text for the main conversation. */
+	| { kind: "done"; ok: boolean; outcome: BoundedText; usage: CallUsage | null };
+
+/** The GUI controller. It works menus from the frame with bounded clicks and keys. Screen-state text is a hint, not an API. */
+export interface GuiPolicy {
+	propose(packet: GuiPacket, signal: AbortSignal): Promise<Result<GuiAnswer, DecisionError>>;
 }
 
-/** The fast controller's answer space. Each choice is one bounded input, or a request for the driver. */
-export const FAST_CHOICES = {
+/** The movement controller's answer space. Each choice is one bounded input, or a hand-back. */
+export const MOVEMENT_CHOICES = {
 	"forward-short": { kind: "move", direction: "forward", gait: "walk", jump: false, duration: 250 },
 	"forward-medium": { kind: "move", direction: "forward", gait: "walk", jump: false, duration: 500 },
 	"back-short": { kind: "move", direction: "back", gait: "walk", jump: false, duration: 250 },
@@ -56,11 +74,13 @@ export const FAST_CHOICES = {
 	"look-right-small": { kind: "look", yaw: 15 as never, pitch: 0 as never, overMs: 0 },
 	stop: { kind: "stop" },
 } as const satisfies Record<string, MotorIntent>;
-export type FastChoice = keyof typeof FAST_CHOICES | "ask-driver";
-export const FAST_CHOICE_IDS = [...(Object.keys(FAST_CHOICES) as (keyof typeof FAST_CHOICES)[]), "ask-driver"] as const satisfies readonly FastChoice[];
 
-/** What each choice means, in the words every controller is asked with. Fixed across scenes. */
-export const FAST_CHOICE_CRITERIA: Record<FastChoice, string> = {
+export type MovementChoice = keyof typeof MOVEMENT_CHOICES | "not-movement" | "ask-main";
+
+export const MOVEMENT_CHOICE_IDS = [...(Object.keys(MOVEMENT_CHOICES) as (keyof typeof MOVEMENT_CHOICES)[]), "not-movement", "ask-main"] as const satisfies readonly MovementChoice[];
+
+/** What each choice means, in the words every backend is asked with. Fixed across scenes. */
+export const MOVEMENT_CHOICE_CRITERIA: Record<MovementChoice, string> = {
 	"forward-short": "Walk straight ahead for a short step",
 	"forward-medium": "Walk straight ahead for a longer step; the way is clearly open",
 	"back-short": "Step back away from what is ahead",
@@ -69,11 +89,9 @@ export const FAST_CHOICE_CRITERIA: Record<FastChoice, string> = {
 	"look-left-small": "Turn the camera a little to the left",
 	"look-right-small": "Turn the camera a little to the right",
 	stop: "Stay in place",
-	"ask-driver": "The picture is unclear, or the intent no longer fits it. Ask the planner",
+	"not-movement": "This is not a movement situation: a menu, an item or a block needs handling, not walking",
+	"ask-main": "The picture is unclear, or the instruction no longer fits it. Ask the main model",
 };
 
-/** The fixed side questions, asked with every call. */
-export const FAST_SCREENS = ["play", "menu", "death", "disconnect", "unknown"] as const;
-
 /** A choice turned into a proposal. The reason is the choice itself. */
-export const proposalOf = (choice: keyof typeof FAST_CHOICES): ActionProposal => ({ intent: FAST_CHOICES[choice], stopWhen: [], reason: text(choice, 60) });
+export const proposalOf = (choice: keyof typeof MOVEMENT_CHOICES): ActionProposal => ({ intent: MOVEMENT_CHOICES[choice], stopWhen: [], reason: text(choice, 60) });
