@@ -2,7 +2,7 @@
 
     python -m liveeval gold|lava|search|<family>:<seed> [--seconds N] [--agent-cmd CMD --label NAME]
     python -m liveeval restore
-    python -m liveeval compare|report|sheet ...      (see compare.py, report.py and sheet.py)
+    python -m liveeval compare|report|sheet|spatial ...   (see compare.py, report.py, sheet.py and spatial.py)
 
 A scene is `liveeval.scene.Scene`. `gold`, `lava` and `search` are seed 0 of those families. The agent is any command that
 takes "<objective> --seconds N --log FILE", writes one JSON line per decision to the log (the keys `log_stats` reads)
@@ -382,7 +382,7 @@ def agent_label(agent_cmd: list[str], label: str | None) -> str:
 
 
 def main() -> None:
-    if len(sys.argv) > 1 and sys.argv[1] in ("compare", "report", "sheet"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("compare", "report", "sheet", "spatial"):
         importlib.import_module(f"liveeval.{sys.argv[1]}").main(sys.argv[2:])
         return
     parser = argparse.ArgumentParser()

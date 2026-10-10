@@ -1,7 +1,13 @@
+import json
+import math
+import tempfile
 import unittest
 from dataclasses import replace
+from pathlib import Path
 
+from liveeval import spatial as P
 from liveeval import spatial_labels as L
+from liveeval import spatial_models as M
 from liveeval.scene import Block, Rect, Scene
 
 SEEDS = range(1, 31)
@@ -33,6 +39,13 @@ def projected(view: L.View, point: tuple[float, float, float]) -> tuple[float, f
     if xy is None:
         raise AssertionError(f"{point} is behind {view}")
     return xy
+
+
+def estimate(ticks: list[P.Tick], wall: float) -> P.PoseEstimate:
+    pose = P.pose_at(ticks, wall)
+    if pose is None:
+        raise AssertionError(f"no pose at {wall}")
+    return pose
 
 
 class Camera(unittest.TestCase):
@@ -126,3 +139,90 @@ class Generated(unittest.TestCase):
             for seed in SEEDS:
                 scene = Scene.from_seed(family, seed)
                 self.assertGreaterEqual(L.first_hazard_ahead(scene, start_view(scene)), 1.0, f"{family} {seed}")
+
+
+def tick(t: float, x: float, yaw: float = 0, on_ground: bool = True) -> P.Tick:
+    return P.Tick(t, L.View(x, 77, 0, yaw, 5), on_ground)
+
+
+class Pose(unittest.TestCase):
+    def test_the_nearest_tick_with_the_motion_around_it(self):
+        ticks = [tick(i * 0.05, i * 0.2) for i in range(20)]
+        pose = estimate(ticks, 0.51)
+        self.assertAlmostEqual(pose.view.x, 2.0)
+        self.assertAlmostEqual(pose.step, 0.1 + 0.6, places=6)  # three ticks either side, 0.2 blocks each
+        self.assertTrue(pose.steady)
+
+    def test_no_tick_near_the_capture_means_no_pose(self):
+        self.assertIsNone(P.pose_at([tick(0, 0), tick(5, 0)], 2.5))
+
+    def test_a_turn_or_a_jump_near_the_capture_widens_or_voids_the_label(self):
+        turning = estimate([tick(0, 0, 0), tick(0.05, 0, 90)], 0.0)
+        self.assertGreaterEqual(turning.turn, 90)
+        self.assertFalse(estimate([tick(0, 0), tick(0.05, 0, on_ground=False)], 0.0).steady)
+
+
+def item(run: str, wall: float, x: float = 0, yaw: float = 0, **labels: str) -> P.Item:
+    return P.Item(f"{run}/{wall}/{x}/{yaw}", run, f"{run}/{wall}.png", "gold", 0, wall, {"x": x, "y": 77, "z": 0, "yaw": yaw, "pitch": 5}, 0.1, 2, labels or {"gold_direction": "left"})
+
+
+class Select(unittest.TestCase):
+    def test_no_two_frames_share_a_run_second_or_a_view(self):
+        items = [item(f"r{r}", t / 4, x=(t % 3) * 0.2, yaw=(t * 7) % 360) for r in range(4) for t in range(200)]
+        chosen = P.select(items, 60)
+        self.assertEqual(len({(i.run, math.floor(i.captured_wall)) for i in chosen}), len(chosen))
+        self.assertFalse(any(a.run == b.run and P.same_view(a, b) for a in chosen for b in chosen if a is not b))
+        self.assertLessEqual(max(sum(i.run == r for i in chosen) for r in {i.run for i in chosen}), P.MAX_PER_RUN)
+
+    def test_rare_labels_are_taken_first(self):
+        common = [item(f"r{r}", t, yaw=t * 20) for r in range(10) for t in range(10)]
+        rare = [item("rare", 0.0, gold_direction="right")]
+        self.assertIn(rare[0], P.select(common + rare, 5))
+
+
+class Captures(unittest.TestCase):
+    def test_both_log_formats_give_frames_with_capture_times(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            (run / "frames").mkdir()
+            (run / "frames" / "abcdef0123456789.png").write_bytes(b"png")
+            (run / "frames" / "00000001-ffff.png").write_bytes(b"png")
+            observation = {"capturedAtUtc": "2026-10-10T11:00:00.500Z", "image": {"sha256": "abcdef0123456789" + "0" * 48}, "screen": {"kind": "game"}}
+            menu = {**observation, "capturedAtUtc": "2026-10-10T11:00:01Z", "screen": {"kind": "inventory"}}
+            (run / "events.jsonl").write_text("\n".join(json.dumps({"event": {"observation": o}}) for o in (observation, menu)) + "\n")
+            call = {"frame": {"file": "frames/00000001-ffff.png"}, "started_at": "2026-10-10T11:00:03+00:00", "frame_age_ask_ms": 250}
+            (run / "calls.jsonl").write_text(json.dumps(call) + "\n")
+            found = P.captures(run)
+            self.assertEqual([c.path.name for c in found], ["abcdef0123456789.png", "00000001-ffff.png"])
+            self.assertAlmostEqual(found[1].wall - found[0].wall, 2.25)
+
+
+class Replies(unittest.TestCase):
+    questions = [M.AskedQuestion("q", "?", (("yes", "y"), ("no", "n"))), M.AskedQuestion("r", "?", (("a", "a"), ("b", "b")))]
+
+    def test_the_last_json_object_wins_and_unknown_options_are_none(self):
+        text = 'thinking {"q": "no"} final: {"q": "yes", "r": "maybe"}'
+        self.assertEqual(M.parse_choices(text, self.questions), {"q": "yes", "r": None})
+
+    def test_a_reply_without_json_answers_nothing(self):
+        self.assertEqual(M.parse_choices("I cannot tell.", self.questions), {"q": None, "r": None})
+
+    def test_every_question_and_option_reaches_the_prompt(self):
+        text = M.text_prompt(P.asked_questions())
+        for q in P.QUESTIONS:
+            self.assertIn(q.text, text)
+            for c in q.choices:
+                self.assertIn(f"{c.id}: {c.text}", text)
+
+
+class Scoring(unittest.TestCase):
+    def test_a_missing_answer_counts_as_wrong(self):
+        manifest = {"items": [{"id": "a", "labels": {"straight_walk": "yes"}}, {"id": "b", "labels": {"straight_walk": "no"}}]}
+        rows = {"a": {"answers": {"straight_walk": "yes"}}, "b": {"answers": {}}}
+        s = P.score(manifest, rows)["straight_walk"]
+        self.assertEqual((s["n"], s["correct"]), (2, 1))
+        self.assertEqual(P.balanced_accuracy(s["pairs"]), 0.5)
+
+
+if __name__ == "__main__":
+    unittest.main()

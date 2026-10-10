@@ -46,6 +46,18 @@ python -m liveeval report logs/compare/v1-async+other.jsonl
 
 An arm is a JSON file with a `label` and optionally `agent_cmd` and `agent_args`. `compare` appends one row per attempt and resumes when you run the same command again, so a crash or a VM drop costs only the run in flight. It waits up to 15 minutes for RCON and for `lamo`, restarts the hidden client once if `lamo` stays off, and stops with a message if the server stays down. One pass of `v1` is 20 runs per arm at about 100 s each. How many runs a comparison needs is in `docs/LIVE_TESTS.md` ("Power note"). Run it from the M4 with the stack up; it takes the arena lock for each run.
 
+## Spatial probe
+
+Offline: no game, no live client. It measures how well each model judges 3D space in saved frames (results in `_research/spatial_probe.md`).
+
+```sh
+python -m liveeval spatial build                       # label frames in logs/runs/* and freeze logs/probe/spatial-v1/manifest.json
+python -m liveeval spatial ask --model decider         # or haiku-5.5, sonnet-5.5-medium, opus-5.5-medium; resumes
+python -m liveeval spatial report --to /tmp/spatial.md
+```
+
+Labels come from the scene and the server's per-tick pose, never from a model, and never reach the agent. `ask` stops paying the Decider at $0.10 for the whole probe. `build` refuses to replace a manifest that answers already refer to.
+
 ## Server variant
 
 The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 54846016 bytes).
