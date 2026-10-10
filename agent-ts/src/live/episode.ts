@@ -1,0 +1,240 @@
+import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import type { JsonValue } from "@earendil-works/chord";
+import { type AssistantMessage, createModels, Type } from "@earendil-works/pi-ai";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { Value } from "typebox/value";
+import { systemClock } from "../clock.ts";
+import { context as background } from "../controller.ts";
+import { apiKeyFromModelsFile, endpointProvider, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../endpoint.ts";
+import { FrameStore } from "../frames.ts";
+import { bootId, type Instant, messageId, sessionId, text } from "../ids.ts";
+import { REPO_ROOT } from "../paths.ts";
+import { classifierPolicy } from "../policy/classifier.ts";
+import { deciderModel, deciderProvider } from "../policy/decider.ts";
+import { sonnetGui } from "../policy/gui-sonnet.ts";
+import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
+import type { CallUsage, ControlPolicy, GuiPolicy } from "../policy/policy.ts";
+import { RunRecorder, runDirectory } from "../recorder.ts";
+import { AgentRuntime } from "../runtime.ts";
+import { BridgePort } from "./bridge-port.ts";
+import { pixelAnalyzer } from "./pixels.ts";
+import { type CallCost, StepLog, type StepUsage } from "./steps.ts";
+
+export const MOVEMENT_BACKENDS = ["decider", "haiku"] as const;
+
+export type MovementBackend = (typeof MOVEMENT_BACKENDS)[number];
+
+/** How an episode ended, as the last stdout line says it: the agent claimed it was done, the time ran out, or someone stopped it. */
+export type EpisodeOutcome = "reached" | "time" | "stopped";
+
+export type EpisodeOptions = {
+	objective: string;
+	seconds: number;
+	/** The step log liveeval reads. Default: `steps.jsonl` in the run directory. */
+	log: string | null;
+	movement: MovementBackend;
+	bridgeUrl: string;
+	tokenFile: string;
+	argv: readonly string[];
+};
+
+const PROFILE = { name: text("lamo", 60), about: text("A curious character who likes exploring, building and helping the owner.", 120) };
+
+const stepUsage = (usage: CallUsage | null): StepUsage | null => (usage === null ? null : { input_tokens: usage.inputTokens, output_tokens: usage.outputTokens, cache_read_input_tokens: 0 });
+
+const LabelledContext = Type.Object({ label: Type.String({ minLength: 1 }) });
+
+/** The run context liveeval passes in `LAMO_RUN_CONTEXT`, a JSON object, or an empty one. */
+function runContext(): { [key: string]: JsonValue } {
+	const raw = process.env.LAMO_RUN_CONTEXT;
+
+	if (raw === undefined || raw === "") return {};
+	// SAFETY: JSON.parse yields JSON data; the check below keeps only an object.
+	const parsed = JSON.parse(raw) as JsonValue;
+
+	return parsed !== null && !Array.isArray(parsed) && parsed instanceof Object ? parsed : {};
+}
+
+/** The costs of the controllers' calls by the frame they were asked about, for the step log. Bounded. */
+class CallCosts {
+	private readonly byFrame = new Map<string, CallCost>();
+
+	set(path: "movement" | "gui", sha: string, cost: CallCost): void {
+		this.byFrame.set(`${path}:${sha}`, cost);
+
+		for (const oldest of this.byFrame.keys()) {
+			if (this.byFrame.size <= 256) break;
+			this.byFrame.delete(oldest);
+		}
+	}
+
+	get(path: "movement" | "gui", sha: string): CallCost | null {
+		return this.byFrame.get(`${path}:${sha}`) ?? null;
+	}
+}
+
+/**
+ * One live episode for liveeval: the agent plays through the lamo bridge, the objective is the owner's first message, and the episode
+ * ends at the time limit, when the agent claims it is done, or on SIGINT or SIGTERM. Every key is released at the end. The run directory
+ * gets the manifest, every model call, the session events, the frames the decisions used and the agent's own sqlite store.
+ */
+export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcome> {
+	const context = runContext();
+	const label = Value.Check(LabelledContext, context) ? context.label : "async";
+	const dir = runDirectory(REPO_ROOT, label);
+	const stepsFile = options.log ?? join(dir, "steps.jsonl");
+	const movementName = options.movement === "decider" ? "decider" : "haiku-mock";
+
+	const recorder = new RunRecorder(dir, label, {
+		schema: 1,
+		run_id: basename(dir),
+		harness: "agent-ts-async",
+		label,
+		objective: options.objective,
+		outcome: null,
+		steps: null,
+		argv: [...options.argv],
+		limits: { seconds: options.seconds },
+		model: { id: SONNET_MEDIUM.id, request_fields: { ...thinkingFields(SONNET_MEDIUM.thinking) } },
+		controllers: { movement: movementName, gui: `${SONNET_LOW.id} ${SONNET_LOW.thinking.kind === "adaptive" ? SONNET_LOW.thinking.effort : "off"}` },
+		context,
+	});
+
+	const key = apiKeyFromModelsFile();
+
+	if (key.isErr()) throw new Error(key.error.message);
+	const models = createModels();
+	models.setProvider(endpointProvider(key.value));
+	models.setProvider(options.movement === "decider" ? deciderProvider() : haikuMockProvider());
+	const store = new FrameStore();
+	const readFrame = (image: Parameters<FrameStore["read"]>[0]) => store.read(image).unwrapOr(new Uint8Array());
+	const costs = new CallCosts();
+	const saved = new Set<string>();
+
+	const saveFrame = (image: Parameters<FrameStore["read"]>[0]): void => {
+		if (saved.has(image.sha256)) return;
+		const bytes = store.read(image);
+
+		if (bytes.isErr()) return;
+		saved.add(image.sha256);
+		recorder.saveFrame(bytes.value);
+	};
+
+	const inner = classifierPolicy({ models, model: options.movement === "decider" ? deciderModel() : haikuMockModel(), readFrame, timeoutMs: 5000 });
+
+	const movement: ControlPolicy = {
+		async propose(packet, signal) {
+			const started = performance.now();
+			const result = await inner.propose(packet, signal);
+			const latencyMs = Math.round(performance.now() - started);
+			const usage = result.isOk() ? result.value.usage : null;
+			costs.set("movement", packet.image.sha256, { latencyMs, usage: stepUsage(usage) });
+			saveFrame(packet.image);
+			recorder.call({ service: `movement-${movementName}`, frame: packet.image.sha256, instruction: packet.instruction, screen: packet.screen, frame_age_ms: packet.ageMs, latency_ms: latencyMs, result: result.isOk() ? result.value : null, error: result.isErr() ? { why: result.error.why, message: result.error.message } : null });
+
+			return result;
+		},
+	};
+
+	const innerGui = sonnetGui({ readFrame });
+
+	const gui: GuiPolicy = {
+		async propose(packet, signal) {
+			const started = performance.now();
+			const result = await innerGui.propose(packet, signal);
+			const latencyMs = Math.round(performance.now() - started);
+			costs.set("gui", packet.image.sha256, { latencyMs, usage: stepUsage(result.isOk() ? result.value.usage : null) });
+			saveFrame(packet.image);
+			recorder.call({ service: "gui-sonnet-low", frame: packet.image.sha256, instruction: packet.instruction, screen_text: packet.screenText, frame_age_ms: packet.ageMs, latency_ms: latencyMs, result: result.isOk() ? result.value : null, error: result.isErr() ? { why: result.error.why, message: result.error.message } : null });
+
+			return result;
+		},
+	};
+
+	const wallOffset = Date.now() - systemClock.now();
+	const steps = new StepLog(stepsFile, (at: Instant) => wallOffset + at, (path, sha) => costs.get(path, sha));
+	let claimed = false;
+	let wake: () => void = () => undefined;
+
+	const ended = new Promise<void>((resolve) => {
+		wake = resolve;
+	});
+
+	const onReply = (message: AssistantMessage): void => {
+		const latencyMs = message.durationMs ?? 0;
+		steps.reply({ latencyMs, usage: { input_tokens: message.usage.input + message.usage.cacheWrite, output_tokens: message.usage.output, cache_read_input_tokens: message.usage.cacheRead } });
+		const tools = message.content.flatMap((block) => (block.type === "toolCall" ? [{ name: block.name, arguments: block.arguments }] : []));
+		const said = message.content.flatMap((block) => (block.type === "text" ? [block.text] : []));
+		const thinking = message.content.flatMap((block) => (block.type === "thinking" ? [block.thinking] : []));
+		recorder.call({ service: "main-sonnet", model: message.model, latency_ms: latencyMs, stop_reason: message.stopReason, error: message.errorMessage ?? null, usage: message.usage, thinking_level: message.providerThinkingLevel ?? null, tool_calls: tools, text: said, thinking });
+	};
+
+	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock });
+
+	const runtime = await AgentRuntime.open({
+		port,
+		clock: systemClock,
+		storage: await openNodeSqliteStorage(join(dir, "session.sqlite")),
+		models,
+		model: { provider: "claude", modelId: SONNET_MEDIUM.id },
+		movement,
+		gui,
+		analyzer: pixelAnalyzer(),
+		store,
+		session: sessionId("live"),
+		profile: PROFILE,
+		processBoot: bootId(`live-${Date.now().toString(36)}`),
+		onSay: (reply) => {
+			recorder.event("say", { reply_to: reply.replyTo, text: reply.text });
+			console.error(`lamo says: ${reply.text}`);
+		},
+		onClaim: (claim) => {
+			recorder.event("claim", { text: claim });
+			claimed = true;
+			wake();
+		},
+		onError: (error) => {
+			recorder.event("error", { error });
+			console.error(`error: ${error}`);
+		},
+		onEvent: (event) => {
+			steps.onEvent(event);
+
+			if (event.kind === "decision-started") saveFrame(event.observation.image);
+			recorder.event(event.kind, { event });
+		},
+		onReply,
+	});
+
+	let stopped = false;
+
+	const stop = (signal: string) => () => {
+		console.error(`${signal}: stopping and releasing every key`);
+		stopped = true;
+		wake();
+	};
+
+	process.on("SIGINT", stop("SIGINT"));
+	process.on("SIGTERM", stop("SIGTERM"));
+	const started = await runtime.start();
+
+	if (started.isErr()) {
+		recorder.end("failed", { error: started.error.message });
+		await runtime.controller.close();
+		throw new Error(`the bridge did not start: ${started.error.message}`);
+	}
+
+	console.error(`run: ${dir}\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}`);
+	await runtime.send({ kind: "message", id: messageId("objective"), text: text(`${options.objective}. When you have done it, tell me with say and set claim.`, 500) });
+	const timer = setTimeout(wake, options.seconds * 1000);
+	await ended;
+	clearTimeout(timer);
+	const outcome: EpisodeOutcome = stopped ? "stopped" : claimed ? "reached" : "time";
+	await runtime.shutdown();
+	await runtime.controller.root.abort(background, { background: true }).catch(() => undefined);
+	await runtime.controller.close().catch(() => undefined);
+	recorder.end("finished", { outcome, steps: steps.count });
+
+	return outcome;
+}

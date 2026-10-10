@@ -1,12 +1,13 @@
 # agent-ts
 
-The agent: one long Sonnet 5.5 conversation on pi-durable that plays Minecraft through the `lamo` client. Design: `../docs/AGENT_DESIGN.md`. This is stage 1, the offline core and a simulator. It runs against no live game yet. The goal-first loop that used to live here is gone (ADR-0020; tag `harnesses-final` keeps it).
+The agent: one long Sonnet 5.5 conversation on pi-durable that plays Minecraft through the `lamo` client. Design: `../docs/AGENT_DESIGN.md`. Stage 1 (the offline core and a simulator) is built, and the agent plays the real game through the current bridge (`src/live/`). It is liveeval's default agent, label `async`. The goal-first loop that used to live here is gone (ADR-0020; tag `harnesses-final` keeps it).
 
 ```sh
 bun install
 bun run check                         # tsc --noEmit
-bun test --timeout 20000              # 91 tests, about 5 s, no game and no network
+bun test --timeout 20000              # 105 tests, about 15 s, no game and no network (live.test.ts runs a fake bridge on localhost)
 bun run src/main.ts --sim --minutes 10   # the agent in the simulator with a scripted model
+bun run src/main.ts "walk to the gold block" --seconds 90 [--movement decider|haiku]   # live, from the repo root
 bun run src/smoke.ts all              # one real call to each service; needs the endpoint on model-endpoint.example and OPENROUTER_API_KEY in ../.env
 ```
 
@@ -44,12 +45,24 @@ Fallible operations (the port, model calls, parsers, the frame store) return `be
 | `hour.test.ts` | a synthetic hour: two deaths, a frame stall, lost commands, the gates below |
 | `crash.test.ts` | crash before and after application, kill -9 and restart on the same file |
 | `adapters.test.ts` | request shapes and the fixed choices of every backend, no key in any error |
+| `live.test.ts` | the live port against a fake bridge over HTTP: applied, refused, timeout and unknown, no resend of a tap, release on revoke, `hold_ms` on every hold (property test); the input controller over it; the PNG decoder; the mod's screen keys |
 
 Stage 1 gates, all checked in `hour.test.ts`: no revoked or expired input applied and no key held past its deadline; every action ends in an explicit outcome; scheduling continues after completion and death; an owner request stays in view through every compaction; memory, pictures and disk stay bounded (a simulated hour is about 10 MB); the journal replays to the state; no evaluator value reaches a request.
 
+## Live
+
+`src/main.ts "<objective>" --seconds N --log FILE` is the contract `liveeval` runs (`../docs/LIVE_TESTS.md`). The objective becomes the owner's first message. The episode ends at `--seconds`, when the agent claims it is done (`say` with `claim`), or on SIGINT or SIGTERM; every key is released at the end. The last stdout line is `outcome: reached|time|stopped` (`reached` means the agent claimed it, not that it got there). Backends: the main conversation is Sonnet 5.5, adaptive thinking at medium effort, through the endpoint; the movement controller is the Decider (`--movement decider`, the default) or Haiku 5.5 with structured outputs (`--movement haiku`); the GUI controller is Sonnet 5.5 at low effort.
+
+- `live/bridge-port.ts` is `GamePortV2` over the current bridge (`../mod/README.md`), which has no receipts, fencing or bridge clock. It emulates them honestly: a 2xx answer to `/input` is applied, a 4xx refused, a timeout or 5xx unknown. Generations are checked on this side, a revoke sends `release_all`, and every hold carries `hold_ms`, so no key outlives its lease even if the process dies. A tap or look whose outcome is unknown is never sent again. A click at a point is refused: the bridge has none. The bridge clock is this process's clock.
+- The screen state comes from the mod's `GET /screen` when it serves one (`live/mod-screen.ts` maps its keys). A 404 means it does not: the screen and HUD are then unknown (`hud: null`), and the agent is told to read menus and health from the picture.
+- `live/pixels.ts` decodes the PNG frames into a 16x9 brightness grid for the change and view-jump checks. It tracks nothing, so no anchor is ever reported lost.
+- `live/episode.ts` builds the run; `live/steps.ts` writes the step log, one line per input the bridge applied, with the keys `liveeval` reads.
+
+The run directory (`$LAMO_RUN_DIR`, else `logs/runs/<stamp>-<label>`) holds `manifest.json` (with the liveeval context and the fields `tools/runlog.py` indexes), `calls.jsonl` (every main-model reply with its latency, usage, thinking summary and tool calls; every movement and GUI controller call with its answer and latency), `events.jsonl` (every session event), `frames/` (the frames the controllers were asked about) and `session.sqlite` (the agent's pi-durable store, with the whole conversation).
+
 ## Not here yet
 
-- The live port: the real `GamePortV2` in the mod, and the mod's `ScreenState`. `src/main.ts` runs the simulator only; liveeval's default agent command still needs a live entry point.
+- The bridge protocol with receipts and fencing (stage 3). The live port emulates it over the current bridge.
 - The `card` comparison mode (a rebuilt bounded request per call). It was built and then dropped with the structured state it needed; the async agent is the one design now.
 - Planner layer, chat events, client-side auto-respawn (the simulator models it).
 - A real-model check of the movement controllers on saved frames (stage 2).

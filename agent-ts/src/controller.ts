@@ -37,6 +37,8 @@ export type ControllerOptions = {
 	onReport?: (error: Error) => void;
 	/** The conversation's model and instructions. Used only when the root conversation is created. */
 	agent?: AgentChange;
+	/** Told of every event once it is durable, with the state it led to. The live run log reads it. */
+	onEvent?: (event: SessionEvent, state: AgentSession) => void;
 };
 
 const SNAPSHOT_EVERY = 256;
@@ -151,6 +153,7 @@ export class SessionController {
 			this.current = transition.state;
 
 			if (snapshotDue) this.snapshotCursor = event.id;
+			this.options.onEvent?.(event, transition.state);
 
 			return transition;
 		};

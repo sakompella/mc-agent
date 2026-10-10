@@ -1,6 +1,10 @@
 import { appendFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { JsonValue } from "@earendil-works/chord";
 import { sha256Hex } from "./digest.ts";
+
+/** The fields of `manifest.json` beyond the run's label and start. */
+export type ManifestFields = { [key: string]: JsonValue };
 
 /**
  * Where a run writes what it did: a manifest, one JSON line per call or event, and the frames by content hash. The models never read it.
@@ -8,17 +12,22 @@ import { sha256Hex } from "./digest.ts";
  */
 export class RunRecorder {
 	private readonly started = new Date().toISOString();
+	private fields: ManifestFields;
 
 	constructor(
 		readonly dir: string,
 		private readonly label: string,
+		fields: ManifestFields = {},
 	) {
 		mkdirSync(join(dir, "frames"), { recursive: true });
+		this.fields = fields;
 		this.manifest({ status: "running" });
 	}
 
-	private manifest(extra: Record<string, string | number>): void {
-		const body = { run: this.label, started_at: this.started, ...extra };
+	/** Rewrites the manifest with these fields added or replaced. */
+	manifest(extra: ManifestFields): void {
+		this.fields = { ...this.fields, ...extra };
+		const body = { run: this.label, started_at: this.started, ...this.fields };
 		writeFileSync(join(this.dir, "manifest.json.tmp"), `${JSON.stringify(body)}\n`);
 		renameSync(join(this.dir, "manifest.json.tmp"), join(this.dir, "manifest.json"));
 	}
@@ -40,8 +49,8 @@ export class RunRecorder {
 		appendFileSync(join(this.dir, "events.jsonl"), `${JSON.stringify({ t: new Date().toISOString(), kind, ...data })}\n`);
 	}
 
-	end(status: string): void {
-		this.manifest({ status, ended_at: new Date().toISOString() });
+	end(status: string, extra: ManifestFields = {}): void {
+		this.manifest({ ...extra, status, ended_at: new Date().toISOString() });
 	}
 }
 

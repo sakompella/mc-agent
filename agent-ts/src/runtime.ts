@@ -9,7 +9,7 @@ import { buildSummary, type CompactionConfig, DEFAULT_COMPACTION, piPolicy, shou
 import { context, SessionController } from "./controller.ts";
 import { Controllers, type ControllersConfig } from "./controllers.ts";
 import { describeIntent } from "./describe.ts";
-import type { ActionOutcome, AcceptedAction, AgentProfile, AgentSession, EventBody, MotorIntent, Notice, OperatorCommand, Rect01, Transition } from "./domain.ts";
+import type { ActionOutcome, AcceptedAction, AgentProfile, AgentSession, EventBody, SessionEvent, MotorIntent, Notice, OperatorCommand, Rect01, Transition } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
 import type { BootId, MessageId, SessionId } from "./ids.ts";
@@ -47,6 +47,10 @@ export type RuntimeDeps = {
 	onSay?: (reply: { replyTo: string | null; text: string }) => void;
 	onClaim?: (claim: string) => void;
 	onError?: ErrorSink;
+	/** Every durable session event, for the run log. */
+	onEvent?: (event: SessionEvent, state: AgentSession) => void;
+	/** Every reply of the main model, with its usage and how long it took. */
+	onReply?: (message: AssistantMessage) => void;
 };
 
 /**
@@ -160,6 +164,7 @@ export class AgentRuntime implements ToolHost {
 			agent: { model: deps.model, thinkingLevel: "medium", instructions: AGENT_SYSTEM_PROMPT },
 			config: deps.reduce ?? DEFAULT_REDUCE,
 			onReport: (error) => deps.onError?.(String(error)),
+			onEvent: deps.onEvent,
 		});
 
 		self = new AgentRuntime(deps, controller);
@@ -330,6 +335,7 @@ export class AgentRuntime implements ToolHost {
 		const { usage } = message;
 		this.contextTokens = usage.input + usage.cacheRead + usage.cacheWrite + usage.output;
 		this.requestLog.push({ turn: this.requestLog.length + 1, inputTokens: usage.input + usage.cacheRead + usage.cacheWrite, outputTokens: usage.output, pictures: this.lastPictures });
+		this.deps.onReply?.(message);
 		this.track(this.dispatch({ kind: "turn" }));
 	}
 
