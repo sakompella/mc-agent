@@ -23,6 +23,8 @@ python -m unittest discover -s liveeval/tests -t .
 (cd tools && python -m unittest discover -s . -p "test_*.py")
 ```
 
+Lint both TS packages with `bun install && bun run lint` from the repo root. It runs Oxlint with the vendored anti-slop rules (`tools/oxlint/anti-slop/`, provenance in its `UPSTREAM.md`). The root `package.json` holds lint tooling only. Fix findings in source. Don't suppress rules or lower severities.
+
 Rules that are easy to break:
 
 - Minecraft clients run only on the M4. The server runs in the `mac-b-vm` VM on the M5. Nothing Minecraft runs on the M5 macOS.
