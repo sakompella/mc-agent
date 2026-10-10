@@ -16,10 +16,10 @@ Allowed, because a player reads it off the screen:
 
 - the rendered frame;
 - which screen is open (the game world, inventory, a container, crafting, chat, the death screen, a menu) and its title;
-- the HUD as shown: health, hunger, armor, air, experience level, the hotbar with item icons, counts and the selected slot (visible, but not sent on every request: send it when it changes or when it's relevant);
+- the HUD as shown: health, hunger, armor, air, experience level. The hotbar is on screen too, but for now it stays in the frame only, with no text hint;
 - inventory and container contents while that screen is open;
 - chat and system messages while they are on screen, such as death messages;
-- information a player would get by hovering the mouse over something already on screen, such as an item's name and tooltip in an open inventory or the hotbar. Making the agent hover just to read it would be pointless, so it counts as visible.
+- information a player would get by hovering the mouse over something already on screen, such as an item's name and tooltip in an open inventory. Making the agent hover just to read it would be pointless, so it counts as visible.
 
 Not allowed, because it isn't on the screen:
 
