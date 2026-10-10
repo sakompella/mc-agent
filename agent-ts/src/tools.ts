@@ -33,28 +33,19 @@ export class ToolRefusal extends TaggedError("ToolRefusal")<{ message: string }>
 
 const textResult = (value: string) => [{ type: "text" as const, text: value }];
 
+const failed = (refusal: ToolRefusal): ToolExecutionResult => ({ content: textResult(refusal.message), isError: true });
+
+/** What the harness hears of one call. An async tool that started ends the turn, and a blocking one does not. It needs only the call's arguments. */
+export const executor =
+	<P extends TSchema>(tool: AgentTool<P>) =>
+	async (args: Static<P>): Promise<ToolExecutionResult> =>
+		tool.kind === "blocking"
+			? (await tool.run(args)).match<ToolExecutionResult>({ ok: (reply) => ({ content: textResult(reply) }), err: failed })
+			: (await tool.start(args)).match<ToolExecutionResult>({ ok: (reply) => ({ content: textResult(reply), control: { terminate: true } }), err: failed });
+
 /** The pi-durable registration of a tool. An async tool ends its turn once every call of the round is async, until an event arrives. */
-export function register<P extends TSchema>(tool: AgentTool<P>): ToolRegistration<P> {
-	const { name, description, parameters } = tool;
-
-	if (tool.kind === "blocking") {
-		return defineTool({
-			name,
-			description,
-			parameters,
-			replay: tool.replay,
-			execute: async (args): Promise<ToolExecutionResult> => (await tool.run(args)).match<ToolExecutionResult>({ ok: (reply) => ({ content: textResult(reply) }), err: (refusal) => ({ content: textResult(refusal.message), isError: true }) }),
-		});
-	}
-
-	return defineTool({
-		name,
-		description,
-		parameters,
-		replay: "unsafe",
-		execute: async (args): Promise<ToolExecutionResult> => (await tool.start(args)).match<ToolExecutionResult>({ ok: (reply) => ({ content: textResult(reply), control: { terminate: true } }), err: (refusal) => ({ content: textResult(refusal.message), isError: true }) }),
-	});
-}
+export const register = <P extends TSchema>(tool: AgentTool<P>): ToolRegistration<P> =>
+	defineTool({ name: tool.name, description: tool.description, parameters: tool.parameters, replay: tool.kind === "blocking" ? tool.replay : "unsafe", execute: executor(tool) });
 
 /** Keeps the pictures of the last `keep` messages that have any. Older ones become a line of text, before any text is dropped. */
 export function limitImages(messages: readonly Message[], keep: number): Message[] {
