@@ -18,6 +18,14 @@ tools/mc.sh sync-server  # copy server/run.sh and server/clef-mc.service to the 
 
 `up` is safe to repeat. It sets noon, clear weather, `spawn_mobs false`, `advance_time false`, `advance_weather false`.
 
+`up` does not install the client mod. After the mod changes (`mod/`), rebuild it and the instances, then restart:
+
+```sh
+(cd mod && ./gradlew build) && python3 client/setup_instances.py && tools/mc.sh down && tools/mc.sh up
+```
+
+`setup_instances.py` rewrites each instance's `mods/`, `config/lamo.json` and `options.txt`. If the client keeps exiting with status 1, check `run/logs/client.log`; an old `clef-bridge` jar left in `mods/` is refused on purpose.
+
 ## Score an agent live
 
 ```sh
