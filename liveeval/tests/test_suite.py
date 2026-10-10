@@ -79,5 +79,14 @@ class Capture(unittest.TestCase):
         self.assertTrue(rcon.sent[-1].startswith("forceload remove"))
 
 
+class Guard(unittest.TestCase):
+    def test_no_frames_are_taken_while_lamo_is_off_the_server(self):
+        # a dropped client keeps serving fresh frames of the title screen
+        with mock.patch.object(sheet.compare, "probe_server", return_value="lamo is not on the server"), mock.patch.object(sheet, "Rcon", side_effect=AssertionError("connected")):
+            with self.assertRaises(SystemExit) as stopped:
+                sheet.main(["--suite", "v1", "--only", "gold-0"])
+        self.assertIn("lamo is not on the server", str(stopped.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

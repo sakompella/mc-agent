@@ -20,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
 from rcon import Rcon  # noqa: E402
 
-from liveeval import run, suite  # noqa: E402
+from liveeval import compare, run, suite  # noqa: E402
 from liveeval.scene import Scene, render  # noqa: E402
 
 BRIDGE = "http://127.0.0.1:8766"
@@ -98,6 +98,8 @@ def main(argv: list[str]) -> None:
             print(f"{describe(layout, scene)}\n{render(scene)}\n")
         return
     out = args.out or run.ROOT / "logs" / f"sheet-{args.suite}.png"
+    if reason := compare.probe_server():  # a client that was dropped from the server shows the title screen, and the frame is still fresh
+        raise SystemExit(f"cannot take frames: {reason}")
     with run.arena_lock(), Rcon() as rcon:
         frames = capture([(describe(layout, scene), scene) for layout, scene in chosen], rcon)
     folder = out.with_suffix("")
