@@ -16,10 +16,10 @@ Allowed, because a player reads it off the screen:
 
 - the rendered frame;
 - which screen is open (the game world, inventory, a container, crafting, chat, the death screen, a menu) and its title;
-- the HUD as shown: health, hunger, armor, air, experience level, the hotbar with item icons, counts and the selected slot;
+- the HUD as shown: health, hunger, armor, air, experience level, the hotbar with item icons, counts and the selected slot (visible, but not sent on every request: send it when it changes or when it's relevant);
 - inventory and container contents while that screen is open;
 - chat and system messages while they are on screen, such as death messages;
-- item tooltips while one is shown.
+- information a player would get by hovering the mouse over something already on screen, such as an item's name and tooltip in an open inventory or the hotbar. Making the agent hover just to read it would be pointless, so it counts as visible.
 
 Not allowed, because it isn't on the screen:
 
@@ -32,7 +32,7 @@ The objective, the owner's messages and the agent's own past actions, reasons an
 
 ## Consequences
 
-Screen and HUD state from the client mod can route input (movement controller in the world, GUI controller in menus) and can go into model requests as text. Every new input field must be checked against the two lists above; a field that is on screen only sometimes is sent only while it is on screen.
+Screen and HUD state from the client mod can route input (movement controller in the world, GUI controller in menus) and can go into model requests as text hints. For now the GUI is still operated by a model from the frame; hints are extra information, not an API that operates menus for it. Chat messages are planned to arrive as events when they're received, instead of as screen hints. Every new input field must be checked against the two lists above; a field that is on screen only sometimes is sent only while it is on screen.
 
 ## Evidence
 

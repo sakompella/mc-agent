@@ -16,7 +16,7 @@ Three requirements shape everything else.
 
 - **Keep going.** The agent isn't given a task that ends. It lives in the world, decides what's worth doing, does it, notices what happened, and picks the next thing. A death, an interruption or a finished job is part of the session, not the end of it.
 - **Move while it thinks.** Sonnet takes about 2-3 s to decide. The goal-first harness stands still for that time. The agent has to keep moving sensibly through those seconds.
-- **Play fair.** A model gets only what is on the player's screen at that moment: the frame, which screen is open, the HUD, open inventories, chat on screen. The `lamo` client mod may read those from the game instead of a model reading them from pixels. Coordinates, what block or entity is where, anything out of view, server data and computed facts never reach a model (ADR-0001). Output is keyboard and mouse equivalents. This is the line between our design and bots such as MCJev, which read the world through mineflayer.
+- **Play fair.** A model gets only what is on the player's screen at that moment: the frame, which screen is open, the HUD, open inventories, chat on screen, and anything a hover would reveal about something already visible, such as an item's name. The `lamo` client mod may read those from the game instead of a model reading them from pixels. Coordinates, what block or entity is where, anything out of view, server data and computed facts never reach a model (ADR-0001). Output is keyboard and mouse equivalents. This is the line between our design and bots such as MCJev, which read the world through mineflayer.
 
 Cost shapes it too. Paid decision calls (Perplexity Decider through OpenRouter) cost money, so they're the ones to keep few.
 
@@ -27,7 +27,7 @@ The agent is one long-lived Sonnet conversation with non-blocking tools, a movem
 | Part | Job |
 |---|---|
 | Sonnet 5.5 (adaptive thinking, medium effort) | Decides what to do, reacts to events, sets the movement controller's instruction, writes its notes, talks to you. |
-| GUI controller | Sonnet 5.5 at low effort. Takes over whenever the screen isn't the game world (inventory, chest, crafting, chat, any menu), clicks and types through bounded UI inputs, then hands back. |
+| GUI controller | Sonnet 5.5 at low effort. Takes over whenever the screen isn't the game world (inventory, chest, crafting, chat, any menu). It works the GUI directly from the frame, clicking and typing through bounded UI inputs, then hands back. Text hints from the mod (screen title, slot contents, item names) are extra information, not code that operates menus. |
 | Movement controller | Always present, movement only. A model that turns one short visual instruction ("walk to that trunk") into one bounded move from the newest frame, about twice a second. Its backend is swappable. |
 | Observation hub | Keeps only the newest frame (no backlog), plus the screen and HUD state the `lamo` mod reports, and runs cheap checks: health dropped, a menu or death screen opened, a tracked target lost, no visible change. |
 | Input controller | The only part that sends input. It turns admitted moves into short leases, stops them when a pixel check fires, and fences off stale commands. |
@@ -94,6 +94,10 @@ Anthropic's compaction on demand (beta `compact-2026-09-04`) would compact on th
 - **Crashes and restarts.** Running moves are marked unknown, the agent takes a fresh look, and only then continues. An old lease is never resumed.
 - **Model failures.** A timeout, a rate limit or an unreadable reply means no new movement and a fresh look.
 - **Death.** Respawning is handled on the client side (an auto-respawn option in the bridge mod, or the vanilla `immediate_respawn` gamerule), so no model has to click Respawn. The agent learns it died from what it can see: the chat death message, the HUD reset, the view jumping. It notes that its belongings and location are uncertain.
+
+## Later: chat as events
+
+Chat and system messages are read off the screen for now. Later they arrive as events in the conversation the moment they're received, so the agent can't miss one that scrolls away.
 
 ## Later: a planning layer
 
