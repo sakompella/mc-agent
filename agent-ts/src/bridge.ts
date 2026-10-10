@@ -31,6 +31,8 @@ export function frameFromResponse(headers: Headers, body: Uint8Array, nowMs: num
 export interface Game {
 	newestFrame(): Promise<Frame | null>;
 	sendInput(body: InputBody | { release_all: true }): Promise<void>;
+	/** The bridge's own counters (`GET /stats`), for the run log. Games without any leave it out. */
+	stats?(): Promise<Record<string, unknown>>;
 }
 
 export class Bridge implements Game {
@@ -48,6 +50,12 @@ export class Bridge implements Game {
 		if (response.status === 429 || response.status === 503) return null;
 		if (!response.ok) throw new Error(`bridge /frame ${response.status}`);
 		return frameFromResponse(response.headers, new Uint8Array(await response.arrayBuffer()), Date.now());
+	}
+
+	async stats(): Promise<Record<string, unknown>> {
+		const response = await fetch(`${this.url}/stats`, { headers: this.auth, signal: AbortSignal.timeout(5000) });
+		if (!response.ok) throw new Error(`bridge /stats ${response.status}`);
+		return (await response.json()) as Record<string, unknown>;
 	}
 
 	async sendInput(body: InputBody): Promise<void> {

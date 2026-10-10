@@ -11,6 +11,9 @@ export type Prompts = { system: string; step: string };
 /** A variant is `system.md` and `step.md` (`v01`), or `system_NAME.md` and `step_NAME.md`. */
 const fileOf = (kind: "system" | "step", variant: string): string => (variant === "v01" ? `${kind}.md` : `${kind}_${variant}.md`);
 
+/** The two files a variant reads, by name. */
+export const promptFileNames = (variant: string): string[] => [fileOf("system", variant), fileOf("step", variant)];
+
 /** Reads like the Python loader: UTF-8, trailing newlines removed, nothing else trimmed. */
 const readPromptFile = (path: string): string => readFileSync(path, "utf8").replace(/\n+$/, "");
 

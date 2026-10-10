@@ -38,27 +38,32 @@ const FENCE = "```";
 const removePrefix = (text: string, prefix: string) => (text.startsWith(prefix) ? text.slice(prefix.length) : text);
 const removeSuffix = (text: string, suffix: string) => (text.endsWith(suffix) ? text.slice(0, -suffix.length) : text);
 
+/** An action, and why the reply was turned into a `stop` instead, if it was. */
+export type Parsed = { action: Action; error: string | null };
+
 /** The reply is JSON, optionally in a code fence. Anything invalid becomes `stop`, as in v0.1's `parse_action`. */
-export function parseAction(text: string): Action {
-	const unparsable = () => stop(`unparsable reply: ${text}`);
+export function parseReply(text: string): Parsed {
+	const failed = (error: string): Parsed => ({ action: stop(`${error}: ${text}`), error });
 	let raw: unknown;
 	try {
 		raw = JSON.parse(removeSuffix(removePrefix(removePrefix(text.trim(), `${FENCE}json`), FENCE), FENCE).trim());
 	} catch {
-		return unparsable();
+		return failed("unparsable reply");
 	}
-	if (typeof raw !== "object" || raw === null || Array.isArray(raw) || !("control" in raw)) return unparsable();
+	if (typeof raw !== "object" || raw === null || Array.isArray(raw) || !("control" in raw)) return failed("unparsable reply");
 	const fields = raw as { control: unknown; reason?: unknown; duration_ms?: unknown; turn_deg?: unknown };
-	if (typeof fields.control === "object" && fields.control !== null) return unparsable();
+	if (typeof fields.control === "object" && fields.control !== null) return failed("unparsable reply");
 	const reason = String(fields.reason ?? "").slice(0, MAX_REASON);
 	const { control } = fields;
 	if (typeof control === "string") {
-		if (isHeld(control) && isOneOf(PULSE_MS, fields.duration_ms)) return { control, amount: fields.duration_ms, reason };
-		if (isTurn(control) && isOneOf(TURN_DEG, fields.turn_deg)) return { control, amount: fields.turn_deg, reason };
-		if (isPlain(control)) return { control, amount: null, reason };
+		if (isHeld(control) && isOneOf(PULSE_MS, fields.duration_ms)) return { action: { control, amount: fields.duration_ms, reason }, error: null };
+		if (isTurn(control) && isOneOf(TURN_DEG, fields.turn_deg)) return { action: { control, amount: fields.turn_deg, reason }, error: null };
+		if (isPlain(control)) return { action: { control, amount: null, reason }, error: null };
 	}
-	return stop(`invalid action: ${text}`);
+	return failed("invalid action");
 }
+
+export const parseAction = (text: string): Action => parseReply(text).action;
 
 export type InputBody = {
 	release_all: true;

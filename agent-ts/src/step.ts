@@ -2,21 +2,25 @@ import { defineTask, type JsonObject, type NextTaskState, type TaskOutcome, type
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { type FrameMeta, frameMeta, type Frame, nextFrame } from "./bridge.ts";
 import type { Deps } from "./config.ts";
-import { type Action, type InputBody, inputBody, parseAction, pulseMs, stop } from "./controls.ts";
-import { EpisodeDoc, type EpisodeState, type LogLine, type RunningAction } from "./episode.ts";
-import { localIso, thinkingTokens } from "./log.ts";
-import { buildRequest } from "./model.ts";
+import { type InputBody, inputBody, parseReply, pulseMs, stop } from "./controls.ts";
+import { EpisodeDoc, type EpisodeState, type LogLine, type RunningAction, type Steer } from "./episode.ts";
+import { type ActTrace, localIso, phasesOf, thinkingTokens } from "./log.ts";
+import { buildRequest, ModelError, type Reply } from "./model.ts";
 import { MEMORY_STEPS } from "./prompt.ts";
+import { type CallError, type FrameRef, redactRequest, replyMeta, type ReplyMeta, steerLog } from "./runlog.ts";
+import { ownerText } from "./steer.ts";
 
 export const STEP_TASK = "clef.step";
 
 /** `round` ties the step to the owner messages seen so far. `steer` is what the owner said, to put in this step's request. */
-export type StepInput = { round: number; afterFrameId: number | null; steer: string[] };
+export type StepInput = { round: number; afterFrameId: number | null; steer: Steer[] };
 
-type Answer = { text: string; usage: JsonObject | null; error: string | null; timedOut: boolean; latencyMs: number };
+type Answer = { text: string; usage: JsonObject | null; error: string | null; timedOut: boolean; latencyMs: number; meta: ReplyMeta; call: string };
 
-/** What a sent action has to do, and the frame it was decided on. */
-export type PulseJob = { id: number; request: InputBody; moveMs: number; frameId: number };
+/** What a sent action has to do, the frame it was decided on, and the times of the phases before it. */
+export type PulseJob = { id: number; request: InputBody; moveMs: number; frameId: number; frameFetchedAtMs: number; frameAgeMs: number; trace: ActTrace };
+
+type SeeTrace = { seeStartMs: number; seeEndMs: number };
 
 /**
  * One decision and its pulse. `see` fetches a new frame, `ask` makes the model call, `act` turns the reply into a log line and
@@ -26,12 +30,12 @@ export type PulseJob = { id: number; request: InputBody; moveMs: number; frameId
  */
 export type StepState =
 	| { phase: "see" }
-	| { phase: "ask"; frame: FrameMeta; png: string }
-	| { phase: "act"; frame: FrameMeta; frameBytes: number; answer: Answer }
+	| { phase: "ask"; frame: FrameMeta; png: string; ref: FrameRef; trace: SeeTrace }
+	| { phase: "act"; frame: FrameMeta; frameBytes: number; answer: Answer; ref: FrameRef; trace: SeeTrace & { askStartMs: number; askEndMs: number } }
 	| { phase: "send"; pulse: PulseJob }
 	| { phase: "sending"; pulse: PulseJob }
-	| { phase: "wait"; pulse: PulseJob; sentAtMs: number; error: string | null }
-	| { phase: "report"; pulse: PulseJob };
+	| { phase: "wait"; pulse: PulseJob; sendStartMs: number; sentAtMs: number; error: string | null }
+	| { phase: "report"; pulse: PulseJob; sendStartMs: number; sentAtMs: number; waitEndMs: number };
 
 export type StepResult = "sent" | "dropped" | "failed" | "done" | "replaced" | "ended";
 
@@ -46,7 +50,11 @@ const aborted = (signal: AbortSignal): Promise<void> =>
 
 const BRIDGE_RETRY_MS = 100;
 
-export function createStepTask({ game, clock, config, brain, model, prompts }: Deps) {
+/** The failure of a model call as the call log keeps it: whole, with the status and body of a refusal. */
+const callError = (error: Error): CallError =>
+	error instanceof ModelError ? { name: error.name, message: error.message, status: error.status, body: error.body } : { name: error.name, message: error.message, status: null, body: null };
+
+export function createStepTask({ game, clock, config, brain, model, prompts, recorder }: Deps) {
 	/** The next step, or the end of the episode when the step cap is reached. */
 	async function continueFrom(tx: Tx, doc: EpisodeState, conversationId: ConversationId, afterFrameId: number | null): Promise<void> {
 		if (doc.step >= doc.maxSteps) {
@@ -58,10 +66,11 @@ export function createStepTask({ game, clock, config, brain, model, prompts }: D
 
 	const step = defineTask<StepInput, StepState, StepResult, object>({
 		name: STEP_TASK,
-		version: 1,
+		version: 2,
 		initial: () => ({ phase: "see" }),
 		phases: {
 			see: async (task, runtime, context) => {
+				const seeStartMs = clock.now();
 				let frame: Frame | null = null;
 				while (frame === null) {
 					runtime.signal.throwIfAborted();
@@ -74,61 +83,112 @@ export function createStepTask({ game, clock, config, brain, model, prompts }: D
 					if (frame === null) await Promise.race([clock.sleep(BRIDGE_RETRY_MS), aborted(runtime.signal)]);
 				}
 				const seen = frame;
-				await runtime.commit(() => ({ status: "running", checkpoint: { phase: "ask", frame: frameMeta(seen), png: Buffer.from(seen.png).toString("base64") } }), context);
+				const ref = recorder.saveFrame(seen);
+				const trace = { seeStartMs, seeEndMs: clock.now() };
+				await runtime.commit(() => ({ status: "running", checkpoint: { phase: "ask", frame: frameMeta(seen), png: Buffer.from(seen.png).toString("base64"), ref, trace } }), context);
 			},
 
 			ask: async (task, runtime, context) => {
-				const { frame, png } = task.state.checkpoint;
+				const { frame, png, ref, trace } = task.state.checkpoint;
 				const doc = await runtime.snapshot(EpisodeDoc, runtime.conversationId, context);
 				if (doc === undefined || !wanted(doc, task.input)) {
 					await runtime.commit(() => completed("replaced"), context);
 					return;
 				}
-				const request = buildRequest(model, prompts, { objective: doc.objective, memory: doc.memory, owner: task.input.steer, image: Buffer.from(png, "base64") });
-				const startedAtMs = clock.now();
+				const image = Buffer.from(png, "base64");
+				const request = buildRequest(model, prompts, { objective: doc.objective, memory: doc.memory, owner: task.input.steer.map((s) => ownerText(s.line)), image });
+				const askStartMs = clock.now();
 				const limit = AbortSignal.timeout(config.callLimitMs);
-				let answer: Omit<Answer, "latencyMs">;
+				let reply: Reply | null = null;
+				let failure: Error | null = null;
 				try {
-					const reply = await brain(request, AbortSignal.any([runtime.signal, limit]));
-					answer = { text: reply.text, usage: reply.usage, error: null, timedOut: false };
+					reply = await brain(request, AbortSignal.any([runtime.signal, limit]));
 				} catch (error) {
+					failure = error as Error;
+				}
+				const askEndMs = clock.now();
+				const latencyMs = askEndMs - askStartMs;
+				const timedOut = failure !== null && limit.aborted;
+				const meta = replyMeta(reply?.response);
+				const call = crypto.randomUUID().slice(0, 8);
+				recorder.call({
+					call,
+					round: task.input.round,
+					frame_id: frame.id,
+					frame: ref,
+					frame_age_fetch_ms: Math.round(frame.ageMsAtFetch),
+					frame_age_ask_ms: Math.round(frame.ageMsAtFetch + askStartMs - frame.fetchedAtMs),
+					started_at: localIso(askStartMs),
+					ended_at: localIso(askEndMs),
+					latency_ms: Math.round(latencyMs),
+					steer: steerLog(task.input.steer),
+					request: redactRequest(request, ref),
+					response: reply?.response ?? null,
+					reply_text: reply?.text ?? null,
+					usage: reply?.usage ?? null,
+					stop_reason: meta.stopReason,
+					model_id: meta.modelId,
+					request_id: meta.requestId ?? (failure instanceof ModelError ? (failure.headers["request-id"] ?? null) : null),
+					message_id: meta.messageId,
+					thinking_summary: meta.thinkingSummary,
+					error: failure === null ? null : callError(failure),
+					timed_out: timedOut,
+				});
+				let answer: Omit<Answer, "latencyMs" | "meta" | "call">;
+				if (failure === null) {
+					answer = { text: reply!.text, usage: reply!.usage, error: null, timedOut: false };
+				} else {
 					runtime.signal.throwIfAborted();
-					const failure = error as Error;
-					const timedOut = limit.aborted;
 					answer = { text: "", usage: null, error: timedOut ? `timeout: ${failure.name}` : `${failure.name}: ${failure.message}`.slice(0, 300), timedOut };
 				}
-				const latencyMs = clock.now() - startedAtMs;
 				await runtime.commit(
-					() => ({ status: "running", checkpoint: { phase: "act", frame, frameBytes: Buffer.from(png, "base64").length, answer: { ...answer, latencyMs } } }),
+					() => ({
+						status: "running",
+						checkpoint: { phase: "act", frame, frameBytes: image.length, ref, trace: { ...trace, askStartMs, askEndMs }, answer: { ...answer, latencyMs, meta, call } },
+					}),
 					context,
 				);
 			},
 
 			act: async (task, runtime, context) => {
-				const { frame, frameBytes, answer } = task.state.checkpoint;
-				const action: Action = answer.error === null ? parseAction(answer.text) : stop("");
+				const { frame, frameBytes, answer, ref, trace } = task.state.checkpoint;
+				const parsed = answer.error === null ? parseReply(answer.text) : { action: stop(""), error: null };
+				const { action } = parsed;
 				const dropped = answer.latencyMs > config.callLimitMs;
-				const line: LogLine = {
-					t: localIso(clock.now()),
-					frame_id: frame.id,
-					frame_age_ms: Math.round(frame.ageMsAtFetch),
-					dropped_stale: dropped,
-					timeout: answer.timedOut,
-					control: action.control,
-					amount: action.amount,
-					reason: action.reason,
-					latency_ms: Math.round(answer.latencyMs),
-					usage: answer.usage,
-					thinking_tokens: thinkingTokens(answer.usage),
-					error: answer.error,
-					frame_bytes: frameBytes,
-					step: 0,
-				};
 				let release = false;
+				let superseded = false;
 				await runtime.commit(async (tx) => {
+					const actAtMs = clock.now();
+					const line: LogLine = {
+						t: localIso(actAtMs),
+						frame_id: frame.id,
+						frame_age_ms: Math.round(frame.ageMsAtFetch),
+						dropped_stale: dropped,
+						timeout: answer.timedOut,
+						control: action.control,
+						amount: action.amount,
+						reason: action.reason,
+						latency_ms: Math.round(answer.latencyMs),
+						usage: answer.usage,
+						thinking_tokens: thinkingTokens(answer.usage),
+						error: answer.error,
+						frame_bytes: frameBytes,
+						step: 0,
+						call: answer.call,
+						frame_file: ref.file,
+						frame_sha256: ref.sha256,
+						stop_reason: answer.meta.stopReason,
+						model_id: answer.meta.modelId,
+						request_id: answer.meta.requestId,
+						parse_error: parsed.error,
+						thinking_summary: answer.meta.thinkingSummary,
+						steer: steerLog(task.input.steer),
+						phases: phasesOf({ ...trace, actAtMs }, frame),
+					};
 					const doc = await tx.doc(EpisodeDoc, runtime.conversationId);
 					if (doc.outcome !== null) return completed("ended");
 					if (doc.round !== task.input.round) {
+						superseded = true;
 						doc.lines.push({ ...line, step: doc.step, dropped_stale: true, superseded: true });
 						return completed("replaced");
 					}
@@ -147,10 +207,12 @@ export function createStepTask({ game, clock, config, brain, model, prompts }: D
 						release = true;
 						return completed("done");
 					}
-					const running: RunningAction = { id, control: action.control, amount: action.amount, startedAtMs: clock.now() };
+					const running: RunningAction = { id, control: action.control, amount: action.amount, startedAtMs: actAtMs };
 					doc.action = running;
-					return { status: "running", checkpoint: { phase: "send", pulse: { id, request: inputBody(action), moveMs: pulseMs(action), frameId: frame.id } } };
+					const pulse: PulseJob = { id, request: inputBody(action), moveMs: pulseMs(action), frameId: frame.id, frameFetchedAtMs: frame.fetchedAtMs, frameAgeMs: frame.ageMsAtFetch, trace: { ...trace, actAtMs } };
+					return { status: "running", checkpoint: { phase: "send", pulse } };
 				}, context);
+				if (superseded) recorder.event("superseded", { call: answer.call, frame_id: frame.id });
 				if (release) await game.sendInput({ release_all: true }).catch(() => undefined);
 			},
 
@@ -164,6 +226,7 @@ export function createStepTask({ game, clock, config, brain, model, prompts }: D
 				}, context);
 				if (!current) return;
 				let error: string | null = null;
+				const sendStartMs = clock.now();
 				await game.sendInput(pulse.request).catch((e: Error) => {
 					error = `send ${e.name}: ${e.message}`.slice(0, 300);
 				});
@@ -174,29 +237,34 @@ export function createStepTask({ game, clock, config, brain, model, prompts }: D
 						const failed = doc.lines.findLast((l) => l.step === pulse.id);
 						if (failed !== undefined) failed.error = error;
 					}
-					return { status: "running", checkpoint: { phase: "wait", pulse, sentAtMs, error } };
+					return { status: "running", checkpoint: { phase: "wait", pulse, sendStartMs, sentAtMs, error } };
 				}, context);
 			},
 
 			sending: async (task, runtime, context) => {
 				const { pulse } = task.state.checkpoint;
 				const sentAtMs = clock.now();
-				await runtime.commit(() => ({ status: "running", checkpoint: { phase: "wait", pulse, sentAtMs, error: null } }), context);
+				await runtime.commit(() => ({ status: "running", checkpoint: { phase: "wait", pulse, sendStartMs: sentAtMs, sentAtMs, error: null } }), context);
 			},
 
 			wait: async (task, runtime, context) => {
-				const { pulse, sentAtMs, error } = task.state.checkpoint;
+				const { pulse, sendStartMs, sentAtMs, error } = task.state.checkpoint;
 				const until = sentAtMs + (error === null ? pulse.moveMs + config.settleMs : 0);
 				await Promise.race([clock.sleep(Math.max(0, until - clock.now())), aborted(runtime.signal)]);
 				runtime.signal.throwIfAborted();
-				await runtime.commit(() => ({ status: "running", checkpoint: { phase: "report", pulse } }), context);
+				const waitEndMs = clock.now();
+				await runtime.commit(() => ({ status: "running", checkpoint: { phase: "report", pulse, sendStartMs, sentAtMs, waitEndMs } }), context);
 			},
 
 			report: async (task, runtime, context) => {
-				const { pulse } = task.state.checkpoint;
+				const { pulse, sendStartMs, sentAtMs, waitEndMs } = task.state.checkpoint;
 				await runtime.commit(async (tx) => {
 					const doc = await tx.doc(EpisodeDoc, runtime.conversationId);
 					if (doc.action?.id !== pulse.id || doc.outcome !== null) return completed("replaced");
+					const line = doc.lines.findLast((l) => l.step === pulse.id);
+					if (line !== undefined) {
+						line.phases = phasesOf(pulse.trace, { fetchedAtMs: pulse.frameFetchedAtMs, ageMsAtFetch: pulse.frameAgeMs }, { sendStartMs, sentAtMs, waitEndMs, reportAtMs: clock.now() });
+					}
 					doc.action = null;
 					await continueFrom(tx, doc, runtime.conversationId, pulse.frameId);
 					return completed("sent");

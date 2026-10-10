@@ -4,6 +4,7 @@ import type { Context } from "@earendil-works/chord";
 import type { Conversation, Task } from "@earendil-works/pi-durable";
 import type { Game } from "./bridge.ts";
 import { EpisodeDoc } from "./episode.ts";
+import type { Recorder } from "./runlog.ts";
 import type { StepInput } from "./step.ts";
 
 const POLL_MS = 100;
@@ -26,6 +27,7 @@ export type SteerWatch = {
 	file: string;
 	signal: AbortSignal;
 	context: Context;
+	recorder: Recorder;
 	onError?: (error: unknown) => void;
 };
 
@@ -34,7 +36,7 @@ export type SteerWatch = {
  * running pulse (its keys are released), or a model call in flight (its reply will not be sent). The count of lines read
  * is committed with the new step, so reading the whole file again after a restart admits nothing twice.
  */
-export async function watchSteering({ root, step, game, file, signal, context, onError }: SteerWatch): Promise<void> {
+export async function watchSteering({ root, step, game, file, signal, context, recorder, onError }: SteerWatch): Promise<void> {
 	let seen = 0;
 	while (!signal.aborted) {
 		try {
@@ -44,6 +46,7 @@ export async function watchSteering({ root, step, game, file, signal, context, o
 				continue;
 			}
 			seen = lines.length;
+			const arrivedAtMs = Date.now();
 			let replaced = false;
 			await root.commit(async (tx) => {
 				const doc = await tx.doc(EpisodeDoc, root.id);
@@ -55,7 +58,8 @@ export async function watchSteering({ root, step, game, file, signal, context, o
 				doc.round += 1;
 				doc.action = null;
 				replaced = true;
-				await tx.createTask(step, { round: doc.round, afterFrameId: null, steer: said.map(ownerText) }, { ownership: { kind: "conversation" }, conversationId: root.id, background: true });
+				recorder.event("steer", { lines: said, round: doc.round });
+				await tx.createTask(step, { round: doc.round, afterFrameId: null, steer: said.map((line) => ({ line, arrivedAtMs })) }, { ownership: { kind: "conversation" }, conversationId: root.id, background: true });
 			}, context);
 			if (replaced) await game.sendInput({ release_all: true }).catch(() => undefined);
 		} catch (error) {
