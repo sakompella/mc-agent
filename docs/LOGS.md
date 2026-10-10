@@ -39,8 +39,8 @@ PNG frames are stored as they are. Nothing re-encodes an image. Text compresses 
 
 ## The old logs
 
-- `python tools/logs_backfill.py stores --delete` turned every old SQLite store (`logs/agent-ts`, `logs/agent-ts-blocking`) into `logs/runs/legacy-<dir>-<stamp>/` with `store.jsonl`, `frames/` and a manifest. Each store was checked twice (the TypeScript exporter byte for byte, a Python check against the database), and only then deleted. A store whose episode had no outcome yet was left alone.
-- `python tools/logs_backfill.py logs` indexed the step logs and result files in `logs/agent/` (kind `steps` and `results`). Those files stay where they are, unchanged.
+- `tools/logs_backfill.py` (removed after it ran; it's at tag `harnesses-final`) turned every old SQLite store (`logs/agent-ts`, `logs/agent-ts-blocking`) into `logs/runs/legacy-<dir>-<stamp>/` with `store.jsonl`, `frames/` and a manifest. Each store was checked twice (the TypeScript exporter byte for byte, a Python check against the database), and only then deleted. A store whose episode had no outcome yet was left alone.
+- Its `logs` command indexed the step logs and result files in `logs/agent/` (kind `steps` and `results`). Those files stay where they are, unchanged.
 
 ## Sizes
 
