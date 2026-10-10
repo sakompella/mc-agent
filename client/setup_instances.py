@@ -16,10 +16,10 @@ MRPACK = ROOT / "_research/tmp/simply-optimized-up-to-date-1.21.11.mrpack"
 
 MODS = json.loads((CLIENT / "mods.json").read_text())
 INSTANCES = {
-    "sodium-min": (8766, ["sodium", "lithium"]),
-    "vulkan-min": (8767, ["vulkan", "lithium"]),
+    "sodium-min": (8766, ["sodium", "lithium", "kotlin"]),
+    "vulkan-min": (8767, ["vulkan", "lithium", "kotlin"]),
     "sodium-full": (8768, [
-        "sodium", "lithium", "fabric-api", "cloth", "ferrite", "if", "ec", "mc", "sl",
+        "sodium", "lithium", "kotlin", "fabric-api", "cloth", "ferrite", "if", "ec", "mc", "sl",
         "krypton", "c2me", "modernfix", "badopt", "zfn", "bbe",
     ]),
 }

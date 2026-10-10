@@ -4,11 +4,11 @@ Files only. Nothing here launches the client.
 
 | Instance | Port | Mods |
 |---|---|---|
-| `sodium-min` | 8766 | Sodium 0.8.15-beta.1, Lithium 0.21.4, clef-bridge |
-| `vulkan-min` | 8767 | VulkanMod 0.6.8, Lithium 0.21.4, clef-bridge |
+| `sodium-min` | 8766 | Sodium 0.8.15-beta.1, Lithium 0.21.4, Fabric Language Kotlin 1.14.2, clef-bridge |
+| `vulkan-min` | 8767 | VulkanMod 0.6.8, Lithium 0.21.4, Fabric Language Kotlin 1.14.2, clef-bridge |
 | `sodium-full` | 8768 | sodium-min + Fabric API, Cloth Config, FerriteCore, ImmediatelyFast, Entity Culling, More Culling, ScalableLux, Krypton, C2ME, ModernFix, BadOptimizations, ZFastNoise, Better Block Entities |
 
-Sodium bundles the Fabric API modules it needs. Fabric API is only in `sodium-full` (Entity Culling needs it).
+clef-bridge is written in Kotlin and needs Fabric Language Kotlin in every instance. Sodium bundles the Fabric API modules it needs. Fabric API is only in `sodium-full` (Entity Culling needs it).
 Lithium does not need it. `vulkan-min` has no Sodium: Sodium declares `breaks vulkanmod`.
 
 ## Layout

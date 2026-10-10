@@ -1,0 +1,206 @@
+package dev.clef.bridge
+
+import com.google.gson.Gson
+import net.jqwik.api.Arbitraries
+import net.jqwik.api.Arbitrary
+import net.jqwik.api.Combinators
+import net.jqwik.api.ForAll
+import net.jqwik.api.Property
+import net.jqwik.api.Provide
+import org.junit.jupiter.api.Assertions.assertDoesNotThrow
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+
+class InputRequestTest {
+    private fun rejects(body: String) {
+        assertThrows<IllegalArgumentException>(body) { InputRequest.parse(body) }
+    }
+
+    private val wireNames = Action.entries.map { it.wire }
+
+    @Test
+    fun namesAreExactlyTheSupportedSet() {
+        assertEquals(22, Action.entries.size)
+        assertEquals(22, wireNames.toSet().size)
+        assertTrue(wireNames.containsAll(listOf("forward", "back", "left", "right", "jump", "sneak",
+            "sprint", "attack", "use", "inventory", "drop", "hotbar_1", "hotbar_9", "close_screen", "respawn")))
+        assertTrue((1..9).all { Action.fromWire("hotbar_$it") != null })
+    }
+
+    @Test
+    fun parsesValidBodies() {
+        val r = InputRequest.parse(""" {"hold":["forward","sprint"],"release":["back"],"tap":["hotbar_3"],"release_all":true} """)
+        assertEquals(listOf(Action.FORWARD, Action.SPRINT), r.hold)
+        assertEquals(listOf(Action.BACK), r.release)
+        assertEquals(listOf(Action.HOTBAR_3), r.tap)
+        assertTrue(r.releaseAll)
+        assertEquals(0.0, r.yawDeg)
+        assertEquals(0.0, r.pitchDeg)
+
+        val empty = InputRequest.parse("{}")
+        assertEquals(emptyList<Action>(), empty.hold)
+        assertFalse(empty.releaseAll)
+    }
+
+    @Test
+    fun holdMsIsOptionalAndBounded() {
+        assertEquals(0, InputRequest.parse("""{"hold":["forward"]}""").holdMs)
+        assertEquals(250, InputRequest.parse("""{"hold":["forward"],"hold_ms":250}""").holdMs)
+        assertEquals(5000, InputRequest.parse("""{"hold_ms":5000}""").holdMs)
+        rejects("""{"hold_ms":0}""")
+        rejects("""{"hold_ms":-1}""")
+        rejects("""{"hold_ms":5001}""")
+        rejects("""{"hold_ms":2.5}""")
+        rejects("""{"hold_ms":"250"}""")
+        rejects("""{"hold_ms":null}""")
+        rejects("""{"hold_ms":1,"hold_ms":2}""")
+    }
+
+    @Test
+    fun everyNameIsAccepted() {
+        val all = wireNames.joinToString(",") { "\"$it\"" }
+        assertEquals(Action.entries, InputRequest.parse("""{"tap":[$all]}""").tap)
+    }
+
+    @Test
+    fun rejectsBadJsonAndWrongTopLevel() {
+        for (body in listOf("", "   ", "{", """{"hold":[}""", "[]", "\"hold\"", "null", "42", "true", "{} {}", "{}x",
+            "{hold:[]}", "{'hold':[]}", """{"hold":[],}""")) {
+            rejects(body)
+        }
+    }
+
+    @Test
+    fun rejectsWrongFieldTypes() {
+        for (body in listOf("""{"hold":"forward"}""", """{"hold":null}""", """{"hold":{}}""", """{"hold":5}""",
+            """{"hold":[1]}""", """{"hold":[null]}""", """{"hold":[true]}""", """{"hold":[["forward"]]}""",
+            """{"hold":[{}]}""", """{"tap":1.5}""", """{"release":false}""", """{"release_all":"true"}""",
+            """{"release_all":1}""", """{"release_all":null}""", """{"release_all":[]}""")) {
+            rejects(body)
+        }
+    }
+
+    @Test
+    fun rejectsUnknownNamesAndCase() {
+        for (body in listOf("""{"hold":["fly"]}""", """{"hold":["Forward"]}""", """{"tap":[""]}""",
+            """{"tap":["hotbar_0"]}""", """{"tap":["hotbar_10"]}""", """{"release":[" jump"]}""")) {
+            rejects(body)
+        }
+    }
+
+    @Test
+    fun rejectsUnknownAndDuplicateFields() {
+        for (body in listOf("""{"foo":1}""", """{"yaw":10}""", """{"pitch":10}""", """{"yawDeg":10}""",
+            """{"pitchDeg":10}""", """{"yaw_deg":1,"pitch_deg":2}""", """{"look":{"yaw":1}}""", """{"Hold":[]}""",
+            """{"hold":[],"hold":[]}""")) {
+            rejects(body)
+        }
+    }
+
+    @Test
+    fun parsesLookWithExactDecimals() {
+        val r = InputRequest.parse("""{"look":{"yaw_deg":-12.5,"pitch_deg":0.1}}""")
+        assertEquals(-12.5, r.yawDeg)
+        assertEquals(0.1, r.pitchDeg)
+        assertEquals(180.0, InputRequest.parse("""{"look":{"yaw_deg":1.8e2}}""").yawDeg)
+        val yawOnly = InputRequest.parse("""{"look":{"yaw_deg":33.25}}""")
+        assertEquals(33.25, yawOnly.yawDeg)
+        assertEquals(0.0, yawOnly.pitchDeg)
+        val pitchOnly = InputRequest.parse("""{"look":{"pitch_deg":-89.999}}""")
+        assertEquals(0.0, pitchOnly.yawDeg)
+        assertEquals(-89.999, pitchOnly.pitchDeg)
+        assertEquals(0.0, InputRequest.parse("""{"look":{}}""").yawDeg)
+    }
+
+    @Test
+    fun rejectsBadLook() {
+        for (body in listOf("""{"look":null}""", """{"look":5}""", """{"look":[]}""", """{"look":"x"}""",
+            """{"look":{"yaw_deg":"1"}}""", """{"look":{"yaw_deg":null}}""", """{"look":{"pitch_deg":true}}""",
+            """{"look":{"pitch_deg":[1]}}""", """{"look":{"yaw_deg":NaN}}""", """{"look":{"yaw_deg":Infinity}}""",
+            """{"look":{"pitch_deg":-Infinity}}""", """{"look":{"pitch_deg":1e999}}""", """{"look":{"yaw":1}}""",
+            """{"look":{"yawDeg":1}}""", """{"look":{"roll_deg":1}}""", """{"look":{"yaw_deg":1,"yaw_deg":2}}""")) {
+            rejects(body)
+        }
+    }
+
+    @Test
+    fun rejectsNonFiniteNumbers() {
+        rejects("""{"yaw":NaN}""")
+        rejects("""{"yaw":Infinity}""")
+        rejects("""{"yaw":1e999}""")
+        assertThrows<IllegalArgumentException> { InputRequest(yawDeg = Double.NaN) }
+        assertThrows<IllegalArgumentException> { InputRequest(pitchDeg = Double.POSITIVE_INFINITY) }
+    }
+
+    @Test
+    fun enforcesLimits() {
+        val ok = List(InputRequest.MAX_NAMES_PER_LIST) { "\"jump\"" }.joinToString(",")
+        assertEquals(InputRequest.MAX_NAMES_PER_LIST, InputRequest.parse("""{"tap":[$ok]}""").tap.size)
+        rejects("""{"tap":[$ok,"jump"]}""")
+
+        rejects("""{"tap":[]}""" + " ".repeat(InputRequest.MAX_BODY_CHARS))
+        val exactly = "{}" + " ".repeat(InputRequest.MAX_BODY_CHARS - 2)
+        assertDoesNotThrow { InputRequest.parse(exactly) }
+    }
+
+    @Test
+    fun constructorRejectsWhatParseRejects() {
+        assertThrows<IllegalArgumentException> { InputRequest(tap = List(InputRequest.MAX_NAMES_PER_LIST + 1) { Action.JUMP }) }
+        assertThrows<IllegalArgumentException> { InputRequest(holdMs = -1) }
+        assertThrows<IllegalArgumentException> { InputRequest(holdMs = InputRequest.MAX_HOLD_MS + 1) }
+    }
+
+    @Test
+    fun aBodyWithSeveralFaultsReportsTheFieldFaultFirst() {
+        val error = assertThrows<IllegalArgumentException> { InputRequest.parse("""{"hold":["fly"],"foo":1}""") }
+        assertEquals("unknown field: foo", error.message)
+    }
+
+    @Provide
+    fun requests(): Arbitrary<InputRequest> {
+        val actions = Arbitraries.of(Action::class.java).list().ofMaxSize(InputRequest.MAX_NAMES_PER_LIST)
+        val angles = Arbitraries.doubles().between(-1e6, 1e6)
+        val holdMs = Arbitraries.longs().between(0, InputRequest.MAX_HOLD_MS)
+        return Combinators.combine(actions, actions, actions, Arbitraries.of(true, false), angles, angles, holdMs)
+            .`as` { hold, release, tap, releaseAll, yaw, pitch, ms -> InputRequest(hold, release, tap, releaseAll, yaw, pitch, ms) }
+    }
+
+    /** The fields a client would send for [request], leaving out every field at its default. */
+    private fun fields(request: InputRequest): Map<String, Any> = buildMap {
+        if (request.hold.isNotEmpty()) put("hold", request.hold.map { it.wire })
+        if (request.release.isNotEmpty()) put("release", request.release.map { it.wire })
+        if (request.tap.isNotEmpty()) put("tap", request.tap.map { it.wire })
+        if (request.releaseAll) put("release_all", true)
+        if (request.holdMs > 0) put("hold_ms", request.holdMs)
+        if (request.yawDeg != 0.0 || request.pitchDeg != 0.0) put("look", mapOf("yaw_deg" to request.yawDeg, "pitch_deg" to request.pitchDeg))
+    }
+
+    @Property
+    fun everyValidRequestSurvivesTheWire(@ForAll("requests") request: InputRequest) {
+        assertEquals(request, InputRequest.parse(Gson().toJson(fields(request))))
+    }
+
+    @Property
+    fun anyUnknownFieldIsRejected(@ForAll("requests") request: InputRequest, @ForAll field: String) {
+        if (field in setOf("hold", "release", "tap", "release_all", "look", "hold_ms")) return
+        rejects(Gson().toJson(fields(request) + (field to 1)))
+    }
+
+    @Property
+    fun anyNameOutsideTheSetIsRejected(@ForAll name: String) {
+        if (name in wireNames) return
+        rejects(Gson().toJson(mapOf("hold" to listOf("forward", name))))
+    }
+
+    @Property
+    fun arbitraryTextIsParsedOrRejectedNeverCrashes(@ForAll text: String) {
+        try {
+            InputRequest.parse(text)
+        } catch (e: IllegalArgumentException) {
+            return
+        }
+    }
+}
