@@ -51,13 +51,19 @@ const interact = (host: ToolHost): AsyncTool<ReturnType<typeof interactSchema>> 
 	start: (args) => host.direct({ kind: "hold-interaction", button: args.button, duration: args.ms, anchor: null }, args.why ?? args.button),
 });
 
-const lookSchema = () => Type.Object({ yaw_degrees: Type.Integer({ minimum: -90, maximum: 90 }), pitch_degrees: Type.Optional(Type.Integer({ minimum: -45, maximum: 45 })), over_ms: Type.Optional(oneOf(LOOK_OVER_MS)) });
+const lookSchema = () =>
+	Type.Object({
+		yaw_degrees: Type.Integer({ minimum: -90, maximum: 90, description: "Change of facing: positive turns right, negative left." }),
+		pitch_degrees: Type.Optional(Type.Integer({ minimum: -45, maximum: 45, description: "Change of view angle: positive looks down, negative looks up. 0 keeps it." })),
+		over_ms: Type.Optional(oneOf(LOOK_OVER_MS)),
+	});
 
 const look = (host: ToolHost): AsyncTool<ReturnType<typeof lookSchema>> => ({
 	kind: "async",
 	touchesGame: true,
 	name: "look",
-	description: "Turn the camera by a bounded angle. Positive yaw turns right, negative left. Replies at once; the result comes later as an event.",
+	description:
+		"Turn the camera by a bounded angle, relative to where it points now. Positive yaw turns right, negative left. Positive pitch looks down, negative up; to level the view again, turn the pitch back by the same amount. Replies at once; the result comes later as an event.",
 	parameters: lookSchema(),
 	start: (args) => host.direct({ kind: "look", yaw: degrees(args.yaw_degrees), pitch: degrees(args.pitch_degrees ?? 0), overMs: args.over_ms ?? 0 }, "look"),
 });

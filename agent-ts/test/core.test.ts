@@ -3,6 +3,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { Type } from "@earendil-works/pi-ai";
 import fc from "fast-check";
 import { admit, DEFAULT_LIMITS } from "../src/admit.ts";
+import { agentTools } from "../src/agent-tools.ts";
 import { buildSummary, isBusy, DEFAULT_COMPACTION, shouldCompactEarly, SUMMARY_MARK } from "../src/compaction.ts";
 import { DeadlineExceeded, VirtualClock } from "../src/clock.ts";
 import type { MessageId } from "../src/ids.ts";
@@ -119,6 +120,14 @@ describe("tools", () => {
 		// @ts-expect-error blocking tools never touch the game
 		const bad: AgentTool<typeof params> = { ...fine, touchesGame: true };
 		expect([fine, bad]).toHaveLength(2);
+	});
+
+	test("the look tool says which way pitch turns, the way the bridge applies it (mod/README.md: positive pitch looks down)", () => {
+		const unused = async () => (await import("better-result")).Result.ok("");
+		const host = { setInstruction: unused, stopMovement: unused, direct: unused, handOffToGui: unused, notes: unused, recall: unused, say: unused };
+		const look = agentTools(host).find((tool) => tool.name === "look");
+		expect(look?.description).toContain("Positive pitch looks down, negative up");
+		expect(JSON.stringify(look?.parameters)).toContain("positive looks down");
 	});
 
 	test("an async tool ends its turn once started; a blocking one does not", async () => {
