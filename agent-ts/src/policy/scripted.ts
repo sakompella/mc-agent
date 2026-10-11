@@ -19,6 +19,8 @@ const isFailure = <T>(answer: T | DecisionError): answer is DecisionError => ans
 
 export class ScriptedMovement implements ControlPolicy {
 	calls = 0;
+	/** Every packet it was asked about, for the tests. */
+	readonly packets: ControlPacket[] = [];
 	constructor(
 		private readonly script: MovementScript,
 		private readonly options: ScriptedOptions,
@@ -26,6 +28,7 @@ export class ScriptedMovement implements ControlPolicy {
 
 	async propose(packet: ControlPacket, signal: AbortSignal): Promise<Result<PolicyResult, DecisionError>> {
 		const call = this.calls++;
+		this.packets.push(packet);
 		await this.options.clock.sleep(this.options.latencyMs?.(call) ?? 0);
 		signal.throwIfAborted();
 

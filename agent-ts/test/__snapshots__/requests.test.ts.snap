@@ -1,0 +1,307 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`a fixed simulated run asks the main model and the movement controller exactly this 1`] = `
+{
+  "main": [
+    [
+      "",
+      
+"The game session has started. You are lamo. Look at the picture, decide what is worth doing, and begin. Write notes if you want to keep track of something.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture 5292541b38b8d021]",
+    ],
+    [
+      "",
+      
+"The game session has started. You are lamo. Look at the picture, decide what is worth doing, and begin. Write notes if you want to keep track of something.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture 5292541b38b8d021]",
+      "Running. The movement controller now follows "walk to the tree ahead" for up to 20 s. You will get an event when it ends, hands back, or something happens. You do not need to wait.",
+      
+"The movement controller handed back: a tree is right in front of me. It is stopped until you give a new instruction.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture 3f492900cd44dbe5]",
+    ],
+    [
+      "",
+      
+"The game session has started. You are lamo. Look at the picture, decide what is worth doing, and begin. Write notes if you want to keep track of something.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture 5292541b38b8d021]",
+      "Running. The movement controller now follows "walk to the tree ahead" for up to 20 s. You will get an event when it ends, hands back, or something happens. You do not need to wait.",
+      
+"The movement controller handed back: a tree is right in front of me. It is stopped until you give a new instruction.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture 3f492900cd44dbe5]",
+      "Running: hold attack for 2000 ms (act7). The bridge applies it within a tick; its result comes as an event.",
+      
+"Your action finished. hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture affcc770ebc45ba9]",
+    ],
+    [
+      "",
+      
+"The game session has started. You are lamo. Look at the picture, decide what is worth doing, and begin. Write notes if you want to keep track of something.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture 5292541b38b8d021]",
+      "Running. The movement controller now follows "walk to the tree ahead" for up to 20 s. You will get an event when it ends, hands back, or something happens. You do not need to wait.",
+      
+"The movement controller handed back: a tree is right in front of me. It is stopped until you give a new instruction.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture 3f492900cd44dbe5]",
+      "Running: hold attack for 2000 ms (act7). The bridge applies it within a tick; its result comes as an event.",
+      
+"Your action finished. hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture affcc770ebc45ba9]",
+      "Running. The movement controller now follows "walk to the tree ahead" for up to 20 s. You will get an event when it ends, hands back, or something happens. You do not need to wait.",
+      
+"The movement controller handed back: a tree is right in front of me. It is stopped until you give a new instruction.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture aaf33a47483b276a]",
+    ],
+    [
+      "",
+      
+"The game session has started. You are lamo. Look at the picture, decide what is worth doing, and begin. Write notes if you want to keep track of something.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[an earlier picture, no longer attached]",
+      "Running. The movement controller now follows "walk to the tree ahead" for up to 20 s. You will get an event when it ends, hands back, or something happens. You do not need to wait.",
+      
+"The movement controller handed back: a tree is right in front of me. It is stopped until you give a new instruction.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture 3f492900cd44dbe5]",
+      "Running: hold attack for 2000 ms (act7). The bridge applies it within a tick; its result comes as an event.",
+      
+"Your action finished. hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture affcc770ebc45ba9]",
+      "Running. The movement controller now follows "walk to the tree ahead" for up to 20 s. You will get an event when it ends, hands back, or something happens. You do not need to wait.",
+      
+"The movement controller handed back: a tree is right in front of me. It is stopped until you give a new instruction.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture aaf33a47483b276a]",
+      "Running: hold attack for 2000 ms (act13). The bridge applies it within a tick; its result comes as an event.",
+      
+"Your action finished. hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture 9da9336e4e67d154]",
+    ],
+    [
+      "",
+      
+"The game session has started. You are lamo. Look at the picture, decide what is worth doing, and begin. Write notes if you want to keep track of something.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[an earlier picture, no longer attached]",
+      "Running. The movement controller now follows "walk to the tree ahead" for up to 20 s. You will get an event when it ends, hands back, or something happens. You do not need to wait.",
+      
+"The movement controller handed back: a tree is right in front of me. It is stopped until you give a new instruction.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[an earlier picture, no longer attached]",
+      "Running: hold attack for 2000 ms (act7). The bridge applies it within a tick; its result comes as an event.",
+      
+"Your action finished. hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture affcc770ebc45ba9]",
+      "Running. The movement controller now follows "walk to the tree ahead" for up to 20 s. You will get an event when it ends, hands back, or something happens. You do not need to wait.",
+      
+"The movement controller handed back: a tree is right in front of me. It is stopped until you give a new instruction.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture aaf33a47483b276a]",
+      "Running: hold attack for 2000 ms (act13). The bridge applies it within a tick; its result comes as an event.",
+      
+"Your action finished. hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture 9da9336e4e67d154]",
+      "Running. The movement controller now follows "walk to the tree ahead" for up to 20 s. You will get an event when it ends, hands back, or something happens. You do not need to wait.",
+      
+"The movement controller handed back: a tree is right in front of me. It is stopped until you give a new instruction.
+Screen: game.
+Health 20, hunger 20, armor 0, XP level 0."
+,
+      "[picture 166856d6e63b3515]",
+    ],
+  ],
+  "movement": [
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: nothing
+Last outcomes: []"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: []"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: []"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: []"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: []"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: []"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: []"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: nothing
+Last outcomes: ["hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened."]"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: ["hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened."]"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: ["hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened."]"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: ["hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened."]"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: ["hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened."]"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: ["hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened."]"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: nothing
+Last outcomes: ["hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.","hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened."]"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: ["hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.","hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened."]"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: ["hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.","hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened."]"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: ["hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.","hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened."]"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: ["hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.","hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened."]"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: ["hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.","hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened."]"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: ["hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.","hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened."]"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: ["hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.","hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened."]"
+,
+    
+"Objective: walk to the tree ahead
+Screen: game
+Input held: move, 350 ms left
+Last outcomes: ["hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.","hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened."]"
+,
+    
+"Objective: walk to the next tree ahead
+Screen: game
+Input held: nothing
+Last outcomes: ["hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.","hold attack for 2000 ms: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened."]"
+,
+  ],
+}
+`;
