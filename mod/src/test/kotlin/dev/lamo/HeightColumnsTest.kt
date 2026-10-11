@@ -32,6 +32,10 @@ class HeightColumnsTest {
         FULL(BlockView(listOf(Box(0.0, 0.0, 0.0, 1.0, 1.0, 1.0)), listOf(1.0), null)),
         LOWER_SLAB(BlockView(listOf(Box(0.0, 0.0, 0.0, 1.0, 0.5, 1.0)), listOf(0.5), null)),
         UPPER_SLAB(BlockView(listOf(Box(0.0, 0.5, 0.0, 1.0, 1.0, 1.0)), listOf(1.0), null)),
+        FENCE(BlockView(listOf(Box(0.375, 0.0, 0.375, 0.625, 1.0, 0.625)), listOf(1.5), null)),
+        WALL(BlockView(listOf(Box(0.25, 0.0, 0.25, 0.75, 1.0, 0.75)), listOf(1.5), null)),
+        STAIR(BlockView(listOf(Box(0.0, 0.0, 0.0, 1.0, 0.5, 1.0), Box(0.5, 0.5, 0.0, 1.0, 1.0, 1.0)), listOf(0.5, 1.0), null)),
+        TRAPDOOR(BlockView(listOf(Box(0.0, 0.8125, 0.0, 1.0, 1.0, 1.0)), listOf(1.0), null)),
         PLANT(BlockView(listOf(Box(0.125, 0.0, 0.125, 0.875, 0.8125, 0.875)), emptyList(), null)),
         WATER(BlockView(emptyList(), emptyList(), FluidView(FluidKind.WATER, 0.875))),
         LAVA(BlockView(emptyList(), emptyList(), FluidView(FluidKind.LAVA, 0.875))),
@@ -99,7 +103,12 @@ class HeightColumnsTest {
     }
 
     @Provide
-    fun scenes(): Arbitrary<Scene> {
+    fun scenes(): Arbitrary<Scene> = scenesWith(complex = false)
+
+    @Provide
+    fun complexScenes(): Arbitrary<Scene> = scenesWith(complex = true)
+
+    private fun scenesWith(complex: Boolean): Arbitrary<Scene> {
         val levels = TOP - FLOOR + 1
         val cells = Arbitraries.integers().between(0, 99).list().ofSize(SIDE * SIDE * levels)
         val entity = Combinators.combine(
@@ -116,7 +125,7 @@ class HeightColumnsTest {
                 val dx = i % SIDE - RADIUS
                 val dz = i / SIDE % SIDE - RADIUS
                 val level = i / (SIDE * SIDE) + FLOOR
-                world[Triple(dx, level, dz)] = kindOf(pick, level)
+                world[Triple(dx, level, dz)] = kindOf(pick, level, complex)
             }
             for ((level, kind) in stance.column) world[Triple(0, level, 0)] = kind
             val eyeSpace = Box(0.0, stance.surface + EYE_HEIGHT - 0.3, 0.0, 1.0, stance.surface + EYE_HEIGHT + 0.3, 1.0)
@@ -150,7 +159,7 @@ class HeightColumnsTest {
 
     @Property(tries = 100)
     fun aRayTellsOnlyAboutColumnsItCrossedBeforeItsEnd(
-        @ForAll("scenes") scene: Scene,
+        @ForAll("complexScenes") scene: Scene,
         @ForAll("poses") at: Pair<Double, Double>,
         @ForAll @DoubleRange(min = -180.0, max = 180.0) yaw: Double,
         @ForAll @DoubleRange(min = -40.0, max = 80.0) pitch: Double,
@@ -166,7 +175,7 @@ class HeightColumnsTest {
     /** Block spaces no ray reaches can hold anything: the grid stays the same. This is "nothing hidden reaches the grid", end to end. */
     @Property(tries = 25)
     fun whatNoRayReachesCannotChangeTheGrid(
-        @ForAll("scenes") scene: Scene,
+        @ForAll("complexScenes") scene: Scene,
         @ForAll("poses") at: Pair<Double, Double>,
         @ForAll @DoubleRange(min = -180.0, max = 180.0) yaw: Double,
         @ForAll @DoubleRange(min = -40.0, max = 60.0) pitch: Double,
@@ -196,10 +205,44 @@ class HeightColumnsTest {
     private fun level(n: Int) = HalfBlocks(2 * n)
 
     @Test
+    fun unseenThinShapesRemainAnAcceptedSparseSamplingLimit() {
+        val scene = flat(Triple(0, 0, 2) to Kind.FENCE)
+        val eye = scene.eye(0.1, 0.5)
+        val rays = listOf(0.0, -0.1, -0.25, -0.5).map { dy ->
+            RayCaster.cast(scene.world, emptyList(), eye, Vector3(0.0, dy, 1.0).normalized(), REACH)
+        }
+        assertEquals(1.5, scene.ground(BlockColumn(0, 2)))
+        // Accepted limit: no ray sees the fence, so this full/slab air inference can miss its +1.5 collision top.
+        assertEquals("<=+0.5?", HeightGrid.cellText(HeightColumns.accumulate(rays, 0, eye.y)[BlockColumn(0, 2)]))
+    }
+
+    @Test
+    fun aSeenComplexShapeDisablesAllAirBoundsInItsColumn() {
+        for (kind in listOf(Kind.FENCE, Kind.WALL, Kind.STAIR, Kind.TRAPDOOR)) {
+            val scene = flat(Triple(0, 0, 2) to kind)
+            val eye = scene.eye(0.5, 0.5)
+            val columns = scene.columns(Pose(eye, 0.0, 20.0, 70.0))
+            assertNull(columns[BlockColumn(0, 2)]?.atMost, "$kind must not get an air bound")
+        }
+    }
+
+    @Test
     fun flatGroundInViewIsExactlyZero() {
         val scene = flat()
         val columns = scene.columns(Pose(scene.eye(0.5, 0.5), 0.0, 20.0, 70.0))
         for (d in 1..5) assertEquals(ColumnHeights(level(0), level(0)), columns[BlockColumn(0, d)], "$d ahead")
+    }
+
+    @Test
+    fun openFlatGroundBeyondAOneBlockStepKeepsAirBoundsAndExactTops() {
+        val scene = flat(Triple(0, 0, 0) to Kind.FULL)
+        val eye = Vector3(0.5, 2.62, 0.5)
+        val columns = scene.columns(Pose(eye, 0.0, 35.0, 70.0))
+        assertTrue((1..5).any { columns[BlockColumn(0, it)]?.exact == level(0) })
+        val over = listOf(0.0, -0.1, -0.25, -0.5).map { dy ->
+            RayCaster.cast(scene.world, emptyList(), eye, Vector3(0.0, dy, 1.0).normalized(), REACH)
+        }
+        assertTrue(HeightColumns.accumulate(over, 0, eye.y).values.any { it.atMost != null })
     }
 
     @Test
@@ -345,15 +388,15 @@ class HeightColumnsTest {
         private fun overlaps(a: Box, b: Box) = a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY && a.minZ < b.maxZ && b.minZ < a.maxZ
 
         /** Mostly solid below the feet and mostly empty above, with every other kind mixed in, overhangs included. */
-        private fun kindOf(pick: Int, level: Int): Kind {
+        private fun kindOf(pick: Int, level: Int, complex: Boolean = true): Kind {
             val weights = if (level < 0) {
-                listOf(Kind.FULL to 62, Kind.LOWER_SLAB to 6, Kind.UPPER_SLAB to 6, Kind.AIR to 12, Kind.WATER to 7, Kind.LAVA to 3, Kind.WET_SLAB to 4)
+                listOf(Kind.FENCE to 2, Kind.WALL to 2, Kind.STAIR to 2, Kind.TRAPDOOR to 2, Kind.FULL to 54, Kind.LOWER_SLAB to 6, Kind.UPPER_SLAB to 6, Kind.AIR to 12, Kind.WATER to 7, Kind.LAVA to 3, Kind.WET_SLAB to 4)
             } else {
-                listOf(Kind.AIR to 64, Kind.FULL to 9, Kind.LOWER_SLAB to 5, Kind.UPPER_SLAB to 6, Kind.PLANT to 7, Kind.WATER to 5, Kind.LAVA to 2, Kind.WET_SLAB to 2)
+                listOf(Kind.FENCE to 2, Kind.WALL to 2, Kind.STAIR to 2, Kind.TRAPDOOR to 2, Kind.AIR to 56, Kind.FULL to 9, Kind.LOWER_SLAB to 5, Kind.UPPER_SLAB to 6, Kind.PLANT to 7, Kind.WATER to 5, Kind.LAVA to 2, Kind.WET_SLAB to 2)
             }
             var left = pick
             for ((kind, weight) in weights) {
-                if (left < weight) return kind
+                if (left < weight) return if (!complex && kind in listOf(Kind.FENCE, Kind.WALL, Kind.STAIR, Kind.TRAPDOOR)) Kind.AIR else kind
                 left -= weight
             }
             return Kind.AIR

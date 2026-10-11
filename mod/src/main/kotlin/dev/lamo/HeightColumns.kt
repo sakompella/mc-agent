@@ -66,7 +66,7 @@ sealed interface RayEnd {
      * The drawn shape of the block at [x], [y], [z]. [collisionTops] are the tops (world y) of its collision boxes; there are none for
      * a block one walks through, such as grass or a flower.
      */
-    class Block(val x: Int, val y: Int, val z: Int, val face: Face, val collisionTops: List<Double>) : RayEnd
+    class Block(val x: Int, val y: Int, val z: Int, val face: Face, val collisionTops: List<Double>, val airBoundsSafe: Boolean = true) : RayEnd
 }
 
 /** One ray from the eye. It crossed empty space for [length] blocks along [direction] (a unit vector) and then met [end]. */
@@ -112,6 +112,7 @@ object HeightColumns {
 
     private class Evidence {
         var highestTop: Double? = null
+        var airBoundsSafe = true
         val ruledOut = ArrayList<RuledOut>()
 
         fun top(y: Double) {
@@ -130,7 +131,7 @@ object HeightColumns {
 
         fun heights(eye: Double): ColumnHeights {
             val top = highestTop
-            val atMost = proofFloor(eye)?.let { HalfBlocks.nearest(max(it, top ?: it)) }
+            val atMost = if (!airBoundsSafe) null else proofFloor(eye)?.let { HalfBlocks.nearest(max(it, top ?: it)) }
             return ColumnHeights(top?.let(HalfBlocks::nearest), atMost)
         }
 
@@ -160,7 +161,8 @@ object HeightColumns {
             }
             if (block == null || hitColumn == null) continue
             val column = at(hitColumn)
-            column.blockSpace(block.y - feetY)
+            column.airBoundsSafe = column.airBoundsSafe && block.airBoundsSafe
+            if (block.airBoundsSafe) column.blockSpace(block.y - feetY)
             for (top in block.collisionTops) if (top - feetY <= eye + EPS) column.top(top - feetY)
         }
         return evidence.mapValues { it.value.heights(eye) }

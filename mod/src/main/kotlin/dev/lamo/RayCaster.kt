@@ -23,6 +23,11 @@ class FluidView(val kind: FluidKind, val surface: Double)
  * crosshair picks), the tops of its collision boxes and its fluid.
  */
 class BlockView(val drawn: List<Box>, val collisionTops: List<Double>, val fluid: FluidView?) {
+    /** Only full cubes and full-width half-block slabs support empty-space bounds. */
+    val airBoundsSafe = drawn.size == 1 && drawn.single().let {
+        it.minX == 0.0 && it.maxX == 1.0 && it.minZ == 0.0 && it.maxZ == 1.0 &&
+            ((it.minY == 0.0 && (it.maxY == 0.5 || it.maxY == 1.0)) || (it.minY == 0.5 && it.maxY == 1.0))
+    } && collisionTops == listOf(drawn.single().maxY)
     companion object {
         val EMPTY = BlockView(emptyList(), emptyList(), null)
     }
@@ -114,7 +119,7 @@ object RayCaster {
         for (box in view.drawn) {
             val (t, face) = entry(box.moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction) ?: continue
             // From inside a drawn shape nothing can be seen, so the ray stops at once and tells nothing.
-            if (face == null) offer(0.0, RayEnd.NotGround) else offer(t, RayEnd.Block(x, y, z, face, view.collisionTops.map { it + y }))
+            if (face == null) offer(0.0, RayEnd.NotGround) else offer(t, RayEnd.Block(x, y, z, face, view.collisionTops.map { it + y }, view.airBoundsSafe))
         }
         val fluid = view.fluid
         if (own != null) {
