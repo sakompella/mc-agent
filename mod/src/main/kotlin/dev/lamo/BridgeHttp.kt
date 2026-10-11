@@ -15,8 +15,7 @@ import javax.imageio.ImageWriteParam
 internal object BridgeHttp {
     private const val MAX_BODY_BYTES = 8192
 
-    /** How long one GET /height-grid keeps the client thread computing the grid each tick. */
-    private const val HEIGHT_GRID_INTEREST_MS = 2000L
+    private val heightGridQuery = Regex("frame=(0|[1-9][0-9]{0,18})")
     private val encoders = Semaphore(2)
     private val frameOptions = setOf("format", "width", "height", "quality")
 
@@ -87,9 +86,13 @@ internal object BridgeHttp {
             }
             "/height-grid" -> {
                 expect(method, "GET")
-                Lamo.heightGridWantedUntil = System.currentTimeMillis() + HEIGHT_GRID_INTEREST_MS
-                val grid = Lamo.heightGrid ?: return json(x, 503, mapOf("error" to "No height grid now"))
-                json(x, 200, grid.wire())
+                val frame = heightGridQuery.matchEntire(x.requestURI.rawQuery ?: "")?.groupValues?.get(1)?.toLong()
+                requireNotNull(frame) { "Expected frame=<X-Frame-Id of a frame>" }
+                val now = System.nanoTime()
+                Lamo.heightGridWantedUntil.accumulateAndGet(now + FrameGrids.LEASE_NS, FrameGrids::later)
+                val grid = FrameGrids.forFrame(Lamo.heightGrids, frame, now) ?: return json(x, 503, mapOf("error" to "No height grid for that frame"))
+                x.responseHeaders.set("X-Frame-Id", grid.frameId.toString())
+                json(x, 200, grid.report.wire())
             }
             "/frame" -> {
                 expect(method, "GET")

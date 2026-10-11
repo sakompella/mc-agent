@@ -175,10 +175,12 @@ class HeightColumnsTest {
         val pose = Pose(scene.eye(at.first, at.second), yaw, pitch, 70.0)
         val rays = scene.rays(pose)
         val (ox, oy, oz) = scene.offset
-        val hidden = scene.cells.keys.filter { (dx, level, dz) ->
+        fun reached(dx: Int, level: Int, dz: Int): Boolean {
             val space = Box(ox + dx - 1e-6, oy + level - 1e-6, oz + dz - 1e-6, ox + dx + 1 + 1e-6, oy + level + 1 + 1e-6, oz + dz + 1 + 1e-6)
-            rays.none { segmentMeets(it.eye, it.eye + it.direction * it.length, space) }
+            return rays.any { segmentMeets(it.eye, it.eye + it.direction * it.length, space) }
         }
+        // A block space is drawn by what it holds and, for a fluid, by whether the same fluid is above: that much of the next one is seen.
+        val hidden = scene.cells.keys.filter { (dx, level, dz) -> !reached(dx, level, dz) && !reached(dx, level - 1, dz) }
         val kinds = Kind.entries
         val changed = scene.with(hidden.withIndex().associate { (i, cell) -> cell to kinds[(i * 7 + seed) % kinds.size] })
         val feet = BlockColumn(ox, oz)

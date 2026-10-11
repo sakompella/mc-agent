@@ -44,11 +44,14 @@ object Lamo : ClientModInitializer {
     /** The newest screen snapshot, written on the client thread once per tick; HTTP threads only read it. */
     @Volatile internal var screen: ScreenReport? = null
 
-    /** The height grid of the newest captured frame, written on the render thread while a client has asked for one lately; HTTP threads only read it. */
-    @Volatile internal var heightGrid: HeightGridReport? = null
+    /**
+     * The height grids of the newest captured frames, oldest first, at most [FrameGrids.KEPT]. The render thread replaces the list
+     * while a client has asked for grids lately; HTTP threads only read it and serve a grid only for the frame it was computed for.
+     */
+    @Volatile internal var heightGrids: List<FrameGrid> = emptyList()
 
-    /** GET /height-grid sets this; the grid is computed only until then, so it costs nothing while nobody asks. */
-    @Volatile internal var heightGridWantedUntil = 0L
+    /** A System.nanoTime deadline that GET /height-grid pushes out; grids are computed only until then, so they cost nothing while nobody asks. */
+    internal val heightGridWantedUntil = AtomicLong(System.nanoTime())
     @Volatile internal var captureSubmitMs = 0.0
 
     @JvmField @Volatile
@@ -141,7 +144,7 @@ object Lamo : ClientModInitializer {
         lastCapture = now
         val capturedAt = System.currentTimeMillis()
         val id = ++frameId
-        publishHeightGrid(System.currentTimeMillis())
+        publishHeightGrid(id)
         try {
             if (!VULKAN) {
                 GlFrameCapture.submit(id, capturedAt)
@@ -276,16 +279,18 @@ object Lamo : ClientModInitializer {
         }
     }
 
-    private fun publishHeightGrid(now: Long) {
-        if (now > heightGridWantedUntil) {
-            heightGrid = null
+    /** Computes the grid of the frame [id], drawn this render pass, on the render thread that drew it. */
+    private fun publishHeightGrid(id: Long) {
+        val now = System.nanoTime()
+        if (now - heightGridWantedUntil.get() > 0) {
+            heightGrids = emptyList()
             return
         }
         try {
-            heightGrid = HeightGridReader.read(Minecraft.getInstance())
+            val report = HeightGridReader.read(Minecraft.getInstance()) ?: return
+            heightGrids = FrameGrids.added(heightGrids, FrameGrid(id, now, report))
             heightGridFailed = false
         } catch (e: Exception) {
-            heightGrid = null
             if (!heightGridFailed) LOG.warn("Height grid failed", e)
             heightGridFailed = true
         }
