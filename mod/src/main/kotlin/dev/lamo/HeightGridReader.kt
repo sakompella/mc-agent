@@ -114,13 +114,13 @@ internal object HeightGridReader {
             val fluidState = level.getFluidState(pos)
             if (state.isAir && fluidState.isEmpty) return BlockView.EMPTY
             val drawn = state.getShape(level, pos, context).toAabbs().map { Box(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }
-            val tops = state.getCollisionShape(level, pos, context).toAabbs().map { it.maxY }
+            val collision = state.getCollisionShape(level, pos, context).toAabbs().map { Box(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }
             val kind = when {
                 fluidState.`is`(FluidTags.WATER) -> FluidKind.WATER
                 fluidState.`is`(FluidTags.LAVA) -> FluidKind.LAVA
                 else -> null
             }
-            return BlockView(drawn, tops, kind?.let { FluidView(it, fluidState.getHeight(level, pos).toDouble()) })
+            return BlockView(drawn, collision, kind?.let { FluidView(it, fluidState.getHeight(level, pos).toDouble()) })
         }
     }
 }

@@ -18,16 +18,16 @@ enum class FluidKind { WATER, LAVA }
 /** A fluid in a block space, whose surface is [surface] above the bottom of the space (0 to 1). */
 class FluidView(val kind: FluidKind, val surface: Double)
 
-/**
- * What a ray needs of one block space, in the block's own space: the boxes of its [drawn] shape (the outline the game draws and the
- * crosshair picks), the tops of its collision boxes and its fluid.
- */
-class BlockView(val drawn: List<Box>, val collisionTops: List<Double>, val fluid: FluidView?) {
-    /** Only full cubes and full-width half-block slabs support empty-space bounds. */
-    val airBoundsSafe = drawn.size == 1 && drawn.single().let {
+/** Drawn and colliding boxes in a block's own space. Only the face at the first drawn hit may supply height evidence. */
+class BlockView(val drawn: List<Box>, val collision: List<Box>, val fluid: FluidView?) {
+    val collisionTops get() = collision.map { it.maxY }
+
+    /** Empty-space bounds support full cubes and full-width half-block slabs, not unseen parts of other shapes. */
+    val airBoundsSafe = drawn == collision && drawn.size == 1 && drawn.single().let {
         it.minX == 0.0 && it.maxX == 1.0 && it.minZ == 0.0 && it.maxZ == 1.0 &&
             ((it.minY == 0.0 && (it.maxY == 0.5 || it.maxY == 1.0)) || (it.minY == 0.5 && it.maxY == 1.0))
-    } && collisionTops == listOf(drawn.single().maxY)
+    }
+
     companion object {
         val EMPTY = BlockView(emptyList(), emptyList(), null)
     }
@@ -119,7 +119,17 @@ object RayCaster {
         for (box in view.drawn) {
             val (t, face) = entry(box.moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction) ?: continue
             // From inside a drawn shape nothing can be seen, so the ray stops at once and tells nothing.
-            if (face == null) offer(0.0, RayEnd.NotGround) else offer(t, RayEnd.Block(x, y, z, face, view.collisionTops.map { it + y }, view.airBoundsSafe))
+            if (face == null) {
+                offer(0.0, RayEnd.NotGround)
+            } else {
+                // A collision face must coincide with the face actually seen. Fence collision tops above their drawn tops do not.
+                val colliding = view.collision.any {
+                    val collisionHit = entry(it.moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction)
+                    collisionHit != null && collisionHit.second == face && abs(collisionHit.first - t) <= SLACK
+                }
+                val surface = if (colliding && face != Face.DOWN) eye.y + direction.y * t else null
+                offer(t, RayEnd.Block(x, y, z, face, surface, view.airBoundsSafe))
+            }
         }
         val fluid = view.fluid
         if (own != null) {

@@ -62,11 +62,9 @@ sealed interface RayEnd {
     /** Something drawn that is not a block: an entity or a fluid's surface. It stops the ray and says nothing of the ground. */
     data object NotGround : RayEnd
 
-    /**
-     * The drawn shape of the block at [x], [y], [z]. [collisionTops] are the tops (world y) of its collision boxes; there are none for
-     * a block one walks through, such as grass or a flower.
-     */
-    class Block(val x: Int, val y: Int, val z: Int, val face: Face, val collisionTops: List<Double>, val airBoundsSafe: Boolean = true) : RayEnd
+    /** The face actually seen; [surfaceY] is null unless that drawn face coincides with a collision face. */
+    class Block(val x: Int, val y: Int, val z: Int, val face: Face, val surfaceY: Double?, val airBoundsSafe: Boolean) : RayEnd
+
 }
 
 /** One ray from the eye. It crossed empty space for [length] blocks along [direction] (a unit vector) and then met [end]. */
@@ -88,12 +86,9 @@ data class ColumnHeights(val atLeast: HalfBlocks?, val atMost: HalfBlocks?) {
  * Turns rays into per-column ground heights (ADR-0001, height grid). Each ray tells only about the columns it crossed before its end and
  * the block it ended on, so nothing behind the first thing it met can reach the result.
  *
- * The ground of a column is the highest top of a block's collision box in it at or below the agent's eye, relative to the feet block. A
- * ray proves a lower bound when it ends on a block: the block's collision tops at or below the eye are tops of the column. It proves an
- * upper bound only together with others: a top above the bound must be ruled out all the way up to the eye, by blocks the rays met (one
- * block per block space, whose collision tops are known) and by empty space the rays crossed. Empty space rules out a top only for a
- * box that spans its column and is at least [MIN_THICKNESS] thick; that holds for full blocks, slabs and stairs' bottoms, not for a
- * floating trapdoor or the narrow part of a stair, fence or wall, which can hide in a gap between the rays.
+ * A visible colliding top measures that surface exactly. A visible colliding side proves only the height of its hit point as a lower
+ * bound. Neither reveals other collision tops in the same block. Empty-space upper bounds assume full-width half-block geometry;
+ * any complex shape hit disables those bounds for the entire column. Completely missed narrow/thin shapes remain a sampling limit.
  */
 object HeightColumns {
     /** The thinnest collision box empty space can rule out: half a block, the grid's resolution. */
@@ -112,16 +107,13 @@ object HeightColumns {
 
     private class Evidence {
         var highestTop: Double? = null
+        var highestSide: Double? = null
         var airBoundsSafe = true
         val ruledOut = ArrayList<RuledOut>()
 
-        fun top(y: Double) {
-            highestTop = max(highestTop ?: y, y)
-        }
-
-        /** The block space from [level] up holds a block the rays met, so every top within it is one of that block's. */
-        fun blockSpace(level: Int) {
-            ruledOut.add(RuledOut(level.toDouble(), level + 1.0, closed = true))
+        fun hit(face: Face, y: Double) {
+            if (face == Face.UP) highestTop = max(highestTop ?: y, y)
+            else if (face.dy == 0) highestSide = max(highestSide ?: y, y)
         }
 
         /** A ray crossed empty space from [low] to [high]: any box of at least [MIN_THICKNESS] with a top in between would have stopped it. */
@@ -131,8 +123,14 @@ object HeightColumns {
 
         fun heights(eye: Double): ColumnHeights {
             val top = highestTop
-            val atMost = if (!airBoundsSafe) null else proofFloor(eye)?.let { HalfBlocks.nearest(max(it, top ?: it)) }
-            return ColumnHeights(top?.let(HalfBlocks::nearest), atMost)
+            val side = highestSide
+            val lower = listOfNotNull(top, side).maxOrNull()
+            if (top != null && (side == null || side <= top + EPS)) {
+                val exact = HalfBlocks.nearest(top)
+                return ColumnHeights(exact, exact)
+            }
+            val atMost = if (!airBoundsSafe) null else proofFloor(eye)?.let { HalfBlocks.nearest(max(it, lower ?: it)) }
+            return ColumnHeights(lower?.let(HalfBlocks::nearest), atMost)
         }
 
         /** The lowest y such that every top above it, up to [eye], is ruled out; null when a top at [eye] itself is possible. */
@@ -161,9 +159,9 @@ object HeightColumns {
             }
             if (block == null || hitColumn == null) continue
             val column = at(hitColumn)
-            column.airBoundsSafe = column.airBoundsSafe && block.airBoundsSafe
-            if (block.airBoundsSafe) column.blockSpace(block.y - feetY)
-            for (top in block.collisionTops) if (top - feetY <= eye + EPS) column.top(top - feetY)
+            // Air only rules out tops up to the eye. A side in the eye's block layer may belong to a taller surface outside that proof.
+            column.airBoundsSafe = column.airBoundsSafe && block.airBoundsSafe && !(block.face.dy == 0 && block.y + 1.0 > eyeY)
+            block.surfaceY?.let { column.hit(block.face, it - feetY) }
         }
         return evidence.mapValues { it.value.heights(eye) }
     }

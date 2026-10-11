@@ -21,6 +21,8 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.tan
 
+private fun shape(vararg boxes: Box) = BlockView(boxes.toList(), boxes.toList(), null)
+
 /**
  * The height grid's rays and ray math against small voxel worlds of their own, made of half blocks, plants, fluids and entity boxes. The
  * caster under test is the one the mod uses; the ground truth is computed straight from the world's collision boxes.
@@ -29,17 +31,19 @@ class HeightColumnsTest {
     /** What a block space can hold, in its own space: its drawn shape, its collision tops and its fluid. */
     enum class Kind(val view: BlockView) {
         AIR(BlockView.EMPTY),
-        FULL(BlockView(listOf(Box(0.0, 0.0, 0.0, 1.0, 1.0, 1.0)), listOf(1.0), null)),
-        LOWER_SLAB(BlockView(listOf(Box(0.0, 0.0, 0.0, 1.0, 0.5, 1.0)), listOf(0.5), null)),
-        UPPER_SLAB(BlockView(listOf(Box(0.0, 0.5, 0.0, 1.0, 1.0, 1.0)), listOf(1.0), null)),
-        FENCE(BlockView(listOf(Box(0.375, 0.0, 0.375, 0.625, 1.0, 0.625)), listOf(1.5), null)),
-        WALL(BlockView(listOf(Box(0.25, 0.0, 0.25, 0.75, 1.0, 0.75)), listOf(1.5), null)),
-        STAIR(BlockView(listOf(Box(0.0, 0.0, 0.0, 1.0, 0.5, 1.0), Box(0.5, 0.5, 0.0, 1.0, 1.0, 1.0)), listOf(0.5, 1.0), null)),
-        TRAPDOOR(BlockView(listOf(Box(0.0, 0.8125, 0.0, 1.0, 1.0, 1.0)), listOf(1.0), null)),
+        FULL(shape(Box(0.0, 0.0, 0.0, 1.0, 1.0, 1.0))),
+        LOWER_SLAB(shape(Box(0.0, 0.0, 0.0, 1.0, 0.5, 1.0))),
+        UPPER_SLAB(shape(Box(0.0, 0.5, 0.0, 1.0, 1.0, 1.0))),
+        FENCE(BlockView(listOf(Box(0.375, 0.0, 0.375, 0.625, 1.0, 0.625)), listOf(Box(0.375, 0.0, 0.375, 0.625, 1.5, 0.625)), null)),
+        WALL(BlockView(listOf(Box(0.25, 0.0, 0.25, 0.75, 1.0, 0.75)), listOf(Box(0.25, 0.0, 0.25, 0.75, 1.5, 0.75)), null)),
+        STAIR(shape(Box(0.0, 0.0, 0.0, 1.0, 0.5, 1.0), Box(0.5, 0.5, 0.0, 1.0, 1.0, 1.0))),
+        TRAPDOOR(shape(Box(0.0, 0.8125, 0.0, 1.0, 1.0, 1.0))),
         PLANT(BlockView(listOf(Box(0.125, 0.0, 0.125, 0.875, 0.8125, 0.875)), emptyList(), null)),
         WATER(BlockView(emptyList(), emptyList(), FluidView(FluidKind.WATER, 0.875))),
         LAVA(BlockView(emptyList(), emptyList(), FluidView(FluidKind.LAVA, 0.875))),
-        WET_SLAB(BlockView(listOf(Box(0.0, 0.0, 0.0, 1.0, 0.5, 1.0)), listOf(0.5), FluidView(FluidKind.WATER, 0.875))),
+        WET_SLAB(BlockView(LOWER_SLAB.view.drawn, LOWER_SLAB.view.collision, FluidView(FluidKind.WATER, 0.875))),
+        ;
+
     }
 
     /** Where the agent is: on a full block, on a lower slab, or standing in water with its eye under the surface. */
@@ -64,7 +68,7 @@ class HeightColumnsTest {
             val view = kind(x - offset.first, y - offset.second, z - offset.third).view
             val fluid = view.fluid
             val above = kind(x - offset.first, y + 1 - offset.second, z - offset.third).view.fluid
-            if (fluid != null && above?.kind == fluid.kind) BlockView(view.drawn, view.collisionTops, FluidView(fluid.kind, 1.0)) else view
+            if (fluid != null && above?.kind == fluid.kind) BlockView(view.drawn, view.collision, FluidView(fluid.kind, 1.0)) else view
         }
 
         val worldEntities = entities.map { it.moved(offset.first.toDouble(), offset.second.toDouble(), offset.third.toDouble()) }
@@ -146,14 +150,25 @@ class HeightColumnsTest {
     ) {
         val pose = Pose(scene.eye(at.first, at.second), yaw, pitch, fov)
         for ((column, heights) in scene.columns(pose)) {
-            val ground = scene.ground(column)
-            if (ground == Double.NEGATIVE_INFINITY) {
+            val dx = column.x - scene.offset.first
+            val dz = column.z - scene.offset.third
+            val tops = (FLOOR - 1..TOP).flatMap { y -> scene.kind(dx, y, dz).view.collisionTops.map { y + it } }
+            val highest = tops.maxOrNull()
+            if (highest == null) {
                 assertNull(heights.atLeast, "a lower bound for $column, which has no ground")
                 continue
             }
-            val truth = HalfBlocks.nearest(ground)
-            heights.atLeast?.let { assertTrue(it <= truth, "lower bound ${it.text()} of $column above its ground ${truth.text()} ($ground)") }
-            heights.atMost?.let { assertTrue(it >= truth, "upper bound ${it.text()} of $column below its ground ${truth.text()} ($ground)") }
+            heights.atLeast?.let { assertTrue(it <= HalfBlocks.nearest(highest), "lower bound ${it.text()} above every true ground surface in $column") }
+            if (heights.exact != null) {
+                // ADR-0001 measures the observed top, not the highest hidden top elsewhere in the column.
+                assertTrue(heights.exact in tops.map(HalfBlocks::nearest), "exact ${heights.exact} is not a real ground surface in $column")
+            } else {
+                // Air bounds rule out supported geometry only up to the eye.
+                val ground = scene.ground(column)
+                if (ground != Double.NEGATIVE_INFINITY) heights.atMost?.let {
+                    assertTrue(it >= HalfBlocks.nearest(ground), "upper bound ${it.text()} below true ground $ground in $column")
+                }
+            }
         }
     }
 
@@ -217,13 +232,58 @@ class HeightColumnsTest {
     }
 
     @Test
-    fun aSeenComplexShapeDisablesAllAirBoundsInItsColumn() {
+    fun aSeenComplexSideDisablesAllAirBoundsInItsColumn() {
         for (kind in listOf(Kind.FENCE, Kind.WALL, Kind.STAIR, Kind.TRAPDOOR)) {
             val scene = flat(Triple(0, 0, 2) to kind)
-            val eye = scene.eye(0.5, 0.5)
-            val columns = scene.columns(Pose(eye, 0.0, 20.0, 70.0))
-            assertNull(columns[BlockColumn(0, 2)]?.atMost, "$kind must not get an air bound")
+            val eye = Vector3(0.55, 0.9, 0.5)
+            val side = RayCaster.cast(scene.world, emptyList(), eye, Vector3(0.0, 0.0, 1.0), REACH)
+            val air = RaySample(Vector3(0.1, 1.62, 0.5), Vector3(0.0, 0.0, 1.0), REACH, RayEnd.Clear)
+            assertTrue(!(side.end as RayEnd.Block).airBoundsSafe)
+            assertNull(HeightColumns.accumulate(listOf(air, side), 0, EYE_HEIGHT)[BlockColumn(0, 2)]?.atMost, "$kind side must not get an air bound")
         }
+    }
+
+    @Test
+    fun theLowerStairTopDoesNotExposeItsUnseenUpperHalf() {
+        val scene = flat(Triple(0, 0, 2) to Kind.STAIR)
+        val eye = scene.eye(0.1, 0.5)
+        val ray = RayCaster.cast(scene.world, emptyList(), eye, Vector3(0.0, 0.5 - 1.62, 2.0).normalized(), REACH)
+        val block = ray.end as RayEnd.Block
+        assertEquals(Face.UP, block.face)
+        assertEquals(0.5, block.surfaceY!!, 1e-9)
+        assertEquals("+0.5", HeightGrid.cellText(HeightColumns.accumulate(listOf(ray), 0, eye.y)[BlockColumn(0, 2)]))
+    }
+
+    @Test
+    fun aFenceVisualTopDoesNotExposeItsInvisibleCollisionTop() {
+        val scene = flat(Triple(0, 0, 2) to Kind.FENCE)
+        val eye = scene.eye(0.5, 0.5)
+        val ray = RayCaster.cast(scene.world, emptyList(), eye, toward(eye, 0.5, 1.0, 2.5), REACH)
+        val block = ray.end as RayEnd.Block
+        assertEquals(Face.UP, block.face)
+        assertNull(block.surfaceY)
+        assertEquals("?", HeightGrid.cellText(HeightColumns.accumulate(listOf(ray), 0, eye.y)[BlockColumn(0, 2)]))
+    }
+
+    @Test
+    fun aSideAboveTheEyeCannotBecomeExactFromAirBelowIt() {
+        val scene = flat(Triple(0, 2, 2) to Kind.FULL)
+        val eye = Vector3(0.5, 2.12, 0.5)
+        val side = RayCaster.cast(scene.world, emptyList(), eye, toward(eye, 0.5, 2.4, 2.0), REACH)
+        val under = RaySample(Vector3(0.1, 1.99, 0.5), Vector3(0.0, 0.0, 1.0), REACH, RayEnd.Clear)
+        val height = HeightColumns.accumulate(listOf(under, side), 0, eye.y)[BlockColumn(0, 2)]
+        assertEquals(HalfBlocks(5), height?.atLeast)
+        assertNull(height?.atMost)
+    }
+
+    @Test
+    fun aSideProvesOnlyItsHitHeightNotTheBlocksTop() {
+        val scene = flat(Triple(0, 0, 2) to Kind.FULL)
+        val eye = scene.eye(0.5, 0.5)
+        val ray = RayCaster.cast(scene.world, emptyList(), eye, toward(eye, 0.5, 0.5, 2.0), REACH)
+        val hitY = (ray.eye + ray.direction * ray.length).y
+        assertEquals(0.5, hitY, 1e-9)
+        assertEquals(HalfBlocks(1), HeightColumns.accumulate(listOf(ray), 0, eye.y)[BlockColumn(0, 2)]?.atLeast)
     }
 
     @Test
@@ -254,12 +314,12 @@ class HeightColumnsTest {
     }
 
     @Test
-    fun oneRayOnATopIsALowerBoundOnly() {
+    fun oneRayOnATopMeasuresThatTopExactly() {
         val scene = flat()
         val eye = scene.eye(0.5, 0.5)
         val ray = RayCaster.cast(scene.world, emptyList(), eye, toward(eye, 0.5, 0.0, 3.5), REACH)
         assertEquals(Face.UP, (ray.end as RayEnd.Block).face)
-        assertEquals(ColumnHeights(level(0), null), HeightColumns.accumulate(listOf(ray), 0, eye.y)[BlockColumn(0, 3)])
+        assertEquals(ColumnHeights(level(0), level(0)), HeightColumns.accumulate(listOf(ray), 0, eye.y)[BlockColumn(0, 3)])
     }
 
     @Test
@@ -279,7 +339,7 @@ class HeightColumnsTest {
         val ray = RayCaster.cast(scene.world, emptyList(), eye, toward(eye, 0.5, 0.4, 2.5), REACH)
         val block = ray.end as RayEnd.Block
         assertEquals(2, block.z)
-        assertEquals(emptyList<Double>(), block.collisionTops)
+        assertNull(block.surfaceY)
         val columns = HeightColumns.accumulate(listOf(ray), 0, eye.y)
         assertNull(columns[BlockColumn(0, 2)]?.atLeast)
         assertNull(columns[BlockColumn(0, 3)])
