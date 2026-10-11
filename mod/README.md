@@ -34,6 +34,7 @@ The API returns only what the player's screen shows (ADR-0001): rendered pixels,
 - `GET /health`: `ok`, `minecraft_version`, `renderer`, `window_width`, `window_height`, `fps`. The renderer string uses the game's GPU-device renderer, vendor, and version methods.
 - `GET /frame?format=jpeg&width=640&height=360&quality=85`: newest available image. PNG also supported. Width 1..1920, height 1..1080, JPEG quality 1..100. Explicit width/height stretches to that shape. Headers `X-Frame-Id`, `X-Captured-At-Ms`, `X-Age-Ms`, `X-Readback-Ms`, `X-Encode-Ms`. No frame queue. 503 before the first frame; 429 if both encoder slots are busy. Responses are not cached.
 - `GET /screen`: what the player's screen shows, as JSON. Read-only. See "Screen state" below. 503 before the first client tick.
+- `GET /height-grid`: the ground heights in view, as JSON. Read-only and optional. See "Height grid" below. 503 while there is none.
 - `POST /input`: validates the whole request before queueing it. Returns 202 on admission, 400 for invalid JSON/names/types, 429 if the bounded input queue is full. Applies at the next client tick.
 - `GET /stats`: frame interval, capture, and limiter sleep statistics since reset. `POST /stats/reset` clears them.
 
@@ -61,6 +62,22 @@ A hold keeps the key down until released. With `hold_ms` (integer 1..5000, optio
 - `chat`: only in `world` and `chat`. The chat and system lines the game draws now, text only, newest last. The HUD overlay lists lines younger than 10 s (200 GUI ticks) and drops them all if chat is hidden or the HUD is off. The open chat screen lists the page you see, scroll included. Lines the game wrapped are joined back into one message.
 
 Not reported, by rule: coordinates, facing, the targeted block or entity, entity data, anything from the debug screen, server data. The action bar, titles and the hotbar are on screen but not reported for now.
+
+## Height grid
+
+`GET /height-grid` returns the ground height of the 5 by 5 block columns in front of the agent, built only from what the screen shows (ADR-0001). It is its own endpoint, so `/screen` and its allow-list stay as they are. `HeightGridReport` in `HeightGrid.kt` is the whole allow-list of this one, and `HeightGridTest` fails if a key or a property is added.
+
+```json
+{"turn":"grid turned 30° left of your view","rows":[["0","0","+1",">=+2?","?"],["0","0","0","<=-1?","?"],["0","0","-1..+1?","?","?"],["0","-6","-6","?","?"],["0","0","0","0","?"]]}
+```
+
+- How it is made. Each tick, on the client thread, 64 by 36 rays go from the camera through points spread evenly over the screen, with the camera's own position, orientation, vertical FOV (sprint and effects included) and window aspect. Each ray uses the game's clip with block outline shapes and fluids (as the crosshair does) and stops at the first thing it meets, at most 12 blocks away. Seen from inside water or lava, fluids do not stop rays. The math is in `HeightColumns.kt` and `HeightGrid.kt` and uses no Minecraft type; `HeightGridReader.kt` is the glue.
+- `rows`: five rows, far left, left, centre, right, far right; in each, five cells for the columns 1 to 5 blocks ahead. The origin is the block column the agent stands in, and the rows run along the block axis nearest its facing.
+- `turn`: how that axis sits against the view, rounded to 15°: `grid lined up with your view`, or `grid turned N° left|right of your view` with N 15, 30 or 45.
+- A cell is the ground height relative to the feet block (the top of the block the agent stands on is `0`), in whole blocks. ASCII only. `0`, `+1`, `-6`: measured, a ray landed on the top (half a block rounds down, so a slab is the level it sits on). With no measurement the bounds the rays prove: a side face gives a lower bound, empty space a ray crossed above the column gives an upper bound. `-2..+1?` both, `>=+2?` lower only, `<=-3?` upper only, `?` nothing. A trailing `?` always means a bound, not a measurement; equal bounds are shown as measured. One surface per column: no ceilings or overhangs.
+- Cost. The grid is computed only while it is asked for: a request keeps the client thread computing it each tick for 2 s, and HTTP threads only read the newest one. The first request after a pause gets 503. It is absent (503) while a screen is open or there is no player. The client logs the mean and worst time per grid every 200 grids (`Height grid: ...`).
+
+Never sent: coordinates, absolute facing, block names or kinds, and labels such as danger, wall or drop.
 
 ## Capture and timing
 

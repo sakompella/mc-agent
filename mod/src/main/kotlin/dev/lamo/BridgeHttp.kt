@@ -14,6 +14,9 @@ import javax.imageio.ImageWriteParam
 
 internal object BridgeHttp {
     private const val MAX_BODY_BYTES = 8192
+
+    /** How long one GET /height-grid keeps the client thread computing the grid each tick. */
+    private const val HEIGHT_GRID_INTEREST_MS = 2000L
     private val encoders = Semaphore(2)
     private val frameOptions = setOf("format", "width", "height", "quality")
 
@@ -81,6 +84,12 @@ internal object BridgeHttp {
                 expect(method, "GET")
                 val report = Lamo.screen ?: return json(x, 503, mapOf("error" to "No screen state yet"))
                 json(x, 200, report.wire())
+            }
+            "/height-grid" -> {
+                expect(method, "GET")
+                Lamo.heightGridWantedUntil = System.currentTimeMillis() + HEIGHT_GRID_INTEREST_MS
+                val grid = Lamo.heightGrid ?: return json(x, 503, mapOf("error" to "No height grid now"))
+                json(x, 200, grid.wire())
             }
             "/frame" -> {
                 expect(method, "GET")

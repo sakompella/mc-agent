@@ -43,6 +43,12 @@ object Lamo : ClientModInitializer {
 
     /** The newest screen snapshot, written on the client thread once per tick; HTTP threads only read it. */
     @Volatile internal var screen: ScreenReport? = null
+
+    /** The newest height grid, written on the client thread each tick while a client has asked for one lately; HTTP threads only read it. */
+    @Volatile internal var heightGrid: HeightGridReport? = null
+
+    /** GET /height-grid sets this; the grid is computed only until then, so it costs nothing while nobody asks. */
+    @Volatile internal var heightGridWantedUntil = 0L
     @Volatile internal var captureSubmitMs = 0.0
 
     @JvmField @Volatile
@@ -54,6 +60,7 @@ object Lamo : ClientModInitializer {
     private var frameId = 0L
     private var rendererDescription: String? = null
     private var screenReadFailed = false
+    private var heightGridFailed = false
 
     private class Running(val config: BridgeConfig, val server: HttpServer, val http: ExecutorService)
 
@@ -254,6 +261,7 @@ object Lamo : ClientModInitializer {
         val noScreen = Minecraft.getInstance().screen == null
         for (action in holds.held) down(action, noScreen)
         publishScreen()
+        publishHeightGrid(now)
     }
 
     private fun publishScreen() {
@@ -264,6 +272,21 @@ object Lamo : ClientModInitializer {
             screen = null
             if (!screenReadFailed) LOG.warn("Screen read failed", e)
             screenReadFailed = true
+        }
+    }
+
+    private fun publishHeightGrid(now: Long) {
+        if (now > heightGridWantedUntil) {
+            heightGrid = null
+            return
+        }
+        try {
+            heightGrid = HeightGridReader.read(Minecraft.getInstance())
+            heightGridFailed = false
+        } catch (e: Exception) {
+            heightGrid = null
+            if (!heightGridFailed) LOG.warn("Height grid failed", e)
+            heightGridFailed = true
         }
     }
 
