@@ -1,8 +1,8 @@
 # 0001. The agent gets only what is on the player's screen
 
-- Status: accepted (amended twice on 2026-10-10)
+- Status: accepted (amended twice on 2026-10-10; once on 2026-10-11)
 - Date: 2026-10-09
-- Approved by: Owner, original brief (2026-10-07); amended by the owner 2026-10-10
+- Approved by: Owner, original brief (2026-10-07); amended by the owner 2026-10-10 and 2026-10-11
 
 ## Context
 
@@ -21,12 +21,14 @@ Allowed, because a player reads it off the screen:
 - chat and system messages while they are on screen, such as death messages;
 - information a player would get by hovering the mouse over something already on screen, such as an item's name and tooltip in an open inventory. Making the agent hover just to read it would be pointless, so it counts as visible.
 
+- a height grid of the ground in view, built only from what the screen shows (owner, 2026-10-11). Rays go from the camera through a fixed grid of screen points and stop at the first thing they meet, so nothing hidden can reach the grid. The grid is 5 by 5 block columns in front of the block the agent stands in, along the block axis nearest its facing, with that offset given rounded to 15°. Each cell gives the ground height relative to the agent's feet: exact where a ray landed on the top, otherwise the bounds the rays prove (a side face gives a lower bound, empty space a ray crossed gives an upper bound), marked with a trailing `?`, or `?` alone where no ray came near. It is optional, off by default, and switched per run so its effect can be measured. It carries heights only, never block names or labels such as "danger".
+
 Not allowed, because it isn't on the screen:
 
 - coordinates, facing as numbers, or anything from the debug screen;
 - what block or entity is where in the world (the agent sees the world only as pixels), including anything behind other blocks, out of view or in unloaded chunks;
 - exact distances, mob health, entity ids, server state, RCON output, telemetry;
-- facts computed from hidden state (paths, reach, raycasts).
+- facts computed from hidden state (paths, reach, rays that pass through or behind what is drawn).
 
 The objective, the owner's messages and the agent's own past actions, reasons and notes are allowed as before. The agent may also keep numeric estimates built only from its own inputs, such as a heading summed from its own look turns or a distance estimated from how long it held a movement key (owner, 2026-10-10). A human couldn't track them this precisely, but that isn't a real advantage over human play. These estimates must come from the commands the agent sent, never from game state, and they drift when a move is blocked; treat them as estimates. Privileged data may still be used to build scenes and to score runs, never as model input.
 
