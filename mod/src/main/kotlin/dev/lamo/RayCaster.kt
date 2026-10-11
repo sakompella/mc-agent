@@ -48,6 +48,11 @@ object ScreenRays {
         (0 until ACROSS).map { col -> (2 * col + 1.0) / ACROSS - 1 to y }
     }
 
+    fun visibleDirections(directions: List<Vector3>, mask: ScreenMask): List<Vector3> {
+        require(directions.size == POINTS.size)
+        return directions.filterIndexed { i, _ -> !mask.covers(POINTS[i]) }
+    }
+
     /**
      * Rays through [POINTS] for a frame drawn with [inverse], the inverse of its projection times its view, both relative to the camera
      * position. The rays start at the centre of that projection: the camera, moved by any translation in the projection, such as view

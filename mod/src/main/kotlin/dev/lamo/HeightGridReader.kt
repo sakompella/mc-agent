@@ -2,6 +2,7 @@ package dev.lamo
 
 import net.minecraft.client.Camera
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.render.state.ScreenArea
 import net.minecraft.core.BlockPos
 import net.minecraft.tags.FluidTags
 import net.minecraft.world.entity.Entity
@@ -19,8 +20,9 @@ import kotlin.math.min
  * The rays are those of the frame's own projection and view, which the LevelRenderer mixin stashes: FOV with sprint and effects, view
  * bobbing, hurt tilt, and the portal and nausea warp are all in them. They stop as the crosshair's pick does, at the first block outline
  * or fluid surface, and also at the first entity box. They end where the game's fog hides everything, as the FogRenderer mixin reports it,
- * or at [REACH]. Not modelled, so rays still see the world through them: the hand and held item, the HUD and the full-screen overlays
- * (pumpkin, powder snow, fire, the spyglass mask, the portal swirl). Chunk meshes rebuilt after a block change can lag the world by a frame.
+ * or at [REACH]. GUI draw bounds mask HUD and screen overlays. A generous lower-screen rectangle masks the first-person hands and held
+ * items only when the hand render runs. Full-screen effects withhold the grid. The accepted chunk-mesh lag after a block change remains;
+ * frame identity does not synchronize current voxel state with asynchronous mesh rebuild/upload.
  */
 internal object HeightGridReader {
     private const val REACH = 12.0
@@ -33,6 +35,8 @@ internal object HeightGridReader {
     private var drawn: DrawnView? = null
     private var fogEnd = Float.MAX_VALUE
     private var renderDistanceEnd = Float.MAX_VALUE
+    private val screenOcclusion = ScreenOcclusion()
+    private var masksWanted = false
 
     private var timed = 0
     private var totalNanos = 0L
@@ -41,7 +45,43 @@ internal object HeightGridReader {
     @JvmStatic
     fun frameStarted() {
         frames += 1
+        screenOcclusion.reset()
+        masksWanted = System.nanoTime() - Lamo.heightGridWantedUntil.get() <= 0
     }
+
+    @JvmStatic
+    fun guiDrawn(area: ScreenArea) {
+        if (!masksWanted) return
+        val bounds = area.bounds() ?: return
+        val window = Minecraft.getInstance().window
+        screenOcclusion.gui(ScreenRect(bounds.left().toDouble(), bounds.top().toDouble(), bounds.right().toDouble(), bounds.bottom().toDouble()), window.guiScaledWidth, window.guiScaledHeight)
+    }
+
+    @JvmStatic
+    fun handDrawn() {
+        if (!masksWanted) return
+        val window = Minecraft.getInstance().window
+        screenOcclusion.hand(window.guiScaledWidth, window.guiScaledHeight)
+    }
+
+    @JvmStatic
+    fun fireDrawn() {
+        if (!masksWanted) return
+        val window = Minecraft.getInstance().window
+        screenOcclusion.fire(window.guiScaledWidth, window.guiScaledHeight)
+    }
+
+    @JvmStatic
+    fun beginScreenTint() { if (masksWanted) screenOcclusion.beginTint() }
+
+    @JvmStatic
+    fun endScreenTint() { if (masksWanted) screenOcclusion.endTint() }
+
+    @JvmStatic
+    fun portalDrawn(intensity: Float) { if (masksWanted) screenOcclusion.portal(intensity) }
+
+    @JvmStatic
+    fun fullScreenOverlayDrawn() { if (masksWanted) screenOcclusion.opaqueOverlay() }
 
     /** From the start of LevelRenderer.renderLevel: the camera, the view (rotation only) and the projection the world is drawn with. */
     @JvmStatic
@@ -77,7 +117,7 @@ internal object HeightGridReader {
     }
 
     private fun compute(mc: Minecraft): HeightGridReport? {
-        if (mc.screen != null || mc.overlay != null) return null
+        if (mc.screen != null || mc.overlay != null || !masksWanted || screenOcclusion.fullScreen) return null
         val view = drawn?.takeIf { it.frame == frames } ?: return null
         val player = mc.player ?: return null
         val level = mc.level ?: return null
@@ -86,7 +126,9 @@ internal object HeightGridReader {
         val length = min(REACH, min(fogEnd.toDouble(), renderDistanceEnd.toDouble()))
         val entities = entityBoxes(level, mc.cameraEntity ?: player, player, eye, length, view.partialTick)
         val world = LevelVoxels(level, CollisionContext.of(player))
-        val rays = directions.map { RayCaster.cast(world, entities, eye, it, length) }
+        val window = mc.window
+        val mask = screenOcclusion.mask(window.guiScaledWidth, window.guiScaledHeight)
+        val rays = ScreenRays.visibleDirections(directions, mask).map { RayCaster.cast(world, entities, eye, it, length) }
         val feet = BlockPos.containing(player.getPosition(view.partialTick))
         return HeightGrid.report(HeightColumns.accumulate(rays, feet.y, eye.y), BlockColumn(feet.x, feet.z), view.yaw.toDouble())
     }

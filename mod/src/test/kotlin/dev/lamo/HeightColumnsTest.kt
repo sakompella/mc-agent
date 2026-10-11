@@ -86,7 +86,11 @@ class HeightColumnsTest {
 
         fun with(changed: Map<Triple<Int, Int, Int>, Kind>) = Scene(cells + changed, entities, stance, offset)
 
-        fun rays(pose: Pose) = pose.directions().map { RayCaster.cast(world, worldEntities, pose.eye, it, REACH) }
+        fun rays(pose: Pose, mask: ScreenMask? = null): List<RaySample> {
+            val directions = pose.directions()
+            val visible = if (mask == null) directions else ScreenRays.visibleDirections(directions, mask)
+            return visible.map { RayCaster.cast(world, worldEntities, pose.eye, it, REACH) }
+        }
 
         fun columns(pose: Pose) = HeightColumns.accumulate(rays(pose), feetY, pose.eye.y)
     }
@@ -134,6 +138,113 @@ class HeightColumnsTest {
             for ((level, kind) in stance.column) world[Triple(0, level, 0)] = kind
             val eyeSpace = Box(0.0, stance.surface + EYE_HEIGHT - 0.3, 0.0, 1.0, stance.surface + EYE_HEIGHT + 0.3, 1.0)
             Scene(world, entities.filterNot { overlaps(it, eyeSpace) }, stance, at)
+        }
+    }
+
+    @Provide
+    fun masks(): Arbitrary<ScreenMask> = Combinators.combine(
+        Arbitraries.integers().between(320, 2560),
+        Arbitraries.integers().between(240, 1440),
+        Arbitraries.integers().between(1, 4),
+        Arbitraries.of(true, false),
+    ).`as` { pixelsWide, pixelsHigh, scale, hands ->
+        val width = pixelsWide / scale
+        val height = pixelsHigh / scale
+        // GUI-scaled vanilla HUD zones plus both hands. The runtime uses actual submitted GUI bounds.
+        val hud = listOf(
+            ScreenRect(width / 2.0 - 105, height - 65.0, width / 2.0 + 105, height.toDouble()),
+            ScreenRect(width - 80.0, 0.0, width.toDouble(), 60.0),
+        )
+        ScreenMask(width, height, hud + if (hands) listOf(ScreenMask.hand(width, height)) else emptyList())
+    }
+
+    @Property(tries = 75)
+    fun maskedComplexScenesNeverInventAVisibleGroundHeight(
+        @ForAll("complexScenes") scene: Scene,
+        @ForAll("poses") at: Pair<Double, Double>,
+        @ForAll("masks") mask: ScreenMask,
+        @ForAll @DoubleRange(min = -180.0, max = 180.0) yaw: Double,
+        @ForAll @DoubleRange(min = -40.0, max = 80.0) pitch: Double,
+    ) {
+        val pose = Pose(scene.eye(at.first, at.second), yaw, pitch, 70.0)
+        val rays = scene.rays(pose, mask)
+        val columns = HeightColumns.accumulate(rays, scene.feetY, pose.eye.y)
+        for ((column, heights) in columns) {
+            val tops = (FLOOR - 1..TOP).flatMap { y ->
+                scene.kind(column.x - scene.offset.first, y, column.z - scene.offset.third).view.collisionTops.map { HalfBlocks.nearest(y + it) }
+            }
+            heights.atLeast?.let { lower -> assertTrue(tops.any { it >= lower }, "lower $lower above every surface in $column") }
+            heights.exact?.let { assertTrue(it in tops, "exact $it has no real surface in $column") }
+            // Only observed complex geometry suppresses air bounds; wholly missed thin shapes remain the accepted sampling limit.
+            val complexHit = rays.any { (it.end as? RayEnd.Block)?.let { block -> !block.airBoundsSafe && BlockColumn(block.x, block.z) == column } == true }
+            if (complexHit && heights.exact == null) assertNull(heights.atMost)
+        }
+    }
+
+    @Test
+    fun hudAndHandsDropScreenPointsBeforeAnyWorldRead() {
+        val mask = ScreenMask(640, 360, listOf(ScreenRect(215.0, 295.0, 425.0, 360.0), ScreenMask.hand(640, 360)))
+        val pose = Pose(Vector3(0.5, 1.62, 0.5), 0.0, 20.0, 70.0)
+        val directions = ScreenRays.visibleDirections(pose.directions(), mask)
+        assertEquals(64 * 14, directions.size)
+        assertTrue(directions.all { it.y > pose.directions().last().y })
+        var reads = 0
+        val world = VoxelWorld { _, _, _ -> reads++; BlockView.EMPTY }
+        val covered = ScreenMask(640, 360, listOf(ScreenRect(0.0, 0.0, 640.0, 360.0)))
+        val rays = ScreenRays.visibleDirections(pose.directions(), covered).map {
+            RayCaster.cast(world, emptyList(), pose.eye, it, REACH)
+        }
+        assertEquals(0, reads)
+        assertTrue(HeightColumns.accumulate(rays, 0, pose.eye.y).isEmpty())
+        assertTrue(directions.isNotEmpty(), "the hand mask must not withhold the entire frame")
+    }
+
+    @Test
+    fun vignetteAndHudLeaveTheGridEnabled() {
+        val occlusion = ScreenOcclusion()
+        occlusion.beginTint()
+        occlusion.gui(ScreenRect(0.0, 0.0, 640.0, 360.0), 640, 360)
+        occlusion.endTint()
+        occlusion.gui(ScreenRect(215.0, 295.0, 425.0, 360.0), 640, 360)
+        assertTrue(!occlusion.fullScreen)
+        val scene = flat()
+        val pose = Pose(scene.eye(0.5, 0.5), 0.0, 45.0, 70.0)
+        val rays = scene.rays(pose, occlusion.mask(640, 360))
+        val columns = HeightColumns.accumulate(rays, 0, pose.eye.y)
+        assertTrue(columns.values.any { it.exact == level(0) }, "vignette plus HUD must still yield terrain heights")
+    }
+
+    @Test
+    fun fireMasksItsLowerRegionWithoutWithholdingAndStrongPortalWithholds() {
+        val occlusion = ScreenOcclusion()
+        occlusion.fire(640, 360)
+        val mask = occlusion.mask(640, 360)
+        assertTrue(ScreenRays.POINTS.any(mask::covers))
+        assertTrue(ScreenRays.POINTS.any { !mask.covers(it) })
+        occlusion.reset()
+        occlusion.portal(0.5f)
+        assertTrue(!occlusion.fullScreen)
+        occlusion.portal(0.8f)
+        assertTrue(occlusion.fullScreen)
+        occlusion.reset()
+        occlusion.gui(ScreenRect(0.0, 0.0, 640.0, 360.0), 640, 360)
+        assertTrue(occlusion.fullScreen)
+    }
+
+    @Test
+    fun fullScreenOverlaysCoverEveryPointAtEveryGuiScale() {
+        for (scale in 1..4) {
+            val mask = ScreenMask(1280 / scale, 720 / scale, emptyList(), fullScreen = true)
+            assertTrue(ScreenRays.POINTS.all(mask::covers))
+        }
+    }
+
+    @Test
+    fun guiBoundsAndPixelBoundsCoverTheSamePointsAcrossScales() {
+        for (scale in 1..4) {
+            val pixel = ScreenMask(1200, 720, listOf(ScreenRect(430.0, 590.0, 850.0, 720.0)))
+            val gui = ScreenMask(1200 / scale, 720 / scale, listOf(ScreenRect(430.0 / scale, 590.0 / scale, 850.0 / scale, 720.0 / scale)))
+            assertEquals(ScreenRays.POINTS.map(pixel::covers), ScreenRays.POINTS.map(gui::covers))
         }
     }
 

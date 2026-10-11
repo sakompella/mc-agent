@@ -18,7 +18,11 @@
     "KeyMappingAccessor",
     "ChatComponentAccessor",
     "LevelRendererMixin",
-    "FogRendererMixin"
+    "FogRendererMixin",
+    "GuiRenderStateMixin",
+    "ItemInHandRendererMixin",
+    "ScreenEffectRendererMixin",
+    "GuiOverlayMixin"
   ],
   "injectors": {
     "defaultRequire": 1
