@@ -40,8 +40,10 @@ class FakeBridge {
 	readonly paths: string[] = [];
 	mode: Mode = "ok";
 	screen: object | null = null;
-	/** The body of `/height-grid`, or the status it answers instead: 404 for a mod without it, 503 for none now. */
+	/** The body of `/height-grid`, or the status it answers instead: 404 for a mod without it, 503 for none for that frame. */
 	heightGrid: object | 404 | 503 = 404;
+	/** The frame the mod says its grid is of; null answers with the frame asked for. */
+	heightGridFrame: string | null = null;
 	frameStatus = 200;
 	private readonly server: ReturnType<typeof Bun.serve>;
 
@@ -60,7 +62,13 @@ class FakeBridge {
 
 		if (path === "/health") return Response.json({ ok: true });
 
-		if (path === "/height-grid") return this.heightGrid === 404 || this.heightGrid === 503 ? new Response("", { status: this.heightGrid }) : Response.json(this.heightGrid);
+		if (path === "/height-grid") {
+			const asked = new URL(request.url).searchParams.get("frame");
+
+			if (this.heightGrid === 404 || this.heightGrid === 503) return new Response("", { status: this.heightGrid });
+
+			return Response.json(this.heightGrid, { headers: { "X-Frame-Id": this.heightGridFrame ?? asked ?? "" } });
+		}
 
 		if (path === "/screen") return this.screen === null ? new Response("not found", { status: 404 }) : Response.json(this.screen);
 
@@ -240,7 +248,7 @@ describe("BridgePort over the current bridge", () => {
 		bridge.stop();
 	});
 
-	test("with the height grid on, each frame carries the mod's grid; none now, a bad body or no endpoint leave it out and the frame still comes", async () => {
+	test("with the height grid on, each frame carries the mod's grid of that frame; none for it, another frame's, a bad body or no endpoint leave it out and the frame still comes", async () => {
 		const bridge = new FakeBridge();
 		bridge.heightGrid = MOD_GRID;
 		const port = portOf(bridge, 150, true);
@@ -249,6 +257,10 @@ describe("BridgePort over the current bridge", () => {
 		expect((await port.newestFrame()).unwrap("503")).toMatchObject({ ref: { seq: 7 }, heightGrid: null });
 		bridge.heightGrid = { ...MOD_GRID, block: "lava" };
 		expect((await port.newestFrame()).unwrap("extra key")?.heightGrid).toBeNull();
+		bridge.heightGrid = MOD_GRID;
+		bridge.heightGridFrame = "6";
+		expect((await port.newestFrame()).unwrap("another frame's grid")?.heightGrid).toBeNull();
+		bridge.heightGridFrame = null;
 		bridge.heightGrid = 404;
 		expect((await port.newestFrame()).unwrap("404")?.heightGrid).toBeNull();
 		const asked = bridge.paths.filter((p) => p === "/height-grid").length;

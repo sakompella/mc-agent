@@ -18,9 +18,20 @@ const GRID = {
 	],
 };
 
-const level = fc.oneof(fc.constant("0"), fc.integer({ min: 1, max: 300 }).chain((n) => fc.constantFrom(`+${n}`, `-${n}`)));
+/** A height in half blocks, as the mod writes it. */
+const text = (halves: number): string => {
+	const magnitude = `${Math.floor(Math.abs(halves) / 2)}${Math.abs(halves) % 2 === 1 ? ".5" : ""}`;
 
-const cell = fc.oneof(level, fc.tuple(level, level).map(([a, b]) => `${a}..${b}?`), level.map((l) => `>=${l}?`), level.map((l) => `<=${l}?`), fc.constant("?"));
+	return halves === 0 ? "0" : `${halves > 0 ? "+" : "-"}${magnitude}`;
+};
+
+const halves = fc.integer({ min: -600, max: 600 });
+
+const level = halves.map(text);
+
+const bounds = fc.tuple(halves, halves).filter(([a, b]) => a !== b).map(([a, b]) => `${text(Math.min(a, b))}..${text(Math.max(a, b))}?`);
+
+const cell = fc.oneof(level, bounds, level.map((l) => `>=${l}?`), level.map((l) => `<=${l}?`), fc.constant("?"));
 
 const turn = fc.oneof(fc.constant("grid lined up with your view"), fc.tuple(fc.constantFrom(15, 30, 45), fc.constantFrom("left", "right")).map(([deg, side]) => `grid turned ${deg}° ${side} of your view`));
 
@@ -41,7 +52,7 @@ describe("the mod's height grid", () => {
 	});
 
 	test("a cell that is not a height, a turn given as facing, a missing row or an extra key is refused", () => {
-		for (const bad of ["lava", "1", "+01", "-0", "0?", ">=2?", "+1 wall", "", "+12345"]) expect(parseHeightGrid(withRow(2, ["0", "0", bad, "0", "0"])).isErr()).toBe(true);
+		for (const bad of ["lava", "1", "+01", "-0", "0?", ">=2?", "+1 wall", "", "+12345", "0.5", "+0.25", "+1.0", "-0.0", "+1..-1?", "+1..+1?", "-0.5..-1.5?"]) expect(parseHeightGrid(withRow(2, ["0", "0", bad, "0", "0"])).isErr()).toBe(true);
 		expect(parseHeightGrid({ ...GRID, turn: "grid turned 20° left of your view" }).isErr()).toBe(true);
 		expect(parseHeightGrid({ ...GRID, turn: "facing north" }).isErr()).toBe(true);
 		expect(parseHeightGrid({ ...GRID, rows: GRID.rows.slice(1) }).isErr()).toBe(true);
@@ -50,10 +61,14 @@ describe("the mod's height grid", () => {
 		expect(parseHeightGrid(null).isErr()).toBe(true);
 	});
 
+	test("half blocks parse", () => {
+		expect(parseHeightGrid(withRow(2, ["+0.5", "-1.5", "-0.5..+2.5?", ">=+0.5?", "<=-12.5?"])).isOk()).toBe(true);
+	});
+
 	test("the text a model reads", () => {
 		expect(renderHeightGrid(GRID)).toBe(
 			[
-				"ground height of each block column against your feet (0), 1 to 5 blocks ahead, grid turned 30° left of your view; a trailing ? is a bound, not a measurement.",
+				"ground height of each block column against your feet (0), in half blocks, 1 to 5 blocks ahead, grid turned 30° left of your view; a trailing ? marks bounds, not an exact height.",
 				"far left: 0 0 +1 >=+2? ?",
 				"left: 0 0 0 <=-1? ?",
 				"centre: 0 0 -1..+1? ? ?",

@@ -70,7 +70,7 @@ type Sent = { kind: "applied" } | { kind: "refused"; reason: SubmitRefusal } | {
  * broken connection as unknown. Generations and sequences are checked here, since this process is the only one that sends input. A revoke
  * sends `release_all`. The bridge clock is this process's clock, so deadlines become `hold_ms` and no key outlives its lease. A frame comes
  * with the mod's screen state when the mod serves `GET /screen`; a 404 there means it does not, and frames then carry no screen. On a run
- * with the height grid on, a frame also carries the mod's `GET /height-grid`, or null whenever the mod has none to give.
+ * with the height grid on, a frame also carries the mod's `GET /height-grid` of that same frame, or null whenever the mod has none for it.
  */
 export class BridgePort implements GamePortV2 {
 	readonly boot: BootId = bootId(`lamo-bridge-${Math.random().toString(16).slice(2, 8)}`);
@@ -137,7 +137,7 @@ export class BridgePort implements GamePortV2 {
 	}
 
 	async newestFrame(): PortResult<BridgeFrame | null> {
-		const [answer, screen, heightGrid] = await Promise.all([this.get(`/frame?${FRAME_QUERY}`), this.screen(), this.heightGrid()]);
+		const [answer, screen] = await Promise.all([this.get(`/frame?${FRAME_QUERY}`), this.screen()]);
 
 		if (answer.isErr()) return Result.err(answer.error);
 		const response = answer.value;
@@ -156,14 +156,19 @@ export class BridgePort implements GamePortV2 {
 		if (!Number.isInteger(seq) || !Number.isFinite(age)) return Result.err(new PortError({ message: "GET /frame came without X-Frame-Id or X-Age-Ms" }));
 		const png = new Uint8Array(await response.arrayBuffer());
 		const capturedAtUtc = new Date(Number.isFinite(captured) ? captured : Date.now() - age).toISOString();
+		const heightGrid = await this.heightGrid(seq);
 
 		return Result.ok({ ref: { boot: this.boot, seq }, png, ageMsAtFetch: age, capturedAtUtc, screen, heightGrid });
 	}
 
-	/** The mod's height grid, or null: switched off, a mod without the endpoint (a 404, after which it is not asked again), none now (503) or unreadable. */
-	private async heightGrid(): Promise<HeightGrid | null> {
+	/**
+	 * The mod's height grid of the frame `seq`, or null: switched off, a mod without the endpoint (a 404, after which it is not asked
+	 * again), none for that frame (503), an answer for another frame, or unreadable. A grid is never paired with a frame it was not
+	 * computed for.
+	 */
+	private async heightGrid(seq: number): Promise<HeightGrid | null> {
 		if (this.heightGridEndpoint !== "on") return null;
-		const answer = await this.get("/height-grid");
+		const answer = await this.get(`/height-grid?frame=${seq}`);
 
 		if (answer.isErr()) return null;
 
@@ -171,6 +176,12 @@ export class BridgePort implements GamePortV2 {
 			await answer.value.arrayBuffer();
 
 			if (answer.value.status === 404) this.heightGridEndpoint = "absent";
+
+			return null;
+		}
+
+		if (answer.value.headers.get("X-Frame-Id") !== String(seq)) {
+			await answer.value.arrayBuffer();
 
 			return null;
 		}
