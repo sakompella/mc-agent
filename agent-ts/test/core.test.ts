@@ -12,6 +12,7 @@ import { describeEvent, journalLines, searchJournal } from "../src/journal.ts";
 import { DEFAULT_REDUCE, initialSession, replay, reminderText } from "../src/reduce.ts";
 import { initialScreen, parseScreenState, renderScreenState, type ScreenState } from "../src/screen.ts";
 import { executor, limitImages, register, type AgentTool } from "../src/tools.ts";
+import { HEIGHT_GRID_LABEL } from "../src/height-grid.ts";
 import { gameScreen, move, pictures, profile, Rig, SESSION, t } from "./support.ts";
 
 const msg = (id: string, body: string) => ({ kind: "message", message: { id: messageId(id), kind: "message", text: t(body), at: instant(0) } }) as const;
@@ -149,6 +150,21 @@ describe("tools", () => {
 				const newestKept = limited.slice(Math.max(0, count - keep)).every((m) => pictures([m]) === 1);
 
 				return pictures(limited) === Math.min(count, keep) && texts && newestKept;
+			}),
+		);
+	});
+
+	test("a height grid stays exactly as long as the picture it came with", () => {
+		const image = { type: "image" as const, data: "AA==", mimeType: "image/png" };
+		const grid = { type: "text" as const, text: `${HEIGHT_GRID_LABEL}far left: 0 0 0 0 ?` };
+		const user = (n: number): Message => ({ role: "user", content: [{ type: "text", text: `event ${n}` }, image, grid], timestamp: n });
+		const grids = (messages: readonly Message[]) => messages.filter((m) => m.role === "user" && Array.isArray(m.content) && m.content.includes(grid)).length;
+		fc.assert(
+			fc.property(fc.integer({ min: 1, max: 12 }), fc.integer({ min: 0, max: 6 }), (count, keep) => {
+				const limited = limitImages(Array.from({ length: count }, (_, i) => user(i)), keep);
+				const eachWithItsPicture = limited.every((m) => m.role !== "user" || !Array.isArray(m.content) || m.content.includes(grid) === m.content.includes(image));
+
+				return grids(limited) === pictures(limited) && eachWithItsPicture;
 			}),
 		);
 	});

@@ -37,6 +37,9 @@ export function parseHeightGrid(raw: JsonValue): Result<HeightGrid, BadHeightGri
 	return Value.Check(HeightGridSchema, raw) && raw.rows.every((row) => row.every(ordered)) ? Result.ok(raw) : Result.err(new BadHeightGrid({ message: "GET /height-grid did not answer a height grid" }));
 }
 
+/** What a height grid's text block in the conversation starts with. It sits right after the picture it belongs to. */
+export const HEIGHT_GRID_LABEL = "Height grid: ";
+
 const ROW_NAMES = ["far left", "left", "centre", "right", "far right"] as const;
 
 /**

@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Message } from "@earendil-works/pi-ai";
 import fc from "fast-check";
-import { parseHeightGrid, renderHeightGrid } from "../src/height-grid.ts";
+import { HEIGHT_GRID_LABEL, parseHeightGrid, renderHeightGrid } from "../src/height-grid.ts";
 import { controlContext } from "../src/policy/classifier.ts";
 import { stateText } from "../src/policy/decider.ts";
 import { Harness } from "../src/sim/harness.ts";
+import { pictures } from "./support.ts";
 
 /** A body of `GET /height-grid` as mod/README.md shows it. */
 const GRID = {
@@ -106,4 +107,37 @@ describe("a run with the height grid on", () => {
 			expect(stateText(controlContext(packet, new Uint8Array()).state)).toEndWith(shown);
 		}
 	});
+});
+
+describe("a long session with the height grid on", () => {
+	const SMALL = { contextWindow: 12_000, softFraction: 0.5, reserveTokens: 1200, keepRecentTokens: 900, backgroundTokens: 0, minIntervalMs: 15_000, keepImages: 2 };
+
+	const isGrid = (block: ReturnType<typeof userBlocks>[number][number] | undefined) => block?.type === "text" && block.text.startsWith(HEIGHT_GRID_LABEL);
+
+	/** The grid blocks of a request, and how many of them come right after a picture. */
+	const grids = (request: readonly Message[]) => {
+		const blocks = userBlocks(request);
+
+		return { all: blocks.flatMap((b) => b.filter(isGrid)).length, afterPicture: blocks.flatMap((b) => b.filter((block, i) => isGrid(block) && b[i - 1]?.type === "image")).length };
+	};
+
+	test("a grid leaves the conversation with its picture, so requests stay bounded", async () => {
+		const h = await Harness.create({ compaction: SMALL, sim: { heightGrid: GRID } });
+		open.push(h);
+		await h.start();
+		await h.run(20 * 60_000);
+		const requests = h.agent.requests;
+		expect(requests.length).toBeGreaterThan(100);
+
+		for (const request of requests) {
+			const { all, afterPicture } = grids(request);
+			expect(all).toBe(afterPicture);
+			expect(all).toBeLessThanOrEqual(pictures(request));
+			expect(pictures(request)).toBeLessThanOrEqual(SMALL.keepImages);
+		}
+
+		const sizes = requests.map((request) => JSON.stringify(request).length);
+		const half = Math.floor(sizes.length / 2);
+		expect(Math.max(...sizes.slice(half))).toBeLessThanOrEqual(1.5 * Math.max(...sizes.slice(0, half)));
+	}, 60_000);
 });

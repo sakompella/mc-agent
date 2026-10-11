@@ -2,6 +2,7 @@ import type { Message, TSchema } from "@earendil-works/pi-ai";
 import { type ToolExecutionResult, type ToolRegistration, defineTool } from "@earendil-works/pi-durable";
 import { Result, TaggedError } from "better-result";
 import type { Static } from "typebox";
+import { HEIGHT_GRID_LABEL } from "./height-grid.ts";
 
 /**
  * The agent's tools, in two kinds. An async tool starts something in the game: it answers "running" at once and the real result comes
@@ -47,7 +48,10 @@ export const executor =
 export const register = <P extends TSchema>(tool: AgentTool<P>): ToolRegistration<P> =>
 	defineTool({ name: tool.name, description: tool.description, parameters: tool.parameters, replay: tool.kind === "blocking" ? tool.replay : "unsafe", execute: executor(tool) });
 
-/** Keeps the pictures of the last `keep` messages that have any. Older ones become a line of text, before any text is dropped. */
+/**
+ * Keeps the pictures of the last `keep` messages that have any. Older ones become a line of text, before any text is dropped, and the
+ * height grid that came right after an older picture goes with it.
+ */
 export function limitImages(messages: readonly Message[], keep: number): Message[] {
 	let seen = 0;
 	const kept = new Set<Message>();
@@ -65,9 +69,16 @@ export function limitImages(messages: readonly Message[], keep: number): Message
 
 	return messages.map((message) => {
 		if (message.role !== "user" || !Array.isArray(message.content) || kept.has(message)) return message;
+		const blocks = message.content;
 
-		if (!message.content.some((block) => block.type === "image")) return message;
+		if (!blocks.some((block) => block.type === "image")) return message;
 
-		return { ...message, content: message.content.map((block) => (block.type === "image" ? { type: "text" as const, text: "[an earlier picture, no longer attached]" } : block)) };
+		const gridOfPicture = (i: number): boolean => {
+			const block = blocks[i];
+
+			return block?.type === "text" && block.text.startsWith(HEIGHT_GRID_LABEL) && blocks[i - 1]?.type === "image";
+		};
+
+		return { ...message, content: blocks.filter((_, i) => !gridOfPicture(i)).map((block) => (block.type === "image" ? { type: "text" as const, text: "[an earlier picture, no longer attached]" } : block)) };
 	});
 }
