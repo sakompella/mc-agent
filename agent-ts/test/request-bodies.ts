@@ -1,0 +1,87 @@
+import type { Message, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
+import type { ControlPacket } from "../src/policy/policy.ts";
+import { endpointProvider } from "../src/endpoint.ts";
+import { controlContext } from "../src/policy/classifier.ts";
+import { deciderModel, deciderRequest } from "../src/policy/decider.ts";
+import { haikuMockModel, haikuRequest } from "../src/policy/haiku-mock.ts";
+import { Harness, type HarnessOptions } from "../src/sim/harness.ts";
+
+/**
+ * The complete request bodies of a fixed simulated run, as the live adapters would send them: the main model's Anthropic Messages body
+ * (built by pi-ai's own adapter through the endpoint, stopped before it is sent) and, for every movement packet, the Decider's and the
+ * Haiku controller's bodies with the frame's real bytes. One JSON document per line.
+ *
+ * Two things in a simulated run are random and are fixed here: the faux model's tool-call ids, renamed `tool-1`, `tool-2`, ... in order of
+ * appearance, and pi-durable's session id. Nothing else is touched. It uses only code that already existed at b9a2828, so the same file
+ * makes the baseline from that commit (see requests.test.ts).
+ */
+export async function fixedRunBodies(options: HarnessOptions = {}): Promise<string[]> {
+	const h = await Harness.create(options);
+	const calls: { context: TranscriptContext; options: SimpleStreamOptions | undefined }[] = [];
+	const provider = h.faux.provider;
+	const streamSimple = provider.streamSimple.bind(provider);
+	provider.streamSimple = (model, context, streamOptions) => {
+		calls.push({ context: structuredClone(context), options: streamOptions });
+
+		return streamSimple(model, context, streamOptions);
+	};
+
+	const packets: ControlPacket[] = [];
+	const propose = h.movement.propose.bind(h.movement);
+	h.movement.propose = (packet, signal) => {
+		packets.push(packet);
+
+		return propose(packet, signal);
+	};
+
+	await h.start();
+	await h.run(30_000);
+	const frames = packets.map((packet) => ({ packet, frame: h.store.read(packet.image).unwrap("frame") }));
+	await h.finish();
+	const ids = new Map<string, string>();
+	const stable = (id: string): string => ids.get(id) ?? ids.set(id, `tool-${ids.size + 1}`).get(id) ?? id;
+	const main = [];
+
+	for (const call of calls) main.push(await anthropicBody({ ...call.context, messages: call.context.messages.map((message) => renamed(message, stable)) }, call.options));
+
+	const movement = frames.flatMap(({ packet, frame }) => {
+		const context = controlContext(packet, frame);
+
+		return [JSON.stringify({ decider: deciderRequest(deciderModel(), context) }), JSON.stringify({ haiku: haikuRequest(haikuMockModel(), context) })];
+	});
+
+	return [...main, ...movement];
+}
+
+function renamed(message: Message, stable: (id: string) => string): Message {
+	if (message.role === "toolResult") return { ...message, toolCallId: stable(message.toolCallId) };
+
+	if (message.role !== "assistant") return message;
+
+	return { ...message, content: message.content.map((block) => (block.type === "toolCall" ? { ...block, id: stable(block.id) } : block)) };
+}
+
+/** The body pi-ai's Anthropic adapter builds for this request through the endpoint. It is caught in `onPayload` and never sent. */
+async function anthropicBody(context: TranscriptContext, options: SimpleStreamOptions | undefined): Promise<string> {
+	const endpoint = endpointProvider("not-a-key");
+	const [model] = endpoint.getModels();
+	let body = "";
+
+	if (model === undefined) throw new Error("the endpoint lists no model");
+	await endpoint
+		.streamSimple(model, context, {
+			reasoning: options?.reasoning,
+			maxTokens: options?.maxTokens,
+			sessionId: "fixed-session",
+			apiKey: "not-a-key",
+			onPayload: (payload) => {
+				body = JSON.stringify({ main: payload });
+				throw new Error("stop before sending");
+			},
+		})
+		.result();
+
+	if (body === "") throw new Error("the Anthropic adapter built no body");
+
+	return body;
+}
