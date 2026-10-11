@@ -52,37 +52,43 @@ class HeightGridTest {
         assertEquals(BlockColumn(0, -1), HeightGrid.cellColumns(BlockColumn(0, 0), 170.0)[2][0])
     }
 
+    private fun h(halves: Int?) = halves?.let(::HalfBlocks)
+
     @Test
     fun eachCellFormHasItsText() {
-        assertEquals("0", HeightGrid.cellText(ColumnHeights(0, null, null)))
-        assertEquals("+1", HeightGrid.cellText(ColumnHeights(1, -3, 4)))
-        assertEquals("-6", HeightGrid.cellText(ColumnHeights(-6, null, null)))
-        assertEquals("+2", HeightGrid.cellText(ColumnHeights(null, 2, 2)))
-        assertEquals("-2..+1?", HeightGrid.cellText(ColumnHeights(null, -2, 1)))
-        assertEquals("0..+1?", HeightGrid.cellText(ColumnHeights(null, 1, 0)))
-        assertEquals(">=+2?", HeightGrid.cellText(ColumnHeights(null, 2, null)))
-        assertEquals("<=-3?", HeightGrid.cellText(ColumnHeights(null, null, -3)))
-        assertEquals("?", HeightGrid.cellText(ColumnHeights(null, null, null)))
+        assertEquals("0", HeightGrid.cellText(ColumnHeights(h(0), h(0))))
+        assertEquals("+0.5", HeightGrid.cellText(ColumnHeights(h(1), h(1))))
+        assertEquals("-6", HeightGrid.cellText(ColumnHeights(h(-12), h(-12))))
+        assertEquals("-2..+1.5?", HeightGrid.cellText(ColumnHeights(h(-4), h(3))))
+        assertEquals(">=+2?", HeightGrid.cellText(ColumnHeights(h(4), null)))
+        assertEquals("<=-3.5?", HeightGrid.cellText(ColumnHeights(null, h(-7))))
+        assertEquals("?", HeightGrid.cellText(ColumnHeights(null, null)))
         assertEquals("?", HeightGrid.cellText(null))
+    }
+
+    @Test
+    fun boundsThatContradictEachOtherCannotBeMade() {
+        assertThrows<IllegalArgumentException> { ColumnHeights(h(20), h(-4)) }
     }
 
     @Provide
     fun heights(): Arbitrary<ColumnHeights> {
-        val level = Arbitraries.integers().between(-300, 300).injectNull(0.4)
-        return Combinators.combine(level, level, level).`as` { top, atLeast, atMost -> ColumnHeights(top, atLeast, atMost) }
+        val level = Arbitraries.integers().between(-600, 600)
+        return Combinators.combine(level, level, Arbitraries.integers().between(0, 3)).`as` { a, b, known ->
+            ColumnHeights(h(minOf(a, b)).takeIf { known and 1 != 0 }, h(maxOf(a, b)).takeIf { known and 2 != 0 })
+        }
     }
 
     @Property
     fun aCellIsAsciiHeightsOnly(@ForAll("heights") heights: ColumnHeights) {
         val text = HeightGrid.cellText(heights)
         assertTrue(CELL.matches(text), "cell text $text")
-        val measured = heights.top != null || (heights.atLeast != null && heights.atLeast == heights.atMost)
-        assertEquals(!measured, text.endsWith("?"), "a ? marks exactly the unmeasured cells: $text")
+        assertEquals(heights.exact == null, text.endsWith("?"), "a ? marks exactly the cells without an exact height: $text")
     }
 
     @Test
     fun theWireHasExactlyTheseKeys() {
-        val report = HeightGrid.report(mapOf(BlockColumn(0, 1) to ColumnHeights(0, null, 0)), BlockColumn(0, 0), 12.0)
+        val report = HeightGrid.report(mapOf(BlockColumn(0, 1) to ColumnHeights(h(0), h(0))), BlockColumn(0, 0), 12.0)
         val json = Gson().toJsonTree(report.wire()).asJsonObject
         assertEquals(setOf("turn", "rows"), json.keySet())
         assertEquals("grid turned 15° left of your view", json.get("turn").asString)
@@ -98,7 +104,7 @@ class HeightGridTest {
     }
 
     private companion object {
-        private const val LEVEL = "(0|[+-][1-9][0-9]*)"
+        private const val LEVEL = "(0|[+-](0\\.5|[1-9][0-9]*(\\.5)?))"
         val CELL = Regex("$LEVEL|$LEVEL\\.\\.$LEVEL\\?|>=$LEVEL\\?|<=$LEVEL\\?|\\?")
     }
 }

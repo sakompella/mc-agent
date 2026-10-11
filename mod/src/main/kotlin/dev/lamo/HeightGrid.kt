@@ -58,21 +58,16 @@ object HeightGrid {
         else -> "grid turned ${abs(deg)}° ${if (deg > 0) "right" else "left"} of your view"
     }
 
-    /** ASCII only. A trailing `?` always marks a bound, not a measurement. */
+    /** ASCII only. Equal bounds are an exact height; otherwise a trailing `?` marks bounds. */
     fun cellText(heights: ColumnHeights?): String {
-        val top = heights?.top
         val atLeast = heights?.atLeast
         val atMost = heights?.atMost
         return when {
-            top != null -> signed(top)
-            atLeast != null && atMost != null && atLeast == atMost -> signed(atLeast)
-            // Bounds cross only around a part block, such as a slab between the two whole levels: the ground is between them.
-            atLeast != null && atMost != null -> "${signed(minOf(atLeast, atMost))}..${signed(maxOf(atLeast, atMost))}?"
-            atLeast != null -> ">=${signed(atLeast)}?"
-            atMost != null -> "<=${signed(atMost)}?"
+            atLeast != null && atLeast == atMost -> atLeast.text()
+            atLeast != null && atMost != null -> "${atLeast.text()}..${atMost.text()}?"
+            atLeast != null -> ">=${atLeast.text()}?"
+            atMost != null -> "<=${atMost.text()}?"
             else -> "?"
         }
     }
-
-    private fun signed(n: Int) = if (n > 0) "+$n" else n.toString()
 }

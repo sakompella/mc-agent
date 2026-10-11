@@ -44,7 +44,7 @@ object Lamo : ClientModInitializer {
     /** The newest screen snapshot, written on the client thread once per tick; HTTP threads only read it. */
     @Volatile internal var screen: ScreenReport? = null
 
-    /** The newest height grid, written on the client thread each tick while a client has asked for one lately; HTTP threads only read it. */
+    /** The height grid of the newest captured frame, written on the render thread while a client has asked for one lately; HTTP threads only read it. */
     @Volatile internal var heightGrid: HeightGridReport? = null
 
     /** GET /height-grid sets this; the grid is computed only until then, so it costs nothing while nobody asks. */
@@ -110,6 +110,7 @@ object Lamo : ClientModInitializer {
 
     @JvmStatic
     fun frameStart() {
+        HeightGridReader.frameStarted()
         if (running != null) STATS.record(System.nanoTime())
     }
 
@@ -140,6 +141,7 @@ object Lamo : ClientModInitializer {
         lastCapture = now
         val capturedAt = System.currentTimeMillis()
         val id = ++frameId
+        publishHeightGrid(System.currentTimeMillis())
         try {
             if (!VULKAN) {
                 GlFrameCapture.submit(id, capturedAt)
@@ -261,7 +263,6 @@ object Lamo : ClientModInitializer {
         val noScreen = Minecraft.getInstance().screen == null
         for (action in holds.held) down(action, noScreen)
         publishScreen()
-        publishHeightGrid(now)
     }
 
     private fun publishScreen() {

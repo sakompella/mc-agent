@@ -1,27 +1,65 @@
 package dev.lamo
 
-import dev.lamo.mixin.GameRendererAccessor
+import net.minecraft.client.Camera
 import net.minecraft.client.Minecraft
-import net.minecraft.core.Direction
-import net.minecraft.world.level.ClipContext
-import net.minecraft.world.level.material.FogType
-import net.minecraft.world.phys.HitResult
+import net.minecraft.core.BlockPos
+import net.minecraft.tags.FluidTags
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.level.Level
+import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
-import org.joml.Vector3fc
+import net.minecraft.world.phys.shapes.CollisionContext
+import org.joml.Matrix4d
+import org.joml.Matrix4fc
+import kotlin.math.min
 
 /**
- * Casts the height grid's rays through the client's own camera and the game's own clip. Client thread only. Rays stop at the first
- * block outline or fluid surface they meet, as the crosshair would: what is drawn stops them, so nothing hidden reaches the grid.
+ * Casts the height grid's rays through the frame the game just drew. Render thread only (it is the client thread).
+ *
+ * The rays are those of the frame's own projection and view, which the LevelRenderer mixin stashes: FOV with sprint and effects, view
+ * bobbing, hurt tilt, and the portal and nausea warp are all in them. They stop as the crosshair's pick does, at the first block outline
+ * or fluid surface, and also at the first entity box. They end where the game's fog hides everything, as the FogRenderer mixin reports it,
+ * or at [REACH]. Not modelled, so rays still see the world through them: the hand and held item, the HUD and the full-screen overlays
+ * (pumpkin, powder snow, fire, the spyglass mask, the portal swirl). Chunk meshes rebuilt after a block change can lag the world by a frame.
  */
 internal object HeightGridReader {
     private const val REACH = 12.0
     private const val LOG_EVERY = 200
 
+    /** What the frame being drawn was drawn with. [frame] is the [frameStarted] count it belongs to. */
+    private class DrawnView(val frame: Long, val camera: Vec3, val yaw: Float, val partialTick: Float, val inverse: Matrix4d)
+
+    private var frames = 0L
+    private var drawn: DrawnView? = null
+    private var fogEnd = Float.MAX_VALUE
+    private var renderDistanceEnd = Float.MAX_VALUE
+
     private var timed = 0
     private var totalNanos = 0L
     private var maxNanos = 0L
 
-    /** Null while the game world is not on screen. Logs the mean and the worst time of a computation every [LOG_EVERY] of them. */
+    @JvmStatic
+    fun frameStarted() {
+        frames += 1
+    }
+
+    /** From the start of LevelRenderer.renderLevel: the camera, the view (rotation only) and the projection the world is drawn with. */
+    @JvmStatic
+    fun viewDrawn(camera: Camera, view: Matrix4fc, projection: Matrix4fc) {
+        drawn = DrawnView(frames, camera.position(), camera.yRot(), camera.partialTickTime, Matrix4d(projection).mul(Matrix4d(view)).invert())
+    }
+
+    /**
+     * From FogRenderer's buffer update: where the fog the world is drawn with is complete. Environmental fog (water, lava, powder snow,
+     * blindness, darkness, the sky's) is spherical from the camera; render-distance fog is cylindrical, so taking it as spherical is cautious.
+     */
+    @JvmStatic
+    fun fogSet(environmentalEnd: Float, renderDistanceEnd: Float) {
+        fogEnd = environmentalEnd
+        this.renderDistanceEnd = renderDistanceEnd
+    }
+
+    /** The grid of the frame drawn since the last [frameStarted], or null when there is none or the game world is not on screen. */
     fun read(mc: Minecraft): HeightGridReport? {
         val started = System.nanoTime()
         val report = compute(mc) ?: return null
@@ -40,35 +78,49 @@ internal object HeightGridReader {
 
     private fun compute(mc: Minecraft): HeightGridReport? {
         if (mc.screen != null || mc.overlay != null) return null
+        val view = drawn?.takeIf { it.frame == frames } ?: return null
         val player = mc.player ?: return null
         val level = mc.level ?: return null
-        val camera = mc.gameRenderer.mainCamera
-        val window = mc.window
-        if (!camera.isInitialized || window.width <= 0 || window.height <= 0) return null
-        val fov = (mc.gameRenderer as GameRendererAccessor).lamoFov(camera, camera.partialTickTime, true)
-        val from = camera.position()
-        val eye = Vector3(from.x, from.y, from.z)
-        // From inside water or lava the player sees through it, so only a fluid seen from outside stops a ray.
-        val fluid = if (camera.fluidInCamera == FogType.NONE) ClipContext.Fluid.ANY else ClipContext.Fluid.NONE
-        val directions = ScreenRays.directions(vector(camera.forwardVector()), vector(camera.upVector()), vector(camera.leftVector()), fov.toDouble(), window.width.toDouble() / window.height)
-        val rays = directions.map { direction ->
-            val to = Vec3(from.x + direction.x * REACH, from.y + direction.y * REACH, from.z + direction.z * REACH)
-            val hit = level.clip(ClipContext(from, to, ClipContext.Block.OUTLINE, fluid, player))
-            if (hit.type == HitResult.Type.MISS) RaySample(eye, direction, REACH, null)
-            else RaySample(eye, direction, hit.location.distanceTo(from), faceOf(hit.direction))
-        }
-        val feet = player.blockPosition()
-        return HeightGrid.report(HeightColumns.accumulate(rays, feet.y), BlockColumn(feet.x, feet.z), camera.yRot().toDouble())
+        val (fromCamera, directions) = ScreenRays.through(view.inverse)
+        val eye = Vector3(view.camera.x + fromCamera.x, view.camera.y + fromCamera.y, view.camera.z + fromCamera.z)
+        val length = min(REACH, min(fogEnd.toDouble(), renderDistanceEnd.toDouble()))
+        val entities = entityBoxes(level, mc.cameraEntity ?: player, player, eye, length, view.partialTick)
+        val world = LevelVoxels(level, CollisionContext.of(player))
+        val rays = directions.map { RayCaster.cast(world, entities, eye, it, length) }
+        val feet = BlockPos.containing(player.getPosition(view.partialTick))
+        return HeightGrid.report(HeightColumns.accumulate(rays, feet.y, eye.y), BlockColumn(feet.x, feet.z), view.yaw.toDouble())
     }
 
-    private fun vector(v: Vector3fc) = Vector3(v.x().toDouble(), v.y().toDouble(), v.z().toDouble())
+    /** The boxes of the entities the world rendering draws near the eye, where it draws them this frame; never the agent's own. */
+    private fun entityBoxes(level: Level, camera: Entity, player: Entity, eye: Vector3, length: Double, partialTick: Float): List<Box> {
+        val near = AABB(eye.x - length, eye.y - length, eye.z - length, eye.x + length, eye.y + length, eye.z + length)
+        return level.getEntities(camera, near) { it !== player && it.shouldRender(eye.x, eye.y, eye.z) }.map {
+            val drawnAt = it.getPosition(partialTick).subtract(it.position())
+            val box = it.boundingBox.move(drawnAt)
+            Box(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ)
+        }
+    }
 
-    private fun faceOf(direction: Direction) = when (direction) {
-        Direction.UP -> Face.UP
-        Direction.DOWN -> Face.DOWN
-        Direction.NORTH -> Face.NORTH
-        Direction.SOUTH -> Face.SOUTH
-        Direction.WEST -> Face.WEST
-        Direction.EAST -> Face.EAST
+    /** The level as the caster sees it, each block space read once per grid. */
+    private class LevelVoxels(private val level: Level, private val context: CollisionContext) : VoxelWorld {
+        private val cache = HashMap<Long, BlockView>()
+        private val pos = BlockPos.MutableBlockPos()
+
+        override fun at(x: Int, y: Int, z: Int): BlockView = cache.getOrPut(BlockPos.asLong(x, y, z)) { read(x, y, z) }
+
+        private fun read(x: Int, y: Int, z: Int): BlockView {
+            pos.set(x, y, z)
+            val state = level.getBlockState(pos)
+            val fluidState = level.getFluidState(pos)
+            if (state.isAir && fluidState.isEmpty) return BlockView.EMPTY
+            val drawn = state.getShape(level, pos, context).toAabbs().map { Box(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }
+            val tops = state.getCollisionShape(level, pos, context).toAabbs().map { it.maxY }
+            val kind = when {
+                fluidState.`is`(FluidTags.WATER) -> FluidKind.WATER
+                fluidState.`is`(FluidTags.LAVA) -> FluidKind.LAVA
+                else -> null
+            }
+            return BlockView(drawn, tops, kind?.let { FluidView(it, fluidState.getHeight(level, pos).toDouble()) })
+        }
     }
 }

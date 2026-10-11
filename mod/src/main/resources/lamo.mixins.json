@@ -17,7 +17,8 @@
     "VulkanGlfwInitMixin",
     "KeyMappingAccessor",
     "ChatComponentAccessor",
-    "GameRendererAccessor"
+    "LevelRendererMixin",
+    "FogRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

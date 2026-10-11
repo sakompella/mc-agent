@@ -2,187 +2,325 @@ package dev.lamo
 
 import net.jqwik.api.Arbitraries
 import net.jqwik.api.Arbitrary
+import net.jqwik.api.Combinators
 import net.jqwik.api.ForAll
 import net.jqwik.api.Property
 import net.jqwik.api.Provide
 import net.jqwik.api.constraints.DoubleRange
+import net.jqwik.api.constraints.IntRange
+import org.joml.Matrix4d
+import org.joml.Quaterniond
+import org.joml.Vector3d
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.tan
 
 /**
- * The height grid's ray math against a tiny voxel world of its own: a heightmap, where column (x, z) is solid below its top. The agent
- * stands on column (0, 0), whose top is 0, so heights are already relative to the feet block.
+ * The height grid's rays and ray math against small voxel worlds of their own, made of half blocks, plants, fluids and entity boxes. The
+ * caster under test is the one the mod uses; the ground truth is computed straight from the world's collision boxes.
  */
 class HeightColumnsTest {
-    private class Heightmap(private val tops: Map<BlockColumn, Int>) {
-        fun top(column: BlockColumn) = tops[column] ?: PIT
+    /** What a block space can hold, in its own space: its drawn shape, its collision tops and its fluid. */
+    enum class Kind(val view: BlockView) {
+        AIR(BlockView.EMPTY),
+        FULL(BlockView(listOf(Box(0.0, 0.0, 0.0, 1.0, 1.0, 1.0)), listOf(1.0), null)),
+        LOWER_SLAB(BlockView(listOf(Box(0.0, 0.0, 0.0, 1.0, 0.5, 1.0)), listOf(0.5), null)),
+        UPPER_SLAB(BlockView(listOf(Box(0.0, 0.5, 0.0, 1.0, 1.0, 1.0)), listOf(1.0), null)),
+        PLANT(BlockView(listOf(Box(0.125, 0.0, 0.125, 0.875, 0.8125, 0.875)), emptyList(), null)),
+        WATER(BlockView(emptyList(), emptyList(), FluidView(FluidKind.WATER, 0.875))),
+        LAVA(BlockView(emptyList(), emptyList(), FluidView(FluidKind.LAVA, 0.875))),
+        WET_SLAB(BlockView(listOf(Box(0.0, 0.0, 0.0, 1.0, 0.5, 1.0)), listOf(0.5), FluidView(FluidKind.WATER, 0.875))),
+    }
 
-        private fun solid(x: Int, y: Int, z: Int) = y < top(BlockColumn(x, z))
+    /** Where the agent is: on a full block, on a lower slab, or standing in water with its eye under the surface. */
+    enum class Stance(val surface: Double, val column: Map<Int, Kind>) {
+        STANDING(0.0, mapOf(-1 to Kind.FULL) + (0..TOP).associateWith { Kind.AIR }),
+        ON_SLAB(0.5, mapOf(-1 to Kind.FULL, 0 to Kind.LOWER_SLAB) + (1..TOP).associateWith { Kind.AIR }),
+        SWIMMING(0.0, mapOf(-1 to Kind.FULL, 0 to Kind.WATER, 1 to Kind.WATER) + (2..TOP).associateWith { Kind.AIR }),
+    }
 
-        /** The first block face the ray enters within [reach], by stepping through voxels (Amanatides and Woo). */
-        fun cast(eye: Vector3, d: Vector3, reach: Double): RaySample {
-            var x = floor(eye.x).toInt()
-            var y = floor(eye.y).toInt()
-            var z = floor(eye.z).toInt()
-            check(!solid(x, y, z)) { "the eye is inside a block" }
-            fun first(o: Double, v: Double, cell: Int) = when {
-                v > 0 -> (cell + 1 - o) / v
-                v < 0 -> (cell - o) / v
-                else -> Double.POSITIVE_INFINITY
-            }
-            fun delta(v: Double) = if (v == 0.0) Double.POSITIVE_INFINITY else 1 / kotlin.math.abs(v)
-            var nextX = first(eye.x, d.x, x)
-            var nextY = first(eye.y, d.y, y)
-            var nextZ = first(eye.z, d.z, z)
-            while (true) {
-                val t = min(nextX, min(nextY, nextZ))
-                if (t > reach) return RaySample(eye, d, reach, null)
-                val face = when (t) {
-                    nextX -> {
-                        x += if (d.x > 0) 1 else -1
-                        nextX += delta(d.x)
-                        if (d.x > 0) Face.WEST else Face.EAST
-                    }
-                    nextY -> {
-                        y += if (d.y > 0) 1 else -1
-                        nextY += delta(d.y)
-                        if (d.y > 0) Face.DOWN else Face.UP
-                    }
-                    else -> {
-                        z += if (d.z > 0) 1 else -1
-                        nextZ += delta(d.z)
-                        if (d.z > 0) Face.NORTH else Face.SOUTH
-                    }
-                }
-                if (solid(x, y, z)) return RaySample(eye, d, t, face)
-            }
+    /**
+     * A world around the agent's column, in coordinates relative to it and to the feet block: block spaces from level [FLOOR] to [TOP]
+     * within [RADIUS] columns, solid below, empty around. [offset] moves it anywhere in the real world, so negative coordinates and high
+     * feet blocks are covered.
+     */
+    class Scene(val cells: Map<Triple<Int, Int, Int>, Kind>, val entities: List<Box>, val stance: Stance, val offset: Triple<Int, Int, Int>) {
+        fun kind(dx: Int, level: Int, dz: Int): Kind = cells[Triple(dx, level, dz)] ?: if (level < FLOOR) Kind.FULL else Kind.AIR
+
+        val feetY get() = offset.second
+
+        /** As in the game, a fluid under the same fluid fills its whole block space. */
+        val world = VoxelWorld { x, y, z ->
+            val view = kind(x - offset.first, y - offset.second, z - offset.third).view
+            val fluid = view.fluid
+            val above = kind(x - offset.first, y + 1 - offset.second, z - offset.third).view.fluid
+            if (fluid != null && above?.kind == fluid.kind) BlockView(view.drawn, view.collisionTops, FluidView(fluid.kind, 1.0)) else view
         }
 
-        fun rays(pose: Pose) = ScreenRays.directions(pose.forward, pose.up, pose.left, pose.fov, 16.0 / 9).map { cast(pose.eye, it, REACH) }
+        val worldEntities = entities.map { it.moved(offset.first.toDouble(), offset.second.toDouble(), offset.third.toDouble()) }
+
+        fun eye(x: Double, z: Double) = Vector3(offset.first + x, offset.second + stance.surface + EYE_HEIGHT, offset.third + z)
+
+        /** The definition of item 6 itself: the highest collision top in the column at or below the eye, relative to the feet block. */
+        fun ground(column: BlockColumn): Double {
+            val dx = column.x - offset.first
+            val dz = column.z - offset.third
+            val eye = stance.surface + EYE_HEIGHT
+            val tops = (FLOOR - 1..TOP).flatMap { level -> kind(dx, level, dz).view.collisionTops.map { it + level } }
+            return tops.filter { it <= eye }.maxOrNull() ?: Double.NEGATIVE_INFINITY
+        }
+
+        fun with(changed: Map<Triple<Int, Int, Int>, Kind>) = Scene(cells + changed, entities, stance, offset)
+
+        fun rays(pose: Pose) = pose.directions().map { RayCaster.cast(world, worldEntities, pose.eye, it, REACH) }
+
+        fun columns(pose: Pose) = HeightColumns.accumulate(rays(pose), feetY, pose.eye.y)
     }
 
     /** A camera in Minecraft's convention: yaw 0 faces +z and grows turning right, positive pitch looks down. */
-    class Pose(val eye: Vector3, yawDeg: Double, pitchDeg: Double, val fov: Double) {
+    class Pose(val eye: Vector3, val yawDeg: Double, val pitchDeg: Double, val fov: Double) {
         private val yaw = Math.toRadians(yawDeg)
         private val pitch = Math.toRadians(pitchDeg)
         val forward = Vector3(-sin(yaw) * cos(pitch), -sin(pitch), cos(yaw) * cos(pitch))
         val up = Vector3(-sin(yaw) * sin(pitch), cos(pitch), cos(yaw) * sin(pitch))
-        val left = Vector3(up.y * forward.z - up.z * forward.y, up.z * forward.x - up.x * forward.z, up.x * forward.y - up.y * forward.x)
-    }
+        val right = Vector3(forward.y * up.z - forward.z * up.y, forward.z * up.x - forward.x * up.z, forward.x * up.y - forward.y * up.x)
 
-    private fun standingAt(x: Double, z: Double) = Vector3(x, EYE_HEIGHT, z)
-
-    @Provide
-    fun scenes(): Arbitrary<Map<BlockColumn, Int>> = Arbitraries.integers().between(-4, 4).list().ofSize(SIZE * SIZE).map { tops ->
-        tops.withIndex().associate { (i, top) -> BlockColumn(i % SIZE - RADIUS, i / SIZE - RADIUS) to top } + (BlockColumn(0, 0) to 0)
-    }
-
-    @Property(tries = 200)
-    fun theGridNeverContradictsTheWorld(
-        @ForAll("scenes") tops: Map<BlockColumn, Int>,
-        @ForAll @DoubleRange(min = 0.05, max = 0.95) x: Double,
-        @ForAll @DoubleRange(min = 0.05, max = 0.95) z: Double,
-        @ForAll @DoubleRange(min = -180.0, max = 180.0) yaw: Double,
-        @ForAll @DoubleRange(min = -30.0, max = 80.0) pitch: Double,
-        @ForAll @DoubleRange(min = 30.0, max = 110.0) fov: Double,
-    ) {
-        val world = Heightmap(tops)
-        val columns = HeightColumns.accumulate(world.rays(Pose(standingAt(x, z), yaw, pitch, fov)), feetY = 0)
-        for ((column, heights) in columns) {
-            val truth = world.top(column)
-            heights.top?.let { assertEquals(truth, it, "measured top of $column") }
-            heights.atLeast?.let { assertTrue(it <= truth, "lower bound $it of $column above its top $truth") }
-            heights.atMost?.let { assertTrue(it >= truth, "upper bound $it of $column below its top $truth") }
+        /** The rays through the screen points of a perspective camera with this vertical field of view, at 16:9. */
+        fun directions(): List<Vector3> {
+            val halfHeight = tan(Math.toRadians(fov / 2))
+            return ScreenRays.POINTS.map { (x, y) -> (forward + right * (x * halfHeight * ASPECT) + up * (y * halfHeight)).normalized() }
         }
     }
 
-    @Property(tries = 200)
-    fun aRayTellsOnlyAboutColumnsItCrossedBeforeItsEnd(
-        @ForAll("scenes") tops: Map<BlockColumn, Int>,
-        @ForAll @DoubleRange(min = 0.05, max = 0.95) x: Double,
-        @ForAll @DoubleRange(min = 0.05, max = 0.95) z: Double,
+    @Provide
+    fun scenes(): Arbitrary<Scene> {
+        val levels = TOP - FLOOR + 1
+        val cells = Arbitraries.integers().between(0, 99).list().ofSize(SIDE * SIDE * levels)
+        val entity = Combinators.combine(
+            Arbitraries.doubles().between(-RADIUS.toDouble(), RADIUS.toDouble()),
+            Arbitraries.doubles().between(-1.0, 3.0),
+            Arbitraries.doubles().between(-RADIUS.toDouble(), RADIUS.toDouble()),
+            Arbitraries.doubles().between(0.2, 1.5),
+            Arbitraries.doubles().between(0.2, 2.0),
+        ).`as` { x, y, z, w, h -> Box(x, y, z, x + w, y + h, z + w) }
+        val offset = Combinators.combine(Arbitraries.integers().between(-3000, 3000), Arbitraries.integers().between(-60, 300), Arbitraries.integers().between(-3000, 3000)).`as` { x, y, z -> Triple(x, y, z) }
+        return Combinators.combine(cells, entity.list().ofMaxSize(4), Arbitraries.of(Stance::class.java), offset).`as` { picks, entities, stance, at ->
+            val world = HashMap<Triple<Int, Int, Int>, Kind>()
+            for ((i, pick) in picks.withIndex()) {
+                val dx = i % SIDE - RADIUS
+                val dz = i / SIDE % SIDE - RADIUS
+                val level = i / (SIDE * SIDE) + FLOOR
+                world[Triple(dx, level, dz)] = kindOf(pick, level)
+            }
+            for ((level, kind) in stance.column) world[Triple(0, level, 0)] = kind
+            val eyeSpace = Box(0.0, stance.surface + EYE_HEIGHT - 0.3, 0.0, 1.0, stance.surface + EYE_HEIGHT + 0.3, 1.0)
+            Scene(world, entities.filterNot { overlaps(it, eyeSpace) }, stance, at)
+        }
+    }
+
+    @Provide
+    fun poses(): Arbitrary<Pair<Double, Double>> = Combinators.combine(Arbitraries.doubles().between(0.0, 0.999).ofScale(3), Arbitraries.doubles().between(0.0, 0.999).ofScale(3)).`as` { x, z -> x to z }
+
+    @Property(tries = 150)
+    fun theGridNeverContradictsTheGround(
+        @ForAll("scenes") scene: Scene,
+        @ForAll("poses") at: Pair<Double, Double>,
         @ForAll @DoubleRange(min = -180.0, max = 180.0) yaw: Double,
-        @ForAll @DoubleRange(min = -30.0, max = 80.0) pitch: Double,
+        @ForAll @DoubleRange(min = -40.0, max = 80.0) pitch: Double,
+        @ForAll @DoubleRange(min = 30.0, max = 110.0) fov: Double,
     ) {
-        for (ray in Heightmap(tops).rays(Pose(standingAt(x, z), yaw, pitch, 70.0)).filterIndexed { i, _ -> i % 13 == 0 }) {
-            for (column in HeightColumns.accumulate(listOf(ray), feetY = 0).keys) {
-                assertTrue(touches(ray.eye, ray.end, column), "a ray from ${ray.eye} to ${ray.end} told about $column")
+        val pose = Pose(scene.eye(at.first, at.second), yaw, pitch, fov)
+        for ((column, heights) in scene.columns(pose)) {
+            val ground = scene.ground(column)
+            if (ground == Double.NEGATIVE_INFINITY) {
+                assertNull(heights.atLeast, "a lower bound for $column, which has no ground")
+                continue
+            }
+            val truth = HalfBlocks.nearest(ground)
+            heights.atLeast?.let { assertTrue(it <= truth, "lower bound ${it.text()} of $column above its ground ${truth.text()} ($ground)") }
+            heights.atMost?.let { assertTrue(it >= truth, "upper bound ${it.text()} of $column below its ground ${truth.text()} ($ground)") }
+        }
+    }
+
+    @Property(tries = 100)
+    fun aRayTellsOnlyAboutColumnsItCrossedBeforeItsEnd(
+        @ForAll("scenes") scene: Scene,
+        @ForAll("poses") at: Pair<Double, Double>,
+        @ForAll @DoubleRange(min = -180.0, max = 180.0) yaw: Double,
+        @ForAll @DoubleRange(min = -40.0, max = 80.0) pitch: Double,
+    ) {
+        val pose = Pose(scene.eye(at.first, at.second), yaw, pitch, 70.0)
+        for (ray in scene.rays(pose).filterIndexed { i, _ -> i % 13 == 0 }) {
+            for (column in HeightColumns.accumulate(listOf(ray), scene.feetY, pose.eye.y).keys) {
+                assertTrue(touches(ray.eye, ray.eye + ray.direction * ray.length, column), "a ray from ${ray.eye} of length ${ray.length} told about $column")
             }
         }
     }
 
-    @Property(tries = 200)
-    fun aColumnBehindATallBlockGetsNothing(
-        @ForAll("scenes") tops: Map<BlockColumn, Int>,
-        @ForAll @DoubleRange(min = 0.05, max = 0.95) x: Double,
-        @ForAll @DoubleRange(min = 0.05, max = 0.95) z: Double,
-        @ForAll @DoubleRange(min = -25.0, max = 25.0) yaw: Double,
-        @ForAll @DoubleRange(min = -20.0, max = 60.0) pitch: Double,
-        @ForAll @DoubleRange(min = 50.0, max = 90.0) fov: Double,
+    /** Block spaces no ray reaches can hold anything: the grid stays the same. This is "nothing hidden reaches the grid", end to end. */
+    @Property(tries = 25)
+    fun whatNoRayReachesCannotChangeTheGrid(
+        @ForAll("scenes") scene: Scene,
+        @ForAll("poses") at: Pair<Double, Double>,
+        @ForAll @DoubleRange(min = -180.0, max = 180.0) yaw: Double,
+        @ForAll @DoubleRange(min = -40.0, max = 60.0) pitch: Double,
+        @ForAll @IntRange(min = 0, max = 99) seed: Int,
     ) {
-        val wall = BlockColumn(0, 2)
-        val hidden = BlockColumn(0, 3)
-        val world = Heightmap(tops + (wall to 40))
-        val rays = world.rays(Pose(standingAt(x, z), yaw, pitch, fov))
-        val endingAtTheWall = rays.filter { it.face != null && it.face != Face.UP && columnOf(it) == wall }
-        assertNull(HeightColumns.accumulate(endingAtTheWall, feetY = 0)[hidden])
-        assertNull(HeightColumns.accumulate(rays, feetY = 0)[hidden])
+        val pose = Pose(scene.eye(at.first, at.second), yaw, pitch, 70.0)
+        val rays = scene.rays(pose)
+        val (ox, oy, oz) = scene.offset
+        val hidden = scene.cells.keys.filter { (dx, level, dz) ->
+            val space = Box(ox + dx - 1e-6, oy + level - 1e-6, oz + dz - 1e-6, ox + dx + 1 + 1e-6, oy + level + 1 + 1e-6, oz + dz + 1 + 1e-6)
+            rays.none { segmentMeets(it.eye, it.eye + it.direction * it.length, space) }
+        }
+        val kinds = Kind.entries
+        val changed = scene.with(hidden.withIndex().associate { (i, cell) -> cell to kinds[(i * 7 + seed) % kinds.size] })
+        val feet = BlockColumn(ox, oz)
+        fun grid(s: Scene) = HeightGrid.report(s.columns(pose), feet, yaw).rows
+        assertEquals(grid(scene), grid(changed), "changing ${hidden.size} block spaces no ray reached changed the grid")
     }
 
-    private fun terrain(top: (BlockColumn) -> Int) = Heightmap((-RADIUS..RADIUS).flatMap { a -> (-RADIUS..RADIUS).map { b -> BlockColumn(a, b) } }.associateWith(top))
+    private fun flat(vararg changes: Pair<Triple<Int, Int, Int>, Kind>) =
+        Scene((-RADIUS..RADIUS).flatMap { x -> (-RADIUS..RADIUS).map { z -> Triple(x, -1, z) to Kind.FULL } }.toMap() + changes, emptyList(), Stance.STANDING, Triple(0, 0, 0))
 
     private fun toward(eye: Vector3, x: Double, y: Double, z: Double) = Vector3(x - eye.x, y - eye.y, z - eye.z).normalized()
 
+    private fun level(n: Int) = HalfBlocks(2 * n)
+
     @Test
-    fun flatGroundInViewIsMeasuredAtZero() {
-        val world = terrain { 0 }
-        val columns = HeightColumns.accumulate(world.rays(Pose(standingAt(0.5, 0.5), 0.0, 30.0, 70.0)), feetY = 0)
-        for (d in 1..5) assertEquals(ColumnHeights(0, null, 0), columns[BlockColumn(0, d)], "$d ahead")
+    fun flatGroundInViewIsExactlyZero() {
+        val scene = flat()
+        val columns = scene.columns(Pose(scene.eye(0.5, 0.5), 0.0, 20.0, 70.0))
+        for (d in 1..5) assertEquals(ColumnHeights(level(0), level(0)), columns[BlockColumn(0, d)], "$d ahead")
     }
 
     @Test
-    fun aStepUpIsMeasuredOnItsTopAndBoundedByItsSide() {
-        val step = BlockColumn(0, 2)
-        val world = terrain { if (it.z >= 2) 1 else 0 }
-        val eye = standingAt(0.5, 0.5)
-        val onTop = world.cast(eye, toward(eye, 0.5, 1.0, 2.5), REACH)
-        assertEquals(Face.UP, onTop.face)
-        assertEquals(1, HeightColumns.accumulate(listOf(onTop), feetY = 0)[step]?.top)
-        val onSide = world.cast(eye, toward(eye, 0.5, 0.5, 2.0), REACH)
-        assertEquals(Face.NORTH, onSide.face)
-        assertEquals(ColumnHeights(null, 1, null), HeightColumns.accumulate(listOf(onSide), feetY = 0)[step])
+    fun aLowerSlabReadsAsHalfABlock() {
+        val scene = flat(Triple(0, 0, 2) to Kind.LOWER_SLAB)
+        val columns = scene.columns(Pose(scene.eye(0.5, 0.5), 0.0, 20.0, 70.0))
+        assertEquals(ColumnHeights(HalfBlocks(1), HalfBlocks(1)), columns[BlockColumn(0, 2)])
+        assertEquals("+0.5", HeightGrid.cellText(columns[BlockColumn(0, 2)]))
     }
 
     @Test
-    fun heightsAreRelativeToTheFeetBlock() {
-        val eye = Vector3(0.5, 65.62, 0.5)
-        val down = RaySample(eye, toward(eye, 0.5, 63.0, 3.12), 2.62 * kotlin.math.sqrt(2.0), Face.UP)
-        val columns = HeightColumns.accumulate(listOf(down), feetY = 64)
-        assertEquals(-1, columns[BlockColumn(0, 3)]?.top)
-        assertEquals(ColumnHeights(null, null, 0), columns[BlockColumn(0, 1)])
+    fun oneRayOnATopIsALowerBoundOnly() {
+        val scene = flat()
+        val eye = scene.eye(0.5, 0.5)
+        val ray = RayCaster.cast(scene.world, emptyList(), eye, toward(eye, 0.5, 0.0, 3.5), REACH)
+        assertEquals(Face.UP, (ray.end as RayEnd.Block).face)
+        assertEquals(ColumnHeights(level(0), null), HeightColumns.accumulate(listOf(ray), 0, eye.y)[BlockColumn(0, 3)])
     }
 
-    private fun columnOf(ray: RaySample): BlockColumn {
-        val end = ray.end
-        val face = ray.face ?: return BlockColumn(floor(end.x).toInt(), floor(end.z).toInt())
-        return BlockColumn(floor(end.x - face.dx * 1e-6).toInt(), floor(end.z - face.dz * 1e-6).toInt())
+    @Test
+    fun emptySpaceUnderAnUpperSlabNeverBoundsTheGroundBelowItsTop() {
+        val under = RaySample(Vector3(0.5, 0.3, 1.5), Vector3(0.0, -0.05, 1.0).normalized(), 2.0, RayEnd.Clear)
+        assertNull(HeightColumns.accumulate(listOf(under), 0, EYE_HEIGHT)[BlockColumn(0, 2)]?.atMost)
+        val scene = flat(Triple(0, 0, 2) to Kind.UPPER_SLAB)
+        val columns = scene.columns(Pose(scene.eye(0.5, 0.5), 0.0, 25.0, 70.0))
+        assertEquals(level(1), columns[BlockColumn(0, 2)]?.atLeast)
+        columns[BlockColumn(0, 2)]?.atMost?.let { assertTrue(it >= level(1), "upper bound ${it.text()} under a slab topped at +1") }
     }
+
+    @Test
+    fun aPlantStopsRaysButGivesNoHeight() {
+        val scene = flat(Triple(0, 0, 2) to Kind.PLANT)
+        val eye = scene.eye(0.5, 0.5)
+        val ray = RayCaster.cast(scene.world, emptyList(), eye, toward(eye, 0.5, 0.4, 2.5), REACH)
+        val block = ray.end as RayEnd.Block
+        assertEquals(2, block.z)
+        assertEquals(emptyList<Double>(), block.collisionTops)
+        val columns = HeightColumns.accumulate(listOf(ray), 0, eye.y)
+        assertNull(columns[BlockColumn(0, 2)]?.atLeast)
+        assertNull(columns[BlockColumn(0, 3)])
+    }
+
+    @Test
+    fun aFluidSurfaceStopsRaysButGivesNoHeight() {
+        val scene = flat(Triple(0, -1, 2) to Kind.WATER, Triple(0, -2, 2) to Kind.FULL)
+        val eye = scene.eye(0.5, 0.5)
+        val ray = RayCaster.cast(scene.world, emptyList(), eye, toward(eye, 0.5, -0.125, 2.5), REACH)
+        assertEquals(RayEnd.NotGround, ray.end)
+        assertEquals(-0.125, (ray.eye + ray.direction * ray.length).y, 1e-9)
+        val columns = HeightColumns.accumulate(listOf(ray), 0, eye.y)
+        assertNull(columns[BlockColumn(0, 2)]?.atLeast)
+    }
+
+    @Test
+    fun fromInsideWaterRaysPassThroughItAndStopAtItsSurface() {
+        val pool = (0..RADIUS).flatMap { z -> listOf(Triple(0, 0, z) to Kind.WATER, Triple(0, 1, z) to Kind.WATER) }
+        val scene = Scene(flat().cells + pool + (Triple(0, 0, 3) to Kind.FULL), emptyList(), Stance.SWIMMING, Triple(0, 0, 0))
+        val eye = scene.eye(0.5, 0.5)
+        val up = RayCaster.cast(scene.world, emptyList(), eye, toward(eye, 0.5, 3.0, 2.0), REACH)
+        assertEquals(RayEnd.NotGround, up.end)
+        assertEquals(1.875, (up.eye + up.direction * up.length).y, 1e-9)
+        val ahead = RayCaster.cast(scene.world, emptyList(), eye, toward(eye, 0.5, 0.5, 3.0), REACH)
+        assertEquals(3, (ahead.end as RayEnd.Block).z)
+    }
+
+    @Test
+    fun fromInsideWaterLavaBeyondItStillStopsTheRay() {
+        val pool = listOf(Triple(0, 1, 1) to Kind.WATER, Triple(0, 1, 2) to Kind.LAVA, Triple(0, 1, 3) to Kind.FULL)
+        val scene = Scene(Stance.SWIMMING.column.mapKeys { Triple(0, it.key, 0) } + flat().cells + pool, emptyList(), Stance.SWIMMING, Triple(0, 0, 0))
+        val eye = scene.eye(0.5, 0.5)
+        val ray = RayCaster.cast(scene.world, emptyList(), eye, Vector3(0.0, 0.0, 1.0), REACH)
+        assertEquals(RayEnd.NotGround, ray.end)
+        assertEquals(2.0, (ray.eye + ray.direction * ray.length).z, 1e-9)
+    }
+
+    @Test
+    fun anEntityStopsTheRayAndHidesWhatIsBehindIt() {
+        val scene = flat()
+        val eye = scene.eye(0.5, 0.5)
+        val mob = Box(0.2, 0.0, 2.2, 0.8, 1.8, 2.8)
+        val ray = RayCaster.cast(scene.world, listOf(mob), eye, toward(eye, 0.5, 0.0, 4.5), REACH)
+        assertEquals(RayEnd.NotGround, ray.end)
+        val columns = HeightColumns.accumulate(listOf(ray), 0, eye.y)
+        assertNull(columns[BlockColumn(0, 3)])
+        assertNull(columns[BlockColumn(0, 4)])
+    }
+
+    @Test
+    fun theRaysAreTheOnesTheFrameIsDrawnWith() {
+        for ((yaw, pitch) in listOf(0.0 to 0.0, 37.0 to 20.0, -120.0 to -35.0, 179.0 to 80.0)) {
+            val pose = Pose(Vector3(0.0, 0.0, 0.0), yaw, pitch, 70.0)
+            // Minecraft's camera: rotation YXZ(pi - yaw, -pitch, 0); the view is its inverse, the projection a JOML perspective.
+            val rotation = Quaterniond().rotationYXZ(Math.PI - Math.toRadians(yaw), -Math.toRadians(pitch), 0.0)
+            val view = Matrix4d().rotation(Quaterniond(rotation).conjugate())
+            val projection = Matrix4d().perspective(Math.toRadians(70.0), ASPECT, 0.05, 1000.0)
+            val (eye, directions) = ScreenRays.through(Matrix4d(projection).mul(view).invert())
+            assertEquals(0.0, length(eye), 1e-9)
+            for ((got, want) in directions.zip(pose.directions())) assertEquals(0.0, length(got - want), 1e-9, "yaw $yaw pitch $pitch")
+            // A translation in the projection, as view bobbing makes, moves the centre the rays start from.
+            val bobbed = Matrix4d(projection).translate(0.03, -0.05, 0.0).mul(view).invert()
+            val moved = rotation.transform(Vector3d(-0.03, 0.05, 0.0))
+            assertEquals(0.0, length(ScreenRays.through(bobbed).first - Vector3(moved.x, moved.y, moved.z)), 1e-9)
+        }
+    }
+
+    @Test
+    fun halfBlocksHaveTheirText() {
+        assertEquals(listOf("0", "+0.5", "-0.5", "+2", "-1.5", "+11.5"), listOf(0, 1, -1, 4, -3, 23).map { HalfBlocks(it).text() })
+        assertEquals(listOf(0, 1, 1, 2, -1, -1, 0), listOf(0.25, 0.26, 0.75, 0.76, -0.25, -0.74, -0.24).map { HalfBlocks.nearest(it).halves })
+    }
+
+    private fun length(v: Vector3) = kotlin.math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
 
     /** Whether the segment from [a] to [b], seen from above, meets the closed square of [column] (Liang and Barsky). */
-    private fun touches(a: Vector3, b: Vector3, column: BlockColumn): Boolean {
+    private fun touches(a: Vector3, b: Vector3, column: BlockColumn): Boolean =
+        segmentMeets(Vector3(a.x, 0.0, a.z), Vector3(b.x, 0.0, b.z), Box(column.x - 1e-9, -1.0, column.z - 1e-9, column.x + 1 + 1e-9, 1.0, column.z + 1 + 1e-9))
+
+    /** Whether the segment from [a] to [b] meets the closed [box] (Liang and Barsky), independent of the caster under test. */
+    private fun segmentMeets(a: Vector3, b: Vector3, box: Box): Boolean {
         var t0 = 0.0
         var t1 = 1.0
-        val dx = b.x - a.x
-        val dz = b.z - a.z
-        val slack = 1e-9
-        for ((p, q) in listOf(-dx to a.x - (column.x - slack), dx to column.x + 1 + slack - a.x, -dz to a.z - (column.z - slack), dz to column.z + 1 + slack - a.z)) {
+        val d = b - a
+        for ((p, q) in listOf(-d.x to a.x - box.minX, d.x to box.maxX - a.x, -d.y to a.y - box.minY, d.y to box.maxY - a.y, -d.z to a.z - box.minZ, d.z to box.maxZ - a.z)) {
             if (p == 0.0) {
                 if (q < 0) return false
             } else {
@@ -193,13 +331,30 @@ class HeightColumnsTest {
         return t0 <= t1
     }
 
-    private companion object {
+    companion object {
         const val REACH = 12.0
         const val EYE_HEIGHT = 1.62
-        const val RADIUS = 14
-        const val SIZE = 2 * RADIUS + 1
+        const val ASPECT = 16.0 / 9
+        const val RADIUS = 6
+        const val SIDE = 2 * RADIUS + 1
+        const val FLOOR = -4
+        const val TOP = 3
 
-        /** Beyond the scene the world drops away, deeper than any ray reaches. */
-        const val PIT = -40
+        private fun overlaps(a: Box, b: Box) = a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY && a.minZ < b.maxZ && b.minZ < a.maxZ
+
+        /** Mostly solid below the feet and mostly empty above, with every other kind mixed in, overhangs included. */
+        private fun kindOf(pick: Int, level: Int): Kind {
+            val weights = if (level < 0) {
+                listOf(Kind.FULL to 62, Kind.LOWER_SLAB to 6, Kind.UPPER_SLAB to 6, Kind.AIR to 12, Kind.WATER to 7, Kind.LAVA to 3, Kind.WET_SLAB to 4)
+            } else {
+                listOf(Kind.AIR to 64, Kind.FULL to 9, Kind.LOWER_SLAB to 5, Kind.UPPER_SLAB to 6, Kind.PLANT to 7, Kind.WATER to 5, Kind.LAVA to 2, Kind.WET_SLAB to 2)
+            }
+            var left = pick
+            for ((kind, weight) in weights) {
+                if (left < weight) return kind
+                left -= weight
+            }
+            return Kind.AIR
+        }
     }
 }

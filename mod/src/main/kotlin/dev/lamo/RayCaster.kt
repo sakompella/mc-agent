@@ -1,0 +1,166 @@
+package dev.lamo
+
+import org.joml.Matrix4dc
+import org.joml.Vector3d
+import org.joml.Vector4d
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+
+/** An axis-aligned box, in world space or in a block's own space (0 to 1), in blocks. */
+data class Box(val minX: Double, val minY: Double, val minZ: Double, val maxX: Double, val maxY: Double, val maxZ: Double) {
+    fun moved(x: Double, y: Double, z: Double) = Box(minX + x, minY + y, minZ + z, maxX + x, maxY + y, maxZ + z)
+}
+
+enum class FluidKind { WATER, LAVA }
+
+/** A fluid in a block space, whose surface is [surface] above the bottom of the space (0 to 1). */
+class FluidView(val kind: FluidKind, val surface: Double)
+
+/**
+ * What a ray needs of one block space, in the block's own space: the boxes of its [drawn] shape (the outline the game draws and the
+ * crosshair picks), the tops of its collision boxes and its fluid.
+ */
+class BlockView(val drawn: List<Box>, val collisionTops: List<Double>, val fluid: FluidView?) {
+    companion object {
+        val EMPTY = BlockView(emptyList(), emptyList(), null)
+    }
+}
+
+fun interface VoxelWorld {
+    fun at(x: Int, y: Int, z: Int): BlockView
+}
+
+/** The screen points the height grid's rays go through, and the rays through them. */
+object ScreenRays {
+    const val ACROSS = 64
+    const val DOWN = 36
+
+    /** Centres of an [ACROSS] by [DOWN] grid spread evenly over the screen, row by row from the top left, in normalized device coordinates. */
+    val POINTS: List<Pair<Double, Double>> = (0 until DOWN).flatMap { row ->
+        val y = 1 - (2 * row + 1.0) / DOWN
+        (0 until ACROSS).map { col -> (2 * col + 1.0) / ACROSS - 1 to y }
+    }
+
+    /**
+     * Rays through [POINTS] for a frame drawn with [inverse], the inverse of its projection times its view, both relative to the camera
+     * position. The rays start at the centre of that projection: the camera, moved by any translation in the projection, such as view
+     * bobbing's. Positions are relative to the camera position.
+     */
+    fun through(inverse: Matrix4dc): Pair<Vector3, List<Vector3>> {
+        // The centre of a perspective projection is the point it sends to w = 0 on the depth axis.
+        val centre = inverse.transform(Vector4d(0.0, 0.0, 1.0, 0.0))
+        val eye = Vector3(centre.x / centre.w, centre.y / centre.w, centre.z / centre.w)
+        val directions = POINTS.map { (x, y) ->
+            // Depth 0.5 is in front of the near plane whether the depth range is -1..1 or 0..1.
+            val p = inverse.transformProject(Vector3d(x, y, 0.5))
+            (Vector3(p.x, p.y, p.z) - eye).normalized()
+        }
+        return eye to directions
+    }
+}
+
+/**
+ * Casts one ray the way the game picks with the crosshair: block by block, it stops at the first drawn block shape or fluid surface it
+ * meets, and at the first entity box. A ray that starts inside a fluid passes through that fluid, which the game does not draw from
+ * inside, and stops where it leaves it: at its surface or at whatever borders it.
+ */
+object RayCaster {
+    private const val EPS = 1e-9
+
+    /** Float slack for a point on a shared face or surface. */
+    private const val SLACK = 1e-6
+
+    fun cast(world: VoxelWorld, entities: List<Box>, eye: Vector3, direction: Vector3, length: Double): RaySample {
+        val entity = entities.mapNotNull { entry(it, eye, direction) }.filter { it.first > 0 }.minOfOrNull { it.first }
+        val limit = min(length, entity ?: Double.POSITIVE_INFINITY)
+        var x = floor(eye.x).toInt()
+        var y = floor(eye.y).toInt()
+        var z = floor(eye.z).toInt()
+        val own = world.at(x, y, z).fluid?.takeIf { eye.y < y + it.surface }?.kind
+        val stepX = if (direction.x > 0) 1 else -1
+        val stepY = if (direction.y > 0) 1 else -1
+        val stepZ = if (direction.z > 0) 1 else -1
+        val deltaX = delta(direction.x)
+        val deltaY = delta(direction.y)
+        val deltaZ = delta(direction.z)
+        var nextX = first(eye.x, direction.x, x)
+        var nextY = first(eye.y, direction.y, y)
+        var nextZ = first(eye.z, direction.z, z)
+        var entered = 0.0
+        while (entered <= limit) {
+            val leaves = min(nextX, min(nextY, nextZ))
+            val hit = hitIn(world.at(x, y, z), x, y, z, eye, direction, entered, leaves, own)
+            if (hit != null && hit.first <= limit) return RaySample(eye, direction, hit.first, hit.second)
+            entered = leaves
+            when (leaves) {
+                nextX -> { x += stepX; nextX += deltaX }
+                nextY -> { y += stepY; nextY += deltaY }
+                else -> { z += stepZ; nextZ += deltaZ }
+            }
+        }
+        return if (entity != null && entity <= length) RaySample(eye, direction, entity, RayEnd.NotGround) else RaySample(eye, direction, length, RayEnd.Clear)
+    }
+
+    /** The nearest thing the ray meets in the block space at [x], [y], [z], which it crosses from [entered] to [leaves]. */
+    private fun hitIn(view: BlockView, x: Int, y: Int, z: Int, eye: Vector3, direction: Vector3, entered: Double, leaves: Double, own: FluidKind?): Pair<Double, RayEnd>? {
+        var best: Pair<Double, RayEnd>? = null
+        // A block and a fluid's edge at the same point: the block is what is seen there.
+        fun offer(t: Double, end: RayEnd) {
+            val current = best
+            if (current == null || t < current.first - (if (end == RayEnd.NotGround) SLACK else 0.0)) best = t to end
+        }
+        for (box in view.drawn) {
+            val (t, face) = entry(box.moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction) ?: continue
+            // From inside a drawn shape nothing can be seen, so the ray stops at once and tells nothing.
+            if (face == null) offer(0.0, RayEnd.NotGround) else offer(t, RayEnd.Block(x, y, z, face, view.collisionTops.map { it + y }))
+        }
+        val fluid = view.fluid
+        if (own != null) {
+            // The ray enters a block space of its own fluid across a shared face, so its entry is on the fluid's surface at most.
+            if (fluid == null || fluid.kind != own || eye.y + direction.y * entered > y + fluid.surface + SLACK) offer(entered, RayEnd.NotGround)
+            else if (direction.y > 0) {
+                val surface = (y + fluid.surface - eye.y) / direction.y
+                if (surface < leaves) offer(max(surface, entered), RayEnd.NotGround)
+            }
+        } else if (fluid != null) {
+            entry(Box(0.0, 0.0, 0.0, 1.0, fluid.surface, 1.0).moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction)?.let { offer(max(it.first, 0.0), RayEnd.NotGround) }
+        }
+        return best
+    }
+
+    /**
+     * Where the ray enters [box] and through which face, or null when it misses. A ray that starts inside gets distance 0 and no face.
+     * A ray that only grazes an edge or a face misses.
+     */
+    internal fun entry(box: Box, eye: Vector3, direction: Vector3): Pair<Double, Face?>? {
+        val x = Slab.of(eye.x, direction.x, box.minX, box.maxX, Face.WEST, Face.EAST) ?: return null
+        val y = Slab.of(eye.y, direction.y, box.minY, box.maxY, Face.DOWN, Face.UP) ?: return null
+        val z = Slab.of(eye.z, direction.z, box.minZ, box.maxZ, Face.NORTH, Face.SOUTH) ?: return null
+        val enter = maxOf(x, y, z, compareBy { it.enter })
+        val far = min(x.leave, min(y.leave, z.leave))
+        if (enter.enter >= far || far <= 0) return null
+        return if (enter.enter <= 0) 0.0 to null else enter.enter to enter.face
+    }
+
+    /** Where a ray is between two parallel planes of a box, and the face it enters by. A ray parallel to them is between them always or never. */
+    private class Slab(val enter: Double, val leave: Double, val face: Face?) {
+        companion object {
+            fun of(o: Double, d: Double, low: Double, high: Double, lowFace: Face, highFace: Face): Slab? {
+                if (abs(d) < EPS) return if (o <= low || o >= high) null else Slab(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, null)
+                val t1 = (low - o) / d
+                val t2 = (high - o) / d
+                return Slab(min(t1, t2), max(t1, t2), if (d > 0) lowFace else highFace)
+            }
+        }
+    }
+
+    private fun delta(v: Double) = if (v == 0.0) Double.POSITIVE_INFINITY else 1 / abs(v)
+
+    private fun first(o: Double, v: Double, cell: Int) = when {
+        v > 0 -> (cell + 1 - o) / v
+        v < 0 -> (o - cell) / -v
+        else -> Double.POSITIVE_INFINITY
+    }
+}
