@@ -1,6 +1,7 @@
 import type { Clock } from "./clock.ts";
 import type { Observation, ObservationMeta, VisualAnchor, VisualSignal } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
+import type { HeightGrid } from "./height-grid.ts";
 import type { BootId, ObservationId } from "./ids.ts";
 import { instant, observationId, text } from "./ids.ts";
 import type { BridgeFrame, BridgeFrameRef, GamePortV2 } from "./port.ts";
@@ -31,7 +32,8 @@ export type HubConfig = {
 
 export const DEFAULT_HUB: HubConfig = { pollMs: 100, stallMs: 1500, damageDebounceMs: 1000, screenRefreshMs: 1000 };
 
-export type HubFrame = { observation: Observation; features: FrameFeatures };
+/** `heightGrid` is the mod's height grid of the frame's moment, on runs that switch it on. It stays out of the observation, so nothing journals it. */
+export type HubFrame = { observation: Observation; features: FrameFeatures; heightGrid: HeightGrid | null };
 
 export type HubEvent = { kind: "frame"; frame: HubFrame } | { kind: "stalled" } | { kind: "flowing" };
 
@@ -196,7 +198,7 @@ export class FrameHub implements ObservationHub {
 		const observation: Observation = { ...meta, signals, screen };
 
 		if (this.slot !== null) this.replaced += 1;
-		this.slot = { observation, features };
+		this.slot = { observation, features, heightGrid: frame.heightGrid };
 		this.previous = { features, screen };
 
 		for (const waiter of this.waiters.splice(0)) waiter.resolve(this.slot);

@@ -5,9 +5,9 @@ The agent: one long Sonnet 5.5 conversation on pi-durable that plays Minecraft t
 ```sh
 bun install
 bun run check                         # tsc --noEmit
-bun test --timeout 20000              # 118 tests, about 10 s, no game and no network (live.test.ts runs a fake bridge on localhost)
+bun test --timeout 20000              # 125 tests, about 10 s, no game and no network (live.test.ts runs a fake bridge on localhost)
 bun run src/main.ts --sim --minutes 10   # the agent in the simulator with a scripted model
-bun run src/main.ts "walk to the gold block" --seconds 90 [--movement decider|haiku]   # live, from the repo root
+bun run src/main.ts "walk to the gold block" --seconds 90 [--movement decider|haiku] [--height-grid]   # live, from the repo root
 bun run src/main.ts --session --seconds 600   # an open session with no objective; the owner appends lines to <run dir>/inbox.txt
 bun run src/smoke.ts all              # one real call to each service; needs the endpoint on model-endpoint.example and OPENROUTER_API_KEY in ../.env
 ```
@@ -46,7 +46,9 @@ Fallible operations (the port, model calls, parsers, the frame store) return `be
 | `hour.test.ts` | a synthetic hour: two deaths, a frame stall, lost commands, the gates below |
 | `crash.test.ts` | crash before and after application, kill -9 and restart on the same file |
 | `adapters.test.ts` | request shapes and the fixed choices of every backend, no key in any error |
-| `live.test.ts` | the live port against a fake bridge over HTTP: applied, refused, timeout and unknown, no resend of a tap, release on revoke, `hold_ms` on every hold (property test); the input controller over it; the PNG decoder; the mod's screen keys |
+| `live.test.ts` | the live port against a fake bridge over HTTP: applied, refused, timeout and unknown, no resend of a tap, release on revoke, `hold_ms` on every hold (property test); the input controller over it; the PNG decoder; the mod's screen keys; `/height-grid` asked only when on, and left out when missing |
+| `height-grid.test.ts` | parsing the mod's height grid (property test) and refusing anything but heights; its text; a simulated run with it on |
+| `requests.test.ts` | a snapshot of what both models read in a fixed simulated run, so a change meant to leave requests alone proves it |
 
 Stage 1 gates, all checked in `hour.test.ts`: no revoked or expired input applied and no key held past its deadline; every action ends in an explicit outcome; scheduling continues after completion and death; an owner request stays in view through every compaction; memory, pictures and disk stay bounded (a simulated hour is about 10 MB); the journal replays to the state; no evaluator value reaches a request.
 
@@ -54,6 +56,7 @@ Stage 1 gates, all checked in `hour.test.ts`: no revoked or expired input applie
 
 `src/main.ts "<objective>" --seconds N --log FILE` is the contract `liveeval` runs (`../docs/LIVE_TESTS.md`). The objective becomes the owner's first message, quoted in the first notice with the first picture. The episode ends at `--seconds`, when the agent claims it is done (`say` with `claim`), or on SIGINT or SIGTERM; every key is released at the end. The last stdout line is `outcome: reached|time|stopped` (`reached` means the agent claimed it, not that it got there). Backends: the main conversation is Sonnet 5.5, adaptive thinking at medium effort, through the endpoint; the movement controller is the Decider (`--movement decider`, the default) or Haiku 5.5 with structured outputs (`--movement haiku`); the GUI controller is Sonnet 5.5 at low effort.
 
+- `--height-grid` switches on the mod's height grid (`../mod/README.md` "Height grid", ADR-0001) for the run; it is off by default and `manifest.json` records it as `height_grid`. With it on, the port asks `GET /height-grid` with every frame, the main model gets the grid as a text block right after each picture, and the movement controller gets it as `height_grid` in its state. A grid the mod cannot give (503, 404 from an older mod, a bad body) is left out, never an error. With it off, every request is exactly as before.
 - `--session` runs an open session instead: no objective, and a claim does not end it, only `--seconds` or a signal. In either mode the owner writes to the agent by appending lines to the inbox file (`--inbox FILE`, default `inbox.txt` in the run directory), one message per line, for example `printf '%s\n' "come to the house" >> logs/runs/<run>/inbox.txt`; `live/inbox.ts` reads it twice a second.
 - `live/bridge-port.ts` is `GamePortV2` over the current bridge (`../mod/README.md`), which has no receipts, fencing or bridge clock. It emulates them honestly: a 2xx answer to `/input` is applied, a 4xx refused, a timeout or 5xx unknown. Generations are checked on this side, a revoke sends `release_all`, and every hold carries `hold_ms`, so no key outlives its lease even if the process dies. A tap or look whose outcome is unknown is never sent again. A click at a point is refused: the bridge has none. The bridge clock is this process's clock.
 - The screen state comes from the mod's `GET /screen` when it serves one (`live/mod-screen.ts` maps its keys). A 404 means it does not: the screen and HUD are then unknown (`hud: null`), and the agent is told to read menus and health from the picture.

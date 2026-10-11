@@ -1,6 +1,7 @@
 import { Result, TaggedError } from "better-result";
 import type { MotorCapability, Point01, TapKey } from "./domain.ts";
 import type { BootId, BridgeInstant, CommandId, ControlSessionId, SessionId } from "./ids.ts";
+import type { HeightGrid } from "./height-grid.ts";
 import type { ScreenState } from "./screen.ts";
 
 /** The game-facing protocol of section 7 of the design. The real bridge speaks it in stage 3. The simulator speaks it now. */
@@ -17,8 +18,11 @@ export type BridgeInput =
 
 export type BridgeFrameRef = { boot: BootId; seq: number };
 
-/** The mod reports the screen state beside the frame. It is null when the mod does not report one. */
-export type BridgeFrame = { ref: BridgeFrameRef; png: Uint8Array; ageMsAtFetch: number; capturedAtUtc: string; screen: ScreenState | null };
+/**
+ * The mod reports the screen state beside the frame. It is null when the mod does not report one. `heightGrid` is the mod's height grid of
+ * the same moment, only on runs that switch it on; null otherwise, and whenever the mod has none.
+ */
+export type BridgeFrame = { ref: BridgeFrameRef; png: Uint8Array; ageMsAtFetch: number; capturedAtUtc: string; screen: ScreenState | null; heightGrid: HeightGrid | null };
 
 /** `screenReported` says whether frames come with the mod's screen state. Without it the screen and the HUD are unknown. */
 export type BridgeCapabilities = { boot: BootId; capabilities: readonly MotorCapability[]; screenReported: boolean };

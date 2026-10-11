@@ -63,7 +63,7 @@ const never = new AbortController().signal;
 
 async function measure(item: (typeof labelled)[number]): Promise<Row> {
 	const png = new Uint8Array(readFileSync(join(values.runs, item.run, "frames", `${item.frame}.png`)));
-	const packet: ControlPacket = { image: { sha256: item.frame, bytes: png.length }, ageMs: 300, instruction: values.instruction, input: { running: null, remainingMs: null }, outcomes: [], screen: "game" };
+	const packet: ControlPacket = { image: { sha256: item.frame, bytes: png.length }, ageMs: 300, instruction: values.instruction, input: { running: null, remainingMs: null }, outcomes: [], screen: "game", heightGrid: null };
 	const row: Row = { ...item, lava: lavaShare(png), hazard: {}, action: {} };
 
 	for (const name of chosen) {

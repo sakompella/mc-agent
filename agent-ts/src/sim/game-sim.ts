@@ -4,6 +4,7 @@ import { type BootId, type BridgeInstant, bootId, bridgeInstant, type CommandId,
 import type { AdmissionReceipt, BridgeCapabilities, BridgeFrame, BridgeInput, BridgeKey, CommandStatus, ControlSession, GamePortV2, InputStatus, PortResult, StopReceipt, SubmitCommand, SubmitRefusal } from "../port.ts";
 import { PortError } from "../port.ts";
 import type { MotorCapability } from "../domain.ts";
+import type { HeightGrid } from "../height-grid.ts";
 import { encodeFrame } from "./render.ts";
 import type { World } from "./world.ts";
 
@@ -21,6 +22,8 @@ export type SimOptions = {
 	epochUtcMs?: number;
 	/** Serve this picture in every frame instead of the stand-in. The smoke run uses a real screenshot. */
 	framePng?: Uint8Array;
+	/** Serve this height grid with every frame in the game world, as the mod does on a run that switches it on. */
+	heightGrid?: HeightGrid;
 };
 
 /** Faults a test can set on the bridge. */
@@ -124,7 +127,8 @@ export class GameSim implements GamePortV2 {
 		if (this.faults.stallMode === "frozen" && this.options.clock.now() < this.faults.stallFramesUntil && this.frame !== null) return;
 		this.frameSeq += 1;
 		const clockNow = this.options.clock.now();
-		this.frame = { ref: { boot: this.boot, seq: this.frameSeq }, png: this.options.framePng ?? encodeFrame(this.options.world.rendered(), this.frameSeq), ageMsAtFetch: 0, capturedAtUtc: new Date(this.epoch + clockNow).toISOString(), screen: this.options.world.screenState(clockNow) };
+		const screen = this.options.world.screenState(clockNow);
+		this.frame = { ref: { boot: this.boot, seq: this.frameSeq }, png: this.options.framePng ?? encodeFrame(this.options.world.rendered(), this.frameSeq), ageMsAtFetch: 0, capturedAtUtc: new Date(this.epoch + clockNow).toISOString(), screen, heightGrid: screen.kind === "game" ? (this.options.heightGrid ?? null) : null };
 		this.capturedAt = clockNow;
 	}
 	private capturedAt = 0;

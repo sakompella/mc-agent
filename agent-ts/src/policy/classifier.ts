@@ -55,12 +55,18 @@ export const MOVEMENT_QUESTIONS: ClassifierContext["questions"] = {
 	},
 };
 
-/** What the call may know (ADR-0001): the instruction, what is held, the last outcomes and the screen kind. The frame goes in `images`. */
+/**
+ * What the call may know (ADR-0001): the instruction, what is held, the last outcomes, the screen kind and, on runs that switch it on, the
+ * height grid. The frame goes in `images`. Without a grid the state is exactly what it was before the grid existed.
+ */
 export function controlContext(packet: ControlPacket, frame: Uint8Array): ClassifierContext {
 	const held = packet.input.running === null ? "nothing" : `${packet.input.running}, ${packet.input.remainingMs} ms left`;
+	const state: ClassifierContext["state"] = { objective: packet.instruction, screen: packet.screen, input_held: held, last_outcomes: [...packet.outcomes] };
+
+	if (packet.heightGrid !== null) state.height_grid = packet.heightGrid;
 
 	return {
-		state: { objective: packet.instruction, screen: packet.screen, input_held: held, last_outcomes: [...packet.outcomes] },
+		state,
 		images: [{ type: "image", data: Buffer.from(frame).toString("base64"), mimeType: "image/png" }],
 		questions: MOVEMENT_QUESTIONS,
 	};

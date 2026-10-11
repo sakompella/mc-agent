@@ -19,13 +19,29 @@ const FRAME = new Uint8Array(readFileSync(join(import.meta.dir, "fixtures", "fra
 
 const TOKEN = "test-token";
 
+/** A body of the mod's `GET /height-grid`, as mod/README.md shows it. */
+const MOD_GRID = {
+	turn: "grid turned 30° left of your view",
+	rows: [
+		["0", "0", "+1", ">=+2?", "?"],
+		["0", "0", "0", "<=-1?", "?"],
+		["0", "0", "-1..+1?", "?", "?"],
+		["0", "-6", "-6", "?", "?"],
+		["0", "0", "0", "0", "?"],
+	],
+};
+
 type Mode = "ok" | "slow" | "500" | "400" | "429" | "drop";
 
-/** The current lamo bridge as mod/README.md describes it, over real HTTP: `/health`, `/frame`, `/input` and, when asked, `/screen`. */
+/** The current lamo bridge as mod/README.md describes it, over real HTTP: `/health`, `/frame`, `/input` and, when asked, `/screen` and `/height-grid`. */
 class FakeBridge {
 	readonly inputs: InputBody[] = [];
+	/** Every path asked for, in order. */
+	readonly paths: string[] = [];
 	mode: Mode = "ok";
 	screen: object | null = null;
+	/** The body of `/height-grid`, or the status it answers instead: 404 for a mod without it, 503 for none now. */
+	heightGrid: object | 404 | 503 = 404;
 	frameStatus = 200;
 	private readonly server: ReturnType<typeof Bun.serve>;
 
@@ -40,8 +56,11 @@ class FakeBridge {
 	private async handle(request: Request): Promise<Response> {
 		if (request.headers.get("Authorization") !== `Bearer ${TOKEN}`) return new Response("no", { status: 401 });
 		const path = new URL(request.url).pathname;
+		this.paths.push(path);
 
 		if (path === "/health") return Response.json({ ok: true });
+
+		if (path === "/height-grid") return this.heightGrid === 404 || this.heightGrid === 503 ? new Response("", { status: this.heightGrid }) : Response.json(this.heightGrid);
 
 		if (path === "/screen") return this.screen === null ? new Response("not found", { status: 404 }) : Response.json(this.screen);
 
@@ -71,7 +90,7 @@ class FakeBridge {
 	}
 }
 
-const portOf = (bridge: FakeBridge, timeoutMs = 150) => new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, timeoutMs });
+const portOf = (bridge: FakeBridge, timeoutMs = 150, heightGrid = false) => new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, timeoutMs, heightGrid });
 
 const SESSION = sessionId("live-test");
 
@@ -208,6 +227,34 @@ describe("BridgePort over the current bridge", () => {
 		expect((await port.capabilities()).unwrap("caps").screenReported).toBe(true);
 		const frame = (await port.newestFrame()).unwrap("frame");
 		expect(frame?.screen).toEqual({ kind: "inventory", title: "Inventory", hud: null, slots: [{ slot: 3, item: "Oak Log", count: 4, tooltip: null }], chat: ["lamo joined the game"] });
+		bridge.stop();
+	});
+
+	test("with the height grid off, GET /height-grid is never asked and frames carry none", async () => {
+		const bridge = new FakeBridge();
+		bridge.heightGrid = MOD_GRID;
+		const port = portOf(bridge);
+		(await port.capabilities()).unwrap("caps");
+		expect((await port.newestFrame()).unwrap("frame")?.heightGrid).toBeNull();
+		expect(bridge.paths).not.toContain("/height-grid");
+		bridge.stop();
+	});
+
+	test("with the height grid on, each frame carries the mod's grid; none now, a bad body or no endpoint leave it out and the frame still comes", async () => {
+		const bridge = new FakeBridge();
+		bridge.heightGrid = MOD_GRID;
+		const port = portOf(bridge, 150, true);
+		expect((await port.newestFrame()).unwrap("frame")?.heightGrid).toEqual(MOD_GRID);
+		bridge.heightGrid = 503;
+		expect((await port.newestFrame()).unwrap("503")).toMatchObject({ ref: { seq: 7 }, heightGrid: null });
+		bridge.heightGrid = { ...MOD_GRID, block: "lava" };
+		expect((await port.newestFrame()).unwrap("extra key")?.heightGrid).toBeNull();
+		bridge.heightGrid = 404;
+		expect((await port.newestFrame()).unwrap("404")?.heightGrid).toBeNull();
+		const asked = bridge.paths.filter((p) => p === "/height-grid").length;
+		bridge.heightGrid = MOD_GRID;
+		expect((await port.newestFrame()).unwrap("after 404")?.heightGrid).toBeNull();
+		expect(bridge.paths.filter((p) => p === "/height-grid").length).toBe(asked);
 		bridge.stop();
 	});
 });

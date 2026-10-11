@@ -19,6 +19,7 @@ import {
 	type SubmitCommand,
 	type SubmitRefusal,
 } from "../port.ts";
+import { type HeightGrid, parseHeightGrid } from "../height-grid.ts";
 import type { ScreenState } from "../screen.ts";
 import { parseModScreen } from "./mod-screen.ts";
 
@@ -32,6 +33,8 @@ export type BridgePortOptions = {
 	fetch?: typeof globalThis.fetch;
 	/** The most one request may take. Past it the outcome of an input is unknown. */
 	timeoutMs?: number;
+	/** Ask the mod for its height grid with every frame (`--height-grid`). Off by default: then `/height-grid` is never requested. */
+	heightGrid?: boolean;
 };
 
 /** The longest `hold_ms` the mod accepts. */
@@ -66,7 +69,8 @@ type Sent = { kind: "applied" } | { kind: "refused"; reason: SubmitRefusal } | {
  * honestly: a 2xx answer to `/input` counts as applied (the mod applies it at the next tick), a 4xx as refused, and a timeout, a 5xx or a
  * broken connection as unknown. Generations and sequences are checked here, since this process is the only one that sends input. A revoke
  * sends `release_all`. The bridge clock is this process's clock, so deadlines become `hold_ms` and no key outlives its lease. A frame comes
- * with the mod's screen state when the mod serves `GET /screen`; a 404 there means it does not, and frames then carry no screen.
+ * with the mod's screen state when the mod serves `GET /screen`; a 404 there means it does not, and frames then carry no screen. On a run
+ * with the height grid on, a frame also carries the mod's `GET /height-grid`, or null whenever the mod has none to give.
  */
 export class BridgePort implements GamePortV2 {
 	readonly boot: BootId = bootId(`lamo-bridge-${Math.random().toString(16).slice(2, 8)}`);
@@ -81,6 +85,7 @@ export class BridgePort implements GamePortV2 {
 	private held: { keys: readonly BridgeKey[]; until: number } | null = null;
 	private releasedAt: number | null = null;
 	private screenEndpoint: "unknown" | "present" | "absent" = "unknown";
+	private heightGridEndpoint: "off" | "on" | "absent";
 	private readonly send: typeof globalThis.fetch;
 	private readonly timeoutMs: number;
 	private readonly auth: Record<string, string>;
@@ -89,6 +94,7 @@ export class BridgePort implements GamePortV2 {
 		this.send = options.fetch ?? globalThis.fetch;
 		this.timeoutMs = options.timeoutMs ?? 1000;
 		this.auth = { Authorization: `Bearer ${options.token}` };
+		this.heightGridEndpoint = options.heightGrid === true ? "on" : "off";
 	}
 
 	private now = (): number => this.options.clock.now();
@@ -131,7 +137,7 @@ export class BridgePort implements GamePortV2 {
 	}
 
 	async newestFrame(): PortResult<BridgeFrame | null> {
-		const [answer, screen] = await Promise.all([this.get(`/frame?${FRAME_QUERY}`), this.screen()]);
+		const [answer, screen, heightGrid] = await Promise.all([this.get(`/frame?${FRAME_QUERY}`), this.screen(), this.heightGrid()]);
 
 		if (answer.isErr()) return Result.err(answer.error);
 		const response = answer.value;
@@ -151,7 +157,28 @@ export class BridgePort implements GamePortV2 {
 		const png = new Uint8Array(await response.arrayBuffer());
 		const capturedAtUtc = new Date(Number.isFinite(captured) ? captured : Date.now() - age).toISOString();
 
-		return Result.ok({ ref: { boot: this.boot, seq }, png, ageMsAtFetch: age, capturedAtUtc, screen });
+		return Result.ok({ ref: { boot: this.boot, seq }, png, ageMsAtFetch: age, capturedAtUtc, screen, heightGrid });
+	}
+
+	/** The mod's height grid, or null: switched off, a mod without the endpoint (a 404, after which it is not asked again), none now (503) or unreadable. */
+	private async heightGrid(): Promise<HeightGrid | null> {
+		if (this.heightGridEndpoint !== "on") return null;
+		const answer = await this.get("/height-grid");
+
+		if (answer.isErr()) return null;
+
+		if (!answer.value.ok) {
+			await answer.value.arrayBuffer();
+
+			if (answer.value.status === 404) this.heightGridEndpoint = "absent";
+
+			return null;
+		}
+
+		// SAFETY: a response body that parses is JSON data; parseHeightGrid checks its shape.
+		const body = await Result.tryPromise(() => answer.value.json() as Promise<JsonValue>);
+
+		return body.isOk() ? parseHeightGrid(body.value).unwrapOr(null) : null;
 	}
 
 	/** The mod's screen state, or null when it serves none, or this one could not be read. */

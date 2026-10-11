@@ -11,6 +11,7 @@ import { Controllers, type ControllersConfig } from "./controllers.ts";
 import { describeIntent } from "./describe.ts";
 import type { ActionOutcome, AcceptedAction, AgentProfile, AgentSession, EventBody, SessionEvent, MotorIntent, Notice, OperatorCommand, Rect01, Transition } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
+import { renderHeightGrid } from "./height-grid.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
 import type { BootId, MessageId, SessionId } from "./ids.ts";
 import { duration, instant, parseBlock, parseDuration, parseId, parseText, text, TEXT, visualAnchorId } from "./ids.ts";
@@ -224,7 +225,10 @@ export class AgentRuntime implements ToolHost {
 		}
 	}
 
-	/** Puts an event into the conversation as a user message, with the newest picture when it asks for one. Urgent ones interrupt a turn. */
+	/**
+	 * Puts an event into the conversation as a user message, with the newest picture when it asks for one, and that frame's height grid
+	 * when the run has it on. Urgent ones interrupt a turn.
+	 */
 	private async notify(notice: Notice, requestId: string): Promise<void> {
 		const leaked = (this.deps.canaries ?? []).filter((value) => notice.text.includes(value));
 
@@ -241,6 +245,8 @@ export class AgentRuntime implements ToolHost {
 			const bytes = this.deps.store.read(frame.observation.image);
 
 			if (bytes.isOk()) content.push({ type: "image", data: base64(bytes.value), mimeType: "image/png" });
+
+			if (frame.heightGrid !== null) content.push({ type: "text", text: `Height grid: ${renderHeightGrid(frame.heightGrid)}` });
 		}
 
 		this.notices.push({ cursor: this.state.cursor, notice });

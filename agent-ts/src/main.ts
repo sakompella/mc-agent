@@ -4,8 +4,8 @@ import { REPO_ROOT } from "./paths.ts";
 import { MOVEMENT_BACKENDS, type MovementBackend, runEpisode } from "./live/episode.ts";
 import { Harness } from "./sim/harness.ts";
 
-const USAGE = `usage: bun run src/main.ts "<objective>" [--seconds N] [--log FILE] [--inbox FILE] [--movement decider|haiku] [--bridge-url URL] [--bridge-token-file FILE]
-       bun run src/main.ts --session [--seconds N] [--inbox FILE] [--movement decider|haiku]
+const USAGE = `usage: bun run src/main.ts "<objective>" [--seconds N] [--log FILE] [--inbox FILE] [--movement decider|haiku] [--height-grid] [--bridge-url URL] [--bridge-token-file FILE]
+       bun run src/main.ts --session [--seconds N] [--inbox FILE] [--movement decider|haiku] [--height-grid]
        bun run src/main.ts --sim [--minutes N] [--store FILE]
 Live: the agent plays the real game through the lamo bridge. The objective is the owner's first message. The episode ends after
 --seconds (default 60), when the agent claims it is done, or on SIGINT or SIGTERM. The last stdout line is "outcome: reached|time|stopped".
@@ -13,6 +13,7 @@ Live: the agent plays the real game through the lamo bridge. The objective is th
 --inbox: the owner writes to the agent by appending lines to this file, one message per line. Default: inbox.txt in the run directory.
 The run directory is $LAMO_RUN_DIR, else logs/runs/<time>-<label>; $LAMO_RUN_CONTEXT (a JSON object) goes into its manifest.
 --movement picks the movement controller: the Perplexity Decider (default) or Claude Haiku 5.5 with structured outputs.
+--height-grid: give the main model and the movement controller the mod's height grid of the ground ahead with each picture. Off by default.
 --sim: the agent in the simulator, with a scripted model, on a virtual clock.`;
 
 const { values, positionals } = parseArgs({
@@ -26,6 +27,7 @@ const { values, positionals } = parseArgs({
 		seconds: { type: "string", default: "60" },
 		log: { type: "string" },
 		movement: { type: "string", default: "decider" },
+		"height-grid": { type: "boolean", default: false },
 		"bridge-url": { type: "string", default: "http://127.0.0.1:8766" },
 		"bridge-token-file": { type: "string", default: join(REPO_ROOT, "run", "bridge-token") },
 	},
@@ -58,7 +60,7 @@ async function live(): Promise<void> {
 	if (!Number.isFinite(seconds) || seconds <= 0) fail("--seconds must be a positive number");
 
 	if (movement === undefined) fail(`--movement must be one of ${MOVEMENT_BACKENDS.join(", ")}`);
-	const outcome = await runEpisode({ objective, seconds, inbox: values.inbox ?? null, log: values.log ?? null, movement: movement ?? "decider", bridgeUrl: values["bridge-url"], tokenFile: values["bridge-token-file"], argv: process.argv.slice(2) });
+	const outcome = await runEpisode({ objective, seconds, inbox: values.inbox ?? null, log: values.log ?? null, movement: movement ?? "decider", heightGrid: values["height-grid"], bridgeUrl: values["bridge-url"], tokenFile: values["bridge-token-file"], argv: process.argv.slice(2) });
 	await new Promise<void>((resolve) => process.stdout.write(`outcome: ${outcome}\n`, () => resolve()));
 	process.exit(0);
 }

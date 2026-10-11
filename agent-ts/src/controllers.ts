@@ -5,7 +5,8 @@ import type { AgentSession, DecisionBasis, DecisionFailure, DecisionPath } from 
 import type { DecisionId, Instant, ObservationId } from "./ids.ts";
 import { decisionId, instant, text } from "./ids.ts";
 import type { ErrorSink } from "./errors.ts";
-import type { FrameHub } from "./observation.ts";
+import { renderHeightGrid } from "./height-grid.ts";
+import type { FrameHub, HubFrame } from "./observation.ts";
 import { type ControlPacket, type ControlPolicy, DecisionError, type GuiPacket, type GuiPolicy } from "./policy/policy.ts";
 import { renderScreenState } from "./screen.ts";
 import type { FrameStore } from "./frames.ts";
@@ -151,7 +152,7 @@ export class Controllers {
 			const { instruction } = state.control;
 
 			if (instruction === null || state.inflight.movement !== null || state.counters.decision + 1 !== Number(decision.slice(1))) return null;
-			packet = this.controlPacket(state, frame.observation, at);
+			packet = this.controlPacket(state, frame, at);
 
 			return { kind: "decision-started", decision, basis: this.basisOf("movement", frame.observation.id), observation: frame.observation };
 		});
@@ -165,7 +166,7 @@ export class Controllers {
 		this.track(this.runMovement(decision, packet, frame.observation.id, abort));
 	}
 
-	private controlPacket(state: AgentSession, observation: { image: ControlPacket["image"]; receivedAt: Instant; captureAgeUpperMs: number }, at: Instant): ControlPacket {
+	private controlPacket(state: AgentSession, { observation, heightGrid }: HubFrame, at: Instant): ControlPacket {
 		const action = state.control.action;
 		const running = action !== null && action.kind !== "terminal" ? action.action : null;
 
@@ -176,6 +177,7 @@ export class Controllers {
 			input: { running: running === null ? null : running.proposal.intent.kind, remainingMs: running === null ? null : Math.max(0, Math.round(running.validUntil - at)) },
 			outcomes: state.recent.slice(-2),
 			screen: state.screen.kind,
+			heightGrid: heightGrid === null ? null : renderHeightGrid(heightGrid),
 		};
 	}
 
