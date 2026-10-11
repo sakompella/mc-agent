@@ -83,7 +83,8 @@ object RayCaster {
     private const val SLACK = 1e-6
 
     fun cast(world: VoxelWorld, entities: List<Box>, eye: Vector3, direction: Vector3, length: Double): RaySample {
-        val entity = entities.mapNotNull { entry(it, eye, direction) }.filter { it.first > 0 }.minOfOrNull { it.first }
+        val entity = entities.mapNotNull { entry(it, eye, direction) }.minOfOrNull { it.first }
+        if (entity == 0.0) return RaySample(eye, direction, 0.0, RayEnd.NotGround)
         val limit = min(length, entity ?: Double.POSITIVE_INFINITY)
         var x = floor(eye.x).toInt()
         var y = floor(eye.y).toInt()

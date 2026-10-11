@@ -22,7 +22,8 @@
     "GuiRenderStateMixin",
     "ItemInHandRendererMixin",
     "ScreenEffectRendererMixin",
-    "GuiOverlayMixin"
+    "GuiOverlayMixin",
+    "EntityRendererAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

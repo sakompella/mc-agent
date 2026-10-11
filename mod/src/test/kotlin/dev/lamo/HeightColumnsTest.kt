@@ -410,10 +410,13 @@ class HeightColumnsTest {
         val eye = Vector3(0.5, 2.62, 0.5)
         val columns = scene.columns(Pose(eye, 0.0, 35.0, 70.0))
         assertTrue((1..5).any { columns[BlockColumn(0, it)]?.exact == level(0) })
-        val over = listOf(0.0, -0.1, -0.25, -0.5).map { dy ->
+        val over = listOf(0.0, -0.1, -0.25, -0.5, -0.75, -1.0).map { dy ->
             RayCaster.cast(scene.world, emptyList(), eye, Vector3(0.0, dy, 1.0).normalized(), REACH)
         }
-        assertTrue(HeightColumns.accumulate(over, 0, eye.y).values.any { it.atMost != null })
+        val sparse = HeightColumns.accumulate(over, 0, eye.y)
+        assertEquals("<=0?", HeightGrid.cellText(sparse[BlockColumn(0, 2)]))
+        assertEquals("0", HeightGrid.cellText(sparse[BlockColumn(0, 3)]))
+        assertEquals("0", HeightGrid.cellText(sparse[BlockColumn(0, 5)]))
     }
 
     @Test
@@ -487,6 +490,51 @@ class HeightColumnsTest {
         val ray = RayCaster.cast(scene.world, emptyList(), eye, Vector3(0.0, 0.0, 1.0), REACH)
         assertEquals(RayEnd.NotGround, ray.end)
         assertEquals(2.0, (ray.eye + ray.direction * ray.length).z, 1e-9)
+    }
+
+    @Test
+    fun aRayStartingInsideAnEntityStopsImmediatelyWithoutReadingTheWorld() {
+        var reads = 0
+        val world = VoxelWorld { _, _, _ -> reads++; Kind.FULL.view }
+        val eye = Vector3(0.5, 1.62, 0.5)
+        val ray = RayCaster.cast(world, listOf(Box(0.0, 0.0, 0.0, 1.0, 2.0, 1.0)), eye, Vector3(0.0, 0.0, 1.0), REACH)
+        assertEquals(RayEnd.NotGround, ray.end)
+        assertEquals(0.0, ray.length)
+        assertEquals(0, reads)
+        assertTrue(HeightColumns.accumulate(listOf(ray), 0, eye.y).isEmpty())
+    }
+
+    @Property(tries = 75)
+    fun raysInsideInflatedEntityBoundsNeverSupplyHeights(
+        @ForAll @DoubleRange(min = -0.49, max = 1.49) x: Double,
+        @ForAll @DoubleRange(min = -0.49, max = 2.49) y: Double,
+        @ForAll @DoubleRange(min = -0.49, max = 1.49) z: Double,
+    ) {
+        val box = EntityOcclusion.bounds(Box(0.0, 0.0, 0.0, 1.0, 2.0, 1.0))
+        val eye = Vector3(x, y, z)
+        val ray = RayCaster.cast(VoxelWorld { _, _, _ -> Kind.FULL.view }, listOf(box), eye, Vector3(0.0, 0.0, 1.0), REACH)
+        assertEquals(0.0, ray.length)
+        assertEquals(RayEnd.NotGround, ray.end)
+        assertTrue(HeightColumns.accumulate(listOf(ray), 0, y).isEmpty())
+    }
+
+    @Test
+    fun rotatedPosesMaskTheBodyBeyondAnUprightPhysicsWidth() {
+        val poseBox = EntityOcclusion.rotatedPose(Vector3(0.5, 0.0, 2.5), 1.8)
+        val eye = Vector3(1.5, 0.5, 0.5)
+        val ray = RayCaster.cast(VoxelWorld { _, _, _ -> BlockView.EMPTY }, listOf(EntityOcclusion.bounds(poseBox)), eye, Vector3(0.0, 0.0, 1.0), REACH)
+        assertEquals(RayEnd.NotGround, ray.end)
+        assertTrue(ray.length < 1.0)
+    }
+
+    @Test
+    fun animationPaddingBlocksARayOutsideThePhysicsBox() {
+        val physics = Box(0.25, 0.0, 2.0, 0.75, 1.0, 3.0)
+        val eye = Vector3(0.1, 1.4, 0.5)
+        val world = VoxelWorld { _, _, _ -> BlockView.EMPTY }
+        val direction = Vector3(0.0, 0.0, 1.0)
+        assertEquals(RayEnd.Clear, RayCaster.cast(world, listOf(physics), eye, direction, REACH).end)
+        assertEquals(RayEnd.NotGround, RayCaster.cast(world, listOf(EntityOcclusion.bounds(physics)), eye, direction, REACH).end)
     }
 
     @Test

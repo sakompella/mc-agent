@@ -1,11 +1,13 @@
 package dev.lamo
 
+import dev.lamo.mixin.EntityRendererAccessor
 import net.minecraft.client.Camera
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.render.state.ScreenArea
 import net.minecraft.core.BlockPos
 import net.minecraft.tags.FluidTags
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.Pose
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
@@ -124,7 +126,7 @@ internal object HeightGridReader {
         val (fromCamera, directions) = ScreenRays.through(view.inverse)
         val eye = Vector3(view.camera.x + fromCamera.x, view.camera.y + fromCamera.y, view.camera.z + fromCamera.z)
         val length = min(REACH, min(fogEnd.toDouble(), renderDistanceEnd.toDouble()))
-        val entities = entityBoxes(level, mc.cameraEntity ?: player, player, eye, length, view.partialTick)
+        val entities = entityBoxes(mc, level, mc.cameraEntity ?: player, eye, length, view.partialTick)
         val world = LevelVoxels(level, CollisionContext.of(player))
         val window = mc.window
         val mask = screenOcclusion.mask(window.guiScaledWidth, window.guiScaledHeight)
@@ -133,13 +135,28 @@ internal object HeightGridReader {
         return HeightGrid.report(HeightColumns.accumulate(rays, feet.y, eye.y), BlockColumn(feet.x, feet.z), view.yaw.toDouble())
     }
 
-    /** The boxes of the entities the world rendering draws near the eye, where it draws them this frame; never the agent's own. */
-    private fun entityBoxes(level: Level, camera: Entity, player: Entity, eye: Vector3, length: Double, partialTick: Float): List<Box> {
-        val near = AABB(eye.x - length, eye.y - length, eye.z - length, eye.x + length, eye.y + length, eye.z + length)
-        return level.getEntities(camera, near) { it !== player && it.shouldRender(eye.x, eye.y, eye.z) }.map {
+    /** Renderer culling bounds plus every pose's physics dimensions, inflated by 0.5 blocks for animation and equipment. */
+    private fun entityBoxes(mc: Minecraft, level: Level, camera: Entity, eye: Vector3, length: Double, partialTick: Float): List<Box> {
+        val near = AABB(eye.x - length, eye.y - length, eye.z - length, eye.x + length, eye.y + length, eye.z + length).inflate(2.0)
+        return level.getEntities(null, near) {
+            !(mc.options.cameraType.isFirstPerson && it === camera) && it.shouldRender(eye.x, eye.y, eye.z)
+        }.map {
+            val renderer = mc.entityRenderDispatcher.getRenderer(it) as EntityRendererAccessor
+            var bounds = renderer.`lamo$cullingBounds`(it).minmax(it.boundingBox)
+            var extent = 0.0
+            for (pose in Pose.values()) {
+                val dimensions = it.getDimensions(pose)
+                bounds = bounds.minmax(dimensions.makeBoundingBox(it.position()))
+                extent = maxOf(extent, dimensions.width().toDouble(), dimensions.height().toDouble())
+            }
+            if (it.pose != Pose.STANDING && it.pose != Pose.CROUCHING) {
+                val position = it.position()
+                val rotated = EntityOcclusion.rotatedPose(Vector3(position.x, position.y, position.z), extent)
+                bounds = bounds.minmax(AABB(rotated.minX, rotated.minY, rotated.minZ, rotated.maxX, rotated.maxY, rotated.maxZ))
+            }
             val drawnAt = it.getPosition(partialTick).subtract(it.position())
-            val box = it.boundingBox.move(drawnAt)
-            Box(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ)
+            val box = bounds.move(drawnAt)
+            EntityOcclusion.bounds(Box(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ))
         }
     }
 
