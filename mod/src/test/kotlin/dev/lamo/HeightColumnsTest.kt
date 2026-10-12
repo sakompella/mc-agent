@@ -155,7 +155,7 @@ class HeightColumnsTest {
             ScreenRect(width / 2.0 - 105, height - 65.0, width / 2.0 + 105, height.toDouble()),
             ScreenRect(width - 80.0, 0.0, width.toDouble(), 60.0),
         )
-        ScreenMask(width, height, hud + if (hands) listOf(ScreenMask.hand(width, height)) else emptyList())
+        ScreenMask(width, height, hud + if (hands) listOf(ScreenRect(width * 0.78, height * 0.55, width.toDouble(), height.toDouble())) else emptyList())
     }
 
     @Property(tries = 75)
@@ -183,11 +183,11 @@ class HeightColumnsTest {
 
     @Test
     fun hudAndHandsDropScreenPointsBeforeAnyWorldRead() {
-        val mask = ScreenMask(640, 360, listOf(ScreenRect(215.0, 295.0, 425.0, 360.0), ScreenMask.hand(640, 360)))
+        val mask = ScreenMask(640, 360, listOf(ScreenRect(215.0, 295.0, 425.0, 360.0), ScreenRect(500.0, 200.0, 640.0, 360.0)))
         val pose = Pose(Vector3(0.5, 1.62, 0.5), 0.0, 20.0, 70.0)
         val directions = ScreenRays.visibleDirections(pose.directions(), mask)
-        assertEquals(64 * 14, directions.size)
-        assertTrue(directions.all { it.y > pose.directions().last().y })
+        assertTrue(directions.size in 1 until ScreenRays.POINTS.size)
+        assertTrue(ScreenRays.POINTS.any { !mask.covers(it) && it.second < -0.4 })
         var reads = 0
         val world = VoxelWorld { _, _, _ -> reads++; BlockView.EMPTY }
         val covered = ScreenMask(640, 360, listOf(ScreenRect(0.0, 0.0, 640.0, 360.0)))

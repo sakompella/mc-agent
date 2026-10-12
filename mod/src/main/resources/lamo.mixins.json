@@ -21,6 +21,9 @@
     "FogRendererMixin",
     "GuiRenderStateMixin",
     "ItemInHandRendererMixin",
+    "ItemStackRenderStateMixin",
+    "SubmitNodeStorageMixin",
+    "GameRendererAccessor",
     "ScreenEffectRendererMixin",
     "GuiOverlayMixin",
     "EntityRendererAccessor"

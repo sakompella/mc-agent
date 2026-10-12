@@ -22,9 +22,9 @@ import kotlin.math.min
  * The rays are those of the frame's own projection and view, which the LevelRenderer mixin stashes: FOV with sprint and effects, view
  * bobbing, hurt tilt, and the portal and nausea warp are all in them. They stop as the crosshair's pick does, at the first block outline
  * or fluid surface, and also at the first entity box. They end where the game's fog hides everything, as the FogRenderer mixin reports it,
- * or at [REACH]. GUI draw bounds mask HUD and screen overlays. A generous lower-screen rectangle masks the first-person hands and held
- * items only when the hand render runs. Full-screen effects withhold the grid. The accepted chunk-mesh lag after a block change remains;
- * frame identity does not synchronize current voxel state with asynchronous mesh rebuild/upload.
+ * or at [REACH]. GUI draw bounds mask HUD and screen overlays. Projected bounds of submitted arm parts and held-item models mask each hand
+ * only when it is drawn, with a 2% screen margin. Maps and full-screen effects withhold the grid. Chunk-mesh lag after a block change is
+ * accepted; frame identity does not synchronize current voxel state with asynchronous mesh rebuild/upload.
  */
 internal object HeightGridReader {
     private const val REACH = 12.0
@@ -47,6 +47,7 @@ internal object HeightGridReader {
     @JvmStatic
     fun frameStarted() {
         frames += 1
+        handProjection = null
         screenOcclusion.reset()
         masksWanted = System.nanoTime() - Lamo.heightGridWantedUntil.get() <= 0
     }
@@ -59,11 +60,50 @@ internal object HeightGridReader {
         screenOcclusion.gui(ScreenRect(bounds.left().toDouble(), bounds.top().toDouble(), bounds.right().toDouble(), bounds.bottom().toDouble()), window.guiScaledWidth, window.guiScaledHeight)
     }
 
+    private var handProjection: Matrix4d? = null
+
     @JvmStatic
-    fun handDrawn() {
+    fun beginHands(tick: Float) {
         if (!masksWanted) return
+        val mc = Minecraft.getInstance()
+        val window = mc.window
+        val fov = (mc.gameRenderer as dev.lamo.mixin.GameRendererAccessor).`lamo$handFov`(mc.gameRenderer.mainCamera, tick, false)
+        // GameRenderer uses its HUD projection for hands, not the world FOV. Model-view is still active here.
+        handProjection = Matrix4d().perspective(Math.toRadians(fov.toDouble()), window.width.toDouble() / window.height, 0.05, 1000.0)
+            .mul(Matrix4d(com.mojang.blaze3d.systems.RenderSystem.getModelViewStack()))
+    }
+
+    @JvmStatic
+    fun endHands() { handProjection = null }
+
+    @JvmStatic
+    fun handItemDrawn(item: net.minecraft.client.renderer.item.ItemStackRenderState, pose: com.mojang.blaze3d.vertex.PoseStack) {
+        val projection = handProjection ?: return
+        if (item.isEmpty) return
+        val box = item.modelBoundingBox
+        addHandBounds(Box(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ), Matrix4d(projection).mul(Matrix4d(pose.last().pose())))
+    }
+
+    @JvmStatic
+    fun handPartDrawn(part: net.minecraft.client.model.geom.ModelPart, pose: com.mojang.blaze3d.vertex.PoseStack) {
+        val projection = handProjection ?: return
+        if (!part.visible) return
+        // Polygon vertices include skin/sleeve deformation, unlike Cube.min/max. visit includes each child's pose.
+        part.visit(pose) { drawnPose, _, _, cube ->
+            val vertices = cube.polygons.flatMap { it.vertices().toList() }
+            if (vertices.isNotEmpty()) {
+                addHandBounds(Box(vertices.minOf { it.worldX().toDouble() }, vertices.minOf { it.worldY().toDouble() }, vertices.minOf { it.worldZ().toDouble() },
+                    vertices.maxOf { it.worldX().toDouble() }, vertices.maxOf { it.worldY().toDouble() }, vertices.maxOf { it.worldZ().toDouble() }),
+                    Matrix4d(projection).mul(Matrix4d(drawnPose.pose())))
+            }
+        }
+    }
+
+    private fun addHandBounds(box: Box, clip: Matrix4d) {
         val window = Minecraft.getInstance().window
-        screenOcclusion.hand(window.guiScaledWidth, window.guiScaledHeight)
+        val bounds = HandRegions.project(box, clip, window.guiScaledWidth, window.guiScaledHeight)
+        if (bounds == ScreenRect(0.0, 0.0, window.guiScaledWidth.toDouble(), window.guiScaledHeight.toDouble())) screenOcclusion.opaqueOverlay()
+        else screenOcclusion.hand(bounds)
     }
 
     @JvmStatic

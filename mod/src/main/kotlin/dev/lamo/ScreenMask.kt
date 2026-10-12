@@ -13,10 +13,6 @@ class ScreenMask(val width: Int, val height: Int, val rectangles: List<ScreenRec
         return fullScreen || rectangles.any { it.contains(x, y) }
     }
 
-    companion object {
-        /** Both hands, two-handed maps and swing/bob motion: deliberately mask the whole lower 60%, not just the right hand. */
-        fun hand(width: Int, height: Int) = ScreenRect(0.0, height * 0.4, width.toDouble(), height.toDouble())
-    }
 }
 
 /** Collects one frame's GUI masks. Known translucent tints leave the world readable and do not count as occluders. */
@@ -50,7 +46,7 @@ class ScreenOcclusion {
         }
     }
 
-    fun hand(width: Int, height: Int) { rectangles.add(ScreenMask.hand(width, height)) }
-    fun fire(width: Int, height: Int) { rectangles.add(ScreenMask.hand(width, height)) }
+    fun hand(bounds: ScreenRect) { rectangles.add(bounds) }
+    fun fire(width: Int, height: Int) { rectangles.add(ScreenRect(0.0, height * 0.4, width.toDouble(), height.toDouble())) }
     fun mask(width: Int, height: Int) = ScreenMask(width, height, rectangles, fullScreen)
 }
