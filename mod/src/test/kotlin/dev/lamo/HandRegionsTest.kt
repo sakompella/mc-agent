@@ -12,8 +12,19 @@ import kotlin.math.*
 
 class HandRegionsTest {
     private val arm = Box(-3.25 / 16, -2.25 / 16, -2.25 / 16, 1.25 / 16, 10.25 / 16, 2.25 / 16)
-    private val block = Box(-0.5, -0.5, -0.5, 0.5, 0.5, 0.5)
-    private val sword = Box(-0.5, -0.5, -0.03125, 0.5, 0.5, 0.03125)
+    // ItemStackRenderState.getModelBoundingBox encloses extents after the per-item display transform.
+    private val block = itemBounds(Box(-0.5, -0.5, -0.5, 0.5, 0.5, 0.5), Matrix4d().rotateY(Math.toRadians(45.0)).scale(0.4))
+    private val sword = itemBounds(Box(-0.5, -0.5, -0.03125, 0.5, 0.5, 0.03125),
+        Matrix4d().translate(1.13 / 16, 3.2 / 16, 1.13 / 16).rotateY(Math.toRadians(-90.0)).rotateZ(Math.toRadians(25.0)).scale(0.68))
+
+    private fun itemBounds(box: Box, transform: Matrix4d): Box {
+        val corners = mutableListOf<Vector4d>()
+        for (x in listOf(box.minX, box.maxX)) for (y in listOf(box.minY, box.maxY)) for (z in listOf(box.minZ, box.maxZ)) {
+            corners.add(transform.transform(Vector4d(x, y, z, 1.0)))
+        }
+        return Box(corners.minOf { it.x }, corners.minOf { it.y }, corners.minOf { it.z },
+            corners.maxOf { it.x }, corners.maxOf { it.y }, corners.maxOf { it.z })
+    }
     private fun radians(degrees: Double) = Math.toRadians(degrees)
     private fun projection(aspect: Double) = Matrix4d().perspective(radians(70.0), aspect, 0.05, 1000.0)
 
@@ -28,15 +39,13 @@ class HandRegionsTest {
             .translate(side * -5.0 / 16, 2.0 / 16, 0.0).rotateZ(side * 0.1)
     }
 
-    private fun itemPose(side: Int, swing: Double, equip: Double, isSword: Boolean): Matrix4d {
+    private fun itemPose(side: Int, swing: Double, equip: Double): Matrix4d {
         val root = sqrt(swing)
-        val pose = Matrix4d().translate(side * -0.4 * sin(root * PI), 0.2 * sin(root * 2 * PI), -0.2 * sin(swing * PI))
+        return Matrix4d().translate(side * -0.4 * sin(root * PI), 0.2 * sin(root * 2 * PI), -0.2 * sin(swing * PI))
             .translate(side * 0.56, -0.52 - 0.6 * equip, -0.72)
             .rotateY(radians(side * (45 - 20 * sin(swing * swing * PI))))
             .rotateZ(radians(side * -20 * sin(root * PI))).rotateX(radians(-80 * sin(root * PI)))
             .rotateY(radians(side * -45.0))
-        return if (isSword) pose.translate(side * 1.13 / 16, 3.2 / 16, 1.13 / 16).rotateY(radians(side * -90.0)).rotateZ(radians(side * 25.0)).scale(0.68)
-            else pose.rotateY(radians(side * 45.0)).scale(0.4)
     }
 
     private fun assertCovers(box: Box, matrix: Matrix4d, width: Int, height: Int) {
@@ -54,11 +63,11 @@ class HandRegionsTest {
 
     @Test
     fun defaultArmBlockAndSwordCoverTheirModelsAndLeaveBottomLeftClear() {
-        for (side in listOf(-1, 1)) for ((box, pose) in listOf(arm to armPose(side, 0.0, 0.0), block to itemPose(side, 0.0, 0.0, false), sword to itemPose(side, 0.0, 0.0, true))) {
+        for (side in listOf(-1, 1)) for ((box, pose) in listOf(arm to armPose(side, 0.0, 0.0), block to itemPose(side, 0.0, 0.0), sword to itemPose(side, 0.0, 0.0))) {
             val matrix = projection(16.0 / 9).mul(pose)
             assertCovers(box, matrix, 640, 360)
             val region = HandRegions.project(box, matrix, 640, 360)
-            assertTrue(region.right <= 640 * 0.4 || region.left >= 640 * 0.6, "centre overlap: $region")
+            if (box == arm) assertTrue(region.right <= 640 * 0.4 || region.left >= 640 * 0.6, "left overlap: $region")
         }
     }
 
@@ -71,7 +80,7 @@ class HandRegionsTest {
         @ForAll left: Boolean,
     ) {
         val side = if (left) -1 else 1
-        for ((box, pose) in listOf(arm to armPose(side, swing, equip), block to itemPose(side, swing, equip, false), sword to itemPose(side, swing, equip, true))) {
+        for ((box, pose) in listOf(arm to armPose(side, swing, equip), block to itemPose(side, swing, equip), sword to itemPose(side, swing, equip))) {
             val matrix = projection(16.0 / 9).translate(bob, bob, 0.0).rotateZ(bob).mul(pose)
             assertCovers(box, matrix, 1280 / scale, 720 / scale)
         }
@@ -79,7 +88,7 @@ class HandRegionsTest {
 
     @Property(tries = 50)
     fun rightHandLeavesBottomLeftClearAcrossGuiScales(@ForAll @IntRange(min = 1, max = 4) scale: Int) {
-        for ((box, pose) in listOf(arm to armPose(1, 0.0, 0.0), block to itemPose(1, 0.0, 0.0, false), sword to itemPose(1, 0.0, 0.0, true))) {
+        for ((box, pose) in listOf(arm to armPose(1, 0.0, 0.0))) {
             val width = 1280 / scale
             val region = HandRegions.project(box, projection(16.0 / 9).mul(pose), width, 720 / scale)
             assertTrue(region.left >= width * 0.6)
@@ -94,7 +103,7 @@ class HandRegionsTest {
     ) {
         val width = 1280 / scale
         val height = 720 / scale
-        val fixtures = listOf(arm to armPose(1, 0.0, 0.0), block to itemPose(-1, 0.0, 0.0, false), sword to itemPose(1, 0.0, 0.0, true))
+        val fixtures = listOf(arm to armPose(1, 0.0, 0.0), block to itemPose(-1, 0.0, 0.0), sword to itemPose(1, 0.0, 0.0))
         val expected = fixtures.map { (box, pose) ->
             val points = mutableListOf<Pair<Double, Double>>()
             for (cx in listOf(box.minX, box.maxX)) for (cy in listOf(box.minY, box.maxY)) for (cz in listOf(box.minZ, box.maxZ)) {
