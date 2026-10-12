@@ -180,6 +180,8 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 
 	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid });
 
+	await port.warmHeightGrid();
+
 	const runtime = await AgentRuntime.open({
 		port,
 		clock: systemClock,

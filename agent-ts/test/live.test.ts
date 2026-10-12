@@ -45,6 +45,8 @@ class FakeBridge {
 	/** The frame the mod says its grid is of; null answers with the frame asked for. */
 	heightGridFrame: string | null = null;
 	frameStatus = 200;
+	/** A cold lease answers 503 on the warm request, then produces grids for later frames. */
+	coldHeightGrid = false;
 	private readonly server: ReturnType<typeof Bun.serve>;
 
 	constructor() {
@@ -63,6 +65,12 @@ class FakeBridge {
 		if (path === "/health") return Response.json({ ok: true });
 
 		if (path === "/height-grid") {
+			if (this.coldHeightGrid) {
+				this.coldHeightGrid = false;
+
+				return new Response("", { status: 503 });
+			}
+
 			const asked = new URL(request.url).searchParams.get("frame");
 
 			if (this.heightGrid === 404 || this.heightGrid === 503) return new Response("", { status: this.heightGrid });
@@ -245,6 +253,29 @@ describe("BridgePort over the current bridge", () => {
 		(await port.capabilities()).unwrap("caps");
 		expect((await port.newestFrame()).unwrap("frame")?.heightGrid).toBeNull();
 		expect(bridge.paths).not.toContain("/height-grid");
+		bridge.stop();
+	});
+
+	test("warming a cold lease gives the first picture its own grid", async () => {
+		const bridge = new FakeBridge();
+		bridge.heightGrid = MOD_GRID;
+		bridge.coldHeightGrid = true;
+		const port = portOf(bridge, 150, true);
+		await port.warmHeightGrid();
+		expect(bridge.paths[0]).toBe("/height-grid");
+		expect((await port.newestFrame()).unwrap("first picture")?.heightGrid).toEqual(MOD_GRID);
+		bridge.stop();
+	});
+
+	test("warming is a no-op when off and stops at an absent endpoint", async () => {
+		const bridge = new FakeBridge();
+		await portOf(bridge).warmHeightGrid();
+		expect(bridge.paths).toEqual([]);
+		const port = portOf(bridge, 150, true);
+		await port.warmHeightGrid();
+		expect(bridge.paths).toEqual(["/height-grid"]);
+		bridge.heightGrid = MOD_GRID;
+		expect((await port.newestFrame()).unwrap("old mod")?.heightGrid).toBeNull();
 		bridge.stop();
 	});
 

@@ -131,6 +131,21 @@ export class BridgePort implements GamePortV2 {
 		else if (answer.value.ok) this.screenEndpoint = "present";
 	}
 
+	/** Start the two-second grid lease before the run's first picture. Retry up to 20 captured frames, 50 ms apart. */
+	async warmHeightGrid(): Promise<void> {
+		if (this.heightGridEndpoint !== "on") return;
+		await this.heightGrid(0);
+
+		for (let attempt = 0; attempt < 20 && this.heightGridEndpoint === "on"; attempt++) {
+			const frame = await this.newestFrame();
+
+			if (frame.isErr()) return;
+
+			if (frame.value !== null && frame.value.heightGrid !== null) return;
+			await this.options.clock.sleep(50);
+		}
+	}
+
 	/** The bridge has no clock of its own on the wire, so its clock is this one. The offset is zero and known exactly. */
 	async time(): PortResult<ReturnType<typeof bridgeInstant>> {
 		return Result.ok(bridgeInstant(this.now()));
