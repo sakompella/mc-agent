@@ -5,7 +5,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 ## Players and machines
 
 - **lamo**: the agent's Minecraft player. A play on "LM" (language model). The name lives in `client/player_name.txt`.
-- **owner**: the person who runs this project and approves decisions (see `docs/adr/human-approved/`).
+- **user**: the person who runs this project and approves decisions (see `docs/adr/human-approved/`). In the game they are just another **player**, and the agent may ignore them. _Avoid_: owner.
 - **M4**: the MacBook Air that runs the Minecraft clients. Hostname `mac-a`.
 - **M5**: the MacBook Air that hosts the `mac-b-vm` Linux VM. Nothing Minecraft runs on its macOS.
 - **mac-b-vm**: the Linux VM on the M5 that runs the Paper server.
@@ -22,7 +22,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 ## The agent
 
-- **player**: a human playing Minecraft (for example the owner joining the server). The AI is **the agent**, never "the player"; its in-game character is `lamo`.
+- **player**: a human playing Minecraft (for example the user joining the server). The AI is **the agent**, never "the player"; its in-game character is `lamo`.
 - **agent**: the program that turns frames into input: the async agent in `agent-ts/` (`docs/AGENT_DESIGN.md`, ADR-0020). **v0.1** is the tagged version, `v0.1`: the Python loop with one model, Claude Sonnet 5.5, doing everything.
 - **harness**: the loop around the model. The agent is the async design (`docs/AGENT_DESIGN.md`). The **goal-first harness** (one rebuilt v0.1-style request per step, a JSON reply, the press in a background phase) was removed when the async agent landed. The **blocking** harness was removed (ADR-0020); both are at tag `harnesses-final`, and the Python harness is at tag `v0.1`.
 - **async**: the Unreal-style design. The model calls tools that return "running, id N" at once, the action runs in the background, and its completion arrives later as an event in one long-lived conversation (`agent-ts/`). Don't use "async" for the goal-first harness.
@@ -33,13 +33,19 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **pulse**: a control's bounded press: 250, 500 or 1000 ms, sent with **hold_ms** so it ends on its own.
 - **turn**: a camera turn of 15, 45 or 90 degrees.
 - **reason**: the short text the model gives with each control. The last 5 control and reason pairs are the agent's memory.
-- **steering**: text the owner sends into a running episode or session (the goal-first harness and the async design).
+- **steering**: text the user sends into a running episode or session through the inbox file. Being replaced by **chat events** (ADR-0024).
 - **watchdog**: the bridge's 3 s timer that releases every key if input stops.
 - **System One**: fast, instinctual decision-making: Jev-style decision models, or minimal-thinking executors. Not used in v0.1.
 - **System Two**: here, only "not System One": the model thinks as much as it chooses.
 - **movement controller**: the model under Sonnet that turns a short visual instruction into one bounded move about twice a second. Always present in the agent design; its backend is swappable (Perplexity Decider, or an ordinary model such as Haiku as the non-Jev fallback).
 - **GUI controller**: Sonnet 5.5 at low effort, which takes over input whenever the screen isn't the game world (inventory, containers, crafting, chat, menus) and hands back afterwards.
 - **input controller**: the code that sends input to the bridge as short leases and stops it on pixel checks.
+- **chat event**: one chat message, from any sender, delivered to the agent once when it arrives. The agent may answer or ignore it.
+- **cruise mode**: the agent keeps moving by default while the fast decision model updates the movement from time to time.
+- **careful mode**: the fast decision model is off and Sonnet chooses each action.
+- **height grid**: the optional 5 by 5 table of ground heights in front of `lamo`, built only from what the screen shows (ADR-0001).
+- **crosshair target**: the block or entity under the crosshair, by name, with its distance up to 12 blocks (ADR-0001).
+- **entity**: a mob, player, dropped item or other non-block thing in the world. _Avoid_: object.
 - **executor** and **planner**: in experiments, a fast model that acts and a slower model that writes its instructions.
 
 ## Testing

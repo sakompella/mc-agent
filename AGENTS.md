@@ -23,6 +23,8 @@ python -m unittest discover -s liveeval/tests -t .
 
 Lint both TS packages with `bun install && bun run lint` from the repo root. It runs Oxlint with the vendored anti-slop rules (`tools/oxlint/anti-slop/`, provenance in its `UPSTREAM.md`). The root `package.json` holds lint tooling only. Fix findings in source. Don't suppress rules or lower severities, and avoid `oxlint-disable` or `eslint-disable` comments. Use one only when no honest fix exists, scope it to a single line and rule, and give the reason on the same line.
 
+The client mod and any server plugin are Kotlin, not Java (mixins stay Java only because Mixin requires it). The existing Java plugin `server-plugin/lamo-telemetry` is to be ported (#2).
+
 Rules that are easy to break:
 
 - Minecraft clients run only on the M4. The server runs in the `mac-b-vm` VM on the M5. Nothing Minecraft runs on the M5 macOS.

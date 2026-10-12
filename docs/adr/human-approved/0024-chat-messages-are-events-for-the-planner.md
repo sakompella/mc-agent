@@ -1,0 +1,21 @@
+# 0024. Chat messages are events for the planner
+
+- Status: accepted
+- Date: 2026-10-11
+- Approved by: the user, 2026-10-11
+
+## Context
+
+The agent reads chat only as screen text, at most once a second, so messages fade or repeat. The user talks to it through an inbox file instead of the game.
+
+## Decision
+
+Every chat message, from any sender, reaches the agent once as a chat event when it arrives, and goes to the planner. A person doesn't miss a message that pops up, and neither should the agent. The agent sends chat directly through the mod, with no chat screen. The inbox file is removed once chat events exist.
+
+## Consequences
+
+The user and other players are treated the same.
+
+## Evidence
+
+`agent-ts/src/observation.ts`, `agent-ts/src/live/inbox.ts`, `mod/src/main/kotlin/dev/lamo/ChatLines.kt`

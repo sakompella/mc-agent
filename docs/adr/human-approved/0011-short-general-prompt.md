@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-10-09
 - Approved by: Owner, 2026-10-09
+- Amended by: ADR-0023 (standing file, opening message, no owner framing)
 
 ## Context
 

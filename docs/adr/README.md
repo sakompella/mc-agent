@@ -14,23 +14,27 @@ Rules:
 
 | ADR | Decision | Approved by |
 |---|---|---|
-| [0001](human-approved/0001-screenshot-only-agent.md) | The agent sees only what a player sees | owner |
-| [0002](human-approved/0002-machines.md) | Clients on the M4, server in the M5 Linux VM | owner |
-| [0003](human-approved/0003-paper-vanilla-server.md) | Paper server that plays like vanilla | owner |
-| [0004](human-approved/0004-client-settings.md) | Client settings | owner |
-| [0005](human-approved/0005-player-name.md) | The agent player is `lamo` | owner |
-| [0006](human-approved/0006-v0-1-one-model.md) | v0.1: one model is the whole agent | owner |
-| [0007](human-approved/0007-model-route.md) | Model calls go through configured endpoints | owner |
-| [0008](human-approved/0008-ts-harnesses.md) | TypeScript harnesses on pi-durable, blocking and non-blocking | owner |
-| [0009](human-approved/0009-repo-and-tracking.md) | One repo, GitHub issues, ADRs split by approval | owner |
-| [0010](human-approved/0010-server-telemetry.md) | Server-side telemetry for scoring | owner |
-| [0011](human-approved/0011-short-general-prompt.md) | A short, general player prompt | owner |
+| [0001](human-approved/0001-screenshot-only-agent.md) | The agent sees only what a player sees | user |
+| [0002](human-approved/0002-machines.md) | Clients on the M4, server in the M5 Linux VM | user |
+| [0003](human-approved/0003-paper-vanilla-server.md) | Paper server that plays like vanilla | user |
+| [0004](human-approved/0004-client-settings.md) | Client settings | user |
+| [0005](human-approved/0005-player-name.md) | The agent player is `lamo` | user |
+| [0006](human-approved/0006-v0-1-one-model.md) | v0.1: one model is the whole agent | user |
+| [0007](human-approved/0007-model-route.md) | Model calls go through configured endpoints | user |
+| [0008](human-approved/0008-ts-harnesses.md) | TypeScript harnesses on pi-durable, blocking and non-blocking | user |
+| [0009](human-approved/0009-repo-and-tracking.md) | One repo, GitHub issues, ADRs split by approval | user |
+| [0010](human-approved/0010-server-telemetry.md) | Server-side telemetry for scoring | user |
+| [0011](human-approved/0011-short-general-prompt.md) | A short, general player prompt | user |
 | [0012](ai-approved/0012-hidden-fabric-client.md) | Hidden Fabric client with a bridge mod | agent |
 | [0013](ai-approved/0013-bridge-api.md) | Bridge HTTP API with expiring input | agent |
 | [0014](ai-approved/0014-bounded-controls.md) | Bounded controls, one action per step | agent |
 | [0015](ai-approved/0015-live-eval.md) | Live scoring in a restored arena | agent |
 | [0016](ai-approved/0016-keep-adaptive-thinking.md) | Keep adaptive thinking at medium effort | agent |
 | [0017](ai-approved/0017-offline-eval-diagnostic-only.md) | The offline eval set is a diagnostic | agent |
-| [0018](human-approved/0018-async-ts-harness-is-the-agent.md) | The async TS harness is the agent; the Python agent is removed | owner |
-| [0019](human-approved/0019-fast-controller-decider.md) | A fast visual controller may use Perplexity Decider through OpenRouter | owner |
-| [0020](human-approved/0020-async-agent-only.md) | The async agent is the only agent; both earlier harnesses are removed | owner |
+| [0018](human-approved/0018-async-ts-harness-is-the-agent.md) | The async TS harness is the agent; the Python agent is removed | user |
+| [0019](human-approved/0019-fast-controller-decider.md) | A fast visual controller may use Perplexity Decider through OpenRouter | user |
+| [0020](human-approved/0020-async-agent-only.md) | The async agent is the only agent; both earlier harnesses are removed | user |
+| [0021](human-approved/0021-planner-over-two-action-modes.md) | A planner over two action modes (cruise and careful) | user |
+| [0022](human-approved/0022-no-guards-general-mechanisms-only.md) | No guards against mistakes; general mechanisms only | user |
+| [0023](human-approved/0023-simple-open-prompts-no-owner-framing.md) | Simple, open prompts with no owner or assistant framing | user |
+| [0024](human-approved/0024-chat-messages-are-events-for-the-planner.md) | Chat messages are events for the planner | user |
