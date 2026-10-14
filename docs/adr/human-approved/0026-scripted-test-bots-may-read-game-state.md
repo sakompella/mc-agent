@@ -1,8 +1,8 @@
 # 0026. Scripted test bots for live tests may read game state
 
 - Status: accepted
-- Date: 2026-10-12
-- Approved by: the user, 2026-10-12
+- Date: 2026-10-14
+- Approved by: the user, 2026-10-14
 
 ## Context
 
@@ -10,7 +10,7 @@ Live tests of chat, and of the agent around other players, need a second player 
 
 ## Decision
 
-Live tests may use scripted bots (mineflayer, in `testbots/`) as other players. The bots may read any game state they need (positions, blocks, chat) to act out a script. Nothing a bot reads reaches the agent's models; the agent sees a bot only as it appears on screen and in chat, like any other player. Bot names start with `tb_`, are whitelisted for tests, and are never scored as `lamo`.
+Live tests may use scripted bots (mineflayer) as other players. They live in their own codebase, `testbots/`, separate from the agent, and exist only for testing. Within that, they may do whatever a test needs, including reading any game state (positions, blocks, chat). Nothing a bot reads reaches the agent's models; the agent sees a bot only as it appears on screen and in chat, like any other player. Bot names start with `tb_`, are whitelisted for tests, and are never scored as `lamo`.
 
 ## Consequences
 

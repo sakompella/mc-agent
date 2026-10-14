@@ -33,26 +33,28 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **pulse**: a control's bounded press: 250, 500 or 1000 ms, sent with **hold_ms** so it ends on its own.
 - **turn**: a camera turn of 15, 45 or 90 degrees.
 - **reason**: the short text the model gives with each control. The last 5 control and reason pairs are the agent's memory.
-- **steering**: text the user sends into a running episode or session through the inbox file. Being replaced by **chat events** (ADR-0024).
 - **watchdog**: the bridge's 3 s timer that releases every key if input stops.
 - **System One**: fast, instinctual decision-making: Jev-style decision models, or minimal-thinking executors. Not used in v0.1.
 - **System Two**: here, only "not System One": the model thinks as much as it chooses.
 - **movement controller**: the model under Sonnet that turns a short visual instruction into one bounded move about twice a second. Always present in the agent design; its backend is swappable (Perplexity Decider, or an ordinary model such as Haiku as the non-Jev fallback).
 - **GUI controller**: Sonnet 5.5 at low effort, which takes over input whenever the screen isn't the game world (inventory, containers, crafting, chat, menus) and hands back afterwards.
 - **input controller**: the code that sends input to the bridge as short leases and stops it on pixel checks.
-- **chat event**: one chat message, from any sender, delivered to the agent once when it arrives. The agent may answer or ignore it.
-- **cruise mode**: the agent keeps moving by default while the fast decision model updates the movement from time to time.
-- **careful mode**: the fast decision model is off and Sonnet chooses each action.
+- **chat event**: one chat message, from any sender, delivered to the agent once when it arrives. The agent may answer or ignore it. _Avoid_: steering (the old inbox-file messages).
+- **mind**: the slow layer (Opus 5.5) that holds purpose, goals and plans, and handles chat (ADR-0021). _Avoid_: planner, for this layer.
+- **movement**: the layer that chooses each action in careful mode (Sonnet 5.5 for now).
+- **instinct**: the fast decision model (the Decider) that updates the movement in cruise mode.
+- **cruise mode**: the agent keeps moving by default while **instinct** updates the movement often.
+- **careful mode**: **instinct** is off and **movement** chooses each action.
 - **height grid**: the optional 5 by 5 table of ground heights in front of `lamo`, built only from what the screen shows (ADR-0001).
 - **crosshair target**: the block or entity under the crosshair, by name, with its distance up to 12 blocks (ADR-0001).
 - **entity**: a mob, player, dropped item or other non-block thing in the world. _Avoid_: object.
-- **executor** and **planner**: in experiments, a fast model that acts and a slower model that writes its instructions.
+- **executor** and **planner**: in the old experiments, a fast model that acts and a slower model that writes its instructions. Replaced by **mind**, **movement** and **instinct**.
 
 ## Testing
 
-- **episode** or **run**: one agent session with one objective, up to a time limit.
+- **run**: from the agent's start until its memory is cleared. Killing and restarting the program doesn't end a run. In live eval, each attempt at a layout clears memory first, so each attempt is one run.
 - **objective**: the task given to the agent, such as "walk to the gold block".
-- **scene**: the blocks, start pose and objective of one run, as data (`liveeval/scene.py`). `Scene.from_seed(family, seed)` is deterministic.
+- **scene**: the blocks, start pose and objective of one live eval attempt, as data (`liveeval/scene.py`). `Scene.from_seed(family, seed)` is deterministic.
 - **family**: a kind of scene: `gold`, `lava`, `lava_side`, `two_pools`, `cliff`, `search`, `wall`.
 - **scenario**: the old name for a fixed scene: `gold`, `lava` and `search` are seed 0 of those families.
 - **suite**: a fixed list of layouts (family and seed), such as `v1`, with 20 layouts.

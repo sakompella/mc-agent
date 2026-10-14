@@ -9,7 +9,7 @@ Rules:
 
 - New decisions an agent makes go in `ai-approved/`.
 - Move an ADR to `human-approved/` only when the user explicitly approves it, and update its `Approved by` line with who and when.
-- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0027.
+- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0028.
 - To change a decision, write a new ADR that supersedes the old one, and set the old one's status to `superseded by NNNN`.
 
 | ADR | Decision | Approved by |
@@ -34,9 +34,10 @@ Rules:
 | [0018](human-approved/0018-async-ts-harness-is-the-agent.md) | The async TS harness is the agent; the Python agent is removed | user |
 | [0019](human-approved/0019-fast-controller-decider.md) | A fast visual controller may use Perplexity Decider through OpenRouter | user |
 | [0020](human-approved/0020-async-agent-only.md) | The async agent is the only agent; both earlier harnesses are removed | user |
-| [0021](human-approved/0021-planner-over-two-action-modes.md) | A planner over two action modes (cruise and careful) | user |
+| [0021](human-approved/0021-mind-over-two-action-modes.md) | A mind over two action modes (cruise and careful) | user |
 | [0022](human-approved/0022-no-guards-general-mechanisms-only.md) | No guards against mistakes; general mechanisms only | user |
 | [0023](human-approved/0023-simple-open-prompts-no-owner-framing.md) | Simple, open prompts with no owner or assistant framing | user |
-| [0024](human-approved/0024-chat-messages-are-events-for-the-planner.md) | Chat messages are events for the planner | user |
+| [0024](human-approved/0024-chat-messages-are-events-for-the-mind.md) | Chat messages are events for the mind | user |
 | [0025](human-approved/0025-kotlin-for-mod-and-server-plugins.md) | Kotlin for the client mod and server plugins | user |
 | [0026](human-approved/0026-scripted-test-bots-may-read-game-state.md) | Scripted test bots for live tests may read game state | user |
+| [0027](human-approved/0027-textured-viewer-fed-by-the-mod.md) | A textured world viewer for the user, fed by the mod | user |

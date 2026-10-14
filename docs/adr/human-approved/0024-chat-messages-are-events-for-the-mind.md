@@ -1,4 +1,4 @@
-# 0024. Chat messages are events for the planner
+# 0024. Chat messages are events for the mind
 
 - Status: accepted
 - Date: 2026-10-11
@@ -10,7 +10,7 @@ The agent reads chat only as screen text, at most once a second, so messages fad
 
 ## Decision
 
-Every chat message, from any sender, reaches the agent once as a chat event when it arrives, and goes to the planner. A person doesn't miss a message that pops up, and neither should the agent. The agent sends chat directly through the mod, with no chat screen. The inbox file is removed once chat events exist.
+Every chat message, from any sender, reaches the agent once as a chat event when it arrives, and goes to the mind (ADR-0021). A person doesn't miss a message that pops up, and neither should the agent. The agent sends chat directly through the mod, with no chat screen. The inbox file is removed once chat events exist.
 
 ## Consequences
 
