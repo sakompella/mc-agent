@@ -2,14 +2,14 @@
 
 Decisions are split by who approved them.
 
-- `human-approved/`: the owner explicitly made or approved the decision. These win any conflict.
-- `ai-approved/`: an agent made the decision while working. The owner hasn't explicitly approved it yet.
+- `human-approved/`: the user explicitly made or approved the decision. These win any conflict.
+- `ai-approved/`: an agent made the decision while working. The user hasn't explicitly approved it yet.
 
 Rules:
 
 - New decisions an agent makes go in `ai-approved/`.
-- Move an ADR to `human-approved/` only when the owner explicitly approves it, and update its `Approved by` line with who and when.
-- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0021.
+- Move an ADR to `human-approved/` only when the user explicitly approves it, and update its `Approved by` line with who and when.
+- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0027.
 - To change a decision, write a new ADR that supersedes the old one, and set the old one's status to `superseded by NNNN`.
 
 | ADR | Decision | Approved by |
@@ -38,3 +38,5 @@ Rules:
 | [0022](human-approved/0022-no-guards-general-mechanisms-only.md) | No guards against mistakes; general mechanisms only | user |
 | [0023](human-approved/0023-simple-open-prompts-no-owner-framing.md) | Simple, open prompts with no owner or assistant framing | user |
 | [0024](human-approved/0024-chat-messages-are-events-for-the-planner.md) | Chat messages are events for the planner | user |
+| [0025](human-approved/0025-kotlin-for-mod-and-server-plugins.md) | Kotlin for the client mod and server plugins | user |
+| [0026](human-approved/0026-scripted-test-bots-may-read-game-state.md) | Scripted test bots for live tests may read game state | user |
