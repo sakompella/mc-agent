@@ -6,7 +6,7 @@ How the engineering skills should consume this repo's domain documentation when 
 
 - **`CONTEXT.md`** at the repo root, or
 - **`CONTEXT-MAP.md`** at the repo root if it exists: it points at one `CONTEXT.md` per context. Read each one relevant to the topic.
-- **`docs/adr/`**: read ADRs that touch the area you're about to work in. They are split by who approved them: `docs/adr/human-approved/` (the owner explicitly decided) and `docs/adr/ai-approved/` (an agent decided, the owner hasn't explicitly approved). Human-approved ADRs win any conflict. See `docs/adr/README.md`.
+- **`docs/adr/`**: read ADRs that touch the area you're about to work in. They are split by who approved them: `docs/adr/human-approved/` (the user explicitly decided) and `docs/adr/ai-approved/` (an agent decided, the user hasn't explicitly approved). Human-approved ADRs win any conflict. See `docs/adr/README.md`.
 
 If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
 
@@ -57,4 +57,4 @@ If your output contradicts an existing ADR, surface it explicitly rather than si
 
 ## Where new ADRs go
 
-A decision an agent makes goes in `docs/adr/ai-approved/`. Move it to `docs/adr/human-approved/` only when the owner explicitly approves it, and record who and when in its `Approved by` line. Never write into `human-approved/` on your own judgment. Numbers are one sequence across both folders, so a moved ADR keeps its number.
+A decision an agent makes goes in `docs/adr/ai-approved/`. Move it to `docs/adr/human-approved/` only when the user explicitly approves it, and record who and when in its `Approved by` line. Never write into `human-approved/` on your own judgment. Numbers are one sequence across both folders, so a moved ADR keeps its number.
