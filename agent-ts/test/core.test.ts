@@ -206,6 +206,16 @@ describe("reduce", () => {
 		expect(notice[0]!.urgent).toBe(true);
 		expect(notice[0]!.text).toContain("Your health dropped from 20 to 14.");
 		expect(notice[0]!.text).not.toMatch(/I stopped|cleared your movement instruction/);
+		expect(notice[0]!.text).toContain("instruction stands");
+	});
+
+	test("with no movement instruction the damage notice does not say one stands or that movement is told", () => {
+		const rig = new Rig().boot();
+		rig.effects.length = 0;
+		rig.signal(damage);
+		const notice = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
+		expect(notice).toHaveLength(1);
+		expect(notice[0]!.text).not.toMatch(/instruction stands|movement controller is told/);
 	});
 
 	test("the movement controller is told of every drop since its last request, from the first health to the last, and once", () => {

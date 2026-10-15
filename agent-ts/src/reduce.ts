@@ -184,7 +184,8 @@ function onVisual(d: Draft, e: Extract<SessionEvent, { kind: "visual" }>): void 
 			d.s = { ...d.s, lastDamageAt: d.at };
 
 			if (instruction !== null) setControl(d, { instruction: { ...instruction, pendingDamage: { from: instruction.pendingDamage?.from ?? signal.from, to: signal.to } } });
-			notify(d, true, `Your health dropped from ${signal.from} to ${signal.to}. Nothing was stopped or cleared: input that was running keeps running and your movement instruction stands. The movement controller is told of the drop on its next request. The newest picture is attached; look at what hurt you and decide whether to change course.\n${screenText(d)}`);
+			const movement = instruction === null ? "There is no movement instruction." : "Your movement instruction stands, and the movement controller is told of the drop on its next request.";
+			notify(d, true, `Your health dropped from ${signal.from} to ${signal.to}. Nothing was stopped: input that was running keeps running. ${movement} The newest picture is attached; look at what hurt you and decide whether to change course.\n${screenText(d)}`);
 
 			return;
 		}
