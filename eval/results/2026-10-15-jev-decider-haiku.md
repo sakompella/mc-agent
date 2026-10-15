@@ -61,11 +61,11 @@ Other variants: Decider compact ECE 0.160, explicit 0.141; Haiku compact 0.229, 
 
 **Haiku's confidence can't gate anything.** With one sample, every answer claims 1.0, so a controller that falls back or stops below a confidence threshold never triggers. The Decider's probabilities are usable: its ECE is 0.120 and its mean confidence of 0.729 is close to its 84.7% accuracy.
 
-**Cost and speed both favour the Decider.** It is about 2.3 times faster at p50, its p99 is about a quarter of Haiku's, and it costs about a ninth of Haiku's list price per decision. Rate limits capped this benchmark at 20 requests per minute.
+**Cost and speed both favour the Decider.** It is about 2.3 times faster at p50, its p99 is about a quarter of Haiku's, and it costs about a ninth of Haiku's list price per decision. The run was paced at 20 requests per minute, the adapter's default.
 
 ## Which classifier for the movement controller
 
-Perplexity Decider v1.1. It has the highest action accuracy, never walks into a hazard on this set, gives calibrated probabilities the controller can threshold, and is the fastest and cheapest of the three. Haiku 5.5 remains a fair stand-in for testing the control path (ADR-0019), but not for anything near hazards. Jev 1.14 is untested, and the ranking could change once it runs.
+Perplexity Decider v1.1. It beats Haiku on action accuracy (Jev did not run), never walks into a hazard on this set, gives calibrated probabilities the controller can threshold, and is the fastest and cheapest of the two that ran. Haiku 5.5 remains a fair stand-in for testing the control path (ADR-0019), but not for anything near hazards. Jev 1.14 is untested, and the ranking could change once it runs.
 
 The caveats from `DECISION_MODELS.md` section 5 still apply to every row. Question ids reveal the scene family, so a no-pixel prior gets 64.6%. The category-majority baseline is 81.2%. The 95% intervals at n=144 span roughly ±6 points. Treat 84.7% as a ranking signal on this set, not proof of control quality.
 

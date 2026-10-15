@@ -181,7 +181,7 @@ Perplexity's own docs describe `POST /v1/decisions` with the same image-in-state
 | Model | `claude-haiku-5-5` (env `HAIKU_MODEL`), thinking disabled, structured output with one enum per question, the request of `agent-ts/src/policy/haiku-mock.ts` |
 | Probabilities | Vote shares over `HAIKU_SAMPLES` calls (default 1, so one-hot). Mean confidence is then 1.0 and ECE is the error rate |
 | Metadata | Each record has `usage.route`, `usage.api = "anthropic-messages"` and `usage.resolved_model` |
-| Rate | `EVAL_REQUESTS_PER_MINUTE`, default 20 |
+| Rate | `EVAL_REQUESTS_PER_MINUTE`, default 20 (the adapter's default pacing, not an endpoint rate limit) |
 
 ```sh
 set -a; . ~/repos/projects/mc-agent-tampering/.env; set +a
