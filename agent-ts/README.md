@@ -5,7 +5,7 @@ The agent: one long Sonnet 5.5 conversation on pi-durable that plays Minecraft t
 ```sh
 bun install
 bun run check                         # tsc --noEmit
-bun test --timeout 20000              # 125 tests, about 10 s, no game and no network (live.test.ts runs a fake bridge on localhost)
+bun test --timeout 20000              # 126 tests, about 20 s, no game and no network (live.test.ts runs a fake bridge on localhost)
 bun run src/main.ts --sim --minutes 10   # the agent in the simulator with a scripted model
 bun run src/main.ts "walk to the gold block" --seconds 90 [--movement decider|haiku] [--height-grid]   # live, from the repo root
 bun run src/main.ts --session --seconds 600   # an open session with no objective; the owner appends lines to <run dir>/inbox.txt
@@ -25,7 +25,7 @@ The types enforce the rule. `BlockingTool` has no `touchesGame` flag, so a block
 
 Under the main model:
 
-- **Movement controller** (`controllers.ts`, `policy/`). Always on, movement only. One fixed question set per frame, including `not-movement`, which hands the screen to the GUI controller. Backends: Perplexity Decider through OpenRouter (`policy/decider.ts`, ADR-0019), and Claude Haiku 5.5 with structured outputs through the endpoint (`policy/haiku-mock.ts`; the development mock, and with no added latency the ordinary-model fallback of ADR-0006). Both are pi-ai custom classifier providers behind `classifierPolicy`. The Haiku mock tests the path and the control API, not safety. A forward step is vetoed when the model sees a hazard within a step or two above a threshold, or when lava colours cover the ground just ahead in the frame (`live/pixels.ts`); three vetoes in a row hand back to the main model. Both were calibrated on labelled saved frames (`calibration/README.md`).
+- **Movement controller** (`controllers.ts`, `policy/`). Always on, movement only. One fixed question set per frame, including `not-movement`, which hands the screen to the GUI controller. Backends: Perplexity Decider through OpenRouter (`policy/decider.ts`, ADR-0019), and Claude Haiku 5.5 with structured outputs through the endpoint (`policy/haiku-mock.ts`; the development mock, and with no added latency the ordinary-model fallback of ADR-0006). Both are pi-ai custom classifier providers behind `classifierPolicy`. The Haiku mock tests the path and the control API, not safety. The controller maps the model's one answer to one bounded input and nothing overrides it: no pixel check, hazard question or veto (ADR-0022). A move toward lava goes out as chosen; live tests count lava entries, falls and deaths.
 - **GUI controller** (`policy/gui-sonnet.ts`). Sonnet 5.5 at low effort, short bounded request, bounded UI inputs. It works menus from the picture. Screen-state text is a hint. No code moves items.
 - **Input controller** (`input-controller.ts`). The only code that sends input: 250 ms leases refreshed to the action's own hard deadline, fences, stop conditions, unknown outcomes reported as such, restart reconciliation by command id.
 - **Observation hub** (`observation.ts`). The newest frame only, plus the `ScreenState` the mod reports (`screen.ts`): the open screen, HUD values, slots while a container is open, chat. It is a closed type with no coordinates, world data, distances, mob health or hotbar. Signals come from it and from the pixels. A change without a signal (health rising, hunger, chat, slots) reaches the session as a `screen` event at most once a second, so the screen text in notices and in the GUI controller's packet is current.
@@ -41,14 +41,14 @@ Fallible operations (the port, model calls, parsers, the frame store) return `be
 |---|---|
 | `core.test.ts` | clock deadlines, parsing, the closed ScreenState, tool typing, image limits, reduce invariants (property tests), admission, reminders, summaries, journal search |
 | `bridge.test.ts` | the simulated bridge's rules; the input controller's leases, fences, stop conditions, lost answers |
-| `agent.test.ts` | async tools, rich events, late replies, notes, owner messages, reminders, the GUI controller |
+| `agent.test.ts` | async tools, rich events, late replies, notes, owner messages, reminders, the GUI controller, a forward move chosen with lava in the picture going out unchanged |
 | `compaction.test.ts` | idle vs busy compaction, a request surviving several compactions, an action surviving one, bounded pictures |
 | `hour.test.ts` | a synthetic hour: two deaths, a frame stall, lost commands, the gates below |
 | `crash.test.ts` | crash before and after application, kill -9 and restart on the same file |
 | `adapters.test.ts` | request shapes and the fixed choices of every backend, no key in any error |
 | `live.test.ts` | the live port against a fake bridge over HTTP: applied, refused, timeout and unknown, no resend of a tap, release on revoke, `hold_ms` on every hold (property test); the input controller over it; the PNG decoder; the mod's screen keys; `/height-grid` asked only when on, for the frame just fetched, and left out when missing or another frame's |
 | `height-grid.test.ts` | parsing the mod's height grid (property test) and refusing anything but heights; its text; a simulated run with it on; a long session where grids leave with their pictures and requests stay bounded |
-| `requests.test.ts` | the complete request bodies of a fixed simulated run (the main model's Anthropic body, the Decider's and the Haiku controller's) compared byte for byte with `fixtures/request-bodies-b9a2828.jsonl`, written from b9a2828 by `write-request-bodies.ts` |
+| `requests.test.ts` | the complete request bodies of a fixed simulated run (the main model's Anthropic body, the Decider's and the Haiku controller's) compared byte for byte with `fixtures/request-bodies.jsonl`, first written from b9a2828 by `write-request-bodies.ts` and rewritten without the hazard question (ADR-0022) |
 
 Stage 1 gates, all checked in `hour.test.ts`: no revoked or expired input applied and no key held past its deadline; every action ends in an explicit outcome; scheduling continues after completion and death; an owner request stays in view through every compaction; memory, pictures and disk stay bounded (a simulated hour is about 10 MB); the journal replays to the state; no evaluator value reaches a request.
 
