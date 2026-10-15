@@ -179,12 +179,16 @@ function onVisual(d: Draft, e: Extract<SessionEvent, { kind: "visual" }>): void 
 	const signal: VisualSignal = e.signal;
 
 	switch (signal.kind) {
-		case "damage":
-			bumpSafety(d, "safety");
+		case "damage": {
+			const { instruction } = d.s.control;
 			d.s = { ...d.s, lastDamageAt: d.at };
-			notify(d, true, `Your health dropped from ${signal.from} to ${signal.to}. I stopped all input and cleared your movement instruction. The newest picture is attached; look for what hurt you before moving again.\n${screenText(d)}`);
+
+			if (instruction !== null) setControl(d, { instruction: { ...instruction, pendingDamage: { from: instruction.pendingDamage?.from ?? signal.from, to: signal.to } } });
+			notify(d, true, `Your health dropped from ${signal.from} to ${signal.to}. Nothing was stopped or cleared: input that was running keeps running and your movement instruction stands. The movement controller is told of the drop on its next request. The newest picture is attached; look at what hurt you and decide whether to change course.\n${screenText(d)}`);
 
 			return;
+		}
+
 		case "death":
 			bumpSafety(d, "safety");
 			d.s = { ...d.s, mode: "recovering", lastDamageAt: d.at };
@@ -332,7 +336,7 @@ function onInstruction(d: Draft, e: Extract<SessionEvent, { kind: "instruction" 
 	d.s = { ...d.s, counters: { ...d.s.counters, instruction: n } };
 	const inGame = isGameScreen(d.s.screen.kind);
 	setControl(d, {
-		instruction: { text: instruction.text, anchor: instruction.anchor, revision: revision(n), startedAt: d.at, validUntil: plus(d.at, instruction.ttlMs), progressWindowMs: instruction.progressWindowMs },
+		instruction: { text: instruction.text, pendingDamage: null, anchor: instruction.anchor, revision: revision(n), startedAt: d.at, validUntil: plus(d.at, instruction.ttlMs), progressWindowMs: instruction.progressWindowMs },
 		owner: inGame && d.s.mode !== "disconnected" ? "movement" : d.s.control.owner,
 		steps: { count: 0, since: d.at },
 	});
@@ -518,6 +522,9 @@ export function reduce(state: AgentSession, event: SessionEvent, config: ReduceC
 		case "decision-started": {
 			const inflight = { decision: event.decision, startedAt: event.at, basis: event.basis };
 			recordFrame(d, event.observation);
+			const { instruction } = d.s.control;
+
+			if (event.basis.path === "movement" && instruction !== null) setControl(d, { instruction: { ...instruction, pendingDamage: null } });
 			d.s = { ...d.s, inflight: { ...d.s.inflight, [event.basis.path === "gui" ? "gui" : "movement"]: inflight }, counters: { ...d.s.counters, decision: d.s.counters.decision + 1 } };
 			break;
 		}

@@ -154,6 +154,8 @@ export type VisualAnchor = { id: VisualAnchorId; observation: ObservationId; reg
 /** What the main model told the movement controller to do. It is a short instruction in words, not a route. */
 export type MovementInstruction = {
 	text: BoundedText;
+	/** Health the player lost since the movement controller last looked. Its next request carries it once; it goes with the instruction. */
+	pendingDamage: { from: number; to: number } | null;
 	anchor: VisualAnchor | null;
 	revision: Revision;
 	startedAt: Instant;

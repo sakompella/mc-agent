@@ -181,14 +181,62 @@ describe("reduce", () => {
 		expect(notice?.kind === "notify" && notice.notice.urgent && notice.notice.text.includes("lamo was slain")).toBe(true);
 	});
 
-	test("damage revokes input, makes earlier replies stale, and a stale movement reply is refused", () => {
+	test("damage stops nothing: no revoke, the instruction and safety revision stay, and a reply in flight is still accepted", () => {
 		const rig = new Rig().boot().instruct();
 		const started = rig.start();
+		const { instruction, fence } = rig.state.control;
+		const { safetyRevision } = rig.state;
+		rig.effects.length = 0;
 		rig.advance(100).signal(damage);
-		expect(rig.effects.some((e) => e.kind === "revoke")).toBe(true);
+		expect(rig.effects.some((e) => e.kind === "revoke" || e.kind === "abort-decisions")).toBe(false);
+		expect(rig.state.safetyRevision).toBe(safetyRevision);
+		expect(rig.state.control.fence).toBe(fence);
+		expect(rig.state.control.instruction?.revision).toBe(instruction?.revision);
 		rig.returned(started, move());
-		expect(rig.state.control.action?.kind).not.toBe("proposed");
-		expect(rig.state.recent.at(-1)).toContain("not accepted");
+		expect(rig.effects.some((e) => e.kind === "start-action")).toBe(true);
+		expect(rig.state.control.action?.kind).toBe("proposed");
+	});
+
+	test("damage tells the mind urgently, with from and to and no claim that anything was stopped", () => {
+		const rig = new Rig().boot().instruct();
+		rig.effects.length = 0;
+		rig.signal(damage);
+		const notice = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
+		expect(notice).toHaveLength(1);
+		expect(notice[0]!.urgent).toBe(true);
+		expect(notice[0]!.text).toContain("Your health dropped from 20 to 14.");
+		expect(notice[0]!.text).not.toMatch(/I stopped|cleared your movement instruction/);
+	});
+
+	test("the movement controller is told of every drop since its last request, from the first health to the last, and once", () => {
+		fc.assert(
+			fc.property(fc.array(fc.integer({ min: 1, max: 4 }), { minLength: 1, maxLength: 5 }), (losses) => {
+				const rig = new Rig().boot().instruct();
+				let health = 20;
+
+				for (const loss of losses) {
+					rig.signal({ kind: "damage", from: health, to: health - loss });
+					health -= loss;
+				}
+
+				if (rig.state.control.instruction?.pendingDamage?.from !== 20 || rig.state.control.instruction.pendingDamage.to !== health) return false;
+				rig.start("gui");
+
+				if (rig.state.control.instruction?.pendingDamage === null) return false;
+				rig.start("movement");
+
+				return rig.state.control.instruction?.pendingDamage === null;
+			}),
+		);
+	});
+
+	test("a drop belongs to the instruction it happened under: a new instruction starts with none, and with no instruction nothing is kept", () => {
+		const rig = new Rig().boot().signal(damage);
+		expect(rig.state.control.instruction).toBeNull();
+		rig.instruct();
+		expect(rig.state.control.instruction?.pendingDamage).toBeNull();
+		rig.signal(damage).instruct("walk to the door");
+		expect(rig.state.control.instruction?.pendingDamage).toBeNull();
 	});
 
 	test("the opening message begins the first boot notice and no later one; a message after the boot is its own urgent notice", () => {

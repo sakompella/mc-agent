@@ -72,6 +72,7 @@ const controlPacket = (over: Partial<ControlPacket> = {}): ControlPacket => ({
 	input: { running: "forward", remainingMs: 200 },
 	outcomes: ["forward 500 ms applied", "look left applied"],
 	screen: "game",
+	damage: null,
 	heightGrid: null,
 	...over,
 });

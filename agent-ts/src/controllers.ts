@@ -177,6 +177,7 @@ export class Controllers {
 			input: { running: running === null ? null : running.proposal.intent.kind, remainingMs: running === null ? null : Math.max(0, Math.round(running.validUntil - at)) },
 			outcomes: state.recent.slice(-2),
 			screen: state.screen.kind,
+			damage: state.control.instruction?.pendingDamage ?? null,
 			heightGrid: heightGrid === null ? null : renderHeightGrid(heightGrid),
 		};
 	}

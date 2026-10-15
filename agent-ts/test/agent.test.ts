@@ -4,7 +4,8 @@ import { join } from "node:path";
 import type { ClassifierResult, Message } from "@earendil-works/pi-ai";
 import { SUMMARY_MARK } from "../src/compaction.ts";
 import { pixelAnalyzer } from "../src/live/pixels.ts";
-import { classifierPolicy } from "../src/policy/classifier.ts";
+import { classifierPolicy, controlContext } from "../src/policy/classifier.ts";
+import type { ControlPacket } from "../src/policy/policy.ts";
 import { haikuMockModel } from "../src/policy/haiku-mock.ts";
 import type { BridgeInput } from "../src/port.ts";
 import { Harness } from "../src/sim/harness.ts";
@@ -184,6 +185,46 @@ describe("the GUI controller", () => {
 
 /** A real screenshot of lava straight ahead. */
 const LAVA_AHEAD = new Uint8Array(readFileSync(join(import.meta.dir, "fixtures", "frame.png")));
+
+describe("damage does not stop the agent (ADR-0022)", () => {
+	test("input and the instruction carry on, the mind is told without a stop being claimed, and movement's next request carries the drop once", async () => {
+		const h = await make();
+		const packets: ControlPacket[] = [];
+		const propose = h.movement.propose.bind(h.movement);
+		h.movement.propose = (packet, signal) => {
+			packets.push(packet);
+
+			return propose(packet, signal);
+		};
+
+		await h.run(4000);
+		const before = h.runtime.state;
+		const instruction = before.control.instruction;
+		expect(instruction).not.toBeNull();
+		const askedBefore = packets.length;
+		h.world.health = 14;
+		await h.run(1200);
+
+		const journal = await h.runtime.controller.journal();
+		const hurt = journal.findIndex((e) => e.kind === "visual" && e.signal.kind === "damage");
+		expect(hurt).toBeGreaterThan(0);
+		const after = journal.slice(hurt + 1);
+		expect(h.runtime.state.safetyRevision).toBe(before.safetyRevision);
+		expect(after.some((e) => e.kind === "action" && e.state.kind === "terminal" && e.state.outcome.kind === "cancelled" && e.state.outcome.reason === "safety")).toBe(false);
+		expect(h.runtime.state.control.instruction?.revision).toBe(instruction?.revision);
+		expect(after.some((e) => e.kind === "action" && e.state.kind === "running" && e.state.action.path === "movement")).toBe(true);
+
+		const notice = h.runtime.notices.find((n) => n.notice.text.includes("Your health dropped from 20 to 14"));
+		expect(notice?.notice.urgent).toBe(true);
+		expect(notice?.notice.text).not.toContain("I stopped");
+
+		const told = packets.slice(askedBefore).filter((p) => p.damage !== null);
+		expect(told.map((p) => p.damage)).toEqual([{ from: 20, to: 14 }]);
+		expect(packets.at(-1)?.damage).toBeNull();
+		expect(controlContext(told[0]!, new Uint8Array()).state.health).toBe("dropped from 20 to 14");
+		expect(controlContext(packets.at(-1)!, new Uint8Array()).state).not.toHaveProperty("health");
+	});
+});
 
 describe("no rule names a scene (ADR-0022)", () => {
 	test("a forward move chosen with lava straight ahead goes out to the bridge as a forward hold, not a stop", async () => {
