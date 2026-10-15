@@ -8,7 +8,7 @@ import { buildSummary, type CompactionConfig, DEFAULT_COMPACTION, piPolicy, shou
 import { context, SessionController } from "./controller.ts";
 import { Controllers, type ControllersConfig } from "./controllers.ts";
 import { describeIntent } from "./describe.ts";
-import type { ActionOutcome, AcceptedAction, AgentProfile, AgentSession, EventBody, SessionEvent, MotorIntent, Notice, OperatorCommand, Rect01, Transition } from "./domain.ts";
+import type { ActionOutcome, AcceptedAction, AgentProfile, AgentSession, DecisionPath, EventBody, SessionEvent, MotorIntent, Notice, OperatorCommand, Rect01, Rejection, Transition } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
 import { HEIGHT_GRID_LABEL, renderHeightGrid } from "./height-grid.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
@@ -51,6 +51,8 @@ export type RuntimeDeps = {
 	canaries?: readonly string[];
 	onSay?: (text: string) => void;
 	onClaim?: (claim: string) => void;
+	/** A reply or a direct action the session did not admit, and why. */
+	onRefusal?: (refusal: { path: DecisionPath; intent: MotorIntent; reason: Rejection }) => void;
 	onError?: ErrorSink;
 	/** Every durable session event, for the run log. */
 	onEvent?: (event: SessionEvent, state: AgentSession) => void;
@@ -220,6 +222,9 @@ export class AgentRuntime implements ToolHost {
 					break;
 				case "claim":
 					this.deps.onClaim?.(effect.text);
+					break;
+				case "refused":
+					this.deps.onRefusal?.(effect);
 					break;
 				case "abort-decisions":
 					this.controllers.abortAll();

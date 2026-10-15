@@ -98,6 +98,7 @@ describe("late replies", () => {
 		expect(next).toBeGreaterThan(death);
 		const between = journal.slice(death, next);
 		expect(between.some((e) => e.kind === "decision-returned")).toBe(true);
+		expect(h.refusals).toContainEqual({ path: "movement", reason: "stale-basis" });
 		expect(between.some((e) => e.kind === "action" && e.state.kind === "running" && e.state.action.path === "movement")).toBe(false);
 	});
 });

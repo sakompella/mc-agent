@@ -3,6 +3,7 @@ import { MemoryStorage, type Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { VirtualClock } from "../clock.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "../compaction.ts";
+import type { DecisionPath, Rejection } from "../domain.ts";
 import { FrameStore, type FrameStoreLimits } from "../frames.ts";
 import { bootId, messageId, sessionId, text } from "../ids.ts";
 import type { FrameAnalyzer } from "../observation.ts";
@@ -64,6 +65,7 @@ export class Harness {
 	readonly said: string[] = [];
 	readonly claims: string[] = [];
 	readonly errors: string[] = [];
+	readonly refusals: { path: DecisionPath; reason: Rejection }[] = [];
 	runtime!: AgentRuntime;
 	movement!: ScriptedMovement;
 	gui!: ScriptedGui;
@@ -125,6 +127,7 @@ export class Harness {
 			canaries: options.canaries,
 			onSay: (said) => this.said.push(said),
 			onClaim: (claim) => this.claims.push(claim),
+			onRefusal: ({ path, reason }) => this.refusals.push({ path, reason }),
 			onError: (what) => this.errors.push(what),
 		});
 	}

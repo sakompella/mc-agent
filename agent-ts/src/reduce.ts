@@ -9,9 +9,11 @@ import type {
 	CancelReason,
 	DecisionBasis,
 	Effect,
+	MotorIntent,
 	Notice,
 	ObservationMeta,
 	OperatorCommand,
+	Rejection,
 	SessionEvent,
 	Transition,
 	UserMessage,
@@ -310,12 +312,19 @@ function basisFor(d: Draft, observation: ObservationMeta, path: DecisionBasis["p
 	return { observation: observation.id, safetyRevision: d.s.safetyRevision, instructionRevision: control.instruction?.revision ?? null, fence: control.fence, path };
 }
 
+const refused = (d: Draft, path: DecisionBasis["path"], intent: MotorIntent, reason: Rejection): void => {
+	d.effects.push({ kind: "refused", path, intent, reason });
+};
+
 function onDirect(d: Draft, e: Extract<SessionEvent, { kind: "direct" }>): void {
 	recordFrame(d, e.observation);
 	const verdict = admit(e.proposal, basisFor(d, e.observation, "direct"), d.s, d.at, null);
 	verdict.match({
 		ok: (action) => startAction(d, action),
-		err: (refusal) => notify(d, false, `Your action was not applied: ${describeIntent(e.proposal.intent)}. It was refused because ${describeRefusal(refusal.reason)}.`, false),
+		err: (refusal) => {
+			refused(d, "direct", e.proposal.intent, refusal.reason);
+			notify(d, false, `Your action was not applied: ${describeIntent(e.proposal.intent)}. It was refused because ${describeRefusal(refusal.reason)}.`, false);
+		},
 	});
 }
 
@@ -351,6 +360,7 @@ function onDecisionReturned(d: Draft, e: Extract<SessionEvent, { kind: "decision
 	verdict.match({
 		ok: (action) => startAction(d, action),
 		err: (refusal) => {
+			refused(d, e.basis.path, e.proposal.intent, refusal.reason);
 			addRecent(d, `${e.basis.path} controller: ${describeIntent(e.proposal.intent)} not accepted (${refusal.reason}).`);
 		},
 	});

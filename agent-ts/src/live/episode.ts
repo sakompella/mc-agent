@@ -215,6 +215,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 			claimed = true;
 			wake();
 		},
+		onRefusal: ({ path, intent, reason }) => recorder.event("refused", { path, intent, reason }),
 		onError: (error) => {
 			recorder.event("error", { error });
 			console.error(`error: ${error}`);

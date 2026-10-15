@@ -409,6 +409,13 @@ describe("admission", () => {
 		);
 	});
 
+	test("a reply that is not admitted is reported with its reason", () => {
+		const rig = new Rig().boot();
+		const started = rig.start();
+		rig.returned(started, move());
+		expect(rig.effects).toContainEqual({ kind: "refused", path: "movement", intent: move().intent, reason: "wrong-owner" });
+	});
+
 	test("a picture the session no longer holds is the one refusal about the picture", () => {
 		const rig = new Rig().boot().instruct();
 		const started = rig.start();

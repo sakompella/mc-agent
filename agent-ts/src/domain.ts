@@ -297,6 +297,7 @@ export type Effect =
 	| { kind: "start-action"; action: AcceptedAction }
 	| { kind: "revoke"; fence: ControlFence; reason: CancelReason }
 	| { kind: "notify"; notice: Notice }
+	| { kind: "refused"; path: DecisionPath; intent: MotorIntent; reason: Rejection }
 	| { kind: "say"; text: BoundedText }
 	| { kind: "claim"; text: BoundedText }
 	| { kind: "abort-decisions"; why: "stale" | "stop" };
