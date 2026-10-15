@@ -1,0 +1,75 @@
+package dev.lamo
+
+import dev.hegel.Generators.fromRegex
+import dev.hegel.Generators.lists
+import dev.hegel.Generators.oneOf
+import dev.hegel.Generators.sampledFrom
+import dev.hegel.Generators.text
+import dev.hegel.HegelTest
+import dev.hegel.TestCase
+import java.nio.file.Path
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+
+class RunIdAndCommandPropertiesTest {
+    private val validId = fromRegex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
+    private val nearlyValidId = fromRegex("[A-Za-z0-9._/ -]{0,85}")
+    private val anyId = oneOf(text().maxSize(90), validId, nearlyValidId)
+    private val word = oneOf(sampledFrom("run", "start", "stop", "status"), text().maxSize(6))
+
+    private fun isAcceptable(s: String): Boolean {
+        fun ascii(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9'
+        return s.length in 1..80 && ascii(s.first()) && s.all { ascii(it) || it == '.' || it == '_' || it == '-' }
+    }
+
+    @HegelTest
+    fun aRunIdIsAcceptedExactlyWhenItIsAShortAsciiFileName(tc: TestCase) {
+        val s = tc.draw(anyId)
+        val accepted = runCatching { RunId(s) }.isSuccess
+        assertEquals(isAcceptable(s), accepted, s)
+    }
+
+    @HegelTest
+    fun anAcceptedRunIdNamesAFileDirectlyInTheRunsFolder(tc: TestCase) {
+        val id = runCatching { RunId(tc.draw(anyId)) }.getOrNull()
+        tc.assume(id != null)
+        val runs = Path.of("runs")
+        val file = runs.resolve("${id!!.value}.jsonl")
+        assertEquals(runs, file.parent)
+        assertEquals("${id.value}.jsonl", file.fileName.toString())
+    }
+
+    @HegelTest
+    fun everyArgumentListParsesToSomething(tc: TestCase) {
+        val args = tc.draw(lists(word).maxSize(5)).toTypedArray()
+        LamoCommand.parse(args)
+    }
+
+    @HegelTest
+    fun aStartWithAValidIdKeepsTheId(tc: TestCase) {
+        val id = tc.draw(validId)
+        assertEquals(LamoCommand.Parsed.Start(RunId(id)), LamoCommand.parse(arrayOf("run", "start", id)))
+    }
+
+    @HegelTest
+    fun anExtraArgumentInvalidatesEachCommand(tc: TestCase) {
+        val command = tc.draw(sampledFrom(listOf("run", "start", tc.draw(validId)), listOf("run", "stop"), listOf("run", "status")))
+        val parsed = LamoCommand.parse((command + tc.draw(word)).toTypedArray())
+        assertInstanceOf(LamoCommand.Parsed.Invalid::class.java, parsed)
+    }
+
+    @HegelTest
+    fun nothingThatDoesNotStartWithRunIsACommand(tc: TestCase) {
+        val args = tc.draw(lists(word).maxSize(5))
+        tc.assume(args.firstOrNull() != "run")
+        assertEquals(LamoCommand.Parsed.Invalid(LamoCommand.USAGE), LamoCommand.parse(args.toTypedArray()))
+    }
+
+    @HegelTest
+    fun aStartIsParsedExactlyWhenTheIdIsAcceptable(tc: TestCase) {
+        val id = tc.draw(anyId)
+        val parsed = LamoCommand.parse(arrayOf("run", "start", id))
+        assertEquals(isAcceptable(id), parsed is LamoCommand.Parsed.Start)
+        if (parsed is LamoCommand.Parsed.Start) assertEquals(id, parsed.id.value)
+    }
+}
