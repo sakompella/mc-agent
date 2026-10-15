@@ -18,8 +18,6 @@ export type ControllersConfig = {
 	movementMinIntervalMs: number;
 	guiMinIntervalMs: number;
 	callLimitMs: number;
-	movementMaxFrameAgeMs: number;
-	guiMaxFrameAgeMs: number;
 	backoffBaseMs: number;
 	backoffMaxMs: number;
 };
@@ -29,8 +27,6 @@ export const DEFAULT_CONTROLLERS: ControllersConfig = {
 	movementMinIntervalMs: 500,
 	guiMinIntervalMs: 400,
 	callLimitMs: 8000,
-	movementMaxFrameAgeMs: 400,
-	guiMaxFrameAgeMs: 2000,
 	backoffBaseMs: 1000,
 	backoffMaxMs: 30_000,
 };
@@ -141,7 +137,7 @@ export class Controllers {
 		if (held !== null && held.kind !== "terminal" && held.action.path !== "movement") return;
 
 		if (now - this.lastMovement < this.config.movementMinIntervalMs || this.backedOff(now)) return;
-		const frame = hub.latest(this.config.movementMaxFrameAgeMs);
+		const frame = hub.latest();
 
 		if (frame === null || frame.observation.id === this.lastMovementFrame) return;
 		hub.track(control.instruction.anchor);
@@ -230,7 +226,7 @@ export class Controllers {
 		if (held !== null && held.kind !== "terminal") return;
 
 		if (now - this.lastGui < this.config.guiMinIntervalMs || this.backedOff(now)) return;
-		const frame = hub.latest(this.config.guiMaxFrameAgeMs);
+		const frame = hub.latest();
 
 		if (frame === null) return;
 		const decision = decisionId(s.counters.decision + 1);

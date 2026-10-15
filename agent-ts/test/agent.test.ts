@@ -88,6 +88,20 @@ describe("async tools", () => {
 });
 
 describe("late replies", () => {
+	test("a movement decision still starts when the newest picture is old", async () => {
+		const h = await make();
+		h.sim.faults.stallMode = "503";
+		h.sim.faults.stallFramesUntil = Number.POSITIVE_INFINITY;
+		await h.run(10_000);
+		const journal = await h.runtime.controller.journal();
+		const started = journal.find((e) => e.kind === "decision-started" && e.basis.path === "movement");
+
+		if (started?.kind !== "decision-started") throw new Error("the movement controller should have decided on the old picture");
+		expect(started.at - started.observation.receivedAt).toBeGreaterThan(2000);
+		expect(journal.some((e) => e.kind === "decision-returned" && e.basis.path === "movement")).toBe(true);
+		expect(h.refusals).toEqual([]);
+	});
+
 	test("a movement reply that arrives 2 s after its picture is admitted and the move runs its whole chosen duration", async () => {
 		const h = await make({ movementLatencyMs: () => 2000 });
 		await h.run(20_000);

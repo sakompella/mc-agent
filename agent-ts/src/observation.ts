@@ -40,7 +40,7 @@ export type HubEvent = { kind: "frame"; frame: HubFrame } | { kind: "stalled" } 
 export type HubListener = (event: HubEvent) => void;
 
 export interface ObservationHub {
-	latest(maxAgeMs: number): HubFrame | null;
+	latest(): HubFrame | null;
 	after(observation: ObservationId, signal: AbortSignal): Promise<HubFrame>;
 }
 
@@ -100,13 +100,9 @@ export class FrameHub implements ObservationHub {
 		return this.refs.get(id) ?? null;
 	}
 
-	latest(maxAgeMs: number): HubFrame | null {
-		const frame = this.slot;
-
-		if (frame === null) return null;
-		const age = this.clock.now() - frame.observation.receivedAt + frame.observation.captureAgeUpperMs;
-
-		return age <= maxAgeMs ? frame : null;
+	/** The newest frame, whatever its age. */
+	latest(): HubFrame | null {
+		return this.slot;
 	}
 
 	after(observation: ObservationId, signal: AbortSignal): Promise<HubFrame> {

@@ -246,7 +246,7 @@ export class AgentRuntime implements ToolHost {
 			return;
 		}
 
-		const frame = notice.frame ? this.hub.latest(10_000) : null;
+		const frame = notice.frame ? this.hub.latest() : null;
 		const content: UserInput = [{ type: "text", text: notice.text }];
 
 		if (frame !== null) {
@@ -394,7 +394,7 @@ export class AgentRuntime implements ToolHost {
 		const ttl = parseDuration("seconds", Math.round(seconds * 1000), { min: 3000, max: 120_000 });
 
 		if (ttl.isErr()) return Result.err(new ToolRefusal({ message: `seconds ${ttl.error.message}.` }));
-		const frame = this.hub.latest(10_000);
+		const frame = this.hub.latest();
 		const anchor = region === null || frame === null ? null : { id: visualAnchorId(`anchor-${frame.observation.frameSeq}`), observation: frame.observation.id, region };
 		const transition = await this.dispatch({ kind: "instruction", instruction: { text: parsed.value, anchor, ttlMs: ttl.value, progressWindowMs: duration(8000) }, observation: frame?.observation.id ?? null });
 		const { control, screen } = transition.state;
@@ -410,9 +410,9 @@ export class AgentRuntime implements ToolHost {
 	}
 
 	async direct(intent: MotorIntent, why: string): Promise<Result<string, ToolRefusal>> {
-		const frame = this.hub.latest(10_000);
+		const frame = this.hub.latest();
 
-		if (frame === null) return Result.err(new ToolRefusal({ message: "There is no recent picture yet, so nothing was applied. Try again in a moment." }));
+		if (frame === null) return Result.err(new ToolRefusal({ message: "There is no picture yet, so nothing was applied. Try again in a moment." }));
 		const { signals: _signals, screen: _screen, ...observation } = frame.observation;
 		const transition = await this.controller.dispatch({ kind: "direct", observation, proposal: { intent, stopWhen: [], reason: text(why, TEXT.reason) } });
 		const started = transition.effects.find((e) => e.kind === "start-action");
