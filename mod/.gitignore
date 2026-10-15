@@ -3,3 +3,4 @@
 /build/
 /run/
 /.jqwik-database
+.hegel/
