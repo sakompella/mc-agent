@@ -20,9 +20,10 @@ internal class MinecraftFeedWorld(val level: ClientLevel, private val mc: Minecr
         val player = mc.player ?: return emptyList()
         val centerX = Math.floor(player.x).toInt() shr 4
         val centerZ = Math.floor(player.z).toInt() shr 4
+        val radius = mc.options.renderDistance().get() + CACHE_MARGIN_CHUNKS
         val columns = ArrayList<ColumnPos>()
-        for (cx in centerX - MAX_VIEW_CHUNKS..centerX + MAX_VIEW_CHUNKS) {
-            for (cz in centerZ - MAX_VIEW_CHUNKS..centerZ + MAX_VIEW_CHUNKS) {
+        for (cx in centerX - radius..centerX + radius) {
+            for (cz in centerZ - radius..centerZ + radius) {
                 if (level.chunkSource.getChunk(cx, cz, ChunkStatus.FULL, false) != null) columns.add(ColumnPos(cx, cz))
             }
         }
@@ -68,8 +69,8 @@ internal class MinecraftFeedWorld(val level: ClientLevel, private val mc: Minecr
     override fun pose(): FeedMessage.Pose? = mc.player?.let { FeedMessage.Pose(it.x, it.y, it.z, it.yRot, it.xRot) }
 
     private companion object {
-        /** Vanilla's largest view distance: no loaded column is farther than this from the player. */
-        const val MAX_VIEW_CHUNKS = 32
+        /** The client keeps chunks out to the render distance plus this many (`ClientChunkCache.calculateStorageRange`). */
+        const val CACHE_MARGIN_CHUNKS = 3
     }
 }
 
