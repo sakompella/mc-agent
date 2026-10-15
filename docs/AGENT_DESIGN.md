@@ -45,8 +45,8 @@ Our evidence carries one warning. The old async version made Sonnet think 3-5 ti
 ### How a move happens
 
 1. The movement controller (in the world) or the GUI controller (in a menu) proposes one bounded input. Sonnet's own proposals go through `act`, which replies "running" at once, so it can keep thinking or answer events.
-2. The reply is checked before it can act. Is it still relevant? Did anything unsafe happen since its frame? Is the frame too old? Do the pixel checks still agree? A stale reply is rejected, not followed.
-3. The input controller sends the move as 250 ms leases, renewed until the move's own deadline. A pixel check can end it early.
+2. The reply is checked before it can act. Is the agent in a mode to act, and does the reply still hold the input? Did a stop, a death, a lost connection or a new screen come since its frame? Was any input applied since then, and does the screen still fit? How old the frame is does not count: a slow reply still runs the duration it chose (ADR-0022). A reply that no longer fits is rejected and logged with its reason, not followed.
+3. The input controller sends the move as 250 ms leases, renewed until the move's own deadline. A new screen or a death ends it early.
 4. The bridge reports when the input was applied, not only accepted. That report, the outcome and the newest frame return to the conversation as an event.
 
 A newer move, from either source, replaces the running one. Only one move is ever in force.
