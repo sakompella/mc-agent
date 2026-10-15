@@ -1,5 +1,6 @@
-"""Instance setup must keep the approved six-chunk distances."""
+"""Instance setup must keep the approved six-chunk distances and the FOV the evaluator's camera assumes."""
 import importlib.util
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +10,18 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("client_setup", ROOT / "client/setup_instances.py")
 setup = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(setup)
+scene_spec = importlib.util.spec_from_file_location("liveeval_scene", ROOT / "liveeval/scene.py")
+scene = importlib.util.module_from_spec(scene_spec)
+sys.modules[scene_spec.name] = scene  # dataclasses look their module up here
+scene_spec.loader.exec_module(scene)
+
+
+def read_options(path: Path) -> dict[str, str]:
+    return dict(line.split(":", 1) for line in path.read_text().splitlines())
+
+
+def fov_degrees(options: dict[str, str]) -> float:
+    return 70 + 40 * float(options["fov"])  # options.txt stores (fov - 70) / 40
 
 
 class ClientSetupTest(unittest.TestCase):
@@ -20,9 +33,15 @@ class ClientSetupTest(unittest.TestCase):
             with patch.object(setup, "CLIENT", client), patch.object(setup, "BRIDGE_JAR", bridge), patch.object(setup, "MRPACK", client / "absent.mrpack"), patch.object(setup, "fetch", return_value=bridge):
                 for name, (port, keys) in setup.INSTANCES.items():
                     setup.build(name, port, keys)
-                    options = dict(line.split(":", 1) for line in (client / name / "options.txt").read_text().splitlines())
+                    options = read_options(client / name / "options.txt")
                     self.assertEqual(options["renderDistance"], "6")
                     self.assertEqual(options["simulationDistance"], "6")
+                    self.assertEqual(fov_degrees(options), scene.VERTICAL_FOV)
+
+    def test_tracked_instance_options_use_the_evaluator_fov(self):
+        for name in ("sodium-full", "vulkan-min"):  # sodium-min's options.txt is not tracked
+            path = ROOT / "client" / name / "options.txt"
+            self.assertEqual(fov_degrees(read_options(path)), scene.VERTICAL_FOV, path)
 
 
 if __name__ == "__main__":
