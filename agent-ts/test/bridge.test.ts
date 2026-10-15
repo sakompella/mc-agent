@@ -173,7 +173,7 @@ describe("the input controller", () => {
 		await b.clock.advance(300);
 		const frame = (await b.clock.until(b.sim.newestFrame())).unwrap("f")!;
 		const observation: Observation = { id: observationId("o9"), signals: [{ kind: "damage", from: 20, to: 12 }], screen: initialScreen(), bridgeBoot: frame.ref.boot, frameSeq: frame.ref.seq, capturedAtUtc: frame.capturedAtUtc, receivedAt: instant(b.clock.now()), captureAgeUpperMs: 10, image: { sha256: "x", bytes: 1 } };
-		b.input.onHub({ kind: "frame", frame: { observation, features: { scene: 1, signature: 1, tracking: false }, heightGrid: null } });
+		b.input.onHub({ kind: "frame", frame: { observation, features: { scene: 1, signature: 1, tracking: false }, heightGrid: null, crosshair: null, entities: null } });
 		const stoppedAt = b.clock.now();
 		await b.clock.advance(400);
 		expect(b.terminal(action.id)[0]).toMatchObject({ kind: "condition-met", condition: { kind: "hud-alert" } });

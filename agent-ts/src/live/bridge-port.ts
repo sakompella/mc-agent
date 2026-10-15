@@ -19,7 +19,9 @@ import {
 	type SubmitCommand,
 	type SubmitRefusal,
 } from "../port.ts";
-import { type HeightGrid, parseHeightGrid } from "../height-grid.ts";
+import { parseCrosshair } from "../crosshair.ts";
+import { parseEntities } from "../entities.ts";
+import { parseHeightGrid } from "../height-grid.ts";
 import type { ScreenState } from "../screen.ts";
 import { parseModScreen } from "./mod-screen.ts";
 
@@ -35,7 +37,18 @@ export type BridgePortOptions = {
 	timeoutMs?: number;
 	/** Ask the mod for its height grid with every frame (`--height-grid`). Off by default: then `/height-grid` is never requested. */
 	heightGrid?: boolean;
+	/** The same for the crosshair target (`--crosshair`, `/crosshair`). */
+	crosshair?: boolean;
+	/** The same for the entities in view (`--entities`, `/entities`). */
+	entities?: boolean;
 };
+
+/** The mod's reads that come with a frame, each at its own endpoint, each switched on by its own run option. */
+const READ_NAMES = ["heightGrid", "crosshair", "entities"] as const;
+
+type ReadName = (typeof READ_NAMES)[number];
+
+const READ_PATH: Record<ReadName, string> = { heightGrid: "/height-grid", crosshair: "/crosshair", entities: "/entities" };
 
 /** The longest `hold_ms` the mod accepts. */
 const MAX_HOLD_MS = 5000;
@@ -70,7 +83,8 @@ type Sent = { kind: "applied" } | { kind: "refused"; reason: SubmitRefusal } | {
  * broken connection as unknown. Generations and sequences are checked here, since this process is the only one that sends input. A revoke
  * sends `release_all`. The bridge clock is this process's clock, so deadlines become `hold_ms` and no key outlives its lease. A frame comes
  * with the mod's screen state when the mod serves `GET /screen`; a 404 there means it does not, and frames then carry no screen. On a run
- * with the height grid on, a frame also carries the mod's `GET /height-grid` of that same frame, or null whenever the mod has none for it.
+ * with the height grid, the crosshair target or the entities in view on, a frame also carries the mod's `GET /height-grid`, `/crosshair` or
+ * `/entities` of that same frame, or null for each whenever the mod has none for it.
  */
 export class BridgePort implements GamePortV2 {
 	readonly boot: BootId = bootId(`lamo-bridge-${Math.random().toString(16).slice(2, 8)}`);
@@ -85,7 +99,7 @@ export class BridgePort implements GamePortV2 {
 	private held: { keys: readonly BridgeKey[]; until: number } | null = null;
 	private releasedAt: number | null = null;
 	private screenEndpoint: "unknown" | "present" | "absent" = "unknown";
-	private heightGridEndpoint: "off" | "on" | "absent";
+	private readonly endpoints: Record<ReadName, "off" | "on" | "absent">;
 	private readonly send: typeof globalThis.fetch;
 	private readonly timeoutMs: number;
 	private readonly auth: Record<string, string>;
@@ -94,7 +108,8 @@ export class BridgePort implements GamePortV2 {
 		this.send = options.fetch ?? globalThis.fetch;
 		this.timeoutMs = options.timeoutMs ?? 1000;
 		this.auth = { Authorization: `Bearer ${options.token}` };
-		this.heightGridEndpoint = options.heightGrid === true ? "on" : "off";
+		const switched = (on: boolean | undefined) => (on === true ? "on" : "off");
+		this.endpoints = { heightGrid: switched(options.heightGrid), crosshair: switched(options.crosshair), entities: switched(options.entities) };
 	}
 
 	private now = (): number => this.options.clock.now();
@@ -131,17 +146,23 @@ export class BridgePort implements GamePortV2 {
 		else if (answer.value.ok) this.screenEndpoint = "present";
 	}
 
-	/** Start the two-second grid lease before the run's first picture. Retry up to 20 captured frames, 50 ms apart. */
-	async warmHeightGrid(): Promise<void> {
-		if (this.heightGridEndpoint !== "on") return;
-		await this.heightGrid(0);
+	/**
+	 * Start the two-second lease of each read that is switched on before the run's first picture. Retry up to 20 captured frames, 50 ms
+	 * apart, until each of them has come.
+	 */
+	async warmReads(): Promise<void> {
+		await Promise.all([this.read("heightGrid", 0, parseHeightGrid), this.read("crosshair", 0, parseCrosshair), this.read("entities", 0, parseEntities)]);
 
-		for (let attempt = 0; attempt < 20 && this.heightGridEndpoint === "on"; attempt++) {
+		for (let attempt = 0; attempt < 20; attempt++) {
+			const awaited = READ_NAMES.filter((name) => this.endpoints[name] === "on");
+
+			if (awaited.length === 0) return;
 			const frame = await this.newestFrame();
 
 			if (frame.isErr()) return;
+			const arrived = frame.value;
 
-			if (frame.value !== null && frame.value.heightGrid !== null) return;
+			if (arrived !== null && awaited.every((name) => arrived[name] !== null)) return;
 			await this.options.clock.sleep(50);
 		}
 	}
@@ -171,26 +192,26 @@ export class BridgePort implements GamePortV2 {
 		if (!Number.isInteger(seq) || !Number.isFinite(age)) return Result.err(new PortError({ message: "GET /frame came without X-Frame-Id or X-Age-Ms" }));
 		const png = new Uint8Array(await response.arrayBuffer());
 		const capturedAtUtc = new Date(Number.isFinite(captured) ? captured : Date.now() - age).toISOString();
-		const heightGrid = await this.heightGrid(seq);
+		const [heightGrid, crosshair, entities] = await Promise.all([this.read("heightGrid", seq, parseHeightGrid), this.read("crosshair", seq, parseCrosshair), this.read("entities", seq, parseEntities)]);
 
-		return Result.ok({ ref: { boot: this.boot, seq }, png, ageMsAtFetch: age, capturedAtUtc, screen, heightGrid });
+		return Result.ok({ ref: { boot: this.boot, seq }, png, ageMsAtFetch: age, capturedAtUtc, screen, heightGrid, crosshair, entities });
 	}
 
 	/**
-	 * The mod's height grid of the frame `seq`, or null: switched off, a mod without the endpoint (a 404, after which it is not asked
-	 * again), none for that frame (503), an answer for another frame, or unreadable. A grid is never paired with a frame it was not
-	 * computed for.
+	 * What the mod answers for the frame `seq` at one of its read endpoints, or null: switched off, a mod without the endpoint (a 404,
+	 * after which it is not asked again), none for that frame (503), an answer for another frame, or unreadable. A read is never paired
+	 * with a frame it was not computed for.
 	 */
-	private async heightGrid(seq: number): Promise<HeightGrid | null> {
-		if (this.heightGridEndpoint !== "on") return null;
-		const answer = await this.get(`/height-grid?frame=${seq}`);
+	private async read<T>(name: ReadName, seq: number, parse: (raw: JsonValue) => Result<T, unknown>): Promise<T | null> {
+		if (this.endpoints[name] !== "on") return null;
+		const answer = await this.get(`${READ_PATH[name]}?frame=${seq}`);
 
 		if (answer.isErr()) return null;
 
 		if (!answer.value.ok) {
 			await answer.value.arrayBuffer();
 
-			if (answer.value.status === 404) this.heightGridEndpoint = "absent";
+			if (answer.value.status === 404) this.endpoints[name] = "absent";
 
 			return null;
 		}
@@ -201,10 +222,10 @@ export class BridgePort implements GamePortV2 {
 			return null;
 		}
 
-		// SAFETY: a response body that parses is JSON data; parseHeightGrid checks its shape.
+		// SAFETY: a response body that parses is JSON data; `parse` checks its shape.
 		const body = await Result.tryPromise(() => answer.value.json() as Promise<JsonValue>);
 
-		return body.isOk() ? parseHeightGrid(body.value).unwrapOr(null) : null;
+		return body.isOk() ? parse(body.value).unwrapOr(null) : null;
 	}
 
 	/** The mod's screen state, or null when it serves none, or this one could not be read. */

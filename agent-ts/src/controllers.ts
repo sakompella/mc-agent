@@ -5,6 +5,8 @@ import type { AgentSession, DecisionBasis, DecisionFailure, DecisionPath } from 
 import type { DecisionId, Instant, ObservationId } from "./ids.ts";
 import { decisionId, instant, text } from "./ids.ts";
 import type { ErrorSink } from "./errors.ts";
+import { renderCrosshair } from "./crosshair.ts";
+import { renderEntities } from "./entities.ts";
 import { renderHeightGrid } from "./height-grid.ts";
 import type { FrameHub, HubFrame } from "./observation.ts";
 import { type ControlPacket, type ControlPolicy, DecisionError, type GuiPacket, type GuiPolicy } from "./policy/policy.ts";
@@ -166,7 +168,7 @@ export class Controllers {
 		this.track(this.runMovement(decision, packet, frame.observation.id, abort));
 	}
 
-	private controlPacket(state: AgentSession, { observation, heightGrid }: HubFrame, at: Instant): ControlPacket {
+	private controlPacket(state: AgentSession, { observation, heightGrid, crosshair, entities }: HubFrame, at: Instant): ControlPacket {
 		const action = state.control.action;
 		const running = action !== null && action.kind !== "terminal" ? action.action : null;
 
@@ -178,6 +180,8 @@ export class Controllers {
 			outcomes: state.recent.slice(-2),
 			screen: state.screen.kind,
 			heightGrid: heightGrid === null ? null : renderHeightGrid(heightGrid),
+			crosshair: crosshair === null ? null : renderCrosshair(crosshair),
+			entities: entities === null ? null : renderEntities(entities),
 		};
 	}
 

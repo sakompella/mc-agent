@@ -12,7 +12,7 @@ export type CallUsage = { inputTokens: number; outputTokens: number; costUsd: nu
 /** A model call that failed. `why` is what the session records. */
 export class DecisionError extends TaggedError("DecisionError")<{ why: DecisionFailure; message: string }> {}
 
-/** What the movement controller sees: one frame, the instruction, what is held, the last two outcomes, the screen and, when on, the height grid as text. No archive. */
+/** What the movement controller sees: one frame, the instruction, what is held, the last two outcomes, the screen and, when on, the height grid, crosshair target and entities in view as text. No archive. */
 export type ControlPacket = {
 	image: ImageRef;
 	ageMs: number;
@@ -23,6 +23,10 @@ export type ControlPacket = {
 	screen: string;
 	/** The frame's height grid as text, on runs that switch it on; null otherwise or when the mod had none. */
 	heightGrid: string | null;
+	/** The frame's crosshair target as text, on runs that switch it on; null otherwise or when the mod had none. */
+	crosshair: string | null;
+	/** The frame's entities in view as text, on runs that switch it on; null otherwise or when the mod had none. */
+	entities: string | null;
 };
 
 export type PolicyResult =

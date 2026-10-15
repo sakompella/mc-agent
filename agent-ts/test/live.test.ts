@@ -260,7 +260,7 @@ describe("BridgePort over the current bridge", () => {
 		bridge.heightGrid = MOD_GRID;
 		bridge.coldHeightGrid = true;
 		const port = portOf(bridge, 150, true);
-		await port.warmHeightGrid();
+		await port.warmReads();
 		expect(bridge.paths[0]).toBe("/height-grid");
 		expect((await port.newestFrame()).unwrap("first picture")?.heightGrid).toEqual(MOD_GRID);
 		bridge.stop();
@@ -268,10 +268,10 @@ describe("BridgePort over the current bridge", () => {
 
 	test("warming is a no-op when off and stops at an absent endpoint", async () => {
 		const bridge = new FakeBridge();
-		await portOf(bridge).warmHeightGrid();
+		await portOf(bridge).warmReads();
 		expect(bridge.paths).toEqual([]);
 		const port = portOf(bridge, 150, true);
-		await port.warmHeightGrid();
+		await port.warmReads();
 		expect(bridge.paths).toEqual(["/height-grid"]);
 		bridge.heightGrid = MOD_GRID;
 		expect((await port.newestFrame()).unwrap("old mod")?.heightGrid).toBeNull();

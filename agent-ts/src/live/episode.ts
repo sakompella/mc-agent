@@ -40,6 +40,10 @@ export type EpisodeOptions = {
 	movement: MovementBackend;
 	/** Ask the mod for its height grid and put it beside the pictures in both models' requests. Off by default; the manifest records it. */
 	heightGrid: boolean;
+	/** The same for the crosshair target (`--crosshair`): the block, fluid or entity under it, by name, with its distance up to 12 blocks. */
+	crosshair: boolean;
+	/** The same for the entities in view (`--entities`): kind, where on the screen and distance up to 12 blocks. */
+	entities: boolean;
 	bridgeUrl: string;
 	tokenFile: string;
 	argv: readonly string[];
@@ -106,6 +110,8 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		model: { id: SONNET_MEDIUM.id, request_fields: { ...thinkingFields(SONNET_MEDIUM.thinking) } },
 		controllers: { movement: movementName, gui: `${SONNET_LOW.id} ${SONNET_LOW.thinking.kind === "adaptive" ? SONNET_LOW.thinking.effort : "off"}` },
 		height_grid: options.heightGrid,
+		crosshair: options.crosshair,
+		entities: options.entities,
 		context,
 	});
 
@@ -139,7 +145,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 			const usage = result.isOk() ? result.value.usage : null;
 			costs.set("movement", packet.image.sha256, { latencyMs, usage: stepUsage(usage) });
 			saveFrame(packet.image);
-			recorder.call({ service: `movement-${movementName}`, frame: packet.image.sha256, instruction: packet.instruction, screen: packet.screen, height_grid: packet.heightGrid, frame_age_ms: packet.ageMs, latency_ms: latencyMs, result: result.isOk() ? result.value : null, error: result.isErr() ? { why: result.error.why, message: result.error.message } : null });
+			recorder.call({ service: `movement-${movementName}`, frame: packet.image.sha256, instruction: packet.instruction, screen: packet.screen, height_grid: packet.heightGrid, crosshair: packet.crosshair, entities: packet.entities, frame_age_ms: packet.ageMs, latency_ms: latencyMs, result: result.isOk() ? result.value : null, error: result.isErr() ? { why: result.error.why, message: result.error.message } : null });
 
 			return result;
 		},
@@ -178,9 +184,9 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		recorder.call({ service: "main-sonnet", model: message.model, latency_ms: latencyMs, stop_reason: message.stopReason, error: message.errorMessage ?? null, usage: message.usage, thinking_level: message.providerThinkingLevel ?? null, tool_calls: tools, text: said, thinking });
 	};
 
-	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid });
+	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid, crosshair: options.crosshair, entities: options.entities });
 
-	await port.warmHeightGrid();
+	await port.warmReads();
 
 	const runtime = await AgentRuntime.open({
 		port,
@@ -240,7 +246,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		throw new Error(`the bridge did not start: ${started.error.message}`);
 	}
 
-	console.error(`run: ${dir}\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\nowner inbox: ${inbox.file} (append one line per message)`);
+	console.error(`run: ${dir}\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\nowner inbox: ${inbox.file} (append one line per message)`);
 	let messages = 0;
 
 	const readInbox = setInterval(() => {
