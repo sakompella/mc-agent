@@ -34,7 +34,10 @@ const which = process.argv[2] ?? "all";
 
 const resolved = claudeEndpoint();
 
-if (resolved.isErr()) throw new Error(resolved.error.message);
+if (resolved.isErr()) {
+	console.error(resolved.error.message);
+	process.exit(1);
+}
 
 const endpoint = resolved.value;
 

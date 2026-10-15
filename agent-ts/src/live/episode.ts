@@ -6,7 +6,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { Value } from "typebox/value";
 import { systemClock } from "../clock.ts";
 import { context as background } from "../controller.ts";
-import { CLAUDE_PROVIDER, claudeEndpoint, claudeProvider, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../claude.ts";
+import { CLAUDE_PROVIDER, type ClaudeEndpoint, claudeProvider, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../claude.ts";
 import { FrameStore } from "../frames.ts";
 import { bootId, type Instant, messageId, sessionId, text } from "../ids.ts";
 import { REPO_ROOT } from "../paths.ts";
@@ -44,6 +44,8 @@ export type EpisodeOptions = {
 	/** The step log liveeval reads. Default: `steps.jsonl` in the run directory. */
 	log: string | null;
 	movement: MovementBackend;
+	/** Where every Claude call goes. Resolved at startup, so a missing variable is a plain error before the episode starts. */
+	endpoint: ClaudeEndpoint;
 	/** Ask the mod for its height grid and put it beside the pictures in both models' requests. Off by default; the manifest records it. */
 	heightGrid: boolean;
 	/** The same for the crosshair target (`--crosshair`): the block, fluid or entity under it, by name, with its distance up to 12 blocks. */
@@ -97,10 +99,7 @@ class CallCosts {
  * call, the session events, the frames the decisions used and the agent's own sqlite store.
  */
 export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcome> {
-	const resolved = claudeEndpoint();
-
-	if (resolved.isErr()) throw new Error(resolved.error.message);
-	const endpoint = resolved.value;
+	const { endpoint } = options;
 	const context = runContext();
 	const label = Value.Check(LabelledContext, context) ? context.label : options.objective === null ? "session" : "async";
 	const dir = runDirectory(REPO_ROOT, label);

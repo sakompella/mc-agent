@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { claudeEndpoint } from "./claude.ts";
 import { REPO_ROOT } from "./paths.ts";
 import { MOVEMENT_BACKENDS, type MovementBackend, objectiveOpening, runEpisode } from "./live/episode.ts";
 import { Harness } from "./sim/harness.ts";
@@ -78,7 +79,10 @@ async function live(): Promise<void> {
 	if (!Number.isFinite(seconds) || seconds <= 0) fail("--seconds must be a positive number");
 
 	if (movement === undefined) fail(`--movement must be one of ${MOVEMENT_BACKENDS.join(", ")}`);
-	const outcome = await runEpisode({ objective, opening, seconds, inbox: values.inbox ?? null, log: values.log ?? null, movement: movement ?? "decider", heightGrid: values["height-grid"], crosshair: values.crosshair, entities: values.entities, bridgeUrl: values["bridge-url"], tokenFile: values["bridge-token-file"], argv: process.argv.slice(2) });
+	const endpoint = claudeEndpoint();
+
+	if (endpoint.isErr()) return fail(endpoint.error.message);
+	const outcome = await runEpisode({ objective, opening, seconds, inbox: values.inbox ?? null, log: values.log ?? null, movement: movement ?? "decider", endpoint: endpoint.value, heightGrid: values["height-grid"], crosshair: values.crosshair, entities: values.entities, bridgeUrl: values["bridge-url"], tokenFile: values["bridge-token-file"], argv: process.argv.slice(2) });
 	await new Promise<void>((resolve) => process.stdout.write(`outcome: ${outcome}\n`, () => resolve()));
 	process.exit(0);
 }
