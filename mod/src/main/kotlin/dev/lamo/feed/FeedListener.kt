@@ -22,7 +22,8 @@ internal interface FeedEndpoints {
  * for the whole JVM, and that server then ends any response after 10 s, which would cut the long-lived `/observe` stream.
  * Same checks as the bridge: no `Origin` header (403), and the bearer token (401), before any route is looked at.
  */
-internal class FeedListener(port: Int, private val token: String, private val endpoints: FeedEndpoints) : AutoCloseable {
+internal class FeedListener(port: Int, token: String, private val endpoints: FeedEndpoints) : AutoCloseable {
+    private val expectedAuth = "Bearer $token".toByteArray()
     private val server = ServerSocket(port, BACKLOG, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
     private val slots = Semaphore(MAX_CONNECTIONS)
 
@@ -67,7 +68,7 @@ internal class FeedListener(port: Int, private val token: String, private val en
         val head = RequestHead.read(socket.getInputStream()) ?: return reply(socket, 400, "Bad request")
         if ("origin" in head.headers) return reply(socket, 403, "Browser origins are not allowed")
         val auth = head.headers["authorization"]
-        if (auth == null || !auth.startsWith("Bearer ")) return reply(socket, 401, "Unauthorized")
+        if (auth == null || !MessageDigest.isEqual(auth.toByteArray(), expectedAuth)) return reply(socket, 401, "Unauthorized")
         when (head.path) {
             "/observe" -> if (head.method == "GET") observe(socket) else reply(socket, 405, "Expected GET")
             "/feed-stats" -> if (head.method == "GET") reply(socket, 200, endpoints.statsJson(), raw = true) else reply(socket, 405, "Expected GET")
