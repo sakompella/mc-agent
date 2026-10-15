@@ -45,17 +45,17 @@ internal class LamoCommand(
                 is Parsed.Start -> start(parsed.id)
                 Parsed.Stop -> stop("stop")
                 Parsed.Status -> status()
-                is Parsed.Invalid -> error(parsed.message)
+                is Parsed.Invalid -> failure(parsed.message)
             }
         } catch (e: IllegalStateException) {
-            error(e.message)
+            failure(e.message)
         } catch (e: IOException) {
-            error(e.message)
+            failure(e.message)
         }
 
     /** Also called on plugin shutdown, so a run left open still gets its closing record. */
     fun stop(reason: String): Map<String, Any?> {
-        val id = recorder.activeRun ?: return error("no run is active")
+        val id = recorder.activeRun ?: return failure("no run is active")
         val now = System.currentTimeMillis()
         recorder.emit(Event(currentTick().toLong(), now, null, "run_stop", mapOf("run" to id.value, "reason" to reason)))
         val summary = recorder.stopRun()
@@ -87,11 +87,12 @@ internal class LamoCommand(
         return mapOf("ok" to true, "run" to id.value, "file" to "runs/${id.value}.jsonl", "server_ms" to now, "tick" to currentTick())
     }
 
-    private fun status(): Map<String, Any?> =
-        mapOf(
+    private fun status(): Map<String, Any?> {
+        val activeRun = recorder.activeRun
+        return mapOf(
             "ok" to true,
-            "active" to (recorder.activeRun != null),
-            "run" to recorder.activeRun?.value,
+            "active" to (activeRun != null),
+            "run" to activeRun?.value,
             "events" to recorder.runEvents,
             "queued" to recorder.queued,
             "dropped" to recorder.dropped,
@@ -103,6 +104,7 @@ internal class LamoCommand(
             "server_ms" to System.currentTimeMillis(),
             "tick" to currentTick(),
         )
+    }
 
     companion object {
         const val USAGE = "usage: /lamo run start <id> | run stop | run status"
@@ -121,6 +123,6 @@ internal class LamoCommand(
                 else -> Parsed.Invalid(USAGE)
             }
 
-        private fun error(message: String?): Map<String, Any?> = mapOf("ok" to false, "error" to message)
+        private fun failure(message: String?): Map<String, Any?> = mapOf("ok" to false, "error" to message)
     }
 }

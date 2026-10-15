@@ -6,6 +6,7 @@ private val FIXED_KEYS = setOf("tick", "ms", "player", "type")
 internal data class Event(val tick: Long, val epochMs: Long, val player: String?, val type: String, val fields: Map<String, Any?>) {
     init {
         require(type.isNotBlank()) { "event type is required" }
-        fields.keys.firstOrNull { it in FIXED_KEYS }?.let { throw IllegalArgumentException("field key $it is reserved") }
+        val reserved = fields.keys.firstOrNull { it in FIXED_KEYS }
+        require(reserved == null) { "field key $reserved is reserved" }
     }
 }
