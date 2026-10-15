@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from adapters import D1_MODELS, DECISION_MODELS, D1SystemOne, JevSystemOne, assets_request
-from adapters import haiku_request, haiku_votes, normalize_answers, pplx_request, systemone_request
+from adapters import haiku_request, haiku_votes, luna_distributions, luna_request, normalize_answers, pplx_request, systemone_request
 from score import metrics, baselines
 
 CASE = {
@@ -193,7 +193,7 @@ class AdapterTests(unittest.TestCase):
             "answers": {"side": {"type": "choice", "probabilities": {"left": 0.6, "right": 0.4}}},
             "usage": {"input_tokens": 9, "cost": 1e-7},
         }
-        env = {"OPENROUTER_API_KEY": "k", "DECISIONS_MODEL": "typesafe/jev-1.14"}
+        env = {"OPENROUTER_API_KEY": "k", "DECISIONS_MODEL": "typesafe/jev-1.14", "DECISIONS_REQUEST_SHAPE": "assets"}
         with patch.dict("os.environ", env, clear=True):
             client = JevSystemOne("decisions")
             with patch(
@@ -207,7 +207,35 @@ class AdapterTests(unittest.TestCase):
         self.assertIn("assets", json.loads(req.data))
         self.assertEqual(answers["side"]["choice"], "left")
         self.assertEqual(usage["resolved_model"], "typesafe/jev-1.14-20261014")
+        self.assertEqual(usage["request_shape"], "assets_request")
+        self.assertIs(DECISION_MODELS["typesafe/jev-1.14"][1], pplx_request)
         self.assertEqual(set(DECISION_MODELS["perplexity/pplx-decider-v1.1-27b"][2]), set())
+
+    def test_luna_request_asks_for_a_distribution_per_question(self):
+        body = luna_request(systemone_request(CASE, b"png", model="gpt-6-luna"))
+        self.assertEqual(body["reasoning_effort"], "none")
+        schema = body["response_format"]["json_schema"]["schema"]
+        self.assertEqual(schema["properties"]["side"]["required"], ["left", "right"])
+        system, user = body["messages"]
+        self.assertEqual(system["role"], "system")
+        image, text = user["content"]
+        self.assertEqual(base64.b64decode(image["image_url"]["url"].split(",")[1]), b"png")
+        self.assertEqual(text["text"], haiku_request(systemone_request(CASE, b"png", model="m"))["messages"][0]["content"][1]["text"])
+        self.assertNotIn("secret", json.dumps(body))
+
+    def test_luna_distributions_renormalize_and_reject_empty(self):
+        questions = systemone_request(CASE, None)["questions"]
+
+        def reply(values):
+            return {"choices": [{"message": {"content": json.dumps({"side": values})}}]}
+
+        answers, sums = luna_distributions(reply({"left": 0.6, "right": 0.6}), questions)
+        self.assertAlmostEqual(answers["side"]["probabilities"]["left"], 0.5)
+        self.assertAlmostEqual(sums["side"], 1.2)
+        clipped, _ = luna_distributions(reply({"left": -0.2, "right": 0.5}), questions)
+        self.assertEqual(clipped["side"]["probabilities"], {"left": 0.0, "right": 1.0})
+        with self.assertRaises(ValueError):
+            luna_distributions(reply({"left": 0, "right": 0}), questions)
 
     def test_noul_conversion(self):
         q = [{"id": "visible", "choices": [{"id": "yes"}, {"id": "no"}]}]

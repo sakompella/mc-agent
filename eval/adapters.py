@@ -124,10 +124,12 @@ def assets_request(request):
     return body
 
 
-# OpenRouter Decisions models: result label, request shape, extra headers.
+# OpenRouter Decisions models: result label, request shape, extra headers. OpenRouter documents one image
+# shape for every model, an `image_url` part in a `state` array (openrouter.ai/docs/guides/community/
+# multimodal-decisions.md). DECISIONS_REQUEST_SHAPE=assets sends TypeSafe's native shape instead.
 DECISION_MODELS = {
-    "typesafe/jev-1.14": ("jev_1_14", assets_request, {"TypeSafe-Danger-Zone-Images": "true"}),
-    "typesafe/jev-1.13": ("jev_1_13", assets_request, {"TypeSafe-Danger-Zone-Images": "true"}),
+    "typesafe/jev-1.14": ("jev_1_14", pplx_request, {"TypeSafe-Danger-Zone-Images": "true"}),
+    "typesafe/jev-1.13": ("jev_1_13", pplx_request, {"TypeSafe-Danger-Zone-Images": "true"}),
     "scaledown/classify-1": ("classify_1", pplx_request, {}),
     "cloudflare/clef": ("or_clef", pplx_request, {}),
     "cloudflare/clef-flash": ("or_clef_flash", pplx_request, {}),
@@ -137,6 +139,21 @@ DECISION_MODELS = {
     "inception/mercury-decide": ("mercury_decide", pplx_request, {}),
     "inception/mercury-decide:free": ("mercury_decide_free", pplx_request, {}),
 }
+
+
+def questions_text(request):
+    """The state and question block the Haiku request uses, so both chat-model arms read the same words."""
+    state = json.dumps(request["state"], separators=(",", ":"), ensure_ascii=False)
+    return "\n\n".join(
+        [f"State:\n{state}"]
+        + [
+            "\n".join(
+                [f"Question {qid}: {q['instructions']}"]
+                + [f"- {choice}: {meaning}" for choice, meaning in q["criteria"].items()]
+            )
+            for qid, q in request["questions"].items()
+        ]
+    )
 
 
 HAIKU_SYSTEM = (
@@ -150,14 +167,6 @@ def haiku_request(request):
     questions = request["questions"]
     if any(q["type"] != "choice" for q in questions.values()):
         raise ValueError("the Haiku backend answers choice questions only")
-    state = json.dumps(request["state"], separators=(",", ":"), ensure_ascii=False)
-    blocks = [f"State:\n{state}"] + [
-        "\n".join(
-            [f"Question {qid}: {q['instructions']}"]
-            + [f"- {choice}: {meaning}" for choice, meaning in q["criteria"].items()]
-        )
-        for qid, q in questions.items()
-    ]
     images = [
         {
             "type": "image",
@@ -180,7 +189,7 @@ def haiku_request(request):
         "thinking": {"type": "disabled"},
         "output_config": {"format": {"type": "json_schema", "schema": schema}},
         "messages": [
-            {"role": "user", "content": [*images, {"type": "text", "text": "\n\n".join(blocks)}]}
+            {"role": "user", "content": [*images, {"type": "text", "text": questions_text(request)}]}
         ],
     }
 
@@ -207,6 +216,63 @@ def haiku_votes(replies, questions):
         }
         for qid, q in questions.items()
     }
+
+
+LUNA_SYSTEM = (
+    "You are a decision service for an agent playing Minecraft. You do not write text: you read the state, "
+    "including the screenshot, and answer every question with a probability for each of its options. "
+    "Each probability is your estimate that the option is the correct answer. "
+    "The probabilities of one question sum to 1."
+)
+
+
+def luna_request(request, reasoning_effort="none"):
+    """Plain gpt-6-luna on an OpenAI-compatible chat API, standing in for GPT-6 Luna Decisions.
+    the endpoint returns no logprobs, so the model states a distribution per question under a strict schema."""
+    questions = request["questions"]
+    if any(q["type"] != "choice" for q in questions.values()):
+        raise ValueError("the Luna emulation answers choice questions only")
+    schema = {
+        "type": "object",
+        "properties": {
+            qid: {
+                "type": "object",
+                "properties": {choice: {"type": "number"} for choice in q["criteria"]},
+                "required": list(q["criteria"]),
+                "additionalProperties": False,
+            }
+            for qid, q in questions.items()
+        },
+        "required": list(questions),
+        "additionalProperties": False,
+    }
+    images = [{"type": "image_url", "image_url": {"url": url}} for url in request.get("images", [])]
+    return {
+        "model": request["model"],
+        "reasoning_effort": reasoning_effort,
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "decisions", "strict": True, "schema": schema},
+        },
+        "messages": [
+            {"role": "system", "content": LUNA_SYSTEM},
+            {"role": "user", "content": [*images, {"type": "text", "text": questions_text(request)}]},
+        ],
+    }
+
+
+def luna_distributions(reply, questions):
+    """Stated probabilities, clipped at zero and renormalized. Returns the answers and each raw sum."""
+    values = json.loads(reply["choices"][0]["message"]["content"])
+    answers, raw_sums = {}, {}
+    for qid, q in questions.items():
+        stated = {c: max(0.0, float(values[qid][c])) for c in q["criteria"]}
+        total = sum(stated.values())
+        if not math.isfinite(total) or total <= 0:
+            raise ValueError(f"no usable distribution for {qid}: {values[qid]!r}")
+        raw_sums[qid] = total
+        answers[qid] = {"type": "choice", "probabilities": {c: p / total for c, p in stated.items()}}
+    return answers, raw_sums
 
 
 class JevSystemOne:
@@ -257,8 +323,17 @@ class JevSystemOne:
             key = os.environ["OPENROUTER_API_KEY"]
             self.model = os.environ["DECISIONS_MODEL"]
             self.label, self.shape, headers = DECISION_MODELS[self.model]
+            if os.environ.get("DECISIONS_REQUEST_SHAPE") == "assets":
+                self.shape = assets_request
             self.headers_extra = {"User-Agent": "clef-minecraft-eval/1.0", **headers}
             self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "60"))
+        elif backend == "luna_emulated":
+            # An OpenAI-compatible chat API, paced slowly by default.
+            self.url = os.environ["OPENAI_BASE_URL"].rstrip("/") + "/chat/completions"
+            key = os.environ["OPENAI_API_KEY"]
+            self.model = os.environ.get("LUNA_MODEL", "gpt-6-luna")
+            self.reasoning_effort = os.environ.get("LUNA_REASONING_EFFORT", "none")
+            self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "20"))
         elif backend == "haiku":
             # The Anthropic Messages API.
             self.url = os.environ["ANTHROPIC_BASE_URL"].rstrip("/") + "/v1/messages"
@@ -344,6 +419,20 @@ class JevSystemOne:
             latency = max(seconds for _, seconds in sent)
             answers = haiku_votes(replies, request["questions"])
             return normalize_answers(answers, case["questions"]), latency, usage
+        if self.backend == "luna_emulated":
+            reply, latency = self.post(luna_request(request, self.reasoning_effort))
+            answers, raw_sums = luna_distributions(reply, request["questions"])
+            usage = {
+                "input_tokens": reply["usage"].get("prompt_tokens") or 0,
+                "output_tokens": reply["usage"].get("completion_tokens") or 0,
+                "reasoning_tokens": (reply["usage"].get("completion_tokens_details") or {}).get("reasoning_tokens"),
+                "stated_probability_sums": raw_sums,
+                "reasoning_effort": self.reasoning_effort,
+                "resolved_model": reply.get("model"),
+                "route": urllib.parse.urlsplit(self.url).netloc,
+                "api": "openai-chat-completions",
+            }
+            return normalize_answers(answers, case["questions"]), latency, usage
         # Cloudflare model selection belongs in the URL, not request body.
         if "api.cloudflare.com/" in self.url:
             request.pop("seed", None)
@@ -358,6 +447,8 @@ class JevSystemOne:
         usage = result.get("usage", {})
         if self.backend in ("pplx", "jev", "decisions"):
             usage = {**usage, "resolved_model": result.get("model"), "provider": result.get("provider")}
+        if self.backend == "decisions":
+            usage["request_shape"] = self.shape.__name__
         return normalize_answers(result["answers"], case["questions"]), latency, usage
 
 
