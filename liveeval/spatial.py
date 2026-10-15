@@ -29,12 +29,13 @@ from typing import Any
 
 from liveeval import spatial_labels as L
 from liveeval import spatial_models as M
-from liveeval.scene import Scene
+from liveeval.scene import VERTICAL_FOV, Scene
 from liveeval.stats import quantile, wilson
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNS_DIR = ROOT / "logs" / "runs"
-PROBE_DIR = ROOT / "logs" / "probe" / "spatial-v1"
+PROBE_DIR = ROOT / "logs" / "probe" / "spatial-v2"
+FOV_BEFORE_IT_WAS_RECORDED = 70  # runs and sets made before ADR-0032 carry no vertical_fov
 SET_SIZE = 150
 PLAYER = (ROOT / "client/player_name.txt").read_text().strip()
 POSE_LAG_S = 0.15  # a server tick, plus the client running a little ahead of the server
@@ -215,6 +216,9 @@ def label_runs(runs_dir: Path, player: str) -> tuple[list[Item], Counter]:
     """Every labelled frame of every scored run, and a count of why the rest were skipped."""
     items, skipped = [], Counter()
     for run_dir in sorted(p for p in runs_dir.iterdir() if (p / "result.json").exists() and (p / "server.jsonl").exists()):
+        if json.loads((run_dir / "result.json").read_text()).get("vertical_fov", FOV_BEFORE_IT_WAS_RECORDED) != VERTICAL_FOV:
+            skipped["run: captured at another FOV"] += 1
+            continue
         scene = run_scene(run_dir)
         if scene is None:
             skipped["run: scene digest changed"] += 1
@@ -288,7 +292,7 @@ def select(items: list[Item], size: int = SET_SIZE, seed: int = 0) -> list[Item]
 LABEL_METHOD = {
     "pose": "The server tick nearest the capture (plugin log, 20 per second) on the machine clock via the scorer's clock offset. Async runs: capture time is the bridge's capturedAtUtc. Goal-first runs: request start minus frame_age_ask_ms. Frames off the ground, dead, or in a non-game screen are dropped.",
     "stability": "Each label is recomputed with the position nudged by pose_step blocks and yaw and pitch by pose_turn degrees (0.1 block and 2 degrees plus the motion within 0.15 s of the capture); any disagreement drops the label.",
-    "camera": "Eye 1.62 above the feet, vertical FOV 70 degrees, 16:9.",
+    "camera": f"Eye 1.62 above the feet, vertical FOV {VERTICAL_FOV} degrees, 16:9.",
     "hazard_ahead": "First lava, pit or off-platform cell met by the body (centre and 0.3 to each side) walking along the horizontal facing; bins at 1, 2 and 4 blocks. Only on the scene's ground level, and dropped when the walk leaves the arena box before a hazard (outside it is real terrain, such as the water past the box edge).",
     "gold_direction": "Gold centre projected on screen, thirds of the width; not_in_view when no point of the gold's faces is on screen and in line of sight (walls and the platform occlude). Dropped when partly visible or within 0.08 of a third or the screen edge.",
     "gold_distance": "Horizontal distance from the feet to the gold's centre, bins at 1.5, 4 and 10; not_in_view as above.",
@@ -306,7 +310,8 @@ def build(runs_dir: Path, out: Path, size: int, player: str) -> dict:
     items, skipped = label_runs(runs_dir, player)
     chosen = select(items, size)
     manifest = {
-        "version": "spatial-v1",
+        "version": "spatial-v2",
+        "vertical_fov": VERTICAL_FOV,
         "runs_dir": str(runs_dir),
         "built": datetime.now().astimezone().isoformat(timespec="seconds"),
         "labelled_frames": len(items),
@@ -384,6 +389,8 @@ def relabel(out: Path) -> dict:
     labels, so they stay valid; the previous manifest is kept next to it."""
     path = out / "manifest.json"
     manifest = load_manifest(out)
+    if manifest.get("vertical_fov", FOV_BEFORE_IT_WAS_RECORDED) != VERTICAL_FOV:
+        raise SystemExit(f"{path} was captured at another FOV; the current labeller would mislabel it")
     previous = out / f"manifest.before-relabel-{datetime.now():%Y%m%d-%H%M%S}.json"
     previous.write_text(path.read_text())
     changed = 0

@@ -21,4 +21,4 @@ ADR-0008 and ADR-0018's choice of agent are superseded. Until the new agent play
 
 ## Evidence
 
-The owner's decision on 2026-10-10. Tag `harnesses-final` (98fd8ba).
+The owner's decision on 2026-10-10. Tag `harnesses-final` (deb55e0).

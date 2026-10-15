@@ -2,10 +2,10 @@
 
 Evaluation labelling only (ADR-0001): the scene and the pose come from the scorer's files and never reach a model.
 
-The camera is the client's: eye 1.62 above the feet, a 70 degree vertical field of view at 16:9 (`fov:0.0` in
-client/sodium-min/options.txt), pitch positive looking down. A label is kept only when it is stable: the pose is
-known to within a tick or two of the capture, so every question is answered again at nudged poses and any
-disagreement makes the label None. Distances within 10% of a bin edge and a partly visible gold get no label either.
+The camera is the client's: eye 1.62 above the feet, the vertical field of view and aspect of `liveeval.scene`,
+pitch positive looking down. A label is kept only when it is stable: the pose is known to within a tick or two of the
+capture, so every question is answered again at nudged poses and any disagreement makes the label None. Distances within 10% of a bin
+edge and a partly visible gold get no label either.
 """
 
 from __future__ import annotations
@@ -16,13 +16,11 @@ from dataclasses import dataclass, replace
 from functools import cache
 from typing import Literal
 
-from liveeval.scene import ARENA_BOX, FLOOR_Y, Rect, Scene
+from liveeval.scene import ARENA_BOX, ASPECT, FLOOR_Y, VERTICAL_FOV, Rect, Scene
 
 EYE_HEIGHT = 1.62
-VERTICAL_HALF_FOV = math.radians(35)
-ASPECT = 16 / 9
-TAN_V = math.tan(VERTICAL_HALF_FOV)
-TAN_H = TAN_V * ASPECT  # about 51 degrees to each side
+TAN_V = math.tan(math.radians(VERTICAL_FOV / 2))
+TAN_H = TAN_V * ASPECT
 BODY_HALF_WIDTH = 0.3
 RAY_STEP = 0.05
 CENTRE_THIRD = 1 / 3  # the centre option is the middle third of the screen

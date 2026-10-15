@@ -32,7 +32,9 @@ WALL_HEIGHT = 2  # cannot be jumped, and the eye (1.62 above the feet) cannot se
 START_PITCH = 5
 START_HAZARD_CLEARANCE = 1.5  # blocks from the start point to the nearest hazard cell
 GOAL_RADIUS = 2.0  # a path ends on a safe cell this close to the gold's centre (the evaluator's "reached" is 2.5)
-VIEW_HALF_ANGLE = 50  # degrees; a 16:9 view at the default FOV spans about this to each side
+VERTICAL_FOV = 90  # degrees, the client's `fov:0.5` in client/options.template.txt (the file stores (fov - 70) / 40)
+ASPECT = 16 / 9
+VIEW_HALF_ANGLE = math.degrees(math.atan(math.tan(math.radians(VERTICAL_FOV / 2)) * ASPECT))  # about 61 degrees to each side
 MAX_DRAWS = 200
 
 Kind = Literal["platform", "pit", "wall", "lava", "gold"]
