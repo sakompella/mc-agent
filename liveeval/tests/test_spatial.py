@@ -1,9 +1,11 @@
 import json
 import math
+import os
 import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 from liveeval import spatial as P
 from liveeval import spatial_labels as L
@@ -219,6 +221,20 @@ class Replies(unittest.TestCase):
 
     def test_a_reply_without_json_answers_nothing(self):
         self.assertEqual(M.parse_choices("I cannot tell.", self.questions), {"q": None, "r": None})
+
+    def test_a_claude_call_goes_to_the_endpoint_in_the_environment_with_no_cost(self):
+        sent = {}
+
+        def post(url, body, headers, secret):
+            sent.update(url=url, headers=headers, secret=secret)
+            return {"content": [{"type": "text", "text": '{"q": "yes"}'}], "usage": {"input_tokens": 5, "output_tokens": 2}}
+
+        env = {"ANTHROPIC_BASE_URL": "http://claude.test/", "ANTHROPIC_API_KEY": "test-key"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(M, "_post", post):
+            reply = M.Claude("haiku", "claude-haiku-5-5", None, 400).ask(b"png", self.questions)
+        self.assertEqual(sent["url"], "http://claude.test/v1/messages")
+        self.assertEqual((sent["secret"], sent["headers"]["x-api-key"]), ("test-key", "test-key"))
+        self.assertEqual((reply.answers["q"], reply.input_tokens, reply.output_tokens, reply.cost_usd), ("yes", 5, 2, None))
 
     def test_every_question_and_option_reaches_the_prompt(self):
         text = M.text_prompt(P.asked_questions())

@@ -1,6 +1,7 @@
 """The models the spatial probe asks, each through the route the agent uses: the Decider on OpenRouter's alpha decisions
-route (ADR-0019, as in agent-ts/src/policy/decider.ts) and Claude through the endpoint (agent-ts/src/endpoint.ts). Every model gets the
-same picture and the same question text. Keys are read when a call is made and never logged.
+route (ADR-0019, as in agent-ts/src/policy/decider.ts) and Claude through the Anthropic-compatible endpoint at
+ANTHROPIC_BASE_URL (agent-ts/src/claude.ts). Every model gets the same picture and the same question text. Keys are read
+when a call is made and never logged.
 """
 
 from __future__ import annotations
@@ -17,8 +18,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MODELS_FILE = Path.home() / ".prime/agent/models.json"
-ENDPOINT_URL = "http://model-endpoint.example"
 DECIDER_URL = "https://openrouter.ai/api/alpha/decisions"
 DECIDER_MODEL = "perplexity/pplx-decider-v1.1-27b"
 DECIDER_PRICE_PER_MTOK = 0.02  # input only, used when a reply reports no cost
@@ -43,7 +42,7 @@ class Reply:
     latency_ms: int
     input_tokens: int
     output_tokens: int
-    cost_usd: float | None  # None: a route with no list price known
+    cost_usd: float | None  # None: no list price known
 
 
 class CallFailed(Exception):
@@ -74,26 +73,6 @@ def env_value(name: str, env_file: Path = ROOT / ".env") -> str:
             ) and m.group(1) == name:
                 return m.group(2).strip("'\"")
     raise CallFailed(f"{name} is not set in the environment or in {env_file}")
-
-
-def endpoint_key() -> str:
-    if os.environ.get("MODEL_API_KEY"):
-        return os.environ["MODEL_API_KEY"]
-    key = json.loads(MODELS_FILE.read_text())["providers"]["claude"].get("apiKey")
-    if not key:
-        raise CallFailed(f"no apiKey for claude in {MODELS_FILE}")
-    return key
-
-
-def endpoint_price(model_id: str) -> dict | None:
-    """The list price per million tokens the owner's models file gives, for a list-equivalent cost of the calls."""
-    try:
-        models = json.loads(MODELS_FILE.read_text())["providers"]["claude"][
-            "models"
-        ]
-    except (OSError, KeyError, ValueError):
-        return None
-    return next((m.get("cost") for m in models if m["id"] == model_id), None)
 
 
 def _post(url: str, body: dict, headers: dict[str, str], secret: str) -> dict:
@@ -141,7 +120,7 @@ def parse_choices(
 
 @dataclass(frozen=True)
 class Claude:
-    """A Claude model through the endpoint. `effort` None means thinking disabled, as the agent runs Haiku."""
+    """A Claude model through the endpoint at ANTHROPIC_BASE_URL. `effort` None means thinking disabled, as the agent runs Haiku."""
 
     name: str
     model_id: str
@@ -149,7 +128,8 @@ class Claude:
     max_tokens: int
 
     def ask(self, png: bytes, questions: Sequence[AskedQuestion]) -> Reply:
-        key = endpoint_key()
+        key = env_value("ANTHROPIC_API_KEY")
+        base_url = env_value("ANTHROPIC_BASE_URL").rstrip("/")
         thinking = (
             {"thinking": {"type": "disabled"}}
             if self.effort is None
@@ -187,7 +167,7 @@ class Claude:
             "content-type": "application/json",
         }
         started = time.perf_counter()
-        reply = _post(f"{ENDPOINT_URL}/v1/messages", body, headers, key)
+        reply = _post(f"{base_url}/v1/messages", body, headers, key)
         latency = round((time.perf_counter() - started) * 1000)
         text = "".join(
             b.get("text", "")
@@ -201,14 +181,8 @@ class Claude:
             + usage.get("cache_creation_input_tokens", 0)
         )
         tokens_out = usage.get("output_tokens", 0)
-        price = endpoint_price(self.model_id)
-        cost = (
-            None
-            if price is None
-            else (tokens_in * price["input"] + tokens_out * price["output"]) / 1e6
-        )
         return Reply(
-            parse_choices(text, questions), latency, tokens_in, tokens_out, cost
+            parse_choices(text, questions), latency, tokens_in, tokens_out, None
         )
 
 
