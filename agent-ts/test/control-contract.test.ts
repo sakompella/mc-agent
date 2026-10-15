@@ -48,7 +48,7 @@ const change = (rig: Rig, what: Change): void => {
 			rig.signal({ kind: "death", seen: t("the screen went red") }, gameScreen());
 			break;
 		case "damage":
-			rig.signal({ kind: "damage", from: 20, to: 14 }, gameScreen());
+			rig.signal({ kind: "damage", from: 20, to: 14 });
 			break;
 		case "restart":
 			rig.boot();
@@ -162,7 +162,7 @@ describe("rule 3: one admission rule for every reply", () => {
 				expect(after.control.gui.recent.length).toBe(Math.min(6, before.control.gui.recent.length + 1));
 			} else {
 				const counted = late.priorFailures + 1;
-				expect(after.failures.calls).toBe(counted >= 3 ? 0 : counted);
+				expect(after.failures.calls).toBe(counted >= 3 && kind !== "failed-aborted" ? 0 : counted);
 			}
 		});
 

@@ -212,10 +212,10 @@ export type EventBody =
 	| { kind: "say"; text: BoundedText; claim: boolean }
 	| { kind: "instruction"; instruction: MovementInstructionDraft | null; observation: ObservationId | null }
 	| { kind: "gui-handoff"; instruction: BoundedText | null; why: "agent" | "screen" | "movement" }
-	| { kind: "gui-finished"; outcome: BoundedText; ok: boolean }
+	| { kind: "gui-finished"; decision: DecisionId; outcome: BoundedText; ok: boolean }
 	| { kind: "direct"; observation: ObservationMeta; proposal: ActionProposal }
 	| { kind: "decision-started"; decision: DecisionId; basis: DecisionBasis; observation: ObservationMeta }
-	| { kind: "decision-returned"; decision: DecisionId; basis: DecisionBasis; proposal: ActionProposal }
+	| { kind: "decision-returned"; decision: DecisionId; path: "movement" | "gui"; proposal: ActionProposal }
 	| { kind: "decision-failed"; decision: DecisionId; path: "movement" | "gui"; why: DecisionFailure; detail: BoundedText | null }
 	| { kind: "hand-back"; decision: DecisionId; reason: "not-movement" | "unsure"; why: BoundedText }
 	| { kind: "turn" }
@@ -297,7 +297,8 @@ export type Effect =
 	| { kind: "start-action"; action: AcceptedAction }
 	| { kind: "revoke"; fence: ControlFence; reason: CancelReason }
 	| { kind: "notify"; notice: Notice }
-	| { kind: "refused"; path: DecisionPath; intent: MotorIntent; reason: Rejection }
+	/** A reply that was not taken. `intent` is null for a reply that proposed none: a hand-back, a failure or a GUI completion. */
+	| { kind: "refused"; path: DecisionPath; intent: MotorIntent | null; reason: Rejection }
 	| { kind: "say"; text: BoundedText }
 	| { kind: "claim"; text: BoundedText }
 	| { kind: "abort-decisions"; why: "stale" | "stop" };

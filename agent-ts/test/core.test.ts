@@ -310,7 +310,8 @@ describe("reduce", () => {
 		rig.advance(200).signal({ kind: "screen", value: "inventory" }, inventory());
 		expect(rig.state.control.owner).toBe("gui");
 		expect(rig.state.control.instruction).not.toBeNull();
-		rig.advance(2000).send({ kind: "gui-finished", outcome: t("closed the inventory"), ok: true });
+		const started = rig.start("gui");
+		rig.advance(2000).send({ kind: "gui-finished", decision: started.decision, outcome: t("closed the inventory"), ok: true });
 		rig.signal({ kind: "screen", value: "game" }, gameScreen());
 		expect(rig.state.control.owner).toBe("movement");
 	});

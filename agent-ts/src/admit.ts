@@ -59,25 +59,39 @@ const screenAllows = (intent: MotorIntent, screen: ScreenKind): boolean => {
 const heldDuration = (intent: MotorIntent): number | null => (intent.kind === "move" || intent.kind === "hold-interaction" ? intent.duration : null);
 
 /**
- * Decides whether a proposal may become an action in the session it comes back to. A proposal is not enough: the safety revision, the
- * fence, who owns the input, the inputs applied since the frame and the screen must all still fit. How old the frame is does not
- * matter, and a held action runs for the duration it chose. Pure.
+ * Whether a request's identity is still current, judged against the basis recorded when it started: an acting mode, the same safety
+ * revision and fence, and the owner and instruction it started under. How long the request took is not part of it. Returns why not, or
+ * null. Every reply of every kind is judged by this and nothing else.
+ */
+export const staleReason = (basis: DecisionBasis, session: AgentSession): Rejection | null => {
+	const { control } = session;
+
+	if (!ACTING.includes(session.mode)) return "mode";
+
+	if (basis.path !== "direct" && (basis.safetyRevision !== session.safetyRevision || basis.fence !== control.fence)) return "stale-basis";
+
+	if (basis.fence !== control.fence) return "stale-fence";
+
+	if (basis.path === "movement" && (control.owner !== "movement" || control.instruction === null || basis.instructionRevision !== control.instruction.revision)) return "wrong-owner";
+
+	if (basis.path === "gui" && control.owner !== "gui") return "wrong-owner";
+
+	if (basis.path === "direct" && control.owner === "gui") return "wrong-owner";
+
+	return null;
+};
+
+/**
+ * Decides whether a proposal may become an action in the session it comes back to. A proposal is not enough: the request's identity must
+ * be current, and the inputs applied since the frame and the screen must still fit. How old the frame is does not matter, and a held
+ * action runs for the duration it chose. Pure.
  */
 export function admit(proposal: ActionProposal, basis: DecisionBasis, session: AgentSession, now: Instant, decision: DecisionId | null): Result<AcceptedAction, Refusal> {
 	const { intent } = proposal;
 	const { control } = session;
+	const stale = staleReason(basis, session);
 
-	if (!ACTING.includes(session.mode)) return refuse("mode");
-
-	if (basis.path !== "direct" && (basis.safetyRevision !== session.safetyRevision || basis.fence !== control.fence)) return refuse("stale-basis");
-
-	if (basis.fence !== control.fence) return refuse("stale-fence");
-
-	if (basis.path === "movement" && (control.owner !== "movement" || control.instruction === null || basis.instructionRevision !== control.instruction.revision)) return refuse("wrong-owner");
-
-	if (basis.path === "gui" && control.owner !== "gui") return refuse("wrong-owner");
-
-	if (basis.path === "direct" && control.owner === "gui") return refuse("wrong-owner");
+	if (stale !== null) return refuse(stale);
 	const observation = session.frames.used[basis.observation];
 
 	if (observation === undefined) return refuse("stale-frame");

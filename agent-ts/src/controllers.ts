@@ -161,7 +161,7 @@ export class Controllers {
 		this.lastMovementFrame = frame.observation.id;
 		const abort = new AbortController();
 		this.movementCall = { decision, abort };
-		this.track(this.runMovement(decision, packet, frame.observation.id, abort));
+		this.track(this.runMovement(decision, packet, abort));
 	}
 
 	private controlPacket(state: AgentSession, { observation, heightGrid, crosshair, entities }: HubFrame, at: Instant): ControlPacket {
@@ -192,23 +192,14 @@ export class Controllers {
 		return Promise.race([call, timeout]);
 	}
 
-	private async runMovement(decision: DecisionId, packet: ControlPacket, observation: ObservationId, abort: AbortController): Promise<void> {
+	private async runMovement(decision: DecisionId, packet: ControlPacket, abort: AbortController): Promise<void> {
 		const outcome = await this.race(this.deps.movement.propose(packet, abort.signal), abort);
 
 		if (this.movementCall?.decision === decision) this.movementCall = null;
-		const basis = this.basisOf("movement", observation);
 		await outcome.match({
-			ok: (result) => (result.kind === "act" ? this.dispatch({ kind: "decision-returned", decision, basis: this.startedBasis(decision, basis), proposal: result.proposal }) : this.dispatch({ kind: "hand-back", decision, reason: result.reason, why: result.why })),
+			ok: (result) => (result.kind === "act" ? this.dispatch({ kind: "decision-returned", decision, path: "movement", proposal: result.proposal }) : this.dispatch({ kind: "hand-back", decision, reason: result.reason, why: result.why })),
 			err: (error) => this.failed(decision, "movement", error),
 		});
-	}
-
-	/** The basis the decision was started under, so a reply that comes back after an interruption is refused as stale. */
-	private startedBasis(decision: DecisionId, fallback: DecisionBasis): DecisionBasis {
-		const { inflight } = this.deps.controller.state;
-		const slot = inflight.movement?.decision === decision ? inflight.movement : inflight.gui?.decision === decision ? inflight.gui : null;
-
-		return slot === null ? fallback : slot.basis;
 	}
 
 	private async failed(decision: DecisionId, path: "movement" | "gui", error: DecisionError): Promise<void> {
@@ -255,19 +246,18 @@ export class Controllers {
 		this.lastGui = now;
 		const abort = new AbortController();
 		this.guiCall = { decision, abort };
-		this.track(this.runGui(decision, packet, frame.observation.id, abort));
+		this.track(this.runGui(decision, packet, abort));
 	}
 
-	private async runGui(decision: DecisionId, packet: GuiPacket, observation: ObservationId, abort: AbortController): Promise<void> {
+	private async runGui(decision: DecisionId, packet: GuiPacket, abort: AbortController): Promise<void> {
 		const outcome = await this.race(this.deps.gui.propose(packet, abort.signal), abort);
 
 		if (this.guiCall?.decision === decision) this.guiCall = null;
-		const basis = this.basisOf("gui", observation);
 		await outcome.match({
 			ok: (answer) =>
 				answer.kind === "act"
-					? this.dispatch({ kind: "decision-returned", decision, basis: this.startedBasis(decision, basis), proposal: answer.proposal })
-					: this.dispatch({ kind: "gui-finished", outcome: answer.outcome, ok: answer.ok }),
+					? this.dispatch({ kind: "decision-returned", decision, path: "gui", proposal: answer.proposal })
+					: this.dispatch({ kind: "gui-finished", decision, outcome: answer.outcome, ok: answer.ok }),
 			err: (error) => this.failed(decision, "gui", error),
 		});
 	}

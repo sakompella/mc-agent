@@ -1,4 +1,4 @@
-import { admit } from "./admit.ts";
+import { admit, staleReason } from "./admit.ts";
 import { describeIntent, describeOutcome, describeRefusal } from "./describe.ts";
 import type {
 	AcceptedAction,
@@ -19,7 +19,7 @@ import type {
 	UserMessage,
 	VisualSignal,
 } from "./domain.ts";
-import type { ActionId, Instant, ObservationId, SessionId } from "./ids.ts";
+import type { ActionId, DecisionId, Instant, ObservationId, SessionId } from "./ids.ts";
 import { eventId, fence, instant, nextFence, nextRevision, plus, revision } from "./ids.ts";
 import { initialScreen, isGameScreen, renderScreenState, unreportedScreen } from "./screen.ts";
 
@@ -312,9 +312,32 @@ function basisFor(d: Draft, observation: ObservationMeta, path: DecisionBasis["p
 	return { observation: observation.id, safetyRevision: d.s.safetyRevision, instructionRevision: control.instruction?.revision ?? null, fence: control.fence, path };
 }
 
-const refused = (d: Draft, path: DecisionBasis["path"], intent: MotorIntent, reason: Rejection): void => {
+const refused = (d: Draft, path: DecisionBasis["path"], intent: MotorIntent | null, reason: Rejection): void => {
 	d.effects.push({ kind: "refused", path, intent, reason });
 };
+
+/**
+ * The one gate for a reply of any kind. The reply counts only if its request is the one the session waits for on that path and the
+ * identity recorded when it started is still current. The call is over either way, so its slot is cleared. A reply that does not count is
+ * recorded as refused and changes nothing else. Returns the basis the request was recorded under, or null.
+ */
+function takeReply(d: Draft, decision: DecisionId, path: "movement" | "gui", intent: MotorIntent | null): DecisionBasis | null {
+	const slot = d.s.inflight[path];
+
+	if (slot === null || slot.decision !== decision) {
+		refused(d, path, intent, "stale-basis");
+
+		return null;
+	}
+
+	d.s = { ...d.s, inflight: { ...d.s.inflight, [path]: null } };
+	const stale = staleReason(slot.basis, d.s);
+
+	if (stale === null) return slot.basis;
+	refused(d, path, intent, stale);
+
+	return null;
+}
 
 function onDirect(d: Draft, e: Extract<SessionEvent, { kind: "direct" }>): void {
 	recordFrame(d, e.observation);
@@ -352,25 +375,23 @@ function onInstruction(d: Draft, e: Extract<SessionEvent, { kind: "instruction" 
 }
 
 function onDecisionReturned(d: Draft, e: Extract<SessionEvent, { kind: "decision-returned" }>): void {
-	const slot = e.basis.path === "gui" ? d.s.inflight.gui : d.s.inflight.movement;
+	const basis = takeReply(d, e.decision, e.path, e.proposal.intent);
 
-	if (slot === null || slot.decision !== e.decision) return;
-	d.s = { ...d.s, inflight: { ...d.s.inflight, [e.basis.path === "gui" ? "gui" : "movement"]: null }, failures: { calls: 0 } };
-	const verdict = admit(e.proposal, e.basis, d.s, d.at, e.decision);
+	if (basis === null) return;
+	d.s = { ...d.s, failures: { calls: 0 } };
+	const verdict = admit(e.proposal, basis, d.s, d.at, e.decision);
 	verdict.match({
 		ok: (action) => startAction(d, action),
 		err: (refusal) => {
-			refused(d, e.basis.path, e.proposal.intent, refusal.reason);
-			addRecent(d, `${e.basis.path} controller: ${describeIntent(e.proposal.intent)} not accepted (${refusal.reason}).`);
+			refused(d, e.path, e.proposal.intent, refusal.reason);
+			addRecent(d, `${e.path} controller: ${describeIntent(e.proposal.intent)} not accepted (${refusal.reason}).`);
 		},
 	});
 }
 
 function onDecisionFailed(d: Draft, e: Extract<SessionEvent, { kind: "decision-failed" }>): void {
-	const slot = e.path === "gui" ? d.s.inflight.gui : d.s.inflight.movement;
-
-	if (slot === null || slot.decision !== e.decision) return;
-	d.s = { ...d.s, inflight: { ...d.s.inflight, [e.path]: null }, failures: { calls: d.s.failures.calls + 1 } };
+	if (takeReply(d, e.decision, e.path, null) === null) return;
+	d.s = { ...d.s, failures: { calls: d.s.failures.calls + 1 } };
 
 	if (e.why === "aborted" || d.s.failures.calls < FAILURES_BEFORE_REPORT) return;
 
@@ -386,7 +407,7 @@ function onDecisionFailed(d: Draft, e: Extract<SessionEvent, { kind: "decision-f
 }
 
 function onHandBack(d: Draft, e: Extract<SessionEvent, { kind: "hand-back" }>): void {
-	if (d.s.inflight.movement?.decision === e.decision) d.s = { ...d.s, inflight: { ...d.s.inflight, movement: null } };
+	if (takeReply(d, e.decision, "movement", null) === null) return;
 
 	if (e.reason === "not-movement") {
 		setControl(d, { owner: "gui", gui: { ...d.s.control.gui, instruction: d.s.control.instruction?.text ?? d.s.control.gui.instruction } });
@@ -397,6 +418,13 @@ function onHandBack(d: Draft, e: Extract<SessionEvent, { kind: "hand-back" }>): 
 
 	revokeInput(d, "mode");
 	notify(d, true, `The movement controller handed back: ${e.why}. It is stopped until you give a new instruction.\n${screenText(d)}`);
+}
+
+function onGuiFinished(d: Draft, e: Extract<SessionEvent, { kind: "gui-finished" }>): void {
+	if (takeReply(d, e.decision, "gui", null) === null) return;
+	const owner = d.s.control.instruction !== null && isGameScreen(d.s.screen.kind) ? "movement" : "none";
+	setControl(d, { owner, gui: { ...d.s.control.gui, recent: keepLast([...d.s.control.gui.recent, e.outcome], MAX_GUI_RECENT) } });
+	notify(d, false, `The GUI controller ${e.ok ? "finished" : "gave up"}: ${e.outcome}\n${screenText(d)}`);
 }
 
 /** Whether a claim confirms the one held for a second look: it came after the new picture had time to arrive, and not too late. */
@@ -518,13 +546,9 @@ export function reduce(state: AgentSession, event: SessionEvent, config: ReduceC
 			revokeInput(d, "request", true);
 			setControl(d, { owner: "gui", gui: { ...d.s.control.gui, instruction: event.instruction ?? d.s.control.gui.instruction } });
 			break;
-		case "gui-finished": {
-			const owner = d.s.control.instruction !== null && isGameScreen(d.s.screen.kind) ? "movement" : "none";
-			setControl(d, { owner, gui: { ...d.s.control.gui, recent: keepLast([...d.s.control.gui.recent, event.outcome], MAX_GUI_RECENT) } });
-			d.s = { ...d.s, inflight: { ...d.s.inflight, gui: null } };
-			notify(d, false, `The GUI controller ${event.ok ? "finished" : "gave up"}: ${event.outcome}\n${screenText(d)}`);
+		case "gui-finished":
+			onGuiFinished(d, event);
 			break;
-		}
 
 		case "direct":
 			onDirect(d, event);

@@ -52,7 +52,7 @@ export type RuntimeDeps = {
 	onSay?: (text: string) => void;
 	onClaim?: (claim: string) => void;
 	/** A reply or a direct action the session did not admit, and why. */
-	onRefusal?: (refusal: { path: DecisionPath; intent: MotorIntent; reason: Rejection }) => void;
+	onRefusal?: (refusal: { path: DecisionPath; intent: MotorIntent | null; reason: Rejection }) => void;
 	onError?: ErrorSink;
 	/** Every durable session event, for the run log. */
 	onEvent?: (event: SessionEvent, state: AgentSession) => void;

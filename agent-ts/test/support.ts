@@ -76,7 +76,7 @@ export class Rig {
 	}
 
 	returned(started: { decision: DecisionId; basis: DecisionBasis }, proposal: ActionProposal): Transition {
-		return this.send({ kind: "decision-returned", decision: started.decision, basis: started.basis, proposal });
+		return this.send({ kind: "decision-returned", decision: started.decision, path: started.basis.path === "gui" ? "gui" : "movement", proposal });
 	}
 
 	/** The model sets a movement instruction, as the `move` tool does. */
