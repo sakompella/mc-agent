@@ -1,33 +1,30 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { parseBotName } from "../src/bot-name.ts";
 import { between, horizontalDistance } from "../src/geometry.ts";
-import { joinServer, type TestBot } from "../src/test-bot.ts";
+import { joinServer } from "../src/test-bot.ts";
 import { FLOOR_TOP_Y, SPAWN, startLocalServer, type LocalServer } from "./local-server.ts";
-import { joinAs, until } from "./support.ts";
+import { joinAs, leaveAll, until } from "./support.ts";
 
 let server: LocalServer;
-
-let alpha: TestBot;
 
 beforeEach(async () => {
 	server = await startLocalServer();
 });
 
 afterEach(async () => {
-	await alpha?.leave();
+	await leaveAll();
 	server.close();
 });
 
 describe("join", () => {
 	test("a bot reaches spawn on the floor and the server sees it", async () => {
-		alpha = await joinAs(server, "tb_alpha");
+		const alpha = await joinAs(server, "tb_alpha");
 		expect(() => server.player("tb_alpha")).not.toThrow();
 		expect(alpha.bot.entity.position.y).toBeCloseTo(FLOOR_TOP_Y, 1);
 		expect(alpha.bot.version).toBe("1.21.11");
 	});
 
 	test("a refused connection is a JoinFailed, not a thrown error", async () => {
-		alpha = await joinAs(server, "tb_alpha");
 		const refused = await joinServer({ host: "127.0.0.1", port: 1 }, parseBotName("tb_beta").unwrap(), 2_000);
 		expect(refused.isErr()).toBe(true);
 	});
@@ -35,28 +32,28 @@ describe("join", () => {
 
 describe("chat", () => {
 	test("the server receives what the bot says", async () => {
-		alpha = await joinAs(server, "tb_alpha");
+		const alpha = await joinAs(server, "tb_alpha");
 		alpha.say("hello server");
 		await server.waitFor(() => server.chatReceived.length > 0);
 		expect(server.chatReceived).toEqual([{ player: "tb_alpha", message: "hello server" }]);
 	});
 
 	test("the bot receives a system message", async () => {
-		alpha = await joinAs(server, "tb_alpha");
+		const alpha = await joinAs(server, "tb_alpha");
 		const heard = alpha.waitForChat((line) => line.text === "welcome", 2_000);
 		server.sendSystemChat("welcome");
 		expect((await heard).unwrap()).toEqual({ position: "system", text: "welcome" });
 	});
 
 	test("the bot receives another player's chat", async () => {
-		alpha = await joinAs(server, "tb_alpha");
+		const alpha = await joinAs(server, "tb_alpha");
 		const heard = alpha.waitForChat((line) => line.text.includes("hi alpha"), 2_000);
 		server.sendPlayerChat("tb_alpha", "hi alpha");
 		expect((await heard).unwrap()).toEqual({ position: "chat", text: "<tb_alpha> hi alpha" });
 	});
 
 	test("waiting for chat that never comes times out", async () => {
-		alpha = await joinAs(server, "tb_alpha");
+		const alpha = await joinAs(server, "tb_alpha");
 		const heard = await alpha.waitForChat(() => false, 100);
 		expect(heard.isErr()).toBe(true);
 	});
@@ -64,7 +61,7 @@ describe("chat", () => {
 
 describe("leave", () => {
 	test("the server sees the connection end", async () => {
-		alpha = await joinAs(server, "tb_alpha");
+		const alpha = await joinAs(server, "tb_alpha");
 		await alpha.leave();
 		await server.waitFor(() => server.leavers.includes("tb_alpha"));
 	});
@@ -72,7 +69,7 @@ describe("leave", () => {
 
 describe("movement", () => {
 	test("walkTo arrives and then stands still", async () => {
-		alpha = await joinAs(server, "tb_alpha");
+		const alpha = await joinAs(server, "tb_alpha");
 		const target = { x: SPAWN.x + 3, y: SPAWN.y, z: SPAWN.z };
 		const arrived = await alpha.walkTo(target);
 		expect(arrived.isOk()).toBe(true);
@@ -85,7 +82,7 @@ describe("movement", () => {
 	});
 
 	test("walkTo gives up at its timeout", async () => {
-		alpha = await joinAs(server, "tb_alpha");
+		const alpha = await joinAs(server, "tb_alpha");
 		const unreachable = { x: SPAWN.x + 500, y: SPAWN.y, z: SPAWN.z };
 		const result = await alpha.walkTo(unreachable, { timeoutMs: 300 });
 		expect(result.isErr()).toBe(true);
@@ -93,7 +90,7 @@ describe("movement", () => {
 	});
 
 	test("blockPath stands on the point between a player and a target", async () => {
-		alpha = await joinAs(server, "tb_alpha");
+		const alpha = await joinAs(server, "tb_alpha");
 		const path = { from: { x: 12.5, y: SPAWN.y, z: 3.5 }, to: { x: 12.5, y: SPAWN.y, z: 13.5 } };
 		const stood = await alpha.blockPath(path);
 		expect(stood.isOk()).toBe(true);
