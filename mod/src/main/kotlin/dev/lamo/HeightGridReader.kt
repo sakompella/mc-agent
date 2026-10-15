@@ -49,7 +49,7 @@ internal object HeightGridReader {
         frames += 1
         handProjection = null
         screenOcclusion.reset()
-        masksWanted = System.nanoTime() - Lamo.heightGridWantedUntil.get() <= 0
+        masksWanted = System.nanoTime().let { Lamo.heightGrids.wanted(it) }
     }
 
     @JvmStatic

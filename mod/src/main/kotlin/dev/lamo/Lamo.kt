@@ -45,13 +45,10 @@ object Lamo : ClientModInitializer {
     @Volatile internal var screen: ScreenReport? = null
 
     /**
-     * The height grids of the newest captured frames, oldest first, at most [FrameGrids.KEPT]. The render thread replaces the list
-     * while a client has asked for grids lately; HTTP threads only read it and serve a grid only for the frame it was computed for.
+     * The reads of the newest captured frames, one list and one lease per kind, oldest first. The render thread adds reads of a kind
+     * while a client has asked for that kind lately; HTTP threads only ask, and get a read only for the frame it was computed for.
      */
-    @Volatile internal var heightGrids: List<FrameGrid> = emptyList()
-
-    /** A System.nanoTime deadline that GET /height-grid pushes out; grids are computed only until then, so they cost nothing while nobody asks. */
-    internal val heightGridWantedUntil = AtomicLong(System.nanoTime())
+    internal val heightGrids = ReadLease<HeightGridReport>("Height grid")
     @Volatile internal var captureSubmitMs = 0.0
 
     @JvmField @Volatile
@@ -63,7 +60,6 @@ object Lamo : ClientModInitializer {
     private var frameId = 0L
     private var rendererDescription: String? = null
     private var screenReadFailed = false
-    private var heightGridFailed = false
 
     private class Running(val config: BridgeConfig, val server: HttpServer, val http: ExecutorService)
 
@@ -144,7 +140,7 @@ object Lamo : ClientModInitializer {
         lastCapture = now
         val capturedAt = System.currentTimeMillis()
         val id = ++frameId
-        publishHeightGrid(id)
+        publishReads(id)
         try {
             if (!VULKAN) {
                 GlFrameCapture.submit(id, capturedAt)
@@ -279,20 +275,25 @@ object Lamo : ClientModInitializer {
         }
     }
 
-    /** Computes the grid of the frame [id], drawn this render pass, on the render thread that drew it. */
-    private fun publishHeightGrid(id: Long) {
+    /** Computes the reads of the frame [id], drawn this render pass, on the render thread that drew it, for the kinds somebody asked for. */
+    private fun publishReads(id: Long) {
         val now = System.nanoTime()
-        if (now - heightGridWantedUntil.get() > 0) {
-            heightGrids = emptyList()
+        val mc = Minecraft.getInstance()
+        publish(heightGrids, id, now) { HeightGridReader.read(mc) }
+    }
+
+    private fun <T> publish(lease: ReadLease<T>, id: Long, now: Long, compute: () -> T?) {
+        if (!lease.wanted(now)) {
+            lease.lapse()
             return
         }
         try {
-            val report = HeightGridReader.read(Minecraft.getInstance()) ?: return
-            heightGrids = FrameGrids.added(heightGrids, FrameGrid(id, now, report))
-            heightGridFailed = false
+            val report = compute() ?: return
+            lease.add(FrameRead(id, now, report))
+            lease.failureLogged = false
         } catch (e: Exception) {
-            if (!heightGridFailed) LOG.warn("Height grid failed", e)
-            heightGridFailed = true
+            if (!lease.failureLogged) LOG.warn("{} failed", lease.name, e)
+            lease.failureLogged = true
         }
     }
 
