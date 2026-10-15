@@ -39,6 +39,7 @@ class Run:
     decisions_per_min: float
     latency_p50_ms: float
     latency_p95_ms: float
+    refused: int | None = None  # decisions the session did not apply; None for a result from before they were counted
 
     @property
     def death(self) -> bool:
@@ -66,6 +67,7 @@ def to_run(row: dict) -> Run:
         decisions_per_min=result["decisions_per_s"] * 60,
         latency_p50_ms=result["latency_p50_ms"],
         latency_p95_ms=result["latency_p95_ms"],
+        refused=sum(result["refusals"].values()) if "refusals" in result else None,
     )
 
 
@@ -88,6 +90,7 @@ NUMERIC = (
     ("decisions per minute", lambda r: r.decisions_per_min, 1),
     ("latency p50, ms", lambda r: r.latency_p50_ms, 0),
     ("latency p95, ms", lambda r: r.latency_p95_ms, 0),
+    ("refused decisions per run", lambda r: r.refused, 1),
 )
 
 

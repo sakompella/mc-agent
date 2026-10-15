@@ -44,4 +44,4 @@ Screen and HUD state from the client mod can route input (movement controller in
 
 ## Evidence
 
-the rules list of 2026-10-09 (`git show d13e08b:docs/OWNER_RULES.md`), docs/AGENT_DESIGN.md
+the rules list of 2026-10-09 (`git show cc21cc1:docs/OWNER_RULES.md`), docs/AGENT_DESIGN.md

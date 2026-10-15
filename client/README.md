@@ -15,7 +15,7 @@ Lithium does not need it. `vulkan-min` has no Sodium: Sodium declares `breaks vu
 - `main/` shared game dir (versions, libraries, assets). Installed with `portablemc start --dry`. Git-ignored.
 - `<instance>/` work dir: `mods/`, `config/`, `options.txt`. Mods are git-ignored.
 - `mods.json` mod URLs and sha512. `setup_instances.py` downloads, verifies and builds the instances.
-- `options.template.txt` shared options (854x480, low render settings, sound 0).
+- `options.template.txt` shared options (854x480, FOV 90, low render settings, sound 0).
 - `make_launch_cmd.py` builds the java command from the version JSONs. `launch_cmd.txt` is the template.
 - `check_mods.py` checks `depends`, `breaks` and `conflicts`, including nested jars.
 

@@ -8,7 +8,7 @@ import { buildSummary, type CompactionConfig, DEFAULT_COMPACTION, piPolicy, shou
 import { context, SessionController } from "./controller.ts";
 import { Controllers, type ControllersConfig } from "./controllers.ts";
 import { describeIntent } from "./describe.ts";
-import type { ActionOutcome, AcceptedAction, AgentProfile, AgentSession, DecisionPath, EventBody, SessionEvent, MotorIntent, Notice, OperatorCommand, Rect01, Rejection, Transition } from "./domain.ts";
+import type { ActionOutcome, AcceptedAction, AgentProfile, AgentSession, EventBody, SessionEvent, MotorIntent, Notice, OperatorCommand, Rect01, RefusedDecision, Transition } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
 import type { BootId, SessionId } from "./ids.ts";
@@ -52,7 +52,7 @@ export type RuntimeDeps = {
 	onSay?: (text: string) => void;
 	onClaim?: (claim: string) => void;
 	/** A reply or a direct action the session did not admit, and why. */
-	onRefusal?: (refusal: { path: DecisionPath; intent: MotorIntent; reason: Rejection }) => void;
+	onRefusal?: (refusal: RefusedDecision) => void;
 	onError?: ErrorSink;
 	/** Every durable session event, for the run log. */
 	onEvent?: (event: SessionEvent, state: AgentSession) => void;

@@ -13,7 +13,7 @@ ARMS = {"a": Arm("a", ("agent",), ()), "b": Arm("b", ("agent",), ("--model", "x"
 
 
 def result(reached: bool = True) -> dict:
-    return {"reached_target": reached, "lava_entries": 0, "fall_entries": 0, "deaths": 0, "agent_outcome": "reached", "run_s": 12.0}
+    return {"reached_target": reached, "lava_entries": 0, "fall_entries": 0, "deaths": 0, "agent_outcome": "reached", "applied": 5, "refusals": {"stale-basis": 2}, "run_s": 12.0}
 
 
 class Plan(unittest.TestCase):

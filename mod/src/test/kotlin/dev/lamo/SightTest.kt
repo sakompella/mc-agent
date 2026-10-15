@@ -306,7 +306,7 @@ class SightTest {
     }
 
     private companion object {
-        const val FOV = 70.0
+        const val FOV = 90.0
         const val ASPECT = HeightColumnsTest.ASPECT
         val HALF_HEIGHT = tan(Math.toRadians(FOV / 2))
         val HALF_WIDTH = HALF_HEIGHT * ASPECT

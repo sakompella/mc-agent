@@ -3,9 +3,9 @@ import { fixedRunBodies } from "./request-bodies.ts";
 
 /**
  * Writes the request bodies of the fixed simulated run, one per line, to the file named first. It made
- * `fixtures/request-bodies.jsonl` from b9a2828, the commit before the height grid, in a temporary worktree:
+ * `fixtures/request-bodies.jsonl` from 672b283, the commit before the height grid, in a temporary worktree:
  *
- *   git worktree add --detach /tmp/base b9a2828 && ln -s "$PWD/agent-ts/node_modules" /tmp/base/agent-ts/node_modules
+ *   git worktree add --detach /tmp/base 672b283 && ln -s "$PWD/agent-ts/node_modules" /tmp/base/agent-ts/node_modules
  *   cp agent-ts/test/request-bodies.ts agent-ts/test/write-request-bodies.ts /tmp/base/agent-ts/test/
  *   (cd /tmp/base/agent-ts && bun run test/write-request-bodies.ts /tmp/bodies.jsonl)
  *

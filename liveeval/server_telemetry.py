@@ -155,8 +155,8 @@ def disagreements(rcon_side: dict, server_side: dict) -> list[str]:
 
 
 def step_before(wall: float, steps: list[dict]) -> dict | None:
-    """The last logged step at or before `wall`, which sent the input that led to it. Steps carry a local ISO time in `t`."""
-    stamped = [(datetime.fromisoformat(s["t"]).timestamp(), s) for s in steps if s.get("t")]
+    """The last applied step at or before `wall`, which sent the input that led to it. A refused one sent none. Steps carry a local ISO time in `t`."""
+    stamped = [(datetime.fromisoformat(s["t"]).timestamp(), s) for s in steps if s.get("t") and not s.get("refused")]
     earlier = [(t, s) for t, s in stamped if t <= wall]
     if not earlier:
         return None
