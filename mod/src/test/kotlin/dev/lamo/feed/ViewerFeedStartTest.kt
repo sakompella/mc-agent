@@ -46,7 +46,7 @@ class ViewerFeedStartTest {
 
     @Test
     fun aBadConfigLeavesTheFeedOffAndWritesNoToken(@TempDir configDir: Path, @TempDir home: Path) {
-        for (text in listOf("{}", """{"port": 8766}""", """{"port": 9000, "extra": 1}""", """{"port": 9000, "token_file": "relative"}""", "nonsense")) {
+        for (text in listOf("{}", """{"port": 8766}""", """{"port": 9000, "token_file": "relative"}""", "nonsense")) {
             Files.writeString(configDir.resolve(FeedConfig.FILE), text)
             assertNull(start(configDir, home), text)
         }

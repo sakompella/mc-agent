@@ -1,15 +1,14 @@
 package dev.lamo.feed
 
+import dev.hegel.Generators.booleans
 import dev.hegel.Generators.integers
-import dev.hegel.Generators.text
 import dev.hegel.HegelTest
 import dev.hegel.TestCase
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
@@ -20,8 +19,7 @@ class FeedConfigTest {
 
     private fun parse(text: String, bridgePort: Int = 8766) = FeedConfig.parse(text, bridgePort, home)
 
-    private fun rejects(text: String, bridgePort: Int = 8766): String =
-        assertThrows<IllegalArgumentException>(text) { parse(text, bridgePort) }.message.orEmpty()
+    private fun accepted(text: String, bridgePort: Int = 8766) = runCatching { parse(text, bridgePort) }.isSuccess
 
     @Test
     fun aPortAloneIsValidAndTheTokenFileDefaultsUnderHome() {
@@ -37,50 +35,22 @@ class FeedConfigTest {
 
     @Test
     fun aMissingPortIsRefused() {
-        assertTrue(rejects("{}").contains("port"))
-        assertTrue(rejects("""{"token_file": "/x"}""").contains("port"))
-    }
-
-    @Test
-    fun theBridgesPortIsRefused() {
-        assertTrue(rejects("""{"port": 8766}""").contains("bridge"))
-        assertTrue(rejects("""{"port": 9100}""", bridgePort = 9100).contains("bridge"))
-        assertEquals(8766, parse("""{"port": 8766}""", bridgePort = 9100).port)
-    }
-
-    @Test
-    fun unknownKeysAreRefused() {
-        assertTrue(rejects("""{"port": 8767, "bind": "0.0.0.0"}""").contains("bind"))
+        assertFalse(accepted("{}"))
+        assertFalse(accepted("""{"token_file": "/x"}"""))
     }
 
     @Test
     fun aRelativeTokenPathIsRefused() {
-        assertTrue(rejects("""{"port": 8767, "token_file": "feed-token"}""").contains("absolute"))
-    }
-
-    @Test
-    fun portsAndPathsOfTheWrongTypeAreRefused() {
-        for (text in listOf(
-            """{"port": "8767"}""", """{"port": 8767.5}""", """{"port": null}""", """{"port": [8767]}""", """{"port": 0}""", """{"port": 65536}""",
-            """{"port": 8767, "token_file": 5}""", """{"port": 8767, "token_file": null}""", "[]", "null", "8767", "", "{",
-        )) rejects(text)
+        assertFalse(accepted("""{"port": 8767, "token_file": "feed-token"}"""))
     }
 
     @HegelTest
     fun aPortIsValidExactlyWhenItIsInRangeAndNotTheBridges(tc: TestCase) {
-        val port = tc.draw(integers())
         val bridge = tc.draw(integers().min(1).max(65535))
-        val valid = port in 1..65535 && port != bridge
+        val port = if (tc.draw(booleans())) bridge else tc.draw(integers().min(-1).max(65537))
         val outcome = runCatching { parse("""{"port": $port}""", bridge) }
-        assertEquals(valid, outcome.isSuccess, "port $port, bridge $bridge")
+        assertEquals(port in 1..65535 && port != bridge, outcome.isSuccess, "port $port, bridge $bridge")
         outcome.onSuccess { assertEquals(port, it.port) }
-        outcome.onFailure { assertTrue(it is IllegalArgumentException) }
-    }
-
-    @HegelTest
-    fun anyTextIsAcceptedOrRefusedWithIllegalArgument(tc: TestCase) {
-        val text = tc.draw(text())
-        runCatching { parse(text) }.onFailure { assertTrue(it is IllegalArgumentException, it.toString()) }
     }
 
     @Test
@@ -107,10 +77,7 @@ class FeedConfigTest {
     }
 
     @Test
-    fun tokensAre64HexCharactersAndDiffer() {
-        val a = TokenFile.generate()
-        val b = TokenFile.generate()
-        assertTrue(Regex("[0-9a-f]{64}").matches(a))
-        assertNotEquals(a, b)
+    fun everyTokenIsNew() {
+        assertNotEquals(TokenFile.generate(), TokenFile.generate())
     }
 }

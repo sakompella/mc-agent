@@ -1,9 +1,7 @@
 package dev.lamo.feed
 
-import com.google.gson.JsonElement
-import com.google.gson.JsonObject
-import com.google.gson.JsonParseException
-import com.google.gson.JsonParser
+import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
@@ -17,7 +15,6 @@ internal class FeedConfig(val port: Int, val tokenFile: Path) {
     companion object {
         const val FILE = "lamo-viewer-feed.json"
         const val DEFAULT_BRIDGE_PORT = 8766
-        private val KEYS = setOf("port", "token_file")
 
         fun defaultTokenFile(home: Path): Path = home.resolve(".local/state/lamo/viewer-feed-token")
 
@@ -27,29 +24,18 @@ internal class FeedConfig(val port: Int, val tokenFile: Path) {
             return if (Files.exists(file)) parse(Files.readString(file), bridgePort, home) else null
         }
 
-        /** Throws [IllegalArgumentException] on anything but a valid config. */
+        /** Throws on anything but a valid config. */
         fun parse(text: String, bridgePort: Int, home: Path): FeedConfig {
-            val json: JsonObject = try {
-                JsonParser.parseString(text).takeIf(JsonElement::isJsonObject)?.asJsonObject
-            } catch (e: JsonParseException) {
-                null
-            } ?: throw IllegalArgumentException("Expected a JSON object")
-            val unknown = json.keySet() - KEYS
-            require(unknown.isEmpty()) { "Unknown keys: ${unknown.sorted()}" }
-            val port = json.get("port")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
-                ?.let { runCatching { it.asBigDecimal.intValueExact() }.getOrNull() }
-            require(port != null && port in 1..65535) { "port must be an integer in 1..65535" }
-            require(port != bridgePort) { "port $port is the bridge's port" }
-            val file = json.get("token_file")
-            val tokenFile = when {
-                file == null -> defaultTokenFile(home)
-                file.isJsonPrimitive && file.asJsonPrimitive.isString -> Path.of(file.asString)
-                else -> throw IllegalArgumentException("token_file must be a string")
-            }
+            val stored = requireNotNull(Gson().fromJson(text, Stored::class.java)) { "Invalid viewer feed config" }
+            val port = requireNotNull(stored.port) { "port is required" }
+            require(port in 1..65535 && port != bridgePort) { "port must be in 1..65535 and not the bridge's port" }
+            val tokenFile = stored.tokenFile?.let(Path::of) ?: defaultTokenFile(home)
             require(tokenFile.isAbsolute) { "token_file must be an absolute path" }
             return FeedConfig(port, tokenFile)
         }
     }
+
+    private class Stored(val port: Int?, @SerializedName("token_file") val tokenFile: String?)
 }
 
 internal object TokenFile {
