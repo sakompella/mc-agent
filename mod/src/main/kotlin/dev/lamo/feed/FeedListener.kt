@@ -64,7 +64,7 @@ internal class FeedListener(port: Int, token: String, private val endpoints: Fee
     }
 
     private fun serve(socket: Socket) {
-        socket.soTimeout = REQUEST_TIMEOUT_MS
+        socket.soTimeout = HEAD_TIMEOUT_MS
         val head = RequestHead.read(socket.getInputStream()) ?: return reply(socket, 400, "Bad request")
         if ("origin" in head.headers) return reply(socket, 403, "Browser origins are not allowed")
         val auth = head.headers["authorization"]
@@ -97,13 +97,14 @@ internal class FeedListener(port: Int, token: String, private val endpoints: Fee
         companion object {
             private const val MAX_HEAD_BYTES = 8192
 
-            /** Reads up to the blank line that ends the head; null when it is longer than [MAX_HEAD_BYTES], cut short or malformed. */
+            /** Reads up to the blank line that ends the head; null when it is longer than [MAX_HEAD_BYTES], takes longer than [HEAD_TIMEOUT_MS] in all, is cut short or malformed. */
             fun read(input: InputStream): RequestHead? {
+                val deadline = System.nanoTime() + HEAD_TIMEOUT_MS * 1_000_000L
                 val buffered = BufferedInputStream(input)
                 val text = StringBuilder()
                 while (!text.endsWith("\r\n\r\n")) {
                     val b = buffered.read()
-                    if (b < 0 || text.length >= MAX_HEAD_BYTES) return null
+                    if (b < 0 || text.length >= MAX_HEAD_BYTES || System.nanoTime() > deadline) return null
                     text.append(b.toChar())
                 }
                 val lines = text.toString().trimEnd().split("\r\n")
@@ -123,7 +124,7 @@ internal class FeedListener(port: Int, token: String, private val endpoints: Fee
     private companion object {
         const val BACKLOG = 4
         const val MAX_CONNECTIONS = 4
-        const val REQUEST_TIMEOUT_MS = 5000
+        const val HEAD_TIMEOUT_MS = 2000
         val REASONS = mapOf(200 to "OK", 400 to "Bad Request", 401 to "Unauthorized", 403 to "Forbidden", 404 to "Not Found", 405 to "Method Not Allowed")
     }
 }

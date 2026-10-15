@@ -72,6 +72,21 @@ class FeedListenerTest {
     }
 
     @Test
+    fun clientsThatTrickleTheirHeadDoNotHoldTheSlotsFromTheViewer() {
+        val trickling = List(4) { Socket("127.0.0.1", listener.port) }
+        try {
+            val end = System.nanoTime() + 3_000_000_000L
+            while (System.nanoTime() < end) {
+                trickling.forEach { runCatching { it.getOutputStream().apply { write('G'.code); flush() } } }
+                Thread.sleep(50)
+            }
+            assertEquals(200, status("/feed-stats", bearer(TOKEN)))
+        } finally {
+            trickling.forEach(Socket::close)
+        }
+    }
+
+    @Test
     fun theListenerAnswersOnLoopbackOnly() {
         val other = NetworkInterface.getNetworkInterfaces().asSequence().filter { it.isUp && !it.isLoopback }.flatMap { it.inetAddresses.asSequence() }
             .firstOrNull { it is java.net.Inet4Address }
