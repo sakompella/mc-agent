@@ -1,4 +1,4 @@
-import { admit, DEFAULT_LIMITS, type AdmissionLimits } from "./admit.ts";
+import { admit } from "./admit.ts";
 import { describeIntent, describeOutcome, describeRefusal } from "./describe.ts";
 import type {
 	AcceptedAction,
@@ -22,7 +22,6 @@ import { eventId, fence, instant, nextFence, nextRevision, plus, revision } from
 import { initialScreen, isGameScreen, renderScreenState, unreportedScreen } from "./screen.ts";
 
 export type ReduceConfig = {
-	limits: AdmissionLimits;
 	/** The notes are shown again every this many agent turns. 0 turns the reminder off. */
 	reminderEvery: number;
 	/**
@@ -32,7 +31,7 @@ export type ReduceConfig = {
 	claimCheck: { minMs: number; maxMs: number } | null;
 };
 
-export const DEFAULT_REDUCE: ReduceConfig = { limits: DEFAULT_LIMITS, reminderEvery: 20, claimCheck: { minMs: 1000, maxMs: 60_000 } };
+export const DEFAULT_REDUCE: ReduceConfig = { reminderEvery: 20, claimCheck: { minMs: 1000, maxMs: 60_000 } };
 
 const MAX_RECENT = 12;
 
@@ -313,7 +312,7 @@ function basisFor(d: Draft, observation: ObservationMeta, path: DecisionBasis["p
 
 function onDirect(d: Draft, e: Extract<SessionEvent, { kind: "direct" }>): void {
 	recordFrame(d, e.observation);
-	const verdict = admit(e.proposal, basisFor(d, e.observation, "direct"), d.s, d.at, null, d.config.limits);
+	const verdict = admit(e.proposal, basisFor(d, e.observation, "direct"), d.s, d.at, null);
 	verdict.match({
 		ok: (action) => startAction(d, action),
 		err: (refusal) => notify(d, false, `Your action was not applied: ${describeIntent(e.proposal.intent)}. It was refused because ${describeRefusal(refusal.reason)}.`, false),
@@ -348,7 +347,7 @@ function onDecisionReturned(d: Draft, e: Extract<SessionEvent, { kind: "decision
 
 	if (slot === null || slot.decision !== e.decision) return;
 	d.s = { ...d.s, inflight: { ...d.s.inflight, [e.basis.path === "gui" ? "gui" : "movement"]: null }, failures: { calls: 0 } };
-	const verdict = admit(e.proposal, e.basis, d.s, d.at, e.decision, d.config.limits);
+	const verdict = admit(e.proposal, e.basis, d.s, d.at, e.decision);
 	verdict.match({
 		ok: (action) => startAction(d, action),
 		err: (refusal) => {

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Message } from "@earendil-works/pi-ai";
 import { Type } from "@earendil-works/pi-ai";
 import fc from "fast-check";
-import { admit, DEFAULT_LIMITS } from "../src/admit.ts";
+import { admit } from "../src/admit.ts";
 import { degrees, type VisualSignal } from "../src/domain.ts";
 import { agentTools } from "../src/agent-tools.ts";
 import { buildSummary, isBusy, DEFAULT_COMPACTION, shouldCompactEarly, SUMMARY_MARK } from "../src/compaction.ts";
@@ -388,20 +388,33 @@ describe("admission", () => {
 	test("a fresh move under the current instruction is admitted with the stop conditions the harness adds", () => {
 		const rig = new Rig().boot().instruct();
 		const started = rig.start();
-		const verdict = admit(move(), started.basis, rig.state, at(rig, 300), started.decision, DEFAULT_LIMITS);
+		const verdict = admit(move(), started.basis, rig.state, at(rig, 300), started.decision);
 		expect(verdict.isOk()).toBe(true);
 
 		if (verdict.isOk()) expect(verdict.value.proposal.stopWhen.map((s) => s.kind)).toEqual(["screen-changed", "death"]);
 	});
 
-	test("a movement reply has a 1 s age limit and a hard deadline 1250 ms after capture", () => {
+	test("how old the picture is never changes the verdict, and a held action runs the duration it chose", () => {
+		fc.assert(
+			fc.property(fc.constantFrom("movement", "gui"), fc.integer({ min: 0, max: 600_000 }), fc.integer({ min: 0, max: 600_000 }), fc.constantFrom(250, 500, 1000), (path, captureAgeMs, replyAfterMs, chosen) => {
+				const rig = new Rig().boot().instruct();
+
+				if (path === "gui") rig.signal({ kind: "screen", value: "inventory" }, inventory());
+				const started = rig.start(path, captureAgeMs);
+				const verdict = admit(path === "gui" ? { intent: { kind: "tap", key: "close_screen" }, stopWhen: [], reason: t("close") } : move("forward", chosen), started.basis, rig.state, at(rig, replyAfterMs), started.decision);
+
+				return verdict.isOk() && (path === "gui" || verdict.value.validUntil === instant(rig.t + replyAfterMs + chosen));
+			}),
+			{ numRuns: 200 },
+		);
+	});
+
+	test("a picture the session no longer holds is the one refusal about the picture", () => {
 		const rig = new Rig().boot().instruct();
-		const started = rig.start("movement", 100);
-		const long = { ...move("forward", 1000) };
-		const ok = admit(long, started.basis, rig.state, at(rig, 200), started.decision);
-		expect(ok.isOk() && ok.value.validUntil).toBe(instant(rig.t - 100 + 1250));
-		const late = admit(move(), started.basis, rig.state, at(rig, 950), started.decision);
-		expect(late.isErr() && late.error.reason).toBe("stale-frame");
+		const started = rig.start();
+		const forgotten = { ...started.basis, observation: rig.observation().id };
+		const verdict = admit(move(), forgotten, rig.state, at(rig), started.decision);
+		expect(verdict.isErr() && verdict.error.reason).toBe("stale-frame");
 	});
 
 	test("a reply chosen before a move was applied may continue it but may not turn", () => {
