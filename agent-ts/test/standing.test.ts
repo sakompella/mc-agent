@@ -115,6 +115,33 @@ describe("the opening message", () => {
 		expect(h.runtime.notices.some((n) => n.notice.text.startsWith("You were restarted"))).toBe(true);
 	});
 
+	test("after a compaction the opening message is not sent again, and recall finds it", async () => {
+		const opening = "Find a flat place near the river and put up a hut.";
+		const { h, calls } = await make({ compaction: SMALL, opening });
+		await h.run(3000);
+
+		for (let i = 0; i < 12; i++) {
+			await h.player(`message ${i}: a few words about the plan for the evening, the river and the wooden hut near it`);
+			await h.run(1500);
+		}
+
+		await h.drive(h.runtime.compactNow("a compaction to push the opening message out"));
+		await h.run(4000);
+		expect(h.runtime.state.compactions).toBeGreaterThanOrEqual(1);
+		script(h, [toolUse("recall", { query: "opening message" })]);
+		await h.player("what was I first asked to do?");
+		await h.run(6000);
+		const bodies = await bodiesOf(calls);
+		const compacted = bodies.findIndex((body) => textsOf(body)[0]?.includes(SUMMARY_MARK));
+		expect(compacted).toBeGreaterThan(0);
+		const recalled = bodies.findIndex((body) => toolResultsOf(body).some((result) => result.includes("the opening message:")));
+		expect(recalled).toBeGreaterThan(compacted);
+
+		for (const body of bodies.slice(compacted, recalled)) expect(JSON.stringify(body.messages)).not.toContain(opening);
+
+		expect(toolResultsOf(bodies[recalled]!).join("\n")).toContain(`the opening message: ${opening}`);
+	});
+
 	test("an objective for a live check becomes an opening message that asks for a claim", () => {
 		expect(objectiveOpening("walk to the oak tree")).toBe("walk to the oak tree. When you have done it, say so with say and set claim.");
 	});

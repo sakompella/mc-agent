@@ -8,7 +8,7 @@ import type { SessionEvent } from "./domain.ts";
 export function describeEvent(event: SessionEvent): string[] {
 	switch (event.kind) {
 		case "boot":
-			return ["the program started"];
+			return event.opening ? ["the program started", `the opening message: ${event.opening}`] : ["the program started"];
 		case "visual": {
 			const { signal } = event;
 
