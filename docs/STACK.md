@@ -4,7 +4,7 @@ Server, client and bridge. Commands live in `../RUNBOOK.md`.
 
 ## Where it runs
 
-The server runs in the M5's Linux VM (`mac-b-vm`). See `../RUNBOOK.md` for commands. The hidden client and the bridge run on the M4 (see [OWNER_RULES.md](OWNER_RULES.md)).
+The server runs in the M5's Linux VM (`mac-b-vm`). See `../RUNBOOK.md` for commands. The hidden client and the bridge run on the M4 (`mac-a`, 32 GB; see [ADR-0002](adr/human-approved/0002-machines.md)).
 
 ## Server
 
