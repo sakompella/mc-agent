@@ -32,20 +32,48 @@ const MOD_GRID = {
 
 type Mode = "ok" | "slow" | "500" | "400" | "429" | "drop";
 
-/** The current lamo bridge as mod/README.md describes it, over real HTTP: `/health`, `/frame`, `/input` and, when asked, `/screen` and `/height-grid`. */
+/** One of the mod's reads of a frame, as it answers over HTTP: the body, or the status it answers instead. */
+class ReadEndpoint {
+	/** 404 for a mod without the endpoint, 503 for none for that frame. */
+	body: object | 404 | 503 = 404;
+	/** The frame the mod says its answer is of; null answers with the frame asked for. */
+	frame: string | null = null;
+	/** A cold lease answers 503 on the warm request, then produces answers for later frames. */
+	cold = false;
+	/** The `frame` query of every request, in order. */
+	readonly asked: (string | null)[] = [];
+
+	answer(request: Request): Response {
+		this.asked.push(new URL(request.url).searchParams.get("frame"));
+
+		if (this.cold) {
+			this.cold = false;
+
+			return new Response("", { status: 503 });
+		}
+
+		if (this.body === 404 || this.body === 503) return new Response("", { status: this.body });
+
+		return Response.json(this.body, { headers: { "X-Frame-Id": this.frame ?? new URL(request.url).searchParams.get("frame") ?? "" } });
+	}
+}
+
+/** The current lamo bridge as mod/README.md describes it, over real HTTP: `/health`, `/frame`, `/input` and, when asked, `/screen`, `/height-grid`, `/crosshair` and `/entities`. */
 class FakeBridge {
 	readonly inputs: InputBody[] = [];
 	/** Every path asked for, in order. */
 	readonly paths: string[] = [];
 	mode: Mode = "ok";
 	screen: object | null = null;
-	/** The body of `/height-grid`, or the status it answers instead: 404 for a mod without it, 503 for none for that frame. */
-	heightGrid: object | 404 | 503 = 404;
-	/** The frame the mod says its grid is of; null answers with the frame asked for. */
-	heightGridFrame: string | null = null;
+	readonly height = new ReadEndpoint();
+	readonly crosshair = new ReadEndpoint();
+	readonly entities = new ReadEndpoint();
+	private readonly reads = new Map([
+		["/height-grid", this.height],
+		["/crosshair", this.crosshair],
+		["/entities", this.entities],
+	]);
 	frameStatus = 200;
-	/** A cold lease answers 503 on the warm request, then produces grids for later frames. */
-	coldHeightGrid = false;
 	private readonly server: ReturnType<typeof Bun.serve>;
 
 	constructor() {
@@ -63,19 +91,9 @@ class FakeBridge {
 
 		if (path === "/health") return Response.json({ ok: true });
 
-		if (path === "/height-grid") {
-			if (this.coldHeightGrid) {
-				this.coldHeightGrid = false;
+		const read = this.reads.get(path);
 
-				return new Response("", { status: 503 });
-			}
-
-			const asked = new URL(request.url).searchParams.get("frame");
-
-			if (this.heightGrid === 404 || this.heightGrid === 503) return new Response("", { status: this.heightGrid });
-
-			return Response.json(this.heightGrid, { headers: { "X-Frame-Id": this.heightGridFrame ?? asked ?? "" } });
-		}
+		if (read !== undefined) return read.answer(request);
 
 		if (path === "/screen") return this.screen === null ? new Response("not found", { status: 404 }) : Response.json(this.screen);
 
@@ -105,7 +123,9 @@ class FakeBridge {
 	}
 }
 
-const portOf = (bridge: FakeBridge, timeoutMs = 150, heightGrid = false) => new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, timeoutMs, heightGrid });
+type Reads = { heightGrid?: boolean; crosshair?: boolean; entities?: boolean };
+
+const portOf = (bridge: FakeBridge, timeoutMs = 150, reads: Reads = {}) => new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, timeoutMs, ...reads });
 
 const SESSION = sessionId("live-test");
 
@@ -247,7 +267,7 @@ describe("BridgePort over the current bridge", () => {
 
 	test("with the height grid off, GET /height-grid is never asked and frames carry none", async () => {
 		const bridge = new FakeBridge();
-		bridge.heightGrid = MOD_GRID;
+		bridge.height.body = MOD_GRID;
 		const port = portOf(bridge);
 		(await port.capabilities()).unwrap("caps");
 		expect((await port.newestFrame()).unwrap("frame")?.heightGrid).toBeNull();
@@ -257,10 +277,10 @@ describe("BridgePort over the current bridge", () => {
 
 	test("warming a cold lease gives the first picture its own grid", async () => {
 		const bridge = new FakeBridge();
-		bridge.heightGrid = MOD_GRID;
-		bridge.coldHeightGrid = true;
-		const port = portOf(bridge, 150, true);
-		await port.warmHeightGrid();
+		bridge.height.body = MOD_GRID;
+		bridge.height.cold = true;
+		const port = portOf(bridge, 150, { heightGrid: true });
+		await port.warmReads();
 		expect(bridge.paths[0]).toBe("/height-grid");
 		expect((await port.newestFrame()).unwrap("first picture")?.heightGrid).toEqual(MOD_GRID);
 		bridge.stop();
@@ -268,35 +288,113 @@ describe("BridgePort over the current bridge", () => {
 
 	test("warming is a no-op when off and stops at an absent endpoint", async () => {
 		const bridge = new FakeBridge();
-		await portOf(bridge).warmHeightGrid();
+		await portOf(bridge).warmReads();
 		expect(bridge.paths).toEqual([]);
-		const port = portOf(bridge, 150, true);
-		await port.warmHeightGrid();
+		const port = portOf(bridge, 150, { heightGrid: true });
+		await port.warmReads();
 		expect(bridge.paths).toEqual(["/height-grid"]);
-		bridge.heightGrid = MOD_GRID;
+		bridge.height.body = MOD_GRID;
 		expect((await port.newestFrame()).unwrap("old mod")?.heightGrid).toBeNull();
 		bridge.stop();
 	});
 
 	test("with the height grid on, each frame carries the mod's grid of that frame; none for it, another frame's, a bad body or no endpoint leave it out and the frame still comes", async () => {
 		const bridge = new FakeBridge();
-		bridge.heightGrid = MOD_GRID;
-		const port = portOf(bridge, 150, true);
+		bridge.height.body = MOD_GRID;
+		const port = portOf(bridge, 150, { heightGrid: true });
 		expect((await port.newestFrame()).unwrap("frame")?.heightGrid).toEqual(MOD_GRID);
-		bridge.heightGrid = 503;
+		bridge.height.body = 503;
 		expect((await port.newestFrame()).unwrap("503")).toMatchObject({ ref: { seq: 7 }, heightGrid: null });
-		bridge.heightGrid = { ...MOD_GRID, block: "lava" };
+		bridge.height.body = { ...MOD_GRID, block: "lava" };
 		expect((await port.newestFrame()).unwrap("extra key")?.heightGrid).toBeNull();
-		bridge.heightGrid = MOD_GRID;
-		bridge.heightGridFrame = "6";
+		bridge.height.body = MOD_GRID;
+		bridge.height.frame = "6";
 		expect((await port.newestFrame()).unwrap("another frame's grid")?.heightGrid).toBeNull();
-		bridge.heightGridFrame = null;
-		bridge.heightGrid = 404;
+		bridge.height.frame = null;
+		bridge.height.body = 404;
 		expect((await port.newestFrame()).unwrap("404")?.heightGrid).toBeNull();
 		const asked = bridge.paths.filter((p) => p === "/height-grid").length;
-		bridge.heightGrid = MOD_GRID;
+		bridge.height.body = MOD_GRID;
 		expect((await port.newestFrame()).unwrap("after 404")?.heightGrid).toBeNull();
 		expect(bridge.paths.filter((p) => p === "/height-grid").length).toBe(asked);
+		bridge.stop();
+	});
+
+	describe.each([
+		{ switch: "crosshair", path: "/crosshair", body: { name: "Stone", blocks: 4 }, parsed: { kind: "target", name: "Stone", blocks: 4 } },
+		{ switch: "entities", path: "/entities", body: { entities: [{ kind: "Zombie", across: "left", height: "middle", blocks: 6 }] }, parsed: [{ kind: "Zombie", across: "left", height: "middle", blocks: 6 }] },
+	] as const)("the --$switch switch", (read) => {
+		const endpoint = (bridge: FakeBridge) => (read.switch === "crosshair" ? bridge.crosshair : bridge.entities);
+
+		test("off: its path is never asked, even when the mod serves it, and frames carry none", async () => {
+			const bridge = new FakeBridge();
+			endpoint(bridge).body = read.body;
+			const port = portOf(bridge, 150, { heightGrid: true, crosshair: read.switch !== "crosshair", entities: read.switch !== "entities" });
+			await port.warmReads();
+			expect((await port.newestFrame()).unwrap("frame")?.[read.switch]).toBeNull();
+			expect(bridge.paths).not.toContain(read.path);
+			bridge.stop();
+		});
+
+		test("on: each frame carries the mod's answer of that same frame, and asks for that frame", async () => {
+			const bridge = new FakeBridge();
+			endpoint(bridge).body = read.body;
+			const port = portOf(bridge, 150, { [read.switch]: true });
+			expect((await port.newestFrame()).unwrap("frame")?.[read.switch]).toEqual(read.parsed);
+			expect(endpoint(bridge).asked).toEqual(["7"]);
+			bridge.stop();
+		});
+
+		test("on: another frame's answer, none for it (503), a malformed body, a coordinate or an extra key leave it null and the frame still comes", async () => {
+			const bridge = new FakeBridge();
+			const mod = endpoint(bridge);
+			const port = portOf(bridge, 150, { [read.switch]: true });
+			mod.body = read.body;
+			mod.frame = "6";
+			expect((await port.newestFrame()).unwrap("another frame")).toMatchObject({ ref: { seq: 7 }, [read.switch]: null });
+			mod.frame = null;
+			mod.body = 503;
+			expect((await port.newestFrame()).unwrap("503")).toMatchObject({ ref: { seq: 7 }, [read.switch]: null });
+			mod.body = { ...read.body, pos: [10, 64, -3] };
+			expect((await port.newestFrame()).unwrap("a coordinate under an extra key")?.[read.switch]).toBeNull();
+			mod.body = read.switch === "crosshair" ? { name: "x=10 y=64" } : { entities: [{ kind: "10 64 -3", across: "left", height: "low" }] };
+			expect((await port.newestFrame()).unwrap("a coordinate for a name")?.[read.switch]).toBeNull();
+			mod.body = { unrelated: true };
+			expect((await port.newestFrame()).unwrap("malformed")?.[read.switch]).toBeNull();
+			mod.body = read.body;
+			expect((await port.newestFrame()).unwrap("recovered")?.[read.switch]).toEqual(read.parsed);
+			bridge.stop();
+		});
+
+		test("on: a mod without it (404) is not asked again", async () => {
+			const bridge = new FakeBridge();
+			const port = portOf(bridge, 150, { [read.switch]: true });
+			expect((await port.newestFrame()).unwrap("404")?.[read.switch]).toBeNull();
+			endpoint(bridge).body = read.body;
+			expect((await port.newestFrame()).unwrap("after 404")?.[read.switch]).toBeNull();
+			expect(bridge.paths.filter((p) => p === read.path)).toHaveLength(1);
+			bridge.stop();
+		});
+
+		test("on: warming a cold lease gives the first picture its own answer", async () => {
+			const bridge = new FakeBridge();
+			endpoint(bridge).body = read.body;
+			endpoint(bridge).cold = true;
+			const port = portOf(bridge, 150, { [read.switch]: true });
+			await port.warmReads();
+			expect(bridge.paths[0]).toBe(read.path);
+			expect((await port.newestFrame()).unwrap("first picture")?.[read.switch]).toEqual(read.parsed);
+			bridge.stop();
+		});
+	});
+
+	test("with all three switches on, a frame carries all three reads of its own frame", async () => {
+		const bridge = new FakeBridge();
+		bridge.height.body = MOD_GRID;
+		bridge.crosshair.body = { name: null };
+		bridge.entities.body = { entities: [] };
+		const frame = (await portOf(bridge, 150, { heightGrid: true, crosshair: true, entities: true }).newestFrame()).unwrap("frame");
+		expect(frame).toMatchObject({ heightGrid: MOD_GRID, crosshair: { kind: "nothing" }, entities: [] });
 		bridge.stop();
 	});
 });

@@ -33,8 +33,8 @@ export const MOVEMENT_QUESTIONS: ClassifierContext["questions"] = {
 
 /**
  * What the call may know (ADR-0001): the instruction, what is held, the last outcomes, the screen kind, a health drop the HUD showed since the
- * last call and, on runs that switch it on, the height grid. The frame goes in `images`. Without a grid or a drop the state is exactly what
- * it was before either existed.
+ * last call and, on runs that switch them on, the height grid, the crosshair target and the entities in view. The frame goes in `images`.
+ * Without a drop and with none of the reads the state is exactly what it was before they existed.
  */
 export function controlContext(packet: ControlPacket, frame: Uint8Array): ClassifierContext {
 	const held = packet.input.running === null ? "nothing" : `${packet.input.running}, ${packet.input.remainingMs} ms left`;
@@ -43,6 +43,10 @@ export function controlContext(packet: ControlPacket, frame: Uint8Array): Classi
 	if (packet.damage !== null) state.health = `dropped from ${packet.damage.from} to ${packet.damage.to}`;
 
 	if (packet.heightGrid !== null) state.height_grid = packet.heightGrid;
+
+	if (packet.crosshair !== null) state.crosshair = packet.crosshair;
+
+	if (packet.entities !== null) state.entities_in_view = packet.entities;
 
 	return {
 		state,

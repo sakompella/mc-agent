@@ -1,0 +1,34 @@
+package dev.lamo
+
+import net.minecraft.core.BlockPos
+import net.minecraft.tags.FluidTags
+import net.minecraft.world.level.Level
+import net.minecraft.world.level.block.RenderShape
+import net.minecraft.world.phys.shapes.CollisionContext
+
+/**
+ * The level as the caster sees it, each block space read once per read. With [onlyDrawn], a block whose render shape is invisible and that
+ * has no block entity (which draws chests and the like) has no drawn boxes, as the frame shows nothing there: barriers, structure voids.
+ */
+internal class LevelVoxels(private val level: Level, private val context: CollisionContext, private val onlyDrawn: Boolean = false) : VoxelWorld {
+    private val cache = HashMap<Long, BlockView>()
+    private val pos = BlockPos.MutableBlockPos()
+
+    override fun at(x: Int, y: Int, z: Int): BlockView = cache.getOrPut(BlockPos.asLong(x, y, z)) { read(x, y, z) }
+
+    private fun read(x: Int, y: Int, z: Int): BlockView {
+        pos.set(x, y, z)
+        val state = level.getBlockState(pos)
+        val fluidState = level.getFluidState(pos)
+        if (state.isAir && fluidState.isEmpty) return BlockView.EMPTY
+        val undrawn = onlyDrawn && state.renderShape == RenderShape.INVISIBLE && !state.hasBlockEntity()
+        val drawn = if (undrawn) emptyList() else state.getShape(level, pos, context).toAabbs().map { Box(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }
+        val collision = state.getCollisionShape(level, pos, context).toAabbs().map { Box(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }
+        val kind = when {
+            fluidState.`is`(FluidTags.WATER) -> FluidKind.WATER
+            fluidState.`is`(FluidTags.LAVA) -> FluidKind.LAVA
+            else -> null
+        }
+        return BlockView(drawn, collision, kind?.let { FluidView(it, fluidState.getHeight(level, pos).toDouble()) }, state.canOcclude())
+    }
+}

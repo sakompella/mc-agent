@@ -74,6 +74,8 @@ const controlPacket = (over: Partial<ControlPacket> = {}): ControlPacket => ({
 	screen: "game",
 	damage: null,
 	heightGrid: null,
+	crosshair: null,
+	entities: null,
 	...over,
 });
 

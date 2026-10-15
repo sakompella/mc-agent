@@ -170,7 +170,7 @@ describe("the input controller", () => {
 	const frameWith = async (b: Bench, signal: VisualSignal): Promise<void> => {
 		const frame = (await b.clock.until(b.sim.newestFrame())).unwrap("f")!;
 		const observation: Observation = { id: observationId("o9"), signals: [signal], screen: initialScreen(), bridgeBoot: frame.ref.boot, frameSeq: frame.ref.seq, capturedAtUtc: frame.capturedAtUtc, receivedAt: instant(b.clock.now()), captureAgeUpperMs: 10, image: { sha256: "x", bytes: 1 } };
-		b.input.onHub({ kind: "frame", frame: { observation, features: { scene: 1, signature: 1, tracking: false }, heightGrid: null } });
+		b.input.onHub({ kind: "frame", frame: { observation, features: { scene: 1, signature: 1, tracking: false }, heightGrid: null, crosshair: null, entities: null } });
 	};
 
 	test("a stop condition that fires releases the keys within a lease and says why", async () => {

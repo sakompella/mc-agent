@@ -10,13 +10,13 @@ import { Controllers, type ControllersConfig } from "./controllers.ts";
 import { describeIntent } from "./describe.ts";
 import type { ActionOutcome, AcceptedAction, AgentProfile, AgentSession, DecisionPath, EventBody, SessionEvent, MotorIntent, Notice, OperatorCommand, Rect01, Rejection, Transition } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
-import { HEIGHT_GRID_LABEL, renderHeightGrid } from "./height-grid.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
 import type { BootId, SessionId } from "./ids.ts";
 import { duration, instant, parseBlock, parseDuration, parseText, text, TEXT, visualAnchorId } from "./ids.ts";
 import { journalLines, searchJournal } from "./journal.ts";
 import { DEFAULT_HUB, FrameHub, type FrameAnalyzer, type HubConfig, type HubEvent } from "./observation.ts";
 import type { GamePortV2, InputStatus } from "./port.ts";
+import { pictureNotes } from "./picture-notes.ts";
 import type { ControlPolicy, GuiPolicy } from "./policy/policy.ts";
 import { type ReduceConfig, DEFAULT_REDUCE } from "./reduce.ts";
 import type { ScreenState } from "./screen.ts";
@@ -234,8 +234,9 @@ export class AgentRuntime implements ToolHost {
 	}
 
 	/**
-	 * Puts an event into the conversation as a user message, with the newest picture when it asks for one, and that frame's height grid
-	 * right after it when the run has it on. A grid goes only with its picture. Urgent ones interrupt a turn.
+	 * Puts an event into the conversation as a user message, with the newest picture when it asks for one, and that frame's height grid,
+	 * crosshair target and entities in view right after it, for those the run has on. They go only with their picture. Urgent ones
+	 * interrupt a turn.
 	 */
 	private async notify(notice: Notice, requestId: string): Promise<void> {
 		const leaked = (this.deps.canaries ?? []).filter((value) => notice.text.includes(value));
@@ -255,7 +256,7 @@ export class AgentRuntime implements ToolHost {
 			if (bytes.isOk()) {
 				content.push({ type: "image", data: base64(bytes.value), mimeType: "image/png" });
 
-				if (frame.heightGrid !== null) content.push({ type: "text", text: `${HEIGHT_GRID_LABEL}${renderHeightGrid(frame.heightGrid)}` });
+				for (const note of pictureNotes(frame)) content.push({ type: "text", text: note });
 			}
 		}
 

@@ -17,7 +17,9 @@ data class Vector3(val x: Double, val y: Double, val z: Double) {
 
     operator fun unaryMinus() = Vector3(-x, -y, -z)
 
-    fun normalized(): Vector3 = this * (1.0 / sqrt(x * x + y * y + z * z))
+    fun length() = sqrt(x * x + y * y + z * z)
+
+    fun normalized(): Vector3 = this * (1.0 / length())
 }
 
 /** The face of a block a ray met, by its outward normal. */
@@ -67,8 +69,11 @@ sealed interface RayEnd {
 
 }
 
-/** One ray from the eye. It crossed empty space for [length] blocks along [direction] (a unit vector) and then met [end]. */
-class RaySample(val eye: Vector3, val direction: Vector3, val length: Double, val end: RayEnd)
+/**
+ * One ray from the eye. It crossed empty space for [length] blocks along [direction] (a unit vector) and then met [end], which is
+ * [stop]: null when the ray ended clear.
+ */
+class RaySample(val eye: Vector3, val direction: Vector3, val length: Double, val end: RayEnd, val stop: Stop? = null)
 
 /**
  * What the rays prove about the ground of one column (see [HeightColumns]), to the nearest half block: the ground is at least [atLeast]
