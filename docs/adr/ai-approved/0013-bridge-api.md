@@ -19,3 +19,7 @@ A stalled agent leaves the player still, not running.
 ## Evidence
 
 mod/README.md
+
+## Note (2026-10-15)
+
+The user treats this as an implementation detail, not a hard rule. Replace it if something better comes along; a WebSocket connection is one option they mentioned.

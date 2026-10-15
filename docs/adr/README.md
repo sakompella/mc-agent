@@ -25,9 +25,9 @@ Rules:
 | [0009](human-approved/0009-repo-and-tracking.md) | One repo, GitHub issues, ADRs split by approval | user |
 | [0010](human-approved/0010-server-telemetry.md) | Server-side telemetry for scoring | user |
 | [0011](human-approved/0011-short-general-prompt.md) | A short, general player prompt | user |
-| [0012](ai-approved/0012-hidden-fabric-client.md) | Hidden Fabric client with a bridge mod | agent |
+| [0012](human-approved/0012-hidden-fabric-client.md) | Hidden Fabric client with a bridge mod | user |
 | [0013](ai-approved/0013-bridge-api.md) | Bridge HTTP API with expiring input | agent |
-| [0014](ai-approved/0014-bounded-controls.md) | Bounded controls, one action per step | agent |
+| [0014](ai-approved/0014-bounded-controls.md) | Bounded controls, one action per step (superseded by 0021) | agent |
 | [0015](ai-approved/0015-live-eval.md) | Live scoring in a restored arena | agent |
 | [0016](ai-approved/0016-keep-adaptive-thinking.md) | Keep adaptive thinking at medium effort | agent |
 | [0017](ai-approved/0017-offline-eval-diagnostic-only.md) | The offline eval set is a diagnostic | agent |

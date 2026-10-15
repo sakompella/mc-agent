@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-10-09
-- Approved by: Agent, 2026-10-07 (not yet approved by the owner)
+- Approved by: the user, 2026-10-15
 
 ## Context
 

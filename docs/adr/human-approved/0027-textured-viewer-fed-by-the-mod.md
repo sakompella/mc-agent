@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-10-14
-- Approved by: the user, 2026-10-14 (textured viewer built from prismarine-viewer parts)
+- Approved by: the user, 2026-10-14 (textured viewer built from prismarine-viewer parts); isolation of the feed, 2026-10-15
 
 ## Context
 
