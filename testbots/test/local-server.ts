@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import minecraftData from "minecraft-data";
 import { createServer, type ServerClient } from "minecraft-protocol";
@@ -65,12 +66,12 @@ export async function startLocalServer(): Promise<LocalServer> {
 	let chatIndex = 1;
 
 	const broadcastPlayerChat = (from: string, text: string) => {
-		const sender = players.get(from);
+		const senderUuid = players.get(from)?.uuid ?? randomUUID();
 
 		for (const client of players.values()) {
 			client.write("player_chat", {
 				globalIndex: chatIndex++,
-				senderUuid: sender?.uuid ?? client.uuid,
+				senderUuid,
 				index: 0,
 				signature: undefined,
 				plainMessage: text,
