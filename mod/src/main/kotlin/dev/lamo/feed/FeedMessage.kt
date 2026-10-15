@@ -16,13 +16,6 @@ internal sealed interface FeedMessage {
     /** [ids] is the section's local palette of global ids; [bits] and [longs] are as packed by [SectionPacking]. */
     class Section(val cx: Int, val sy: Int, val cz: Int, val biome: String, val ids: IntArray, val bits: Int, val longs: LongArray) : FeedMessage {
         override val type get() = SECTION
-
-        override fun equals(other: Any?) = other is Section && cx == other.cx && sy == other.sy && cz == other.cz && biome == other.biome &&
-            ids.contentEquals(other.ids) && bits == other.bits && longs.contentEquals(other.longs)
-
-        override fun hashCode() = listOf(cx, sy, cz, biome, ids.contentHashCode(), bits, longs.contentHashCode()).hashCode()
-
-        override fun toString() = "Section($cx, $sy, $cz, $biome, ids=${ids.size}, bits=$bits)"
     }
 
     /** A section sent before is now all air. A section never sent is air already. */

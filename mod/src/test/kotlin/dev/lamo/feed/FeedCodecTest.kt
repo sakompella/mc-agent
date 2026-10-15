@@ -10,10 +10,20 @@ import org.junit.jupiter.api.assertThrows
 import java.io.ByteArrayOutputStream
 
 class FeedCodecTest {
+    private fun assertSameMessage(expected: FeedMessage, actual: FeedMessage) {
+        if (expected is FeedMessage.Section && actual is FeedMessage.Section) {
+            assertEquals(listOf(expected.cx, expected.sy, expected.cz, expected.biome, expected.bits), listOf(actual.cx, actual.sy, actual.cz, actual.biome, actual.bits))
+            assertArrayEquals(expected.ids, actual.ids)
+            assertArrayEquals(expected.longs, actual.longs)
+        } else {
+            assertEquals(expected, actual)
+        }
+    }
+
     @HegelTest
     fun everyMessageSurvivesTheWire(tc: TestCase) {
         val message = tc.draw(FeedGenerators.message)
-        assertEquals(message, FeedDecoder.decode(FeedEncoder.encode(message)))
+        assertSameMessage(message, FeedDecoder.decode(FeedEncoder.encode(message)))
     }
 
     @HegelTest
@@ -27,7 +37,9 @@ class FeedCodecTest {
     fun framesConcatenateIntoOneStream(tc: TestCase) {
         val messages = tc.draw(dev.hegel.Generators.lists(FeedGenerators.message).maxSize(12))
         val stream = ByteArrayOutputStream().also { out -> messages.forEach { out.write(FeedEncoder.encode(it)) } }.toByteArray()
-        assertEquals(messages, FeedDecoder.readAll(stream))
+        val read = FeedDecoder.readAll(stream)
+        assertEquals(messages.size, read.size)
+        messages.zip(read).forEach { (expected, actual) -> assertSameMessage(expected, actual) }
     }
 
     @Test

@@ -1,11 +1,7 @@
 package dev.lamo.feed
 
 /** A section's blocks as a local palette plus bit-packed indices into it. [bits] is 0 when the palette has one entry and [longs] is empty. */
-internal class PackedSection(val ids: IntArray, val bits: Int, val longs: LongArray) {
-    override fun equals(other: Any?) = other is PackedSection && ids.contentEquals(other.ids) && bits == other.bits && longs.contentEquals(other.longs)
-
-    override fun hashCode() = 31 * (31 * ids.contentHashCode() + bits) + longs.contentHashCode()
-}
+internal class PackedSection(val ids: IntArray, val bits: Int, val longs: LongArray)
 
 internal object SectionPacking {
     fun bitsFor(paletteSize: Int): Int = if (paletteSize <= 1) 0 else maxOf(1, 32 - Integer.numberOfLeadingZeros(paletteSize - 1))
