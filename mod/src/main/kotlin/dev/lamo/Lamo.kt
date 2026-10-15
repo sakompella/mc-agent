@@ -49,9 +49,10 @@ object Lamo : ClientModInitializer {
      * while a client has asked for that kind lately; HTTP threads only ask, and get a read only for the frame it was computed for.
      */
     internal val heightGrids = ReadLease<HeightGridReport>("Height grid")
+    internal val crosshairs = ReadLease<CrosshairReport>("Crosshair")
 
     /** Whether any kind of read is wanted: screen masks are collected for the frame while one is. */
-    internal fun readsWanted(now: Long) = heightGrids.wanted(now)
+    internal fun readsWanted(now: Long) = heightGrids.wanted(now) || crosshairs.wanted(now)
     @Volatile internal var captureSubmitMs = 0.0
 
     @JvmField @Volatile
@@ -283,6 +284,7 @@ object Lamo : ClientModInitializer {
         val now = System.nanoTime()
         val mc = Minecraft.getInstance()
         publish(heightGrids, id, now) { HeightGridReader.read(mc) }
+        publish(crosshairs, id, now) { SightReader.crosshair(mc) }
     }
 
     private fun <T> publish(lease: ReadLease<T>, id: Long, now: Long, compute: () -> T?) {

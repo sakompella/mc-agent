@@ -89,6 +89,11 @@ internal object BridgeHttp {
                 val grid = frameRead(x, Lamo.heightGrids) ?: return json(x, 503, mapOf("error" to "No height grid for that frame"))
                 json(x, 200, grid.wire())
             }
+            "/crosshair" -> {
+                expect(method, "GET")
+                val report = frameRead(x, Lamo.crosshairs) ?: return json(x, 503, mapOf("error" to "No crosshair for that frame"))
+                send(x, 200, report.json())
+            }
             "/frame" -> {
                 expect(method, "GET")
                 frame(x)
@@ -118,8 +123,10 @@ internal object BridgeHttp {
 
     private fun expect(actual: String, expected: String) = require(actual == expected) { "Expected $expected" }
 
-    private fun json(x: HttpExchange, code: Int, value: Any) {
-        val body = Lamo.JSON.toJson(value).toByteArray()
+    private fun json(x: HttpExchange, code: Int, value: Any) = send(x, code, Lamo.JSON.toJson(value))
+
+    private fun send(x: HttpExchange, code: Int, text: String) {
+        val body = text.toByteArray()
         x.responseHeaders.set("Content-Type", "application/json")
         x.responseHeaders.set("Cache-Control", "no-store")
         x.sendResponseHeaders(code, body.size.toLong())

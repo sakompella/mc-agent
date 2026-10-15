@@ -1,0 +1,58 @@
+package dev.lamo
+
+import net.minecraft.client.Minecraft
+import net.minecraft.client.renderer.entity.NoopRenderer
+import net.minecraft.core.BlockPos
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.shapes.CollisionContext
+
+/**
+ * The crosshair read of the frame the game just drew, from the same view, fog range and screen masks as the height grid
+ * ([HeightGridReader.drawnFrame]). Render thread only. An entity counts only if the player is shown it: not the first-person camera
+ * entity, not invisible to the player, and with a renderer that draws something. Entities are placed where the frame drew them, at the
+ * frame's partial tick. The crosshair's ray ignores screen masks (the HUD's own crosshair is one) and, like the game's pick, stops only at
+ * entities that can be picked. The math is in `Sight.kt` and `RayCaster.kt`.
+ */
+internal object SightReader {
+    private val crosshairTimer = ReadTimer("Crosshair")
+    
+    /** The thing under the crosshair, from the ray through the screen centre as far as the frame draws, or null when there is no read. */
+    fun crosshair(mc: Minecraft): CrosshairReport? = crosshairTimer.time {
+        val frame = HeightGridReader.drawnFrame(mc) ?: return@time null
+        val pickable = entitiesNear(frame).filter { drawnToPlayer(mc, frame, it) && it.isPickable && !it.isSpectator }
+        val boxes = pickable.map { box(it, frame.partialTick).inflated(it.pickRadius.toDouble()) }
+        val sample = RayCaster.cast(LevelVoxels(frame.level, CollisionContext.of(frame.player)), boxes, frame.view.eye, frame.view.direction(0.0, 0.0), frame.range)
+        Sight.crosshair(sample) { stop ->
+            when (stop) {
+                is Stop.Block -> frame.level.getBlockState(BlockPos(stop.x, stop.y, stop.z)).block.name.string
+                is Stop.Fluid -> (if (stop.kind == FluidKind.LAVA) Blocks.LAVA else Blocks.WATER).name.string
+                is Stop.Entity -> kind(pickable[stop.index])
+            }
+        }
+    }
+
+    private fun entitiesNear(frame: HeightGridReader.DrawnFrame): List<Entity> {
+        val eye = frame.view.eye
+        val r = frame.range
+        return frame.level.getEntities(null, AABB(eye.x - r, eye.y - r, eye.z - r, eye.x + r, eye.y + r, eye.z + r).inflate(2.0))
+    }
+
+    private fun drawnToPlayer(mc: Minecraft, frame: HeightGridReader.DrawnFrame, entity: Entity): Boolean {
+        val eye = frame.view.eye
+        return !(mc.options.cameraType.isFirstPerson && entity === frame.camera) &&
+            !entity.isInvisibleTo(frame.player) &&
+            entity.shouldRender(eye.x, eye.y, eye.z) &&
+            mc.entityRenderDispatcher.getRenderer(entity) !is NoopRenderer
+    }
+
+    /** The entity's type, by display name: never its custom name, a player's name or what it holds. */
+    private fun kind(entity: Entity) = entity.type.description.string
+
+    /** The entity's bounding box where the frame drew it. */
+    private fun box(entity: Entity, partialTick: Float): Box {
+        val drawn = entity.boundingBox.move(entity.getPosition(partialTick).subtract(entity.position()))
+        return Box(drawn.minX, drawn.minY, drawn.minZ, drawn.maxX, drawn.maxY, drawn.maxZ)
+    }
+}
