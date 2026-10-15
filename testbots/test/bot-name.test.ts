@@ -18,13 +18,17 @@ describe("bot names", () => {
 		fc.assert(fc.property(fc.string().filter((name) => !name.startsWith("tb_")), (name) => parseBotName(name).isErr()));
 	});
 
-	test("an accepted name starts with tb_ and fits a Minecraft name", () => {
-		fc.assert(
-			fc.property(fc.string(), (name) => {
-				const parsed = parseBotName(name);
+	test("tb_ plus a suffix is accepted exactly when the name fits 16 characters and uses only letters, digits and underscores", () => {
+		const allowed = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"];
+		const suffix = fc.string({ unit: fc.constantFrom(...allowed, " ", "-", "é"), minLength: 1, maxLength: 20, size: "max" });
 
-				return parsed.isErr() || (parsed.value.startsWith("tb_") && parsed.value.length <= 16);
+		fc.assert(
+			fc.property(suffix, (rest) => {
+				const name = `tb_${rest}`;
+
+				return parseBotName(name).isOk() === (name.length <= 16 && [...rest].every((char) => allowed.includes(char)));
 			}),
+			{ numRuns: 1_000 },
 		);
 	});
 });
