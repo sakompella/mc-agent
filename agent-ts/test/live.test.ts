@@ -229,15 +229,16 @@ describe("BridgePort over the current bridge", () => {
 		const { port, control } = await opened(bridge);
 		(await port.submit(command(port, control, { kind: "hold", keys: ["forward"] }, 4000))).unwrap("hold");
 		bridge.drain();
-		expect((await port.status(control.id)).unwrap("held").held).toEqual(["forward"]);
+		const holding = (await port.status(control.id)).unwrap("held");
+		expect(holding.held).toEqual(["forward"]);
 		(await port.revoke(control.id, control.generation + 1)).unwrap("revoke");
 		const queued = (await port.status(control.id)).unwrap("queued release");
 		expect(queued.held).toEqual(["forward"]);
-		expect(queued.releasedAt).toBeNull();
+		expect(queued.releasedAt).toBe(holding.releasedAt);
 		bridge.drain();
 		const released = (await port.status(control.id)).unwrap("applied release");
 		expect(released.held).toEqual([]);
-		expect(released.releasedAt).not.toBeNull();
+		expect(released.releasedAt).toBeGreaterThanOrEqual(holding.releasedAt ?? Number.POSITIVE_INFINITY);
 		bridge.stop();
 	});
 

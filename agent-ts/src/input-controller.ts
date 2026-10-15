@@ -315,7 +315,7 @@ export class InputController {
 		});
 	}
 
-	/** Polls the bridge's status until the command shows as applied. A command that expired or was revoked first never ran. */
+	/** Polls the bridge's status until the command shows as applied. A command that expired or was revoked first never ran, and one still queued or unheard of after its lease ended has an unknown outcome. */
 	private async awaitApplied(entry: Running, command: CommandId, until: Instant): Promise<BridgeInstant | null> {
 		const { clock, port } = this.deps;
 		const { action, abort } = entry;
@@ -354,7 +354,7 @@ export class InputController {
 				return null;
 			}
 
-			if (mine === undefined && clock.now() > until + 500) {
+			if ((mine === undefined || mine.state === "queued") && clock.now() > until + 500) {
 				await this.terminal(action, { kind: "application-unknown", command });
 
 				return null;
