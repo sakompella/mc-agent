@@ -105,7 +105,7 @@ object Sight {
 
     /**
      * The entities in view, nearest first. An entity is in view when some sample point on its box is on the screen, not under [mask], and
-     * in line of sight from the eye: not behind a block that occludes in [world]. Where it is on the screen is the centre of the extent of
+     * in line of sight from the eye: not behind a block of [world] that occludes or collides ([BlockView.sightBlocker]). Where it is on the screen is the centre of the extent of
      * those visible points. Entities beyond [range] (how far the frame draws) and entities the player is not shown are left out.
      */
     fun entities(view: FrameView, world: VoxelWorld, mask: ScreenMask, candidates: List<Candidate>, range: Double): EntitiesReport {

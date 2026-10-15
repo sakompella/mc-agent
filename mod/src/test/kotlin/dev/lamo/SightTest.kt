@@ -157,9 +157,16 @@ class SightTest {
     }
 
     @Property
-    fun nonOccludingBlocksDoNotHideAnEntity(@ForAll("behindAWall") scene: Behind) {
+    fun aBlockWithCollisionHidesAnEntityWhetherOrNotItOccludes(@ForAll("behindAWall") scene: Behind) {
         val entity = listOf(mob("Zombie", scene.centre))
-        for (clear in listOf(GLASS, WATER_BLOCK)) {
+        assertEquals(listOf("Zombie"), listed(scene.rig, OPEN, entity).map { it.kind }, "in the open it is in view")
+        assertEquals(emptyList<String>(), listed(scene.rig, wallAt(scene.wallZ, SOLID_WITHOUT_OCCLUSION), entity).map { it.kind })
+    }
+
+    @Property
+    fun blocksWithNeitherOcclusionNorCollisionAndFluidsDoNotHideAnEntity(@ForAll("behindAWall") scene: Behind) {
+        val entity = listOf(mob("Zombie", scene.centre))
+        for (clear in listOf(PLANT, WATER_BLOCK)) {
             assertEquals(listOf("Zombie"), listed(scene.rig, wallAt(scene.wallZ, clear), entity).map { it.kind })
         }
     }
@@ -300,7 +307,9 @@ class SightTest {
         val NO_MASK = ScreenMask(1920, 1080, emptyList())
         private val CUBE = listOf(Box(0.0, 0.0, 0.0, 1.0, 1.0, 1.0))
         val FULL_BLOCK = BlockView(CUBE, CUBE, null, occludes = true)
-        val GLASS = BlockView(CUBE, CUBE, null, occludes = false)
+        /** Drawn solid and colliding but without canOcclude, like a closed door or a cauldron. */
+        val SOLID_WITHOUT_OCCLUSION = BlockView(CUBE, CUBE, null, occludes = false)
+        val PLANT = BlockView(listOf(Box(0.2, 0.0, 0.2, 0.8, 0.6, 0.8)), emptyList(), null, occludes = false)
         val WATER_BLOCK = BlockView(emptyList(), emptyList(), FluidView(FluidKind.WATER, 1.0))
     }
 }

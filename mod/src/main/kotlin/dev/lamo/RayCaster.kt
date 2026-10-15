@@ -24,7 +24,7 @@ class FluidView(val kind: FluidKind, val surface: Double)
 
 /**
  * Drawn and colliding boxes in a block's own space. Only the face at the first drawn hit may supply height evidence. [occludes] is the
- * block state's own canOcclude: whether what it draws hides what is behind it from entities' sight (water, glass and leaves do not).
+ * block state's own canOcclude, which [sightBlocker] reads together with the collision shape.
  */
 class BlockView(val drawn: List<Box>, val collision: List<Box>, val fluid: FluidView?, val occludes: Boolean = false) {
     val collisionTops get() = collision.map { it.maxY }
@@ -35,8 +35,12 @@ class BlockView(val drawn: List<Box>, val collision: List<Box>, val fluid: Fluid
             ((it.minY == 0.0 && (it.maxY == 0.5 || it.maxY == 1.0)) || (it.minY == 0.5 && it.maxY == 1.0))
     }
 
-    /** What this block space is to a line of sight: its drawn shape if it [occludes], nothing otherwise. Water, glass and leaves hide nothing. */
-    val sightBlocker: BlockView by lazy { if (occludes) BlockView(drawn, collision, null, true) else EMPTY }
+    /**
+     * What this block space is to a line of sight: its drawn shape if the block [occludes] or has a collision shape, nothing otherwise.
+     * The conservative side: canOcclude is a light and face-culling flag, and blocks drawn solid can lack it (doors, trapdoors, cauldrons).
+     * Only blocks with neither, and fluids, let sight through. Glass and leaves have collision, so they hide: an omission is allowed.
+     */
+    val sightBlocker: BlockView by lazy { if (occludes || collision.isNotEmpty()) BlockView(drawn, collision, null) else EMPTY }
 
     companion object {
         val EMPTY = BlockView(emptyList(), emptyList(), null)
