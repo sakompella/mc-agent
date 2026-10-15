@@ -19,7 +19,7 @@ import { RunRecorder, runDirectory } from "../recorder.ts";
 import { AgentRuntime } from "../runtime.ts";
 import { BridgePort } from "./bridge-port.ts";
 import { OwnerInbox } from "./inbox.ts";
-import { lavaAhead, pixelAnalyzer } from "./pixels.ts";
+import { pixelAnalyzer } from "./pixels.ts";
 import { type CallCost, StepLog, type StepUsage } from "./steps.ts";
 
 export const MOVEMENT_BACKENDS = ["decider", "haiku"] as const;
@@ -129,7 +129,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		recorder.saveFrame(bytes.value);
 	};
 
-	const inner = classifierPolicy({ models, model: options.movement === "decider" ? deciderModel() : haikuMockModel(), readFrame, timeoutMs: 5000, groundCheck: lavaAhead });
+	const inner = classifierPolicy({ models, model: options.movement === "decider" ? deciderModel() : haikuMockModel(), readFrame, timeoutMs: 5000 });
 
 	const movement: ControlPolicy = {
 		async propose(packet, signal) {

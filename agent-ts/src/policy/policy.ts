@@ -31,8 +31,6 @@ export type PolicyResult =
 			proposal: ActionProposal;
 			/** Probability the chosen action was given, when the model reports one (vote share, or the service's own). */
 			confidence: number | null;
-			/** Probability that something ahead is a hazard, when asked. A forward action is vetoed when it is high. */
-			hazard: number | null;
 			usage: CallUsage | null;
 	  }
 	| { kind: "hand-back"; reason: "not-movement" | "unsure"; why: BoundedText; usage: CallUsage | null };

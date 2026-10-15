@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { deflateSync } from "node:zlib";
 import { join } from "node:path";
 import fc from "fast-check";
 import { systemClock } from "../src/clock.ts";
@@ -11,7 +10,7 @@ import { InputController } from "../src/input-controller.ts";
 import { BridgePort, type InputBody } from "../src/live/bridge-port.ts";
 import { OwnerInbox } from "../src/live/inbox.ts";
 import { parseModScreen } from "../src/live/mod-screen.ts";
-import { GROUND_AHEAD, lavaAhead, lavaShare, lumaGrid, pixelAnalyzer } from "../src/live/pixels.ts";
+import { lumaGrid, pixelAnalyzer } from "../src/live/pixels.ts";
 import type { BridgeInput, ControlSession, SubmitCommand } from "../src/port.ts";
 import { renderScreenState, unreportedScreen } from "../src/screen.ts";
 
@@ -370,48 +369,6 @@ describe("the input controller over BridgePort", () => {
 });
 
 
-type Rgb = readonly [number, number, number];
-
-/** An RGB PNG of the given size, unfiltered, painted by `paint`. */
-function pngOf(width: number, height: number, paint: (x: number, y: number) => Rgb): Uint8Array {
-	const raw = new Uint8Array(height * (width * 3 + 1));
-
-	for (let y = 0; y < height; y++) {
-		for (let x = 0; x < width; x++) raw.set(paint(x, y), y * (width * 3 + 1) + 1 + x * 3);
-	}
-
-	const chunk = (type: string, body: Uint8Array): Uint8Array => {
-		const out = new Uint8Array(12 + body.length);
-		const view = new DataView(out.buffer);
-		view.setUint32(0, body.length);
-		out.set(new TextEncoder().encode(type), 4);
-		out.set(body, 8);
-		view.setUint32(8 + body.length, Bun.hash.crc32(out.subarray(4, 8 + body.length)));
-
-		return out;
-	};
-
-	const header = new Uint8Array(13);
-	new DataView(header.buffer).setUint32(0, width);
-	new DataView(header.buffer).setUint32(4, height);
-	header.set([8, 2, 0, 0, 0], 8);
-
-	return new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", new Uint8Array())]));
-}
-
-const STONE: Rgb = [125, 125, 125];
-
-const LAVA: Rgb = [207, 79, 14];
-
-const GOLD_SHADE: Rgb = [241, 187, 71];
-
-/** Whether the centre of pixel (x, y) is inside the rectangle, given in 0..1 of the picture. */
-const inRect = (x: number, y: number, r: { x: number; y: number; w: number; h: number }, width: number, height: number) => {
-	const [cx, cy] = [(x + 0.5) / width, (y + 0.5) / height];
-
-	return cx >= r.x && cx < r.x + r.w && cy >= r.y && cy < r.y + r.h;
-};
-
 describe("live pixels and the mod's screen", () => {
 	test("the PNG decoder reads the bridge's frame into a brightness grid: sky above, ground below", () => {
 		const grid = lumaGrid(FRAME, 16, 9)!;
@@ -419,32 +376,6 @@ describe("live pixels and the mod's screen", () => {
 		const mean = (row: number) => grid.cells.slice(row * 16, row * 16 + 16).reduce((a, b) => a + b, 0) / 16;
 		expect(mean(0)).toBeGreaterThan(mean(8));
 		expect(lumaGrid(new Uint8Array([1, 2, 3]), 16, 9)).toBeNull();
-	});
-
-	test("lava on the ground right ahead is seen from the pixels (the saved lava frame too), and lava off to the side, far up the picture or gold is not", () => {
-		const [w, h] = [64, 36];
-		const near = pngOf(w, h, (x, y) => (inRect(x, y, GROUND_AHEAD, w, h) ? LAVA : STONE));
-		const side = pngOf(w, h, (x, y) => (x > 0.75 * w && y > 0.6 * h ? LAVA : STONE));
-		const far = pngOf(w, h, (x, y) => (y > 0.4 * h && y < 0.55 * h ? LAVA : STONE));
-		const gold = pngOf(w, h, (x, y) => (inRect(x, y, GROUND_AHEAD, w, h) ? GOLD_SHADE : STONE));
-		expect(lavaShare(near)).toBe(1);
-		expect([lavaAhead(near), lavaAhead(side), lavaAhead(far), lavaAhead(gold), lavaAhead(FRAME)]).toEqual([true, false, false, false, true]);
-		expect(lavaShare(new Uint8Array([1, 2, 3]))).toBeNull();
-	});
-
-	test("lava painted anywhere outside the ground ahead never stops a step, and a quarter of the ground ahead always does", () => {
-		const [w, h] = [40, 24];
-		const rect = fc.record({ x: fc.double({ min: 0, max: 1, noNaN: true }), y: fc.double({ min: 0, max: 1, noNaN: true }), w: fc.double({ min: 0, max: 1, noNaN: true }), h: fc.double({ min: 0, max: 1, noNaN: true }) });
-		fc.assert(
-			fc.property(rect, (r) => {
-				const outside = pngOf(w, h, (x, y) => (inRect(x, y, r, w, h) && !inRect(x, y, GROUND_AHEAD, w, h) ? LAVA : STONE));
-
-				return !lavaAhead(outside);
-			}),
-			{ numRuns: 50 },
-		);
-		const quarter = { ...GROUND_AHEAD, w: GROUND_AHEAD.w / 2, h: GROUND_AHEAD.h / 2 };
-		expect(lavaAhead(pngOf(w, h, (x, y) => (inRect(x, y, quarter, w, h) ? LAVA : STONE)))).toBe(true);
 	});
 
 	test("the analyzer's signature stays put for the same picture and moves for a different one", () => {

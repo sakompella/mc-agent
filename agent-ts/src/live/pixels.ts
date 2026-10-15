@@ -104,43 +104,6 @@ export function lumaGrid(png: Uint8Array, cols: number, rows: number): LumaGrid 
 	return { cols, rows, cells: sums.map((sum, i) => sum / Math.max(1, counts[i]!)) };
 }
 
-/**
- * The ground the next step or two lands on, in a first-person frame at the normal field of view: the middle of the picture, above the
- * hotbar and left of the hand. Calibrated on saved frames (`agent-ts/calibration/README.md`).
- */
-export const GROUND_AHEAD = { x: 0.3, y: 0.6, w: 0.4, h: 0.26 } as const;
-
-/** Lava's own colours: bright red and orange with little blue. The gold block's dark edges stay below the red-minus-green margin. */
-const isLavaColour = (r: number, g: number, b: number): boolean => r > 180 && b < 80 && r - g > 100;
-
-/** The share of the region's pixels (those whose centres are in it) that have lava's colours, 0..1. Null when the PNG is not one the bridge serves. */
-export function lavaShare(png: Uint8Array, region: { x: number; y: number; w: number; h: number } = GROUND_AHEAD): number | null {
-	const decoded = decodePng(png);
-
-	if (decoded === null) return null;
-	const { width, height, channels, pixels } = decoded;
-	const first = (at: number, size: number): number => Math.max(0, Math.ceil(at * size - 0.5));
-	const [x0, x1] = [first(region.x, width), first(region.x + region.w, width)];
-	const [y0, y1] = [first(region.y, height), first(region.y + region.h, height)];
-	let lava = 0;
-
-	for (let y = y0; y < y1; y++) {
-		for (let x = x0; x < x1; x++) {
-			const p = (y * width + x) * channels;
-
-			if (isLavaColour(pixels[p]!, pixels[p + 1]!, pixels[p + 2]!)) lava += 1;
-		}
-	}
-
-	return lava / Math.max(1, (x1 - x0) * (y1 - y0));
-}
-
-/** More than this share of lava colour on the ground ahead stops a forward step. On 208 labelled saved frames, lava within about two blocks straight ahead gave 0.12 or more (one borderline frame 0.05), and lava farther off or to the side 0.08 or less. */
-export const LAVA_AHEAD_SHARE = 0.1;
-
-/** Lava on the ground the next forward step lands on, from the pixels alone. */
-export const lavaAhead = (png: Uint8Array): boolean => (lavaShare(png) ?? 0) > LAVA_AHEAD_SHARE;
-
 /** The mean absolute difference of two grids of one size, 0..255. */
 export const gridDistance = (a: LumaGrid, b: LumaGrid): number => a.cells.reduce((sum, value, i) => sum + Math.abs(value - b.cells[i]!), 0) / a.cells.length;
 

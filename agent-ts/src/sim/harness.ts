@@ -46,6 +46,8 @@ export type HarnessOptions = {
 	reduce?: Partial<ReduceConfig>;
 	frameLimits?: FrameStoreLimits;
 	canaries?: readonly string[];
+	/** Reads the frames. Default: `simAnalyzer`, which reads the stand-in pixels; a run that serves a real picture needs the live one. */
+	analyzer?: FrameAnalyzer;
 };
 
 export const SESSION_ID = sessionId("session-1");
@@ -106,7 +108,7 @@ export class Harness {
 			model: MODEL,
 			movement: this.movement,
 			gui: this.gui,
-			analyzer: simAnalyzer,
+			analyzer: options.analyzer ?? simAnalyzer,
 			store: this.store,
 			session: SESSION_ID,
 			profile: { name: text("lamo", 60), about: text("A curious character who likes building and helping the owner.", 120) },

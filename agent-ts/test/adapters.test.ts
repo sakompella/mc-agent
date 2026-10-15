@@ -12,7 +12,7 @@ import { guiRequest, parseGuiAnswer, sonnetGui } from "../src/policy/gui-sonnet.
 import { SONNET_LOW } from "../src/endpoint.ts";
 import type { GuiPacket } from "../src/policy/policy.ts";
 import { Result } from "better-result";
-import { classifierPolicy, controlContext, DEFAULT_HAZARD_THRESHOLD, failureOf, MOVEMENT_QUESTIONS } from "../src/policy/classifier.ts";
+import { classifierPolicy, controlContext, failureOf, MOVEMENT_QUESTIONS } from "../src/policy/classifier.ts";
 import { deciderApiKey, deciderModel, deciderProvider, deciderRequest, envFileValue, normalizeAnswer, stateText } from "../src/policy/decider.ts";
 import { haikuMockModel, haikuMockProvider, haikuRequest } from "../src/policy/haiku-mock.ts";
 import { type ControlPacket, MOVEMENT_CHOICE_IDS, MOVEMENT_CHOICES } from "../src/policy/policy.ts";
@@ -93,6 +93,13 @@ const boolAnswer = (answer: ClassifierAnswer | undefined) => {
 
 const FAST_CONTEXT = (): ClassifierContext => controlContext(controlPacket(), PNG);
 
+/** The movement context with a yes/no question added. The adapters answer any choice and bool questions, and a bool answer is the chance of yes. */
+const YES_NO_CONTEXT = (): ClassifierContext => {
+	const context = FAST_CONTEXT();
+
+	return { ...context, questions: { ...context.questions, daytime: { type: "bool", instructions: "Is it daytime?", criteria: { true: "Yes, it is day", false: "No, it is night" } } } };
+};
+
 describe("haiku mock request", () => {
 	const request = haikuRequest(haikuMockModel(), FAST_CONTEXT());
 
@@ -102,9 +109,9 @@ describe("haiku mock request", () => {
 		const { schema } = request.output_config.format;
 		expect(request.output_config.format.type).toBe("json_schema");
 		expect(schema.properties.action!.enum).toEqual([...MOVEMENT_CHOICE_IDS]);
-		expect(schema.properties.hazard!.enum).toEqual(["yes", "no"]);
-		expect(schema.required).toEqual(["action", "hazard"]);
+		expect(schema.required).toEqual(["action"]);
 		expect(schema.additionalProperties).toBe(false);
+		expect(haikuRequest(haikuMockModel(), YES_NO_CONTEXT()).output_config.format.schema.properties.daytime!.enum).toEqual(["yes", "no"]);
 		expect(request.max_tokens).toBeLessThanOrEqual(256);
 		expect(request.messages.map((m) => m.role)).toEqual(["user"]);
 		expect(JSON.stringify(request)).not.toMatch(/prefill|stop_sequences/u);
@@ -126,18 +133,18 @@ describe("haiku mock request", () => {
 		expect(Object.keys(context.state).sort()).toEqual(["input_held", "last_outcomes", "objective", "screen"]);
 		expect(findEvaluatorLeaks(JSON.stringify(context.state), ["forest", "4242001"])).toEqual([]);
 		expect(context.images).toHaveLength(1);
-		expect(Object.keys(context.questions)).toEqual(["action", "hazard"]);
+		expect(Object.keys(context.questions)).toEqual(["action"]);
 	});
 });
 
 describe("haiku mock service", () => {
-	const answer = (action: string, hazard = "no", screen = "play") => haikuAnswer({ action, hazard, screen });
+	const answer = (action: string, daytime = "no", screen = "play") => haikuAnswer({ action, daytime, screen });
 
 	const classifyWith = async (options: Parameters<typeof haikuMockProvider>[0], script: Parameters<typeof scriptedFetch>[0]) => {
 		const { fetch, sent } = scriptedFetch(script);
 		const models = createModels();
 		models.setProvider(haikuMockProvider({ apiKey: () => SECRET, fetch, ...options }));
-		const result = await models.classify(haikuMockModel("http://endpoint.test"), FAST_CONTEXT());
+		const result = await models.classify(haikuMockModel("http://endpoint.test"), YES_NO_CONTEXT());
 
 		return { result, sent };
 	};
@@ -150,7 +157,7 @@ describe("haiku mock service", () => {
 		expect(JSON.stringify(sent[0]!.body)).not.toContain(SECRET);
 		expect(result.stopReason).toBe("stop");
 		expect(result.answers.action).toMatchObject({ type: "choice", choice: "forward-short", confidence: 1 });
-		expect(result.answers.hazard).toEqual({ type: "bool", probability: 1 });
+		expect(result.answers.daytime).toEqual({ type: "bool", probability: 1 });
 		expect(result.usage).toMatchObject({ input: 700, output: 20, cost: { total: 0 } });
 	});
 
@@ -161,7 +168,7 @@ describe("haiku mock service", () => {
 		expect(action.choice).toBe("forward-short");
 		expect(action.probabilities["forward-short"]).toBe(0.75);
 		expect(action.probabilities.stop).toBe(0.25);
-		expect(result.answers.hazard).toEqual({ type: "bool", probability: 0.75 });
+		expect(result.answers.daytime).toEqual({ type: "bool", probability: 0.75 });
 		expect(result.usage?.input).toBe(2800);
 	});
 
@@ -178,7 +185,7 @@ describe("haiku mock service", () => {
 
 	test("null cache counts in the usage are read as zero, and a reply that is not JSON text is malformed", async () => {
 		const usage = { input_tokens: 700, output_tokens: 20, cache_creation_input_tokens: null, cache_read_input_tokens: 5 };
-		const counted = await classifyWith({}, [json({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ action: "stop", hazard: "no" }) }], usage })]);
+		const counted = await classifyWith({}, [json({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ action: "stop", daytime: "no" }) }], usage })]);
 		expect(counted.result.stopReason).toBe("stop");
 		expect(counted.result.usage).toMatchObject({ input: 705, output: 20 });
 		const prose = await classifyWith({}, [json({ content: [{ type: "text", text: "go forward" }] })]);
@@ -206,15 +213,15 @@ describe("haiku mock service", () => {
 	test("vote shares sum to one and the choice is one of the top shares", async () => {
 		await fc.assert(
 			fc.asyncProperty(
-				fc.array(fc.record({ action: fc.constantFrom(...MOVEMENT_CHOICE_IDS), hazard: fc.constantFrom("yes", "no"), screen: fc.constantFrom(...SCREENS) }), { minLength: 1, maxLength: 7 }),
+				fc.array(fc.record({ action: fc.constantFrom(...MOVEMENT_CHOICE_IDS), daytime: fc.constantFrom("yes", "no"), screen: fc.constantFrom(...SCREENS) }), { minLength: 1, maxLength: 7 }),
 				async (votes) => {
 					const { result } = await classifyWith({ samples: votes.length }, votes.map((v) => haikuAnswer(v)));
 					const action = choiceAnswer(result.answers.action);
 					const shares = Object.values(action.probabilities);
 					const top = Math.max(...shares);
-					const yes = votes.filter((v) => v.hazard === "yes").length / votes.length;
+					const yes = votes.filter((v) => v.daytime === "yes").length / votes.length;
 
-					return Math.abs(shares.reduce((a, b) => a + b, 0) - 1) < 1e-9 && action.probabilities[action.choice] === top && action.confidence === top && boolAnswer(result.answers.hazard).probability === yes;
+					return Math.abs(shares.reduce((a, b) => a + b, 0) - 1) < 1e-9 && action.probabilities[action.choice] === top && action.confidence === top && boolAnswer(result.answers.daytime).probability === yes;
 				},
 			),
 			{ numRuns: 50 },
@@ -240,14 +247,14 @@ describe("decider service", () => {
 	const choice = (probabilities: Record<string, number>) => ({ type: "choice", choice: Object.keys(probabilities).join("|"), probabilities, confidence: 0.5 });
 	const rest = (top: string, p: number) => Object.fromEntries(MOVEMENT_CHOICE_IDS.map((id) => [id, id === top ? p : (1 - p) / (MOVEMENT_CHOICE_IDS.length - 1)]));
 	const screens = (top: string) => Object.fromEntries(SCREENS.map((id) => [id, id === top ? 0.96 : 0.01]));
-	const good = { action: choice(rest("forward-short", 0.8)), hazard: choice({ yes: 0.1, no: 0.9 }), screen: choice(screens("play")) };
+	const good = { action: choice(rest("forward-short", 0.8)), daytime: choice({ yes: 0.1, no: 0.9 }), screen: choice(screens("play")) };
 	const usage = { input_tokens: 1225, output_tokens: 3, cost: 0.0000245 };
 
 	const classifyWith = async (script: Parameters<typeof scriptedFetch>[0], clock = virtualSleep()) => {
 		const { fetch, sent } = scriptedFetch(script);
 		const models = createModels();
 		models.setProvider(deciderProvider({ apiKey: () => SECRET, fetch, sleep: clock.sleep }));
-		const result = await models.classify(deciderModel(), FAST_CONTEXT());
+		const result = await models.classify(deciderModel(), YES_NO_CONTEXT());
 
 		return { result, sent, clock };
 	};
@@ -263,17 +270,17 @@ describe("decider service", () => {
 		expect(request.body.state[0]).toStartWith("Objective: Walk toward the open area ahead.");
 		expect(request.body.state[1]).toEqual({ type: "image_url", image_url: { url: `data:image/png;base64,${Buffer.from(PNG).toString("base64")}` } });
 		expect(request.body.questions.action).toMatchObject({ type: "choice", criteria: expect.objectContaining({ "forward-short": expect.any(String), "ask-main": expect.any(String), "not-movement": expect.any(String) }) });
-		expect(request.body.questions.hazard).toMatchObject({ type: "choice", criteria: { yes: expect.any(String), no: expect.any(String) } });
+		expect(request.body.questions.daytime).toMatchObject({ type: "choice", criteria: { yes: expect.any(String), no: expect.any(String) } });
 		expect(JSON.stringify(request.body)).not.toContain(SECRET);
-		expect(result.answers.hazard).toMatchObject({ type: "bool", probability: expect.closeTo(0.1, 9) });
+		expect(result.answers.daytime).toMatchObject({ type: "bool", probability: expect.closeTo(0.1, 9) });
 		expect(result.answers.action).toMatchObject({ choice: "forward-short" });
 		expect(result.usage).toMatchObject({ input: 1225, output: 3, cost: { total: 0.0000245 } });
 	});
 
 	test("an answer wrapped in `result` and a noul answer are read like normalize_answers reads them", async () => {
-		const { result } = await classifyWith([json({ success: true, result: { answers: { ...good, hazard: { type: "noul", noul: 0.7 } }, usage } })]);
+		const { result } = await classifyWith([json({ success: true, result: { answers: { ...good, daytime: { type: "noul", noul: 0.7 } }, usage } })]);
 		expect(result.stopReason).toBe("stop");
-		expect(result.answers.hazard).toMatchObject({ type: "bool", probability: expect.closeTo(0.7, 9) });
+		expect(result.answers.daytime).toMatchObject({ type: "bool", probability: expect.closeTo(0.7, 9) });
 	});
 
 	test("probabilities are validated as the Python does, then renormalised", () => {
@@ -302,7 +309,7 @@ describe("decider service", () => {
 	});
 
 	test("malformed answers are an error, and the usage of the billed call is kept", async () => {
-		const { result } = await classifyWith([json({ answers: { ...good, hazard: choice({ yes: 0.2, no: 0.2 }) }, usage })]);
+		const { result } = await classifyWith([json({ answers: { ...good, daytime: choice({ yes: 0.2, no: 0.2 }) }, usage })]);
 		expect(result.stopReason).toBe("error");
 		expect(result.errorMessage).toContain("malformed");
 		expect(result.usage?.input).toBe(1225);
@@ -377,20 +384,17 @@ describe("secrets", () => {
 
 // The movement controller
 
-const answers = (action: string, hazard: number, extra: Partial<ClassifierResult> = {}): ClassifierResult => ({
+const answers = (action: string, extra: Partial<ClassifierResult> = {}): ClassifierResult => ({
 	api: "x",
 	provider: "x",
 	model: "x",
 	stopReason: "stop",
 	timestamp: 0,
-	answers: {
-		action: { type: "choice", choice: action, probabilities: { [action]: 0.8 }, confidence: 0.8 },
-		hazard: { type: "bool", probability: hazard },
-	},
+	answers: { action: { type: "choice", choice: action, probabilities: { [action]: 0.8 }, confidence: 0.8 } },
 	...extra,
 });
 
-const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => ClassifierResult), options: { hazardThreshold?: number; askMainHazard?: number; groundCheck?: () => boolean } = {}) => {
+const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => ClassifierResult)) => {
 	const seen: ClassifierContext[] = [];
 
 	const models = {
@@ -401,78 +405,45 @@ const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => 
 		},
 	};
 
-	return { policy: classifierPolicy({ models, model: haikuMockModel(), readFrame, ...options }), seen };
+	return { policy: classifierPolicy({ models, model: haikuMockModel(), readFrame }), seen };
 };
 
-const isForward = (intent: { kind: string; direction?: string }) => intent.kind === "move" && intent.direction === "forward";
-
 describe("the movement controller on a classifier", () => {
-	test("one classify call per packet, with the fixed questions and the frame in images", async () => {
-		const { policy, seen } = policyOver(answers("forward-medium", 0.05));
+	test("one classify call per packet, with the fixed question and the frame in images", async () => {
+		const { policy, seen } = policyOver(answers("forward-medium"));
 		await policy.propose(controlPacket(), NEVER);
 		expect(seen).toHaveLength(1);
-		expect(Object.keys(seen[0]!.questions)).toEqual(["action", "hazard"]);
+		expect(Object.keys(seen[0]!.questions)).toEqual(["action"]);
 		expect(seen[0]!.questions).toEqual(MOVEMENT_QUESTIONS);
 		expect(seen[0]!.images).toHaveLength(1);
 		expect(JSON.stringify(seen[0]!.state)).toContain("Walk toward the open area ahead.");
 	});
 
-	test("a low hazard keeps the chosen action and reports its probability", async () => {
-		const { policy } = policyOver(answers("forward-medium", 0.05));
+	test("the chosen action goes out as it is, with its probability", async () => {
+		const { policy } = policyOver(answers("forward-medium"));
 		const result = (await policy.propose(controlPacket(), NEVER)).unwrap("result");
 		expect(result.kind === "act" && result.proposal.intent).toEqual(MOVEMENT_CHOICES["forward-medium"]);
 		expect(result.kind === "act" && result.confidence).toBeCloseTo(0.8);
 	});
 
-	test("a hazard above the threshold vetoes a forward action to stop, and a very high one hands back to the main model", async () => {
-		const veto = (await policyOver(answers("forward-short", 0.5)).policy.propose(controlPacket(), NEVER)).unwrap("veto");
-		expect(veto.kind === "act" && veto.proposal.intent.kind).toBe("stop");
-		const ask = (await policyOver(answers("forward-short", 0.95)).policy.propose(controlPacket(), NEVER)).unwrap("ask");
-		expect(ask).toMatchObject({ kind: "hand-back", reason: "unsure" });
-		const back = (await policyOver(answers("back-short", 0.95)).policy.propose(controlPacket(), NEVER)).unwrap("back");
-		expect(back.kind).toBe("act");
-	});
-
-	test("the pixel check of the ground ahead vetoes a forward step even when the model sees no hazard, and leaves other moves alone", async () => {
-		const options = { groundCheck: () => true };
-		const forward = (await policyOver(answers("forward-medium", 0.01), options).policy.propose(controlPacket(), NEVER)).unwrap("forward");
-		expect(forward).toMatchObject({ kind: "act", proposal: { intent: { kind: "stop" }, reason: "stop: lava on the ground ahead" } });
-		const strafe = (await policyOver(answers("strafe-left-short", 0.01), options).policy.propose(controlPacket(), NEVER)).unwrap("strafe");
-		expect(strafe.kind === "act" && strafe.proposal.intent).toEqual(MOVEMENT_CHOICES["strafe-left-short"]);
-	});
-
-	test("three vetoed forward steps in a row hand back to the main model, and an allowed step in between starts the count again", async () => {
-		const script = [0.5, 0.5, 0.05, 0.5, 0.5, 0.5];
-		let call = 0;
-		const { policy } = policyOver(() => answers("forward-short", script[call++]!));
-		const kinds: string[] = [];
-
-		for (const _ of script) {
-			const result = (await policy.propose(controlPacket(), NEVER)).unwrap("step");
-			kinds.push(result.kind === "hand-back" ? `back:${result.reason}` : result.proposal.intent.kind);
-		}
-
-		expect(kinds).toEqual(["stop", "stop", "move", "stop", "stop", "back:unsure"]);
-	});
-
 	test("not-movement hands the screen to the GUI controller, and so does any move on a screen that is not the game", async () => {
-		const notMovement = (await policyOver(answers("not-movement", 0.1)).policy.propose(controlPacket(), NEVER)).unwrap("nm");
+		const notMovement = (await policyOver(answers("not-movement")).policy.propose(controlPacket(), NEVER)).unwrap("nm");
 		expect(notMovement).toMatchObject({ kind: "hand-back", reason: "not-movement" });
-		const onMenu = (await policyOver(answers("forward-medium", 0.1)).policy.propose(controlPacket({ screen: "inventory" }), NEVER)).unwrap("menu");
+		const onMenu = (await policyOver(answers("forward-medium")).policy.propose(controlPacket({ screen: "inventory" }), NEVER)).unwrap("menu");
 		expect(onMenu).toMatchObject({ kind: "hand-back", reason: "not-movement" });
-		const ask = (await policyOver(answers("ask-main", 0.1)).policy.propose(controlPacket(), NEVER)).unwrap("ask");
+		const ask = (await policyOver(answers("ask-main")).policy.propose(controlPacket(), NEVER)).unwrap("ask");
 		expect(ask).toMatchObject({ kind: "hand-back", reason: "unsure" });
 	});
 
 	test("usage comes from result.usage with cost.total", async () => {
 		const usage = { input: 900, output: 4, cacheRead: 0, cacheWrite: 0, totalTokens: 904, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.000018 } };
-		const { policy } = policyOver(answers("stop", 0.1, { usage }));
+		const { policy } = policyOver(answers("stop", { usage }));
 		const result = (await policy.propose(controlPacket(), NEVER)).unwrap("usage");
 		expect(result.kind === "act" && result.usage).toEqual({ inputTokens: 900, outputTokens: 4, costUsd: 0.000018 });
 	});
 
 	test("a failed classify becomes a DecisionError with the cause named", async () => {
-		const failing = (errorMessage: string, stopReason: ClassifierResult["stopReason"] = "error") => policyOver({ ...answers("stop", 0), stopReason, errorMessage, answers: {} }).policy.propose(controlPacket(), NEVER);
+		const failing = (errorMessage: string, stopReason: ClassifierResult["stopReason"] = "error") => policyOver({ ...answers("stop"), stopReason, errorMessage, answers: {} }).policy.propose(controlPacket(), NEVER);
 
 		const why = async (message: string, stop?: ClassifierResult["stopReason"]) => {
 			const outcome = await failing(message, stop);
@@ -487,28 +458,27 @@ describe("the movement controller on a classifier", () => {
 		expect(await why("aborted", "aborted")).toBe("aborted");
 		const timeout = AbortSignal.timeout(1);
 		await Bun.sleep(5);
-		expect(failureOf({ ...answers("stop", 0), stopReason: "error" }, timeout)).toBe("timeout");
+		expect(failureOf({ ...answers("stop"), stopReason: "error" }, timeout)).toBe("timeout");
 	});
 
 	test("an answer outside the fixed choices is a parse failure", async () => {
-		const outcome = await policyOver(answers("fly", 0.1)).policy.propose(controlPacket(), NEVER);
+		const outcome = await policyOver(answers("fly")).policy.propose(controlPacket(), NEVER);
 		expect(outcome.isErr() && outcome.error.why).toBe("parse");
 	});
 
-	test("whatever the answers, the proposal is one of the fixed choices, and no forward step survives a hazard above the threshold", async () => {
-		const choices = fc.constantFrom(...MOVEMENT_CHOICE_IDS);
+	test("whatever the answer, the proposal is the chosen action unchanged, or a hand-back for a choice that is not a move or a screen that is not the game", async () => {
 		await fc.assert(
-			fc.asyncProperty(choices, fc.double({ min: 0, max: 1, noNaN: true }), fc.constantFrom("game", "inventory", "container"), async (choice, hazard, screen) => {
-				const outcome = await policyOver(answers(choice, hazard)).policy.propose(controlPacket({ screen }), NEVER);
+			fc.asyncProperty(fc.constantFrom(...MOVEMENT_CHOICE_IDS), fc.constantFrom("game", "inventory", "container"), async (choice, screen) => {
+				const outcome = await policyOver(answers(choice)).policy.propose(controlPacket({ screen }), NEVER);
 
 				if (outcome.isErr()) return false;
 				const result = outcome.value;
+				const handedBack = choice === "not-movement" || choice === "ask-main" || (screen !== "game" && choice !== "stop");
 
-				if (result.kind === "hand-back") return true;
-				const intent = result.proposal.intent;
-				const known = Object.values(MOVEMENT_CHOICES).some((c) => JSON.stringify(c) === JSON.stringify(intent));
+				if (result.kind === "hand-back") return handedBack;
+				const chosen = Object.entries(MOVEMENT_CHOICES).find(([id]) => id === choice)?.[1];
 
-				return known && !(isForward(intent) && hazard > DEFAULT_HAZARD_THRESHOLD);
+				return !handedBack && JSON.stringify(result.proposal.intent) === JSON.stringify(chosen);
 			}),
 		);
 	});

@@ -162,7 +162,7 @@ export function hourMovementScript(readFrame: ReadFrame): MovementScript {
 		if (view.target === "tree" && view.near) return handBack("a tree is right in front of me");
 		const choice = view.target === "owner" && view.near ? "stop" : "forward-medium";
 
-		return { kind: "act", proposal: proposalOf(choice), confidence: 0.9, hazard: 0.05, usage: null };
+		return { kind: "act", proposal: proposalOf(choice), confidence: 0.9, usage: null };
 	};
 }
 

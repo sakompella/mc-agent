@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { Message } from "@earendil-works/pi-ai";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ClassifierResult, Message } from "@earendil-works/pi-ai";
 import { SUMMARY_MARK } from "../src/compaction.ts";
 import { messageId, text } from "../src/ids.ts";
+import { pixelAnalyzer } from "../src/live/pixels.ts";
+import { classifierPolicy } from "../src/policy/classifier.ts";
+import { haikuMockModel } from "../src/policy/haiku-mock.ts";
+import type { BridgeInput } from "../src/port.ts";
 import { Harness } from "../src/sim/harness.ts";
 import { findEvaluatorLeaks } from "./leaks.ts";
 import { pictures } from "./support.ts";
@@ -188,5 +194,35 @@ describe("the GUI controller", () => {
 		expect(closed).toBeGreaterThanOrEqual(1);
 		expect(opened).toBeGreaterThanOrEqual(closed);
 		expect(h.runtime.state.screen.kind).toBe("game");
+	});
+});
+
+/** A real screenshot of lava straight ahead. */
+const LAVA_AHEAD = new Uint8Array(readFileSync(join(import.meta.dir, "fixtures", "frame.png")));
+
+describe("no rule names a scene (ADR-0022)", () => {
+	test("a forward move chosen with lava straight ahead goes out to the bridge as a forward hold, not a stop", async () => {
+		const h = await make({ sim: { framePng: LAVA_AHEAD }, analyzer: pixelAnalyzer() });
+		const readFrame = (image: Parameters<typeof h.store.read>[0]) => h.store.read(image).unwrapOr(new Uint8Array());
+
+		const forwardShort: ClassifierResult = { api: "x", provider: "x", model: "x", stopReason: "stop", timestamp: 0, answers: { action: { type: "choice", choice: "forward-short", probabilities: { "forward-short": 0.9 }, confidence: 0.9 } } };
+		const models = { classify: async () => forwardShort };
+
+		const policy = classifierPolicy({ models, model: haikuMockModel(), readFrame });
+		h.movement.propose = (packet, signal) => policy.propose(packet, signal);
+		const sent: BridgeInput[] = [];
+		const submit = h.sim.submit.bind(h.sim);
+		h.sim.submit = (command) => {
+			sent.push(command.input);
+
+			return submit(command);
+		};
+
+		await h.run(20_000);
+		const holds = sent.flatMap((input) => (input.kind === "hold" ? [input.keys] : []));
+		expect(holds.length).toBeGreaterThan(0);
+
+		for (const keys of holds) expect(keys).toEqual(["forward"]);
+		expect(h.world.travelled).toBeGreaterThan(0);
 	});
 });
