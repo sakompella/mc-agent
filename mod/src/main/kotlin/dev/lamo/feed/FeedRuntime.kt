@@ -114,13 +114,13 @@ internal object ViewerFeed {
 
     /**
      * Starts the feed when `lamo-viewer-feed.json` is in [configDir]; with no file it does nothing at all. A bad config or a port that will not
-     * bind is logged and leaves the feed off. Every start writes a new token to the config's token file, after the port is bound.
+     * bind is logged and leaves the feed off. Every start closes the feed that is running, then writes a new token to the config's token file, after the port is bound.
      */
     fun start(
         configDir: Path,
         bridgePort: Int,
         home: Path = Path.of(System.getProperty("user.home")),
-        open: (FeedConfig, String) -> FeedRuntime = { config, token -> FeedRuntime(config.port, token, MinecraftWorlds) },
+        worlds: () -> FeedWorld? = MinecraftWorlds,
     ): FeedRuntime? {
         val config = try {
             FeedConfig.load(configDir, bridgePort, home)
@@ -129,9 +129,10 @@ internal object ViewerFeed {
             return null
         } ?: return null
         val token = TokenFile.generate()
+        stop()
         var opened: FeedRuntime? = null
         try {
-            opened = open(config, token)
+            opened = FeedRuntime(config.port, token, worlds)
             TokenFile.write(config.tokenFile, token)
         } catch (e: Exception) {
             LOG.error("Viewer feed disabled: {}", e.toString())

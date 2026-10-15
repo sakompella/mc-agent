@@ -15,27 +15,18 @@ import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 
 class ViewerFeedStartTest {
-    private val started = ArrayList<FeedRuntime>()
-    private var opened = 0
-
     @AfterEach
-    fun stop() {
-        ViewerFeed.stop()
-        started.forEach(FeedRuntime::close)
-    }
+    fun stop() = ViewerFeed.stop()
 
-    private fun start(configDir: Path, home: Path, bridgePort: Int = 8766): FeedRuntime? =
-        ViewerFeed.start(configDir, bridgePort, home) { _, token ->
-            opened++
-            FeedRuntime(0, token, { null }).also(started::add)
-        }
+    private fun freePort(): Int = ServerSocket(0).use { it.localPort }
+
+    private fun start(configDir: Path, home: Path, bridgePort: Int = 8766): FeedRuntime? = ViewerFeed.start(configDir, bridgePort, home) { null }
 
     private fun everythingUnder(dir: Path): List<String> = Files.walk(dir).use { it.map { p -> dir.relativize(p).toString() }.filter(String::isNotEmpty).sorted().toList() }
 
     @Test
     fun withNoConfigFileNothingStartsAndNothingIsCreated(@TempDir configDir: Path, @TempDir home: Path) {
         assertNull(start(configDir, home))
-        assertEquals(0, opened)
         assertEquals(emptyList<String>(), everythingUnder(configDir))
         assertEquals(emptyList<String>(), everythingUnder(home))
         ViewerFeed.tick()
@@ -50,14 +41,13 @@ class ViewerFeedStartTest {
             Files.writeString(configDir.resolve(FeedConfig.FILE), text)
             assertNull(start(configDir, home), text)
         }
-        assertEquals(0, opened)
         assertEquals(emptyList<String>(), everythingUnder(home))
     }
 
     @Test
     fun aValidConfigStartsTheFeedAndWritesAFreshOwnerOnlyTokenThatTheListenerAccepts(@TempDir configDir: Path, @TempDir home: Path) {
         val tokenFile = home.resolve("tokens/feed")
-        Files.writeString(configDir.resolve(FeedConfig.FILE), """{"port": 9000, "token_file": "$tokenFile"}""")
+        Files.writeString(configDir.resolve(FeedConfig.FILE), """{"port": ${freePort()}, "token_file": "$tokenFile"}""")
         val first = checkNotNull(start(configDir, home))
         val firstToken = Files.readString(tokenFile)
         assertEquals(PosixFilePermissions.fromString("rw-------"), Files.getPosixFilePermissions(tokenFile))
@@ -68,7 +58,6 @@ class ViewerFeedStartTest {
         assertNotEquals(firstToken, secondToken)
         assertEquals(200, request(second.port, "/feed-stats", bearer(secondToken)).statusCode())
         assertEquals(401, request(second.port, "/feed-stats", bearer(firstToken)).statusCode())
-        assertEquals(2, opened)
     }
 
     @Test
@@ -84,8 +73,9 @@ class ViewerFeedStartTest {
 
     @Test
     fun theBridgesPortIsPassedToTheConfigCheck(@TempDir configDir: Path, @TempDir home: Path) {
-        Files.writeString(configDir.resolve(FeedConfig.FILE), """{"port": 9100}""")
-        assertNull(start(configDir, home, bridgePort = 9100))
+        val port = freePort()
+        Files.writeString(configDir.resolve(FeedConfig.FILE), """{"port": $port}""")
+        assertNull(start(configDir, home, bridgePort = port))
         assertNotNull(start(configDir, home, bridgePort = 8766))
     }
 }
