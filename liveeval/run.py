@@ -5,7 +5,7 @@
     python -m liveeval compare|report|sheet|spatial ...   (see compare.py, report.py, sheet.py and spatial.py)
 
 A scene is `liveeval.scene.Scene`. `gold`, `lava` and `search` are seed 0 of those families. The agent is any command that
-takes "<objective> --seconds N --log FILE", writes one JSON line per decision to the log (the keys `log_stats` reads)
+takes "<objective> --seconds N --log FILE", writes one JSON line per decision outcome to the log, applied or refused (the keys `log_stats` reads)
 and prints "outcome: ..." last. The default is the async agent in agent-ts/. Each run gets a directory,
 logs/runs/<run-id>/, which the agent also fills (see `run_dir_env`).
 """
@@ -23,6 +23,7 @@ import shlex
 import subprocess
 import sys
 import time
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -126,12 +127,18 @@ def write_positions(path: Path, started_wall: float, samples: list[Sample], scen
 
 
 def log_stats(path: str) -> dict:
+    """Numbers of one step log. A line is a decision's outcome: applied, or refused with a reason in `refused`. A log from before refusals were
+    written has no `refused` key, and its lines all count as applied. Latency and frame age cover every line: a reply that came back too
+    late to apply is the slow one, and leaving it out would flatter a run that lost most of its decisions."""
     lines = [json.loads(line) for line in Path(path).read_text().splitlines()]
+    applied = [line for line in lines if not line.get("refused")]
     ages = sorted(line["frame_age_ms"] for line in lines)
     latencies = sorted(line["latency_ms"] for line in lines)
     usages = [line["usage"] or {} for line in lines]
     return {
-        "respawns": sum(line.get("control") == "respawn" for line in lines),
+        "applied": len(applied),
+        "refusals": dict(Counter(line["refused"] for line in lines if line.get("refused"))),
+        "respawns": sum(line.get("control") == "respawn" for line in applied),
         "latency_p50_ms": latencies[len(latencies) // 2],
         "latency_p95_ms": latencies[int(len(latencies) * 0.95)],
         "output_tokens": sum(u.get("output_tokens", 0) for u in usages),
