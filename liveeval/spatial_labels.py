@@ -2,9 +2,10 @@
 
 Evaluation labelling only (ADR-0001): the scene and the pose come from the scorer's files and never reach a model.
 
-The camera is the client's: eye 1.62 above the feet, the vertical field of view and aspect of `liveeval.scene`, pitch
-positive looking down. A label is kept only when it is stable: the pose is known to within a tick or two of the capture, so every question is answered again at nudged poses and any
-disagreement makes the label None. Distances within 10% of a bin edge and a partly visible gold get no label either.
+The camera is the client's: eye 1.62 above the feet, the vertical field of view and aspect of `liveeval.scene`,
+pitch positive looking down. A label is kept only when it is stable: the pose is known to within a tick or two of the
+capture, so every question is answered again at nudged poses and any disagreement makes the label None. Distances within 10% of a bin
+edge and a partly visible gold get no label either.
 """
 
 from __future__ import annotations

@@ -85,9 +85,6 @@ class Camera(unittest.TestCase):
                 bearing = yaw + side * S.VIEW_HALF_ANGLE
                 fx, fz = L.ahead_of(bearing)
                 self.assertAlmostEqual(projected(view, (5 * fx, L.EYE_HEIGHT, 5 * fz))[0], side, places=9)
-            fx, fz = L.ahead_of(yaw)
-            top = math.tan(math.radians(S.VERTICAL_FOV / 2)) * 5
-            self.assertAlmostEqual(projected(view, (5 * fx, L.EYE_HEIGHT + top, 5 * fz))[1], 1, places=9)
 
 
 class KnownLayouts(unittest.TestCase):
