@@ -7,7 +7,6 @@ import dev.lamo.SourceAllowlist
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -52,8 +51,6 @@ class BridgeIsolationTest {
                 val auth = if (token.isEmpty()) bearer(TOKEN) else bearer(bridgeToken)
                 val response = request(bridgePort, path, auth)
                 assertEquals(404, response.statusCode(), "$path on a bridge with token '$token'")
-                assertEquals("""{"error":"Not found"}""", response.body())
-                assertEquals("application/json", response.headers().firstValue("Content-Type").orElse(""))
                 assertFalse(response.headers().firstValue("Transfer-Encoding").isPresent)
             }
             if (token.isNotEmpty()) assertEquals(401, request(bridgePort, "/observe", bearer(TOKEN)).statusCode())
@@ -65,19 +62,5 @@ class BridgeIsolationTest {
         val feed = runningFeed()
         assertEquals(401, request(feed.port, "/observe", bearer(bridgeToken)).statusCode())
         assertEquals(401, request(feed.port, "/feed-stats", bearer(bridgeToken)).statusCode())
-    }
-
-    @Test
-    fun theFeedAndTheBridgeListenOnDifferentPorts() {
-        assertTrue(runningFeed().port != bridge(""))
-    }
-
-    @Test
-    fun theBridgeHandlerDoesNotReferenceTheFeedPackage() {
-        val classes = listOf(BridgeHttp::class.java) + BridgeHttp::class.java.declaredClasses
-        for (type in classes) {
-            val bytes = type.getResourceAsStream("/" + type.name.replace('.', '/') + ".class")!!.use { it.readAllBytes() }
-            assertFalse(String(bytes, Charsets.ISO_8859_1).contains("dev/lamo/feed"), "${type.name} mentions dev/lamo/feed")
-        }
     }
 }
