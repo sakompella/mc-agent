@@ -16,7 +16,7 @@ Other places to look:
 - `../RUNBOOK.md` has the commands for the whole stack.
 - `../server/PAPER_CONFIG.md` lists every Paper setting changed and why.
 - `../mod/README.md` has the bridge API and how to rebuild the mod.
-- `../agent-ts/README.md` has the agent: how it works, the live mode, its flags and tests. Its prompts are in the code: `agent-ts/src/agent-prompt.ts` for the main conversation, `agent-ts/src/policy/gui-sonnet.ts` for the GUI controller.
+- `../agent-ts/README.md` has the agent: how it works, the live mode, its flags and tests. Its prompts: the standing file `agent-ts/prompts/agent.md` for the main conversation, `agent-ts/src/policy/gui-sonnet.ts` for the GUI controller.
 - `../liveeval/` is the live evaluator. Commands are in `LIVE_TESTS.md`.
 - `../eval/DECISION_MODELS.md` lists every decision model tried and the offline results.
 - `../bench/RESULTS.md` has the renderer and server benchmarks.
