@@ -1,5 +1,5 @@
 plugins {
-    id 'java'
+    id 'org.jetbrains.kotlin.jvm' version '2.4.21'
 }
 
 repositories {
@@ -15,20 +15,13 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-java {
-    sourceCompatibility = JavaVersion.VERSION_21
-    targetCompatibility = JavaVersion.VERSION_21
-}
-
-tasks.withType(JavaCompile).configureEach {
-    options.release = 21
-    options.encoding = 'UTF-8'
-    options.compilerArgs += ['-Xlint:all']
-}
+// The jar does not bundle kotlin-stdlib. plugin.yml lists it under `libraries` and Paper loads it from Maven Central.
+kotlin { jvmToolchain(21) }
 
 processResources {
     inputs.property 'version', project.version
-    filesMatching('plugin.yml') { expand(version: project.version) }
+    inputs.property 'kotlinVersion', kotlin.coreLibrariesVersion
+    filesMatching('plugin.yml') { expand(version: project.version, kotlinVersion: kotlin.coreLibrariesVersion) }
 }
 
 // Same inputs, same jar: no timestamps, fixed entry order. mc.sh compares the sha256 of the VM copy with this one.
