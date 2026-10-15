@@ -89,7 +89,7 @@ cmd_up() {
   echo "up. bridge: $BRIDGE (token: $RUN/bridge-token)"
 }
 
-player_online() { $RCON "list" | grep -q "$PLAYER"; }
+player_online() { $RCON "list" | grep -qw -- "$PLAYER"; }  # -w: tb_lamo is not lamo
 
 place_player() {
   echo "rcon: $($RCON "spawnpoint $PLAYER $SPAWN_XYZ")"
