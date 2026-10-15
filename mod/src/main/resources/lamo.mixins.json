@@ -26,7 +26,9 @@
     "GameRendererAccessor",
     "ScreenEffectRendererMixin",
     "GuiOverlayMixin",
-    "EntityRendererAccessor"
+    "EntityRendererAccessor",
+    "ViewerFeedLevelMixin",
+    "ViewerFeedRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

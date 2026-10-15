@@ -1,5 +1,6 @@
 package dev.lamo
 
+import com.google.gson.Gson
 import com.sun.net.httpserver.HttpExchange
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
@@ -15,6 +16,7 @@ import javax.imageio.ImageWriteParam
 internal object BridgeHttp {
     private const val MAX_BODY_BYTES = 8192
 
+    private val gson = Gson()
     private val heightGridQuery = Regex("frame=(0|[1-9][0-9]{0,18})")
     private val encoders = Semaphore(2)
     private val frameOptions = setOf("format", "width", "height", "quality")
@@ -115,7 +117,7 @@ internal object BridgeHttp {
     private fun expect(actual: String, expected: String) = require(actual == expected) { "Expected $expected" }
 
     private fun json(x: HttpExchange, code: Int, value: Any) {
-        val body = Lamo.JSON.toJson(value).toByteArray()
+        val body = gson.toJson(value).toByteArray()
         x.responseHeaders.set("Content-Type", "application/json")
         x.responseHeaders.set("Cache-Control", "no-store")
         x.sendResponseHeaders(code, body.size.toLong())
