@@ -94,6 +94,11 @@ internal object BridgeHttp {
                 val report = frameRead(x, Lamo.crosshairs) ?: return json(x, 503, mapOf("error" to "No crosshair for that frame"))
                 send(x, 200, report.json())
             }
+            "/entities" -> {
+                expect(method, "GET")
+                val report = frameRead(x, Lamo.entitiesInView) ?: return json(x, 503, mapOf("error" to "No entities for that frame"))
+                json(x, 200, report.wire())
+            }
             "/frame" -> {
                 expect(method, "GET")
                 frame(x)

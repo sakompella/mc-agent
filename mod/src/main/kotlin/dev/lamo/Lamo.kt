@@ -50,9 +50,10 @@ object Lamo : ClientModInitializer {
      */
     internal val heightGrids = ReadLease<HeightGridReport>("Height grid")
     internal val crosshairs = ReadLease<CrosshairReport>("Crosshair")
+    internal val entitiesInView = ReadLease<EntitiesReport>("Entities in view")
 
     /** Whether any kind of read is wanted: screen masks are collected for the frame while one is. */
-    internal fun readsWanted(now: Long) = heightGrids.wanted(now) || crosshairs.wanted(now)
+    internal fun readsWanted(now: Long) = heightGrids.wanted(now) || crosshairs.wanted(now) || entitiesInView.wanted(now)
     @Volatile internal var captureSubmitMs = 0.0
 
     @JvmField @Volatile
@@ -285,6 +286,7 @@ object Lamo : ClientModInitializer {
         val mc = Minecraft.getInstance()
         publish(heightGrids, id, now) { HeightGridReader.read(mc) }
         publish(crosshairs, id, now) { SightReader.crosshair(mc) }
+        publish(entitiesInView, id, now) { SightReader.entities(mc) }
     }
 
     private fun <T> publish(lease: ReadLease<T>, id: Long, now: Long, compute: () -> T?) {

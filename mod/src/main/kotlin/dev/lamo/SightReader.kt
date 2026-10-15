@@ -9,7 +9,7 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.shapes.CollisionContext
 
 /**
- * The crosshair read of the frame the game just drew, from the same view, fog range and screen masks as the height grid
+ * The crosshair and entities reads of the frame the game just drew, from the same view, fog range and screen masks as the height grid
  * ([HeightGridReader.drawnFrame]). Render thread only. An entity counts only if the player is shown it: not the first-person camera
  * entity, not invisible to the player, and with a renderer that draws something. Entities are placed where the frame drew them, at the
  * frame's partial tick. The crosshair's ray ignores screen masks (the HUD's own crosshair is one) and, like the game's pick, stops only at
@@ -17,7 +17,8 @@ import net.minecraft.world.phys.shapes.CollisionContext
  */
 internal object SightReader {
     private val crosshairTimer = ReadTimer("Crosshair")
-    
+    private val entitiesTimer = ReadTimer("Entities in view")
+
     /** The thing under the crosshair, from the ray through the screen centre as far as the frame draws, or null when there is no read. */
     fun crosshair(mc: Minecraft): CrosshairReport? = crosshairTimer.time {
         val frame = HeightGridReader.drawnFrame(mc) ?: return@time null
@@ -31,6 +32,13 @@ internal object SightReader {
                 is Stop.Entity -> kind(pickable[stop.index])
             }
         }
+    }
+
+    /** The entities in view of the frame, nearest first. */
+    fun entities(mc: Minecraft): EntitiesReport? = entitiesTimer.time {
+        val frame = HeightGridReader.drawnFrame(mc) ?: return@time null
+        val candidates = entitiesNear(frame).map { Candidate(kind(it), box(it, frame.partialTick), drawnToPlayer(mc, frame, it)) }
+        Sight.entities(frame.view, LevelVoxels(frame.level, CollisionContext.of(frame.player)), frame.mask, candidates, frame.range)
     }
 
     private fun entitiesNear(frame: HeightGridReader.DrawnFrame): List<Entity> {
