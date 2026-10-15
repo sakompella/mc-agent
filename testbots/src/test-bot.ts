@@ -46,7 +46,14 @@ export function joinServer(server: Server, name: BotName, timeoutMs = DEFAULT_JO
 	const bot = mineflayer.createBot({ host: server.host, port: server.port, username: name, version: MINECRAFT_VERSION, auth: "offline", hideErrors: true });
 	const listeners = new Set<(event: BotEvent) => void>();
 	const emit = (event: BotEvent) => listeners.forEach((listener) => listener(event));
-	const ended = new Promise<void>((resolve) => bot.once("end", () => resolve()));
+	let hasEnded = false;
+
+	const ended = new Promise<void>((resolve) =>
+		bot.once("end", () => {
+			hasEnded = true;
+			resolve();
+		}),
+	);
 
 	bot.on("messagestr", (text, position) => emit({ kind: "chat", line: { position, text } }));
 	bot.on("kicked", (reason) => emit({ kind: "kicked", reason }));
@@ -56,6 +63,7 @@ export function joinServer(server: Server, name: BotName, timeoutMs = DEFAULT_JO
 	return new Promise((resolve) => {
 		const fail = (message: string) => {
 			clearTimeout(timer);
+			listeners.delete(failOnEvent);
 			bot.end();
 			resolve(Result.err(new JoinFailed({ message: `${name}: ${message}` })));
 		};
@@ -74,12 +82,14 @@ export function joinServer(server: Server, name: BotName, timeoutMs = DEFAULT_JO
 		bot.once("spawn", () => {
 			clearTimeout(timer);
 			listeners.delete(failOnEvent);
-			resolve(Result.ok(scripted(bot, name, listeners, ended)));
+			resolve(Result.ok(scripted(bot, name, listeners, { ended, hasEnded: () => hasEnded })));
 		});
 	});
 }
 
-function scripted(bot: Bot, name: BotName, listeners: Set<(event: BotEvent) => void>, ended: Promise<void>): TestBot {
+type Connection = { readonly ended: Promise<void>; hasEnded(): boolean };
+
+function scripted(bot: Bot, name: BotName, listeners: Set<(event: BotEvent) => void>, connection: Connection): TestBot {
 	const onEvent = (listener: (event: BotEvent) => void) => {
 		listeners.add(listener);
 
@@ -125,8 +135,8 @@ function scripted(bot: Bot, name: BotName, listeners: Set<(event: BotEvent) => v
 	const blockPath = (path: { readonly from: Point; readonly to: Point }, options?: WalkOptions) => walkTo(between(path.from, path.to), options);
 
 	const leave = async () => {
-		bot.quit();
-		await ended;
+		if (!connection.hasEnded()) bot.quit();
+		await connection.ended;
 	};
 
 	return { name, bot, say: (text) => bot.chat(text), onEvent, waitForChat, walkTo, standStill, blockPath, leave };
