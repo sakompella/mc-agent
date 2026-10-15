@@ -25,8 +25,12 @@ export function describeEvent(event: SessionEvent): string[] {
 
 		case "action":
 			return event.state.kind === "terminal" ? [describeOutcome(event.state.action, event.state.outcome)] : [];
-		case "message":
-			return [`a player wrote: ${event.message.text}`];
+		case "chat":
+			if (event.arrival.own) return [];
+
+			return [event.arrival.sender === null ? `the game's chat showed: ${event.arrival.text}` : `${event.arrival.sender} wrote in chat: ${event.arrival.text}`];
+		case "chat-gap":
+			return [event.lost === null ? "chat was lost: the game client had restarted" : `chat was lost: ${event.lost} messages were dropped before I read them`];
 		case "operator":
 			return [`operator: ${event.command.kind}`];
 		case "notes":

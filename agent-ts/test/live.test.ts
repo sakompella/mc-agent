@@ -1,14 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import { systemClock } from "../src/clock.ts";
 import type { AcceptedAction, ActionOutcome, EventBody, MotorIntent } from "../src/domain.ts";
-import { bridgeInstant, commandId, fence, instant, mintId, observationId, sessionId, text } from "../src/ids.ts";
+import { bridgeInstant, type ChatSendId, chatSendId, commandId, fence, instant, mintId, observationId, sessionId, text } from "../src/ids.ts";
 import { InputController } from "../src/input-controller.ts";
 import { BridgePort, type InputBody } from "../src/live/bridge-port.ts";
-import { OwnerInbox } from "../src/live/inbox.ts";
+import { SimChat } from "../src/sim/sim-chat.ts";
 import { parseModScreen } from "../src/live/mod-screen.ts";
 import { lumaGrid, pixelAnalyzer } from "../src/live/pixels.ts";
 import type { BridgeInput, ControlSession, SubmitCommand } from "../src/port.ts";
@@ -74,6 +73,10 @@ class FakeBridge {
 		["/entities", this.entities],
 	]);
 	frameStatus = 200;
+	/** The game client's chat, which the fake serves at `/chat` as the mod does. */
+	readonly chat = new SimChat({ salt: "fake", capacity: 5 });
+	/** What the chat endpoint answers instead of its usual answer: a status, or `drop` to take the request and never answer. */
+	chatMode: "ok" | 409 | 500 | "garbage" | "drop-send" = "ok";
 	private readonly server: ReturnType<typeof Bun.serve>;
 
 	constructor() {
@@ -99,6 +102,8 @@ class FakeBridge {
 
 		if (path === "/frame") return this.frameStatus === 200 ? new Response(FRAME, { headers: { "X-Frame-Id": "7", "X-Age-Ms": "12", "X-Captured-At-Ms": String(Date.now() - 12) } }) : new Response("", { status: this.frameStatus });
 
+		if (path === "/chat") return this.handleChat(request);
+
 		if (path !== "/input") return new Response("", { status: 404 });
 		// SAFETY: the tests send only bodies the port built from InputBody.
 		const body = (await request.json()) as InputBody;
@@ -118,6 +123,27 @@ class FakeBridge {
 		}
 	}
 
+	private async handleChat(request: Request): Promise<Response> {
+		if (this.chatMode === 409 || this.chatMode === 500) return Response.json({ error: "Not in a world" }, { status: this.chatMode });
+
+		if (this.chatMode === "garbage") return Response.json({ events: "none" });
+
+		if (request.method === "GET") {
+			const read = this.chat.read(Number(new URL(request.url).searchParams.get("after") ?? 0));
+
+			return Response.json({ boot: read.boot, oldest: read.oldest, newest: read.newest, events: read.events.map((e) => ({ seq: e.seq, sender: e.sender, own: e.own, text: e.text })) });
+		}
+
+		// SAFETY: the tests send only bodies the port built.
+		const body = (await request.json()) as { id: string; text: string };
+		// SAFETY: the id is whatever the port sent; the fake keeps it as the mod does.
+		const sent = this.chat.send(body.id as ChatSendId, body.text);
+
+		if (this.chatMode === "drop-send") return new Promise<Response>(() => undefined);
+
+		return Response.json({ ok: true, id: body.id, duplicate: sent.duplicate });
+	}
+
 	stop(): void {
 		void this.server.stop(true);
 	}
@@ -125,7 +151,7 @@ class FakeBridge {
 
 type Reads = { heightGrid?: boolean; crosshair?: boolean; entities?: boolean };
 
-const portOf = (bridge: FakeBridge, timeoutMs = 150, reads: Reads = {}) => new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, timeoutMs, ...reads });
+const portOf = (bridge: FakeBridge, timeoutMs = 150, reads: Reads = {}) => new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, timeoutMs, sendChatTimeoutMs: timeoutMs, ...reads });
 
 const SESSION = sessionId("live-test");
 
@@ -494,21 +520,73 @@ describe("live pixels and the mod's screen", () => {
 	});
 });
 
-describe("the owner's inbox file", () => {
-	test("each complete line appended after the start is one message; old lines, blank lines and a line still being written are not", () => {
-		const file = join(mkdtempSync(join(tmpdir(), "inbox-")), "inbox.txt");
-		writeFileSync(file, "written before the session\n");
-		const inbox = new OwnerInbox(file);
-		expect(inbox.poll()).toEqual([]);
-		appendFileSync(file, "come to the house\n\n  bring wood  \nhalf a li");
-		expect(inbox.poll()).toEqual(["come to the house", "bring wood"]);
-		appendFileSync(file, "ne\n");
-		expect(inbox.poll()).toEqual(["half a line"]);
-		expect(inbox.poll()).toEqual([]);
-		writeFileSync(file, "after a truncation\n");
-		expect(inbox.poll()).toEqual(["after a truncation"]);
-		const fresh = new OwnerInbox(join(mkdtempSync(join(tmpdir(), "inbox-")), "new.txt"));
-		appendFileSync(fresh.file, "hello\n");
-		expect(fresh.poll()).toEqual(["hello"]);
+describe("chat over the current bridge", () => {
+	const send = (n: number): ChatSendId => chatSendId(`say-${n}`);
+
+	test("a read returns the held arrivals after the cursor, oldest first, with the boot and where the buffer starts; reading removes nothing", async () => {
+		const bridge = new FakeBridge();
+		const port = portOf(bridge);
+		bridge.chat.arrive("alex", "hello");
+		bridge.chat.arrive(null, "alex was slain by a zombie");
+		bridge.chat.arrive("alex", "hello");
+		const all = (await port.readChat(0)).unwrap("read");
+		expect(all).toMatchObject({ boot: bridge.chat.boot, oldest: 1, newest: 3 });
+		expect(all.events.map((e): unknown[] => [e.seq, e.sender, e.own, e.text])).toEqual([
+			[1, "alex", false, "hello"],
+			[2, null, false, "alex was slain by a zombie"],
+			[3, "alex", false, "hello"],
+		]);
+		expect((await port.readChat(0)).unwrap("again")).toEqual(all);
+		expect((await port.readChat(2)).unwrap("tail").events.map((e) => e.seq)).toEqual([3]);
+		expect((await port.readChat(3)).unwrap("none").events).toEqual([]);
+		bridge.stop();
+	});
+
+	test("a buffer that dropped arrivals says so: its oldest number is past the cursor", async () => {
+		const bridge = new FakeBridge();
+		const port = portOf(bridge);
+
+		for (let i = 1; i <= 8; i++) bridge.chat.arrive("alex", `m${i}`);
+		const read = (await port.readChat(2)).unwrap("read");
+		expect(read.oldest).toBe(4);
+		expect(read.events.map((e) => e.seq)).toEqual([4, 5, 6, 7, 8]);
+		bridge.stop();
+	});
+
+	test("a send is said once per id, and a repeat after a lost answer says nothing again and reports the duplicate", async () => {
+		const bridge = new FakeBridge();
+		const port = portOf(bridge, 150);
+		bridge.chatMode = "drop-send";
+		const lost = await port.sendChat(send(1), "on my way");
+		expect(lost.isErr()).toBe(true);
+		bridge.chatMode = "ok";
+		expect((await port.sendChat(send(1), "on my way")).unwrap("retry")).toEqual({ duplicate: true });
+		expect((await port.sendChat(send(2), "on my way")).unwrap("new id")).toEqual({ duplicate: false });
+		expect(bridge.chat.sent.map((m): unknown[] => [m.id, m.text])).toEqual([
+			["say-1", "on my way"],
+			["say-2", "on my way"],
+		]);
+		const echoes = (await port.readChat(0)).unwrap("read").events;
+		expect(echoes.map((e): unknown[] => [e.own, e.text])).toEqual([
+			[true, "on my way"],
+			[true, "on my way"],
+		]);
+		bridge.stop();
+	});
+
+	test("a refused read or send, and an answer in the wrong shape, are errors that name the cause and change nothing", async () => {
+		const bridge = new FakeBridge();
+		const port = portOf(bridge);
+		bridge.chatMode = 409;
+		expect((await port.sendChat(send(1), "hi")).isErr()).toBe(true);
+		expect((await port.readChat(0)).isErr()).toBe(true);
+		bridge.chatMode = 500;
+		const failed = await port.sendChat(send(1), "hi");
+		expect(failed.isErr() && failed.error.message).toContain("500");
+		bridge.chatMode = "garbage";
+		expect((await port.readChat(0)).isErr()).toBe(true);
+		expect((await port.sendChat(send(1), "hi")).isErr()).toBe(true);
+		expect(bridge.chat.sent).toEqual([]);
+		bridge.stop();
 	});
 });

@@ -64,7 +64,7 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 		const tools: ReturnType<typeof fauxToolCall>[] = [];
 		const move = (instruction: string, seconds = 20) => tools.push(fauxToolCall("move", { instruction, seconds }));
 		const note = (value: string) => tools.push(fauxToolCall("notes", { text: value }));
-		const message = /^A player wrote: "([^"]*)"/.exec(body);
+		const message = /^\S+ wrote in chat: "([^"]*)"/.exec(body);
 
 		if (message !== null) {
 			const said = message[1] ?? "";

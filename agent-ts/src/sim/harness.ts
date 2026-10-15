@@ -5,7 +5,7 @@ import { VirtualClock } from "../clock.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "../compaction.ts";
 import type { DecisionPath, Rejection } from "../domain.ts";
 import { FrameStore, type FrameStoreLimits } from "../frames.ts";
-import { bootId, messageId, sessionId, text } from "../ids.ts";
+import { bootId, sessionId, text } from "../ids.ts";
 import type { FrameAnalyzer } from "../observation.ts";
 import { ScriptedGui, ScriptedMovement, type GuiScript, type MovementScript } from "../policy/scripted.ts";
 import type { ReduceConfig } from "../reduce.ts";
@@ -74,7 +74,6 @@ export class Harness {
 	private launches = 0;
 	private storage!: Storage;
 	private simLoop: Promise<void> | null = null;
-	private messages = 0;
 
 	private constructor(
 		readonly clock: VirtualClock,
@@ -149,10 +148,11 @@ export class Harness {
 		return this.clock.run(ms, stepMs);
 	}
 
-	/** A player writes to the agent. */
-	async player(textValue: string): Promise<void> {
-		this.messages += 1;
-		await this.drive(this.runtime.dispatch({ kind: "message", message: { id: messageId(`msg-${this.messages}`), text: text(textValue, 500) } }));
+	/** A player writes in the game chat, and the agent reads it. */
+	async player(textValue: string, sender = "alex"): Promise<void> {
+		if (this.runtime.state.chat.cursor === null) await this.drive(this.runtime.pollChat());
+		this.sim.chat.arrive(sender, textValue);
+		await this.drive(this.runtime.pollChat());
 	}
 
 	/** The agent process dies: nothing is released, nothing is written, the bridge and the world go on. */

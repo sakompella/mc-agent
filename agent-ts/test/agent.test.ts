@@ -177,7 +177,7 @@ describe("blocking tools and messages", () => {
 		expect(pictures(first)).toBe(1);
 	});
 
-	test("a message from a player interrupts a turn in progress and reaches the agent once, as its own urgent notice", async () => {
+	test("a chat message interrupts a turn in progress and reaches the agent once, as its own urgent notice", async () => {
 		const h = await make();
 		await h.run(5000);
 		await h.player("please follow me for a while");
@@ -185,7 +185,7 @@ describe("blocking tools and messages", () => {
 		expect(h.said.some((s) => s.includes("On my way"))).toBe(true);
 		const urgent = h.runtime.notices.filter((n) => n.notice.urgent && n.notice.text.includes("please follow me"));
 		expect(urgent).toHaveLength(1);
-		expect(urgent[0]?.notice.text).toBe('A player wrote: "please follow me for a while"');
+		expect(urgent[0]?.notice.text).toBe('alex wrote in chat: "please follow me for a while"');
 	});
 
 	test("a reminder comes every N turns with the notes in full, and ordinary turns add no notes text", async () => {

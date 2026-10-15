@@ -12,7 +12,7 @@ export type Id<Name extends string> = Brand<string, Name>;
 
 export type SessionId = Id<"Session">;
 
-export type MessageId = Id<"Message">;
+export type ChatSendId = Id<"ChatSend">;
 
 export type ActionId = Id<"Action">;
 
@@ -81,8 +81,8 @@ export const sessionId = (raw: string): SessionId => raw as SessionId;
 // SAFETY: boot ids name a process or a bridge start and are made by the code that starts them.
 export const bootId = (raw: string): BootId => raw as BootId;
 
-// SAFETY: message ids are made by the operator path, which numbers them.
-export const messageId = (raw: string): MessageId => raw as MessageId;
+// SAFETY: chat send ids are made from the id of the journal event that said the text.
+export const chatSendId = (raw: string): ChatSendId => raw as ChatSendId;
 
 // SAFETY: command ids are made by the input controller from an action id and a counter.
 export const commandId = (raw: string): CommandId => raw as CommandId;
@@ -117,7 +117,7 @@ export const fence = (n: number): ControlFence => n as ControlFence;
 export const nextFence = (f: ControlFence): ControlFence => (f + 1) as ControlFence;
 
 /** The limits of text the agent or a person wrote. Longer text is clipped, never refused: a long reason is not unsafe. */
-export const TEXT = { reason: 200, note: 300, message: 500, notes: 6000, name: 60 } as const;
+export const TEXT = { reason: 200, note: 300, message: 500, chat: 256, notes: 6000, name: 60 } as const;
 
 const CONTROL = /\p{Cc}+/gu;
 

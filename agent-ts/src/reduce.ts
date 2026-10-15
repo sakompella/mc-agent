@@ -7,6 +7,7 @@ import type {
 	AgentProfile,
 	AgentSession,
 	CancelReason,
+	ChatState,
 	DecisionBasis,
 	Effect,
 	MotorIntent,
@@ -16,11 +17,12 @@ import type {
 	Rejection,
 	SessionEvent,
 	Transition,
-	UserMessage,
 	VisualSignal,
 } from "./domain.ts";
-import type { ActionId, Instant, ObservationId, SessionId } from "./ids.ts";
-import { eventId, fence, instant, nextFence, nextRevision, plus, revision } from "./ids.ts";
+import type { ChatArrival } from "./chat.ts";
+import { isAhead } from "./chat.ts";
+import type { ActionId, BootId, Instant, ObservationId, SessionId } from "./ids.ts";
+import { chatSendId, eventId, fence, instant, nextFence, nextRevision, plus, revision } from "./ids.ts";
 import { initialScreen, isGameScreen, renderScreenState, unreportedScreen } from "./screen.ts";
 
 export type ReduceConfig = {
@@ -69,6 +71,7 @@ export function initialSession(id: SessionId, profile: AgentProfile): AgentSessi
 		budget: "ok",
 		lastDamageAt: null,
 		claims: [],
+		chat: { cursor: null, undelivered: [], outbox: [] },
 		claimCheck: null,
 		compactions: 0,
 		counters: { action: 0, decision: 0, instruction: 0 },
@@ -274,8 +277,41 @@ function onAction(d: Draft, e: Extract<SessionEvent, { kind: "action" }>): void 
 	else if (action.path === "direct" && outcome.kind !== "superseded") notify(d, false, `Your action finished. ${line}\n${screenText(d)}`);
 }
 
-/** The one place a message from a player becomes text for the model. */
-export const messageNotice = (message: UserMessage): string => `A player wrote: "${message.text}"`;
+const setChat = (d: Draft, patch: Partial<ChatState>): void => {
+	d.s = { ...d.s, chat: { ...d.s.chat, ...patch } };
+};
+
+/** A chat arrival the session has not yet taken is journaled, and goes to the conversation unless it is the agent's own message. */
+function onChat(d: Draft, arrival: ChatArrival): void {
+	const { cursor, undelivered } = d.s.chat;
+
+	if (!isAhead(cursor, arrival.boot, arrival.seq)) return;
+	const next = { boot: arrival.boot, seq: arrival.seq };
+
+	if (arrival.own) {
+		setChat(d, { cursor: next });
+
+		return;
+	}
+
+	setChat(d, { cursor: next, undelivered: [...undelivered, arrival] });
+	d.effects.push({ kind: "deliver-chat", arrival });
+}
+
+/** The cursor jumps to a position past it. A position it already passed changes nothing. */
+function onChatJump(d: Draft, boot: BootId, after: number): void {
+	if (isAhead(d.s.chat.cursor, boot, after)) setChat(d, { cursor: { boot, seq: after } });
+}
+
+const sameArrival = (a: Pick<ChatArrival, "boot" | "seq">, b: Pick<ChatArrival, "boot" | "seq">): boolean => a.boot === b.boot && a.seq === b.seq;
+
+function onSayFailed(d: Draft, e: Extract<SessionEvent, { kind: "say-failed" }>): void {
+	const unsent = d.s.chat.outbox.find((m) => m.id === e.send);
+
+	if (unsent === undefined) return;
+	setChat(d, { outbox: d.s.chat.outbox.filter((m) => m.id !== e.send) });
+	notify(d, false, `Your message "${unsent.text}" was not confirmed sent to game chat: ${e.why}. It may or may not have appeared.`, false);
+}
 
 function onOperator(d: Draft, command: OperatorCommand): void {
 	switch (command.kind) {
@@ -419,7 +455,9 @@ function onSay(d: Draft, e: Extract<SessionEvent, { kind: "say" }>): void {
 		return;
 	}
 
-	d.effects.push({ kind: "say", text: e.text });
+	const id = chatSendId(`say-${e.id}`);
+	setChat(d, { outbox: [...d.s.chat.outbox, { id, text: e.text }] });
+	d.effects.push({ kind: "say", id, text: e.text });
 
 	if (!e.claim) return;
 	d.s = { ...d.s, claims: keepLast([...d.s.claims, { text: e.text, at: d.at }], MAX_CLAIMS), claimCheck: null };
@@ -498,8 +536,21 @@ export function reduce(state: AgentSession, event: SessionEvent, config: ReduceC
 		case "action":
 			onAction(d, event);
 			break;
-		case "message":
-			notify(d, true, messageNotice(event.message));
+		case "chat":
+			onChat(d, event.arrival);
+			break;
+		case "chat-start":
+		case "chat-gap":
+			onChatJump(d, event.boot, event.after);
+			break;
+		case "chat-delivered":
+			setChat(d, { undelivered: d.s.chat.undelivered.filter((a) => !sameArrival(a, event)) });
+			break;
+		case "said":
+			setChat(d, { outbox: d.s.chat.outbox.filter((m) => m.id !== event.send) });
+			break;
+		case "say-failed":
+			onSayFailed(d, event);
 			break;
 		case "operator":
 			onOperator(d, event.command);

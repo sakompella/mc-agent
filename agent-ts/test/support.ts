@@ -1,6 +1,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { SUMMARY_MARK } from "../src/compaction.ts";
 import type { AgentSession, EventBody, MotorCapability, ObservationMeta, SessionEvent, Transition, VisualSignal, Effect, ActionProposal, DecisionBasis } from "../src/domain.ts";
+import type { ChatArrival } from "../src/chat.ts";
 import type { BoundedText, DecisionId } from "../src/ids.ts";
 import { bootId, decisionId, duration, eventId, instant, observationId, sessionId, text } from "../src/ids.ts";
 import { DEFAULT_REDUCE, initialSession, type ReduceConfig, reduce } from "../src/reduce.ts";
@@ -15,6 +16,11 @@ export const ALL_CAPS: readonly MotorCapability[] = ["move", "look", "interact",
 export const profile = { name: text("lamo", 60), about: text("A character who likes to build.", 100) };
 
 export const t = (s: string): BoundedText => text(s, 500);
+
+export const MOD_BOOT = bootId("mod-1");
+
+/** A chat arrival the mod numbered `seq` in boot `boot`. A null sender is a system message. */
+export const arrival = (seq: number, body: string, sender: string | null = "alex", own = false, boot = MOD_BOOT): ChatArrival => ({ boot, seq, sender: sender === null ? null : text(sender, 60), own, text: t(body) });
 
 /** A session driven event by event, with its own event ids and clock. */
 export class Rig {
@@ -38,6 +44,15 @@ export class Rig {
 		this.effects.push(...transition.effects);
 
 		return transition;
+	}
+
+	private chatSeq = 0;
+
+	/** The mod receives a chat message and the session takes it in, as the next arrival of the same mod boot. */
+	chat(body: string, sender: string | null = "alex"): Transition {
+		this.chatSeq += 1;
+
+		return this.send({ kind: "chat", arrival: arrival(this.chatSeq, body, sender) });
 	}
 
 	boot(capabilities: readonly MotorCapability[] = ALL_CAPS, opening = ""): this {

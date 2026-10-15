@@ -1,13 +1,15 @@
 import { Result } from "better-result";
 import type { Clock } from "../clock.ts";
-import { type BootId, type BridgeInstant, bootId, bridgeInstant, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "../ids.ts";
+import { type BootId, type BridgeInstant, bootId, bridgeInstant, type ChatSendId, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "../ids.ts";
 import type { AdmissionReceipt, BridgeCapabilities, BridgeFrame, BridgeInput, BridgeKey, CommandStatus, ControlSession, GamePortV2, InputStatus, PortResult, StopReceipt, SubmitCommand, SubmitRefusal } from "../port.ts";
 import { PortError } from "../port.ts";
 import type { MotorCapability } from "../domain.ts";
 import type { Crosshair } from "../crosshair.ts";
 import type { Entities } from "../entities.ts";
 import type { HeightGrid } from "../height-grid.ts";
+import type { ChatRead, ChatSent } from "../chat.ts";
 import { encodeFrame } from "./render.ts";
+import { SimChat } from "./sim-chat.ts";
 import type { World } from "./world.ts";
 
 export type SimOptions = {
@@ -20,6 +22,8 @@ export type SimOptions = {
 	tickMs?: number;
 	queueMax?: number;
 	capabilities?: readonly MotorCapability[];
+	/** The most chat arrivals the game client holds. */
+	chatCapacity?: number;
 	/** The UTC of clock time 0. */
 	epochUtcMs?: number;
 	/** Serve this picture in every frame instead of the stand-in. The smoke run uses a real screenshot. */
@@ -45,6 +49,9 @@ export type RevokeRecord = { boot: BootId; generation: number; installedAt: numb
 /** A key held from a `hold` until the tick that released it. */
 export type HoldInterval = { commandId: CommandId; boot: BootId; from: number; to: number | null; deadline: number; fromClock: number; toClock: number | null };
 
+/** Faults of the chat calls a test can set: the mod serves the call, and the answer is lost on the way back. */
+export type ChatFaults = { loseReadResponses: number; loseSendResponses: number };
+
 const WATCHDOG_MS = 3000;
 
 /**
@@ -53,6 +60,9 @@ const WATCHDOG_MS = 3000;
  * the game tick applies or discards queued commands and releases expired holds, and a command id seen twice gets its first receipt.
  */
 export class GameSim implements GamePortV2 {
+	/** The game client's chat. A test makes messages arrive with `chat.arrive`. */
+	readonly chat: SimChat;
+	readonly chatFaults: ChatFaults = { loseReadResponses: 0, loseSendResponses: 0 };
 	readonly applied: AppliedRecord[] = [];
 	readonly revokes: RevokeRecord[] = [];
 	readonly holds: HoldInterval[] = [];
@@ -91,6 +101,7 @@ export class GameSim implements GamePortV2 {
 		this.caps = options.capabilities ?? ["move", "look", "interact", "ui"];
 		this.epoch = options.epochUtcMs ?? Date.UTC(2026, 9, 10, 10, 0, 0);
 		this.boot = this.bootId();
+		this.chat = new SimChat({ salt: this.salt, capacity: options.chatCapacity });
 	}
 
 	private bootId = (): BootId => bootId(`bridge-boot-${this.salt}-${this.bootNo}`);
@@ -322,8 +333,37 @@ export class GameSim implements GamePortV2 {
 		return Result.ok({ boot: this.boot, generation: this.generation, commands: [...this.statuses.values()].slice(-64), held: this.held?.keys ?? [], releasedAt: this.releasedAt === null ? null : bridgeInstant(this.releasedAt) });
 	}
 
-	/** The bridge restarts: a new boot id, nothing held, no memory of commands. The world goes on. */
+	async readChat(after: number): PortResult<ChatRead> {
+		await this.latency();
+		const read = this.chat.read(after);
+		await this.latency();
+
+		if (this.chatFaults.loseReadResponses > 0) {
+			this.chatFaults.loseReadResponses -= 1;
+
+			return Result.err(new PortError({ message: "chat read response lost" }));
+		}
+
+		return Result.ok(read);
+	}
+
+	async sendChat(id: ChatSendId, text: string): PortResult<ChatSent> {
+		await this.latency();
+		const sent = this.chat.send(id, text);
+		await this.latency();
+
+		if (this.chatFaults.loseSendResponses > 0) {
+			this.chatFaults.loseSendResponses -= 1;
+
+			return Result.err(new PortError({ message: "chat send response lost" }));
+		}
+
+		return Result.ok(sent);
+	}
+
+	/** The bridge restarts: a new boot id, nothing held, no memory of commands, and a new chat boot. The world goes on. */
 	restart(): void {
+		this.chat.reboot();
 		this.bootNo += 1;
 		this.boot = this.bootId();
 		this.generation = 0;

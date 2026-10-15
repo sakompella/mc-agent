@@ -11,12 +11,13 @@ import type {
 	DurationMs,
 	EventId,
 	Instant,
-	MessageId,
+	ChatSendId,
 	ObservationId,
 	Revision,
 	SessionId,
 	VisualAnchorId,
 } from "./ids.ts";
+import type { ChatArrival, ChatCursor } from "./chat.ts";
 import type { ScreenKind, ScreenState } from "./screen.ts";
 
 // Time is the process clock of one boot (`Instant`), or UTC text on records. The `boot` event clears every stored instant.
@@ -167,10 +168,7 @@ export type MovementInstruction = {
 
 export type MovementInstructionDraft = { text: BoundedText; anchor: VisualAnchor | null; ttlMs: DurationMs; progressWindowMs: DurationMs };
 
-// Player messages, notes, claims
-
-/** What a player wrote to the agent. */
-export type UserMessage = { id: MessageId; text: BoundedText };
+// Notes, claims and chat
 
 /** The agent's scratchpad. The harness keeps it, never edits it, and shows it again word for word after a compaction. */
 export type Notes = { text: BoundedText | null; revision: Revision };
@@ -206,7 +204,17 @@ export type EventBody =
 	/** The screen state as the mod reports it now, when it changed without a signal: the HUD, chat, a title or slots. Same screen kind only. */
 	| { kind: "screen"; screen: ScreenState }
 	| { kind: "action"; action: ActionId; state: ActionState }
-	| { kind: "message"; message: UserMessage }
+	/** One chat message the mod received, from any sender, journaled once. Its own arrivals are journaled too and go to no model. */
+	| { kind: "chat"; arrival: ChatArrival }
+	/** The run starts reading the mod's chat after this arrival. Earlier messages are not the run's. */
+	| { kind: "chat-start"; boot: BootId; after: number }
+	/** Chat was lost: the mod started anew (`lost` null), or its buffer dropped `lost` arrivals before they were read. The cursor jumps past them. */
+	| { kind: "chat-gap"; boot: BootId; after: number; lost: number | null }
+	/** The chat message went into the conversation. */
+	| { kind: "chat-delivered"; boot: BootId; seq: number }
+	/** The mod took the message the outbox held under this id. */
+	| { kind: "said"; send: ChatSendId }
+	| { kind: "say-failed"; send: ChatSendId; why: BoundedText }
 	| { kind: "operator"; command: OperatorCommand }
 	| { kind: "notes"; text: BoundedText }
 	| { kind: "say"; text: BoundedText; claim: boolean }
@@ -249,6 +257,16 @@ export type ControlState = {
 	steps: { count: number; since: Instant };
 };
 
+/** A chat message the agent said and the mod has not yet taken. Its id is stable, so it is sent again after a restart under the same id. */
+export type OutgoingChat = { id: ChatSendId; text: BoundedText };
+
+/**
+ * The chat the session has taken in and sent, committed with the events that change it. `cursor` is the last arrival journaled.
+ * `undelivered` are arrivals journaled whose input the conversation has not yet taken; a restart delivers them again under their request
+ * ids. `outbox` holds what was said and is not yet confirmed sent.
+ */
+export type ChatState = { cursor: ChatCursor | null; undelivered: readonly ChatArrival[]; outbox: readonly OutgoingChat[] };
+
 export type Inflight = { decision: DecisionId; startedAt: Instant; basis: DecisionBasis };
 
 /** The agent. The whole value is JSON: the working snapshot stores it and the journal rebuilds it. */
@@ -277,6 +295,7 @@ export type AgentSession = {
 	/** The last time health dropped, on this boot's clock. */
 	lastDamageAt: Instant | null;
 	claims: readonly Claim[];
+	chat: ChatState;
 	/** A claim the agent made and has not yet confirmed after a second look at a newer picture. */
 	claimCheck: Claim | null;
 	compactions: number;
@@ -298,7 +317,8 @@ export type Effect =
 	| { kind: "revoke"; fence: ControlFence; reason: CancelReason }
 	| { kind: "notify"; notice: Notice }
 	| { kind: "refused"; path: DecisionPath; intent: MotorIntent; reason: Rejection }
-	| { kind: "say"; text: BoundedText }
+	| { kind: "deliver-chat"; arrival: ChatArrival }
+	| { kind: "say"; id: ChatSendId; text: BoundedText }
 	| { kind: "claim"; text: BoundedText }
 	| { kind: "abort-decisions"; why: "stale" | "stop" };
 

@@ -168,7 +168,7 @@ describe("messages from players", () => {
 		for (const body of bodies) {
 			expect(userMessagesWith(body, said)).toBeLessThanOrEqual(1);
 
-			for (const message of textsOf(body).filter((t) => t.includes(said))) expect(message).toStartWith(`A player wrote: "${said}"`);
+			for (const message of textsOf(body).filter((t) => t.includes(said))) expect(message).toStartWith(`alex wrote in chat: "${said}"`);
 			expect(JSON.stringify(textsOf(body).filter((t) => t.startsWith("A reminder")))).not.toContain(said);
 		}
 
@@ -201,7 +201,7 @@ describe("messages from players", () => {
 		const bodies = await bodiesOf(calls);
 		const compacted = bodies.findIndex((body) => textsOf(body)[0]?.includes(SUMMARY_MARK));
 		expect(compacted).toBeGreaterThan(0);
-		const recalled = bodies.findIndex((body) => toolResultsOf(body).some((result) => result.includes("a player wrote: REMEMBER-ME")));
+		const recalled = bodies.findIndex((body) => toolResultsOf(body).some((result) => result.includes("alex wrote in chat: REMEMBER-ME")));
 		expect(recalled).toBeGreaterThan(compacted);
 
 		for (const body of bodies.slice(compacted, recalled)) {
@@ -209,7 +209,7 @@ describe("messages from players", () => {
 			expect(JSON.stringify(body.messages)).not.toContain("REMEMBER-ME");
 		}
 
-		expect(toolResultsOf(bodies[recalled]!).join("\n")).toContain("a player wrote: REMEMBER-ME the key is under the third flat stone");
+		expect(toolResultsOf(bodies[recalled]!).join("\n")).toContain("alex wrote in chat: REMEMBER-ME the key is under the third flat stone");
 	});
 
 	test("the say tool has a text and a claim and nothing to reply to", async () => {
@@ -218,7 +218,7 @@ describe("messages from players", () => {
 		const [first] = await bodiesOf(calls);
 		const say = first?.tools.find((tool) => tool.name === "say");
 		expect(Object.keys(say?.input_schema.properties ?? {})).toEqual(["text", "claim"]);
-		expect(say?.description).toBe("Say something. Set claim when you say you are done with something; evaluators check claims.");
+		expect(say?.description).toBe("Say something in the game chat, where every player sees it. At most 256 characters. Set claim when you say you are done with something; evaluators check claims.");
 	});
 });
 
@@ -251,7 +251,7 @@ describe("what the model is told", () => {
 		const everything = bodies.flatMap(readable);
 		expect(everything.filter((s) => /owner|assist|reply_to/i.test(s))).toEqual([]);
 
-		for (const needle of ["A player wrote:", "A reminder", SUMMARY_MARK, "You were resumed after a pause.", "You were restarted.", "You died."]) {
+		for (const needle of ["wrote in chat:", "A reminder", SUMMARY_MARK, "You were resumed after a pause.", "You were restarted.", "You died."]) {
 			expect(everything.some((s) => s.includes(needle))).toBe(true);
 		}
 	});

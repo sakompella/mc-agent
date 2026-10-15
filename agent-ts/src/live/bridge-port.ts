@@ -1,8 +1,9 @@
 import type { JsonValue } from "@earendil-works/chord";
 import { Result } from "better-result";
+import { type ChatRead, type ChatSent, parseChatRead, parseChatSent } from "../chat.ts";
 import type { Clock } from "../clock.ts";
 import type { MotorCapability, TapKey } from "../domain.ts";
-import { type BootId, bootId, bridgeInstant, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "../ids.ts";
+import { type BootId, bootId, bridgeInstant, type ChatSendId, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "../ids.ts";
 import {
 	type AdmissionReceipt,
 	type BridgeCapabilities,
@@ -35,6 +36,8 @@ export type BridgePortOptions = {
 	fetch?: typeof globalThis.fetch;
 	/** The most one request may take. Past it the outcome of an input is unknown. */
 	timeoutMs?: number;
+	/** The most a chat send may take. The mod waits up to 2 s for the client thread to take the message, so the default is longer. */
+	sendChatTimeoutMs?: number;
 	/** Ask the mod for its height grid with every frame (`--height-grid`). Off by default: then `/height-grid` is never requested. */
 	heightGrid?: boolean;
 	/** The same for the crosshair target (`--crosshair`, `/crosshair`). */
@@ -56,6 +59,7 @@ const MAX_HOLD_MS = 5000;
 const FRAME_QUERY = "format=png&width=640&height=360";
 
 const STATUS_MEMORY = 128;
+
 
 const TAP_NAME: Record<TapKey, string> = {
 	inventory: "inventory",
@@ -397,6 +401,47 @@ export class BridgePort implements GamePortV2 {
 		}
 
 		return Result.ok({ generation: this.generation, installedAt: bridgeInstant(installedAt) });
+	}
+
+	async readChat(after: number): PortResult<ChatRead> {
+		const answer = await this.get(`/chat?after=${after}`);
+
+		if (answer.isErr()) return Result.err(answer.error);
+
+		if (!answer.value.ok) {
+			await answer.value.arrayBuffer();
+
+			return Result.err(new PortError({ message: `GET /chat answered ${answer.value.status}` }));
+		}
+
+		// SAFETY: a response body that parses is JSON data; parseChatRead checks its shape.
+		const body = await Result.tryPromise(() => answer.value.json() as Promise<JsonValue>);
+
+		if (body.isErr()) return Result.err(new PortError({ message: "GET /chat did not answer JSON" }));
+
+		return parseChatRead(body.value).mapError((error) => new PortError({ message: error.message }));
+	}
+
+	async sendChat(id: ChatSendId, text: string): PortResult<ChatSent> {
+		const answer = await Result.tryPromise(() =>
+			this.send(`${this.options.baseUrl}/chat`, {
+				method: "POST",
+				headers: { ...this.auth, "Content-Type": "application/json" },
+				body: JSON.stringify({ id, text }),
+				signal: AbortSignal.timeout(this.options.sendChatTimeoutMs ?? 3000),
+			}),
+		);
+
+		if (answer.isErr()) return Result.err(new PortError({ message: `POST /chat: ${String(answer.error.cause ?? answer.error.message)}` }));
+		const { value: response } = answer;
+		// SAFETY: a response body that parses is JSON data; parseChatSent checks its shape.
+		const body = await Result.tryPromise(() => response.json() as Promise<JsonValue>);
+
+		if (!response.ok) return Result.err(new PortError({ message: `POST /chat answered ${response.status}${body.isOk() ? ` ${JSON.stringify(body.value)}` : ""}` }));
+
+		if (body.isErr()) return Result.err(new PortError({ message: "POST /chat did not answer JSON" }));
+
+		return parseChatSent(body.value).mapError((error) => new PortError({ message: error.message }));
 	}
 
 	async status(_session: ControlSessionId): PortResult<InputStatus> {
