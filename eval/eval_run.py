@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from adapters import (
     D1_MODELS,
+    DECISION_MODELS,
     D1SystemOne,
     JevSystemOne,
     VARIANTS,
@@ -27,7 +28,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--backend",
-        choices=["local", "clef_cloud", "djev", "openjev", "d1", "pplx", "jev", "haiku"],
+        choices=["local", "clef_cloud", "djev", "openjev", "d1", "pplx", "jev", "haiku", "decisions", "luna_emulated"],
         default="local",
     )
     parser.add_argument("--model-id", choices=list(D1_MODELS), default="LiquidAI/d1-3B")
@@ -53,10 +54,11 @@ def main():
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
     if args.no_image and (
-        args.backend not in ("local", "d1", "openjev", "clef_cloud", "pplx", "jev", "haiku") or args.variants != ["base"]
+        args.backend not in ("local", "d1", "openjev", "clef_cloud", "pplx", "jev", "haiku", "decisions", "luna_emulated")
+        or args.variants != ["base"]
     ):
         parser.error(
-            "--no-image requires local, d1, openjev, clef_cloud, pplx, jev, or haiku backend and --variants base"
+            "--no-image requires an HTTP, local or d1 backend and --variants base"
         )
     if args.backend in ("local", "d1"):
         if "sandbox/clef-minecraft-bench" not in str(Path.cwd().resolve()):
@@ -66,6 +68,7 @@ def main():
         "clef_cloud": lambda: CLEF_CLOUD_LABELS[
             os.environ.get("CF_CLEF_MODEL", "@cf/cloudflare/clef-flash")
         ],
+        "decisions": lambda: DECISION_MODELS[os.environ["DECISIONS_MODEL"]][0],
     }.get(args.backend, lambda: args.backend)()
     cases = [json.loads(line) for line in args.manifest.read_text().splitlines()]
     if args.limit:

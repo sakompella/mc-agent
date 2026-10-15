@@ -8,7 +8,7 @@ import contextlib
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-from adapters import D1_MODELS, D1SystemOne, JevSystemOne
+from adapters import D1_MODELS, DECISION_MODELS, D1SystemOne, JevSystemOne, assets_request
 from adapters import haiku_request, haiku_votes, normalize_answers, pplx_request, systemone_request
 from score import metrics, baselines
 
@@ -174,6 +174,40 @@ class AdapterTests(unittest.TestCase):
             client = JevSystemOne("jev")
         self.assertEqual(client.model, "typesafe/jev-1.14")
         self.assertEqual(client.headers["TypeSafe-Danger-Zone-Images"], "true")
+
+    def test_assets_request_references_the_image_from_state(self):
+        body = assets_request(systemone_request(CASE, b"png", model="m"))
+        self.assertEqual(set(body), {"model", "state", "questions", "assets"})
+        reference = body["state"]["screenshot"]
+        self.assertEqual(body["state"]["objective"], "Find the gold blocks.")
+        self.assertEqual(
+            body["assets"][reference],
+            {"type": "image", "format": "png", "data_base64": base64.b64encode(b"png").decode()},
+        )
+        self.assertNotIn("assets", assets_request(systemone_request(CASE, None, model="m")))
+
+    def test_decisions_backend_labels_and_shapes_by_model(self):
+        response = {
+            "model": "typesafe/jev-1.14-20261014",
+            "provider": "TypeSafe",
+            "answers": {"side": {"type": "choice", "probabilities": {"left": 0.6, "right": 0.4}}},
+            "usage": {"input_tokens": 9, "cost": 1e-7},
+        }
+        env = {"OPENROUTER_API_KEY": "k", "DECISIONS_MODEL": "typesafe/jev-1.14"}
+        with patch.dict("os.environ", env, clear=True):
+            client = JevSystemOne("decisions")
+            with patch(
+                "urllib.request.urlopen", return_value=io.BytesIO(json.dumps(response).encode())
+            ) as mock:
+                answers, _, usage = client.decide(CASE, b"png", "base")
+        self.assertEqual(client.label, "jev_1_14")
+        req = mock.call_args.args[0]
+        self.assertEqual(req.full_url, "https://openrouter.ai/api/alpha/decisions")
+        self.assertEqual(req.headers["Typesafe-danger-zone-images"], "true")
+        self.assertIn("assets", json.loads(req.data))
+        self.assertEqual(answers["side"]["choice"], "left")
+        self.assertEqual(usage["resolved_model"], "typesafe/jev-1.14-20261014")
+        self.assertEqual(set(DECISION_MODELS["perplexity/pplx-decider-v1.1-27b"][2]), set())
 
     def test_noul_conversion(self):
         q = [{"id": "visible", "choices": [{"id": "yes"}, {"id": "no"}]}]

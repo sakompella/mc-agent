@@ -109,6 +109,36 @@ def pplx_request(request):
     return {"model": request["model"], "state": state, "questions": request["questions"]}
 
 
+def assets_request(request):
+    """TypeSafe's documented image shape (docs.typesafe.ai/images): the state names a reference string,
+    and the top-level `assets` map holds the bytes. The reference is fixed so the body is reproducible."""
+    state = dict(request["state"])
+    assets = {}
+    for n, url in enumerate(request.get("images", [])):
+        reference = f"screenshot-{n}-7f3c9a1e"
+        state["screenshot" if n == 0 else f"screenshot_{n}"] = reference
+        assets[reference] = {"type": "image", "format": "png", "data_base64": url.split(",", 1)[1]}
+    body = {"model": request["model"], "state": state, "questions": request["questions"]}
+    if assets:
+        body["assets"] = assets
+    return body
+
+
+# OpenRouter Decisions models: result label, request shape, extra headers.
+DECISION_MODELS = {
+    "typesafe/jev-1.14": ("jev_1_14", assets_request, {"TypeSafe-Danger-Zone-Images": "true"}),
+    "typesafe/jev-1.13": ("jev_1_13", assets_request, {"TypeSafe-Danger-Zone-Images": "true"}),
+    "scaledown/classify-1": ("classify_1", pplx_request, {}),
+    "cloudflare/clef": ("or_clef", pplx_request, {}),
+    "cloudflare/clef-flash": ("or_clef_flash", pplx_request, {}),
+    "cloudflare/clef-omni": ("or_clef_omni", pplx_request, {}),
+    "perplexity/pplx-decider-v1.1-27b": ("pplx", pplx_request, {}),
+    "openai/gpt-6-luna-decisions": ("luna_decisions", pplx_request, {}),
+    "inception/mercury-decide": ("mercury_decide", pplx_request, {}),
+    "inception/mercury-decide:free": ("mercury_decide_free", pplx_request, {}),
+}
+
+
 HAIKU_SYSTEM = (
     "You are a fast decision service for an agent playing Minecraft. You judge one screenshot. "
     "Answer every question with one of its allowed values, as one JSON object."
@@ -221,6 +251,14 @@ class JevSystemOne:
                 "TypeSafe-Danger-Zone-Images": "true",
             }
             self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "60"))
+        elif backend == "decisions":
+            # Any OpenRouter Decisions model; DECISION_MODELS sets its label, request shape and headers.
+            self.url = "https://openrouter.ai/api/alpha/decisions"
+            key = os.environ["OPENROUTER_API_KEY"]
+            self.model = os.environ["DECISIONS_MODEL"]
+            self.label, self.shape, headers = DECISION_MODELS[self.model]
+            self.headers_extra = {"User-Agent": "clef-minecraft-eval/1.0", **headers}
+            self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "60"))
         elif backend == "haiku":
             # The Anthropic Messages API.
             self.url = os.environ["ANTHROPIC_BASE_URL"].rstrip("/") + "/v1/messages"
@@ -311,13 +349,15 @@ class JevSystemOne:
             request.pop("seed", None)
         if self.backend in ("pplx", "jev"):
             request = pplx_request(request)
+        elif self.backend == "decisions":
+            request = self.shape(request)
         result, latency = self.post(request)
         if "success" in result and not result["success"]:
             raise RuntimeError(result)
         result = result.get("result", result)
         usage = result.get("usage", {})
-        if self.backend in ("pplx", "jev"):
-            usage = {**usage, "resolved_model": result.get("model")}
+        if self.backend in ("pplx", "jev", "decisions"):
+            usage = {**usage, "resolved_model": result.get("model"), "provider": result.get("provider")}
         return normalize_answers(result["answers"], case["questions"]), latency, usage
 
 
