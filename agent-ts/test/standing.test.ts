@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { type AssistantMessage, fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,10 +8,10 @@ import { objectiveOpening } from "../src/live/episode.ts";
 import { Harness } from "../src/sim/harness.ts";
 import { anthropicBody, captureMainRequests, type MainRequest } from "./request-bodies.ts";
 
-type Block = { type: string; text?: string };
+type Block = { type: string; text?: string; content?: unknown };
 
 /** What the Anthropic adapter sends for one request of the main model. */
-type Body = { system: { text: string }[]; tools: { name: string; description: string }[]; messages: { role: string; content: Block[] }[] };
+type Body = { system: { text: string }[]; tools: { name: string; description: string; input_schema: { properties: Record<string, { type: string }> } }[]; messages: { role: string; content: Block[] }[] };
 
 const STANDING_FILE = join(import.meta.dir, "..", "prompts", "agent.md");
 
@@ -18,10 +19,26 @@ const SMALL = { contextWindow: 12_000, softFraction: 0.5, reserveTokens: 1200, k
 
 const open: Harness[] = [];
 
-const make = async (options: Parameters<typeof Harness.create>[0] = {}) => {
+const toolUse = (name: string, args: Record<string, string>): AssistantMessage => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
+
+/** Replaces the scripted model: the next calls get these answers, and after them the model has nothing to do. */
+function script(h: Harness, answers: AssistantMessage[]): void {
+	const idle = async (): Promise<AssistantMessage> => {
+		h.faux.appendResponses([idle]);
+
+		return fauxAssistantMessage(fauxText("Nothing to do."));
+	};
+
+	h.faux.setResponses([...answers, idle]);
+}
+
+/** A session on the scripted model, or, with `answers`, on a model that gives those answers first and then nothing. */
+const make = async (options: Parameters<typeof Harness.create>[0] = {}, answers?: AssistantMessage[]) => {
 	const h = await Harness.create(options);
 	open.push(h);
 	const calls = captureMainRequests(h);
+
+	if (answers !== undefined) script(h, answers);
 	await h.start();
 
 	return { h, calls };
@@ -98,5 +115,80 @@ describe("the opening message", () => {
 
 	test("an objective for a live check becomes an opening message that asks for a claim", () => {
 		expect(objectiveOpening("walk to the oak tree")).toBe("walk to the oak tree. When you have done it, say so with say and set claim.");
+	});
+});
+
+const toolResultsOf = (body: Body): string[] => body.messages.flatMap((m) => m.content.flatMap((block) => (block.type === "tool_result" ? [JSON.stringify(block.content)] : [])));
+
+const textsOf = (body: Body): string[] => body.messages.flatMap((m) => (m.role === "user" ? [m.content.flatMap((block) => (block.type === "text" ? [block.text ?? ""] : [])).join("\n")] : []));
+
+describe("messages from players", () => {
+	test("a message the model ignores reaches it in exactly one user message, its own notice, and is never in a reminder or a summary", async () => {
+		const said = "KEEP the red door closed, please";
+		const { h, calls } = await make({ compaction: SMALL, ignoreMessagesWith: "KEEP", reduce: { reminderEvery: 4 } });
+		await h.run(5000);
+		await h.player(said);
+		await h.run(60_000);
+		await h.drive(h.runtime.compactNow("a compaction after the message"));
+		await h.run(20_000);
+		const bodies = await bodiesOf(calls);
+		const carrying = bodies.filter((body) => userMessagesWith(body, said) > 0);
+		expect(carrying.length).toBeGreaterThan(0);
+		expect(h.runtime.notices.filter((n) => n.notice.text.includes(said))).toHaveLength(1);
+
+		for (const body of bodies) {
+			expect(userMessagesWith(body, said)).toBeLessThanOrEqual(1);
+
+			for (const message of textsOf(body).filter((t) => t.includes(said))) expect(message).toStartWith(`A player wrote: "${said}"`);
+			expect(JSON.stringify(textsOf(body).filter((t) => t.startsWith("A reminder")))).not.toContain(said);
+		}
+
+		expect(bodies.some((body) => textsOf(body).some((t) => t.startsWith("A reminder")))).toBe(true);
+		expect(bodies.some((body) => textsOf(body).some((t) => t.includes(SUMMARY_MARK)))).toBe(true);
+		expect(JSON.stringify(bodies.map(textsOf))).not.toMatch(/unhandled|not handled/i);
+	});
+
+	test("after a compaction the first user message holds the standing summary with the notes in full, and recall brings back what was compacted out", async () => {
+		const notes = `Plan for the evening.\n${"The river is to the east, the hut is by the river. ".repeat(110).trim()}`;
+		const secret = "REMEMBER-ME the key is under the third flat stone";
+		const { h, calls } = await make({ compaction: SMALL }, [toolUse("notes", { text: notes })]);
+		await h.run(4000);
+		expect(String(h.runtime.state.notes.text)).toBe(notes);
+		expect(notes.length).toBeGreaterThan(5500);
+		await h.player(secret);
+		await h.run(2000);
+
+		for (let i = 0; i < 12; i++) {
+			await h.player(`message ${i}: a few words about the plan for the evening, the river and the wooden hut near it`);
+			await h.run(1500);
+		}
+
+		await h.drive(h.runtime.compactNow("a compaction to push the message out"));
+		await h.run(4000);
+		expect(h.runtime.state.compactions).toBeGreaterThanOrEqual(1);
+		script(h, [toolUse("recall", { query: "key stone third" })]);
+		await h.player("where did I say the key was?");
+		await h.run(6000);
+		const bodies = await bodiesOf(calls);
+		const compacted = bodies.findIndex((body) => textsOf(body)[0]?.includes(SUMMARY_MARK));
+		expect(compacted).toBeGreaterThan(0);
+		const recalled = bodies.findIndex((body) => toolResultsOf(body).some((result) => result.includes("a player wrote: REMEMBER-ME")));
+		expect(recalled).toBeGreaterThan(compacted);
+
+		for (const body of bodies.slice(compacted, recalled)) {
+			expect(textsOf(body)[0]).toContain(`<summary>\n${SUMMARY_MARK}\nYour notes (revision 1), unchanged:\n${notes}\n`);
+			expect(JSON.stringify(body.messages)).not.toContain("REMEMBER-ME");
+		}
+
+		expect(toolResultsOf(bodies[recalled]!).join("\n")).toContain("a player wrote: REMEMBER-ME the key is under the third flat stone");
+	});
+
+	test("the say tool has a text and a claim and nothing to reply to", async () => {
+		const { h, calls } = await make();
+		await h.run(2000);
+		const [first] = await bodiesOf(calls);
+		const say = first?.tools.find((tool) => tool.name === "say");
+		expect(Object.keys(say?.input_schema.properties ?? {})).toEqual(["text", "claim"]);
+		expect(say?.description).toBe("Say something. Set claim when you say you are done with something; evaluators check claims.");
 	});
 });

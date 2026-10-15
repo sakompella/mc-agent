@@ -7,7 +7,7 @@ import { text } from "../src/ids.ts";
 import { checkBridgeLog } from "../src/sim/game-sim.ts";
 import { Harness, SESSION_ID } from "../src/sim/harness.ts";
 import { findEvaluatorLeaks } from "./leaks.ts";
-import { pictures } from "./support.ts";
+import { pictures, summariesIn } from "./support.ts";
 
 const MIN = 60_000;
 
@@ -15,15 +15,13 @@ const SMALL = { contextWindow: 16_000, softFraction: 0.5, reserveTokens: 1500, k
 
 const CANARIES = ["forest", "4242001", "world-digest-canary", "123.5", "-77.25"];
 
-const KEEP = "KEEP the chest labelled WOOD and tell me when it is full";
-
 async function until(h: Harness, atMs: number): Promise<void> {
 	if (atMs > h.clock.now()) await h.run(atMs - h.clock.now());
 }
 
 describe("a synthetic hour", () => {
 	test(
-		"the agent keeps playing through a request, a stall, lost commands and two deaths, and every gate holds",
+		"the agent keeps playing through two requests, a stall, lost commands and two deaths, and every gate holds",
 		async () => {
 			const dir = mkdtempSync(join(tmpdir(), "agent-hour-"));
 			const file = join(dir, "agent.sqlite");
@@ -39,7 +37,6 @@ describe("a synthetic hour", () => {
 				compaction: SMALL,
 				reduce: { reminderEvery: 20 },
 				inventoryEvery: 3,
-				leaveUnhandled: "KEEP",
 				frameLimits: { ring: 200, pinned: 400, maxBytes: 4 * 1024 * 1024 },
 				canaries: CANARIES,
 			});
@@ -47,7 +44,6 @@ describe("a synthetic hour", () => {
 			await h.start();
 
 			await until(h, 5 * MIN);
-			await h.owner(KEEP, "remember-request");
 			await until(h, 10 * MIN);
 			h.sim.faults.stallMode = "503";
 			h.sim.faults.stallFramesUntil = h.clock.now() + 5000;
@@ -56,9 +52,9 @@ describe("a synthetic hour", () => {
 			await until(h, 18 * MIN);
 			h.sim.faults.loseResponses = 1;
 			await until(h, 20 * MIN + 10_000);
-			await h.owner("please follow me for a bit");
+			await h.player("please follow me for a bit");
 			await until(h, 24 * MIN + 30_000);
-			await h.owner("that's enough, stop following");
+			await h.player("that's enough, stop following");
 			await until(h, 60 * MIN);
 
 			const state = h.runtime.state;
@@ -91,11 +87,16 @@ describe("a synthetic hour", () => {
 			const open = [...started].filter((id) => !ended.has(id));
 			expect(open.length).toBeLessThanOrEqual(1);
 
-			// the owner's request stays in view through every compaction, word for word
+			// the notes stay in view through every compaction, word for word
 			expect(state.compactions).toBeGreaterThanOrEqual(3);
-			expect(state.inbox.map((m) => String(m.text))).toContain(KEEP);
-			const lastText = JSON.stringify(requests.at(-1));
-			expect(lastText.includes(KEEP)).toBe(true);
+			const written = journal.flatMap((e) => (e.kind === "notes" ? [e.text] : []));
+			const summaries = summariesIn(requests);
+			expect(summaries.length).toBeGreaterThanOrEqual(3);
+
+			for (const summary of summaries) {
+				const revision = Number(/Your notes \(revision (\d+)\), unchanged:\n/.exec(summary)?.[1]);
+				expect(summary).toContain(`Your notes (revision ${revision}), unchanged:\n${written[revision - 1]}`);
+			}
 
 			// the conversation and the pictures stay bounded
 			for (const request of requests) expect(pictures(request)).toBeLessThanOrEqual(SMALL.keepImages);

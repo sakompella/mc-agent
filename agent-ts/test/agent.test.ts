@@ -101,7 +101,7 @@ describe("late replies", () => {
 	});
 });
 
-describe("blocking tools and the owner", () => {
+describe("blocking tools and messages", () => {
 	test("notes are kept as written, recall searches only what the agent saw, and say records claims", async () => {
 		const h = await make();
 		await h.run(60_000);
@@ -140,38 +140,27 @@ describe("blocking tools and the owner", () => {
 		expect(pictures(first)).toBe(1);
 	});
 
-	test("an owner message interrupts a turn in progress, the agent answers, and it counts as handled", async () => {
+	test("a message from a player interrupts a turn in progress and reaches the agent once, as its own urgent notice", async () => {
 		const h = await make();
 		await h.run(5000);
-		const id = await h.owner("please follow me for a while");
+		await h.player("please follow me for a while");
 		await h.run(8000);
 		expect(h.said.some((s) => s.includes("On my way"))).toBe(true);
-		expect(h.runtime.state.inbox.map((m) => m.id)).not.toContain(id);
 		const urgent = h.runtime.notices.filter((n) => n.notice.urgent && n.notice.text.includes("please follow me"));
 		expect(urgent).toHaveLength(1);
+		expect(urgent[0]?.notice.text).toBe('A player wrote: "please follow me for a while"');
 	});
 
-	test("a message the agent leaves alone stays unhandled and is reminded, word for word", async () => {
-		const h = await make({ leaveUnhandled: "KEEP", reduce: { reminderEvery: 6 } });
-		await h.run(2000);
-		await h.owner("KEEP the red door closed, please");
-		await h.run(90_000);
-		expect(h.runtime.state.inbox.map((m) => String(m.text))).toContain("KEEP the red door closed, please");
-		const reminders = userTexts(lastRequest(h)).filter((e) => e.startsWith("A reminder"));
-		expect(reminders.length).toBeGreaterThanOrEqual(2);
-
-		for (const r of reminders) expect(r).toContain("KEEP the red door closed, please");
-	});
-
-	test("a reminder comes every N turns and ordinary turns add no notes text", async () => {
-		const h = await make({ leaveUnhandled: "KEEP", reduce: { reminderEvery: 4 } });
-		await h.owner("KEEP the red door closed, please");
+	test("a reminder comes every N turns with the notes in full, and ordinary turns add no notes text", async () => {
+		const h = await make({ reduce: { reminderEvery: 4 } });
 		await h.run(120_000);
 		const events = userTexts(lastRequest(h));
 		const reminders = events.filter((e) => e.startsWith("A reminder"));
 		expect(reminders.length).toBeGreaterThanOrEqual(3);
 		const notes = h.runtime.state.notes.text ?? "";
 		expect(notes).not.toBe("");
+
+		for (const reminder of reminders) expect(reminder).toMatch(/^A reminder of what you are keeping track of\.\nYour notes \(revision \d+\), unchanged:\n/);
 		const plain = events.filter((e) => !e.startsWith("A reminder") && !e.startsWith(SUMMARY_MARK));
 		expect(plain.some((e) => e.includes(notes))).toBe(false);
 	});

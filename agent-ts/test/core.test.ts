@@ -9,13 +9,13 @@ import { buildSummary, isBusy, DEFAULT_COMPACTION, shouldCompactEarly, SUMMARY_M
 import { DeadlineExceeded, VirtualClock } from "../src/clock.ts";
 import { bridgeInstant, commandId, instant, messageId, parseBlock, parseId, parseText, visualAnchorId } from "../src/ids.ts";
 import { describeEvent, journalLines, searchJournal } from "../src/journal.ts";
-import { DEFAULT_REDUCE, initialSession, replay, reminderText } from "../src/reduce.ts";
+import { DEFAULT_REDUCE, initialSession, replay } from "../src/reduce.ts";
 import { initialScreen, parseScreenState, renderScreenState, type ScreenState } from "../src/screen.ts";
 import { executor, limitImages, register, type AgentTool } from "../src/tools.ts";
 import { HEIGHT_GRID_LABEL } from "../src/height-grid.ts";
 import { ALL_CAPS, gameScreen, move, pictures, profile, Rig, SESSION, t } from "./support.ts";
 
-const msg = (id: string, body: string) => ({ kind: "message", message: { id: messageId(id), kind: "message", text: t(body), at: instant(0) } }) as const;
+const msg = (id: string, body: string) => ({ kind: "message", message: { id: messageId(id), text: t(body) } }) as const;
 
 const inventory = (patch: Partial<ScreenState> = {}): ScreenState => gameScreen({ kind: "inventory", title: "Inventory", ...patch });
 
@@ -209,23 +209,23 @@ describe("reduce", () => {
 		const said = (rig: Rig) => rig.effects.filter((e) => e.kind === "say" || e.kind === "claim").map((e) => e.kind);
 		const rig = new Rig().boot();
 		rig.effects.length = 0;
-		rig.send({ kind: "say", replyTo: null, text: t("I am at the gold block"), claim: true });
+		rig.send({ kind: "say", text: t("I am at the gold block"), claim: true });
 		expect(said(rig)).toEqual([]);
 		const check = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : [])).at(-1);
 		expect(check?.frame === true && check.text.startsWith('You claimed: "I am at the gold block"')).toBe(true);
-		rig.advance(300).send({ kind: "say", replyTo: null, text: t("I am at the gold block"), claim: true });
+		rig.advance(300).send({ kind: "say", text: t("I am at the gold block"), claim: true });
 		expect(said(rig)).toEqual([]);
-		rig.advance(2500).send({ kind: "say", replyTo: null, text: t("I am at the gold block"), claim: true });
+		rig.advance(2500).send({ kind: "say", text: t("I am at the gold block"), claim: true });
 		expect(said(rig)).toEqual(["say", "claim"]);
 		expect(rig.state.claims).toHaveLength(1);
 		expect(rig.state.claimCheck).toBeNull();
-		rig.send({ kind: "say", replyTo: null, text: t("hello"), claim: false });
+		rig.send({ kind: "say", text: t("hello"), claim: false });
 		expect(said(rig)).toEqual(["say", "claim", "say"]);
-		rig.send({ kind: "say", replyTo: null, text: t("done again"), claim: true });
-		rig.advance(61_000).send({ kind: "say", replyTo: null, text: t("done again"), claim: true });
+		rig.send({ kind: "say", text: t("done again"), claim: true });
+		rig.advance(61_000).send({ kind: "say", text: t("done again"), claim: true });
 		expect(rig.state.claims).toHaveLength(1);
 		const unchecked = new Rig({ ...DEFAULT_REDUCE, claimCheck: null }).boot();
-		unchecked.send({ kind: "say", replyTo: null, text: t("done"), claim: true });
+		unchecked.send({ kind: "say", text: t("done"), claim: true });
 		expect(unchecked.state.claims).toHaveLength(1);
 	});
 
@@ -279,7 +279,7 @@ describe("reduce", () => {
 					else if (o.k === "message") rig.send(msg(`msg-${o.n}`, `please do thing ${o.n}`));
 					else if (o.k === "instruct") rig.instruct();
 					else if (o.k === "turn") rig.send({ kind: "turn" });
-					else if (o.k === "say") rig.send({ kind: "say", replyTo: o.n % 2 === 0 ? messageId(`msg-${o.n}`) : null, text: t("ok"), claim: o.n % 3 === 0 });
+					else if (o.k === "say") rig.send({ kind: "say", text: t("ok"), claim: o.n % 3 === 0 });
 					else if (o.k === "signal") {
 						const signals: [VisualSignal, ScreenState][] = [
 							[damage, gameScreen()],
@@ -363,21 +363,20 @@ describe("admission", () => {
 });
 
 describe("notes, reminders and compaction pieces", () => {
-	test("the reminder is a notes copy and every unhandled message, word for word", () => {
-		const rig = new Rig().boot();
+	test("the reminder is a copy of the notes, word for word, and never lists a message", () => {
+		const rig = new Rig({ ...DEFAULT_REDUCE, reminderEvery: 1 }).boot();
 		rig.send(msg("msg-1", "Please bring me three torches, before night."));
 		rig.send({ kind: "notes", text: parseBlock("notes", "Doing: wood.\nCome back: base. Failed: bridge.", 6000).unwrap("notes") });
-		const text = reminderText(rig.state);
-		expect(text).toContain("Please bring me three torches, before night.");
-		expect(text).toContain("Doing: wood.\nCome back: base. Failed: bridge.");
-		rig.send({ kind: "say", replyTo: messageId("msg-1"), text: t("done"), claim: false });
-		expect(reminderText(rig.state)).not.toContain("three torches");
+		rig.effects.length = 0;
+		rig.send({ kind: "turn" });
+		const reminders = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice.text] : []));
+		expect(reminders).toEqual(["A reminder of what you are keeping track of.\nYour notes (revision 1), unchanged:\nDoing: wood.\nCome back: base. Failed: bridge."]);
 	});
 
 	test("a reminder arrives every N turns, not on ordinary turns, and 0 turns it off", () => {
 		const reminders = (every: number, turns: number) => {
 			const rig = new Rig({ ...DEFAULT_REDUCE, reminderEvery: every }).boot();
-			rig.send(msg("msg-1", "remember the chest"));
+			rig.send({ kind: "notes", text: t("the chest is at the base") });
 			rig.effects.length = 0;
 
 			for (let i = 0; i < turns; i++) rig.send({ kind: "turn" });
@@ -389,6 +388,28 @@ describe("notes, reminders and compaction pieces", () => {
 		expect(reminders(5, 5)).toBe(1);
 		expect(reminders(5, 23)).toBe(4);
 		expect(reminders(0, 100)).toBe(0);
+	});
+
+	test("any message reaches the agent as exactly one urgent notice that quotes it, and changes nothing else", () => {
+		fc.assert(
+			fc.property(fc.string({ minLength: 1, maxLength: 200 }), (body) => {
+				const rig = new Rig().boot().instruct();
+				const before = { ...rig.state, cursor: 0 };
+				rig.effects.length = 0;
+				rig.send({ kind: "message", message: { id: messageId("m"), text: t(body) } });
+				const notices = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
+
+				return rig.effects.length === 1 && notices[0]?.urgent === true && notices[0].text === `A player wrote: "${t(body)}"` && JSON.stringify({ ...rig.state, cursor: 0 }) === JSON.stringify(before);
+			}),
+		);
+	});
+
+	test("there is nothing to remind of while the notes are empty", () => {
+		const rig = new Rig({ ...DEFAULT_REDUCE, reminderEvery: 2 }).boot();
+		rig.effects.length = 0;
+
+		for (let i = 0; i < 6; i++) rig.send({ kind: "turn" });
+		expect(rig.effects).toEqual([]);
 	});
 
 	test("writing notes or compacting counts as having shown them, so the count starts again", () => {
@@ -405,20 +426,22 @@ describe("notes, reminders and compaction pieces", () => {
 		expect(rig.effects.filter((e) => e.kind === "notify")).toHaveLength(1);
 	});
 
-	test("a summary carries notes and unhandled owner messages verbatim, and the running action and its generation", () => {
+	test("a summary starts with the notes in full, then the running action and its generation", () => {
 		const rig = new Rig().boot().instruct();
 		rig.send(msg("msg-1", "Please keep the red door closed."));
-		rig.send({ kind: "notes", text: t("Gathering wood. Door request pending.") });
+		const notes = `Gathering wood.\n${"Door request pending. ".repeat(250).trim()}`;
+		const parsed = parseBlock("notes", notes, 6000).unwrap("notes");
+		expect(parsed.length).toBeGreaterThan(5000);
+		rig.send({ kind: "notes", text: parsed });
 		const started = rig.start();
 		rig.returned(started, move());
 		const summary = buildSummary(rig.state, [], instant(rig.t));
-		expect(summary.startsWith(SUMMARY_MARK)).toBe(true);
-		expect(summary).toContain("Please keep the red door closed.");
-		expect(summary).toContain("Gathering wood. Door request pending.");
+		expect(summary.startsWith(`${SUMMARY_MARK}\nYour notes (revision 1), unchanged:\n${parsed}\n`)).toBe(true);
+		expect(summary).not.toContain("red door closed");
 		const live = rig.state.control.action;
 
 		if (live?.kind !== "proposed") throw new Error("an action should be live");
-		expect(summary).toContain(live.action.id);
+		expect(summary.indexOf(live.action.id)).toBeGreaterThan(parsed.length);
 		expect(summary).toContain(`generation ${rig.state.control.fence}`);
 	});
 
@@ -443,10 +466,11 @@ describe("the journal as the agent reads it", () => {
 		rig.send(msg("msg-1", "build a wooden hut near the river"));
 		rig.send({ kind: "notes", text: t("the hut goes near the river") });
 		rig.signal(damage);
-		rig.send({ kind: "say", replyTo: null, text: t("I will build the hut"), claim: false });
+		rig.send({ kind: "say", text: t("I will build the hut"), claim: false });
 		const lines = journalLines(rig.journal);
 		const hits = searchJournal(lines, "hut river", 10);
 		expect(hits.length).toBeGreaterThanOrEqual(3);
+		expect(hits[0]).toContain("a player wrote: build a wooden hut near the river");
 		expect(hits.join("\n")).not.toMatch(/seed|scene_digest|rcon|telemetry/i);
 		expect(searchJournal(lines, "zzzz", 5)).toEqual([]);
 

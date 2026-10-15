@@ -26,9 +26,9 @@ export function describeEvent(event: SessionEvent): string[] {
 		case "action":
 			return event.state.kind === "terminal" ? [describeOutcome(event.state.action, event.state.outcome)] : [];
 		case "message":
-			return [`the owner wrote (${event.message.id}): ${event.message.text}`];
+			return [`a player wrote: ${event.message.text}`];
 		case "operator":
-			return event.command.kind === "message" || event.command.kind === "remember-request" ? [`the owner wrote (${event.command.id}): ${event.command.text}`] : [`operator: ${event.command.kind}`];
+			return [`operator: ${event.command.kind}`];
 		case "notes":
 			return [`my notes became: ${event.text}`];
 		case "say":

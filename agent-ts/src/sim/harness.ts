@@ -3,9 +3,8 @@ import { MemoryStorage, type Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { VirtualClock } from "../clock.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "../compaction.ts";
-import type { OperatorCommand } from "../domain.ts";
 import { FrameStore, type FrameStoreLimits } from "../frames.ts";
-import { bootId, type MessageId, messageId, sessionId, text } from "../ids.ts";
+import { bootId, messageId, sessionId, text } from "../ids.ts";
 import type { FrameAnalyzer } from "../observation.ts";
 import { ScriptedGui, ScriptedMovement, type GuiScript, type MovementScript } from "../policy/scripted.ts";
 import type { ReduceConfig } from "../reduce.ts";
@@ -41,7 +40,8 @@ export type HarnessOptions = {
 	guiScript?: GuiScript;
 	/** The agent presses the inventory every this many finished jobs. */
 	inventoryEvery?: number;
-	leaveUnhandled?: string;
+	/** Messages with this text in them are read but never answered. */
+	ignoreMessagesWith?: string;
 	/** The run's opening message. Default: none. */
 	opening?: string;
 	sim?: Partial<SimOptions>;
@@ -80,7 +80,7 @@ export class Harness {
 		private readonly options: HarnessOptions,
 	) {
 		this.faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, reasoning: false, input: ["text", "image"], contextWindow: options.compaction?.contextWindow ?? DEFAULT_COMPACTION.contextWindow }] });
-		this.agent = scriptedAgent({ clock, latencyMs: options.agentLatencyMs, inventoryEvery: options.inventoryEvery, leaveUnhandled: options.leaveUnhandled });
+		this.agent = scriptedAgent({ clock, latencyMs: options.agentLatencyMs, inventoryEvery: options.inventoryEvery, ignoreMessagesWith: options.ignoreMessagesWith });
 		this.agent.install(this.faux);
 	}
 
@@ -121,7 +121,7 @@ export class Harness {
 			reduce: { ...DEFAULT_REDUCE, ...options.reduce },
 			compaction: { ...DEFAULT_COMPACTION, ...options.compaction },
 			canaries: options.canaries,
-			onSay: (reply) => this.said.push(reply.text),
+			onSay: (said) => this.said.push(said),
 			onClaim: (claim) => this.claims.push(claim),
 			onError: (what) => this.errors.push(what),
 		});
@@ -144,14 +144,10 @@ export class Harness {
 		return this.clock.run(ms, stepMs);
 	}
 
-	/** The owner writes to the agent. */
-	async owner(textValue: string, kind: "message" | "remember-request" = "message"): Promise<MessageId> {
+	/** A player writes to the agent. */
+	async player(textValue: string): Promise<void> {
 		this.messages += 1;
-		const id = messageId(`msg-${this.messages}`);
-		const command: OperatorCommand = { kind, id, text: text(textValue, 500) };
-		await this.drive(this.runtime.send(command));
-
-		return id;
+		await this.drive(this.runtime.dispatch({ kind: "message", message: { id: messageId(`msg-${this.messages}`), text: text(textValue, 500) } }));
 	}
 
 	/** The agent process dies: nothing is released, nothing is written, the bridge and the world go on. */

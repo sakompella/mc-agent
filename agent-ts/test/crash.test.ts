@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { journalLines, searchJournal } from "../src/journal.ts";
 import { initialSession, replay } from "../src/reduce.ts";
 import { text } from "../src/ids.ts";
 import { checkBridgeLog } from "../src/sim/game-sim.ts";
@@ -86,7 +87,7 @@ describe("a crash and a restart", () => {
 		expect(checkBridgeLog(h.sim, 120)).toEqual([]);
 	});
 
-	test("kill -9 mid-run: a new process on the same file replays the journal, keeps the owner's request and the notes, and plays on", async () => {
+	test("kill -9 mid-run: a new process on the same file replays the journal, keeps the player's message and the notes, and plays on", async () => {
 		const dir = scratch();
 		const store = join(dir, "agent.sqlite");
 		const progress = join(dir, "progress.txt");
@@ -125,7 +126,7 @@ describe("a crash and a restart", () => {
 		expect(journal.slice(0, secondBoot).some((e) => e.kind === "action")).toBe(true);
 		const rebuilt = replay(initialSession(SESSION_ID, { name: text("lamo", 60), about: text("A curious character who likes building and helping the owner.", 120) }), journal);
 		expect(JSON.stringify(h.runtime.state)).toBe(JSON.stringify(rebuilt));
-		expect(h.runtime.state.inbox.map((m) => String(m.text))).toContain("KEEP the chest labelled WOOD, and tell me when it is full");
+		expect(searchJournal(journalLines(journal), "chest labelled wood", 3).join("\n")).toContain("a player wrote: KEEP the chest labelled WOOD");
 		expect(h.runtime.state.notes.text).not.toBeNull();
 		expect(h.runtime.state.bootCount).toBe(2);
 		expect(journal.slice(secondBoot).some((e) => e.kind === "instruction" || e.kind === "say" || e.kind === "action")).toBe(true);

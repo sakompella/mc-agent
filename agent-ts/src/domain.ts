@@ -165,9 +165,10 @@ export type MovementInstruction = {
 
 export type MovementInstructionDraft = { text: BoundedText; anchor: VisualAnchor | null; ttlMs: DurationMs; progressWindowMs: DurationMs };
 
-// Owner messages, notes, claims
+// Player messages, notes, claims
 
-export type UserMessage = { id: MessageId; kind: "message" | "remember-request"; text: BoundedText; at: Instant };
+/** What a player wrote to the agent. */
+export type UserMessage = { id: MessageId; text: BoundedText };
 
 /** The agent's scratchpad. The harness keeps it, never edits it, and shows it again word for word after a compaction. */
 export type Notes = { text: BoundedText | null; revision: Revision };
@@ -175,8 +176,6 @@ export type Notes = { text: BoundedText | null; revision: Revision };
 export type Claim = { text: BoundedText; at: Instant };
 
 export type OperatorCommand =
-	| { kind: "message"; id: MessageId; text: BoundedText }
-	| { kind: "remember-request"; id: MessageId; text: BoundedText }
 	| { kind: "pause"; id: CommandId }
 	| { kind: "resume"; id: CommandId }
 	| { kind: "stop"; id: CommandId };
@@ -208,7 +207,7 @@ export type EventBody =
 	| { kind: "message"; message: UserMessage }
 	| { kind: "operator"; command: OperatorCommand }
 	| { kind: "notes"; text: BoundedText }
-	| { kind: "say"; replyTo: MessageId | null; text: BoundedText; claim: boolean }
+	| { kind: "say"; text: BoundedText; claim: boolean }
 	| { kind: "instruction"; instruction: MovementInstructionDraft | null; observation: ObservationId | null }
 	| { kind: "gui-handoff"; instruction: BoundedText | null; why: "agent" | "screen" | "movement" }
 	| { kind: "gui-finished"; outcome: BoundedText; ok: boolean }
@@ -265,8 +264,6 @@ export type AgentSession = {
 	screen: ScreenState;
 	/** The newest frame the session heard about, and the frames its decisions used. Bounded. */
 	frames: { latest: ObservationMeta | null; used: Record<ObservationId, ObservationMeta> };
-	/** Owner messages the agent has not clearly handled. They are quoted in every compaction and every reminder. */
-	inbox: readonly UserMessage[];
 	notes: Notes;
 	turns: { total: number; sinceReminder: number };
 	inflight: { movement: Inflight | null; gui: Inflight | null };
@@ -298,7 +295,7 @@ export type Effect =
 	| { kind: "start-action"; action: AcceptedAction }
 	| { kind: "revoke"; fence: ControlFence; reason: CancelReason }
 	| { kind: "notify"; notice: Notice }
-	| { kind: "say"; replyTo: MessageId | null; text: BoundedText }
+	| { kind: "say"; text: BoundedText }
 	| { kind: "claim"; text: BoundedText }
 	| { kind: "abort-decisions"; why: "stale" | "stop" };
 

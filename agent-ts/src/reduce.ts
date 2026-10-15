@@ -14,15 +14,16 @@ import type {
 	OperatorCommand,
 	SessionEvent,
 	Transition,
+	UserMessage,
 	VisualSignal,
 } from "./domain.ts";
-import type { ActionId, BoundedText, Instant, MessageId, ObservationId, SessionId } from "./ids.ts";
+import type { ActionId, Instant, ObservationId, SessionId } from "./ids.ts";
 import { eventId, fence, instant, nextFence, nextRevision, plus, revision } from "./ids.ts";
 import { initialScreen, isGameScreen, renderScreenState, unreportedScreen } from "./screen.ts";
 
 export type ReduceConfig = {
 	limits: AdmissionLimits;
-	/** The notes and unhandled owner messages are shown again every this many agent turns. 0 turns the reminder off. */
+	/** The notes are shown again every this many agent turns. 0 turns the reminder off. */
 	reminderEvery: number;
 	/**
 	 * A claim is held and the agent shown a new picture; a second claim from `minMs` to `maxMs` later confirms it and only then is it said
@@ -58,7 +59,6 @@ export function initialSession(id: SessionId, profile: AgentProfile): AgentSessi
 		control: { bridgeSession: null, fence: fence(1), owner: "none", instruction: null, gui: { instruction: null, recent: [] }, action: null, applied: [], steps: { count: 0, since: instant(0) } },
 		screen: initialScreen(),
 		frames: { latest: null, used: {} },
-		inbox: [],
 		notes: { text: null, revision: revision(0) },
 		turns: { total: 0, sinceReminder: 0 },
 		inflight: { movement: null, gui: null },
@@ -161,8 +161,7 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 
 	if (first) {
 		const opening = e.opening === "" ? "" : `${e.opening}\n\n`;
-		const waiting = d.s.inbox.map((m) => ` ${ownerMessageText(m)}`).join("");
-		notify(d, false, `${opening}The game session has started. You are ${d.s.profile.name}.${waiting} Look at the picture, decide what is worth doing, and begin. Write notes if you want to keep track of something.\n${screenText(d)}`);
+		notify(d, false, `${opening}The game session has started. You are ${d.s.profile.name}. Look at the picture, decide what is worth doing, and begin. Write notes if you want to keep track of something.\n${screenText(d)}`);
 
 		return;
 	}
@@ -170,7 +169,7 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 	d.s = { ...d.s, safetyRevision: nextRevision(d.s.safetyRevision) };
 	revokeInput(d, "restart");
 
-	if (!wasHeld) notify(d, true, `You were restarted. Any input that was running has an unknown outcome and every movement instruction is gone. Look at the picture before you act. Your notes and the messages you have not handled are unchanged.\n${screenText(d)}`);
+	if (!wasHeld) notify(d, true, `You were restarted. Any input that was running has an unknown outcome and every movement instruction is gone. Look at the picture before you act. Your notes are unchanged.\n${screenText(d)}`);
 }
 
 function onVisual(d: Draft, e: Extract<SessionEvent, { kind: "visual" }>): void {
@@ -269,22 +268,11 @@ function onAction(d: Draft, e: Extract<SessionEvent, { kind: "action" }>): void 
 	else if (action.path === "direct" && outcome.kind !== "superseded") notify(d, false, `Your action finished. ${line}\n${screenText(d)}`);
 }
 
-const ownerMessageText = (message: { id: MessageId; kind: "message" | "remember-request"; text: BoundedText }): string =>
-	`The owner ${message.kind === "remember-request" ? "asked you to remember this" : "wrote"} (${message.id}): "${message.text}"\nIf you have dealt with it, say so with the say tool and its reply_to.`;
-
-/** A message that arrives before the first boot is kept for the first notice, so the first turn sees it with the first picture. */
-function enqueueMessage(d: Draft, message: { id: MessageId; kind: "message" | "remember-request"; text: BoundedText }): void {
-	if (d.s.inbox.some((m) => m.id === message.id)) return;
-	d.s = { ...d.s, inbox: [...d.s.inbox, { ...message, at: d.at }] };
-
-	if (d.s.mode !== "starting") notify(d, true, ownerMessageText(message));
-}
+/** The one place a message from a player becomes text for the model. */
+export const messageNotice = (message: UserMessage): string => `A player wrote: "${message.text}"`;
 
 function onOperator(d: Draft, command: OperatorCommand): void {
 	switch (command.kind) {
-		case "message":
-		case "remember-request":
-			return enqueueMessage(d, command);
 		case "pause":
 		case "stop":
 			d.s = { ...d.s, mode: command.kind === "pause" ? "paused" : "stopped" };
@@ -417,10 +405,7 @@ function onSay(d: Draft, e: Extract<SessionEvent, { kind: "say" }>): void {
 		return;
 	}
 
-	const { replyTo } = e;
-
-	if (replyTo !== null) d.s = { ...d.s, inbox: d.s.inbox.filter((m) => m.id !== replyTo) };
-	d.effects.push({ kind: "say", replyTo, text: e.text });
+	d.effects.push({ kind: "say", text: e.text });
 
 	if (!e.claim) return;
 	d.s = { ...d.s, claims: keepLast([...d.s.claims, { text: e.text, at: d.at }], MAX_CLAIMS), claimCheck: null };
@@ -434,18 +419,12 @@ function onTurn(d: Draft): void {
 
 	if (every <= 0 || turns.sinceReminder < every) return;
 	d.s = { ...d.s, turns: { ...turns, sinceReminder: 0 } };
-	notify(d, false, reminderText(d.s), false);
+
+	if (d.s.notes.text !== null) notify(d, false, `A reminder of what you are keeping track of.\n${notesPage(d.s)}`, false);
 }
 
-/** The notes and the unhandled owner messages, word for word. A reminder event and every compaction summary use it. */
-export function reminderText(s: AgentSession): string {
-	const lines = ["A reminder of what you are keeping track of."];
-	lines.push(s.notes.text === null ? "Your notes are empty." : `Your notes (revision ${s.notes.revision}), unchanged:\n${s.notes.text}`);
-
-	if (s.inbox.length > 0) lines.push("Messages from the owner you have not handled:", ...s.inbox.map((m) => `- ${m.id}: "${m.text}"`));
-
-	return lines.join("\n");
-}
+/** The notes, word for word. A reminder event and every compaction summary show them this way. */
+export const notesPage = (s: AgentSession): string => (s.notes.text === null ? "Your notes are empty." : `Your notes (revision ${s.notes.revision}), unchanged:\n${s.notes.text}`);
 
 function onTimer(d: Draft, e: Extract<SessionEvent, { kind: "timer" }>): void {
 	const { instruction } = d.s.control;
@@ -506,7 +485,7 @@ export function reduce(state: AgentSession, event: SessionEvent, config: ReduceC
 			onAction(d, event);
 			break;
 		case "message":
-			enqueueMessage(d, event.message);
+			notify(d, true, messageNotice(event.message));
 			break;
 		case "operator":
 			onOperator(d, event.command);

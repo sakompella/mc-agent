@@ -39,7 +39,7 @@ export type EpisodeOptions = {
 	/** The opening message, or "" for none. A liveeval episode's is `objectiveOpening(objective)`. */
 	opening: string;
 	seconds: number;
-	/** The file the owner appends messages to, one per line. Default: `inbox.txt` in the run directory. */
+	/** The file messages are appended to, one per line. Default: `inbox.txt` in the run directory. */
 	inbox: string | null;
 	/** The step log liveeval reads. Default: `steps.jsonl` in the run directory. */
 	log: string | null;
@@ -89,7 +89,7 @@ class CallCosts {
 /**
  * One live run. A liveeval episode has an objective, sent as the opening message, and ends at the time limit, when the agent claims it is
  * done, or on SIGINT or SIGTERM. An open session has no objective and ends only at the time limit or on a signal. In both, every line
- * appended to the inbox file is an owner message. Every key is released at the end. The run directory gets the manifest, every model
+ * appended to the inbox file is a message from a player. Every key is released at the end. The run directory gets the manifest, every model
  * call, the session events, the frames the decisions used and the agent's own sqlite store.
  */
 export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcome> {
@@ -204,9 +204,9 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		standing: readStanding(),
 		opening: options.opening,
 		processBoot: bootId(`live-${Date.now().toString(36)}`),
-		onSay: (reply) => {
-			recorder.event("say", { reply_to: reply.replyTo, text: reply.text });
-			console.error(`lamo says: ${reply.text}`);
+		onSay: (said) => {
+			recorder.event("say", { text: said });
+			console.error(`lamo says: ${said}`);
 		},
 		onClaim: (claim) => {
 			recorder.event("claim", { text: claim });
@@ -248,15 +248,15 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		throw new Error(`the bridge did not start: ${started.error.message}`);
 	}
 
-	console.error(`run: ${dir}\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\nowner inbox: ${inbox.file} (append one line per message)`);
+	console.error(`run: ${dir}\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\ninbox: ${inbox.file} (append one line per message)`);
 	let messages = 0;
 
 	const readInbox = setInterval(() => {
 		for (const line of inbox.poll()) {
 			messages += 1;
-			const id = messageId(`owner-${messages}`);
-			recorder.event("owner", { id, text: line });
-			runtime.send({ kind: "message", id, text: text(line, 500) }).catch((error) => recorder.event("error", { error: String(error) }));
+			const id = messageId(`chat-${messages}`);
+			recorder.event("chat", { id, text: line });
+			runtime.dispatch({ kind: "message", message: { id, text: text(line, 500) } }).catch((error) => recorder.event("error", { error: String(error) }));
 		}
 	}, 500);
 

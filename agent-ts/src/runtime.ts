@@ -12,13 +12,13 @@ import type { ActionOutcome, AcceptedAction, AgentProfile, AgentSession, EventBo
 import type { FrameStore } from "./frames.ts";
 import { HEIGHT_GRID_LABEL, renderHeightGrid } from "./height-grid.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
-import type { BootId, MessageId, SessionId } from "./ids.ts";
-import { duration, instant, parseBlock, parseDuration, parseId, parseText, text, TEXT, visualAnchorId } from "./ids.ts";
+import type { BootId, SessionId } from "./ids.ts";
+import { duration, instant, parseBlock, parseDuration, parseText, text, TEXT, visualAnchorId } from "./ids.ts";
 import { journalLines, searchJournal } from "./journal.ts";
 import { DEFAULT_HUB, FrameHub, type FrameAnalyzer, type HubConfig, type HubEvent } from "./observation.ts";
 import type { GamePortV2, InputStatus } from "./port.ts";
 import type { ControlPolicy, GuiPolicy } from "./policy/policy.ts";
-import { type ReduceConfig, DEFAULT_REDUCE, reminderText } from "./reduce.ts";
+import { type ReduceConfig, DEFAULT_REDUCE } from "./reduce.ts";
 import type { ScreenState } from "./screen.ts";
 import { register, limitImages } from "./tools.ts";
 
@@ -49,7 +49,7 @@ export type RuntimeDeps = {
 	controllers?: ControllersConfig;
 	/** Values that must never reach a model. A notice that holds one is dropped and reported. The tests plant evaluator values here. */
 	canaries?: readonly string[];
-	onSay?: (reply: { replyTo: string | null; text: string }) => void;
+	onSay?: (text: string) => void;
 	onClaim?: (claim: string) => void;
 	onError?: ErrorSink;
 	/** Every durable session event, for the run log. */
@@ -216,7 +216,7 @@ export class AgentRuntime implements ToolHost {
 					if (options.quiet !== true) await this.notify(effect.notice, `n${cursor}-${index++}`);
 					break;
 				case "say":
-					this.deps.onSay?.({ replyTo: effect.replyTo, text: effect.text });
+					this.deps.onSay?.(effect.text);
 					break;
 				case "claim":
 					this.deps.onClaim?.(effect.text);
@@ -261,8 +261,7 @@ export class AgentRuntime implements ToolHost {
 
 	/**
 	 * Boots the session, takes the bridge, and starts the loops. A live action from the last process is reconciled with the bridge first.
-	 * One frame is fetched before the boot event, so the first notice carries a picture; send owner messages before this and that notice
-	 * quotes them too.
+	 * One frame is fetched before the boot event, so the first notice carries a picture.
 	 */
 	async start(): Promise<Result<void, ToolRefusal>> {
 		const { port } = this.deps;
@@ -449,34 +448,20 @@ export class AgentRuntime implements ToolHost {
 		return Result.ok(lines.length === 0 ? "Nothing in your journal matches." : lines.join("\n"));
 	}
 
-	async say(textValue: string, replyTo: string | null, claim: boolean): Promise<Result<string, ToolRefusal>> {
+	async say(textValue: string, claim: boolean): Promise<Result<string, ToolRefusal>> {
 		const parsed = parseText("text", textValue, TEXT.message);
 
 		if (parsed.isErr()) return Result.err(new ToolRefusal({ message: `The text ${parsed.error.message}.` }));
-		let reply: MessageId | null = null;
-
-		if (replyTo !== null) {
-			const id = parseId<"Message">("reply_to", replyTo);
-
-			if (id.isErr() || !this.state.inbox.some((m) => m.id === id.value)) return Result.err(new ToolRefusal({ message: `reply_to ${replyTo} is not one of the messages you have not handled. Nothing was sent.` }));
-			reply = id.value;
-		}
-
-		const transition = await this.dispatch({ kind: "say", replyTo: reply, text: parsed.value, claim });
+		const transition = await this.dispatch({ kind: "say", text: parsed.value, claim });
 
 		if (!transition.effects.some((e) => e.kind === "say")) return Result.ok("Not sent yet: a claim counts only after a second look. A new picture follows as an event; check it, then call say with claim again if it shows the job done.");
 
-		return Result.ok(`Sent${reply === null ? "" : `, and ${reply} counts as handled`}${claim ? ". Your claim was recorded" : ""}.`);
+		return Result.ok(`Sent${claim ? ". Your claim was recorded" : ""}.`);
 	}
 
 	/** An operator command. Pause and stop reach the bridge before any model is asked. */
 	send(command: OperatorCommand): Promise<Transition> {
 		return this.dispatch({ kind: "operator", command });
-	}
-
-	/** The reminder text as the conversation shows it, for the tests. */
-	reminder(): string {
-		return reminderText(this.state);
 	}
 
 	get submissions(): number {
