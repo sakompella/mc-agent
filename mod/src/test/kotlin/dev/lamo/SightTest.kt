@@ -171,6 +171,14 @@ class SightTest {
         }
     }
 
+    @Test
+    fun aBlockWithNoDrawnShapeDoesNotHideAnEntityWhateverItsCollision() {
+        val rig = Rig(Vector3(0.5, 0.5, 0.5), 0.0, 0.0)
+        val zombie = listOf(mob("Zombie", rig.at(10.0, 0.0, 0.0)))
+        assertEquals(listOf("Zombie"), listed(rig, wallAt(5, UNDRAWN_SOLID), zombie).map { it.kind })
+        assertEquals(emptyList<String>(), listed(rig, wallAt(5, SOLID_WITHOUT_OCCLUSION), zombie).map { it.kind })
+    }
+
     @Property
     fun anEntityBehindTheCameraIsNeverListed(@ForAll("inOpenView") placed: Pair<Rig, Vector3>) {
         val (rig, ahead) = placed
@@ -309,6 +317,8 @@ class SightTest {
         val FULL_BLOCK = BlockView(CUBE, CUBE, null, occludes = true)
         /** Drawn solid and colliding but without canOcclude, like a closed door or a cauldron. */
         val SOLID_WITHOUT_OCCLUSION = BlockView(CUBE, CUBE, null, occludes = false)
+        /** Collides but the frame draws nothing, like a barrier: [LevelVoxels] gives it no drawn boxes. */
+        val UNDRAWN_SOLID = BlockView(emptyList(), CUBE, null, occludes = false)
         val PLANT = BlockView(listOf(Box(0.2, 0.0, 0.2, 0.8, 0.6, 0.8)), emptyList(), null, occludes = false)
         val WATER_BLOCK = BlockView(emptyList(), emptyList(), FluidView(FluidKind.WATER, 1.0))
     }

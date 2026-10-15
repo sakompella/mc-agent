@@ -24,7 +24,7 @@ internal object SightReader {
         val frame = HeightGridReader.drawnFrame(mc) ?: return@time null
         val pickable = entitiesNear(frame).filter { drawnToPlayer(mc, frame, it) && it.isPickable && !it.isSpectator }
         val boxes = pickable.map { box(it, frame.partialTick).inflated(it.pickRadius.toDouble()) }
-        val sample = RayCaster.cast(LevelVoxels(frame.level, CollisionContext.of(frame.player)), boxes, frame.view.eye, frame.view.direction(0.0, 0.0), frame.range)
+        val sample = RayCaster.cast(LevelVoxels(frame.level, CollisionContext.of(frame.player), onlyDrawn = true), boxes, frame.view.eye, frame.view.direction(0.0, 0.0), frame.range)
         Sight.crosshair(sample) { stop ->
             when (stop) {
                 is Stop.Block -> frame.level.getBlockState(BlockPos(stop.x, stop.y, stop.z)).block.name.string
@@ -38,7 +38,7 @@ internal object SightReader {
     fun entities(mc: Minecraft): EntitiesReport? = entitiesTimer.time {
         val frame = HeightGridReader.drawnFrame(mc) ?: return@time null
         val candidates = entitiesNear(frame).map { Candidate(kind(it), box(it, frame.partialTick), drawnToPlayer(mc, frame, it)) }
-        Sight.entities(frame.view, LevelVoxels(frame.level, CollisionContext.of(frame.player)), frame.mask, candidates, frame.range)
+        Sight.entities(frame.view, LevelVoxels(frame.level, CollisionContext.of(frame.player), onlyDrawn = true), frame.mask, candidates, frame.range)
     }
 
     private fun entitiesNear(frame: HeightGridReader.DrawnFrame): List<Entity> {
