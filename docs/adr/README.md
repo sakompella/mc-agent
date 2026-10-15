@@ -9,12 +9,12 @@ Rules:
 
 - New decisions an agent makes go in `ai-approved/`.
 - Move an ADR to `human-approved/` only when the user explicitly approves it, and update its `Approved by` line with who and when.
-- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0029.
+- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0031.
 - To change a decision, write a new ADR that supersedes the old one, and set the old one's status to `superseded by NNNN`.
 
 | ADR | Decision | Approved by |
 |---|---|---|
-| [0001](human-approved/0001-screenshot-only-agent.md) | The agent sees only what a player sees | user |
+| [0001](human-approved/0001-screenshot-only-agent.md) | Screenshot-only agent (historical, superseded by 0030) | user |
 | [0002](human-approved/0002-machines.md) | Clients on the M4, server in the M5 Linux VM | user |
 | [0003](human-approved/0003-paper-vanilla-server.md) | Paper server that plays like vanilla | user |
 | [0004](human-approved/0004-client-settings.md) | Client settings | user |
@@ -42,3 +42,4 @@ Rules:
 | [0026](human-approved/0026-scripted-test-bots-may-read-game-state.md) | Scripted test bots for live tests may read game state | user |
 | [0027](human-approved/0027-textured-viewer-fed-by-the-mod.md) | A textured world viewer for the user, fed by the mod | user |
 | [0028](human-approved/0028-memory-is-a-continual-harness.md) | The agent's memory is a continual harness, refined during play (deferred) | user |
+| [0030](human-approved/0030-agent-sees-only-the-players-screen.md) | The agent sees only what a player sees (moved from 0001) | user |
