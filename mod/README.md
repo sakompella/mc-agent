@@ -27,7 +27,7 @@ Full config, as used for remote access:
 - Non-loopback bind requires a nonempty token (after `token_file` is read). With any configured token, all endpoints require `Authorization: Bearer <token>`, including health; a wrong or missing token gets 401. The loopback Host-header check applies only when no token is set, so LAN clients can use any Host. Browser requests (any `Origin` header) are always 403.
 - HTTP is unencrypted. Use a private network or tunnel; do not expose this port to the public Internet. Configuration errors disable the bridge and log a reason; they do not stop the game. Interval must be 10..60000 ms. Restart after changing config.
 
-The API returns only what the player's screen shows (ADR-0001): rendered pixels, renderer information, timing and status messages, and what `/screen` reports. It never returns coordinates, facing, the targeted block or entity, entity data, debug-screen data or server state. Screenshots can naturally show anything visible in the game, including menus or chat.
+The API returns only what the player's screen shows (ADR-0001): rendered pixels, renderer information, timing and status messages, and what `/screen` reports. It never returns coordinates, facing, debug-screen data or server state. The ADR-0001 exceptions about the world are their own endpoints and nothing else: `/height-grid` (ground heights in view), `/crosshair` (the name of what is drawn under the crosshair and its distance up to 12 blocks) and `/entities` (the entities in view, by kind, direction and distance). Each is optional, built only from what the frame draws, and has its own allow-list type. Screenshots can naturally show anything visible in the game, including menus or chat.
 
 ## API
 
@@ -35,6 +35,8 @@ The API returns only what the player's screen shows (ADR-0001): rendered pixels,
 - `GET /frame?format=jpeg&width=640&height=360&quality=85`: newest available image. PNG also supported. Width 1..1920, height 1..1080, JPEG quality 1..100. Explicit width/height stretches to that shape. Headers `X-Frame-Id`, `X-Captured-At-Ms`, `X-Age-Ms`, `X-Readback-Ms`, `X-Encode-Ms`. No frame queue. 503 before the first frame; 429 if both encoder slots are busy. Responses are not cached.
 - `GET /screen`: what the player's screen shows, as JSON. Read-only. See "Screen state" below. 503 before the first client tick.
 - `GET /height-grid?frame=N`: the ground heights in view of the frame whose `X-Frame-Id` is `N`, as JSON, with the same `X-Frame-Id`. Read-only and optional. See "Height grid" below. 503 while there is none for that frame; 400 without `frame`.
+- `GET /crosshair?frame=N`: the name of the block, fluid or entity drawn under the crosshair in the frame whose `X-Frame-Id` is `N`, and its distance up to 12 blocks, as JSON, with the same `X-Frame-Id`. Read-only and optional. See "Crosshair" below. 503 while there is none for that frame; 400 without `frame`.
+- `GET /entities?frame=N`: the entities in view of that frame, nearest first, by kind, direction and distance, as JSON, with the same `X-Frame-Id`. Read-only and optional. See "Entities in view" below. 503 while there is none for that frame; 400 without `frame`.
 - `POST /input`: validates the whole request before queueing it. Returns 202 on admission, 400 for invalid JSON/names/types, 429 if the bounded input queue is full. Applies at the next client tick.
 - `GET /stats`: frame interval, capture, and limiter sleep statistics since reset. `POST /stats/reset` clears them.
 
@@ -61,7 +63,7 @@ A hold keeps the key down until released. With `hold_ms` (integer 1..5000, optio
 - `slots`: only on `inventory`, `container`, `crafting` and `furnace`. Each slot that shows an item: `index` is its position in the open menu (the slot id), `name` is the item name as displayed, `count` is the stack size.
 - `chat`: only in `world` and `chat`. The chat and system lines the game draws now, text only, newest last. The HUD overlay lists lines younger than 10 s (200 GUI ticks) and drops them all if chat is hidden or the HUD is off. The open chat screen lists the page you see, scroll included. Lines the game wrapped are joined back into one message.
 
-Not reported, by rule: coordinates, facing, the targeted block or entity, entity data, anything from the debug screen, server data. The action bar, titles and the hotbar are on screen but not reported for now.
+Not reported by `/screen`, by rule: coordinates, facing, the targeted block or entity, entity data, anything from the debug screen, server data. (The crosshair target and entities in view are their own optional endpoints.) The action bar, titles and the hotbar are on screen but not reported for now.
 
 ## Height grid
 
@@ -77,9 +79,42 @@ Not reported, by rule: coordinates, facing, the targeted block or entity, entity
 - A cell is the column's ground relative to the feet block (the block space the agent's feet are in), to the nearest half block. Exact heights measure the highest observed colliding top, not hidden higher surfaces elsewhere in the column; standing on a full block it is `0`, on a slab `+0.5`. ASCII only. `0`, `+0.5`, `-6`: exact from a visible colliding top, or equal proven bounds. Otherwise the bounds the rays prove, with a trailing `?`: `-2..+1.5?` both, `>=+2?` lower only, `<=-3?` upper only, `?` nothing. A hit reports only its seen face: a colliding top measures its hit height exactly, and a colliding side supplies its hit height as a lower bound. A higher observed side keeps a lower top from being exact for the column. The ray never reports unseen collision tops or excludes a whole block space. A fence or wall visual top that differs from its collision top gives no height. Air bounds require a continuous proof up to the eye. Plants, flowers and other blocks one walks through, fluids and entities stop rays but give no height.
 - Limits of the upper bounds. Empty-space bounds assume full-width cubes or half-block slabs. If any ray hits another shape in a column, that entire column gets no air bound. Thin or narrow shapes which every ray misses can still defeat this assumption. This sparse-sampling limit is accepted; a fence at +1.5 can be missed by rays that report `<=+0.5?`. No unseen block is inspected to classify a column.
 - Entity masks. Boxes use each renderer's culling-bounds override, the union of physics bounds for every pose, and the entity's interpolated position. For non-standing/non-crouching poses, a cube with radius equal to the largest pose dimension also covers rotated bodies, such as swimming or sleeping players. The visible player is included in third person. Exact animated/equipped model bounds are not available, so every face is inflated by 0.5 blocks; the candidate query adds 2 blocks of padding. A ray starting inside one stops at distance zero, before any voxel read, and gives no ground evidence.
-- Which frame. Each grid is computed for one captured frame, from that frame's own view, and is served only for it: ask with the frame's `X-Frame-Id`. A request keeps grids computed for captured frames for 2 s (a lease that later requests extend and never shorten). A grid older than 2 s is never served, even for its own frame, and the newest 8 are kept. The first request after a pause gets 503, as does a frame drawn with a screen open or without a player. Ray casting, voxel reads and screen-mask collection stop while nobody asks; the view hook still copies and inverts one matrix per world render. The client logs the mean and worst time per grid every 200 grids (`Height grid: ...`).
+- Which frame. Each grid is computed for one captured frame, from that frame's own view, and is served only for it: ask with the frame's `X-Frame-Id`. A request keeps grids computed for captured frames for 2 s (a lease that later requests extend and never shorten). A grid older than 2 s is never served, even for its own frame, and the newest 8 are kept. The first request after a pause gets 503, as does a frame drawn with a screen open or without a player. Ray casting, voxel reads and screen-mask collection stop while nobody asks for any of the three reads (height grid, crosshair, entities); the view hook still copies and inverts one matrix per world render. The client logs the mean and worst time per grid every 200 grids (`Height grid: ...`).
 
 Never sent: coordinates, absolute facing, block names or kinds, and labels such as danger, wall or drop.
+
+## Crosshair
+
+`GET /crosshair?frame=N` says what is drawn under the crosshair, built only from what the frame draws (ADR-0001, as amended). `CrosshairReport` in `Sight.kt` is the whole allow-list of this endpoint, and `SightTest` fails if a key or a property is added.
+
+```json
+{"name":null}
+{"name":"Stone"}
+{"name":"Stone","blocks":4}
+```
+
+- Body. Exactly one of: `{"name":null}` when the ray meets nothing the frame draws (sky); the name alone when what it meets is farther than 12 blocks; the name and `blocks` (a whole number from 1 to 12) otherwise. `blocks` is the ray's length rounded to the nearest whole block, at least 1. The user capped it at about three times build reach.
+- How it is made. For a captured frame, on the render thread, one ray goes from the frame's eye through the centre of the screen, using the same projection and view as the height grid (`LevelRendererMixin`: FOV, view bobbing, hurt tilt, portal and nausea warp). It stops at the first block outline, fluid surface or entity box, as the game's pick does, but it goes as far as the frame draws: where the game's fog is complete or render distance ends (`FogRendererMixin`; `DrawnRange` in `FrameView.kt`), not 12 blocks. A ray that starts inside water or lava passes through that fluid and stops where it leaves it. Entity boxes are bounding boxes at the frame's partial tick plus the entity's pick radius, and only for entities the game's pick can hit (pickable, not spectators) that the player is shown (not invisible to the player; the renderer draws something). The first-person camera entity is never a target; in third person the player is.
+- Name. What stopped the ray gives it: the block's display name, `Water` or `Lava` for a fluid surface, the entity type's display name (`Zombie`, `Player`, `Item`; never a custom name or a player's name). It is the display name in the client's language. Look-alike blocks, such as infested stone, give their own true name; the user accepts that. A name that does not match `^[A-Za-z][A-Za-z '-]{0,47}$` (a language with accents, a digit) is never sent: the frame gets 503, like a frame with no read.
+- Screen masks. Unlike the height grid and the entities, the crosshair ray is not dropped under GUI rectangles or hands, because the HUD's own crosshair is such a rectangle at the centre of the screen. Screens, overlays and effects that withhold the height grid (an open screen, a full-screen overlay, a portal at intensity 0.8 or more) withhold this read too.
+- Which frame. As for the height grid, with its own lease: a request keeps crosshairs computed for captured frames for 2 s (`FrameReads.LEASE_NS`, later requests extend and never shorten it), a read older than 2 s is never served, and the newest 8 are kept. The first request after a pause gets 503. The client logs the mean and worst time every 200 reads (`Crosshair: ...`).
+
+Never sent: coordinates, block positions or states, facing, the ray, exact distances, custom names, labels such as danger.
+
+## Entities in view
+
+`GET /entities?frame=N` lists the entities in view of the frame, nearest first. `EntitiesReport` and `SightedEntity` in `Sight.kt` are the whole allow-list of this endpoint, and `SightTest` fails if a key or a property is added.
+
+```json
+{"entities":[{"kind":"Zombie","across":"left","height":"middle","blocks":6},{"kind":"Cow","across":"far right","height":"low"}]}
+```
+
+- Fields. `kind` is the entity type's display name (never a custom name or a player's name; it must match the same pattern as the crosshair name, and an entity whose kind does not is left out). `across` is one of `far left`, `left`, `centre`, `right`, `far right`: fifths of the screen's width. `height` is one of `high`, `middle`, `low`: thirds of its height, top to bottom. `blocks` is the distance from the eye to the centre of the entity's box, rounded to a whole block, at least 1, and absent beyond 12. At most 8 entities, nearest first (by the unrounded distance).
+- How it is made. For a captured frame, on the render thread, every entity within the drawn range (as for the crosshair) is a candidate if the player is shown it: not the first-person camera entity, not invisible to the player, and with a renderer that draws something. Its box is its bounding box at the frame's partial tick. 27 sample points on it (corners, edge middles, face centres and centre) are projected with the frame's own view. A point counts as seen when it is in front of the camera and inside the screen, not under a GUI rectangle or hand mask (as for the height grid), and in line of sight from the eye: the segment is not stopped by a block whose state `canOcclude()` and whose drawn shape it meets. Glass, leaves, water and plants do not hide what is behind them. Other entities do not hide anything. An entity with no seen point is left out. `across` and `height` come from the centre of the extent of its seen points. A very large entity very close to the camera can have all its sample points off screen and be missed; that sparse-sampling limit is accepted.
+- Screens, overlays and effects that withhold the height grid withhold this read too (503).
+- Which frame. As for the crosshair, with its own lease; the client logs the mean and worst time every 200 reads (`Entities in view: ...`).
+
+Never sent: coordinates, exact distances, entity ids, health, custom names, player names, equipment, anything about an entity that is not drawn or is hidden.
 
 ## Capture and timing
 
