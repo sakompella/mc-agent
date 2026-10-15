@@ -80,8 +80,8 @@ const matches = (condition: StopCondition, signal: VisualSignal): boolean => {
 	switch (condition.kind) {
 		case "screen-changed":
 			return signal.kind === "screen";
-		case "hud-alert":
-			return signal.kind === "damage" || signal.kind === "death";
+		case "death":
+			return signal.kind === "death";
 		case "anchor-lost":
 			return signal.kind === "tracking-lost" && signal.anchor === condition.anchor;
 		case "scene-change":

@@ -42,7 +42,7 @@ export function describeOutcome(action: AcceptedAction, outcome: ActionOutcome):
 		case "expired":
 			return `${what}: applied by the bridge and ran for its whole time. This does not say you arrived or that anything happened.`;
 		case "condition-met":
-			return `${what}: stopped early because ${outcome.condition.kind === "hud-alert" ? "health dropped" : outcome.condition.kind === "screen-changed" ? "the screen changed" : outcome.condition.kind}. ${outcome.seen}`;
+			return `${what}: stopped early because ${outcome.condition.kind === "death" ? "you died" : outcome.condition.kind === "screen-changed" ? "the screen changed" : outcome.condition.kind}. ${outcome.seen}`;
 		case "cancelled":
 			return `${what}: cancelled (${outcome.reason}).`;
 		case "superseded":

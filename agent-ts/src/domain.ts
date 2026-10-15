@@ -97,7 +97,7 @@ export type MotorIntent =
 
 export type StopCondition =
 	| { kind: "screen-changed" }
-	| { kind: "hud-alert" }
+	| { kind: "death" }
 	| { kind: "anchor-lost"; anchor: VisualAnchorId }
 	| { kind: "scene-change" }
 	| { kind: "no-visible-progress"; windowMs: DurationMs };

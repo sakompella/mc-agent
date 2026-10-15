@@ -41,8 +41,8 @@ export const capabilityOf = (intent: MotorIntent): MotorCapability | null => {
 	}
 };
 
-/** Every move and hold stops on a new screen or damage, whatever was asked. The harness adds these. */
-export const MANDATORY_STOPS: readonly StopCondition[] = [{ kind: "screen-changed" }, { kind: "hud-alert" }];
+/** Every move and hold stops on a new screen or on death, whatever was asked. Damage stops nothing (ADR-0022). The harness adds these. */
+export const MANDATORY_STOPS: readonly StopCondition[] = [{ kind: "screen-changed" }, { kind: "death" }];
 
 const withMandatory = (stops: readonly StopCondition[]): StopCondition[] => [...MANDATORY_STOPS, ...stops.filter((s) => !MANDATORY_STOPS.some((m) => m.kind === s.kind))];
 

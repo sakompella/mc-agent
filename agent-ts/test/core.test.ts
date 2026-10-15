@@ -333,7 +333,7 @@ describe("admission", () => {
 		const verdict = admit(move(), started.basis, rig.state, at(rig, 300), started.decision, DEFAULT_LIMITS);
 		expect(verdict.isOk()).toBe(true);
 
-		if (verdict.isOk()) expect(verdict.value.proposal.stopWhen.map((s) => s.kind)).toEqual(["screen-changed", "hud-alert"]);
+		if (verdict.isOk()) expect(verdict.value.proposal.stopWhen.map((s) => s.kind)).toEqual(["screen-changed", "death"]);
 	});
 
 	test("a movement reply has a 1 s age limit and a hard deadline 1250 ms after capture", () => {
