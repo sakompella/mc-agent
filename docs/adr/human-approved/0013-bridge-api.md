@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-10-09
-- Approved by: Agent, 2026-10-08 and 2026-10-09 (not yet approved by the owner)
+- Approved by: the user, 2026-10-15 (for now)
 
 ## Context
 
@@ -22,4 +22,4 @@ mod/README.md
 
 ## Note (2026-10-15)
 
-The user treats this as an implementation detail, not a hard rule. Replace it if something better comes along; a WebSocket connection is one option they mentioned.
+Approved for now. The user treats it as an implementation detail, not a hard rule, and thinks it can be improved. Replace it if something better comes along; a WebSocket connection is one option they mentioned.
