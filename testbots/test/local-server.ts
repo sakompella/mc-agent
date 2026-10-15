@@ -106,7 +106,10 @@ export async function startLocalServer(): Promise<LocalServer> {
 		changes.emit("change");
 	});
 
-	await new Promise<void>((resolve) => server.once("listening", () => resolve()));
+	await new Promise<void>((resolve, reject) => {
+		server.once("listening", () => resolve());
+		server.once("error", reject);
+	});
 
 	const local: LocalServer = {
 		port,
