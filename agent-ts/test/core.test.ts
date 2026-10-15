@@ -416,7 +416,7 @@ describe("admission", () => {
 		const rig = new Rig().boot();
 		const started = rig.start();
 		rig.returned(started, move());
-		expect(rig.effects).toContainEqual({ kind: "refused", path: "movement", intent: move().intent, reason: "wrong-owner" });
+		expect(rig.effects).toContainEqual({ kind: "refused", path: "movement", proposal: move(), reason: "wrong-owner", decision: started.decision, basedOn: started.observation.id, at: instant(rig.t) });
 	});
 
 	test("a picture the session no longer holds is the one refusal about the picture", () => {

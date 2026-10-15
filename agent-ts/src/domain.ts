@@ -292,13 +292,19 @@ export type Notice = {
 	frame: boolean;
 };
 
+/**
+ * A reply or direct action the session did not admit: what was proposed, on which decision and picture, and when. `proposal` is null for
+ * a reply that proposed nothing (a hand-back, a failure, a GUI completion). `basedOn` is null when the session no longer holds the
+ * request that the reply belongs to.
+ */
+export type RefusedDecision = { path: DecisionPath; proposal: ActionProposal | null; reason: Rejection; decision: DecisionId | null; basedOn: ObservationId | null; at: Instant };
+
 /** The state change and the work for the shell to do. `reduce` returns this and does nothing else. */
 export type Effect =
 	| { kind: "start-action"; action: AcceptedAction }
 	| { kind: "revoke"; fence: ControlFence; reason: CancelReason }
 	| { kind: "notify"; notice: Notice }
-	/** A reply that was not taken. `intent` is null for a reply that proposed none: a hand-back, a failure or a GUI completion. */
-	| { kind: "refused"; path: DecisionPath; intent: MotorIntent | null; reason: Rejection }
+	| ({ kind: "refused" } & RefusedDecision)
 	| { kind: "say"; text: BoundedText }
 	| { kind: "claim"; text: BoundedText }
 	| { kind: "abort-decisions"; why: "stale" | "stop" };

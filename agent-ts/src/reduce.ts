@@ -3,13 +3,13 @@ import { describeIntent, describeOutcome, describeRefusal } from "./describe.ts"
 import type {
 	AcceptedAction,
 	ActionOutcome,
+	ActionProposal,
 	ActionState,
 	AgentProfile,
 	AgentSession,
 	CancelReason,
 	DecisionBasis,
 	Effect,
-	MotorIntent,
 	Notice,
 	ObservationMeta,
 	OperatorCommand,
@@ -312,8 +312,8 @@ function basisFor(d: Draft, observation: ObservationMeta, path: DecisionBasis["p
 	return { observation: observation.id, safetyRevision: d.s.safetyRevision, instructionRevision: control.instruction?.revision ?? null, fence: control.fence, path };
 }
 
-const refused = (d: Draft, path: DecisionBasis["path"], intent: MotorIntent | null, reason: Rejection): void => {
-	d.effects.push({ kind: "refused", path, intent, reason });
+const refused = (d: Draft, path: DecisionBasis["path"], proposal: ActionProposal | null, reason: Rejection, decision: DecisionId | null, basedOn: ObservationId | null): void => {
+	d.effects.push({ kind: "refused", path, proposal, reason, decision, basedOn, at: d.at });
 };
 
 /**
@@ -321,11 +321,11 @@ const refused = (d: Draft, path: DecisionBasis["path"], intent: MotorIntent | nu
  * identity recorded when it started is still current. The call is over either way, so its slot is cleared. A reply that does not count is
  * recorded as refused and changes nothing else. Returns the basis the request was recorded under, or null.
  */
-function takeReply(d: Draft, decision: DecisionId, path: "movement" | "gui", intent: MotorIntent | null): DecisionBasis | null {
+function takeReply(d: Draft, decision: DecisionId, path: "movement" | "gui", proposal: ActionProposal | null): DecisionBasis | null {
 	const slot = d.s.inflight[path];
 
 	if (slot === null || slot.decision !== decision) {
-		refused(d, path, intent, "stale-basis");
+		refused(d, path, proposal, "stale-basis", decision, null);
 
 		return null;
 	}
@@ -334,7 +334,7 @@ function takeReply(d: Draft, decision: DecisionId, path: "movement" | "gui", int
 	const stale = staleReason(slot.basis, d.s);
 
 	if (stale === null) return slot.basis;
-	refused(d, path, intent, stale);
+	refused(d, path, proposal, stale, decision, slot.basis.observation);
 
 	return null;
 }
@@ -345,7 +345,7 @@ function onDirect(d: Draft, e: Extract<SessionEvent, { kind: "direct" }>): void 
 	verdict.match({
 		ok: (action) => startAction(d, action),
 		err: (refusal) => {
-			refused(d, "direct", e.proposal.intent, refusal.reason);
+			refused(d, "direct", e.proposal, refusal.reason, null, e.observation.id);
 			notify(d, false, `Your action was not applied: ${describeIntent(e.proposal.intent)}. It was refused because ${describeRefusal(refusal.reason)}.`, false);
 		},
 	});
@@ -375,7 +375,7 @@ function onInstruction(d: Draft, e: Extract<SessionEvent, { kind: "instruction" 
 }
 
 function onDecisionReturned(d: Draft, e: Extract<SessionEvent, { kind: "decision-returned" }>): void {
-	const basis = takeReply(d, e.decision, e.path, e.proposal.intent);
+	const basis = takeReply(d, e.decision, e.path, e.proposal);
 
 	if (basis === null) return;
 	d.s = { ...d.s, failures: { calls: 0 } };
@@ -383,7 +383,7 @@ function onDecisionReturned(d: Draft, e: Extract<SessionEvent, { kind: "decision
 	verdict.match({
 		ok: (action) => startAction(d, action),
 		err: (refusal) => {
-			refused(d, e.path, e.proposal.intent, refusal.reason);
+			refused(d, e.path, e.proposal, refusal.reason, e.decision, basis.observation);
 			addRecent(d, `${e.path} controller: ${describeIntent(e.proposal.intent)} not accepted (${refusal.reason}).`);
 		},
 	});

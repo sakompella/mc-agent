@@ -11,7 +11,7 @@ python -m liveeval report logs/compare/v1-a+b.jsonl                      # rates
 uv run --with pillow python -m liveeval sheet --suite v1                 # contact sheet of the start frames
 ```
 
-The agent is `bun --env-file=.env run agent-ts/src/main.ts`, run from the repo root (the `.env` there holds the Claude endpoint), and the result is labelled `async`. To score another agent, pass `--agent-cmd "<command>" --label <name>`. The command gets `"<objective>" --seconds N --log FILE` and must write one JSON line per decision to the log (the keys `liveeval/run.py` `log_stats` reads: `frame_age_ms`, `latency_ms`, `usage`, `control`, `timeout`, `dropped_stale`, `error`) and print `outcome: ...` last. `--agent-args "--movement haiku"` adds flags to the agent. `restore` undoes a run that was cut short.
+The agent is `bun --env-file=.env run agent-ts/src/main.ts`, run from the repo root (the `.env` there holds the Claude endpoint), and the result is labelled `async`. To score another agent, pass `--agent-cmd "<command>" --label <name>`. The command gets `"<objective>" --seconds N --log FILE` and must write one JSON line per input applied or refused to the log (the keys `liveeval/run.py` `log_stats` reads: `frame_age_ms`, `latency_ms`, `usage`, `control`, `timeout`, `dropped_stale`, `error`, and `refused`, the rejection reason or null, which an agent that never refuses may leave out) and print `outcome: ...` last. `--agent-args "--movement haiku"` adds flags to the agent. `restore` undoes a run that was cut short.
 
 ## Scenarios
 
@@ -116,7 +116,9 @@ So 10 runs per arm see almost nothing: 4 of 10 against 6 of 10 has a 5% chance o
 | `deaths` | From a `deathCount` scoreboard |
 | `stuck_s` | Time spent moving under 0.5 blocks in a 2 s window |
 | `latency_p50_ms`, `latency_p95_ms` | Per-decision latency from the agent log |
-| `respawns`, `timeouts`, `stale_drops`, `errors` | Loop health, from the agent log |
+| `decisions_per_s` | Logged lines per second, applied or refused |
+| `applied`, `refusals` | Decisions the bridge applied, and the refused ones counted by reason (`{}` when none). A run where every decision was refused is scored, with `applied` 0 |
+| `respawns`, `timeouts`, `stale_drops`, `errors` | Loop health, from the agent log. `respawns` counts applied inputs. `stale_drops` counts `stale-basis` and `intervening-input` refusals. The latency and frame-age percentiles, `decisions_per_s` and the token totals cover every logged line, refused ones too, so they do not compare directly with runs from before refusals were logged. Failed, superseded, cancelled and unknown decisions write no line |
 
 The player position is sampled every 0.2 s.
 

@@ -29,6 +29,9 @@ RESULT_KEYS = (
     "run_s",
     "agent_outcome",
     "decisions_per_s",
+    "applied",
+    "refusals",
+    "stale_drops",
     "latency_p50_ms",
     "latency_p95_ms",
 )
