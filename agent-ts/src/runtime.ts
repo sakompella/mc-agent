@@ -38,6 +38,8 @@ export type RuntimeDeps = {
 	profile: AgentProfile;
 	/** The standing file's text. It becomes the system prompt of the main conversation when the conversation is created. */
 	standing: string;
+	/** The run's opening message, or "" for none. It begins the first user message, once: a restart from the journal does not send it again. */
+	opening: string;
 	/** Names this process. A new one starts at every launch, so ids from two launches never collide. */
 	processBoot: BootId;
 	reduce?: ReduceConfig;
@@ -283,7 +285,7 @@ export class AgentRuntime implements ToolHost {
 		const bridge = this.input.inspect().session;
 		await this.hub.pollOnce();
 		this.controller.harness.resume();
-		await this.dispatch({ kind: "boot", boot: this.deps.processBoot, capabilities: caps.value.capabilities, screenReported: caps.value.screenReported, bridge: bridge === null ? null : { session: bridge, boot: taken.value.boot } });
+		await this.dispatch({ kind: "boot", boot: this.deps.processBoot, capabilities: caps.value.capabilities, screenReported: caps.value.screenReported, opening: controller.state.boot === null ? this.deps.opening : "", bridge: bridge === null ? null : { session: bridge, boot: taken.value.boot } });
 
 		if (wasLive !== null && reconciled !== null) await this.dispatch({ kind: "action", action: wasLive.id, state: { kind: "terminal", id: wasLive.id, action: wasLive, outcome: reconciled } });
 		this.hub.subscribe((event) => this.onHub(event));

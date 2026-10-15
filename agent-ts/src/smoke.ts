@@ -114,6 +114,7 @@ async function main(maxTurns: number): Promise<void> {
 		session: sessionId("smoke"),
 		profile: { name: text("lamo", 60), about: text("A curious character.", 100) },
 		standing: readStanding(),
+		opening: "",
 		processBoot: bootId("smoke-1"),
 		onError: (error) => errors.push(String(error)),
 	});

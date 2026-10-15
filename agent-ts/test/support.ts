@@ -39,8 +39,8 @@ export class Rig {
 		return transition;
 	}
 
-	boot(capabilities: readonly MotorCapability[] = ALL_CAPS): this {
-		this.send({ kind: "boot", boot: BOOT, capabilities, bridge: null });
+	boot(capabilities: readonly MotorCapability[] = ALL_CAPS, opening = ""): this {
+		this.send({ kind: "boot", boot: BOOT, capabilities, bridge: null, opening });
 
 		return this;
 	}

@@ -160,8 +160,9 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 	setControl(d, { applied: [], bridgeSession: e.bridge, instruction: null, owner: "none", gui: { instruction: null, recent: [] }, steps: { count: 0, since: d.at } });
 
 	if (first) {
+		const opening = e.opening === "" ? "" : `${e.opening}\n\n`;
 		const waiting = d.s.inbox.map((m) => ` ${ownerMessageText(m)}`).join("");
-		notify(d, false, `The game session has started. You are ${d.s.profile.name}.${waiting} Look at the picture, decide what is worth doing, and begin. Write notes if you want to keep track of something.\n${screenText(d)}`);
+		notify(d, false, `${opening}The game session has started. You are ${d.s.profile.name}.${waiting} Look at the picture, decide what is worth doing, and begin. Write notes if you want to keep track of something.\n${screenText(d)}`);
 
 		return;
 	}

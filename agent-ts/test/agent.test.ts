@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ClassifierResult, Message } from "@earendil-works/pi-ai";
 import { SUMMARY_MARK } from "../src/compaction.ts";
-import { messageId, text } from "../src/ids.ts";
 import { pixelAnalyzer } from "../src/live/pixels.ts";
 import { classifierPolicy } from "../src/policy/classifier.ts";
 import { haikuMockModel } from "../src/policy/haiku-mock.ts";
@@ -132,15 +131,12 @@ describe("blocking tools and the owner", () => {
 		expect(refreshes.length).toBeLessThanOrEqual(4);
 	});
 
-	test("an objective sent before the start is in the first turn, with the first picture", async () => {
-		const h = await Harness.create();
-		open.push(h);
-		await h.runtime.send({ kind: "message", id: messageId("objective"), text: text("walk to the gold block", 500) });
-		await h.start();
+	test("an opening message is in the first turn, with the first picture", async () => {
+		const h = await make({ opening: "walk to the oak tree" });
 		await h.run(3000);
 		const first = h.agent.requests[0] ?? [];
 		expect(userTexts(first)).toHaveLength(1);
-		expect(userTexts(first)[0]).toContain('The owner wrote (objective): "walk to the gold block"');
+		expect(userTexts(first)[0]).toStartWith("walk to the oak tree\n\nThe game session has started.");
 		expect(pictures(first)).toBe(1);
 	});
 

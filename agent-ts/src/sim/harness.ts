@@ -42,6 +42,8 @@ export type HarnessOptions = {
 	/** The agent presses the inventory every this many finished jobs. */
 	inventoryEvery?: number;
 	leaveUnhandled?: string;
+	/** The run's opening message. Default: none. */
+	opening?: string;
 	sim?: Partial<SimOptions>;
 	compaction?: Partial<CompactionConfig>;
 	reduce?: Partial<ReduceConfig>;
@@ -114,6 +116,7 @@ export class Harness {
 			session: SESSION_ID,
 			profile: { name: text("lamo", 60), about: text("A curious character who likes building and helping the owner.", 120) },
 			standing: readStanding(),
+			opening: options.opening ?? "",
 			processBoot: bootId(`proc-${this.launches}`),
 			reduce: { ...DEFAULT_REDUCE, ...options.reduce },
 			compaction: { ...DEFAULT_COMPACTION, ...options.compaction },

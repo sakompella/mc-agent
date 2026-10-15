@@ -13,7 +13,7 @@ import { DEFAULT_REDUCE, initialSession, replay, reminderText } from "../src/red
 import { initialScreen, parseScreenState, renderScreenState, type ScreenState } from "../src/screen.ts";
 import { executor, limitImages, register, type AgentTool } from "../src/tools.ts";
 import { HEIGHT_GRID_LABEL } from "../src/height-grid.ts";
-import { gameScreen, move, pictures, profile, Rig, SESSION, t } from "./support.ts";
+import { ALL_CAPS, gameScreen, move, pictures, profile, Rig, SESSION, t } from "./support.ts";
 
 const msg = (id: string, body: string) => ({ kind: "message", message: { id: messageId(id), kind: "message", text: t(body), at: instant(0) } }) as const;
 
@@ -191,17 +191,15 @@ describe("reduce", () => {
 		expect(rig.state.recent.at(-1)).toContain("not accepted");
 	});
 
-	test("a message before the first boot waits for the boot notice, which quotes it; after the boot a message is its own urgent notice", () => {
+	test("the opening message begins the first boot notice and no later one; a message after the boot is its own urgent notice", () => {
 		const rig = new Rig();
-		rig.send(msg("objective", "walk to the gold block"));
-		expect(rig.effects.filter((e) => e.kind === "notify")).toEqual([]);
-		rig.boot();
+		rig.boot(ALL_CAPS, "walk to the oak tree");
 		const notices = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
 		expect(notices).toHaveLength(1);
-		expect(notices[0]!.text).toStartWith("The game session has started");
-		expect(notices[0]!.text).toContain('The owner wrote (objective): "walk to the gold block"');
+		expect(notices[0]!.text).toStartWith("walk to the oak tree\n\nThe game session has started");
 		expect(notices[0]!.frame).toBe(true);
-		expect(rig.state.inbox.map((m) => String(m.id))).toEqual(["objective"]);
+		rig.boot(ALL_CAPS, "walk to the oak tree");
+		expect(rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice.text] : [])).filter((text) => text.includes("oak tree"))).toHaveLength(1);
 		rig.send(msg("later", "come back"));
 		const later = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : [])).at(-1);
 		expect(later?.urgent && later.text.includes('"come back"')).toBe(true);

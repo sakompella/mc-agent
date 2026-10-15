@@ -30,9 +30,14 @@ export type MovementBackend = (typeof MOVEMENT_BACKENDS)[number];
 /** How an episode ended, as the last stdout line says it: the agent claimed it was done, the time ran out, or someone stopped it. */
 export type EpisodeOutcome = "reached" | "time" | "stopped";
 
+/** The opening message for a liveeval episode: the objective, and how to say it is done. */
+export const objectiveOpening = (objective: string): string => `${objective}. When you have done it, say so with say and set claim.`;
+
 export type EpisodeOptions = {
-	/** The owner's first message, for a liveeval episode, which ends when the agent claims it is done. Null for an open session, which a claim does not end. */
+	/** The task of a liveeval episode, which ends when the agent claims it is done. Null for an open session, which a claim does not end. */
 	objective: string | null;
+	/** The opening message, or "" for none. A liveeval episode's is `objectiveOpening(objective)`. */
+	opening: string;
 	seconds: number;
 	/** The file the owner appends messages to, one per line. Default: `inbox.txt` in the run directory. */
 	inbox: string | null;
@@ -82,7 +87,7 @@ class CallCosts {
 }
 
 /**
- * One live run. A liveeval episode has an objective, the owner's first message, and ends at the time limit, when the agent claims it is
+ * One live run. A liveeval episode has an objective, sent as the opening message, and ends at the time limit, when the agent claims it is
  * done, or on SIGINT or SIGTERM. An open session has no objective and ends only at the time limit or on a signal. In both, every line
  * appended to the inbox file is an owner message. Every key is released at the end. The run directory gets the manifest, every model
  * call, the session events, the frames the decisions used and the agent's own sqlite store.
@@ -100,6 +105,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		harness: "agent-ts-async",
 		label,
 		objective: options.objective,
+		opening: options.opening,
 		outcome: null,
 		steps: null,
 		argv: [...options.argv],
@@ -196,6 +202,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		session: sessionId("live"),
 		profile: PROFILE,
 		standing: readStanding(),
+		opening: options.opening,
 		processBoot: bootId(`live-${Date.now().toString(36)}`),
 		onSay: (reply) => {
 			recorder.event("say", { reply_to: reply.replyTo, text: reply.text });
@@ -232,7 +239,6 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	process.on("SIGINT", stop("SIGINT"));
 	process.on("SIGTERM", stop("SIGTERM"));
 
-	if (options.objective !== null) await runtime.send({ kind: "message", id: messageId("objective"), text: text(`${options.objective}. When you have done it, tell me with say and set claim.`, 500) });
 	const inbox = new OwnerInbox(options.inbox ?? join(dir, "inbox.txt"));
 	const started = await runtime.start();
 
