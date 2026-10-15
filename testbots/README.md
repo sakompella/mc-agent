@@ -90,7 +90,7 @@ Two rules from the vendoring notes:
 
 **Problem.** Since Minecraft 1.21.9, `entity_velocity` and `spawn_entity` packets carry velocity as `lpVec3`, already in blocks per tick. mineflayer 4.39.0 still divides it by 8000, so a hit moves a bot by about nothing. This is [mineflayer#4167](https://github.com/PrismarineJS/mineflayer/issues/4167). On 2026-10-15 it was still open with no linked pull request, and 4.39.0 (published 2026-09-06) was the latest release.
 
-**What the patch changes.** `patches/mineflayer@4.39.0.patch` edits `lib/plugins/entities.js`. It adds `velocityFromPacket(velocity)`, which returns the raw vector when `bot.supportFeature("entityVelocityIsLpVec3")` is true and the old `fromNotchVelocity` conversion otherwise. The `spawn_entity` and `entity_velocity` handlers use it. `spawn_entity_living` is left alone, because that packet no longer exists from 1.21.9. minecraft-data already has the `entityVelocityIsLpVec3` feature flag; mineflayer never checks it.
+**What the patch changes.** `patches/mineflayer@4.39.0.patch` edits `lib/plugins/entities.js`. It adds `velocityFromPacket(velocity)`, which returns the raw vector when `bot.supportFeature("entityVelocityIsLpVec3")` is true and the old `fromNotchVelocity` conversion otherwise. The `spawn_entity` and `entity_velocity` handlers use it. `spawn_entity_living` is left alone, because that packet does not exist on 1.21.11. minecraft-data already has the `entityVelocityIsLpVec3` feature flag; mineflayer never checks it.
 
 `bun install` applies the patch through `patchedDependencies` in `package.json`. A comment on #4167 (2026-10-05) says `use_entity` also reads an lpVec3 from some version on. Our bots do not use that packet, so the patch does not touch it.
 
@@ -100,12 +100,12 @@ Two rules from the vendoring notes:
 2. Delete `patches/mineflayer@4.39.0.patch` and the `patchedDependencies` entry, then run `bun install`.
 3. Run `bun test test/knockback.test.ts`. It passes without the patch only if upstream fixed the bug.
 
-If you bump mineflayer and keep the patch, `bun install` fails when the patch no longer applies. That is the signal to check step 3. The knockback test fails without the patch and passes with it.
+The knockback test fails without the patch and passes with it. If it still fails after the bump, upstream has not fixed the bug: redo the patch for the new version with `bun patch mineflayer` and `bun patch --commit node_modules/mineflayer`, which writes a patch file named for that version.
 
 ## Tests
 
 The tests use a local `minecraft-protocol` server on `127.0.0.1` (`test/local-server.ts`): version `1.21.11`, offline mode, an ephemeral port, one stone chunk to stand on. Nothing leaves the machine. They cover joining, chat in both directions, leaving, walking, standing still, blocking a path, knockback, the bot-name rules, `run/site.env` parsing, and the live check against the local server.
 
-Known gap: mineflayer fires `spawn` only on the first `update_health` packet, so the local server sends one after the position. A real server does the same.
+mineflayer fires `spawn` only on the first `update_health` packet, so the local server sends one after the position, as a real server does.
 
 Not covered: chat commands (a server that checks signed chat can kick on the last-seen counter, [node-minecraft-protocol#1541](https://github.com/PrismarineJS/node-minecraft-protocol/issues/1541)), pathfinding on 1.21.11 (#3911, #3913; the bots do not use a pathfinder) and container windows.

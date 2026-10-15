@@ -46,6 +46,19 @@ python -m liveeval report logs/compare/v1-async+other.jsonl
 
 An arm is a JSON file with a `label` and optionally `agent_cmd` and `agent_args`. `compare` appends one row per attempt and resumes when you run the same command again, so a crash or a VM drop costs only the run in flight. It waits up to 15 minutes for RCON and for `lamo`, restarts the hidden client once if `lamo` stays off, and stops with a message if the server stays down. One pass of `v1` is 20 runs per arm at about 100 s each. How many runs a comparison needs is in `docs/LIVE_TESTS.md` ("Power note"). Run it from the M4 with the stack up; it takes the arena lock for each run.
 
+## Test bots
+
+Scripted mineflayer bots that act as other players in live tests (ADR-0026). The package is `testbots/`; its README has the script API and the knockback patch note.
+
+```sh
+(cd testbots && bun install && bun run check && bun test)    # offline: a local protocol server, no game
+python3 bench/rcon.py "whitelist add tb_alpha"               # a bot must be whitelisted; names start with tb_
+(cd testbots && bun run live-check --name tb_alpha)          # joins the real server, chats, leaves
+python3 bench/rcon.py "whitelist remove tb_alpha"            # when the test is over
+```
+
+The live check reads `MC_SERVER_HOST` and `MC_SERVER_PORT` from `run/site.env` and needs the server up (`tools/mc.sh up` starts it). It writes `logs/testbots/<UTC timestamp>-<name>/` with an events file and a summary, and exits 0 when the bot joined, chatted, heard a chat line and left. Only one live check runs at a time on the shared stack.
+
 ## Spatial probe
 
 Offline: no game, no live client. It measures how well each model judges 3D space in saved frames (results in `_research/spatial_probe.md`).
@@ -76,7 +89,7 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 | What | Where |
 | --- | --- |
 | Bridge (HTTP, token) | `0.0.0.0:8766`, e.g. `http://<m4-lan-ip>:8766` (LAN), `http://<m4-tailnet-ip>:8766` (Tailscale) |
-| Minecraft server | `<vm-tailnet-ip>:25565` (`MC_SERVER_HOST`, `MC_SERVER_PORT`). Bound to that address only, offline mode, whitelist on (`lamo`, `owner_player`). |
+| Minecraft server | `<vm-tailnet-ip>:25565` (`MC_SERVER_HOST`, `MC_SERVER_PORT`). Bound to that address only, offline mode, whitelist on (`lamo`, `owner_player`, and any `tb_` test bot added for a test). |
 | RCON | `<vm-tailnet-ip>:25575`, same bind. Password in the VM's `server.properties` and in `MC_RCON_PASSWORD` in `run/site.env`. |
 | Server files (VM) | `~/clef-server/server/` (worlds, `server.properties`, `config/`, `plugins/`, `run.sh`). Not on the `/mnt/mac-b-share` share. |
 | Server unit (VM) | `~/.config/systemd/user/clef-mc.service`, a copy of `server/clef-mc.service`. Linger is on for the VM user. |

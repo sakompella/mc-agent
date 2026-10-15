@@ -25,6 +25,16 @@ These three are seed 0 of the families `gold`, `lava` and `search` below. Every 
 
 A run backs up the test area to a box 2000 blocks east at y = 200 (forceloaded, open sky, so it shades nothing), builds the scene, runs the loop, scores it and restores the area. `restore` does nothing unless `logs/agent/live_world_changes.json` exists. `immediate_respawn` is on only during runs.
 
+## Test bots
+
+Some live tests need another player: chat, or the agent around people. A scripted bot (`testbots/`, ADR-0026) plays that part the same way every time. It is a separate TypeScript package of mineflayer bots, not part of the agent or of `liveeval`.
+
+- A bot's name starts with `tb_`. Add it to the whitelist before it joins: `python3 bench/rcon.py "whitelist add tb_alpha"`.
+- A bot may read any game state it needs. None of that reaches the agent's models. The agent sees a bot only as it appears on screen and in chat.
+- `liveeval` never scores a bot as `lamo`. Server telemetry and `compare.probe_server` match the player name exactly, so `tb_lamo` is not `lamo`. `tools/mc.sh` does the same when it waits for the player to come online.
+- Mineflayer 4.39.0 loses knockback on 1.21.11 (mineflayer#4167), so the package carries a small patch. A test that expects a bot to be pushed needs it. `testbots/README.md` says when to drop it.
+- The live check is `cd testbots && bun run live-check --name tb_alpha`. The bot joins, says a line, waits to hear a chat line and leaves. It writes `logs/testbots/<UTC timestamp>-<name>/` with `events.jsonl` and `summary.json`.
+
 ## Scenes, suites and comparisons
 
 Five to ten runs of one fixed layout cannot tell 4 of 10 from 6 of 10 (p = 0.66). The varied scenes, the suite and `compare` exist so a difference is decided by enough runs, not by eye.
