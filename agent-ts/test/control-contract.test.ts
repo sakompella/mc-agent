@@ -212,4 +212,28 @@ describe("rule 5: decide on what the input did", () => {
 		expect(starts).toBeGreaterThan(5);
 		expect(h.refusals.filter((r) => r.reason === "intervening-input")).toEqual([]);
 	});
+	test("no decision starts while the last action is still waiting to be applied, even when the bridge applies late", async () => {
+		const waiting: string[] = [];
+		let h: Harness | null = null;
+
+		const slowBridge = await Harness.create({
+			sim: { tickMs: 400 },
+			movementScript: turning,
+			movementLatencyMs: () => {
+				const kind = h?.runtime.controller.state.control.action?.kind;
+
+				if (kind === "proposed" || kind === "admitted") waiting.push(kind);
+
+				return 100;
+			},
+		});
+		h = slowBridge;
+		open.push(slowBridge);
+		await slowBridge.start();
+		await slowBridge.run(30_000);
+
+		expect(slowBridge.movement.calls).toBeGreaterThan(5);
+		expect(waiting).toEqual([]);
+		expect(slowBridge.refusals.filter((r) => r.reason === "intervening-input")).toEqual([]);
+	});
 });
