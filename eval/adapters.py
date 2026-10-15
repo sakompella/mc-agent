@@ -6,6 +6,7 @@ import io
 import json
 import math
 import os
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -274,7 +275,9 @@ class JevSystemOne:
                     if b"quota_exceeded" in error.read():
                         raise
                     self.interval *= 2
-                time.sleep(float(error.headers.get("Retry-After", 2**attempt * 5)))
+                wait = float(error.headers.get("Retry-After", 2**attempt * 5))
+                print(f"HTTP {error.code}, retrying in {wait:.0f}s, interval {self.interval:.1f}s", file=sys.stderr, flush=True)
+                time.sleep(wait)
             except (TimeoutError, urllib.error.URLError):
                 if attempt == 3:
                     raise
