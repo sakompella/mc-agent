@@ -1,0 +1,25 @@
+{"tick":4242,"ms":0,"player":"Alpha","type":"tick","world":"world","x":10.5,"y":64.0,"z":-3.25,"yaw":90.1,"pitch":-45.5,"on_ground":true,"sprinting":true,"sneaking":false,"feet":"AIR","below":"STONE","in_lava":false,"in_water":true,"in_fire":false,"fire_ticks":7,"health":17.5,"fall_distance":2.5}
+{"tick":4242,"ms":0,"player":"ALPHA","type":"tick","world":"world","x":0.0,"y":65.0,"z":1.23456789E13,"yaw":null,"pitch":0.0,"on_ground":true,"sprinting":true,"sneaking":false,"feet":"SOUL_FIRE","below":"AIR","in_lava":false,"in_water":true,"in_fire":true,"fire_ticks":7,"health":17.5,"fall_distance":null}
+{"tick":4242,"ms":0,"player":"Alpha","type":"move_block","from":{"x":10,"y":64,"z":-4},"to":{"x":11,"y":64,"z":-4},"to_block":"AIR"}
+{"tick":4242,"ms":0,"player":"ALPHA","type":"move_block","from":{"x":-1,"y":65,"z":2147483647},"to":{"x":0,"y":65,"z":2147483647},"to_block":"SOUL_FIRE"}
+{"tick":4242,"ms":0,"player":"Alpha","type":"damage","cause":"LAVA","amount":4.0,"final_damage":4.0,"cancelled":false}
+{"tick":4242,"ms":0,"player":"ALPHA","type":"damage","cause":"FALL","amount":2.25,"final_damage":2.25,"cancelled":true}
+{"tick":4242,"ms":0,"player":"Alpha","type":"damage","cause":"ENTITY_ATTACK","amount":3.5,"final_damage":3.5,"cancelled":false,"damager":"ZOMBIE"}
+{"tick":4242,"ms":0,"player":"Alpha","type":"death","cause":"VOID","message":"Alpha was \"burned\" ☃\n","keep_inventory":true,"at":{"world":"world","x":10.5,"y":64.0,"z":-3.25}}
+{"tick":4242,"ms":0,"player":"ALPHA","type":"death","cause":null,"message":null,"keep_inventory":false,"at":{"world":"world","x":0.0,"y":65.0,"z":1.23456789E13}}
+{"tick":4242,"ms":0,"player":"Alpha","type":"respawn","reason":"DEATH","bed":true,"anchor":false,"at":{"world":"world","x":10.5,"y":64.0,"z":-3.25}}
+{"tick":4242,"ms":0,"player":"ALPHA","type":"respawn","reason":"PLUGIN","bed":false,"anchor":true,"at":{"world":null,"x":1.0,"y":2.0,"z":3.0}}
+{"tick":4242,"ms":0,"player":"Alpha","type":"teleport","cause":"COMMAND","from":{"world":"world","x":10.5,"y":64.0,"z":-3.25},"to":{"world":null,"x":0.5,"y":70.0,"z":0.5}}
+{"tick":4242,"ms":0,"player":"Alpha","type":"gamemode","mode":"CREATIVE","cause":"COMMAND"}
+{"tick":4242,"ms":0,"player":"Alpha","type":"inventory_open","inventory":null,"cancelled":false}
+{"tick":4242,"ms":0,"player":"Alpha","type":"inventory_open","inventory":null,"cancelled":true}
+{"tick":4242,"ms":0,"player":"Alpha","type":"inventory_close","inventory":null,"reason":"PLAYER"}
+{"tick":4242,"ms":0,"player":"Alpha","type":"inventory_close","inventory":null,"reason":"DISCONNECT"}
+{"tick":4242,"ms":0,"player":"Alpha","type":"join","at":{"world":"world","x":10.5,"y":64.0,"z":-3.25},"mode":"SURVIVAL"}
+{"tick":4242,"ms":0,"player":"Alpha","type":"quit","reason":"TIMED_OUT"}
+{"tick":4242,"ms":0,"player":"Alpha","type":"chat","message":"hi \"there\" café 😀"}
+{"tick":4242,"ms":0,"player":"Alpha","type":"command","command":"/say \"hi\"\t\\"}
+{"tick":4242,"ms":0,"player":"Alpha","type":"block_break","block":"DIAMOND_ORE","x":-5,"y":0,"z":99}
+{"tick":4242,"ms":0,"player":"Alpha","type":"block_place","block":"STONE","x":1,"y":2,"z":3,"replaced":"WATER"}
+{"tick":4242,"ms":0,"player":"Alpha","type":"tick","world":"world","x":10.5,"y":64.0,"z":-3.25,"yaw":90.1,"pitch":-45.5,"on_ground":true,"sprinting":true,"sneaking":false,"feet":"AIR","below":"STONE","in_lava":false,"in_water":true,"in_fire":false,"fire_ticks":7,"health":17.5,"fall_distance":2.5}
+{"tick":4242,"ms":0,"player":"ALPHA","type":"tick","world":"world","x":0.0,"y":65.0,"z":1.23456789E13,"yaw":null,"pitch":0.0,"on_ground":true,"sprinting":true,"sneaking":false,"feet":"SOUL_FIRE","below":"AIR","in_lava":false,"in_water":true,"in_fire":true,"fire_ticks":7,"health":17.5,"fall_distance":null}

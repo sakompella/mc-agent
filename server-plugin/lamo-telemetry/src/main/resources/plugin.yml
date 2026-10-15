@@ -1,7 +1,9 @@
 name: LamoTelemetry
 version: ${version}
-main: dev.clef.lamo.LamoTelemetryPlugin
+main: dev.lamo.LamoTelemetryPlugin
 api-version: '1.21.11'
+libraries:
+  - org.jetbrains.kotlin:kotlin-stdlib:${kotlinVersion}
 description: Writes what happens to the tracked player to JSONL files, for the evaluator only.
 commands:
   lamo:

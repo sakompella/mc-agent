@@ -1,0 +1,45 @@
+package dev.lamo
+
+import java.nio.file.Files
+import java.nio.file.Path
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
+
+class RunIdAndCommandTest {
+    @Test
+    fun runIdsCannotEscapeTheRunsFolder() {
+        for (bad in listOf("", "../x", "a/b", ".hidden", "a b", "x".repeat(81))) {
+            assertThrows<IllegalArgumentException>(bad) { RunId(bad) }
+        }
+        assertEquals("20261009-101500-gold-sonnet", RunId("20261009-101500-gold-sonnet").value)
+    }
+
+    @Test
+    fun parsesTheThreeCommands() {
+        assertEquals(LamoCommand.Parsed.Start(RunId("r1")), LamoCommand.parse(arrayOf("run", "start", "r1")))
+        assertEquals(LamoCommand.Parsed.Stop, LamoCommand.parse(arrayOf("run", "stop")))
+        assertEquals(LamoCommand.Parsed.Status, LamoCommand.parse(arrayOf("run", "status")))
+    }
+
+    @Test
+    fun rejectsEverythingElse() {
+        val others = listOf(arrayOf(), arrayOf("run"), arrayOf("run", "start"), arrayOf("run", "start", "../x"), arrayOf("run", "stop", "x"), arrayOf("go"))
+        for (args in others) {
+            assertInstanceOf(LamoCommand.Parsed.Invalid::class.java, LamoCommand.parse(args), args.joinToString(" "))
+        }
+    }
+
+    @Test
+    fun configuredNamesWinAndTheFileIsTheFallback(@TempDir dir: Path) {
+        val file = dir.resolve("player_name.txt")
+        Files.writeString(file, "lamo\n")
+        assertEquals(TrackedPlayers.of(listOf("Other")), TrackedPlayers.load(listOf("Other"), file))
+        assertEquals(TrackedPlayers.of(listOf("LAMO")), TrackedPlayers.load(emptyList(), file))
+        assertTrue(TrackedPlayers.load(emptyList(), file).has("Lamo"))
+        assertEquals(emptySet<String>(), TrackedPlayers.load(emptyList(), dir.resolve("missing.txt")).names)
+    }
+}
