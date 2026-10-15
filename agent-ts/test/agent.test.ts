@@ -99,6 +99,8 @@ describe("late replies", () => {
 		if (started?.kind !== "decision-started") throw new Error("the movement controller should have decided on the old picture");
 		expect(started.at - started.observation.receivedAt).toBeGreaterThan(2000);
 		expect(journal.some((e) => e.kind === "decision-returned" && e.basis.path === "movement")).toBe(true);
+		const ran = journal.find((e) => e.kind === "action" && e.state.kind === "running" && e.state.action.path === "movement" && e.state.action.basedOn === started.basis.observation);
+		expect(ran).toBeDefined();
 		expect(h.refusals).toEqual([]);
 	});
 
@@ -116,6 +118,7 @@ describe("late replies", () => {
 		expect(action.validUntil - action.issuedAt).toBe(action.proposal.intent.kind === "move" ? action.proposal.intent.duration : -1);
 		const ended = journal.find((e) => e.kind === "action" && e.state.kind === "terminal" && e.state.id === action.id);
 		expect(ended?.kind === "action" && ended.state.kind === "terminal" && ended.state.outcome.kind).toBe("expired");
+		expect(ended?.at).toBeGreaterThanOrEqual(action.validUntil);
 		expect(h.refusals).toEqual([]);
 		expect(h.world.travelled).toBeGreaterThan(0);
 	});

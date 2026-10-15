@@ -403,7 +403,9 @@ describe("admission", () => {
 				const started = rig.start(path, captureAgeMs);
 				const verdict = admit(path === "gui" ? { intent: { kind: "tap", key: "close_screen" }, stopWhen: [], reason: t("close") } : move("forward", chosen), started.basis, rig.state, at(rig, replyAfterMs), started.decision);
 
-				return verdict.isOk() && (path === "gui" || verdict.value.validUntil === instant(rig.t + replyAfterMs + chosen));
+				const window = path === "gui" ? 1000 : chosen;
+
+				return verdict.isOk() && verdict.value.validUntil === instant(rig.t + replyAfterMs + window);
 			}),
 			{ numRuns: 200 },
 		);
