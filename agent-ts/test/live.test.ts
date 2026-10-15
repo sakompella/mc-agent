@@ -345,7 +345,7 @@ describe("BridgePort over the current bridge", () => {
 			bridge.stop();
 		});
 
-		test("on: another frame's answer, none for it (503), a malformed body or an extra key leave it null and the frame still comes", async () => {
+		test("on: another frame's answer, none for it (503), a malformed body, a coordinate or an extra key leave it null and the frame still comes", async () => {
 			const bridge = new FakeBridge();
 			const mod = endpoint(bridge);
 			const port = portOf(bridge, 150, { [read.switch]: true });
@@ -355,8 +355,10 @@ describe("BridgePort over the current bridge", () => {
 			mod.frame = null;
 			mod.body = 503;
 			expect((await port.newestFrame()).unwrap("503")).toMatchObject({ ref: { seq: 7 }, [read.switch]: null });
-			mod.body = { ...read.body, x: 1.5 };
-			expect((await port.newestFrame()).unwrap("extra key")?.[read.switch]).toBeNull();
+			mod.body = { ...read.body, pos: [10, 64, -3] };
+			expect((await port.newestFrame()).unwrap("a coordinate under an extra key")?.[read.switch]).toBeNull();
+			mod.body = read.switch === "crosshair" ? { name: "x=10 y=64" } : { entities: [{ kind: "10 64 -3", across: "left", height: "low" }] };
+			expect((await port.newestFrame()).unwrap("a coordinate for a name")?.[read.switch]).toBeNull();
 			mod.body = { unrelated: true };
 			expect((await port.newestFrame()).unwrap("malformed")?.[read.switch]).toBeNull();
 			mod.body = read.body;
