@@ -41,6 +41,14 @@ const fail = (message: string): never => {
 	process.exit(2);
 };
 
+const readInit = (file: string): string => {
+	try {
+		return readFileSync(file, "utf8").trimEnd();
+	} catch {
+		return fail(`--init: cannot read ${file}`);
+	}
+};
+
 async function simulate(): Promise<void> {
 	const h = await Harness.create({ file: values.store, world: [{ at: 4 * 60_000, kind: "die" }] });
 	await h.start();
@@ -61,7 +69,7 @@ async function live(): Promise<void> {
 
 	if (!values.session && given === "") fail("no objective");
 	const objective = values.session ? null : given;
-	const opening = values.init !== undefined ? readFileSync(values.init, "utf8").trimEnd() : objective === null ? "" : objectiveOpening(objective);
+	const opening = values.init !== undefined ? readInit(values.init) : objective === null ? "" : objectiveOpening(objective);
 
 	if (!Number.isFinite(seconds) || seconds <= 0) fail("--seconds must be a positive number");
 
