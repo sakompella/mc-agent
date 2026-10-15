@@ -104,7 +104,7 @@ Then give the new token to the Clef worker on the M5.
 
 ## Guard and restarts
 
-The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) and a 20 ms tick. It still kills the game at once if the game is frontmost (exit 30), shows an on-screen window (31), the sampler fails (32), or the handshake is missing (33). Guard log lines are capped at 20 MB, with a heartbeat every 5 minutes.
+The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) and a 20 ms tick. It still kills the game at once if the game is frontmost (exit 30), shows an on-screen window (31), the sampler fails (32), or the handshake is missing (33). Guard log lines are capped at 20 MB, with a heartbeat every 5 minutes. The log also records `power_off`, `session_resigned` and `session_active` when macOS posts the matching NSWorkspace notice (restart, shutdown, logout, fast user switch). A `window_list_failed` breach carries `session_on_console` (the login session's on-console flag, null when macOS gives no session) and `power_off_seen`, so a restart or logout can be told apart from a real sampler fault.
 
 - After a guard breach (30-34): no relaunch. `run/guard-breach.json` records the code and log tail; `status` shows it. Find the cause, then `tools/mc.sh up` (it moves the record aside).
 - Other client crashes: relaunched by `tools/mc_client_loop.py`, at most 3 times, 10 s apart.

@@ -137,7 +137,7 @@ final class Log {
         line["event"] = event
         line["t_ms"] = Int(Date().timeIntervalSince(start) * 1000)
         guard let data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) else { return }
-        let critical = event == "breach" || event == "summary" || event == "child_exited"
+        let critical = ["breach", "summary", "child_exited", "power_off", "session_resigned", "session_active"].contains(event)
         if written > capBytes && !critical { return }
         handle?.write(data + Data("\n".utf8))
         written += data.count + 1
@@ -208,6 +208,7 @@ var outcome: Exit?
 var reason = ""
 var detail: [String: Any] = [:]
 var childStatus: Int32?
+var powerOffSeen = false
 
 func elapsedMs() -> Int { Int(Date().timeIntervalSince(start) * 1000) }
 
@@ -215,6 +216,25 @@ func breach(_ code: Exit, _ why: String, _ info: [String: Any] = [:]) {
     killEverything()
     outcome = code; reason = why; detail = info
     log.write("breach", ["reason": why, "detail": info])
+}
+
+// Session and power notices explain a window list that fails because the Mac is logging out or restarting.
+let workspaceNotices: [(Notification.Name, String)] = [
+    (NSWorkspace.willPowerOffNotification, "power_off"),
+    (NSWorkspace.sessionDidResignActiveNotification, "session_resigned"),
+    (NSWorkspace.sessionDidBecomeActiveNotification, "session_active"),
+]
+for (name, event) in workspaceNotices {
+    NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { _ in
+        if event == "power_off" { powerOffSeen = true }
+        log.write(event)
+    }
+}
+
+/// The login session's on-console flag, or NSNull when there is no session dictionary.
+func sessionOnConsole() -> Any {
+    let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+    return session?[kCGSessionOnConsoleKey as String] ?? NSNull()
 }
 
 let samplePeriod = Double(opts.sampleMs) / 1000
@@ -265,7 +285,8 @@ while outcome == nil {
     let fullScan = samples % fullWindowScanEvery == 1
     guard let onscreen = windows([.optionOnScreenOnly, .excludeDesktopElements], owners: tree),
           let all = fullScan ? windows(.optionAll, owners: tree) : [] else {
-        breach(.samplingError, "window_list_failed"); break
+        breach(.samplingError, "window_list_failed",
+               ["session_on_console": sessionOnConsole(), "power_off_seen": powerOffSeen]); break
     }
     maxWindows = max(maxWindows, all.count)
     for w in all where knownWindows[w.id] != w {
