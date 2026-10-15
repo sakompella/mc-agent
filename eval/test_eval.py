@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from adapters import D1_MODELS, D1SystemOne, JevSystemOne
-from adapters import normalize_answers, pplx_request, systemone_request
+from adapters import haiku_request, haiku_votes, normalize_answers, pplx_request, systemone_request
 from score import metrics, baselines
 
 CASE = {
@@ -112,6 +112,68 @@ class AdapterTests(unittest.TestCase):
         request = systemone_request(CASE, None, "base", client.model)
         self.assertEqual(request["model"], "openjev-latest")
         self.assertNotIn("images", request)
+
+    def test_haiku_request_matches_the_agent_mock(self):
+        body = haiku_request(systemone_request(CASE, b"png", model="claude-haiku-5-5"))
+        self.assertEqual(body["thinking"], {"type": "disabled"})
+        self.assertEqual(body["max_tokens"], 128)
+        schema = body["output_config"]["format"]["schema"]
+        self.assertEqual(schema["properties"], {"side": {"type": "string", "enum": ["left", "right"]}})
+        self.assertEqual(schema["required"], ["side"])
+        image, text = body["messages"][0]["content"]
+        self.assertEqual(base64.b64decode(image["source"]["data"]), b"png")
+        self.assertEqual(
+            text["text"],
+            'State:\n{"objective":"Find the gold blocks."}\n\nQuestion side: Which side?\n- left: Left\n- right: Right',
+        )
+        self.assertNotIn("secret", json.dumps(body))
+        no_image = haiku_request(systemone_request(CASE, None, model="m"))
+        self.assertEqual([b["type"] for b in no_image["messages"][0]["content"]], ["text"])
+
+    def test_haiku_votes_are_shares_and_reject_unknown_choices(self):
+        questions = systemone_request(CASE, None)["questions"]
+
+        def reply(side):
+            return {"content": [{"type": "text", "text": json.dumps({"side": side})}]}
+
+        votes = haiku_votes([reply("left"), reply("left"), reply("right")], questions)
+        self.assertAlmostEqual(votes["side"]["probabilities"]["left"], 2 / 3)
+        one = normalize_answers(haiku_votes([reply("right")], questions), CASE["questions"])
+        self.assertEqual(one["side"]["probabilities"], {"left": 0.0, "right": 1.0})
+        with self.assertRaises(ValueError):
+            haiku_votes([reply("up")], questions)
+        with self.assertRaises(ValueError):
+            haiku_votes([{"stop_reason": "refusal", "content": []}], questions)
+
+    def test_haiku_transport_sums_usage_over_samples(self):
+        reply = {
+            "model": "claude-haiku-5-5",
+            "content": [{"type": "text", "text": '{"side": "left"}'}],
+            "usage": {"input_tokens": 10, "cache_read_input_tokens": 5, "output_tokens": 3},
+        }
+        env = {"ANTHROPIC_BASE_URL": "http://model-endpoint.example/", "ANTHROPIC_API_KEY": "k", "HAIKU_SAMPLES": "2", "EVAL_REQUESTS_PER_MINUTE": "6000"}
+        with patch.dict("os.environ", env, clear=True):
+            client = JevSystemOne("haiku")
+            with patch(
+                "urllib.request.urlopen",
+                side_effect=lambda *a, **k: io.BytesIO(json.dumps(reply).encode()),
+            ) as mock:
+                answers, _, usage = client.decide(CASE, b"png", "base")
+        self.assertEqual(mock.call_count, 2)
+        req = mock.call_args.args[0]
+        self.assertEqual(req.full_url, "http://model-endpoint.example/v1/messages")
+        self.assertEqual(req.headers["X-api-key"], "k")
+        self.assertEqual(answers["side"]["confidence"], 1.0)
+        self.assertEqual(usage["input_tokens"], 30)
+        self.assertEqual(usage["output_tokens"], 6)
+        self.assertEqual(usage["route"], "model-endpoint.example")
+        self.assertEqual(usage["api"], "anthropic-messages")
+
+    def test_jev_goes_through_openrouter_with_the_image_header(self):
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": "k"}, clear=True):
+            client = JevSystemOne("jev")
+        self.assertEqual(client.model, "typesafe/jev-1.14")
+        self.assertEqual(client.headers["TypeSafe-Danger-Zone-Images"], "true")
 
     def test_noul_conversion(self):
         q = [{"id": "visible", "choices": [{"id": "yes"}, {"id": "no"}]}]

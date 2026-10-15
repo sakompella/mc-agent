@@ -8,6 +8,7 @@ import math
 import os
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 D1_MODELS = {
@@ -107,6 +108,76 @@ def pplx_request(request):
     return {"model": request["model"], "state": state, "questions": request["questions"]}
 
 
+HAIKU_SYSTEM = (
+    "You are a fast decision service for an agent playing Minecraft. You judge one screenshot. "
+    "Answer every question with one of its allowed values, as one JSON object."
+)
+
+
+def haiku_request(request):
+    """The body `haikuRequest` in agent-ts/src/policy/haiku-mock.ts sends: structured output, thinking off."""
+    questions = request["questions"]
+    if any(q["type"] != "choice" for q in questions.values()):
+        raise ValueError("the Haiku backend answers choice questions only")
+    state = json.dumps(request["state"], separators=(",", ":"), ensure_ascii=False)
+    blocks = [f"State:\n{state}"] + [
+        "\n".join(
+            [f"Question {qid}: {q['instructions']}"]
+            + [f"- {choice}: {meaning}" for choice, meaning in q["criteria"].items()]
+        )
+        for qid, q in questions.items()
+    ]
+    images = [
+        {
+            "type": "image",
+            "source": {"type": "base64", "media_type": "image/png", "data": url.split(",", 1)[1]},
+        }
+        for url in request.get("images", [])
+    ]
+    schema = {
+        "type": "object",
+        "properties": {
+            qid: {"type": "string", "enum": list(q["criteria"])} for qid, q in questions.items()
+        },
+        "required": list(questions),
+        "additionalProperties": False,
+    }
+    return {
+        "model": request["model"],
+        "max_tokens": 128,
+        "system": HAIKU_SYSTEM,
+        "thinking": {"type": "disabled"},
+        "output_config": {"format": {"type": "json_schema", "schema": schema}},
+        "messages": [
+            {"role": "user", "content": [*images, {"type": "text", "text": "\n\n".join(blocks)}]}
+        ],
+    }
+
+
+def haiku_votes(replies, questions):
+    """Each reply names one choice per question; probabilities are vote shares, as `tally` in haiku-mock.ts.
+    With one sample the distribution is one-hot."""
+    picks = []
+    for reply in replies:
+        if reply.get("stop_reason") == "refusal":
+            raise ValueError("the model refused to answer")
+        text = "".join(b.get("text", "") for b in reply.get("content", []) if b.get("type") == "text")
+        values = json.loads(text)
+        for qid, q in questions.items():
+            if values.get(qid) not in q["criteria"]:
+                raise ValueError(f"no allowed value for {qid}: {values.get(qid)!r}")
+        picks.append(values)
+    return {
+        qid: {
+            "type": "choice",
+            "probabilities": {
+                choice: sum(p[qid] == choice for p in picks) / len(picks) for choice in q["criteria"]
+            },
+        }
+        for qid, q in questions.items()
+    }
+
+
 class JevSystemOne:
     """Shared DJev and Cloudflare HTTP transport. No credentials means no call."""
 
@@ -138,6 +209,27 @@ class JevSystemOne:
             self.model = os.environ.get("PPLX_MODEL", "perplexity/pplx-decider-v1.1-27b")
             self.headers_extra = {"User-Agent": "clef-minecraft-eval/1.0"}
             self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "60"))
+        elif backend == "jev":
+            # TypeSafe Jev through OpenRouter. The image shape is the one the Decider takes there;
+            # it is unconfirmed for Jev, so check that input tokens rise with the image before a full run.
+            self.url = "https://openrouter.ai/api/alpha/decisions"
+            key = os.environ["OPENROUTER_API_KEY"]
+            self.model = os.environ.get("JEV_MODEL", "typesafe/jev-1.14")
+            self.headers_extra = {
+                "User-Agent": "clef-minecraft-eval/1.0",
+                "TypeSafe-Danger-Zone-Images": "true",
+            }
+            self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "60"))
+        elif backend == "haiku":
+            # The Anthropic Messages API.
+            self.url = os.environ["ANTHROPIC_BASE_URL"].rstrip("/") + "/v1/messages"
+            key = os.environ["ANTHROPIC_API_KEY"]
+            self.model = os.environ.get("HAIKU_MODEL", "claude-haiku-5-5")
+            self.samples = int(os.environ.get("HAIKU_SAMPLES", "1"))
+            if self.samples < 1:
+                raise ValueError("HAIKU_SAMPLES is a positive integer")
+            self.headers_extra = {"x-api-key": key, "anthropic-version": "2023-06-01"}
+            self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "20"))
         else:
             raise ValueError(backend)
         self.backend = backend
@@ -161,14 +253,9 @@ class JevSystemOne:
         self.headers["Authorization"] = "Bearer " + token
         return True
 
-    def decide(self, case, image, variant):
+    def post(self, request):
+        """One paced request with retries. Returns the body and the seconds since the first attempt."""
         time.sleep(max(0, self.next_at - time.monotonic()))
-        request = systemone_request(case, image, variant, self.model)
-        # Cloudflare model selection belongs in the URL, not request body.
-        if "api.cloudflare.com/" in self.url:
-            request.pop("seed", None)
-        if self.backend == "pplx":
-            request = pplx_request(request)
         started = time.perf_counter()
         for attempt in range(4):
             try:
@@ -181,7 +268,7 @@ class JevSystemOne:
             except urllib.error.HTTPError as error:
                 if error.code == 401 and self.refresh_token_source():
                     continue
-                if error.code not in (413, 429, 502, 503, 504) or attempt == 3:
+                if error.code not in (413, 429, 502, 503, 504, 529) or attempt == 3:
                     raise
                 if error.code == 429:
                     if b"quota_exceeded" in error.read():
@@ -192,17 +279,43 @@ class JevSystemOne:
                 if attempt == 3:
                     raise
         self.next_at = time.monotonic() + self.interval
+        return result, time.perf_counter() - started
+
+    def decide(self, case, image, variant):
+        request = systemone_request(case, image, variant, self.model)
+        if self.backend == "haiku":
+            body = haiku_request(request)
+            sent = [self.post(body) for _ in range(self.samples)]
+            replies = [reply for reply, _ in sent]
+            usage = {
+                "input_tokens": sum(
+                    r["usage"].get(k) or 0
+                    for r in replies
+                    for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+                ),
+                "output_tokens": sum(r["usage"].get("output_tokens") or 0 for r in replies),
+                "samples": self.samples,
+                "resolved_model": replies[0].get("model"),
+                "route": urllib.parse.urlsplit(self.url).netloc,
+                "api": "anthropic-messages",
+            }
+            # haiku-mock.ts sends its samples in parallel, so the slowest one stands for the decision.
+            latency = max(seconds for _, seconds in sent)
+            answers = haiku_votes(replies, request["questions"])
+            return normalize_answers(answers, case["questions"]), latency, usage
+        # Cloudflare model selection belongs in the URL, not request body.
+        if "api.cloudflare.com/" in self.url:
+            request.pop("seed", None)
+        if self.backend in ("pplx", "jev"):
+            request = pplx_request(request)
+        result, latency = self.post(request)
         if "success" in result and not result["success"]:
             raise RuntimeError(result)
         result = result.get("result", result)
         usage = result.get("usage", {})
-        if self.backend == "pplx":
+        if self.backend in ("pplx", "jev"):
             usage = {**usage, "resolved_model": result.get("model")}
-        return (
-            normalize_answers(result["answers"], case["questions"]),
-            time.perf_counter() - started,
-            usage,
-        )
+        return normalize_answers(result["answers"], case["questions"]), latency, usage
 
 
 class D1SystemOne:

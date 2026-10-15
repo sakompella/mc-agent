@@ -27,7 +27,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--backend",
-        choices=["local", "clef_cloud", "djev", "openjev", "d1", "pplx"],
+        choices=["local", "clef_cloud", "djev", "openjev", "d1", "pplx", "jev", "haiku"],
         default="local",
     )
     parser.add_argument("--model-id", choices=list(D1_MODELS), default="LiquidAI/d1-3B")
@@ -53,10 +53,10 @@ def main():
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
     if args.no_image and (
-        args.backend not in ("local", "d1", "openjev", "clef_cloud", "pplx") or args.variants != ["base"]
+        args.backend not in ("local", "d1", "openjev", "clef_cloud", "pplx", "jev", "haiku") or args.variants != ["base"]
     ):
         parser.error(
-            "--no-image requires local, d1, openjev, clef_cloud, or pplx backend and --variants base"
+            "--no-image requires local, d1, openjev, clef_cloud, pplx, jev, or haiku backend and --variants base"
         )
     if args.backend in ("local", "d1"):
         if "sandbox/clef-minecraft-bench" not in str(Path.cwd().resolve()):
