@@ -13,7 +13,7 @@ import { DEFAULT_REDUCE, initialSession, replay } from "../src/reduce.ts";
 import { initialScreen, parseScreenState, renderScreenState, type ScreenState } from "../src/screen.ts";
 import { executor, limitImages, register, type AgentTool } from "../src/tools.ts";
 import { HEIGHT_GRID_LABEL } from "../src/height-grid.ts";
-import { ALL_CAPS, gameScreen, move, pictures, profile, Rig, SESSION, t } from "./support.ts";
+import { ALL_CAPS, BOOT, gameScreen, move, pictures, profile, Rig, SESSION, t } from "./support.ts";
 
 const msg = (id: string, body: string) => ({ kind: "message", message: { id: messageId(id), text: t(body) } }) as const;
 
@@ -203,6 +203,14 @@ describe("reduce", () => {
 		rig.send(msg("later", "come back"));
 		const later = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : [])).at(-1);
 		expect(later?.urgent && later.text.includes('"come back"')).toBe(true);
+	});
+
+	test("a boot from a journal written before the opening message existed has no opening in its notice", () => {
+		const rig = new Rig();
+		rig.send({ kind: "boot", boot: BOOT, capabilities: ALL_CAPS, bridge: null });
+		const [notice] = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
+		expect(notice?.text).toStartWith("The game has started");
+		expect(describeEvent(rig.journal[0]!)).toEqual(["the program started"]);
 	});
 
 	test("a claim waits for a second look: the first is held with a new picture, a repeat 1 to 60 s later is said and recorded", () => {

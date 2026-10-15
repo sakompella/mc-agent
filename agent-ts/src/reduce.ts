@@ -160,7 +160,7 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 	setControl(d, { applied: [], bridgeSession: e.bridge, instruction: null, owner: "none", gui: { instruction: null, recent: [] }, steps: { count: 0, since: d.at } });
 
 	if (first) {
-		const opening = e.opening === "" ? "" : `${e.opening}\n\n`;
+		const opening = e.opening ? `${e.opening}\n\n` : "";
 		notify(d, false, `${opening}The game has started. You are ${d.s.profile.name}.\n${screenText(d)}`);
 
 		return;
