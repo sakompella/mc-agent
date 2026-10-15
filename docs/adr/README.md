@@ -41,4 +41,4 @@ Rules:
 | [0025](human-approved/0025-kotlin-for-mod-and-server-plugins.md) | Kotlin for the client mod and server plugins | user |
 | [0026](human-approved/0026-scripted-test-bots-may-read-game-state.md) | Scripted test bots for live tests may read game state | user |
 | [0027](human-approved/0027-textured-viewer-fed-by-the-mod.md) | A textured world viewer for the user, fed by the mod | user |
-| [0028](human-approved/0028-memory-is-a-continual-harness.md) | The agent's memory is a continual harness, refined during play | user |
+| [0028](human-approved/0028-memory-is-a-continual-harness.md) | The agent's memory is a continual harness, refined during play (deferred) | user |

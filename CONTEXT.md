@@ -46,7 +46,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **cruise mode**: the agent keeps moving by default while **instinct** updates the movement often.
 - **careful mode**: **instinct** is off and **movement** chooses each action.
 - **height grid**: the optional 5 by 5 table of ground heights in front of `lamo`, built only from what the screen shows (ADR-0001).
-- **continual harness**: the agent's stored notes and memories, edited during play by **refinement passes** (ADR-0028).
+- **continual harness**: the agent's stored notes and memories, edited during play by **refinement passes**. Deferred: not built for now (ADR-0028).
 - **refinement pass**: one round of reading recent play and making small, logged edits to the continual harness.
 - **crosshair target**: the block or entity under the crosshair, by name, with its distance up to 12 blocks (ADR-0001).
 - **entity**: a mob, player, dropped item or other non-block thing in the world. _Avoid_: object.

@@ -1,8 +1,12 @@
 # 0028. The agent's memory is a continual harness, refined during play
 
-- Status: accepted
+- Status: deferred (the user, 2026-10-15)
 - Date: 2026-10-15
 - Approved by: the user, 2026-10-15
+
+## Deferred
+
+Set aside on 2026-10-15, the same day it was approved. For now the agent has no memory system: it keeps context only through compaction of its conversation. This ADR records the intended direction for when memory comes back; nothing in it is to be built yet.
 
 ## Context
 
