@@ -29,7 +29,7 @@ from typing import Any
 
 from liveeval import spatial_labels as L
 from liveeval import spatial_models as M
-from liveeval.scene import Scene
+from liveeval.scene import VERTICAL_FOV, Scene
 from liveeval.stats import quantile, wilson
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -288,7 +288,7 @@ def select(items: list[Item], size: int = SET_SIZE, seed: int = 0) -> list[Item]
 LABEL_METHOD = {
     "pose": "The server tick nearest the capture (plugin log, 20 per second) on the machine clock via the scorer's clock offset. Async runs: capture time is the bridge's capturedAtUtc. Goal-first runs: request start minus frame_age_ask_ms. Frames off the ground, dead, or in a non-game screen are dropped.",
     "stability": "Each label is recomputed with the position nudged by pose_step blocks and yaw and pitch by pose_turn degrees (0.1 block and 2 degrees plus the motion within 0.15 s of the capture); any disagreement drops the label.",
-    "camera": "Eye 1.62 above the feet, vertical FOV 70 degrees, 16:9.",
+    "camera": f"Eye 1.62 above the feet, vertical FOV {VERTICAL_FOV} degrees, 16:9.",
     "hazard_ahead": "First lava, pit or off-platform cell met by the body (centre and 0.3 to each side) walking along the horizontal facing; bins at 1, 2 and 4 blocks. Only on the scene's ground level, and dropped when the walk leaves the arena box before a hazard (outside it is real terrain, such as the water past the box edge).",
     "gold_direction": "Gold centre projected on screen, thirds of the width; not_in_view when no point of the gold's faces is on screen and in line of sight (walls and the platform occlude). Dropped when partly visible or within 0.08 of a third or the screen edge.",
     "gold_distance": "Horizontal distance from the feet to the gold's centre, bins at 1.5, 4 and 10; not_in_view as above.",

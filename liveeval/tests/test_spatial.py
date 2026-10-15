@@ -78,6 +78,17 @@ class Camera(unittest.TestCase):
             fx, fz = L.ahead_of(yaw)
             self.assertAlmostEqual(L.yaw_toward((1, 2), (1 + fx, 2 + fz)), yaw)
 
+    def test_the_view_half_angles_reach_the_screen_edges(self):
+        for yaw in (0, 37, 90, 200):
+            view = L.View(0, 0, 0, yaw, 0)
+            for side in (-1, 1):
+                bearing = yaw + side * S.VIEW_HALF_ANGLE
+                fx, fz = L.ahead_of(bearing)
+                self.assertAlmostEqual(projected(view, (5 * fx, L.EYE_HEIGHT, 5 * fz))[0], side, places=9)
+            fx, fz = L.ahead_of(yaw)
+            top = math.tan(math.radians(S.VERTICAL_FOV / 2)) * 5
+            self.assertAlmostEqual(projected(view, (5 * fx, L.EYE_HEIGHT + top, 5 * fz))[1], 1, places=9)
+
 
 class KnownLayouts(unittest.TestCase):
     """Seed 0 of lava: start 900.5, 101.5 facing +z, lava from z 103, gold centred on 906, 110 (to the left, +x)."""
@@ -92,15 +103,15 @@ class KnownLayouts(unittest.TestCase):
         self.assertEqual(L.hazard_ahead(self.lava, replace(view, yaw=180)), "none")
 
     def test_the_gold_is_left_and_too_close_to_ten_blocks_to_call_far(self):
-        view = start_view(self.lava)
+        view = replace(start_view(self.lava), yaw=15)  # from the start yaw the gold sits on the left third's edge
         self.assertEqual(L.gold_direction(self.lava, view), "left")
         self.assertIsNone(L.gold_distance(self.lava, view))  # 10.1 blocks
         self.assertEqual(L.gold_distance(self.lava, replace(view, z=view.z - 2)), "far")
         self.assertEqual(L.gold_direction(self.lava, replace(view, yaw=180)), "not_in_view")
 
     def test_lava_blocks_the_straight_walk_and_an_empty_floor_does_not(self):
-        self.assertEqual(L.straight_walk(self.lava, start_view(self.lava)), "no")
-        self.assertEqual(L.straight_walk(self.gold, start_view(self.gold)), "yes")
+        self.assertEqual(L.straight_walk(self.lava, replace(start_view(self.lava), yaw=15)), "no")
+        self.assertEqual(L.straight_walk(self.gold, replace(start_view(self.gold), yaw=15)), "yes")
 
     def test_close_to_the_gold_it_is_touching(self):
         tx, tz = self.gold.target

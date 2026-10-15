@@ -10,7 +10,7 @@ class SearchScenario(unittest.TestCase):
         fx, fz = facing(scene.start.yaw)
         gx, gz = scene.target[0] - scene.start.x, scene.target[1] - scene.start.z
         angle = math.degrees(math.acos((fx * gx + fz * gz) / math.hypot(gx, gz)))
-        self.assertGreater(angle, 110)  # a 16:9 view at the default FOV spans about 50 degrees to each side
+        self.assertGreater(angle, 110)
 
     def test_search_is_the_gold_scene_without_lava(self):
         self.assertEqual(Scene.from_seed("search", 0).commands(), Scene.from_seed("gold", 0).commands())
