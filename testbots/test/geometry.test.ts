@@ -3,6 +3,7 @@ import fc from "fast-check";
 import { between, horizontalDistance } from "../src/geometry.ts";
 
 const coordinate = fc.double({ min: -1000, max: 1000, noNaN: true });
+
 const point = fc.record({ x: coordinate, y: coordinate, z: coordinate });
 
 describe("between", () => {
@@ -10,6 +11,7 @@ describe("between", () => {
 		fc.assert(
 			fc.property(point, point, (from, to) => {
 				const middle = between(from, to);
+
 				return Math.abs(horizontalDistance(from, middle) - horizontalDistance(middle, to)) < 1e-6;
 			}),
 		);

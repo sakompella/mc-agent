@@ -6,6 +6,7 @@ import { FLOOR_TOP_Y, SPAWN, startLocalServer, type LocalServer } from "./local-
 import { joinAs, until } from "./support.ts";
 
 let server: LocalServer;
+
 let alpha: TestBot;
 
 beforeEach(async () => {
@@ -20,7 +21,7 @@ afterEach(async () => {
 describe("join", () => {
 	test("a bot reaches spawn on the floor and the server sees it", async () => {
 		alpha = await joinAs(server, "tb_alpha");
-		await server.waitFor(() => server.player("tb_alpha") !== undefined);
+		expect(() => server.player("tb_alpha")).not.toThrow();
 		expect(alpha.bot.entity.position.y).toBeCloseTo(FLOOR_TOP_Y, 1);
 		expect(alpha.bot.version).toBe("1.21.11");
 	});

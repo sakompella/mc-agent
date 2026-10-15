@@ -12,6 +12,7 @@ export function parseBotName(raw: string): Result<BotName, InvalidBotName> {
 	if (!BOT_NAME.test(raw)) {
 		return Result.err(new InvalidBotName({ name: raw, message: `"${raw}" is not a bot name: use tb_ and up to 13 letters, digits or underscores` }));
 	}
+
 	// SAFETY: the pattern accepted the text, so it is a well-formed bot name.
 	return Result.ok(raw as BotName);
 }

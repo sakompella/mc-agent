@@ -22,6 +22,7 @@ describe("bot names", () => {
 		fc.assert(
 			fc.property(fc.string(), (name) => {
 				const parsed = parseBotName(name);
+
 				return parsed.isErr() || (parsed.value.startsWith("tb_") && parsed.value.length <= 16);
 			}),
 		);

@@ -23,7 +23,9 @@ export class TimedOut extends TaggedError("TimedOut")<{ message: string }> {}
 export type WalkOptions = { readonly within?: number; readonly timeoutMs?: number };
 
 const DEFAULT_JOIN_TIMEOUT_MS = 30_000;
+
 const DEFAULT_WALK_TIMEOUT_MS = 20_000;
+
 const DEFAULT_ARRIVE_WITHIN = 0.3;
 
 /** A scripted player. `walkTo` stands still on arrival. `blockPath` walks to the point between two others and stays there. `bot` is the raw mineflayer bot: tests may read any game state through it (ADR-0026). */
@@ -57,12 +59,17 @@ export function joinServer(server: Server, name: BotName, timeoutMs = DEFAULT_JO
 			bot.end();
 			resolve(Result.err(new JoinFailed({ message: `${name}: ${message}` })));
 		};
+
 		const timer = setTimeout(() => fail(`did not spawn within ${timeoutMs} ms`), timeoutMs);
+
 		const failOnEvent = (event: BotEvent) => {
 			if (event.kind === "kicked") fail(`kicked: ${event.reason}`);
+
 			if (event.kind === "error") fail(event.message);
+
 			if (event.kind === "ended") fail(`connection ended: ${event.reason}`);
 		};
+
 		listeners.add(failOnEvent);
 		bot.once("spawn", () => {
 			clearTimeout(timer);
@@ -75,6 +82,7 @@ export function joinServer(server: Server, name: BotName, timeoutMs = DEFAULT_JO
 function scripted(bot: Bot, name: BotName, listeners: Set<(event: BotEvent) => void>, ended: Promise<void>): TestBot {
 	const onEvent = (listener: (event: BotEvent) => void) => {
 		listeners.add(listener);
+
 		return () => void listeners.delete(listener);
 	};
 
@@ -86,6 +94,7 @@ function scripted(bot: Bot, name: BotName, listeners: Set<(event: BotEvent) => v
 				stop();
 				resolve(Result.ok(event.line));
 			});
+
 			const timer = setTimeout(() => {
 				stop();
 				resolve(Result.err(new TimedOut({ message: `${name}: no matching chat within ${timeoutMs} ms` })));
@@ -102,11 +111,13 @@ function scripted(bot: Bot, name: BotName, listeners: Set<(event: BotEvent) => v
 				standStill();
 				resolve(result);
 			};
+
 			const step = () => {
 				if (horizontalDistance(bot.entity.position, target) <= within) return finish(Result.ok(undefined));
 				void bot.lookAt(new Vec3(target.x, bot.entity.position.y, target.z), true);
 				bot.setControlState("forward", true);
 			};
+
 			const timer = setTimeout(() => finish(Result.err(new TimedOut({ message: `${name}: did not reach ${target.x}, ${target.z} within ${timeoutMs} ms` }))), timeoutMs);
 			bot.on("physicsTick", step);
 		});
