@@ -5,7 +5,7 @@
     python -m liveeval compare|report|sheet|spatial ...   (see compare.py, report.py, sheet.py and spatial.py)
 
 A scene is `liveeval.scene.Scene`. `gold`, `lava` and `search` are seed 0 of those families. The agent is any command that
-takes "<objective> --seconds N --log FILE", writes one JSON line per decision outcome to the log, applied or refused (the keys `log_stats` reads)
+takes "<objective> --seconds N --log FILE", writes one JSON line per input applied or refused to the log (the keys `log_stats` reads)
 and prints "outcome: ..." last. The default is the async agent in agent-ts/. Each run gets a directory,
 logs/runs/<run-id>/, which the agent also fills (see `run_dir_env`).
 """
