@@ -26,7 +26,7 @@ import { bootId, messageId, observationId, sessionId, text } from "./ids.ts";
 
 /**
  * One real call per service, to prove the wire formats, recorded in a run directory. Nothing more: the Decider costs
- * under $0.001, Sonnet is a few calls. The frame is a saved screenshot. No game runs. Usage: `bun run src/smoke.ts [haiku|decider|gui|main|all]`.
+ * under $0.001, Sonnet is a few calls. The frame is a saved screenshot. No game runs. Usage: `bun run smoke [haiku|decider|gui|main|all]`.
  */
 const FRAME = new Uint8Array(readFileSync(join(import.meta.dir, "..", "test", "fixtures", "frame.png")));
 

@@ -6,9 +6,9 @@ import { REPO_ROOT } from "./paths.ts";
 import { MOVEMENT_BACKENDS, type MovementBackend, objectiveOpening, runEpisode } from "./live/episode.ts";
 import { Harness } from "./sim/harness.ts";
 
-const USAGE = `usage: bun run src/main.ts "<objective>" [--seconds N] [--log FILE] [--inbox FILE] [--movement decider|haiku] [--height-grid] [--crosshair] [--entities] [--bridge-url URL] [--bridge-token-file FILE]
-       bun run src/main.ts --session [--init FILE] [--seconds N] [--inbox FILE] [--movement decider|haiku] [--height-grid] [--crosshair] [--entities]
-       bun run src/main.ts --sim [--minutes N] [--store FILE]
+const USAGE = `usage: bun run start "<objective>" [--seconds N] [--log FILE] [--inbox FILE] [--movement decider|haiku] [--height-grid] [--crosshair] [--entities] [--bridge-url URL] [--bridge-token-file FILE]
+       bun run start --session [--init FILE] [--seconds N] [--inbox FILE] [--movement decider|haiku] [--height-grid] [--crosshair] [--entities]
+       bun run start --sim [--minutes N] [--store FILE]
 Live: the agent plays the real game through the lamo bridge. The objective, with a request to say when it is done, is the opening message. The episode ends after
 --seconds (default 60), when the agent claims it is done, or on SIGINT or SIGTERM. The last stdout line is "outcome: reached|time|stopped".
 --session: an open session with no objective. A claim does not end it; only --seconds or a signal does.
