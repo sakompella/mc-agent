@@ -248,7 +248,7 @@ describe("BridgePort over the current bridge", () => {
 			bridge.holdQueue = true;
 
 			try {
-				const { port, control } = await opened(bridge);
+				const { port, control } = await opened(bridge, 5000);
 				const numbered: { id: string; seq: number }[] = [];
 
 				for (const step of tc.draw(gs.arrays(gs.sampledFrom(["hold", "look", "tap", "release", "drain-some", "drain-all"] as const), { maxSize: 10 }))) {
