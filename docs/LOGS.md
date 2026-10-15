@@ -11,7 +11,7 @@ The owner keeps every log, so any decision can be replayed, studied, used to imp
 | `manifest.json` | agent | `status` (`running` while the agent lives, `finished` at the end, nothing else), start and end, outcome, steps, argv, limits, model and request fields, controllers, objective, label, and `context` (scene family, seed and digest from `liveeval`). Once the session is exported it also has `session_export` (below). |
 | `steps.jsonl` | agent | One line per controller step (`liveeval` reads it): the step, path, control and amount, reason, action and decision ids, the frame's age, latency, usage, timeout, `dropped_stale` and error. |
 | `calls.jsonl` | agent | One line per model call, the main model's and the movement and GUI controllers': service, model, latency, stop reason, usage, tool calls, text and thinking summary, and the error. |
-| `events.jsonl` | agent | Every session event: boot, operator messages, turns, decisions, actions, `say` and `claim`, timers. |
+| `events.jsonl` | agent | Every session event: boot, operator messages, turns, decisions, actions, `say` and `claim`, timers. Plus one `refused` line (`path`, `intent`, `reason`) for each reply or direct action the session did not admit, and an `error` line for each agent error. A refusal later, by the input controller or the bridge, is the action's `rejected` outcome on its `action` line. |
 | `frames/` | agent | The frames the controllers saw, named `<sha256[:16]>.png`, once per content. |
 | `session.sqlite` | agent | The agent's pi-durable store, with the whole conversation. Working state while the run lives. Becomes `session.jsonl` (below). |
 | `session.jsonl` | `tools/logs_archive.py` | The store as text, one line per row. |
@@ -37,6 +37,17 @@ For each finished run with a `session.sqlite` that nothing has written to for 10
 3. Only if all match, it writes `session_export` into `manifest.json` (file, rows per table, sha256 of the text) and deletes `session.sqlite`, `-wal` and `-shm`. If the check fails, the text is removed and the store stays.
 
 This runs as soon as a run is old enough to be quiet, not after `--days`. A crash between the steps is safe: the next pass redoes the export. The async agent has no command that resumes a finished run from its store, and the text holds every row.
+
+## Guard log
+
+`tools/guard/guard` writes `logs/hidden-client/guard-<stage>-<stamp>.jsonl`, one JSON object per line with `event` and `t_ms` (ms since the guard started). Past 20 MB only the critical events (`breach`, `summary`, `child_exited`, `window_list_failed`, `power_off`, `session_resigned`, `session_active`) are still written. The events that matter for a breach or a failure:
+
+| Event | Meaning |
+|---|---|
+| `window_list_failed` | The macOS window list failed. Logged for the first failure of a run of consecutive failed ticks, with `session_on_console` (null when macOS gives no session) and `power_off_seen`. It is an error, not a breach: the guard keeps sampling. |
+| `breach` | The game was frontmost, showed a window, the process list failed, the handshake was missing, or the guard was interrupted. `reason` and `detail` say which, and the guard exits 30 to 34. |
+| `power_off`, `session_resigned`, `session_active` | macOS posted the NSWorkspace notice (restart, shutdown, logout, fast user switch). |
+| `summary` | The last line, also printed on stdout. Besides the result and exit code it has `samples`, `window_list_failures` (ticks whose window list failed) and `window_list_failure_streaks` (runs of such ticks). |
 
 ## Retention
 

@@ -45,15 +45,15 @@ Our evidence carries one warning. The old async version made Sonnet think 3-5 ti
 ### How a move happens
 
 1. The movement controller (in the world) or the GUI controller (in a menu) proposes one bounded input. Sonnet's own proposals go through `act`, which replies "running" at once, so it can keep thinking or answer events.
-2. The reply is checked before it can act. Is it still relevant? Did anything unsafe happen since its frame? Is the frame too old? Do the pixel checks still agree? A stale reply is rejected, not followed.
-3. The input controller sends the move as 250 ms leases, renewed until the move's own deadline. A pixel check can end it early.
+2. The reply is checked before it can act. Is the agent in a mode to act, and does the reply still hold the input? Did a stop, a new instruction, a death, a restart, a lost connection or picture stream, or a new screen come since its frame? Was any input applied since then, and does the screen still fit? How old the frame is does not count: a slow reply still runs the duration it chose (#20, the user's ruling, 2026-10-15). A reply that no longer fits is rejected and logged with its reason, not followed.
+3. The input controller sends the move as 250 ms leases, renewed until the move's own deadline. A new screen, a death, a stop condition the reply asked for, or a stall in the pictures ends it early.
 4. The bridge reports when the input was applied, not only accepted. That report, the outcome and the newest frame return to the conversation as an event.
 
 A newer move, from either source, replaces the running one. Only one move is ever in force.
 
 ### What wakes Sonnet
 
-Your messages, possible damage on the HUD, a death, menu or disconnect screen, a lost target, a move finishing, and no visible progress for a set time. Frames on their own don't, so a thousand new frames never become a thousand calls.
+A message from a player, possible damage on the HUD, a death, menu or disconnect screen, a lost target, a move finishing, and no visible progress for a set time. Frames on their own don't, so a thousand new frames never become a thousand calls.
 
 ### The movement controller
 
@@ -71,7 +71,7 @@ Memory has three layers, all owned by the agent.
 - **Notes.** One scratchpad the agent writes itself with a `notes` tool, replacing the whole text each time. It holds what the agent is doing and why, what to come back to, what failed and where it left things. The harness keeps a copy but never edits it. Every version goes into the journal.
 - **The journal.** Everything the agent saw and did: its frames, replies, notes and events. It counts as memory because the agent can read it. A `recall` tool searches it and returns the matching text, with a frame where useful. Evaluator data (telemetry, RCON, scene setup) is stored apart and never searchable.
 
-Notes and your messages need to stay in view without being repeated every turn. They appear when they change, after every compaction (word for word, at the head of the new conversation), and as a reminder event every N agent turns. N defaults to 20 and is configurable; 0 turns reminders off. A message from you that hasn't clearly been handled gets the same reminders and is quoted word for word in every compaction summary.
+The notes need to stay in view without being repeated every turn. They appear when they change, after every compaction (in full and word for word, at the head of the new conversation), and as a reminder event every N agent turns. N defaults to 20 and is configurable; 0 turns reminders off. A message from a player reaches the agent once, as its own event. It isn't tracked, reminded or quoted in summaries; the agent may ignore it, and `recall` finds it later (ADR-0023).
 
 Earlier drafts had activity records, goal trees and a separate store of commitments. They're gone. They came from the rebuilt-request design, where the harness had to hold "what I'm doing" in structured form. In one long conversation, the conversation and the notes carry it.
 
@@ -86,7 +86,7 @@ The game decides the timing.
 - **When the agent isn't busy** (between things, after respawning, waiting, after a conversation with you), compact early, at a soft threshold around half the window, so new work starts fresh.
 - **When it's busy** (a hazard in view, a move running, a menu open, a fight), prepare the summary in the background and place it at the next turn boundary. Only the hard limit makes a request wait, and the running lease still expires on its own meanwhile.
 
-Every summary keeps the notes and your unhandled messages verbatim, plus any running move and its id, recent failures and the last frames. Old images go before any text.
+Every summary starts with the notes, in full and verbatim, then keeps any running move and its id, recent failures and the last frames. Old images go before any text.
 
 Anthropic's compaction on demand (beta `compact-2026-09-04`) would compact on the server; it is not used. The summary is therefore an ordinary Claude call.
 

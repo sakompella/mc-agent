@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { VirtualClock } from "../src/clock.ts";
-import type { AcceptedAction, ActionProposal, EventBody, Observation } from "../src/domain.ts";
+import { MANDATORY_STOPS } from "../src/admit.ts";
+import type { AcceptedAction, ActionProposal, EventBody, Observation, VisualSignal } from "../src/domain.ts";
 import { bootId, bridgeInstant, commandId, controlSessionId, fence as fenceOf, instant, mintId, observationId, sessionId, text } from "../src/ids.ts";
 import { InputController } from "../src/input-controller.ts";
 import { initialScreen } from "../src/screen.ts";
@@ -53,7 +54,7 @@ class Bench {
 	}
 }
 
-const hold = (direction: "forward" | "back" = "forward", duration: 250 | 500 | 1000 = 1000): ActionProposal => ({ intent: { kind: "move", direction, gait: "walk", jump: false, duration }, stopWhen: [{ kind: "hud-alert" }], reason: text("go", 20) });
+const hold = (direction: "forward" | "back" = "forward", duration: 250 | 500 | 1000 = 1000): ActionProposal => ({ intent: { kind: "move", direction, gait: "walk", jump: false, duration }, stopWhen: [{ kind: "death" }], reason: text("go", 20) });
 
 const forwardKeys = (b: Bench) => b.sim.heldKeys;
 
@@ -165,21 +166,38 @@ describe("the input controller", () => {
 		expect(checkBridgeLog(b.sim, 120)).toEqual([]);
 	});
 
+	/** Hands the input controller a frame that carries `signal`, one tick after the move began. */
+	const frameWith = async (b: Bench, signal: VisualSignal): Promise<void> => {
+		const frame = (await b.clock.until(b.sim.newestFrame())).unwrap("f")!;
+		const observation: Observation = { id: observationId("o9"), signals: [signal], screen: initialScreen(), bridgeBoot: frame.ref.boot, frameSeq: frame.ref.seq, capturedAtUtc: frame.capturedAtUtc, receivedAt: instant(b.clock.now()), captureAgeUpperMs: 10, image: { sha256: "x", bytes: 1 } };
+		b.input.onHub({ kind: "frame", frame: { observation, features: { scene: 1, signature: 1, tracking: false }, heightGrid: null, crosshair: null, entities: null } });
+	};
+
 	test("a stop condition that fires releases the keys within a lease and says why", async () => {
 		const b = new Bench();
 		await b.boot();
 		const action = b.action(hold("forward", 1000), 1000);
 		await b.clock.until(b.input.replace(action));
 		await b.clock.advance(300);
-		const frame = (await b.clock.until(b.sim.newestFrame())).unwrap("f")!;
-		const observation: Observation = { id: observationId("o9"), signals: [{ kind: "damage", from: 20, to: 12 }], screen: initialScreen(), bridgeBoot: frame.ref.boot, frameSeq: frame.ref.seq, capturedAtUtc: frame.capturedAtUtc, receivedAt: instant(b.clock.now()), captureAgeUpperMs: 10, image: { sha256: "x", bytes: 1 } };
-		b.input.onHub({ kind: "frame", frame: { observation, features: { scene: 1, signature: 1, tracking: false }, heightGrid: null, crosshair: null, entities: null } });
+		await frameWith(b, { kind: "death", seen: text("the death screen", 40) });
 		const stoppedAt = b.clock.now();
 		await b.clock.advance(400);
-		expect(b.terminal(action.id)[0]).toMatchObject({ kind: "condition-met", condition: { kind: "hud-alert" } });
+		expect(b.terminal(action.id)[0]).toMatchObject({ kind: "condition-met", condition: { kind: "death" } });
 		expect(forwardKeys(b)).toEqual([]);
 		const hold0 = b.sim.holds.at(-1)!;
 		expect(hold0.toClock! - stoppedAt).toBeLessThanOrEqual(300);
+	});
+
+	test("damage does not stop a move even when the move lists every stop the harness adds", async () => {
+		const b = new Bench();
+		await b.boot();
+		const action = b.action({ ...hold("forward", 1000), stopWhen: MANDATORY_STOPS }, 1000);
+		await b.clock.until(b.input.replace(action));
+		await b.clock.advance(300);
+		await frameWith(b, { kind: "damage", from: 20, to: 12 });
+		await b.clock.advance(200);
+		expect(b.terminal(action.id)).toEqual([]);
+		expect(forwardKeys(b)).toEqual(["forward"]);
 	});
 
 	test("a lost answer is retried under the same command id and applied once", async () => {

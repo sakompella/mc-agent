@@ -4,7 +4,7 @@ import { describeIntent } from "./describe.ts";
 import type { AgentSession } from "./domain.ts";
 import type { Instant } from "./ids.ts";
 import { isGameScreen, renderScreenState } from "./screen.ts";
-import { reminderText } from "./reduce.ts";
+import { notesPage } from "./reduce.ts";
 
 /** How the agent's conversation is compacted. Every number can be changed; the defaults assume a 1M window and a soft line near 55%. */
 export type CompactionConfig = {
@@ -110,12 +110,12 @@ function digest(messages: readonly Message[]): string {
 
 /**
  * The summary that replaces the old part of the conversation. It heads the new conversation, so everything the agent must not lose is
- * here and copied, not rewritten: the notes and the owner messages it has not handled, word for word, then any action in flight, the latest
- * failures and the screen. The earlier narration follows, shortened. The old pictures are gone: they are dropped before any text.
+ * here and copied, not rewritten: the notes in full, word for word, then any action in flight, the latest failures and the screen. The
+ * earlier narration follows, shortened. The old pictures are gone: they are dropped before any text.
  */
 export function buildSummary(state: AgentSession, messages: readonly Message[], now: Instant): string {
 	const { control } = state;
-	const lines = [SUMMARY_MARK, reminderText(state)];
+	const lines = [SUMMARY_MARK, notesPage(state)];
 	const running = control.action !== null && control.action.kind !== "terminal" ? control.action.action : null;
 
 	if (running !== null) {

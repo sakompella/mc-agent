@@ -39,6 +39,8 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **movement controller**: the model under Sonnet that turns a short visual instruction into one bounded move about twice a second. Always present in the agent design; its backend is swappable (Perplexity Decider, or an ordinary model such as Haiku as the non-Jev fallback).
 - **GUI controller**: Sonnet 5.5 at low effort, which takes over input whenever the screen isn't the game world (inventory, containers, crafting, chat, menus) and hands back afterwards.
 - **input controller**: the code that sends input to the bridge as short leases and stops it on pixel checks.
+- **standing file**: `agent-ts/prompts/agent.md`, the few plain lines every context window of the main model starts with: its system prompt, so it also heads the first request after a compaction (ADR-0023). It names no scene, block or person.
+- **opening message**: the optional first words of a run, the start of the first user message, sent once, before the game-started text, the screen text and the first picture. It may be empty. A live check's opening message is its **objective** and a request to say when it is done; `--session --init FILE` reads one from a file.
 - **chat event**: one chat message, from any sender, delivered to the agent once when it arrives. The agent may answer or ignore it. _Avoid_: steering (the old inbox-file messages).
 - **mind**: the slow layer (Opus 5.5) that holds purpose, goals and plans, and handles chat (ADR-0021). _Avoid_: planner, for this layer.
 - **movement**: the layer that chooses each action in careful mode (Sonnet 5.5 for now).
@@ -56,7 +58,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 ## Testing
 
 - **run**: from the agent's start until its memory is cleared. Killing and restarting the program doesn't end a run. In live eval, each attempt at a layout clears memory first, so each attempt is one run.
-- **objective**: the task given to the agent, such as "walk to the gold block".
+- **objective**: the task given to the agent, such as "walk to the gold block". It reaches the agent as the **opening message**.
 - **scene**: the blocks, start pose and objective of one live eval attempt, as data (`liveeval/scene.py`). `Scene.from_seed(family, seed)` is deterministic.
 - **family**: a kind of scene: `gold`, `lava`, `lava_side`, `two_pools`, `cliff`, `search`, `wall`.
 - **scenario**: the old name for a fixed scene: `gold`, `lava` and `search` are seed 0 of those families.

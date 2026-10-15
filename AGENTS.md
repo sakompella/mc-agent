@@ -5,7 +5,7 @@
 Start with:
 
 - `CONTEXT.md` for the vocabulary.
-- `docs/OWNER_RULES.md` for the owner's standing rules. The binding decisions are in `docs/adr/human-approved/`.
+- `docs/adr/README.md` for the decisions. Those in `docs/adr/human-approved/` win over `ai-approved/`. Read ADR-0031 before starting workers or committing.
 - `docs/README.md` for the docs index, `agent-ts/README.md` for the agent, `docs/V0_1.md` for the v0.1 baseline, `RUNBOOK.md` for commands.
 
 Layout in one line each:

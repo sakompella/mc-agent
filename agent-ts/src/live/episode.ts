@@ -17,6 +17,7 @@ import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
 import type { CallUsage, ControlPolicy, GuiPolicy } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
 import { AgentRuntime } from "../runtime.ts";
+import { readStanding } from "../standing.ts";
 import { BridgePort } from "./bridge-port.ts";
 import { OwnerInbox } from "./inbox.ts";
 import { pixelAnalyzer } from "./pixels.ts";
@@ -29,11 +30,16 @@ export type MovementBackend = (typeof MOVEMENT_BACKENDS)[number];
 /** How an episode ended, as the last stdout line says it: the agent claimed it was done, the time ran out, or someone stopped it. */
 export type EpisodeOutcome = "reached" | "time" | "stopped";
 
+/** The opening message for a liveeval episode: the objective, and how to say it is done. */
+export const objectiveOpening = (objective: string): string => `${objective}. When you have done it, say so with say and set claim.`;
+
 export type EpisodeOptions = {
-	/** The owner's first message, for a liveeval episode, which ends when the agent claims it is done. Null for an open session, which a claim does not end. */
+	/** The task of a liveeval episode, which ends when the agent claims it is done. Null for an open session, which a claim does not end. */
 	objective: string | null;
+	/** The opening message, or "" for none. A liveeval episode's is `objectiveOpening(objective)`. */
+	opening: string;
 	seconds: number;
-	/** The file the owner appends messages to, one per line. Default: `inbox.txt` in the run directory. */
+	/** The file messages are appended to, one per line. Default: `inbox.txt` in the run directory. */
 	inbox: string | null;
 	/** The step log liveeval reads. Default: `steps.jsonl` in the run directory. */
 	log: string | null;
@@ -49,7 +55,7 @@ export type EpisodeOptions = {
 	argv: readonly string[];
 };
 
-const PROFILE = { name: text("lamo", 60), about: text("A curious character who likes exploring, building and helping the owner.", 120) };
+const PROFILE = { name: text("lamo", 60), about: text("A curious character who likes exploring and building.", 120) };
 
 const stepUsage = (usage: CallUsage | null): StepUsage | null => (usage === null ? null : { input_tokens: usage.inputTokens, output_tokens: usage.outputTokens, cache_read_input_tokens: 0 });
 
@@ -85,9 +91,9 @@ class CallCosts {
 }
 
 /**
- * One live run. A liveeval episode has an objective, the owner's first message, and ends at the time limit, when the agent claims it is
+ * One live run. A liveeval episode has an objective, sent as the opening message, and ends at the time limit, when the agent claims it is
  * done, or on SIGINT or SIGTERM. An open session has no objective and ends only at the time limit or on a signal. In both, every line
- * appended to the inbox file is an owner message. Every key is released at the end. The run directory gets the manifest, every model
+ * appended to the inbox file is a message from a player. Every key is released at the end. The run directory gets the manifest, every model
  * call, the session events, the frames the decisions used and the agent's own sqlite store.
  */
 export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcome> {
@@ -103,6 +109,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		harness: "agent-ts-async",
 		label,
 		objective: options.objective,
+		opening: options.opening,
 		outcome: null,
 		steps: null,
 		argv: [...options.argv],
@@ -200,10 +207,12 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		store,
 		session: sessionId("live"),
 		profile: PROFILE,
+		standing: readStanding(),
+		opening: options.opening,
 		processBoot: bootId(`live-${Date.now().toString(36)}`),
-		onSay: (reply) => {
-			recorder.event("say", { reply_to: reply.replyTo, text: reply.text });
-			console.error(`lamo says: ${reply.text}`);
+		onSay: (said) => {
+			recorder.event("say", { text: said });
+			console.error(`lamo says: ${said}`);
 		},
 		onClaim: (claim) => {
 			recorder.event("claim", { text: claim });
@@ -212,6 +221,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 			claimed = true;
 			wake();
 		},
+		onRefusal: ({ path, intent, reason }) => recorder.event("refused", { path, intent, reason }),
 		onError: (error) => {
 			recorder.event("error", { error });
 			console.error(`error: ${error}`);
@@ -236,7 +246,6 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	process.on("SIGINT", stop("SIGINT"));
 	process.on("SIGTERM", stop("SIGTERM"));
 
-	if (options.objective !== null) await runtime.send({ kind: "message", id: messageId("objective"), text: text(`${options.objective}. When you have done it, tell me with say and set claim.`, 500) });
 	const inbox = new OwnerInbox(options.inbox ?? join(dir, "inbox.txt"));
 	const started = await runtime.start();
 
@@ -246,15 +255,15 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		throw new Error(`the bridge did not start: ${started.error.message}`);
 	}
 
-	console.error(`run: ${dir}\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\nowner inbox: ${inbox.file} (append one line per message)`);
+	console.error(`run: ${dir}\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\ninbox: ${inbox.file} (append one line per message)`);
 	let messages = 0;
 
 	const readInbox = setInterval(() => {
 		for (const line of inbox.poll()) {
 			messages += 1;
-			const id = messageId(`owner-${messages}`);
-			recorder.event("owner", { id, text: line });
-			runtime.send({ kind: "message", id, text: text(line, 500) }).catch((error) => recorder.event("error", { error: String(error) }));
+			const id = messageId(`chat-${messages}`);
+			recorder.event("chat", { id, text: line });
+			runtime.dispatch({ kind: "message", message: { id, text: text(line, 500) } }).catch((error) => recorder.event("error", { error: String(error) }));
 		}
 	}, 500);
 

@@ -21,6 +21,8 @@ export type ControlPacket = {
 	outcomes: readonly string[];
 	/** The screen kind the mod reports, so the controller can tell when it is not the game world. */
 	screen: string;
+	/** Health as the HUD showed it before and after a drop since the last request, or null. Sent once. */
+	damage: { from: number; to: number } | null;
 	/** The frame's height grid as text, on runs that switch it on; null otherwise or when the mod had none. */
 	heightGrid: string | null;
 	/** The frame's crosshair target as text, on runs that switch it on; null otherwise or when the mod had none. */

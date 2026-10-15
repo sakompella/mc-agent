@@ -125,14 +125,20 @@ def failure_of(error: Exception) -> dict:
     return {"kind": kind, "message": f"{type(error).__name__}: {error}"[:500]}
 
 
+def players_online(list_reply: str) -> set[str]:
+    """The names in a `list` reply, e.g. "There are 2 of a max of 20 players online: lamo, tb_alpha"."""
+    _, _, names = list_reply.partition(":")
+    return {name.strip() for name in names.split(",") if name.strip()}
+
+
 def probe_server() -> str | None:
-    """None when RCON answers and `lamo` is on, else why not."""
+    """None when RCON answers and `lamo` is on, else why not. The name must match exactly: `tb_lamo` is a test bot."""
     try:
         with Rcon(timeout=10) as rcon:
             online = rcon.command("list")
     except (OSError, EOFError) as error:
         return f"rcon: {error}"
-    return None if run.PLAYER in online else f"{run.PLAYER} is not on the server"
+    return None if run.PLAYER in players_online(online) else f"{run.PLAYER} is not on the server"
 
 
 def rejoin_client() -> None:

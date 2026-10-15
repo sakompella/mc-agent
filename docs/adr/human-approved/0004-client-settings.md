@@ -18,4 +18,4 @@ Frames can be up to about 33 ms older than at 120 FPS; that is small next to mod
 
 ## Evidence
 
-client/sodium-min/options.txt, client/make_launch_cmd.py
+client/options.template.txt, client/make_launch_cmd.py

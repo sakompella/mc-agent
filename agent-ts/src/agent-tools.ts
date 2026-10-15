@@ -12,7 +12,7 @@ export interface ToolHost {
 	handOffToGui(instruction: string | null): Promise<Result<string, ToolRefusal>>;
 	notes(text: string | null): Promise<Result<string, ToolRefusal>>;
 	recall(query: string, limit: number): Promise<Result<string, ToolRefusal>>;
-	say(text: string, replyTo: string | null, claim: boolean): Promise<Result<string, ToolRefusal>>;
+	say(text: string, claim: boolean): Promise<Result<string, ToolRefusal>>;
 }
 
 const Region = Type.Optional(Type.Object({ x: Type.Number({ minimum: 0, maximum: 1 }), y: Type.Number({ minimum: 0, maximum: 1 }), w: Type.Number({ minimum: 0, maximum: 1 }), h: Type.Number({ minimum: 0, maximum: 1 }) }, { description: "A part of the picture to keep in view, in 0 to 1 of its width and height." }));
@@ -109,20 +109,20 @@ const recall: (host: ToolHost) => BlockingTool<ReturnType<typeof recallSchema>> 
 	kind: "blocking",
 	replay: "safe",
 	name: "recall",
-	description: "Search your own journal: what you saw and did, your notes, events and owner messages, including the parts that were compacted out of this conversation. Returns the matching lines.",
+	description: "Search your own journal: what you saw and did, your notes, events and what players wrote, including the parts that were compacted out of this conversation. Returns the matching lines.",
 	parameters: recallSchema(),
 	run: (args) => host.recall(args.query, args.limit ?? 12),
 });
 
-const saySchema = () => Type.Object({ text: Type.String({ minLength: 1, maxLength: 500 }), reply_to: Type.Optional(Type.String({ description: "The id of the owner message this answers. It then counts as handled." })), claim: Type.Optional(Type.Boolean({ description: "True when you are claiming you finished something. Evaluators check such claims." })) });
+const saySchema = () => Type.Object({ text: Type.String({ minLength: 1, maxLength: 500 }), claim: Type.Optional(Type.Boolean({ description: "True when you are claiming you finished something. Evaluators check such claims." })) });
 
 const say: (host: ToolHost) => BlockingTool<ReturnType<typeof saySchema>> = (host) => ({
 	kind: "blocking",
 	replay: "unsafe",
 	name: "say",
-	description: "Talk to the owner. Give reply_to when it answers one of their messages, so it stops being reminded as unhandled. Set claim when you say you are done with something.",
+	description: "Say something. Set claim when you say you are done with something; evaluators check claims.",
 	parameters: saySchema(),
-	run: (args) => host.say(args.text, args.reply_to ?? null, args.claim === true),
+	run: (args) => host.say(args.text, args.claim === true),
 });
 
 /** Every tool, bound to a host. */

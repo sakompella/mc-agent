@@ -1,4 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
+import { SUMMARY_MARK } from "../src/compaction.ts";
 import type { AgentSession, EventBody, MotorCapability, ObservationMeta, SessionEvent, Transition, VisualSignal, Effect, ActionProposal, DecisionBasis } from "../src/domain.ts";
 import type { BoundedText, DecisionId } from "../src/ids.ts";
 import { bootId, decisionId, duration, eventId, instant, observationId, sessionId, text } from "../src/ids.ts";
@@ -39,8 +40,8 @@ export class Rig {
 		return transition;
 	}
 
-	boot(capabilities: readonly MotorCapability[] = ALL_CAPS): this {
-		this.send({ kind: "boot", boot: BOOT, capabilities, bridge: null });
+	boot(capabilities: readonly MotorCapability[] = ALL_CAPS, opening = ""): this {
+		this.send({ kind: "boot", boot: BOOT, capabilities, bridge: null, opening });
 
 		return this;
 	}
@@ -78,7 +79,7 @@ export class Rig {
 		return this.send({ kind: "decision-returned", decision: started.decision, basis: started.basis, proposal });
 	}
 
-	/** The owner sets a movement instruction, as the `move` tool does. */
+	/** The model sets a movement instruction, as the `move` tool does. */
 	instruct(instruction = "walk to the tree ahead", ttlMs = 20_000): this {
 		this.send({ kind: "instruction", instruction: { text: t(instruction), anchor: null, ttlMs: duration(ttlMs), progressWindowMs: duration(8000) }, observation: null });
 
@@ -93,6 +94,18 @@ export const move = (direction: "forward" | "back" | "left" | "right" = "forward
 });
 
 export const gameScreen = (patch: Partial<ScreenState> = {}): ScreenState => ({ ...initialScreen(), ...patch });
+
+/** The compaction summaries in these requests, each once, in the order they first appear. Each heads the request that carries it. */
+export const summariesIn = (requests: readonly (readonly Message[])[]): string[] => {
+	const heads = requests.flatMap((request) => {
+		const first = request.find((m) => m.role === "user");
+		const body = first === undefined ? "" : Array.isArray(first.content) ? first.content.map((b) => (b.type === "text" ? b.text : "")).join("\n") : first.content;
+
+		return body.includes(SUMMARY_MARK) ? [body] : [];
+	});
+
+	return [...new Set(heads)];
+};
 
 /** How many of the user messages carry a picture. */
 export const pictures = (messages: readonly Message[]): number => messages.filter((m) => m.role === "user" && Array.isArray(m.content) && m.content.some((b) => b.type === "image")).length;

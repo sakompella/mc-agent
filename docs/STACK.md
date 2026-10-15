@@ -4,7 +4,7 @@ Server, client and bridge. Commands live in `../RUNBOOK.md`.
 
 ## Where it runs
 
-The server runs in the M5's Linux VM (`mac-b-vm`). See `../RUNBOOK.md` for commands. The hidden client and the bridge run on the M4 (see [OWNER_RULES.md](OWNER_RULES.md)).
+The server runs in the M5's Linux VM (`mac-b-vm`). See `../RUNBOOK.md` for commands. The hidden client and the bridge run on the M4 (`mac-a`, 32 GB; see [ADR-0002](adr/human-approved/0002-machines.md)).
 
 ## Server
 
@@ -38,9 +38,9 @@ A hidden Fabric 1.21.11 client with Sodium, Lithium and the `lamo` mod. Files ar
 
 | Setting | Value | Source |
 | --- | --- | --- |
-| Frame cap | 30 FPS, VSync off | `client/sodium-min/options.txt` |
-| Render and simulation distance | 6 | `client/sodium-min/options.txt` |
-| Window | 854x480 | `client/sodium-min/options.txt` |
+| Frame cap | 30 FPS, VSync off | `client/options.template.txt` |
+| Render and simulation distance | 6 | `client/options.template.txt` |
+| Window | 854x480 | `client/options.template.txt` |
 | Java heap | `-Xms512M -Xmx5G` | `client/make_launch_cmd.py` |
 | Captured frames | 640x360 | `agent-ts/src/live/bridge-port.ts` |
 

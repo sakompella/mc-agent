@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { fixedRunBodies } from "./request-bodies.ts";
 
 /**
- * First written from b9a2828, before the height grid, the crosshair target and the entities in view existed, by write-request-bodies.ts.
- * Not edited by hand, and not rewritten for them: the three switches are off in this run, so none of them may change a byte. The movement
- * requests were rewritten when the hazard question was removed (ADR-0022): only that question left them, and the main model's requests are
- * still b9a2828's.
+ * First written from b9a2828, before the height grid existed, by write-request-bodies.ts. Not edited by hand. The movement requests were
+ * rewritten when the hazard question was removed (ADR-0022): only that question left them. The main model's requests were rewritten for the
+ * standing file (ticket #5): the system text, `say` and `recall`, and the first user message differ; the movement requests did not change.
+ * Not rewritten for the crosshair target or the entities in view: those switches and the height grid's are off in this run, so none may change a byte.
  */
 const BASELINE = join(import.meta.dir, "fixtures", "request-bodies.jsonl");
 

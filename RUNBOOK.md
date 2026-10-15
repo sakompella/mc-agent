@@ -24,7 +24,7 @@ tools/mc.sh sync-server  # copy server/run.sh and server/clef-mc.service to the 
 (cd mod && ./gradlew build) && python3 client/setup_instances.py && tools/mc.sh down && tools/mc.sh up
 ```
 
-`setup_instances.py` rewrites each instance's `mods/`, `config/lamo.json` and `options.txt`. If the client keeps exiting with status 1, check `run/logs/client.log`; an old `clef-bridge` jar left in `mods/` is refused on purpose.
+`setup_instances.py` rewrites each instance's `mods/`, `config/lamo.json` and `options.txt`. The template `client/options.template.txt` lists only the settings that differ from the 1.21.11 defaults; the game fills in the rest and rewrites `options.txt` with every setting, so `client/sodium-min/options.txt` is not tracked. If the client keeps exiting with status 1, check `run/logs/client.log`; an old `clef-bridge` jar left in `mods/` is refused on purpose.
 
 ## Score an agent live
 
@@ -45,6 +45,19 @@ python -m liveeval report logs/compare/v1-async+other.jsonl
 ```
 
 An arm is a JSON file with a `label` and optionally `agent_cmd` and `agent_args`. `compare` appends one row per attempt and resumes when you run the same command again, so a crash or a VM drop costs only the run in flight. It waits up to 15 minutes for RCON and for `lamo`, restarts the hidden client once if `lamo` stays off, and stops with a message if the server stays down. One pass of `v1` is 20 runs per arm at about 100 s each. How many runs a comparison needs is in `docs/LIVE_TESTS.md` ("Power note"). Run it from the M4 with the stack up; it takes the arena lock for each run.
+
+## Test bots
+
+Scripted mineflayer bots that act as other players in live tests (ADR-0026). The package is `testbots/`; its README has the script API and the knockback patch note.
+
+```sh
+(cd testbots && bun install && bun run check && bun test)    # offline: a local protocol server, no game
+python3 bench/rcon.py "whitelist add tb_alpha"               # a bot must be whitelisted; names start with tb_
+(cd testbots && bun run live-check --name tb_alpha)          # joins the real server, chats, leaves
+python3 bench/rcon.py "whitelist remove tb_alpha"            # when the test is over
+```
+
+The live check reads `MC_SERVER_HOST` and `MC_SERVER_PORT` from `run/site.env` and needs the server up (`tools/mc.sh up` starts it). It writes `logs/testbots/<UTC timestamp>-<name>/` with an events file and a summary, and exits 0 when the bot joined, chatted, heard a chat line and left. Only one live check runs at a time on the shared stack.
 
 ## Spatial probe
 
@@ -76,7 +89,7 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 | What | Where |
 | --- | --- |
 | Bridge (HTTP, token) | `0.0.0.0:8766`, e.g. `http://<m4-lan-ip>:8766` (LAN), `http://<m4-tailnet-ip>:8766` (Tailscale) |
-| Minecraft server | `<vm-tailnet-ip>:25565` (`MC_SERVER_HOST`, `MC_SERVER_PORT`). Bound to that address only, offline mode, whitelist on (`lamo`, `owner_player`). |
+| Minecraft server | `<vm-tailnet-ip>:25565` (`MC_SERVER_HOST`, `MC_SERVER_PORT`). Bound to that address only, offline mode, whitelist on (`lamo`, `owner_player`, and any `tb_` test bot added for a test). |
 | RCON | `<vm-tailnet-ip>:25575`, same bind. Password in the VM's `server.properties` and in `MC_RCON_PASSWORD` in `run/site.env`. |
 | Server files (VM) | `~/clef-server/server/` (worlds, `server.properties`, `config/`, `plugins/`, `run.sh`). Not on the `/mnt/mac-b-share` share. |
 | Server unit (VM) | `~/.config/systemd/user/clef-mc.service`, a copy of `server/clef-mc.service`. Linger is on for the VM user. |
@@ -104,7 +117,7 @@ Then give the new token to the Clef worker on the M5.
 
 ## Guard and restarts
 
-The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) and a 20 ms tick. It still kills the game at once if the game is frontmost (exit 30), shows an on-screen window (31), the sampler fails (32), or the handshake is missing (33). Guard log lines are capped at 20 MB, with a heartbeat every 5 minutes. The log also records `power_off`, `session_resigned` and `session_active` when macOS posts the matching NSWorkspace notice (restart, shutdown, logout, fast user switch). A `window_list_failed` breach carries `session_on_console` (the login session's on-console flag, null when macOS gives no session) and `power_off_seen`, so a restart or logout can be told apart from a real sampler fault.
+The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) and a 20 ms tick. It still kills the game at once if the game is frontmost (exit 30), shows an on-screen window (31), the process list fails (32), or the handshake is missing (33). Guard log lines are capped at 20 MB, with a heartbeat every 5 minutes. The log also records `power_off`, `session_resigned` and `session_active` when macOS posts the matching NSWorkspace notice (restart, shutdown, logout, fast user switch). A failed window list is not a breach: the guard logs a `window_list_failed` event for the first failure of a run of failures, with `session_on_console` (the login session's on-console flag, null when macOS gives no session) and `power_off_seen`, and keeps sampling. The details tell a restart or logout from a real sampler fault. The summary counts `window_list_failures` (ticks) and `window_list_failure_streaks` (runs). When the on-screen list fails, that tick has no on-screen check (the full scan, every 10th tick, still checks if it worked); when only the full scan fails, that tick loses its window records. Every other check still runs. `tools/guard/guard` is gitignored and nothing builds it: after any change to `tools/guard/guard.swift`, rebuild it with `swiftc -O tools/guard/guard.swift -o tools/guard/guard`.
 
 - After a guard breach (30-34): no relaunch. `run/guard-breach.json` records the code and log tail; `status` shows it. Find the cause, then `tools/mc.sh up` (it moves the record aside).
 - Other client crashes: relaunched by `tools/mc_client_loop.py`, at most 3 times, 10 s apart.

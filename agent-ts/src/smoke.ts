@@ -17,6 +17,7 @@ import { REPO_ROOT } from "./paths.ts";
 import { RunRecorder, runDirectory } from "./recorder.ts";
 import { FrameStore } from "./frames.ts";
 import { AgentRuntime } from "./runtime.ts";
+import { readStanding } from "./standing.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
 import { ScriptedGui, ScriptedMovement } from "./policy/scripted.ts";
@@ -43,7 +44,7 @@ const rows: { service: string; ok: boolean; ms: number; input: number; output: n
 
 const never = new AbortController().signal;
 
-const packet: ControlPacket = { image, ageMs: 80, instruction: "walk to the gold block ahead", input: { running: null, remainingMs: null }, outcomes: [], screen: "game", heightGrid: null, crosshair: null, entities: null };
+const packet: ControlPacket = { image, ageMs: 80, instruction: "walk to the gold block ahead", input: { running: null, remainingMs: null }, outcomes: [], screen: "game", damage: null, heightGrid: null, crosshair: null, entities: null };
 
 const LongText = Type.String({ minLength: 401 });
 
@@ -112,6 +113,8 @@ async function main(maxTurns: number): Promise<void> {
 		store,
 		session: sessionId("smoke"),
 		profile: { name: text("lamo", 60), about: text("A curious character.", 100) },
+		standing: readStanding(),
+		opening: "",
 		processBoot: bootId("smoke-1"),
 		onError: (error) => errors.push(String(error)),
 	});
@@ -121,7 +124,7 @@ async function main(maxTurns: number): Promise<void> {
 	const result = await runtime.start();
 
 	if (result.isErr()) throw new Error(result.error.message);
-	await runtime.send({ kind: "message", id: messageId("msg-1"), text: text("Hello lamo. Please look around and tell me what you see.", 200) });
+	await runtime.dispatch({ kind: "message", message: { id: messageId("msg-1"), text: text("Hello lamo. Please look around and tell me what you see.", 200) } });
 
 	while (runtime.state.turns.total < maxTurns && performance.now() - started < 90_000) await Bun.sleep(250);
 	const ms = Math.round(performance.now() - started);

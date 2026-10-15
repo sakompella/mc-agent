@@ -1,0 +1,39 @@
+{
+  "name": "mc-agent-testbots",
+  "private": true,
+  "type": "module",
+  "description": "Scripted mineflayer bots that act as other players in live tests (ADR-0026).",
+  "scripts": {
+    "check": "tsc --noEmit -p .",
+    "test": "bun test",
+    "live-check": "bun run src/live-check.ts"
+  },
+  "dependencies": {
+    "better-result": "3.0.1",
+    "minecraft-protocol": "1.68.0",
+    "mineflayer": "4.39.0",
+    "prismarine-chat": "1.13.0",
+    "vec3": "0.1.10"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.2",
+    "fast-check": "4.10.2",
+    "minecraft-data": "3.117.0",
+    "prismarine-chunk": "1.41.0",
+    "typescript": "7.0.2"
+  },
+  "overrides": {
+    "minecraft-data": "3.117.0",
+    "prismarine-registry": "1.12.0",
+    "prismarine-chunk": "1.41.0",
+    "prismarine-block": "1.23.0",
+    "prismarine-entity": "2.6.0",
+    "prismarine-physics": "1.11.1",
+    "prismarine-chat": "1.13.0",
+    "prismarine-item": "1.18.0",
+    "prismarine-windows": "2.10.0"
+  },
+  "patchedDependencies": {
+    "mineflayer@4.39.0": "patches/mineflayer@4.39.0.patch"
+  }
+}

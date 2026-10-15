@@ -45,6 +45,23 @@ class SummarizeTest(unittest.TestCase):
         result = summary(events)
         self.assertEqual((result["deaths"], result["death_causes"]), (1, ["LAVA"]))
 
+    def test_test_bots_never_count_as_lamo(self):
+        own = [tick(0), tick(1), tick(2, in_lava=True), damage(2, "LAVA", 4.0)]
+        bots = [
+            {**event, "player": name}
+            for name in ("tb_alpha", "tb_lamo")
+            for event in [
+                tick(0, 905.0, 109.0, in_lava=True),
+                tick(1, 905.0, 109.0),
+                damage(1, "LAVA", 6.0),
+                {"tick": 2, "ms": tick(2)["ms"], "type": "death", "cause": "LAVA"},
+                {"tick": 3, "ms": tick(3)["ms"], "type": "respawn"},
+            ]
+        ]
+        alone, crowded = summary(own), summary(own + bots)
+        self.assertEqual({k: v for k, v in crowded.items() if k != "events"}, {k: v for k, v in alone.items() if k != "events"})
+        self.assertEqual((crowded["deaths"], crowded["respawns"], crowded["reached_target"]), (0, 0, False))
+
     def test_reaching_the_goal_is_timed_at_the_first_close_sample(self):
         far, near = (900.5, 101.5), (905.0, 109.0)
         result = summary([tick(0, *far), tick(1, *far), tick(40, *near), tick(41, *near)])

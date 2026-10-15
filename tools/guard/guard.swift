@@ -6,6 +6,7 @@
 //
 // Plain CLI: it never creates an NSApplication, never runs NSApp, never activates anything.
 // It only reads NSWorkspace (frontmost app) and CGWindowList (window metadata).
+// A failed window list is logged and counted, not a breach; a failed process list still is.
 
 import AppKit
 import CoreGraphics
@@ -137,7 +138,8 @@ final class Log {
         line["event"] = event
         line["t_ms"] = Int(Date().timeIntervalSince(start) * 1000)
         guard let data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) else { return }
-        let critical = ["breach", "summary", "child_exited", "power_off", "session_resigned", "session_active"].contains(event)
+        let critical = ["breach", "summary", "child_exited", "window_list_failed", "power_off", "session_resigned", "session_active"]
+            .contains(event)
         if written > capBytes && !critical { return }
         handle?.write(data + Data("\n".utf8))
         written += data.count + 1
@@ -209,6 +211,9 @@ var reason = ""
 var detail: [String: Any] = [:]
 var childStatus: Int32?
 var powerOffSeen = false
+var windowListFailures = 0  // ticks whose window list failed
+var windowListFailureStreaks = 0  // runs of consecutive failed ticks
+var windowListFailing = false
 
 func elapsedMs() -> Int { Int(Date().timeIntervalSince(start) * 1000) }
 
@@ -242,6 +247,17 @@ let fullWindowScanEvery = 10  // the all-windows scan is slow; on-screen windows
 var nextTick = Date()
 var sampleNanosTotal: UInt64 = 0
 var sampleNanosMax: UInt64 = 0
+// Test builds only (swiftc -D GUARD_TEST_HOOKS): GUARD_FAIL_WINDOW_LIST_SAMPLES="A-B" fails the on-screen window
+// list on samples A through B. The macOS call almost never fails on demand, so this is the only way to run
+// the real loop through a failure. A production build has no hook.
+#if GUARD_TEST_HOOKS
+let injectedWindowListFailures: ClosedRange<Int>? = {
+    let bounds = (ProcessInfo.processInfo.environment["GUARD_FAIL_WINDOW_LIST_SAMPLES"] ?? "").split(separator: "-").compactMap { Int($0) }
+    return bounds.count == 2 && bounds[0] <= bounds[1] ? bounds[0]...bounds[1] : nil
+}()
+#else
+let injectedWindowListFailures: ClosedRange<Int>? = nil
+#endif
 let heartbeatEveryMs = 300_000
 var lastHeartbeatMs = 0
 while outcome == nil {
@@ -283,20 +299,32 @@ while outcome == nil {
     if tree.contains(front) { breach(.frontmost, "target_frontmost", ["pid": Int(front)]); break }
 
     let fullScan = samples % fullWindowScanEvery == 1
-    guard let onscreen = windows([.optionOnScreenOnly, .excludeDesktopElements], owners: tree),
-          let all = fullScan ? windows(.optionAll, owners: tree) : [] else {
-        breach(.samplingError, "window_list_failed",
-               ["session_on_console": sessionOnConsole(), "power_off_seen": powerOffSeen]); break
+    let onscreen = injectedWindowListFailures?.contains(samples) == true
+        ? nil : windows([.optionOnScreenOnly, .excludeDesktopElements], owners: tree)
+    let all = fullScan ? windows(.optionAll, owners: tree) : []
+    if let all {
+        maxWindows = max(maxWindows, all.count)
+        for w in all where knownWindows[w.id] != w {
+            let isNew = knownWindows[w.id] == nil
+            knownWindows[w.id] = w
+            log.write(isNew ? "window_new" : "window_changed", w.json)
+            if isNew { firstSeen.append(w.json.merging(["t_ms": elapsedMs()]) { a, _ in a }) }
+        }
     }
-    maxWindows = max(maxWindows, all.count)
-    for w in all where knownWindows[w.id] != w {
-        let isNew = knownWindows[w.id] == nil
-        knownWindows[w.id] = w
-        log.write(isNew ? "window_new" : "window_changed", w.json)
-        if isNew { firstSeen.append(w.json.merging(["t_ms": elapsedMs()]) { a, _ in a }) }
-    }
-    if let shown = (onscreen + all.filter(\.onscreen)).first(where: { $0.w > 0 && $0.h > 0 }) {
+    // Whatever list succeeded is still checked for a visible window.
+    if let shown = ((onscreen ?? []) + (all ?? []).filter(\.onscreen)).first(where: { $0.w > 0 && $0.h > 0 }) {
         breach(.visibleWindow, "onscreen_window", shown.json); break
+    }
+    if onscreen != nil && all != nil {
+        windowListFailing = false
+    } else {
+        // Not a breach: nothing was seen on screen. Log the first failure of a run; the summary counts the rest.
+        windowListFailures += 1
+        if !windowListFailing {
+            windowListFailing = true
+            windowListFailureStreaks += 1
+            log.write("window_list_failed", ["session_on_console": sessionOnConsole(), "power_off_seen": powerOffSeen])
+        }
     }
 
     let now = elapsedMs()
@@ -342,6 +370,8 @@ let summary: [String: Any] = [
     "samples": samples,
     "sample_ms_mean": samples > 0 ? Double(sampleNanosTotal) / Double(samples) / 1e6 : 0,
     "sample_ms_max": Double(sampleNanosMax) / 1e6,
+    "window_list_failures": windowListFailures,
+    "window_list_failure_streaks": windowListFailureStreaks,
     "max_windows": maxWindows,
     "max_tree": maxTree,
     "first_seen_windows": firstSeen,

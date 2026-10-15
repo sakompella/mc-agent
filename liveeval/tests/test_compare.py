@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 from liveeval import compare, run, suite
 from liveeval.compare import Arm
@@ -172,6 +173,26 @@ class Failures(unittest.TestCase):
         self.assertEqual(compare.failure_of(ConnectionResetError("x"))["kind"], "rcon")
         self.assertEqual(compare.failure_of(TimeoutError("x"))["kind"], "rcon")
         self.assertEqual(compare.failure_of(ValueError("x"))["kind"], "error")
+
+
+class ProbeServer(unittest.TestCase):
+    def probe(self, reply: str) -> str | None:
+        with mock.patch.object(compare, "Rcon") as rcon:
+            rcon.return_value.__enter__.return_value.command.return_value = reply
+            return compare.probe_server()
+
+    def test_lamo_among_other_players_is_on(self):
+        self.assertIsNone(self.probe("There are 3 of a max of 20 players online: owner_player, lamo, tb_alpha"))
+
+    def test_a_player_whose_name_contains_lamo_is_not_lamo(self):
+        self.assertEqual(self.probe("There are 1 of a max of 20 players online: tb_lamo"), f"{run.PLAYER} is not on the server")
+
+    def test_an_empty_server_has_no_lamo(self):
+        self.assertEqual(self.probe("There are 0 of a max of 20 players online: "), f"{run.PLAYER} is not on the server")
+
+    def test_an_rcon_failure_is_reported_as_rcon(self):
+        with mock.patch.object(compare, "Rcon", side_effect=ConnectionRefusedError("refused")):
+            self.assertEqual(compare.probe_server(), "rcon: refused")
 
 
 class WaitForServer(unittest.TestCase):

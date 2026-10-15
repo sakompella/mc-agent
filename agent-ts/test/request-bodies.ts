@@ -6,6 +6,22 @@ import { deciderModel, deciderRequest } from "../src/policy/decider.ts";
 import { haikuMockModel, haikuRequest } from "../src/policy/haiku-mock.ts";
 import { Harness, type HarnessOptions } from "../src/sim/harness.ts";
 
+export type MainRequest = { context: TranscriptContext; options: SimpleStreamOptions | undefined };
+
+/** Records every request the main model is sent, with its system text, tools and messages as they stand when it is sent. */
+export function captureMainRequests(h: Harness): MainRequest[] {
+	const calls: MainRequest[] = [];
+	const { provider } = h.faux;
+	const streamSimple = provider.streamSimple.bind(provider);
+	provider.streamSimple = (model, context, streamOptions) => {
+		calls.push({ context: structuredClone(context), options: streamOptions });
+
+		return streamSimple(model, context, streamOptions);
+	};
+
+	return calls;
+}
+
 /**
  * The complete request bodies of a fixed simulated run, as the live adapters would send them: the main model's Anthropic Messages body
  * (built by pi-ai's own adapter through the endpoint, stopped before it is sent) and, for every movement packet, the Decider's and the
@@ -17,15 +33,7 @@ import { Harness, type HarnessOptions } from "../src/sim/harness.ts";
  */
 export async function fixedRunBodies(options: HarnessOptions = {}): Promise<string[]> {
 	const h = await Harness.create(options);
-	const calls: { context: TranscriptContext; options: SimpleStreamOptions | undefined }[] = [];
-	const provider = h.faux.provider;
-	const streamSimple = provider.streamSimple.bind(provider);
-	provider.streamSimple = (model, context, streamOptions) => {
-		calls.push({ context: structuredClone(context), options: streamOptions });
-
-		return streamSimple(model, context, streamOptions);
-	};
-
+	const calls = captureMainRequests(h);
 	const packets: ControlPacket[] = [];
 	const propose = h.movement.propose.bind(h.movement);
 	h.movement.propose = (packet, signal) => {
@@ -62,7 +70,7 @@ function renamed(message: Message, stable: (id: string) => string): Message {
 }
 
 /** The body pi-ai's Anthropic adapter builds for this request through the endpoint. It is caught in `onPayload` and never sent. */
-async function anthropicBody(context: TranscriptContext, options: SimpleStreamOptions | undefined): Promise<string> {
+export async function anthropicBody(context: TranscriptContext, options: SimpleStreamOptions | undefined): Promise<string> {
 	const endpoint = endpointProvider("not-a-key");
 	const [model] = endpoint.getModels();
 	let body = "";

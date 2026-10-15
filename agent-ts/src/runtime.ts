@@ -2,24 +2,23 @@ import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
 import { CompactionTask, createRegistry, defineExtension, type Storage, GenerationTask, hook, type ModelRef, type UserInput } from "@earendil-works/pi-durable";
 import { Result } from "better-result";
 import type { ErrorSink } from "./errors.ts";
-import { AGENT_SYSTEM_PROMPT } from "./agent-prompt.ts";
 import { agentTools, type ToolHost, ToolRefusal } from "./agent-tools.ts";
 import type { Clock } from "./clock.ts";
 import { buildSummary, type CompactionConfig, DEFAULT_COMPACTION, piPolicy, shouldCompactEarly } from "./compaction.ts";
 import { context, SessionController } from "./controller.ts";
 import { Controllers, type ControllersConfig } from "./controllers.ts";
 import { describeIntent } from "./describe.ts";
-import type { ActionOutcome, AcceptedAction, AgentProfile, AgentSession, EventBody, SessionEvent, MotorIntent, Notice, OperatorCommand, Rect01, Transition } from "./domain.ts";
+import type { ActionOutcome, AcceptedAction, AgentProfile, AgentSession, DecisionPath, EventBody, SessionEvent, MotorIntent, Notice, OperatorCommand, Rect01, Rejection, Transition } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
-import type { BootId, MessageId, SessionId } from "./ids.ts";
-import { duration, instant, parseBlock, parseDuration, parseId, parseText, text, TEXT, visualAnchorId } from "./ids.ts";
+import type { BootId, SessionId } from "./ids.ts";
+import { duration, instant, parseBlock, parseDuration, parseText, text, TEXT, visualAnchorId } from "./ids.ts";
 import { journalLines, searchJournal } from "./journal.ts";
 import { DEFAULT_HUB, FrameHub, type FrameAnalyzer, type HubConfig, type HubEvent } from "./observation.ts";
 import type { GamePortV2, InputStatus } from "./port.ts";
 import { pictureNotes } from "./picture-notes.ts";
 import type { ControlPolicy, GuiPolicy } from "./policy/policy.ts";
-import { type ReduceConfig, DEFAULT_REDUCE, reminderText } from "./reduce.ts";
+import { type ReduceConfig, DEFAULT_REDUCE } from "./reduce.ts";
 import type { ScreenState } from "./screen.ts";
 import { register, limitImages } from "./tools.ts";
 
@@ -37,6 +36,10 @@ export type RuntimeDeps = {
 	store: FrameStore;
 	session: SessionId;
 	profile: AgentProfile;
+	/** The standing file's text. It becomes the system prompt of the main conversation when the conversation is created. */
+	standing: string;
+	/** The run's opening message, or "" for none. It begins the first user message, once: a restart from the journal does not send it again. */
+	opening: string;
 	/** Names this process. A new one starts at every launch, so ids from two launches never collide. */
 	processBoot: BootId;
 	reduce?: ReduceConfig;
@@ -46,8 +49,10 @@ export type RuntimeDeps = {
 	controllers?: ControllersConfig;
 	/** Values that must never reach a model. A notice that holds one is dropped and reported. The tests plant evaluator values here. */
 	canaries?: readonly string[];
-	onSay?: (reply: { replyTo: string | null; text: string }) => void;
+	onSay?: (text: string) => void;
 	onClaim?: (claim: string) => void;
+	/** A reply or a direct action the session did not admit, and why. */
+	onRefusal?: (refusal: { path: DecisionPath; intent: MotorIntent; reason: Rejection }) => void;
 	onError?: ErrorSink;
 	/** Every durable session event, for the run log. */
 	onEvent?: (event: SessionEvent, state: AgentSession) => void;
@@ -164,7 +169,7 @@ export class AgentRuntime implements ToolHost {
 				},
 			},
 			fresh: { id: deps.session, profile: deps.profile },
-			agent: { model: deps.model, thinkingLevel: "medium", instructions: AGENT_SYSTEM_PROMPT },
+			agent: { model: deps.model, thinkingLevel: "medium", instructions: deps.standing },
 			config: deps.reduce ?? DEFAULT_REDUCE,
 			onReport: (error) => deps.onError?.(String(error)),
 			onEvent: deps.onEvent,
@@ -213,10 +218,13 @@ export class AgentRuntime implements ToolHost {
 					if (options.quiet !== true) await this.notify(effect.notice, `n${cursor}-${index++}`);
 					break;
 				case "say":
-					this.deps.onSay?.({ replyTo: effect.replyTo, text: effect.text });
+					this.deps.onSay?.(effect.text);
 					break;
 				case "claim":
 					this.deps.onClaim?.(effect.text);
+					break;
+				case "refused":
+					this.deps.onRefusal?.(effect);
 					break;
 				case "abort-decisions":
 					this.controllers.abortAll();
@@ -239,7 +247,7 @@ export class AgentRuntime implements ToolHost {
 			return;
 		}
 
-		const frame = notice.frame ? this.hub.latest(10_000) : null;
+		const frame = notice.frame ? this.hub.latest() : null;
 		const content: UserInput = [{ type: "text", text: notice.text }];
 
 		if (frame !== null) {
@@ -259,8 +267,7 @@ export class AgentRuntime implements ToolHost {
 
 	/**
 	 * Boots the session, takes the bridge, and starts the loops. A live action from the last process is reconciled with the bridge first.
-	 * One frame is fetched before the boot event, so the first notice carries a picture; send owner messages before this and that notice
-	 * quotes them too.
+	 * One frame is fetched before the boot event, so the first notice carries a picture.
 	 */
 	async start(): Promise<Result<void, ToolRefusal>> {
 		const { port } = this.deps;
@@ -283,7 +290,7 @@ export class AgentRuntime implements ToolHost {
 		const bridge = this.input.inspect().session;
 		await this.hub.pollOnce();
 		this.controller.harness.resume();
-		await this.dispatch({ kind: "boot", boot: this.deps.processBoot, capabilities: caps.value.capabilities, screenReported: caps.value.screenReported, bridge: bridge === null ? null : { session: bridge, boot: taken.value.boot } });
+		await this.dispatch({ kind: "boot", boot: this.deps.processBoot, capabilities: caps.value.capabilities, screenReported: caps.value.screenReported, opening: controller.state.boot === null ? this.deps.opening : "", bridge: bridge === null ? null : { session: bridge, boot: taken.value.boot } });
 
 		if (wasLive !== null && reconciled !== null) await this.dispatch({ kind: "action", action: wasLive.id, state: { kind: "terminal", id: wasLive.id, action: wasLive, outcome: reconciled } });
 		this.hub.subscribe((event) => this.onHub(event));
@@ -388,7 +395,7 @@ export class AgentRuntime implements ToolHost {
 		const ttl = parseDuration("seconds", Math.round(seconds * 1000), { min: 3000, max: 120_000 });
 
 		if (ttl.isErr()) return Result.err(new ToolRefusal({ message: `seconds ${ttl.error.message}.` }));
-		const frame = this.hub.latest(10_000);
+		const frame = this.hub.latest();
 		const anchor = region === null || frame === null ? null : { id: visualAnchorId(`anchor-${frame.observation.frameSeq}`), observation: frame.observation.id, region };
 		const transition = await this.dispatch({ kind: "instruction", instruction: { text: parsed.value, anchor, ttlMs: ttl.value, progressWindowMs: duration(8000) }, observation: frame?.observation.id ?? null });
 		const { control, screen } = transition.state;
@@ -404,9 +411,9 @@ export class AgentRuntime implements ToolHost {
 	}
 
 	async direct(intent: MotorIntent, why: string): Promise<Result<string, ToolRefusal>> {
-		const frame = this.hub.latest(10_000);
+		const frame = this.hub.latest();
 
-		if (frame === null) return Result.err(new ToolRefusal({ message: "There is no recent picture yet, so nothing was applied. Try again in a moment." }));
+		if (frame === null) return Result.err(new ToolRefusal({ message: "There is no picture yet, so nothing was applied. Try again in a moment." }));
 		const { signals: _signals, screen: _screen, ...observation } = frame.observation;
 		const transition = await this.controller.dispatch({ kind: "direct", observation, proposal: { intent, stopWhen: [], reason: text(why, TEXT.reason) } });
 		const started = transition.effects.find((e) => e.kind === "start-action");
@@ -447,34 +454,20 @@ export class AgentRuntime implements ToolHost {
 		return Result.ok(lines.length === 0 ? "Nothing in your journal matches." : lines.join("\n"));
 	}
 
-	async say(textValue: string, replyTo: string | null, claim: boolean): Promise<Result<string, ToolRefusal>> {
+	async say(textValue: string, claim: boolean): Promise<Result<string, ToolRefusal>> {
 		const parsed = parseText("text", textValue, TEXT.message);
 
 		if (parsed.isErr()) return Result.err(new ToolRefusal({ message: `The text ${parsed.error.message}.` }));
-		let reply: MessageId | null = null;
-
-		if (replyTo !== null) {
-			const id = parseId<"Message">("reply_to", replyTo);
-
-			if (id.isErr() || !this.state.inbox.some((m) => m.id === id.value)) return Result.err(new ToolRefusal({ message: `reply_to ${replyTo} is not one of the messages you have not handled. Nothing was sent.` }));
-			reply = id.value;
-		}
-
-		const transition = await this.dispatch({ kind: "say", replyTo: reply, text: parsed.value, claim });
+		const transition = await this.dispatch({ kind: "say", text: parsed.value, claim });
 
 		if (!transition.effects.some((e) => e.kind === "say")) return Result.ok("Not sent yet: a claim counts only after a second look. A new picture follows as an event; check it, then call say with claim again if it shows the job done.");
 
-		return Result.ok(`Sent${reply === null ? "" : `, and ${reply} counts as handled`}${claim ? ". Your claim was recorded" : ""}.`);
+		return Result.ok(`Sent${claim ? ". Your claim was recorded" : ""}.`);
 	}
 
 	/** An operator command. Pause and stop reach the bridge before any model is asked. */
 	send(command: OperatorCommand): Promise<Transition> {
 		return this.dispatch({ kind: "operator", command });
-	}
-
-	/** The reminder text as the conversation shows it, for the tests. */
-	reminder(): string {
-		return reminderText(this.state);
 	}
 
 	get submissions(): number {
