@@ -247,12 +247,17 @@ let fullWindowScanEvery = 10  // the all-windows scan is slow; on-screen windows
 var nextTick = Date()
 var sampleNanosTotal: UInt64 = 0
 var sampleNanosMax: UInt64 = 0
-// GUARD_FAIL_WINDOW_LIST_SAMPLES="A-B" makes the window list fail on samples A through B. The macOS call
-// almost never fails on demand, so this is the only way to run the real loop through a failure.
+// Test builds only (swiftc -D GUARD_TEST_HOOKS): GUARD_FAIL_WINDOW_LIST_SAMPLES="A-B" fails the on-screen window
+// list on samples A through B. The macOS call almost never fails on demand, so this is the only way to run
+// the real loop through a failure. A production build has no hook.
+#if GUARD_TEST_HOOKS
 let injectedWindowListFailures: ClosedRange<Int>? = {
     let bounds = (ProcessInfo.processInfo.environment["GUARD_FAIL_WINDOW_LIST_SAMPLES"] ?? "").split(separator: "-").compactMap { Int($0) }
     return bounds.count == 2 && bounds[0] <= bounds[1] ? bounds[0]...bounds[1] : nil
 }()
+#else
+let injectedWindowListFailures: ClosedRange<Int>? = nil
+#endif
 let heartbeatEveryMs = 300_000
 var lastHeartbeatMs = 0
 while outcome == nil {

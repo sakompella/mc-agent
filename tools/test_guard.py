@@ -18,7 +18,7 @@ class WindowListFailureTests(unittest.TestCase):
         cls.dir = Path(tempfile.mkdtemp())
         cls.addClassCleanup(shutil.rmtree, cls.dir)
         cls.binary = cls.dir / "guard"
-        subprocess.run(["swiftc", "-O", str(SOURCE), "-o", str(cls.binary)], check=True)
+        subprocess.run(["swiftc", "-O", "-D", "GUARD_TEST_HOOKS", str(SOURCE), "-o", str(cls.binary)], check=True)
 
     def run_guard(self, failing_samples: str, *args: str) -> tuple[int, dict, list[dict]]:
         log = self.dir / "guard.jsonl"
