@@ -5,7 +5,7 @@ The agent: one long Sonnet 5.5 conversation on pi-durable that plays Minecraft t
 ```sh
 bun install
 bun run check                         # tsc --noEmit
-bun test --timeout 20000              # 206 tests, about 30 s, no game and no network (live.test.ts runs a fake bridge on localhost)
+bun test --timeout 20000              # 207 tests, about 30 s, no game and no network (live.test.ts runs a fake bridge on localhost)
 bun run start --sim --minutes 10      # the agent in the simulator with a scripted model
 bun run start "walk to the gold block" --seconds 90 [--movement decider|haiku] [--height-grid] [--crosshair] [--entities]   # live
 bun run start --session [--init FILE] --seconds 600   # an open session with no objective; FILE is its opening message
@@ -53,6 +53,7 @@ Fallible operations (the port, model calls, parsers, the frame store) return `be
 | `chat.test.ts` | the rule that journals each arrival once and in order (Hegel property tests over repeated, late and lost reads, a restarting mod and a small buffer, with every number accounted for as an arrival or inside a reported gap), the gap and start events, the notice, parsing the mod's answer |
 | `chat-session.test.ts` | chat through a whole simulated session: once and in order in the conversation, every sender alike, own echoes to no model, a failed send reported; across an agent restart, a crash between the journal and the conversation and between the conversation and its acknowledgement, a said message sent again under the same id and not said twice; a game restart and a dropped buffer as gaps |
 | `hour.test.ts` | a synthetic hour: two deaths, a frame stall, lost commands, the gates below |
+| `recorder.test.ts` | a restart into the same run directory (`$LAMO_RUN_DIR`) keeps and appends to the events, calls and frames |
 | `crash.test.ts` | crash before and after application, kill -9 and restart on the same file |
 | `adapters.test.ts` | request shapes and the fixed choices of every backend, no key in any error |
 | `live.test.ts` | the live port against a fake bridge over HTTP: chat reads (ordering, repeated reads, identical texts, a dropped buffer) and sends (a repeated id after a lost answer, refusals, a wrong shape); applied, refused, timeout and unknown, no resend of a tap, release on revoke, `hold_ms` on every hold (property test); the input controller over it; the PNG decoder; the mod's screen keys; `/height-grid`, `/crosshair` and `/entities` each asked only when its switch is on, for the frame just fetched, left out when missing, malformed or another frame's, and not asked again after a 404 |
