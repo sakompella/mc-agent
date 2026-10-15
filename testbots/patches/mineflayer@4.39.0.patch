@@ -1,0 +1,36 @@
+diff --git a/lib/plugins/entities.js b/lib/plugins/entities.js
+index 9fcb6f9ce28fdc2387d023bbff1cf5a19bbd6748..109dfaebe1cab9dd7d02e1ac2157b5164ba2236c 100644
+--- a/lib/plugins/entities.js
++++ b/lib/plugins/entities.js
+@@ -223,6 +223,12 @@ function inject (bot) {
+     }
+   })
+ 
++  // Since 1.21.9 packets carry velocity as lpVec3, already in blocks per tick (mineflayer#4167).
++  function velocityFromPacket (velocity) {
++    const vec = new Vec3(velocity.x, velocity.y, velocity.z)
++    return bot.supportFeature('entityVelocityIsLpVec3') ? vec : conv.fromNotchVelocity(vec)
++  }
++
+   // spawn object/vehicle on versions < 1.19, on versions > 1.19 handles all non-player entities
+   // on versions >= 1.20.2, this also handles player entities
+   bot._client.on('spawn_entity', (packet) => {
+@@ -232,7 +238,7 @@ function inject (bot) {
+       : addNewNonPlayer(packet.entityId, packet.objectUUID, packet.type, packet)
+     // 1.8 omits velocity when objectData is 0
+     if (packet.velocity) {
+-      entity.velocity.update(conv.fromNotchVelocity(new Vec3(packet.velocity.x, packet.velocity.y, packet.velocity.z)))
++      entity.velocity.update(velocityFromPacket(packet.velocity))
+     }
+     bot.emit('entitySpawn', entity)
+   })
+@@ -285,8 +291,7 @@ function inject (bot) {
+   bot._client.on('entity_velocity', (packet) => {
+     // entity velocity
+     const entity = fetchEntity(packet.entityId)
+-    const notchVel = new Vec3(packet.velocity.x, packet.velocity.y, packet.velocity.z)
+-    entity.velocity.update(conv.fromNotchVelocity(notchVel))
++    entity.velocity.update(velocityFromPacket(packet.velocity))
+   })
+ 
+   bot._client.on('entity_destroy', (packet) => {

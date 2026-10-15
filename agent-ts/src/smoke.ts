@@ -7,7 +7,7 @@ import { Result } from "better-result";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { controlContext } from "./policy/classifier.ts";
-import { apiKeyFromModelsFile, endpointProvider, SONNET_LOW } from "./endpoint.ts";
+import { CLAUDE_PROVIDER, claudeEndpoint, claudeProvider, SONNET_LOW } from "./claude.ts";
 import { systemClock } from "./clock.ts";
 import { deciderModel, deciderProvider, deciderRequest } from "./policy/decider.ts";
 import { guiRequest, sonnetGui } from "./policy/gui-sonnet.ts";
@@ -17,6 +17,7 @@ import { REPO_ROOT } from "./paths.ts";
 import { RunRecorder, runDirectory } from "./recorder.ts";
 import { FrameStore } from "./frames.ts";
 import { AgentRuntime } from "./runtime.ts";
+import { readStanding } from "./standing.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
 import { ScriptedGui, ScriptedMovement } from "./policy/scripted.ts";
@@ -25,11 +26,20 @@ import { bootId, messageId, observationId, sessionId, text } from "./ids.ts";
 
 /**
  * One real call per service, to prove the wire formats, recorded in a run directory. Nothing more: the Decider costs
- * under $0.001, Sonnet is a few calls. The frame is a saved screenshot. No game runs. Usage: `bun run src/smoke.ts [haiku|decider|gui|main|all]`.
+ * under $0.001, Sonnet is a few calls. The frame is a saved screenshot. No game runs. Usage: `bun run smoke [haiku|decider|gui|main|all]`.
  */
 const FRAME = new Uint8Array(readFileSync(join(import.meta.dir, "..", "test", "fixtures", "frame.png")));
 
 const which = process.argv[2] ?? "all";
+
+const resolved = claudeEndpoint();
+
+if (resolved.isErr()) {
+	console.error(resolved.error.message);
+	process.exit(1);
+}
+
+const endpoint = resolved.value;
 
 const recorder = new RunRecorder(runDirectory(REPO_ROOT, "agent-smoke"), "agent-smoke");
 
@@ -43,7 +53,7 @@ const rows: { service: string; ok: boolean; ms: number; input: number; output: n
 
 const never = new AbortController().signal;
 
-const packet: ControlPacket = { image, ageMs: 80, instruction: "walk to the gold block ahead", input: { running: null, remainingMs: null }, outcomes: [], screen: "game", heightGrid: null };
+const packet: ControlPacket = { image, ageMs: 80, instruction: "walk to the gold block ahead", input: { running: null, remainingMs: null }, outcomes: [], screen: "game", damage: null, heightGrid: null, crosshair: null, entities: null };
 
 const LongText = Type.String({ minLength: 401 });
 
@@ -54,8 +64,8 @@ const redacted = (requestJson: string): JsonValue => JSON.parse(requestJson, cli
 
 async function haiku(samples: number): Promise<void> {
 	const models = createModels();
-	models.setProvider(haikuMockProvider({ samples }));
-	const model = haikuMockModel();
+	models.setProvider(haikuMockProvider({ endpoint, samples }));
+	const model = haikuMockModel(endpoint.baseUrl);
 	const context = controlContext(packet, FRAME);
 	const started = performance.now();
 	const result = await models.classify(model, context, { signal: never, timeoutMs: 20_000 });
@@ -80,20 +90,17 @@ async function decider(): Promise<void> {
 async function gui(): Promise<void> {
 	const guiPacket: GuiPacket = { observation: observationId("o1"), image, ageMs: 80, screenText: 'Screen: inventory "Inventory".\nHealth 20, hunger 20, armor 0, XP level 0.', instruction: "close the inventory", recent: [] };
 	const started = performance.now();
-	const answer = await sonnetGui({ readFrame }).propose(guiPacket, never);
+	const answer = await sonnetGui({ readFrame, endpoint }).propose(guiPacket, never);
 	const ms = Math.round(performance.now() - started);
 	recorder.call({ service: "gui-sonnet-low", request: redacted(JSON.stringify(guiRequest(SONNET_LOW, guiPacket, FRAME))), frame: frameSha, answer: answer.isOk() ? answer.value : String(answer.error.message), latency_ms: ms });
 	const usage = answer.isOk() ? answer.value.usage : null;
 	rows.push({ service: "gui sonnet low", ok: answer.isOk(), ms, input: usage?.inputTokens ?? 0, output: usage?.outputTokens ?? 0, cost: "unpriced", note: answer.isOk() ? answer.value.kind : answer.error.message });
 }
 
-/** The main conversation on Sonnet 5.5 through the endpoint, as pi-durable runs it: tools, events, the picture. The bridge is the simulator serving a real screenshot. */
+/** The main conversation on Sonnet 5.5 through the Claude endpoint, as pi-durable runs it: tools, events, the picture. The bridge is the simulator serving a real screenshot. */
 async function main(maxTurns: number): Promise<void> {
-	const key = apiKeyFromModelsFile();
-
-	if (key.isErr()) throw new Error(key.error.message);
 	const models = createModels();
-	models.setProvider(endpointProvider(key.value));
+	models.setProvider(claudeProvider(endpoint));
 	const world = new World();
 	const sim = new GameSim({ clock: systemClock, world, framePng: FRAME });
 	const store = new FrameStore();
@@ -105,13 +112,15 @@ async function main(maxTurns: number): Promise<void> {
 		clock: systemClock,
 		storage: new MemoryStorage(),
 		models,
-		model: { provider: "claude", modelId: SONNET_LOW.id },
+		model: { provider: CLAUDE_PROVIDER, modelId: SONNET_LOW.id },
 		movement: new ScriptedMovement(hourMovementScript(read), { clock: systemClock }),
 		gui: new ScriptedGui(hourGuiScript, { clock: systemClock }),
 		analyzer: { features: () => ({ scene: 1, signature: 1, tracking: false }) },
 		store,
 		session: sessionId("smoke"),
 		profile: { name: text("lamo", 60), about: text("A curious character.", 100) },
+		standing: readStanding(),
+		opening: "",
 		processBoot: bootId("smoke-1"),
 		onError: (error) => errors.push(String(error)),
 	});
@@ -121,7 +130,7 @@ async function main(maxTurns: number): Promise<void> {
 	const result = await runtime.start();
 
 	if (result.isErr()) throw new Error(result.error.message);
-	await runtime.send({ kind: "message", id: messageId("msg-1"), text: text("Hello lamo. Please look around and tell me what you see.", 200) });
+	await runtime.dispatch({ kind: "message", message: { id: messageId("msg-1"), text: text("Hello lamo. Please look around and tell me what you see.", 200) } });
 
 	while (runtime.state.turns.total < maxTurns && performance.now() - started < 90_000) await Bun.sleep(250);
 	const ms = Math.round(performance.now() - started);

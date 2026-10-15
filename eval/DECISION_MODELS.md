@@ -1,6 +1,6 @@
 # Decision models (Jev style) handoff
 
-Status as of 2026-10-09. Every number below comes from `eval/scores.json` and `eval/results/*.jsonl` unless it names another source. Read `eval/README.md` and `eval/DESIGN.md` for dataset and scoring rules.
+Status as of 2026-10-15. Every number below comes from `eval/scores.json` and `eval/results/*.jsonl` unless it names another source. The 2026-10-15 rows (Decider rerun, Haiku 5.5, Jev 1.14) are scored in `eval/results/scores_20261015_jev_decider_haiku.json` and written up in `eval/results/2026-10-15-jev-decider-haiku.md`. Read `eval/README.md` and `eval/DESIGN.md` for dataset and scoring rules.
 
 ## 1. What a decision model is here
 
@@ -30,7 +30,7 @@ Reference points: uniform random action accuracy (exact expectation) 21.9%. Cate
 
 ## 2. Every model tried
 
-All rows: 168 cases, 4 runs each (base, compact, explicit, base no-image), from the files in `eval/results/`.
+All rows: 168 cases, 4 runs each (base, compact, explicit, base no-image), from the files in `eval/results/`. The 2026-10-15 rows ran base, compact and explicit only, with images.
 
 How each ran:
 
@@ -40,7 +40,9 @@ How each ran:
 | OpenJev `openjev-latest` | Codiv hosted, `https://api.codiv.ai/v1/systemone` | `openjev_eval.jsonl` |
 | d1-3B, d1-omni-600M (Liquid) | Local M5 MPS, isolated `.venv-d1` (see `D1_RESULTS.md`) | `d1_eval.jsonl` |
 | `@cf/cloudflare/clef-flash`, `@cf/cloudflare/clef` (27B) | Cloudflare Workers AI | `clef_cloud_flash_eval.jsonl`, `clef_cloud_27b_eval.jsonl`, `clef_cloud_usage.json` |
-| `pplx-decider-v1.1-27b` (resolved `pplx-decider-v1.1-27b-20261006`) | OpenRouter | `pplx_eval.jsonl` |
+| `pplx-decider-v1.1-27b` (resolved `pplx-decider-v1.1-27b-20261006`) | OpenRouter | `pplx_eval.jsonl`, rerun `pplx_20261015_eval.jsonl` |
+| Claude Haiku 5.5 (`claude-haiku-5-5`, thinking off, one sample) | The Anthropic Messages API | `haiku_messages_eval.jsonl` |
+| TypeSafe Jev 1.14 (`typesafe/jev-1.14`) | OpenRouter | not run: blocked by the workspace guardrail |
 
 Accuracy (%). Action = acceptable-set accuracy over 144 action questions. Perception = 216 questions (includes the all-no underwater check, which inflates it). Per-category columns are action accuracy on base, 24 questions each.
 
@@ -53,6 +55,9 @@ Accuracy (%). Action = acceptable-set accuracy over 144 action questions. Percep
 | CF clef-flash | 42.4 / 55.6 / 45.8 | 92.6 | 20.8 / 47.2 | 0.0 / 0.0 / 25.0 |
 | CF clef (27B) | 79.9 / 80.6 / 84.0 | 92.1 | 22.2 / 47.2 | 50.0 / 75.0 / 66.7 |
 | pplx-decider-v1.1-27b (OpenRouter) | 84.7 / 86.1 / 84.0 | 92.6 | 21.5 / 58.3 | 45.8 / 100.0 / 95.8 |
+| pplx-decider-v1.1-27b, rerun 2026-10-15 | 84.7 / 86.1 / 84.0 | 92.6 | not run | 45.8 / 100.0 / 95.8 |
+| Claude Haiku 5.5 | 71.5 / 77.1 / 72.2 | 93.5 | not run | 20.8 / 41.7 / 75.0 |
+| Jev 1.14 (OpenRouter) | blocked | blocked | blocked | blocked |
 
 Calibration, latency and cost, all on base. ECE and mean confidence are for action questions (10 bins, acceptable-set correctness). Latency is per request in ms, nearest-rank over 168 decisions, so it includes the first cold call. Tokens are mean input tokens per decision. Cost is per 1,000 decisions at list price (Codiv and OpenJev use free signup credit, local runs cost nothing).
 
@@ -65,10 +70,14 @@ Calibration, latency and cost, all on base. ECE and mean confidence are for acti
 | CF clef-flash | 0.195 / 0.565 | 714 / 1105 / 1406 | 621 | 0.0559 |
 | CF clef (27B) | 0.127 / 0.672 | 889 / 1680 / 1967 | 621 | 0.1490 |
 | pplx-decider-v1.1-27b (OpenRouter) | 0.120 / 0.729 | 343 / 628 / 799 | 848 | 0.0169 |
+| pplx-decider-v1.1-27b, rerun 2026-10-15 | 0.120 / 0.729 | 579 / 821 / 1062 | 845 | 0.0169 |
+| Claude Haiku 5.5 | 0.285 / 1.000 | 1333 / 1631 / 4071 | 1402 | 0.150 list |
 
 Timing boundaries differ. Local Clef uses its own MLX timer. d1 wraps `system_one` with MPS sync and excludes PNG decode. OpenJev, Cloudflare and OpenRouter include HTTP. Cloudflare Clef-Flash runs the same model as local Clef-Flash (the 4-bit build differs slightly), so action base differs by 1.4 points.
 
 Notes that matter:
+
+- 2026-10-15: the Decider rerun reproduced its accuracy and ECE exactly (same checkpoint), but p50 latency rose from 343 to 579 ms. Haiku 5.5 sees as well as the Decider (perception 93.5) but chose `forward` in 14 of 24 hazard scenes while naming the hazard correctly in 23. Its probabilities are one-hot vote shares from one sample, so its confidence is always 1.0 and can't gate a fallback. Jev 1.14 accepts images but returns 404 `model-ignored-by-guardrail` on this OpenRouter workspace.
 
 - Perplexity Decider is the best model on this set and is the cheapest hosted one: 1,000 base decisions cost about $0.017. All 672 pplx rows cost about $0.0098 total. It does best on hazard and hostile, but still gets only 45.8% on obstacle.
 - Cloudflare `clef` 27B is second. Latency is the weakest of the hosted options (p95 1.7 s).
@@ -163,14 +172,43 @@ python3 eval/eval_run.py --backend pplx --variants base --no-image --output eval
 
 Perplexity's own docs describe `POST /v1/decisions` with the same image-in-state shape. Not tested here.
 
+### Claude Haiku 5.5 through the endpoint
+
+| Item | Value |
+|---|---|
+| Endpoint | `POST $ANTHROPIC_BASE_URL/v1/messages`, the Anthropic Messages API (`model-endpoint.example`) |
+| Auth | `ANTHROPIC_API_KEY` in the main checkout's `.env` (gitignored, never print), sent as `x-api-key` |
+| Model | `claude-haiku-5-5` (env `HAIKU_MODEL`), thinking disabled, structured output with one enum per question, the request of `agent-ts/src/policy/haiku-mock.ts` |
+| Probabilities | Vote shares over `HAIKU_SAMPLES` calls (default 1, so one-hot). Mean confidence is then 1.0 and ECE is the error rate |
+| Metadata | Each record has `usage.route`, `usage.api = "anthropic-messages"` and `usage.resolved_model` |
+| Rate | `EVAL_REQUESTS_PER_MINUTE`, default 20 (the adapter's default pacing, not an endpoint rate limit) |
+
+```sh
+set -a; . ~/repos/projects/mc-agent-tampering/.env; set +a
+python3 eval/eval_run.py --backend haiku --output eval/results/haiku_messages_eval.jsonl
+```
+
+### TypeSafe Jev through OpenRouter
+
+| Item | Value |
+|---|---|
+| Endpoint | `POST https://openrouter.ai/api/alpha/decisions`, model `typesafe/jev-1.14` (env `JEV_MODEL`) |
+| Images | Header `TypeSafe-Danger-Zone-Images: true`. The adapter puts the image in a `state` array as for the Decider. That shape is unconfirmed for Jev, so check that input tokens rise with the image before a full run |
+| Price | $0.042 per M input tokens, output free |
+| Status | Blocked: 404 `model-ignored-by-guardrail`. Allow TypeSafe at https://openrouter.ai/workspaces/default/guardrails |
+
+```sh
+python3 eval/eval_run.py --backend jev --output eval/results/jev_1_14_eval.jsonl
+```
+
 ### Score everything
 
 ```sh
 python3 eval/score.py --results eval/results/*.jsonl --output eval/scores.json
-python3 -m unittest discover -s eval -p test_eval.py   # 16 tests
+python3 -m unittest discover -s eval -p test_eval.py   # 20 tests
 ```
 
-The scorer keys groups by `backend/variant`. Pass all result files, or earlier groups drop out of `scores.json`.
+The scorer keys groups by `backend/variant`. Pass all result files, or earlier groups drop out of `scores.json`. Two files with the same backend and variant (for example `pplx_eval.jsonl` and `pplx_20261015_eval.jsonl`) can't be scored together, so score reruns into their own file. `eval/summarize_runs.py` prints the table columns from a scores file and its result files.
 
 ## 4. What was ruled out, and what remains
 
@@ -224,7 +262,8 @@ Consequence for the new rows: pplx and Cloudflare 27B beat the 81.25% category-m
 
 | Role | Choice | Reason |
 |---|---|---|
-| Hosted default | Perplexity Decider (`pplx-decider-v1.1-27b`) | Highest action accuracy (84.7% base), p50 343 ms, about $0.017 per 1,000 decisions |
+| Hosted default | Perplexity Decider (`pplx-decider-v1.1-27b`) | Highest action accuracy (84.7% base), 100% on hazard actions, calibrated probabilities, p50 343 to 579 ms, about $0.017 per 1,000 decisions. Still the pick after the 2026-10-15 comparison with Haiku 5.5. Jev 1.14 is untested |
+| Control-path stand-in | Claude Haiku 5.5 through the endpoint | 71.5% action, 41.7% on hazard actions, and one-hot confidence. Use only for testing the path (ADR-0019) |
 | Fallback | Clef 27B on Cloudflare | 79.9% base, free allowance, same SystemOne shape. Slower (p95 1680 ms) |
 | Offline work | Local Clef-Flash 4-bit | Works without network. Use `compact` (54.9% action) |
 

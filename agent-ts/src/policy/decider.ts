@@ -1,5 +1,5 @@
 /**
- * Perplexity Decider through OpenRouter's alpha decisions route (ADR-0019), outside the endpoint. The wire format is the one of
+ * Perplexity Decider through OpenRouter's alpha decisions route (ADR-0019), outside the Claude endpoint. The wire format is the one of
  * `pplx_request` and `normalize_answers` in `eval/adapters.py`: state is an array of the text and the image parts, and
  * every question is a `choice` question. A bool question goes out as a yes/no choice and comes back as a probability.
  */

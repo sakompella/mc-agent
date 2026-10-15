@@ -1,14 +1,30 @@
 import type { Message, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
 import type { ControlPacket } from "../src/policy/policy.ts";
-import { endpointProvider } from "../src/endpoint.ts";
+import { claudeProvider } from "../src/claude.ts";
 import { controlContext } from "../src/policy/classifier.ts";
 import { deciderModel, deciderRequest } from "../src/policy/decider.ts";
 import { haikuMockModel, haikuRequest } from "../src/policy/haiku-mock.ts";
 import { Harness, type HarnessOptions } from "../src/sim/harness.ts";
 
+export type MainRequest = { context: TranscriptContext; options: SimpleStreamOptions | undefined };
+
+/** Records every request the main model is sent, with its system text, tools and messages as they stand when it is sent. */
+export function captureMainRequests(h: Harness): MainRequest[] {
+	const calls: MainRequest[] = [];
+	const { provider } = h.faux;
+	const streamSimple = provider.streamSimple.bind(provider);
+	provider.streamSimple = (model, context, streamOptions) => {
+		calls.push({ context: structuredClone(context), options: streamOptions });
+
+		return streamSimple(model, context, streamOptions);
+	};
+
+	return calls;
+}
+
 /**
  * The complete request bodies of a fixed simulated run, as the live adapters would send them: the main model's Anthropic Messages body
- * (built by pi-ai's own adapter through the endpoint, stopped before it is sent) and, for every movement packet, the Decider's and the
+ * (built by pi-ai's own adapter through the Claude provider, stopped before it is sent) and, for every movement packet, the Decider's and the
  * Haiku controller's bodies with the frame's real bytes. One JSON document per line.
  *
  * Two things in a simulated run are random and are fixed here: the faux model's tool-call ids, renamed `tool-1`, `tool-2`, ... in order of
@@ -17,15 +33,7 @@ import { Harness, type HarnessOptions } from "../src/sim/harness.ts";
  */
 export async function fixedRunBodies(options: HarnessOptions = {}): Promise<string[]> {
 	const h = await Harness.create(options);
-	const calls: { context: TranscriptContext; options: SimpleStreamOptions | undefined }[] = [];
-	const provider = h.faux.provider;
-	const streamSimple = provider.streamSimple.bind(provider);
-	provider.streamSimple = (model, context, streamOptions) => {
-		calls.push({ context: structuredClone(context), options: streamOptions });
-
-		return streamSimple(model, context, streamOptions);
-	};
-
+	const calls = captureMainRequests(h);
 	const packets: ControlPacket[] = [];
 	const propose = h.movement.propose.bind(h.movement);
 	h.movement.propose = (packet, signal) => {
@@ -47,7 +55,7 @@ export async function fixedRunBodies(options: HarnessOptions = {}): Promise<stri
 	const movement = frames.flatMap(({ packet, frame }) => {
 		const context = controlContext(packet, frame);
 
-		return [JSON.stringify({ decider: deciderRequest(deciderModel(), context) }), JSON.stringify({ haiku: haikuRequest(haikuMockModel(), context) })];
+		return [JSON.stringify({ decider: deciderRequest(deciderModel(), context) }), JSON.stringify({ haiku: haikuRequest(haikuMockModel("http://claude.test"), context) })];
 	});
 
 	return [...main, ...movement];
@@ -61,14 +69,14 @@ function renamed(message: Message, stable: (id: string) => string): Message {
 	return { ...message, content: message.content.map((block) => (block.type === "toolCall" ? { ...block, id: stable(block.id) } : block)) };
 }
 
-/** The body pi-ai's Anthropic adapter builds for this request through the endpoint. It is caught in `onPayload` and never sent. */
-async function anthropicBody(context: TranscriptContext, options: SimpleStreamOptions | undefined): Promise<string> {
-	const endpoint = endpointProvider("not-a-key");
-	const [model] = endpoint.getModels();
+/** The body pi-ai's Anthropic adapter builds for this request through the Claude provider. It is caught in `onPayload` and never sent. */
+export async function anthropicBody(context: TranscriptContext, options: SimpleStreamOptions | undefined): Promise<string> {
+	const claude = claudeProvider({ baseUrl: "http://claude.test", apiKey: "not-a-key" });
+	const [model] = claude.getModels();
 	let body = "";
 
-	if (model === undefined) throw new Error("the endpoint lists no model");
-	await endpoint
+	if (model === undefined) throw new Error("the Claude provider lists no model");
+	await claude
 		.streamSimple(model, context, {
 			reasoning: options?.reasoning,
 			maxTokens: options?.maxTokens,

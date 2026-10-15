@@ -2,7 +2,7 @@ import type { Message, TSchema } from "@earendil-works/pi-ai";
 import { type ToolExecutionResult, type ToolRegistration, defineTool } from "@earendil-works/pi-durable";
 import { Result, TaggedError } from "better-result";
 import type { Static } from "typebox";
-import { HEIGHT_GRID_LABEL } from "./height-grid.ts";
+import { PICTURE_NOTE_LABELS } from "./picture-notes.ts";
 
 /**
  * The agent's tools, in two kinds. An async tool starts something in the game: it answers "running" at once and the real result comes
@@ -50,7 +50,7 @@ export const register = <P extends TSchema>(tool: AgentTool<P>): ToolRegistratio
 
 /**
  * Keeps the pictures of the last `keep` messages that have any. Older ones become a line of text, before any text is dropped, and the
- * height grid that came right after an older picture goes with it.
+ * height grid, crosshair target and entities in view that came right after an older picture go with it.
  */
 export function limitImages(messages: readonly Message[], keep: number): Message[] {
 	let seen = 0;
@@ -73,12 +73,14 @@ export function limitImages(messages: readonly Message[], keep: number): Message
 
 		if (!blocks.some((block) => block.type === "image")) return message;
 
-		const gridOfPicture = (i: number): boolean => {
+		const noteOfPicture = (i: number): boolean => {
 			const block = blocks[i];
 
-			return block?.type === "text" && block.text.startsWith(HEIGHT_GRID_LABEL) && blocks[i - 1]?.type === "image";
+			if (block?.type !== "text" || !PICTURE_NOTE_LABELS.some((label) => block.text.startsWith(label))) return false;
+
+			return blocks[i - 1]?.type === "image" || noteOfPicture(i - 1);
 		};
 
-		return { ...message, content: blocks.filter((_, i) => !gridOfPicture(i)).map((block) => (block.type === "image" ? { type: "text" as const, text: "[an earlier picture, no longer attached]" } : block)) };
+		return { ...message, content: blocks.filter((_, i) => !noteOfPicture(i)).map((block) => (block.type === "image" ? { type: "text" as const, text: "[an earlier picture, no longer attached]" } : block)) };
 	});
 }

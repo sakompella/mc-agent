@@ -2,20 +2,20 @@ import { describe, expect, test } from "bun:test";
 import type { Message } from "@earendil-works/pi-ai";
 import { Type } from "@earendil-works/pi-ai";
 import fc from "fast-check";
-import { admit, DEFAULT_LIMITS } from "../src/admit.ts";
+import { admit } from "../src/admit.ts";
 import { degrees, type VisualSignal } from "../src/domain.ts";
 import { agentTools } from "../src/agent-tools.ts";
 import { buildSummary, isBusy, DEFAULT_COMPACTION, shouldCompactEarly, SUMMARY_MARK } from "../src/compaction.ts";
 import { DeadlineExceeded, VirtualClock } from "../src/clock.ts";
 import { bridgeInstant, commandId, instant, messageId, parseBlock, parseId, parseText, visualAnchorId } from "../src/ids.ts";
 import { describeEvent, journalLines, searchJournal } from "../src/journal.ts";
-import { DEFAULT_REDUCE, initialSession, replay, reminderText } from "../src/reduce.ts";
+import { DEFAULT_REDUCE, initialSession, replay } from "../src/reduce.ts";
 import { initialScreen, parseScreenState, renderScreenState, type ScreenState } from "../src/screen.ts";
 import { executor, limitImages, register, type AgentTool } from "../src/tools.ts";
 import { HEIGHT_GRID_LABEL } from "../src/height-grid.ts";
-import { gameScreen, move, pictures, profile, Rig, SESSION, t } from "./support.ts";
+import { ALL_CAPS, BOOT, gameScreen, move, pictures, profile, Rig, SESSION, t } from "./support.ts";
 
-const msg = (id: string, body: string) => ({ kind: "message", message: { id: messageId(id), kind: "message", text: t(body), at: instant(0) } }) as const;
+const msg = (id: string, body: string) => ({ kind: "message", message: { id: messageId(id), text: t(body) } }) as const;
 
 const inventory = (patch: Partial<ScreenState> = {}): ScreenState => gameScreen({ kind: "inventory", title: "Inventory", ...patch });
 
@@ -181,53 +181,117 @@ describe("reduce", () => {
 		expect(notice?.kind === "notify" && notice.notice.urgent && notice.notice.text.includes("lamo was slain")).toBe(true);
 	});
 
-	test("damage revokes input, makes earlier replies stale, and a stale movement reply is refused", () => {
+	test("damage stops nothing: no revoke, the instruction and safety revision stay, and a reply in flight is still accepted", () => {
 		const rig = new Rig().boot().instruct();
 		const started = rig.start();
+		const { instruction, fence } = rig.state.control;
+		const { safetyRevision } = rig.state;
+		rig.effects.length = 0;
 		rig.advance(100).signal(damage);
-		expect(rig.effects.some((e) => e.kind === "revoke")).toBe(true);
+		expect(rig.effects.some((e) => e.kind === "revoke" || e.kind === "abort-decisions")).toBe(false);
+		expect(rig.state.safetyRevision).toBe(safetyRevision);
+		expect(rig.state.control.fence).toBe(fence);
+		expect(rig.state.control.instruction?.revision).toBe(instruction?.revision);
 		rig.returned(started, move());
-		expect(rig.state.control.action?.kind).not.toBe("proposed");
-		expect(rig.state.recent.at(-1)).toContain("not accepted");
+		expect(rig.effects.some((e) => e.kind === "start-action")).toBe(true);
+		expect(rig.state.control.action?.kind).toBe("proposed");
 	});
 
-	test("a message before the first boot waits for the boot notice, which quotes it; after the boot a message is its own urgent notice", () => {
+	test("damage tells the mind urgently, with from and to and no claim that anything was stopped", () => {
+		const rig = new Rig().boot().instruct();
+		rig.effects.length = 0;
+		rig.signal(damage);
+		const notice = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
+		expect(notice).toHaveLength(1);
+		expect(notice[0]!.urgent).toBe(true);
+		expect(notice[0]!.text).toContain("Your health dropped from 20 to 14.");
+		expect(notice[0]!.text).not.toMatch(/I stopped|cleared your movement instruction/);
+		expect(notice[0]!.text).toContain("instruction stands");
+	});
+
+	test("with no movement instruction the damage notice does not say one stands or that movement is told", () => {
+		const rig = new Rig().boot();
+		rig.effects.length = 0;
+		rig.signal(damage);
+		const notice = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
+		expect(notice).toHaveLength(1);
+		expect(notice[0]!.text).not.toMatch(/instruction stands|movement controller is told/);
+	});
+
+	test("the movement controller is told of every drop since its last request, from the first health to the last, and once", () => {
+		fc.assert(
+			fc.property(fc.array(fc.integer({ min: 1, max: 4 }), { minLength: 1, maxLength: 5 }), (losses) => {
+				const rig = new Rig().boot().instruct();
+				let health = 20;
+
+				for (const loss of losses) {
+					rig.signal({ kind: "damage", from: health, to: health - loss });
+					health -= loss;
+				}
+
+				if (rig.state.control.instruction?.pendingDamage?.from !== 20 || rig.state.control.instruction.pendingDamage.to !== health) return false;
+				rig.start("gui");
+
+				if (rig.state.control.instruction?.pendingDamage === null) return false;
+				rig.start("movement");
+
+				return rig.state.control.instruction?.pendingDamage === null;
+			}),
+		);
+	});
+
+	test("a drop belongs to the instruction it happened under: a new instruction starts with none, and with no instruction nothing is kept", () => {
+		const rig = new Rig().boot().signal(damage);
+		expect(rig.state.control.instruction).toBeNull();
+		rig.instruct();
+		expect(rig.state.control.instruction?.pendingDamage).toBeNull();
+		rig.signal(damage).instruct("walk to the door");
+		expect(rig.state.control.instruction?.pendingDamage).toBeNull();
+	});
+
+	test("the opening message begins the first boot notice and no later one; a message after the boot is its own urgent notice", () => {
 		const rig = new Rig();
-		rig.send(msg("objective", "walk to the gold block"));
-		expect(rig.effects.filter((e) => e.kind === "notify")).toEqual([]);
-		rig.boot();
+		rig.boot(ALL_CAPS, "walk to the oak tree");
 		const notices = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
 		expect(notices).toHaveLength(1);
-		expect(notices[0]!.text).toStartWith("The game session has started");
-		expect(notices[0]!.text).toContain('The owner wrote (objective): "walk to the gold block"');
+		expect(notices[0]!.text).toStartWith("walk to the oak tree\n\nThe game has started");
 		expect(notices[0]!.frame).toBe(true);
-		expect(rig.state.inbox.map((m) => String(m.id))).toEqual(["objective"]);
+		rig.boot(ALL_CAPS, "walk to the oak tree");
+		expect(rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice.text] : [])).filter((text) => text.includes("oak tree"))).toHaveLength(1);
 		rig.send(msg("later", "come back"));
 		const later = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : [])).at(-1);
 		expect(later?.urgent && later.text.includes('"come back"')).toBe(true);
+	});
+
+	test("a boot from a journal written before the opening message existed has no opening in its notice", () => {
+		const rig = new Rig();
+		rig.send({ kind: "boot", boot: BOOT, capabilities: ALL_CAPS, bridge: null });
+		const [notice] = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
+		expect(notice?.text).toStartWith("The game has started");
+		expect(describeEvent(rig.journal[0]!)).toEqual(["the program started"]);
 	});
 
 	test("a claim waits for a second look: the first is held with a new picture, a repeat 1 to 60 s later is said and recorded", () => {
 		const said = (rig: Rig) => rig.effects.filter((e) => e.kind === "say" || e.kind === "claim").map((e) => e.kind);
 		const rig = new Rig().boot();
 		rig.effects.length = 0;
-		rig.send({ kind: "say", replyTo: null, text: t("I am at the gold block"), claim: true });
+		rig.send({ kind: "say", text: t("I am at the gold block"), claim: true });
 		expect(said(rig)).toEqual([]);
 		const check = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : [])).at(-1);
 		expect(check?.frame === true && check.text.startsWith('You claimed: "I am at the gold block"')).toBe(true);
-		rig.advance(300).send({ kind: "say", replyTo: null, text: t("I am at the gold block"), claim: true });
+		rig.advance(300).send({ kind: "say", text: t("I am at the gold block"), claim: true });
 		expect(said(rig)).toEqual([]);
-		rig.advance(2500).send({ kind: "say", replyTo: null, text: t("I am at the gold block"), claim: true });
+		rig.advance(2500).send({ kind: "say", text: t("I am at the gold block"), claim: true });
 		expect(said(rig)).toEqual(["say", "claim"]);
 		expect(rig.state.claims).toHaveLength(1);
 		expect(rig.state.claimCheck).toBeNull();
-		rig.send({ kind: "say", replyTo: null, text: t("hello"), claim: false });
+		rig.send({ kind: "say", text: t("hello"), claim: false });
 		expect(said(rig)).toEqual(["say", "claim", "say"]);
-		rig.send({ kind: "say", replyTo: null, text: t("done again"), claim: true });
-		rig.advance(61_000).send({ kind: "say", replyTo: null, text: t("done again"), claim: true });
+		rig.send({ kind: "say", text: t("done again"), claim: true });
+		rig.advance(61_000).send({ kind: "say", text: t("done again"), claim: true });
 		expect(rig.state.claims).toHaveLength(1);
 		const unchecked = new Rig({ ...DEFAULT_REDUCE, claimCheck: null }).boot();
-		unchecked.send({ kind: "say", replyTo: null, text: t("done"), claim: true });
+		unchecked.send({ kind: "say", text: t("done"), claim: true });
 		expect(unchecked.state.claims).toHaveLength(1);
 	});
 
@@ -281,7 +345,7 @@ describe("reduce", () => {
 					else if (o.k === "message") rig.send(msg(`msg-${o.n}`, `please do thing ${o.n}`));
 					else if (o.k === "instruct") rig.instruct();
 					else if (o.k === "turn") rig.send({ kind: "turn" });
-					else if (o.k === "say") rig.send({ kind: "say", replyTo: o.n % 2 === 0 ? messageId(`msg-${o.n}`) : null, text: t("ok"), claim: o.n % 3 === 0 });
+					else if (o.k === "say") rig.send({ kind: "say", text: t("ok"), claim: o.n % 3 === 0 });
 					else if (o.k === "signal") {
 						const signals: [VisualSignal, ScreenState][] = [
 							[damage, gameScreen()],
@@ -324,20 +388,42 @@ describe("admission", () => {
 	test("a fresh move under the current instruction is admitted with the stop conditions the harness adds", () => {
 		const rig = new Rig().boot().instruct();
 		const started = rig.start();
-		const verdict = admit(move(), started.basis, rig.state, at(rig, 300), started.decision, DEFAULT_LIMITS);
+		const verdict = admit(move(), started.basis, rig.state, at(rig, 300), started.decision);
 		expect(verdict.isOk()).toBe(true);
 
-		if (verdict.isOk()) expect(verdict.value.proposal.stopWhen.map((s) => s.kind)).toEqual(["screen-changed", "hud-alert"]);
+		if (verdict.isOk()) expect(verdict.value.proposal.stopWhen.map((s) => s.kind)).toEqual(["screen-changed", "death"]);
 	});
 
-	test("a movement reply has a 1 s age limit and a hard deadline 1250 ms after capture", () => {
+	test("how old the picture is never changes the verdict, and a held action runs the duration it chose", () => {
+		fc.assert(
+			fc.property(fc.constantFrom("movement", "gui"), fc.integer({ min: 0, max: 600_000 }), fc.integer({ min: 0, max: 600_000 }), fc.constantFrom(250, 500, 1000), (path, captureAgeMs, replyAfterMs, chosen) => {
+				const rig = new Rig().boot().instruct();
+
+				if (path === "gui") rig.signal({ kind: "screen", value: "inventory" }, inventory());
+				const started = rig.start(path, captureAgeMs);
+				const verdict = admit(path === "gui" ? { intent: { kind: "tap", key: "close_screen" }, stopWhen: [], reason: t("close") } : move("forward", chosen), started.basis, rig.state, at(rig, replyAfterMs), started.decision);
+
+				const window = path === "gui" ? 1000 : chosen;
+
+				return verdict.isOk() && verdict.value.validUntil === instant(rig.t + replyAfterMs + window);
+			}),
+			{ numRuns: 200 },
+		);
+	});
+
+	test("a reply that is not admitted is reported with its reason", () => {
+		const rig = new Rig().boot();
+		const started = rig.start();
+		rig.returned(started, move());
+		expect(rig.effects).toContainEqual({ kind: "refused", path: "movement", intent: move().intent, reason: "wrong-owner" });
+	});
+
+	test("a picture the session no longer holds is the one refusal about the picture", () => {
 		const rig = new Rig().boot().instruct();
-		const started = rig.start("movement", 100);
-		const long = { ...move("forward", 1000) };
-		const ok = admit(long, started.basis, rig.state, at(rig, 200), started.decision);
-		expect(ok.isOk() && ok.value.validUntil).toBe(instant(rig.t - 100 + 1250));
-		const late = admit(move(), started.basis, rig.state, at(rig, 950), started.decision);
-		expect(late.isErr() && late.error.reason).toBe("stale-frame");
+		const started = rig.start();
+		const forgotten = { ...started.basis, observation: rig.observation().id };
+		const verdict = admit(move(), forgotten, rig.state, at(rig), started.decision);
+		expect(verdict.isErr() && verdict.error.reason).toBe("stale-frame");
 	});
 
 	test("a reply chosen before a move was applied may continue it but may not turn", () => {
@@ -365,21 +451,20 @@ describe("admission", () => {
 });
 
 describe("notes, reminders and compaction pieces", () => {
-	test("the reminder is a notes copy and every unhandled message, word for word", () => {
-		const rig = new Rig().boot();
+	test("the reminder is a copy of the notes, word for word, and never lists a message", () => {
+		const rig = new Rig({ ...DEFAULT_REDUCE, reminderEvery: 1 }).boot();
 		rig.send(msg("msg-1", "Please bring me three torches, before night."));
 		rig.send({ kind: "notes", text: parseBlock("notes", "Doing: wood.\nCome back: base. Failed: bridge.", 6000).unwrap("notes") });
-		const text = reminderText(rig.state);
-		expect(text).toContain("Please bring me three torches, before night.");
-		expect(text).toContain("Doing: wood.\nCome back: base. Failed: bridge.");
-		rig.send({ kind: "say", replyTo: messageId("msg-1"), text: t("done"), claim: false });
-		expect(reminderText(rig.state)).not.toContain("three torches");
+		rig.effects.length = 0;
+		rig.send({ kind: "turn" });
+		const reminders = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice.text] : []));
+		expect(reminders).toEqual(["A reminder of what you are keeping track of.\nYour notes (revision 1), unchanged:\nDoing: wood.\nCome back: base. Failed: bridge."]);
 	});
 
 	test("a reminder arrives every N turns, not on ordinary turns, and 0 turns it off", () => {
 		const reminders = (every: number, turns: number) => {
 			const rig = new Rig({ ...DEFAULT_REDUCE, reminderEvery: every }).boot();
-			rig.send(msg("msg-1", "remember the chest"));
+			rig.send({ kind: "notes", text: t("the chest is at the base") });
 			rig.effects.length = 0;
 
 			for (let i = 0; i < turns; i++) rig.send({ kind: "turn" });
@@ -391,6 +476,28 @@ describe("notes, reminders and compaction pieces", () => {
 		expect(reminders(5, 5)).toBe(1);
 		expect(reminders(5, 23)).toBe(4);
 		expect(reminders(0, 100)).toBe(0);
+	});
+
+	test("any message reaches the agent as exactly one urgent notice that quotes it, and changes nothing else", () => {
+		fc.assert(
+			fc.property(fc.string({ minLength: 1, maxLength: 200 }), (body) => {
+				const rig = new Rig().boot().instruct();
+				const before = { ...rig.state, cursor: 0 };
+				rig.effects.length = 0;
+				rig.send({ kind: "message", message: { id: messageId("m"), text: t(body) } });
+				const notices = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
+
+				return rig.effects.length === 1 && notices[0]?.urgent === true && notices[0].text === `A player wrote: "${t(body)}"` && JSON.stringify({ ...rig.state, cursor: 0 }) === JSON.stringify(before);
+			}),
+		);
+	});
+
+	test("there is nothing to remind of while the notes are empty", () => {
+		const rig = new Rig({ ...DEFAULT_REDUCE, reminderEvery: 2 }).boot();
+		rig.effects.length = 0;
+
+		for (let i = 0; i < 6; i++) rig.send({ kind: "turn" });
+		expect(rig.effects).toEqual([]);
 	});
 
 	test("writing notes or compacting counts as having shown them, so the count starts again", () => {
@@ -407,20 +514,22 @@ describe("notes, reminders and compaction pieces", () => {
 		expect(rig.effects.filter((e) => e.kind === "notify")).toHaveLength(1);
 	});
 
-	test("a summary carries notes and unhandled owner messages verbatim, and the running action and its generation", () => {
+	test("a summary starts with the notes in full, then the running action and its generation", () => {
 		const rig = new Rig().boot().instruct();
 		rig.send(msg("msg-1", "Please keep the red door closed."));
-		rig.send({ kind: "notes", text: t("Gathering wood. Door request pending.") });
+		const notes = `Gathering wood.\n${"Door request pending. ".repeat(250).trim()}`;
+		const parsed = parseBlock("notes", notes, 6000).unwrap("notes");
+		expect(parsed.length).toBeGreaterThan(5000);
+		rig.send({ kind: "notes", text: parsed });
 		const started = rig.start();
 		rig.returned(started, move());
 		const summary = buildSummary(rig.state, [], instant(rig.t));
-		expect(summary.startsWith(SUMMARY_MARK)).toBe(true);
-		expect(summary).toContain("Please keep the red door closed.");
-		expect(summary).toContain("Gathering wood. Door request pending.");
+		expect(summary.startsWith(`${SUMMARY_MARK}\nYour notes (revision 1), unchanged:\n${parsed}\n`)).toBe(true);
+		expect(summary).not.toContain("red door closed");
 		const live = rig.state.control.action;
 
 		if (live?.kind !== "proposed") throw new Error("an action should be live");
-		expect(summary).toContain(live.action.id);
+		expect(summary.indexOf(live.action.id)).toBeGreaterThan(parsed.length);
 		expect(summary).toContain(`generation ${rig.state.control.fence}`);
 	});
 
@@ -445,10 +554,11 @@ describe("the journal as the agent reads it", () => {
 		rig.send(msg("msg-1", "build a wooden hut near the river"));
 		rig.send({ kind: "notes", text: t("the hut goes near the river") });
 		rig.signal(damage);
-		rig.send({ kind: "say", replyTo: null, text: t("I will build the hut"), claim: false });
+		rig.send({ kind: "say", text: t("I will build the hut"), claim: false });
 		const lines = journalLines(rig.journal);
 		const hits = searchJournal(lines, "hut river", 10);
 		expect(hits.length).toBeGreaterThanOrEqual(3);
+		expect(hits[0]).toContain("a player wrote: build a wooden hut near the river");
 		expect(hits.join("\n")).not.toMatch(/seed|scene_digest|rcon|telemetry/i);
 		expect(searchJournal(lines, "zzzz", 5)).toEqual([]);
 

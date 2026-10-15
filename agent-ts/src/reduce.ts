@@ -1,4 +1,4 @@
-import { admit, DEFAULT_LIMITS, type AdmissionLimits } from "./admit.ts";
+import { admit } from "./admit.ts";
 import { describeIntent, describeOutcome, describeRefusal } from "./describe.ts";
 import type {
 	AcceptedAction,
@@ -9,20 +9,22 @@ import type {
 	CancelReason,
 	DecisionBasis,
 	Effect,
+	MotorIntent,
 	Notice,
 	ObservationMeta,
 	OperatorCommand,
+	Rejection,
 	SessionEvent,
 	Transition,
+	UserMessage,
 	VisualSignal,
 } from "./domain.ts";
-import type { ActionId, BoundedText, Instant, MessageId, ObservationId, SessionId } from "./ids.ts";
+import type { ActionId, Instant, ObservationId, SessionId } from "./ids.ts";
 import { eventId, fence, instant, nextFence, nextRevision, plus, revision } from "./ids.ts";
 import { initialScreen, isGameScreen, renderScreenState, unreportedScreen } from "./screen.ts";
 
 export type ReduceConfig = {
-	limits: AdmissionLimits;
-	/** The notes and unhandled owner messages are shown again every this many agent turns. 0 turns the reminder off. */
+	/** The notes are shown again every this many agent turns. 0 turns the reminder off. */
 	reminderEvery: number;
 	/**
 	 * A claim is held and the agent shown a new picture; a second claim from `minMs` to `maxMs` later confirms it and only then is it said
@@ -31,7 +33,7 @@ export type ReduceConfig = {
 	claimCheck: { minMs: number; maxMs: number } | null;
 };
 
-export const DEFAULT_REDUCE: ReduceConfig = { limits: DEFAULT_LIMITS, reminderEvery: 20, claimCheck: { minMs: 1000, maxMs: 60_000 } };
+export const DEFAULT_REDUCE: ReduceConfig = { reminderEvery: 20, claimCheck: { minMs: 1000, maxMs: 60_000 } };
 
 const MAX_RECENT = 12;
 
@@ -58,7 +60,6 @@ export function initialSession(id: SessionId, profile: AgentProfile): AgentSessi
 		control: { bridgeSession: null, fence: fence(1), owner: "none", instruction: null, gui: { instruction: null, recent: [] }, action: null, applied: [], steps: { count: 0, since: instant(0) } },
 		screen: initialScreen(),
 		frames: { latest: null, used: {} },
-		inbox: [],
 		notes: { text: null, revision: revision(0) },
 		turns: { total: 0, sinceReminder: 0 },
 		inflight: { movement: null, gui: null },
@@ -160,8 +161,8 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 	setControl(d, { applied: [], bridgeSession: e.bridge, instruction: null, owner: "none", gui: { instruction: null, recent: [] }, steps: { count: 0, since: d.at } });
 
 	if (first) {
-		const waiting = d.s.inbox.map((m) => ` ${ownerMessageText(m)}`).join("");
-		notify(d, false, `The game session has started. You are ${d.s.profile.name}.${waiting} Look at the picture, decide what is worth doing, and begin. Write notes if you want to keep track of something.\n${screenText(d)}`);
+		const opening = e.opening ? `${e.opening}\n\n` : "";
+		notify(d, false, `${opening}The game has started. You are ${d.s.profile.name}.\n${screenText(d)}`);
 
 		return;
 	}
@@ -169,7 +170,7 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 	d.s = { ...d.s, safetyRevision: nextRevision(d.s.safetyRevision) };
 	revokeInput(d, "restart");
 
-	if (!wasHeld) notify(d, true, `You were restarted. Any input that was running has an unknown outcome and every movement instruction is gone. Look at the picture before you act. Your notes and the messages you have not handled are unchanged.\n${screenText(d)}`);
+	if (!wasHeld) notify(d, true, `You were restarted. Any input that was running has an unknown outcome and every movement instruction is gone. Look at the picture before you act. Your notes are unchanged.\n${screenText(d)}`);
 }
 
 function onVisual(d: Draft, e: Extract<SessionEvent, { kind: "visual" }>): void {
@@ -179,12 +180,17 @@ function onVisual(d: Draft, e: Extract<SessionEvent, { kind: "visual" }>): void 
 	const signal: VisualSignal = e.signal;
 
 	switch (signal.kind) {
-		case "damage":
-			bumpSafety(d, "safety");
+		case "damage": {
+			const { instruction } = d.s.control;
 			d.s = { ...d.s, lastDamageAt: d.at };
-			notify(d, true, `Your health dropped from ${signal.from} to ${signal.to}. I stopped all input and cleared your movement instruction. The newest picture is attached; look for what hurt you before moving again.\n${screenText(d)}`);
+
+			if (instruction !== null) setControl(d, { instruction: { ...instruction, pendingDamage: { from: instruction.pendingDamage?.from ?? signal.from, to: signal.to } } });
+			const movement = instruction === null ? "There is no movement instruction." : "Your movement instruction stands, and the movement controller is told of the drop on its next request.";
+			notify(d, true, `Your health dropped from ${signal.from} to ${signal.to}. Nothing was stopped: input that was running keeps running. ${movement} The newest picture is attached; look at what hurt you and decide whether to change course.\n${screenText(d)}`);
 
 			return;
+		}
+
 		case "death":
 			bumpSafety(d, "safety");
 			d.s = { ...d.s, mode: "recovering", lastDamageAt: d.at };
@@ -268,22 +274,11 @@ function onAction(d: Draft, e: Extract<SessionEvent, { kind: "action" }>): void 
 	else if (action.path === "direct" && outcome.kind !== "superseded") notify(d, false, `Your action finished. ${line}\n${screenText(d)}`);
 }
 
-const ownerMessageText = (message: { id: MessageId; kind: "message" | "remember-request"; text: BoundedText }): string =>
-	`The owner ${message.kind === "remember-request" ? "asked you to remember this" : "wrote"} (${message.id}): "${message.text}"\nIf you have dealt with it, say so with the say tool and its reply_to.`;
-
-/** A message that arrives before the first boot is kept for the first notice, so the first turn sees it with the first picture. */
-function enqueueMessage(d: Draft, message: { id: MessageId; kind: "message" | "remember-request"; text: BoundedText }): void {
-	if (d.s.inbox.some((m) => m.id === message.id)) return;
-	d.s = { ...d.s, inbox: [...d.s.inbox, { ...message, at: d.at }] };
-
-	if (d.s.mode !== "starting") notify(d, true, ownerMessageText(message));
-}
+/** The one place a message from a player becomes text for the model. */
+export const messageNotice = (message: UserMessage): string => `A player wrote: "${message.text}"`;
 
 function onOperator(d: Draft, command: OperatorCommand): void {
 	switch (command.kind) {
-		case "message":
-		case "remember-request":
-			return enqueueMessage(d, command);
 		case "pause":
 		case "stop":
 			d.s = { ...d.s, mode: command.kind === "pause" ? "paused" : "stopped" };
@@ -295,7 +290,7 @@ function onOperator(d: Draft, command: OperatorCommand): void {
 		case "resume":
 			if (d.s.mode !== "paused") return;
 			d.s = { ...d.s, mode: "recovering" };
-			notify(d, true, `The owner resumed you. Look at the picture before you act.\n${screenText(d)}`);
+			notify(d, true, `You were resumed after a pause.\n${screenText(d)}`);
 
 			return;
 	}
@@ -317,12 +312,19 @@ function basisFor(d: Draft, observation: ObservationMeta, path: DecisionBasis["p
 	return { observation: observation.id, safetyRevision: d.s.safetyRevision, instructionRevision: control.instruction?.revision ?? null, fence: control.fence, path };
 }
 
+const refused = (d: Draft, path: DecisionBasis["path"], intent: MotorIntent, reason: Rejection): void => {
+	d.effects.push({ kind: "refused", path, intent, reason });
+};
+
 function onDirect(d: Draft, e: Extract<SessionEvent, { kind: "direct" }>): void {
 	recordFrame(d, e.observation);
-	const verdict = admit(e.proposal, basisFor(d, e.observation, "direct"), d.s, d.at, null, d.config.limits);
+	const verdict = admit(e.proposal, basisFor(d, e.observation, "direct"), d.s, d.at, null);
 	verdict.match({
 		ok: (action) => startAction(d, action),
-		err: (refusal) => notify(d, false, `Your action was not applied: ${describeIntent(e.proposal.intent)}. It was refused because ${describeRefusal(refusal.reason)}.`, false),
+		err: (refusal) => {
+			refused(d, "direct", e.proposal.intent, refusal.reason);
+			notify(d, false, `Your action was not applied: ${describeIntent(e.proposal.intent)}. It was refused because ${describeRefusal(refusal.reason)}.`, false);
+		},
 	});
 }
 
@@ -343,7 +345,7 @@ function onInstruction(d: Draft, e: Extract<SessionEvent, { kind: "instruction" 
 	d.s = { ...d.s, counters: { ...d.s.counters, instruction: n } };
 	const inGame = isGameScreen(d.s.screen.kind);
 	setControl(d, {
-		instruction: { text: instruction.text, anchor: instruction.anchor, revision: revision(n), startedAt: d.at, validUntil: plus(d.at, instruction.ttlMs), progressWindowMs: instruction.progressWindowMs },
+		instruction: { text: instruction.text, pendingDamage: null, anchor: instruction.anchor, revision: revision(n), startedAt: d.at, validUntil: plus(d.at, instruction.ttlMs), progressWindowMs: instruction.progressWindowMs },
 		owner: inGame && d.s.mode !== "disconnected" ? "movement" : d.s.control.owner,
 		steps: { count: 0, since: d.at },
 	});
@@ -354,10 +356,11 @@ function onDecisionReturned(d: Draft, e: Extract<SessionEvent, { kind: "decision
 
 	if (slot === null || slot.decision !== e.decision) return;
 	d.s = { ...d.s, inflight: { ...d.s.inflight, [e.basis.path === "gui" ? "gui" : "movement"]: null }, failures: { calls: 0 } };
-	const verdict = admit(e.proposal, e.basis, d.s, d.at, e.decision, d.config.limits);
+	const verdict = admit(e.proposal, e.basis, d.s, d.at, e.decision);
 	verdict.match({
 		ok: (action) => startAction(d, action),
 		err: (refusal) => {
+			refused(d, e.basis.path, e.proposal.intent, refusal.reason);
 			addRecent(d, `${e.basis.path} controller: ${describeIntent(e.proposal.intent)} not accepted (${refusal.reason}).`);
 		},
 	});
@@ -416,10 +419,7 @@ function onSay(d: Draft, e: Extract<SessionEvent, { kind: "say" }>): void {
 		return;
 	}
 
-	const { replyTo } = e;
-
-	if (replyTo !== null) d.s = { ...d.s, inbox: d.s.inbox.filter((m) => m.id !== replyTo) };
-	d.effects.push({ kind: "say", replyTo, text: e.text });
+	d.effects.push({ kind: "say", text: e.text });
 
 	if (!e.claim) return;
 	d.s = { ...d.s, claims: keepLast([...d.s.claims, { text: e.text, at: d.at }], MAX_CLAIMS), claimCheck: null };
@@ -433,18 +433,12 @@ function onTurn(d: Draft): void {
 
 	if (every <= 0 || turns.sinceReminder < every) return;
 	d.s = { ...d.s, turns: { ...turns, sinceReminder: 0 } };
-	notify(d, false, reminderText(d.s), false);
+
+	if (d.s.notes.text !== null) notify(d, false, `A reminder of what you are keeping track of.\n${notesPage(d.s)}`, false);
 }
 
-/** The notes and the unhandled owner messages, word for word. A reminder event and every compaction summary use it. */
-export function reminderText(s: AgentSession): string {
-	const lines = ["A reminder of what you are keeping track of."];
-	lines.push(s.notes.text === null ? "Your notes are empty." : `Your notes (revision ${s.notes.revision}), unchanged:\n${s.notes.text}`);
-
-	if (s.inbox.length > 0) lines.push("Messages from the owner you have not handled:", ...s.inbox.map((m) => `- ${m.id}: "${m.text}"`));
-
-	return lines.join("\n");
-}
+/** The notes, word for word. A reminder event and every compaction summary show them this way. */
+export const notesPage = (s: AgentSession): string => (s.notes.text === null ? "Your notes are empty." : `Your notes (revision ${s.notes.revision}), unchanged:\n${s.notes.text}`);
 
 function onTimer(d: Draft, e: Extract<SessionEvent, { kind: "timer" }>): void {
 	const { instruction } = d.s.control;
@@ -505,7 +499,7 @@ export function reduce(state: AgentSession, event: SessionEvent, config: ReduceC
 			onAction(d, event);
 			break;
 		case "message":
-			enqueueMessage(d, event.message);
+			notify(d, true, messageNotice(event.message));
 			break;
 		case "operator":
 			onOperator(d, event.command);
@@ -538,6 +532,9 @@ export function reduce(state: AgentSession, event: SessionEvent, config: ReduceC
 		case "decision-started": {
 			const inflight = { decision: event.decision, startedAt: event.at, basis: event.basis };
 			recordFrame(d, event.observation);
+			const { instruction } = d.s.control;
+
+			if (event.basis.path === "movement" && instruction !== null) setControl(d, { instruction: { ...instruction, pendingDamage: null } });
 			d.s = { ...d.s, inflight: { ...d.s.inflight, [event.basis.path === "gui" ? "gui" : "movement"]: inflight }, counters: { ...d.s.counters, decision: d.s.counters.decision + 1 } };
 			break;
 		}

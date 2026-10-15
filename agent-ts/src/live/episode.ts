@@ -6,7 +6,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { Value } from "typebox/value";
 import { systemClock } from "../clock.ts";
 import { context as background } from "../controller.ts";
-import { apiKeyFromModelsFile, endpointProvider, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../endpoint.ts";
+import { CLAUDE_PROVIDER, type ClaudeEndpoint, claudeProvider, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../claude.ts";
 import { FrameStore } from "../frames.ts";
 import { bootId, type Instant, messageId, sessionId, text } from "../ids.ts";
 import { REPO_ROOT } from "../paths.ts";
@@ -17,6 +17,7 @@ import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
 import type { CallUsage, ControlPolicy, GuiPolicy } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
 import { AgentRuntime } from "../runtime.ts";
+import { readStanding } from "../standing.ts";
 import { BridgePort } from "./bridge-port.ts";
 import { OwnerInbox } from "./inbox.ts";
 import { pixelAnalyzer } from "./pixels.ts";
@@ -29,23 +30,34 @@ export type MovementBackend = (typeof MOVEMENT_BACKENDS)[number];
 /** How an episode ended, as the last stdout line says it: the agent claimed it was done, the time ran out, or someone stopped it. */
 export type EpisodeOutcome = "reached" | "time" | "stopped";
 
+/** The opening message for a liveeval episode: the objective, and how to say it is done. */
+export const objectiveOpening = (objective: string): string => `${objective}. When you have done it, say so with say and set claim.`;
+
 export type EpisodeOptions = {
-	/** The owner's first message, for a liveeval episode, which ends when the agent claims it is done. Null for an open session, which a claim does not end. */
+	/** The task of a liveeval episode, which ends when the agent claims it is done. Null for an open session, which a claim does not end. */
 	objective: string | null;
+	/** The opening message, or "" for none. A liveeval episode's is `objectiveOpening(objective)`. */
+	opening: string;
 	seconds: number;
-	/** The file the owner appends messages to, one per line. Default: `inbox.txt` in the run directory. */
+	/** The file messages are appended to, one per line. Default: `inbox.txt` in the run directory. */
 	inbox: string | null;
 	/** The step log liveeval reads. Default: `steps.jsonl` in the run directory. */
 	log: string | null;
 	movement: MovementBackend;
+	/** Where every Claude call goes. Resolved at startup, so a missing variable is a plain error before the episode starts. */
+	endpoint: ClaudeEndpoint;
 	/** Ask the mod for its height grid and put it beside the pictures in both models' requests. Off by default; the manifest records it. */
 	heightGrid: boolean;
+	/** The same for the crosshair target (`--crosshair`): the block, fluid or entity under it, by name, with its distance up to 12 blocks. */
+	crosshair: boolean;
+	/** The same for the entities in view (`--entities`): kind, where on the screen and distance up to 12 blocks. */
+	entities: boolean;
 	bridgeUrl: string;
 	tokenFile: string;
 	argv: readonly string[];
 };
 
-const PROFILE = { name: text("lamo", 60), about: text("A curious character who likes exploring, building and helping the owner.", 120) };
+const PROFILE = { name: text("lamo", 60), about: text("A curious character who likes exploring and building.", 120) };
 
 const stepUsage = (usage: CallUsage | null): StepUsage | null => (usage === null ? null : { input_tokens: usage.inputTokens, output_tokens: usage.outputTokens, cache_read_input_tokens: 0 });
 
@@ -81,12 +93,13 @@ class CallCosts {
 }
 
 /**
- * One live run. A liveeval episode has an objective, the owner's first message, and ends at the time limit, when the agent claims it is
+ * One live run. A liveeval episode has an objective, sent as the opening message, and ends at the time limit, when the agent claims it is
  * done, or on SIGINT or SIGTERM. An open session has no objective and ends only at the time limit or on a signal. In both, every line
- * appended to the inbox file is an owner message. Every key is released at the end. The run directory gets the manifest, every model
+ * appended to the inbox file is a message from a player. Every key is released at the end. The run directory gets the manifest, every model
  * call, the session events, the frames the decisions used and the agent's own sqlite store.
  */
 export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcome> {
+	const { endpoint } = options;
 	const context = runContext();
 	const label = Value.Check(LabelledContext, context) ? context.label : options.objective === null ? "session" : "async";
 	const dir = runDirectory(REPO_ROOT, label);
@@ -99,6 +112,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		harness: "agent-ts-async",
 		label,
 		objective: options.objective,
+		opening: options.opening,
 		outcome: null,
 		steps: null,
 		argv: [...options.argv],
@@ -106,15 +120,14 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		model: { id: SONNET_MEDIUM.id, request_fields: { ...thinkingFields(SONNET_MEDIUM.thinking) } },
 		controllers: { movement: movementName, gui: `${SONNET_LOW.id} ${SONNET_LOW.thinking.kind === "adaptive" ? SONNET_LOW.thinking.effort : "off"}` },
 		height_grid: options.heightGrid,
+		crosshair: options.crosshair,
+		entities: options.entities,
 		context,
 	});
 
-	const key = apiKeyFromModelsFile();
-
-	if (key.isErr()) throw new Error(key.error.message);
 	const models = createModels();
-	models.setProvider(endpointProvider(key.value));
-	models.setProvider(options.movement === "decider" ? deciderProvider() : haikuMockProvider());
+	models.setProvider(claudeProvider(endpoint));
+	models.setProvider(options.movement === "decider" ? deciderProvider() : haikuMockProvider({ endpoint }));
 	const store = new FrameStore();
 	const readFrame = (image: Parameters<FrameStore["read"]>[0]) => store.read(image).unwrapOr(new Uint8Array());
 	const costs = new CallCosts();
@@ -129,7 +142,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		recorder.saveFrame(bytes.value);
 	};
 
-	const inner = classifierPolicy({ models, model: options.movement === "decider" ? deciderModel() : haikuMockModel(), readFrame, timeoutMs: 5000 });
+	const inner = classifierPolicy({ models, model: options.movement === "decider" ? deciderModel() : haikuMockModel(endpoint.baseUrl), readFrame, timeoutMs: 5000 });
 
 	const movement: ControlPolicy = {
 		async propose(packet, signal) {
@@ -139,13 +152,13 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 			const usage = result.isOk() ? result.value.usage : null;
 			costs.set("movement", packet.image.sha256, { latencyMs, usage: stepUsage(usage) });
 			saveFrame(packet.image);
-			recorder.call({ service: `movement-${movementName}`, frame: packet.image.sha256, instruction: packet.instruction, screen: packet.screen, height_grid: packet.heightGrid, frame_age_ms: packet.ageMs, latency_ms: latencyMs, result: result.isOk() ? result.value : null, error: result.isErr() ? { why: result.error.why, message: result.error.message } : null });
+			recorder.call({ service: `movement-${movementName}`, frame: packet.image.sha256, instruction: packet.instruction, screen: packet.screen, height_grid: packet.heightGrid, crosshair: packet.crosshair, entities: packet.entities, frame_age_ms: packet.ageMs, latency_ms: latencyMs, result: result.isOk() ? result.value : null, error: result.isErr() ? { why: result.error.why, message: result.error.message } : null });
 
 			return result;
 		},
 	};
 
-	const innerGui = sonnetGui({ readFrame });
+	const innerGui = sonnetGui({ readFrame, endpoint });
 
 	const gui: GuiPolicy = {
 		async propose(packet, signal) {
@@ -178,26 +191,28 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		recorder.call({ service: "main-sonnet", model: message.model, latency_ms: latencyMs, stop_reason: message.stopReason, error: message.errorMessage ?? null, usage: message.usage, thinking_level: message.providerThinkingLevel ?? null, tool_calls: tools, text: said, thinking });
 	};
 
-	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid });
+	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid, crosshair: options.crosshair, entities: options.entities });
 
-	await port.warmHeightGrid();
+	await port.warmReads();
 
 	const runtime = await AgentRuntime.open({
 		port,
 		clock: systemClock,
 		storage: await openNodeSqliteStorage(join(dir, "session.sqlite")),
 		models,
-		model: { provider: "claude", modelId: SONNET_MEDIUM.id },
+		model: { provider: CLAUDE_PROVIDER, modelId: SONNET_MEDIUM.id },
 		movement,
 		gui,
 		analyzer: pixelAnalyzer(),
 		store,
 		session: sessionId("live"),
 		profile: PROFILE,
+		standing: readStanding(),
+		opening: options.opening,
 		processBoot: bootId(`live-${Date.now().toString(36)}`),
-		onSay: (reply) => {
-			recorder.event("say", { reply_to: reply.replyTo, text: reply.text });
-			console.error(`lamo says: ${reply.text}`);
+		onSay: (said) => {
+			recorder.event("say", { text: said });
+			console.error(`lamo says: ${said}`);
 		},
 		onClaim: (claim) => {
 			recorder.event("claim", { text: claim });
@@ -206,6 +221,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 			claimed = true;
 			wake();
 		},
+		onRefusal: ({ path, intent, reason }) => recorder.event("refused", { path, intent, reason }),
 		onError: (error) => {
 			recorder.event("error", { error });
 			console.error(`error: ${error}`);
@@ -230,7 +246,6 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	process.on("SIGINT", stop("SIGINT"));
 	process.on("SIGTERM", stop("SIGTERM"));
 
-	if (options.objective !== null) await runtime.send({ kind: "message", id: messageId("objective"), text: text(`${options.objective}. When you have done it, tell me with say and set claim.`, 500) });
 	const inbox = new OwnerInbox(options.inbox ?? join(dir, "inbox.txt"));
 	const started = await runtime.start();
 
@@ -240,15 +255,15 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		throw new Error(`the bridge did not start: ${started.error.message}`);
 	}
 
-	console.error(`run: ${dir}\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\nowner inbox: ${inbox.file} (append one line per message)`);
+	console.error(`run: ${dir}\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\ninbox: ${inbox.file} (append one line per message)`);
 	let messages = 0;
 
 	const readInbox = setInterval(() => {
 		for (const line of inbox.poll()) {
 			messages += 1;
-			const id = messageId(`owner-${messages}`);
-			recorder.event("owner", { id, text: line });
-			runtime.send({ kind: "message", id, text: text(line, 500) }).catch((error) => recorder.event("error", { error: String(error) }));
+			const id = messageId(`chat-${messages}`);
+			recorder.event("chat", { id, text: line });
+			runtime.dispatch({ kind: "message", message: { id, text: text(line, 500) } }).catch((error) => recorder.event("error", { error: String(error) }));
 		}
 	}, 500);
 

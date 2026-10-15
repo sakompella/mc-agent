@@ -18,4 +18,4 @@ The server is reached over Tailscale; RCON details live in `run/site.env`. See A
 
 ## Evidence
 
-docs/OWNER_RULES.md, docs/STACK.md
+the rules list of 2026-10-09 (`git show d13e08b:docs/OWNER_RULES.md`), docs/STACK.md

@@ -17,7 +17,7 @@ internal object BridgeHttp {
     private const val MAX_BODY_BYTES = 8192
 
     private val gson = Gson()
-    private val heightGridQuery = Regex("frame=(0|[1-9][0-9]{0,18})")
+    private val frameQuery = Regex("frame=(0|[1-9][0-9]{0,18})")
     private val encoders = Semaphore(2)
     private val frameOptions = setOf("format", "width", "height", "quality")
 
@@ -88,13 +88,18 @@ internal object BridgeHttp {
             }
             "/height-grid" -> {
                 expect(method, "GET")
-                val frame = heightGridQuery.matchEntire(x.requestURI.rawQuery ?: "")?.groupValues?.get(1)?.toLong()
-                requireNotNull(frame) { "Expected frame=<X-Frame-Id of a frame>" }
-                val now = System.nanoTime()
-                Lamo.heightGridWantedUntil.accumulateAndGet(now + FrameGrids.LEASE_NS, FrameGrids::later)
-                val grid = FrameGrids.forFrame(Lamo.heightGrids, frame, now) ?: return json(x, 503, mapOf("error" to "No height grid for that frame"))
-                x.responseHeaders.set("X-Frame-Id", grid.frameId.toString())
-                json(x, 200, grid.report.wire())
+                val grid = frameRead(x, Lamo.heightGrids) ?: return json(x, 503, mapOf("error" to "No height grid for that frame"))
+                json(x, 200, grid.wire())
+            }
+            "/crosshair" -> {
+                expect(method, "GET")
+                val report = frameRead(x, Lamo.crosshairs) ?: return json(x, 503, mapOf("error" to "No crosshair for that frame"))
+                send(x, 200, report.json())
+            }
+            "/entities" -> {
+                expect(method, "GET")
+                val report = frameRead(x, Lamo.entitiesInView) ?: return json(x, 503, mapOf("error" to "No entities for that frame"))
+                json(x, 200, report.wire())
             }
             "/frame" -> {
                 expect(method, "GET")
@@ -114,10 +119,21 @@ internal object BridgeHttp {
         )
     }
 
+    /** The read of the frame the request names, or null while there is none; the request also keeps reads of that kind coming. */
+    private fun <T> frameRead(x: HttpExchange, lease: ReadLease<T>): T? {
+        val frame = frameQuery.matchEntire(x.requestURI.rawQuery ?: "")?.groupValues?.get(1)?.toLong()
+        requireNotNull(frame) { "Expected frame=<X-Frame-Id of a frame>" }
+        val read = lease.request(frame, System.nanoTime()) ?: return null
+        x.responseHeaders.set("X-Frame-Id", read.frameId.toString())
+        return read.report
+    }
+
     private fun expect(actual: String, expected: String) = require(actual == expected) { "Expected $expected" }
 
-    private fun json(x: HttpExchange, code: Int, value: Any) {
-        val body = gson.toJson(value).toByteArray()
+    private fun json(x: HttpExchange, code: Int, value: Any) = send(x, code, gson.toJson(value))
+
+    private fun send(x: HttpExchange, code: Int, text: String) {
+        val body = text.toByteArray()
         x.responseHeaders.set("Content-Type", "application/json")
         x.responseHeaders.set("Cache-Control", "no-store")
         x.sendResponseHeaders(code, body.size.toLong())

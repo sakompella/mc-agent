@@ -26,16 +26,16 @@ export type AgentScriptOptions = {
 	latencyMs?: (call: number) => number;
 	/** The agent presses the inventory key every this many finished chops. 0 never. */
 	inventoryEvery?: number;
-	/** Owner messages with this word in them are read but never answered, so they stay unhandled. */
-	leaveUnhandled?: string;
+	/** Messages with this word in them are read but never answered. */
+	ignoreMessagesWith?: string;
 };
 
-export type AgentScript = { calls: number; /** When true the agent only answers the owner and ignores everything else, so a test can hold it idle. */ passive: boolean; seen: Seen[]; /** Every request the model was sent, in order. */ requests: (readonly Message[])[]; install(faux: FauxProviderHandle): void };
+export type AgentScript = { calls: number; /** When true the agent only answers messages and ignores everything else, so a test can hold it idle. */ passive: boolean; seen: Seen[]; /** Every request the model was sent, in order. */ requests: (readonly Message[])[]; install(faux: FauxProviderHandle): void };
 
-const MOVE_WORDS = /session has started|Your action finished|ended|handed back|stopped|restarted|lost sight|You died|screen is back|keeps failing|not a movement|Nothing in the picture/i;
+const MOVE_WORDS = /game has started|Your action finished|ended|handed back|stopped|restarted|lost sight|You died|screen is back|keeps failing|not a movement|Nothing in the picture/i;
 
 /**
- * A scripted main model for the simulator. It chops trees in jobs of two logs, keeps notes, claims each finished job, follows the owner when
+ * A scripted main model for the simulator. It chops trees in jobs of two logs, keeps notes, claims each finished job, follows a player when
  * asked and lets go when told, and reads every event the way the real one would: from text and the picture. It is a fake model, so it
  * decides from the event text with patterns; the path it exercises is the real one.
  */
@@ -64,25 +64,25 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 		const tools: ReturnType<typeof fauxToolCall>[] = [];
 		const move = (instruction: string, seconds = 20) => tools.push(fauxToolCall("move", { instruction, seconds }));
 		const note = (value: string) => tools.push(fauxToolCall("notes", { text: value }));
-		const message = /\(([A-Za-z0-9_.:-]+)\): "([^"]*)"/.exec(body);
+		const message = /^A player wrote: "([^"]*)"/.exec(body);
 
-		if (message !== null && /The owner/.test(body)) {
-			const [, id, said] = message;
+		if (message !== null) {
+			const said = message[1] ?? "";
 
-			if (options.leaveUnhandled !== undefined && (said ?? "").includes(options.leaveUnhandled)) return fauxAssistantMessage(fauxText("I will keep that in mind."));
+			if (options.ignoreMessagesWith !== undefined && said.includes(options.ignoreMessagesWith)) return fauxAssistantMessage(fauxText("I will keep that in mind."));
 
-			if (/stop following|that's enough/i.test(said ?? "")) {
+			if (/stop following|that's enough/i.test(said)) {
 				following = false;
-				tools.push(fauxToolCall("say", { text: "Thanks. Back to my wood.", reply_to: id ?? "", claim: true }));
+				tools.push(fauxToolCall("say", { text: "Thanks. Back to my wood.", claim: true }));
 				move("walk to the next tree ahead");
-			} else if (/follow/i.test(said ?? "")) {
+			} else if (/follow/i.test(said)) {
 				following = true;
-				tools.push(fauxToolCall("say", { text: "On my way.", reply_to: id ?? "" }));
-				note(`Following the owner because they asked (${id}). Wood job paused at ${chopped} chopped.`);
+				tools.push(fauxToolCall("say", { text: "On my way." }));
+				note(`Following the other player because they asked. Wood job paused at ${chopped} chopped.`);
 				move("stay close to the other player you can see", 90);
 			} else {
-				tools.push(fauxToolCall("say", { text: "Noted, I will keep that in mind.", reply_to: id ?? "" }));
-				note(`The owner said: ${said}. Keep it in mind. Chopping wood meanwhile (${chopped} so far).`);
+				tools.push(fauxToolCall("say", { text: "Noted, I will keep that in mind." }));
+				note(`A player said: ${said}. Keep it in mind. Chopping wood meanwhile (${chopped} so far).`);
 			}
 
 			return fauxAssistantMessage(tools.length > 0 ? [fauxText("Reading the message."), ...tools] : fauxText("ok"), { stopReason: "toolUse" });
@@ -151,7 +151,7 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 	};
 }
 
-/** The movement controller of the hour: walk toward what is ahead, stop near the owner, hand back near a tree. */
+/** The movement controller of the hour: walk toward what is ahead, stop near the other player, hand back near a tree. */
 export function hourMovementScript(readFrame: ReadFrame): MovementScript {
 	return (packet) => {
 		const view = decodeFrame(readFrame(packet.image));

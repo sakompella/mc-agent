@@ -20,7 +20,7 @@ Single-context repo (most repos):
 ├── docs/adr/
 │   ├── README.md
 │   ├── human-approved/
-│   │   └── 0001-screenshot-only-agent.md
+│   │   └── 0030-agent-sees-only-the-players-screen.md
 │   └── ai-approved/
 │       └── 0012-hidden-fabric-client.md
 └── agent-ts/, liveeval/, mod/, server/, ...

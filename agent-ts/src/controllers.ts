@@ -5,6 +5,8 @@ import type { AgentSession, DecisionBasis, DecisionFailure, DecisionPath } from 
 import type { DecisionId, Instant, ObservationId } from "./ids.ts";
 import { decisionId, instant, text } from "./ids.ts";
 import type { ErrorSink } from "./errors.ts";
+import { renderCrosshair } from "./crosshair.ts";
+import { renderEntities } from "./entities.ts";
 import { renderHeightGrid } from "./height-grid.ts";
 import type { FrameHub, HubFrame } from "./observation.ts";
 import { type ControlPacket, type ControlPolicy, DecisionError, type GuiPacket, type GuiPolicy } from "./policy/policy.ts";
@@ -18,8 +20,6 @@ export type ControllersConfig = {
 	movementMinIntervalMs: number;
 	guiMinIntervalMs: number;
 	callLimitMs: number;
-	movementMaxFrameAgeMs: number;
-	guiMaxFrameAgeMs: number;
 	backoffBaseMs: number;
 	backoffMaxMs: number;
 };
@@ -29,8 +29,6 @@ export const DEFAULT_CONTROLLERS: ControllersConfig = {
 	movementMinIntervalMs: 500,
 	guiMinIntervalMs: 400,
 	callLimitMs: 8000,
-	movementMaxFrameAgeMs: 400,
-	guiMaxFrameAgeMs: 2000,
 	backoffBaseMs: 1000,
 	backoffMaxMs: 30_000,
 };
@@ -141,7 +139,7 @@ export class Controllers {
 		if (held !== null && held.kind !== "terminal" && held.action.path !== "movement") return;
 
 		if (now - this.lastMovement < this.config.movementMinIntervalMs || this.backedOff(now)) return;
-		const frame = hub.latest(this.config.movementMaxFrameAgeMs);
+		const frame = hub.latest();
 
 		if (frame === null || frame.observation.id === this.lastMovementFrame) return;
 		hub.track(control.instruction.anchor);
@@ -166,7 +164,7 @@ export class Controllers {
 		this.track(this.runMovement(decision, packet, frame.observation.id, abort));
 	}
 
-	private controlPacket(state: AgentSession, { observation, heightGrid }: HubFrame, at: Instant): ControlPacket {
+	private controlPacket(state: AgentSession, { observation, heightGrid, crosshair, entities }: HubFrame, at: Instant): ControlPacket {
 		const action = state.control.action;
 		const running = action !== null && action.kind !== "terminal" ? action.action : null;
 
@@ -177,7 +175,10 @@ export class Controllers {
 			input: { running: running === null ? null : running.proposal.intent.kind, remainingMs: running === null ? null : Math.max(0, Math.round(running.validUntil - at)) },
 			outcomes: state.recent.slice(-2),
 			screen: state.screen.kind,
+			damage: state.control.instruction?.pendingDamage ?? null,
 			heightGrid: heightGrid === null ? null : renderHeightGrid(heightGrid),
+			crosshair: crosshair === null ? null : renderCrosshair(crosshair),
+			entities: entities === null ? null : renderEntities(entities),
 		};
 	}
 
@@ -229,7 +230,7 @@ export class Controllers {
 		if (held !== null && held.kind !== "terminal") return;
 
 		if (now - this.lastGui < this.config.guiMinIntervalMs || this.backedOff(now)) return;
-		const frame = hub.latest(this.config.guiMaxFrameAgeMs);
+		const frame = hub.latest();
 
 		if (frame === null) return;
 		const decision = decisionId(s.counters.decision + 1);

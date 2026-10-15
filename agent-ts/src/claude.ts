@@ -1,33 +1,22 @@
-import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { createProvider, type Provider } from "@earendil-works/pi-ai";
 import { Result, TaggedError } from "better-result";
 
-/** The endpoint of the Claude calls (ADR-0007). */
-export const ENDPOINT_URL = "http://model-endpoint.example";
+export const CLAUDE_PROVIDER = "claude";
 
-export const ENDPOINT_PROVIDER = "claude";
+export class MissingEndpoint extends TaggedError("MissingEndpoint")<{ message: string }> {}
 
-const MODELS_FILE = join(homedir(), ".prime/agent/models.json");
+/** The Anthropic-compatible endpoint every Claude call goes through. The key stays inside closures and never reaches a log. */
+export type ClaudeEndpoint = { baseUrl: string; apiKey: string };
 
-export class NoApiKey extends TaggedError("NoApiKey")<{ message: string }> {}
+/** The endpoint from `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY`. An empty value counts as missing. */
+export function claudeEndpoint(env: Record<string, string | undefined> = process.env): Result<ClaudeEndpoint, MissingEndpoint> {
+	const given = (name: string): string => env[name] ?? "";
+	const missing = ["ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY"].filter((name) => given(name) === "");
 
-/** The endpoint's key: `MODEL_API_KEY`. It stays inside closures and never reaches a log. */
-export function apiKeyFromModelsFile(): Result<string, NoApiKey> {
-	const fromEnv = process.env.MODEL_API_KEY;
+	if (missing.length > 0) return Result.err(new MissingEndpoint({ message: `${missing.join(" and ")} must be set in the repo root .env` }));
 
-	if (fromEnv !== undefined && fromEnv !== "") return Result.ok(fromEnv);
-
-	return Result.try(() => {
-		const file: { providers: Record<string, { apiKey?: string }> } = JSON.parse(readFileSync(MODELS_FILE, "utf8"));
-
-		return file.providers[ENDPOINT_PROVIDER]?.apiKey ?? "";
-	}).match({
-		ok: (key) => (key === "" ? Result.err(new NoApiKey({ message: `no apiKey for ${ENDPOINT_PROVIDER} in ${MODELS_FILE}` })) : Result.ok(key)),
-		err: () => Result.err(new NoApiKey({ message: `cannot read ${MODELS_FILE}` })),
-	});
+	return Result.ok({ baseUrl: given("ANTHROPIC_BASE_URL"), apiKey: given("ANTHROPIC_API_KEY") });
 }
 
 type Effort = "low" | "medium" | "high";
@@ -57,23 +46,20 @@ export function thinkingFields(thinking: Thinking): ThinkingFields {
 	return fields;
 }
 
-/**
- * The endpoint as a pi-ai provider, so a pi-durable conversation can run on Sonnet 5.5 through it. The key is read when a request is made.
- * The model is the one the owner's models file lists: Sonnet 5.5, 1M context, images in.
- */
-export function endpointProvider(apiKey: string): Provider {
+/** The endpoint as a pi-ai provider, so a pi-durable conversation can run on Sonnet 5.5 through it. Sonnet 5.5: 1M context, images in. */
+export function claudeProvider(endpoint: ClaudeEndpoint): Provider {
 	return createProvider({
-		id: ENDPOINT_PROVIDER,
-		name: "Claude through the endpoint",
-		baseUrl: ENDPOINT_URL,
-		auth: { apiKey: { name: "endpoint key", resolve: async () => ({ auth: { apiKey }, source: "models.json" }) } },
+		id: CLAUDE_PROVIDER,
+		name: "Claude",
+		baseUrl: endpoint.baseUrl,
+		auth: { apiKey: { name: "Anthropic API key", resolve: async () => ({ auth: { apiKey: endpoint.apiKey }, source: "ANTHROPIC_API_KEY" }) } },
 		models: [
 			{
 				id: "claude-sonnet-5-5",
 				name: "Claude Sonnet 5.5",
 				api: "anthropic-messages",
-				provider: ENDPOINT_PROVIDER,
-				baseUrl: ENDPOINT_URL,
+				provider: CLAUDE_PROVIDER,
+				baseUrl: endpoint.baseUrl,
 				reasoning: true,
 				input: ["text", "image"],
 				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },

@@ -5,13 +5,11 @@ import { join } from "node:path";
 import type { JsonValue } from "@earendil-works/chord";
 import { type ClassifierAnswer, type ClassifierApi, type ClassifierContext, type ClassifierModel, type ClassifierResult, createModels } from "@earendil-works/pi-ai";
 import fc from "fast-check";
-import { thinkingFields } from "../src/endpoint.ts";
+import { type ClaudeEndpoint, SONNET_LOW, thinkingFields } from "../src/claude.ts";
 import { observationId } from "../src/ids.ts";
 import { findEvaluatorLeaks } from "./leaks.ts";
 import { guiRequest, parseGuiAnswer, sonnetGui } from "../src/policy/gui-sonnet.ts";
-import { SONNET_LOW } from "../src/endpoint.ts";
 import type { GuiPacket } from "../src/policy/policy.ts";
-import { Result } from "better-result";
 import { classifierPolicy, controlContext, failureOf, MOVEMENT_QUESTIONS } from "../src/policy/classifier.ts";
 import { deciderApiKey, deciderModel, deciderProvider, deciderRequest, envFileValue, normalizeAnswer, stateText } from "../src/policy/decider.ts";
 import { haikuMockModel, haikuMockProvider, haikuRequest } from "../src/policy/haiku-mock.ts";
@@ -21,6 +19,8 @@ import { HttpError, scrub } from "../src/policy/wire.ts";
 const SCREENS = ["game", "inventory"] as const;
 
 const SECRET = "sk-test-SECRET-0123456789";
+
+const ENDPOINT: ClaudeEndpoint = { baseUrl: "http://claude.test", apiKey: SECRET };
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
 
@@ -72,7 +72,10 @@ const controlPacket = (over: Partial<ControlPacket> = {}): ControlPacket => ({
 	input: { running: "forward", remainingMs: 200 },
 	outcomes: ["forward 500 ms applied", "look left applied"],
 	screen: "game",
+	damage: null,
 	heightGrid: null,
+	crosshair: null,
+	entities: null,
 	...over,
 });
 
@@ -101,7 +104,7 @@ const YES_NO_CONTEXT = (): ClassifierContext => {
 };
 
 describe("haiku mock request", () => {
-	const request = haikuRequest(haikuMockModel(), FAST_CONTEXT());
+	const request = haikuRequest(haikuMockModel(ENDPOINT.baseUrl), FAST_CONTEXT());
 
 	test("thinking is disabled, structured output carries one enum per question, and there is no prefill", () => {
 		expect(request.thinking).toEqual({ type: "disabled" });
@@ -111,7 +114,7 @@ describe("haiku mock request", () => {
 		expect(schema.properties.action!.enum).toEqual([...MOVEMENT_CHOICE_IDS]);
 		expect(schema.required).toEqual(["action"]);
 		expect(schema.additionalProperties).toBe(false);
-		expect(haikuRequest(haikuMockModel(), YES_NO_CONTEXT()).output_config.format.schema.properties.daytime!.enum).toEqual(["yes", "no"]);
+		expect(haikuRequest(haikuMockModel(ENDPOINT.baseUrl), YES_NO_CONTEXT()).output_config.format.schema.properties.daytime!.enum).toEqual(["yes", "no"]);
 		expect(request.max_tokens).toBeLessThanOrEqual(256);
 		expect(request.messages.map((m) => m.role)).toEqual(["user"]);
 		expect(JSON.stringify(request)).not.toMatch(/prefill|stop_sequences/u);
@@ -140,11 +143,11 @@ describe("haiku mock request", () => {
 describe("haiku mock service", () => {
 	const answer = (action: string, daytime = "no", screen = "play") => haikuAnswer({ action, daytime, screen });
 
-	const classifyWith = async (options: Parameters<typeof haikuMockProvider>[0], script: Parameters<typeof scriptedFetch>[0]) => {
+	const classifyWith = async (options: Omit<Parameters<typeof haikuMockProvider>[0], "endpoint">, script: Parameters<typeof scriptedFetch>[0]) => {
 		const { fetch, sent } = scriptedFetch(script);
 		const models = createModels();
-		models.setProvider(haikuMockProvider({ apiKey: () => SECRET, fetch, ...options }));
-		const result = await models.classify(haikuMockModel("http://endpoint.test"), YES_NO_CONTEXT());
+		models.setProvider(haikuMockProvider({ endpoint: ENDPOINT, fetch, ...options }));
+		const result = await models.classify(haikuMockModel(ENDPOINT.baseUrl), YES_NO_CONTEXT());
 
 		return { result, sent };
 	};
@@ -152,7 +155,7 @@ describe("haiku mock service", () => {
 	test("one sample posts to /v1/messages with the key in headers only and maps the answer", async () => {
 		const { result, sent } = await classifyWith({}, [answer("forward-short", "yes")]);
 		expect(sent).toHaveLength(1);
-		expect(sent[0]!.url).toBe("http://endpoint.test/v1/messages");
+		expect(sent[0]!.url).toBe("http://claude.test/v1/messages");
 		expect(sent[0]!.headers["x-api-key"]).toBe(SECRET);
 		expect(JSON.stringify(sent[0]!.body)).not.toContain(SECRET);
 		expect(result.stopReason).toBe("stop");
@@ -226,20 +229,6 @@ describe("haiku mock service", () => {
 			),
 			{ numRuns: 50 },
 		);
-	});
-
-	test("a missing key is an error result, not a throw", async () => {
-		const models = createModels();
-		models.setProvider(
-			haikuMockProvider({
-				apiKey: () => {
-					throw new Error("no key file");
-				},
-			}),
-		);
-		const result = await models.classify(haikuMockModel(), FAST_CONTEXT());
-		expect(result.stopReason).toBe("error");
-		expect(result.errorMessage).toContain("no key file");
 	});
 });
 
@@ -367,8 +356,8 @@ describe("secrets", () => {
 		const echo = new Response(`invalid key ${SECRET}`, { status: 503 });
 		const { fetch } = scriptedFetch([echo]);
 		const models = createModels();
-		models.setProvider(haikuMockProvider({ apiKey: () => SECRET, fetch }));
-		const policy = classifierPolicy({ models, model: haikuMockModel(), readFrame });
+		models.setProvider(haikuMockProvider({ endpoint: ENDPOINT, fetch }));
+		const policy = classifierPolicy({ models, model: haikuMockModel(ENDPOINT.baseUrl), readFrame });
 		const outcome = await policy.propose(controlPacket(), NEVER);
 		expect(outcome.isErr()).toBe(true);
 		const message = outcome.isErr() ? outcome.error.message : "";
@@ -377,7 +366,7 @@ describe("secrets", () => {
 		expect(scrub(`x ${SECRET} y`, SECRET)).toBe("x [redacted] y");
 		expect(new HttpError(500, new Headers(), "a".repeat(500)).message.length).toBeLessThan(220);
 		const file = join(tmp, "log.json");
-		writeFileSync(file, JSON.stringify({ haiku: haikuRequest(haikuMockModel(), FAST_CONTEXT()), decider: deciderRequest(deciderModel(), FAST_CONTEXT()), error: message }));
+		writeFileSync(file, JSON.stringify({ haiku: haikuRequest(haikuMockModel(ENDPOINT.baseUrl), FAST_CONTEXT()), decider: deciderRequest(deciderModel(), FAST_CONTEXT()), error: message }));
 		expect(readFileSync(file, "utf8")).not.toContain(SECRET);
 	});
 });
@@ -405,7 +394,7 @@ const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => 
 		},
 	};
 
-	return { policy: classifierPolicy({ models, model: haikuMockModel(), readFrame }), seen };
+	return { policy: classifierPolicy({ models, model: haikuMockModel(ENDPOINT.baseUrl), readFrame }), seen };
 };
 
 describe("the movement controller on a classifier", () => {
@@ -525,17 +514,17 @@ describe("the GUI controller on Sonnet", () => {
 
 	test("it calls the endpoint with the key in headers only, reports usage, and never puts the key in an error", async () => {
 		const { fetch, sent } = scriptedFetch([reply({ action: "key", key: "close_screen" })]);
-		const gui = sonnetGui({ readFrame, fetch, apiKey: () => Result.ok(SECRET) });
+		const gui = sonnetGui({ readFrame, fetch, endpoint: ENDPOINT });
 		const answer = (await gui.propose(packet, NEVER)).unwrap("answer");
 		expect(answer.kind === "act" && answer.usage).toEqual({ inputTokens: 800, outputTokens: 30, costUsd: null });
-		expect(sent[0]!.url).toBe("http://model-endpoint.example/v1/messages");
+		expect(sent[0]!.url).toBe("http://claude.test/v1/messages");
 		expect(sent[0]!.headers["x-api-key"]).toBe(SECRET);
 		expect(JSON.stringify(sent[0]!.body)).not.toContain(SECRET);
 		const echo = scriptedFetch([new Response(`bad key ${SECRET}`, { status: 401 })]);
-		const failed = await sonnetGui({ readFrame, fetch: echo.fetch, apiKey: () => Result.ok(SECRET) }).propose(packet, NEVER);
+		const failed = await sonnetGui({ readFrame, fetch: echo.fetch, endpoint: ENDPOINT }).propose(packet, NEVER);
 		expect(failed.isErr() && failed.error.why).toBe("refused");
 		expect(failed.isErr() && failed.error.message).not.toContain(SECRET);
-		const down = await sonnetGui({ readFrame, fetch: asFetch(async () => Promise.reject(new TypeError(`connect ECONNREFUSED ${SECRET}`))), apiKey: () => Result.ok(SECRET) }).propose(packet, NEVER);
+		const down = await sonnetGui({ readFrame, fetch: asFetch(async () => Promise.reject(new TypeError(`connect ECONNREFUSED ${SECRET}`))), endpoint: ENDPOINT }).propose(packet, NEVER);
 		expect(down.isErr() && down.error.why).toBe("transport");
 		expect(down.isErr() && down.error.message).not.toContain(SECRET);
 	});

@@ -1,6 +1,8 @@
 import { Result, TaggedError } from "better-result";
 import type { MotorCapability, Point01, TapKey } from "./domain.ts";
 import type { BootId, BridgeInstant, CommandId, ControlSessionId, SessionId } from "./ids.ts";
+import type { Crosshair } from "./crosshair.ts";
+import type { Entities } from "./entities.ts";
 import type { HeightGrid } from "./height-grid.ts";
 import type { ScreenState } from "./screen.ts";
 
@@ -19,10 +21,20 @@ export type BridgeInput =
 export type BridgeFrameRef = { boot: BootId; seq: number };
 
 /**
- * The mod reports the screen state beside the frame. It is null when the mod does not report one. `heightGrid` is the mod's height grid of
- * the same moment, only on runs that switch it on; null otherwise, and whenever the mod has none.
+ * The mod reports the screen state beside the frame. It is null when the mod does not report one. `heightGrid`, `crosshair` and `entities`
+ * are the mod's height grid, crosshair target and entities in view of the same moment, each only on runs that switch it on; null
+ * otherwise, and whenever the mod has none.
  */
-export type BridgeFrame = { ref: BridgeFrameRef; png: Uint8Array; ageMsAtFetch: number; capturedAtUtc: string; screen: ScreenState | null; heightGrid: HeightGrid | null };
+export type BridgeFrame = {
+	ref: BridgeFrameRef;
+	png: Uint8Array;
+	ageMsAtFetch: number;
+	capturedAtUtc: string;
+	screen: ScreenState | null;
+	heightGrid: HeightGrid | null;
+	crosshair: Crosshair | null;
+	entities: Entities | null;
+};
 
 /** `screenReported` says whether frames come with the mod's screen state. Without it the screen and the HUD are unknown. */
 export type BridgeCapabilities = { boot: BootId; capabilities: readonly MotorCapability[]; screenReported: boolean };

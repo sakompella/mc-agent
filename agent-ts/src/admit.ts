@@ -1,22 +1,11 @@
 import { Result, TaggedError } from "better-result";
 import type { AcceptedAction, ActionProposal, AgentSession, DecisionBasis, MotorCapability, MotorIntent, ObservationMeta, Rejection, StopCondition } from "./domain.ts";
 import type { ActionId, DecisionId, Instant } from "./ids.ts";
-import { elapsed, instant, mintId, plus } from "./ids.ts";
+import { mintId, plus } from "./ids.ts";
 import { isGameScreen, type ScreenKind } from "./screen.ts";
 
-/** The age and deadline limits. Proposed values from the design; the experiments tune them. */
-export type AdmissionLimits = {
-	/** Oldest frame a movement controller reply may act on. */
-	movementSourceAgeMs: number;
-	/** A movement action's hard end, from the capture of its frame. */
-	movementDeadlineMs: number;
-	/** Oldest frame a GUI controller reply may act on. */
-	guiSourceAgeMs: number;
-	/** How long a one-shot input may wait to be applied. */
-	oneShotMs: number;
-};
-
-export const DEFAULT_LIMITS: AdmissionLimits = { movementSourceAgeMs: 1000, movementDeadlineMs: 1250, guiSourceAgeMs: 4000, oneShotMs: 1000 };
+/** How long a one-shot input may wait to be applied, from the moment it is admitted. */
+const ONE_SHOT_MS = 1000;
 
 /** A reply that is not admitted, and why. */
 export class Refusal extends TaggedError("Refusal")<{ reason: Rejection; message: string }> {}
@@ -41,14 +30,12 @@ export const capabilityOf = (intent: MotorIntent): MotorCapability | null => {
 	}
 };
 
-/** Every move and hold stops on a new screen or damage, whatever was asked. The harness adds these. */
-export const MANDATORY_STOPS: readonly StopCondition[] = [{ kind: "screen-changed" }, { kind: "hud-alert" }];
+/** Every move and hold stops on a new screen or on death, whatever was asked. Damage stops nothing (ADR-0022). The harness adds these. */
+export const MANDATORY_STOPS: readonly StopCondition[] = [{ kind: "screen-changed" }, { kind: "death" }];
 
 const withMandatory = (stops: readonly StopCondition[]): StopCondition[] => [...MANDATORY_STOPS, ...stops.filter((s) => !MANDATORY_STOPS.some((m) => m.kind === s.kind))];
 
 const captureTime = (o: ObservationMeta): Instant => plus(o.receivedAt, -o.captureAgeUpperMs);
-
-export const sourceAge = (o: ObservationMeta, now: Instant): number => elapsed(o.receivedAt, now) + o.captureAgeUpperMs;
 
 const screenAllows = (intent: MotorIntent, screen: ScreenKind): boolean => {
 	switch (intent.kind) {
@@ -73,9 +60,10 @@ const heldDuration = (intent: MotorIntent): number | null => (intent.kind === "m
 
 /**
  * Decides whether a proposal may become an action in the session it comes back to. A proposal is not enough: the safety revision, the
- * fence, who owns the input, the frame's age, the inputs applied since the frame and the screen must all still fit. Pure.
+ * fence, who owns the input, the inputs applied since the frame and the screen must all still fit. How old the frame is does not
+ * matter, and a held action runs for the duration it chose. Pure.
  */
-export function admit(proposal: ActionProposal, basis: DecisionBasis, session: AgentSession, now: Instant, decision: DecisionId | null, limits: AdmissionLimits = DEFAULT_LIMITS): Result<AcceptedAction, Refusal> {
+export function admit(proposal: ActionProposal, basis: DecisionBasis, session: AgentSession, now: Instant, decision: DecisionId | null): Result<AcceptedAction, Refusal> {
 	const { intent } = proposal;
 	const { control } = session;
 
@@ -109,11 +97,7 @@ export function admit(proposal: ActionProposal, basis: DecisionBasis, session: A
 		return Result.ok({ id, decision, path: basis.path, fence: control.fence, basedOn: basis.observation, issuedAt: now, validUntil, proposal: { ...proposal, stopWhen: stops } });
 	};
 
-	if (intent.kind === "stop") return issued(plus(now, limits.oneShotMs), proposal.stopWhen);
-
-	const ageLimit = basis.path === "movement" ? limits.movementSourceAgeMs : limits.guiSourceAgeMs;
-
-	if (sourceAge(observation, now) > ageLimit) return refuse("stale-frame");
+	if (intent.kind === "stop") return issued(plus(now, ONE_SHOT_MS), proposal.stopWhen);
 
 	if (basis.path !== "direct") {
 		const since = control.applied.filter((i) => i.at >= captureTime(observation));
@@ -126,13 +110,6 @@ export function admit(proposal: ActionProposal, basis: DecisionBasis, session: A
 	}
 
 	const duration = heldDuration(intent);
-	let validUntil: Instant;
 
-	if (duration === null) validUntil = plus(now, limits.oneShotMs);
-	else if (basis.path === "movement") validUntil = instant(Math.min(plus(now, duration), plus(captureTime(observation), limits.movementDeadlineMs)));
-	else validUntil = plus(now, duration);
-
-	if (validUntil <= now) return refuse("expired");
-
-	return issued(validUntil, duration === null ? proposal.stopWhen : withMandatory(proposal.stopWhen));
+	return issued(plus(now, duration ?? ONE_SHOT_MS), duration === null ? proposal.stopWhen : withMandatory(proposal.stopWhen));
 }

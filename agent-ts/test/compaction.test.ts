@@ -9,7 +9,7 @@ const SMALL = { contextWindow: 12_000, softFraction: 0.5, reserveTokens: 1200, k
 const open: Harness[] = [];
 
 const make = async (options: Parameters<typeof Harness.create>[0] = {}): Promise<Harness> => {
-	const h = await Harness.create({ compaction: SMALL, leaveUnhandled: "KEEP", ...options });
+	const h = await Harness.create({ compaction: SMALL, ...options });
 	open.push(h);
 	await h.start();
 
@@ -22,10 +22,10 @@ afterEach(async () => {
 
 const summaryOf = (messages: readonly Message[]): string => messages.map((m) => JSON.stringify(m)).find((t) => t.includes(SUMMARY_MARK)) ?? "";
 
-/** The owner chats while the agent has nothing else to do, which grows the conversation without any game activity. */
+/** A player chats while the agent has nothing else to do, which grows the conversation without any game activity. */
 async function chat(h: Harness, count: number, from = 0, everyMs = 3000): Promise<void> {
 	for (let i = from; i < from + count; i++) {
-		await h.owner(`message ${i}: a few words about the plan for the evening, the river and the wooden hut near it`);
+		await h.player(`message ${i}: a few words about the plan for the evening, the river and the wooden hut near it`);
 		await h.run(everyMs);
 	}
 }
@@ -46,14 +46,12 @@ describe("compaction follows the game", () => {
 		expect(peak).toBeLessThan(SMALL.contextWindow);
 	});
 
-	test("an owner message made before several compactions is still in context after each one, with the notes, word for word", async () => {
+	test("the notes written before several compactions head the conversation after each one, word for word", async () => {
 		const h = await make();
 		await h.run(2000);
 		h.agent.passive = true;
 		await h.drive(h.runtime.stopMovement());
 		await h.run(5000);
-		await h.owner("KEEP the red door closed and tell me when the chest is full");
-		await h.run(3000);
 		let seen = 0;
 
 		for (let round = 0; round < 12 && seen < 3; round++) {
@@ -63,7 +61,6 @@ describe("compaction follows the game", () => {
 				seen = h.runtime.state.compactions;
 				await chat(h, 1, 1000 + round);
 				const summary = summaryOf(h.agent.requests.at(-1) ?? []);
-				expect(summary).toContain("KEEP the red door closed and tell me when the chest is full");
 				const journal = await h.runtime.controller.journal();
 				const compacted = journal.findLastIndex((e) => e.kind === "compaction");
 				const notes = journal.slice(0, compacted).findLast((e) => e.kind === "notes");
@@ -72,8 +69,6 @@ describe("compaction follows the game", () => {
 		}
 
 		expect(h.runtime.state.compactions).toBeGreaterThanOrEqual(3);
-		expect(h.runtime.state.inbox.map((m) => String(m.text))).toContain("KEEP the red door closed and tell me when the chest is full");
-		expect(JSON.stringify(h.agent.requests.at(-1)).includes("KEEP the red door closed and tell me when the chest is full")).toBe(true);
 	});
 
 	test("while the agent is busy there is no early compaction, and it comes once the agent is idle", async () => {
@@ -105,7 +100,7 @@ describe("compaction follows the game", () => {
 		expect(h.runtime.state.compactions).toBe(1);
 		const after = h.runtime.state.control.action;
 		expect(after !== null && after.kind !== "terminal" && after.action.id === id && after.action.validUntil === validUntil).toBe(true);
-		await h.owner("what are you doing?");
+		await h.player("what are you doing?");
 		await h.run(4000);
 		const summary = summaryOf(h.agent.requests.at(-1) ?? []);
 		expect(summary).toContain(id);

@@ -36,7 +36,7 @@ from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, Scene  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAYER = (ROOT / "client/player_name.txt").read_text().strip()
-DEFAULT_AGENT_CMD = ["bun", "run", "agent-ts/src/main.ts"]  # relative to ROOT, where the agent runs
+DEFAULT_AGENT_CMD = ["bun", "--env-file=.env", "run", "agent-ts/src/main.ts"]  # relative to ROOT, where the agent runs and .env holds the Claude endpoint
 DEFAULT_LABEL = "async"
 SPAWN_POSE = "900.5 77 101.5 0 5"  # where the player is left after a run
 PARK_POSE = f"{PARK_CELL[0] + 0.5:g} 77 {PARK_CELL[1] + 0.5:g} 0 5"  # where it waits while a scene is built, so nothing is built on it

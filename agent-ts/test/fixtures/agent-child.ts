@@ -11,13 +11,13 @@ if (mode === undefined || store === undefined || progress === undefined) throw n
 
 const say = (line: string) => appendFileSync(progress, `${line}\n`);
 
-const h = await Harness.create({ file: store, leaveUnhandled: "KEEP", compaction: { contextWindow: 16_000, softFraction: 0.5, reserveTokens: 1500, keepRecentTokens: 1200, backgroundTokens: 0, minIntervalMs: 60_000, keepImages: 3 } });
+const h = await Harness.create({ file: store, ignoreMessagesWith: "KEEP", compaction: { contextWindow: 16_000, softFraction: 0.5, reserveTokens: 1500, keepRecentTokens: 1200, backgroundTokens: 0, minIntervalMs: 60_000, keepImages: 3 } });
 
 await h.start();
 
 if (mode === "first") {
 	await h.run(5000);
-	await h.owner("KEEP the chest labelled WOOD, and tell me when it is full");
+	await h.player("KEEP the chest labelled WOOD, and tell me when it is full");
 	await h.run(4000);
 
 	for (let i = 0; i < 400; i++) {

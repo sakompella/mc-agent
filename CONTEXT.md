@@ -18,7 +18,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **frame**: one screenshot from the bridge, 640x360, with an id and an age.
 - **frame age**: how old a frame is when it's used.
 - **telemetry**: server-side event logs about tracked players, written by the plugin in `server-plugin/`. Evaluator data only.
-- **model endpoint**: the Anthropic- or OpenAI-compatible service that model calls go to (ADR-0007).
+- **model endpoint**: the Anthropic- or OpenAI-compatible service that model calls go to (ADR-0007). Code knows only that endpoint, `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` in the root `.env`, never the service behind it.
 
 ## The agent
 
@@ -39,6 +39,8 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **movement controller**: the model under Sonnet that turns a short visual instruction into one bounded move about twice a second. Always present in the agent design; its backend is swappable (Perplexity Decider, or an ordinary model such as Haiku as the non-Jev fallback).
 - **GUI controller**: Sonnet 5.5 at low effort, which takes over input whenever the screen isn't the game world (inventory, containers, crafting, chat, menus) and hands back afterwards.
 - **input controller**: the code that sends input to the bridge as short leases and stops it on pixel checks.
+- **standing file**: `agent-ts/prompts/agent.md`, the few plain lines every context window of the main model starts with: its system prompt, so it also heads the first request after a compaction (ADR-0023). It names no scene, block or person.
+- **opening message**: the optional first words of a run, the start of the first user message, sent once, before the game-started text, the screen text and the first picture. It may be empty. A live check's opening message is its **objective** and a request to say when it is done; `--session --init FILE` reads one from a file.
 - **chat event**: one chat message, from any sender, delivered to the agent once when it arrives. The agent may answer or ignore it. _Avoid_: steering (the old inbox-file messages).
 - **mind**: the slow layer (Opus 5.5) that holds purpose, goals and plans, and handles chat (ADR-0021). _Avoid_: planner, for this layer.
 - **movement**: the layer that chooses each action in careful mode (Sonnet 5.5 for now).
@@ -48,14 +50,15 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **height grid**: the optional 5 by 5 table of ground heights in front of `lamo`, built only from what the screen shows (ADR-0001).
 - **continual harness**: the agent's stored notes and memories, edited during play by **refinement passes**. Deferred: not built for now (ADR-0028).
 - **refinement pass**: one round of reading recent play and making small, logged edits to the continual harness.
-- **crosshair target**: the block or entity under the crosshair, by name, with its distance up to 12 blocks (ADR-0001).
+- **crosshair target**: the optional name of the block, fluid or entity under the crosshair, with its distance in whole blocks up to 12; past that, the name only. Switched per run with `--crosshair` (ADR-0001).
+- **entities in view**: the optional list of entities the frame draws, nearest first: kind, where on the screen (fifths across, thirds down) and distance in whole blocks up to 12. Switched per run with `--entities` (ADR-0001).
 - **entity**: a mob, player, dropped item or other non-block thing in the world. _Avoid_: object.
 - **executor** and **planner**: in the old experiments, a fast model that acts and a slower model that writes its instructions. Replaced by **mind**, **movement** and **instinct**.
 
 ## Testing
 
 - **run**: from the agent's start until its memory is cleared. Killing and restarting the program doesn't end a run. In live eval, each attempt at a layout clears memory first, so each attempt is one run.
-- **objective**: the task given to the agent, such as "walk to the gold block".
+- **objective**: the task given to the agent, such as "walk to the gold block". It reaches the agent as the **opening message**.
 - **scene**: the blocks, start pose and objective of one live eval attempt, as data (`liveeval/scene.py`). `Scene.from_seed(family, seed)` is deterministic.
 - **family**: a kind of scene: `gold`, `lava`, `lava_side`, `two_pools`, `cliff`, `search`, `wall`.
 - **scenario**: the old name for a fixed scene: `gold`, `lava` and `search` are seed 0 of those families.

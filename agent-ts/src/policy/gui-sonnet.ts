@@ -5,7 +5,7 @@ import { Value } from "typebox/value";
 import type { ActionProposal } from "../domain.ts";
 import { HOTBAR_KEYS } from "../domain.ts";
 import { parseText, text } from "../ids.ts";
-import { apiKeyFromModelsFile, type ModelSpec, ENDPOINT_URL, SONNET_LOW, thinkingFields } from "../endpoint.ts";
+import { type ClaudeEndpoint, type ModelSpec, SONNET_LOW, thinkingFields } from "../claude.ts";
 import { type CallUsage, DecisionError, type GuiAnswer, type GuiPacket, type GuiPolicy, type ReadFrame } from "./policy.ts";
 import { HttpError } from "./wire.ts";
 
@@ -25,9 +25,8 @@ Look at the picture first; the text may be incomplete. Never invent slots. If no
 
 export type GuiSonnetOptions = {
 	readFrame: ReadFrame;
-	baseUrl?: string;
+	endpoint: ClaudeEndpoint;
 	spec?: ModelSpec;
-	apiKey?: () => Result<string, { message: string }>;
 	fetch?: typeof globalThis.fetch;
 	timeoutMs?: number;
 };
@@ -89,21 +88,17 @@ export function parseGuiAnswer(reply: string, packet: GuiPacket, usage: CallUsag
 	return outcome.isErr() ? fail("parse", "done needs an outcome") : Result.ok({ kind: "done", ok: raw.ok !== false, outcome: outcome.value, usage });
 }
 
-/** The GUI controller on Sonnet 5.5 at low effort, through the endpoint. The key stays in this closure. */
+/** The GUI controller on Sonnet 5.5 at low effort, through the Claude endpoint. The key stays in this closure. */
 export function sonnetGui(options: GuiSonnetOptions): GuiPolicy {
-	const { readFrame, baseUrl = ENDPOINT_URL, spec = SONNET_LOW, fetch: send = globalThis.fetch, timeoutMs = 20_000 } = options;
-	const key = options.apiKey ?? apiKeyFromModelsFile;
+	const { readFrame, endpoint, spec = SONNET_LOW, fetch: send = globalThis.fetch, timeoutMs = 20_000 } = options;
+	const secret = endpoint.apiKey;
 
 	return {
 		async propose(packet, signal) {
-			const apiKey = key();
-
-			if (apiKey.isErr()) return fail("refused", apiKey.error.message);
-			const secret = apiKey.value;
 			const limit = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
 
 			const sent = await Result.tryPromise(() =>
-				send(`${baseUrl.replace(/\/+$/u, "")}/v1/messages`, {
+				send(`${endpoint.baseUrl.replace(/\/+$/u, "")}/v1/messages`, {
 					method: "POST",
 					headers: { "x-api-key": secret, Authorization: `Bearer ${secret}`, "anthropic-version": "2023-06-01", "content-type": "application/json" },
 					body: JSON.stringify(guiRequest(spec, packet, readFrame(packet.image))),
