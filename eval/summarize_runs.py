@@ -13,6 +13,8 @@ PRICES = {
     "pplx": (0.02, 0.0),
     "jev": (0.042, 0.0),
     "haiku": (0.10, 0.50),
+    # Plain gpt-6-luna list price (openrouter.ai/openai/gpt-6-luna).
+    "luna_emulated": (0.10, 0.50),
 }
 
 
