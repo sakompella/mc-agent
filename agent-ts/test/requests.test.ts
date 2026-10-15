@@ -5,7 +5,8 @@ import { fixedRunBodies } from "./request-bodies.ts";
 
 /**
  * First written from b9a2828, before the height grid existed, by write-request-bodies.ts. Not edited by hand. The movement requests were
- * rewritten when the hazard question was removed (ADR-0022): only that question left them, and the main model's requests are still b9a2828's.
+ * rewritten when the hazard question was removed (ADR-0022): only that question left them. The main model's requests were rewritten for the
+ * standing file (ticket #5): the system text, `say` and `recall`, and the first user message differ; the movement requests did not change.
  */
 const BASELINE = join(import.meta.dir, "fixtures", "request-bodies.jsonl");
 
