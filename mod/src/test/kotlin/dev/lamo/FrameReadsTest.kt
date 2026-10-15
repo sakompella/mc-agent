@@ -1,8 +1,8 @@
 package dev.lamo
 
-import net.jqwik.api.ForAll
-import net.jqwik.api.Property
-import net.jqwik.api.constraints.LongRange
+import dev.hegel.Generators.longs
+import dev.hegel.HegelTest
+import dev.hegel.TestCase
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -34,8 +34,10 @@ class FrameReadsTest {
         assertEquals((13L..20L).toList(), kept.map { it.frameId })
     }
 
-    @Property
-    fun aLeaseIsNeverShortened(@ForAll @LongRange(min = Long.MIN_VALUE, max = Long.MAX_VALUE) a: Long, @ForAll @LongRange(min = -4_000_000_000L, max = 4_000_000_000L) step: Long) {
+    @HegelTest
+    fun aLeaseIsNeverShortened(tc: TestCase) {
+        val a = tc.draw(longs(), "a")
+        val step = tc.draw(longs().min(-4_000_000_000L).max(4_000_000_000L), "step")
         val b = a + step
         val later = FrameReads.later(a, b)
         assertEquals(if (step > 0) b else a, later)

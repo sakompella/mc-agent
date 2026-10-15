@@ -1,12 +1,15 @@
 package dev.lamo
 
 import com.google.gson.Gson
-import net.jqwik.api.Arbitraries
-import net.jqwik.api.Arbitrary
-import net.jqwik.api.Combinators
-import net.jqwik.api.ForAll
-import net.jqwik.api.Property
-import net.jqwik.api.Provide
+import dev.hegel.Generators.booleans
+import dev.hegel.Generators.composite
+import dev.hegel.Generators.doubles
+import dev.hegel.Generators.lists
+import dev.hegel.Generators.longs
+import dev.hegel.Generators.sampledFrom
+import dev.hegel.Generators.text
+import dev.hegel.HegelTest
+import dev.hegel.TestCase
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -159,13 +162,13 @@ class InputRequestTest {
         assertEquals("unknown field: foo", error.message)
     }
 
-    @Provide
-    fun requests(): Arbitrary<InputRequest> {
-        val actions = Arbitraries.of(Action::class.java).list().ofMaxSize(InputRequest.MAX_NAMES_PER_LIST)
-        val angles = Arbitraries.doubles().between(-1e6, 1e6)
-        val holdMs = Arbitraries.longs().between(0, InputRequest.MAX_HOLD_MS)
-        return Combinators.combine(actions, actions, actions, Arbitraries.of(true, false), angles, angles, holdMs)
-            .`as` { hold, release, tap, releaseAll, yaw, pitch, ms -> InputRequest(hold, release, tap, releaseAll, yaw, pitch, ms) }
+    private val requests = composite<InputRequest> { tc: TestCase ->
+        val actions = lists(sampledFrom(Action.entries)).maxSize(InputRequest.MAX_NAMES_PER_LIST)
+        val angles = doubles().min(-1e6).max(1e6)
+        InputRequest(
+            tc.draw(actions), tc.draw(actions), tc.draw(actions), tc.draw(booleans()),
+            tc.draw(angles), tc.draw(angles), tc.draw(longs().min(0).max(InputRequest.MAX_HOLD_MS)),
+        )
     }
 
     /** The fields a client would send for [request], leaving out every field at its default. */
@@ -175,30 +178,36 @@ class InputRequestTest {
         if (request.tap.isNotEmpty()) put("tap", request.tap.map { it.wire })
         if (request.releaseAll) put("release_all", true)
         if (request.holdMs > 0) put("hold_ms", request.holdMs)
-        if (request.yawDeg != 0.0 || request.pitchDeg != 0.0) put("look", mapOf("yaw_deg" to request.yawDeg, "pitch_deg" to request.pitchDeg))
+        // Pair compares boxed Doubles, so -0.0 counts as set, as it does in InputRequest's equals.
+        if ((request.yawDeg to request.pitchDeg) != (0.0 to 0.0)) put("look", mapOf("yaw_deg" to request.yawDeg, "pitch_deg" to request.pitchDeg))
     }
 
-    @Property
-    fun everyValidRequestSurvivesTheWire(@ForAll("requests") request: InputRequest) {
+    @HegelTest
+    fun everyValidRequestSurvivesTheWire(tc: TestCase) {
+        val request = tc.draw(requests, "request")
         assertEquals(request, InputRequest.parse(Gson().toJson(fields(request))))
     }
 
-    @Property
-    fun anyUnknownFieldIsRejected(@ForAll("requests") request: InputRequest, @ForAll field: String) {
-        if (field in setOf("hold", "release", "tap", "release_all", "look", "hold_ms")) return
+    @HegelTest
+    fun anyUnknownFieldIsRejected(tc: TestCase) {
+        val request = tc.draw(requests, "request")
+        val field = tc.draw(text(), "field")
+        tc.assume(field !in setOf("hold", "release", "tap", "release_all", "look", "hold_ms"))
         rejects(Gson().toJson(fields(request) + (field to 1)))
     }
 
-    @Property
-    fun anyNameOutsideTheSetIsRejected(@ForAll name: String) {
-        if (name in wireNames) return
+    @HegelTest
+    fun anyNameOutsideTheSetIsRejected(tc: TestCase) {
+        val name = tc.draw(text(), "name")
+        tc.assume(name !in wireNames)
         rejects(Gson().toJson(mapOf("hold" to listOf("forward", name))))
     }
 
-    @Property
-    fun arbitraryTextIsParsedOrRejectedNeverCrashes(@ForAll text: String) {
+    @HegelTest
+    fun arbitraryTextIsParsedOrRejectedNeverCrashes(tc: TestCase) {
+        val body = tc.draw(text(), "body")
         try {
-            InputRequest.parse(text)
+            InputRequest.parse(body)
         } catch (e: IllegalArgumentException) {
             return
         }

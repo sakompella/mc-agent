@@ -10,7 +10,6 @@ dependencies {
  modImplementation 'net.fabricmc:fabric-language-kotlin:1.14.2+kotlin.2.4.21'
  testImplementation platform('org.junit:junit-bom:5.14.4')
  testImplementation 'org.junit.jupiter:junit-jupiter'
- testImplementation 'net.jqwik:jqwik:1.10.1'
  testImplementation 'dev.hegel:hegel:0.10.1'
  testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
  if (project.hasProperty('rendererJar')) modRuntimeOnly files(project.property('rendererJar'))
