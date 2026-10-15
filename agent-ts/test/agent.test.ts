@@ -88,6 +88,24 @@ describe("async tools", () => {
 });
 
 describe("late replies", () => {
+	test("a movement reply that arrives 2 s after its picture is admitted and the move runs its whole chosen duration", async () => {
+		const h = await make({ movementLatencyMs: () => 2000 });
+		await h.run(20_000);
+		const journal = await h.runtime.controller.journal();
+		const started = journal.find((e) => e.kind === "decision-started" && e.basis.path === "movement");
+		const returned = journal.find((e) => e.kind === "decision-returned" && e.basis.path === "movement");
+		const running = journal.find((e) => e.kind === "action" && e.state.kind === "running" && e.state.action.path === "movement");
+
+		if (started?.kind !== "decision-started" || returned?.kind !== "decision-returned" || running?.kind !== "action" || running.state.kind !== "running") throw new Error("the movement controller should have decided and moved");
+		const { action } = running.state;
+		expect(returned.at - started.observation.receivedAt).toBeGreaterThanOrEqual(2000);
+		expect(action.validUntil - action.issuedAt).toBe(action.proposal.intent.kind === "move" ? action.proposal.intent.duration : -1);
+		const ended = journal.find((e) => e.kind === "action" && e.state.kind === "terminal" && e.state.id === action.id);
+		expect(ended?.kind === "action" && ended.state.kind === "terminal" && ended.state.outcome.kind).toBe("expired");
+		expect(h.refusals).toEqual([]);
+		expect(h.world.travelled).toBeGreaterThan(0);
+	});
+
 	test("a movement reply that comes back after a death is refused and no movement is applied until a new instruction", async () => {
 		const h = await make({ movementLatencyMs: () => 2500, world: [{ at: 5000, kind: "die" }] });
 		await h.run(30_000);
