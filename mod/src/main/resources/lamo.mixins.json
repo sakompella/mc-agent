@@ -17,6 +17,8 @@
     "VulkanGlfwInitMixin",
     "KeyMappingAccessor",
     "ChatComponentAccessor",
+    "ChatComponentMixin",
+    "ChatListenerMixin",
     "LevelRendererMixin",
     "FogRendererMixin",
     "GuiRenderStateMixin",
