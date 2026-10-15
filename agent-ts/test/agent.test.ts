@@ -209,6 +209,12 @@ describe("damage does not stop the agent (ADR-0022)", () => {
 		const hurt = journal.findIndex((e) => e.kind === "visual" && e.signal.kind === "damage");
 		expect(hurt).toBeGreaterThan(0);
 		const after = journal.slice(hurt + 1);
+		const actions = (events: typeof journal) => events.flatMap((e) => (e.kind === "action" ? [e] : []));
+		const finished = new Set(actions(journal.slice(0, hurt)).flatMap((e) => (e.state.kind === "terminal" ? [e.action] : [])));
+		const runningAtDamage = actions(journal.slice(0, hurt)).findLast((e) => e.state.kind === "running" && !finished.has(e.action));
+		expect(runningAtDamage).toBeDefined();
+		const ended = actions(after).find((e) => e.action === runningAtDamage?.action && e.state.kind === "terminal");
+		expect(ended?.state.kind === "terminal" && ["expired", "superseded"].includes(ended.state.outcome.kind)).toBe(true);
 		expect(h.runtime.state.safetyRevision).toBe(before.safetyRevision);
 		expect(after.some((e) => e.kind === "action" && e.state.kind === "terminal" && e.state.outcome.kind === "cancelled" && e.state.outcome.reason === "safety")).toBe(false);
 		expect(h.runtime.state.control.instruction?.revision).toBe(instruction?.revision);
