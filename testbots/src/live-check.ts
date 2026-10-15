@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { parseBotName, type BotName } from "./bot-name.ts";
-import { startRun, type Summary } from "./run-directory.ts";
+import { startRun, type RunEvent, type Summary } from "./run-directory.ts";
 import { parseSiteEnv, serverFrom } from "./site-env.ts";
-import { joinServer, type Server } from "./test-bot.ts";
+import { joinServer, type BotEvent, type Server } from "./test-bot.ts";
 import { MINECRAFT_VERSION } from "./version.ts";
 
 const REPO_ROOT = join(import.meta.dir, "..", "..");
@@ -15,6 +15,24 @@ export type LiveCheck = {
 	readonly chatTimeoutMs?: number;
 	readonly joinTimeoutMs?: number;
 };
+
+function toRunEvent(event: BotEvent): RunEvent {
+	switch (event.kind) {
+		case "chat":
+			return { kind: "chat_received", position: event.line.position, text: event.line.text };
+		case "kicked":
+			return { kind: "kicked", reason: event.reason };
+		case "error":
+			return { kind: "error", message: event.message };
+		case "ended":
+			return { kind: "end", reason: event.reason };
+		default: {
+			const unhandled: never = event;
+
+			return unhandled;
+		}
+	}
+}
 
 /**
  * Joins, says one line, waits to receive a chat line (its own echo or another player's), and leaves.
@@ -49,15 +67,7 @@ export async function runLiveCheck({ server, name, logsRoot, chatTimeoutMs = 10_
 
 	const bot = joined.value;
 	record({ kind: "join", name, host: server.host, port: server.port, version: MINECRAFT_VERSION });
-	bot.onEvent((event) => {
-		if (event.kind === "chat") record({ kind: "chat_received", position: event.line.position, text: event.line.text });
-
-		if (event.kind === "kicked") record({ kind: "kicked", reason: event.reason });
-
-		if (event.kind === "error") record({ kind: "error", message: event.message });
-
-		if (event.kind === "ended") record({ kind: "end", reason: event.reason });
-	});
+	bot.onEvent((event) => record(toRunEvent(event)));
 
 	const text = `live check from ${name}`;
 	const heard = bot.waitForChat((line) => line.position === "chat", chatTimeoutMs);

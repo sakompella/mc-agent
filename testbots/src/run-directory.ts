@@ -1,11 +1,12 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BotName } from "./bot-name.ts";
+import type { ChatPosition } from "./test-bot.ts";
 
 export type RunEvent =
 	| { readonly kind: "join"; readonly name: string; readonly host: string; readonly port: number; readonly version: string }
 	| { readonly kind: "chat_sent"; readonly text: string }
-	| { readonly kind: "chat_received"; readonly position: string; readonly text: string }
+	| { readonly kind: "chat_received"; readonly position: ChatPosition; readonly text: string }
 	| { readonly kind: "kicked"; readonly reason: string }
 	| { readonly kind: "error"; readonly message: string }
 	| { readonly kind: "end"; readonly reason: string };

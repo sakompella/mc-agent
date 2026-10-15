@@ -8,8 +8,12 @@ import { MINECRAFT_VERSION } from "./version.ts";
 
 export type Server = { readonly host: string; readonly port: number };
 
-/** A line the bot received, as the game would show it. `position` is mineflayer's: "chat", "system" or "game_info". */
-export type ChatLine = { readonly position: string; readonly text: string };
+const CHAT_POSITIONS = ["chat", "system", "game_info"] as const;
+
+export type ChatPosition = (typeof CHAT_POSITIONS)[number];
+
+/** A line the bot received, as the game would show it. */
+export type ChatLine = { readonly position: ChatPosition; readonly text: string };
 
 export type BotEvent =
 	| { readonly kind: "chat"; readonly line: ChatLine }
@@ -59,7 +63,12 @@ export function joinServer(server: Server, name: BotName, timeoutMs = DEFAULT_JO
 		}),
 	);
 
-	bot.on("messagestr", (text, position) => emit({ kind: "chat", line: { position, text } }));
+	bot.on("messagestr", (text, position) => {
+		const known = CHAT_POSITIONS.find((candidate) => candidate === position);
+
+		if (known !== undefined) emit({ kind: "chat", line: { position: known, text } });
+	});
+
 	bot.on("kicked", (reason) => emit({ kind: "kicked", reason: ChatMessage.fromNotch(reason).toString() }));
 	bot.on("error", (error) => emit({ kind: "error", message: error.message }));
 	bot.on("end", (reason) => emit({ kind: "ended", reason }));
