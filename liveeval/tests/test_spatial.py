@@ -222,6 +222,21 @@ class Captures(unittest.TestCase):
             self.assertEqual([c.path.name for c in found], ["abcdef0123456789.png", "00000001-ffff.png"])
             self.assertAlmostEqual(found[1].wall - found[0].wall, 2.25)
 
+    def test_runs_and_sets_from_another_fov_are_not_labelled(self):
+        scene = Scene.from_seed("gold", 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp)
+            for name, fov in (("before", None), ("other", S.VERTICAL_FOV + 10)):
+                result = {"family": "gold", "seed": 0, "scene_digest": scene.digest} | ({} if fov is None else {"vertical_fov": fov})
+                (runs / name).mkdir()
+                (runs / name / "result.json").write_text(json.dumps(result))
+                (runs / name / "server.jsonl").write_text("")
+            items, skipped = P.label_runs(runs, "lamo")
+            self.assertEqual((items, skipped["run: captured at another FOV"]), ([], 2))
+            (runs / "manifest.json").write_text(json.dumps({"items": []}))
+            with self.assertRaises(SystemExit):
+                P.relabel(runs)
+
 
 class Replies(unittest.TestCase):
     questions = [M.AskedQuestion("q", "?", (("yes", "y"), ("no", "n"))), M.AskedQuestion("r", "?", (("a", "a"), ("b", "b")))]
