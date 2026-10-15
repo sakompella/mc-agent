@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
 import fc from "fast-check";
 import { systemClock } from "../src/clock.ts";
 import type { AcceptedAction, ActionOutcome, EventBody, MotorIntent } from "../src/domain.ts";
@@ -58,9 +60,20 @@ class ReadEndpoint {
 	}
 }
 
-/** The current lamo bridge as mod/README.md describes it, over real HTTP: `/health`, `/frame`, `/input` and, when asked, `/screen`, `/height-grid`, `/crosshair` and `/entities`. */
+/**
+ * The current lamo bridge as mod/README.md describes it, over real HTTP: `/health`, `/frame`, `/input` and, when asked, `/screen`,
+ * `/height-grid`, `/crosshair` and `/entities`. `POST /input` queues and numbers the request; the client tick drains the queue later, and
+ * `GET /input` says how far it got.
+ */
 class FakeBridge {
 	readonly inputs: InputBody[] = [];
+	/** How many inputs the mod has queued: the number of the newest. */
+	accepted = 0;
+	/** The number of the newest input the mod's tick has applied, and when (the mod's epoch milliseconds). */
+	appliedSeq = 0;
+	private appliedAt = 0;
+	/** While true the client tick does not run, so nothing is drained until `drain`. Otherwise a tick runs before every answer. */
+	holdQueue = false;
 	/** Every path asked for, in order. */
 	readonly paths: string[] = [];
 	mode: Mode = "ok";
@@ -100,22 +113,47 @@ class FakeBridge {
 		if (path === "/frame") return this.frameStatus === 200 ? new Response(FRAME, { headers: { "X-Frame-Id": "7", "X-Age-Ms": "12", "X-Captured-At-Ms": String(Date.now() - 12) } }) : new Response("", { status: this.frameStatus });
 
 		if (path !== "/input") return new Response("", { status: 404 });
+
+		if (request.method === "GET") {
+			if (!this.holdQueue) this.drain();
+
+			return Response.json({ applied_seq: this.appliedSeq, applied_at_ms: this.appliedAt, now_ms: Date.now() });
+		}
+
 		// SAFETY: the tests send only bodies the port built from InputBody.
 		const body = (await request.json()) as InputBody;
 		this.inputs.push(body);
 
 		switch (this.mode) {
-			case "ok":
-				return new Response("", { status: 202 });
-			case "slow":
+			case "ok": {
+				const seq = ++this.accepted;
+
+				return Response.json({ ok: true, seq }, { status: 202 });
+			}
+
+			case "slow": {
+				const seq = ++this.accepted;
 				await Bun.sleep(400);
 
-				return new Response("", { status: 202 });
+				return Response.json({ ok: true, seq }, { status: 202 });
+			}
+
 			case "drop":
+				this.accepted += 1;
+
 				return new Promise<Response>(() => undefined);
 			default:
 				return new Response("", { status: Number(this.mode) });
 		}
+	}
+
+	/** The client tick: applies the queued inputs up to `upTo`, oldest first. */
+	drain(upTo = this.accepted): void {
+		const through = Math.min(upTo, this.accepted);
+
+		if (through <= this.appliedSeq) return;
+		this.appliedSeq = through;
+		this.appliedAt = Date.now();
 	}
 
 	stop(): void {
@@ -150,7 +188,7 @@ const command = (port: BridgePort, control: ControlSession, input: BridgeInput, 
 });
 
 describe("BridgePort over the current bridge", () => {
-	test("a 2xx answer is applied: the receipt is admitted, status shows it applied, and the hold went out with hold_ms", async () => {
+	test("a 202 is admitted; once the mod has drained it, status shows it applied, and the hold went out with hold_ms", async () => {
 		const bridge = new FakeBridge();
 		const { port, control } = await opened(bridge);
 		const sent = command(port, control, { kind: "hold", keys: ["forward"] });
@@ -165,6 +203,71 @@ describe("BridgePort over the current bridge", () => {
 		expect(bridge.inputs.filter((b) => b.hold !== undefined)).toHaveLength(1);
 		bridge.stop();
 	});
+
+	test("a 202 is queued: status says queued and nothing is held or released until the mod's drain covers it, then applied at the mod's time", async () => {
+		const bridge = new FakeBridge();
+		bridge.holdQueue = true;
+		const { port, control } = await opened(bridge);
+		const sent = command(port, control, { kind: "hold", keys: ["forward"] }, 2000);
+		expect((await port.submit(sent)).unwrap("submit")).toMatchObject({ result: "admitted" });
+		const before = (await port.status(control.id)).unwrap("status before the drain");
+		expect(before.commands.find((c) => c.commandId === sent.commandId)).toEqual({ commandId: sent.commandId, state: "queued" });
+		expect(before.held).toEqual([]);
+		bridge.drain();
+		const after = (await port.status(control.id)).unwrap("status after the drain");
+		const applied = after.commands.find((c) => c.commandId === sent.commandId);
+		expect(applied).toMatchObject({ state: "applied" });
+		expect(applied?.appliedAt).toBeLessThanOrEqual(systemClock.now());
+		expect(applied?.appliedAt).toBeGreaterThan(systemClock.now() - 2000);
+		expect(after.held).toEqual(["forward"]);
+		bridge.stop();
+	});
+
+	test("a release is reported released only when the mod has applied it", async () => {
+		const bridge = new FakeBridge();
+		bridge.holdQueue = true;
+		const { port, control } = await opened(bridge);
+		(await port.submit(command(port, control, { kind: "hold", keys: ["forward"] }, 4000))).unwrap("hold");
+		bridge.drain();
+		expect((await port.status(control.id)).unwrap("held").held).toEqual(["forward"]);
+		(await port.revoke(control.id, control.generation + 1)).unwrap("revoke");
+		const queued = (await port.status(control.id)).unwrap("queued release");
+		expect(queued.held).toEqual(["forward"]);
+		expect(queued.releasedAt).toBeNull();
+		bridge.drain();
+		const released = (await port.status(control.id)).unwrap("applied release");
+		expect(released.held).toEqual([]);
+		expect(released.releasedAt).not.toBeNull();
+		bridge.stop();
+	});
+
+	test("the port calls a command applied exactly when the mod's applied number covers it", () =>
+		hegel.testAsync(async (tc) => {
+			const bridge = new FakeBridge();
+			bridge.holdQueue = true;
+
+			try {
+				const { port, control } = await opened(bridge);
+				const numbered: { id: string; seq: number }[] = [];
+
+				for (const step of tc.draw(gs.arrays(gs.sampledFrom(["hold", "look", "tap", "release", "drain-some", "drain-all"] as const), { maxSize: 10 }))) {
+					if (step === "drain-some") bridge.drain(tc.draw(gs.integers({ minValue: 0, maxValue: bridge.accepted })));
+					else if (step === "drain-all") bridge.drain();
+					else {
+						const input: BridgeInput = step === "hold" ? { kind: "hold", keys: ["forward"] } : step === "look" ? { kind: "look", yaw: 5, pitch: 0, overMs: 0 } : step === "tap" ? { kind: "tap", key: "inventory" } : { kind: "release" };
+						const sent = command(port, control, input, 5000);
+						(await port.submit(sent)).unwrap("submit");
+						numbered.push({ id: sent.commandId, seq: bridge.accepted });
+					}
+
+					const { commands } = (await port.status(control.id)).unwrap("status");
+
+					for (const { id, seq } of numbered) expect(commands.find((c) => c.commandId === id)?.state).toBe(seq <= bridge.appliedSeq ? "applied" : "queued");
+				}
+			} finally {
+				bridge.stop();
+			}
+		}));
 
 	test("every hold carries hold_ms within the mod's 1..5000 and never past its deadline", async () => {
 		const bridge = new FakeBridge();
@@ -452,6 +555,33 @@ describe("the input controller over BridgePort", () => {
 		await input.replace(tap);
 		expect(await outcome(tap.id)).toMatchObject({ kind: "application-unknown" });
 		expect(bridge.inputs.filter((b) => b.tap !== undefined)).toHaveLength(1);
+		bridge.stop();
+	});
+
+	test("a 202 the mod has not drained is not applied: no running state until its tick takes the input, then running follows", async () => {
+		const bridge = new FakeBridge();
+		bridge.holdQueue = true;
+		const { input, outcome, events } = await rig(bridge);
+		const tap = action({ kind: "tap", key: "hotbar-1" }, 3000);
+		await input.replace(tap);
+		await Bun.sleep(300);
+		expect(bridge.accepted).toBeGreaterThan(0);
+		expect(events.some((e) => e.kind === "action" && e.state.kind === "running")).toBe(false);
+		bridge.drain();
+		expect(await outcome(tap.id)).toEqual({ kind: "expired" });
+		const running = events.findIndex((e) => e.kind === "action" && e.state.kind === "running");
+		expect(running).toBeGreaterThanOrEqual(0);
+		bridge.stop();
+	});
+
+	test("an input the mod never drains ends with an unknown outcome, not as applied", async () => {
+		const bridge = new FakeBridge();
+		bridge.holdQueue = true;
+		const { input, outcome, events } = await rig(bridge);
+		const tap = action({ kind: "tap", key: "hotbar-1" }, 300);
+		await input.replace(tap);
+		expect(await outcome(tap.id)).toMatchObject({ kind: "application-unknown" });
+		expect(events.some((e) => e.kind === "action" && e.state.kind === "running")).toBe(false);
 		bridge.stop();
 	});
 
