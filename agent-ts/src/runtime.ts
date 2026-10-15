@@ -2,7 +2,6 @@ import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
 import { CompactionTask, createRegistry, defineExtension, type Storage, GenerationTask, hook, type ModelRef, type UserInput } from "@earendil-works/pi-durable";
 import { Result } from "better-result";
 import type { ErrorSink } from "./errors.ts";
-import { AGENT_SYSTEM_PROMPT } from "./agent-prompt.ts";
 import { agentTools, type ToolHost, ToolRefusal } from "./agent-tools.ts";
 import type { Clock } from "./clock.ts";
 import { buildSummary, type CompactionConfig, DEFAULT_COMPACTION, piPolicy, shouldCompactEarly } from "./compaction.ts";
@@ -37,6 +36,8 @@ export type RuntimeDeps = {
 	store: FrameStore;
 	session: SessionId;
 	profile: AgentProfile;
+	/** The standing file's text. It becomes the system prompt of the main conversation when the conversation is created. */
+	standing: string;
 	/** Names this process. A new one starts at every launch, so ids from two launches never collide. */
 	processBoot: BootId;
 	reduce?: ReduceConfig;
@@ -164,7 +165,7 @@ export class AgentRuntime implements ToolHost {
 				},
 			},
 			fresh: { id: deps.session, profile: deps.profile },
-			agent: { model: deps.model, thinkingLevel: "medium", instructions: AGENT_SYSTEM_PROMPT },
+			agent: { model: deps.model, thinkingLevel: "medium", instructions: deps.standing },
 			config: deps.reduce ?? DEFAULT_REDUCE,
 			onReport: (error) => deps.onError?.(String(error)),
 			onEvent: deps.onEvent,

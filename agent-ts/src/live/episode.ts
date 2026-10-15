@@ -17,6 +17,7 @@ import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
 import type { CallUsage, ControlPolicy, GuiPolicy } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
 import { AgentRuntime } from "../runtime.ts";
+import { readStanding } from "../standing.ts";
 import { BridgePort } from "./bridge-port.ts";
 import { OwnerInbox } from "./inbox.ts";
 import { pixelAnalyzer } from "./pixels.ts";
@@ -194,6 +195,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		store,
 		session: sessionId("live"),
 		profile: PROFILE,
+		standing: readStanding(),
 		processBoot: bootId(`live-${Date.now().toString(36)}`),
 		onSay: (reply) => {
 			recorder.event("say", { reply_to: reply.replyTo, text: reply.text });

@@ -12,6 +12,7 @@ import type { ReduceConfig } from "../reduce.ts";
 import { DEFAULT_REDUCE } from "../reduce.ts";
 import { context } from "../controller.ts";
 import { AgentRuntime } from "../runtime.ts";
+import { readStanding } from "../standing.ts";
 import { GameSim, type SimOptions } from "./game-sim.ts";
 import { type AgentScript, hourGuiScript, hourMovementScript, scriptedAgent } from "./hour-script.ts";
 import { decodeFrame } from "./render.ts";
@@ -112,6 +113,7 @@ export class Harness {
 			store: this.store,
 			session: SESSION_ID,
 			profile: { name: text("lamo", 60), about: text("A curious character who likes building and helping the owner.", 120) },
+			standing: readStanding(),
 			processBoot: bootId(`proc-${this.launches}`),
 			reduce: { ...DEFAULT_REDUCE, ...options.reduce },
 			compaction: { ...DEFAULT_COMPACTION, ...options.compaction },

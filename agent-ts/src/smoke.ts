@@ -17,6 +17,7 @@ import { REPO_ROOT } from "./paths.ts";
 import { RunRecorder, runDirectory } from "./recorder.ts";
 import { FrameStore } from "./frames.ts";
 import { AgentRuntime } from "./runtime.ts";
+import { readStanding } from "./standing.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
 import { ScriptedGui, ScriptedMovement } from "./policy/scripted.ts";
@@ -112,6 +113,7 @@ async function main(maxTurns: number): Promise<void> {
 		store,
 		session: sessionId("smoke"),
 		profile: { name: text("lamo", 60), about: text("A curious character.", 100) },
+		standing: readStanding(),
 		processBoot: bootId("smoke-1"),
 		onError: (error) => errors.push(String(error)),
 	});
