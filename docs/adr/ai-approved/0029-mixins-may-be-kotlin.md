@@ -22,6 +22,8 @@ Mixins in `mod/` may be written in Kotlin, and #17 ports them. They follow these
 
 ## Consequences
 
+This is "works in this setup", not Kotlin support from Fabric or Mixin. Mixin merges a Kotlin mixin's `kotlin.Metadata` annotation into the target class, so Kotlin reflection on a patched Minecraft class may see the mixin's metadata (from the Mixin source, not tested). The mod does not use Kotlin reflection on Minecraft classes.
+
 `mod/README.md` loses its "mixins stay Java" paragraph when #17 lands. Mixin kinds the prototype did not try (`@ModifyArg`, `@ModifyVariable`, `@Shadow`, `@Unique`, `remap = false` targets in VulkanMod) need the build and the offline probe to pass when they are ported. Any of them that can't be made to work stays Java and says why.
 
 ## Evidence
