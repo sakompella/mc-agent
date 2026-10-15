@@ -41,7 +41,7 @@ export type TestBot = {
 
 /** Joins as `name` and resolves once the bot has spawned. Never denies a resource pack: mineflayer's denyResourcePack sends a malformed reply. */
 export function joinServer(server: Server, name: BotName, timeoutMs = DEFAULT_JOIN_TIMEOUT_MS): Promise<Result<TestBot, JoinFailed>> {
-	const bot = mineflayer.createBot({ host: server.host, port: server.port, username: name, version: MINECRAFT_VERSION, auth: "offline" });
+	const bot = mineflayer.createBot({ host: server.host, port: server.port, username: name, version: MINECRAFT_VERSION, auth: "offline", hideErrors: true });
 	const listeners = new Set<(event: BotEvent) => void>();
 	const emit = (event: BotEvent) => listeners.forEach((listener) => listener(event));
 	const ended = new Promise<void>((resolve) => bot.once("end", () => resolve()));
@@ -54,7 +54,7 @@ export function joinServer(server: Server, name: BotName, timeoutMs = DEFAULT_JO
 	return new Promise((resolve) => {
 		const fail = (message: string) => {
 			clearTimeout(timer);
-			bot.quit();
+			bot.end();
 			resolve(Result.err(new JoinFailed({ message: `${name}: ${message}` })));
 		};
 		const timer = setTimeout(() => fail(`did not spawn within ${timeoutMs} ms`), timeoutMs);
