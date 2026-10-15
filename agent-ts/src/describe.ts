@@ -20,7 +20,7 @@ export const describeIntent = (intent: MotorIntent): string => {
 const REFUSALS: Record<Rejection, string> = {
 	"stale-basis": "something unsafe or relevant changed since the picture it was based on",
 	"stale-fence": "a newer stop or instruction had already ended that authority",
-	"stale-frame": "the picture it was based on was too old to act on",
+	"stale-frame": "the picture it was based on is no longer available",
 	"intervening-input": "other input had been applied since the picture, so the geometry may have changed",
 	"wrong-owner": "another part holds the input right now (the GUI controller, or the movement controller is not running)",
 	"wrong-screen": "that input makes no sense on the screen that is open",
