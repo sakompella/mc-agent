@@ -297,8 +297,7 @@ while outcome == nil {
     let onscreen = injectedWindowListFailures?.contains(samples) == true
         ? nil : windows([.optionOnScreenOnly, .excludeDesktopElements], owners: tree)
     let all = fullScan ? windows(.optionAll, owners: tree) : []
-    if let onscreen, let all {
-        windowListFailing = false
+    if let all {
         maxWindows = max(maxWindows, all.count)
         for w in all where knownWindows[w.id] != w {
             let isNew = knownWindows[w.id] == nil
@@ -306,9 +305,13 @@ while outcome == nil {
             log.write(isNew ? "window_new" : "window_changed", w.json)
             if isNew { firstSeen.append(w.json.merging(["t_ms": elapsedMs()]) { a, _ in a }) }
         }
-        if let shown = (onscreen + all.filter(\.onscreen)).first(where: { $0.w > 0 && $0.h > 0 }) {
-            breach(.visibleWindow, "onscreen_window", shown.json); break
-        }
+    }
+    // Whatever list succeeded is still checked for a visible window.
+    if let shown = ((onscreen ?? []) + (all ?? []).filter(\.onscreen)).first(where: { $0.w > 0 && $0.h > 0 }) {
+        breach(.visibleWindow, "onscreen_window", shown.json); break
+    }
+    if onscreen != nil && all != nil {
+        windowListFailing = false
     } else {
         // Not a breach: nothing was seen on screen. Log the first failure of a run; the summary counts the rest.
         windowListFailures += 1
