@@ -53,9 +53,11 @@ An HTTP server inside the client mod. The agent reaches it at `127.0.0.1:8766` w
   - `hold_ms` (1 to 5000) releases the held keys by itself after that time.
   - `respawn` is a tap that works only on the death screen.
 - `/stats` and `/health` report timing and status.
+- `/screen` reports the open screen and the HUD as shown.
+- `/height-grid`, `/crosshair` and `/entities` answer for one frame (`?frame=N`, with `X-Frame-Id: N` back, 503 when the mod has none for it). The agent asks for each only when its switch is on: `--height-grid`, `--crosshair`, `--entities`, all off by default (ADR-0001, `../agent-ts/README.md`). The mod computes one only while someone asks for it.
 - Watchdog. If no `/input` arrives for 3 s, the mod releases every key.
 
-The API never returns coordinates, blocks, entities or server state.
+The API never returns coordinates, exact distances or server state. What it says about blocks and entities is what the frame shows: ground heights, the name of what is under the crosshair and the kinds of entities in view, with distances in whole blocks up to 12.
 
 ## Watch as a spectator
 

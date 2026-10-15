@@ -48,7 +48,8 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **height grid**: the optional 5 by 5 table of ground heights in front of `lamo`, built only from what the screen shows (ADR-0001).
 - **continual harness**: the agent's stored notes and memories, edited during play by **refinement passes**. Deferred: not built for now (ADR-0028).
 - **refinement pass**: one round of reading recent play and making small, logged edits to the continual harness.
-- **crosshair target**: the block or entity under the crosshair, by name, with its distance up to 12 blocks (ADR-0001).
+- **crosshair target**: the optional name of the block, fluid or entity under the crosshair, with its distance in whole blocks up to 12; past that, the name only. Switched per run with `--crosshair` (ADR-0001).
+- **entities in view**: the optional list of entities the frame draws, nearest first: kind, where on the screen (fifths across, thirds down) and distance in whole blocks up to 12. Switched per run with `--entities` (ADR-0001).
 - **entity**: a mob, player, dropped item or other non-block thing in the world. _Avoid_: object.
 - **executor** and **planner**: in the old experiments, a fast model that acts and a slower model that writes its instructions. Replaced by **mind**, **movement** and **instinct**.
 
