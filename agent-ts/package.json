@@ -16,6 +16,7 @@
     "typebox": "1.3.27"
   },
   "devDependencies": {
+    "@hegeldev/hegel": "^0.4.10",
     "@types/bun": "latest",
     "fast-check": "^4.10.2",
     "typescript": "^7"

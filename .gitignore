@@ -238,3 +238,6 @@ clef-m5/results/
 
 # The global git ignore excludes AGENTS.md; this repo tracks it.
 !AGENTS.md
+
+# Hegel property-test failure database
+.hegel/
