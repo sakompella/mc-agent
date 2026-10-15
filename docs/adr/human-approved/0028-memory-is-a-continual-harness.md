@@ -6,7 +6,7 @@
 
 ## Deferred
 
-Set aside on 2026-10-15, the same day it was approved. For now the agent has no memory system: it keeps context only through compaction of its conversation. This ADR records the intended direction for when memory comes back; nothing in it is to be built yet.
+Set aside on 2026-10-15, the same day it was approved. For now the agent has no memory system: it keeps context only through compaction of its conversation, plus its `notes` page, which is sent again in full after each compaction (ADR-0023). This ADR records the intended direction for when memory comes back; nothing in it is to be built yet.
 
 ## Context
 

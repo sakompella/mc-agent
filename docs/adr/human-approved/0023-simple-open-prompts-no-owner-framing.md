@@ -11,7 +11,7 @@ The agent's prompt casts the user as its "owner" and tells it to take up their r
 
 ## Decision
 
-Prompts are short and open-ended. A standing file goes into every context window, in the system prompt or as the first message after a compaction. An opening message gives a general goal and may be empty. Working names: `agent.md` and `init.md`. Nothing the agent reads calls the user an owner or asks it to assist anyone; the user is another player and the agent may ignore them. The harness doesn't force replies: messages are not tracked as "unhandled". The `recall` tool is left out for now; `notes` stays.
+Prompts are short and open-ended. A standing file goes into every context window, in the system prompt or as the first message after a compaction. An opening message gives a general goal and may be empty. Working names: `agent.md` and `init.md`. Nothing the agent reads calls the user an owner or asks it to assist anyone; the user is another player and the agent may ignore them. The harness doesn't force replies: messages are not tracked as "unhandled". The `recall` tool is left out for now; `notes` stays, and after a compaction the notes page is sent again in full (the user, 2026-10-15).
 
 ## Consequences
 
