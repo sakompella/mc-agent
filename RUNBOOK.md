@@ -24,7 +24,7 @@ tools/mc.sh sync-server  # copy server/run.sh and server/clef-mc.service to the 
 (cd mod && ./gradlew build) && python3 client/setup_instances.py && tools/mc.sh down && tools/mc.sh up
 ```
 
-`setup_instances.py` rewrites each instance's `mods/`, `config/lamo.json` and `options.txt`. If the client keeps exiting with status 1, check `run/logs/client.log`; an old `clef-bridge` jar left in `mods/` is refused on purpose.
+`setup_instances.py` rewrites each instance's `mods/`, `config/lamo.json` and `options.txt`. The template `client/options.template.txt` lists only the settings that differ from the 1.21.11 defaults; the game fills in the rest and rewrites `options.txt` with every setting, so `client/sodium-min/options.txt` is not tracked. If the client keeps exiting with status 1, check `run/logs/client.log`; an old `clef-bridge` jar left in `mods/` is refused on purpose.
 
 ## Score an agent live
 

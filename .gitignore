@@ -202,6 +202,7 @@ client/*/config/transition.json
 client/*/config/trender.json
 client/*/config/zfastnoise.mixin.properties
 client/sodium-min/config/sodium-options.json
+client/sodium-min/options.txt
 client/vulkan-min/config/vulkanmod_settings.json
 
 # Runtime backups of the server world and player data

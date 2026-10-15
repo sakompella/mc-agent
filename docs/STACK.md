@@ -38,9 +38,9 @@ A hidden Fabric 1.21.11 client with Sodium, Lithium and the `lamo` mod. Files ar
 
 | Setting | Value | Source |
 | --- | --- | --- |
-| Frame cap | 30 FPS, VSync off | `client/sodium-min/options.txt` |
-| Render and simulation distance | 6 | `client/sodium-min/options.txt` |
-| Window | 854x480 | `client/sodium-min/options.txt` |
+| Frame cap | 30 FPS, VSync off | `client/options.template.txt` |
+| Render and simulation distance | 6 | `client/options.template.txt` |
+| Window | 854x480 | `client/options.template.txt` |
 | Java heap | `-Xms512M -Xmx5G` | `client/make_launch_cmd.py` |
 | Captured frames | 640x360 | `agent-ts/src/live/bridge-port.ts` |
 
