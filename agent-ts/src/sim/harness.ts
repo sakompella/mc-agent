@@ -55,6 +55,8 @@ export type HarnessOptions = {
 
 export const SESSION_ID = sessionId("session-1");
 
+export const SIM_PROFILE = { name: text("lamo", 60), about: text("A curious character who likes exploring and building.", 120) };
+
 const MODEL = { provider: "faux-agent", modelId: "faux-sonnet" } as const;
 
 /** Everything of a simulated run, on one virtual clock: the world, the bridge, the agent and its models. */
@@ -114,7 +116,7 @@ export class Harness {
 			analyzer: options.analyzer ?? simAnalyzer,
 			store: this.store,
 			session: SESSION_ID,
-			profile: { name: text("lamo", 60), about: text("A curious character who likes building and helping the owner.", 120) },
+			profile: SIM_PROFILE,
 			standing: readStanding(),
 			opening: options.opening ?? "",
 			processBoot: bootId(`proc-${this.launches}`),

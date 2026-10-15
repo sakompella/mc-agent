@@ -41,7 +41,7 @@ describe("async tools", () => {
 		const first = toolResults(request, "move")[0] ?? "";
 		expect(first).toStartWith("Running.");
 		const events = userTexts(request);
-		const startedAt = events.findIndex((e) => e.includes("session has started"));
+		const startedAt = events.findIndex((e) => e.includes("game has started"));
 		const handedBack = events.findIndex((e) => e.includes("handed back"));
 		expect(startedAt).toBe(0);
 		expect(handedBack).toBeGreaterThan(startedAt);
@@ -136,7 +136,7 @@ describe("blocking tools and messages", () => {
 		await h.run(3000);
 		const first = h.agent.requests[0] ?? [];
 		expect(userTexts(first)).toHaveLength(1);
-		expect(userTexts(first)[0]).toStartWith("walk to the oak tree\n\nThe game session has started.");
+		expect(userTexts(first)[0]).toStartWith("walk to the oak tree\n\nThe game has started.");
 		expect(pictures(first)).toBe(1);
 	});
 

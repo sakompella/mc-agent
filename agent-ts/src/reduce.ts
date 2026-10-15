@@ -161,7 +161,7 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 
 	if (first) {
 		const opening = e.opening === "" ? "" : `${e.opening}\n\n`;
-		notify(d, false, `${opening}The game session has started. You are ${d.s.profile.name}. Look at the picture, decide what is worth doing, and begin. Write notes if you want to keep track of something.\n${screenText(d)}`);
+		notify(d, false, `${opening}The game has started. You are ${d.s.profile.name}.\n${screenText(d)}`);
 
 		return;
 	}
@@ -284,7 +284,7 @@ function onOperator(d: Draft, command: OperatorCommand): void {
 		case "resume":
 			if (d.s.mode !== "paused") return;
 			d.s = { ...d.s, mode: "recovering" };
-			notify(d, true, `The owner resumed you. Look at the picture before you act.\n${screenText(d)}`);
+			notify(d, true, `You were resumed after a pause.\n${screenText(d)}`);
 
 			return;
 	}

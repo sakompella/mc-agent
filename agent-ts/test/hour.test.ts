@@ -3,9 +3,8 @@ import { mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initialSession, replay } from "../src/reduce.ts";
-import { text } from "../src/ids.ts";
 import { checkBridgeLog } from "../src/sim/game-sim.ts";
-import { Harness, SESSION_ID } from "../src/sim/harness.ts";
+import { Harness, SESSION_ID, SIM_PROFILE } from "../src/sim/harness.ts";
 import { findEvaluatorLeaks } from "./leaks.ts";
 import { pictures, summariesIn } from "./support.ts";
 
@@ -112,7 +111,7 @@ describe("a synthetic hour", () => {
 			expect(h.errors).toEqual([]);
 
 			// the journal alone rebuilds the state, and the GUI controller never overlapped movement
-			const rebuilt = replay(initialSession(SESSION_ID, { name: text("lamo", 60), about: text("A curious character who likes building and helping the owner.", 120) }), journal);
+			const rebuilt = replay(initialSession(SESSION_ID, SIM_PROFILE), journal);
 			expect(JSON.stringify(rebuilt)).toBe(JSON.stringify(state));
 			let inGui = false;
 

@@ -1,14 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import type { JsonValue } from "@earendil-works/chord";
 import { type AssistantMessage, fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SUMMARY_MARK } from "../src/compaction.ts";
+import { commandId } from "../src/ids.ts";
 import { objectiveOpening } from "../src/live/episode.ts";
 import { Harness } from "../src/sim/harness.ts";
 import { anthropicBody, captureMainRequests, type MainRequest } from "./request-bodies.ts";
 
-type Block = { type: string; text?: string; content?: unknown };
+type Block = { type: string; text?: string; name?: string; input?: JsonValue; content?: JsonValue };
 
 /** What the Anthropic adapter sends for one request of the main model. */
 type Body = { system: { text: string }[]; tools: { name: string; description: string; input_schema: { properties: Record<string, { type: string }> } }[]; messages: { role: string; content: Block[] }[] };
@@ -91,7 +93,7 @@ describe("the opening message", () => {
 		expect(message?.role).toBe("user");
 		const [notice, ...rest] = blocksOf(message!);
 		expect(rest).toEqual(["[image]"]);
-		expect(notice).toStartWith("The game session has started. You are lamo.");
+		expect(notice).toStartWith("The game has started. You are lamo.");
 		expect(notice?.split("\n").at(-2)).toStartWith("Screen: game");
 	});
 
@@ -104,7 +106,7 @@ describe("the opening message", () => {
 		await h.run(8000);
 		const bodies = await bodiesOf(calls);
 		const [firstMessage] = bodies[0]?.messages ?? [];
-		expect(blocksOf(firstMessage!)[0]).toStartWith(`${opening}\n\nThe game session has started.`);
+		expect(blocksOf(firstMessage!)[0]).toStartWith(`${opening}\n\nThe game has started.`);
 		const last = bodies.at(-1)!;
 		expect(last.messages.length).toBeGreaterThan(2);
 		expect(userMessagesWith(last, opening)).toBe(1);
@@ -190,5 +192,40 @@ describe("messages from players", () => {
 		const say = first?.tools.find((tool) => tool.name === "say");
 		expect(Object.keys(say?.input_schema.properties ?? {})).toEqual(["text", "claim"]);
 		expect(say?.description).toBe("Say something. Set claim when you say you are done with something; evaluators check claims.");
+	});
+});
+
+/** Everything of a request the model can read: the system text, the tools and every block of the messages, without the pictures. */
+const readable = (body: Body): string[] => [
+	...body.system.map((block) => block.text),
+	JSON.stringify(body.tools),
+	...body.messages.flatMap((m) => m.content.map((block) => (block.type === "image" ? "" : JSON.stringify([block.text, block.name, block.input, block.content])))),
+];
+
+describe("what the model is told", () => {
+	test("no request of a session with messages, reminders, a pause, a death, a restart and compactions mentions an owner, assisting or reply_to", async () => {
+		const file = join(mkdtempSync(join(tmpdir(), "standing-")), "agent.sqlite");
+		const { h, calls } = await make({ file, compaction: SMALL, reduce: { reminderEvery: 4 }, opening: "Do what you like.", world: [{ at: 25_000, kind: "die" }] });
+		await h.run(10_000);
+		await h.player("Hello there, I am another player. Please follow me.");
+		await h.run(12_000);
+		await h.drive(h.runtime.send({ kind: "pause", id: commandId("pause-1") }));
+		await h.run(2000);
+		await h.drive(h.runtime.send({ kind: "resume", id: commandId("resume-1") }));
+		await h.run(15_000);
+		await h.drive(h.runtime.compactNow("a compaction in the middle"));
+		await h.run(5000);
+		await h.crash();
+		await h.restart();
+		await h.player("That's enough, stop following.");
+		await h.run(20_000);
+		expect(h.runtime.state.compactions).toBeGreaterThanOrEqual(1);
+		const bodies = await bodiesOf(calls);
+		const everything = bodies.flatMap(readable);
+		expect(everything.filter((s) => /owner|assist|reply_to/i.test(s))).toEqual([]);
+
+		for (const needle of ["A player wrote:", "A reminder", SUMMARY_MARK, "You were resumed after a pause.", "You were restarted.", "You died."]) {
+			expect(everything.some((s) => s.includes(needle))).toBe(true);
+		}
 	});
 });

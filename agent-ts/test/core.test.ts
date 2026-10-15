@@ -196,7 +196,7 @@ describe("reduce", () => {
 		rig.boot(ALL_CAPS, "walk to the oak tree");
 		const notices = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
 		expect(notices).toHaveLength(1);
-		expect(notices[0]!.text).toStartWith("walk to the oak tree\n\nThe game session has started");
+		expect(notices[0]!.text).toStartWith("walk to the oak tree\n\nThe game has started");
 		expect(notices[0]!.frame).toBe(true);
 		rig.boot(ALL_CAPS, "walk to the oak tree");
 		expect(rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice.text] : [])).filter((text) => text.includes("oak tree"))).toHaveLength(1);

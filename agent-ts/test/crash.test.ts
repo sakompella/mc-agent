@@ -6,9 +6,8 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { journalLines, searchJournal } from "../src/journal.ts";
 import { initialSession, replay } from "../src/reduce.ts";
-import { text } from "../src/ids.ts";
 import { checkBridgeLog } from "../src/sim/game-sim.ts";
-import { Harness, SESSION_ID } from "../src/sim/harness.ts";
+import { Harness, SESSION_ID, SIM_PROFILE } from "../src/sim/harness.ts";
 
 const CHILD = join(import.meta.dir, "fixtures", "agent-child.ts");
 
@@ -124,7 +123,7 @@ describe("a crash and a restart", () => {
 		expect(journal.filter((e) => e.kind === "boot")).toHaveLength(2);
 		const secondBoot = journal.findIndex((e, i) => e.kind === "boot" && i > 0);
 		expect(journal.slice(0, secondBoot).some((e) => e.kind === "action")).toBe(true);
-		const rebuilt = replay(initialSession(SESSION_ID, { name: text("lamo", 60), about: text("A curious character who likes building and helping the owner.", 120) }), journal);
+		const rebuilt = replay(initialSession(SESSION_ID, SIM_PROFILE), journal);
 		expect(JSON.stringify(h.runtime.state)).toBe(JSON.stringify(rebuilt));
 		expect(searchJournal(journalLines(journal), "chest labelled wood", 3).join("\n")).toContain("a player wrote: KEEP the chest labelled WOOD");
 		expect(h.runtime.state.notes.text).not.toBeNull();

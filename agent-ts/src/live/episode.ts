@@ -51,7 +51,7 @@ export type EpisodeOptions = {
 	argv: readonly string[];
 };
 
-const PROFILE = { name: text("lamo", 60), about: text("A curious character who likes exploring, building and helping the owner.", 120) };
+const PROFILE = { name: text("lamo", 60), about: text("A curious character who likes exploring and building.", 120) };
 
 const stepUsage = (usage: CallUsage | null): StepUsage | null => (usage === null ? null : { input_tokens: usage.inputTokens, output_tokens: usage.outputTokens, cache_read_input_tokens: 0 });
 

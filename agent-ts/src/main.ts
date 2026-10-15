@@ -12,7 +12,7 @@ Live: the agent plays the real game through the lamo bridge. The objective, with
 --seconds (default 60), when the agent claims it is done, or on SIGINT or SIGTERM. The last stdout line is "outcome: reached|time|stopped".
 --session: an open session with no objective. A claim does not end it; only --seconds or a signal does.
 --init: the text of this file, without its final newline, is the opening message of a session. Without it the opening message is empty.
---inbox: the owner writes to the agent by appending lines to this file, one message per line. Default: inbox.txt in the run directory.
+--inbox: a player writes to the agent by appending lines to this file, one message per line. Default: inbox.txt in the run directory.
 The run directory is $LAMO_RUN_DIR, else logs/runs/<time>-<label>; $LAMO_RUN_CONTEXT (a JSON object) goes into its manifest.
 --movement picks the movement controller: the Perplexity Decider (default) or Claude Haiku 5.5 with structured outputs.
 --height-grid: give the main model and the movement controller the mod's height grid of the ground ahead with each picture. Off by default.

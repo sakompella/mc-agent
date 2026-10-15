@@ -32,7 +32,7 @@ export type AgentScriptOptions = {
 
 export type AgentScript = { calls: number; /** When true the agent only answers messages and ignores everything else, so a test can hold it idle. */ passive: boolean; seen: Seen[]; /** Every request the model was sent, in order. */ requests: (readonly Message[])[]; install(faux: FauxProviderHandle): void };
 
-const MOVE_WORDS = /session has started|Your action finished|ended|handed back|stopped|restarted|lost sight|You died|screen is back|keeps failing|not a movement|Nothing in the picture/i;
+const MOVE_WORDS = /game has started|Your action finished|ended|handed back|stopped|restarted|lost sight|You died|screen is back|keeps failing|not a movement|Nothing in the picture/i;
 
 /**
  * A scripted main model for the simulator. It chops trees in jobs of two logs, keeps notes, claims each finished job, follows a player when
