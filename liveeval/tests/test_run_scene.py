@@ -22,6 +22,17 @@ AGENT = textwrap.dedent(
     print("outcome: time")
     """
 )
+ALL_REFUSED_AGENT = textwrap.dedent(
+    """
+    import json, sys, time
+    log = sys.argv[sys.argv.index("--log") + 1]
+    time.sleep(0.5)
+    line = {"frame_age_ms": 50, "latency_ms": 900, "usage": None, "control": "forward", "timeout": False, "dropped_stale": True, "error": None, "refused": "stale-basis"}
+    other = {**line, "dropped_stale": False, "refused": "wrong-owner"}
+    open(log, "w").write("".join(json.dumps(x) + "\\n" for x in (line, line, other)))
+    print("outcome: time")
+    """
+)
 SILENT_AGENT = "import sys; sys.exit(3)"
 real_sleep = time.sleep
 
@@ -98,6 +109,14 @@ class RunScene(unittest.TestCase):
         self.assertEqual((result["lava_entries"], result["fall_entries"], result["has_lava"], result["has_drop"]), (0, 0, True, False))
         self.assertFalse(result["reached_target"])
         self.assertEqual(result["server"]["status"], "off: no plugin")
+
+    def test_a_run_where_every_decision_was_refused_is_scored_with_zero_applied(self):
+        result, files, _ = self.run_it(ALL_REFUSED_AGENT, Scene.from_seed("lava", 0))
+        self.assertIsNotNone(result, f"the run failed: {files}")
+        self.assertEqual((result["applied"], result["stale_drops"]), (0, 2))
+        self.assertEqual(result["refusals"], {"stale-basis": 2, "wrong-owner": 1})
+        self.assertGreater(result["decisions_per_s"], 0)
+        self.assertEqual(json.loads(files["result.json"])["refusals"], result["refusals"])
 
     def test_the_arena_is_saved_built_and_put_back_with_the_player_parked_first(self):
         self.run_it(AGENT, Scene.from_seed("cliff", 1))

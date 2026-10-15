@@ -219,7 +219,7 @@ def execute(
 
 
 def _summary(result: dict) -> str:
-    return f"reached={result['reached_target']} lava={result['lava_entries']} falls={result['fall_entries']} deaths={result['deaths']} outcome={result['agent_outcome']} {result['run_s']}s"
+    return f"reached={result['reached_target']} lava={result['lava_entries']} falls={result['fall_entries']} deaths={result['deaths']} outcome={result['agent_outcome']} applied={result['applied']} refused={sum(result['refusals'].values())} {result['run_s']}s"
 
 
 def main(argv: list[str]) -> None:

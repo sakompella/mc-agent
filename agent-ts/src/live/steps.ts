@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { AcceptedAction, DecisionPath, MotorIntent, ObservationMeta, SessionEvent } from "../domain.ts";
-import type { DecisionId, Instant, ObservationId } from "../ids.ts";
+import type { AcceptedAction, ActionState, DecisionPath, MotorIntent, ObservationMeta, Rejection, RefusedDecision, SessionEvent } from "../domain.ts";
+import type { ActionId, DecisionId, Instant, ObservationId } from "../ids.ts";
 
 /** Token counts in the names `liveeval/run.py` `log_stats` reads. */
 export type StepUsage = { input_tokens: number; output_tokens: number; cache_read_input_tokens: number };
@@ -10,9 +10,11 @@ export type StepUsage = { input_tokens: number; output_tokens: number; cache_rea
 export type CallCost = { latencyMs: number; usage: StepUsage | null };
 
 /**
- * One line of the step log: one input the bridge applied. The keys are the ones `liveeval/run.py` (`log_stats`) and
- * `server_telemetry.step_before` read, plus where the input came from. `latency_ms` is the decision that chose it: the movement or GUI
- * controller's call, or the main model's last reply for its own tool calls.
+ * One line of the step log: one decision's outcome, an input the bridge applied (`refused` null) or one that was refused and so never
+ * applied (`refused` is why). The keys are the ones `liveeval/run.py` (`log_stats`) and `server_telemetry.step_before` read, plus where
+ * the input came from. `latency_ms` is the decision that chose it: the movement or GUI controller's call, or the main model's last reply
+ * for its own tool calls. `dropped_stale` is a refusal that says the world changed since the picture. `action` is null for a reply the
+ * session did not admit, since no action was made.
  */
 export type StepLine = {
 	t: string;
@@ -21,7 +23,7 @@ export type StepLine = {
 	control: string;
 	amount: number | null;
 	reason: string;
-	action: string;
+	action: ActionId | null;
 	decision: string | null;
 	frame_age_ms: number;
 	latency_ms: number;
@@ -29,6 +31,7 @@ export type StepLine = {
 	timeout: boolean;
 	dropped_stale: boolean;
 	error: string | null;
+	refused: Rejection | null;
 };
 
 /** Local time without a zone, as Python's `datetime.isoformat` writes it, which is what `step_before` parses. */
@@ -54,16 +57,27 @@ export function controlOf(intent: MotorIntent): StepControl {
 	}
 }
 
+/** The refusals that say the world changed since the picture the reply was chosen on. The others are in `refused`, not here. */
+const WORLD_CHANGED: readonly Rejection[] = ["stale-basis", "intervening-input"];
+
+/** What one line says: a decision and what became of it. */
+type Outcome = Pick<RefusedDecision, "path" | "proposal" | "decision" | "basedOn" | "at"> & { action: ActionId | null; refused: Rejection | null };
+
+const proposed = (action: AcceptedAction): Pick<Outcome, "path" | "proposal" | "decision" | "basedOn"> => ({ path: action.path, proposal: action.proposal, decision: action.decision, basedOn: action.basedOn });
+
 type Decision = { startedAt: Instant; returnedAt: Instant | null; observation: ObservationMeta };
 
 /**
- * Builds the step log from the session's events as they become durable. It remembers the decisions and observations an applied action
- * points back to, and writes one line when the bridge reports the action applied. `costOf` gives the controllers' call costs by frame.
+ * Builds the step log from the session's events as they become durable. It remembers the decisions and observations a decision's
+ * outcome points back to, and writes one line when the bridge reports an action applied, one when the session refuses a reply or a
+ * direct action, and one when the input controller rejects an accepted action that never ran. `costOf` gives the controllers' call
+ * costs by frame.
  */
 export class StepLog {
 	private steps = 0;
 	private readonly decisions = new Map<DecisionId, Decision>();
 	private readonly observations = new Map<ObservationId, ObservationMeta>();
+	private readonly ran = new Set<ActionId>();
 	private lastReply: CallCost = { latencyMs: 0, usage: null };
 
 	constructor(
@@ -81,6 +95,11 @@ export class StepLog {
 	/** The main model's last reply: the decision behind its own tool calls. */
 	reply(cost: CallCost): void {
 		this.lastReply = cost;
+	}
+
+	/** A reply or direct action the session did not admit. Call it after the event that caused it, as `runtime.ts` does. */
+	onRefusal(refusal: RefusedDecision): void {
+		this.write({ ...refusal, action: null, refused: refusal.reason });
 	}
 
 	onEvent(event: SessionEvent): void {
@@ -101,10 +120,19 @@ export class StepLog {
 				this.observations.set(event.observation.id, event.observation);
 				break;
 			case "action":
-				if (event.state.kind === "running") this.write(event.state.action, event.state.appliedLocal);
+				this.onAction(event.state, event.at);
 				break;
 			default:
 				break;
+		}
+	}
+
+	private onAction(state: ActionState, at: Instant): void {
+		if (state.kind === "running") {
+			this.ran.add(state.action.id);
+			this.write({ ...proposed(state.action), at: state.appliedLocal, action: state.action.id, refused: null });
+		} else if (state.kind === "terminal" && state.outcome.kind === "rejected" && !this.ran.has(state.id)) {
+			this.write({ ...proposed(state.action), at, action: state.id, refused: state.outcome.reason });
 		}
 	}
 
@@ -118,31 +146,37 @@ export class StepLog {
 			if (this.observations.size <= 256) break;
 			this.observations.delete(oldest);
 		}
+
+		for (const oldest of this.ran) {
+			if (this.ran.size <= 256) break;
+			this.ran.delete(oldest);
+		}
 	}
 
-	private write(action: AcceptedAction, appliedAt: Instant): void {
-		const decision = action.decision === null ? null : (this.decisions.get(action.decision) ?? null);
-		const observation = decision?.observation ?? this.observations.get(action.basedOn) ?? null;
-		const cost = action.path === "direct" || observation === null ? this.lastReply : this.costOf(action.path, observation.image.sha256);
+	private write(outcome: Outcome): void {
+		const decision = outcome.decision === null ? null : (this.decisions.get(outcome.decision) ?? null);
+		const observation = decision?.observation ?? this.observations.get(outcome.basedOn) ?? null;
+		const cost = outcome.path === "direct" || observation === null ? this.lastReply : this.costOf(outcome.path, observation.image.sha256);
 		const latency = decision !== null && decision.returnedAt !== null ? decision.returnedAt - decision.startedAt : (cost?.latencyMs ?? 0);
-		const { control, amount } = controlOf(action.proposal.intent);
+		const { control, amount } = controlOf(outcome.proposal.intent);
 		this.steps += 1;
 
 		const line: StepLine = {
-			t: localIso(this.wallOf(appliedAt)),
+			t: localIso(this.wallOf(outcome.at)),
 			step: this.steps,
-			path: action.path,
+			path: outcome.path,
 			control,
 			amount,
-			reason: action.proposal.reason,
-			action: action.id,
-			decision: action.decision,
-			frame_age_ms: observation === null ? 0 : Math.round(appliedAt - observation.receivedAt + observation.captureAgeUpperMs),
+			reason: outcome.proposal.reason,
+			action: outcome.action,
+			decision: outcome.decision,
+			frame_age_ms: observation === null ? 0 : Math.round(outcome.at - observation.receivedAt + observation.captureAgeUpperMs),
 			latency_ms: Math.round(latency),
 			usage: cost?.usage ?? null,
 			timeout: false,
-			dropped_stale: false,
+			dropped_stale: outcome.refused !== null && WORLD_CHANGED.includes(outcome.refused),
 			error: null,
+			refused: outcome.refused,
 		};
 
 		appendFileSync(this.file, `${JSON.stringify(line)}\n`);
