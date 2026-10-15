@@ -1,5 +1,5 @@
 /**
- * A stand-in for the Decider: Claude Haiku 5.5 through the endpoint answers the same classifier questions with structured output
+ * A stand-in for the Decider: Claude Haiku 5.5 through the Claude endpoint answers the same classifier questions with structured output
  * (ADR-0019). It tests the path and the control API. It is not evidence about safety: Haiku is not the model that will run.
  *
  * Measured on this route: valid JSON every time, 1.5 to 1.6 s, about 12 output tokens. Assistant prefill and whitespace
@@ -17,7 +17,7 @@ import {
 import { Result } from "better-result";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
-import { apiKeyFromModelsFile, HAIKU_5_5, ENDPOINT_URL, thinkingFields } from "../endpoint.ts";
+import { type ClaudeEndpoint, HAIKU_5_5, thinkingFields } from "../claude.ts";
 import { abortableSleep, BadReply, choiceIds, guarded, HttpError, OptionalCount, parseReply, readJson, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "./wire.ts";
 
 export const HAIKU_MOCK_API = "haiku-mock-decisions";
@@ -27,10 +27,8 @@ export const HAIKU_MOCK_PROVIDER = "haiku-mock";
 const MAX_TOKENS = 128;
 
 export type HaikuMockOptions = {
-	/** Where the endpoint listens. Default: `ENDPOINT_URL`. */
-	baseUrl?: string;
-	/** The key, read when a call starts. Default: `apiKeyFromModelsFile()`. It is never logged and never put in an error. */
-	apiKey?: () => string;
+	/** Where the calls go and the key they carry. The key is never logged and never put in an error. */
+	endpoint: ClaudeEndpoint;
 	/** Artificial delay after the answer, to look like a slower service. */
 	latencyMs?: number;
 	/** Identical requests sent in parallel. Their answers become vote shares. */
@@ -39,7 +37,7 @@ export type HaikuMockOptions = {
 	sleep?: Sleep;
 };
 
-export const haikuMockModel = (baseUrl: string = ENDPOINT_URL): ClassifierModel<typeof HAIKU_MOCK_API> => ({
+export const haikuMockModel = (baseUrl: string): ClassifierModel<typeof HAIKU_MOCK_API> => ({
 	id: HAIKU_5_5.id,
 	name: "Claude Haiku 5.5 as a decision service",
 	api: HAIKU_MOCK_API,
@@ -152,8 +150,8 @@ export function tally(context: ClassifierContext, samples: readonly Sample[]): C
 	);
 }
 
-export function haikuMockProvider(options: HaikuMockOptions = {}): Provider {
-	const { apiKey = () => apiKeyFromModelsFile().unwrapOr(""), latencyMs = 0, samples = 1, fetch: send = globalThis.fetch, sleep = abortableSleep } = options;
+export function haikuMockProvider(options: HaikuMockOptions): Provider {
+	const { endpoint, latencyMs = 0, samples = 1, fetch: send = globalThis.fetch, sleep = abortableSleep } = options;
 
 	if (!Number.isInteger(samples) || samples < 1) throw new Error("samples is a positive integer");
 
@@ -196,8 +194,8 @@ export function haikuMockProvider(options: HaikuMockOptions = {}): Provider {
 	return createProvider({
 		id: HAIKU_MOCK_PROVIDER,
 		name: "Haiku mock decisions",
-		auth: { apiKey: { name: "endpoint key", resolve: async () => ({ auth: { apiKey: apiKey() } }) } },
-		models: [haikuMockModel(options.baseUrl)],
+		auth: { apiKey: { name: "Anthropic API key", resolve: async () => ({ auth: { apiKey: endpoint.apiKey } }) } },
+		models: [haikuMockModel(endpoint.baseUrl)],
 		classifiers: { [HAIKU_MOCK_API]: { classify } },
 	});
 }

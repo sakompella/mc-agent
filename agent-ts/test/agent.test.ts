@@ -276,7 +276,7 @@ describe("no rule names a scene (ADR-0022)", () => {
 		const forwardShort: ClassifierResult = { api: "x", provider: "x", model: "x", stopReason: "stop", timestamp: 0, answers: { action: { type: "choice", choice: "forward-short", probabilities: { "forward-short": 0.9 }, confidence: 0.9 } } };
 		const models = { classify: async () => forwardShort };
 
-		const policy = classifierPolicy({ models, model: haikuMockModel(), readFrame });
+		const policy = classifierPolicy({ models, model: haikuMockModel("http://claude.test"), readFrame });
 		h.movement.propose = (packet, signal) => policy.propose(packet, signal);
 		const sent: BridgeInput[] = [];
 		const submit = h.sim.submit.bind(h.sim);

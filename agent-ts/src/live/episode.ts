@@ -6,7 +6,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { Value } from "typebox/value";
 import { systemClock } from "../clock.ts";
 import { context as background } from "../controller.ts";
-import { apiKeyFromModelsFile, endpointProvider, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../endpoint.ts";
+import { CLAUDE_PROVIDER, claudeEndpoint, claudeProvider, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../claude.ts";
 import { FrameStore } from "../frames.ts";
 import { bootId, type Instant, messageId, sessionId, text } from "../ids.ts";
 import { REPO_ROOT } from "../paths.ts";
@@ -93,6 +93,10 @@ class CallCosts {
  * call, the session events, the frames the decisions used and the agent's own sqlite store.
  */
 export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcome> {
+	const resolved = claudeEndpoint();
+
+	if (resolved.isErr()) throw new Error(resolved.error.message);
+	const endpoint = resolved.value;
 	const context = runContext();
 	const label = Value.Check(LabelledContext, context) ? context.label : options.objective === null ? "session" : "async";
 	const dir = runDirectory(REPO_ROOT, label);
@@ -116,12 +120,9 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		context,
 	});
 
-	const key = apiKeyFromModelsFile();
-
-	if (key.isErr()) throw new Error(key.error.message);
 	const models = createModels();
-	models.setProvider(endpointProvider(key.value));
-	models.setProvider(options.movement === "decider" ? deciderProvider() : haikuMockProvider());
+	models.setProvider(claudeProvider(endpoint));
+	models.setProvider(options.movement === "decider" ? deciderProvider() : haikuMockProvider({ endpoint }));
 	const store = new FrameStore();
 	const readFrame = (image: Parameters<FrameStore["read"]>[0]) => store.read(image).unwrapOr(new Uint8Array());
 	const costs = new CallCosts();
@@ -136,7 +137,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		recorder.saveFrame(bytes.value);
 	};
 
-	const inner = classifierPolicy({ models, model: options.movement === "decider" ? deciderModel() : haikuMockModel(), readFrame, timeoutMs: 5000 });
+	const inner = classifierPolicy({ models, model: options.movement === "decider" ? deciderModel() : haikuMockModel(endpoint.baseUrl), readFrame, timeoutMs: 5000 });
 
 	const movement: ControlPolicy = {
 		async propose(packet, signal) {
@@ -152,7 +153,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		},
 	};
 
-	const innerGui = sonnetGui({ readFrame });
+	const innerGui = sonnetGui({ readFrame, endpoint });
 
 	const gui: GuiPolicy = {
 		async propose(packet, signal) {
@@ -194,7 +195,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		clock: systemClock,
 		storage: await openNodeSqliteStorage(join(dir, "session.sqlite")),
 		models,
-		model: { provider: "claude", modelId: SONNET_MEDIUM.id },
+		model: { provider: CLAUDE_PROVIDER, modelId: SONNET_MEDIUM.id },
 		movement,
 		gui,
 		analyzer: pixelAnalyzer(),
