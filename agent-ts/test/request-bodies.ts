@@ -28,7 +28,7 @@ export function captureMainRequests(h: Harness): MainRequest[] {
  * Haiku controller's bodies with the frame's real bytes. One JSON document per line.
  *
  * Two things in a simulated run are random and are fixed here: the faux model's tool-call ids, renamed `tool-1`, `tool-2`, ... in order of
- * appearance, and pi-durable's session id. Nothing else is touched. It uses only code that already existed at b9a2828, so the same file
+ * appearance, and pi-durable's session id. Nothing else is touched. It uses only code that already existed at 672b283, so the same file
  * makes the baseline from that commit (see requests.test.ts).
  */
 export async function fixedRunBodies(options: HarnessOptions = {}): Promise<string[]> {

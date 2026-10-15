@@ -19,7 +19,7 @@ Workers and verification:
 
 Commits:
 
-- Commit with `git -c user.name=clef-agent -c user.email=clef-agent@localhost`.
+- Commit with the user's normal git identity (`sakompella` and its standard GitHub email). No other name or email.
 - Use Conventional Commits.
 - Don't push unless asked. The 2026-10-09 wording was "Do not push". The later wording in `AGENTS.md` is the current one.
 - Keep secrets out of git.
@@ -34,4 +34,4 @@ Working:
 
 The rest of the old file already lives in ADR-0002 (machines), ADR-0003 (server), ADR-0005 (player name) and ADR-0030 (what the model sees). Its other lines were out of date and were dropped. The ban on Jev-like decision models was lifted by ADR-0006's 2026-10-10 amendment and ADR-0019. The note that the server was moving into the M5's Linux VM ended when the move was done (ADR-0002).
 
-Open question for the user. Does the `clef-agent` commit identity still apply? The rule stays as written until the user changes it.
+The old rule to commit as `clef-agent` was never the user's. On 2026-10-15 the user dropped it and had history rewritten so every commit is `sakompella`.

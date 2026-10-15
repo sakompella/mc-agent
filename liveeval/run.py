@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
 from rcon import Rcon  # noqa: E402
 
 from liveeval import server_telemetry  # noqa: E402
-from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, Scene  # noqa: E402
+from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, VERTICAL_FOV, Scene  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAYER = (ROOT / "client/player_name.txt").read_text().strip()
@@ -351,6 +351,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
         "family": scene.family,
         "seed": scene.seed,
         "scene_digest": scene.digest,
+        "vertical_fov": VERTICAL_FOV,
         "label": label,
         "agent_args": agent_args,
         "agent_cmd": agent_cmd,
