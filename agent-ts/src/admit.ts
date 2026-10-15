@@ -1,5 +1,5 @@
 import { Result, TaggedError } from "better-result";
-import type { AcceptedAction, ActionProposal, AgentSession, DecisionBasis, MotorCapability, MotorIntent, ObservationMeta, Rejection, StopCondition } from "./domain.ts";
+import type { AcceptedAction, ActionProposal, AgentSession, AppliedInput, DecisionBasis, MotorCapability, MotorIntent, ObservationMeta, Rejection, StopCondition } from "./domain.ts";
 import type { ActionId, DecisionId, Instant } from "./ids.ts";
 import { mintId, plus } from "./ids.ts";
 import { isGameScreen, type ScreenKind } from "./screen.ts";
@@ -36,6 +36,9 @@ export const MANDATORY_STOPS: readonly StopCondition[] = [{ kind: "screen-change
 const withMandatory = (stops: readonly StopCondition[]): StopCondition[] => [...MANDATORY_STOPS, ...stops.filter((s) => !MANDATORY_STOPS.some((m) => m.kind === s.kind))];
 
 const captureTime = (o: ObservationMeta): Instant => plus(o.receivedAt, -o.captureAgeUpperMs);
+
+/** The inputs the bridge applied since the picture was taken, which the picture does not show. It is an order rule: how old the picture is does not matter. */
+export const appliedSince = (session: AgentSession, observation: ObservationMeta): readonly AppliedInput[] => session.control.applied.filter((i) => i.at >= captureTime(observation));
 
 const screenAllows = (intent: MotorIntent, screen: ScreenKind): boolean => {
 	switch (intent.kind) {
@@ -114,7 +117,7 @@ export function admit(proposal: ActionProposal, basis: DecisionBasis, session: A
 	if (intent.kind === "stop") return issued(plus(now, ONE_SHOT_MS), proposal.stopWhen);
 
 	if (basis.path !== "direct") {
-		const since = control.applied.filter((i) => i.at >= captureTime(observation));
+		const since = appliedSince(session, observation);
 		const running = control.action;
 		const moving = running !== null && (running.kind === "admitted" || running.kind === "running") && running.action.proposal.intent.kind === "move";
 		const continuation = intent.kind === "move" && since.every((i) => i.kind === "move" && i.direction === intent.direction);
