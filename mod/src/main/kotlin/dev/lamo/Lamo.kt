@@ -30,7 +30,7 @@ object Lamo : ClientModInitializer {
     internal val LOG: Logger = LoggerFactory.getLogger("lamo")
     internal val JSON = Gson()
     internal val STATS = FrameStats()
-    internal val INPUT = ArrayBlockingQueue<InputRequest>(128)
+    internal val INPUT = InputLedger(128)
     internal val VULKAN = FabricLoader.getInstance().isModLoaded("vulkanmod")
     internal val convert: ExecutorService = Executors.newSingleThreadExecutor { daemon(it, "lamo-convert") }
     internal val busy = AtomicBoolean()
@@ -244,8 +244,7 @@ object Lamo : ClientModInitializer {
         val now = System.currentTimeMillis()
         for (action in taps) if (action !in holds.held) down(action, false)
         taps.clear()
-        while (true) {
-            val request = INPUT.poll() ?: break
+        INPUT.drain(now) { request ->
             holds.noteInput(now)
             if (request.releaseAll) {
                 for (action in holds.held) down(action, false)

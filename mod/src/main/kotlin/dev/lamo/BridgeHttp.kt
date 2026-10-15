@@ -73,11 +73,16 @@ internal object BridgeHttp {
                 json(x, 200, mapOf("ok" to true))
             }
             "/input" -> {
+                if (method == "GET") {
+                    val applied = Lamo.INPUT.applied
+                    return json(x, 200, mapOf("applied_seq" to applied.seq, "applied_at_ms" to applied.atMs, "now_ms" to System.currentTimeMillis()))
+                }
                 expect(method, "POST")
                 val body = x.requestBody.readNBytes(MAX_BODY_BYTES + 1)
                 require(body.size <= MAX_BODY_BYTES) { "Body exceeds $MAX_BODY_BYTES bytes" }
                 val input = InputRequest.parse(String(body))
-                if (Lamo.INPUT.offer(input)) json(x, 202, mapOf("ok" to true)) else json(x, 429, mapOf("error" to "Input queue full"))
+                val seq = Lamo.INPUT.offer(input) ?: return json(x, 429, mapOf("error" to "Input queue full"))
+                json(x, 202, mapOf("ok" to true, "seq" to seq))
             }
             "/screen" -> {
                 expect(method, "GET")
