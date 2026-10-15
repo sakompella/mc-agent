@@ -36,7 +36,7 @@ python -m liveeval restore               # put the arena back after a run that w
 
 It needs the stack up (`tools/mc.sh up`) and nothing but the standard library on the Python side. The agent runs from the repo root as `<command> "<objective>" --seconds N --log FILE`, so any agent that writes the step log and ends with `outcome: ...` can be scored. Scenarios, scoring and the arena lock are in `docs/LIVE_TESTS.md`.
 
-Claude calls need `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` in the repo root `.env`. The default agent command loads that file with `bun --env-file=.env`, and `spatial ask` reads the same two variables for the Claude models.
+Claude calls need `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` in the repo root `.env`. The default agent command loads that file with `bun --env-file=.env`, and `spatial ask` reads the same two variables for the Claude models. A variable already exported in the shell takes precedence over the `.env` file, so do not export `ANTHROPIC_BASE_URL` or `ANTHROPIC_API_KEY` in the shell.
 
 ## Compare agents over a suite
 
