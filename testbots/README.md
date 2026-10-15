@@ -53,7 +53,7 @@ await bot.leave();
 | `parseBotName(raw)` | Returns a `BotName` or an `InvalidBotName` error. A name must be `tb_` plus 1 to 13 letters, digits or underscores. `joinServer` takes only a `BotName`, so a name without the prefix cannot reach `createBot`. |
 | `joinServer(server, name, timeoutMs?)` | Connects as `1.21.11` in offline mode and resolves when the bot has spawned. Returns a `JoinFailed` error if it is refused, kicked, or does not spawn in time. |
 | `bot.say(text)` | Sends a chat line. |
-| `bot.waitForChat(matches, timeoutMs)` | Resolves with the first received line the predicate accepts, or a `TimedOut` error. A line is `{ position, text }`, where `position` is `chat`, `system` or `game_info`. |
+| `bot.waitForChat(matches, timeoutMs)` | Resolves with the first received line the predicate accepts, a `TimedOut` error, or a `ConnectionLost` error as soon as the bot is kicked or disconnected (the message carries the kick reason). A line is `{ position, text }`, where `position` is `chat`, `system` or `game_info`. |
 | `bot.onEvent(listener)` | Streams `chat`, `kicked`, `error` and `ended` events. Returns a function that unsubscribes. |
 | `bot.walkTo(point, { within?, timeoutMs? })` | Looks at the point and holds `forward` until the bot is within `within` blocks (default 0.3), then clears the controls. It uses `setControlState` and `lookAt`, no pathfinder. |
 | `bot.blockPath({ from, to })` | Walks to the point halfway between two positions and stays there. |

@@ -8,6 +8,7 @@
         "better-result": "3.0.1",
         "minecraft-protocol": "1.68.0",
         "mineflayer": "4.39.0",
+        "prismarine-chat": "1.13.0",
         "vec3": "0.1.10",
       },
       "devDependencies": {

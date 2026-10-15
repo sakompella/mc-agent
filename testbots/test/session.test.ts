@@ -52,6 +52,15 @@ describe("chat", () => {
 		expect((await heard).unwrap()).toEqual({ position: "chat", text: "<tb_alpha> hi alpha" });
 	});
 
+	test("waiting for chat ends with the kick reason when the server kicks the bot", async () => {
+		const alpha = await joinAs(server, "tb_alpha");
+		const heard = alpha.waitForChat(() => false, 4_000);
+		server.player("tb_alpha").end("flying is not allowed");
+		const result = await heard;
+		expect(result.isErr()).toBe(true);
+		expect(result.isErr() && result.error.message).toContain("flying is not allowed");
+	});
+
 	test("waiting for chat that never comes times out", async () => {
 		const alpha = await joinAs(server, "tb_alpha");
 		const heard = await alpha.waitForChat(() => false, 100);

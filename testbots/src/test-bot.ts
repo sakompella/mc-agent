@@ -1,5 +1,6 @@
 import { Result, TaggedError } from "better-result";
 import mineflayer, { type Bot } from "mineflayer";
+import PrismarineChat from "prismarine-chat";
 import { Vec3 } from "vec3";
 import type { BotName } from "./bot-name.ts";
 import { between, horizontalDistance, type Point } from "./geometry.ts";
@@ -20,6 +21,8 @@ export class JoinFailed extends TaggedError("JoinFailed")<{ message: string }> {
 
 export class TimedOut extends TaggedError("TimedOut")<{ message: string }> {}
 
+export class ConnectionLost extends TaggedError("ConnectionLost")<{ message: string }> {}
+
 export type WalkOptions = { readonly within?: number; readonly timeoutMs?: number };
 
 const DEFAULT_JOIN_TIMEOUT_MS = 30_000;
@@ -34,7 +37,7 @@ export type TestBot = {
 	readonly bot: Bot;
 	say(text: string): void;
 	onEvent(listener: (event: BotEvent) => void): () => void;
-	waitForChat(matches: (line: ChatLine) => boolean, timeoutMs: number): Promise<Result<ChatLine, TimedOut>>;
+	waitForChat(matches: (line: ChatLine) => boolean, timeoutMs: number): Promise<Result<ChatLine, TimedOut | ConnectionLost>>;
 	walkTo(target: Point, options?: WalkOptions): Promise<Result<void, TimedOut>>;
 	standStill(): void;
 	blockPath(path: { readonly from: Point; readonly to: Point }, options?: WalkOptions): Promise<Result<void, TimedOut>>;
@@ -45,6 +48,7 @@ export type TestBot = {
 export function joinServer(server: Server, name: BotName, timeoutMs = DEFAULT_JOIN_TIMEOUT_MS): Promise<Result<TestBot, JoinFailed>> {
 	const bot = mineflayer.createBot({ host: server.host, port: server.port, username: name, version: MINECRAFT_VERSION, auth: "offline", hideErrors: true });
 	const listeners = new Set<(event: BotEvent) => void>();
+	const ChatMessage = PrismarineChat(MINECRAFT_VERSION);
 	const emit = (event: BotEvent) => listeners.forEach((listener) => listener(event));
 	let hasEnded = false;
 
@@ -56,7 +60,7 @@ export function joinServer(server: Server, name: BotName, timeoutMs = DEFAULT_JO
 	);
 
 	bot.on("messagestr", (text, position) => emit({ kind: "chat", line: { position, text } }));
-	bot.on("kicked", (reason) => emit({ kind: "kicked", reason }));
+	bot.on("kicked", (reason) => emit({ kind: "kicked", reason: ChatMessage.fromNotch(reason).toString() }));
 	bot.on("error", (error) => emit({ kind: "error", message: error.message }));
 	bot.on("end", (reason) => emit({ kind: "ended", reason }));
 
@@ -97,18 +101,22 @@ function scripted(bot: Bot, name: BotName, listeners: Set<(event: BotEvent) => v
 	};
 
 	const waitForChat = (matches: (line: ChatLine) => boolean, timeoutMs: number) =>
-		new Promise<Result<ChatLine, TimedOut>>((resolve) => {
-			const stop = onEvent((event) => {
-				if (event.kind !== "chat" || !matches(event.line)) return;
+		new Promise<Result<ChatLine, TimedOut | ConnectionLost>>((resolve) => {
+			const settle = (result: Result<ChatLine, TimedOut | ConnectionLost>) => {
 				clearTimeout(timer);
 				stop();
-				resolve(Result.ok(event.line));
+				resolve(result);
+			};
+
+			const stop = onEvent((event) => {
+				if (event.kind === "chat" && matches(event.line)) settle(Result.ok(event.line));
+
+				if (event.kind === "kicked") settle(Result.err(new ConnectionLost({ message: `${name}: kicked: ${event.reason}` })));
+
+				if (event.kind === "ended") settle(Result.err(new ConnectionLost({ message: `${name}: connection ended: ${event.reason}` })));
 			});
 
-			const timer = setTimeout(() => {
-				stop();
-				resolve(Result.err(new TimedOut({ message: `${name}: no matching chat within ${timeoutMs} ms` })));
-			}, timeoutMs);
+			const timer = setTimeout(() => settle(Result.err(new TimedOut({ message: `${name}: no matching chat within ${timeoutMs} ms` }))), timeoutMs);
 		});
 
 	const standStill = () => bot.clearControlStates();
