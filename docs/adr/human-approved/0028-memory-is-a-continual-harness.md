@@ -6,7 +6,7 @@
 
 ## Deferred
 
-Set aside on 2026-10-15, the same day it was approved. For now the agent has no memory system: it keeps context only through compaction of its conversation, plus its `notes` page, which is sent again in full after each compaction (ADR-0023). This ADR records the intended direction for when memory comes back; nothing in it is to be built yet.
+Set aside on 2026-10-15, the same day it was approved. For now the agent has no memory system: it keeps context only through compaction of its conversation, plus its `notes` page, which is sent again in full after each compaction, and the `recall` tool, which searches its journal (ADR-0023). This ADR records the intended direction for when memory comes back; nothing in it is to be built yet.
 
 ## Context
 
@@ -18,7 +18,7 @@ The agent's memory is a continual harness: stored entries (notes and memories to
 
 ## Open
 
-Not decided yet: which model runs the refinement pass (the mind is the proposal); whether `agent.md` stays fixed with notes added beside it (prime-agent) or can be rewritten (the paper); whether skills and self-made sub-agents are included; whether a fixed schedule is added (the paper refines every F steps); whether `recall` stays (ADR-0023 drops it).
+Not decided yet: which model runs the refinement pass (the mind is the proposal); whether `agent.md` stays fixed with notes added beside it (prime-agent) or can be rewritten (the paper); whether skills and self-made sub-agents are included; whether a fixed schedule is added (the paper refines every F steps).
 
 ## Evidence
 
