@@ -72,7 +72,8 @@ internal class SnapshotResult(val sections: Int, val millis: Double)
 
 /**
  * One viewer's view of one level: what has been sent, and what is left to read. Built on connect (it sends Hello and queues every loaded section,
- * nearest the player first) and ticked on the client thread. A section is sent only when its content hash differs from the last one sent.
+ * nearest the player first) and ticked on the client thread. A section is sent only when its content hash differs from the last one sent, and
+ * a section never sent counts as air.
  */
 internal class FeedSync(
     private val world: FeedWorld,
@@ -155,7 +156,7 @@ internal class FeedSync(
     private fun sendSection(key: SectionKey, fromSnapshot: Boolean) {
         val content = world.section(key) ?: return
         val hash = hashOf(content)
-        if (sent[key] == hash) return
+        if ((sent[key] ?: AIR_HASH) == hash) return
         when (content) {
             SectionContent.Air -> emit(Outgoing.Wire(FeedMessage.Clear(key.cx, key.sy, key.cz)))
             is SectionContent.Blocks -> {

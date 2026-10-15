@@ -25,7 +25,7 @@ internal sealed interface FeedMessage {
         override fun toString() = "Section($cx, $sy, $cz, $biome, ids=${ids.size}, bits=$bits)"
     }
 
-    /** The section is all air. */
+    /** A section sent before is now all air. A section never sent is air already. */
     data class Clear(val cx: Int, val sy: Int, val cz: Int) : FeedMessage {
         override val type get() = CLEAR
     }
@@ -49,7 +49,7 @@ internal sealed interface FeedMessage {
         override val type get() = POSE
     }
 
-    /** After the initial snapshot: [sections] counts the SECTION and CLEAR messages sent in it. */
+    /** After the initial snapshot: [sections] counts the SECTION and CLEAR messages sent in it, which are the non-air sections. */
     data class SnapshotDone(val sections: Int) : FeedMessage {
         override val type get() = SNAPSHOT_DONE
     }

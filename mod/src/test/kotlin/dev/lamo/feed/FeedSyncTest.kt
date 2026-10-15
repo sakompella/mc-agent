@@ -32,10 +32,10 @@ class FeedSyncTest {
 
     private fun loadedColumn(tc: TestCase, world: FakeFeedWorld): ColumnPos? = if (world.loaded.isEmpty()) null else tc.draw(sampledFrom(world.loaded.toList()))
 
-    /** The viewer holds a section exactly when its column is loaded; air is held as a clear. */
+    /** The viewer holds a section exactly when its column is loaded and it has blocks; a section it was not sent is air. */
     private fun same(held: ViewerModel.Held?, world: SectionContent?): Boolean = when (world) {
         null -> held == null
-        SectionContent.Air -> held != null && held.blockIds == null
+        SectionContent.Air -> held == null || held.blockIds == null
         is SectionContent.Blocks -> held != null && held.biome == world.biome && held.blockIds contentEquals world.blockIds
     }
 
@@ -103,7 +103,7 @@ class FeedSyncTest {
         sync.tick()
         val viewer = ViewerModel().also { it.apply(sink.take()) }
 
-        val expected = loaded.flatMap { pos -> world.sectionYs.map { SectionKey(pos.cx, it, pos.cz) } }
+        val expected = loaded.flatMap { pos -> world.sectionYs.filter { it % 2 != 0 }.map { SectionKey(pos.cx, it, pos.cz) } }
         assertEquals(expected.toSet(), viewer.order.toSet())
         assertEquals(expected.size, viewer.order.size)
         assertEquals(expected.size, viewer.snapshotDone?.sections)
@@ -181,7 +181,7 @@ class FeedSyncTest {
     @Test
     fun aFullSinkFailsTheSyncAndStopsIt() {
         val sink = RecordingSink(capacity = 3)
-        val world = FakeFeedWorld().also { w -> columns.forEach { c -> w.load(c) { SectionContent.Air } } }
+        val world = FakeFeedWorld().also { w -> columns.forEach { c -> w.load(c) { SectionContent.Blocks("", IntArray(SECTION_BLOCKS) { 1 }) } } }
         val sync = FeedSync(world, sink, WorldEvents(), budgetNanos = Long.MAX_VALUE)
         sync.tick()
         assertTrue(sync.failed)
@@ -193,7 +193,7 @@ class FeedSyncTest {
     @Test
     fun noRoomHoldsBackSectionsButNotThePose() {
         val sink = RecordingSink(roomForSections = false)
-        val world = FakeFeedWorld().also { it.load(ColumnPos(0, 0)) { SectionContent.Air } }
+        val world = FakeFeedWorld().also { it.load(ColumnPos(0, 0)) { SectionContent.Blocks("", IntArray(SECTION_BLOCKS) { 1 }) } }
         val sync = FeedSync(world, sink, WorldEvents(), budgetNanos = Long.MAX_VALUE)
         sync.tick()
         assertEquals(listOf("Hello", "Entities", "Pose"), sink.take().map { it::class.simpleName })
@@ -201,8 +201,31 @@ class FeedSyncTest {
         sink.roomForSections = true
         sync.tick()
         val after = sink.take()
-        assertEquals(3, after.count { it is FeedMessage.Clear })
+        assertEquals(3, after.count { it is FeedMessage.Section })
         assertTrue(after.any { it is FeedMessage.SnapshotDone })
+    }
+
+    @Test
+    fun airIsClearedOnlyOverBlocksTheViewerWasSent() {
+        val sink = RecordingSink()
+        val events = WorldEvents()
+        val key = SectionKey(0, 0, 0)
+        val world = FakeFeedWorld().also { it.load(ColumnPos(0, 0)) { SectionContent.Air } }
+        val sync = FeedSync(world, sink, events, budgetNanos = Long.MAX_VALUE)
+        sync.tick()
+        assertEquals(listOf(FeedMessage.Hello("minecraft:overworld", -16, 48), FeedMessage.SnapshotDone(0)), sink.take().filter { it is FeedMessage.Hello || it is FeedMessage.SnapshotDone || it is FeedMessage.Clear })
+
+        events.sectionDirty(key)
+        sync.tick()
+        assertEquals(emptyList<FeedMessage>(), sink.take().filter { it is FeedMessage.Clear })
+
+        world.contents[key] = SectionContent.Blocks("", IntArray(SECTION_BLOCKS) { 5 })
+        events.sectionDirty(key)
+        sync.tick()
+        world.contents[key] = SectionContent.Air
+        events.sectionDirty(key)
+        sync.tick()
+        assertEquals(listOf(FeedMessage.Clear(0, 0, 0)), sink.take().filter { it is FeedMessage.Clear })
     }
 
     @Test

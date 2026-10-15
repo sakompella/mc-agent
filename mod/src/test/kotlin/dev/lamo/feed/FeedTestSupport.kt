@@ -121,7 +121,8 @@ internal class ViewerModel {
 
     private fun hold(key: SectionKey, now: Held) {
         val before = sections[key]
-        if (before != null && before.biome == now.biome && (before.blockIds contentEquals now.blockIds)) redundantSections.add(key)
+        val unchanged = if (before == null) now.blockIds == null else before.biome == now.biome && before.blockIds contentEquals now.blockIds
+        if (unchanged) redundantSections.add(key)
         sections[key] = now
         order.add(key)
         if (snapshotDone == null) sectionMessagesBeforeSnapshotDone++

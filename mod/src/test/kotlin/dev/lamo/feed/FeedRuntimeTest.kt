@@ -33,7 +33,7 @@ class FeedRuntimeTest {
 
         assertEquals(1, viewer.helloCount)
         assertEquals("minecraft:overworld", viewer.dimension)
-        assertEquals(6, viewer.snapshotDone?.sections)
+        assertEquals(2, viewer.snapshotDone?.sections)
         assertEquals(listOf(EntityRecord(7, 4, 1f, 2f, 3f, 4f, 5f)), viewer.entities)
         assertEquals(8.0, viewer.pose?.x)
         assertTrue(viewer.sections.getValue(SectionKey(1, 0, 0)).blockIds.contentEquals(grass.blockIds))
@@ -59,8 +59,8 @@ class FeedRuntimeTest {
         assertEquals(200, response.statusCode())
         val stats = JsonParser.parseString(response.body()).asJsonObject
         assertTrue(stats["connected"].asBoolean)
-        assertEquals(6, stats["snapshot_sections"].asInt)
-        assertTrue(stats["sections_sent"].asLong >= 6)
+        assertEquals(2, stats["snapshot_sections"].asInt)
+        assertTrue(stats["sections_sent"].asLong >= 2)
         assertTrue(stats["bytes_sent"].asLong > 0)
         assertTrue(stats["ticks"].asLong >= 5)
         assertTrue(stats["tick_max_ms"].asDouble >= stats["tick_p99_ms"].asDouble)
@@ -80,7 +80,7 @@ class FeedRuntimeTest {
 
         first.awaitEnd()
         assertEquals(1, secondViewer.helloCount)
-        assertEquals(6, secondViewer.snapshotDone?.sections)
+        assertEquals(2, secondViewer.snapshotDone?.sections)
         assertEquals(2, JsonParser.parseString(request(feed.port, "/feed-stats", bearer(TOKEN)).body()).asJsonObject["clients_accepted"].asInt)
     }
 
@@ -97,7 +97,7 @@ class FeedRuntimeTest {
         current = world(ColumnPos(5, 5), ColumnPos(5, 6), ColumnPos(6, 6))
         stream.pump(viewer, tick = feed::tick) { viewer.helloCount == 2 && viewer.snapshotDone != null }
 
-        assertEquals(9, viewer.snapshotDone?.sections)
+        assertEquals(3, viewer.snapshotDone?.sections)
         assertEquals(setOf(5, 6), viewer.sections.keys.map { it.cx }.toSet())
     }
 
@@ -116,7 +116,7 @@ class FeedRuntimeTest {
         val viewer = ViewerModel()
         stream.pump(viewer, tick = feed::tick) { viewer.snapshotDone != null }
         assertEquals(setOf(0), viewer.sections.keys.map { it.cx }.toSet())
-        assertEquals(3, viewer.snapshotDone?.sections)
+        assertEquals(1, viewer.snapshotDone?.sections)
     }
 
     @Test
