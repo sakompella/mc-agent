@@ -49,6 +49,9 @@ object Lamo : ClientModInitializer {
      * while a client has asked for that kind lately; HTTP threads only ask, and get a read only for the frame it was computed for.
      */
     internal val heightGrids = ReadLease<HeightGridReport>("Height grid")
+
+    /** Whether any kind of read is wanted: screen masks are collected for the frame while one is. */
+    internal fun readsWanted(now: Long) = heightGrids.wanted(now)
     @Volatile internal var captureSubmitMs = 0.0
 
     @JvmField @Volatile

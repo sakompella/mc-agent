@@ -5,9 +5,9 @@ import net.minecraft.client.Camera
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.render.state.ScreenArea
 import net.minecraft.core.BlockPos
-import net.minecraft.tags.FluidTags
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.Pose
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
@@ -28,7 +28,6 @@ import kotlin.math.min
  */
 internal object HeightGridReader {
     private const val REACH = 12.0
-    private const val LOG_EVERY = 200
 
     /** What the frame being drawn was drawn with. [frame] is the [frameStarted] count it belongs to. */
     private class DrawnView(val frame: Long, val camera: Vec3, val yaw: Float, val partialTick: Float, val inverse: Matrix4d)
@@ -40,16 +39,14 @@ internal object HeightGridReader {
     private val screenOcclusion = ScreenOcclusion()
     private var masksWanted = false
 
-    private var timed = 0
-    private var totalNanos = 0L
-    private var maxNanos = 0L
+    private val timer = ReadTimer("Height grid")
 
     @JvmStatic
     fun frameStarted() {
         frames += 1
         handProjection = null
         screenOcclusion.reset()
-        masksWanted = System.nanoTime().let { Lamo.heightGrids.wanted(it) }
+        masksWanted = Lamo.readsWanted(System.nanoTime())
     }
 
     @JvmStatic
@@ -141,38 +138,34 @@ internal object HeightGridReader {
         this.renderDistanceEnd = renderDistanceEnd
     }
 
-    /** The grid of the frame drawn since the last [frameStarted], or null when there is none or the game world is not on screen. */
-    fun read(mc: Minecraft): HeightGridReport? {
-        val started = System.nanoTime()
-        val report = compute(mc) ?: return null
-        val took = System.nanoTime() - started
-        timed += 1
-        totalNanos += took
-        maxNanos = maxOf(maxNanos, took)
-        if (timed == LOG_EVERY) {
-            Lamo.LOG.info("Height grid: {} computations, mean {} ms, max {} ms", timed, "%.2f".format(totalNanos / 1e6 / timed), "%.2f".format(maxNanos / 1e6))
-            timed = 0
-            totalNanos = 0
-            maxNanos = 0
-        }
-        return report
-    }
+    /** What the frame drawn since the last [frameStarted] can be read with, for every read built from what the frame draws. */
+    internal class DrawnFrame(val view: FrameView, val partialTick: Float, val yaw: Float, val range: Double, val mask: ScreenMask, val player: Player, val level: Level, val camera: Entity)
 
-    private fun compute(mc: Minecraft): HeightGridReport? {
+    /** The frame drawn since the last [frameStarted], or null when there is none, the game world is not on screen, or no read is wanted. */
+    internal fun drawnFrame(mc: Minecraft): DrawnFrame? {
         if (mc.screen != null || mc.overlay != null || !masksWanted || screenOcclusion.fullScreen) return null
-        val view = drawn?.takeIf { it.frame == frames } ?: return null
+        val drawn = drawn?.takeIf { it.frame == frames } ?: return null
         val player = mc.player ?: return null
         val level = mc.level ?: return null
-        val (fromCamera, directions) = ScreenRays.through(view.inverse)
-        val eye = Vector3(view.camera.x + fromCamera.x, view.camera.y + fromCamera.y, view.camera.z + fromCamera.z)
-        val length = min(REACH, min(fogEnd.toDouble(), renderDistanceEnd.toDouble()))
-        val entities = entityBoxes(mc, level, mc.cameraEntity ?: player, eye, length, view.partialTick)
-        val world = LevelVoxels(level, CollisionContext.of(player))
+        val view = FrameView(Vector3(drawn.camera.x, drawn.camera.y, drawn.camera.z), drawn.inverse)
         val window = mc.window
-        val mask = screenOcclusion.mask(window.guiScaledWidth, window.guiScaledHeight)
-        val rays = ScreenRays.visibleDirections(directions, mask).map { RayCaster.cast(world, entities, eye, it, length) }
-        val feet = BlockPos.containing(player.getPosition(view.partialTick))
-        return HeightGrid.report(HeightColumns.accumulate(rays, feet.y, eye.y), BlockColumn(feet.x, feet.z), view.yaw.toDouble())
+        val range = DrawnRange.blocks(fogEnd, renderDistanceEnd)
+        return DrawnFrame(view, drawn.partialTick, drawn.yaw, range, screenOcclusion.mask(window.guiScaledWidth, window.guiScaledHeight), player, level, mc.cameraEntity ?: player)
+    }
+
+    /** The grid of the frame drawn since the last [frameStarted], or null when there is none or the game world is not on screen. */
+    fun read(mc: Minecraft): HeightGridReport? = timer.time { compute(mc) }
+
+    private fun compute(mc: Minecraft): HeightGridReport? {
+        val frame = drawnFrame(mc) ?: return null
+        val eye = frame.view.eye
+        val length = min(REACH, frame.range)
+        val entities = entityBoxes(mc, frame.level, frame.camera, eye, length, frame.partialTick)
+        val world = LevelVoxels(frame.level, CollisionContext.of(frame.player))
+        val directions = ScreenRays.POINTS.map { (x, y) -> frame.view.direction(x, y) }
+        val rays = ScreenRays.visibleDirections(directions, frame.mask).map { RayCaster.cast(world, entities, eye, it, length) }
+        val feet = BlockPos.containing(frame.player.getPosition(frame.partialTick))
+        return HeightGrid.report(HeightColumns.accumulate(rays, feet.y, eye.y), BlockColumn(feet.x, feet.z), frame.yaw.toDouble())
     }
 
     /** Renderer culling bounds plus every pose's physics dimensions, inflated by 0.5 blocks for animation and equipment. */
@@ -197,29 +190,6 @@ internal object HeightGridReader {
             val drawnAt = it.getPosition(partialTick).subtract(it.position())
             val box = bounds.move(drawnAt)
             EntityOcclusion.bounds(Box(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ))
-        }
-    }
-
-    /** The level as the caster sees it, each block space read once per grid. */
-    private class LevelVoxels(private val level: Level, private val context: CollisionContext) : VoxelWorld {
-        private val cache = HashMap<Long, BlockView>()
-        private val pos = BlockPos.MutableBlockPos()
-
-        override fun at(x: Int, y: Int, z: Int): BlockView = cache.getOrPut(BlockPos.asLong(x, y, z)) { read(x, y, z) }
-
-        private fun read(x: Int, y: Int, z: Int): BlockView {
-            pos.set(x, y, z)
-            val state = level.getBlockState(pos)
-            val fluidState = level.getFluidState(pos)
-            if (state.isAir && fluidState.isEmpty) return BlockView.EMPTY
-            val drawn = state.getShape(level, pos, context).toAabbs().map { Box(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }
-            val collision = state.getCollisionShape(level, pos, context).toAabbs().map { Box(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }
-            val kind = when {
-                fluidState.`is`(FluidTags.WATER) -> FluidKind.WATER
-                fluidState.`is`(FluidTags.LAVA) -> FluidKind.LAVA
-                else -> null
-            }
-            return BlockView(drawn, collision, kind?.let { FluidView(it, fluidState.getHeight(level, pos).toDouble()) })
         }
     }
 }

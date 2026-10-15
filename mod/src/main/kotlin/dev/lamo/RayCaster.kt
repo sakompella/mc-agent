@@ -12,7 +12,9 @@ import kotlin.math.min
 data class Box(val minX: Double, val minY: Double, val minZ: Double, val maxX: Double, val maxY: Double, val maxZ: Double) {
     fun moved(x: Double, y: Double, z: Double) = Box(minX + x, minY + y, minZ + z, maxX + x, maxY + y, maxZ + z)
 
-    fun contains(p: Vector3) = p.x in minX..maxX && p.y in minY..maxY && p.z in minZ..maxZ
+    fun centre() = Vector3((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2)
+
+    fun inflated(by: Double) = Box(minX - by, minY - by, minZ - by, maxX + by, maxY + by, maxZ + by)
 }
 
 enum class FluidKind { WATER, LAVA }
@@ -33,6 +35,9 @@ class BlockView(val drawn: List<Box>, val collision: List<Box>, val fluid: Fluid
             ((it.minY == 0.0 && (it.maxY == 0.5 || it.maxY == 1.0)) || (it.minY == 0.5 && it.maxY == 1.0))
     }
 
+    /** What this block space is to a line of sight: its drawn shape if it [occludes], nothing otherwise. Water, glass and leaves hide nothing. */
+    val sightBlocker: BlockView by lazy { if (occludes) BlockView(drawn, collision, null, true) else EMPTY }
+
     companion object {
         val EMPTY = BlockView(emptyList(), emptyList(), null)
     }
@@ -42,7 +47,7 @@ fun interface VoxelWorld {
     fun at(x: Int, y: Int, z: Int): BlockView
 }
 
-/** The screen points the height grid's rays go through, and the rays through them. */
+/** The screen points the height grid's rays go through, and the rays through a screen point. */
 object ScreenRays {
     const val ACROSS = 64
     const val DOWN = 36
@@ -56,16 +61,6 @@ object ScreenRays {
     fun visibleDirections(directions: List<Vector3>, mask: ScreenMask): List<Vector3> {
         require(directions.size == POINTS.size)
         return directions.filterIndexed { i, _ -> !mask.covers(POINTS[i]) }
-    }
-
-    /**
-     * Rays through [POINTS] for a frame drawn with [inverse], the inverse of its projection times its view, both relative to the camera
-     * position. The rays start at the centre of that projection: the camera, moved by any translation in the projection, such as view
-     * bobbing's. Positions are relative to the camera position.
-     */
-    fun through(inverse: Matrix4dc): Pair<Vector3, List<Vector3>> {
-        val eye = centre(inverse)
-        return eye to POINTS.map { (x, y) -> direction(inverse, eye, x, y) }
     }
 
     /** The centre of a perspective projection: the point it sends to w = 0 on the depth axis. */

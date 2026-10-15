@@ -17,7 +17,9 @@ data class Vector3(val x: Double, val y: Double, val z: Double) {
 
     operator fun unaryMinus() = Vector3(-x, -y, -z)
 
-    fun normalized(): Vector3 = this * (1.0 / sqrt(x * x + y * y + z * z))
+    fun length() = sqrt(x * x + y * y + z * z)
+
+    fun normalized(): Vector3 = this * (1.0 / length())
 }
 
 /** The face of a block a ray met, by its outward normal. */
