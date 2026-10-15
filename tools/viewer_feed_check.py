@@ -1,18 +1,22 @@
 """Live check of the viewer feed (#15). Standard library only; never prints a token.
 
 Measures the bridge's frame rate with no viewer, then connects to the feed, decodes the snapshot and the live
-stream, and measures the frame rate again with the feed's own per-tick cost from /feed-stats. Writes summary.json
+stream, and measures the frame rate again with the feed's own per-tick cost from /feed-stats. With --block-change it
+then places and removes one block over RCON and records the feed messages for its section that followed. Writes summary.json
 to the output directory. With --expect-off it only checks that nothing listens on the feed port.
 """
 import argparse
 import json
 import socket
 import struct
+import subprocess
+import sys
 import threading
 import time
 import urllib.request
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parent.parent
 HELLO, PALETTE, SECTION, CLEAR, UNLOAD, ENTITY_TYPES, ENTITIES, POSE, SNAPSHOT_DONE = range(1, 10)
 
 
@@ -63,7 +67,7 @@ class Body:
 
 
 def check_section(body):
-    body.take("iii")
+    key = body.take("iii")
     body.string()
     palette = [body.take("i") for _ in range(body.take("H"))]
     bits = body.take("B")
@@ -71,6 +75,7 @@ def check_section(body):
     body.at += 8 * longs
     expected = 0 if bits == 0 else -(-4096 // (64 // bits))
     assert longs == expected and len(palette) >= 1 and (bits == 0) == (len(palette) == 1), "bad section packing"
+    return key
 
 
 class Viewer:
@@ -82,6 +87,7 @@ class Viewer:
         self.pose = None
         self.bytes = 0
         self.error = None
+        self.section_updates = {}
 
     def frame(self, data):
         body = Body(data)
@@ -97,9 +103,9 @@ class Viewer:
                 body.string()
                 body.take("Bi")
         elif kind == SECTION:
-            check_section(body)
+            self.section_updates.setdefault(check_section(body), []).append(("section", time.monotonic()))
         elif kind == CLEAR:
-            body.take("iii")
+            self.section_updates.setdefault(body.take("iii"), []).append(("clear", time.monotonic()))
         elif kind == UNLOAD:
             body.take("ii")
         elif kind == ENTITY_TYPES:
@@ -143,6 +149,21 @@ def http(port, path, token, data=None):
         return json.loads(response.read())
 
 
+def block_change(viewer, x, y, z):
+    """Places then removes a block with RCON and reports which feed messages for its section followed each change."""
+    key = (x >> 4, y >> 4, z >> 4)
+    steps = []
+    for block in ("minecraft:stone", "minecraft:air"):
+        at = time.monotonic()
+        reply = subprocess.run(
+            [sys.executable, str(ROOT / "bench/rcon.py"), f"setblock {x} {y} {z} {block}"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        time.sleep(2)
+        after = [(kind, round(when - at, 3)) for kind, when in viewer.section_updates.get(key, []) if when >= at]
+        steps.append({"block": block, "rcon": reply, "feed_messages_after": after})
+    return {"section": key, "steps": steps}
+
+
 def frame_rate(bridge_port, bridge_token, seconds):
     http(bridge_port, "/stats/reset", bridge_token, b"{}")
     time.sleep(seconds)
@@ -159,6 +180,7 @@ def main():
     parser.add_argument("--bridge-token-file", type=Path)
     parser.add_argument("--seconds", type=float, default=30)
     parser.add_argument("--expect-off", action="store_true")
+    parser.add_argument("--block-change", type=int, nargs=3, metavar=("X", "Y", "Z"), help="after the measurements, set and clear this block with RCON")
     args = parser.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -185,12 +207,14 @@ def main():
             time.sleep(0.2)
         with_viewer = frame_rate(args.bridge_port, bridge_token, args.seconds)
         feed_stats = http(args.feed_port, "/feed-stats", token)
+        changes = block_change(viewer, *args.block_change) if args.block_change else None
         sock.close()
         thread.join(5)
         summary = {
             "frame_rate_without_viewer": without_viewer,
             "frame_rate_with_viewer": with_viewer,
             "feed_stats": feed_stats,
+            "block_change": changes,
             "viewer": {
                 "error": viewer.error,
                 "snapshot_sections": viewer.snapshot_sections,
