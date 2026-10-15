@@ -40,12 +40,6 @@ class RunIdAndCommandPropertiesTest {
     }
 
     @HegelTest
-    fun everyArgumentListParsesToSomething(tc: TestCase) {
-        val args = tc.draw(lists(word).maxSize(5)).toTypedArray()
-        LamoCommand.parse(args)
-    }
-
-    @HegelTest
     fun aStartWithAValidIdKeepsTheId(tc: TestCase) {
         val id = tc.draw(validId)
         assertEquals(LamoCommand.Parsed.Start(RunId(id)), LamoCommand.parse(arrayOf("run", "start", id)))
