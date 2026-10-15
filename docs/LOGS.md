@@ -38,6 +38,17 @@ For each finished run with a `session.sqlite` that nothing has written to for 10
 
 This runs as soon as a run is old enough to be quiet, not after `--days`. A crash between the steps is safe: the next pass redoes the export. The async agent has no command that resumes a finished run from its store, and the text holds every row.
 
+## Guard log
+
+`tools/guard/guard` writes `logs/hidden-client/guard-<stage>-<stamp>.jsonl`, one JSON object per line with `event` and `t_ms` (ms since the guard started). Past 20 MB only the critical events (`breach`, `summary`, `child_exited`, `window_list_failed`, `power_off`, `session_resigned`, `session_active`) are still written. The events that matter for a breach or a failure:
+
+| Event | Meaning |
+|---|---|
+| `window_list_failed` | The macOS window list failed. Logged for the first failure of a run of consecutive failed ticks, with `session_on_console` (null when macOS gives no session) and `power_off_seen`. It is an error, not a breach: the guard keeps sampling. |
+| `breach` | The game was frontmost, showed a window, the process list failed, the handshake was missing, or the guard was interrupted. `reason` and `detail` say which, and the guard exits 30 to 34. |
+| `power_off`, `session_resigned`, `session_active` | macOS posted the NSWorkspace notice (restart, shutdown, logout, fast user switch). |
+| `summary` | The last line, also printed on stdout. Besides the result and exit code it has `samples`, `window_list_failures` (ticks whose window list failed) and `window_list_failure_streaks` (runs of such ticks). |
+
 ## Retention
 
 `python tools/logs_archive.py pack` (by hand or from cron) first exports sessions as above. It then packs each finished run older than 7 days (`--days`) into `logs/runs/<run-id>.tar.zst`, at zstd level 19 with long-distance matching. It reads the archive back and compares the sha256 of every file with the original before it removes the directory, and it puts `archived` on the index line. It never packs a run that is running, was killed, or still has a store. It also leaves a run alone that finished without an outcome (a smoke run). A second run changes nothing. `--dry-run` lists what it would do and touches nothing, `--keep-originals` keeps the directories.
