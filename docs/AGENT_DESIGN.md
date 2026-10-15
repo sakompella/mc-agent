@@ -59,7 +59,7 @@ A message from a player, possible damage on the HUD, a death, menu or disconnect
 
 Sonnet alone would pause for about 3 s per move. So movement always goes through a faster model underneath it. Sonnet sets a short visual instruction and the movement controller follows it from pixels, with the same checks and leases as any other move. It handles movement only. Its choices include `not_movement`; when it picks that, or the screen isn't the game world, the GUI controller takes over and the movement controller pauses. Choosing what to do stays with the main Sonnet.
 
-The main backend is Perplexity Decider through OpenRouter (ADR-0019). It took about 0.34 s per decision offline and costs about $0.12-0.15 an hour at two decisions a second. For development, a mock backed by Claude Haiku 5.5 through the endpoint stands in. Its output is held to the allowed choices with structured outputs (a JSON schema with an enum). The mock tests the control path, not safety: Haiku is slower, at about 1.5 s, and walked into lava in earlier tests.
+The main backend is Perplexity Decider through OpenRouter (ADR-0019). It took about 0.34 s per decision offline and costs about $0.12-0.15 an hour at two decisions a second. For development, a mock backed by Claude Haiku 5.5 through the Claude endpoint stands in. Its output is held to the allowed choices with structured outputs (a JSON schema with an enum). The mock tests the control path, not safety: Haiku is slower, at about 1.5 s, and walked into lava in earlier tests.
 
 The backend is a setting, not a design choice. ADR-0006 asks for an option without a Jev-like model; that's a movement controller backed by an ordinary model, such as Haiku with structured outputs. It's slower than the Decider, so it's the fallback, not the target.
 
@@ -103,7 +103,7 @@ Chat and system messages are read off the screen for now. Later they arrive as e
 
 ## Later: a planning layer
 
-One long conversation can still drift, because the model that steers is also the one judging whether its plan is any good. The likely next step is a slower model above it, such as Opus through the endpoint or GPT-6 Astra. That model would run its own long-lived conversation, be woken every 60-120 s or on a major event, receive a digest of what happened since its last turn, and write a plan and directives that Sonnet reads. Its latency only affects how fast plans change, not how fast the agent moves. Stage 1 leaves room for it; it isn't being built yet. A useful test is whether a fresh Sonnet in that role helps as much as a stronger model.
+One long conversation can still drift, because the model that steers is also the one judging whether its plan is any good. The likely next step is a slower model above it, such as Opus through the Claude endpoint or GPT-6 Astra. That model would run its own long-lived conversation, be woken every 60-120 s or on a major event, receive a digest of what happened since its last turn, and write a plan and directives that Sonnet reads. Its latency only affects how fast plans change, not how fast the agent moves. Stage 1 leaves room for it; it isn't being built yet. A useful test is whether a fresh Sonnet in that role helps as much as a stronger model.
 
 ## Testing
 

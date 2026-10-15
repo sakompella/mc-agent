@@ -11,7 +11,7 @@ python -m liveeval report logs/compare/v1-a+b.jsonl                      # rates
 uv run --with pillow python -m liveeval sheet --suite v1                 # contact sheet of the start frames
 ```
 
-The agent is `bun run agent-ts/src/main.ts`, run from the repo root, and the result is labelled `async`. To score another agent, pass `--agent-cmd "<command>" --label <name>`. The command gets `"<objective>" --seconds N --log FILE` and must write one JSON line per decision to the log (the keys `liveeval/run.py` `log_stats` reads: `frame_age_ms`, `latency_ms`, `usage`, `control`, `timeout`, `dropped_stale`, `error`) and print `outcome: ...` last. `--agent-args "--movement haiku"` adds flags to the agent. `restore` undoes a run that was cut short.
+The agent is `bun --env-file=.env run agent-ts/src/main.ts`, run from the repo root (the `.env` there holds the Claude endpoint), and the result is labelled `async`. To score another agent, pass `--agent-cmd "<command>" --label <name>`. The command gets `"<objective>" --seconds N --log FILE` and must write one JSON line per decision to the log (the keys `liveeval/run.py` `log_stats` reads: `frame_age_ms`, `latency_ms`, `usage`, `control`, `timeout`, `dropped_stale`, `error`) and print `outcome: ...` last. `--agent-args "--movement haiku"` adds flags to the agent. `restore` undoes a run that was cut short.
 
 ## Scenarios
 
@@ -63,7 +63,7 @@ Every scene must pass `problems(scene)` before it runs. All blocks are inside th
 
 ### Comparing arms
 
-An arm is a JSON file: `{"label": "async-haiku", "agent_cmd": "bun run agent-ts/src/main.ts", "agent_args": "--movement haiku"}`. Only `label` is required. `liveeval/arms/async.json` is the default agent.
+An arm is a JSON file: `{"label": "async-haiku", "agent_cmd": "bun --env-file=.env run agent-ts/src/main.ts", "agent_args": "--movement haiku"}`. Only `label` is required. `liveeval/arms/async.json` is the default agent.
 
 ```sh
 python -m liveeval compare --suite v1 --arms liveeval/arms/async.json other.json --passes 2

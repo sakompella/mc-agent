@@ -18,7 +18,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **frame**: one screenshot from the bridge, 640x360, with an id and an age.
 - **frame age**: how old a frame is when it's used.
 - **telemetry**: server-side event logs about tracked players, written by the plugin in `server-plugin/`. Evaluator data only.
-- **model endpoint**: the Anthropic- or OpenAI-compatible service that model calls go to (ADR-0007).
+- **model endpoint**: the Anthropic- or OpenAI-compatible service that model calls go to (ADR-0007). Code knows only that endpoint, `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` in the root `.env`, never the service behind it.
 
 ## The agent
 
