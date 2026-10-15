@@ -84,7 +84,7 @@ describe("chat reaches the main model", () => {
 		await h.run(2000);
 		expect(h.sim.chat.sent.map((m) => m.text)).toEqual(["hello everyone"]);
 		const own = (await journalChat(h)).filter((a) => a.own);
-		expect(own.map((a): unknown => a.text)).toEqual(["hello everyone"]);
+		expect(own.map((a) => String(a.text))).toEqual(["hello everyone"]);
 		expect(chatInConversation(h)).toEqual([]);
 		expect(h.runtime.state.chat.outbox).toEqual([]);
 		expect(h.said).toEqual(["hello everyone"]);
