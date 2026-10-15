@@ -557,13 +557,14 @@ class HeightColumnsTest {
             val rotation = Quaterniond().rotationYXZ(Math.PI - Math.toRadians(yaw), -Math.toRadians(pitch), 0.0)
             val view = Matrix4d().rotation(Quaterniond(rotation).conjugate())
             val projection = Matrix4d().perspective(Math.toRadians(70.0), ASPECT, 0.05, 1000.0)
-            val (eye, directions) = ScreenRays.through(Matrix4d(projection).mul(view).invert())
-            assertEquals(0.0, length(eye), 1e-9)
+            val frame = FrameView(Vector3(0.0, 0.0, 0.0), Matrix4d(projection).mul(view).invert())
+            val directions = ScreenRays.POINTS.map { (x, y) -> frame.direction(x, y) }
+            assertEquals(0.0, length(frame.eye), 1e-9)
             for ((got, want) in directions.zip(pose.directions())) assertEquals(0.0, length(got - want), 1e-9, "yaw $yaw pitch $pitch")
             // A translation in the projection, as view bobbing makes, moves the centre the rays start from.
             val bobbed = Matrix4d(projection).translate(0.03, -0.05, 0.0).mul(view).invert()
             val moved = rotation.transform(Vector3d(-0.03, 0.05, 0.0))
-            assertEquals(0.0, length(ScreenRays.through(bobbed).first - Vector3(moved.x, moved.y, moved.z)), 1e-9)
+            assertEquals(0.0, length(FrameView(Vector3(0.0, 0.0, 0.0), bobbed).eye - Vector3(moved.x, moved.y, moved.z)), 1e-9)
         }
     }
 
