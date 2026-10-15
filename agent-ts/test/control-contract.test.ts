@@ -1,8 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import type { AgentSession, DecisionFailure, Effect, EventBody } from "../src/domain.ts";
-import { commandId } from "../src/ids.ts";
+import { degrees } from "../src/domain.ts";
+import { commandId, text } from "../src/ids.ts";
+import type { MovementScript } from "../src/policy/scripted.ts";
+import { Harness } from "../src/sim/harness.ts";
 import { gameScreen, move, Rig, t } from "./support.ts";
 
 const inventoryScreen = () => gameScreen({ kind: "inventory", title: "Inventory" });
@@ -167,5 +170,46 @@ describe("rule 3: one admission rule for every reply", () => {
 		});
 
 		expect(current).toBeGreaterThan(0);
+	});
+});
+
+const open: Harness[] = [];
+
+afterEach(async () => {
+	for (const h of open.splice(0)) await h.finish().catch(() => undefined);
+});
+
+/** A movement controller that only turns, so every reply is an input the bridge applies and the next decision follows it. */
+const turning: MovementScript = (_packet, call) => ({
+	kind: "act",
+	proposal: { intent: { kind: "look", yaw: degrees(call % 2 === 0 ? 15 : -15), pitch: degrees(0), overMs: 0 }, stopWhen: [], reason: text("turn", 20) },
+	confidence: null,
+	usage: null,
+});
+
+describe("rule 5: decide on what the input did", () => {
+	test("a movement decision starts only on a picture taken after the last applied input, and the controller does not stall waiting for one", async () => {
+		const h = await Harness.create({ movementLatencyMs: () => 1200, movementScript: turning });
+		open.push(h);
+		await h.start();
+		await h.run(30_000);
+		const journal = await h.runtime.controller.journal();
+		let lastApplied = Number.NEGATIVE_INFINITY;
+		let starts = 0;
+		const staleStarts: { startedOn: number; lastApplied: number }[] = [];
+
+		for (const e of journal) {
+			if (e.kind === "action" && e.state.kind === "running") lastApplied = e.at;
+
+			if (e.kind !== "decision-started" || e.basis.path !== "movement") continue;
+			starts += 1;
+			const captured = e.observation.receivedAt - e.observation.captureAgeUpperMs;
+
+			if (captured < lastApplied) staleStarts.push({ startedOn: captured, lastApplied });
+		}
+
+		expect(staleStarts).toEqual([]);
+		expect(starts).toBeGreaterThan(5);
+		expect(h.refusals.filter((r) => r.reason === "intervening-input")).toEqual([]);
 	});
 });
