@@ -19,7 +19,7 @@ The owner keeps every log, so any decision can be replayed, studied, used to imp
 | `positions.jsonl` | `liveeval` | The RCON position samples and the lava entry times. |
 | `result.json` | `liveeval` | The full result row. |
 | `agent.stderr.log` | `liveeval` | What the agent printed to stderr. |
-| `init.txt`, `bot.jsonl`, `agent-<n>.stdout.log`, `agent-<n>.stderr.log`, `bot.out.log` | `liveeval chat` | The chat test only (`LIVE_TESTS.md`, "Chat test"): the opening message, the test bot's events, and the output of each agent process and of the bot. Its `result.json` is the chat result, not a scene score. The run id is `<YYYYMMDD-HHMMSS>-chat`. |
+| `init.txt`, `bot.jsonl`, `script.jsonl`, `agent-<n>.stdout.log`, `agent-<n>.stderr.log`, `bot.out.log` | `liveeval chat` | The chat test only (`LIVE_TESTS.md`, "Chat test"): the opening message, the test bot's events, the script's steps, and the output of each agent process and of the bot. Its `result.json` is the chat result, not a scene score. The run id is `<YYYYMMDD-HHMMSS>-chat`. |
 
 Privileged data (positions, telemetry, the scene) is in the evaluator's files and in the manifest `context`. It never reaches a model request. `calls.jsonl` and `session.jsonl` hold what the models were sent and what they answered, and nothing else.
 

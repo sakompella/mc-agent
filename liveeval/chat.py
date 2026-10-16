@@ -154,6 +154,26 @@ def replies(bot_events: list[dict], journal: list[dict], agent: str) -> dict:
     return {"heard_from_agent": heard, "said_by_agent": said}
 
 
+JOURNAL_TIMELINE_KINDS = ("chat-start", "boot", "chat", "chat-delivered", "say", "chat-gap")
+
+
+def timeline(script: list[dict], journal: list[dict], bot_events: list[dict]) -> list[dict]:
+    """What the script did, what the agent journaled about chat and what the bot did, in one list in time order, to read a run by."""
+    rows = [{"t": e["t"], "from": "script", **{k: v for k, v in e.items() if k != "t"}} for e in script]
+    rows += [{"t": e["t"], "from": "agent", "what": e["kind"], **{k: v for k, v in e["event"].items() if k not in ("kind", "id", "at")}} for e in journal if e.get("kind") in JOURNAL_TIMELINE_KINDS and "event" in e]
+    rows += [{"t": e["t"], "from": "bot", "what": e["kind"], **{k: v for k, v in e.items() if k not in ("t", "kind")}} for e in bot_events]
+    return sorted(rows, key=lambda row: row["t"])
+
+
+def format_timeline(rows: list[dict]) -> str:
+    """One line per row: `<t>  <from>  <what>  <the rest as JSON>`."""
+    lines = []
+    for row in rows:
+        rest = {k: v for k, v in row.items() if k not in ("t", "from", "what")}
+        lines.append(f"{row['t']}  {row['from']:<6}  {row['what']}  {json.dumps(rest) if rest else ''}".rstrip())
+    return "\n".join(lines)
+
+
 def evaluate(run_dir: Path, bot: str, agent: str, problems: list[str], agents: list[dict]) -> dict:
     """The result of a finished (or broken) run, read from the files in its directory. Any problem, miss, duplicate or unexpected arrival fails it.
     Gaps (the agent's `chat-gap` events) are listed and not judged: a game restart or an overfull mod buffer explains misses, it does not cause them."""
@@ -170,7 +190,8 @@ def evaluate(run_dir: Path, bot: str, agent: str, problems: list[str], agents: l
     delivery = check_delivery(sent, journal, bot)
     gaps = [e["event"] for e in journal if e.get("kind") == "chat-gap"]
     failed = problems or delivery["misses"] or delivery["duplicates"] or delivery["unexpected"]
-    return {"verdict": "failed" if failed else "ok", "problems": problems, **delivery, **replies(bot_events, journal, agent), "gaps": gaps, "agents": agents}
+    events = timeline(read_jsonl(run_dir / "script.jsonl"), journal, bot_events)
+    return {"verdict": "failed" if failed else "ok", "problems": problems, **delivery, **replies(bot_events, journal, agent), "gaps": gaps, "agents": agents, "timeline": events}
 
 
 def script_messages(bot: str, agent: str) -> list[str]:
@@ -197,6 +218,11 @@ class ChatRun:
         self.agents: list[dict] = []
         self.bot: subprocess.Popen | None = None
 
+    def note(self, what: str, **fields) -> None:
+        """One line of `script.jsonl`, written as it happens, so even a run that breaks off shows how far the script got."""
+        with (self.run_dir / "script.jsonl").open("a") as out:
+            out.write(json.dumps({"t": utc_now(), "what": what, **fields}) + "\n")
+
     def count(self, kind: str) -> int:
         return sum(e.get("kind") == kind for e in read_jsonl(self.events))
 
@@ -213,6 +239,7 @@ class ChatRun:
             agent = subprocess.Popen([*self.agent_cmd, *args], stdout=out, stderr=err, text=True, cwd=run.ROOT, env=run.run_dir_env(self.run_dir, context))
         self.running.append(agent)
         self.agents.append({"n": n, "seconds": seconds, "started": started, "ended": None, "exit_code": None, "terminated": False, "outcome": None})
+        self.note(f"agent {n} started", pid=agent.pid, seconds=seconds)
         return agent
 
     def finish_agent(self, agent: subprocess.Popen) -> None:
@@ -224,6 +251,7 @@ class ChatRun:
             info["terminated"] = True
             stop(agent)
         info["ended"], info["exit_code"] = utc_now(), agent.returncode
+        self.note(f"agent {info['n']} ended", exit_code=agent.returncode, terminated=info["terminated"])
         outcomes = [line for line in (self.run_dir / f"agent-{info['n']}.stdout.log").read_text().splitlines() if line.startswith("outcome: ")]
         info["outcome"] = outcomes[-1].removeprefix("outcome: ") if outcomes else None
         self.running.remove(agent)
@@ -246,10 +274,12 @@ class ChatRun:
 
     def say(self, text: str) -> None:
         before = self.said()
+        self.note("bot told to say", text=text)
         bot = self.send(f"say {text}")
         wait_until(lambda: self.said() > before, SAY_TIMEOUT_S, f"the bot saying {text!r}", bot)
 
     def leave(self) -> None:
+        self.note("bot told to leave")
         bot = self.send("leave")
         if bot.stdin:
             bot.stdin.close()
@@ -285,6 +315,7 @@ def play(chat: ChatRun) -> None:
     """The fixed script. A step that cannot happen raises RunFailed and the checks still run on what was recorded."""
     first, second = AGENT_SECONDS
     greeting, ping, ping_again, *down, last = script_messages(chat.bot_name, run.PLAYER)
+    chat.note("phase A: agent 1 runs")
     agent = chat.start_agent(first)
     wait_until(lambda: chat.count("chat-start") >= 1, START_TIMEOUT_S, "the agent's chat-start", agent)
     chat.start_bot()
@@ -296,9 +327,11 @@ def play(chat: ChatRun) -> None:
     chat.say(ping_again)
     time.sleep(REPLY_WAIT_S)
     chat.finish_agent(agent)
+    chat.note("phase B: no agent runs")
     for text in down:
         chat.say(text)
         time.sleep(DOWN_GAP_S)
+    chat.note("phase C: agent 2 runs")
     agent = chat.start_agent(second)
     wait_until(lambda: chat.count("boot") >= 2, START_TIMEOUT_S, "the restarted agent's boot", agent)
     time.sleep(SETTLE_S)
@@ -364,7 +397,7 @@ def run_chat_test(bot: str = DEFAULT_BOT, agent_cmd: list[str] | None = None, bo
         evaluated = evaluate(run_dir, bot, run.PLAYER, problems, chat.agents)
     except (ValueError, KeyError, TypeError) as error:
         unread = [*problems, f"the run's files could not be read: {type(error).__name__}: {error}"]
-        evaluated = {"verdict": "failed", "problems": unread, "messages": [], "misses": [], "duplicates": [], "unexpected": [], "other_arrivals": [], "heard_from_agent": [], "said_by_agent": [], "gaps": [], "agents": chat.agents}
+        evaluated = {"verdict": "failed", "problems": unread, "messages": [], "misses": [], "duplicates": [], "unexpected": [], "other_arrivals": [], "heard_from_agent": [], "said_by_agent": [], "gaps": [], "agents": chat.agents, "timeline": read_jsonl(run_dir / "script.jsonl")}
     result = {"bot": bot, "run_id": run_dir.name, "run_dir": str(run_dir), "started": started, **evaluated}
     (run_dir / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     return result, run_dir
@@ -382,5 +415,7 @@ def main(argv: Sequence[str]) -> None:
     args = parser.parse_args(argv)
     result, run_dir = run_chat_test(args.name)
     print(summary(result, run_dir), flush=True)
+    if result["verdict"] != "ok":
+        print(f"timeline (also in {run_dir / 'result.json'}):\n{format_timeline(result['timeline'])}", flush=True)
     run.index_run(run_dir)
     sys.exit(0 if result["verdict"] == "ok" else 1)
