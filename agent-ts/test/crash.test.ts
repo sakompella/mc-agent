@@ -2,9 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { JsonObject } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { context, SnapshotDoc } from "../src/controller.ts";
 import { journalLines, searchJournal } from "../src/journal.ts";
+import type { AgentSession } from "../src/domain.ts";
 import { initialSession, replay } from "../src/reduce.ts";
 import { checkBridgeLog } from "../src/sim/game-sim.ts";
 import { Harness, SESSION_ID, SIM_PROFILE } from "../src/sim/harness.ts";
@@ -130,4 +133,37 @@ describe("a crash and a restart", () => {
 		expect(h.runtime.state.bootCount).toBe(2);
 		expect(journal.slice(secondBoot).some((e) => e.kind === "instruction" || e.kind === "say" || e.kind === "action")).toBe(true);
 	}, 90_000);
+});
+
+/** The session as a snapshot of the code before the hold and pulse slots wrote it: one action, no action mode, no instinct request, no failure report. */
+const withoutNewFields = (s: AgentSession): JsonObject => {
+	const { hold: _hold, pulse: _pulse, actionMode: _mode, ...control } = s.control;
+	const { instinct: _instinct, ...inflight } = s.inflight;
+
+	// SAFETY: a session is plain data, so its JSON round trip is a JsonObject.
+	return JSON.parse(JSON.stringify({ ...s, control: { ...control, action: null }, inflight, failures: { calls: s.failures.calls } })) as JsonObject;
+};
+
+describe("a snapshot written before the hold and pulse slots, the action mode and the failure report", () => {
+	test("loads with those fields filled in as a careful run with nothing held, and the run goes on", async () => {
+		const h = await Harness.create({ file: join(scratch(), "old.sqlite") });
+		open.push(h);
+		await h.start();
+		await h.run(3000);
+		await h.runtime.controller.checkpoint();
+
+		await h.runtime.controller.root.commit(async (tx) => {
+			const doc = await tx.doc(SnapshotDoc, h.runtime.controller.root.id);
+			doc.session = withoutNewFields(h.runtime.state);
+		}, context);
+
+		await h.crash();
+		await h.restart();
+		await h.run(4000);
+		expect(h.runtime.state.control).toMatchObject({ actionMode: "careful" });
+		expect(h.runtime.state.control.hold).not.toBeUndefined();
+		expect(h.runtime.state.inflight.instinct).toBeNull();
+		expect(h.runtime.state.failures.reported).toBe(false);
+		expect(h.movement.calls).toBeGreaterThan(0);
+	});
 });

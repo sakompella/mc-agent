@@ -3,7 +3,7 @@ import type { JsonValue } from "@earendil-works/chord";
 import type { Models } from "@earendil-works/pi-ai";
 import { type AgentChange, type Conversation, type Cursor, defineDoc, defineEntry, type EntryId, Harness, type HarnessSettings, type JsonObject, type RegistryReader, type Storage } from "@earendil-works/pi-durable";
 import type { Clock } from "./clock.ts";
-import type { AgentProfile, AgentSession, EventBody, SessionEvent, Transition } from "./domain.ts";
+import type { AgentProfile, AgentSession, ControlState, EventBody, SessionEvent, Transition } from "./domain.ts";
 import { eventId, instant, type Instant, type SessionId } from "./ids.ts";
 import { DEFAULT_REDUCE, initialSession, type ReduceConfig, reduce } from "./reduce.ts";
 
@@ -48,8 +48,31 @@ const PAGE = 500;
 // SAFETY: a session or an event is plain data, so its JSON round trip is a JsonObject.
 const asJson = (value: AgentSession | SessionEvent): JsonObject => JSON.parse(JSON.stringify(value)) as JsonObject;
 
-// SAFETY: the snapshot is written only from a reduced AgentSession.
-const sessionOf = (json: JsonObject): AgentSession => JSON.parse(JSON.stringify(json)) as AgentSession;
+type Optionally<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
+
+type StoredSession = Omit<AgentSession, "control" | "inflight" | "failures"> & {
+	control: Optionally<ControlState, "hold" | "pulse" | "actionMode">;
+	inflight: Optionally<AgentSession["inflight"], "instinct">;
+	failures: Optionally<AgentSession["failures"], "reported">;
+};
+
+/**
+ * A snapshot from before the hold and pulse slots, the action mode, instinct's request and the failure report lacks them. They read as a
+ * careful run with nothing held and nothing reported.
+ */
+const sessionOf = (json: JsonObject): AgentSession => {
+	// SAFETY: the snapshot is written only from a reduced AgentSession; an older one lacks the fields filled in below.
+	const stored = JSON.parse(JSON.stringify(json)) as StoredSession;
+
+	const { control, inflight, failures } = stored;
+
+	return {
+		...stored,
+		control: { ...control, hold: control.hold ?? null, pulse: control.pulse ?? null, actionMode: control.actionMode ?? "careful" },
+		inflight: { ...inflight, instinct: inflight.instinct ?? null },
+		failures: { ...failures, reported: failures.reported ?? false },
+	};
+};
 
 // SAFETY: the journal entry kind is written only by dispatchFrom, which stores a SessionEvent as its data.
 const eventOf = (data: JsonValue | undefined): SessionEvent => data as SessionEvent;
