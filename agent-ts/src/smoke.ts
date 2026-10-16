@@ -7,7 +7,9 @@ import { Result } from "better-result";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { controlContext } from "./policy/classifier.ts";
-import { CLAUDE_PROVIDER, claudeEndpoint, claudeProvider, SONNET_LOW } from "./claude.ts";
+import { CLAUDE_PROVIDER, claudeEndpoint, claudeProvider, HAIKU_MEDIUM, type ModelSpec, SONNET_LOW, SONNET_MEDIUM } from "./claude.ts";
+import { describeIntent } from "./describe.ts";
+import { carefulMovement, carefulRequest } from "./policy/careful.ts";
 import { systemClock } from "./clock.ts";
 import { deciderModel, deciderProvider, deciderRequest } from "./policy/decider.ts";
 import { guiRequest, sonnetGui } from "./policy/gui-sonnet.ts";
@@ -26,7 +28,7 @@ import { bootId, observationId, sessionId, text } from "./ids.ts";
 
 /**
  * One real call per service, to prove the wire formats, recorded in a run directory. Nothing more: the Decider costs
- * under $0.001, Sonnet is a few calls. The frame is a saved screenshot. No game runs. Usage: `bun run smoke [haiku|decider|gui|main|all]`.
+ * under $0.001, Sonnet is a few calls. The frame is a saved screenshot. No game runs. Usage: `bun run smoke [haiku|decider|careful-sonnet|careful-haiku|gui|main|all]`.
  */
 const FRAME = new Uint8Array(readFileSync(join(import.meta.dir, "..", "test", "fixtures", "frame.png")));
 
@@ -85,6 +87,17 @@ async function decider(): Promise<void> {
 	const cost = result.usage?.cost.total ?? 0;
 	recorder.call({ service: "decider", request: redacted(JSON.stringify(deciderRequest(model, context))), frame: frameSha, answers: result.answers, stop_reason: result.stopReason, error: result.errorMessage ?? null, usage: result.usage ?? null, latency_ms: ms });
 	rows.push({ service: "decider", ok: result.stopReason === "stop" && cost < 0.001, ms, input: result.usage?.input ?? 0, output: result.usage?.output ?? 0, cost: `$${cost.toFixed(6)}`, note: String(result.errorMessage ?? (result.answers.action?.type === "choice" ? result.answers.action.choice : "")) });
+}
+
+/** Careful movement's request on one model, and the action it answered. */
+async function careful(name: "sonnet" | "haiku", spec: ModelSpec): Promise<void> {
+	const started = performance.now();
+	const answer = await carefulMovement({ readFrame, endpoint, spec }).propose(packet, never);
+	const ms = Math.round(performance.now() - started);
+	const parsed = answer.isOk() ? (answer.value.kind === "act" ? describeIntent(answer.value.proposal.intent) : `hand-back (${answer.value.reason}): ${answer.value.why}`) : answer.error.message;
+	recorder.call({ service: `careful-${name}-medium`, request: redacted(JSON.stringify(carefulRequest(spec, packet, FRAME))), frame: frameSha, answer: answer.isOk() ? answer.value : String(answer.error.message), latency_ms: ms });
+	const usage = answer.isOk() ? answer.value.usage : null;
+	rows.push({ service: `careful ${name} medium`, ok: answer.isOk(), ms, input: usage?.inputTokens ?? 0, output: usage?.outputTokens ?? 0, cost: "unpriced", note: parsed });
 }
 
 async function gui(): Promise<void> {
@@ -148,6 +161,8 @@ async function main(maxTurns: number): Promise<void> {
 const steps = new Map<string, () => Promise<void>>([
 	["haiku", async () => (await haiku(1), await haiku(3))],
 	["decider", decider],
+	["careful-sonnet", () => careful("sonnet", SONNET_MEDIUM)],
+	["careful-haiku", () => careful("haiku", HAIKU_MEDIUM)],
 	["gui", gui],
 	["main", () => main(3)],
 ]);
