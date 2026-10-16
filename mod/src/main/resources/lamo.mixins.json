@@ -18,6 +18,7 @@
     "KeyMappingAccessor",
     "ChatComponentAccessor",
     "ChatComponentMixin",
+    "ChatDrawMixin",
     "ChatListenerMixin",
     "LevelRendererMixin",
     "FogRendererMixin",
