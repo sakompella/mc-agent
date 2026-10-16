@@ -59,6 +59,10 @@ def draw_overlay(image: Image.Image, detections: list[dict], min_conf: float) ->
 
 
 def load_frames(args) -> list[Frame]:
+    if args.frames_file:
+        rows = [json.loads(line) for line in args.frames_file.read_text().splitlines()]
+        staged = [Frame(**{**r, "path": str(args.frames_file.parent / "images" / Path(r["path"]).name)}) for r in rows]
+        return staged[: args.limit] if args.limit else staged
     frames = eval_frames(worktree_root()) + all_run_frames(repo_root() / "logs/runs")
     return frames[: args.limit] if args.limit else frames
 
@@ -73,6 +77,8 @@ def main() -> None:
     parser.add_argument("--run-overlay-every", type=int, default=10, help="0 disables run overlays")
     parser.add_argument("--no-overlays", action="store_true")
     parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument("--frames-file", type=Path, help="frames.jsonl staged next to an images/ directory (for another host)")
+    parser.add_argument("--weights-dir", type=Path, help="keep downloaded weights here instead of ~/.roboflow/models")
     args = parser.parse_args()
 
     name = f"rfdetr-{args.model}-{args.device}"
@@ -81,7 +87,8 @@ def main() -> None:
     (args.out / "frames.jsonl").write_text("".join(json.dumps(f.to_json()) + "\n" for f in frames))
 
     load_start = time.perf_counter()
-    model = MODELS[args.model](device=args.device)
+    weights = {} if not args.weights_dir else {"pretrain_weights": str(args.weights_dir / f"rf-detr-{args.model}.pth")}
+    model = MODELS[args.model](device=args.device, **weights)
     load_s = time.perf_counter() - load_start
     first = Image.open(frames[0].path).convert("RGB")
     for _ in range(WARMUP):
