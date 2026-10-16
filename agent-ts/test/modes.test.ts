@@ -288,6 +288,24 @@ describe("cruise in a simulated session", () => {
 		}, 60_000);
 	}
 
+	test("a screen that opens while instinct's call is out waits for that call before the GUI controller starts one", async () => {
+		const h = await session({ actionMode: "cruise", instinctScript: () => driveTo(), instinctLatencyMs: (call) => (call === 0 ? 300 : 3000) });
+		await untilHeld(h);
+		await h.run(400, 20);
+		expect(h.runtime.state.inflight.instinct).not.toBeNull();
+		h.world.screen = "inventory";
+		let both = 0;
+
+		for (let waited = 0; waited < 5000; waited += 50) {
+			await h.run(50, 50);
+
+			if (h.runtime.state.inflight.instinct !== null && h.runtime.state.inflight.gui !== null) both += 1;
+		}
+
+		expect(both).toBe(0);
+		expect(h.gui.calls).toBeGreaterThan(0);
+	}, 60_000);
+
 	test("the drive ends with the instruction's own time limit", async () => {
 		const h = await session({ actionMode: "cruise", instinctScript: () => driveTo(), instinctLatencyMs: () => 300 });
 		await untilHeld(h);

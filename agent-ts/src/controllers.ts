@@ -54,6 +54,9 @@ type Call = { decision: DecisionId; abort: AbortController };
 /** What the packet says is held: the input's kind, and a drive's direction too, since a drive holds until it is replaced. */
 const heldName = (intent: MotorIntent): string => (intent.kind === "drive" ? `drive ${intent.direction}` : intent.kind);
 
+/** Whether any controller's request is still waiting for its reply. A call starts only when none is, so no two ever run at once. */
+const callOut = (s: AgentSession): boolean => Object.values(s.inflight).some((slot) => slot !== null);
+
 /**
  * Runs the controllers under the main model, and the timers that end an instruction. While the main model's instruction stands and the
  * screen is the game, the path of the action mode follows it: instinct in cruise, movement in careful, never the other. The GUI controller
@@ -144,7 +147,7 @@ export class Controllers {
 
 		if (this.worldCall !== null || control.owner !== "movement" || control.instruction === null || s.mode === "disconnected" || s.screen.kind !== "game") return;
 
-		if (s.inflight.instinct !== null || s.inflight.movement !== null || s.inflight.gui !== null) return;
+		if (callOut(s)) return;
 
 		if (liveActions(control).some((held) => held.action.path !== path)) return;
 
@@ -161,7 +164,7 @@ export class Controllers {
 		const started = await controller.dispatchFrom((state, at) => {
 			const { instruction } = state.control;
 
-			if (instruction === null || worldPathOf(state.control.actionMode) !== path || state.inflight[path] !== null || state.counters.decision + 1 !== Number(decision.slice(1))) return null;
+			if (instruction === null || worldPathOf(state.control.actionMode) !== path || callOut(state) || state.counters.decision + 1 !== Number(decision.slice(1))) return null;
 			packet = this.controlPacket(state, frame, at);
 
 			return { kind: "decision-started", decision, basis: this.basisOf(path, frame.observation.id), observation: frame.observation };
@@ -229,7 +232,7 @@ export class Controllers {
 		const s = controller.state;
 		const { control } = s;
 
-		if (this.guiCall !== null || control.owner !== "gui" || s.inflight.gui !== null || s.inflight.movement !== null) return;
+		if (this.guiCall !== null || control.owner !== "gui" || callOut(s)) return;
 
 		if (s.mode === "paused" || s.mode === "stopped") return;
 
@@ -243,7 +246,7 @@ export class Controllers {
 		let packet: GuiPacket | null = null;
 
 		const started = await controller.dispatchFrom((state, at) => {
-			if (state.control.owner !== "gui" || state.inflight.gui !== null || state.counters.decision + 1 !== Number(decision.slice(1))) return null;
+			if (state.control.owner !== "gui" || callOut(state) || state.counters.decision + 1 !== Number(decision.slice(1))) return null;
 			packet = {
 				observation: frame.observation.id,
 				image: frame.observation.image,
