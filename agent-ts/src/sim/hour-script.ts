@@ -2,7 +2,7 @@ import { type AssistantMessage, type Message, fauxAssistantMessage, fauxText, fa
 import type { Clock } from "../clock.ts";
 import { observationId, text } from "../ids.ts";
 import type { GuiScript, MovementScript } from "../policy/scripted.ts";
-import { proposalOf, type ReadFrame } from "../policy/policy.ts";
+import { type ChoiceIntents, MOVEMENT_CHOICES, proposalOf, type ReadFrame } from "../policy/policy.ts";
 import { decodeFrame, type Rendered } from "./render.ts";
 
 /** What the scripted agent knows: only what the model would be shown. It reads the newest picture out of the transcript and the event text. */
@@ -151,8 +151,8 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 	};
 }
 
-/** The movement controller of the hour: walk toward what is ahead, stop near the other player, hand back near a tree. */
-export function hourMovementScript(readFrame: ReadFrame): MovementScript {
+/** The movement controller of the hour, or instinct with `DRIVE_CHOICES`: walk toward what is ahead, stop near the other player, hand back near a tree. */
+export function hourMovementScript(readFrame: ReadFrame, choices: ChoiceIntents = MOVEMENT_CHOICES): MovementScript {
 	return (packet) => {
 		const view = decodeFrame(readFrame(packet.image));
 		const handBack = (why: string): ReturnType<MovementScript> => ({ kind: "hand-back", reason: "unsure", why: text(why, 120), usage: null });
@@ -162,7 +162,7 @@ export function hourMovementScript(readFrame: ReadFrame): MovementScript {
 		if (view.target === "tree" && view.near) return handBack("a tree is right in front of me");
 		const choice = view.target === "owner" && view.near ? "stop" : "forward-medium";
 
-		return { kind: "act", proposal: proposalOf(choice), confidence: 0.9, usage: null };
+		return { kind: "act", proposal: proposalOf(choice, choices), confidence: 0.9, usage: null };
 	};
 }
 

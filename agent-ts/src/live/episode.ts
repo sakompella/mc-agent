@@ -14,8 +14,8 @@ import { classifierPolicy } from "../policy/classifier.ts";
 import { deciderModel, deciderProvider } from "../policy/decider.ts";
 import { sonnetGui } from "../policy/gui-sonnet.ts";
 import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
-import type { ControllerPath } from "../domain.ts";
-import type { CallUsage, ControlPolicy, GuiPolicy } from "../policy/policy.ts";
+import type { ControllerPath, WorldPath } from "../domain.ts";
+import { type CallUsage, type ControlPolicy, DRIVE_CHOICES, type GuiPolicy } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
 import { AgentRuntime } from "../runtime.ts";
 import { readStanding } from "../standing.ts";
@@ -140,21 +140,27 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		recorder.saveFrame(bytes.value);
 	};
 
-	const inner = classifierPolicy({ models, model: options.movement === "decider" ? deciderModel() : haikuMockModel(endpoint.baseUrl), readFrame, timeoutMs: 5000 });
+	const classifierModel = options.movement === "decider" ? deciderModel() : haikuMockModel(endpoint.baseUrl);
+	const inner = classifierPolicy({ models, model: classifierModel, readFrame, timeoutMs: 5000 });
+	const innerInstinct = classifierPolicy({ models, model: classifierModel, readFrame, timeoutMs: 5000, choices: DRIVE_CHOICES });
 
-	const movement: ControlPolicy = {
+	/** A world path's policy, with every call recorded with its latency, its usage and cost when the service reported them, even for a failed call. */
+	const recorded = (path: WorldPath, service: string, policy: ControlPolicy): ControlPolicy => ({
 		async propose(packet, signal) {
 			const started = performance.now();
-			const result = await inner.propose(packet, signal);
+			const result = await policy.propose(packet, signal);
 			const latencyMs = Math.round(performance.now() - started);
-			const usage = result.isOk() ? result.value.usage : null;
-			costs.set("movement", packet.image.sha256, { latencyMs, usage: stepUsage(usage) });
+			const usage = result.isOk() ? result.value.usage : (result.error.usage ?? null);
+			costs.set(path, packet.image.sha256, { latencyMs, usage: stepUsage(usage) });
 			saveFrame(packet.image);
-			recorder.call({ service: `movement-${movementName}`, frame: packet.image.sha256, instruction: packet.instruction, screen: packet.screen, height_grid: packet.heightGrid, crosshair: packet.crosshair, entities: packet.entities, frame_age_ms: packet.ageMs, latency_ms: latencyMs, result: result.isOk() ? result.value : null, error: result.isErr() ? { why: result.error.why, message: result.error.message } : null });
+			recorder.call({ service, frame: packet.image.sha256, instruction: packet.instruction, screen: packet.screen, height_grid: packet.heightGrid, crosshair: packet.crosshair, entities: packet.entities, frame_age_ms: packet.ageMs, latency_ms: latencyMs, usage, result: result.isOk() ? result.value : null, error: result.isErr() ? { why: result.error.why, message: result.error.message } : null });
 
 			return result;
 		},
-	};
+	});
+
+	const movement = recorded("movement", `movement-${movementName}`, inner);
+	const instinct = recorded("instinct", `instinct-${movementName}`, innerInstinct);
 
 	const innerGui = sonnetGui({ readFrame, endpoint });
 
@@ -199,6 +205,8 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		storage: await openNodeSqliteStorage(join(dir, "session.sqlite")),
 		models,
 		model: { provider: CLAUDE_PROVIDER, modelId: SONNET_MEDIUM.id },
+		actionMode: "careful",
+		instinct,
 		movement,
 		gui,
 		analyzer: pixelAnalyzer(),

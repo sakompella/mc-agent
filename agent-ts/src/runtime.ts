@@ -9,7 +9,7 @@ import { buildSummary, type CompactionConfig, DEFAULT_COMPACTION, piPolicy, shou
 import { context, SessionController } from "./controller.ts";
 import { Controllers, type ControllersConfig } from "./controllers.ts";
 import { describeIntent } from "./describe.ts";
-import { type ActionOutcome, type AcceptedAction, type AgentProfile, type AgentSession, type EventBody, type SessionEvent, type MotorIntent, type Notice, type OperatorCommand, type OutgoingChat, type Rect01, type RefusedDecision, type Transition, liveActions } from "./domain.ts";
+import { type ActionMode, type ActionOutcome, type AcceptedAction, type AgentProfile, type AgentSession, type EventBody, type SessionEvent, type MotorIntent, type Notice, type OperatorCommand, type OutgoingChat, type Rect01, type RefusedDecision, type Transition, liveActions } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
 import type { BootId, SessionId } from "./ids.ts";
@@ -31,6 +31,11 @@ export type RuntimeDeps = {
 	models: Models;
 	/** The main model of the conversation. */
 	model: ModelRef;
+	/** The run's starting action mode. Only the first boot takes it; a restart keeps the journaled one. */
+	actionMode: ActionMode;
+	/** Instinct, which updates the drive in cruise. */
+	instinct: ControlPolicy;
+	/** Movement, which chooses each bounded action in careful. */
 	movement: ControlPolicy;
 	gui: GuiPolicy;
 	analyzer: FrameAnalyzer;
@@ -120,7 +125,7 @@ export class AgentRuntime implements ToolHost {
 		const { port, clock } = deps;
 		this.hub = new FrameHub(port, deps.analyzer, deps.store, clock, deps.processBoot, deps.hub);
 		this.input = new InputController({ port, clock, session: deps.session, emit: async (body) => void (await this.dispatch(body)), frameRefOf: (id) => this.hub.frameRefOf(id), lastChangeAt: () => this.hub.lastChangeAt, onError: deps.onError, config: deps.input });
-		this.controllers = new Controllers({ controller, hub: this.hub, store: deps.store, clock, movement: deps.movement, gui: deps.gui, apply: (t) => this.apply(t), config: deps.controllers, onError: deps.onError });
+		this.controllers = new Controllers({ controller, hub: this.hub, store: deps.store, clock, instinct: deps.instinct, movement: deps.movement, gui: deps.gui, apply: (t) => this.apply(t), config: deps.controllers, onError: deps.onError });
 	}
 
 	/** Opens the storage, builds the conversation with its tools and hooks, and returns the runtime. Nothing runs until `start`. */
@@ -237,6 +242,9 @@ export class AgentRuntime implements ToolHost {
 					break;
 				case "abort-decisions":
 					this.controllers.abortAll();
+					break;
+				case "stop-renewing":
+					await this.input.stopRenewing(effect.action);
 					break;
 			}
 		}
@@ -380,7 +388,7 @@ export class AgentRuntime implements ToolHost {
 		const bridge = this.input.inspect().session;
 		await Promise.all([this.hub.pollOnce(), this.state.chat.cursor === null ? this.pollChat() : undefined]);
 		this.controller.harness.resume();
-		await this.dispatch({ kind: "boot", boot: this.deps.processBoot, capabilities: caps.value.capabilities, screenReported: caps.value.screenReported, opening: controller.state.boot === null ? this.deps.opening : "", bridge: bridge === null ? null : { session: bridge, boot: taken.value.boot } });
+		await this.dispatch({ kind: "boot", boot: this.deps.processBoot, capabilities: caps.value.capabilities, screenReported: caps.value.screenReported, opening: controller.state.boot === null ? this.deps.opening : "", actionMode: this.deps.actionMode, bridge: bridge === null ? null : { session: bridge, boot: taken.value.boot } });
 
 		for (const { action, outcome } of reconciled) await this.dispatch({ kind: "action", action: action.id, state: { kind: "terminal", id: action.id, action, outcome } });
 

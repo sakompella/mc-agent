@@ -450,6 +450,14 @@ describe("the movement controller on a classifier", () => {
 		expect(failureOf({ ...answers("stop"), stopReason: "error" }, timeout)).toBe("timeout");
 	});
 
+	test("a failed call that the service billed keeps its tokens and cost, so the run log can record them", async () => {
+		const usage = { input: 2100, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 2100, cost: { input: 0.000042, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.000042 } };
+		const billed = await policyOver({ ...answers("stop"), stopReason: "error", errorMessage: "Decider: malformed answer for action", answers: {}, usage }).policy.propose(controlPacket(), NEVER);
+		const offChoice = await policyOver({ ...answers("fly"), usage }).policy.propose(controlPacket(), NEVER);
+
+		for (const outcome of [billed, offChoice]) expect(outcome.isErr() && outcome.error.usage).toEqual({ inputTokens: 2100, outputTokens: 0, costUsd: 0.000042 });
+	});
+
 	test("an answer outside the fixed choices is a parse failure", async () => {
 		const outcome = await policyOver(answers("fly")).policy.propose(controlPacket(), NEVER);
 		expect(outcome.isErr() && outcome.error.why).toBe("parse");

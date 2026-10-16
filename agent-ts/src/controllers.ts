@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import type { Clock } from "./clock.ts";
 import { pictureShowsInputs } from "./admit.ts";
 import type { SessionController } from "./controller.ts";
-import { type AgentSession, type DecisionBasis, type DecisionFailure, type DecisionPath, liveActions, type MotorIntent } from "./domain.ts";
+import { type AgentSession, type ControllerPath, type DecisionBasis, type DecisionFailure, type DecisionPath, liveActions, type MotorIntent, type WorldPath, worldPathOf } from "./domain.ts";
 import type { DecisionId, Instant, ObservationId } from "./ids.ts";
 import { decisionId, instant, text } from "./ids.ts";
 import type { ErrorSink } from "./errors.ts";
@@ -39,6 +39,9 @@ export type ControllersDeps = {
 	hub: FrameHub;
 	store: FrameStore;
 	clock: Clock;
+	/** Instinct, which updates the drive in cruise. */
+	instinct: ControlPolicy;
+	/** Movement, which chooses each bounded action in careful. */
 	movement: ControlPolicy;
 	gui: GuiPolicy;
 	config?: ControllersConfig;
@@ -52,18 +55,20 @@ type Call = { decision: DecisionId; abort: AbortController };
 const heldName = (intent: MotorIntent): string => (intent.kind === "drive" ? `drive ${intent.direction}` : intent.kind);
 
 /**
- * Runs the two controllers under the main model, and the timers that end an instruction. The movement controller works while the main
- * model's instruction stands and the screen is the game; the GUI controller works while it owns the input. They never both run. Each has
- * at most one call in flight, a newer frame replaces an older one, and a failed call backs off. All of it is recorded in the session.
+ * Runs the controllers under the main model, and the timers that end an instruction. While the main model's instruction stands and the
+ * screen is the game, the path of the action mode follows it: instinct in cruise, movement in careful, never the other. The GUI controller
+ * works while it owns the input. They never both run. Each has at most one call unresolved, a newer frame replaces an older one, and a
+ * failed call backs off. All of it is recorded in the session.
  */
 export class Controllers {
 	private readonly config: ControllersConfig;
-	private movementCall: Call | null = null;
+	/** The world path's call. It stays until the call itself settles, even after the call limit gave up on it: abort is only a hint. */
+	private worldCall: Call | null = null;
 	private guiCall: Call | null = null;
-	private lastMovement = Number.NEGATIVE_INFINITY;
+	private lastWorld = Number.NEGATIVE_INFINITY;
 	private lastGui = Number.NEGATIVE_INFINITY;
 	private lastFailureAt = Number.NEGATIVE_INFINITY;
-	private lastMovementFrame: ObservationId | null = null;
+	private lastWorldFrame: ObservationId | null = null;
 	private progressReportedFor = -1;
 	private readonly flights = new Set<Promise<void>>();
 
@@ -72,7 +77,7 @@ export class Controllers {
 	}
 
 	abortAll(): void {
-		this.movementCall?.abort.abort();
+		this.worldCall?.abort.abort();
 		this.guiCall?.abort.abort();
 	}
 
@@ -91,7 +96,7 @@ export class Controllers {
 
 		if (mode === "stopped" || mode === "paused") return;
 		await this.timers(instant(clock.now()));
-		await this.launchMovement(instant(clock.now()));
+		await this.launchWorld(instant(clock.now()));
 		await this.launchGui(instant(clock.now()));
 	}
 
@@ -130,21 +135,23 @@ export class Controllers {
 		return { observation, safetyRevision, instructionRevision: control.instruction?.revision ?? null, fence: control.fence, path, actionMode: control.actionMode };
 	}
 
-	private async launchMovement(now: Instant): Promise<void> {
+	/** Starts the call of the path that follows the instruction in the current action mode, when its picture shows every input so far. */
+	private async launchWorld(now: Instant): Promise<void> {
 		const { controller, hub, store } = this.deps;
 		const s = controller.state;
 		const { control } = s;
+		const path = worldPathOf(control.actionMode);
 
-		if (this.movementCall !== null || control.owner !== "movement" || control.instruction === null || s.mode === "disconnected" || s.screen.kind !== "game") return;
+		if (this.worldCall !== null || control.owner !== "movement" || control.instruction === null || s.mode === "disconnected" || s.screen.kind !== "game") return;
 
-		if (s.inflight.movement !== null || s.inflight.gui !== null) return;
+		if (s.inflight.instinct !== null || s.inflight.movement !== null || s.inflight.gui !== null) return;
 
-		if (liveActions(control).some((held) => held.action.path !== "movement")) return;
+		if (liveActions(control).some((held) => held.action.path !== path)) return;
 
-		if (now - this.lastMovement < this.config.movementMinIntervalMs || this.backedOff(now)) return;
+		if (now - this.lastWorld < this.config.movementMinIntervalMs || this.backedOff(now)) return;
 		const frame = hub.latest();
 
-		if (frame === null || frame.observation.id === this.lastMovementFrame) return;
+		if (frame === null || frame.observation.id === this.lastWorldFrame) return;
 
 		if (!pictureShowsInputs(s, frame.observation)) return;
 		hub.track(control.instruction.anchor);
@@ -154,19 +161,19 @@ export class Controllers {
 		const started = await controller.dispatchFrom((state, at) => {
 			const { instruction } = state.control;
 
-			if (instruction === null || state.inflight.movement !== null || state.counters.decision + 1 !== Number(decision.slice(1))) return null;
+			if (instruction === null || worldPathOf(state.control.actionMode) !== path || state.inflight[path] !== null || state.counters.decision + 1 !== Number(decision.slice(1))) return null;
 			packet = this.controlPacket(state, frame, at);
 
-			return { kind: "decision-started", decision, basis: this.basisOf("movement", frame.observation.id), observation: frame.observation };
+			return { kind: "decision-started", decision, basis: this.basisOf(path, frame.observation.id), observation: frame.observation };
 		});
 
 		if (started === null || packet === null) return;
 		store.pin(frame.observation.image);
-		this.lastMovement = now;
-		this.lastMovementFrame = frame.observation.id;
+		this.lastWorld = now;
+		this.lastWorldFrame = frame.observation.id;
 		const abort = new AbortController();
-		this.movementCall = { decision, abort };
-		this.track(this.runMovement(decision, packet, abort));
+		this.worldCall = { decision, abort };
+		this.track(this.runWorld(decision, path, packet, abort));
 	}
 
 	private controlPacket(state: AgentSession, { observation, heightGrid, crosshair, entities }: HubFrame, at: Instant): ControlPacket {
@@ -196,17 +203,22 @@ export class Controllers {
 		return Promise.race([call, timeout]);
 	}
 
-	private async runMovement(decision: DecisionId, packet: ControlPacket, abort: AbortController): Promise<void> {
-		const outcome = await this.race(this.deps.movement.propose(packet, abort.signal), abort);
+	private async runWorld(decision: DecisionId, path: WorldPath, packet: ControlPacket, abort: AbortController): Promise<void> {
+		const call = (path === "instinct" ? this.deps.instinct : this.deps.movement).propose(packet, abort.signal);
 
-		if (this.movementCall?.decision === decision) this.movementCall = null;
+		const release = (): void => {
+			if (this.worldCall?.decision === decision) this.worldCall = null;
+		};
+
+		this.track(call.then(release, release));
+		const outcome = await this.race(call, abort);
 		await outcome.match({
-			ok: (result) => (result.kind === "act" ? this.dispatch({ kind: "decision-returned", decision, path: "movement", proposal: result.proposal }) : this.dispatch({ kind: "hand-back", decision, reason: result.reason, why: result.why })),
-			err: (error) => this.failed(decision, "movement", error),
+			ok: (result) => (result.kind === "act" ? this.dispatch({ kind: "decision-returned", decision, path, proposal: result.proposal }) : this.dispatch({ kind: "hand-back", decision, reason: result.reason, why: result.why })),
+			err: (error) => this.failed(decision, path, error),
 		});
 	}
 
-	private async failed(decision: DecisionId, path: "movement" | "gui", error: DecisionError): Promise<void> {
+	private async failed(decision: DecisionId, path: ControllerPath, error: DecisionError): Promise<void> {
 		this.lastFailureAt = this.deps.clock.now();
 		const why: DecisionFailure = error.why;
 		await this.dispatch({ kind: "decision-failed", decision, path, why, detail: why === "aborted" ? null : text(error.message, 200) });

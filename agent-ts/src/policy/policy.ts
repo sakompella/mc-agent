@@ -9,8 +9,8 @@ export type ReadFrame = (image: ImageRef) => Uint8Array;
 /** What a call cost, as the service reported it. */
 export type CallUsage = { inputTokens: number; outputTokens: number; costUsd: number | null };
 
-/** A model call that failed. `why` is what the session records. */
-export class DecisionError extends TaggedError("DecisionError")<{ why: DecisionFailure; message: string }> {}
+/** A model call that failed. `why` is what the session records. `usage` is what the service billed for it, when it said. */
+export class DecisionError extends TaggedError("DecisionError")<{ why: DecisionFailure; message: string; usage?: CallUsage }> {}
 
 /** What the movement controller sees: one frame, the instruction, what is held, the last two outcomes, the screen and, when on, the height grid, crosshair target and entities in view as text. No archive. */
 export type ControlPacket = {

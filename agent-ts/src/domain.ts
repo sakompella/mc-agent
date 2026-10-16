@@ -330,7 +330,8 @@ export type AgentSession = {
 	inflight: Record<ControllerPath, Inflight | null>;
 	/** Applied outcomes in words, newest last. */
 	recent: readonly string[];
-	failures: { calls: number };
+	/** Failed controller calls in a row, and whether the mind was told of this streak. */
+	failures: { calls: number; reported: boolean };
 	connection: { frames: "flowing" | "stalled"; bridge: "up" | "lost" };
 	budget: "ok" | "throttled" | "exhausted";
 	/** The last time health dropped, on this boot's clock. */
@@ -368,6 +369,8 @@ export type Effect =
 	| { kind: "deliver-chat"; arrival: ChatArrival }
 	| { kind: "say"; id: ChatSendId; text: BoundedText }
 	| { kind: "claim"; text: BoundedText }
-	| { kind: "abort-decisions"; why: "stale" | "stop" };
+	| { kind: "abort-decisions"; why: "stale" | "stop" }
+	/** Stop renewing this hold's lease: its keys let go when the lease that is out ends. No fence moves and nothing is released. */
+	| { kind: "stop-renewing"; action: ActionId };
 
 export type Transition = { state: AgentSession; effects: readonly Effect[] };

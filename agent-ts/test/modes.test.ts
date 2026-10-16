@@ -1,10 +1,14 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { pictureShowsInputs } from "../src/admit.ts";
-import type { ActionProposal, DecisionBasis } from "../src/domain.ts";
+import type { ActionProposal, DecisionBasis, Direction, SessionEvent } from "../src/domain.ts";
 import { degrees, worldPathOf } from "../src/domain.ts";
-import { bridgeInstant, commandId, decisionId, instant } from "../src/ids.ts";
+import { bridgeInstant, commandId, decisionId, instant, text } from "../src/ids.ts";
+import { DecisionError, type PolicyResult } from "../src/policy/policy.ts";
+import type { MovementScript } from "../src/policy/scripted.ts";
+import { checkBridgeLog } from "../src/sim/game-sim.ts";
+import { Harness, type HarnessOptions } from "../src/sim/harness.ts";
 import { BOOT, move, Rig, t } from "./support.ts";
 
 const look = { intent: { kind: "look", yaw: degrees(15), pitch: degrees(0), overMs: 0 }, stopWhen: [], reason: t("turn") } as const;
@@ -176,4 +180,211 @@ describe("own continuing input is not intervening input (rule 3)", () => {
 		rig.returned(started, look);
 		expect(rig.effects.filter((e) => e.kind === "refused").map((e) => e.kind === "refused" && e.reason)).toEqual(["intervening-input"]);
 	});
+});
+
+const open: Harness[] = [];
+
+afterEach(async () => {
+	for (const h of open.splice(0)) await h.finish().catch(() => undefined);
+});
+
+const driveTo = (direction: Direction = "forward"): PolicyResult => ({ kind: "act", proposal: { intent: { kind: "drive", direction, gait: "walk", jump: false }, stopWhen: [], reason: text("forward-medium", 60) }, confidence: 0.9, usage: null });
+
+const turnResult = (yaw: number): PolicyResult => ({ kind: "act", proposal: { intent: { kind: "look", yaw: degrees(yaw), pitch: degrees(0), overMs: 0 }, stopWhen: [], reason: text("look-left-small", 60) }, confidence: 0.9, usage: null });
+
+const failure = () => new DecisionError({ why: "transport", message: "the service is down" });
+
+/** A simulated run whose main model gives one instruction and then only reads, so the instruction stands while the test watches. */
+async function session(options: HarnessOptions): Promise<Harness> {
+	const h = await Harness.create(options);
+	open.push(h);
+	await h.start();
+
+	for (let i = 0; i < 200 && h.runtime.state.control.instruction === null; i++) await h.run(50, 50);
+	h.agent.passive = true;
+
+	return h;
+}
+
+/** The keys the bridge holds, every `stepMs` for `ms`. */
+async function heldOver(h: Harness, ms: number, stepMs = 20): Promise<{ at: number; keys: readonly string[] }[]> {
+	const samples: { at: number; keys: readonly string[] }[] = [];
+
+	for (let waited = 0; waited < ms; waited += stepMs) {
+		await h.run(stepMs, stepMs);
+		samples.push({ at: h.clock.now(), keys: h.sim.heldKeys });
+	}
+
+	return samples;
+}
+
+/** Runs until the bridge holds a key, at most `ms`. */
+async function untilHeld(h: Harness, ms = 5000): Promise<void> {
+	for (let waited = 0; waited < ms && h.sim.heldKeys.length === 0; waited += 20) await h.run(20, 20);
+	expect(h.sim.heldKeys.length).toBeGreaterThan(0);
+}
+
+const runningEvents = (journal: readonly SessionEvent[]) => journal.flatMap((e) => (e.kind === "action" && e.state.kind === "running" ? [e.state.action] : []));
+
+describe("cruise in a simulated session", () => {
+	test("the drive keeps the keys held while instinct takes 5 s for its next answer, and no renewal counts as applied input", async () => {
+		const h = await session({ actionMode: "cruise", instinctScript: () => driveTo(), instinctLatencyMs: (call) => (call === 0 ? 300 : 5000) });
+		await untilHeld(h);
+		const samples = await heldOver(h, 9000);
+		expect(samples.filter((s) => s.keys.length === 0)).toEqual([]);
+		expect(h.instinct.calls).toBeGreaterThanOrEqual(2);
+		const journal = await h.runtime.controller.journal();
+		const drives = runningEvents(journal).filter((a) => a.proposal.intent.kind === "drive");
+		const leases = h.sim.applied.filter((a) => a.kind === "hold").length;
+		expect(new Set(drives.map((a) => a.id)).size).toBe(drives.length);
+		expect(leases).toBeGreaterThan(drives.length * 10);
+		expect(h.movement.calls).toBe(0);
+	}, 60_000);
+
+	test("a look beside the drive is applied once and the drive keeps its keys; a stop lets go", async () => {
+		const h = await session({ actionMode: "cruise", instinctScript: (_p, call) => (call === 0 ? driveTo() : call === 1 ? turnResult(-15) : call === 2 ? driveTo() : { kind: "act", proposal: { intent: { kind: "stop" }, stopWhen: [], reason: text("stop", 60) }, confidence: 0.9, usage: null }), instinctLatencyMs: () => 600 });
+		await untilHeld(h);
+		const samples = await heldOver(h, 1500);
+		expect(samples.filter((s) => s.keys.length === 0)).toEqual([]);
+		expect(h.sim.applied.filter((a) => a.kind === "look")).toHaveLength(1);
+		await h.run(3000, 50);
+		expect(h.instinct.calls).toBeGreaterThanOrEqual(4);
+		expect(h.sim.heldKeys).toEqual([]);
+		expect(h.sim.applied.some((a) => a.kind === "release")).toBe(true);
+	}, 60_000);
+
+	const ends: [string, (h: Harness) => Promise<void>][] = [
+		["the instruction is cleared", async (h) => void (await h.drive(h.runtime.stopMovement()))],
+		["a new screen opens", async (h) => void (h.world.screen = "inventory")],
+		["the agent dies", async (h) => void (await h.drive(h.runtime.dispatch({ kind: "visual", observation: h.runtime.state.frames.latest!, signal: { kind: "death", seen: text("the death screen", 40) }, screen: h.runtime.state.screen })))],
+		["the operator stops", async (h) => void (await h.drive(h.runtime.send({ kind: "stop", id: commandId("op-stop") })))],
+	];
+
+	for (const [what, end] of ends) {
+		test(`the drive ends when ${what}`, async () => {
+			const h = await session({ actionMode: "cruise", instinctScript: () => driveTo(), instinctLatencyMs: () => 300 });
+			await untilHeld(h);
+			await end(h);
+			await h.run(400, 20);
+			expect(h.sim.heldKeys).toEqual([]);
+			expect(h.runtime.state.control.hold?.kind).not.toBe("running");
+		}, 60_000);
+	}
+
+	test("the drive ends with the instruction's own time limit", async () => {
+		const h = await session({ actionMode: "cruise", instinctScript: () => driveTo(), instinctLatencyMs: () => 300 });
+		await untilHeld(h);
+		const instruction = h.runtime.state.control.instruction!;
+		await h.run(instruction.validUntil - h.clock.now() + 400, 50);
+		expect(h.runtime.state.control.instruction).toBeNull();
+		expect(h.sim.heldKeys).toEqual([]);
+		expect(checkBridgeLog(h.sim, 120)).toEqual([]);
+	}, 60_000);
+
+	test("after instinct keeps failing, renewal stops and the keys lapse within a lease, the instruction stands, the mind is told once, and a later answer drives again", async () => {
+		const h = await session({ actionMode: "cruise", instinctScript: (_p, call) => (call >= 1 && call <= 4 ? failure() : driveTo()), instinctLatencyMs: () => 300 });
+		await untilHeld(h);
+		const revokes = h.sim.revokes.length;
+
+		for (let i = 0; i < 400 && !h.runtime.state.failures.reported; i++) await h.run(20, 20);
+		expect(h.runtime.state.failures.reported).toBe(true);
+		await h.run(320, 20);
+		expect(h.sim.heldKeys).toEqual([]);
+		expect(h.sim.revokes.length).toBe(revokes);
+		expect(h.runtime.state.control.instruction).not.toBeNull();
+		expect(h.runtime.state.control.hold).toMatchObject({ kind: "terminal", outcome: { kind: "cancelled", reason: "decision-failed" } });
+
+		for (let i = 0; i < 1000 && h.sim.heldKeys.length === 0; i++) await h.run(50, 50);
+		expect(h.instinct.calls).toBeGreaterThanOrEqual(6);
+		expect(h.sim.heldKeys).toEqual(["forward"]);
+		const told = h.runtime.notices.filter((n) => n.notice.text.startsWith("Instinct keeps failing"));
+		expect(told).toHaveLength(1);
+		expect(told[0]?.notice.urgent).toBe(true);
+		expect(told[0]?.notice.text).toContain("keep walking forward");
+		expect(told[0]?.notice.text).toContain("still stands");
+	}, 60_000);
+
+	test("one unresolved instinct call at a time: after the 8 s limit gives up on a call, the next starts only once that call has settled", async () => {
+		const h = await session({ actionMode: "cruise", instinctScript: () => driveTo(), instinctLatencyMs: (call) => (call === 0 ? 15_000 : 300) });
+		const started: number[] = [];
+		const propose = h.instinct.propose.bind(h.instinct);
+		h.instinct.propose = (packet, signal) => {
+			started.push(h.clock.now());
+
+			return propose(packet, signal);
+		};
+
+		await h.run(18_000, 100);
+		const journal = await h.runtime.controller.journal();
+		const starts = journal.flatMap((e) => (e.kind === "decision-started" && e.basis.path === "instinct" ? [e.at] : []));
+		const gaveUp = journal.find((e) => e.kind === "decision-failed" && e.path === "instinct");
+		expect(gaveUp).toMatchObject({ why: "timeout" });
+		expect(gaveUp!.at - starts[0]!).toBeGreaterThanOrEqual(8000);
+		expect(starts.length).toBeGreaterThan(1);
+		expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(15_000);
+		expect(started).toEqual(starts);
+	}, 60_000);
+});
+
+describe("mode exclusivity in simulated sessions", () => {
+	test("in cruise movement makes no call and applies nothing; in careful instinct makes zero calls", async () => {
+		for (const actionMode of ["cruise", "careful"] as const) {
+			const h = await session({ actionMode });
+			await h.run(8000, 100);
+			const journal = await h.runtime.controller.journal();
+			const paths = new Set(runningEvents(journal).map((a) => a.path));
+			const started = new Set(journal.flatMap((e) => (e.kind === "decision-started" && e.basis.path !== "gui" ? [e.basis.path] : [])));
+
+			if (actionMode === "cruise") {
+				expect([h.movement.calls, h.instinct.calls > 0, paths.has("movement"), [...started]]).toEqual([0, true, false, ["instinct"]]);
+			} else {
+				expect([h.instinct.calls, h.movement.calls > 0, paths.has("instinct"), [...started]]).toEqual([0, true, false, ["movement"]]);
+			}
+		}
+	}, 60_000);
+});
+
+describe("mode exclusivity and the held drive, for any order of answers, delays and failures", () => {
+	const ANSWERS = ["forward", "back", "left", "right", "look", "stop", "fail"] as const;
+
+	test("no input of the path that does not fit the mode is applied, and while a drive runs the bridge holds exactly its keys", async () => {
+		await hegel.testAsync(
+			async (tc) => {
+				const actionMode = tc.draw(gs.sampledFrom(["cruise", "careful"] as const));
+				const steps = tc.draw(gs.arrays(gs.tuples(gs.sampledFrom(ANSWERS), gs.sampledFrom([100, 700, 3000, 9000])), { minSize: 1, maxSize: 8 }));
+
+				const answer = (path: "instinct" | "movement"): MovementScript => (_packet, call) => {
+					const [what] = steps[call % steps.length]!;
+
+					if (what === "fail") return failure();
+
+					if (what === "look") return turnResult(15);
+
+					if (what === "stop") return { kind: "act", proposal: { intent: { kind: "stop" }, stopWhen: [], reason: text("stop", 60) }, confidence: 0.9, usage: null } satisfies PolicyResult;
+
+					return path === "instinct" ? driveTo(what) : ({ kind: "act", proposal: move(what), confidence: 0.9, usage: null } satisfies PolicyResult);
+				};
+
+				const latency = (call: number) => steps[call % steps.length]![1];
+				const h = await session({ actionMode, instinctScript: answer("instinct"), movementScript: answer("movement"), instinctLatencyMs: latency, movementLatencyMs: latency });
+				const mismatched: string[] = [];
+
+				for (let at = 0; at < 12_000; at += 50) {
+					await h.run(50, 50);
+					const { hold } = h.runtime.state.control;
+
+					if (hold?.kind === "running" && hold.action.proposal.intent.kind === "drive" && JSON.stringify(h.sim.heldKeys) !== JSON.stringify([hold.action.proposal.intent.direction])) mismatched.push(`${h.clock.now()}: ${h.sim.heldKeys.join("+")}`);
+				}
+
+				const applied = runningEvents(await h.runtime.controller.journal()).map((a) => a.path);
+				const other = actionMode === "cruise" ? "movement" : "instinct";
+				await h.finish();
+				open.splice(open.indexOf(h), 1);
+				expect(mismatched).toEqual([]);
+				expect(applied).not.toContain(other);
+				expect((actionMode === "cruise" ? h.movement : h.instinct).calls).toBe(0);
+			},
+			{ testCases: 12 },
+		);
+	}, 120_000);
 });

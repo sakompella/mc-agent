@@ -98,7 +98,7 @@ export function resultOf(packet: ControlPacket, result: ClassifierResult, choice
 	const usage = usageOf(result);
 	const action = choiceOf(result.answers, "action", MOVEMENT_CHOICE_IDS);
 
-	if (action.isErr()) return Result.err(action.error);
+	if (action.isErr()) return Result.err(new DecisionError({ why: action.error.why, message: action.error.message, usage: usage ?? undefined }));
 	const { choice, probability } = action.value;
 	const handBack = (reason: "not-movement" | "unsure", why: string): Result<PolicyResult, DecisionError> => Result.ok({ kind: "hand-back", reason, why: text(why, 120), usage });
 
@@ -120,7 +120,7 @@ export function classifierPolicy(options: ClassifierPolicyOptions): ControlPolic
 			if (signal.aborted) return Result.err(new DecisionError({ why: signal.reason instanceof Error && signal.reason.name === "TimeoutError" ? "timeout" : "aborted", message: "aborted before the call" }));
 			const result = await models.classify(model, controlContext(packet, readFrame(packet.image)), { signal, timeoutMs });
 
-			if (result.stopReason !== "stop") return Result.err(new DecisionError({ why: failureOf(result, signal), message: result.errorMessage ?? `classify ended with ${result.stopReason}` }));
+			if (result.stopReason !== "stop") return Result.err(new DecisionError({ why: failureOf(result, signal), message: result.errorMessage ?? `classify ended with ${result.stopReason}`, usage: usageOf(result) ?? undefined }));
 
 			return resultOf(packet, result, choices);
 		},

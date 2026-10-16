@@ -53,6 +53,8 @@ const FAILURES_BEFORE_REPORT = 3;
 
 const NO_INFLIGHT: AgentSession["inflight"] = { instinct: null, movement: null, gui: null };
 
+const NO_FAILURES: AgentSession["failures"] = { calls: 0, reported: false };
+
 export function initialSession(id: SessionId, profile: AgentProfile): AgentSession {
 	return {
 		id,
@@ -70,7 +72,7 @@ export function initialSession(id: SessionId, profile: AgentProfile): AgentSessi
 		turns: { total: 0, sinceReminder: 0 },
 		inflight: NO_INFLIGHT,
 		recent: [],
-		failures: { calls: 0 },
+		failures: NO_FAILURES,
 		connection: { frames: "flowing", bridge: "up" },
 		budget: "ok",
 		lastDamageAt: null,
@@ -157,7 +159,7 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 		frames: { latest: null, used: {} },
 		inflight: NO_INFLIGHT,
 		connection: { frames: "flowing", bridge: "up" },
-		failures: { calls: 0 },
+		failures: NO_FAILURES,
 		lastDamageAt: null,
 		claimCheck: null,
 		mode: wasHeld ? d.s.mode : first ? "playing" : "recovering",
@@ -440,7 +442,7 @@ function onDecisionReturned(d: Draft, e: Extract<SessionEvent, { kind: "decision
 	const basis = takeReply(d, e.decision, e.path, e.proposal);
 
 	if (basis === null) return;
-	d.s = { ...d.s, failures: { calls: 0 } };
+	d.s = { ...d.s, failures: NO_FAILURES };
 	const verdict = admit(e.proposal, basis, d.s, d.at, e.decision);
 	verdict.match({
 		ok: (action) => startAction(d, action),
@@ -453,19 +455,47 @@ function onDecisionReturned(d: Draft, e: Extract<SessionEvent, { kind: "decision
 
 function onDecisionFailed(d: Draft, e: Extract<SessionEvent, { kind: "decision-failed" }>): void {
 	if (takeReply(d, e.decision, e.path, null) === null) return;
-	d.s = { ...d.s, failures: { calls: d.s.failures.calls + 1 } };
+	d.s = { ...d.s, failures: { ...d.s.failures, calls: d.s.failures.calls + 1 } };
 
 	if (e.why === "aborted" || d.s.failures.calls < FAILURES_BEFORE_REPORT) return;
+	const why = `${e.why}${e.detail === null ? "" : `: ${e.detail}`}`;
+
+	if (e.path === "instinct") {
+		instinctStalled(d, why);
+
+		return;
+	}
 
 	if (e.path === "gui") {
 		setControl(d, { owner: d.s.control.instruction !== null && isGameScreen(d.s.screen.kind) ? "movement" : "none" });
-		notify(d, true, `The GUI controller keeps failing (${e.why}${e.detail === null ? "" : `: ${e.detail}`}). It let go of the input. The screen is still ${d.s.screen.kind}; take over yourself with the press tool, or hand it back with the gui tool.\n${screenText(d)}`);
+		notify(d, true, `The GUI controller keeps failing (${why}). It let go of the input. The screen is still ${d.s.screen.kind}; take over yourself with the press tool, or hand it back with the gui tool.\n${screenText(d)}`);
 	} else {
 		revokeInput(d, "decision-failed");
-		notify(d, true, `The movement controller keeps failing (${e.why}${e.detail === null ? "" : `: ${e.detail}`}). I stopped movement and cleared your instruction. Set a new one when you want to move again.\n${screenText(d)}`);
+		notify(d, true, `The movement controller keeps failing (${why}). I stopped movement and cleared your instruction. Set a new one when you want to move again.\n${screenText(d)}`);
 	}
 
-	d.s = { ...d.s, failures: { calls: 0 } };
+	d.s = { ...d.s, failures: NO_FAILURES };
+}
+
+/**
+ * Instinct kept failing in cruise. The drive is no longer renewed, so its keys let go when the lease that is out ends; no fence moves and
+ * the instruction stands. The ended drive stays in the hold slot, so the next request and the notice say what it was. The mind is told
+ * once per streak. Instinct keeps trying under the backoff, and its next admitted answer drives again.
+ */
+function instinctStalled(d: Draft, why: string): void {
+	if (d.s.failures.reported) return;
+	d.s = { ...d.s, failures: { ...d.s.failures, reported: true } };
+	const { hold, instruction } = d.s.control;
+	const drive = isLive(hold) && hold.action.proposal.intent.kind === "drive" ? hold.action : null;
+
+	if (drive !== null) {
+		endSlot(d, "hold", { kind: "cancelled", reason: "decision-failed" });
+		d.effects.push({ kind: "stop-renewing", action: drive.id });
+	}
+
+	const driving = drive === null ? "Nothing was being driven." : `The drive (${describeIntent(drive.proposal.intent)}) is no longer renewed, so you stop within a moment.`;
+	const standing = instruction === null ? "" : ` Your instruction "${instruction.text}" still stands and instinct keeps trying; its next answer drives again. Stop or replace the instruction if you want something else.`;
+	notify(d, true, `Instinct keeps failing (${why}). ${driving}${standing}\n${screenText(d)}`);
 }
 
 function onHandBack(d: Draft, e: Extract<SessionEvent, { kind: "hand-back" }>): void {

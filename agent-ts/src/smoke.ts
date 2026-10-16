@@ -12,7 +12,7 @@ import { systemClock } from "./clock.ts";
 import { deciderModel, deciderProvider, deciderRequest } from "./policy/decider.ts";
 import { guiRequest, sonnetGui } from "./policy/gui-sonnet.ts";
 import { haikuMockModel, haikuMockProvider, haikuRequest } from "./policy/haiku-mock.ts";
-import type { ControlPacket, GuiPacket } from "./policy/policy.ts";
+import { type ControlPacket, DRIVE_CHOICES, type GuiPacket } from "./policy/policy.ts";
 import { REPO_ROOT } from "./paths.ts";
 import { RunRecorder, runDirectory } from "./recorder.ts";
 import { FrameStore } from "./frames.ts";
@@ -113,6 +113,8 @@ async function main(maxTurns: number): Promise<void> {
 		storage: new MemoryStorage(),
 		models,
 		model: { provider: CLAUDE_PROVIDER, modelId: SONNET_LOW.id },
+		actionMode: "careful",
+		instinct: new ScriptedMovement(hourMovementScript(read, DRIVE_CHOICES), { clock: systemClock }),
 		movement: new ScriptedMovement(hourMovementScript(read), { clock: systemClock }),
 		gui: new ScriptedGui(hourGuiScript, { clock: systemClock }),
 		analyzer: { features: () => ({ scene: 1, signature: 1, tracking: false }) },

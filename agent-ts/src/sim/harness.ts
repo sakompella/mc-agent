@@ -3,7 +3,8 @@ import { MemoryStorage, type Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { VirtualClock } from "../clock.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "../compaction.ts";
-import type { DecisionPath, Rejection } from "../domain.ts";
+import type { ActionMode, DecisionPath, Rejection } from "../domain.ts";
+import { DRIVE_CHOICES } from "../policy/policy.ts";
 import { FrameStore, type FrameStoreLimits } from "../frames.ts";
 import { bootId, sessionId, text } from "../ids.ts";
 import type { FrameAnalyzer } from "../observation.ts";
@@ -36,8 +37,13 @@ export type HarnessOptions = {
 	worldOptions?: WorldOptions;
 	agentLatencyMs?: (call: number) => number;
 	movementLatencyMs?: (call: number) => number;
+	instinctLatencyMs?: (call: number) => number;
 	guiLatencyMs?: (call: number) => number;
+	/** The run's starting action mode. Default: careful. */
+	actionMode?: ActionMode;
 	movementScript?: MovementScript;
+	/** Instinct's answers. Default: the hour's movement script read as drives. */
+	instinctScript?: MovementScript;
 	guiScript?: GuiScript;
 	/** The agent presses the inventory every this many finished jobs. */
 	inventoryEvery?: number;
@@ -67,6 +73,7 @@ export class Harness {
 	readonly errors: string[] = [];
 	readonly refusals: { path: DecisionPath; reason: Rejection }[] = [];
 	runtime!: AgentRuntime;
+	instinct!: ScriptedMovement;
 	movement!: ScriptedMovement;
 	gui!: ScriptedGui;
 	readonly faux: FauxProviderHandle;
@@ -104,6 +111,7 @@ export class Harness {
 		models.setProvider(this.faux.provider);
 		const readFrame = (image: Parameters<FrameStore["read"]>[0]) => this.store.read(image).unwrapOr(new Uint8Array());
 		this.movement = new ScriptedMovement(options.movementScript ?? hourMovementScript(readFrame), { clock, latencyMs: options.movementLatencyMs ?? (() => 350) });
+		this.instinct = new ScriptedMovement(options.instinctScript ?? hourMovementScript(readFrame, DRIVE_CHOICES), { clock, latencyMs: options.instinctLatencyMs ?? (() => 350) });
 		this.gui = new ScriptedGui(options.guiScript ?? hourGuiScript, { clock, latencyMs: options.guiLatencyMs ?? (() => 900) });
 		this.launches += 1;
 		this.runtime = await AgentRuntime.open({
@@ -112,6 +120,8 @@ export class Harness {
 			storage: this.storage,
 			models,
 			model: MODEL,
+			actionMode: options.actionMode ?? "careful",
+			instinct: this.instinct,
 			movement: this.movement,
 			gui: this.gui,
 			analyzer: options.analyzer ?? simAnalyzer,

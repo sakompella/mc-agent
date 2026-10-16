@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import type { Clock } from "./clock.ts";
 import { type AcceptedAction, type ActionOutcome, type ActionState, type CancelReason, type EventBody, type InputSlot, type MotorIntent, type Rejection, slotOf, type StopCondition, type VisualSignal } from "./domain.ts";
-import type { BootId, BridgeInstant, CommandId, ControlFence, ControlSessionId, Instant, ObservationId, SessionId } from "./ids.ts";
+import type { ActionId, BootId, BridgeInstant, CommandId, ControlFence, ControlSessionId, Instant, ObservationId, SessionId } from "./ids.ts";
 import { bridgeInstant, commandId as makeCommandId, elapsed, fence as controlFence, instant, plus, text } from "./ids.ts";
 import type { ErrorSink } from "./errors.ts";
 import type { HubEvent } from "./observation.ts";
@@ -399,6 +399,11 @@ export class InputController {
 		}
 
 		return null;
+	}
+
+	/** Lets a hold lapse: its lease loop stops, and its keys let go when the lease that is out ends. No release is sent and no fence moves. */
+	async stopRenewing(action: ActionId): Promise<void> {
+		if (this.slots.hold?.action.id === action) await this.endSlot("hold", { kind: "cancelled", reason: "decision-failed" });
 	}
 
 	/** Stops the lease loop without touching the bridge, as a dying process would. Only crash tests call it. */
