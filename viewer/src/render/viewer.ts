@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { unpackIndices } from "../feed/packing.ts";
 import { FeedDecoder, type FeedMessage } from "../feed/wire.ts";
-import { sectionKey } from "../world/block-world.ts";
+import { columnKey, sectionKey } from "../world/block-world.ts";
 import { EntityLayer, LamoMarker } from "./actors.ts";
 import { MeshPool, type SectionPos } from "./mesh-pool.ts";
 import type { Meshed, ToMesher } from "./mesher-protocol.ts";
@@ -54,6 +54,7 @@ export class Viewer {
 	private readonly entities = new EntityLayer();
 	private readonly lamo = new LamoMarker();
 	private readonly loaded = new Map<number, SectionPos>();
+	private readonly loadedColumns = new Set<number>();
 	private readonly meshed = new Set<number>();
 	private readonly fallbackIds = new Set<number>();
 	private readonly entityTypes = new Map<number, string>();
@@ -147,6 +148,7 @@ export class Viewer {
 				this.pool.broadcast({ kind: "section", section: { cx: m.cx, sy: m.sy, cz: m.cz, biome: m.biome, palette: Int32Array.from(m.palette), indices } });
 				this.loaded.set(sectionKey(m.cx, m.sy, m.cz), { cx: m.cx, sy: m.sy, cz: m.cz });
 				this.changed(m);
+				this.columnArrived(m.cx, m.cz);
 				break;
 			}
 
@@ -159,6 +161,7 @@ export class Viewer {
 				this.pool.broadcast(m);
 
 				for (const [key, pos] of this.loaded) if (pos.cx === m.cx && pos.cz === m.cz) this.dropSection(key);
+				this.loadedColumns.delete(columnKey(m.cx, m.cz));
 				break;
 			case "entity-types":
 				for (const t of m.types) this.entityTypes.set(t.index, t.name);
@@ -183,6 +186,15 @@ export class Viewer {
 
 			if (this.loaded.has(key)) this.pool.markDirty(key, at);
 		}
+	}
+
+	/** The mesher culls faces against a column that is not loaded, so when one loads, every section beside it is meshed again, whatever its y. */
+	private columnArrived(cx: number, cz: number): void {
+		if (this.loadedColumns.has(columnKey(cx, cz))) return;
+
+		this.loadedColumns.add(columnKey(cx, cz));
+
+		for (const [key, pos] of this.loaded) if (Math.abs(pos.cx - cx) + Math.abs(pos.cz - cz) === 1) this.pool.markDirty(key, pos);
 	}
 
 	private dropSection(key: number): void {
@@ -218,6 +230,7 @@ export class Viewer {
 
 	private reset(): void {
 		for (const key of this.loaded.keys()) this.dropSection(key);
+		this.loadedColumns.clear();
 		this.pool.forgetAll();
 		this.world.clear();
 		this.entities.clear();

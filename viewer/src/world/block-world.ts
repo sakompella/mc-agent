@@ -6,7 +6,7 @@ import { parseBlockState } from "./block-state.ts";
 /** A section key as one number: chunk x and z (each within ±2^21) and section y (within ±256). */
 export const sectionKey = (cx: number, sy: number, cz: number): number => ((cx + 2 ** 21) * 2 ** 22 + (cz + 2 ** 21)) * 512 + (sy + 256);
 
-const columnKey = (cx: number, cz: number): number => (cx + 2 ** 21) * 2 ** 22 + (cz + 2 ** 21);
+export const columnKey = (cx: number, cz: number): number => (cx + 2 ** 21) * 2 ** 22 + (cz + 2 ** 21);
 
 /** A section's blocks: indices into its local palette of global ids, in index order `(y * 16 + z) * 16 + x`. */
 export interface SectionBlocks {
