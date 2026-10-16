@@ -6,8 +6,8 @@ import { REPO_ROOT } from "./paths.ts";
 import { ACTION_MODES, INSTINCT_BACKENDS, MOVEMENT_BACKENDS, objectiveOpening, runEpisode } from "./live/episode.ts";
 import { Harness } from "./sim/harness.ts";
 
-const USAGE = `usage: bun run start "<objective>" [--seconds N] [--log FILE] [--mode cruise|careful] [--instinct decider|haiku] [--movement haiku] [--height-grid] [--crosshair] [--entities] [--bridge-url URL] [--bridge-token-file FILE]
-       bun run start --session [--init FILE] [--seconds N] [--mode cruise|careful] [--instinct decider|haiku] [--movement haiku] [--height-grid] [--crosshair] [--entities]
+const USAGE = `usage: bun run start "<objective>" [--seconds N] [--log FILE] [--mode cruise|careful] [--instinct decider|haiku] [--movement sonnet|haiku] [--height-grid] [--crosshair] [--entities] [--bridge-url URL] [--bridge-token-file FILE]
+       bun run start --session [--init FILE] [--seconds N] [--mode cruise|careful] [--instinct decider|haiku] [--movement sonnet|haiku] [--height-grid] [--crosshair] [--entities]
        bun run start --sim [--minutes N] [--store FILE]
 Live: the agent plays the real game through the lamo bridge. The objective, with a request to say when it is done, is the opening message. The episode ends after
 --seconds (default 60), when the agent claims it is done, or on SIGINT or SIGTERM. The last stdout line is "outcome: reached|time|stopped".
@@ -17,7 +17,7 @@ Chat: every chat message the game client receives reaches the agent once as a ch
 The run directory is $LAMO_RUN_DIR, else logs/runs/<time>-<label>; $LAMO_RUN_CONTEXT (a JSON object) goes into its manifest.
 --mode picks the action mode the run starts in: careful (default), where movement chooses each bounded action, or cruise, where the drive keeps going and instinct updates it.
 --instinct picks instinct, used in cruise: the Perplexity Decider (default) or Claude Haiku 5.5 with structured outputs as its stand-in.
---movement picks movement, used in careful: Claude Haiku 5.5 with structured outputs (default).
+--movement picks movement, used in careful: Claude Sonnet 5.5 (default) or Claude Haiku 5.5, each with adaptive thinking and medium effort. Both go through the Claude endpoint.
 --height-grid: give the main model and the movement controller the mod's height grid of the ground ahead with each picture. Off by default.
 --crosshair: the same for the crosshair target: the name of the block, fluid or entity under the crosshair, and its distance up to 12 blocks. Off by default.
 --entities: the same for the entities in view: their kinds, where they sit on the screen and their distance up to 12 blocks. Off by default.
@@ -35,7 +35,7 @@ const { values, positionals } = parseArgs({
 		log: { type: "string" },
 		mode: { type: "string", default: "careful" },
 		instinct: { type: "string", default: "decider" },
-		movement: { type: "string", default: "haiku" },
+		movement: { type: "string", default: "sonnet" },
 		"height-grid": { type: "boolean", default: false },
 		crosshair: { type: "boolean", default: false },
 		entities: { type: "boolean", default: false },
@@ -83,7 +83,7 @@ async function live(): Promise<void> {
 
 	if (!Number.isFinite(seconds) || seconds <= 0) fail("--seconds must be a positive number");
 
-	if (values.movement === "decider") fail("--movement decider is gone: the Decider is instinct now. Use --mode cruise --instinct decider, or --mode careful --movement haiku");
+	if (values.movement === "decider") fail("--movement decider is gone: the Decider is instinct now. Use --mode cruise --instinct decider, or --mode careful --movement sonnet|haiku");
 
 	if (actionMode === undefined) return fail(`--mode must be one of ${ACTION_MODES.join(", ")}`);
 

@@ -6,10 +6,11 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { Value } from "typebox/value";
 import { systemClock } from "../clock.ts";
 import { context as background } from "../controller.ts";
-import { CLAUDE_PROVIDER, type ClaudeEndpoint, claudeProvider, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../claude.ts";
+import { CLAUDE_PROVIDER, type ClaudeEndpoint, claudeProvider, HAIKU_MEDIUM, type ModelSpec, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../claude.ts";
 import { FrameStore } from "../frames.ts";
 import { bootId, type Instant, sessionId, text } from "../ids.ts";
 import { REPO_ROOT } from "../paths.ts";
+import { carefulMovement } from "../policy/careful.ts";
 import { classifierPolicy } from "../policy/classifier.ts";
 import { deciderModel, deciderProvider } from "../policy/decider.ts";
 import { sonnetGui } from "../policy/gui-sonnet.ts";
@@ -30,8 +31,8 @@ export const INSTINCT_BACKENDS = ["decider", "haiku"] as const;
 
 export type InstinctBackend = (typeof INSTINCT_BACKENDS)[number];
 
-/** Movement, in careful. */
-export const MOVEMENT_BACKENDS = ["haiku"] as const;
+/** Movement, in careful: Sonnet 5.5 or Haiku 5.5, each with adaptive thinking at medium effort. */
+export const MOVEMENT_BACKENDS = ["sonnet", "haiku"] as const;
 
 export type MovementBackend = (typeof MOVEMENT_BACKENDS)[number];
 
@@ -67,6 +68,8 @@ export type EpisodeOptions = {
 	tokenFile: string;
 	argv: readonly string[];
 };
+
+const effortOf = (spec: ModelSpec): string => (spec.thinking.kind === "adaptive" ? spec.thinking.effort : "off");
 
 const PROFILE = { name: text("lamo", 60), about: text("A curious character who likes exploring and building.", 120) };
 
@@ -116,7 +119,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	const dir = runDirectory(REPO_ROOT, label);
 	const stepsFile = options.log ?? join(dir, "steps.jsonl");
 	const instinctName = options.instinct === "decider" ? "decider" : "haiku-mock";
-	const movementName = "haiku-mock";
+	const movementSpec = options.movement === "sonnet" ? SONNET_MEDIUM : HAIKU_MEDIUM;
 
 	const recorder = new RunRecorder(dir, label, {
 		schema: 1,
@@ -133,7 +136,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		action_mode: options.actionMode,
 		instinct: options.instinct,
 		movement: options.movement,
-		controllers: { instinct: instinctName, movement: movementName, gui: `${SONNET_LOW.id} ${SONNET_LOW.thinking.kind === "adaptive" ? SONNET_LOW.thinking.effort : "off"}` },
+		controllers: { instinct: instinctName, movement: `${movementSpec.id} ${effortOf(movementSpec)}`, gui: `${SONNET_LOW.id} ${effortOf(SONNET_LOW)}` },
 		height_grid: options.heightGrid,
 		crosshair: options.crosshair,
 		entities: options.entities,
@@ -142,9 +145,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 
 	const models = createModels();
 	models.setProvider(claudeProvider(endpoint));
-	models.setProvider(haikuMockProvider({ endpoint }));
-
-	if (options.instinct === "decider") models.setProvider(deciderProvider());
+	models.setProvider(options.instinct === "decider" ? deciderProvider() : haikuMockProvider({ endpoint }));
 	const store = new FrameStore();
 	const readFrame = (image: Parameters<FrameStore["read"]>[0]) => store.read(image).unwrapOr(new Uint8Array());
 	const costs = new CallCosts();
@@ -159,7 +160,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		recorder.saveFrame(bytes.value);
 	};
 
-	const inner = classifierPolicy({ models, model: haikuMockModel(endpoint.baseUrl), readFrame, timeoutMs: 5000 });
+	const inner = carefulMovement({ readFrame, endpoint, spec: movementSpec });
 	const innerInstinct = classifierPolicy({ models, model: options.instinct === "decider" ? deciderModel() : haikuMockModel(endpoint.baseUrl), readFrame, timeoutMs: 5000, choices: DRIVE_CHOICES });
 
 	/** A world path's policy, with every call recorded with its latency, its usage and cost when the service reported them, even for a failed call. */
@@ -177,7 +178,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		},
 	});
 
-	const movement = recorded("movement", `movement-${movementName}`, inner);
+	const movement = recorded("movement", `movement-careful-${options.movement}`, inner);
 	const instinct = recorded("instinct", `instinct-${instinctName}`, innerInstinct);
 
 	const innerGui = sonnetGui({ readFrame, endpoint });
