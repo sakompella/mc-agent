@@ -173,6 +173,17 @@ describe("rule 3: one admission rule for every reply", () => {
 	});
 });
 
+describe("a journal from before replies named their path", () => {
+	test("a reply without a path is refused, not a crash", () => {
+		const rig = new Rig().boot().instruct();
+		const started = rig.start("movement");
+		const old = { kind: "decision-returned", decision: started.decision, proposal: move() } as unknown as EventBody;
+		rig.effects.length = 0;
+		rig.send(old);
+		expect(rig.effects.filter((e) => e.kind === "refused")).toHaveLength(1);
+	});
+});
+
 const open: Harness[] = [];
 
 afterEach(async () => {
