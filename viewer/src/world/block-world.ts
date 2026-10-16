@@ -40,13 +40,13 @@ const variantsOf = (definition: BlockStateDefinition): Variant[] => [
 /**
  * The world as prismarine-viewer's mesher reads it: sections by key, the feed's global palette and a biome per section.
  * As in upstream's world.js, `getBlock` returns one shared object per block state with its `position` and `biome` set for the call.
- * A position in a loaded column but in a section never sent is air; one in a column with no sections is not loaded (null).
+ * A position in a loaded column but in a section never sent or since cleared is air; a column is loaded from its first section until it unloads, and a position in any other column is null.
  */
 export class BlockWorld implements MesherWorld {
 	minY = 0;
 	height = 0;
 	private readonly sections = new Map<number, SectionBlocks & { biomeName: { name: string } }>();
-	private readonly columns = new Map<number, number>();
+	private readonly columns = new Set<number>();
 	private readonly palette = new Map<number, PaletteEntry>();
 	private readonly blocks = new Map<number, WorldBlock>();
 	private readonly types = new Map<string, number>();
@@ -75,18 +75,12 @@ export class BlockWorld implements MesherWorld {
 	setSection(section: SectionBlocks): void {
 		const key = sectionKey(section.cx, section.sy, section.cz);
 
-		if (!this.sections.has(key)) this.columns.set(columnKey(section.cx, section.cz), (this.columns.get(columnKey(section.cx, section.cz)) ?? 0) + 1);
+		this.columns.add(columnKey(section.cx, section.cz));
 		this.sections.set(key, { ...section, biomeName: { name: section.biome.replace(/^minecraft:/, "") } });
 	}
 
 	clearSection(cx: number, sy: number, cz: number): void {
-		if (!this.sections.delete(sectionKey(cx, sy, cz))) return;
-
-		const column = columnKey(cx, cz);
-		const left = (this.columns.get(column) ?? 1) - 1;
-
-		if (left === 0) this.columns.delete(column);
-		else this.columns.set(column, left);
+		this.sections.delete(sectionKey(cx, sy, cz));
 	}
 
 	unloadColumn(cx: number, cz: number): void {
