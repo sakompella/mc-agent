@@ -214,7 +214,8 @@ export type EventBody =
 	| { kind: "chat-delivered"; boot: BootId; seq: number }
 	/** The mod took the message the outbox held under this id. */
 	| { kind: "said"; send: ChatSendId }
-	| { kind: "say-failed"; send: ChatSendId; why: BoundedText }
+	/** The mod did not confirm the message. `notify` is false when a waiting `say` call reports the failure itself. */
+	| { kind: "say-failed"; send: ChatSendId; why: BoundedText; notify: boolean }
 	| { kind: "operator"; command: OperatorCommand }
 	| { kind: "notes"; text: BoundedText }
 	| { kind: "say"; text: BoundedText; claim: boolean }

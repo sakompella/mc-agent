@@ -224,7 +224,7 @@ export class AgentRuntime implements ToolHost {
 					if (options.quiet !== true) await this.notify(effect.notice, `n${cursor}-${index++}`);
 					break;
 				case "say":
-					await this.postSay(effect);
+					await this.postSay(effect, true);
 					break;
 				case "deliver-chat":
 					await this.deliverChat(effect.arrival);
@@ -248,18 +248,29 @@ export class AgentRuntime implements ToolHost {
 		await this.dispatch({ kind: "chat-delivered", boot: arrival.boot, seq: arrival.seq });
 	}
 
-	/** Sends one said message to the game under its stable id. The mod sends an id once per boot, so a repeat after a crash says nothing twice. */
-	private async postSay(message: OutgoingChat): Promise<void> {
+	/**
+	 * Sends one said message to the game under its stable id. The mod sends an id once per boot, so a repeat after a crash says nothing twice.
+	 * The model is told of a failure unless a `say` call is waiting for the answer and reports it itself.
+	 */
+	private async postSay(message: OutgoingChat, notify: boolean): Promise<Result<void, string>> {
 		const sent = await this.deps.port.sendChat(message.id, message.text);
 
 		if (sent.isErr()) {
-			await this.dispatch({ kind: "say-failed", send: message.id, why: text(sent.error.message, TEXT.note) });
+			const why = text(sent.error.message, TEXT.note);
+			await this.dispatch({ kind: "say-failed", send: message.id, why, notify });
 
-			return;
+			return Result.err(why);
 		}
 
 		this.deps.onSay?.(message.text);
 		await this.dispatch({ kind: "said", send: message.id });
+
+		return Result.ok(undefined);
+	}
+
+	/** Sends the messages the last process left unsent, one at a time and in order. */
+	private async resendOutbox(): Promise<void> {
+		for (const message of this.state.chat.outbox) await this.postSay(message, true);
 	}
 
 	/**
@@ -369,7 +380,7 @@ export class AgentRuntime implements ToolHost {
 		this.running = true;
 		this.loops = [this.hub.start(), this.tickLoop(), this.chatLoop()];
 
-		for (const message of this.state.chat.outbox) this.track(this.postSay(message));
+		this.track(this.resendOutbox());
 
 		return Result.ok(undefined);
 	}
@@ -532,11 +543,15 @@ export class AgentRuntime implements ToolHost {
 		const parsed = parseText("text", textValue, TEXT.chat);
 
 		if (parsed.isErr()) return Result.err(new ToolRefusal({ message: `The text ${parsed.error.message}.` }));
-		const transition = await this.dispatch({ kind: "say", text: parsed.value, claim });
+		const transition = await this.controller.dispatch({ kind: "say", text: parsed.value, claim });
+		const outgoing = transition.effects.find((e) => e.kind === "say");
+		await this.apply({ ...transition, effects: transition.effects.filter((e) => e.kind !== "say") });
 
-		if (!transition.effects.some((e) => e.kind === "say")) return Result.ok("Not sent yet: a claim counts only after a second look. A new picture follows as an event; check it, then call say with claim again if it shows the job done.");
+		if (outgoing === undefined) return Result.ok("Not sent yet: a claim counts only after a second look. A new picture follows as an event; check it, then call say with claim again if it shows the job done.");
+		const sent = await this.postSay(outgoing, false);
+		const recorded = claim ? " Your claim was recorded." : "";
 
-		return Result.ok(`Sending to game chat${claim ? ". Your claim was recorded" : ""}. You will get an event only if it cannot be sent.`);
+		return Result.ok(sent.isOk() ? `Said in game chat.${recorded}` : `Not confirmed sent to game chat: ${sent.error}. It may or may not have appeared.${recorded}`);
 	}
 
 	/** An operator command. Pause and stop reach the bridge before any model is asked. */

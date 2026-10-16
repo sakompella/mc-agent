@@ -305,12 +305,16 @@ function onChatJump(d: Draft, boot: BootId, after: number): void {
 
 const sameArrival = (a: Pick<ChatArrival, "boot" | "seq">, b: Pick<ChatArrival, "boot" | "seq">): boolean => a.boot === b.boot && a.seq === b.seq;
 
+/** Said to the model when a send is not confirmed. */
+const unsentNotice = (said: string, why: string): string => `Your message "${said}" was not confirmed sent to game chat: ${why}. It may or may not have appeared.`;
+
 function onSayFailed(d: Draft, e: Extract<SessionEvent, { kind: "say-failed" }>): void {
 	const unsent = d.s.chat.outbox.find((m) => m.id === e.send);
 
 	if (unsent === undefined) return;
 	setChat(d, { outbox: d.s.chat.outbox.filter((m) => m.id !== e.send) });
-	notify(d, false, `Your message "${unsent.text}" was not confirmed sent to game chat: ${e.why}. It may or may not have appeared.`, false);
+
+	if (e.notify) notify(d, false, unsentNotice(unsent.text, e.why), false);
 }
 
 function onOperator(d: Draft, command: OperatorCommand): void {

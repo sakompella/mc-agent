@@ -91,17 +91,19 @@ describe("chat reaches the main model", () => {
 		expect(h.said).toEqual(["hello everyone"]);
 	});
 
-	test("a message that could not be confirmed sent is reported to the model, once, and not sent again", async () => {
+	test("the say call returns what happened: said, or not confirmed, and a failure it reports is not also a notice; the message is not sent again", async () => {
 		const h = await make();
 		await h.run(3000);
+		const said = await h.drive(h.runtime.say("over there", false));
+		expect(said.unwrap()).toStartWith("Said in game chat.");
 		h.sim.chatFaults.loseSendResponses = 1;
-		await h.drive(h.runtime.say("over here", false));
+		const failed = await h.drive(h.runtime.say("over here", false));
+		expect(failed.unwrap()).toStartWith("Not confirmed sent to game chat:");
 		await h.run(3000);
 		expect(h.runtime.state.chat.outbox).toEqual([]);
-		expect(h.sim.chat.sent).toHaveLength(1);
-		const told = userTexts(h.agent.requests.at(-1) ?? []).filter((t) => t.includes("over here"));
-		expect(told).toHaveLength(1);
-		expect(h.said).toEqual([]);
+		expect(h.sim.chat.sent).toHaveLength(2);
+		expect(userTexts(h.agent.requests.at(-1) ?? []).filter((t) => t.includes("over here"))).toEqual([]);
+		expect(h.said).toEqual(["over there"]);
 	});
 });
 
@@ -160,18 +162,22 @@ describe("chat across an agent restart", () => {
 		expect(h.runtime.state.chat.undelivered).toEqual([]);
 	});
 
-	test("a message said but not yet sent when the agent died is sent after the restart under the same id", async () => {
+	test("messages said but not yet sent when the agent died are sent after the restart, in order, under the same ids", async () => {
 		const h = await make();
 		await h.run(3000);
-		const said = await h.drive(h.runtime.controller.dispatch({ kind: "say", text: text("saved for later", 500), claim: false }));
-		const [pending] = said.state.chat.outbox;
+		await h.drive(h.runtime.controller.dispatch({ kind: "say", text: text("saved for later", 500), claim: false }));
+		const said = await h.drive(h.runtime.controller.dispatch({ kind: "say", text: text("and for after", 500), claim: false }));
+		const [pending, second] = said.state.chat.outbox;
 		expect(String(pending?.text)).toBe("saved for later");
 		await h.crash();
 		expect(h.sim.chat.sent).toEqual([]);
 		await h.restart();
 		h.agent.passive = true;
 		await h.run(3000);
-		expect(h.sim.chat.sent.map((m): unknown[] => [m.id, m.text])).toEqual([[pending?.id, "saved for later"]]);
+		expect(h.sim.chat.sent.map((m): unknown[] => [m.id, m.text])).toEqual([
+			[pending?.id, "saved for later"],
+			[second?.id, "and for after"],
+		]);
 		expect(h.runtime.state.chat.outbox).toEqual([]);
 	});
 
@@ -209,14 +215,14 @@ describe("chat the agent cannot have", () => {
 			[false, true],
 		]);
 		expect(h.runtime.notices.some((n) => /lost|gap|missed/i.test(n.notice.text))).toBe(false);
+		const recallable = new Set(journalLines(journal).map((line) => line.text));
+		expect([...recallable].filter((line) => !line.includes("wrote in chat") && /chat/i.test(line))).toEqual([]);
 	});
 
 	test("messages the game dropped before the agent read them are a gap that counts them, and the rest are delivered", async () => {
 		const h = await make({ sim: { chatCapacity: 3 } });
 		await h.run(3000);
 		await h.player("keep zero", "alex");
-		const recallable = new Set(journalLines(journal).map((line) => line.text));
-		expect([...recallable].filter((line) => !line.includes("wrote in chat") && /chat/i.test(line))).toEqual([]);
 		await h.crash();
 
 		for (let i = 1; i <= 7; i++) h.sim.chat.arrive("alex", `keep ${i}`);
@@ -229,12 +235,6 @@ describe("chat the agent cannot have", () => {
 		expect(chatInConversation(h).map((t) => wanted.find((w) => t.includes(`"${w}"`)))).toEqual(wanted);
 	});
 
-	test("messages that were in the game before the run started are not the run's", async () => {
-		const h = await Harness.create({ ignoreMessagesWith: "keep" });
-		open.push(h);
-		h.sim.chat.arrive("alex", "keep from long ago");
-		await h.start();
-		await h.run(3000);
 	test("a message that arrives while the run is starting, after the chat was first read and before the loop reads it again, is delivered once", async () => {
 		const h = await Harness.create({ ignoreMessagesWith: "keep" });
 		open.push(h);
@@ -251,6 +251,12 @@ describe("chat the agent cannot have", () => {
 		expect(h.runtime.state.chat.undelivered).toEqual([]);
 	});
 
+	test("messages that were in the game before the run started are not the run's", async () => {
+		const h = await Harness.create({ ignoreMessagesWith: "keep" });
+		open.push(h);
+		h.sim.chat.arrive("alex", "keep from long ago");
+		await h.start();
+		await h.run(3000);
 		expect(chatInConversation(h)).toEqual([]);
 		await h.player("keep now", "alex");
 		await h.run(15_000);
