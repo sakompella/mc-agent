@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import type { Clock } from "./clock.ts";
 import { pictureShowsInputs } from "./admit.ts";
 import type { SessionController } from "./controller.ts";
-import { type AgentSession, type DecisionBasis, type DecisionFailure, type DecisionPath, liveActions } from "./domain.ts";
+import { type AgentSession, type DecisionBasis, type DecisionFailure, type DecisionPath, liveActions, type MotorIntent } from "./domain.ts";
 import type { DecisionId, Instant, ObservationId } from "./ids.ts";
 import { decisionId, instant, text } from "./ids.ts";
 import type { ErrorSink } from "./errors.ts";
@@ -47,6 +47,9 @@ export type ControllersDeps = {
 };
 
 type Call = { decision: DecisionId; abort: AbortController };
+
+/** What the packet says is held: the input's kind, and a drive's direction too, since a drive holds until it is replaced. */
+const heldName = (intent: MotorIntent): string => (intent.kind === "drive" ? `drive ${intent.direction}` : intent.kind);
 
 /**
  * Runs the two controllers under the main model, and the timers that end an instruction. The movement controller works while the main
@@ -173,7 +176,7 @@ export class Controllers {
 			image: observation.image,
 			ageMs: Math.max(0, Math.round(at - observation.receivedAt + observation.captureAgeUpperMs)),
 			instruction: state.control.instruction?.text ?? "",
-			input: { running: running === null ? null : running.proposal.intent.kind, remainingMs: running === null ? null : Math.max(0, Math.round(running.validUntil - at)) },
+			input: { running: running === null ? null : heldName(running.proposal.intent), remainingMs: running === null ? null : Math.max(0, Math.round(running.validUntil - at)) },
 			outcomes: state.recent.slice(-2),
 			screen: state.screen.kind,
 			damage: state.control.instruction?.pendingDamage ?? null,

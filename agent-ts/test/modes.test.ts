@@ -110,3 +110,70 @@ describe("hold and pulse", () => {
 		expect(rig.state.control.hold?.kind).toBe("running");
 	});
 });
+
+const driveForward: ActionProposal = { intent: { kind: "drive", direction: "forward", gait: "walk", jump: false }, stopWhen: [], reason: t("forward-medium") };
+
+/** Applies the newest proposed action of a slot, as the bridge would report it. */
+const apply = (rig: Rig, slot: "hold" | "pulse"): void => {
+	const held = rig.state.control[slot];
+
+	if (held?.kind !== "proposed") throw new Error(`the ${slot} should be proposed`);
+	rig.send({ kind: "action", action: held.action.id, state: { kind: "running", action: held.action, command: commandId(`c-${held.action.id}`), appliedAt: bridgeInstant(1), appliedLocal: instant(rig.t) } });
+};
+
+describe("the drive", () => {
+	test("a drive from instinct holds until the instruction ends, with the stops of every hold; no other path may propose one", () => {
+		const rig = new Rig().boot(undefined, "", "cruise").instruct("walk to the tree", 20_000);
+		rig.returned(rig.start("instinct"), driveForward);
+		const started = rig.effects.find((e) => e.kind === "start-action");
+
+		if (started?.kind !== "start-action") throw new Error("the drive should start");
+		expect(started.action.validUntil).toBe(rig.state.control.instruction!.validUntil);
+		expect(started.action.proposal.stopWhen.map((s) => s.kind)).toEqual(["screen-changed", "death"]);
+
+		const careful = new Rig().boot().instruct();
+		careful.returned(careful.start("movement"), driveForward);
+		const direct = new Rig().boot();
+		direct.send({ kind: "direct", observation: direct.observation(), proposal: driveForward });
+
+		for (const r of [careful, direct]) expect(r.effects.filter((e) => e.kind === "refused").map((e) => e.kind === "refused" && e.reason)).toEqual(["capability"]);
+	});
+});
+
+describe("own continuing input is not intervening input (rule 3)", () => {
+	test("in careful, a look chosen while movement's own move runs is admitted and the move keeps running", () => {
+		const rig = new Rig().boot().instruct();
+		rig.returned(rig.start("movement"), move("forward", 1000));
+		apply(rig, "hold");
+		rig.advance(200);
+		rig.effects.length = 0;
+		rig.returned(rig.start("movement"), look);
+		expect(rig.effects.filter((e) => e.kind === "refused")).toEqual([]);
+		expect([rig.state.control.hold?.kind, rig.state.control.pulse?.kind]).toEqual(["running", "proposed"]);
+	});
+
+	test("in cruise, a look beside the drive is admitted and applied once, the drive keeps its keys, and stop ends both", () => {
+		const rig = new Rig().boot(undefined, "", "cruise").instruct();
+		rig.returned(rig.start("instinct"), driveForward);
+		apply(rig, "hold");
+		rig.advance(200);
+		rig.returned(rig.start("instinct"), look);
+		apply(rig, "pulse");
+		expect(rig.state.control.hold?.kind).toBe("running");
+		expect(rig.state.control.applied.map((a) => a.kind)).toEqual(["drive", "look"]);
+		rig.advance(200);
+		rig.returned(rig.start("instinct"), { intent: { kind: "stop" }, stopWhen: [], reason: t("stop") });
+		expect(rig.state.control.hold?.kind === "proposed" && rig.state.control.hold.action.proposal.intent.kind).toBe("stop");
+	});
+
+	test("input of another path applied since the picture still refuses the reply", () => {
+		const rig = new Rig().boot().instruct();
+		const started = rig.start("movement");
+		rig.advance(100);
+		rig.send({ kind: "direct", observation: rig.observation(), proposal: look });
+		apply(rig, "pulse");
+		rig.effects.length = 0;
+		rig.returned(started, look);
+		expect(rig.effects.filter((e) => e.kind === "refused").map((e) => e.kind === "refused" && e.reason)).toEqual(["intervening-input"]);
+	});
+});

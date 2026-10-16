@@ -43,7 +43,8 @@ export type StepControl = { control: string; amount: number | null };
 export function controlOf(intent: MotorIntent): StepControl {
 	switch (intent.kind) {
 		case "move":
-			return { control: { forward: "forward", back: "back_off", left: "strafe_left", right: "strafe_right" }[intent.direction] + (intent.jump ? "+jump" : ""), amount: intent.duration };
+		case "drive":
+			return { control: { forward: "forward", back: "back_off", left: "strafe_left", right: "strafe_right" }[intent.direction] + (intent.jump ? "+jump" : ""), amount: intent.kind === "move" ? intent.duration : null };
 		case "look":
 			return { control: intent.yaw < 0 ? "turn_left" : intent.yaw > 0 ? "turn_right" : "look", amount: intent.yaw === 0 ? intent.pitch : intent.yaw };
 		case "tap":

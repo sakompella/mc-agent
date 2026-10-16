@@ -1,5 +1,5 @@
 import { type Result, TaggedError } from "better-result";
-import { type ActionProposal, type DecisionFailure, degrees, type ImageRef, type MotorIntent } from "../domain.ts";
+import { type ActionProposal, type DecisionFailure, degrees, type Direction, type ImageRef, type MotorIntent } from "../domain.ts";
 import type { BoundedText, ObservationId } from "../ids.ts";
 import { text } from "../ids.ts";
 
@@ -100,5 +100,24 @@ export const MOVEMENT_CHOICE_CRITERIA: Record<MovementChoice, string> = {
 	"ask-main": "The picture is unclear, or the instruction no longer fits it, for example the thing it names is not in the picture any more. Ask the main model",
 };
 
+export type ChoiceIntents = Readonly<Record<keyof typeof MOVEMENT_CHOICES, MotorIntent>>;
+
+const drive = (direction: Direction): MotorIntent => ({ kind: "drive", direction, gait: "walk", jump: false });
+
+/**
+ * The same choices as instinct reads them in cruise: a step becomes a drive in its direction that holds until the next answer, a look is a
+ * pulse beside the drive, and stop lets go. The questions and their wording are the movement controller's, unchanged.
+ */
+export const DRIVE_CHOICES: ChoiceIntents = {
+	"forward-short": drive("forward"),
+	"forward-medium": drive("forward"),
+	"back-short": drive("back"),
+	"strafe-left-short": drive("left"),
+	"strafe-right-short": drive("right"),
+	"look-left-small": MOVEMENT_CHOICES["look-left-small"],
+	"look-right-small": MOVEMENT_CHOICES["look-right-small"],
+	stop: MOVEMENT_CHOICES.stop,
+};
+
 /** A choice turned into a proposal. The reason is the choice itself. */
-export const proposalOf = (choice: keyof typeof MOVEMENT_CHOICES): ActionProposal => ({ intent: MOVEMENT_CHOICES[choice], stopWhen: [], reason: text(choice, 60) });
+export const proposalOf = (choice: keyof typeof MOVEMENT_CHOICES, choices: ChoiceIntents = MOVEMENT_CHOICES): ActionProposal => ({ intent: choices[choice], stopWhen: [], reason: text(choice, 60) });

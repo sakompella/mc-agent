@@ -18,6 +18,7 @@ const ACTING: readonly AgentSession["mode"][] = ["starting", "playing", "recover
 export const capabilityOf = (intent: MotorIntent): MotorCapability | null => {
 	switch (intent.kind) {
 		case "move":
+		case "drive":
 			return "move";
 		case "look":
 			return "look";
@@ -53,6 +54,7 @@ const screenAllows = (intent: MotorIntent, screen: ScreenKind): boolean => {
 		case "stop":
 			return true;
 		case "move":
+		case "drive":
 		case "look":
 		case "hold-interaction":
 			return isGameScreen(screen);
@@ -66,6 +68,8 @@ const screenAllows = (intent: MotorIntent, screen: ScreenKind): boolean => {
 			return isGameScreen(screen);
 	}
 };
+
+const movesThePlayer = (intent: MotorIntent): boolean => intent.kind === "move" || intent.kind === "drive";
 
 const heldDuration = (intent: MotorIntent): number | null => (intent.kind === "move" || intent.kind === "hold-interaction" ? intent.duration : null);
 
@@ -116,6 +120,8 @@ export function admit(proposal: ActionProposal, basis: DecisionBasis, session: A
 
 	if (isWorldPath(basis.path) && group !== null && group !== "move" && group !== "look") return refuse("capability");
 
+	if (intent.kind === "drive" && basis.path !== "instinct") return refuse("capability");
+
 	if (basis.path === "gui" && group !== null && group !== "ui") return refuse("capability");
 
 	const issued = (validUntil: Instant, stops: readonly StopCondition[]): Result<AcceptedAction, Refusal> => {
@@ -129,13 +135,15 @@ export function admit(proposal: ActionProposal, basis: DecisionBasis, session: A
 	if (basis.path !== "direct") {
 		const since = appliedSince(session, observation);
 		const running = control.hold;
-		const moving = running !== null && (running.kind === "admitted" || running.kind === "running") && running.action.proposal.intent.kind === "move";
+		// The path's own running hold is its continuing input, not input that intervened (design.md, "Admission without age rules" 3).
+		const anotherMoving = running !== null && (running.kind === "admitted" || running.kind === "running") && running.action.path !== basis.path && movesThePlayer(running.action.proposal.intent);
 		const continuation = intent.kind === "move" && since.every((i) => i.kind === "move" && i.direction === intent.direction);
 		const recoveryTap = intent.kind === "tap" && (intent.key === "respawn" || intent.key === "close_screen");
 
-		if (!recoveryTap && !continuation && (since.length > 0 || (moving && intent.kind !== "move"))) return refuse("intervening-input");
+		if (!recoveryTap && !continuation && (since.length > 0 || (anotherMoving && intent.kind !== "move"))) return refuse("intervening-input");
 	}
 
+	if (intent.kind === "drive") return control.instruction === null ? refuse("wrong-owner") : issued(control.instruction.validUntil, withMandatory(proposal.stopWhen));
 	const duration = heldDuration(intent);
 
 	return issued(plus(now, duration ?? ONE_SHOT_MS), duration === null ? proposal.stopWhen : withMandatory(proposal.stopWhen));

@@ -4,6 +4,8 @@ export const describeIntent = (intent: MotorIntent): string => {
 	switch (intent.kind) {
 		case "move":
 			return `walk ${intent.direction} for ${intent.duration} ms`;
+		case "drive":
+			return `keep walking ${intent.direction}${intent.jump ? " and jumping" : ""}${intent.gait === "sneak" ? ", sneaking" : ""}`;
 		case "look":
 			return `turn the camera ${intent.yaw} degrees`;
 		case "tap":

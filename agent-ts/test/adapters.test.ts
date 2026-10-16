@@ -13,7 +13,7 @@ import type { GuiPacket } from "../src/policy/policy.ts";
 import { classifierPolicy, controlContext, failureOf, MOVEMENT_QUESTIONS } from "../src/policy/classifier.ts";
 import { deciderApiKey, deciderModel, deciderProvider, deciderRequest, envFileValue, normalizeAnswer, stateText } from "../src/policy/decider.ts";
 import { haikuMockModel, haikuMockProvider, haikuRequest } from "../src/policy/haiku-mock.ts";
-import { type ControlPacket, MOVEMENT_CHOICE_IDS, MOVEMENT_CHOICES } from "../src/policy/policy.ts";
+import { type ChoiceIntents, type ControlPacket, DRIVE_CHOICES, MOVEMENT_CHOICE_IDS, MOVEMENT_CHOICES } from "../src/policy/policy.ts";
 import { HttpError, scrub } from "../src/policy/wire.ts";
 
 const SCREENS = ["game", "inventory"] as const;
@@ -383,7 +383,7 @@ const answers = (action: string, extra: Partial<ClassifierResult> = {}): Classif
 	...extra,
 });
 
-const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => ClassifierResult)) => {
+const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => ClassifierResult), choices?: ChoiceIntents) => {
 	const seen: ClassifierContext[] = [];
 
 	const models = {
@@ -394,7 +394,7 @@ const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => 
 		},
 	};
 
-	return { policy: classifierPolicy({ models, model: haikuMockModel(ENDPOINT.baseUrl), readFrame }), seen };
+	return { policy: classifierPolicy({ models, model: haikuMockModel(ENDPOINT.baseUrl), readFrame, choices }), seen };
 };
 
 describe("the movement controller on a classifier", () => {
@@ -470,6 +470,30 @@ describe("the movement controller on a classifier", () => {
 				return !handedBack && JSON.stringify(result.proposal.intent) === JSON.stringify(chosen);
 			}),
 		);
+	});
+
+	test("instinct asks the same question and reads a step as a drive in its direction, a look as a look, stop as stop, and the hand-backs as hand-backs", async () => {
+		const expected = {
+			"forward-short": "drive forward",
+			"forward-medium": "drive forward",
+			"back-short": "drive back",
+			"strafe-left-short": "drive left",
+			"strafe-right-short": "drive right",
+			"look-left-small": "look -15",
+			"look-right-small": "look 15",
+			stop: "stop",
+			"not-movement": "hand-back not-movement",
+			"ask-main": "hand-back unsure",
+		} satisfies Record<(typeof MOVEMENT_CHOICE_IDS)[number], string>;
+
+		for (const choice of MOVEMENT_CHOICE_IDS) {
+			const { policy, seen } = policyOver(answers(choice), DRIVE_CHOICES);
+			const outcome = (await policy.propose(controlPacket(), NEVER)).unwrap("answer");
+			const intent = outcome.kind === "act" ? outcome.proposal.intent : null;
+			const read = outcome.kind === "hand-back" ? `hand-back ${outcome.reason}` : intent?.kind === "drive" ? `drive ${intent.direction}` : intent?.kind === "look" ? `look ${intent.yaw}` : intent?.kind;
+			expect([choice, read]).toEqual([choice, expected[choice]]);
+			expect(seen[0]!.questions).toEqual(MOVEMENT_QUESTIONS);
+		}
 	});
 
 	test("the control context holds nothing but the instruction, the screen kind, the held input and two outcomes (ADR-0001)", () => {

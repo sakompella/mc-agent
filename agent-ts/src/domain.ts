@@ -93,6 +93,8 @@ export type Direction = "forward" | "back" | "left" | "right";
 
 export type MotorIntent =
 	| { kind: "move"; direction: Direction; gait: "walk" | "sneak"; jump: boolean; duration: MoveDuration }
+	/** Cruise's held movement. It has no duration: it holds until the instruction ends, a newer hold or a stop replaces it, or the fence goes. */
+	| { kind: "drive"; direction: Direction; gait: "walk" | "sneak"; jump: boolean }
 	| { kind: "look"; yaw: Degrees; pitch: Degrees; overMs: LookDuration }
 	| { kind: "hold-interaction"; button: "attack" | "use"; duration: InteractionDuration; anchor: VisualAnchorId | null }
 	| { kind: "tap"; key: TapKey }
@@ -167,7 +169,7 @@ export type LiveAction = Exclude<ActionState, { kind: "terminal" }>;
 export const isLive = (s: ActionState | null): s is LiveAction => s !== null && s.kind !== "terminal";
 
 /**
- * Where an action runs. A hold holds keys: a move, a held interaction, or a stop, which lets go of them. A pulse is one-shot: a look, a
+ * Where an action runs. A hold holds keys: a move, a drive, a held interaction, or a stop, which lets go of them. A pulse is one-shot: a look, a
  * tap or a click. Within one path a pulse runs alongside the hold; a new hold replaces the hold, and a stop ends both.
  */
 export type InputSlot = "hold" | "pulse";

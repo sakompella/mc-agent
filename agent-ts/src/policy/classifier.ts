@@ -4,11 +4,13 @@ import type { DecisionFailure } from "../domain.ts";
 import { text } from "../ids.ts";
 import {
 	type CallUsage,
+	type ChoiceIntents,
 	type ControlPacket,
 	type ControlPolicy,
 	DecisionError,
 	MOVEMENT_CHOICE_CRITERIA,
 	MOVEMENT_CHOICE_IDS,
+	MOVEMENT_CHOICES,
 	type PolicyResult,
 	proposalOf,
 	type ReadFrame,
@@ -20,6 +22,8 @@ export type ClassifierPolicyOptions = {
 	readFrame: ReadFrame;
 	/** The limit of one call. A call that passes it fails with `timeout`. */
 	timeoutMs?: number;
+	/** What each answer does. Default: the movement controller's bounded inputs; instinct reads them as `DRIVE_CHOICES`. */
+	choices?: ChoiceIntents;
 };
 
 /** The same question on every call, in every scene. The screen is not asked: the mod reports it. */
@@ -90,7 +94,7 @@ function choiceOf<T extends string>(answers: ClassifierResult["answers"], id: st
 }
 
 /** The mapping of the action answer to a result. A hand-back wins over a move. */
-export function resultOf(packet: ControlPacket, result: ClassifierResult): Result<PolicyResult, DecisionError> {
+export function resultOf(packet: ControlPacket, result: ClassifierResult, choices: ChoiceIntents = MOVEMENT_CHOICES): Result<PolicyResult, DecisionError> {
 	const usage = usageOf(result);
 	const action = choiceOf(result.answers, "action", MOVEMENT_CHOICE_IDS);
 
@@ -104,12 +108,12 @@ export function resultOf(packet: ControlPacket, result: ClassifierResult): Resul
 
 	if (packet.screen !== "game" && choice !== "stop") return handBack("not-movement", `the ${packet.screen} screen is open`);
 
-	return Result.ok({ kind: "act", proposal: proposalOf(choice), confidence: probability, usage });
+	return Result.ok({ kind: "act", proposal: proposalOf(choice, choices), confidence: probability, usage });
 }
 
-/** The movement controller on any pi-ai classifier backend: the Decider, the Haiku mock, or an ordinary model behind structured outputs. */
+/** The movement controller or instinct on any pi-ai classifier backend: the Decider, the Haiku mock, or an ordinary model behind structured outputs. */
 export function classifierPolicy(options: ClassifierPolicyOptions): ControlPolicy {
-	const { models, model, readFrame, timeoutMs } = options;
+	const { models, model, readFrame, timeoutMs, choices } = options;
 
 	return {
 		async propose(packet, signal) {
@@ -118,7 +122,7 @@ export function classifierPolicy(options: ClassifierPolicyOptions): ControlPolic
 
 			if (result.stopReason !== "stop") return Result.err(new DecisionError({ why: failureOf(result, signal), message: result.errorMessage ?? `classify ended with ${result.stopReason}` }));
 
-			return resultOf(packet, result);
+			return resultOf(packet, result, choices);
 		},
 	};
 }

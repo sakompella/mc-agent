@@ -270,7 +270,7 @@ function onAction(d: Draft, e: Extract<SessionEvent, { kind: "action" }>): void 
 
 	if (incoming.kind === "running") {
 		const { intent } = incoming.action.proposal;
-		setControl(d, { applied: keepLast([...d.s.control.applied, { action: incoming.action.id, kind: intent.kind, direction: intent.kind === "move" ? intent.direction : null, at: e.at }], MAX_APPLIED) });
+		setControl(d, { applied: keepLast([...d.s.control.applied, { action: incoming.action.id, kind: intent.kind, direction: intent.kind === "move" || intent.kind === "drive" ? intent.direction : null, at: e.at }], MAX_APPLIED) });
 
 		if (isWorldPath(incoming.action.path)) setControl(d, { steps: { ...d.s.control.steps, count: d.s.control.steps.count + 1 } });
 

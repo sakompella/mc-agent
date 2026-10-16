@@ -306,3 +306,27 @@ describe("the input controller's two slots", () => {
 		expect(b.input.inspect()).toMatchObject({ hold: null, pulse: null });
 	});
 });
+
+describe("a drive at the bridge", () => {
+	test("holds its keys without a gap until its own end, renewing short leases, and is applied once", async () => {
+		const b = new Bench();
+		await b.boot();
+		const drive = b.action({ intent: { kind: "drive", direction: "forward", gait: "walk", jump: false }, stopWhen: [{ kind: "death" }], reason: text("forward-medium", 20) }, 5000, 1, "instinct");
+		await b.clock.until(b.input.replace(drive));
+		await b.clock.advance(60);
+		const gaps: number[] = [];
+
+		for (let at = 0; at < 4800; at += 20) {
+			if (forwardKeys(b).length === 0) gaps.push(at);
+			await b.clock.advance(20);
+		}
+
+		expect(gaps).toEqual([]);
+		expect(b.sim.holds.every((h) => h.deadline - h.from <= 260)).toBe(true);
+		expect(b.events.filter((e) => e.kind === "action" && e.state.kind === "running")).toHaveLength(1);
+		await b.clock.advance(400);
+		expect(b.terminal(drive.id)).toEqual([{ kind: "expired" }]);
+		expect(forwardKeys(b)).toEqual([]);
+		expect(checkBridgeLog(b.sim, 120)).toEqual([]);
+	});
+});

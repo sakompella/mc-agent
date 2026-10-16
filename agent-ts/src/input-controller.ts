@@ -38,7 +38,7 @@ export type InputDeps = {
 type Running = { action: AcceptedAction; abort: AbortController; commandPrefix: string; done: Promise<void>; startedAt: Instant; answer: (state: ActionState) => void };
 
 const heldKeys = (intent: MotorIntent): readonly BridgeKey[] | null => {
-	if (intent.kind === "move") return [intent.direction, ...(intent.jump ? (["jump"] as const) : []), ...(intent.gait === "sneak" ? (["sneak"] as const) : [])];
+	if (intent.kind === "move" || intent.kind === "drive") return [intent.direction, ...(intent.jump ? (["jump"] as const) : []), ...(intent.gait === "sneak" ? (["sneak"] as const) : [])];
 
 	if (intent.kind === "hold-interaction") return [intent.button];
 
