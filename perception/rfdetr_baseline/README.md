@@ -1,7 +1,7 @@
 # Stock RF-DETR baseline on Minecraft frames
 
 Throwaway benchmark of Roboflow's pretrained RF-DETR (COCO weights, no fine-tuning)
-on Minecraft screenshots. Findings are in `_research/rfdetr_baseline.md` at the repo root.
+on Minecraft screenshots. Findings are in `FINDINGS.md` here (copy at `_research/rfdetr_baseline.md`, which is gitignored).
 RF-DETR is Roboflow's detector. YOLO is Ultralytics; it is not used here.
 
 Own uv environment (`rfdetr` 1.11.2, torch 2.14, Python 3.14). Nothing is installed into other envs.
@@ -25,11 +25,23 @@ for device in mps cpu; do
   done
 done
 uv run python -m rfdetr_baseline.analyze $OUT          # writes analysis.json
+uv run python -m rfdetr_baseline.analyze $OUT --mask-hud   # analysis_hudmask.json, drops hotbar, hand, crosshair boxes
 uv run python -m rfdetr_baseline.montage $OUT rfdetr-nano-mps   # crops per detected class
 ```
 
 Run the benchmark while nothing heavy is using the machine; the latency numbers include whatever else is running.
-`detect` records the load average in `<detector>.meta.json`.
+`detect` records the load average in `<detector>.meta.json`. Check it before trusting a latency row: the 2026-10-16 M4 rows ran at load 9 to 50 and are inflated.
+
+## Running on another host (the M5)
+
+Stage frames flat as `images/<frame_id with / replaced by _>.png` next to a `frames.jsonl` whose `path` is the file name, copy this directory over, make a separate venv (`UV_PROJECT_ENVIRONMENT=.venv-rfdetr uv sync --frozen`) and run:
+
+```sh
+uv run --frozen python -m rfdetr_baseline.detect --model nano --device mps --out out/<name> \
+  --frames-file rfdetr_m5_stage/frames.jsonl --weights-dir weights --no-overlays
+```
+
+Copy `out/<name>` back and analyse it on the M4 with the original `frames.jsonl` (the staged one has relative paths). The 2026-10-16 M5 run lives in `~/sandbox/clef-minecraft-bench/rfdetr-baseline` with its own `.venv-rfdetr`; Clef's and d1's environments were not touched.
 
 ## Output (per run directory)
 
