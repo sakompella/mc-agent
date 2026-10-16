@@ -11,7 +11,7 @@ python -m liveeval report logs/compare/v1-a+b.jsonl                      # rates
 uv run --with pillow python -m liveeval sheet --suite v1                 # contact sheet of the start frames
 ```
 
-The agent is `bun --env-file=.env run agent-ts/src/main.ts`, run from the repo root (the `.env` there holds the Claude endpoint), and the result is labelled `async`. To score another agent, pass `--agent-cmd "<command>" --label <name>`. The command gets `"<objective>" --seconds N --log FILE` and must write one JSON line per input applied or refused to the log (the keys `liveeval/run.py` `log_stats` reads: `frame_age_ms`, `latency_ms`, `usage`, `control`, `timeout`, `dropped_stale`, `error`, and `refused`, the rejection reason or null, which an agent that never refuses may leave out) and print `outcome: ...` last. `--agent-args "--movement haiku"` adds flags to the agent. `restore` undoes a run that was cut short.
+The agent is `bun --env-file=.env run agent-ts/src/main.ts`, run from the repo root (the `.env` there holds the Claude endpoint), and the result is labelled `async`. To score another agent, pass `--agent-cmd "<command>" --label <name>`. The command gets `"<objective>" --seconds N --log FILE` and must write one JSON line per input applied or refused to the log (the keys `liveeval/run.py` `log_stats` reads: `frame_age_ms`, `latency_ms`, `usage`, `control`, `timeout`, `dropped_stale`, `error`, and `refused`, the rejection reason or null, which an agent that never refuses may leave out) and print `outcome: ...` last. `--agent-args "--mode cruise --instinct haiku"` adds flags to the agent; with none it runs careful with Haiku, which makes no Decider call. `restore` undoes a run that was cut short.
 
 ## Scenarios
 
@@ -40,7 +40,7 @@ Some live tests need another player: chat, or the agent around people. A scripte
 
 `python -m liveeval chat [--name tb_alpha]` checks that every chat message reaches the agent once (ADR-0033) and records what the agent says back. It takes about 2.5 minutes, builds no scene, and needs the game stack up. Run it from the main checkout (it reads `.env`, `run/site.env` and `run/bridge-token` there), with `bun install` done in `testbots/` and `agent-ts/`.
 
-It holds the arena lock for the whole test. It whitelists the bot over RCON, on a short connection of its own, unless the name is already whitelisted, and removes it again at the end (on another short connection, even when the test fails) only if the test added it. A failed removal is a problem in the result. The agent runs in session mode with `--movement haiku` and the opening "Look around and do what you like." (written to `init.txt`). The bot is `testbots/src/chat-driver.ts`, driven from Python through stdin, so the script decides when each message goes out:
+It holds the arena lock for the whole test. It whitelists the bot over RCON, on a short connection of its own, unless the name is already whitelisted, and removes it again at the end (on another short connection, even when the test fails) only if the test added it. A failed removal is a problem in the result. The agent runs in session mode with `--mode careful --movement haiku` and the opening "Look around and do what you like." (written to `init.txt`). The bot is `testbots/src/chat-driver.ts`, driven from Python through stdin, so the script decides when each message goes out:
 
 | Phase | What happens |
 | --- | --- |
@@ -84,7 +84,7 @@ Every scene must pass `problems(scene)` before it runs. All blocks are inside th
 
 ### Comparing arms
 
-An arm is a JSON file: `{"label": "async-haiku", "agent_cmd": "bun --env-file=.env run agent-ts/src/main.ts", "agent_args": "--movement haiku"}`. Only `label` is required. `liveeval/arms/async.json` is the default agent.
+An arm is a JSON file: `{"label": "cruise-decider", "agent_cmd": "bun --env-file=.env run agent-ts/src/main.ts", "agent_args": "--mode cruise --instinct decider"}`. Only `label` is required. `liveeval/arms/async.json` is the default agent.
 
 ```sh
 python -m liveeval compare --suite v1 --arms liveeval/arms/async.json other.json --passes 2

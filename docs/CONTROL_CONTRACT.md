@@ -7,32 +7,43 @@ no scene rules (ADR-0022).
 
 ## Words
 
-- **request**: one call to a model that may change control: a movement or GUI controller decision, or a mind turn.
+- **request**: one call to a model that may change control: an instinct, movement or GUI controller decision, or a mind turn.
 - **request identity**: the decision id and the basis the reducer records when the request starts (`decision-started`): picture, fence,
-  safety revision, instruction revision, path. It is fixed at that moment and never rebuilt later.
+  safety revision, instruction revision, path, action mode. It is fixed at that moment and never rebuilt later.
+- **action mode**: cruise or careful (ADR-0021), one value in the session reducer. Instinct follows the instruction only in cruise,
+  movement only in careful (ADR-0034).
+- **hold** and **pulse**: the two input slots. A hold holds keys (a move, a drive, a held interaction, or a stop that lets go); a pulse is
+  one-shot (a look, a tap, a click). Within one path a pulse runs beside the hold; a new hold replaces the hold; a stop, or an action of
+  another path, ends both.
 - **reply**: anything a request returns: an action, a hand-back, a GUI completion, or a failure.
 - **queued**: the bridge took the input into its queue (`POST /input` answered 202).
 - **applied**: the game thread took the input out of the queue and pressed, released or turned with it.
 
 ## Rules
 
-1. **One owner.** The session reducer alone decides who controls the player (movement, GUI, the mind's direct action, or nobody).
-   Nothing else changes the owner, the instruction or the fence.
+1. **One owner.** The session reducer alone decides who controls the player (instinct or movement, GUI, the mind's direct action, or
+   nobody) and in which action mode. Nothing else changes the owner, the action mode, the instruction or the fence.
 2. **Fixed identity.** Every request carries its request identity from start to reply. The reducer judges a reply against that recorded
    identity only, never against a basis built when the reply arrives.
 3. **One admission rule.** A reply of any kind takes effect only if it is the reply the reducer is waiting for on that path, and its
-   identity is still current: same fence, same safety revision, same instruction revision, an acting mode. A reply that fails the rule
+   identity is still current: same fence, same safety revision, same instruction revision, an acting mode, and for instinct and movement a
+   path that fits the action mode, which is still the one the request started under (else `wrong-mode`). A reply that fails the rule
    changes nothing: no owner, instruction, input or failure count. It is recorded with its reason. How long the request took is not part
-   of the rule.
+   of the rule. The path's own running hold (a cruise drive, a careful move) is its continuing input, not input that intervened: it does
+   not refuse that path's next reply. Input of another path applied since the picture still does.
 4. **Queued is not applied.** Input counts as applied only when the game thread reports it. A 202 means queued. Logs, outcomes, notices
    and the step log say queued, applied or unknown, and never turn one into another.
 5. **Decide on what the input did.** A controller does not start a decision on a picture taken before the last applied input, and not
-   while an input is still waiting to be applied (admitted, not yet applied). It waits for a later picture. This is an order rule, not
-   an age rule: a picture of any age that comes after the input is fine.
+   while an input of either slot is still waiting to be applied (admitted, not yet applied). It waits for a later picture. This is an
+   order rule, not an age rule: a picture of any age that comes after the input is fine. It holds for instinct and movement alike. A
+   drive's lease renewals are not decisions and not applied inputs: only its first application counts, so a running drive never holds a
+   decision back.
 
 ## Not yet met (follow-ups, not part of this step)
 
 - The mind's direct tools build their basis when the tool runs, not when the mind's turn started (`runtime.ts`). They need a turn identity.
 - The fence is local. An input already in flight to the mod can still apply after a stop; the mod does not check a generation (design.md,
-  "The bridge must participate").
-- Cruise and careful modes (#10, #11) and mode switching (#13) will extend rules 3 and 5; they are not built here.
+  "The bridge must participate"). A cruise drive renews its lease every 100 ms, so a renewal is often in flight: one that lands after a
+  stop holds its keys until its own `hold_ms` ends, at most 250 ms later.
+- Mode switching (#13) is not built: nothing changes the action mode after the first boot. A switch will have to advance the mode the
+  reducer holds, so requests started under the old mode are refused as `wrong-mode`.

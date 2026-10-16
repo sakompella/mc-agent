@@ -48,6 +48,8 @@ python -m liveeval report logs/compare/v1-async+other.jsonl
 
 An arm is a JSON file with a `label` and optionally `agent_cmd` and `agent_args`. `compare` appends one row per attempt and resumes when you run the same command again, so a crash or a VM drop costs only the run in flight. It waits up to 15 minutes for RCON and for `lamo`, restarts the hidden client once if `lamo` stays off, and stops with a message if the server stays down. One pass of `v1` is 20 runs per arm at about 100 s each. How many runs a comparison needs is in `docs/LIVE_TESTS.md` ("Power note"). Run it from the M4 with the stack up; it takes the arena lock for each run.
 
+The agent's action mode is a flag too. `agent_args` takes `--mode cruise --instinct decider` (Decider calls) or `--mode cruise --instinct haiku`, or `--mode careful --movement haiku`. With none the agent runs careful with Haiku and makes no Decider call.
+
 ## Test bots
 
 Scripted mineflayer bots that act as other players in live tests (ADR-0026). The package is `testbots/`; its README has the script API and the knockback patch note.

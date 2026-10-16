@@ -47,3 +47,4 @@ Rules:
 | [0031](human-approved/0031-how-agents-work-in-this-repo.md) | How agents work in this repo: workers, verification, commits | user |
 | [0032](ai-approved/0032-client-fov-90.md) | Client FOV 90 | agent |
 | [0033](ai-approved/0033-chat-delivery-contract.md) | Chat delivery: once per run across agent restarts, gaps reported | agent |
+| [0034](ai-approved/0034-cruise-held-drive-two-slots.md) | Cruise: a held drive in two input slots | agent |

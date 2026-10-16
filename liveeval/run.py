@@ -449,7 +449,7 @@ def main() -> None:
     parser.add_argument("--label", help=f"names the agent in the run id and the result (default {DEFAULT_LABEL} for the default agent, else custom)")
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--objective", help="replaces the scene's objective text")
-    parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--movement haiku"')
+    parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--mode cruise --instinct haiku"')
     parser.add_argument("--agent-cmd", default=shlex.join(DEFAULT_AGENT_CMD), help="the agent to score, run from the repository root")
     args = parser.parse_args()
     if args.scene == "restore":

@@ -30,13 +30,15 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **brain** or **backend**: which model and settings a harness uses (`--backend`).
 - **step**: one decision: frame in, one control out.
 - **control**: one action from the fixed set: forward, jump_forward, strafe_left, strafe_right, back_off, turn_left, turn_right, stop, close_menu, respawn, done.
-- **pulse**: a control's bounded press: 250, 500 or 1000 ms, sent with **hold_ms** so it ends on its own.
+- **pulse**: a one-shot input: a look, a tap or a click. It runs beside the **hold** of its path. In v0.1 the word meant a control's bounded press of 250, 500 or 1000 ms.
+- **hold**: held keys: a move, a **drive** or a held interaction, renewed in short leases. A new hold replaces the old one, and a stop ends the hold and the pulse.
+- **drive**: the hold of **cruise mode**: a direction held with no duration of its own, until the instruction ends or **instinct** replaces or stops it.
 - **turn**: a camera turn of 15, 45 or 90 degrees.
 - **reason**: the short text the model gives with each control. The last 5 control and reason pairs are the agent's memory.
 - **watchdog**: the bridge's 3 s timer that releases every key if input stops.
 - **System One**: fast, instinctual decision-making: Jev-style decision models, or minimal-thinking executors. Not used in v0.1.
 - **System Two**: here, only "not System One": the model thinks as much as it chooses.
-- **movement controller**: the model under Sonnet that turns a short visual instruction into one bounded move about twice a second. Always present in the agent design; its backend is swappable (Perplexity Decider, or an ordinary model such as Haiku as the non-Jev fallback).
+- **movement controller**: the older name for the layer under the mind that follows its short visual instruction. It is now **instinct** in cruise mode and **movement** in careful mode.
 - **GUI controller**: Sonnet 5.5 at low effort, which takes over input whenever the screen isn't the game world (inventory, containers, crafting, chat, menus) and hands back afterwards.
 - **input controller**: the code that sends input to the bridge as short leases and stops it on pixel checks.
 - **standing file**: `agent-ts/prompts/agent.md`, the few plain lines every context window of the main model starts with: its system prompt, so it also heads the first request after a compaction (ADR-0023). It names no scene, block or person.
