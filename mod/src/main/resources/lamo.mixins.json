@@ -28,6 +28,7 @@
     "SubmitNodeStorageMixin",
     "GameRendererAccessor",
     "ScreenEffectRendererMixin",
+    "ScreenEffectRendererStaticMixin",
     "GuiOverlayMixin",
     "EntityRendererAccessor",
     "ViewerFeedLevelMixin"
