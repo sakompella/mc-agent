@@ -11,6 +11,7 @@
     "InputConstantsMixin",
     "GameNarratorMixin",
     "WindowMixin",
+    "WindowBootCrashMixin",
     "WindowGlSwapIntervalMixin",
     "WindowVulkanVsyncMixin",
     "WindowSizingMixin",
@@ -27,6 +28,7 @@
     "SubmitNodeStorageMixin",
     "GameRendererAccessor",
     "ScreenEffectRendererMixin",
+    "ScreenEffectRendererStaticMixin",
     "GuiOverlayMixin",
     "EntityRendererAccessor",
     "ViewerFeedLevelMixin"

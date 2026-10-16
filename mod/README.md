@@ -2,7 +2,7 @@
 
 Client-only Fabric mod for Minecraft Java 1.21.11. Kotlin 2.4.21 on Java 21, Fabric Loader 0.19.5, Loom 1.14.10, official Mojang mappings. It needs Fabric Language Kotlin 1.14.2+kotlin.2.4.21 at runtime (the Kotlin standard library). No Fabric API dependency.
 
-The older mixins in `src/main/java/.../mixin/` are Java until #17 ports them. The chat mixins in `src/main/kotlin/.../mixin/` are Kotlin (ADR-0029), written under its rules. Fabric's Kotlin guide says mixin classes cannot be Kotlin files, and Mixin itself documents no Kotlin support. Tests are JUnit 5 and Hegel property tests.
+The mixins in `src/main/kotlin/.../mixin/` are Kotlin (ADR-0029), written under its rules. Fabric's Kotlin guide says mixin classes cannot be Kotlin files, and Mixin itself documents no Kotlin support, so this works in this setup only: `./gradlew offlineMixinProbe` (part of `check`) applies every mixin except the VulkanMod one to the Minecraft classes without the game. Tests are JUnit 5 and Hegel property tests.
 
 ## Install
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs the LWJGL probe under the guard. Usage: run_probe.sh init|fbo
+# Runs the LWJGL probe under the guard. Run build.sh first. Usage: run_probe.sh init|fbo
 # Guard exit codes: 0 probe ok, 10 probe failed (see its JSON), 20 deadline,
 # 30 frontmost, 31 on-screen window, 32 sampling error, 33 no handshake.
 set -eu
@@ -12,7 +12,7 @@ OUT="$ROOT/logs/probe"
 mkdir -p "$OUT"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 HANDSHAKE="$OUT/handshake-$MODE-$STAMP"
-CP="$HERE/build/classes:$LIB/lwjgl-3.3.3.jar:$LIB/lwjgl-glfw-3.3.3.jar:$LIB/lwjgl-opengl-3.3.3.jar:$LIB/lwjgl-3.3.3-natives-macos-arm64.jar:$LIB/lwjgl-glfw-3.3.3-natives-macos-arm64.jar:$LIB/lwjgl-opengl-3.3.3-natives-macos-arm64.jar"
+CP="$HERE/build/probes.jar:$LIB/lwjgl-3.3.3.jar:$LIB/lwjgl-glfw-3.3.3.jar:$LIB/lwjgl-opengl-3.3.3.jar:$LIB/lwjgl-3.3.3-natives-macos-arm64.jar:$LIB/lwjgl-glfw-3.3.3-natives-macos-arm64.jar:$LIB/lwjgl-opengl-3.3.3-natives-macos-arm64.jar"
 
 case "$MODE" in
   init) HS_ARGS="" ;;
