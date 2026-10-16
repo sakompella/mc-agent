@@ -1,6 +1,7 @@
 import type { Message, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
 import type { ControlPacket } from "../src/policy/policy.ts";
-import { claudeProvider } from "../src/claude.ts";
+import { claudeProvider, HAIKU_MEDIUM, SONNET_MEDIUM } from "../src/claude.ts";
+import { carefulRequest } from "../src/policy/careful.ts";
 import { controlContext } from "../src/policy/classifier.ts";
 import { deciderModel, deciderRequest } from "../src/policy/decider.ts";
 import { haikuMockModel, haikuRequest } from "../src/policy/haiku-mock.ts";
@@ -25,7 +26,8 @@ export function captureMainRequests(h: Harness): MainRequest[] {
 /**
  * The complete request bodies of a fixed simulated run, as the live adapters would send them: the main model's Anthropic Messages body
  * (built by pi-ai's own adapter through the Claude provider, stopped before it is sent) and, for every movement packet, the Decider's and the
- * Haiku controller's bodies with the frame's real bytes. One JSON document per line.
+ * Haiku controller's bodies with the frame's real bytes, then after all of those the careful movement bodies of the same packets, on Sonnet
+ * and on Haiku at medium effort. One JSON document per line.
  *
  * Two things in a simulated run are random and are fixed here: the faux model's tool-call ids, renamed `tool-1`, `tool-2`, ... in order of
  * appearance, and pi-durable's session id. Nothing else is touched. It uses only code that already existed at 672b283, so the same file
@@ -58,7 +60,9 @@ export async function fixedRunBodies(options: HarnessOptions = {}): Promise<stri
 		return [JSON.stringify({ decider: deciderRequest(deciderModel(), context) }), JSON.stringify({ haiku: haikuRequest(haikuMockModel("http://claude.test"), context) })];
 	});
 
-	return [...main, ...movement];
+	const careful = frames.flatMap(({ packet, frame }) => [SONNET_MEDIUM, HAIKU_MEDIUM].map((spec) => JSON.stringify({ careful: carefulRequest(spec, packet, frame) })));
+
+	return [...main, ...movement, ...careful];
 }
 
 function renamed(message: Message, stable: (id: string) => string): Message {

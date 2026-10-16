@@ -10,10 +10,13 @@ import { fixedRunBodies } from "./request-bodies.ts";
  * Rewritten when a controller began to wait for a picture taken after its last applied input (control contract, rule 5): the fixed run has one
  * movement decision fewer in its 30 s, and the main model's transcripts carry the changed timing. No request's wording changed.
  * Not rewritten for the crosshair target or the entities in view: those switches and the height grid's are off in this run, so none may change a byte.
+ * Not rewritten for cruise (#11): the run is careful, so the hold and pulse slots, the drive and the action mode changed no byte.
+ * Extended for careful movement (#10): the careful bodies of the same packets, on Sonnet and on Haiku at medium effort, were appended
+ * after the movement bodies; every earlier line is the same bytes.
  */
 const BASELINE = join(import.meta.dir, "fixtures", "request-bodies.jsonl");
 
-test("with the height grid, crosshair and entities switches all off, every request body of a fixed run is byte for byte the saved baseline, for the main model and the movement controller", async () => {
+test("with the height grid, crosshair and entities switches all off, every request body of a fixed run is byte for byte the saved baseline, for the main model, the movement controller and careful movement", async () => {
 	const bodies = `${(await fixedRunBodies()).join("\n")}\n`;
 	expect(bodies.split("\n").length).toBeGreaterThan(10);
 	expect(bodies === readFileSync(BASELINE, "utf8")).toBe(true);

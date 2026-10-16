@@ -33,6 +33,9 @@ export const SONNET_LOW: ModelSpec = { id: "claude-sonnet-5-5", thinking: { kind
 
 export const HAIKU_5_5: ModelSpec = { id: "claude-haiku-5-5", thinking: { kind: "disabled" }, maxTokens: 1024 };
 
+/** Careful movement's other model: Haiku 5.5, adaptive thinking at medium effort (ADR-0021). */
+export const HAIKU_MEDIUM: ModelSpec = { id: "claude-haiku-5-5", thinking: { kind: "adaptive", effort: "medium" }, maxTokens: 4096 };
+
 type ThinkingFields = { thinking: { type: string; display?: string }; output_config?: { effort: Effort } };
 
 /** The request fields for a thinking setting. Omitting them is not "off": Haiku 5.5 then thinks by default. */

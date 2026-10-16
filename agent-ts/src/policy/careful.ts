@@ -1,0 +1,153 @@
+import type { JsonValue } from "@earendil-works/chord";
+import { Type } from "@earendil-works/pi-ai";
+import { Result } from "better-result";
+import { Value } from "typebox/value";
+import { type ClaudeEndpoint, type ModelSpec, SONNET_MEDIUM, thinkingFields } from "../claude.ts";
+import { type ActionProposal, degrees, MOVE_MS } from "../domain.ts";
+import { text } from "../ids.ts";
+import { type CallUsage, type ControlPacket, type ControlPolicy, DecisionError, type PolicyResult, type ReadFrame } from "./policy.ts";
+import { HttpError } from "./wire.ts";
+
+/**
+ * Movement's system text in careful mode. It says what the answers do and nothing about any place or thing: the model judges the picture.
+ */
+export const CAREFUL_SYSTEM_PROMPT = `You choose the movement of lamo, a player in Minecraft, one action at a time. You see one picture of the game, the instruction to follow, what input is held now, and the last outcomes.
+
+Reply with exactly one JSON object and nothing else:
+- {"action":"move","direction":"forward","ms":500,"jump":false,"sneak":false} walks for 250, 500 or 1000 ms. direction is forward, back, left or right; left and right step sideways without turning.
+- {"action":"look","yaw":-30,"pitch":0} turns the camera by degrees, relative to where it points now. Positive yaw turns right, positive pitch looks down. Each is from -90 to 90.
+- {"action":"stop"} lets go of every key.
+- {"action":"hand-back","reason":"unsure","why":"what does not fit"} gives the instruction back. reason is not-movement when the picture needs something other than walking, such as a menu or an item, and unsure when the instruction does not fit the picture.
+
+A move runs for its whole time unless a newer move or a stop replaces it. A look runs beside a move without ending it. You may add "reason" with a few words to any action.`;
+
+export type CarefulOptions = {
+	readFrame: ReadFrame;
+	endpoint: ClaudeEndpoint;
+	/** Default: Sonnet 5.5, adaptive thinking at medium effort. */
+	spec?: ModelSpec;
+	fetch?: typeof globalThis.fetch;
+	timeoutMs?: number;
+};
+
+const fail = (why: "parse" | "transport" | "refused" | "timeout" | "aborted", message: string, usage?: CallUsage): Result<never, DecisionError> => Result.err(new DecisionError({ why, message, usage }));
+
+const Angle = Type.Integer({ minimum: -90, maximum: 90 });
+
+const Reason = Type.Optional(Type.String({ maxLength: 200 }));
+
+const MoveSchema = Type.Object({
+	action: Type.Literal("move"),
+	direction: Type.Union([Type.Literal("forward"), Type.Literal("back"), Type.Literal("left"), Type.Literal("right")]),
+	ms: Type.Union(MOVE_MS.map((ms) => Type.Literal(ms))),
+	jump: Type.Optional(Type.Boolean()),
+	sneak: Type.Optional(Type.Boolean()),
+	reason: Reason,
+});
+
+const LookSchema = Type.Object({ action: Type.Literal("look"), yaw: Angle, pitch: Type.Optional(Angle), reason: Reason });
+
+const StopSchema = Type.Object({ action: Type.Literal("stop"), reason: Reason });
+
+const HandBackSchema = Type.Object({ action: Type.Literal("hand-back"), reason: Type.Union([Type.Literal("not-movement"), Type.Literal("unsure")]), why: Type.String({ minLength: 1 }) });
+
+const AnswerSchema = Type.Union([MoveSchema, LookSchema, StopSchema, HandBackSchema]);
+
+const ResponseSchema = Type.Object({ content: Type.Array(Type.Object({ type: Type.String(), text: Type.Optional(Type.String()) })), usage: Type.Optional(Type.Object({ input_tokens: Type.Optional(Type.Number()), output_tokens: Type.Optional(Type.Number()) })) });
+
+/** The packet as text: the same fields every movement request carries (ADR-0001), and the optional reads only when the run has them. */
+export function carefulText(packet: ControlPacket): string {
+	const held = packet.input.running === null ? "nothing" : `${packet.input.running}, ${packet.input.remainingMs} ms left`;
+	const outcomes = packet.outcomes.length === 0 ? "none yet" : packet.outcomes.map((o, i) => `${i + 1}. ${o}`).join("\n");
+	const lines = [`The picture is ${packet.ageMs} ms old.`, `Instruction: ${packet.instruction}`, `Held now: ${held}`, `Last outcomes:\n${outcomes}`, `Screen: ${packet.screen}`];
+
+	if (packet.damage !== null) lines.push(`Health dropped from ${packet.damage.from} to ${packet.damage.to}.`);
+
+	if (packet.heightGrid !== null) lines.push(`Height grid:\n${packet.heightGrid}`);
+
+	if (packet.crosshair !== null) lines.push(packet.crosshair);
+
+	if (packet.entities !== null) lines.push(packet.entities);
+
+	return lines.join("\n");
+}
+
+/** The request of one careful decision. The picture comes first, then the text, as in every request here. */
+export function carefulRequest(spec: ModelSpec, packet: ControlPacket, frame: Uint8Array) {
+	return {
+		model: spec.id,
+		max_tokens: spec.maxTokens,
+		system: CAREFUL_SYSTEM_PROMPT,
+		...thinkingFields(spec.thinking),
+		messages: [
+			{
+				role: "user" as const,
+				content: [
+					{ type: "image" as const, source: { type: "base64" as const, media_type: "image/png", data: Buffer.from(frame).toString("base64") } },
+					{ type: "text" as const, text: carefulText(packet) },
+				],
+			},
+		],
+	};
+}
+
+/** Reads the reply text into one bounded action or a hand-back. Anything else is a parse failure. */
+export function parseCarefulAnswer(reply: string, usage: CallUsage | null): Result<PolicyResult, DecisionError> {
+	const body = reply.trim().replace(/^```(?:json)?/u, "").replace(/```$/u, "").trim();
+	// SAFETY: JSON.parse yields JSON data; the schema check on the next lines is what narrows it.
+	const parsed = Result.try(() => JSON.parse(body) as JsonValue);
+
+	if (parsed.isErr() || !Value.Check(AnswerSchema, parsed.value)) return fail("parse", "the movement reply is not a move, a look, a stop or a hand-back", usage ?? undefined);
+	const raw = parsed.value;
+	const act = (proposal: ActionProposal): Result<PolicyResult, DecisionError> => Result.ok({ kind: "act", proposal, confidence: null, usage });
+
+	switch (raw.action) {
+		case "move":
+			return act({ intent: { kind: "move", direction: raw.direction, gait: raw.sneak === true ? "sneak" : "walk", jump: raw.jump === true, duration: raw.ms }, stopWhen: [], reason: text(raw.reason ?? "move", 60) });
+		case "look":
+			return act({ intent: { kind: "look", yaw: degrees(raw.yaw), pitch: degrees(raw.pitch ?? 0), overMs: 0 }, stopWhen: [], reason: text(raw.reason ?? "look", 60) });
+		case "stop":
+			return act({ intent: { kind: "stop" }, stopWhen: [], reason: text(raw.reason ?? "stop", 60) });
+		case "hand-back":
+			return Result.ok({ kind: "hand-back", reason: raw.reason, why: text(raw.why, 120), usage });
+	}
+}
+
+/** Movement in careful mode on an ordinary Claude model through the Claude endpoint: one request per decision. The key stays in this closure. */
+export function carefulMovement(options: CarefulOptions): ControlPolicy {
+	const { readFrame, endpoint, spec = SONNET_MEDIUM, fetch: send = globalThis.fetch, timeoutMs = 20_000 } = options;
+	const secret = endpoint.apiKey;
+
+	return {
+		async propose(packet, signal) {
+			const limit = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+
+			const sent = await Result.tryPromise(() =>
+				send(`${endpoint.baseUrl.replace(/\/+$/u, "")}/v1/messages`, {
+					method: "POST",
+					headers: { "x-api-key": secret, Authorization: `Bearer ${secret}`, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+					body: JSON.stringify(carefulRequest(spec, packet, readFrame(packet.image))),
+					signal: limit,
+				}),
+			);
+
+			if (sent.isErr()) return fail(signal.aborted ? "aborted" : limit.aborted ? "timeout" : "transport", String(sent.error.message).split(secret).join("[redacted]"));
+			const response = sent.value;
+
+			if (!response.ok) {
+				const error = new HttpError(response.status, response.headers, (await response.text()).split(secret).join("[redacted]"));
+
+				return fail([400, 401, 403, 422].includes(response.status) ? "refused" : "transport", error.message);
+			}
+
+			// SAFETY: a response body that parses is JSON data; the schema check on the next lines is what narrows it.
+			const body = await Result.tryPromise(() => response.json() as Promise<JsonValue>);
+
+			if (body.isErr() || !Value.Check(ResponseSchema, body.value)) return fail("parse", "the endpoint's answer is not a messages response");
+			const reply = body.value.content.map((b) => (b.type === "text" ? (b.text ?? "") : "")).join("");
+			const usage: CallUsage = { inputTokens: body.value.usage?.input_tokens ?? 0, outputTokens: body.value.usage?.output_tokens ?? 0, costUsd: null };
+
+			return parseCarefulAnswer(reply, usage);
+		},
+	};
+}

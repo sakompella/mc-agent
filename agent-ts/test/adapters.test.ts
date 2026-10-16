@@ -5,7 +5,11 @@ import { join } from "node:path";
 import type { JsonValue } from "@earendil-works/chord";
 import { type ClassifierAnswer, type ClassifierApi, type ClassifierContext, type ClassifierModel, type ClassifierResult, createModels } from "@earendil-works/pi-ai";
 import fc from "fast-check";
-import { type ClaudeEndpoint, SONNET_LOW, thinkingFields } from "../src/claude.ts";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
+import { type ClaudeEndpoint, HAIKU_MEDIUM, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../src/claude.ts";
+import { degrees, MOVE_MS } from "../src/domain.ts";
+import { CAREFUL_SYSTEM_PROMPT, carefulMovement, carefulRequest, parseCarefulAnswer } from "../src/policy/careful.ts";
 import { observationId } from "../src/ids.ts";
 import { findEvaluatorLeaks } from "./leaks.ts";
 import { guiRequest, parseGuiAnswer, sonnetGui } from "../src/policy/gui-sonnet.ts";
@@ -557,6 +561,76 @@ describe("the GUI controller on Sonnet", () => {
 		expect(failed.isErr() && failed.error.why).toBe("refused");
 		expect(failed.isErr() && failed.error.message).not.toContain(SECRET);
 		const down = await sonnetGui({ readFrame, fetch: asFetch(async () => Promise.reject(new TypeError(`connect ECONNREFUSED ${SECRET}`))), endpoint: ENDPOINT }).propose(packet, NEVER);
+		expect(down.isErr() && down.error.why).toBe("transport");
+		expect(down.isErr() && down.error.message).not.toContain(SECRET);
+	});
+});
+
+describe("careful movement on an ordinary Claude model", () => {
+	const reply = (values: JsonValue) => json({ content: [{ type: "thinking", thinking: "the path ahead is open" }, { type: "text", text: JSON.stringify(values) }], usage: { input_tokens: 900, output_tokens: 140 } });
+
+	test("the request is one turn: the picture first, then the packet as text, on Sonnet at medium effort or Haiku at medium effort", () => {
+		const packet = controlPacket({ damage: { from: 20, to: 14 }, crosshair: "Crosshair: Stone, about 4 blocks away" });
+
+		for (const [spec, id] of [[SONNET_MEDIUM, "claude-sonnet-5-5"], [HAIKU_MEDIUM, "claude-haiku-5-5"]] as const) {
+			const request = carefulRequest(spec, packet, PNG);
+			expect(request.model).toBe(id);
+			expect(request.thinking.type).toBe("adaptive");
+			expect(request.output_config).toEqual({ effort: "medium" });
+			expect(request.system).toBe(CAREFUL_SYSTEM_PROMPT);
+			const [image, body] = request.messages[0]!.content;
+			expect(image?.type).toBe("image");
+			const said = body?.type === "text" ? body.text : "";
+			expect(said).toContain("Instruction: Walk toward the open area ahead.");
+			expect(said).toContain("Held now: forward, 200 ms left");
+			expect(said).toContain("1. forward 500 ms applied");
+			expect(said).toContain("Health dropped from 20 to 14.");
+			expect(said).toContain("Crosshair: Stone, about 4 blocks away");
+			expect(said).not.toContain("Height grid");
+		}
+	});
+
+	test("the system text names no scene, block, place or person and frames no one as owner or assistant", () => {
+		expect(CAREFUL_SYSTEM_PROMPT).not.toMatch(/lava|edge|cliff|wall|gold|tree|careful|danger|safe|owner|assistant|help|user/iu);
+	});
+
+	test("a move, a look, a stop and a hand-back become one bounded action each, or the hand-back", () => {
+		const move = parseCarefulAnswer('{"action":"move","direction":"left","ms":1000,"jump":true,"sneak":true,"reason":"around the post"}', null).unwrap("move");
+		expect(move.kind === "act" && move.proposal.intent).toEqual({ kind: "move", direction: "left", gait: "sneak", jump: true, duration: 1000 });
+		const look = parseCarefulAnswer('```json\n{"action":"look","yaw":-45,"pitch":20}\n```', null).unwrap("look");
+		expect(look.kind === "act" && look.proposal.intent).toEqual({ kind: "look", yaw: degrees(-45), pitch: degrees(20), overMs: 0 });
+		expect(parseCarefulAnswer('{"action":"stop"}', null).unwrap("stop")).toMatchObject({ kind: "act", proposal: { intent: { kind: "stop" } } });
+		expect(parseCarefulAnswer('{"action":"hand-back","reason":"not-movement","why":"a chest is open"}', null).unwrap("hand-back")).toMatchObject({ kind: "hand-back", reason: "not-movement", why: "a chest is open" });
+	});
+
+	test("any move duration outside the fixed set, any angle beyond 90 degrees and any other shape is a parse failure, never an action", () => {
+		hegel.test((tc) => {
+			const ms = tc.draw(gs.integers({ minValue: 0, maxValue: 5000 }));
+			const yaw = tc.draw(gs.integers({ minValue: -400, maxValue: 400 }));
+			const move = parseCarefulAnswer(JSON.stringify({ action: "move", direction: "forward", ms }), null);
+			const look = parseCarefulAnswer(JSON.stringify({ action: "look", yaw, pitch: 0 }), null);
+			expect(move.isOk()).toBe(MOVE_MS.some((allowed) => allowed === ms));
+			expect(look.isOk()).toBe(Math.abs(yaw) <= 90);
+
+			if (move.isErr()) expect(move.error.why).toBe("parse");
+		});
+
+		for (const bad of ["walk", '{"action":"drive","direction":"forward"}', '{"action":"move","direction":"up","ms":500}', '{"action":"hand-back","reason":"bored","why":"x"}', "[1]"]) expect(parseCarefulAnswer(bad, null).isErr()).toBe(true);
+	});
+
+	test("it calls the endpoint with the key in headers only, reports usage, and never puts the key in an error", async () => {
+		const { fetch, sent } = scriptedFetch([reply({ action: "move", direction: "forward", ms: 500 })]);
+		const answer = (await carefulMovement({ readFrame, fetch, endpoint: ENDPOINT, spec: HAIKU_MEDIUM }).propose(controlPacket(), NEVER)).unwrap("answer");
+		expect(answer).toMatchObject({ kind: "act", usage: { inputTokens: 900, outputTokens: 140, costUsd: null } });
+		expect(sent[0]!.url).toBe("http://claude.test/v1/messages");
+		expect(sent[0]!.headers["x-api-key"]).toBe(SECRET);
+		expect(sent[0]!.body.model).toBe("claude-haiku-5-5");
+		expect(JSON.stringify(sent[0]!.body)).not.toContain(SECRET);
+		const echo = scriptedFetch([new Response(`bad key ${SECRET}`, { status: 401 })]);
+		const refused = await carefulMovement({ readFrame, fetch: echo.fetch, endpoint: ENDPOINT }).propose(controlPacket(), NEVER);
+		expect(refused.isErr() && refused.error.why).toBe("refused");
+		expect(refused.isErr() && refused.error.message).not.toContain(SECRET);
+		const down = await carefulMovement({ readFrame, fetch: asFetch(async () => Promise.reject(new TypeError(`connect ECONNREFUSED ${SECRET}`))), endpoint: ENDPOINT }).propose(controlPacket(), NEVER);
 		expect(down.isErr() && down.error.why).toBe("transport");
 		expect(down.isErr() && down.error.message).not.toContain(SECRET);
 	});
