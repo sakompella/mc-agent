@@ -237,6 +237,53 @@ class AdapterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             luna_distributions(reply({"left": 0, "right": 0}), questions)
 
+    def test_zero_requests_per_minute_turns_pacing_off(self):
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": "k", "EVAL_REQUESTS_PER_MINUTE": "0"}, clear=True):
+            self.assertEqual(JevSystemOne("pplx").interval, 0.0)
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": "k", "EVAL_REQUESTS_PER_MINUTE": "30"}, clear=True):
+            self.assertEqual(JevSystemOne("pplx").interval, 2.0)
+
+    def test_runner_runs_cases_concurrently_and_resumes(self):
+        import eval_run
+
+        calls = []
+
+        class Fake:
+            def __init__(self, backend):
+                pass
+
+            def decide(self, case, image, variant):
+                calls.append(case["id"])
+                answers = normalize_answers(
+                    {"side": {"probabilities": {"left": 0.7, "right": 0.3}}}, case["questions"]
+                )
+                return answers, 0.01, {"input_tokens": 1}
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "images").mkdir()
+            cases = []
+            for n in range(5):
+                (root / "images" / f"{n}.png").write_bytes(b"png")
+                cases.append({**CASE, "id": f"c{n}", "image": f"images/{n}.png"})
+            (root / "manifest.jsonl").write_text("".join(json.dumps(c) + "\n" for c in cases))
+            output = root / "out.jsonl"
+            argv = [
+                "eval_run.py", "--backend", "pplx", "--variants", "base", "--concurrency", "3",
+                "--manifest", str(root / "manifest.jsonl"), "--output", str(output),
+            ]
+            with (
+                patch.object(eval_run, "JevSystemOne", Fake),
+                patch("sys.argv", argv),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                eval_run.main()
+                eval_run.main()
+            records = [json.loads(line) for line in output.read_text().splitlines()]
+        self.assertEqual(sorted(r["id"] for r in records), [f"c{n}" for n in range(5)])
+        self.assertEqual(sorted(calls), [f"c{n}" for n in range(5)])
+        self.assertEqual({r["concurrency"] for r in records}, {3})
+
     def test_noul_conversion(self):
         q = [{"id": "visible", "choices": [{"id": "yes"}, {"id": "no"}]}]
         a = normalize_answers({"visible": {"type": "noul", "noul": 0.8}}, q)

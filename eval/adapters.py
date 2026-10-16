@@ -275,6 +275,14 @@ def luna_distributions(reply, questions):
     return answers, raw_sums
 
 
+def pacing_interval(default_per_minute):
+    """Seconds between requests from EVAL_REQUESTS_PER_MINUTE; 0 turns pacing off."""
+    per_minute = float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", default_per_minute))
+    if per_minute < 0:
+        raise ValueError("EVAL_REQUESTS_PER_MINUTE is zero (no pacing) or positive")
+    return 60 / per_minute if per_minute else 0.0
+
+
 class JevSystemOne:
     """Shared DJev and Cloudflare HTTP transport. No credentials means no call."""
 
@@ -285,12 +293,12 @@ class JevSystemOne:
             model = os.environ.get("CF_CLEF_MODEL", "@cf/cloudflare/clef-flash")
             self.url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}"
             self.model = None
-            self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "20"))
+            self.interval = pacing_interval("20")
         elif backend == "djev":
             self.url = os.environ["DJEV_BASE_URL"].rstrip("/") + "/v1/systemone"
             key = os.environ.get("DJEV_API_KEY", "")
             self.model = os.environ.get("DJEV_MODEL")
-            self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "60"))
+            self.interval = pacing_interval("60")
         elif backend == "openjev":
             self.url = (
                 os.environ.get("OPENJEV_BASE_URL", "https://api.codiv.ai").rstrip("/")
@@ -299,13 +307,13 @@ class JevSystemOne:
             key = os.environ["OPENJEV_API_KEY"]
             self.model = os.environ.get("OPENJEV_MODEL", "openjev-latest")
             self.headers_extra = {"User-Agent": "clef-minecraft-eval/1.0"}
-            self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "60"))
+            self.interval = pacing_interval("60")
         elif backend == "pplx":
             self.url = "https://openrouter.ai/api/alpha/decisions"
             key = os.environ["OPENROUTER_API_KEY"]
             self.model = os.environ.get("PPLX_MODEL", "perplexity/pplx-decider-v1.1-27b")
             self.headers_extra = {"User-Agent": "clef-minecraft-eval/1.0"}
-            self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "60"))
+            self.interval = pacing_interval("60")
         elif backend == "jev":
             # TypeSafe Jev through OpenRouter. The image shape is the one the Decider takes there;
             # it is unconfirmed for Jev, so check that input tokens rise with the image before a full run.
@@ -316,7 +324,7 @@ class JevSystemOne:
                 "User-Agent": "clef-minecraft-eval/1.0",
                 "TypeSafe-Danger-Zone-Images": "true",
             }
-            self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "60"))
+            self.interval = pacing_interval("60")
         elif backend == "decisions":
             # Any OpenRouter Decisions model; DECISION_MODELS sets its label, request shape and headers.
             self.url = "https://openrouter.ai/api/alpha/decisions"
@@ -326,14 +334,14 @@ class JevSystemOne:
             if os.environ.get("DECISIONS_REQUEST_SHAPE") == "assets":
                 self.shape = assets_request
             self.headers_extra = {"User-Agent": "clef-minecraft-eval/1.0", **headers}
-            self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "60"))
+            self.interval = pacing_interval("60")
         elif backend == "luna_emulated":
             # An OpenAI-compatible chat API, paced slowly by default.
             self.url = os.environ["OPENAI_BASE_URL"].rstrip("/") + "/chat/completions"
             key = os.environ["OPENAI_API_KEY"]
             self.model = os.environ.get("LUNA_MODEL", "gpt-6-luna")
             self.reasoning_effort = os.environ.get("LUNA_REASONING_EFFORT", "none")
-            self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "20"))
+            self.interval = pacing_interval("20")
         elif backend == "haiku":
             # The Anthropic Messages API.
             self.url = os.environ["ANTHROPIC_BASE_URL"].rstrip("/") + "/v1/messages"
@@ -343,7 +351,7 @@ class JevSystemOne:
             if self.samples < 1:
                 raise ValueError("HAIKU_SAMPLES is a positive integer")
             self.headers_extra = {"x-api-key": key, "anthropic-version": "2023-06-01"}
-            self.interval = 60 / float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", "20"))
+            self.interval = pacing_interval("20")
         else:
             raise ValueError(backend)
         self.backend = backend
@@ -389,6 +397,9 @@ class JevSystemOne:
                         raise
                     self.interval *= 2
                 wait = float(error.headers.get("Retry-After", 2**attempt * 5))
+                # A run that would sleep for hours is better stopped and resumed by case id later.
+                if wait > float(os.environ.get("EVAL_MAX_RETRY_WAIT_S", "900")):
+                    raise
                 print(f"HTTP {error.code}, retrying in {wait:.0f}s, interval {self.interval:.1f}s", file=sys.stderr, flush=True)
                 time.sleep(wait)
             except (TimeoutError, urllib.error.URLError):

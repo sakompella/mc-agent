@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from adapters import (
     D1_MODELS,
@@ -52,6 +53,12 @@ def main():
         help="Visual ablation (local, d1, or openjev); use base variant",
     )
     parser.add_argument("--limit", type=int)
+    parser.add_argument(
+        "--concurrency",
+        type=int,
+        default=1,
+        help="Requests in flight at once (HTTP backends). Pair with EVAL_REQUESTS_PER_MINUTE=0 for no pacing",
+    )
     args = parser.parse_args()
     if args.no_image and (
         args.backend not in ("local", "d1", "openjev", "clef_cloud", "pplx", "jev", "haiku", "decisions", "luna_emulated")
@@ -60,6 +67,8 @@ def main():
         parser.error(
             "--no-image requires an HTTP, local or d1 backend and --variants base"
         )
+    if args.concurrency < 1 or (args.concurrency > 1 and args.backend in ("local", "d1")):
+        parser.error("--concurrency is a positive integer, and above 1 only for HTTP backends")
     if args.backend in ("local", "d1"):
         if "sandbox/clef-minecraft-bench" not in str(Path.cwd().resolve()):
             parser.error("Local model is restricted to the M5 sandbox")
@@ -105,76 +114,104 @@ def main():
         )
     else:
         controller = JevSystemOne(args.backend)
-    with args.output.open("a") as output:
-        for variant in args.variants:
-            for case in cases:
-                result_variant = variant + ("_no_image" if args.no_image else "")
-                if variant == "noul_probe" and case["category"] != "perception":
-                    continue
-                image_path = args.manifest.parent / case["image"]
-                visible = visible_input(case, variant)
-                fingerprint = hashlib.sha256(
-                    (b"" if args.no_image else image_path.read_bytes())
-                    + json.dumps(visible, sort_keys=True).encode()
-                ).hexdigest()
-                key = (
-                    (result_backend, result_variant, case["id"])
-                    if args.backend == "d1"
-                    else (case["id"], result_variant)
-                )
-                previous = done.get(key)
-                if previous:
-                    if (
-                        previous.get("input_sha256") != fingerprint
-                        or previous["backend"] != result_backend
-                    ):
-                        raise ValueError(
-                            "Existing results have different inputs or backend; choose a new output file"
-                        )
-                    if args.backend == "d1" and (
-                        previous.get("model_repo") != controller.model_repo
-                        or previous.get("model_revision") != controller.model_revision
-                    ):
-                        raise ValueError(
-                            "Existing results have a different model revision; choose a new output file"
-                        )
-                    continue
-                if args.backend == "local":
-                    visible = visible_input(case, variant)
-                    with Image.open(image_path) as image:
-                        decision = controller.decide(
-                            image=None if args.no_image else image,
-                            objective=visible["state"]["objective"],
-                            questions=visible["questions"],
-                        )
-                    answers = normalize_answers(decision.answers, case["questions"])
-                    latency = decision.latency_s
-                    usage = {"input_tokens": decision.input_tokens}
-                else:
-                    answers, latency, usage = controller.decide(
-                        case,
-                        None if args.no_image else image_path.read_bytes(),
-                        variant,
+    pending = []
+    for variant in args.variants:
+        for case in cases:
+            result_variant = variant + ("_no_image" if args.no_image else "")
+            if variant == "noul_probe" and case["category"] != "perception":
+                continue
+            image_path = args.manifest.parent / case["image"]
+            visible = visible_input(case, variant)
+            fingerprint = hashlib.sha256(
+                (b"" if args.no_image else image_path.read_bytes())
+                + json.dumps(visible, sort_keys=True).encode()
+            ).hexdigest()
+            key = (
+                (result_backend, result_variant, case["id"])
+                if args.backend == "d1"
+                else (case["id"], result_variant)
+            )
+            previous = done.get(key)
+            if previous:
+                if (
+                    previous.get("input_sha256") != fingerprint
+                    or previous["backend"] != result_backend
+                ):
+                    raise ValueError(
+                        "Existing results have different inputs or backend; choose a new output file"
                     )
-                record = {
-                    "id": case["id"],
-                    "backend": result_backend,
-                    "variant": result_variant,
-                    "answers": answers,
-                    "latency_s": latency,
-                    "usage": usage,
-                    "input_sha256": fingerprint,
-                }
-                if args.backend == "local":
-                    record["model_repo"] = MODEL_REPO
-                    record["model_revision"] = MODEL_REVISION
-                elif args.backend == "d1":
-                    record["model_repo"] = controller.model_repo
-                    record["model_revision"] = controller.model_revision
-                output.write(json.dumps(record) + "\n")
-                output.flush()
-                print(f"{variant} {case['id']} {latency:.3f}s", flush=True)
+                if args.backend == "d1" and (
+                    previous.get("model_repo") != controller.model_repo
+                    or previous.get("model_revision") != controller.model_revision
+                ):
+                    raise ValueError(
+                        "Existing results have a different model revision; choose a new output file"
+                    )
+                continue
+            pending.append((variant, result_variant, case, image_path, fingerprint))
 
+    def decide(variant, result_variant, case, image_path, fingerprint):
+        if args.backend == "local":
+            visible = visible_input(case, variant)
+            with Image.open(image_path) as image:
+                decision = controller.decide(
+                    image=None if args.no_image else image,
+                    objective=visible["state"]["objective"],
+                    questions=visible["questions"],
+                )
+            answers = normalize_answers(decision.answers, case["questions"])
+            latency = decision.latency_s
+            usage = {"input_tokens": decision.input_tokens}
+        else:
+            answers, latency, usage = controller.decide(
+                case,
+                None if args.no_image else image_path.read_bytes(),
+                variant,
+            )
+        record = {
+            "id": case["id"],
+            "backend": result_backend,
+            "variant": result_variant,
+            "answers": answers,
+            "latency_s": latency,
+            "usage": usage,
+            "input_sha256": fingerprint,
+        }
+        if args.concurrency > 1:
+            record["concurrency"] = args.concurrency
+        if args.backend == "local":
+            record["model_repo"] = MODEL_REPO
+            record["model_revision"] = MODEL_REVISION
+        elif args.backend == "d1":
+            record["model_repo"] = controller.model_repo
+            record["model_revision"] = controller.model_revision
+        return record
+
+    with args.output.open("a") as output:
+
+        def write(record):
+            output.write(json.dumps(record) + "\n")
+            output.flush()
+            print(f"{record['variant']} {record['id']} {record['latency_s']:.3f}s", flush=True)
+
+        if args.concurrency == 1:
+            for task in pending:
+                write(decide(*task))
+            return
+        # Requests run in parallel; records are written in completion order, which resume does not care about.
+        with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
+            futures = [pool.submit(decide, *task) for task in pending]
+            failure = None
+            for future in as_completed(futures):
+                try:
+                    write(future.result())
+                except Exception as error:
+                    if failure is None:
+                        failure = error
+                        for other in futures:
+                            other.cancel()
+            if failure is not None:
+                raise failure
 
 if __name__ == "__main__":
     main()
