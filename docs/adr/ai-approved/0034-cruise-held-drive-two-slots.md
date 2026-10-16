@@ -26,8 +26,8 @@ duration of its own, so a drive would stop between slow instinct calls. The Deci
   keys let go when the lease that is out ends. No fence moves and nothing is released. The instruction stands, the ended drive stays in
   the hold slot, and the mind gets one urgent notice per streak. Instinct keeps trying under the backoff; its next admitted answer drives
   again. Careful movement keeps its old behaviour: it stops and the instruction is cleared.
-- **The CLI.** `--mode cruise|careful` (default careful), `--instinct decider|haiku` (cruise; default decider) and `--movement`
-  (careful). A run with no flags makes no Decider call. `--movement decider` stops with a message that names the new flags. The manifest
+- **The CLI.** `--mode cruise|careful` (default careful), `--instinct decider|haiku` (cruise; default decider) and `--movement
+  sonnet|haiku` (careful; default sonnet, both with adaptive thinking at medium effort). A run with no flags makes no Decider call. `--movement decider` stops with a message that names the new flags. The manifest
   records `action_mode`, `instinct` and `movement`.
 
 ## Consequences
