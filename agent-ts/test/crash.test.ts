@@ -121,7 +121,7 @@ describe("a crash and a restart", () => {
 		const journal = await h.runtime.controller.journal();
 		expect(journal.map((e) => Number(e.id))).toEqual(journal.map((_, i) => i + 1));
 		expect(journal.filter((e) => e.kind === "boot")).toHaveLength(2);
-		const secondBoot = journal.findIndex((e, i) => e.kind === "boot" && i > 0);
+		const secondBoot = journal.findIndex((e, i) => e.kind === "boot" && journal.slice(0, i).some((before) => before.kind === "boot"));
 		expect(journal.slice(0, secondBoot).some((e) => e.kind === "action")).toBe(true);
 		const rebuilt = replay(initialSession(SESSION_ID, SIM_PROFILE), journal);
 		expect(JSON.stringify(h.runtime.state)).toBe(JSON.stringify(rebuilt));

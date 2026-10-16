@@ -150,7 +150,6 @@ export class Harness {
 
 	/** A player writes in the game chat, and the agent reads it. */
 	async player(textValue: string, sender = "alex"): Promise<void> {
-		if (this.runtime.state.chat.cursor === null) await this.drive(this.runtime.pollChat());
 		this.sim.chat.arrive(sender, textValue);
 		await this.drive(this.runtime.pollChat());
 	}

@@ -235,6 +235,22 @@ describe("chat the agent cannot have", () => {
 		h.sim.chat.arrive("alex", "keep from long ago");
 		await h.start();
 		await h.run(3000);
+	test("a message that arrives while the run is starting, after the chat was first read and before the loop reads it again, is delivered once", async () => {
+		const h = await Harness.create({ ignoreMessagesWith: "keep" });
+		open.push(h);
+		const dispatch = h.runtime.dispatch.bind(h.runtime);
+		h.runtime.dispatch = (body) => {
+			if (body.kind === "boot") h.sim.chat.arrive("alex", "keep right at the start");
+
+			return dispatch(body);
+		};
+
+		await h.start();
+		await h.run(15_000);
+		expect(chatInConversation(h)).toHaveLength(1);
+		expect(h.runtime.state.chat.undelivered).toEqual([]);
+	});
+
 		expect(chatInConversation(h)).toEqual([]);
 		await h.player("keep now", "alex");
 		await h.run(15_000);

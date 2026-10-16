@@ -336,7 +336,8 @@ export class AgentRuntime implements ToolHost {
 
 	/**
 	 * Boots the session, takes the bridge, and starts the loops. A live action from the last process is reconciled with the bridge first.
-	 * One frame is fetched before the boot event, so the first notice carries a picture.
+	 * One frame is fetched before the boot event, so the first notice carries a picture. A first run reads the chat there too, so what
+	 * arrives after that read is the run's.
 	 */
 	async start(): Promise<Result<void, ToolRefusal>> {
 		const { port } = this.deps;
@@ -357,7 +358,7 @@ export class AgentRuntime implements ToolHost {
 
 		if (taken.isErr()) return Result.err(new ToolRefusal({ message: taken.error.message }));
 		const bridge = this.input.inspect().session;
-		await this.hub.pollOnce();
+		await Promise.all([this.hub.pollOnce(), this.state.chat.cursor === null ? this.pollChat() : undefined]);
 		this.controller.harness.resume();
 		await this.dispatch({ kind: "boot", boot: this.deps.processBoot, capabilities: caps.value.capabilities, screenReported: caps.value.screenReported, opening: controller.state.boot === null ? this.deps.opening : "", bridge: bridge === null ? null : { session: bridge, boot: taken.value.boot } });
 
