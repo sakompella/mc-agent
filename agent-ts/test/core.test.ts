@@ -70,7 +70,7 @@ describe("parsing at the boundary", () => {
 });
 
 describe("the screen state is a closed type", () => {
-	const good = { kind: "game", title: null, hud: { health: 20, hunger: 20, armor: 0, air: null, xpLevel: 3 }, slots: [], chat: ["lamo joined"] };
+	const good = { kind: "game", title: null, hud: { health: 20, hunger: 20, armor: 0, air: null, xpLevel: 3 }, slots: [] };
 
 	test("a screen state with only what a screen shows parses and renders without a hotbar", () => {
 		const parsed = parseScreenState(good);
@@ -293,11 +293,10 @@ describe("reduce", () => {
 		expect(unchecked.state.claims).toHaveLength(1);
 	});
 
-	test("a screen refresh changes the HUD, chat and slots of the same screen, and never the screen kind", () => {
+	test("a screen refresh changes the HUD and slots of the same screen, and never the screen kind", () => {
 		const rig = new Rig().boot();
-		rig.send({ kind: "screen", screen: { ...gameScreen(), hud: { health: 12, hunger: 9, armor: 0, air: null, xpLevel: 0 }, chat: ["hello"] } });
+		rig.send({ kind: "screen", screen: { ...gameScreen(), hud: { health: 12, hunger: 9, armor: 0, air: null, xpLevel: 0 } } });
 		expect(rig.state.screen.hud?.health).toBe(12);
-		expect(rig.state.screen.chat).toEqual(["hello"]);
 		rig.send({ kind: "screen", screen: { ...gameScreen(), kind: "inventory", title: "Inventory" } });
 		expect(rig.state.screen.kind).toBe("game");
 		expect(rig.effects.filter((e) => e.kind === "notify")).toHaveLength(1);
