@@ -149,6 +149,9 @@ describe("the opening message", () => {
 
 const toolResultsOf = (body: Body): string[] => body.messages.flatMap((m) => m.content.flatMap((block) => (block.type === "tool_result" ? [JSON.stringify(block.content)] : [])));
 
+/** A string as it appears inside the JSON of a tool result. */
+const escaped = (value: string): string => JSON.stringify(value).slice(1, -1);
+
 const textsOf = (body: Body): string[] => body.messages.flatMap((m) => (m.role === "user" ? [m.content.flatMap((block) => (block.type === "text" ? [block.text ?? ""] : [])).join("\n")] : []));
 
 describe("messages from players", () => {
@@ -201,7 +204,7 @@ describe("messages from players", () => {
 		const bodies = await bodiesOf(calls);
 		const compacted = bodies.findIndex((body) => textsOf(body)[0]?.includes(SUMMARY_MARK));
 		expect(compacted).toBeGreaterThan(0);
-		const recalled = bodies.findIndex((body) => toolResultsOf(body).some((result) => result.includes("alex wrote in chat: REMEMBER-ME")));
+		const recalled = bodies.findIndex((body) => toolResultsOf(body).some((result) => result.includes(escaped('alex wrote in chat: "REMEMBER-ME'))));
 		expect(recalled).toBeGreaterThan(compacted);
 
 		for (const body of bodies.slice(compacted, recalled)) {
@@ -209,7 +212,7 @@ describe("messages from players", () => {
 			expect(JSON.stringify(body.messages)).not.toContain("REMEMBER-ME");
 		}
 
-		expect(toolResultsOf(bodies[recalled]!).join("\n")).toContain("alex wrote in chat: REMEMBER-ME the key is under the third flat stone");
+		expect(toolResultsOf(bodies[recalled]!).join("\n")).toContain(escaped('alex wrote in chat: "REMEMBER-ME the key is under the third flat stone"'));
 	});
 
 	test("the say tool has a text and a claim and nothing to reply to", async () => {

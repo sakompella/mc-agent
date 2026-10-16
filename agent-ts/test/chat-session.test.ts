@@ -6,6 +6,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { chatEventFor, chatNotice, chatRequestId } from "../src/chat.ts";
 import { context } from "../src/controller.ts";
 import { text } from "../src/ids.ts";
+import { journalLines } from "../src/journal.ts";
 import { Harness } from "../src/sim/harness.ts";
 
 const open: Harness[] = [];
@@ -214,6 +215,8 @@ describe("chat the agent cannot have", () => {
 		const h = await make({ sim: { chatCapacity: 3 } });
 		await h.run(3000);
 		await h.player("keep zero", "alex");
+		const recallable = new Set(journalLines(journal).map((line) => line.text));
+		expect([...recallable].filter((line) => !line.includes("wrote in chat") && /chat/i.test(line))).toEqual([]);
 		await h.crash();
 
 		for (let i = 1; i <= 7; i++) h.sim.chat.arrive("alex", `keep ${i}`);

@@ -542,7 +542,7 @@ describe("the journal as the agent reads it", () => {
 		const lines = journalLines(rig.journal);
 		const hits = searchJournal(lines, "hut river", 10);
 		expect(hits.length).toBeGreaterThanOrEqual(3);
-		expect(hits[0]).toContain("alex wrote in chat: build a wooden hut near the river");
+		expect(hits[0]).toContain('alex wrote in chat: "build a wooden hut near the river"');
 		expect(hits.join("\n")).not.toMatch(/seed|scene_digest|rcon|telemetry/i);
 		expect(searchJournal(lines, "zzzz", 5)).toEqual([]);
 

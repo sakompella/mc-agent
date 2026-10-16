@@ -1,3 +1,4 @@
+import { chatNotice } from "./chat.ts";
 import { describeIntent, describeOutcome } from "./describe.ts";
 import type { SessionEvent } from "./domain.ts";
 
@@ -28,9 +29,7 @@ export function describeEvent(event: SessionEvent): string[] {
 		case "chat":
 			if (event.arrival.own) return [];
 
-			return [event.arrival.sender === null ? `the game's chat showed: ${event.arrival.text}` : `${event.arrival.sender} wrote in chat: ${event.arrival.text}`];
-		case "chat-gap":
-			return [event.lost === null ? "chat was lost: the game client had restarted" : `chat was lost: ${event.lost} messages were dropped before I read them`];
+			return [chatNotice(event.arrival)];
 		case "operator":
 			return [`operator: ${event.command.kind}`];
 		case "notes":
