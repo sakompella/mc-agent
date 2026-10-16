@@ -231,9 +231,9 @@ describe("rule 5: decide on what the input did", () => {
 			sim: { tickMs: 400 },
 			movementScript: turning,
 			movementLatencyMs: () => {
-				const kind = harness?.runtime.controller.state.control.action?.kind;
+				const control = harness?.runtime.controller.state.control;
 
-				if (kind === "proposed" || kind === "admitted") waiting.push(kind);
+				for (const kind of [control?.hold?.kind, control?.pulse?.kind]) if (kind === "proposed" || kind === "admitted") waiting.push(kind);
 
 				return 300;
 			},

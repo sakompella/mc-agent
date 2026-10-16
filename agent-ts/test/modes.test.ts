@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import type { DecisionBasis } from "../src/domain.ts";
+import { pictureShowsInputs } from "../src/admit.ts";
+import type { ActionProposal, DecisionBasis } from "../src/domain.ts";
 import { degrees, worldPathOf } from "../src/domain.ts";
-import { decisionId } from "../src/ids.ts";
+import { bridgeInstant, commandId, decisionId, instant } from "../src/ids.ts";
 import { BOOT, move, Rig, t } from "./support.ts";
 
 const look = { intent: { kind: "look", yaw: degrees(15), pitch: degrees(0), overMs: 0 }, stopWhen: [], reason: t("turn") } as const;
@@ -54,5 +55,58 @@ describe("a reply counts only from the path that fits the action mode it started
 		rig.send({ kind: "hand-back", decision: started.decision, reason: "unsure", why: t("the instruction names nothing I can see") });
 		expect(rig.state.inflight.instinct).toBeNull();
 		expect(rig.state.control.instruction).toBeNull();
+	});
+});
+
+describe("hold and pulse", () => {
+	const interact = { intent: { kind: "hold-interaction", button: "use", duration: 2000, anchor: null }, stopWhen: [], reason: t("hold use") } as const;
+	const direct = (rig: Rig, proposal: ActionProposal) => rig.send({ kind: "direct", observation: rig.observation(), proposal });
+
+	test("within one path a pulse runs alongside the hold and does not end it", () => {
+		const rig = new Rig().boot();
+		direct(rig, interact);
+		direct(rig, look);
+		expect([rig.state.control.hold?.kind, rig.state.control.pulse?.kind]).toEqual(["proposed", "proposed"]);
+		expect(rig.effects.filter((e) => e.kind === "start-action")).toHaveLength(2);
+	});
+
+	test("a new hold replaces the hold and leaves the pulse; a stop ends both", () => {
+		const rig = new Rig().boot();
+		direct(rig, interact);
+		direct(rig, look);
+		const pulse = rig.state.control.pulse;
+		direct(rig, { ...interact, intent: { ...interact.intent, button: "attack" } });
+		expect(rig.state.control.pulse).toEqual(pulse);
+		direct(rig, { intent: { kind: "stop" }, stopWhen: [], reason: t("stop") });
+		expect(rig.state.control.hold?.kind === "proposed" && rig.state.control.hold.action.proposal.intent.kind).toBe("stop");
+		expect(rig.state.control.pulse).toMatchObject({ kind: "terminal", outcome: { kind: "superseded" } });
+	});
+
+	test("an action from another path ends both slots: the mind's direct action suspends movement's hold", () => {
+		const rig = new Rig().boot().instruct();
+		rig.returned(rig.start(), move());
+		expect(rig.state.control.hold?.kind).toBe("proposed");
+		direct(rig, look);
+		expect(rig.state.control.hold).toMatchObject({ kind: "terminal", outcome: { kind: "superseded" } });
+		expect(rig.state.control.pulse?.kind).toBe("proposed");
+	});
+
+	test("no decision starts while either slot waits to be applied, and both count once each when applied", () => {
+		const rig = new Rig().boot();
+		direct(rig, interact);
+		const hold = rig.state.control.hold;
+
+		if (hold?.kind !== "proposed") throw new Error("the hold should be proposed");
+		rig.send({ kind: "action", action: hold.action.id, state: { kind: "running", action: hold.action, command: commandId("c1"), appliedAt: bridgeInstant(1), appliedLocal: instant(rig.t) } });
+		rig.advance(200);
+		expect(pictureShowsInputs(rig.state, rig.observation())).toBe(true);
+		direct(rig, look);
+		expect(pictureShowsInputs(rig.state, rig.observation())).toBe(false);
+		const pulse = rig.state.control.pulse;
+
+		if (pulse?.kind !== "proposed") throw new Error("the pulse should be proposed");
+		rig.send({ kind: "action", action: pulse.action.id, state: { kind: "running", action: pulse.action, command: commandId("c2"), appliedAt: bridgeInstant(2), appliedLocal: instant(rig.t) } });
+		expect(rig.state.control.applied.map((a) => a.kind)).toEqual(["hold-interaction", "look"]);
+		expect(rig.state.control.hold?.kind).toBe("running");
 	});
 });

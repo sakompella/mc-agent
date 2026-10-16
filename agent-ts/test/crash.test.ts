@@ -35,7 +35,7 @@ describe("a crash and a restart", () => {
 		h.sim.faults.extraTransportMs = 500;
 		const reply = await h.drive(h.runtime.direct({ kind: "tap", key: "inventory" }, "open the inventory"));
 		expect(reply.isOk()).toBe(true);
-		const live = h.runtime.state.control.action;
+		const live = h.runtime.state.control.pulse;
 
 		if (live === null || live.kind === "terminal") throw new Error("an action should be live");
 		const id = live.action.id;
@@ -59,7 +59,7 @@ describe("a crash and a restart", () => {
 		await h.drive(h.runtime.stopMovement());
 		await h.run(4000);
 		await h.drive(h.runtime.direct({ kind: "tap", key: "inventory" }, "open the inventory"));
-		const live = h.runtime.state.control.action;
+		const live = h.runtime.state.control.pulse;
 
 		if (live === null || live.kind === "terminal") throw new Error("an action should be live");
 		const id = live.action.id;

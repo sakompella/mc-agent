@@ -192,7 +192,7 @@ describe("reduce", () => {
 		expect(rig.state.control.instruction?.revision).toBe(instruction?.revision);
 		rig.returned(started, move());
 		expect(rig.effects.some((e) => e.kind === "start-action")).toBe(true);
-		expect(rig.state.control.action?.kind).toBe("proposed");
+		expect(rig.state.control.hold?.kind).toBe("proposed");
 	});
 
 	test("damage tells the mind urgently, with from and to and no claim that anything was stopped", () => {
@@ -317,7 +317,7 @@ describe("reduce", () => {
 		const rig = new Rig().boot().instruct();
 		const started = rig.start("gui");
 		rig.returned(started, { intent: { kind: "tap", key: "close_screen" }, stopWhen: [], reason: t("close") });
-		expect(rig.state.control.action).toBeNull();
+		expect([rig.state.control.hold, rig.state.control.pulse]).toEqual([null, null]);
 	});
 
 	const op = fc.oneof(
@@ -428,7 +428,7 @@ describe("admission", () => {
 		const rig = new Rig().boot().instruct();
 		const first = rig.start();
 		rig.returned(first, move());
-		const proposed = rig.state.control.action;
+		const proposed = rig.state.control.hold;
 
 		if (proposed?.kind !== "proposed") throw new Error("the first action should be proposed");
 		const before = rig.start();
@@ -510,7 +510,7 @@ describe("notes, reminders and compaction pieces", () => {
 		const summary = buildSummary(rig.state, [], instant(rig.t));
 		expect(summary.startsWith(`${SUMMARY_MARK}\nYour notes (revision 1), unchanged:\n${parsed}\n`)).toBe(true);
 		expect(summary).not.toContain("red door closed");
-		const live = rig.state.control.action;
+		const live = rig.state.control.hold;
 
 		if (live?.kind !== "proposed") throw new Error("an action should be live");
 		expect(summary.indexOf(live.action.id)).toBeGreaterThan(parsed.length);

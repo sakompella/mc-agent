@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import type { Clock } from "./clock.ts";
 import { pictureShowsInputs } from "./admit.ts";
 import type { SessionController } from "./controller.ts";
-import type { AgentSession, DecisionBasis, DecisionFailure, DecisionPath } from "./domain.ts";
+import { type AgentSession, type DecisionBasis, type DecisionFailure, type DecisionPath, liveActions } from "./domain.ts";
 import type { DecisionId, Instant, ObservationId } from "./ids.ts";
 import { decisionId, instant, text } from "./ids.ts";
 import type { ErrorSink } from "./errors.ts";
@@ -135,9 +135,8 @@ export class Controllers {
 		if (this.movementCall !== null || control.owner !== "movement" || control.instruction === null || s.mode === "disconnected" || s.screen.kind !== "game") return;
 
 		if (s.inflight.movement !== null || s.inflight.gui !== null) return;
-		const held = control.action;
 
-		if (held !== null && held.kind !== "terminal" && held.action.path !== "movement") return;
+		if (liveActions(control).some((held) => held.action.path !== "movement")) return;
 
 		if (now - this.lastMovement < this.config.movementMinIntervalMs || this.backedOff(now)) return;
 		const frame = hub.latest();
@@ -168,8 +167,7 @@ export class Controllers {
 	}
 
 	private controlPacket(state: AgentSession, { observation, heightGrid, crosshair, entities }: HubFrame, at: Instant): ControlPacket {
-		const action = state.control.action;
-		const running = action !== null && action.kind !== "terminal" ? action.action : null;
+		const running = liveActions(state.control)[0]?.action ?? null;
 
 		return {
 			image: observation.image,
@@ -219,9 +217,8 @@ export class Controllers {
 		if (this.guiCall !== null || control.owner !== "gui" || s.inflight.gui !== null || s.inflight.movement !== null) return;
 
 		if (s.mode === "paused" || s.mode === "stopped") return;
-		const held = control.action;
 
-		if (held !== null && held.kind !== "terminal") return;
+		if (liveActions(control).length > 0) return;
 
 		if (now - this.lastGui < this.config.guiMinIntervalMs || this.backedOff(now)) return;
 		const frame = hub.latest();

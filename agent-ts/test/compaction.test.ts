@@ -92,13 +92,13 @@ describe("compaction follows the game", () => {
 		await h.drive(h.runtime.stopMovement());
 		await h.run(5000);
 		await h.drive(h.runtime.direct({ kind: "hold-interaction", button: "use", duration: 2000, anchor: null }, "hold use"));
-		const running = h.runtime.state.control.action;
+		const running = h.runtime.state.control.hold;
 
 		if (running === null || running.kind === "terminal") throw new Error("an action should be live");
 		const { id, validUntil } = running.action;
 		await h.drive(h.runtime.compactNow("a compaction while an action runs"));
 		expect(h.runtime.state.compactions).toBe(1);
-		const after = h.runtime.state.control.action;
+		const after = h.runtime.state.control.hold;
 		expect(after !== null && after.kind !== "terminal" && after.action.id === id && after.action.validUntil === validUntil).toBe(true);
 		await h.player("what are you doing?");
 		await h.run(4000);

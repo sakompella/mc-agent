@@ -162,6 +162,18 @@ export type ActionState =
 	| { kind: "running"; action: AcceptedAction; command: CommandId; appliedAt: BridgeInstant; appliedLocal: Instant }
 	| { kind: "terminal"; id: ActionId; action: AcceptedAction; outcome: ActionOutcome };
 
+export type LiveAction = Exclude<ActionState, { kind: "terminal" }>;
+
+export const isLive = (s: ActionState | null): s is LiveAction => s !== null && s.kind !== "terminal";
+
+/**
+ * Where an action runs. A hold holds keys: a move, a held interaction, or a stop, which lets go of them. A pulse is one-shot: a look, a
+ * tap or a click. Within one path a pulse runs alongside the hold; a new hold replaces the hold, and a stop ends both.
+ */
+export type InputSlot = "hold" | "pulse";
+
+export const slotOf = (intent: MotorIntent): InputSlot => (intent.kind === "look" || intent.kind === "tap" || intent.kind === "ui-click" ? "pulse" : "hold");
+
 export type VisualAnchor = { id: VisualAnchorId; observation: ObservationId; region: Rect01 };
 
 /** What the main model told the movement controller to do. It is a short instruction in words, not a route. */
@@ -272,7 +284,9 @@ export type ControlState = {
 	instruction: MovementInstruction | null;
 	/** What the GUI controller was asked for, and what it did lately. Bounded. */
 	gui: { instruction: BoundedText | null; recent: readonly string[] };
-	action: ActionState | null;
+	/** The held keys and the one-shot input, each the newest action of its slot (`InputSlot`). */
+	hold: ActionState | null;
+	pulse: ActionState | null;
 	/** Inputs the bridge applied recently, newest last. Bounded. */
 	applied: readonly AppliedInput[];
 	/** Steps the movement controller took under the current instruction. */
@@ -290,6 +304,9 @@ export type OutgoingChat = { id: ChatSendId; text: BoundedText };
 export type ChatState = { cursor: ChatCursor | null; undelivered: readonly ChatArrival[]; outbox: readonly OutgoingChat[] };
 
 export type Inflight = { decision: DecisionId; startedAt: Instant; basis: DecisionBasis };
+
+/** The actions of both slots that have not ended, the hold first. */
+export const liveActions = (control: Pick<ControlState, "hold" | "pulse">): LiveAction[] => [control.hold, control.pulse].filter(isLive);
 
 /** The agent. The whole value is JSON: the working snapshot stores it and the journal rebuilds it. */
 export type AgentSession = {

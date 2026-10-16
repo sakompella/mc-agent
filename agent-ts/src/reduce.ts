@@ -20,7 +20,7 @@ import type {
 	Transition,
 	VisualSignal,
 } from "./domain.ts";
-import { isWorldPath } from "./domain.ts";
+import { type InputSlot, isLive, isWorldPath, liveActions, slotOf } from "./domain.ts";
 import type { ChatArrival } from "./chat.ts";
 import { isAhead } from "./chat.ts";
 import type { ActionId, BootId, DecisionId, Instant, ObservationId, SessionId } from "./ids.ts";
@@ -63,7 +63,7 @@ export function initialSession(id: SessionId, profile: AgentProfile): AgentSessi
 		capabilities: [],
 		cursor: eventId(0),
 		safetyRevision: revision(0),
-		control: { bridgeSession: null, fence: fence(1), owner: "none", actionMode: "careful", instruction: null, gui: { instruction: null, recent: [] }, action: null, applied: [], steps: { count: 0, since: instant(0) } },
+		control: { bridgeSession: null, fence: fence(1), owner: "none", actionMode: "careful", instruction: null, gui: { instruction: null, recent: [] }, hold: null, pulse: null, applied: [], steps: { count: 0, since: instant(0) } },
 		screen: initialScreen(),
 		frames: { latest: null, used: {} },
 		notes: { text: null, revision: revision(0) },
@@ -86,7 +86,18 @@ const keepLast = <T>(items: readonly T[], n: number): T[] => (items.length > n ?
 
 const actionIdOf = (s: ActionState): ActionId => (s.kind === "terminal" ? s.id : s.action.id);
 
-const live = (s: ActionState | null): s is Exclude<ActionState, { kind: "terminal" }> => s !== null && s.kind !== "terminal";
+const SLOTS: readonly InputSlot[] = ["hold", "pulse"];
+
+const terminal = (action: AcceptedAction, outcome: ActionOutcome): ActionState => ({ kind: "terminal", id: action.id, action, outcome });
+
+/** Ends what still runs in a slot with this outcome, in the state and in the recent outcomes. */
+function endSlot(d: Draft, slot: InputSlot, outcome: ActionOutcome): void {
+	const running = d.s.control[slot];
+
+	if (!isLive(running)) return;
+	addRecent(d, describeOutcome(running.action, outcome));
+	setControl(d, { [slot]: terminal(running.action, outcome) });
+}
 
 type Draft = { s: AgentSession; effects: Effect[]; at: Instant; config: ReduceConfig };
 
@@ -107,15 +118,9 @@ const screenText = (d: Draft): string => renderScreenState(d.s.screen);
 
 /** Ends the authority of every earlier input: a new generation, the running action cancelled. The instruction goes too unless it is kept. */
 function revokeInput(d: Draft, reason: CancelReason, keepInstruction = false): void {
-	const running = d.s.control.action;
 	const next = nextFence(d.s.control.fence);
 
-	if (live(running)) {
-		const outcome: ActionOutcome = { kind: "cancelled", reason };
-		addRecent(d, describeOutcome(running.action, outcome));
-		setControl(d, { action: { kind: "terminal", id: running.action.id, action: running.action, outcome } });
-	}
-
+	for (const slot of SLOTS) endSlot(d, slot, { kind: "cancelled", reason });
 	setControl(d, { fence: next });
 
 	if (!keepInstruction) setControl(d, { instruction: null, owner: d.s.control.owner === "movement" ? "none" : d.s.control.owner });
@@ -157,12 +162,11 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 		claimCheck: null,
 		mode: wasHeld ? d.s.mode : first ? "playing" : "recovering",
 	};
-	const running = d.s.control.action;
 
-	if (live(running)) {
-		const outcome: ActionOutcome = { kind: "application-unknown", command: running.kind === "proposed" ? null : running.command };
-		addRecent(d, describeOutcome(running.action, outcome));
-		setControl(d, { action: { kind: "terminal", id: running.action.id, action: running.action, outcome } });
+	for (const slot of SLOTS) {
+		const running = d.s.control[slot];
+
+		if (isLive(running)) endSlot(d, slot, { kind: "application-unknown", command: running.kind === "proposed" ? null : running.command });
 	}
 
 	setControl(d, { applied: [], bridgeSession: e.bridge, instruction: null, owner: "none", gui: { instruction: null, recent: [] }, steps: { count: 0, since: d.at }, actionMode: first ? (e.actionMode ?? "careful") : d.s.control.actionMode });
@@ -251,13 +255,18 @@ function onVisual(d: Draft, e: Extract<SessionEvent, { kind: "visual" }>): void 
 }
 
 function onAction(d: Draft, e: Extract<SessionEvent, { kind: "action" }>): void {
-	const held = d.s.control.action;
-	const incoming = e.state;
-	const same = held !== null && actionIdOf(held) === e.action;
-	const refinesUnknown = held?.kind === "terminal" && held.outcome.kind === "application-unknown" && incoming.kind === "terminal" && same;
+	const slot = SLOTS.find((s) => {
+		const held = d.s.control[s];
 
-	if (!same || (held.kind === "terminal" && !refinesUnknown)) return;
-	setControl(d, { action: incoming });
+		return held !== null && actionIdOf(held) === e.action;
+	});
+
+	const held = slot === undefined ? null : d.s.control[slot];
+	const incoming = e.state;
+	const refinesUnknown = held?.kind === "terminal" && held.outcome.kind === "application-unknown" && incoming.kind === "terminal";
+
+	if (slot === undefined || held === null || (held.kind === "terminal" && !refinesUnknown)) return;
+	setControl(d, { [slot]: incoming });
 
 	if (incoming.kind === "running") {
 		const { intent } = incoming.action.proposal;
@@ -340,13 +349,22 @@ function onOperator(d: Draft, command: OperatorCommand): void {
 	}
 }
 
+/**
+ * Puts an admitted action into its slot. A new hold replaces the hold and a new pulse the pulse. A stop, or an action from another path
+ * than what runs, ends both slots: a direct action suspends delegation, and the GUI controller takes over from movement.
+ */
 function startAction(d: Draft, action: AcceptedAction): void {
 	if (d.s.mode === "recovering" && action.path === "direct") d.s = { ...d.s, mode: "playing" };
-	const previous = d.s.control.action;
+	const slot = slotOf(action.proposal.intent);
+	const superseded: ActionOutcome = { kind: "superseded", by: action.id };
+	const endsBoth = action.proposal.intent.kind === "stop" || liveActions(d.s.control).some((running) => running.action.path !== action.path);
+	const previous = d.s.control[slot];
 
-	if (live(previous)) addRecent(d, describeOutcome(previous.action, { kind: "superseded", by: action.id }));
+	if (isLive(previous)) addRecent(d, describeOutcome(previous.action, superseded));
+
+	if (endsBoth) endSlot(d, slot === "hold" ? "pulse" : "hold", superseded);
 	d.s = { ...d.s, counters: { ...d.s.counters, action: d.s.counters.action + 1 } };
-	setControl(d, { action: { kind: "proposed", action } });
+	setControl(d, { [slot]: { kind: "proposed", action } });
 	d.effects.push({ kind: "start-action", action });
 }
 

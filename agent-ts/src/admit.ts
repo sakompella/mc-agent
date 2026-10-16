@@ -1,6 +1,6 @@
 import { Result, TaggedError } from "better-result";
 import type { AcceptedAction, ActionProposal, AgentSession, AppliedInput, DecisionBasis, MotorCapability, MotorIntent, ObservationMeta, Rejection, StopCondition } from "./domain.ts";
-import { isWorldPath, worldPathOf } from "./domain.ts";
+import { isWorldPath, liveActions, worldPathOf } from "./domain.ts";
 import type { ActionId, DecisionId, Instant } from "./ids.ts";
 import { mintId, plus } from "./ids.ts";
 import { isGameScreen, type ScreenKind } from "./screen.ts";
@@ -41,9 +41,9 @@ const captureTime = (o: ObservationMeta): Instant => plus(o.receivedAt, -o.captu
 /** The inputs the bridge applied since the picture was taken, which the picture does not show. It is an order rule: how old the picture is does not matter. */
 export const appliedSince = (session: AgentSession, observation: ObservationMeta): readonly AppliedInput[] => session.control.applied.filter((i) => i.at >= captureTime(observation));
 
-/** Whether a decision may start on this picture: no input has been applied since it was taken, and none is still waiting to be applied, so no input is missing from it. */
+/** Whether a decision may start on this picture: no input has been applied since it was taken, and none of either slot is still waiting to be applied, so no input is missing from it. */
 export const pictureShowsInputs = (session: AgentSession, observation: ObservationMeta): boolean => {
-	const waiting = session.control.action?.kind === "proposed" || session.control.action?.kind === "admitted";
+	const waiting = liveActions(session.control).some((s) => s.kind === "proposed" || s.kind === "admitted");
 
 	return !waiting && appliedSince(session, observation).length === 0;
 };
@@ -128,7 +128,7 @@ export function admit(proposal: ActionProposal, basis: DecisionBasis, session: A
 
 	if (basis.path !== "direct") {
 		const since = appliedSince(session, observation);
-		const running = control.action;
+		const running = control.hold;
 		const moving = running !== null && (running.kind === "admitted" || running.kind === "running") && running.action.proposal.intent.kind === "move";
 		const continuation = intent.kind === "move" && since.every((i) => i.kind === "move" && i.direction === intent.direction);
 		const recoveryTap = intent.kind === "tap" && (intent.key === "respawn" || intent.key === "close_screen");

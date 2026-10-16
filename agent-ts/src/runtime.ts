@@ -9,7 +9,7 @@ import { buildSummary, type CompactionConfig, DEFAULT_COMPACTION, piPolicy, shou
 import { context, SessionController } from "./controller.ts";
 import { Controllers, type ControllersConfig } from "./controllers.ts";
 import { describeIntent } from "./describe.ts";
-import type { ActionOutcome, AcceptedAction, AgentProfile, AgentSession, EventBody, SessionEvent, MotorIntent, Notice, OperatorCommand, OutgoingChat, Rect01, RefusedDecision, Transition } from "./domain.ts";
+import { type ActionOutcome, type AcceptedAction, type AgentProfile, type AgentSession, type EventBody, type SessionEvent, type MotorIntent, type Notice, type OperatorCommand, type OutgoingChat, type Rect01, type RefusedDecision, type Transition, liveActions } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
 import type { BootId, SessionId } from "./ids.ts";
@@ -357,12 +357,18 @@ export class AgentRuntime implements ToolHost {
 		const { port } = this.deps;
 		const { controller } = this;
 		const previous = controller.state.control;
-		const wasLive = previous.action !== null && previous.action.kind !== "terminal" ? previous.action.action : null;
-		let reconciled: ActionOutcome | null = null;
+		const wasLive = liveActions(previous).map((s) => s.action);
+		const reconciled: { action: AcceptedAction; outcome: ActionOutcome }[] = [];
 
-		if (wasLive !== null && previous.bridgeSession !== null) {
-			const status = await port.status(previous.bridgeSession.session);
-			reconciled = status.isOk() ? reconcileOutcome(wasLive, previous.bridgeSession.boot, status.value) : null;
+		if (wasLive.length > 0 && previous.bridgeSession !== null) {
+			const { bridgeSession } = previous;
+			const status = await port.status(bridgeSession.session);
+
+			for (const action of wasLive) {
+				const outcome = status.isOk() ? reconcileOutcome(action, bridgeSession.boot, status.value) : null;
+
+				if (outcome !== null) reconciled.push({ action, outcome });
+			}
 		}
 
 		const caps = await port.capabilities();
@@ -376,7 +382,7 @@ export class AgentRuntime implements ToolHost {
 		this.controller.harness.resume();
 		await this.dispatch({ kind: "boot", boot: this.deps.processBoot, capabilities: caps.value.capabilities, screenReported: caps.value.screenReported, opening: controller.state.boot === null ? this.deps.opening : "", bridge: bridge === null ? null : { session: bridge, boot: taken.value.boot } });
 
-		if (wasLive !== null && reconciled !== null) await this.dispatch({ kind: "action", action: wasLive.id, state: { kind: "terminal", id: wasLive.id, action: wasLive, outcome: reconciled } });
+		for (const { action, outcome } of reconciled) await this.dispatch({ kind: "action", action: action.id, state: { kind: "terminal", id: action.id, action, outcome } });
 
 		for (const arrival of this.state.chat.undelivered) await this.deliverChat(arrival);
 		this.hub.subscribe((event) => this.onHub(event));

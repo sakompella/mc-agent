@@ -1,4 +1,5 @@
 import { appendFileSync } from "node:fs";
+import { liveActions } from "../../src/domain.ts";
 import { Harness } from "../../src/sim/harness.ts";
 
 /**
@@ -21,9 +22,7 @@ if (mode === "first") {
 	await h.run(4000);
 
 	for (let i = 0; i < 400; i++) {
-		const action = h.runtime.state.control.action;
-
-		if (action !== null && action.kind !== "terminal" && h.runtime.state.notes.text !== null) break;
+		if (liveActions(h.runtime.state.control).length > 0 && h.runtime.state.notes.text !== null) break;
 		await h.run(50, 50);
 	}
 

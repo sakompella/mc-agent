@@ -1,7 +1,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import type { CompactionPolicy } from "@earendil-works/pi-durable";
 import { describeIntent } from "./describe.ts";
-import type { AgentSession } from "./domain.ts";
+import { type AgentSession, liveActions } from "./domain.ts";
 import type { Instant } from "./ids.ts";
 import { isGameScreen, renderScreenState } from "./screen.ts";
 import { notesPage } from "./reduce.ts";
@@ -40,7 +40,7 @@ export const DEFAULT_COMPACTION: CompactionConfig = {
 /** The agent is busy when it is moving, holding an input, in a menu, or just got hurt. Then a compaction waits for a turn boundary. */
 export function isBusy(state: AgentSession, now: Instant, config: CompactionConfig): boolean {
 	const { control } = state;
-	const acting = control.action !== null && control.action.kind !== "terminal";
+	const acting = liveActions(control).length > 0;
 	const hurt = state.lastDamageAt !== null && now - state.lastDamageAt < config.hazardMs;
 
 	return acting || control.owner !== "none" || control.instruction !== null || !isGameScreen(state.screen.kind) || hurt || state.mode === "recovering" || state.mode === "disconnected";
@@ -116,9 +116,8 @@ function digest(messages: readonly Message[]): string {
 export function buildSummary(state: AgentSession, messages: readonly Message[], now: Instant): string {
 	const { control } = state;
 	const lines = [SUMMARY_MARK, notesPage(state)];
-	const running = control.action !== null && control.action.kind !== "terminal" ? control.action.action : null;
 
-	if (running !== null) {
+	for (const { action: running } of liveActions(control)) {
 		lines.push(`An input is running: ${running.id} (${describeIntent(running.proposal.intent)}), under generation ${control.fence}, ending in ${Math.max(0, Math.round(running.validUntil - now))} ms. It was not interrupted by this compaction.`);
 	}
 

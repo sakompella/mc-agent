@@ -40,11 +40,11 @@ class Feed {
 /** The first move of an instruction, proposed and waiting for the bridge. */
 const proposedMove = (rig: Rig): AcceptedAction => {
 	rig.returned(rig.start(), move());
-	const { action } = rig.state.control;
+	const { hold } = rig.state.control;
 
-	if (action?.kind !== "proposed") throw new Error("the move should be proposed");
+	if (hold?.kind !== "proposed") throw new Error("the move should be proposed");
 
-	return action.action;
+	return hold.action;
 };
 
 const terminal = (rig: Rig, action: AcceptedAction, outcome: ActionOutcome): void => {

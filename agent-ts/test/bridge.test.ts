@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { VirtualClock } from "../src/clock.ts";
 import { MANDATORY_STOPS } from "../src/admit.ts";
-import type { AcceptedAction, ActionProposal, EventBody, Observation, VisualSignal } from "../src/domain.ts";
+import type { AcceptedAction, ActionProposal, DecisionPath, EventBody, Observation, VisualSignal } from "../src/domain.ts";
+import { degrees } from "../src/domain.ts";
 import { bootId, bridgeInstant, commandId, controlSessionId, fence as fenceOf, instant, mintId, observationId, sessionId, text } from "../src/ids.ts";
 import { InputController } from "../src/input-controller.ts";
 import { initialScreen } from "../src/screen.ts";
@@ -43,10 +44,10 @@ class Bench {
 		return { session, generation };
 	}
 
-	action(proposal: ActionProposal, ms = 600, fence = 1): AcceptedAction {
+	action(proposal: ActionProposal, ms = 600, fence = 1, path: DecisionPath = "direct"): AcceptedAction {
 		this.n += 1;
 
-		return { id: mintId<"Action">("act", this.n), decision: null, path: "direct", fence: fenceOf(fence), basedOn: observationId("o1"), issuedAt: instant(this.clock.now()), validUntil: instant(this.clock.now() + ms), proposal };
+		return { id: mintId<"Action">("act", this.n), decision: null, path, fence: fenceOf(fence), basedOn: observationId("o1"), issuedAt: instant(this.clock.now()), validUntil: instant(this.clock.now() + ms), proposal };
 	}
 
 	terminal(id: string) {
@@ -252,5 +253,56 @@ describe("the input controller", () => {
 		await b.clock.until(b.input.replace(action));
 		await b.clock.advance(300);
 		expect(b.world.taps).toEqual(["inventory"]);
+	});
+});
+
+describe("the input controller's two slots", () => {
+	const look = (yaw = 15): ActionProposal => ({ intent: { kind: "look", yaw: degrees(yaw), pitch: degrees(0), overMs: 0 }, stopWhen: [], reason: text("turn", 20) });
+
+	test("a look from the same path goes out once beside a running hold, and the hold keeps its keys and its lease loop", async () => {
+		const b = new Bench();
+		await b.boot();
+		const walk = b.action(hold("forward", 1000), 1000, 1, "movement");
+		await b.clock.until(b.input.replace(walk));
+		await b.clock.advance(200);
+		const turn = b.action(look(), 600, 1, "movement");
+		await b.clock.until(b.input.replace(turn));
+		await b.clock.advance(200);
+		expect(b.sim.applied.filter((a) => a.kind === "look")).toHaveLength(1);
+		expect(forwardKeys(b)).toEqual(["forward"]);
+		expect(b.terminal(walk.id)).toEqual([]);
+		expect(b.terminal(turn.id)).toEqual([{ kind: "expired" }]);
+		await b.clock.advance(800);
+		expect(b.terminal(walk.id)).toEqual([{ kind: "expired" }]);
+		expect(checkBridgeLog(b.sim, 120)).toEqual([]);
+	});
+
+	test("an action from another path supersedes the hold and the pulse", async () => {
+		const b = new Bench();
+		await b.boot();
+		const walk = b.action(hold("forward", 1000), 1000, 1, "movement");
+		await b.clock.until(b.input.replace(walk));
+		const tap = b.action({ intent: { kind: "tap", key: "inventory" }, stopWhen: [], reason: text("open", 10) }, 800, 1, "direct");
+		await b.clock.until(b.input.replace(tap));
+		expect(b.terminal(walk.id)).toEqual([{ kind: "superseded", by: tap.id }]);
+	});
+
+	test("a pulse that replaces one not yet applied ends it as superseded, and a stop of the fence ends both slots", async () => {
+		const b = new Bench();
+		await b.boot();
+		const walk = b.action(hold("forward", 1000), 1000, 1, "movement");
+		await b.clock.until(b.input.replace(walk));
+		b.sim.faults.extraTransportMs = 300;
+		const first = b.action(look(15), 600, 1, "movement");
+		const older = b.input.replace(first);
+		const second = b.action(look(-15), 600, 1, "movement");
+		const newer = b.input.replace(second);
+		await b.clock.until(older, 1000);
+		expect(b.terminal(first.id)).toEqual([{ kind: "superseded", by: second.id }]);
+		await b.clock.until(b.input.stop(fenceOf(3), "operator-stop"));
+		await b.clock.until(newer, 2000);
+		expect(b.terminal(walk.id)).toEqual([{ kind: "cancelled", reason: "operator-stop" }]);
+		expect(b.terminal(second.id)).toEqual([{ kind: "cancelled", reason: "operator-stop" }]);
+		expect(b.input.inspect()).toMatchObject({ hold: null, pulse: null });
 	});
 });
