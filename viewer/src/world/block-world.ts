@@ -131,10 +131,13 @@ export class BlockWorld implements MesherWorld {
 
 	private makeBlock(entry: PaletteEntry): WorldBlock {
 		const state = parseBlockState(entry.state);
-		const name = state?.namespace === "minecraft" ? state.name : entry.state;
+		const stateName = state?.namespace === "minecraft" ? state.name : entry.state;
+		// The game draws a bubble column as water.
+		const bubbles = stateName === "bubble_column";
+		const name = bubbles ? "water" : stateName;
 		const definition = this.blockStates[name];
 		const drawable = definition !== undefined && (FLUIDS.has(name) || variantsOf(definition).some((v) => v.model.elements.length > 0));
-		const properties = Object.fromEntries(Object.entries(state?.properties ?? {}).map(([key, value]) => [key, typedProperty(value ?? "")]));
+		const properties = Object.fromEntries(Object.entries(bubbles ? {} : (state?.properties ?? {})).map(([key, value]) => [key, typedProperty(value ?? "")]));
 		let type = this.types.get(name);
 
 		if (type === undefined) {
