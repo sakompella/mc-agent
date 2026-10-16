@@ -17,6 +17,7 @@
     "vec3": "0.1.10"
   },
   "devDependencies": {
+    "@hegeldev/hegel": "0.4.10",
     "@types/bun": "1.4.2",
     "fast-check": "4.10.2",
     "minecraft-data": "3.117.0",

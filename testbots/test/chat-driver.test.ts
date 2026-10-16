@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import fc from "fast-check";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
 import { parseBotName } from "../src/bot-name.ts";
 import { parseCommand, runChatDriver, type DriverEvent } from "../src/chat-driver.ts";
 import { startLocalServer, type LocalServer } from "./local-server.ts";
@@ -51,9 +52,11 @@ const name = parseBotName("tb_alpha").unwrap();
 
 describe("parseCommand", () => {
 	test("say keeps the text exactly, spaces included", () => {
-		const text = fc.string({ minLength: 1 }).filter((candidate) => !candidate.includes("\n"));
+		hegel.test((tc) => {
+			const text = tc.draw(gs.text({ minSize: 1 }).filter((candidate) => !candidate.includes("\n")));
 
-		fc.assert(fc.property(text, (line) => expect(parseCommand(`say ${line}`).unwrap()).toEqual({ kind: "say", text: line })));
+			expect(parseCommand(`say ${text}`).unwrap()).toEqual({ kind: "say", text });
+		});
 	});
 
 	test("leave, and nothing else, is leave", () => {
