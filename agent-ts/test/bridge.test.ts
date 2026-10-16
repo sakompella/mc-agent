@@ -166,6 +166,27 @@ describe("the input controller", () => {
 		expect(checkBridgeLog(b.sim, 120)).toEqual([]);
 	});
 
+	test("a stop that lands before the bridge answers the first command still settles replace, with the action's terminal state", async () => {
+		const b = new Bench();
+		await b.boot();
+		const action = b.action(hold("forward", 1000), 1000);
+		const first = b.input.replace(action);
+		await b.clock.until(b.input.stop(fenceOf(5), "safety"));
+		const state = await b.clock.until(first, 1000);
+		expect(state).toMatchObject({ kind: "terminal", id: action.id, outcome: { kind: "cancelled", reason: "safety" } });
+	});
+
+	test("a newer action that supersedes one before its first answer settles the older replace", async () => {
+		const b = new Bench();
+		await b.boot();
+		const first = b.action(hold("forward", 1000), 1000);
+		const older = b.input.replace(first);
+		const second = b.action(hold("back"), 400);
+		await b.clock.until(b.input.replace(second));
+		const state = await b.clock.until(older, 1000);
+		expect(state).toMatchObject({ kind: "terminal", id: first.id, outcome: { kind: "superseded", by: second.id } });
+	});
+
 	/** Hands the input controller a frame that carries `signal`, one tick after the move began. */
 	const frameWith = async (b: Bench, signal: VisualSignal): Promise<void> => {
 		const frame = (await b.clock.until(b.sim.newestFrame())).unwrap("f")!;

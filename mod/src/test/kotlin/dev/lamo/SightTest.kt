@@ -1,13 +1,13 @@
 package dev.lamo
 
-import net.jqwik.api.Arbitraries
-import net.jqwik.api.Arbitrary
-import net.jqwik.api.Combinators
-import net.jqwik.api.ForAll
-import net.jqwik.api.Property
-import net.jqwik.api.Provide
-import net.jqwik.api.constraints.DoubleRange
-import net.jqwik.api.constraints.IntRange
+import dev.hegel.Generators.composite
+import dev.hegel.Generators.doubles
+import dev.hegel.Generators.fromRegex
+import dev.hegel.Generators.integers
+import dev.hegel.Generators.lists
+import dev.hegel.Generators.sampledFrom
+import dev.hegel.HegelTest
+import dev.hegel.TestCase
 import org.joml.Matrix4d
 import org.joml.Quaterniond
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -55,35 +55,33 @@ class SightTest {
     private fun listed(rig: Rig, world: VoxelWorld, candidates: List<Candidate>, mask: ScreenMask = NO_MASK, range: Double = 1000.0) =
         Sight.entities(rig.view, world, mask, candidates, range).entities
 
-    @Provide
-    fun rigs(): Arbitrary<Rig> {
-        val coordinate = Arbitraries.doubles().between(-200.0, 200.0)
-        return Combinators.combine(coordinate, coordinate, coordinate, Arbitraries.doubles().between(0.0, 360.0), Arbitraries.doubles().between(-60.0, 60.0))
-            .`as` { x, y, z, yaw, pitch -> Rig(Vector3(x, y, z), yaw, pitch) }
+    private fun range(min: Double, max: Double) = doubles().min(min).max(max)
+
+    private val rigs = composite<Rig> { tc: TestCase ->
+        val coordinate = range(-200.0, 200.0)
+        Rig(Vector3(tc.draw(coordinate), tc.draw(coordinate), tc.draw(coordinate)), tc.draw(range(0.0, 360.0)), tc.draw(range(-60.0, 60.0)))
     }
 
-    @Provide
-    fun inOpenView(): Arbitrary<Pair<Rig, Vector3>> = Combinators.combine(
-        rigs(),
-        Arbitraries.doubles().between(2.0, 40.0),
-        Arbitraries.doubles().between(-0.8, 0.8),
-        Arbitraries.doubles().between(-0.8, 0.8),
-    ).`as` { rig, depth, right, up -> rig to rig.at(depth, right, up) }
+    private val inOpenView = composite<Pair<Rig, Vector3>> { tc: TestCase ->
+        val rig = tc.draw(rigs)
+        rig to rig.at(tc.draw(range(2.0, 40.0)), tc.draw(range(-0.8, 0.8)), tc.draw(range(-0.8, 0.8)))
+    }
 
     /** A wall one block thick across the whole world at block layer [wallZ], an entity on its far side and a camera on its near side looking at it. */
     data class Behind(val wallZ: Int, val rig: Rig, val centre: Vector3)
 
     /** A line that runs exactly along a block's face or edge only grazes it, which the caster counts as a miss. That has probability zero, so the generator keeps off the block grid. */
-    private fun offGrid(min: Double, max: Double) = Arbitraries.integers().between((min * 1000).toInt(), (max * 1000).toInt()).map { it / 1000.0 + 0.0005 }
+    private fun offGrid(min: Double, max: Double) = integers().min((min * 1000).toInt()).max((max * 1000).toInt()).map { it / 1000.0 + 0.0005 }
 
-    @Provide
-    fun behindAWall(): Arbitrary<Behind> = Combinators.combine(
-        Arbitraries.integers().between(-100, 100),
-        offGrid(-100.0, 100.0), offGrid(-60.0, 60.0),
-        Arbitraries.doubles().between(0.5, 10.0), Arbitraries.doubles().between(0.0, 20.0),
-        Arbitraries.doubles().between(-15.0, 15.0), Arbitraries.doubles().between(-15.0, 15.0),
-        Arbitraries.doubles().between(-0.3, 0.3).list().ofSize(2),
-    ).`as` { wallZ, x, y, nearGap, farGap, dx, dy, jitter ->
+    private val behindAWall = composite<Behind> { tc: TestCase ->
+        val wallZ = tc.draw(integers().min(-100).max(100))
+        val x = tc.draw(offGrid(-100.0, 100.0))
+        val y = tc.draw(offGrid(-60.0, 60.0))
+        val nearGap = tc.draw(range(0.5, 10.0))
+        val farGap = tc.draw(range(0.0, 20.0))
+        val dx = tc.draw(range(-15.0, 15.0))
+        val dy = tc.draw(range(-15.0, 15.0))
+        val jitter = tc.draw(lists(range(-0.3, 0.3)).minSize(2).maxSize(2))
         val eye = Vector3(x, y, wallZ - nearGap)
         val centre = Vector3(x + dx, y + dy, wallZ + 2.0 + farGap)
         // Looking a little off the entity, as a player's view is, but with it still on the screen.
@@ -95,8 +93,9 @@ class SightTest {
 
     // The 12-block cutoff
 
-    @Property
-    fun theCrosshairGivesWholeBlocksExactlyUpToTwelve(@ForAll @DoubleRange(min = 0.0, max = 80.0) length: Double) {
+    @HegelTest
+    fun theCrosshairGivesWholeBlocksExactlyUpToTwelve(tc: TestCase) {
+        val length = tc.draw(range(0.0, 80.0), "length")
         val sample = RaySample(Vector3(0.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), length, RayEnd.NotGround, Stop.Block(0, 0, 1))
         val report = Sight.crosshair(sample) { "Stone" }!!
         val rounded = Math.round(length).toInt()
@@ -104,8 +103,9 @@ class SightTest {
         if (rounded <= 12) assertEquals(maxOf(1, rounded), report.blocks) else assertNull(report.blocks)
     }
 
-    @Property
-    fun aWallAtAnyDistanceIsNamedWithItsWholeBlocksOnlyWhenNear(@ForAll @IntRange(min = 1, max = 60) wallBlock: Int) {
+    @HegelTest
+    fun aWallAtAnyDistanceIsNamedWithItsWholeBlocksOnlyWhenNear(tc: TestCase) {
+        val wallBlock = tc.draw(integers().min(1).max(60), "wallBlock")
         val eye = Vector3(0.5, 0.5, 0.5)
         val world = wallAt(wallBlock, FULL_BLOCK)
         val sample = RayCaster.cast(world, emptyList(), eye, Vector3(0.0, 0.0, 1.0), 100.0)
@@ -114,9 +114,9 @@ class SightTest {
         assertEquals(if (rounded <= 12) rounded else null, report.blocks)
     }
 
-    @Property
-    fun anEntityGivesWholeBlocksExactlyUpToTwelve(@ForAll("inOpenView") placed: Pair<Rig, Vector3>) {
-        val (rig, centre) = placed
+    @HegelTest
+    fun anEntityGivesWholeBlocksExactlyUpToTwelve(tc: TestCase) {
+        val (rig, centre) = tc.draw(inOpenView, "placed")
         val entity = listed(rig, OPEN, listOf(mob("Zombie", centre))).single()
         val rounded = Math.round((centre - rig.eye).length()).toInt()
         if (rounded <= 12) assertEquals(maxOf(1, rounded), entity.blocks) else assertNull(entity.blocks)
@@ -149,22 +149,25 @@ class SightTest {
 
     // Hidden entities are left out
 
-    @Property
-    fun anEntityBehindAnOccludingWallIsNeverListedAndIsListedWithoutIt(@ForAll("behindAWall") scene: Behind) {
+    @HegelTest
+    fun anEntityBehindAnOccludingWallIsNeverListedAndIsListedWithoutIt(tc: TestCase) {
+        val scene = tc.draw(behindAWall, "scene")
         val entity = listOf(mob("Zombie", scene.centre))
         assertEquals(listOf("Zombie"), listed(scene.rig, OPEN, entity).map { it.kind }, "in the open it is in view")
         assertEquals(emptyList<String>(), listed(scene.rig, wallAt(scene.wallZ, FULL_BLOCK), entity).map { it.kind })
     }
 
-    @Property
-    fun aBlockWithCollisionHidesAnEntityWhetherOrNotItOccludes(@ForAll("behindAWall") scene: Behind) {
+    @HegelTest
+    fun aBlockWithCollisionHidesAnEntityWhetherOrNotItOccludes(tc: TestCase) {
+        val scene = tc.draw(behindAWall, "scene")
         val entity = listOf(mob("Zombie", scene.centre))
         assertEquals(listOf("Zombie"), listed(scene.rig, OPEN, entity).map { it.kind }, "in the open it is in view")
         assertEquals(emptyList<String>(), listed(scene.rig, wallAt(scene.wallZ, SOLID_WITHOUT_OCCLUSION), entity).map { it.kind })
     }
 
-    @Property
-    fun blocksWithNeitherOcclusionNorCollisionAndFluidsDoNotHideAnEntity(@ForAll("behindAWall") scene: Behind) {
+    @HegelTest
+    fun blocksWithNeitherOcclusionNorCollisionAndFluidsDoNotHideAnEntity(tc: TestCase) {
+        val scene = tc.draw(behindAWall, "scene")
         val entity = listOf(mob("Zombie", scene.centre))
         for (clear in listOf(PLANT, WATER_BLOCK)) {
             assertEquals(listOf("Zombie"), listed(scene.rig, wallAt(scene.wallZ, clear), entity).map { it.kind })
@@ -179,37 +182,36 @@ class SightTest {
         assertEquals(emptyList<String>(), listed(rig, wallAt(5, SOLID_WITHOUT_OCCLUSION), zombie).map { it.kind })
     }
 
-    @Property
-    fun anEntityBehindTheCameraIsNeverListed(@ForAll("inOpenView") placed: Pair<Rig, Vector3>) {
-        val (rig, ahead) = placed
+    @HegelTest
+    fun anEntityBehindTheCameraIsNeverListed(tc: TestCase) {
+        val (rig, ahead) = tc.draw(inOpenView, "placed")
         val behind = rig.eye - (ahead - rig.eye)
         assertEquals(1, listed(rig, OPEN, listOf(mob("Zombie", ahead))).size)
         assertEquals(emptyList<SightedEntity>(), listed(rig, OPEN, listOf(mob("Zombie", behind))))
     }
 
-    @Property
-    fun anEntityOffTheScreenIsNeverListed(
-        @ForAll("rigs") rig: Rig,
-        @ForAll @DoubleRange(min = 6.0, max = 40.0) depth: Double,
-        @ForAll @DoubleRange(min = 2.2, max = 5.0) beyond: Double,
-        @ForAll @IntRange(min = 0, max = 3) side: Int,
-    ) {
+    @HegelTest
+    fun anEntityOffTheScreenIsNeverListed(tc: TestCase) {
+        val rig = tc.draw(rigs, "rig")
+        val depth = tc.draw(range(6.0, 40.0), "depth")
+        val beyond = tc.draw(range(2.2, 5.0), "beyond")
+        val side = tc.draw(integers().min(0).max(3), "side")
         val sign = if (side % 2 == 0) 1.0 else -1.0
         val centre = if (side < 2) rig.at(depth, sign * beyond, 0.0) else rig.at(depth, 0.0, sign * beyond)
         assertEquals(emptyList<SightedEntity>(), listed(rig, OPEN, listOf(mob("Zombie", centre))))
         assertEquals(1, listed(rig, OPEN, listOf(mob("Zombie", rig.at(depth, 0.0, 0.0)))).size, "straight ahead it is in view")
     }
 
-    @Property
-    fun anEntityThePlayerIsNotShownIsNeverListed(@ForAll("inOpenView") placed: Pair<Rig, Vector3>) {
-        val (rig, centre) = placed
+    @HegelTest
+    fun anEntityThePlayerIsNotShownIsNeverListed(tc: TestCase) {
+        val (rig, centre) = tc.draw(inOpenView, "placed")
         assertEquals(1, listed(rig, OPEN, listOf(mob("Zombie", centre))).size)
         assertEquals(emptyList<SightedEntity>(), listed(rig, OPEN, listOf(mob("Zombie", centre, drawn = false))))
     }
 
-    @Property
-    fun anEntityBeyondTheDrawnRangeIsNeverListed(@ForAll("inOpenView") placed: Pair<Rig, Vector3>) {
-        val (rig, centre) = placed
+    @HegelTest
+    fun anEntityBeyondTheDrawnRangeIsNeverListed(tc: TestCase) {
+        val (rig, centre) = tc.draw(inOpenView, "placed")
         val distance = (centre - rig.eye).length()
         assertEquals(1, listed(rig, OPEN, listOf(mob("Zombie", centre)), range = distance + 0.01).size)
         assertEquals(0, listed(rig, OPEN, listOf(mob("Zombie", centre)), range = distance - 0.01).size)
@@ -231,12 +233,14 @@ class SightTest {
 
     // Who is listed, in what order, and where on the screen
 
-    @Property
-    fun theNearestEightAreListedNearestFirst(@ForAll @IntRange(min = 1, max = 14) count: Int, @ForAll("rigs") rig: Rig, @ForAll @IntRange(min = 0, max = 10_000) seed: Int) {
-        val random = java.util.Random(seed.toLong())
-        val centres = List(count) { rig.at(2 + random.nextDouble() * 38, random.nextDouble() * 1.4 - 0.7, random.nextDouble() * 1.4 - 0.7) }
+    @HegelTest
+    fun theNearestEightAreListedNearestFirst(tc: TestCase) {
+        val rig = tc.draw(rigs, "rig")
+        val placements = tc.draw(lists(composite<Triple<Double, Double, Double>> { t: TestCase -> Triple(t.draw(range(2.0, 40.0)), t.draw(range(-0.7, 0.7)), t.draw(range(-0.7, 0.7))) }).minSize(1).maxSize(14), "placements")
+        val centres = placements.map { (depth, right, up) -> rig.at(depth, right, up) }
         val candidates = centres.mapIndexed { i, c -> mob("Mob ${'A' + i}", c) }
-        val expected = candidates.indices.sortedBy { (centres[it] - rig.eye).length() }.take(8).map { "Mob ${'A' + it}" }
+        // Distance is to the entity's box centre, which rounding can move by an ulp from the drawn centre and so swap near ties.
+        val expected = candidates.indices.sortedBy { (candidates[it].box.centre() - rig.eye).length() }.take(8).map { "Mob ${'A' + it}" }
         val got = listed(rig, OPEN, candidates)
         assertEquals(expected, got.map { it.kind })
         val blocks = got.map { it.blocks ?: Int.MAX_VALUE }
@@ -268,9 +272,13 @@ class SightTest {
         assertEquals(listOf("Item"), listed(rig, OPEN, bad + good).map { it.kind })
     }
 
-    @Property
-    fun noDigitCanRideAlongInAName(@ForAll before: String, @ForAll @net.jqwik.api.constraints.CharRange(from = '0', to = '9') digit: Char, @ForAll after: String) {
-        assertFalse(Sight.isName(before + digit + after))
+    @HegelTest
+    fun noDigitCanRideAlongInAName(tc: TestCase) {
+        val name = tc.draw(fromRegex("[A-Za-z][A-Za-z '-]{0,47}"), "name")
+        val digit = tc.draw(sampledFrom("0123456789".toList()), "digit")
+        val at = tc.draw(integers().min(0).max(name.length), "at")
+        assertTrue(Sight.isName(name), "the name without the digit is a name")
+        assertFalse(Sight.isName(name.substring(0, at) + digit + name.substring(at)))
     }
 
     // What each endpoint may say
@@ -306,7 +314,7 @@ class SightTest {
     }
 
     private companion object {
-        const val FOV = 70.0
+        const val FOV = 90.0
         const val ASPECT = HeightColumnsTest.ASPECT
         val HALF_HEIGHT = tan(Math.toRadians(FOV / 2))
         val HALF_WIDTH = HALF_HEIGHT * ASPECT

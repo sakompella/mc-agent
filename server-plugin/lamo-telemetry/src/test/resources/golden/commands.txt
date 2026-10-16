@@ -1,0 +1,57 @@
+> /lamo 
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status"}
+> /lamo go
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status"}
+> /lamo run
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status"}
+> /lamo run start
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status"}
+> /lamo run start ../x
+{"ok":false,"error":"run id must match [A-Za-z0-9][A-Za-z0-9._-]{0,79}"}
+> /lamo run start a/b
+{"ok":false,"error":"run id must match [A-Za-z0-9][A-Za-z0-9._-]{0,79}"}
+> /lamo run start xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+{"ok":false,"error":"run id must match [A-Za-z0-9][A-Za-z0-9._-]{0,79}"}
+> /lamo run start xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+{"ok":true,"run":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","file":"runs/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.jsonl","server_ms":0,"tick":4242}
+> /lamo run stop
+{"ok":true,"run":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","file":"runs/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.jsonl","events":2,"bytes":399,"by_type":{"run_start":1,"run_stop":1},"dropped":0,"io_errors":0,"capture":{"calls":0,"mean_us":0.0,"max_us":0.0},"server_ms":0,"tick":4242}
+> /lamo run status
+{"ok":true,"active":false,"run":null,"events":2,"queued":0,"dropped":0,"io_errors":0,"tracked":["alpha","zed"],"sample_every_ticks":2,"capture":{"calls":0,"mean_us":0.0,"max_us":0.0},"plugin_version":"0.1.0","server_ms":0,"tick":4242}
+> /lamo run start golden-1
+{"ok":true,"run":"golden-1","file":"runs/golden-1.jsonl","server_ms":0,"tick":4242}
+> /lamo run start golden-2
+{"ok":false,"error":"run golden-1 is already active"}
+> /lamo run status
+{"ok":true,"active":true,"run":"golden-1","events":1,"queued":0,"dropped":0,"io_errors":0,"tracked":["alpha","zed"],"sample_every_ticks":2,"capture":{"calls":0,"mean_us":0.0,"max_us":0.0},"plugin_version":"0.1.0","server_ms":0,"tick":4242}
+> /lamo run status
+{"ok":true,"active":true,"run":"golden-1","events":4,"queued":0,"dropped":0,"io_errors":0,"tracked":["alpha","zed"],"sample_every_ticks":2,"capture":{"calls":0,"mean_us":0.0,"max_us":0.0},"plugin_version":"0.1.0","server_ms":0,"tick":4242}
+> /lamo run stop
+{"ok":true,"run":"golden-1","file":"runs/golden-1.jsonl","events":5,"bytes":488,"by_type":{"damage":2,"run_start":1,"run_stop":1,"tick":1},"dropped":0,"io_errors":0,"capture":{"calls":0,"mean_us":0.0,"max_us":0.0},"server_ms":0,"tick":4242}
+> /lamo run stop
+{"ok":false,"error":"no run is active"}
+> /lamo run start golden-1
+{"ok":false,"error":"run id golden-1 was used before"}
+> /lamo run status
+{"ok":true,"active":false,"run":null,"events":5,"queued":0,"dropped":0,"io_errors":0,"tracked":["alpha","zed"],"sample_every_ticks":2,"capture":{"calls":0,"mean_us":0.0,"max_us":0.0},"plugin_version":"0.1.0","server_ms":0,"tick":4242}
+> /lamo run stop extra
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status"}
+> /lamo run start golden-3
+{"ok":true,"run":"golden-3","file":"runs/golden-3.jsonl","server_ms":0,"tick":4242}
+> shutdown
+{"ok":true,"run":"golden-3","file":"runs/golden-3.jsonl","events":2,"bytes":259,"by_type":{"run_start":1,"run_stop":1},"dropped":0,"io_errors":0,"capture":{"calls":0,"mean_us":0.0,"max_us":0.0},"server_ms":0,"tick":4242}
+> tab  => {"completions":["run"]}
+> tab r => {"completions":["run"]}
+> tab run  => {"completions":["start","stop","status"]}
+> tab run start => {"completions":["start","stop","status"]}
+> tab run start x => {"completions":[]}
+> tab run stop x => {"completions":[]}
+= runs/golden-1.jsonl
+{"tick":4242,"ms":0,"player":null,"type":"run_start","run":"golden-1","tracked":["alpha","zed"],"sample_every_ticks":2,"plugin_version":"0.1.0"}
+{"tick":4242,"ms":0,"player":"alpha","type":"damage","cause":"LAVA","amount":4.0}
+{"tick":4242,"ms":0,"player":"alpha","type":"tick","x":0.5}
+{"tick":4242,"ms":0,"player":"alpha","type":"damage","cause":"LAVA","amount":4.0}
+{"tick":4242,"ms":0,"player":null,"type":"run_stop","run":"golden-1","reason":"stop"}
+= runs/golden-3.jsonl
+{"tick":4242,"ms":0,"player":null,"type":"run_start","run":"golden-3","tracked":["alpha","zed"],"sample_every_ticks":2,"plugin_version":"0.1.0"}
+{"tick":4242,"ms":0,"player":null,"type":"run_stop","run":"golden-3","reason":"shutdown"}

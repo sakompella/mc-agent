@@ -1,8 +1,11 @@
 import type { JsonValue } from "@earendil-works/chord";
+import { Type } from "@earendil-works/pi-ai";
 import { Result } from "better-result";
+import { type ChatRead, parseChatRead, parseChatSent } from "../chat.ts";
+import { Value } from "typebox/value";
 import type { Clock } from "../clock.ts";
 import type { MotorCapability, TapKey } from "../domain.ts";
-import { type BootId, bootId, bridgeInstant, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "../ids.ts";
+import { type BootId, bootId, bridgeInstant, type ChatSendId, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "../ids.ts";
 import {
 	type AdmissionReceipt,
 	type BridgeCapabilities,
@@ -35,6 +38,8 @@ export type BridgePortOptions = {
 	fetch?: typeof globalThis.fetch;
 	/** The most one request may take. Past it the outcome of an input is unknown. */
 	timeoutMs?: number;
+	/** The most a chat send may take. The mod waits up to 2 s for the client thread to take the message, so the default is longer. */
+	sendChatTimeoutMs?: number;
 	/** Ask the mod for its height grid with every frame (`--height-grid`). Off by default: then `/height-grid` is never requested. */
 	heightGrid?: boolean;
 	/** The same for the crosshair target (`--crosshair`, `/crosshair`). */
@@ -72,16 +77,37 @@ const TAP_NAME: Record<TapKey, string> = {
 	"hotbar-9": "hotbar_9",
 };
 
+/** The body of the mod's 202 to `POST /input`: the input's number. */
+const QueuedBody = Type.Object({ ok: Type.Literal(true), seq: Type.Integer({ minimum: 1 }) });
+
+/** The body of `GET /input`: the number of the newest input applied, when (the mod's epoch milliseconds), and the mod's time now. */
+const AppliedBody = Type.Object({ applied_seq: Type.Integer({ minimum: 0 }), applied_at_ms: Type.Number(), now_ms: Type.Number() });
+
+/** The number the mod gave an input, from the body of its 202, or null. */
+const seqOf = (text: string): number | null => {
+	const body = Result.try(() => JSON.parse(text));
+
+	return body.isOk() && Value.Check(QueuedBody, body.value) ? body.value.seq : null;
+};
+
 /** Inputs that set a state, so sending one twice is the same as sending it once. A tap or a look sent twice happens twice. */
 const idempotent = (input: BridgeInput): boolean => input.kind === "hold" || input.kind === "release";
 
-type Sent = { kind: "applied" } | { kind: "refused"; reason: SubmitRefusal } | { kind: "unknown"; message: string };
+type Sent = { kind: "queued"; seq: number | null } | { kind: "refused"; reason: SubmitRefusal } | { kind: "unknown"; message: string };
+
+/** An input the mod queued and that no answer of `GET /input` has covered yet. `seq` is the mod's number for it, null if the mod gave none. */
+type Queued = { seq: number | null; input: BridgeInput; commandId: CommandId | null; deadline: number };
+
+/** How far the mod's client tick has got, with the time it applied the newest input on this port's clock. */
+type Reached = { seq: number; at: number };
 
 /**
- * `GamePortV2` over the current lamo bridge, which has no receipts, fencing, bridge clock or command ids. This emulates them on this side,
- * honestly: a 2xx answer to `/input` counts as applied (the mod applies it at the next tick), a 4xx as refused, and a timeout, a 5xx or a
- * broken connection as unknown. Generations and sequences are checked here, since this process is the only one that sends input. A revoke
- * sends `release_all`. The bridge clock is this process's clock, so deadlines become `hold_ms` and no key outlives its lease. A frame comes
+ * `GamePortV2` over the current lamo bridge, which has no fencing, bridge clock or command ids. This emulates them on this side,
+ * honestly: a 202 answer to `/input` means queued, with the mod's number for the input, a 4xx is refused, and a timeout, a 5xx or a
+ * broken connection is unknown. An input is applied only when `GET /input` says the mod's tick has applied that number, and `status`
+ * reports nothing as applied or released before. Generations and sequences are checked here, since this process is the only one that
+ * sends input. A revoke sends `release_all`. The bridge clock is this process's clock, so deadlines become `hold_ms` and no key outlives
+ * its lease; the mod's time of applying is mapped onto it by how long ago the mod says it was. A frame comes
  * with the mod's screen state when the mod serves `GET /screen`; a 404 there means it does not, and frames then carry no screen. On a run
  * with the height grid, the crosshair target or the entities in view on, a frame also carries the mod's `GET /height-grid`, `/crosshair` or
  * `/entities` of that same frame, or null for each whenever the mod has none for it.
@@ -96,7 +122,10 @@ export class BridgePort implements GamePortV2 {
 	private readonly statuses = new Map<CommandId, CommandStatus>();
 	/** Commands whose send ended without an answer. A tap or look among them is never sent again. */
 	private readonly unknown = new Set<CommandId>();
-	private held: { keys: readonly BridgeKey[]; until: number } | null = null;
+	/** The keys the last queued hold asked for, so the next hold can release the ones it drops. It says what was asked, not what was applied. */
+	private requested: readonly BridgeKey[] = [];
+	private queue: Queued[] = [];
+	private appliedHold: { keys: readonly BridgeKey[]; until: number } | null = null;
 	private releasedAt: number | null = null;
 	private screenEndpoint: "unknown" | "present" | "absent" = "unknown";
 	private readonly endpoints: Record<ReadName, "off" | "on" | "absent">;
@@ -264,14 +293,10 @@ export class BridgePort implements GamePortV2 {
 		const released = await this.post({ release_all: true });
 
 		if (released.kind === "unknown") return Result.err(new PortError({ message: `release_all on acquire: ${released.message}` }));
-		this.markReleased();
+
+		if (released.kind === "queued") this.noteQueued({ kind: "release" }, released.seq, null, 0);
 
 		return Result.ok({ id: this.session, generation: this.generation, boot: this.boot });
-	}
-
-	private markReleased(): void {
-		this.held = null;
-		this.releasedAt = this.now();
 	}
 
 	async submit(command: SubmitCommand): PortResult<AdmissionReceipt> {
@@ -298,10 +323,9 @@ export class BridgePort implements GamePortV2 {
 
 		if (sent.kind === "refused") return Result.ok(this.refuse(command.commandId, sent.reason, this.now()));
 		this.unknown.delete(command.commandId);
-		const appliedAt = this.now();
-		this.noteApplied(command.input, command.deadline, appliedAt);
-		const receipt: AdmissionReceipt = { commandId: command.commandId, boot: this.boot, duplicate: false, result: "admitted", admittedAt: bridgeInstant(appliedAt) };
-		this.remember(command.commandId, receipt, { commandId: command.commandId, state: "applied", appliedAt: bridgeInstant(appliedAt), endedAt: command.input.kind === "hold" ? command.deadline : bridgeInstant(appliedAt) });
+		this.noteQueued(command.input, sent.seq, command.commandId, command.deadline);
+		const receipt: AdmissionReceipt = { commandId: command.commandId, boot: this.boot, duplicate: false, result: "admitted", admittedAt: bridgeInstant(this.now()) };
+		this.remember(command.commandId, receipt, { commandId: command.commandId, state: "queued" });
 
 		return Result.ok(receipt);
 	}
@@ -322,7 +346,7 @@ export class BridgePort implements GamePortV2 {
 	private bodyOf(input: BridgeInput, leaseMs: number): InputBody | null {
 		switch (input.kind) {
 			case "hold": {
-				const before = this.held?.keys ?? [];
+				const before = this.requested;
 
 				return { release: before.filter((key) => !input.keys.includes(key)), hold: [...input.keys], hold_ms: Math.min(MAX_HOLD_MS, Math.max(1, Math.floor(leaseMs))) };
 			}
@@ -338,9 +362,32 @@ export class BridgePort implements GamePortV2 {
 		}
 	}
 
-	private noteApplied(input: BridgeInput, deadline: number, at: number): void {
-		if (input.kind === "hold") this.held = { keys: input.keys, until: Math.min(deadline, at + MAX_HOLD_MS) };
-		else if (input.kind === "release") this.markReleased();
+	private noteQueued(input: BridgeInput, seq: number | null, commandId: CommandId | null, deadline: number): void {
+		if (input.kind === "hold") this.requested = input.keys;
+		else if (input.kind === "release") this.requested = [];
+
+		this.queue.push({ seq, input, commandId, deadline });
+
+		if (this.queue.length > STATUS_MEMORY) this.queue.shift();
+	}
+
+	/** Takes what the mod has applied, as of `reached`, out of the queue: the commands and the held keys become applied, a release released. */
+	private settle(reached: Reached): void {
+		const covered = (q: Queued): boolean => q.seq !== null && q.seq <= reached.seq;
+
+		for (const { input, commandId, deadline } of this.queue.filter(covered)) {
+			if (input.kind === "hold") this.appliedHold = { keys: input.keys, until: Math.min(deadline, reached.at + MAX_HOLD_MS) };
+			else if (input.kind === "release") {
+				this.appliedHold = null;
+				this.releasedAt = reached.at;
+			}
+
+			const status = commandId === null ? undefined : this.statuses.get(commandId);
+
+			if (status !== undefined) this.statuses.set(status.commandId, { commandId: status.commandId, state: "applied", appliedAt: bridgeInstant(reached.at), endedAt: bridgeInstant(input.kind === "hold" ? deadline : reached.at) });
+		}
+
+		this.queue = this.queue.filter((q) => !covered(q));
 	}
 
 	private refuse(commandId: CommandId, reason: SubmitRefusal, now: number): AdmissionReceipt {
@@ -361,7 +408,7 @@ export class BridgePort implements GamePortV2 {
 		}
 	}
 
-	/** One `/input` request. 2xx is applied, 429 is a full queue, any other 4xx is refused, and everything else is unknown. */
+	/** One `/input` request. 2xx is queued, with the mod's number from the body; 429 is a full queue, any other 4xx is refused, and everything else is unknown. */
 	private async post(body: InputBody): Promise<Sent> {
 		const answer = await Result.tryPromise(() =>
 			this.send(`${this.options.baseUrl}/input`, {
@@ -374,9 +421,9 @@ export class BridgePort implements GamePortV2 {
 
 		if (answer.isErr()) return { kind: "unknown", message: `POST /input: ${String(answer.error.cause ?? answer.error.message)}` };
 		const response = answer.value;
-		await response.arrayBuffer().catch(() => undefined);
+		const text = await response.text().catch(() => "");
 
-		if (response.ok) return { kind: "applied" };
+		if (response.ok) return { kind: "queued", seq: seqOf(text) };
 
 		if (response.status === 429) return { kind: "refused", reason: "queue-full" };
 
@@ -393,15 +440,80 @@ export class BridgePort implements GamePortV2 {
 			this.generation = Math.max(this.generation, generation);
 			const released = await this.post({ release_all: true });
 
-			if (released.kind === "applied") this.markReleased();
+			if (released.kind === "queued") this.noteQueued({ kind: "release" }, released.seq, null, 0);
 		}
 
 		return Result.ok({ generation: this.generation, installedAt: bridgeInstant(installedAt) });
 	}
 
+	async readChat(after: number): PortResult<ChatRead> {
+		const answer = await this.get(`/chat?after=${after}`);
+
+		if (answer.isErr()) return Result.err(answer.error);
+
+		if (!answer.value.ok) {
+			await answer.value.arrayBuffer();
+
+			return Result.err(new PortError({ message: `GET /chat answered ${answer.value.status}` }));
+		}
+
+		// SAFETY: a response body that parses is JSON data; parseChatRead checks its shape.
+		const body = await Result.tryPromise(() => answer.value.json() as Promise<JsonValue>);
+
+		if (body.isErr()) return Result.err(new PortError({ message: "GET /chat did not answer JSON" }));
+
+		return parseChatRead(body.value).mapError((error) => new PortError({ message: error.message }));
+	}
+
+	async sendChat(id: ChatSendId, text: string): PortResult<void> {
+		const answer = await Result.tryPromise(() =>
+			this.send(`${this.options.baseUrl}/chat`, {
+				method: "POST",
+				headers: { ...this.auth, "Content-Type": "application/json" },
+				body: JSON.stringify({ id, text }),
+				signal: AbortSignal.timeout(this.options.sendChatTimeoutMs ?? 3000),
+			}),
+		);
+
+		if (answer.isErr()) return Result.err(new PortError({ message: `POST /chat: ${String(answer.error.cause ?? answer.error.message)}` }));
+		const { value: response } = answer;
+		// SAFETY: a response body that parses is JSON data; parseChatSent checks its shape.
+		const body = await Result.tryPromise(() => response.json() as Promise<JsonValue>);
+
+		if (!response.ok) return Result.err(new PortError({ message: `POST /chat answered ${response.status}${body.isOk() ? ` ${JSON.stringify(body.value)}` : ""}` }));
+
+		if (body.isErr()) return Result.err(new PortError({ message: "POST /chat did not answer JSON" }));
+
+		return parseChatSent(body.value).mapError((error) => new PortError({ message: error.message }));
+	}
+
+	/** `GET /input`: how far the mod's tick has got. The time it applied the newest input is mapped by how long ago the mod says that was. */
+	private async reached(): PortResult<Reached> {
+		const answer = await this.get("/input");
+
+		if (answer.isErr()) return Result.err(answer.error);
+
+		if (!answer.value.ok) {
+			await answer.value.arrayBuffer();
+
+			return Result.err(new PortError({ message: `GET /input answered ${answer.value.status}` }));
+		}
+
+		const body = await Result.tryPromise(() => answer.value.json());
+
+		if (body.isErr() || !Value.Check(AppliedBody, body.value)) return Result.err(new PortError({ message: "GET /input came back unreadable" }));
+		const { applied_seq: seq, applied_at_ms: appliedAt, now_ms: now } = body.value;
+
+		return Result.ok({ seq, at: this.now() - (seq === 0 ? 0 : Math.max(0, now - appliedAt)) });
+	}
+
 	async status(_session: ControlSessionId): PortResult<InputStatus> {
+		const reached = await this.reached();
+
+		if (reached.isErr()) return Result.err(reached.error);
+		this.settle(reached.value);
 		const now = this.now();
-		const held = this.held !== null && this.held.until > now ? this.held.keys : [];
+		const held = this.appliedHold !== null && this.appliedHold.until > now ? this.appliedHold.keys : [];
 		const commands = [...this.statuses.values()].slice(-64).map((c): CommandStatus => (c.state === "applied" && c.endedAt !== undefined && c.endedAt <= now && c.appliedAt !== c.endedAt ? { ...c, state: "expired" } : c));
 
 		return Result.ok({ boot: this.boot, generation: this.generation, commands, held, releasedAt: this.releasedAt === null ? null : bridgeInstant(this.releasedAt) });

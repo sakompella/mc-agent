@@ -9,7 +9,7 @@ Rules:
 
 - New decisions an agent makes go in `ai-approved/`.
 - Move an ADR to `human-approved/` only when the user explicitly approves it, and update its `Approved by` line with who and when.
-- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0032.
+- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0034.
 - To change a decision, write a new ADR that supersedes the old one, and set the old one's status to `superseded by NNNN`.
 
 | ADR | Decision | Approved by |
@@ -45,3 +45,5 @@ Rules:
 | [0029](ai-approved/0029-mixins-may-be-kotlin.md) | Mixins may be Kotlin | agent |
 | [0030](human-approved/0030-agent-sees-only-the-players-screen.md) | The agent sees only what a player sees (moved from 0001) | user |
 | [0031](human-approved/0031-how-agents-work-in-this-repo.md) | How agents work in this repo: workers, verification, commits | user |
+| [0032](ai-approved/0032-client-fov-90.md) | Client FOV 90 | agent |
+| [0033](ai-approved/0033-chat-delivery-contract.md) | Chat delivery: once per run across agent restarts, gaps reported | agent |

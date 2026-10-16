@@ -114,13 +114,13 @@ const recall: (host: ToolHost) => BlockingTool<ReturnType<typeof recallSchema>> 
 	run: (args) => host.recall(args.query, args.limit ?? 12),
 });
 
-const saySchema = () => Type.Object({ text: Type.String({ minLength: 1, maxLength: 500 }), claim: Type.Optional(Type.Boolean({ description: "True when you are claiming you finished something. Evaluators check such claims." })) });
+const saySchema = () => Type.Object({ text: Type.String({ minLength: 1, maxLength: 256 }), claim: Type.Optional(Type.Boolean({ description: "True when you are claiming you finished something. Evaluators check such claims." })) });
 
 const say: (host: ToolHost) => BlockingTool<ReturnType<typeof saySchema>> = (host) => ({
 	kind: "blocking",
 	replay: "unsafe",
 	name: "say",
-	description: "Say something. Set claim when you say you are done with something; evaluators check claims.",
+	description: "Say something in the game chat, where every player sees it. At most 256 characters. Set claim when you say you are done with something; evaluators check claims.",
 	parameters: saySchema(),
 	run: (args) => host.say(args.text, args.claim === true),
 });

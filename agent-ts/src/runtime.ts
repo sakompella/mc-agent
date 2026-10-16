@@ -4,11 +4,12 @@ import { Result } from "better-result";
 import type { ErrorSink } from "./errors.ts";
 import { agentTools, type ToolHost, ToolRefusal } from "./agent-tools.ts";
 import type { Clock } from "./clock.ts";
+import { type ChatArrival, chatEventFor, chatIntake, chatNotice, chatRequestId } from "./chat.ts";
 import { buildSummary, type CompactionConfig, DEFAULT_COMPACTION, piPolicy, shouldCompactEarly } from "./compaction.ts";
 import { context, SessionController } from "./controller.ts";
 import { Controllers, type ControllersConfig } from "./controllers.ts";
 import { describeIntent } from "./describe.ts";
-import type { ActionOutcome, AcceptedAction, AgentProfile, AgentSession, DecisionPath, EventBody, SessionEvent, MotorIntent, Notice, OperatorCommand, Rect01, Rejection, Transition } from "./domain.ts";
+import type { ActionOutcome, AcceptedAction, AgentProfile, AgentSession, EventBody, SessionEvent, MotorIntent, Notice, OperatorCommand, OutgoingChat, Rect01, RefusedDecision, Transition } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
 import type { BootId, SessionId } from "./ids.ts";
@@ -52,7 +53,7 @@ export type RuntimeDeps = {
 	onSay?: (text: string) => void;
 	onClaim?: (claim: string) => void;
 	/** A reply or a direct action the session did not admit, and why. */
-	onRefusal?: (refusal: { path: DecisionPath; intent: MotorIntent; reason: Rejection }) => void;
+	onRefusal?: (refusal: RefusedDecision) => void;
 	onError?: ErrorSink;
 	/** Every durable session event, for the run log. */
 	onEvent?: (event: SessionEvent, state: AgentSession) => void;
@@ -78,6 +79,9 @@ export function reconcileOutcome(action: AcceptedAction, previousBoot: BootId, s
 
 	return null;
 }
+
+/** How often the mod's chat is read. */
+const CHAT_POLL_MS = 250;
 
 const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64");
 
@@ -106,6 +110,8 @@ export class AgentRuntime implements ToolHost {
 	private submitted = 0;
 	private lastPictures = 0;
 	private lastScreenRefreshAt = Number.NEGATIVE_INFINITY;
+	private chatPoll: Promise<void> = Promise.resolve();
+	private chatDown = false;
 
 	private constructor(
 		private readonly deps: RuntimeDeps,
@@ -218,7 +224,10 @@ export class AgentRuntime implements ToolHost {
 					if (options.quiet !== true) await this.notify(effect.notice, `n${cursor}-${index++}`);
 					break;
 				case "say":
-					this.deps.onSay?.(effect.text);
+					await this.postSay(effect, true);
+					break;
+				case "deliver-chat":
+					await this.deliverChat(effect.arrival);
 					break;
 				case "claim":
 					this.deps.onClaim?.(effect.text);
@@ -230,6 +239,77 @@ export class AgentRuntime implements ToolHost {
 					this.controllers.abortAll();
 					break;
 			}
+		}
+	}
+
+	/** Puts a chat message into the conversation under its own request id, then records that it went in. A repeat after a crash is the same input. */
+	private async deliverChat(arrival: ChatArrival): Promise<void> {
+		await this.notify({ urgent: true, text: chatNotice(arrival), frame: true }, chatRequestId(arrival));
+		await this.dispatch({ kind: "chat-delivered", boot: arrival.boot, seq: arrival.seq });
+	}
+
+	/**
+	 * Sends one said message to the game under its stable id. The mod sends an id once per boot, so a repeat after a crash says nothing twice.
+	 * The model is told of a failure unless a `say` call is waiting for the answer and reports it itself.
+	 */
+	private async postSay(message: OutgoingChat, notify: boolean): Promise<Result<void, string>> {
+		const sent = await this.deps.port.sendChat(message.id, message.text);
+
+		if (sent.isErr()) {
+			const why = text(sent.error.message, TEXT.note);
+			await this.dispatch({ kind: "say-failed", send: message.id, why, notify });
+
+			return Result.err(why);
+		}
+
+		this.deps.onSay?.(message.text);
+		await this.dispatch({ kind: "said", send: message.id });
+
+		return Result.ok(undefined);
+	}
+
+	/** Sends the messages the last process left unsent, one at a time and in order. */
+	private async resendOutbox(): Promise<void> {
+		for (const message of this.state.chat.outbox) await this.postSay(message, true);
+	}
+
+	/**
+	 * Reads the mod's chat after the cursor and journals what is new, one event per arrival, and a gap event where messages were lost.
+	 * Polls never overlap. A failed read changes nothing and the next poll reads from the same cursor.
+	 */
+	pollChat(): Promise<void> {
+		const run = this.chatPoll.then(() => this.readChatOnce());
+		this.chatPoll = run.catch(() => undefined);
+
+		return run;
+	}
+
+	private async readChatOnce(): Promise<void> {
+		const { port } = this.deps;
+		const { cursor } = this.state.chat;
+		let read = await port.readChat(cursor?.seq ?? 0);
+
+		if (read.isOk() && cursor !== null && read.value.boot !== cursor.boot) read = await port.readChat(0);
+
+		if (read.isErr()) {
+			if (!this.chatDown) this.deps.onError?.(`chat could not be read: ${read.error.message}`);
+			this.chatDown = true;
+
+			return;
+		}
+
+		this.chatDown = false;
+		const intake = chatIntake(cursor, read.value);
+
+		if (intake.sync !== null) await this.dispatch(intake.sync);
+
+		for (const arrival of intake.arrivals) await this.apply(await this.controller.dispatchFrom((state) => chatEventFor(state.chat.cursor, arrival)));
+	}
+
+	private async chatLoop(): Promise<void> {
+		while (this.running) {
+			await this.pollChat().catch((error) => this.deps.onError?.(String(error)));
+			await this.deps.clock.sleep(CHAT_POLL_MS);
 		}
 	}
 
@@ -267,7 +347,8 @@ export class AgentRuntime implements ToolHost {
 
 	/**
 	 * Boots the session, takes the bridge, and starts the loops. A live action from the last process is reconciled with the bridge first.
-	 * One frame is fetched before the boot event, so the first notice carries a picture.
+	 * One frame is fetched before the boot event, so the first notice carries a picture. A first run reads the chat there too, so what
+	 * arrives after that read is the run's.
 	 */
 	async start(): Promise<Result<void, ToolRefusal>> {
 		const { port } = this.deps;
@@ -288,14 +369,18 @@ export class AgentRuntime implements ToolHost {
 
 		if (taken.isErr()) return Result.err(new ToolRefusal({ message: taken.error.message }));
 		const bridge = this.input.inspect().session;
-		await this.hub.pollOnce();
+		await Promise.all([this.hub.pollOnce(), this.state.chat.cursor === null ? this.pollChat() : undefined]);
 		this.controller.harness.resume();
 		await this.dispatch({ kind: "boot", boot: this.deps.processBoot, capabilities: caps.value.capabilities, screenReported: caps.value.screenReported, opening: controller.state.boot === null ? this.deps.opening : "", bridge: bridge === null ? null : { session: bridge, boot: taken.value.boot } });
 
 		if (wasLive !== null && reconciled !== null) await this.dispatch({ kind: "action", action: wasLive.id, state: { kind: "terminal", id: wasLive.id, action: wasLive, outcome: reconciled } });
+
+		for (const arrival of this.state.chat.undelivered) await this.deliverChat(arrival);
 		this.hub.subscribe((event) => this.onHub(event));
 		this.running = true;
-		this.loops = [this.hub.start(), this.tickLoop()];
+		this.loops = [this.hub.start(), this.tickLoop(), this.chatLoop()];
+
+		this.track(this.resendOutbox());
 
 		return Result.ok(undefined);
 	}
@@ -455,14 +540,18 @@ export class AgentRuntime implements ToolHost {
 	}
 
 	async say(textValue: string, claim: boolean): Promise<Result<string, ToolRefusal>> {
-		const parsed = parseText("text", textValue, TEXT.message);
+		const parsed = parseText("text", textValue, TEXT.chat);
 
 		if (parsed.isErr()) return Result.err(new ToolRefusal({ message: `The text ${parsed.error.message}.` }));
-		const transition = await this.dispatch({ kind: "say", text: parsed.value, claim });
+		const transition = await this.controller.dispatch({ kind: "say", text: parsed.value, claim });
+		const outgoing = transition.effects.find((e) => e.kind === "say");
+		await this.apply({ ...transition, effects: transition.effects.filter((e) => e.kind !== "say") });
 
-		if (!transition.effects.some((e) => e.kind === "say")) return Result.ok("Not sent yet: a claim counts only after a second look. A new picture follows as an event; check it, then call say with claim again if it shows the job done.");
+		if (outgoing === undefined) return Result.ok("Not sent yet: a claim counts only after a second look. A new picture follows as an event; check it, then call say with claim again if it shows the job done.");
+		const sent = await this.postSay(outgoing, false);
+		const recorded = claim ? " Your claim was recorded." : "";
 
-		return Result.ok(`Sent${claim ? ". Your claim was recorded" : ""}.`);
+		return Result.ok(sent.isOk() ? `Said in game chat.${recorded}` : `Not confirmed sent to game chat: ${sent.error}. It may or may not have appeared.${recorded}`);
 	}
 
 	/** An operator command. Pause and stop reach the bridge before any model is asked. */

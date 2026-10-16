@@ -1,26 +1,28 @@
-import { admit } from "./admit.ts";
+import { admit, staleReason } from "./admit.ts";
 import { describeIntent, describeOutcome, describeRefusal } from "./describe.ts";
 import type {
 	AcceptedAction,
 	ActionOutcome,
+	ActionProposal,
 	ActionState,
 	AgentProfile,
 	AgentSession,
 	CancelReason,
+	ChatState,
 	DecisionBasis,
 	Effect,
-	MotorIntent,
 	Notice,
 	ObservationMeta,
 	OperatorCommand,
 	Rejection,
 	SessionEvent,
 	Transition,
-	UserMessage,
 	VisualSignal,
 } from "./domain.ts";
-import type { ActionId, Instant, ObservationId, SessionId } from "./ids.ts";
-import { eventId, fence, instant, nextFence, nextRevision, plus, revision } from "./ids.ts";
+import type { ChatArrival } from "./chat.ts";
+import { isAhead } from "./chat.ts";
+import type { ActionId, BootId, DecisionId, Instant, ObservationId, SessionId } from "./ids.ts";
+import { chatSendId, eventId, fence, instant, nextFence, nextRevision, plus, revision } from "./ids.ts";
 import { initialScreen, isGameScreen, renderScreenState, unreportedScreen } from "./screen.ts";
 
 export type ReduceConfig = {
@@ -69,6 +71,7 @@ export function initialSession(id: SessionId, profile: AgentProfile): AgentSessi
 		budget: "ok",
 		lastDamageAt: null,
 		claims: [],
+		chat: { cursor: null, undelivered: [], outbox: [] },
 		claimCheck: null,
 		compactions: 0,
 		counters: { action: 0, decision: 0, instruction: 0 },
@@ -274,8 +277,45 @@ function onAction(d: Draft, e: Extract<SessionEvent, { kind: "action" }>): void 
 	else if (action.path === "direct" && outcome.kind !== "superseded") notify(d, false, `Your action finished. ${line}\n${screenText(d)}`);
 }
 
-/** The one place a message from a player becomes text for the model. */
-export const messageNotice = (message: UserMessage): string => `A player wrote: "${message.text}"`;
+const setChat = (d: Draft, patch: Partial<ChatState>): void => {
+	d.s = { ...d.s, chat: { ...d.s.chat, ...patch } };
+};
+
+/** A chat arrival the session has not yet taken is journaled, and goes to the conversation unless it is the agent's own message. */
+function onChat(d: Draft, arrival: ChatArrival): void {
+	const { cursor, undelivered } = d.s.chat;
+
+	if (!isAhead(cursor, arrival.boot, arrival.seq)) return;
+	const next = { boot: arrival.boot, seq: arrival.seq };
+
+	if (arrival.own) {
+		setChat(d, { cursor: next });
+
+		return;
+	}
+
+	setChat(d, { cursor: next, undelivered: [...undelivered, arrival] });
+	d.effects.push({ kind: "deliver-chat", arrival });
+}
+
+/** The cursor jumps to a position past it. A position it already passed changes nothing. */
+function onChatJump(d: Draft, boot: BootId, after: number): void {
+	if (isAhead(d.s.chat.cursor, boot, after)) setChat(d, { cursor: { boot, seq: after } });
+}
+
+const sameArrival = (a: Pick<ChatArrival, "boot" | "seq">, b: Pick<ChatArrival, "boot" | "seq">): boolean => a.boot === b.boot && a.seq === b.seq;
+
+/** Said to the model when a send is not confirmed. */
+const unsentNotice = (said: string, why: string): string => `Your message "${said}" was not confirmed sent to game chat: ${why}. It may or may not have appeared.`;
+
+function onSayFailed(d: Draft, e: Extract<SessionEvent, { kind: "say-failed" }>): void {
+	const unsent = d.s.chat.outbox.find((m) => m.id === e.send);
+
+	if (unsent === undefined) return;
+	setChat(d, { outbox: d.s.chat.outbox.filter((m) => m.id !== e.send) });
+
+	if (e.notify) notify(d, false, unsentNotice(unsent.text, e.why), false);
+}
 
 function onOperator(d: Draft, command: OperatorCommand): void {
 	switch (command.kind) {
@@ -312,9 +352,32 @@ function basisFor(d: Draft, observation: ObservationMeta, path: DecisionBasis["p
 	return { observation: observation.id, safetyRevision: d.s.safetyRevision, instructionRevision: control.instruction?.revision ?? null, fence: control.fence, path };
 }
 
-const refused = (d: Draft, path: DecisionBasis["path"], intent: MotorIntent, reason: Rejection): void => {
-	d.effects.push({ kind: "refused", path, intent, reason });
+const refused = (d: Draft, path: DecisionBasis["path"], proposal: ActionProposal | null, reason: Rejection, decision: DecisionId | null, basedOn: ObservationId | null): void => {
+	d.effects.push({ kind: "refused", path, proposal, reason, decision, basedOn, at: d.at });
 };
+
+/**
+ * The one gate for a reply of any kind. The reply counts only if its request is the one the session waits for on that path and the
+ * identity recorded when it started is still current. The call is over either way, so its slot is cleared. A reply that does not count is
+ * recorded as refused and changes nothing else. Returns the basis the request was recorded under, or null.
+ */
+function takeReply(d: Draft, decision: DecisionId, path: "movement" | "gui", proposal: ActionProposal | null): DecisionBasis | null {
+	const slot = d.s.inflight[path];
+
+	if (slot?.decision !== decision) {
+		refused(d, path, proposal, "stale-basis", decision, null);
+
+		return null;
+	}
+
+	d.s = { ...d.s, inflight: { ...d.s.inflight, [path]: null } };
+	const stale = staleReason(slot.basis, d.s);
+
+	if (stale === null) return slot.basis;
+	refused(d, path, proposal, stale, decision, slot.basis.observation);
+
+	return null;
+}
 
 function onDirect(d: Draft, e: Extract<SessionEvent, { kind: "direct" }>): void {
 	recordFrame(d, e.observation);
@@ -322,7 +385,7 @@ function onDirect(d: Draft, e: Extract<SessionEvent, { kind: "direct" }>): void 
 	verdict.match({
 		ok: (action) => startAction(d, action),
 		err: (refusal) => {
-			refused(d, "direct", e.proposal.intent, refusal.reason);
+			refused(d, "direct", e.proposal, refusal.reason, null, e.observation.id);
 			notify(d, false, `Your action was not applied: ${describeIntent(e.proposal.intent)}. It was refused because ${describeRefusal(refusal.reason)}.`, false);
 		},
 	});
@@ -352,25 +415,23 @@ function onInstruction(d: Draft, e: Extract<SessionEvent, { kind: "instruction" 
 }
 
 function onDecisionReturned(d: Draft, e: Extract<SessionEvent, { kind: "decision-returned" }>): void {
-	const slot = e.basis.path === "gui" ? d.s.inflight.gui : d.s.inflight.movement;
+	const basis = takeReply(d, e.decision, e.path, e.proposal);
 
-	if (slot === null || slot.decision !== e.decision) return;
-	d.s = { ...d.s, inflight: { ...d.s.inflight, [e.basis.path === "gui" ? "gui" : "movement"]: null }, failures: { calls: 0 } };
-	const verdict = admit(e.proposal, e.basis, d.s, d.at, e.decision);
+	if (basis === null) return;
+	d.s = { ...d.s, failures: { calls: 0 } };
+	const verdict = admit(e.proposal, basis, d.s, d.at, e.decision);
 	verdict.match({
 		ok: (action) => startAction(d, action),
 		err: (refusal) => {
-			refused(d, e.basis.path, e.proposal.intent, refusal.reason);
-			addRecent(d, `${e.basis.path} controller: ${describeIntent(e.proposal.intent)} not accepted (${refusal.reason}).`);
+			refused(d, e.path, e.proposal, refusal.reason, e.decision, basis.observation);
+			addRecent(d, `${e.path} controller: ${describeIntent(e.proposal.intent)} not accepted (${refusal.reason}).`);
 		},
 	});
 }
 
 function onDecisionFailed(d: Draft, e: Extract<SessionEvent, { kind: "decision-failed" }>): void {
-	const slot = e.path === "gui" ? d.s.inflight.gui : d.s.inflight.movement;
-
-	if (slot === null || slot.decision !== e.decision) return;
-	d.s = { ...d.s, inflight: { ...d.s.inflight, [e.path]: null }, failures: { calls: d.s.failures.calls + 1 } };
+	if (takeReply(d, e.decision, e.path, null) === null) return;
+	d.s = { ...d.s, failures: { calls: d.s.failures.calls + 1 } };
 
 	if (e.why === "aborted" || d.s.failures.calls < FAILURES_BEFORE_REPORT) return;
 
@@ -386,7 +447,7 @@ function onDecisionFailed(d: Draft, e: Extract<SessionEvent, { kind: "decision-f
 }
 
 function onHandBack(d: Draft, e: Extract<SessionEvent, { kind: "hand-back" }>): void {
-	if (d.s.inflight.movement?.decision === e.decision) d.s = { ...d.s, inflight: { ...d.s.inflight, movement: null } };
+	if (takeReply(d, e.decision, "movement", null) === null) return;
 
 	if (e.reason === "not-movement") {
 		setControl(d, { owner: "gui", gui: { ...d.s.control.gui, instruction: d.s.control.instruction?.text ?? d.s.control.gui.instruction } });
@@ -397,6 +458,13 @@ function onHandBack(d: Draft, e: Extract<SessionEvent, { kind: "hand-back" }>): 
 
 	revokeInput(d, "mode");
 	notify(d, true, `The movement controller handed back: ${e.why}. It is stopped until you give a new instruction.\n${screenText(d)}`);
+}
+
+function onGuiFinished(d: Draft, e: Extract<SessionEvent, { kind: "gui-finished" }>): void {
+	if (takeReply(d, e.decision, "gui", null) === null) return;
+	const owner = d.s.control.instruction !== null && isGameScreen(d.s.screen.kind) ? "movement" : "none";
+	setControl(d, { owner, gui: { ...d.s.control.gui, recent: keepLast([...d.s.control.gui.recent, e.outcome], MAX_GUI_RECENT) } });
+	notify(d, false, `The GUI controller ${e.ok ? "finished" : "gave up"}: ${e.outcome}\n${screenText(d)}`);
 }
 
 /** Whether a claim confirms the one held for a second look: it came after the new picture had time to arrive, and not too late. */
@@ -419,7 +487,9 @@ function onSay(d: Draft, e: Extract<SessionEvent, { kind: "say" }>): void {
 		return;
 	}
 
-	d.effects.push({ kind: "say", text: e.text });
+	const id = chatSendId(`say-${e.id}`);
+	setChat(d, { outbox: [...d.s.chat.outbox, { id, text: e.text }] });
+	d.effects.push({ kind: "say", id, text: e.text });
 
 	if (!e.claim) return;
 	d.s = { ...d.s, claims: keepLast([...d.s.claims, { text: e.text, at: d.at }], MAX_CLAIMS), claimCheck: null };
@@ -498,8 +568,21 @@ export function reduce(state: AgentSession, event: SessionEvent, config: ReduceC
 		case "action":
 			onAction(d, event);
 			break;
-		case "message":
-			notify(d, true, messageNotice(event.message));
+		case "chat":
+			onChat(d, event.arrival);
+			break;
+		case "chat-start":
+		case "chat-gap":
+			onChatJump(d, event.boot, event.after);
+			break;
+		case "chat-delivered":
+			setChat(d, { undelivered: d.s.chat.undelivered.filter((a) => !sameArrival(a, event)) });
+			break;
+		case "said":
+			setChat(d, { outbox: d.s.chat.outbox.filter((m) => m.id !== event.send) });
+			break;
+		case "say-failed":
+			onSayFailed(d, event);
 			break;
 		case "operator":
 			onOperator(d, event.command);
@@ -518,13 +601,9 @@ export function reduce(state: AgentSession, event: SessionEvent, config: ReduceC
 			revokeInput(d, "request", true);
 			setControl(d, { owner: "gui", gui: { ...d.s.control.gui, instruction: event.instruction ?? d.s.control.gui.instruction } });
 			break;
-		case "gui-finished": {
-			const owner = d.s.control.instruction !== null && isGameScreen(d.s.screen.kind) ? "movement" : "none";
-			setControl(d, { owner, gui: { ...d.s.control.gui, recent: keepLast([...d.s.control.gui.recent, event.outcome], MAX_GUI_RECENT) } });
-			d.s = { ...d.s, inflight: { ...d.s.inflight, gui: null } };
-			notify(d, false, `The GUI controller ${event.ok ? "finished" : "gave up"}: ${event.outcome}\n${screenText(d)}`);
+		case "gui-finished":
+			onGuiFinished(d, event);
 			break;
-		}
 
 		case "direct":
 			onDirect(d, event);

@@ -10,7 +10,7 @@ dependencies {
  modImplementation 'net.fabricmc:fabric-language-kotlin:1.14.2+kotlin.2.4.21'
  testImplementation platform('org.junit:junit-bom:5.14.4')
  testImplementation 'org.junit.jupiter:junit-jupiter'
- testImplementation 'net.jqwik:jqwik:1.10.1'
+ testImplementation 'dev.hegel:hegel:0.10.1'
  testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
  if (project.hasProperty('rendererJar')) modRuntimeOnly files(project.property('rendererJar'))
 }
@@ -18,4 +18,4 @@ loom { runs { client { runDir = System.getProperty('user.home') + '/lamo-run'; v
 java { toolchain { languageVersion = JavaLanguageVersion.of(21) }; withSourcesJar() }
 kotlin { jvmToolchain(21) }
 tasks.withType(JavaCompile).configureEach { options.release = 21 }
-test { useJUnitPlatform() }
+test { useJUnitPlatform(); jvmArgs '--enable-native-access=ALL-UNNAMED'; javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) } }

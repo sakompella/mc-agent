@@ -1,3 +1,4 @@
+import { chatNotice } from "./chat.ts";
 import { describeIntent, describeOutcome } from "./describe.ts";
 import type { SessionEvent } from "./domain.ts";
 
@@ -25,8 +26,10 @@ export function describeEvent(event: SessionEvent): string[] {
 
 		case "action":
 			return event.state.kind === "terminal" ? [describeOutcome(event.state.action, event.state.outcome)] : [];
-		case "message":
-			return [`a player wrote: ${event.message.text}`];
+		case "chat":
+			if (event.arrival.own) return [];
+
+			return [chatNotice(event.arrival)];
 		case "operator":
 			return [`operator: ${event.command.kind}`];
 		case "notes":

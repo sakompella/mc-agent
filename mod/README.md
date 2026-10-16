@@ -2,7 +2,7 @@
 
 Client-only Fabric mod for Minecraft Java 1.21.11. Kotlin 2.4.21 on Java 21, Fabric Loader 0.19.5, Loom 1.14.10, official Mojang mappings. It needs Fabric Language Kotlin 1.14.2+kotlin.2.4.21 at runtime (the Kotlin standard library). No Fabric API dependency.
 
-The mixins in `src/main/java/.../mixin/` stay Java. Fabric's Kotlin guide says mixin classes cannot be Kotlin files, and Mixin itself documents no Kotlin support. Each mixin only forwards to a Kotlin `object` method marked `@JvmStatic`. Tests are JUnit 5 and jqwik property tests.
+The older mixins in `src/main/java/.../mixin/` are Java until #17 ports them. The chat mixins in `src/main/kotlin/.../mixin/` are Kotlin (ADR-0029), written under its rules. Fabric's Kotlin guide says mixin classes cannot be Kotlin files, and Mixin itself documents no Kotlin support. Tests are JUnit 5 and Hegel property tests.
 
 ## Install
 
@@ -37,7 +37,10 @@ The API returns only what the player's screen shows (ADR-0001): rendered pixels,
 - `GET /height-grid?frame=N`: the ground heights in view of the frame whose `X-Frame-Id` is `N`, as JSON, with the same `X-Frame-Id`. Read-only and optional. See "Height grid" below. 503 while there is none for that frame; 400 without `frame`.
 - `GET /crosshair?frame=N`: the name of the block, fluid or entity drawn under the crosshair in the frame whose `X-Frame-Id` is `N`, and its distance up to 12 blocks, as JSON, with the same `X-Frame-Id`. Read-only and optional. See "Crosshair" below. 503 while there is none for that frame; 400 without `frame`.
 - `GET /entities?frame=N`: the entities in view of that frame, nearest first, by kind, direction and distance, as JSON, with the same `X-Frame-Id`. Read-only and optional. See "Entities in view" below. 503 while there is none for that frame; 400 without `frame`.
-- `POST /input`: validates the whole request before queueing it. Returns 202 on admission, 400 for invalid JSON/names/types, 429 if the bounded input queue is full. Applies at the next client tick.
+- `GET /chat?after=N`: the chat messages the client received in this boot after sequence number `N` (0 or missing: all held), oldest first, as JSON. Read-only; a read removes nothing. See "Chat" below.
+- `POST /chat`: sends one chat message as the player, with no chat screen. See "Chat" below.
+- `POST /input`: validates the whole request before queueing it. Returns 202 on admission with `{"ok":true,"seq":N}`, 400 for invalid JSON/names/types, 429 if the bounded input queue is full. 202 means queued, not applied: the request applies at the next client tick. `N` numbers the accepted inputs 1, 2, 3, ... in the order they were queued.
+- `GET /input`: how far the client tick has got: `{"applied_seq":N,"applied_at_ms":T,"now_ms":M}`. Every input whose `seq` is at most `N` has been applied, and none after it; `N` is 0 before the first. `T` is the tick that applied input `N` and `M` is the answer's time, both in epoch milliseconds, so `M - T` is how long ago it was applied. The tick applies the queue in order and records `N` after each input.
 - `GET /stats`: frame interval, capture, and limiter sleep statistics since reset. `POST /stats/reset` clears them.
 
 ```json
@@ -47,6 +50,25 @@ The API returns only what the player's screen shows (ADR-0001): rendered pixels,
 Names: `forward`, `back`, `left`, `right`, `jump`, `sneak`, `sprint`, `attack`, `use`, `inventory`, `drop`, `hotbar_1` through `hotbar_9`, `close_screen`, `respawn`. Names are case-sensitive. Missing fields mean no action. Unknown fields, duplicate fields, nulls, and non-finite look values are rejected. Look values are degree deltas, not absolute angles. Positive yaw turns right; positive pitch looks down. Player.turn uses vanilla interpolation and pitch clamping. No movement or view state is returned.
 
 A hold keeps the key down until released. With `hold_ms` (integer 1..5000, optional) the mod releases the keys in that request's `hold` on its own that long after it applies the request, in `tick()`, even if the client process stalls. Holding a key again moves its deadline. Tap increments the mapping's click count and presses it for one client tick; it then goes up unless also held. `close_screen` calls the current screen's onClose behavior and never opens a pause menu. `respawn` clicks Respawn and closes the death screen; it does nothing unless the death screen is open. `release_all` releases bridge-held actions, not unrelated physical keyboard input. Request order is release_all, release, hold, tap, look. Physical input may conflict with injected input. Watchdog: if no `/input` request arrives for 3 seconds, the mod releases every held key. A client that holds keys without `hold_ms` must therefore send some request at least every 3 seconds (an empty `{}` works).
+
+## Chat
+
+Every message the client receives that the chat would show, player chat and system or game chat (not the action bar), is recorded when it arrives, before any line is drawn (ADR-0024). `ChatComponentMixin` hooks `ChatComponent.addMessage`, which every shown message passes through, and `ChatListenerMixin` hooks `ChatListener.showMessageToPlayer` to give a player message its sender. Each arrival gets the next sequence number, counting up from 1 within this boot; `boot` names the client process, so a new boot restarts the numbers. `ChatBuffer` keeps the newest 256 events in memory and a read never removes one.
+
+`GET /chat?after=N` returns:
+
+```json
+{"boot":"mod-1a2b3c4d","oldest":3,"newest":7,"events":[{"seq":5,"sender":"alex","own":false,"text":"hello"},{"seq":6,"sender":null,"own":false,"text":"alex was slain by Zombie"}]}
+```
+
+- `events`: those with `seq > N`, oldest first. `sender` is the player name from the message's sender profile, null for a system message; it is never read out of the text. `own` is true when the sender profile id is the local player's, so the agent's own echo is known by identity, not by text. Two identical texts are two events. `text` is cut to 500 characters and ends in `…` when cut. For a player message it is the content as the sender wrote it, without the `<name>` the chat draws.
+- `oldest`: the sequence number of the oldest event still held, or `newest + 1` when none is. A reader whose cursor is `N` has missed events when `oldest > N + 1`; they are `N + 1` to `oldest - 1`.
+- `after` that is not a non-negative integer: 400. A cursor from another boot means nothing, so a reader that sees a new `boot` reads again from 0.
+- A message that reaches the client as a "disguised" chat message has no sender profile and is reported as a system message.
+
+`POST /chat` with `{"id": "...", "text": "..."}` sends the text as a chat message through the client connection, on the client thread. `id` is 1 to 64 of letters, digits and `_ . : -`. `text` is at most 256 characters, the game's own chat limit (the agent cuts its own text to the same 256), not blank, and holds no character a player cannot type (`§`, control characters, DEL), because the server disconnects a client that sends one. A text that starts with `/` is plain chat, not a command. An `id` already sent in this boot sends nothing and answers `{"ok":true,"id":...,"duplicate":true}` like the first answer, with `duplicate` true; the newest 512 ids are remembered. A send that failed is not remembered. 409: not in a world. 504: the client thread did not take the message within 2 s; it is then cancelled, so a retry of the same id sends once. 400: invalid body.
+
+Not across a client restart: a new boot has a new id and numbers, and the earlier events are gone. The reader detects this by the boot id.
 
 ## Screen state
 

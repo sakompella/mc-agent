@@ -2,4 +2,5 @@
 /.gradle-dist/
 /build/
 /run/
-/.jqwik-database
+/.hegel/
+/.kotlin/

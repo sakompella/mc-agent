@@ -3,15 +3,16 @@ import { fixedRunBodies } from "./request-bodies.ts";
 
 /**
  * Writes the request bodies of the fixed simulated run, one per line, to the file named first. It made
- * `fixtures/request-bodies.jsonl` from b9a2828, the commit before the height grid, in a temporary worktree:
+ * `fixtures/request-bodies.jsonl` from 672b283, the commit before the height grid, in a temporary worktree:
  *
- *   git worktree add --detach /tmp/base b9a2828 && ln -s "$PWD/agent-ts/node_modules" /tmp/base/agent-ts/node_modules
+ *   git worktree add --detach /tmp/base 672b283 && ln -s "$PWD/agent-ts/node_modules" /tmp/base/agent-ts/node_modules
  *   cp agent-ts/test/request-bodies.ts agent-ts/test/write-request-bodies.ts /tmp/base/agent-ts/test/
  *   (cd /tmp/base/agent-ts && bun run test/write-request-bodies.ts /tmp/bodies.jsonl)
  *
  * It was rewritten once for the standing file (ticket #5): the main model's system text, the descriptions of `say` and `recall`, `say`'s
- * `reply_to`, and the first user message changed; the movement controller bodies are the same bytes. It was rewritten before for the
- * removed hazard question (ADR-0022).
+ * `reply_to`, and the first user message changed; the movement controller bodies are the same bytes. It was rewritten again for chat
+ * events (ticket #6): only `say`'s description and its 256-character limit changed, in the main model's seven bodies. It was rewritten
+ * before for the removed hazard question (ADR-0022).
  *
  * When a request changes on purpose, rewrite the file in place and say in the commit what changed:
  *

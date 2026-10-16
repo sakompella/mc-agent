@@ -108,6 +108,11 @@ class StepBeforeTest(unittest.TestCase):
         found = step_before(106.0, steps)
         self.assertEqual((found["step"], found["control"], found["gap_s"]), (1, "forward", 2.0))
 
+    def test_a_refused_decision_sent_no_input_so_it_is_never_the_step_before(self):
+        steps = [self.step(100.0, "turn"), {**self.step(104.0, "forward"), "refused": "stale-basis"}]
+        found = step_before(106.0, steps)
+        self.assertEqual((found["step"], found["control"]), (0, "turn"))
+
     def test_nothing_before_the_first_step(self):
         self.assertIsNone(step_before(99.0, [self.step(100.0, "turn")]))
 

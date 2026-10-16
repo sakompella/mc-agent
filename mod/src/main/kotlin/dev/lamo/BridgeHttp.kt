@@ -1,5 +1,6 @@
 package dev.lamo
 
+import com.google.gson.Gson
 import com.sun.net.httpserver.HttpExchange
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
@@ -15,7 +16,9 @@ import javax.imageio.ImageWriteParam
 internal object BridgeHttp {
     private const val MAX_BODY_BYTES = 8192
 
+    private val gson = Gson()
     private val frameQuery = Regex("frame=(0|[1-9][0-9]{0,18})")
+    private val chatQuery = Regex("after=(0|[1-9][0-9]{0,17})")
     private val encoders = Semaphore(2)
     private val frameOptions = setOf("format", "width", "height", "quality")
 
@@ -73,11 +76,25 @@ internal object BridgeHttp {
                 json(x, 200, mapOf("ok" to true))
             }
             "/input" -> {
+                if (method == "GET") {
+                    val applied = Lamo.INPUT.applied
+                    return json(x, 200, mapOf("applied_seq" to applied.seq, "applied_at_ms" to applied.atMs, "now_ms" to System.currentTimeMillis()))
+                }
                 expect(method, "POST")
                 val body = x.requestBody.readNBytes(MAX_BODY_BYTES + 1)
                 require(body.size <= MAX_BODY_BYTES) { "Body exceeds $MAX_BODY_BYTES bytes" }
                 val input = InputRequest.parse(String(body))
-                if (Lamo.INPUT.offer(input)) json(x, 202, mapOf("ok" to true)) else json(x, 429, mapOf("error" to "Input queue full"))
+                val seq = Lamo.INPUT.offer(input) ?: return json(x, 429, mapOf("error" to "Input queue full"))
+                json(x, 202, mapOf("ok" to true, "seq" to seq))
+            }
+            "/chat" -> when (method) {
+                "GET" -> {
+                    val query = x.requestURI.rawQuery.orEmpty()
+                    val after = if (query.isEmpty()) 0L else requireNotNull(chatQuery.matchEntire(query)) { "Expected after=<seq>" }.groupValues[1].toLong()
+                    send(x, 200, ChatBridge.readJson(after))
+                }
+                "POST" -> chatSend(x)
+                else -> throw IllegalArgumentException("Expected GET or POST")
             }
             "/screen" -> {
                 expect(method, "GET")
@@ -107,6 +124,18 @@ internal object BridgeHttp {
         }
     }
 
+    private fun chatSend(x: HttpExchange) {
+        val body = x.requestBody.readNBytes(MAX_BODY_BYTES + 1)
+        require(body.size <= MAX_BODY_BYTES) { "Body exceeds $MAX_BODY_BYTES bytes" }
+        val request = ChatRequest.parse(String(body))
+        try {
+            val duplicate = ChatBridge.sends.send(request)
+            json(x, 200, mapOf("ok" to true, "id" to request.id, "duplicate" to duplicate))
+        } catch (e: ChatUnavailable) {
+            json(x, e.status, mapOf("error" to e.message))
+        }
+    }
+
     private fun stats(): Map<String, Any> {
         val calls = Lamo.captureCalls.get()
         return Lamo.STATS.snapshot() + LimiterStats.snapshot() + mapOf(
@@ -128,7 +157,7 @@ internal object BridgeHttp {
 
     private fun expect(actual: String, expected: String) = require(actual == expected) { "Expected $expected" }
 
-    private fun json(x: HttpExchange, code: Int, value: Any) = send(x, code, Lamo.JSON.toJson(value))
+    private fun json(x: HttpExchange, code: Int, value: Any) = send(x, code, gson.toJson(value))
 
     private fun send(x: HttpExchange, code: Int, text: String) {
         val body = text.toByteArray()

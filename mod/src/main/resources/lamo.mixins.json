@@ -17,6 +17,8 @@
     "VulkanGlfwInitMixin",
     "KeyMappingAccessor",
     "ChatComponentAccessor",
+    "ChatComponentMixin",
+    "ChatListenerMixin",
     "LevelRendererMixin",
     "FogRendererMixin",
     "GuiRenderStateMixin",
@@ -26,7 +28,8 @@
     "GameRendererAccessor",
     "ScreenEffectRendererMixin",
     "GuiOverlayMixin",
-    "EntityRendererAccessor"
+    "EntityRendererAccessor",
+    "ViewerFeedLevelMixin"
   ],
   "injectors": {
     "defaultRequire": 1

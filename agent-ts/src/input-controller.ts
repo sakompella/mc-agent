@@ -35,7 +35,7 @@ export type InputDeps = {
 	onError?: ErrorSink;
 };
 
-type Running = { action: AcceptedAction; abort: AbortController; commandPrefix: string; done: Promise<void>; startedAt: Instant };
+type Running = { action: AcceptedAction; abort: AbortController; commandPrefix: string; done: Promise<void>; startedAt: Instant; answer: (state: ActionState) => void };
 
 const heldKeys = (intent: MotorIntent): readonly BridgeKey[] | null => {
 	if (intent.kind === "move") return [intent.direction, ...(intent.jump ? (["jump"] as const) : []), ...(intent.gait === "sneak" ? (["sneak"] as const) : [])];
@@ -162,6 +162,13 @@ export class InputController {
 		return this.deps.emit({ kind: "action", action: action.id, state });
 	}
 
+	/** Ends an action that is still running from outside its own loop. Its `replace` has no first answer to wait for any more, so it settles with this outcome. */
+	private async end(entry: Running, outcome: ActionOutcome): Promise<void> {
+		entry.abort.abort();
+		await this.terminal(entry.action, outcome);
+		entry.answer({ kind: "terminal", id: entry.action.id, action: entry.action, outcome });
+	}
+
 	private async refuse(action: AcceptedAction, reason: Rejection): Promise<ActionState> {
 		const state: ActionState = { kind: "terminal", id: action.id, action, outcome: { kind: "rejected", reason } };
 		await this.deps.emit({ kind: "action", action: action.id, state });
@@ -188,21 +195,19 @@ export class InputController {
 
 		const previous = this.running;
 
-		if (previous !== null) {
-			previous.abort.abort();
-			await this.terminal(previous.action, { kind: "superseded", by: action.id });
-		}
+		if (previous !== null) await this.end(previous, { kind: "superseded", by: action.id });
 
-		const abort = new AbortController();
-		const entry: Running = { action, abort, commandPrefix: action.id, startedAt: instant(clock.now()), done: Promise.resolve() };
-		this.running = entry;
-		const held = heldKeys(action.proposal.intent);
-		const body = held === null ? this.runOneShot(entry, frame) : this.runHold(entry, held, frame);
 		let settled: (state: ActionState) => void = () => undefined;
 
 		const firstAnswer = new Promise<ActionState>((resolve) => {
 			settled = resolve;
 		});
+
+		const abort = new AbortController();
+		const entry: Running = { action, abort, commandPrefix: action.id, startedAt: instant(clock.now()), done: Promise.resolve(), answer: settled };
+		this.running = entry;
+		const held = heldKeys(action.proposal.intent);
+		const body = held === null ? this.runOneShot(entry, frame) : this.runHold(entry, held, frame);
 
 		entry.done = body(settled)
 			.catch((error) => this.deps.onError?.(String(error)))
@@ -315,7 +320,7 @@ export class InputController {
 		});
 	}
 
-	/** Polls the bridge's status until the command shows as applied. A command that expired or was revoked first never ran. */
+	/** Polls the bridge's status until the command shows as applied. A command that expired or was revoked first never ran, and one still queued or unheard of after its lease ended has an unknown outcome. */
 	private async awaitApplied(entry: Running, command: CommandId, until: Instant): Promise<BridgeInstant | null> {
 		const { clock, port } = this.deps;
 		const { action, abort } = entry;
@@ -354,7 +359,7 @@ export class InputController {
 				return null;
 			}
 
-			if (mine === undefined && clock.now() > until + 500) {
+			if ((mine === undefined || mine.state === "queued") && clock.now() > until + 500) {
 				await this.terminal(action, { kind: "application-unknown", command });
 
 				return null;
@@ -378,9 +383,8 @@ export class InputController {
 		const entry = this.running;
 
 		if (entry !== null && entry.action.fence < fence) {
-			entry.abort.abort();
 			this.running = null;
-			await this.terminal(entry.action, { kind: "cancelled", reason });
+			await this.end(entry, { kind: "cancelled", reason });
 		}
 
 		if (this.control === null) return null;
@@ -435,6 +439,6 @@ export class InputController {
 		const now = instant(this.deps.clock.now());
 
 		if (frame !== null) this.report(this.submit({ ...entry, commandPrefix: `${entry.action.id}.stop` }, 1, { kind: "release" }, plus(now, this.config.leaseMs), frame));
-		await this.terminal(entry.action, condition === null ? { kind: "cancelled", reason: "safety" } : { kind: "condition-met", condition, seen });
+		await this.end(entry, condition === null ? { kind: "cancelled", reason: "safety" } : { kind: "condition-met", condition, seen });
 	}
 }

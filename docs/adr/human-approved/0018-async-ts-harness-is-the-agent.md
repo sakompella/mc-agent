@@ -20,7 +20,7 @@ The async TS harness is the agent. The Python agent is removed from the tree: th
 
 ## Consequences
 
-- The Python agent lives on in git history. The loop is at tag `v0.1`. The runners (`fast_eval`, `vote_eval`, `prompt_eval`, `prompt_live`) and the other backends are in commit `0442c2d`, the last one that has them.
+- The Python agent lives on in git history. The loop is at tag `v0.1`. The runners (`fast_eval`, `vote_eval`, `prompt_eval`, `prompt_live`) and the other backends are in commit `1562446`, the last one that has them.
 - The prompt files moved to `prompts/`, read by both TS harnesses.
 - Nothing compares live against Python from now on. The saved golden fixtures (`agent-ts/test/fixtures/v01_requests.json`, `agent-ts-blocking/test/fixtures/python-golden.json`) are frozen records of v0.1's request. The scripts that ran Python beside the harnesses are gone.
 - `agent-ts-blocking/` stays until the owner decides about it.

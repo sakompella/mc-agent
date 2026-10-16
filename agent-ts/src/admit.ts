@@ -1,5 +1,5 @@
 import { Result, TaggedError } from "better-result";
-import type { AcceptedAction, ActionProposal, AgentSession, DecisionBasis, MotorCapability, MotorIntent, ObservationMeta, Rejection, StopCondition } from "./domain.ts";
+import type { AcceptedAction, ActionProposal, AgentSession, AppliedInput, DecisionBasis, MotorCapability, MotorIntent, ObservationMeta, Rejection, StopCondition } from "./domain.ts";
 import type { ActionId, DecisionId, Instant } from "./ids.ts";
 import { mintId, plus } from "./ids.ts";
 import { isGameScreen, type ScreenKind } from "./screen.ts";
@@ -37,6 +37,16 @@ const withMandatory = (stops: readonly StopCondition[]): StopCondition[] => [...
 
 const captureTime = (o: ObservationMeta): Instant => plus(o.receivedAt, -o.captureAgeUpperMs);
 
+/** The inputs the bridge applied since the picture was taken, which the picture does not show. It is an order rule: how old the picture is does not matter. */
+export const appliedSince = (session: AgentSession, observation: ObservationMeta): readonly AppliedInput[] => session.control.applied.filter((i) => i.at >= captureTime(observation));
+
+/** Whether a decision may start on this picture: no input has been applied since it was taken, and none is still waiting to be applied, so no input is missing from it. */
+export const pictureShowsInputs = (session: AgentSession, observation: ObservationMeta): boolean => {
+	const waiting = session.control.action?.kind === "proposed" || session.control.action?.kind === "admitted";
+
+	return !waiting && appliedSince(session, observation).length === 0;
+};
+
 const screenAllows = (intent: MotorIntent, screen: ScreenKind): boolean => {
 	switch (intent.kind) {
 		case "stop":
@@ -59,25 +69,39 @@ const screenAllows = (intent: MotorIntent, screen: ScreenKind): boolean => {
 const heldDuration = (intent: MotorIntent): number | null => (intent.kind === "move" || intent.kind === "hold-interaction" ? intent.duration : null);
 
 /**
- * Decides whether a proposal may become an action in the session it comes back to. A proposal is not enough: the safety revision, the
- * fence, who owns the input, the inputs applied since the frame and the screen must all still fit. How old the frame is does not
- * matter, and a held action runs for the duration it chose. Pure.
+ * Whether a request's identity is still current, judged against the basis recorded when it started: an acting mode, the same safety
+ * revision and fence, and the owner and instruction it started under. How long the request took is not part of it. Returns why not, or
+ * null. Every reply of every kind is judged by this and nothing else.
+ */
+export const staleReason = (basis: DecisionBasis, session: AgentSession): Rejection | null => {
+	const { control } = session;
+
+	if (!ACTING.includes(session.mode)) return "mode";
+
+	if (basis.path !== "direct" && (basis.safetyRevision !== session.safetyRevision || basis.fence !== control.fence)) return "stale-basis";
+
+	if (basis.fence !== control.fence) return "stale-fence";
+
+	if (basis.path === "movement" && (control.owner !== "movement" || control.instruction === null || basis.instructionRevision !== control.instruction.revision)) return "wrong-owner";
+
+	if (basis.path === "gui" && control.owner !== "gui") return "wrong-owner";
+
+	if (basis.path === "direct" && control.owner === "gui") return "wrong-owner";
+
+	return null;
+};
+
+/**
+ * Decides whether a proposal may become an action in the session it comes back to. A proposal is not enough: the request's identity must
+ * be current, and the inputs applied since the frame and the screen must still fit. How old the frame is does not matter, and a held
+ * action runs for the duration it chose. Pure.
  */
 export function admit(proposal: ActionProposal, basis: DecisionBasis, session: AgentSession, now: Instant, decision: DecisionId | null): Result<AcceptedAction, Refusal> {
 	const { intent } = proposal;
 	const { control } = session;
+	const stale = staleReason(basis, session);
 
-	if (!ACTING.includes(session.mode)) return refuse("mode");
-
-	if (basis.path !== "direct" && (basis.safetyRevision !== session.safetyRevision || basis.fence !== control.fence)) return refuse("stale-basis");
-
-	if (basis.fence !== control.fence) return refuse("stale-fence");
-
-	if (basis.path === "movement" && (control.owner !== "movement" || control.instruction === null || basis.instructionRevision !== control.instruction.revision)) return refuse("wrong-owner");
-
-	if (basis.path === "gui" && control.owner !== "gui") return refuse("wrong-owner");
-
-	if (basis.path === "direct" && control.owner === "gui") return refuse("wrong-owner");
+	if (stale !== null) return refuse(stale);
 	const observation = session.frames.used[basis.observation];
 
 	if (observation === undefined) return refuse("stale-frame");
@@ -100,7 +124,7 @@ export function admit(proposal: ActionProposal, basis: DecisionBasis, session: A
 	if (intent.kind === "stop") return issued(plus(now, ONE_SHOT_MS), proposal.stopWhen);
 
 	if (basis.path !== "direct") {
-		const since = control.applied.filter((i) => i.at >= captureTime(observation));
+		const since = appliedSince(session, observation);
 		const running = control.action;
 		const moving = running !== null && (running.kind === "admitted" || running.kind === "running") && running.action.proposal.intent.kind === "move";
 		const continuation = intent.kind === "move" && since.every((i) => i.kind === "move" && i.direction === intent.direction);

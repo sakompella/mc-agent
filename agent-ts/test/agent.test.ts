@@ -98,7 +98,7 @@ describe("late replies", () => {
 
 		if (started?.kind !== "decision-started") throw new Error("the movement controller should have decided on the old picture");
 		expect(started.at - started.observation.receivedAt).toBeGreaterThan(2000);
-		expect(journal.some((e) => e.kind === "decision-returned" && e.basis.path === "movement")).toBe(true);
+		expect(journal.some((e) => e.kind === "decision-returned" && e.path === "movement")).toBe(true);
 		const ran = journal.find((e) => e.kind === "action" && e.state.kind === "running" && e.state.action.path === "movement" && e.state.action.basedOn === started.basis.observation);
 		expect(ran).toBeDefined();
 		expect(h.refusals).toEqual([]);
@@ -109,7 +109,7 @@ describe("late replies", () => {
 		await h.run(20_000);
 		const journal = await h.runtime.controller.journal();
 		const started = journal.find((e) => e.kind === "decision-started" && e.basis.path === "movement");
-		const returned = journal.find((e) => e.kind === "decision-returned" && e.basis.path === "movement");
+		const returned = journal.find((e) => e.kind === "decision-returned" && e.path === "movement");
 		const running = journal.find((e) => e.kind === "action" && e.state.kind === "running" && e.state.action.path === "movement");
 
 		if (started?.kind !== "decision-started" || returned?.kind !== "decision-returned" || running?.kind !== "action" || running.state.kind !== "running") throw new Error("the movement controller should have decided and moved");
@@ -177,7 +177,7 @@ describe("blocking tools and messages", () => {
 		expect(pictures(first)).toBe(1);
 	});
 
-	test("a message from a player interrupts a turn in progress and reaches the agent once, as its own urgent notice", async () => {
+	test("a chat message interrupts a turn in progress and reaches the agent once, as its own urgent notice", async () => {
 		const h = await make();
 		await h.run(5000);
 		await h.player("please follow me for a while");
@@ -185,7 +185,7 @@ describe("blocking tools and messages", () => {
 		expect(h.said.some((s) => s.includes("On my way"))).toBe(true);
 		const urgent = h.runtime.notices.filter((n) => n.notice.urgent && n.notice.text.includes("please follow me"));
 		expect(urgent).toHaveLength(1);
-		expect(urgent[0]?.notice.text).toBe('A player wrote: "please follow me for a while"');
+		expect(urgent[0]?.notice.text).toBe('alex wrote in chat: "please follow me for a while"');
 	});
 
 	test("a reminder comes every N turns with the notes in full, and ordinary turns add no notes text", async () => {
