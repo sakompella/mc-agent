@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import type { Clock } from "./clock.ts";
-import { appliedSince } from "./admit.ts";
+import { pictureShowsInputs } from "./admit.ts";
 import type { SessionController } from "./controller.ts";
 import type { AgentSession, DecisionBasis, DecisionFailure, DecisionPath } from "./domain.ts";
 import type { DecisionId, Instant, ObservationId } from "./ids.ts";
@@ -144,7 +144,7 @@ export class Controllers {
 
 		if (frame === null || frame.observation.id === this.lastMovementFrame) return;
 
-		if (appliedSince(s, frame.observation).length > 0) return;
+		if (!pictureShowsInputs(s, frame.observation)) return;
 		hub.track(control.instruction.anchor);
 		const decision = decisionId(s.counters.decision + 1);
 		let packet: ControlPacket | null = null;
@@ -226,7 +226,7 @@ export class Controllers {
 		if (now - this.lastGui < this.config.guiMinIntervalMs || this.backedOff(now)) return;
 		const frame = hub.latest();
 
-		if (frame === null || appliedSince(s, frame.observation).length > 0) return;
+		if (frame === null || !pictureShowsInputs(s, frame.observation)) return;
 		const decision = decisionId(s.counters.decision + 1);
 		let packet: GuiPacket | null = null;
 

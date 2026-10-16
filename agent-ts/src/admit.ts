@@ -40,6 +40,13 @@ const captureTime = (o: ObservationMeta): Instant => plus(o.receivedAt, -o.captu
 /** The inputs the bridge applied since the picture was taken, which the picture does not show. It is an order rule: how old the picture is does not matter. */
 export const appliedSince = (session: AgentSession, observation: ObservationMeta): readonly AppliedInput[] => session.control.applied.filter((i) => i.at >= captureTime(observation));
 
+/** Whether a decision may start on this picture: no input has been applied since it was taken, and none is still waiting to be applied, so no input is missing from it. */
+export const pictureShowsInputs = (session: AgentSession, observation: ObservationMeta): boolean => {
+	const waiting = session.control.action?.kind === "proposed" || session.control.action?.kind === "admitted";
+
+	return !waiting && appliedSince(session, observation).length === 0;
+};
+
 const screenAllows = (intent: MotorIntent, screen: ScreenKind): boolean => {
 	switch (intent.kind) {
 		case "stop":
