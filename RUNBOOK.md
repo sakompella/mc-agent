@@ -97,6 +97,7 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 | Server unit (VM) | `~/.config/systemd/user/clef-mc.service`, a copy of `server/clef-mc.service`. Linger is on for the VM user. |
 | Site settings | `run/site.env` (mode 600, not in git), documented in `run/site.env.example` |
 | Bridge token | `run/bridge-token` (mode 600, gitignored) |
+| Viewer feed (off by default) | `127.0.0.1` on the port in `client/sodium-min/config/lamo-viewer-feed.json`; token in `~/.local/state/lamo/viewer-feed-token`. See `docs/VIEWER_FEED.md`. |
 | Bridge config | `client/sodium-min/config/lamo.json`, not in git. Copy `client/lamo.example.json` there and fill in `token_file` and `allow`. |
 | LaunchAgent plists | `run/launchd/` (symlinked into `~/Library/LaunchAgents` while up) |
 | Logs | Server: `tools/mc.sh logs server` (VM journal) and `~/clef-server/server/logs/latest.log` in the VM. Client: `run/logs/client.log` (rotated, 3 x 10 MB), `run/logs/client-rss.log`, `logs/hidden-client/guard-world-*.jsonl` |

@@ -1,9 +1,10 @@
 package dev.lamo
 
-import net.jqwik.api.ForAll
-import net.jqwik.api.Property
-import net.jqwik.api.constraints.DoubleRange
-import net.jqwik.api.constraints.IntRange
+import dev.hegel.Generators.booleans
+import dev.hegel.Generators.doubles
+import dev.hegel.Generators.integers
+import dev.hegel.HegelTest
+import dev.hegel.TestCase
 import org.joml.Matrix4d
 import org.joml.Vector4d
 import org.junit.jupiter.api.Assertions.*
@@ -71,14 +72,13 @@ class HandRegionsTest {
         }
     }
 
-    @Property(tries = 150)
-    fun animatedHandsCoverProjectedGeometryAtEveryGuiScale(
-        @ForAll @DoubleRange(min = 0.0, max = 1.0) swing: Double,
-        @ForAll @DoubleRange(min = 0.0, max = 1.0) equip: Double,
-        @ForAll @DoubleRange(min = -0.05, max = 0.05) bob: Double,
-        @ForAll @IntRange(min = 1, max = 4) scale: Int,
-        @ForAll left: Boolean,
-    ) {
+    @HegelTest(testCases = 150)
+    fun animatedHandsCoverProjectedGeometryAtEveryGuiScale(tc: TestCase) {
+        val swing = tc.draw(doubles().min(0.0).max(1.0), "swing")
+        val equip = tc.draw(doubles().min(0.0).max(1.0), "equip")
+        val bob = tc.draw(doubles().min(-0.05).max(0.05), "bob")
+        val scale = tc.draw(integers().min(1).max(4), "scale")
+        val left = tc.draw(booleans(), "left")
         val side = if (left) -1 else 1
         for ((box, pose) in listOf(arm to armPose(side, swing, equip), block to itemPose(side, swing, equip), sword to itemPose(side, swing, equip))) {
             val matrix = projection(16.0 / 9).translate(bob, bob, 0.0).rotateZ(bob).mul(pose)
@@ -86,8 +86,9 @@ class HandRegionsTest {
         }
     }
 
-    @Property(tries = 50)
-    fun rightHandLeavesBottomLeftClearAcrossGuiScales(@ForAll @IntRange(min = 1, max = 4) scale: Int) {
+    @HegelTest(testCases = 50)
+    fun rightHandLeavesBottomLeftClearAcrossGuiScales(tc: TestCase) {
+        val scale = tc.draw(integers().min(1).max(4), "scale")
         for ((box, pose) in listOf(arm to armPose(1, 0.0, 0.0))) {
             val width = 1280 / scale
             val region = HandRegions.project(box, projection(16.0 / 9).mul(pose), width, 720 / scale)
@@ -95,12 +96,11 @@ class HandRegionsTest {
         }
     }
 
-    @Property(tries = 150)
-    fun maskIsExactlyTheUnionOfProjectedBoxesWithTwoPercentMargin(
-        @ForAll @DoubleRange(min = 0.0, max = 1.0) x: Double,
-        @ForAll @DoubleRange(min = 0.0, max = 1.0) y: Double,
-        @ForAll @IntRange(min = 1, max = 4) scale: Int,
-    ) {
+    @HegelTest(testCases = 150)
+    fun maskIsExactlyTheUnionOfProjectedBoxesWithTwoPercentMargin(tc: TestCase) {
+        val x = tc.draw(doubles().min(0.0).max(1.0), "x")
+        val y = tc.draw(doubles().min(0.0).max(1.0), "y")
+        val scale = tc.draw(integers().min(1).max(4), "scale")
         val width = 1280 / scale
         val height = 720 / scale
         val fixtures = listOf(arm to armPose(1, 0.0, 0.0), block to itemPose(-1, 0.0, 0.0), sword to itemPose(1, 0.0, 0.0))

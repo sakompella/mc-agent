@@ -1,13 +1,13 @@
 package dev.lamo
 
-import net.jqwik.api.Arbitraries
-import net.jqwik.api.Arbitrary
-import net.jqwik.api.Combinators
-import net.jqwik.api.ForAll
-import net.jqwik.api.Property
-import net.jqwik.api.Provide
-import net.jqwik.api.constraints.DoubleRange
-import net.jqwik.api.constraints.IntRange
+import dev.hegel.Generators.booleans
+import dev.hegel.Generators.composite
+import dev.hegel.Generators.doubles
+import dev.hegel.Generators.integers
+import dev.hegel.Generators.lists
+import dev.hegel.Generators.sampledFrom
+import dev.hegel.HegelTest
+import dev.hegel.TestCase
 import org.joml.Matrix4d
 import org.joml.Quaterniond
 import org.joml.Vector3d
@@ -110,46 +110,42 @@ class HeightColumnsTest {
         }
     }
 
-    @Provide
-    fun scenes(): Arbitrary<Scene> = scenesWith(complex = false)
+    private fun range(min: Double, max: Double) = doubles().min(min).max(max)
 
-    @Provide
-    fun complexScenes(): Arbitrary<Scene> = scenesWith(complex = true)
+    private val scenes = scenesWith(complex = false)
+    private val complexScenes = scenesWith(complex = true)
 
-    private fun scenesWith(complex: Boolean): Arbitrary<Scene> {
+    private fun scenesWith(complex: Boolean) = composite<Scene> { tc: TestCase ->
         val levels = TOP - FLOOR + 1
-        val cells = Arbitraries.integers().between(0, 99).list().ofSize(SIDE * SIDE * levels)
-        val entity = Combinators.combine(
-            Arbitraries.doubles().between(-RADIUS.toDouble(), RADIUS.toDouble()),
-            Arbitraries.doubles().between(-1.0, 3.0),
-            Arbitraries.doubles().between(-RADIUS.toDouble(), RADIUS.toDouble()),
-            Arbitraries.doubles().between(0.2, 1.5),
-            Arbitraries.doubles().between(0.2, 2.0),
-        ).`as` { x, y, z, w, h -> Box(x, y, z, x + w, y + h, z + w) }
-        val offset = Combinators.combine(Arbitraries.integers().between(-3000, 3000), Arbitraries.integers().between(-60, 300), Arbitraries.integers().between(-3000, 3000)).`as` { x, y, z -> Triple(x, y, z) }
-        return Combinators.combine(cells, entity.list().ofMaxSize(4), Arbitraries.of(Stance::class.java), offset).`as` { picks, entities, stance, at ->
-            val world = HashMap<Triple<Int, Int, Int>, Kind>()
-            for ((i, pick) in picks.withIndex()) {
-                val dx = i % SIDE - RADIUS
-                val dz = i / SIDE % SIDE - RADIUS
-                val level = i / (SIDE * SIDE) + FLOOR
-                world[Triple(dx, level, dz)] = kindOf(pick, level, complex)
-            }
-            for ((level, kind) in stance.column) world[Triple(0, level, 0)] = kind
-            val eyeSpace = Box(0.0, stance.surface + EYE_HEIGHT - 0.3, 0.0, 1.0, stance.surface + EYE_HEIGHT + 0.3, 1.0)
-            Scene(world, entities.filterNot { overlaps(it, eyeSpace) }, stance, at)
+        val picks = tc.draw(lists(integers().min(0).max(99)).minSize(SIDE * SIDE * levels).maxSize(SIDE * SIDE * levels))
+        val entity = composite<Box> { t: TestCase ->
+            val x = t.draw(range(-RADIUS.toDouble(), RADIUS.toDouble()))
+            val y = t.draw(range(-1.0, 3.0))
+            val z = t.draw(range(-RADIUS.toDouble(), RADIUS.toDouble()))
+            val width = t.draw(range(0.2, 1.5))
+            val height = t.draw(range(0.2, 2.0))
+            Box(x, y, z, x + width, y + height, z + width)
         }
+        val entities = tc.draw(lists(entity).maxSize(4))
+        val stance = tc.draw(sampledFrom(Stance.entries))
+        val at = Triple(tc.draw(integers().min(-3000).max(3000)), tc.draw(integers().min(-60).max(300)), tc.draw(integers().min(-3000).max(3000)))
+        val world = HashMap<Triple<Int, Int, Int>, Kind>()
+        for ((i, pick) in picks.withIndex()) {
+            val dx = i % SIDE - RADIUS
+            val dz = i / SIDE % SIDE - RADIUS
+            val level = i / (SIDE * SIDE) + FLOOR
+            world[Triple(dx, level, dz)] = kindOf(pick, level, complex)
+        }
+        for ((level, kind) in stance.column) world[Triple(0, level, 0)] = kind
+        val eyeSpace = Box(0.0, stance.surface + EYE_HEIGHT - 0.3, 0.0, 1.0, stance.surface + EYE_HEIGHT + 0.3, 1.0)
+        Scene(world, entities.filterNot { overlaps(it, eyeSpace) }, stance, at)
     }
 
-    @Provide
-    fun masks(): Arbitrary<ScreenMask> = Combinators.combine(
-        Arbitraries.integers().between(320, 2560),
-        Arbitraries.integers().between(240, 1440),
-        Arbitraries.integers().between(1, 4),
-        Arbitraries.of(true, false),
-    ).`as` { pixelsWide, pixelsHigh, scale, hands ->
-        val width = pixelsWide / scale
-        val height = pixelsHigh / scale
+    private val masks = composite<ScreenMask> { tc: TestCase ->
+        val scale = tc.draw(integers().min(1).max(4))
+        val width = tc.draw(integers().min(320).max(2560)) / scale
+        val height = tc.draw(integers().min(240).max(1440)) / scale
+        val hands = tc.draw(booleans())
         // GUI-scaled vanilla HUD zones plus both hands. The runtime uses actual submitted GUI bounds.
         val hud = listOf(
             ScreenRect(width / 2.0 - 105, height - 65.0, width / 2.0 + 105, height.toDouble()),
@@ -158,14 +154,13 @@ class HeightColumnsTest {
         ScreenMask(width, height, hud + if (hands) listOf(ScreenRect(width * 0.78, height * 0.55, width.toDouble(), height.toDouble())) else emptyList())
     }
 
-    @Property(tries = 75)
-    fun maskedComplexScenesNeverInventAVisibleGroundHeight(
-        @ForAll("complexScenes") scene: Scene,
-        @ForAll("poses") at: Pair<Double, Double>,
-        @ForAll("masks") mask: ScreenMask,
-        @ForAll @DoubleRange(min = -180.0, max = 180.0) yaw: Double,
-        @ForAll @DoubleRange(min = -40.0, max = 80.0) pitch: Double,
-    ) {
+    @HegelTest(testCases = 75)
+    fun maskedComplexScenesNeverInventAVisibleGroundHeight(tc: TestCase) {
+        val scene = tc.draw(complexScenes, "scene")
+        val at = tc.draw(poses, "at")
+        val mask = tc.draw(masks, "mask")
+        val yaw = tc.draw(range(-180.0, 180.0), "yaw")
+        val pitch = tc.draw(range(-40.0, 80.0), "pitch")
         val pose = Pose(scene.eye(at.first, at.second), yaw, pitch, 70.0)
         val rays = scene.rays(pose, mask)
         val columns = HeightColumns.accumulate(rays, scene.feetY, pose.eye.y)
@@ -248,17 +243,19 @@ class HeightColumnsTest {
         }
     }
 
-    @Provide
-    fun poses(): Arbitrary<Pair<Double, Double>> = Combinators.combine(Arbitraries.doubles().between(0.0, 0.999).ofScale(3), Arbitraries.doubles().between(0.0, 0.999).ofScale(3)).`as` { x, z -> x to z }
+    /** Where in the feet block the eye is, to the thousandth. */
+    private val poses = composite<Pair<Double, Double>> { tc: TestCase ->
+        val thousandths = integers().min(0).max(999).map { it / 1000.0 }
+        tc.draw(thousandths) to tc.draw(thousandths)
+    }
 
-    @Property(tries = 150)
-    fun theGridNeverContradictsTheGround(
-        @ForAll("scenes") scene: Scene,
-        @ForAll("poses") at: Pair<Double, Double>,
-        @ForAll @DoubleRange(min = -180.0, max = 180.0) yaw: Double,
-        @ForAll @DoubleRange(min = -40.0, max = 80.0) pitch: Double,
-        @ForAll @DoubleRange(min = 30.0, max = 110.0) fov: Double,
-    ) {
+    @HegelTest(testCases = 150)
+    fun theGridNeverContradictsTheGround(tc: TestCase) {
+        val scene = tc.draw(scenes, "scene")
+        val at = tc.draw(poses, "at")
+        val yaw = tc.draw(range(-180.0, 180.0), "yaw")
+        val pitch = tc.draw(range(-40.0, 80.0), "pitch")
+        val fov = tc.draw(range(30.0, 110.0), "fov")
         val pose = Pose(scene.eye(at.first, at.second), yaw, pitch, fov)
         for ((column, heights) in scene.columns(pose)) {
             val dx = column.x - scene.offset.first
@@ -283,13 +280,12 @@ class HeightColumnsTest {
         }
     }
 
-    @Property(tries = 100)
-    fun aRayTellsOnlyAboutColumnsItCrossedBeforeItsEnd(
-        @ForAll("complexScenes") scene: Scene,
-        @ForAll("poses") at: Pair<Double, Double>,
-        @ForAll @DoubleRange(min = -180.0, max = 180.0) yaw: Double,
-        @ForAll @DoubleRange(min = -40.0, max = 80.0) pitch: Double,
-    ) {
+    @HegelTest(testCases = 100)
+    fun aRayTellsOnlyAboutColumnsItCrossedBeforeItsEnd(tc: TestCase) {
+        val scene = tc.draw(complexScenes, "scene")
+        val at = tc.draw(poses, "at")
+        val yaw = tc.draw(range(-180.0, 180.0), "yaw")
+        val pitch = tc.draw(range(-40.0, 80.0), "pitch")
         val pose = Pose(scene.eye(at.first, at.second), yaw, pitch, 70.0)
         for (ray in scene.rays(pose).filterIndexed { i, _ -> i % 13 == 0 }) {
             for (column in HeightColumns.accumulate(listOf(ray), scene.feetY, pose.eye.y).keys) {
@@ -299,14 +295,12 @@ class HeightColumnsTest {
     }
 
     /** Block spaces no ray reaches can hold anything: the grid stays the same. This is "nothing hidden reaches the grid", end to end. */
-    @Property(tries = 25)
-    fun whatNoRayReachesCannotChangeTheGrid(
-        @ForAll("complexScenes") scene: Scene,
-        @ForAll("poses") at: Pair<Double, Double>,
-        @ForAll @DoubleRange(min = -180.0, max = 180.0) yaw: Double,
-        @ForAll @DoubleRange(min = -40.0, max = 60.0) pitch: Double,
-        @ForAll @IntRange(min = 0, max = 99) seed: Int,
-    ) {
+    @HegelTest(testCases = 25)
+    fun whatNoRayReachesCannotChangeTheGrid(tc: TestCase) {
+        val scene = tc.draw(complexScenes, "scene")
+        val at = tc.draw(poses, "at")
+        val yaw = tc.draw(range(-180.0, 180.0), "yaw")
+        val pitch = tc.draw(range(-40.0, 60.0), "pitch")
         val pose = Pose(scene.eye(at.first, at.second), yaw, pitch, 70.0)
         val rays = scene.rays(pose)
         val (ox, oy, oz) = scene.offset
@@ -316,8 +310,8 @@ class HeightColumnsTest {
         }
         // A block space is drawn by what it holds and, for a fluid, by whether the same fluid is above: that much of the next one is seen.
         val hidden = scene.cells.keys.filter { (dx, level, dz) -> !reached(dx, level, dz) && !reached(dx, level - 1, dz) }
-        val kinds = Kind.entries
-        val changed = scene.with(hidden.withIndex().associate { (i, cell) -> cell to kinds[(i * 7 + seed) % kinds.size] })
+        val replacements = tc.draw(lists(sampledFrom(Kind.entries)).minSize(hidden.size).maxSize(hidden.size), "replacements")
+        val changed = scene.with(hidden.zip(replacements).toMap())
         val feet = BlockColumn(ox, oz)
         fun grid(s: Scene) = HeightGrid.report(s.columns(pose), feet, yaw).rows
         assertEquals(grid(scene), grid(changed), "changing ${hidden.size} block spaces no ray reached changed the grid")
@@ -504,12 +498,11 @@ class HeightColumnsTest {
         assertTrue(HeightColumns.accumulate(listOf(ray), 0, eye.y).isEmpty())
     }
 
-    @Property(tries = 75)
-    fun raysInsideInflatedEntityBoundsNeverSupplyHeights(
-        @ForAll @DoubleRange(min = -0.49, max = 1.49) x: Double,
-        @ForAll @DoubleRange(min = -0.49, max = 2.49) y: Double,
-        @ForAll @DoubleRange(min = -0.49, max = 1.49) z: Double,
-    ) {
+    @HegelTest(testCases = 75)
+    fun raysInsideInflatedEntityBoundsNeverSupplyHeights(tc: TestCase) {
+        val x = tc.draw(range(-0.49, 1.49), "x")
+        val y = tc.draw(range(-0.49, 2.49), "y")
+        val z = tc.draw(range(-0.49, 1.49), "z")
         val box = EntityOcclusion.bounds(Box(0.0, 0.0, 0.0, 1.0, 2.0, 1.0))
         val eye = Vector3(x, y, z)
         val ray = RayCaster.cast(VoxelWorld { _, _, _ -> Kind.FULL.view }, listOf(box), eye, Vector3(0.0, 0.0, 1.0), REACH)

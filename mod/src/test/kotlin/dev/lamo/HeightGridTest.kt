@@ -1,14 +1,11 @@
 package dev.lamo
 
 import com.google.gson.Gson
-import net.jqwik.api.Arbitraries
-import net.jqwik.api.Arbitrary
-import net.jqwik.api.Combinators
-import net.jqwik.api.ForAll
-import net.jqwik.api.Property
-import net.jqwik.api.Provide
-import net.jqwik.api.constraints.DoubleRange
-import net.jqwik.api.constraints.IntRange
+import dev.hegel.Generators.composite
+import dev.hegel.Generators.doubles
+import dev.hegel.Generators.integers
+import dev.hegel.HegelTest
+import dev.hegel.TestCase
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -18,18 +15,18 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 class HeightGridTest {
-    @Property
-    fun theTurnIsAMultipleOfFifteenWithinFortyFive(@ForAll @DoubleRange(min = -10_000.0, max = 10_000.0) yaw: Double) {
+    @HegelTest
+    fun theTurnIsAMultipleOfFifteenWithinFortyFive(tc: TestCase) {
+        val yaw = tc.draw(doubles().min(-10_000.0).max(10_000.0), "yaw")
         val turn = HeightGrid.turnDeg(yaw)
         assertTrue(turn in -45..45 && turn % 15 == 0, "turn $turn at yaw $yaw")
     }
 
-    @Property
-    fun onABlockAxisEachCellIsItsColumn(
-        @ForAll @IntRange(min = -8, max = 8) quarters: Int,
-        @ForAll @IntRange(min = -1000, max = 1000) x: Int,
-        @ForAll @IntRange(min = -1000, max = 1000) z: Int,
-    ) {
+    @HegelTest
+    fun onABlockAxisEachCellIsItsColumn(tc: TestCase) {
+        val quarters = tc.draw(integers().min(-8).max(8), "quarters")
+        val x = tc.draw(integers().min(-1000).max(1000), "x")
+        val z = tc.draw(integers().min(-1000).max(1000), "z")
         val yaw = 90.0 * quarters
         val radians = Math.toRadians(yaw)
         // Minecraft's look vector at this yaw, and the view's right, which is the look turned a quarter clockwise seen from above.
@@ -71,16 +68,17 @@ class HeightGridTest {
         assertThrows<IllegalArgumentException> { ColumnHeights(h(20), h(-4)) }
     }
 
-    @Provide
-    fun heights(): Arbitrary<ColumnHeights> {
-        val level = Arbitraries.integers().between(-600, 600)
-        return Combinators.combine(level, level, Arbitraries.integers().between(0, 3)).`as` { a, b, known ->
-            ColumnHeights(h(minOf(a, b)).takeIf { known and 1 != 0 }, h(maxOf(a, b)).takeIf { known and 2 != 0 })
-        }
+    private val columnHeights = composite<ColumnHeights> { tc: TestCase ->
+        val level = integers().min(-600).max(600)
+        val a = tc.draw(level)
+        val b = tc.draw(level)
+        val known = tc.draw(integers().min(0).max(3))
+        ColumnHeights(h(minOf(a, b)).takeIf { known and 1 != 0 }, h(maxOf(a, b)).takeIf { known and 2 != 0 })
     }
 
-    @Property
-    fun aCellIsAsciiHeightsOnly(@ForAll("heights") heights: ColumnHeights) {
+    @HegelTest
+    fun aCellIsAsciiHeightsOnly(tc: TestCase) {
+        val heights = tc.draw(columnHeights, "heights")
         val text = HeightGrid.cellText(heights)
         assertTrue(CELL.matches(text), "cell text $text")
         assertEquals(heights.exact == null, text.endsWith("?"), "a ? marks exactly the cells without an exact height: $text")
