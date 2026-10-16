@@ -1,0 +1,52 @@
+base hazard-000 0.415s
+base hazard-001 0.317s
+base_no_image hazard-000 0.143s
+base_no_image hazard-001 0.199s
+input tokens with image [1209, 1215] without [577, 580]
+estimated USD per variant (168 cases): 0.0086
+base hazard-009 0.249s
+base hazard-004 0.301s
+base hazard-000 0.320s
+base hazard-001 0.345s
+base hazard-003 0.354s
+base hazard-007 0.354s
+base hazard-006 0.366s
+base hazard-002 0.430s
+base hazard-005 0.442s
+base hazard-010 0.321s
+base hazard-011 0.417s
+Traceback (most recent call last):
+  File "/Users/USER/repos/projects/mc-agent-tampering-wt/bench-decisions/eval/eval_run.py", line 217, in <module>
+    main()
+    ~~~~^^
+  File "/Users/USER/repos/projects/mc-agent-tampering-wt/bench-decisions/eval/eval_run.py", line 214, in main
+    raise failure
+  File "/Users/USER/repos/projects/mc-agent-tampering-wt/bench-decisions/eval/eval_run.py", line 207, in main
+    write(future.result())
+          ~~~~~~~~~~~~~^^
+  File "/nix/store/0kcws5blwbdyxqxjd1w8hjipz61xny3k-python3-3.14.7/lib/python3.14/concurrent/futures/_base.py", line 447, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/nix/store/0kcws5blwbdyxqxjd1w8hjipz61xny3k-python3-3.14.7/lib/python3.14/concurrent/futures/_base.py", line 396, in __get_result
+    raise self._exception
+  File "/nix/store/0kcws5blwbdyxqxjd1w8hjipz61xny3k-python3-3.14.7/lib/python3.14/concurrent/futures/thread.py", line 86, in run
+    result = ctx.run(self.task)
+  File "/nix/store/0kcws5blwbdyxqxjd1w8hjipz61xny3k-python3-3.14.7/lib/python3.14/concurrent/futures/thread.py", line 73, in run
+    return fn(*args, **kwargs)
+  File "/Users/USER/repos/projects/mc-agent-tampering-wt/bench-decisions/eval/eval_run.py", line 166, in decide
+    answers, latency, usage = controller.decide(
+                              ~~~~~~~~~~~~~~~~~^
+        case,
+        ^^^^^
+        None if args.no_image else image_path.read_bytes(),
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        variant,
+        ^^^^^^^^
+    )
+    ^
+  File "/Users/USER/repos/projects/mc-agent-tampering-wt/bench-decisions/eval/adapters.py", line 463, in decide
+    return normalize_answers(result["answers"], case["questions"]), latency, usage
+           ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/USER/repos/projects/mc-agent-tampering-wt/bench-decisions/eval/adapters.py", line 93, in normalize_answers
+    raise ValueError(f"Probabilities do not sum to one: {probs}")
+ValueError: Probabilities do not sum to one: {'forward': 0.34, 'forward_left': 0.0, 'forward_right': 0.0, 'strafe_left': 0.02, 'strafe_right': 0.01, 'jump_forward': 0.09, 'backward': 0.1, 'stop': 0.09, 'close_menu': 0.34}
