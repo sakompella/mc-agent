@@ -76,6 +76,8 @@ Calibration, latency and cost, all on base. ECE and mean confidence are for acti
 | pplx-decider-v1.1-27b, rerun 2026-10-15 | 0.120 / 0.729 | 579 / 821 / 1062 | 845 | 0.0169 |
 | Claude Haiku 5.5 | 0.285 / 1.000 | 1333 / 1631 / 4071 | 1402 | 0.150 list |
 | gpt-6-luna emulation | 0.188 / 0.884 | 2360 / 4223 / 5027 | 646 | 0.109 list |
+| pplx-decider-v1.1-27b, 10 in flight, unpaced | 0.120 / 0.729 | 588 / 863 / 4661 | 845 | 0.0169 |
+| gpt-6-luna emulation, 10 in flight, unpaced (action 74.3) | 0.162 / 0.900 | 2131 / 3798 / 4870 | 646 | 0.109 list |
 
 Timing boundaries differ. Local Clef uses its own MLX timer. d1 wraps `system_one` with MPS sync and excludes PNG decode. OpenJev, Cloudflare and OpenRouter include HTTP. Cloudflare Clef-Flash runs the same model as local Clef-Flash (the 4-bit build differs slightly), so action base differs by 1.4 points.
 
@@ -83,7 +85,7 @@ Notes that matter:
 
 - 2026-10-15: the Decider rerun reproduced its accuracy and ECE exactly (same checkpoint), but p50 latency rose from 343 to 579 ms. Haiku 5.5 sees as well as the Decider (perception 93.5) but chose `forward` in 14 of 24 hazard scenes while naming the hazard correctly in 23. Its probabilities are one-hot vote shares from one sample, so its confidence is always 1.0 and can't gate a fallback. Jev 1.14 accepts images but returns 404 `model-ignored-by-guardrail` on this OpenRouter workspace.
 
-- 2026-10-15, later run: OpenRouter's guardrail refused all 22 non-Decider decision models on this key, so none of them is scored. Plain `gpt-6-luna` through the endpoint, standing in for Luna Decisions, got 76.4% action and all 24 hazards right, but has ECE 0.188 and a p50 of 2.4 s. It hasn't been compared with the Luna Decisions, which is blocked too.
+- 2026-10-15, later run: OpenRouter's guardrail refused all 22 non-Decider decision models on this key, so none of them is scored. Plain `gpt-6-luna` through the endpoint, standing in for Luna Decisions, got 76.4% action and all 24 hazards right, but has ECE 0.188 and a p50 of 2.4 s. It hasn't been compared with the Luna Decisions, which is blocked too. With 10 requests in flight and no pacing (the 10-game operating point), the Decider's p50 and p95 barely moved (588 and 863 ms), and neither the Decider nor the endpoint returned a 429. The Decider is deterministic, but the Luna emulation changed 18% of its actions between two runs on the same inputs.
 - Perplexity Decider is the best model on this set and is the cheapest hosted one: 1,000 base decisions cost about $0.017. All 672 pplx rows cost about $0.0098 total. It does best on hazard and hostile, but still gets only 45.8% on obstacle.
 - Cloudflare `clef` 27B is second. Latency is the weakest of the hosted options (p95 1.7 s).
 - Obstacle is the weak category. Only the 27B models (Cloudflare clef, pplx) clear 45%. Every other model scores 0.0% at base (see section 5 for the `close_menu`/`forward` bias).
@@ -222,10 +224,11 @@ python3 eval/eval_run.py --backend jev --output eval/results/jev_1_14_eval.jsonl
 | Endpoint | `POST $OPENAI_BASE_URL/chat/completions`, key `OPENAI_API_KEY` from the main checkout's `.env` |
 | Model | `gpt-6-luna` (env `LUNA_MODEL`), `reasoning_effort` from `LUNA_REASONING_EFFORT`, default `none` |
 | Probabilities | Stated by the model under a strict schema with one number per option, then renormalized. The endpoint returns no logprobs and has no `/decisions` route |
-| Rate | `EVAL_REQUESTS_PER_MINUTE`, default 20. |
+| Rate | `EVAL_REQUESTS_PER_MINUTE`, default 20, `0` for no pacing. Use `--concurrency 10` for the 10-game load. The runner stops when a `Retry-After` is over `EVAL_MAX_RETRY_WAIT_S` (default 900), and the run resumes by case id |
 
 ```sh
 python3 eval/eval_run.py --backend luna_emulated --variants base --output eval/results/luna_emulated_eval.jsonl
+EVAL_REQUESTS_PER_MINUTE=0 python3 eval/eval_run.py --backend luna_emulated --variants base --concurrency 10 --output eval/results/luna_emulated_c10_eval.jsonl
 ```
 
 ### Score everything

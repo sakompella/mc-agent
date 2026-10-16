@@ -41,7 +41,7 @@ eval/run_decisions.sh openai/gpt-6-luna-decisions eval/results/luna_decisions_ev
 python3 eval/compare_runs.py --a eval/results/luna_decisions_eval.jsonl --a-group luna_decisions/base --b eval/results/luna_emulated_eval.jsonl --b-group luna_emulated/base
 ```
 
-**Verdict, provisional:** the emulation is not a good enough classifier for the movement controller in its own right. Whether it is a good enough stand-in for the Luna Decisions can't be judged until that one runs. It is 8.3 points below the Decider on action, its ECE is 0.188 (against 0.120), and its p50 latency is about 2.4 s, against 0.58 s for the Decider. Its probabilities are more usable than Haiku's, though: only 21% of action answers claim certainty, against all of Haiku's.
+**Verdict, provisional:** the emulation is not a good enough classifier for the movement controller in its own right. Run to run it agrees with itself on only 81.9% of actions (section "Under 10 requests in flight"). Whether it is a good enough stand-in for the Luna Decisions can't be judged until that one runs. It is 8.3 points below the Decider on action, its ECE is 0.188 (against 0.120), and its p50 latency is about 2.4 s, against 0.58 s for the Decider. Its probabilities are more usable than Haiku's, though: only 21% of action answers claim certainty, against all of Haiku's.
 
 ## Results
 
@@ -56,13 +56,26 @@ Action accuracy is acceptable-set top-1 over 144 action questions. Perception co
 
 The Luna emulation's list price is plain `gpt-6-luna` at $0.10 per million input and $0.50 per million output tokens. It used about 88 output tokens per decision. Luna Decisions bills input only, at $0.10 per million, which would be about $0.07 per 1,000 decisions at about 650 tokens. That's an estimate, because image token counts on that endpoint are unmeasured.
 
+## Under 10 requests in flight
+
+The real setup plays 10 games at once, so I reran the two models that answer with 10 requests in flight and no per-minute pacing (`--concurrency 10`, `EVAL_REQUESTS_PER_MINUTE=0`). The runner backs off only on a 429, waits for its `Retry-After`, and stops if that wait is over 15 minutes. Neither run got a 429. Latency is still per request, measured from send to answer.
+
+| Classifier (base, 10 in flight) | Action | Perception | Obstacle / hazard / hostile | ECE / mean confidence | Latency p50 / p95 / p99 ms | Same action as the paced run |
+|---|---|---|---|---|---|---|
+| Perplexity Decider v1.1 (`pplx_c10_eval.jsonl`) | 84.7 | 92.6 | 45.8 / 100.0 / 95.8 | 0.120 / 0.729 | 588 / 863 / 4661 | 144 / 144, identical probabilities |
+| gpt-6-luna emulation via the endpoint (`luna_emulated_c10_eval.jsonl`) | 74.3 | 94.4 | 50.0 / 95.8 / 54.2 | 0.162 / 0.900 | 2131 / 3798 / 4870 | 118 / 144 (81.9%) |
+
+**Concurrency didn't slow either model at the median.** The Decider's p50 and p95 moved by under 50 ms. Its p99 rose to 4.7 s because two of 168 requests took about 4.7 to 4.9 s, and the next slowest took 1.3 s. My guess is that those two came from the first burst opening 10 connections at once, but nothing here tests that. The whole Decider run took 11 s of wall-clock time. Luna through the endpoint got slightly faster, with a p50 of 2.1 s against 2.4 s paced, and the endpoint took 10 requests at once without a 429.
+
+**The Decider is deterministic, and the Luna emulation isn't.** The Decider returned the same probabilities on every question. The Luna emulation changed its action on 26 of 144 questions between two runs on identical inputs. Its mean total-variation distance between the runs was 0.19 on action and 0.02 on perception. Three accuracy figures moved with that noise: action went from 76.4 to 74.3, hostile from 66.7 to 54.2, and hazard from 100 to 95.8, so this run walked toward one hazard. So no single emulation run pins down its accuracy to better than a few points. Any agreement figure against the Luna Decisions has to be read against this 81.9% self-agreement.
+
 ## What the numbers say
 
 **The emulation stops for hazards as reliably as the Decider, but gets less right everywhere else.** It chose correctly in all 24 hazard scenes. Its 34 misses are mostly walking forward: 9 target scenes where it should have turned, and 8 obstacle scenes. There were also 13 stops where the scene called for a move: 4 hostile, 4 obstacle, 4 open-path and 1 target. Stop is never an acceptable answer for hostile scenes, so stopping beside a mob counts as a miss. Its perception (93.5) ties Haiku's and is within noise of the Decider's (92.6), so like Haiku it mostly sees the scene and then picks the wrong control.
 
 **Its confidence is overstated, but not useless.** Mean confidence 0.884 against 76.4% accuracy is the overconfidence the ECE of 0.188 measures. Because 79% of its action answers sit below 1.0, a threshold could still route some of the uncertain ones to a fallback. Whether that helps on this set is untested.
 
-**It is slow for a movement controller.** The p50 of 2.4 s and p99 of 5 s include the network and one long run of 429s. The first run stopped at 129 cases, and the remaining 39 cases ran about 11 hours later. Pacing sits outside `latency_s`, but the two halves ran at different times of day.
+**It is slow for a movement controller.** The p50 of 2.1 to 2.4 s and p99 of about 5 s include the network. The first run stopped at 129 cases, and the remaining 39 cases ran about 11 hours later. Pacing sits outside `latency_s`, but the two halves ran at different times of day.
 
 ## Which classifier for the movement controller
 
@@ -74,6 +87,7 @@ Perplexity Decider v1.1, unchanged from the last report. Among the models that a
 - **Compact and explicit were not run for the Luna emulation.** You asked for those variants only for the top models, and the emulation isn't one. They would also take about 34 minutes at 10 requests per minute on the endpoint, before any rate limits.
 - **The Luna run was split in two.** 129 cases ran at about 10:30 EDT, and 39 ran at about 22:15 EDT after the rate-limit pause. A first resume attempt did nothing, because macOS has no `timeout` command.
 - **Small changes to existing code:** `pplx` records now also store `provider`. The Haiku prompt text is built by a shared `questions_text()` with byte-identical output (the existing test pins it). The scorer, labels and dataset are unchanged.
+- The paced Luna and Decider rows above stay as they ran. The 10-in-flight rows are separate files, scored in `scores_20261015_luna_emulated_c10.json` and `scores_20261015_pplx_c10.json`, because the scorer rejects two groups with the same label. The Decider rerun at 10 in flight cost $0.00284, so the total OpenRouter spend is still under $0.01.
 - The live-check script that lived in `/tmp` is now `eval/run_decisions.sh`.
 
 ## Files
