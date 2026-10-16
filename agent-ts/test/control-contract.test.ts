@@ -214,20 +214,20 @@ describe("rule 5: decide on what the input did", () => {
 	});
 	test("no decision starts while the last action is still waiting to be applied, even when the bridge applies late", async () => {
 		const waiting: string[] = [];
-		let h: Harness | null = null;
+		let harness: Harness | null = null;
 
 		const slowBridge = await Harness.create({
 			sim: { tickMs: 400 },
 			movementScript: turning,
 			movementLatencyMs: () => {
-				const kind = h?.runtime.controller.state.control.action?.kind;
+				const kind = harness?.runtime.controller.state.control.action?.kind;
 
 				if (kind === "proposed" || kind === "admitted") waiting.push(kind);
 
-				return 100;
+				return 300;
 			},
 		});
-		h = slowBridge;
+		harness = slowBridge;
 		open.push(slowBridge);
 		await slowBridge.start();
 		await slowBridge.run(30_000);
