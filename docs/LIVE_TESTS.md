@@ -140,6 +140,7 @@ So 10 runs per arm see almost nothing: 4 of 10 against 6 of 10 has a 5% chance o
 | `decisions_per_s` | Logged lines per second, applied or refused |
 | `applied`, `refusals` | Decisions the bridge applied, and the refused ones counted by reason (`{}` when none). A run where every decision was refused is scored, with `applied` 0 |
 | `respawns`, `timeouts`, `stale_drops`, `errors` | Loop health, from the agent log. `respawns` counts applied inputs. `stale_drops` counts `stale-basis` and `intervening-input` refusals. The latency and frame-age percentiles, `decisions_per_s` and the token totals cover every logged line, refused ones too, so they do not compare directly with runs from before refusals were logged. Failed, superseded, cancelled and unknown decisions write no line |
+| `stale_starts`, `movement_held_s`, `movement_held_share` | From the agent's `events.jsonl`, null when it writes none. `stale_starts` counts, per path, the decisions started on a picture taken before the last applied input (capture time is the frame's arrival minus its age bound, as `admit.ts` estimates it): the cause-level measure behind `intervening-input` refusals. `movement_held_s` is the time a move or a drive held movement keys, from its first application to its end; `movement_held_share` is that over `run_s` |
 
 The player position is sampled every 0.2 s.
 

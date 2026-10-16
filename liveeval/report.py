@@ -40,6 +40,8 @@ class Run:
     latency_p50_ms: float
     latency_p95_ms: float
     refused: int | None = None  # decisions the session did not apply; None for a result from before they were counted
+    stale_starts: int | None = None  # decisions started on a picture older than the last applied input; None when not counted
+    held_share: float | None = None  # share of the run with movement keys held; None when not counted
 
     @property
     def death(self) -> bool:
@@ -68,6 +70,8 @@ def to_run(row: dict) -> Run:
         latency_p50_ms=result["latency_p50_ms"],
         latency_p95_ms=result["latency_p95_ms"],
         refused=sum(result["refusals"].values()) if "refusals" in result else None,
+        stale_starts=None if result.get("stale_starts") is None else sum(result["stale_starts"].values()),
+        held_share=result.get("movement_held_share"),
     )
 
 
@@ -91,6 +95,8 @@ NUMERIC = (
     ("latency p50, ms", lambda r: r.latency_p50_ms, 0),
     ("latency p95, ms", lambda r: r.latency_p95_ms, 0),
     ("refused decisions per run", lambda r: r.refused, 1),
+    ("decisions started on a picture older than the last applied input, per run", lambda r: r.stale_starts, 1),
+    ("share of the run with movement keys held", lambda r: r.held_share, 2),
 )
 
 

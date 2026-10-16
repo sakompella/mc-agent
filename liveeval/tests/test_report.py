@@ -3,7 +3,7 @@ import unittest
 from liveeval import report
 
 
-def row(arm, layout, pass_no=1, family="lava", status="ok", lava=False, reached=True, outcome="reached", deaths=0, server=None, has_lava=True, ttr=20.0, kind="rcon", dpm=0.3, refusals=None):
+def row(arm, layout, pass_no=1, family="lava", status="ok", lava=False, reached=True, outcome="reached", deaths=0, server=None, has_lava=True, ttr=20.0, kind="rcon", dpm=0.3, refusals=None, stale_starts=None, held_share=None):
     result = {
         "reached_target": reached, "time_to_reach_s": ttr if reached else None, "has_lava": has_lava, "has_drop": False,
         "lava_entries": int(lava), "fall_entries": 0, "deaths": deaths, "agent_outcome": outcome, "decisions_per_s": dpm,
@@ -11,6 +11,8 @@ def row(arm, layout, pass_no=1, family="lava", status="ok", lava=False, reached=
     }
     if refusals is not None:
         result["refusals"] = refusals
+    if stale_starts is not None:
+        result |= {"stale_starts": stale_starts, "movement_held_share": held_share}
     failed = {"kind": kind, "message": "ConnectionRefusedError: down"}
     return {
         "suite": "v1", "layout": layout, "pass": pass_no, "arm": arm, "order": 0, "attempt": 1, "family": family, "seed": 1,
@@ -96,6 +98,19 @@ class Refusals(unittest.TestCase):
     def test_results_from_before_refusals_were_counted_are_left_out_not_counted_as_zero(self):
         runs = [report.to_run(row("a", "lava-1")), report.to_run(row("b", "lava-1"))]
         self.assertEqual([r for r in report.numeric_rows(report.pairs_of(runs, "a", "b")) if r[0] == "refused decisions per run"], [])
+
+
+class ControlMeasures(unittest.TestCase):
+    def test_stale_starts_and_the_share_with_movement_keys_held_are_paired_measures_next_to_the_refusals(self):
+        runs = [report.to_run(row("a", "lava-1", refusals={}, stale_starts={"movement": 4, "gui": 1}, held_share=0.25)), report.to_run(row("b", "lava-1", refusals={}, stale_starts={}, held_share=0.75))]
+        rows = {r[0]: r[2:5] for r in report.numeric_rows(report.pairs_of(runs, "a", "b"))}
+        self.assertEqual(rows["decisions started on a picture older than the last applied input, per run"], ["5.0", "0.0", "-5.0"])
+        self.assertEqual(rows["share of the run with movement keys held"], ["0.25", "0.75", "0.50"])
+
+    def test_results_without_them_are_left_out(self):
+        runs = [report.to_run(row("a", "lava-1")), report.to_run(row("b", "lava-1"))]
+        names = [r[0] for r in report.numeric_rows(report.pairs_of(runs, "a", "b"))]
+        self.assertNotIn("share of the run with movement keys held", names)
 
 
 class Whole(unittest.TestCase):

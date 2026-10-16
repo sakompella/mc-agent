@@ -33,6 +33,20 @@ ALL_REFUSED_AGENT = textwrap.dedent(
     print("outcome: time")
     """
 )
+EVENTS_AGENT = textwrap.dedent(
+    """
+    import json, os, sys, time
+    log = sys.argv[sys.argv.index("--log") + 1]
+    time.sleep(0.5)
+    line = {"frame_age_ms": 50, "latency_ms": 900, "usage": None, "control": "forward", "timeout": False, "dropped_stale": False, "error": None, "refused": None}
+    open(log, "w").write(json.dumps(line) + "\\n")
+    move = {"kind": "action", "at": 100, "action": "a1", "state": {"kind": "running", "action": {"id": "a1", "proposal": {"intent": {"kind": "move"}}}}}
+    done = {"kind": "action", "at": 350, "action": "a1", "state": {"kind": "terminal", "id": "a1"}}
+    late = {"kind": "decision-started", "at": 400, "basis": {"path": "movement"}, "observation": {"receivedAt": 300, "captureAgeUpperMs": 250}}
+    open(os.environ["LAMO_RUN_DIR"] + "/events.jsonl", "w").write("".join(json.dumps({"t": "x", "kind": e["kind"], "event": e}) + "\\n" for e in (move, done, late)))
+    print("outcome: time")
+    """
+)
 SILENT_AGENT = "import sys; sys.exit(3)"
 real_sleep = time.sleep
 
@@ -117,6 +131,17 @@ class RunScene(unittest.TestCase):
         self.assertEqual(result["refusals"], {"stale-basis": 2, "wrong-owner": 1})
         self.assertGreater(result["decisions_per_s"], 0)
         self.assertEqual(json.loads(files["result.json"])["refusals"], result["refusals"])
+
+    def test_the_result_counts_stale_starts_and_the_time_with_movement_keys_held_from_the_agents_events(self):
+        result, files, _ = self.run_it(EVENTS_AGENT, Scene.from_seed("gold", 0))
+        self.assertIsNotNone(result, f"the run failed: {files}")
+        self.assertEqual((result["stale_starts"], result["movement_held_s"]), ({"movement": 1}, 0.25))
+        self.assertAlmostEqual(result["movement_held_share"], 0.25 / result["run_s"], delta=0.05)
+        self.assertEqual(json.loads(files["result.json"])["stale_starts"], {"movement": 1})
+
+    def test_an_agent_without_events_has_no_control_numbers(self):
+        result, _, _ = self.run_it(AGENT, Scene.from_seed("gold", 0))
+        self.assertEqual((result["stale_starts"], result["movement_held_s"], result["movement_held_share"]), (None, None, None))
 
     def test_the_arena_is_saved_built_and_put_back_with_the_player_parked_first(self):
         self.run_it(AGENT, Scene.from_seed("cliff", 1))

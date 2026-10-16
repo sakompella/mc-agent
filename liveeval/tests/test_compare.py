@@ -250,5 +250,14 @@ class Arms(unittest.TestCase):
         self.assertEqual(compare.load_arm(run.ROOT / "liveeval" / "arms" / "async.json").label, "async")
 
 
+class Summary(unittest.TestCase):
+    def test_the_line_gives_stale_starts_and_the_share_with_movement_keys_held_next_to_the_refusals(self):
+        line = compare._summary({**result(), "stale_starts": {"movement": 2, "instinct": 1}, "movement_held_share": 0.42})
+        self.assertIn("refused=2 stale_starts=3 held=42%", line)
+
+    def test_a_result_without_them_says_so(self):
+        self.assertIn("refused=2 stale_starts=- held=-", compare._summary(result()))
+
+
 if __name__ == "__main__":
     unittest.main()

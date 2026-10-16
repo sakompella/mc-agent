@@ -219,7 +219,9 @@ def execute(
 
 
 def _summary(result: dict) -> str:
-    return f"reached={result['reached_target']} lava={result['lava_entries']} falls={result['fall_entries']} deaths={result['deaths']} outcome={result['agent_outcome']} applied={result['applied']} refused={sum(result['refusals'].values())} {result['run_s']}s"
+    stale, share = result.get("stale_starts"), result.get("movement_held_share")
+    control = f"stale_starts={'-' if stale is None else sum(stale.values())} held={'-' if share is None else f'{share:.0%}'}"
+    return f"reached={result['reached_target']} lava={result['lava_entries']} falls={result['fall_entries']} deaths={result['deaths']} outcome={result['agent_outcome']} applied={result['applied']} refused={sum(result['refusals'].values())} {control} {result['run_s']}s"
 
 
 def main(argv: list[str]) -> None:

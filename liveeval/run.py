@@ -153,6 +153,54 @@ def log_stats(path: str) -> dict:
     }
 
 
+MOVEMENT_KEY_INTENTS = ("move", "drive")
+
+
+def control_stats(events: Path) -> dict:
+    """Two numbers from the agent's events.jsonl. `stale_starts` counts, per path, the decisions started on a picture taken before the last
+    applied input: the picture's capture time is its arrival minus its age bound, as admit.ts estimates it. `movement_held_s` is the time a
+    move or a drive held movement keys, from its first application to its end, with overlaps counted once. Event times are one process's
+    clock, so a boot starts them afresh and closes what the old process held at its last event. An agent that writes no events has neither."""
+    if not events.exists():
+        return {"stale_starts": None, "movement_held_s": None}
+    stale: Counter[str] = Counter()
+    spans: list[tuple[float, float]] = []
+    last_applied, last_at, holding = None, None, {}
+
+    def close_boot() -> None:
+        spans.extend((start, last_at) for start in holding.values())
+        holding.clear()
+
+    for line in events.read_text().splitlines():
+        event = json.loads(line).get("event")
+        if event is None:
+            continue
+        if event["kind"] == "boot":
+            close_boot()
+            last_applied = None
+        elif event["kind"] == "decision-started":
+            observation = event["observation"]
+            if last_applied is not None and last_applied >= observation["receivedAt"] - observation["captureAgeUpperMs"]:
+                stale[event["basis"]["path"]] += 1
+        elif event["kind"] == "action" and event["state"]["kind"] == "running":
+            last_applied = event["at"]
+            if event["state"]["action"]["proposal"]["intent"]["kind"] in MOVEMENT_KEY_INTENTS:
+                holding[event["action"]] = event["at"]
+        elif event["kind"] == "action" and event["state"]["kind"] == "terminal" and event["action"] in holding:
+            spans.append((holding.pop(event["action"]), event["at"]))
+        last_at = event["at"]
+    close_boot()
+    held_ms, reach = 0.0, None
+    for start, end in sorted(spans):
+        if reach is None or start > reach:
+            held_ms += end - start
+            reach = end
+        elif end > reach:
+            held_ms += end - reach
+            reach = end
+    return {"stale_starts": dict(stale), "movement_held_s": round(held_ms / 1000, 2)}
+
+
 def time_to_reach(samples: list[Sample], scene: Scene) -> float | None:
     return next((round(s.t, 1) for s in samples if distance_to_gold(s, scene) <= REACHED_WITHIN), None)
 
@@ -354,6 +402,8 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
     except (KeyError, ValueError, IndexError, TypeError) as error:  # a line that is not JSON or lacks a key `log_stats` reads
         raise RunFailed(f"step log unreadable: {type(error).__name__}: {error}") from error
     stats["decisions_per_s"] = round(stats.pop("decisions") / run_s, 2)
+    stats |= control_stats(run_dir / "events.jsonl")
+    stats["movement_held_share"] = None if stats["movement_held_s"] is None else round(stats["movement_held_s"] / run_s, 3)
     result = {
         "scenario": scene_id(scene),
         "family": scene.family,
