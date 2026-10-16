@@ -118,6 +118,7 @@ export class Viewer {
 		this.decoder = new FeedDecoder();
 		ws.onopen = () => {
 			this.state.connection = "open";
+			this.state.closeReason = "";
 		};
 
 		ws.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
