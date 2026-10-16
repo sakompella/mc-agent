@@ -70,6 +70,13 @@ export function bindHost(text: string): Result<string, BadSetting> {
 	return loopback || tailnet ? Result.ok(text) : Result.err(new BadSetting({ message: `${text} is not a loopback or tailnet address` }));
 }
 
+/** A TCP port: an integer from 1 to 65535. */
+export function parsePort(text: string): Result<number, BadSetting> {
+	const port = /^\d{1,5}$/.test(text) ? Number(text) : 0;
+
+	return port >= 1 && port <= 65535 ? Result.ok(port) : Result.err(new BadSetting({ message: `${text} is not a port from 1 to 65535` }));
+}
+
 /** The origins a page of this server has. A WebSocket upgrade from any other origin is refused, so another site cannot read the feed through the browser. */
 export function ownOrigins(host: string, port: number): Set<string> {
 	const hostInUrl = host.includes(":") ? `[${host}]` : host;

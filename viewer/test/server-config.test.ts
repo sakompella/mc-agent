@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { bindHost, ownOrigins, parseFeedConfig } from "../server/config.ts";
+import { bindHost, ownOrigins, parseFeedConfig, parsePort } from "../server/config.ts";
 
 test("the server binds only loopback and tailnet addresses", () => {
 	for (const ok of ["127.0.0.1", "127.255.0.9", "::1", "0:0:0:0:0:0:0:1", "100.64.0.1", "100.101.102.103", "100.127.255.255", "fd7a:115c:a1e0::1", "fd7a:115c:a1e0:ab12::9"]) {
@@ -9,6 +9,13 @@ test("the server binds only loopback and tailnet addresses", () => {
 	for (const refused of ["0.0.0.0", "::", "192.168.1.10", "100.63.255.255", "100.128.0.1", "10.0.0.1", "fd7a:115c:a1e1::1", "localhost", "example.com", "127.0.0.1.5", "1::2::3", "127.000.0.1"]) {
 		expect(bindHost(refused).isErr()).toBe(true);
 	}
+});
+
+test("a port is an integer from 1 to 65535", () => {
+	expect(parsePort("8768").unwrap()).toBe(8768);
+	expect(parsePort("65535").unwrap()).toBe(65535);
+
+	for (const refused of ["0", "65536", "-1", "80.5", "1e3", "", "http", "0x50", " 80"]) expect(parsePort(refused).isErr()).toBe(true);
 });
 
 test("own origins include the bound address, with brackets for IPv6", () => {

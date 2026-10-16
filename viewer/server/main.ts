@@ -7,8 +7,8 @@ import { readFileSync } from "node:fs";
 import { join, normalize } from "node:path";
 import { parseArgs } from "node:util";
 import type { ServerWebSocket } from "bun";
-import type { Result } from "better-result";
-import { type BadSetting, bindHost, type FeedConfig, ownOrigins, parseFeedConfig } from "./config.ts";
+import { Result } from "better-result";
+import { type BadSetting, bindHost, type FeedConfig, ownOrigins, parseFeedConfig, parsePort } from "./config.ts";
 
 const VIEWER = join(import.meta.dir, "..");
 
@@ -43,7 +43,7 @@ function setting<T>(result: Result<T, BadSetting>): T {
 
 const host = setting(bindHost(values.host));
 
-const port = Number(values.port);
+const port = setting(parsePort(values.port));
 
 const feed: FeedConfig = setting(parseFeedConfig(readFileSync(values.config, "utf8")));
 
@@ -51,9 +51,13 @@ const origins = ownOrigins(host, port);
 
 const gzipped = new Map<string, Uint8Array<ArrayBuffer>>();
 
-/** A file under `root`, or null for paths that leave it. */
+/** A file under `root`, or null for paths that leave it or are not valid percent-encoding. */
 function fileUnder(root: string, path: string): string | null {
-	const full = normalize(join(root, decodeURIComponent(path)));
+	const decoded = Result.try(() => decodeURIComponent(path));
+
+	if (decoded.isErr()) return null;
+
+	const full = normalize(join(root, decoded.value));
 
 	return full.startsWith(root + "/") ? full : null;
 }
