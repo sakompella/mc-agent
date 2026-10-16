@@ -9,6 +9,7 @@ normalise, forward, postprocess. Disk decode and model load are excluded.
 
 import argparse
 import json
+import os
 import platform
 import time
 from datetime import datetime
@@ -87,6 +88,7 @@ def main() -> None:
         model.predict(first, threshold=args.threshold, include_source_image=False)
     sync(args.device)
 
+    load_before = os.getloadavg()
     overlay_dir = args.out / "overlays" / name
     if not args.no_overlays:
         overlay_dir.mkdir(parents=True, exist_ok=True)
@@ -124,6 +126,9 @@ def main() -> None:
                 "frames": len(frames),
                 "load_s": round(load_s, 2),
                 "warmup_frames": WARMUP,
+                "loadavg_1_5_15_before": [round(v, 1) for v in load_before],
+                "loadavg_1_5_15_after": [round(v, 1) for v in os.getloadavg()],
+                "cpu_count": os.cpu_count(),
                 "torch": torch.__version__,
                 "machine": platform.platform(),
                 "finished": datetime.now().isoformat(timespec="seconds"),
