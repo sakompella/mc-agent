@@ -29,7 +29,6 @@ export type ChatCursor = { boot: BootId; seq: number };
 export type ChatRead = { boot: BootId; oldest: number; newest: number; events: readonly ChatArrival[] };
 
 /** A chat message the agent sent. Its id is made from the journal, so a send repeated after a restart carries the same id. */
-export type ChatSent = { duplicate: boolean };
 
 export class BadChat extends TaggedError("BadChat")<{ message: string }> {}
 
@@ -52,8 +51,8 @@ export function parseChatRead(raw: JsonValue): Result<ChatRead, BadChat> {
 	});
 }
 
-export function parseChatSent(raw: JsonValue): Result<ChatSent, BadChat> {
-	return Value.Check(WireSent, raw) ? Result.ok({ duplicate: raw.duplicate }) : Result.err(new BadChat({ message: "POST /chat did not answer a send" }));
+export function parseChatSent(raw: JsonValue): Result<void, BadChat> {
+	return Value.Check(WireSent, raw) ? Result.ok(undefined) : Result.err(new BadChat({ message: "POST /chat did not answer a send" }));
 }
 
 /** Whether a position is past the cursor: a new boot, or a later number in the same boot. */

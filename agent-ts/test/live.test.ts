@@ -141,7 +141,7 @@ class FakeBridge {
 
 		if (this.chatMode === "drop-send") return new Promise<Response>(() => undefined);
 
-		return Response.json({ ok: true, id: body.id, duplicate: sent.duplicate });
+		return Response.json({ ok: true, id: body.id, duplicate: sent });
 	}
 
 	stop(): void {
@@ -553,15 +553,15 @@ describe("chat over the current bridge", () => {
 		bridge.stop();
 	});
 
-	test("a send is said once per id, and a repeat after a lost answer says nothing again and reports the duplicate", async () => {
+	test("a send is said once per id, and a repeat after a lost answer says nothing again and is answered like the first", async () => {
 		const bridge = new FakeBridge();
 		const port = portOf(bridge, 150);
 		bridge.chatMode = "drop-send";
 		const lost = await port.sendChat(send(1), "on my way");
 		expect(lost.isErr()).toBe(true);
 		bridge.chatMode = "ok";
-		expect((await port.sendChat(send(1), "on my way")).unwrap("retry")).toEqual({ duplicate: true });
-		expect((await port.sendChat(send(2), "on my way")).unwrap("new id")).toEqual({ duplicate: false });
+		(await port.sendChat(send(1), "on my way")).unwrap("retry");
+		(await port.sendChat(send(2), "on my way")).unwrap("new id");
 		expect(bridge.chat.sent.map((m): unknown[] => [m.id, m.text])).toEqual([
 			["say-1", "on my way"],
 			["say-2", "on my way"],

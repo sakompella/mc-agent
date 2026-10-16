@@ -1,4 +1,4 @@
-import type { ChatArrival, ChatRead, ChatSent } from "../chat.ts";
+import type { ChatArrival, ChatRead } from "../chat.ts";
 import { type BootId, bootId, type ChatSendId, TEXT, text } from "../ids.ts";
 
 export type SimChatOptions = {
@@ -50,13 +50,14 @@ export class SimChat {
 		return { boot: this.boot, oldest: this.held[0]?.seq ?? this.seq + 1, newest: this.seq, events: this.held.filter((a) => a.seq > after) };
 	}
 
-	send(id: ChatSendId, body: string): ChatSent {
-		if (this.ids.has(id)) return { duplicate: true };
+	/** Returns true when this boot already sent the id, which sends nothing. */
+	send(id: ChatSendId, body: string): boolean {
+		if (this.ids.has(id)) return true;
 		this.ids.add(id);
 		this.sent.push({ id, text: body, boot: this.boot });
 		this.arrive(this.self, body, true);
 
-		return { duplicate: false };
+		return false;
 	}
 
 	/** The game client restarts: a new boot, numbers from 1, no memory of the buffer or the ids. */

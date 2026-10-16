@@ -1,5 +1,5 @@
 import { Result, TaggedError } from "better-result";
-import type { ChatRead, ChatSent } from "./chat.ts";
+import type { ChatRead } from "./chat.ts";
 import type { MotorCapability, Point01, TapKey } from "./domain.ts";
 import type { BootId, BridgeInstant, ChatSendId, CommandId, ControlSessionId, SessionId } from "./ids.ts";
 import type { Crosshair } from "./crosshair.ts";
@@ -72,8 +72,8 @@ export interface GamePortV2 {
 	status(session: ControlSessionId): PortResult<InputStatus>;
 	/** The chat messages the game client received after sequence number `after` of its current boot. A read removes nothing. */
 	readChat(after: number): PortResult<ChatRead>;
-	/** Says `text` in game chat as the player, once per id within a game boot: a repeated id sends nothing and answers `duplicate`. */
-	sendChat(id: ChatSendId, text: string): PortResult<ChatSent>;
+	/** Says `text` in game chat as the player, once per id within a game boot: a repeated id sends nothing and is answered like the first send. */
+	sendChat(id: ChatSendId, text: string): PortResult<void>;
 }
 
 export type SubmitCommand = { session: ControlSessionId; generation: number; sequence: number; commandId: CommandId; sourceFrame: BridgeFrameRef; deadline: BridgeInstant; input: BridgeInput };

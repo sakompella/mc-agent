@@ -1,6 +1,6 @@
 import type { JsonValue } from "@earendil-works/chord";
 import { Result } from "better-result";
-import { type ChatRead, type ChatSent, parseChatRead, parseChatSent } from "../chat.ts";
+import { type ChatRead, parseChatRead, parseChatSent } from "../chat.ts";
 import type { Clock } from "../clock.ts";
 import type { MotorCapability, TapKey } from "../domain.ts";
 import { type BootId, bootId, bridgeInstant, type ChatSendId, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "../ids.ts";
@@ -59,7 +59,6 @@ const MAX_HOLD_MS = 5000;
 const FRAME_QUERY = "format=png&width=640&height=360";
 
 const STATUS_MEMORY = 128;
-
 
 const TAP_NAME: Record<TapKey, string> = {
 	inventory: "inventory",
@@ -422,7 +421,7 @@ export class BridgePort implements GamePortV2 {
 		return parseChatRead(body.value).mapError((error) => new PortError({ message: error.message }));
 	}
 
-	async sendChat(id: ChatSendId, text: string): PortResult<ChatSent> {
+	async sendChat(id: ChatSendId, text: string): PortResult<void> {
 		const answer = await Result.tryPromise(() =>
 			this.send(`${this.options.baseUrl}/chat`, {
 				method: "POST",

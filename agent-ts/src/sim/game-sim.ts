@@ -7,7 +7,7 @@ import type { MotorCapability } from "../domain.ts";
 import type { Crosshair } from "../crosshair.ts";
 import type { Entities } from "../entities.ts";
 import type { HeightGrid } from "../height-grid.ts";
-import type { ChatRead, ChatSent } from "../chat.ts";
+import type { ChatRead } from "../chat.ts";
 import { encodeFrame } from "./render.ts";
 import { SimChat } from "./sim-chat.ts";
 import type { World } from "./world.ts";
@@ -347,9 +347,9 @@ export class GameSim implements GamePortV2 {
 		return Result.ok(read);
 	}
 
-	async sendChat(id: ChatSendId, text: string): PortResult<ChatSent> {
+	async sendChat(id: ChatSendId, text: string): PortResult<void> {
 		await this.latency();
-		const sent = this.chat.send(id, text);
+		this.chat.send(id, text);
 		await this.latency();
 
 		if (this.chatFaults.loseSendResponses > 0) {
@@ -358,7 +358,7 @@ export class GameSim implements GamePortV2 {
 			return Result.err(new PortError({ message: "chat send response lost" }));
 		}
 
-		return Result.ok(sent);
+		return Result.ok(undefined);
 	}
 
 	/** The bridge restarts: a new boot id, nothing held, no memory of commands, and a new chat boot. The world goes on. */
