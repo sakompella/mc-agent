@@ -324,7 +324,7 @@ const refused = (d: Draft, path: DecisionBasis["path"], proposal: ActionProposal
 function takeReply(d: Draft, decision: DecisionId, path: "movement" | "gui", proposal: ActionProposal | null): DecisionBasis | null {
 	const slot = d.s.inflight[path];
 
-	if (slot === null || slot.decision !== decision) {
+	if (slot?.decision !== decision) {
 		refused(d, path, proposal, "stale-basis", decision, null);
 
 		return null;
