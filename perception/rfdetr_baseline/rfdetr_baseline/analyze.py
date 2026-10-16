@@ -269,7 +269,7 @@ class Analysis:
                 return f"hazard:{labels['hazard']}"
             if labels["hostile_present"]:
                 return "hostile mob"
-            return "passive mob" if labels["passive_present"] else "no mob, no hazard"
+            return "passive mob" if labels["passive_present"] else f"no mob or hazard: {labels['category']}"
 
         groups: dict[str, list[str]] = defaultdict(list)
         for i in self.eval_ids():
