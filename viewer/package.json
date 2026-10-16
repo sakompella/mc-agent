@@ -9,7 +9,7 @@
     "fake-feed": "bun run scripts/fake-feed.ts",
     "shot": "bun run scripts/shot.ts",
     "test": "bun test",
-    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings"
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && tsc -p tsconfig.worker.json"
   },
   "dependencies": {
     "better-result": "^3.0.1",

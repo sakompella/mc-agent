@@ -5,13 +5,18 @@ import { packSection, SECTION_BLOCKS, unpackIndices } from "../src/feed/packing.
 import { encodeFrame, FeedDecoder, type FeedMessage } from "../src/feed/wire.ts";
 
 const i32 = gs.integers({ minValue: -(2 ** 31), maxValue: 2 ** 31 - 1 });
+
 const u16 = gs.integers({ minValue: 0, maxValue: 0xffff });
+
 const f32 = gs.floats({ allowNan: false }).map(Math.fround);
+
 const f64 = gs.floats({ allowNan: false });
+
 const str = gs.text({ codec: "utf-8", maxSize: 40 });
+
 const list = <T>(g: gs.Generator<T>) => gs.arrays(g, { maxSize: 6 });
 
-const message: gs.Generator<FeedMessage> = gs.oneOf(
+const message = gs.oneOf<FeedMessage>(
 	gs.record({ kind: gs.just("hello" as const), dimension: str, minY: i32, height: i32 }),
 	gs.record({ kind: gs.just("palette" as const), entries: list(gs.record({ id: i32, state: str, solid: gs.booleans(), rgb: i32 })) }),
 	gs.record({
@@ -67,12 +72,14 @@ describe("section packing", () => {
 		hegel.test((tc) => {
 			const bits = tc.draw(gs.integers({ minValue: 1, maxValue: 16 }));
 			const perLong = Math.floor(64 / bits);
+
 			const longs = tc.draw(
 				gs.arrays(gs.bigIntegers({ minValue: -(2n ** 63n), maxValue: 2n ** 63n - 1n }), {
 					minSize: Math.ceil(SECTION_BLOCKS / perLong),
 					maxSize: Math.ceil(SECTION_BLOCKS / perLong),
 				}),
 			);
+
 			const unpacked = unpackIndices(bits, longs);
 
 			for (let i = 0; i < SECTION_BLOCKS; i++) expect(unpacked[i]).toBe(referenceIndex(bits, longs, i));

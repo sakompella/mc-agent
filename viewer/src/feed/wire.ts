@@ -85,8 +85,9 @@ class Reader {
 
 function decodeBody(r: Reader): FeedMessage {
 	const code = r.u8();
+	const kind = TYPES[code - 1];
 
-	switch (TYPES[code - 1]) {
+	switch (kind) {
 		case "hello": {
 			const version = r.u16();
 
@@ -111,7 +112,7 @@ function decodeBody(r: Reader): FeedMessage {
 			return { kind: "pose", x: r.f64(), y: r.f64(), z: r.f64(), yaw: r.f32(), pitch: r.f32() };
 		case "snapshot-done":
 			return { kind: "snapshot-done", sections: r.i32() };
-		case undefined:
+		default:
 			throw new Error(`unknown feed message type ${code}`);
 	}
 }
