@@ -26,8 +26,9 @@ no scene rules (ADR-0022).
    of the rule.
 4. **Queued is not applied.** Input counts as applied only when the game thread reports it. A 202 means queued. Logs, outcomes, notices
    and the step log say queued, applied or unknown, and never turn one into another.
-5. **Decide on what the input did.** A controller does not start a decision on a picture taken before its last applied input. It waits
-   for a later picture. This is an order rule, not an age rule: a picture of any age that comes after the input is fine.
+5. **Decide on what the input did.** A controller does not start a decision on a picture taken before the last applied input, and not
+   while an input is still waiting to be applied (admitted, not yet applied). It waits for a later picture. This is an order rule, not
+   an age rule: a picture of any age that comes after the input is fine.
 
 ## Not yet met (follow-ups, not part of this step)
 
