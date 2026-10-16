@@ -23,7 +23,7 @@ python -m unittest discover -s liveeval/tests -t .
 
 Lint both TS packages with `bun install && bun run lint` from the repo root. It runs Oxlint with the vendored anti-slop rules (`tools/oxlint/anti-slop/`, provenance in its `UPSTREAM.md`). The root `package.json` holds lint tooling only. Fix findings in source. Don't suppress rules or lower severities, and avoid `oxlint-disable` or `eslint-disable` comments. Use one only when no honest fix exists, scope it to a single line and rule, and give the reason on the same line.
 
-JVM code is Kotlin (ADR-0025): write new code in Kotlin and replace existing Java where Kotlin works. A file that must stay Java says why. The Java plugin `server-plugin/lamo-telemetry` is to be ported (#2).
+JVM code is Kotlin (ADR-0025): write new code in Kotlin and replace existing Java where Kotlin works. A file that must stay Java says why.
 
 Rules that are easy to break:
 
