@@ -3,7 +3,8 @@
     uv run python -m rfdetr_baseline.analyze <run dir> [--detector rfdetr-nano-mps ...]
 
 Reads <dir>/frames.jsonl and <dir>/<detector>.jsonl, writes <dir>/analysis.json
-and <dir>/analysis.md. Any detector that writes the same JSONL rows (frame_id,
+(<dir>/analysis_hudmask.json with --mask-hud, which drops detections centred on the
+static hotbar and hand overlay). Any detector that writes the same JSONL rows (frame_id,
 detector, latency_ms, detections with name/conf/box) can be analysed the same way.
 
 Detections are class-aware NMS-deduplicated (IoU 0.7) before counting, because
@@ -27,6 +28,15 @@ ANIMAL_OR_PERSON = {
 }
 TURN_DEG = 15.0
 MOVE_BLOCKS = 0.5
+
+
+# Static overlay in every 640x360 frame: hotbar with health/hunger rows, and the held-item hand.
+HUD_REGIONS = ((175.0, 295.0, 460.0, 360.0), (440.0, 250.0, 640.0, 360.0))
+
+
+def in_hud(box: list[float]) -> bool:
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    return any(x0 <= cx <= x1 and y0 <= cy <= y1 for x0, y0, x1, y1 in HUD_REGIONS)
 
 
 def iou(a: list[float], b: list[float]) -> float:
@@ -172,8 +182,9 @@ def thumbnail(path: str) -> np.ndarray:
 
 
 class Analysis:
-    def __init__(self, out_dir: Path, detectors: list[str]):
+    def __init__(self, out_dir: Path, detectors: list[str], mask_hud: bool = False):
         self.dir = out_dir
+        self.mask_hud = mask_hud
         self.frames = {f["frame_id"]: f for f in load_jsonl(out_dir / "frames.jsonl")}
         self.det = {
             name: {r["frame_id"]: r for r in load_jsonl(out_dir / f"{name}.jsonl")} for name in detectors
@@ -192,7 +203,10 @@ class Analysis:
         return {k: sorted(v, key=lambda f: f["index"]) for k, v in runs.items()}
 
     def dets(self, name: str, frame_id: str, threshold: float) -> list[dict]:
-        return above(dedupe(self.det[name][frame_id]["detections"]), threshold)
+        found = dedupe(self.det[name][frame_id]["detections"])
+        if self.mask_hud:
+            found = [d for d in found if not in_hud(d["box"])]
+        return above(found, threshold)
 
     def latency(self, name: str) -> dict:
         rows = self.det[name].values()
@@ -210,7 +224,7 @@ class Analysis:
                     d = self.dets(name, i, t)
                     counts.update(x["name"] for x in d)
                     per_frame.append(len(d))
-                    raw.append(len(above(self.det[name][i]["detections"], t)))
+                    raw.append(len(above([d for d in self.det[name][i]["detections"] if not (self.mask_hud and in_hud(d["box"]))], t)))
                 out[f"{source}@{t}"] = {
                     "frames": len(ids),
                     "frames_with_any": int(sum(c > 0 for c in per_frame)),
@@ -247,6 +261,29 @@ class Analysis:
             )
             false_pos[f"@{t}"] = {"mob_free_frames": len(free), "with_animal_or_person": len(flagged), "classes": names.most_common(6)}
         return {"by_mob": table, "mob_free_false_positives": false_pos}
+
+    def class_rates_by_scene(self, name: str, threshold: float = 0.3, top: int = 10) -> dict:
+        """Share of frames per eval scene group in which each common class fires."""
+        def group(labels: dict) -> str:
+            if labels["hazard"]:
+                return f"hazard:{labels['hazard']}"
+            if labels["hostile_present"]:
+                return "hostile mob"
+            return "passive mob" if labels["passive_present"] else "no mob, no hazard"
+
+        groups: dict[str, list[str]] = defaultdict(list)
+        for i in self.eval_ids():
+            groups[group(self.frames[i]["labels"])].append(i)
+        overall: Counter = Counter()
+        fired = {g: [{d["name"] for d in self.dets(name, i, threshold)} for i in ids] for g, ids in groups.items()}
+        for sets in fired.values():
+            for names in sets:
+                overall.update(names)
+        classes = [c for c, _ in overall.most_common(top)]
+        return {
+            "classes": classes,
+            "groups": {g: {"frames": len(sets), **{c: round(sum(c in n for n in sets) / len(sets), 2) for c in classes}} for g, sets in sorted(fired.items())},
+        }
 
     def gating_scores(self, name: str, i: str, t: float) -> dict:
         d = self.dets(name, i, t)
@@ -398,15 +435,17 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("--detector", nargs="*")
+    parser.add_argument("--mask-hud", action="store_true", help="drop detections centred on the hotbar or the hand")
     args = parser.parse_args()
     detectors = args.detector or sorted(p.name[: -len(".jsonl")] for p in args.out_dir.glob("rfdetr-*.jsonl"))
-    analysis = Analysis(args.out_dir, detectors)
+    analysis = Analysis(args.out_dir, detectors, args.mask_hud)
     result: dict = {"detectors": detectors, "agreement": {}}
     for name in detectors:
         result[name] = {
             "latency": analysis.latency(name),
             "classes": analysis.class_table(name),
             "mobs": analysis.mob_hits(name),
+            "scene_class_rates": analysis.class_rates_by_scene(name),
             "gating": analysis.gating(name),
             "stability": analysis.stability(name),
             "change_signal": analysis.change_signal(name),
@@ -414,8 +453,8 @@ def main() -> None:
     for i, a in enumerate(detectors):
         for b in detectors[i + 1 :]:
             result["agreement"][f"{a} vs {b}"] = analysis.agreement(a, b)
-    (args.out_dir / "analysis.json").write_text(json.dumps(result, indent=1))
-    print(json.dumps(result, indent=1))
+    suffix = "_hudmask" if args.mask_hud else ""
+    (args.out_dir / f"analysis{suffix}.json").write_text(json.dumps(result, indent=1))
 
 
 if __name__ == "__main__":
