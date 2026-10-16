@@ -77,9 +77,14 @@ export function parsePort(text: string): Result<number, BadSetting> {
 	return port >= 1 && port <= 65535 ? Result.ok(port) : Result.err(new BadSetting({ message: `${text} is not a port from 1 to 65535` }));
 }
 
-/** The origins a page of this server has. A WebSocket upgrade from any other origin is refused, so another site cannot read the feed through the browser. */
-export function ownOrigins(host: string, port: number): Set<string> {
+/** The `Host` header values of this server's own pages. A request for any other host is refused, so a DNS-rebinding page cannot read the textures. */
+export function ownHosts(host: string, port: number): Set<string> {
 	const hostInUrl = host.includes(":") ? `[${host}]` : host;
 
-	return new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`, `http://${hostInUrl}:${port}`]);
+	return new Set([`127.0.0.1:${port}`, `localhost:${port}`, `${hostInUrl}:${port}`]);
+}
+
+/** The origins a page of this server has. A WebSocket upgrade from any other origin is refused, so another site cannot read the feed through the browser. */
+export function ownOrigins(host: string, port: number): Set<string> {
+	return new Set([...ownHosts(host, port)].map((h) => `http://${h}`));
 }

@@ -8,7 +8,7 @@ import { join, normalize } from "node:path";
 import { parseArgs } from "node:util";
 import type { ServerWebSocket } from "bun";
 import { Result } from "better-result";
-import { type BadSetting, bindHost, type FeedConfig, ownOrigins, parseFeedConfig, parsePort } from "./config.ts";
+import { type BadSetting, bindHost, type FeedConfig, ownHosts, ownOrigins, parseFeedConfig, parsePort } from "./config.ts";
 
 const VIEWER = join(import.meta.dir, "..");
 
@@ -46,6 +46,8 @@ const host = setting(bindHost(values.host));
 const port = setting(parsePort(values.port));
 
 const feed: FeedConfig = setting(parseFeedConfig(readFileSync(values.config, "utf8")));
+
+const hosts = ownHosts(host, port);
 
 const origins = ownOrigins(host, port);
 
@@ -103,6 +105,8 @@ Bun.serve<Relay>({
 	port,
 	async fetch(request, server) {
 		const url = new URL(request.url);
+
+		if (!hosts.has(request.headers.get("Host") ?? "")) return new Response("Forbidden host", { status: 403 });
 
 		if (url.pathname === "/feed") {
 			if (!origins.has(request.headers.get("Origin") ?? "")) return new Response("Forbidden origin", { status: 403 });

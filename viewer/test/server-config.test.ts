@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { bindHost, ownOrigins, parseFeedConfig, parsePort } from "../server/config.ts";
+import { bindHost, ownHosts, ownOrigins, parseFeedConfig, parsePort } from "../server/config.ts";
 
 test("the server binds only loopback and tailnet addresses", () => {
 	for (const ok of ["127.0.0.1", "127.255.0.9", "::1", "0:0:0:0:0:0:0:1", "100.64.0.1", "100.101.102.103", "100.127.255.255", "fd7a:115c:a1e0::1", "fd7a:115c:a1e0:ab12::9"]) {
@@ -20,6 +20,11 @@ test("a port is an integer from 1 to 65535", () => {
 
 test("own origins include the bound address, with brackets for IPv6", () => {
 	expect(ownOrigins("fd7a:115c:a1e0::1", 8768)).toEqual(new Set(["http://127.0.0.1:8768", "http://localhost:8768", "http://[fd7a:115c:a1e0::1]:8768"]));
+});
+
+test("own hosts are the Host header values of the bound address, with brackets for IPv6", () => {
+	expect(ownHosts("100.101.102.103", 8768)).toEqual(new Set(["127.0.0.1:8768", "localhost:8768", "100.101.102.103:8768"]));
+	expect(ownHosts("::1", 8768).has("[::1]:8768")).toBe(true);
 });
 
 test("the feed config takes the mod's fields, with the token file defaulting under home", () => {
