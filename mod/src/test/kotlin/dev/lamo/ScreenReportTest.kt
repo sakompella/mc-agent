@@ -16,7 +16,6 @@ class ScreenReportTest {
         title = if (kind == ScreenKind.WORLD) null else "A title",
         hud = if (kind.showsHud) fullHud else null,
         slots = if (kind.showsSlots) slots else null,
-        chat = if (kind.showsChat) listOf("<lamo> hi") else null,
     )
 
     private fun json(report: ScreenReport) = Gson().toJsonTree(report.wire()).asJsonObject
@@ -25,7 +24,7 @@ class ScreenReportTest {
 
     @Test
     fun everyKindUsesOnlyTheAllowedKeys() {
-        val allowed = setOf("screen", "title", "hud", "slots", "chat")
+        val allowed = setOf("screen", "title", "hud", "slots")
         for (kind in ScreenKind.entries) {
             val keys = keys(json(report(kind)))
             assertTrue(allowed.containsAll(keys), "$kind has keys outside the allowed set: $keys")
@@ -35,7 +34,7 @@ class ScreenReportTest {
     @Test
     fun theWorldWithAFullHudHasExactlyTheseKeys() {
         val world = json(report(ScreenKind.WORLD))
-        assertEquals(setOf("screen", "hud", "chat"), keys(world))
+        assertEquals(setOf("screen", "hud"), keys(world))
         assertEquals(setOf("health", "hunger", "armor", "air", "experience_level"), keys(world.getAsJsonObject("hud")))
     }
 
@@ -49,13 +48,13 @@ class ScreenReportTest {
     @Test
     fun theKeysOfAllKindsTogetherAreTheAllowedSet() {
         val union = ScreenKind.entries.flatMapTo(HashSet()) { keys(json(report(it))) }
-        assertEquals(setOf("screen", "title", "hud", "slots", "chat"), union)
+        assertEquals(setOf("screen", "title", "hud", "slots"), union)
     }
 
     @Test
     fun anAddedPropertyFailsUntilItIsReviewed() {
         fun fields(type: Class<*>) = type.declaredFields.map { it.name }.toSet()
-        assertEquals(setOf("kind", "title", "hud", "slots", "chat"), fields(ScreenReport::class.java))
+        assertEquals(setOf("kind", "title", "hud", "slots"), fields(ScreenReport::class.java))
         assertEquals(setOf("health", "hunger", "armor", "air", "experienceLevel"), fields(Hud::class.java))
         assertEquals(setOf("index", "name", "count"), fields(SlotItem::class.java))
     }
@@ -65,25 +64,22 @@ class ScreenReportTest {
         for (kind in ScreenKind.entries) {
             val okHud = fullHud.takeIf { kind.showsHud }
             val okSlots = slots.takeIf { kind.showsSlots }
-            val okChat = listOf("x").takeIf { kind.showsChat }
-            if (!kind.showsHud) assertThrows<IllegalArgumentException>("$kind hud") { ScreenReport(kind, null, fullHud, okSlots, okChat) }
-            if (kind.showsSlots) assertThrows<IllegalArgumentException>("$kind without slots") { ScreenReport(kind, null, okHud, null, okChat) }
-            else assertThrows<IllegalArgumentException>("$kind slots") { ScreenReport(kind, null, okHud, slots, okChat) }
-            if (kind.showsChat) assertThrows<IllegalArgumentException>("$kind without chat") { ScreenReport(kind, null, okHud, okSlots, null) }
-            else assertThrows<IllegalArgumentException>("$kind chat") { ScreenReport(kind, null, okHud, okSlots, listOf("x")) }
+            if (!kind.showsHud) assertThrows<IllegalArgumentException>("$kind hud") { ScreenReport(kind, null, fullHud, okSlots) }
+            if (kind.showsSlots) assertThrows<IllegalArgumentException>("$kind without slots") { ScreenReport(kind, null, okHud, null) }
+            else assertThrows<IllegalArgumentException>("$kind slots") { ScreenReport(kind, null, okHud, slots) }
         }
     }
 
     @Test
     fun theWorldHasNoTitleAndAnEmptyHudIsNotReported() {
-        assertThrows<IllegalArgumentException> { ScreenReport(ScreenKind.WORLD, "Title", null, null, emptyList()) }
-        assertThrows<IllegalArgumentException> { ScreenReport(ScreenKind.WORLD, null, Hud(null, null, null, null, null), null, emptyList()) }
+        assertThrows<IllegalArgumentException> { ScreenReport(ScreenKind.WORLD, "Title", null, null) }
+        assertThrows<IllegalArgumentException> { ScreenReport(ScreenKind.WORLD, null, Hud(null, null, null, null, null), null) }
     }
 
     @Test
     fun aHudHidesWhatTheGameDoesNotDraw() {
-        val bare = ScreenReport(ScreenKind.WORLD, null, Hud(health = 20, hunger = 20, armor = null, air = null, experienceLevel = null), null, emptyList())
+        val bare = ScreenReport(ScreenKind.WORLD, null, Hud(health = 20, hunger = 20, armor = null, air = null, experienceLevel = null), null)
         assertEquals(setOf("health", "hunger"), keys(json(bare).getAsJsonObject("hud")))
-        assertEquals(setOf("screen", "chat"), keys(json(ScreenReport(ScreenKind.WORLD, null, null, null, emptyList()))))
+        assertEquals(setOf("screen"), keys(json(ScreenReport(ScreenKind.WORLD, null, null, null))))
     }
 }
