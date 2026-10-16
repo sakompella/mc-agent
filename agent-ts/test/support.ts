@@ -1,6 +1,6 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { SUMMARY_MARK } from "../src/compaction.ts";
-import type { AgentSession, EventBody, MotorCapability, ObservationMeta, SessionEvent, Transition, VisualSignal, Effect, ActionProposal, DecisionBasis } from "../src/domain.ts";
+import type { ActionMode, AgentSession, EventBody, MotorCapability, ObservationMeta, SessionEvent, Transition, VisualSignal, Effect, ActionProposal, DecisionBasis } from "../src/domain.ts";
 import type { ChatArrival } from "../src/chat.ts";
 import type { BoundedText, DecisionId } from "../src/ids.ts";
 import { bootId, decisionId, duration, eventId, instant, observationId, sessionId, text } from "../src/ids.ts";
@@ -55,8 +55,8 @@ export class Rig {
 		return this.send({ kind: "chat", arrival: arrival(this.chatSeq, body, sender) });
 	}
 
-	boot(capabilities: readonly MotorCapability[] = ALL_CAPS, opening = ""): this {
-		this.send({ kind: "boot", boot: BOOT, capabilities, bridge: null, opening });
+	boot(capabilities: readonly MotorCapability[] = ALL_CAPS, opening = "", actionMode: ActionMode = "careful"): this {
+		this.send({ kind: "boot", boot: BOOT, capabilities, bridge: null, opening, actionMode });
 
 		return this;
 	}
@@ -80,18 +80,18 @@ export class Rig {
 	}
 
 	/** A movement or GUI decision started on a fresh frame, as the controllers do. */
-	start(path: "movement" | "gui" = "movement", ageMs = 50) {
+	start(path: "instinct" | "movement" | "gui" = "movement", ageMs = 50) {
 		const observation = this.observation(ageMs);
 		const decision = decisionId(this.state.counters.decision + 1);
 		const { control } = this.state;
-		const basis: DecisionBasis = { observation: observation.id, safetyRevision: this.state.safetyRevision, instructionRevision: control.instruction?.revision ?? null, fence: control.fence, path };
+		const basis: DecisionBasis = { observation: observation.id, safetyRevision: this.state.safetyRevision, instructionRevision: control.instruction?.revision ?? null, fence: control.fence, path, actionMode: control.actionMode };
 		this.send({ kind: "decision-started", decision, basis, observation });
 
 		return { decision, basis, observation };
 	}
 
 	returned(started: { decision: DecisionId; basis: DecisionBasis }, proposal: ActionProposal): Transition {
-		return this.send({ kind: "decision-returned", decision: started.decision, path: started.basis.path === "gui" ? "gui" : "movement", proposal });
+		return this.send({ kind: "decision-returned", decision: started.decision, path: started.basis.path === "direct" ? "movement" : started.basis.path, proposal });
 	}
 
 	/** The model sets a movement instruction, as the `move` tool does. */

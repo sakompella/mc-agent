@@ -27,6 +27,7 @@ const REFUSALS: Record<Rejection, string> = {
 	capability: "the bridge does not offer that kind of input",
 	expired: "its time had already run out",
 	mode: "the agent is paused, stopped or not in a state to act",
+	"wrong-mode": "the part that chose it does not act in the current action mode",
 	unsupported: "the bridge refused it",
 	"never-applied": "the bridge never received it",
 	"clock-uncertain": "the clocks of the program and the game disagree too much to give a safe deadline",

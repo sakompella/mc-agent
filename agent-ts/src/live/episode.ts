@@ -14,6 +14,7 @@ import { classifierPolicy } from "../policy/classifier.ts";
 import { deciderModel, deciderProvider } from "../policy/decider.ts";
 import { sonnetGui } from "../policy/gui-sonnet.ts";
 import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
+import type { ControllerPath } from "../domain.ts";
 import type { CallUsage, ControlPolicy, GuiPolicy } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
 import { AgentRuntime } from "../runtime.ts";
@@ -75,7 +76,7 @@ function runContext(): { [key: string]: JsonValue } {
 class CallCosts {
 	private readonly byFrame = new Map<string, CallCost>();
 
-	set(path: "movement" | "gui", sha: string, cost: CallCost): void {
+	set(path: ControllerPath, sha: string, cost: CallCost): void {
 		this.byFrame.set(`${path}:${sha}`, cost);
 
 		for (const oldest of this.byFrame.keys()) {
@@ -84,7 +85,7 @@ class CallCosts {
 		}
 	}
 
-	get(path: "movement" | "gui", sha: string): CallCost | null {
+	get(path: ControllerPath, sha: string): CallCost | null {
 		return this.byFrame.get(`${path}:${sha}`) ?? null;
 	}
 }

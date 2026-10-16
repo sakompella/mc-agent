@@ -9,6 +9,7 @@ import type {
 	AgentSession,
 	CancelReason,
 	ChatState,
+	ControllerPath,
 	DecisionBasis,
 	Effect,
 	Notice,
@@ -19,6 +20,7 @@ import type {
 	Transition,
 	VisualSignal,
 } from "./domain.ts";
+import { isWorldPath } from "./domain.ts";
 import type { ChatArrival } from "./chat.ts";
 import { isAhead } from "./chat.ts";
 import type { ActionId, BootId, DecisionId, Instant, ObservationId, SessionId } from "./ids.ts";
@@ -49,6 +51,8 @@ const MAX_GUI_RECENT = 6;
 
 const FAILURES_BEFORE_REPORT = 3;
 
+const NO_INFLIGHT: AgentSession["inflight"] = { instinct: null, movement: null, gui: null };
+
 export function initialSession(id: SessionId, profile: AgentProfile): AgentSession {
 	return {
 		id,
@@ -59,12 +63,12 @@ export function initialSession(id: SessionId, profile: AgentProfile): AgentSessi
 		capabilities: [],
 		cursor: eventId(0),
 		safetyRevision: revision(0),
-		control: { bridgeSession: null, fence: fence(1), owner: "none", instruction: null, gui: { instruction: null, recent: [] }, action: null, applied: [], steps: { count: 0, since: instant(0) } },
+		control: { bridgeSession: null, fence: fence(1), owner: "none", actionMode: "careful", instruction: null, gui: { instruction: null, recent: [] }, action: null, applied: [], steps: { count: 0, since: instant(0) } },
 		screen: initialScreen(),
 		frames: { latest: null, used: {} },
 		notes: { text: null, revision: revision(0) },
 		turns: { total: 0, sinceReminder: 0 },
-		inflight: { movement: null, gui: null },
+		inflight: NO_INFLIGHT,
 		recent: [],
 		failures: { calls: 0 },
 		connection: { frames: "flowing", bridge: "up" },
@@ -146,7 +150,7 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 		capabilities: e.capabilities,
 		screen: e.screenReported === false ? unreportedScreen() : d.s.screen,
 		frames: { latest: null, used: {} },
-		inflight: { movement: null, gui: null },
+		inflight: NO_INFLIGHT,
 		connection: { frames: "flowing", bridge: "up" },
 		failures: { calls: 0 },
 		lastDamageAt: null,
@@ -161,7 +165,7 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 		setControl(d, { action: { kind: "terminal", id: running.action.id, action: running.action, outcome } });
 	}
 
-	setControl(d, { applied: [], bridgeSession: e.bridge, instruction: null, owner: "none", gui: { instruction: null, recent: [] }, steps: { count: 0, since: d.at } });
+	setControl(d, { applied: [], bridgeSession: e.bridge, instruction: null, owner: "none", gui: { instruction: null, recent: [] }, steps: { count: 0, since: d.at }, actionMode: first ? (e.actionMode ?? "careful") : d.s.control.actionMode });
 
 	if (first) {
 		const opening = e.opening ? `${e.opening}\n\n` : "";
@@ -259,7 +263,7 @@ function onAction(d: Draft, e: Extract<SessionEvent, { kind: "action" }>): void 
 		const { intent } = incoming.action.proposal;
 		setControl(d, { applied: keepLast([...d.s.control.applied, { action: incoming.action.id, kind: intent.kind, direction: intent.kind === "move" ? intent.direction : null, at: e.at }], MAX_APPLIED) });
 
-		if (incoming.action.path === "movement") setControl(d, { steps: { ...d.s.control.steps, count: d.s.control.steps.count + 1 } });
+		if (isWorldPath(incoming.action.path)) setControl(d, { steps: { ...d.s.control.steps, count: d.s.control.steps.count + 1 } });
 
 		return;
 	}
@@ -270,7 +274,7 @@ function onAction(d: Draft, e: Extract<SessionEvent, { kind: "action" }>): void 
 
 	if (action.path === "gui") setControl(d, { gui: { ...d.s.control.gui, recent: keepLast([...d.s.control.gui.recent, line], MAX_GUI_RECENT) } });
 
-	if (action.path === "movement" && (outcome.kind === "expired" || outcome.kind === "superseded")) return;
+	if (isWorldPath(action.path) && (outcome.kind === "expired" || outcome.kind === "superseded")) return;
 	addRecent(d, line);
 
 	if (outcome.kind === "application-unknown") notify(d, true, `I could not confirm that this was applied: ${line}\n${screenText(d)}`);
@@ -324,7 +328,7 @@ function onOperator(d: Draft, command: OperatorCommand): void {
 			d.s = { ...d.s, mode: command.kind === "pause" ? "paused" : "stopped" };
 			bumpSafety(d, "operator-stop");
 			d.effects.unshift({ kind: "abort-decisions", why: "stop" });
-			d.s = { ...d.s, inflight: { movement: null, gui: null } };
+			d.s = { ...d.s, inflight: NO_INFLIGHT };
 
 			return;
 		case "resume":
@@ -349,7 +353,7 @@ function startAction(d: Draft, action: AcceptedAction): void {
 function basisFor(d: Draft, observation: ObservationMeta, path: DecisionBasis["path"]): DecisionBasis {
 	const { control } = d.s;
 
-	return { observation: observation.id, safetyRevision: d.s.safetyRevision, instructionRevision: control.instruction?.revision ?? null, fence: control.fence, path };
+	return { observation: observation.id, safetyRevision: d.s.safetyRevision, instructionRevision: control.instruction?.revision ?? null, fence: control.fence, path, actionMode: control.actionMode };
 }
 
 const refused = (d: Draft, path: DecisionBasis["path"], proposal: ActionProposal | null, reason: Rejection, decision: DecisionId | null, basedOn: ObservationId | null): void => {
@@ -361,7 +365,7 @@ const refused = (d: Draft, path: DecisionBasis["path"], proposal: ActionProposal
  * identity recorded when it started is still current. The call is over either way, so its slot is cleared. A reply that does not count is
  * recorded as refused and changes nothing else. Returns the basis the request was recorded under, or null.
  */
-function takeReply(d: Draft, decision: DecisionId, path: "movement" | "gui", proposal: ActionProposal | null): DecisionBasis | null {
+function takeReply(d: Draft, decision: DecisionId, path: ControllerPath, proposal: ActionProposal | null): DecisionBasis | null {
 	const slot = d.s.inflight[path];
 
 	if (slot?.decision !== decision) {
@@ -447,7 +451,9 @@ function onDecisionFailed(d: Draft, e: Extract<SessionEvent, { kind: "decision-f
 }
 
 function onHandBack(d: Draft, e: Extract<SessionEvent, { kind: "hand-back" }>): void {
-	if (takeReply(d, e.decision, "movement", null) === null) return;
+	const path = d.s.inflight.instinct?.decision === e.decision ? "instinct" : "movement";
+
+	if (takeReply(d, e.decision, path, null) === null) return;
 
 	if (e.reason === "not-movement") {
 		setControl(d, { owner: "gui", gui: { ...d.s.control.gui, instruction: d.s.control.instruction?.text ?? d.s.control.gui.instruction } });
@@ -613,8 +619,10 @@ export function reduce(state: AgentSession, event: SessionEvent, config: ReduceC
 			recordFrame(d, event.observation);
 			const { instruction } = d.s.control;
 
-			if (event.basis.path === "movement" && instruction !== null) setControl(d, { instruction: { ...instruction, pendingDamage: null } });
-			d.s = { ...d.s, inflight: { ...d.s.inflight, [event.basis.path === "gui" ? "gui" : "movement"]: inflight }, counters: { ...d.s.counters, decision: d.s.counters.decision + 1 } };
+			const slot: ControllerPath = event.basis.path === "gui" || event.basis.path === "instinct" ? event.basis.path : "movement";
+
+			if (slot !== "gui" && instruction !== null) setControl(d, { instruction: { ...instruction, pendingDamage: null } });
+			d.s = { ...d.s, inflight: { ...d.s.inflight, [slot]: inflight }, counters: { ...d.s.counters, decision: d.s.counters.decision + 1 } };
 			break;
 		}
 

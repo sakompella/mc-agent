@@ -24,6 +24,9 @@ import type { ScreenKind, ScreenState } from "./screen.ts";
 
 export type Mode = "starting" | "playing" | "recovering" | "paused" | "disconnected" | "stopped";
 
+/** How the agent acts under an instruction (ADR-0021): in cruise the held drive keeps going while instinct updates it, in careful movement chooses each bounded action. */
+export type ActionMode = "cruise" | "careful";
+
 export type AgentProfile = { name: BoundedText; about: BoundedText };
 
 /** A part of an image, in 0..1 of its width and height. */
@@ -105,8 +108,16 @@ export type StopCondition =
 
 export type ActionProposal = { intent: MotorIntent; stopWhen: readonly StopCondition[]; reason: BoundedText };
 
-/** Which part chose the action: the movement controller, the GUI controller, or the main model's own tool call. */
-export type DecisionPath = "movement" | "gui" | "direct";
+/** Which part chose the action: instinct (cruise), movement (careful), the GUI controller, or the main model's own tool call. */
+export type DecisionPath = "instinct" | "movement" | "gui" | "direct";
+
+/** The paths that follow the main model's instruction in the game world. Each acts only in its own action mode. */
+export type WorldPath = "instinct" | "movement";
+
+export const isWorldPath = (path: DecisionPath): path is WorldPath => path === "instinct" || path === "movement";
+
+/** The path that follows the instruction in an action mode. */
+export const worldPathOf = (mode: ActionMode): WorldPath => (mode === "cruise" ? "instinct" : "movement");
 
 export type AcceptedAction = {
 	id: ActionId;
@@ -132,6 +143,7 @@ export type Rejection =
 	| "capability"
 	| "expired"
 	| "mode"
+	| "wrong-mode"
 	| "unsupported"
 	| "never-applied"
 	| "clock-uncertain";
@@ -188,6 +200,8 @@ export type DecisionBasis = {
 	instructionRevision: Revision | null;
 	fence: ControlFence;
 	path: DecisionPath;
+	/** The action mode the request started under. A reply from a path that does not fit the current mode, or from an earlier mode, is refused. */
+	actionMode: ActionMode;
 };
 
 export type DecisionFailure = "timeout" | "parse" | "transport" | "refused" | "aborted";
@@ -198,8 +212,9 @@ export type EventBody =
 	/**
 	 * `screenReported` is false when the mod reports no screen state, so the screen and the HUD are unknown. Journals from before it lack it.
 	 * `opening` is the run's opening message, empty for none. Only the first boot shows it. Journals from before it lack it.
+	 * `actionMode` is the run's starting action mode. Only the first boot sets it; later boots keep the journaled one. Without it a run starts careful.
 	 */
-	| { kind: "boot"; boot: BootId; capabilities: readonly MotorCapability[]; bridge: BridgeSessionRef | null; screenReported?: boolean; opening?: string }
+	| { kind: "boot"; boot: BootId; capabilities: readonly MotorCapability[]; bridge: BridgeSessionRef | null; screenReported?: boolean; opening?: string; actionMode?: ActionMode }
 	| { kind: "visual"; observation: ObservationMeta; signal: VisualSignal; screen: ScreenState }
 	/** The screen state as the mod reports it now, when it changed without a signal: the HUD, a title or slots. Same screen kind only. */
 	| { kind: "screen"; screen: ScreenState }
@@ -224,8 +239,9 @@ export type EventBody =
 	| { kind: "gui-finished"; decision: DecisionId; outcome: BoundedText; ok: boolean }
 	| { kind: "direct"; observation: ObservationMeta; proposal: ActionProposal }
 	| { kind: "decision-started"; decision: DecisionId; basis: DecisionBasis; observation: ObservationMeta }
-	| { kind: "decision-returned"; decision: DecisionId; path: "movement" | "gui"; proposal: ActionProposal }
-	| { kind: "decision-failed"; decision: DecisionId; path: "movement" | "gui"; why: DecisionFailure; detail: BoundedText | null }
+	| { kind: "decision-returned"; decision: DecisionId; path: ControllerPath; proposal: ActionProposal }
+	| { kind: "decision-failed"; decision: DecisionId; path: ControllerPath; why: DecisionFailure; detail: BoundedText | null }
+	/** Instinct or movement says the instruction does not fit the picture. The world path whose request this answers takes it. */
 	| { kind: "hand-back"; decision: DecisionId; reason: "not-movement" | "unsure"; why: BoundedText }
 	| { kind: "turn" }
 	| { kind: "compaction"; tokensBefore: number; summaryChars: number }
@@ -235,19 +251,24 @@ export type EventBody =
 
 export type SessionEvent = EventBody & { id: EventId; at: Instant };
 
+/** The paths whose requests the session waits for, each in its own slot. */
+export type ControllerPath = WorldPath | "gui";
+
 // Session
 
 export type BridgeSessionRef = { session: ControlSessionId; boot: BootId };
 
 export type AppliedInput = { action: ActionId; kind: MotorIntent["kind"]; direction: Direction | null; at: Instant };
 
+/** `movement` is the instruction's controller in the game world: instinct in cruise, movement in careful. */
 export type InputOwner = "none" | "movement" | "gui";
 
 export type ControlState = {
 	bridgeSession: BridgeSessionRef | null;
 	fence: ControlFence;
-	/** Who may start input now. Movement and the GUI controller never both. */
+	/** Who may start input now. The instruction's controller and the GUI controller never both. */
 	owner: InputOwner;
+	actionMode: ActionMode;
 	instruction: MovementInstruction | null;
 	/** What the GUI controller was asked for, and what it did lately. Bounded. */
 	gui: { instruction: BoundedText | null; recent: readonly string[] };
@@ -287,7 +308,7 @@ export type AgentSession = {
 	frames: { latest: ObservationMeta | null; used: Record<ObservationId, ObservationMeta> };
 	notes: Notes;
 	turns: { total: number; sinceReminder: number };
-	inflight: { movement: Inflight | null; gui: Inflight | null };
+	inflight: Record<ControllerPath, Inflight | null>;
 	/** Applied outcomes in words, newest last. */
 	recent: readonly string[];
 	failures: { calls: number };

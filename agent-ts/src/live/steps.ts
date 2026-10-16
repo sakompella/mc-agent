@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { AcceptedAction, ActionProposal, ActionState, DecisionPath, MotorIntent, ObservationMeta, Rejection, RefusedDecision, SessionEvent } from "../domain.ts";
+import type { AcceptedAction, ActionProposal, ActionState, ControllerPath, DecisionPath, MotorIntent, ObservationMeta, Rejection, RefusedDecision, SessionEvent } from "../domain.ts";
 import type { ActionId, DecisionId, Instant, ObservationId } from "../ids.ts";
 
 /** Token counts in the names `liveeval/run.py` `log_stats` reads. */
@@ -83,7 +83,7 @@ export class StepLog {
 	constructor(
 		readonly file: string,
 		private readonly wallOf: (at: Instant) => number,
-		private readonly costOf: (path: "movement" | "gui", frameSha: string) => CallCost | null,
+		private readonly costOf: (path: ControllerPath, frameSha: string) => CallCost | null,
 	) {
 		mkdirSync(dirname(file), { recursive: true });
 	}

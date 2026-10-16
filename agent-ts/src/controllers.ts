@@ -124,7 +124,7 @@ export class Controllers {
 	private basisOf(path: DecisionPath, observation: ObservationId): DecisionBasis {
 		const { control, safetyRevision } = this.deps.controller.state;
 
-		return { observation, safetyRevision, instructionRevision: control.instruction?.revision ?? null, fence: control.fence, path };
+		return { observation, safetyRevision, instructionRevision: control.instruction?.revision ?? null, fence: control.fence, path, actionMode: control.actionMode };
 	}
 
 	private async launchMovement(now: Instant): Promise<void> {
