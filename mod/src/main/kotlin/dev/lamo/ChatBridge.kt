@@ -39,12 +39,15 @@ object ChatBridge {
         showing = null
     }
 
-    /** The chat shows a message: the one player message being shown, if there is one, otherwise a system message. */
+    /**
+     * The chat shows a message: the player message being shown, if the text shown holds its content, otherwise a system message. A
+     * player message whose handling threw never reaches [playerMessageEnded], so the text check keeps it from naming the next system message.
+     */
     @JvmStatic
     fun displayed(text: String) {
         val player = showing
         showing = null
-        if (player == null) {
+        if (player == null || !text.contains(player.text)) {
             buffer.add(null, false, text)
             return
         }
