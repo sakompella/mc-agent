@@ -201,7 +201,7 @@ export type EventBody =
 	 */
 	| { kind: "boot"; boot: BootId; capabilities: readonly MotorCapability[]; bridge: BridgeSessionRef | null; screenReported?: boolean; opening?: string }
 	| { kind: "visual"; observation: ObservationMeta; signal: VisualSignal; screen: ScreenState }
-	/** The screen state as the mod reports it now, when it changed without a signal: the HUD, chat, a title or slots. Same screen kind only. */
+	/** The screen state as the mod reports it now, when it changed without a signal: the HUD, a title or slots. Same screen kind only. */
 	| { kind: "screen"; screen: ScreenState }
 	| { kind: "action"; action: ActionId; state: ActionState }
 	/** One chat message the mod received, from any sender, journaled once. Its own arrivals are journaled too and go to no model. */

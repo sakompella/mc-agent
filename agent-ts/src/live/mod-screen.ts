@@ -23,7 +23,6 @@ const ModScreenSchema = Type.Object({
 		}),
 	),
 	slots: Type.Optional(Type.Array(Type.Object({ index: Type.Integer(), name: Type.Optional(Type.String()), count: Type.Integer() }))),
-	chat: Type.Optional(Type.Array(Type.String())),
 });
 
 const KIND = { world: "game", inventory: "inventory", container: "container", crafting: "crafting", furnace: "container", chat: "chat", death: "death", pause: "menu", menu: "menu", other: "other" } as const satisfies Record<(typeof MOD_KINDS)[number], ScreenKind>;
@@ -47,6 +46,5 @@ export function parseModScreen(raw: JsonValue): Result<ScreenState, BadScreenSta
 		title: raw.title === undefined ? null : clip(raw.title),
 		hud: hudOf(raw.hud),
 		slots: slotted ? (raw.slots ?? []).slice(0, 120).map((s) => ({ slot: s.index, item: s.name === undefined ? null : clip(s.name), count: s.count, tooltip: null })) : [],
-		chat: (raw.chat ?? []).slice(-12).map(clip),
 	});
 }

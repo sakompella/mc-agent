@@ -124,7 +124,7 @@ describe("late replies", () => {
 	});
 
 	test("a movement reply that comes back after a death is refused and no movement is applied until a new instruction", async () => {
-		const h = await make({ movementLatencyMs: () => 2500, world: [{ at: 5000, kind: "die" }] });
+		const h = await make({ movementLatencyMs: () => 3500, world: [{ at: 5000, kind: "die" }] });
 		await h.run(30_000);
 		const journal = await h.runtime.controller.journal();
 		const death = journal.findIndex((e) => e.kind === "visual" && e.signal.kind === "death");
