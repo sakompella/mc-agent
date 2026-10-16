@@ -388,3 +388,41 @@ describe("mode exclusivity and the held drive, for any order of answers, delays 
 		);
 	}, 120_000);
 });
+
+describe("careful in a simulated session", () => {
+	const moveResult = (duration: 250 | 500 | 1000): PolicyResult => ({ kind: "act", proposal: move("forward", duration), confidence: null, usage: null });
+
+	test("a move runs its chosen duration and no longer, and a decision started during it turns without stopping it", async () => {
+		const h = await session({ actionMode: "careful", movementScript: (_p, call) => (call === 0 ? moveResult(1000) : turnResult(15)), movementLatencyMs: (call) => (call === 0 ? 300 : 200) });
+		await untilHeld(h);
+		await h.run(2500, 50);
+		const journal = await h.runtime.controller.journal();
+		const moved = runningEvents(journal).find((a) => a.proposal.intent.kind === "move")!;
+		const ended = journal.find((e) => e.kind === "action" && e.action === moved.id && e.state.kind === "terminal");
+		expect(ended?.kind === "action" && ended.state.kind === "terminal" && ended.state.outcome).toEqual({ kind: "expired" });
+		expect(moved.validUntil - moved.issuedAt).toBe(1000);
+		const holds = h.sim.holds.filter((hold) => hold.commandId.startsWith(`${moved.id}.`));
+		expect(Math.max(...holds.map((hold) => hold.toClock ?? Number.POSITIVE_INFINITY))).toBeLessThanOrEqual(moved.validUntil + 120);
+		const turnedDuring = runningEvents(journal).filter((a) => a.proposal.intent.kind === "look" && a.issuedAt < moved.validUntil);
+		expect(turnedDuring.length).toBeGreaterThan(0);
+		expect(h.refusals).toEqual([]);
+		expect(h.instinct.calls).toBe(0);
+	}, 60_000);
+
+	test("a reply that takes 3 s is admitted and its move runs its whole duration (no age rule)", async () => {
+		const h = await session({ actionMode: "careful", movementScript: () => moveResult(500), movementLatencyMs: () => 3000 });
+		await h.run(8000, 100);
+		const journal = await h.runtime.controller.journal();
+		const moves = runningEvents(journal).filter((a) => a.proposal.intent.kind === "move");
+		expect(moves.length).toBeGreaterThan(0);
+		expect(moves.every((a) => a.validUntil - a.issuedAt === 500)).toBe(true);
+		expect(h.refusals).toEqual([]);
+	}, 60_000);
+
+	test("a hand-back clears the instruction and tells the mind, as before", async () => {
+		const h = await session({ actionMode: "careful", movementScript: () => ({ kind: "hand-back", reason: "unsure", why: text("the instruction names nothing in view", 120), usage: null }), movementLatencyMs: () => 300 });
+		await h.run(2000, 50);
+		expect(h.runtime.state.control.instruction).toBeNull();
+		expect(h.runtime.notices.some((n) => n.notice.text.startsWith("The movement controller handed back: the instruction names nothing in view"))).toBe(true);
+	}, 60_000);
+});
