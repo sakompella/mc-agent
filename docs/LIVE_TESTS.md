@@ -34,6 +34,27 @@ Some live tests need another player: chat, or the agent around people. A scripte
 - `liveeval` never scores a bot as `lamo`. Server telemetry and `compare.probe_server` match the player name exactly, so `tb_lamo` is not `lamo`. `tools/mc.sh` does the same when it waits for the player to come online.
 - Mineflayer 4.39.0 loses knockback on 1.21.11 (mineflayer#4167), so the package carries a small patch. A test that expects a bot to be pushed needs it. `testbots/README.md` says when to drop it.
 - The live check is `cd testbots && bun run live-check --name tb_alpha`. The bot joins, says a line, waits to hear a chat line and leaves. It writes `logs/testbots/<UTC timestamp>-<name>/` with `events.jsonl` and `summary.json`.
+- The chat test (below) drives a bot through `testbots/src/chat-driver.ts`, which takes `say <text>` and `leave` on stdin.
+
+## Chat test
+
+`python -m liveeval chat [--name tb_alpha]` checks that every chat message reaches the agent once (ADR-0033) and records what the agent says back. It takes about 2.5 minutes, builds no scene, and needs the game stack up. Run it from the main checkout (it reads `.env`, `run/site.env` and `run/bridge-token` there), with `bun install` done in `testbots/` and `agent-ts/`.
+
+It holds the arena lock for the whole test. It whitelists the bot over RCON, on a short connection of its own, unless the name is already whitelisted, and removes it again at the end (on another short connection, even when the test fails) only if the test added it. A failed removal is a problem in the result. The agent runs in session mode with `--movement haiku` and the opening "Look around and do what you like." (written to `init.txt`). The bot is `testbots/src/chat-driver.ts`, driven from Python through stdin, so the script decides when each message goes out:
+
+| Phase | What happens |
+| --- | --- |
+| A | Agent 1 runs (75 s). The bot joins after the agent's `chat-start`, says a greeting, then "ping" twice one second apart, with 20 s for replies after each. |
+| B | Agent 1 has ended. The bot says two messages while no agent runs. |
+| C | Agent 2 starts in the same run directory (55 s) and boots. The bot says a last message, waits 20 s, and leaves. |
+
+The timings are constants at the top of `liveeval/chat.py`.
+
+Each message the bot sent must show in the agent's `events.jsonl` as exactly one `chat` arrival from the bot with that text, and exactly one `chat-delivered` for that arrival's boot and number. Identical texts count by how often they were sent. A message with no delivery is a miss. A second arrival or delivery of the same boot and number, is a duplicate. An arrival of the bot's text beyond the number of times it was sent is `unexpected`. System lines (join, leave), the agent's own echoes and other players' lines are listed as `other_arrivals` and not counted against the bot. Any miss, duplicate, unexpected arrival or problem fails the test. A problem is: the bot did not join or was kicked, the bot sent fewer messages than the script, an agent exited with an error or did not exit within `--seconds` plus 30 s (it is then stopped), the whitelist could not be cleared, or a file of the run could not be read. `result.json` is written in every case. The agent's `chat-gap` events are listed as `gaps` and do not fail the test by themselves. The exit code is 1 for `failed` and 0 for `ok`.
+
+The agent's replies are recorded, not checked: `heard_from_agent` has each line the bot heard from `lamo` with its time, and `said_by_agent` has each `say` in the agent's journal and whether the bot heard it. A `say` from before the bot joined cannot be heard.
+
+The run directory is `logs/runs/<YYYYMMDD-HHMMSS>-chat/` and is kept. It has the agent's files (both processes write into it), `init.txt`, `bot.jsonl` (the bot's events), `script.jsonl` (each step of the script as it happens: phases, agent starts and ends, what the bot was told), `agent-<n>.stdout.log`, `agent-<n>.stderr.log`, `bot.out.log` and `result.json` (`verdict`, `problems`, one row per message with `boot`, `seq`, `arrivals`, `deliveries` and `status`, `misses`, `duplicates`, `unexpected`, `other_arrivals`, `gaps`, the replies, each agent's start and end times and exit code, and `timeline`: the script's steps, the agent's chat events and the bot's events in one list in time order). A failed run also prints the timeline. `liveeval/tests/test_chat.py` covers the check and the whole script against a fake agent and a fake bot.
 
 ## Scenes, suites and comparisons
 

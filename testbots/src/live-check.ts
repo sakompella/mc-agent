@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { parseBotName, type BotName } from "./bot-name.ts";
 import { startRun, type RunEvent, type Summary } from "./run-directory.ts";
-import { parseSiteEnv, serverFrom } from "./site-env.ts";
+import { serverFromSiteEnvFile } from "./site-env.ts";
 import { joinServer, type BotEvent, type Server } from "./test-bot.ts";
 import { MINECRAFT_VERSION } from "./version.ts";
 
@@ -88,8 +88,7 @@ async function main(): Promise<number> {
 
 	if (name.isErr()) return fail(name.error.message);
 
-	const siteEnv = await Bun.file(join(REPO_ROOT, "run", "site.env")).text().catch(() => "");
-	const server = serverFrom(parseSiteEnv(siteEnv), process.env);
+	const server = await serverFromSiteEnvFile(join(REPO_ROOT, "run", "site.env"), process.env);
 
 	if (server.isErr()) return fail(server.error.message);
 
