@@ -29,6 +29,9 @@ const FLUIDS = new Set(["water", "lava"]);
 
 const PLAINS = { name: "plains" };
 
+/** The mesher reads properties as prismarine-block gives them: booleans and integers are typed, so `waterlogged: false` is falsy. */
+const typedProperty = (value: string): string | number | boolean => (value === "true" ? true : value === "false" ? false : /^-?\d+$/.test(value) ? Number(value) : value);
+
 const variantsOf = (definition: BlockStateDefinition): Variant[] => [
 	...Object.values(definition.variants ?? {}).flatMap((v) => (v === undefined ? [] : Array.isArray(v) ? v : [v])),
 	...(definition.multipart ?? []).flatMap((part) => (Array.isArray(part.apply) ? part.apply : [part.apply])),
@@ -131,7 +134,7 @@ export class BlockWorld implements MesherWorld {
 		const name = state?.namespace === "minecraft" ? state.name : entry.state;
 		const definition = this.blockStates[name];
 		const drawable = definition !== undefined && (FLUIDS.has(name) || variantsOf(definition).some((v) => v.model.elements.length > 0));
-		const properties = state?.properties ?? {};
+		const properties = Object.fromEntries(Object.entries(state?.properties ?? {}).map(([key, value]) => [key, typedProperty(value ?? "")]));
 		let type = this.types.get(name);
 
 		if (type === undefined) {

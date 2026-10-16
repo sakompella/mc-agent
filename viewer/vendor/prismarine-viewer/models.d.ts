@@ -54,7 +54,7 @@ export interface MesherBlock {
 	position: Vec3;
 	biome: { name: string };
 	variant?: Variant[];
-	getProperties(): Partial<Record<string, string>>;
+	getProperties(): Partial<Record<string, string | number | boolean>>;
 }
 
 export interface MesherWorld {
