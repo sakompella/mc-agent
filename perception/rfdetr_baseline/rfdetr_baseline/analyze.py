@@ -372,7 +372,7 @@ class Analysis:
     def stability(self, name: str) -> dict:
         rng = np.random.default_rng(0)
         out = {}
-        for t in (0.3, 0.5):
+        for t in THRESHOLDS:
             pairs = self.pair_table(name, t, rng)
             usable = [p for p in pairs if not p["both_empty"]]
             chance = [p for p in self.chance_pairs(name, t, rng) if not p["both_empty"]]
@@ -394,7 +394,7 @@ class Analysis:
     def change_signal(self, name: str) -> dict:
         rng = np.random.default_rng(0)
         out = {}
-        for t in (0.3, 0.5):
+        for t in THRESHOLDS:
             pairs = [p for p in self.pair_table(name, t, rng) if "turn_deg" in p]
             events = {
                 f"turn>={TURN_DEG:g}deg": np.array([p["turn_deg"] >= TURN_DEG for p in pairs]),
