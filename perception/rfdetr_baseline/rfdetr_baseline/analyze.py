@@ -58,6 +58,13 @@ def auroc(scores: np.ndarray, positive: np.ndarray) -> float:
     return float((ranks[positive].sum() - len(pos) * (len(pos) + 1) / 2) / (len(pos) * len(neg)))
 
 
+def auroc_se(area: float, n_pos: int, n_neg: int) -> float:
+    """Hanley-McNeil standard error of an AUROC estimate."""
+    q1, q2 = area / (2 - area), 2 * area**2 / (1 + area)
+    variance = (area * (1 - area) + (n_pos - 1) * (q1 - area**2) + (n_neg - 1) * (q2 - area**2)) / (n_pos * n_neg)
+    return float(np.sqrt(max(variance, 0.0)))
+
+
 def rank(values: np.ndarray) -> np.ndarray:
     order = np.argsort(values, kind="mergesort")
     ranks = np.empty(len(values))
@@ -259,11 +266,15 @@ class Analysis:
             "hazard_frame": np.array([labels[i]["hazard"] is not None for i in ids]),
             "hazard_lava_or_water": np.array([labels[i]["hazard"] in ("lava", "water") for i in ids]),
             "hostile_vs_passive_mob": None,
+            "hostile_vs_passive_perception_only": None,
         }
         out: dict = {}
         for target, positive in targets.items():
             if positive is None:
-                mob_ids = [i for i in ids if labels[i]["mobs"]]
+                mob_ids = [
+                    i for i in ids
+                    if labels[i]["mobs"] and (target == "hostile_vs_passive_mob" or labels[i]["category"] == "perception")
+                ]
                 pos = np.array([labels[i]["hostile_present"] for i in mob_ids])
                 rows = {}
                 for t in (0.1, 0.5):
@@ -279,7 +290,8 @@ class Analysis:
                     "any_detection": prf(np.array([x["any"] > 0 for x in s]), positive),
                     "animal_or_person": prf(np.array([x["animal_or_person"] > 0 for x in s]), positive),
                 }
-            out[target] = {"n_pos": int(positive.sum()), "n_neg": int((~positive).sum()), **rows}
+            n_pos, n_neg = int(positive.sum()), int((~positive).sum())
+            out[target] = {"n_pos": n_pos, "n_neg": n_neg, "auroc_se_near_0.5": round(auroc_se(0.5, n_pos, n_neg), 3), **rows}
         return out
 
     def run_truth(self, run: str) -> RunTruth | None:
@@ -353,7 +365,9 @@ class Analysis:
                 "damage": np.array([p["damage"] > 0 for p in pairs]),
                 "water_or_lava_change": np.array([p["wet_change"] for p in pairs]),
             }
-            signals = {k: np.array([p[k] for p in pairs]) for k in ("box_churn", "class_churn", "count_delta", "pixel_diff")}
+            signals = {
+                k: np.array([p[k] for p in pairs]) for k in ("box_churn", "class_churn", "count_delta", "pixel_diff", "dt_s")
+            }
             table = {}
             for event, positive in events.items():
                 table[event] = {
