@@ -1,6 +1,6 @@
 # Decision models on the screenshot eval, with the guardrail open (2026-10-16)
 
-The Perplexity Decider v1.1 stays the pick for the movement controller. Nothing beats it on this set with support from the data. Three models are within 2 points of it on action and can't be told apart from it: Mercury Decide (86.8%), d1-ultra (86.1%) and Mercury Decide :free (85.4%), against the Decider's 84.7%. The Decider is the only model that got all 24 hazard scenes right, and it is the only one of the four that returns the same answer on every run.
+The Perplexity Decider v1.1 stays the pick for the movement controller. Nothing beats it on this set with support from the data. Three models are 1 to 3 questions (0.7 to 2.1 points) from it on action and can't be told apart from it: Mercury Decide (86.8%), d1-ultra (86.1%) and Mercury Decide :free (85.4%), against the Decider's 84.7%. The Decider is the only hosted decision model that got all 24 hazard scenes right (the paced Luna emulation did too, then missed one at 10 in flight), and it is the only one of the four that returns the same answer on every run. The hazard lead is small: it is 1 scene over Mercury Decide and 4 over d1-ultra, and the sign test on those hazard scenes gives p of 1.0 and 0.125.
 
 The Luna emulation (`gpt-6-luna` through the endpoint) can't replace GPT-6 Luna Decisions. It picked a different action on 27% of questions, and it is about 6.7 times slower at the median. The paid model isn't the pick either: it scored 79.9% on action and walked into 6 of 24 hazards.
 
@@ -8,7 +8,7 @@ Same 168 cases (144 action and 216 perception questions), one 640x360 PNG each, 
 
 ## What the guardrail allows now
 
-The user's allowlist has 13 models. I probed every model I hadn't run once (text, then text with one screenshot) at about 23:3x EDT. Output is `decisions_probe_20261016b.jsonl`. The earlier 22:xx probe is `decisions_probe_20261016.jsonl`.
+The user's allowlist has 13 models. I probed every model I hadn't run once (text, then text with one screenshot) at about 23:2x EDT on 2026-10-15, which is 2026-10-16 UTC (the file names use the UTC date; the root's 23:3x probe is the same evening). Output is `decisions_probe_20261016b.jsonl`. The earlier 22:xx probe is `decisions_probe_20261016.jsonl`.
 
 | Result | Models |
 |---|---|
@@ -50,7 +50,7 @@ The Decider and Luna emulation rows are the 10-in-flight runs from the 2026-10-1
 
 ## How far apart are the top models?
 
-The set is small, and the question ids leak the scene family (see `DECISION_MODELS.md`, section 5). The category-majority baseline is 81.2% and isn't deployable, so a model at 85 to 87% is about 4 to 6 points above it. I ran an exact paired sign test (McNemar) on action questions, with the Decider as reference. "Decider only" means the Decider was right and the other model wrong.
+The set is small, and the question ids leak the scene family (see `DECISION_MODELS.md`, section 5). The category-majority baseline is 81.2% and isn't deployable, so a model at 85 to 87% is about 3.5 to 5.6 points above it. I ran an exact paired sign test (McNemar) on action questions, with the Decider as reference. "Decider only" means the Decider was right and the other model wrong.
 
 | Other model | Decider only | Other only | Two-sided p |
 |---|---|---|---|
@@ -66,7 +66,7 @@ The set is small, and the question ids leak the scene family (see `DECISION_MODE
 
 ## Run to run: which models repeat themselves?
 
-I ran Luna Decisions, Mercury Decide and d1-ultra a second time (`*_run2_eval.jsonl`, about $0.025 in total) to read the Luna comparison against each model's own noise. Same-choice rate on action questions:
+I ran Luna Decisions, Mercury Decide and d1-ultra a second time (`*_run2_eval.jsonl`, $0.0191 in total) to read the Luna comparison against each model's own noise. Same-choice rate on action questions:
 
 | Model | Same action, run 1 vs run 2 |
 |---|---|
@@ -76,7 +76,7 @@ I ran Luna Decisions, Mercury Decide and d1-ultra a second time (`*_run2_eval.js
 | d1-ultra | 91.7% |
 | `gpt-6-luna` emulation | 81.9% |
 
-Mercury Decide's small drift is a measured fact. Its cause is a hypothesis, not verified: sampling, batching or a different serving replica.
+Accuracy moves with that drift. On the second run Mercury Decide scored 84.7% (122 of 144, equal to the Decider, 6 questions each way) and d1-ultra scored 87.5% (126 of 144, paired p = 0.42 against the Decider). Luna Decisions scored 79.9% again. So which of Mercury Decide and d1-ultra is "best" depends on the run. Mercury Decide's drift is a measured fact. Its cause is a hypothesis, not verified: sampling, batching or a different serving replica.
 
 ## GPT-6 Luna Decisions against the emulation
 
@@ -98,18 +98,18 @@ Per-case agreement, from `eval/compare_runs.py`:
 | Emulation vs itself (paced vs 10 in flight) | 81.9% | 0.187 | 98.1% |
 | Luna Decisions vs itself | 100% | 0 | 100% |
 
-**Verdict: no, the emulation can't replace it.** The emulation's own run-to-run noise (81.9%) explains part of the disagreement, but not all of it. The emulation moves from Luna Decisions about twice as far in probability (total variation 0.36 against its own 0.19), and the paid model has no noise of its own to explain a gap. The two also fail in opposite directions. The emulation stops for hazards (95.8%) and fumbles hostile scenes (54.2%). Luna Decisions walks into hazards (75.0%) and handles hostile scenes (100%). The emulation is overconfident, and Luna Decisions is underconfident. Hypothesis, not verified: Luna Decisions takes its probabilities from the model's token distribution rather than from stated numbers, which would explain both the determinism and the different calibration. OpenAI doesn't document how.
+**Verdict: no, the emulation can't replace it.** The emulation's own run-to-run noise (81.9%) explains part of the disagreement, but not all of it. The emulation moves from Luna Decisions about twice as far in probability (total variation 0.36 against its own 0.19), and the paid model has no noise of its own to explain a gap. The two also fail in opposite directions. The emulation stops for hazards (95.8%) and fumbles hostile scenes (54.2%). Luna Decisions walks into hazards (75.0%) and handles hostile scenes (100%). The emulation is overconfident, and Luna Decisions is underconfident. Hypothesis, not verified: Luna Decisions takes its probabilities from the model's token distribution rather than from stated numbers, which would explain both the determinism and the different calibration. OpenAI doesn't document how. Caching of identical requests, by OpenAI or OpenRouter, isn't ruled out as a reason for the identical repeat run.
 
 The emulation is still useful for testing the control path. Don't read its accuracy, hazard behavior or calibration as Luna Decisions'.
 
 ## What the numbers say about each model
 
-- **Mercury Decide** has the best action score (86.8%), the best obstacle score (62.5%) and the lowest price of the top group ($0.0107 per 1,000). Its weak spot is open_path (66.7%, 8 misses: it turns, stops or tries `close_menu` in open scenes). It missed one hazard (`close_menu`). Its p95 is 1.4 s against the Decider's 0.86 s, though its p99 is better (2.0 s against 4.7 s, where two Decider requests took about 4.7 s at 10 in flight).
+- **Mercury Decide** had the best action score on its first run (86.8%; 84.7% on its second), the best obstacle score (62.5%) and the lowest price of the top group ($0.0107 per 1,000). Its weak spot is open_path (66.7%, 8 misses: it strafes, turns, stops or picks `close_menu` in open scenes). It missed one hazard (`close_menu`). Its p95 is 1.4 s against the Decider's 0.86 s, though its p99 is better (2.0 s against 4.7 s, where two Decider requests took 4.66 s and 4.91 s at 10 in flight).
 - **Mercury Decide :free** is the same model (same resolved name, same input tokens) with the same behavior within noise. All 168 requests at 10 in flight finished without a 429, although OpenRouter documents 20 requests per minute and 50 or 1,000 per day for free models. I tested neither a longer run nor a day's limit, so I can't say it holds for 10 games.
 - **d1-ultra** is the fastest of the top group (p50 287 ms, p95 599 ms) and ties Luna Decisions for the best perception (96.3%). It walked forward into 4 of 24 hazard scenes, scored 37.5% on obstacle, and is underconfident (ECE 0.203). It repeats itself 91.7% of the time.
 - **Luna Decisions** has a tight latency tail (p99 512 ms) and a perfect hostile score, but it chose `forward` in 5 and `jump_forward` in 1 of 24 hazard scenes. It costs 3.6 times the Decider's price per decision.
 - **Span-02** is cheap and well calibrated (ECE 0.078), but it chose a forward move in 14 of 24 hazard scenes. It is also slower than the Decider (p95 2.1 s).
-- **Jev 1.14** has the best calibration of all (ECE 0.068) and is fast, but it chose `forward`, `jump_forward` or `close_menu` in 20 of 24 hazard scenes. Reversing the option order left its choices the same on 90.3% of actions, and its hazard score stayed at 16.7%, so it isn't a first-option bias. The 22:xx handoff found this; I rechecked the counts.
+- **Jev 1.14** has the best calibration of all (ECE 0.068) and is fast, but it chose `forward`, `jump_forward` or `close_menu` in 20 of 24 hazard scenes. Reversing the option order left its choices the same on 90.3% of actions, and its hazard score stayed at 16.7%, so the hazard result isn't a first-option bias. Its hostile score did fall from 95.8 to 70.8 when the order was reversed (6 questions lost, none gained, p = 0.03), so some position effect exists elsewhere. The 22:xx handoff found this; I rechecked the counts.
 - **Classify-1** can't see the scene the way the others do. Its image input went through the `document` field, and it scored 48.6% on action against 20.8% with no image. It is below every other model here and not worth more runs for this controller.
 - **Clef Flash and Clef Omni** score about 50% on action and 0% on hazard. Clef 27B (77.1%) trails the Decider by 7.6 points (p = 0.04).
 
@@ -117,8 +117,8 @@ The emulation is still useful for testing the control path. Don't read its accur
 
 **Perplexity Decider v1.1, unchanged.** The reasons, in order of weight:
 
-1. No other model is better with support from the data. The three closest are within 1 to 2 questions of it, with p between 0.55 and 1.0.
-2. It is the only model with 24 of 24 hazard scenes right. Mercury Decide missed one and d1-ultra missed four. Harm is measured in live tests, not blocked, so this offline hazard count is one input, not a guarantee.
+1. No other model is better with support from the data. The three closest are 1 to 3 questions from it (Mercury Decide is 3 questions ahead, 125 against 122), with p between 0.55 and 1.0.
+2. It is the only hosted decision model with 24 of 24 hazard scenes right. Mercury Decide missed one (p = 1.0 on hazard scenes, so no evidence of a difference) and d1-ultra missed four (p = 0.125). This is a lead of a few scenes, not a proven gap. Harm is measured in live tests, not blocked, so this offline hazard count is one input, not a guarantee.
 3. It returns identical probabilities on every run, so a score here predicts a later run. Mercury Decide and d1-ultra don't.
 4. Its p95 (863 ms) is lower than Mercury Decide's (1415 ms). It costs 58% more than Mercury Decide per 1,000 decisions, which is about $0.006 per 1,000 and doesn't matter at this scale.
 
@@ -132,9 +132,12 @@ What this does not show:
 
 ## Spend and deviations
 
-- **OpenRouter spend today:** about $0.09 before I took over (per the handoff and the root's note). My runs cost $0.0531 by the `cost` field in the result files: Luna Decisions $0.0203 for two runs, Mercury Decide $0.0036 for two, d1-ultra $0.0142 for two, Span-02 $0.0016, Classify-1 $0.0134 for the image and no-image rows, and the free Mercury $0. The probes and the two-case checks add under $0.01. The total for the campaign is about $0.15, against the $10 cap.
+- **OpenRouter spend today:** about $0.09 before I took over (unverified, see below). My runs cost $0.0531 by the `cost` field in the result files: Luna Decisions $0.0203 for two runs, Mercury Decide $0.0036 for two, d1-ultra $0.0142 for two, Span-02 $0.0016, Classify-1 $0.0134 for the image and no-image rows, and the free Mercury $0. The probes and the two-case checks add under $0.01. The total for the campaign is about $0.15, against the $10 cap.
 - **Classify-1 shape:** I added `scaledown_request` and pointed Classify-1 at it, because `pplx_request` gets a 400. It sends the objective as `state.text` and the screenshot as `state.document`. This differs from the other models' input, so the row is marked.
 - **Entries added to `DECISION_MODELS`:** `liquid/d1-ultra` (`liquid_d1_ultra`) and `respan/span-02` (`span_02`).
+- **Probe file:** `decisions_probe_20261016b.jsonl` stores some fields as Python reprs, not JSON, because `probe_decisions.py` prints them that way. Read it with `ast.literal_eval` where `json.loads` fails.
+- **Probability tolerance:** the 22:xx handoff loosened `normalize_answers` for every backend, not only Jev: a distribution may be off by 0.005 per option before renormalizing (0.045 at 9 options). The scorer is unchanged. Every new run finished without a probability error.
+- **Earlier spend:** the $0.09 spent before I took over comes from the handoff and the root, and I couldn't verify it; the cost fields of the earlier result files add up to about $0.076.
 - **Run logs:** the previous task said the 20261016 run logs were in the repo, but `.gitignore` excludes `*.log`, so they weren't tracked. I added them with `git add -f`. I grepped them and the result files for key patterns and found none.
 - **Not run:** compact and explicit variants, no-image rows for any model except Classify-1, and the models the guardrail refuses.
 
