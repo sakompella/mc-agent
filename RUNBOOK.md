@@ -61,6 +61,17 @@ python3 bench/rcon.py "whitelist remove tb_alpha"            # when the test is 
 
 The live check reads `MC_SERVER_HOST` and `MC_SERVER_PORT` from `run/site.env` and needs the server up (`tools/mc.sh up` starts it). It writes `logs/testbots/<UTC timestamp>-<name>/` with an events file and a summary, and exits 0 when the bot joined, chatted, heard a chat line and left. Only one live check runs at a time on the shared stack.
 
+## Viewer
+
+A 3D page of `lamo`'s world for the user, fed by the mod's viewer feed (`docs/VIEWER_FEED.md` turns the feed on). Details in `viewer/README.md`.
+
+```sh
+(cd viewer && bun install && bun run assets && bun run build)   # once, and after viewer changes
+(cd viewer && bun run serve)                                    # http://127.0.0.1:8768/, needs the client up with the feed on
+```
+
+It binds loopback by default; `--host` takes only a loopback or tailnet address, because the page serves textures from Mojang's jar.
+
 ## Spatial probe
 
 Offline: no game, no live client. It measures how well each model judges 3D space in saved frames (results in `_research/spatial_probe.md`).
