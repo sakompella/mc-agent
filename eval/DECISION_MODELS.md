@@ -283,7 +283,7 @@ The scorer keys groups by `backend/variant`. Pass all result files, or earlier g
 
 | Candidate | Outcome | Why |
 |---|---|---|
-| DJev (DiffusionGemma-26B Jev clone, `snowicarus/diffusiongemma-26b-djev-v10-step160`) | Blocked, never scored | About 48 GB at BF16 and 19 GB at NVFP4. No Mac build with image support (`mmastrac/diffgemma` is text only). Prime Intellect key rejected as unauthorized for availability and pod list. RunPod: no credentials. Colab Pro G4 attempt: the vLLM fork overlay failed against Colab's system Python, and the owner stopped it for cost. Spend: $0. Evidence: `eval/results/djev_eval_blocker.json`, `djev_prime_*.txt`, `djev_runpod_prices.txt`, `eval/_djev_pod.json`. Scripts: `eval/djev_colab/` |
+| DJev (DiffusionGemma-26B Jev clone, `snowicarus/diffusiongemma-26b-djev-v10-step160`) | Blocked, never scored | About 48 GB at BF16 and 19 GB at NVFP4. No Mac build with image support (`mmastrac/diffgemma` is text only). Prime Intellect key rejected as unauthorized for availability and pod list. RunPod: no credentials. Colab Pro G4 attempt: the vLLM fork overlay failed against Colab's system Python, and it was stopped for cost. Spend: $0. Evidence: `eval/results/djev_eval_blocker.json`, `djev_prime_*.txt`, `djev_runpod_prices.txt`, `eval/_djev_pod.json`. Scripts: `eval/djev_colab/` |
 | Kev, APUS-OpenJev, Strands Decider, GLiNER-Decide, Laya, Von | Not run | Alternatives survey (section 6) found them unfit |
 | Verdict | Not run | Text only, cannot take screenshots |
 | 27B local models | Not pursued | They fit the 32 GB M4 but take about 3 to 4 s per decision |
