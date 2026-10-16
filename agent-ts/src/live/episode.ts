@@ -8,7 +8,7 @@ import { systemClock } from "../clock.ts";
 import { context as background } from "../controller.ts";
 import { CLAUDE_PROVIDER, type ClaudeEndpoint, claudeProvider, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../claude.ts";
 import { FrameStore } from "../frames.ts";
-import { bootId, type Instant, messageId, sessionId, text } from "../ids.ts";
+import { bootId, type Instant, sessionId, text } from "../ids.ts";
 import { REPO_ROOT } from "../paths.ts";
 import { classifierPolicy } from "../policy/classifier.ts";
 import { deciderModel, deciderProvider } from "../policy/decider.ts";
@@ -19,7 +19,6 @@ import { RunRecorder, runDirectory } from "../recorder.ts";
 import { AgentRuntime } from "../runtime.ts";
 import { readStanding } from "../standing.ts";
 import { BridgePort } from "./bridge-port.ts";
-import { OwnerInbox } from "./inbox.ts";
 import { pixelAnalyzer } from "./pixels.ts";
 import { type CallCost, StepLog, type StepUsage } from "./steps.ts";
 
@@ -39,8 +38,6 @@ export type EpisodeOptions = {
 	/** The opening message, or "" for none. A liveeval episode's is `objectiveOpening(objective)`. */
 	opening: string;
 	seconds: number;
-	/** The file messages are appended to, one per line. Default: `inbox.txt` in the run directory. */
-	inbox: string | null;
 	/** The step log liveeval reads. Default: `steps.jsonl` in the run directory. */
 	log: string | null;
 	movement: MovementBackend;
@@ -94,8 +91,8 @@ class CallCosts {
 
 /**
  * One live run. A liveeval episode has an objective, sent as the opening message, and ends at the time limit, when the agent claims it is
- * done, or on SIGINT or SIGTERM. An open session has no objective and ends only at the time limit or on a signal. In both, every line
- * appended to the inbox file is a message from a player. Every key is released at the end. The run directory gets the manifest, every model
+ * done, or on SIGINT or SIGTERM. An open session has no objective and ends only at the time limit or on a signal. In both, every chat
+ * message the game client receives reaches the agent once as a chat event. Every key is released at the end. The run directory gets the manifest, every model
  * call, the session events, the frames the decisions used and the agent's own sqlite store.
  */
 export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcome> {
@@ -249,7 +246,6 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	process.on("SIGINT", stop("SIGINT"));
 	process.on("SIGTERM", stop("SIGTERM"));
 
-	const inbox = new OwnerInbox(options.inbox ?? join(dir, "inbox.txt"));
 	const started = await runtime.start();
 
 	if (started.isErr()) {
@@ -258,22 +254,11 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		throw new Error(`the bridge did not start: ${started.error.message}`);
 	}
 
-	console.error(`run: ${dir}\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\ninbox: ${inbox.file} (append one line per message)`);
-	let messages = 0;
-
-	const readInbox = setInterval(() => {
-		for (const line of inbox.poll()) {
-			messages += 1;
-			const id = messageId(`chat-${messages}`);
-			recorder.event("chat", { id, text: line });
-			runtime.dispatch({ kind: "message", message: { id, text: text(line, 500) } }).catch((error) => recorder.event("error", { error: String(error) }));
-		}
-	}, 500);
+	console.error(`run: ${dir}\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}`);
 
 	const timer = setTimeout(wake, options.seconds * 1000);
 	await ended;
 	clearTimeout(timer);
-	clearInterval(readInbox);
 	const outcome: EpisodeOutcome = stopped ? "stopped" : claimed ? "reached" : "time";
 	await runtime.shutdown();
 	await runtime.controller.root.abort(background, { background: true }).catch(() => undefined);

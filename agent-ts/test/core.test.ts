@@ -7,15 +7,13 @@ import { degrees, type VisualSignal } from "../src/domain.ts";
 import { agentTools } from "../src/agent-tools.ts";
 import { buildSummary, isBusy, DEFAULT_COMPACTION, shouldCompactEarly, SUMMARY_MARK } from "../src/compaction.ts";
 import { DeadlineExceeded, VirtualClock } from "../src/clock.ts";
-import { bridgeInstant, commandId, instant, messageId, parseBlock, parseId, parseText, visualAnchorId } from "../src/ids.ts";
+import { bridgeInstant, commandId, instant, parseBlock, parseId, parseText, visualAnchorId } from "../src/ids.ts";
 import { describeEvent, journalLines, searchJournal } from "../src/journal.ts";
 import { DEFAULT_REDUCE, initialSession, replay } from "../src/reduce.ts";
 import { initialScreen, parseScreenState, renderScreenState, type ScreenState } from "../src/screen.ts";
 import { executor, limitImages, register, type AgentTool } from "../src/tools.ts";
 import { HEIGHT_GRID_LABEL } from "../src/height-grid.ts";
 import { ALL_CAPS, BOOT, gameScreen, move, pictures, profile, Rig, SESSION, t } from "./support.ts";
-
-const msg = (id: string, body: string) => ({ kind: "message", message: { id: messageId(id), text: t(body) } }) as const;
 
 const inventory = (patch: Partial<ScreenState> = {}): ScreenState => gameScreen({ kind: "inventory", title: "Inventory", ...patch });
 
@@ -249,7 +247,7 @@ describe("reduce", () => {
 		expect(rig.state.control.instruction?.pendingDamage).toBeNull();
 	});
 
-	test("the opening message begins the first boot notice and no later one; a message after the boot is its own urgent notice", () => {
+	test("the opening message begins the first boot notice and no later one; a chat message after the boot is delivered to the conversation", () => {
 		const rig = new Rig();
 		rig.boot(ALL_CAPS, "walk to the oak tree");
 		const notices = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
@@ -258,9 +256,9 @@ describe("reduce", () => {
 		expect(notices[0]!.frame).toBe(true);
 		rig.boot(ALL_CAPS, "walk to the oak tree");
 		expect(rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice.text] : [])).filter((text) => text.includes("oak tree"))).toHaveLength(1);
-		rig.send(msg("later", "come back"));
-		const later = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : [])).at(-1);
-		expect(later?.urgent && later.text.includes('"come back"')).toBe(true);
+		rig.chat("come back");
+		const delivery = rig.effects.at(-1);
+		expect(delivery?.kind === "deliver-chat" ? String(delivery.arrival.text) : null).toBe("come back");
 	});
 
 	test("a boot from a journal written before the opening message existed has no opening in its notice", () => {
@@ -343,7 +341,7 @@ describe("reduce", () => {
 				for (const o of ops) {
 					if (o.k === "time") rig.advance(o.ms);
 					else if (o.k === "boot") rig.boot();
-					else if (o.k === "message") rig.send(msg(`msg-${o.n}`, `please do thing ${o.n}`));
+					else if (o.k === "message") rig.chat(`please do thing ${o.n}`);
 					else if (o.k === "instruct") rig.instruct();
 					else if (o.k === "turn") rig.send({ kind: "turn" });
 					else if (o.k === "say") rig.send({ kind: "say", text: t("ok"), claim: o.n % 3 === 0 });
@@ -454,7 +452,7 @@ describe("admission", () => {
 describe("notes, reminders and compaction pieces", () => {
 	test("the reminder is a copy of the notes, word for word, and never lists a message", () => {
 		const rig = new Rig({ ...DEFAULT_REDUCE, reminderEvery: 1 }).boot();
-		rig.send(msg("msg-1", "Please bring me three torches, before night."));
+		rig.chat("Please bring me three torches, before night.");
 		rig.send({ kind: "notes", text: parseBlock("notes", "Doing: wood.\nCome back: base. Failed: bridge.", 6000).unwrap("notes") });
 		rig.effects.length = 0;
 		rig.send({ kind: "turn" });
@@ -477,20 +475,6 @@ describe("notes, reminders and compaction pieces", () => {
 		expect(reminders(5, 5)).toBe(1);
 		expect(reminders(5, 23)).toBe(4);
 		expect(reminders(0, 100)).toBe(0);
-	});
-
-	test("any message reaches the agent as exactly one urgent notice that quotes it, and changes nothing else", () => {
-		fc.assert(
-			fc.property(fc.string({ minLength: 1, maxLength: 200 }), (body) => {
-				const rig = new Rig().boot().instruct();
-				const before = { ...rig.state, cursor: 0 };
-				rig.effects.length = 0;
-				rig.send({ kind: "message", message: { id: messageId("m"), text: t(body) } });
-				const notices = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
-
-				return rig.effects.length === 1 && notices[0]?.urgent === true && notices[0].text === `A player wrote: "${t(body)}"` && JSON.stringify({ ...rig.state, cursor: 0 }) === JSON.stringify(before);
-			}),
-		);
 	});
 
 	test("there is nothing to remind of while the notes are empty", () => {
@@ -517,7 +501,7 @@ describe("notes, reminders and compaction pieces", () => {
 
 	test("a summary starts with the notes in full, then the running action and its generation", () => {
 		const rig = new Rig().boot().instruct();
-		rig.send(msg("msg-1", "Please keep the red door closed."));
+		rig.chat("Please keep the red door closed.");
 		const notes = `Gathering wood.\n${"Door request pending. ".repeat(250).trim()}`;
 		const parsed = parseBlock("notes", notes, 6000).unwrap("notes");
 		expect(parsed.length).toBeGreaterThan(5000);
@@ -552,14 +536,14 @@ describe("notes, reminders and compaction pieces", () => {
 describe("the journal as the agent reads it", () => {
 	test("search returns only agent-visible lines, never evaluator data", () => {
 		const rig = new Rig().boot();
-		rig.send(msg("msg-1", "build a wooden hut near the river"));
+		rig.chat("build a wooden hut near the river");
 		rig.send({ kind: "notes", text: t("the hut goes near the river") });
 		rig.signal(damage);
 		rig.send({ kind: "say", text: t("I will build the hut"), claim: false });
 		const lines = journalLines(rig.journal);
 		const hits = searchJournal(lines, "hut river", 10);
 		expect(hits.length).toBeGreaterThanOrEqual(3);
-		expect(hits[0]).toContain("a player wrote: build a wooden hut near the river");
+		expect(hits[0]).toContain('alex wrote in chat: "build a wooden hut near the river"');
 		expect(hits.join("\n")).not.toMatch(/seed|scene_digest|rcon|telemetry/i);
 		expect(searchJournal(lines, "zzzz", 5)).toEqual([]);
 

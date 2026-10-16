@@ -41,7 +41,8 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **input controller**: the code that sends input to the bridge as short leases and stops it on pixel checks.
 - **standing file**: `agent-ts/prompts/agent.md`, the few plain lines every context window of the main model starts with: its system prompt, so it also heads the first request after a compaction (ADR-0023). It names no scene, block or person.
 - **opening message**: the optional first words of a run, the start of the first user message, sent once, before the game-started text, the screen text and the first picture. It may be empty. A live check's opening message is its **objective** and a request to say when it is done; `--session --init FILE` reads one from a file.
-- **chat event**: one chat message, from any sender, delivered to the agent once when it arrives. The agent may answer or ignore it. _Avoid_: steering (the old inbox-file messages).
+- **chat event**: one chat message the game client receives, from any sender, journaled once when it arrives and put into the conversation once. The agent may answer or ignore it. The agent's own messages are journaled too and go to no model. _Avoid_: steering (the old inbox-file messages).
+- **chat gap**: chat the agent cannot have: the game client restarted, or its buffer dropped messages before they were read. It is journaled and logged, not shown to a model (ADR-0033).
 - **mind**: the slow layer (Opus 5.5) that holds purpose, goals and plans, and handles chat (ADR-0021). _Avoid_: planner, for this layer.
 - **movement**: the layer that chooses each action in careful mode (Sonnet 5.5 for now).
 - **instinct**: the fast decision model (the Decider) that updates the movement in cruise mode.

@@ -18,6 +18,7 @@ internal object BridgeHttp {
 
     private val gson = Gson()
     private val frameQuery = Regex("frame=(0|[1-9][0-9]{0,18})")
+    private val chatQuery = Regex("after=(0|[1-9][0-9]{0,17})")
     private val encoders = Semaphore(2)
     private val frameOptions = setOf("format", "width", "height", "quality")
 
@@ -86,6 +87,15 @@ internal object BridgeHttp {
                 val seq = Lamo.INPUT.offer(input) ?: return json(x, 429, mapOf("error" to "Input queue full"))
                 json(x, 202, mapOf("ok" to true, "seq" to seq))
             }
+            "/chat" -> when (method) {
+                "GET" -> {
+                    val query = x.requestURI.rawQuery.orEmpty()
+                    val after = if (query.isEmpty()) 0L else requireNotNull(chatQuery.matchEntire(query)) { "Expected after=<seq>" }.groupValues[1].toLong()
+                    send(x, 200, ChatBridge.readJson(after))
+                }
+                "POST" -> chatSend(x)
+                else -> throw IllegalArgumentException("Expected GET or POST")
+            }
             "/screen" -> {
                 expect(method, "GET")
                 val report = Lamo.screen ?: return json(x, 503, mapOf("error" to "No screen state yet"))
@@ -111,6 +121,18 @@ internal object BridgeHttp {
                 frame(x)
             }
             else -> json(x, 404, mapOf("error" to "Not found"))
+        }
+    }
+
+    private fun chatSend(x: HttpExchange) {
+        val body = x.requestBody.readNBytes(MAX_BODY_BYTES + 1)
+        require(body.size <= MAX_BODY_BYTES) { "Body exceeds $MAX_BODY_BYTES bytes" }
+        val request = ChatRequest.parse(String(body))
+        try {
+            val duplicate = ChatBridge.sends.send(request)
+            json(x, 200, mapOf("ok" to true, "id" to request.id, "duplicate" to duplicate))
+        } catch (e: ChatUnavailable) {
+            json(x, e.status, mapOf("error" to e.message))
         }
     }
 

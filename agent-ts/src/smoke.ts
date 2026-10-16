@@ -22,7 +22,7 @@ import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
 import { ScriptedGui, ScriptedMovement } from "./policy/scripted.ts";
 import { hourGuiScript, hourMovementScript } from "./sim/hour-script.ts";
-import { bootId, messageId, observationId, sessionId, text } from "./ids.ts";
+import { bootId, observationId, sessionId, text } from "./ids.ts";
 
 /**
  * One real call per service, to prove the wire formats, recorded in a run directory. Nothing more: the Decider costs
@@ -130,7 +130,8 @@ async function main(maxTurns: number): Promise<void> {
 	const result = await runtime.start();
 
 	if (result.isErr()) throw new Error(result.error.message);
-	await runtime.dispatch({ kind: "message", message: { id: messageId("msg-1"), text: text("Hello lamo. Please look around and tell me what you see.", 200) } });
+	sim.chat.arrive("alex", "Hello lamo. Please look around and tell me what you see.");
+	await runtime.pollChat();
 
 	while (runtime.state.turns.total < maxTurns && performance.now() - started < 90_000) await Bun.sleep(250);
 	const ms = Math.round(performance.now() - started);

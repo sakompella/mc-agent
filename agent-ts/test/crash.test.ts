@@ -121,11 +121,11 @@ describe("a crash and a restart", () => {
 		const journal = await h.runtime.controller.journal();
 		expect(journal.map((e) => Number(e.id))).toEqual(journal.map((_, i) => i + 1));
 		expect(journal.filter((e) => e.kind === "boot")).toHaveLength(2);
-		const secondBoot = journal.findIndex((e, i) => e.kind === "boot" && i > 0);
+		const secondBoot = journal.findIndex((e, i) => e.kind === "boot" && journal.slice(0, i).some((before) => before.kind === "boot"));
 		expect(journal.slice(0, secondBoot).some((e) => e.kind === "action")).toBe(true);
 		const rebuilt = replay(initialSession(SESSION_ID, SIM_PROFILE), journal);
 		expect(JSON.stringify(h.runtime.state)).toBe(JSON.stringify(rebuilt));
-		expect(searchJournal(journalLines(journal), "chest labelled wood", 3).join("\n")).toContain("a player wrote: KEEP the chest labelled WOOD");
+		expect(searchJournal(journalLines(journal), "chest labelled wood", 3).join("\n")).toContain('alex wrote in chat: "KEEP the chest labelled WOOD, and tell me when it is full"');
 		expect(h.runtime.state.notes.text).not.toBeNull();
 		expect(h.runtime.state.bootCount).toBe(2);
 		expect(journal.slice(secondBoot).some((e) => e.kind === "instruction" || e.kind === "say" || e.kind === "action")).toBe(true);

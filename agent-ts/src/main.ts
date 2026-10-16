@@ -6,14 +6,14 @@ import { REPO_ROOT } from "./paths.ts";
 import { MOVEMENT_BACKENDS, type MovementBackend, objectiveOpening, runEpisode } from "./live/episode.ts";
 import { Harness } from "./sim/harness.ts";
 
-const USAGE = `usage: bun run start "<objective>" [--seconds N] [--log FILE] [--inbox FILE] [--movement decider|haiku] [--height-grid] [--crosshair] [--entities] [--bridge-url URL] [--bridge-token-file FILE]
-       bun run start --session [--init FILE] [--seconds N] [--inbox FILE] [--movement decider|haiku] [--height-grid] [--crosshair] [--entities]
+const USAGE = `usage: bun run start "<objective>" [--seconds N] [--log FILE] [--movement decider|haiku] [--height-grid] [--crosshair] [--entities] [--bridge-url URL] [--bridge-token-file FILE]
+       bun run start --session [--init FILE] [--seconds N] [--movement decider|haiku] [--height-grid] [--crosshair] [--entities]
        bun run start --sim [--minutes N] [--store FILE]
 Live: the agent plays the real game through the lamo bridge. The objective, with a request to say when it is done, is the opening message. The episode ends after
 --seconds (default 60), when the agent claims it is done, or on SIGINT or SIGTERM. The last stdout line is "outcome: reached|time|stopped".
 --session: an open session with no objective. A claim does not end it; only --seconds or a signal does.
 --init: the text of this file, without its final newline, is the opening message of a session. Without it the opening message is empty.
---inbox: a player writes to the agent by appending lines to this file, one message per line. Default: inbox.txt in the run directory.
+Chat: every chat message the game client receives reaches the agent once as a chat event, and the agent's say tool goes to game chat through the mod.
 The run directory is $LAMO_RUN_DIR, else logs/runs/<time>-<label>; $LAMO_RUN_CONTEXT (a JSON object) goes into its manifest.
 --movement picks the movement controller: the Perplexity Decider (default) or Claude Haiku 5.5 with structured outputs.
 --height-grid: give the main model and the movement controller the mod's height grid of the ground ahead with each picture. Off by default.
@@ -27,7 +27,6 @@ const { values, positionals } = parseArgs({
 		sim: { type: "boolean", default: false },
 		session: { type: "boolean", default: false },
 		init: { type: "string" },
-		inbox: { type: "string" },
 		minutes: { type: "string", default: "10" },
 		store: { type: "string" },
 		seconds: { type: "string", default: "60" },
@@ -82,7 +81,7 @@ async function live(): Promise<void> {
 	const endpoint = claudeEndpoint();
 
 	if (endpoint.isErr()) return fail(endpoint.error.message);
-	const outcome = await runEpisode({ objective, opening, seconds, inbox: values.inbox ?? null, log: values.log ?? null, movement: movement ?? "decider", endpoint: endpoint.value, heightGrid: values["height-grid"], crosshair: values.crosshair, entities: values.entities, bridgeUrl: values["bridge-url"], tokenFile: values["bridge-token-file"], argv: process.argv.slice(2) });
+	const outcome = await runEpisode({ objective, opening, seconds, log: values.log ?? null, movement: movement ?? "decider", endpoint: endpoint.value, heightGrid: values["height-grid"], crosshair: values.crosshair, entities: values.entities, bridgeUrl: values["bridge-url"], tokenFile: values["bridge-token-file"], argv: process.argv.slice(2) });
 	await new Promise<void>((resolve) => process.stdout.write(`outcome: ${outcome}\n`, () => resolve()));
 	process.exit(0);
 }
