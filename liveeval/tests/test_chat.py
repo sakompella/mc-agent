@@ -149,8 +149,12 @@ FAKE_AGENT = textwrap.dedent(
     def said():
         return [e["text"] for e in rows(bot_events) if e["kind"] == "said"]
 
+    # The fake bot notes in each `said` whether this file exists, so the test can see which agent heard which message.
+    running = run / "agent-running"
+    running.write_text(str(os.getpid()))
+    first_run = not events.exists()
     # Like the real agent, the first read of a run only marks where the run starts: what the bot said before it is never journaled.
-    if not events.exists():
+    if first_run:
         time.sleep(float(os.environ.get("FAKE_START_DELAY", "0.6")))
         add("chat-start", boot="mod-1", after=len(said()))
     start = next(e["event"]["after"] for e in rows(events) if e["kind"] == "chat-start")
@@ -158,16 +162,24 @@ FAKE_AGENT = textwrap.dedent(
     if os.environ.get("FAKE_CORRUPT"):
         with events.open("a") as out:
             out.write("not json\\n")
+    # Agent 1 ends after phase A's three messages and agent 2 after the last one, so neither ends by the clock while the script needs it.
+    # Each stays up a while longer, so a script that talks on without waiting for the agent to end is seen talking to a running agent.
+    until = 3 if first_run else 6
+    linger_s = 1.0
     deadline = time.time() + seconds
     while time.time() < deadline:
+        heard = said()
         journaled = sum(1 for e in rows(events) if e["kind"] == "chat")
-        for seq, text in enumerate(said()[start + journaled :], start=journaled + 1):
+        for seq, text in enumerate(heard[start + journaled :], start=journaled + 1):
             add("chat", arrival={"boot": "mod-1", "seq": seq, "sender": "tb_alpha", "own": False, "text": text})
             if text != drop:
                 add("chat-delivered", boot="mod-1", seq=seq)
             if seq == 1:
                 add("say", text="pong")
+        if len(heard) >= until:
+            deadline = min(deadline, time.time() + linger_s)
         time.sleep(0.05)
+    running.unlink()
     print("outcome: time")
     if os.environ.get("FAKE_HANG"):
         time.sleep(60)
@@ -176,10 +188,11 @@ FAKE_AGENT = textwrap.dedent(
 
 FAKE_BOT = textwrap.dedent(
     """
-    import json, sys
+    import json, os, sys
     from datetime import datetime, timezone
 
     events = sys.argv[sys.argv.index("--events") + 1]
+    agent_running = os.path.join(os.path.dirname(events), "agent-running")
 
     def add(kind, **fields):
         t = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -192,7 +205,7 @@ FAKE_BOT = textwrap.dedent(
         line = line.rstrip("\\n")
         if line == "leave":
             break
-        add("said", text=line.removeprefix("say "))
+        add("said", text=line.removeprefix("say "), agent_running=os.path.exists(agent_running))
         add("heard", position="chat", text="<tb_alpha> " + line.removeprefix("say "))
         said += 1
         if said == 1:
@@ -240,7 +253,7 @@ class RunChatTest(unittest.TestCase):
         (self.dir / "agent.py").write_text(FAKE_AGENT)
         (self.dir / "bot.py").write_text(FAKE_BOT)
         FakeRcon.commands, FakeRcon.names, FakeRcon.fail = [], set(), None
-        settings = {"SETTLE_S": 0.2, "REPLY_WAIT_S": 0.4, "IDENTICAL_GAP_S": 0.05, "DOWN_GAP_S": 0.05, "START_TIMEOUT_S": 10, "EXIT_GRACE_S": 5, "KILL_GRACE_S": 3, "LEAVE_WAIT_S": 2, "AGENT_SECONDS": (1.5, 1.5)}
+        settings = {"SETTLE_S": 0.2, "REPLY_WAIT_S": 0.4, "IDENTICAL_GAP_S": 0.05, "DOWN_GAP_S": 0.05, "START_TIMEOUT_S": 10, "EXIT_GRACE_S": 5, "KILL_GRACE_S": 3, "LEAVE_WAIT_S": 2, "AGENT_SECONDS": (10, 10)}  # an upper bound: the fake agents end on what the bot said
         for name, value in settings.items():
             patcher = mock.patch.object(chat, name, value)
             patcher.start()
@@ -271,18 +284,20 @@ class RunChatTest(unittest.TestCase):
     def test_the_script_keeps_its_order_between_the_bot_and_the_two_agents(self):
         result, run_dir = self.play()
         journal = chat.read_jsonl(run_dir / "events.jsonl")
-        self.assertEqual([e["kind"] for e in journal if e["kind"] in ("chat-start", "boot")], ["chat-start", "boot", "boot"])
+        timeline = chat.format_timeline(result["timeline"])
+        self.assertEqual([e["kind"] for e in journal if e["kind"] in ("chat-start", "boot")], ["chat-start", "boot", "boot"], timeline)
         chat_start = next(e["t"] for e in journal if e["kind"] == "chat-start")
         second_boot = next(e["t"] for e in reversed(journal) if e["kind"] == "boot")
         bot_events = chat.read_jsonl(run_dir / "bot.jsonl")
         joined = next(e["t"] for e in bot_events if e["kind"] == "joined")
-        said = [e["t"] for e in bot_events if e["kind"] == "said"]
-        first, second = result["agents"]
-        self.assertLess(chat_start, joined)
-        self.assertTrue(all(joined < at < first["ended"] for at in said[:3]), "phase A is with agent 1 running")
-        self.assertTrue(all(first["ended"] < at < second["started"] for at in said[3:5]), "phase B is with no agent running")
-        self.assertLess(second_boot, said[5])
-        self.assertLess(said[5], second["ended"])
+        said = [e for e in bot_events if e["kind"] == "said"]
+        self.assertLess(chat_start, joined, f"the bot joined before the agent's chat-start\n{timeline}")
+        expected = [True, True, True, False, False, True]  # phases A and C with an agent running, phase B with none
+        for message, running in zip(said, expected, strict=True):
+            self.assertLess(joined, message["t"], f"{message['text']!r} was said before the bot joined\n{timeline}")
+            self.assertEqual(message["agent_running"], running, f"{message['text']!r} was said with{'out' if running else ''} an agent running\n{timeline}")
+        self.assertLess(second_boot, said[5]["t"], f"{said[5]['text']!r} was said before agent 2 booted\n{timeline}")
+        self.assertEqual([row["what"] for row in result["timeline"] if row["from"] == "script" and row["what"].startswith("phase")], ["phase A: agent 1 runs", "phase B: no agent runs", "phase C: agent 2 runs"], timeline)
 
     def test_a_bot_that_speaks_before_the_agents_chat_start_loses_that_message(self):
         really_waits = chat.wait_until
@@ -325,7 +340,7 @@ class RunChatTest(unittest.TestCase):
         self.assertEqual(json.loads((run_dir / "result.json").read_text())["verdict"], "failed")
 
     def test_an_agent_that_does_not_exit_in_time_is_stopped_and_fails_the_run(self):
-        with mock.patch.object(chat, "EXIT_GRACE_S", 0.3):
+        with mock.patch.object(chat, "EXIT_GRACE_S", 0.3), mock.patch.object(chat, "AGENT_SECONDS", (1.5, 1.5)):
             result, _ = self.play(FAKE_HANG="1")
         self.assertEqual(result["verdict"], "failed")
         self.assertTrue(all(a["terminated"] for a in result["agents"]))
