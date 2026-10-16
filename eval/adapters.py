@@ -89,7 +89,8 @@ def normalize_answers(answers, questions):
             raise ValueError(f"Choice mismatch for {q['id']}: {probs}")
         if any(not math.isfinite(p) or p < 0 or p > 1 for p in probs.values()):
             raise ValueError("Invalid probability")
-        if abs(sum(probs.values()) - 1) > 0.002:
+        # Jev reports probabilities rounded to two decimals, so a sum can be off by up to half a cent per option.
+        if abs(sum(probs.values()) - 1) > max(0.002, 0.005 * len(ids) + 1e-9):
             raise ValueError(f"Probabilities do not sum to one: {probs}")
         total = sum(probs.values())
         probs = {k: v / total for k, v in probs.items()}
@@ -333,6 +334,11 @@ class JevSystemOne:
             self.label, self.shape, headers = DECISION_MODELS[self.model]
             if os.environ.get("DECISIONS_REQUEST_SHAPE") == "assets":
                 self.shape = assets_request
+                self.label += "_assets"
+            # Option-order diagnostic: TypeSafe says Jev 1.13 leans toward the first Choice option.
+            self.reverse_options = os.environ.get("DECISIONS_OPTION_ORDER") == "reversed"
+            if self.reverse_options:
+                self.label += "_reversed"
             self.headers_extra = {"User-Agent": "clef-minecraft-eval/1.0", **headers}
             self.interval = pacing_interval("60")
         elif backend == "luna_emulated":
@@ -450,6 +456,14 @@ class JevSystemOne:
         if self.backend in ("pplx", "jev"):
             request = pplx_request(request)
         elif self.backend == "decisions":
+            if self.reverse_options:
+                request = {
+                    **request,
+                    "questions": {
+                        qid: {**q, "criteria": dict(reversed(list(q["criteria"].items())))}
+                        for qid, q in request["questions"].items()
+                    },
+                }
             request = self.shape(request)
         result, latency = self.post(request)
         if "success" in result and not result["success"]:

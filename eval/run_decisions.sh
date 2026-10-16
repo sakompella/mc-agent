@@ -20,4 +20,4 @@ if not all(a.get("input_tokens", 0) > b.get("input_tokens", 0) + 100 for a, b in
     sys.exit("input tokens did not rise with the image, so the image may be dropped")
 print(f"estimated USD per variant (168 cases): {84 * sum(u.get('cost') or 0 for u in image):.4f}")
 PY
-python3 eval/eval_run.py --backend decisions --variants $variants --output "$out"
+python3 eval/eval_run.py --backend decisions --variants $variants --concurrency "${CONCURRENCY:-1}" --output "$out"

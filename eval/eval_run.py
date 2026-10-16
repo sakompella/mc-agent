@@ -77,7 +77,7 @@ def main():
         "clef_cloud": lambda: CLEF_CLOUD_LABELS[
             os.environ.get("CF_CLEF_MODEL", "@cf/cloudflare/clef-flash")
         ],
-        "decisions": lambda: DECISION_MODELS[os.environ["DECISIONS_MODEL"]][0],
+        "decisions": lambda: JevSystemOne("decisions").label,
     }.get(args.backend, lambda: args.backend)()
     cases = [json.loads(line) for line in args.manifest.read_text().splitlines()]
     if args.limit:

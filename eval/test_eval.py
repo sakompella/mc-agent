@@ -200,7 +200,7 @@ class AdapterTests(unittest.TestCase):
                 "urllib.request.urlopen", return_value=io.BytesIO(json.dumps(response).encode())
             ) as mock:
                 answers, _, usage = client.decide(CASE, b"png", "base")
-        self.assertEqual(client.label, "jev_1_14")
+        self.assertEqual(client.label, "jev_1_14_assets")
         req = mock.call_args.args[0]
         self.assertEqual(req.full_url, "https://openrouter.ai/api/alpha/decisions")
         self.assertEqual(req.headers["Typesafe-danger-zone-images"], "true")
@@ -283,6 +283,22 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(sorted(r["id"] for r in records), [f"c{n}" for n in range(5)])
         self.assertEqual(sorted(calls), [f"c{n}" for n in range(5)])
         self.assertEqual({r["concurrency"] for r in records}, {3})
+
+    def test_reversed_option_order_keeps_content_and_relabels(self):
+        response = {"answers": {"side": {"type": "choice", "probabilities": {"left": 0.6, "right": 0.4}}}, "usage": {}}
+        env = {"OPENROUTER_API_KEY": "k", "DECISIONS_MODEL": "typesafe/jev-1.14", "DECISIONS_OPTION_ORDER": "reversed"}
+        with patch.dict("os.environ", env, clear=True):
+            client = JevSystemOne("decisions")
+            with patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(response).encode())) as mock:
+                client.decide(CASE, b"png", "base")
+        self.assertEqual(client.label, "jev_1_14_reversed")
+        criteria = json.loads(mock.call_args.args[0].data)["questions"]["side"]["criteria"]
+        self.assertEqual(list(criteria.items()), [("right", "Right"), ("left", "Left")])
+
+    def test_rounded_probabilities_are_renormalized(self):
+        a = normalize_answers({"side": {"probabilities": {"left": 0.70, "right": 0.29}}}, CASE["questions"])
+        self.assertAlmostEqual(sum(a["side"]["probabilities"].values()), 1.0)
+        self.assertAlmostEqual(a["side"]["probabilities"]["left"], 0.70 / 0.99)
 
     def test_noul_conversion(self):
         q = [{"id": "visible", "choices": [{"id": "yes"}, {"id": "no"}]}]
