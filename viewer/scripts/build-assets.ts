@@ -12,11 +12,17 @@ import { makeTextureAtlas } from "../vendor/prismarine-viewer/atlas.js";
 import { prepareBlocksStates } from "../vendor/prismarine-viewer/modelsBuilder.js";
 
 const VERSION = "1.21.11";
+
 const JAR_SHA1 = "ba2df812c2d12e0219c489c4cd9a5e1f0760f5bd";
+
 const MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+
 const GENERATED = join(import.meta.dir, "..", "generated");
+
 const EXTRACTED = join(GENERATED, "jar");
+
 const ASSETS = join(EXTRACTED, "assets", "minecraft");
+
 export const SERVED = join(GENERATED, "mc");
 
 interface ModelJson {
@@ -77,7 +83,8 @@ async function readJsonDir<T>(dir: string): Promise<Map<string, T>> {
 }
 
 const modelName = (ref: string): string => ref.replace(/^(minecraft:)?block\//, "");
-const textureName = (ref: string | { sprite: string }): string => modelName(typeof ref === "string" ? ref : ref.sprite);
+
+const textureName = (ref: string | { sprite: string }): string => modelName(ref instanceof Object ? ref.sprite : ref);
 
 function modelRefs(state: BlockStateJson): string[] {
 	const variants = Object.values(state.variants ?? {}).flatMap((v) => (v === undefined ? [] : Array.isArray(v) ? v : [v]));
@@ -105,6 +112,7 @@ function faceTextures(name: string, models: Map<string, ModelJson>, atlas: Set<s
 	for (const model of chain.toReversed()) for (const [key, ref] of Object.entries(model.textures ?? {})) if (ref !== undefined) textures.set(key, textureName(ref));
 
 	const elements = chain.find((m) => m.elements !== undefined)?.elements ?? [];
+
 	const resolve = (ref: string): string => {
 		let at = !ref.startsWith("#") && !atlas.has(modelName(ref)) && textures.has(ref) ? `#${ref}` : ref;
 

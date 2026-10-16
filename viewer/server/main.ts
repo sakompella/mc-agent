@@ -10,8 +10,11 @@ import type { ServerWebSocket } from "bun";
 import { bindHost, type FeedConfig, ownOrigins, parseFeedConfig } from "./config.ts";
 
 const VIEWER = join(import.meta.dir, "..");
+
 const PAGE = join(VIEWER, "dist");
+
 const BLOCK_ASSETS = join(VIEWER, "generated", "mc");
+
 const DEFAULT_CONFIG = join(VIEWER, "..", "client", "sodium-min", "config", "lamo-viewer-feed.json");
 
 /** Past this much unsent data the socket closes rather than drop bytes mid-stream; the page reconnects and gets a fresh snapshot. */
@@ -30,10 +33,14 @@ const { values } = parseArgs({
 });
 
 const host = bindHost(values.host).unwrap();
+
 const port = Number(values.port);
+
 const feed: FeedConfig = parseFeedConfig(readFileSync(values.config, "utf8")).unwrap();
+
 const origins = ownOrigins(host, port);
-const gzipped = new Map<string, Uint8Array>();
+
+const gzipped = new Map<string, Uint8Array<ArrayBuffer>>();
 
 /** A file under `root`, or null for paths that leave it. */
 function fileUnder(root: string, path: string): string | null {

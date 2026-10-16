@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { parseBlockState } from "../src/world/block-state.ts";
 
 test("block state strings parse into namespace, name and properties", () => {
-	expect(parseBlockState("minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]")).toEqual({
+	expect(parseBlockState("minecraft:oak_stairs[facing=east,half=bottom,waterlogged=false]")).toEqual({
 		namespace: "minecraft",
 		name: "oak_stairs",
-		properties: { facing: "east", half: "bottom", shape: "straight", waterlogged: "false" },
+		properties: { facing: "east", half: "bottom", waterlogged: "false" },
 	});
 	expect(parseBlockState("minecraft:stone")).toEqual({ namespace: "minecraft", name: "stone", properties: {} });
 	expect(parseBlockState("lamo:mystery")).toEqual({ namespace: "lamo", name: "mystery", properties: {} });

@@ -14,6 +14,7 @@ const bitsFor = (paletteSize: number): number => (paletteSize <= 1 ? 0 : Math.ma
 export function packSection(ids: ArrayLike<number>): PackedSection {
 	const local = new Map<number, number>();
 	const palette: number[] = [];
+
 	const indices = Array.from({ length: SECTION_BLOCKS }, (_, i) => {
 		const id = ids[i] ?? 0;
 		let index = local.get(id);
@@ -25,6 +26,7 @@ export function packSection(ids: ArrayLike<number>): PackedSection {
 
 		return index;
 	});
+
 	const bits = bitsFor(palette.length);
 
 	if (bits === 0) return { palette, bits, longs: [] };
