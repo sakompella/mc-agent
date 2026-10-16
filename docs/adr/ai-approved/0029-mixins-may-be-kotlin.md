@@ -19,7 +19,7 @@ Mixins in `mod/` may be written in Kotlin, and #17 ports them. They follow these
 - An accessor or invoker is a plain `interface` with abstract functions and an explicit name in `@Accessor("...")` or `@Invoker("...")`. It has no default methods and no companion.
 - A field in a mixin is a `private var`. Non-private properties make getters and setters that get merged into the target class. A `@Shadow` field is the same: `@Shadow private var width: Int = 0` compiles to a plain private field with no accessors, so it needs no `@JvmField`.
 - A mixin with both instance and static handlers is two mixins: the class keeps the instance handlers, and a file facade targeting the same class takes the static ones. Give the facade the same `priority` as the class.
-- A handler that needs the target instance writes `this as Target?`, not `this as Target`. The non-null cast makes Kotlin add a `kotlin.jvm.internal.Intrinsics.checkNotNull` call to the code Mixin merges into the Minecraft class.
+- A handler that needs the target instance casts `this` to the target class (`this as Target`), with `@Suppress("CAST_NEVER_SUCCEEDS")`. Kotlin's `Intrinsics` null checks in merged code are harmless: Fabric Language Kotlin puts the standard library on the classpath.
 - The build keeps Loom's default `useLegacyMixinAp = false`. tiny-remapper remaps the mixin annotations in the class files, so there is no refmap, for Kotlin or for Java.
 
 ## Consequences
@@ -28,7 +28,7 @@ This is "works in this setup", not Kotlin support from Fabric or Mixin. Mixin me
 
 `mod/README.md` lost its "mixins stay Java" paragraph in #17. Mixin kinds the prototype did not try needed the build and the offline probe to pass when they were ported. Any of them that couldn't be made to work would have stayed Java and said why.
 
-Amended 2026-10-16 (#17): all 23 Java mixins were ported and none stayed Java. `@ModifyArg`, `@ModifyVariable` (`argsOnly`, `index`), `@Shadow` and a `@Mixin(targets = [...], remap = false)` target by string (`VulkanGlfwInitMixin`) work with the shapes above; `javap` on the remapped jar shows the same annotation values and descriptors as the Java build. The offline probe applies every mixin except `VulkanGlfwInitMixin`, because VulkanMod is not on its classpath. `@Unique` and `@ModifyVariable` without `argsOnly` are not used in this mod, so they are untested.
+Amended 2026-10-16 (#17): all 23 Java mixins were ported and none stayed Java. `@ModifyArg`, `@ModifyVariable` (`argsOnly`, `index`), `@Shadow` and a `@Mixin(targets = [...], remap = false)` target by string (`VulkanGlfwInitMixin`) work with the shapes above; `javap` on the remapped jar shows the same annotation values and descriptors as the Java build. The offline probe applies every mixin except `VulkanGlfwInitMixin`, because VulkanMod is not on its classpath. `@Unique` and `@ModifyVariable` without `argsOnly` are not used in this mod, so they are untested. Live check of the ported client: `logs/t17-live-20261016-030516`.
 
 ## Evidence
 
