@@ -47,8 +47,13 @@ def main() -> None:
         for n, (conf, frame_id, box) in enumerate(sorted(items, reverse=True)[: COLUMNS * ROWS]):
             image = Image.open(paths[frame_id]).convert("RGB")
             pad = 6
-            region = (max(0, box[0] - pad), max(0, box[1] - pad), min(image.width, box[2] + pad), min(image.height, box[3] + pad))
-            crop = image.crop(tuple(int(v) for v in region))
+            region = (
+                max(0, box[0] - pad),
+                max(0, box[1] - pad),
+                min(image.width, box[2] + pad),
+                min(image.height, box[3] + pad),
+            )
+            crop = image.crop((int(region[0]), int(region[1]), int(region[2]), int(region[3])))
             crop.thumbnail((CELL - 2, CELL - 2))
             x, y = (n % COLUMNS) * CELL, (n // COLUMNS) * CELL
             sheet.paste(crop, (x + 1, y + 1))

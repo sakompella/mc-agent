@@ -60,10 +60,7 @@ def eval_labels(case: dict) -> dict:
 
 def eval_frames(root: Path) -> list[Frame]:
     cases = [json.loads(line) for line in (root / "eval/manifest.jsonl").read_text().splitlines()]
-    return [
-        Frame(case["id"], "eval", str(root / "eval" / case["image"]), labels=eval_labels(case))
-        for case in cases
-    ]
+    return [Frame(case["id"], "eval", str(root / "eval" / case["image"]), labels=eval_labels(case)) for case in cases]
 
 
 def _epoch_ms(iso: str) -> int:

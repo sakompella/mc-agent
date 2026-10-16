@@ -7,3 +7,6 @@ dependencies = [
     "pillow>=12.3.0",
     "rfdetr>=1.11.2",
 ]
+
+[tool.ruff]
+line-length = 120

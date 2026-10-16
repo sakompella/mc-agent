@@ -12,6 +12,7 @@ import json
 import os
 import platform
 import time
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -61,7 +62,8 @@ def draw_overlay(image: Image.Image, detections: list[dict], min_conf: float) ->
 def load_frames(args) -> list[Frame]:
     if args.frames_file:
         rows = [json.loads(line) for line in args.frames_file.read_text().splitlines()]
-        staged = [Frame(**{**r, "path": str(args.frames_file.parent / "images" / Path(r["path"]).name)}) for r in rows]
+        images = args.frames_file.parent / "images"
+        staged = [replace(Frame(**r), path=str(images / Path(r["path"]).name)) for r in rows]
         return staged[: args.limit] if args.limit else staged
     frames = eval_frames(worktree_root()) + all_run_frames(repo_root() / "logs/runs")
     return frames[: args.limit] if args.limit else frames
@@ -77,7 +79,9 @@ def main() -> None:
     parser.add_argument("--run-overlay-every", type=int, default=10, help="0 disables run overlays")
     parser.add_argument("--no-overlays", action="store_true")
     parser.add_argument("--limit", type=int, default=0)
-    parser.add_argument("--frames-file", type=Path, help="frames.jsonl staged next to an images/ directory (for another host)")
+    parser.add_argument(
+        "--frames-file", type=Path, help="frames.jsonl staged next to an images/ directory (for another host)"
+    )
     parser.add_argument("--weights-dir", type=Path, help="keep downloaded weights here instead of ~/.roboflow/models")
     args = parser.parse_args()
 
@@ -111,7 +115,12 @@ def main() -> None:
             dets = detections_json(d)
             sink.write(
                 json.dumps(
-                    {"frame_id": frame.frame_id, "detector": name, "latency_ms": round(latency_ms, 2), "detections": dets}
+                    {
+                        "frame_id": frame.frame_id,
+                        "detector": name,
+                        "latency_ms": round(latency_ms, 2),
+                        "detections": dets,
+                    }
                 )
                 + "\n"
             )

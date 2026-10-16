@@ -4,7 +4,7 @@
 
 Reads <dir>/frames.jsonl and <dir>/<detector>.jsonl, writes <dir>/analysis.json
 (<dir>/analysis_hudmask.json with --mask-hud, which drops detections centred on the
-static hotbar and hand overlay). Any detector that writes the same JSONL rows (frame_id,
+static hotbar, hand and crosshair overlay). Any detector that writes the same JSONL rows (frame_id,
 detector, latency_ms, detections with name/conf/box) can be analysed the same way.
 
 Detections are class-aware NMS-deduplicated (IoU 0.7) before counting, because
@@ -24,7 +24,17 @@ from rfdetr_baseline.frames import repo_root
 
 THRESHOLDS = (0.1, 0.3, 0.5)
 ANIMAL_OR_PERSON = {
-    "person", "bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe",
+    "person",
+    "bird",
+    "cat",
+    "dog",
+    "horse",
+    "sheep",
+    "cow",
+    "elephant",
+    "bear",
+    "zebra",
+    "giraffe",
 }
 TURN_DEG = 15.0
 MOVE_BLOCKS = 0.5
@@ -34,9 +44,21 @@ MOVE_BLOCKS = 0.5
 HUD_REGIONS = ((175.0, 295.0, 460.0, 360.0), (440.0, 250.0, 640.0, 360.0))
 
 
+CROSSHAIR = (320.0, 180.0)
+CROSSHAIR_BOX_MAX = 30.0
+CROSSHAIR_CENTRE_TOLERANCE = 14.0
+
+
 def in_hud(box: list[float]) -> bool:
+    """True for boxes on the hotbar, the hand, or a crosshair-sized box at screen centre."""
     cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-    return any(x0 <= cx <= x1 and y0 <= cy <= y1 for x0, y0, x1, y1 in HUD_REGIONS)
+    on_crosshair = (
+        box[2] - box[0] < CROSSHAIR_BOX_MAX
+        and box[3] - box[1] < CROSSHAIR_BOX_MAX
+        and abs(cx - CROSSHAIR[0]) < CROSSHAIR_CENTRE_TOLERANCE
+        and abs(cy - CROSSHAIR[1]) < CROSSHAIR_CENTRE_TOLERANCE
+    )
+    return on_crosshair or any(x0 <= cx <= x1 and y0 <= cy <= y1 for x0, y0, x1, y1 in HUD_REGIONS)
 
 
 def iou(a: list[float], b: list[float]) -> float:
@@ -177,7 +199,7 @@ class RunTruth:
 
 
 def thumbnail(path: str) -> np.ndarray:
-    small = Image.open(path).convert("L").resize((64, 36), Image.BILINEAR)
+    small = Image.open(path).convert("L").resize((64, 36), Image.Resampling.BILINEAR)
     return np.asarray(small, dtype=np.float32)
 
 
@@ -186,9 +208,7 @@ class Analysis:
         self.dir = out_dir
         self.mask_hud = mask_hud
         self.frames = {f["frame_id"]: f for f in load_jsonl(out_dir / "frames.jsonl")}
-        self.det = {
-            name: {r["frame_id"]: r for r in load_jsonl(out_dir / f"{name}.jsonl")} for name in detectors
-        }
+        self.det = {name: {r["frame_id"]: r for r in load_jsonl(out_dir / f"{name}.jsonl")} for name in detectors}
         self.truth: dict[str, RunTruth | None] = {}
         self.pixels: dict[str, np.ndarray] = {}
 
@@ -224,7 +244,18 @@ class Analysis:
                     d = self.dets(name, i, t)
                     counts.update(x["name"] for x in d)
                     per_frame.append(len(d))
-                    raw.append(len(above([d for d in self.det[name][i]["detections"] if not (self.mask_hud and in_hud(d["box"]))], t)))
+                    raw.append(
+                        len(
+                            above(
+                                [
+                                    d
+                                    for d in self.det[name][i]["detections"]
+                                    if not (self.mask_hud and in_hud(d["box"]))
+                                ],
+                                t,
+                            )
+                        )
+                    )
                 out[f"{source}@{t}"] = {
                     "frames": len(ids),
                     "frames_with_any": int(sum(c > 0 for c in per_frame)),
@@ -259,11 +290,16 @@ class Analysis:
             names: Counter = Counter(
                 d["name"] for i in free for d in self.dets(name, i, t) if d["name"] in ANIMAL_OR_PERSON
             )
-            false_pos[f"@{t}"] = {"mob_free_frames": len(free), "with_animal_or_person": len(flagged), "classes": names.most_common(6)}
+            false_pos[f"@{t}"] = {
+                "mob_free_frames": len(free),
+                "with_animal_or_person": len(flagged),
+                "classes": names.most_common(6),
+            }
         return {"by_mob": table, "mob_free_false_positives": false_pos}
 
     def class_rates_by_scene(self, name: str, threshold: float = 0.3, top: int = 10) -> dict:
         """Share of frames per eval scene group in which each common class fires."""
+
         def group(labels: dict) -> str:
             if labels["hazard"]:
                 return f"hazard:{labels['hazard']}"
@@ -282,7 +318,10 @@ class Analysis:
         classes = [c for c, _ in overall.most_common(top)]
         return {
             "classes": classes,
-            "groups": {g: {"frames": len(sets), **{c: round(sum(c in n for n in sets) / len(sets), 2) for c in classes}} for g, sets in sorted(fired.items())},
+            "groups": {
+                g: {"frames": len(sets), **{c: round(sum(c in n for n in sets) / len(sets), 2) for c in classes}}
+                for g, sets in sorted(fired.items())
+            },
         }
 
     def gating_scores(self, name: str, i: str, t: float) -> dict:
@@ -309,8 +348,10 @@ class Analysis:
         for target, positive in targets.items():
             if positive is None:
                 mob_ids = [
-                    i for i in ids
-                    if labels[i]["mobs"] and (target == "hostile_vs_passive_mob" or labels[i]["category"] == "perception")
+                    i
+                    for i in ids
+                    if labels[i]["mobs"]
+                    and (target == "hostile_vs_passive_mob" or labels[i]["category"] == "perception")
                 ]
                 pos = np.array([labels[i]["hostile_present"] for i in mob_ids])
                 rows = {}
@@ -328,7 +369,12 @@ class Analysis:
                     "animal_or_person": prf(np.array([x["animal_or_person"] > 0 for x in s]), positive),
                 }
             n_pos, n_neg = int(positive.sum()), int((~positive).sum())
-            out[target] = {"n_pos": n_pos, "n_neg": n_neg, "auroc_se_near_0.5": round(auroc_se(0.5, n_pos, n_neg), 3), **rows}
+            out[target] = {
+                "n_pos": n_pos,
+                "n_neg": n_neg,
+                "auroc_se_near_0.5": round(auroc_se(0.5, n_pos, n_neg), 3),
+                **rows,
+            }
         return out
 
     def run_truth(self, run: str) -> RunTruth | None:
@@ -387,7 +433,9 @@ class Analysis:
                 "chance_class_churn_mean": round(float(np.mean([p["class_churn"] for p in chance])), 3),
                 "still_pairs": len(still),
                 "still_box_churn_mean": round(float(np.mean([p["box_churn"] for p in still])), 3) if still else None,
-                "still_class_churn_mean": round(float(np.mean([p["class_churn"] for p in still])), 3) if still else None,
+                "still_class_churn_mean": round(float(np.mean([p["class_churn"] for p in still])), 3)
+                if still
+                else None,
             }
         return out
 
@@ -403,7 +451,8 @@ class Analysis:
                 "water_or_lava_change": np.array([p["wet_change"] for p in pairs]),
             }
             signals = {
-                k: np.array([p[k] for p in pairs]) for k in ("box_churn", "class_churn", "count_delta", "pixel_diff", "dt_s")
+                k: np.array([p[k] for p in pairs])
+                for k in ("box_churn", "class_churn", "count_delta", "pixel_diff", "dt_s")
             }
             table = {}
             for event, positive in events.items():
@@ -414,8 +463,12 @@ class Analysis:
                 }
             out[f"@{t}"] = {
                 "events": table,
-                "spearman_with_turn_deg": {k: round(spearman(v, np.array([p["turn_deg"] for p in pairs])), 3) for k, v in signals.items()},
-                "spearman_with_move_blocks": {k: round(spearman(v, np.array([p["move_blocks"] for p in pairs])), 3) for k, v in signals.items()},
+                "spearman_with_turn_deg": {
+                    k: round(spearman(v, np.array([p["turn_deg"] for p in pairs])), 3) for k, v in signals.items()
+                },
+                "spearman_with_move_blocks": {
+                    k: round(spearman(v, np.array([p["move_blocks"] for p in pairs])), 3) for k, v in signals.items()
+                },
                 "spearman_churn_vs_pixel": round(spearman(signals["box_churn"], signals["pixel_diff"]), 3),
             }
         return out
