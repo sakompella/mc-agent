@@ -7,7 +7,7 @@ import { HOTBAR_KEYS } from "../domain.ts";
 import { parseText, text } from "../ids.ts";
 import { type ClaudeEndpoint, type ModelSpec, SONNET_LOW, thinkingFields } from "../claude.ts";
 import { type CallUsage, DecisionError, type GuiAnswer, type GuiPacket, type GuiPolicy, type ReadFrame } from "./policy.ts";
-import { HttpError } from "./wire.ts";
+import { callUsageOf, HttpError, MessagesUsage } from "./wire.ts";
 
 /**
  * The GUI controller's system text. It is short on purpose: the controller sees one screen at a time and does one thing per answer. The screen
@@ -43,7 +43,7 @@ const DoneSchema = Type.Object({ action: Type.Literal("done"), ok: Type.Optional
 
 const AnswerSchema = Type.Union([ClickSchema, KeySchema, DoneSchema]);
 
-const ResponseSchema = Type.Object({ content: Type.Array(Type.Object({ type: Type.String(), text: Type.Optional(Type.String()) })), usage: Type.Optional(Type.Object({ input_tokens: Type.Optional(Type.Number()), output_tokens: Type.Optional(Type.Number()) })) });
+const ResponseSchema = Type.Object({ content: Type.Array(Type.Object({ type: Type.String(), text: Type.Optional(Type.String()) })), usage: MessagesUsage });
 
 /** The request of one GUI call. The picture comes first, then the text, as in every request here. */
 export function guiRequest(spec: ModelSpec, packet: GuiPacket, frame: Uint8Array) {
@@ -120,7 +120,7 @@ export function sonnetGui(options: GuiSonnetOptions): GuiPolicy {
 
 			if (body.isErr() || !Value.Check(ResponseSchema, body.value)) return fail("parse", "the endpoint's answer is not a messages response");
 			const reply = body.value.content.map((b) => (b.type === "text" ? (b.text ?? "") : "")).join("");
-			const usage: CallUsage = { inputTokens: body.value.usage?.input_tokens ?? 0, outputTokens: body.value.usage?.output_tokens ?? 0, costUsd: null };
+			const usage = callUsageOf(body.value.usage);
 
 			return parseGuiAnswer(reply, packet, usage);
 		},

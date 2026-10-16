@@ -6,7 +6,7 @@ import { type ClaudeEndpoint, type ModelSpec, SONNET_MEDIUM, thinkingFields } fr
 import { type ActionProposal, degrees, MOVE_MS } from "../domain.ts";
 import { text } from "../ids.ts";
 import { type CallUsage, type ControlPacket, type ControlPolicy, DecisionError, type PolicyResult, type ReadFrame } from "./policy.ts";
-import { HttpError } from "./wire.ts";
+import { callUsageOf, HttpError, MessagesUsage } from "./wire.ts";
 
 /**
  * Movement's system text in careful mode. It says what the answers do and nothing about any place or thing: the model judges the picture.
@@ -53,7 +53,7 @@ const HandBackSchema = Type.Object({ action: Type.Literal("hand-back"), reason: 
 
 const AnswerSchema = Type.Union([MoveSchema, LookSchema, StopSchema, HandBackSchema]);
 
-const ResponseSchema = Type.Object({ content: Type.Array(Type.Object({ type: Type.String(), text: Type.Optional(Type.String()) })), usage: Type.Optional(Type.Object({ input_tokens: Type.Optional(Type.Number()), output_tokens: Type.Optional(Type.Number()) })) });
+const ResponseSchema = Type.Object({ content: Type.Array(Type.Object({ type: Type.String(), text: Type.Optional(Type.String()) })), usage: MessagesUsage });
 
 /** The packet as text: the same fields every movement request carries (ADR-0001), and the optional reads only when the run has them. */
 export function carefulText(packet: ControlPacket): string {
@@ -145,7 +145,7 @@ export function carefulMovement(options: CarefulOptions): ControlPolicy {
 
 			if (body.isErr() || !Value.Check(ResponseSchema, body.value)) return fail("parse", "the endpoint's answer is not a messages response");
 			const reply = body.value.content.map((b) => (b.type === "text" ? (b.text ?? "") : "")).join("");
-			const usage: CallUsage = { inputTokens: body.value.usage?.input_tokens ?? 0, outputTokens: body.value.usage?.output_tokens ?? 0, costUsd: null };
+			const usage = callUsageOf(body.value.usage);
 
 			return parseCarefulAnswer(reply, usage);
 		},

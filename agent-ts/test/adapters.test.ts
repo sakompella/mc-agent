@@ -566,6 +566,25 @@ describe("the GUI controller on Sonnet", () => {
 	});
 });
 
+describe("the Claude adapters count every input token, cached or not", () => {
+	const cached = { input_tokens: 2, cache_read_input_tokens: 1500, cache_creation_input_tokens: 300, output_tokens: 40 };
+	const answer = (values: JsonValue) => json({ content: [{ type: "text", text: JSON.stringify(values) }], usage: cached });
+	const gui: GuiPacket = { observation: observationId("o1"), image: { sha256: "abc", bytes: PNG.length }, ageMs: 120, screenText: "Screen: inventory", instruction: null, recent: [] };
+
+	test("careful and GUI usage is the uncached input plus the cache reads and writes", async () => {
+		const careful = (await carefulMovement({ readFrame, fetch: scriptedFetch([answer({ action: "stop" })]).fetch, endpoint: ENDPOINT }).propose(controlPacket(), NEVER)).unwrap("careful");
+		expect(careful.usage).toEqual({ inputTokens: 1802, outputTokens: 40, costUsd: null });
+		const menu = (await sonnetGui({ readFrame, fetch: scriptedFetch([answer({ action: "key", key: "close_screen" })]).fetch, endpoint: ENDPOINT }).propose(gui, NEVER)).unwrap("gui");
+		expect(menu.usage).toEqual({ inputTokens: 1802, outputTokens: 40, costUsd: null });
+	});
+
+	test("a response with no cache fields, or null ones, counts what it has", async () => {
+		const bare = json({ content: [{ type: "text", text: '{"action":"stop"}' }], usage: { input_tokens: 900, cache_read_input_tokens: null, output_tokens: 7 } });
+		const careful = (await carefulMovement({ readFrame, fetch: scriptedFetch([bare]).fetch, endpoint: ENDPOINT }).propose(controlPacket(), NEVER)).unwrap("careful");
+		expect(careful.usage).toEqual({ inputTokens: 900, outputTokens: 7, costUsd: null });
+	});
+});
+
 describe("careful movement on an ordinary Claude model", () => {
 	const reply = (values: JsonValue) => json({ content: [{ type: "thinking", thinking: "the path ahead is open" }, { type: "text", text: JSON.stringify(values) }], usage: { input_tokens: 900, output_tokens: 140 } });
 

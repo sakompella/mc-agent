@@ -3,6 +3,7 @@ import type { ClassifierApi, ClassifierModel, ClassifierOptions, ClassifierResul
 import { Result, TaggedError } from "better-result";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
+import type { CallUsage } from "./policy.ts";
 
 /** Sleeps for `ms`, or rejects when `signal` aborts. Services take it as an option so tests run on virtual time. */
 export type Sleep = (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -73,6 +74,16 @@ export const tokenCount = (value: number | null | undefined): number => {
 
 	return Number.isFinite(count) && count > 0 ? count : 0;
 };
+
+/** The usage block of a Claude messages response. The endpoint reports most of the input as cache reads and writes. */
+export const MessagesUsage = Type.Optional(Type.Object({ input_tokens: OptionalCount, output_tokens: OptionalCount, cache_read_input_tokens: OptionalCount, cache_creation_input_tokens: OptionalCount }));
+
+/** A messages response's usage as a call's: `inputTokens` is everything the model read, the uncached input and the cache reads and writes. */
+export const callUsageOf = (usage: Static<typeof MessagesUsage> | undefined): CallUsage => ({
+	inputTokens: tokenCount(usage?.input_tokens) + tokenCount(usage?.cache_read_input_tokens) + tokenCount(usage?.cache_creation_input_tokens),
+	outputTokens: tokenCount(usage?.output_tokens),
+	costUsd: null,
+});
 
 /**
  * Runs one classify call and never rejects, like the built-in classifiers. A failure becomes `stopReason` "error" with a message

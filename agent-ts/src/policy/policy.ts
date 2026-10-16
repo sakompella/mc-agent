@@ -6,7 +6,7 @@ import { text } from "../ids.ts";
 /** Reads the bytes of a frame the hub kept. The packets carry only the content id. */
 export type ReadFrame = (image: ImageRef) => Uint8Array;
 
-/** What a call cost, as the service reported it. */
+/** What a call cost, as the service reported it. `inputTokens` is everything the model read, cached or not. */
 export type CallUsage = { inputTokens: number; outputTokens: number; costUsd: number | null };
 
 /** A model call that failed. `why` is what the session records. `usage` is what the service billed for it, when it said. */

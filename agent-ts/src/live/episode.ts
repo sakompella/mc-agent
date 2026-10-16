@@ -73,6 +73,7 @@ const effortOf = (spec: ModelSpec): string => (spec.thinking.kind === "adaptive"
 
 const PROFILE = { name: text("lamo", 60), about: text("A curious character who likes exploring and building.", 120) };
 
+/** A call's input count already holds its cache reads, so the step reports none separately and `log_stats` counts each token once. */
 const stepUsage = (usage: CallUsage | null): StepUsage | null => (usage === null ? null : { input_tokens: usage.inputTokens, output_tokens: usage.outputTokens, cache_read_input_tokens: 0 });
 
 const LabelledContext = Type.Object({ label: Type.String({ minLength: 1 }) });
