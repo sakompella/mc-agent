@@ -132,6 +132,11 @@ export function buildScene(blockStates: BlockStates): Scene {
 		}
 	}
 
+	["oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]", "oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]", "stone_slab[type=bottom,waterlogged=false]", "oak_leaves[distance=7,persistent=true,waterlogged=false]"].forEach((beside, i) => {
+		b.set(fx + i * 3, y, fz - 2, "minecraft:water[level=0]");
+		b.set(fx + i * 3 + 1, y, fz - 2, `minecraft:${beside}`);
+	});
+
 	const fallback = [
 		["minecraft:chest[facing=north,type=single,waterlogged=false]", 0x8f7748],
 		["minecraft:oak_sign[rotation=0,waterlogged=false]", 0x8f7748],
