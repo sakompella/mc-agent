@@ -2,6 +2,7 @@
 
 package harness
 
+import com.google.gson.JsonParser
 import java.util.zip.ZipFile
 import kotlin.system.exitProcess
 import org.objectweb.asm.ClassReader
@@ -25,16 +26,21 @@ private fun targetsOf(mixin: AnnotationNode): Set<String> =
         .flatMap { (_, list) -> (list as List<*>).map { if (it is Type) it.internalName else (it as String).replace('.', '/') } }
         .toSet()
 
-/** Every mixin class in the jar's mixin package, with the classes it targets. */
-private fun mixinTargets(jarPath: String): Map<String, Set<String>> = ZipFile(jarPath).use { jar ->
+/** Every class in the jar's mixin package: its simple name, and the classes it targets (null if it is not a mixin). */
+private fun mixinPackage(jarPath: String): Map<String, Set<String>?> = ZipFile(jarPath).use { jar ->
     jar.entries().asSequence()
         .filter { it.name.startsWith(MIXIN_DIR) && it.name.endsWith(".class") }
-        .mapNotNull { entry ->
+        .associate { entry ->
             val node = ClassNode().also { ClassReader(jar.getInputStream(entry)).accept(it, ClassReader.SKIP_CODE) }
-            val mixin = node.invisibleAnnotations?.firstOrNull { it.desc == MIXIN_ANNOTATION } ?: return@mapNotNull null
-            entry.name.removePrefix(MIXIN_DIR).removeSuffix(".class") to targetsOf(mixin)
+            val mixin = node.invisibleAnnotations?.firstOrNull { it.desc == MIXIN_ANNOTATION }
+            entry.name.removePrefix(MIXIN_DIR).removeSuffix(".class") to mixin?.let(::targetsOf)
         }
-        .toMap()
+}
+
+/** The mixin names the jar's own lamo.mixins.json lists. */
+private fun listedMixins(jarPath: String): Set<String> = ZipFile(jarPath).use { jar ->
+    val config = jar.getInputStream(jar.getEntry("lamo.mixins.json")).reader().use { JsonParser.parseReader(it).asJsonObject }
+    config.getAsJsonArray("client").map { it.asString }.toSet()
 }
 
 private fun startMixin(mixinNames: Set<String>): MixinEnvironment {
@@ -98,10 +104,15 @@ private fun applyTo(env: MixinEnvironment, target: String): Boolean {
  */
 fun main(args: Array<String>) {
     OfflineWorld.jars = listOf(ZipFile(args[0]), ZipFile(args[1]))
-    val targetsByMixin = mixinTargets(args[0]) - args.drop(2).toSet()
+    val inPackage = mixinPackage(args[0])
+    val notMixins = inPackage.filterValues { it == null }.keys
+    val unlisted = inPackage.keys - notMixins - listedMixins(args[0])
+    val missing = listedMixins(args[0]) - inPackage.keys
+    println("classesInMixinPackageThatAreNotMixins=$notMixins mixinsMissingFromConfig=$unlisted configEntriesWithoutClass=$missing")
+    val targetsByMixin = inPackage.mapNotNull { (name, targets) -> targets?.let { name to it } }.toMap() - args.drop(2).toSet()
     val env = startMixin(targetsByMixin.keys)
     val targets = targetsByMixin.values.flatten().toSet()
-    val failures = targets.count { applyTo(env, it) } + if (targets.isEmpty()) 1 else 0
+    val failures = targets.count { applyTo(env, it) } + notMixins.size + unlisted.size + missing.size + if (targets.isEmpty()) 1 else 0
     println("mixins=${targetsByMixin.keys}")
     println("targets=${targets.size} failures=$failures")
     exitProcess(if (failures == 0) 0 else 1)
