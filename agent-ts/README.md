@@ -10,6 +10,7 @@ bun run start --sim --minutes 10      # the agent in the simulator with a script
 bun run start "walk to the gold block" --seconds 90 [--mode cruise|careful] [--instinct decider|haiku] [--movement sonnet|haiku] [--height-grid] [--crosshair] [--entities]   # live
 bun run start --session [--init FILE] --seconds 600   # an open session with no objective; FILE is its opening message
 bun run smoke all                     # one real call to each service; needs the Claude endpoint and OPENROUTER_API_KEY in ../.env
+bun run smoke careful-sonnet          # or careful-haiku: one careful movement call
 ```
 
 Every Claude call goes to the Anthropic-compatible endpoint at `ANTHROPIC_BASE_URL`, with `ANTHROPIC_API_KEY`, both set in the repo root `.env`. The `start` and `smoke` scripts load it with `--env-file=../.env`, because bun reads `.env` only from the working directory. A variable already exported in the shell takes precedence over the `.env` file, so do not export `ANTHROPIC_BASE_URL` or `ANTHROPIC_API_KEY` in the shell. `src/claude.ts` reads the two variables once at startup and stops with an error that names a missing one.
