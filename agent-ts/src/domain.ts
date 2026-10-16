@@ -362,7 +362,8 @@ export type RefusedDecision = { path: DecisionPath; proposal: ActionProposal | n
 
 /** The state change and the work for the shell to do. `reduce` returns this and does nothing else. */
 export type Effect =
-	| { kind: "start-action"; action: AcceptedAction }
+	/** `ends` are the slots the action ends before it runs: its own slot, and both when it is a stop or comes from another path than what runs. The input controller ends exactly these. */
+	| { kind: "start-action"; action: AcceptedAction; ends: readonly InputSlot[] }
 	| { kind: "revoke"; fence: ControlFence; reason: CancelReason }
 	| { kind: "notify"; notice: Notice }
 	| ({ kind: "refused" } & RefusedDecision)

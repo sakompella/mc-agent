@@ -360,6 +360,7 @@ function startAction(d: Draft, action: AcceptedAction): void {
 	const slot = slotOf(action.proposal.intent);
 	const superseded: ActionOutcome = { kind: "superseded", by: action.id };
 	const endsBoth = action.proposal.intent.kind === "stop" || liveActions(d.s.control).some((running) => running.action.path !== action.path);
+	const ends = endsBoth ? SLOTS : [slot];
 	const previous = d.s.control[slot];
 
 	if (isLive(previous)) addRecent(d, describeOutcome(previous.action, superseded));
@@ -367,7 +368,7 @@ function startAction(d: Draft, action: AcceptedAction): void {
 	if (endsBoth) endSlot(d, slot === "hold" ? "pulse" : "hold", superseded);
 	d.s = { ...d.s, counters: { ...d.s.counters, action: d.s.counters.action + 1 } };
 	setControl(d, { [slot]: { kind: "proposed", action } });
-	d.effects.push({ kind: "start-action", action });
+	d.effects.push({ kind: "start-action", action, ends });
 }
 
 function basisFor(d: Draft, observation: ObservationMeta, path: DecisionBasis["path"]): DecisionBasis {

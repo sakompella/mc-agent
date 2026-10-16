@@ -193,36 +193,51 @@ export class InputController {
 		await this.end(entry, outcome);
 	}
 
+	/** The refusal of an action that is not stale, or the bridge's name for the frame it was based on. */
+	private admission(action: AcceptedAction): Result<BridgeFrameRef, Rejection> {
+		if (action.validUntil <= instant(this.deps.clock.now())) return Result.err("expired");
+
+		if (this.control === null || this.sync === null) return Result.err("capability");
+
+		if (this.sync.uncertaintyMs > this.config.maxClockUncertaintyMs) return Result.err("clock-uncertain");
+		const frame = this.deps.frameRefOf(action.basedOn);
+
+		return frame === null ? Result.err("stale-frame") : Result.ok(frame);
+	}
+
 	/**
-	 * Starts an action in its slot, as the session did: a new hold or pulse replaces the one of its slot, and a stop, or an action from
-	 * another path, ends both. Resolves when the bridge has answered the first command, or the action was refused. The lease loop goes on after.
+	 * Starts an action in its slot. `ends` are the slots the session ended for it (`start-action`): whatever runs in them is ended as
+	 * superseded, also when the action is then refused, because the session has already given them up. Only an action that is stale by its
+	 * fence ends nothing. Resolves when the bridge has answered the first command, or the action was refused. The lease loop goes on after.
 	 */
-	async replace(action: AcceptedAction): Promise<ActionState> {
+	async replace(action: AcceptedAction, ends: readonly InputSlot[]): Promise<ActionState> {
 		const { clock } = this.deps;
 
 		if (action.fence < this.floor) return this.refuse(action, "stale-fence");
 
-		if (action.validUntil <= instant(clock.now())) return this.refuse(action, "expired");
+		if (this.control !== null && this.sync !== null && clock.now() - this.sync.at > this.config.resyncEveryMs) await this.resync();
 
-		if (this.control === null || this.sync === null) return this.refuse(action, "capability");
-
-		if (clock.now() - this.sync.at > this.config.resyncEveryMs) await this.resync();
-
-		if (this.sync.uncertaintyMs > this.config.maxClockUncertaintyMs) return this.refuse(action, "clock-uncertain");
-		const frame = this.deps.frameRefOf(action.basedOn);
-
-		if (frame === null) return this.refuse(action, "stale-frame");
-
-		const slot = slotOf(action.proposal.intent);
-		const endsBoth = action.proposal.intent.kind === "stop" || this.entries().some((entry) => entry.action.path !== action.path);
-
-		const replaced = (endsBoth ? SLOTS : [slot]).flatMap((s) => {
+		const replaced = ends.flatMap((s) => {
 			const entry = this.slots[s];
 			this.slots[s] = null;
 
 			return entry === null ? [] : [entry];
 		});
 
+		const supersede = async (): Promise<void> => {
+			for (const old of replaced) await this.end(old, { kind: "superseded", by: action.id });
+		};
+
+		const admitted = this.admission(action);
+
+		if (admitted.isErr()) {
+			await supersede();
+
+			return this.refuse(action, admitted.error);
+		}
+
+		const frame = admitted.value;
+		const slot = slotOf(action.proposal.intent);
 		let settled: (state: ActionState) => void = () => undefined;
 
 		const firstAnswer = new Promise<ActionState>((resolve) => {
@@ -232,8 +247,7 @@ export class InputController {
 		const abort = new AbortController();
 		const entry: Running = { action, abort, commandPrefix: action.id, startedAt: instant(clock.now()), done: Promise.resolve(), answer: settled };
 		this.slots[slot] = entry;
-
-		for (const old of replaced) await this.end(old, { kind: "superseded", by: action.id });
+		await supersede();
 
 		if (abort.signal.aborted) return firstAnswer;
 		const held = heldKeys(action.proposal.intent);

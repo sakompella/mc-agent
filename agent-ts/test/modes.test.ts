@@ -142,6 +142,32 @@ const apply = (rig: Rig, slot: "hold" | "pulse"): void => {
 	rig.send({ kind: "action", action: held.action.id, state: { kind: "running", action: held.action, command: commandId(`c-${held.action.id}`), appliedAt: bridgeInstant(1), appliedLocal: instant(rig.t) } });
 };
 
+describe("the slots a started action ends are named in its effect", () => {
+	const startedEnds = (rig: Rig) => rig.effects.flatMap((e) => (e.kind === "start-action" ? [e.ends] : [])).at(-1);
+	const stop: ActionProposal = { intent: { kind: "stop" }, stopWhen: [], reason: t("stop") };
+
+	test("a hold ends the hold, a pulse beside its path's hold ends the pulse, and a stop or another path's action ends both; the state agrees", () => {
+		const rig = new Rig().boot(undefined, "", "cruise").instruct();
+		rig.returned(rig.start("instinct"), driveForward);
+		expect(startedEnds(rig)).toEqual(["hold"]);
+		apply(rig, "hold");
+		rig.advance(200);
+		rig.returned(rig.start("instinct"), look);
+		expect(startedEnds(rig)).toEqual(["pulse"]);
+		expect(rig.state.control.hold?.kind).toBe("running");
+		apply(rig, "pulse");
+		rig.advance(200);
+		rig.returned(rig.start("instinct"), stop);
+		expect(startedEnds(rig)).toEqual(["hold", "pulse"]);
+		expect(rig.state.control.pulse).toMatchObject({ kind: "terminal", outcome: { kind: "superseded" } });
+		rig.returned(rig.start("instinct"), driveForward);
+		apply(rig, "hold");
+		rig.send({ kind: "direct", observation: rig.observation(), proposal: look });
+		expect(startedEnds(rig)).toEqual(["hold", "pulse"]);
+		expect(rig.state.control.hold).toMatchObject({ kind: "terminal", outcome: { kind: "superseded" } });
+	});
+});
+
 describe("the drive", () => {
 	test("a drive from instinct holds until the instruction ends, with the stops of every hold; no other path may propose one", () => {
 		const rig = new Rig().boot(undefined, "", "cruise").instruct("walk to the tree", 20_000);

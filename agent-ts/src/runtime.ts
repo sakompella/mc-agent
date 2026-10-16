@@ -223,7 +223,7 @@ export class AgentRuntime implements ToolHost {
 					await this.input.stop(effect.fence, effect.reason);
 					break;
 				case "start-action":
-					this.track(this.input.replace(effect.action));
+					this.track(this.input.replace(effect.action, effect.ends));
 					break;
 				case "notify":
 					if (options.quiet !== true) await this.notify(effect.notice, `n${cursor}-${index++}`);

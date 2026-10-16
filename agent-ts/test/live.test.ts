@@ -566,7 +566,7 @@ describe("the input controller over BridgePort", () => {
 		const bridge = new FakeBridge();
 		const { input, outcome } = await rig(bridge);
 		const walk = action({ kind: "move", direction: "forward", gait: "walk", jump: false, duration: 500 }, 500);
-		await input.replace(walk);
+		await input.replace(walk, ["hold"]);
 		expect(await outcome(walk.id)).toEqual({ kind: "expired" });
 		const holds = bridge.inputs.filter((b) => b.hold !== undefined);
 		expect(holds.length).toBeGreaterThan(1);
@@ -579,7 +579,7 @@ describe("the input controller over BridgePort", () => {
 		const { input, outcome } = await rig(bridge);
 		bridge.mode = "drop";
 		const tap = action({ kind: "tap", key: "hotbar-1" }, 1000);
-		await input.replace(tap);
+		await input.replace(tap, ["pulse"]);
 		expect(await outcome(tap.id)).toMatchObject({ kind: "application-unknown" });
 		expect(bridge.inputs.filter((b) => b.tap !== undefined)).toHaveLength(1);
 		bridge.stop();
@@ -590,7 +590,7 @@ describe("the input controller over BridgePort", () => {
 		bridge.holdQueue = true;
 		const { input, outcome, events } = await rig(bridge);
 		const tap = action({ kind: "tap", key: "hotbar-1" }, 3000);
-		await input.replace(tap);
+		await input.replace(tap, ["pulse"]);
 		await Bun.sleep(300);
 		expect(bridge.accepted).toBeGreaterThan(0);
 		expect(events.some((e) => e.kind === "action" && e.state.kind === "running")).toBe(false);
@@ -606,7 +606,7 @@ describe("the input controller over BridgePort", () => {
 		bridge.holdQueue = true;
 		const { input, outcome, events } = await rig(bridge);
 		const tap = action({ kind: "tap", key: "hotbar-1" }, 300);
-		await input.replace(tap);
+		await input.replace(tap, ["pulse"]);
 		expect(await outcome(tap.id)).toMatchObject({ kind: "application-unknown" });
 		expect(events.some((e) => e.kind === "action" && e.state.kind === "running")).toBe(false);
 		bridge.stop();
@@ -616,7 +616,7 @@ describe("the input controller over BridgePort", () => {
 		const bridge = new FakeBridge();
 		const { input } = await rig(bridge);
 		const walk = action({ kind: "move", direction: "forward", gait: "walk", jump: false, duration: 1000 }, 1000);
-		await input.replace(walk);
+		await input.replace(walk, ["hold"]);
 		await input.stop(fence(2), "operator-stop");
 		expect(bridge.inputs.at(-1)).toEqual({ release_all: true });
 		bridge.stop();

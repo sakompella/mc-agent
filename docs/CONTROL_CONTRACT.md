@@ -14,7 +14,8 @@ no scene rules (ADR-0022).
   movement only in careful (ADR-0034).
 - **hold** and **pulse**: the two input slots. A hold holds keys (a move, a drive, a held interaction, or a stop that lets go); a pulse is
   one-shot (a look, a tap, a click). Within one path a pulse runs beside the hold; a new hold replaces the hold; a stop, or an action of
-  another path, ends both.
+  another path, ends both. The session decides this once: the `start-action` effect names the slots it ended, and the input controller ends
+  exactly those, also when it then refuses the action. Only a stale fence ends nothing.
 - **reply**: anything a request returns: an action, a hand-back, a GUI completion, or a failure.
 - **queued**: the bridge took the input into its queue (`POST /input` answered 202).
 - **applied**: the game thread took the input out of the queue and pressed, released or turned with it.
