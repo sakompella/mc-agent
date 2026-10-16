@@ -1,3 +1,4 @@
+import type { ChatArrival } from "./chat.ts";
 import type { Clock } from "./clock.ts";
 import type { Observation, ObservationMeta, VisualAnchor, VisualSignal } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
@@ -26,11 +27,13 @@ export type HubConfig = {
 	stallMs: number;
 	/** Damage is reported at most this often, so a long fall is one event. */
 	damageDebounceMs: number;
-	/** A screen state that changed without a signal (the HUD, chat, slots) reaches the session at most this often. */
+	/** A screen state that changed without a signal (the HUD, slots) reaches the session at most this often. */
 	screenRefreshMs: number;
+	/** The death screen and the death message in chat that come within this long of a death signal are the same death, however the frames and the chat reads interleave. */
+	deathHoldMs: number;
 };
 
-export const DEFAULT_HUB: HubConfig = { pollMs: 100, stallMs: 1500, damageDebounceMs: 1000, screenRefreshMs: 1000 };
+export const DEFAULT_HUB: HubConfig = { pollMs: 100, stallMs: 1500, damageDebounceMs: 1000, screenRefreshMs: 1000, deathHoldMs: 3000 };
 
 /** The reads are the mod's height grid, crosshair target and entities in view of the frame's moment, on runs that switch them on. They stay out of the observation, so nothing journals them. */
 export type HubFrame = PictureReads & { observation: Observation; features: FrameFeatures };
@@ -44,12 +47,12 @@ export interface ObservationHub {
 	after(observation: ObservationId, signal: AbortSignal): Promise<HubFrame>;
 }
 
-/** A line of chat that says the agent died. It is what the screen shows, so it is fair to read. */
+/** What the game's death messages say. A message does not name the agent, so another player's death matches too. */
 const DEATH_LINE = /\b(was slain|was shot|was killed|died|fell from|drowned|burned to death|blew up|starved|suffocated|hit the ground|went up in flames|was pricked|tried to swim in lava)\b/i;
 
 /**
  * Polls the bridge into a latest-frame slot, one fetch at a time, and runs the cheap checks: the screen and the HUD from the mod's screen
- * state, a lost target and a view jump from the pixels. It never reads evaluator files. A new frame replaces the slot, so a slow reader sees
+ * state, a death from the death screen or from a system message in chat events, a lost target and a view jump from the pixels. It never reads evaluator files. A new frame replaces the slot, so a slow reader sees
  * the newest frame and never a backlog.
  */
 export class FrameHub implements ObservationHub {
@@ -60,6 +63,9 @@ export class FrameHub implements ObservationHub {
 	private lastNewAt: number;
 	private lastDamageAt = Number.NEGATIVE_INFINITY;
 	private deathReported = false;
+	private lastDeathAt = Number.NEGATIVE_INFINITY;
+	/** The text of the newest system death message handed over since the last frame signal check. */
+	private deathLine: string | null = null;
 	private stalled = false;
 	private running = false;
 	private count = 0;
@@ -201,23 +207,33 @@ export class FrameHub implements ObservationHub {
 		this.emit({ kind: "frame", frame: this.slot });
 	}
 
+	/**
+	 * The runtime hands every new chat arrival here. A system message (no sender) that words a death raises the death signal with the next
+	 * frame, once: with the death screen up too, `deathReported` keeps it to one signal. A player's message never does, whatever it says.
+	 */
+	chatArrived(arrival: ChatArrival): void {
+		if (arrival.sender === null && !arrival.own && DEATH_LINE.test(arrival.text)) this.deathLine = arrival.text;
+	}
+
 	private signalsFor(features: FrameFeatures, screen: ScreenState, now: number): VisualSignal[] {
 		const before = this.previous;
 
 		if (before === null) return [];
 		const signals: VisualSignal[] = [];
-		const newChat = screen.chat.filter((line) => !before.screen.chat.includes(line));
-		const deathLine = newChat.find((line) => DEATH_LINE.test(line));
+		const deathLine = this.deathLine;
+		this.deathLine = null;
 
 		const health = screen.hud?.health ?? null;
 		const healthBefore = before.screen.hud?.health ?? null;
 
-		if (screen.kind === "game" && health !== null && health >= 10 && !screen.chat.some((line) => DEATH_LINE.test(line))) this.deathReported = false;
+		if (screen.kind === "game" && health !== null && health >= 10 && now - this.lastDeathAt >= this.config.deathHoldMs) this.deathReported = false;
 
-		if ((screen.kind === "death" && before.screen.kind !== "death") || deathLine !== undefined) {
+		if ((screen.kind === "death" && before.screen.kind !== "death") || deathLine !== null) {
+			this.lastDeathAt = now;
+
 			if (!this.deathReported) {
 				this.deathReported = true;
-				signals.push({ kind: "death", seen: text(deathLine !== undefined ? `the chat says "${deathLine}"` : "the death screen is up", 200) });
+				signals.push({ kind: "death", seen: text(deathLine === null ? "the death screen is up" : `the chat says "${deathLine}"`, 200) });
 			}
 		} else if (health !== null && healthBefore !== null && health < healthBefore && now - this.lastDamageAt >= this.config.damageDebounceMs && !this.deathReported) {
 			this.lastDamageAt = now;
