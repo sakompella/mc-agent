@@ -351,6 +351,32 @@ describe("cruise in a simulated session", () => {
 		expect(h.gui.calls).toBeGreaterThan(0);
 	}, 60_000);
 
+	test("a screen that opens after the 8 s limit gave up on an instinct call waits until that call has settled before the GUI controller starts one", async () => {
+		const h = await session({ actionMode: "cruise", instinctScript: () => driveTo(), instinctLatencyMs: (call) => (call === 0 ? 15_000 : 300) });
+		await h.run(9000, 100);
+		expect(h.runtime.state.inflight.instinct).toBeNull();
+		expect(h.runtime.state.failures.calls).toBe(1);
+		h.world.screen = "inventory";
+		await h.run(4000, 100);
+		expect(h.gui.calls).toBe(0);
+		expect(h.runtime.state.control.owner).toBe("gui");
+		await h.run(4000, 100);
+		expect(h.gui.calls).toBeGreaterThan(0);
+	}, 60_000);
+
+	test("the 8 s limit gives up on a GUI call too, and the next GUI call starts only once that call has settled", async () => {
+		const h = await session({ actionMode: "cruise", instinctScript: () => driveTo(), instinctLatencyMs: () => 300, guiLatencyMs: (call) => (call === 0 ? 15_000 : 300) });
+		h.world.screen = "inventory";
+		await h.run(9500, 100);
+		const journal = await h.runtime.controller.journal();
+		const first = journal.find((e) => e.kind === "decision-started" && e.basis.path === "gui");
+		expect(journal.some((e) => e.kind === "decision-failed" && e.path === "gui" && e.why === "timeout")).toBe(true);
+		await h.run(first!.at + 14_000 - h.clock.now(), 100);
+		expect(h.gui.calls).toBe(1);
+		await h.run(3000, 100);
+		expect(h.gui.calls).toBeGreaterThan(1);
+	}, 60_000);
+
 	test("the drive ends with the instruction's own time limit", async () => {
 		const h = await session({ actionMode: "cruise", instinctScript: () => driveTo(), instinctLatencyMs: () => 300 });
 		await untilHeld(h);

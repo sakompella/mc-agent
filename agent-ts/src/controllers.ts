@@ -67,6 +67,7 @@ export class Controllers {
 	private readonly config: ControllersConfig;
 	/** The world path's call. It stays until the call itself settles, even after the call limit gave up on it: abort is only a hint. */
 	private worldCall: Call | null = null;
+	/** The GUI controller's call. Like `worldCall` it stays until the call itself settles. */
 	private guiCall: Call | null = null;
 	private lastWorld = Number.NEGATIVE_INFINITY;
 	private lastGui = Number.NEGATIVE_INFINITY;
@@ -232,7 +233,7 @@ export class Controllers {
 		const s = controller.state;
 		const { control } = s;
 
-		if (this.guiCall !== null || control.owner !== "gui" || callOut(s)) return;
+		if (this.guiCall !== null || this.worldCall !== null || control.owner !== "gui" || callOut(s)) return;
 
 		if (s.mode === "paused" || s.mode === "stopped") return;
 
@@ -268,9 +269,14 @@ export class Controllers {
 	}
 
 	private async runGui(decision: DecisionId, packet: GuiPacket, abort: AbortController): Promise<void> {
-		const outcome = await this.race(this.deps.gui.propose(packet, abort.signal), abort);
+		const call = this.deps.gui.propose(packet, abort.signal);
 
-		if (this.guiCall?.decision === decision) this.guiCall = null;
+		const release = (): void => {
+			if (this.guiCall?.decision === decision) this.guiCall = null;
+		};
+
+		this.track(call.then(release, release));
+		const outcome = await this.race(call, abort);
 		await outcome.match({
 			ok: (answer) =>
 				answer.kind === "act"
