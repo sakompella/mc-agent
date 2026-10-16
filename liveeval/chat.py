@@ -24,6 +24,8 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Callable, Sequence
+from contextlib import suppress
+from datetime import datetime, timezone
 from pathlib import Path
 
 from liveeval import run
@@ -41,18 +43,24 @@ START_TIMEOUT_S = 60  # for the agent's chat-start or boot and for the bot to jo
 SAY_TIMEOUT_S = 10
 EXIT_GRACE_S = 30  # past --seconds, before the agent is told to stop
 KILL_GRACE_S = 15
+LEAVE_WAIT_S = 5  # for the bot to leave on its own once its input ends
 
 GREETING = "hi {agent}, {bot} here. what can you see right now?"
 PING = "ping"
-WHILE_DOWN = ("message 4, sent while you may be restarting", "message 5, also during the restart")
+WHILE_DOWN = ("message 4", "message 5, are you there?")
 LAST = "message 6, last one. bye"
+
+
+def utc_now() -> str:
+    """Like the times the bot and the agent write: UTC, milliseconds, a Z, so the strings compare in time order."""
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def read_jsonl(path: Path) -> list[dict]:
     """The lines of a file another process is still appending to: a missing file is empty and a half-written last line is skipped."""
     if not path.exists():
         return []
-    lines = path.read_text().splitlines()
+    lines = path.read_bytes().decode(errors="replace").splitlines()
     rows = []
     for i, line in enumerate(lines):
         try:
@@ -70,7 +78,7 @@ def sent_texts(bot_events: list[dict]) -> list[str]:
 def check_delivery(sent: list[str], journal: list[dict], bot: str) -> dict:
     """Matches what the bot sent against the agent's journal. A message is its text and its place among identical texts: the nth "ping" sent
     is the nth "ping" arrival from the bot. It is ok with one arrival and one delivery of that (boot, seq), a miss with no delivery, and
-    a duplicate with a second arrival or delivery of it, or with an arrival of the bot's text that was never sent that many times.
+    a duplicate with a second arrival or delivery of it. An arrival of the bot's text beyond the number of sends is unexpected.
     Arrivals from anyone else, system lines and own echoes are listed in `other_arrivals` and never counted against the bot's messages."""
     arrivals = [e["event"]["arrival"] for e in journal if e.get("kind") == "chat"]
     delivered = Counter((e["event"]["boot"], e["event"]["seq"]) for e in journal if e.get("kind") == "chat-delivered")
@@ -87,7 +95,7 @@ def check_delivery(sent: list[str], journal: list[dict], bot: str) -> dict:
             return {"text": text, "boot": None, "seq": None, "arrivals": 0, "deliveries": 0, "status": "miss"}
         arrived, got = arrival_counts[key], delivered[key]
         if extra:
-            status = "duplicate"
+            status = "unexpected"
         elif got == 0:
             status = "miss"
         else:
@@ -114,6 +122,7 @@ def check_delivery(sent: list[str], journal: list[dict], bot: str) -> dict:
         "messages": messages,
         "misses": [m for m in messages if m["status"] == "miss"],
         "duplicates": [m for m in messages if m["status"] == "duplicate"],
+        "unexpected": [m for m in messages if m["status"] == "unexpected"],
         "other_arrivals": other,
     }
 
@@ -146,7 +155,8 @@ def replies(bot_events: list[dict], journal: list[dict], agent: str) -> dict:
 
 
 def evaluate(run_dir: Path, bot: str, agent: str, problems: list[str], agents: list[dict]) -> dict:
-    """The result of a finished (or broken) run, read from the files in its directory. Any problem, miss or duplicate fails it."""
+    """The result of a finished (or broken) run, read from the files in its directory. Any problem, miss, duplicate or unexpected arrival fails it.
+    Gaps (the agent's `chat-gap` events) are listed and not judged: a game restart or an overfull mod buffer explains misses, it does not cause them."""
     bot_events, journal = read_jsonl(run_dir / "bot.jsonl"), read_jsonl(run_dir / "events.jsonl")
     sent = sent_texts(bot_events)
     problems = list(problems)
@@ -155,10 +165,12 @@ def evaluate(run_dir: Path, bot: str, agent: str, problems: list[str], agents: l
     if len(sent) != len(script_messages(bot, agent)):
         problems.append(f"the bot sent {len(sent)} of {len(script_messages(bot, agent))} messages")
     problems += [f"bot {e['kind']}: {e.get('reason') or e.get('message')}" for e in bot_events if e["kind"] in ("kicked", "error")]
+    problems += [f"agent {a['n']} did not exit within --seconds + {EXIT_GRACE_S} s and was stopped" for a in agents if a["terminated"]]
     problems += [f"agent {a['n']} exited with {a['exit_code']}" for a in agents if a["exit_code"] not in (0, None) and not a["terminated"]]
     delivery = check_delivery(sent, journal, bot)
-    failed = problems or delivery["misses"] or delivery["duplicates"]
-    return {"verdict": "failed" if failed else "ok", "problems": problems, **delivery, **replies(bot_events, journal, agent), "agents": agents}
+    gaps = [e["event"] for e in journal if e.get("kind") == "chat-gap"]
+    failed = problems or delivery["misses"] or delivery["duplicates"] or delivery["unexpected"]
+    return {"verdict": "failed" if failed else "ok", "problems": problems, **delivery, **replies(bot_events, journal, agent), "gaps": gaps, "agents": agents}
 
 
 def script_messages(bot: str, agent: str) -> list[str]:
@@ -196,10 +208,11 @@ class ChatRun:
         (self.run_dir / "init.txt").write_text(OPENING)
         args = ["--session", "--init", str(self.run_dir / "init.txt"), "--seconds", str(seconds), "--movement", "haiku"]
         context = {"label": "chat", "scenario": "chat", "bot": self.bot_name}
+        started = utc_now()
         with (self.run_dir / f"agent-{n}.stdout.log").open("w") as out, (self.run_dir / f"agent-{n}.stderr.log").open("w") as err:
             agent = subprocess.Popen([*self.agent_cmd, *args], stdout=out, stderr=err, text=True, cwd=run.ROOT, env=run.run_dir_env(self.run_dir, context))
         self.running.append(agent)
-        self.agents.append({"n": n, "seconds": seconds, "exit_code": None, "terminated": False, "outcome": None})
+        self.agents.append({"n": n, "seconds": seconds, "started": started, "ended": None, "exit_code": None, "terminated": False, "outcome": None})
         return agent
 
     def finish_agent(self, agent: subprocess.Popen) -> None:
@@ -210,7 +223,7 @@ class ChatRun:
         except subprocess.TimeoutExpired:
             info["terminated"] = True
             stop(agent)
-        info["exit_code"] = agent.returncode
+        info["ended"], info["exit_code"] = utc_now(), agent.returncode
         outcomes = [line for line in (self.run_dir / f"agent-{info['n']}.stdout.log").read_text().splitlines() if line.startswith("outcome: ")]
         info["outcome"] = outcomes[-1].removeprefix("outcome: ") if outcomes else None
         self.running.remove(agent)
@@ -247,10 +260,14 @@ class ChatRun:
         self.running.remove(bot)
 
     def close(self) -> None:
+        """Ends the bot by closing its input, which makes it leave, and stops whatever is still running."""
+        if self.bot in self.running and self.bot.stdin:
+            with suppress(OSError):
+                self.bot.stdin.close()
+            with suppress(subprocess.TimeoutExpired):
+                self.bot.wait(LEAVE_WAIT_S)
         for process in self.running:
             stop(process)
-            if process.stdin:
-                process.stdin.close()
         self.running.clear()
 
 
@@ -297,33 +314,58 @@ def make_run_id() -> str:
 
 def summary(result: dict, run_dir: Path) -> str:
     messages = result["messages"]
+    gaps = f", {len(result['gaps'])} chat gaps" if result["gaps"] else ""
     said, heard = result["said_by_agent"], result["heard_from_agent"]
     lines = [
         f"chat live test: {result['verdict']}",
         f"run directory: {run_dir}",
-        f"messages: {len(messages)}, ok {sum(m['status'] == 'ok' for m in messages)}, missed {len(result['misses'])}, duplicated {len(result['duplicates'])}",
-        f"agent said {len(said)}, heard by the bot {sum(s['heard'] for s in said)}; the bot heard {len(heard)} lines from the agent",
+        f"messages: {len(messages)}, ok {sum(m['status'] == 'ok' for m in messages)}, missed {len(result['misses'])}, duplicated {len(result['duplicates'])}, unexpected {len(result['unexpected'])}",
+        f"agent said {len(said)}, heard by the bot {sum(s['heard'] for s in said)}; the bot heard {len(heard)} lines from the agent{gaps}",
     ]
     return "\n".join([*lines, *(f"problem: {p}" for p in result["problems"])])
 
 
+def whitelist(command: str) -> str:
+    """One command on its own short RCON connection: the test runs minutes, and an idle connection could be gone by the cleanup."""
+    with Rcon() as rcon:
+        return rcon.command(command)
+
+
+def whitelisted(reply: str) -> list[str]:
+    """The names in the reply to `whitelist list`: "There are 2 whitelisted players: a, b" or "There are no whitelisted players"."""
+    return [name.strip() for name in reply.partition(":")[2].split(",") if name.strip()]
+
+
 def run_chat_test(bot: str = DEFAULT_BOT, agent_cmd: list[str] | None = None, bot_cmd: list[str] | None = None, runs_dir: Path | None = None) -> tuple[dict, Path]:
-    """Holds the arena lock and whitelists the bot for the whole test, plays the script, writes `result.json` and indexes the run."""
+    """Holds the arena lock for the whole test and whitelists the bot unless it already is (and removes it only if this test added it).
+    Plays the script and always writes `result.json`, listing any failure of the script, the whitelist or the files it reads as a problem."""
     run_dir = (runs_dir or run.RUNS_DIR) / make_run_id()
+    run_dir.mkdir(parents=True)
     started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     problems: list[str] = []
     chat = ChatRun(run_dir, bot, agent_cmd or run.DEFAULT_AGENT_CMD, bot_cmd or BOT_COMMAND)
-    with run.arena_lock(), Rcon() as rcon:
-        run_dir.mkdir(parents=True)  # after the connect, so an unreachable server leaves no empty directory
-        rcon.command(f"whitelist add {bot}")
+    added = False
+    with run.arena_lock():
         try:
+            added = bot not in whitelisted(whitelist("whitelist list"))
+            if added:
+                whitelist(f"whitelist add {bot}")
             play(chat)
-        except (RunFailed, OSError) as error:
-            problems.append(str(error))
+        except (RunFailed, OSError, ValueError) as error:
+            problems.append(f"{type(error).__name__}: {error}" if isinstance(error, ValueError) else str(error))
         finally:
             chat.close()
-            rcon.command(f"whitelist remove {bot}")
-    result = {"bot": bot, "run_id": run_dir.name, "run_dir": str(run_dir), "started": started, **evaluate(run_dir, bot, run.PLAYER, problems, chat.agents)}
+            if added:
+                try:
+                    whitelist(f"whitelist remove {bot}")
+                except OSError as error:
+                    problems.append(f"whitelist remove failed, {bot} is still whitelisted: {error}")
+    try:
+        evaluated = evaluate(run_dir, bot, run.PLAYER, problems, chat.agents)
+    except (ValueError, KeyError, TypeError) as error:
+        unread = [*problems, f"the run's files could not be read: {type(error).__name__}: {error}"]
+        evaluated = {"verdict": "failed", "problems": unread, "messages": [], "misses": [], "duplicates": [], "unexpected": [], "other_arrivals": [], "heard_from_agent": [], "said_by_agent": [], "gaps": [], "agents": chat.agents}
+    result = {"bot": bot, "run_id": run_dir.name, "run_dir": str(run_dir), "started": started, **evaluated}
     (run_dir / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     return result, run_dir
 

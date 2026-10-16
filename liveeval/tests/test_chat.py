@@ -68,9 +68,10 @@ class CheckDelivery(unittest.TestCase):
         result = chat.check_delivery(["ping", "ping"], journal_of(["ping"]), BOT)
         self.assertEqual(statuses(result), ["ok", "miss"])
 
-    def test_more_arrivals_of_a_text_than_sends_is_a_duplicate(self):
+    def test_more_arrivals_of_a_text_than_sends_are_unexpected_not_duplicates(self):
         result = chat.check_delivery(["ping"], journal_of(["ping", "ping"]), BOT)
-        self.assertEqual(statuses(result), ["ok", "duplicate"])
+        self.assertEqual(statuses(result), ["ok", "unexpected"])
+        self.assertEqual((len(result["duplicates"]), len(result["unexpected"])), (0, 1))
 
     def test_system_lines_own_echoes_and_other_players_are_listed_and_not_counted(self):
         journal = [arrival(1, None, "tb_alpha joined the game"), delivered(1), arrival(2, "lamo", "hi", own=True), arrival(3, "someone", "hi"), delivered(3)]
@@ -126,6 +127,7 @@ class ReadJsonl(unittest.TestCase):
 FAKE_AGENT = textwrap.dedent(
     """
     import json, os, sys, time
+    from datetime import datetime, timezone
     from pathlib import Path
 
     run = Path(os.environ["LAMO_RUN_DIR"])
@@ -133,21 +135,33 @@ FAKE_AGENT = textwrap.dedent(
     events, bot_events = run / "events.jsonl", run / "bot.jsonl"
     drop = os.environ.get("FAKE_DROP")
 
+    def now():
+        return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
     def add(kind, **event):
         with events.open("a") as out:
-            out.write(json.dumps({"t": "2026-10-16T00:00:00.000Z", "kind": kind, "event": {"kind": kind, **event}}) + "\\n")
+            out.write(json.dumps({"t": now(), "kind": kind, "event": {"kind": kind, **event}}) + "\\n")
 
     def rows(path):
-        return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+        lines = path.read_text().splitlines() if path.exists() else []
+        return [json.loads(line) for line in lines if line.startswith("{")]
 
+    def said():
+        return [e["text"] for e in rows(bot_events) if e["kind"] == "said"]
+
+    # Like the real agent, the first read of a run only marks where the run starts: what the bot said before it is never journaled.
     if not events.exists():
-        add("chat-start", boot="mod-1", after=0)
+        time.sleep(float(os.environ.get("FAKE_START_DELAY", "0.6")))
+        add("chat-start", boot="mod-1", after=len(said()))
+    start = next(e["event"]["after"] for e in rows(events) if e["kind"] == "chat-start")
     add("boot", boot="agent-boot")
+    if os.environ.get("FAKE_CORRUPT"):
+        with events.open("a") as out:
+            out.write("not json\\n")
     deadline = time.time() + seconds
     while time.time() < deadline:
         journaled = sum(1 for e in rows(events) if e["kind"] == "chat")
-        said = [e["text"] for e in rows(bot_events) if e["kind"] == "said"]
-        for seq, text in enumerate(said[journaled:], start=journaled + 1):
+        for seq, text in enumerate(said()[start + journaled :], start=journaled + 1):
             add("chat", arrival={"boot": "mod-1", "seq": seq, "sender": "tb_alpha", "own": False, "text": text})
             if text != drop:
                 add("chat-delivered", boot="mod-1", seq=seq)
@@ -155,18 +169,22 @@ FAKE_AGENT = textwrap.dedent(
                 add("say", text="pong")
         time.sleep(0.05)
     print("outcome: time")
+    if os.environ.get("FAKE_HANG"):
+        time.sleep(60)
     """
 )
 
 FAKE_BOT = textwrap.dedent(
     """
     import json, sys
+    from datetime import datetime, timezone
 
     events = sys.argv[sys.argv.index("--events") + 1]
 
     def add(kind, **fields):
+        t = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         with open(events, "a") as out:
-            out.write(json.dumps({"t": "2026-10-16T00:00:00.000Z", "kind": kind, **fields}) + "\\n")
+            out.write(json.dumps({"t": t, "kind": kind, **fields}) + "\\n")
 
     add("joined", name="tb_alpha")
     said = 0
@@ -185,7 +203,11 @@ FAKE_BOT = textwrap.dedent(
 
 
 class FakeRcon:
+    """A server's whitelist over RCON. `fail` makes the commands starting with it raise, like a dropped connection."""
+
     commands: list[str] = []
+    names: set[str] = set()
+    fail: str | None = None
 
     def __enter__(self):
         return self
@@ -195,11 +217,21 @@ class FakeRcon:
 
     def command(self, text: str) -> str:
         FakeRcon.commands.append(text)
+        if FakeRcon.fail and text.startswith(FakeRcon.fail):
+            raise ConnectionError("RCON closed")
+        verb, _, name = text.removeprefix("whitelist ").partition(" ")
+        if verb == "add":
+            FakeRcon.names.add(name)
+        if verb == "remove":
+            FakeRcon.names.discard(name)
+        if verb == "list":
+            return f"There are {len(FakeRcon.names)} whitelisted players: {', '.join(sorted(FakeRcon.names))}" if FakeRcon.names else "There are no whitelisted players"
         return ""
 
 
 class RunChatTest(unittest.TestCase):
-    """The whole script against a fake agent and a fake bot, with the waits cut to a fraction of a second and no game."""
+    """The whole script against a fake agent and a fake bot, with the waits cut to a fraction of a second and no game.
+    The fake agent starts its chat late and, like the real one, never journals what was said before its chat-start."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -207,8 +239,9 @@ class RunChatTest(unittest.TestCase):
         self.dir = Path(self.tmp.name)
         (self.dir / "agent.py").write_text(FAKE_AGENT)
         (self.dir / "bot.py").write_text(FAKE_BOT)
-        FakeRcon.commands = []
-        for name, value in {"SETTLE_S": 0.2, "REPLY_WAIT_S": 0.4, "IDENTICAL_GAP_S": 0.05, "DOWN_GAP_S": 0.05, "START_TIMEOUT_S": 10, "EXIT_GRACE_S": 5, "AGENT_SECONDS": (1.5, 1.5)}.items():
+        FakeRcon.commands, FakeRcon.names, FakeRcon.fail = [], set(), None
+        settings = {"SETTLE_S": 0.2, "REPLY_WAIT_S": 0.4, "IDENTICAL_GAP_S": 0.05, "DOWN_GAP_S": 0.05, "START_TIMEOUT_S": 10, "EXIT_GRACE_S": 5, "KILL_GRACE_S": 3, "LEAVE_WAIT_S": 2, "AGENT_SECONDS": (1.5, 1.5)}
+        for name, value in settings.items():
             patcher = mock.patch.object(chat, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -218,7 +251,7 @@ class RunChatTest(unittest.TestCase):
 
     def play(self, agent_cmd=None, **env):
         agent_cmd = agent_cmd or [sys.executable, str(self.dir / "agent.py")]
-        with mock.patch.dict(os.environ, env):
+        with mock.patch.dict(os.environ, {"FAKE_START_DELAY": "0.8", **env}):
             return chat.run_chat_test(BOT, agent_cmd, [sys.executable, str(self.dir / "bot.py")], self.dir / "runs")
 
     def test_a_faithful_agent_passes_and_the_run_directory_holds_everything(self):
@@ -233,15 +266,36 @@ class RunChatTest(unittest.TestCase):
         self.assertEqual(json.loads((run_dir / "result.json").read_text()), result)
         for name in ("events.jsonl", "bot.jsonl", "init.txt", "agent-1.stdout.log", "agent-2.stderr.log", "bot.out.log", "result.json"):
             self.assertTrue((run_dir / name).exists(), name)
-        self.assertEqual(FakeRcon.commands, [f"whitelist add {BOT}", f"whitelist remove {BOT}"])
+        self.assertEqual(FakeRcon.commands, ["whitelist list", f"whitelist add {BOT}", f"whitelist remove {BOT}"])
+
+    def test_the_script_keeps_its_order_between_the_bot_and_the_two_agents(self):
+        result, run_dir = self.play()
         journal = chat.read_jsonl(run_dir / "events.jsonl")
         self.assertEqual([e["kind"] for e in journal if e["kind"] in ("chat-start", "boot")], ["chat-start", "boot", "boot"])
-        self.assertEqual([m["text"] for m in result["messages"]][3:5], list(chat.WHILE_DOWN))
+        chat_start = next(e["t"] for e in journal if e["kind"] == "chat-start")
+        second_boot = next(e["t"] for e in reversed(journal) if e["kind"] == "boot")
+        bot_events = chat.read_jsonl(run_dir / "bot.jsonl")
+        joined = next(e["t"] for e in bot_events if e["kind"] == "joined")
+        said = [e["t"] for e in bot_events if e["kind"] == "said"]
+        first, second = result["agents"]
+        self.assertLess(chat_start, joined)
+        self.assertTrue(all(joined < at < first["ended"] for at in said[:3]), "phase A is with agent 1 running")
+        self.assertTrue(all(first["ended"] < at < second["started"] for at in said[3:5]), "phase B is with no agent running")
+        self.assertLess(second_boot, said[5])
+        self.assertLess(said[5], second["ended"])
+
+    def test_a_bot_that_speaks_before_the_agents_chat_start_loses_that_message(self):
+        really_waits = chat.wait_until
+        skip_chat_start = lambda condition, timeout, what, process=None: None if "chat-start" in what else really_waits(condition, timeout, what, process)  # noqa: E731
+        with mock.patch.object(chat, "wait_until", skip_chat_start):
+            result, _ = self.play()
+        self.assertEqual(result["verdict"], "failed")
+        self.assertEqual([m["text"] for m in result["misses"]], [chat.script_messages(BOT, chat.run.PLAYER)[0]])
 
     def test_a_message_the_agent_never_delivers_fails_the_run(self):
-        result, _ = self.play(FAKE_DROP="message 5, also during the restart")
+        result, _ = self.play(FAKE_DROP=chat.WHILE_DOWN[1])
         self.assertEqual(result["verdict"], "failed")
-        self.assertEqual([m["text"] for m in result["misses"]], ["message 5, also during the restart"])
+        self.assertEqual([m["text"] for m in result["misses"]], [chat.WHILE_DOWN[1]])
 
     def test_an_agent_that_exits_before_it_starts_fails_the_run_and_the_whitelist_is_still_cleared(self):
         result, run_dir = self.play(agent_cmd=[sys.executable, "-c", "import sys; sys.exit(3)"])
@@ -249,6 +303,63 @@ class RunChatTest(unittest.TestCase):
         self.assertIn("chat-start", result["problems"][0])
         self.assertEqual(FakeRcon.commands[-1], f"whitelist remove {BOT}")
         self.assertTrue((run_dir / "result.json").exists())
+
+    def test_a_name_that_was_whitelisted_before_the_test_is_left_on_the_whitelist(self):
+        FakeRcon.names = {BOT, "someone"}
+        result, _ = self.play()
+        self.assertEqual(result["verdict"], "ok")
+        self.assertEqual(FakeRcon.commands, ["whitelist list"])
+        self.assertEqual(FakeRcon.names, {BOT, "someone"})
+
+    def test_a_name_the_test_added_is_removed_again(self):
+        FakeRcon.names = {"someone"}
+        self.play()
+        self.assertEqual(FakeRcon.names, {"someone"})
+
+    def test_a_failing_cleanup_is_a_problem_and_the_result_is_still_written(self):
+        FakeRcon.fail = "whitelist remove"
+        result, run_dir = self.play()
+        self.assertEqual(result["verdict"], "failed")
+        self.assertTrue(any("whitelist remove failed" in problem for problem in result["problems"]))
+        self.assertEqual(statuses(result), ["ok"] * 6)
+        self.assertEqual(json.loads((run_dir / "result.json").read_text())["verdict"], "failed")
+
+    def test_an_agent_that_does_not_exit_in_time_is_stopped_and_fails_the_run(self):
+        with mock.patch.object(chat, "EXIT_GRACE_S", 0.3):
+            result, _ = self.play(FAKE_HANG="1")
+        self.assertEqual(result["verdict"], "failed")
+        self.assertTrue(all(a["terminated"] for a in result["agents"]))
+        self.assertTrue(any("did not exit within" in problem for problem in result["problems"]))
+        self.assertEqual(statuses(result), ["ok"] * 6)
+
+    def test_a_journal_that_cannot_be_read_still_leaves_a_failed_result(self):
+        result, run_dir = self.play(FAKE_CORRUPT="1")
+        self.assertEqual(result["verdict"], "failed")
+        self.assertTrue(any("JSONDecodeError" in problem for problem in result["problems"]))
+        self.assertTrue(any("could not be read" in problem for problem in result["problems"]))
+        self.assertEqual(json.loads((run_dir / "result.json").read_text())["verdict"], "failed")
+        self.assertEqual(FakeRcon.commands[-1], f"whitelist remove {BOT}")
+
+
+class Evaluate(unittest.TestCase):
+    def test_chat_gaps_are_listed_and_not_judged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            gap = {"kind": "chat-gap", "boot": "mod-2", "after": 3, "lost": None}
+            (run_dir / "events.jsonl").write_text(json.dumps({"t": "t", "kind": "chat-gap", "event": gap}) + "\n")
+            sent = chat.script_messages(BOT, "lamo")
+            bot_events = [{"t": "t", "kind": "joined"}, *({"t": "t", "kind": "said", "text": text} for text in sent)]
+            (run_dir / "bot.jsonl").write_text("".join(json.dumps(e) + "\n" for e in bot_events))
+            result = chat.evaluate(run_dir, BOT, "lamo", [], [])
+        self.assertEqual(result["gaps"], [gap])
+        self.assertEqual(result["problems"], [])
+        self.assertEqual(len(result["misses"]), 6)
+
+
+class WhitelistReply(unittest.TestCase):
+    def test_names_are_read_from_the_reply_to_whitelist_list(self):
+        self.assertEqual(chat.whitelisted("There are 2 whitelisted players: tb_alpha, Steve"), ["tb_alpha", "Steve"])
+        self.assertEqual(chat.whitelisted("There are no whitelisted players"), [])
 
 
 if __name__ == "__main__":
