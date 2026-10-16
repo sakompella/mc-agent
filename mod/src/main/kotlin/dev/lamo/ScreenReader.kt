@@ -1,7 +1,5 @@
 package dev.lamo
 
-import dev.lamo.mixin.ChatComponentAccessor
-import net.minecraft.client.GuiMessage
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.DeathScreen
@@ -23,7 +21,6 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.tags.FluidTags
 import net.minecraft.util.Mth
 import net.minecraft.world.entity.LivingEntity
-import net.minecraft.world.entity.player.ChatVisiblity
 
 /**
  * Reads what the player's screen shows. Client thread only. The one place that touches Minecraft state for
@@ -55,8 +52,8 @@ internal object ScreenReader {
         val screen = mc.screen
         val player = mc.player
         if (screen == null) {
-            if (player == null || mc.overlay != null) return ScreenReport(ScreenKind.OTHER, null, null, null, null)
-            return ScreenReport(ScreenKind.WORLD, null, hud(mc, player), null, chatLines(mc, focused = false))
+            if (player == null || mc.overlay != null) return ScreenReport(ScreenKind.OTHER, null, null, null)
+            return ScreenReport(ScreenKind.WORLD, null, hud(mc, player), null)
         }
         val kind = kindOf(screen.javaClass)
         val title = screen.title.string
@@ -65,7 +62,6 @@ internal object ScreenReader {
             title,
             hud = if (kind.showsHud && player != null) hud(mc, player) else null,
             slots = if (kind.showsSlots) slots(screen) else null,
-            chat = if (kind.showsChat) chatLines(mc, focused = true) else null,
         )
     }
 
@@ -91,29 +87,5 @@ internal object ScreenReader {
         return menu.slots
             .filter { it.isActive && it.hasItem() }
             .map { SlotItem(it.index, it.item.hoverName.string, it.item.count) }
-    }
-
-    /** The HUD chat overlay needs the HUD; the chat screen always draws chat. */
-    private fun chatLines(mc: Minecraft, focused: Boolean): List<String> {
-        if (mc.options.chatVisibility().get() == ChatVisiblity.HIDDEN) return emptyList()
-        if (!focused && mc.options.hideGui) return emptyList()
-        val chat = mc.gui.chat
-        val stored = (chat as ChatComponentAccessor)
-        return ChatLines.visible(
-            stored.lamoTrimmedMessages().map(::chatLine),
-            stored.lamoScrollbarPos(),
-            chat.linesPerPage,
-            focused,
-            mc.gui.guiTicks,
-        )
-    }
-
-    private fun chatLine(line: GuiMessage.Line): ChatLine {
-        val text = StringBuilder()
-        line.content().accept { _, _, codePoint ->
-            text.appendCodePoint(codePoint)
-            true
-        }
-        return ChatLine(text.toString(), line.addedTime(), line.endOfEntry())
     }
 }

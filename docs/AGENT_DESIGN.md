@@ -16,7 +16,7 @@ Three requirements shape everything else.
 
 - **Keep going.** The agent isn't given a task that ends. It lives in the world, decides what's worth doing, does it, notices what happened, and picks the next thing. A death, an interruption or a finished job is part of the session, not the end of it.
 - **Move while it thinks.** Sonnet takes about 2-3 s to decide. The goal-first harness stands still for that time. The agent has to keep moving sensibly through those seconds.
-- **Play fair.** A model gets only what is on the player's screen at that moment: the frame, which screen is open, the HUD, open inventories, chat on screen, and anything a hover would reveal about something already visible, such as an item's name. The `lamo` client mod may read those from the game instead of a model reading them from pixels. Coordinates, what block or entity is where, anything out of view, server data and computed facts never reach a model (ADR-0001). Output is keyboard and mouse equivalents. This is the line between our design and bots such as MCJev, which read the world through mineflayer.
+- **Play fair.** A model gets only what is on the player's screen at that moment: the frame, which screen is open, the HUD, open inventories, and anything a hover would reveal about something already visible, such as an item's name. The `lamo` client mod may read those from the game instead of a model reading them from pixels. Coordinates, what block or entity is where, anything out of view, server data and computed facts never reach a model (ADR-0001). Output is keyboard and mouse equivalents. This is the line between our design and bots such as MCJev, which read the world through mineflayer.
 
 Cost shapes it too. Paid decision calls (Perplexity Decider through OpenRouter) cost money, so they're the ones to keep few.
 
@@ -95,11 +95,11 @@ Anthropic's compaction on demand (beta `compact-2026-09-04`) would compact on th
 - **Keys can't stay stuck.** Every input carries a deadline in the bridge's own clock. A new control session revokes everything older, late commands are discarded, and repeated command ids return the same receipt. This needs a new bridge protocol, `GamePortV2`, with `acquire`, `submit`, `revoke` and `status`. The current `/input` only reports that a request was accepted.
 - **Crashes and restarts.** Running moves are marked unknown, the agent takes a fresh look, and only then continues. An old lease is never resumed.
 - **Model failures.** A timeout, a rate limit or an unreadable reply means no new movement and a fresh look.
-- **Death.** Respawning is handled on the client side (an auto-respawn option in the bridge mod, or the vanilla `immediate_respawn` gamerule), so no model has to click Respawn. The agent learns it died from what it can see: the chat death message, the HUD reset, the view jumping. It notes that its belongings and location are uncertain.
+- **Death.** Respawning is handled on the client side (an auto-respawn option in the bridge mod, or the vanilla `immediate_respawn` gamerule), so no model has to click Respawn. The agent learns it died from the death screen or from the game's death message, which arrives as a system chat event (a player's message with the same words does not count), and from the HUD reset and the view jumping. It notes that its belongings and location are uncertain.
 
 ## Later: chat as events
 
-Chat and system messages arrive as chat events in the conversation the moment the client receives them, so the agent can't miss one that scrolls away (ADR-0024, ADR-0033). The screen text still lists the chat lines on screen until #14 takes chat out of the frames.
+Chat and system messages arrive as chat events in the conversation the moment the client receives them, so the agent can't miss one that scrolls away (ADR-0024, ADR-0033). The client draws no chat lines (#14), so chat is in no frame and not in the screen text; events are the only way chat reaches the agent.
 
 ## Later: a planning layer
 

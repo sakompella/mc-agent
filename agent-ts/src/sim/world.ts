@@ -20,8 +20,6 @@ const DYING_MS = 600;
 
 const FLASH_MS = 300;
 
-const CHAT_LIFE_MS = 10_000;
-
 const MAX_HEALTH = 20;
 
 export type WorldOptions = {
@@ -42,7 +40,8 @@ export class World {
 	private dyingMs = 0;
 	private deadMs = 0;
 	private fired = 0;
-	private chat: { text: string; until: number }[] = [];
+	/** System messages the game's chat received and the mod has not yet handed over. */
+	private systemMessages: string[] = [];
 	/** What the evaluator would know. The agent never reads it. */
 	readonly evaluator = { family: "forest", seed: 4242001, scene_digest: "world-digest-canary", x: 123.5, y: 64, z: -77.25 };
 	readonly deaths: number[] = [];
@@ -74,8 +73,8 @@ export class World {
 		};
 	}
 
-	/** What the mod would report from the client: the open screen, the HUD and the chat on screen. No hotbar, no world data. */
-	screenState(nowMs: number): ScreenState {
+	/** What the mod would report from the client: the open screen and the HUD. No hotbar, no world data, and no chat: chat is not drawn. */
+	screenState(): ScreenState {
 		const base = initialScreen();
 		const open = this.screen === "inventory";
 
@@ -85,14 +84,13 @@ export class World {
 			title: open ? "Inventory" : this.screen === "death" ? "You died!" : null,
 			hud: { ...FULL_HUD, health: Math.max(0, this.health) },
 			slots: open ? [{ slot: 0, item: this.wood > 0 ? "Oak Log" : null, count: this.wood, tooltip: this.wood > 0 ? "Oak Log" : null }] : [],
-			chat: this.chat.filter((c) => c.until > nowMs).map((c) => c.text),
 		};
 	}
 
 	step(dtMs: number, nowMs: number, held: ReadonlySet<BridgeKey>): void {
 		for (let next = this.script[this.fired]; next !== undefined && next.at <= nowMs; next = this.script[this.fired]) {
 			this.fired += 1;
-			this.fire(next, nowMs);
+			this.fire(next);
 		}
 
 		if (this.dyingMs > 0) {
@@ -102,6 +100,7 @@ export class World {
 			if (this.dyingMs <= 0) {
 				this.dyingMs = 0;
 				this.screen = "death";
+				this.systemMessages.push("lamo was slain by a zombie");
 				this.wood = 0;
 				this.health = 0;
 				this.deadMs = 0;
@@ -138,11 +137,15 @@ export class World {
 		} else this.chopMs = 0;
 	}
 
-	private fire(event: WorldEvent, nowMs: number): void {
+	/** The system messages that arrived in the game's chat since the last call, oldest first. */
+	takeSystemMessages(): string[] {
+		return this.systemMessages.splice(0);
+	}
+
+	private fire(event: WorldEvent): void {
 		if (event.kind === "die") {
 			this.dyingMs = DYING_MS;
 			this.deaths.push(event.at);
-			this.chat.push({ text: "lamo was slain by a zombie", until: nowMs + CHAT_LIFE_MS });
 		} else if (event.kind === "owner-appears") {
 			this.target = "owner";
 			this.distance = 6;
