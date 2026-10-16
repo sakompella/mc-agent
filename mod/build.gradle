@@ -19,3 +19,18 @@ java { toolchain { languageVersion = JavaLanguageVersion.of(21) }; withSourcesJa
 kotlin { jvmToolchain(21) }
 tasks.withType(JavaCompile).configureEach { options.release = 21 }
 test { useJUnitPlatform(); jvmArgs '--enable-native-access=ALL-UNNAMED'; javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) } }
+
+// Offline Mixin apply probe (no game): `./gradlew offlineMixinProbe`, also run by `check`. Needs no Fabric on its classpath.
+// VulkanGlfwInitMixin targets VulkanMod, which is not on the classpath, so it is left out (-PprobeExclude=A,B replaces that list).
+sourceSets { probe { kotlin.srcDir 'probe/offline-mixin/src'; resources.srcDir 'probe/offline-mixin/res' } }
+dependencies { probeImplementation 'net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7' }
+tasks.register('offlineMixinProbe', JavaExec) {
+ dependsOn remapJar
+ classpath = sourceSets.probe.runtimeClasspath
+ mainClass = 'harness.Probe'
+ doFirst {
+  def intermediaryJar = fileTree(dir: "$gradle.gradleUserHomeDir/caches/fabric-loom/minecraftMaven/net/minecraft/minecraft-merged-intermediary", include: '*/*.jar').singleFile
+  args = [remapJar.archiveFile.get().asFile, intermediaryJar] + (project.findProperty('probeExclude') ?: 'VulkanGlfwInitMixin').tokenize(',')
+ }
+}
+check.dependsOn offlineMixinProbe
