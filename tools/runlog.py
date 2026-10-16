@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RUNS_DIR = ROOT / "logs" / "runs"
 INDEX_NAME = "index.jsonl"
 RESULT_KEYS = (
+    "verdict",
     "reached_target",
     "time_to_reach_s",
     "min_distance",
