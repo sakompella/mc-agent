@@ -24,6 +24,9 @@ object HiddenMode {
     const val TINYFD_MESSAGE_BOX =
         "Lorg/lwjgl/util/tinyfd/TinyFileDialogs;tinyfd_messageBox(Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Z)Z"
 
+    /** Mixin target descriptor for GLFW.glfwCreateWindow, shared by the window-creation hooks in WindowMixin. */
+    const val GLFW_CREATE_WINDOW = "Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J"
+
     private val ENABLED = run {
         // An old launcher would pass the pre-rename property. Ignoring it would show the window.
         if (System.getProperty("clef.hidden") != null) halt(EXIT_SETUP_FAILED, "clef.hidden was renamed to lamo.hidden")
