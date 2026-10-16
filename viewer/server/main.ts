@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import { join, normalize } from "node:path";
 import { parseArgs } from "node:util";
 import type { ServerWebSocket } from "bun";
-import { bindHost, type FeedConfig, ownOrigins, parseFeedConfig } from "./config.ts";
+import type { Result } from "better-result";
+import { type BadSetting, bindHost, type FeedConfig, ownOrigins, parseFeedConfig } from "./config.ts";
 
 const VIEWER = join(import.meta.dir, "..");
 
@@ -32,11 +33,19 @@ const { values } = parseArgs({
 	},
 });
 
-const host = bindHost(values.host).unwrap();
+/** The setting, or a one-line message and exit: these are mistakes in how the server was started. */
+function setting<T>(result: Result<T, BadSetting>): T {
+	if (result.isOk()) return result.value;
+
+	console.error(`viewer server: ${result.error.message}`);
+	process.exit(2);
+}
+
+const host = setting(bindHost(values.host));
 
 const port = Number(values.port);
 
-const feed: FeedConfig = parseFeedConfig(readFileSync(values.config, "utf8")).unwrap();
+const feed: FeedConfig = setting(parseFeedConfig(readFileSync(values.config, "utf8")));
 
 const origins = ownOrigins(host, port);
 
