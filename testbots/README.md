@@ -32,6 +32,10 @@ Every check writes `logs/testbots/<UTC timestamp>-<name>/` at the repo root, whe
 
 The exit code is 0 for `ok` and 1 for `failed`.
 
+### Chat driver
+
+`bun run chat-driver --events FILE [--name tb_alpha]` joins the real server and then reads commands from stdin, one per line: `say <text>` (the text after the first space, as it is) and `leave`. Closing stdin does not leave; send `leave`. It appends one JSON line per event to `FILE`: `joined`, `said`, `heard` (`position` and `text`, every line it hears, its own echo and system lines too), `kicked`, `error` and `ended`, each with a UTC time `t`. It exits 0 once the bot has left or been disconnected, and 1 if it could not join. `liveeval/chat.py` (`python -m liveeval chat`) drives it, so it chooses when each message goes out.
+
 ## Script API
 
 ```ts

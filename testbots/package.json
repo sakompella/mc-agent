@@ -6,7 +6,8 @@
   "scripts": {
     "check": "tsc --noEmit -p .",
     "test": "bun test",
-    "live-check": "bun run src/live-check.ts"
+    "live-check": "bun run src/live-check.ts",
+    "chat-driver": "bun run src/chat-driver.ts"
   },
   "dependencies": {
     "better-result": "3.0.1",

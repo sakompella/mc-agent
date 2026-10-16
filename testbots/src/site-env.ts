@@ -41,3 +41,10 @@ export function serverFrom(file: ReadonlyMap<string, string>, environment: Reado
 
 	return Result.ok({ host, port });
 }
+
+/** `serverFrom` with the file read from `path`. A missing file is the same as an empty one. */
+export async function serverFromSiteEnvFile(path: string, environment: Readonly<Record<string, string | undefined>>): Promise<Result<Server, BadServerConfig>> {
+	const text = await Bun.file(path).text().catch(() => "");
+
+	return serverFrom(parseSiteEnv(text), environment);
+}
