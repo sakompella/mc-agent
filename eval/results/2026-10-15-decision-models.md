@@ -1,5 +1,7 @@
 # Decision models on the screenshot eval (2026-10-15)
 
+> **Update 2026-10-16:** the guardrail now allows 13 models and they have run. See `2026-10-16-decision-models.md`: Mercury Decide, d1-ultra and Mercury Decide :free can't be told apart from the Decider, the Decider stays the pick, and the Luna emulation can't replace GPT-6 Luna Decisions (72.9% same action). The text below is the 2026-10-15 state, when the guardrail refused everything but the Decider.
+
 Perplexity Decider v1.1 is still the best classifier for the movement controller, but this run didn't test whether any newly allowed model beats it. The OpenRouter guardrail on this key's workspace refused every decision model except the Decider, so the comparison you asked for is mostly unrun. The one new measurement is an emulation of GPT-6 Luna Decisions: plain `gpt-6-luna` through the endpoint. It scored 76.4% on base action against the Decider's 84.7%.
 
 Same 168 cases (144 action and 216 perception questions), one 640x360 PNG each, images on, scored with `eval/score.py` unchanged. Scores are in `scores_20261015_decision_models.json`. The Decider and Haiku rows reuse their existing results files, and neither was rerun.

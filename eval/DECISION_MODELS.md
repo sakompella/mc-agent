@@ -1,6 +1,6 @@
 # Decision models (Jev style) handoff
 
-Status as of 2026-10-15. Every number below comes from `eval/scores.json` and `eval/results/*.jsonl` unless it names another source. The 2026-10-15 rows (Decider rerun, Haiku 5.5, Jev 1.14) are scored in `eval/results/scores_20261015_jev_decider_haiku.json` and written up in `eval/results/2026-10-15-jev-decider-haiku.md`. The later 2026-10-15 run (GPT-6 Luna emulation through the endpoint, and the OpenRouter decision models that the guardrail refused) is scored in `eval/results/scores_20261015_decision_models.json` and written up in `eval/results/2026-10-15-decision-models.md`. Read `eval/README.md` and `eval/DESIGN.md` for dataset and scoring rules.
+Status as of 2026-10-16. Every number below comes from `eval/scores.json` and `eval/results/*.jsonl` unless it names another source. The 2026-10-15 rows (Decider rerun, Haiku 5.5, Jev 1.14) are scored in `eval/results/scores_20261015_jev_decider_haiku.json` and written up in `eval/results/2026-10-15-jev-decider-haiku.md`. The later 2026-10-15 run (GPT-6 Luna emulation through the endpoint, and the OpenRouter decision models that the guardrail refused) is scored in `eval/results/scores_20261015_decision_models.json` and written up in `eval/results/2026-10-15-decision-models.md`. The 2026-10-16 runs (the OpenRouter decision models the guardrail now allows: Jev 1.14 and 1.13, the three Clefs, Mercury Decide and its free variant, d1-ultra, Span-02, Luna Decisions, Classify-1) are scored in `eval/results/scores_20261016_new_models.json`, `scores_20261016_openrouter_c10.json` and `scores_20261016_jev_diagnostics.json`, and written up in `eval/results/2026-10-16-decision-models.md`. Read `eval/README.md` and `eval/DESIGN.md` for dataset and scoring rules.
 
 ## 1. What a decision model is here
 
@@ -42,9 +42,15 @@ How each ran:
 | `@cf/cloudflare/clef-flash`, `@cf/cloudflare/clef` (27B) | Cloudflare Workers AI | `clef_cloud_flash_eval.jsonl`, `clef_cloud_27b_eval.jsonl`, `clef_cloud_usage.json` |
 | `pplx-decider-v1.1-27b` (resolved `pplx-decider-v1.1-27b-20261006`) | OpenRouter | `pplx_eval.jsonl`, rerun `pplx_20261015_eval.jsonl` |
 | Claude Haiku 5.5 (`claude-haiku-5-5`, thinking off, one sample) | The Anthropic Messages API | `haiku_messages_eval.jsonl` |
-| TypeSafe Jev 1.14 (`typesafe/jev-1.14`) | OpenRouter | not run: blocked by the workspace guardrail |
+| TypeSafe Jev 1.14 and 1.13 (`typesafe/jev-1.14`, `typesafe/jev-1.13`) | OpenRouter | `jev_1_14_eval.jsonl`, `jev_1_13_eval.jsonl`, plus diagnostics `jev_1_14_reversed_eval.jsonl` and `jev_1_14_assets_eval.jsonl` (the `assets` shape drops the image, not a valid image row) |
+| OpenRouter Clef 27B, Clef Flash, Clef Omni (`cloudflare/clef`, `-flash`, `-omni`) | OpenRouter | `or_clef_eval.jsonl`, `or_clef_flash_eval.jsonl`, `or_clef_omni_eval.jsonl` |
+| Mercury Decide, Mercury Decide :free (`inception/mercury-decide`) | OpenRouter | `mercury_decide_eval.jsonl`, `mercury_decide_run2_eval.jsonl`, `mercury_decide_free_eval.jsonl` |
+| d1-ultra (`liquid/d1-ultra`) | OpenRouter | `liquid_d1_ultra_eval.jsonl`, `liquid_d1_ultra_run2_eval.jsonl` |
+| Span-02 (`respan/span-02`) | OpenRouter | `span_02_eval.jsonl` |
+| GPT-6 Luna Decisions (`openai/gpt-6-luna-decisions`) | OpenRouter | `luna_decisions_eval.jsonl`, `luna_decisions_run2_eval.jsonl` |
+| Classify-1 (`scaledown/classify-1`) | OpenRouter, image as `state.document` | `classify_1_eval.jsonl` (`base` and `base_no_image`) |
 | `gpt-6-luna` emulating GPT-6 Luna Decisions (reasoning off, stated per-option probabilities) | An OpenAI-compatible chat API | `luna_emulated_eval.jsonl` |
-| 22 other OpenRouter decision models (Jev 1.13, Classify-1, Clef, Clef Flash, Clef Omni, Luna Decisions, Mercury Decide and others) | OpenRouter | not run: blocked by the workspace guardrail, error bodies in `decisions_probe_20261015.jsonl` |
+| `liquid/d1`, Drex v2.0 and v1.5, Microsoft-Decision-1, Solar Decide (and Flash), Span-01, Span-01 Lite (and :free), Kev 4B, Tev1 4B | OpenRouter | not run: still refused by the guardrail at 23:xx on 2026-10-16 (`decisions_probe_20261016b.jsonl`). `~typesafe/jev-latest` is allowed but resolves to Jev 1.14, so it wasn't run again |
 
 Accuracy (%). Action = acceptable-set accuracy over 144 action questions. Perception = 216 questions (includes the all-no underwater check, which inflates it). Per-category columns are action accuracy on base, 24 questions each.
 
@@ -60,7 +66,19 @@ Accuracy (%). Action = acceptable-set accuracy over 144 action questions. Percep
 | pplx-decider-v1.1-27b, rerun 2026-10-15 | 84.7 / 86.1 / 84.0 | 92.6 | not run | 45.8 / 100.0 / 95.8 |
 | Claude Haiku 5.5 | 71.5 / 77.1 / 72.2 | 93.5 | not run | 20.8 / 41.7 / 75.0 |
 | gpt-6-luna emulation, 2026-10-15 | 76.4 / not run / not run | 93.5 | not run | 50.0 / 100.0 / 66.7 |
-| Jev 1.14, Luna Decisions and 20 other OpenRouter decision models | blocked | blocked | blocked | blocked |
+| Mercury Decide (OpenRouter, 10 in flight, 2026-10-16) | 86.8 / not run / not run | 93.5 | not run | 62.5 / 95.8 / 95.8 |
+| Mercury Decide :free (OpenRouter, 10 in flight) | 85.4 / not run / not run | 93.5 | not run | 58.3 / 95.8 / 95.8 |
+| d1-ultra (OpenRouter, 10 in flight) | 86.1 / not run / not run | 96.3 | not run | 37.5 / 83.3 / 95.8 |
+| GPT-6 Luna Decisions (OpenRouter, 10 in flight) | 79.9 / not run / not run | 96.3 | not run | 45.8 / 75.0 / 100.0 |
+| Clef 27B on OpenRouter (10 in flight) | 77.1 / not run / not run | 92.1 | not run | 45.8 / 79.2 / 58.3 |
+| Span-02 (OpenRouter, 10 in flight) | 75.0 / not run / not run | 93.5 | not run | 37.5 / 41.7 / 83.3 |
+| Jev 1.14 (OpenRouter, 10 in flight) | 67.4 / not run / not run | 92.1 | not run | 0 / 16.7 / 95.8 |
+| Jev 1.14, options reversed (diagnostic) | 64.6 / not run / not run | 92.6 | not run | 0 / 16.7 / 70.8 |
+| Jev 1.13 (OpenRouter, 10 in flight) | 54.2 / not run / not run | 90.7 | not run | 0 / 4.2 / 25.0 |
+| Clef Flash on OpenRouter (10 in flight) | 50.0 / not run / not run | 91.7 | not run | 0 / 0 / 33.3 |
+| Clef Omni (OpenRouter, 10 in flight) | 49.3 / not run / not run | 92.1 | not run | 45.8 / 0 / 45.8 |
+| Classify-1 (OpenRouter, image sent as `state.document`) | 48.6 / not run / not run | 88.9 | 20.8 / 44.4 | 4.2 / 16.7 / 8.3 |
+| Jev 1.14, `assets` shape (**not a valid image row**: OpenRouter dropped the image, input tokens 561 against 1,168) | 16.7 / not run / not run | 47.2 | not run | 0 / 0 / 0 |
 
 Calibration, latency and cost, all on base. ECE and mean confidence are for action questions (10 bins, acceptable-set correctness). Latency is per request in ms, nearest-rank over 168 decisions, so it includes the first cold call. Tokens are mean input tokens per decision. Cost is per 1,000 decisions at list price (Codiv and OpenJev use free signup credit, local runs cost nothing).
 
@@ -78,14 +96,31 @@ Calibration, latency and cost, all on base. ECE and mean confidence are for acti
 | gpt-6-luna emulation | 0.188 / 0.884 | 2360 / 4223 / 5027 | 646 | 0.109 list |
 | pplx-decider-v1.1-27b, 10 in flight, unpaced | 0.120 / 0.729 | 588 / 863 / 4661 | 845 | 0.0169 |
 | gpt-6-luna emulation, 10 in flight, unpaced (action 74.3) | 0.162 / 0.900 | 2131 / 3798 / 4870 | 646 | 0.109 list |
+| Mercury Decide, 10 in flight | 0.107 / 0.881 | 525 / 1415 / 2027 | 536 | 0.0107 |
+| Mercury Decide :free, 10 in flight | 0.105 / 0.874 | 480 / 1418 / 1748 | 536 | 0 |
+| d1-ultra, 10 in flight | 0.203 / 0.658 | 287 / 599 / 923 | 1007 | 0.0423 |
+| GPT-6 Luna Decisions, 10 in flight | 0.237 / 0.650 | 320 / 479 / 512 | 605 | 0.0605 |
+| Clef 27B on OpenRouter, 10 in flight | 0.119 / 0.651 | 685 / 1471 / 1755 | 620 | 0.149 |
+| Span-02, 10 in flight | 0.078 / 0.753 | 729 / 2088 / 2306 | 947 | 0.0095 |
+| Jev 1.14, 10 in flight | 0.068 / 0.648 | 238 / 318 / 481 | 1169 | 0.049 |
+| Jev 1.14, options reversed (diagnostic) | 0.080 / 0.650 | 236 / 316 / 881 | 1168 | 0.049 |
+| Jev 1.13, 10 in flight | 0.207 / 0.730 | 305 / 1023 / 1162 | 1168 | 0.049 |
+| Clef Flash on OpenRouter, 10 in flight | 0.113 / 0.474 | 706 / 1121 / 1878 | 620 | 0.024 |
+| Clef Omni, 10 in flight | 0.092 / 0.401 | 544 / 836 / 983 | 616 | 0.092 |
+| Classify-1 (image as `state.document`), 10 in flight | 0.126 / 0.418 | 397 / 699 / 4041 | 1234 | 0.0494 |
+| Jev 1.14, `assets` shape (**not a valid image row**) | 0.463 / 0.624 | 202 / 256 / 279 | 561 | 0.024 |
 
 Timing boundaries differ. Local Clef uses its own MLX timer. d1 wraps `system_one` with MPS sync and excludes PNG decode. OpenJev, Cloudflare and OpenRouter include HTTP. Cloudflare Clef-Flash runs the same model as local Clef-Flash (the 4-bit build differs slightly), so action base differs by 1.4 points.
 
 Notes that matter:
 
-- 2026-10-15: the Decider rerun reproduced its accuracy and ECE exactly (same checkpoint), but p50 latency rose from 343 to 579 ms. Haiku 5.5 sees as well as the Decider (perception 93.5) but chose `forward` in 14 of 24 hazard scenes while naming the hazard correctly in 23. Its probabilities are one-hot vote shares from one sample, so its confidence is always 1.0 and can't gate a fallback. Jev 1.14 accepts images but returns 404 `model-ignored-by-guardrail` on this OpenRouter workspace.
+- 2026-10-15: the Decider rerun reproduced its accuracy and ECE exactly (same checkpoint), but p50 latency rose from 343 to 579 ms. Haiku 5.5 sees as well as the Decider (perception 93.5) but chose `forward` in 14 of 24 hazard scenes while naming the hazard correctly in 23. Its probabilities are one-hot vote shares from one sample, so its confidence is always 1.0 and can't gate a fallback. Jev 1.14 returned 404 `model-ignored-by-guardrail` that day; it ran on 2026-10-16 (below).
 
-- 2026-10-15, later run: OpenRouter's guardrail refused all 22 non-Decider decision models on this key, so none of them is scored. Plain `gpt-6-luna` through the endpoint, standing in for Luna Decisions, got 76.4% action and all 24 hazards right, but has ECE 0.188 and a p50 of 2.4 s. It hasn't been compared with the Luna Decisions, which is blocked too. With 10 requests in flight and no pacing (the 10-game operating point), the Decider's p50 and p95 barely moved (588 and 863 ms), and neither the Decider nor the endpoint returned a 429. The Decider is deterministic, but the Luna emulation changed 18% of its actions between two runs on the same inputs.
+- 2026-10-15, later run: OpenRouter's guardrail refused all 22 non-Decider decision models on this key at the time, so none of them was scored then. Plain `gpt-6-luna` through the endpoint, standing in for Luna Decisions, got 76.4% action and all 24 hazards right, but has ECE 0.188 and a p50 of 2.4 s. It hasn't been compared with the Luna Decisions, which is blocked too. With 10 requests in flight and no pacing (the 10-game operating point), the Decider's p50 and p95 barely moved (588 and 863 ms), and neither the Decider nor the endpoint returned a 429. The Decider is deterministic, but the Luna emulation changed 18% of its actions between two runs on the same inputs.
+- 2026-10-16: the guardrail now allows 13 models, and the ones not yet run ran with images at 10 in flight (full write-up in `eval/results/2026-10-16-decision-models.md`). Action: Mercury Decide 86.8, d1-ultra 86.1, Mercury Decide :free 85.4, Decider 84.7, Luna Decisions 79.9, Clef 27B 77.1, Span-02 75.0, Jev 1.14 67.4. A paired sign test finds Mercury Decide, Mercury Decide :free and d1-ultra indistinguishable from the Decider (p of 0.55, 1.0 and 0.80). The Decider is the only model with 24 of 24 hazard scenes right (Mercury 23, d1-ultra 20, Luna Decisions 18, Jev 1.14 4). Luna Decisions and the Decider return identical answers on every run, Mercury Decide agrees with itself on 96.5% of actions and d1-ultra on 91.7%.
+- 2026-10-16, Luna: the `gpt-6-luna` emulation picks the same action as Luna Decisions on 72.9% of questions (its own run-to-run figure is 81.9%), is 6.7 times slower at p50, is overconfident where Luna Decisions is underconfident, and fails the other way on hazards (95.8 against 75.0) and hostile scenes (54.2 against 100). It can't stand in for the paid model.
+- 2026-10-16, Jev 1.14 has the best calibration (ECE 0.068) and is among the fastest (p50 238 ms), but chose `forward`, `jump_forward` or `close_menu` in 20 of 24 hazard scenes. With the options reversed it made the same choice on 90.3% of actions, so this isn't a first-option bias. Jev rounds probabilities to two decimals, so a distribution can sum to 0.99; the adapter accepts up to 0.005 of drift per option before renormalizing, and the scorer is unchanged.
+- 2026-10-16, Classify-1 takes no `image_url` parts (400). The adapter sends the screenshot as ScaleDown's `state.document`, which scores 48.6% against 20.8% with no image, so the image is used, but it may not be read like the other models' vision input.
 - Perplexity Decider is the best model on this set and is the cheapest hosted one: 1,000 base decisions cost about $0.017. All 672 pplx rows cost about $0.0098 total. It does best on hazard and hostile, but still gets only 45.8% on obstacle.
 - Cloudflare `clef` 27B is second. Latency is the weakest of the hosted options (p95 1.7 s).
 - Obstacle is the weak category. Only the 27B models (Cloudflare clef, pplx) clear 45%. Every other model scores 0.0% at base (see section 5 for the `close_menu`/`forward` bias).
@@ -202,11 +237,13 @@ python3 eval/eval_run.py --backend haiku --output eval/results/haiku_messages_ev
 | Endpoint | `POST https://openrouter.ai/api/alpha/decisions`, model `typesafe/jev-1.14` (env `JEV_MODEL`) |
 | Images | Header `TypeSafe-Danger-Zone-Images: true`. The adapter puts the image in a `state` array as for the Decider. That shape is unconfirmed for Jev, so check that input tokens rise with the image before a full run |
 | Price | $0.042 per M input tokens, output free |
-| Status | Blocked: 404 `model-ignored-by-guardrail`. Allow TypeSafe at https://openrouter.ai/workspaces/default/guardrails |
+| Status | Runs since 2026-10-16 (the guardrail allows it). `--backend decisions` with `DECISIONS_MODEL=typesafe/jev-1.14` is the current path; `DECISIONS_REQUEST_SHAPE=assets` drops the image on OpenRouter, so don't use it for an image run |
 
 ```sh
 python3 eval/eval_run.py --backend jev --output eval/results/jev_1_14_eval.jsonl
 ```
+
+With `~typesafe/jev-latest` the response resolves to `typesafe/jev-1.14-20261014`, so it needs no separate run.
 
 ### Any OpenRouter decision model
 
@@ -214,7 +251,9 @@ python3 eval/eval_run.py --backend jev --output eval/results/jev_1_14_eval.jsonl
 |---|---|
 | Endpoint | `POST https://openrouter.ai/api/alpha/decisions`, `--backend decisions` with `DECISIONS_MODEL=<slug>` |
 | Labels and shapes | `DECISION_MODELS` in `eval/adapters.py`. Images go in a `state` array as `image_url` parts, the shape OpenRouter documents for every Decisions model. `DECISIONS_REQUEST_SHAPE=assets` sends TypeSafe's native `assets` shape instead |
-| Live check | `eval/run_decisions.sh <slug> <output>` runs 2 cases with and without the image, stops if input tokens don't rise, prints the cost estimate, then runs the full set |
+| Live check | `eval/run_decisions.sh <slug> <output>` runs 2 cases with and without the image, stops if input tokens don't rise, prints the cost estimate, then runs the full set. Use `EVAL_REQUESTS_PER_MINUTE=0 CONCURRENCY=10` for the 10-game load |
+| Classify-1 | `DECISION_MODELS` points it at `scaledown_request`: `state.text` plus the screenshot as `state.document` (image_url parts get a 400). Run the no-image row as `DECISIONS_MODEL=scaledown/classify-1 python3 eval/eval_run.py --backend decisions --variants base --no-image ...` |
+| Allowed models (2026-10-16) | Decider v1.1, d1-ultra, Span-02, Classify-1, GPT-6 Luna Decisions, Mercury Decide and :free, Clef Omni, Clef Flash, Clef, Jev 1.14, Jev Latest, Jev 1.13. `liquid/d1` and the text-only models (Drex, Microsoft-Decision-1, Solar, Span-01 family, Kev, Tev1) are still refused |
 | Probe | `python3 eval/probe_decisions.py eval/images/hazard-000.png <slug>...` makes one cheap call per model and prints the error body on refusal |
 
 ### GPT-6 Luna emulation through the endpoint
@@ -235,7 +274,7 @@ EVAL_REQUESTS_PER_MINUTE=0 python3 eval/eval_run.py --backend luna_emulated --va
 
 ```sh
 python3 eval/score.py --results eval/results/*.jsonl --output eval/scores.json
-python3 -m unittest discover -s eval -p test_eval.py   # 20 tests
+python3 -m unittest discover -s eval -p test_eval.py   # 29 tests
 ```
 
 The scorer keys groups by `backend/variant`. Pass all result files, or earlier groups drop out of `scores.json`. Two files with the same backend and variant (for example `pplx_eval.jsonl` and `pplx_20261015_eval.jsonl`) can't be scored together, so score reruns into their own file. `eval/summarize_runs.py` prints the table columns from a scores file and its result files.
@@ -292,7 +331,8 @@ Consequence for the new rows: pplx and Cloudflare 27B beat the 81.25% category-m
 
 | Role | Choice | Reason |
 |---|---|---|
-| Hosted default | Perplexity Decider (`pplx-decider-v1.1-27b`) | Highest action accuracy (84.7% base), 100% on hazard actions, calibrated probabilities, p50 343 to 579 ms, about $0.017 per 1,000 decisions. Still the pick after the 2026-10-15 comparisons with Haiku 5.5 and the gpt-6-luna emulation. Jev 1.14, Clef Omni, Mercury Decide and Luna Decisions are untested, because the guardrail blocks them |
+| Hosted default | Perplexity Decider (`pplx-decider-v1.1-27b`) | 84.7% action, 100% on hazard actions (the only model with 24 of 24), ECE 0.120, identical answers on every run, p50 343 to 588 ms, about $0.017 per 1,000 decisions. Still the pick after the 2026-10-16 runs of every allowed model: Mercury Decide (86.8%), d1-ultra (86.1%) and Mercury Decide :free (85.4%) can't be told apart from it (paired p of 0.55, 0.80, 1.0) and each misses at least one hazard scene |
+| Second hosted model | Mercury Decide (`inception/mercury-decide`) | Same accuracy within noise, best obstacle score (62.5%), $0.0107 per 1,000, a different provider (hypothesis: useful if the Decider is rate-limited or down; untested). Weaker on open_path (66.7%), p95 1.4 s, and 96.5% self-agreement between runs |
 | Control-path stand-in | Claude Haiku 5.5 through the endpoint | 71.5% action, 41.7% on hazard actions, and one-hot confidence. Use only for testing the path (ADR-0019) |
 | Fallback | Clef 27B on Cloudflare | 79.9% base, free allowance, same SystemOne shape. Slower (p95 1680 ms) |
 | Offline work | Local Clef-Flash 4-bit | Works without network. Use `compact` (54.9% action) |
