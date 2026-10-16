@@ -14,7 +14,7 @@ import { classifierPolicy } from "../policy/classifier.ts";
 import { deciderModel, deciderProvider } from "../policy/decider.ts";
 import { sonnetGui } from "../policy/gui-sonnet.ts";
 import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
-import type { ControllerPath, WorldPath } from "../domain.ts";
+import type { ActionMode, ControllerPath, WorldPath } from "../domain.ts";
 import { type CallUsage, type ControlPolicy, DRIVE_CHOICES, type GuiPolicy } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
 import { AgentRuntime } from "../runtime.ts";
@@ -23,7 +23,15 @@ import { BridgePort } from "./bridge-port.ts";
 import { pixelAnalyzer } from "./pixels.ts";
 import { type CallCost, StepLog, type StepUsage } from "./steps.ts";
 
-export const MOVEMENT_BACKENDS = ["decider", "haiku"] as const;
+export const ACTION_MODES = ["cruise", "careful"] as const satisfies readonly ActionMode[];
+
+/** Instinct, in cruise: the Decider (ADR-0019), or the Haiku classifier mock as its stand-in. */
+export const INSTINCT_BACKENDS = ["decider", "haiku"] as const;
+
+export type InstinctBackend = (typeof INSTINCT_BACKENDS)[number];
+
+/** Movement, in careful. */
+export const MOVEMENT_BACKENDS = ["haiku"] as const;
 
 export type MovementBackend = (typeof MOVEMENT_BACKENDS)[number];
 
@@ -41,6 +49,11 @@ export type EpisodeOptions = {
 	seconds: number;
 	/** The step log liveeval reads. Default: `steps.jsonl` in the run directory. */
 	log: string | null;
+	/** The action mode the run starts in. */
+	actionMode: ActionMode;
+	/** Instinct's backend, used in cruise. */
+	instinct: InstinctBackend;
+	/** Movement's backend, used in careful. */
 	movement: MovementBackend;
 	/** Where every Claude call goes. Resolved at startup, so a missing variable is a plain error before the episode starts. */
 	endpoint: ClaudeEndpoint;
@@ -102,7 +115,8 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	const label = Value.Check(LabelledContext, context) ? context.label : options.objective === null ? "session" : "async";
 	const dir = runDirectory(REPO_ROOT, label);
 	const stepsFile = options.log ?? join(dir, "steps.jsonl");
-	const movementName = options.movement === "decider" ? "decider" : "haiku-mock";
+	const instinctName = options.instinct === "decider" ? "decider" : "haiku-mock";
+	const movementName = "haiku-mock";
 
 	const recorder = new RunRecorder(dir, label, {
 		schema: 1,
@@ -116,7 +130,10 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		argv: [...options.argv],
 		limits: { seconds: options.seconds },
 		model: { id: SONNET_MEDIUM.id, request_fields: { ...thinkingFields(SONNET_MEDIUM.thinking) } },
-		controllers: { movement: movementName, gui: `${SONNET_LOW.id} ${SONNET_LOW.thinking.kind === "adaptive" ? SONNET_LOW.thinking.effort : "off"}` },
+		action_mode: options.actionMode,
+		instinct: options.instinct,
+		movement: options.movement,
+		controllers: { instinct: instinctName, movement: movementName, gui: `${SONNET_LOW.id} ${SONNET_LOW.thinking.kind === "adaptive" ? SONNET_LOW.thinking.effort : "off"}` },
 		height_grid: options.heightGrid,
 		crosshair: options.crosshair,
 		entities: options.entities,
@@ -125,7 +142,9 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 
 	const models = createModels();
 	models.setProvider(claudeProvider(endpoint));
-	models.setProvider(options.movement === "decider" ? deciderProvider() : haikuMockProvider({ endpoint }));
+	models.setProvider(haikuMockProvider({ endpoint }));
+
+	if (options.instinct === "decider") models.setProvider(deciderProvider());
 	const store = new FrameStore();
 	const readFrame = (image: Parameters<FrameStore["read"]>[0]) => store.read(image).unwrapOr(new Uint8Array());
 	const costs = new CallCosts();
@@ -140,9 +159,8 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		recorder.saveFrame(bytes.value);
 	};
 
-	const classifierModel = options.movement === "decider" ? deciderModel() : haikuMockModel(endpoint.baseUrl);
-	const inner = classifierPolicy({ models, model: classifierModel, readFrame, timeoutMs: 5000 });
-	const innerInstinct = classifierPolicy({ models, model: classifierModel, readFrame, timeoutMs: 5000, choices: DRIVE_CHOICES });
+	const inner = classifierPolicy({ models, model: haikuMockModel(endpoint.baseUrl), readFrame, timeoutMs: 5000 });
+	const innerInstinct = classifierPolicy({ models, model: options.instinct === "decider" ? deciderModel() : haikuMockModel(endpoint.baseUrl), readFrame, timeoutMs: 5000, choices: DRIVE_CHOICES });
 
 	/** A world path's policy, with every call recorded with its latency, its usage and cost when the service reported them, even for a failed call. */
 	const recorded = (path: WorldPath, service: string, policy: ControlPolicy): ControlPolicy => ({
@@ -160,7 +178,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	});
 
 	const movement = recorded("movement", `movement-${movementName}`, inner);
-	const instinct = recorded("instinct", `instinct-${movementName}`, innerInstinct);
+	const instinct = recorded("instinct", `instinct-${instinctName}`, innerInstinct);
 
 	const innerGui = sonnetGui({ readFrame, endpoint });
 
@@ -205,7 +223,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		storage: await openNodeSqliteStorage(join(dir, "session.sqlite")),
 		models,
 		model: { provider: CLAUDE_PROVIDER, modelId: SONNET_MEDIUM.id },
-		actionMode: "careful",
+		actionMode: options.actionMode,
 		instinct,
 		movement,
 		gui,
@@ -263,7 +281,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		throw new Error(`the bridge did not start: ${started.error.message}`);
 	}
 
-	console.error(`run: ${dir}\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}`);
+	console.error(`run: ${dir}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}`);
 
 	const timer = setTimeout(wake, options.seconds * 1000);
 	await ended;

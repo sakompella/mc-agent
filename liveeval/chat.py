@@ -232,7 +232,7 @@ class ChatRun:
     def start_agent(self, seconds: float) -> subprocess.Popen:
         n = len(self.agents) + 1
         (self.run_dir / "init.txt").write_text(OPENING)
-        args = ["--session", "--init", str(self.run_dir / "init.txt"), "--seconds", str(seconds), "--movement", "haiku"]
+        args = ["--session", "--init", str(self.run_dir / "init.txt"), "--seconds", str(seconds), "--mode", "careful", "--movement", "haiku"]
         context = {"label": "chat", "scenario": "chat", "bot": self.bot_name}
         started = utc_now()
         with (self.run_dir / f"agent-{n}.stdout.log").open("w") as out, (self.run_dir / f"agent-{n}.stderr.log").open("w") as err:
