@@ -1,11 +1,12 @@
 package dev.lamo
 
-import net.jqwik.api.Arbitraries
-import net.jqwik.api.Arbitrary
-import net.jqwik.api.ForAll
-import net.jqwik.api.Property
-import net.jqwik.api.Provide
-import net.jqwik.api.constraints.IntRange
+import dev.hegel.Generators.booleans
+import dev.hegel.Generators.composite
+import dev.hegel.Generators.fromRegex
+import dev.hegel.Generators.integers
+import dev.hegel.Generators.lists
+import dev.hegel.HegelTest
+import dev.hegel.TestCase
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -39,32 +40,33 @@ class ChatLinesTest {
         assertEquals(emptyList<String>(), ChatLines.visible(emptyList(), 0, 10, focused = true, nowTick = 0))
     }
 
-    @Provide
-    fun chats(): Arbitrary<List<ChatLine>> = Arbitraries.integers().between(0, 500).flatMap { tick ->
-        Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(8).flatMap { text ->
-            Arbitraries.of(true, false).map { end -> ChatLine(text, tick, end) }
-        }
-    }.list().ofMaxSize(40)
+    private val chats = lists(
+        composite<ChatLine> { tc: TestCase -> ChatLine(tc.draw(fromRegex("[A-Za-z]{1,8}")), tc.draw(integers().min(0).max(500)), tc.draw(booleans())) },
+    ).maxSize(40)
 
-    @Property
-    fun focusedChatShowsEveryDrawnCharacterOnce(
-        @ForAll("chats") chat: List<ChatLine>,
-        @ForAll @IntRange(min = 0, max = 45) scroll: Int,
-        @ForAll @IntRange(min = 1, max = 20) perPage: Int,
-    ) {
+    @HegelTest
+    fun focusedChatShowsEveryDrawnCharacterOnce(tc: TestCase) {
+        val chat = tc.draw(chats, "chat")
+        val scroll = tc.draw(integers().min(0).max(45), "scroll")
+        val perPage = tc.draw(integers().min(1).max(20), "perPage")
         val drawn = chat.drop(scroll).take(perPage).reversed()
         val shown = ChatLines.visible(chat, scroll, perPage, focused = true, nowTick = 0)
         assertEquals(drawn.joinToString("") { it.text }, shown.joinToString(""))
     }
 
-    @Property
-    fun fadingOnlyRemovesLines(
-        @ForAll("chats") chat: List<ChatLine>,
-        @ForAll @IntRange(min = 0, max = 800) now: Int,
-    ) {
+    @HegelTest
+    fun fadingOnlyRemovesLines(tc: TestCase) {
+        val chat = tc.draw(chats, "chat")
+        val pageLines = chat.take(20)
+        // Half the time the clock is set against one drawn line's age, around the fade, where a line is on the edge of being dropped.
+        val now = if (pageLines.isNotEmpty() && tc.draw(booleans(), "againstALine")) {
+            pageLines[tc.draw(integers().min(0).max(pageLines.size - 1), "line")].addedTick + ChatLines.FADE_TICKS + tc.draw(integers().min(-2).max(2), "nudge")
+        } else {
+            tc.draw(integers().min(0).max(800), "now")
+        }
         val focused = ChatLines.visible(chat, 0, 20, focused = true, nowTick = now).joinToString("")
         val unfocused = ChatLines.visible(chat, 0, 20, focused = false, nowTick = now).joinToString("")
         assertTrue(unfocused.length <= focused.length)
-        assertTrue(chat.take(20).filter { now - it.addedTick < ChatLines.FADE_TICKS }.sumOf { it.text.length } == unfocused.length)
+        assertEquals(pageLines.filter { now - it.addedTick < ChatLines.FADE_TICKS }.sumOf { it.text.length }, unfocused.length)
     }
 }
