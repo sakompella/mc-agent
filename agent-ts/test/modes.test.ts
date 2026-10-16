@@ -168,6 +168,24 @@ describe("the slots a started action ends are named in its effect", () => {
 	});
 });
 
+describe("sustained instinct failure", () => {
+	test("the effect that stops renewing the drive carries the reason the hold ends with", () => {
+		const rig = new Rig().boot(undefined, "", "cruise").instruct();
+		rig.returned(rig.start("instinct"), driveForward);
+		apply(rig, "hold");
+
+		for (let i = 0; i < 3; i++) {
+			rig.advance(1500);
+			const started = rig.start("instinct");
+			rig.send({ kind: "decision-failed", decision: started.decision, path: "instinct", why: "transport", detail: null });
+		}
+
+		const stopped = rig.effects.find((e) => e.kind === "stop-renewing");
+		expect(stopped).toMatchObject({ kind: "stop-renewing", reason: "decision-failed" });
+		expect(rig.state.control.hold).toMatchObject({ kind: "terminal", outcome: { kind: "cancelled", reason: "decision-failed" } });
+	});
+});
+
 describe("the drive", () => {
 	test("a drive from instinct holds until the instruction ends, with the stops of every hold; no other path may propose one", () => {
 		const rig = new Rig().boot(undefined, "", "cruise").instruct("walk to the tree", 20_000);

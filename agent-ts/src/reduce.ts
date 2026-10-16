@@ -490,8 +490,9 @@ function instinctStalled(d: Draft, why: string): void {
 	const drive = isLive(hold) && hold.action.proposal.intent.kind === "drive" ? hold.action : null;
 
 	if (drive !== null) {
-		endSlot(d, "hold", { kind: "cancelled", reason: "decision-failed" });
-		d.effects.push({ kind: "stop-renewing", action: drive.id });
+		const reason: CancelReason = "decision-failed";
+		endSlot(d, "hold", { kind: "cancelled", reason });
+		d.effects.push({ kind: "stop-renewing", action: drive.id, reason });
 	}
 
 	const driving = drive === null ? "Nothing was being driven." : `The drive (${describeIntent(drive.proposal.intent)}) is no longer renewed, so you stop within a moment.`;

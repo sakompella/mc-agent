@@ -416,8 +416,8 @@ export class InputController {
 	}
 
 	/** Lets a hold lapse: its lease loop stops, and its keys let go when the lease that is out ends. No release is sent and no fence moves. */
-	async stopRenewing(action: ActionId): Promise<void> {
-		if (this.slots.hold?.action.id === action) await this.endSlot("hold", { kind: "cancelled", reason: "decision-failed" });
+	async stopRenewing(action: ActionId, reason: CancelReason): Promise<void> {
+		if (this.slots.hold?.action.id === action) await this.endSlot("hold", { kind: "cancelled", reason });
 	}
 
 	/** Stops the lease loop without touching the bridge, as a dying process would. Only crash tests call it. */

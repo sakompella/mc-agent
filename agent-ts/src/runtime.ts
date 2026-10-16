@@ -244,7 +244,7 @@ export class AgentRuntime implements ToolHost {
 					this.controllers.abortAll();
 					break;
 				case "stop-renewing":
-					await this.input.stopRenewing(effect.action);
+					await this.input.stopRenewing(effect.action, effect.reason);
 					break;
 			}
 		}

@@ -360,6 +360,18 @@ describe("the slots an action ends are the session's, not the input controller's
 		expect(b.input.inspect()).toMatchObject({ hold: null, pulse: null });
 	});
 
+	test("a hold that stops renewing lets go within a lease and ends cancelled with the reason it is given", async () => {
+		const b = new Bench();
+		await b.boot();
+		const running = b.action(drive, 5000, 1, "instinct");
+		await b.clock.until(b.replace(running));
+		await b.clock.advance(300);
+		await b.clock.until(b.input.stopRenewing(running.id, "mode"));
+		await b.clock.advance(300);
+		expect(forwardKeys(b)).toEqual([]);
+		expect(b.terminal(running.id)).toEqual([{ kind: "cancelled", reason: "mode" }]);
+	});
+
 	test("an action whose fence is stale ends nothing: newer input keeps running", async () => {
 		const b = new Bench();
 		await b.boot();

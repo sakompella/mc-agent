@@ -371,7 +371,7 @@ export type Effect =
 	| { kind: "say"; id: ChatSendId; text: BoundedText }
 	| { kind: "claim"; text: BoundedText }
 	| { kind: "abort-decisions"; why: "stale" | "stop" }
-	/** Stop renewing this hold's lease: its keys let go when the lease that is out ends. No fence moves and nothing is released. */
-	| { kind: "stop-renewing"; action: ActionId };
+	/** Stop renewing this hold's lease: its keys let go when the lease that is out ends. No fence moves and nothing is released. The hold ends with `reason`. */
+	| { kind: "stop-renewing"; action: ActionId; reason: CancelReason };
 
 export type Transition = { state: AgentSession; effects: readonly Effect[] };
