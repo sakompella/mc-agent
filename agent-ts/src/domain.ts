@@ -255,8 +255,8 @@ export type EventBody =
 	| { kind: "decision-started"; decision: DecisionId; basis: DecisionBasis; observation: ObservationMeta }
 	| { kind: "decision-returned"; decision: DecisionId; path: ControllerPath; proposal: ActionProposal }
 	| { kind: "decision-failed"; decision: DecisionId; path: ControllerPath; why: DecisionFailure; detail: BoundedText | null }
-	/** Instinct or movement says the instruction does not fit the picture. The world path whose request this answers takes it. */
-	| { kind: "hand-back"; decision: DecisionId; reason: "not-movement" | "unsure"; why: BoundedText }
+	/** Instinct or movement says the instruction does not fit the picture. `path` is the path whose request this answers; journals from before it lack it, and those hand-backs are movement's. */
+	| { kind: "hand-back"; decision: DecisionId; path?: WorldPath; reason: "not-movement" | "unsure"; why: BoundedText }
 	| { kind: "turn" }
 	| { kind: "compaction"; tokensBefore: number; summaryChars: number }
 	| { kind: "connection"; what: "frames" | "bridge"; state: "lost" | "restored" }

@@ -56,8 +56,25 @@ describe("a reply counts only from the path that fits the action mode it started
 	test("a hand-back from instinct in cruise is taken from instinct's own request", () => {
 		const rig = new Rig().boot(undefined, "", "cruise").instruct();
 		const started = rig.start("instinct");
-		rig.send({ kind: "hand-back", decision: started.decision, reason: "unsure", why: t("the instruction names nothing I can see") });
+		rig.send({ kind: "hand-back", decision: started.decision, path: "instinct", reason: "unsure", why: t("the instruction names nothing I can see") });
 		expect(rig.state.inflight.instinct).toBeNull();
+		expect(rig.state.control.instruction).toBeNull();
+	});
+
+	test("a hand-back is taken on the path it names, so one that arrives after its request was given up is refused on that path", () => {
+		const rig = new Rig().boot(undefined, "", "cruise").instruct();
+		const started = rig.start("instinct");
+		rig.send({ kind: "decision-failed", decision: started.decision, path: "instinct", why: "timeout", detail: null });
+		rig.effects.length = 0;
+		rig.send({ kind: "hand-back", decision: started.decision, path: "instinct", reason: "unsure", why: t("late") });
+		expect(rig.effects.filter((e) => e.kind === "refused")).toEqual([expect.objectContaining({ path: "instinct", reason: "stale-basis" })]);
+	});
+
+	test("a hand-back from a journal written before hand-backs named their path is movement's", () => {
+		const rig = new Rig().boot().instruct();
+		const started = rig.start("movement");
+		rig.send({ kind: "hand-back", decision: started.decision, reason: "unsure", why: t("old") });
+		expect(rig.state.inflight.movement).toBeNull();
 		expect(rig.state.control.instruction).toBeNull();
 	});
 });

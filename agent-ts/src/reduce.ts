@@ -499,9 +499,7 @@ function instinctStalled(d: Draft, why: string): void {
 }
 
 function onHandBack(d: Draft, e: Extract<SessionEvent, { kind: "hand-back" }>): void {
-	const path = d.s.inflight.instinct?.decision === e.decision ? "instinct" : "movement";
-
-	if (takeReply(d, e.decision, path, null) === null) return;
+	if (takeReply(d, e.decision, e.path ?? "movement", null) === null) return;
 
 	if (e.reason === "not-movement") {
 		setControl(d, { owner: "gui", gui: { ...d.s.control.gui, instruction: d.s.control.instruction?.text ?? d.s.control.gui.instruction } });

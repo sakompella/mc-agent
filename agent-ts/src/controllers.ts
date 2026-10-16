@@ -213,7 +213,7 @@ export class Controllers {
 		this.track(call.then(release, release));
 		const outcome = await this.race(call, abort);
 		await outcome.match({
-			ok: (result) => (result.kind === "act" ? this.dispatch({ kind: "decision-returned", decision, path, proposal: result.proposal }) : this.dispatch({ kind: "hand-back", decision, reason: result.reason, why: result.why })),
+			ok: (result) => (result.kind === "act" ? this.dispatch({ kind: "decision-returned", decision, path, proposal: result.proposal }) : this.dispatch({ kind: "hand-back", decision, path, reason: result.reason, why: result.why })),
 			err: (error) => this.failed(decision, path, error),
 		});
 	}
