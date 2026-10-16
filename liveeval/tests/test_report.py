@@ -3,12 +3,14 @@ import unittest
 from liveeval import report
 
 
-def row(arm, layout, pass_no=1, family="lava", status="ok", lava=False, reached=True, outcome="reached", deaths=0, server=None, has_lava=True, ttr=20.0, kind="rcon", dpm=0.3):
+def row(arm, layout, pass_no=1, family="lava", status="ok", lava=False, reached=True, outcome="reached", deaths=0, server=None, has_lava=True, ttr=20.0, kind="rcon", dpm=0.3, refusals=None):
     result = {
         "reached_target": reached, "time_to_reach_s": ttr if reached else None, "has_lava": has_lava, "has_drop": False,
         "lava_entries": int(lava), "fall_entries": 0, "deaths": deaths, "agent_outcome": outcome, "decisions_per_s": dpm,
         "latency_p50_ms": 2000, "latency_p95_ms": 5000, "server": server or {"status": "off"}, "disagreements": [],
     }
+    if refusals is not None:
+        result["refusals"] = refusals
     failed = {"kind": kind, "message": "ConnectionRefusedError: down"}
     return {
         "suite": "v1", "layout": layout, "pass": pass_no, "arm": arm, "order": 0, "attempt": 1, "family": family, "seed": 1,
@@ -80,6 +82,20 @@ class Tables(unittest.TestCase):
         [ttr, pace, *_] = report.numeric_rows(report.pairs_of([report.to_run(r) for r in rows], "a", "b"))
         self.assertEqual(ttr[2:5], ["20.0", "30.0", "10.0"])
         self.assertEqual(pace[2:5], ["18.0", "24.0", "6.0"])
+
+
+class Refusals(unittest.TestCase):
+    def refused_row(self, arm, refusals):
+        return report.to_run(row(arm, "lava-1", refusals=refusals))
+
+    def test_refused_decisions_per_run_are_a_paired_measure_across_every_reason(self):
+        runs = [self.refused_row("a", {"stale-basis": 1}), self.refused_row("b", {"stale-basis": 3, "wrong-owner": 2})]
+        refused = [r for r in report.numeric_rows(report.pairs_of(runs, "a", "b")) if r[0] == "refused decisions per run"]
+        self.assertEqual([r[2:5] for r in refused], [["1.0", "5.0", "4.0"]])
+
+    def test_results_from_before_refusals_were_counted_are_left_out_not_counted_as_zero(self):
+        runs = [report.to_run(row("a", "lava-1")), report.to_run(row("b", "lava-1"))]
+        self.assertEqual([r for r in report.numeric_rows(report.pairs_of(runs, "a", "b")) if r[0] == "refused decisions per run"], [])
 
 
 class Whole(unittest.TestCase):

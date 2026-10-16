@@ -292,12 +292,15 @@ export type Notice = {
 	frame: boolean;
 };
 
+/** A reply or direct action the session did not admit: what was proposed, on which decision and picture, and when. */
+export type RefusedDecision = { path: DecisionPath; proposal: ActionProposal; reason: Rejection; decision: DecisionId | null; basedOn: ObservationId; at: Instant };
+
 /** The state change and the work for the shell to do. `reduce` returns this and does nothing else. */
 export type Effect =
 	| { kind: "start-action"; action: AcceptedAction }
 	| { kind: "revoke"; fence: ControlFence; reason: CancelReason }
 	| { kind: "notify"; notice: Notice }
-	| { kind: "refused"; path: DecisionPath; intent: MotorIntent; reason: Rejection }
+	| ({ kind: "refused" } & RefusedDecision)
 	| { kind: "say"; text: BoundedText }
 	| { kind: "claim"; text: BoundedText }
 	| { kind: "abort-decisions"; why: "stale" | "stop" };

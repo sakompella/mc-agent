@@ -2,12 +2,12 @@
 
 A Paper plugin that records what happens to the agent player on the server. It is evaluator data only, like RCON. Nothing from it ever reaches the agent.
 
-Paper 1.21.11, Java 21, Gradle 9.2.1 (wrapper). No other dependencies.
+Paper 1.21.11, Kotlin 2.4.21 on JVM 21 (ADR-0025), Gradle 9.2.1 (wrapper). The only runtime dependency is `kotlin-stdlib`. The jar does not bundle it: `plugin.yml` lists it under `libraries` and Paper downloads it from Maven Central (through Paper's default mirror) the first time the plugin loads, then keeps it in the server's `libraries/` folder. The server needs outbound HTTPS once.
 
 ## Build and install
 
 ```sh
-./gradlew --no-daemon test jar      # build/libs/lamo-telemetry.jar, same sha256 on every build
+./gradlew --no-daemon test jar      # build/libs/lamo-telemetry.jar, same sha256 on every build; tests run on JDK 25 (Hegel)
 tools/mc.sh sync-server             # from the repo root: build, copy to the VM, verify the sha256, install
 tools/mc.sh down && tools/mc.sh up  # Paper loads plugins at start
 ```
@@ -80,4 +80,8 @@ With no run open, the sampler returns at its first line and the handlers return 
 
 ## Tests
 
-`./gradlew test` covers the JSON writer, run ids, command parsing, the tracked-player list and the recorder (ordering, completeness at stop, idle routing, refusal of reused ids, dropping when full).
+`./gradlew test` runs on JDK 25, because Hegel needs Java 22 or newer. The plugin itself targets 21.
+
+- `GoldenTest` compares the wire output with the files in `src/test/resources/golden/`: the run and idle files, the events the real handlers write (driven through Bukkit interfaces answered by `Fakes`), and the replies to `/lamo`. The fixtures were generated from the Java plugin before the port. `GOLDEN_UPDATE=1 ./gradlew test` rewrites them; a diff in them is a change to what `liveeval` reads. `InventoryType` cannot load without a server, so the inventory events carry a null `inventory` there.
+- Example tests cover the JSON writer, run ids, command parsing, the tracked-player list and the recorder (ordering, completeness at stop, idle routing, refusal of reused ids, dropping when full, idle rollover).
+- Hegel property tests read `Json` output back with a strict parser (any string, any record, number rounding), check run ids and command parsing against independent predicates, and check the recorder's ordering, completeness, idle routing and drop accounting over generated events.

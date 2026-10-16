@@ -3,13 +3,13 @@ import { describeIntent, describeOutcome, describeRefusal } from "./describe.ts"
 import type {
 	AcceptedAction,
 	ActionOutcome,
+	ActionProposal,
 	ActionState,
 	AgentProfile,
 	AgentSession,
 	CancelReason,
 	DecisionBasis,
 	Effect,
-	MotorIntent,
 	Notice,
 	ObservationMeta,
 	OperatorCommand,
@@ -19,7 +19,7 @@ import type {
 	UserMessage,
 	VisualSignal,
 } from "./domain.ts";
-import type { ActionId, Instant, ObservationId, SessionId } from "./ids.ts";
+import type { ActionId, DecisionId, Instant, ObservationId, SessionId } from "./ids.ts";
 import { eventId, fence, instant, nextFence, nextRevision, plus, revision } from "./ids.ts";
 import { initialScreen, isGameScreen, renderScreenState, unreportedScreen } from "./screen.ts";
 
@@ -312,8 +312,8 @@ function basisFor(d: Draft, observation: ObservationMeta, path: DecisionBasis["p
 	return { observation: observation.id, safetyRevision: d.s.safetyRevision, instructionRevision: control.instruction?.revision ?? null, fence: control.fence, path };
 }
 
-const refused = (d: Draft, path: DecisionBasis["path"], intent: MotorIntent, reason: Rejection): void => {
-	d.effects.push({ kind: "refused", path, intent, reason });
+const refused = (d: Draft, path: DecisionBasis["path"], proposal: ActionProposal, reason: Rejection, decision: DecisionId | null, basedOn: ObservationId): void => {
+	d.effects.push({ kind: "refused", path, proposal, reason, decision, basedOn, at: d.at });
 };
 
 function onDirect(d: Draft, e: Extract<SessionEvent, { kind: "direct" }>): void {
@@ -322,7 +322,7 @@ function onDirect(d: Draft, e: Extract<SessionEvent, { kind: "direct" }>): void 
 	verdict.match({
 		ok: (action) => startAction(d, action),
 		err: (refusal) => {
-			refused(d, "direct", e.proposal.intent, refusal.reason);
+			refused(d, "direct", e.proposal, refusal.reason, null, e.observation.id);
 			notify(d, false, `Your action was not applied: ${describeIntent(e.proposal.intent)}. It was refused because ${describeRefusal(refusal.reason)}.`, false);
 		},
 	});
@@ -360,7 +360,7 @@ function onDecisionReturned(d: Draft, e: Extract<SessionEvent, { kind: "decision
 	verdict.match({
 		ok: (action) => startAction(d, action),
 		err: (refusal) => {
-			refused(d, e.basis.path, e.proposal.intent, refusal.reason);
+			refused(d, e.basis.path, e.proposal, refusal.reason, e.decision, e.basis.observation);
 			addRecent(d, `${e.basis.path} controller: ${describeIntent(e.proposal.intent)} not accepted (${refusal.reason}).`);
 		},
 	});

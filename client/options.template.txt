@@ -2,6 +2,7 @@ version:4671
 overrideWidth:854
 overrideHeight:480
 renderDistance:6
+fov:0.5
 simulationDistance:6
 maxFps:30
 enableVsync:false
