@@ -502,6 +502,7 @@ function onHandBack(d: Draft, e: Extract<SessionEvent, { kind: "hand-back" }>): 
 	if (takeReply(d, e.decision, e.path ?? "movement", null) === null) return;
 
 	if (e.reason === "not-movement") {
+		revokeInput(d, "mode", true);
 		setControl(d, { owner: "gui", gui: { ...d.s.control.gui, instruction: d.s.control.instruction?.text ?? d.s.control.gui.instruction } });
 		notify(d, false, `The movement controller said this is not a movement situation (${e.why}). The GUI controller was asked to look at the screen. Movement is paused.\n${screenText(d)}`);
 

@@ -241,6 +241,12 @@ async function untilHeld(h: Harness, ms = 5000): Promise<void> {
 	expect(h.sim.heldKeys.length).toBeGreaterThan(0);
 }
 
+/** Runs until the session's input owner is `owner`, at most `ms`. */
+async function untilOwner(h: Harness, owner: "none" | "movement" | "gui", ms = 6000): Promise<void> {
+	for (let waited = 0; waited < ms && h.runtime.state.control.owner !== owner; waited += 20) await h.run(20, 20);
+	expect(h.runtime.state.control.owner).toBe(owner);
+}
+
 const runningEvents = (journal: readonly SessionEvent[]) => journal.flatMap((e) => (e.kind === "action" && e.state.kind === "running" ? [e.state.action] : []));
 
 describe("cruise in a simulated session", () => {
@@ -303,6 +309,19 @@ describe("cruise in a simulated session", () => {
 		}
 
 		expect(both).toBe(0);
+		expect(h.gui.calls).toBeGreaterThan(0);
+	}, 60_000);
+
+	test("a not-movement hand-back ends the drive's keys within a lease, keeps the instruction, and the GUI controller makes a call", async () => {
+		const handBack: PolicyResult = { kind: "hand-back", reason: "not-movement", why: text("a menu needs a click", 120), usage: null };
+		const h = await session({ actionMode: "cruise", instinctScript: (_p, call) => (call === 0 ? driveTo() : handBack), instinctLatencyMs: () => 300 });
+		await untilHeld(h);
+		await untilOwner(h, "gui");
+		await h.run(300, 20);
+		expect(h.sim.heldKeys).toEqual([]);
+		const later = await heldOver(h, 1000);
+		expect(later.filter((s) => s.keys.length > 0)).toEqual([]);
+		expect(h.runtime.state.control.instruction).not.toBeNull();
 		expect(h.gui.calls).toBeGreaterThan(0);
 	}, 60_000);
 
@@ -452,6 +471,17 @@ describe("careful in a simulated session", () => {
 		expect(moves.length).toBeGreaterThan(0);
 		expect(moves.every((a) => a.validUntil - a.issuedAt === 500)).toBe(true);
 		expect(h.refusals).toEqual([]);
+	}, 60_000);
+
+	test("a not-movement hand-back lets go of a running move within a lease, and the GUI controller makes a call", async () => {
+		const handBack: PolicyResult = { kind: "hand-back", reason: "not-movement", why: text("a menu needs a click", 120), usage: null };
+		const h = await session({ actionMode: "careful", movementScript: (_p, call) => (call === 0 ? moveResult(1000) : handBack), movementLatencyMs: () => 200 });
+		await untilHeld(h);
+		await untilOwner(h, "gui");
+		await h.run(300, 20);
+		expect(h.sim.heldKeys).toEqual([]);
+		await h.run(1500, 50);
+		expect(h.gui.calls).toBeGreaterThan(0);
 	}, 60_000);
 
 	test("a hand-back clears the instruction and tells the mind, as before", async () => {
