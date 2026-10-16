@@ -387,11 +387,11 @@ describe("BridgePort over the current bridge", () => {
 
 	test("with GET /screen the mod's screen state comes with every frame, in the agent's closed shape", async () => {
 		const bridge = new FakeBridge();
-		bridge.screen = { screen: "inventory", title: "Inventory", slots: [{ index: 3, name: "Oak Log", count: 4 }], chat: ["lamo joined the game"], x: 12 };
+		bridge.screen = { screen: "inventory", title: "Inventory", slots: [{ index: 3, name: "Oak Log", count: 4 }], x: 12 };
 		const port = portOf(bridge);
 		expect((await port.capabilities()).unwrap("caps").screenReported).toBe(true);
 		const frame = (await port.newestFrame()).unwrap("frame");
-		expect(frame?.screen).toEqual({ kind: "inventory", title: "Inventory", hud: null, slots: [{ slot: 3, item: "Oak Log", count: 4, tooltip: null }], chat: ["lamo joined the game"] });
+		expect(frame?.screen).toEqual({ kind: "inventory", title: "Inventory", hud: null, slots: [{ slot: 3, item: "Oak Log", count: 4, tooltip: null }] });
 		bridge.stop();
 	});
 
@@ -643,7 +643,7 @@ describe("live pixels and the mod's screen", () => {
 	});
 
 	test("the mod's screen keys map to the agent's: world is game, furnace a container, and an absent HUD is null", () => {
-		expect(parseModScreen({ screen: "world", hud: { health: 18, hunger: 20 } }).unwrap("world")).toEqual({ kind: "game", title: null, hud: { health: 18, hunger: 20, armor: 0, air: null, xpLevel: 0 }, slots: [], chat: [] });
+		expect(parseModScreen({ screen: "world", hud: { health: 18, hunger: 20 } }).unwrap("world")).toEqual({ kind: "game", title: null, hud: { health: 18, hunger: 20, armor: 0, air: null, xpLevel: 0 }, slots: [] });
 		expect(parseModScreen({ screen: "furnace", title: "Furnace" }).unwrap("furnace")).toMatchObject({ kind: "container", hud: null });
 		expect(parseModScreen({ screen: "pause" }).unwrap("pause").kind).toBe("menu");
 		expect(parseModScreen({ screen: "world", hud: { health: 99, hunger: 20 } }).isErr()).toBe(true);

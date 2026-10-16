@@ -137,6 +137,8 @@ export class GameSim implements GamePortV2 {
 
 		if (this.held !== null && (this.held.until <= now || now - this.lastInputAt > WATCHDOG_MS)) this.release(now);
 		world.step(this.tick, clock.now(), new Set(this.held?.keys ?? []));
+
+		for (const message of world.takeSystemMessages()) this.chat.arrive(null, message);
 		this.renderFrame();
 	}
 
@@ -144,7 +146,7 @@ export class GameSim implements GamePortV2 {
 		if (this.faults.stallMode === "frozen" && this.options.clock.now() < this.faults.stallFramesUntil && this.frame !== null) return;
 		this.frameSeq += 1;
 		const clockNow = this.options.clock.now();
-		const screen = this.options.world.screenState(clockNow);
+		const screen = this.options.world.screenState();
 		const inGame = screen.kind === "game";
 		this.frame = { ref: { boot: this.boot, seq: this.frameSeq }, png: this.options.framePng ?? encodeFrame(this.options.world.rendered(), this.frameSeq), ageMsAtFetch: 0, capturedAtUtc: new Date(this.epoch + clockNow).toISOString(), screen, heightGrid: inGame ? (this.options.heightGrid ?? null) : null, crosshair: inGame ? (this.options.crosshair ?? null) : null, entities: inGame ? (this.options.entities ?? null) : null };
 		this.capturedAt = clockNow;

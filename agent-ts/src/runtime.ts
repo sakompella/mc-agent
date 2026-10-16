@@ -303,7 +303,10 @@ export class AgentRuntime implements ToolHost {
 
 		if (intake.sync !== null) await this.dispatch(intake.sync);
 
-		for (const arrival of intake.arrivals) await this.apply(await this.controller.dispatchFrom((state) => chatEventFor(state.chat.cursor, arrival)));
+		for (const arrival of intake.arrivals) {
+			await this.apply(await this.controller.dispatchFrom((state) => chatEventFor(state.chat.cursor, arrival)));
+			this.hub.chatArrived(arrival);
+		}
 	}
 
 	private async chatLoop(): Promise<void> {

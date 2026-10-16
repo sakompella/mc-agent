@@ -14,15 +14,13 @@ enum class ScreenKind(
     val showsHud: Boolean = false,
     /** Inventory or container slots are drawn. */
     val showsSlots: Boolean = false,
-    /** Chat lines are drawn: the HUD overlay or the open chat screen. */
-    val showsChat: Boolean = false,
 ) {
-    WORLD("world", showsHud = true, showsChat = true),
+    WORLD("world", showsHud = true),
     INVENTORY("inventory", showsSlots = true),
     CONTAINER("container", showsSlots = true),
     CRAFTING("crafting", showsSlots = true),
     FURNACE("furnace", showsSlots = true),
-    CHAT("chat", showsHud = true, showsChat = true),
+    CHAT("chat", showsHud = true),
     DEATH("death"),
     PAUSE("pause"),
     MENU("menu"),
@@ -66,20 +64,16 @@ class ScreenReport(
     val hud: Hud?,
     /** Non-null exactly when [ScreenKind.showsSlots]. */
     val slots: List<SlotItem>?,
-    /** Non-null exactly when [ScreenKind.showsChat]. Text only, newest last. */
-    val chat: List<String>?,
 ) {
     init {
         require(kind != ScreenKind.WORLD || title == null) { "no screen is open in the world" }
         require(hud == null || (kind.showsHud && !hud.isEmpty())) { "no HUD to report for $kind" }
         require((slots != null) == kind.showsSlots) { "slots are reported exactly for slot screens, not $kind" }
-        require((chat != null) == kind.showsChat) { "chat is reported exactly where chat is drawn, not $kind" }
     }
 
     fun wire(): Map<String, Any> = linkedMapOf<String, Any>("screen" to kind.wire).also { out ->
         title?.let { out["title"] = it }
         hud?.let { out["hud"] = it.wire() }
         slots?.let { out["slots"] = it.map(SlotItem::wire) }
-        chat?.let { out["chat"] = it }
     }
 }

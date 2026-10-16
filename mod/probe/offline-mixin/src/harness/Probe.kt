@@ -1,0 +1,119 @@
+@file:JvmName("Probe")
+
+package harness
+
+import com.google.gson.JsonParser
+import java.util.zip.ZipFile
+import kotlin.system.exitProcess
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.Type
+import org.objectweb.asm.tree.AnnotationNode
+import org.objectweb.asm.tree.ClassNode
+import org.objectweb.asm.tree.FieldInsnNode
+import org.objectweb.asm.tree.MethodInsnNode
+import org.objectweb.asm.tree.TypeInsnNode
+import org.spongepowered.asm.launch.MixinBootstrap
+import org.spongepowered.asm.mixin.MixinEnvironment
+import org.spongepowered.asm.mixin.Mixins
+
+private const val MIXIN_DIR = "dev/lamo/mixin/"
+private const val MIXIN_ANNOTATION = "Lorg/spongepowered/asm/mixin/Mixin;"
+
+private fun isLamoMember(name: String) = "lamo$" in name || name.startsWith("lamo")
+
+private fun targetsOf(mixin: AnnotationNode): Set<String> =
+    mixin.values.chunked(2).filter { (key, _) -> key == "value" || key == "targets" }
+        .flatMap { (_, list) -> (list as List<*>).map { if (it is Type) it.internalName else (it as String).replace('.', '/') } }
+        .toSet()
+
+/** Every class in the jar's mixin package: its simple name, and the classes it targets (null if it is not a mixin). */
+private fun mixinPackage(jarPath: String): Map<String, Set<String>?> = ZipFile(jarPath).use { jar ->
+    jar.entries().asSequence()
+        .filter { it.name.startsWith(MIXIN_DIR) && it.name.endsWith(".class") }
+        .associate { entry ->
+            val node = ClassNode().also { ClassReader(jar.getInputStream(entry)).accept(it, ClassReader.SKIP_CODE) }
+            val mixin = node.invisibleAnnotations?.firstOrNull { it.desc == MIXIN_ANNOTATION }
+            entry.name.removePrefix(MIXIN_DIR).removeSuffix(".class") to mixin?.let(::targetsOf)
+        }
+}
+
+/** The mixin names the jar's own lamo.mixins.json lists. */
+private fun listedMixins(jarPath: String): Set<String> = ZipFile(jarPath).use { jar ->
+    val config = jar.getInputStream(jar.getEntry("lamo.mixins.json")).reader().use { JsonParser.parseReader(it).asJsonObject }
+    config.getAsJsonArray("client").map { it.asString }.toSet()
+}
+
+private fun startMixin(mixinNames: Set<String>): MixinEnvironment {
+    val config = """{"required":true,"package":"dev.lamo.mixin","compatibilityLevel":"JAVA_21","client":[${mixinNames.joinToString(",") { "\"$it\"" }}],"injectors":{"defaultRequire":1}}"""
+    OfflineWorld.resources["offline.mixins.json"] = config.toByteArray()
+    System.setProperty("mixin.service", OfflineService::class.java.name)
+    MixinBootstrap.init()
+    MixinEnvironment.getDefaultEnvironment().setSide(MixinEnvironment.Side.CLIENT)
+    Mixins.addConfiguration("offline.mixins.json")
+    val gotoPhase = MixinEnvironment::class.java.getDeclaredMethod("gotoPhase", MixinEnvironment.Phase::class.java)
+    gotoPhase.isAccessible = true
+    gotoPhase.invoke(null, MixinEnvironment.Phase.INIT)
+    gotoPhase.invoke(null, MixinEnvironment.Phase.DEFAULT)
+    return MixinEnvironment.getCurrentEnvironment()
+}
+
+/** Prints what Mixin did to one target. Returns whether it counts as a failure. */
+private fun applyTo(env: MixinEnvironment, target: String): Boolean {
+    val before = OfflineWorld.bytes(target)
+    if (before == null) {
+        println("TARGET $target: FAILED class bytes not found")
+        return true
+    }
+    return try {
+        val after = OfflineWorld.transformer.transformClass(env, target.replace('/', '.'), before)
+        val node = ClassNode().also { ClassReader(after).accept(it, 0) }
+        val added = node.methods.filter { isLamoMember(it.name) }
+        val mixinRefs = linkedSetOf<String>()
+        val unresolved = linkedSetOf<String>()
+        for (method in added) {
+            for (insn in method.instructions) {
+                val (owner, name, desc) = when (insn) {
+                    is MethodInsnNode -> Triple(insn.owner, insn.name, insn.desc)
+                    is FieldInsnNode -> Triple(insn.owner, insn.name, insn.desc)
+                    is TypeInsnNode -> Triple(insn.desc, null, null)
+                    else -> continue
+                }
+                if (owner.startsWith(MIXIN_DIR)) mixinRefs += "${method.name} -> $owner" + (name?.let { ".$it" } ?: "")
+                if (owner != target || name == null) continue
+                val found = if (insn is MethodInsnNode) node.methods.any { it.name == name && it.desc == desc } else node.fields.any { it.name == name && it.desc == desc }
+                if (!found) unresolved += "${method.name} -> $owner.$name"
+            }
+        }
+        val unchanged = before.contentEquals(after)
+        println(
+            "TARGET $target: ${if (unchanged) "FAILED UNCHANGED" else "TRANSFORMED"}" +
+                " interfaces=${node.interfaces.filter { it.startsWith("dev/lamo") }}" +
+                " addedMethods=${added.map { it.name }}\n    refsToMixinPackageInHandlerCode=$mixinRefs\n    selfRefsMissingInTarget=$unresolved",
+        )
+        unchanged || mixinRefs.isNotEmpty() || unresolved.isNotEmpty()
+    } catch (t: Throwable) {
+        println("TARGET $target: FAILED ${t.javaClass.name}: ${t.message?.lines()?.firstOrNull().orEmpty()}")
+        generateSequence(t.cause) { it.cause }.forEach { println("    caused by ${it.javaClass.name}: ${it.message?.lines()?.firstOrNull().orEmpty()}") }
+        true
+    }
+}
+
+/**
+ * usage: Probe lamo.jar minecraft-intermediary.jar [excludedMixinSimpleName...]
+ * Applies every mixin in the lamo jar's mixin package to its target class bytes and reports what Mixin did.
+ */
+fun main(args: Array<String>) {
+    OfflineWorld.jars = listOf(ZipFile(args[0]), ZipFile(args[1]))
+    val inPackage = mixinPackage(args[0])
+    val notMixins = inPackage.filterValues { it == null }.keys
+    val unlisted = inPackage.keys - notMixins - listedMixins(args[0])
+    val missing = listedMixins(args[0]) - inPackage.keys
+    println("classesInMixinPackageThatAreNotMixins=$notMixins mixinsMissingFromConfig=$unlisted configEntriesWithoutClass=$missing")
+    val targetsByMixin = inPackage.mapNotNull { (name, targets) -> targets?.let { name to it } }.toMap() - args.drop(2).toSet()
+    val env = startMixin(targetsByMixin.keys)
+    val targets = targetsByMixin.values.flatten().toSet()
+    val failures = targets.count { applyTo(env, it) } + notMixins.size + unlisted.size + missing.size + if (targets.isEmpty()) 1 else 0
+    println("mixins=${targetsByMixin.keys}")
+    println("targets=${targets.size} failures=$failures")
+    exitProcess(if (failures == 0) 0 else 1)
+}
