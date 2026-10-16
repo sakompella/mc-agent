@@ -8,7 +8,7 @@ import contextlib
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-from adapters import D1_MODELS, DECISION_MODELS, D1SystemOne, JevSystemOne, assets_request
+from adapters import D1_MODELS, DECISION_MODELS, D1SystemOne, JevSystemOne, assets_request, scaledown_request
 from adapters import haiku_request, haiku_votes, luna_distributions, luna_request, normalize_answers, pplx_request, systemone_request
 from score import metrics, baselines
 
@@ -43,6 +43,12 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(text, "Objective: Find the gold blocks.")
         self.assertEqual(base64.b64decode(image["image_url"]["url"].split(",")[1]), b"png")
         self.assertEqual(len(pplx_request(systemone_request(CASE, None, model="m"))["state"]), 1)
+
+    def test_scaledown_request_sends_the_image_as_a_document(self):
+        payload = scaledown_request(systemone_request(CASE, b"png", model="m"))
+        self.assertEqual(set(payload["state"]), {"text", "document", "document_mime_type"})
+        self.assertEqual(base64.b64decode(payload["state"]["document"]), b"png")
+        self.assertEqual(scaledown_request(systemone_request(CASE, None, model="m"))["state"], {"text": "Objective: Find the gold blocks."})
 
     def test_request_allowlist_and_image_roundtrip(self):
         payload = systemone_request(CASE, b"png")

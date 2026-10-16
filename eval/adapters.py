@@ -110,6 +110,18 @@ def pplx_request(request):
     return {"model": request["model"], "state": state, "questions": request["questions"]}
 
 
+def scaledown_request(request):
+    """ScaleDown refuses `image_url` parts. Its state is text plus at most one base64 `document`."""
+    images = request.get("images", [])
+    if len(images) > 1:
+        raise ValueError("ScaleDown reads one document per request")
+    state = {"text": "Objective: " + request["state"]["objective"]}
+    if images:
+        state["document"] = images[0].split(",", 1)[1]
+        state["document_mime_type"] = "image/png"
+    return {"model": request["model"], "state": state, "questions": request["questions"]}
+
+
 def assets_request(request):
     """TypeSafe's documented image shape (docs.typesafe.ai/images): the state names a reference string,
     and the top-level `assets` map holds the bytes. The reference is fixed so the body is reproducible."""
@@ -131,7 +143,7 @@ def assets_request(request):
 DECISION_MODELS = {
     "typesafe/jev-1.14": ("jev_1_14", pplx_request, {"TypeSafe-Danger-Zone-Images": "true"}),
     "typesafe/jev-1.13": ("jev_1_13", pplx_request, {"TypeSafe-Danger-Zone-Images": "true"}),
-    "scaledown/classify-1": ("classify_1", pplx_request, {}),
+    "scaledown/classify-1": ("classify_1", scaledown_request, {}),
     "cloudflare/clef": ("or_clef", pplx_request, {}),
     "cloudflare/clef-flash": ("or_clef_flash", pplx_request, {}),
     "cloudflare/clef-omni": ("or_clef_omni", pplx_request, {}),
@@ -139,6 +151,8 @@ DECISION_MODELS = {
     "openai/gpt-6-luna-decisions": ("luna_decisions", pplx_request, {}),
     "inception/mercury-decide": ("mercury_decide", pplx_request, {}),
     "inception/mercury-decide:free": ("mercury_decide_free", pplx_request, {}),
+    "liquid/d1-ultra": ("liquid_d1_ultra", pplx_request, {}),
+    "respan/span-02": ("span_02", pplx_request, {}),
 }
 
 
