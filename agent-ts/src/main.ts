@@ -6,8 +6,8 @@ import { REPO_ROOT } from "./paths.ts";
 import { ACTION_MODES, INSTINCT_BACKENDS, MIND_BACKENDS, MOVEMENT_BACKENDS, objectiveOpening, runEpisode } from "./live/episode.ts";
 import { Harness } from "./sim/harness.ts";
 
-const USAGE = `usage: bun run start "<objective>" [--seconds N] [--log FILE] [--mind opus|sonnet] [--mode cruise|careful] [--instinct decider|mercury|haiku] [--movement sonnet|haiku] [--height-grid] [--crosshair] [--entities] [--bridge-url URL] [--bridge-token-file FILE]
-       bun run start --session [--init FILE] [--seconds N] [--mind opus|sonnet] [--mode cruise|careful] [--instinct decider|mercury|haiku] [--movement sonnet|haiku] [--height-grid] [--crosshair] [--entities]
+const USAGE = `usage: bun run start "<objective>" [--seconds N] [--log FILE] [--mind opus|sonnet] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid] [--crosshair] [--entities] [--bridge-url URL] [--bridge-token-file FILE]
+       bun run start --session [--init FILE] [--seconds N] [--mind opus|sonnet] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid] [--crosshair] [--entities]
        bun run start --sim [--minutes N] [--store FILE]
 Live: the agent plays the real game through the lamo bridge. The objective, with a request to say when it is done, is the opening message. The episode ends after
 --seconds (default 60), when the agent claims it is done, or on SIGINT or SIGTERM. The last stdout line is "outcome: reached|time|stopped".
@@ -17,7 +17,7 @@ Chat: every chat message the game client receives reaches the agent once as a ch
 The run directory is $LAMO_RUN_DIR, else logs/runs/<time>-<label>; $LAMO_RUN_CONTEXT (a JSON object) goes into its manifest.
 --mind picks the mind, the main conversation above both modes: Claude Opus 5.5 (default) or Claude Sonnet 5.5, each with adaptive thinking and medium effort, through the Claude endpoint. With sonnet and --mode careful --movement sonnet, every model is Sonnet.
 --mode picks the action mode the run starts in: careful (default), where movement chooses each bounded action, or cruise, where the drive keeps going and instinct updates it.
---instinct picks instinct, used in cruise: the Perplexity Decider (default), Inception Mercury Decide (the same service and request) or Claude Haiku 5.5 with structured outputs as its stand-in.
+--instinct picks instinct, used in cruise: Perplexity Decider v1.2 (default), Perplexity Decider Flash v1.2 or Inception Mercury Decide (the same service and request) or Claude Haiku 5.5 with structured outputs as its stand-in.
 --movement picks movement, used in careful and for its look-ins on cruise: Claude Sonnet 5.5 (default) or Claude Haiku 5.5, each with adaptive thinking and medium effort. Both go through the Claude endpoint.
 --height-grid: give the main model and the movement controller the mod's height grid of the ground ahead with each picture. Off by default.
 --crosshair: the same for the crosshair target: the name of the block, fluid or entity under the crosshair, and its distance up to 12 blocks. Off by default.
