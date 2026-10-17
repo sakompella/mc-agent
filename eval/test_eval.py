@@ -397,7 +397,7 @@ class InstinctVariantTests(unittest.TestCase):
         if not agent.exists():
             self.skipTest("agent-ts is not next to eval")
         source = (agent / "policy.ts").read_text() + (agent / "classifier.ts").read_text()
-        for text in [*INSTINCT_VARIANTS["instinct_v0"].values(), adapters.INSTINCT_QUESTION]:
+        for text in [*INSTINCT_VARIANTS["instinct_v0"].values(), adapters.JUMP_FORWARD[1], adapters.INSTINCT_QUESTION]:
             self.assertIn(text, source)
 
     def test_instinct_questions_carry_no_labels(self):
