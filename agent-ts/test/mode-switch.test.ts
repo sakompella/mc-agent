@@ -1,13 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Value } from "typebox/value";
 import { agentTools, type ToolHost } from "../src/agent-tools.ts";
 import { CAREFUL_LAYERS, CRUISE_LAYERS, describeActionMode } from "../src/describe.ts";
-import type { ActionMode, ActionProposal } from "../src/domain.ts";
+import type { ActionProposal } from "../src/domain.ts";
 import { degrees } from "../src/domain.ts";
 import { bridgeInstant, commandId, instant } from "../src/ids.ts";
-import { initialSession, replay } from "../src/reduce.ts";
-import { Harness, type HarnessOptions } from "../src/sim/harness.ts";
-import { type Direction, isReview } from "../src/domain.ts";
+import { initialSession, reduce, replay } from "../src/reduce.ts";
+import { checkBridgeLog } from "../src/sim/game-sim.ts";
+import { Harness, type HarnessOptions, SESSION_ID, SIM_PROFILE } from "../src/sim/harness.ts";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
+import { type ActionMode, type Direction, isReview, type SessionEvent, worldPathOf } from "../src/domain.ts";
 import { text } from "../src/ids.ts";
 import { DecisionError, type PolicyResult } from "../src/policy/policy.ts";
 import { move, Rig, SESSION, profile, t } from "./support.ts";
@@ -26,6 +32,12 @@ const stepTo = (direction: Direction = "forward"): PolicyResult => ({ kind: "act
 async function untilHeld(h: Harness, ms = 5000): Promise<void> {
 	for (let waited = 0; waited < ms && h.sim.heldKeys.length === 0; waited += 20) await h.run(20, 20);
 	expect(h.sim.heldKeys.length).toBeGreaterThan(0);
+}
+
+/** Runs until the session's input owner is `owner`, at most `ms`. */
+async function untilOwner(h: Harness, owner: "none" | "movement" | "gui", ms = 6000): Promise<void> {
+	for (let waited = 0; waited < ms && h.runtime.state.control.owner !== owner; waited += 20) await h.run(20, 20);
+	expect(h.runtime.state.control.owner).toBe(owner);
 }
 
 const failure = () => new DecisionError({ why: "transport", message: "the service is down" });
@@ -585,4 +597,268 @@ describe("movement's review while cruise drives", () => {
 		expect(both).toBe(0);
 		expect(h.gui.calls).toBeGreaterThan(0);
 	}, 60_000);
+});
+
+const runningActions = (journal: readonly SessionEvent[]) => journal.flatMap((e) => (e.kind === "action" && e.state.kind === "running" ? [{ at: e.at, action: e.state.action }] : []));
+
+/** Runs until the session holds a request of `slot`, at most `ms`. */
+async function untilInflight(h: Harness, slot: "instinct" | "movement" | "review" | "gui", ms = 8000): Promise<void> {
+	for (let waited = 0; waited < ms && h.runtime.state.inflight[slot] === null; waited += 20) await h.run(20, 20);
+	expect(h.runtime.state.inflight[slot]).not.toBeNull();
+}
+
+/** The inputs of the world's paths applied after `from`, as the session counted them. */
+const appliedAfter = async (h: Harness, from: number) => runningActions(await h.runtime.controller.journal()).filter((a) => a.at >= from && (a.action.path === "instinct" || a.action.path === "movement"));
+
+describe("the mind switches mode while moving", () => {
+	test("cruise to careful with the drive held: the keys let go at the switch, the next input is movement's, and instinct makes no further call", async () => {
+		const h = await session({ actionMode: "cruise", instinctScript: () => driveTo(), instinctLatencyMs: () => 300, movementScript: () => stepTo("left"), movementLatencyMs: () => 300 });
+		await untilHeld(h);
+		await h.run(1500, 50);
+		const instinctCalls = h.instinct.calls;
+		(await h.drive(h.runtime.switchMode("careful"))).unwrap("switch");
+		const at = h.clock.now();
+		await h.run(150, 10);
+		expect(h.sim.heldKeys).toEqual([]);
+		expect(h.runtime.state.control.hold).toMatchObject({ kind: "terminal", outcome: { kind: "cancelled", reason: "mode" } });
+		await h.run(4000, 50);
+		expect(h.instinct.calls).toBe(instinctCalls);
+		const after = await appliedAfter(h, at);
+		expect(after.length).toBeGreaterThan(0);
+		expect(after[0]!.action.path).toBe("movement");
+		expect(after.every((a) => a.action.path === "movement")).toBe(true);
+		expect(h.runtime.state.control.instruction).not.toBeNull();
+		expect(h.errors).toEqual([]);
+	}, 60_000);
+
+	test("careful to cruise while a move runs: the move ends, instinct drives next, and movement makes no further call", async () => {
+		const h = await session({ actionMode: "careful", movementScript: () => ({ kind: "act", proposal: move("forward", 1000), confidence: null, usage: null }), movementLatencyMs: () => 200, instinctScript: () => driveTo("right"), instinctLatencyMs: () => 300 });
+		await untilHeld(h);
+		const movementCalls = h.movement.calls;
+		(await h.drive(h.runtime.switchMode("cruise"))).unwrap("switch");
+		const at = h.clock.now();
+		await h.run(150, 10);
+		expect(h.sim.heldKeys).toEqual([]);
+		expect(h.runtime.state.control.hold).toMatchObject({ kind: "terminal", outcome: { kind: "cancelled", reason: "mode" } });
+		await h.run(4000, 50);
+		expect(h.movement.calls).toBeLessThanOrEqual(movementCalls + 1);
+		const after = await appliedAfter(h, at);
+		expect(after[0]).toMatchObject({ action: { path: "instinct", proposal: { intent: { kind: "drive", direction: "right" } } } });
+		expect(after.every((a) => a.action.path === "instinct")).toBe(true);
+		expect(h.sim.heldKeys).toEqual(["right"]);
+	}, 60_000);
+
+	test("a switch to the mode in force changes nothing: the keys stay held and the fence does not move", async () => {
+		const h = await session({ actionMode: "cruise", instinctScript: () => driveTo(), instinctLatencyMs: () => 300 });
+		await untilHeld(h);
+		const { fence } = h.runtime.state.control;
+		const revokes = h.sim.revokes.length;
+		(await h.drive(h.runtime.switchMode("cruise"))).unwrap("switch");
+		await h.run(100, 10);
+		expect(h.sim.heldKeys).toEqual(["forward"]);
+		expect(h.runtime.state.control.fence).toBe(fence);
+		expect(h.sim.revokes.length).toBe(revokes);
+	}, 60_000);
+
+	test("a call that started before the switch is refused when it returns and never applied, whether or not the stand-in gives up on abort", async () => {
+		for (const [from, to] of [["cruise", "careful"], ["careful", "cruise"]] as const) {
+			for (const ignoreAbort of [true, false]) {
+				const path = from === "cruise" ? "instinct" : "movement";
+				const slow = (call: number) => (call === 0 ? 300 : 3000);
+				const h = await session({ actionMode: from, ignoreAbort, instinctScript: () => driveTo(), movementScript: () => stepTo(), instinctLatencyMs: slow, movementLatencyMs: slow });
+				await untilInflight(h, path);
+				await h.run(500, 50);
+				const pending = h.runtime.state.inflight[path]!;
+				(await h.drive(h.runtime.switchMode(to))).unwrap("switch");
+				await h.run(4000, 50);
+				const journal = await h.runtime.controller.journal();
+				expect(runningActions(journal).filter((a) => a.action.decision === pending.decision)).toEqual([]);
+				expect(h.refusals).toContainEqual({ path, reason: "stale-basis" });
+				expect(h.runtime.state.inflight[path]).toBeNull();
+				await h.finish();
+				open.splice(open.indexOf(h), 1);
+			}
+		}
+	}, 120_000);
+
+	test("the switch does not abort the GUI controller's call: it finishes, and the new mode's path follows the instruction when the game screen is back", async () => {
+		const h = await session({ actionMode: "cruise", instinctScript: () => driveTo(), instinctLatencyMs: () => 300, movementScript: () => stepTo(), movementLatencyMs: () => 300, guiLatencyMs: () => 2500 });
+		await untilHeld(h);
+		h.world.screen = "inventory";
+		await untilInflight(h, "gui");
+		(await h.drive(h.runtime.switchMode("careful"))).unwrap("switch");
+		expect(h.runtime.state.control).toMatchObject({ actionMode: "careful", owner: "gui" });
+		const at = h.clock.now();
+		await untilOwner(h, "movement", 12_000);
+		await h.run(3000, 50);
+		const journal = await h.runtime.controller.journal();
+		expect(journal.some((e) => e.kind === "decision-failed" && e.path === "gui")).toBe(false);
+		expect(journal.some((e) => e.kind === "action" && e.state.kind === "running" && e.state.action.path === "gui")).toBe(true);
+		const after = (await appliedAfter(h, at)).filter((a) => a.at > at);
+		expect(after.length).toBeGreaterThan(0);
+		expect(after.every((a) => a.action.path === "movement")).toBe(true);
+	}, 60_000);
+
+	test("the switch is kept across a crash and a restart", async () => {
+		const file = join(mkdtempSync(join(tmpdir(), "mode-switch-")), "agent.sqlite");
+		const h = await session({ file, actionMode: "cruise", instinctScript: () => driveTo(), instinctLatencyMs: () => 300 });
+		await untilHeld(h);
+		(await h.drive(h.runtime.switchMode("careful"))).unwrap("switch");
+		await h.run(500, 50);
+		await h.crash();
+		await h.restart();
+		expect(h.runtime.state.control.actionMode).toBe("careful");
+		expect(h.runtime.notices.some((n) => n.notice.text.includes("Action mode: careful"))).toBe(true);
+	}, 60_000);
+});
+
+describe("movement switches while moving", () => {
+	test("from a review while the drive is held: the keys let go, the mind gets the notice with the new mode line, and the next input is movement's", async () => {
+		const h = await session({
+			actionMode: "cruise",
+			instinctScript: () => driveTo(),
+			instinctLatencyMs: () => 300,
+			movementScript: () => stepTo("left"),
+			movementLatencyMs: () => 300,
+			reviewScript: () => ({ kind: "switch", mode: "careful", why: text("the walk is going in circles", 120), usage: null }),
+		});
+
+		await untilHeld(h);
+
+		for (let waited = 0; waited < 9000 && h.runtime.state.control.actionMode === "cruise"; waited += 20) await h.run(20, 20);
+		expect(h.runtime.state.control.actionMode).toBe("careful");
+		const at = h.clock.now();
+		await h.run(150, 10);
+		expect(h.sim.heldKeys).toEqual([]);
+		const notice = h.runtime.notices.find((n) => n.notice.text.startsWith("Movement switched to careful"));
+		expect(notice?.notice).toMatchObject({ urgent: false, frame: true });
+		expect(notice?.notice.text).toContain("the walk is going in circles");
+		expect(notice?.notice.text).toContain(describeActionMode("careful"));
+		expect(notice?.notice.text).toContain(`Your instruction "${h.runtime.state.control.instruction!.text}" stands.`);
+		const instinctCalls = h.instinct.calls;
+		await h.run(4000, 50);
+		expect(h.instinct.calls).toBe(instinctCalls);
+		const after = await appliedAfter(h, at);
+		expect(after.length).toBeGreaterThan(0);
+		expect(after.every((a) => a.action.path === "movement")).toBe(true);
+		expect(h.review.calls).toBe(1);
+		expect(h.errors).toEqual([]);
+	}, 60_000);
+
+	test("the mind wins: a review that started before the mind's switch, or before a new instruction, is refused and the mode stays", async () => {
+		const changes: [string, (h: Harness) => Promise<void>][] = [
+			["the mind's switch to careful and back", async (h) => void (await h.drive(h.runtime.switchMode("careful")), await h.drive(h.runtime.switchMode("cruise")))],
+			["a new instruction", async (h) => void (await h.drive(h.runtime.setInstruction("turn and go left", 20, null)))],
+			["a stop", async (h) => void (await h.drive(h.runtime.stopMovement()))],
+		];
+
+		for (const [, change] of changes) {
+			const h = await session({ actionMode: "cruise", instinctScript: () => driveTo(), instinctLatencyMs: () => 300, reviewLatencyMs: () => 3000, reviewScript: () => ({ kind: "switch", mode: "careful", why: text("it is going nowhere", 120), usage: null }) });
+			await untilInflight(h, "review");
+			await h.run(300, 50);
+			await change(h);
+			const mode = h.runtime.state.control.actionMode;
+			await h.run(3500, 50);
+			expect(h.runtime.state.control.actionMode).toBe(mode);
+			expect(mode).toBe("cruise");
+			expect(h.refusals.filter((r) => r.path === "movement").length).toBeGreaterThan(0);
+			const journal = await h.runtime.controller.journal();
+			expect(journal.filter((e) => e.kind === "movement-switch" && e.at < h.clock.now() - 3000)).toEqual([]);
+			expect(h.runtime.notices.filter((n) => n.notice.text.startsWith("Movement switched"))).toEqual([]);
+			await h.finish();
+			open.splice(open.indexOf(h), 1);
+		}
+	}, 120_000);
+});
+
+/**
+ * Replays the journal and returns, for every input of the instinct or movement path the session counted as applied, the mode and the number of
+ * mode changes its request started under, and those at the moment it was applied; and for every switch movement's answer made, the same for the
+ * request that asked for it and the instruction revision it started under.
+ */
+function modesAcrossSwitches(journal: readonly SessionEvent[]) {
+	const started = new Map<string, { actionMode: ActionMode; changes: number; instruction: number | null }>();
+	const deciders = new Map<string, { decision: string | null; path: string }>();
+	const counted = new Set<string>();
+	const applied: { path: string; startedUnder: ActionMode | null; changesSince: number | null; inForce: ActionMode }[] = [];
+	const switched: { answeredUnder: ActionMode | null; changesSince: number | null; sameInstruction: boolean }[] = [];
+	let state = initialSession(SESSION_ID, SIM_PROFILE);
+	let changes = 0;
+
+	for (const e of journal) {
+		const before = state;
+		state = reduce(state, e).state;
+
+		if (state.control.actionMode !== before.control.actionMode) changes += 1;
+
+		if (e.kind === "decision-started") started.set(e.decision, { actionMode: e.basis.actionMode, changes, instruction: e.basis.instructionRevision === null ? null : Number(e.basis.instructionRevision) });
+
+		if (e.kind === "action" && e.state.kind !== "terminal") deciders.set(e.action, { decision: e.state.action.decision, path: e.state.action.path });
+
+		if (e.kind === "movement-switch" && state.control.actionMode !== before.control.actionMode) {
+			const request = started.get(e.decision);
+			switched.push({ answeredUnder: request?.actionMode ?? null, changesSince: request === undefined ? null : changes - 1 - request.changes, sameInstruction: request?.instruction === (before.control.instruction === null ? null : Number(before.control.instruction.revision)) });
+		}
+
+		for (const { action } of state.control.applied) {
+			const decider = deciders.get(action);
+
+			if (counted.has(action) || decider === undefined || (decider.path !== "instinct" && decider.path !== "movement")) continue;
+			counted.add(action);
+			const request = decider.decision === null ? undefined : started.get(decider.decision);
+			applied.push({ path: decider.path, startedUnder: request?.actionMode ?? null, changesSince: request === undefined ? null : changes - request.changes, inForce: state.control.actionMode });
+		}
+	}
+
+	return { applied, switched };
+}
+
+describe("for any order of switches, answers, delays and failures, from either starting mode", () => {
+	const plan = (steps: readonly (readonly [string, number])[]) => ({ answer: (call: number) => steps[call % steps.length]![0], latency: (call: number) => steps[call % steps.length]![1] });
+
+	test("no input decided on a request that started under one mode is applied after a later switch, every input applied came from the path of the mode in force then, and a switch of movement's came from a request that was still current", async () => {
+		await hegel.testAsync(
+			async (tc) => {
+				const actionMode = tc.draw(gs.sampledFrom(["cruise", "careful"] as const));
+				const ignoreAbort = tc.draw(gs.booleans());
+				const latencies = gs.sampledFrom([100, 700, 3000, 9000]);
+				const instinct = plan(tc.draw(gs.arrays(gs.tuples(gs.sampledFrom(["answer", "fail"] as const), latencies), { minSize: 1, maxSize: 5 })));
+				const movement = plan(tc.draw(gs.arrays(gs.tuples(gs.sampledFrom(["answer", "fail", "cruise"] as const), latencies), { minSize: 1, maxSize: 5 })));
+				const review = plan(tc.draw(gs.arrays(gs.tuples(gs.sampledFrom(["keep", "fail", "take-over"] as const), latencies), { minSize: 1, maxSize: 5 })));
+				const mind = tc.draw(gs.arrays(gs.tuples(gs.sampledFrom([200, 900, 2500, 6000]), gs.sampledFrom(["cruise", "careful", "instruct"] as const)), { maxSize: 4 }));
+				const failed = () => new DecisionError({ why: "transport", message: "the service is down" });
+
+				const h = await session({
+					actionMode,
+					ignoreAbort,
+					instinctScript: (_packet, call) => (instinct.answer(call) === "fail" ? failed() : driveTo()),
+					instinctLatencyMs: instinct.latency,
+					movementScript: (_packet, call) => (movement.answer(call) === "fail" ? failed() : movement.answer(call) === "cruise" ? { kind: "switch", mode: "cruise", why: text("steady walking fits", 120), usage: null } : stepTo()),
+					movementLatencyMs: movement.latency,
+					reviewScript: (_packet, call) => (review.answer(call) === "fail" ? failed() : review.answer(call) === "keep" ? { kind: "keep", usage: null } : { kind: "switch", mode: "careful", why: text("it is going nowhere", 120), usage: null }),
+					reviewLatencyMs: review.latency,
+				});
+
+				const { validUntil } = h.runtime.state.control.instruction!;
+
+				for (const [gap, what] of mind) {
+					await h.run(gap, 50);
+
+					if (what === "instruct") await h.drive(h.runtime.setInstruction("turn and go left", 20, null));
+					else await h.drive(h.runtime.switchMode(what));
+				}
+
+				await h.run(Math.max(0, Math.min(validUntil, h.clock.now() + 12_000) - h.clock.now()), 50);
+				const { applied, switched } = modesAcrossSwitches(await h.runtime.controller.journal());
+				expect(applied.filter((a) => a.startedUnder !== a.inForce || a.changesSince !== 0)).toEqual([]);
+				expect(applied.filter((a) => a.path !== worldPathOf(a.inForce))).toEqual([]);
+				expect(switched.filter((s) => s.changesSince !== 0 || !s.sameInstruction)).toEqual([]);
+				expect(checkBridgeLog(h.sim, 120)).toEqual([]);
+				expect(h.errors).toEqual([]);
+				await h.finish();
+				open.splice(open.indexOf(h), 1);
+			},
+			{ testCases: 25 },
+		);
+	}, 180_000);
 });
