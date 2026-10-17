@@ -555,7 +555,7 @@ function onMovementSwitch(d: Draft, e: Extract<SessionEvent, { kind: "movement-s
  * worked. It is refused like any late reply and changes nothing about who holds the input; the mind is told what it reported, once.
  */
 function onLateGuiResult(d: Draft, e: Extract<SessionEvent, { kind: "gui-finished" }>): void {
-	notify(d, false, `A late result from the GUI controller: it ${e.ok ? "finished" : "gave up"} after its turn at the screen was over, so it changed nothing. It reported: ${e.outcome}\n${statusText(d)}`, false);
+	notify(d, false, `A late result from the GUI controller, which ended after its turn at the screen was over: it ${e.ok ? "finished" : "gave up"}. It reported: ${e.outcome}\n${statusText(d)}`, false);
 }
 
 function onGuiFinished(d: Draft, e: Extract<SessionEvent, { kind: "gui-finished" }>): void {
