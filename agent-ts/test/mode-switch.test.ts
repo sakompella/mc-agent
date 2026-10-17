@@ -7,9 +7,9 @@ import { degrees } from "../src/domain.ts";
 import { bridgeInstant, commandId, instant } from "../src/ids.ts";
 import { initialSession, replay } from "../src/reduce.ts";
 import { Harness, type HarnessOptions } from "../src/sim/harness.ts";
-import type { Direction } from "../src/domain.ts";
+import { type Direction, isReview } from "../src/domain.ts";
 import { text } from "../src/ids.ts";
-import type { PolicyResult } from "../src/policy/policy.ts";
+import { DecisionError, type PolicyResult } from "../src/policy/policy.ts";
 import { move, Rig, SESSION, profile, t } from "./support.ts";
 
 const open: Harness[] = [];
@@ -27,6 +27,8 @@ async function untilHeld(h: Harness, ms = 5000): Promise<void> {
 	for (let waited = 0; waited < ms && h.sim.heldKeys.length === 0; waited += 20) await h.run(20, 20);
 	expect(h.sim.heldKeys.length).toBeGreaterThan(0);
 }
+
+const failure = () => new DecisionError({ why: "transport", message: "the service is down" });
 
 /** A simulated run whose main model gives one instruction and then only reads, so the instruction stands while the test acts for the mind. */
 async function session(options: HarnessOptions): Promise<Harness> {
@@ -425,5 +427,162 @@ describe("movement switches from careful by its answer", () => {
 		expect(driven).toContain("instinct");
 		expect(h.movement.calls).toBe(calls);
 		expect(h.errors).toEqual([]);
+	}, 60_000);
+});
+
+/** The time of every review's start, and what was in flight beside it. */
+function recordReviews(h: Harness): { at: number; instinctOut: boolean }[] {
+	const started: { at: number; instinctOut: boolean }[] = [];
+	const review = h.review.review.bind(h.review);
+	h.review.review = (packet, signal) => {
+		started.push({ at: h.clock.now(), instinctOut: h.runtime.state.inflight.instinct !== null });
+
+		return review(packet, signal);
+	};
+
+	return started;
+}
+
+/** The time of every instinct call's start, and whether a review was in flight. */
+function recordInstinct(h: Harness): { at: number; reviewOut: boolean }[] {
+	const started: { at: number; reviewOut: boolean }[] = [];
+	const propose = h.instinct.propose.bind(h.instinct);
+	h.instinct.propose = (packet, signal) => {
+		started.push({ at: h.clock.now(), reviewOut: h.runtime.state.inflight.review !== null });
+
+		return propose(packet, signal);
+	};
+
+	return started;
+}
+
+const REVIEW_MS = 5000;
+
+describe("movement's review while cruise drives", () => {
+	const cruise = (over: HarnessOptions = {}): HarnessOptions => ({ actionMode: "cruise", instinctScript: () => driveTo(), instinctLatencyMs: () => 300, reviewLatencyMs: () => 300, ...over });
+
+	test("it starts at most once per interval, counted from the instruction's start, and from each review's start after that", async () => {
+		const h = await session(cruise());
+		const reviews = recordReviews(h);
+		const { instruction } = h.runtime.state.control;
+		await h.run(instruction!.validUntil - h.clock.now() - 200, 50);
+		expect(reviews.length).toBeGreaterThanOrEqual(2);
+		expect(reviews[0]!.at - instruction!.startedAt).toBeGreaterThanOrEqual(REVIEW_MS);
+		expect(reviews[0]!.at - instruction!.startedAt).toBeLessThan(REVIEW_MS + 300);
+
+		for (const [i, review] of reviews.slice(1).entries()) {
+			expect(review.at - reviews[i]!.at).toBeGreaterThanOrEqual(REVIEW_MS);
+			expect(review.at - reviews[i]!.at).toBeLessThan(REVIEW_MS + 300);
+		}
+	}, 60_000);
+
+	test("it is counted from the switch to cruise when that is later than the instruction", async () => {
+		const h = await session(cruise({ actionMode: "careful", movementScript: () => stepTo(), movementLatencyMs: () => 300 }));
+		await h.run(8000, 50);
+		const reviews = recordReviews(h);
+		(await h.drive(h.runtime.switchMode("cruise"))).unwrap("switch");
+		const switchedAt = h.clock.now();
+		await h.run(REVIEW_MS - 400, 50);
+		expect(reviews).toEqual([]);
+		await h.run(1000, 50);
+		expect(reviews).toHaveLength(1);
+		expect(reviews[0]!.at - switchedAt).toBeGreaterThanOrEqual(REVIEW_MS - 100);
+	}, 60_000);
+
+	test("careful makes no review, and the GUI controller's screen makes none", async () => {
+		const careful = await session(cruise({ actionMode: "careful", movementScript: () => stepTo() }));
+		await careful.run(15_000, 50);
+		expect(careful.review.calls).toBe(0);
+		const gui = await session(cruise({ guiScript: () => ({ kind: "done", ok: true, outcome: text("left the screen as it is", 60), usage: null }) }));
+		const reviews = recordReviews(gui);
+		gui.world.screen = "inventory";
+		await gui.run(15_000, 50);
+		expect(reviews).toEqual([]);
+	}, 60_000);
+
+	test("a review runs beside instinct's call: a slow instinct call does not hold up a due review", async () => {
+		const h = await session(cruise({ instinctLatencyMs: (call) => (call === 0 ? 300 : 9000) }));
+		const reviews = recordReviews(h);
+		await h.run(12_000, 50);
+		expect(reviews.length).toBeGreaterThan(0);
+		expect(reviews.some((r) => r.instinctOut)).toBe(true);
+		const { instruction } = h.runtime.state.control;
+		expect(reviews[0]!.at - instruction!.startedAt).toBeLessThan(REVIEW_MS + 300);
+	}, 60_000);
+
+	test("instinct's calls go on while a review is out, one at a time, and the review slows none of them", async () => {
+		const h = await session(cruise({ reviewLatencyMs: () => 7000, instinctLatencyMs: () => 300 }));
+		const instinct = recordInstinct(h);
+		const reviews = recordReviews(h);
+		await h.run(14_000, 50);
+		const during = instinct.filter((c) => c.reviewOut);
+		expect(reviews.length).toBeGreaterThan(0);
+		expect(during.length).toBeGreaterThanOrEqual(5);
+		const gaps = instinct.slice(1).map((c, i) => c.at - instinct[i]!.at);
+		expect(Math.max(...gaps)).toBeLessThan(1500);
+		expect(h.sim.heldKeys).toEqual(["forward"]);
+	}, 60_000);
+
+	test("a review that fails is recorded and changes nothing: no failure streak, no word to the mind, and the drive keeps its keys", async () => {
+		const h = await session(cruise({ reviewScript: () => failure() }));
+		const reviews = recordReviews(h);
+		await untilHeld(h);
+		const { instruction } = h.runtime.state.control;
+		await h.run(instruction!.validUntil - h.clock.now() - 200, 50);
+		expect(reviews.length).toBeGreaterThanOrEqual(2);
+		expect(h.runtime.state.failures).toEqual({ calls: 0, reported: false });
+		expect(h.runtime.notices.filter((n) => /failing|switched/.test(n.notice.text))).toEqual([]);
+		expect(h.sim.heldKeys).toEqual(["forward"]);
+		const journal = await h.runtime.controller.journal();
+		expect(journal.filter((e) => e.kind === "decision-failed" && e.path === "review")).toHaveLength(reviews.length);
+		expect(h.errors).toEqual([]);
+	}, 60_000);
+
+	test("a keep answer changes nothing and the next review comes after the interval", async () => {
+		const h = await session(cruise());
+		const reviews = recordReviews(h);
+		const { instruction } = h.runtime.state.control;
+		await h.run(instruction!.validUntil - h.clock.now() - 200, 50);
+		expect(reviews.length).toBeGreaterThanOrEqual(2);
+		const journal = await h.runtime.controller.journal();
+		expect(journal.filter((e) => e.kind === "review-kept").length).toBeGreaterThanOrEqual(2);
+		expect(h.runtime.state.control.actionMode).toBe("cruise");
+		expect(journal.some((e) => e.kind === "movement-switch")).toBe(false);
+	}, 60_000);
+
+	test("its request records movement's path under cruise, and it carries and consumes none of the news that waits for instinct", async () => {
+		const h = await session(cruise({ instinctLatencyMs: (call) => (call === 0 ? 300 : 6500) }));
+		await untilHeld(h);
+		await h.run(500, 50);
+		await h.drive(h.runtime.dispatch({ kind: "visual", observation: h.runtime.state.frames.latest!, signal: { kind: "damage", from: 20, to: 18 }, screen: h.runtime.state.screen }));
+		const reviewsBefore = h.review.packets.length;
+		await h.run(5500, 50);
+		expect(h.review.packets.length).toBeGreaterThan(reviewsBefore);
+		expect(h.review.packets.at(-1)!.damage).toBeNull();
+		expect(h.runtime.state.control.instruction?.pendingDamage).toEqual({ from: 20, to: 18 });
+		await h.run(4000, 50);
+		expect(h.instinct.packets.filter((p) => p.damage !== null)).toHaveLength(1);
+		const journal = await h.runtime.controller.journal();
+		const started = journal.flatMap((e) => (e.kind === "decision-started" && isReview(e.basis) ? [e.basis] : []));
+		expect(started.length).toBeGreaterThan(0);
+		expect(started.every((basis) => basis.path === "movement" && basis.actionMode === "cruise")).toBe(true);
+	}, 60_000);
+
+	test("the GUI controller waits for a review in flight, and instinct does not start while the GUI controller works", async () => {
+		const h = await session(cruise({ reviewLatencyMs: () => 3000 }));
+
+		for (let waited = 0; waited < 8000 && h.runtime.state.inflight.review === null; waited += 20) await h.run(20, 20);
+		expect(h.runtime.state.inflight.review).not.toBeNull();
+		h.world.screen = "inventory";
+		let both = 0;
+
+		for (let waited = 0; waited < 6000; waited += 20) {
+			await h.run(20, 20);
+
+			if (h.runtime.state.inflight.review !== null && h.runtime.state.inflight.gui !== null) both += 1;
+		}
+
+		expect(both).toBe(0);
+		expect(h.gui.calls).toBeGreaterThan(0);
 	}, 60_000);
 });

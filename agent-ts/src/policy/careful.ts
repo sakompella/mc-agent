@@ -5,7 +5,7 @@ import { Value } from "typebox/value";
 import { type ClaudeEndpoint, type ModelSpec, SONNET_MEDIUM, thinkingFields } from "../claude.ts";
 import { type ActionProposal, degrees, MOVE_MS } from "../domain.ts";
 import { text } from "../ids.ts";
-import { type CallUsage, type ControlPacket, type ControlPolicy, DecisionError, type PolicyResult, type ReadFrame } from "./policy.ts";
+import { type CallUsage, type ControlPacket, type ControlPolicy, DecisionError, type PolicyResult, type ReadFrame, type ReviewPolicy, type ReviewResult } from "./policy.ts";
 import { callUsageOf, HttpError, MessagesUsage } from "./wire.ts";
 
 /**
@@ -21,6 +21,16 @@ Reply with exactly one JSON object and nothing else:
 - {"action":"cruise","why":"what makes steady walking fit"} hands the instruction to instinct, a fast model that keeps you moving and updates the direction often. You then look in now and then, and may take over again.
 
 A move runs for its whole time unless a newer move or a stop replaces it. A look runs beside a move without ending it. You may add "reason" with a few words to any action.`;
+
+/**
+ * Movement's system text when it looks in on cruise. It offers two answers and no input: nothing the model says here becomes an action. Like
+ * careful's, it names no place or thing.
+ */
+export const REVIEW_SYSTEM_PROMPT = `You look in on lamo, a player in Minecraft, while a faster model steers its walk. You see one picture of the game, the instruction being followed, what input is held now, and the last outcomes. You move nothing now.
+
+Reply with exactly one JSON object and nothing else:
+- {"action":"keep"} lets the faster model go on.
+- {"action":"take-over","why":"what does not fit"} ends the walk it is steering. From then on you choose each action yourself, one at a time, and may hand the instruction back to the faster model later.`;
 
 export type CarefulOptions = {
 	readFrame: ReadFrame;
@@ -56,6 +66,8 @@ const CruiseSchema = Type.Object({ action: Type.Literal("cruise"), why: Type.Str
 
 const AnswerSchema = Type.Union([MoveSchema, LookSchema, StopSchema, HandBackSchema, CruiseSchema]);
 
+const ReviewAnswerSchema = Type.Union([Type.Object({ action: Type.Literal("keep") }), Type.Object({ action: Type.Literal("take-over"), why: Type.String({ minLength: 1 }) })]);
+
 const ResponseSchema = Type.Object({ content: Type.Array(Type.Object({ type: Type.String(), text: Type.Optional(Type.String()) })), usage: MessagesUsage });
 
 /** The packet as text: the same fields every movement request carries (ADR-0001), and the optional reads only when the run has them. */
@@ -78,12 +90,12 @@ export function carefulText(packet: ControlPacket): string {
 	return lines.join("\n");
 }
 
-/** The request of one careful decision. The picture comes first, then the text, as in every request here. */
-export function carefulRequest(spec: ModelSpec, packet: ControlPacket, frame: Uint8Array) {
+/** The request of one careful decision, or of a review under its own system text. The picture comes first, then the text, as in every request here. */
+export function carefulRequest(spec: ModelSpec, packet: ControlPacket, frame: Uint8Array, system: string = CAREFUL_SYSTEM_PROMPT) {
 	return {
 		model: spec.id,
 		max_tokens: spec.maxTokens,
-		system: CAREFUL_SYSTEM_PROMPT,
+		system,
 		...thinkingFields(spec.thinking),
 		messages: [
 			{
@@ -97,11 +109,16 @@ export function carefulRequest(spec: ModelSpec, packet: ControlPacket, frame: Ui
 	};
 }
 
+const jsonOf = (reply: string): Result<JsonValue, Error> => {
+	const body = reply.trim().replace(/^```(?:json)?/u, "").replace(/```$/u, "").trim();
+
+	// SAFETY: JSON.parse yields JSON data; the caller's schema check is what narrows it.
+	return Result.try(() => JSON.parse(body) as JsonValue);
+};
+
 /** Reads the reply text into one bounded action, a hand-back or a cruise switch. Anything else is a parse failure. */
 export function parseCarefulAnswer(reply: string, usage: CallUsage | null): Result<PolicyResult, DecisionError> {
-	const body = reply.trim().replace(/^```(?:json)?/u, "").replace(/```$/u, "").trim();
-	// SAFETY: JSON.parse yields JSON data; the schema check on the next lines is what narrows it.
-	const parsed = Result.try(() => JSON.parse(body) as JsonValue);
+	const parsed = jsonOf(reply);
 
 	if (parsed.isErr() || !Value.Check(AnswerSchema, parsed.value)) return fail("parse", "the movement reply is not a move, a look, a stop, a hand-back or a cruise switch", usage ?? undefined);
 	const raw = parsed.value;
@@ -121,41 +138,58 @@ export function parseCarefulAnswer(reply: string, usage: CallUsage | null): Resu
 	}
 }
 
-/** Movement in careful mode on an ordinary Claude model through the Claude endpoint: one request per decision. The key stays in this closure. */
-export function carefulMovement(options: CarefulOptions): ControlPolicy {
+/** Reads a review's reply: keep, or take over with why. Anything else is a parse failure, never an input. */
+export function parseReviewAnswer(reply: string, usage: CallUsage | null): Result<ReviewResult, DecisionError> {
+	const parsed = jsonOf(reply);
+
+	if (parsed.isErr() || !Value.Check(ReviewAnswerSchema, parsed.value)) return fail("parse", "the review reply is not keep or take-over", usage ?? undefined);
+	const raw = parsed.value;
+
+	return Result.ok(raw.action === "keep" ? { kind: "keep", usage } : { kind: "switch", mode: "careful", why: text(raw.why, 120), usage });
+}
+
+/** One request on the Claude endpoint under `system`, and the reply read by `parse`. The key stays in this closure. */
+function askClaude<T>(options: CarefulOptions, system: string, parse: (reply: string, usage: CallUsage | null) => Result<T, DecisionError>) {
 	const { readFrame, endpoint, spec = SONNET_MEDIUM, fetch: send = globalThis.fetch, timeoutMs = 20_000 } = options;
 	const secret = endpoint.apiKey;
 
-	return {
-		async propose(packet, signal) {
-			const limit = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+	return async (packet: ControlPacket, signal: AbortSignal): Promise<Result<T, DecisionError>> => {
+		const limit = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
 
-			const sent = await Result.tryPromise(() =>
-				send(`${endpoint.baseUrl.replace(/\/+$/u, "")}/v1/messages`, {
-					method: "POST",
-					headers: { "x-api-key": secret, Authorization: `Bearer ${secret}`, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-					body: JSON.stringify(carefulRequest(spec, packet, readFrame(packet.image))),
-					signal: limit,
-				}),
-			);
+		const sent = await Result.tryPromise(() =>
+			send(`${endpoint.baseUrl.replace(/\/+$/u, "")}/v1/messages`, {
+				method: "POST",
+				headers: { "x-api-key": secret, Authorization: `Bearer ${secret}`, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+				body: JSON.stringify(carefulRequest(spec, packet, readFrame(packet.image), system)),
+				signal: limit,
+			}),
+		);
 
-			if (sent.isErr()) return fail(signal.aborted ? "aborted" : limit.aborted ? "timeout" : "transport", String(sent.error.message).split(secret).join("[redacted]"));
-			const response = sent.value;
+		if (sent.isErr()) return fail(signal.aborted ? "aborted" : limit.aborted ? "timeout" : "transport", String(sent.error.message).split(secret).join("[redacted]"));
+		const response = sent.value;
 
-			if (!response.ok) {
-				const error = new HttpError(response.status, response.headers, (await response.text()).split(secret).join("[redacted]"));
+		if (!response.ok) {
+			const error = new HttpError(response.status, response.headers, (await response.text()).split(secret).join("[redacted]"));
 
-				return fail([400, 401, 403, 422].includes(response.status) ? "refused" : "transport", error.message);
-			}
+			return fail([400, 401, 403, 422].includes(response.status) ? "refused" : "transport", error.message);
+		}
 
-			// SAFETY: a response body that parses is JSON data; the schema check on the next lines is what narrows it.
-			const body = await Result.tryPromise(() => response.json() as Promise<JsonValue>);
+		// SAFETY: a response body that parses is JSON data; the schema check on the next lines is what narrows it.
+		const body = await Result.tryPromise(() => response.json() as Promise<JsonValue>);
 
-			if (body.isErr() || !Value.Check(ResponseSchema, body.value)) return fail("parse", "the endpoint's answer is not a messages response");
-			const reply = body.value.content.map((b) => (b.type === "text" ? (b.text ?? "") : "")).join("");
-			const usage = callUsageOf(body.value.usage);
+		if (body.isErr() || !Value.Check(ResponseSchema, body.value)) return fail("parse", "the endpoint's answer is not a messages response");
+		const reply = body.value.content.map((b) => (b.type === "text" ? (b.text ?? "") : "")).join("");
 
-			return parseCarefulAnswer(reply, usage);
-		},
+		return parse(reply, callUsageOf(body.value.usage));
 	};
+}
+
+/** Movement in careful mode on an ordinary Claude model through the Claude endpoint: one request per decision. */
+export function carefulMovement(options: CarefulOptions): ControlPolicy {
+	return { propose: askClaude(options, CAREFUL_SYSTEM_PROMPT, parseCarefulAnswer) };
+}
+
+/** Movement's review in cruise on the same model and endpoint as `carefulMovement`: the same request under its own system text, and only two answers. */
+export function carefulReview(options: CarefulOptions): ReviewPolicy {
+	return { review: askClaude(options, REVIEW_SYSTEM_PROMPT, parseReviewAnswer) };
 }

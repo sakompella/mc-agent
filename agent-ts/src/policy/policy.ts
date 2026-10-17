@@ -60,6 +60,14 @@ export interface InstinctPolicy extends ControlPolicy {
 	propose(packet: ControlPacket, signal: AbortSignal): Promise<Result<InstinctResult, DecisionError>>;
 }
 
+/** What movement's review answers in cruise: keep cruise, or ask for careful. It holds no input, so there is no action to answer with. */
+export type ReviewResult = { kind: "keep"; usage: CallUsage | null } | { kind: "switch"; mode: "careful"; why: BoundedText; usage: CallUsage | null };
+
+/** Movement looking in while cruise drives. It gets the picture and the packet instinct's request would carry, and may only ask for careful. */
+export interface ReviewPolicy {
+	review(packet: ControlPacket, signal: AbortSignal): Promise<Result<ReviewResult, DecisionError>>;
+}
+
 /** What the GUI controller sees: the current frame, the screen as text, the instruction from the main model and its own last actions. */
 export type GuiPacket = {
 	observation: ObservationId;

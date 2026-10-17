@@ -22,7 +22,7 @@ import { AgentRuntime } from "./runtime.ts";
 import { readStanding } from "./standing.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
-import { ScriptedGui, ScriptedMovement } from "./policy/scripted.ts";
+import { ScriptedGui, ScriptedMovement, ScriptedReview } from "./policy/scripted.ts";
 import { hourGuiScript, hourMovementScript } from "./sim/hour-script.ts";
 import { bootId, observationId, sessionId, text } from "./ids.ts";
 
@@ -130,6 +130,7 @@ async function main(maxTurns: number, spec: ModelSpec): Promise<void> {
 		actionMode: "careful",
 		instinct: new ScriptedMovement(hourMovementScript(read, DRIVE_CHOICES), { clock: systemClock }),
 		movement: new ScriptedMovement(hourMovementScript(read), { clock: systemClock }),
+		review: new ScriptedReview(() => ({ kind: "keep", usage: null }), { clock: systemClock }),
 		gui: new ScriptedGui(hourGuiScript, { clock: systemClock }),
 		analyzer: { features: () => ({ scene: 1, signature: 1, tracking: false }) },
 		store,

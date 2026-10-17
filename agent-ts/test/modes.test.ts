@@ -3,7 +3,7 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { pictureShowsInputs } from "../src/admit.ts";
 import type { ActionProposal, DecisionBasis, Direction, SessionEvent } from "../src/domain.ts";
-import { degrees, worldPathOf } from "../src/domain.ts";
+import { degrees, isReview, worldPathOf } from "../src/domain.ts";
 import { bridgeInstant, commandId, decisionId, instant, text } from "../src/ids.ts";
 import { DecisionError, type PolicyResult } from "../src/policy/policy.ts";
 import type { MovementScript } from "../src/policy/scripted.ts";
@@ -463,7 +463,7 @@ describe("mode exclusivity in simulated sessions", () => {
 			await h.run(8000, 100);
 			const journal = await h.runtime.controller.journal();
 			const paths = new Set(runningEvents(journal).map((a) => a.path));
-			const started = new Set(journal.flatMap((e) => (e.kind === "decision-started" && e.basis.path !== "gui" ? [e.basis.path] : [])));
+			const started = new Set(journal.flatMap((e) => (e.kind === "decision-started" && e.basis.path !== "gui" && !isReview(e.basis) ? [e.basis.path] : [])));
 
 			if (actionMode === "cruise") {
 				expect([h.movement.calls, h.instinct.calls > 0, paths.has("movement"), [...started]]).toEqual([0, true, false, ["instinct"]]);

@@ -10,13 +10,13 @@ import { CLAUDE_PROVIDER, type ClaudeEndpoint, claudeProvider, HAIKU_MEDIUM, typ
 import { FrameStore } from "../frames.ts";
 import { bootId, type Instant, sessionId, text } from "../ids.ts";
 import { REPO_ROOT } from "../paths.ts";
-import { carefulMovement } from "../policy/careful.ts";
+import { carefulMovement, carefulReview } from "../policy/careful.ts";
 import { classifierPolicy } from "../policy/classifier.ts";
 import { deciderModel, deciderProvider, mercuryModel } from "../policy/decider.ts";
 import { sonnetGui } from "../policy/gui-sonnet.ts";
 import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
 import type { ActionMode, ControllerPath, WorldPath } from "../domain.ts";
-import { type CallUsage, type ControlPolicy, type GuiPolicy, INSTINCT_CHOICE_SET } from "../policy/policy.ts";
+import { type CallUsage, type ControlPolicy, type GuiPolicy, INSTINCT_CHOICE_SET, type ReviewPolicy } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
 import { AgentRuntime } from "../runtime.ts";
 import { readStanding } from "../standing.ts";
@@ -150,7 +150,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		action_mode: options.actionMode,
 		instinct: options.instinct,
 		movement: options.movement,
-		controllers: { instinct: instinctName, movement: `${movementSpec.id} ${effortOf(movementSpec)}`, gui: `${SONNET_LOW.id} ${effortOf(SONNET_LOW)}` },
+		controllers: { instinct: instinctName, movement: `${movementSpec.id} ${effortOf(movementSpec)}`, review: `${movementSpec.id} ${effortOf(movementSpec)}`, gui: `${SONNET_LOW.id} ${effortOf(SONNET_LOW)}` },
 		height_grid: options.heightGrid,
 		crosshair: options.crosshair,
 		entities: options.entities,
@@ -194,6 +194,34 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 
 	const movement = recorded("movement", `movement-careful-${options.movement}`, inner);
 	const instinct = recorded("instinct", `instinct-${instinctName}`, innerInstinct);
+
+	const innerReview = carefulReview({ readFrame, endpoint, spec: movementSpec });
+
+	/** Movement's review of cruise, every call recorded under a service that says so. A review makes no step, so its cost goes to no step. */
+	const review: ReviewPolicy = {
+		async review(packet, signal) {
+			const started = performance.now();
+			const result = await innerReview.review(packet, signal);
+			const latencyMs = Math.round(performance.now() - started);
+			saveFrame(packet.image);
+			recorder.call({
+				service: `movement-review-${options.movement}`,
+				frame: packet.image.sha256,
+				instruction: packet.instruction,
+				screen: packet.screen,
+				height_grid: packet.heightGrid,
+				crosshair: packet.crosshair,
+				entities: packet.entities,
+				frame_age_ms: packet.ageMs,
+				latency_ms: latencyMs,
+				usage: result.isOk() ? result.value.usage : (result.error.usage ?? null),
+				result: result.isOk() ? result.value : null,
+				error: result.isErr() ? { why: result.error.why, message: result.error.message } : null,
+			});
+
+			return result;
+		},
+	};
 
 	const innerGui = sonnetGui({ readFrame, endpoint });
 
@@ -241,6 +269,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		actionMode: options.actionMode,
 		instinct,
 		movement,
+		review,
 		gui,
 		analyzer: pixelAnalyzer(),
 		store,

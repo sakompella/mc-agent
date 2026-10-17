@@ -9,7 +9,7 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { type ClaudeEndpoint, HAIKU_MEDIUM, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../src/claude.ts";
 import { degrees, MOVE_MS, slotOf } from "../src/domain.ts";
-import { CAREFUL_SYSTEM_PROMPT, carefulMovement, carefulRequest, carefulText, parseCarefulAnswer } from "../src/policy/careful.ts";
+import { CAREFUL_SYSTEM_PROMPT, carefulMovement, carefulRequest, carefulReview, carefulText, parseCarefulAnswer, parseReviewAnswer, REVIEW_SYSTEM_PROMPT } from "../src/policy/careful.ts";
 import { observationId } from "../src/ids.ts";
 import { findEvaluatorLeaks } from "./leaks.ts";
 import { guiRequest, parseGuiAnswer, sonnetGui } from "../src/policy/gui-sonnet.ts";
@@ -775,5 +775,49 @@ describe("careful movement on an ordinary Claude model", () => {
 		const down = await carefulMovement({ readFrame, fetch: asFetch(async () => Promise.reject(new TypeError(`connect ECONNREFUSED ${SECRET}`))), endpoint: ENDPOINT }).propose(controlPacket(), NEVER);
 		expect(down.isErr() && down.error.why).toBe("transport");
 		expect(down.isErr() && down.error.message).not.toContain(SECRET);
+	});
+});
+
+describe("movement's review on an ordinary Claude model", () => {
+	const reply = (values: JsonValue) => json({ content: [{ type: "thinking", thinking: "the walk looks steady" }, { type: "text", text: JSON.stringify(values) }], usage: { input_tokens: 900, output_tokens: 140 } });
+
+	test("the request is careful movement's: the same picture and packet text, the same model and effort, under the review's own system text", () => {
+		const packet = controlPacket({ crosshair: "Crosshair: Stone, about 4 blocks away" });
+		const careful = carefulRequest(SONNET_MEDIUM, packet, PNG);
+		const review = carefulRequest(SONNET_MEDIUM, packet, PNG, REVIEW_SYSTEM_PROMPT);
+		expect(review.system).toBe(REVIEW_SYSTEM_PROMPT);
+		expect(review.system).not.toBe(careful.system);
+		expect({ ...review, system: "" }).toEqual({ ...careful, system: "" });
+	});
+
+	test("the system text offers two answers and no input, in general words", () => {
+		expect(REVIEW_SYSTEM_PROMPT).toContain('{"action":"keep"}');
+		expect(REVIEW_SYSTEM_PROMPT).toContain('{"action":"take-over","why":');
+		expect(REVIEW_SYSTEM_PROMPT).not.toMatch(/lava|edge|cliff|wall|gold|tree|careful|danger|safe|owner|assistant|help|user|"action":"(move|look|stop|cruise)"/iu);
+	});
+
+	test("keep and take-over are the only answers; take-over carries why; anything else is a parse failure, never an input", () => {
+		expect(parseReviewAnswer('{"action":"keep"}', null).unwrap("keep")).toMatchObject({ kind: "keep", usage: null });
+		expect(parseReviewAnswer('```json\n{"action":"take-over","why":"the walk is going in circles"}\n```', null).unwrap("take over")).toMatchObject({ kind: "switch", mode: "careful", why: "the walk is going in circles" });
+
+		for (const bad of ["keep", '{"action":"take-over"}', '{"action":"take-over","why":""}', '{"action":"move","direction":"forward","ms":500}', '{"action":"stop"}', '{"action":"cruise","why":"x"}', '{"action":"careful","why":"x"}', "[1]"]) {
+			const parsed = parseReviewAnswer(bad, null);
+			expect(parsed.isErr() && parsed.error.why).toBe("parse");
+		}
+	});
+
+	test("it calls the endpoint like careful movement does, reports usage, and never puts the key in an error", async () => {
+		const { fetch, sent } = scriptedFetch([reply({ action: "take-over", why: "the walk is going in circles" })]);
+		const answer = (await carefulReview({ readFrame, fetch, endpoint: ENDPOINT, spec: HAIKU_MEDIUM }).review(controlPacket(), NEVER)).unwrap("answer");
+		expect(answer).toMatchObject({ kind: "switch", mode: "careful", usage: { inputTokens: 900, outputTokens: 140, costUsd: null } });
+		expect(sent[0]!.url).toBe("http://claude.test/v1/messages");
+		expect(sent[0]!.headers["x-api-key"]).toBe(SECRET);
+		expect(sent[0]!.body.model).toBe("claude-haiku-5-5");
+		expect(sent[0]!.body.system).toBe(REVIEW_SYSTEM_PROMPT);
+		expect(JSON.stringify(sent[0]!.body)).not.toContain(SECRET);
+		const echo = scriptedFetch([new Response(`bad key ${SECRET}`, { status: 401 })]);
+		const refused = await carefulReview({ readFrame, fetch: echo.fetch, endpoint: ENDPOINT }).review(controlPacket(), NEVER);
+		expect(refused.isErr() && refused.error.why).toBe("refused");
+		expect(refused.isErr() && refused.error.message).not.toContain(SECRET);
 	});
 });

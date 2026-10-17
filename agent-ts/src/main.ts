@@ -18,7 +18,7 @@ The run directory is $LAMO_RUN_DIR, else logs/runs/<time>-<label>; $LAMO_RUN_CON
 --mind picks the mind, the main conversation above both modes: Claude Opus 5.5 (default) or Claude Sonnet 5.5, each with adaptive thinking and medium effort, through the Claude endpoint. With sonnet and --mode careful --movement sonnet, every model is Sonnet.
 --mode picks the action mode the run starts in: careful (default), where movement chooses each bounded action, or cruise, where the drive keeps going and instinct updates it.
 --instinct picks instinct, used in cruise: the Perplexity Decider (default), Inception Mercury Decide (the same service and request) or Claude Haiku 5.5 with structured outputs as its stand-in.
---movement picks movement, used in careful: Claude Sonnet 5.5 (default) or Claude Haiku 5.5, each with adaptive thinking and medium effort. Both go through the Claude endpoint.
+--movement picks movement, used in careful and for its look-ins on cruise: Claude Sonnet 5.5 (default) or Claude Haiku 5.5, each with adaptive thinking and medium effort. Both go through the Claude endpoint.
 --height-grid: give the main model and the movement controller the mod's height grid of the ground ahead with each picture. Off by default.
 --crosshair: the same for the crosshair target: the name of the block, fluid or entity under the crosshair, and its distance up to 12 blocks. Off by default.
 --entities: the same for the entities in view: their kinds, where they sit on the screen and their distance up to 12 blocks. Off by default.

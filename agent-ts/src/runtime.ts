@@ -18,7 +18,7 @@ import { journalLines, searchJournal } from "./journal.ts";
 import { DEFAULT_HUB, FrameHub, type FrameAnalyzer, type HubConfig, type HubEvent } from "./observation.ts";
 import type { GamePortV2, InputStatus } from "./port.ts";
 import { pictureNotes } from "./picture-notes.ts";
-import type { ControlPolicy, GuiPolicy } from "./policy/policy.ts";
+import type { ControlPolicy, GuiPolicy, ReviewPolicy } from "./policy/policy.ts";
 import { type ReduceConfig, DEFAULT_REDUCE } from "./reduce.ts";
 import type { ScreenState } from "./screen.ts";
 import { register, limitImages } from "./tools.ts";
@@ -37,6 +37,8 @@ export type RuntimeDeps = {
 	instinct: ControlPolicy;
 	/** Movement, which chooses each bounded action in careful. */
 	movement: ControlPolicy;
+	/** Movement looking in on cruise, where it may ask for careful. */
+	review: ReviewPolicy;
 	gui: GuiPolicy;
 	analyzer: FrameAnalyzer;
 	store: FrameStore;
@@ -125,7 +127,7 @@ export class AgentRuntime implements ToolHost {
 		const { port, clock } = deps;
 		this.hub = new FrameHub(port, deps.analyzer, deps.store, clock, deps.processBoot, deps.hub);
 		this.input = new InputController({ port, clock, session: deps.session, emit: async (body) => void (await this.dispatch(body)), frameRefOf: (id) => this.hub.frameRefOf(id), lastChangeAt: () => this.hub.lastChangeAt, onError: deps.onError, config: deps.input });
-		this.controllers = new Controllers({ controller, hub: this.hub, store: deps.store, clock, instinct: deps.instinct, movement: deps.movement, gui: deps.gui, apply: (t) => this.apply(t), config: deps.controllers, onError: deps.onError });
+		this.controllers = new Controllers({ controller, hub: this.hub, store: deps.store, clock, instinct: deps.instinct, movement: deps.movement, review: deps.review, gui: deps.gui, apply: (t) => this.apply(t), config: deps.controllers, onError: deps.onError });
 	}
 
 	/** Opens the storage, builds the conversation with its tools and hooks, and returns the runtime. Nothing runs until `start`. */
