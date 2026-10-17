@@ -116,11 +116,11 @@ export class Harness {
 		const models = createModels();
 		models.setProvider(this.faux.provider);
 		const readFrame = (image: Parameters<FrameStore["read"]>[0]) => this.store.read(image).unwrapOr(new Uint8Array());
-		const { ignoreAbort: ignoresAbort } = options;
-		this.movement = new ScriptedMovement(options.movementScript ?? hourMovementScript(readFrame), { clock, latencyMs: options.movementLatencyMs ?? (() => 350), ignoresAbort });
-		this.instinct = new ScriptedMovement(options.instinctScript ?? hourMovementScript(readFrame, DRIVE_CHOICES), { clock, latencyMs: options.instinctLatencyMs ?? (() => 350), ignoresAbort });
-		this.review = new ScriptedReview(options.reviewScript ?? (() => ({ kind: "keep", usage: null })), { clock, latencyMs: options.reviewLatencyMs ?? (() => 350), ignoresAbort });
-		this.gui = new ScriptedGui(options.guiScript ?? hourGuiScript, { clock, latencyMs: options.guiLatencyMs ?? (() => 900), ignoresAbort });
+		const { ignoreAbort } = options;
+		this.movement = new ScriptedMovement(options.movementScript ?? hourMovementScript(readFrame), { clock, latencyMs: options.movementLatencyMs ?? (() => 350), ignoreAbort });
+		this.instinct = new ScriptedMovement(options.instinctScript ?? hourMovementScript(readFrame, DRIVE_CHOICES), { clock, latencyMs: options.instinctLatencyMs ?? (() => 350), ignoreAbort });
+		this.review = new ScriptedReview(options.reviewScript ?? (() => ({ kind: "keep", usage: null })), { clock, latencyMs: options.reviewLatencyMs ?? (() => 350), ignoreAbort });
+		this.gui = new ScriptedGui(options.guiScript ?? hourGuiScript, { clock, latencyMs: options.guiLatencyMs ?? (() => 900), ignoreAbort });
 		this.launches += 1;
 		this.runtime = await AgentRuntime.open({
 			port: this.sim,

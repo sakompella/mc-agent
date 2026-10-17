@@ -14,7 +14,7 @@ export type ScriptedOptions = {
 	/** How long call `n` takes, in clock time. Late replies come from a long latency. */
 	latencyMs?: (call: number) => number;
 	/** An aborted call answers `aborted` when its latency is over, as the real policies do. With this set it answers as if it were not aborted, like a service that cannot cancel. */
-	ignoresAbort?: boolean;
+	ignoreAbort?: boolean;
 };
 
 const isFailure = <T>(answer: T | DecisionError): answer is DecisionError => answer instanceof DecisionError;
@@ -22,7 +22,7 @@ const isFailure = <T>(answer: T | DecisionError): answer is DecisionError => ans
 async function answerLater<T>(options: ScriptedOptions, call: number, signal: AbortSignal, script: () => T | DecisionError): Promise<Result<T, DecisionError>> {
 	await options.clock.sleep(options.latencyMs?.(call) ?? 0);
 
-	if (signal.aborted && options.ignoresAbort !== true) return Result.err(new DecisionError({ why: "aborted", message: "the call was aborted" }));
+	if (signal.aborted && options.ignoreAbort !== true) return Result.err(new DecisionError({ why: "aborted", message: "the call was aborted" }));
 	const answer = script();
 
 	return isFailure(answer) ? Result.err(answer) : Result.ok(answer);
