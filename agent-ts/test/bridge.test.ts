@@ -370,6 +370,7 @@ describe("a drive that jumps at the bridge", () => {
 			await b.clock.until(b.replace(b.action(jumping, 5000, 1, "instinct")));
 			await b.clock.advance(300);
 			expect([...forwardKeys(b)].sort()).toEqual(["forward", "jump"]);
+
 			return b;
 		};
 
