@@ -189,6 +189,8 @@ export type MovementInstruction = {
 	text: BoundedText;
 	/** Health the player lost since the movement controller last looked. Its next request carries it once; it goes with the instruction. */
 	pendingDamage: { from: number; to: number } | null;
+	/** Health lost since movement's review last looked, the same drops as `pendingDamage` counted from the review's last request. Its next request carries it once. */
+	pendingReviewDamage: { from: number; to: number } | null;
 	/**
 	 * What the main model did itself since the controller last looked: each of its direct actions, with its outcome, in the order they ended. The
 	 * controller's next request carries them once, as the other news does, and they go with the instruction. A direct action does not end the instruction.

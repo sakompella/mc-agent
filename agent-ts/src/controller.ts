@@ -51,13 +51,13 @@ const asJson = (value: AgentSession | SessionEvent): JsonObject => JSON.parse(JS
 type Optionally<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
 
 type StoredSession = Omit<AgentSession, "control" | "inflight" | "failures"> & {
-	control: Omit<Optionally<ControlState, "hold" | "pulse" | "actionMode">, "instruction"> & { instruction: Optionally<MovementInstruction, "pendingMindActions"> | null };
+	control: Omit<Optionally<ControlState, "hold" | "pulse" | "actionMode">, "instruction"> & { instruction: Optionally<MovementInstruction, "pendingMindActions" | "pendingReviewDamage"> | null };
 	inflight: Optionally<AgentSession["inflight"], "instinct" | "review">;
 	failures: Optionally<AgentSession["failures"], "reported">;
 };
 
 /**
- * A snapshot from before the hold and pulse slots, the action mode, instinct's request, movement's review, the failure report and the mind's actions waiting to be
+ * A snapshot from before the hold and pulse slots, the action mode, instinct's request, movement's review, the failure report and the mind's actions and the damage waiting to be
  * told to the controller lacks them. They read as a careful run with nothing held, nothing reported and nothing waiting.
  */
 const sessionOf = (json: JsonObject): AgentSession => {
@@ -68,7 +68,7 @@ const sessionOf = (json: JsonObject): AgentSession => {
 
 	return {
 		...stored,
-		control: { ...control, hold: control.hold ?? null, pulse: control.pulse ?? null, actionMode: control.actionMode ?? "careful", instruction: control.instruction === null ? null : { ...control.instruction, pendingMindActions: control.instruction.pendingMindActions ?? [] } },
+		control: { ...control, hold: control.hold ?? null, pulse: control.pulse ?? null, actionMode: control.actionMode ?? "careful", instruction: control.instruction === null ? null : { ...control.instruction, pendingMindActions: control.instruction.pendingMindActions ?? [], pendingReviewDamage: control.instruction.pendingReviewDamage ?? null } },
 		inflight: { ...inflight, instinct: inflight.instinct ?? null, review: inflight.review ?? null },
 		failures: { ...failures, reported: failures.reported ?? false },
 	};

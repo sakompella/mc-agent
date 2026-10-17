@@ -16,7 +16,7 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { type ActionMode, type Direction, isReview, type SessionEvent, worldPathOf } from "../src/domain.ts";
 import { text } from "../src/ids.ts";
-import { DecisionError, type InstinctResult, type PolicyResult } from "../src/policy/policy.ts";
+import { type ControlPacket, DecisionError, type InstinctResult, type PolicyResult } from "../src/policy/policy.ts";
 import { move, Rig, SESSION, profile, t } from "./support.ts";
 
 const open: Harness[] = [];
@@ -263,13 +263,54 @@ describe("movement's review in cruise", () => {
 		expect(rig.state.inflight.movement).toBeNull();
 	});
 
-	test("it neither carries nor consumes the news that waits on the instruction", () => {
+	test("it takes the damage since the last review once, and leaves instinct's pending damage as it was", () => {
 		const rig = moving("cruise");
 		rig.signal({ kind: "damage", from: 20, to: 18 });
-		const waiting = rig.state.control.instruction;
-		rig.start("movement");
-		expect(rig.state.control.instruction).toEqual(waiting);
-		expect(waiting?.pendingDamage).not.toBeNull();
+		rig.signal({ kind: "damage", from: 18, to: 14 });
+		expect(rig.state.control.instruction?.pendingReviewDamage).toEqual({ from: 20, to: 14 });
+		const instinctWaits = rig.state.control.instruction?.pendingDamage;
+		const review = rig.start("movement");
+		expect(rig.state.control.instruction?.pendingReviewDamage).toBeNull();
+		expect(rig.state.control.instruction?.pendingDamage).toEqual(instinctWaits);
+		rig.send({ kind: "review-kept", decision: review.decision });
+		rig.signal({ kind: "damage", from: 14, to: 12 });
+		expect(rig.state.control.instruction?.pendingReviewDamage).toEqual({ from: 14, to: 12 });
+	});
+
+	test("for any run of damage, reviews and instinct requests, each review is told the damage since the one before, and every drop in exactly one", () => {
+		hegel.test(
+			(tc) => {
+				const rig = moving("cruise");
+				let health = 20;
+				let waiting: { from: number; to: number } | undefined;
+				const told: ({ from: number; to: number } | null)[] = [];
+				const expected: ({ from: number; to: number } | null)[] = [];
+				const ops = tc.draw(gs.arrays(gs.sampledFrom(["damage", "review", "instinct"] as const), { maxSize: 24 }));
+
+				for (const op of ops) {
+					rig.advance(100);
+
+					if (op === "damage") {
+						const to = Math.max(1, health - tc.draw(gs.integers({ minValue: 1, maxValue: 4 })));
+						rig.signal({ kind: "damage", from: health, to });
+						waiting = { from: waiting?.from ?? health, to };
+						health = to;
+					} else if (op === "review") {
+						expected.push(waiting ?? null);
+						waiting = undefined;
+						told.push(rig.state.control.instruction?.pendingReviewDamage ?? null);
+						rig.send({ kind: "review-kept", decision: rig.start("movement").decision });
+					} else {
+						const instinct = rig.start("instinct");
+						rig.returned(instinct, driveForward);
+					}
+				}
+
+				expect(told).toEqual(expected);
+				expect(rig.state.control.instruction?.pendingReviewDamage ?? null).toEqual(waiting ?? null);
+			},
+			{ testCases: 100 },
+		);
 	});
 
 	test("a current switch answer switches to careful, revokes the drive, and tells the mind", () => {
@@ -502,6 +543,23 @@ describe("movement's review while cruise drives", () => {
 		expect(reviews[0]!.at - switchedAt).toBeGreaterThanOrEqual(REVIEW_MS - 100);
 	}, 60_000);
 
+	test("a review's request tells the damage since the last review once, and instinct's requests are told the same drops as before", async () => {
+		const h = await session(cruise());
+		await h.run(1500, 50);
+		h.world.health = 14;
+		await h.run(1500, 50);
+		h.world.health = 10;
+		await h.run(12_000, 50);
+		const drops = (packets: readonly ControlPacket[]) => packets.flatMap((p) => (p.damage === null ? [] : [p.damage]));
+		expect(h.review.packets.length).toBeGreaterThanOrEqual(2);
+		expect(drops(h.review.packets)).toEqual([{ from: 20, to: 10 }]);
+		expect(h.review.packets.findIndex((p) => p.damage !== null)).toBe(0);
+		expect(drops(h.instinct.packets)).toEqual([
+			{ from: 20, to: 14 },
+			{ from: 14, to: 10 },
+		]);
+	}, 60_000);
+
 	test("careful makes no review, and the GUI controller's screen makes none", async () => {
 		const careful = await session(cruise({ actionMode: "careful", movementScript: () => stepTo() }));
 		await careful.run(15_000, 50);
@@ -588,7 +646,7 @@ describe("movement's review while cruise drives", () => {
 		expect(journal.some((e) => e.kind === "movement-switch")).toBe(false);
 	}, 60_000);
 
-	test("its request records movement's path under cruise, and it carries and consumes none of the news that waits for instinct", async () => {
+	test("its request records movement's path under cruise, and it carries the damage once and consumes none of the news that waits for instinct", async () => {
 		const h = await session(cruise({ instinctLatencyMs: (call) => (call === 0 ? 300 : 6500) }));
 		await untilHeld(h);
 		await h.run(500, 50);
@@ -596,9 +654,10 @@ describe("movement's review while cruise drives", () => {
 		const reviewsBefore = h.review.packets.length;
 		await h.run(5500, 50);
 		expect(h.review.packets.length).toBeGreaterThan(reviewsBefore);
-		expect(h.review.packets.at(-1)!.damage).toBeNull();
+		expect(h.review.packets.at(-1)!.damage).toEqual({ from: 20, to: 18 });
 		expect(h.runtime.state.control.instruction?.pendingDamage).toEqual({ from: 20, to: 18 });
 		await h.run(4000, 50);
+		expect(h.review.packets.filter((p) => p.damage !== null)).toHaveLength(1);
 		expect(h.instinct.packets.filter((p) => p.damage !== null)).toHaveLength(1);
 		const journal = await h.runtime.controller.journal();
 		const started = journal.flatMap((e) => (e.kind === "decision-started" && isReview(e.basis) ? [e.basis] : []));

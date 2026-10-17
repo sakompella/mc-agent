@@ -194,7 +194,11 @@ function onVisual(d: Draft, e: Extract<SessionEvent, { kind: "visual" }>): void 
 			const { instruction } = d.s.control;
 			d.s = { ...d.s, lastDamageAt: d.at };
 
-			if (instruction !== null) setControl(d, { instruction: { ...instruction, pendingDamage: { from: instruction.pendingDamage?.from ?? signal.from, to: signal.to } } });
+			if (instruction !== null) {
+				const lost = (waiting: { from: number } | null) => ({ from: waiting?.from ?? signal.from, to: signal.to });
+				setControl(d, { instruction: { ...instruction, pendingDamage: lost(instruction.pendingDamage), pendingReviewDamage: lost(instruction.pendingReviewDamage) } });
+			}
+
 			const movement = instruction === null ? "There is no movement instruction." : "Your movement instruction stands, and the movement controller is told of the drop on its next request.";
 			notify(d, true, `Your health dropped from ${signal.from} to ${signal.to}. Nothing was stopped: input that was running keeps running. ${movement} The newest picture is attached; look at what hurt you and decide whether to change course.\n${statusText(d)}`);
 
@@ -441,7 +445,7 @@ function onInstruction(d: Draft, e: Extract<SessionEvent, { kind: "instruction" 
 	d.s = { ...d.s, counters: { ...d.s.counters, instruction: n } };
 	const inGame = isGameScreen(d.s.screen.kind);
 	setControl(d, {
-		instruction: { text: instruction.text, pendingDamage: null, pendingMindActions: [], anchor: instruction.anchor, revision: revision(n), startedAt: d.at, validUntil: plus(d.at, instruction.ttlMs), progressWindowMs: instruction.progressWindowMs },
+		instruction: { text: instruction.text, pendingDamage: null, pendingReviewDamage: null, pendingMindActions: [], anchor: instruction.anchor, revision: revision(n), startedAt: d.at, validUntil: plus(d.at, instruction.ttlMs), progressWindowMs: instruction.progressWindowMs },
 		owner: inGame && d.s.mode !== "disconnected" ? "movement" : d.s.control.owner,
 		steps: { count: 0, since: d.at },
 	});
@@ -707,6 +711,8 @@ export function reduce(state: AgentSession, event: SessionEvent, config: ReduceC
 			const slot = slotOfBasis(event.basis);
 
 			if ((slot === "instinct" || slot === "movement") && instruction !== null) setControl(d, { instruction: { ...instruction, pendingDamage: null, pendingMindActions: [] } });
+
+			if (slot === "review" && instruction !== null) setControl(d, { instruction: { ...instruction, pendingReviewDamage: null } });
 			d.s = { ...d.s, inflight: { ...d.s.inflight, [slot]: inflight }, counters: { ...d.s.counters, decision: d.s.counters.decision + 1 } };
 			break;
 		}

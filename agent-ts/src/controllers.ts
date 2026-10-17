@@ -233,7 +233,7 @@ export class Controllers {
 
 		const started = await controller.dispatchFrom((state, at) => {
 			if (state.control.actionMode !== "cruise" || state.control.instruction === null || state.inflight.review !== null || state.counters.decision + 1 !== Number(decision.slice(1))) return null;
-			packet = { ...this.controlPacket(state, frame, at), damage: null, mindActions: [] };
+			packet = { ...this.controlPacket(state, frame, at), damage: state.control.instruction.pendingReviewDamage, mindActions: [] };
 
 			return { kind: "decision-started", decision, basis: this.basisOf("movement", frame.observation.id), observation: frame.observation };
 		});
