@@ -27,6 +27,9 @@ export const DECIDER_PROVIDER = "openrouter-decider";
 
 export const DECIDER_MODEL_ID = "perplexity/pplx-decider-v1.1-27b";
 
+/** Mercury Decide takes the Decider's request on the same route (`eval/adapters.py` sends both with `pplx_request`). */
+export const MERCURY_MODEL_ID = "inception/mercury-decide";
+
 export const DECIDER_BASE_URL = "https://openrouter.ai/api/alpha";
 
 const USER_AGENT = "clef-minecraft-eval/1.0";
@@ -81,9 +84,9 @@ export function deciderApiKey(env: Record<string, string | undefined> = process.
 	return key;
 }
 
-export const deciderModel = (baseUrl: string = DECIDER_BASE_URL): ClassifierModel<typeof DECIDER_API> => ({
-	id: DECIDER_MODEL_ID,
-	name: "Perplexity Decider v1.1 27B",
+const decisionsModel = (id: string, name: string, baseUrl: string): ClassifierModel<typeof DECIDER_API> => ({
+	id,
+	name,
 	api: DECIDER_API,
 	provider: DECIDER_PROVIDER,
 	baseUrl,
@@ -92,6 +95,10 @@ export const deciderModel = (baseUrl: string = DECIDER_BASE_URL): ClassifierMode
 	cost: { input: 0.02, output: 0, cacheRead: 0, cacheWrite: 0 },
 	contextWindow: 32_000,
 });
+
+export const deciderModel = (baseUrl: string = DECIDER_BASE_URL) => decisionsModel(DECIDER_MODEL_ID, "Perplexity Decider v1.1 27B", baseUrl);
+
+export const mercuryModel = (baseUrl: string = DECIDER_BASE_URL) => decisionsModel(MERCURY_MODEL_ID, "Mercury Decide", baseUrl);
 
 const label = (key: string): string => `${key.charAt(0).toUpperCase()}${key.slice(1).replaceAll("_", " ")}`;
 
@@ -256,9 +263,9 @@ export function deciderProvider(options: DeciderOptions = {}): Provider {
 
 	return createProvider({
 		id: DECIDER_PROVIDER,
-		name: "Perplexity Decider via OpenRouter",
+		name: "Decision models via OpenRouter",
 		auth: { apiKey: { name: "OpenRouter key", resolve: async () => ({ auth: { apiKey: apiKey() } }) } },
-		models: [deciderModel(options.baseUrl)],
+		models: [deciderModel(options.baseUrl), mercuryModel(options.baseUrl)],
 		classifiers: { [DECIDER_API]: { classify } },
 	});
 }

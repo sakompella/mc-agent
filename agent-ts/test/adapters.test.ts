@@ -15,7 +15,7 @@ import { findEvaluatorLeaks } from "./leaks.ts";
 import { guiRequest, parseGuiAnswer, sonnetGui } from "../src/policy/gui-sonnet.ts";
 import type { GuiPacket } from "../src/policy/policy.ts";
 import { classifierPolicy, controlContext, failureOf, MOVEMENT_QUESTIONS, resultOf } from "../src/policy/classifier.ts";
-import { deciderApiKey, deciderModel, deciderProvider, deciderRequest, envFileValue, normalizeAnswer, stateText } from "../src/policy/decider.ts";
+import { deciderApiKey, deciderModel, deciderProvider, mercuryModel, deciderRequest, envFileValue, normalizeAnswer, stateText } from "../src/policy/decider.ts";
 import { haikuMockModel, haikuMockProvider, haikuRequest } from "../src/policy/haiku-mock.ts";
 import { type ChoiceSet, choiceIds, type ControlPacket, INSTINCT_CHOICE_SET, MOVEMENT_CHOICE_CRITERIA, MOVEMENT_CHOICE_IDS, MOVEMENT_CHOICE_SET, MOVEMENT_CHOICES } from "../src/policy/policy.ts";
 import { HttpError, scrub } from "../src/policy/wire.ts";
@@ -268,6 +268,19 @@ describe("decider service", () => {
 		expect(result.answers.daytime).toMatchObject({ type: "bool", probability: expect.closeTo(0.1, 9) });
 		expect(result.answers.action).toMatchObject({ choice: "forward-short" });
 		expect(result.usage).toMatchObject({ input: 1225, output: 3, cost: { total: 0.0000245 } });
+	});
+
+	test("Mercury Decide gets the Decider's body with its own model id, through the same endpoint and key", async () => {
+		const { fetch, sent } = scriptedFetch([json({ answers: good, usage }), json({ answers: good, usage })]);
+		const models = createModels();
+		models.setProvider(deciderProvider({ apiKey: () => SECRET, fetch }));
+		const [decider, mercury] = [await models.classify(deciderModel(), YES_NO_CONTEXT()), await models.classify(mercuryModel(), YES_NO_CONTEXT())];
+		expect(mercury.stopReason).toBe("stop");
+		expect(decider.model).toBe("perplexity/pplx-decider-v1.1-27b");
+		expect(mercury.model).toBe("inception/mercury-decide");
+		expect(sent[1]!.url).toBe(sent[0]!.url);
+		expect(sent[1]!.headers).toEqual(sent[0]!.headers);
+		expect(sent[1]!.body).toEqual({ ...sent[0]!.body, model: "inception/mercury-decide" });
 	});
 
 	test("an answer wrapped in `result` and a noul answer are read like normalize_answers reads them", async () => {
