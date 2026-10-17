@@ -260,10 +260,10 @@ describe("the action mode in the mind's text", () => {
 			await h.run(8000);
 			h.world.screen = "inventory";
 			await h.run(8000);
-			const packets = [...h.instinct.packets, ...h.movement.packets];
-			expect(packets.length).toBeGreaterThan(0);
+			const packets = [...h.instinct.packets, ...h.movement.packets, ...h.gui.packets];
+			expect(h.instinct.packets.length + h.movement.packets.length).toBeGreaterThan(0);
+			expect(h.gui.packets.length).toBeGreaterThan(0);
 			expect(JSON.stringify(packets)).not.toMatch(/action mode/i);
-			expect(h.gui.calls).toBeGreaterThan(0);
 		});
 	}
 });

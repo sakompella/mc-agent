@@ -38,6 +38,8 @@ export class ScriptedMovement implements ControlPolicy {
 
 export class ScriptedGui implements GuiPolicy {
 	calls = 0;
+	/** Every packet it was asked about, for the tests. */
+	readonly packets: GuiPacket[] = [];
 	constructor(
 		private readonly script: GuiScript,
 		private readonly options: ScriptedOptions,
@@ -45,6 +47,7 @@ export class ScriptedGui implements GuiPolicy {
 
 	async propose(packet: GuiPacket, signal: AbortSignal): Promise<Result<GuiAnswer, DecisionError>> {
 		const call = this.calls++;
+		this.packets.push(packet);
 		await this.options.clock.sleep(this.options.latencyMs?.(call) ?? 0);
 		signal.throwIfAborted();
 
