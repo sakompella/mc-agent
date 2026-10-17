@@ -92,8 +92,9 @@ class FakeBridge {
 	chatMode: "ok" | 409 | 500 | "garbage" | "drop-send" = "ok";
 	private readonly server: ReturnType<typeof Bun.serve>;
 
-	constructor() {
-		this.server = Bun.serve({ port: 0, fetch: (request) => this.handle(request) });
+	/** Binds 127.0.0.1 itself, not every address: another program's listener on the same loopback port would otherwise answer in its place. */
+	constructor(port = 0) {
+		this.server = Bun.serve({ hostname: "127.0.0.1", port, fetch: (request) => this.handle(request) });
 	}
 
 	get url(): string {
@@ -214,6 +215,16 @@ const command = (port: BridgePort, control: ControlSession, input: BridgeInput, 
 });
 
 describe("BridgePort over the current bridge", () => {
+	test("the fake bridge takes only a loopback port nobody else listens on, so no other program can answer for it", () => {
+		const other = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("not the bridge", { status: 404 }) });
+
+		try {
+			expect(() => new FakeBridge(other.port)).toThrow();
+		} finally {
+			void other.stop(true);
+		}
+	});
+
 	test("a 202 is admitted; once the mod has drained it, status shows it applied, and the hold went out with hold_ms", async () => {
 		const bridge = new FakeBridge();
 		const { port, control } = await opened(bridge);
