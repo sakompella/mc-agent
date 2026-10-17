@@ -5,7 +5,7 @@ The agent: one long conversation on pi-durable, the mind (Opus 5.5 by default), 
 ```sh
 bun install
 bun run check                         # tsc --noEmit
-bun test --timeout 20000              # 361 tests, about 15-80 s, no game and no network (live.test.ts runs a fake bridge on localhost)
+bun test --timeout 20000              # 364 tests, about 15-80 s, no game and no network (live.test.ts runs a fake bridge on localhost)
 bun run start --sim --minutes 10      # the agent in the simulator with a scripted model
 bun run start "walk to the gold block" --seconds 90 [--mind opus|sonnet] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid] [--crosshair] [--entities]   # live
 bun run start --session [--init FILE] [--mind opus|sonnet] --seconds 600   # an open session with no objective; FILE is its opening message
