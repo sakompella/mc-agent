@@ -120,8 +120,9 @@ export const DRIVE_CHOICES: ChoiceIntents = {
 };
 
 /**
- * One classifier question's choices: what each is asked with, in the order asked, and what each does. A choice with no intent hands the screen
- * back. The questions a backend is sent and the answers a policy parses both come from here.
+ * One classifier question's choices: what each is asked with, in the order asked, and what each does. `not-movement` and `ask-main` hand the
+ * screen back by id and have no intent. Every other id needs an intent; an answer with none is a parse error. The questions a backend is
+ * sent and the answers a policy parses both come from here.
  */
 export type ChoiceSet = { readonly criteria: Readonly<Record<string, string>>; readonly intents: Readonly<Record<string, MotorIntent>> };
 

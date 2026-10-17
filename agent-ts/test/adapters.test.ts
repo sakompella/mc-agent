@@ -17,7 +17,7 @@ import type { GuiPacket } from "../src/policy/policy.ts";
 import { classifierPolicy, controlContext, failureOf, MOVEMENT_QUESTIONS, resultOf } from "../src/policy/classifier.ts";
 import { deciderApiKey, deciderModel, deciderProvider, deciderRequest, envFileValue, normalizeAnswer, stateText } from "../src/policy/decider.ts";
 import { haikuMockModel, haikuMockProvider, haikuRequest } from "../src/policy/haiku-mock.ts";
-import { type ChoiceSet, choiceIds, type ControlPacket, INSTINCT_CHOICE_SET, MOVEMENT_CHOICE_CRITERIA, MOVEMENT_CHOICE_IDS, MOVEMENT_CHOICES } from "../src/policy/policy.ts";
+import { type ChoiceSet, choiceIds, type ControlPacket, INSTINCT_CHOICE_SET, MOVEMENT_CHOICE_CRITERIA, MOVEMENT_CHOICE_IDS, MOVEMENT_CHOICE_SET, MOVEMENT_CHOICES } from "../src/policy/policy.ts";
 import { HttpError, scrub } from "../src/policy/wire.ts";
 
 const SCREENS = ["game", "inventory"] as const;
@@ -548,6 +548,13 @@ describe("the movement controller on a classifier", () => {
 		expect(Object.keys(deciderRequest(deciderModel(), context).questions.action!.criteria)).toEqual(ids);
 		expect(haikuRequest(haikuMockModel(ENDPOINT.baseUrl), context).output_config.format.schema.properties.action!.enum).toEqual(ids);
 		expect(controlContext(controlPacket(), PNG).questions).toEqual(MOVEMENT_QUESTIONS);
+	});
+
+	test("every choice a set asks, except the two hand-backs, has an intent", () => {
+		for (const set of [MOVEMENT_CHOICE_SET, INSTINCT_CHOICE_SET]) {
+			const withoutIntent = choiceIds(set).filter((id) => id !== "not-movement" && id !== "ask-main" && set.intents[id] === undefined);
+			expect(withoutIntent).toEqual([]);
+		}
 	});
 
 	test("whatever instinct is answered on the game screen, a drive holds, a look pulses and nothing is a timed move", () => {
