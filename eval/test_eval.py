@@ -537,6 +537,16 @@ class JumpVariantTests(unittest.TestCase):
             normalize_answers({"action": action, "jump": {"type": "choice", "probabilities": {"yes": 0.2, "no": 0.8}}, "side": side}, questions_for(STEP_CASE, "jump_choice"))
 
 
+class JumpWordingTests(unittest.TestCase):
+    def test_the_write_up_carries_the_wording_the_adapters_send(self):
+        write_up = (Path(__file__).parent / "results/2026-10-18-instinct-jump-options.md").read_text()
+        texts = [adapters.JUMP_QUESTION, *adapters.JUMP_CHOICES.values(), adapters.MERGED_FORWARD[1]]
+        for text in texts:
+            self.assertIn(text, write_up)
+        self.assertIn(f"`{adapters.MERGED_FORWARD[0]}`", write_up)
+        self.assertTrue(all(f"`{k}`" in write_up for k in adapters.JUMP_CHOICES))
+
+
 class MergedLabelTests(unittest.TestCase):
     def test_merging_replaces_both_forward_ids_by_one(self):
         self.assertEqual(merge_forward_ids(["forward-short", "forward-medium", "stop"]), ["forward", "stop"])
