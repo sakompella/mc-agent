@@ -37,7 +37,7 @@ no scene rules (ADR-0022).
    and the step log say queued, applied or unknown, and never turn one into another.
 5. **Decide on what the input did.** A controller does not start a decision on a picture taken before the last applied input, and not
    while an input of either slot is still waiting to be applied (admitted, not yet applied). It waits for a later picture. This is an
-   order rule, not an age rule: a picture of any age that comes after the input is fine. It holds for instinct and movement alike. A
+   order rule, not an age rule: a picture of any age that comes after the input is fine. It holds for instinct, movement and movement's review alike. A
    drive's lease renewals are not decisions and not applied inputs: only its first application counts, so a running drive never holds a
    decision back.
 6. **A switch is a revoke.** The mind's switch and movement's switch answer are events of the one reducer (ADR-0037). A switch to the mode in

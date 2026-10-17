@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Value } from "typebox/value";
+import { pictureShowsInputs } from "../src/admit.ts";
 import { agentTools, type ToolHost } from "../src/agent-tools.ts";
 import { CAREFUL_LAYERS, CRUISE_LAYERS, describeActionMode } from "../src/describe.ts";
 import type { ActionProposal } from "../src/domain.ts";
@@ -533,6 +534,31 @@ describe("movement's review while cruise drives", () => {
 		const gaps = instinct.slice(1).map((c, i) => c.at - instinct[i]!.at);
 		expect(Math.max(...gaps)).toBeLessThan(1500);
 		expect(h.sim.heldKeys).toEqual(["forward"]);
+	}, 60_000);
+
+	test("like every request it starts on a picture that shows every input so far: one that the mind's look has not yet reached waits for a later picture", async () => {
+		const h = await session(cruise());
+		const { instruction } = h.runtime.state.control;
+
+		while (h.clock.now() < instruction!.startedAt + REVIEW_MS - 40) await h.run(10, 10);
+		await h.drive(h.runtime.direct({ kind: "look", yaw: degrees(15), pitch: degrees(0), overMs: 0 }, "look"));
+		await h.run(3000, 20);
+		let state = initialSession(SESSION_ID, SIM_PROFILE);
+		let reviews = 0;
+		const unshown: number[] = [];
+
+		for (const e of await h.runtime.controller.journal()) {
+			if (e.kind === "decision-started" && isReview(e.basis)) {
+				reviews += 1;
+
+				if (!pictureShowsInputs(state, e.observation)) unshown.push(e.at);
+			}
+
+			state = reduce(state, e).state;
+		}
+
+		expect(reviews).toBeGreaterThanOrEqual(1);
+		expect(unshown).toEqual([]);
 	}, 60_000);
 
 	test("a review that fails is recorded and changes nothing: no failure streak, no word to the mind, and the drive keeps its keys", async () => {

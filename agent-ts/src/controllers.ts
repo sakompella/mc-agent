@@ -213,7 +213,7 @@ export class Controllers {
 
 	/**
 	 * Starts movement's review while cruise follows the instruction on the game screen, when its interval has passed. It runs beside instinct's
-	 * call and does not wait for it. A review may start on a picture that does not show every input: it proposes none.
+	 * call and does not wait for it. Like every request it starts on a picture that shows every input applied so far (control contract, rule 5).
 	 */
 	private async launchReview(now: Instant): Promise<void> {
 		const { controller, hub, store } = this.deps;
@@ -227,7 +227,7 @@ export class Controllers {
 		if (now - Math.max(this.lastReview, control.instruction.startedAt, this.modeSince) < this.config.reviewMinIntervalMs) return;
 		const frame = hub.latest();
 
-		if (frame === null || frame.observation.id === this.lastReviewFrame) return;
+		if (frame === null || frame.observation.id === this.lastReviewFrame || !pictureShowsInputs(s, frame.observation)) return;
 		const decision = decisionId(s.counters.decision + 1);
 		let packet: ControlPacket | null = null;
 
