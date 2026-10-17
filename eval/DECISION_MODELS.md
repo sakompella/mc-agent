@@ -25,6 +25,10 @@ The eval gives one 640x360 PNG, an objective and the questions. Per case: 1 acti
 | `explicit` | Longer literal descriptions and objective framing |
 | `base_no_image` (`--no-image`) | Same as base, no pixels. Measures what labels leak without vision |
 | `noul_probe` | 24-case perception probe, local Clef only |
+| `instinct_v0` | The agent's own movement question (10 choices) in place of the 9-action question. Labels: `labels/instinct-v1.jsonl` |
+| `instinct_v1` | `instinct_v0` plus `jump-forward` after `forward-medium`. Same labels file |
+
+The base 9-action question is not the one the agent asks. The 2026-10-17 instinct runs (`eval/results/2026-10-17-instinct-jump.md`) ask the agent's question. The Decider (84.7 base) scored 86.8 on `instinct_v0` and `instinct_v1`, and never picked `jump-forward` (0 of 144). Mercury Decide scored 85.4 on `instinct_v0` and 86.8 to 88.2 on `instinct_v1`, picking `jump-forward` on 2 to 3 of the 12 step cases and nowhere else. The Decider's base row today is not its 2026-10-15 row: same inputs, 81.9% same action, ECE 0.251 (was 0.120), 471 mean input tokens (was 845). Cause unverified.
 
 Reference points: uniform random action accuracy (exact expectation) 21.9%. Category-majority action baseline 81.2% (it gets category ids, so it is not deployable). A no-pixel prior on question ids gets 64.6% (reviewer, section 5).
 
