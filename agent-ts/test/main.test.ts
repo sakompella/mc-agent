@@ -34,6 +34,13 @@ test("--instinct mercury is a known instinct: the run goes on to the Anthropic v
 	expect(stderr).toStartWith("ANTHROPIC_BASE_URL and ANTHROPIC_API_KEY must be set in the repo root .env\n");
 });
 
+test("--instinct decider-flash is a known instinct: the run goes on to the Anthropic variables check", async () => {
+	const run = Bun.spawn(["bun", "run", MAIN, "walk forward", "--mode", "cruise", "--instinct", "decider-flash"], { cwd: tmpdir(), env: { PATH: process.env.PATH }, stdout: "pipe", stderr: "pipe" });
+	const stderr = await new Response(run.stderr).text();
+	expect(await run.exited).toBe(2);
+	expect(stderr).toStartWith("ANTHROPIC_BASE_URL and ANTHROPIC_API_KEY must be set in the repo root .env\n");
+});
+
 test("an unknown action mode stops with a plain message", async () => {
 	const run = Bun.spawn(["bun", "run", MAIN, "walk forward", "--mode", "fast"], { cwd: tmpdir(), env: { PATH: process.env.PATH }, stdout: "pipe", stderr: "pipe" });
 	const stderr = await new Response(run.stderr).text();

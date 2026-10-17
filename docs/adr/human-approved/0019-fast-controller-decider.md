@@ -10,7 +10,7 @@ The next harness (design in `_research/harness_design.md`) is a long-running pla
 
 ## Decision
 
-For the near future, the fast visual controller may call `perplexity/pplx-decider-v1.1-27b` through OpenRouter (`POST /api/alpha/decisions`, key in `.env`), outside the endpoint. This is an exception to ADR-0007 for this controller only; Sonnet and other model calls stay on the endpoint. The controller sees only rendered frames and a short visual intent (ADR-0001), and its actions go through the same arbiter and bounded leases as Sonnet's.
+For the near future, the fast visual controller may call `perplexity/pplx-decider-v1.2` through OpenRouter (`POST /api/alpha/decisions`, key in `.env`), outside the endpoint. (The user decided on 2026-10-17 that v1.2 replaces `perplexity/pplx-decider-v1.1-27b`, which lost its OpenRouter endpoints.) This is an exception to ADR-0007 for this controller only; Sonnet and other model calls stay on the endpoint. The controller sees only rendered frames and a short visual intent (ADR-0001), and its actions go through the same arbiter and bounded leases as Sonnet's.
 
 For development and harness testing, a mock decision service backed by Claude Haiku 5.5 through the endpoint may stand in for the Decider. It is a stand-in for the API and the control path, not evidence about safety.
 
