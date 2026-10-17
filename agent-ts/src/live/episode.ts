@@ -16,7 +16,7 @@ import { deciderModel, deciderProvider, mercuryModel } from "../policy/decider.t
 import { sonnetGui } from "../policy/gui-sonnet.ts";
 import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
 import type { ActionMode, ControllerPath, WorldPath } from "../domain.ts";
-import { type CallUsage, type ControlPolicy, type GuiPolicy, INSTINCT_CHOICE_SET, type ReviewPolicy } from "../policy/policy.ts";
+import { type CallUsage, type ControlPolicy, type GuiPolicy, INSTINCT_CHOICE_SET, type PolicyResult, type ReviewPolicy } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
 import { AgentRuntime } from "../runtime.ts";
 import { readStanding } from "../standing.ts";
@@ -178,7 +178,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	const innerInstinct = classifierPolicy({ models, model: instinctModel(options.instinct, endpoint.baseUrl), readFrame, timeoutMs: 5000, choices: INSTINCT_CHOICE_SET });
 
 	/** A world path's policy, with every call recorded with its latency, its usage and cost when the service reported them, even for a failed call. */
-	const recorded = (path: WorldPath, service: string, policy: ControlPolicy): ControlPolicy => ({
+	const recorded = <R extends PolicyResult>(path: WorldPath, service: string, policy: ControlPolicy<R>): ControlPolicy<R> => ({
 		async propose(packet, signal) {
 			const started = performance.now();
 			const result = await policy.propose(packet, signal);

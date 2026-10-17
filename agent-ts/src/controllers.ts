@@ -10,7 +10,7 @@ import { renderCrosshair } from "./crosshair.ts";
 import { renderEntities } from "./entities.ts";
 import { renderHeightGrid } from "./height-grid.ts";
 import type { FrameHub, HubFrame } from "./observation.ts";
-import { type ControlPacket, type ControlPolicy, DecisionError, type GuiPacket, type GuiPolicy, type PolicyResult, type ReviewPolicy } from "./policy/policy.ts";
+import { type ControlPacket, type ControlPolicy, DecisionError, type GuiPacket, type GuiPolicy, type InstinctPolicy, type InstinctResult, type PolicyResult, type ReviewPolicy } from "./policy/policy.ts";
 import { renderScreenState } from "./screen.ts";
 import type { FrameStore } from "./frames.ts";
 import type { Transition } from "./domain.ts";
@@ -43,7 +43,7 @@ export type ControllersDeps = {
 	store: FrameStore;
 	clock: Clock;
 	/** Instinct, which updates the drive in cruise. */
-	instinct: ControlPolicy;
+	instinct: InstinctPolicy;
 	/** Movement, which chooses each bounded action in careful. */
 	movement: ControlPolicy;
 	/** Movement looking in on cruise. It holds no input. */
@@ -290,9 +290,17 @@ export class Controllers {
 		return Promise.race([call, timeout]);
 	}
 
-	private async runWorld(decision: DecisionId, path: WorldPath, packet: ControlPacket, abort: AbortController): Promise<void> {
-		const call = (path === "instinct" ? this.deps.instinct : this.deps.movement).propose(packet, abort.signal);
+	private runWorld(decision: DecisionId, path: WorldPath, packet: ControlPacket, abort: AbortController): Promise<void> {
+		const { signal } = abort;
 
+		if (path === "instinct") return this.settleWorld(decision, path, this.deps.instinct.propose(packet, signal), abort, (result) => this.answered(decision, path, result));
+
+		return this.settleWorld(decision, path, this.deps.movement.propose(packet, signal), abort, (result) =>
+			result.kind === "switch" ? this.dispatch({ kind: "movement-switch", decision, mode: result.mode, why: result.why }) : this.answered(decision, path, result),
+		);
+	}
+
+	private async settleWorld<R extends PolicyResult>(decision: DecisionId, path: WorldPath, call: Promise<Result<R, DecisionError>>, abort: AbortController, answer: (result: R) => Promise<void>): Promise<void> {
 		const release = (): void => {
 			if (this.worldCall?.decision === decision) this.worldCall = null;
 		};
@@ -300,19 +308,17 @@ export class Controllers {
 		this.track(call.then(release, release));
 		const outcome = await this.race(call, abort);
 		await outcome.match({
-			ok: (result) => this.answered(decision, path, result),
+			ok: answer,
 			err: (error) => this.failed(decision, path, error),
 		});
 	}
 
-	private async answered(decision: DecisionId, path: WorldPath, result: PolicyResult): Promise<void> {
+	private async answered(decision: DecisionId, path: WorldPath, result: InstinctResult): Promise<void> {
 		switch (result.kind) {
 			case "act":
 				return this.dispatch({ kind: "decision-returned", decision, path, proposal: result.proposal });
 			case "hand-back":
 				return this.dispatch({ kind: "hand-back", decision, path, reason: result.reason, why: result.why });
-			case "switch":
-				return path === "movement" ? this.dispatch({ kind: "movement-switch", decision, mode: result.mode, why: result.why }) : this.failed(decision, path, new DecisionError({ why: "parse", message: "instinct has no switch to answer with" }));
 		}
 	}
 

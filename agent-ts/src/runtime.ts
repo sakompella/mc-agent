@@ -18,7 +18,7 @@ import { journalLines, searchJournal } from "./journal.ts";
 import { DEFAULT_HUB, FrameHub, type FrameAnalyzer, type HubConfig, type HubEvent } from "./observation.ts";
 import type { GamePortV2, InputStatus } from "./port.ts";
 import { pictureNotes } from "./picture-notes.ts";
-import type { ControlPolicy, GuiPolicy, ReviewPolicy } from "./policy/policy.ts";
+import type { ControlPolicy, GuiPolicy, InstinctPolicy, ReviewPolicy } from "./policy/policy.ts";
 import { type ReduceConfig, DEFAULT_REDUCE } from "./reduce.ts";
 import type { ScreenState } from "./screen.ts";
 import { register, limitImages } from "./tools.ts";
@@ -34,7 +34,7 @@ export type RuntimeDeps = {
 	/** The run's starting action mode. Only the first boot takes it; a restart keeps the journaled one. */
 	actionMode: ActionMode;
 	/** Instinct, which updates the drive in cruise. */
-	instinct: ControlPolicy;
+	instinct: InstinctPolicy;
 	/** Movement, which chooses each bounded action in careful. */
 	movement: ControlPolicy;
 	/** Movement looking in on cruise, where it may ask for careful. */

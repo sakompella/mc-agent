@@ -3,7 +3,7 @@ import type { Clock } from "../clock.ts";
 import { type ControlPacket, type ControlPolicy, DecisionError, type GuiAnswer, type GuiPacket, type GuiPolicy, type PolicyResult, type ReviewPolicy, type ReviewResult } from "./policy.ts";
 
 /** A controller that answers from a function. The tests use it for the movement and GUI controllers: the path, not the play. */
-export type MovementScript = (packet: ControlPacket, call: number) => PolicyResult | DecisionError;
+export type MovementScript<R extends PolicyResult = PolicyResult> = (packet: ControlPacket, call: number) => R | DecisionError;
 
 export type GuiScript = (packet: GuiPacket, call: number) => GuiAnswer | DecisionError;
 
@@ -28,16 +28,16 @@ async function answerLater<T>(options: ScriptedOptions, call: number, signal: Ab
 	return isFailure(answer) ? Result.err(answer) : Result.ok(answer);
 }
 
-export class ScriptedMovement implements ControlPolicy {
+export class ScriptedMovement<R extends PolicyResult = PolicyResult> implements ControlPolicy<R> {
 	calls = 0;
 	/** Every packet it was asked about, for the tests. */
 	readonly packets: ControlPacket[] = [];
 	constructor(
-		private readonly script: MovementScript,
+		private readonly script: MovementScript<R>,
 		private readonly options: ScriptedOptions,
 	) {}
 
-	async propose(packet: ControlPacket, signal: AbortSignal): Promise<Result<PolicyResult, DecisionError>> {
+	async propose(packet: ControlPacket, signal: AbortSignal): Promise<Result<R, DecisionError>> {
 		const call = this.calls++;
 		this.packets.push(packet);
 

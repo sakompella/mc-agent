@@ -6,7 +6,7 @@ import type { Direction, SessionEvent } from "../src/domain.ts";
 import { degrees } from "../src/domain.ts";
 import { text } from "../src/ids.ts";
 import { carefulText } from "../src/policy/careful.ts";
-import { DecisionError, type PolicyResult } from "../src/policy/policy.ts";
+import { DecisionError, type InstinctResult } from "../src/policy/policy.ts";
 import type { MovementScript } from "../src/policy/scripted.ts";
 import { checkBridgeLog } from "../src/sim/game-sim.ts";
 import { initialSession, reduce } from "../src/reduce.ts";
@@ -19,9 +19,9 @@ afterEach(async () => {
 	for (const h of open.splice(0)) await h.finish().catch(() => undefined);
 });
 
-const driveTo = (direction: Direction): PolicyResult => ({ kind: "act", proposal: { intent: { kind: "drive", direction, gait: "walk", jump: false }, stopWhen: [], reason: text("forward-medium", 60) }, confidence: 0.9, usage: null });
+const driveTo = (direction: Direction): InstinctResult => ({ kind: "act", proposal: { intent: { kind: "drive", direction, gait: "walk", jump: false }, stopWhen: [], reason: text("forward-medium", 60) }, confidence: 0.9, usage: null });
 
-const stepTo = (direction: Direction): PolicyResult => ({ kind: "act", proposal: move(direction, 500), confidence: 0.9, usage: null });
+const stepTo = (direction: Direction): InstinctResult => ({ kind: "act", proposal: move(direction, 500), confidence: 0.9, usage: null });
 
 const driveForward = driveTo("forward");
 
@@ -260,7 +260,7 @@ describe("for any order of events, whichever mode runs", () => {
 				const steps = tc.draw(gs.arrays(gs.tuples(gs.sampledFrom(["answer", "fail"] as const), gs.sampledFrom([100, 700, 3000, 9000])), { minSize: 1, maxSize: 6 }));
 
 				const answer =
-					(act: (direction: Direction) => PolicyResult): MovementScript =>
+					(act: (direction: Direction) => InstinctResult): MovementScript<InstinctResult> =>
 					(packet, call) => (steps[call % steps.length]![0] === "fail" ? new DecisionError({ why: "transport", message: "the service is down" }) : act(packet.instruction === GOAL_A ? "forward" : "left"));
 
 				const latency = (call: number): number => steps[call % steps.length]![1];

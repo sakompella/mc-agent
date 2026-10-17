@@ -16,7 +16,7 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { type ActionMode, type Direction, isReview, type SessionEvent, worldPathOf } from "../src/domain.ts";
 import { text } from "../src/ids.ts";
-import { DecisionError, type PolicyResult } from "../src/policy/policy.ts";
+import { DecisionError, type InstinctResult, type PolicyResult } from "../src/policy/policy.ts";
 import { move, Rig, SESSION, profile, t } from "./support.ts";
 
 const open: Harness[] = [];
@@ -25,9 +25,9 @@ afterEach(async () => {
 	for (const h of open.splice(0)) await h.finish().catch(() => undefined);
 });
 
-const driveTo = (direction: Direction = "forward"): PolicyResult => ({ kind: "act", proposal: { intent: { kind: "drive", direction, gait: "walk", jump: false }, stopWhen: [], reason: text("forward-medium", 60) }, confidence: 0.9, usage: null });
+const driveTo = (direction: Direction = "forward"): InstinctResult => ({ kind: "act", proposal: { intent: { kind: "drive", direction, gait: "walk", jump: false }, stopWhen: [], reason: text("forward-medium", 60) }, confidence: 0.9, usage: null });
 
-const stepTo = (direction: Direction = "forward"): PolicyResult => ({ kind: "act", proposal: move(direction, 500), confidence: 0.9, usage: null });
+const stepTo = (direction: Direction = "forward"): InstinctResult => ({ kind: "act", proposal: move(direction, 500), confidence: 0.9, usage: null });
 
 /** The keys the bridge holds, so a test can wait for a hold to run. */
 async function untilHeld(h: Harness, ms = 5000): Promise<void> {

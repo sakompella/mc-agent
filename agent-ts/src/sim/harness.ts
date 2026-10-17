@@ -4,7 +4,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { VirtualClock } from "../clock.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "../compaction.ts";
 import type { ActionMode, DecisionPath, Rejection } from "../domain.ts";
-import { DRIVE_CHOICES } from "../policy/policy.ts";
+import { DRIVE_CHOICES, type InstinctResult } from "../policy/policy.ts";
 import { FrameStore, type FrameStoreLimits } from "../frames.ts";
 import { bootId, sessionId, text } from "../ids.ts";
 import type { FrameAnalyzer } from "../observation.ts";
@@ -46,7 +46,7 @@ export type HarnessOptions = {
 	actionMode?: ActionMode;
 	movementScript?: MovementScript;
 	/** Instinct's answers. Default: the hour's movement script read as drives. */
-	instinctScript?: MovementScript;
+	instinctScript?: MovementScript<InstinctResult>;
 	/** Movement's review of cruise. Default: keep. */
 	reviewScript?: ReviewScript;
 	guiScript?: GuiScript;
@@ -78,7 +78,7 @@ export class Harness {
 	readonly errors: string[] = [];
 	readonly refusals: { path: DecisionPath; reason: Rejection }[] = [];
 	runtime!: AgentRuntime;
-	instinct!: ScriptedMovement;
+	instinct!: ScriptedMovement<InstinctResult>;
 	movement!: ScriptedMovement;
 	review!: ScriptedReview;
 	gui!: ScriptedGui;

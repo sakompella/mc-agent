@@ -49,16 +49,14 @@ export type PolicyResult =
  * The movement controller. It picks one bounded movement from a frame and a short instruction. Every backend answers the same fixed
  * questions, so a scene never changes the question set. Its choices include `not-movement`, which hands the screen to the GUI controller.
  */
-export interface ControlPolicy {
-	propose(packet: ControlPacket, signal: AbortSignal): Promise<Result<PolicyResult, DecisionError>>;
+export interface ControlPolicy<R extends PolicyResult = PolicyResult> {
+	propose(packet: ControlPacket, signal: AbortSignal): Promise<Result<R, DecisionError>>;
 }
 
 /** What instinct answers: an action or a hand-back. It has no switch to answer with. */
 export type InstinctResult = Exclude<PolicyResult, { kind: "switch" }>;
 
-export interface InstinctPolicy extends ControlPolicy {
-	propose(packet: ControlPacket, signal: AbortSignal): Promise<Result<InstinctResult, DecisionError>>;
-}
+export type InstinctPolicy = ControlPolicy<InstinctResult>;
 
 /** What movement's review answers in cruise: keep cruise, or ask for careful. It holds no input, so there is no action to answer with. */
 export type ReviewResult = { kind: "keep"; usage: CallUsage | null } | { kind: "switch"; mode: "careful"; why: BoundedText; usage: CallUsage | null };

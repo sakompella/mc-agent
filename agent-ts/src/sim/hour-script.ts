@@ -2,7 +2,7 @@ import { type AssistantMessage, type Message, fauxAssistantMessage, fauxText, fa
 import type { Clock } from "../clock.ts";
 import { observationId, text } from "../ids.ts";
 import type { GuiScript, MovementScript } from "../policy/scripted.ts";
-import { type ChoiceIntents, MOVEMENT_CHOICES, proposalOf, type ReadFrame } from "../policy/policy.ts";
+import { type ChoiceIntents, type InstinctResult, MOVEMENT_CHOICES, proposalOf, type ReadFrame } from "../policy/policy.ts";
 import { decodeFrame, type Rendered } from "./render.ts";
 
 /** What the scripted agent knows: only what the model would be shown. It reads the newest picture out of the transcript and the event text. */
@@ -152,10 +152,10 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 }
 
 /** The movement controller of the hour, or instinct with `DRIVE_CHOICES`: walk toward what is ahead, stop near the other player, hand back near a tree. */
-export function hourMovementScript(readFrame: ReadFrame, choices: ChoiceIntents = MOVEMENT_CHOICES): MovementScript {
+export function hourMovementScript(readFrame: ReadFrame, choices: ChoiceIntents = MOVEMENT_CHOICES): MovementScript<InstinctResult> {
 	return (packet) => {
 		const view = decodeFrame(readFrame(packet.image));
-		const handBack = (why: string): ReturnType<MovementScript> => ({ kind: "hand-back", reason: "unsure", why: text(why, 120), usage: null });
+		const handBack = (why: string): ReturnType<MovementScript<InstinctResult>> => ({ kind: "hand-back", reason: "unsure", why: text(why, 120), usage: null });
 
 		if (view === null) return handBack("the picture is unreadable");
 
