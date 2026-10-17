@@ -19,7 +19,7 @@ import { Result } from "better-result";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { REPO_ROOT } from "../paths.ts";
-import { abortableSleep, BadReply, choiceIds, dataUrl, guarded, HttpError, OptionalCount, parseReply, readJson, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "./wire.ts";
+import { abortableSleep, BadReply, choiceIds, dataUrl, guarded, HttpError, noteService, OptionalCount, parseReply, readJson, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "./wire.ts";
 
 export const DECIDER_API = "openrouter-decider-alpha";
 
@@ -139,12 +139,15 @@ export function deciderRequest(model: ClassifierModel<ClassifierApi>, context: C
 /** A probability the service sends as a number or, like Python's `float()` reads it, as numeric text. */
 const Numeric = Type.Union([Type.Number(), Type.String()]);
 
-const AnswerSchema = Type.Object({ type: Type.Optional(Type.String()), noul: Type.Optional(Numeric), probabilities: Type.Optional(Type.Record(Type.String(), Numeric)) });
+/** `confidence`, and the body's `model` and `provider`, are only logged, so any value passes: a reply that sends them oddly still classifies. */
+const AnswerSchema = Type.Object({ type: Type.Optional(Type.String()), noul: Type.Optional(Numeric), probabilities: Type.Optional(Type.Record(Type.String(), Numeric)), confidence: Type.Optional(Type.Unknown()) });
 
 const BodyFields = {
 	answers: Type.Optional(Type.Record(Type.String(), AnswerSchema)),
 	usage: Type.Optional(Type.Object({ input_tokens: OptionalCount, prompt_tokens: OptionalCount, output_tokens: OptionalCount, completion_tokens: OptionalCount, cost: OptionalCount })),
 	cost: OptionalCount,
+	model: Type.Optional(Type.Unknown()),
+	provider: Type.Optional(Type.Unknown()),
 };
 
 const BodySchema = Type.Object(BodyFields);
@@ -265,6 +268,11 @@ export function deciderProvider(options: DeciderOptions = {}): Provider {
 
 			if (answers.isErr()) throw answers.error;
 			result.answers = answers.value;
+			noteService(result, {
+				provider: Value.Check(Type.String(), body.provider) ? body.provider : null,
+				resolvedModel: Value.Check(Type.String(), body.model) ? body.model : null,
+				confidence: Object.fromEntries(Object.keys(answers.value).map((id) => [id, Value.Check(Type.Number(), body.answers?.[id]?.confidence) ? body.answers[id].confidence : null])),
+			});
 		});
 
 	return createProvider({
