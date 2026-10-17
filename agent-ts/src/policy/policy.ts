@@ -33,6 +33,18 @@ export type ControlPacket = {
 	entities: string | null;
 };
 
+/** A classifier's whole answer to the action question, kept for the run log so thresholds can be set and a provider's drift seen. Nothing acts on it. */
+export type ActionAnswer = {
+	/** The probability of every choice, as the classifier returned it. */
+	probabilities: Readonly<Record<string, number>>;
+	/** The confidence the service reported with the answer, or null when it gave none. */
+	confidence: number | null;
+	/** The model the service says answered, which can differ from the id asked for. */
+	resolvedModel: string | null;
+	/** The provider the service says served the call. */
+	provider: string | null;
+};
+
 export type PolicyResult =
 	| {
 			kind: "act";
@@ -40,8 +52,10 @@ export type PolicyResult =
 			/** Probability the chosen action was given, when the model reports one (vote share, or the service's own). */
 			confidence: number | null;
 			usage: CallUsage | null;
+			/** Set by classifier backends; other backends have no such answer. */
+			answer?: ActionAnswer;
 	  }
-	| { kind: "hand-back"; reason: "not-movement" | "unsure"; why: BoundedText; usage: CallUsage | null }
+	| { kind: "hand-back"; reason: "not-movement" | "unsure"; why: BoundedText; usage: CallUsage | null; answer?: ActionAnswer }
 	/** Careful movement hands the instruction to instinct. Only movement answers this; instinct has no such choice. */
 	| { kind: "switch"; mode: "cruise"; why: BoundedText; usage: CallUsage | null };
 

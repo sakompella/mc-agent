@@ -18,7 +18,8 @@ import { classifierPolicy, controlContext, failureOf, MOVEMENT_QUESTIONS, result
 import { deciderApiKey, deciderFlashModel, deciderModel, deciderProvider, mercuryModel, deciderRequest, envFileValue, normalizeAnswer, stateText } from "../src/policy/decider.ts";
 import { haikuMockModel, haikuMockProvider, haikuRequest } from "../src/policy/haiku-mock.ts";
 import { type ChoiceSet, choiceIds, type ControlPacket, INSTINCT_CHOICE_SET, MOVEMENT_CHOICE_CRITERIA, MOVEMENT_CHOICE_IDS, MOVEMENT_CHOICE_SET, MOVEMENT_CHOICES } from "../src/policy/policy.ts";
-import { HttpError, scrub } from "../src/policy/wire.ts";
+import { RunRecorder } from "../src/recorder.ts";
+import { HttpError, scrub, serviceNotesOf } from "../src/policy/wire.ts";
 
 const SCREENS = ["game", "inventory"] as const;
 
@@ -269,6 +270,25 @@ describe("decider service", () => {
 		expect(result.answers.daytime).toMatchObject({ type: "bool", probability: expect.closeTo(0.1, 9) });
 		expect(result.answers.action).toMatchObject({ choice: "forward-short" });
 		expect(result.usage).toMatchObject({ input: 1225, output: 3, cost: { total: 0.0000245 } });
+	});
+
+	test("what the reply says of the call is kept beside the answers: the provider, the model that answered, and each answer's own confidence", async () => {
+		const reported = { ...good, action: { ...good.action, confidence: 0.61 } };
+		const { result } = await classifyWith([json({ model: "perplexity/pplx-decider-v1.2-20261016", provider: "Perplexity", answers: reported, usage })]);
+		expect(result.model).toBe("perplexity/pplx-decider-v1.2");
+		expect(serviceNotesOf(result)).toEqual({ provider: "Perplexity", resolvedModel: "perplexity/pplx-decider-v1.2-20261016", confidence: { action: 0.61, daytime: 0.5 } });
+	});
+
+	test("a reply that leaves them out or sends them as something else still classifies, and notes nothing for them", async () => {
+		const bare = Object.fromEntries(Object.entries(good).map(([id, { type, choice, probabilities }]) => [id, { type, choice, probabilities }]));
+
+		const bodies: JsonValue[] = [{ answers: bare, usage }, { model: null, provider: 7, answers: { ...bare, action: { ...bare.action, confidence: "high" } }, usage }];
+
+		for (const body of bodies) {
+			const { result } = await classifyWith([json(body)]);
+			expect(result.stopReason).toBe("stop");
+			expect(serviceNotesOf(result)).toEqual({ provider: null, resolvedModel: null, confidence: { action: null, daytime: null } });
+		}
 	});
 
 	test("Mercury Decide gets the Decider's body with its own model id, through the same endpoint and key", async () => {
@@ -606,6 +626,79 @@ describe("the movement controller on a classifier", () => {
 	});
 });
 
+
+describe("the full answer of every instinct call", () => {
+	const INSTINCT_IDS = choiceIds(INSTINCT_CHOICE_SET);
+
+	/** A distribution that sums to exactly one in binary, so the service's normalising leaves it as it is. */
+	const dyadic = (top: string): Record<string, number> => {
+		const rest = INSTINCT_IDS.filter((id) => id !== top);
+
+		const spread = { [top]: 0.5, [rest[0]!]: 0.25, [rest[1]!]: 0.125, [rest[2]!]: 0.125 };
+
+		return Object.fromEntries(INSTINCT_IDS.map((id) => [id, spread[id] ?? 0]));
+	};
+
+	const usage = { input_tokens: 1225, output_tokens: 3, cost: 0.0000245 };
+
+	const instinctOver = (script: Parameters<typeof scriptedFetch>[0]) => {
+		const { fetch, sent } = scriptedFetch(script);
+		const models = createModels();
+		models.setProvider(deciderProvider({ apiKey: () => SECRET, fetch }));
+
+		return { policy: classifierPolicy({ models, model: deciderModel(), readFrame, choices: INSTINCT_CHOICE_SET }), sent };
+	};
+
+	const reply = (top: string) => json({ model: "perplexity/pplx-decider-v1.2-20261016", provider: "Perplexity", answers: { action: { type: "choice", probabilities: dyadic(top), confidence: 0.66 } }, usage });
+
+	test("the call line has the whole probability vector, the service's confidence, the model that answered and its provider", async () => {
+		const { policy } = instinctOver([reply("forward-short")]);
+		const result = (await policy.propose(controlPacket(), NEVER)).unwrap("result");
+		const file = new RunRecorder(join(tmp, "instinct-run"), "instinct", {});
+		file.call({ service: "instinct-decider", result });
+		const line = JSON.parse(readFileSync(join(tmp, "instinct-run", "calls.jsonl"), "utf8").trim());
+		expect(line.result.answer).toEqual({ probabilities: dyadic("forward-short"), confidence: 0.66, resolvedModel: "perplexity/pplx-decider-v1.2-20261016", provider: "Perplexity" });
+		expect(line.result.confidence).toBe(0.5);
+	});
+
+	test("a hand-back carries it too", async () => {
+		for (const top of ["not-movement", "ask-main"]) {
+			const result = (await instinctOver([reply(top)]).policy.propose(controlPacket(), NEVER)).unwrap(top);
+			expect(result.kind).toBe("hand-back");
+			expect(result.answer).toMatchObject({ probabilities: dyadic(top), provider: "Perplexity" });
+		}
+	});
+
+	test("the request is the one that was sent before the answer was logged", async () => {
+		const { policy, sent } = instinctOver([reply("stop")]);
+		await policy.propose(controlPacket(), NEVER);
+		expect(sent[0]!.body).toEqual(JSON.parse(JSON.stringify(deciderRequest(deciderModel(), controlContext(controlPacket(), PNG, INSTINCT_CHOICE_SET)))));
+	});
+
+	test("a classifier that reports no more than the contract still gives its vector, and null for the rest", async () => {
+		const result = (await policyOver(answers("forward-medium")).policy.propose(controlPacket(), NEVER)).unwrap("result");
+		expect(result.answer).toEqual({ probabilities: { "forward-medium": 0.8 }, confidence: null, resolvedModel: null, provider: null });
+	});
+
+	test("whatever the service answers, the log has its vector and its own confidence, and the probability the action got is the top of that vector", () =>
+		hegel.testAsync(async (tc) => {
+			const weights = tc.draw(gs.arrays(gs.integers({ minValue: 1, maxValue: 1000 }), { minSize: INSTINCT_IDS.length, maxSize: INSTINCT_IDS.length }));
+			const confidence = tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false, allowInfinity: false }));
+			const provider = tc.draw(gs.text({ minSize: 1, maxSize: 12 }));
+			const total = weights.reduce((sum, w) => sum + w, 0);
+			const probabilities = Object.fromEntries(INSTINCT_IDS.map((id, i) => [id, weights[i]! / total]));
+			const body = json({ model: "m", provider, answers: { action: { type: "choice", probabilities, confidence } }, usage });
+			const result = (await instinctOver([body]).policy.propose(controlPacket(), NEVER)).unwrap("result");
+			const { answer } = result;
+
+			expect(answer?.provider).toBe(provider);
+			expect(answer?.confidence).toBe(confidence);
+
+			for (const id of INSTINCT_IDS) expect(answer?.probabilities[id]).toBeCloseTo(probabilities[id]!, 9);
+
+			if (result.kind === "act") expect(result.confidence).toBe(Math.max(...Object.values(answer?.probabilities ?? {})));
+		}));
+});
 
 describe("instinct's request does not show what the mind did directly", () => {
 	test("the classifier context, and so the Decider's and the Haiku mock's request bodies, are the same bytes with or without it", () => {

@@ -1,8 +1,9 @@
-import type { ClassifierAnswer, ClassifierApi, ClassifierContext, ClassifierModel, ClassifierResult, Models } from "@earendil-works/pi-ai";
+import type { ClassifierAnswer, ClassifierApi, ClassifierChoiceAnswer, ClassifierContext, ClassifierModel, ClassifierResult, Models } from "@earendil-works/pi-ai";
 import { Result } from "better-result";
 import type { DecisionFailure } from "../domain.ts";
 import { text } from "../ids.ts";
 import {
+	type ActionAnswer,
 	type CallUsage,
 	type ChoiceSet,
 	choiceIds,
@@ -14,6 +15,9 @@ import {
 	proposalOf,
 	type ReadFrame,
 } from "./policy.ts";
+import { serviceNotesOf } from "./wire.ts";
+
+const ACTION_QUESTION = "action";
 
 export type ClassifierPolicyOptions = {
 	models: Pick<Models, "classify">;
@@ -27,7 +31,7 @@ export type ClassifierPolicyOptions = {
 
 /** The same question on every call, in every scene, with the choices of the set. The screen is not asked: the mod reports it. */
 const questionsOf = (choices: ChoiceSet): ClassifierContext["questions"] => ({
-	action: {
+	[ACTION_QUESTION]: {
 		type: "choice",
 		instructions: "Which one short control best follows the instruction in this picture?",
 		criteria: choices.criteria,
@@ -82,7 +86,7 @@ export function failureOf(result: ClassifierResult, signal: AbortSignal): Decisi
 
 const parseError = (message: string): Result<never, DecisionError> => Result.err(new DecisionError({ why: "parse", message }));
 
-function choiceOf<T extends string>(answers: ClassifierResult["answers"], id: string, allowed: readonly T[]): Result<{ choice: T; probability: number | null }, DecisionError> {
+function choiceOf<T extends string>(answers: ClassifierResult["answers"], id: string, allowed: readonly T[]): Result<{ choice: T; probability: number | null; answer: ClassifierChoiceAnswer }, DecisionError> {
 	const answer: ClassifierAnswer | undefined = answers[id];
 
 	if (answer?.type !== "choice") return parseError(`no ${id} answer`);
@@ -91,17 +95,24 @@ function choiceOf<T extends string>(answers: ClassifierResult["answers"], id: st
 	if (choice === undefined) return parseError(`no valid ${id} answer`);
 	const probability = answer.probabilities[choice] ?? answer.confidence;
 
-	return Result.ok({ choice, probability: Number.isFinite(probability) ? probability : null });
+	return Result.ok({ choice, probability: Number.isFinite(probability) ? probability : null, answer });
 }
+
+const answerOf = (result: ClassifierResult, answer: ClassifierChoiceAnswer): ActionAnswer => {
+	const notes = serviceNotesOf(result);
+
+	return { probabilities: answer.probabilities, confidence: notes?.confidence[ACTION_QUESTION] ?? null, resolvedModel: notes?.resolvedModel ?? null, provider: notes?.provider ?? null };
+};
 
 /** The mapping of the action answer to a result. A hand-back wins over a move. */
 export function resultOf(packet: ControlPacket, result: ClassifierResult, choices: ChoiceSet = MOVEMENT_CHOICE_SET): Result<InstinctResult, DecisionError> {
 	const usage = usageOf(result);
-	const action = choiceOf(result.answers, "action", choiceIds(choices));
+	const action = choiceOf(result.answers, ACTION_QUESTION, choiceIds(choices));
 
 	if (action.isErr()) return Result.err(new DecisionError({ why: action.error.why, message: action.error.message, usage: usage ?? undefined }));
 	const { choice, probability } = action.value;
-	const handBack = (reason: "not-movement" | "unsure", why: string): Result<InstinctResult, DecisionError> => Result.ok({ kind: "hand-back", reason, why: text(why, 120), usage });
+	const answer = answerOf(result, action.value.answer);
+	const handBack = (reason: "not-movement" | "unsure", why: string): Result<InstinctResult, DecisionError> => Result.ok({ kind: "hand-back", reason, why: text(why, 120), usage, answer });
 
 	if (choice === "not-movement") return handBack("not-movement", "the controller says this is not a movement situation");
 
@@ -113,7 +124,7 @@ export function resultOf(packet: ControlPacket, result: ClassifierResult, choice
 
 	if (intent === undefined) return Result.err(new DecisionError({ why: "parse", message: `no intent for ${choice}`, usage: usage ?? undefined }));
 
-	return Result.ok({ kind: "act", proposal: proposalOf(choice, intent), confidence: probability, usage });
+	return Result.ok({ kind: "act", proposal: proposalOf(choice, intent), confidence: probability, usage, answer });
 }
 
 /** The movement controller or instinct on any pi-ai classifier backend: the Decider, the Haiku mock, or an ordinary model behind structured outputs. */

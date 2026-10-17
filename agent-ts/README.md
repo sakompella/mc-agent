@@ -5,7 +5,7 @@ The agent: one long conversation on pi-durable, the mind (Opus 5.5 by default), 
 ```sh
 bun install
 bun run check                         # tsc --noEmit
-bun test --timeout 20000              # 364 tests, about 15-80 s, no game and no network (live.test.ts runs a fake bridge on localhost)
+bun test --timeout 20000              # 372 tests, about 15-80 s, no game and no network (live.test.ts runs a fake bridge on localhost)
 bun run start --sim --minutes 10      # the agent in the simulator with a scripted model
 bun run start "walk to the gold block" --seconds 90 [--mind opus|sonnet] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid] [--crosshair] [--entities]   # live
 bun run start --session [--init FILE] [--mind opus|sonnet] --seconds 600   # an open session with no objective; FILE is its opening message
@@ -98,7 +98,7 @@ A run directory that `$LAMO_RUN_DIR` points at again reopens `session.sqlite`, s
 - `live/pixels.ts` decodes the PNG frames into a 16x9 brightness grid for the change and view-jump checks. It tracks nothing, so no anchor is ever reported lost.
 - `live/episode.ts` builds the run; `live/steps.ts` writes the step log, one line per input the bridge applied, with the keys `liveeval` reads.
 
-The run directory (`$LAMO_RUN_DIR`, else `logs/runs/<stamp>-<label>`) holds `manifest.json` (with the liveeval context and the fields `tools/runlog.py` indexes), `calls.jsonl` (every main-model reply with its latency, usage, thinking summary and tool calls; every instinct, movement, review and GUI controller call with its answer and latency), `events.jsonl` (every session event), `frames/` (the frames the controllers were asked about) and `session.sqlite` (the agent's pi-durable store, with the whole conversation).
+The run directory (`$LAMO_RUN_DIR`, else `logs/runs/<stamp>-<label>`) holds `manifest.json` (with the liveeval context and the fields `tools/runlog.py` indexes), `calls.jsonl` (every main-model reply with its latency, usage, thinking summary and tool calls; every instinct, movement, review and GUI controller call with its answer and latency; a call on a classifier, instinct's Decider or Mercury Decide, also has `result.answer`: the probability of every choice, the service's own `confidence`, the model it says answered (`resolvedModel`) and its `provider`, each null when the service gave none), `events.jsonl` (every session event), `frames/` (the frames the controllers were asked about) and `session.sqlite` (the agent's pi-durable store, with the whole conversation).
 
 ## Not here yet
 
