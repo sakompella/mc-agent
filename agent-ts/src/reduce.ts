@@ -31,14 +31,9 @@ import { initialScreen, isGameScreen, renderScreenState, unreportedScreen } from
 export type ReduceConfig = {
 	/** The notes are shown again every this many agent turns. 0 turns the reminder off. */
 	reminderEvery: number;
-	/**
-	 * A claim is held and the agent shown a new picture; a second claim from `minMs` to `maxMs` later confirms it and only then is it said
-	 * and recorded. Null records every claim at once.
-	 */
-	claimCheck: { minMs: number; maxMs: number } | null;
 };
 
-export const DEFAULT_REDUCE: ReduceConfig = { reminderEvery: 20, claimCheck: { minMs: 1000, maxMs: 60_000 } };
+export const DEFAULT_REDUCE: ReduceConfig = { reminderEvery: 20 };
 
 const MAX_RECENT = 12;
 
@@ -81,7 +76,6 @@ export function initialSession(id: SessionId, profile: AgentProfile): AgentSessi
 		lastDamageAt: null,
 		claims: [],
 		chat: { cursor: null, undelivered: [], outbox: [] },
-		claimCheck: null,
 		compactions: 0,
 		counters: { action: 0, decision: 0, instruction: 0 },
 	};
@@ -165,7 +159,6 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 		connection: { frames: "flowing", bridge: "up" },
 		failures: NO_FAILURES,
 		lastDamageAt: null,
-		claimCheck: null,
 		mode: wasHeld ? d.s.mode : first ? "playing" : "recovering",
 	};
 
@@ -564,32 +557,13 @@ function onGuiFinished(d: Draft, e: Extract<SessionEvent, { kind: "gui-finished"
 	notify(d, false, `The GUI controller ${e.ok ? "finished" : "gave up"}: ${e.outcome}\n${statusText(d)}`);
 }
 
-/** Whether a claim confirms the one held for a second look: it came after the new picture had time to arrive, and not too late. */
-const confirmsHeldClaim = (d: Draft): boolean => {
-	const { claimCheck } = d.s;
-	const window = d.config.claimCheck;
-
-	return window === null || (claimCheck !== null && d.at - claimCheck.at >= window.minMs && d.at - claimCheck.at <= window.maxMs);
-};
-
 function onSay(d: Draft, e: Extract<SessionEvent, { kind: "say" }>): void {
-	if (e.claim && !confirmsHeldClaim(d)) {
-		d.s = { ...d.s, claimCheck: { text: e.text, at: d.at } };
-		notify(
-			d,
-			false,
-			`You claimed: "${e.text}". It is not said or recorded yet. Take a second look at this new picture first. A thing is reached only when it is straight ahead in the middle of the picture, close enough to touch; at the edge of the picture or a few blocks off it is not. If the picture shows the job done, call say with claim again. If not, finish it first.\n${statusText(d)}`,
-		);
-
-		return;
-	}
-
 	const id = chatSendId(`say-${e.id}`);
 	setChat(d, { outbox: [...d.s.chat.outbox, { id, text: e.text }] });
 	d.effects.push({ kind: "say", id, text: e.text });
 
 	if (!e.claim) return;
-	d.s = { ...d.s, claims: keepLast([...d.s.claims, { text: e.text, at: d.at }], MAX_CLAIMS), claimCheck: null };
+	d.s = { ...d.s, claims: keepLast([...d.s.claims, { text: e.text, at: d.at }], MAX_CLAIMS) };
 	d.effects.push({ kind: "claim", text: e.text });
 }
 

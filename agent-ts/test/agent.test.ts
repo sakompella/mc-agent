@@ -146,10 +146,8 @@ describe("blocking tools and messages", () => {
 		const recalled = await h.drive(h.runtime.recall("job wood", 5));
 		expect(recalled.isOk() && recalled.value).toMatch(/Job \d+ done|notes became/);
 		expect(h.claims.length).toBeGreaterThan(0);
-		const checks = h.runtime.notices.filter((n) => n.notice.text.startsWith("You claimed:"));
-		expect(checks.length).toBeGreaterThanOrEqual(h.claims.length);
-		expect(checks.every((n) => n.notice.frame)).toBe(true);
-		expect(toolResults(lastRequest(h), "say").some((r) => r.startsWith("Not sent yet"))).toBe(true);
+		expect(h.runtime.notices.some((n) => n.notice.text.startsWith("You claimed:"))).toBe(false);
+		expect(toolResults(lastRequest(h), "say").some((r) => r.includes("Your claim was recorded."))).toBe(true);
 		const everything = JSON.stringify([h.agent.requests.at(-1), recalled.isOk() ? recalled.value : ""]);
 		expect(findEvaluatorLeaks(everything, ["forest", "4242001", "world-digest-canary", "123.5", "-77.25"])).toEqual([]);
 	});
@@ -209,7 +207,7 @@ describe("the GUI controller", () => {
 		await h.run(40_000);
 		expect(h.gui.calls).toBeGreaterThan(0);
 		const events = h.agent.seen.map((s) => s.text);
-		expect(events.some((e) => e.includes("The screen is now inventory"))).toBe(true);
+		expect(h.runtime.notices.some((n) => n.notice.text.includes("The screen is now inventory"))).toBe(true);
 		expect(events.some((e) => e.includes("The screen is back to the game.") && e.includes("The GUI controller did"))).toBe(true);
 		const opened = h.world.taps.filter((t) => t === "inventory").length;
 		const closed = h.world.taps.filter((t) => t === "close_screen").length;

@@ -44,6 +44,7 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 	let chopped = 0;
 	let jobs = 0;
 	let goal = 2;
+	let lastWood = 0;
 	let following = false;
 	let passive = false;
 	const seen: Seen[] = [];
@@ -61,6 +62,12 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 
 		if (last?.role === "toolResult") return fauxAssistantMessage(fauxText("Okay."));
 		const { text: body, view } = event;
+
+		if (view !== null) {
+			if (view.wood < lastWood) goal = 2;
+			lastWood = view.wood;
+		}
+
 		const tools: ReturnType<typeof fauxToolCall>[] = [];
 		const move = (instruction: string, seconds = 20) => tools.push(fauxToolCall("move", { instruction, seconds }));
 		const note = (value: string) => tools.push(fauxToolCall("notes", { text: value }));
@@ -89,9 +96,6 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 		}
 
 		if (passive) return fauxAssistantMessage(fauxText("I am resting."));
-		const held = /^You claimed: "([^"]*)"/.exec(body);
-
-		if (held !== null) return fauxAssistantMessage([fauxText("Still true."), fauxToolCall("say", { text: held[1] ?? "", claim: true })], { stopReason: "toolUse" });
 
 		if (view !== null && view.target === "tree" && view.near && view.screen === "game" && !following) {
 			if (view.wood >= goal) {

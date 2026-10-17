@@ -20,6 +20,8 @@ import { fixedRunBodies } from "./request-bodies.ts";
  * Rewritten for careful movement's cruise answer (#13): the 44 careful bodies differ in their `system` text only, by the one answer line; the main model's
  * and the decider and haiku bodies are the same bytes.
  * Rewritten again for the `mode` tool's description (#13): the main model's seven bodies changed in one sentence of that description, and nothing else.
+ * Rewritten when a claim stopped waiting for a second look (#24): the seventh main body's first `say` result reads "Said in game chat. Your claim was
+ * recorded." where it read "Not sent yet: ..."; no other body changed.
  */
 const BASELINE = join(import.meta.dir, "fixtures", "request-bodies.jsonl");
 

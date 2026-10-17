@@ -361,8 +361,6 @@ export type AgentSession = {
 	lastDamageAt: Instant | null;
 	claims: readonly Claim[];
 	chat: ChatState;
-	/** A claim the agent made and has not yet confirmed after a second look at a newer picture. */
-	claimCheck: Claim | null;
 	compactions: number;
 	counters: { action: number; decision: number; instruction: number };
 };
