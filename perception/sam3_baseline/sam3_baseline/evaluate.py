@@ -209,7 +209,8 @@ def build_truth(analysis: Analysis, root: Path) -> tuple[dict[str, list[labeler.
 
 
 def cost(analysis: Analysis, detector: str, prompts: int) -> dict:
-    rows = list(analysis.det[detector].values())
+    """Latency of the rows measured on the M4 only; merged rows from other devices keep their own latency."""
+    rows = [r for r in analysis.det[detector].values() if r.get("device", "m4-mps") == "m4-mps"]
     ground = [r["ground_ms"] for r in rows]
     return {
         "frame": percentile_summary([r["latency_ms"] for r in rows]),
