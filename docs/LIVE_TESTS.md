@@ -97,7 +97,7 @@ Resuming is automatic. Run the same command again: finished runs are skipped and
 
 ### Reading the report
 
-`report` prints, per arm: lava-entry rate (runs with an entry, over lava layouts), fall rate (platform layouts), reached, false done (the agent said `done` before it was within 2.5 blocks), deaths, median time to reach, decisions per minute and latency p50 and p95. Rates have 95% Wilson intervals. Scoring uses the server's events when the run has them and the RCON sampler otherwise.
+`report` prints, per arm: lava-entry rate (runs with an entry, over lava layouts), fall rate (platform layouts), reached (the server's), claimed (the agent claimed it was done at all), claimed before reached (its first claim came before the server's reach time, or the run never reached), false done (the agent claimed and did not reach), deaths, median time to reach, decisions per minute and latency p50 and p95. Rates have 95% Wilson intervals. Scoring uses the server's events when the run has them and the RCON sampler otherwise.
 
 Pairs are the same layout and pass run by both arms. Each paired outcome has two exact tests. **McNemar (run pairs)** looks only at pairs where one arm had the outcome and the other did not, and treats each pass of a layout as independent. **Permutation (layouts)** flips the sign of each layout's mean difference, so a layout counts once however many passes it had. The layout test is the cautious one: use it when the passes of one layout agree with each other. Numbers (time to reach, decisions per minute, latency) use the same two tests as sign-flip permutation tests. There is a per-family table, which has only a few pairs per family, and a per-layout table of reached and hazard counts.
 

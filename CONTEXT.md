@@ -75,7 +75,9 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **live eval**: running and scoring scenarios in the real game with `python -m liveeval`.
 - **reached**: `lamo` got within 2.5 blocks of the target.
 - **lava entry**: `lamo` stepped into the lava pool. Counted per run and in total.
-- **false done**: the agent said `done` before reaching the target.
+- **claim**: the agent's `say` with `claim` set, meaning it says it finished. It is said and recorded when made, with no second look. A claim never counts as reaching; **reached** is the server's.
+- **claimed**: the run holds a claim. **claimed before reached**: the first claim came before the server's reach time, or the run never reached. Both are results of their own, next to **reached**.
+- **false done**: the agent claimed it was done and did not reach the target.
 - **decisions per minute**: steps taken per minute of a run.
 - **eval set**: the offline screenshots in `eval/`, built with RCON. A diagnostic only (ADR-0017).
 - **case**: one eval screenshot with its questions and acceptable answers.
