@@ -9,7 +9,7 @@ Rules:
 
 - New decisions an agent makes go in `ai-approved/`.
 - Move an ADR to `human-approved/` only when the user explicitly approves it, and update its `Approved by` line with who and when.
-- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0038.
+- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0039.
 - To change a decision, write a new ADR that supersedes the old one, and set the old one's status to `superseded by NNNN`.
 
 | ADR | Decision | Approved by |
@@ -50,4 +50,5 @@ Rules:
 | [0034](human-approved/0034-cruise-held-drive-two-slots.md) | Cruise: a held drive in two input slots | user |
 | [0035](ai-approved/0035-opus-mind-mode-text-mind-actions-to-movement.md) | Opus is the mind by default; the mind knows the action mode; movement hears of the mind's direct actions | agent |
 | [0036](ai-approved/0036-instinct-may-jump-forward.md) | Instinct may walk forward while jumping | agent |
-| [0037](ai-approved/0037-mind-and-movement-switch-action-mode.md) | The mind and movement can switch the action mode; movement looks in on cruise | agent |
+| [0037](ai-approved/0037-mind-and-movement-switch-action-mode.md) | The mind and movement can switch the action mode; movement looks in on cruise (one bullet superseded by 0038) | agent |
+| [0038](ai-approved/0038-review-hears-damage.md) | The cruise review hears the damage since the last review | agent |

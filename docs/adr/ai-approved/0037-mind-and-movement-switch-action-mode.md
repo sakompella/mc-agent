@@ -1,6 +1,6 @@
 # 0037. The mind and movement can switch the action mode; movement looks in on cruise
 
-- Status: accepted
+- Status: accepted; its bullet "A review neither carries nor consumes pending news" is superseded by 0038
 - Date: 2026-10-18
 - Approved by: Agent, 2026-10-18, for issue #13 (not yet approved by the user). The review cadence of 5 s and running the review beside instinct's call are defaults the user may change.
 
@@ -18,7 +18,7 @@ ADR-0021 puts a mind over two action modes, and ADR-0022 says the harness adds n
 - **Movement looks in during cruise.** While cruise follows an instruction on the game screen, movement gets a review request at most once per `reviewMinIntervalMs` (default 5000 ms), counted from the later of the last review's start, the instruction's start and the switch to cruise. The request is careful's (same model and `--movement`, same picture and packet text) under its own system text with two answers: `keep`, or `take-over` with a why, which asks for careful. It cannot propose input and holds no motor grant. Its basis is movement's path under cruise; a switch answer is admitted only if that basis is still current (acting mode, safety revision, fence, instruction revision, owner, action mode), so the mind wins over a review that started before its own switch, a new instruction or a stop.
 - **The review runs beside instinct's call**, in its own inflight slot and call handle. Instinct's launch does not wait for a review and a review does not wait for instinct's call, so instinct's updates cannot starve it and it does not slow instinct. The GUI controller waits for every call, the review included. Instinct's paid calls stay one at a time.
 - **A failed review changes nothing.** It is recorded (`calls.jsonl`, `events.jsonl`) and counts toward no failure streak, no backoff and no notice to the mind. A `keep` only frees the slot.
-- **A review is told the damage since the last review, once, and consumes no other news** (#27). Instinct clears the news at every launch, so a review that read instinct's pending damage would almost never see it, and one that only carried it would repeat it. The instruction keeps a second record of the same health drops, `pendingReviewDamage`, that only a review's start clears; the review's request shows it as the line careful's request already uses. The mind's direct actions still reach neither the review nor instinct. Careful movement's request and instinct's request stay as they were.
+- **A review neither carries nor consumes pending news** (a health drop, the mind's direct actions). Instinct clears the news at every launch, so a review that consumed it would almost never see it, and one that only carried it would repeat it. Careful movement's request and instinct's request stay as they were.
 - **Nothing triggers a switch except these.** No switch on damage, failure, a hand-back, budget or time (ADR-0022). The run's `--mode` is still the starting mode, and `manifest.json` records it as `action_mode` whatever happens later.
 
 ## Consequences
