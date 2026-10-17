@@ -22,6 +22,8 @@ import { fixedRunBodies } from "./request-bodies.ts";
  * Rewritten again for the `mode` tool's description (#13): the main model's seven bodies changed in one sentence of that description, and nothing else.
  * Rewritten when a claim stopped waiting for a second look (#24): the seventh main body's first `say` result reads "Said in game chat. Your claim was
  * recorded." where it read "Not sent yet: ..."; no other body changed.
+ * Rewritten for the mind's `reconsider` tool (#26): the main model's seven bodies gained the tool after `say`, and the cache marker moved from `say` to it;
+ * nothing else changed.
  */
 const BASELINE = join(import.meta.dir, "fixtures", "request-bodies.jsonl");
 

@@ -282,8 +282,8 @@ export type EventBody =
 	| { kind: "connection"; what: "frames" | "bridge"; state: "lost" | "restored" }
 	| { kind: "budget"; state: "ok" | "throttled" | "exhausted" }
 	| { kind: "timer"; timer: "instruction-expired" | "no-progress"; instructionRevision: Revision | null }
-	/** Nothing was delegated and nothing reached the mind for `idleMs`, so it is given a turn. */
-	| { kind: "mind-idle"; idleMs: number };
+	/** Nothing was delegated and nothing reached the mind for `idleMs`, so it is given a turn. `scheduled` is true when the mind chose that wait with its `reconsider` tool. */
+	| { kind: "mind-idle"; idleMs: number; scheduled: boolean };
 
 export type SessionEvent = EventBody & { id: EventId; at: Instant };
 

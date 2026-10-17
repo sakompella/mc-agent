@@ -599,7 +599,9 @@ function onTimer(d: Draft, e: Extract<SessionEvent, { kind: "timer" }>): void {
 }
 
 function onMindIdle(d: Draft, e: Extract<SessionEvent, { kind: "mind-idle" }>): void {
-	const notice: Notice = { urgent: false, text: `Nothing has happened for ${Math.round(e.idleMs / 1000)} s, and no instruction or input is running. This is a turn to look at the picture and decide what to do next.\n${statusText(d)}`, frame: true, onlyIfIdle: true };
+	const seconds = Math.round(e.idleMs / 1000);
+	const why = e.scheduled ? `You asked to reconsider after ${seconds} s.` : `Nothing has happened for ${seconds} s.`;
+	const notice: Notice = { urgent: false, text: `${why} No instruction or input is running. This is a turn to look at the picture and decide what to do next.\n${statusText(d)}`, frame: true, onlyIfIdle: true };
 	d.effects.push({ kind: "notify", notice });
 }
 

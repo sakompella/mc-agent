@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import { Value } from "typebox/value";
 import { type AssistantMessage, fauxAssistantMessage, fauxText, fauxToolCall, type Message, type TranscriptContext } from "@earendil-works/pi-ai";
 import type { Direction, SessionEvent } from "../src/domain.ts";
 import { degrees, liveActions, nothingDelegated } from "../src/domain.ts";
@@ -12,6 +13,7 @@ import { checkBridgeLog } from "../src/sim/game-sim.ts";
 import { initialSession, reduce } from "../src/reduce.ts";
 import { Harness, type HarnessOptions, SESSION_ID, SIM_PROFILE } from "../src/sim/harness.ts";
 import { IDLE_WAKE_MS } from "../src/runtime.ts";
+import { agentTools } from "../src/agent-tools.ts";
 import { initialScreen } from "../src/screen.ts";
 import { move, Rig } from "./support.ts";
 
@@ -413,5 +415,98 @@ describe("the idle mind wakes after 30 s", () => {
 		);
 
 		expect(wakes).toBeGreaterThan(0);
+	}, 300_000);
+});
+
+/** A mind that asks to reconsider after `seconds` when the game starts and only reads after that. */
+function mindThatReconsiders(h: Harness, seconds: number) {
+	const next = async (context: TranscriptContext): Promise<AssistantMessage> => {
+		h.faux.appendResponses([next]);
+		await h.clock.sleep(300);
+		const last = context.messages.at(-1);
+
+		if (last?.role === "toolResult") return fauxAssistantMessage(fauxText("Okay."));
+
+		if (userText(last).startsWith("The game has started")) return fauxAssistantMessage([fauxText("Planning."), fauxToolCall("reconsider", { seconds })], { stopReason: "toolUse" });
+
+		return fauxAssistantMessage(fauxText("Nothing to do."));
+	};
+
+	h.faux.setResponses([next]);
+}
+
+async function reconsiderRun(seconds: number): Promise<Harness> {
+	const h = await Harness.create();
+	open.push(h);
+	mindThatReconsiders(h, seconds);
+	await h.start();
+
+	return h;
+}
+
+describe("the mind schedules its own reconsideration", () => {
+	test("a wake the mind scheduled for 10 s comes 10 s after its turn, not 30, and says so; the next wake is the usual 30 s", async () => {
+		const h = await reconsiderRun(10);
+		await h.run(9000, 50);
+		expect(idleWakes(await h.runtime.controller.journal())).toHaveLength(0);
+		await h.run(3000, 50);
+		const journal = await h.runtime.controller.journal();
+		const [wake] = idleWakes(journal);
+		expect(idleWakes(journal)).toHaveLength(1);
+		expect(wake).toMatchObject({ idleMs: 10_000, scheduled: true });
+		const turnEnd = turnEnds(journal).filter((at) => at < wake!.at).at(-1)!;
+		expect(wake!.at - turnEnd).toBeGreaterThanOrEqual(10_000 - 100);
+		expect(wake!.at - turnEnd).toBeLessThan(10_500);
+		expect(h.runtime.notices.map((n) => n.notice.text).find((text) => text.startsWith("You asked to reconsider after 10 s."))).toBeDefined();
+		await h.run(IDLE_WAKE_MS + 2000, 50);
+		const [, second] = idleWakes(await h.runtime.controller.journal());
+		expect(second).toMatchObject({ idleMs: IDLE_WAKE_MS, scheduled: false });
+	}, 60_000);
+
+	test("a wake scheduled for 60 s does not come at 30 s", async () => {
+		const h = await reconsiderRun(60);
+		await h.run(45_000, 50);
+		expect(idleWakes(await h.runtime.controller.journal())).toHaveLength(0);
+		await h.run(20_000, 50);
+		expect(idleWakes(await h.runtime.controller.journal())).toHaveLength(1);
+	}, 60_000);
+
+	test("an event that reaches the mind clears the schedule, so the usual 30 s count from its turn", async () => {
+		const h = await reconsiderRun(60);
+		await h.run(20_000, 50);
+		await h.player("hello there");
+		await h.run(IDLE_WAKE_MS + 2000, 50);
+		const journal = await h.runtime.controller.journal();
+		const [wake] = idleWakes(journal);
+		expect(idleWakes(journal)).toHaveLength(1);
+		expect(wake).toMatchObject({ idleMs: IDLE_WAKE_MS, scheduled: false });
+		expect(wake!.at).toBeLessThan(60_000);
+	}, 60_000);
+
+	test("it is a blocking tool and takes 5 to 300 whole seconds", async () => {
+		const { Result } = await import("better-result");
+		const ok = async () => Result.ok("");
+		const tool = agentTools({ setInstruction: ok, stopMovement: ok, switchMode: ok, direct: ok, handOffToGui: ok, notes: ok, recall: ok, say: ok, reconsider: ok }).find((candidate) => candidate.name === "reconsider");
+		expect(tool).toMatchObject({ kind: "blocking" });
+		expect([4, 5, 300, 301, 7.5].map((seconds) => Value.Check(tool!.parameters, { seconds }))).toEqual([false, true, true, false, false]);
+	});
+
+	test("for any wait the mind chooses, a quiet agent is woken after that wait and not before, and the wake says it was asked for", async () => {
+		await hegel.testAsync(
+			async (tc) => {
+				const seconds = tc.draw(gs.integers({ minValue: 5, maxValue: 300 }));
+				const h = await reconsiderRun(seconds);
+				await h.run(seconds * 1000 - 1500, 500);
+				expect(idleWakes(await h.runtime.controller.journal())).toHaveLength(0);
+				await h.run(3000, 100);
+				const journal = await h.runtime.controller.journal();
+				const [wake] = idleWakes(journal);
+				expect(wake).toMatchObject({ idleMs: seconds * 1000, scheduled: true });
+				expect(wake!.at - turnEnds(journal)[1]!).toBeGreaterThanOrEqual(seconds * 1000 - 100);
+				await h.finish();
+				open.splice(open.indexOf(h), 1);
+			},
+			{ testCases: 20 },
+		);
 	}, 300_000);
 });

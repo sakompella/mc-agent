@@ -352,7 +352,7 @@ describe("movement's review in cruise", () => {
 describe("the mind's mode tool", () => {
 	const ok = async () => (await import("better-result")).Result.ok("");
 
-	const host = (calls: string[]): ToolHost => ({ setInstruction: ok, stopMovement: ok, direct: ok, handOffToGui: ok, notes: ok, recall: ok, say: ok, switchMode: async (mode) => (calls.push(mode), (await import("better-result")).Result.ok(`now ${mode}`)) });
+	const host = (calls: string[]): ToolHost => ({ setInstruction: ok, stopMovement: ok, direct: ok, handOffToGui: ok, notes: ok, recall: ok, say: ok, reconsider: ok, switchMode: async (mode) => (calls.push(mode), (await import("better-result")).Result.ok(`now ${mode}`)) });
 
 	test("it is an async tool that touches the game, takes cruise or careful, and nothing else", () => {
 		const calls: string[] = [];

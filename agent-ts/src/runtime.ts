@@ -122,8 +122,10 @@ export class AgentRuntime implements ToolHost {
 	private lastScreenRefreshAt = Number.NEGATIVE_INFINITY;
 	private chatPoll: Promise<void> = Promise.resolve();
 	private chatDown = false;
-	/** When the mind last had something: a notice put into its conversation, the end of its turn, or any moment something was delegated. A try at waking it also counts, so the next is a full period later. */
+	/** When the mind last had something: a notice put into its conversation, the end of its turn, or any moment something was delegated. A try at waking it also counts, so the next is a full wait later. */
 	private mindActiveAt: number;
+	/** How long the mind chose to wait before its next idle wake, until something reaches it. Null means the usual `IDLE_WAKE_MS`. */
+	private wakeAfterMs: number | null = null;
 
 	private constructor(
 		private readonly deps: RuntimeDeps,
@@ -160,6 +162,7 @@ export class AgentRuntime implements ToolHost {
 					notes: (...a) => live().notes(...a),
 					recall: (...a) => live().recall(...a),
 					say: (...a) => live().say(...a),
+					reconsider: (...a) => live().reconsider(...a),
 				}).map(register),
 				hooks: [
 					hook(GenerationTask, {
@@ -373,6 +376,7 @@ export class AgentRuntime implements ToolHost {
 		this.notices.push({ cursor: this.state.cursor, notice });
 		this.submitted += 1;
 		this.mindActiveAt = this.deps.clock.now();
+		this.wakeAfterMs = null;
 	}
 
 	/**
@@ -473,9 +477,11 @@ export class AgentRuntime implements ToolHost {
 
 		if (!nothingDelegated(this.state)) this.mindActiveAt = now;
 
-		if (now - this.mindActiveAt < IDLE_WAKE_MS) return;
+		const idleMs = this.wakeAfterMs ?? IDLE_WAKE_MS;
+
+		if (now - this.mindActiveAt < idleMs) return;
 		this.mindActiveAt = now;
-		this.track(this.controller.dispatchFrom((state) => (nothingDelegated(state) ? { kind: "mind-idle", idleMs: IDLE_WAKE_MS } : null)).then((transition) => this.apply(transition)));
+		this.track(this.controller.dispatchFrom((state) => (nothingDelegated(state) ? { kind: "mind-idle", idleMs, scheduled: this.wakeAfterMs !== null } : null)).then((transition) => this.apply(transition)));
 	}
 
 	/** The game-aware timing: compact early only when the agent is idle. A busy agent waits for pi-durable's own boundary rules. */
@@ -611,6 +617,15 @@ export class AgentRuntime implements ToolHost {
 		const recorded = claim ? " Your claim was recorded." : "";
 
 		return Result.ok(sent.isOk() ? `Said in game chat.${recorded}` : `Not confirmed sent to game chat: ${sent.error}. It may or may not have appeared.${recorded}`);
+	}
+
+	async reconsider(seconds: number): Promise<Result<string, ToolRefusal>> {
+		const wait = parseDuration("seconds", Math.round(seconds * 1000), { min: 5000, max: 300_000 });
+
+		if (wait.isErr()) return Result.err(new ToolRefusal({ message: `seconds ${wait.error.message}.` }));
+		this.wakeAfterMs = wait.value;
+
+		return Result.ok(`Noted. If nothing happens and nothing is running, you get a turn after ${seconds} s. Anything that reaches you before then ends this.`);
 	}
 
 	/** An operator command. Pause and stop reach the bridge before any model is asked. */

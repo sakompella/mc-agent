@@ -15,6 +15,7 @@ export interface ToolHost {
 	notes(text: string | null): Promise<Result<string, ToolRefusal>>;
 	recall(query: string, limit: number): Promise<Result<string, ToolRefusal>>;
 	say(text: string, claim: boolean): Promise<Result<string, ToolRefusal>>;
+	reconsider(seconds: number): Promise<Result<string, ToolRefusal>>;
 }
 
 const Region = Type.Optional(Type.Object({ x: Type.Number({ minimum: 0, maximum: 1 }), y: Type.Number({ minimum: 0, maximum: 1 }), w: Type.Number({ minimum: 0, maximum: 1 }), h: Type.Number({ minimum: 0, maximum: 1 }) }, { description: "A part of the picture to keep in view, in 0 to 1 of its width and height." }));
@@ -137,8 +138,19 @@ const say: (host: ToolHost) => BlockingTool<ReturnType<typeof saySchema>> = (hos
 	run: (args) => host.say(args.text, args.claim === true),
 });
 
+const reconsiderSchema = () => Type.Object({ seconds: Type.Integer({ minimum: 5, maximum: 300 }) });
+
+const reconsider: (host: ToolHost) => BlockingTool<ReturnType<typeof reconsiderSchema>> = (host) => ({
+	kind: "blocking",
+	replay: "safe",
+	name: "reconsider",
+	description: "Choose how long to wait, 5 to 300 seconds, before you get a turn if nothing happens and nothing is running for you, instead of the usual 30. Anything that reaches you before then ends the choice; choose again if you still want it. It has no effect while an instruction or an input is running.",
+	parameters: reconsiderSchema(),
+	run: (args) => host.reconsider(args.seconds),
+});
+
 /** Every tool, bound to a host. */
 // SAFETY: each tool is an AgentTool over its own parameters; the array erases that parameter type, and only register() reads it back.
-export const agentTools = (host: ToolHost): AgentTool[] => [move(host), mode(host), stop(host), interact(host), look(host), press(host), gui(host), notes(host), recall(host), say(host)] as AgentTool[];
+export const agentTools = (host: ToolHost): AgentTool[] => [move(host), mode(host), stop(host), interact(host), look(host), press(host), gui(host), notes(host), recall(host), say(host), reconsider(host)] as AgentTool[];
 
 export { ToolRefusal };

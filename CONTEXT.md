@@ -51,7 +51,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **cruise mode**: the agent keeps moving by default while **instinct** updates the movement often, and **movement** may ask for careful through a **review**.
 - **careful mode**: **instinct** is off and **movement** chooses each action, and may switch to cruise.
 - **switch**: a change of action mode. Only the mind (its `mode` tool) and movement (its `cruise` answer in careful, or a **review** in cruise) switch; no harness rule does (ADR-0022, ADR-0037).
-- **idle wake**: the turn the mind gets when nothing is delegated and nothing has reached it for 30 s (`mind-idle` in the journal).
+- **idle wake**: the turn the mind gets when nothing is delegated and nothing has reached it for 30 s, or for the wait the mind chose with its `reconsider` tool (`mind-idle` in the journal).
 - **review**: movement's look-in while cruise mode runs: a request at most every 5 s with two answers, keep cruise or take over (switch to careful). It holds no input (ADR-0037).
 - **height grid**: the optional 5 by 5 table of ground heights in front of `lamo`, built only from what the screen shows (ADR-0001).
 - **continual harness**: the agent's stored notes and memories, edited during play by **refinement passes**. Deferred: not built for now (ADR-0028).
