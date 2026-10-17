@@ -471,17 +471,24 @@ export class AgentRuntime implements ToolHost {
 		}
 	}
 
-	/** Gives the mind a turn when nothing was delegated and nothing reached it for `IDLE_WAKE_MS`. The session decides again, against its own state, whether anything is delegated. */
+	/**
+ * Gives the mind a turn when nothing was delegated and nothing reached it for `IDLE_WAKE_MS`. The wait and whether the mind chose it are read now. The wake is
+ * dropped if, by the time the session decides, something is delegated or something reached the mind.
+ */
 	private wakeIdleMind(): void {
 		const now = this.deps.clock.now();
 
 		if (!nothingDelegated(this.state)) this.mindActiveAt = now;
 
+		const scheduled = this.wakeAfterMs !== null;
 		const idleMs = this.wakeAfterMs ?? IDLE_WAKE_MS;
 
 		if (now - this.mindActiveAt < idleMs) return;
 		this.mindActiveAt = now;
-		this.track(this.controller.dispatchFrom((state) => (nothingDelegated(state) ? { kind: "mind-idle", idleMs, scheduled: this.wakeAfterMs !== null } : null)).then((transition) => this.apply(transition)));
+
+		const wake = (state: AgentSession): EventBody | null => (nothingDelegated(state) && this.mindActiveAt === now ? { kind: "mind-idle", idleMs, scheduled } : null);
+
+		this.track(this.controller.dispatchFrom(wake).then((transition) => this.apply(transition)));
 	}
 
 	/** The game-aware timing: compact early only when the agent is idle. A busy agent waits for pi-durable's own boundary rules. */

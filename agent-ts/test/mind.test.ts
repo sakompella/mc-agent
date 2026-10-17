@@ -5,7 +5,7 @@ import { Value } from "typebox/value";
 import { type AssistantMessage, fauxAssistantMessage, fauxText, fauxToolCall, type Message, type TranscriptContext } from "@earendil-works/pi-ai";
 import type { Direction, SessionEvent } from "../src/domain.ts";
 import { degrees, liveActions, nothingDelegated } from "../src/domain.ts";
-import { commandId, text } from "../src/ids.ts";
+import { commandId, instant, text } from "../src/ids.ts";
 import { carefulText } from "../src/policy/careful.ts";
 import { DecisionError, type InstinctResult } from "../src/policy/policy.ts";
 import type { MovementScript } from "../src/policy/scripted.ts";
@@ -318,7 +318,7 @@ describe("the idle mind wakes after 30 s", () => {
 		expect(idleWakes(journal)).toHaveLength(1);
 		expect(wake!.at - first).toBeGreaterThanOrEqual(IDLE_WAKE_MS);
 		expect(wake!.at - first).toBeLessThan(IDLE_WAKE_MS + 500);
-		const asked = h.agent.seen.map((s) => s.text).filter((text) => text.startsWith("Nothing has happened for 30 s"));
+		const asked = h.agent.seen.map((s) => s.text).filter((text) => text.startsWith("Nothing has reached you for 30 s"));
 		expect(asked).toHaveLength(1);
 		expect(asked[0]).toContain("Action mode: careful.");
 		expect(asked[0]).toContain("Screen: game");
@@ -359,6 +359,32 @@ describe("the idle mind wakes after 30 s", () => {
 		expect(wake!.at - stoppedAt).toBeGreaterThanOrEqual(IDLE_WAKE_MS - 100);
 	}, 120_000);
 
+	test("a wake is dropped when something reaches the mind between the tick that chose it and the session's decision", async () => {
+		const h = await idleRun();
+		const { controller } = h.runtime;
+		const dispatchFrom = controller.dispatchFrom.bind(controller);
+		let interrupted = false;
+
+		controller.dispatchFrom = async (decide) => {
+			const wake = decide(h.runtime.state, instant(h.clock.now()));
+
+			if (!interrupted && wake?.kind === "mind-idle") {
+				interrupted = true;
+				await h.clock.sleep(5);
+				h.sim.chat.arrive("alex", "hello there");
+				await h.runtime.pollChat();
+			}
+
+			return dispatchFrom(decide);
+		};
+
+		await h.run(IDLE_WAKE_MS + 8000, 50);
+		expect(interrupted).toBe(true);
+		expect(idleWakes(await h.runtime.controller.journal())).toHaveLength(0);
+		expect(h.runtime.notices.some((n) => n.notice.text.includes("hello there"))).toBe(true);
+		expect(h.errors).toEqual([]);
+	}, 60_000);
+
 	test("nothing is delegated only when no instruction, input or controller holds the input", () => {
 		const rig = new Rig().boot();
 		expect(nothingDelegated(rig.state)).toBe(true);
@@ -395,12 +421,16 @@ describe("the idle mind wakes after 30 s", () => {
 				const journal = await h.runtime.controller.journal();
 				let state = initialSession(SESSION_ID, SIM_PROFILE);
 				let last = Number.NEGATIVE_INFINITY;
+				let lastTurnEnd = Number.NEGATIVE_INFINITY;
 
 				for (const e of journal) {
+					if (e.kind === "turn") lastTurnEnd = e.at;
+
 					if (e.kind === "mind-idle") {
 						wakes += 1;
 						expect(state.control.instruction === null && state.control.owner === "none" && liveActions(state.control).length === 0).toBe(true);
 						expect(e.at - last).toBeGreaterThanOrEqual(IDLE_WAKE_MS);
+						expect(e.at - lastTurnEnd).toBeGreaterThanOrEqual(IDLE_WAKE_MS - 100);
 						last = e.at;
 					}
 
