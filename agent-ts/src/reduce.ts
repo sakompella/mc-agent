@@ -196,7 +196,8 @@ function onVisual(d: Draft, e: Extract<SessionEvent, { kind: "visual" }>): void 
 
 			if (instruction !== null) {
 				const lost = (waiting: { from: number } | null) => ({ from: waiting?.from ?? signal.from, to: signal.to });
-				setControl(d, { instruction: { ...instruction, pendingDamage: lost(instruction.pendingDamage), pendingReviewDamage: lost(instruction.pendingReviewDamage) } });
+				const review = d.s.control.actionMode === "cruise" ? lost(instruction.pendingReviewDamage) : null;
+				setControl(d, { instruction: { ...instruction, pendingDamage: lost(instruction.pendingDamage), pendingReviewDamage: review } });
 			}
 
 			const movement = instruction === null ? "There is no movement instruction." : "Your movement instruction stands, and the movement controller is told of the drop on its next request.";

@@ -277,6 +277,17 @@ describe("movement's review in cruise", () => {
 		expect(rig.state.control.instruction?.pendingReviewDamage).toEqual({ from: 14, to: 12 });
 	});
 
+	test("damage taken in careful is not told to the first review after a switch to cruise", () => {
+		const rig = moving("careful");
+		rig.signal({ kind: "damage", from: 20, to: 14 });
+		expect(rig.state.control.instruction?.pendingReviewDamage).toBeNull();
+		expect(rig.state.control.instruction?.pendingDamage).toEqual({ from: 20, to: 14 });
+		rig.send({ kind: "switch", mode: "cruise" });
+		expect(rig.state.control.instruction?.pendingReviewDamage).toBeNull();
+		rig.signal({ kind: "damage", from: 14, to: 12 });
+		expect(rig.state.control.instruction?.pendingReviewDamage).toEqual({ from: 14, to: 12 });
+	});
+
 	test("for any run of damage, reviews and instinct requests, each review is told the damage since the one before, and every drop in exactly one", () => {
 		hegel.test(
 			(tc) => {
