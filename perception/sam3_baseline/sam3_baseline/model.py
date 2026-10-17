@@ -93,18 +93,16 @@ class Sam3Detector:
     def _rows(self, out: dict, chunk: list[str], offset: int, width: int, height: int) -> list[dict]:
         conf = out["pred_logits"].float().sigmoid().squeeze(-1)  # (prompts, queries)
         boxes = out["pred_boxes_xyxy"].float() * torch.tensor([width, height, width, height], device=conf.device)
-        masks = out["pred_masks"]  # (prompts, queries, h, w) logits
-        rows = []
-        for p, q in (conf >= self.min_conf).nonzero().tolist():
-            mask = masks[p, q]
-            rows.append(
-                {
-                    "cls": offset + p,
-                    "name": chunk[p],
-                    "conf": round(float(conf[p, q]), 4),
-                    "box": [round(float(v), 1) for v in boxes[p, q]],
-                    "mask_area": int(round(float((mask > 0).float().mean()) * width * height)),
-                }
-            )
-        return rows
-
+        area = (out["pred_masks"] > 0).float().mean(dim=(-2, -1)) * width * height  # px of the source frame
+        keep = (conf >= self.min_conf).nonzero()
+        conf, boxes, area = conf.cpu(), boxes.cpu(), area.cpu()
+        return [
+            {
+                "cls": offset + p,
+                "name": chunk[p],
+                "conf": round(float(conf[p, q]), 4),
+                "box": [round(float(v), 1) for v in boxes[p, q]],
+                "mask_area": int(round(float(area[p, q]))),
+            }
+            for p, q in keep.tolist()
+        ]
