@@ -25,7 +25,8 @@ export const DECIDER_API = "openrouter-decider-alpha";
 
 export const DECIDER_PROVIDER = "openrouter-decider";
 
-export const DECIDER_MODEL_ID = "perplexity/pplx-decider-v1.1-27b";
+/** OpenRouter resolves this slug to the dated `perplexity/pplx-decider-v1.2-20261016`. It replaced v1.1 27B, which lost its endpoints (ADR-0019). */
+export const DECIDER_MODEL_ID = "perplexity/pplx-decider-v1.2";
 
 /** Mercury Decide takes the Decider's request on the same route (`eval/adapters.py` sends both with `pplx_request`). */
 export const MERCURY_MODEL_ID = "inception/mercury-decide";
@@ -96,7 +97,7 @@ const decisionsModel = (id: string, name: string, baseUrl: string): ClassifierMo
 	contextWindow: 32_000,
 });
 
-export const deciderModel = (baseUrl: string = DECIDER_BASE_URL) => decisionsModel(DECIDER_MODEL_ID, "Perplexity Decider v1.1 27B", baseUrl);
+export const deciderModel = (baseUrl: string = DECIDER_BASE_URL) => decisionsModel(DECIDER_MODEL_ID, "Perplexity Decider v1.2", baseUrl);
 
 export const mercuryModel = (baseUrl: string = DECIDER_BASE_URL) => decisionsModel(MERCURY_MODEL_ID, "Mercury Decide", baseUrl);
 
