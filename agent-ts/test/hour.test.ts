@@ -10,7 +10,7 @@ import { pictures, summariesIn } from "./support.ts";
 
 const MIN = 60_000;
 
-const SMALL = { contextWindow: 16_000, softFraction: 0.5, reserveTokens: 1500, keepRecentTokens: 1200, backgroundTokens: 0, minIntervalMs: 2 * MIN, keepImages: 3 };
+const SMALL = { contextWindow: 17_000, softFraction: 0.5, reserveTokens: 1500, keepRecentTokens: 1200, backgroundTokens: 0, minIntervalMs: 2 * MIN, keepImages: 3 };
 
 const CANARIES = ["forest", "4242001", "world-digest-canary", "123.5", "-77.25"];
 

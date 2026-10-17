@@ -1,8 +1,14 @@
 import type { AcceptedAction, ActionMode, ActionOutcome, MotorIntent, Rejection } from "./domain.ts";
 
+/** What each action mode does, in the one wording the mind reads: its mode line and the descriptions of its `move` and `mode` tools. */
+export const CRUISE_LAYERS = "Instinct, a fast model, follows your instruction and keeps you moving, updating the direction often. Movement looks in now and then and may switch to careful.";
+
+export const CAREFUL_LAYERS = "Movement chooses each action toward your instruction and may switch to cruise.";
+
+export const describeLayers = (mode: ActionMode): string => (mode === "cruise" ? CRUISE_LAYERS : CAREFUL_LAYERS);
+
 /** The action mode as the mind is told it: harness state, not game data. */
-export const describeActionMode = (mode: ActionMode): string =>
-	mode === "cruise" ? "Action mode: cruise. Instinct, a fast model, steers you toward your instruction and you keep moving." : "Action mode: careful. The movement controller chooses each action toward your instruction.";
+export const describeActionMode = (mode: ActionMode): string => `Action mode: ${mode}. ${describeLayers(mode)}`;
 
 export const describeIntent = (intent: MotorIntent): string => {
 	switch (intent.kind) {

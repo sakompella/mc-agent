@@ -1,9 +1,31 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { Value } from "typebox/value";
+import { agentTools, type ToolHost } from "../src/agent-tools.ts";
+import { CAREFUL_LAYERS, CRUISE_LAYERS, describeActionMode } from "../src/describe.ts";
 import type { ActionMode, ActionProposal } from "../src/domain.ts";
 import { degrees } from "../src/domain.ts";
 import { bridgeInstant, commandId, instant } from "../src/ids.ts";
 import { initialSession, replay } from "../src/reduce.ts";
+import { Harness, type HarnessOptions } from "../src/sim/harness.ts";
 import { Rig, SESSION, profile, t } from "./support.ts";
+
+const open: Harness[] = [];
+
+afterEach(async () => {
+	for (const h of open.splice(0)) await h.finish().catch(() => undefined);
+});
+
+/** A simulated run whose main model gives one instruction and then only reads, so the instruction stands while the test acts for the mind. */
+async function session(options: HarnessOptions): Promise<Harness> {
+	const h = await Harness.create(options);
+	open.push(h);
+	await h.start();
+
+	for (let i = 0; i < 200 && h.runtime.state.control.instruction === null; i++) await h.run(50, 50);
+	h.agent.passive = true;
+
+	return h;
+}
 
 const driveForward: ActionProposal = { intent: { kind: "drive", direction: "forward", gait: "walk", jump: false }, stopWhen: [], reason: t("forward-medium") };
 
@@ -297,4 +319,72 @@ describe("movement's review in cruise", () => {
 		expect(rig.state.inflight.movement).not.toBeNull();
 		expect(rig.state.inflight.review).toBeNull();
 	});
+});
+
+describe("the mind's mode tool", () => {
+	const ok = async () => (await import("better-result")).Result.ok("");
+
+	const host = (calls: string[]): ToolHost => ({ setInstruction: ok, stopMovement: ok, direct: ok, handOffToGui: ok, notes: ok, recall: ok, say: ok, switchMode: async (mode) => (calls.push(mode), (await import("better-result")).Result.ok(`now ${mode}`)) });
+
+	test("it is an async tool that touches the game, takes cruise or careful, and nothing else", () => {
+		const calls: string[] = [];
+		const tool = agentTools(host(calls)).find((candidate) => candidate.name === "mode");
+		expect(tool).toMatchObject({ kind: "async", touchesGame: true });
+		expect(Value.Check(tool!.parameters, { mode: "careful" })).toBe(true);
+		expect(Value.Check(tool!.parameters, { mode: "cruise" })).toBe(true);
+		expect(Value.Check(tool!.parameters, { mode: "fast" })).toBe(false);
+		expect(Value.Check(tool!.parameters, {})).toBe(false);
+	});
+
+	test("it calls the host with the mode asked for", async () => {
+		const calls: string[] = [];
+		const tool = agentTools(host(calls)).find((candidate) => candidate.name === "mode");
+
+		if (tool?.kind !== "async") throw new Error("the mode tool should be async");
+		await tool.start({ mode: "careful" });
+		expect(calls).toEqual(["careful"]);
+	});
+
+	test("the move tool, the mode tool and the mode line say what each layer does in the same words", () => {
+		const tools = agentTools(host([]));
+		const move = tools.find((tool) => tool.name === "move")!;
+		const mode = tools.find((tool) => tool.name === "mode")!;
+
+		for (const description of [move.description, mode.description]) {
+			expect(description).toContain(CRUISE_LAYERS);
+			expect(description).toContain(CAREFUL_LAYERS);
+		}
+
+		expect(describeActionMode("cruise")).toEndWith(CRUISE_LAYERS);
+		expect(describeActionMode("careful")).toEndWith(CAREFUL_LAYERS);
+	});
+});
+
+describe("the mind's reply to a switch", () => {
+	for (const [from, to] of [["cruise", "careful"], ["careful", "cruise"]] as const) {
+		test(`from ${from} to ${to} it says the mode now in force and that the instruction stands; asking again says it was already in force and changes nothing`, async () => {
+			const h = await session({ actionMode: from });
+			const instruction = h.runtime.state.control.instruction!;
+			const reply = (await h.drive(h.runtime.switchMode(to))).unwrap("switch");
+			expect(reply).toContain(`Now in ${to}.`);
+			expect(reply).toContain(`Your instruction "${instruction.text}" stands.`);
+			expect(h.runtime.state.control.actionMode).toBe(to);
+			expect(h.runtime.state.control.instruction).toEqual(instruction);
+			const before = h.runtime.state;
+			const again = (await h.drive(h.runtime.switchMode(to))).unwrap("again");
+			expect(again).toContain(`Already in ${to}; nothing changed.`);
+			expect(h.runtime.state.control).toEqual(before.control);
+			const switches = (await h.runtime.controller.journal()).filter((e) => e.kind === "switch");
+			expect(switches).toHaveLength(2);
+		}, 60_000);
+	}
+
+	test("with no instruction it says so", async () => {
+		const h = await Harness.create({ actionMode: "cruise" });
+		open.push(h);
+		h.agent.passive = true;
+		await h.start();
+		const reply = (await h.drive(h.runtime.switchMode("careful"))).unwrap("switch");
+		expect(reply).toContain("You have no instruction");
+	}, 60_000);
 });

@@ -8,7 +8,7 @@ import { type ChatArrival, chatEventFor, chatIntake, chatNotice, chatRequestId }
 import { buildSummary, type CompactionConfig, DEFAULT_COMPACTION, piPolicy, shouldCompactEarly } from "./compaction.ts";
 import { context, SessionController } from "./controller.ts";
 import { Controllers, type ControllersConfig } from "./controllers.ts";
-import { describeIntent } from "./describe.ts";
+import { describeIntent, describeLayers } from "./describe.ts";
 import { type ActionMode, type ActionOutcome, type AcceptedAction, type AgentProfile, type AgentSession, type EventBody, type SessionEvent, type MotorIntent, type Notice, type OperatorCommand, type OutgoingChat, type Rect01, type RefusedDecision, type Transition, liveActions } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
@@ -146,6 +146,7 @@ export class AgentRuntime implements ToolHost {
 				tools: agentTools({
 					setInstruction: (...a) => live().setInstruction(...a),
 					stopMovement: () => live().stopMovement(),
+					switchMode: (...a) => live().switchMode(...a),
 					direct: (...a) => live().direct(...a),
 					handOffToGui: (...a) => live().handOffToGui(...a),
 					notes: (...a) => live().notes(...a),
@@ -511,6 +512,15 @@ export class AgentRuntime implements ToolHost {
 		await this.dispatch({ kind: "instruction", instruction: null, observation: null });
 
 		return Result.ok("Stopping. Every key is released, the movement instruction is cleared, and the input is yours.");
+	}
+
+	async switchMode(mode: ActionMode): Promise<Result<string, ToolRefusal>> {
+		const before = this.state.control.actionMode;
+		const { state } = await this.dispatch({ kind: "switch", mode });
+		const { instruction } = state.control;
+		const standing = instruction === null ? "You have no instruction now; give one with move." : `Your instruction "${instruction.text}" stands.`;
+
+		return Result.ok(before === mode ? `Already in ${mode}; nothing changed. ${standing}` : `Now in ${mode}. ${describeLayers(mode)} ${standing}`);
 	}
 
 	async direct(intent: MotorIntent, why: string): Promise<Result<string, ToolRefusal>> {

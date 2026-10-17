@@ -1,6 +1,7 @@
 import { Type } from "@earendil-works/pi-ai";
 import type { Result } from "better-result";
-import type { MotorIntent, Rect01 } from "./domain.ts";
+import { CAREFUL_LAYERS, CRUISE_LAYERS } from "./describe.ts";
+import type { ActionMode, MotorIntent, Rect01 } from "./domain.ts";
 import { degrees, HOTBAR_KEYS, INTERACT_MS, LOOK_OVER_MS } from "./domain.ts";
 import { type AgentTool, type AsyncTool, type BlockingTool, ToolRefusal } from "./tools.ts";
 
@@ -8,6 +9,7 @@ import { type AgentTool, type AsyncTool, type BlockingTool, ToolRefusal } from "
 export interface ToolHost {
 	setInstruction(text: string, seconds: number, region: Rect01 | null): Promise<Result<string, ToolRefusal>>;
 	stopMovement(): Promise<Result<string, ToolRefusal>>;
+	switchMode(mode: ActionMode): Promise<Result<string, ToolRefusal>>;
 	direct(intent: MotorIntent, why: string): Promise<Result<string, ToolRefusal>>;
 	handOffToGui(instruction: string | null): Promise<Result<string, ToolRefusal>>;
 	notes(text: string | null): Promise<Result<string, ToolRefusal>>;
@@ -23,8 +25,7 @@ const move = (host: ToolHost): AsyncTool<ReturnType<typeof moveSchema>> => ({
 	kind: "async",
 	touchesGame: true,
 	name: "move",
-	description:
-		"Tell the movement controller where to go, in a short plain instruction about what you can see, such as 'walk to the oak trunk straight ahead' or 'keep the other player in view'. It turns the instruction into small steps from the live picture, about twice a second, and keeps going until the time runs out, you give another instruction or stop, or something happens. Replies at once; the result comes later as an event. A new instruction replaces the old one.",
+	description: `Tell the agent where to go, in a short plain instruction about what you can see, such as 'walk to the oak trunk straight ahead' or 'keep the other player in view'. It follows the instruction from the live picture and keeps going until the time runs out, you give another instruction or stop, or something happens. In cruise: ${CRUISE_LAYERS} In careful: ${CAREFUL_LAYERS} Replies at once; the result comes later as an event. A new instruction replaces the old one.`,
 	parameters: moveSchema(),
 	start: (args) => host.setInstruction(args.instruction, args.seconds ?? 20, args.region ?? null),
 });
@@ -38,6 +39,17 @@ const stop = (host: ToolHost): AsyncTool<ReturnType<typeof Type.Object<Record<st
 	description: "Stop moving now: release every key and clear the movement instruction. Also takes the input back from the GUI controller.",
 	parameters: Type.Object({}),
 	start: () => host.stopMovement(),
+});
+
+const modeSchema = () => Type.Object({ mode: Type.Union([Type.Literal("cruise"), Type.Literal("careful")]) });
+
+const mode = (host: ToolHost): AsyncTool<ReturnType<typeof modeSchema>> => ({
+	kind: "async",
+	touchesGame: true,
+	name: "mode",
+	description: `Choose how you act under your instruction, cruise or careful. In cruise: ${CRUISE_LAYERS} In careful: ${CAREFUL_LAYERS} A switch ends the input that is running; your instruction stands, and the other mode follows it from the next picture. The reply says which mode is now in force.`,
+	parameters: modeSchema(),
+	start: (args) => host.switchMode(args.mode),
 });
 
 const interactSchema = () => Type.Object({ button: Type.Union([Type.Literal("attack"), Type.Literal("use")]), ms: oneOf(INTERACT_MS), why: Type.Optional(Type.String({ maxLength: 200 })) });
@@ -127,6 +139,6 @@ const say: (host: ToolHost) => BlockingTool<ReturnType<typeof saySchema>> = (hos
 
 /** Every tool, bound to a host. */
 // SAFETY: each tool is an AgentTool over its own parameters; the array erases that parameter type, and only register() reads it back.
-export const agentTools = (host: ToolHost): AgentTool[] => [move(host), stop(host), interact(host), look(host), press(host), gui(host), notes(host), recall(host), say(host)] as AgentTool[];
+export const agentTools = (host: ToolHost): AgentTool[] => [move(host), mode(host), stop(host), interact(host), look(host), press(host), gui(host), notes(host), recall(host), say(host)] as AgentTool[];
 
 export { ToolRefusal };

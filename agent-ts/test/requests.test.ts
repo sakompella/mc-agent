@@ -15,6 +15,8 @@ import { fixedRunBodies } from "./request-bodies.ts";
  * after the movement bodies; every earlier line is the same bytes.
  * Rewritten for the action mode line (#12): the main model's seven bodies gained one line, "Action mode: careful. ...", before the screen text of every
  * notice and nothing else; every movement and careful body is the same bytes. The mind's model is not in the fixed run, so Opus 5.5 changed none.
+ * Rewritten for the mind's `mode` tool (#13): the main model's seven bodies gained the `mode` tool after `move`, `move`'s description and the mode line
+ * of every notice use the one wording of the layers (describe.ts); the decider, haiku and careful bodies are the same bytes.
  */
 const BASELINE = join(import.meta.dir, "fixtures", "request-bodies.jsonl");
 

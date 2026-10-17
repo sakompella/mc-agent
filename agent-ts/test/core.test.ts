@@ -120,7 +120,7 @@ describe("tools", () => {
 
 	test("the look tool says which way pitch turns, the way the bridge applies it (mod/README.md: positive pitch looks down)", () => {
 		const unused = async () => (await import("better-result")).Result.ok("");
-		const host = { setInstruction: unused, stopMovement: unused, direct: unused, handOffToGui: unused, notes: unused, recall: unused, say: unused };
+		const host = { setInstruction: unused, stopMovement: unused, direct: unused, handOffToGui: unused, switchMode: unused, notes: unused, recall: unused, say: unused };
 		const look = agentTools(host).find((tool) => tool.name === "look");
 		expect(look?.description).toContain("Positive pitch looks down, negative up");
 		expect(JSON.stringify(look?.parameters)).toContain("positive looks down");
