@@ -15,7 +15,7 @@ import { findEvaluatorLeaks } from "./leaks.ts";
 import { guiRequest, parseGuiAnswer, sonnetGui } from "../src/policy/gui-sonnet.ts";
 import type { GuiPacket } from "../src/policy/policy.ts";
 import { classifierPolicy, controlContext, failureOf, MOVEMENT_QUESTIONS, resultOf } from "../src/policy/classifier.ts";
-import { deciderApiKey, deciderModel, deciderProvider, mercuryModel, deciderRequest, envFileValue, normalizeAnswer, stateText } from "../src/policy/decider.ts";
+import { deciderApiKey, deciderFlashModel, deciderModel, deciderProvider, mercuryModel, deciderRequest, envFileValue, normalizeAnswer, stateText } from "../src/policy/decider.ts";
 import { haikuMockModel, haikuMockProvider, haikuRequest } from "../src/policy/haiku-mock.ts";
 import { type ChoiceSet, choiceIds, type ControlPacket, INSTINCT_CHOICE_SET, MOVEMENT_CHOICE_CRITERIA, MOVEMENT_CHOICE_IDS, MOVEMENT_CHOICE_SET, MOVEMENT_CHOICES } from "../src/policy/policy.ts";
 import { HttpError, scrub } from "../src/policy/wire.ts";
@@ -282,6 +282,21 @@ describe("decider service", () => {
 		expect(sent[1]!.url).toBe(sent[0]!.url);
 		expect(sent[1]!.headers).toEqual(sent[0]!.headers);
 		expect(sent[1]!.body).toEqual({ ...sent[0]!.body, model: "inception/mercury-decide" });
+	});
+
+	test("Decider Flash gets the Decider's body with its own model id, through the same endpoint and key, and is priced at half when the reply gives no cost", async () => {
+		const unbilled = { input_tokens: 1225, output_tokens: 3 };
+		const { fetch, sent } = scriptedFetch([json({ answers: good, usage: unbilled }), json({ answers: good, usage: unbilled })]);
+		const models = createModels();
+		models.setProvider(deciderProvider({ apiKey: () => SECRET, fetch }));
+		const [decider, flash] = [await models.classify(deciderModel(), YES_NO_CONTEXT()), await models.classify(deciderFlashModel(), YES_NO_CONTEXT())];
+		expect(flash.stopReason).toBe("stop");
+		expect(flash.model).toBe("perplexity/pplx-decider-flash-v1.2");
+		expect(sent[1]!.url).toBe(sent[0]!.url);
+		expect(sent[1]!.headers).toEqual(sent[0]!.headers);
+		expect(sent[1]!.body).toEqual({ ...sent[0]!.body, model: "perplexity/pplx-decider-flash-v1.2" });
+		expect(decider.usage?.cost.total).toBeCloseTo(0.0000245, 12);
+		expect(flash.usage?.cost.total).toBeCloseTo(0.00001225, 12);
 	});
 
 	test("an answer wrapped in `result` and a noul answer are read like normalize_answers reads them", async () => {

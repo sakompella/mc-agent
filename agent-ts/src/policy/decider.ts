@@ -28,6 +28,9 @@ export const DECIDER_PROVIDER = "openrouter-decider";
 /** OpenRouter resolves this slug to the dated `perplexity/pplx-decider-v1.2-20261016`. It replaced v1.1 27B, which lost its endpoints (ADR-0019). */
 export const DECIDER_MODEL_ID = "perplexity/pplx-decider-v1.2";
 
+/** Decider Flash v1.2 takes the Decider's request on the same route, at half the price. */
+export const DECIDER_FLASH_MODEL_ID = "perplexity/pplx-decider-flash-v1.2";
+
 /** Mercury Decide takes the Decider's request on the same route (`eval/adapters.py` sends both with `pplx_request`). */
 export const MERCURY_MODEL_ID = "inception/mercury-decide";
 
@@ -85,7 +88,7 @@ export function deciderApiKey(env: Record<string, string | undefined> = process.
 	return key;
 }
 
-const decisionsModel = (id: string, name: string, baseUrl: string): ClassifierModel<typeof DECIDER_API> => ({
+const decisionsModel = (id: string, name: string, inputCost: number, baseUrl: string): ClassifierModel<typeof DECIDER_API> => ({
 	id,
 	name,
 	api: DECIDER_API,
@@ -93,13 +96,15 @@ const decisionsModel = (id: string, name: string, baseUrl: string): ClassifierMo
 	baseUrl,
 	type: "classifier",
 	input: ["text", "image"],
-	cost: { input: 0.02, output: 0, cacheRead: 0, cacheWrite: 0 },
+	cost: { input: inputCost, output: 0, cacheRead: 0, cacheWrite: 0 },
 	contextWindow: 32_000,
 });
 
-export const deciderModel = (baseUrl: string = DECIDER_BASE_URL) => decisionsModel(DECIDER_MODEL_ID, "Perplexity Decider v1.2", baseUrl);
+export const deciderModel = (baseUrl: string = DECIDER_BASE_URL) => decisionsModel(DECIDER_MODEL_ID, "Perplexity Decider v1.2", 0.02, baseUrl);
 
-export const mercuryModel = (baseUrl: string = DECIDER_BASE_URL) => decisionsModel(MERCURY_MODEL_ID, "Mercury Decide", baseUrl);
+export const deciderFlashModel = (baseUrl: string = DECIDER_BASE_URL) => decisionsModel(DECIDER_FLASH_MODEL_ID, "Perplexity Decider Flash v1.2", 0.01, baseUrl);
+
+export const mercuryModel = (baseUrl: string = DECIDER_BASE_URL) => decisionsModel(MERCURY_MODEL_ID, "Mercury Decide", 0.02, baseUrl);
 
 const label = (key: string): string => `${key.charAt(0).toUpperCase()}${key.slice(1).replaceAll("_", " ")}`;
 
@@ -266,7 +271,7 @@ export function deciderProvider(options: DeciderOptions = {}): Provider {
 		id: DECIDER_PROVIDER,
 		name: "Decision models via OpenRouter",
 		auth: { apiKey: { name: "OpenRouter key", resolve: async () => ({ auth: { apiKey: apiKey() } }) } },
-		models: [deciderModel(options.baseUrl), mercuryModel(options.baseUrl)],
+		models: [deciderModel(options.baseUrl), deciderFlashModel(options.baseUrl), mercuryModel(options.baseUrl)],
 		classifiers: { [DECIDER_API]: { classify } },
 	});
 }

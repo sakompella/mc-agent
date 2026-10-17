@@ -12,7 +12,7 @@ import { bootId, type Instant, sessionId, text } from "../ids.ts";
 import { REPO_ROOT } from "../paths.ts";
 import { carefulMovement, carefulReview } from "../policy/careful.ts";
 import { classifierPolicy } from "../policy/classifier.ts";
-import { deciderModel, deciderProvider, mercuryModel } from "../policy/decider.ts";
+import { deciderFlashModel, deciderModel, deciderProvider, mercuryModel } from "../policy/decider.ts";
 import { sonnetGui } from "../policy/gui-sonnet.ts";
 import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
 import type { ActionMode, ControllerPath, WorldPath } from "../domain.ts";
@@ -33,8 +33,8 @@ const MIND_SPECS: Record<MindBackend, ModelSpec> = { opus: OPUS_MEDIUM, sonnet: 
 
 export const ACTION_MODES = ["cruise", "careful"] as const satisfies readonly ActionMode[];
 
-/** Instinct, in cruise: the Decider (ADR-0019), Mercury Decide on the same service, or the Haiku classifier mock as the stand-in. */
-export const INSTINCT_BACKENDS = ["decider", "mercury", "haiku"] as const;
+/** Instinct, in cruise: the Decider (ADR-0019), Decider Flash or Mercury Decide on the same service, or the Haiku classifier mock as the stand-in. */
+export const INSTINCT_BACKENDS = ["decider", "decider-flash", "mercury", "haiku"] as const;
 
 export type InstinctBackend = (typeof INSTINCT_BACKENDS)[number];
 
@@ -116,7 +116,18 @@ class CallCosts {
 	}
 }
 
-const instinctModel = (instinct: InstinctBackend, claudeBaseUrl: string) => (instinct === "decider" ? deciderModel() : instinct === "mercury" ? mercuryModel() : haikuMockModel(claudeBaseUrl));
+const instinctModel = (instinct: InstinctBackend, claudeBaseUrl: string) => {
+	switch (instinct) {
+		case "decider":
+			return deciderModel();
+		case "decider-flash":
+			return deciderFlashModel();
+		case "mercury":
+			return mercuryModel();
+		case "haiku":
+			return haikuMockModel(claudeBaseUrl);
+	}
+};
 
 /**
  * One live run. A liveeval episode has an objective, sent as the opening message, and ends at the time limit, when the agent claims it is
