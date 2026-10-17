@@ -258,6 +258,10 @@ class Summary(unittest.TestCase):
     def test_a_result_without_them_says_so(self):
         self.assertIn("refused=2 stale_starts=- held=-", compare._summary(result()))
 
+    def test_the_line_gives_claimed_and_early_next_to_reached_and_dashes_when_not_counted(self):
+        self.assertIn("claimed=True early=True", compare._summary({**result(), "claimed": True, "claimed_before_reached": True}))
+        self.assertIn("claimed=- early=-", compare._summary(result()))
+
 
 if __name__ == "__main__":
     unittest.main()

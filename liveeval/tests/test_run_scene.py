@@ -4,6 +4,7 @@ import time
 import tempfile
 import textwrap
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -47,6 +48,20 @@ EVENTS_AGENT = textwrap.dedent(
     print("outcome: time")
     """
 )
+CLAIM_AGENT = textwrap.dedent(
+    """
+    import datetime, json, os, sys, time
+    log = sys.argv[sys.argv.index("--log") + 1]
+    time.sleep(0.6)
+    line = {"frame_age_ms": 50, "latency_ms": 900, "usage": None, "control": "forward", "timeout": False, "dropped_stale": False, "error": None, "refused": None}
+    open(log, "w").write(json.dumps(line) + "\\n")
+    now = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+    events = [{"t": now(), "kind": "boot"}, {"t": now(), "kind": "claim", "text": "done"}, {"t": now(), "kind": "claim", "text": "done again"}]
+    open(os.environ["LAMO_RUN_DIR"] + "/events.jsonl", "w").write("".join(json.dumps(e) + "\\n" for e in events))
+    print("outcome: reached")
+    """
+)
+NO_EVENTS_CLAIM_AGENT = AGENT.replace('print("outcome: time")', 'print("outcome: reached")')
 SILENT_AGENT = "import sys; sys.exit(3)"
 real_sleep = time.sleep
 
@@ -143,6 +158,34 @@ class RunScene(unittest.TestCase):
         result, _, _ = self.run_it(AGENT, Scene.from_seed("gold", 0))
         self.assertEqual((result["stale_starts"], result["movement_held_s"], result["movement_held_share"]), (None, None, None))
 
+    def test_a_claim_far_from_the_target_is_claimed_before_reached_and_the_run_did_not_reach(self):
+        result, files, _ = self.run_it(CLAIM_AGENT, Scene.from_seed("gold", 0))
+        self.assertIsNotNone(result, f"the run failed: {files}")
+        self.assertEqual((result["reached_target"], result["claimed"], result["claimed_before_reached"]), (False, True, True))
+        self.assertGreater(result["first_claim_s"], 0.5)
+        self.assertLess(result["first_claim_s"], 5)
+        self.assertEqual(json.loads(files["result.json"])["claimed_before_reached"], True)
+
+    def test_a_claim_after_the_server_reach_time_is_not_early(self):
+        scene = Scene.from_seed("gold", 0)
+        FakeRcon.pos = "[%.1fd, 77.0d, %.1fd]" % scene.target
+        try:
+            result, files, _ = self.run_it(CLAIM_AGENT, scene)
+        finally:
+            FakeRcon.pos = "[900.5d, 77.0d, 101.5d]"
+        self.assertIsNotNone(result, f"the run failed: {files}")
+        self.assertEqual((result["reached_target"], result["claimed"], result["claimed_before_reached"]), (True, True, False))
+        self.assertLess(result["time_to_reach_s"], result["first_claim_s"])
+
+    def test_a_run_with_no_claim_has_not_claimed_and_is_not_early(self):
+        result, _, _ = self.run_it(EVENTS_AGENT, Scene.from_seed("gold", 0))
+        self.assertEqual((result["claimed"], result["first_claim_s"], result["claimed_before_reached"]), (False, None, False))
+
+    def test_an_agent_without_events_that_ends_with_outcome_reached_claimed_at_a_time_nobody_knows(self):
+        result, _, _ = self.run_it(NO_EVENTS_CLAIM_AGENT, Scene.from_seed("gold", 0))
+        self.assertEqual((result["claimed"], result["first_claim_s"], result["claimed_before_reached"]), (True, None, True))
+        self.assertFalse(result["reached_target"])
+
     def test_the_arena_is_saved_built_and_put_back_with_the_player_parked_first(self):
         self.run_it(AGENT, Scene.from_seed("cliff", 1))
         sent = FakeRcon.sent
@@ -163,6 +206,44 @@ class RunScene(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "RUNS_DIR", Path(d) / "runs"), mock.patch.object(run, "CHANGES", Path(d) / "c.json"), mock.patch.object(run, "ARENA_LOCK", Path(d) / "l"), mock.patch.object(run, "Rcon", FakeRcon), mock.patch.object(run.time, "sleep", short_sleep), mock.patch.object(server_telemetry, "start_run", side_effect=server_telemetry.Unavailable("x")):
             with self.assertRaises(run.RunFailed):
                 run.run_scene(Scene.from_seed("gold", 0), "fake", 1.0, ["/no/such/agent"])
+
+
+class ClaimStats(unittest.TestCase):
+    def events(self, *claims_at: float) -> Path:
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: [p.unlink() for p in directory.iterdir()] and directory.rmdir())
+        lines = [{"t": "2026-10-18T12:00:00Z", "kind": "boot"}]
+        lines += [{"t": f"2026-10-18T12:00:{int(at):02d}.{int(round(at % 1 * 1000)):03d}Z", "kind": "claim", "text": "done"} for at in claims_at]
+        path = directory / "events.jsonl"
+        path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+        return path
+
+    START = datetime(2026, 10, 18, 12, 0, 0, tzinfo=timezone.utc).timestamp()
+
+    def stats(self, claims_at: tuple[float, ...], reached_at: float | None, outcome: str = "reached") -> dict:
+        return run.claim_stats(self.events(*claims_at), self.START, reached_at, outcome)
+
+    def test_the_first_claim_is_what_counts_and_it_is_in_seconds_after_the_start(self):
+        stats = self.stats((12.5, 20.0), reached_at=10.0)
+        self.assertEqual((stats["claimed"], stats["first_claim_s"], stats["claimed_before_reached"]), (True, 12.5, False))
+
+    def test_a_claim_before_the_reach_time_is_early_even_when_a_later_claim_is_not(self):
+        stats = self.stats((8.0, 30.0), reached_at=10.0)
+        self.assertEqual((stats["first_claim_s"], stats["claimed_before_reached"]), (8.0, True))
+
+    def test_a_claim_with_no_reach_is_early(self):
+        self.assertTrue(self.stats((8.0,), reached_at=None)["claimed_before_reached"])
+
+    def test_no_claim_is_not_claimed_and_not_early_whether_or_not_it_reached(self):
+        for reached_at in (None, 10.0):
+            stats = self.stats((), reached_at=reached_at, outcome="time")
+            self.assertEqual((stats["claimed"], stats["first_claim_s"], stats["claimed_before_reached"]), (False, None, False))
+
+    def test_without_an_events_file_the_outcome_line_says_whether_it_claimed_and_the_time_is_unknown(self):
+        missing = Path(tempfile.mkdtemp()) / "events.jsonl"
+        self.assertEqual(run.claim_stats(missing, self.START, 10.0, "reached"), {"claimed": True, "first_claim_s": None, "claimed_before_reached": None})
+        self.assertEqual(run.claim_stats(missing, self.START, None, "reached")["claimed_before_reached"], True)
+        self.assertEqual(run.claim_stats(missing, self.START, 10.0, "time"), {"claimed": False, "first_claim_s": None, "claimed_before_reached": False})
 
 
 class Unreachable:

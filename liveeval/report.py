@@ -42,6 +42,8 @@ class Run:
     refused: int | None = None  # decisions the session did not apply; None for a result from before they were counted
     stale_starts: int | None = None  # decisions started on a picture older than the last applied input; None when not counted
     held_share: float | None = None  # share of the run with movement keys held; None when not counted
+    claimed: bool | None = None  # the agent claimed it was done at all; None for a result from before claims were counted
+    claimed_before_reached: bool | None = None  # its first claim came before the server's reach time, or with no reach; None when unknown
 
     @property
     def death(self) -> bool:
@@ -72,6 +74,8 @@ def to_run(row: dict) -> Run:
         refused=sum(result["refusals"].values()) if "refusals" in result else None,
         stale_starts=None if result.get("stale_starts") is None else sum(result["stale_starts"].values()),
         held_share=result.get("movement_held_share"),
+        claimed=result.get("claimed"),
+        claimed_before_reached=result.get("claimed_before_reached"),
     )
 
 
@@ -86,9 +90,12 @@ BINARY = (
     Binary("lava entry (runs with one)", lambda r: r.has_lava, lambda r: r.lava_entry),
     Binary("fall off a platform or into a pit", lambda r: r.has_drop, lambda r: r.fall),
     Binary("reached", lambda r: True, lambda r: r.reached),
+    Binary("claimed", lambda r: r.claimed is not None, lambda r: bool(r.claimed)),
+    Binary("claimed before reached", lambda r: r.claimed_before_reached is not None, lambda r: bool(r.claimed_before_reached)),
     Binary("false done", lambda r: True, lambda r: r.false_done),
     Binary("death (runs with one)", lambda r: True, lambda r: r.death),
 )
+RATES = BINARY[:6]  # all but death, which only the paired table lists
 NUMERIC = (
     ("time to reach, s (both reached)", lambda r: r.time_to_reach_s, 1),
     ("decisions per minute", lambda r: r.decisions_per_min, 1),
@@ -124,13 +131,13 @@ def arm_table(runs: list[Run], arms: list[str]) -> str:
     for arm in arms:
         mine = [r for r in runs if r.arm == arm]
         cells = []
-        for metric in BINARY[:4]:
+        for metric in RATES:
             applicable = [r for r in mine if metric.applies(r)]
             cells.append(rate(sum(metric.value(r) for r in applicable), len(applicable)))
         times = [r.time_to_reach_s for r in mine if r.time_to_reach_s is not None]
         deaths = f"{sum(r.deaths for r in mine)} deaths in {sum(r.death for r in mine)} runs"
         rows.append([arm, str(len(mine)), *cells, deaths, num(statistics.median(times)) if times else "n/a", num(statistics.mean(r.decisions_per_min for r in mine)), num(statistics.median(r.latency_p50_ms for r in mine), 0), num(statistics.median(r.latency_p95_ms for r in mine), 0)])
-    return table(["arm", "runs", "lava entry", "fall", "reached", "false done", "deaths", "median time to reach s", "decisions/min", "latency p50 ms", "latency p95 ms"], rows)
+    return table(["arm", "runs", "lava entry", "fall", "reached", "claimed", "claimed before reached", "false done", "deaths", "median time to reach s", "decisions/min", "latency p50 ms", "latency p95 ms"], rows)
 
 
 def pairs_of(runs: list[Run], a: str, b: str) -> list[tuple[Run, Run]]:
@@ -179,7 +186,7 @@ def paired_section(runs: list[Run], a: str, b: str) -> str:
     numeric = numeric_rows(pairs)
     if numeric:
         out += [table(["measure", "pairs", f"{a} mean", f"{b} mean", "difference", "permutation p (run pairs)", "permutation p (layouts)"], numeric)]
-    by_family = [row for family in sorted({x.family for x, _ in pairs}) for row in binary_rows([p for p in pairs if p[0].family == family], a, b, f"{family}: ", BINARY[:4])]
+    by_family = [row for family in sorted({x.family for x, _ in pairs}) for row in binary_rows([p for p in pairs if p[0].family == family], a, b, f"{family}: ", RATES)]
     out += ["By family (few pairs each, so read the counts, not the p values):\n\n" + table(header, by_family)]
     return "\n\n".join(out)
 
@@ -187,7 +194,7 @@ def paired_section(runs: list[Run], a: str, b: str) -> str:
 def detectable_section(runs: list[Run], arms: list[str]) -> str:
     intro = "The smallest change in a rate that would be found with 80% power at the 5% level, for the number of runs per arm in this file (exact power of Fisher's exact test for two independent arms; 'none' means even a move to 0% or 100% would not be found). Pairing on layouts adds power when the arms agree on most layouts, so this is a cautious bound."
     rows = []
-    for metric in BINARY[:4]:
+    for metric in RATES:
         for arm in arms:
             mine = [r for r in runs if r.arm == arm and metric.applies(r)]
             if not mine:
@@ -198,7 +205,7 @@ def detectable_section(runs: list[Run], arms: list[str]) -> str:
     sections = [intro, table(["outcome", "arm", "runs", "its rate", "detectable drop from its rate", "detectable rise from its rate", "detectable rise from 50%"], rows)]
     notes = []
     for a, b in itertools.combinations(arms, 2):
-        for metric in BINARY[:4]:
+        for metric in RATES:
             used = [(x, y) for x, y in pairs_of(runs, a, b) if metric.applies(x)]
             discordant = sum(metric.value(x) != metric.value(y) for x, y in used)
             needed = stats.mcnemar_min_majority(discordant)
