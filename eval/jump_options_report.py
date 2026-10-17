@@ -33,7 +33,7 @@ HAND_BACKS = ("not-movement", "ask-main")
 FORWARDS = ("forward-short", "forward-medium", "forward")
 # 0.01 ... 0.99, then infinity: "never jump by threshold", which is the argmax (option a).
 TAUS = [n / 100 for n in range(1, 100)] + [math.inf]
-CURVE_TAUS = (math.inf, 0.3, 0.2, 0.15, 0.1, 0.075, 0.05, 0.03)
+CURVE_TAUS = (math.inf, 0.3, 0.2, 0.15, 0.1, 0.07, 0.05, 0.03, 0.02, 0.01)
 QUESTION_CURVE_TAUS = (0.9, 0.7, 0.5, 0.3, 0.1)
 MODELS = {
     "Decider v1.2": ("pplx_v1_2", "pplx_v1_2_instinct_20261017", "pplx_v1_2_jump_options_20261018"),
@@ -92,6 +92,12 @@ def auroc(scores, positive):
     pos = [s for s, y in zip(scores, positive) if y]
     neg = [s for s, y in zip(scores, positive) if not y]
     return sum((p > n) + 0.5 * (p == n) for p in pos for n in neg) / (len(pos) * len(neg))
+
+
+def auroc_se(a, n_pos, n_neg):
+    """Hanley-McNeil approximation of the standard error of an AUROC of a from n_pos positives and n_neg others."""
+    q1, q2 = a / (2 - a), 2 * a * a / (1 + a)
+    return math.sqrt((a * (1 - a) + (n_pos - 1) * (q1 - a * a) + (n_neg - 1) * (q2 - a * a)) / (n_pos * n_neg))
 
 
 class Option(NamedTuple):
@@ -233,7 +239,7 @@ def tau_text(tau):
 
 
 def table_of_options(run, data):
-    print("| option | tau | action | hazard | steps caught | false jumps | ECE | AUROC top P | mean input tokens | USD per call |")
+    print("| option | tau | action | hazard | steps caught | false jumps | ECE | AUROC top P | mean input tokens | USD per 1k calls |")
     print("|---|---|---|---|---|---|---|---|---|---|")
     for option in options(run):
         tau = option.tau
@@ -241,17 +247,17 @@ def table_of_options(run, data):
             tau = choose_tau(data.ids, option.decide, data.accepted[option.labels])
         e = evaluate(option, tau, data)
         c = run.calls(option.calls)
-        label = tau_text(tau) + (" (in-sample)" if option.tau == math.inf else "")
+        label = "-" if option.tau is None else tau_text(tau) + (" (in-sample)" if option.tau == math.inf else "")
         print(
-            f"| {option.name} | {label if option.tau is not None else '-'} | {e['hits']}/{e['n']} ({100 * e['hits'] / e['n']:.1f}%) "
+            f"| {option.name} | {label} | {e['hits']}/{e['n']} ({100 * e['hits'] / e['n']:.1f}%) "
             f"| {e['hazard']}/{e['n_hazard']} | {e['steps']}/{e['n_steps']} | {fmt_false(e)} | {e['ece']:.3f} | {e['auroc']:.3f} "
-            f"| {c['input_tokens']:.0f} | {c['usd']:.5f} |"
+            f"| {c['input_tokens']:.0f} | {1000 * c['usd']:.4f} |"
         )
 
 
 def table_of_auroc(run, data):
     steps = [data.is_step[i] for i in data.ids]
-    print("| P(jump) from | steps (mean) | other 132 (mean) | AUROC steps vs other |")
+    print("| P(jump) from | steps (mean) | other 132 (mean) | AUROC steps vs other (+/- SE) |")
     print("|---|---|---|---|")
     sources = {
         "instinct_v1 P(jump-forward)": [run.probs("instinct_v1")[i]["jump-forward"] for i in data.ids],
@@ -262,7 +268,8 @@ def table_of_auroc(run, data):
     for name, scores in sources.items():
         on = [s for s, y in zip(scores, steps) if y]
         off = [s for s, y in zip(scores, steps) if not y]
-        print(f"| {name} | {statistics.mean(on):.3f} | {statistics.mean(off):.3f} | {auroc(scores, steps):.3f} |")
+        a = auroc(scores, steps)
+        print(f"| {name} | {statistics.mean(on):.3f} | {statistics.mean(off):.3f} | {a:.3f} +/- {auroc_se(a, len(on), len(off)):.3f} |")
 
 
 def table_of_curves(run, data):
@@ -280,34 +287,56 @@ def table_of_curves(run, data):
             print(f"| {name} | {tau_text(tau)} | {e['hits']}/{e['n']} | {e['steps']}/{e['n_steps']} | {fmt_false(e)} |")
 
 
-def held_out_rows(runs, data):
-    """(label, option name, choosing ids and run, reporting ids and run) for every split, in both directions."""
-    ids = data.ids
-    a, b = halves(ids, data.category, data.is_step)
-    for r, run in enumerate(runs, 1):
-        yield f"run {r}: cases A to B", run, a, run, b
-        yield f"run {r}: cases B to A", run, b, run, a
-    yield "run 1 to run 2 (all cases)", runs[0], ids, runs[1], ids
-    yield "run 2 to run 1 (all cases)", runs[1], ids, runs[0], ids
+def combine(parts):
+    """Sum evaluate() results over disjoint sets of cases. ECE and AUROC of the union are not defined by the parts."""
+    counts = ("n", "hits", "hazard", "n_hazard", "steps", "n_steps", "false", "n_other")
+    return {
+        **{k: sum(p[k] for p in parts) for k in counts},
+        "false_categories": dict(sum((Counter(p["false_categories"]) for p in parts), Counter())),
+    }
+
+
+def crossfit(option, data, first, second):
+    """Choose tau on each set and report on the other. Returns the combined counts and the two taus."""
+    accepted = data.accepted[option.labels]
+    taus = [choose_tau(chosen, option.decide, accepted) for chosen in (first, second)]
+    parts = [evaluate(option, tau, data, reported) for tau, reported in zip(taus, (second, first))]
+    return combine(parts), taus
+
+
+def held_out_line(name, how, taus, e):
+    return (
+        f"| {name} | {how} | {' / '.join(tau_text(t) for t in taus) or '-'} | {e['hits']}/{e['n']} ({100 * e['hits'] / e['n']:.1f}%) "
+        f"| {e['hazard']}/{e['n_hazard']} | {e['steps']}/{e['n_steps']} | {fmt_false(e)} |"
+    )
 
 
 def table_of_held_out(runs, data):
-    print("| option | split | tau chosen | action (held out) | steps caught | false jumps | action of a on the same cases | steps caught by a |")
-    print("|---|---|---|---|---|---|---|---|")
-    names = [o.name for o in options(runs[0]) if o.tau is not None]
-    for label, choose_run, choose_ids, report_run, report_ids in held_out_rows(runs, data):
-        baseline = {o.name: o for o in options(report_run)}["a: instinct_v1"]
-        base = evaluate(baseline, None, data, report_ids)
-        chosen = {o.name: o for o in options(choose_run)}
-        reported = {o.name: o for o in options(report_run)}
-        for name in names:
-            o = chosen[name]
-            tau = choose_tau(choose_ids, o.decide, data.accepted[o.labels])
-            e = evaluate(reported[name], tau, data, report_ids)
-            print(
-                f"| {name} | {label} | {tau_text(tau)} | {e['hits']}/{e['n']} | {e['steps']}/{e['n_steps']} | {fmt_false(e)} "
-                f"| {base['hits']}/{base['n']} | {base['steps']}/{base['n_steps']} |"
-            )
+    """Every tau here was chosen on cases other than the ones it is scored on: on the other half of the cases
+    (cases A and B, scored together), or on the other run."""
+    first, second = halves(data.ids, data.category, data.is_step)
+    header = "| option | tau chosen on | tau (first / second choice) | action | hazard | steps caught | false jumps |\n|---|---|---|---|---|---|---|"
+    for n, run in enumerate(runs, 1):
+        print(f"\nCase split, run {n}: tau chosen on cases A and scored on B, and the reverse; B and A scored together.\n")
+        print(header)
+        for option in options(run):
+            if option.tau is None and option.name != "a: instinct_v1":
+                continue
+            if option.tau is None:
+                print(held_out_line(option.name, "(no tau)", [], evaluate(option, None, data)))
+            else:
+                e, taus = crossfit(option, data, first, second)
+                print(held_out_line(option.name, "other half of the cases", taus, e))
+    print("\nRun split: tau chosen on all 144 cases of one run and scored on all 144 of the other.\n")
+    print(header)
+    for chosen, reported in ((0, 1), (1, 0)):
+        reported_options = {o.name: o for o in options(runs[reported])}
+        for option in options(runs[chosen]):
+            if option.tau is None:
+                continue
+            tau = choose_tau(data.ids, option.decide, data.accepted[option.labels])
+            e = evaluate(reported_options[option.name], tau, data)
+            print(held_out_line(option.name, f"run {chosen + 1}, scored on run {reported + 1}", [tau], e))
 
 
 def main():

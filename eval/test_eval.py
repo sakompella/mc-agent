@@ -703,6 +703,27 @@ class CaseSplitTests(unittest.TestCase):
             [sorted(h) for h in jump_report.halves(self.data.ids, self.data.category, self.data.is_step)],
         )
 
+    def test_auroc_standard_error_matches_a_hand_computed_value(self):
+        # A = 0.5, 10 and 10 cases: Q1 = Q2 = 1/3, variance = (0.25 + 2 * 9 * (1/3 - 0.25)) / 100 = 0.0175
+        self.assertAlmostEqual(jump_report.auroc_se(0.5, 10, 10), math.sqrt(0.0175))
+
+    def test_crossfit_scores_each_half_with_the_tau_chosen_on_the_other(self):
+        data = jump_report.Data(
+            {i: "obstacle" for i in ("a1", "a2", "b1", "b2")},
+            {"a1": True, "a2": False, "b1": True, "b2": False},
+            {"v1": {"a1": {"jump-forward"}, "a2": {"stop"}, "b1": {"jump-forward"}, "b2": {"stop"}}},
+        )
+        p_jump = {"a1": 0.4, "a2": 0.2, "b1": 0.15, "b2": 0.05}
+        option = jump_report.Option("x", "v1", lambda i, t: ("jump-forward" if p_jump[i] >= t else "stop", 1.0), math.inf, "")
+        combined, taus = jump_report.crossfit(option, data, ["a1", "a2"], ["b1", "b2"])
+        # chosen on A: tau 0.4 (the highest of 0.21 to 0.4), which misses b1 and keeps b2; chosen on B: 0.15, which
+        # catches a1 but also jumps at a2
+        self.assertEqual(taus, [0.4, 0.15])
+        self.assertEqual((combined["n"], combined["hits"], combined["steps"], combined["false"]), (4, 2, 1, 1))
+        self.assertEqual(combined["false_categories"], {"obstacle": 1})
+        in_sample = max(jump_report.evaluate(option, t, data)["hits"] for t in jump_report.TAUS)
+        self.assertEqual(in_sample, 3)
+
     def test_auroc_matches_scores_and_ties_count_half(self):
         self.assertEqual(jump_report.auroc([0.9, 0.8, 0.1, 0.2], [True, True, False, False]), 1)
         self.assertEqual(jump_report.auroc([0.5, 0.5], [True, False]), 0.5)
