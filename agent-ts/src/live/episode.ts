@@ -16,7 +16,7 @@ import { deciderModel, deciderProvider } from "../policy/decider.ts";
 import { sonnetGui } from "../policy/gui-sonnet.ts";
 import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
 import type { ActionMode, ControllerPath, WorldPath } from "../domain.ts";
-import { type CallUsage, type ControlPolicy, DRIVE_CHOICES, type GuiPolicy } from "../policy/policy.ts";
+import { type CallUsage, type ControlPolicy, type GuiPolicy, INSTINCT_CHOICE_SET } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
 import { AgentRuntime } from "../runtime.ts";
 import { readStanding } from "../standing.ts";
@@ -162,7 +162,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	};
 
 	const inner = carefulMovement({ readFrame, endpoint, spec: movementSpec });
-	const innerInstinct = classifierPolicy({ models, model: options.instinct === "decider" ? deciderModel() : haikuMockModel(endpoint.baseUrl), readFrame, timeoutMs: 5000, choices: DRIVE_CHOICES });
+	const innerInstinct = classifierPolicy({ models, model: options.instinct === "decider" ? deciderModel() : haikuMockModel(endpoint.baseUrl), readFrame, timeoutMs: 5000, choices: INSTINCT_CHOICE_SET });
 
 	/** A world path's policy, with every call recorded with its latency, its usage and cost when the service reported them, even for a failed call. */
 	const recorded = (path: WorldPath, service: string, policy: ControlPolicy): ControlPolicy => ({

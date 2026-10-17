@@ -102,11 +102,11 @@ export const MOVEMENT_CHOICE_CRITERIA: Record<MovementChoice, string> = {
 
 export type ChoiceIntents = Readonly<Record<keyof typeof MOVEMENT_CHOICES, MotorIntent>>;
 
-const drive = (direction: Direction): MotorIntent => ({ kind: "drive", direction, gait: "walk", jump: false });
+const drive = (direction: Direction, jump = false): MotorIntent => ({ kind: "drive", direction, gait: "walk", jump });
 
 /**
  * The same choices as instinct reads them in cruise: a step becomes a drive in its direction that holds until the next answer, a look is a
- * pulse beside the drive, and stop lets go. The questions and their wording are the movement controller's, unchanged.
+ * pulse beside the drive, and stop lets go.
  */
 export const DRIVE_CHOICES: ChoiceIntents = {
 	"forward-short": drive("forward"),
@@ -119,5 +119,28 @@ export const DRIVE_CHOICES: ChoiceIntents = {
 	stop: MOVEMENT_CHOICES.stop,
 };
 
+/**
+ * One classifier question's choices: what each is asked with, in the order asked, and what each does. A choice with no intent hands the screen
+ * back. The questions a backend is sent and the answers a policy parses both come from here.
+ */
+export type ChoiceSet = { readonly criteria: Readonly<Record<string, string>>; readonly intents: Readonly<Record<string, MotorIntent>> };
+
+export const choiceIds = (set: ChoiceSet): string[] => Object.keys(set.criteria);
+
+/** The movement controller's choices: bounded inputs. */
+export const MOVEMENT_CHOICE_SET: ChoiceSet = { criteria: MOVEMENT_CHOICE_CRITERIA, intents: MOVEMENT_CHOICES };
+
+const insertAfter = <T>(record: Readonly<Record<string, T>>, after: string, key: string, value: T): Record<string, T> =>
+	Object.fromEntries(Object.entries(record).flatMap(([id, entry]) => (id === after ? [[id, entry], [key, value]] : [[id, entry]])));
+
+/**
+ * Instinct's choices: the movement controller's, read as drives (`DRIVE_CHOICES`), and one more, to walk forward while jumping. The movement
+ * controller does not offer it.
+ */
+export const INSTINCT_CHOICE_SET: ChoiceSet = {
+	criteria: insertAfter(MOVEMENT_CHOICE_CRITERIA, "forward-medium", "jump-forward", "Walk straight ahead while jumping, to climb up a step or rise through water"),
+	intents: { ...DRIVE_CHOICES, "jump-forward": drive("forward", true) },
+};
+
 /** A choice turned into a proposal. The reason is the choice itself. */
-export const proposalOf = (choice: keyof typeof MOVEMENT_CHOICES, choices: ChoiceIntents = MOVEMENT_CHOICES): ActionProposal => ({ intent: choices[choice], stopWhen: [], reason: text(choice, 60) });
+export const proposalOf = (choice: string, intent: MotorIntent): ActionProposal => ({ intent, stopWhen: [], reason: text(choice, 60) });

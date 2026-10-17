@@ -8,16 +8,16 @@ import fc from "fast-check";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { type ClaudeEndpoint, HAIKU_MEDIUM, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../src/claude.ts";
-import { degrees, MOVE_MS } from "../src/domain.ts";
+import { degrees, MOVE_MS, slotOf } from "../src/domain.ts";
 import { CAREFUL_SYSTEM_PROMPT, carefulMovement, carefulRequest, parseCarefulAnswer } from "../src/policy/careful.ts";
 import { observationId } from "../src/ids.ts";
 import { findEvaluatorLeaks } from "./leaks.ts";
 import { guiRequest, parseGuiAnswer, sonnetGui } from "../src/policy/gui-sonnet.ts";
 import type { GuiPacket } from "../src/policy/policy.ts";
-import { classifierPolicy, controlContext, failureOf, MOVEMENT_QUESTIONS } from "../src/policy/classifier.ts";
+import { classifierPolicy, controlContext, failureOf, MOVEMENT_QUESTIONS, resultOf } from "../src/policy/classifier.ts";
 import { deciderApiKey, deciderModel, deciderProvider, deciderRequest, envFileValue, normalizeAnswer, stateText } from "../src/policy/decider.ts";
 import { haikuMockModel, haikuMockProvider, haikuRequest } from "../src/policy/haiku-mock.ts";
-import { type ChoiceIntents, type ControlPacket, DRIVE_CHOICES, MOVEMENT_CHOICE_IDS, MOVEMENT_CHOICES } from "../src/policy/policy.ts";
+import { type ChoiceSet, choiceIds, type ControlPacket, INSTINCT_CHOICE_SET, MOVEMENT_CHOICE_CRITERIA, MOVEMENT_CHOICE_IDS, MOVEMENT_CHOICES } from "../src/policy/policy.ts";
 import { HttpError, scrub } from "../src/policy/wire.ts";
 
 const SCREENS = ["game", "inventory"] as const;
@@ -387,7 +387,7 @@ const answers = (action: string, extra: Partial<ClassifierResult> = {}): Classif
 	...extra,
 });
 
-const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => ClassifierResult), choices?: ChoiceIntents) => {
+const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => ClassifierResult), choices?: ChoiceSet) => {
 	const seen: ClassifierContext[] = [];
 
 	const models = {
@@ -484,10 +484,11 @@ describe("the movement controller on a classifier", () => {
 		);
 	});
 
-	test("instinct asks the same question and reads a step as a drive in its direction, a look as a look, stop as stop, and the hand-backs as hand-backs", async () => {
+	test("instinct asks the movement question with one more choice, jump-forward right after forward-medium, and reads each answer as a drive, a look, a stop or a hand-back", async () => {
 		const expected = {
 			"forward-short": "drive forward",
 			"forward-medium": "drive forward",
+			"jump-forward": "drive forward+jump",
 			"back-short": "drive back",
 			"strafe-left-short": "drive left",
 			"strafe-right-short": "drive right",
@@ -496,16 +497,70 @@ describe("the movement controller on a classifier", () => {
 			stop: "stop",
 			"not-movement": "hand-back not-movement",
 			"ask-main": "hand-back unsure",
-		} satisfies Record<(typeof MOVEMENT_CHOICE_IDS)[number], string>;
+		};
 
-		for (const choice of MOVEMENT_CHOICE_IDS) {
-			const { policy, seen } = policyOver(answers(choice), DRIVE_CHOICES);
+		expect(choiceIds(INSTINCT_CHOICE_SET)).toEqual(Object.keys(expected));
+
+		for (const [choice, want] of Object.entries(expected)) {
+			const { policy, seen } = policyOver(answers(choice), INSTINCT_CHOICE_SET);
 			const outcome = (await policy.propose(controlPacket(), NEVER)).unwrap("answer");
 			const intent = outcome.kind === "act" ? outcome.proposal.intent : null;
-			const read = outcome.kind === "hand-back" ? `hand-back ${outcome.reason}` : intent?.kind === "drive" ? `drive ${intent.direction}` : intent?.kind === "look" ? `look ${intent.yaw}` : intent?.kind;
-			expect([choice, read]).toEqual([choice, expected[choice]]);
-			expect(seen[0]!.questions).toEqual(MOVEMENT_QUESTIONS);
+
+			const read =
+				outcome.kind === "hand-back"
+					? `hand-back ${outcome.reason}`
+					: intent?.kind === "drive"
+						? `drive ${intent.direction}${intent.jump ? "+jump" : ""}`
+						: intent?.kind === "look"
+							? `look ${intent.yaw}`
+							: intent?.kind;
+
+			expect([choice, read]).toEqual([choice, want]);
+			expect(seen[0]!.questions.action).toMatchObject({ type: "choice", instructions: MOVEMENT_QUESTIONS.action!.instructions });
 		}
+	});
+
+	test("jump-forward is asked in the words of the choice and sits right after forward-medium; every other choice keeps its words", async () => {
+		const { policy, seen } = policyOver(answers("stop"), INSTINCT_CHOICE_SET);
+		await policy.propose(controlPacket(), NEVER);
+		const question = seen[0]!.questions.action;
+
+		if (question?.type !== "choice") throw new Error("a choice question was expected");
+		const { criteria } = question;
+		expect(criteria["jump-forward"]).toBe("Walk straight ahead while jumping, to climb up a step or rise through water");
+		const ids = Object.keys(criteria);
+		expect(ids[ids.indexOf("forward-medium") + 1]).toBe("jump-forward");
+		expect(ids.filter((id) => id !== "jump-forward")).toEqual([...MOVEMENT_CHOICE_IDS]);
+		expect(Object.fromEntries(Object.entries(criteria).filter(([id]) => id !== "jump-forward"))).toEqual(MOVEMENT_CHOICE_CRITERIA);
+	});
+
+	test("the movement controller does not offer jump-forward, and an answer of it is a parse failure", async () => {
+		const { policy, seen } = policyOver(answers("jump-forward"));
+		const outcome = await policy.propose(controlPacket(), NEVER);
+		expect(outcome.isErr() && outcome.error.why).toBe("parse");
+		expect(seen[0]!.questions).toEqual(MOVEMENT_QUESTIONS);
+		expect(JSON.stringify(seen[0]!.questions)).not.toContain("jump-forward");
+	});
+
+	test("both backends send instinct's choices: the Decider as criteria in order, the Haiku mock as the enum", () => {
+		const context = controlContext(controlPacket(), PNG, INSTINCT_CHOICE_SET);
+		const ids = choiceIds(INSTINCT_CHOICE_SET);
+		expect(Object.keys(deciderRequest(deciderModel(), context).questions.action!.criteria)).toEqual(ids);
+		expect(haikuRequest(haikuMockModel(ENDPOINT.baseUrl), context).output_config.format.schema.properties.action!.enum).toEqual(ids);
+		expect(controlContext(controlPacket(), PNG).questions).toEqual(MOVEMENT_QUESTIONS);
+	});
+
+	test("whatever instinct is answered on the game screen, a drive holds, a look pulses and nothing is a timed move", () => {
+		hegel.test((tc) => {
+			const choice = tc.draw(gs.sampledFrom(choiceIds(INSTINCT_CHOICE_SET)));
+			const result = resultOf(controlPacket(), answers(choice), INSTINCT_CHOICE_SET).unwrap("result");
+
+			if (result.kind === "hand-back") return expect(["not-movement", "ask-main"]).toContain(choice);
+			const { intent } = result.proposal;
+			expect(intent.kind).not.toBe("move");
+			expect(slotOf(intent)).toBe(intent.kind === "look" ? "pulse" : "hold");
+			expect(String(result.proposal.reason)).toBe(choice);
+		});
 	});
 
 	test("the control context holds nothing but the instruction, the screen kind, the held input and two outcomes (ADR-0001)", () => {
