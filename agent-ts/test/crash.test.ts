@@ -135,18 +135,18 @@ describe("a crash and a restart", () => {
 	}, 90_000);
 });
 
-/** The session as a snapshot of the code before the hold and pulse slots wrote it: one action, no action mode, no instinct request, no failure report, no mind actions waiting for the controller. */
+/** The session as a snapshot of the code before the hold and pulse slots wrote it: one action, no action mode, no instinct request, no failure report, no mind actions or review damage waiting for the controller. */
 const withoutNewFields = (s: AgentSession): JsonObject => {
 	const { hold: _hold, pulse: _pulse, actionMode: _mode, instruction, ...control } = s.control;
 	const { instinct: _instinct, ...inflight } = s.inflight;
-	const { pendingMindActions: _waiting, ...oldInstruction } = instruction ?? { pendingMindActions: [] };
+	const { pendingMindActions: _waiting, pendingReviewDamage: _review, ...oldInstruction } = instruction ?? { pendingMindActions: [], pendingReviewDamage: null };
 
 	// SAFETY: a session is plain data, so its JSON round trip is a JsonObject.
 	return JSON.parse(JSON.stringify({ ...s, control: { ...control, action: null, instruction: instruction === null ? null : oldInstruction }, inflight, failures: { calls: s.failures.calls } })) as JsonObject;
 };
 
 describe("a snapshot written before the hold and pulse slots, the action mode and the failure report", () => {
-	test("an instruction in it loads with no mind action waiting for the controller", async () => {
+	test("an instruction in it loads with no mind action and no review damage waiting for the controller", async () => {
 		const file = join(scratch(), "old-instruction.sqlite");
 		const h = await Harness.create({ file });
 		open.push(h);
@@ -165,6 +165,7 @@ describe("a snapshot written before the hold and pulse slots, the action mode an
 		const reopened = await Harness.create({ file });
 		open.push(reopened);
 		expect(reopened.runtime.state.control.instruction?.pendingMindActions).toEqual([]);
+		expect(reopened.runtime.state.control.instruction?.pendingReviewDamage).toBeNull();
 	});
 
 	test("loads with those fields filled in as a careful run with nothing held, and the run goes on", async () => {
