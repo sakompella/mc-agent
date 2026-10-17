@@ -598,6 +598,11 @@ function onTimer(d: Draft, e: Extract<SessionEvent, { kind: "timer" }>): void {
 	notify(d, true, `Nothing in the picture has visibly changed for ${Math.round(instruction.progressWindowMs / 1000)} s while the movement controller followed "${instruction.text}" (${d.s.control.steps.count} steps in ${seconds} s). It may be stuck or already there.\n${statusText(d)}`);
 }
 
+function onMindIdle(d: Draft, e: Extract<SessionEvent, { kind: "mind-idle" }>): void {
+	const notice: Notice = { urgent: false, text: `Nothing has happened for ${Math.round(e.idleMs / 1000)} s, and no instruction or input is running. This is a turn to look at the picture and decide what to do next.\n${statusText(d)}`, frame: true, onlyIfIdle: true };
+	d.effects.push({ kind: "notify", notice });
+}
+
 function onConnection(d: Draft, e: Extract<SessionEvent, { kind: "connection" }>): void {
 	if (e.what === "frames") {
 		if (e.state === "lost") {
@@ -723,6 +728,9 @@ export function reduce(state: AgentSession, event: SessionEvent, config: ReduceC
 			break;
 		case "timer":
 			onTimer(d, event);
+			break;
+		case "mind-idle":
+			onMindIdle(d, event);
 			break;
 	}
 

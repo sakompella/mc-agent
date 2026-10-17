@@ -281,7 +281,9 @@ export type EventBody =
 	| { kind: "compaction"; tokensBefore: number; summaryChars: number }
 	| { kind: "connection"; what: "frames" | "bridge"; state: "lost" | "restored" }
 	| { kind: "budget"; state: "ok" | "throttled" | "exhausted" }
-	| { kind: "timer"; timer: "instruction-expired" | "no-progress"; instructionRevision: Revision | null };
+	| { kind: "timer"; timer: "instruction-expired" | "no-progress"; instructionRevision: Revision | null }
+	/** Nothing was delegated and nothing reached the mind for `idleMs`, so it is given a turn. */
+	| { kind: "mind-idle"; idleMs: number };
 
 export type SessionEvent = EventBody & { id: EventId; at: Instant };
 
@@ -333,6 +335,9 @@ export type Inflight = { decision: DecisionId; startedAt: Instant; basis: Decisi
 /** The actions of both slots that have not ended, the hold first. */
 export const liveActions = (control: Pick<ControlState, "hold" | "pulse">): LiveAction[] => [control.hold, control.pulse].filter(isLive);
 
+/** Whether nothing runs on the mind's behalf: no instruction (so no drive or bounded move), no live input, no controller holding the input, and the agent plays on. */
+export const nothingDelegated = (s: AgentSession): boolean => s.control.instruction === null && s.control.owner === "none" && liveActions(s.control).length === 0 && (s.mode === "playing" || s.mode === "recovering");
+
 /** The agent. The whole value is JSON: the working snapshot stores it and the journal rebuilds it. */
 export type AgentSession = {
 	id: SessionId;
@@ -372,6 +377,8 @@ export type Notice = {
 	text: string;
 	/** Attach the newest frame. */
 	frame: boolean;
+	/** Dropped, not queued, when the mind is in the middle of a turn. */
+	onlyIfIdle?: true;
 };
 
 /**

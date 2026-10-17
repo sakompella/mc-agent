@@ -3,15 +3,17 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { type AssistantMessage, fauxAssistantMessage, fauxText, fauxToolCall, type Message, type TranscriptContext } from "@earendil-works/pi-ai";
 import type { Direction, SessionEvent } from "../src/domain.ts";
-import { degrees } from "../src/domain.ts";
-import { text } from "../src/ids.ts";
+import { degrees, liveActions, nothingDelegated } from "../src/domain.ts";
+import { commandId, text } from "../src/ids.ts";
 import { carefulText } from "../src/policy/careful.ts";
 import { DecisionError, type InstinctResult } from "../src/policy/policy.ts";
 import type { MovementScript } from "../src/policy/scripted.ts";
 import { checkBridgeLog } from "../src/sim/game-sim.ts";
 import { initialSession, reduce } from "../src/reduce.ts";
 import { Harness, type HarnessOptions, SESSION_ID, SIM_PROFILE } from "../src/sim/harness.ts";
-import { move } from "./support.ts";
+import { IDLE_WAKE_MS } from "../src/runtime.ts";
+import { initialScreen } from "../src/screen.ts";
+import { move, Rig } from "./support.ts";
 
 const open: Harness[] = [];
 
@@ -284,4 +286,132 @@ describe("for any order of events, whichever mode runs", () => {
 			{ testCases: 25 },
 		);
 	}, 120_000);
+});
+
+/** The turns the mind was given for being idle, as the session journaled them. */
+const idleWakes = (journal: readonly SessionEvent[]) => journal.filter((e) => e.kind === "mind-idle");
+
+const turnEnds = (journal: readonly SessionEvent[]) => journal.flatMap((e) => (e.kind === "turn" ? [e.at] : []));
+
+/** A run whose mind only reads, so nothing but the idle wake can give it a turn. */
+async function idleRun(options: HarnessOptions = {}): Promise<Harness> {
+	const h = await Harness.create(options);
+	open.push(h);
+	h.agent.passive = true;
+	await h.start();
+
+	return h;
+}
+
+describe("the idle mind wakes after 30 s", () => {
+	test("with nothing delegated and no event the mind gets a turn after 30 s without one, and again 30 s after that turn", async () => {
+		const h = await idleRun();
+		await h.run(IDLE_WAKE_MS - 1000, 50);
+		const first = turnEnds(await h.runtime.controller.journal())[0]!;
+		expect(h.clock.now()).toBeLessThan(first + IDLE_WAKE_MS);
+		expect(idleWakes(await h.runtime.controller.journal())).toHaveLength(0);
+		await h.run(IDLE_WAKE_MS, 50);
+		const journal = await h.runtime.controller.journal();
+		const [wake] = idleWakes(journal);
+		expect(idleWakes(journal)).toHaveLength(1);
+		expect(wake!.at - first).toBeGreaterThanOrEqual(IDLE_WAKE_MS);
+		expect(wake!.at - first).toBeLessThan(IDLE_WAKE_MS + 500);
+		const asked = h.agent.seen.map((s) => s.text).filter((text) => text.startsWith("Nothing has happened for 30 s"));
+		expect(asked).toHaveLength(1);
+		expect(asked[0]).toContain("Action mode: careful.");
+		expect(asked[0]).toContain("Screen: game");
+		await h.run(IDLE_WAKE_MS + 2000, 50);
+		const later = await h.runtime.controller.journal();
+		expect(idleWakes(later)).toHaveLength(2);
+		const answered = turnEnds(later).find((at) => at > wake!.at)!;
+		expect(idleWakes(later)[1]!.at - answered).toBeGreaterThanOrEqual(IDLE_WAKE_MS);
+		expect(h.errors).toEqual([]);
+	}, 60_000);
+
+	test("an event that reaches the mind starts the 30 s again", async () => {
+		const h = await idleRun();
+		await h.run(20_000, 50);
+		await h.player("hello there");
+		await h.run(IDLE_WAKE_MS - 1000, 50);
+		expect(idleWakes(await h.runtime.controller.journal())).toHaveLength(0);
+		await h.run(10_000, 50);
+		const journal = await h.runtime.controller.journal();
+		const [wake] = idleWakes(journal);
+		expect(idleWakes(journal)).toHaveLength(1);
+		const chatTurnEnd = turnEnds(journal).filter((at) => at < wake!.at).at(-1)!;
+		expect(chatTurnEnd).toBeGreaterThan(20_000);
+		expect(wake!.at - chatTurnEnd).toBeGreaterThanOrEqual(IDLE_WAKE_MS);
+	}, 60_000);
+
+	test("while an instruction stands the mind is not woken, and its 30 s start when the instruction is gone", async () => {
+		const h = await idleRun(world("careful"));
+		await h.drive(h.runtime.setInstruction("walk straight ahead", 120, null));
+		await h.run(100_000, 100);
+		expect(idleWakes(await h.runtime.controller.journal())).toHaveLength(0);
+		await h.drive(h.runtime.stopMovement());
+		const stoppedAt = h.clock.now();
+		await h.run(IDLE_WAKE_MS - 1000, 100);
+		expect(idleWakes(await h.runtime.controller.journal())).toHaveLength(0);
+		await h.run(2000, 100);
+		const [wake] = idleWakes(await h.runtime.controller.journal());
+		expect(wake!.at - stoppedAt).toBeGreaterThanOrEqual(IDLE_WAKE_MS - 100);
+	}, 120_000);
+
+	test("nothing is delegated only when no instruction, input or controller holds the input", () => {
+		const rig = new Rig().boot();
+		expect(nothingDelegated(rig.state)).toBe(true);
+		rig.instruct();
+		expect(nothingDelegated(rig.state)).toBe(false);
+		const inventory = new Rig().boot().signal({ kind: "screen", value: "inventory" }, { ...initialScreen(), kind: "inventory", title: "Inventory" });
+		expect(inventory.state.control.owner).toBe("gui");
+		expect(nothingDelegated(inventory.state)).toBe(false);
+		const stopped = new Rig().boot();
+		stopped.send({ kind: "operator", command: { kind: "stop", id: commandId("c1") } });
+		expect(nothingDelegated(stopped.state)).toBe(false);
+	});
+
+	test("for any schedule of instructions, stops and chat, no wake comes while something is delegated or less than 30 s after the last, and a quiet agent is woken", async () => {
+		const OPS = ["wait", "instruct", "stop", "chat"] as const;
+		let wakes = 0;
+
+		await hegel.testAsync(
+			async (tc) => {
+				const h = await idleRun(world("careful"));
+				const ops = tc.draw(gs.arrays(gs.tuples(gs.sampledFrom(OPS), gs.integers({ minValue: 1, maxValue: 90 })), { maxSize: 8 }));
+
+				for (const [op, seconds] of ops) {
+					if (op === "instruct") await h.drive(h.runtime.setInstruction("walk straight ahead", Math.max(3, seconds), null));
+					else if (op === "stop") await h.drive(h.runtime.stopMovement());
+					else if (op === "chat") await h.player("hello there");
+					await h.run(seconds * 1000, 250);
+				}
+
+				await h.drive(h.runtime.stopMovement());
+				const quietFrom = h.clock.now();
+				await h.run(3000, 250);
+				await h.run(IDLE_WAKE_MS + 5000, 250);
+				const journal = await h.runtime.controller.journal();
+				let state = initialSession(SESSION_ID, SIM_PROFILE);
+				let last = Number.NEGATIVE_INFINITY;
+
+				for (const e of journal) {
+					if (e.kind === "mind-idle") {
+						wakes += 1;
+						expect(state.control.instruction === null && state.control.owner === "none" && liveActions(state.control).length === 0).toBe(true);
+						expect(e.at - last).toBeGreaterThanOrEqual(IDLE_WAKE_MS);
+						last = e.at;
+					}
+
+					state = reduce(state, e).state;
+				}
+
+				expect(idleWakes(journal).filter((e) => e.at > quietFrom)).not.toHaveLength(0);
+				await h.finish();
+				open.splice(open.indexOf(h), 1);
+			},
+			{ testCases: 15 },
+		);
+
+		expect(wakes).toBeGreaterThan(0);
+	}, 300_000);
 });

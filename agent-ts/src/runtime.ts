@@ -1,5 +1,5 @@
 import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
-import { CompactionTask, createRegistry, defineExtension, type Storage, GenerationTask, hook, type ModelRef, type UserInput } from "@earendil-works/pi-durable";
+import { CompactionTask, ConversationBusy, createRegistry, defineExtension, type Storage, GenerationTask, hook, type ModelRef, type UserInput } from "@earendil-works/pi-durable";
 import { Result } from "better-result";
 import type { ErrorSink } from "./errors.ts";
 import { agentTools, type ToolHost, ToolRefusal } from "./agent-tools.ts";
@@ -9,7 +9,7 @@ import { buildSummary, type CompactionConfig, DEFAULT_COMPACTION, piPolicy, shou
 import { context, SessionController } from "./controller.ts";
 import { Controllers, type ControllersConfig } from "./controllers.ts";
 import { describeIntent, describeLayers } from "./describe.ts";
-import { type ActionMode, type ActionOutcome, type AcceptedAction, type AgentProfile, type AgentSession, type EventBody, type SessionEvent, type MotorIntent, type Notice, type OperatorCommand, type OutgoingChat, type Rect01, type RefusedDecision, type Transition, liveActions } from "./domain.ts";
+import { type ActionMode, type ActionOutcome, type AcceptedAction, type AgentProfile, type AgentSession, type EventBody, type SessionEvent, type MotorIntent, type Notice, type OperatorCommand, type OutgoingChat, type Rect01, type RefusedDecision, type Transition, liveActions, nothingDelegated } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
 import type { BootId, SessionId } from "./ids.ts";
@@ -90,6 +90,9 @@ export function reconcileOutcome(action: AcceptedAction, previousBoot: BootId, s
 /** How often the mod's chat is read. */
 const CHAT_POLL_MS = 250;
 
+/** How long nothing may reach the mind, with nothing delegated, before it is given a turn. */
+export const IDLE_WAKE_MS = 30_000;
+
 const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64");
 
 const tokensOf = (message: Message): number => {
@@ -119,12 +122,15 @@ export class AgentRuntime implements ToolHost {
 	private lastScreenRefreshAt = Number.NEGATIVE_INFINITY;
 	private chatPoll: Promise<void> = Promise.resolve();
 	private chatDown = false;
+	/** When the mind last had something: a notice put into its conversation, the end of its turn, or any moment something was delegated. A try at waking it also counts, so the next is a full period later. */
+	private mindActiveAt: number;
 
 	private constructor(
 		private readonly deps: RuntimeDeps,
 		readonly controller: SessionController,
 	) {
 		const { port, clock } = deps;
+		this.mindActiveAt = clock.now();
 		this.hub = new FrameHub(port, deps.analyzer, deps.store, clock, deps.processBoot, deps.hub);
 		this.input = new InputController({ port, clock, session: deps.session, emit: async (body) => void (await this.dispatch(body)), frameRefOf: (id) => this.hub.frameRefOf(id), lastChangeAt: () => this.hub.lastChangeAt, onError: deps.onError, config: deps.input });
 		this.controllers = new Controllers({ controller, hub: this.hub, store: deps.store, clock, instinct: deps.instinct, movement: deps.movement, review: deps.review, gui: deps.gui, apply: (t) => this.apply(t), config: deps.controllers, onError: deps.onError });
@@ -355,9 +361,18 @@ export class AgentRuntime implements ToolHost {
 			}
 		}
 
+		const whenBusy = notice.onlyIfIdle === true ? "reject" : notice.urgent ? "steer" : "followUp";
+
+		try {
+			await this.controller.root.submit({ type: "input", content, whenBusy, requestId }, context);
+		} catch (error) {
+			if (error instanceof ConversationBusy) return;
+			throw error;
+		}
+
 		this.notices.push({ cursor: this.state.cursor, notice });
 		this.submitted += 1;
-		await this.controller.root.submit({ type: "input", content, whenBusy: notice.urgent ? "steer" : "followUp", requestId }, context);
+		this.mindActiveAt = this.deps.clock.now();
 	}
 
 	/**
@@ -399,6 +414,7 @@ export class AgentRuntime implements ToolHost {
 		for (const arrival of this.state.chat.undelivered) await this.deliverChat(arrival);
 		this.hub.subscribe((event) => this.onHub(event));
 		this.running = true;
+		this.mindActiveAt = this.deps.clock.now();
 		this.loops = [this.hub.start(), this.tickLoop(), this.chatLoop()];
 
 		this.track(this.resendOutbox());
@@ -442,12 +458,24 @@ export class AgentRuntime implements ToolHost {
 			try {
 				await this.controllers.tick();
 				this.maybeCompact();
+				this.wakeIdleMind();
 			} catch (error) {
 				this.deps.onError?.(String(error));
 			}
 
 			await clock.sleep(every);
 		}
+	}
+
+	/** Gives the mind a turn when nothing was delegated and nothing reached it for `IDLE_WAKE_MS`. The session decides again, against its own state, whether anything is delegated. */
+	private wakeIdleMind(): void {
+		const now = this.deps.clock.now();
+
+		if (!nothingDelegated(this.state)) this.mindActiveAt = now;
+
+		if (now - this.mindActiveAt < IDLE_WAKE_MS) return;
+		this.mindActiveAt = now;
+		this.track(this.controller.dispatchFrom((state) => (nothingDelegated(state) ? { kind: "mind-idle", idleMs: IDLE_WAKE_MS } : null)).then((transition) => this.apply(transition)));
 	}
 
 	/** The game-aware timing: compact early only when the agent is idle. A busy agent waits for pi-durable's own boundary rules. */
@@ -479,6 +507,7 @@ export class AgentRuntime implements ToolHost {
 		this.contextTokens = usage.input + usage.cacheRead + usage.cacheWrite + usage.output;
 		this.requestLog.push({ turn: this.requestLog.length + 1, inputTokens: usage.input + usage.cacheRead + usage.cacheWrite, outputTokens: usage.output, pictures: this.lastPictures });
 		this.deps.onReply?.(message);
+		this.mindActiveAt = this.deps.clock.now();
 		this.track(this.dispatch({ kind: "turn" }));
 	}
 
