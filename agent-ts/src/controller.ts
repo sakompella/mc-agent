@@ -51,6 +51,8 @@ const asJson = (value: AgentSession | SessionEvent): JsonObject => JSON.parse(JS
 type Optionally<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
 
 type StoredSession = Omit<AgentSession, "control" | "inflight" | "failures"> & {
+	/** Written by code from before a claim was recorded when made; no longer part of the session. */
+	claimCheck?: unknown;
 	control: Omit<Optionally<ControlState, "hold" | "pulse" | "actionMode">, "instruction"> & { instruction: Optionally<MovementInstruction, "pendingMindActions" | "pendingReviewDamage"> | null };
 	inflight: Optionally<AgentSession["inflight"], "instinct" | "review">;
 	failures: Optionally<AgentSession["failures"], "reported">;
@@ -58,11 +60,11 @@ type StoredSession = Omit<AgentSession, "control" | "inflight" | "failures"> & {
 
 /**
  * A snapshot from before the hold and pulse slots, the action mode, instinct's request, movement's review, the failure report and the mind's actions and the damage waiting to be
- * told to the controller lacks them. They read as a careful run with nothing held, nothing reported and nothing waiting.
+ * told to the controller lacks them; one that holds a claim for a second look loses that field. They read as a careful run with nothing held, nothing reported and nothing waiting.
  */
 const sessionOf = (json: JsonObject): AgentSession => {
 	// SAFETY: the snapshot is written only from a reduced AgentSession; an older one lacks the fields filled in below.
-	const stored = JSON.parse(JSON.stringify(json)) as StoredSession;
+	const { claimCheck: _gone, ...stored } = JSON.parse(JSON.stringify(json)) as StoredSession;
 
 	const { control, inflight, failures } = stored;
 

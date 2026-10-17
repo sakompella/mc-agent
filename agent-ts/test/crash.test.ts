@@ -135,14 +135,14 @@ describe("a crash and a restart", () => {
 	}, 90_000);
 });
 
-/** The session as a snapshot of the code before the hold and pulse slots wrote it: one action, no action mode, no instinct request, no failure report, no mind actions or review damage waiting for the controller. */
+/** The session as a snapshot of the code before the hold and pulse slots wrote it: one action, no action mode, no instinct request, no failure report, no mind actions or review damage waiting for the controller, and the held claim of the second look. */
 const withoutNewFields = (s: AgentSession): JsonObject => {
 	const { hold: _hold, pulse: _pulse, actionMode: _mode, instruction, ...control } = s.control;
 	const { instinct: _instinct, ...inflight } = s.inflight;
 	const { pendingMindActions: _waiting, pendingReviewDamage: _review, ...oldInstruction } = instruction ?? { pendingMindActions: [], pendingReviewDamage: null };
 
 	// SAFETY: a session is plain data, so its JSON round trip is a JsonObject.
-	return JSON.parse(JSON.stringify({ ...s, control: { ...control, action: null, instruction: instruction === null ? null : oldInstruction }, inflight, failures: { calls: s.failures.calls } })) as JsonObject;
+	return JSON.parse(JSON.stringify({ ...s, claimCheck: null, control: { ...control, action: null, instruction: instruction === null ? null : oldInstruction }, inflight, failures: { calls: s.failures.calls } })) as JsonObject;
 };
 
 describe("a snapshot written before the hold and pulse slots, the action mode and the failure report", () => {
@@ -187,6 +187,7 @@ describe("a snapshot written before the hold and pulse slots, the action mode an
 		expect(h.runtime.state.control.hold).not.toBeUndefined();
 		expect(h.runtime.state.inflight.instinct).toBeNull();
 		expect(h.runtime.state.failures.reported).toBe(false);
+		expect(h.runtime.state).not.toHaveProperty("claimCheck");
 		expect(h.movement.calls).toBeGreaterThan(0);
 	});
 });
