@@ -30,7 +30,7 @@ no scene rules (ADR-0022).
 3. **One admission rule.** A reply of any kind takes effect only if it is the reply the reducer is waiting for on that path, and its
    identity is still current: same fence, same safety revision, same instruction revision, an acting mode, and for instinct and movement a
    path that fits the action mode, which is still the one the request started under (else `wrong-mode`; a review fits cruise). A reply that fails the rule
-   changes nothing: no owner, instruction, input or failure count. It is recorded with its reason. How long the request took is not part
+   changes nothing: no owner, instruction, input or failure count. It is recorded with its reason. A GUI controller's finished or gave-up result that fails it is also told to the mind once, as a late result: information, not a change of control (#25). How long the request took is not part
    of the rule. The path's own running hold (a cruise drive, a careful move) is its continuing input, not input that intervened: it does
    not refuse that path's next reply. Input of another path applied since the picture still does.
 4. **Queued is not applied.** Input counts as applied only when the game thread reports it. A 202 means queued. Logs, outcomes, notices
