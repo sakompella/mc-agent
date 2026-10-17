@@ -12,7 +12,7 @@ from adapters import (
     D1_MODELS,
     DECISION_MODELS,
     D1SystemOne,
-    INSTINCT_VARIANTS,
+    ACTION_CHOICES,
     JevSystemOne,
     VARIANTS,
     normalize_answers,
@@ -46,7 +46,7 @@ def main():
     parser.add_argument(
         "--variants",
         nargs="+",
-        choices=[*VARIANTS, "noul_probe", *INSTINCT_VARIANTS],
+        choices=[*VARIANTS, "noul_probe", *ACTION_CHOICES],
         default=list(VARIANTS),
     )
     parser.add_argument(

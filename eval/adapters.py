@@ -51,6 +51,40 @@ INSTINCT_VARIANTS = {
     "instinct_v0": INSTINCT_CHOICES,
     "instinct_v1": _with_jump_after_forward_medium(INSTINCT_CHOICES),
 }
+
+# Issue #29: jump as a question of its own, in the same request as the movement question (TypeSafe's fan-out
+# pattern, docs.typesafe.ai/patterns/fan-out). jump_noul asks it as a Noul, jump_choice as a two-option Choice.
+# The movement question is instinct_v0's: it has no jump-forward. The wording comes from JUMP_FORWARD and was
+# fixed before any result of these variants was seen.
+JUMP_QUESTION = (
+    "Does the instruction in this picture need walking straight ahead while jumping, "
+    "to climb up a step or rise through water?"
+)
+JUMP_CHOICES = {
+    "jump": "Yes: walk straight ahead while jumping, to climb up a step or rise through water",
+    "no-jump": "No: no jump is needed",
+}
+# instinct_v1 with forward-short and forward-medium (the same drive in cruise) as one option.
+MERGED_FORWARD = ("forward", "Walk straight ahead")
+
+
+def _with_one_forward(choices):
+    merged = {}
+    for key, text in choices.items():
+        if key == "forward-short":
+            merged[MERGED_FORWARD[0]] = MERGED_FORWARD[1]
+        elif key != "forward-medium":
+            merged[key] = text
+    return merged
+
+
+# The action question's choices, by variant. jump_noul and jump_choice use instinct_v0's.
+ACTION_CHOICES = {
+    **INSTINCT_VARIANTS,
+    "instinct_v1_merged": _with_one_forward(INSTINCT_VARIANTS["instinct_v1"]),
+    "jump_noul": INSTINCT_CHOICES,
+    "jump_choice": INSTINCT_CHOICES,
+}
 EXPLICIT_ACTIONS = {
     "forward": "Walk straight ahead without jumping or turning",
     "forward_left": "Walk forward and turn the camera left toward a target on the left",
@@ -69,22 +103,40 @@ def instinct_action_question(variant):
     return {
         "id": "action",
         "text": INSTINCT_QUESTION,
-        "choices": [{"id": k, "description": v} for k, v in INSTINCT_VARIANTS[variant].items()],
+        "choices": [{"id": k, "description": v} for k, v in ACTION_CHOICES[variant].items()],
+    }
+
+
+def jump_question(variant):
+    """The jump question of jump_noul (a Noul over yes/no) or jump_choice."""
+    if variant == "jump_noul":
+        yes_no = [{"id": "yes", "description": "Yes"}, {"id": "no", "description": "No"}]
+        return {"id": "jump", "type": "noul", "text": JUMP_QUESTION, "choices": yes_no}
+    return {
+        "id": "jump",
+        "text": JUMP_QUESTION,
+        "choices": [{"id": k, "description": v} for k, v in JUMP_CHOICES.items()],
     }
 
 
 def questions_for(case, variant):
-    """The case's questions as the variant asks them: instinct variants swap the action question."""
-    if variant not in INSTINCT_VARIANTS:
+    """The case's questions as the variant asks them: instinct variants swap the action question, and the
+    jump variants add the jump question after it."""
+    if variant not in ACTION_CHOICES:
         return case["questions"]
-    return [
-        instinct_action_question(variant) if q["id"] == "action" else q
-        for q in case["questions"]
-    ]
+    questions = []
+    for q in case["questions"]:
+        if q["id"] != "action":
+            questions.append(q)
+        else:
+            questions.append(instinct_action_question(variant))
+            if variant.startswith("jump_"):
+                questions.append(jump_question(variant))
+    return questions
 
 
 def visible_input(case, variant="base"):
-    if variant not in (*VARIANTS, "noul_probe", *INSTINCT_VARIANTS):
+    if variant not in (*VARIANTS, "noul_probe", *ACTION_CHOICES):
         raise ValueError(variant)
     objective = case["objective"]
     if variant == "compact":
@@ -98,7 +150,7 @@ def visible_input(case, variant="base"):
     questions = {}
     for q in questions_for(case, variant):
         binary = {c["id"] for c in q["choices"]} == {"yes", "no"}
-        if variant == "noul_probe" and binary:
+        if (variant == "noul_probe" and binary) or q.get("type") == "noul":
             questions[q["id"]] = {"type": "noul", "instructions": q["text"]}
             continue
         criteria = {c["id"]: c["description"] for c in q["choices"]}

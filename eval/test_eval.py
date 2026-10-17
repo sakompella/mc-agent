@@ -10,9 +10,9 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from adapters import D1_MODELS, DECISION_MODELS, D1SystemOne, JevSystemOne, assets_request, scaledown_request
-from adapters import INSTINCT_VARIANTS, questions_for, visible_input
+from adapters import ACTION_CHOICES, INSTINCT_VARIANTS, questions_for, visible_input
 from adapters import haiku_request, haiku_votes, luna_distributions, luna_request, normalize_answers, pplx_request, systemone_request
-from instinct_labels import label_rows
+from instinct_labels import label_rows, merge_forward_ids, merged_label_rows
 from score import baselines, metrics, read_labels, score
 
 CASE = {
@@ -485,6 +485,86 @@ class InstinctLabelTests(unittest.TestCase):
             labels = read_labels(path)
         self.assertEqual(set(labels), set(INSTINCT_VARIANTS))
         self.assertEqual(labels["instinct_v1"]["step"]["acceptable"], ["jump-forward"])
+
+
+class JumpVariantTests(unittest.TestCase):
+    def test_jump_variants_ask_instinct_v0_plus_one_jump_question_after_the_action(self):
+        base = visible_input(STEP_CASE, "base")
+        v0 = visible_input(STEP_CASE, "instinct_v0")
+        for variant in ("jump_noul", "jump_choice"):
+            visible = visible_input(STEP_CASE, variant)
+            self.assertEqual(list(visible["questions"]), ["action", "jump", "side"])
+            self.assertEqual(visible["questions"]["action"], v0["questions"]["action"])
+            self.assertEqual(visible["questions"]["side"], base["questions"]["side"])
+            self.assertEqual(visible["state"], base["state"])
+
+    def test_jump_noul_is_a_noul_and_jump_choice_a_two_option_choice(self):
+        noul = visible_input(STEP_CASE, "jump_noul")["questions"]["jump"]
+        self.assertEqual(noul, {"type": "noul", "instructions": adapters.JUMP_QUESTION})
+        choice = visible_input(STEP_CASE, "jump_choice")["questions"]["jump"]
+        self.assertEqual(choice["type"], "choice")
+        self.assertEqual(choice["instructions"], adapters.JUMP_QUESTION)
+        self.assertEqual(choice["criteria"], adapters.JUMP_CHOICES)
+
+    def test_jump_question_is_asked_only_where_there_is_an_action_question(self):
+        look = {**CASE, "id": "look"}
+        self.assertEqual(list(visible_input(look, "jump_noul")["questions"]), ["side"])
+
+    def test_jump_wording_comes_from_the_jump_forward_option(self):
+        tail = adapters.JUMP_FORWARD[1].removeprefix("Walk ")
+        self.assertIn(tail, adapters.JUMP_QUESTION)
+        self.assertIn(tail, adapters.JUMP_CHOICES["jump"])
+
+    def test_merged_variant_is_v1_with_one_forward_option_in_place_of_two(self):
+        v1, merged = (list(ACTION_CHOICES[v]) for v in ("instinct_v1", "instinct_v1_merged"))
+        self.assertEqual(merged, ["forward", *v1[2:]])
+        self.assertEqual(merged[:2], ["forward", "jump-forward"])
+        self.assertEqual(ACTION_CHOICES["instinct_v1_merged"]["forward"], adapters.MERGED_FORWARD[1])
+
+    def test_the_jump_answer_is_checked_against_the_variant(self):
+        action = {"type": "choice", "probabilities": {c: 0.1 for c in INSTINCT_VARIANTS["instinct_v0"]}}
+        side = {"type": "choice", "probabilities": {"left": 0.6, "right": 0.4}}
+        noul = normalize_answers({"action": action, "jump": {"type": "noul", "noul": 0.7}, "side": side}, questions_for(STEP_CASE, "jump_noul"))
+        self.assertEqual(noul["jump"]["choice"], "yes")
+        self.assertAlmostEqual(noul["jump"]["probabilities"]["no"], 0.3)
+        choice = normalize_answers({"action": action, "jump": {"type": "choice", "probabilities": {"jump": 0.2, "no-jump": 0.8}}, "side": side}, questions_for(STEP_CASE, "jump_choice"))
+        self.assertEqual(choice["jump"]["choice"], "no-jump")
+        with self.assertRaises(ValueError):
+            normalize_answers({"action": action, "jump": {"type": "choice", "probabilities": {"yes": 0.2, "no": 0.8}}, "side": side}, questions_for(STEP_CASE, "jump_choice"))
+
+
+class MergedLabelTests(unittest.TestCase):
+    def test_merging_replaces_both_forward_ids_by_one(self):
+        self.assertEqual(merge_forward_ids(["forward-short", "forward-medium", "stop"]), ["forward", "stop"])
+        self.assertEqual(merge_forward_ids(["forward-medium", "stop"]), ["forward", "stop"])
+        self.assertEqual(merge_forward_ids(["jump-forward"]), ["jump-forward"])
+
+    def test_merged_rows_are_instinct_v1_rows_with_the_forward_ids_merged(self):
+        forward = {**CASE, "id": "f", "questions": [{**STEP_CASE["questions"][0], "acceptable": ["forward"], "best": "forward"}]}
+        rows = {r["id"]: r for r in merged_label_rows([STEP_CASE, forward])}
+        self.assertEqual(rows["f"], {"id": "f", "variant": "instinct_v1_merged", "acceptable": ["forward"], "best": "forward"})
+        self.assertEqual(rows["step"]["acceptable"], ["jump-forward"])
+        self.assertEqual(len(rows), 2)
+
+    def test_the_merged_labels_file_is_what_the_script_makes_from_the_manifest(self):
+        folder = Path(__file__).parent
+        cases = [json.loads(line) for line in (folder / "manifest.jsonl").read_text().splitlines()]
+        written = [json.loads(line) for line in (folder / "labels/instinct-v1-merged.jsonl").read_text().splitlines()]
+        self.assertEqual(written, merged_label_rows(cases))
+        for row in written:
+            self.assertLessEqual(set(row["acceptable"]), set(ACTION_CHOICES["instinct_v1_merged"]))
+
+    def test_score_reads_instinct_v0_labels_for_the_jump_variants(self):
+        step = next(r for r in label_rows([STEP_CASE]) if r["variant"] == "instinct_v0")
+        ids = list(INSTINCT_VARIANTS["instinct_v0"])
+        movement = {"type": "choice", "choice": "stop", "probabilities": {i: float(i == "stop") for i in ids}}
+        side = {"type": "choice", "choice": "left", "probabilities": {"left": 1.0, "right": 0.0}}
+        jump = {"type": "choice", "choice": "no-jump", "probabilities": {"jump": 0.0, "no-jump": 1.0}}
+        record = {"id": "step", "backend": "b", "variant": "jump_choice", "answers": {"action": movement, "jump": jump, "side": side}, "latency_s": 1}
+        reports = score([STEP_CASE], [record], {"instinct_v0": {"step": step}})
+        self.assertEqual(reports["b/jump_choice"]["action"]["n_questions"], 1)
+        self.assertEqual(reports["b/jump_choice"]["action"]["accuracy"], 0)
+        self.assertEqual(reports["b/jump_choice"]["perception"]["n_questions"], 1)
 
 
 class D1Tests(unittest.TestCase):
