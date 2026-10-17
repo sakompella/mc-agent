@@ -10,7 +10,7 @@ import { renderCrosshair } from "./crosshair.ts";
 import { renderEntities } from "./entities.ts";
 import { renderHeightGrid } from "./height-grid.ts";
 import type { FrameHub, HubFrame } from "./observation.ts";
-import { type ControlPacket, type ControlPolicy, DecisionError, type GuiPacket, type GuiPolicy } from "./policy/policy.ts";
+import { type ControlPacket, type ControlPolicy, DecisionError, type GuiPacket, type GuiPolicy, type PolicyResult } from "./policy/policy.ts";
 import { renderScreenState } from "./screen.ts";
 import type { FrameStore } from "./frames.ts";
 import type { Transition } from "./domain.ts";
@@ -223,9 +223,20 @@ export class Controllers {
 		this.track(call.then(release, release));
 		const outcome = await this.race(call, abort);
 		await outcome.match({
-			ok: (result) => (result.kind === "act" ? this.dispatch({ kind: "decision-returned", decision, path, proposal: result.proposal }) : this.dispatch({ kind: "hand-back", decision, path, reason: result.reason, why: result.why })),
+			ok: (result) => this.answered(decision, path, result),
 			err: (error) => this.failed(decision, path, error),
 		});
+	}
+
+	private async answered(decision: DecisionId, path: WorldPath, result: PolicyResult): Promise<void> {
+		switch (result.kind) {
+			case "act":
+				return this.dispatch({ kind: "decision-returned", decision, path, proposal: result.proposal });
+			case "hand-back":
+				return this.dispatch({ kind: "hand-back", decision, path, reason: result.reason, why: result.why });
+			case "switch":
+				return path === "movement" ? this.dispatch({ kind: "movement-switch", decision, mode: result.mode, why: result.why }) : this.failed(decision, path, new DecisionError({ why: "parse", message: "instinct has no switch to answer with" }));
+		}
 	}
 
 	private async failed(decision: DecisionId, path: ControllerPath, error: DecisionError): Promise<void> {

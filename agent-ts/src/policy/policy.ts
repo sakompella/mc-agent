@@ -41,7 +41,9 @@ export type PolicyResult =
 			confidence: number | null;
 			usage: CallUsage | null;
 	  }
-	| { kind: "hand-back"; reason: "not-movement" | "unsure"; why: BoundedText; usage: CallUsage | null };
+	| { kind: "hand-back"; reason: "not-movement" | "unsure"; why: BoundedText; usage: CallUsage | null }
+	/** Careful movement hands the instruction to instinct. Only movement answers this; instinct has no such choice. */
+	| { kind: "switch"; mode: "cruise"; why: BoundedText; usage: CallUsage | null };
 
 /**
  * The movement controller. It picks one bounded movement from a frame and a short instruction. Every backend answers the same fixed
@@ -49,6 +51,13 @@ export type PolicyResult =
  */
 export interface ControlPolicy {
 	propose(packet: ControlPacket, signal: AbortSignal): Promise<Result<PolicyResult, DecisionError>>;
+}
+
+/** What instinct answers: an action or a hand-back. It has no switch to answer with. */
+export type InstinctResult = Exclude<PolicyResult, { kind: "switch" }>;
+
+export interface InstinctPolicy extends ControlPolicy {
+	propose(packet: ControlPacket, signal: AbortSignal): Promise<Result<InstinctResult, DecisionError>>;
 }
 
 /** What the GUI controller sees: the current frame, the screen as text, the instruction from the main model and its own last actions. */

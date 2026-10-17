@@ -94,7 +94,7 @@ async function careful(name: "sonnet" | "haiku", spec: ModelSpec): Promise<void>
 	const started = performance.now();
 	const answer = await carefulMovement({ readFrame, endpoint, spec }).propose(packet, never);
 	const ms = Math.round(performance.now() - started);
-	const parsed = answer.isOk() ? (answer.value.kind === "act" ? describeIntent(answer.value.proposal.intent) : `hand-back (${answer.value.reason}): ${answer.value.why}`) : answer.error.message;
+	const parsed = answer.isOk() ? (answer.value.kind === "act" ? describeIntent(answer.value.proposal.intent) : answer.value.kind === "switch" ? `switch to ${answer.value.mode}: ${answer.value.why}` : `hand-back (${answer.value.reason}): ${answer.value.why}`) : answer.error.message;
 	recorder.call({ service: `careful-${name}-medium`, request: redacted(JSON.stringify(carefulRequest(spec, packet, FRAME))), frame: frameSha, answer: answer.isOk() ? answer.value : String(answer.error.message), latency_ms: ms });
 	const usage = answer.isOk() ? answer.value.usage : null;
 	rows.push({ service: `careful ${name} medium`, ok: answer.isOk(), ms, input: usage?.inputTokens ?? 0, output: usage?.outputTokens ?? 0, cost: "unpriced", note: parsed });

@@ -18,6 +18,7 @@ Reply with exactly one JSON object and nothing else:
 - {"action":"look","yaw":-30,"pitch":0} turns the camera by degrees, relative to where it points now. Positive yaw turns right, positive pitch looks down. Each is from -90 to 90.
 - {"action":"stop"} lets go of every key.
 - {"action":"hand-back","reason":"unsure","why":"what does not fit"} gives the instruction back. reason is not-movement when the picture needs something other than walking, such as a menu or an item, and unsure when the instruction does not fit the picture.
+- {"action":"cruise","why":"what makes steady walking fit"} hands the instruction to instinct, a fast model that keeps you moving and updates the direction often. You then look in now and then, and may take over again.
 
 A move runs for its whole time unless a newer move or a stop replaces it. A look runs beside a move without ending it. You may add "reason" with a few words to any action.`;
 
@@ -51,7 +52,9 @@ const StopSchema = Type.Object({ action: Type.Literal("stop"), reason: Reason })
 
 const HandBackSchema = Type.Object({ action: Type.Literal("hand-back"), reason: Type.Union([Type.Literal("not-movement"), Type.Literal("unsure")]), why: Type.String({ minLength: 1 }) });
 
-const AnswerSchema = Type.Union([MoveSchema, LookSchema, StopSchema, HandBackSchema]);
+const CruiseSchema = Type.Object({ action: Type.Literal("cruise"), why: Type.String({ minLength: 1 }) });
+
+const AnswerSchema = Type.Union([MoveSchema, LookSchema, StopSchema, HandBackSchema, CruiseSchema]);
 
 const ResponseSchema = Type.Object({ content: Type.Array(Type.Object({ type: Type.String(), text: Type.Optional(Type.String()) })), usage: MessagesUsage });
 
@@ -94,13 +97,13 @@ export function carefulRequest(spec: ModelSpec, packet: ControlPacket, frame: Ui
 	};
 }
 
-/** Reads the reply text into one bounded action or a hand-back. Anything else is a parse failure. */
+/** Reads the reply text into one bounded action, a hand-back or a cruise switch. Anything else is a parse failure. */
 export function parseCarefulAnswer(reply: string, usage: CallUsage | null): Result<PolicyResult, DecisionError> {
 	const body = reply.trim().replace(/^```(?:json)?/u, "").replace(/```$/u, "").trim();
 	// SAFETY: JSON.parse yields JSON data; the schema check on the next lines is what narrows it.
 	const parsed = Result.try(() => JSON.parse(body) as JsonValue);
 
-	if (parsed.isErr() || !Value.Check(AnswerSchema, parsed.value)) return fail("parse", "the movement reply is not a move, a look, a stop or a hand-back", usage ?? undefined);
+	if (parsed.isErr() || !Value.Check(AnswerSchema, parsed.value)) return fail("parse", "the movement reply is not a move, a look, a stop, a hand-back or a cruise switch", usage ?? undefined);
 	const raw = parsed.value;
 	const act = (proposal: ActionProposal): Result<PolicyResult, DecisionError> => Result.ok({ kind: "act", proposal, confidence: null, usage });
 
@@ -113,6 +116,8 @@ export function parseCarefulAnswer(reply: string, usage: CallUsage | null): Resu
 			return act({ intent: { kind: "stop" }, stopWhen: [], reason: text(raw.reason ?? "stop", 60) });
 		case "hand-back":
 			return Result.ok({ kind: "hand-back", reason: raw.reason, why: text(raw.why, 120), usage });
+		case "cruise":
+			return Result.ok({ kind: "switch", mode: "cruise", why: text(raw.why, 120), usage });
 	}
 }
 

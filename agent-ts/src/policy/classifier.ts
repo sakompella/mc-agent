@@ -7,10 +7,10 @@ import {
 	type ChoiceSet,
 	choiceIds,
 	type ControlPacket,
-	type ControlPolicy,
 	DecisionError,
+	type InstinctPolicy,
+	type InstinctResult,
 	MOVEMENT_CHOICE_SET,
-	type PolicyResult,
 	proposalOf,
 	type ReadFrame,
 } from "./policy.ts";
@@ -95,13 +95,13 @@ function choiceOf<T extends string>(answers: ClassifierResult["answers"], id: st
 }
 
 /** The mapping of the action answer to a result. A hand-back wins over a move. */
-export function resultOf(packet: ControlPacket, result: ClassifierResult, choices: ChoiceSet = MOVEMENT_CHOICE_SET): Result<PolicyResult, DecisionError> {
+export function resultOf(packet: ControlPacket, result: ClassifierResult, choices: ChoiceSet = MOVEMENT_CHOICE_SET): Result<InstinctResult, DecisionError> {
 	const usage = usageOf(result);
 	const action = choiceOf(result.answers, "action", choiceIds(choices));
 
 	if (action.isErr()) return Result.err(new DecisionError({ why: action.error.why, message: action.error.message, usage: usage ?? undefined }));
 	const { choice, probability } = action.value;
-	const handBack = (reason: "not-movement" | "unsure", why: string): Result<PolicyResult, DecisionError> => Result.ok({ kind: "hand-back", reason, why: text(why, 120), usage });
+	const handBack = (reason: "not-movement" | "unsure", why: string): Result<InstinctResult, DecisionError> => Result.ok({ kind: "hand-back", reason, why: text(why, 120), usage });
 
 	if (choice === "not-movement") return handBack("not-movement", "the controller says this is not a movement situation");
 
@@ -117,7 +117,7 @@ export function resultOf(packet: ControlPacket, result: ClassifierResult, choice
 }
 
 /** The movement controller or instinct on any pi-ai classifier backend: the Decider, the Haiku mock, or an ordinary model behind structured outputs. */
-export function classifierPolicy(options: ClassifierPolicyOptions): ControlPolicy {
+export function classifierPolicy(options: ClassifierPolicyOptions): InstinctPolicy {
 	const { models, model, readFrame, timeoutMs, choices = MOVEMENT_CHOICE_SET } = options;
 
 	return {

@@ -722,6 +722,29 @@ describe("careful movement on an ordinary Claude model", () => {
 		expect(parseCarefulAnswer('{"action":"hand-back","reason":"not-movement","why":"a chest is open"}', null).unwrap("hand-back")).toMatchObject({ kind: "hand-back", reason: "not-movement", why: "a chest is open" });
 	});
 
+	test("a cruise answer hands the instruction to instinct and carries why; without why it is a parse failure", () => {
+		const answer = parseCarefulAnswer('{"action":"cruise","why":"the way ahead is open and straight"}', null).unwrap("cruise");
+		expect(answer).toMatchObject({ kind: "switch", mode: "cruise", why: "the way ahead is open and straight", usage: null });
+
+		for (const bad of ['{"action":"cruise"}', '{"action":"cruise","why":""}', '{"action":"careful","why":"x"}']) {
+			const parsed = parseCarefulAnswer(bad, null);
+			expect(parsed.isErr() && parsed.error.why).toBe("parse");
+		}
+	});
+
+	test("the system text offers the cruise answer in general words: instinct keeps you moving and updates the direction often, and you may take over again", () => {
+		expect(CAREFUL_SYSTEM_PROMPT).toContain('{"action":"cruise","why":');
+		expect(CAREFUL_SYSTEM_PROMPT).toMatch(/instinct, a fast model/iu);
+		expect(CAREFUL_SYSTEM_PROMPT).toMatch(/updates the direction often/iu);
+		expect(CAREFUL_SYSTEM_PROMPT).toMatch(/take over again/iu);
+	});
+
+	test("a cruise answer from the endpoint comes back as a switch with its usage", async () => {
+		const { fetch } = scriptedFetch([reply({ action: "cruise", why: "steady walking fits" })]);
+		const answer = (await carefulMovement({ readFrame, fetch, endpoint: ENDPOINT }).propose(controlPacket(), NEVER)).unwrap("answer");
+		expect(answer).toMatchObject({ kind: "switch", mode: "cruise", why: "steady walking fits", usage: { inputTokens: 900, outputTokens: 140 } });
+	});
+
 	test("any move duration outside the fixed set, any angle beyond 90 degrees and any other shape is a parse failure, never an action", () => {
 		hegel.test((tc) => {
 			const ms = tc.draw(gs.integers({ minValue: 0, maxValue: 5000 }));

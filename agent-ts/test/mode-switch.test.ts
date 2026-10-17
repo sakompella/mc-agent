@@ -7,13 +7,26 @@ import { degrees } from "../src/domain.ts";
 import { bridgeInstant, commandId, instant } from "../src/ids.ts";
 import { initialSession, replay } from "../src/reduce.ts";
 import { Harness, type HarnessOptions } from "../src/sim/harness.ts";
-import { Rig, SESSION, profile, t } from "./support.ts";
+import type { Direction } from "../src/domain.ts";
+import { text } from "../src/ids.ts";
+import type { PolicyResult } from "../src/policy/policy.ts";
+import { move, Rig, SESSION, profile, t } from "./support.ts";
 
 const open: Harness[] = [];
 
 afterEach(async () => {
 	for (const h of open.splice(0)) await h.finish().catch(() => undefined);
 });
+
+const driveTo = (direction: Direction = "forward"): PolicyResult => ({ kind: "act", proposal: { intent: { kind: "drive", direction, gait: "walk", jump: false }, stopWhen: [], reason: text("forward-medium", 60) }, confidence: 0.9, usage: null });
+
+const stepTo = (direction: Direction = "forward"): PolicyResult => ({ kind: "act", proposal: move(direction, 500), confidence: 0.9, usage: null });
+
+/** The keys the bridge holds, so a test can wait for a hold to run. */
+async function untilHeld(h: Harness, ms = 5000): Promise<void> {
+	for (let waited = 0; waited < ms && h.sim.heldKeys.length === 0; waited += 20) await h.run(20, 20);
+	expect(h.sim.heldKeys.length).toBeGreaterThan(0);
+}
 
 /** A simulated run whose main model gives one instruction and then only reads, so the instruction stands while the test acts for the mind. */
 async function session(options: HarnessOptions): Promise<Harness> {
@@ -386,5 +399,31 @@ describe("the mind's reply to a switch", () => {
 		await h.start();
 		const reply = (await h.drive(h.runtime.switchMode("careful"))).unwrap("switch");
 		expect(reply).toContain("You have no instruction");
+	}, 60_000);
+});
+
+describe("movement switches from careful by its answer", () => {
+	const cruiseAnswer = (why: string): PolicyResult => ({ kind: "switch", mode: "cruise", why: text(why, 120), usage: null });
+
+	test("while moving, careful movement's cruise answer ends its move, tells the mind, and instinct drives next while movement stays out of cruise's way", async () => {
+		const h = await session({ actionMode: "careful", movementScript: (_p, call) => (call < 2 ? stepTo("forward") : cruiseAnswer("the way ahead is open")), movementLatencyMs: () => 300, instinctScript: () => driveTo(), instinctLatencyMs: () => 300 });
+		await untilHeld(h);
+
+		for (let waited = 0; waited < 8000 && h.runtime.state.control.actionMode === "careful"; waited += 50) await h.run(50, 50);
+		expect(h.runtime.state.control.actionMode).toBe("cruise");
+		const switched = h.runtime.notices.find((n) => n.notice.text.startsWith("Movement switched to cruise"));
+		expect(switched?.notice).toMatchObject({ urgent: false, frame: true });
+		expect(switched?.notice.text).toContain("the way ahead is open");
+		expect(switched?.notice.text).toContain(`Your instruction "${h.runtime.state.control.instruction!.text}" stands.`);
+		expect(switched?.notice.text).toContain(describeActionMode("cruise"));
+		const calls = h.movement.calls;
+		await h.run(4000, 50);
+		expect(h.instinct.calls).toBeGreaterThan(0);
+		expect(h.sim.heldKeys).toEqual(["forward"]);
+		const journal = await h.runtime.controller.journal();
+		const driven = journal.flatMap((e) => (e.kind === "action" && e.state.kind === "running" && e.state.action.proposal.intent.kind === "drive" ? [e.state.action.path] : []));
+		expect(driven).toContain("instinct");
+		expect(h.movement.calls).toBe(calls);
+		expect(h.errors).toEqual([]);
 	}, 60_000);
 });
