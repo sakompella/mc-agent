@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-10-16
-- Approved by: Agent, 2026-10-16, for issues #10 and #11 (not yet approved by the user). The decisions are the task brief's; the failure rule is the gate default in `.audit/ticket-program/gates.md` item 7.
+- Approved by: the user, 2026-10-16. Written by an agent for issues #10 and #11; the failure rule is the gate default in `.audit/ticket-program/gates.md` item 7.
 
 ## Context
 

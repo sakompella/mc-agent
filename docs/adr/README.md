@@ -9,7 +9,7 @@ Rules:
 
 - New decisions an agent makes go in `ai-approved/`.
 - Move an ADR to `human-approved/` only when the user explicitly approves it, and update its `Approved by` line with who and when.
-- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0034.
+- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0035.
 - To change a decision, write a new ADR that supersedes the old one, and set the old one's status to `superseded by NNNN`.
 
 | ADR | Decision | Approved by |
@@ -47,4 +47,4 @@ Rules:
 | [0031](human-approved/0031-how-agents-work-in-this-repo.md) | How agents work in this repo: workers, verification, commits | user |
 | [0032](ai-approved/0032-client-fov-90.md) | Client FOV 90 | agent |
 | [0033](ai-approved/0033-chat-delivery-contract.md) | Chat delivery: once per run across agent restarts, gaps reported | agent |
-| [0034](ai-approved/0034-cruise-held-drive-two-slots.md) | Cruise: a held drive in two input slots | agent |
+| [0034](human-approved/0034-cruise-held-drive-two-slots.md) | Cruise: a held drive in two input slots | user |
