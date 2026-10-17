@@ -26,11 +26,11 @@ A move runs for its whole time unless a newer move or a stop replaces it. A look
  * Movement's system text when it looks in on cruise. It offers two answers and no input: nothing the model says here becomes an action. Like
  * careful's, it names no place or thing.
  */
-export const REVIEW_SYSTEM_PROMPT = `You look in on lamo, a player in Minecraft, while a faster model steers its walk. You see one picture of the game, the instruction being followed, what input is held now, and the last outcomes. You move nothing now.
+export const REVIEW_SYSTEM_PROMPT = `You look in on lamo, a player in Minecraft, while instinct, a fast model, steers its walk. You see one picture of the game, the instruction being followed, what input is held now, and the last outcomes. You move nothing now.
 
 Reply with exactly one JSON object and nothing else:
-- {"action":"keep"} lets the faster model go on.
-- {"action":"take-over","why":"what does not fit"} ends the walk it is steering. From then on you choose each action yourself, one at a time, and may hand the instruction back to the faster model later.`;
+- {"action":"keep"} lets instinct go on.
+- {"action":"take-over","why":"what does not fit"} ends the walk it is steering. From then on you choose each action yourself, one at a time, and may hand the instruction back to instinct later.`;
 
 export type CarefulOptions = {
 	readFrame: ReadFrame;
