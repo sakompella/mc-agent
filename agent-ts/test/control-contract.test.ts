@@ -141,10 +141,49 @@ describe("rule 3: one admission rule for every reply", () => {
 			expect(late.after.safetyRevision).toBe(late.before.safetyRevision);
 			expect(late.after.mode).toBe(late.before.mode);
 			expect(late.effects.filter((e) => e.kind === "refused" && e.path === late.path)).toHaveLength(1);
-			expect(late.effects.filter((e) => e.kind === "start-action" || e.kind === "revoke" || e.kind === "notify" || e.kind === "say")).toEqual([]);
+			expect(late.effects.filter((e) => e.kind === "start-action" || e.kind === "revoke" || e.kind === "say")).toEqual([]);
+			expect(late.effects.filter((e) => e.kind === "notify")).toHaveLength(late.kind.startsWith("gui-finished") ? 1 : 0);
 		});
 
 		expect(stale).toBeGreaterThan(0);
+	});
+
+	test("a GUI result that arrives after its screen closed reaches the mind once, marked late, and nothing about who holds the input changes", () => {
+		const rig = new Rig().boot().instruct();
+		rig.signal({ kind: "screen", value: "inventory" }, inventoryScreen());
+		const started = rig.start("gui");
+		rig.signal({ kind: "screen", value: "game" }, gameScreen());
+		const before = rig.state;
+		rig.effects.length = 0;
+		rig.send({ kind: "gui-finished", decision: started.decision, outcome: t("moved the wood into the crafting grid"), ok: true }, rig.t + 50);
+		const told = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
+		expect(told).toHaveLength(1);
+		expect(told[0]?.urgent).toBe(false);
+		expect(told[0]?.text).toContain("late");
+		expect(told[0]?.text).toContain("moved the wood into the crafting grid");
+		expect(rig.state.control).toEqual(before.control);
+		expect(rig.state.control.owner).toBe("movement");
+	});
+
+	test("for any state a late GUI result is told to the mind once, marked late, and leaves the whole control state as it was", () => {
+		let told = 0;
+
+		hegel.test((tc) => {
+			const late = lateReply(tc);
+
+			if (late.current || !late.kind.startsWith("gui-finished")) return;
+			told += 1;
+			const notices = late.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
+			expect(notices).toHaveLength(1);
+			expect(notices[0]?.urgent).toBe(false);
+			expect(notices[0]?.text).toContain("late");
+			expect(notices[0]?.text).toContain(late.kind === "gui-finished-ok" ? "closed the inventory" : "could not find the slot");
+			expect(late.after.control).toEqual(late.before.control);
+			expect(late.after.safetyRevision).toBe(late.before.safetyRevision);
+			expect(late.after.mode).toBe(late.before.mode);
+		});
+
+		expect(told).toBeGreaterThan(0);
 	});
 
 	test("a reply that is still current works: an action starts, a hand-back or GUI completion moves the input, a failure counts", () => {

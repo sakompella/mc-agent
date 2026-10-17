@@ -550,8 +550,21 @@ function onMovementSwitch(d: Draft, e: Extract<SessionEvent, { kind: "movement-s
 	notify(d, false, `Movement switched to ${e.mode}: "${e.why}".${standing}\n${statusText(d)}`);
 }
 
+/**
+ * A result of the GUI controller whose request the session no longer waits for or acts under, most often because its screen closed while it
+ * worked. It is refused like any late reply and changes nothing about who holds the input; the mind is told what it reported, once.
+ */
+function onLateGuiResult(d: Draft, e: Extract<SessionEvent, { kind: "gui-finished" }>): void {
+	notify(d, false, `A late result from the GUI controller: it ${e.ok ? "finished" : "gave up"} after its turn at the screen was over, so it changed nothing. It reported: ${e.outcome}\n${statusText(d)}`, false);
+}
+
 function onGuiFinished(d: Draft, e: Extract<SessionEvent, { kind: "gui-finished" }>): void {
-	if (takeReply(d, e.decision, "gui", null) === null) return;
+	if (takeReply(d, e.decision, "gui", null) === null) {
+		onLateGuiResult(d, e);
+
+		return;
+	}
+
 	const owner = d.s.control.instruction !== null && isGameScreen(d.s.screen.kind) ? "movement" : "none";
 	setControl(d, { owner, gui: { ...d.s.control.gui, recent: keepLast([...d.s.control.gui.recent, e.outcome], MAX_GUI_RECENT) } });
 	notify(d, false, `The GUI controller ${e.ok ? "finished" : "gave up"}: ${e.outcome}\n${statusText(d)}`);
