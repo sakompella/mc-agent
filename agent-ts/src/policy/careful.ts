@@ -63,6 +63,8 @@ export function carefulText(packet: ControlPacket): string {
 
 	if (packet.damage !== null) lines.push(`Health dropped from ${packet.damage.from} to ${packet.damage.to}.`);
 
+	if (packet.mindActions.length > 0) lines.push(`Since your last request the mind, which gave you the instruction, acted directly:\n${packet.mindActions.map((line, i) => `${i + 1}. ${line}`).join("\n")}`);
+
 	if (packet.heightGrid !== null) lines.push(`Height grid:\n${packet.heightGrid}`);
 
 	if (packet.crosshair !== null) lines.push(packet.crosshair);

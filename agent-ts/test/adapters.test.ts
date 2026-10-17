@@ -9,7 +9,7 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { type ClaudeEndpoint, HAIKU_MEDIUM, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../src/claude.ts";
 import { degrees, MOVE_MS } from "../src/domain.ts";
-import { CAREFUL_SYSTEM_PROMPT, carefulMovement, carefulRequest, parseCarefulAnswer } from "../src/policy/careful.ts";
+import { CAREFUL_SYSTEM_PROMPT, carefulMovement, carefulRequest, carefulText, parseCarefulAnswer } from "../src/policy/careful.ts";
 import { observationId } from "../src/ids.ts";
 import { findEvaluatorLeaks } from "./leaks.ts";
 import { guiRequest, parseGuiAnswer, sonnetGui } from "../src/policy/gui-sonnet.ts";
@@ -77,6 +77,7 @@ const controlPacket = (over: Partial<ControlPacket> = {}): ControlPacket => ({
 	outcomes: ["forward 500 ms applied", "look left applied"],
 	screen: "game",
 	damage: null,
+	mindActions: [],
 	heightGrid: null,
 	crosshair: null,
 	entities: null,
@@ -516,6 +517,16 @@ describe("the movement controller on a classifier", () => {
 });
 
 
+describe("instinct's request does not show what the mind did directly", () => {
+	test("the classifier context, and so the Decider's and the Haiku mock's request bodies, are the same bytes with or without it", () => {
+		const told = controlPacket({ mindActions: ["turn the camera 30 degrees: applied by the bridge and ran for its whole time."] });
+		const context = controlContext(told, PNG);
+		expect(context).toEqual(controlContext(controlPacket(), PNG));
+		expect(JSON.stringify(deciderRequest(deciderModel(), context))).toBe(JSON.stringify(deciderRequest(deciderModel(), controlContext(controlPacket(), PNG))));
+		expect(JSON.stringify(haikuRequest(haikuMockModel("http://claude.test"), context))).toBe(JSON.stringify(haikuRequest(haikuMockModel("http://claude.test"), controlContext(controlPacket(), PNG))));
+	});
+});
+
 describe("the GUI controller on Sonnet", () => {
 	const packet: GuiPacket = { observation: observationId("o1"), image: { sha256: "abc", bytes: PNG.length }, ageMs: 120, screenText: 'Screen: inventory "Inventory".\nHealth 20, hunger 20, armor 0, XP level 0.', instruction: "put the logs in the chest", recent: ["click at 50%, 40% of the screen"] };
 	const reply = (values: JsonValue) => json({ content: [{ type: "text", text: JSON.stringify(values) }], usage: { input_tokens: 800, output_tokens: 30 } });
@@ -607,6 +618,13 @@ describe("careful movement on an ordinary Claude model", () => {
 			expect(said).toContain("Crosshair: Stone, about 4 blocks away");
 			expect(said).not.toContain("Height grid");
 		}
+	});
+
+	test("what the mind did directly is listed with its outcomes, and a packet with none says nothing of it", () => {
+		const mind = ["turn the camera 30 degrees: applied by the bridge and ran for its whole time.", "press hotbar-2: applied by the bridge and ran for its whole time."];
+		const told = carefulText(controlPacket({ mindActions: mind }));
+		expect(told).toContain(`the mind, which gave you the instruction, acted directly:\n1. ${mind[0]}\n2. ${mind[1]}`);
+		expect(carefulText(controlPacket())).not.toMatch(/mind/iu);
 	});
 
 	test("the system text names no scene, block, place or person and frames no one as owner or assistant", () => {

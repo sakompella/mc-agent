@@ -49,6 +49,8 @@ const MAX_CLAIMS = 50;
 
 const MAX_GUI_RECENT = 6;
 
+const MAX_MIND_ACTIONS = 4;
+
 const FAILURES_BEFORE_REPORT = 3;
 
 const NO_INFLIGHT: AgentSession["inflight"] = { instinct: null, movement: null, gui: null };
@@ -289,8 +291,18 @@ function onAction(d: Draft, e: Extract<SessionEvent, { kind: "action" }>): void 
 	if (isWorldPath(action.path) && (outcome.kind === "expired" || outcome.kind === "superseded")) return;
 	addRecent(d, line);
 
+	if (action.path === "direct") tellController(d, line);
+
 	if (outcome.kind === "application-unknown") notify(d, true, `I could not confirm that this was applied: ${line}\n${statusText(d)}`);
 	else if (action.path === "direct" && outcome.kind !== "superseded") notify(d, false, `Your action finished. ${line}\n${statusText(d)}`);
+}
+
+/** The mind acted on its own: the instruction's controller is told once, in its next request. The instruction stands. */
+function tellController(d: Draft, line: string): void {
+	const { instruction } = d.s.control;
+
+	if (instruction === null) return;
+	setControl(d, { instruction: { ...instruction, pendingMindActions: keepLast([...instruction.pendingMindActions, line], MAX_MIND_ACTIONS) } });
 }
 
 const setChat = (d: Draft, patch: Partial<ChatState>): void => {
@@ -434,7 +446,7 @@ function onInstruction(d: Draft, e: Extract<SessionEvent, { kind: "instruction" 
 	d.s = { ...d.s, counters: { ...d.s.counters, instruction: n } };
 	const inGame = isGameScreen(d.s.screen.kind);
 	setControl(d, {
-		instruction: { text: instruction.text, pendingDamage: null, anchor: instruction.anchor, revision: revision(n), startedAt: d.at, validUntil: plus(d.at, instruction.ttlMs), progressWindowMs: instruction.progressWindowMs },
+		instruction: { text: instruction.text, pendingDamage: null, pendingMindActions: [], anchor: instruction.anchor, revision: revision(n), startedAt: d.at, validUntil: plus(d.at, instruction.ttlMs), progressWindowMs: instruction.progressWindowMs },
 		owner: inGame && d.s.mode !== "disconnected" ? "movement" : d.s.control.owner,
 		steps: { count: 0, since: d.at },
 	});
@@ -671,7 +683,7 @@ export function reduce(state: AgentSession, event: SessionEvent, config: ReduceC
 
 			const slot: ControllerPath = event.basis.path === "gui" || event.basis.path === "instinct" ? event.basis.path : "movement";
 
-			if (slot !== "gui" && instruction !== null) setControl(d, { instruction: { ...instruction, pendingDamage: null } });
+			if (slot !== "gui" && instruction !== null) setControl(d, { instruction: { ...instruction, pendingDamage: null, pendingMindActions: [] } });
 			d.s = { ...d.s, inflight: { ...d.s.inflight, [slot]: inflight }, counters: { ...d.s.counters, decision: d.s.counters.decision + 1 } };
 			break;
 		}

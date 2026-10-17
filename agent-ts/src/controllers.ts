@@ -191,6 +191,7 @@ export class Controllers {
 			outcomes: state.recent.slice(-2),
 			screen: state.screen.kind,
 			damage: state.control.instruction?.pendingDamage ?? null,
+			mindActions: state.control.instruction?.pendingMindActions ?? [],
 			heightGrid: heightGrid === null ? null : renderHeightGrid(heightGrid),
 			crosshair: crosshair === null ? null : renderCrosshair(crosshair),
 			entities: entities === null ? null : renderEntities(entities),
