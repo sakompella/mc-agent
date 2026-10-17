@@ -619,7 +619,7 @@ export class AgentRuntime implements ToolHost {
 		const outgoing = transition.effects.find((e) => e.kind === "say");
 		await this.apply({ ...transition, effects: transition.effects.filter((e) => e.kind !== "say") });
 
-		if (outgoing === undefined) return Result.err(new ToolRefusal({ message: "The text was not sent." }));
+		if (outgoing === undefined) throw new Error("a say event emits a say effect");
 		const sent = await this.postSay(outgoing, false);
 		const recorded = claim ? " Your claim was recorded." : "";
 
