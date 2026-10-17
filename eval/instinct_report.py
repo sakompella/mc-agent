@@ -35,7 +35,7 @@ def main():
         action = [(r, r["answers"]["action"]["choice"]) for r in records if "action" in r["answers"]]
         variant = name.split("/")[1]
         accepted = {
-            r["id"]: set(labels[variant][r["id"]]["acceptable"]) if variant in labels else set(cases[r["id"]]["questions"][0]["acceptable"])
+            r["id"]: set(labels[variant][r["id"]]["acceptable"]) if variant in labels else set(next(q for q in cases[r["id"]]["questions"] if q["id"] == "action")["acceptable"])
             for r, _ in action
         }
         others = [choice in accepted[r["id"]] for r, choice in action if r["id"] not in jump_only]
