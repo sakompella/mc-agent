@@ -10,7 +10,7 @@ from pathlib import Path
 import random
 import statistics
 
-from adapters import INSTINCT_VARIANTS, instinct_action_question, visible_input
+from adapters import ACTION_CHOICES, instinct_action_question, visible_input
 
 ACTIONS = [
     "forward",
@@ -154,19 +154,24 @@ def baselines(cases):
     return records
 
 
-def read_labels(path):
+def read_labels(*paths):
     """Label rows from instinct_labels.py as {variant: {case id: row}}."""
     labels = defaultdict(dict)
-    for row in map(json.loads, path.read_text().splitlines()):
-        labels[row["variant"]][row["id"]] = row
+    for path in paths:
+        for row in map(json.loads, path.read_text().splitlines()):
+            labels[row["variant"]][row["id"]] = row
     return labels
+
+
+# The jump variants ask instinct_v0's movement question, so instinct_v0's labels apply to it.
+LABEL_VARIANT = {"jump_noul": "instinct_v0", "jump_choice": "instinct_v0"}
 
 
 def labelled(case, variant, labels):
     """The case with the action question the variant asks, and the acceptable ids the labels file gives it."""
-    if variant not in INSTINCT_VARIANTS or all(q["id"] != "action" for q in case["questions"]):
+    if variant not in ACTION_CHOICES or all(q["id"] != "action" for q in case["questions"]):
         return case
-    row = labels.get(variant, {}).get(case["id"])
+    row = labels.get(LABEL_VARIANT.get(variant, variant), {}).get(case["id"])
     if row is None:
         raise ValueError(f"No labels for {case['id']} {variant}; pass --labels")
     action = {**instinct_action_question(variant), "acceptable": row["acceptable"]}
@@ -292,7 +297,9 @@ def main():
     parser.add_argument(
         "--labels",
         type=Path,
-        help="Labels for the instinct variants (python3 eval/instinct_labels.py writes eval/labels/instinct-v1.jsonl)",
+        nargs="+",
+        help="Labels for the instinct variants (python3 eval/instinct_labels.py writes eval/labels/instinct-v1.jsonl; "
+        "--merged writes instinct-v1-merged.jsonl, for instinct_v1_merged)",
     )
     args = parser.parse_args()
     cases = list(map(json.loads, args.manifest.read_text().splitlines()))
@@ -318,7 +325,7 @@ def main():
                     f"Results do not match current model inputs: {record['id']} {record['variant']}"
                 )
         records.extend(incoming)
-    reports = score(cases, records, read_labels(args.labels) if args.labels else None)
+    reports = score(cases, records, read_labels(*args.labels) if args.labels else None)
     args.output.write_text(json.dumps(reports, indent=2) + "\n")
     for name, r in reports.items():
         print(

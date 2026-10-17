@@ -3,16 +3,20 @@ import base64
 import copy
 import json
 import unittest
+from collections import Counter
 from unittest.mock import MagicMock, patch
 import io
+import math
+import random
 import contextlib
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from adapters import D1_MODELS, DECISION_MODELS, D1SystemOne, JevSystemOne, assets_request, scaledown_request
-from adapters import INSTINCT_VARIANTS, questions_for, visible_input
+from adapters import ACTION_CHOICES, INSTINCT_VARIANTS, questions_for, visible_input
 from adapters import haiku_request, haiku_votes, luna_distributions, luna_request, normalize_answers, pplx_request, systemone_request
-from instinct_labels import label_rows
+import jump_options_report as jump_report
+from instinct_labels import label_rows, merge_forward_ids, merged_label_rows
 from score import baselines, metrics, read_labels, score
 
 CASE = {
@@ -485,6 +489,292 @@ class InstinctLabelTests(unittest.TestCase):
             labels = read_labels(path)
         self.assertEqual(set(labels), set(INSTINCT_VARIANTS))
         self.assertEqual(labels["instinct_v1"]["step"]["acceptable"], ["jump-forward"])
+
+
+class JumpVariantTests(unittest.TestCase):
+    def test_jump_variants_ask_instinct_v0_plus_one_jump_question_after_the_action(self):
+        base = visible_input(STEP_CASE, "base")
+        v0 = visible_input(STEP_CASE, "instinct_v0")
+        for variant in ("jump_noul", "jump_choice"):
+            visible = visible_input(STEP_CASE, variant)
+            self.assertEqual(list(visible["questions"]), ["action", "jump", "side"])
+            self.assertEqual(visible["questions"]["action"], v0["questions"]["action"])
+            self.assertEqual(visible["questions"]["side"], base["questions"]["side"])
+            self.assertEqual(visible["state"], base["state"])
+
+    def test_jump_noul_is_a_noul_and_jump_choice_a_two_option_choice(self):
+        noul = visible_input(STEP_CASE, "jump_noul")["questions"]["jump"]
+        self.assertEqual(noul, {"type": "noul", "instructions": adapters.JUMP_QUESTION})
+        choice = visible_input(STEP_CASE, "jump_choice")["questions"]["jump"]
+        self.assertEqual(choice["type"], "choice")
+        self.assertEqual(choice["instructions"], adapters.JUMP_QUESTION)
+        self.assertEqual(choice["criteria"], adapters.JUMP_CHOICES)
+
+    def test_jump_question_is_asked_only_where_there_is_an_action_question(self):
+        look = {**CASE, "id": "look"}
+        self.assertEqual(list(visible_input(look, "jump_noul")["questions"]), ["side"])
+
+    def test_jump_wording_comes_from_the_jump_forward_option(self):
+        tail = adapters.JUMP_FORWARD[1].removeprefix("Walk ")
+        self.assertIn(tail, adapters.JUMP_QUESTION)
+        self.assertIn(tail, adapters.JUMP_CHOICES["jump"])
+
+    def test_merged_variant_is_v1_with_one_forward_option_in_place_of_two(self):
+        v1, merged = (list(ACTION_CHOICES[v]) for v in ("instinct_v1", "instinct_v1_merged"))
+        self.assertEqual(merged, ["forward", *v1[2:]])
+        self.assertEqual(merged[:2], ["forward", "jump-forward"])
+        self.assertEqual(ACTION_CHOICES["instinct_v1_merged"]["forward"], adapters.MERGED_FORWARD[1])
+
+    def test_the_jump_answer_is_checked_against_the_variant(self):
+        action = {"type": "choice", "probabilities": {c: 0.1 for c in INSTINCT_VARIANTS["instinct_v0"]}}
+        side = {"type": "choice", "probabilities": {"left": 0.6, "right": 0.4}}
+        noul = normalize_answers({"action": action, "jump": {"type": "noul", "noul": 0.7}, "side": side}, questions_for(STEP_CASE, "jump_noul"))
+        self.assertEqual(noul["jump"]["choice"], "yes")
+        self.assertAlmostEqual(noul["jump"]["probabilities"]["no"], 0.3)
+        choice = normalize_answers({"action": action, "jump": {"type": "choice", "probabilities": {"jump": 0.2, "no-jump": 0.8}}, "side": side}, questions_for(STEP_CASE, "jump_choice"))
+        self.assertEqual(choice["jump"]["choice"], "no-jump")
+        with self.assertRaises(ValueError):
+            normalize_answers({"action": action, "jump": {"type": "choice", "probabilities": {"yes": 0.2, "no": 0.8}}, "side": side}, questions_for(STEP_CASE, "jump_choice"))
+
+
+class JumpWordingTests(unittest.TestCase):
+    def test_the_write_up_carries_the_wording_the_adapters_send(self):
+        write_up = (Path(__file__).parent / "results/2026-10-18-instinct-jump-options.md").read_text()
+        texts = [adapters.JUMP_QUESTION, *adapters.JUMP_CHOICES.values(), adapters.MERGED_FORWARD[1]]
+        for text in texts:
+            self.assertIn(text, write_up)
+        self.assertIn(f"`{adapters.MERGED_FORWARD[0]}`", write_up)
+        self.assertTrue(all(f"`{k}`" in write_up for k in adapters.JUMP_CHOICES))
+
+
+class MergedLabelTests(unittest.TestCase):
+    def test_merging_replaces_both_forward_ids_by_one(self):
+        self.assertEqual(merge_forward_ids(["forward-short", "forward-medium", "stop"]), ["forward", "stop"])
+        self.assertEqual(merge_forward_ids(["forward-medium", "stop"]), ["forward", "stop"])
+        self.assertEqual(merge_forward_ids(["jump-forward"]), ["jump-forward"])
+
+    def test_merged_rows_are_instinct_v1_rows_with_the_forward_ids_merged(self):
+        forward = {**CASE, "id": "f", "questions": [{**STEP_CASE["questions"][0], "acceptable": ["forward"], "best": "forward"}]}
+        rows = {r["id"]: r for r in merged_label_rows([STEP_CASE, forward])}
+        self.assertEqual(rows["f"], {"id": "f", "variant": "instinct_v1_merged", "acceptable": ["forward"], "best": "forward"})
+        self.assertEqual(rows["step"]["acceptable"], ["jump-forward"])
+        self.assertEqual(len(rows), 2)
+
+    def test_the_merged_labels_file_is_what_the_script_makes_from_the_manifest(self):
+        folder = Path(__file__).parent
+        cases = [json.loads(line) for line in (folder / "manifest.jsonl").read_text().splitlines()]
+        written = [json.loads(line) for line in (folder / "labels/instinct-v1-merged.jsonl").read_text().splitlines()]
+        self.assertEqual(written, merged_label_rows(cases))
+        for row in written:
+            self.assertLessEqual(set(row["acceptable"]), set(ACTION_CHOICES["instinct_v1_merged"]))
+
+    def test_score_reads_instinct_v0_labels_for_the_jump_variants(self):
+        step = next(r for r in label_rows([STEP_CASE]) if r["variant"] == "instinct_v0")
+        ids = list(INSTINCT_VARIANTS["instinct_v0"])
+        movement = {"type": "choice", "choice": "stop", "probabilities": {i: float(i == "stop") for i in ids}}
+        side = {"type": "choice", "choice": "left", "probabilities": {"left": 1.0, "right": 0.0}}
+        jump = {"type": "choice", "choice": "no-jump", "probabilities": {"jump": 0.0, "no-jump": 1.0}}
+        record = {"id": "step", "backend": "b", "variant": "jump_choice", "answers": {"action": movement, "jump": jump, "side": side}, "latency_s": 1}
+        reports = score([STEP_CASE], [record], {"instinct_v0": {"step": step}})
+        self.assertEqual(reports["b/jump_choice"]["action"]["n_questions"], 1)
+        self.assertEqual(reports["b/jump_choice"]["action"]["accuracy"], 0)
+        self.assertEqual(reports["b/jump_choice"]["perception"]["n_questions"], 1)
+
+
+V1_IDS = list(INSTINCT_VARIANTS["instinct_v1"])
+
+
+def distribution(**weights):
+    """A distribution over the instinct_v1 ids; the named ids (underscores for dashes) get the weights, the rest share what is left."""
+    named = {k.replace("_", "-"): v for k, v in weights.items()}
+    rest = [i for i in V1_IDS if i not in named]
+    return {i: named.get(i, (1 - sum(named.values())) / len(rest)) for i in V1_IDS}
+
+
+class JumpCompositionTests(unittest.TestCase):
+    def test_a_jump_answer_gives_jump_forward_with_its_own_probability_as_confidence(self):
+        movement = distribution(forward_medium=0.6)
+        self.assertEqual(jump_report.compose_question(movement, 0.7), ("jump-forward", 0.7))
+        self.assertEqual(jump_report.compose_question(movement, 0.5), ("jump-forward", 0.5))
+        self.assertEqual(jump_report.compose_question(movement, 0.49), ("forward-medium", 0.6))
+        self.assertEqual(jump_report.compose_question(movement, 0.3, tau=0.2), ("jump-forward", 0.3))
+
+    def test_a_hand_back_wins_over_a_jump(self):
+        for hand_back in jump_report.HAND_BACKS:
+            movement = distribution(**{hand_back.replace("-", "_"): 0.5})
+            self.assertEqual(jump_report.compose_question(movement, 0.99), (hand_back, 0.5))
+
+    def test_forward_only_upgrades_only_forward_answers(self):
+        for answer, upgraded in (("forward_short", True), ("forward_medium", True), ("back_short", False), ("stop", False)):
+            movement = distribution(**{answer: 0.6})
+            action = jump_report.compose_question(movement, 0.9, forward_only=True)[0]
+            self.assertEqual(action == "jump-forward", upgraded, answer)
+        merged = {"forward": 0.6, "stop": 0.4}
+        self.assertEqual(jump_report.compose_question(merged, 0.9, forward_only=True)[0], "jump-forward")
+
+    def test_threshold_forward_only_replaces_only_a_forward_argmax(self):
+        for answer, replaced in (("forward_short", True), ("forward_medium", True), ("back_short", False), ("not_movement", False)):
+            probs = distribution(jump_forward=0.2, **{answer: 0.5})
+            action = jump_report.compose_threshold(probs, 0.1, forward_only=True)[0]
+            self.assertEqual(action == "jump-forward", replaced, answer)
+            self.assertEqual(jump_report.compose_threshold(probs, 0.1)[0], "jump-forward")
+
+    def test_threshold_is_inclusive_and_infinity_is_the_argmax(self):
+        probs = distribution(jump_forward=0.1, forward_medium=0.5)
+        self.assertEqual(jump_report.compose_threshold(probs, 0.1), ("jump-forward", 0.1))
+        self.assertEqual(jump_report.compose_threshold(probs, 0.11), ("forward-medium", 0.5))
+        self.assertEqual(jump_report.compose_threshold(probs, math.inf), ("forward-medium", 0.5))
+        self.assertEqual(jump_report.compose_threshold(distribution(jump_forward=0.6), math.inf), ("jump-forward", 0.6))
+
+    def test_lowering_tau_never_removes_a_jump(self):
+        rng = random.Random(7)
+        for _ in range(200):
+            weights = [rng.random() for _ in V1_IDS]
+            probs = {i: w / sum(weights) for i, w in zip(V1_IDS, weights)}
+            movement = {i: p for i, p in probs.items() if i != "jump-forward"}
+            movement = {i: p / sum(movement.values()) for i, p in movement.items()}
+            taus = sorted(rng.random() for _ in range(4))
+            for compose in (lambda t: jump_report.compose_threshold(probs, t), lambda t: jump_report.compose_question(movement, probs["jump-forward"], t)):
+                jumps = [compose(t)[0] == "jump-forward" for t in taus]
+                self.assertEqual(jumps, sorted(jumps, reverse=True))
+
+    def test_merging_keeps_the_probability_mass_and_sums_the_two_forward_options(self):
+        rng = random.Random(3)
+        for _ in range(50):
+            weights = [rng.random() for _ in V1_IDS]
+            probs = {i: w / sum(weights) for i, w in zip(V1_IDS, weights)}
+            merged = jump_report.merge_forward(probs)
+            self.assertAlmostEqual(sum(merged.values()), 1)
+            self.assertAlmostEqual(merged["forward"], probs["forward-short"] + probs["forward-medium"])
+            self.assertEqual(len(merged), len(probs) - 1)
+
+    def test_merging_can_change_the_argmax(self):
+        probs = distribution(forward_short=0.25, forward_medium=0.25, back_short=0.3)
+        self.assertEqual(jump_report.top(probs)[0], "back-short")
+        self.assertEqual(jump_report.top(jump_report.merge_forward(probs)), ("forward", 0.5))
+
+
+class ThresholdChoiceTests(unittest.TestCase):
+    def setUp(self):
+        self.p_jump = {"s1": 0.4, "s2": 0.2, "o1": 0.1, "o2": 0.05}
+        self.accepted = {"s1": {"jump-forward"}, "s2": {"jump-forward"}, "o1": {"stop"}, "o2": {"stop"}}
+
+    def decide(self, case_id, tau):
+        return ("jump-forward" if self.p_jump[case_id] >= tau else "stop"), 1.0
+
+    def test_the_tau_with_most_hits_wins(self):
+        self.assertEqual(jump_report.choose_tau(list(self.p_jump), self.decide, self.accepted, [0.05, 0.15, 0.3, math.inf]), 0.15)
+
+    def test_ties_go_to_the_higher_tau(self):
+        # 0.15 and 0.19 both catch s1 and s2 and keep o1, o2; so do 0.11 and 0.2
+        grid = [0.11, 0.15, 0.19, 0.2]
+        self.assertEqual(jump_report.choose_tau(list(self.p_jump), self.decide, self.accepted, grid), 0.2)
+
+    def test_no_gain_keeps_the_argmax(self):
+        accepted = {i: {"stop"} for i in self.p_jump}
+        self.assertEqual(jump_report.choose_tau(list(self.p_jump), self.decide, accepted), math.inf)
+
+    def test_chosen_on_a_subset_and_scored_on_the_rest(self):
+        tau = jump_report.choose_tau(["s1", "o1"], self.decide, self.accepted)
+        self.assertEqual(tau, 0.4)
+        self.assertEqual([self.decide(i, tau)[0] in self.accepted[i] for i in ("s2", "o2")], [False, True])
+
+    def test_the_choice_beats_every_other_tau_on_random_cases(self):
+        rng = random.Random(11)
+        for _ in range(50):
+            ids = list(range(30))
+            p = {i: rng.random() for i in ids}
+            accepted = {i: ({"jump-forward"} if rng.random() < 0.3 else {"stop"}) for i in ids}
+            decide = lambda i, t: ("jump-forward" if p[i] >= t else "stop", 1.0)
+            hits = lambda t: sum(decide(i, t)[0] in accepted[i] for i in ids)
+            tau = jump_report.choose_tau(ids, decide, accepted)
+            self.assertTrue(all(hits(tau) >= hits(t) for t in jump_report.TAUS))
+            self.assertTrue(all(hits(t) < hits(tau) for t in jump_report.TAUS if t > tau))
+
+
+class CaseSplitTests(unittest.TestCase):
+    def setUp(self):
+        folder = Path(__file__).parent
+        self.data = jump_report.load_data(folder / "manifest.jsonl", folder / "labels/instinct-v1.jsonl", folder / "labels/instinct-v1-merged.jsonl")
+
+    def test_the_step_cases_are_the_twelve_obstacle_cases_that_accept_only_a_jump(self):
+        steps = {i for i, step in self.data.is_step.items() if step}
+        self.assertEqual(steps, {f"obstacle-{n:03d}" for n in (0, 1, 2, 6, 7, 8, 12, 13, 14, 18, 19, 20)})
+        self.assertEqual(len(self.data.ids), 144)
+
+    def test_halves_partition_the_cases_and_are_balanced_in_every_stratum(self):
+        a, b = jump_report.halves(self.data.ids, self.data.category, self.data.is_step)
+        self.assertEqual(sorted(a + b), self.data.ids)
+        self.assertEqual((len(a), len(b)), (72, 72))
+        for half in (a, b):
+            counts = Counter((self.data.category[i], self.data.is_step[i]) for i in half)
+            self.assertEqual(counts["obstacle", True], 6)
+            self.assertEqual(counts["obstacle", False], 6)
+            self.assertTrue(all(counts[c, False] == 12 for c in ("hazard", "hostile", "open_path", "target", "ui")))
+
+    def test_halves_do_not_depend_on_the_order_of_the_ids(self):
+        ids = list(self.data.ids)
+        random.Random(1).shuffle(ids)
+        self.assertEqual(
+            [sorted(h) for h in jump_report.halves(ids, self.data.category, self.data.is_step)],
+            [sorted(h) for h in jump_report.halves(self.data.ids, self.data.category, self.data.is_step)],
+        )
+
+    def test_auroc_standard_error_matches_a_hand_computed_value(self):
+        # A = 0.5, 10 and 10 cases: Q1 = Q2 = 1/3, variance = (0.25 + 2 * 9 * (1/3 - 0.25)) / 100 = 0.0175
+        self.assertAlmostEqual(jump_report.auroc_se(0.5, 10, 10), math.sqrt(0.0175))
+
+    def test_crossfit_scores_each_half_with_the_tau_chosen_on_the_other(self):
+        data = jump_report.Data(
+            {i: "obstacle" for i in ("a1", "a2", "b1", "b2")},
+            {"a1": True, "a2": False, "b1": True, "b2": False},
+            {"v1": {"a1": {"jump-forward"}, "a2": {"stop"}, "b1": {"jump-forward"}, "b2": {"stop"}}},
+        )
+        p_jump = {"a1": 0.4, "a2": 0.2, "b1": 0.15, "b2": 0.05}
+        option = jump_report.Option("x", "v1", lambda i, t: ("jump-forward" if p_jump[i] >= t else "stop", 1.0), math.inf, "")
+        combined, taus = jump_report.crossfit(option, data, ["a1", "a2"], ["b1", "b2"])
+        # chosen on A: tau 0.4 (the highest of 0.21 to 0.4), which misses b1 and keeps b2; chosen on B: 0.15, which
+        # catches a1 but also jumps at a2
+        self.assertEqual(taus, [0.4, 0.15])
+        self.assertEqual((combined["n"], combined["hits"], combined["steps"], combined["false"]), (4, 2, 1, 1))
+        self.assertEqual(combined["false_categories"], {"obstacle": 1})
+        in_sample = max(jump_report.evaluate(option, t, data)["hits"] for t in jump_report.TAUS)
+        self.assertEqual(in_sample, 3)
+
+    def test_auroc_matches_scores_and_ties_count_half(self):
+        self.assertEqual(jump_report.auroc([0.9, 0.8, 0.1, 0.2], [True, True, False, False]), 1)
+        self.assertEqual(jump_report.auroc([0.5, 0.5], [True, False]), 0.5)
+        self.assertEqual(jump_report.auroc([0.1, 0.9], [True, False]), 0)
+
+
+class JumpReportOnStoredResultsTests(unittest.TestCase):
+    def test_option_a_reproduces_score_py_on_the_stored_decider_run(self):
+        folder = Path(__file__).parent
+        results = folder / "results"
+        stored = json.loads((results / "scores_20261017_instinct_v1_2.json").read_text())["pplx_v1_2/instinct_v1"]["action"]
+        data = jump_report.load_data(folder / "manifest.jsonl", folder / "labels/instinct-v1.jsonl", folder / "labels/instinct-v1-merged.jsonl")
+        run = jump_report.load_run([results / "pplx_v1_2_instinct_20261017_eval.jsonl"], "pplx_v1_2")
+        v1 = run.probs("instinct_v1")
+        option = jump_report.Option("a", "v1", lambda i, t: jump_report.top(v1[i]), None, "instinct_v1")
+        e = jump_report.evaluate(option, None, data)
+        self.assertAlmostEqual(e["hits"] / e["n"], stored["accuracy"])
+        self.assertAlmostEqual(e["ece"], stored["ece_10_bins"])
+        self.assertAlmostEqual(e["auroc"], stored["auroc_top_p"])
+        self.assertEqual((e["steps"], e["false"]), (0, 0))
+
+    def test_evaluate_counts_steps_false_jumps_and_where_they_fall(self):
+        data = jump_report.Data(
+            {"s": "obstacle", "w": "obstacle", "h": "hazard", "t": "target"},
+            {"s": True, "w": False, "h": False, "t": False},
+            {"v1": {"s": {"jump-forward"}, "w": {"stop"}, "h": {"stop"}, "t": {"forward-short"}}},
+        )
+        actions = {"s": ("jump-forward", 0.8), "w": ("jump-forward", 0.4), "h": ("jump-forward", 0.6), "t": ("forward-short", 0.9)}
+        e = jump_report.evaluate(jump_report.Option("x", "v1", lambda i, t: actions[i], None, ""), None, data)
+        self.assertEqual((e["hits"], e["steps"], e["n_steps"], e["false"], e["n_other"]), (2, 1, 1, 2, 3))
+        self.assertEqual(e["false_categories"], {"obstacle": 1, "hazard": 1})
+        self.assertEqual((e["hazard"], e["n_hazard"]), (0, 1))
+        self.assertEqual(e["auroc"], 1.0)
+        self.assertAlmostEqual(e["ece"], (0.2 + 0.1 + 0.4 + 0.6) / 4)
 
 
 class D1Tests(unittest.TestCase):
