@@ -198,7 +198,7 @@ function appliedUnder(journal: readonly SessionEvent[]): { action: string; path:
 	return out;
 }
 
-// These pin what the code does today when the mind changes the goal; they passed on first run (characterization), and fail if admission stops judging a reply by the identity it started under.
+// These pin what the code does when the mind changes the goal: they fail if admission stops judging a reply by the identity it started under.
 describe("the mind changes the goal while either mode runs", () => {
 	for (const actionMode of MODES) {
 		const path = MIND_WORLD_PATH[actionMode];
