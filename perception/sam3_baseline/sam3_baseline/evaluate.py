@@ -225,10 +225,18 @@ def main() -> None:
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("--detector", required=True)
     parser.add_argument("--no-mask-hud", action="store_true")
+    parser.add_argument(
+        "--rename", default="", help="prompt=noun pairs: score a rephrased prompt as the noun it stands for"
+    )
     args = parser.parse_args()
     analysis = Analysis(args.out_dir, [args.detector], mask_hud=not args.no_mask_hud)
     meta = json.loads((args.out_dir / f"{args.detector}.meta.json").read_text())
-    analysis.classes_of = lambda _detector: meta["classes"]
+    renames = dict(pair.split("=") for pair in args.rename.split(",") if pair)
+    for row in analysis.det[args.detector].values():
+        for d in row["detections"]:
+            d["name"] = renames.get(d["name"], d["name"])
+    classes = sorted({renames.get(c, c) for c in meta["classes"]})
+    analysis.classes_of = lambda _detector: classes
     truth, group = build_truth(analysis, labeler.repo_root())
     result = {
         "detector": args.detector,
@@ -240,7 +248,8 @@ def main() -> None:
         "mob_noun_confusion": mob_confusion(analysis, args.detector, truth),
         "cost": cost(analysis, args.detector, len(meta["classes"])),
     }
-    suffix = "" if result["mask_hud"] else "_raw"
+    result["renames"] = renames
+    suffix = ("" if result["mask_hud"] else "_raw") + ("_renamed" if renames else "")
     (args.out_dir / f"sam3_eval{suffix}.json").write_text(json.dumps(result, indent=1))
 
 
