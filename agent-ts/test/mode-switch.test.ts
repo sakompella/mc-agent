@@ -884,7 +884,7 @@ describe("for any order of switches, answers, delays and failures, from either s
 				await h.finish();
 				open.splice(open.indexOf(h), 1);
 			},
-			{ testCases: 25 },
+			{ testCases: 200 },
 		);
 	}, 180_000);
 });
