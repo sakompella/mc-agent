@@ -463,6 +463,9 @@ class InstinctLabelTests(unittest.TestCase):
         self.assertEqual(sum(sum(row.values()) for row in reports["b/instinct_v0"]["action_confusion_best_label"].values()), 0)
         with self.assertRaises(ValueError):
             score([STEP_CASE], records[1:2])
+        no_action = {**CASE, "id": "look"}
+        reports = score([no_action], [{"id": "look", "backend": "b", "variant": "instinct_v1", "answers": {"side": side}, "latency_s": 1}])
+        self.assertEqual(reports["b/instinct_v1"]["perception"]["accuracy"], 1)
 
     def test_read_labels_groups_by_variant(self):
         with tempfile.TemporaryDirectory() as folder:

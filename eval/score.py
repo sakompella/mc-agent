@@ -155,7 +155,7 @@ def read_labels(path):
 
 def labelled(case, variant, labels):
     """The case with the action question the variant asks, and the acceptable ids the labels file gives it."""
-    if variant not in INSTINCT_VARIANTS:
+    if variant not in INSTINCT_VARIANTS or all(q["id"] != "action" for q in case["questions"]):
         return case
     row = labels.get(variant, {}).get(case["id"])
     if row is None:
