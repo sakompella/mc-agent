@@ -124,6 +124,20 @@ describe("the simulated bridge keeps the rules of the real protocol", () => {
 		expect(checkBridgeLog(b.sim, 60)).toEqual([]);
 	});
 
+	test("a queued hold that the tick applies in the millisecond a revoke installs was applied before it, and the log check says so", async () => {
+		const b = new Bench();
+		await b.boot();
+		const { session, generation } = b.lease();
+		await b.clock.until(b.sim.submit({ session, generation, sequence: 1, commandId: commandId("h"), sourceFrame: b.frame, deadline: bridgeInstant(b.clock.now() + OFFSET + 2000), input: { kind: "hold", keys: ["forward"] } }));
+		const nextTick = Math.ceil((b.clock.now() + 5) / 50) * 50;
+		await b.clock.advance(nextTick - 4 - b.clock.now());
+		await b.clock.until(b.sim.revoke(session, generation + 1));
+		const [applied] = b.sim.applied;
+		expect(applied?.commandId).toBe(commandId("h"));
+		expect(b.sim.revokes.at(-1)?.installedAt).toBe(applied?.appliedAt);
+		expect(checkBridgeLog(b.sim, 60)).toEqual([]);
+	});
+
 	test("a bridge restart changes its boot id, forgets commands and releases keys; a frame from the old boot is refused", async () => {
 		const b = new Bench();
 		await b.boot();
