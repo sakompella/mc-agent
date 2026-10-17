@@ -92,6 +92,9 @@ class FakeBridge {
 	chatMode: "ok" | 409 | 500 | "garbage" | "drop-send" = "ok";
 	private readonly server: ReturnType<typeof Bun.serve>;
 
+	/** The mod's epoch milliseconds. A test that needs exact times replaces it. */
+	wall = (): number => Date.now();
+
 	/** Binds 127.0.0.1 itself, not every address: another program's listener on the same loopback port would otherwise answer in its place. */
 	constructor(port = 0) {
 		this.server = Bun.serve({ hostname: "127.0.0.1", port, fetch: (request) => this.handle(request) });
@@ -114,7 +117,7 @@ class FakeBridge {
 
 		if (path === "/screen") return this.screen === null ? new Response("not found", { status: 404 }) : Response.json(this.screen);
 
-		if (path === "/frame") return this.frameStatus === 200 ? new Response(FRAME, { headers: { "X-Frame-Id": "7", "X-Age-Ms": "12", "X-Captured-At-Ms": String(Date.now() - 12) } }) : new Response("", { status: this.frameStatus });
+		if (path === "/frame") return this.frameStatus === 200 ? new Response(FRAME, { headers: { "X-Frame-Id": "7", "X-Age-Ms": "12", "X-Captured-At-Ms": String(this.wall() - 12) } }) : new Response("", { status: this.frameStatus });
 
 		if (path === "/chat") return this.handleChat(request);
 
@@ -123,7 +126,7 @@ class FakeBridge {
 		if (request.method === "GET") {
 			if (!this.holdQueue) this.drain();
 
-			return Response.json({ applied_seq: this.appliedSeq, applied_at_ms: this.appliedAt, now_ms: Date.now() });
+			return Response.json({ applied_seq: this.appliedSeq, applied_at_ms: this.appliedAt, now_ms: this.wall() });
 		}
 
 		// SAFETY: the tests send only bodies the port built from InputBody.
@@ -159,7 +162,7 @@ class FakeBridge {
 
 		if (through <= this.appliedSeq) return;
 		this.appliedSeq = through;
-		this.appliedAt = Date.now();
+		this.appliedAt = this.wall();
 	}
 
 	private async handleChat(request: Request): Promise<Response> {
@@ -260,22 +263,35 @@ describe("BridgePort over the current bridge", () => {
 		bridge.stop();
 	});
 
-	test("a release is reported released only when the mod has applied it", async () => {
+	test("a release is reported released only when the mod has applied it, at the time the mod applied it", async () => {
+		const MOD_EPOCH = 1_700_000_000_000;
+		let now = systemClock.now();
 		const bridge = new FakeBridge();
 		bridge.holdQueue = true;
-		const { port, control } = await opened(bridge);
+		bridge.wall = () => MOD_EPOCH + now;
+		const port = new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: { now: () => now, sleep: systemClock.sleep }, timeoutMs: 150, sendChatTimeoutMs: 150 });
+		(await port.capabilities()).unwrap("capabilities");
+		const control = (await port.acquire(SESSION)).unwrap("acquire");
 		(await port.submit(command(port, control, { kind: "hold", keys: ["forward"] }, 4000))).unwrap("hold");
+		now += 100;
 		bridge.drain();
+		const heldAt = now;
+		now += 30;
 		const holding = (await port.status(control.id)).unwrap("held");
 		expect(holding.held).toEqual(["forward"]);
 		(await port.revoke(control.id, control.generation + 1)).unwrap("revoke");
+		now += 200;
 		const queued = (await port.status(control.id)).unwrap("queued release");
 		expect(queued.held).toEqual(["forward"]);
 		expect(queued.releasedAt).toBe(holding.releasedAt);
+		expect(holding.releasedAt).toBe(bridgeInstant(heldAt));
+		now += 150;
 		bridge.drain();
+		const releasedAt = now;
+		now += 30;
 		const released = (await port.status(control.id)).unwrap("applied release");
 		expect(released.held).toEqual([]);
-		expect(released.releasedAt).toBeGreaterThanOrEqual(holding.releasedAt ?? Number.POSITIVE_INFINITY);
+		expect(released.releasedAt).toBe(bridgeInstant(releasedAt));
 		bridge.stop();
 	});
 
