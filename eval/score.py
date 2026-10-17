@@ -10,6 +10,8 @@ from pathlib import Path
 import random
 import statistics
 
+from adapters import INSTINCT_VARIANTS, instinct_action_question, visible_input
+
 ACTIONS = [
     "forward",
     "forward_left",
@@ -46,7 +48,8 @@ def metrics(items):
         hit = ranking[0] in accepted
         correct.append(hit)
         top2.append(bool(set(ranking[:2]) & accepted))
-        target = 1 / len(accepted)
+        # An empty acceptable set (instinct_v0 on a case only a jump solves) is always wrong, with an all-zero target.
+        target = 1 / len(accepted) if accepted else 0
         briers.append(
             sum((probs[k] - (target if k in accepted else 0)) ** 2 for k in ids)
         )
@@ -142,8 +145,33 @@ def baselines(cases):
     return records
 
 
-def score(cases, records):
+def read_labels(path):
+    """Label rows from instinct_labels.py as {variant: {case id: row}}."""
+    labels = defaultdict(dict)
+    for row in map(json.loads, path.read_text().splitlines()):
+        labels[row["variant"]][row["id"]] = row
+    return labels
+
+
+def labelled(case, variant, labels):
+    """The case with the action question the variant asks, and the acceptable ids the labels file gives it."""
+    if variant not in INSTINCT_VARIANTS:
+        return case
+    row = labels.get(variant, {}).get(case["id"])
+    if row is None:
+        raise ValueError(f"No labels for {case['id']} {variant}; pass --labels")
+    action = {**instinct_action_question(variant), "acceptable": row["acceptable"]}
+    if row["best"] is not None:
+        action["best"] = row["best"]
+    return {
+        **case,
+        "questions": [action if q["id"] == "action" else q for q in case["questions"]],
+    }
+
+
+def score(cases, records, labels=None):
     by_id = {c["id"]: c for c in cases}
+    labels = labels or {}
     groups = defaultdict(list)
     seen = set()
     for record in records:
@@ -156,7 +184,7 @@ def score(cases, records):
     for (backend, variant), results in groups.items():
         items = []
         for result in results:
-            case = by_id[result["id"]]
+            case = labelled(by_id[result["id"]], variant, labels)
             for q in case["questions"]:
                 items.append((case, q, result["answers"][q["id"]]))
         report = {"n_cases": len(results), "overall": metrics(items)}
@@ -203,13 +231,18 @@ def score(cases, records):
             )
             for split in ("train", "hard")
         }
-        matrix = {label: {pred: 0 for pred in ACTIONS} for label in ACTIONS}
+        action_ids = next(
+            ([c["id"] for c in q["choices"]] for _, q, _ in items if q["id"] == "action"),
+            ACTIONS,
+        )
+        matrix = {label: {pred: 0 for pred in action_ids} for label in action_ids}
         failures = []
         for case, q, answer in items:
             prediction = answer["choice"]
             if q["id"] == "action":
-                label = q.get("best", q["acceptable"][0])
-                matrix[label][prediction] += 1
+                label = q.get("best", q["acceptable"][0] if q["acceptable"] else None)
+                if label is not None:
+                    matrix[label][prediction] += 1
             if prediction not in q["acceptable"]:
                 failures.append(
                     {
@@ -247,11 +280,14 @@ def main():
     parser.add_argument("--manifest", type=Path, default=Path("eval/manifest.jsonl"))
     parser.add_argument("--results", type=Path, nargs="*", default=[])
     parser.add_argument("--output", type=Path, default=Path("eval/scores.json"))
+    parser.add_argument(
+        "--labels",
+        type=Path,
+        help="Labels for the instinct variants (python3 eval/instinct_labels.py writes eval/labels/instinct-v1.jsonl)",
+    )
     args = parser.parse_args()
     cases = list(map(json.loads, args.manifest.read_text().splitlines()))
     records = baselines(cases)
-    from adapters import visible_input
-
     by_id = {case["id"]: case for case in cases}
     for path in args.results:
         incoming = list(map(json.loads, path.read_text().splitlines()))
@@ -273,7 +309,7 @@ def main():
                     f"Results do not match current model inputs: {record['id']} {record['variant']}"
                 )
         records.extend(incoming)
-    reports = score(cases, records)
+    reports = score(cases, records, read_labels(args.labels) if args.labels else None)
     args.output.write_text(json.dumps(reports, indent=2) + "\n")
     for name, r in reports.items():
         print(
