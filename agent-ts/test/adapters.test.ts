@@ -15,7 +15,7 @@ import { findEvaluatorLeaks } from "./leaks.ts";
 import { guiRequest, parseGuiAnswer, sonnetGui } from "../src/policy/gui-sonnet.ts";
 import type { GuiPacket } from "../src/policy/policy.ts";
 import { classifierPolicy, controlContext, failureOf, MOVEMENT_QUESTIONS, resultOf } from "../src/policy/classifier.ts";
-import { deciderApiKey, deciderModel, deciderProvider, mercuryModel, deciderRequest, envFileValue, normalizeAnswer, stateText } from "../src/policy/decider.ts";
+import { deciderApiKey, deciderFlashModel, deciderModel, deciderProvider, mercuryModel, deciderRequest, envFileValue, normalizeAnswer, stateText } from "../src/policy/decider.ts";
 import { haikuMockModel, haikuMockProvider, haikuRequest } from "../src/policy/haiku-mock.ts";
 import { type ChoiceSet, choiceIds, type ControlPacket, INSTINCT_CHOICE_SET, MOVEMENT_CHOICE_CRITERIA, MOVEMENT_CHOICE_IDS, MOVEMENT_CHOICE_SET, MOVEMENT_CHOICES } from "../src/policy/policy.ts";
 import { HttpError, scrub } from "../src/policy/wire.ts";
@@ -254,12 +254,12 @@ describe("decider service", () => {
 	};
 
 	test("the body is the pplx wire format: state is an array of text and an image part, criteria are objects", async () => {
-		const { result, sent } = await classifyWith([json({ model: "perplexity/pplx-decider-v1.1-27b-20261006", answers: good, usage })]);
+		const { result, sent } = await classifyWith([json({ model: "perplexity/pplx-decider-v1.2-20261016", answers: good, usage })]);
 		const request = sent[0]!;
 		expect(request.url).toBe("https://openrouter.ai/api/alpha/decisions");
 		expect(request.headers["user-agent"]).toBe("clef-minecraft-eval/1.0");
 		expect(request.headers.authorization).toBe(`Bearer ${SECRET}`);
-		expect(request.body.model).toBe("perplexity/pplx-decider-v1.1-27b");
+		expect(request.body.model).toBe("perplexity/pplx-decider-v1.2");
 		expect(request.body.state).toHaveLength(2);
 		expect(request.body.state[0]).toStartWith("Objective: Walk toward the open area ahead.");
 		expect(request.body.state[1]).toEqual({ type: "image_url", image_url: { url: `data:image/png;base64,${Buffer.from(PNG).toString("base64")}` } });
@@ -277,11 +277,26 @@ describe("decider service", () => {
 		models.setProvider(deciderProvider({ apiKey: () => SECRET, fetch }));
 		const [decider, mercury] = [await models.classify(deciderModel(), YES_NO_CONTEXT()), await models.classify(mercuryModel(), YES_NO_CONTEXT())];
 		expect(mercury.stopReason).toBe("stop");
-		expect(decider.model).toBe("perplexity/pplx-decider-v1.1-27b");
+		expect(decider.model).toBe("perplexity/pplx-decider-v1.2");
 		expect(mercury.model).toBe("inception/mercury-decide");
 		expect(sent[1]!.url).toBe(sent[0]!.url);
 		expect(sent[1]!.headers).toEqual(sent[0]!.headers);
 		expect(sent[1]!.body).toEqual({ ...sent[0]!.body, model: "inception/mercury-decide" });
+	});
+
+	test("Decider Flash gets the Decider's body with its own model id, through the same endpoint and key, and is priced at half when the reply gives no cost", async () => {
+		const unbilled = { input_tokens: 1225, output_tokens: 3 };
+		const { fetch, sent } = scriptedFetch([json({ answers: good, usage: unbilled }), json({ answers: good, usage: unbilled })]);
+		const models = createModels();
+		models.setProvider(deciderProvider({ apiKey: () => SECRET, fetch }));
+		const [decider, flash] = [await models.classify(deciderModel(), YES_NO_CONTEXT()), await models.classify(deciderFlashModel(), YES_NO_CONTEXT())];
+		expect(flash.stopReason).toBe("stop");
+		expect(flash.model).toBe("perplexity/pplx-decider-flash-v1.2");
+		expect(sent[1]!.url).toBe(sent[0]!.url);
+		expect(sent[1]!.headers).toEqual(sent[0]!.headers);
+		expect(sent[1]!.body).toEqual({ ...sent[0]!.body, model: "perplexity/pplx-decider-flash-v1.2" });
+		expect(decider.usage?.cost.total).toBeCloseTo(0.0000245, 12);
+		expect(flash.usage?.cost.total).toBeCloseTo(0.00001225, 12);
 	});
 
 	test("an answer wrapped in `result` and a noul answer are read like normalize_answers reads them", async () => {

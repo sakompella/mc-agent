@@ -82,6 +82,14 @@ def metrics(items):
         if n_single
         else None
     )
+    right = [p for p, hit in zip(confidence, correct) if hit]
+    wrong = [p for p, hit in zip(confidence, correct) if not hit]
+    # How well the top probability separates acceptable answers from the rest (Mann-Whitney; ties count half).
+    auroc = (
+        sum((r > w) + 0.5 * (r == w) for r in right for w in wrong) / (len(right) * len(wrong))
+        if right and wrong
+        else None
+    )
     return {
         "n_questions": len(items),
         "n_single_answer": n_single,
@@ -90,6 +98,7 @@ def metrics(items):
         "top2": statistics.mean(top2),
         "brier": statistics.mean(briers),
         "ece_10_bins": ece,
+        "auroc_top_p": auroc,
         "mean_confidence": statistics.mean(confidence),
         "uniform_expected_accuracy": statistics.mean(expected_random),
         "uniform_expected_top2": statistics.mean(expected_random_top2),

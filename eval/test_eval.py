@@ -329,6 +329,17 @@ class AdapterTests(unittest.TestCase):
         self.assertAlmostEqual(result["brier"], 0.08)
         self.assertAlmostEqual(result["ece_10_bins"], 0.2)
 
+    def test_auroc_ranks_top_probability_of_right_answers_over_wrong_ones(self):
+        def answer(left):
+            return {"probabilities": {"left": left, "right": 1 - left}, "choice": "left" if left >= 0.5 else "right"}
+
+        right_high, wrong, right_low, right_tied = answer(0.9), answer(0.3), answer(0.6), answer(0.7)
+        q = CASE["questions"][0]
+        result = metrics([(CASE, q, a) for a in (right_high, wrong, right_low, right_tied)])
+        # Wrong top P is 0.7. Right ones: 0.9 above it, 0.6 below, 0.7 tied (counts half).
+        self.assertAlmostEqual(result["auroc_top_p"], 0.5)
+        self.assertIsNone(metrics([(CASE, q, right_high)])["auroc_top_p"])
+
     def test_hard_labels_do_not_fit_prior(self):
         hard = copy.deepcopy(CASE)
         hard["id"] = "heldout"

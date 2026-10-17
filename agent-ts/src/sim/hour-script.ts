@@ -20,6 +20,19 @@ const lastUser = (context: TranscriptContext): Seen => {
 	return { text: body, view: image === undefined ? null : decodeFrame(new Uint8Array(Buffer.from(image.data, "base64"))) };
 };
 
+/** The text of every event the model has not answered yet. Several can arrive between two answers, in an order the timing sets. */
+const unanswered = (context: TranscriptContext): string[] => {
+	const bodies: string[] = [];
+
+	for (const message of [...context.messages].reverse()) {
+		if (message.role === "assistant") break;
+
+		if (message.role === "user") bodies.push(Array.isArray(message.content) ? message.content.map((b) => (b.type === "text" ? b.text : "")).join("\n") : message.content);
+	}
+
+	return bodies.reverse();
+};
+
 export type AgentScriptOptions = {
 	clock: Clock;
 	/** How long the main model "thinks" before each answer. */
@@ -44,7 +57,6 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 	let chopped = 0;
 	let jobs = 0;
 	let goal = 2;
-	let lastWood = 0;
 	let following = false;
 	let passive = false;
 	const seen: Seen[] = [];
@@ -62,16 +74,12 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 
 		if (last?.role === "toolResult") return fauxAssistantMessage(fauxText("Okay."));
 		const { text: body, view } = event;
-
-		if (view !== null) {
-			if (view.wood < lastWood) goal = 2;
-			lastWood = view.wood;
-		}
-
+		const fresh = unanswered(context);
+		const died = fresh.some((b) => /You died/.test(b));
 		const tools: ReturnType<typeof fauxToolCall>[] = [];
 		const move = (instruction: string, seconds = 20) => tools.push(fauxToolCall("move", { instruction, seconds }));
 		const note = (value: string) => tools.push(fauxToolCall("notes", { text: value }));
-		const message = /^\S+ wrote in chat: "([^"]*)"/.exec(body);
+		const message = fresh.map((b) => /^\S+ wrote in chat: "([^"]*)"/.exec(b)).find((m) => m !== null) ?? null;
 
 		if (message !== null) {
 			const said = message[1] ?? "";
@@ -114,7 +122,7 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 			return fauxAssistantMessage([fauxText("Chopping."), ...tools], { stopReason: "toolUse" });
 		}
 
-		if (/You died/.test(body)) {
+		if (died) {
 			goal = 2;
 			note(`I died. My belongings and place are uncertain. Job ${jobs} was in progress. Goal ${goal} logs.`);
 			move("look around, then walk to the nearest tree");

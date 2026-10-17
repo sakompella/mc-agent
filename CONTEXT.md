@@ -47,7 +47,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **chat gap**: chat the agent cannot have: the game client restarted, or its buffer dropped messages before they were read. It is journaled and logged, not shown to a model (ADR-0033).
 - **mind**: the slow layer (Opus 5.5) that holds purpose, goals and plans, and handles chat (ADR-0021). _Avoid_: planner, for this layer.
 - **movement**: the layer that chooses each action in careful mode (Sonnet 5.5 for now). In cruise mode it looks in now and then (a **review**).
-- **instinct**: the fast decision model (the Decider) that updates the movement in cruise mode.
+- **instinct**: the fast decision model (the Decider, Perplexity Decider v1.2 by default; Decider Flash v1.2 is selectable) that updates the movement in cruise mode.
 - **cruise mode**: the agent keeps moving by default while **instinct** updates the movement often, and **movement** may ask for careful through a **review**.
 - **careful mode**: **instinct** is off and **movement** chooses each action, and may switch to cruise.
 - **switch**: a change of action mode. Only the mind (its `mode` tool) and movement (its `cruise` answer in careful, or a **review** in cruise) switch; no harness rule does (ADR-0022, ADR-0037).

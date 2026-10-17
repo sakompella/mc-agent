@@ -16,8 +16,10 @@ import { fixedRunBodies } from "./request-bodies.ts";
  * earlier lines did not change. It was rewritten for the action mode line (#12): the main model's seven bodies gained that line. It was rewritten
  * for the `mode` tool (#13): the main model's seven bodies gained the tool and the layers' wording in `move` and the mode line. It was rewritten
  * for careful movement's cruise answer (#13): the careful bodies' system text gained that answer. It was rewritten again for the `mode` tool's
- * description (#13): the main model's seven bodies changed in that one sentence. It was rewritten for the claim that is recorded when made (#24): one
- * `say` result in the seventh main body. It was rewritten for the `reconsider` tool (#26): the main model's seven bodies gained the tool after `say`.
+ * description (#13): the main model's seven bodies changed in that one sentence. It was rewritten for the Decider's new model id
+ * (`perplexity/pplx-decider-v1.2`, replacing v1.1 27B): only `model` changed, in the Decider's request bodies. It was rewritten for the claim that is
+ * recorded when made (#24): one `say` result in the seventh main body. It was rewritten for the `reconsider` tool (#26): the main model's seven bodies
+ * gained the tool after `say`.
  *
  * When a request changes on purpose, rewrite the file in place and say in the commit what changed:
  *
