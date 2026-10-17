@@ -14,6 +14,7 @@ Spend on the new variants (jump_noul, jump_choice, instinct_v1_merged; both runs
 | b: jump_choice | 0.50 | 124/144 (86.1%) | 24/24 | 0/12 | 1/132 (target 1) | 0.231 | 0.836 | 599 | 0.0120 |
 | b: jump_choice, forward only | 0.50 | 124/144 (86.1%) | 24/24 | 0/12 | 1/132 (target 1) | 0.231 | 0.836 | 599 | 0.0120 |
 | c: threshold on P(jump-forward) | 0.14 (in-sample) | 129/144 (89.6%) | 23/24 | 5/12 | 1/132 (hazard 1) | 0.280 | 0.882 | 558 | 0.0112 |
+| c: threshold, forward only | 0.14 (in-sample) | 130/144 (90.3%) | 24/24 | 5/12 | 0/132 | 0.286 | 0.869 | 558 | 0.0112 |
 | d1: forward merged after the fact | - | 125/144 (86.8%) | 23/24 | 0/12 | 0/132 | 0.194 | 0.802 | 558 | 0.0112 |
 | d2: instinct_v1_merged | - | 123/144 (85.4%) | 24/24 | 0/12 | 0/132 | 0.203 | 0.834 | 537 | 0.0107 |
 | d1 + b: jump_noul | 0.50 | 126/144 (87.5%) | 23/24 | 0/12 | 1/132 (target 1) | 0.205 | 0.686 | 579 | 0.0116 |
@@ -44,6 +45,16 @@ Spend on the new variants (jump_noul, jump_choice, instinct_v1_merged; both runs
 | c: threshold on P(jump-forward) | 0.03 | 107/144 | 11/12 | 36/132 (hazard 14, hostile 1, open_path 16, target 5) |
 | c: threshold on P(jump-forward) | 0.02 | 98/144 | 11/12 | 45/132 (hazard 16, hostile 1, obstacle 1, open_path 20, target 7) |
 | c: threshold on P(jump-forward) | 0.01 | 79/144 | 12/12 | 65/132 (hazard 17, hostile 7, obstacle 9, open_path 23, target 9) |
+| c: threshold, forward only | none | 125/144 | 0/12 | 0/132 |
+| c: threshold, forward only | 0.30 | 125/144 | 0/12 | 0/132 |
+| c: threshold, forward only | 0.20 | 125/144 | 0/12 | 0/132 |
+| c: threshold, forward only | 0.15 | 128/144 | 3/12 | 0/132 |
+| c: threshold, forward only | 0.10 | 129/144 | 8/12 | 4/132 (open_path 3, target 1) |
+| c: threshold, forward only | 0.07 | 126/144 | 8/12 | 9/132 (open_path 5, target 4) |
+| c: threshold, forward only | 0.05 | 126/144 | 9/12 | 10/132 (open_path 6, target 4) |
+| c: threshold, forward only | 0.03 | 121/144 | 9/12 | 15/132 (open_path 11, target 4) |
+| c: threshold, forward only | 0.02 | 117/144 | 9/12 | 19/132 (open_path 15, target 4) |
+| c: threshold, forward only | 0.01 | 114/144 | 9/12 | 22/132 (open_path 18, target 4) |
 | d1 + c | none | 125/144 | 0/12 | 0/132 |
 | d1 + c | 0.30 | 125/144 | 0/12 | 0/132 |
 | d1 + c | 0.20 | 125/144 | 0/12 | 0/132 |
@@ -76,6 +87,7 @@ Spend on the new variants (jump_noul, jump_choice, instinct_v1_merged; both runs
 | b: jump_choice | 0.50 | 124/144 (86.1%) | 24/24 | 0/12 | 1/132 (target 1) | 0.231 | 0.836 | 599 | 0.0120 |
 | b: jump_choice, forward only | 0.50 | 124/144 (86.1%) | 24/24 | 0/12 | 1/132 (target 1) | 0.231 | 0.836 | 599 | 0.0120 |
 | c: threshold on P(jump-forward) | 0.14 (in-sample) | 129/144 (89.6%) | 23/24 | 5/12 | 1/132 (hazard 1) | 0.280 | 0.882 | 558 | 0.0112 |
+| c: threshold, forward only | 0.14 (in-sample) | 130/144 (90.3%) | 24/24 | 5/12 | 0/132 | 0.286 | 0.869 | 558 | 0.0112 |
 | d1: forward merged after the fact | - | 125/144 (86.8%) | 23/24 | 0/12 | 0/132 | 0.194 | 0.802 | 558 | 0.0112 |
 | d2: instinct_v1_merged | - | 123/144 (85.4%) | 24/24 | 0/12 | 0/132 | 0.203 | 0.834 | 537 | 0.0107 |
 | d1 + b: jump_noul | 0.50 | 126/144 (87.5%) | 23/24 | 0/12 | 1/132 (target 1) | 0.205 | 0.686 | 579 | 0.0116 |
@@ -106,6 +118,16 @@ Spend on the new variants (jump_noul, jump_choice, instinct_v1_merged; both runs
 | c: threshold on P(jump-forward) | 0.03 | 107/144 | 11/12 | 36/132 (hazard 14, hostile 1, open_path 16, target 5) |
 | c: threshold on P(jump-forward) | 0.02 | 98/144 | 11/12 | 45/132 (hazard 16, hostile 1, obstacle 1, open_path 20, target 7) |
 | c: threshold on P(jump-forward) | 0.01 | 79/144 | 12/12 | 65/132 (hazard 17, hostile 7, obstacle 9, open_path 23, target 9) |
+| c: threshold, forward only | none | 125/144 | 0/12 | 0/132 |
+| c: threshold, forward only | 0.30 | 125/144 | 0/12 | 0/132 |
+| c: threshold, forward only | 0.20 | 125/144 | 0/12 | 0/132 |
+| c: threshold, forward only | 0.15 | 128/144 | 3/12 | 0/132 |
+| c: threshold, forward only | 0.10 | 129/144 | 8/12 | 4/132 (open_path 3, target 1) |
+| c: threshold, forward only | 0.07 | 126/144 | 8/12 | 9/132 (open_path 5, target 4) |
+| c: threshold, forward only | 0.05 | 126/144 | 9/12 | 10/132 (open_path 6, target 4) |
+| c: threshold, forward only | 0.03 | 121/144 | 9/12 | 15/132 (open_path 11, target 4) |
+| c: threshold, forward only | 0.02 | 117/144 | 9/12 | 19/132 (open_path 15, target 4) |
+| c: threshold, forward only | 0.01 | 114/144 | 9/12 | 22/132 (open_path 18, target 4) |
 | d1 + c | none | 125/144 | 0/12 | 0/132 |
 | d1 + c | 0.30 | 125/144 | 0/12 | 0/132 |
 | d1 + c | 0.20 | 125/144 | 0/12 | 0/132 |
@@ -140,6 +162,7 @@ Case split, run 1: tau chosen on cases A and scored on B, and the reverse; B and
 | b: jump_choice | other half of the cases | 0.21 / none | 122/144 (84.7%) | 21/24 | 3/12 | 7/132 (hazard 3, open_path 1, target 3) |
 | b: jump_choice, forward only | other half of the cases | 0.21 / 0.20 | 129/144 (89.6%) | 24/24 | 7/12 | 5/132 (open_path 1, target 4) |
 | c: threshold on P(jump-forward) | other half of the cases | 0.13 / 0.14 | 128/144 (88.9%) | 23/24 | 5/12 | 2/132 (hazard 1, open_path 1) |
+| c: threshold, forward only | other half of the cases | 0.13 / 0.14 | 129/144 (89.6%) | 24/24 | 5/12 | 1/132 (open_path 1) |
 | d1 + b: jump_noul | other half of the cases | 0.21 / 0.22 | 129/144 (89.6%) | 22/24 | 5/12 | 6/132 (hazard 2, target 4) |
 | d1 + b: jump_choice | other half of the cases | 0.21 / none | 125/144 (86.8%) | 21/24 | 3/12 | 7/132 (hazard 3, open_path 1, target 3) |
 | d1 + c | other half of the cases | 0.13 / 0.14 | 129/144 (89.6%) | 23/24 | 5/12 | 2/132 (hazard 1, open_path 1) |
@@ -155,6 +178,7 @@ Case split, run 2: tau chosen on cases A and scored on B, and the reverse; B and
 | b: jump_choice | other half of the cases | 0.21 / none | 122/144 (84.7%) | 21/24 | 3/12 | 7/132 (hazard 3, open_path 1, target 3) |
 | b: jump_choice, forward only | other half of the cases | 0.21 / 0.20 | 129/144 (89.6%) | 24/24 | 7/12 | 5/132 (open_path 1, target 4) |
 | c: threshold on P(jump-forward) | other half of the cases | 0.13 / 0.14 | 128/144 (88.9%) | 23/24 | 5/12 | 2/132 (hazard 1, open_path 1) |
+| c: threshold, forward only | other half of the cases | 0.13 / 0.14 | 129/144 (89.6%) | 24/24 | 5/12 | 1/132 (open_path 1) |
 | d1 + b: jump_noul | other half of the cases | 0.21 / 0.22 | 129/144 (89.6%) | 22/24 | 5/12 | 6/132 (hazard 2, target 4) |
 | d1 + b: jump_choice | other half of the cases | 0.21 / none | 125/144 (86.8%) | 21/24 | 3/12 | 7/132 (hazard 3, open_path 1, target 3) |
 | d1 + c | other half of the cases | 0.13 / 0.14 | 129/144 (89.6%) | 23/24 | 5/12 | 2/132 (hazard 1, open_path 1) |
@@ -169,6 +193,7 @@ Run split: tau chosen on all 144 cases of one run and scored on all 144 of the o
 | b: jump_choice | run 1, scored on run 2 | 0.23 | 127/144 (88.2%) | 23/24 | 5/12 | 5/132 (hazard 1, target 4) |
 | b: jump_choice, forward only | run 1, scored on run 2 | 0.20 | 130/144 (90.3%) | 24/24 | 8/12 | 5/132 (open_path 1, target 4) |
 | c: threshold on P(jump-forward) | run 1, scored on run 2 | 0.14 | 129/144 (89.6%) | 23/24 | 5/12 | 1/132 (hazard 1) |
+| c: threshold, forward only | run 1, scored on run 2 | 0.14 | 130/144 (90.3%) | 24/24 | 5/12 | 0/132 |
 | d1 + b: jump_noul | run 1, scored on run 2 | 0.22 | 130/144 (90.3%) | 23/24 | 5/12 | 4/132 (hazard 1, target 3) |
 | d1 + b: jump_choice | run 1, scored on run 2 | 0.23 | 130/144 (90.3%) | 23/24 | 5/12 | 5/132 (hazard 1, target 4) |
 | d1 + c | run 1, scored on run 2 | 0.14 | 130/144 (90.3%) | 23/24 | 5/12 | 1/132 (hazard 1) |
@@ -178,6 +203,7 @@ Run split: tau chosen on all 144 cases of one run and scored on all 144 of the o
 | b: jump_choice | run 2, scored on run 1 | 0.23 | 127/144 (88.2%) | 23/24 | 5/12 | 5/132 (hazard 1, target 4) |
 | b: jump_choice, forward only | run 2, scored on run 1 | 0.20 | 130/144 (90.3%) | 24/24 | 8/12 | 5/132 (open_path 1, target 4) |
 | c: threshold on P(jump-forward) | run 2, scored on run 1 | 0.14 | 129/144 (89.6%) | 23/24 | 5/12 | 1/132 (hazard 1) |
+| c: threshold, forward only | run 2, scored on run 1 | 0.14 | 130/144 (90.3%) | 24/24 | 5/12 | 0/132 |
 | d1 + b: jump_noul | run 2, scored on run 1 | 0.22 | 130/144 (90.3%) | 23/24 | 5/12 | 4/132 (hazard 1, target 3) |
 | d1 + b: jump_choice | run 2, scored on run 1 | 0.23 | 130/144 (90.3%) | 23/24 | 5/12 | 5/132 (hazard 1, target 4) |
 | d1 + c | run 2, scored on run 1 | 0.14 | 130/144 (90.3%) | 23/24 | 5/12 | 1/132 (hazard 1) |
@@ -198,6 +224,7 @@ Spend on the new variants (jump_noul, jump_choice, instinct_v1_merged; both runs
 | b: jump_choice | 0.50 | 123/144 (85.4%) | 23/24 | 3/12 | 3/132 (hazard 1, hostile 1, obstacle 1) | 0.075 | 0.725 | 696 | 0.0139 |
 | b: jump_choice, forward only | 0.50 | 125/144 (86.8%) | 24/24 | 2/12 | 0/132 | 0.073 | 0.704 | 696 | 0.0139 |
 | c: threshold on P(jump-forward) | 0.03 (in-sample) | 132/144 (91.7%) | 24/24 | 8/12 | 0/132 | 0.123 | 0.605 | 633 | 0.0127 |
+| c: threshold, forward only | 0.03 (in-sample) | 131/144 (91.0%) | 24/24 | 7/12 | 0/132 | 0.112 | 0.630 | 633 | 0.0127 |
 | d1: forward merged after the fact | - | 127/144 (88.2%) | 24/24 | 3/12 | 0/132 | 0.087 | 0.762 | 633 | 0.0127 |
 | d2: instinct_v1_merged | - | 127/144 (88.2%) | 24/24 | 4/12 | 0/132 | 0.059 | 0.779 | 607 | 0.0121 |
 | d1 + b: jump_noul | 0.50 | 126/144 (87.5%) | 24/24 | 3/12 | 1/132 (hostile 1) | 0.079 | 0.684 | 672 | 0.0134 |
@@ -228,6 +255,16 @@ Spend on the new variants (jump_noul, jump_choice, instinct_v1_merged; both runs
 | c: threshold on P(jump-forward) | 0.03 | 132/144 | 8/12 | 0/132 |
 | c: threshold on P(jump-forward) | 0.02 | 130/144 | 9/12 | 3/132 (hazard 2, target 1) |
 | c: threshold on P(jump-forward) | 0.01 | 123/144 | 9/12 | 11/132 (hazard 6, hostile 1, obstacle 1, open_path 1, target 2) |
+| c: threshold, forward only | none | 127/144 | 3/12 | 0/132 |
+| c: threshold, forward only | 0.30 | 127/144 | 3/12 | 0/132 |
+| c: threshold, forward only | 0.20 | 127/144 | 3/12 | 0/132 |
+| c: threshold, forward only | 0.15 | 127/144 | 3/12 | 0/132 |
+| c: threshold, forward only | 0.10 | 128/144 | 4/12 | 0/132 |
+| c: threshold, forward only | 0.07 | 128/144 | 4/12 | 0/132 |
+| c: threshold, forward only | 0.05 | 130/144 | 6/12 | 0/132 |
+| c: threshold, forward only | 0.03 | 131/144 | 7/12 | 0/132 |
+| c: threshold, forward only | 0.02 | 130/144 | 7/12 | 1/132 (target 1) |
+| c: threshold, forward only | 0.01 | 129/144 | 7/12 | 2/132 (target 2) |
 | d1 + c | none | 127/144 | 3/12 | 0/132 |
 | d1 + c | 0.30 | 127/144 | 3/12 | 0/132 |
 | d1 + c | 0.20 | 127/144 | 3/12 | 0/132 |
@@ -260,6 +297,7 @@ Spend on the new variants (jump_noul, jump_choice, instinct_v1_merged; both runs
 | b: jump_choice | 0.50 | 123/144 (85.4%) | 23/24 | 3/12 | 3/132 (hazard 1, hostile 1, obstacle 1) | 0.068 | 0.739 | 696 | 0.0139 |
 | b: jump_choice, forward only | 0.50 | 125/144 (86.8%) | 24/24 | 2/12 | 0/132 | 0.069 | 0.707 | 696 | 0.0139 |
 | c: threshold on P(jump-forward) | 0.05 (in-sample) | 130/144 (90.3%) | 24/24 | 7/12 | 0/132 | 0.095 | 0.673 | 635 | 0.0127 |
+| c: threshold, forward only | 0.05 (in-sample) | 130/144 (90.3%) | 24/24 | 7/12 | 0/132 | 0.095 | 0.673 | 635 | 0.0127 |
 | d1: forward merged after the fact | - | 125/144 (86.8%) | 24/24 | 2/12 | 0/132 | 0.083 | 0.814 | 635 | 0.0127 |
 | d2: instinct_v1_merged | - | 127/144 (88.2%) | 24/24 | 4/12 | 0/132 | 0.071 | 0.777 | 607 | 0.0121 |
 | d1 + b: jump_noul | 0.50 | 126/144 (87.5%) | 24/24 | 3/12 | 1/132 (hostile 1) | 0.093 | 0.678 | 673 | 0.0135 |
@@ -290,6 +328,16 @@ Spend on the new variants (jump_noul, jump_choice, instinct_v1_merged; both runs
 | c: threshold on P(jump-forward) | 0.03 | 129/144 | 7/12 | 1/132 (target 1) |
 | c: threshold on P(jump-forward) | 0.02 | 128/144 | 8/12 | 3/132 (hazard 2, target 1) |
 | c: threshold on P(jump-forward) | 0.01 | 123/144 | 9/12 | 10/132 (hazard 5, hostile 1, obstacle 1, open_path 1, target 2) |
+| c: threshold, forward only | none | 125/144 | 2/12 | 0/132 |
+| c: threshold, forward only | 0.30 | 126/144 | 3/12 | 0/132 |
+| c: threshold, forward only | 0.20 | 126/144 | 3/12 | 0/132 |
+| c: threshold, forward only | 0.15 | 126/144 | 3/12 | 0/132 |
+| c: threshold, forward only | 0.10 | 127/144 | 4/12 | 0/132 |
+| c: threshold, forward only | 0.07 | 129/144 | 6/12 | 0/132 |
+| c: threshold, forward only | 0.05 | 130/144 | 7/12 | 0/132 |
+| c: threshold, forward only | 0.03 | 129/144 | 7/12 | 1/132 (target 1) |
+| c: threshold, forward only | 0.02 | 129/144 | 7/12 | 1/132 (target 1) |
+| c: threshold, forward only | 0.01 | 128/144 | 7/12 | 2/132 (target 2) |
 | d1 + c | none | 125/144 | 2/12 | 0/132 |
 | d1 + c | 0.30 | 126/144 | 3/12 | 0/132 |
 | d1 + c | 0.20 | 126/144 | 3/12 | 0/132 |
@@ -324,6 +372,7 @@ Case split, run 1: tau chosen on cases A and scored on B, and the reverse; B and
 | b: jump_choice | other half of the cases | 0.09 / 0.77 | 123/144 (85.4%) | 20/24 | 5/12 | 5/132 (hazard 4, hostile 1) |
 | b: jump_choice, forward only | other half of the cases | 0.09 / 0.07 | 127/144 (88.2%) | 24/24 | 5/12 | 1/132 (open_path 1) |
 | c: threshold on P(jump-forward) | other half of the cases | 0.06 / 0.03 | 129/144 (89.6%) | 24/24 | 5/12 | 0/132 |
+| c: threshold, forward only | other half of the cases | 0.06 / 0.03 | 129/144 (89.6%) | 24/24 | 5/12 | 0/132 |
 | d1 + b: jump_noul | other half of the cases | 0.29 / 0.07 | 127/144 (88.2%) | 24/24 | 5/12 | 2/132 (hostile 1, obstacle 1) |
 | d1 + b: jump_choice | other half of the cases | 0.09 / 0.77 | 124/144 (86.1%) | 20/24 | 5/12 | 5/132 (hazard 4, hostile 1) |
 | d1 + c | other half of the cases | 0.06 / 0.03 | 129/144 (89.6%) | 24/24 | 5/12 | 0/132 |
@@ -339,6 +388,7 @@ Case split, run 2: tau chosen on cases A and scored on B, and the reverse; B and
 | b: jump_choice | other half of the cases | 0.10 / 0.86 | 123/144 (85.4%) | 22/24 | 3/12 | 3/132 (hazard 2, hostile 1) |
 | b: jump_choice, forward only | other half of the cases | 0.10 / 0.09 | 127/144 (88.2%) | 24/24 | 4/12 | 0/132 |
 | c: threshold on P(jump-forward) | other half of the cases | 0.05 / 0.07 | 129/144 (89.6%) | 24/24 | 6/12 | 0/132 |
+| c: threshold, forward only | other half of the cases | 0.05 / 0.07 | 129/144 (89.6%) | 24/24 | 6/12 | 0/132 |
 | d1 + b: jump_noul | other half of the cases | 0.67 / 0.07 | 127/144 (88.2%) | 24/24 | 5/12 | 2/132 (hostile 1, obstacle 1) |
 | d1 + b: jump_choice | other half of the cases | 0.10 / 0.86 | 123/144 (85.4%) | 22/24 | 3/12 | 3/132 (hazard 2, hostile 1) |
 | d1 + c | other half of the cases | 0.05 / 0.07 | 129/144 (89.6%) | 24/24 | 6/12 | 0/132 |
@@ -353,6 +403,7 @@ Run split: tau chosen on all 144 cases of one run and scored on all 144 of the o
 | b: jump_choice | run 1, scored on run 2 | 0.09 | 126/144 (87.5%) | 21/24 | 8/12 | 5/132 (hazard 3, hostile 1, obstacle 1) |
 | b: jump_choice, forward only | run 1, scored on run 2 | 0.09 | 128/144 (88.9%) | 24/24 | 5/12 | 0/132 |
 | c: threshold on P(jump-forward) | run 1, scored on run 2 | 0.03 | 129/144 (89.6%) | 24/24 | 7/12 | 1/132 (target 1) |
+| c: threshold, forward only | run 1, scored on run 2 | 0.03 | 129/144 (89.6%) | 24/24 | 7/12 | 1/132 (target 1) |
 | d1 + b: jump_noul | run 1, scored on run 2 | 0.07 | 130/144 (90.3%) | 23/24 | 9/12 | 4/132 (hazard 1, hostile 1, obstacle 1, open_path 1) |
 | d1 + b: jump_choice | run 1, scored on run 2 | 0.09 | 126/144 (87.5%) | 21/24 | 8/12 | 5/132 (hazard 3, hostile 1, obstacle 1) |
 | d1 + c | run 1, scored on run 2 | 0.03 | 129/144 (89.6%) | 24/24 | 7/12 | 1/132 (target 1) |
@@ -362,6 +413,7 @@ Run split: tau chosen on all 144 cases of one run and scored on all 144 of the o
 | b: jump_choice | run 2, scored on run 1 | 0.09 | 126/144 (87.5%) | 20/24 | 9/12 | 6/132 (hazard 4, hostile 1, obstacle 1) |
 | b: jump_choice, forward only | run 2, scored on run 1 | 0.09 | 128/144 (88.9%) | 24/24 | 5/12 | 0/132 |
 | c: threshold on P(jump-forward) | run 2, scored on run 1 | 0.05 | 130/144 (90.3%) | 24/24 | 6/12 | 0/132 |
+| c: threshold, forward only | run 2, scored on run 1 | 0.05 | 130/144 (90.3%) | 24/24 | 6/12 | 0/132 |
 | d1 + b: jump_noul | run 2, scored on run 1 | 0.07 | 130/144 (90.3%) | 23/24 | 9/12 | 3/132 (hazard 1, hostile 1, obstacle 1) |
 | d1 + b: jump_choice | run 2, scored on run 1 | 0.09 | 127/144 (88.2%) | 20/24 | 9/12 | 6/132 (hazard 4, hostile 1, obstacle 1) |
 | d1 + c | run 2, scored on run 1 | 0.05 | 130/144 (90.3%) | 24/24 | 6/12 | 0/132 |

@@ -7,6 +7,7 @@ Options (see eval/results/2026-10-18-instinct-jump-options.md):
        question; composed in code. A yes (P >= tau, 0.5 by default) gives `jump-forward`, unless the movement
        answer is a hand-back, which wins. The "forward only" rows let a yes upgrade only a forward answer.
   c    a threshold on P(jump-forward) read from option a: `jump-forward` when P >= tau, else the argmax.
+       (The "forward only" row lets it replace only a forward argmax.)
   d1   a, with P(forward-short) + P(forward-medium) summed into one `forward` before the argmax.
   d2   instinct_v1_merged: one `forward` option asked, in place of the two.
   Combinations: d1 with b or c, and d2 with c.
@@ -64,11 +65,13 @@ def compose_question(movement, p_jump, tau=0.5, forward_only=False):
     return "jump-forward", p_jump
 
 
-def compose_threshold(probs, tau):
-    """`jump-forward` when its probability is at least tau, else the argmax of the same distribution."""
-    if probs["jump-forward"] >= tau:
+def compose_threshold(probs, tau, forward_only=False):
+    """`jump-forward` when its probability is at least tau, else the argmax of the same distribution.
+    With forward_only, the threshold replaces only a forward argmax."""
+    choice, p = top(probs)
+    if probs["jump-forward"] >= tau and (choice in FORWARDS or not forward_only):
         return "jump-forward", probs["jump-forward"]
-    return top(probs)
+    return choice, p
 
 
 def choose_tau(ids, decide, accepted, grid=TAUS):
@@ -153,6 +156,7 @@ def options(run):
         ]
     result += [
         Option("c: threshold on P(jump-forward)", "v1", lambda i, t: compose_threshold(v1[i], t), math.inf, "instinct_v1"),
+        Option("c: threshold, forward only", "v1", lambda i, t: compose_threshold(v1[i], t, True), math.inf, "instinct_v1"),
         Option("d1: forward merged after the fact", "merged", lambda i, t: top(merge_forward(v1[i])), None, "instinct_v1"),
         Option("d2: instinct_v1_merged", "merged", lambda i, t: top(merged[i]), None, "instinct_v1_merged"),
     ]
@@ -278,6 +282,7 @@ def table_of_curves(run, data):
     by_name = {o.name: o for o in options(run)}
     for name, taus in (
         ("c: threshold on P(jump-forward)", CURVE_TAUS),
+        ("c: threshold, forward only", CURVE_TAUS),
         ("d1 + c", CURVE_TAUS),
         ("b: jump_noul", QUESTION_CURVE_TAUS),
         ("b: jump_choice", QUESTION_CURVE_TAUS),

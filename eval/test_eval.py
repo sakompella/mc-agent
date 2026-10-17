@@ -602,6 +602,13 @@ class JumpCompositionTests(unittest.TestCase):
         merged = {"forward": 0.6, "stop": 0.4}
         self.assertEqual(jump_report.compose_question(merged, 0.9, forward_only=True)[0], "jump-forward")
 
+    def test_threshold_forward_only_replaces_only_a_forward_argmax(self):
+        for answer, replaced in (("forward_short", True), ("forward_medium", True), ("back_short", False), ("not_movement", False)):
+            probs = distribution(jump_forward=0.2, **{answer: 0.5})
+            action = jump_report.compose_threshold(probs, 0.1, forward_only=True)[0]
+            self.assertEqual(action == "jump-forward", replaced, answer)
+            self.assertEqual(jump_report.compose_threshold(probs, 0.1)[0], "jump-forward")
+
     def test_threshold_is_inclusive_and_infinity_is_the_argmax(self):
         probs = distribution(jump_forward=0.1, forward_medium=0.5)
         self.assertEqual(jump_report.compose_threshold(probs, 0.1), ("jump-forward", 0.1))
