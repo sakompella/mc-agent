@@ -13,6 +13,8 @@ import { fixedRunBodies } from "./request-bodies.ts";
  * Not rewritten for cruise (#11): the run is careful, so the hold and pulse slots, the drive and the action mode changed no byte.
  * Extended for careful movement (#10): the careful bodies of the same packets, on Sonnet and on Haiku at medium effort, were appended
  * after the movement bodies; every earlier line is the same bytes.
+ * Rewritten for the action mode line (#12): the main model's seven bodies gained one line, "Action mode: careful. ...", before the screen text of every
+ * notice and nothing else; every movement and careful body is the same bytes. The mind's model is not in the fixed run, so Opus 5.5 changed none.
  */
 const BASELINE = join(import.meta.dir, "fixtures", "request-bodies.jsonl");
 

@@ -1,6 +1,6 @@
 import type { Message } from "@earendil-works/pi-ai";
 import type { CompactionPolicy } from "@earendil-works/pi-durable";
-import { describeIntent } from "./describe.ts";
+import { describeActionMode, describeIntent } from "./describe.ts";
 import { type AgentSession, liveActions } from "./domain.ts";
 import type { Instant } from "./ids.ts";
 import { isGameScreen, renderScreenState } from "./screen.ts";
@@ -126,7 +126,7 @@ export function buildSummary(state: AgentSession, messages: readonly Message[], 
 	if (control.owner === "gui") lines.push(`The GUI controller has the input${control.gui.instruction === null ? "" : `, asked to: ${control.gui.instruction}`}.`);
 
 	if (state.recent.length > 0) lines.push("The latest outcomes and failures:", ...state.recent.slice(-6).map((r) => `- ${r}`));
-	lines.push(`Mode: ${state.mode}. ${renderScreenState(state.screen)}`);
+	lines.push(`Mode: ${state.mode}. ${describeActionMode(control.actionMode)}\n${renderScreenState(state.screen)}`);
 	lines.push(`${DIGEST_MARK}\n${digest(messages)}`);
 
 	return lines.join("\n");

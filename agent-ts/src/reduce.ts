@@ -1,5 +1,5 @@
 import { admit, staleReason } from "./admit.ts";
-import { describeIntent, describeOutcome, describeRefusal } from "./describe.ts";
+import { describeActionMode, describeIntent, describeOutcome, describeRefusal } from "./describe.ts";
 import type {
 	AcceptedAction,
 	ActionOutcome,
@@ -116,7 +116,8 @@ const setControl = (d: Draft, patch: Partial<AgentSession["control"]>): void => 
 	d.s = { ...d.s, control: { ...d.s.control, ...patch } };
 };
 
-const screenText = (d: Draft): string => renderScreenState(d.s.screen);
+/** What every notice to the mind ends with: the action mode, read from the reducer's one value, then the screen. */
+const statusText = (d: Draft): string => `${describeActionMode(d.s.control.actionMode)}\n${renderScreenState(d.s.screen)}`;
 
 /** Ends the authority of every earlier input: a new generation, the running action cancelled. The instruction goes too unless it is kept. */
 function revokeInput(d: Draft, reason: CancelReason, keepInstruction = false): void {
@@ -175,7 +176,7 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 
 	if (first) {
 		const opening = e.opening ? `${e.opening}\n\n` : "";
-		notify(d, false, `${opening}The game has started. You are ${d.s.profile.name}.\n${screenText(d)}`);
+		notify(d, false, `${opening}The game has started. You are ${d.s.profile.name}.\n${statusText(d)}`);
 
 		return;
 	}
@@ -183,7 +184,7 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 	d.s = { ...d.s, safetyRevision: nextRevision(d.s.safetyRevision) };
 	revokeInput(d, "restart");
 
-	if (!wasHeld) notify(d, true, `You were restarted. Any input that was running has an unknown outcome and every movement instruction is gone. Look at the picture before you act. Your notes are unchanged.\n${screenText(d)}`);
+	if (!wasHeld) notify(d, true, `You were restarted. Any input that was running has an unknown outcome and every movement instruction is gone. Look at the picture before you act. Your notes are unchanged.\n${statusText(d)}`);
 }
 
 function onVisual(d: Draft, e: Extract<SessionEvent, { kind: "visual" }>): void {
@@ -199,7 +200,7 @@ function onVisual(d: Draft, e: Extract<SessionEvent, { kind: "visual" }>): void 
 
 			if (instruction !== null) setControl(d, { instruction: { ...instruction, pendingDamage: { from: instruction.pendingDamage?.from ?? signal.from, to: signal.to } } });
 			const movement = instruction === null ? "There is no movement instruction." : "Your movement instruction stands, and the movement controller is told of the drop on its next request.";
-			notify(d, true, `Your health dropped from ${signal.from} to ${signal.to}. Nothing was stopped: input that was running keeps running. ${movement} The newest picture is attached; look at what hurt you and decide whether to change course.\n${screenText(d)}`);
+			notify(d, true, `Your health dropped from ${signal.from} to ${signal.to}. Nothing was stopped: input that was running keeps running. ${movement} The newest picture is attached; look at what hurt you and decide whether to change course.\n${statusText(d)}`);
 
 			return;
 		}
@@ -208,7 +209,7 @@ function onVisual(d: Draft, e: Extract<SessionEvent, { kind: "visual" }>): void 
 			bumpSafety(d, "safety");
 			d.s = { ...d.s, mode: "recovering", lastDamageAt: d.at };
 			setControl(d, { owner: "none" });
-			notify(d, true, `You died. What I saw: ${signal.seen}. The client respawns you by itself. Where you are and what you carry are now uncertain until you look. Every movement instruction is gone.\n${screenText(d)}`);
+			notify(d, true, `You died. What I saw: ${signal.seen}. The client respawns you by itself. Where you are and what you carry are now uncertain until you look. Every movement instruction is gone.\n${statusText(d)}`);
 
 			return;
 		case "screen": {
@@ -225,7 +226,7 @@ function onVisual(d: Draft, e: Extract<SessionEvent, { kind: "visual" }>): void 
 				if (wasGui) {
 					d.s = { ...d.s, inflight: { ...d.s.inflight, gui: null } };
 					const actions = did.length === 0 ? "" : ` The GUI controller did: ${did.slice(-3).join(" ")}`;
-					notify(d, false, `The screen is back to the game.${actions}${resumes ? " Movement continues with your instruction." : ""}\n${screenText(d)}`);
+					notify(d, false, `The screen is back to the game.${actions}${resumes ? " Movement continues with your instruction." : ""}\n${statusText(d)}`);
 				}
 
 				return;
@@ -236,13 +237,13 @@ function onVisual(d: Draft, e: Extract<SessionEvent, { kind: "visual" }>): void 
 			if (signal.value === "death" || signal.value === "disconnect") {
 				if (signal.value === "disconnect") d.s = { ...d.s, mode: "disconnected" };
 				setControl(d, { owner: "none" });
-				notify(d, true, `The screen is now ${signal.value}.\n${screenText(d)}`);
+				notify(d, true, `The screen is now ${signal.value}.\n${statusText(d)}`);
 
 				return;
 			}
 
 			setControl(d, { owner: "gui", gui: { ...d.s.control.gui, instruction: d.s.control.gui.instruction ?? d.s.control.instruction?.text ?? null } });
-			notify(d, true, `The screen is now ${signal.value}${d.s.screen.title === null ? "" : ` "${d.s.screen.title}"`}. The movement controller is paused and the GUI controller has the input.\n${screenText(d)}`);
+			notify(d, true, `The screen is now ${signal.value}${d.s.screen.title === null ? "" : ` "${d.s.screen.title}"`}. The movement controller is paused and the GUI controller has the input.\n${statusText(d)}`);
 
 			return;
 		}
@@ -288,8 +289,8 @@ function onAction(d: Draft, e: Extract<SessionEvent, { kind: "action" }>): void 
 	if (isWorldPath(action.path) && (outcome.kind === "expired" || outcome.kind === "superseded")) return;
 	addRecent(d, line);
 
-	if (outcome.kind === "application-unknown") notify(d, true, `I could not confirm that this was applied: ${line}\n${screenText(d)}`);
-	else if (action.path === "direct" && outcome.kind !== "superseded") notify(d, false, `Your action finished. ${line}\n${screenText(d)}`);
+	if (outcome.kind === "application-unknown") notify(d, true, `I could not confirm that this was applied: ${line}\n${statusText(d)}`);
+	else if (action.path === "direct" && outcome.kind !== "superseded") notify(d, false, `Your action finished. ${line}\n${statusText(d)}`);
 }
 
 const setChat = (d: Draft, patch: Partial<ChatState>): void => {
@@ -345,7 +346,7 @@ function onOperator(d: Draft, command: OperatorCommand): void {
 		case "resume":
 			if (d.s.mode !== "paused") return;
 			d.s = { ...d.s, mode: "recovering" };
-			notify(d, true, `You were resumed after a pause.\n${screenText(d)}`);
+			notify(d, true, `You were resumed after a pause.\n${statusText(d)}`);
 
 			return;
 	}
@@ -469,10 +470,10 @@ function onDecisionFailed(d: Draft, e: Extract<SessionEvent, { kind: "decision-f
 
 	if (e.path === "gui") {
 		setControl(d, { owner: d.s.control.instruction !== null && isGameScreen(d.s.screen.kind) ? "movement" : "none" });
-		notify(d, true, `The GUI controller keeps failing (${why}). It let go of the input. The screen is still ${d.s.screen.kind}; take over yourself with the press tool, or hand it back with the gui tool.\n${screenText(d)}`);
+		notify(d, true, `The GUI controller keeps failing (${why}). It let go of the input. The screen is still ${d.s.screen.kind}; take over yourself with the press tool, or hand it back with the gui tool.\n${statusText(d)}`);
 	} else {
 		revokeInput(d, "decision-failed");
-		notify(d, true, `The movement controller keeps failing (${why}). I stopped movement and cleared your instruction. Set a new one when you want to move again.\n${screenText(d)}`);
+		notify(d, true, `The movement controller keeps failing (${why}). I stopped movement and cleared your instruction. Set a new one when you want to move again.\n${statusText(d)}`);
 	}
 
 	d.s = { ...d.s, failures: NO_FAILURES };
@@ -497,7 +498,7 @@ function instinctStalled(d: Draft, why: string): void {
 
 	const driving = drive === null ? "Nothing was being driven." : `The drive (${describeIntent(drive.proposal.intent)}) is no longer renewed, so you stop within a moment.`;
 	const standing = instruction === null ? "" : ` Your instruction "${instruction.text}" still stands and instinct keeps trying; its next answer drives again. Stop or replace the instruction if you want something else.`;
-	notify(d, true, `Instinct keeps failing (${why}). ${driving}${standing}\n${screenText(d)}`);
+	notify(d, true, `Instinct keeps failing (${why}). ${driving}${standing}\n${statusText(d)}`);
 }
 
 function onHandBack(d: Draft, e: Extract<SessionEvent, { kind: "hand-back" }>): void {
@@ -506,20 +507,20 @@ function onHandBack(d: Draft, e: Extract<SessionEvent, { kind: "hand-back" }>): 
 	if (e.reason === "not-movement") {
 		revokeInput(d, "mode", true);
 		setControl(d, { owner: "gui", gui: { ...d.s.control.gui, instruction: d.s.control.instruction?.text ?? d.s.control.gui.instruction } });
-		notify(d, false, `The movement controller said this is not a movement situation (${e.why}). The GUI controller was asked to look at the screen. Movement is paused.\n${screenText(d)}`);
+		notify(d, false, `The movement controller said this is not a movement situation (${e.why}). The GUI controller was asked to look at the screen. Movement is paused.\n${statusText(d)}`);
 
 		return;
 	}
 
 	revokeInput(d, "mode");
-	notify(d, true, `The movement controller handed back: ${e.why}. It is stopped until you give a new instruction.\n${screenText(d)}`);
+	notify(d, true, `The movement controller handed back: ${e.why}. It is stopped until you give a new instruction.\n${statusText(d)}`);
 }
 
 function onGuiFinished(d: Draft, e: Extract<SessionEvent, { kind: "gui-finished" }>): void {
 	if (takeReply(d, e.decision, "gui", null) === null) return;
 	const owner = d.s.control.instruction !== null && isGameScreen(d.s.screen.kind) ? "movement" : "none";
 	setControl(d, { owner, gui: { ...d.s.control.gui, recent: keepLast([...d.s.control.gui.recent, e.outcome], MAX_GUI_RECENT) } });
-	notify(d, false, `The GUI controller ${e.ok ? "finished" : "gave up"}: ${e.outcome}\n${screenText(d)}`);
+	notify(d, false, `The GUI controller ${e.ok ? "finished" : "gave up"}: ${e.outcome}\n${statusText(d)}`);
 }
 
 /** Whether a claim confirms the one held for a second look: it came after the new picture had time to arrive, and not too late. */
@@ -536,7 +537,7 @@ function onSay(d: Draft, e: Extract<SessionEvent, { kind: "say" }>): void {
 		notify(
 			d,
 			false,
-			`You claimed: "${e.text}". It is not said or recorded yet. Take a second look at this new picture first. A thing is reached only when it is straight ahead in the middle of the picture, close enough to touch; at the edge of the picture or a few blocks off it is not. If the picture shows the job done, call say with claim again. If not, finish it first.\n${screenText(d)}`,
+			`You claimed: "${e.text}". It is not said or recorded yet. Take a second look at this new picture first. A thing is reached only when it is straight ahead in the middle of the picture, close enough to touch; at the edge of the picture or a few blocks off it is not. If the picture shows the job done, call say with claim again. If not, finish it first.\n${statusText(d)}`,
 		);
 
 		return;
@@ -574,12 +575,12 @@ function onTimer(d: Draft, e: Extract<SessionEvent, { kind: "timer" }>): void {
 	if (e.timer === "instruction-expired") {
 		const steps = d.s.control.steps.count;
 		revokeInput(d, "mode");
-		notify(d, false, `Your movement instruction "${instruction.text}" ended after ${seconds} s, its time limit. The movement controller took ${steps} steps. Movement is stopped. Look at the picture and decide.\n${screenText(d)}`);
+		notify(d, false, `Your movement instruction "${instruction.text}" ended after ${seconds} s, its time limit. The movement controller took ${steps} steps. Movement is stopped. Look at the picture and decide.\n${statusText(d)}`);
 
 		return;
 	}
 
-	notify(d, true, `Nothing in the picture has visibly changed for ${Math.round(instruction.progressWindowMs / 1000)} s while the movement controller followed "${instruction.text}" (${d.s.control.steps.count} steps in ${seconds} s). It may be stuck or already there.\n${screenText(d)}`);
+	notify(d, true, `Nothing in the picture has visibly changed for ${Math.round(instruction.progressWindowMs / 1000)} s while the movement controller followed "${instruction.text}" (${d.s.control.steps.count} steps in ${seconds} s). It may be stuck or already there.\n${statusText(d)}`);
 }
 
 function onConnection(d: Draft, e: Extract<SessionEvent, { kind: "connection" }>): void {

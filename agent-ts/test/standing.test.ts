@@ -225,6 +225,49 @@ describe("messages from players", () => {
 	});
 });
 
+describe("the action mode in the mind's text", () => {
+	const MODES = ["cruise", "careful"] as const;
+
+	/** Every user message of the request that carries the screen text. */
+	const withScreen = (body: Body): string[] => textsOf(body).filter((t) => t.includes("\nScreen: "));
+
+	for (const actionMode of MODES) {
+		test(`in ${actionMode} every message with the screen text names ${actionMode} as the action mode and never the other, from the first notice to a message after a compaction`, async () => {
+			const other = MODES.find((m) => m !== actionMode);
+			const { h, calls } = await make({ actionMode, compaction: SMALL, reduce: { reminderEvery: 4 } });
+			await h.run(12_000);
+			await h.player("How is it going?");
+			await h.drive(h.runtime.compactNow("a compaction to see the summary"));
+			await h.run(12_000);
+			expect(h.runtime.state.compactions).toBeGreaterThanOrEqual(1);
+			const bodies = await bodiesOf(calls);
+			const last = bodies.at(-1)!;
+			const carrying = withScreen(last);
+			expect(carrying.length).toBeGreaterThan(2);
+
+			for (const message of carrying) {
+				expect(message).toContain(`Action mode: ${actionMode}.`);
+				expect(message).not.toContain(`Action mode: ${other}`);
+			}
+
+			const summary = bodies.flatMap(textsOf).find((t) => t.includes(SUMMARY_MARK));
+			expect(summary).toContain(`Action mode: ${actionMode}.`);
+			expect(h.runtime.notices.filter((n) => n.notice.text.includes("\nScreen: ") && !n.notice.text.includes(`Action mode: ${actionMode}.`))).toEqual([]);
+		});
+
+		test(`in ${actionMode} no controller's request is told the action mode`, async () => {
+			const { h } = await make({ actionMode, reduce: { reminderEvery: 4 } });
+			await h.run(8000);
+			h.world.screen = "inventory";
+			await h.run(8000);
+			const packets = [...h.instinct.packets, ...h.movement.packets];
+			expect(packets.length).toBeGreaterThan(0);
+			expect(JSON.stringify(packets)).not.toMatch(/action mode/i);
+			expect(h.gui.calls).toBeGreaterThan(0);
+		});
+	}
+});
+
 /** Everything of a request the model can read: the system text, the tools and every block of the messages, without the pictures. */
 const readable = (body: Body): string[] => [
 	...body.system.map((block) => block.text),

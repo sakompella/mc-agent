@@ -1,4 +1,8 @@
-import type { ActionOutcome, AcceptedAction, MotorIntent, Rejection } from "./domain.ts";
+import type { AcceptedAction, ActionMode, ActionOutcome, MotorIntent, Rejection } from "./domain.ts";
+
+/** The action mode as the mind is told it: harness state, not game data. */
+export const describeActionMode = (mode: ActionMode): string =>
+	mode === "cruise" ? "Action mode: cruise. Instinct, a fast model, steers you toward your instruction and you keep moving." : "Action mode: careful. The movement controller chooses each action toward your instruction.";
 
 export const describeIntent = (intent: MotorIntent): string => {
 	switch (intent.kind) {
