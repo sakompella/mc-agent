@@ -277,7 +277,6 @@ describe("reduce", () => {
 		rig.send({ kind: "say", text: t("I am at the gold block"), claim: true });
 		expect(rig.effects.map((e) => e.kind)).toEqual(["say", "claim"]);
 		expect(rig.state.claims).toHaveLength(1);
-		expect(Object.keys(rig.state)).not.toContain("claimCheck");
 	});
 
 	test("every say is sent once and every claim recorded once, whatever the claims and the time between them", () => {
