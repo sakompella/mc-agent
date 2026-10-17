@@ -1,3 +1,4 @@
+import adapters
 import base64
 import copy
 import json
@@ -9,6 +10,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from adapters import D1_MODELS, DECISION_MODELS, D1SystemOne, JevSystemOne, assets_request, scaledown_request
+from adapters import INSTINCT_VARIANTS, questions_for, visible_input
 from adapters import haiku_request, haiku_votes, luna_distributions, luna_request, normalize_answers, pplx_request, systemone_request
 from score import metrics, baselines
 
@@ -353,6 +355,66 @@ class AdapterTests(unittest.TestCase):
         )
         self.assertEqual(result["accuracy"], 1)
         self.assertEqual(result["brier"], 0)
+
+
+STEP_CASE = {
+    **CASE,
+    "id": "step",
+    "category": "obstacle",
+    "questions": [
+        {
+            "id": "action",
+            "text": "Which next control follows the objective?",
+            "choices": [{"id": "forward", "description": "Continue"}, {"id": "jump_forward", "description": "Jump"}],
+            "acceptable": ["jump_forward"],
+            "best": "jump_forward",
+        },
+        *CASE["questions"],
+    ],
+}
+
+
+class InstinctVariantTests(unittest.TestCase):
+    def test_v1_is_v0_plus_jump_forward_after_forward_medium(self):
+        v0, v1 = (list(INSTINCT_VARIANTS[v]) for v in ("instinct_v0", "instinct_v1"))
+        self.assertEqual(len(v0), 10)
+        self.assertEqual(v1, [*v0[:2], "jump-forward", *v0[2:]])
+        self.assertEqual(v0[:2], ["forward-short", "forward-medium"])
+        self.assertEqual(v0[-2:], ["not-movement", "ask-main"])
+
+    def test_instinct_swaps_only_the_action_question(self):
+        base = visible_input(STEP_CASE, "base")
+        for variant, choices in INSTINCT_VARIANTS.items():
+            visible = visible_input(STEP_CASE, variant)
+            self.assertEqual(visible["state"], base["state"])
+            self.assertEqual(visible["questions"]["side"], base["questions"]["side"])
+            self.assertEqual(list(visible["questions"]["action"]["criteria"]), list(choices))
+            self.assertNotIn("jump_forward", visible["questions"]["action"]["criteria"])
+
+    def test_instinct_v0_copies_the_agents_wording(self):
+        agent = Path(__file__).resolve().parent.parent / "agent-ts/src/policy"
+        if not agent.exists():
+            self.skipTest("agent-ts is not next to eval")
+        source = (agent / "policy.ts").read_text() + (agent / "classifier.ts").read_text()
+        for text in [*INSTINCT_VARIANTS["instinct_v0"].values(), adapters.INSTINCT_QUESTION]:
+            self.assertIn(text, source)
+
+    def test_instinct_questions_carry_no_labels(self):
+        action = questions_for(STEP_CASE, "instinct_v1")[0]
+        self.assertEqual(set(action), {"id", "text", "choices"})
+        self.assertIs(questions_for(STEP_CASE, "base"), STEP_CASE["questions"])
+
+    def test_instinct_answers_are_checked_against_the_instinct_choices(self):
+        choices = list(INSTINCT_VARIANTS["instinct_v1"])
+        probabilities = {c: (0.9 if c == "jump-forward" else 0.1 / (len(choices) - 1)) for c in choices}
+        response = {"answers": {"action": {"type": "choice", "probabilities": probabilities}, "side": {"type": "choice", "probabilities": {"left": 0.6, "right": 0.4}}}, "usage": {}}
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": "k"}, clear=True):
+            client = JevSystemOne("pplx")
+            with patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(response).encode())) as mock:
+                answers, _, _ = client.decide(STEP_CASE, b"png", "instinct_v1")
+        self.assertEqual(answers["action"]["choice"], "jump-forward")
+        sent = json.loads(mock.call_args.args[0].data)
+        self.assertEqual(list(sent["questions"]["action"]["criteria"]), choices)
 
 
 class D1Tests(unittest.TestCase):

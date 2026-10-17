@@ -18,6 +18,39 @@ D1_MODELS = {
 }
 
 VARIANTS = ("base", "compact", "explicit")
+
+# The agent's instinct question as it is on main (agent-ts/src/policy/classifier.ts MOVEMENT_QUESTIONS and
+# policy.ts MOVEMENT_CHOICE_CRITERIA), copied in the agent's order. The agent also sends the screen, what is held
+# and the last outcomes; the eval sends the objective only, as base does.
+INSTINCT_QUESTION = "Which one short control best follows the instruction in this picture?"
+INSTINCT_CHOICES = {
+    "forward-short": "Walk straight ahead for a short step",
+    "forward-medium": "Walk straight ahead for a longer step; the way is clearly open",
+    "back-short": "Step back away from what is ahead",
+    "strafe-left-short": "Sidestep left without turning the camera",
+    "strafe-right-short": "Sidestep right without turning the camera",
+    "look-left-small": "Turn the camera a little to the left",
+    "look-right-small": "Turn the camera a little to the right",
+    "stop": "Stay in place",
+    "not-movement": "This is not a movement situation: a menu, an item or a block needs handling, not walking",
+    "ask-main": "The picture is unclear, or the instruction no longer fits it, for example the thing it names is not in the picture any more. Ask the main model",
+}
+JUMP_FORWARD = ("jump-forward", "Walk straight ahead while jumping, to climb up a step or rise through water")
+
+
+def _with_jump_after_forward_medium(choices):
+    return {
+        key: text
+        for item in choices.items()
+        for key, text in ([item, JUMP_FORWARD] if item[0] == "forward-medium" else [item])
+    }
+
+
+# Prompt variants that replace the action question with the instinct question. instinct_v1 adds jump-forward.
+INSTINCT_VARIANTS = {
+    "instinct_v0": INSTINCT_CHOICES,
+    "instinct_v1": _with_jump_after_forward_medium(INSTINCT_CHOICES),
+}
 EXPLICIT_ACTIONS = {
     "forward": "Walk straight ahead without jumping or turning",
     "forward_left": "Walk forward and turn the camera left toward a target on the left",
@@ -31,8 +64,27 @@ EXPLICIT_ACTIONS = {
 }
 
 
+def instinct_action_question(variant):
+    """The action question of an instinct variant, in the manifest's question shape but without labels."""
+    return {
+        "id": "action",
+        "text": INSTINCT_QUESTION,
+        "choices": [{"id": k, "description": v} for k, v in INSTINCT_VARIANTS[variant].items()],
+    }
+
+
+def questions_for(case, variant):
+    """The case's questions as the variant asks them: instinct variants swap the action question."""
+    if variant not in INSTINCT_VARIANTS:
+        return case["questions"]
+    return [
+        instinct_action_question(variant) if q["id"] == "action" else q
+        for q in case["questions"]
+    ]
+
+
 def visible_input(case, variant="base"):
-    if variant not in (*VARIANTS, "noul_probe"):
+    if variant not in (*VARIANTS, "noul_probe", *INSTINCT_VARIANTS):
         raise ValueError(variant)
     objective = case["objective"]
     if variant == "compact":
@@ -44,7 +96,7 @@ def visible_input(case, variant="base"):
             + " Choose only the next short control, not a complete plan."
         )
     questions = {}
-    for q in case["questions"]:
+    for q in questions_for(case, variant):
         binary = {c["id"] for c in q["choices"]} == {"yes", "no"}
         if variant == "noul_probe" and binary:
             questions[q["id"]] = {"type": "noul", "instructions": q["text"]}
@@ -449,7 +501,7 @@ class JevSystemOne:
             # haiku-mock.ts sends its samples in parallel, so the slowest one stands for the decision.
             latency = max(seconds for _, seconds in sent)
             answers = haiku_votes(replies, request["questions"])
-            return normalize_answers(answers, case["questions"]), latency, usage
+            return normalize_answers(answers, questions_for(case, variant)), latency, usage
         if self.backend == "luna_emulated":
             reply, latency = self.post(luna_request(request, self.reasoning_effort))
             answers, raw_sums = luna_distributions(reply, request["questions"])
@@ -463,7 +515,7 @@ class JevSystemOne:
                 "route": urllib.parse.urlsplit(self.url).netloc,
                 "api": "openai-chat-completions",
             }
-            return normalize_answers(answers, case["questions"]), latency, usage
+            return normalize_answers(answers, questions_for(case, variant)), latency, usage
         # Cloudflare model selection belongs in the URL, not request body.
         if "api.cloudflare.com/" in self.url:
             request.pop("seed", None)
@@ -488,7 +540,7 @@ class JevSystemOne:
             usage = {**usage, "resolved_model": result.get("model"), "provider": result.get("provider")}
         if self.backend == "decisions":
             usage["request_shape"] = self.shape.__name__
-        return normalize_answers(result["answers"], case["questions"]), latency, usage
+        return normalize_answers(result["answers"], questions_for(case, variant)), latency, usage
 
 
 class D1SystemOne:
@@ -557,4 +609,4 @@ class D1SystemOne:
             "mps_allocated_bytes": self.torch.mps.current_allocated_memory(),
             "mps_driver_bytes": self.torch.mps.driver_allocated_memory(),
         }
-        return normalize_answers(result["answers"], case["questions"]), latency, usage
+        return normalize_answers(result["answers"], questions_for(case, variant)), latency, usage
