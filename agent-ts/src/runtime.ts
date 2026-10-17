@@ -241,7 +241,8 @@ export class AgentRuntime implements ToolHost {
 					this.deps.onRefusal?.(effect);
 					break;
 				case "abort-decisions":
-					this.controllers.abortAll();
+					if (effect.why === "mode") this.controllers.abortWorld();
+					else this.controllers.abortAll();
 					break;
 				case "stop-renewing":
 					await this.input.stopRenewing(effect.action, effect.reason);

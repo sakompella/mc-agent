@@ -32,8 +32,14 @@ describe("a reply counts only from the path that fits the action mode it started
 	test("instinct acts only in cruise and movement only in careful; any other reply is refused as wrong-mode and changes no control", () => {
 		hegel.test((tc) => {
 			const mode = tc.draw(gs.sampledFrom(["cruise", "careful"] as const));
-			const path = tc.draw(gs.sampledFrom(["instinct", "movement"] as const));
-			const startedUnder = tc.draw(gs.sampledFrom(["cruise", "careful"] as const));
+			// Movement's request that started under cruise is its review, which holds no input and has its own tests (mode-switch.test.ts).
+			const [path, startedUnder] = tc.draw(
+				gs.sampledFrom([
+					["instinct", "cruise"],
+					["instinct", "careful"],
+					["movement", "careful"],
+				] as const),
+			);
 			const proposal = tc.draw(gs.sampledFrom([move(), look]));
 			const rig = new Rig().boot(undefined, "", mode).instruct();
 			const observation = rig.observation();

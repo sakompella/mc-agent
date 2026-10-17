@@ -1,6 +1,6 @@
 import { Result, TaggedError } from "better-result";
 import type { AcceptedAction, ActionProposal, AgentSession, AppliedInput, DecisionBasis, MotorCapability, MotorIntent, ObservationMeta, Rejection, StopCondition } from "./domain.ts";
-import { isWorldPath, liveActions, worldPathOf } from "./domain.ts";
+import { isReview, isWorldPath, liveActions, worldPathOf } from "./domain.ts";
 import type { ActionId, DecisionId, Instant } from "./ids.ts";
 import { mintId, plus } from "./ids.ts";
 import { isGameScreen, type ScreenKind } from "./screen.ts";
@@ -75,7 +75,7 @@ const heldDuration = (intent: MotorIntent): number | null => (intent.kind === "m
 
 /**
  * Whether a request's identity is still current, judged against the basis recorded when it started: an acting mode, the same safety
- * revision and fence, for instinct and movement the action mode it fits and started under, and the owner and instruction it started under. How long the request took is not part of it. Returns why not, or
+ * revision and fence, for instinct and movement the action mode it fits and started under (a review of movement in cruise fits cruise), and the owner and instruction it started under. How long the request took is not part of it. Returns why not, or
  * null. Every reply of every kind is judged by this and nothing else.
  */
 export const staleReason = (basis: DecisionBasis, session: AgentSession): Rejection | null => {
@@ -87,7 +87,7 @@ export const staleReason = (basis: DecisionBasis, session: AgentSession): Reject
 
 	if (basis.fence !== control.fence) return "stale-fence";
 
-	if (isWorldPath(basis.path) && (basis.actionMode !== control.actionMode || basis.path !== worldPathOf(control.actionMode))) return "wrong-mode";
+	if (isWorldPath(basis.path) && (basis.actionMode !== control.actionMode || (basis.path !== worldPathOf(control.actionMode) && !isReview(basis)))) return "wrong-mode";
 
 	if (isWorldPath(basis.path) && (control.owner !== "movement" || control.instruction === null || basis.instructionRevision !== control.instruction.revision)) return "wrong-owner";
 

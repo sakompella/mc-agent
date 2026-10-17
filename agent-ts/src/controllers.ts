@@ -81,8 +81,13 @@ export class Controllers {
 	}
 
 	abortAll(): void {
-		this.worldCall?.abort.abort();
+		this.abortWorld();
 		this.guiCall?.abort.abort();
+	}
+
+	/** Asks the calls of instinct and movement to give up, as a hint to save their cost. The GUI controller's call goes on. */
+	abortWorld(): void {
+		this.worldCall?.abort.abort();
 	}
 
 	async drain(): Promise<void> {

@@ -2,6 +2,7 @@ import { admit, staleReason } from "./admit.ts";
 import { describeActionMode, describeIntent, describeOutcome, describeRefusal } from "./describe.ts";
 import type {
 	AcceptedAction,
+	ActionMode,
 	ActionOutcome,
 	ActionProposal,
 	ActionState,
@@ -20,7 +21,7 @@ import type {
 	Transition,
 	VisualSignal,
 } from "./domain.ts";
-import { type InputSlot, isLive, isWorldPath, liveActions, slotOf } from "./domain.ts";
+import { type InputSlot, isLive, isWorldPath, liveActions, slotOf, slotOfBasis } from "./domain.ts";
 import type { ChatArrival } from "./chat.ts";
 import { isAhead } from "./chat.ts";
 import type { ActionId, BootId, DecisionId, Instant, ObservationId, SessionId } from "./ids.ts";
@@ -53,7 +54,7 @@ const MAX_MIND_ACTIONS = 4;
 
 const FAILURES_BEFORE_REPORT = 3;
 
-const NO_INFLIGHT: AgentSession["inflight"] = { instinct: null, movement: null, gui: null };
+const NO_INFLIGHT: AgentSession["inflight"] = { instinct: null, movement: null, gui: null, review: null };
 
 const NO_FAILURES: AgentSession["failures"] = { calls: 0, reported: false };
 
@@ -401,9 +402,10 @@ const refused = (d: Draft, path: DecisionBasis["path"], proposal: ActionProposal
  */
 function takeReply(d: Draft, decision: DecisionId, path: ControllerPath, proposal: ActionProposal | null): DecisionBasis | null {
 	const slot = d.s.inflight[path];
+	const decidedBy = path === "review" ? "movement" : path;
 
 	if (slot?.decision !== decision) {
-		refused(d, path, proposal, "stale-basis", decision, null);
+		refused(d, decidedBy, proposal, "stale-basis", decision, null);
 
 		return null;
 	}
@@ -412,7 +414,7 @@ function takeReply(d: Draft, decision: DecisionId, path: ControllerPath, proposa
 	const stale = staleReason(slot.basis, d.s);
 
 	if (stale === null) return slot.basis;
-	refused(d, path, proposal, stale, decision, slot.basis.observation);
+	refused(d, decidedBy, proposal, stale, decision, slot.basis.observation);
 
 	return null;
 }
@@ -468,7 +470,7 @@ function onDecisionReturned(d: Draft, e: Extract<SessionEvent, { kind: "decision
 }
 
 function onDecisionFailed(d: Draft, e: Extract<SessionEvent, { kind: "decision-failed" }>): void {
-	if (takeReply(d, e.decision, e.path, null) === null) return;
+	if (takeReply(d, e.decision, e.path, null) === null || e.path === "review") return;
 	d.s = { ...d.s, failures: { ...d.s.failures, calls: d.s.failures.calls + 1 } };
 
 	if (e.why === "aborted" || d.s.failures.calls < FAILURES_BEFORE_REPORT) return;
@@ -526,6 +528,33 @@ function onHandBack(d: Draft, e: Extract<SessionEvent, { kind: "hand-back" }>): 
 
 	revokeInput(d, "mode");
 	notify(d, true, `The movement controller handed back: ${e.why}. It is stopped until you give a new instruction.\n${statusText(d)}`);
+}
+
+/**
+ * Switches the action mode. A switch to the mode in force changes nothing. Otherwise `actionMode` takes the new value and the failure streak
+ * starts again, since it counted another path's calls. When the game screen is shown and the GUI controller does not own the input, the
+ * input is revoked as a new instruction revokes it: the fence moves and both slots end, so no request that started under the old mode can
+ * be applied. The instruction stands whole. Under the GUI controller only the mode changes, and the new mode's path follows the instruction
+ * when the game screen returns. The shell is asked to abort the calls of the world's paths, which only saves their cost.
+ */
+function changeMode(d: Draft, mode: ActionMode): boolean {
+	if (d.s.control.actionMode === mode) return false;
+	setControl(d, { actionMode: mode });
+	d.s = { ...d.s, failures: NO_FAILURES };
+	const { control, screen } = d.s;
+
+	if (control.instruction !== null && control.owner !== "gui" && isGameScreen(screen.kind)) revokeInput(d, "mode", true);
+	d.effects.push({ kind: "abort-decisions", why: "mode" });
+
+	return true;
+}
+
+function onMovementSwitch(d: Draft, e: Extract<SessionEvent, { kind: "movement-switch" }>): void {
+	if (takeReply(d, e.decision, e.mode === "cruise" ? "movement" : "review", null) === null) return;
+
+	if (!changeMode(d, e.mode)) return;
+	const standing = d.s.control.instruction === null ? "" : ` Your instruction "${d.s.control.instruction.text}" stands.`;
+	notify(d, false, `Movement switched to ${e.mode}: "${e.why}".${standing}\n${statusText(d)}`);
 }
 
 function onGuiFinished(d: Draft, e: Extract<SessionEvent, { kind: "gui-finished" }>): void {
@@ -681,9 +710,9 @@ export function reduce(state: AgentSession, event: SessionEvent, config: ReduceC
 			recordFrame(d, event.observation);
 			const { instruction } = d.s.control;
 
-			const slot: ControllerPath = event.basis.path === "gui" || event.basis.path === "instinct" ? event.basis.path : "movement";
+			const slot = slotOfBasis(event.basis);
 
-			if (slot !== "gui" && instruction !== null) setControl(d, { instruction: { ...instruction, pendingDamage: null, pendingMindActions: [] } });
+			if ((slot === "instinct" || slot === "movement") && instruction !== null) setControl(d, { instruction: { ...instruction, pendingDamage: null, pendingMindActions: [] } });
 			d.s = { ...d.s, inflight: { ...d.s.inflight, [slot]: inflight }, counters: { ...d.s.counters, decision: d.s.counters.decision + 1 } };
 			break;
 		}
@@ -696,6 +725,15 @@ export function reduce(state: AgentSession, event: SessionEvent, config: ReduceC
 			break;
 		case "hand-back":
 			onHandBack(d, event);
+			break;
+		case "switch":
+			changeMode(d, event.mode);
+			break;
+		case "movement-switch":
+			onMovementSwitch(d, event);
+			break;
+		case "review-kept":
+			takeReply(d, event.decision, "review", null);
 			break;
 		case "turn":
 			onTurn(d);

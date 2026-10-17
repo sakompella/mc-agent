@@ -1,0 +1,300 @@
+import { describe, expect, test } from "bun:test";
+import type { ActionMode, ActionProposal } from "../src/domain.ts";
+import { degrees } from "../src/domain.ts";
+import { bridgeInstant, commandId, instant } from "../src/ids.ts";
+import { initialSession, replay } from "../src/reduce.ts";
+import { Rig, SESSION, profile, t } from "./support.ts";
+
+const driveForward: ActionProposal = { intent: { kind: "drive", direction: "forward", gait: "walk", jump: false }, stopWhen: [], reason: t("forward-medium") };
+
+const stepForward: ActionProposal = { intent: { kind: "move", direction: "forward", gait: "walk", jump: false, duration: 1000 }, stopWhen: [], reason: t("go") };
+
+const look: ActionProposal = { intent: { kind: "look", yaw: degrees(15), pitch: degrees(0), overMs: 0 }, stopWhen: [], reason: t("turn") };
+
+const WHY = t("the way ahead is crowded");
+
+/** Applies the newest proposed action of a slot, as the bridge would report it. */
+const apply = (rig: Rig, slot: "hold" | "pulse"): void => {
+	const held = rig.state.control[slot];
+
+	if (held?.kind !== "proposed") throw new Error(`the ${slot} should be proposed`);
+	rig.send({ kind: "action", action: held.action.id, state: { kind: "running", action: held.action, command: commandId(`c-${held.action.id}`), appliedAt: bridgeInstant(1), appliedLocal: instant(rig.t) } });
+};
+
+/** A run in `mode` with an instruction standing and its controller's first answer applied, so a hold is running. */
+function moving(mode: ActionMode): Rig {
+	const rig = new Rig().boot(undefined, "", mode).instruct();
+	rig.returned(rig.start(mode === "cruise" ? "instinct" : "movement"), mode === "cruise" ? driveForward : stepForward);
+	apply(rig, "hold");
+	rig.advance(200);
+
+	return rig;
+}
+
+const refusals = (rig: Rig) => rig.effects.flatMap((e) => (e.kind === "refused" ? [{ path: e.path, reason: e.reason }] : []));
+
+describe("the mind's switch", () => {
+	for (const [from, to] of [["cruise", "careful"], ["careful", "cruise"]] as const) {
+		test(`from ${from} to ${to} while moving: the running input is revoked as a new instruction revokes it, and the instruction stands whole`, () => {
+			const rig = moving(from);
+			const before = rig.state;
+			rig.effects.length = 0;
+			rig.send({ kind: "switch", mode: to });
+			const { control } = rig.state;
+			expect(control.actionMode).toBe(to);
+			expect(control.fence).toBeGreaterThan(before.control.fence);
+			expect(control.instruction).toEqual(before.control.instruction);
+			expect(control.owner).toBe("movement");
+			expect(control.hold).toMatchObject({ kind: "terminal", outcome: { kind: "cancelled", reason: "mode" } });
+			expect(rig.effects.filter((e) => e.kind === "revoke")).toEqual([{ kind: "revoke", fence: control.fence, reason: "mode" }]);
+			expect(rig.state.safetyRevision).toBe(before.safetyRevision);
+		});
+	}
+
+	test("both slots end: a look running beside the drive is cancelled with it", () => {
+		const rig = moving("cruise");
+		rig.returned(rig.start("instinct"), look);
+		apply(rig, "pulse");
+		rig.send({ kind: "switch", mode: "careful" });
+		expect(rig.state.control.pulse).toMatchObject({ kind: "terminal", outcome: { kind: "cancelled", reason: "mode" } });
+		expect(rig.state.control.hold).toMatchObject({ kind: "terminal", outcome: { kind: "cancelled", reason: "mode" } });
+	});
+
+	test("pending news stays on the instruction", () => {
+		const rig = moving("cruise");
+		rig.signal({ kind: "damage", from: 20, to: 18 });
+		const direct = { kind: "direct", observation: rig.observation(), proposal: look } as const;
+		rig.send(direct);
+		const { instruction } = rig.state.control;
+		expect(instruction?.pendingDamage).not.toBeNull();
+		rig.send({ kind: "switch", mode: "careful" });
+		expect(rig.state.control.instruction).toEqual(instruction);
+	});
+
+	test("a switch to the mode already in force changes nothing", () => {
+		for (const mode of ["cruise", "careful"] as const) {
+			const rig = moving(mode);
+			const before = rig.state;
+			rig.effects.length = 0;
+			rig.send({ kind: "switch", mode });
+			expect({ ...rig.state, cursor: before.cursor }).toEqual(before);
+			expect(rig.effects).toEqual([]);
+		}
+	});
+
+	test("with no instruction a switch sets the mode and leaves the mind's own input running", () => {
+		const rig = new Rig().boot(undefined, "", "cruise");
+		rig.send({ kind: "direct", observation: rig.observation(), proposal: { intent: { kind: "hold-interaction", button: "use", duration: 2000, anchor: null }, stopWhen: [], reason: t("hold use") } });
+		const before = rig.state.control;
+		rig.effects.length = 0;
+		rig.send({ kind: "switch", mode: "careful" });
+		expect(rig.state.control).toEqual({ ...before, actionMode: "careful" });
+		expect(rig.effects.some((e) => e.kind === "revoke")).toBe(false);
+	});
+
+	test("a request started before the switch is refused when it returns, by the moved fence, whichever path it was", () => {
+		for (const [from, to] of [["cruise", "careful"], ["careful", "cruise"]] as const) {
+			const rig = new Rig().boot(undefined, "", from).instruct();
+			const path = from === "cruise" ? "instinct" : "movement";
+			const started = rig.start(path);
+			rig.send({ kind: "switch", mode: to });
+			rig.effects.length = 0;
+			rig.returned(started, from === "cruise" ? driveForward : stepForward);
+			expect(refusals(rig)).toEqual([{ path, reason: "stale-basis" }]);
+			expect(rig.effects.some((e) => e.kind === "start-action")).toBe(false);
+			expect(rig.state.inflight[path]).toBeNull();
+		}
+	});
+
+	test("a switch back to the first mode does not make a request of the first stay current", () => {
+		const rig = new Rig().boot(undefined, "", "cruise").instruct();
+		const started = rig.start("instinct");
+		rig.send({ kind: "switch", mode: "careful" });
+		rig.send({ kind: "switch", mode: "cruise" });
+		rig.effects.length = 0;
+		rig.returned(started, driveForward);
+		expect(refusals(rig)).toEqual([{ path: "instinct", reason: "stale-basis" }]);
+	});
+
+	test("the failure streak of the old mode's path does not carry over: the new path's first failures start from none", () => {
+		const rig = moving("cruise");
+
+		for (let i = 0; i < 2; i++) rig.send({ kind: "decision-failed", decision: rig.start("instinct").decision, path: "instinct", why: "transport", detail: null });
+		expect(rig.state.failures.calls).toBe(2);
+		rig.send({ kind: "switch", mode: "careful" });
+		expect(rig.state.failures).toEqual({ calls: 0, reported: false });
+		rig.send({ kind: "decision-failed", decision: rig.start("movement").decision, path: "movement", why: "transport", detail: null });
+		expect(rig.state.control.instruction).not.toBeNull();
+	});
+
+	test("the switch asks the shell to abort the world's calls as a cost hint, never the GUI controller's", () => {
+		const rig = moving("cruise");
+		rig.effects.length = 0;
+		rig.send({ kind: "switch", mode: "careful" });
+		expect(rig.effects.filter((e) => e.kind === "abort-decisions")).toEqual([{ kind: "abort-decisions", why: "mode" }]);
+	});
+
+	test("while the GUI controller owns the input a switch only sets the mode; when the game screen returns the new mode's path follows the instruction", () => {
+		const rig = new Rig().boot(undefined, "", "cruise").instruct();
+		rig.signal({ kind: "screen", value: "inventory" }, { ...rig.state.screen, kind: "inventory" });
+		expect(rig.state.control.owner).toBe("gui");
+		const fence = rig.state.control.fence;
+		rig.effects.length = 0;
+		rig.send({ kind: "switch", mode: "careful" });
+		expect(rig.state.control).toMatchObject({ actionMode: "careful", owner: "gui", fence });
+		expect(rig.effects.some((e) => e.kind === "revoke")).toBe(false);
+		rig.signal({ kind: "screen", value: "game" }, { ...rig.state.screen, kind: "game" });
+		expect(rig.state.control.owner).toBe("movement");
+		rig.effects.length = 0;
+		rig.returned(rig.start("movement"), stepForward);
+		expect(rig.effects.some((e) => e.kind === "start-action")).toBe(true);
+	});
+
+	test("the switch is in the journal and a replay of it gives the same session, so a restart keeps it", () => {
+		const rig = moving("cruise");
+		rig.send({ kind: "switch", mode: "careful" });
+		const replayed = replay(initialSession(SESSION, profile), rig.journal);
+		expect(replayed).toEqual(rig.state);
+		expect(replayed.control.actionMode).toBe("careful");
+	});
+});
+
+const noticeTexts = (rig: Rig): string[] => rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice.text] : []));
+
+describe("movement's answer from careful", () => {
+	test("a current cruise answer switches, revokes the input, tells the mind with the new mode line and why, and the instruction stands", () => {
+		const rig = moving("careful");
+		const started = rig.start("movement");
+		const instruction = rig.state.control.instruction;
+		rig.effects.length = 0;
+		rig.send({ kind: "movement-switch", decision: started.decision, mode: "cruise", why: WHY });
+		expect(rig.state.control.actionMode).toBe("cruise");
+		expect(rig.state.control.instruction).toEqual(instruction);
+		expect(rig.state.inflight.movement).toBeNull();
+		expect(rig.effects.filter((e) => e.kind === "revoke")).toHaveLength(1);
+		const [notice] = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
+		expect(notice).toMatchObject({ urgent: false, frame: true });
+		expect(notice?.text).toContain("Movement switched to cruise");
+		expect(notice?.text).toContain(WHY);
+		expect(notice?.text).toContain("stands");
+		expect(notice?.text).toContain("Action mode: cruise");
+		expect(refusals(rig)).toEqual([]);
+	});
+
+	test("it is refused when the mind set a new instruction, stopped, or switched since the request started, and nothing changes", () => {
+		const changes: [string, (rig: Rig) => void][] = [
+			["a new instruction", (rig) => rig.instruct("go left")],
+			["a stop", (rig) => rig.send({ kind: "instruction", instruction: null, observation: null })],
+			["the mind's own switch", (rig) => rig.send({ kind: "switch", mode: "cruise" })],
+		];
+
+		for (const [, change] of changes) {
+			const rig = new Rig().boot().instruct();
+			const started = rig.start("movement");
+			change(rig);
+			const before = rig.state.control;
+			rig.effects.length = 0;
+			rig.send({ kind: "movement-switch", decision: started.decision, mode: "cruise", why: WHY });
+			expect(rig.state.control).toEqual(before);
+			expect(refusals(rig).map((r) => r.path)).toEqual(["movement"]);
+			expect(noticeTexts(rig)).toEqual([]);
+			expect(rig.state.inflight.movement).toBeNull();
+		}
+	});
+});
+
+describe("movement's review in cruise", () => {
+	test("its request has its own slot beside instinct's, and neither blocks the other's start", () => {
+		const rig = new Rig().boot(undefined, "", "cruise").instruct();
+		const review = rig.start("movement");
+		const instinct = rig.start("instinct");
+		expect(rig.state.inflight.review?.decision).toBe(review.decision);
+		expect(rig.state.inflight.instinct?.decision).toBe(instinct.decision);
+		expect(rig.state.inflight.movement).toBeNull();
+	});
+
+	test("it neither carries nor consumes the news that waits on the instruction", () => {
+		const rig = moving("cruise");
+		rig.signal({ kind: "damage", from: 20, to: 18 });
+		const waiting = rig.state.control.instruction;
+		rig.start("movement");
+		expect(rig.state.control.instruction).toEqual(waiting);
+		expect(waiting?.pendingDamage).not.toBeNull();
+	});
+
+	test("a current switch answer switches to careful, revokes the drive, and tells the mind", () => {
+		const rig = moving("cruise");
+		const started = rig.start("movement");
+		rig.effects.length = 0;
+		rig.send({ kind: "movement-switch", decision: started.decision, mode: "careful", why: WHY });
+		expect(rig.state.control.actionMode).toBe("careful");
+		expect(rig.state.control.hold).toMatchObject({ kind: "terminal", outcome: { kind: "cancelled", reason: "mode" } });
+		expect(rig.state.inflight.review).toBeNull();
+		expect(noticeTexts(rig).join("\n")).toContain("Movement switched to careful");
+		expect(refusals(rig)).toEqual([]);
+	});
+
+	test("the mind wins: a review that started before the mind's switch, a new instruction or a stop is refused", () => {
+		const changes: [string, (rig: Rig) => void][] = [
+			["the mind's switch there and back", (rig) => (rig.send({ kind: "switch", mode: "careful" }), rig.send({ kind: "switch", mode: "cruise" }))],
+			["a new instruction", (rig) => rig.instruct("go left")],
+			["a stop", (rig) => rig.send({ kind: "instruction", instruction: null, observation: null })],
+			["the screen changing", (rig) => rig.signal({ kind: "screen", value: "inventory" }, { ...rig.state.screen, kind: "inventory" })],
+		];
+
+		for (const [, change] of changes) {
+			const rig = moving("cruise");
+			const started = rig.start("movement");
+			change(rig);
+			const mode = rig.state.control.actionMode;
+			rig.effects.length = 0;
+			rig.send({ kind: "movement-switch", decision: started.decision, mode: "careful", why: WHY });
+			expect(rig.state.control.actionMode).toBe(mode);
+			expect(refusals(rig).map((r) => r.path)).toEqual(["movement"]);
+			expect(rig.state.inflight.review).toBeNull();
+		}
+	});
+
+	test("a switch answer of a request that started under careful is not a review's: it does not switch to careful while cruise runs", () => {
+		const rig = new Rig().boot().instruct();
+		const started = rig.start("movement");
+		rig.send({ kind: "switch", mode: "cruise" });
+		rig.effects.length = 0;
+		rig.send({ kind: "movement-switch", decision: started.decision, mode: "careful", why: WHY });
+		expect(rig.state.control.actionMode).toBe("cruise");
+		expect(rig.state.inflight.movement).not.toBeNull();
+	});
+
+	test("a keep answer only frees the slot", () => {
+		const rig = moving("cruise");
+		const started = rig.start("movement");
+		const before = rig.state.control;
+		rig.effects.length = 0;
+		rig.send({ kind: "review-kept", decision: started.decision });
+		expect(rig.state.inflight.review).toBeNull();
+		expect(rig.state.control).toEqual(before);
+		expect(rig.effects).toEqual([]);
+	});
+
+	test("a failed review is recorded and changes nothing: no failure streak, no notice to the mind, no backoff state", () => {
+		const rig = moving("cruise");
+
+		for (let i = 0; i < 5; i++) {
+			const started = rig.start("movement");
+			rig.effects.length = 0;
+			rig.send({ kind: "decision-failed", decision: started.decision, path: "review", why: "transport", detail: null });
+			expect(rig.state.inflight.review).toBeNull();
+			expect(noticeTexts(rig)).toEqual([]);
+		}
+
+		expect(rig.state.failures).toEqual({ calls: 0, reported: false });
+		expect(rig.state.control.hold?.kind).toBe("running");
+	});
+
+	test("a review does not count as the careful path's own: a movement request started under careful keeps the movement slot", () => {
+		const rig = new Rig().boot().instruct();
+		rig.start("movement");
+		expect(rig.state.inflight.movement).not.toBeNull();
+		expect(rig.state.inflight.review).toBeNull();
+	});
+});
