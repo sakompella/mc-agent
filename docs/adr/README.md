@@ -48,4 +48,4 @@ Rules:
 | [0032](ai-approved/0032-client-fov-90.md) | Client FOV 90 | agent |
 | [0033](ai-approved/0033-chat-delivery-contract.md) | Chat delivery: once per run across agent restarts, gaps reported | agent |
 | [0034](human-approved/0034-cruise-held-drive-two-slots.md) | Cruise: a held drive in two input slots | user |
-| [0035](ai-approved/0035-instinct-may-jump-forward.md) | Instinct may walk forward while jumping | agent |
+| [0036](ai-approved/0036-instinct-may-jump-forward.md) | Instinct may walk forward while jumping | agent |

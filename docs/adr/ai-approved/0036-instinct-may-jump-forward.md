@@ -1,4 +1,4 @@
-# 0035. Instinct may walk forward while jumping
+# 0036. Instinct may walk forward while jumping
 
 - Status: accepted
 - Date: 2026-10-17
