@@ -47,7 +47,7 @@ const mode = (host: ToolHost): AsyncTool<ReturnType<typeof modeSchema>> => ({
 	kind: "async",
 	touchesGame: true,
 	name: "mode",
-	description: `Choose how you act under your instruction, cruise or careful. In cruise: ${CRUISE_LAYERS} In careful: ${CAREFUL_LAYERS} A switch ends the input that is running; your instruction stands, and the other mode follows it from the next picture. The reply says which mode is now in force.`,
+	description: `Choose how you act under your instruction, cruise or careful. In cruise: ${CRUISE_LAYERS} In careful: ${CAREFUL_LAYERS} With an instruction standing, a switch ends the input that is running, the instruction stands, and the other mode follows it from the next picture; with none, a switch only sets the mode. The reply says which mode is now in force.`,
 	parameters: modeSchema(),
 	start: (args) => host.switchMode(args.mode),
 });
