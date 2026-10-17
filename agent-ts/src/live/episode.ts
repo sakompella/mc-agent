@@ -12,11 +12,11 @@ import { bootId, type Instant, sessionId, text } from "../ids.ts";
 import { REPO_ROOT } from "../paths.ts";
 import { carefulMovement } from "../policy/careful.ts";
 import { classifierPolicy } from "../policy/classifier.ts";
-import { deciderModel, deciderProvider } from "../policy/decider.ts";
+import { deciderModel, deciderProvider, mercuryModel } from "../policy/decider.ts";
 import { sonnetGui } from "../policy/gui-sonnet.ts";
 import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
 import type { ActionMode, ControllerPath, WorldPath } from "../domain.ts";
-import { type CallUsage, type ControlPolicy, DRIVE_CHOICES, type GuiPolicy } from "../policy/policy.ts";
+import { type CallUsage, type ControlPolicy, type GuiPolicy, INSTINCT_CHOICE_SET } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
 import { AgentRuntime } from "../runtime.ts";
 import { readStanding } from "../standing.ts";
@@ -33,8 +33,8 @@ const MIND_SPECS: Record<MindBackend, ModelSpec> = { opus: OPUS_MEDIUM, sonnet: 
 
 export const ACTION_MODES = ["cruise", "careful"] as const satisfies readonly ActionMode[];
 
-/** Instinct, in cruise: the Decider (ADR-0019), or the Haiku classifier mock as its stand-in. */
-export const INSTINCT_BACKENDS = ["decider", "haiku"] as const;
+/** Instinct, in cruise: the Decider (ADR-0019), Mercury Decide on the same service, or the Haiku classifier mock as the stand-in. */
+export const INSTINCT_BACKENDS = ["decider", "mercury", "haiku"] as const;
 
 export type InstinctBackend = (typeof INSTINCT_BACKENDS)[number];
 
@@ -116,6 +116,8 @@ class CallCosts {
 	}
 }
 
+const instinctModel = (instinct: InstinctBackend, claudeBaseUrl: string) => (instinct === "decider" ? deciderModel() : instinct === "mercury" ? mercuryModel() : haikuMockModel(claudeBaseUrl));
+
 /**
  * One live run. A liveeval episode has an objective, sent as the opening message, and ends at the time limit, when the agent claims it is
  * done, or on SIGINT or SIGTERM. An open session has no objective and ends only at the time limit or on a signal. In both, every chat
@@ -128,7 +130,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	const label = Value.Check(LabelledContext, context) ? context.label : options.objective === null ? "session" : "async";
 	const dir = runDirectory(REPO_ROOT, label);
 	const stepsFile = options.log ?? join(dir, "steps.jsonl");
-	const instinctName = options.instinct === "decider" ? "decider" : "haiku-mock";
+	const instinctName = options.instinct === "haiku" ? "haiku-mock" : options.instinct;
 	const movementSpec = options.movement === "sonnet" ? SONNET_MEDIUM : HAIKU_MEDIUM;
 	const mindSpec = MIND_SPECS[options.mind];
 
@@ -157,7 +159,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 
 	const models = createModels();
 	models.setProvider(claudeProvider(endpoint));
-	models.setProvider(options.instinct === "decider" ? deciderProvider() : haikuMockProvider({ endpoint }));
+	models.setProvider(options.instinct === "haiku" ? haikuMockProvider({ endpoint }) : deciderProvider());
 	const store = new FrameStore();
 	const readFrame = (image: Parameters<FrameStore["read"]>[0]) => store.read(image).unwrapOr(new Uint8Array());
 	const costs = new CallCosts();
@@ -173,7 +175,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	};
 
 	const inner = carefulMovement({ readFrame, endpoint, spec: movementSpec });
-	const innerInstinct = classifierPolicy({ models, model: options.instinct === "decider" ? deciderModel() : haikuMockModel(endpoint.baseUrl), readFrame, timeoutMs: 5000, choices: DRIVE_CHOICES });
+	const innerInstinct = classifierPolicy({ models, model: instinctModel(options.instinct, endpoint.baseUrl), readFrame, timeoutMs: 5000, choices: INSTINCT_CHOICE_SET });
 
 	/** A world path's policy, with every call recorded with its latency, its usage and cost when the service reported them, even for a failed call. */
 	const recorded = (path: WorldPath, service: string, policy: ControlPolicy): ControlPolicy => ({

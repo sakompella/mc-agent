@@ -4,13 +4,12 @@ import type { DecisionFailure } from "../domain.ts";
 import { text } from "../ids.ts";
 import {
 	type CallUsage,
-	type ChoiceIntents,
+	type ChoiceSet,
+	choiceIds,
 	type ControlPacket,
 	type ControlPolicy,
 	DecisionError,
-	MOVEMENT_CHOICE_CRITERIA,
-	MOVEMENT_CHOICE_IDS,
-	MOVEMENT_CHOICES,
+	MOVEMENT_CHOICE_SET,
 	type PolicyResult,
 	proposalOf,
 	type ReadFrame,
@@ -22,25 +21,27 @@ export type ClassifierPolicyOptions = {
 	readFrame: ReadFrame;
 	/** The limit of one call. A call that passes it fails with `timeout`. */
 	timeoutMs?: number;
-	/** What each answer does. Default: the movement controller's bounded inputs; instinct reads them as `DRIVE_CHOICES`. */
-	choices?: ChoiceIntents;
+	/** What is asked and what each answer does. Default: the movement controller's; instinct passes `INSTINCT_CHOICE_SET`. */
+	choices?: ChoiceSet;
 };
 
-/** The same question on every call, in every scene. The screen is not asked: the mod reports it. */
-export const MOVEMENT_QUESTIONS: ClassifierContext["questions"] = {
+/** The same question on every call, in every scene, with the choices of the set. The screen is not asked: the mod reports it. */
+const questionsOf = (choices: ChoiceSet): ClassifierContext["questions"] => ({
 	action: {
 		type: "choice",
 		instructions: "Which one short control best follows the instruction in this picture?",
-		criteria: MOVEMENT_CHOICE_CRITERIA,
+		criteria: choices.criteria,
 	},
-};
+});
+
+export const MOVEMENT_QUESTIONS = questionsOf(MOVEMENT_CHOICE_SET);
 
 /**
  * What the call may know (ADR-0001): the instruction, what is held, the last outcomes, the screen kind, a health drop the HUD showed since the
  * last call and, on runs that switch them on, the height grid, the crosshair target and the entities in view. The frame goes in `images`.
  * Without a drop and with none of the reads the state is exactly what it was before they existed.
  */
-export function controlContext(packet: ControlPacket, frame: Uint8Array): ClassifierContext {
+export function controlContext(packet: ControlPacket, frame: Uint8Array, choices: ChoiceSet = MOVEMENT_CHOICE_SET): ClassifierContext {
 	const held = packet.input.running === null ? "nothing" : `${packet.input.running}, ${packet.input.remainingMs} ms left`;
 	const state: ClassifierContext["state"] = { objective: packet.instruction, screen: packet.screen, input_held: held, last_outcomes: [...packet.outcomes] };
 
@@ -55,7 +56,7 @@ export function controlContext(packet: ControlPacket, frame: Uint8Array): Classi
 	return {
 		state,
 		images: [{ type: "image", data: Buffer.from(frame).toString("base64"), mimeType: "image/png" }],
-		questions: MOVEMENT_QUESTIONS,
+		questions: questionsOf(choices),
 	};
 }
 
@@ -94,9 +95,9 @@ function choiceOf<T extends string>(answers: ClassifierResult["answers"], id: st
 }
 
 /** The mapping of the action answer to a result. A hand-back wins over a move. */
-export function resultOf(packet: ControlPacket, result: ClassifierResult, choices: ChoiceIntents = MOVEMENT_CHOICES): Result<PolicyResult, DecisionError> {
+export function resultOf(packet: ControlPacket, result: ClassifierResult, choices: ChoiceSet = MOVEMENT_CHOICE_SET): Result<PolicyResult, DecisionError> {
 	const usage = usageOf(result);
-	const action = choiceOf(result.answers, "action", MOVEMENT_CHOICE_IDS);
+	const action = choiceOf(result.answers, "action", choiceIds(choices));
 
 	if (action.isErr()) return Result.err(new DecisionError({ why: action.error.why, message: action.error.message, usage: usage ?? undefined }));
 	const { choice, probability } = action.value;
@@ -108,17 +109,21 @@ export function resultOf(packet: ControlPacket, result: ClassifierResult, choice
 
 	if (packet.screen !== "game" && choice !== "stop") return handBack("not-movement", `the ${packet.screen} screen is open`);
 
-	return Result.ok({ kind: "act", proposal: proposalOf(choice, choices), confidence: probability, usage });
+	const intent = choices.intents[choice];
+
+	if (intent === undefined) return Result.err(new DecisionError({ why: "parse", message: `no intent for ${choice}`, usage: usage ?? undefined }));
+
+	return Result.ok({ kind: "act", proposal: proposalOf(choice, intent), confidence: probability, usage });
 }
 
 /** The movement controller or instinct on any pi-ai classifier backend: the Decider, the Haiku mock, or an ordinary model behind structured outputs. */
 export function classifierPolicy(options: ClassifierPolicyOptions): ControlPolicy {
-	const { models, model, readFrame, timeoutMs, choices } = options;
+	const { models, model, readFrame, timeoutMs, choices = MOVEMENT_CHOICE_SET } = options;
 
 	return {
 		async propose(packet, signal) {
 			if (signal.aborted) return Result.err(new DecisionError({ why: signal.reason instanceof Error && signal.reason.name === "TimeoutError" ? "timeout" : "aborted", message: "aborted before the call" }));
-			const result = await models.classify(model, controlContext(packet, readFrame(packet.image)), { signal, timeoutMs });
+			const result = await models.classify(model, controlContext(packet, readFrame(packet.image), choices), { signal, timeoutMs });
 
 			if (result.stopReason !== "stop") return Result.err(new DecisionError({ why: failureOf(result, signal), message: result.errorMessage ?? `classify ended with ${result.stopReason}`, usage: usageOf(result) ?? undefined }));
 

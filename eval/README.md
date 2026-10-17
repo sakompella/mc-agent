@@ -31,6 +31,21 @@ uv run python eval/eval_run.py --backend local --variants base --no-image --outp
 
 Runs are resumable by case ID and prompt variant. The runner fingerprints model-visible inputs and refuses to resume with changed inputs. Do not change cases under an existing output file. The three main variants are `base` (schema descriptions), `compact` (short action names), and `explicit` (longer literal descriptions and objective framing). `noul_probe` is a separate 24-case perception probe with binary noul questions normalized to yes/no distributions.
 
+## Instinct variants and label versions
+
+The agent does not ask the eval's 9-action question. It asks its own movement question (`agent-ts/src/policy/classifier.ts`). Two variants ask that question instead, with the same perception questions, image and objective-only state as `base`: `instinct_v0` (the agent's 10 choices as on main) and `instinct_v1` (adds `jump-forward` after `forward-medium`). Existing variants' inputs are unchanged, so old result files still score the same.
+
+| Variant | Action question | Labels |
+|---|---|---|
+| `base`, `compact`, `explicit` | the eval's 9 actions | the manifest |
+| `instinct_v0`, `instinct_v1` | the agent's choices | `labels/instinct-v1.jsonl` (label version 1) |
+
+Label version 1 is derived from the manifest by the fixed mapping in `instinct_labels.py` (`python3 eval/instinct_labels.py`), so the manifest is never edited. A case whose only acceptable action was `jump_forward` has an empty acceptable set under `instinct_v0`, and scores as wrong there. Score with `python3 eval/score.py --labels eval/labels/instinct-v1.jsonl --results ...`; `eval/instinct_report.py` prints the comparison tables. A later label version goes into a new file, never into the manifest or an earlier version. Runs: `eval/results/2026-10-17-instinct-jump.md`.
+
+```sh
+EVAL_REQUESTS_PER_MINUTE=0 CONCURRENCY=10 eval/run_decisions.sh perplexity/pplx-decider-v1.1-27b eval/results/pplx_instinct_20261017_eval.jsonl base instinct_v0 instinct_v1
+```
+
 ## Score on the M4
 
 ```sh

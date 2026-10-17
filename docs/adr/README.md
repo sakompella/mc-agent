@@ -49,3 +49,4 @@ Rules:
 | [0033](ai-approved/0033-chat-delivery-contract.md) | Chat delivery: once per run across agent restarts, gaps reported | agent |
 | [0034](human-approved/0034-cruise-held-drive-two-slots.md) | Cruise: a held drive in two input slots | user |
 | [0035](ai-approved/0035-opus-mind-mode-text-mind-actions-to-movement.md) | Opus is the mind by default; the mind knows the action mode; movement hears of the mind's direct actions | agent |
+| [0036](ai-approved/0036-instinct-may-jump-forward.md) | Instinct may walk forward while jumping | agent |

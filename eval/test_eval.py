@@ -1,3 +1,4 @@
+import adapters
 import base64
 import copy
 import json
@@ -9,8 +10,10 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from adapters import D1_MODELS, DECISION_MODELS, D1SystemOne, JevSystemOne, assets_request, scaledown_request
+from adapters import INSTINCT_VARIANTS, questions_for, visible_input
 from adapters import haiku_request, haiku_votes, luna_distributions, luna_request, normalize_answers, pplx_request, systemone_request
-from score import metrics, baselines
+from instinct_labels import label_rows
+from score import baselines, metrics, read_labels, score
 
 CASE = {
     "id": "sample",
@@ -353,6 +356,124 @@ class AdapterTests(unittest.TestCase):
         )
         self.assertEqual(result["accuracy"], 1)
         self.assertEqual(result["brier"], 0)
+
+
+STEP_CASE = {
+    **CASE,
+    "id": "step",
+    "category": "obstacle",
+    "questions": [
+        {
+            "id": "action",
+            "text": "Which next control follows the objective?",
+            "choices": [{"id": "forward", "description": "Continue"}, {"id": "jump_forward", "description": "Jump"}],
+            "acceptable": ["jump_forward"],
+            "best": "jump_forward",
+        },
+        *CASE["questions"],
+    ],
+}
+
+
+class InstinctVariantTests(unittest.TestCase):
+    def test_v1_is_v0_plus_jump_forward_after_forward_medium(self):
+        v0, v1 = (list(INSTINCT_VARIANTS[v]) for v in ("instinct_v0", "instinct_v1"))
+        self.assertEqual(len(v0), 10)
+        self.assertEqual(v1, [*v0[:2], "jump-forward", *v0[2:]])
+        self.assertEqual(v0[:2], ["forward-short", "forward-medium"])
+        self.assertEqual(v0[-2:], ["not-movement", "ask-main"])
+
+    def test_instinct_swaps_only_the_action_question(self):
+        base = visible_input(STEP_CASE, "base")
+        for variant, choices in INSTINCT_VARIANTS.items():
+            visible = visible_input(STEP_CASE, variant)
+            self.assertEqual(visible["state"], base["state"])
+            self.assertEqual(visible["questions"]["side"], base["questions"]["side"])
+            self.assertEqual(list(visible["questions"]["action"]["criteria"]), list(choices))
+            self.assertNotIn("jump_forward", visible["questions"]["action"]["criteria"])
+
+    def test_instinct_v0_copies_the_agents_wording(self):
+        agent = Path(__file__).resolve().parent.parent / "agent-ts/src/policy"
+        if not agent.exists():
+            self.skipTest("agent-ts is not next to eval")
+        source = (agent / "policy.ts").read_text() + (agent / "classifier.ts").read_text()
+        for text in [*INSTINCT_VARIANTS["instinct_v0"].values(), adapters.JUMP_FORWARD[1], adapters.INSTINCT_QUESTION]:
+            self.assertIn(text, source)
+
+    def test_instinct_questions_carry_no_labels(self):
+        action = questions_for(STEP_CASE, "instinct_v1")[0]
+        self.assertEqual(set(action), {"id", "text", "choices"})
+        self.assertIs(questions_for(STEP_CASE, "base"), STEP_CASE["questions"])
+
+    def test_instinct_answers_are_checked_against_the_instinct_choices(self):
+        choices = list(INSTINCT_VARIANTS["instinct_v1"])
+        probabilities = {c: (0.9 if c == "jump-forward" else 0.1 / (len(choices) - 1)) for c in choices}
+        response = {"answers": {"action": {"type": "choice", "probabilities": probabilities}, "side": {"type": "choice", "probabilities": {"left": 0.6, "right": 0.4}}}, "usage": {}}
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": "k"}, clear=True):
+            client = JevSystemOne("pplx")
+            with patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(response).encode())) as mock:
+                answers, _, _ = client.decide(STEP_CASE, b"png", "instinct_v1")
+        self.assertEqual(answers["action"]["choice"], "jump-forward")
+        sent = json.loads(mock.call_args.args[0].data)
+        self.assertEqual(list(sent["questions"]["action"]["criteria"]), choices)
+
+
+def instinct_answer(top):
+    ids = list(INSTINCT_VARIANTS["instinct_v1"])
+    return {"type": "choice", "choice": top, "probabilities": {i: float(i == top) for i in ids}}
+
+
+class InstinctLabelTests(unittest.TestCase):
+    def test_labels_map_manifest_ids_to_agent_ids(self):
+        hazard = {**CASE, "id": "h", "questions": [{**STEP_CASE["questions"][0], "acceptable": ["stop", "strafe_left"], "best": "stop"}]}
+        rows = {(r["id"], r["variant"]): r for r in label_rows([STEP_CASE, hazard, CASE])}
+        self.assertEqual(rows["h", "instinct_v0"]["acceptable"], ["stop", "strafe-left-short"])
+        self.assertEqual(rows["h", "instinct_v1"]["best"], "stop")
+        self.assertEqual(rows["step", "instinct_v0"], {"id": "step", "variant": "instinct_v0", "acceptable": [], "best": None})
+        self.assertEqual(rows["step", "instinct_v1"]["acceptable"], ["jump-forward"])
+        self.assertEqual(len(rows), 4)
+
+    def test_labels_on_the_manifest(self):
+        cases = [json.loads(line) for line in (Path(__file__).parent / "manifest.jsonl").read_text().splitlines()]
+        rows = {(r["id"], r["variant"]): r for r in label_rows(cases)}
+        jump_only = [c["id"] for c in cases for q in c["questions"] if q["id"] == "action" and q["acceptable"] == ["jump_forward"]]
+        for (case_id, variant), row in rows.items():
+            self.assertLessEqual(set(row["acceptable"]), set(INSTINCT_VARIANTS[variant]))
+            self.assertEqual(row["acceptable"] == [], variant == "instinct_v0" and case_id in jump_only)
+            self.assertNotIn("ask-main", row["acceptable"])
+
+    def test_empty_acceptable_set_is_wrong_with_zero_target(self):
+        question = {**STEP_CASE["questions"][0], "acceptable": []}
+        result = metrics([(STEP_CASE, question, {"probabilities": {"forward": 0.8, "jump_forward": 0.2}, "choice": "forward"})])
+        self.assertEqual(result["accuracy"], 0)
+        self.assertAlmostEqual(result["brier"], 0.68)
+
+    def test_score_uses_the_labels_for_instinct_variants_only(self):
+        labels = {v: {"step": next(r for r in label_rows([STEP_CASE]) if r["variant"] == v)} for v in INSTINCT_VARIANTS}
+        base = {"type": "choice", "choice": "forward", "probabilities": {"forward": 1.0, "jump_forward": 0.0}}
+        side = {"type": "choice", "choice": "left", "probabilities": {"left": 1.0, "right": 0.0}}
+        records = [
+            {"id": "step", "backend": "b", "variant": v, "answers": {"action": a, "side": side}, "latency_s": 1}
+            for v, a in (("base", base), ("instinct_v0", instinct_answer("forward-short")), ("instinct_v1", instinct_answer("jump-forward")))
+        ]
+        reports = score([STEP_CASE], records, labels)
+        self.assertEqual([reports[f"b/{v}"]["action"]["accuracy"] for v in ("base", "instinct_v0", "instinct_v1")], [0, 0, 1])
+        self.assertEqual(list(reports["b/instinct_v1"]["action_confusion_best_label"]), list(INSTINCT_VARIANTS["instinct_v1"]))
+        self.assertEqual(reports["b/instinct_v1"]["action_confusion_best_label"]["jump-forward"]["jump-forward"], 1)
+        self.assertEqual(sum(sum(row.values()) for row in reports["b/instinct_v0"]["action_confusion_best_label"].values()), 0)
+        with self.assertRaises(ValueError):
+            score([STEP_CASE], records[1:2])
+        no_action = {**CASE, "id": "look"}
+        reports = score([no_action], [{"id": "look", "backend": "b", "variant": "instinct_v1", "answers": {"side": side}, "latency_s": 1}])
+        self.assertEqual(reports["b/instinct_v1"]["perception"]["accuracy"], 1)
+
+    def test_read_labels_groups_by_variant(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "labels.jsonl"
+            path.write_text("".join(json.dumps(r) + "\n" for r in label_rows([STEP_CASE])))
+            labels = read_labels(path)
+        self.assertEqual(set(labels), set(INSTINCT_VARIANTS))
+        self.assertEqual(labels["instinct_v1"]["step"]["acceptable"], ["jump-forward"])
 
 
 class D1Tests(unittest.TestCase):

@@ -338,6 +338,60 @@ describe("a drive at the bridge", () => {
 	});
 });
 
+describe("a drive that jumps at the bridge", () => {
+	test("holds forward and jump together through every renewal until its own end", async () => {
+		const b = new Bench();
+		await b.boot();
+		const drive = b.action({ intent: { kind: "drive", direction: "forward", gait: "walk", jump: true }, stopWhen: [{ kind: "death" }], reason: text("jump-forward", 20) }, 3000, 1, "instinct");
+		await b.clock.until(b.replace(drive));
+		await b.clock.advance(60);
+		const seen = new Set<string>();
+
+		for (let at = 0; at < 2800; at += 20) {
+			seen.add([...forwardKeys(b)].sort().join("+"));
+			await b.clock.advance(20);
+		}
+
+		expect([...seen]).toEqual(["forward+jump"]);
+		expect(b.sim.holds.length).toBeGreaterThan(5);
+		await b.clock.advance(400);
+		expect(forwardKeys(b)).toEqual([]);
+		expect(checkBridgeLog(b.sim, 120)).toEqual([]);
+	});
+
+	describe("jump is let go before the drive's own end", () => {
+		const jumping: ActionProposal = { intent: { kind: "drive", direction: "forward", gait: "walk", jump: true }, stopWhen: [{ kind: "death" }], reason: text("jump-forward", 20) };
+		const plain: ActionProposal = { intent: { kind: "drive", direction: "forward", gait: "walk", jump: false }, stopWhen: [{ kind: "death" }], reason: text("forward-medium", 20) };
+		const stop: ActionProposal = { intent: { kind: "stop" }, stopWhen: [], reason: text("stop", 20) };
+
+		const jumpingBench = async () => {
+			const b = new Bench();
+			await b.boot();
+			await b.clock.until(b.replace(b.action(jumping, 5000, 1, "instinct")));
+			await b.clock.advance(300);
+			expect([...forwardKeys(b)].sort()).toEqual(["forward", "jump"]);
+
+			return b;
+		};
+
+		test("a plain drive that replaces it keeps forward and lets jump go", async () => {
+			const b = await jumpingBench();
+			await b.clock.until(b.replace(b.action(plain, 5000, 1, "instinct")));
+			await b.clock.advance(300);
+			expect(forwardKeys(b)).toEqual(["forward"]);
+			expect(checkBridgeLog(b.sim, 120)).toEqual([]);
+		});
+
+		test("a stop lets everything go", async () => {
+			const b = await jumpingBench();
+			await b.clock.until(b.replace(b.action(stop, 1000, 1, "instinct")));
+			await b.clock.advance(100);
+			expect(forwardKeys(b)).toEqual([]);
+			expect(checkBridgeLog(b.sim, 120)).toEqual([]);
+		});
+	});
+});
+
 describe("the slots an action ends are the session's, not the input controller's own", () => {
 	const drive: ActionProposal = { intent: { kind: "drive", direction: "forward", gait: "walk", jump: false }, stopWhen: [{ kind: "death" }], reason: text("forward-medium", 20) };
 	const stop: ActionProposal = { intent: { kind: "stop" }, stopWhen: [], reason: text("stop", 20) };
