@@ -10,7 +10,10 @@ import { pictures, summariesIn } from "./support.ts";
 
 const MIN = 60_000;
 
-const SMALL = { contextWindow: 17_000, softFraction: 0.5, reserveTokens: 1500, keepRecentTokens: 1200, backgroundTokens: 0, minIntervalMs: 2 * MIN, keepImages: 3 };
+/** Two windows that failed before the scripted agent read every unanswered event; the compaction points, and so the event batches, differ in each. */
+const WINDOWS = [15_500, 16_500];
+
+const compactionFor = (contextWindow: number) => ({ contextWindow, softFraction: 0.5, reserveTokens: 1500, keepRecentTokens: 1200, backgroundTokens: 0, minIntervalMs: 2 * MIN, keepImages: 3 });
 
 const CANARIES = ["forest", "4242001", "world-digest-canary", "123.5", "-77.25"];
 
@@ -19,9 +22,10 @@ async function until(h: Harness, atMs: number): Promise<void> {
 }
 
 describe("a synthetic hour", () => {
-	test(
-		"the agent keeps playing through two requests, a stall, lost commands and two deaths, and every gate holds",
-		async () => {
+	test.each(WINDOWS)(
+		"the agent keeps playing through two requests, a stall, lost commands and two deaths, and every gate holds (context window %d)",
+		async (contextWindow) => {
+			const SMALL = compactionFor(contextWindow);
 			const dir = mkdtempSync(join(tmpdir(), "agent-hour-"));
 			const file = join(dir, "agent.sqlite");
 
