@@ -627,6 +627,13 @@ describe("careful movement on an ordinary Claude model", () => {
 		expect(carefulText(controlPacket())).not.toMatch(/mind/iu);
 	});
 
+	test("an outcome the mind's direct actions already list is not listed again under the last outcomes", () => {
+		const direct = "turn the camera 30 degrees: applied by the bridge and ran for its whole time.";
+		const told = carefulText(controlPacket({ outcomes: ["forward 500 ms applied", direct], mindActions: [direct] }));
+		expect(told.split(direct)).toHaveLength(2);
+		expect(told).toContain("Last outcomes:\n1. forward 500 ms applied\nScreen:");
+	});
+
 	test("the system text names no scene, block, place or person and frames no one as owner or assistant", () => {
 		expect(CAREFUL_SYSTEM_PROMPT).not.toMatch(/lava|edge|cliff|wall|gold|tree|careful|danger|safe|owner|assistant|help|user/iu);
 	});

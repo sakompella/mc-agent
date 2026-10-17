@@ -58,7 +58,8 @@ const ResponseSchema = Type.Object({ content: Type.Array(Type.Object({ type: Typ
 /** The packet as text: the same fields every movement request carries (ADR-0001), and the optional reads only when the run has them. */
 export function carefulText(packet: ControlPacket): string {
 	const held = packet.input.running === null ? "nothing" : `${packet.input.running}, ${packet.input.remainingMs} ms left`;
-	const outcomes = packet.outcomes.length === 0 ? "none yet" : packet.outcomes.map((o, i) => `${i + 1}. ${o}`).join("\n");
+	const own = packet.outcomes.filter((o) => !packet.mindActions.includes(o));
+	const outcomes = own.length === 0 ? "none yet" : own.map((o, i) => `${i + 1}. ${o}`).join("\n");
 	const lines = [`The picture is ${packet.ageMs} ms old.`, `Instruction: ${packet.instruction}`, `Held now: ${held}`, `Last outcomes:\n${outcomes}`, `Screen: ${packet.screen}`];
 
 	if (packet.damage !== null) lines.push(`Health dropped from ${packet.damage.from} to ${packet.damage.to}.`);

@@ -5,6 +5,7 @@ import { type AssistantMessage, fauxAssistantMessage, fauxText, fauxToolCall, ty
 import type { Direction, SessionEvent } from "../src/domain.ts";
 import { degrees } from "../src/domain.ts";
 import { text } from "../src/ids.ts";
+import { carefulText } from "../src/policy/careful.ts";
 import { DecisionError, type PolicyResult } from "../src/policy/policy.ts";
 import type { MovementScript } from "../src/policy/scripted.ts";
 import { checkBridgeLog } from "../src/sim/game-sim.ts";
@@ -66,6 +67,18 @@ describe("the controller hears of the mind's direct actions", () => {
 			expect(h.runtime.state.control.instruction?.pendingMindActions).toEqual([]);
 		}, 60_000);
 	}
+
+	test("in careful the request text lists a direct action once, under what the mind did and not under the last outcomes", async () => {
+		const h = await session(world("careful"));
+		await h.run(2000, 50);
+		const before = h.movement.packets.length;
+		await h.drive(h.runtime.direct({ kind: "look", yaw: degrees(30), pitch: degrees(0), overMs: 0 }, "look"));
+		await h.run(4000, 50);
+		const told = h.movement.packets.slice(before).find((p) => p.mindActions.length > 0);
+		const said = carefulText(told!);
+		expect(said.split(told!.mindActions[0]!)).toHaveLength(2);
+		expect(said.split("Last outcomes:\n")[1]?.split("\nScreen:")[0]).not.toContain("turn the camera");
+	}, 60_000);
 
 	test("two direct actions while a request is out are both told in the next request, in the order they ended, and then never again", async () => {
 		const h = await session({ ...world("careful"), movementLatencyMs: () => 4000 });
