@@ -98,7 +98,7 @@ A run directory that `$LAMO_RUN_DIR` points at again reopens `session.sqlite`, s
 - `live/pixels.ts` decodes the PNG frames into a 16x9 brightness grid for the change and view-jump checks. It tracks nothing, so no anchor is ever reported lost.
 - `live/episode.ts` builds the run; `live/steps.ts` writes the step log, one line per input the bridge applied, with the keys `liveeval` reads.
 
-The run directory (`$LAMO_RUN_DIR`, else `logs/runs/<stamp>-<label>`) holds `manifest.json` (with the liveeval context and the fields `tools/runlog.py` indexes), `calls.jsonl` (every main-model reply with its latency, usage, thinking summary and tool calls; every instinct, movement, review and GUI controller call with its answer and latency), `events.jsonl` (every session event), `frames/` (the frames the controllers were asked about) and `session.sqlite` (the agent's pi-durable store, with the whole conversation).
+The run directory (`$LAMO_RUN_DIR`, else `logs/runs/<stamp>-<label>`) holds `manifest.json` (with the liveeval context and the fields `tools/runlog.py` indexes), `calls.jsonl` (every main-model reply with its latency, usage, thinking summary and tool calls; every instinct, movement, review and GUI controller call with its answer and latency; a call on a classifier, instinct's Decider or Mercury Decide, also has `result.answer`: the probability of every choice, the service's own `confidence`, the model it says answered (`resolvedModel`) and its `provider`, each null when the service gave none), `events.jsonl` (every session event), `frames/` (the frames the controllers were asked about) and `session.sqlite` (the agent's pi-durable store, with the whole conversation).
 
 ## Not here yet
 
