@@ -33,3 +33,10 @@ test("an unknown action mode stops with a plain message", async () => {
 	expect(await run.exited).toBe(2);
 	expect(stderr).toStartWith("--mode must be one of cruise, careful\n");
 });
+
+test("an unknown mind stops with a plain message that lists the choices", async () => {
+	const run = Bun.spawn(["bun", "run", MAIN, "walk forward", "--mind", "haiku"], { cwd: tmpdir(), env: { PATH: process.env.PATH }, stdout: "pipe", stderr: "pipe" });
+	const stderr = await new Response(run.stderr).text();
+	expect(await run.exited).toBe(2);
+	expect(stderr).toStartWith("--mind must be one of opus, sonnet\n");
+});

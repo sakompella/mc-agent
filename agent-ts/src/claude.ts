@@ -28,6 +28,9 @@ export type ModelSpec = { id: string; thinking: Thinking; maxTokens: number };
 
 export const SONNET_MEDIUM: ModelSpec = { id: "claude-sonnet-5-5", thinking: { kind: "adaptive", effort: "medium", display: "summarized" }, maxTokens: 4096 };
 
+/** The mind by default: Opus 5.5, adaptive thinking at medium effort (ADR-0021). */
+export const OPUS_MEDIUM: ModelSpec = { id: "claude-opus-5-5", thinking: { kind: "adaptive", effort: "medium", display: "summarized" }, maxTokens: 4096 };
+
 /** The GUI controller: Sonnet 5.5, adaptive thinking, low effort. */
 export const SONNET_LOW: ModelSpec = { id: "claude-sonnet-5-5", thinking: { kind: "adaptive", effort: "low" }, maxTokens: 1024 };
 
@@ -49,30 +52,34 @@ export function thinkingFields(thinking: Thinking): ThinkingFields {
 	return fields;
 }
 
-/** The endpoint as a pi-ai provider, so a pi-durable conversation can run on Sonnet 5.5 through it. Sonnet 5.5: 1M context, images in. */
+/** The models a pi-durable conversation can run on through the endpoint: the mind's two choices. Both have a 1M context and take images. */
+const CLAUDE_MODELS = [
+	{ id: SONNET_MEDIUM.id, name: "Claude Sonnet 5.5" },
+	{ id: OPUS_MEDIUM.id, name: "Claude Opus 5.5" },
+] as const;
+
+/** The endpoint as a pi-ai provider, so a pi-durable conversation can run on Sonnet 5.5 or Opus 5.5 through it. */
 export function claudeProvider(endpoint: ClaudeEndpoint): Provider {
 	return createProvider({
 		id: CLAUDE_PROVIDER,
 		name: "Claude",
 		baseUrl: endpoint.baseUrl,
 		auth: { apiKey: { name: "Anthropic API key", resolve: async () => ({ auth: { apiKey: endpoint.apiKey }, source: "ANTHROPIC_API_KEY" }) } },
-		models: [
-			{
-				id: "claude-sonnet-5-5",
-				name: "Claude Sonnet 5.5",
-				api: "anthropic-messages",
-				provider: CLAUDE_PROVIDER,
-				baseUrl: endpoint.baseUrl,
-				reasoning: true,
-				input: ["text", "image"],
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-				contextWindow: 1_000_000,
-				maxTokens: 128_000,
-				thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" },
-				// Without it pi-ai sends budget thinking (`type: enabled`); Sonnet 5.5 is meant to run adaptive at an effort level.
-				compat: { forceAdaptiveThinking: true },
-			},
-		],
+		models: CLAUDE_MODELS.map(({ id, name }) => ({
+			id,
+			name,
+			api: "anthropic-messages",
+			provider: CLAUDE_PROVIDER,
+			baseUrl: endpoint.baseUrl,
+			reasoning: true,
+			input: ["text", "image"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 1_000_000,
+			maxTokens: 128_000,
+			thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" },
+			// Without it pi-ai sends budget thinking (`type: enabled`); these models are meant to run adaptive at an effort level.
+			compat: { forceAdaptiveThinking: true },
+		})),
 		api: anthropicMessagesApi(),
 	});
 }

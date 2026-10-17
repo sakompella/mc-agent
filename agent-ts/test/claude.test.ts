@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { claudeEndpoint } from "../src/claude.ts";
+import { claudeEndpoint, OPUS_MEDIUM, SONNET_MEDIUM, thinkingFields } from "../src/claude.ts";
+import { Harness } from "../src/sim/harness.ts";
+import { anthropicBody, captureMainRequests } from "./request-bodies.ts";
 
 const VALUE = fc.string({ minLength: 1 });
 
@@ -37,4 +39,24 @@ describe("the Claude endpoint", () => {
 		expect(missing.isErr() && missing.error.message).toContain(".env");
 		expect(missing.isErr() && missing.error.message).not.toContain(secret);
 	});
+});
+
+describe("the mind's model", () => {
+	for (const spec of [OPUS_MEDIUM, SONNET_MEDIUM]) {
+		test(`the provider sends ${spec.id} with exactly the thinking fields its spec names`, async () => {
+			const h = await Harness.create();
+			const calls = captureMainRequests(h);
+			await h.start();
+			await h.run(1000);
+			await h.finish();
+			const [request] = calls;
+
+			if (request === undefined) throw new Error("the main model was sent no request");
+			const { main } = JSON.parse(await anthropicBody(request.context, request.options, spec.id));
+			expect(main.model).toBe(spec.id);
+			const fields = thinkingFields(spec.thinking);
+			expect(main.thinking).toEqual(fields.thinking);
+			expect(main.output_config).toEqual(fields.output_config);
+		});
+	}
 });

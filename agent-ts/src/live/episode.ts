@@ -6,7 +6,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { Value } from "typebox/value";
 import { systemClock } from "../clock.ts";
 import { context as background } from "../controller.ts";
-import { CLAUDE_PROVIDER, type ClaudeEndpoint, claudeProvider, HAIKU_MEDIUM, type ModelSpec, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../claude.ts";
+import { CLAUDE_PROVIDER, type ClaudeEndpoint, claudeProvider, HAIKU_MEDIUM, type ModelSpec, OPUS_MEDIUM, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../claude.ts";
 import { FrameStore } from "../frames.ts";
 import { bootId, type Instant, sessionId, text } from "../ids.ts";
 import { REPO_ROOT } from "../paths.ts";
@@ -23,6 +23,13 @@ import { readStanding } from "../standing.ts";
 import { BridgePort } from "./bridge-port.ts";
 import { pixelAnalyzer } from "./pixels.ts";
 import { type CallCost, StepLog, type StepUsage } from "./steps.ts";
+
+/** The mind, the main conversation above both action modes: Opus 5.5 (ADR-0021), or Sonnet 5.5 for the Sonnet-only setup ADR-0019 keeps. */
+export const MIND_BACKENDS = ["opus", "sonnet"] as const;
+
+export type MindBackend = (typeof MIND_BACKENDS)[number];
+
+const MIND_SPECS: Record<MindBackend, ModelSpec> = { opus: OPUS_MEDIUM, sonnet: SONNET_MEDIUM };
 
 export const ACTION_MODES = ["cruise", "careful"] as const satisfies readonly ActionMode[];
 
@@ -50,6 +57,8 @@ export type EpisodeOptions = {
 	seconds: number;
 	/** The step log liveeval reads. Default: `steps.jsonl` in the run directory. */
 	log: string | null;
+	/** The mind's backend. */
+	mind: MindBackend;
 	/** The action mode the run starts in. */
 	actionMode: ActionMode;
 	/** Instinct's backend, used in cruise. */
@@ -121,6 +130,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	const stepsFile = options.log ?? join(dir, "steps.jsonl");
 	const instinctName = options.instinct === "decider" ? "decider" : "haiku-mock";
 	const movementSpec = options.movement === "sonnet" ? SONNET_MEDIUM : HAIKU_MEDIUM;
+	const mindSpec = MIND_SPECS[options.mind];
 
 	const recorder = new RunRecorder(dir, label, {
 		schema: 1,
@@ -133,7 +143,8 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		steps: null,
 		argv: [...options.argv],
 		limits: { seconds: options.seconds },
-		model: { id: SONNET_MEDIUM.id, request_fields: { ...thinkingFields(SONNET_MEDIUM.thinking) } },
+		mind: options.mind,
+		model: { id: mindSpec.id, request_fields: { ...thinkingFields(mindSpec.thinking) } },
 		action_mode: options.actionMode,
 		instinct: options.instinct,
 		movement: options.movement,
@@ -212,7 +223,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		const tools = message.content.flatMap((block) => (block.type === "toolCall" ? [{ name: block.name, arguments: block.arguments }] : []));
 		const said = message.content.flatMap((block) => (block.type === "text" ? [block.text] : []));
 		const thinking = message.content.flatMap((block) => (block.type === "thinking" ? [block.thinking] : []));
-		recorder.call({ service: "main-sonnet", model: message.model, latency_ms: latencyMs, stop_reason: message.stopReason, error: message.errorMessage ?? null, usage: message.usage, thinking_level: message.providerThinkingLevel ?? null, tool_calls: tools, text: said, thinking });
+		recorder.call({ service: "mind", model: message.model, latency_ms: latencyMs, stop_reason: message.stopReason, error: message.errorMessage ?? null, usage: message.usage, thinking_level: message.providerThinkingLevel ?? null, tool_calls: tools, text: said, thinking });
 	};
 
 	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid, crosshair: options.crosshair, entities: options.entities });
@@ -224,7 +235,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		clock: systemClock,
 		storage: await openNodeSqliteStorage(join(dir, "session.sqlite")),
 		models,
-		model: { provider: CLAUDE_PROVIDER, modelId: SONNET_MEDIUM.id },
+		model: { provider: CLAUDE_PROVIDER, modelId: mindSpec.id },
 		actionMode: options.actionMode,
 		instinct,
 		movement,
@@ -283,7 +294,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		throw new Error(`the bridge did not start: ${started.error.message}`);
 	}
 
-	console.error(`run: ${dir}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}`);
+	console.error(`run: ${dir}\nmind: ${options.mind}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}`);
 
 	const timer = setTimeout(wake, options.seconds * 1000);
 	await ended;
