@@ -163,6 +163,11 @@ class RunShStartTests(RunShCase):
         after_exit(caller.pid)
         return subprocess.CompletedProcess(caller.args, caller.returncode, out, err)
 
+    @staticmethod
+    def kill_group(pgid: int) -> None:
+        with contextlib.suppress(ProcessLookupError):  # nothing is left in the group when the server has detached
+            os.killpg(pgid, signal.SIGKILL)
+
     def wait_for(self, path: Path) -> bool:
         for _ in range(100):
             if path.exists():
@@ -181,6 +186,21 @@ class RunShStartTests(RunShCase):
         self.assertEqual(self.start().returncode, 0)
         self.assertTrue(self.wait_for(self.java_args))
         self.assertIn("-Dterminal.jline=false", self.java_args.read_text().split())
+
+    def test_the_server_survives_its_caller_killing_the_caller_s_process_group_right_after_start(self):
+        self.addCleanup(self.stop_server)
+        started = self.start(after_exit=self.kill_group)
+        self.assertEqual(started.returncode, 0, started.stderr)
+        self.assertTrue(self.wait_for(self.java_args))
+        os.kill(int((self.tmp / "server" / "run.pid").read_text()), 0)
+
+    def test_a_server_that_dies_at_launch_fails_start_and_leaves_no_pid_file(self):
+        executable(self.tmp / "jdk" / "bin" / "java", "#!/bin/sh\necho Unrecognized option >&2\nexit 1\n")
+        started = self.start()
+        self.assertEqual(started.returncode, 1)
+        self.assertIn("console-paper.log", started.stderr)
+        self.assertFalse((self.tmp / "server" / "run.pid").exists())
+        self.assertIn("Unrecognized option", (self.tmp / "server" / "logs" / "console-paper.log").read_text())
 
 
 class RunShStopTests(unittest.TestCase):

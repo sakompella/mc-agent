@@ -77,8 +77,14 @@ case "${1:-}" in
     fi
     perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$JAVA" -Djava.awt.headless=true "${CONSOLE_FLAGS[@]}" "${jvm_flags[@]}" -jar "$launch_jar" nogui \
       > "logs/console-$variant.log" 2>&1 < /dev/null &
-    echo $! > $PIDFILE
-    echo "started $variant pid $(cat $PIDFILE)"
+    pid=$!
+    echo $pid > $PIDFILE
+    # Until perl has called setsid the server is in the caller's process group, and a caller that kills its group when it
+    # ends (a shell harness, after its last command) kills it there. So wait for the new group.
+    until ! kill -0 $pid 2>/dev/null || [[ $(ps -o pgid= -p $pid | tr -d ' ') == "$pid" ]]; do sleep 0.05; done
+    sleep 1  # a JVM that cannot launch (bad flag, no JDK) is gone by now
+    is_running || { rm -f $PIDFILE; echo "$variant server exited at start; see $SERVER_DIR/logs/console-$variant.log" >&2; exit 1; }
+    echo "started $variant pid $pid"
     ;;
   stop)
     is_running || { echo "not running"; rm -f $PIDFILE; exit 0; }
