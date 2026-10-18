@@ -9,7 +9,7 @@ Rules:
 
 - New decisions an agent makes go in `ai-approved/`.
 - Move an ADR to `human-approved/` only when the user explicitly approves it, and update its `Approved by` line with who and when.
-- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0039.
+- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0041.
 - To change a decision, write a new ADR that supersedes the old one, and set the old one's status to `superseded by NNNN`.
 
 | ADR | Decision | Approved by |
@@ -53,3 +53,4 @@ Rules:
 | [0037](ai-approved/0037-mind-and-movement-switch-action-mode.md) | The mind and movement can switch the action mode; movement looks in on cruise (one bullet superseded by 0038) | agent |
 | [0038](ai-approved/0038-review-hears-damage.md) | The cruise review hears the damage since the last review | agent |
 | [0039](ai-approved/0039-gui-click-at-a-point.md) | The bridge clicks a point of the screen, not a slot index | agent |
+| [0040](ai-approved/0040-server-on-any-host.md) | The server runs on any host that `run/site.env` names (replaces the server location in 0002) | agent |

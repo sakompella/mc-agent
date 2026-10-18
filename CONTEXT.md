@@ -7,12 +7,14 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **lamo**: the agent's Minecraft player. A play on "LM" (language model). The name lives in `client/player_name.txt`.
 - **user**: the person who runs this project and approves decisions (see `docs/adr/human-approved/`). In the game they are just another **player**, and the agent may ignore them. _Avoid_: owner.
 - **M4**: the MacBook Air that runs the Minecraft clients. Hostname `mac-a`.
-- **M5**: the MacBook Air that hosts the `mac-b-vm` Linux VM. Nothing Minecraft runs on its macOS.
-- **mac-b-vm**: the Linux VM on the M5 that runs the Paper server.
+- **M5**: the MacBook Air that hosts the `mac-b-vm` Linux VM and runs model inference when asked. Nothing Minecraft runs on its macOS.
+- **mac-b-vm**: the Linux VM on the M5; it can host the server.
+- **server-box**: a Linux machine (NixOS, Tailscale) that can host the server.
+- **server host**: the machine the server runs on, whichever `run/site.env` points at (ADR-0040).
 
 ## The stack
 
-- **server**: the Paper 1.21.11 Minecraft server in `mac-b-vm`. Its settings are recorded in `server/PAPER_CONFIG.md`.
+- **server**: the Paper 1.21.11 Minecraft server on the server host, built from `server/` by `tools/mc.sh sync-server`. Its settings are recorded in `server/PAPER_CONFIG.md`.
 - **hidden client**: the Fabric client on the M4 that `lamo` plays through, kept off screen by the **guard**.
 - **bridge**: the `lamo` mod inside the hidden client. It serves frames and accepts input over HTTP.
 - **frame**: one screenshot from the bridge, 640x360, with an id and an age.
