@@ -99,6 +99,60 @@ EXPLICIT_ACTIONS = {
 }
 
 
+# One small question per control axis in the same request, in place of the flat action question (2026-10-18, the
+# user's idea; TypeSafe's fan-out pattern as for jump_noul). eval/axes_report.py combines the answers in code. The
+# option texts are the agent's own criteria words (INSTINCT_CHOICES, JUMP_FORWARD, MERGED_FORWARD), one axis at a time.
+# Wording fixed before any result of the variant was seen. The question ids are the axes; an option id `none` (`no-jump`
+# on the jump axis) means "this axis does not act".
+AXIS_QUESTIONS = {
+    "walk": (
+        "Which way should the player walk to follow the instruction in this picture?",
+        {
+            "forward": MERGED_FORWARD[1],
+            "back": INSTINCT_CHOICES["back-short"],
+            "none": "Do not walk forward or back",
+        },
+    ),
+    "strafe": (
+        "Should the player sidestep to follow the instruction in this picture?",
+        {
+            "left": INSTINCT_CHOICES["strafe-left-short"],
+            "right": INSTINCT_CHOICES["strafe-right-short"],
+            "none": "Do not sidestep",
+        },
+    ),
+    "jump": (
+        "Should the player jump to follow the instruction in this picture?",
+        {"jump": "Jump, to climb up a step or rise through water", "no-jump": "Do not jump"},
+    ),
+    "turn": (
+        "Should the player turn the camera to follow the instruction in this picture?",
+        {
+            "left": INSTINCT_CHOICES["look-left-small"],
+            "right": INSTINCT_CHOICES["look-right-small"],
+            "none": "Keep the camera facing the same way",
+        },
+    ),
+    "handback": (
+        "Is this a movement situation that fits the instruction?",
+        {
+            "not-movement": INSTINCT_CHOICES["not-movement"],
+            "ask-main": INSTINCT_CHOICES["ask-main"],
+            "none": "Yes: the game world is on screen and the instruction fits the picture",
+        },
+    ),
+}
+AXES_VARIANTS = ("instinct_axes",)
+
+
+def axis_questions():
+    """The axis questions in the manifest's question shape, without labels, in the order they are asked."""
+    return [
+        {"id": axis, "text": text, "choices": [{"id": k, "description": v} for k, v in choices.items()]}
+        for axis, (text, choices) in AXIS_QUESTIONS.items()
+    ]
+
+
 def instinct_action_question(variant):
     """The action question of an instinct variant, in the manifest's question shape but without labels."""
     return {
@@ -121,14 +175,16 @@ def jump_question(variant):
 
 
 def questions_for(case, variant):
-    """The case's questions as the variant asks them: instinct variants swap the action question, and the
-    jump variants add the jump question after it."""
-    if variant not in ACTION_CHOICES:
+    """The case's questions as the variant asks them: instinct variants swap the action question, the
+    jump variants add the jump question after it, and instinct_axes swaps it for the axis questions."""
+    if variant not in (*ACTION_CHOICES, *AXES_VARIANTS):
         return case["questions"]
     questions = []
     for q in case["questions"]:
         if q["id"] != "action":
             questions.append(q)
+        elif variant in AXES_VARIANTS:
+            questions.extend(axis_questions())
         else:
             questions.append(instinct_action_question(variant))
             if variant.startswith("jump_"):
@@ -137,7 +193,7 @@ def questions_for(case, variant):
 
 
 def visible_input(case, variant="base"):
-    if variant not in (*VARIANTS, "noul_probe", *ACTION_CHOICES):
+    if variant not in (*VARIANTS, "noul_probe", *ACTION_CHOICES, *AXES_VARIANTS):
         raise ValueError(variant)
     objective = case["objective"]
     if variant == "compact":

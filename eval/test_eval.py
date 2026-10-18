@@ -18,7 +18,7 @@ from adapters import D1_MODELS, DECISION_MODELS, D1SystemOne, JevSystemOne, asse
 from adapters import ACTION_CHOICES, INSTINCT_VARIANTS, questions_for, visible_input
 from adapters import haiku_request, haiku_votes, luna_distributions, luna_request, normalize_answers, pplx_request, systemone_request
 import jump_options_report as jump_report
-from instinct_labels import label_rows, merge_forward_ids, merged_label_rows
+from instinct_labels import ACTION_TUPLES, FLAT_TUPLES, acceptable_tuples, axes_label_rows, axis_values, label_rows, merge_forward_ids, merged_label_rows, parse_tuple
 from detections import THRESHOLDS, read_detector_records
 from perception_table import BASE_RESULTS, table, v2_comparison_table, v2_table
 from perception_v2 import OBJECTIVE, v2_cases
@@ -794,6 +794,92 @@ class JumpReportOnStoredResultsTests(unittest.TestCase):
         self.assertEqual((e["hazard"], e["n_hazard"]), (0, 1))
         self.assertEqual(e["auroc"], 1.0)
         self.assertAlmostEqual(e["ece"], (0.2 + 0.1 + 0.4 + 0.6) / 4)
+
+
+AXES = ["walk", "strafe", "jump", "turn", "handback"]
+
+
+def axis_answers(**peaks):
+    """Per-axis choice answers for instinct_axes: each named axis puts 0.8 on its value and splits the rest evenly."""
+    answers = {}
+    for axis, (_, options) in adapters.AXIS_QUESTIONS.items():
+        top = peaks.get(axis, "no-jump" if axis == "jump" else "none")
+        answers[axis] = {"type": "choice", "probabilities": {o: 0.8 if o == top else 0.2 / (len(options) - 1) for o in options}}
+    return answers
+
+
+class AxesVariantTests(unittest.TestCase):
+    def test_instinct_axes_asks_one_question_per_axis_in_place_of_the_action_question(self):
+        base, visible = visible_input(STEP_CASE, "base"), visible_input(STEP_CASE, "instinct_axes")
+        self.assertEqual(list(visible["questions"]), [*AXES, "side"])
+        self.assertEqual(visible["state"], base["state"])
+        self.assertEqual(visible["questions"]["side"], base["questions"]["side"])
+        for axis, (text, options) in adapters.AXIS_QUESTIONS.items():
+            self.assertEqual(visible["questions"][axis], {"type": "choice", "instructions": text, "criteria": options})
+        self.assertEqual(list(visible_input({**CASE, "id": "look"}, "instinct_axes")["questions"]), ["side"])
+
+    def test_axis_answers_are_checked_against_each_axis_options(self):
+        questions = questions_for(STEP_CASE, "instinct_axes")
+        side = {"type": "choice", "probabilities": {"left": 0.6, "right": 0.4}}
+        answers = normalize_answers({**axis_answers(walk="forward", jump="jump"), "side": side}, questions)
+        self.assertEqual([answers[a]["choice"] for a in AXES[:4]], ["forward", "none", "jump", "none"])
+        wrong = {**axis_answers(), "jump": {"type": "choice", "probabilities": {"yes": 0.2, "no": 0.8}}, "side": side}
+        with self.assertRaises(ValueError):
+            normalize_answers(wrong, questions)
+
+    def test_score_py_scores_the_perception_questions_of_axes_records_and_no_action(self):
+        side = {"type": "choice", "choice": "left", "probabilities": {"left": 1.0, "right": 0.0}}
+        answers = normalize_answers({**axis_answers(), "side": side}, questions_for(STEP_CASE, "instinct_axes"))
+        record = {"id": "step", "backend": "b", "variant": "instinct_axes", "answers": answers, "latency_s": 1}
+        report = score([STEP_CASE], [record])["b/instinct_axes"]
+        self.assertEqual(report["perception"]["accuracy"], 1)
+        self.assertEqual(report["action"], {})
+
+
+class AxesLabelTests(unittest.TestCase):
+    folder = Path(__file__).parent
+
+    def test_manifest_actions_map_to_tuples_and_axis_values(self):
+        target = {**STEP_CASE, "id": "t", "questions": [{**STEP_CASE["questions"][0], "acceptable": ["forward_left"]}]}
+        hostile = {**STEP_CASE, "id": "h", "questions": [{**STEP_CASE["questions"][0], "acceptable": ["backward", "strafe_right"]}]}
+        rows = {r["id"]: r for r in axes_label_rows([STEP_CASE, target, hostile, CASE])}
+        self.assertEqual(set(rows), {"step", "t", "h"})
+        self.assertEqual(rows["step"]["acceptable"], [["forward", "none", "jump", "none"]])
+        self.assertEqual(rows["t"]["axes"], {"walk": ["forward", "none"], "strafe": ["none"], "jump": ["no-jump"], "turn": ["left"], "handback": ["none"]})
+        self.assertEqual(rows["h"]["axes"]["walk"], ["back", "none"])
+        self.assertEqual(rows["h"]["axes"]["strafe"], ["right", "none"])
+
+    def test_a_hand_back_case_has_no_movement_axis_values(self):
+        menu = {**STEP_CASE, "id": "m", "questions": [{**STEP_CASE["questions"][0], "acceptable": ["close_menu"]}]}
+        row = axes_label_rows([menu])[0]
+        self.assertEqual(row["acceptable"], [["handback", "not-movement"]])
+        self.assertEqual(row["axes"], {"walk": None, "strafe": None, "jump": None, "turn": None, "handback": ["not-movement"]})
+
+    def test_a_case_with_acceptable_tuples_is_read_as_it_is(self):
+        diagonal = {**CASE, "id": "d", "acceptable_tuples": [["forward", "left", "no-jump", "none"], ["handback", "ask-main"]]}
+        self.assertEqual(acceptable_tuples(diagonal), [("forward", "left", "no-jump", "none"), ("handback", "ask-main")])
+        self.assertEqual(axis_values(acceptable_tuples(diagonal))["handback"], ["ask-main", "none"])
+        for bad in (["forward", "left", "no", "none"], ["forward", "left", "no-jump"], ["handback", "close_menu"], ["sideways", "none", "no-jump", "none"]):
+            with self.assertRaises(ValueError):
+                parse_tuple(bad)
+
+    def test_the_axes_labels_file_is_what_the_script_makes_from_the_manifest(self):
+        cases = [json.loads(line) for line in (self.folder / "manifest.jsonl").read_text().splitlines()]
+        written = [json.loads(line) for line in (self.folder / "labels/instinct-axes.jsonl").read_text().splitlines()]
+        self.assertEqual(written, axes_label_rows(cases))
+        self.assertEqual(len(written), 144)
+
+    def test_flat_choices_map_to_the_tuples_the_flat_labels_accept(self):
+        """Scored through tuples, every flat choice is acceptable on exactly the cases labels/instinct-v1.jsonl accepts it on."""
+        self.assertEqual(set(FLAT_TUPLES), set(INSTINCT_VARIANTS["instinct_v1"]))
+        cases = [json.loads(line) for line in (self.folder / "manifest.jsonl").read_text().splitlines()]
+        flat = {r["id"]: set(r["acceptable"]) for r in label_rows(cases) if r["variant"] == "instinct_v1"}
+        for case in cases:
+            if case["id"] in flat:
+                tuples = acceptable_tuples(case)
+                for choice, action in FLAT_TUPLES.items():
+                    self.assertEqual(action in tuples, choice in flat[case["id"]], (case["id"], choice))
+        self.assertTrue(all(len(set(t)) == len(t) for t in ACTION_TUPLES.values()))
 
 
 class D1Tests(unittest.TestCase):

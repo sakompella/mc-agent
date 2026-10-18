@@ -11,7 +11,7 @@ import random
 import re
 import statistics
 
-from adapters import ACTION_CHOICES, instinct_action_question, visible_input
+from adapters import ACTION_CHOICES, AXES_VARIANTS, instinct_action_question, visible_input
 from detections import read_detector_records
 
 ACTIONS = [
@@ -326,7 +326,8 @@ def score(cases, records, labels=None):
             case = labelled(by_id[result["id"]], variant, labels)
             skipped = result.get("not_answered", ())
             for q in case["questions"]:
-                if q["id"] not in skipped:
+                # instinct_axes answers the axis questions instead: eval/axes_report.py scores those.
+                if q["id"] not in skipped and not (q["id"] == "action" and variant in AXES_VARIANTS):
                     items.append((case, q, result["answers"][q["id"]]))
         report = {"n_cases": len(results), "overall": metrics(items)}
         report["action"] = metrics([i for i in items if i[1]["id"] == "action"])

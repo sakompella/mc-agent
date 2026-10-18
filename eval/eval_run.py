@@ -13,6 +13,7 @@ from adapters import (
     DECISION_MODELS,
     D1SystemOne,
     ACTION_CHOICES,
+    AXES_VARIANTS,
     JevSystemOne,
     VARIANTS,
     normalize_answers,
@@ -46,7 +47,7 @@ def main():
     parser.add_argument(
         "--variants",
         nargs="+",
-        choices=[*VARIANTS, "noul_probe", *ACTION_CHOICES],
+        choices=[*VARIANTS, "noul_probe", *ACTION_CHOICES, *AXES_VARIANTS],
         default=list(VARIANTS),
     )
     parser.add_argument(
