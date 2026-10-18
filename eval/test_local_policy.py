@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from adapters import questions_for, visible_input
-from local_choice_logits import LETTERS, QUESTION_BREAK, lettered_options, prompt_text, softmax
+from local_choice_logits import LETTERS, QUESTION_BREAK, lettered_options, prompt_text, slot_prompt, softmax
 import local_policy_report as report
 
 EVAL = Path(__file__).parent
@@ -50,6 +50,18 @@ class ChoiceLogitPromptTests(unittest.TestCase):
             visible = visible_input(case, "instinct_v1")
             prefixes = {prompt_text(visible, qid).split(QUESTION_BREAK)[0] for qid in visible["questions"]}
             self.assertEqual(len(prefixes), 1)
+
+    def test_slot_prompt_has_one_answer_slot_per_question_after_its_options(self):
+        for case in CASES:
+            visible = visible_input(case, "instinct_v1")
+            text = slot_prompt(visible)
+            questions = list(visible["questions"].values())
+            numbers = [f" {k}" for k in range(1, len(questions) + 1)] if len(questions) > 1 else [""]
+            self.assertTrue(text.startswith("Context:\nObjective: "))
+            self.assertTrue(text.endswith(f"Answer{numbers[-1]}: ("))
+            for number, question in zip(numbers, questions):
+                block = text.split(f"Question{number}: ", 1)[1].split(f"Answer{number}: (", 1)[0]
+                self.assertEqual(block.count("\n("), len(question["criteria"]))
 
     def test_softmax_covers_every_option_and_keeps_the_order(self):
         rng = random.Random(7)
