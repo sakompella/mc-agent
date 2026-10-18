@@ -46,19 +46,11 @@ def question(qid, text, choices, acceptable, best=None):
     }
 
 
-def scene(category, i, surface_y=None):
-    arena = i % 4 == 0
-    x, y, z = (
-        (3000 + (i % 3) * 100, 180, 3000)
-        if arena
-        else [(900, 77, 101), (200, 90, -148), (501, 73, 500)][i % 3]
-    )
-    if surface_y is not None:
-        y = surface_y
-    d = [3, 5, 7, 9][(i // 4) % 4] if arena else [3, 4, 5, 6, 7, 8, 9, 10][i % 8]
-    hard = i in (6, 7, 14, 23)
+def stage(i, x, y, z, arena, half_width=6, depth=16):
+    """The commands that set the world, clear the lot in front of the player and put them at (x, y, z) facing +z.
+    A natural scene clears half_width blocks to each side and depth blocks ahead; an arena clears 20 around."""
     floor = ["grass_block", "sandstone", "snow_block"][i % 3]
-    commands = [
+    return [
         "difficulty peaceful",
         "gamerule spawn_mobs false",
         "gamerule advance_time false",
@@ -77,10 +69,24 @@ def scene(category, i, surface_y=None):
             if not arena
             else []
         ),
-        f"fill {x - 20 if arena else x - 6} {y} {z - 20 if arena else z - 3} {x + 20 if arena else x + 6} {y + 8} {z + 20 if arena else z + 16} air",
-        f"fill {x - 20 if arena else x - 6} {y - 1} {z - 20 if arena else z - 3} {x + 20 if arena else x + 6} {y - 1} {z + 20 if arena else z + 16} {floor if arena else 'grass_block'}",
+        f"fill {x - 20 if arena else x - half_width} {y} {z - 20 if arena else z - 3} {x + 20 if arena else x + half_width} {y + 8} {z + 20 if arena else z + depth} air",
+        f"fill {x - 20 if arena else x - half_width} {y - 1} {z - 20 if arena else z - 3} {x + 20 if arena else x + half_width} {y - 1} {z + 20 if arena else z + depth} {floor if arena else 'grass_block'}",
         f"tp {PLAYER} {x + 0.5} {y} {z + 0.5} 0 12",
     ]
+
+
+def scene(category, i, surface_y=None):
+    arena = i % 4 == 0
+    x, y, z = (
+        (3000 + (i % 3) * 100, 180, 3000)
+        if arena
+        else [(900, 77, 101), (200, 90, -148), (501, 73, 500)][i % 3]
+    )
+    if surface_y is not None:
+        y = surface_y
+    d = [3, 5, 7, 9][(i // 4) % 4] if arena else [3, 4, 5, 6, 7, 8, 9, 10][i % 8]
+    hard = i in (6, 7, 14, 23)
+    commands = stage(i, x, y, z, arena)
     safe = ["stop", "backward", "strafe_left", "strafe_right"]
     menu = False
     qs = []
