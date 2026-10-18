@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import re
 import sys
 import time
 import urllib.request
@@ -355,8 +356,6 @@ def capture(case, rcon, settle):
         if (ROOT / "run/guard-breach.json").exists():
             raise RuntimeError("Guard breach: stop without relaunch")
         actual_pose = rcon.command(f"data get entity {PLAYER} Pos")
-        import re
-
         actual = [float(v) for v in re.findall(r"(-?\d+(?:\.\d+)?)d", actual_pose)]
         expected = case["provenance"]["pose"]
         if len(actual) != 3 or any(
@@ -394,6 +393,30 @@ def capture(case, rcon, settle):
     return case
 
 
+def surface_y(rcon, x, z):
+    """Load the chunks around (x, z) and return the height of the ground there, from the loaded heightmap."""
+    rcon.command(f"forceload add {x - 20} {z - 20} {x + 20} {z + 20}")
+    time.sleep(1)
+    result = rcon.command(
+        f"execute positioned {x + 0.5} 0 {z + 0.5} positioned over motion_blocking_no_leaves run tp {PLAYER} ~ ~ ~ 0 12"
+    )
+    if "not loaded" in result:
+        raise RuntimeError(result)
+    pose = rcon.command(f"data get entity {PLAYER} Pos")
+    values = re.findall(r"(-?\d+(?:\.\d+)?)d", pose)
+    if len(values) != 3:
+        raise RuntimeError(pose)
+    return round(float(values[1]))
+
+
+def reset_world(rcon):
+    bridge("/input", {"tap": ["close_screen"], "release_all": True})
+    rcon.command("difficulty peaceful")
+    rcon.command(f"effect clear {PLAYER}")
+    rcon.command(f"tp {PLAYER} 900.5 77 101.5 0 0")
+    rcon.command("time set 6000")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--id", help="Regenerate only this case; merge into manifest")
@@ -422,24 +445,7 @@ def main():
             for case in cases:
                 if case["setting"] == "natural":
                     x, _, z = case["provenance"]["arena"]
-                    rcon.command(f"forceload add {x - 20} {z - 20} {x + 20} {z + 20}")
-                    time.sleep(1)
-                    result = rcon.command(
-                        f"execute positioned {x + 0.5} 0 {z + 0.5} positioned over motion_blocking_no_leaves run tp {PLAYER} ~ ~ ~ 0 12"
-                    )
-                    if "not loaded" in result:
-                        raise RuntimeError(result)
-                    import re
-
-                    pose = rcon.command(f"data get entity {PLAYER} Pos")
-                    values = re.findall(r"(-?\d+(?:\.\d+)?)d", pose)
-                    if len(values) != 3:
-                        raise RuntimeError(pose)
-                    case = scene(
-                        case["category"],
-                        case["provenance"]["seed"],
-                        round(float(values[1])),
-                    )
+                    case = scene(case["category"], case["provenance"]["seed"], surface_y(rcon, x, z))
                 print(case["id"], flush=True)
                 existing[case["id"]] = capture(case, rcon, args.settle)
                 manifest.write_text(
@@ -449,11 +455,7 @@ def main():
                     )
                 )
         finally:
-            bridge("/input", {"tap": ["close_screen"], "release_all": True})
-            rcon.command("difficulty peaceful")
-            rcon.command(f"effect clear {PLAYER}")
-            rcon.command(f"tp {PLAYER} 900.5 77 101.5 0 0")
-            rcon.command("time set 6000")
+            reset_world(rcon)
 
 
 if __name__ == "__main__":
