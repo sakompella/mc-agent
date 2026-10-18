@@ -41,6 +41,11 @@ def with_players(entries: list[dict], names: Iterable[str]) -> list[dict]:
     return entries + [{"uuid": offline_uuid(n), "name": n} for n in names if offline_uuid(n) not in known]
 
 
+def properties(text: str) -> dict[str, str]:
+    pairs = (line.split("=", 1) for line in text.splitlines() if "=" in line and not line.startswith("#"))
+    return {key: value for key, value in pairs}
+
+
 def write_if_changed(path: Path, data: bytes, mode: int | None = None) -> bool:
     if path.exists() and path.read_bytes() == data:
         return False
@@ -69,7 +74,11 @@ def setup(server_dir: Path, values: Mapping[str, str]) -> list[str]:
         if write_if_changed(server_dir / relative, data, mode):
             wrote.append(relative)
 
-    put("server.properties", render((HERE / "server.properties.template").read_text(), values).encode(), 0o600)  # holds the RCON password
+    # Paper rewrites server.properties with every key it knows, so only the keys the template sets are compared.
+    rendered = render((HERE / "server.properties.template").read_text(), values)
+    existing = server_dir / "server.properties"
+    if not existing.exists() or not properties(rendered).items() <= properties(existing.read_text()).items():
+        put("server.properties", rendered.encode(), 0o600)  # holds the RCON password
     whitelist = server_dir / "whitelist.json"
     entries = json.loads(whitelist.read_text()) if whitelist.exists() else []
     names = [line.strip() for line in (HERE / "whitelist.txt").read_text().splitlines() if line.strip()]
