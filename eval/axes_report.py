@@ -40,6 +40,10 @@ FLOORS = [n / 20 for n in range(1, 20)]
 MAX = "max"
 DEFAULT_FLOOR = 0.30
 CURVE_FLOORS = (MAX, 0.5, 0.4, 0.3, 0.25, 0.2, 0.15, 0.1, 0.05)
+MANIFEST = Path("eval/manifest.jsonl")
+LABELS = Path("eval/labels/instinct-axes.jsonl")
+FLAT_STEM = "instinct_20261017"
+AXES_STEM = "instinct_axes_20261018"
 MODELS = {"Decider v1.2": "pplx_v1_2", "Mercury Decide": "mercury_decide"}
 ALL_MOVES = list(product(*(AXIS_QUESTIONS[axis][1] for axis in MOVEMENT_AXES)))
 
@@ -83,13 +87,11 @@ class Cases(NamedTuple):
             for axis, v in zip(MOVEMENT_AXES, action)
         )
 
-
     def ignoring_turn(self, i, action):
         """Exploratory reading: the action's (walk, strafe, jump) equals that of an acceptable tuple; the turn is not scored."""
         if not is_move(action):
             return action in self.tuples[i]
         return any(is_move(t) and t[:3] == action[:3] for t in self.tuples[i])
-
 
     def reading_group(self, i):
         """The group of the harm-and-progress reading (exploratory) a case falls in, or None for a category it does not read."""
@@ -460,10 +462,10 @@ def calls(run, variant):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--results-dir", type=Path, default=Path("eval/results"))
-    parser.add_argument("--manifest", type=Path, default=Path("eval/manifest.jsonl"))
-    parser.add_argument("--labels", type=Path, default=Path("eval/labels/instinct-axes.jsonl"), help="instinct_labels.py --axes for the manifest")
-    parser.add_argument("--flat-stem", default="instinct_20261017", help="results are <backend>_<stem>[_run2]_eval.jsonl, variant instinct_v1")
-    parser.add_argument("--axes-stem", default="instinct_axes_20261018", help="the same for variant instinct_axes")
+    parser.add_argument("--manifest", type=Path, default=MANIFEST)
+    parser.add_argument("--labels", type=Path, default=LABELS, help="instinct_labels.py --axes for the manifest")
+    parser.add_argument("--flat-stem", default=FLAT_STEM, help="results are <backend>_<stem>[_run2]_eval.jsonl, variant instinct_v1")
+    parser.add_argument("--axes-stem", default=AXES_STEM, help="the same for variant instinct_axes")
     parser.add_argument("--model", choices=list(MODELS), help="one model; default both")
     parser.add_argument("--examples", nargs="+", metavar="CASE_ID", help="print the flat and axes answers of these cases, run 1")
     args = parser.parse_args()
