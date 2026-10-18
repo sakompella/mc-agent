@@ -135,16 +135,39 @@ describe("a crash and a restart", () => {
 	}, 90_000);
 });
 
-/** The session as a snapshot of the code before the hold and pulse slots wrote it: one action, no action mode, no instinct request, no failure report. */
+/** The session as a snapshot of the code before the hold and pulse slots wrote it: one action, no action mode, no instinct request, no failure report, no mind actions or review damage waiting for the controller, and the held claim of the second look. */
 const withoutNewFields = (s: AgentSession): JsonObject => {
-	const { hold: _hold, pulse: _pulse, actionMode: _mode, ...control } = s.control;
+	const { hold: _hold, pulse: _pulse, actionMode: _mode, instruction, ...control } = s.control;
 	const { instinct: _instinct, ...inflight } = s.inflight;
+	const { pendingMindActions: _waiting, pendingReviewDamage: _review, ...oldInstruction } = instruction ?? { pendingMindActions: [], pendingReviewDamage: null };
 
 	// SAFETY: a session is plain data, so its JSON round trip is a JsonObject.
-	return JSON.parse(JSON.stringify({ ...s, control: { ...control, action: null }, inflight, failures: { calls: s.failures.calls } })) as JsonObject;
+	return JSON.parse(JSON.stringify({ ...s, claimCheck: null, control: { ...control, action: null, instruction: instruction === null ? null : oldInstruction }, inflight, failures: { calls: s.failures.calls } })) as JsonObject;
 };
 
 describe("a snapshot written before the hold and pulse slots, the action mode and the failure report", () => {
+	test("an instruction in it loads with no mind action and no review damage waiting for the controller", async () => {
+		const file = join(scratch(), "old-instruction.sqlite");
+		const h = await Harness.create({ file });
+		open.push(h);
+		await h.start();
+
+		for (let i = 0; i < 200 && h.runtime.state.control.instruction === null; i++) await h.run(50, 50);
+		expect(h.runtime.state.control.instruction).not.toBeNull();
+		await h.runtime.controller.checkpoint();
+
+		await h.runtime.controller.root.commit(async (tx) => {
+			const doc = await tx.doc(SnapshotDoc, h.runtime.controller.root.id);
+			doc.session = withoutNewFields(h.runtime.state);
+		}, context);
+
+		await h.crash();
+		const reopened = await Harness.create({ file });
+		open.push(reopened);
+		expect(reopened.runtime.state.control.instruction?.pendingMindActions).toEqual([]);
+		expect(reopened.runtime.state.control.instruction?.pendingReviewDamage).toBeNull();
+	});
+
 	test("loads with those fields filled in as a careful run with nothing held, and the run goes on", async () => {
 		const h = await Harness.create({ file: join(scratch(), "old.sqlite") });
 		open.push(h);
@@ -164,6 +187,7 @@ describe("a snapshot written before the hold and pulse slots, the action mode an
 		expect(h.runtime.state.control.hold).not.toBeUndefined();
 		expect(h.runtime.state.inflight.instinct).toBeNull();
 		expect(h.runtime.state.failures.reported).toBe(false);
+		expect(h.runtime.state).not.toHaveProperty("claimCheck");
 		expect(h.movement.calls).toBeGreaterThan(0);
 	});
 });

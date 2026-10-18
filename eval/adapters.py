@@ -18,6 +18,73 @@ D1_MODELS = {
 }
 
 VARIANTS = ("base", "compact", "explicit")
+
+# The agent's instinct question as it is on main (agent-ts/src/policy/classifier.ts MOVEMENT_QUESTIONS and
+# policy.ts MOVEMENT_CHOICE_CRITERIA), copied in the agent's order. The agent also sends the screen, what is held
+# and the last outcomes; the eval sends the objective only, as base does.
+INSTINCT_QUESTION = "Which one short control best follows the instruction in this picture?"
+INSTINCT_CHOICES = {
+    "forward-short": "Walk straight ahead for a short step",
+    "forward-medium": "Walk straight ahead for a longer step; the way is clearly open",
+    "back-short": "Step back away from what is ahead",
+    "strafe-left-short": "Sidestep left without turning the camera",
+    "strafe-right-short": "Sidestep right without turning the camera",
+    "look-left-small": "Turn the camera a little to the left",
+    "look-right-small": "Turn the camera a little to the right",
+    "stop": "Stay in place",
+    "not-movement": "This is not a movement situation: a menu, an item or a block needs handling, not walking",
+    "ask-main": "The picture is unclear, or the instruction no longer fits it, for example the thing it names is not in the picture any more. Ask the main model",
+}
+JUMP_FORWARD = ("jump-forward", "Walk straight ahead while jumping, to climb up a step or rise through water")
+
+
+def _with_jump_after_forward_medium(choices):
+    return {
+        key: text
+        for item in choices.items()
+        for key, text in ([item, JUMP_FORWARD] if item[0] == "forward-medium" else [item])
+    }
+
+
+# Prompt variants that replace the action question with the instinct question. instinct_v1 adds jump-forward.
+INSTINCT_VARIANTS = {
+    "instinct_v0": INSTINCT_CHOICES,
+    "instinct_v1": _with_jump_after_forward_medium(INSTINCT_CHOICES),
+}
+
+# Issue #29: jump as a question of its own, in the same request as the movement question (TypeSafe's fan-out
+# pattern, docs.typesafe.ai/patterns/fan-out). jump_noul asks it as a Noul, jump_choice as a two-option Choice.
+# The movement question is instinct_v0's: it has no jump-forward. The wording comes from JUMP_FORWARD and was
+# fixed before any result of these variants was seen.
+JUMP_QUESTION = (
+    "Does the instruction in this picture need walking straight ahead while jumping, "
+    "to climb up a step or rise through water?"
+)
+JUMP_CHOICES = {
+    "jump": "Yes: walk straight ahead while jumping, to climb up a step or rise through water",
+    "no-jump": "No: no jump is needed",
+}
+# instinct_v1 with forward-short and forward-medium (the same drive in cruise) as one option.
+MERGED_FORWARD = ("forward", "Walk straight ahead")
+
+
+def _with_one_forward(choices):
+    merged = {}
+    for key, text in choices.items():
+        if key == "forward-short":
+            merged[MERGED_FORWARD[0]] = MERGED_FORWARD[1]
+        elif key != "forward-medium":
+            merged[key] = text
+    return merged
+
+
+# The action question's choices, by variant. jump_noul and jump_choice use instinct_v0's.
+ACTION_CHOICES = {
+    **INSTINCT_VARIANTS,
+    "instinct_v1_merged": _with_one_forward(INSTINCT_VARIANTS["instinct_v1"]),
+    "jump_noul": INSTINCT_CHOICES,
+    "jump_choice": INSTINCT_CHOICES,
+}
 EXPLICIT_ACTIONS = {
     "forward": "Walk straight ahead without jumping or turning",
     "forward_left": "Walk forward and turn the camera left toward a target on the left",
@@ -31,8 +98,45 @@ EXPLICIT_ACTIONS = {
 }
 
 
+def instinct_action_question(variant):
+    """The action question of an instinct variant, in the manifest's question shape but without labels."""
+    return {
+        "id": "action",
+        "text": INSTINCT_QUESTION,
+        "choices": [{"id": k, "description": v} for k, v in ACTION_CHOICES[variant].items()],
+    }
+
+
+def jump_question(variant):
+    """The jump question of jump_noul (a Noul over yes/no) or jump_choice."""
+    if variant == "jump_noul":
+        yes_no = [{"id": "yes", "description": "Yes"}, {"id": "no", "description": "No"}]
+        return {"id": "jump", "type": "noul", "text": JUMP_QUESTION, "choices": yes_no}
+    return {
+        "id": "jump",
+        "text": JUMP_QUESTION,
+        "choices": [{"id": k, "description": v} for k, v in JUMP_CHOICES.items()],
+    }
+
+
+def questions_for(case, variant):
+    """The case's questions as the variant asks them: instinct variants swap the action question, and the
+    jump variants add the jump question after it."""
+    if variant not in ACTION_CHOICES:
+        return case["questions"]
+    questions = []
+    for q in case["questions"]:
+        if q["id"] != "action":
+            questions.append(q)
+        else:
+            questions.append(instinct_action_question(variant))
+            if variant.startswith("jump_"):
+                questions.append(jump_question(variant))
+    return questions
+
+
 def visible_input(case, variant="base"):
-    if variant not in (*VARIANTS, "noul_probe"):
+    if variant not in (*VARIANTS, "noul_probe", *ACTION_CHOICES):
         raise ValueError(variant)
     objective = case["objective"]
     if variant == "compact":
@@ -44,9 +148,9 @@ def visible_input(case, variant="base"):
             + " Choose only the next short control, not a complete plan."
         )
     questions = {}
-    for q in case["questions"]:
+    for q in questions_for(case, variant):
         binary = {c["id"] for c in q["choices"]} == {"yes", "no"}
-        if variant == "noul_probe" and binary:
+        if (variant == "noul_probe" and binary) or q.get("type") == "noul":
             questions[q["id"]] = {"type": "noul", "instructions": q["text"]}
             continue
         criteria = {c["id"]: c["description"] for c in q["choices"]}
@@ -148,6 +252,8 @@ DECISION_MODELS = {
     "cloudflare/clef-flash": ("or_clef_flash", pplx_request, {}),
     "cloudflare/clef-omni": ("or_clef_omni", pplx_request, {}),
     "perplexity/pplx-decider-v1.1-27b": ("pplx", pplx_request, {}),
+    "perplexity/pplx-decider-v1.2": ("pplx_v1_2", pplx_request, {}),
+    "perplexity/pplx-decider-flash-v1.2": ("pplx_flash_v1_2", pplx_request, {}),
     "openai/gpt-6-luna-decisions": ("luna_decisions", pplx_request, {}),
     "inception/mercury-decide": ("mercury_decide", pplx_request, {}),
     "inception/mercury-decide:free": ("mercury_decide_free", pplx_request, {}),
@@ -449,7 +555,7 @@ class JevSystemOne:
             # haiku-mock.ts sends its samples in parallel, so the slowest one stands for the decision.
             latency = max(seconds for _, seconds in sent)
             answers = haiku_votes(replies, request["questions"])
-            return normalize_answers(answers, case["questions"]), latency, usage
+            return normalize_answers(answers, questions_for(case, variant)), latency, usage
         if self.backend == "luna_emulated":
             reply, latency = self.post(luna_request(request, self.reasoning_effort))
             answers, raw_sums = luna_distributions(reply, request["questions"])
@@ -463,7 +569,7 @@ class JevSystemOne:
                 "route": urllib.parse.urlsplit(self.url).netloc,
                 "api": "openai-chat-completions",
             }
-            return normalize_answers(answers, case["questions"]), latency, usage
+            return normalize_answers(answers, questions_for(case, variant)), latency, usage
         # Cloudflare model selection belongs in the URL, not request body.
         if "api.cloudflare.com/" in self.url:
             request.pop("seed", None)
@@ -488,7 +594,7 @@ class JevSystemOne:
             usage = {**usage, "resolved_model": result.get("model"), "provider": result.get("provider")}
         if self.backend == "decisions":
             usage["request_shape"] = self.shape.__name__
-        return normalize_answers(result["answers"], case["questions"]), latency, usage
+        return normalize_answers(result["answers"], questions_for(case, variant)), latency, usage
 
 
 class D1SystemOne:
@@ -557,4 +663,4 @@ class D1SystemOne:
             "mps_allocated_bytes": self.torch.mps.current_allocated_memory(),
             "mps_driver_bytes": self.torch.mps.driver_allocated_memory(),
         }
-        return normalize_answers(result["answers"], case["questions"]), latency, usage
+        return normalize_answers(result["answers"], questions_for(case, variant)), latency, usage

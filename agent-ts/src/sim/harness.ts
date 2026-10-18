@@ -4,11 +4,11 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { VirtualClock } from "../clock.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "../compaction.ts";
 import type { ActionMode, DecisionPath, Rejection } from "../domain.ts";
-import { DRIVE_CHOICES } from "../policy/policy.ts";
+import { DRIVE_CHOICES, type InstinctResult } from "../policy/policy.ts";
 import { FrameStore, type FrameStoreLimits } from "../frames.ts";
 import { bootId, sessionId, text } from "../ids.ts";
 import type { FrameAnalyzer } from "../observation.ts";
-import { ScriptedGui, ScriptedMovement, type GuiScript, type MovementScript } from "../policy/scripted.ts";
+import { ScriptedGui, ScriptedMovement, ScriptedReview, type GuiScript, type MovementScript, type ReviewScript } from "../policy/scripted.ts";
 import type { ReduceConfig } from "../reduce.ts";
 import { DEFAULT_REDUCE } from "../reduce.ts";
 import { context } from "../controller.ts";
@@ -38,12 +38,17 @@ export type HarnessOptions = {
 	agentLatencyMs?: (call: number) => number;
 	movementLatencyMs?: (call: number) => number;
 	instinctLatencyMs?: (call: number) => number;
+	reviewLatencyMs?: (call: number) => number;
 	guiLatencyMs?: (call: number) => number;
+	/** The stand-in controllers keep answering an aborted call as if it were not, like a service that cannot cancel. */
+	ignoreAbort?: boolean;
 	/** The run's starting action mode. Default: careful. */
 	actionMode?: ActionMode;
 	movementScript?: MovementScript;
 	/** Instinct's answers. Default: the hour's movement script read as drives. */
-	instinctScript?: MovementScript;
+	instinctScript?: MovementScript<InstinctResult>;
+	/** Movement's review of cruise. Default: keep. */
+	reviewScript?: ReviewScript;
 	guiScript?: GuiScript;
 	/** The agent presses the inventory every this many finished jobs. */
 	inventoryEvery?: number;
@@ -73,8 +78,9 @@ export class Harness {
 	readonly errors: string[] = [];
 	readonly refusals: { path: DecisionPath; reason: Rejection }[] = [];
 	runtime!: AgentRuntime;
-	instinct!: ScriptedMovement;
+	instinct!: ScriptedMovement<InstinctResult>;
 	movement!: ScriptedMovement;
+	review!: ScriptedReview;
 	gui!: ScriptedGui;
 	readonly faux: FauxProviderHandle;
 	readonly agent: AgentScript;
@@ -110,9 +116,11 @@ export class Harness {
 		const models = createModels();
 		models.setProvider(this.faux.provider);
 		const readFrame = (image: Parameters<FrameStore["read"]>[0]) => this.store.read(image).unwrapOr(new Uint8Array());
-		this.movement = new ScriptedMovement(options.movementScript ?? hourMovementScript(readFrame), { clock, latencyMs: options.movementLatencyMs ?? (() => 350) });
-		this.instinct = new ScriptedMovement(options.instinctScript ?? hourMovementScript(readFrame, DRIVE_CHOICES), { clock, latencyMs: options.instinctLatencyMs ?? (() => 350) });
-		this.gui = new ScriptedGui(options.guiScript ?? hourGuiScript, { clock, latencyMs: options.guiLatencyMs ?? (() => 900) });
+		const { ignoreAbort } = options;
+		this.movement = new ScriptedMovement(options.movementScript ?? hourMovementScript(readFrame), { clock, latencyMs: options.movementLatencyMs ?? (() => 350), ignoreAbort });
+		this.instinct = new ScriptedMovement(options.instinctScript ?? hourMovementScript(readFrame, DRIVE_CHOICES), { clock, latencyMs: options.instinctLatencyMs ?? (() => 350), ignoreAbort });
+		this.review = new ScriptedReview(options.reviewScript ?? (() => ({ kind: "keep", usage: null })), { clock, latencyMs: options.reviewLatencyMs ?? (() => 350), ignoreAbort });
+		this.gui = new ScriptedGui(options.guiScript ?? hourGuiScript, { clock, latencyMs: options.guiLatencyMs ?? (() => 900), ignoreAbort });
 		this.launches += 1;
 		this.runtime = await AgentRuntime.open({
 			port: this.sim,
@@ -123,6 +131,7 @@ export class Harness {
 			actionMode: options.actionMode ?? "careful",
 			instinct: this.instinct,
 			movement: this.movement,
+			review: this.review,
 			gui: this.gui,
 			analyzer: options.analyzer ?? simAnalyzer,
 			store: this.store,

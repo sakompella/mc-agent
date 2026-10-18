@@ -109,6 +109,16 @@ export async function guarded(
 	return result;
 }
 
+/** What a service reports about one call beyond the fields of a classifier result: who served it, which model answered, and each answer's own confidence. */
+export type ServiceNotes = { provider: string | null; resolvedModel: string | null; confidence: Readonly<Record<string, number | null>> };
+
+const notesByResult = new WeakMap<ClassifierResult, ServiceNotes>();
+
+/** Keeps the notes for the result they belong to. pi-ai's `ClassifierResult` has no field for them, and nothing acts on them: the run log reads them. */
+export const noteService = (result: ClassifierResult, notes: ServiceNotes): void => void notesByResult.set(result, notes);
+
+export const serviceNotesOf = (result: ClassifierResult): ServiceNotes | null => notesByResult.get(result) ?? null;
+
 /** The ids of an answer set, in the order the question lists them. */
 // SAFETY: a choice question carries its criteria as text by id.
 export const choiceIds = (question: { type: string; criteria: unknown }): string[] => (question.type === "bool" ? ["yes", "no"] : Object.keys(question.criteria as Record<string, string>));

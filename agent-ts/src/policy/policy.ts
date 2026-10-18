@@ -23,12 +23,26 @@ export type ControlPacket = {
 	screen: string;
 	/** Health as the HUD showed it before and after a drop since the last request, or null. Sent once. */
 	damage: { from: number; to: number } | null;
+	/** What the mind did directly since the last request, each with its outcome, sent once. Careful movement's request shows it; instinct's does not. */
+	mindActions: readonly string[];
 	/** The frame's height grid as text, on runs that switch it on; null otherwise or when the mod had none. */
 	heightGrid: string | null;
 	/** The frame's crosshair target as text, on runs that switch it on; null otherwise or when the mod had none. */
 	crosshair: string | null;
 	/** The frame's entities in view as text, on runs that switch it on; null otherwise or when the mod had none. */
 	entities: string | null;
+};
+
+/** A classifier's whole answer to the action question, kept for the run log so thresholds can be set and a provider's drift seen. Nothing acts on it. */
+export type ActionAnswer = {
+	/** The probability of every choice, as the classifier returned it. */
+	probabilities: Readonly<Record<string, number>>;
+	/** The confidence the service reported with the answer, or null when it gave none. */
+	confidence: number | null;
+	/** The model the service says answered, which can differ from the id asked for. */
+	resolvedModel: string | null;
+	/** The provider the service says served the call. */
+	provider: string | null;
 };
 
 export type PolicyResult =
@@ -38,15 +52,32 @@ export type PolicyResult =
 			/** Probability the chosen action was given, when the model reports one (vote share, or the service's own). */
 			confidence: number | null;
 			usage: CallUsage | null;
+			/** Set by classifier backends; other backends have no such answer. */
+			answer?: ActionAnswer;
 	  }
-	| { kind: "hand-back"; reason: "not-movement" | "unsure"; why: BoundedText; usage: CallUsage | null };
+	| { kind: "hand-back"; reason: "not-movement" | "unsure"; why: BoundedText; usage: CallUsage | null; answer?: ActionAnswer }
+	/** Careful movement hands the instruction to instinct. Only movement answers this; instinct has no such choice. */
+	| { kind: "switch"; mode: "cruise"; why: BoundedText; usage: CallUsage | null };
 
 /**
  * The movement controller. It picks one bounded movement from a frame and a short instruction. Every backend answers the same fixed
  * questions, so a scene never changes the question set. Its choices include `not-movement`, which hands the screen to the GUI controller.
  */
-export interface ControlPolicy {
-	propose(packet: ControlPacket, signal: AbortSignal): Promise<Result<PolicyResult, DecisionError>>;
+export interface ControlPolicy<R extends PolicyResult = PolicyResult> {
+	propose(packet: ControlPacket, signal: AbortSignal): Promise<Result<R, DecisionError>>;
+}
+
+/** What instinct answers: an action or a hand-back. It has no switch to answer with. */
+export type InstinctResult = Exclude<PolicyResult, { kind: "switch" }>;
+
+export type InstinctPolicy = ControlPolicy<InstinctResult>;
+
+/** What movement's review answers in cruise: keep cruise, or ask for careful. It holds no input, so there is no action to answer with. */
+export type ReviewResult = { kind: "keep"; usage: CallUsage | null } | { kind: "switch"; mode: "careful"; why: BoundedText; usage: CallUsage | null };
+
+/** Movement looking in while cruise drives. It gets the picture and the packet instinct's request would carry, and may only ask for careful. */
+export interface ReviewPolicy {
+	review(packet: ControlPacket, signal: AbortSignal): Promise<Result<ReviewResult, DecisionError>>;
 }
 
 /** What the GUI controller sees: the current frame, the screen as text, the instruction from the main model and its own last actions. */
@@ -102,11 +133,11 @@ export const MOVEMENT_CHOICE_CRITERIA: Record<MovementChoice, string> = {
 
 export type ChoiceIntents = Readonly<Record<keyof typeof MOVEMENT_CHOICES, MotorIntent>>;
 
-const drive = (direction: Direction): MotorIntent => ({ kind: "drive", direction, gait: "walk", jump: false });
+const drive = (direction: Direction, jump = false): MotorIntent => ({ kind: "drive", direction, gait: "walk", jump });
 
 /**
  * The same choices as instinct reads them in cruise: a step becomes a drive in its direction that holds until the next answer, a look is a
- * pulse beside the drive, and stop lets go. The questions and their wording are the movement controller's, unchanged.
+ * pulse beside the drive, and stop lets go.
  */
 export const DRIVE_CHOICES: ChoiceIntents = {
 	"forward-short": drive("forward"),
@@ -119,5 +150,29 @@ export const DRIVE_CHOICES: ChoiceIntents = {
 	stop: MOVEMENT_CHOICES.stop,
 };
 
+/**
+ * One classifier question's choices: what each is asked with, in the order asked, and what each does. `not-movement` and `ask-main` hand the
+ * screen back by id and have no intent. Every other id needs an intent; an answer with none is a parse error. The questions a backend is
+ * sent and the answers a policy parses both come from here.
+ */
+export type ChoiceSet = { readonly criteria: Readonly<Record<string, string>>; readonly intents: Readonly<Record<string, MotorIntent>> };
+
+export const choiceIds = (set: ChoiceSet): string[] => Object.keys(set.criteria);
+
+/** The movement controller's choices: bounded inputs. */
+export const MOVEMENT_CHOICE_SET: ChoiceSet = { criteria: MOVEMENT_CHOICE_CRITERIA, intents: MOVEMENT_CHOICES };
+
+const insertAfter = <T>(record: Readonly<Record<string, T>>, after: string, key: string, value: T): Record<string, T> =>
+	Object.fromEntries(Object.entries(record).flatMap(([id, entry]) => (id === after ? [[id, entry], [key, value]] : [[id, entry]])));
+
+/**
+ * Instinct's choices: the movement controller's, read as drives (`DRIVE_CHOICES`), and one more, to walk forward while jumping. The movement
+ * controller does not offer it.
+ */
+export const INSTINCT_CHOICE_SET: ChoiceSet = {
+	criteria: insertAfter(MOVEMENT_CHOICE_CRITERIA, "forward-medium", "jump-forward", "Walk straight ahead while jumping, to climb up a step or rise through water"),
+	intents: { ...DRIVE_CHOICES, "jump-forward": drive("forward", true) },
+};
+
 /** A choice turned into a proposal. The reason is the choice itself. */
-export const proposalOf = (choice: keyof typeof MOVEMENT_CHOICES, choices: ChoiceIntents = MOVEMENT_CHOICES): ActionProposal => ({ intent: choices[choice], stopWhen: [], reason: text(choice, 60) });
+export const proposalOf = (choice: string, intent: MotorIntent): ActionProposal => ({ intent, stopWhen: [], reason: text(choice, 60) });

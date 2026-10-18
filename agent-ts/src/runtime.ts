@@ -1,5 +1,5 @@
 import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
-import { CompactionTask, createRegistry, defineExtension, type Storage, GenerationTask, hook, type ModelRef, type UserInput } from "@earendil-works/pi-durable";
+import { CompactionTask, ConversationBusy, createRegistry, defineExtension, type Storage, GenerationTask, hook, type ModelRef, type UserInput } from "@earendil-works/pi-durable";
 import { Result } from "better-result";
 import type { ErrorSink } from "./errors.ts";
 import { agentTools, type ToolHost, ToolRefusal } from "./agent-tools.ts";
@@ -8,8 +8,8 @@ import { type ChatArrival, chatEventFor, chatIntake, chatNotice, chatRequestId }
 import { buildSummary, type CompactionConfig, DEFAULT_COMPACTION, piPolicy, shouldCompactEarly } from "./compaction.ts";
 import { context, SessionController } from "./controller.ts";
 import { Controllers, type ControllersConfig } from "./controllers.ts";
-import { describeIntent } from "./describe.ts";
-import { type ActionMode, type ActionOutcome, type AcceptedAction, type AgentProfile, type AgentSession, type EventBody, type SessionEvent, type MotorIntent, type Notice, type OperatorCommand, type OutgoingChat, type Rect01, type RefusedDecision, type Transition, liveActions } from "./domain.ts";
+import { describeIntent, describeLayers } from "./describe.ts";
+import { type ActionMode, type ActionOutcome, type AcceptedAction, type AgentProfile, type AgentSession, type EventBody, type SessionEvent, type MotorIntent, type Notice, type OperatorCommand, type OutgoingChat, type Rect01, type RefusedDecision, type Transition, liveActions, nothingDelegated } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
 import type { BootId, SessionId } from "./ids.ts";
@@ -18,7 +18,7 @@ import { journalLines, searchJournal } from "./journal.ts";
 import { DEFAULT_HUB, FrameHub, type FrameAnalyzer, type HubConfig, type HubEvent } from "./observation.ts";
 import type { GamePortV2, InputStatus } from "./port.ts";
 import { pictureNotes } from "./picture-notes.ts";
-import type { ControlPolicy, GuiPolicy } from "./policy/policy.ts";
+import type { ControlPolicy, GuiPolicy, InstinctPolicy, ReviewPolicy } from "./policy/policy.ts";
 import { type ReduceConfig, DEFAULT_REDUCE } from "./reduce.ts";
 import type { ScreenState } from "./screen.ts";
 import { register, limitImages } from "./tools.ts";
@@ -34,9 +34,11 @@ export type RuntimeDeps = {
 	/** The run's starting action mode. Only the first boot takes it; a restart keeps the journaled one. */
 	actionMode: ActionMode;
 	/** Instinct, which updates the drive in cruise. */
-	instinct: ControlPolicy;
+	instinct: InstinctPolicy;
 	/** Movement, which chooses each bounded action in careful. */
 	movement: ControlPolicy;
+	/** Movement looking in on cruise, where it may ask for careful. */
+	review: ReviewPolicy;
 	gui: GuiPolicy;
 	analyzer: FrameAnalyzer;
 	store: FrameStore;
@@ -88,6 +90,9 @@ export function reconcileOutcome(action: AcceptedAction, previousBoot: BootId, s
 /** How often the mod's chat is read. */
 const CHAT_POLL_MS = 250;
 
+/** How long nothing may reach the mind, with nothing delegated, before it is given a turn. */
+export const IDLE_WAKE_MS = 30_000;
+
 const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64");
 
 const tokensOf = (message: Message): number => {
@@ -117,15 +122,20 @@ export class AgentRuntime implements ToolHost {
 	private lastScreenRefreshAt = Number.NEGATIVE_INFINITY;
 	private chatPoll: Promise<void> = Promise.resolve();
 	private chatDown = false;
+	/** When the mind last had something: a notice put into its conversation, the end of its turn, or any moment something was delegated. A try at waking it also counts, so the next is a full wait later. */
+	private mindActiveAt: number;
+	/** How long the mind chose to wait before its next idle wake, until something reaches it. Null means the usual `IDLE_WAKE_MS`. */
+	private wakeAfterMs: number | null = null;
 
 	private constructor(
 		private readonly deps: RuntimeDeps,
 		readonly controller: SessionController,
 	) {
 		const { port, clock } = deps;
+		this.mindActiveAt = clock.now();
 		this.hub = new FrameHub(port, deps.analyzer, deps.store, clock, deps.processBoot, deps.hub);
 		this.input = new InputController({ port, clock, session: deps.session, emit: async (body) => void (await this.dispatch(body)), frameRefOf: (id) => this.hub.frameRefOf(id), lastChangeAt: () => this.hub.lastChangeAt, onError: deps.onError, config: deps.input });
-		this.controllers = new Controllers({ controller, hub: this.hub, store: deps.store, clock, instinct: deps.instinct, movement: deps.movement, gui: deps.gui, apply: (t) => this.apply(t), config: deps.controllers, onError: deps.onError });
+		this.controllers = new Controllers({ controller, hub: this.hub, store: deps.store, clock, instinct: deps.instinct, movement: deps.movement, review: deps.review, gui: deps.gui, apply: (t) => this.apply(t), config: deps.controllers, onError: deps.onError });
 	}
 
 	/** Opens the storage, builds the conversation with its tools and hooks, and returns the runtime. Nothing runs until `start`. */
@@ -146,11 +156,13 @@ export class AgentRuntime implements ToolHost {
 				tools: agentTools({
 					setInstruction: (...a) => live().setInstruction(...a),
 					stopMovement: () => live().stopMovement(),
+					switchMode: (...a) => live().switchMode(...a),
 					direct: (...a) => live().direct(...a),
 					handOffToGui: (...a) => live().handOffToGui(...a),
 					notes: (...a) => live().notes(...a),
 					recall: (...a) => live().recall(...a),
 					say: (...a) => live().say(...a),
+					reconsider: (...a) => live().reconsider(...a),
 				}).map(register),
 				hooks: [
 					hook(GenerationTask, {
@@ -241,7 +253,8 @@ export class AgentRuntime implements ToolHost {
 					this.deps.onRefusal?.(effect);
 					break;
 				case "abort-decisions":
-					this.controllers.abortAll();
+					if (effect.why === "mode") this.controllers.abortWorld();
+					else this.controllers.abortAll();
 					break;
 				case "stop-renewing":
 					await this.input.stopRenewing(effect.action, effect.reason);
@@ -351,9 +364,19 @@ export class AgentRuntime implements ToolHost {
 			}
 		}
 
+		const whenBusy = notice.onlyIfIdle === true ? "reject" : notice.urgent ? "steer" : "followUp";
+
+		try {
+			await this.controller.root.submit({ type: "input", content, whenBusy, requestId }, context);
+		} catch (error) {
+			if (error instanceof ConversationBusy) return;
+			throw error;
+		}
+
 		this.notices.push({ cursor: this.state.cursor, notice });
 		this.submitted += 1;
-		await this.controller.root.submit({ type: "input", content, whenBusy: notice.urgent ? "steer" : "followUp", requestId }, context);
+		this.mindActiveAt = this.deps.clock.now();
+		this.wakeAfterMs = null;
 	}
 
 	/**
@@ -395,6 +418,7 @@ export class AgentRuntime implements ToolHost {
 		for (const arrival of this.state.chat.undelivered) await this.deliverChat(arrival);
 		this.hub.subscribe((event) => this.onHub(event));
 		this.running = true;
+		this.mindActiveAt = this.deps.clock.now();
 		this.loops = [this.hub.start(), this.tickLoop(), this.chatLoop()];
 
 		this.track(this.resendOutbox());
@@ -438,12 +462,33 @@ export class AgentRuntime implements ToolHost {
 			try {
 				await this.controllers.tick();
 				this.maybeCompact();
+				this.wakeIdleMind();
 			} catch (error) {
 				this.deps.onError?.(String(error));
 			}
 
 			await clock.sleep(every);
 		}
+	}
+
+	/**
+ * Gives the mind a turn when nothing was delegated and nothing reached it for `IDLE_WAKE_MS`. The wait and whether the mind chose it are read now. The wake is
+ * dropped if, by the time the session decides, something is delegated or something reached the mind.
+ */
+	private wakeIdleMind(): void {
+		const now = this.deps.clock.now();
+
+		if (!nothingDelegated(this.state)) this.mindActiveAt = now;
+
+		const scheduled = this.wakeAfterMs !== null;
+		const idleMs = this.wakeAfterMs ?? IDLE_WAKE_MS;
+
+		if (now - this.mindActiveAt < idleMs) return;
+		this.mindActiveAt = now;
+
+		const wake = (state: AgentSession): EventBody | null => (nothingDelegated(state) && this.mindActiveAt === now ? { kind: "mind-idle", idleMs, scheduled } : null);
+
+		this.track(this.controller.dispatchFrom(wake).then((transition) => this.apply(transition)));
 	}
 
 	/** The game-aware timing: compact early only when the agent is idle. A busy agent waits for pi-durable's own boundary rules. */
@@ -475,6 +520,7 @@ export class AgentRuntime implements ToolHost {
 		this.contextTokens = usage.input + usage.cacheRead + usage.cacheWrite + usage.output;
 		this.requestLog.push({ turn: this.requestLog.length + 1, inputTokens: usage.input + usage.cacheRead + usage.cacheWrite, outputTokens: usage.output, pictures: this.lastPictures });
 		this.deps.onReply?.(message);
+		this.mindActiveAt = this.deps.clock.now();
 		this.track(this.dispatch({ kind: "turn" }));
 	}
 
@@ -510,6 +556,15 @@ export class AgentRuntime implements ToolHost {
 		await this.dispatch({ kind: "instruction", instruction: null, observation: null });
 
 		return Result.ok("Stopping. Every key is released, the movement instruction is cleared, and the input is yours.");
+	}
+
+	async switchMode(mode: ActionMode): Promise<Result<string, ToolRefusal>> {
+		const before = this.state.control.actionMode;
+		const { state } = await this.dispatch({ kind: "switch", mode });
+		const { instruction } = state.control;
+		const standing = instruction === null ? "You have no instruction now; give one with move." : `Your instruction "${instruction.text}" stands.`;
+
+		return Result.ok(before === mode ? `Already in ${mode}; nothing changed. ${standing}` : `Now in ${mode}. ${describeLayers(mode)} ${standing}`);
 	}
 
 	async direct(intent: MotorIntent, why: string): Promise<Result<string, ToolRefusal>> {
@@ -564,11 +619,20 @@ export class AgentRuntime implements ToolHost {
 		const outgoing = transition.effects.find((e) => e.kind === "say");
 		await this.apply({ ...transition, effects: transition.effects.filter((e) => e.kind !== "say") });
 
-		if (outgoing === undefined) return Result.ok("Not sent yet: a claim counts only after a second look. A new picture follows as an event; check it, then call say with claim again if it shows the job done.");
+		if (outgoing === undefined) throw new Error("a say event emits a say effect");
 		const sent = await this.postSay(outgoing, false);
 		const recorded = claim ? " Your claim was recorded." : "";
 
 		return Result.ok(sent.isOk() ? `Said in game chat.${recorded}` : `Not confirmed sent to game chat: ${sent.error}. It may or may not have appeared.${recorded}`);
+	}
+
+	async reconsider(seconds: number): Promise<Result<string, ToolRefusal>> {
+		const wait = parseDuration("seconds", Math.round(seconds * 1000), { min: 5000, max: 300_000 });
+
+		if (wait.isErr()) return Result.err(new ToolRefusal({ message: `seconds ${wait.error.message}.` }));
+		this.wakeAfterMs = wait.value;
+
+		return Result.ok(`Noted. If nothing happens and nothing is running, you get a turn after ${seconds} s. Anything that reaches you before then ends this.`);
 	}
 
 	/** An operator command. Pause and stop reach the bridge before any model is asked. */

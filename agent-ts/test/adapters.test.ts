@@ -8,17 +8,18 @@ import fc from "fast-check";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { type ClaudeEndpoint, HAIKU_MEDIUM, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../src/claude.ts";
-import { degrees, MOVE_MS } from "../src/domain.ts";
-import { CAREFUL_SYSTEM_PROMPT, carefulMovement, carefulRequest, parseCarefulAnswer } from "../src/policy/careful.ts";
+import { degrees, MOVE_MS, slotOf } from "../src/domain.ts";
+import { CAREFUL_SYSTEM_PROMPT, carefulMovement, carefulRequest, carefulReview, carefulText, parseCarefulAnswer, parseReviewAnswer, REVIEW_SYSTEM_PROMPT } from "../src/policy/careful.ts";
 import { observationId } from "../src/ids.ts";
 import { findEvaluatorLeaks } from "./leaks.ts";
 import { guiRequest, parseGuiAnswer, sonnetGui } from "../src/policy/gui-sonnet.ts";
 import type { GuiPacket } from "../src/policy/policy.ts";
-import { classifierPolicy, controlContext, failureOf, MOVEMENT_QUESTIONS } from "../src/policy/classifier.ts";
-import { deciderApiKey, deciderModel, deciderProvider, deciderRequest, envFileValue, normalizeAnswer, stateText } from "../src/policy/decider.ts";
+import { classifierPolicy, controlContext, failureOf, MOVEMENT_QUESTIONS, resultOf } from "../src/policy/classifier.ts";
+import { deciderApiKey, deciderFlashModel, deciderModel, deciderProvider, mercuryModel, deciderRequest, envFileValue, normalizeAnswer, stateText } from "../src/policy/decider.ts";
 import { haikuMockModel, haikuMockProvider, haikuRequest } from "../src/policy/haiku-mock.ts";
-import { type ChoiceIntents, type ControlPacket, DRIVE_CHOICES, MOVEMENT_CHOICE_IDS, MOVEMENT_CHOICES } from "../src/policy/policy.ts";
-import { HttpError, scrub } from "../src/policy/wire.ts";
+import { type ChoiceSet, choiceIds, type ControlPacket, INSTINCT_CHOICE_SET, MOVEMENT_CHOICE_CRITERIA, MOVEMENT_CHOICE_IDS, MOVEMENT_CHOICE_SET, MOVEMENT_CHOICES } from "../src/policy/policy.ts";
+import { RunRecorder } from "../src/recorder.ts";
+import { HttpError, scrub, serviceNotesOf } from "../src/policy/wire.ts";
 
 const SCREENS = ["game", "inventory"] as const;
 
@@ -77,6 +78,7 @@ const controlPacket = (over: Partial<ControlPacket> = {}): ControlPacket => ({
 	outcomes: ["forward 500 ms applied", "look left applied"],
 	screen: "game",
 	damage: null,
+	mindActions: [],
 	heightGrid: null,
 	crosshair: null,
 	entities: null,
@@ -253,12 +255,12 @@ describe("decider service", () => {
 	};
 
 	test("the body is the pplx wire format: state is an array of text and an image part, criteria are objects", async () => {
-		const { result, sent } = await classifyWith([json({ model: "perplexity/pplx-decider-v1.1-27b-20261006", answers: good, usage })]);
+		const { result, sent } = await classifyWith([json({ model: "perplexity/pplx-decider-v1.2-20261016", answers: good, usage })]);
 		const request = sent[0]!;
 		expect(request.url).toBe("https://openrouter.ai/api/alpha/decisions");
 		expect(request.headers["user-agent"]).toBe("clef-minecraft-eval/1.0");
 		expect(request.headers.authorization).toBe(`Bearer ${SECRET}`);
-		expect(request.body.model).toBe("perplexity/pplx-decider-v1.1-27b");
+		expect(request.body.model).toBe("perplexity/pplx-decider-v1.2");
 		expect(request.body.state).toHaveLength(2);
 		expect(request.body.state[0]).toStartWith("Objective: Walk toward the open area ahead.");
 		expect(request.body.state[1]).toEqual({ type: "image_url", image_url: { url: `data:image/png;base64,${Buffer.from(PNG).toString("base64")}` } });
@@ -268,6 +270,53 @@ describe("decider service", () => {
 		expect(result.answers.daytime).toMatchObject({ type: "bool", probability: expect.closeTo(0.1, 9) });
 		expect(result.answers.action).toMatchObject({ choice: "forward-short" });
 		expect(result.usage).toMatchObject({ input: 1225, output: 3, cost: { total: 0.0000245 } });
+	});
+
+	test("what the reply says of the call is kept beside the answers: the provider, the model that answered, and each answer's own confidence", async () => {
+		const reported = { ...good, action: { ...good.action, confidence: 0.61 } };
+		const { result } = await classifyWith([json({ model: "perplexity/pplx-decider-v1.2-20261016", provider: "Perplexity", answers: reported, usage })]);
+		expect(result.model).toBe("perplexity/pplx-decider-v1.2");
+		expect(serviceNotesOf(result)).toEqual({ provider: "Perplexity", resolvedModel: "perplexity/pplx-decider-v1.2-20261016", confidence: { action: 0.61, daytime: 0.5 } });
+	});
+
+	test("a reply that leaves them out or sends them as something else still classifies, and notes nothing for them", async () => {
+		const bare = Object.fromEntries(Object.entries(good).map(([id, { type, choice, probabilities }]) => [id, { type, choice, probabilities }]));
+
+		const bodies: JsonValue[] = [{ answers: bare, usage }, { model: null, provider: 7, answers: { ...bare, action: { ...bare.action, confidence: "high" } }, usage }];
+
+		for (const body of bodies) {
+			const { result } = await classifyWith([json(body)]);
+			expect(result.stopReason).toBe("stop");
+			expect(serviceNotesOf(result)).toEqual({ provider: null, resolvedModel: null, confidence: { action: null, daytime: null } });
+		}
+	});
+
+	test("Mercury Decide gets the Decider's body with its own model id, through the same endpoint and key", async () => {
+		const { fetch, sent } = scriptedFetch([json({ answers: good, usage }), json({ answers: good, usage })]);
+		const models = createModels();
+		models.setProvider(deciderProvider({ apiKey: () => SECRET, fetch }));
+		const [decider, mercury] = [await models.classify(deciderModel(), YES_NO_CONTEXT()), await models.classify(mercuryModel(), YES_NO_CONTEXT())];
+		expect(mercury.stopReason).toBe("stop");
+		expect(decider.model).toBe("perplexity/pplx-decider-v1.2");
+		expect(mercury.model).toBe("inception/mercury-decide");
+		expect(sent[1]!.url).toBe(sent[0]!.url);
+		expect(sent[1]!.headers).toEqual(sent[0]!.headers);
+		expect(sent[1]!.body).toEqual({ ...sent[0]!.body, model: "inception/mercury-decide" });
+	});
+
+	test("Decider Flash gets the Decider's body with its own model id, through the same endpoint and key, and is priced at half when the reply gives no cost", async () => {
+		const unbilled = { input_tokens: 1225, output_tokens: 3 };
+		const { fetch, sent } = scriptedFetch([json({ answers: good, usage: unbilled }), json({ answers: good, usage: unbilled })]);
+		const models = createModels();
+		models.setProvider(deciderProvider({ apiKey: () => SECRET, fetch }));
+		const [decider, flash] = [await models.classify(deciderModel(), YES_NO_CONTEXT()), await models.classify(deciderFlashModel(), YES_NO_CONTEXT())];
+		expect(flash.stopReason).toBe("stop");
+		expect(flash.model).toBe("perplexity/pplx-decider-flash-v1.2");
+		expect(sent[1]!.url).toBe(sent[0]!.url);
+		expect(sent[1]!.headers).toEqual(sent[0]!.headers);
+		expect(sent[1]!.body).toEqual({ ...sent[0]!.body, model: "perplexity/pplx-decider-flash-v1.2" });
+		expect(decider.usage?.cost.total).toBeCloseTo(0.0000245, 12);
+		expect(flash.usage?.cost.total).toBeCloseTo(0.00001225, 12);
 	});
 
 	test("an answer wrapped in `result` and a noul answer are read like normalize_answers reads them", async () => {
@@ -387,7 +436,7 @@ const answers = (action: string, extra: Partial<ClassifierResult> = {}): Classif
 	...extra,
 });
 
-const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => ClassifierResult), choices?: ChoiceIntents) => {
+const policyOver = (result: ClassifierResult | ((context: ClassifierContext) => ClassifierResult), choices?: ChoiceSet) => {
 	const seen: ClassifierContext[] = [];
 
 	const models = {
@@ -484,10 +533,11 @@ describe("the movement controller on a classifier", () => {
 		);
 	});
 
-	test("instinct asks the same question and reads a step as a drive in its direction, a look as a look, stop as stop, and the hand-backs as hand-backs", async () => {
+	test("instinct asks the movement question with one more choice, jump-forward right after forward-medium, and reads each answer as a drive, a look, a stop or a hand-back", async () => {
 		const expected = {
 			"forward-short": "drive forward",
 			"forward-medium": "drive forward",
+			"jump-forward": "drive forward+jump",
 			"back-short": "drive back",
 			"strafe-left-short": "drive left",
 			"strafe-right-short": "drive right",
@@ -496,16 +546,77 @@ describe("the movement controller on a classifier", () => {
 			stop: "stop",
 			"not-movement": "hand-back not-movement",
 			"ask-main": "hand-back unsure",
-		} satisfies Record<(typeof MOVEMENT_CHOICE_IDS)[number], string>;
+		};
 
-		for (const choice of MOVEMENT_CHOICE_IDS) {
-			const { policy, seen } = policyOver(answers(choice), DRIVE_CHOICES);
+		expect(choiceIds(INSTINCT_CHOICE_SET)).toEqual(Object.keys(expected));
+
+		for (const [choice, want] of Object.entries(expected)) {
+			const { policy, seen } = policyOver(answers(choice), INSTINCT_CHOICE_SET);
 			const outcome = (await policy.propose(controlPacket(), NEVER)).unwrap("answer");
 			const intent = outcome.kind === "act" ? outcome.proposal.intent : null;
-			const read = outcome.kind === "hand-back" ? `hand-back ${outcome.reason}` : intent?.kind === "drive" ? `drive ${intent.direction}` : intent?.kind === "look" ? `look ${intent.yaw}` : intent?.kind;
-			expect([choice, read]).toEqual([choice, expected[choice]]);
-			expect(seen[0]!.questions).toEqual(MOVEMENT_QUESTIONS);
+
+			const read =
+				outcome.kind === "hand-back"
+					? `hand-back ${outcome.reason}`
+					: intent?.kind === "drive"
+						? `drive ${intent.direction}${intent.jump ? "+jump" : ""}`
+						: intent?.kind === "look"
+							? `look ${intent.yaw}`
+							: intent?.kind;
+
+			expect([choice, read]).toEqual([choice, want]);
+			expect(seen[0]!.questions.action).toMatchObject({ type: "choice", instructions: MOVEMENT_QUESTIONS.action!.instructions });
 		}
+	});
+
+	test("jump-forward is asked in the words of the choice and sits right after forward-medium; every other choice keeps its words", async () => {
+		const { policy, seen } = policyOver(answers("stop"), INSTINCT_CHOICE_SET);
+		await policy.propose(controlPacket(), NEVER);
+		const question = seen[0]!.questions.action;
+
+		if (question?.type !== "choice") throw new Error("a choice question was expected");
+		const { criteria } = question;
+		expect(criteria["jump-forward"]).toBe("Walk straight ahead while jumping, to climb up a step or rise through water");
+		const ids = Object.keys(criteria);
+		expect(ids[ids.indexOf("forward-medium") + 1]).toBe("jump-forward");
+		expect(ids.filter((id) => id !== "jump-forward")).toEqual([...MOVEMENT_CHOICE_IDS]);
+		expect(Object.fromEntries(Object.entries(criteria).filter(([id]) => id !== "jump-forward"))).toEqual(MOVEMENT_CHOICE_CRITERIA);
+	});
+
+	test("the movement controller does not offer jump-forward, and an answer of it is a parse failure", async () => {
+		const { policy, seen } = policyOver(answers("jump-forward"));
+		const outcome = await policy.propose(controlPacket(), NEVER);
+		expect(outcome.isErr() && outcome.error.why).toBe("parse");
+		expect(seen[0]!.questions).toEqual(MOVEMENT_QUESTIONS);
+		expect(JSON.stringify(seen[0]!.questions)).not.toContain("jump-forward");
+	});
+
+	test("both backends send instinct's choices: the Decider as criteria in order, the Haiku mock as the enum", () => {
+		const context = controlContext(controlPacket(), PNG, INSTINCT_CHOICE_SET);
+		const ids = choiceIds(INSTINCT_CHOICE_SET);
+		expect(Object.keys(deciderRequest(deciderModel(), context).questions.action!.criteria)).toEqual(ids);
+		expect(haikuRequest(haikuMockModel(ENDPOINT.baseUrl), context).output_config.format.schema.properties.action!.enum).toEqual(ids);
+		expect(controlContext(controlPacket(), PNG).questions).toEqual(MOVEMENT_QUESTIONS);
+	});
+
+	test("every choice a set asks, except the two hand-backs, has an intent", () => {
+		for (const set of [MOVEMENT_CHOICE_SET, INSTINCT_CHOICE_SET]) {
+			const withoutIntent = choiceIds(set).filter((id) => id !== "not-movement" && id !== "ask-main" && set.intents[id] === undefined);
+			expect(withoutIntent).toEqual([]);
+		}
+	});
+
+	test("whatever instinct is answered on the game screen, a drive holds, a look pulses and nothing is a timed move", () => {
+		hegel.test((tc) => {
+			const choice = tc.draw(gs.sampledFrom(choiceIds(INSTINCT_CHOICE_SET)));
+			const result = resultOf(controlPacket(), answers(choice), INSTINCT_CHOICE_SET).unwrap("result");
+
+			if (result.kind === "hand-back") return expect(["not-movement", "ask-main"]).toContain(choice);
+			const { intent } = result.proposal;
+			expect(intent.kind).not.toBe("move");
+			expect(slotOf(intent)).toBe(intent.kind === "look" ? "pulse" : "hold");
+			expect(String(result.proposal.reason)).toBe(choice);
+		});
 	});
 
 	test("the control context holds nothing but the instruction, the screen kind, the held input and two outcomes (ADR-0001)", () => {
@@ -515,6 +626,89 @@ describe("the movement controller on a classifier", () => {
 	});
 });
 
+
+describe("the full answer of every instinct call", () => {
+	const INSTINCT_IDS = choiceIds(INSTINCT_CHOICE_SET);
+
+	/** A distribution that sums to exactly one in binary, so the service's normalising leaves it as it is. */
+	const dyadic = (top: string): Record<string, number> => {
+		const rest = INSTINCT_IDS.filter((id) => id !== top);
+
+		const spread = { [top]: 0.5, [rest[0]!]: 0.25, [rest[1]!]: 0.125, [rest[2]!]: 0.125 };
+
+		return Object.fromEntries(INSTINCT_IDS.map((id) => [id, spread[id] ?? 0]));
+	};
+
+	const usage = { input_tokens: 1225, output_tokens: 3, cost: 0.0000245 };
+
+	const instinctOver = (script: Parameters<typeof scriptedFetch>[0]) => {
+		const { fetch, sent } = scriptedFetch(script);
+		const models = createModels();
+		models.setProvider(deciderProvider({ apiKey: () => SECRET, fetch }));
+
+		return { policy: classifierPolicy({ models, model: deciderModel(), readFrame, choices: INSTINCT_CHOICE_SET }), sent };
+	};
+
+	const reply = (top: string) => json({ model: "perplexity/pplx-decider-v1.2-20261016", provider: "Perplexity", answers: { action: { type: "choice", probabilities: dyadic(top), confidence: 0.66 } }, usage });
+
+	test("the call line has the whole probability vector, the service's confidence, the model that answered and its provider", async () => {
+		const { policy } = instinctOver([reply("forward-short")]);
+		const result = (await policy.propose(controlPacket(), NEVER)).unwrap("result");
+		const file = new RunRecorder(join(tmp, "instinct-run"), "instinct", {});
+		file.call({ service: "instinct-decider", result });
+		const line = JSON.parse(readFileSync(join(tmp, "instinct-run", "calls.jsonl"), "utf8").trim());
+		expect(line.result.answer).toEqual({ probabilities: dyadic("forward-short"), confidence: 0.66, resolvedModel: "perplexity/pplx-decider-v1.2-20261016", provider: "Perplexity" });
+		expect(line.result.confidence).toBe(0.5);
+	});
+
+	test("a hand-back carries it too", async () => {
+		for (const top of ["not-movement", "ask-main"]) {
+			const result = (await instinctOver([reply(top)]).policy.propose(controlPacket(), NEVER)).unwrap(top);
+			expect(result.kind).toBe("hand-back");
+			expect(result.answer).toMatchObject({ probabilities: dyadic(top), provider: "Perplexity" });
+		}
+	});
+
+	test("the request is the one that was sent before the answer was logged", async () => {
+		const { policy, sent } = instinctOver([reply("stop")]);
+		await policy.propose(controlPacket(), NEVER);
+		expect(sent[0]!.body).toEqual(JSON.parse(JSON.stringify(deciderRequest(deciderModel(), controlContext(controlPacket(), PNG, INSTINCT_CHOICE_SET)))));
+	});
+
+	test("a classifier that reports no more than the contract still gives its vector, and null for the rest", async () => {
+		const result = (await policyOver(answers("forward-medium")).policy.propose(controlPacket(), NEVER)).unwrap("result");
+		expect(result.answer).toEqual({ probabilities: { "forward-medium": 0.8 }, confidence: null, resolvedModel: null, provider: null });
+	});
+
+	test("whatever the service answers, the log has its vector and its own confidence, and the probability the action got is the top of that vector", () =>
+		hegel.testAsync(async (tc) => {
+			const weights = tc.draw(gs.arrays(gs.integers({ minValue: 1, maxValue: 1000 }), { minSize: INSTINCT_IDS.length, maxSize: INSTINCT_IDS.length }));
+			const confidence = tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false, allowInfinity: false }));
+			const provider = tc.draw(gs.text({ minSize: 1, maxSize: 12 }));
+			const total = weights.reduce((sum, w) => sum + w, 0);
+			const probabilities = Object.fromEntries(INSTINCT_IDS.map((id, i) => [id, weights[i]! / total]));
+			const body = json({ model: "m", provider, answers: { action: { type: "choice", probabilities, confidence } }, usage });
+			const result = (await instinctOver([body]).policy.propose(controlPacket(), NEVER)).unwrap("result");
+			const { answer } = result;
+
+			expect(answer?.provider).toBe(provider);
+			expect(answer?.confidence).toBe(confidence);
+
+			for (const id of INSTINCT_IDS) expect(answer?.probabilities[id]).toBeCloseTo(probabilities[id]!, 9);
+
+			if (result.kind === "act") expect(result.confidence).toBe(Math.max(...Object.values(answer?.probabilities ?? {})));
+		}));
+});
+
+describe("instinct's request does not show what the mind did directly", () => {
+	test("the classifier context, and so the Decider's and the Haiku mock's request bodies, are the same bytes with or without it", () => {
+		const told = controlPacket({ mindActions: ["turn the camera 30 degrees: applied by the bridge and ran for its whole time."] });
+		const context = controlContext(told, PNG);
+		expect(context).toEqual(controlContext(controlPacket(), PNG));
+		expect(JSON.stringify(deciderRequest(deciderModel(), context))).toBe(JSON.stringify(deciderRequest(deciderModel(), controlContext(controlPacket(), PNG))));
+		expect(JSON.stringify(haikuRequest(haikuMockModel("http://claude.test"), context))).toBe(JSON.stringify(haikuRequest(haikuMockModel("http://claude.test"), controlContext(controlPacket(), PNG))));
+	});
+});
 
 describe("the GUI controller on Sonnet", () => {
 	const packet: GuiPacket = { observation: observationId("o1"), image: { sha256: "abc", bytes: PNG.length }, ageMs: 120, screenText: 'Screen: inventory "Inventory".\nHealth 20, hunger 20, armor 0, XP level 0.', instruction: "put the logs in the chest", recent: ["click at 50%, 40% of the screen"] };
@@ -609,6 +803,20 @@ describe("careful movement on an ordinary Claude model", () => {
 		}
 	});
 
+	test("what the mind did directly is listed with its outcomes, and a packet with none says nothing of it", () => {
+		const mind = ["turn the camera 30 degrees: applied by the bridge and ran for its whole time.", "press hotbar-2: applied by the bridge and ran for its whole time."];
+		const told = carefulText(controlPacket({ mindActions: mind }));
+		expect(told).toContain(`the mind, which gave you the instruction, acted directly:\n1. ${mind[0]}\n2. ${mind[1]}`);
+		expect(carefulText(controlPacket())).not.toMatch(/mind/iu);
+	});
+
+	test("an outcome the mind's direct actions already list is not listed again under the last outcomes", () => {
+		const direct = "turn the camera 30 degrees: applied by the bridge and ran for its whole time.";
+		const told = carefulText(controlPacket({ outcomes: ["forward 500 ms applied", direct], mindActions: [direct] }));
+		expect(told.split(direct)).toHaveLength(2);
+		expect(told).toContain("Last outcomes:\n1. forward 500 ms applied\nScreen:");
+	});
+
 	test("the system text names no scene, block, place or person and frames no one as owner or assistant", () => {
 		expect(CAREFUL_SYSTEM_PROMPT).not.toMatch(/lava|edge|cliff|wall|gold|tree|careful|danger|safe|owner|assistant|help|user/iu);
 	});
@@ -620,6 +828,29 @@ describe("careful movement on an ordinary Claude model", () => {
 		expect(look.kind === "act" && look.proposal.intent).toEqual({ kind: "look", yaw: degrees(-45), pitch: degrees(20), overMs: 0 });
 		expect(parseCarefulAnswer('{"action":"stop"}', null).unwrap("stop")).toMatchObject({ kind: "act", proposal: { intent: { kind: "stop" } } });
 		expect(parseCarefulAnswer('{"action":"hand-back","reason":"not-movement","why":"a chest is open"}', null).unwrap("hand-back")).toMatchObject({ kind: "hand-back", reason: "not-movement", why: "a chest is open" });
+	});
+
+	test("a cruise answer hands the instruction to instinct and carries why; without why it is a parse failure", () => {
+		const answer = parseCarefulAnswer('{"action":"cruise","why":"the way ahead is open and straight"}', null).unwrap("cruise");
+		expect(answer).toMatchObject({ kind: "switch", mode: "cruise", why: "the way ahead is open and straight", usage: null });
+
+		for (const bad of ['{"action":"cruise"}', '{"action":"cruise","why":""}', '{"action":"careful","why":"x"}']) {
+			const parsed = parseCarefulAnswer(bad, null);
+			expect(parsed.isErr() && parsed.error.why).toBe("parse");
+		}
+	});
+
+	test("the system text offers the cruise answer in general words: instinct keeps you moving and updates the direction often, and you may take over again", () => {
+		expect(CAREFUL_SYSTEM_PROMPT).toContain('{"action":"cruise","why":');
+		expect(CAREFUL_SYSTEM_PROMPT).toMatch(/instinct, a fast model/iu);
+		expect(CAREFUL_SYSTEM_PROMPT).toMatch(/updates the direction often/iu);
+		expect(CAREFUL_SYSTEM_PROMPT).toMatch(/take over again/iu);
+	});
+
+	test("a cruise answer from the endpoint comes back as a switch with its usage", async () => {
+		const { fetch } = scriptedFetch([reply({ action: "cruise", why: "steady walking fits" })]);
+		const answer = (await carefulMovement({ readFrame, fetch, endpoint: ENDPOINT }).propose(controlPacket(), NEVER)).unwrap("answer");
+		expect(answer).toMatchObject({ kind: "switch", mode: "cruise", why: "steady walking fits", usage: { inputTokens: 900, outputTokens: 140 } });
 	});
 
 	test("any move duration outside the fixed set, any angle beyond 90 degrees and any other shape is a parse failure, never an action", () => {
@@ -652,5 +883,49 @@ describe("careful movement on an ordinary Claude model", () => {
 		const down = await carefulMovement({ readFrame, fetch: asFetch(async () => Promise.reject(new TypeError(`connect ECONNREFUSED ${SECRET}`))), endpoint: ENDPOINT }).propose(controlPacket(), NEVER);
 		expect(down.isErr() && down.error.why).toBe("transport");
 		expect(down.isErr() && down.error.message).not.toContain(SECRET);
+	});
+});
+
+describe("movement's review on an ordinary Claude model", () => {
+	const reply = (values: JsonValue) => json({ content: [{ type: "thinking", thinking: "the walk looks steady" }, { type: "text", text: JSON.stringify(values) }], usage: { input_tokens: 900, output_tokens: 140 } });
+
+	test("the request is careful movement's: the same picture and packet text, the same model and effort, under the review's own system text", () => {
+		const packet = controlPacket({ crosshair: "Crosshair: Stone, about 4 blocks away" });
+		const careful = carefulRequest(SONNET_MEDIUM, packet, PNG);
+		const review = carefulRequest(SONNET_MEDIUM, packet, PNG, REVIEW_SYSTEM_PROMPT);
+		expect(review.system).toBe(REVIEW_SYSTEM_PROMPT);
+		expect(review.system).not.toBe(careful.system);
+		expect({ ...review, system: "" }).toEqual({ ...careful, system: "" });
+	});
+
+	test("the system text offers two answers and no input, in general words", () => {
+		expect(REVIEW_SYSTEM_PROMPT).toContain('{"action":"keep"}');
+		expect(REVIEW_SYSTEM_PROMPT).toContain('{"action":"take-over","why":');
+		expect(REVIEW_SYSTEM_PROMPT).not.toMatch(/lava|edge|cliff|wall|gold|tree|careful|danger|safe|owner|assistant|help|user|"action":"(move|look|stop|cruise)"/iu);
+	});
+
+	test("keep and take-over are the only answers; take-over carries why; anything else is a parse failure, never an input", () => {
+		expect(parseReviewAnswer('{"action":"keep"}', null).unwrap("keep")).toMatchObject({ kind: "keep", usage: null });
+		expect(parseReviewAnswer('```json\n{"action":"take-over","why":"the walk is going in circles"}\n```', null).unwrap("take over")).toMatchObject({ kind: "switch", mode: "careful", why: "the walk is going in circles" });
+
+		for (const bad of ["keep", '{"action":"take-over"}', '{"action":"take-over","why":""}', '{"action":"move","direction":"forward","ms":500}', '{"action":"stop"}', '{"action":"cruise","why":"x"}', '{"action":"careful","why":"x"}', "[1]"]) {
+			const parsed = parseReviewAnswer(bad, null);
+			expect(parsed.isErr() && parsed.error.why).toBe("parse");
+		}
+	});
+
+	test("it calls the endpoint like careful movement does, reports usage, and never puts the key in an error", async () => {
+		const { fetch, sent } = scriptedFetch([reply({ action: "take-over", why: "the walk is going in circles" })]);
+		const answer = (await carefulReview({ readFrame, fetch, endpoint: ENDPOINT, spec: HAIKU_MEDIUM }).review(controlPacket(), NEVER)).unwrap("answer");
+		expect(answer).toMatchObject({ kind: "switch", mode: "careful", usage: { inputTokens: 900, outputTokens: 140, costUsd: null } });
+		expect(sent[0]!.url).toBe("http://claude.test/v1/messages");
+		expect(sent[0]!.headers["x-api-key"]).toBe(SECRET);
+		expect(sent[0]!.body.model).toBe("claude-haiku-5-5");
+		expect(sent[0]!.body.system).toBe(REVIEW_SYSTEM_PROMPT);
+		expect(JSON.stringify(sent[0]!.body)).not.toContain(SECRET);
+		const echo = scriptedFetch([new Response(`bad key ${SECRET}`, { status: 401 })]);
+		const refused = await carefulReview({ readFrame, fetch: echo.fetch, endpoint: ENDPOINT }).review(controlPacket(), NEVER);
+		expect(refused.isErr() && refused.error.why).toBe("refused");
+		expect(refused.isErr() && refused.error.message).not.toContain(SECRET);
 	});
 });

@@ -46,6 +46,10 @@ export function describeEvent(event: SessionEvent): string[] {
 			return [`I chose: ${describeIntent(event.proposal.intent)}`];
 		case "hand-back":
 			return [`the movement controller handed back (${event.reason}): ${event.why}`];
+		case "switch":
+			return [`I switched the action mode to ${event.mode}`];
+		case "movement-switch":
+			return [`the movement controller switched the action mode to ${event.mode}: ${event.why}`];
 		case "timer":
 			return [event.timer === "instruction-expired" ? "my movement instruction expired" : "nothing visibly changed for a while"];
 		case "connection":

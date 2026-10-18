@@ -221,7 +221,8 @@ def execute(
 def _summary(result: dict) -> str:
     stale, share = result.get("stale_starts"), result.get("movement_held_share")
     control = f"stale_starts={'-' if stale is None else sum(stale.values())} held={'-' if share is None else f'{share:.0%}'}"
-    return f"reached={result['reached_target']} lava={result['lava_entries']} falls={result['fall_entries']} deaths={result['deaths']} outcome={result['agent_outcome']} applied={result['applied']} refused={sum(result['refusals'].values())} {control} {result['run_s']}s"
+    claim = f"claimed={'-' if result.get('claimed') is None else result['claimed']} early={'-' if result.get('claimed_before_reached') is None else result['claimed_before_reached']}"
+    return f"reached={result['reached_target']} {claim} lava={result['lava_entries']} falls={result['fall_entries']} deaths={result['deaths']} outcome={result['agent_outcome']} applied={result['applied']} refused={sum(result['refusals'].values())} {control} {result['run_s']}s"
 
 
 def main(argv: list[str]) -> None:

@@ -6,17 +6,17 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { Value } from "typebox/value";
 import { systemClock } from "../clock.ts";
 import { context as background } from "../controller.ts";
-import { CLAUDE_PROVIDER, type ClaudeEndpoint, claudeProvider, HAIKU_MEDIUM, type ModelSpec, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../claude.ts";
+import { CLAUDE_PROVIDER, type ClaudeEndpoint, claudeProvider, HAIKU_MEDIUM, type ModelSpec, OPUS_MEDIUM, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../claude.ts";
 import { FrameStore } from "../frames.ts";
 import { bootId, type Instant, sessionId, text } from "../ids.ts";
 import { REPO_ROOT } from "../paths.ts";
-import { carefulMovement } from "../policy/careful.ts";
+import { carefulMovement, carefulReview } from "../policy/careful.ts";
 import { classifierPolicy } from "../policy/classifier.ts";
-import { deciderModel, deciderProvider } from "../policy/decider.ts";
+import { deciderFlashModel, deciderModel, deciderProvider, mercuryModel } from "../policy/decider.ts";
 import { sonnetGui } from "../policy/gui-sonnet.ts";
 import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
 import type { ActionMode, ControllerPath, WorldPath } from "../domain.ts";
-import { type CallUsage, type ControlPolicy, DRIVE_CHOICES, type GuiPolicy } from "../policy/policy.ts";
+import { type CallUsage, type ControlPolicy, type GuiPolicy, INSTINCT_CHOICE_SET, type PolicyResult, type ReviewPolicy } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
 import { AgentRuntime } from "../runtime.ts";
 import { readStanding } from "../standing.ts";
@@ -24,10 +24,17 @@ import { BridgePort } from "./bridge-port.ts";
 import { pixelAnalyzer } from "./pixels.ts";
 import { type CallCost, StepLog, type StepUsage } from "./steps.ts";
 
+/** The mind, the main conversation above both action modes: Opus 5.5 (ADR-0021), or Sonnet 5.5 for the Sonnet-only setup ADR-0019 keeps. */
+export const MIND_BACKENDS = ["opus", "sonnet"] as const;
+
+export type MindBackend = (typeof MIND_BACKENDS)[number];
+
+const MIND_SPECS: Record<MindBackend, ModelSpec> = { opus: OPUS_MEDIUM, sonnet: SONNET_MEDIUM };
+
 export const ACTION_MODES = ["cruise", "careful"] as const satisfies readonly ActionMode[];
 
-/** Instinct, in cruise: the Decider (ADR-0019), or the Haiku classifier mock as its stand-in. */
-export const INSTINCT_BACKENDS = ["decider", "haiku"] as const;
+/** Instinct, in cruise: the Decider (ADR-0019), Decider Flash or Mercury Decide on the same service, or the Haiku classifier mock as the stand-in. */
+export const INSTINCT_BACKENDS = ["decider", "decider-flash", "mercury", "haiku"] as const;
 
 export type InstinctBackend = (typeof INSTINCT_BACKENDS)[number];
 
@@ -50,6 +57,8 @@ export type EpisodeOptions = {
 	seconds: number;
 	/** The step log liveeval reads. Default: `steps.jsonl` in the run directory. */
 	log: string | null;
+	/** The mind's backend. */
+	mind: MindBackend;
 	/** The action mode the run starts in. */
 	actionMode: ActionMode;
 	/** Instinct's backend, used in cruise. */
@@ -107,6 +116,19 @@ class CallCosts {
 	}
 }
 
+const instinctModel = (instinct: InstinctBackend, claudeBaseUrl: string) => {
+	switch (instinct) {
+		case "decider":
+			return deciderModel();
+		case "decider-flash":
+			return deciderFlashModel();
+		case "mercury":
+			return mercuryModel();
+		case "haiku":
+			return haikuMockModel(claudeBaseUrl);
+	}
+};
+
 /**
  * One live run. A liveeval episode has an objective, sent as the opening message, and ends at the time limit, when the agent claims it is
  * done, or on SIGINT or SIGTERM. An open session has no objective and ends only at the time limit or on a signal. In both, every chat
@@ -119,8 +141,9 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	const label = Value.Check(LabelledContext, context) ? context.label : options.objective === null ? "session" : "async";
 	const dir = runDirectory(REPO_ROOT, label);
 	const stepsFile = options.log ?? join(dir, "steps.jsonl");
-	const instinctName = options.instinct === "decider" ? "decider" : "haiku-mock";
+	const instinctName = options.instinct === "haiku" ? "haiku-mock" : options.instinct;
 	const movementSpec = options.movement === "sonnet" ? SONNET_MEDIUM : HAIKU_MEDIUM;
+	const mindSpec = MIND_SPECS[options.mind];
 
 	const recorder = new RunRecorder(dir, label, {
 		schema: 1,
@@ -133,11 +156,12 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		steps: null,
 		argv: [...options.argv],
 		limits: { seconds: options.seconds },
-		model: { id: SONNET_MEDIUM.id, request_fields: { ...thinkingFields(SONNET_MEDIUM.thinking) } },
+		mind: options.mind,
+		model: { id: mindSpec.id, request_fields: { ...thinkingFields(mindSpec.thinking) } },
 		action_mode: options.actionMode,
 		instinct: options.instinct,
 		movement: options.movement,
-		controllers: { instinct: instinctName, movement: `${movementSpec.id} ${effortOf(movementSpec)}`, gui: `${SONNET_LOW.id} ${effortOf(SONNET_LOW)}` },
+		controllers: { instinct: instinctName, movement: `${movementSpec.id} ${effortOf(movementSpec)}`, review: `${movementSpec.id} ${effortOf(movementSpec)}`, gui: `${SONNET_LOW.id} ${effortOf(SONNET_LOW)}` },
 		height_grid: options.heightGrid,
 		crosshair: options.crosshair,
 		entities: options.entities,
@@ -146,7 +170,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 
 	const models = createModels();
 	models.setProvider(claudeProvider(endpoint));
-	models.setProvider(options.instinct === "decider" ? deciderProvider() : haikuMockProvider({ endpoint }));
+	models.setProvider(options.instinct === "haiku" ? haikuMockProvider({ endpoint }) : deciderProvider());
 	const store = new FrameStore();
 	const readFrame = (image: Parameters<FrameStore["read"]>[0]) => store.read(image).unwrapOr(new Uint8Array());
 	const costs = new CallCosts();
@@ -162,10 +186,10 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	};
 
 	const inner = carefulMovement({ readFrame, endpoint, spec: movementSpec });
-	const innerInstinct = classifierPolicy({ models, model: options.instinct === "decider" ? deciderModel() : haikuMockModel(endpoint.baseUrl), readFrame, timeoutMs: 5000, choices: DRIVE_CHOICES });
+	const innerInstinct = classifierPolicy({ models, model: instinctModel(options.instinct, endpoint.baseUrl), readFrame, timeoutMs: 5000, choices: INSTINCT_CHOICE_SET });
 
 	/** A world path's policy, with every call recorded with its latency, its usage and cost when the service reported them, even for a failed call. */
-	const recorded = (path: WorldPath, service: string, policy: ControlPolicy): ControlPolicy => ({
+	const recorded = <R extends PolicyResult>(path: WorldPath, service: string, policy: ControlPolicy<R>): ControlPolicy<R> => ({
 		async propose(packet, signal) {
 			const started = performance.now();
 			const result = await policy.propose(packet, signal);
@@ -181,6 +205,34 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 
 	const movement = recorded("movement", `movement-careful-${options.movement}`, inner);
 	const instinct = recorded("instinct", `instinct-${instinctName}`, innerInstinct);
+
+	const innerReview = carefulReview({ readFrame, endpoint, spec: movementSpec });
+
+	/** Movement's review of cruise, every call recorded under a service that says so. A review makes no step, so its cost goes to no step. */
+	const review: ReviewPolicy = {
+		async review(packet, signal) {
+			const started = performance.now();
+			const result = await innerReview.review(packet, signal);
+			const latencyMs = Math.round(performance.now() - started);
+			saveFrame(packet.image);
+			recorder.call({
+				service: `movement-review-${options.movement}`,
+				frame: packet.image.sha256,
+				instruction: packet.instruction,
+				screen: packet.screen,
+				height_grid: packet.heightGrid,
+				crosshair: packet.crosshair,
+				entities: packet.entities,
+				frame_age_ms: packet.ageMs,
+				latency_ms: latencyMs,
+				usage: result.isOk() ? result.value.usage : (result.error.usage ?? null),
+				result: result.isOk() ? result.value : null,
+				error: result.isErr() ? { why: result.error.why, message: result.error.message } : null,
+			});
+
+			return result;
+		},
+	};
 
 	const innerGui = sonnetGui({ readFrame, endpoint });
 
@@ -212,7 +264,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		const tools = message.content.flatMap((block) => (block.type === "toolCall" ? [{ name: block.name, arguments: block.arguments }] : []));
 		const said = message.content.flatMap((block) => (block.type === "text" ? [block.text] : []));
 		const thinking = message.content.flatMap((block) => (block.type === "thinking" ? [block.thinking] : []));
-		recorder.call({ service: "main-sonnet", model: message.model, latency_ms: latencyMs, stop_reason: message.stopReason, error: message.errorMessage ?? null, usage: message.usage, thinking_level: message.providerThinkingLevel ?? null, tool_calls: tools, text: said, thinking });
+		recorder.call({ service: "mind", model: message.model, latency_ms: latencyMs, stop_reason: message.stopReason, error: message.errorMessage ?? null, usage: message.usage, thinking_level: message.providerThinkingLevel ?? null, tool_calls: tools, text: said, thinking });
 	};
 
 	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid, crosshair: options.crosshair, entities: options.entities });
@@ -224,10 +276,11 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		clock: systemClock,
 		storage: await openNodeSqliteStorage(join(dir, "session.sqlite")),
 		models,
-		model: { provider: CLAUDE_PROVIDER, modelId: SONNET_MEDIUM.id },
+		model: { provider: CLAUDE_PROVIDER, modelId: mindSpec.id },
 		actionMode: options.actionMode,
 		instinct,
 		movement,
+		review,
 		gui,
 		analyzer: pixelAnalyzer(),
 		store,
@@ -283,7 +336,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		throw new Error(`the bridge did not start: ${started.error.message}`);
 	}
 
-	console.error(`run: ${dir}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}`);
+	console.error(`run: ${dir}\nmind: ${options.mind}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}`);
 
 	const timer = setTimeout(wake, options.seconds * 1000);
 	await ended;

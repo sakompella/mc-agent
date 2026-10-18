@@ -42,7 +42,7 @@ export type Faults = { dropSubmits: number; loseResponses: number; stallFramesUn
 type Pending = { commandId: CommandId; generation: number; sequence: number; input: BridgeInput; deadline: number; admittedAt: number };
 
 /** What the bridge applied, for the gates to check from outside the simulator's own logic. */
-export type AppliedRecord = { commandId: CommandId; boot: BootId; generation: number; acceptedGenerationAtApply: number; sequence: number; kind: BridgeInput["kind"]; deadline: number; appliedAt: number; appliedClock: number };
+export type AppliedRecord = { commandId: CommandId; boot: BootId; generation: number; acceptedGenerationAtApply: number; sequence: number; kind: BridgeInput["kind"]; deadline: number; appliedAt: number; appliedClock: number; revokesInstalled: number };
 
 export type RevokeRecord = { boot: BootId; generation: number; installedAt: number };
 
@@ -170,7 +170,7 @@ export class GameSim implements GamePortV2 {
 
 		const { world, clock } = this.options;
 		this.lastInputAt = now;
-		this.applied.push({ commandId: p.commandId, boot: this.boot, generation: p.generation, acceptedGenerationAtApply: this.generation, sequence: p.sequence, kind: p.input.kind, deadline: p.deadline, appliedAt: now, appliedClock: clock.now() });
+		this.applied.push({ commandId: p.commandId, boot: this.boot, generation: p.generation, acceptedGenerationAtApply: this.generation, sequence: p.sequence, kind: p.input.kind, deadline: p.deadline, appliedAt: now, appliedClock: clock.now(), revokesInstalled: this.revokes.length });
 		this.statuses.set(p.commandId, { ...status, state: "applied", appliedAt: bridgeInstant(now) });
 		const { input } = p;
 
@@ -387,7 +387,7 @@ export class GameSim implements GamePortV2 {
 
 /**
  * The gates on what the bridge applied, checked from the logs. A command was applied only if the fence it carried was the newest,
- * no revoke with a newer generation had been installed before, and its deadline had not passed. No key stays held past the hold's deadline
+ * no revoke with a newer generation had been installed before (the log's order decides, since a tick and a revoke can share a millisecond), and its deadline had not passed. No key stays held past the hold's deadline
  * by more than a tick plus the allowed clock error.
  */
 export function checkBridgeLog(sim: GameSim, slackMs: number): string[] {
@@ -398,7 +398,7 @@ export function checkBridgeLog(sim: GameSim, slackMs: number): string[] {
 
 		if (a.generation !== a.acceptedGenerationAtApply) problems.push(`${a.commandId} applied under an old generation`);
 
-		if (sim.revokes.some((r) => r.boot === a.boot && r.generation > a.generation && r.installedAt <= a.appliedAt)) problems.push(`${a.commandId} applied after a newer revoke`);
+		if (sim.revokes.slice(0, a.revokesInstalled).some((r) => r.boot === a.boot && r.generation > a.generation)) problems.push(`${a.commandId} applied after a newer revoke`);
 	}
 
 	for (const h of sim.holds) {

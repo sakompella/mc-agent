@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@earendil-works/pi-ai";
 import { Type } from "@earendil-works/pi-ai";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
 import fc from "fast-check";
 import { admit } from "../src/admit.ts";
 import { degrees, type VisualSignal } from "../src/domain.ts";
@@ -120,7 +122,7 @@ describe("tools", () => {
 
 	test("the look tool says which way pitch turns, the way the bridge applies it (mod/README.md: positive pitch looks down)", () => {
 		const unused = async () => (await import("better-result")).Result.ok("");
-		const host = { setInstruction: unused, stopMovement: unused, direct: unused, handOffToGui: unused, notes: unused, recall: unused, say: unused };
+		const host = { setInstruction: unused, stopMovement: unused, direct: unused, handOffToGui: unused, switchMode: unused, notes: unused, recall: unused, say: unused, reconsider: unused };
 		const look = agentTools(host).find((tool) => tool.name === "look");
 		expect(look?.description).toContain("Positive pitch looks down, negative up");
 		expect(JSON.stringify(look?.parameters)).toContain("positive looks down");
@@ -269,28 +271,27 @@ describe("reduce", () => {
 		expect(describeEvent(rig.journal[0]!)).toEqual(["the program started"]);
 	});
 
-	test("a claim waits for a second look: the first is held with a new picture, a repeat 1 to 60 s later is said and recorded", () => {
-		const said = (rig: Rig) => rig.effects.filter((e) => e.kind === "say" || e.kind === "claim").map((e) => e.kind);
+	test("a claim is said and recorded when it is made, with nothing held back and no coaching text", () => {
 		const rig = new Rig().boot();
 		rig.effects.length = 0;
 		rig.send({ kind: "say", text: t("I am at the gold block"), claim: true });
-		expect(said(rig)).toEqual([]);
-		const check = rig.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : [])).at(-1);
-		expect(check?.frame === true && check.text.startsWith('You claimed: "I am at the gold block"')).toBe(true);
-		rig.advance(300).send({ kind: "say", text: t("I am at the gold block"), claim: true });
-		expect(said(rig)).toEqual([]);
-		rig.advance(2500).send({ kind: "say", text: t("I am at the gold block"), claim: true });
-		expect(said(rig)).toEqual(["say", "claim"]);
+		expect(rig.effects.map((e) => e.kind)).toEqual(["say", "claim"]);
 		expect(rig.state.claims).toHaveLength(1);
-		expect(rig.state.claimCheck).toBeNull();
-		rig.send({ kind: "say", text: t("hello"), claim: false });
-		expect(said(rig)).toEqual(["say", "claim", "say"]);
-		rig.send({ kind: "say", text: t("done again"), claim: true });
-		rig.advance(61_000).send({ kind: "say", text: t("done again"), claim: true });
-		expect(rig.state.claims).toHaveLength(1);
-		const unchecked = new Rig({ ...DEFAULT_REDUCE, claimCheck: null }).boot();
-		unchecked.send({ kind: "say", text: t("done"), claim: true });
-		expect(unchecked.state.claims).toHaveLength(1);
+	});
+
+	test("every say is sent once and every claim recorded once, whatever the claims and the time between them", () => {
+		hegel.test((tc) => {
+			const rig = new Rig().boot();
+			rig.effects.length = 0;
+			const says = tc.draw(gs.arrays(gs.tuples(gs.booleans(), gs.integers({ minValue: 0, maxValue: 120_000 })), { maxSize: 20 }));
+
+			for (const [claim, gapMs] of says) rig.advance(gapMs).send({ kind: "say", text: t("done"), claim });
+			const claims = says.filter(([claim]) => claim).length;
+			expect(rig.effects.filter((e) => e.kind === "say")).toHaveLength(says.length);
+			expect(rig.effects.filter((e) => e.kind === "claim")).toHaveLength(claims);
+			expect(rig.effects.filter((e) => e.kind === "notify")).toEqual([]);
+			expect(rig.state.claims).toHaveLength(Math.min(claims, 50));
+		});
 	});
 
 	test("a screen refresh changes the HUD and slots of the same screen, and never the screen kind", () => {

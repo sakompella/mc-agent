@@ -46,10 +46,13 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **chat event**: one chat message the game client receives, from any sender, journaled once when it arrives and put into the conversation once. The agent may answer or ignore it. The agent's own messages are journaled too and go to no model. _Avoid_: steering (the old inbox-file messages).
 - **chat gap**: chat the agent cannot have: the game client restarted, or its buffer dropped messages before they were read. It is journaled and logged, not shown to a model (ADR-0033).
 - **mind**: the slow layer (Opus 5.5) that holds purpose, goals and plans, and handles chat (ADR-0021). _Avoid_: planner, for this layer.
-- **movement**: the layer that chooses each action in careful mode (Sonnet 5.5 for now).
-- **instinct**: the fast decision model (the Decider) that updates the movement in cruise mode.
-- **cruise mode**: the agent keeps moving by default while **instinct** updates the movement often.
-- **careful mode**: **instinct** is off and **movement** chooses each action.
+- **movement**: the layer that chooses each action in careful mode (Sonnet 5.5 for now). In cruise mode it looks in now and then (a **review**).
+- **instinct**: the fast decision model (the Decider, Perplexity Decider v1.2 by default; Decider Flash v1.2 is selectable) that updates the movement in cruise mode.
+- **cruise mode**: the agent keeps moving by default while **instinct** updates the movement often, and **movement** may ask for careful through a **review**.
+- **careful mode**: **instinct** is off and **movement** chooses each action, and may switch to cruise.
+- **switch**: a change of action mode. Only the mind (its `mode` tool) and movement (its `cruise` answer in careful, or a **review** in cruise) switch; no harness rule does (ADR-0022, ADR-0037).
+- **idle wake**: the turn the mind gets when nothing is delegated and nothing has reached it for 30 s, or for the wait the mind chose with its `reconsider` tool (`mind-idle` in the journal).
+- **review**: movement's look-in while cruise mode runs: a request at most every 5 s with two answers, keep cruise or take over (switch to careful). It holds no input (ADR-0037).
 - **height grid**: the optional 5 by 5 table of ground heights in front of `lamo`, built only from what the screen shows (ADR-0001).
 - **continual harness**: the agent's stored notes and memories, edited during play by **refinement passes**. Deferred: not built for now (ADR-0028).
 - **refinement pass**: one round of reading recent play and making small, logged edits to the continual harness.
@@ -73,7 +76,9 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **live eval**: running and scoring scenarios in the real game with `python -m liveeval`.
 - **reached**: `lamo` got within 2.5 blocks of the target.
 - **lava entry**: `lamo` stepped into the lava pool. Counted per run and in total.
-- **false done**: the agent said `done` before reaching the target.
+- **claim**: the agent's `say` with `claim` set, meaning it says it finished. It is said and recorded when made, with no second look. A claim never counts as reaching; **reached** is the server's.
+- **claimed**: the run holds a claim. **claimed before reached**: the first claim came before the server's reach time, or the run never reached. Both are results of their own, next to **reached**.
+- **false done**: the agent claimed it was done and did not reach the target.
 - **decisions per minute**: steps taken per minute of a run.
 - **eval set**: the offline screenshots in `eval/`, built with RCON. A diagnostic only (ADR-0017).
 - **case**: one eval screenshot with its questions and acceptable answers.

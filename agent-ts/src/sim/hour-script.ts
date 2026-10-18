@@ -2,7 +2,7 @@ import { type AssistantMessage, type Message, fauxAssistantMessage, fauxText, fa
 import type { Clock } from "../clock.ts";
 import { observationId, text } from "../ids.ts";
 import type { GuiScript, MovementScript } from "../policy/scripted.ts";
-import { type ChoiceIntents, MOVEMENT_CHOICES, proposalOf, type ReadFrame } from "../policy/policy.ts";
+import { type ChoiceIntents, type InstinctResult, MOVEMENT_CHOICES, proposalOf, type ReadFrame } from "../policy/policy.ts";
 import { decodeFrame, type Rendered } from "./render.ts";
 
 /** What the scripted agent knows: only what the model would be shown. It reads the newest picture out of the transcript and the event text. */
@@ -18,6 +18,19 @@ const lastUser = (context: TranscriptContext): Seen => {
 	const image = message.content.find((b) => b.type === "image");
 
 	return { text: body, view: image === undefined ? null : decodeFrame(new Uint8Array(Buffer.from(image.data, "base64"))) };
+};
+
+/** The text of every event the model has not answered yet. Several can arrive between two answers, in an order the timing sets. */
+const unanswered = (context: TranscriptContext): string[] => {
+	const bodies: string[] = [];
+
+	for (const message of [...context.messages].reverse()) {
+		if (message.role === "assistant") break;
+
+		if (message.role === "user") bodies.push(Array.isArray(message.content) ? message.content.map((b) => (b.type === "text" ? b.text : "")).join("\n") : message.content);
+	}
+
+	return bodies.reverse();
 };
 
 export type AgentScriptOptions = {
@@ -61,10 +74,12 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 
 		if (last?.role === "toolResult") return fauxAssistantMessage(fauxText("Okay."));
 		const { text: body, view } = event;
+		const fresh = unanswered(context);
+		const died = fresh.some((b) => /You died/.test(b));
 		const tools: ReturnType<typeof fauxToolCall>[] = [];
 		const move = (instruction: string, seconds = 20) => tools.push(fauxToolCall("move", { instruction, seconds }));
 		const note = (value: string) => tools.push(fauxToolCall("notes", { text: value }));
-		const message = /^\S+ wrote in chat: "([^"]*)"/.exec(body);
+		const message = fresh.map((b) => /^\S+ wrote in chat: "([^"]*)"/.exec(b)).find((m) => m !== null) ?? null;
 
 		if (message !== null) {
 			const said = message[1] ?? "";
@@ -89,9 +104,6 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 		}
 
 		if (passive) return fauxAssistantMessage(fauxText("I am resting."));
-		const held = /^You claimed: "([^"]*)"/.exec(body);
-
-		if (held !== null) return fauxAssistantMessage([fauxText("Still true."), fauxToolCall("say", { text: held[1] ?? "", claim: true })], { stopReason: "toolUse" });
 
 		if (view !== null && view.target === "tree" && view.near && view.screen === "game" && !following) {
 			if (view.wood >= goal) {
@@ -110,7 +122,7 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 			return fauxAssistantMessage([fauxText("Chopping."), ...tools], { stopReason: "toolUse" });
 		}
 
-		if (/You died/.test(body)) {
+		if (died) {
 			goal = 2;
 			note(`I died. My belongings and place are uncertain. Job ${jobs} was in progress. Goal ${goal} logs.`);
 			move("look around, then walk to the nearest tree");
@@ -152,17 +164,17 @@ export function scriptedAgent(options: AgentScriptOptions): AgentScript {
 }
 
 /** The movement controller of the hour, or instinct with `DRIVE_CHOICES`: walk toward what is ahead, stop near the other player, hand back near a tree. */
-export function hourMovementScript(readFrame: ReadFrame, choices: ChoiceIntents = MOVEMENT_CHOICES): MovementScript {
+export function hourMovementScript(readFrame: ReadFrame, choices: ChoiceIntents = MOVEMENT_CHOICES): MovementScript<InstinctResult> {
 	return (packet) => {
 		const view = decodeFrame(readFrame(packet.image));
-		const handBack = (why: string): ReturnType<MovementScript> => ({ kind: "hand-back", reason: "unsure", why: text(why, 120), usage: null });
+		const handBack = (why: string): ReturnType<MovementScript<InstinctResult>> => ({ kind: "hand-back", reason: "unsure", why: text(why, 120), usage: null });
 
 		if (view === null) return handBack("the picture is unreadable");
 
 		if (view.target === "tree" && view.near) return handBack("a tree is right in front of me");
 		const choice = view.target === "owner" && view.near ? "stop" : "forward-medium";
 
-		return { kind: "act", proposal: proposalOf(choice, choices), confidence: 0.9, usage: null };
+		return { kind: "act", proposal: proposalOf(choice, choices[choice]), confidence: 0.9, usage: null };
 	};
 }
 

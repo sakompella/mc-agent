@@ -12,9 +12,11 @@ from adapters import (
     D1_MODELS,
     DECISION_MODELS,
     D1SystemOne,
+    ACTION_CHOICES,
     JevSystemOne,
     VARIANTS,
     normalize_answers,
+    questions_for,
     visible_input,
 )
 
@@ -44,7 +46,7 @@ def main():
     parser.add_argument(
         "--variants",
         nargs="+",
-        choices=[*VARIANTS, "noul_probe"],
+        choices=[*VARIANTS, "noul_probe", *ACTION_CHOICES],
         default=list(VARIANTS),
     )
     parser.add_argument(
@@ -159,7 +161,7 @@ def main():
                     objective=visible["state"]["objective"],
                     questions=visible["questions"],
                 )
-            answers = normalize_answers(decision.answers, case["questions"])
+            answers = normalize_answers(decision.answers, questions_for(case, variant))
             latency = decision.latency_s
             usage = {"input_tokens": decision.input_tokens}
         else:

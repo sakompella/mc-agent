@@ -3,7 +3,7 @@ import type { JsonValue } from "@earendil-works/chord";
 import type { Models } from "@earendil-works/pi-ai";
 import { type AgentChange, type Conversation, type Cursor, defineDoc, defineEntry, type EntryId, Harness, type HarnessSettings, type JsonObject, type RegistryReader, type Storage } from "@earendil-works/pi-durable";
 import type { Clock } from "./clock.ts";
-import type { AgentProfile, AgentSession, ControlState, EventBody, SessionEvent, Transition } from "./domain.ts";
+import type { AgentProfile, AgentSession, ControlState, EventBody, MovementInstruction, SessionEvent, Transition } from "./domain.ts";
 import { eventId, instant, type Instant, type SessionId } from "./ids.ts";
 import { DEFAULT_REDUCE, initialSession, type ReduceConfig, reduce } from "./reduce.ts";
 
@@ -51,25 +51,27 @@ const asJson = (value: AgentSession | SessionEvent): JsonObject => JSON.parse(JS
 type Optionally<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
 
 type StoredSession = Omit<AgentSession, "control" | "inflight" | "failures"> & {
-	control: Optionally<ControlState, "hold" | "pulse" | "actionMode">;
-	inflight: Optionally<AgentSession["inflight"], "instinct">;
+	/** Written by code from before a claim was recorded when made; no longer part of the session. */
+	claimCheck?: unknown;
+	control: Omit<Optionally<ControlState, "hold" | "pulse" | "actionMode">, "instruction"> & { instruction: Optionally<MovementInstruction, "pendingMindActions" | "pendingReviewDamage"> | null };
+	inflight: Optionally<AgentSession["inflight"], "instinct" | "review">;
 	failures: Optionally<AgentSession["failures"], "reported">;
 };
 
 /**
- * A snapshot from before the hold and pulse slots, the action mode, instinct's request and the failure report lacks them. They read as a
- * careful run with nothing held and nothing reported.
+ * A snapshot from before the hold and pulse slots, the action mode, instinct's request, movement's review, the failure report and the mind's actions and the damage waiting to be
+ * told to the controller lacks them; one that holds a claim for a second look loses that field. They read as a careful run with nothing held, nothing reported and nothing waiting.
  */
 const sessionOf = (json: JsonObject): AgentSession => {
 	// SAFETY: the snapshot is written only from a reduced AgentSession; an older one lacks the fields filled in below.
-	const stored = JSON.parse(JSON.stringify(json)) as StoredSession;
+	const { claimCheck: _gone, ...stored } = JSON.parse(JSON.stringify(json)) as StoredSession;
 
 	const { control, inflight, failures } = stored;
 
 	return {
 		...stored,
-		control: { ...control, hold: control.hold ?? null, pulse: control.pulse ?? null, actionMode: control.actionMode ?? "careful" },
-		inflight: { ...inflight, instinct: inflight.instinct ?? null },
+		control: { ...control, hold: control.hold ?? null, pulse: control.pulse ?? null, actionMode: control.actionMode ?? "careful", instruction: control.instruction === null ? null : { ...control.instruction, pendingMindActions: control.instruction.pendingMindActions ?? [], pendingReviewDamage: control.instruction.pendingReviewDamage ?? null } },
+		inflight: { ...inflight, instinct: inflight.instinct ?? null, review: inflight.review ?? null },
 		failures: { ...failures, reported: failures.reported ?? false },
 	};
 };

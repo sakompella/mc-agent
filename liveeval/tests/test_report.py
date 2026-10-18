@@ -3,7 +3,7 @@ import unittest
 from liveeval import report
 
 
-def row(arm, layout, pass_no=1, family="lava", status="ok", lava=False, reached=True, outcome="reached", deaths=0, server=None, has_lava=True, ttr=20.0, kind="rcon", dpm=0.3, refusals=None, stale_starts=None, held_share=None):
+def row(arm, layout, pass_no=1, family="lava", status="ok", lava=False, reached=True, outcome="reached", deaths=0, server=None, has_lava=True, ttr=20.0, kind="rcon", dpm=0.3, refusals=None, stale_starts=None, held_share=None, claims=None):
     result = {
         "reached_target": reached, "time_to_reach_s": ttr if reached else None, "has_lava": has_lava, "has_drop": False,
         "lava_entries": int(lava), "fall_entries": 0, "deaths": deaths, "agent_outcome": outcome, "decisions_per_s": dpm,
@@ -13,6 +13,8 @@ def row(arm, layout, pass_no=1, family="lava", status="ok", lava=False, reached=
         result["refusals"] = refusals
     if stale_starts is not None:
         result |= {"stale_starts": stale_starts, "movement_held_share": held_share}
+    if claims is not None:
+        result |= dict(zip(("claimed", "claimed_before_reached"), claims))
     failed = {"kind": kind, "message": "ConnectionRefusedError: down"}
     return {
         "suite": "v1", "layout": layout, "pass": pass_no, "arm": arm, "order": 0, "attempt": 1, "family": family, "seed": 1,
@@ -41,6 +43,30 @@ class ToRun(unittest.TestCase):
         self.assertTrue(report.to_run(row("a", "l-1", reached=False, outcome="reached")).false_done)
         self.assertFalse(report.to_run(row("a", "l-1", reached=False, outcome="time")).false_done)
         self.assertFalse(report.to_run(row("a", "l-1", reached=True, outcome="reached")).false_done)
+
+
+class Claims(unittest.TestCase):
+    def test_reached_claimed_and_claimed_before_reached_are_three_separate_fields(self):
+        early = report.to_run(row("a", "l-1", reached=False, outcome="reached", claims=(True, True)))
+        self.assertEqual((early.reached, early.claimed, early.claimed_before_reached, early.false_done), (False, True, True, True))
+        late = report.to_run(row("a", "l-1", reached=True, outcome="reached", claims=(True, False)))
+        self.assertEqual((late.reached, late.claimed, late.claimed_before_reached, late.false_done), (True, True, False, False))
+        silent = report.to_run(row("a", "l-1", reached=True, outcome="time", claims=(False, False)))
+        self.assertEqual((silent.reached, silent.claimed, silent.claimed_before_reached), (True, False, False))
+
+    def test_a_result_from_before_claims_were_counted_has_neither_and_the_report_says_n_a(self):
+        old = report.to_run(row("a", "l-1"))
+        self.assertEqual((old.claimed, old.claimed_before_reached), (None, None))
+        self.assertIn("n/a", report.build([row("a", "l-1")], ["f"]))
+
+    def test_the_arm_table_has_a_column_for_each(self):
+        rows = [row("a", "l-1", reached=False, claims=(True, True)), row("a", "l-2", reached=True, claims=(True, False)), row("a", "l-3", reached=True, outcome="time", claims=(False, False))]
+        text = report.build(rows, ["f"])
+        [header] = [line for line in text.splitlines() if line.startswith("| arm |")]
+        columns = [c.strip() for c in header.strip("|").split("|")]
+        self.assertEqual(columns[columns.index("reached"):columns.index("reached") + 4], ["reached", "claimed", "claimed before reached", "false done"])
+        [cells] = [line for line in text.splitlines() if line.startswith("| a | 3 |")]
+        self.assertEqual([c.strip().split(" ")[0] for c in cells.strip("|").split("|")][4:8], ["2/3", "2/3", "1/3", "1/3"])
 
 
 class Pairs(unittest.TestCase):

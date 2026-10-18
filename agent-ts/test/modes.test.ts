@@ -3,9 +3,9 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { pictureShowsInputs } from "../src/admit.ts";
 import type { ActionProposal, DecisionBasis, Direction, SessionEvent } from "../src/domain.ts";
-import { degrees, worldPathOf } from "../src/domain.ts";
+import { degrees, isReview, worldPathOf } from "../src/domain.ts";
 import { bridgeInstant, commandId, decisionId, instant, text } from "../src/ids.ts";
-import { DecisionError, type PolicyResult } from "../src/policy/policy.ts";
+import { DecisionError, type InstinctResult } from "../src/policy/policy.ts";
 import type { MovementScript } from "../src/policy/scripted.ts";
 import { checkBridgeLog } from "../src/sim/game-sim.ts";
 import { Harness, type HarnessOptions } from "../src/sim/harness.ts";
@@ -28,12 +28,18 @@ describe("the action mode is a session value", () => {
 	});
 });
 
+/** The paths that answer with an action, and the mode each request started under. Movement's request that started under cruise is its review, which holds no input and has its own tests (mode-switch.test.ts). */
+const REPLYING_PATHS = [
+	["instinct", "cruise"],
+	["instinct", "careful"],
+	["movement", "careful"],
+] as const;
+
 describe("a reply counts only from the path that fits the action mode it started under (rule 3)", () => {
 	test("instinct acts only in cruise and movement only in careful; any other reply is refused as wrong-mode and changes no control", () => {
 		hegel.test((tc) => {
 			const mode = tc.draw(gs.sampledFrom(["cruise", "careful"] as const));
-			const path = tc.draw(gs.sampledFrom(["instinct", "movement"] as const));
-			const startedUnder = tc.draw(gs.sampledFrom(["cruise", "careful"] as const));
+			const [path, startedUnder] = tc.draw(gs.sampledFrom(REPLYING_PATHS));
 			const proposal = tc.draw(gs.sampledFrom([move(), look]));
 			const rig = new Rig().boot(undefined, "", mode).instruct();
 			const observation = rig.observation();
@@ -249,9 +255,9 @@ afterEach(async () => {
 	for (const h of open.splice(0)) await h.finish().catch(() => undefined);
 });
 
-const driveTo = (direction: Direction = "forward"): PolicyResult => ({ kind: "act", proposal: { intent: { kind: "drive", direction, gait: "walk", jump: false }, stopWhen: [], reason: text("forward-medium", 60) }, confidence: 0.9, usage: null });
+const driveTo = (direction: Direction = "forward"): InstinctResult => ({ kind: "act", proposal: { intent: { kind: "drive", direction, gait: "walk", jump: false }, stopWhen: [], reason: text("forward-medium", 60) }, confidence: 0.9, usage: null });
 
-const turnResult = (yaw: number): PolicyResult => ({ kind: "act", proposal: { intent: { kind: "look", yaw: degrees(yaw), pitch: degrees(0), overMs: 0 }, stopWhen: [], reason: text("look-left-small", 60) }, confidence: 0.9, usage: null });
+const turnResult = (yaw: number): InstinctResult => ({ kind: "act", proposal: { intent: { kind: "look", yaw: degrees(yaw), pitch: degrees(0), overMs: 0 }, stopWhen: [], reason: text("look-left-small", 60) }, confidence: 0.9, usage: null });
 
 const failure = () => new DecisionError({ why: "transport", message: "the service is down" });
 
@@ -357,7 +363,7 @@ describe("cruise in a simulated session", () => {
 	}, 60_000);
 
 	test("a not-movement hand-back ends the drive's keys within a lease, keeps the instruction, and the GUI controller makes a call", async () => {
-		const handBack: PolicyResult = { kind: "hand-back", reason: "not-movement", why: text("a menu needs a click", 120), usage: null };
+		const handBack: InstinctResult = { kind: "hand-back", reason: "not-movement", why: text("a menu needs a click", 120), usage: null };
 		const h = await session({ actionMode: "cruise", instinctScript: (_p, call) => (call === 0 ? driveTo() : handBack), instinctLatencyMs: () => 300 });
 		await untilHeld(h);
 		await untilOwner(h, "gui");
@@ -457,7 +463,7 @@ describe("mode exclusivity in simulated sessions", () => {
 			await h.run(8000, 100);
 			const journal = await h.runtime.controller.journal();
 			const paths = new Set(runningEvents(journal).map((a) => a.path));
-			const started = new Set(journal.flatMap((e) => (e.kind === "decision-started" && e.basis.path !== "gui" ? [e.basis.path] : [])));
+			const started = new Set(journal.flatMap((e) => (e.kind === "decision-started" && e.basis.path !== "gui" && !isReview(e.basis) ? [e.basis.path] : [])));
 
 			if (actionMode === "cruise") {
 				expect([h.movement.calls, h.instinct.calls > 0, paths.has("movement"), [...started]]).toEqual([0, true, false, ["instinct"]]);
@@ -477,16 +483,16 @@ describe("mode exclusivity and the held drive, for any order of answers, delays 
 				const actionMode = tc.draw(gs.sampledFrom(["cruise", "careful"] as const));
 				const steps = tc.draw(gs.arrays(gs.tuples(gs.sampledFrom(ANSWERS), gs.sampledFrom([100, 700, 3000, 9000])), { minSize: 1, maxSize: 8 }));
 
-				const answer = (path: "instinct" | "movement"): MovementScript => (_packet, call) => {
+				const answer = (path: "instinct" | "movement"): MovementScript<InstinctResult> => (_packet, call) => {
 					const [what] = steps[call % steps.length]!;
 
 					if (what === "fail") return failure();
 
 					if (what === "look") return turnResult(15);
 
-					if (what === "stop") return { kind: "act", proposal: { intent: { kind: "stop" }, stopWhen: [], reason: text("stop", 60) }, confidence: 0.9, usage: null } satisfies PolicyResult;
+					if (what === "stop") return { kind: "act", proposal: { intent: { kind: "stop" }, stopWhen: [], reason: text("stop", 60) }, confidence: 0.9, usage: null } satisfies InstinctResult;
 
-					return path === "instinct" ? driveTo(what) : ({ kind: "act", proposal: move(what), confidence: 0.9, usage: null } satisfies PolicyResult);
+					return path === "instinct" ? driveTo(what) : ({ kind: "act", proposal: move(what), confidence: 0.9, usage: null } satisfies InstinctResult);
 				};
 
 				const latency = (call: number) => steps[call % steps.length]![1];
@@ -514,7 +520,7 @@ describe("mode exclusivity and the held drive, for any order of answers, delays 
 });
 
 describe("careful in a simulated session", () => {
-	const moveResult = (duration: 250 | 500 | 1000): PolicyResult => ({ kind: "act", proposal: move("forward", duration), confidence: null, usage: null });
+	const moveResult = (duration: 250 | 500 | 1000): InstinctResult => ({ kind: "act", proposal: move("forward", duration), confidence: null, usage: null });
 
 	test("a move runs its chosen duration and no longer, and a decision started during it turns without stopping it", async () => {
 		const h = await session({ actionMode: "careful", movementScript: (_p, call) => (call === 0 ? moveResult(1000) : turnResult(15)), movementLatencyMs: (call) => (call === 0 ? 300 : 200) });
@@ -544,7 +550,7 @@ describe("careful in a simulated session", () => {
 	}, 60_000);
 
 	test("a not-movement hand-back lets go of a running move within a lease, and the GUI controller makes a call", async () => {
-		const handBack: PolicyResult = { kind: "hand-back", reason: "not-movement", why: text("a menu needs a click", 120), usage: null };
+		const handBack: InstinctResult = { kind: "hand-back", reason: "not-movement", why: text("a menu needs a click", 120), usage: null };
 		const h = await session({ actionMode: "careful", movementScript: (_p, call) => (call === 0 ? moveResult(1000) : handBack), movementLatencyMs: () => 200 });
 		await untilHeld(h);
 		await untilOwner(h, "gui");

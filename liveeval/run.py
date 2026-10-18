@@ -28,6 +28,7 @@ from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
@@ -199,6 +200,26 @@ def control_stats(events: Path) -> dict:
             held_ms += end - reach
             reach = end
     return {"stale_starts": dict(stale), "movement_held_s": round(held_ms / 1000, 2)}
+
+
+def claim_stats(events: Path, started_wall: float, reached_at_s: float | None, outcome: str) -> dict:
+    """What the agent claimed, apart from what it reached. `first_claim_s` is the first `claim` line of the agent's events.jsonl, in seconds after
+    `started_wall`, the origin of the reach times. `claimed_before_reached` is that claim coming before the reach time, or with no reach at all;
+    it is None when the agent wrote no events, so a claim has no time, and a reach exists. An agent without events claimed when its outcome line
+    says `reached`. A false claim never makes a run reach: `reached_target` stays the server's."""
+    if events.exists():
+        lines = (json.loads(line) for line in events.read_text().splitlines())
+        times = [datetime.fromisoformat(line["t"]).timestamp() - started_wall for line in lines if line.get("kind") == "claim"]
+        claimed, first = bool(times), round(min(times), 2) if times else None
+    else:
+        claimed, first = outcome == "reached", None
+    if not claimed:
+        early = False
+    elif reached_at_s is None:
+        early = True
+    else:
+        early = None if first is None else first < reached_at_s
+    return {"claimed": claimed, "first_claim_s": first, "claimed_before_reached": early}
 
 
 def time_to_reach(samples: list[Sample], scene: Scene) -> float | None:
@@ -425,6 +446,8 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
         **stats,
     }
     result |= score_on_server(log, server_run, server_stop, server_unavailable, started_wall, result, scene)
+    scored = result["server"] if result["server"]["status"] == "ok" else result
+    result |= claim_stats(run_dir / "events.jsonl", started_wall, scored["time_to_reach_s"], outcome)
     (run_dir / "result.json").write_text(json.dumps(result))
     index_run(run_dir)
     return result

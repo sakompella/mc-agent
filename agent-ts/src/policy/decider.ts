@@ -19,13 +19,20 @@ import { Result } from "better-result";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { REPO_ROOT } from "../paths.ts";
-import { abortableSleep, BadReply, choiceIds, dataUrl, guarded, HttpError, OptionalCount, parseReply, readJson, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "./wire.ts";
+import { abortableSleep, BadReply, choiceIds, dataUrl, guarded, HttpError, noteService, OptionalCount, parseReply, readJson, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "./wire.ts";
 
 export const DECIDER_API = "openrouter-decider-alpha";
 
 export const DECIDER_PROVIDER = "openrouter-decider";
 
-export const DECIDER_MODEL_ID = "perplexity/pplx-decider-v1.1-27b";
+/** OpenRouter resolves this slug to the dated `perplexity/pplx-decider-v1.2-20261016`. It replaced v1.1 27B, which lost its endpoints (ADR-0019). */
+export const DECIDER_MODEL_ID = "perplexity/pplx-decider-v1.2";
+
+/** Decider Flash v1.2 takes the Decider's request on the same route, at half the price. */
+export const DECIDER_FLASH_MODEL_ID = "perplexity/pplx-decider-flash-v1.2";
+
+/** Mercury Decide takes the Decider's request on the same route (`eval/adapters.py` sends both with `pplx_request`). */
+export const MERCURY_MODEL_ID = "inception/mercury-decide";
 
 export const DECIDER_BASE_URL = "https://openrouter.ai/api/alpha";
 
@@ -81,17 +88,23 @@ export function deciderApiKey(env: Record<string, string | undefined> = process.
 	return key;
 }
 
-export const deciderModel = (baseUrl: string = DECIDER_BASE_URL): ClassifierModel<typeof DECIDER_API> => ({
-	id: DECIDER_MODEL_ID,
-	name: "Perplexity Decider v1.1 27B",
+const decisionsModel = (id: string, name: string, inputCost: number, baseUrl: string): ClassifierModel<typeof DECIDER_API> => ({
+	id,
+	name,
 	api: DECIDER_API,
 	provider: DECIDER_PROVIDER,
 	baseUrl,
 	type: "classifier",
 	input: ["text", "image"],
-	cost: { input: 0.02, output: 0, cacheRead: 0, cacheWrite: 0 },
+	cost: { input: inputCost, output: 0, cacheRead: 0, cacheWrite: 0 },
 	contextWindow: 32_000,
 });
+
+export const deciderModel = (baseUrl: string = DECIDER_BASE_URL) => decisionsModel(DECIDER_MODEL_ID, "Perplexity Decider v1.2", 0.02, baseUrl);
+
+export const deciderFlashModel = (baseUrl: string = DECIDER_BASE_URL) => decisionsModel(DECIDER_FLASH_MODEL_ID, "Perplexity Decider Flash v1.2", 0.01, baseUrl);
+
+export const mercuryModel = (baseUrl: string = DECIDER_BASE_URL) => decisionsModel(MERCURY_MODEL_ID, "Mercury Decide", 0.02, baseUrl);
 
 const label = (key: string): string => `${key.charAt(0).toUpperCase()}${key.slice(1).replaceAll("_", " ")}`;
 
@@ -126,12 +139,15 @@ export function deciderRequest(model: ClassifierModel<ClassifierApi>, context: C
 /** A probability the service sends as a number or, like Python's `float()` reads it, as numeric text. */
 const Numeric = Type.Union([Type.Number(), Type.String()]);
 
-const AnswerSchema = Type.Object({ type: Type.Optional(Type.String()), noul: Type.Optional(Numeric), probabilities: Type.Optional(Type.Record(Type.String(), Numeric)) });
+/** `confidence`, and the body's `model` and `provider`, are only logged, so any value passes: a reply that sends them oddly still classifies. */
+const AnswerSchema = Type.Object({ type: Type.Optional(Type.String()), noul: Type.Optional(Numeric), probabilities: Type.Optional(Type.Record(Type.String(), Numeric)), confidence: Type.Optional(Type.Unknown()) });
 
 const BodyFields = {
 	answers: Type.Optional(Type.Record(Type.String(), AnswerSchema)),
 	usage: Type.Optional(Type.Object({ input_tokens: OptionalCount, prompt_tokens: OptionalCount, output_tokens: OptionalCount, completion_tokens: OptionalCount, cost: OptionalCount })),
 	cost: OptionalCount,
+	model: Type.Optional(Type.Unknown()),
+	provider: Type.Optional(Type.Unknown()),
 };
 
 const BodySchema = Type.Object(BodyFields);
@@ -252,13 +268,18 @@ export function deciderProvider(options: DeciderOptions = {}): Provider {
 
 			if (answers.isErr()) throw answers.error;
 			result.answers = answers.value;
+			noteService(result, {
+				provider: Value.Check(Type.String(), body.provider) ? body.provider : null,
+				resolvedModel: Value.Check(Type.String(), body.model) ? body.model : null,
+				confidence: Object.fromEntries(Object.keys(answers.value).map((id) => [id, Value.Check(Type.Number(), body.answers?.[id]?.confidence) ? body.answers[id].confidence : null])),
+			});
 		});
 
 	return createProvider({
 		id: DECIDER_PROVIDER,
-		name: "Perplexity Decider via OpenRouter",
+		name: "Decision models via OpenRouter",
 		auth: { apiKey: { name: "OpenRouter key", resolve: async () => ({ auth: { apiKey: apiKey() } }) } },
-		models: [deciderModel(options.baseUrl)],
+		models: [deciderModel(options.baseUrl), deciderFlashModel(options.baseUrl), mercuryModel(options.baseUrl)],
 		classifiers: { [DECIDER_API]: { classify } },
 	});
 }

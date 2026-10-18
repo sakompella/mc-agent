@@ -121,6 +121,12 @@ export const isWorldPath = (path: DecisionPath): path is WorldPath => path === "
 /** The path that follows the instruction in an action mode. */
 export const worldPathOf = (mode: ActionMode): WorldPath => (mode === "cruise" ? "instinct" : "movement");
 
+/**
+ * Movement's review: a request of the movement path that started under cruise, where instinct drives. It can only keep cruise or ask for
+ * careful, and holds no input, so no part of the gate asks that its path fits the mode.
+ */
+export const isReview = (basis: Pick<DecisionBasis, "path" | "actionMode">): boolean => basis.path === "movement" && basis.actionMode === "cruise";
+
 export type AcceptedAction = {
 	id: ActionId;
 	decision: DecisionId | null;
@@ -183,6 +189,13 @@ export type MovementInstruction = {
 	text: BoundedText;
 	/** Health the player lost since the movement controller last looked. Its next request carries it once; it goes with the instruction. */
 	pendingDamage: { from: number; to: number } | null;
+	/** Health lost since movement's review last looked, the same drops as `pendingDamage` counted from the review's last request. Its next request carries it once. */
+	pendingReviewDamage: { from: number; to: number } | null;
+	/**
+	 * What the main model did itself since the controller last looked: each of its direct actions, with its outcome, in the order they ended. The
+	 * controller's next request carries them once, as the other news does, and they go with the instruction. A direct action does not end the instruction.
+	 */
+	pendingMindActions: readonly string[];
 	anchor: VisualAnchor | null;
 	revision: Revision;
 	startedAt: Instant;
@@ -253,20 +266,34 @@ export type EventBody =
 	| { kind: "gui-finished"; decision: DecisionId; outcome: BoundedText; ok: boolean }
 	| { kind: "direct"; observation: ObservationMeta; proposal: ActionProposal }
 	| { kind: "decision-started"; decision: DecisionId; basis: DecisionBasis; observation: ObservationMeta }
-	| { kind: "decision-returned"; decision: DecisionId; path: ControllerPath; proposal: ActionProposal }
+	| { kind: "decision-returned"; decision: DecisionId; path: WorldPath | "gui"; proposal: ActionProposal }
 	| { kind: "decision-failed"; decision: DecisionId; path: ControllerPath; why: DecisionFailure; detail: BoundedText | null }
 	/** Instinct or movement says the instruction does not fit the picture. `path` is the path whose request this answers; journals from before it lack it, and those hand-backs are movement's. */
 	| { kind: "hand-back"; decision: DecisionId; path?: WorldPath; reason: "not-movement" | "unsure"; why: BoundedText }
+	/** The mind switched the action mode with its `mode` tool. A switch to the mode in force changes nothing. */
+	| { kind: "switch"; mode: ActionMode }
+	/**
+	 * Movement's answer asks for a mode: `cruise` from its own request in careful, `careful` from its review in cruise. The request it answers
+	 * is the one in the slot of that answer, so the mode names the slot. Only the gate decides whether it counts.
+	 */
+	| { kind: "movement-switch"; decision: DecisionId; mode: ActionMode; why: BoundedText }
+	/** Movement's review looked and kept cruise. */
+	| { kind: "review-kept"; decision: DecisionId }
 	| { kind: "turn" }
 	| { kind: "compaction"; tokensBefore: number; summaryChars: number }
 	| { kind: "connection"; what: "frames" | "bridge"; state: "lost" | "restored" }
 	| { kind: "budget"; state: "ok" | "throttled" | "exhausted" }
-	| { kind: "timer"; timer: "instruction-expired" | "no-progress"; instructionRevision: Revision | null };
+	| { kind: "timer"; timer: "instruction-expired" | "no-progress"; instructionRevision: Revision | null }
+	/** Nothing was delegated and nothing reached the mind for `idleMs`, so it is given a turn. `scheduled` is true when the mind chose that wait with its `reconsider` tool. */
+	| { kind: "mind-idle"; idleMs: number; scheduled: boolean };
 
 export type SessionEvent = EventBody & { id: EventId; at: Instant };
 
-/** The paths whose requests the session waits for, each in its own slot. */
-export type ControllerPath = WorldPath | "gui";
+/** The requests the session waits for, each in its own slot: instinct's, movement's, the GUI controller's, and movement's review in cruise. */
+export type ControllerPath = WorldPath | "gui" | "review";
+
+/** The slot a request waits in, from the basis it was recorded under. */
+export const slotOfBasis = (basis: DecisionBasis): ControllerPath => (isReview(basis) ? "review" : basis.path === "gui" || basis.path === "instinct" ? basis.path : "movement");
 
 // Session
 
@@ -310,6 +337,9 @@ export type Inflight = { decision: DecisionId; startedAt: Instant; basis: Decisi
 /** The actions of both slots that have not ended, the hold first. */
 export const liveActions = (control: Pick<ControlState, "hold" | "pulse">): LiveAction[] => [control.hold, control.pulse].filter(isLive);
 
+/** Whether nothing runs on the mind's behalf: no instruction (so no drive or bounded move), no live input, no controller holding the input, and the agent plays on. */
+export const nothingDelegated = (s: AgentSession): boolean => s.control.instruction === null && s.control.owner === "none" && liveActions(s.control).length === 0 && (s.mode === "playing" || s.mode === "recovering");
+
 /** The agent. The whole value is JSON: the working snapshot stores it and the journal rebuilds it. */
 export type AgentSession = {
 	id: SessionId;
@@ -338,8 +368,6 @@ export type AgentSession = {
 	lastDamageAt: Instant | null;
 	claims: readonly Claim[];
 	chat: ChatState;
-	/** A claim the agent made and has not yet confirmed after a second look at a newer picture. */
-	claimCheck: Claim | null;
 	compactions: number;
 	counters: { action: number; decision: number; instruction: number };
 };
@@ -351,6 +379,8 @@ export type Notice = {
 	text: string;
 	/** Attach the newest frame. */
 	frame: boolean;
+	/** Dropped, not queued, when the mind is in the middle of a turn. */
+	onlyIfIdle?: true;
 };
 
 /**
@@ -370,7 +400,8 @@ export type Effect =
 	| { kind: "deliver-chat"; arrival: ChatArrival }
 	| { kind: "say"; id: ChatSendId; text: BoundedText }
 	| { kind: "claim"; text: BoundedText }
-	| { kind: "abort-decisions"; why: "stale" | "stop" }
+	/** `mode` aborts the calls of instinct, movement and its review, and leaves the GUI controller's. A hint to save cost: it never decides what is stale. */
+	| { kind: "abort-decisions"; why: "mode" | "stop" }
 	/** Stop renewing this hold's lease: its keys let go when the lease that is out ends. No fence moves and nothing is released. The hold ends with `reason`. */
 	| { kind: "stop-renewing"; action: ActionId; reason: CancelReason };
 

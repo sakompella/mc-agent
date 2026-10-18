@@ -7,7 +7,7 @@ import { Result } from "better-result";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { controlContext } from "./policy/classifier.ts";
-import { CLAUDE_PROVIDER, claudeEndpoint, claudeProvider, HAIKU_MEDIUM, type ModelSpec, SONNET_LOW, SONNET_MEDIUM } from "./claude.ts";
+import { CLAUDE_PROVIDER, claudeEndpoint, claudeProvider, HAIKU_MEDIUM, type ModelSpec, OPUS_MEDIUM, SONNET_LOW, SONNET_MEDIUM } from "./claude.ts";
 import { describeIntent } from "./describe.ts";
 import { carefulMovement, carefulRequest } from "./policy/careful.ts";
 import { systemClock } from "./clock.ts";
@@ -22,13 +22,13 @@ import { AgentRuntime } from "./runtime.ts";
 import { readStanding } from "./standing.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
-import { ScriptedGui, ScriptedMovement } from "./policy/scripted.ts";
+import { ScriptedGui, ScriptedMovement, ScriptedReview } from "./policy/scripted.ts";
 import { hourGuiScript, hourMovementScript } from "./sim/hour-script.ts";
 import { bootId, observationId, sessionId, text } from "./ids.ts";
 
 /**
  * One real call per service, to prove the wire formats, recorded in a run directory. Nothing more: the Decider costs
- * under $0.001, Sonnet is a few calls. The frame is a saved screenshot. No game runs. Usage: `bun run smoke [haiku|decider|careful-sonnet|careful-haiku|gui|main|all]`.
+ * under $0.001, Sonnet is a few calls. The frame is a saved screenshot. No game runs. Usage: `bun run smoke [haiku|decider|careful-sonnet|careful-haiku|gui|main|main-opus|all]`.
  */
 const FRAME = new Uint8Array(readFileSync(join(import.meta.dir, "..", "test", "fixtures", "frame.png")));
 
@@ -55,7 +55,7 @@ const rows: { service: string; ok: boolean; ms: number; input: number; output: n
 
 const never = new AbortController().signal;
 
-const packet: ControlPacket = { image, ageMs: 80, instruction: "walk to the gold block ahead", input: { running: null, remainingMs: null }, outcomes: [], screen: "game", damage: null, heightGrid: null, crosshair: null, entities: null };
+const packet: ControlPacket = { image, ageMs: 80, instruction: "walk to the gold block ahead", input: { running: null, remainingMs: null }, outcomes: [], screen: "game", damage: null, mindActions: [], heightGrid: null, crosshair: null, entities: null };
 
 const LongText = Type.String({ minLength: 401 });
 
@@ -94,7 +94,7 @@ async function careful(name: "sonnet" | "haiku", spec: ModelSpec): Promise<void>
 	const started = performance.now();
 	const answer = await carefulMovement({ readFrame, endpoint, spec }).propose(packet, never);
 	const ms = Math.round(performance.now() - started);
-	const parsed = answer.isOk() ? (answer.value.kind === "act" ? describeIntent(answer.value.proposal.intent) : `hand-back (${answer.value.reason}): ${answer.value.why}`) : answer.error.message;
+	const parsed = answer.isOk() ? (answer.value.kind === "act" ? describeIntent(answer.value.proposal.intent) : answer.value.kind === "switch" ? `switch to ${answer.value.mode}: ${answer.value.why}` : `hand-back (${answer.value.reason}): ${answer.value.why}`) : answer.error.message;
 	recorder.call({ service: `careful-${name}-medium`, request: redacted(JSON.stringify(carefulRequest(spec, packet, FRAME))), frame: frameSha, answer: answer.isOk() ? answer.value : String(answer.error.message), latency_ms: ms });
 	const usage = answer.isOk() ? answer.value.usage : null;
 	rows.push({ service: `careful ${name} medium`, ok: answer.isOk(), ms, input: usage?.inputTokens ?? 0, output: usage?.outputTokens ?? 0, cost: "unpriced", note: parsed });
@@ -110,8 +110,8 @@ async function gui(): Promise<void> {
 	rows.push({ service: "gui sonnet low", ok: answer.isOk(), ms, input: usage?.inputTokens ?? 0, output: usage?.outputTokens ?? 0, cost: "unpriced", note: answer.isOk() ? answer.value.kind : answer.error.message });
 }
 
-/** The main conversation on Sonnet 5.5 through the Claude endpoint, as pi-durable runs it: tools, events, the picture. The bridge is the simulator serving a real screenshot. */
-async function main(maxTurns: number): Promise<void> {
+/** The mind's conversation on `spec` through the Claude endpoint, as pi-durable runs it: tools, events, the picture. The bridge is the simulator serving a real screenshot. */
+async function main(maxTurns: number, spec: ModelSpec): Promise<void> {
 	const models = createModels();
 	models.setProvider(claudeProvider(endpoint));
 	const world = new World();
@@ -119,16 +119,18 @@ async function main(maxTurns: number): Promise<void> {
 	const store = new FrameStore();
 	const read = (i: Parameters<FrameStore["read"]>[0]) => store.read(i).unwrapOr(new Uint8Array());
 	const errors: string[] = [];
+	const replies: { model: string; latency_ms: number | null; stop_reason: string; error: string | null; thinking_blocks: number; usage: unknown }[] = [];
 
 	const runtime = await AgentRuntime.open({
 		port: sim,
 		clock: systemClock,
 		storage: new MemoryStorage(),
 		models,
-		model: { provider: CLAUDE_PROVIDER, modelId: SONNET_LOW.id },
+		model: { provider: CLAUDE_PROVIDER, modelId: spec.id },
 		actionMode: "careful",
 		instinct: new ScriptedMovement(hourMovementScript(read, DRIVE_CHOICES), { clock: systemClock }),
 		movement: new ScriptedMovement(hourMovementScript(read), { clock: systemClock }),
+		review: new ScriptedReview(() => ({ kind: "keep", usage: null }), { clock: systemClock }),
 		gui: new ScriptedGui(hourGuiScript, { clock: systemClock }),
 		analyzer: { features: () => ({ scene: 1, signature: 1, tracking: false }) },
 		store,
@@ -138,6 +140,7 @@ async function main(maxTurns: number): Promise<void> {
 		opening: "",
 		processBoot: bootId("smoke-1"),
 		onError: (error) => errors.push(String(error)),
+		onReply: (message) => replies.push({ model: message.model, latency_ms: message.durationMs ?? null, stop_reason: message.stopReason, error: message.errorMessage ?? null, thinking_blocks: message.content.filter((block) => block.type === "thinking").length, usage: message.usage }),
 	});
 
 	void sim.start();
@@ -151,9 +154,9 @@ async function main(maxTurns: number): Promise<void> {
 	while (runtime.state.turns.total < maxTurns && performance.now() - started < 90_000) await Bun.sleep(250);
 	const ms = Math.round(performance.now() - started);
 	const journal = await runtime.controller.journal();
-	recorder.call({ service: "main-sonnet-conversation", frame: frameSha, turns: runtime.state.turns.total, requests: runtime.requestLog, said: journal.filter((e) => e.kind === "say").map((e) => (e.kind === "say" ? e.text : "")), tool_events: journal.filter((e) => ["instruction", "direct", "notes"].includes(e.kind)).length, errors, latency_ms: ms });
+	recorder.call({ service: "mind-conversation", model: spec.id, replies, frame: frameSha, turns: runtime.state.turns.total, requests: runtime.requestLog, said: journal.filter((e) => e.kind === "say").map((e) => (e.kind === "say" ? e.text : "")), tool_events: journal.filter((e) => ["instruction", "direct", "notes"].includes(e.kind)).length, errors, latency_ms: ms });
 	const last = runtime.requestLog.at(-1);
-	rows.push({ service: "main sonnet (pi-durable)", ok: runtime.state.turns.total >= 1 && errors.length === 0, ms, input: runtime.requestLog.reduce((n, r) => n + r.inputTokens, 0), output: runtime.requestLog.reduce((n, r) => n + r.outputTokens, 0), cost: "unpriced", note: `${runtime.state.turns.total} turns, last request ${last?.inputTokens ?? 0} tokens` });
+	rows.push({ service: `mind ${spec.id} (pi-durable)`, ok: runtime.state.turns.total >= 1 && errors.length === 0 && replies.every((r) => r.error === null), ms, input: runtime.requestLog.reduce((n, r) => n + r.inputTokens, 0), output: runtime.requestLog.reduce((n, r) => n + r.outputTokens, 0), cost: "unpriced", note: `${runtime.state.turns.total} turns, replies ${replies.map((r) => `${r.latency_ms} ms`).join(", ")}, last request ${last?.inputTokens ?? 0} tokens` });
 	await runtime.shutdown();
 	sim.stop();
 }
@@ -164,7 +167,8 @@ const steps = new Map<string, () => Promise<void>>([
 	["careful-sonnet", () => careful("sonnet", SONNET_MEDIUM)],
 	["careful-haiku", () => careful("haiku", HAIKU_MEDIUM)],
 	["gui", gui],
-	["main", () => main(3)],
+	["main", () => main(3, SONNET_LOW)],
+	["main-opus", () => main(3, OPUS_MEDIUM)],
 ]);
 
 for (const name of which === "all" ? steps.keys() : [which]) {

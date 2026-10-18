@@ -73,13 +73,13 @@ function renamed(message: Message, stable: (id: string) => string): Message {
 	return { ...message, content: message.content.map((block) => (block.type === "toolCall" ? { ...block, id: stable(block.id) } : block)) };
 }
 
-/** The body pi-ai's Anthropic adapter builds for this request through the Claude provider. It is caught in `onPayload` and never sent. */
-export async function anthropicBody(context: TranscriptContext, options: SimpleStreamOptions | undefined): Promise<string> {
+/** The body pi-ai's Anthropic adapter builds for this request through the Claude provider, on the model `modelId` or, by default, the provider's first. It is caught in `onPayload` and never sent. */
+export async function anthropicBody(context: TranscriptContext, options: SimpleStreamOptions | undefined, modelId?: string): Promise<string> {
 	const claude = claudeProvider({ baseUrl: "http://claude.test", apiKey: "not-a-key" });
-	const [model] = claude.getModels();
+	const model = modelId === undefined ? claude.getModels()[0] : claude.getModels().find((m) => m.id === modelId);
 	let body = "";
 
-	if (model === undefined) throw new Error("the Claude provider lists no model");
+	if (model === undefined) throw new Error(`the Claude provider lists no model ${modelId ?? ""}`);
 	await claude
 		.streamSimple(model, context, {
 			reasoning: options?.reasoning,
