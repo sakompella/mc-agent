@@ -7,7 +7,7 @@ Machine-specific values (server address, ports, RCON password, ssh command) live
 ## Commands
 
 ```sh
-tools/mc.sh up           # if the server is not running: sync-server, then start it (VM unit, or run.sh on the M4) -> wait for Done -> RCON scene -> hidden client -> wait for /health
+tools/mc.sh up           # if the server is not running: sync-server (which builds the plugin with Gradle), then start it (VM unit, or run.sh on the M4) -> wait for Done -> RCON scene -> hidden client -> wait for /health
 tools/mc.sh down         # stop the client, then the server (VM unit or run.sh; SIGTERM; Paper saves the worlds)
 tools/mc.sh status       # client launchd state, server state, bridge /health, client RSS, latest guard events, any breach
 tools/mc.sh logs [-f] [server|client|guard]   # server logs: the VM journal, or server/logs/console-paper.log on the M4
@@ -151,7 +151,7 @@ The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) a
 
 ## Set up a server
 
-One command makes a server directory from git plus `run/site.env`, on a Mac or in the VM. Nothing else on the machine is needed except Java 21 and python3.
+One command makes a server directory from git plus `run/site.env`, on a Mac or in the VM. The machine that holds the server needs Java 21, python3 and curl (and perl for `server/run.sh start`; the VM unit uses `run`). The machine that runs `tools/mc.sh` needs git, tar and a JDK for the plugin's Gradle build.
 
 ```sh
 tools/mc.sh sync-server          # server/ (or $MC_SERVER_DIR/server); tools/mc.sh up runs it first when the server is not running
@@ -161,10 +161,9 @@ SERVER_DIR=/tmp/s MC_SERVER_PORT=25566 MC_RCON_PORT=25576 MC_RCON_PASSWORD=<othe
 
 What it does, in order (all safe to repeat):
 
-1. Builds the `lamo-telemetry` jar (`server-plugin/lamo-telemetry`, reproducible, same sha256 everywhere).
-2. In the VM only: copies the tracked server files to `~/$MC_SERVER_DIR` there (`server/` and `bench/site_env.py`), the systemd unit, and the four `run/site.env` keys the server needs (mode 600). Then `systemctl --user daemon-reload`.
-3. Runs `server/run.sh setup` in the target (through ssh in the VM): downloads the pinned Paper jar and checks its sha256, then `server/setup_server.py` writes `server.properties` from `server/server.properties.template` plus `MC_SERVER_HOST`, `MC_SERVER_PORT`, `MC_RCON_PORT` and `MC_RCON_PASSWORD` (a missing key stops it by name), adds the names in `server/whitelist.txt` to `whitelist.json` (names added later, for example over RCON, stay), and copies the tracked config: `server/config/`, `server/spigot.yml`, `server/eula.txt`, and `server/plugin-config/<plugin>/` into `plugins/<plugin>/` (spark profiler off, bStats off).
-4. Copies the plugin jar and `client/player_name.txt` into `plugins/`, checking the sha256 on the server side.
+1. In the VM only: copies the tracked server files to `~/$MC_SERVER_DIR` there (`server/` and `bench/site_env.py`), the systemd unit, and the four `run/site.env` keys the server needs (mode 600). Then `systemctl --user daemon-reload`.
+2. Runs `server/run.sh setup` in the target (through ssh in the VM): downloads the pinned Paper jar and checks its sha256, then `server/setup_server.py` writes `server.properties` from `server/server.properties.template` plus `MC_SERVER_HOST`, `MC_SERVER_PORT`, `MC_RCON_PORT` and `MC_RCON_PASSWORD` (a missing key stops it by name), adds the names in `server/whitelist.txt` to `whitelist.json` (names added later, for example over RCON, stay), and copies the tracked config: `server/config/`, `server/spigot.yml`, `server/eula.txt`, and `server/plugin-config/<plugin>/` into `plugins/<plugin>/` (spark profiler off, bStats off).
+3. Builds the `lamo-telemetry` jar (`server-plugin/lamo-telemetry`, reproducible, same sha256 everywhere), then copies it and `client/player_name.txt` into `plugins/`, checking the sha256 on the server side.
 
 The world is not part of it: Paper generates it from `level-seed=424242` on the first start. `run.sh start` and `run.sh run` call `setup` first, so the systemd unit (`run.sh run paper`) and a Mac start (`tools/mc.sh up`, or `server/run.sh start` by hand) use the same code. Paper needs outbound HTTPS once, to fetch `kotlin-stdlib` for the plugin.
 
@@ -201,13 +200,13 @@ Network and safety:
 - The tailnet ACL lets the M4 reach `mac-b-vm` (a `tag:owned` device) on both ports. Check: `nc -z 100.x.y.z 25565` and `nc -z 100.x.y.z 25575` from the M4.
 - Change the RCON password in one place, `MC_RCON_PASSWORD` in `run/site.env`. Then `tools/mc.sh sync-server` (it rewrites the VM's `server.properties` and `run/site.env`) and restart the unit.
 
-Moving or rebuilding the server there: install Java 21 (`openjdk-21-jre-headless`), then `tools/mc.sh sync-server` from the M4 with `MC_SERVER_SSH` set. The unit file is installed by it. To keep an old world, copy `server/world*` to `~/clef-server/server/` first.
+Moving or rebuilding the server there: install Java 21, python3 and curl (`sudo apt install openjdk-21-jre-headless python3 curl`; confirm with `$MC_SERVER_SSH python3 --version`), then `tools/mc.sh sync-server` from the M4 with `MC_SERVER_SSH` set. The unit file is installed by it. To keep an old world, copy `server/world*` to `~/clef-server/server/` first.
 
 The spark background profiler is off, from `server/plugin-config/spark/config.json`. With it on, OpenJDK 21.0.12.1 on aarch64 crashed with SIGSEGV in `vframeStreamForte::forte_next`, a sampling-profiler frame, a few seconds after start.
 
 ## Server on the M4
 
-When the M5 or the VM is off, the server can run on the M4. The client is unchanged; only `run/site.env` differs. `server/` of the checkout you run `tools/mc.sh` from is the default place (`MC_SERVER_DIR` = that checkout; set it to the main checkout's absolute path so worktrees share one server).
+When the M5 or the VM is off, the server can run on the M4. The client is unchanged; only `run/site.env` differs. `server/` of the checkout you run `tools/mc.sh` from is the default place (`MC_SERVER_DIR` = that checkout; set it to the main checkout's absolute path so worktrees share one server). `sync-server` run from a worktree copies that worktree's `server/config/` and `spigot.yml` into that directory, so a main checkout on another branch shows them as modified.
 
 | `run/site.env` key | VM | M4 |
 |---|---|---|
