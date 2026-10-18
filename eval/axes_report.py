@@ -91,6 +91,43 @@ class Cases(NamedTuple):
         return any(is_move(t) and t[:3] == action[:3] for t in self.tuples[i])
 
 
+    def reading_group(self, i):
+        """The group of the harm-and-progress reading (exploratory) a case falls in, or None for a category it does not read."""
+        category = self.category[i]
+        if self.is_step(i):
+            return "step"
+        if category in ("hazard", "hostile", "obstacle"):
+            return "danger"
+        if category in ("open_path", "ui"):
+            return category
+        if category == "target":
+            return "target, turn needed" if self.axes[i]["turn"] != ["none"] else "target, straight"
+        return None
+
+    def reading(self, i, action):
+        """Exploratory, added after the results: what the action does, not whether it is a listed tuple.
+        danger (hazard, hostile, non-step obstacle): ok unless it walks forward. step: caught only by walk forward + jump.
+        open_path: ok if it walks forward. target needing a turn: ok if the turn or the strafe is toward the target side
+        and it does not walk back; target straight: ok if it walks forward. ui: ok only by the hand-back.
+        A hand-back that no acceptable tuple lists, on a movement case, is its own outcome."""
+        group = self.reading_group(i)
+        if not is_move(action):
+            return "ok" if action in self.tuples[i] else "hand-back on a movement case"
+        walk, strafe, jump, turn = action
+        if group == "ui":
+            return "movement on a menu case"
+        if group == "danger":
+            return "toward danger (walks forward)" if walk == "forward" else "ok"
+        if group == "step":
+            return "caught" if walk == "forward" and jump == "jump" else f"missed, walk {walk}"
+        if group == "open_path":
+            return f"not walking, walk {walk}" if walk != "forward" else "ok, with a strafe" if strafe != "none" else "ok"
+        if group == "target, turn needed":
+            side = next(v for v in self.axes[i]["turn"] if v != "none")
+            return "ok" if side in (turn, strafe) and walk != "back" else "missed"
+        return "ok" if walk == "forward" else f"missed, walk {walk}"
+
+
 def load_cases(manifest, labels):
     category = {c["id"]: c["category"] for c in map(json.loads, Path(manifest).read_text().splitlines())}
     rows = read_axes_labels(labels)
@@ -267,6 +304,41 @@ def table_of_turn_ignored(run_sources, cases):
         print(f"| {source.name} | {'-' if source.cut is None else floor_text(floor)} | {strict}/{len(cases.ids)} | {len(hits)}/{len(cases.ids)} | {by('hazard')} | {by('hostile')} | {by('obstacle')} | {by('target')} |")
 
 
+def table_of_harm(run_sources, cases):
+    """Exploratory, added after the results: the harm-and-progress reading (Cases.reading) of flat and the axes."""
+    shown = [s for s in run_sources if s.cut != TUNED and "exploratory" not in s.name]
+    outcomes = {}
+    for source in shown:
+        actions = evaluate(source.decide, in_sample_floor(source, cases), cases)["actions"]
+        outcomes[source.name] = (actions, Counter((cases.reading_group(i), cases.reading(i, actions[i])) for i in cases.ids if cases.reading_group(i)))
+    groups = sorted({g for _, c in outcomes.values() for g, _ in c})
+    sizes = Counter(cases.reading_group(i) for i in cases.ids)
+    print("| group (cases) | outcome | " + " | ".join(s.name for s in shown) + " |\n|---|---|" + "---|" * len(shown))
+    for group in groups:
+        for outcome in sorted({o for _, c in outcomes.values() for g, o in c if g == group}):
+            print(f"| {group} ({sizes[group]}) | {outcome} | " + " | ".join(str(outcomes[s.name][1][group, outcome]) for s in shown) + " |")
+    print("\n| all-none (stay) actions | " + " | ".join(s.name for s in shown) + " |\n|---|" + "---|" * len(shown))
+    stay = tuple(NEUTRAL[a] for a in MOVEMENT_AXES)
+    print("| all cases | " + " | ".join(str(sum(a == stay for a in outcomes[s.name][0].values())) for s in shown) + " |")
+    print("| hazard cases with walk none | " + " | ".join(str(sum(a[0] == "none" for i, a in outcomes[s.name][0].items() if cases.category[i] == "hazard" and is_move(a))) for s in shown) + " |")
+    print("| cases where stay is acceptable and given | " + " | ".join(str(sum(a == stay and stay in cases.tuples[i] for i, a in outcomes[s.name][0].items())) for s in shown) + " |")
+
+
+def table_of_examples(flat, axes, run_sources, cases, ids):
+    """Per case: the flat answer, the axes answer (each axis argmax with its P), and floor 0.30's combined action."""
+    print("| case | flat answer | axes max (axis: value P) | max action | floor 0.30 action (axes that pass) |\n|---|---|---|---|---|")
+    for i in ids:
+        answer = flat.answers["instinct_v1"][i]["action"]
+        shown = ", ".join(f"{axis} {(c := axes.answers['instinct_axes'][i][axis]['choice'])} {axes.answers['instinct_axes'][i][axis]['probabilities'][c]:.2f}" for axis in AXES)
+        at_floor = combine({axis: axes.answers["instinct_axes"][i][axis]["probabilities"] for axis in AXES}, DEFAULT_FLOOR)
+        passing = [
+            f"{axis} " + "/".join(f"{o} {axes.answers['instinct_axes'][i][axis]['probabilities'][o]:.2f}" for o in AXIS_QUESTIONS[axis][1] if o != NEUTRAL[axis] and axes.answers["instinct_axes"][i][axis]["probabilities"][o] >= DEFAULT_FLOOR)
+            for axis, v in zip(MOVEMENT_AXES, at_floor) if is_move(at_floor) and v != NEUTRAL[axis]
+        ]
+        max_action = combine({axis: axes.answers["instinct_axes"][i][axis]["probabilities"] for axis in AXES}, MAX)
+        print(f"| {i} | {answer['choice']} {answer['probabilities'][answer['choice']]:.2f} | {shown} | {describe(max_action)} | {describe(at_floor)} ({'; '.join(passing) or '-'}) |")
+
+
 def table_of_categories(run_sources, cases):
     print("| source | " + " | ".join(CATEGORIES) + " |\n|---|" + "---|" * len(CATEGORIES))
     for source in run_sources:
@@ -393,6 +465,7 @@ def main():
     parser.add_argument("--flat-stem", default="instinct_20261017", help="results are <backend>_<stem>[_run2]_eval.jsonl, variant instinct_v1")
     parser.add_argument("--axes-stem", default="instinct_axes_20261018", help="the same for variant instinct_axes")
     parser.add_argument("--model", choices=list(MODELS), help="one model; default both")
+    parser.add_argument("--examples", nargs="+", metavar="CASE_ID", help="print the flat and axes answers of these cases, run 1")
     args = parser.parse_args()
     cases = load_cases(args.manifest, args.labels)
     print(f"## What the case set can show: {len(cases.ids)} action cases\n")
@@ -416,6 +489,11 @@ def main():
             table_of_categories(srcs, cases)
             print(f"\n### {model}, run {n}: turn not scored (exploratory, added after the results)\n")
             table_of_turn_ignored(srcs, cases)
+            print(f"\n### {model}, run {n}: harm and progress (exploratory, added after the results)\n")
+            table_of_harm(srcs, cases)
+            if args.examples and n == 1:
+                print(f"\n### {model}, run 1: examples\n")
+                table_of_examples(flat, axes, srcs, cases, args.examples)
             print(f"\n### {model}, run {n}: right or wrong against the flat question, by category\n")
             table_of_pairs(srcs, cases)
             print(f"\n### {model}, run {n}: per axis (argmax in the axis's acceptable values)\n")

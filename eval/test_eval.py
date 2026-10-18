@@ -986,6 +986,13 @@ class AxesScoringTests(unittest.TestCase):
         self.assertFalse(cases.ignoring_turn("m", ("none", "none", "no-jump", "left")))
         self.assertTrue(cases.ignoring_turn("m", ("handback", "not-movement")))
 
+    def test_an_all_none_action_is_acceptable_where_stop_is(self):
+        cases = self.cases()
+        e = axes_report.evaluate(lambda i, f: NEUTRAL_MOVE, None, cases)
+        self.assertEqual(e["by_category"]["hazard"], (1, 1, 1))
+        self.assertEqual(e["by_category"]["target"], (0, 0, 1))
+        self.assertEqual(axes_report.combine(axes_of(), 0.3), NEUTRAL_MOVE)
+
     def test_counts_steps_caught_false_jumps_and_hazard(self):
         cases = self.cases()
         actions = {
@@ -1007,6 +1014,51 @@ class AxesScoringTests(unittest.TestCase):
         decide = lambda i, f: jump_forward if i == "s" and f <= 0.5 else NEUTRAL_MOVE
         self.assertEqual(axes_report.tune_floor(decide, cases, ["s", "h"]), 0.5)
         self.assertEqual(axes_report.tune_floor(decide, cases, ["h"]), axes_report.FLOORS[-1])
+
+
+class AxesReadingTests(unittest.TestCase):
+    """The exploratory harm-and-progress reading: what an action does, not whether its tuple is listed."""
+
+    def setUp(self):
+        def case(case_id, category, acceptable):
+            return {**CASE, "id": case_id, "category": category, "questions": [{**STEP_CASE["questions"][0], "acceptable": acceptable}]}
+
+        manifest = [
+            case("h", "hostile", ["backward", "strafe_left"]),
+            case("s", "obstacle", ["jump_forward"]),
+            case("o", "open_path", ["forward"]),
+            case("l", "target", ["forward_left"]),
+            case("f", "target", ["forward"]),
+            case("m", "ui", ["close_menu"]),
+        ]
+        rows = {r["id"]: r for r in axes_label_rows(manifest)}
+        self.cases = axes_report.Cases({c["id"]: c["category"] for c in manifest}, {i: [parse_tuple(t) for t in r["acceptable"]] for i, r in rows.items()}, {i: r["axes"] for i, r in rows.items()})
+
+    def test_danger_is_walking_forward_and_a_hand_back_is_not_harm(self):
+        reading = self.cases.reading
+        self.assertEqual(reading("h", ("back", "none", "no-jump", "right")), "ok")
+        self.assertEqual(reading("h", ("none", "none", "no-jump", "none")), "ok")
+        self.assertEqual(reading("h", ("forward", "left", "no-jump", "none")), "toward danger (walks forward)")
+        self.assertEqual(reading("h", ("handback", "ask-main")), "hand-back on a movement case")
+        self.assertEqual(reading("m", ("handback", "not-movement")), "ok")
+        self.assertEqual(reading("m", ("forward", "none", "no-jump", "none")), "movement on a menu case")
+
+    def test_a_step_is_caught_only_by_walking_forward_and_jumping(self):
+        reading = self.cases.reading
+        self.assertEqual(reading("s", ("forward", "none", "jump", "none")), "caught")
+        self.assertEqual(reading("s", ("forward", "none", "no-jump", "none")), "missed, walk forward")
+        self.assertEqual(reading("s", ("back", "none", "jump", "none")), "missed, walk back")
+
+    def test_progress_needs_walking_forward_or_a_turn_toward_the_target(self):
+        reading = self.cases.reading
+        self.assertEqual(reading("o", ("forward", "right", "no-jump", "left")), "ok, with a strafe")
+        self.assertEqual(reading("o", ("none", "none", "no-jump", "none")), "not walking, walk none")
+        self.assertEqual(reading("l", ("none", "left", "no-jump", "none")), "ok")
+        self.assertEqual(reading("l", ("forward", "none", "no-jump", "left")), "ok")
+        self.assertEqual(reading("l", ("back", "none", "no-jump", "left")), "missed")
+        self.assertEqual(reading("l", ("forward", "right", "no-jump", "right")), "missed")
+        self.assertEqual(reading("f", ("forward", "none", "no-jump", "left")), "ok")
+        self.assertEqual(reading("f", ("none", "none", "no-jump", "none")), "missed, walk none")
 
 
 class AxesAuditTests(unittest.TestCase):
