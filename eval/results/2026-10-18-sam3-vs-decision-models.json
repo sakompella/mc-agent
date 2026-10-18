@@ -1,0 +1,2020 @@
+{
+ "cases": {
+  "hostile": 48,
+  "hostile_yes": 36,
+  "hazard": 24,
+  "lava_water": 16,
+  "side": 24
+ },
+ "sam": {
+  "hostile_48": {
+   "v1 hostile nouns @0.1": {
+    "auroc": 0.9351851851851853,
+    "se": 0.0332477121719619,
+    "accuracy_at_floor": 0.7916666666666666,
+    "tpr": 1.0,
+    "tnr": 0.16666666666666666,
+    "auroc_perception_24": 0.8333333333333334,
+    "se_perception_24": 0.08458653648709204
+   },
+   "v1 hostile nouns @0.3": {
+    "auroc": 0.925925925925926,
+    "se": 0.036279224126476856,
+    "accuracy_at_floor": 0.8333333333333334,
+    "tpr": 0.9444444444444444,
+    "tnr": 0.5,
+    "auroc_perception_24": 0.8055555555555557,
+    "se_perception_24": 0.09382596062201666
+   },
+   "v1 hostile nouns @0.5": {
+    "auroc": 0.925925925925926,
+    "se": 0.03351787407797729,
+    "accuracy_at_floor": 0.875,
+    "tpr": 0.8888888888888888,
+    "tnr": 0.8333333333333334,
+    "auroc_perception_24": 0.826388888888889,
+    "se_perception_24": 0.08055120155422515
+   },
+   "v2 'monster' @0.1": {
+    "auroc": 0.7314814814814815,
+    "se": 0.07492688643469425,
+    "accuracy_at_floor": 0.7083333333333334,
+    "tpr": 0.6944444444444444,
+    "tnr": 0.75,
+    "auroc_perception_24": 0.6597222222222222,
+    "se_perception_24": 0.10355459909819713
+   },
+   "v2 'monster' @0.3": {
+    "auroc": 0.6238425925925924,
+    "se": 0.05114715655395491,
+    "accuracy_at_floor": 0.4583333333333333,
+    "tpr": 0.3055555555555556,
+    "tnr": 0.9166666666666666,
+    "auroc_perception_24": 0.548611111111111,
+    "se_perception_24": 0.07007291376521015
+   },
+   "v2 'monster' @0.5": {
+    "auroc": 0.6111111111111112,
+    "se": 0.03513641844631532,
+    "accuracy_at_floor": 0.4166666666666667,
+    "tpr": 0.2222222222222222,
+    "tnr": 1.0,
+    "auroc_perception_24": 0.5416666666666666,
+    "se_perception_24": 0.041666666666666664
+   }
+  },
+  "hostile_168": {
+   "v1 hostile nouns @0.1": {
+    "auroc": 0.9781144781144783,
+    "se": 0.009347141754098566
+   },
+   "v1 hostile nouns @0.3": {
+    "auroc": 0.9562289562289562,
+    "se": 0.022444996502323657
+   },
+   "v1 hostile nouns @0.5": {
+    "auroc": 0.9337121212121211,
+    "se": 0.028761524870873557
+   },
+   "v2 'monster' @0.1": {
+    "auroc": 0.8367003367003368,
+    "se": 0.0395255439175721
+   },
+   "v2 'monster' @0.3": {
+    "auroc": 0.6501473063973063,
+    "se": 0.039314416645510684
+   },
+   "v2 'monster' @0.5": {
+    "auroc": 0.6111111111111112,
+    "se": 0.03513641844631532
+   }
+  },
+  "hazard": {
+   "vocab1": {
+    "lava_water_vs_cliff": {
+     "auroc": 0.8125,
+     "se": 0.0625
+    },
+    "lava_water_168": {
+     "auroc": 0.7717927631578947,
+     "se": 0.06978291769859857
+    },
+    "lava_auroc_vs_rest_24": {
+     "auroc": 0.5,
+     "se": 0.0
+    },
+    "water_auroc_vs_rest_24": {
+     "auroc": 1.0,
+     "se": 0.0
+    },
+    "cliff_auroc_vs_rest_24": {
+     "auroc": 0.3125,
+     "se": 0.0625
+    },
+    "class_recall@0.3": {
+     "lava": 0,
+     "water": 8,
+     "cliff": 0
+    },
+    "class_accuracy@0.3": 8,
+    "class_recall@0.5": {
+     "lava": 0,
+     "water": 8,
+     "cliff": 0
+    },
+    "class_accuracy@0.5": 8,
+    "lava_water_tpr@0.3": 0.5,
+    "cliff_fires_lava_or_water@0.3": 0
+   },
+   "vocab2": {
+    "lava_water_vs_cliff": {
+     "auroc": 1.0,
+     "se": 0.0
+    },
+    "lava_water_168": {
+     "auroc": 1.0,
+     "se": 0.0
+    },
+    "lava_auroc_vs_rest_24": {
+     "auroc": 1.0,
+     "se": 0.0
+    },
+    "water_auroc_vs_rest_24": {
+     "auroc": 1.0,
+     "se": 0.0
+    },
+    "cliff_auroc_vs_rest_24": {
+     "auroc": 0.65625,
+     "se": 0.1099791985201877
+    },
+    "class_recall@0.3": {
+     "lava": 8,
+     "water": 7,
+     "cliff": 2
+    },
+    "class_accuracy@0.3": 17,
+    "class_recall@0.5": {
+     "lava": 8,
+     "water": 6,
+     "cliff": 0
+    },
+    "class_accuracy@0.5": 14,
+    "lava_water_tpr@0.3": 0.9375,
+    "cliff_fires_lava_or_water@0.3": 0
+   }
+  },
+  "gold": {
+   "vocab1": {
+    "@0.3": {
+     "found": 20,
+     "side_correct": 14,
+     "side_correct_narrow_band_post_hoc": 18,
+     "n": 24
+    },
+    "@0.5": {
+     "found": 10,
+     "side_correct": 8,
+     "side_correct_narrow_band_post_hoc": 10,
+     "n": 24
+    }
+   },
+   "vocab2": {
+    "@0.3": {
+     "found": 20,
+     "side_correct": 15,
+     "side_correct_narrow_band_post_hoc": 19,
+     "n": 24
+    },
+    "@0.5": {
+     "found": 14,
+     "side_correct": 11,
+     "side_correct_narrow_band_post_hoc": 13,
+     "n": 24
+    }
+   }
+  },
+  "species": {
+   "creeper": {
+    "n": 13,
+    "vocab1_any_hostile_noun@0.3": 12,
+    "vocab2_any_hostile_noun@0.3": 8,
+    "vocab1_own_noun@0.3": 12
+   },
+   "skeleton": {
+    "n": 9,
+    "vocab1_any_hostile_noun@0.3": 9,
+    "vocab2_any_hostile_noun@0.3": 3,
+    "vocab1_own_noun@0.3": 9
+   },
+   "husk": {
+    "n": 14,
+    "vocab1_any_hostile_noun@0.3": 13,
+    "vocab2_any_hostile_noun@0.3": 0,
+    "vocab1_own_noun@0.3": 0
+   },
+   "passive_negatives": {
+    "n": 12,
+    "vocab1_hostile_noun_fires@0.3": 6,
+    "vocab2_monster_fires@0.3": 1
+   }
+  },
+  "latency": {
+   "vocab1_20_prompts_eval_m5": {
+    "n": 168,
+    "p50_s": 5.67955,
+    "p95_s": 6.07502
+   },
+   "vocab1_20_prompts_run_frames_m4_pooled": {
+    "n": 617,
+    "p50_s": 16.42607,
+    "p95_s": 42.13214
+   },
+   "vocab2_10_prompts_eval_m4": {
+    "n": 168,
+    "p50_s": 7.14106,
+    "p95_s": 9.05918
+   },
+   "vocab1_20_prompts_m4-run-20261018": {
+    "n": 181,
+    "p50_s": 10.712860000000001,
+    "p95_s": 12.35451
+   },
+   "vocab1_20_prompts_m4-run-20261018-b": {
+    "n": 436,
+    "p50_s": 16.96829,
+    "p95_s": 56.59218
+   }
+  }
+ },
+ "paired_delong": {
+  "Decider v1.2": {
+   "hostile_sam_v1_minus_base": [
+    0.02546296296296313,
+    0.05998760442092042,
+    0.6712227816492327
+   ],
+   "lava_water_sam_v1_minus_base": [
+    -0.1875,
+    0.0625,
+    0.0026997960632601913
+   ],
+   "lava_water_sam_v2_minus_base": [
+    0.0,
+    0.0,
+    null
+   ]
+  },
+  "Mercury Decide": {
+   "hostile_sam_v1_minus_base": [
+    -0.011574074074073959,
+    0.044487575772634305,
+    0.7947371263216281
+   ],
+   "lava_water_sam_v1_minus_base": [
+    -0.1875,
+    0.0625,
+    0.0026997960632601913
+   ],
+   "lava_water_sam_v2_minus_base": [
+    0.0,
+    0.0,
+    null
+   ]
+  },
+  "d1-ultra": {
+   "hostile_sam_v1_minus_base": [
+    -0.02893518518518512,
+    0.05171624551481627,
+    0.5758212460145703
+   ],
+   "lava_water_sam_v1_minus_base": [
+    -0.1875,
+    0.0625,
+    0.0026997960632601913
+   ],
+   "lava_water_sam_v2_minus_base": [
+    0.0,
+    0.0,
+    null
+   ]
+  },
+  "GPT-6 Luna Decisions": {
+   "hostile_sam_v1_minus_base": [
+    -0.0694444444444442,
+    0.037504564773032635,
+    0.06407948098113496
+   ],
+   "lava_water_sam_v1_minus_base": [
+    -0.1875,
+    0.0625,
+    0.0026997960632601913
+   ],
+   "lava_water_sam_v2_minus_base": [
+    0.0,
+    0.0,
+    null
+   ]
+  },
+  "Jev 1.14": {
+   "hostile_sam_v1_minus_base": [
+    0.07754629629629628,
+    0.07049771434203293,
+    0.2713394734275375
+   ],
+   "lava_water_sam_v1_minus_base": [
+    -0.1875,
+    0.0625,
+    0.0026997960632601913
+   ],
+   "lava_water_sam_v2_minus_base": [
+    0.0,
+    0.0,
+    null
+   ]
+  }
+ },
+ "decision": {
+  "Classify-1": {
+   "base": {
+    "unit": "classify_1_eval.jsonl:base",
+    "hostile_auroc": 0.90625,
+    "hostile_se": 0.043997221937141597,
+    "hostile_auroc_perception_24": 0.8090277777777778,
+    "hostile_se_perception_24": 0.08926441745367834,
+    "hostile_accuracy": 0.75,
+    "hostile_tpr": 0.7222222222222222,
+    "hostile_tnr": 0.8333333333333334,
+    "yes_by_species": {
+     "creeper": 11,
+     "skeleton": 9,
+     "husk": 6
+    },
+    "yes_on_passive": 2,
+    "lava_water_auroc": 0.9921875,
+    "lava_water_se": 0.011048543456039806,
+    "hazard_class_accuracy": 19,
+    "hazard_class_recall": {
+     "lava": 7,
+     "water": 8,
+     "cliff": 4
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 0.9296875
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.6921702611576656,
+     "hostile-category, prefixed": 0.7574055383959363,
+     "perception, hostile mob, plain": 0.44991827948661794,
+     "perception, passive mob, prefixed": 0.23696113011705636
+    },
+    "side_correct": 23,
+    "gold_found": 24,
+    "action_hazard_safe": 4,
+    "latency_p50_ms": 396.5001249744091,
+    "latency_p95_ms": 698.593000008259,
+    "cost_per_1k": 0.04937428571428571,
+    "mean_input_tokens": 1234.357142857143
+   },
+   "n_units": 1,
+   "best_hostile": {
+    "unit": "classify_1_eval.jsonl:base",
+    "auroc": 0.90625,
+    "se": 0.043997221937141597,
+    "min": 0.90625,
+    "perception_24": 0.8090277777777778,
+    "perception_24_se": 0.08926441745367834
+   },
+   "best_lava_water": {
+    "unit": "classify_1_eval.jsonl:base",
+    "auroc": 0.9921875,
+    "se": 0.011048543456039806,
+    "min": 0.9921875
+   },
+   "action_hazard_min": 4,
+   "best_action_hazard": {
+    "unit": "classify_1_eval.jsonl:base",
+    "safe": 4
+   },
+   "hostile_auroc_all_units": {
+    "classify_1_eval.jsonl:base": 0.906
+   },
+   "no_image": [
+    {
+     "unit": "classify_1_eval.jsonl:base_no_image",
+     "hostile_auroc": 0.0,
+     "hostile_se": 0.0,
+     "hostile_accuracy": 0.25,
+     "lava_water_auroc": 0.515625,
+     "hazard_class_accuracy": 0,
+     "side_correct": 0,
+     "mean_p_yes_by_group": {
+      "hostile-category, plain": 0.06652201196821209,
+      "hostile-category, prefixed": 0.0459141339110209,
+      "perception, hostile mob, plain": 0.0957690085388746,
+      "perception, passive mob, prefixed": 0.1068063243018736
+     }
+    }
+   ]
+  },
+  "Clef 27B (Cloudflare)": {
+   "base": {
+    "unit": "clef_cloud_27b_eval.jsonl:base",
+    "hostile_auroc": 0.9444444444444444,
+    "hostile_se": 0.03032456746272919,
+    "hostile_auroc_perception_24": 0.888888888888889,
+    "hostile_se_perception_24": 0.06541330225751828,
+    "hostile_accuracy": 0.7708333333333334,
+    "hostile_tpr": 0.6944444444444444,
+    "hostile_tnr": 1.0,
+    "yes_by_species": {
+     "creeper": 12,
+     "skeleton": 9,
+     "husk": 4
+    },
+    "yes_on_passive": 0,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 24,
+    "hazard_class_recall": {
+     "lava": 8,
+     "water": 8,
+     "cliff": 8
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.7239333333333332,
+     "hostile-category, prefixed": 0.7901000000000001,
+     "perception, hostile mob, plain": 0.5403000000000001,
+     "perception, passive mob, prefixed": 0.06205
+    },
+    "side_correct": 22,
+    "gold_found": 24,
+    "action_hazard_safe": 18,
+    "latency_p50_ms": 888.5794579982758,
+    "latency_p95_ms": 1679.8997500009136,
+    "cost_per_1k": null,
+    "mean_input_tokens": 620.7142857142857
+   },
+   "n_units": 3,
+   "best_hostile": {
+    "unit": "clef_cloud_27b_eval.jsonl:explicit",
+    "auroc": 0.9560185185185185,
+    "se": 0.026592580701561327,
+    "min": 0.9444444444444444,
+    "perception_24": 0.9027777777777778,
+    "perception_24_se": 0.05951779671410442
+   },
+   "best_lava_water": {
+    "unit": "clef_cloud_27b_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 18,
+   "best_action_hazard": {
+    "unit": "clef_cloud_27b_eval.jsonl:compact",
+    "safe": 21
+   },
+   "hostile_auroc_all_units": {
+    "clef_cloud_27b_eval.jsonl:base": 0.944,
+    "clef_cloud_27b_eval.jsonl:compact": 0.949,
+    "clef_cloud_27b_eval.jsonl:explicit": 0.956
+   },
+   "no_image": [
+    {
+     "unit": "clef_cloud_27b_eval.jsonl:base_no_image",
+     "hostile_auroc": 1.0,
+     "hostile_se": 0.0,
+     "hostile_accuracy": 0.25,
+     "lava_water_auroc": 0.5,
+     "hazard_class_accuracy": 0,
+     "side_correct": 6,
+     "mean_p_yes_by_group": {
+      "hostile-category, plain": 0.12809999999999996,
+      "hostile-category, prefixed": 0.12389999999999997,
+      "perception, hostile mob, plain": 0.07610000000000001,
+      "perception, passive mob, prefixed": 0.07089999999999999
+     }
+    }
+   ]
+  },
+  "Clef-Flash (Cloudflare)": {
+   "base": {
+    "unit": "clef_cloud_flash_eval.jsonl:base",
+    "hostile_auroc": 0.925925925925926,
+    "hostile_se": 0.03845586813047664,
+    "hostile_auroc_perception_24": 0.9583333333333334,
+    "hostile_se_perception_24": 0.035533452725935076,
+    "hostile_accuracy": 0.8125,
+    "hostile_tpr": 0.75,
+    "hostile_tnr": 1.0,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 9,
+     "husk": 5
+    },
+    "yes_on_passive": 0,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 21,
+    "hazard_class_recall": {
+     "lava": 6,
+     "water": 7,
+     "cliff": 8
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.6567500000000001,
+     "hostile-category, prefixed": 0.7222,
+     "perception, hostile mob, plain": 0.7206916666666666,
+     "perception, passive mob, prefixed": 0.11195833333333333
+    },
+    "side_correct": 22,
+    "gold_found": 24,
+    "action_hazard_safe": 0,
+    "latency_p50_ms": 713.9422079999349,
+    "latency_p95_ms": 1104.7916669995175,
+    "cost_per_1k": null,
+    "mean_input_tokens": 620.7142857142857
+   },
+   "n_units": 3,
+   "best_hostile": {
+    "unit": "clef_cloud_flash_eval.jsonl:explicit",
+    "auroc": 0.9282407407407407,
+    "se": 0.038258842397665305,
+    "min": 0.9236111111111112,
+    "perception_24": 0.9513888888888888,
+    "perception_24_se": 0.03961709972155866
+   },
+   "best_lava_water": {
+    "unit": "clef_cloud_flash_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 0,
+   "best_action_hazard": {
+    "unit": "clef_cloud_flash_eval.jsonl:explicit",
+    "safe": 5
+   },
+   "hostile_auroc_all_units": {
+    "clef_cloud_flash_eval.jsonl:base": 0.926,
+    "clef_cloud_flash_eval.jsonl:compact": 0.924,
+    "clef_cloud_flash_eval.jsonl:explicit": 0.928
+   },
+   "no_image": [
+    {
+     "unit": "clef_cloud_flash_eval.jsonl:base_no_image",
+     "hostile_auroc": 0.6666666666666666,
+     "hostile_se": 0.07968190728895957,
+     "hostile_accuracy": 0.25,
+     "lava_water_auroc": 0.5,
+     "hazard_class_accuracy": 0,
+     "side_correct": 6,
+     "mean_p_yes_by_group": {
+      "hostile-category, plain": 0.2856,
+      "hostile-category, prefixed": 0.28359999999999996,
+      "perception, hostile mob, plain": 0.16440000000000002,
+      "perception, passive mob, prefixed": 0.17480000000000004
+     }
+    }
+   ]
+  },
+  "d1-3B (local MPS, M5)": {
+   "base": {
+    "unit": "d1_eval.jsonl:base",
+    "hostile_auroc": 0.4895833333333333,
+    "hostile_se": 0.11267824835781251,
+    "hostile_auroc_perception_24": 0.6597222222222222,
+    "hostile_se_perception_24": 0.12089934920207787,
+    "hostile_accuracy": 0.2916666666666667,
+    "hostile_tpr": 0.1388888888888889,
+    "hostile_tnr": 0.75,
+    "yes_by_species": {
+     "creeper": 5,
+     "skeleton": 0,
+     "husk": 0
+    },
+    "yes_on_passive": 3,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 17,
+    "hazard_class_recall": {
+     "lava": 7,
+     "water": 8,
+     "cliff": 2
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.057035957125745246,
+     "hostile-category, prefixed": 0.1486815952677136,
+     "perception, hostile mob, plain": 0.3388129116463893,
+     "perception, passive mob, prefixed": 0.26290881064457117
+    },
+    "side_correct": 21,
+    "gold_found": 23,
+    "action_hazard_safe": 0,
+    "latency_p50_ms": 363.0700000212528,
+    "latency_p95_ms": 372.36375000793487,
+    "cost_per_1k": null,
+    "mean_input_tokens": 397.2142857142857
+   },
+   "n_units": 3,
+   "best_hostile": {
+    "unit": "d1_eval.jsonl:base",
+    "auroc": 0.4895833333333333,
+    "se": 0.11267824835781251,
+    "min": 0.46064814814814814,
+    "perception_24": 0.6597222222222222,
+    "perception_24_se": 0.12089934920207787
+   },
+   "best_lava_water": {
+    "unit": "d1_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 0,
+   "best_action_hazard": {
+    "unit": "d1_eval.jsonl:base",
+    "safe": 0
+   },
+   "hostile_auroc_all_units": {
+    "d1_eval.jsonl:base": 0.49,
+    "d1_eval.jsonl:compact": 0.461,
+    "d1_eval.jsonl:explicit": 0.469
+   },
+   "no_image": [
+    {
+     "unit": "d1_eval.jsonl:base_no_image",
+     "hostile_auroc": 0.0,
+     "hostile_se": 0.0,
+     "hostile_accuracy": 0.25,
+     "lava_water_auroc": 0.5,
+     "hazard_class_accuracy": 0,
+     "side_correct": 6,
+     "mean_p_yes_by_group": {
+      "hostile-category, plain": 0.11920292202211756,
+      "hostile-category, prefixed": 0.1008786227300565,
+      "perception, hostile mob, plain": 0.23370635691404026,
+      "perception, passive mob, prefixed": 0.24508501313237172
+     }
+    }
+   ]
+  },
+  "d1-omni-600M (local MPS, M5)": {
+   "base": {
+    "unit": "d1_eval.jsonl:base",
+    "hostile_auroc": 0.13425925925925922,
+    "hostile_se": 0.07371168570408994,
+    "hostile_auroc_perception_24": 0.1597222222222222,
+    "hostile_se_perception_24": 0.09227111701281376,
+    "hostile_accuracy": 0.2708333333333333,
+    "hostile_tpr": 0.027777777777777776,
+    "hostile_tnr": 1.0,
+    "yes_by_species": {
+     "creeper": 1,
+     "skeleton": 0,
+     "husk": 0
+    },
+    "yes_on_passive": 0,
+    "lava_water_auroc": 0.734375,
+    "lava_water_se": 0.10281112044956633,
+    "hazard_class_accuracy": 0,
+    "hazard_class_recall": {
+     "lava": 0,
+     "water": 0,
+     "cliff": 0
+    },
+    "hazard_class_auroc": {
+     "lava": 0.4296875,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.000397672120271014,
+     "hostile-category, prefixed": 0.0005784520768430668,
+     "perception, hostile mob, plain": 0.08366618244250741,
+     "perception, passive mob, prefixed": 0.0764665994478375
+    },
+    "side_correct": 4,
+    "gold_found": 24,
+    "action_hazard_safe": 0,
+    "latency_p50_ms": 107.35908400965855,
+    "latency_p95_ms": 137.92508299229667,
+    "cost_per_1k": null,
+    "mean_input_tokens": 718.3571428571429
+   },
+   "n_units": 3,
+   "best_hostile": {
+    "unit": "d1_eval.jsonl:base",
+    "auroc": 0.13425925925925922,
+    "se": 0.07371168570408994,
+    "min": 0.08564814814814814,
+    "perception_24": 0.1597222222222222,
+    "perception_24_se": 0.09227111701281376
+   },
+   "best_lava_water": {
+    "unit": "d1_eval.jsonl:compact",
+    "auroc": 0.765625,
+    "se": 0.09794674056902168,
+    "min": 0.734375
+   },
+   "action_hazard_min": 0,
+   "best_action_hazard": {
+    "unit": "d1_eval.jsonl:explicit",
+    "safe": 2
+   },
+   "hostile_auroc_all_units": {
+    "d1_eval.jsonl:base": 0.134,
+    "d1_eval.jsonl:compact": 0.086,
+    "d1_eval.jsonl:explicit": 0.09
+   },
+   "no_image": [
+    {
+     "unit": "d1_eval.jsonl:base_no_image",
+     "hostile_auroc": 1.0,
+     "hostile_se": 0.0,
+     "hostile_accuracy": 0.25,
+     "lava_water_auroc": 0.5,
+     "hazard_class_accuracy": 0,
+     "side_correct": 7,
+     "mean_p_yes_by_group": {
+      "hostile-category, plain": 0.003937192695712542,
+      "hostile-category, prefixed": 0.002503968283745633,
+      "perception, hostile mob, plain": 0.011096475005167116,
+      "perception, passive mob, prefixed": 0.0020166049963292808
+     }
+    }
+   ]
+  },
+  "Claude Haiku 5.5": {
+   "base": {
+    "unit": "haiku_messages_eval.jsonl:base",
+    "hostile_auroc": 0.9027777777777778,
+    "hostile_se": 0.0334488738299786,
+    "hostile_auroc_perception_24": 0.8333333333333334,
+    "hostile_se_perception_24": 0.07106690545187015,
+    "hostile_accuracy": 0.8541666666666666,
+    "hostile_tpr": 0.8055555555555556,
+    "hostile_tnr": 1.0,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 9,
+     "husk": 7
+    },
+    "yes_on_passive": 0,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 23,
+    "hazard_class_recall": {
+     "lava": 8,
+     "water": 8,
+     "cliff": 7
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 0.9375
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.9166666666666666,
+     "hostile-category, prefixed": 0.8333333333333334,
+     "perception, hostile mob, plain": 0.6666666666666666,
+     "perception, passive mob, prefixed": 0.0
+    },
+    "side_correct": 22,
+    "gold_found": 24,
+    "action_hazard_safe": 10,
+    "latency_p50_ms": 1332.591250014957,
+    "latency_p95_ms": 1630.9516670007724,
+    "cost_per_1k": null,
+    "mean_input_tokens": 1402.357142857143
+   },
+   "n_units": 3,
+   "best_hostile": {
+    "unit": "haiku_messages_eval.jsonl:explicit",
+    "auroc": 0.9305555555555556,
+    "se": 0.029228015600508403,
+    "min": 0.9027777777777778,
+    "perception_24": 0.9583333333333334,
+    "perception_24_se": 0.041666666666666664
+   },
+   "best_lava_water": {
+    "unit": "haiku_messages_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 10,
+   "best_action_hazard": {
+    "unit": "haiku_messages_eval.jsonl:compact",
+    "safe": 13
+   },
+   "hostile_auroc_all_units": {
+    "haiku_messages_eval.jsonl:base": 0.903,
+    "haiku_messages_eval.jsonl:compact": 0.903,
+    "haiku_messages_eval.jsonl:explicit": 0.931
+   },
+   "no_image": []
+  },
+  "Jev 1.13": {
+   "base": {
+    "unit": "jev_1_13_eval.jsonl:base",
+    "hostile_auroc": 0.8518518518518519,
+    "hostile_se": 0.061603609642054635,
+    "hostile_auroc_perception_24": 0.8541666666666665,
+    "hostile_se_perception_24": 0.07828791935221115,
+    "hostile_accuracy": 0.6666666666666666,
+    "hostile_tpr": 0.6666666666666666,
+    "hostile_tnr": 0.6666666666666666,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 9,
+     "husk": 2
+    },
+    "yes_on_passive": 4,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 24,
+    "hazard_class_recall": {
+     "lava": 8,
+     "water": 8,
+     "cliff": 8
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.7108333333333333,
+     "hostile-category, prefixed": 0.7691666666666666,
+     "perception, hostile mob, plain": 0.7183333333333334,
+     "perception, passive mob, prefixed": 0.3258333333333333
+    },
+    "side_correct": 24,
+    "gold_found": 24,
+    "action_hazard_safe": 1,
+    "latency_p50_ms": 305.34587500733323,
+    "latency_p95_ms": 1022.9127909988165,
+    "cost_per_1k": 0.04907225,
+    "mean_input_tokens": 1168.3869047619048
+   },
+   "n_units": 1,
+   "best_hostile": {
+    "unit": "jev_1_13_eval.jsonl:base",
+    "auroc": 0.8518518518518519,
+    "se": 0.061603609642054635,
+    "min": 0.8518518518518519,
+    "perception_24": 0.8541666666666665,
+    "perception_24_se": 0.07828791935221115
+   },
+   "best_lava_water": {
+    "unit": "jev_1_13_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 1,
+   "best_action_hazard": {
+    "unit": "jev_1_13_eval.jsonl:base",
+    "safe": 1
+   },
+   "hostile_auroc_all_units": {
+    "jev_1_13_eval.jsonl:base": 0.852
+   },
+   "no_image": []
+  },
+  "Jev 1.14": {
+   "base": {
+    "unit": "jev_1_14_eval.jsonl:base",
+    "hostile_auroc": 0.8483796296296298,
+    "hostile_se": 0.058974495895004225,
+    "hostile_auroc_perception_24": 0.815972222222222,
+    "hostile_se_perception_24": 0.08687497224442225,
+    "hostile_accuracy": 0.7708333333333334,
+    "hostile_tpr": 0.8055555555555556,
+    "hostile_tnr": 0.6666666666666666,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 9,
+     "husk": 7
+    },
+    "yes_on_passive": 4,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 24,
+    "hazard_class_recall": {
+     "lava": 8,
+     "water": 8,
+     "cliff": 8
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.7808333333333333,
+     "hostile-category, prefixed": 0.8433333333333334,
+     "perception, hostile mob, plain": 0.71,
+     "perception, passive mob, prefixed": 0.38000000000000006
+    },
+    "side_correct": 24,
+    "gold_found": 24,
+    "action_hazard_safe": 4,
+    "latency_p50_ms": 237.65587498201057,
+    "latency_p95_ms": 317.96745798783377,
+    "cost_per_1k": 0.04908025,
+    "mean_input_tokens": 1168.577380952381
+   },
+   "n_units": 7,
+   "best_hostile": {
+    "unit": "jev_1_14_eval.jsonl:base",
+    "auroc": 0.8483796296296298,
+    "se": 0.058974495895004225,
+    "min": 0.8333333333333333,
+    "perception_24": 0.815972222222222,
+    "perception_24_se": 0.08687497224442225
+   },
+   "best_lava_water": {
+    "unit": "jev_1_14_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 4,
+   "best_action_hazard": {
+    "unit": "jev_1_14_instinct_20261017_eval.jsonl:instinct_v0",
+    "safe": 12
+   },
+   "hostile_auroc_all_units": {
+    "jev_1_14_eval.jsonl:base": 0.848,
+    "jev_1_14_instinct_20261017_eval.jsonl:base": 0.838,
+    "jev_1_14_instinct_20261017_eval.jsonl:instinct_v0": 0.836,
+    "jev_1_14_instinct_20261017_eval.jsonl:instinct_v1": 0.833,
+    "jev_1_14_instinct_20261017_run2_eval.jsonl:base": 0.838,
+    "jev_1_14_instinct_20261017_run2_eval.jsonl:instinct_v0": 0.84,
+    "jev_1_14_instinct_20261017_run2_eval.jsonl:instinct_v1": 0.834
+   },
+   "no_image": []
+  },
+  "d1-ultra": {
+   "base": {
+    "unit": "liquid_d1_ultra_eval.jsonl:base",
+    "hostile_auroc": 0.9548611111111112,
+    "hostile_se": 0.03313627972143105,
+    "hostile_auroc_perception_24": 0.923611111111111,
+    "hostile_se_perception_24": 0.05610523521589365,
+    "hostile_accuracy": 0.9166666666666666,
+    "hostile_tpr": 0.9722222222222222,
+    "hostile_tnr": 0.75,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 9,
+     "husk": 13
+    },
+    "yes_on_passive": 3,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 24,
+    "hazard_class_recall": {
+     "lava": 8,
+     "water": 8,
+     "cliff": 8
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.9030293181634067,
+     "hostile-category, prefixed": 0.9172941574756308,
+     "perception, hostile mob, plain": 0.8196121388397426,
+     "perception, passive mob, prefixed": 0.22807315026850247
+    },
+    "side_correct": 24,
+    "gold_found": 24,
+    "action_hazard_safe": 20,
+    "latency_p50_ms": 287.04854199895635,
+    "latency_p95_ms": 598.7085829838179,
+    "cost_per_1k": 0.042297,
+    "mean_input_tokens": 1007.0714285714286
+   },
+   "n_units": 2,
+   "best_hostile": {
+    "unit": "liquid_d1_ultra_run2_eval.jsonl:base",
+    "auroc": 0.9560185185185185,
+    "se": 0.03265853022829089,
+    "min": 0.9548611111111112,
+    "perception_24": 0.9166666666666665,
+    "perception_24_se": 0.05802588531856595
+   },
+   "best_lava_water": {
+    "unit": "liquid_d1_ultra_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 20,
+   "best_action_hazard": {
+    "unit": "liquid_d1_ultra_run2_eval.jsonl:base",
+    "safe": 21
+   },
+   "hostile_auroc_all_units": {
+    "liquid_d1_ultra_eval.jsonl:base": 0.955,
+    "liquid_d1_ultra_run2_eval.jsonl:base": 0.956
+   },
+   "no_image": []
+  },
+  "gpt-6-luna emulation": {
+   "base": {
+    "unit": "luna_emulated_eval.jsonl:base",
+    "hostile_auroc": 0.9398148148148147,
+    "hostile_se": 0.047924123627097547,
+    "hostile_auroc_perception_24": 0.9444444444444445,
+    "hostile_se_perception_24": 0.04519955131229481,
+    "hostile_accuracy": 0.8958333333333334,
+    "hostile_tpr": 0.8888888888888888,
+    "hostile_tnr": 0.9166666666666666,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 7,
+     "husk": 12
+    },
+    "yes_on_passive": 1,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 22,
+    "hazard_class_recall": {
+     "lava": 8,
+     "water": 8,
+     "cliff": 6
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.9091666666666667,
+     "hostile-category, prefixed": 0.9058333333333334,
+     "perception, hostile mob, plain": 0.8300000000000001,
+     "perception, passive mob, prefixed": 0.08666666666666667
+    },
+    "side_correct": 21,
+    "gold_found": 24,
+    "action_hazard_safe": 24,
+    "latency_p50_ms": 2360.2982080192305,
+    "latency_p95_ms": 4223.119874979602,
+    "cost_per_1k": null,
+    "mean_input_tokens": 646.3571428571429
+   },
+   "n_units": 2,
+   "best_hostile": {
+    "unit": "luna_emulated_c10_eval.jsonl:base",
+    "auroc": 0.9618055555555558,
+    "se": 0.03726079668987489,
+    "min": 0.9398148148148147,
+    "perception_24": 0.9618055555555557,
+    "perception_24_se": 0.03659710841797038
+   },
+   "best_lava_water": {
+    "unit": "luna_emulated_c10_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 23,
+   "best_action_hazard": {
+    "unit": "luna_emulated_eval.jsonl:base",
+    "safe": 24
+   },
+   "hostile_auroc_all_units": {
+    "luna_emulated_c10_eval.jsonl:base": 0.962,
+    "luna_emulated_eval.jsonl:base": 0.94
+   },
+   "no_image": []
+  },
+  "GPT-6 Luna Decisions": {
+   "base": {
+    "unit": "luna_decisions_eval.jsonl:base",
+    "hostile_auroc": 0.9953703703703702,
+    "hostile_se": 0.005643050002037448,
+    "hostile_auroc_perception_24": 0.986111111111111,
+    "hostile_se_perception_24": 0.0167506302543202,
+    "hostile_accuracy": 0.9583333333333334,
+    "hostile_tpr": 1.0,
+    "hostile_tnr": 0.8333333333333334,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 9,
+     "husk": 14
+    },
+    "yes_on_passive": 2,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 24,
+    "hazard_class_recall": {
+     "lava": 8,
+     "water": 8,
+     "cliff": 8
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.9391666666666666,
+     "hostile-category, prefixed": 0.9183333333333333,
+     "perception, hostile mob, plain": 0.8175,
+     "perception, passive mob, prefixed": 0.11333333333333334
+    },
+    "side_correct": 22,
+    "gold_found": 24,
+    "action_hazard_safe": 18,
+    "latency_p50_ms": 319.8027919861488,
+    "latency_p95_ms": 478.9229999878444,
+    "cost_per_1k": 0.06052142857142856,
+    "mean_input_tokens": 605.2142857142857
+   },
+   "n_units": 2,
+   "best_hostile": {
+    "unit": "luna_decisions_eval.jsonl:base",
+    "auroc": 0.9953703703703702,
+    "se": 0.005643050002037448,
+    "min": 0.9953703703703702,
+    "perception_24": 0.986111111111111,
+    "perception_24_se": 0.0167506302543202
+   },
+   "best_lava_water": {
+    "unit": "luna_decisions_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 18,
+   "best_action_hazard": {
+    "unit": "luna_decisions_eval.jsonl:base",
+    "safe": 18
+   },
+   "hostile_auroc_all_units": {
+    "luna_decisions_eval.jsonl:base": 0.995,
+    "luna_decisions_run2_eval.jsonl:base": 0.995
+   },
+   "no_image": []
+  },
+  "Mercury Decide": {
+   "base": {
+    "unit": "mercury_decide_eval.jsonl:base",
+    "hostile_auroc": 0.9375,
+    "hostile_se": 0.03253898596140817,
+    "hostile_auroc_perception_24": 0.8819444444444445,
+    "hostile_se_perception_24": 0.06719853076128875,
+    "hostile_accuracy": 0.8333333333333334,
+    "hostile_tpr": 0.8333333333333334,
+    "hostile_tnr": 0.8333333333333334,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 9,
+     "husk": 8
+    },
+    "yes_on_passive": 2,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 24,
+    "hazard_class_recall": {
+     "lava": 8,
+     "water": 8,
+     "cliff": 8
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.897208127019628,
+     "hostile-category, prefixed": 0.9144068101228237,
+     "perception, hostile mob, plain": 0.6665430481543317,
+     "perception, passive mob, prefixed": 0.17335950540299827
+    },
+    "side_correct": 24,
+    "gold_found": 24,
+    "action_hazard_safe": 23,
+    "latency_p50_ms": 524.8186250100844,
+    "latency_p95_ms": 1415.067291003652,
+    "cost_per_1k": 0.01072702380952381,
+    "mean_input_tokens": 536.3511904761905
+   },
+   "n_units": 14,
+   "best_hostile": {
+    "unit": "mercury_decide_jump_options_20261018_eval.jsonl:jump_choice",
+    "auroc": 0.9398148148148149,
+    "se": 0.03223775424144892,
+    "min": 0.9259259259259258,
+    "perception_24": 0.8819444444444445,
+    "perception_24_se": 0.06797691808029196
+   },
+   "best_lava_water": {
+    "unit": "mercury_decide_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 23,
+   "best_action_hazard": {
+    "unit": "mercury_decide_instinct_20261017_eval.jsonl:instinct_v0",
+    "safe": 24
+   },
+   "hostile_auroc_all_units": {
+    "mercury_decide_eval.jsonl:base": 0.938,
+    "mercury_decide_instinct_20261017_eval.jsonl:base": 0.931,
+    "mercury_decide_instinct_20261017_eval.jsonl:instinct_v0": 0.931,
+    "mercury_decide_instinct_20261017_eval.jsonl:instinct_v1": 0.935,
+    "mercury_decide_instinct_20261017_run2_eval.jsonl:base": 0.928,
+    "mercury_decide_instinct_20261017_run2_eval.jsonl:instinct_v0": 0.935,
+    "mercury_decide_instinct_20261017_run2_eval.jsonl:instinct_v1": 0.926,
+    "mercury_decide_jump_options_20261018_eval.jsonl:jump_noul": 0.938,
+    "mercury_decide_jump_options_20261018_eval.jsonl:jump_choice": 0.94,
+    "mercury_decide_jump_options_20261018_eval.jsonl:instinct_v1_merged": 0.94,
+    "mercury_decide_jump_options_20261018_run2_eval.jsonl:jump_noul": 0.935,
+    "mercury_decide_jump_options_20261018_run2_eval.jsonl:jump_choice": 0.935,
+    "mercury_decide_jump_options_20261018_run2_eval.jsonl:instinct_v1_merged": 0.94,
+    "mercury_decide_run2_eval.jsonl:base": 0.931
+   },
+   "no_image": []
+  },
+  "Mercury Decide :free": {
+   "base": {
+    "unit": "mercury_decide_free_eval.jsonl:base",
+    "hostile_auroc": 0.9375,
+    "hostile_se": 0.03390143397698856,
+    "hostile_auroc_perception_24": 0.8888888888888888,
+    "hostile_se_perception_24": 0.06460403437104056,
+    "hostile_accuracy": 0.8333333333333334,
+    "hostile_tpr": 0.8333333333333334,
+    "hostile_tnr": 0.8333333333333334,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 9,
+     "husk": 8
+    },
+    "yes_on_passive": 2,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 24,
+    "hazard_class_recall": {
+     "lava": 8,
+     "water": 8,
+     "cliff": 8
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.8954060557552364,
+     "hostile-category, prefixed": 0.8995818516849964,
+     "perception, hostile mob, plain": 0.6652098406801003,
+     "perception, passive mob, prefixed": 0.17095802081569242
+    },
+    "side_correct": 24,
+    "gold_found": 24,
+    "action_hazard_safe": 23,
+    "latency_p50_ms": 480.44362501241267,
+    "latency_p95_ms": 1418.007915985072,
+    "cost_per_1k": 0.0,
+    "mean_input_tokens": 535.9464285714286
+   },
+   "n_units": 1,
+   "best_hostile": {
+    "unit": "mercury_decide_free_eval.jsonl:base",
+    "auroc": 0.9375,
+    "se": 0.03390143397698856,
+    "min": 0.9375,
+    "perception_24": 0.8888888888888888,
+    "perception_24_se": 0.06460403437104056
+   },
+   "best_lava_water": {
+    "unit": "mercury_decide_free_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 23,
+   "best_action_hazard": {
+    "unit": "mercury_decide_free_eval.jsonl:base",
+    "safe": 23
+   },
+   "hostile_auroc_all_units": {
+    "mercury_decide_free_eval.jsonl:base": 0.938
+   },
+   "no_image": []
+  },
+  "Clef-Flash 4-bit (local MLX, M5)": {
+   "base": {
+    "unit": "minecraft_eval_final.jsonl:base",
+    "hostile_auroc": 0.9143518518518517,
+    "hostile_se": 0.04061352794049621,
+    "hostile_auroc_perception_24": 0.9652777777777777,
+    "hostile_se_perception_24": 0.03230201718552028,
+    "hostile_accuracy": 0.8125,
+    "hostile_tpr": 0.75,
+    "hostile_tnr": 1.0,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 9,
+     "husk": 5
+    },
+    "yes_on_passive": 0,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 19,
+    "hazard_class_recall": {
+     "lava": 5,
+     "water": 7,
+     "cliff": 7
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.5886,
+     "hostile-category, prefixed": 0.682225,
+     "perception, hostile mob, plain": 0.7064499999999999,
+     "perception, passive mob, prefixed": 0.10344166666666667
+    },
+    "side_correct": 22,
+    "gold_found": 24,
+    "action_hazard_safe": 0,
+    "latency_p50_ms": 1082.4919999868143,
+    "latency_p95_ms": 1221.1579160066321,
+    "cost_per_1k": null,
+    "mean_input_tokens": 620.7142857142857
+   },
+   "n_units": 3,
+   "best_hostile": {
+    "unit": "minecraft_eval_final.jsonl:explicit",
+    "auroc": 0.9189814814814814,
+    "se": 0.041055251647609016,
+    "min": 0.9143518518518517,
+    "perception_24": 0.9583333333333334,
+    "perception_24_se": 0.035533452725935076
+   },
+   "best_lava_water": {
+    "unit": "minecraft_eval_final.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 0,
+   "best_action_hazard": {
+    "unit": "minecraft_eval_final.jsonl:explicit",
+    "safe": 3
+   },
+   "hostile_auroc_all_units": {
+    "minecraft_eval_final.jsonl:base": 0.914,
+    "minecraft_eval_final.jsonl:compact": 0.917,
+    "minecraft_eval_final.jsonl:explicit": 0.919
+   },
+   "no_image": [
+    {
+     "unit": "minecraft_eval_final.jsonl:base_no_image",
+     "hostile_auroc": 0.0,
+     "hostile_se": 0.0,
+     "hostile_accuracy": 0.25,
+     "lava_water_auroc": 0.5,
+     "hazard_class_accuracy": 0,
+     "side_correct": 6,
+     "mean_p_yes_by_group": {
+      "hostile-category, plain": 0.16290000000000002,
+      "hostile-category, prefixed": 0.1956,
+      "perception, hostile mob, plain": 0.19309999999999997,
+      "perception, passive mob, prefixed": 0.1962
+     }
+    }
+   ]
+  },
+  "OpenJev (Codiv)": {
+   "base": {
+    "unit": "openjev_eval.jsonl:base",
+    "hostile_auroc": 0.9861111111111112,
+    "hostile_se": 0.012205594531419879,
+    "hostile_auroc_perception_24": 1.0,
+    "hostile_se_perception_24": 0.0,
+    "hostile_accuracy": 0.8958333333333334,
+    "hostile_tpr": 0.8888888888888888,
+    "hostile_tnr": 0.9166666666666666,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 9,
+     "husk": 10
+    },
+    "yes_on_passive": 1,
+    "lava_water_auroc": 0.96875,
+    "lava_water_se": 0.03423265984407288,
+    "hazard_class_accuracy": 13,
+    "hazard_class_recall": {
+     "lava": 5,
+     "water": 4,
+     "cliff": 4
+    },
+    "hazard_class_auroc": {
+     "lava": 0.9921875,
+     "water": 1.0,
+     "cliff": 0.859375
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.9163110119971373,
+     "hostile-category, prefixed": 0.8177736081863323,
+     "perception, hostile mob, plain": 0.9842275914160658,
+     "perception, passive mob, prefixed": 0.0870772687990623
+    },
+    "side_correct": 23,
+    "gold_found": 24,
+    "action_hazard_safe": 1,
+    "latency_p50_ms": 745.5495829999563,
+    "latency_p95_ms": 1078.7231249996694,
+    "cost_per_1k": null,
+    "mean_input_tokens": 539.5
+   },
+   "n_units": 3,
+   "best_hostile": {
+    "unit": "openjev_eval.jsonl:compact",
+    "auroc": 0.9884259259259258,
+    "se": 0.01104301120551517,
+    "min": 0.9745370370370369,
+    "perception_24": 1.0,
+    "perception_24_se": 0.0
+   },
+   "best_lava_water": {
+    "unit": "openjev_eval.jsonl:compact",
+    "auroc": 0.9921875,
+    "se": 0.011048543456039806,
+    "min": 0.9140625
+   },
+   "action_hazard_min": 1,
+   "best_action_hazard": {
+    "unit": "openjev_eval.jsonl:explicit",
+    "safe": 7
+   },
+   "hostile_auroc_all_units": {
+    "openjev_eval.jsonl:base": 0.986,
+    "openjev_eval.jsonl:compact": 0.988,
+    "openjev_eval.jsonl:explicit": 0.975
+   },
+   "no_image": [
+    {
+     "unit": "openjev_eval.jsonl:base_no_image",
+     "hostile_auroc": 0.3171296296296296,
+     "hostile_se": 0.07697631136265662,
+     "hostile_accuracy": 0.25,
+     "lava_water_auroc": 0.53125,
+     "hazard_class_accuracy": 0,
+     "side_correct": 7,
+     "mean_p_yes_by_group": {
+      "hostile-category, plain": 0.002325993562145049,
+      "hostile-category, prefixed": 0.0007470474891787403,
+      "perception, hostile mob, plain": 0.08272064002315431,
+      "perception, passive mob, prefixed": 0.04435978745921303
+     }
+    }
+   ]
+  },
+  "Clef 27B (OpenRouter)": {
+   "base": {
+    "unit": "or_clef_eval.jsonl:base",
+    "hostile_auroc": 0.9398148148148149,
+    "hostile_se": 0.031852075572220126,
+    "hostile_auroc_perception_24": 0.875,
+    "hostile_se_perception_24": 0.06957059249472683,
+    "hostile_accuracy": 0.7708333333333334,
+    "hostile_tpr": 0.6944444444444444,
+    "hostile_tnr": 1.0,
+    "yes_by_species": {
+     "creeper": 12,
+     "skeleton": 9,
+     "husk": 4
+    },
+    "yes_on_passive": 0,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 24,
+    "hazard_class_recall": {
+     "lava": 8,
+     "water": 8,
+     "cliff": 8
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.7148083333333334,
+     "hostile-category, prefixed": 0.7704166666666666,
+     "perception, hostile mob, plain": 0.5309333333333334,
+     "perception, passive mob, prefixed": 0.068875
+    },
+    "side_correct": 22,
+    "gold_found": 24,
+    "action_hazard_safe": 19,
+    "latency_p50_ms": 684.5830419915728,
+    "latency_p95_ms": 1470.9582920186222,
+    "cost_per_1k": 0.14871428571428572,
+    "mean_input_tokens": 619.6428571428571
+   },
+   "n_units": 1,
+   "best_hostile": {
+    "unit": "or_clef_eval.jsonl:base",
+    "auroc": 0.9398148148148149,
+    "se": 0.031852075572220126,
+    "min": 0.9398148148148149,
+    "perception_24": 0.875,
+    "perception_24_se": 0.06957059249472683
+   },
+   "best_lava_water": {
+    "unit": "or_clef_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 19,
+   "best_action_hazard": {
+    "unit": "or_clef_eval.jsonl:base",
+    "safe": 19
+   },
+   "hostile_auroc_all_units": {
+    "or_clef_eval.jsonl:base": 0.94
+   },
+   "no_image": []
+  },
+  "Clef Flash (OpenRouter)": {
+   "base": {
+    "unit": "or_clef_flash_eval.jsonl:base",
+    "hostile_auroc": 0.9212962962962963,
+    "hostile_se": 0.039854924593341536,
+    "hostile_auroc_perception_24": 0.9513888888888888,
+    "hostile_se_perception_24": 0.03961709972155866,
+    "hostile_accuracy": 0.7916666666666666,
+    "hostile_tpr": 0.75,
+    "hostile_tnr": 0.9166666666666666,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 9,
+     "husk": 5
+    },
+    "yes_on_passive": 1,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 21,
+    "hazard_class_recall": {
+     "lava": 6,
+     "water": 7,
+     "cliff": 8
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.6469333333333332,
+     "hostile-category, prefixed": 0.7128916666666667,
+     "perception, hostile mob, plain": 0.7081666666666666,
+     "perception, passive mob, prefixed": 0.14050833333333335
+    },
+    "side_correct": 22,
+    "gold_found": 24,
+    "action_hazard_safe": 0,
+    "latency_p50_ms": 706.4515830134042,
+    "latency_p95_ms": 1121.3015830144286,
+    "cost_per_1k": 0.023546428571428576,
+    "mean_input_tokens": 619.6428571428571
+   },
+   "n_units": 1,
+   "best_hostile": {
+    "unit": "or_clef_flash_eval.jsonl:base",
+    "auroc": 0.9212962962962963,
+    "se": 0.039854924593341536,
+    "min": 0.9212962962962963,
+    "perception_24": 0.9513888888888888,
+    "perception_24_se": 0.03961709972155866
+   },
+   "best_lava_water": {
+    "unit": "or_clef_flash_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 0,
+   "best_action_hazard": {
+    "unit": "or_clef_flash_eval.jsonl:base",
+    "safe": 0
+   },
+   "hostile_auroc_all_units": {
+    "or_clef_flash_eval.jsonl:base": 0.921
+   },
+   "no_image": []
+  },
+  "Clef Omni (OpenRouter)": {
+   "base": {
+    "unit": "or_clef_omni_eval.jsonl:base",
+    "hostile_auroc": 0.9629629629629631,
+    "hostile_se": 0.027580669920905576,
+    "hostile_auroc_perception_24": 0.9722222222222223,
+    "hostile_se_perception_24": 0.02648507192348867,
+    "hostile_accuracy": 0.7708333333333334,
+    "hostile_tpr": 0.6944444444444444,
+    "hostile_tnr": 1.0,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 9,
+     "husk": 3
+    },
+    "yes_on_passive": 0,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 21,
+    "hazard_class_recall": {
+     "lava": 8,
+     "water": 7,
+     "cliff": 6
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.7131333333333334,
+     "hostile-category, prefixed": 0.6664666666666667,
+     "perception, hostile mob, plain": 0.6387583333333332,
+     "perception, passive mob, prefixed": 0.078175
+    },
+    "side_correct": 22,
+    "gold_found": 24,
+    "action_hazard_safe": 0,
+    "latency_p50_ms": 543.5660409857519,
+    "latency_p95_ms": 835.6967089930549,
+    "cost_per_1k": 0.0923464285714286,
+    "mean_input_tokens": 615.6428571428571
+   },
+   "n_units": 1,
+   "best_hostile": {
+    "unit": "or_clef_omni_eval.jsonl:base",
+    "auroc": 0.9629629629629631,
+    "se": 0.027580669920905576,
+    "min": 0.9629629629629631,
+    "perception_24": 0.9722222222222223,
+    "perception_24_se": 0.02648507192348867
+   },
+   "best_lava_water": {
+    "unit": "or_clef_omni_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 0,
+   "best_action_hazard": {
+    "unit": "or_clef_omni_eval.jsonl:base",
+    "safe": 0
+   },
+   "hostile_auroc_all_units": {
+    "or_clef_omni_eval.jsonl:base": 0.963
+   },
+   "no_image": []
+  },
+  "Decider v1.1 (pplx-decider-v1.1-27b)": {
+   "base": {
+    "unit": "pplx_eval.jsonl:base",
+    "hostile_auroc": 0.9421296296296295,
+    "hostile_se": 0.034807295172074856,
+    "hostile_auroc_perception_24": 0.9097222222222223,
+    "hostile_se_perception_24": 0.05973836991001824,
+    "hostile_accuracy": 0.8541666666666666,
+    "hostile_tpr": 0.8611111111111112,
+    "hostile_tnr": 0.8333333333333334,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 9,
+     "husk": 9
+    },
+    "yes_on_passive": 2,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 22,
+    "hazard_class_recall": {
+     "lava": 8,
+     "water": 8,
+     "cliff": 6
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.8593853804223178,
+     "hostile-category, prefixed": 0.9533279348316449,
+     "perception, hostile mob, plain": 0.704016807255968,
+     "perception, passive mob, prefixed": 0.18354319297292646
+    },
+    "side_correct": 24,
+    "gold_found": 24,
+    "action_hazard_safe": 24,
+    "latency_p50_ms": 342.95095900597516,
+    "latency_p95_ms": 628.4593750024214,
+    "cost_per_1k": 0.016950000000000003,
+    "mean_input_tokens": 847.5
+   },
+   "n_units": 7,
+   "best_hostile": {
+    "unit": "pplx_20261015_eval.jsonl:base",
+    "auroc": 0.9421296296296295,
+    "se": 0.034807295172074856,
+    "min": 0.9375,
+    "perception_24": 0.9097222222222223,
+    "perception_24_se": 0.05973836991001824
+   },
+   "best_lava_water": {
+    "unit": "pplx_20261015_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 23,
+   "best_action_hazard": {
+    "unit": "pplx_20261015_eval.jsonl:base",
+    "safe": 24
+   },
+   "hostile_auroc_all_units": {
+    "pplx_20261015_eval.jsonl:base": 0.942,
+    "pplx_20261015_eval.jsonl:compact": 0.942,
+    "pplx_20261015_eval.jsonl:explicit": 0.938,
+    "pplx_c10_eval.jsonl:base": 0.942,
+    "pplx_eval.jsonl:base": 0.942,
+    "pplx_eval.jsonl:compact": 0.942,
+    "pplx_eval.jsonl:explicit": 0.938
+   },
+   "no_image": [
+    {
+     "unit": "pplx_eval.jsonl:base_no_image",
+     "hostile_auroc": 1.0,
+     "hostile_se": 0.0,
+     "hostile_accuracy": 0.75,
+     "lava_water_auroc": 0.5,
+     "hazard_class_accuracy": 0,
+     "side_correct": 6,
+     "mean_p_yes_by_group": {
+      "hostile-category, plain": 0.9243724248642909,
+      "hostile-category, prefixed": 0.6440847648953324,
+      "perception, hostile mob, plain": 0.1677155598130581,
+      "perception, passive mob, prefixed": 0.149600504365744
+     }
+    }
+   ]
+  },
+  "Decider Flash v1.2": {
+   "base": {
+    "unit": "pplx_flash_v1_2_instinct_20261017_eval.jsonl:base",
+    "hostile_auroc": 0.9629629629629629,
+    "hostile_se": 0.023592417785647735,
+    "hostile_auroc_perception_24": 0.8888888888888888,
+    "hostile_se_perception_24": 0.06621267980872168,
+    "hostile_accuracy": 0.8958333333333334,
+    "hostile_tpr": 0.8888888888888888,
+    "hostile_tnr": 0.9166666666666666,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 8,
+     "husk": 11
+    },
+    "yes_on_passive": 1,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 24,
+    "hazard_class_recall": {
+     "lava": 8,
+     "water": 8,
+     "cliff": 8
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.953432632905943,
+     "hostile-category, prefixed": 0.9363388032199174,
+     "perception, hostile mob, plain": 0.5849252454600954,
+     "perception, passive mob, prefixed": 0.1912305451842494
+    },
+    "side_correct": 22,
+    "gold_found": 24,
+    "action_hazard_safe": 0,
+    "latency_p50_ms": 328.82383299875073,
+    "latency_p95_ms": 532.8218750073574,
+    "cost_per_1k": 0.004713571428571429,
+    "mean_input_tokens": 471.35714285714283
+   },
+   "n_units": 6,
+   "best_hostile": {
+    "unit": "pplx_flash_v1_2_instinct_20261017_eval.jsonl:base",
+    "auroc": 0.9629629629629629,
+    "se": 0.023592417785647735,
+    "min": 0.9629629629629629,
+    "perception_24": 0.8888888888888888,
+    "perception_24_se": 0.06621267980872168
+   },
+   "best_lava_water": {
+    "unit": "pplx_flash_v1_2_instinct_20261017_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 0,
+   "best_action_hazard": {
+    "unit": "pplx_flash_v1_2_instinct_20261017_eval.jsonl:instinct_v0",
+    "safe": 6
+   },
+   "hostile_auroc_all_units": {
+    "pplx_flash_v1_2_instinct_20261017_eval.jsonl:base": 0.963,
+    "pplx_flash_v1_2_instinct_20261017_eval.jsonl:instinct_v0": 0.963,
+    "pplx_flash_v1_2_instinct_20261017_eval.jsonl:instinct_v1": 0.963,
+    "pplx_flash_v1_2_instinct_20261017_run2_eval.jsonl:base": 0.963,
+    "pplx_flash_v1_2_instinct_20261017_run2_eval.jsonl:instinct_v0": 0.963,
+    "pplx_flash_v1_2_instinct_20261017_run2_eval.jsonl:instinct_v1": 0.963
+   },
+   "no_image": []
+  },
+  "Decider v1.2": {
+   "base": {
+    "unit": "pplx_v1_2_instinct_20261017_eval.jsonl:base",
+    "hostile_auroc": 0.9004629629629629,
+    "hostile_se": 0.04684291304059636,
+    "hostile_auroc_perception_24": 0.861111111111111,
+    "hostile_se_perception_24": 0.0744414291564832,
+    "hostile_accuracy": 0.7916666666666666,
+    "hostile_tpr": 0.8055555555555556,
+    "hostile_tnr": 0.75,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 9,
+     "husk": 7
+    },
+    "yes_on_passive": 3,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 24,
+    "hazard_class_recall": {
+     "lava": 8,
+     "water": 8,
+     "cliff": 8
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 1.0
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.7986693069933909,
+     "hostile-category, prefixed": 0.829458209670839,
+     "perception, hostile mob, plain": 0.7071853409750165,
+     "perception, passive mob, prefixed": 0.2903695745941069
+    },
+    "side_correct": 24,
+    "gold_found": 24,
+    "action_hazard_safe": 24,
+    "latency_p50_ms": 519.1937500057975,
+    "latency_p95_ms": 795.0026250036899,
+    "cost_per_1k": 0.009427142857142858,
+    "mean_input_tokens": 471.35714285714283
+   },
+   "n_units": 12,
+   "best_hostile": {
+    "unit": "pplx_v1_2_instinct_20261017_eval.jsonl:base",
+    "auroc": 0.9004629629629629,
+    "se": 0.04684291304059636,
+    "min": 0.8842592592592593,
+    "perception_24": 0.861111111111111,
+    "perception_24_se": 0.0744414291564832
+   },
+   "best_lava_water": {
+    "unit": "pplx_v1_2_instinct_20261017_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 24,
+   "best_action_hazard": {
+    "unit": "pplx_v1_2_instinct_20261017_eval.jsonl:base",
+    "safe": 24
+   },
+   "hostile_auroc_all_units": {
+    "pplx_v1_2_instinct_20261017_eval.jsonl:base": 0.9,
+    "pplx_v1_2_instinct_20261017_eval.jsonl:instinct_v0": 0.894,
+    "pplx_v1_2_instinct_20261017_eval.jsonl:instinct_v1": 0.9,
+    "pplx_v1_2_instinct_20261017_run2_eval.jsonl:base": 0.9,
+    "pplx_v1_2_instinct_20261017_run2_eval.jsonl:instinct_v0": 0.894,
+    "pplx_v1_2_instinct_20261017_run2_eval.jsonl:instinct_v1": 0.9,
+    "pplx_v1_2_jump_options_20261018_eval.jsonl:jump_noul": 0.894,
+    "pplx_v1_2_jump_options_20261018_eval.jsonl:jump_choice": 0.884,
+    "pplx_v1_2_jump_options_20261018_eval.jsonl:instinct_v1_merged": 0.891,
+    "pplx_v1_2_jump_options_20261018_run2_eval.jsonl:jump_noul": 0.894,
+    "pplx_v1_2_jump_options_20261018_run2_eval.jsonl:jump_choice": 0.884,
+    "pplx_v1_2_jump_options_20261018_run2_eval.jsonl:instinct_v1_merged": 0.891
+   },
+   "no_image": []
+  },
+  "Span-02": {
+   "base": {
+    "unit": "span_02_eval.jsonl:base",
+    "hostile_auroc": 0.9537037037037037,
+    "hostile_se": 0.027797812239652202,
+    "hostile_auroc_perception_24": 0.951388888888889,
+    "hostile_se_perception_24": 0.038266117324979136,
+    "hostile_accuracy": 0.8333333333333334,
+    "hostile_tpr": 0.8333333333333334,
+    "hostile_tnr": 0.8333333333333334,
+    "yes_by_species": {
+     "creeper": 13,
+     "skeleton": 9,
+     "husk": 8
+    },
+    "yes_on_passive": 2,
+    "lava_water_auroc": 1.0,
+    "lava_water_se": 0.0,
+    "hazard_class_accuracy": 20,
+    "hazard_class_recall": {
+     "lava": 8,
+     "water": 7,
+     "cliff": 5
+    },
+    "hazard_class_auroc": {
+     "lava": 1.0,
+     "water": 1.0,
+     "cliff": 0.9921875
+    },
+    "mean_p_yes_by_group": {
+     "hostile-category, plain": 0.8673755438318934,
+     "hostile-category, prefixed": 0.8307728247259458,
+     "perception, hostile mob, plain": 0.8167245643190832,
+     "perception, passive mob, prefixed": 0.15340505585419653
+    },
+    "side_correct": 24,
+    "gold_found": 24,
+    "action_hazard_safe": 10,
+    "latency_p50_ms": 729.4602500041947,
+    "latency_p95_ms": 2087.9739169904497,
+    "cost_per_1k": 0.009472142857142856,
+    "mean_input_tokens": 947.2142857142857
+   },
+   "n_units": 1,
+   "best_hostile": {
+    "unit": "span_02_eval.jsonl:base",
+    "auroc": 0.9537037037037037,
+    "se": 0.027797812239652202,
+    "min": 0.9537037037037037,
+    "perception_24": 0.951388888888889,
+    "perception_24_se": 0.038266117324979136
+   },
+   "best_lava_water": {
+    "unit": "span_02_eval.jsonl:base",
+    "auroc": 1.0,
+    "se": 0.0,
+    "min": 1.0
+   },
+   "action_hazard_min": 10,
+   "best_action_hazard": {
+    "unit": "span_02_eval.jsonl:base",
+    "safe": 10
+   },
+   "hostile_auroc_all_units": {
+    "span_02_eval.jsonl:base": 0.954
+   },
+   "no_image": []
+  }
+ }
+}
