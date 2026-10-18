@@ -65,7 +65,7 @@ def obstacle(ahead, width, depth, beyond, drift):
 
 
 def step_beside(width, depth, target_lat, target_fwd):
-    """A one-block step that starts at the player's front left corner, with the target on top of it."""
+    """A one-block platform that starts at the player's front left corner. The target is one block past its far edge, at the platform's top height, so the gold floats there over the ground and is reached from the platform."""
     return Geometry(
         ((0.5, width + 0.5, 0.5, depth + 0.5, 1),), (target_lat, target_fwd)
     )

@@ -62,6 +62,15 @@ class CombinedSetTests(unittest.TestCase):
                     (case["id"], ticks),
                 )
 
+    def test_the_gold_is_built_where_the_labels_put_the_target(self):
+        for case in CASES:
+            pose = case["provenance"]["pose"]
+            gold = case["provenance"]["commands"][-1].split()
+            self.assertEqual(gold[-1], "gold_block")
+            x1, _, z1, x2, _, z2 = map(int, gold[1:7])
+            built = ((x1 + x2) / 2 + 0.5 - pose["x"], z1 + 0.5 - pose["z"])
+            self.assertEqual(built, tuple(case["provenance"]["geometry"]["target"]), case["id"])
+
     def test_a_jump_is_needed_exactly_where_the_target_is_on_a_step(self):
         for case in CASES:
             on_step = case["template"] in ("step_beside", "step_ahead")
