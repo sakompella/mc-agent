@@ -1,0 +1,196 @@
+"""One command makes a server directory from git plus run/site.env. These tests run the real server/setup_server.py,
+server/run.sh setup and tools/mc.sh sync-server against temporary directories, with fake curl, uname, sha256 tools, gradlew,
+systemctl and ssh. No Java starts, no network, and nothing in this checkout's server/ is written."""
+
+import importlib.util
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SITE = {"MC_SERVER_HOST": "127.0.0.1", "MC_SERVER_PORT": "25566", "MC_RCON_PORT": "25576", "MC_RCON_PASSWORD": "s3cret-for-tests"}
+PINNED_SHA256 = re.search(r"^PAPER_SHA256=(\w+)", (REPO / "server" / "run.sh").read_text(), re.M).group(1)
+
+spec = importlib.util.spec_from_file_location("setup_server", REPO / "server" / "setup_server.py")
+setup_server = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(setup_server)
+
+
+def executable(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(0o755)
+
+
+class SetupServerTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.dir = Path(directory.name) / "new" / "server"
+
+    def test_secrets_come_from_the_values_and_a_missing_one_stops_setup(self):
+        setup_server.setup(self.dir, SITE)
+        self.assertIn(f"rcon.password={SITE['MC_RCON_PASSWORD']}", (self.dir / "server.properties").read_text())
+        self.assertEqual(stat.S_IMODE((self.dir / "server.properties").stat().st_mode), 0o600)
+        without_password = {k: v for k, v in SITE.items() if k != "MC_RCON_PASSWORD"}
+        with self.assertRaisesRegex(SystemExit, "MC_RCON_PASSWORD"):
+            setup_server.setup(self.dir / "other", without_password)
+        self.assertFalse((self.dir / "other").exists())
+
+    def test_every_key_the_template_needs_is_in_the_site_env_example(self):
+        needed = set(re.findall(r"\$\{(\w+)\}", (REPO / "server" / "server.properties.template").read_text()))
+        example = (REPO / "run" / "site.env.example").read_text()
+        self.assertEqual(needed, {key for key in needed if re.search(rf"^{key}=", example, re.M)})
+
+    def test_a_second_run_changes_nothing_even_after_paper_expands_server_properties(self):
+        self.assertIn("server.properties", setup_server.setup(self.dir, SITE))
+        with (self.dir / "server.properties").open("a") as expanded:
+            expanded.write("difficulty=easy\nmax-tick-time=60000\n")
+        self.assertEqual(setup_server.setup(self.dir, SITE), [])
+        self.assertEqual(setup_server.setup(self.dir, {**SITE, "MC_SERVER_PORT": "25570"}), ["server.properties"])
+
+    def test_tracked_config_lands_in_the_server_directory(self):
+        setup_server.setup(self.dir, SITE)
+        tracked_for = {
+            "spigot.yml": "spigot.yml",
+            "eula.txt": "eula.txt",
+            "config/paper-global.yml": "config/paper-global.yml",
+            "plugins/spark/config.json": "plugin-config/spark/config.json",
+            "plugins/bStats/config.yml": "plugin-config/bStats/config.yml",
+        }
+        for installed, tracked in tracked_for.items():
+            self.assertEqual((self.dir / installed).read_bytes(), (REPO / "server" / tracked).read_bytes(), installed)
+
+    def test_whitelist_gets_the_tracked_names_and_keeps_entries_added_later(self):
+        self.dir.mkdir(parents=True)
+        added_over_rcon = {"uuid": setup_server.offline_uuid("tb_alpha"), "name": "tb_alpha"}
+        (self.dir / "whitelist.json").write_text(json.dumps([added_over_rcon]))
+        setup_server.setup(self.dir, SITE)
+        entries = json.loads((self.dir / "whitelist.json").read_text())
+        self.assertEqual(entries[0], added_over_rcon)
+        self.assertEqual({e["name"] for e in entries}, {"tb_alpha", *(REPO / "server" / "whitelist.txt").read_text().split()})
+
+    def test_offline_uuid_is_the_one_an_offline_mode_server_gave_lamo(self):
+        self.assertEqual(setup_server.offline_uuid("lamo"), "08e4f26f-39ff-30f5-96cd-61e3fc6a3949")
+
+
+class RunShSetupTests(unittest.TestCase):
+    """server/run.sh setup on a stand-in for each OS: the branch decides which sha256 tool checks the jar."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.tmp = Path(directory.name)
+        self.calls = self.tmp / "calls.log"
+        self.calls.touch()
+        self.bin = self.tmp / "bin"
+        executable(self.bin / "curl", '#!/bin/sh\necho "curl $*" >> "$CALLS"\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && echo jar > "$2"; shift; done\n')
+
+    def fake_os(self, name: str, jar_sha256: str = PINNED_SHA256) -> None:
+        executable(self.bin / "uname", f"#!/bin/sh\necho {name}\n")
+        for tool in ("sha256sum", "shasum"):
+            executable(self.bin / tool, f'#!/bin/sh\necho "{tool}" >> "$CALLS"\necho "{jar_sha256}  $*"\n')
+
+    def setup(self, directory: Path | None = None) -> subprocess.CompletedProcess:
+        env = {**os.environ, **SITE, "PATH": f"{self.bin}:{os.environ['PATH']}", "CALLS": str(self.calls), "SERVER_DIR": str(directory or self.tmp / "server")}
+        return subprocess.run(["bash", str(REPO / "server" / "run.sh"), "setup"], env=env, capture_output=True, text=True)
+
+    def test_linux_branch_checks_the_jar_with_sha256sum(self):
+        self.fake_os("Linux")
+        done = self.setup()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual({call for call in self.calls.read_text().split() if call.startswith("sha")}, {"sha256sum"})
+        self.assertTrue((self.tmp / "server" / "paper-1.21.11-132.jar").exists())
+        self.assertIn("level-seed=424242", (self.tmp / "server" / "server.properties").read_text())
+
+    def test_mac_branch_checks_the_jar_with_shasum(self):
+        self.fake_os("Darwin")
+        self.assertEqual(self.setup().returncode, 0)
+        self.assertEqual({call for call in self.calls.read_text().split() if call.startswith("sha")}, {"shasum"})
+
+    def test_a_jar_with_the_wrong_hash_is_refused_and_removed(self):
+        self.fake_os("Linux", jar_sha256="0" * 64)
+        done = self.setup()
+        self.assertEqual(done.returncode, 3)
+        self.assertFalse(list((self.tmp / "server").glob("*.jar")))
+
+    def test_setup_twice_downloads_the_jar_once(self):
+        self.fake_os("Linux")
+        self.setup()
+        self.setup()
+        self.assertEqual(len([c for c in self.calls.read_text().splitlines() if c.startswith("curl")]), 1)
+
+
+class SyncServerTests(unittest.TestCase):
+    """tools/mc.sh sync-server in a temporary git checkout (real scripts, fake gradlew and curl), for the local setup and, through a
+    fake ssh that runs the command in a stand-in VM home directory, for the VM setup."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        tmp = Path(directory.name)
+        self.root, self.home, self.bin, self.calls = tmp / "checkout", tmp / "vmhome", tmp / "bin", tmp / "calls.log"
+        self.calls.touch()
+        self.home.mkdir()
+        shutil.copytree(REPO / "server", self.root / "server")
+        for name in ("bench/site_env.py", "bench/rcon.py", "tools/mc.sh"):
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(REPO / name, self.root / name)
+        (self.root / "client").mkdir()
+        (self.root / "client" / "player_name.txt").write_text("lamo\n")
+        executable(self.root / "server-plugin" / "lamo-telemetry" / "gradlew", "#!/bin/sh\nmkdir -p build/libs && echo plugin-jar > build/libs/lamo-telemetry.jar\n")
+        subprocess.run("git init -q && git add -A", cwd=self.root, shell=True, check=True)
+        executable(self.bin / "curl", '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && echo jar > "$2"; shift; done\n')
+        for tool in ("sha256sum", "shasum"):  # the pinned jar's hash for the jar, the real tool for the plugin
+            real = shutil.which(tool)
+            executable(self.bin / tool, f'#!/bin/sh\ncase "$*" in *paper-1.21.11*) echo "{PINNED_SHA256}  $*" ;; *) exec {real or "false"} "$@" ;; esac\n')
+        executable(self.bin / "systemctl", '#!/bin/sh\necho "systemctl $*" >> "$CALLS"\n')
+        executable(self.bin / "ssh", f'#!/bin/sh\necho "ssh $*" >> "$CALLS"\nshift\ncd "{self.home}" && exec bash -c "$*"\n')
+
+    def mc(self, *args: str, site_env: str = "") -> subprocess.CompletedProcess:
+        (self.root / "run").mkdir(exist_ok=True)
+        (self.root / "run" / "site.env").write_text(site_env)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("MC_")}
+        env |= {"PATH": f"{self.bin}:{os.environ['PATH']}", "CALLS": str(self.calls), "HOME": str(self.root.parent)}
+        return subprocess.run(["bash", str(self.root / "tools" / "mc.sh"), *args], env=env, capture_output=True, text=True)
+
+    def local_site_env(self, server_dir: Path) -> str:
+        return "".join(f"{k}={v}\n" for k, v in SITE.items()) + f"MC_SERVER_DIR={server_dir}\n"
+
+    def test_local_sync_server_builds_the_given_directory(self):
+        target = self.root.parent / "scratch" / "server"
+        done = self.mc("sync-server", str(target), site_env=self.local_site_env(self.root))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((target / "plugins" / "lamo-telemetry.jar").read_text(), "plugin-jar\n")
+        self.assertEqual((target / "plugins" / "LamoTelemetry" / "player_name.txt").read_text(), "lamo\n")
+        self.assertIn("rcon.port=25576", (target / "server.properties").read_text())
+        self.assertFalse((self.root / "server" / "server.properties").exists())
+
+    def test_local_sync_server_defaults_to_the_server_directory_of_mc_server_dir(self):
+        elsewhere = self.root.parent / "elsewhere"
+        self.assertEqual(self.mc("sync-server", site_env=self.local_site_env(elsewhere)).returncode, 0)
+        self.assertTrue((elsewhere / "server" / "server.properties").exists())
+
+    def test_vm_sync_server_copies_the_tracked_files_and_runs_setup_there(self):
+        site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@vm"\nMC_SERVER_UNIT=clef-mc.service\nMC_SERVER_DIR=clef-server\nM5_SSH=other\n'
+        done = self.mc("sync-server", site_env=site_env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        vm = self.home / "clef-server"
+        self.assertTrue(os.access(vm / "server" / "run.sh", os.X_OK))
+        self.assertTrue((vm / "bench" / "site_env.py").exists())
+        self.assertEqual(stat.S_IMODE((vm / "run" / "site.env").stat().st_mode), 0o600)
+        self.assertEqual(set(re.findall(r"^(\w+)=", (vm / "run" / "site.env").read_text(), re.M)), set(SITE))
+        self.assertIn(f"rcon.password={SITE['MC_RCON_PASSWORD']}", (vm / "server" / "server.properties").read_text())
+        self.assertEqual((vm / "server" / "plugins" / "lamo-telemetry.jar").read_text(), "plugin-jar\n")
+        self.assertTrue((self.home / ".config" / "systemd" / "user" / "clef-mc.service").exists())
+        self.assertIn("systemctl --user daemon-reload", self.calls.read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
