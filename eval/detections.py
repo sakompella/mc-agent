@@ -22,7 +22,8 @@ THRESHOLDS = (0.1, 0.3, 0.5)
 FRAME_WIDTH = 640
 
 # Prompts of the zero-shot detectors: vocabulary 1 (YOLOE-26 and SAM 3.1) and vocabulary 2 (SAM 3.1, written after
-# vocabulary 1 failed on lava, zombies and cliffs). The two share no noun that is mapped here.
+# vocabulary 1 failed on lava, zombies and cliffs). The two share no noun that is mapped here. Vocabulary 2 also
+# prompts 'husk', 'mob', 'animal', 'pit' and 'lava pool'; no question uses them, so their boxes never count.
 OPEN_VOCABULARY = {
     "hostile_visible": ("creeper", "skeleton", "zombie", "spider", "enderman", "monster"),
     "hazard": {
