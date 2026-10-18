@@ -33,7 +33,7 @@ for case in cases:
             # Tuple labels: a case may have no old action id, and then `acceptable` is empty.
             tuples = [tuple(t) for t in question["acceptable_tuples"]]
             assert tuples and len(set(tuples)) == len(tuples), case["id"]
-            assert set(tuples) <= set(TUPLES) | {("handback", "not-movement")}, case["id"]
+            assert set(tuples) <= set(TUPLES) | {("handback", "not-movement"), ("handback", "ask-main")}, case["id"]
             assert tuple(question["best_tuple"]) in tuples, case["id"]
             assert question.get("best", "") in question["acceptable"] + [""], case["id"]
             continue

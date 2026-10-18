@@ -36,14 +36,14 @@ BLOCKS = [
 ]
 
 OLD_ACTION = {
-    ("forward", "none", "no", "none"): "forward",
-    ("forward", "none", "no", "left"): "forward_left",
-    ("forward", "none", "no", "right"): "forward_right",
-    ("none", "left", "no", "none"): "strafe_left",
-    ("none", "right", "no", "none"): "strafe_right",
+    ("forward", "none", "no-jump", "none"): "forward",
+    ("forward", "none", "no-jump", "left"): "forward_left",
+    ("forward", "none", "no-jump", "right"): "forward_right",
+    ("none", "left", "no-jump", "none"): "strafe_left",
+    ("none", "right", "no-jump", "none"): "strafe_right",
     ("forward", "none", "jump", "none"): "jump_forward",
-    ("back", "none", "no", "none"): "backward",
-    ("none", "none", "no", "none"): "stop",
+    ("back", "none", "no-jump", "none"): "backward",
+    ("none", "none", "no-jump", "none"): "stop",
 }
 
 

@@ -69,7 +69,7 @@ python3 eval/validate.py eval/manifest-combined-v1.jsonl
 
 Each case has one `action` question (the 9 old action choices, so old adapters can read it) with these label fields:
 
-- `acceptable_tuples`: a list of `[walk, strafe, jump, turn]`, with walk `forward|back|none`, strafe `left|right|none`, jump `jump|no` and turn `left|right|none`. A hand-back would be `["handback", "not-movement"]`; no case in this set accepts it.
+- `acceptable_tuples`: a list of `[walk, strafe, jump, turn]`, with walk `forward|back|none`, strafe `left|right|none`, jump `jump|no-jump` and turn `left|right|none`. A hand-back would be `["handback", "not-movement"]` or `["handback", "ask-main"]`; no case in this set accepts it.
 - `best_tuple`: one tuple from that list.
 - `jump_needed`: true when the best tuple jumps (the target is on a step). A jump in a case where it is false is a false jump, whether or not the tuple is listed as acceptable.
 - `acceptable` and `best`: the old action ids of the acceptable tuples that have one, so old tools still read the file (`forward`, `forward_left` and `forward_right` mean walk, walk + turn left and walk + turn right, as the old choices say; `strafe_*`, `jump_forward`, `backward`, `stop`). The list can be empty, because most combined tuples have no old id. `validate.py` accepts that when `acceptable_tuples` is there. The old ids are read literally here: `forward_left` is walk + turn, not a turn alone, so a mapping to the agent's `look-left-small` has to come from `acceptable_tuples`.

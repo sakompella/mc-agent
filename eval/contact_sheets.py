@@ -31,7 +31,7 @@ for category, cases in groups.items():
             )
             best = case["questions"][0].get("best_tuple")
             if best:
-                labels = "best " + "+".join(p for p in best if p not in ("none", "no"))
+                labels = "best " + "+".join(p for p in best if p not in ("none", "no-jump"))
             draw.text((x, y + 180), case["id"] + " " + case["setting"], fill="black")
             draw.text((x, y + 192), labels, fill="black")
         sheet.save(

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 WALKS = ("forward", "back", "none")
 STRAFES = ("left", "right", "none")
-JUMPS = ("jump", "no")
+JUMPS = ("jump", "no-jump")
 TURNS = ("left", "right", "none")
 TUPLES = tuple(itertools.product(WALKS, STRAFES, JUMPS, TURNS))
 
