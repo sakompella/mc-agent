@@ -48,6 +48,9 @@ Three more variants (issue #29, `eval/results/2026-10-18-instinct-jump-options.m
 EVAL_REQUESTS_PER_MINUTE=0 CONCURRENCY=10 eval/run_decisions.sh perplexity/pplx-decider-v1.2 eval/results/pplx_v1_2_instinct_20261017_eval.jsonl base instinct_v0 instinct_v1
 ```
 
+One more variant, `instinct_axes` (`eval/results/2026-10-18-instinct-axes.md`): five `choice` questions in one request (`walk`, `strafe`, `jump`, `turn`, `handback`) in place of the flat action question. `python3 eval/instinct_labels.py --axes` writes `labels/instinct-axes.jsonl` from the manifest: per case the acceptable tuples (walk, strafe, jump, turn), or `["handback", id]`, and the values they take per axis. A case row with an `acceptable_tuples` field is read as it is, so a case set built for combined controls states its own labels. `python3 eval/axes_report.py` combines the axis answers in code (floor or max rule), scores strict and lenient against the tuples, maps the flat `instinct_v1` answers to tuples the same way, and prints the tables (`--manifest`, `--labels`, `--flat-stem`, `--axes-stem` for another case set; output kept in `results/instinct_axes_report_20261018.md`). `score.py` skips the action question for this variant and scores the rest as before.
+
+
 ## Perception v2 case set
 
 `perception-v2.jsonl` (issue #34) is 96 of the manifest's images with one objective and the same two questions on every case (`hostile_visible`, `hazard`, with hazard negatives), so a no-image run is at chance; `python3 eval/perception_v2.py` makes it from the manifest and `perception-v2-audit.jsonl`, and `score.py --manifest eval/perception-v2.jsonl` scores it. Results: `eval/results/2026-10-18-perception-v2.md`.
