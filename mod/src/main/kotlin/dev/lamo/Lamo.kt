@@ -253,6 +253,7 @@ object Lamo : ClientModInitializer {
         ViewerFeed.tick()
         if (running == null) return
         val now = System.currentTimeMillis()
+        // Notice screens that open and close between frames, so a click on the older one is refused.
         screens.observe(Minecraft.getInstance().screen)
         for (action in taps) if (action !in holds.held) down(action, false)
         taps.clear()
