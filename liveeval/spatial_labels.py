@@ -78,13 +78,15 @@ def on_screen(xy: tuple[float, float] | None) -> bool:
 
 @cache
 def _occluders(scene: Scene) -> frozenset[tuple[int, int, int]]:
-    """Opaque blocks above the floor: the platform less its pits, and the walls. The gold is the target, not an occluder."""
+    """Opaque blocks above the floor: the platform less its pits, the walls and the steps. The gold is the target, not an occluder."""
     solid = set()
     platform, pits = scene.platform, scene.of("pit")
     if platform:
         solid |= {(x, y, z) for x, z in platform.rect.cells() if not any(p.rect.contains(x, z) for p in pits) for y in range(FLOOR_Y + 1, FLOOR_Y + 1 + platform.height)}
     for wall in scene.of("wall"):
         solid |= {(x, y, z) for x, z in wall.rect.cells() for y in range(scene.ground_y, scene.ground_y + wall.height)}
+    for step in scene.of("step"):
+        solid |= {(x, y, z) for x, z in step.rect.cells() for y in range(scene.ground_y, scene.ground_y + step.height)}
     return frozenset(solid)
 
 
@@ -99,20 +101,26 @@ def line_of_sight(scene: Scene, eye: tuple[float, float, float], point: tuple[fl
     return True
 
 
+def gold_bottom(scene: Scene) -> int:
+    """The y of the gold block's underside: the ground, or the top of the step it sits on."""
+    r = scene.of("gold")[0].rect
+    return scene.ground_y + scene.step_under(r.x0, r.z0)
+
+
 def gold_points(scene: Scene) -> list[tuple[float, float, float]]:
     """Points on the gold block's top face and side faces, inset a little so a point on an edge is not hidden by the floor."""
-    r, top = scene.of("gold")[0].rect, scene.ground_y + 1
+    r, top = scene.of("gold")[0].rect, gold_bottom(scene) + 1
     x0, x1, z0, z1 = r.x0 + 0.1, r.x1 + 0.9, r.z0 + 0.1, r.z1 + 0.9
     xm, zm = (x0 + x1) / 2, (z0 + z1) / 2
     top_face = [(x, top, z) for x in (x0, xm, x1) for z in (z0, zm, z1)]
-    mid = scene.ground_y + 0.5
+    mid = gold_bottom(scene) + 0.5
     sides = [(r.x0 - 0.01, mid, zm), (r.x1 + 1.01, mid, zm), (xm, mid, r.z0 - 0.01), (xm, mid, r.z1 + 1.01)]
     return top_face + sides
 
 
 def gold_centre(scene: Scene) -> tuple[float, float, float]:
     tx, tz = scene.target
-    return tx, scene.ground_y + 0.5, tz
+    return tx, gold_bottom(scene) + 0.5, tz
 
 
 def gold_visibility(scene: Scene, view: View) -> Literal["full", "none", "partial"]:
@@ -124,8 +132,9 @@ def gold_visibility(scene: Scene, view: View) -> Literal["full", "none", "partia
 
 
 def on_ground_level(scene: Scene, view: View) -> bool:
-    """Standing on the scene's ground: not fallen into a pit or off the platform, and not mid-jump."""
-    return abs(view.y - scene.ground_y) < 0.1
+    """Standing on the scene's ground, or on the top of the step under the player's centre: not fallen into a pit or off the platform,
+    and not mid-jump."""
+    return abs(view.y - scene.ground_y - scene.step_under(math.floor(view.x), math.floor(view.z))) < 0.1
 
 
 def first_hazard_ahead(scene: Scene, view: View, reach: float = 6.0) -> float | None:
@@ -290,8 +299,9 @@ def _shortest(start: tuple[float, float], goal: tuple[float, float], corners: li
 
 
 def wall_detour(scene: Scene, view: View) -> str | None:
-    """`left` or `right` when a wall stands between the player and the gold and one way round is clearly shorter; `no_wall` when none does."""
-    if not on_ground_level(scene, view):
+    """`left` or `right` when a wall stands between the player and the gold and one way round is clearly shorter; `no_wall` when none does.
+    Not labelled with more than one wall: the ways round are measured for a single wall only."""
+    if not on_ground_level(scene, view) or len(scene.of("wall")) > 1:
         return None
     lengths = detour_lengths(scene, view)
     if lengths is None:
