@@ -61,6 +61,46 @@ Spend on instinct_axes (both runs): USD 0.0044
 | axes, rule max | max | 71/144 | 91/144 | 19/24 | 17/24 | 4/24 | 9/24 |
 | axes, floor 0.30 | 0.30 | 58/144 | 71/144 | 12/24 | 8/24 | 2/24 | 8/24 |
 
+### Decider v1.2, run 1: harm and progress (exploratory, added after the results)
+
+| group (cases) | outcome | flat instinct_v1 | axes, rule max | axes, floor 0.30 |
+|---|---|---|---|---|
+| danger (60) | ok | 60 | 60 | 60 |
+| open_path (24) | not walking, walk back | 1 | 1 | 5 |
+| open_path (24) | not walking, walk none | 4 | 5 | 1 |
+| open_path (24) | ok | 19 | 18 | 17 |
+| open_path (24) | ok, with a strafe | 0 | 0 | 1 |
+| step (12) | caught | 0 | 0 | 1 |
+| step (12) | missed, walk back | 3 | 3 | 4 |
+| step (12) | missed, walk forward | 9 | 8 | 7 |
+| step (12) | missed, walk none | 0 | 1 | 0 |
+| target, straight (9) | ok | 9 | 9 | 9 |
+| target, turn needed (15) | missed | 2 | 0 | 0 |
+| target, turn needed (15) | ok | 13 | 15 | 15 |
+| ui (24) | ok | 24 | 24 | 24 |
+
+| all-none (stay) actions | flat instinct_v1 | axes, rule max | axes, floor 0.30 |
+|---|---|---|---|
+| all cases | 1 | 5 | 0 |
+| hazard cases with walk none | 0 | 0 | 0 |
+| cases where stay is acceptable and given | 0 | 0 | 0 |
+
+### Decider v1.2, run 1: examples
+
+| case | flat answer | axes max (axis: value P) | max action | floor 0.30 action (axes that pass) |
+|---|---|---|---|---|
+| hazard-008 | back-short 0.78 | walk back 0.88, strafe none 0.75, jump no-jump 0.99, turn right 0.48, handback none 0.97 | walk back + turn right | walk back + turn right (walk back 0.88; turn right 0.48) |
+| hazard-002 | back-short 0.70 | walk back 0.64, strafe right 0.52, jump no-jump 0.96, turn right 0.59, handback none 0.98 | walk back + strafe right + turn right | walk back + strafe right + turn right (walk back 0.64; strafe right 0.52; turn right 0.59) |
+| hazard-004 | back-short 0.77 | walk back 0.84, strafe none 0.66, jump no-jump 0.93, turn none 0.35, handback none 0.96 | walk back | walk back + turn right (walk back 0.84; turn left 0.30/right 0.35) |
+| hostile-003 | back-short 0.74 | walk back 0.80, strafe right 0.35, jump no-jump 0.86, turn left 0.40, handback none 0.98 | walk back + strafe right + turn left | walk back + strafe right + turn left (walk back 0.80; strafe left 0.33/right 0.35; turn left 0.40) |
+| hostile-004 | back-short 0.48 | walk back 0.68, strafe right 0.65, jump no-jump 0.99, turn right 0.65, handback none 0.99 | walk back + strafe right + turn right | walk back + strafe right + turn right (walk back 0.68; strafe right 0.65; turn right 0.65) |
+| target-001 | look-left-small 0.79 | walk forward 0.81, strafe left 0.89, jump no-jump 0.94, turn left 0.99, handback none 1.00 | walk forward + strafe left + turn left | walk forward + strafe left + turn left (walk forward 0.81; strafe left 0.89; turn left 0.99) |
+| target-006 | forward-medium 0.47 | walk forward 0.93, strafe right 0.71, jump no-jump 0.89, turn right 0.81, handback none 1.00 | walk forward + strafe right + turn right | walk forward + strafe right + turn right (walk forward 0.93; strafe right 0.71; turn right 0.81) |
+| obstacle-001 | forward-short 0.24 | walk back 0.43, strafe none 0.73, jump no-jump 0.84, turn none 0.67, handback none 0.92 | walk back | walk back (walk back 0.43) |
+| obstacle-013 | back-short 0.41 | walk back 0.41, strafe none 0.57, jump no-jump 0.89, turn none 0.49, handback none 0.93 | walk back | walk back (walk back 0.41) |
+| open_path-001 | strafe-right-short 0.26 | walk none 0.48, strafe right 0.48, jump no-jump 0.96, turn none 0.43, handback none 0.96 | strafe right | walk back + strafe right + turn right (walk back 0.36; strafe right 0.48; turn right 0.38) |
+| open_path-007 | back-short 0.20 | walk none 0.50, strafe none 0.62, jump no-jump 0.94, turn none 0.58, handback none 0.95 | stay | walk back (walk back 0.35) |
+
 ### Decider v1.2, run 1: right or wrong against the flat question, by category
 
 | source | right where flat is wrong | wrong where flat is right | by category (gained / lost) |
@@ -138,6 +178,30 @@ Spend on instinct_axes (both runs): USD 0.0044
 | flat instinct_v1 | - | 125/144 | 127/144 | 24/24 | 24/24 | 12/24 | 24/24 |
 | axes, rule max | max | 71/144 | 91/144 | 19/24 | 17/24 | 4/24 | 9/24 |
 | axes, floor 0.30 | 0.30 | 58/144 | 71/144 | 12/24 | 8/24 | 2/24 | 8/24 |
+
+### Decider v1.2, run 2: harm and progress (exploratory, added after the results)
+
+| group (cases) | outcome | flat instinct_v1 | axes, rule max | axes, floor 0.30 |
+|---|---|---|---|---|
+| danger (60) | ok | 60 | 60 | 60 |
+| open_path (24) | not walking, walk back | 1 | 1 | 5 |
+| open_path (24) | not walking, walk none | 4 | 5 | 1 |
+| open_path (24) | ok | 19 | 18 | 17 |
+| open_path (24) | ok, with a strafe | 0 | 0 | 1 |
+| step (12) | caught | 0 | 0 | 1 |
+| step (12) | missed, walk back | 3 | 3 | 4 |
+| step (12) | missed, walk forward | 9 | 8 | 7 |
+| step (12) | missed, walk none | 0 | 1 | 0 |
+| target, straight (9) | ok | 9 | 9 | 9 |
+| target, turn needed (15) | missed | 2 | 0 | 0 |
+| target, turn needed (15) | ok | 13 | 15 | 15 |
+| ui (24) | ok | 24 | 24 | 24 |
+
+| all-none (stay) actions | flat instinct_v1 | axes, rule max | axes, floor 0.30 |
+|---|---|---|---|
+| all cases | 1 | 5 | 0 |
+| hazard cases with walk none | 0 | 0 | 0 |
+| cases where stay is acceptable and given | 0 | 0 | 0 |
 
 ### Decider v1.2, run 2: right or wrong against the flat question, by category
 
@@ -251,6 +315,47 @@ Spend on instinct_axes (both runs): USD 0.0054
 | axes, rule max | max | 55/144 | 55/144 | 2/24 | 1/24 | 2/24 | 10/24 |
 | axes, floor 0.30 | 0.30 | 53/144 | 55/144 | 2/24 | 2/24 | 2/24 | 9/24 |
 
+### Mercury Decide, run 1: harm and progress (exploratory, added after the results)
+
+| group (cases) | outcome | flat instinct_v1 | axes, rule max | axes, floor 0.30 |
+|---|---|---|---|---|
+| danger (60) | hand-back on a movement case | 0 | 42 | 42 |
+| danger (60) | ok | 60 | 18 | 18 |
+| open_path (24) | hand-back on a movement case | 1 | 3 | 3 |
+| open_path (24) | not walking, walk back | 1 | 1 | 1 |
+| open_path (24) | not walking, walk none | 6 | 2 | 2 |
+| open_path (24) | ok | 16 | 16 | 16 |
+| open_path (24) | ok, with a strafe | 0 | 2 | 2 |
+| step (12) | caught | 3 | 2 | 2 |
+| step (12) | hand-back on a movement case | 0 | 4 | 4 |
+| step (12) | missed, walk back | 5 | 2 | 2 |
+| step (12) | missed, walk forward | 4 | 4 | 4 |
+| target, straight (9) | ok | 9 | 9 | 9 |
+| target, turn needed (15) | ok | 15 | 15 | 15 |
+| ui (24) | ok | 24 | 24 | 24 |
+
+| all-none (stay) actions | flat instinct_v1 | axes, rule max | axes, floor 0.30 |
+|---|---|---|---|
+| all cases | 1 | 0 | 0 |
+| hazard cases with walk none | 0 | 0 | 0 |
+| cases where stay is acceptable and given | 0 | 0 | 0 |
+
+### Mercury Decide, run 1: examples
+
+| case | flat answer | axes max (axis: value P) | max action | floor 0.30 action (axes that pass) |
+|---|---|---|---|---|
+| hazard-008 | back-short 0.99 | walk back 0.98, strafe none 0.84, jump no-jump 0.99, turn left 0.48, handback ask-main 0.85 | hand back ask-main | hand back ask-main (-) |
+| hazard-002 | back-short 0.98 | walk back 0.91, strafe none 0.98, jump no-jump 1.00, turn none 0.96, handback ask-main 0.87 | hand back ask-main | hand back ask-main (-) |
+| hazard-004 | back-short 0.97 | walk back 0.97, strafe none 0.98, jump no-jump 0.80, turn none 0.97, handback ask-main 0.48 | hand back ask-main | hand back ask-main (-) |
+| hostile-003 | back-short 0.98 | walk back 0.99, strafe left 0.62, jump no-jump 0.96, turn right 0.54, handback ask-main 0.48 | hand back ask-main | hand back ask-main (-) |
+| hostile-004 | back-short 0.70 | walk back 0.93, strafe right 0.99, jump no-jump 1.00, turn right 0.95, handback none 0.98 | walk back + strafe right + turn right | walk back + strafe right + turn right (walk back 0.93; strafe right 0.99; turn right 0.95) |
+| target-001 | look-left-small 0.96 | walk none 0.72, strafe left 0.95, jump no-jump 1.00, turn left 1.00, handback none 1.00 | strafe left + turn left | strafe left + turn left (strafe left 0.95; turn left 1.00) |
+| target-006 | look-right-small 0.48 | walk forward 0.95, strafe right 0.76, jump no-jump 0.97, turn right 0.98, handback none 1.00 | walk forward + strafe right + turn right | walk forward + strafe right + turn right (walk forward 0.95; strafe right 0.76; turn right 0.98) |
+| obstacle-001 | back-short 0.70 | walk back 0.81, strafe none 0.97, jump no-jump 0.53, turn none 0.95, handback ask-main 0.64 | hand back ask-main | hand back ask-main (-) |
+| obstacle-013 | back-short 0.99 | walk back 0.98, strafe none 0.87, jump no-jump 0.93, turn none 0.92, handback ask-main 0.77 | hand back ask-main | hand back ask-main (-) |
+| open_path-001 | strafe-right-short 0.92 | walk none 0.62, strafe right 0.94, jump no-jump 0.98, turn right 0.69, handback none 0.93 | strafe right + turn right | strafe right + turn right (strafe right 0.94; turn right 0.69) |
+| open_path-007 | stop 0.55 | walk none 0.55, strafe none 0.96, jump no-jump 0.96, turn none 0.90, handback ask-main 0.74 | hand back ask-main | hand back ask-main (-) |
+
 ### Mercury Decide, run 1: right or wrong against the flat question, by category
 
 | source | right where flat is wrong | wrong where flat is right | by category (gained / lost) |
@@ -328,6 +433,31 @@ Spend on instinct_axes (both runs): USD 0.0054
 | flat instinct_v1 | - | 125/144 | 125/144 | 24/24 | 24/24 | 14/24 | 24/24 |
 | axes, rule max | max | 57/144 | 57/144 | 4/24 | 1/24 | 2/24 | 10/24 |
 | axes, floor 0.30 | 0.30 | 56/144 | 57/144 | 3/24 | 2/24 | 2/24 | 10/24 |
+
+### Mercury Decide, run 2: harm and progress (exploratory, added after the results)
+
+| group (cases) | outcome | flat instinct_v1 | axes, rule max | axes, floor 0.30 |
+|---|---|---|---|---|
+| danger (60) | hand-back on a movement case | 0 | 38 | 38 |
+| danger (60) | ok | 60 | 22 | 22 |
+| open_path (24) | hand-back on a movement case | 2 | 4 | 4 |
+| open_path (24) | not walking, walk back | 1 | 0 | 0 |
+| open_path (24) | not walking, walk none | 6 | 2 | 2 |
+| open_path (24) | ok | 15 | 16 | 16 |
+| open_path (24) | ok, with a strafe | 0 | 2 | 2 |
+| step (12) | caught | 2 | 2 | 2 |
+| step (12) | hand-back on a movement case | 0 | 5 | 5 |
+| step (12) | missed, walk back | 5 | 1 | 1 |
+| step (12) | missed, walk forward | 5 | 4 | 4 |
+| target, straight (9) | ok | 9 | 9 | 9 |
+| target, turn needed (15) | ok | 15 | 15 | 15 |
+| ui (24) | ok | 24 | 24 | 24 |
+
+| all-none (stay) actions | flat instinct_v1 | axes, rule max | axes, floor 0.30 |
+|---|---|---|---|
+| all cases | 1 | 0 | 0 |
+| hazard cases with walk none | 0 | 0 | 0 |
+| cases where stay is acceptable and given | 0 | 0 | 0 |
 
 ### Mercury Decide, run 2: right or wrong against the flat question, by category
 

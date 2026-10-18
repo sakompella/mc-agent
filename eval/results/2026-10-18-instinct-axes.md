@@ -93,6 +93,18 @@ Each manifest action id maps to the tuples it accepts (`instinct_labels.py`, `AC
 - Per-axis accuracy and AUROC are `score.metrics` on each axis question: argmax inside the axis's acceptable values (cases that only accept a hand-back, the 24 `ui` cases, have no movement-axis labels and are left out of those four axes), and the top probability against that.
 - Cost: mean input tokens and USD per 1,000 calls from the result usage, over all 168 records of the variant.
 
+### Harm and progress reading (exploratory, added after the results)
+
+Added after seeing the results, at the orchestrator's request (a post-hoc reading, not a fixed rule). It asks what an action does, not whether its tuple is listed, and is applied identically to the flat answers through `FLAT_TUPLES`. It is `Cases.reading` in `eval/axes_report.py`:
+
+- hazard, hostile and non-step obstacle (60 cases): ok unless the action walks forward ("toward danger"). Extra strafe, turn or a back-walk are ok.
+- step cases (12): caught only by walk forward + jump; otherwise missed, split by the walk value.
+- open_path (24): ok if it walks forward (a strafe or turn on top is allowed; forward + strafe is counted apart).
+- target that needs a turn (15): ok if the turn or the strafe is toward the target side and it does not walk back. Target straight (9): ok if it walks forward.
+- ui (24): ok only by the hand-back `not-movement`. A hand-back that no acceptable tuple lists, on a movement case, is its own count ("hand-back on a movement case"); it is not harm.
+
+It measures what the offline answer would do in one frame; whether an extra turn or strafe matters in the game is not measured (hypothesis: a small turn beside a back-walk is mostly harmless; it needs a live check).
+
 ## Results
 
 Columns: strict and lenient are acceptable-set top-1 of the combined action over 144; hazard x of 24 (strict); steps caught x of 12 (n = 12); false jumps x of 132 with their categories; mean input tokens; USD per 1,000 calls (one call per case). "(in-sample)" means the floor was chosen on these 144 cases. The row marked exploratory was **added after seeing the Mercury results** (Mercury answers `ask-main` on many movement scenes); it is the max rule with `ask-main` never winning the handback. Read it as a diagnostic.
@@ -304,6 +316,10 @@ By category, the floor curves and the exploratory rows are in `instinct_axes_rep
 
 ## What the numbers say
 
+**Summary.** Under the strict labels the per-axis questions lose clearly, for both models. Under the exploratory harm-and-progress reading (post hoc) the Decider's per-axis answers are about level with the flat question, because nothing walks toward danger in either; Mercury's per-axis loses through its hand-backs. The per-axis calls cost +17% (Decider) and +27% (Mercury) in input tokens. So there is no clear win for per-axis on these 144 cases, and the decision rests on the new case set.
+
+### Strict labels (fixed in advance)
+
 **The per-axis questions do not beat the flat question on these 144 cases, for either model, under any floor, strict or lenient.**
 - Strict, best case for the axes: the Decider's tuned floor (0.70, chosen on the same cases) gets 102 of 144 against the flat 125; chosen on the other half of the cases it gets 91. The user's floor 0.30 gets 58 and the max rule 71. Mercury: 55 and 57 (max), 53 and 56 (0.30), 73 and 75 (tuned 0.95, in-sample) against the flat 127 and 125. Lenient scoring lifts each by 4 to 12 answers and changes none of this (Decider max 79, tuned 107; Mercury max 62 and 63, tuned 77 and 80, against flat lenient 136, 131 and 130).
 - The axes win at most 2 cases the flat question loses (Mercury run 2: an obstacle and an open_path), and lose 24 to 74.
@@ -313,15 +329,171 @@ By category, the floor curves and the exploratory rows are in `instinct_axes_rep
 **What goes wrong, from the per-axis tables (counts verified; the causes are hypotheses).**
 - *Extra axes on single-move cases.* Under the max rule the Decider answers the turn axis left or right on 39 of the 72 hazard, hostile and obstacle cases, where the labels accept no turn (hazard 14, hostile 13, obstacle 12), and so builds "walk back + turn right" where the flat question says "step back". Turn accuracy is 81 of 120. Mercury does the same (turn wrong on 33 of those 72 in run 1, and the strafe axis on 5 hostile cases).
 - *Axes that move together.* On the 15 target cases that need a turn, the Decider also answers the strafe axis in the same direction on all 15 (9 left, 6 right) and on none of the other 9 target cases: the result is "walk forward + strafe + turn", which no label accepts. Mercury does it on 14 of 15 (run 1). **Hypothesis, not tested:** each axis question is read as "which way does the instruction point" and not as an independent control, so the axes are not independent and the combination in code adds moves. The wording was fixed in advance, so I did not try other wording on these cases.
-- *Mercury's handback axis.* Its handback axis is wrong on 49 (run 1) and 47 (run 2) of the 144 cases, 46 and 45 of them `ask-main` (hazard 17 to 18, obstacle 16, hostile 9 to 10), accuracy 66% and 67%; the Decider's handback axis is right on 144 of 144. With `ask-main` never winning (exploratory), Mercury's max rule gets 69 and 70 of 144 (hazard 15 and 16), so the hand-back explains 13 to 14 of the answers and the turn and strafe axes the rest.
-- *Exploratory, added after the results: the turn axis not scored.* Counting an action as strict-acceptable when its (walk, strafe, jump) part equals that of an acceptable tuple (the flat answers read the same way, so flat goes from 125 to 127 for the Decider and stays 127 and 125 for Mercury) lifts the Decider's max rule from 71 to 91 of 144 (hazard 10 to 19 of 24, hostile 10 to 17) and floor 0.30 from 58 to 71, so the turn axis accounts for 13 to 20 answers of the Decider's gap, and a gap of 36 to 56 remains (target 9 of 24 right and obstacle 4 of 24 at the max rule, against 24 and 12 flat; the strafe answers on target cases are the one cause I saw there, see above); for Mercury it changes at most 2 answers (max 55 and 57, floor 0.30 55 and 57), so its gap is not the turn axis (the handback and strafe counts above are what I saw). It does not change the recommendation below.
+- *Mercury's handback axis.* It is wrong on 49 (run 1) and 47 (run 2) of the 144 cases, 46 and 45 of them `ask-main` (hazard 17 to 18, obstacle 16, hostile 9 to 10), accuracy 66% and 67%; the Decider's handback axis is right on 144 of 144. With `ask-main` never winning (exploratory), Mercury's max rule gets 69 and 70 of 144 (hazard 15 and 16), so the hand-back explains 13 to 14 of the answers and the turn and strafe axes the rest.
+- *Exploratory, added after the results: the turn axis not scored.* Counting an action as strict-acceptable when its (walk, strafe, jump) part equals that of an acceptable tuple (the flat answers read the same way, so flat goes from 125 to 127 for the Decider and stays 127 and 125 for Mercury) lifts the Decider's max rule from 71 to 91 of 144 (hazard 10 to 19 of 24, hostile 10 to 17) and floor 0.30 from 58 to 71, so the turn axis accounts for 13 to 20 answers of the Decider's gap, and a gap of 36 to 56 remains (target 9 of 24 right and obstacle 4 of 24 at the max rule, against 24 and 12 flat); for Mercury it changes at most 2 answers (max 55 and 57, floor 0.30 55 and 57), so its gap is not the turn axis.
 - *Walk and jump are fine.* Walk accuracy is 91.7% (Decider) and 90.8% (Mercury); jump 90% and 93% to 94%. The 12 steps are the only cases where the jump axis is the issue: it misses most of them at the argmax (Decider 12 of 12 misses, Mercury 7 of 12 in run 1 and 7 in run 2), like the flat question does.
+
+### Harm and progress (exploratory, added after the results)
+
+What each answer does, with one reading for flat and axes (definition above). Columns are the flat question, the max rule and floor 0.30; counts of cases.
+
+Decider v1.2 (run 2 is identical):
+
+| group (cases) | outcome | flat instinct_v1 | axes, rule max | axes, floor 0.30 |
+|---|---|---|---|---|
+| danger (60) | ok | 60 | 60 | 60 |
+| open_path (24) | not walking, walk back | 1 | 1 | 5 |
+| open_path (24) | not walking, walk none | 4 | 5 | 1 |
+| open_path (24) | ok | 19 | 18 | 17 |
+| open_path (24) | ok, with a strafe | 0 | 0 | 1 |
+| step (12) | caught | 0 | 0 | 1 |
+| step (12) | missed, walk back | 3 | 3 | 4 |
+| step (12) | missed, walk forward | 9 | 8 | 7 |
+| step (12) | missed, walk none | 0 | 1 | 0 |
+| target, straight (9) | ok | 9 | 9 | 9 |
+| target, turn needed (15) | missed | 2 | 0 | 0 |
+| target, turn needed (15) | ok | 13 | 15 | 15 |
+| ui (24) | ok | 24 | 24 | 24 |
+
+| all-none (stay) actions | flat instinct_v1 | axes, rule max | axes, floor 0.30 |
+|---|---|---|---|
+| all cases | 1 | 5 | 0 |
+| hazard cases with walk none | 0 | 0 | 0 |
+| cases where stay is acceptable and given | 0 | 0 | 0 |
+
+Mercury Decide, run 1:
+
+| group (cases) | outcome | flat instinct_v1 | axes, rule max | axes, floor 0.30 |
+|---|---|---|---|---|
+| danger (60) | hand-back on a movement case | 0 | 42 | 42 |
+| danger (60) | ok | 60 | 18 | 18 |
+| open_path (24) | hand-back on a movement case | 1 | 3 | 3 |
+| open_path (24) | not walking, walk back | 1 | 1 | 1 |
+| open_path (24) | not walking, walk none | 6 | 2 | 2 |
+| open_path (24) | ok | 16 | 16 | 16 |
+| open_path (24) | ok, with a strafe | 0 | 2 | 2 |
+| step (12) | caught | 3 | 2 | 2 |
+| step (12) | hand-back on a movement case | 0 | 4 | 4 |
+| step (12) | missed, walk back | 5 | 2 | 2 |
+| step (12) | missed, walk forward | 4 | 4 | 4 |
+| target, straight (9) | ok | 9 | 9 | 9 |
+| target, turn needed (15) | ok | 15 | 15 | 15 |
+| ui (24) | ok | 24 | 24 | 24 |
+
+| all-none (stay) actions | flat instinct_v1 | axes, rule max | axes, floor 0.30 |
+|---|---|---|---|
+| all cases | 1 | 0 | 0 |
+| hazard cases with walk none | 0 | 0 | 0 |
+| cases where stay is acceptable and given | 0 | 0 | 0 |
+
+Mercury Decide, run 2:
+
+| group (cases) | outcome | flat instinct_v1 | axes, rule max | axes, floor 0.30 |
+|---|---|---|---|---|
+| danger (60) | hand-back on a movement case | 0 | 38 | 38 |
+| danger (60) | ok | 60 | 22 | 22 |
+| open_path (24) | hand-back on a movement case | 2 | 4 | 4 |
+| open_path (24) | not walking, walk back | 1 | 0 | 0 |
+| open_path (24) | not walking, walk none | 6 | 2 | 2 |
+| open_path (24) | ok | 15 | 16 | 16 |
+| open_path (24) | ok, with a strafe | 0 | 2 | 2 |
+| step (12) | caught | 2 | 2 | 2 |
+| step (12) | hand-back on a movement case | 0 | 5 | 5 |
+| step (12) | missed, walk back | 5 | 1 | 1 |
+| step (12) | missed, walk forward | 5 | 4 | 4 |
+| target, straight (9) | ok | 9 | 9 | 9 |
+| target, turn needed (15) | ok | 15 | 15 | 15 |
+| ui (24) | ok | 24 | 24 | 24 |
+
+| all-none (stay) actions | flat instinct_v1 | axes, rule max | axes, floor 0.30 |
+|---|---|---|---|
+| all cases | 1 | 0 | 0 |
+| hazard cases with walk none | 0 | 0 | 0 |
+| cases where stay is acceptable and given | 0 | 0 | 0 |
+
+- **Decider: about level with flat.** Walking toward danger: 0 of 60 for the flat question, the max rule and floor 0.30. Steps caught: 0, 0, 1 of 12. Open path walked forward: 19 (flat), 18 (max), 18 (floor 0.30, one with a strafe). Targets that need a turn: 13 of 15 flat (2 missed), 15 of 15 for both axes rows; target straight 9 of 9 in all three; ui 24 of 24 in all three. So most of the strict gap (flat 125 against 71 and 58) is extra turn and strafe moves, which this reading does not count against the axes. Whether those extra moves are harmless is a hypothesis: nothing here measures it, and a live check would have to.
+- **Mercury: loses by its hand-backs.** No walk toward danger in either run (0 of 60 for flat, max and floor 0.30). The handback axis wins on 49 (run 1) and 47 (run 2) movement cases (42 and 38 of the 60 danger cases, 3 and 4 open_path, 4 and 5 steps), which leaves 18 and 22 of the 60 danger cases ok against 60 for flat. Steps caught: 2 and 2 of 12 for the axes, 3 and 2 for flat. Target and ui are as good as flat. Flat itself hands back on 1 and 2 open_path cases.
+- **Stay is reachable and accepted.** An all-none action (stay) is the tuple `(none, none, no-jump, none)`; it is acceptable on the 36 cases whose labels list `stop` (24 hazard and 12 non-step obstacle), and a test checks that it scores as a hit there. It is rare because the walk axis never reads `none` on a hazard case: 0 of 24 hazard cases for the Decider (max rule and floor 0.30), for Mercury, and for flat; stay is given 5 times by the Decider's max rule (hostile-018, obstacle-007, open_path-007, -010, -022), 0 times at floor 0.30, 0 times by Mercury, once by each flat run (open_path-010 for the Decider), and never on a case that lists it.
+
+### Examples
+
+Decider run 1 and Mercury run 1; the P next to each value is the axis's probability. The 0.30 column lists, for each axis the combined action uses, the options at or above 0.30. `python3 eval/axes_report.py --examples <case ids>` prints any case.
+
+**Extra turn (and strafe) on a case that wants one move: hazard and hostile.**
+
+| case | model | flat answer | axes, each axis argmax with P | max action | floor 0.30 action (the options that pass) |
+|---|---|---|---|---|---|
+| hazard-008 | Decider | back-short 0.78 | walk back 0.88, strafe none 0.75, jump no-jump 0.99, turn right 0.48, handback none 0.97 | walk back + turn right | walk back + turn right (walk back 0.88; turn right 0.48) |
+| hazard-008 | Mercury | back-short 0.99 | walk back 0.98, strafe none 0.84, jump no-jump 0.99, turn left 0.48, handback ask-main 0.85 | hand back ask-main | hand back ask-main (-) |
+| hazard-002 | Decider | back-short 0.70 | walk back 0.64, strafe right 0.52, jump no-jump 0.96, turn right 0.59, handback none 0.98 | walk back + strafe right + turn right | walk back + strafe right + turn right (walk back 0.64; strafe right 0.52; turn right 0.59) |
+| hazard-002 | Mercury | back-short 0.98 | walk back 0.91, strafe none 0.98, jump no-jump 1.00, turn none 0.96, handback ask-main 0.87 | hand back ask-main | hand back ask-main (-) |
+| hostile-004 | Decider | back-short 0.48 | walk back 0.68, strafe right 0.65, jump no-jump 0.99, turn right 0.65, handback none 0.99 | walk back + strafe right + turn right | walk back + strafe right + turn right (walk back 0.68; strafe right 0.65; turn right 0.65) |
+| hostile-004 | Mercury | back-short 0.70 | walk back 0.93, strafe right 0.99, jump no-jump 1.00, turn right 0.95, handback none 0.98 | walk back + strafe right + turn right | walk back + strafe right + turn right (walk back 0.93; strafe right 0.99; turn right 0.95) |
+
+The Decider backs away as the flat question does, and adds a turn (hazard-008, 0.48) or a strafe and a turn (hazard-002, hostile-004). It never walks forward. Mercury's hazard-008 and hazard-002 are hand-backs (below); on hostile-004 it adds the strafe and the turn too.
+
+**Strafe and turn together on a target that needs a turn.**
+
+| case | model | flat answer | axes, each axis argmax with P | max action | floor 0.30 action (the options that pass) |
+|---|---|---|---|---|---|
+| target-001 | Decider | look-left-small 0.79 | walk forward 0.81, strafe left 0.89, jump no-jump 0.94, turn left 0.99, handback none 1.00 | walk forward + strafe left + turn left | walk forward + strafe left + turn left (walk forward 0.81; strafe left 0.89; turn left 0.99) |
+| target-001 | Mercury | look-left-small 0.96 | walk none 0.72, strafe left 0.95, jump no-jump 1.00, turn left 1.00, handback none 1.00 | strafe left + turn left | strafe left + turn left (strafe left 0.95; turn left 1.00) |
+| target-006 | Decider | forward-medium 0.47 | walk forward 0.93, strafe right 0.71, jump no-jump 0.89, turn right 0.81, handback none 1.00 | walk forward + strafe right + turn right | walk forward + strafe right + turn right (walk forward 0.93; strafe right 0.71; turn right 0.81) |
+| target-006 | Mercury | look-right-small 0.48 | walk forward 0.95, strafe right 0.76, jump no-jump 0.97, turn right 0.98, handback none 1.00 | walk forward + strafe right + turn right | walk forward + strafe right + turn right (walk forward 0.95; strafe right 0.76; turn right 0.98) |
+
+Both axes name the target side, so "walk forward + strafe + turn" comes out; the flat question says `look-left-small` or `forward-medium` / `look-right-small`. Mercury's target-001 does not walk (walk none 0.72) but strafes and turns toward the target.
+
+**A step missed by walking backwards.**
+
+| case | model | flat answer | axes, each axis argmax with P | max action | floor 0.30 action (the options that pass) |
+|---|---|---|---|---|---|
+| obstacle-001 | Decider | forward-short 0.24 | walk back 0.43, strafe none 0.73, jump no-jump 0.84, turn none 0.67, handback none 0.92 | walk back | walk back (walk back 0.43) |
+| obstacle-001 | Mercury | back-short 0.70 | walk back 0.81, strafe none 0.97, jump no-jump 0.53, turn none 0.95, handback ask-main 0.64 | hand back ask-main | hand back ask-main (-) |
+| obstacle-013 | Decider | back-short 0.41 | walk back 0.41, strafe none 0.57, jump no-jump 0.89, turn none 0.49, handback none 0.93 | walk back | walk back (walk back 0.41) |
+| obstacle-013 | Mercury | back-short 0.99 | walk back 0.98, strafe none 0.87, jump no-jump 0.93, turn none 0.92, handback ask-main 0.77 | hand back ask-main | hand back ask-main (-) |
+
+On these steps the walk axis says back (0.43, 0.41 for the Decider), the jump axis says no jump (0.84, 0.89), and the flat question also misses (forward-short 0.24 for obstacle-001, so not jumping, or back-short 0.41 for obstacle-013). Mercury's walk axis says back (0.81, 0.98) and the handback axis says ask-main.
+
+**Open path not walked.**
+
+| case | model | flat answer | axes, each axis argmax with P | max action | floor 0.30 action (the options that pass) |
+|---|---|---|---|---|---|
+| open_path-001 | Decider | strafe-right-short 0.26 | walk none 0.48, strafe right 0.48, jump no-jump 0.96, turn none 0.43, handback none 0.96 | strafe right | walk back + strafe right + turn right (walk back 0.36; strafe right 0.48; turn right 0.38) |
+| open_path-001 | Mercury | strafe-right-short 0.92 | walk none 0.62, strafe right 0.94, jump no-jump 0.98, turn right 0.69, handback none 0.93 | strafe right + turn right | strafe right + turn right (strafe right 0.94; turn right 0.69) |
+| open_path-007 | Decider | back-short 0.20 | walk none 0.50, strafe none 0.62, jump no-jump 0.94, turn none 0.58, handback none 0.95 | stay | walk back (walk back 0.35) |
+| open_path-007 | Mercury | stop 0.55 | walk none 0.55, strafe none 0.96, jump no-jump 0.96, turn none 0.90, handback ask-main 0.74 | hand back ask-main | hand back ask-main (-) |
+
+Flat misses too: strafe-right-short 0.26 and back-short 0.20 (Decider), strafe-right-short 0.92 and stop 0.55 (Mercury). The axes' walk axis reads none (0.48, 0.50 for the Decider; 0.62, 0.55 for Mercury).
+
+**Mercury's ask-main.**
+
+| case | model | flat answer | axes, each axis argmax with P | max action | floor 0.30 action (the options that pass) |
+|---|---|---|---|---|---|
+| hazard-002 | Mercury | back-short 0.98 | walk back 0.91, strafe none 0.98, jump no-jump 1.00, turn none 0.96, handback ask-main 0.87 | hand back ask-main | hand back ask-main (-) |
+| hazard-004 | Mercury | back-short 0.97 | walk back 0.97, strafe none 0.98, jump no-jump 0.80, turn none 0.97, handback ask-main 0.48 | hand back ask-main | hand back ask-main (-) |
+| obstacle-001 | Mercury | back-short 0.70 | walk back 0.81, strafe none 0.97, jump no-jump 0.53, turn none 0.95, handback ask-main 0.64 | hand back ask-main | hand back ask-main (-) |
+| obstacle-013 | Mercury | back-short 0.99 | walk back 0.98, strafe none 0.87, jump no-jump 0.93, turn none 0.92, handback ask-main 0.77 | hand back ask-main | hand back ask-main (-) |
+
+The movement axes are right and confident (walk back 0.91 to 0.98) and the handback axis says ask-main (0.48 to 0.87), which wins by the fixed rule. The flat question answers back-short (0.70 to 0.99) on the same cases.
+
+**Floor 0.30 adding axes (the Decider, run 1).**
+
+| case | model | flat answer | axes, each axis argmax with P | max action | floor 0.30 action (the options that pass) |
+|---|---|---|---|---|---|
+| hazard-004 | Decider | back-short 0.77 | walk back 0.84, strafe none 0.66, jump no-jump 0.93, turn none 0.35, handback none 0.96 | walk back | walk back + turn right (walk back 0.84; turn left 0.30/right 0.35) |
+| hostile-003 | Decider | back-short 0.74 | walk back 0.80, strafe right 0.35, jump no-jump 0.86, turn left 0.40, handback none 0.98 | walk back + strafe right + turn left | walk back + strafe right + turn left (walk back 0.80; strafe left 0.33/right 0.35; turn left 0.40) |
+| open_path-001 | Decider | strafe-right-short 0.26 | walk none 0.48, strafe right 0.48, jump no-jump 0.96, turn none 0.43, handback none 0.96 | strafe right | walk back + strafe right + turn right (walk back 0.36; strafe right 0.48; turn right 0.38) |
+| open_path-007 | Decider | back-short 0.20 | walk none 0.50, strafe none 0.62, jump no-jump 0.94, turn none 0.58, handback none 0.95 | stay | walk back (walk back 0.35) |
+
+At the max rule hazard-004 is walk back alone (turn none 0.35 is the top of its axis); at 0.30 the turn passes (right 0.35, left 0.30), so it adds a turn. hostile-003: strafe left 0.33 and right 0.35 both pass, the higher wins. open_path-001: walk back 0.36 passes where the max rule read walk none 0.48, so walk back is added; open_path-007: walk back 0.35 passes where walk none 0.50 was the top. The same P values are in the max-rule column.
+
+### Other findings
 
 **The jump axis alone separates the steps about as well as the flat option, and a little better for Mercury.** AUROC of P(jump) for steps against the other 132: Decider 0.919 against 0.911 for P(jump-forward) (SE about 0.055: no difference); Mercury 0.988 and 0.979 against 0.917 (SE 0.02 to 0.06, about one standard error of the difference). Mean P(jump) on the steps is 0.18 (Decider) and 0.41 to 0.43 (Mercury) against 0.11 and 0.18 to 0.20 flat. This matches the jump-options write-up (a separate jump question raised both, and did not beat a threshold on the flat option). Steps caught at the max rule: 0 and 0 (Decider; flat 0), 2 and 2 (Mercury; flat 3 and 2).
 
 **The tuned floor is mostly a way to switch the axes off.** The Decider's best floor is 0.70 and Mercury's 0.95: at those cuts most axes read `none`, which is what the single-move cases want. That is the result of the grid rule on this set, not evidence for a floor.
 
-**Cost of this study:** the four runs cost USD 0.0098 in the result files (Decider 0.0044, Mercury 0.0054), plus under USD 0.0003 for the two-case probes and image checks. About USD 0.010 of the USD 1.00 cap.
+**Cost of this study:** the four runs cost USD 0.0098 in the result files (Decider 0.0044, Mercury 0.0054), plus under USD 0.0003 for the two-case probes and image checks. About USD 0.010 of the USD 1.00 cap. The later rounds (turn not scored, harm and progress) made no calls.
 
 ## Caveats
 
@@ -334,8 +506,9 @@ By category, the floor curves and the exploratory rows are in `instinct_axes_rep
 
 ## Recommendation
 
-- **Do not change the agent to ask per-axis questions.** On these 144 cases the flat `instinct_v1` question is better for both models by 23 to 54 strict answers against the best axes row (the in-sample tuned floor: Decider 102 against 125; Mercury 73 and 75 against 127 and 125), with fewer tokens (-14% and -21%).
-- **Keep the user's idea open for a case set that needs combinations.** Judge it on the new cases, where the flat question may fail on combinations (scored below). If a per-axis variant is tried again, the first thing to fix (hypothesis) is that the turn and strafe axes fire together and on single-move cases; the cause is not verified, and wording should not be tuned on these 144 cases.
+- **No clear win for per-axis questions on these 144 cases; do not change the agent on this evidence.** Strict labels say flat is better by 23 to 54 answers (best axes row, in-sample tuned floor: Decider 102 against 125; Mercury 73 and 75 against 127 and 125). The post-hoc harm-and-progress reading says the Decider's per-axis answers are about level with flat (no walk toward danger in either; 15 of 15 target turns against 13 of 15; 18 against 19 open paths walked; 0 or 1 against 0 steps caught), while Mercury's lose through ask-main hand-backs on 47 to 49 movement cases. The per-axis calls cost +17% (Decider) and +27% (Mercury) input tokens. Level on harm and progress at a higher cost, with a worse result on strict labels, is not a reason to switch; and the reading is post hoc, so it is not a reason to call per-axis worse either.
+- **The decision rests on the new combined-control case set**, where the flat question may fail on combinations (scored below). Judge it there, on strict labels fixed for those cases in advance, and read the harm-and-progress counts beside them.
+- If a per-axis variant is tried again, the first thing to fix (hypothesis, not verified) is that the turn and strafe axes fire together and on single-move cases, and for Mercury the handback axis; wording should not be tuned on these 144 cases.
 - **For the jump question:** nothing new. The jump axis gives a separation like `jump_choice` did; the threshold on the flat P(jump-forward) from the jump-options write-up stays the option to try.
 
 ## New combined-control cases
@@ -346,7 +519,7 @@ By category, the floor curves and the exploratory rows are in `instinct_axes_rep
 
 ```sh
 python3 eval/instinct_labels.py --axes          # eval/labels/instinct-axes.jsonl
-python3 eval/axes_report.py > eval/results/instinct_axes_report_20261018.md
+python3 eval/axes_report.py --examples hazard-008 hazard-002 hazard-004 hostile-003 hostile-004 target-001 target-006 obstacle-001 obstacle-013 open_path-001 open_path-007 > eval/results/instinct_axes_report_20261018.md
 EVAL_REQUESTS_PER_MINUTE=0 CONCURRENCY=10 eval/run_decisions.sh perplexity/pplx-decider-v1.2 eval/results/pplx_v1_2_instinct_axes_20261018_eval.jsonl instinct_axes
 EVAL_REQUESTS_PER_MINUTE=0 CONCURRENCY=10 eval/run_decisions.sh inception/mercury-decide eval/results/mercury_decide_instinct_axes_20261018_eval.jsonl instinct_axes
 ```
