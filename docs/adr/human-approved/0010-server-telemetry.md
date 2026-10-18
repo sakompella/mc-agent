@@ -6,7 +6,7 @@
 
 ## Context
 
-RCON polling from the M4 every 0.2 s missed exact event times.
+RCON polling from the client machine every 0.2 s missed exact event times.
 
 ## Decision
 

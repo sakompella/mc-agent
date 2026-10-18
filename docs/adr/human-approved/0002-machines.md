@@ -1,6 +1,6 @@
 # 0002. Clients on the M4, server in the M5 Linux VM
 
-- Status: accepted
+- Status: superseded by 0040
 - Date: 2026-10-09
 - Approved by: Owner, 2026-10-07 and 2026-10-09
 
