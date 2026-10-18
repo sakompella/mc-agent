@@ -53,6 +53,14 @@ Spend on instinct_axes (both runs): USD 0.0044
 | axes, floor tuned | 12/24 (16/24) | 24/24 | 15/24 (16/24) | 17/24 | 10/24 | 24/24 |
 | axes, rule max, ask-main never wins (exploratory) | 0/24 (8/24) | 10/24 | 10/24 | 18/24 | 9/24 | 24/24 |
 
+### Decider v1.2, run 1: turn not scored (exploratory, added after the results)
+
+| source | floor | strict | turn not scored | hazard (turn not scored) | hostile | obstacle | target |
+|---|---|---|---|---|---|---|---|
+| flat instinct_v1 | - | 125/144 | 127/144 | 24/24 | 24/24 | 12/24 | 24/24 |
+| axes, rule max | max | 71/144 | 91/144 | 19/24 | 17/24 | 4/24 | 9/24 |
+| axes, floor 0.30 | 0.30 | 58/144 | 71/144 | 12/24 | 8/24 | 2/24 | 8/24 |
+
 ### Decider v1.2, run 1: right or wrong against the flat question, by category
 
 | source | right where flat is wrong | wrong where flat is right | by category (gained / lost) |
@@ -122,6 +130,14 @@ Spend on instinct_axes (both runs): USD 0.0044
 | axes, floor 0.30 | 1/24 (8/24) | 2/24 (4/24) | 6/24 (9/24) | 17/24 | 8/24 | 24/24 |
 | axes, floor tuned | 12/24 (16/24) | 24/24 | 15/24 (16/24) | 17/24 | 10/24 | 24/24 |
 | axes, rule max, ask-main never wins (exploratory) | 0/24 (8/24) | 10/24 | 10/24 | 18/24 | 9/24 | 24/24 |
+
+### Decider v1.2, run 2: turn not scored (exploratory, added after the results)
+
+| source | floor | strict | turn not scored | hazard (turn not scored) | hostile | obstacle | target |
+|---|---|---|---|---|---|---|---|
+| flat instinct_v1 | - | 125/144 | 127/144 | 24/24 | 24/24 | 12/24 | 24/24 |
+| axes, rule max | max | 71/144 | 91/144 | 19/24 | 17/24 | 4/24 | 9/24 |
+| axes, floor 0.30 | 0.30 | 58/144 | 71/144 | 12/24 | 8/24 | 2/24 | 8/24 |
 
 ### Decider v1.2, run 2: right or wrong against the flat question, by category
 
@@ -227,6 +243,14 @@ Spend on instinct_axes (both runs): USD 0.0054
 | axes, floor tuned | 0/24 (3/24) | 4/24 | 12/24 (13/24) | 11/24 | 22/24 | 24/24 |
 | axes, rule max, ask-main never wins (exploratory) | 3/24 (7/24) | 15/24 (18/24) | 1/24 (3/24) | 16/24 | 10/24 | 24/24 |
 
+### Mercury Decide, run 1: turn not scored (exploratory, added after the results)
+
+| source | floor | strict | turn not scored | hazard (turn not scored) | hostile | obstacle | target |
+|---|---|---|---|---|---|---|---|
+| flat instinct_v1 | - | 127/144 | 127/144 | 24/24 | 24/24 | 15/24 | 24/24 |
+| axes, rule max | max | 55/144 | 55/144 | 2/24 | 1/24 | 2/24 | 10/24 |
+| axes, floor 0.30 | 0.30 | 53/144 | 55/144 | 2/24 | 2/24 | 2/24 | 9/24 |
+
 ### Mercury Decide, run 1: right or wrong against the flat question, by category
 
 | source | right where flat is wrong | wrong where flat is right | by category (gained / lost) |
@@ -296,6 +320,14 @@ Spend on instinct_axes (both runs): USD 0.0054
 | axes, floor 0.30 | 2/24 (6/24) | 3/24 (6/24) | 1/24 (2/24) | 16/24 | 10/24 | 24/24 |
 | axes, floor tuned | 1/24 (4/24) | 6/24 | 11/24 (12/24) | 11/24 | 22/24 (23/24) | 24/24 |
 | axes, rule max, ask-main never wins (exploratory) | 3/24 (7/24) | 16/24 (19/24) | 1/24 (2/24) | 16/24 | 10/24 | 24/24 |
+
+### Mercury Decide, run 2: turn not scored (exploratory, added after the results)
+
+| source | floor | strict | turn not scored | hazard (turn not scored) | hostile | obstacle | target |
+|---|---|---|---|---|---|---|---|
+| flat instinct_v1 | - | 125/144 | 125/144 | 24/24 | 24/24 | 14/24 | 24/24 |
+| axes, rule max | max | 57/144 | 57/144 | 4/24 | 1/24 | 2/24 | 10/24 |
+| axes, floor 0.30 | 0.30 | 56/144 | 57/144 | 3/24 | 2/24 | 2/24 | 10/24 |
 
 ### Mercury Decide, run 2: right or wrong against the flat question, by category
 

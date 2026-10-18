@@ -84,6 +84,13 @@ class Cases(NamedTuple):
         )
 
 
+    def ignoring_turn(self, i, action):
+        """Exploratory reading: the action's (walk, strafe, jump) equals that of an acceptable tuple; the turn is not scored."""
+        if not is_move(action):
+            return action in self.tuples[i]
+        return any(is_move(t) and t[:3] == action[:3] for t in self.tuples[i])
+
+
 def load_cases(manifest, labels):
     category = {c["id"]: c["category"] for c in map(json.loads, Path(manifest).read_text().splitlines())}
     rows = read_axes_labels(labels)
@@ -246,6 +253,20 @@ def table_of_options(run_sources, cases, usage):
         print(f"| {source.name} | {label} | {result_cells(evaluate(source.decide, floor, cases))} | {c['input_tokens']:.0f} | {1000 * c['usd']:.4f} |")
 
 
+def table_of_turn_ignored(run_sources, cases):
+    """Added after the results: strict hits when the turn axis is not scored (flat answers read the same way)."""
+    print("| source | floor | strict | turn not scored | hazard (turn not scored) | hostile | obstacle | target |\n|---|---|---|---|---|---|---|---|")
+    for source in run_sources:
+        if source.cut == TUNED or "exploratory" in source.name:
+            continue
+        floor = in_sample_floor(source, cases)
+        actions = evaluate(source.decide, floor, cases)["actions"]
+        hits = {i for i in cases.ids if cases.ignoring_turn(i, actions[i])}
+        by = lambda c: f"{sum(cases.category[i] == c for i in hits)}/{sum(cases.category[i] == c for i in cases.ids)}"
+        strict = evaluate(source.decide, floor, cases)["strict"]
+        print(f"| {source.name} | {'-' if source.cut is None else floor_text(floor)} | {strict}/{len(cases.ids)} | {len(hits)}/{len(cases.ids)} | {by('hazard')} | {by('hostile')} | {by('obstacle')} | {by('target')} |")
+
+
 def table_of_categories(run_sources, cases):
     print("| source | " + " | ".join(CATEGORIES) + " |\n|---|" + "---|" * len(CATEGORIES))
     for source in run_sources:
@@ -393,6 +414,8 @@ def main():
             table_of_options(srcs, cases, usage)
             print(f"\n### {model}, run {n}: by category, strict (lenient in brackets where it differs)\n")
             table_of_categories(srcs, cases)
+            print(f"\n### {model}, run {n}: turn not scored (exploratory, added after the results)\n")
+            table_of_turn_ignored(srcs, cases)
             print(f"\n### {model}, run {n}: right or wrong against the flat question, by category\n")
             table_of_pairs(srcs, cases)
             print(f"\n### {model}, run {n}: per axis (argmax in the axis's acceptable values)\n")

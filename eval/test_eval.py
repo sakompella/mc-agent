@@ -978,6 +978,14 @@ class AxesScoringTests(unittest.TestCase):
         self.assertTrue(cases.lenient("m", ("handback", "not-movement")))
         self.assertFalse(cases.lenient("m", ("handback", "ask-main")))
 
+    def test_ignoring_the_turn_compares_walk_strafe_and_jump_only(self):
+        cases = self.cases()
+        self.assertTrue(cases.ignoring_turn("h", ("none", "none", "no-jump", "right")))
+        self.assertFalse(cases.ignoring_turn("h", ("forward", "none", "no-jump", "right")))
+        self.assertTrue(cases.ignoring_turn("t", ("forward", "none", "no-jump", "right")))
+        self.assertFalse(cases.ignoring_turn("m", ("none", "none", "no-jump", "left")))
+        self.assertTrue(cases.ignoring_turn("m", ("handback", "not-movement")))
+
     def test_counts_steps_caught_false_jumps_and_hazard(self):
         cases = self.cases()
         actions = {
