@@ -57,10 +57,11 @@ def doorway(wall, gap, width, beyond):
     return Geometry(boxes, (centre, wall + beyond))
 
 
-def obstacle(ahead, width, depth, beyond):
-    """A block `ahead` blocks in front and `width - 1` blocks to the left of the line the player faces; the target lies straight on."""
+def obstacle(ahead, width, depth, beyond, drift):
+    """A block `ahead` blocks in front, covering the line the player faces and `width - 1` blocks to the left of it.
+    The target is beyond it and `drift` blocks to the right, where the way is free and the target is in view."""
     box = (-0.5, width - 0.5, ahead - 0.5, ahead + depth - 0.5, WALL_TOP)
-    return Geometry((box,), (0, ahead + depth + beyond))
+    return Geometry((box,), (-drift, ahead + depth + beyond))
 
 
 def step_beside(width, depth, target_lat, target_fwd):
@@ -70,9 +71,12 @@ def step_beside(width, depth, target_lat, target_fwd):
     )
 
 
-def step_ahead(depth, target_lat, target_fwd):
-    """A one-block step across the whole way, right in front of the player, with the target on top of it."""
-    return Geometry(((-EDGE, EDGE, 0.5, depth + 0.5, 1),), (target_lat, target_fwd))
+def step_ahead(target_lat, target_fwd):
+    """A one-block step right in front of the player, 6 blocks wide and one block deeper than the target, which is on top of it."""
+    return Geometry(
+        ((target_lat - 3.5, target_lat + 2.5, 0.5, target_fwd + 1.5, 1),),
+        (target_lat, target_fwd),
+    )
 
 
 @dataclass(frozen=True)
@@ -88,14 +92,14 @@ TEMPLATES = (
     Template(
         "doorway",
         doorway,
-        ((2, 1, 2, 3), (4, 2, 2, 3), (5, 2, 2, 5)),
+        ((2, 1, 2, 1), (4, 2, 3, 2), (5, 2, 2, 1)),
         "Reach the gold blocks on the other side of the wall.",
         0,
     ),
     Template(
         "obstacle",
         obstacle,
-        ((2, 2, 3, 3), (2, 3, 3, 3), (4, 2, 2, 5)),
+        ((2, 2, 1, 3, 3), (2, 3, 2, 2, 3), (2, 2, 2, 4, 4)),
         "Get past the block ahead and reach the gold blocks behind it.",
         0,
     ),
@@ -109,7 +113,7 @@ TEMPLATES = (
     Template(
         "step_ahead",
         step_ahead,
-        ((4, 1, 4), (5, 2, 5), (6, 2, 6)),
+        ((1, 4), (2, 5), (2, 6)),
         "Climb onto the platform ahead and reach the gold blocks on top of it.",
         1,
     ),

@@ -33,6 +33,7 @@ LOOKAHEAD = 2.0
 HEAD_COST = 0.06
 MIN_PROGRESS = 0.8
 EPS = 1e-6
+VIEW_MARGIN = 0.15  # blocks of clearance between the line to the target and a wall's edge
 WALL_TOP = 3  # blocks; anything taller than one block is a wall, a step is one
 
 
@@ -232,6 +233,16 @@ def judge(geometry, ticks=WINDOW_TICKS):
             )
         )
     return verdicts
+
+
+def target_visible(geometry, margin=VIEW_MARGIN):
+    """Whether the straight line from the player's eye to the target clears every wall by `margin` blocks, so the target is not hidden behind one."""
+    rects = [
+        (b[0] - margin, b[1] + margin, b[2] - margin, b[3] + margin)
+        for b in geometry.boxes
+        if b[4] > 1
+    ]
+    return _sees(rects, (0.0, 0.0), geometry.target)
 
 
 def active_axes(control):

@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from combined_geometry import Geometry, active_axes, judge
+from combined_geometry import Geometry, active_axes, judge, target_visible
 from eval_combined import MANIFEST, PER_TEMPLATE, TEMPLATES, scene
 
 CASES = [scene(i) for i in range(PER_TEMPLATE * len(TEMPLATES))]
@@ -45,6 +45,10 @@ class CombinedSetTests(unittest.TestCase):
             self.assertGreaterEqual(
                 progress[best] - max(singles, default=0), 0.4, case["id"]
             )
+
+    def test_the_target_is_not_hidden_behind_a_wall(self):
+        for case in CASES:
+            self.assertTrue(target_visible(geometry_of(case)), case["id"])
 
     def test_labels_do_not_change_when_the_half_second_is_a_tick_shorter_or_longer(
         self,

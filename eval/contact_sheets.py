@@ -13,7 +13,7 @@ cases = list(map(json.loads, manifest.read_text().splitlines()))
 groups = defaultdict(list)
 for case in cases:
     if "setting" in case:
-        groups[case.get("template", case["category"])].append(case)
+        groups[f'{case["category"]}-{case["template"]}' if "template" in case else case["category"]].append(case)
 (root / "contact_sheets").mkdir(exist_ok=True)
 for category, cases in groups.items():
     for start in range(0, len(cases), 12):
