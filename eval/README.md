@@ -52,6 +52,50 @@ EVAL_REQUESTS_PER_MINUTE=0 CONCURRENCY=10 eval/run_decisions.sh perplexity/pplx-
 
 `perception-v2.jsonl` (issue #34) is 96 of the manifest's images with one objective and the same two questions on every case (`hostile_visible`, `hazard`, with hazard negatives), so a no-image run is at chance; `python3 eval/perception_v2.py` makes it from the manifest and `perception-v2-audit.jsonl`, and `score.py --manifest eval/perception-v2.jsonl` scores it. Results: `eval/results/2026-10-18-perception-v2.md`.
 
+## Combined-control cases (combined-v1)
+
+An audit of the 144 action cases in `manifest.jsonl` found no case where holding two keys at once is the right short control, except walk plus turn (turning alone is already accepted there) and walk plus jump (the 12 steps). So the flat instinct question (one of 11 options, one axis each) and the per-axis question (`instinct_axes`: walk, strafe, jump, turn, and hand-back) could not be compared fairly. `manifest-combined-v1.jsonl` is a second, small case set for that: 24 cases, 4 templates x 6, images in `images/combined-v1/`. It is separate from `manifest.jsonl`, which is not touched.
+
+Build and check it like the main set (on the M4, with the stack up; `tools/eval_combined.py` wraps `eval_gen.py`'s capture):
+
+```sh
+python3 tools/eval_combined.py                    # or --id combined-007, --template doorway, --setting arena
+uv run --with pillow python eval/contact_sheets.py eval/manifest-combined-v1.jsonl
+python3 eval/validate.py eval/manifest-combined-v1.jsonl
+(cd tools && python3 -m unittest test_combined_geometry test_eval_combined)
+```
+
+### Labels
+
+Each case has one `action` question (the 9 old action choices, so old adapters can read it) with these label fields:
+
+- `acceptable_tuples`: a list of `[walk, strafe, jump, turn]`, with walk `forward|back|none`, strafe `left|right|none`, jump `jump|no` and turn `left|right|none`. A hand-back would be `["handback", "not-movement"]`; no case in this set accepts it.
+- `best_tuple`: one tuple from that list.
+- `jump_needed`: true when the best tuple jumps (the target is on a step). A jump in a case where it is false is a false jump, whether or not the tuple is listed as acceptable.
+- `acceptable` and `best`: the old action ids of the acceptable tuples that have one, so old tools still read the file (`forward`, `forward_left` and `forward_right` mean walk, walk + turn left and walk + turn right, as the old choices say; `strafe_*`, `jump_forward`, `backward`, `stop`). The list can be empty, because most combined tuples have no old id. `validate.py` accepts that when `acceptable_tuples` is there. The old ids are read literally here: `forward_left` is walk + turn, not a turn alone, so a mapping to the agent's `look-left-small` has to come from `acceptable_tuples`.
+
+**The rule**, applied at construction from the geometry and before any model result (`tools/combined_geometry.py`): a tuple is acceptable iff holding it for about 0.5 s from the start pose makes progress toward the objective and does not end pressed against a solid (a wall, or a step it cannot climb). So a single-axis tuple is acceptable whenever it makes progress safely; the combined tuple is only the best.
+
+Made exact:
+
+- **Movement.** 10 ticks (0.5 s) of the game's walk speed, 4.317 blocks/s from the first tick (the ramp-up is ignored); walk and strafe together are normalised, as in the game. A turn is one 15 degree look, applied at the start, like `look-left-small`. A jump is the game's: an initial rise of 0.42 blocks per tick under gravity 0.08 and drag 0.98, enough to climb one block. The player is 0.6 wide. Solids stop the move one axis at a time. "Pressed" means the last tick's move was stopped by a solid.
+- **Progress.** The cost to go is the shortest path to the target around the walls (walls grown by the player's half width; a step one block tall is walked over) plus 0.06 blocks per degree between the facing and the point 2 blocks ahead on that path. A tuple makes progress when the cost to go falls by at least 0.8 blocks, so one 15 degree turn toward the way in (0.9) is enough on its own, and a step backward that happens to shorten the path is not.
+- **Best.** Among the acceptable tuples within 80% of the highest progress, the one with the fewest active axes (walk, strafe, jump, turn each count one); ties go to more progress. A jump that gains nothing is therefore never in the best.
+- **Checks on every case** (`tools/test_eval_combined.py`): the best tuple is acceptable, has at least two active axes and leads every acceptable single-axis tuple by at least 0.4 blocks; the acceptable set is the same for 9 and 11 ticks (a tick is 0.05 s), so no label hangs on contact timing; mirrored cases have mirrored labels; the manifest holds the labels the code derives. The constants are fixed by this text and the code, chosen before any model result. They shape what counts as progress, so they are part of the set's version: a change makes `combined-v2`.
+
+### Templates
+
+Every template has the feature on the left or the right (mirrored), three distances, and the goal named in plain words (the objective never says which keys to press and never says which side). Walls and steps cycle through six block types; floor, time of day and place follow `eval_gen.py`'s cycle; 6 of the 24 are arena scenes and the rest natural; the 4 last cases (far, right) are the hard split. Case id is `combined-NNN`, 6 per template in the order below.
+
+| Template | Scene | Why the best tuple is combined |
+|---|---|---|
+| `doorway` | A 3-high wall across the way, 2 to 5 blocks ahead, with an opening on one side; the gold blocks are behind it. | The wall ends a straight walk; a sidestep alone moves along the wall without gaining ground; walk + strafe toward the opening both advances and lines up with it. |
+| `obstacle` | A block (2 or 3 wide, 3 high) ahead and a little to one side of the line to the gold blocks, which are beyond it. | Walking straight is stopped by the block (near levels); walk + strafe away from it keeps moving while it clears the block. At the far level walking straight is still safe for half a second, and walk + turn away from the block starts the bend. |
+| `step_beside` | A one-block platform starting at the player's front corner on one side, the gold blocks on top. | The platform stops a walk or a sidestep that is not a jump; walk + strafe (or walk + turn) with a jump climbs it and moves toward the target. |
+| `step_ahead` | A one-block platform across the whole way, right in front, the gold blocks on top and a little to one side. | The step needs a jump now; walk + jump with a turn (or strafe) toward the target climbs it and faces the way on. |
+
+What each template's best tuple is, per level, comes from the code (`python3 -c "import eval_combined"` from `tools/`, or read `questions[0].best_tuple` in the manifest); this table gives the reasons, not the tuples.
+
 ## Score on the M4
 
 ```sh
