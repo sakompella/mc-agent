@@ -194,7 +194,7 @@ class SyncServerTests(unittest.TestCase):
         return "".join(f"{k}={v}\n" for k, v in SITE.items()) + f"MC_SERVER_DIR={server_dir}\n"
 
     def test_local_sync_server_builds_the_given_directory(self):
-        target = self.root.parent / "scratch" / "server"
+        target = self.root.parent / "scratch dir" / "server"
         done = self.mc("sync-server", str(target), site_env=self.local_site_env(self.root))
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual((target / "plugins" / "lamo-telemetry.jar").read_text(), "plugin-jar\n")

@@ -46,6 +46,7 @@ else
   server_log() { cat "$(console_log)"; }
   server_tail() { tail -n 20 ${1:+-F} "$(console_log)"; }
 fi
+quoted() { printf %q "$1"; }
 is_loaded() { launchctl print "$DOMAIN/$(label "$1")" >/dev/null 2>&1; }
 guard_log() { ls -t "$ROOT"/logs/hidden-client/guard-world-*.jsonl 2>/dev/null | head -1; }
 
@@ -155,7 +156,8 @@ esac
 # Build the lamo-telemetry plugin (the jar is reproducible), copy it next to its sha256 check, then move it into
 # plugins/ in one rename so a running server never sees a half-written jar. Paper loads it on the next restart.
 install_plugin() {
-  local src=$ROOT/server-plugin/lamo-telemetry plugins=$1/plugins sha remote_sha
+  local src=$ROOT/server-plugin/lamo-telemetry plugins sha remote_sha
+  plugins=$(quoted "$1/plugins")  # quoted for the shell on the server, which reads the on_server strings
   (cd "$src" && ./gradlew --no-daemon -q jar)
   sha=$(sha256_of < "$src/build/libs/lamo-telemetry.jar")
   on_server "mkdir -p $plugins/LamoTelemetry && cat > $plugins/lamo-telemetry.jar.new" < "$src/build/libs/lamo-telemetry.jar"
@@ -172,10 +174,11 @@ install_plugin() {
 # The files the server side needs from the checkout, laid out as in the repo under $MC_SERVER_DIR in the VM: server/, the
 # site.env reader setup_server.py imports, and the four site.env keys server.properties is made from (mode 600: one is the RCON password).
 export_to_vm() {
+  local dir; dir=$(quoted "$MC_SERVER_DIR")
   git -C "$ROOT" ls-files -z server bench/site_env.py | COPYFILE_DISABLE=1 tar -C "$ROOT" -cf - --null -T - |
-    on_server "mkdir -p $MC_SERVER_DIR && tar -xf - -C $MC_SERVER_DIR"
+    on_server "mkdir -p $dir && tar -xf - -C $dir"
   grep -E '^MC_(SERVER_HOST|SERVER_PORT|RCON_PORT|RCON_PASSWORD)=' "$RUN/site.env" |
-    on_server "mkdir -p $MC_SERVER_DIR/run && umask 077 && cat > $MC_SERVER_DIR/run/site.env"
+    on_server "mkdir -p $dir/run && umask 077 && cat > $dir/run/site.env"
   on_server "mkdir -p .config/systemd/user && cat > .config/systemd/user/$UNIT" < "$ROOT/server/clef-mc.service"
   sctl daemon-reload
 }
@@ -189,7 +192,7 @@ cmd_sync_server() {
   if [[ -n ${MC_SERVER_SSH:-} ]]; then
     [[ $dir == "$MC_SERVER_DIR/server" ]] || { echo "in the VM the server directory is $MC_SERVER_DIR/server, the unit's WorkingDirectory; not $dir" >&2; return 2; }
     export_to_vm
-    on_server "SERVER_DIR=$dir bash $MC_SERVER_DIR/server/run.sh setup"
+    on_server "SERVER_DIR=$(quoted "$dir") bash $(quoted "$MC_SERVER_DIR/server/run.sh") setup"
   else
     run_sh_in "$dir" setup
   fi
