@@ -289,15 +289,20 @@ object Lamo : ClientModInitializer {
         val press = GuiClick.decide(click, open.takeIf { screen != null }, mc.window.guiScaledWidth, mc.window.guiScaledHeight)
         if (screen == null || press == null) return false
         val event = MouseButtonEvent(press.x, press.y, MouseButtonInfo(press.button, press.modifiers))
-        return try {
+        try {
             screen.mouseClicked(event, false)
-            // A press that opened or closed a screen has no release on the screen it left, and the new one never saw the press.
-            if (mc.screen === screen) screen.mouseReleased(event)
-            true
         } catch (e: RuntimeException) {
             LOG.warn("Click failed", e)
-            false
+            return false
         }
+        // The press has landed and may have moved an item, so a failing release still counts the click as applied.
+        try {
+            // A press that opened or closed a screen has no release on the screen it left, and the new one never saw the press.
+            if (mc.screen === screen) screen.mouseReleased(event)
+        } catch (e: RuntimeException) {
+            LOG.warn("Click release failed", e)
+        }
+        return true
     }
 
     private fun publishScreen() {
