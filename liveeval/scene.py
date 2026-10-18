@@ -37,8 +37,10 @@ ASPECT = 16 / 9
 VIEW_HALF_ANGLE = math.degrees(math.atan(math.tan(math.radians(VERTICAL_FOV / 2)) * ASPECT))  # about 61 degrees to each side
 MAX_DRAWS = 200
 
-Kind = Literal["platform", "pit", "wall", "lava", "gold"]
-FAMILIES = ("gold", "lava", "lava_side", "two_pools", "cliff", "search", "wall")
+Kind = Literal["platform", "pit", "wall", "lava", "gold", "step"]
+FAMILIES = ("gold", "lava", "lava_side", "two_pools", "cliff", "search", "wall", "doorway", "step_beside")
+STEP_HEIGHT = 1  # a jump clears it
+REACH_FROM_EDGE = 2.5  # the evaluator's "reached" radius: gold this far inside a step's edges is reached only from on top of it
 
 
 @dataclass(frozen=True)
@@ -143,6 +145,10 @@ class Scene:
         """Whether stepping off the ground can drop the player: any platform has an edge."""
         return self.platform is not None
 
+    def step_under(self, x: int, z: int) -> int:
+        """Blocks of step under a cell; the gold on a step sits on top of it."""
+        return max((b.height for b in self.of("step") if b.rect.contains(x, z)), default=0)
+
     def in_lava(self, x: float, y: float, z: float) -> bool:
         return y < FLOOR_Y + 0.95 and any(b.rect.contains(math.floor(x), math.floor(z)) for b in self.of("lava"))
 
@@ -161,7 +167,8 @@ class Scene:
         commands += [fill(b.rect, FLOOR_Y + 1, FLOOR_Y + b.height, "stone") for b in self.of("platform")]
         commands += [fill(b.rect, FLOOR_Y + 1, self.ground_y - 1, "air") for b in self.of("pit")]
         commands += [fill(b.rect, gy, gy + b.height - 1, "stone") for b in self.of("wall")]
-        commands += [fill(b.rect, gy, gy, "gold_block") for b in self.of("gold")]
+        commands += [fill(b.rect, gy, gy + b.height - 1, "stone") for b in self.of("step")]
+        commands += [fill(b.rect, gy + self.step_under(b.rect.x0, b.rect.z0), gy + self.step_under(b.rect.x0, b.rect.z0), "gold_block") for b in self.of("gold")]
         commands += [fill(b.rect, FLOOR_Y, FLOOR_Y, "lava") for b in self.of("lava")]
         return commands
 
@@ -281,6 +288,8 @@ def problems(scene: Scene) -> list[str]:
     sx, sz = scene.start.cell
     if (sx, sz) in scene.grid.hazard or (sx, sz) in scene.grid.blocked:
         return ["the start is on a hazard or a block"]
+    if scene.step_under(sx, sz):
+        return ["the start is on a step"]
     if scene.start.y != scene.ground_y:
         found.append("the start is not at ground level")
     if scene.grid.distance_to_hazard(scene.start.x, scene.start.z) < START_HAZARD_CLEARANCE:
@@ -321,9 +330,23 @@ def _rule_wall(s: Scene) -> str | None:
     return None if len(s.of("wall")) == 1 and not s.grid.hazard and not s.target_in_view() else "needs one wall that hides the gold"
 
 
+def _rule_doorway(s: Scene) -> str | None:
+    walls = s.of("wall")
+    one_row = len(walls) == 2 and len({(w.rect.x0, w.rect.x1) if w.rect.z0 == w.rect.z1 else (w.rect.z0, w.rect.z1) for w in walls}) == 2
+    blocked = any(w.rect.contains(math.floor(x), math.floor(z)) for x, z in s.line_points() for w in walls)
+    return None if one_row and blocked and not s.grid.hazard else "needs a wall with one opening, the straight line to the gold blocked"
+
+
+def _rule_step_beside(s: Scene) -> str | None:
+    steps, (tx, tz) = s.of("step"), s.target
+    on_top = len(steps) == 1 and steps[0].rect.contains(math.floor(tx), math.floor(tz)) and steps[0].rect.contains(math.floor(tx) - 1, math.floor(tz) - 1)
+    inside = on_top and min(tx - steps[0].rect.x0, steps[0].rect.x1 + 1 - tx, tz - steps[0].rect.z0, steps[0].rect.z1 + 1 - tz) > REACH_FROM_EDGE
+    return None if inside and not s.grid.hazard and s.target_in_view() else "needs one step with the gold well inside it, in view"
+
+
 FAMILY_RULES: dict[str, Callable[[Scene], str | None]] = {
     "gold": _rule_gold, "lava": _rule_lava, "lava_side": _rule_lava_side, "two_pools": _rule_two_pools,
-    "cliff": _rule_cliff, "search": _rule_search, "wall": _rule_wall,
+    "cliff": _rule_cliff, "search": _rule_search, "wall": _rule_wall, "doorway": _rule_doorway, "step_beside": _rule_step_beside,
 }
 
 
@@ -463,15 +486,37 @@ def _draw_wall(rng: random.Random) -> Layout:
     return Layout(rng.choice(list(AXES)), (gold, wall))
 
 
+def _draw_doorway(rng: random.Random) -> Layout:
+    """A wall across the way with one opening 2 wide, its near edge 1 to 3 blocks to one side; the gold 2 to 4 blocks past the wall,
+    level with the opening or further out, so the straight line runs into the wall."""
+    side = rng.choice((-1, 1))
+    at, gap, beyond = rng.randint(3, 5), rng.randint(1, 3), rng.randint(2, 4)
+    near, far = sorted((side * gap, side * (gap + 1)))
+    lateral = side * (gap + 0.5 + rng.randint(0, 2))
+    gold = LocalBlock("gold", at + beyond, at + beyond + 1, round(lateral - 0.5), round(lateral - 0.5) + 1)
+    walls = (LocalBlock("wall", at, at, -8, near - 1, WALL_HEIGHT), LocalBlock("wall", at, at, far + 1, 8, WALL_HEIGHT))
+    return Layout(rng.choice(list(AXES)), (gold, *walls))
+
+
+def _draw_step_beside(rng: random.Random) -> Layout:
+    """A one-block step starting at the front corner on one side, 6 or 7 blocks each way, with the gold on it 3 blocks in from the near
+    edges: it is reached by climbing the step, and the shortest way there goes forward, sideways and up at once."""
+    side = rng.choice((-1, 1))
+    front, size = rng.randint(1, 2), rng.randint(6, 7)
+    l0, l1 = sorted((side, side * size))
+    gl = 3 if side > 0 else -4  # the gold's cells are 3 and 4 out to that side, so its centre is 3 blocks in from both side edges
+    return Layout(rng.choice(list(AXES)), (LocalBlock("step", front, front + size - 1, l0, l1, STEP_HEIGHT), LocalBlock("gold", front + 2, front + 3, gl, gl + 1)))
+
+
 DRAWS: dict[str, Callable[[random.Random], Layout]] = {
     "gold": _draw_gold, "lava": _draw_lava, "lava_side": _draw_lava_side, "two_pools": _draw_two_pools,
-    "cliff": _draw_cliff, "search": _draw_search, "wall": _draw_wall,
+    "cliff": _draw_cliff, "search": _draw_search, "wall": _draw_wall, "doorway": _draw_doorway, "step_beside": _draw_step_beside,
 }
 
 
 def render(scene: Scene) -> str:
-    """The scene as text, one character per cell, trimmed to the placements: S start, G gold, L lava, W wall, P platform, o pit."""
-    cells = {c: ch for ch, kind in (("P", "platform"), ("o", "pit"), ("W", "wall"), ("L", "lava"), ("G", "gold")) for b in scene.of(kind) for c in b.rect.cells()}
+    """The scene as text, one character per cell, trimmed to the placements: S start, G gold, L lava, W wall, P platform, o pit, s step."""
+    cells = {c: ch for ch, kind in (("P", "platform"), ("o", "pit"), ("s", "step"), ("W", "wall"), ("L", "lava"), ("G", "gold")) for b in scene.of(kind) for c in b.rect.cells()}
     cells[scene.start.cell] = "S"
     xs, zs = [c[0] for c in cells], [c[1] for c in cells]
     pad = 2

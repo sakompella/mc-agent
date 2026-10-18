@@ -108,6 +108,16 @@ class FamilyShapes(unittest.TestCase):
             open_floor = replace(scene, blocks=tuple(b for b in scene.blocks if b.kind != "wall"))
             self.assertGreater(scene.path_length(), open_floor.path_length())
 
+    def test_the_step_beside_gold_sits_on_the_step_out_of_reach_from_the_floor(self):
+        for seed in SEEDS:
+            scene = Scene.from_seed("step_beside", seed)
+            step, gold = scene.of("step")[0], scene.of("gold")[0]
+            self.assertTrue(all(step.rect.contains(*cell) for cell in gold.rect.cells()))
+            floor_cells = [(x, z) for x in range(step.rect.x0 - 1, step.rect.x1 + 2) for z in range(step.rect.z0 - 1, step.rect.z1 + 2) if not step.rect.contains(x, z)]
+            self.assertGreater(min(Rect(x, z, x, z).distance_to(*scene.target) for x, z in floor_cells), 2.5, seed)
+            gold_fill = next(c for c in scene.commands() if c.endswith("gold_block"))
+            self.assertEqual(int(gold_fill.split()[2]), S.FLOOR_Y + 1 + step.height)
+
     def test_the_four_yaws_all_turn_up(self):
         self.assertEqual({Scene.from_seed("gold", seed).start.yaw for seed in SEEDS}, {0, 90, 180, 270})
 
