@@ -286,7 +286,7 @@ class SyncServerTests(unittest.TestCase):
         site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@vm"\nMC_SERVER_DIR=clef-server\n'
         done = self.mc("sync-server", "/tmp/elsewhere", site_env=site_env)
         self.assertEqual(done.returncode, 2)
-        self.assertIn("WorkingDirectory", done.stderr)
+        self.assertIn("over ssh the server directory is clef-server/server", done.stderr)
         self.assertEqual(self.calls.read_text(), "")
 
     def test_vm_sync_server_copies_the_tracked_files_and_runs_setup_there(self):
@@ -302,6 +302,15 @@ class SyncServerTests(unittest.TestCase):
         self.assertEqual((vm / "server" / "plugins" / "lamo-telemetry.jar").read_text(), "plugin-jar\n")
         self.assertTrue((self.home / ".config" / "systemd" / "user" / "clef-mc.service").exists())
         self.assertIn("systemctl --user daemon-reload", self.calls.read_text())
+
+    def test_ssh_sync_server_without_a_unit_installs_none(self):
+        site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@host"\nMC_SERVER_DIR=mc-server\n'
+        done = self.mc("sync-server", site_env=site_env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(os.access(self.home / "mc-server" / "server" / "run.sh", os.X_OK))
+        self.assertTrue((self.home / "mc-server" / "server" / "server.properties").exists())
+        self.assertFalse((self.home / ".config").exists())
+        self.assertNotIn("systemctl", self.calls.read_text())
 
 
 if __name__ == "__main__":

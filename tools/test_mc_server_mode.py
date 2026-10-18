@@ -84,5 +84,25 @@ class VmServerTests(unittest.TestCase):
             self.assertNotIn("run.sh status", checkout.recorded())
 
 
+class SshRunShServerTests(unittest.TestCase):
+    """MC_SERVER_SSH without MC_SERVER_UNIT: the server's own copy of run.sh, run through ssh."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.checkout = Checkout(Path(directory.name), 'MC_SERVER_SSH="ssh host"\nMC_SERVER_DIR=mc-server\n')
+
+    def test_status_runs_the_remote_run_sh(self):
+        out = self.checkout.mc("status")
+        self.assertIn("== server (server/run.sh over ssh)", out)
+        self.assertIn("ssh host bash mc-server/server/run.sh status", self.checkout.recorded())
+        self.assertNotIn("run.sh status", self.checkout.recorded())  # the checkout's own run.sh stays out of it
+
+    def test_down_stops_the_remote_run_sh(self):
+        self.checkout.mc("down")
+        self.assertIn("ssh host bash mc-server/server/run.sh stop", self.checkout.recorded())
+        self.assertFalse([call for call in self.checkout.recorded() if "systemctl" in call])
+
+
 if __name__ == "__main__":
     unittest.main()

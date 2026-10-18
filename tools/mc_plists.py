@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write the dev.lamo.mc.* LaunchAgent plists into run/launchd/. Prints their paths.
 
-Only the client runs on the M4. The server is a systemd user unit in the Linux VM (server/clef-mc.service).
+Only the client runs from launchd. tools/mc.sh starts the server on the host run/site.env names.
 """
 from __future__ import annotations
 

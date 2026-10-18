@@ -9,13 +9,14 @@ Rules:
 
 - New decisions an agent makes go in `ai-approved/`.
 - Move an ADR to `human-approved/` only when the user explicitly approves it, and update its `Approved by` line with who and when.
-- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0039.
+- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0041.
 - To change a decision, write a new ADR that supersedes the old one, and set the old one's status to `superseded by NNNN`.
+- ADRs hold no machine-specific facts: no host names, addresses or per-machine paths. Name a role (client machine, server host, inference host); which machine holds it lives in `RUNBOOK.md` and `CONTEXT.md`.
 
 | ADR | Decision | Approved by |
 |---|---|---|
 | [0001](human-approved/0001-screenshot-only-agent.md) | Screenshot-only agent (historical, superseded by 0030) | user |
-| [0002](human-approved/0002-machines.md) | Clients on the M4, server in the M5 Linux VM | user |
+| [0002](human-approved/0002-machines.md) | Machine assignments (superseded by 0040) | user |
 | [0003](human-approved/0003-paper-vanilla-server.md) | Paper server that plays like vanilla | user |
 | [0004](human-approved/0004-client-settings.md) | Client settings | user |
 | [0005](human-approved/0005-player-name.md) | The agent player is `lamo` | user |
@@ -53,3 +54,4 @@ Rules:
 | [0037](ai-approved/0037-mind-and-movement-switch-action-mode.md) | The mind and movement can switch the action mode; movement looks in on cruise (one bullet superseded by 0038) | agent |
 | [0038](ai-approved/0038-review-hears-damage.md) | The cruise review hears the damage since the last review | agent |
 | [0039](ai-approved/0039-gui-click-at-a-point.md) | The bridge clicks a point of the screen, not a slot index | agent |
+| [0040](ai-approved/0040-machine-roles-server-on-any-host.md) | Machine roles; the server runs on any host that `run/site.env` names (supersedes 0002) | agent |

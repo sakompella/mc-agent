@@ -4,7 +4,7 @@ Server, client and bridge. Commands live in `../RUNBOOK.md`.
 
 ## Where it runs
 
-The server runs in the M5's Linux VM (`mac-b-vm`). See `../RUNBOOK.md` for commands. The hidden client and the bridge run on the M4 (`mac-a`, 32 GB; see [ADR-0002](adr/human-approved/0002-machines.md)).
+The server runs on `server-box` (NixOS, x86_64), started over ssh with `server/run.sh`; the M5's Linux VM (`mac-b-vm`) and the M4 are the other hosts. See `../RUNBOOK.md` for commands and how to switch. The hidden client and the bridge run on the M4 (`mac-a`, 32 GB; see [ADR-0002](adr/human-approved/0002-machines.md)).
 
 ## Server
 
@@ -12,11 +12,11 @@ Paper 1.21.11 build 132, started by `server/run.sh`. The script pins the build a
 
 | Setting | Value |
 | --- | --- |
-| Host | Linux VM `mac-b-vm` on the M5, `~/clef-server/server`, systemd user unit `clef-mc.service`, OpenJDK 21.0.12 |
-| Address | `100.64.0.9:25565` (Tailscale only), offline mode, whitelist enforced (`lamo`, `owner_player`) |
+| Host | `server-box`, `~/mc-server/server`, `server/run.sh` over ssh (no systemd unit), OpenJDK 21.0.12.1 from the user's Nix profile |
+| Address | `100.64.0.7:25565` (Tailscale only), offline mode, whitelist enforced (`lamo`, `owner_player`) |
 | Java flags | Aikar's flags, `-Xms256M -Xmx3G` |
 | View and simulation distance | 6 |
-| RCON | `100.64.0.9:25575`; host, port and password in `run/site.env` (untracked, see `run/site.env.example`) |
+| RCON | `100.64.0.7:25575`; host, port and password in `run/site.env` (untracked, see `run/site.env.example`) |
 | Idle kick | off (`player-idle-timeout=0`) |
 
 The `lithium` and `vanilla` variants of `run.sh` still run Fabric. Paper settings and the reason for each are in `../server/PAPER_CONFIG.md`.
@@ -27,8 +27,8 @@ The `lithium` and `vanilla` variants of `run.sh` still run Fabric. Paper setting
 
 The `lamo-telemetry` plugin (`../server-plugin/lamo-telemetry/`, installed by `tools/mc.sh sync-server`, loaded at server start) writes what happens to `lamo` to JSONL on the server: a position sample every tick during a run, plus damage with cause, deaths, respawns, teleports, game mode changes, inventory open and close, joins and quits, chat, commands and block changes. It is for the evaluator only, like RCON. The agent never sees it.
 
-- Runs are marked over RCON: `lamo run start <id>`, `lamo run stop`, `lamo run status`. Each run is one file, `plugins/LamoTelemetry/runs/<id>.jsonl` in the VM.
-- `liveeval/` marks every run and pulls the file over the VM's ssh target (`MC_SERVER_SSH`). The plugin opens no port. Format and event list: `../server-plugin/lamo-telemetry/README.md`.
+- Runs are marked over RCON: `lamo run start <id>`, `lamo run stop`, `lamo run status`. Each run is one file, `plugins/LamoTelemetry/runs/<id>.jsonl` on the server host.
+- `liveeval/` marks every run and pulls the file over the server host's ssh target (`MC_SERVER_SSH`), or reads it on disk for a server on the M4. The plugin opens no port. Format and event list: `../server-plugin/lamo-telemetry/README.md`.
 - Cost. Capture takes about 55 us of main-thread time per tick. Inside one server process, tick time with recording on minus off was +0.04 +/- 0.03 ms with the player idle and 0.00 +/- 0.06 ms with an agent walking (mean of 5 s `tick query` windows, 24 to 36 per state). Measure again with `bench/plugin_overhead.py`.
 - A run left open by a dead process is closed by the next `live_eval` run. The server needs a restart to load a changed jar. Restart it only while holding `run/arena.lock` (see LIVE_TESTS.md).
 

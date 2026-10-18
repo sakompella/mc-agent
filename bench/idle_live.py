@@ -2,7 +2,7 @@
 """Sample MSPT, RSS and CPU of the running server (client connected) for a fixed time.
 
 Same windows and result shape as server_bench.py idle; does not start or stop the server.
-With MC_SERVER_SSH in run/site.env the server runs in the VM: its pid, RSS and CPU are read there over ssh,
+With MC_SERVER_SSH in run/site.env the server runs on that host (the VM, server-box): its pid, RSS and CPU are read there over ssh,
 and the result gets the TCP round-trip time from this Mac to the game port.
 Writes bench/results/<variant>-idle-<timestamp>.json.
 """
@@ -33,9 +33,11 @@ def main():
     env = site_env.load()
     prefix = tuple(shlex.split(env["MC_SERVER_SSH"])) if "MC_SERVER_SSH" in env else ()
     if prefix:
-        unit = env.get("MC_SERVER_UNIT", "clef-mc.service")
-        pid = int(subprocess.run([*prefix, "systemctl", "--user", "show", unit, "-p", "MainPID", "--value"],
-                                 capture_output=True, text=True, check=True).stdout)
+        if "MC_SERVER_UNIT" in env:
+            ask = ["systemctl", "--user", "show", env["MC_SERVER_UNIT"], "-p", "MainPID", "--value"]
+        else:  # tools/mc.sh runs the server with run.sh over ssh, which writes run.pid
+            ask = ["cat", shlex.quote(f"{env['MC_SERVER_DIR']}/server/run.pid")]
+        pid = int(subprocess.run([*prefix, *ask], capture_output=True, text=True, check=True).stdout)
         variant = "paper"
     else:
         pid = int((SERVER / "run.pid").read_text())
