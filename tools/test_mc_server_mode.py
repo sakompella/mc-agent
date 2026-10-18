@@ -39,11 +39,12 @@ class Checkout:
         (self.server_dir / "server" / "logs").mkdir()
         (self.server_dir / "server" / "logs" / "console-paper.log").write_text("[Server thread/INFO]: Done (3.1s)!\n")
         self.bin = directory / "bin"
-        for tool in ("launchctl", "curl", "ssh"):
+        for tool in ("launchctl", "curl", "ssh", "pkill"):  # a real pkill would end the live game
             executable(self.bin / tool, RECORDING_SCRIPT)
 
     def mc(self, *args: str) -> str:
-        env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "CALLS": str(self.calls)}
+        # HOME too: down removes the client's plist link from ~/Library/LaunchAgents.
+        env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "CALLS": str(self.calls), "HOME": str(self.root.parent)}
         env = {k: v for k, v in env.items() if not k.startswith("MC_")}
         return subprocess.run(["bash", str(self.root / "tools" / "mc.sh"), *args], env=env, capture_output=True, text=True).stdout
 
@@ -61,6 +62,11 @@ class LocalServerTests(unittest.TestCase):
         out = self.checkout.mc("status")
         self.assertIn("== server (server/run.sh on this Mac)\n  running pid 4242 variant paper", out)
         self.assertIn("run.sh status", self.checkout.recorded())
+        self.assertFalse([call for call in self.checkout.recorded() if call.startswith("ssh")])
+
+    def test_down_stops_the_local_run_sh(self):
+        self.checkout.mc("down")
+        self.assertIn("run.sh stop", self.checkout.recorded())
         self.assertFalse([call for call in self.checkout.recorded() if call.startswith("ssh")])
 
     def test_server_log_is_the_console_log_run_sh_writes(self):
