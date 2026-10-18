@@ -203,6 +203,60 @@ class InputRequestTest {
         rejects(Gson().toJson(mapOf("hold" to listOf("forward", name))))
     }
 
+    private fun clickFields(click: ClickRequest): Map<String, Any> =
+        mapOf("x" to click.x, "y" to click.y, "button" to click.button.wire, "shift" to click.shift, "screen" to click.screen)
+
+    private fun clickBody(fields: Map<String, Any?>): String = Gson().newBuilder().serializeNulls().create().toJson(mapOf("click" to fields))
+
+    @HegelTest
+    fun everyValidClickSurvivesTheWire(tc: TestCase) {
+        val click = tc.draw(clicks, "click")
+        assertEquals(InputRequest(click = click), InputRequest.parse(clickBody(clickFields(click))))
+    }
+
+    @HegelTest
+    fun aClickOutsideTheFrameIsRejected(tc: TestCase) {
+        val click = tc.draw(clicks, "click")
+        val outside = tc.draw(doubles().min(-1e6).max(1e6), "outside")
+        tc.assume(outside < 0.0 || outside > 1.0)
+        val axis = tc.draw(sampledFrom(listOf("x", "y")), "axis")
+        rejects(clickBody(clickFields(click) + (axis to outside)))
+        assertThrows<IllegalArgumentException> { ClickRequest(outside, click.y, click.button, click.shift, click.screen) }
+    }
+
+    @HegelTest
+    fun anyUnknownClickFieldIsRejected(tc: TestCase) {
+        val click = tc.draw(clicks, "click")
+        val field = tc.draw(text(), "field")
+        tc.assume(field !in clickFields(click).keys)
+        rejects(clickBody(clickFields(click) + (field to 1)))
+    }
+
+    @HegelTest
+    fun anyButtonOutsideTheSetIsRejected(tc: TestCase) {
+        val click = tc.draw(clicks, "click")
+        val button = tc.draw(text(), "button")
+        tc.assume(button != "left" && button != "right")
+        rejects(clickBody(clickFields(click) + ("button" to button)))
+    }
+
+    @Test
+    fun aClickNeedsAPointAndAScreenAndTakesLeftWithoutShiftByDefault() {
+        val minimal = InputRequest.parse("""{"click":{"x":0.5,"y":1,"screen":7}}""")
+        assertEquals(ClickRequest(0.5, 1.0, ClickButton.LEFT, shift = false, screen = 7), minimal.click)
+        assertEquals(null, InputRequest.parse("{}").click)
+        for (body in listOf("""{"click":null}""", """{"click":5}""", """{"click":[]}""", """{"click":{}}""",
+            """{"click":{"x":0.5,"y":0.5}}""", """{"click":{"x":0.5,"screen":1}}""", """{"click":{"y":0.5,"screen":1}}""",
+            """{"click":{"x":0.5,"y":0.5,"screen":0}}""", """{"click":{"x":0.5,"y":0.5,"screen":-1}}""",
+            """{"click":{"x":0.5,"y":0.5,"screen":1.5}}""", """{"click":{"x":0.5,"y":0.5,"screen":"1"}}""",
+            """{"click":{"x":"0.5","y":0.5,"screen":1}}""", """{"click":{"x":NaN,"y":0.5,"screen":1}}""",
+            """{"click":{"x":1e999,"y":0.5,"screen":1}}""", """{"click":{"x":0.5,"y":0.5,"screen":1,"shift":1}}""",
+            """{"click":{"x":0.5,"y":0.5,"screen":1,"button":null}}""", """{"click":{"x":0.5,"y":0.5,"screen":1,"button":"middle"}}""",
+            """{"click":{"x":0.5,"x":0.5,"y":0.5,"screen":1}}""", """{"click":{"x":0.5,"y":0.5,"screen":1},"click":{"x":0.5,"y":0.5,"screen":1}}""")) {
+            rejects(body)
+        }
+    }
+
     @HegelTest
     fun arbitraryTextIsParsedOrRejectedNeverCrashes(tc: TestCase) {
         val body = tc.draw(text(), "body")

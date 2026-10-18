@@ -78,7 +78,7 @@ internal object BridgeHttp {
             "/input" -> {
                 if (method == "GET") {
                     val applied = Lamo.INPUT.applied
-                    return json(x, 200, mapOf("applied_seq" to applied.seq, "applied_at_ms" to applied.atMs, "now_ms" to System.currentTimeMillis()))
+                    return json(x, 200, mapOf("applied_seq" to applied.seq, "applied_at_ms" to applied.atMs, "now_ms" to System.currentTimeMillis(), "refused_seqs" to applied.refused))
                 }
                 expect(method, "POST")
                 val body = x.requestBody.readNBytes(MAX_BODY_BYTES + 1)

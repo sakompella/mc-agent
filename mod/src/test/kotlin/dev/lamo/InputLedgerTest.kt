@@ -1,5 +1,9 @@
 package dev.lamo
 
+import dev.hegel.Generators.booleans
+import dev.hegel.Generators.lists
+import dev.hegel.HegelTest
+import dev.hegel.TestCase
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -23,6 +27,7 @@ class InputLedgerTest {
         ledger.drain(nowMs = 1_000) {
             order += it.holdMs
             coveredWhileApplying += ledger.applied.seq
+            true
         }
 
         assertEquals((1L..5L).toList(), order)
@@ -34,7 +39,7 @@ class InputLedgerTest {
     fun `a drain with nothing queued leaves what was applied as it was`() {
         val ledger = InputLedger(capacity = 4)
         ledger.offer(request(1))
-        ledger.drain(nowMs = 10) {}
+        ledger.drain(nowMs = 10) { true }
         ledger.drain(nowMs = 20) { error("nothing is queued") }
         assertEquals(InputLedger.Applied(seq = 1, atMs = 10), ledger.applied)
     }
@@ -45,10 +50,10 @@ class InputLedgerTest {
         assertEquals(1L, ledger.offer(request(1)))
         assertEquals(2L, ledger.offer(request(2)))
         assertNull(ledger.offer(request(3)))
-        ledger.drain(nowMs = 5) {}
+        ledger.drain(nowMs = 5) { true }
         assertEquals(3L, ledger.offer(request(4)))
         val applied = ArrayList<Long>()
-        ledger.drain(nowMs = 6) { applied += it.holdMs }
+        ledger.drain(nowMs = 6) { applied += it.holdMs; true }
         assertEquals(listOf(4L), applied)
         assertEquals(3L, ledger.applied.seq)
     }
@@ -75,8 +80,25 @@ class InputLedgerTest {
         assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS))
 
         val drained = ArrayList<Long>()
-        ledger.drain(nowMs = 0) { drained += it.holdMs }
+        ledger.drain(nowMs = 0) { drained += it.holdMs; true }
         assertEquals((1L..(threads * perThread).toLong()).map { offered[it] }, drained)
         assertEquals((threads * perThread).toLong(), ledger.applied.seq)
+    }
+
+    @HegelTest
+    fun `the applied number covers every input drained, and the refused numbers are exactly those the apply step refused, the newest few`(tc: TestCase) {
+        val rounds = tc.draw(lists(lists(booleans()).maxSize(120)).maxSize(4), "which inputs each round refuses")
+        val ledger = InputLedger(capacity = 128)
+        val refusedByNumber = HashSet<Long>()
+        var drained = 0L
+        for (round in rounds) {
+            val tags = round.indices.map { drained + it + 1 }
+            tags.forEach { assertEquals(it, ledger.offer(request(it))) }
+            round.forEachIndexed { i, refuses -> if (refuses) refusedByNumber += tags[i] }
+            ledger.drain(nowMs = 1) { it.holdMs !in refusedByNumber }
+            drained += round.size
+            assertEquals(drained, ledger.applied.seq)
+        }
+        assertEquals(refusedByNumber.sorted().takeLast(InputLedger.MAX_REFUSED), ledger.applied.refused)
     }
 }

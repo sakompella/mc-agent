@@ -13,6 +13,8 @@ import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
 import net.minecraft.client.gui.screens.DeathScreen
+import net.minecraft.client.input.MouseButtonEvent
+import net.minecraft.client.input.MouseButtonInfo
 import org.lwjgl.system.SharedLibrary
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -271,11 +273,31 @@ object Lamo : ClientModInitializer {
                 taps.add(action)
             }
             Minecraft.getInstance().player?.turn(request.yawDeg / 0.15, request.pitchDeg / 0.15)
+            request.click?.let(::click) ?: true
         }
         for (action in holds.expire(now)) down(action, false)
         val noScreen = Minecraft.getInstance().screen == null
         for (action in holds.held) down(action, noScreen)
         publishScreen()
+    }
+
+    /** Presses and releases the click's point on the open screen as a mouse would, or refuses it (false) and does nothing; see [GuiClick.decide]. */
+    private fun click(click: ClickRequest): Boolean {
+        val mc = Minecraft.getInstance()
+        val screen = mc.screen
+        val open = screens.observe(screen)
+        val press = GuiClick.decide(click, open.takeIf { screen != null }, mc.window.guiScaledWidth, mc.window.guiScaledHeight)
+        if (screen == null || press == null) return false
+        val event = MouseButtonEvent(press.x, press.y, MouseButtonInfo(press.button, press.modifiers))
+        return try {
+            screen.mouseClicked(event, false)
+            // A press that opened or closed a screen has no release on the screen it left, and the new one never saw the press.
+            if (mc.screen === screen) screen.mouseReleased(event)
+            true
+        } catch (e: RuntimeException) {
+            LOG.warn("Click failed", e)
+            false
+        }
     }
 
     private fun publishScreen() {
