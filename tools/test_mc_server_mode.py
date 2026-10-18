@@ -1,0 +1,81 @@
+"""tools/mc.sh drives the server in the VM when run/site.env sets MC_SERVER_SSH, else the one in $MC_SERVER_DIR/server
+on this Mac through its run.sh. Runs a copy of mc.sh in a temporary checkout with fake launchctl, curl, run.sh and ssh.
+No game, no network."""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+MC_SH = Path(__file__).parent / "mc.sh"
+RECORDING_SCRIPT = '#!/bin/sh\necho "$(basename "$0") $*" >> "$CALLS"\n'
+FAKE_RUN_SH = RECORDING_SCRIPT + 'echo "running pid 4242 variant paper"\n'
+
+
+def executable(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(0o755)
+
+
+class Checkout:
+    """A temporary checkout holding tools/mc.sh, its run/site.env, and a server directory with a fake run.sh."""
+
+    def __init__(self, directory: Path, site_env: str):
+        self.root = directory / "checkout"
+        self.server_dir = directory / "elsewhere"
+        self.calls = directory / "calls.log"
+        self.calls.touch()
+        (self.root / "tools").mkdir(parents=True)
+        shutil.copy(MC_SH, self.root / "tools" / "mc.sh")
+        (self.root / "client").mkdir()
+        (self.root / "client" / "player_name.txt").write_text("lamo\n")
+        (self.root / "run").mkdir()
+        (self.root / "run" / "site.env").write_text(site_env.replace("$SERVER_DIR", str(self.server_dir)))
+        executable(self.server_dir / "server" / "run.sh", FAKE_RUN_SH)
+        (self.server_dir / "server" / ".variant").write_text("paper\n")
+        (self.server_dir / "server" / "logs").mkdir()
+        (self.server_dir / "server" / "logs" / "console-paper.log").write_text("[Server thread/INFO]: Done (3.1s)!\n")
+        self.bin = directory / "bin"
+        for tool in ("launchctl", "curl", "ssh"):
+            executable(self.bin / tool, RECORDING_SCRIPT)
+
+    def mc(self, *args: str) -> str:
+        env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "CALLS": str(self.calls)}
+        env = {k: v for k, v in env.items() if not k.startswith("MC_")}
+        return subprocess.run(["bash", str(self.root / "tools" / "mc.sh"), *args], env=env, capture_output=True, text=True).stdout
+
+    def recorded(self) -> list[str]:
+        return self.calls.read_text().splitlines()
+
+
+class LocalServerTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.checkout = Checkout(Path(directory.name), "MC_SERVER_HOST=127.0.0.1\nMC_SERVER_DIR=$SERVER_DIR\n")
+
+    def test_status_asks_the_local_run_sh(self):
+        out = self.checkout.mc("status")
+        self.assertIn("== server (server/run.sh on this Mac)\n  running pid 4242 variant paper", out)
+        self.assertIn("run.sh status", self.checkout.recorded())
+        self.assertFalse([call for call in self.checkout.recorded() if call.startswith("ssh")])
+
+    def test_server_log_is_the_console_log_run_sh_writes(self):
+        self.assertIn("Done (3.1s)!", self.checkout.mc("logs", "server"))
+
+
+class VmServerTests(unittest.TestCase):
+    def test_status_asks_systemd_in_the_vm(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkout = Checkout(Path(directory), 'MC_SERVER_SSH="ssh user@vm"\nMC_SERVER_UNIT=clef-mc.service\n')
+            out = checkout.mc("status")
+            self.assertIn("== server (systemd in the VM)", out)
+            self.assertIn("ssh user@vm systemctl --user show clef-mc.service -p ActiveState -p SubState -p MainPID -p NRestarts", checkout.recorded())
+            self.assertNotIn("run.sh status", checkout.recorded())
+
+
+if __name__ == "__main__":
+    unittest.main()

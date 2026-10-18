@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Persistent Minecraft stack. The hidden client runs on this Mac as a user LaunchAgent. The dedicated server
-# runs in the Linux VM as a systemd user unit, reached over ssh. Settings come from run/site.env.
+# Persistent Minecraft stack. The hidden client runs on this Mac as a user LaunchAgent. Settings come from run/site.env.
+# With MC_SERVER_SSH set, the dedicated server runs in the Linux VM as a systemd user unit, reached over ssh.
+# Without it, the server runs on this Mac from $MC_SERVER_DIR/server (default: this checkout) through server/run.sh.
 # Usage: tools/mc.sh up | reset | down | status | sync-server | logs [-f] [server|client|guard]
 set -euo pipefail
 
@@ -12,16 +13,35 @@ BRIDGE=http://127.0.0.1:8766
 PLAYER=$(cat "$ROOT/client/player_name.txt")
 RCON="python3 $ROOT/bench/rcon.py"
 [[ -f $RUN/site.env ]] && source "$RUN/site.env"
-: "${MC_SERVER_SSH:?set MC_SERVER_SSH in run/site.env (see run/site.env.example)}"
-MC_SERVER_DIR=${MC_SERVER_DIR:-clef-server}
-UNIT=${MC_SERVER_UNIT:-clef-mc.service}
 # Open plains with a clear view (seed 424242), chosen from frames in logs/scene/grid2.jpg.
 SPAWN_XYZ="900 77 101"
 SPAWN_POSE="900.5 77 101.5 0 5"
 
 label() { echo "dev.lamo.mc.$1"; }
-vm() { $MC_SERVER_SSH "$@"; }  # word-split on purpose: the value is a command line
-sctl() { vm systemctl --user "$@"; }
+
+if [[ -n ${MC_SERVER_SSH:-} ]]; then
+  MC_SERVER_DIR=${MC_SERVER_DIR:-clef-server}
+  UNIT=${MC_SERVER_UNIT:-clef-mc.service}
+  on_server() { $MC_SERVER_SSH "$@"; }  # word-split on purpose: the value is a command line
+  sctl() { on_server systemctl --user "$@"; }
+  server_where="systemd in the VM"
+  server_start() { if [[ $(sctl is-active "$UNIT") == active ]]; then echo "server already running"; else sctl start "$UNIT"; fi; }
+  server_stop() { sctl stop "$UNIT"; }
+  server_state() { sctl show "$UNIT" -p ActiveState -p SubState -p MainPID -p NRestarts || echo "  vm unreachable"; }
+  server_log() { on_server "journalctl --user -o cat --no-pager _SYSTEMD_INVOCATION_ID=\$(systemctl --user show -p InvocationID --value $UNIT)"; }
+  server_tail() { on_server journalctl --user -u "$UNIT" -n 20 --no-pager ${1:+-f}; }  # $1 non-empty: follow
+else
+  MC_SERVER_DIR=${MC_SERVER_DIR:-$ROOT}
+  SERVER=$MC_SERVER_DIR/server
+  on_server() { bash -c "$1"; }
+  server_where="server/run.sh on this Mac"
+  server_start() { if "$SERVER/run.sh" status >/dev/null; then echo "server already running"; else "$SERVER/run.sh" start paper; fi; }
+  server_stop() { "$SERVER/run.sh" stop; }
+  server_state() { echo "  $("$SERVER/run.sh" status)"; }
+  console_log() { echo "$SERVER/logs/console-$(cat "$SERVER/.variant").log"; }  # run.sh truncates it on each start
+  server_log() { cat "$(console_log)"; }
+  server_tail() { tail -n 20 ${1:+-F} "$(console_log)"; }
+fi
 is_loaded() { launchctl print "$DOMAIN/$(label "$1")" >/dev/null 2>&1; }
 guard_log() { ls -t "$ROOT"/logs/hidden-client/guard-world-*.jsonl 2>/dev/null | head -1; }
 
@@ -55,7 +75,6 @@ wait_for() {  # seconds, description, command...
   echo "timed out waiting for $what" >&2; return 1
 }
 
-server_log() { vm "journalctl --user -o cat --no-pager _SYSTEMD_INVOCATION_ID=\$(systemctl --user show -p InvocationID --value $UNIT) $*"; }
 server_done() { server_log | grep -q 'Done ('; }
 bridge_up() { bridge_get /health | grep -q '"ok":true'; }
 
@@ -73,7 +92,7 @@ cmd_up() {
     echo "clearing an earlier guard breach record:"; head -c 200 "$RUN/guard-breach.json"; echo
     mv "$RUN/guard-breach.json" "$RUN/guard-breach.previous.json"
   fi
-  if [[ $(sctl is-active "$UNIT") == active ]]; then echo "server already running"; else sctl start "$UNIT"; fi
+  server_start
   wait_for 240 "server Done" server_done
   set_scene
   retire_old_agent
@@ -101,7 +120,7 @@ cmd_down() {
   retire_old_agent
   pkill -f 'tools/guard/guard' 2>/dev/null || true
   pkill -9 -f 'lamo.handshake=' 2>/dev/null || true  # a game left behind by a dead guard
-  sctl stop "$UNIT"
+  server_stop
   unload_agent server  # an old M4 server agent, from before the server moved to the VM
   echo down
 }
@@ -109,8 +128,8 @@ cmd_down() {
 cmd_status() {
   echo "== client (launchd)"
   launchctl print "$DOMAIN/$(label client)" 2>/dev/null | grep -E '^\s(state|pid|last exit code|runs) =' || echo "  not loaded"
-  echo "== server (systemd in the VM)"
-  sctl show "$UNIT" -p ActiveState -p SubState -p MainPID -p NRestarts || echo "  vm unreachable"
+  echo "== server ($server_where)"
+  server_state
   echo "== server address"; echo "  ${MC_SERVER_HOST:-127.0.0.1}:${MC_SERVER_PORT:-25565}"
   echo "== bridge /health"; bridge_get /health || echo "unreachable"; echo
   echo "== client memory"; tail -n 3 "$RUN/logs/client-rss.log" 2>/dev/null || echo "  no samples yet"
@@ -132,22 +151,25 @@ install_plugin() {
   local src=$ROOT/server-plugin/lamo-telemetry plugins=$MC_SERVER_DIR/server/plugins sha remote_sha
   (cd "$src" && ./gradlew --no-daemon -q jar)
   sha=$(sha256_of < "$src/build/libs/lamo-telemetry.jar")
-  vm "mkdir -p $plugins/LamoTelemetry && cat > $plugins/lamo-telemetry.jar.new" < "$src/build/libs/lamo-telemetry.jar"
-  remote_sha=$(vm "sha256sum $plugins/lamo-telemetry.jar.new" | cut -d' ' -f1)
+  on_server "mkdir -p $plugins/LamoTelemetry && cat > $plugins/lamo-telemetry.jar.new" < "$src/build/libs/lamo-telemetry.jar"
+  remote_sha=$(on_server "sha256sum $plugins/lamo-telemetry.jar.new" | cut -d' ' -f1)
   if [[ $remote_sha != "$sha" ]]; then
-    vm "rm -f $plugins/lamo-telemetry.jar.new"
-    echo "lamo-telemetry sha256 mismatch: local $sha, VM $remote_sha" >&2; return 1
+    on_server "rm -f $plugins/lamo-telemetry.jar.new"
+    echo "lamo-telemetry sha256 mismatch: built $sha, server copy $remote_sha" >&2; return 1
   fi
-  vm "mv $plugins/lamo-telemetry.jar.new $plugins/lamo-telemetry.jar"
-  vm "cat > $plugins/LamoTelemetry/player_name.txt" < "$ROOT/client/player_name.txt"
+  on_server "mv $plugins/lamo-telemetry.jar.new $plugins/lamo-telemetry.jar"
+  on_server "cat > $plugins/LamoTelemetry/player_name.txt" < "$ROOT/client/player_name.txt"
   echo "lamo-telemetry.jar sha256 $sha (restart the server to load a changed jar)"
 }
 
 # Install server/run.sh, the systemd unit and the lamo-telemetry plugin in the VM. Worlds and server.properties are never touched.
+# A server on this Mac runs its checkout's own run.sh, so it only gets the plugin.
 cmd_sync_server() {
-  vm "cat > $MC_SERVER_DIR/server/run.sh && chmod +x $MC_SERVER_DIR/server/run.sh" < "$ROOT/server/run.sh"
-  vm "mkdir -p .config/systemd/user && cat > .config/systemd/user/$UNIT" < "$ROOT/server/clef-mc.service"
-  sctl daemon-reload
+  if [[ -n ${MC_SERVER_SSH:-} ]]; then
+    on_server "cat > $MC_SERVER_DIR/server/run.sh && chmod +x $MC_SERVER_DIR/server/run.sh" < "$ROOT/server/run.sh"
+    on_server "mkdir -p .config/systemd/user && cat > .config/systemd/user/$UNIT" < "$ROOT/server/clef-mc.service"
+    sctl daemon-reload
+  fi
   install_plugin
   echo synced
 }
@@ -158,7 +180,7 @@ cmd_logs() {
   which=${1:-all}
   local files=()
   case $which in
-    server) vm journalctl --user -u "$UNIT" -n 20 --no-pager ${follow[@]+-f}; return ;;
+    server) server_tail ${follow[@]+follow}; return ;;
     client) files=("$RUN/logs/client.log") ;;
     guard) files=("$(guard_log)") ;;
     all) files=("$RUN/logs/client.log" "$(guard_log)") ;;
