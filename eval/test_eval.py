@@ -20,6 +20,7 @@ import jump_options_report as jump_report
 from instinct_labels import label_rows, merge_forward_ids, merged_label_rows
 from detections import THRESHOLDS, read_detector_records
 from perception_table import BASE_RESULTS, table
+from perception_v2 import OBJECTIVE, v2_cases
 from score import auroc_delong, baselines, metrics, read_labels, score
 
 CASE = {
@@ -1095,6 +1096,61 @@ class DetectorRecordTests(unittest.TestCase):
         self.assertEqual(report["choices"]["hazard"]["recall"], {"lava": {"n": 1, "correct": 1}})
         self.assertEqual(report["choices"]["side"]["given"], {"none": 1})
         self.assertEqual(report["binary"]["lava_water"], {"n": 1, "n_positive": 1, "auroc": None, "auroc_se": None})
+
+
+class PerceptionV2Tests(unittest.TestCase):
+    folder = Path(__file__).parent
+
+    @classmethod
+    def setUpClass(cls):
+        read = lambda name: [json.loads(line) for line in (cls.folder / name).read_text().splitlines()]
+        cls.manifest, cls.audit, cls.v2 = read("manifest.jsonl"), read("perception-v2-audit.jsonl"), read("perception-v2.jsonl")
+
+    def test_the_committed_set_is_what_the_script_makes_from_the_manifest_and_the_audit(self):
+        audit = {row["id"]: row for row in self.audit}
+        self.assertEqual(self.v2, [json.loads(json.dumps(row)) for row in v2_cases(self.manifest, audit)])
+
+    def test_every_case_has_the_same_objective_and_questions_so_only_the_image_differs(self):
+        self.assertEqual(len(self.v2), 96)
+        self.assertEqual({visible_input(case)["state"]["objective"] for case in self.v2}, {OBJECTIVE})
+        # The no-image request is the same for every case, so a no-image model cannot tell the cases apart.
+        self.assertEqual(len({json.dumps(visible_input(case), sort_keys=True) for case in self.v2}), 1)
+        self.assertEqual([q["id"] for q in self.v2[0]["questions"]], ["hostile_visible", "hazard"])
+
+    def test_questions_are_the_manifests_wording(self):
+        manifest = {q["id"]: q for case in self.manifest for q in case["questions"]}
+        for case in self.v2:
+            for q in case["questions"]:
+                self.assertEqual({k: q[k] for k in ("text", "choices")}, {k: manifest[q["id"]][k] for k in ("text", "choices")})
+
+    def test_the_labels_follow_the_scene_construction_and_agree_with_the_audit(self):
+        audit = {row["id"]: row for row in self.audit}
+        counts = Counter()
+        for case in self.v2:
+            hostile, hazard = (q["acceptable"] for q in case["questions"])
+            row = audit[case["source_case"]]
+            self.assertEqual((hostile, hazard), ([row["hostile_label"]], [row["hazard_label"]]), case["id"])
+            counts[hostile[0], hazard[0]] += 1
+        self.assertEqual(counts, {("yes", "none"): 36, ("no", "none"): 36, ("no", "lava"): 8, ("no", "water"): 8, ("no", "cliff"): 8})
+
+    def test_cases_reuse_the_manifest_images_and_keep_their_metadata(self):
+        source = {case["id"]: case for case in self.manifest}
+        for case in self.v2:
+            old = source[case["source_case"]]
+            self.assertEqual(case["id"], "v2-" + old["id"])
+            self.assertEqual(case["set"], "perception-v2")
+            for key in ("image", "category", "setting", "split", "difficulty", "provenance"):
+                self.assertEqual(case[key], old[key])
+            self.assertTrue((self.folder / case["image"]).exists())
+
+    def test_a_case_the_audit_did_not_accept_is_refused(self):
+        audit = {row["id"]: row for row in self.audit}
+        audit["hazard-003"] = {**audit["hazard-003"], "verdict": "rejected"}
+        with self.assertRaisesRegex(ValueError, "hazard-003 is not accepted"):
+            v2_cases(self.manifest, audit)
+        del audit["hazard-003"]
+        with self.assertRaisesRegex(ValueError, "hazard-003 is not accepted"):
+            v2_cases(self.manifest, audit)
 
 
 class PerceptionTableTests(unittest.TestCase):
