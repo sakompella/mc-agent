@@ -1116,5 +1116,142 @@ class DecisionScoresUnchangedTests(unittest.TestCase):
             self.assertEqual({k: scored[name][k] for k in report}, report, name)
 
 
+BASE_RESULT = {
+    "Clef-Flash 4-bit (local MLX, M5)": ("minecraft_eval_final.jsonl", "local"),
+    "OpenJev (Codiv)": ("openjev_eval.jsonl", "openjev"),
+    "d1-3B (local MPS, M5)": ("d1_eval.jsonl", "d1-3b"),
+    "d1-omni-600M (local MPS, M5)": ("d1_eval.jsonl", "d1-omni-600m"),
+    "Clef-Flash (Cloudflare)": ("clef_cloud_flash_eval.jsonl", "clef_cloud_flash"),
+    "Clef 27B (Cloudflare)": ("clef_cloud_27b_eval.jsonl", "clef_cloud_27b"),
+    "Decider v1.1 (pplx-decider-v1.1-27b)": ("pplx_eval.jsonl", "pplx"),
+    "Decider v1.2": ("pplx_v1_2_instinct_20261017_eval.jsonl", "pplx_v1_2"),
+    "Decider Flash v1.2": ("pplx_flash_v1_2_instinct_20261017_eval.jsonl", "pplx_flash_v1_2"),
+    "Claude Haiku 5.5": ("haiku_messages_eval.jsonl", "haiku"),
+    "gpt-6-luna emulation": ("luna_emulated_eval.jsonl", "luna_emulated"),
+    "Mercury Decide": ("mercury_decide_eval.jsonl", "mercury_decide"),
+    "Mercury Decide :free": ("mercury_decide_free_eval.jsonl", "mercury_decide_free"),
+    "d1-ultra": ("liquid_d1_ultra_eval.jsonl", "liquid_d1_ultra"),
+    "GPT-6 Luna Decisions": ("luna_decisions_eval.jsonl", "luna_decisions"),
+    "Clef 27B (OpenRouter)": ("or_clef_eval.jsonl", "or_clef"),
+    "Clef Flash (OpenRouter)": ("or_clef_flash_eval.jsonl", "or_clef_flash"),
+    "Clef Omni (OpenRouter)": ("or_clef_omni_eval.jsonl", "or_clef_omni"),
+    "Span-02": ("span_02_eval.jsonl", "span_02"),
+    "Classify-1": ("classify_1_eval.jsonl", "classify_1"),
+    "Jev 1.14": ("jev_1_14_eval.jsonl", "jev_1_14"),
+    "Jev 1.13": ("jev_1_13_eval.jsonl", "jev_1_13"),
+}
+
+
+class ComparisonWriteUpTests(unittest.TestCase):
+    """score.py gives the numbers recorded in eval/results/2026-10-18-sam3-vs-decision-models.json, which its removed script made."""
+
+    folder = Path(__file__).parent
+
+    @classmethod
+    def setUpClass(cls):
+        cls.recorded = json.loads((cls.folder / "results/2026-10-18-sam3-vs-decision-models.json").read_text())
+        cls.cases = [json.loads(line) for line in (cls.folder / "manifest.jsonl").read_text().splitlines()]
+        cls.labels = read_labels(cls.folder / "labels/instinct-v1.jsonl", cls.folder / "labels/instinct-v1-merged.jsonl")
+        cls.scored_files = {}
+
+    def report(self, file, backend, variant):
+        if file not in self.scored_files:
+            records = [json.loads(line) for line in (self.folder / "results" / file).read_text().splitlines()]
+            self.scored_files[file] = score(self.cases, [r for r in records if "answers" in r], self.labels)
+        return self.scored_files[file][f"{backend}/{variant}"]
+
+    def assertSame(self, recorded, scored, label):
+        if recorded is None or scored is None:
+            self.assertEqual(recorded, scored, label)
+        else:
+            self.assertAlmostEqual(recorded, scored, places=9, msg=label)
+
+    def assertBinary(self, report, recorded, label):
+        hostile, lava_water = report["binary"]["hostile_visible"], report["binary"]["lava_water"]
+        for key, value in (
+            ("hostile_auroc", hostile["auroc"]), ("hostile_se", hostile["auroc_se"]),
+            ("hostile_accuracy", hostile["accuracy"]), ("hostile_tpr", hostile["tpr"]), ("hostile_tnr", hostile["tnr"]),
+            ("lava_water_auroc", lava_water["auroc"]), ("lava_water_se", lava_water["auroc_se"]),
+        ):
+            if key in recorded:
+                self.assertSame(recorded[key], value, f"{label} {key}")
+
+    def test_decision_models_in_tables_a_b_and_c(self):
+        for model, (file, backend) in BASE_RESULT.items():
+            recorded = self.recorded["decision"][model]["base"]
+            report = self.report(file, backend, "base")
+            hostile, choices = report["binary"]["hostile_visible"], report["choices"]
+            self.assertBinary(report, recorded, model)
+            perception = hostile["auroc_by_category"]["perception"]
+            self.assertSame(recorded["hostile_auroc_perception_24"], perception["auroc"], model)
+            self.assertSame(recorded["hostile_se_perception_24"], perception["auroc_se"], model)
+            recall = {label: cell["correct"] for label, cell in choices["hazard"]["recall"].items()}
+            self.assertEqual(recall, recorded["hazard_class_recall"], model)
+            self.assertEqual(sum(recall.values()), recorded["hazard_class_accuracy"], model)
+            yes = {mob: cell["yes"] for mob, cell in hostile["by_mob"].items()}
+            self.assertEqual({k: yes[k] for k in recorded["yes_by_species"]}, recorded["yes_by_species"], model)
+            self.assertEqual(sum(yes[k] for k in ("cow", "pig", "sheep")), recorded["yes_on_passive"], model)
+            self.assertEqual(sum(cell["correct"] for cell in choices["side"]["recall"].values()), recorded["side_correct"], model)
+            self.assertEqual(24 - choices["side"]["given"].get("none", 0), recorded["gold_found"], model)
+            hazard_action = report["action_by_category"]["hazard"]
+            self.assertEqual(round(hazard_action["accuracy"] * hazard_action["n_questions"]), recorded["action_hazard_safe"], model)
+
+    def test_decision_models_in_every_stored_run_and_variant(self):
+        for model, (_, backend) in BASE_RESULT.items():
+            recorded = self.recorded["decision"][model]
+            for unit, auroc in recorded["hostile_auroc_all_units"].items():
+                file, variant = unit.split(":", 1)
+                self.assertEqual(round(self.report(file, backend, variant)["binary"]["hostile_visible"]["auroc"], 3), auroc, f"{model} {unit}")
+            for row in recorded["no_image"]:
+                file, variant = row["unit"].split(":", 1)
+                report = self.report(file, backend, variant)
+                self.assertBinary(report, row, f"{model} {row['unit']}")
+                self.assertEqual(sum(cell["correct"] for cell in report["choices"]["hazard"]["recall"].values()), row["hazard_class_accuracy"])
+
+    def test_sam_in_tables_a_b_and_c(self):
+        logs = Path(subprocess.check_output(["git", "rev-parse", "--git-common-dir"], cwd=self.folder, text=True).strip()).resolve().parent / "logs"
+        paths = {
+            "vocab1": logs / "sam3/merged-20261018/sam3.1-mps.jsonl",
+            "vocab2": logs / "sam3/m4-vocab2-eval-20261017-131829/sam3.1-vocab2-mps.jsonl",
+        }
+        if not all(path.exists() for path in paths.values()):
+            self.skipTest("SAM rows are not under logs/ of the main checkout")
+        records = [r for path in paths.values() for r in read_detector_records(path, self.cases)]
+        reports = score(self.cases, records)
+        labels = {"vocab1": "v1 hostile nouns", "vocab2": "v2 'monster'"}
+        for vocab, path in paths.items():
+            sam, backend = self.recorded["sam"], path.stem
+            for floor in (0.1, 0.3, 0.5):
+                report = reports[f"{backend}/@{floor}"]
+                recorded = sam["hostile_48"][f"{labels[vocab]} @{floor}"]
+                hostile = report["binary"]["hostile_visible"]
+                perception = hostile["auroc_by_category"]["perception"]
+                for key, value in (
+                    ("auroc", hostile["auroc"]), ("se", hostile["auroc_se"]), ("accuracy_at_floor", hostile["accuracy"]),
+                    ("tpr", hostile["tpr"]), ("tnr", hostile["tnr"]),
+                    ("auroc_perception_24", perception["auroc"]), ("se_perception_24", perception["auroc_se"]),
+                ):
+                    self.assertSame(recorded[key], value, f"{vocab} {floor} {key}")
+            # The recorded lava or water AUROC used the scores of the 0.1 floor, next to the 3-way answer of the 0.3 floor.
+            lava_water = reports[f"{backend}/@0.1"]["binary"]["lava_water"]
+            recorded = sam["hazard"][vocab]
+            self.assertSame(recorded["lava_water_vs_cliff"]["auroc"], lava_water["auroc"], vocab)
+            self.assertSame(recorded["lava_water_vs_cliff"]["se"], lava_water["auroc_se"], vocab)
+            for floor in (0.3, 0.5):
+                report = reports[f"{backend}/@{floor}"]
+                recall = {label: cell["correct"] for label, cell in report["choices"]["hazard"]["recall"].items()}
+                self.assertEqual(recall, recorded[f"class_recall@{floor}"], f"{vocab} {floor}")
+                self.assertEqual(sum(recall.values()), recorded[f"class_accuracy@{floor}"])
+                gold = sam["gold"][vocab][f"@{floor}"]
+                self.assertEqual(24 - report["choices"]["side"]["given"].get("none", 0), gold["found"], f"{vocab} {floor}")
+                self.assertEqual(sum(cell["correct"] for cell in report["choices"]["side"]["recall"].values()), gold["side_correct"])
+            by_mob = reports[f"{backend}/@0.3"]["binary"]["hostile_visible"]["by_mob"]
+            for mob in ("creeper", "skeleton", "husk"):
+                self.assertEqual(by_mob[mob]["yes"], sam["species"][mob][f"{vocab}_any_hostile_noun@0.3"], f"{vocab} {mob}")
+            passive = sum(by_mob[mob]["yes"] for mob in ("cow", "pig", "sheep"))
+            key = "vocab1_hostile_noun_fires@0.3" if vocab == "vocab1" else "vocab2_monster_fires@0.3"
+            self.assertEqual(passive, sam["species"]["passive_negatives"][key], vocab)
+
+
 if __name__ == "__main__":
     unittest.main()
