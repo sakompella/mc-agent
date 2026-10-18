@@ -339,9 +339,10 @@ def table_of_held_out(runs, cases):
                 print(held_out_line(source.name, "(no floor chosen)", [], evaluate(source.decide, source.cut, cases)))
     print("\nRun split: floor chosen on all cases of one run and scored on all cases of the other.\n")
     print(header)
+    tuned = [next(s for s in run_sources if s.cut == TUNED) for run_sources in runs]
     for chosen, reported in ((0, 1), (1, 0)):
-        floor = tune_floor(runs[chosen][-1].decide, cases, cases.ids)
-        e = evaluate(runs[reported][-1].decide, floor, cases)
+        floor = tune_floor(tuned[chosen].decide, cases, cases.ids)
+        e = evaluate(tuned[reported].decide, floor, cases)
         print(held_out_line("axes, floor tuned", f"run {chosen + 1}, scored on run {reported + 1}", [floor], e))
 
 
