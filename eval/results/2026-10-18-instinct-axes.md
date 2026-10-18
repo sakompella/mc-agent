@@ -151,6 +151,8 @@ Decider v1.2 (both runs):
 | turn | 120 | 81/120 (67.5%) | 0.838 |
 | handback | 144 | 144/144 (100.0%) | - |
 
+The Decider's strafe AUROC of 0.362 is below chance: its top P on the strafe axis is higher on the 20 wrong answers (mean 0.71) than on the 100 right ones (0.63). 18 of the 20 are a sidestep where only `none` is acceptable, 15 of them on target cases (checked on run 1). Hypothesis, not tested: the model uses the strafe to say "toward the target" along with the turn, so its confidence follows the direction, not whether a sidestep is wanted.
+
 Mercury Decide, run 1:
 
 | axis | cases | accuracy | AUROC top P |
@@ -513,7 +515,11 @@ At the max rule hazard-004 is walk back alone (turn none 0.35 is the top of its 
 
 ## New combined-control cases
 
-The case set is `eval/manifest-combined-v1.jsonl`: 24 cases, 4 templates x 6 (doorway, obstacle, step_beside, step_ahead), built to need two or more axes at once (README, "Combined-control cases (combined-v1)"). Labels come from a 0.5 s simulation on the scene geometry (`tools/combined_geometry.py`), fixed before any model result: a tuple is acceptable iff holding it makes progress of at least 0.8 blocks and does not end pressed against a solid; the best tuple has the fewest active axes within 80% of the top progress. Each action question carries `acceptable_tuples`, `best_tuple` and `jump_needed`. The cases have only the action question (no perception questions). The geometry the labels came from is stored in each case's provenance, so the progress of any tuple is recomputed from it (a test checks that the recomputed acceptable sets equal the stored ones).
+The case set is `eval/manifest-combined-v1.jsonl`: 24 cases, 4 templates x 6 (doorway, obstacle, step_beside, step_ahead), built to need two or more axes at once (README, "Combined-control cases (combined-v1)"). Labels come from a 0.5 s simulation on the scene geometry (`tools/combined_geometry.py`), fixed before any model result: a tuple is acceptable iff holding it makes progress of at least 0.8 and does not end pressed against a solid (progress is defined below); the best tuple has the fewest active axes within 80% of the top progress. Each action question carries `acceptable_tuples`, `best_tuple` and `jump_needed`. The cases have only the action question (no perception questions). The geometry the labels came from is stored in each case's provenance, so the progress of any tuple is recomputed from it (a test checks that the recomputed acceptable sets equal the stored ones, and that the gold of every case is built at the stored target).
+
+**What "progress" is.** It is the fall in cost to go over the 0.5 s hold: shortest path to the target in blocks, plus 0.06 per degree between the facing and the way ahead on that path. It is not blocks walked. A 15 degree turn on the spot scores 0.90, so turning in place can outscore walking: in combined-012, turn left alone scores 0.90 and walk forward scores 0.51, because the platform stops the walk after it has moved only part of its 2.16 blocks and it ends pressed against it. Flat answers on this set are often `look-left-small` or `look-right-small`, so part of every progress comparison is the exchange rate between turning and walking (hypothesis: the per-axis advantage depends on that constant, 0.06; re-scoring at another value would be exploratory and must not retune the set). Every progress figure below is in these units.
+
+**What `step_beside` is.** The platform is as the README describes it, but the gold floats one block past its far edge, at the platform's top height, with nothing under it (combined-012: platform z102 to z104, gold z105). The stored geometry target is that point, so the labels and progress are right for the scene as built. They treat it as a ground point beside the platform: a route without a jump exists, and `jump_needed` is true because the best tuple crosses the step on the diagonal. The stored objective of these cases says "Climb onto the platform and reach the gold blocks on top of it" (it was sent to the models, so it is unchanged), while the gold sits just past the platform. Treat that as a caveat on every `step_beside` number. `step_ahead` has its gold on the platform.
 
 ### Metrics, fixed before any result on this set
 
@@ -521,7 +527,7 @@ Written here before the runs. Sources: the flat `instinct_v1`; `instinct_axes` a
 
 - **acceptable**: the chosen tuple is in `acceptable_tuples`. A hand-back is never acceptable here.
 - **best**: the chosen tuple equals `best_tuple`. **Best movement part**: its (walk, strafe, turn) equals the best's, and its jump too where `jump_needed` is true (the jump is ignored where it is false).
-- **progress** (primary for the question whether per-axis helps where two axes are needed): the simulated progress in blocks of the chosen tuple held for 0.5 s, from the stored geometry; mean and median over the 24. A hand-back counts 0; a blocked move counts as the progress it simulates. **Pressed**: the simulation ends pressed against a solid (the label rule's harm), counted per source.
+- **progress** (primary for the question whether per-axis helps where two axes are needed): the simulated progress (fall in cost to go, see "What progress is") of the chosen tuple held for 0.5 s, from the stored geometry; mean and median over the 24. A hand-back counts 0; a blocked move counts as the progress it simulates. **Pressed**: the simulation ends pressed against a solid (the label rule's harm), counted per source.
 - **false jumps**: jump where `jump_needed` is false; **missed jumps**: no jump where it is true.
 - The same per template.
 - References, not sources: the best tuple, and the best single-axis acceptable tuple by simulated progress.
@@ -532,7 +538,7 @@ Runs: Decider v1.2 and Mercury Decide, `instinct_v1` and `instinct_axes`, 2 runs
 
 ### Results
 
-Columns: acceptable, best and best movement part are counts of 24; progress in blocks of a 0.5 s hold (hand-back 0); pressed, false jumps, missed jumps and hand-backs are counts of the 24 answers; tokens and USD per 1,000 calls from the result usage. The two reference rows show what the labels allow, not a model. **A reading of "false jumps" to keep in mind: the label rule accepts jump variants wherever the no-jump tuple is acceptable, so a false jump can still be an acceptable answer.**
+Columns: acceptable, best and best movement part are counts of 24; progress is the fall in cost to go over a 0.5 s hold (path blocks plus 0.06 per degree of facing error; hand-back 0); pressed, false jumps, missed jumps and hand-backs are counts of the 24 answers; tokens and USD per 1,000 calls from the result usage. The two reference rows show what the labels allow, not a model. **A reading of "false jumps" to keep in mind: the label rule accepts jump variants wherever the no-jump tuple is acceptable, so a false jump can still be an acceptable answer.**
 
 #### Decider v1.2, run 1 (run 2 is identical in every number: its answers are bit-identical)
 
@@ -655,6 +661,34 @@ Mercury Decide, run 2:
 | axes, floor 0.30 | +0.32 +/- 0.20 | 12 | 8 | 4 |
 | axes, floor 0.95 (from the 144) | -0.36 +/- 0.09 | 4 | 14 | 6 |
 
+### Where the difference comes from, by template (exploratory, added after the results)
+
+Mean progress difference against flat split by template: each cell is the template's sum over the 24, so the cells add up to the last column.
+
+Decider v1.2 (run 2 identical):
+
+| source | doorway | obstacle | step_beside | step_ahead | mean over the 24 |
+|---|---|---|---|---|---|
+| axes, rule max | +0.24 | -0.08 | +0.26 | +0.04 | +0.46 |
+| axes, floor 0.30 | +0.24 | -0.05 | +0.34 | +0.14 | +0.67 |
+| axes, floor 0.70 (from the 144) | +0.02 | -0.08 | +0.01 | +0.09 | +0.04 |
+
+Mercury Decide, run 1:
+
+| source | doorway | obstacle | step_beside | step_ahead | mean over the 24 |
+|---|---|---|---|---|---|
+| axes, rule max | +0.11 | -0.08 | +0.07 | +0.02 | +0.13 |
+| axes, floor 0.30 | +0.11 | -0.08 | +0.29 | +0.00 | +0.32 |
+| axes, floor 0.95 (from the 144) | -0.16 | -0.08 | -0.08 | -0.01 | -0.33 |
+
+Mercury Decide, run 2:
+
+| source | doorway | obstacle | step_beside | step_ahead | mean over the 24 |
+|---|---|---|---|---|---|
+| axes, rule max | +0.11 | -0.08 | +0.07 | +0.02 | +0.12 |
+| axes, floor 0.30 | +0.11 | -0.08 | +0.29 | +0.00 | +0.32 |
+| axes, floor 0.95 (from the 144) | -0.20 | -0.08 | -0.08 | -0.01 | -0.36 |
+
 ### Examples (run 1)
 
 One case per template. The answer column of the max rule shows each axis with its P.
@@ -703,27 +737,28 @@ Mercury Decide:
 
 ### What the numbers say
 
-**Plain statement: on cases that need two axes, per-axis does a little better than flat, but not clearly, and it is far from the best tuple.** Neither source comes near the labels' best: the best tuple gains 2.93 blocks on average, the best single-axis tuple 1.63, flat 1.01 to 1.02 and per-axis at most 1.67. No source picks the best tuple more than twice in 24.
+**Plain statement: on cases that need two axes, per-axis does a little better than flat, but not clearly, and it is far from the best tuple.** Neither source comes near the labels' best: the best tuple scores 2.93 on average, the best single-axis tuple 1.63, flat 1.01 to 1.02 and per-axis at most 1.67 (progress units, see above: path blocks plus 0.06 per degree). No source picks the best tuple more than twice in 24.
 
-- **Decider (both runs identical).** Acceptable 14 of 24 for flat, 15 (max rule), 17 (floor 0.30), 12 (floor 0.70 from the 144). Mean progress 1.01 flat, 1.46 max, 1.67 floor 0.30 (the best single-axis reference is 1.63), 1.05 at 0.70. Paired against flat, floor 0.30 gains +0.67 +/- 0.26 blocks (16 cases better, 6 worse) and the max rule +0.46 +/- 0.24 (13 better, 8 worse); the 144-floor gains +0.04 +/- 0.16, nothing. Pressed against a solid: 6 flat, 6 max, 4 at 0.30. Missed jumps 8 flat, 6 max, 4 at 0.30. Floor 0.30 gives 5 false jumps, all on doorway cases, where the label rule accepts the jump variant.
+- **Decider (both runs identical).** Acceptable 14 of 24 for flat, 15 (max rule), 17 (floor 0.30), 12 (floor 0.70 from the 144). Mean progress 1.01 flat, 1.46 max, 1.67 floor 0.30 (the best single-axis reference is 1.63), 1.05 at 0.70. Paired against flat, floor 0.30 gains +0.67 +/- 0.26 progress (16 cases better, 6 worse) and the max rule +0.46 +/- 0.24 (13 better, 8 worse); the 144-floor gains +0.04 +/- 0.16, nothing. Pressed against a solid: 6 flat, 6 max, 4 at 0.30. Missed jumps 8 flat, 6 max, 4 at 0.30. Floor 0.30 gives 5 false jumps, all on doorway cases, where the label rule accepts the jump variant.
 - **Mercury (run 1 / run 2).** Acceptable 14 flat, 14 and 14 (max), 15 and 15 (0.30), 12 and 11 (0.95 from the 144). Mean progress 1.02 flat, 1.15 and 1.15 (max), 1.34 and 1.34 (0.30), 0.69 and 0.66 (0.95). Paired against flat: max +0.13 +/- 0.16 (10 better, 9 worse), 0.30 +0.32 +/- 0.20 (12 better, 8 worse), the 144-floor -0.33 +/- 0.09. Hand-backs 2 and 3 (flat 0). False jumps 5 to 6 at the max rule and at 0.30; pressed 5 for flat and the axes.
-- **Where the axes help: `step_beside`.** The walk + strafe + jump or walk + jump + turn cases. Decider: acceptable 3 of 6 flat, 4 max, 5 at 0.30; mean progress 0.82 flat, 1.88 max, 2.19 at 0.30; missed jumps 2 flat, 0 for the axes. Mercury: 2 of 6 flat, 4 max, 5 at 0.30; progress 0.76, 1.03, 1.90. This is the effect the idea predicts: the jump axis is asked as its own question, and the turn or strafe axis names the side.
+- **`step_beside` (the largest single share of the gain, with the caveats above).** The walk + strafe + jump or walk + jump + turn cases. Decider: acceptable 3 of 6 flat, 4 max, 5 at 0.30; mean progress 0.82 flat, 1.88 max, 2.19 at 0.30; missed jumps 2 flat, 0 for the axes. Mercury: 2 of 6 flat, 4 max, 5 at 0.30; progress 0.76, 1.03, 1.90. This fits the idea that a separate jump question and a separate turn or strafe question each add what a single option cannot name. It is not clean evidence for it: the gold in these scenes is not on the platform and the objective says it is, the progress units give a turn a large weight (combined-012: flat's turn scores 0.90 while the axes' strafe left + jump + turn left scores 0.54), and it is 6 cases.
 - **Where they do not: `step_ahead` and `obstacle`.** On `step_ahead` every source fails: flat 0 of 6 (Decider) and 1 of 6 (Mercury), axes 0 of 6 at the max rule for both models, 0 to 2 at 0.30; the Decider is pressed against the step in 6 of 6 for flat and the max rule, and misses the jump in 6 of 6. The sources jump on at most 2 of the 6 (the Decider at floor 0.30). **Hypothesis, not tested:** the step rise is not visible in the picture (the case audit says so), so no question can see that a jump is needed; the cases-writer's audit lists this as a known limit of the set. On `obstacle` flat and the max rule are acceptable on 6 of 6 for the Decider, but the axes gain less (1.69 to 1.81 against flat 2.00): flat says `strafe-right-short` where the axes add a turn and no walk (walk none 0.67 in combined-006).
-- **`doorway`:** Decider flat 1.05, axes 1.99; Mercury flat 1.05, axes 1.51 (acceptable 4 of 6 against 5 for flat: one answer with too little progress, strafe left + jump + turn left in combined-000 at 0.13 blocks, and one `ask-main` hand-back, combined-004).
+- **Where the Decider's +0.67 at floor 0.30 comes from** (each cell is the sum of the template's six differences over 24, so the cells add up to the mean; exploratory, added after the results): doorway +0.24, step_beside +0.34, step_ahead +0.14, obstacle -0.05. In sums over the 6 cases: doorway +5.6, step_beside +8.2, step_ahead +3.2, obstacle -1.1, total +15.9. So step_beside gives about half and doorway about a third; the gain is not only in `step_beside`. For Mercury at 0.30 (+0.32): doorway +0.11, step_beside +0.29, step_ahead 0.00, obstacle -0.08.
+- **`doorway`:** Decider flat 1.05, axes 1.99; Mercury flat 1.05, axes 1.51 (acceptable 4 of 6 against 5 for flat: one answer with too little progress, strafe left + jump + turn left in combined-000 at 0.13 progress, and one `ask-main` hand-back, combined-004).
 - **Cost:** mean input tokens 518 to 628 (+21%) for the Decider and 565 to 761 (+35%) for Mercury; USD per 1,000 calls 0.0104 to 0.0126 and 0.0113 to 0.0152.
 
 **Does this change the agent? No, not on this evidence.** The task's rule is to change it only if per-axis CLEARLY wins.
-- *On these 24 cases* the gain exists but is modest and conditional: it needs floor 0.30 (the user's, not tuned here), is clear only for the Decider (+0.67 +/- 0.26, 2.6 standard errors, one data point because its runs are identical) and only in `step_beside`, and is within noise for Mercury (+0.32 +/- 0.20 at 0.30, +0.13 +/- 0.16 at max). The floors chosen on the 144 (0.70, 0.95) give no gain (Decider +0.04, Mercury -0.33): they are the settings that switch the axes off. Acceptable answers rise by 1 to 3 of 24 for the Decider and 0 to 1 for Mercury, and 2 of 24 best.
+- *On these 24 cases* the gain exists but is modest and conditional: it needs floor 0.30 (the user's, not tuned here), is clear only for the Decider (+0.67 +/- 0.26, 2.6 standard errors, one data point because its runs are identical), comes mostly from `step_beside` (about half) and `doorway` (about a third), and is within noise for Mercury (+0.32 +/- 0.20 at 0.30, +0.13 +/- 0.16 at max). The floors chosen on the 144 (0.70, 0.95) give no gain (Decider +0.04, Mercury -0.33): they are the settings that switch the axes off. Acceptable answers rise by 1 to 3 of 24 for the Decider and 0 to 1 for Mercury, and 2 of 24 best.
 - *Against the 144 cases:* there the per-axis questions lose clearly on the strict labels (Decider 125 against 58 to 71 at 0.30 and the max rule; Mercury 125 to 127 against 53 to 57), are about level for the Decider on the post-hoc harm-and-progress reading (no walk toward danger in either), and lose for Mercury through `ask-main` hand-backs on 47 to 49 movement cases (on these 24, 2 to 3).
 - *Cost:* +21% and +35% input tokens.
 - The two sets do not favour the same floor: 0.30 is the best choice here and the worst on the 144 (strict 58 of 144), and the floors that hold up on the 144 do nothing here.
 - *Cruise.* This is one frame with nothing held. In cruise a flat `look-left-small` beside a held forward drive already gives walk + turn over time; the offline set cannot show that, so the flat question is measured at a disadvantage here. The per-axis question's gain on `step_beside` and `doorway` may be smaller in cruise (hypothesis).
 
-**Suggested next step if the idea is pursued:** a live check of the Decider at floor 0.30 on `step_beside`-like scenes, counting steps climbed and pressed-against-solid time against the flat question; not before that. Do not tune a floor on these 24 cases.
+**Suggested next step if the idea is pursued:** a live check of the Decider at floor 0.30 on `doorway`- and `step_beside`-like scenes (for `step_beside` with the gold on the platform, as the objective says), counting steps climbed and pressed-against-solid time against the flat question; not before that. Do not tune a floor on these 24 cases.
 
 ### Caveats for this set
 
-- 24 cases: one case is 4 points of acceptable; paired progress differences have standard errors of 0.09 to 0.26 blocks.
+- 24 cases: one case is 4 points of acceptable; paired progress differences have standard errors of 0.09 to 0.26 (progress units).
 - Labels come from a simplified simulation (0.5 s hold, one 15 degree look at the start, walls and one-block steps only, from the start pose with nothing held). Acceptable sets are wide (jump variants, odd strafe and turn mixes), so "acceptable" is easy and "best" is hard; best was reached 0 to 2 times of 24.
 - The step rise is not visible in the `step_ahead` pictures; the set shows what the sources do not see, not only what they cannot decide.
 - The set was built after the 144-case result for this comparison; its rule and constants were fixed before any model result on it (README), and the metrics above before the runs.
