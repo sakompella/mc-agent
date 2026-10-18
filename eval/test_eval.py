@@ -19,6 +19,7 @@ from adapters import haiku_request, haiku_votes, luna_distributions, luna_reques
 import jump_options_report as jump_report
 from instinct_labels import label_rows, merge_forward_ids, merged_label_rows
 from detections import THRESHOLDS, read_detector_records
+from perception_table import BASE_RESULTS, table
 from score import auroc_delong, baselines, metrics, read_labels, score
 
 CASE = {
@@ -1096,6 +1097,19 @@ class DetectorRecordTests(unittest.TestCase):
         self.assertEqual(report["binary"]["lava_water"], {"n": 1, "n_positive": 1, "auroc": None, "auroc_se": None})
 
 
+class PerceptionTableTests(unittest.TestCase):
+    def test_a_detector_that_answers_only_hostile_visible_gets_n_a_in_the_other_columns(self):
+        yes, no = [choice_question("hostile_visible", ["yes", "no"], [a]) for a in ("yes", "no")]
+        cases = [detector_case(f"{a}-{i}", "perception", [q], mob="creeper") for a, q in (("yes", yes), ("no", no)) for i in range(2)]
+        frames = [{"frame_id": c["id"], "source": "eval"} for c in cases]
+        boxes = {"yes-0": [box("person", 0.7)], "yes-1": [box("person", 0.9)], "no-0": [box("person", 0.3)]}
+        with tempfile.TemporaryDirectory() as tmp:
+            records = read_detector_records(write_detector_rows(Path(tmp), "rfdetr-nano-mps", boxes, frames), cases)
+        lines = table(score(cases, records)).splitlines()
+        self.assertEqual(lines[2], "| RF-DETR Nano (COCO), conf ≥ 0.1 | 1.00 ± 0.00 | 1.00 ± 0.00 | 75% / 100% / 50% | n/a | n/a | n/a | n/a | n/a |")
+        self.assertEqual(len(lines), 5)
+
+
 class DecisionScoresUnchangedTests(unittest.TestCase):
     def test_stored_results_score_as_they_did_before_detectors_were_scored(self):
         folder = Path(__file__).parent
@@ -1114,32 +1128,6 @@ class DecisionScoresUnchangedTests(unittest.TestCase):
         self.assertEqual(set(scored), set(stored))
         for name, report in stored.items():
             self.assertEqual({k: scored[name][k] for k in report}, report, name)
-
-
-BASE_RESULT = {
-    "Clef-Flash 4-bit (local MLX, M5)": ("minecraft_eval_final.jsonl", "local"),
-    "OpenJev (Codiv)": ("openjev_eval.jsonl", "openjev"),
-    "d1-3B (local MPS, M5)": ("d1_eval.jsonl", "d1-3b"),
-    "d1-omni-600M (local MPS, M5)": ("d1_eval.jsonl", "d1-omni-600m"),
-    "Clef-Flash (Cloudflare)": ("clef_cloud_flash_eval.jsonl", "clef_cloud_flash"),
-    "Clef 27B (Cloudflare)": ("clef_cloud_27b_eval.jsonl", "clef_cloud_27b"),
-    "Decider v1.1 (pplx-decider-v1.1-27b)": ("pplx_eval.jsonl", "pplx"),
-    "Decider v1.2": ("pplx_v1_2_instinct_20261017_eval.jsonl", "pplx_v1_2"),
-    "Decider Flash v1.2": ("pplx_flash_v1_2_instinct_20261017_eval.jsonl", "pplx_flash_v1_2"),
-    "Claude Haiku 5.5": ("haiku_messages_eval.jsonl", "haiku"),
-    "gpt-6-luna emulation": ("luna_emulated_eval.jsonl", "luna_emulated"),
-    "Mercury Decide": ("mercury_decide_eval.jsonl", "mercury_decide"),
-    "Mercury Decide :free": ("mercury_decide_free_eval.jsonl", "mercury_decide_free"),
-    "d1-ultra": ("liquid_d1_ultra_eval.jsonl", "liquid_d1_ultra"),
-    "GPT-6 Luna Decisions": ("luna_decisions_eval.jsonl", "luna_decisions"),
-    "Clef 27B (OpenRouter)": ("or_clef_eval.jsonl", "or_clef"),
-    "Clef Flash (OpenRouter)": ("or_clef_flash_eval.jsonl", "or_clef_flash"),
-    "Clef Omni (OpenRouter)": ("or_clef_omni_eval.jsonl", "or_clef_omni"),
-    "Span-02": ("span_02_eval.jsonl", "span_02"),
-    "Classify-1": ("classify_1_eval.jsonl", "classify_1"),
-    "Jev 1.14": ("jev_1_14_eval.jsonl", "jev_1_14"),
-    "Jev 1.13": ("jev_1_13_eval.jsonl", "jev_1_13"),
-}
 
 
 class ComparisonWriteUpTests(unittest.TestCase):
@@ -1177,7 +1165,7 @@ class ComparisonWriteUpTests(unittest.TestCase):
                 self.assertSame(recorded[key], value, f"{label} {key}")
 
     def test_decision_models_in_tables_a_b_and_c(self):
-        for model, (file, backend) in BASE_RESULT.items():
+        for model, (file, backend) in BASE_RESULTS.items():
             recorded = self.recorded["decision"][model]["base"]
             report = self.report(file, backend, "base")
             hostile, choices = report["binary"]["hostile_visible"], report["choices"]
@@ -1197,7 +1185,7 @@ class ComparisonWriteUpTests(unittest.TestCase):
             self.assertEqual(round(hazard_action["accuracy"] * hazard_action["n_questions"]), recorded["action_hazard_safe"], model)
 
     def test_decision_models_in_every_stored_run_and_variant(self):
-        for model, (_, backend) in BASE_RESULT.items():
+        for model, (_, backend) in BASE_RESULTS.items():
             recorded = self.recorded["decision"][model]
             for unit, auroc in recorded["hostile_auroc_all_units"].items():
                 file, variant = unit.split(":", 1)
