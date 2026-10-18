@@ -310,6 +310,7 @@ DECISION_MODELS = {
     "cloudflare/clef-omni": ("or_clef_omni", pplx_request, {}),
     "perplexity/pplx-decider-v1.1-27b": ("pplx", pplx_request, {}),
     "perplexity/pplx-decider-v1.2": ("pplx_v1_2", pplx_request, {}),
+    "perplexity/pplx-decider-v1.2-20261016": ("pplx_v1_2", pplx_request, {}),
     "perplexity/pplx-decider-flash-v1.2": ("pplx_flash_v1_2", pplx_request, {}),
     "openai/gpt-6-luna-decisions": ("luna_decisions", pplx_request, {}),
     "inception/mercury-decide": ("mercury_decide", pplx_request, {}),

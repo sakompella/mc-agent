@@ -260,7 +260,7 @@ describe("decider service", () => {
 		expect(request.url).toBe("https://openrouter.ai/api/alpha/decisions");
 		expect(request.headers["user-agent"]).toBe("clef-minecraft-eval/1.0");
 		expect(request.headers.authorization).toBe(`Bearer ${SECRET}`);
-		expect(request.body.model).toBe("perplexity/pplx-decider-v1.2");
+		expect(request.body.model).toBe("perplexity/pplx-decider-v1.2-20261016");
 		expect(request.body.state).toHaveLength(2);
 		expect(request.body.state[0]).toStartWith("Objective: Walk toward the open area ahead.");
 		expect(request.body.state[1]).toEqual({ type: "image_url", image_url: { url: `data:image/png;base64,${Buffer.from(PNG).toString("base64")}` } });
@@ -275,7 +275,7 @@ describe("decider service", () => {
 	test("what the reply says of the call is kept beside the answers: the provider, the model that answered, and each answer's own confidence", async () => {
 		const reported = { ...good, action: { ...good.action, confidence: 0.61 } };
 		const { result } = await classifyWith([json({ model: "perplexity/pplx-decider-v1.2-20261016", provider: "Perplexity", answers: reported, usage })]);
-		expect(result.model).toBe("perplexity/pplx-decider-v1.2");
+		expect(result.model).toBe("perplexity/pplx-decider-v1.2-20261016");
 		expect(serviceNotesOf(result)).toEqual({ provider: "Perplexity", resolvedModel: "perplexity/pplx-decider-v1.2-20261016", confidence: { action: 0.61, daytime: 0.5 } });
 	});
 
@@ -297,7 +297,7 @@ describe("decider service", () => {
 		models.setProvider(deciderProvider({ apiKey: () => SECRET, fetch }));
 		const [decider, mercury] = [await models.classify(deciderModel(), YES_NO_CONTEXT()), await models.classify(mercuryModel(), YES_NO_CONTEXT())];
 		expect(mercury.stopReason).toBe("stop");
-		expect(decider.model).toBe("perplexity/pplx-decider-v1.2");
+		expect(decider.model).toBe("perplexity/pplx-decider-v1.2-20261016");
 		expect(mercury.model).toBe("inception/mercury-decide");
 		expect(sent[1]!.url).toBe(sent[0]!.url);
 		expect(sent[1]!.headers).toEqual(sent[0]!.headers);

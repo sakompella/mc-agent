@@ -25,8 +25,8 @@ export const DECIDER_API = "openrouter-decider-alpha";
 
 export const DECIDER_PROVIDER = "openrouter-decider";
 
-/** OpenRouter resolves this slug to the dated `perplexity/pplx-decider-v1.2-20261016`. It replaced v1.1 27B, which lost its endpoints (ADR-0019). */
-export const DECIDER_MODEL_ID = "perplexity/pplx-decider-v1.2";
+/** Pinned to the dated name so a new model behind `perplexity/pplx-decider-v1.2` cannot replace it unannounced; if Perplexity retires this one, calls fail instead. It replaced v1.1 27B, which lost its endpoints (ADR-0019). */
+export const DECIDER_MODEL_ID = "perplexity/pplx-decider-v1.2-20261016";
 
 /** Decider Flash v1.2 takes the Decider's request on the same route, at half the price. */
 export const DECIDER_FLASH_MODEL_ID = "perplexity/pplx-decider-flash-v1.2";

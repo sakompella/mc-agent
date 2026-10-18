@@ -24,6 +24,7 @@ import { fixedRunBodies } from "./request-bodies.ts";
  * recorded." where it read "Not sent yet: ..."; no other body changed.
  * Rewritten for the mind's `reconsider` tool (#26): the main model's seven bodies gained the tool after `say`, and the cache marker moved from `say` to it;
  * nothing else changed.
+ * Rewritten when the Decider was pinned to its dated name: the 22 decider bodies changed in their `model` field only; no other body changed.
  */
 const BASELINE = join(import.meta.dir, "fixtures", "request-bodies.jsonl");
 
