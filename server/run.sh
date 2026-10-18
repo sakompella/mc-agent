@@ -1,15 +1,26 @@
 #!/usr/bin/env bash
-# Usage: run.sh start [paper|lithium|vanilla] [--fresh] | run [paper|lithium|vanilla] | stop | status
-# "run" stays in the foreground (for systemd in the VM, or launchd); "start" detaches.
+# Usage: run.sh setup | start [paper|lithium|vanilla] [--fresh] | run [paper|lithium|vanilla] | stop | status
+# "setup" fetches the pinned Paper jar and writes the config (server.properties, whitelist, plugin configs) from
+# the tracked files and run/site.env; "start" and "run" do the same first. "run" stays in the foreground (for
+# systemd in the VM, or launchd); "start" detaches.
 # paper (default) runs the pinned Paper jar. lithium and vanilla run Fabric; the variant
 # picks which jars in mods-<variant>/ are symlinked into mods/.
+# SERVER_DIR (default: this script's directory) is where the world, logs and generated files go, so a server
+# can be built somewhere else from the same checkout. The tracked inputs always come from this script's directory.
 set -euo pipefail
-cd "$(dirname "$0")"
-MAC_JAVA_HOME=$HOME/Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home
-if [[ -n ${JAVA_HOME:-} ]]; then JAVA=$JAVA_HOME/bin/java
-elif [[ -x $MAC_JAVA_HOME/bin/java ]]; then JAVA=$MAC_JAVA_HOME/bin/java
-else JAVA=java  # the Linux VM: apt openjdk-21-jre-headless
-fi
+HERE=$(cd "$(dirname "$0")" && pwd)
+SERVER_DIR=${SERVER_DIR:-$HERE}
+mkdir -p "$SERVER_DIR"
+cd "$SERVER_DIR"
+case $(uname -s) in
+  Darwin)
+    JAVA_HOME=${JAVA_HOME:-$(/usr/libexec/java_home -v 21 2>/dev/null || true)}
+    sha256() { shasum -a 256 "$1" | cut -d' ' -f1; } ;;
+  Linux)  # the VM: apt openjdk-21-jre-headless puts java on PATH
+    sha256() { sha256sum "$1" | cut -d' ' -f1; } ;;
+  *) echo "unsupported OS $(uname -s)" >&2; exit 2 ;;
+esac
+if [[ -n ${JAVA_HOME:-} ]]; then JAVA=$JAVA_HOME/bin/java; else JAVA=java; fi
 PIDFILE=run.pid
 PAPER_BUILD=132
 PAPER_JAR=paper-1.21.11-$PAPER_BUILD.jar
@@ -29,7 +40,6 @@ AIKAR_FLAGS=(
 )
 FABRIC_FLAGS=(-Xms1G -Xmx3G)
 
-sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 paper_sha_ok() { [[ -f $PAPER_JAR && $(sha256 "$PAPER_JAR") == "$PAPER_SHA256" ]]; }
 
 fetch_paper() {
@@ -38,9 +48,12 @@ fetch_paper() {
   paper_sha_ok || { rm -f "$PAPER_JAR"; echo "paper sha256 mismatch" >&2; exit 3; }
 }
 
+render_config() { python3 "$HERE/setup_server.py" "$SERVER_DIR"; }
+
 is_running() { [[ -f $PIDFILE ]] && kill -0 "$(cat $PIDFILE)" 2>/dev/null; }
 
 case "${1:-}" in
+  setup) fetch_paper; render_config ;;
   start|run)
     variant=${2:-paper}
     case $variant in
@@ -50,6 +63,7 @@ case "${1:-}" in
     esac
     is_running && { echo "already running ($(cat $PIDFILE))"; exit 1; }
     [[ ${3:-} == --fresh ]] && rm -rf world world_nether world_the_end
+    render_config
     find mods -mindepth 1 -maxdepth 1 -delete
     for jar in mods-$variant/*.jar; do [[ -e $jar ]] && ln -s "../$jar" "mods/$(basename "$jar")"; done
     echo "$variant" > .variant
@@ -65,7 +79,7 @@ case "${1:-}" in
   stop)
     is_running || { echo "not running"; rm -f $PIDFILE; exit 0; }
     pid=$(cat $PIDFILE)
-    python3 ../bench/rcon.py stop >/dev/null 2>&1 || kill "$pid"
+    python3 "$HERE/../bench/rcon.py" stop >/dev/null 2>&1 || kill "$pid"
     for _ in $(seq 60); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
     kill -0 "$pid" 2>/dev/null && kill -9 "$pid"
     rm -f $PIDFILE; echo stopped
@@ -73,5 +87,5 @@ case "${1:-}" in
   status)
     if is_running; then echo "running pid $(cat $PIDFILE) variant $(cat .variant 2>/dev/null)"; else echo "stopped"; exit 1; fi
     ;;
-  *) echo "usage: $0 start|run [paper|lithium|vanilla] [--fresh] | stop | status" >&2; exit 2;;
+  *) echo "usage: $0 setup | start|run [paper|lithium|vanilla] [--fresh] | stop | status" >&2; exit 2;;
 esac
