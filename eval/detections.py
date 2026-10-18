@@ -101,29 +101,32 @@ def answers_at(row, questions, mapping, threshold):
 
 
 def read_detector_records(path, cases):
-    """One record per eval case and threshold from `<dir>/<detector>.jsonl`; `<dir>/frames.jsonl` names the eval frames."""
+    """One record per case and threshold from `<dir>/<detector>.jsonl`. `<dir>/frames.jsonl` names the eval frames.
+
+    A case takes the row of the eval frame named like its image file (`images/hazard-000.png` is frame `hazard-000`),
+    so a case set other than the 168 scenes scores from the same rows. Every case needs a row; other frames are ignored.
+    """
     path = Path(path)
     frames = [json.loads(line) for line in (path.parent / "frames.jsonl").read_text().splitlines()]
     eval_ids = {f["frame_id"] for f in frames if f["source"] == "eval"}
-    by_id = {case["id"]: case for case in cases}
-    if eval_ids != set(by_id):
-        raise ValueError(f"{path.parent / 'frames.jsonl'} does not list the manifest's cases as its eval frames")
     rows = {}
     for line in path.read_text().splitlines():
         row = json.loads(line)
         if row["frame_id"] in eval_ids:
             rows[row["frame_id"]] = row
-    if set(rows) != eval_ids:
-        raise ValueError(f"{path} has no row for {len(eval_ids - set(rows))} eval frames")
+    frame_of = {case["id"]: Path(case["image"]).stem for case in cases}
+    missing = [case_id for case_id, frame in frame_of.items() if frame not in rows]
+    if missing:
+        raise ValueError(f"{path} has no row of an eval frame for {len(missing)} cases, the first is {missing[0]}")
     mapping = mapping_for(path.stem)
     return [
         {
-            "id": case_id,
+            "id": case["id"],
             "backend": path.stem,
             "variant": f"@{threshold}",
-            "answers": answers_at(row, by_id[case_id]["questions"], mapping, threshold),
-            "latency_s": row["latency_ms"] / 1000,
+            "answers": answers_at(rows[frame_of[case["id"]]], case["questions"], mapping, threshold),
+            "latency_s": rows[frame_of[case["id"]]]["latency_ms"] / 1000,
         }
         for threshold in THRESHOLDS
-        for case_id, row in rows.items()
+        for case in cases
     ]

@@ -157,8 +157,9 @@ def hostile_binary(items):
     pairs = [(a["probabilities"]["yes"], p) for (_, _, a), p in zip(asked, positive)]
     mobs = defaultdict(lambda: {"n": 0, "yes": 0})
     for (case, _, _), yes in zip(asked, said_yes):
-        mobs[scene_mob(case)]["n"] += 1
-        mobs[scene_mob(case)]["yes"] += yes
+        mob = scene_mob(case) or "none"
+        mobs[mob]["n"] += 1
+        mobs[mob]["yes"] += yes
     by_category = {
         category: [pair for (case, _, _), pair in zip(asked, pairs) if case["category"] == category]
         for category in sorted({case["category"] for case, _, _ in asked})
@@ -190,8 +191,25 @@ def lava_water_binary(items):
     )
 
 
+def any_hazard_binary(items):
+    """The hazard question as a hazard against nothing ahead: AUROC of 1 - P(none), and the false-alarm rate, the
+    share of the scenes whose only right answer is none that get another choice. None when no scene is a negative."""
+    asked = [(q, a) for _, q, a in items if q["id"] == "hazard"]
+    nothing_ahead = [q["acceptable"] == ["none"] for q, _ in asked]
+    if not any(nothing_ahead):
+        return None
+    return {
+        **binary_entry([(1 - a["probabilities"]["none"], not none) for (_, a), none in zip(asked, nothing_ahead)]),
+        "false_alarm_rate": rate([a["choice"] != "none" for (_, a), none in zip(asked, nothing_ahead) if none]),
+    }
+
+
 def binary_report(items):
-    entries = {"hostile_visible": hostile_binary(items), "lava_water": lava_water_binary(items)}
+    entries = {
+        "hostile_visible": hostile_binary(items),
+        "lava_water": lava_water_binary(items),
+        "any_hazard": any_hazard_binary(items),
+    }
     return {k: v for k, v in entries.items() if v is not None}
 
 

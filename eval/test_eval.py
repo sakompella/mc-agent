@@ -1070,12 +1070,23 @@ class DetectorRecordTests(unittest.TestCase):
         sheep = self.records("rfdetr-nano-mps", {"perception-0": [box("sheep", 0.8)]})
         self.assertEqual(sheep["@0.5", "perception-0"]["answers"]["hostile_visible"]["choice"], "yes")
 
-    def test_frames_that_are_not_the_manifest_cases_are_refused(self):
+    def test_a_case_without_a_row_of_an_eval_frame_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
-            frames = [{"frame_id": "hostile-0", "source": "eval"}]
+            frames = [{"frame_id": "hostile-0", "source": "eval"}, {"frame_id": "perception-0", "source": "run"}]
             path = write_detector_rows(Path(tmp), "sam3.1-mps", {}, frames)
-            with self.assertRaisesRegex(ValueError, "eval frames"):
+            with self.assertRaisesRegex(ValueError, "no row of an eval frame for 3 cases, the first is perception-0"):
                 read_detector_records(path, DETECTOR_CASES)
+
+    def test_a_case_set_other_than_the_frames_reads_the_frame_named_like_its_image(self):
+        v2 = [{**case, "id": "v2-" + case["id"]} for case in DETECTOR_CASES if case["category"] != "target"]
+        boxes = {"hazard-0": [box("lava", 0.8)], "hostile-0": [box("creeper", 0.9)]}
+        with tempfile.TemporaryDirectory() as tmp:
+            records = read_detector_records(write_detector_rows(Path(tmp), "sam3.1-mps", boxes), v2)
+        by_id = {r["id"]: r for r in records if r["variant"] == "@0.3"}
+        self.assertEqual(set(by_id), {"v2-hostile-0", "v2-perception-0", "v2-hazard-0"})
+        self.assertEqual(by_id["v2-hazard-0"]["answers"]["hazard"]["choice"], "lava")
+        self.assertEqual(by_id["v2-hostile-0"]["answers"]["hostile_visible"]["choice"], "yes")
+        self.assertEqual(by_id["v2-perception-0"]["answers"]["hostile_visible"]["choice"], "no")
 
     def test_score_counts_only_the_answered_questions_and_reports_the_binary_metrics(self):
         boxes = {
@@ -1096,6 +1107,59 @@ class DetectorRecordTests(unittest.TestCase):
         self.assertEqual(report["choices"]["hazard"]["recall"], {"lava": {"n": 1, "correct": 1}})
         self.assertEqual(report["choices"]["side"]["given"], {"none": 1})
         self.assertEqual(report["binary"]["lava_water"], {"n": 1, "n_positive": 1, "auroc": None, "auroc_se": None})
+
+
+def hazard_answer(choice, **probabilities):
+    return {"type": "choice", "choice": choice, "probabilities": probabilities, "ranking": sorted(probabilities, key=lambda k: -probabilities[k])}
+
+
+class HazardNegativeTests(unittest.TestCase):
+    """The hazard question with scenes that have nothing ahead: any-hazard AUROC and the false-alarm rate."""
+
+    HAZARD = ("lava", "cliff", "water", "none")
+
+    def scored(self, rows):
+        cases = [
+            detector_case(case_id, "hazard", [choice_question("hazard", self.HAZARD, [label])])
+            for case_id, label, _ in rows
+        ]
+        records = [{"id": case_id, "backend": "m", "variant": "base", "answers": {"hazard": answer}, "latency_s": None} for case_id, _, answer in rows]
+        return score(cases, records)["m/base"]
+
+    def test_any_hazard_ranks_one_minus_p_none_and_counts_false_alarms_on_the_none_scenes(self):
+        report = self.scored([
+            ("lava", "lava", hazard_answer("lava", lava=0.6, cliff=0.1, water=0.1, none=0.2)),
+            ("cliff", "cliff", hazard_answer("cliff", lava=0.1, cliff=0.7, water=0.1, none=0.1)),
+            ("dry-0", "none", hazard_answer("none", lava=0.05, cliff=0.03, water=0.02, none=0.9)),
+            ("dry-1", "none", hazard_answer("lava", lava=0.8, cliff=0.03, water=0.02, none=0.15)),
+            ("dry-2", "none", hazard_answer("none", lava=0.2, cliff=0.1, water=0.1, none=0.6)),
+        ])
+        any_hazard = report["binary"]["any_hazard"]
+        # Positives 0.8 and 0.9 against 0.1, 0.85 and 0.4: the first loses to one negative, the second to none.
+        self.assertAlmostEqual(any_hazard["auroc"], (2 / 3 + 1) / 2)
+        self.assertEqual((any_hazard["n"], any_hazard["n_positive"]), (5, 2))
+        self.assertAlmostEqual(any_hazard["false_alarm_rate"], 1 / 3)
+        self.assertAlmostEqual(any_hazard["auroc_se"], auroc_delong([0.8, 0.9, 0.1, 0.85, 0.4], [True, True, False, False, False])[1])
+        # Lava or water against everything else, none included: P(lava) + P(water) is 0.7, 0.2, 0.08, 0.82, 0.3.
+        lava_water = report["binary"]["lava_water"]
+        self.assertEqual((lava_water["n"], lava_water["n_positive"]), (5, 1))
+        self.assertAlmostEqual(lava_water["auroc"], 0.75)
+        self.assertEqual(report["choices"]["hazard"]["recall"]["none"], {"n": 3, "correct": 2})
+
+    def test_no_none_scene_means_no_any_hazard_entry(self):
+        report = self.scored([
+            ("lava", "lava", hazard_answer("lava", lava=0.6, cliff=0.1, water=0.1, none=0.2)),
+            ("cliff", "cliff", hazard_answer("none", lava=0.1, cliff=0.3, water=0.1, none=0.5)),
+        ])
+        self.assertEqual(set(report["binary"]), {"lava_water"})
+
+    def test_a_scene_without_a_mob_counts_under_none_in_the_hostile_question(self):
+        yes_no = choice_question("hostile_visible", ["yes", "no"], ["no"])
+        cases = [detector_case("a", "hazard", [yes_no]), detector_case("b", "perception", [{**yes_no, "acceptable": ["yes"]}], mob="husk")]
+        answer = lambda p: {"type": "choice", "choice": "yes" if p >= 0.5 else "no", "probabilities": {"yes": p, "no": 1 - p}, "ranking": ["yes", "no"]}
+        records = [{"id": i, "backend": "m", "variant": "base", "answers": {"hostile_visible": answer(p)}, "latency_s": None} for i, p in (("a", 0.2), ("b", 0.9))]
+        hostile = score(cases, records)["m/base"]["binary"]["hostile_visible"]
+        self.assertEqual(hostile["by_mob"], {"husk": {"n": 1, "yes": 1}, "none": {"n": 1, "yes": 0}})
 
 
 class PerceptionV2Tests(unittest.TestCase):
