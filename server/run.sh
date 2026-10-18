@@ -9,8 +9,8 @@
 # can be built somewhere else from the same checkout. The tracked inputs always come from this script's directory.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-SERVER_DIR=${SERVER_DIR:-$HERE}
-mkdir -p "$SERVER_DIR"
+mkdir -p "${SERVER_DIR:-$HERE}"
+SERVER_DIR=$(cd "${SERVER_DIR:-$HERE}" && pwd)
 cd "$SERVER_DIR"
 case $(uname -s) in
   Darwin)
