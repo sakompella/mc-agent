@@ -246,8 +246,14 @@ class Arms(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compare.load_arm(path)
 
-    def test_the_shipped_example_arm_loads(self):
-        self.assertEqual(compare.load_arm(run.ROOT / "liveeval" / "arms" / "async.json").label, "async")
+    def test_every_shipped_arm_loads_and_runs_the_agent_of_the_checkout_it_is_run_from(self):
+        shipped = sorted((run.ROOT / "liveeval" / "arms").glob("*.json"))
+        self.assertIn("async", {compare.load_arm(path).label for path in shipped})
+        for path in shipped:
+            with self.subTest(arm=path.name):
+                arm = compare.load_arm(path)
+                self.assertEqual(arm.label, path.stem)
+                self.assertEqual(arm.agent_cmd, tuple(run.DEFAULT_AGENT_CMD))
 
 
 class Summary(unittest.TestCase):

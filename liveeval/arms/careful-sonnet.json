@@ -1,0 +1,1 @@
+{"label": "careful-sonnet", "agent_args": "--mode careful --movement sonnet --height-grid --bridge-token-file run/bridge-token"}
