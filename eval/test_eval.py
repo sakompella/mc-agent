@@ -1139,6 +1139,14 @@ class CombinedReportTests(unittest.TestCase):
         self.assertEqual((e["acceptable"], e["best"], e["hand_backs"], e["pressed"]), (1, 1, 1, 0))
         self.assertAlmostEqual(e["mean_progress"], 1.5)
 
+    def test_paired_progress_is_per_case_and_counts_ups_downs_and_ties(self):
+        cc, move = self.cases()
+        flat = {"a": move("forward"), "b": move(jump="jump")}
+        axes = {"a": move("forward", "left"), "b": ("handback", "ask-main")}
+        mean, se, up, down, level = combined_report.paired_progress(axes, flat, cc)
+        self.assertEqual((up, down, level), (1, 1, 0))
+        self.assertAlmostEqual(mean, (2.0 - 0.0 + 0.0 - 0.1) / 2)
+
     def test_the_stored_geometry_recomputes_the_stored_labels(self):
         folder = Path(__file__).parent
         cc = combined_report.load_combined(folder / "manifest-combined-v1.jsonl")

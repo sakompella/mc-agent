@@ -110,6 +110,23 @@ def references(cc):
     return {"reference: best_tuple": dict(cc.best), "reference: best single-axis acceptable tuple": single}
 
 
+def paired_progress(actions, baseline, cc):
+    """Progress of `actions` minus that of `baseline`, per case: the mean, its standard error, and the cases up, down and level."""
+    gain = lambda a, i: 0.0 if a[i][0] == "handback" else cc.progress[i][a[i]][0]
+    diffs = [gain(actions, i) - gain(baseline, i) for i in cc.ids]
+    return statistics.mean(diffs), statistics.stdev(diffs) / len(diffs) ** 0.5, sum(d > 1e-9 for d in diffs), sum(d < -1e-9 for d in diffs), sum(abs(d) <= 1e-9 for d in diffs)
+
+
+def table_of_pairs(by_source, cc):
+    """Exploratory, added after the results: progress against the flat question, case by case."""
+    print("| source | mean progress minus flat (+/- SE) | cases with more progress | with less | level |\n|---|---|---|---|---|")
+    baseline = by_source["flat instinct_v1"]
+    for name, actions in by_source.items():
+        if not name.startswith("flat"):
+            mean, se, up, down, level = paired_progress(actions, baseline, cc)
+            print(f"| {name} | {mean:+.2f} +/- {se:.2f} | {up} | {down} | {level} |")
+
+
 def result_row(name, e, usage):
     cost = "-" if usage is None else f"{usage['input_tokens']:.0f} | {1000 * usage['usd']:.4f}"
     cells = f"{e['acceptable']}/{e['n']} | {e['best']}/{e['n']} | {e['best_move']}/{e['n']} | {e['mean_progress']:.2f} | {e['median_progress']:.2f} | {e['pressed']} | {e['false_jumps']} | {e['missed_jumps']} | {e['hand_backs']}"
@@ -177,6 +194,8 @@ def main():
             spend = sum(r.get("cost") or 0 for v in usage for r in run.usage[v])
             print(f"\n### {model}, run {n} (spend on these calls USD {spend:.4f})\n")
             table_of_sources(by_source, cc, usage)
+            print(f"\n### {model}, run {n}: progress against the flat question, case by case (exploratory, added after the results)\n")
+            table_of_pairs(by_source, cc)
             print(f"\n### {model}, run {n}: by template\n")
             table_of_templates(by_source, cc)
             if args.examples and n == 1:

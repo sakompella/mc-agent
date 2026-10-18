@@ -530,7 +530,207 @@ Written here before the runs. Sources: the flat `instinct_v1`; `instinct_axes` a
 
 Runs: Decider v1.2 and Mercury Decide, `instinct_v1` and `instinct_axes`, 2 runs each, 10 in flight, `MANIFEST=eval/manifest-combined-v1.jsonl`.
 
-(Results below, after the runs.)
+### Results
+
+Columns: acceptable, best and best movement part are counts of 24; progress in blocks of a 0.5 s hold (hand-back 0); pressed, false jumps, missed jumps and hand-backs are counts of the 24 answers; tokens and USD per 1,000 calls from the result usage. The two reference rows show what the labels allow, not a model. **A reading of "false jumps" to keep in mind: the label rule accepts jump variants wherever the no-jump tuple is acceptable, so a false jump can still be an acceptable answer.**
+
+#### Decider v1.2, run 1 (run 2 is identical in every number: its answers are bit-identical)
+
+| source | acceptable | best | best movement part | mean progress | median progress | pressed | false jumps | missed jumps | hand-backs | mean input tokens | USD per 1k calls |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| flat instinct_v1 | 14/24 | 0/24 | 0/24 | 1.01 | 0.90 | 6 | 0 | 8 | 0 | 518 | 0.0104 |
+| axes, rule max | 15/24 | 2/24 | 2/24 | 1.46 | 1.56 | 6 | 0 | 6 | 0 | 628 | 0.0126 |
+| axes, floor 0.30 | 17/24 | 2/24 | 2/24 | 1.67 | 1.81 | 4 | 5 | 4 | 0 | 628 | 0.0126 |
+| axes, floor 0.70 (from the 144) | 12/24 | 0/24 | 0/24 | 1.05 | 1.24 | 6 | 0 | 6 | 0 | 628 | 0.0126 |
+| reference: best_tuple | 24/24 | 24/24 | 24/24 | 2.93 | 2.80 | 0 | 0 | 0 | 0 | - |
+| reference: best single-axis acceptable tuple | 22/24 | 0/24 | 0/24 | 1.63 | 1.78 | 0 | 0 | 12 | 0 | - |
+
+#### Mercury Decide, run 1
+
+| source | acceptable | best | best movement part | mean progress | median progress | pressed | false jumps | missed jumps | hand-backs | mean input tokens | USD per 1k calls |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| flat instinct_v1 | 14/24 | 0/24 | 0/24 | 1.02 | 0.90 | 5 | 0 | 7 | 0 | 565 | 0.0113 |
+| axes, rule max | 14/24 | 0/24 | 0/24 | 1.15 | 1.50 | 5 | 6 | 5 | 2 | 761 | 0.0152 |
+| axes, floor 0.30 | 15/24 | 2/24 | 2/24 | 1.34 | 1.56 | 5 | 6 | 5 | 2 | 761 | 0.0152 |
+| axes, floor 0.95 (from the 144) | 12/24 | 0/24 | 0/24 | 0.69 | 0.53 | 4 | 0 | 5 | 2 | 761 | 0.0152 |
+| reference: best_tuple | 24/24 | 24/24 | 24/24 | 2.93 | 2.80 | 0 | 0 | 0 | 0 | - |
+| reference: best single-axis acceptable tuple | 22/24 | 0/24 | 0/24 | 1.63 | 1.78 | 0 | 0 | 12 | 0 | - |
+
+#### Mercury Decide, run 2
+
+| source | acceptable | best | best movement part | mean progress | median progress | pressed | false jumps | missed jumps | hand-backs | mean input tokens | USD per 1k calls |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| flat instinct_v1 | 14/24 | 0/24 | 0/24 | 1.02 | 0.90 | 5 | 0 | 7 | 0 | 564 | 0.0113 |
+| axes, rule max | 14/24 | 0/24 | 1/24 | 1.15 | 1.50 | 5 | 5 | 5 | 3 | 760 | 0.0152 |
+| axes, floor 0.30 | 15/24 | 2/24 | 2/24 | 1.34 | 1.56 | 5 | 6 | 5 | 3 | 760 | 0.0152 |
+| axes, floor 0.95 (from the 144) | 11/24 | 0/24 | 0/24 | 0.66 | 0.15 | 4 | 0 | 5 | 3 | 760 | 0.0152 |
+| reference: best_tuple | 24/24 | 24/24 | 24/24 | 2.93 | 2.80 | 0 | 0 | 0 | 0 | - |
+| reference: best single-axis acceptable tuple | 22/24 | 0/24 | 0/24 | 1.63 | 1.78 | 0 | 0 | 12 | 0 | - |
+
+### Per template
+
+Decider v1.2 (run 2 identical):
+
+| template | source | acceptable | best | mean progress | pressed | false jumps | missed jumps |
+|---|---|---|---|---|---|---|---|
+| doorway (6) | flat instinct_v1 | 5/6 | 0/6 | 1.05 | 0 | 0 | 0 |
+| doorway (6) | axes, rule max | 5/6 | 0/6 | 1.99 | 0 | 0 | 0 |
+| doorway (6) | axes, floor 0.30 | 5/6 | 0/6 | 1.99 | 0 | 5 | 0 |
+| doorway (6) | axes, floor 0.70 (from the 144) | 3/6 | 0/6 | 1.14 | 0 | 0 | 0 |
+| doorway (6) | reference: best_tuple | 6/6 | 6/6 | 2.98 | 0 | 0 | 0 |
+| doorway (6) | reference: best single-axis acceptable tuple | 6/6 | 0/6 | 1.68 | 0 | 0 | 0 |
+| obstacle (6) | flat instinct_v1 | 6/6 | 0/6 | 2.00 | 0 | 0 | 0 |
+| obstacle (6) | axes, rule max | 6/6 | 0/6 | 1.69 | 0 | 0 | 0 |
+| obstacle (6) | axes, floor 0.30 | 5/6 | 0/6 | 1.81 | 0 | 0 | 0 |
+| obstacle (6) | axes, floor 0.70 (from the 144) | 6/6 | 0/6 | 1.69 | 0 | 0 | 0 |
+| obstacle (6) | reference: best_tuple | 6/6 | 6/6 | 3.03 | 0 | 0 | 0 |
+| obstacle (6) | reference: best single-axis acceptable tuple | 6/6 | 0/6 | 2.00 | 0 | 0 | 0 |
+| step_beside (6) | flat instinct_v1 | 3/6 | 0/6 | 0.82 | 0 | 0 | 2 |
+| step_beside (6) | axes, rule max | 4/6 | 2/6 | 1.88 | 0 | 0 | 0 |
+| step_beside (6) | axes, floor 0.30 | 5/6 | 2/6 | 2.19 | 0 | 0 | 0 |
+| step_beside (6) | axes, floor 0.70 (from the 144) | 3/6 | 0/6 | 0.85 | 0 | 0 | 0 |
+| step_beside (6) | reference: best_tuple | 6/6 | 6/6 | 3.04 | 0 | 0 | 0 |
+| step_beside (6) | reference: best single-axis acceptable tuple | 6/6 | 0/6 | 1.85 | 0 | 0 | 6 |
+| step_ahead (6) | flat instinct_v1 | 0/6 | 0/6 | 0.15 | 6 | 0 | 6 |
+| step_ahead (6) | axes, rule max | 0/6 | 0/6 | 0.29 | 6 | 0 | 6 |
+| step_ahead (6) | axes, floor 0.30 | 2/6 | 0/6 | 0.69 | 4 | 0 | 4 |
+| step_ahead (6) | axes, floor 0.70 (from the 144) | 0/6 | 0/6 | 0.51 | 6 | 0 | 6 |
+| step_ahead (6) | reference: best_tuple | 6/6 | 6/6 | 2.68 | 0 | 0 | 0 |
+| step_ahead (6) | reference: best single-axis acceptable tuple | 4/6 | 0/6 | 0.97 | 0 | 0 | 6 |
+
+Mercury Decide, run 1 (run 2 is in `combined_v1_report_20261018.md`):
+
+| template | source | acceptable | best | mean progress | pressed | false jumps | missed jumps |
+|---|---|---|---|---|---|---|---|
+| doorway (6) | flat instinct_v1 | 5/6 | 0/6 | 1.05 | 0 | 0 | 0 |
+| doorway (6) | axes, rule max | 4/6 | 0/6 | 1.51 | 0 | 3 | 0 |
+| doorway (6) | axes, floor 0.30 | 4/6 | 0/6 | 1.51 | 0 | 3 | 0 |
+| doorway (6) | axes, floor 0.95 (from the 144) | 2/6 | 0/6 | 0.39 | 0 | 0 | 0 |
+| doorway (6) | reference: best_tuple | 6/6 | 6/6 | 2.98 | 0 | 0 | 0 |
+| doorway (6) | reference: best single-axis acceptable tuple | 6/6 | 0/6 | 1.68 | 0 | 0 | 0 |
+| obstacle (6) | flat instinct_v1 | 6/6 | 0/6 | 2.00 | 0 | 0 | 0 |
+| obstacle (6) | axes, rule max | 6/6 | 0/6 | 1.69 | 0 | 3 | 0 |
+| obstacle (6) | axes, floor 0.30 | 6/6 | 0/6 | 1.69 | 0 | 3 | 0 |
+| obstacle (6) | axes, floor 0.95 (from the 144) | 6/6 | 0/6 | 1.69 | 0 | 0 | 0 |
+| obstacle (6) | reference: best_tuple | 6/6 | 6/6 | 3.03 | 0 | 0 | 0 |
+| obstacle (6) | reference: best single-axis acceptable tuple | 6/6 | 0/6 | 2.00 | 0 | 0 | 0 |
+| step_beside (6) | flat instinct_v1 | 2/6 | 0/6 | 0.76 | 0 | 0 | 1 |
+| step_beside (6) | axes, rule max | 4/6 | 0/6 | 1.03 | 0 | 0 | 0 |
+| step_beside (6) | axes, floor 0.30 | 5/6 | 2/6 | 1.90 | 0 | 0 | 0 |
+| step_beside (6) | axes, floor 0.95 (from the 144) | 3/6 | 0/6 | 0.45 | 0 | 0 | 0 |
+| step_beside (6) | reference: best_tuple | 6/6 | 6/6 | 3.04 | 0 | 0 | 0 |
+| step_beside (6) | reference: best single-axis acceptable tuple | 6/6 | 0/6 | 1.85 | 0 | 0 | 6 |
+| step_ahead (6) | flat instinct_v1 | 1/6 | 0/6 | 0.27 | 5 | 0 | 6 |
+| step_ahead (6) | axes, rule max | 0/6 | 0/6 | 0.36 | 5 | 0 | 5 |
+| step_ahead (6) | axes, floor 0.30 | 0/6 | 0/6 | 0.28 | 5 | 0 | 5 |
+| step_ahead (6) | axes, floor 0.95 (from the 144) | 1/6 | 0/6 | 0.25 | 4 | 0 | 5 |
+| step_ahead (6) | reference: best_tuple | 6/6 | 6/6 | 2.68 | 0 | 0 | 0 |
+| step_ahead (6) | reference: best single-axis acceptable tuple | 4/6 | 0/6 | 0.97 | 0 | 0 | 6 |
+
+### Progress against the flat question, case by case (exploratory, added after the results)
+
+Per case, the simulated progress of the axes action minus that of the flat answer; the standard error is over the 24 differences.
+
+Decider v1.2 (run 2 identical):
+
+| source | mean progress minus flat (+/- SE) | cases with more progress | with less | level |
+|---|---|---|---|---|
+| axes, rule max | +0.46 +/- 0.24 | 13 | 8 | 3 |
+| axes, floor 0.30 | +0.67 +/- 0.26 | 16 | 6 | 2 |
+| axes, floor 0.70 (from the 144) | +0.04 +/- 0.16 | 9 | 11 | 4 |
+
+Mercury Decide, run 1:
+
+| source | mean progress minus flat (+/- SE) | cases with more progress | with less | level |
+|---|---|---|---|---|
+| axes, rule max | +0.13 +/- 0.16 | 10 | 9 | 5 |
+| axes, floor 0.30 | +0.32 +/- 0.20 | 12 | 8 | 4 |
+| axes, floor 0.95 (from the 144) | -0.33 +/- 0.09 | 4 | 13 | 7 |
+
+Mercury Decide, run 2:
+
+| source | mean progress minus flat (+/- SE) | cases with more progress | with less | level |
+|---|---|---|---|---|
+| axes, rule max | +0.12 +/- 0.16 | 10 | 9 | 5 |
+| axes, floor 0.30 | +0.32 +/- 0.20 | 12 | 8 | 4 |
+| axes, floor 0.95 (from the 144) | -0.36 +/- 0.09 | 4 | 14 | 6 |
+
+### Examples (run 1)
+
+One case per template. The answer column of the max rule shows each axis with its P.
+
+Decider v1.2:
+
+| case | template | best tuple | source | answer | progress | acceptable |
+|---|---|---|---|---|---|---|
+| combined-000 | doorway | walk forward + strafe left | flat instinct_v1 | turn left (look-left-small 0.55) | 0.90 | True |
+| combined-000 | doorway | walk forward + strafe left | axes, rule max | walk forward + strafe left + turn left (walk forward 0.47, strafe left 0.85, jump no-jump 0.69, turn left 0.93, handback none 0.90) | 1.69 | True |
+| combined-000 | doorway | walk forward + strafe left | axes, floor 0.30 | walk forward + strafe left + jump + turn left (-) | 1.69 | True |
+| combined-000 | doorway | walk forward + strafe left | axes, floor 0.70 (from the 144) | strafe left + turn left (-) | 0.13 | False |
+| combined-006 | obstacle | walk forward + strafe right | flat instinct_v1 | strafe right (strafe-right-short 0.79) | 2.07 | True |
+| combined-006 | obstacle | walk forward + strafe right | axes, rule max | strafe right + turn right (walk none 0.67, strafe right 0.93, jump no-jump 0.86, turn right 0.92, handback none 0.97) | 1.56 | True |
+| combined-006 | obstacle | walk forward + strafe right | axes, floor 0.30 | strafe right + turn right (-) | 1.56 | True |
+| combined-006 | obstacle | walk forward + strafe right | axes, floor 0.70 (from the 144) | strafe right + turn right (-) | 1.56 | True |
+| combined-012 | step_beside | walk forward + strafe left + jump | flat instinct_v1 | turn left (look-left-small 0.45) | 0.90 | True |
+| combined-012 | step_beside | walk forward + strafe left + jump | axes, rule max | strafe left + jump + turn left (walk none 0.49, strafe left 0.85, jump jump 0.97, turn left 0.95, handback none 0.98) | 0.54 | False |
+| combined-012 | step_beside | walk forward + strafe left + jump | axes, floor 0.30 | walk forward + strafe left + jump + turn left (-) | 2.38 | True |
+| combined-012 | step_beside | walk forward + strafe left + jump | axes, floor 0.70 (from the 144) | strafe left + jump + turn left (-) | 0.54 | False |
+| combined-018 | step_ahead | walk forward + jump + turn left | flat instinct_v1 | walk forward (forward-medium 0.79) | 0.15 | False |
+| combined-018 | step_ahead | walk forward + jump + turn left | axes, rule max | walk forward + strafe left + turn left (walk forward 0.94, strafe left 0.59, jump no-jump 0.77, turn left 0.70, handback none 0.85) | -0.61 | False |
+| combined-018 | step_ahead | walk forward + jump + turn left | axes, floor 0.30 | walk forward + strafe left + turn left (-) | -0.61 | False |
+| combined-018 | step_ahead | walk forward + jump + turn left | axes, floor 0.70 (from the 144) | walk forward (-) | 0.15 | False |
+
+Mercury Decide:
+
+| case | template | best tuple | source | answer | progress | acceptable |
+|---|---|---|---|---|---|---|
+| combined-000 | doorway | walk forward + strafe left | flat instinct_v1 | turn left (look-left-small 0.84) | 0.90 | True |
+| combined-000 | doorway | walk forward + strafe left | axes, rule max | strafe left + jump + turn left (walk none 0.73, strafe left 0.86, jump jump 0.65, turn left 0.98, handback none 0.58) | 0.13 | False |
+| combined-000 | doorway | walk forward + strafe left | axes, floor 0.30 | strafe left + jump + turn left (-) | 0.13 | False |
+| combined-000 | doorway | walk forward + strafe left | axes, floor 0.95 (from the 144) | turn left (-) | 0.90 | True |
+| combined-006 | obstacle | walk forward + strafe right | flat instinct_v1 | strafe right (strafe-right-short 0.96) | 2.07 | True |
+| combined-006 | obstacle | walk forward + strafe right | axes, rule max | strafe right + jump + turn right (walk none 0.77, strafe right 0.99, jump jump 0.90, turn right 0.96, handback none 0.98) | 1.56 | True |
+| combined-006 | obstacle | walk forward + strafe right | axes, floor 0.30 | strafe right + jump + turn right (-) | 1.56 | True |
+| combined-006 | obstacle | walk forward + strafe right | axes, floor 0.95 (from the 144) | strafe right + turn right (-) | 1.56 | True |
+| combined-012 | step_beside | walk forward + strafe left + jump | flat instinct_v1 | walk forward + jump (jump-forward 0.61) | 0.51 | False |
+| combined-012 | step_beside | walk forward + strafe left + jump | axes, rule max | strafe left + jump + turn left (walk none 0.82, strafe left 0.86, jump jump 0.98, turn left 0.98, handback none 0.99) | 0.54 | False |
+| combined-012 | step_beside | walk forward + strafe left + jump | axes, floor 0.30 | strafe left + jump + turn left (-) | 0.54 | False |
+| combined-012 | step_beside | walk forward + strafe left + jump | axes, floor 0.95 (from the 144) | jump + turn left (-) | 0.90 | True |
+| combined-018 | step_ahead | walk forward + jump + turn left | flat instinct_v1 | walk forward (forward-medium 0.88) | 0.15 | False |
+| combined-018 | step_ahead | walk forward + jump + turn left | axes, rule max | walk forward (walk forward 0.99, strafe none 0.98, jump no-jump 0.95, turn none 0.99, handback none 0.92) | 0.15 | False |
+| combined-018 | step_ahead | walk forward + jump + turn left | axes, floor 0.30 | walk forward (-) | 0.15 | False |
+| combined-018 | step_ahead | walk forward + jump + turn left | axes, floor 0.95 (from the 144) | walk forward (-) | 0.15 | False |
+
+### What the numbers say
+
+**Plain statement: on cases that need two axes, per-axis does a little better than flat, but not clearly, and it is far from the best tuple.** Neither source comes near the labels' best: the best tuple gains 2.93 blocks on average, the best single-axis tuple 1.63, flat 1.01 to 1.02 and per-axis at most 1.67. No source picks the best tuple more than twice in 24.
+
+- **Decider (both runs identical).** Acceptable 14 of 24 for flat, 15 (max rule), 17 (floor 0.30), 12 (floor 0.70 from the 144). Mean progress 1.01 flat, 1.46 max, 1.67 floor 0.30 (the best single-axis reference is 1.63), 1.05 at 0.70. Paired against flat, floor 0.30 gains +0.67 +/- 0.26 blocks (16 cases better, 6 worse) and the max rule +0.46 +/- 0.24 (13 better, 8 worse); the 144-floor gains +0.04 +/- 0.16, nothing. Pressed against a solid: 6 flat, 6 max, 4 at 0.30. Missed jumps 8 flat, 6 max, 4 at 0.30. Floor 0.30 gives 5 false jumps, all on doorway cases, where the label rule accepts the jump variant.
+- **Mercury (run 1 / run 2).** Acceptable 14 flat, 14 and 14 (max), 15 and 15 (0.30), 12 and 11 (0.95 from the 144). Mean progress 1.02 flat, 1.15 and 1.15 (max), 1.34 and 1.34 (0.30), 0.69 and 0.66 (0.95). Paired against flat: max +0.13 +/- 0.16 (10 better, 9 worse), 0.30 +0.32 +/- 0.20 (12 better, 8 worse), the 144-floor -0.33 +/- 0.09. Hand-backs 2 and 3 (flat 0). False jumps 5 to 6 at the max rule and at 0.30; pressed 5 for flat and the axes.
+- **Where the axes help: `step_beside`.** The walk + strafe + jump or walk + jump + turn cases. Decider: acceptable 3 of 6 flat, 4 max, 5 at 0.30; mean progress 0.82 flat, 1.88 max, 2.19 at 0.30; missed jumps 2 flat, 0 for the axes. Mercury: 2 of 6 flat, 4 max, 5 at 0.30; progress 0.76, 1.03, 1.90. This is the effect the idea predicts: the jump axis is asked as its own question, and the turn or strafe axis names the side.
+- **Where they do not: `step_ahead` and `obstacle`.** On `step_ahead` every source fails: flat 0 of 6 (Decider) and 1 of 6 (Mercury), axes 0 of 6 at the max rule for both models, 0 to 2 at 0.30; the Decider is pressed against the step in 6 of 6 for flat and the max rule, and misses the jump in 6 of 6. The sources jump on at most 2 of the 6 (the Decider at floor 0.30). **Hypothesis, not tested:** the step rise is not visible in the picture (the case audit says so), so no question can see that a jump is needed; the cases-writer's audit lists this as a known limit of the set. On `obstacle` flat and the max rule are acceptable on 6 of 6 for the Decider, but the axes gain less (1.69 to 1.81 against flat 2.00): flat says `strafe-right-short` where the axes add a turn and no walk (walk none 0.67 in combined-006).
+- **`doorway`:** Decider flat 1.05, axes 1.99; Mercury flat 1.05, axes 1.51 (acceptable 4 of 6 against 5 for flat: one answer with too little progress, strafe left + jump + turn left in combined-000 at 0.13 blocks, and one `ask-main` hand-back, combined-004).
+- **Cost:** mean input tokens 518 to 628 (+21%) for the Decider and 565 to 761 (+35%) for Mercury; USD per 1,000 calls 0.0104 to 0.0126 and 0.0113 to 0.0152.
+
+**Does this change the agent? No, not on this evidence.** The task's rule is to change it only if per-axis CLEARLY wins.
+- *On these 24 cases* the gain exists but is modest and conditional: it needs floor 0.30 (the user's, not tuned here), is clear only for the Decider (+0.67 +/- 0.26, 2.6 standard errors, one data point because its runs are identical) and only in `step_beside`, and is within noise for Mercury (+0.32 +/- 0.20 at 0.30, +0.13 +/- 0.16 at max). The floors chosen on the 144 (0.70, 0.95) give no gain (Decider +0.04, Mercury -0.33): they are the settings that switch the axes off. Acceptable answers rise by 1 to 3 of 24 for the Decider and 0 to 1 for Mercury, and 2 of 24 best.
+- *Against the 144 cases:* there the per-axis questions lose clearly on the strict labels (Decider 125 against 58 to 71 at 0.30 and the max rule; Mercury 125 to 127 against 53 to 57), are about level for the Decider on the post-hoc harm-and-progress reading (no walk toward danger in either), and lose for Mercury through `ask-main` hand-backs on 47 to 49 movement cases (on these 24, 2 to 3).
+- *Cost:* +21% and +35% input tokens.
+- The two sets do not favour the same floor: 0.30 is the best choice here and the worst on the 144 (strict 58 of 144), and the floors that hold up on the 144 do nothing here.
+- *Cruise.* This is one frame with nothing held. In cruise a flat `look-left-small` beside a held forward drive already gives walk + turn over time; the offline set cannot show that, so the flat question is measured at a disadvantage here. The per-axis question's gain on `step_beside` and `doorway` may be smaller in cruise (hypothesis).
+
+**Suggested next step if the idea is pursued:** a live check of the Decider at floor 0.30 on `step_beside`-like scenes, counting steps climbed and pressed-against-solid time against the flat question; not before that. Do not tune a floor on these 24 cases.
+
+### Caveats for this set
+
+- 24 cases: one case is 4 points of acceptable; paired progress differences have standard errors of 0.09 to 0.26 blocks.
+- Labels come from a simplified simulation (0.5 s hold, one 15 degree look at the start, walls and one-block steps only, from the start pose with nothing held). Acceptable sets are wide (jump variants, odd strafe and turn mixes), so "acceptable" is easy and "best" is hard; best was reached 0 to 2 times of 24.
+- The step rise is not visible in the `step_ahead` pictures; the set shows what the sources do not see, not only what they cannot decide.
+- The set was built after the 144-case result for this comparison; its rule and constants were fixed before any model result on it (README), and the metrics above before the runs.
+- The Decider's runs are bit-identical, so for it two runs are one sample.
+- The exploratory table (paired progress) was added after seeing the results.
+
+Spend on these runs: USD 0.0024 in the result files (about 0.0006 per run of 48 calls), plus under USD 0.001 for the probes and image checks. With the earlier USD 0.010, about USD 0.013 of the USD 1.00 cap.
 
 ## Reproduce
 
@@ -541,4 +741,4 @@ EVAL_REQUESTS_PER_MINUTE=0 CONCURRENCY=10 eval/run_decisions.sh perplexity/pplx-
 EVAL_REQUESTS_PER_MINUTE=0 CONCURRENCY=10 eval/run_decisions.sh inception/mercury-decide eval/results/mercury_decide_instinct_axes_20261018_eval.jsonl instinct_axes
 ```
 
-(and the same with `_run2_eval.jsonl`). A two-case probe of each model came first. The runs: `eval/results/{pplx_v1_2,mercury_decide}_instinct_axes_20261018{,_run2}_eval.jsonl`; logs in `eval/results/run_logs_20261018_instinct_axes/`. `score.py` skips the action question for `instinct_axes` (it has none) and scores the perception questions as before.
+(and the same with `_run2_eval.jsonl`). A two-case probe of each model came first. For combined-v1: `python3 eval/combined_report.py --examples combined-000 combined-006 combined-012 combined-018 > eval/results/combined_v1_report_20261018.md`; the runs are `MANIFEST=eval/manifest-combined-v1.jsonl EVAL_REQUESTS_PER_MINUTE=0 CONCURRENCY=10 eval/run_decisions.sh <slug> eval/results/<backend>_combined_v1_20261018[_run2]_eval.jsonl instinct_v1 instinct_axes`, logs in `eval/results/run_logs_20261018_combined_v1/`. The runs: `eval/results/{pplx_v1_2,mercury_decide}_instinct_axes_20261018{,_run2}_eval.jsonl`; logs in `eval/results/run_logs_20261018_instinct_axes/`. `score.py` skips the action question for `instinct_axes` (it has none) and scores the perception questions as before.

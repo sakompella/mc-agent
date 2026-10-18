@@ -101,6 +101,8 @@ The audit of the pictures is `AUDIT-combined-v1.md` (per case in `audit-combined
 
 What each template's best tuple is, per level, comes from the code (`python3 -c "import eval_combined"` from `tools/`, or read `questions[0].best_tuple` in the manifest); this table gives the reasons, not the tuples.
 
+`python3 eval/combined_report.py` scores `instinct_v1` and `instinct_axes` runs on this set (acceptable, best, simulated progress from the stored geometry, pressed, false and missed jumps, per template; `--stem`, `--examples`). The results are in the last section of `eval/results/2026-10-18-instinct-axes.md` and `eval/results/combined_v1_report_20261018.md`. `instinct_labels.py` reads an action question's `acceptable_tuples` as it is.
+
 ## Score on the M4
 
 ```sh
