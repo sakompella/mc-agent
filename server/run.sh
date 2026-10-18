@@ -13,14 +13,14 @@ mkdir -p "${SERVER_DIR:-$HERE}"
 SERVER_DIR=$(cd "${SERVER_DIR:-$HERE}" && pwd)
 cd "$SERVER_DIR"
 case $(uname -s) in
-  Darwin)
-    JAVA_HOME=${JAVA_HOME:-$(/usr/libexec/java_home -v 21 2>/dev/null || true)}
+  Darwin)  # -F: fail when there is no JDK 21, instead of printing the default JDK
+    default_java() { local home; home=$(/usr/libexec/java_home -F -v 21) && echo "$home/bin/java"; }
     sha256() { shasum -a 256 "$1" | cut -d' ' -f1; } ;;
   Linux)  # the VM: apt openjdk-21-jre-headless puts java on PATH
+    default_java() { echo java; }
     sha256() { sha256sum "$1" | cut -d' ' -f1; } ;;
   *) echo "unsupported OS $(uname -s)" >&2; exit 2 ;;
 esac
-if [[ -n ${JAVA_HOME:-} ]]; then JAVA=$JAVA_HOME/bin/java; else JAVA=java; fi
 PIDFILE=run.pid
 PAPER_BUILD=132
 PAPER_JAR=paper-1.21.11-$PAPER_BUILD.jar
@@ -63,6 +63,7 @@ case "${1:-}" in
     esac
     is_running && { echo "already running ($(cat $PIDFILE))"; exit 1; }
     [[ ${3:-} == --fresh ]] && rm -rf world world_nether world_the_end
+    if [[ -n ${JAVA_HOME:-} ]]; then JAVA=$JAVA_HOME/bin/java; else JAVA=$(default_java); fi
     render_config
     find mods -mindepth 1 -maxdepth 1 -delete
     for jar in mods-$variant/*.jar; do [[ -e $jar ]] && ln -s "../$jar" "mods/$(basename "$jar")"; done
