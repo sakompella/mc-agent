@@ -80,7 +80,7 @@ case "${1:-}" in
   stop)
     is_running || { echo "not running"; rm -f $PIDFILE; exit 0; }
     pid=$(cat $PIDFILE)
-    python3 "$HERE/../bench/rcon.py" stop >/dev/null 2>&1 || kill "$pid"
+    kill "$pid"  # SIGTERM: Paper saves the worlds and stops
     for _ in $(seq 60); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
     kill -0 "$pid" 2>/dev/null && kill -9 "$pid"
     rm -f $PIDFILE; echo stopped

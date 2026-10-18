@@ -10,6 +10,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -125,6 +126,23 @@ class RunShSetupTests(unittest.TestCase):
         self.setup()
         self.setup()
         self.assertEqual(len([c for c in self.calls.read_text().splitlines() if c.startswith("curl")]), 1)
+
+
+class RunShStopTests(unittest.TestCase):
+    def test_stop_sends_sigterm_to_the_pid_in_the_server_directory_and_waits_for_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            server = Path(directory)
+            # a stand-in for Paper: it records SIGTERM, as a save-and-stop handler would, and it is nobody's child, so it is gone once it exits
+            script = f'trap "touch {server}/got-sigterm; exit 0" TERM; touch {server}/ready; while :; do sleep 0.1; done'
+            subprocess.run(["sh", "-c", f"(sh -c '{script}' </dev/null >/dev/null 2>&1 & echo $! > {server}/run.pid)"], check=True)
+            for _ in range(100):
+                if (server / "ready").exists():
+                    break
+                time.sleep(0.05)
+            done = subprocess.run(["bash", str(REPO / "server" / "run.sh"), "stop"], env={**os.environ, "SERVER_DIR": directory}, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertTrue((server / "got-sigterm").exists())
+            self.assertFalse((server / "run.pid").exists())
 
 
 class SyncServerTests(unittest.TestCase):

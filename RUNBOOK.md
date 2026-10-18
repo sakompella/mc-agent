@@ -161,7 +161,7 @@ MC_SERVER_PORT=25566 MC_RCON_PORT=25576 MC_RCON_PASSWORD=<other> tools/mc.sh syn
 What it does, in order (all safe to repeat):
 
 1. Builds the `lamo-telemetry` jar (`server-plugin/lamo-telemetry`, reproducible, same sha256 everywhere).
-2. In the VM only: copies the tracked server files to `~/$MC_SERVER_DIR` there (`server/`, `bench/site_env.py`, `bench/rcon.py`), the systemd unit, and the four `run/site.env` keys the server needs (mode 600). Then `systemctl --user daemon-reload`.
+2. In the VM only: copies the tracked server files to `~/$MC_SERVER_DIR` there (`server/` and `bench/site_env.py`), the systemd unit, and the four `run/site.env` keys the server needs (mode 600). Then `systemctl --user daemon-reload`.
 3. Runs `server/run.sh setup` in the target (through ssh in the VM): downloads the pinned Paper jar and checks its sha256, then `server/setup_server.py` writes `server.properties` from `server/server.properties.template` plus `MC_SERVER_HOST`, `MC_SERVER_PORT`, `MC_RCON_PORT` and `MC_RCON_PASSWORD` (a missing key stops it by name), adds the names in `server/whitelist.txt` to `whitelist.json` (names added later, for example over RCON, stay), and copies the tracked config: `server/config/`, `server/spigot.yml`, `server/eula.txt`, and `server/plugin-config/<plugin>/` into `plugins/<plugin>/` (spark profiler off, bStats off).
 4. Copies the plugin jar and `client/player_name.txt` into `plugins/`, checking the sha256 on the server side.
 
@@ -187,7 +187,7 @@ git clone <repo> && cd mc-agent-tampering
 tools/mc.sh up                               # sets up the server directory, starts Paper, then the client (on the M4)
 ```
 
-On the M4 that is all: the client reads the same `run/site.env`. For a server that another machine's client joins, start only the server (`tools/mc.sh sync-server`, then `server/run.sh start paper`) and point that machine's `run/site.env` at it. Start that second server with the same variables: `SERVER_DIR=/tmp/s server/run.sh start paper`, and stop it with `SERVER_DIR=/tmp/s server/run.sh stop` (it stops through RCON, so the variables must match; otherwise it would stop the server on the ports in `run/site.env`). A new world is a new world: nothing syncs worlds. To carry the old one, copy `server/world*` into the new server directory before the first start, with Paper stopped.
+On the M4 that is all: the client reads the same `run/site.env`. For a server that another machine's client joins, start only the server (`tools/mc.sh sync-server`, then `server/run.sh start paper`) and point that machine's `run/site.env` at it. Start that second server with the same variables: `SERVER_DIR=/tmp/s server/run.sh start paper`, and stop it with `SERVER_DIR=/tmp/s server/run.sh stop` (SIGTERM to the pid in that directory's `run.pid`; Paper saves the worlds). A new world is a new world: nothing syncs worlds. To carry the old one, copy `server/world*` into the new server directory before the first start, with Paper stopped.
 
 Scenes (`python -m liveeval ...`) do not need the old world files. They rebuild the whole arena box, and `save_world` and `restore_world` clone the box that is there, whatever it holds.
 

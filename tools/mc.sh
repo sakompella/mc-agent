@@ -170,9 +170,9 @@ install_plugin() {
 }
 
 # The files the server side needs from the checkout, laid out as in the repo under $MC_SERVER_DIR in the VM: server/, the
-# RCON client run.sh stops Paper with, and the four site.env keys server.properties is made from (mode 600: one is the RCON password).
+# site.env reader setup_server.py imports, and the four site.env keys server.properties is made from (mode 600: one is the RCON password).
 export_to_vm() {
-  git -C "$ROOT" ls-files -z server bench/site_env.py bench/rcon.py | COPYFILE_DISABLE=1 tar -C "$ROOT" -cf - --null -T - |
+  git -C "$ROOT" ls-files -z server bench/site_env.py | COPYFILE_DISABLE=1 tar -C "$ROOT" -cf - --null -T - |
     on_server "mkdir -p $MC_SERVER_DIR && tar -xf - -C $MC_SERVER_DIR"
   grep -E '^MC_(SERVER_HOST|SERVER_PORT|RCON_PORT|RCON_PASSWORD)=' "$RUN/site.env" |
     on_server "mkdir -p $MC_SERVER_DIR/run && umask 077 && cat > $MC_SERVER_DIR/run/site.env"
