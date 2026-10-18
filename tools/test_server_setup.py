@@ -2,11 +2,13 @@
 server/run.sh setup and tools/mc.sh sync-server against temporary directories, with fake curl, uname, sha256 tools, gradlew,
 systemctl and ssh. No Java starts, no network, and nothing in this checkout's server/ is written."""
 
+import contextlib
 import importlib.util
 import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import tempfile
@@ -93,8 +95,8 @@ class SetupServerTests(unittest.TestCase):
         self.assertEqual(setup_server.offline_uuid("lamo"), "08e4f26f-39ff-30f5-96cd-61e3fc6a3949")
 
 
-class RunShSetupTests(unittest.TestCase):
-    """server/run.sh setup on a stand-in for each OS: the branch decides which sha256 tool checks the jar."""
+class RunShCase(unittest.TestCase):
+    """server/run.sh on a stand-in for each OS and a fake curl: the branch decides which sha256 tool checks the jar."""
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -110,8 +112,13 @@ class RunShSetupTests(unittest.TestCase):
         for tool in ("sha256sum", "shasum"):
             executable(self.bin / tool, f'#!/bin/sh\necho "{tool}" >> "$CALLS"\necho "{jar_sha256}  $*"\n')
 
+    def env(self, **extra: str) -> dict[str, str]:
+        return {**os.environ, **SITE, "PATH": f"{self.bin}:{os.environ['PATH']}", "CALLS": str(self.calls), "SERVER_DIR": str(self.tmp / "server"), **extra}
+
+
+class RunShSetupTests(RunShCase):
     def setup(self, directory: Path | None = None) -> subprocess.CompletedProcess:
-        env = {**os.environ, **SITE, "PATH": f"{self.bin}:{os.environ['PATH']}", "CALLS": str(self.calls), "SERVER_DIR": str(directory or self.tmp / "server")}
+        env = self.env(SERVER_DIR=str(directory or self.tmp / "server"))
         return subprocess.run(["bash", str(REPO / "server" / "run.sh"), "setup"], env=env, capture_output=True, text=True)
 
     def test_linux_branch_checks_the_jar_with_sha256sum(self):
@@ -138,6 +145,42 @@ class RunShSetupTests(unittest.TestCase):
         self.setup()
         self.setup()
         self.assertEqual(len([c for c in self.calls.read_text().splitlines() if c.startswith("curl")]), 1)
+
+
+class RunShStartTests(RunShCase):
+    """server/run.sh start with a fake java in JAVA_HOME, so no Minecraft server runs."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake_os("Linux")
+        self.java_args = self.tmp / "java-args"
+        executable(self.tmp / "jdk" / "bin" / "java", f'#!/bin/sh\nprintf "%s\\n" "$@" > {self.java_args}\nexec sleep 300\n')
+
+    def start(self, after_exit=lambda caller_pgid: None) -> subprocess.CompletedProcess:
+        """run.sh start as the last command of a caller with its own process group; after_exit gets that group's id."""
+        caller = subprocess.Popen(["bash", str(REPO / "server" / "run.sh"), "start", "paper"], env=self.env(JAVA_HOME=str(self.tmp / "jdk")), start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        out, err = caller.communicate()
+        after_exit(caller.pid)
+        return subprocess.CompletedProcess(caller.args, caller.returncode, out, err)
+
+    def wait_for(self, path: Path) -> bool:
+        for _ in range(100):
+            if path.exists():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def stop_server(self):
+        pidfile = self.tmp / "server" / "run.pid"
+        if pidfile.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(pidfile.read_text()), signal.SIGKILL)
+
+    def test_java_runs_without_jline_so_end_of_file_on_stdin_does_not_loop_the_prompt(self):
+        self.addCleanup(self.stop_server)
+        self.assertEqual(self.start().returncode, 0)
+        self.assertTrue(self.wait_for(self.java_args))
+        self.assertIn("-Dterminal.jline=false", self.java_args.read_text().split())
 
 
 class RunShStopTests(unittest.TestCase):

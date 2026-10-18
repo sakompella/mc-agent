@@ -39,6 +39,9 @@ AIKAR_FLAGS=(
   -XX:MaxTenuringThreshold=1 -Dusing.aikars.flags=https://mcflags.emc.gs -Daikars.new.flags=true
 )
 FABRIC_FLAGS=(-Xms1G -Xmx3G)
+# The server's stdin is /dev/null. With JLine on, the console then reads end-of-file again and again and prints its "> " prompt
+# each time (about 40 KB/s into the console log). Without JLine it reads System.in line by line and stops at end-of-file.
+CONSOLE_FLAGS=(-Dterminal.jline=false)
 
 paper_sha_ok() { [[ -f $PAPER_JAR && $(sha256 "$PAPER_JAR") == "$PAPER_SHA256" ]]; }
 
@@ -70,9 +73,9 @@ case "${1:-}" in
     echo "$variant" > .variant
     if [[ $1 == run ]]; then
       echo $$ > $PIDFILE  # exec keeps this pid
-      exec "$JAVA" -Djava.awt.headless=true "${jvm_flags[@]}" -jar "$launch_jar" nogui < /dev/null
+      exec "$JAVA" -Djava.awt.headless=true "${CONSOLE_FLAGS[@]}" "${jvm_flags[@]}" -jar "$launch_jar" nogui < /dev/null
     fi
-    perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$JAVA" -Djava.awt.headless=true "${jvm_flags[@]}" -jar "$launch_jar" nogui \
+    perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$JAVA" -Djava.awt.headless=true "${CONSOLE_FLAGS[@]}" "${jvm_flags[@]}" -jar "$launch_jar" nogui \
       > "logs/console-$variant.log" 2>&1 < /dev/null &
     echo $! > $PIDFILE
     echo "started $variant pid $(cat $PIDFILE)"
