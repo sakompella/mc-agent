@@ -222,7 +222,8 @@ client/*/config/clef-bridge.json
 eval/__pycache__/
 eval/_transfer.tar.gz
 
-# Paper generates these on first start; the live server is in the mac-b-vm VM
+# Paper generates these on first start, in any server directory
+server/cache/
 server/bukkit.yml
 server/commands.yml
 server/help.yml

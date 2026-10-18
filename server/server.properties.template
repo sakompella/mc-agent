@@ -1,0 +1,18 @@
+# Rendered to server.properties by setup_server.py with the MC_* keys of run/site.env (the environment overrides them).
+# Only keys that differ from Paper's defaults are listed. Paper adds the rest on start.
+server-ip=${MC_SERVER_HOST}
+server-port=${MC_SERVER_PORT}
+enable-rcon=true
+rcon.port=${MC_RCON_PORT}
+rcon.password=${MC_RCON_PASSWORD}
+online-mode=false
+white-list=true
+enforce-whitelist=true
+level-seed=424242
+max-players=4
+motd=clef bench
+pause-when-empty-seconds=60
+player-idle-timeout=0
+simulation-distance=6
+view-distance=6
+spawn-protection=0

@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Make a server directory startable from what is in git plus run/site.env.
+
+    setup_server.py [SERVER_DIR]      (default: the directory of this file)
+
+In SERVER_DIR it writes server.properties (server.properties.template with the MC_* values of run/site.env, which
+the environment overrides) and whitelist.json (the names in whitelist.txt are added; entries added later, for
+example over RCON, stay). It copies the tracked config: config/, spigot.yml, eula.txt, and plugin-config/<plugin>/
+into plugins/<plugin>/. A second run changes nothing. A value the template needs and site.env lacks stops it
+with the key's name. The Paper jar, the lamo-telemetry jar and the world are not its job (run.sh and tools/mc.sh).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import string
+import sys
+import uuid
+from collections.abc import Iterable, Mapping
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "bench"))
+import site_env  # noqa: E402
+
+
+def render(template: str, values: Mapping[str, str]) -> str:
+    try:
+        return string.Template(template).substitute(values)
+    except KeyError as missing:
+        raise SystemExit(f"setup: {missing.args[0]} is not set (put it in run/site.env)") from None
+
+
+def offline_uuid(name: str) -> str:
+    """The UUID an offline-mode server gives a player name (the same one Java's UUID.nameUUIDFromBytes makes)."""
+    return str(uuid.UUID(bytes=hashlib.md5(f"OfflinePlayer:{name}".encode()).digest(), version=3))
+
+
+def with_players(entries: list[dict], names: Iterable[str]) -> list[dict]:
+    known = {entry["uuid"] for entry in entries}
+    return entries + [{"uuid": offline_uuid(n), "name": n} for n in names if offline_uuid(n) not in known]
+
+
+def write_if_changed(path: Path, data: bytes, mode: int | None = None) -> bool:
+    if path.exists() and path.read_bytes() == data:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    if mode is not None:
+        path.chmod(mode)
+    return True
+
+
+def tracked_copies() -> Iterable[tuple[Path, str]]:
+    """Tracked files and their place in the server directory."""
+    for name in ("spigot.yml", "eula.txt"):
+        yield HERE / name, name
+    for root, base in ((HERE / "config", "config"), (HERE / "plugin-config", "plugins")):
+        for src in sorted(root.rglob("*")):
+            if src.is_file():
+                yield src, f"{base}/{src.relative_to(root).as_posix()}"
+
+
+def setup(server_dir: Path, values: Mapping[str, str]) -> list[str]:
+    """Bring server_dir up to date. Returns the files it wrote."""
+    wrote: list[str] = []
+
+    def put(relative: str, data: bytes, mode: int | None = None) -> None:
+        if write_if_changed(server_dir / relative, data, mode):
+            wrote.append(relative)
+
+    put("server.properties", render((HERE / "server.properties.template").read_text(), values).encode(), 0o600)  # holds the RCON password
+    whitelist = server_dir / "whitelist.json"
+    entries = json.loads(whitelist.read_text()) if whitelist.exists() else []
+    names = [line.strip() for line in (HERE / "whitelist.txt").read_text().splitlines() if line.strip()]
+    put("whitelist.json", (json.dumps(with_players(entries, names), indent=2) + "\n").encode())
+    for src, relative in tracked_copies():
+        put(relative, src.read_bytes())
+    return wrote
+
+
+def main() -> None:
+    server_dir = Path(sys.argv[1] if len(sys.argv) > 1 else HERE).resolve()
+    wrote = setup(server_dir, site_env.load())
+    print(f"setup: {server_dir}: " + (", ".join(wrote) if wrote else "up to date"))
+
+
+if __name__ == "__main__":
+    main()
