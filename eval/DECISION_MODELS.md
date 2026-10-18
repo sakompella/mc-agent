@@ -398,7 +398,7 @@ Consequence for the new rows: pplx and Cloudflare 27B beat the 81.25% category-m
 | Colab MCP | `~/.mcporter/mcporter.json` server `colab`, keep-alive. URL capture: `~/.mcporter/colab-capture-url.sh` |
 | DJev Colab scripts | `/tmp/djev_colab/`, safe copies in `eval/djev_colab/` |
 | DJev blocker evidence | `eval/results/djev_*`, `eval/_djev_pod.json` |
-| Eval code | `eval/adapters.py` (transports), `eval/eval_run.py` (runner), `eval/score.py`, `eval/test_eval.py` |
+| Eval code | `eval/adapters.py` (transports), `eval/eval_run.py` (runner), `eval/score.py` (the one scorer), `eval/detections.py` (detector rows as answers), `eval/perception_table.py`, `eval/test_eval.py` |
 | Scores | `eval/scores.json` |
 | d1 report | `eval/D1_RESULTS.md` |
 | Private mirror | `~/repos/projects/mc-agent-tampering/eval/` (also holds `.env` with the OpenRouter key) |
