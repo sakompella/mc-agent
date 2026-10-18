@@ -22,7 +22,7 @@ writing). Read them together.
 
 YOLOE scored 2551 run frames and RF-DETR 2107; more runs have been logged since (3049 frames in 112 runs today). This one scores **617 run frames from 63 runs**, plus all 168 eval frames.
 
-Why: SAM 3.1 took 7 s per frame (10 prompts, quiet M4) to 16 s per frame (20 prompts, M4 loaded by other work) here.
+Why: SAM 3.1 took 7 s per frame (10 prompts, quiet M4) to 17 s per frame (20 prompts, M4 loaded by other work) here.
 All 3049 frames at 16 s is about 13 hours. The M5, which was 3 times faster on the eval rows, was off, and its
 run-frame output was lost with it.
 
@@ -37,7 +37,7 @@ lava_side 30, two_pools 30, wall 29, cliff 26, search 20; 102 frames come from r
   so do not compare them frame for frame with YOLOE's rates. Sky and stone false positives are comparable
   as orders of magnitude only.
 - Box scoring uses 190 gold and 42 lava projected boxes; mobs exist only in eval scenes, so mob box quality is eval only.
-- Stability uses 554 adjacent pairs (88 with a still camera) with median gap 0.94 s, not 0.54 s.
+- Stability uses 554 adjacent pairs (87 to 88 with a still camera) with median gap 0.94 s, not 0.54 s.
 
 ## What was tested
 
@@ -80,8 +80,8 @@ HUD-masked. RF-DETR is Nano, YOLOE is yoloe-26n. "n/a" means the baseline report
 | Any mob (48 / 120) | 0.52 to 0.62 | 0.45 to 0.63 | **0.87 to 0.96**, SE 0.02 to 0.03 | 0.55 to 0.82, SE 0.04 to 0.05 |
 | Lava or water gating (16 / 152) | 0.39 to 0.50 | 0.34 to 0.56 | 0.73 to 0.77, SE 0.07 | **0.94 to 1.00**, SE 0 to 0.04 |
 | Any hazard, incl. cliff (24 / 144) | 0.43 to 0.50 | 0.29 to 0.59 | 0.56 to 0.66, SE 0.065 | 0.79 to 0.83, SE 0.055 |
-| Box churn between adjacent frames (chance 0.89 to 0.95) | 0.71, 0.37 to 0.48 camera still | n/a | 0.57 at 0.3, **0.18 camera still** (88 pairs); class churn still 0.03 | not run |
-| Latency, warm, per 640x360 frame | 25 ms p50 (M5 idle), 71 to 177 ms (M4 loaded) | 21 ms (M5), 27 ms (M4) | **16.4 s p50, 41 s p95** (M4, 20 prompts, load 4 to 11) | 7.1 s p50 (M4, 10 prompts); 3.9 s p50 for 2 prompts |
+| Box churn between adjacent frames (chance 0.89 to 0.95) | 0.71, 0.37 to 0.48 camera still | n/a | 0.57 at 0.3, **0.18 camera still** (87 pairs at 0.3); class churn still 0.03 | not run |
+| Latency, warm, per 640x360 frame | 25 ms p50 (M5 idle), 71 to 177 ms (M4 loaded) | 21 ms (M5), 27 ms (M4) | **10.7 to 17.0 s p50** (M4, 20 prompts, load 4 to 11; 16.4 s pooled, 41 s p95) | 7.1 s p50 (M4, 10 prompts); 3.9 s p50 for 2 prompts |
 | Licence | Apache-2.0 | AGPL-3.0 | SAM License | SAM License |
 
 Notes on reading the table:
@@ -129,7 +129,8 @@ server-side and was used only for scoring). At 0.3, same-noun boxes:
 - No SAM prompt found the cliff or drop-off edge (0/8, "deep hole" 2/8).
 
 **Labels per hour on the M4** (frames with all prompts; measured, not extrapolated, except the last line):
-20 prompts under load 16.4 s, about 220 frames per hour; 10 prompts on a quieter M4 7.1 s, about 500 per hour;
+20 prompts 10.7 s p50 in the quieter job (about 340 frames per hour) and 17.0 s in the loaded job (about 140 per
+hour; 16.4 s pooled); 10 prompts on a quieter M4 7.1 s, about 500 per hour;
 2 prompts 3.9 s, about 920 per hour. A six-prompt labeler (gold block, orange lava, water pool, creeper, skeleton,
 cow) is not measured; from the 3.9 to 6.1 s encode and about 0.3 to 0.5 s per prompt I would expect 6 to 9 s, so
 400 to 600 frames per hour. 1500 to 3000 boxed frames is then about 3 to 8 hours of M4 time. The M5 was about 3
@@ -173,8 +174,9 @@ eval scenes with large, isolated mobs; the run frames have no mob truth at all. 
   the tuning data, and it shares scene families with eval scenes (same lava pool shape in different places is not
   verified either way).
 - The M4 was shared with other work during the whole run (load 4 to 11), so latency is an upper bound for an idle M4.
-  The first 181 and the last 436 rows have the same p50 (16.4 s). Idle M4 numbers are the 7.1 s vocab 2 run
-  (load 2.6). No Minecraft-alongside measurement.
+  The 16.4 s p50 and 41 s p95 are pooled over two jobs: the first (181 rows) had p50 10.7 s, p95 12.4 s
+  (about 340 frames per hour with 20 prompts, the nearest to a quiet M4); the second (436 rows, load up to 11) had
+  p50 17.0 s, p95 56.5 s. Idle M4 numbers are the 7.1 s vocab 2 run (10 prompts, load 2.6). No Minecraft-alongside measurement.
 - 168 eval rows come from the M5 (partial copy), run rows from the M4. Devices were not cross-checked on the same
   frames here (the earlier baselines found identical detections across M4 and M5; assumed, not verified for SAM).
   `sam3.1-mps.jsonl` keeps a `device` field; `evaluate` times only the M4 rows.
