@@ -91,7 +91,7 @@ def setup(server_dir: Path, values: Mapping[str, str]) -> list[str]:
     whitelist = server_dir / "whitelist.json"
     entries = json.loads(whitelist.read_text()) if whitelist.exists() else []
     names = [line.strip() for line in (HERE / "whitelist.txt").read_text().splitlines() if line.strip()]
-    put("whitelist.json", (json.dumps(with_players(entries, names), indent=2) + "\n").encode())
+    put("whitelist.json", json.dumps(with_players(entries, names), indent=2).encode())
     for src, relative in tracked_copies():
         put(relative, src.read_bytes())
     return wrote
