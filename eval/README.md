@@ -48,6 +48,10 @@ Three more variants (issue #29, `eval/results/2026-10-18-instinct-jump-options.m
 EVAL_REQUESTS_PER_MINUTE=0 CONCURRENCY=10 eval/run_decisions.sh perplexity/pplx-decider-v1.2 eval/results/pplx_v1_2_instinct_20261017_eval.jsonl base instinct_v0 instinct_v1
 ```
 
+## Perception v2 case set
+
+`perception-v2.jsonl` (issue #34) is 96 of the manifest's images with one objective and the same two questions on every case (`hostile_visible`, `hazard`, with hazard negatives), so a no-image run is at chance; `python3 eval/perception_v2.py` makes it from the manifest and `perception-v2-audit.jsonl`, and `score.py --manifest eval/perception-v2.jsonl` scores it. Results: `eval/results/2026-10-18-perception-v2.md`.
+
 ## Score on the M4
 
 ```sh

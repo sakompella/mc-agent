@@ -81,7 +81,7 @@ def table(scores):
         if variant.startswith("@")
     ]
     lines = [
-        "| Model | Hostile AUROC ± SE, 48 scenes | Hostile AUROC ± SE, perception only 24 | Hostile accuracy / TPR / TNR | Hazard 3-way correct, of 24 | Lava / water / cliff correct, of 8 each | Lava or water AUROC ± SE, against cliff | Gold side right, of 24 | Action accuracy, 144 |",
+        "| Model | Hostile AUROC ± SE, 48 scenes † | Hostile AUROC ± SE, perception only 24 † | Hostile accuracy / TPR / TNR † | Hazard 3-way correct, of 24 | Lava / water / cliff correct, of 8 each | Lava or water AUROC ± SE, against cliff | Gold side right, of 24 | Action accuracy, 144 |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
     return "\n".join(lines + [row(name, report) for name, report in [*by_hostile, *detectors]]) + "\n"

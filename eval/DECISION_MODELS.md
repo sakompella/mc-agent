@@ -1,6 +1,6 @@
 # Decision models (Jev style) handoff
 
-Status as of 2026-10-17. The Decider v1.2 and Decider Flash v1.2 runs (user decision 2026-10-17: v1.2 replaces v1.1 as the instinct Decider; v1.1 has no OpenRouter endpoints now) are scored in `eval/results/scores_20261017_instinct_v1_2.json` and `scores_20261017_instinct_v1_2_run2.json` and written up in `eval/results/2026-10-17-decider-v1-2.md`. Every number below comes from `eval/scores.json` and `eval/results/*.jsonl` unless it names another source. The 2026-10-15 rows (Decider rerun, Haiku 5.5, Jev 1.14) are scored in `eval/results/scores_20261015_jev_decider_haiku.json` and written up in `eval/results/2026-10-15-jev-decider-haiku.md`. The later 2026-10-15 run (GPT-6 Luna emulation through the endpoint, and the OpenRouter decision models that the guardrail refused) is scored in `eval/results/scores_20261015_decision_models.json` and written up in `eval/results/2026-10-15-decision-models.md`. The 2026-10-16 runs (the OpenRouter decision models the guardrail now allows: Jev 1.14 and 1.13, the three Clefs, Mercury Decide and its free variant, d1-ultra, Span-02, Luna Decisions, Classify-1) are scored in `eval/results/scores_20261016_new_models.json`, `scores_20261016_openrouter_c10.json` and `scores_20261016_jev_diagnostics.json`, and written up in `eval/results/2026-10-16-decision-models.md`. Detector rows (RF-DETR, YOLOE-26, SAM 3.1) are scored by the same script and sit in the same table (section 2, issue #33). Read `eval/README.md` and `eval/DESIGN.md` for dataset and scoring rules.
+Status as of 2026-10-17. The Decider v1.2 and Decider Flash v1.2 runs (user decision 2026-10-17: v1.2 replaces v1.1 as the instinct Decider; v1.1 has no OpenRouter endpoints now) are scored in `eval/results/scores_20261017_instinct_v1_2.json` and `scores_20261017_instinct_v1_2_run2.json` and written up in `eval/results/2026-10-17-decider-v1-2.md`. Every number below comes from `eval/scores.json` and `eval/results/*.jsonl` unless it names another source. The 2026-10-15 rows (Decider rerun, Haiku 5.5, Jev 1.14) are scored in `eval/results/scores_20261015_jev_decider_haiku.json` and written up in `eval/results/2026-10-15-jev-decider-haiku.md`. The later 2026-10-15 run (GPT-6 Luna emulation through the endpoint, and the OpenRouter decision models that the guardrail refused) is scored in `eval/results/scores_20261015_decision_models.json` and written up in `eval/results/2026-10-15-decision-models.md`. The 2026-10-16 runs (the OpenRouter decision models the guardrail now allows: Jev 1.14 and 1.13, the three Clefs, Mercury Decide and its free variant, d1-ultra, Span-02, Luna Decisions, Classify-1) are scored in `eval/results/scores_20261016_new_models.json`, `scores_20261016_openrouter_c10.json` and `scores_20261016_jev_diagnostics.json`, and written up in `eval/results/2026-10-16-decision-models.md`. Detector rows (RF-DETR, YOLOE-26, SAM 3.1) are scored by the same script and sit in the same table (section 2, issue #33). The hostile columns of that table leak through the objective text and the hazard question has no negatives; perception-v2 (section 2, issue #34) fixes both. Read `eval/README.md` and `eval/DESIGN.md` for dataset and scoring rules.
 
 ## 1. What a decision model is here
 
@@ -130,10 +130,10 @@ Added 2026-10-18 (issue #33). `eval/score.py` scores every model on the percepti
 - **Action**: decision models only, 144 questions. A detector gives no action (`n/a`), nor an answer to underwater, wall or menu.
 - **n/a** also means the detector has no name for the question. RF-DETR has the 80 COCO classes and only answers the hostile question, with its analyser's animal-or-person set as a stand-in for a mob (cows and sheep included, so it cannot tell hostile from passive). No COCO class stands for lava, water, a cliff or gold.
 - A detector's confidence is a score, not a calibrated probability, so Brier and ECE of detector rows mean nothing and `overall` and `perception` accuracy in their reports cover only the questions answered.
-- SAM 3.1 vocabulary 2 ('orange lava', 'water pool', 'deep hole', 'monster', 'yellow block') was written after vocabulary 1 failed on these scenes, so its numbers are in-sample. The hostile figure of the decision models has a leak through the objective text (flag 1 of `eval/results/2026-10-18-sam3-vs-decision-models.md`).
+- SAM 3.1 vocabulary 2 ('orange lava', 'water pool', 'deep hole', 'monster', 'yellow block') was written after vocabulary 1 failed on these scenes, so its numbers are in-sample. † Hostile figures on the 168-scene set are upper bounds: the objective text leaks the answer (flag 1 of `eval/results/2026-10-18-sam3-vs-decision-models.md`; the no-image runs separate the classes from the text alone). See the perception-v2 section below.
 - The write-up's lava or water AUROC for SAM (0.81 and 1.00) is the `@0.1` row here; it scored the 0.1 floor next to the 3-way answer of the 0.3 floor.
 
-| Model | Hostile AUROC ± SE, 48 scenes | Hostile AUROC ± SE, perception only 24 | Hostile accuracy / TPR / TNR | Hazard 3-way correct, of 24 | Lava / water / cliff correct, of 8 each | Lava or water AUROC ± SE, against cliff | Gold side right, of 24 | Action accuracy, 144 |
+| Model | Hostile AUROC ± SE, 48 scenes † | Hostile AUROC ± SE, perception only 24 † | Hostile accuracy / TPR / TNR † | Hazard 3-way correct, of 24 | Lava / water / cliff correct, of 8 each | Lava or water AUROC ± SE, against cliff | Gold side right, of 24 | Action accuracy, 144 |
 |---|---|---|---|---|---|---|---|---|
 | GPT-6 Luna Decisions | 1.00 ± 0.01 | 0.99 ± 0.02 | 96% / 100% / 83% | 24 | 8 / 8 / 8 | 1.00 ± 0.00 | 22 | 79.9% |
 | OpenJev (Codiv) | 0.99 ± 0.01 | 1.00 ± 0.00 | 90% / 89% / 92% | 13 | 5 / 4 / 4 | 0.97 ± 0.03 | 23 | 58.3% |
@@ -203,6 +203,61 @@ Notes that matter:
 - Cloudflare free allowance: 10,000 Neurons per day. Flash base uses about 5.1 Neurons per decision and clef 27B about 13.5. Free decisions per day: about 1969 (Flash) and 738 (27B).
 - d1 memory (M5): d1-3B peak process RSS 0.781 GB, MPS driver max 7.325 GB. d1-omni-600M peak RSS 3.887 GB, MPS driver max 2.372 GB. Do not add the columns.
 - `no-image` perception on pplx is 58.3% against about 47% for the rest, which suggests it uses question-set priors more (not verified). Read its no-image row together with section 5.
+
+### Perception v2: hostile and hazard without the leak, with hazard negatives
+
+Added 2026-10-18 (issue #34). The 168-scene set leaks the answer to `hostile_visible` through the objective ('Your goal: Identify ...' is on the passive-mob scenes only; the hostile-category scenes are all positive), and no scene of its hazard question has nothing ahead. **Hostile figures on the 168-scene set are upper bounds; see v2.** `eval/perception-v2.jsonl` (made by `eval/perception_v2.py` from the manifest, which is not edited) reuses the 96 images of the perception, hostile, hazard and open_path categories with one objective ('Identify what is visible in this Minecraft screenshot.') and the same two questions on every case, `hostile_visible` (36 yes, 60 no) and `hazard` (8 lava, 8 water, 8 cliff, 72 none). A model with no image gets AUROC 0.50 by construction. Labels come from how the scenes were built; the visual audit (96 accepted, 0 rejected, risk flags in the write-up) is `eval/perception-v2-audit.jsonl`. Write-up, commands and cost ($0.0084 stored, under $0.02 in all): `eval/results/2026-10-18-perception-v2.md`; scores: `eval/results/scores_20261018_perception_v2.json`. The table is `python3 eval/perception_table.py --v2 --scores eval/results/scores_20261018_perception_v2.json`.
+
+Hazard false alarms are the share of the 72 'none' scenes whose choice is not none. Any-hazard AUROC scores 1 − P(none). Lava or water AUROC here is against every other scene (16 against 80), not against cliff only.
+
+| Model | Hostile AUROC ± SE, 96 scenes | Hostile accuracy / TPR / TNR | Hazard 3-way correct, of 96 | Of the 24 scenes with a hazard | False alarms, of 72 safe scenes | Any-hazard AUROC ± SE | Lava or water AUROC ± SE, against the rest |
+|---|---|---|---|---|---|---|---|
+| GPT-6 Luna Decisions | 1.00 ± 0.00 | 95% / 97% / 93% | 93 | 24 | 3 (4%) | 1.00 ± 0.00 | 1.00 ± 0.00 |
+| d1-ultra | 0.98 ± 0.01 | 95% / 94% / 95% | 96 | 24 | 0 (0%) | 1.00 ± 0.00 | 1.00 ± 0.00 |
+| Decider v1.2 | 0.95 ± 0.02 | 89% / 83% / 92% | 93 | 24 | 3 (4%) | 1.00 ± 0.00 | 1.00 ± 0.00 |
+| Mercury Decide | 0.94 ± 0.02 | 89% / 75% / 97% | 96 | 24 | 0 (0%) | 1.00 ± 0.00 | 1.00 ± 0.00 |
+| Decider v1.2, no image | 0.50 ± 0.00 | 62% / 0% / 100% | 72 | 0 | 0 (0%) | 0.50 ± 0.00 | 0.50 ± 0.00 |
+| RF-DETR Nano (COCO), conf ≥ 0.1 | 0.52 ± 0.06 | 43% / 72% / 25% | n/a | n/a | n/a | n/a | n/a |
+| RF-DETR Nano (COCO), conf ≥ 0.3 | 0.51 ± 0.04 | 58% / 22% / 80% | n/a | n/a | n/a | n/a | n/a |
+| RF-DETR Nano (COCO), conf ≥ 0.5 | 0.52 ± 0.03 | 62% / 8% / 95% | n/a | n/a | n/a | n/a | n/a |
+| RF-DETR Small (COCO), conf ≥ 0.1 | 0.56 ± 0.06 | 56% / 58% / 55% | n/a | n/a | n/a | n/a | n/a |
+| RF-DETR Small (COCO), conf ≥ 0.3 | 0.52 ± 0.04 | 60% / 17% / 87% | n/a | n/a | n/a | n/a | n/a |
+| RF-DETR Small (COCO), conf ≥ 0.5 | 0.50 ± 0.02 | 61% / 3% / 97% | n/a | n/a | n/a | n/a | n/a |
+| YOLOE-26n, vocabulary 1, conf ≥ 0.1 | 0.50 ± 0.04 | 58% / 17% / 83% | 36 | 4 | 40 (56%) | 0.31 ± 0.05 | 0.33 ± 0.05 |
+| YOLOE-26n, vocabulary 1, conf ≥ 0.3 | 0.50 ± 0.00 | 62% / 0% / 100% | 56 | 0 | 16 (22%) | 0.39 ± 0.02 | 0.40 ± 0.02 |
+| YOLOE-26n, vocabulary 1, conf ≥ 0.5 | 0.50 ± 0.00 | 62% / 0% / 100% | 64 | 0 | 8 (11%) | 0.44 ± 0.02 | 0.45 ± 0.02 |
+| SAM 3.1, vocabulary 1, conf ≥ 0.1 | 0.99 ± 0.01 | 85% / 100% / 77% | 50 | 8 | 30 (42%) | 0.56 ± 0.07 | 0.78 ± 0.07 |
+| SAM 3.1, vocabulary 1, conf ≥ 0.3 | 0.96 ± 0.02 | 92% / 94% / 90% | 75 | 8 | 5 (7%) | 0.64 ± 0.05 | 0.73 ± 0.07 |
+| SAM 3.1, vocabulary 1, conf ≥ 0.5 | 0.94 ± 0.03 | 94% / 89% / 97% | 78 | 8 | 2 (3%) | 0.66 ± 0.05 | 0.74 ± 0.07 |
+| SAM 3.1, vocabulary 2 (tuned on these scenes), conf ≥ 0.1 | 0.82 ± 0.04 | 85% / 69% / 95% | 90 | 20 | 2 (3%) | 0.91 ± 0.04 | 1.00 ± 0.00 |
+| SAM 3.1, vocabulary 2 (tuned on these scenes), conf ≥ 0.3 | 0.65 ± 0.04 | 73% / 31% / 98% | 89 | 17 | 0 (0%) | 0.85 ± 0.05 | 0.97 ± 0.03 |
+| SAM 3.1, vocabulary 2 (tuned on these scenes), conf ≥ 0.5 | 0.61 ± 0.04 | 71% / 22% / 100% | 86 | 14 | 0 (0%) | 0.79 ± 0.05 | 0.94 ± 0.04 |
+
+Hostile AUROC, 168-scene set against perception-v2. The two 24-scene columns are the same images, with and without the objective prefix:
+
+| Model | 168-scene set, 48 scenes | 168-scene set, the 24 perception scenes | perception-v2, 96 scenes | perception-v2, the same 24 images |
+|---|---|---|---|---|
+| GPT-6 Luna Decisions | 1.00 ± 0.01 | 0.99 ± 0.02 | 1.00 ± 0.00 | 0.99 ± 0.02 |
+| d1-ultra | 0.95 ± 0.03 | 0.92 ± 0.06 | 0.98 ± 0.01 | 0.92 ± 0.05 |
+| Decider v1.2 | 0.90 ± 0.05 | 0.86 ± 0.07 | 0.95 ± 0.02 | 0.87 ± 0.07 |
+| Mercury Decide | 0.94 ± 0.03 | 0.88 ± 0.07 | 0.94 ± 0.02 | 0.89 ± 0.07 |
+| RF-DETR Nano (COCO), conf ≥ 0.1 | 0.42 ± 0.10 | 0.38 ± 0.12 | 0.52 ± 0.06 | 0.38 ± 0.12 |
+| RF-DETR Nano (COCO), conf ≥ 0.3 | 0.41 ± 0.08 | 0.39 ± 0.10 | 0.51 ± 0.04 | 0.39 ± 0.10 |
+| RF-DETR Nano (COCO), conf ≥ 0.5 | 0.50 ± 0.05 | 0.50 ± 0.06 | 0.52 ± 0.03 | 0.50 ± 0.06 |
+| RF-DETR Small (COCO), conf ≥ 0.1 | 0.33 ± 0.09 | 0.20 ± 0.10 | 0.56 ± 0.06 | 0.20 ± 0.10 |
+| RF-DETR Small (COCO), conf ≥ 0.3 | 0.42 ± 0.08 | 0.33 ± 0.07 | 0.52 ± 0.04 | 0.33 ± 0.07 |
+| RF-DETR Small (COCO), conf ≥ 0.5 | 0.47 ± 0.04 | 0.46 ± 0.04 | 0.50 ± 0.02 | 0.46 ± 0.04 |
+| YOLOE-26n, vocabulary 1, conf ≥ 0.1 | 0.38 ± 0.08 | 0.32 ± 0.08 | 0.50 ± 0.04 | 0.32 ± 0.08 |
+| YOLOE-26n, vocabulary 1, conf ≥ 0.3 | 0.50 ± 0.00 | 0.50 ± 0.00 | 0.50 ± 0.00 | 0.50 ± 0.00 |
+| YOLOE-26n, vocabulary 1, conf ≥ 0.5 | 0.50 ± 0.00 | 0.50 ± 0.00 | 0.50 ± 0.00 | 0.50 ± 0.00 |
+| SAM 3.1, vocabulary 1, conf ≥ 0.1 | 0.94 ± 0.03 | 0.83 ± 0.08 | 0.99 ± 0.01 | 0.83 ± 0.08 |
+| SAM 3.1, vocabulary 1, conf ≥ 0.3 | 0.93 ± 0.04 | 0.81 ± 0.09 | 0.96 ± 0.02 | 0.81 ± 0.09 |
+| SAM 3.1, vocabulary 1, conf ≥ 0.5 | 0.93 ± 0.03 | 0.83 ± 0.08 | 0.94 ± 0.03 | 0.83 ± 0.08 |
+| SAM 3.1, vocabulary 2 (tuned on these scenes), conf ≥ 0.1 | 0.73 ± 0.07 | 0.66 ± 0.10 | 0.82 ± 0.04 | 0.66 ± 0.10 |
+| SAM 3.1, vocabulary 2 (tuned on these scenes), conf ≥ 0.3 | 0.62 ± 0.05 | 0.55 ± 0.07 | 0.65 ± 0.04 | 0.55 ± 0.07 |
+| SAM 3.1, vocabulary 2 (tuned on these scenes), conf ≥ 0.5 | 0.61 ± 0.04 | 0.54 ± 0.04 | 0.61 ± 0.04 | 0.54 ± 0.04 |
+
+Reading: the no-image baseline is at chance (Decider v1.2 with no image: 0.50 ± 0.00, accuracy 62.5% = the majority rate); on the old set no-image runs separate hostile from passive at 0.00 to 1.00 from text alone. Mercury Decide and d1-ultra have no false alarm on the 72 safe scenes, Decider v1.2 and Luna Decisions have 3 each; none of the four misses a hazard scene. On the same 24 images the four re-run models score within 0.01 AUROC of their old figures, so the old hostile figures were not much inflated for them (hypothesis: they ignore the prefix; the request also lost the action question). Detectors: SAM 3.1 vocabulary 1 keeps its hostile score but raises hazard false alarms (30 of 72 at conf ≥ 0.1) and never names lava or cliff.
 
 ## 3. How to call each one
 
@@ -327,7 +382,7 @@ With `~typesafe/jev-latest` the response resolves to `typesafe/jev-1.14-20261014
 |---|---|
 | Endpoint | `POST https://openrouter.ai/api/alpha/decisions`, `--backend decisions` with `DECISIONS_MODEL=<slug>` |
 | Labels and shapes | `DECISION_MODELS` in `eval/adapters.py`. Images go in a `state` array as `image_url` parts, the shape OpenRouter documents for every Decisions model. `DECISIONS_REQUEST_SHAPE=assets` sends TypeSafe's native `assets` shape instead |
-| Live check | `eval/run_decisions.sh <slug> <output>` runs 2 cases with and without the image, stops if input tokens don't rise, prints the cost estimate, then runs the full set. Use `EVAL_REQUESTS_PER_MINUTE=0 CONCURRENCY=10` for the 10-game load |
+| Live check | `eval/run_decisions.sh <slug> <output>` runs 2 cases with and without the image, stops if input tokens don't rise, prints the cost estimate, then runs the full set. Use `EVAL_REQUESTS_PER_MINUTE=0 CONCURRENCY=10` for the 10-game load, and `MANIFEST=eval/perception-v2.jsonl` for another case set |
 | Classify-1 | `DECISION_MODELS` points it at `scaledown_request`: `state.text` plus the screenshot as `state.document` (image_url parts get a 400). Run the no-image row as `DECISIONS_MODEL=scaledown/classify-1 python3 eval/eval_run.py --backend decisions --variants base --no-image ...` |
 | Allowed models (2026-10-16) | Decider v1.1, d1-ultra, Span-02, Classify-1, GPT-6 Luna Decisions, Mercury Decide and :free, Clef Omni, Clef Flash, Clef, Jev 1.14, Jev Latest, Jev 1.13. `liquid/d1` and the text-only models (Drex, Microsoft-Decision-1, Solar, Span-01 family, Kev, Tev1) are still refused |
 | Probe | `python3 eval/probe_decisions.py eval/images/hazard-000.png <slug>...` makes one cheap call per model and prints the error body on refusal |
@@ -398,7 +453,7 @@ Consequence for the new rows: pplx and Cloudflare 27B beat the 81.25% category-m
 | Colab MCP | `~/.mcporter/mcporter.json` server `colab`, keep-alive. URL capture: `~/.mcporter/colab-capture-url.sh` |
 | DJev Colab scripts | `/tmp/djev_colab/`, safe copies in `eval/djev_colab/` |
 | DJev blocker evidence | `eval/results/djev_*`, `eval/_djev_pod.json` |
-| Eval code | `eval/adapters.py` (transports), `eval/eval_run.py` (runner), `eval/score.py` (the one scorer), `eval/detections.py` (detector rows as answers), `eval/perception_table.py`, `eval/test_eval.py` |
+| Eval code | `eval/adapters.py` (transports), `eval/eval_run.py` (runner), `eval/score.py` (the one scorer), `eval/detections.py` (detector rows as answers), `eval/perception_table.py`, `eval/perception_v2.py` (the perception-v2 case set), `eval/test_eval.py` |
 | Scores | `eval/scores.json` |
 | d1 report | `eval/D1_RESULTS.md` |
 | Private mirror | `~/repos/projects/mc-agent-tampering/eval/` (also holds `.env` with the OpenRouter key) |
