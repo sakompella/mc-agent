@@ -42,8 +42,11 @@ export type BridgeCapabilities = { boot: BootId; capabilities: readonly MotorCap
 
 export type ControlSession = { id: ControlSessionId; generation: number; boot: BootId };
 
-/** `unsupported`: the bridge has no such input, such as a click at a point on the current bridge. */
-export type SubmitRefusal = "expired" | "stale-generation" | "bad-sequence" | "boot-mismatch" | "queue-full" | "unsupported";
+/**
+ * `unsupported`: the bridge cannot take this input, or answered 4xx to it; a click whose frame came with no screen number (an older mod) is
+ * one. `stale-screen`: a click's screen was gone when the game's tick reached it, so it did nothing; the bridge says so only afterwards, in `status`.
+ */
+export type SubmitRefusal = "expired" | "stale-generation" | "bad-sequence" | "boot-mismatch" | "queue-full" | "unsupported" | "stale-screen";
 
 /** The answer to a submit. `admitted` means queued for the next tick, not applied. A repeated command id gets its first receipt back. */
 export type AdmissionReceipt = { commandId: CommandId; boot: BootId; duplicate: boolean } & ({ result: "admitted"; admittedAt: BridgeInstant } | { result: "rejected"; reason: SubmitRefusal });
@@ -51,7 +54,8 @@ export type AdmissionReceipt = { commandId: CommandId; boot: BootId; duplicate: 
 /** `installedAt` is when the fence took hold. The release of held keys is reported by `status`, when the game tick applies it. */
 export type StopReceipt = { generation: number; installedAt: BridgeInstant };
 
-export type CommandStatus = { commandId: CommandId; state: "queued" | "applied" | "expired" | "revoked" | "rejected"; appliedAt?: BridgeInstant; endedAt?: BridgeInstant };
+/** `reason` is why a `rejected` command was, when the bridge knows. */
+export type CommandStatus = { commandId: CommandId; state: "queued" | "applied" | "expired" | "revoked" | "rejected"; reason?: SubmitRefusal; appliedAt?: BridgeInstant; endedAt?: BridgeInstant };
 
 export type InputStatus = { boot: BootId; generation: number; commands: readonly CommandStatus[]; held: readonly BridgeKey[]; releasedAt: BridgeInstant | null };
 

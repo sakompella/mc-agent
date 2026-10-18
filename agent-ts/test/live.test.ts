@@ -86,6 +86,10 @@ class FakeBridge {
 		["/entities", this.entities],
 	]);
 	frameStatus = 200;
+	/** The `X-Screen-Id` of every frame; null for an older mod that sends none. */
+	screenId: number | null = null;
+	/** The numbers the client tick refused (a click on a screen that was gone), as `GET /input` lists them; null for an older mod that lists none. */
+	refusedSeqs: number[] | null = null;
 	/** The game client's chat, which the fake serves at `/chat` as the mod does. */
 	readonly chat = new SimChat({ salt: "fake", capacity: 5 });
 	/** What the chat endpoint answers instead of its usual answer: a status, or `drop` to take the request and never answer. */
@@ -117,7 +121,7 @@ class FakeBridge {
 
 		if (path === "/screen") return this.screen === null ? new Response("not found", { status: 404 }) : Response.json(this.screen);
 
-		if (path === "/frame") return this.frameStatus === 200 ? new Response(FRAME, { headers: { "X-Frame-Id": "7", "X-Age-Ms": "12", "X-Captured-At-Ms": String(this.wall() - 12) } }) : new Response("", { status: this.frameStatus });
+		if (path === "/frame") return this.frameResponse();
 
 		if (path === "/chat") return this.handleChat(request);
 
@@ -126,7 +130,9 @@ class FakeBridge {
 		if (request.method === "GET") {
 			if (!this.holdQueue) this.drain();
 
-			return Response.json({ applied_seq: this.appliedSeq, applied_at_ms: this.appliedAt, now_ms: this.wall() });
+			const answer = { applied_seq: this.appliedSeq, applied_at_ms: this.appliedAt, now_ms: this.wall() };
+
+			return Response.json(this.refusedSeqs === null ? answer : { ...answer, refused_seqs: this.refusedSeqs.filter((seq) => seq <= this.appliedSeq) });
 		}
 
 		// SAFETY: the tests send only bodies the port built from InputBody.
@@ -154,6 +160,15 @@ class FakeBridge {
 			default:
 				return new Response("", { status: Number(this.mode) });
 		}
+	}
+
+	private frameResponse(): Response {
+		if (this.frameStatus !== 200) return new Response("", { status: this.frameStatus });
+		const headers = new Headers({ "X-Frame-Id": "7", "X-Age-Ms": "12", "X-Captured-At-Ms": String(this.wall() - 12) });
+
+		if (this.screenId !== null) headers.set("X-Screen-Id", String(this.screenId));
+
+		return new Response(FRAME, { headers });
 	}
 
 	/** The client tick: applies the queued inputs up to `upTo`, oldest first. */
@@ -360,7 +375,7 @@ describe("BridgePort over the current bridge", () => {
 		bridge.stop();
 	});
 
-	test("a 5xx is unknown, a 400 is refused as unsupported, a 429 is a full queue, and a click is refused without a request", async () => {
+	test("a 5xx is unknown, a 400 is refused as unsupported, a 429 is a full queue, and a click whose frame is unknown is refused without a request", async () => {
 		const bridge = new FakeBridge();
 		const { port, control } = await opened(bridge);
 		bridge.mode = "500";
@@ -556,6 +571,124 @@ describe("BridgePort over the current bridge", () => {
 	});
 });
 
+describe("clicks over the current bridge", () => {
+	/** A click chosen on the frame the fake serves, number 7. */
+	const click = (port: BridgePort, control: ControlSession, at = { x: 0.5, y: 0.5 }, button: "left" | "right" = "left", modifier: "none" | "shift" = "none"): SubmitCommand => ({
+		...command(port, control, { kind: "click", at, button, modifier }, 2000),
+		sourceFrame: { boot: port.boot, seq: 7 },
+	});
+
+	/** A port that has been served the frame the click is chosen on: the fake's frame, number 7. */
+	async function seen(bridge: FakeBridge, timeoutMs = 2000): Promise<{ port: BridgePort; control: ControlSession }> {
+		const { port, control } = await opened(bridge, timeoutMs);
+		(await port.newestFrame()).unwrap("frame");
+
+		return { port, control };
+	}
+
+	test("a click goes out with the point, the button, the shift and the screen number of the frame it was chosen on", () =>
+		hegel.testAsync(async (tc) => {
+			const bridge = new FakeBridge();
+
+			try {
+				bridge.screenId = tc.draw(gs.integers({ minValue: 1, maxValue: 1_000_000 }));
+				const { port, control } = await seen(bridge);
+				const at = { x: tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false, allowInfinity: false })), y: tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false, allowInfinity: false })) };
+				const button = tc.draw(gs.sampledFrom(["left", "right"] as const));
+				const modifier = tc.draw(gs.sampledFrom(["none", "shift"] as const));
+				const receipt = (await port.submit(click(port, control, at, button, modifier))).unwrap("submit");
+				expect(receipt).toMatchObject({ result: "admitted" });
+				expect(bridge.inputs.at(-1)).toEqual({ click: { ...at, button, shift: modifier === "shift", screen: bridge.screenId } });
+			} finally {
+				bridge.stop();
+			}
+		}));
+
+	test("a click chosen on a frame this port never saw the screen number of is refused unsupported and nothing is posted, whatever other frames said", async () => {
+		const bridge = new FakeBridge();
+		bridge.screenId = 4;
+		const { port, control } = await seen(bridge);
+		const other = { ...click(port, control), sourceFrame: { boot: port.boot, seq: 3 } };
+		expect((await port.submit(other)).unwrap("unknown frame")).toMatchObject({ result: "rejected", reason: "unsupported" });
+		expect(bridge.inputs.filter((b) => b.click !== undefined)).toHaveLength(0);
+		bridge.stop();
+	});
+
+	test("a frame without X-Screen-Id, an older mod, gives a click nothing to name: it is refused unsupported and nothing is posted", async () => {
+		const bridge = new FakeBridge();
+		const { port, control } = await seen(bridge);
+		const posted = bridge.inputs.length;
+		expect((await port.submit(click(port, control))).unwrap("click")).toMatchObject({ result: "rejected", reason: "unsupported" });
+		expect(bridge.inputs).toHaveLength(posted);
+		expect((await port.status(control.id)).unwrap("status").commands.at(-1)).toMatchObject({ state: "rejected" });
+		bridge.stop();
+	});
+
+	test("a click the mod's tick refused is rejected stale-screen when the tick has passed it, and was never applied", async () => {
+		const bridge = new FakeBridge();
+		bridge.screenId = 9;
+		bridge.refusedSeqs = [];
+		bridge.holdQueue = true;
+		const { port, control } = await seen(bridge);
+		const sent = click(port, control);
+		(await port.submit(sent)).unwrap("submit");
+		bridge.refusedSeqs.push(bridge.accepted);
+		const before = (await port.status(control.id)).unwrap("status before the tick");
+		expect(before.commands.find((c) => c.commandId === sent.commandId)).toEqual({ commandId: sent.commandId, state: "queued" });
+		bridge.drain();
+		const after = (await port.status(control.id)).unwrap("status after the tick").commands.find((c) => c.commandId === sent.commandId);
+		expect(after).toMatchObject({ commandId: sent.commandId, state: "rejected", reason: "stale-screen" });
+		expect(after?.appliedAt).toBeUndefined();
+		bridge.stop();
+	});
+
+	test("of the clicks the tick has passed, exactly those it lists as refused are rejected and the rest applied", () =>
+		hegel.testAsync(async (tc) => {
+			const bridge = new FakeBridge();
+
+			try {
+				bridge.screenId = 2;
+				bridge.refusedSeqs = [];
+				bridge.holdQueue = true;
+				const { port, control } = await seen(bridge);
+				const sent: { id: string; seq: number; refused: boolean }[] = [];
+
+				for (const refused of tc.draw(gs.arrays(gs.booleans(), { minSize: 1, maxSize: 8 }))) {
+					const c = click(port, control);
+					(await port.submit(c)).unwrap("submit");
+					sent.push({ id: c.commandId, seq: bridge.accepted, refused });
+
+					if (refused) bridge.refusedSeqs.push(bridge.accepted);
+				}
+
+				bridge.drain(tc.draw(gs.integers({ minValue: 0, maxValue: bridge.accepted })));
+				const { commands } = (await port.status(control.id)).unwrap("status");
+
+				for (const { id, seq, refused } of sent) {
+					const state = commands.find((c) => c.commandId === id);
+					expect(state?.state).toBe(seq > bridge.appliedSeq ? "queued" : refused ? "rejected" : "applied");
+
+					if (state?.state === "rejected") expect(state.reason).toBe("stale-screen");
+				}
+			} finally {
+				bridge.stop();
+			}
+		}));
+
+	test("a click whose answer is lost is never sent again", async () => {
+		const bridge = new FakeBridge();
+		bridge.screenId = 1;
+		const { port, control } = await seen(bridge, 150);
+		bridge.mode = "slow";
+		const sent = click(port, control);
+		expect((await port.submit(sent)).isErr()).toBe(true);
+		bridge.mode = "ok";
+		expect((await port.submit(sent)).isErr()).toBe(true);
+		expect(bridge.inputs.filter((b) => b.click !== undefined)).toHaveLength(1);
+		bridge.stop();
+	});
+});
+
 describe("the input controller over BridgePort", () => {
 	const action = (intent: MotorIntent, ms: number): AcceptedAction => ({
 		id: mintId<"Action">("act", ++n),
@@ -571,8 +704,9 @@ describe("the input controller over BridgePort", () => {
 	async function rig(bridge: FakeBridge) {
 		const port = portOf(bridge);
 		(await port.capabilities()).unwrap("caps");
+		const frame = (await port.newestFrame()).unwrap("frame");
 		const events: EventBody[] = [];
-		const input = new InputController({ port, clock: systemClock, session: SESSION, emit: async (body) => void events.push(body), frameRefOf: () => ({ boot: port.boot, seq: 1 }), lastChangeAt: () => 0 });
+		const input = new InputController({ port, clock: systemClock, session: SESSION, emit: async (body) => void events.push(body), frameRefOf: () => frame?.ref ?? null, lastChangeAt: () => 0 });
 		(await input.start()).unwrap("start");
 
 		const outcome = async (id: string): Promise<ActionOutcome | undefined> => {
@@ -636,6 +770,25 @@ describe("the input controller over BridgePort", () => {
 		await input.replace(tap, ["pulse"]);
 		expect(await outcome(tap.id)).toMatchObject({ kind: "application-unknown" });
 		expect(events.some((e) => e.kind === "action" && e.state.kind === "running")).toBe(false);
+		bridge.stop();
+	});
+
+	test("a click on a screen that is gone ends rejected wrong-screen, not expired, and one on the screen still open ends expired", async () => {
+		const bridge = new FakeBridge();
+		bridge.screenId = 6;
+		bridge.refusedSeqs = [];
+		bridge.holdQueue = true;
+		const { input, outcome } = await rig(bridge);
+		const stale = action({ kind: "ui-click", at: { x: 0.2, y: 0.3 }, button: "left", modifier: "none", screenEvidence: observationId("o1") }, 1500);
+		await input.replace(stale, ["pulse"]);
+		bridge.refusedSeqs.push(bridge.accepted);
+		bridge.drain();
+		expect(await outcome(stale.id)).toEqual({ kind: "rejected", reason: "wrong-screen" });
+		expect(bridge.inputs.at(-1)).toEqual({ click: { x: 0.2, y: 0.3, button: "left", shift: false, screen: 6 } });
+		bridge.holdQueue = false;
+		const live = action({ kind: "ui-click", at: { x: 0.7, y: 0.4 }, button: "right", modifier: "shift", screenEvidence: observationId("o1") }, 1500);
+		await input.replace(live, ["pulse"]);
+		expect(await outcome(live.id)).toEqual({ kind: "expired" });
 		bridge.stop();
 	});
 

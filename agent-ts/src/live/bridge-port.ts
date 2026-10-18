@@ -10,6 +10,7 @@ import {
 	type AdmissionReceipt,
 	type BridgeCapabilities,
 	type BridgeFrame,
+	type BridgeFrameRef,
 	type BridgeInput,
 	type BridgeKey,
 	type CommandStatus,
@@ -29,7 +30,16 @@ import type { ScreenState } from "../screen.ts";
 import { parseModScreen } from "./mod-screen.ts";
 
 /** The body of `POST /input` (mod/README.md). Every hold carries `hold_ms`, so the mod lets go by itself even if this process dies. */
-export type InputBody = { hold?: BridgeKey[]; hold_ms?: number; release?: BridgeKey[]; tap?: string[]; release_all?: boolean; look?: { yaw_deg: number; pitch_deg: number } };
+export type InputBody = {
+	hold?: BridgeKey[];
+	hold_ms?: number;
+	release?: BridgeKey[];
+	tap?: string[];
+	release_all?: boolean;
+	look?: { yaw_deg: number; pitch_deg: number };
+	/** A point of the frame, as fractions from its top left, and the `X-Screen-Id` of the frame it was chosen on. */
+	click?: { x: number; y: number; button: "left" | "right"; shift: boolean; screen: number };
+};
 
 export type BridgePortOptions = {
 	baseUrl: string;
@@ -62,6 +72,14 @@ const FRAME_QUERY = "format=png&width=640&height=360";
 
 const STATUS_MEMORY = 128;
 
+/** The `X-Screen-Id` of a frame: a positive integer, or null when the mod sent none (an older mod) or something else. */
+const screenIdOf = (header: string | null): number | null => {
+	if (header === null) return null;
+	const id = Number(header);
+
+	return Number.isSafeInteger(id) && id >= 1 ? id : null;
+};
+
 const TAP_NAME: Record<TapKey, string> = {
 	inventory: "inventory",
 	close_screen: "close_screen",
@@ -80,8 +98,11 @@ const TAP_NAME: Record<TapKey, string> = {
 /** The body of the mod's 202 to `POST /input`: the input's number. */
 const QueuedBody = Type.Object({ ok: Type.Literal(true), seq: Type.Integer({ minimum: 1 }) });
 
-/** The body of `GET /input`: the number of the newest input applied, when (the mod's epoch milliseconds), and the mod's time now. */
-const AppliedBody = Type.Object({ applied_seq: Type.Integer({ minimum: 0 }), applied_at_ms: Type.Number(), now_ms: Type.Number() });
+/**
+ * The body of `GET /input`: the number of the newest input the mod's tick took, when (the mod's epoch milliseconds), and the mod's time now.
+ * `refused_seqs` lists the recent inputs it took and refused, a click on a screen that was gone; a mod that never refuses has none.
+ */
+const AppliedBody = Type.Object({ applied_seq: Type.Integer({ minimum: 0 }), applied_at_ms: Type.Number(), now_ms: Type.Number(), refused_seqs: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }))) });
 
 /** The number the mod gave an input, from the body of its 202, or null. */
 const seqOf = (text: string): number | null => {
@@ -98,8 +119,8 @@ type Sent = { kind: "queued"; seq: number | null } | { kind: "refused"; reason: 
 /** An input the mod queued and that no answer of `GET /input` has covered yet. `seq` is the mod's number for it, null if the mod gave none. */
 type Queued = { seq: number | null; input: BridgeInput; commandId: CommandId | null; deadline: number };
 
-/** How far the mod's client tick has got, with the time it applied the newest input on this port's clock. */
-type Reached = { seq: number; at: number };
+/** How far the mod's client tick has got, with the time it applied the newest input on this port's clock, and the numbers it refused. */
+type Reached = { seq: number; at: number; refused: ReadonlySet<number> };
 
 /**
  * `GamePortV2` over the current lamo bridge, which has no fencing, bridge clock or command ids. This emulates them on this side,
@@ -108,7 +129,9 @@ type Reached = { seq: number; at: number };
  * reports nothing as applied or released before. Generations and sequences are checked here, since this process is the only one that
  * sends input. A revoke sends `release_all`. The bridge clock is this process's clock, so deadlines become `hold_ms` and no key outlives
  * its lease; the mod's time of applying is mapped onto it by how long ago the mod says it was. A frame comes
- * with the mod's screen state when the mod serves `GET /screen`; a 404 there means it does not, and frames then carry no screen. On a run
+ * with the mod's screen state when the mod serves `GET /screen`; a 404 there means it does not, and frames then carry no screen. A click
+ * names the screen of the frame it was chosen on, the `X-Screen-Id` the mod sent with that frame, which stays inside this port: the mod
+ * refuses the click on its tick if another screen is open by then, and `status` then reports it rejected. On a run
  * with the height grid, the crosshair target or the entities in view on, a frame also carries the mod's `GET /height-grid`, `/crosshair` or
  * `/entities` of that same frame, or null for each whenever the mod has none for it.
  */
@@ -125,6 +148,8 @@ export class BridgePort implements GamePortV2 {
 	/** The keys the last queued hold asked for, so the next hold can release the ones it drops. It says what was asked, not what was applied. */
 	private requested: readonly BridgeKey[] = [];
 	private queue: Queued[] = [];
+	/** The `X-Screen-Id` of the frames this port served, by frame number, oldest first. A click is sent only for a frame it knows. */
+	private readonly screenIds = new Map<number, number>();
 	private appliedHold: { keys: readonly BridgeKey[]; until: number } | null = null;
 	private releasedAt: number | null = null;
 	private screenEndpoint: "unknown" | "present" | "absent" = "unknown";
@@ -150,7 +175,7 @@ export class BridgePort implements GamePortV2 {
 		});
 	}
 
-	/** `GET /health` says the mod is up. A click at a point is not on the current bridge, so `ui` covers its key taps only. */
+	/** `GET /health` says the mod is up. `ui` covers key taps and clicks; a click is sent only for a frame that came with a screen number. */
 	async capabilities(): PortResult<BridgeCapabilities> {
 		const health = await this.get("/health");
 
@@ -220,10 +245,22 @@ export class BridgePort implements GamePortV2 {
 
 		if (!Number.isInteger(seq) || !Number.isFinite(age)) return Result.err(new PortError({ message: "GET /frame came without X-Frame-Id or X-Age-Ms" }));
 		const png = new Uint8Array(await response.arrayBuffer());
+		this.noteScreen(seq, screenIdOf(response.headers.get("X-Screen-Id")));
 		const capturedAtUtc = new Date(Number.isFinite(captured) ? captured : Date.now() - age).toISOString();
 		const [heightGrid, crosshair, entities] = await Promise.all([this.read("heightGrid", seq, parseHeightGrid), this.read("crosshair", seq, parseCrosshair), this.read("entities", seq, parseEntities)]);
 
 		return Result.ok({ ref: { boot: this.boot, seq }, png, ageMsAtFetch: age, capturedAtUtc, screen, heightGrid, crosshair, entities });
+	}
+
+	private noteScreen(seq: number, screen: number | null): void {
+		if (screen === null) return;
+		this.screenIds.delete(seq);
+		this.screenIds.set(seq, screen);
+
+		for (const oldest of this.screenIds.keys()) {
+			if (this.screenIds.size <= STATUS_MEMORY) break;
+			this.screenIds.delete(oldest);
+		}
 	}
 
 	/**
@@ -309,7 +346,7 @@ export class BridgePort implements GamePortV2 {
 		const refusal = this.refusalOf(command, now);
 
 		if (refusal !== null) return Result.ok(this.refuse(command.commandId, refusal, now));
-		const body = this.bodyOf(command.input, command.deadline - now);
+		const body = this.bodyOf(command.input, command.deadline - now, command.sourceFrame);
 
 		if (body === null) return Result.ok(this.refuse(command.commandId, "unsupported", now));
 		this.lastSequence = command.sequence;
@@ -342,8 +379,11 @@ export class BridgePort implements GamePortV2 {
 		return null;
 	}
 
-	/** The request for one input. A hold replaces the held set, so keys that were held and are not in it are released in the same request. */
-	private bodyOf(input: BridgeInput, leaseMs: number): InputBody | null {
+	/**
+	 * The request for one input, or null when the bridge cannot be asked for it: a click chosen on a frame whose screen number this port has
+	 * none for. A hold replaces the held set, so keys that were held and are not in it are released in the same request.
+	 */
+	private bodyOf(input: BridgeInput, leaseMs: number, sourceFrame: BridgeFrameRef): InputBody | null {
 		switch (input.kind) {
 			case "hold": {
 				const before = this.requested;
@@ -357,8 +397,11 @@ export class BridgePort implements GamePortV2 {
 				return { look: { yaw_deg: input.yaw, pitch_deg: input.pitch } };
 			case "tap":
 				return { tap: [TAP_NAME[input.key]] };
-			case "click":
-				return null;
+			case "click": {
+				const screen = this.screenIds.get(sourceFrame.seq);
+
+				return screen === undefined ? null : { click: { x: input.at.x, y: input.at.y, button: input.button, shift: input.modifier === "shift", screen } };
+			}
 		}
 	}
 
@@ -371,18 +414,27 @@ export class BridgePort implements GamePortV2 {
 		if (this.queue.length > STATUS_MEMORY) this.queue.shift();
 	}
 
-	/** Takes what the mod has applied, as of `reached`, out of the queue: the commands and the held keys become applied, a release released. */
+	/**
+	 * Takes what the mod has passed, as of `reached`, out of the queue: the commands and the held keys become applied, a release released.
+	 * An input the mod's tick refused (a click on a screen that was gone) is rejected instead, and changes no held keys.
+	 */
 	private settle(reached: Reached): void {
 		const covered = (q: Queued): boolean => q.seq !== null && q.seq <= reached.seq;
 
-		for (const { input, commandId, deadline } of this.queue.filter(covered)) {
+		for (const { seq, input, commandId, deadline } of this.queue.filter(covered)) {
+			const status = commandId === null ? undefined : this.statuses.get(commandId);
+
+			if (seq !== null && reached.refused.has(seq)) {
+				if (status !== undefined) this.statuses.set(status.commandId, { commandId: status.commandId, state: "rejected", reason: "stale-screen", endedAt: bridgeInstant(reached.at) });
+
+				continue;
+			}
+
 			if (input.kind === "hold") this.appliedHold = { keys: input.keys, until: Math.min(deadline, reached.at + MAX_HOLD_MS) };
 			else if (input.kind === "release") {
 				this.appliedHold = null;
 				this.releasedAt = reached.at;
 			}
-
-			const status = commandId === null ? undefined : this.statuses.get(commandId);
 
 			if (status !== undefined) this.statuses.set(status.commandId, { commandId: status.commandId, state: "applied", appliedAt: bridgeInstant(reached.at), endedAt: bridgeInstant(input.kind === "hold" ? deadline : reached.at) });
 		}
@@ -392,7 +444,7 @@ export class BridgePort implements GamePortV2 {
 
 	private refuse(commandId: CommandId, reason: SubmitRefusal, now: number): AdmissionReceipt {
 		const receipt: AdmissionReceipt = { commandId, boot: this.boot, duplicate: false, result: "rejected", reason };
-		this.remember(commandId, receipt, { commandId, state: reason === "expired" ? "expired" : "rejected", endedAt: bridgeInstant(now) });
+		this.remember(commandId, receipt, { commandId, state: reason === "expired" ? "expired" : "rejected", reason, endedAt: bridgeInstant(now) });
 
 		return receipt;
 	}
@@ -502,9 +554,9 @@ export class BridgePort implements GamePortV2 {
 		const body = await Result.tryPromise(() => answer.value.json());
 
 		if (body.isErr() || !Value.Check(AppliedBody, body.value)) return Result.err(new PortError({ message: "GET /input came back unreadable" }));
-		const { applied_seq: seq, applied_at_ms: appliedAt, now_ms: now } = body.value;
+		const { applied_seq: seq, applied_at_ms: appliedAt, now_ms: now, refused_seqs: refused = [] } = body.value;
 
-		return Result.ok({ seq, at: this.now() - (seq === 0 ? 0 : Math.max(0, now - appliedAt)) });
+		return Result.ok({ seq, at: this.now() - (seq === 0 ? 0 : Math.max(0, now - appliedAt)), refused: new Set(refused) });
 	}
 
 	async status(_session: ControlSessionId): PortResult<InputStatus> {

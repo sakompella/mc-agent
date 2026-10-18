@@ -58,7 +58,7 @@ const oneShot = (intent: MotorIntent): BridgeInput => {
 	}
 };
 
-const REFUSAL: Record<SubmitRefusal, Rejection> = { expired: "expired", "stale-generation": "stale-fence", "bad-sequence": "unsupported", "boot-mismatch": "stale-frame", "queue-full": "unsupported", unsupported: "unsupported" };
+const REFUSAL: Record<SubmitRefusal, Rejection> = { expired: "expired", "stale-generation": "stale-fence", "bad-sequence": "unsupported", "boot-mismatch": "stale-frame", "queue-full": "unsupported", unsupported: "unsupported", "stale-screen": "wrong-screen" };
 
 /** What a stop condition's signal looked like, in words for the outcome. */
 const seenOf = (signal: VisualSignal): ReturnType<typeof text> => {
@@ -364,7 +364,7 @@ export class InputController {
 		});
 	}
 
-	/** Polls the bridge's status until the command shows as applied. A command that expired or was revoked first never ran, and one still queued or unheard of after its lease ended has an unknown outcome. */
+	/** Polls the bridge's status until the command shows as applied. A command that expired, was rejected (for the reason the bridge gives) or was revoked first never ran, and one still queued or unheard of after its lease ended has an unknown outcome. */
 	private async awaitApplied(entry: Running, command: CommandId, until: Instant): Promise<BridgeInstant | null> {
 		const { clock, port } = this.deps;
 		const { action, abort } = entry;
@@ -392,7 +392,7 @@ export class InputController {
 			if (mine?.appliedAt !== undefined && (mine.state === "applied" || mine.state === "expired")) return mine.appliedAt;
 
 			if (mine?.state === "expired" || mine?.state === "rejected") {
-				await this.terminal(action, { kind: "rejected", reason: "expired" });
+				await this.terminal(action, { kind: "rejected", reason: mine.state === "rejected" && mine.reason !== undefined ? REFUSAL[mine.reason] : "expired" });
 
 				return null;
 			}
