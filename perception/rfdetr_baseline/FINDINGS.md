@@ -109,6 +109,8 @@ See the table above. On an idle M5: Nano 40 FPS, Small 26 FPS at 640x360 over MP
 
 ## Q6. Can detections gate the expensive VLM?
 
+Note, 2026-10-18: the `gating` section of `analyze.py` that made this table is removed. `eval/score.py` is now the one scorer of the eval questions, and `eval/DECISION_MODELS.md` (section 2) has RF-DETR beside the decision models on the 48 scenes that carry the hostile question, with the same animal-or-person stand-in (Nano AUROC 0.42 ± 0.10, 0.41 ± 0.08 and 0.50 ± 0.05 at confidence 0.1, 0.3 and 0.5). The tables below are the results recorded at the time.
+
 No. Targets from `eval/manifest.jsonl`. HUD-masked, Nano; AUROC of three scores (box count, max confidence, any animal-or-person box) and the best "any box" flag. Standard error near 0.5 is about 0.05 (hostile) to 0.08 (lava or water).
 
 | Target (positives / negatives) | AUROC range across thresholds and scores | "Any box" flag at >= 0.3: precision, recall (prevalence) |

@@ -1,7 +1,7 @@
 # SAM 3.1 against the decision models, on the same eval scenes
 
 2026-10-18. Offline analysis of stored rows. No model was called, no inference was run, the game stack was not used.
-Branch `sam3-vs-decision`. Script: `eval/sam3_vs_decision.py`; numbers: `eval/results/2026-10-18-sam3-vs-decision-models.json`.
+Branch `sam3-vs-decision`. Script: `eval/sam3_vs_decision.py` (commit e9d9f4a), replaced by `eval/score.py` (issue #33): the command is in `eval/DECISION_MODELS.md`, section 2, and `eval/test_eval.py` checks its output against `eval/results/2026-10-18-sam3-vs-decision-models.json`; numbers: that file.
 
 ## Short answer
 
@@ -283,12 +283,4 @@ mob truth. I did not join them to the SAM rows. The one run-frame truth SAM has 
 
 ## Reproduce
 
-```sh
-cd <worktree>
-PYTHONPATH=perception/rfdetr_baseline uv run --with numpy --with pillow python eval/sam3_vs_decision.py \
-    --json-out eval/results/2026-10-18-sam3-vs-decision-models.json --tables-out /tmp/sam3-vs-decision-tables.md
-```
-
-It reads `eval/results/*.jsonl`, `eval/manifest.jsonl`, `eval/labels/`, and the SAM rows in the main checkout
-(`logs/sam3/merged-20261018/` and `logs/sam3/m4-vocab2-eval-20261017-131829/`, not committed; override with `--sam-dir`
-and `--sam-vocab2-dir`). The tables above are the contents of `--tables-out`. It calls no model.
+The tables above were made by `eval/sam3_vs_decision.py` (commit e9d9f4a), which issue #33 replaced with `eval/score.py`. The command that scores the decision models and the SAM rows is in `eval/DECISION_MODELS.md`, section 2, with the same numbers for Tables A, B and C; `ComparisonWriteUpTests` in `eval/test_eval.py` compares it with the JSON next to this file, cell by cell. The SAM rows are in the main checkout (`logs/sam3/merged-20261018/` and `logs/sam3/m4-vocab2-eval-20261017-131829/`, not committed). Not reproduced by `score.py`: Table D (latency and cost), the 168-scene reference lines, the paired DeLong tests, the species' own-noun row and the post hoc centre band of Table C, and the best-of-N and lowest columns (the hostile AUROC of every stored run and variant is the same as in the JSON; the maximum and minimum over them are not printed). The recorded lava or water AUROC for SAM equals the `@0.1` row there: this script scored the 0.1 floor next to the 3-way answer of the 0.3 floor. The old script called no model.

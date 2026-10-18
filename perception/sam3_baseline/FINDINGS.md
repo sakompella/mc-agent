@@ -86,6 +86,7 @@ HUD-masked. RF-DETR is Nano, YOLOE is yoloe-26n. "n/a" means the baseline report
 
 Notes on reading the table:
 
+- The gating rows are results recorded from the `gating` sections of `rfdetr_baseline.analyze` and `sam3_baseline.evaluate`, which were removed on 2026-10-18 when `eval/score.py` became the one scorer of the eval questions. `eval/DECISION_MODELS.md` (section 2) has SAM 3.1 on the 48 and 24 scenes that carry the hostile and hazard questions, with DeLong standard errors. The 168-scene AUROCs of this table are not reproduced by it.
 - Where a run produced the number from a single scene type (lava 8, water 8, cliff 8), one frame is 12.5 points.
   Mob counts are 3 to 14. AUROC standard errors are the Hanley-McNeil approximation from the shared analyser.
 - The hostile AUROC of 0.93 to 0.98 comes from "any hostile noun fires". It is not recognition of the species:

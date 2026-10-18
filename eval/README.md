@@ -48,11 +48,17 @@ Three more variants (issue #29, `eval/results/2026-10-18-instinct-jump-options.m
 EVAL_REQUESTS_PER_MINUTE=0 CONCURRENCY=10 eval/run_decisions.sh perplexity/pplx-decider-v1.2 eval/results/pplx_v1_2_instinct_20261017_eval.jsonl base instinct_v0 instinct_v1
 ```
 
+## Perception v2 case set
+
+`perception-v2.jsonl` (issue #34) is 96 of the manifest's images with one objective and the same two questions on every case (`hostile_visible`, `hazard`, with hazard negatives), so a no-image run is at chance; `python3 eval/perception_v2.py` makes it from the manifest and `perception-v2-audit.jsonl`, and `score.py --manifest eval/perception-v2.jsonl` scores it. Results: `eval/results/2026-10-18-perception-v2.md`.
+
 ## Score on the M4
 
 ```sh
 python3 eval/score.py --results eval/results/minecraft_eval.jsonl
 ```
+
+Stored detector rows (`perception/*_baseline`, `<detector>.jsonl` with a `frames.jsonl` beside it) score through the same script: `python3 eval/score.py --detections logs/sam3/merged-20261018/sam3.1-mps.jsonl ...` (the main checkout's `logs/`, not committed). Each row becomes the answers `eval/detections.py` maps it to (hostile_visible, hazard, side), one group per confidence threshold (`sam3.1-mps/@0.3`); the questions a detector cannot answer are left out. `eval/perception_table.py` prints the table of `DECISION_MODELS.md` section 2.
 
 `overall` combines action and perception questions. Use `action` and `perception` for the fairer separated view. The underwater question is an all-no negative check, not a balanced underwater-recognition task. `recognition_nontrivial` excludes that constant question. The separate `base_no_image` run tests how much labels can be predicted without pixels. `action_by_setting` separates real terrain from arenas. Uniform random includes a seeded realization and exact expected accuracy. The category prior fits only the train split and is given category IDs. It is a category-aware reference, not a screenshot-only deployable agent. The 9-action confusion matrix uses the optional best label, so some off-diagonal entries can still be acceptable actions. Brier uses uniform acceptable-set targets; ECE uses top-1 correctness and 10 equal-width confidence bins. `ece_single_answer_10_bins` is the cleaner calibration view because multi-answer acceptance changes the meaning of top-1 confidence. Binary top-2 is always 100%, so use action top-2 when comparing policies.
 

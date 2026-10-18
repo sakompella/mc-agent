@@ -52,6 +52,8 @@ PYTHONPATH=../rfdetr_baseline python -m rfdetr_baseline.analyze $OUT --detector 
 PYTHONPATH=../rfdetr_baseline python -m sam3_baseline.evaluate $OUT --detector sam3.1-mps
 ```
 
+The eval questions (hostile mob visible, hazard, gold side) are not scored by either: `eval/score.py --detections $OUT/sam3.1-mps.jsonl` scores them with the decision models' scorer (`eval/DECISION_MODELS.md`, section 2).
+
 `evaluate` needs the main checkout's `logs/runs` and `liveeval` (it rebuilds each run's scene from its family and
 seed and projects the gold block and lava pools into the frame with the server's pose at capture time).
 
