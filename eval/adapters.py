@@ -6,6 +6,7 @@ import io
 import json
 import math
 import os
+import ssl
 import sys
 import time
 import urllib.error
@@ -528,7 +529,7 @@ class JevSystemOne:
                     raise
                 print(f"HTTP {error.code}, retrying in {wait:.0f}s, interval {self.interval:.1f}s", file=sys.stderr, flush=True)
                 time.sleep(wait)
-            except (TimeoutError, urllib.error.URLError):
+            except (TimeoutError, ssl.SSLError, urllib.error.URLError):
                 if attempt == 3:
                     raise
         self.next_at = time.monotonic() + self.interval

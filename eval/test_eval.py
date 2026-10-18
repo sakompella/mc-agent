@@ -9,6 +9,7 @@ import io
 import math
 import subprocess
 import random
+import ssl
 import contextlib
 import tempfile
 from pathlib import Path
@@ -185,6 +186,20 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(usage["output_tokens"], 6)
         self.assertEqual(usage["route"], "model-endpoint.example")
         self.assertEqual(usage["api"], "anthropic-messages")
+
+    def test_ssl_errors_are_retried_like_other_transient_errors(self):
+        reply = {"model": "m", "answers": {"side": {"type": "choice", "probabilities": {"left": 1.0, "right": 0.0}}}, "usage": {}}
+        outcomes = [ssl.SSLError("EOF occurred in violation of protocol"), ssl.SSLError("bad record mac"), io.BytesIO(json.dumps(reply).encode())]
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": "k", "EVAL_REQUESTS_PER_MINUTE": "0"}, clear=True):
+            client = JevSystemOne("pplx")
+            with patch("urllib.request.urlopen", side_effect=outcomes) as mock:
+                answers, _, _ = client.decide(CASE, b"png", "base")
+            self.assertEqual(mock.call_count, 3)
+            self.assertEqual(answers["side"]["choice"], "left")
+            with patch("urllib.request.urlopen", side_effect=ssl.SSLError("always")) as mock:
+                with self.assertRaises(ssl.SSLError):
+                    client.decide(CASE, b"png", "base")
+            self.assertEqual(mock.call_count, 4)
 
     def test_jev_goes_through_openrouter_with_the_image_header(self):
         with patch.dict("os.environ", {"OPENROUTER_API_KEY": "k"}, clear=True):
