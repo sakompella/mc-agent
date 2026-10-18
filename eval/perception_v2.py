@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The perception-v2 case set (issue #34), derived from the manifest, which is never edited.
 
-The 168-scene set leaks the answer to hostile_visible through the objective text (the 'Your goal:' prefix is on the
-passive-mob scenes only), and its hazard question has no scene with nothing ahead. perception-v2 reuses the 96 images of
+The 168-scene set leaks the answer to hostile_visible through the objective text (the exact text 'Your goal: Identify
+...' is on the passive-mob scenes only; 'Your goal:' alone is also on 12 of the 24 hostile-category scenes, which are all
+positive and carry an action question), and its hazard question has no scene with nothing ahead. perception-v2 reuses the 96 images of
 the perception, hostile, hazard and open_path categories and gives every case the same objective and the same two
 questions, copied from the manifest. The model-visible input then differs between cases only by the image.
 
