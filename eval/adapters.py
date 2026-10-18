@@ -454,6 +454,15 @@ def luna_distributions(reply, questions):
     return answers, raw_sums
 
 
+def pinned_revision(repo, revision=None):
+    """A Hugging Face commit SHA as given, or the SHA a ref (default main) resolves to now."""
+    if revision and len(revision) == 40 and all(c in "0123456789abcdef" for c in revision):
+        return revision
+    from huggingface_hub import HfApi
+
+    return HfApi().model_info(repo, revision=revision or "main").sha
+
+
 def pacing_interval(default_per_minute):
     """Seconds between requests from EVAL_REQUESTS_PER_MINUTE; 0 turns pacing off."""
     per_minute = float(os.environ.get("EVAL_REQUESTS_PER_MINUTE", default_per_minute))
