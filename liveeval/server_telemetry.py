@@ -16,7 +16,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "bench"))
 import site_env  # noqa: E402
 
 CLOCK_PINGS = 5
@@ -85,9 +86,17 @@ def stop_run(rcon) -> dict:
 
 
 def fetch_events(run_id: str) -> str:
-    """The run file's text, over the ssh target in run/site.env. No network listener is involved."""
+    """The run file's text, over the ssh target in run/site.env, or from this Mac's disk when the server runs here
+    (no MC_SERVER_SSH; see tools/mc.sh). No network listener is involved."""
     env = site_env.load()
-    path = f"{env.get('MC_SERVER_DIR', 'clef-server')}/server/plugins/LamoTelemetry/runs/{run_id}.jsonl"
+    run_file = f"server/plugins/LamoTelemetry/runs/{run_id}.jsonl"
+    if "MC_SERVER_SSH" not in env:
+        local = Path(env.get("MC_SERVER_DIR", REPO_ROOT)) / run_file
+        try:
+            return local.read_text()
+        except OSError as error:
+            raise Unavailable(f"reading {local}: {error}") from None
+    path = f"{env.get('MC_SERVER_DIR', 'clef-server')}/{run_file}"
     done = subprocess.run([*shlex.split(env["MC_SERVER_SSH"]), f"cat {shlex.quote(path)}"], capture_output=True, text=True, timeout=FETCH_TIMEOUT_S)
     if done.returncode:
         raise Unavailable(f"fetching {path}: {done.stderr.strip()[:200]}")

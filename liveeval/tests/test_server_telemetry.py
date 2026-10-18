@@ -1,8 +1,10 @@
 import json
+import tempfile
 import unittest
 from datetime import datetime
+from unittest import mock
 
-from liveeval.server_telemetry import ClockOffset, Unavailable, command, disagreements, measure_clock, parse_events, run_id_for, start_run, step_before, summarize
+from liveeval.server_telemetry import ClockOffset, Unavailable, command, disagreements, fetch_events, measure_clock, parse_events, run_id_for, start_run, step_before, summarize
 from pathlib import Path
 
 CLOCK = ClockOffset(seconds=2.0, rtt_ms=3.0)
@@ -166,6 +168,23 @@ class RunIdTest(unittest.TestCase):
     def test_run_directory_names_become_safe_run_ids(self):
         self.assertEqual(run_id_for(Path("logs/runs/20261009-101500-gold-0-sonnet")), "20261009-101500-gold-0-sonnet")
         self.assertEqual(run_id_for(Path("runs/x:y z")), "x-y-z")
+
+
+class FetchEventsTest(unittest.TestCase):
+    """Without MC_SERVER_SSH the server runs on this Mac, and its run file is read from MC_SERVER_DIR."""
+
+    def test_a_local_run_file_is_read_from_disk(self):
+        with tempfile.TemporaryDirectory() as d:
+            runs = Path(d) / "server/plugins/LamoTelemetry/runs"
+            runs.mkdir(parents=True)
+            (runs / "r1.jsonl").write_text('{"tick": 1}\n')
+            with mock.patch("site_env.load", return_value={"MC_SERVER_DIR": d}):
+                self.assertEqual(fetch_events("r1"), '{"tick": 1}\n')
+
+    def test_a_missing_local_run_file_is_unavailable(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch("site_env.load", return_value={"MC_SERVER_DIR": d}):
+            with self.assertRaises(Unavailable):
+                fetch_events("r1")
 
 
 class ParseTest(unittest.TestCase):
