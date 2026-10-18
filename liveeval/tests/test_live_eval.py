@@ -108,6 +108,11 @@ class ArenaLockTest(unittest.TestCase):
             waiter.join()
             self.assertIn("waiting for arena", notice.getvalue())
 
+    def test_a_patched_lock_path_is_the_one_taken(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(live_eval, "ARENA_LOCK", Path(d) / "arena.lock"):
+            with arena_lock():
+                self.assertTrue((Path(d) / "arena.lock").exists())
+
     def test_the_lock_is_free_again_after_use(self):
         with tempfile.TemporaryDirectory() as d:
             lock = Path(d) / "arena.lock"

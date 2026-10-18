@@ -262,12 +262,14 @@ def restore_world(rcon: Rcon) -> None:
 
 
 @contextmanager
-def arena_lock(path: Path = ARENA_LOCK) -> Iterator[None]:
-    """Exclusive flock on the arena, so concurrent live runs queue up instead of rebuilding the same blocks under each other.
+def arena_lock(path: Path | None = None) -> Iterator[None]:
+    """Exclusive flock on the arena (`ARENA_LOCK` unless `path` is given), so concurrent live runs queue up instead of rebuilding the
+    same blocks under each other. `ARENA_LOCK` is read at the call, so a test that patches it never takes the real lock.
 
     The kernel drops the lock when the process dies, so a crashed run never leaves a stale lock. The notice goes to stderr
     because stdout carries the result line.
     """
+    path = path or ARENA_LOCK
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as lock:
         try:
