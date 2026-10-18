@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Persistent Minecraft stack. The hidden client runs on this Mac as a user LaunchAgent. Settings come from run/site.env.
-# With MC_SERVER_SSH set, the dedicated server runs in the Linux VM as a systemd user unit, reached over ssh.
+# With MC_SERVER_SSH set, the dedicated server runs on the Linux host it reaches: as the systemd user unit MC_SERVER_UNIT when that
+# is set (the VM), else with the copy of server/run.sh that sync-server put in ~/$MC_SERVER_DIR/server there (server-box).
 # Without it, the server runs on this Mac: this checkout's server/run.sh with its files in $MC_SERVER_DIR/server (default: this checkout).
 # sync-server makes a server directory from what is in git plus run/site.env (the Paper jar, config, whitelist, telemetry plugin);
 # up does it first when the server is not running, so a clean checkout plus run/site.env is enough.
@@ -21,9 +22,11 @@ SPAWN_POSE="900.5 77 101.5 0 5"
 
 label() { echo "dev.lamo.mc.$1"; }
 
-if [[ -n ${MC_SERVER_SSH:-} ]]; then
+quoted() { printf %q "$1"; }
+
+if [[ -n ${MC_SERVER_SSH:-} && -n ${MC_SERVER_UNIT:-} ]]; then
   MC_SERVER_DIR=${MC_SERVER_DIR:-clef-server}
-  UNIT=${MC_SERVER_UNIT:-clef-mc.service}
+  UNIT=$MC_SERVER_UNIT
   on_server() { $MC_SERVER_SSH "$@"; }  # word-split on purpose: the value is a command line
   sctl() { on_server systemctl --user "$@"; }
   server_where="systemd in the VM"
@@ -32,6 +35,18 @@ if [[ -n ${MC_SERVER_SSH:-} ]]; then
   server_state() { sctl show "$UNIT" -p ActiveState -p SubState -p MainPID -p NRestarts || echo "  vm unreachable"; }
   server_log() { on_server "journalctl --user -o cat --no-pager _SYSTEMD_INVOCATION_ID=\$(systemctl --user show -p InvocationID --value $UNIT)"; }
   server_tail() { on_server journalctl --user -u "$UNIT" -n 20 --no-pager ${1:+-f}; }  # $1 non-empty: follow
+elif [[ -n ${MC_SERVER_SSH:-} ]]; then
+  MC_SERVER_DIR=${MC_SERVER_DIR:?MC_SERVER_DIR must name the server directory on the ssh host}
+  SERVER=$(quoted "$MC_SERVER_DIR/server")  # quoted for the shell on the server, which reads the on_server strings
+  on_server() { $MC_SERVER_SSH "$@"; }
+  run_sh() { on_server "bash $SERVER/run.sh $*"; }  # the copy sync-server put there; its server directory is its own directory
+  server_where="server/run.sh over ssh"
+  server_start() { if run_sh status >/dev/null; then echo "server already running"; else cmd_sync_server; run_sh start paper; fi; }
+  server_stop() { run_sh stop; }
+  server_state() { echo "  $(run_sh status)"; }
+  console_log() { echo "$SERVER/logs/console-\$(cat $SERVER/.variant).log"; }  # run.sh truncates it on each start
+  server_log() { on_server "cat $(console_log)"; }
+  server_tail() { on_server "tail -n 20 ${1:+-F} $(console_log)"; }
 else
   MC_SERVER_DIR=${MC_SERVER_DIR:-$ROOT}
   SERVER=$MC_SERVER_DIR/server
@@ -46,7 +61,6 @@ else
   server_log() { cat "$(console_log)"; }
   server_tail() { tail -n 20 ${1:+-F} "$(console_log)"; }
 fi
-quoted() { printf %q "$1"; }
 is_loaded() { launchctl print "$DOMAIN/$(label "$1")" >/dev/null 2>&1; }
 guard_log() { ls -t "$ROOT"/logs/hidden-client/guard-world-*.jsonl 2>/dev/null | head -1; }
 
@@ -171,7 +185,7 @@ install_plugin() {
   echo "lamo-telemetry.jar sha256 $sha (restart the server to load a changed jar)"
 }
 
-# The files the server side needs from the checkout, laid out as in the repo under $MC_SERVER_DIR in the VM: server/, the
+# The files the server side needs from the checkout, laid out as in the repo under $MC_SERVER_DIR on the ssh host: server/, the
 # site.env reader setup_server.py imports, and the four site.env keys server.properties is made from (mode 600: one is the RCON password).
 export_to_vm() {
   local dir; dir=$(quoted "$MC_SERVER_DIR")
@@ -179,18 +193,19 @@ export_to_vm() {
     on_server "mkdir -p $dir && tar -xf - -C $dir"
   grep -E '^MC_(SERVER_HOST|SERVER_PORT|RCON_PORT|RCON_PASSWORD)=' "$RUN/site.env" |
     on_server "mkdir -p $dir/run && umask 077 && cat > $dir/run/site.env"
+  [[ -n ${UNIT:-} ]] || return 0
   on_server "mkdir -p .config/systemd/user && cat > .config/systemd/user/$UNIT" < "$ROOT/server/clef-mc.service"
   sctl daemon-reload
 }
 
 # Make a server directory from what is in git plus run/site.env: the pinned Paper jar, server.properties, whitelist, tracked config
-# and the lamo-telemetry plugin. DIR defaults to $MC_SERVER_DIR/server (a path relative to the VM user's home in the VM). Worlds,
-# logs and anything else already in DIR stay. Safe to repeat. In the VM it first copies the tracked files there (export_to_vm).
-# The VM unit runs ~/clef-server/server (its WorkingDirectory), so there MC_SERVER_DIR must be clef-server and DIR is not a choice.
+# and the lamo-telemetry plugin. DIR defaults to $MC_SERVER_DIR/server (over ssh, a path relative to the remote user's home). Worlds,
+# logs and anything else already in DIR stay. Safe to repeat. Over ssh it first copies the tracked files there (export_to_vm).
+# Over ssh DIR is not a choice: the server runs in ~/$MC_SERVER_DIR/server (the VM unit's WorkingDirectory is ~/clef-server/server).
 cmd_sync_server() {
   local dir=${1:-$MC_SERVER_DIR/server}
   if [[ -n ${MC_SERVER_SSH:-} ]]; then
-    [[ $dir == "$MC_SERVER_DIR/server" ]] || { echo "in the VM the server directory is $MC_SERVER_DIR/server, the unit's WorkingDirectory; not $dir" >&2; return 2; }
+    [[ $dir == "$MC_SERVER_DIR/server" ]] || { echo "over ssh the server directory is $MC_SERVER_DIR/server, where the server runs; not $dir" >&2; return 2; }
     export_to_vm
     on_server "SERVER_DIR=$(quoted "$dir") bash $(quoted "$MC_SERVER_DIR/server/run.sh") setup"
   else
