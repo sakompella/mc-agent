@@ -1,6 +1,6 @@
-"""tools/mc.sh drives the server in the VM when run/site.env sets MC_SERVER_SSH, else the one in $MC_SERVER_DIR/server
-on this Mac through its run.sh. Runs a copy of mc.sh in a temporary checkout with fake launchctl, curl, run.sh and ssh.
-No game, no network."""
+"""tools/mc.sh drives the server in the VM when run/site.env sets MC_SERVER_SSH, else runs the checkout's server/run.sh
+on the files in $MC_SERVER_DIR/server on this Mac. Runs a copy of mc.sh in a temporary checkout with fake launchctl, curl,
+run.sh and ssh. No game, no network."""
 
 import os
 import shutil
@@ -11,7 +11,7 @@ from pathlib import Path
 
 MC_SH = Path(__file__).parent / "mc.sh"
 RECORDING_SCRIPT = '#!/bin/sh\necho "$(basename "$0") $*" >> "$CALLS"\n'
-FAKE_RUN_SH = RECORDING_SCRIPT + 'echo "running pid 4242 variant paper"\n'
+FAKE_RUN_SH = RECORDING_SCRIPT + 'echo "SERVER_DIR=$SERVER_DIR" >> "$CALLS"\necho "running pid 4242 variant paper"\n'
 
 
 def executable(path: Path, text: str) -> None:
@@ -21,7 +21,7 @@ def executable(path: Path, text: str) -> None:
 
 
 class Checkout:
-    """A temporary checkout holding tools/mc.sh, its run/site.env, and a server directory with a fake run.sh."""
+    """A temporary checkout holding tools/mc.sh, its run/site.env and a fake server/run.sh, and a separate server directory."""
 
     def __init__(self, directory: Path, site_env: str):
         self.root = directory / "checkout"
@@ -34,9 +34,9 @@ class Checkout:
         (self.root / "client" / "player_name.txt").write_text("lamo\n")
         (self.root / "run").mkdir()
         (self.root / "run" / "site.env").write_text(site_env.replace("$SERVER_DIR", str(self.server_dir)))
-        executable(self.server_dir / "server" / "run.sh", FAKE_RUN_SH)
+        executable(self.root / "server" / "run.sh", FAKE_RUN_SH)
+        (self.server_dir / "server" / "logs").mkdir(parents=True)
         (self.server_dir / "server" / ".variant").write_text("paper\n")
-        (self.server_dir / "server" / "logs").mkdir()
         (self.server_dir / "server" / "logs" / "console-paper.log").write_text("[Server thread/INFO]: Done (3.1s)!\n")
         self.bin = directory / "bin"
         for tool in ("launchctl", "curl", "ssh", "pkill"):  # a real pkill would end the live game
@@ -58,10 +58,11 @@ class LocalServerTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.checkout = Checkout(Path(directory.name), "MC_SERVER_HOST=127.0.0.1\nMC_SERVER_DIR=$SERVER_DIR\n")
 
-    def test_status_asks_the_local_run_sh(self):
+    def test_status_asks_the_local_run_sh_about_the_server_directory(self):
         out = self.checkout.mc("status")
         self.assertIn("== server (server/run.sh on this Mac)\n  running pid 4242 variant paper", out)
         self.assertIn("run.sh status", self.checkout.recorded())
+        self.assertIn(f"SERVER_DIR={self.checkout.server_dir}/server", self.checkout.recorded())
         self.assertFalse([call for call in self.checkout.recorded() if call.startswith("ssh")])
 
     def test_down_stops_the_local_run_sh(self):

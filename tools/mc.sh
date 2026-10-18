@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Persistent Minecraft stack. The hidden client runs on this Mac as a user LaunchAgent. Settings come from run/site.env.
 # With MC_SERVER_SSH set, the dedicated server runs in the Linux VM as a systemd user unit, reached over ssh.
-# Without it, the server runs on this Mac from $MC_SERVER_DIR/server (default: this checkout) through server/run.sh.
-# Usage: tools/mc.sh up | reset | down | status | sync-server | logs [-f] [server|client|guard]
+# Without it, the server runs on this Mac: this checkout's server/run.sh with its files in $MC_SERVER_DIR/server (default: this checkout).
+# sync-server makes a server directory from what is in git plus run/site.env (the Paper jar, config, whitelist, telemetry plugin);
+# up does it first when the server is not running, so a clean checkout plus run/site.env is enough.
+# Usage: tools/mc.sh up | reset | down | status | sync-server [DIR] | logs [-f] [server|client|guard]
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -25,7 +27,7 @@ if [[ -n ${MC_SERVER_SSH:-} ]]; then
   on_server() { $MC_SERVER_SSH "$@"; }  # word-split on purpose: the value is a command line
   sctl() { on_server systemctl --user "$@"; }
   server_where="systemd in the VM"
-  server_start() { if [[ $(sctl is-active "$UNIT") == active ]]; then echo "server already running"; else sctl start "$UNIT"; fi; }
+  server_start() { if [[ $(sctl is-active "$UNIT") == active ]]; then echo "server already running"; else cmd_sync_server; sctl start "$UNIT"; fi; }
   server_stop() { sctl stop "$UNIT"; }
   server_state() { sctl show "$UNIT" -p ActiveState -p SubState -p MainPID -p NRestarts || echo "  vm unreachable"; }
   server_log() { on_server "journalctl --user -o cat --no-pager _SYSTEMD_INVOCATION_ID=\$(systemctl --user show -p InvocationID --value $UNIT)"; }
@@ -34,10 +36,12 @@ else
   MC_SERVER_DIR=${MC_SERVER_DIR:-$ROOT}
   SERVER=$MC_SERVER_DIR/server
   on_server() { bash -c "$*"; }
+  run_sh_in() { local dir=$1; shift; SERVER_DIR=$dir "$ROOT/server/run.sh" "$@"; }
+  run_sh() { run_sh_in "$SERVER" "$@"; }
   server_where="server/run.sh on this Mac"
-  server_start() { if "$SERVER/run.sh" status >/dev/null; then echo "server already running"; else "$SERVER/run.sh" start paper; fi; }
-  server_stop() { "$SERVER/run.sh" stop; }
-  server_state() { echo "  $("$SERVER/run.sh" status)"; }
+  server_start() { if run_sh status >/dev/null; then echo "server already running"; else cmd_sync_server; run_sh start paper; fi; }
+  server_stop() { run_sh stop; }
+  server_state() { echo "  $(run_sh status)"; }
   console_log() { echo "$SERVER/logs/console-$(cat "$SERVER/.variant").log"; }  # run.sh truncates it on each start
   server_log() { cat "$(console_log)"; }
   server_tail() { tail -n 20 ${1:+-F} "$(console_log)"; }
@@ -143,16 +147,19 @@ cmd_status() {
   return 0
 }
 
-sha256_of() { shasum -a 256 | cut -d' ' -f1; }
+case $(uname -s) in
+  Darwin) sha256_of() { shasum -a 256 | cut -d' ' -f1; } ;;
+  *) sha256_of() { sha256sum | cut -d' ' -f1; } ;;
+esac
 
 # Build the lamo-telemetry plugin (the jar is reproducible), copy it next to its sha256 check, then move it into
 # plugins/ in one rename so a running server never sees a half-written jar. Paper loads it on the next restart.
 install_plugin() {
-  local src=$ROOT/server-plugin/lamo-telemetry plugins=$MC_SERVER_DIR/server/plugins sha remote_sha
+  local src=$ROOT/server-plugin/lamo-telemetry plugins=$1/plugins sha remote_sha
   (cd "$src" && ./gradlew --no-daemon -q jar)
   sha=$(sha256_of < "$src/build/libs/lamo-telemetry.jar")
   on_server "mkdir -p $plugins/LamoTelemetry && cat > $plugins/lamo-telemetry.jar.new" < "$src/build/libs/lamo-telemetry.jar"
-  remote_sha=$(on_server "sha256sum $plugins/lamo-telemetry.jar.new" | cut -d' ' -f1)
+  remote_sha=$(on_server "sha256sum $plugins/lamo-telemetry.jar.new 2>/dev/null || shasum -a 256 $plugins/lamo-telemetry.jar.new" | cut -d' ' -f1)
   if [[ $remote_sha != "$sha" ]]; then
     on_server "rm -f $plugins/lamo-telemetry.jar.new"
     echo "lamo-telemetry sha256 mismatch: built $sha, server copy $remote_sha" >&2; return 1
@@ -162,15 +169,29 @@ install_plugin() {
   echo "lamo-telemetry.jar sha256 $sha (restart the server to load a changed jar)"
 }
 
-# Install server/run.sh, the systemd unit and the lamo-telemetry plugin in the VM. Worlds and server.properties are never touched.
-# A server on this Mac runs its checkout's own run.sh, so it only gets the plugin.
+# The files the server side needs from the checkout, laid out as in the repo under $MC_SERVER_DIR in the VM: server/, the
+# RCON client run.sh stops Paper with, and the four site.env keys server.properties is made from (mode 600: one is the RCON password).
+export_to_vm() {
+  git -C "$ROOT" ls-files -z server bench/site_env.py bench/rcon.py | COPYFILE_DISABLE=1 tar -C "$ROOT" -cf - --null -T - |
+    on_server "mkdir -p $MC_SERVER_DIR && tar -xf - -C $MC_SERVER_DIR"
+  grep -E '^MC_(SERVER_HOST|SERVER_PORT|RCON_PORT|RCON_PASSWORD)=' "$RUN/site.env" |
+    on_server "mkdir -p $MC_SERVER_DIR/run && umask 077 && cat > $MC_SERVER_DIR/run/site.env"
+  on_server "mkdir -p .config/systemd/user && cat > .config/systemd/user/$UNIT" < "$ROOT/server/clef-mc.service"
+  sctl daemon-reload
+}
+
+# Make a server directory from what is in git plus run/site.env: the pinned Paper jar, server.properties, whitelist, tracked config
+# and the lamo-telemetry plugin. DIR defaults to $MC_SERVER_DIR/server (a path relative to the VM user's home in the VM). Worlds,
+# logs and anything else already in DIR stay. Safe to repeat. In the VM it first copies the tracked files there (export_to_vm).
 cmd_sync_server() {
+  local dir=${1:-$MC_SERVER_DIR/server}
   if [[ -n ${MC_SERVER_SSH:-} ]]; then
-    on_server "cat > $MC_SERVER_DIR/server/run.sh && chmod +x $MC_SERVER_DIR/server/run.sh" < "$ROOT/server/run.sh"
-    on_server "mkdir -p .config/systemd/user && cat > .config/systemd/user/$UNIT" < "$ROOT/server/clef-mc.service"
-    sctl daemon-reload
+    export_to_vm
+    on_server "SERVER_DIR=$dir bash $MC_SERVER_DIR/server/run.sh setup"
+  else
+    run_sh_in "$dir" setup
   fi
-  install_plugin
+  install_plugin "$dir"
   echo synced
 }
 
@@ -194,7 +215,7 @@ case ${1:-} in
   reset) place_player ;;
   down) cmd_down ;;
   status) cmd_status ;;
-  sync-server) cmd_sync_server ;;
+  sync-server) shift; cmd_sync_server "$@" ;;
   logs) shift; cmd_logs "$@" ;;
-  *) echo "usage: $0 up | reset | down | status | sync-server | logs [-f] [server|client|guard]" >&2; exit 2 ;;
+  *) echo "usage: $0 up | reset | down | status | sync-server [DIR] | logs [-f] [server|client|guard]" >&2; exit 2 ;;
 esac
