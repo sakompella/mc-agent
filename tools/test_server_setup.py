@@ -56,6 +56,16 @@ class SetupServerTests(unittest.TestCase):
         self.assertEqual(setup_server.setup(self.dir, SITE), [])
         self.assertEqual(setup_server.setup(self.dir, {**SITE, "MC_SERVER_PORT": "25570"}), ["server.properties"])
 
+    def test_values_java_properties_would_read_back_differently_are_escaped_and_stay_stable(self):
+        for password in ("a:b", "k=v", "#hash", "bang!", "back\\slash", " leading", r"fd7a:115c::1\x"):
+            with self.subTest(password=password):
+                site = {**SITE, "MC_RCON_PASSWORD": password}
+                server = self.dir / re.sub(r"\W", "_", password)
+                setup_server.setup(server, site)
+                stored = re.search(r"^rcon.password=(.*)$", (server / "server.properties").read_text(), re.M).group(1)
+                self.assertEqual(re.sub(r"\\(.)", r"\1", stored), password)  # what java.util.Properties.load makes of it
+                self.assertEqual(setup_server.setup(server, site), [])
+
     def test_tracked_config_lands_in_the_server_directory(self):
         setup_server.setup(self.dir, SITE)
         tracked_for = {

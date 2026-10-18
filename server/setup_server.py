@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 import string
 import sys
 import uuid
@@ -24,9 +26,14 @@ sys.path.insert(0, str(HERE.parent / "bench"))
 import site_env  # noqa: E402
 
 
+def properties_escape(value: str) -> str:
+    """The value as java.util.Properties.store writes it, which is how Paper rewrites server.properties."""
+    return re.sub(r"[\\:=#!]|^ ", lambda match: "\\" + match.group(), value)
+
+
 def render(template: str, values: Mapping[str, str]) -> str:
     try:
-        return string.Template(template).substitute(values)
+        return string.Template(template).substitute({key: properties_escape(value) for key, value in values.items()})
     except KeyError as missing:
         raise SystemExit(f"setup: {missing.args[0]} is not set (put it in run/site.env)") from None
 
