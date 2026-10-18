@@ -8,8 +8,8 @@ and at the floor chosen on the 144 cases of eval/manifest.jsonl, applied unchang
   - acceptable: the chosen tuple is in the case's acceptable_tuples. A hand-back is never acceptable here.
   - best: the chosen tuple is the best_tuple; best movement part: its (walk, strafe, turn) equals the best's, and the jump
     too when jump_needed (ignoring jump when it is not).
-  - progress: the progress, in blocks, of the chosen tuple held for 0.5 s, simulated by tools/combined_geometry.py on the
-    case's stored geometry (provenance.geometry); mean and median over the cases. A hand-back is 0 and a move blocked by a
+  - progress: the fall in cost to go (path blocks plus 0.06 per degree of facing error, so not blocks walked) when the chosen
+    tuple is held for 0.5 s, simulated by tools/combined_geometry.py on the case's stored geometry (provenance.geometry); mean and median over the cases. A hand-back is 0 and a move blocked by a
     solid counts as the progress it simulates. "pressed": the simulation ends pressed against a solid (the label rule's harm).
   - false jumps: jump where jump_needed is false; missed jumps: no jump where jump_needed is true.
   - the same per template (doorway, obstacle, step_beside, step_ahead).
@@ -20,7 +20,6 @@ import argparse
 import json
 import statistics
 import sys
-from collections import defaultdict
 from pathlib import Path
 from typing import NamedTuple
 
@@ -31,7 +30,8 @@ import axes_report as axes
 from instinct_labels import AXES, FLAT_TUPLES, MOVEMENT_AXES, NEUTRAL, acceptable_tuples
 from jump_options_report import load_run
 
-MODELS = {"Decider v1.2": ("pplx_v1_2", 0.70), "Mercury Decide": ("mercury_decide", 0.95)}  # backend, floor chosen on the 144
+MODELS = axes.MODELS
+
 TEMPLATES = ("doorway", "obstacle", "step_beside", "step_ahead")
 STAY = tuple(NEUTRAL[a] for a in MOVEMENT_AXES)
 
@@ -110,10 +110,14 @@ def references(cc):
     return {"reference: best_tuple": dict(cc.best), "reference: best single-axis acceptable tuple": single}
 
 
+def progress_differences(actions, baseline, cc):
+    gain = lambda a, i: 0.0 if a[i][0] == "handback" else cc.progress[i][a[i]][0]
+    return {i: gain(actions, i) - gain(baseline, i) for i in cc.ids}
+
+
 def paired_progress(actions, baseline, cc):
     """Progress of `actions` minus that of `baseline`, per case: the mean, its standard error, and the cases up, down and level."""
-    gain = lambda a, i: 0.0 if a[i][0] == "handback" else cc.progress[i][a[i]][0]
-    diffs = [gain(actions, i) - gain(baseline, i) for i in cc.ids]
+    diffs = list(progress_differences(actions, baseline, cc).values())
     return statistics.mean(diffs), statistics.stdev(diffs) / len(diffs) ** 0.5, sum(d > 1e-9 for d in diffs), sum(d < -1e-9 for d in diffs), sum(abs(d) <= 1e-9 for d in diffs)
 
 
@@ -125,6 +129,17 @@ def table_of_pairs(by_source, cc):
         if not name.startswith("flat"):
             mean, se, up, down, level = paired_progress(actions, baseline, cc)
             print(f"| {name} | {mean:+.2f} +/- {se:.2f} | {up} | {down} | {level} |")
+
+
+def table_of_contributions(by_source, cc):
+    """Exploratory: how much of the mean progress difference against flat each template contributes (the cells add up to the mean)."""
+    print("| source | " + " | ".join(TEMPLATES) + " | mean over the 24 |\n|---|" + "---|" * (len(TEMPLATES) + 1))
+    baseline = by_source["flat instinct_v1"]
+    for name, actions in by_source.items():
+        if not name.startswith("flat"):
+            diffs = progress_differences(actions, baseline, cc)
+            parts = [sum(d for i, d in diffs.items() if cc.template[i] == t) / len(cc.ids) for t in TEMPLATES]
+            print(f"| {name} | " + " | ".join(f"{p:+.2f}" for p in parts) + f" | {sum(parts):+.2f} |")
 
 
 def result_row(name, e, usage):
@@ -165,9 +180,13 @@ def table_of_examples(by_source, cc, flat, axes_run, ids):
             print(f"| {i} | {cc.template[i]} | {axes.describe(cc.best[i])} | {name} | {axes.describe(action)} ({detail}) | {gain:.2f} | {action in cc.acceptable[i]} |")
 
 
-def calls(run, variant):
-    records = run.usage[variant]
-    return {"input_tokens": statistics.mean(r["input_tokens"] for r in records), "usd": statistics.mean(r.get("cost") or 0 for r in records)}
+def floors_from_144(results_dir, backend):
+    """The floor chosen on the 144 cases (axes_report's in-sample tuning) for each stored run of a model."""
+    cases = axes.load_cases(axes.MANIFEST, axes.LABELS)
+    return [
+        axes.in_sample_floor(next(s for s in axes.sources(flat, axes_run) if s.cut == axes.TUNED), cases)
+        for flat, axes_run in axes.load_runs(results_dir, backend, axes.FLAT_STEM, axes.AXES_STEM)
+    ]
 
 
 def main():
@@ -180,22 +199,27 @@ def main():
     args = parser.parse_args()
     cc = load_combined(args.manifest)
     print(f"## combined-v1: {len(cc.ids)} cases, jump needed on {sum(cc.jump_needed.values())}\n")
-    for model, (backend, floor_144) in MODELS.items():
+    print("Progress is the fall in cost to go: path blocks plus 0.06 per degree of facing error. It is not blocks walked; a 15 degree turn on the spot scores 0.90.\n")
+    for model, backend in MODELS.items():
         if args.model and model != args.model:
             continue
+        floors_144 = floors_from_144(args.results_dir, backend)
         for n, suffix in enumerate(("", "_run2"), 1):
+            floor_144 = floors_144[n - 1]
             path = args.results_dir / f"{backend}_{args.stem}{suffix}_eval.jsonl"
             run = load_run([path], backend)
             by_source = sources(run, run, floor_144)
             missing = [i for name, actions in by_source.items() for i in cc.ids if i not in actions]
             if missing:
                 raise ValueError(f"{path}: no answer for {sorted(set(missing))[:3]}")
-            usage = {v: calls(run, v) for v in ("instinct_v1", "instinct_axes")}
+            usage = {v: axes.calls(run, v) for v in ("instinct_v1", "instinct_axes")}
             spend = sum(r.get("cost") or 0 for v in usage for r in run.usage[v])
             print(f"\n### {model}, run {n} (spend on these calls USD {spend:.4f})\n")
             table_of_sources(by_source, cc, usage)
             print(f"\n### {model}, run {n}: progress against the flat question, case by case (exploratory, added after the results)\n")
             table_of_pairs(by_source, cc)
+            print(f"\n### {model}, run {n}: where the difference against flat comes from, by template (exploratory, added after the results)\n")
+            table_of_contributions(by_source, cc)
             print(f"\n### {model}, run {n}: by template\n")
             table_of_templates(by_source, cc)
             if args.examples and n == 1:

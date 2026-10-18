@@ -1,5 +1,7 @@
 ## combined-v1: 24 cases, jump needed on 12
 
+Progress is the fall in cost to go: path blocks plus 0.06 per degree of facing error. It is not blocks walked; a 15 degree turn on the spot scores 0.90.
+
 
 ### Decider v1.2, run 1 (spend on these calls USD 0.0006)
 
@@ -19,6 +21,14 @@
 | axes, rule max | +0.46 +/- 0.24 | 13 | 8 | 3 |
 | axes, floor 0.30 | +0.67 +/- 0.26 | 16 | 6 | 2 |
 | axes, floor 0.70 (from the 144) | +0.04 +/- 0.16 | 9 | 11 | 4 |
+
+### Decider v1.2, run 1: where the difference against flat comes from, by template (exploratory, added after the results)
+
+| source | doorway | obstacle | step_beside | step_ahead | mean over the 24 |
+|---|---|---|---|---|---|
+| axes, rule max | +0.24 | -0.08 | +0.26 | +0.04 | +0.46 |
+| axes, floor 0.30 | +0.24 | -0.05 | +0.34 | +0.14 | +0.67 |
+| axes, floor 0.70 (from the 144) | +0.02 | -0.08 | +0.01 | +0.09 | +0.04 |
 
 ### Decider v1.2, run 1: by template
 
@@ -89,6 +99,14 @@
 | axes, floor 0.30 | +0.67 +/- 0.26 | 16 | 6 | 2 |
 | axes, floor 0.70 (from the 144) | +0.04 +/- 0.16 | 9 | 11 | 4 |
 
+### Decider v1.2, run 2: where the difference against flat comes from, by template (exploratory, added after the results)
+
+| source | doorway | obstacle | step_beside | step_ahead | mean over the 24 |
+|---|---|---|---|---|---|
+| axes, rule max | +0.24 | -0.08 | +0.26 | +0.04 | +0.46 |
+| axes, floor 0.30 | +0.24 | -0.05 | +0.34 | +0.14 | +0.67 |
+| axes, floor 0.70 (from the 144) | +0.02 | -0.08 | +0.01 | +0.09 | +0.04 |
+
 ### Decider v1.2, run 2: by template
 
 | template | source | acceptable | best | mean progress | pressed | false jumps | missed jumps |
@@ -136,6 +154,14 @@
 | axes, rule max | +0.13 +/- 0.16 | 10 | 9 | 5 |
 | axes, floor 0.30 | +0.32 +/- 0.20 | 12 | 8 | 4 |
 | axes, floor 0.95 (from the 144) | -0.33 +/- 0.09 | 4 | 13 | 7 |
+
+### Mercury Decide, run 1: where the difference against flat comes from, by template (exploratory, added after the results)
+
+| source | doorway | obstacle | step_beside | step_ahead | mean over the 24 |
+|---|---|---|---|---|---|
+| axes, rule max | +0.11 | -0.08 | +0.07 | +0.02 | +0.13 |
+| axes, floor 0.30 | +0.11 | -0.08 | +0.29 | +0.00 | +0.32 |
+| axes, floor 0.95 (from the 144) | -0.16 | -0.08 | -0.08 | -0.01 | -0.33 |
 
 ### Mercury Decide, run 1: by template
 
@@ -205,6 +231,14 @@
 | axes, rule max | +0.12 +/- 0.16 | 10 | 9 | 5 |
 | axes, floor 0.30 | +0.32 +/- 0.20 | 12 | 8 | 4 |
 | axes, floor 0.95 (from the 144) | -0.36 +/- 0.09 | 4 | 14 | 6 |
+
+### Mercury Decide, run 2: where the difference against flat comes from, by template (exploratory, added after the results)
+
+| source | doorway | obstacle | step_beside | step_ahead | mean over the 24 |
+|---|---|---|---|---|---|
+| axes, rule max | +0.11 | -0.08 | +0.07 | +0.02 | +0.12 |
+| axes, floor 0.30 | +0.11 | -0.08 | +0.29 | +0.00 | +0.32 |
+| axes, floor 0.95 (from the 144) | -0.20 | -0.08 | -0.08 | -0.01 | -0.36 |
 
 ### Mercury Decide, run 2: by template
 
