@@ -175,7 +175,7 @@ install_plugin() {
 # site.env reader setup_server.py imports, and the four site.env keys server.properties is made from (mode 600: one is the RCON password).
 export_to_vm() {
   local dir; dir=$(quoted "$MC_SERVER_DIR")
-  git -C "$ROOT" ls-files -z server bench/site_env.py | COPYFILE_DISABLE=1 tar -C "$ROOT" -cf - --null -T - |
+  git -C "$ROOT" ls-files -z server bench/site_env.py | COPYFILE_DISABLE=1 tar -C "$ROOT" --no-xattrs -cf - --null -T - |
     on_server "mkdir -p $dir && tar -xf - -C $dir"
   grep -E '^MC_(SERVER_HOST|SERVER_PORT|RCON_PORT|RCON_PASSWORD)=' "$RUN/site.env" |
     on_server "mkdir -p $dir/run && umask 077 && cat > $dir/run/site.env"
