@@ -75,7 +75,7 @@ wait_for() {  # seconds, description, command...
   echo "timed out waiting for $what" >&2; return 1
 }
 
-server_done() { server_log | grep -q 'Done ('; }
+server_done() { server_log | grep 'Done (' >/dev/null; }  # grep -q would close the pipe early; pipefail then fails
 bridge_up() { bridge_get /health | grep -q '"ok":true'; }
 
 # Force-loaded chunks keep ticking; a killed eval_gen or live_eval leaves its arenas loaded (3072 chunks once cost ~7 ms per tick).
