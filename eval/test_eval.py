@@ -19,7 +19,7 @@ from adapters import haiku_request, haiku_votes, luna_distributions, luna_reques
 import jump_options_report as jump_report
 from instinct_labels import label_rows, merge_forward_ids, merged_label_rows
 from detections import THRESHOLDS, read_detector_records
-from perception_table import BASE_RESULTS, table
+from perception_table import BASE_RESULTS, table, v2_comparison_table, v2_table
 from perception_v2 import OBJECTIVE, v2_cases
 from score import auroc_delong, baselines, metrics, read_labels, score
 
@@ -1228,6 +1228,50 @@ class PerceptionTableTests(unittest.TestCase):
         lines = table(score(cases, records)).splitlines()
         self.assertEqual(lines[2], "| RF-DETR Nano (COCO), conf ≥ 0.1 | 1.00 ± 0.00 | 1.00 ± 0.00 | 75% / 100% / 50% | n/a | n/a | n/a | n/a | n/a |")
         self.assertEqual(len(lines), 5)
+
+
+class PerceptionV2TableTests(unittest.TestCase):
+    # id: (label of hostile_visible, P(yes), label of hazard, P(none), choice of hazard); the backend is a known one so the table names it.
+    SCENES = {
+        "husk-a": ("yes", 0.9, "none", 0.9, "none"),
+        "husk-b": ("yes", 0.8, "none", 0.4, "lava"),
+        "sheep-a": ("no", 0.7, "none", 0.9, "none"),
+        "sheep-b": ("no", 0.6, "none", 0.9, "none"),
+        "lava-a": ("no", 0.1, "lava", 0.1, "lava"),
+        "lava-b": ("no", 0.2, "lava", 0.6, "none"),
+        "dry": ("no", 0.3, "none", 0.8, "none"),
+    }
+
+    def scores(self):
+        cases = [
+            detector_case(
+                case_id, "perception" if hostile == "yes" or case_id.startswith("sheep") else "hazard",
+                [choice_question("hostile_visible", ["yes", "no"], [hostile]), choice_question("hazard", HazardNegativeTests.HAZARD, [hazard])],
+            )
+            for case_id, (hostile, _, hazard, _, _) in self.SCENES.items()
+        ]
+        records = [
+            {
+                "id": case_id, "backend": "pplx_v1_2", "variant": "base", "latency_s": None,
+                "answers": {
+                    "hostile_visible": {"type": "choice", "choice": "yes" if p_yes >= 0.5 else "no", "probabilities": {"yes": p_yes, "no": 1 - p_yes}, "ranking": ["yes", "no"]},
+                    "hazard": hazard_answer(choice, lava=1 - p_none, cliff=0.0, water=0.0, none=p_none),
+                },
+            }
+            for case_id, (_, p_yes, _, p_none, choice) in self.SCENES.items()
+        ]
+        return score(cases, records)
+
+    def test_v2_table_row_has_hostile_hazard_false_alarm_and_any_hazard_cells(self):
+        row = v2_table(self.scores()).splitlines()[2]
+        cells = [cell.strip() for cell in row.strip("|").split("|")]
+        # Any-hazard: the two hazard scenes score 0.9 and 0.4 against 0.1, 0.6, 0.1, 0.1 and 0.2, so 9/10.
+        self.assertEqual(cells[:6], ["Decider v1.2", "1.00 ± 0.00", "71% / 100% / 60%", "5", "1", "1 (20%)"])
+        self.assertTrue(cells[6].startswith("0.90 ± ") and cells[7].startswith("0.90 ± "), cells)
+
+    def test_comparison_pairs_a_model_with_its_168_scene_row_by_name(self):
+        lines = v2_comparison_table(self.scores(), self.scores()).splitlines()
+        self.assertEqual([line.split(" | ")[0] for line in lines[2:]], ["| Decider v1.2"])
 
 
 class DecisionScoresUnchangedTests(unittest.TestCase):

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Markdown table of the perception questions for every model in a scores file: decision models (base run) and detectors."""
+"""Markdown tables of the perception questions for every model in a scores file: decision models (base run) and detectors.
+
+`table` is the 168-scene table of DECISION_MODELS.md. `--v2` prints the tables of perception-v2 (issue #34) instead."""
 
 import argparse
 import json
@@ -85,10 +87,81 @@ def table(scores):
     return "\n".join(lines + [row(name, report) for name, report in [*by_hostile, *detectors]]) + "\n"
 
 
+def v2_models(scores):
+    """(name, report) of every decision model's base run by hostile AUROC, then no-image runs, then every detector threshold."""
+    backend_names = {backend: name for name, (_, backend) in BASE_RESULTS.items()}
+    decision, no_image, detectors = [], [], []
+    for key, report in scores.items():
+        backend, variant = key.split("/")
+        if backend in backend_names and variant == "base":
+            decision.append((backend_names[backend], report))
+        elif backend in backend_names and variant == "base_no_image":
+            no_image.append((f"{backend_names[backend]}, no image", report))
+        elif variant.startswith("@"):
+            detectors.append((f"{DETECTOR_NAMES.get(backend, backend)}, conf ≥ {variant[1:]}", report))
+    decision.sort(key=lambda model: -model[1]["binary"]["hostile_visible"]["auroc"])
+    return decision + no_image + detectors
+
+
+def v2_row(name, report):
+    binary = report["binary"]
+    hostile, any_hazard = binary.get("hostile_visible"), binary.get("any_hazard")
+    recall = report["choices"].get("hazard", {}).get("recall")
+    safe = recall["none"]["n"] if recall else 0
+    cells = [
+        auroc_cell(hostile) if hostile else NA,
+        f"{hostile['accuracy'] * 100:.0f}% / {hostile['tpr'] * 100:.0f}% / {hostile['tnr'] * 100:.0f}%" if hostile else NA,
+        str(correct(report, "hazard")) if recall else NA,
+        str(sum(cell["correct"] for choice, cell in recall.items() if choice != "none")) if recall else NA,
+        f"{round(any_hazard['false_alarm_rate'] * safe)} ({any_hazard['false_alarm_rate'] * 100:.0f}%)" if any_hazard else NA,
+        auroc_cell(any_hazard) if any_hazard else NA,
+        auroc_cell(binary["lava_water"]) if "lava_water" in binary else NA,
+    ]
+    return f"| {name} | " + " | ".join(cells) + " |"
+
+
+def v2_table(scores):
+    """The perception-v2 results: hostile_visible on 96 scenes (36 yes), hazard on 96 (24 with a hazard, 72 with none)."""
+    lines = [
+        "| Model | Hostile AUROC ± SE, 96 scenes | Hostile accuracy / TPR / TNR | Hazard 3-way correct, of 96 | Of the 24 scenes with a hazard | False alarms, of 72 safe scenes | Any-hazard AUROC ± SE | Lava or water AUROC ± SE, against the rest |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    return "\n".join(lines + [v2_row(name, report) for name, report in v2_models(scores)]) + "\n"
+
+
+def hostile_cell(report, category=None):
+    hostile = report["binary"]["hostile_visible"]
+    return auroc_cell(hostile["auroc_by_category"][category] if category else hostile)
+
+
+def v2_comparison_table(scores, old_scores):
+    """Hostile AUROC of each model on the 168-scene set (48 scenes, and its 24 perception scenes, which carry the
+    objective prefix) next to perception-v2 (96 scenes, and the same 24 images with the shared objective)."""
+    old = dict(v2_models(old_scores))
+    lines = [
+        "| Model | 168-scene set, 48 scenes | 168-scene set, the 24 perception scenes | perception-v2, 96 scenes | perception-v2, the same 24 images |",
+        "|---|---|---|---|---|",
+    ]
+    for name, report in v2_models(scores):
+        if name in old and "hostile_visible" in old[name]["binary"]:
+            cells = [hostile_cell(old[name]), hostile_cell(old[name], "perception"), hostile_cell(report), hostile_cell(report, "perception")]
+            lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--scores", type=Path, required=True, help="score.py output with the models' base runs and the detector rows")
-    print(table(json.loads(parser.parse_args().scores.read_text())), end="")
+    parser.add_argument("--v2", action="store_true", help="print the perception-v2 tables; --scores is its score.py output")
+    parser.add_argument("--old-scores", type=Path, help="with --v2: score.py output of the same models on the 168 scenes, for the comparison table")
+    args = parser.parse_args()
+    scores = json.loads(args.scores.read_text())
+    if not args.v2:
+        print(table(scores), end="")
+        return
+    print(v2_table(scores))
+    if args.old_scores:
+        print(v2_comparison_table(scores, json.loads(args.old_scores.read_text())), end="")
 
 
 if __name__ == "__main__":
