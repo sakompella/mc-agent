@@ -33,7 +33,7 @@ if [[ -n ${MC_SERVER_SSH:-} ]]; then
 else
   MC_SERVER_DIR=${MC_SERVER_DIR:-$ROOT}
   SERVER=$MC_SERVER_DIR/server
-  on_server() { bash -c "$1"; }
+  on_server() { bash -c "$*"; }
   server_where="server/run.sh on this Mac"
   server_start() { if "$SERVER/run.sh" status >/dev/null; then echo "server already running"; else "$SERVER/run.sh" start paper; fi; }
   server_stop() { "$SERVER/run.sh" stop; }

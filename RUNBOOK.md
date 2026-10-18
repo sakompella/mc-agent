@@ -7,11 +7,11 @@ Machine-specific values (server address, ports, RCON password, ssh command) live
 ## Commands
 
 ```sh
-tools/mc.sh up           # start the VM unit (if needed) -> wait for Done -> RCON scene -> hidden client -> wait for /health
-tools/mc.sh down         # stop the client, then stop the VM unit (SIGTERM; Paper saves the worlds)
-tools/mc.sh status       # client launchd state, VM unit state, bridge /health, client RSS, latest guard events, any breach
-tools/mc.sh logs [-f] [server|client|guard]   # server logs come from the VM journal
-tools/mc.sh sync-server  # copy server/run.sh and server/clef-mc.service to the VM, reload systemd, build and install the lamo-telemetry jar (sha256 checked)
+tools/mc.sh up           # start the server (VM unit, or run.sh on the M4) if needed -> wait for Done -> RCON scene -> hidden client -> wait for /health
+tools/mc.sh down         # stop the client, then the server (VM unit or run.sh; SIGTERM; Paper saves the worlds)
+tools/mc.sh status       # client launchd state, server state, bridge /health, client RSS, latest guard events, any breach
+tools/mc.sh logs [-f] [server|client|guard]   # server logs: the VM journal, or server/logs/console-paper.log on the M4
+tools/mc.sh sync-server  # VM: copy server/run.sh and server/clef-mc.service, reload systemd. Both: build and install the lamo-telemetry jar (sha256 checked)
 ```
 
 `mc.sh` reaches the VM with `MC_SERVER_SSH` from `run/site.env`. Without `MC_SERVER_SSH` the server runs on the M4 instead; see "Server on the M4".
