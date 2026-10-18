@@ -1,6 +1,6 @@
-# Runbook: Minecraft server in the VM, hidden client on the M4
+# Runbook: Minecraft server on server-box, hidden client on the M4
 
-The Paper server runs in the Linux VM (`mac-b-vm`, on the M5) as a systemd user unit, `clef-mc.service`. The hidden client runs on the M4 as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`. The client joins the server over Tailscale. The Clef model runs on the M5; only frames and inputs cross the network. No Minecraft client and no Java ever run on the M5 macOS host. Only the server runs in the VM.
+The Paper server runs on `server-box` (NixOS, x86_64, on the tailnet), started over ssh with `server/run.sh` in `~/mc-server/server`; there is no systemd unit there. See "Server on server-box". The VM (`mac-b-vm`, on the M5, systemd user unit `clef-mc.service`) and the M4 itself are the other server hosts; "Switch the server host" says how to move. The hidden client runs on the M4 as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`. The client joins the server over Tailscale. The Clef model runs on the M5; only frames and inputs cross the network. No Minecraft client and no Java ever run on the M5 macOS host.
 
 Machine-specific values (server address, ports, RCON password, ssh command) live in `run/site.env`, which is not in git. `run/site.env.example` documents every key.
 
@@ -11,7 +11,7 @@ tools/mc.sh up           # if the server is not running: sync-server (which buil
 tools/mc.sh down         # stop the client, then the server (VM unit or run.sh; SIGTERM; Paper saves the worlds)
 tools/mc.sh status       # client launchd state, server state, bridge /health, client RSS, latest guard events, any breach
 tools/mc.sh logs [-f] [server|client|guard]   # server logs: the VM journal, or server/logs/console-paper.log on the M4
-tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env: Paper jar (pinned, hash-checked), server.properties, whitelist, tracked config, lamo-telemetry jar. VM: copies the tracked files there first. DIR defaults to $MC_SERVER_DIR/server and in the VM can be nothing else; safe to repeat
+tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env: Paper jar (pinned, hash-checked), server.properties, whitelist, tracked config, lamo-telemetry jar. over ssh (server-box, VM): copies the tracked files there first. DIR defaults to $MC_SERVER_DIR/server and over ssh can be nothing else; safe to repeat
 ```
 
 `mc.sh` reaches the VM with `MC_SERVER_SSH` from `run/site.env`. Without `MC_SERVER_SSH` the server runs on the M4 instead; see "Server on the M4".
@@ -106,6 +106,7 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 | Bridge (HTTP, token) | `0.0.0.0:8766`, e.g. `http://<m4-lan-ip>:8766` (LAN), `http://<m4-tailnet-ip>:8766` (Tailscale) |
 | Minecraft server | `<vm-tailnet-ip>:25565` (`MC_SERVER_HOST`, `MC_SERVER_PORT`). Bound to that address only, offline mode, whitelist on (`lamo`, `owner_player`, and any `tb_` test bot added for a test). |
 | RCON | `<vm-tailnet-ip>:25575`, same bind. Password: `MC_RCON_PASSWORD` in `run/site.env` (`sync-server` writes it into `server.properties`). |
+| Server files (server-box) | `~/mc-server/server/`, `~/mc-server/bench/`, `~/mc-server/run/site.env` there, written by `sync-server`. |
 | Server files (VM) | `~/clef-server/server/` (worlds, `server.properties`, `config/`, `plugins/`, `run.sh`), plus `~/clef-server/bench/` and `~/clef-server/run/site.env`, all written by `sync-server`. Not on the `/mnt/mac-b-share` share. |
 | Server unit (VM) | `~/.config/systemd/user/clef-mc.service`, a copy of `server/clef-mc.service` (written by `sync-server`). Linger is on for the VM user. |
 | Site settings | `run/site.env` (mode 600, not in git), documented in `run/site.env.example` |
@@ -113,7 +114,7 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 | Viewer feed (off by default) | `127.0.0.1` on the port in `client/sodium-min/config/lamo-viewer-feed.json`; token in `~/.local/state/lamo/viewer-feed-token`. See `docs/VIEWER_FEED.md`. |
 | Bridge config | `client/sodium-min/config/lamo.json`, not in git. Copy `client/lamo.example.json` there and fill in `token_file` and `allow`. |
 | LaunchAgent plists | `run/launchd/` (symlinked into `~/Library/LaunchAgents` while up) |
-| Logs | Server: `tools/mc.sh logs server` (VM journal) and `~/clef-server/server/logs/latest.log` in the VM. Client: `run/logs/client.log` (rotated, 3 x 10 MB), `run/logs/client-rss.log`, `logs/hidden-client/guard-world-*.jsonl` |
+| Logs | Server: `tools/mc.sh logs server` (server-box: `~/mc-server/server/logs/console-paper.log`; VM: the journal) and `~/clef-server/server/logs/latest.log` in the VM. Client: `run/logs/client.log` (rotated, 3 x 10 MB), `run/logs/client-rss.log`, `logs/hidden-client/guard-world-*.jsonl` |
 
 The bridge listens on `0.0.0.0:8766`, not only on loopback. It needs the bearer token and a source IP on the allowlist.
 
@@ -161,8 +162,8 @@ SERVER_DIR=/tmp/s MC_SERVER_PORT=25566 MC_RCON_PORT=25576 MC_RCON_PASSWORD=<othe
 
 What it does, in order (all safe to repeat):
 
-1. In the VM only: copies the tracked server files to `~/$MC_SERVER_DIR` there (`server/` and `bench/site_env.py`), the systemd unit, and the four `run/site.env` keys the server needs (mode 600). Then `systemctl --user daemon-reload`.
-2. Runs `server/run.sh setup` in the target (through ssh in the VM): downloads the pinned Paper jar and checks its sha256, then `server/setup_server.py` writes `server.properties` from `server/server.properties.template` plus `MC_SERVER_HOST`, `MC_SERVER_PORT`, `MC_RCON_PORT` and `MC_RCON_PASSWORD` (a missing key stops it by name), adds the names in `server/whitelist.txt` to `whitelist.json` (names added later, for example over RCON, stay), and copies the tracked config: `server/config/`, `server/spigot.yml`, `server/eula.txt`, and `server/plugin-config/<plugin>/` into `plugins/<plugin>/` (spark profiler off, bStats off).
+1. Over ssh only: copies the tracked server files to `~/$MC_SERVER_DIR` there (`server/` and `bench/site_env.py`), the systemd unit (only with `MC_SERVER_UNIT` set), and the four `run/site.env` keys the server needs (mode 600). With a unit, then `systemctl --user daemon-reload`.
+2. Runs `server/run.sh setup` in the target (through ssh on a remote host): downloads the pinned Paper jar and checks its sha256, then `server/setup_server.py` writes `server.properties` from `server/server.properties.template` plus `MC_SERVER_HOST`, `MC_SERVER_PORT`, `MC_RCON_PORT` and `MC_RCON_PASSWORD` (a missing key stops it by name), adds the names in `server/whitelist.txt` to `whitelist.json` (names added later, for example over RCON, stay), and copies the tracked config: `server/config/`, `server/spigot.yml`, `server/eula.txt`, and `server/plugin-config/<plugin>/` into `plugins/<plugin>/` (spark profiler off, bStats off).
 3. Builds the `lamo-telemetry` jar (`server-plugin/lamo-telemetry`, reproducible, same sha256 everywhere), then copies it and `client/player_name.txt` into `plugins/`, checking the sha256 on the server side.
 
 The world is not part of it: Paper generates it from `level-seed=424242` on the first start. `run.sh start` and `run.sh run` call `setup` first, so the systemd unit (`run.sh run paper`) and a Mac start (`tools/mc.sh up`, or `server/run.sh start` by hand) use the same code. Paper needs outbound HTTPS once, to fetch `kotlin-stdlib` for the plugin.
@@ -191,6 +192,36 @@ On the M4 that is all: the client reads the same `run/site.env`. For a server th
 
 Scenes (`python -m liveeval ...`) do not need the old world files. They rebuild the whole arena box, and `save_world` and `restore_world` clone the box that is there, whatever it holds.
 
+## Server on server-box
+
+The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Tailscale IP (`100.64.0.7`), `MC_SERVER_SSH="ssh -o ConnectTimeout=10 server-box"`, `MC_SERVER_DIR=mc-server`, and no `MC_SERVER_UNIT`. Without `MC_SERVER_UNIT`, `tools/mc.sh` runs the copy of `server/run.sh` that `sync-server` put in `~/mc-server/server` there, over ssh: `up` runs `run.sh start paper` (detached with `setsid`), `down` runs `run.sh stop` (SIGTERM; Paper saves the worlds), `status` runs `run.sh status`, and `logs server` reads `~/mc-server/server/logs/console-paper.log` there. liveeval pulls the telemetry run file over the same ssh command.
+
+- Tools: Java 21 (`jdk21_headless`) and `python3` are in the `USER` user's Nix profile (`nix profile install nixpkgs#jdk21_headless nixpkgs#python3`; `nix profile list` shows them). The profile survives reboots and is on the PATH of a non-interactive ssh command. curl, perl, tar and sha256sum come from the system. Nothing in the NixOS system configuration was changed.
+- No unit and no linger. The server lives in the ssh session's scope after the session ends (logind `KillUserProcesses=false` there). After a reboot of server-box it is not running; `tools/mc.sh up` starts it.
+- `server-ip` is the Tailscale IP only, so game port and RCON listen on it only; the whitelist is on. Check from the M4: `nc -z 100.64.0.7 25565` and `nc -z 100.64.0.7 25575`. The host firewall already lets tailnet traffic reach both ports.
+- The world was made fresh from seed 424242 on the first start; the scenes rebuild their arenas, so no world was copied.
+- Undo: `tools/mc.sh down` (or `ssh server-box bash mc-server/server/run.sh stop`), then `ssh server-box 'rm -rf ~/mc-server'` and `ssh server-box nix profile remove jdk21_headless python3`.
+
+## Switch the server host
+
+Each host has its own `run/site.env` (mode 600, untracked). Keep the others beside it: `run/site.env.m4` (server on this Mac), `run/site.env.vm` (the VM). Switch with the client restarted, since it quick-plays into the address it read at start:
+
+```sh
+tools/mc.sh down                        # stops the client and the current host's server
+cp -p run/site.env run/site.env.hp      # once, to keep the server-box settings
+cp -p run/site.env.m4 run/site.env      # or run/site.env.vm, or run/site.env.hp
+tools/mc.sh up                          # syncs and starts the server on the new host, then the client
+```
+
+Run `down` before replacing `run/site.env`: `down` stops the server that the current file names. Each host keeps its own world and RCON password; nothing syncs them.
+
+| `run/site.env` key | server-box | VM | M4 |
+|---|---|---|---|
+| `MC_SERVER_HOST` | server-box's Tailscale IP | the VM's Tailscale IP | `127.0.0.1` |
+| `MC_SERVER_SSH` | `ssh -o ConnectTimeout=10 server-box` | the ssh command | not set |
+| `MC_SERVER_DIR` | `mc-server` (in the remote home) | `clef-server` (the unit's `WorkingDirectory` is `~/clef-server/server`) | absolute path of the checkout whose `server/` holds the world |
+| `MC_SERVER_UNIT` | not set: `run.sh` over ssh | `clef-mc.service` | not set |
+
 ## Server in the VM
 
 Network and safety:
@@ -208,17 +239,12 @@ The spark background profiler is off, from `server/plugin-config/spark/config.js
 
 When the M5 or the VM is off, the server can run on the M4. The client is unchanged; only `run/site.env` differs. `server/` of the checkout you run `tools/mc.sh` from is the default place (`MC_SERVER_DIR` = that checkout; set it to the main checkout's absolute path so worktrees share one server). `sync-server` run from a worktree copies that worktree's `server/config/` and `spigot.yml` into that directory, so a main checkout on another branch shows them as modified.
 
-| `run/site.env` key | VM | M4 |
-|---|---|---|
-| `MC_SERVER_HOST` | the VM's Tailscale IP | `127.0.0.1` |
-| `MC_SERVER_SSH` | the ssh command | not set |
-| `MC_SERVER_DIR` | `clef-server` (in the VM user's home; keep it, the unit's `WorkingDirectory` is `~/clef-server/server`, and `sync-server DIR` there refuses any other directory) | absolute path of the checkout whose `server/` holds the world, so worktrees find the server too |
-| `MC_SERVER_UNIT` | `clef-mc.service` | not set |
+The `run/site.env` keys for each host are in the table in "Switch the server host".
 
 Without `MC_SERVER_SSH`, `tools/mc.sh` runs this checkout's `server/run.sh` (paper) on the files in `$MC_SERVER_DIR/server`, instead of the systemd unit. `logs server` and the wait for `Done (` read `server/logs/console-paper.log`. liveeval reads the telemetry run file from `$MC_SERVER_DIR/server/plugins/LamoTelemetry/runs/` on disk. Java is found with `JAVA_HOME`, or `/usr/libexec/java_home -F -v 21`; with no JDK 21 `run.sh start` stops instead of taking another JDK.
 
-Switching from the VM to the M4: `cp -p run/site.env run/site.env.vm`, edit `run/site.env` as in the table, `tools/mc.sh down && tools/mc.sh up` (the client must restart to join the new address). Back to the VM: `tools/mc.sh down`, `cp -p run/site.env.vm run/site.env`, `tools/mc.sh up`. The M4 world and the VM world are separate copies; nothing syncs them.
+Switch to or from the M4 as in "Switch the server host" (`run/site.env.m4` holds the M4 settings).
 
 Stop the M4 server with `tools/mc.sh down` (client too) or `server/run.sh stop` (server only).
 
-`bench/idle_live.py` samples MSPT, RSS and CPU from the VM over ssh and records the TCP round trip from the M4 to the game port. Results are in `bench/results/`.
+`bench/idle_live.py` samples MSPT, RSS and CPU on the ssh host (the VM or server-box) and records the TCP round trip from the M4 to the game port. Results are in `bench/results/`.
