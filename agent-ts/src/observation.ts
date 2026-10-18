@@ -254,4 +254,5 @@ export class FrameHub implements ObservationHub {
 	}
 }
 
-const REF_MEMORY = 512;
+/** How many frames' names the hub keeps; the bridge port keeps as many screen numbers, so a slow GUI answer still finds its frame's. */
+export const REF_MEMORY = 512;
