@@ -52,3 +52,4 @@ Rules:
 | [0036](ai-approved/0036-instinct-may-jump-forward.md) | Instinct may walk forward while jumping | agent |
 | [0037](ai-approved/0037-mind-and-movement-switch-action-mode.md) | The mind and movement can switch the action mode; movement looks in on cruise (one bullet superseded by 0038) | agent |
 | [0038](ai-approved/0038-review-hears-damage.md) | The cruise review hears the damage since the last review | agent |
+| [0039](ai-approved/0039-gui-click-at-a-point.md) | The bridge clicks a point of the screen, not a slot index | agent |
