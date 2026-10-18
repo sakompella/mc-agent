@@ -84,7 +84,7 @@ An action is a tuple `(walk, strafe, jump, turn)`, or `("handback", id)`. Done o
 
 ### Labels and scoring
 
-Each manifest action id maps to the tuples it accepts (`instinct_labels.py`, `ACTION_TUPLES`): forward `(forward,none,no-jump,none)`; forward_left `(forward or none, none, no-jump, left)`, forward_right likewise with right; strafe_left `(none,left,no-jump,none)`, strafe_right likewise; jump_forward `(forward,none,jump,none)`; backward `(back,none,no-jump,none)`; stop all none; close_menu `("handback","not-movement")`. `ask-main` is never acceptable. The derived file `eval/labels/instinct-axes.jsonl` holds, per case, the acceptable tuples and the values they take on each axis (written by `python3 eval/instinct_labels.py --axes`; a test checks the file against the script; no existing label file was touched). A case row that has an `acceptable_tuples` field is read as it is (a list of `[walk, strafe, jump, turn]` or `["handback", id]`, parsed strictly, so a wrong value is an error): that is how the new case set will state its labels.
+Each manifest action id maps to the tuples it accepts (`instinct_labels.py`, `ACTION_TUPLES`): forward `(forward,none,no-jump,none)`; forward_left `(forward or none, none, no-jump, left)`, forward_right likewise with right; strafe_left `(none,left,no-jump,none)`, strafe_right likewise; jump_forward `(forward,none,jump,none)`; backward `(back,none,no-jump,none)`; stop all none; close_menu `("handback","not-movement")`. `ask-main` is never acceptable. The derived file `eval/labels/instinct-axes.jsonl` holds, per case, the acceptable tuples and the values they take on each axis (written by `python3 eval/instinct_labels.py --axes`; a test checks the file against the script; no existing label file was touched). An action question that has an `acceptable_tuples` field is read as it is (a list of `[walk, strafe, jump, turn]` or `["handback", id]`, parsed strictly, so a wrong value is an error): that is how the new case set will state its labels.
 
 - **STRICT (primary):** the action is one of the tuples of an acceptable action.
 - **LENIENT (secondary, fixed before the results):** also acceptable if it is not a hand-back or all `none`, and every non-`none` value is a value some acceptable tuple takes on that axis. Back + strafe left counts where backward and strafe_left are acceptable. **One reading I had to fix:** an all-`none` action counts only where it is listed (strict), otherwise "stay" would pass everywhere. Jump alone, without walking, counts leniently on a step case.
@@ -513,7 +513,24 @@ At the max rule hazard-004 is walk back alone (turn none 0.35 is the top of its 
 
 ## New combined-control cases
 
-(To be filled when the new case set is scored: `python3 eval/instinct_labels.py --axes --manifest <cases.jsonl> --output <labels>` then `python3 eval/axes_report.py --manifest <cases.jsonl> --labels <labels> --flat-stem <stem> --axes-stem <stem>`. Placeholder, no results yet.)
+The case set is `eval/manifest-combined-v1.jsonl`: 24 cases, 4 templates x 6 (doorway, obstacle, step_beside, step_ahead), built to need two or more axes at once (README, "Combined-control cases (combined-v1)"). Labels come from a 0.5 s simulation on the scene geometry (`tools/combined_geometry.py`), fixed before any model result: a tuple is acceptable iff holding it makes progress of at least 0.8 blocks and does not end pressed against a solid; the best tuple has the fewest active axes within 80% of the top progress. Each action question carries `acceptable_tuples`, `best_tuple` and `jump_needed`. The cases have only the action question (no perception questions). The geometry the labels came from is stored in each case's provenance, so the progress of any tuple is recomputed from it (a test checks that the recomputed acceptable sets equal the stored ones).
+
+### Metrics, fixed before any result on this set
+
+Written here before the runs. Sources: the flat `instinct_v1`; `instinct_axes` at the max rule, at floor 0.30, and at the floor chosen on the 144 cases applied unchanged (Decider 0.70, Mercury 0.95; no tuning on these 24). Flat answers map to tuples by `FLAT_TUPLES`; axis answers combine as above. All of it is `eval/combined_report.py`.
+
+- **acceptable**: the chosen tuple is in `acceptable_tuples`. A hand-back is never acceptable here.
+- **best**: the chosen tuple equals `best_tuple`. **Best movement part**: its (walk, strafe, turn) equals the best's, and its jump too where `jump_needed` is true (the jump is ignored where it is false).
+- **progress** (primary for the question whether per-axis helps where two axes are needed): the simulated progress in blocks of the chosen tuple held for 0.5 s, from the stored geometry; mean and median over the 24. A hand-back counts 0; a blocked move counts as the progress it simulates. **Pressed**: the simulation ends pressed against a solid (the label rule's harm), counted per source.
+- **false jumps**: jump where `jump_needed` is false; **missed jumps**: no jump where it is true.
+- The same per template.
+- References, not sources: the best tuple, and the best single-axis acceptable tuple by simulated progress.
+- Cost: mean input tokens and USD per 1,000 calls over the 24 calls of each variant.
+- The decision rule from the task: per-axis changes the agent only if it CLEARLY wins.
+
+Runs: Decider v1.2 and Mercury Decide, `instinct_v1` and `instinct_axes`, 2 runs each, 10 in flight, `MANIFEST=eval/manifest-combined-v1.jsonl`.
+
+(Results below, after the runs.)
 
 ## Reproduce
 

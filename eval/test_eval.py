@@ -18,6 +18,7 @@ from adapters import D1_MODELS, DECISION_MODELS, D1SystemOne, JevSystemOne, asse
 from adapters import ACTION_CHOICES, INSTINCT_VARIANTS, questions_for, visible_input
 from adapters import haiku_request, haiku_votes, luna_distributions, luna_request, normalize_answers, pplx_request, systemone_request
 import axes_report
+import combined_report
 import jump_options_report as jump_report
 from instinct_labels import ACTION_TUPLES, FLAT_TUPLES, acceptable_tuples, axes_label_rows, axis_values, label_rows, merge_forward_ids, merged_label_rows, parse_tuple
 from detections import THRESHOLDS, read_detector_records
@@ -866,7 +867,8 @@ class AxesLabelTests(unittest.TestCase):
         self.assertEqual(row["axes"], {"walk": None, "strafe": None, "jump": None, "turn": None, "handback": ["not-movement"]})
 
     def test_a_case_with_acceptable_tuples_is_read_as_it_is(self):
-        diagonal = {**CASE, "id": "d", "acceptable_tuples": [["forward", "left", "no-jump", "none"], ["handback", "ask-main"]]}
+        action = {"id": "action", "acceptable": [], "acceptable_tuples": [["forward", "left", "no-jump", "none"], ["handback", "ask-main"]]}
+        diagonal = {**CASE, "id": "d", "questions": [action]}
         self.assertEqual(acceptable_tuples(diagonal), [("forward", "left", "no-jump", "none"), ("handback", "ask-main")])
         self.assertEqual(axis_values(acceptable_tuples(diagonal))["handback"], ["ask-main", "none"])
         for bad in (["forward", "left", "no", "none"], ["forward", "left", "no-jump"], ["handback", "close_menu"], ["sideways", "none", "no-jump", "none"]):
@@ -1103,6 +1105,48 @@ class AxesReportOnStoredResultsTests(unittest.TestCase):
             for floor in (axes_report.MAX, 0.3):
                 action = axes_report.combine(answers, floor)
                 self.assertEqual(parse_tuple(action), action)
+
+
+class CombinedReportTests(unittest.TestCase):
+    def cases(self):
+        move = lambda walk="none", strafe="none", jump="no-jump", turn="none": (walk, strafe, jump, turn)
+        best = {"a": move("forward", "left"), "b": move("forward", jump="jump", turn="left")}
+        return combined_report.CombinedCases(
+            ["a", "b"],
+            {"a": "doorway", "b": "step_ahead"},
+            {"a": {best["a"], move(strafe="left")}, "b": {best["b"]}},
+            best,
+            {"a": False, "b": True},
+            {
+                "a": {move("forward", "left"): (2.0, False), move(strafe="left"): (1.0, False), move("forward", "left", "jump"): (2.0, False), move("forward"): (0.0, True)},
+                "b": {move("forward", jump="jump", turn="left"): (3.0, False), move("forward", turn="left"): (0.5, True), move(jump="jump"): (0.1, False)},
+            },
+        ), move
+
+    def test_counts_acceptable_best_progress_pressed_and_jump_errors(self):
+        cc, move = self.cases()
+        actions = {"a": move("forward", "left", "jump"), "b": move("forward", turn="left")}
+        e = combined_report.evaluate(actions, cc)
+        self.assertEqual((e["acceptable"], e["best"]), (0, 0))
+        self.assertEqual(e["best_move"], 1, "a jump is ignored where none is needed, and counted where it is")
+        self.assertEqual((e["false_jumps"], e["missed_jumps"], e["pressed"]), (1, 1, 1))
+        self.assertAlmostEqual(e["mean_progress"], 1.25)
+        self.assertEqual(e["median_progress"], 1.25)
+
+    def test_a_hand_back_is_never_acceptable_and_gains_nothing(self):
+        cc, move = self.cases()
+        e = combined_report.evaluate({"a": ("handback", "ask-main"), "b": move("forward", jump="jump", turn="left")}, cc)
+        self.assertEqual((e["acceptable"], e["best"], e["hand_backs"], e["pressed"]), (1, 1, 1, 0))
+        self.assertAlmostEqual(e["mean_progress"], 1.5)
+
+    def test_the_stored_geometry_recomputes_the_stored_labels(self):
+        folder = Path(__file__).parent
+        cc = combined_report.load_combined(folder / "manifest-combined-v1.jsonl")
+        self.assertEqual(len(cc.ids), 24)
+        for i in cc.ids:
+            judged = {t for t, (gain, pressed) in cc.progress[i].items() if gain >= 0.8 and not pressed}
+            self.assertEqual(judged, cc.acceptable[i], i)
+            self.assertIn(cc.best[i], cc.acceptable[i])
 
 
 class D1Tests(unittest.TestCase):

@@ -10,8 +10,8 @@ forward-short and forward-medium: instinct-v1's rows with both ids replaced by `
 
 `--axes` writes the labels for instinct_axes (eval/results/2026-10-18-instinct-axes.md), which asks one question
 per control axis. An action there is a tuple (walk, strafe, jump, turn), or ("handback", id). Each manifest action id
-maps to the tuples it accepts (ACTION_TUPLES); a case row with an `acceptable_tuples` field is read as it is, which is
-how a case set built for combined controls states its labels. A row holds the tuples and, per axis, the values the
+maps to the tuples it accepts (ACTION_TUPLES); an action question with an `acceptable_tuples` field is read as it is, which is
+how a case set built for combined controls states its labels (eval/manifest-combined-v1.jsonl). A row holds the tuples and, per axis, the values the
 tuples take (null for a movement axis where only a hand-back is acceptable). Flat answers map to tuples too
 (FLAT_TUPLES), so the flat instinct runs are scored the same way.
 """
@@ -136,12 +136,13 @@ def parse_tuple(row):
 
 
 def acceptable_tuples(case):
-    """The combined actions a case accepts, or None when it has none (no action question and no tuples)."""
-    if "acceptable_tuples" in case:
-        return list(dict.fromkeys(map(parse_tuple, case["acceptable_tuples"])))
+    """The combined actions a case accepts, or None when it has no action question. An action question with an
+    `acceptable_tuples` field (the combined-v1 cases) is read as it is; otherwise the old action ids map to tuples."""
     question = next((q for q in case["questions"] if q["id"] == "action"), None)
     if question is None:
         return None
+    if "acceptable_tuples" in question:
+        return list(dict.fromkeys(map(parse_tuple, question["acceptable_tuples"])))
     return list(dict.fromkeys(t for a in question["acceptable"] for t in ACTION_TUPLES[a]))
 
 
