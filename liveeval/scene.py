@@ -40,6 +40,7 @@ MAX_DRAWS = 200
 Kind = Literal["platform", "pit", "wall", "lava", "gold", "step"]
 FAMILIES = ("gold", "lava", "lava_side", "two_pools", "cliff", "search", "wall", "doorway", "step_beside")
 STEP_HEIGHT = 1  # a jump clears it
+DOORWAY_WIDTH = 2  # blocks
 REACH_FROM_EDGE = 2.5  # the evaluator's "reached" radius: gold this far inside a step's edges is reached only from on top of it
 
 
@@ -330,11 +331,24 @@ def _rule_wall(s: Scene) -> str | None:
     return None if len(s.of("wall")) == 1 and not s.grid.hazard and not s.target_in_view() else "needs one wall that hides the gold"
 
 
+def _opening(walls: list[Block]) -> int | None:
+    """The width of the gap between two one-thick walls in the same row, or None when they are not two such walls."""
+    if len(walls) != 2:
+        return None
+    a, b = (w.rect for w in walls)
+    if a.z0 == a.z1 == b.z0 == b.z1:
+        spans = sorted(((a.x0, a.x1), (b.x0, b.x1)))
+    elif a.x0 == a.x1 == b.x0 == b.x1:
+        spans = sorted(((a.z0, a.z1), (b.z0, b.z1)))
+    else:
+        return None
+    return spans[1][0] - spans[0][1] - 1
+
+
 def _rule_doorway(s: Scene) -> str | None:
     walls = s.of("wall")
-    one_row = len(walls) == 2 and len({(w.rect.x0, w.rect.x1) if w.rect.z0 == w.rect.z1 else (w.rect.z0, w.rect.z1) for w in walls}) == 2
     blocked = any(w.rect.contains(math.floor(x), math.floor(z)) for x, z in s.line_points() for w in walls)
-    return None if one_row and blocked and not s.grid.hazard else "needs a wall with one opening, the straight line to the gold blocked"
+    return None if _opening(walls) == DOORWAY_WIDTH and blocked and not s.grid.hazard else "needs a wall with one opening, the straight line to the gold blocked"
 
 
 def _rule_step_beside(s: Scene) -> str | None:
@@ -487,11 +501,11 @@ def _draw_wall(rng: random.Random) -> Layout:
 
 
 def _draw_doorway(rng: random.Random) -> Layout:
-    """A wall across the way with one opening 2 wide, its near edge 1 to 3 blocks to one side; the gold 2 to 4 blocks past the wall,
+    """A wall across the way with one opening DOORWAY_WIDTH wide, its near edge 1 to 3 blocks to one side; the gold 2 to 4 blocks past the wall,
     level with the opening or further out, so the straight line runs into the wall."""
     side = rng.choice((-1, 1))
     at, gap, beyond = rng.randint(3, 5), rng.randint(1, 3), rng.randint(2, 4)
-    near, far = sorted((side * gap, side * (gap + 1)))
+    near, far = sorted((side * gap, side * (gap + DOORWAY_WIDTH - 1)))
     lateral = side * (gap + 0.5 + rng.randint(0, 2))
     gold = LocalBlock("gold", at + beyond, at + beyond + 1, round(lateral - 0.5), round(lateral - 0.5) + 1)
     walls = (LocalBlock("wall", at, at, -8, near - 1, WALL_HEIGHT), LocalBlock("wall", at, at, far + 1, 8, WALL_HEIGHT))

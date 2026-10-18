@@ -108,6 +108,24 @@ class FamilyShapes(unittest.TestCase):
             open_floor = replace(scene, blocks=tuple(b for b in scene.blocks if b.kind != "wall"))
             self.assertGreater(scene.path_length(), open_floor.path_length())
 
+    def test_a_doorway_is_the_way_through_its_wall(self):
+        for seed in SEEDS:
+            scene = Scene.from_seed("doorway", seed)
+            a, b = (w.rect for w in scene.of("wall"))
+            along_x = a.z0 == a.z1 == b.z0
+            gap = Rect(min(a.x1, b.x1) + 1, a.z0, max(a.x0, b.x0) - 1, a.z0) if along_x else Rect(a.x0, min(a.z1, b.z1) + 1, a.x0, max(a.z0, b.z0) - 1)
+            closed = with_blocks(scene, Block("wall", gap, S.WALL_HEIGHT))
+            self.assertGreater(closed.path_length(), scene.path_length(), seed)
+
+    def test_two_walls_in_different_rows_or_without_a_gap_are_no_doorway(self):
+        scene = Scene.from_seed("doorway", 1)
+        a, b = scene.of("wall")
+        moved = replace(b, rect=Rect(b.rect.x0, b.rect.z0 + 1, b.rect.x1, b.rect.z1 + 1) if a.rect.z0 == a.rect.z1 else Rect(b.rect.x0 + 1, b.rect.z0, b.rect.x1 + 1, b.rect.z1))
+        joined = replace(b, rect=Rect(min(a.rect.x0, b.rect.x0), min(a.rect.z0, b.rect.z0), max(a.rect.x1, b.rect.x1), max(a.rect.z1, b.rect.z1)))
+        for walls in ((a, moved), (a, joined)):
+            changed = replace(scene, blocks=tuple(blk for blk in scene.blocks if blk.kind != "wall") + walls)
+            self.assertIsNotNone(S.FAMILY_RULES["doorway"](changed))
+
     def test_the_step_beside_gold_sits_on_the_step_out_of_reach_from_the_floor(self):
         for seed in SEEDS:
             scene = Scene.from_seed("step_beside", seed)
