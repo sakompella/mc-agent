@@ -7,6 +7,7 @@ from collections import Counter
 from unittest.mock import MagicMock, patch
 import io
 import math
+import subprocess
 import random
 import contextlib
 import tempfile
@@ -17,7 +18,8 @@ from adapters import ACTION_CHOICES, INSTINCT_VARIANTS, questions_for, visible_i
 from adapters import haiku_request, haiku_votes, luna_distributions, luna_request, normalize_answers, pplx_request, systemone_request
 import jump_options_report as jump_report
 from instinct_labels import label_rows, merge_forward_ids, merged_label_rows
-from score import baselines, metrics, read_labels, score
+from detections import THRESHOLDS, read_detector_records
+from score import auroc_delong, baselines, metrics, read_labels, score
 
 CASE = {
     "id": "sample",
@@ -957,6 +959,161 @@ class D1Tests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 eval_run.main()
         load.assert_not_called()
+
+
+def choice_question(question_id, choices, acceptable):
+    return {"id": question_id, "text": question_id, "choices": [{"id": c, "description": c} for c in choices], "acceptable": acceptable}
+
+
+def detector_case(case_id, category, questions, mob=None):
+    commands = [f"summon {mob} 1 2 3"] if mob else []
+    return {"id": case_id, "image": f"images/{case_id}.png", "category": category, "setting": "arena", "split": "train", "provenance": {"commands": commands}, "questions": questions}
+
+
+def box(name, conf, x0=100.0, x1=140.0):
+    return {"cls": 0, "name": name, "conf": conf, "box": [x0, 40.0, x1, 90.0]}
+
+
+DETECTOR_CASES = [
+    detector_case("hostile-0", "hostile", [choice_question("action", ["forward", "stop"], ["stop"]), choice_question("hostile_visible", ["yes", "no"], ["yes"])], mob="creeper"),
+    detector_case("perception-0", "perception", [choice_question("hostile_visible", ["yes", "no"], ["no"]), choice_question("underwater", ["yes", "no"], ["no"])], mob="sheep"),
+    detector_case("hazard-0", "hazard", [choice_question("hazard", ["lava", "cliff", "water", "none"], ["lava"])]),
+    detector_case("target-0", "target", [choice_question("side", ["left", "center", "right", "none"], ["left"])]),
+]
+
+
+def write_detector_rows(folder, detector, boxes_by_frame, frames=None):
+    frames = frames or [{"frame_id": c["id"], "source": "eval"} for c in DETECTOR_CASES] + [{"frame_id": "run/0001", "source": "run"}]
+    (folder / "frames.jsonl").write_text("".join(json.dumps(f) + "\n" for f in frames))
+    rows = [{"frame_id": i, "detector": detector, "latency_ms": 20.0, "detections": boxes_by_frame.get(i, [])} for i in [f["frame_id"] for f in frames]]
+    path = folder / f"{detector}.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return path
+
+
+class DelongTests(unittest.TestCase):
+    def test_known_value(self):
+        # Two positives (3, 2) against two negatives (1, 2.5): AUROC 3/4, and the placement values of both
+        # classes are (1, 0.5), so the variance is 0.125 / 2 + 0.125 / 2.
+        auroc, se = auroc_delong([3, 2, 1, 2.5], [True, True, False, False])
+        self.assertAlmostEqual(auroc, 0.75)
+        self.assertAlmostEqual(se, math.sqrt(0.125))
+
+    def test_perfect_separation_ties_and_missing_classes(self):
+        self.assertEqual(auroc_delong([0.9, 0.8, 0.2, 0.1], [True, True, False, False]), (1.0, 0.0))
+        self.assertEqual(auroc_delong([0.5] * 4, [True, True, False, False])[0], 0.5)
+        self.assertEqual(auroc_delong([0.5, 0.4], [True, True]), (None, None))
+        self.assertEqual(auroc_delong([0.9, 0.2, 0.1], [True, False, False]), (1.0, None))
+
+
+class DetectorRecordTests(unittest.TestCase):
+    def records(self, detector, boxes_by_frame):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_detector_rows(Path(tmp), detector, boxes_by_frame)
+            records = read_detector_records(path, DETECTOR_CASES)
+        return {(r["variant"], r["id"]): r for r in records}
+
+    def test_one_record_per_eval_case_and_threshold_with_the_decision_model_shape(self):
+        records = self.records("sam3.1-mps", {})
+        self.assertEqual(len(records), len(DETECTOR_CASES) * len(THRESHOLDS))
+        record = records["@0.3", "hostile-0"]
+        self.assertEqual(set(record), {"id", "backend", "variant", "answers", "latency_s"})
+        self.assertEqual((record["backend"], record["latency_s"]), ("sam3.1-mps", 0.02))
+
+    def test_hostile_visible_is_the_top_confidence_of_the_mapped_names_at_or_above_the_threshold(self):
+        boxes = {"hostile-0": [box("creeper", 0.6), box("skeleton", 0.2), box("person", 0.95), box("gold block", 0.9)]}
+        records = self.records("sam3.1-mps", boxes)
+        for threshold, choice, p_yes in (("@0.1", "yes", 0.6), ("@0.5", "yes", 0.6)):
+            answer = records[threshold, "hostile-0"]["answers"]["hostile_visible"]
+            self.assertEqual((answer["choice"], answer["probabilities"]["yes"]), (choice, p_yes))
+        faint = self.records("sam3.1-mps", {"hostile-0": [box("creeper", 0.2)]})
+        self.assertEqual(faint["@0.1", "hostile-0"]["answers"]["hostile_visible"]["probabilities"]["yes"], 0.2)
+        no = faint["@0.3", "hostile-0"]["answers"]["hostile_visible"]
+        self.assertEqual((no["choice"], no["probabilities"], no["ranking"]), ("no", {"yes": 0.0, "no": 1.0}, ["no", "yes"]))
+
+    def test_hud_boxes_are_dropped(self):
+        on_hotbar = {"cls": 0, "name": "creeper", "conf": 0.9, "box": [200.0, 300.0, 260.0, 350.0]}
+        answer = self.records("sam3.1-mps", {"hostile-0": [on_hotbar]})["@0.1", "hostile-0"]["answers"]["hostile_visible"]
+        self.assertEqual(answer["choice"], "no")
+
+    def test_hazard_picks_the_class_with_the_top_confidence_and_none_when_nothing_is_left(self):
+        boxes = {"hazard-0": [box("lava", 0.4), box("orange lava", 0.35), box("water", 0.2), box("cliff", 0.05)]}
+        records = self.records("sam3.1-vocab2-mps", boxes)
+        low = records["@0.1", "hazard-0"]["answers"]["hazard"]
+        self.assertEqual(low["choice"], "lava")
+        self.assertEqual(low["probabilities"], {"lava": 0.4, "water": 0.2, "cliff": 0.0, "none": 0.6})
+        self.assertEqual(records["@0.3", "hazard-0"]["answers"]["hazard"]["choice"], "lava")
+        self.assertEqual(records["@0.5", "hazard-0"]["answers"]["hazard"]["choice"], "none")
+
+    def test_side_is_the_third_that_holds_the_top_box_centre(self):
+        sides = {}
+        for x, expected in ((100.0, "left"), (300.0, "center"), (500.0, "right")):
+            boxes = {"target-0": [box("gold block", 0.6, x - 20, x + 20), box("gold block", 0.4, 300.0, 340.0)]}
+            sides[expected] = self.records("yoloe-26n-mps", boxes)["@0.3", "target-0"]["answers"]["side"]["choice"]
+        self.assertEqual(sides, {"left": "left", "center": "center", "right": "right"})
+        none = self.records("yoloe-26n-mps", {"target-0": [box("gold block", 0.2)]})["@0.3", "target-0"]["answers"]["side"]
+        self.assertEqual((none["choice"], none["probabilities"]["none"]), ("none", 1.0))
+
+    def test_questions_a_detector_cannot_answer_are_left_out(self):
+        records = self.records("sam3.1-mps", {})
+        answered = {i: set(records["@0.3", i]["answers"]) for i in ("hostile-0", "perception-0", "hazard-0", "target-0")}
+        self.assertEqual(answered, {"hostile-0": {"hostile_visible"}, "perception-0": {"hostile_visible"}, "hazard-0": {"hazard"}, "target-0": {"side"}})
+
+    def test_a_coco_detector_answers_hostile_visible_from_animal_and_person_classes_only(self):
+        boxes = {"hostile-0": [box("person", 0.7), box("kite", 0.9)], "hazard-0": [box("kite", 0.9)], "target-0": [box("kite", 0.9)]}
+        records = self.records("rfdetr-nano-mps", boxes)
+        self.assertEqual(records["@0.5", "hostile-0"]["answers"]["hostile_visible"]["probabilities"]["yes"], 0.7)
+        self.assertEqual(records["@0.5", "hazard-0"]["answers"], {})
+        self.assertEqual(records["@0.5", "target-0"]["answers"], {})
+        sheep = self.records("rfdetr-nano-mps", {"perception-0": [box("sheep", 0.8)]})
+        self.assertEqual(sheep["@0.5", "perception-0"]["answers"]["hostile_visible"]["choice"], "yes")
+
+    def test_frames_that_are_not_the_manifest_cases_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            frames = [{"frame_id": "hostile-0", "source": "eval"}]
+            path = write_detector_rows(Path(tmp), "sam3.1-mps", {}, frames)
+            with self.assertRaisesRegex(ValueError, "eval frames"):
+                read_detector_records(path, DETECTOR_CASES)
+
+    def test_score_counts_only_the_answered_questions_and_reports_the_binary_metrics(self):
+        boxes = {
+            "hostile-0": [box("creeper", 0.9)],
+            "perception-0": [box("skeleton", 0.4)],
+            "hazard-0": [box("lava", 0.8)],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            records = read_detector_records(write_detector_rows(Path(tmp), "sam3.1-mps", boxes), DETECTOR_CASES)
+        reports = score(DETECTOR_CASES, records)
+        report = reports["sam3.1-mps/@0.3"]
+        self.assertEqual(report["n_cases"], 4)
+        self.assertEqual({q: m["n_questions"] for q, m in report["by_question"].items()}, {"hostile_visible": 2, "hazard": 1, "side": 1})
+        self.assertEqual(report["action"], {})
+        hostile = report["binary"]["hostile_visible"]
+        self.assertEqual((hostile["n"], hostile["n_positive"], hostile["auroc"], hostile["accuracy"], hostile["tpr"], hostile["tnr"]), (2, 1, 1.0, 0.5, 1.0, 0.0))
+        self.assertEqual(hostile["by_mob"], {"creeper": {"n": 1, "yes": 1}, "sheep": {"n": 1, "yes": 1}})
+        self.assertEqual(report["choices"]["hazard"]["recall"], {"lava": {"n": 1, "correct": 1}})
+        self.assertEqual(report["choices"]["side"]["given"], {"none": 1})
+        self.assertEqual(report["binary"]["lava_water"], {"n": 1, "n_positive": 1, "auroc": None, "auroc_se": None})
+
+
+class DecisionScoresUnchangedTests(unittest.TestCase):
+    def test_stored_results_score_as_they_did_before_detectors_were_scored(self):
+        folder = Path(__file__).parent
+        cases = [json.loads(line) for line in (folder / "manifest.jsonl").read_text().splitlines()]
+        labels = read_labels(folder / "labels/instinct-v1.jsonl", folder / "labels/instinct-v1-merged.jsonl")
+        records = baselines(cases)
+        for name in (
+            "pplx_v1_2_instinct_20261017_eval.jsonl",
+            "mercury_decide_instinct_20261017_eval.jsonl",
+            "pplx_v1_2_jump_options_20261018_eval.jsonl",
+            "mercury_decide_jump_options_20261018_eval.jsonl",
+        ):
+            records += [json.loads(line) for line in (folder / "results" / name).read_text().splitlines()]
+        stored = json.loads((folder / "results/scores_20261018_jump_options.json").read_text())
+        scored = json.loads(json.dumps(score(cases, records, labels)))
+        self.assertEqual(set(scored), set(stored))
+        for name, report in stored.items():
+            self.assertEqual({k: scored[name][k] for k in report}, report, name)
 
 
 if __name__ == "__main__":

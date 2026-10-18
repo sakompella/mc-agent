@@ -8,9 +8,11 @@ import json
 import math
 from pathlib import Path
 import random
+import re
 import statistics
 
 from adapters import ACTION_CHOICES, instinct_action_question, visible_input
+from detections import read_detector_records
 
 ACTIONS = [
     "forward",
@@ -103,6 +105,111 @@ def metrics(items):
         "uniform_expected_accuracy": statistics.mean(expected_random),
         "uniform_expected_top2": statistics.mean(expected_random_top2),
     }
+
+
+def wins(a, b):
+    return (a > b) + 0.5 * (a == b)
+
+
+def auroc_delong(scores, positive):
+    """AUROC (ties count half) and its DeLong (1988) standard error. None where a class is absent, the SE where one has a single case."""
+    pos = [s for s, p in zip(scores, positive) if p]
+    neg = [s for s, p in zip(scores, positive) if not p]
+    if not pos or not neg:
+        return None, None
+    v10 = [statistics.fmean(wins(p, n) for n in neg) for p in pos]
+    v01 = [statistics.fmean(wins(p, n) for p in pos) for n in neg]
+    auroc = statistics.fmean(v10)
+    if len(pos) < 2 or len(neg) < 2:
+        return auroc, None
+    return auroc, math.sqrt(statistics.variance(v10) / len(pos) + statistics.variance(v01) / len(neg))
+
+
+def binary_entry(pairs):
+    """AUROC with DeLong SE of (score, positive) pairs."""
+    auroc, se = auroc_delong([s for s, _ in pairs], [p for _, p in pairs])
+    return {"n": len(pairs), "n_positive": sum(p for _, p in pairs), "auroc": auroc, "auroc_se": se}
+
+
+def rate(flags):
+    return statistics.fmean(flags) if flags else None
+
+
+def scene_mob(case):
+    """The mob a scene summons, from the generation commands. Labels only, never sent to a model."""
+    for command in case["provenance"]["commands"]:
+        found = re.match(r"summon (\w+)", command)
+        if found:
+            return found[1]
+    return None
+
+
+LAVA_WATER = ("lava", "water")
+
+
+def hostile_binary(items):
+    """'Is a hostile mob visible?' as yes against no: P(yes) AUROC, and accuracy, TPR and TNR of the stored choice."""
+    asked = [(case, q, a) for case, q, a in items if q["id"] == "hostile_visible"]
+    if not asked:
+        return None
+    positive = [q["acceptable"] == ["yes"] for _, q, _ in asked]
+    said_yes = [a["choice"] == "yes" for _, _, a in asked]
+    pairs = [(a["probabilities"]["yes"], p) for (_, _, a), p in zip(asked, positive)]
+    mobs = defaultdict(lambda: {"n": 0, "yes": 0})
+    for (case, _, _), yes in zip(asked, said_yes):
+        mobs[scene_mob(case)]["n"] += 1
+        mobs[scene_mob(case)]["yes"] += yes
+    by_category = {
+        category: [pair for (case, _, _), pair in zip(asked, pairs) if case["category"] == category]
+        for category in sorted({case["category"] for case, _, _ in asked})
+    }
+    return {
+        **binary_entry(pairs),
+        "accuracy": rate([y == p for y, p in zip(said_yes, positive)]),
+        "tpr": rate([y for y, p in zip(said_yes, positive) if p]),
+        "tnr": rate([not y for y, p in zip(said_yes, positive) if not p]),
+        "auroc_by_category": {
+            category: binary_entry(group)
+            for category, group in by_category.items()
+            if len({p for _, p in group}) == 2
+        },
+        "by_mob": dict(sorted(mobs.items())),
+    }
+
+
+def lava_water_binary(items):
+    """The hazard question as lava or water against the rest: AUROC of P(lava) + P(water)."""
+    asked = [(q, a) for _, q, a in items if q["id"] == "hazard"]
+    if not asked:
+        return None
+    return binary_entry(
+        [
+            (a["probabilities"]["lava"] + a["probabilities"]["water"], bool(set(q["acceptable"]) & set(LAVA_WATER)))
+            for q, a in asked
+        ]
+    )
+
+
+def binary_report(items):
+    entries = {"hostile_visible": hostile_binary(items), "lava_water": lava_water_binary(items)}
+    return {k: v for k, v in entries.items() if v is not None}
+
+
+def choice_report(items):
+    """Per question other than action: the choices given, and recall for each single right answer."""
+    report = {}
+    for question_id in sorted({q["id"] for _, q, _ in items} - {"action"}):
+        asked = [(q, a) for _, q, a in items if q["id"] == question_id]
+        recall = defaultdict(lambda: {"n": 0, "correct": 0})
+        for q, a in asked:
+            if len(q["acceptable"]) == 1:
+                recall[q["acceptable"][0]]["n"] += 1
+                recall[q["acceptable"][0]]["correct"] += a["choice"] in q["acceptable"]
+        report[question_id] = {
+            "given": dict(Counter(a["choice"] for _, a in asked)),
+            "recall": dict(sorted(recall.items())),
+        }
+    return report
 
 
 def baselines(cases):
@@ -200,10 +307,13 @@ def score(cases, records, labels=None):
         for result in results:
             case = labelled(by_id[result["id"]], variant, labels)
             for q in case["questions"]:
-                items.append((case, q, result["answers"][q["id"]]))
+                if q["id"] in result["answers"]:
+                    items.append((case, q, result["answers"][q["id"]]))
         report = {"n_cases": len(results), "overall": metrics(items)}
         report["action"] = metrics([i for i in items if i[1]["id"] == "action"])
         report["perception"] = metrics([i for i in items if i[1]["id"] != "action"])
+        report["binary"] = binary_report(items)
+        report["choices"] = choice_report(items)
         report["recognition_nontrivial"] = metrics(
             [i for i in items if i[1]["id"] not in ("action", "underwater")]
         )
@@ -293,6 +403,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", type=Path, default=Path("eval/manifest.jsonl"))
     parser.add_argument("--results", type=Path, nargs="*", default=[])
+    parser.add_argument(
+        "--detections",
+        type=Path,
+        nargs="*",
+        default=[],
+        help="Stored detector rows, <dir>/<detector>.jsonl with <dir>/frames.jsonl beside it (not committed, under logs/). "
+        "Each becomes one group per confidence threshold, <detector>/@0.1, @0.3, @0.5; see eval/detections.py",
+    )
     parser.add_argument("--output", type=Path, default=Path("eval/scores.json"))
     parser.add_argument(
         "--labels",
@@ -325,6 +443,8 @@ def main():
                     f"Results do not match current model inputs: {record['id']} {record['variant']}"
                 )
         records.extend(incoming)
+    for path in args.detections:
+        records.extend(read_detector_records(path, cases))
     reports = score(cases, records, read_labels(*args.labels) if args.labels else None)
     args.output.write_text(json.dumps(reports, indent=2) + "\n")
     for name, r in reports.items():
