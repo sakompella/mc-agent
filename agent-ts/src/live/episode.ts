@@ -223,6 +223,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 				height_grid: packet.heightGrid,
 				crosshair: packet.crosshair,
 				entities: packet.entities,
+				damage: packet.damage,
 				frame_age_ms: packet.ageMs,
 				latency_ms: latencyMs,
 				usage: result.isOk() ? result.value.usage : (result.error.usage ?? null),
