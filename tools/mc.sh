@@ -183,9 +183,11 @@ export_to_vm() {
 # Make a server directory from what is in git plus run/site.env: the pinned Paper jar, server.properties, whitelist, tracked config
 # and the lamo-telemetry plugin. DIR defaults to $MC_SERVER_DIR/server (a path relative to the VM user's home in the VM). Worlds,
 # logs and anything else already in DIR stay. Safe to repeat. In the VM it first copies the tracked files there (export_to_vm).
+# The VM unit runs ~/clef-server/server (its WorkingDirectory), so there MC_SERVER_DIR must be clef-server and DIR is not a choice.
 cmd_sync_server() {
   local dir=${1:-$MC_SERVER_DIR/server}
   if [[ -n ${MC_SERVER_SSH:-} ]]; then
+    [[ $dir == "$MC_SERVER_DIR/server" ]] || { echo "in the VM the server directory is $MC_SERVER_DIR/server, the unit's WorkingDirectory; not $dir" >&2; return 2; }
     export_to_vm
     on_server "SERVER_DIR=$dir bash $MC_SERVER_DIR/server/run.sh setup"
   else

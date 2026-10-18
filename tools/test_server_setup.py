@@ -207,6 +207,13 @@ class SyncServerTests(unittest.TestCase):
         self.assertEqual(self.mc("sync-server", site_env=self.local_site_env(elsewhere)).returncode, 0)
         self.assertTrue((elsewhere / "server" / "server.properties").exists())
 
+    def test_vm_sync_server_refuses_a_directory_the_unit_does_not_run(self):
+        site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@vm"\nMC_SERVER_DIR=clef-server\n'
+        done = self.mc("sync-server", "/tmp/elsewhere", site_env=site_env)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("WorkingDirectory", done.stderr)
+        self.assertEqual(self.calls.read_text(), "")
+
     def test_vm_sync_server_copies_the_tracked_files_and_runs_setup_there(self):
         site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@vm"\nMC_SERVER_UNIT=clef-mc.service\nMC_SERVER_DIR=clef-server\nM5_SSH=other\n'
         done = self.mc("sync-server", site_env=site_env)

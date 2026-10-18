@@ -11,7 +11,7 @@ tools/mc.sh up           # if the server is not running: sync-server, then start
 tools/mc.sh down         # stop the client, then the server (VM unit or run.sh; SIGTERM; Paper saves the worlds)
 tools/mc.sh status       # client launchd state, server state, bridge /health, client RSS, latest guard events, any breach
 tools/mc.sh logs [-f] [server|client|guard]   # server logs: the VM journal, or server/logs/console-paper.log on the M4
-tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env: Paper jar (pinned, hash-checked), server.properties, whitelist, tracked config, lamo-telemetry jar. VM: copies the tracked files there first. DIR defaults to $MC_SERVER_DIR/server; safe to repeat
+tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env: Paper jar (pinned, hash-checked), server.properties, whitelist, tracked config, lamo-telemetry jar. VM: copies the tracked files there first. DIR defaults to $MC_SERVER_DIR/server and in the VM can be nothing else; safe to repeat
 ```
 
 `mc.sh` reaches the VM with `MC_SERVER_SSH` from `run/site.env`. Without `MC_SERVER_SSH` the server runs on the M4 instead; see "Server on the M4".
@@ -212,10 +212,10 @@ When the M5 or the VM is off, the server can run on the M4. The client is unchan
 |---|---|---|
 | `MC_SERVER_HOST` | the VM's Tailscale IP | `127.0.0.1` |
 | `MC_SERVER_SSH` | the ssh command | not set |
-| `MC_SERVER_DIR` | `clef-server` (in the VM user's home) | absolute path of the checkout whose `server/` holds the world, so worktrees find the server too |
+| `MC_SERVER_DIR` | `clef-server` (in the VM user's home; keep it, the unit's `WorkingDirectory` is `~/clef-server/server`, and `sync-server DIR` there refuses any other directory) | absolute path of the checkout whose `server/` holds the world, so worktrees find the server too |
 | `MC_SERVER_UNIT` | `clef-mc.service` | not set |
 
-Without `MC_SERVER_SSH`, `tools/mc.sh` runs this checkout's `server/run.sh` (paper) on the files in `$MC_SERVER_DIR/server`, instead of the systemd unit. `logs server` and the wait for `Done (` read `server/logs/console-paper.log`. liveeval reads the telemetry run file from `$MC_SERVER_DIR/server/plugins/LamoTelemetry/runs/` on disk. Java is found with `/usr/libexec/java_home -v 21`, or `JAVA_HOME`.
+Without `MC_SERVER_SSH`, `tools/mc.sh` runs this checkout's `server/run.sh` (paper) on the files in `$MC_SERVER_DIR/server`, instead of the systemd unit. `logs server` and the wait for `Done (` read `server/logs/console-paper.log`. liveeval reads the telemetry run file from `$MC_SERVER_DIR/server/plugins/LamoTelemetry/runs/` on disk. Java is found with `JAVA_HOME`, or `/usr/libexec/java_home -F -v 21`; with no JDK 21 `run.sh start` stops instead of taking another JDK.
 
 Switching from the VM to the M4: `cp -p run/site.env run/site.env.vm`, edit `run/site.env` as in the table, `tools/mc.sh down && tools/mc.sh up` (the client must restart to join the new address). Back to the VM: `tools/mc.sh down`, `cp -p run/site.env.vm run/site.env`, `tools/mc.sh up`. The M4 world and the VM world are separate copies; nothing syncs them.
 
