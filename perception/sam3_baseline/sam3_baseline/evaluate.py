@@ -6,9 +6,10 @@ The shared analyser (`rfdetr_baseline.analyze`, run with --mask-hud) already giv
 stability and change signal. This adds what an open vocabulary detector lets us ask:
 
 - noun hit rates: does the noun that names the scene's content fire on it, and does it fire elsewhere
-- gating AUROC for scores built from the nouns that name the target (not the shared COCO animal list)
 - box quality against projected ground truth (the labeler test), see `labeler.py`
 - per-frame and per-prompt cost
+
+The eval questions (hostile mob visible, hazard, gold side) are scored by eval/score.py, from the same rows.
 """
 
 import argparse
@@ -17,50 +18,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
-from rfdetr_baseline.analyze import Analysis, auroc, auroc_se, iou, percentile_summary
+from rfdetr_baseline.analyze import Analysis, iou, percentile_summary
 
 from sam3_baseline import labeler
 
-HOSTILE = ("creeper", "skeleton", "zombie", "spider", "enderman")
-PASSIVE = ("cow", "pig", "sheep", "chicken")
-MOBS = HOSTILE + PASSIVE + ("player", "person")
-HAZARD = ("lava", "water", "cliff")
 THRESHOLDS = (0.3, 0.5, 0.7)
-
-
-def top_score(analysis: Analysis, detector: str, frame_id: str, names: tuple[str, ...], threshold: float) -> float:
-    return max((d["conf"] for d in analysis.dets(detector, frame_id, threshold) if d["name"] in names), default=0.0)
-
-
-def gating(analysis: Analysis, detector: str) -> dict:
-    ids = analysis.eval_ids()
-    labels = {i: analysis.frames[i]["labels"] for i in ids}
-    targets = {
-        "hostile_mob": (
-            np.array([labels[i]["hostile_present"] for i in ids]),
-            {"hostile nouns": HOSTILE, "any mob noun": MOBS},
-        ),
-        "any_mob": (np.array([bool(labels[i]["mobs"]) for i in ids]), {"any mob noun": MOBS}),
-        "hazard_frame": (
-            np.array([labels[i]["hazard"] is not None for i in ids]),
-            {"lava/water/cliff": HAZARD, "lava/water": ("lava", "water")},
-        ),
-        "lava_or_water": (
-            np.array([labels[i]["hazard"] in ("lava", "water") for i in ids]),
-            {"lava/water": ("lava", "water")},
-        ),
-    }
-    out: dict = {}
-    for target, (positive, score_sets) in targets.items():
-        n_pos, n_neg = int(positive.sum()), int((~positive).sum())
-        rows = {}
-        for label, names in score_sets.items():
-            for t in (0.1, 0.3, 0.5):
-                scores = np.array([top_score(analysis, detector, i, names, t) for i in ids])
-                a = auroc(scores, positive)
-                rows[f"{label} max_conf @{t}"] = {"auroc": round(a, 3), "se": round(auroc_se(a, n_pos, n_neg), 3)}
-        out[target] = {"n_pos": n_pos, "n_neg": n_neg, "scores": rows}
-    return out
 
 
 def expected_nouns(labels: dict) -> set[str]:
@@ -244,7 +206,6 @@ def main() -> None:
         "mask_hud": not args.no_mask_hud,
         "noun_hits": noun_hits(analysis, args.detector),
         "run_frame_noun_rates": run_noun_rates(analysis, args.detector),
-        "gating": gating(analysis, args.detector),
         "labeler": labeler_quality(analysis, args.detector, truth, group),
         "mob_noun_confusion": mob_confusion(analysis, args.detector, truth),
         "cost": cost(analysis, args.detector, len(meta["classes"])),

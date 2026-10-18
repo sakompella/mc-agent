@@ -50,9 +50,11 @@ Copy `out/<name>` back and analyse it on the M4 with the original `frames.jsonl`
 - `<detector>.meta.json`: threshold, load time, warm-up, torch version, load average.
 - `overlays/<detector>/*.png`: boxes with confidence >= 0.1 (red >= 0.5, yellow below). All eval frames, every 10th run frame.
 - `montages/<detector>/<class>.png`: crops of what each class fired on.
-- `analysis.json`: latency, class counts, mob hits, gating, temporal stability, change signal.
+- `analysis.json`: latency, class counts, mob hits, scene class rates, temporal stability, change signal.
 
 Another detector (fine-tuned RF-DETR, a VLM that returns boxes) slots in by writing the same `<detector>.jsonl` rows and running `analyze --detector <name>`.
+
+The eval questions (hostile mob visible, hazard, gold side) are not scored here. `eval/score.py --detections <run dir>/<detector>.jsonl` scores the same rows with the decision models' scorer, and `eval/DECISION_MODELS.md` (section 2) holds the table. `analyze` keeps what only a detector has: classes, boxes, stability, change signal, latency.
 
 ## Method notes
 

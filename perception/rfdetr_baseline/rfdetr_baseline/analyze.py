@@ -1,4 +1,4 @@
-"""Analyse detector output: latency, classes, mob hits, gating, stability, change signal.
+"""Analyse detector output: latency, classes, mob hits, scene class rates, stability, change signal.
 
     uv run python -m rfdetr_baseline.analyze <run dir> [--detector rfdetr-nano-mps ...]
 
@@ -6,6 +6,8 @@ Reads <dir>/frames.jsonl and <dir>/<detector>.jsonl, writes <dir>/analysis.json
 (<dir>/analysis_hudmask.json with --mask-hud, which drops detections centred on the
 static hotbar, hand and crosshair overlay). Any detector that writes the same JSONL rows (frame_id,
 detector, latency_ms, detections with name/conf/box) can be analysed the same way.
+
+The eval questions (hostile mob visible, hazard, gold side) are scored by eval/score.py, not here.
 
 Detections are class-aware NMS-deduplicated (IoU 0.7) before counting, because
 the DETR head emits near-duplicate boxes at low confidence. Raw counts are
@@ -90,13 +92,6 @@ def auroc(scores: np.ndarray, positive: np.ndarray) -> float:
     return float((ranks[positive].sum() - len(pos) * (len(pos) + 1) / 2) / (len(pos) * len(neg)))
 
 
-def auroc_se(area: float, n_pos: int, n_neg: int) -> float:
-    """Hanley-McNeil standard error of an AUROC estimate."""
-    q1, q2 = area / (2 - area), 2 * area**2 / (1 + area)
-    variance = (area * (1 - area) + (n_pos - 1) * (q1 - area**2) + (n_neg - 1) * (q2 - area**2)) / (n_pos * n_neg)
-    return float(np.sqrt(max(variance, 0.0)))
-
-
 def rank(values: np.ndarray) -> np.ndarray:
     order = np.argsort(values, kind="mergesort")
     ranks = np.empty(len(values))
@@ -127,18 +122,6 @@ def percentile_summary(latencies: list[float]) -> dict:
 
 def load_jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines()]
-
-
-def prf(flag: np.ndarray, positive: np.ndarray) -> dict:
-    tp = int((flag & positive).sum())
-    fp = int((flag & ~positive).sum())
-    fn = int((~flag & positive).sum())
-    return {
-        "flagged": int(flag.sum()),
-        "precision": round(tp / (tp + fp), 3) if tp + fp else None,
-        "recall": round(tp / (tp + fn), 3) if tp + fn else None,
-        "prevalence": round(float(positive.mean()), 3),
-    }
 
 
 def match_count(a: list[dict], b: list[dict], min_iou: float = 0.5) -> int:
@@ -324,59 +307,6 @@ class Analysis:
             },
         }
 
-    def gating_scores(self, name: str, i: str, t: float) -> dict:
-        d = self.dets(name, i, t)
-        return {
-            "any": float(len(d) > 0),
-            "count": float(len(d)),
-            "max_conf": max((x["conf"] for x in d), default=0.0),
-            "animal_or_person": float(any(x["name"] in ANIMAL_OR_PERSON for x in d)),
-        }
-
-    def gating(self, name: str) -> dict:
-        ids = self.eval_ids()
-        labels = {i: self.frames[i]["labels"] for i in ids}
-        targets = {
-            "hostile_mob": np.array([labels[i]["hostile_present"] for i in ids]),
-            "any_mob": np.array([bool(labels[i]["mobs"]) for i in ids]),
-            "hazard_frame": np.array([labels[i]["hazard"] is not None for i in ids]),
-            "hazard_lava_or_water": np.array([labels[i]["hazard"] in ("lava", "water") for i in ids]),
-            "hostile_vs_passive_mob": None,
-            "hostile_vs_passive_perception_only": None,
-        }
-        out: dict = {}
-        for target, positive in targets.items():
-            if positive is None:
-                mob_ids = [
-                    i
-                    for i in ids
-                    if labels[i]["mobs"]
-                    and (target == "hostile_vs_passive_mob" or labels[i]["category"] == "perception")
-                ]
-                pos = np.array([labels[i]["hostile_present"] for i in mob_ids])
-                rows = {}
-                for t in (0.1, 0.5):
-                    s = [self.gating_scores(name, i, t) for i in mob_ids]
-                    rows[f"@{t}"] = {k: round(auroc(np.array([x[k] for x in s]), pos), 3) for k in s[0]}
-                out[target] = {"n_pos": int(pos.sum()), "n_neg": int((~pos).sum()), "auroc": rows}
-                continue
-            rows = {}
-            for t in THRESHOLDS:
-                s = [self.gating_scores(name, i, t) for i in ids]
-                rows[f"@{t}"] = {
-                    "auroc": {k: round(auroc(np.array([x[k] for x in s]), positive), 3) for k in s[0] if k != "any"},
-                    "any_detection": prf(np.array([x["any"] > 0 for x in s]), positive),
-                    "animal_or_person": prf(np.array([x["animal_or_person"] > 0 for x in s]), positive),
-                }
-            n_pos, n_neg = int(positive.sum()), int((~positive).sum())
-            out[target] = {
-                "n_pos": n_pos,
-                "n_neg": n_neg,
-                "auroc_se_near_0.5": round(auroc_se(0.5, n_pos, n_neg), 3),
-                **rows,
-            }
-        return out
-
     def run_truth(self, run: str) -> RunTruth | None:
         if run not in self.truth:
             run_dir = repo_root() / "logs/runs" / run
@@ -499,7 +429,6 @@ def main() -> None:
             "classes": analysis.class_table(name),
             "mobs": analysis.mob_hits(name),
             "scene_class_rates": analysis.class_rates_by_scene(name),
-            "gating": analysis.gating(name),
             "stability": analysis.stability(name),
             "change_signal": analysis.change_signal(name),
         }
