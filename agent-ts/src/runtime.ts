@@ -411,7 +411,7 @@ export class AgentRuntime implements ToolHost {
 		const bridge = this.input.inspect().session;
 		await Promise.all([this.hub.pollOnce(), this.state.chat.cursor === null ? this.pollChat() : undefined]);
 		this.controller.harness.resume();
-		await this.dispatch({ kind: "boot", boot: this.deps.processBoot, capabilities: caps.value.capabilities, screenReported: caps.value.screenReported, opening: controller.state.boot === null ? this.deps.opening : "", actionMode: this.deps.actionMode, bridge: bridge === null ? null : { session: bridge, boot: taken.value.boot } });
+		await this.dispatch({ kind: "boot", boot: this.deps.processBoot, capabilities: caps.value.capabilities, screenReported: caps.value.screenReported, screen: this.hub.latest()?.observation.screen, opening: controller.state.boot === null ? this.deps.opening : "", actionMode: this.deps.actionMode, bridge: bridge === null ? null : { session: bridge, boot: taken.value.boot } });
 
 		for (const { action, outcome } of reconciled) await this.dispatch({ kind: "action", action: action.id, state: { kind: "terminal", id: action.id, action, outcome } });
 

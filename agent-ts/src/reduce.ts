@@ -26,7 +26,7 @@ import type { ChatArrival } from "./chat.ts";
 import { isAhead } from "./chat.ts";
 import type { ActionId, BootId, DecisionId, Instant, ObservationId, SessionId } from "./ids.ts";
 import { chatSendId, eventId, fence, instant, nextFence, nextRevision, plus, revision } from "./ids.ts";
-import { initialScreen, isGameScreen, renderScreenState, unreportedScreen } from "./screen.ts";
+import { initialScreen, isGameScreen, isGuiScreen, renderScreenState, unreportedScreen } from "./screen.ts";
 
 export type ReduceConfig = {
 	/** The notes are shown again every this many agent turns. 0 turns the reminder off. */
@@ -153,7 +153,7 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 		boot: e.boot,
 		bootCount: d.s.bootCount + 1,
 		capabilities: e.capabilities,
-		screen: e.screenReported === false ? unreportedScreen() : d.s.screen,
+		screen: e.screenReported === false ? unreportedScreen() : (e.screen ?? d.s.screen),
 		frames: { latest: null, used: {} },
 		inflight: NO_INFLIGHT,
 		connection: { frames: "flowing", bridge: "up" },
@@ -168,7 +168,7 @@ function onBoot(d: Draft, e: Extract<SessionEvent, { kind: "boot" }>): void {
 		if (isLive(running)) endSlot(d, slot, { kind: "application-unknown", command: running.kind === "proposed" ? null : running.command });
 	}
 
-	setControl(d, { applied: [], bridgeSession: e.bridge, instruction: null, owner: "none", gui: { instruction: null, recent: [] }, steps: { count: 0, since: d.at }, actionMode: first ? (e.actionMode ?? "careful") : d.s.control.actionMode });
+	setControl(d, { applied: [], bridgeSession: e.bridge, instruction: null, owner: isGuiScreen(d.s.screen.kind) ? "gui" : "none", gui: { instruction: null, recent: [] }, steps: { count: 0, since: d.at }, actionMode: first ? (e.actionMode ?? "careful") : d.s.control.actionMode });
 
 	if (first) {
 		const opening = e.opening ? `${e.opening}\n\n` : "";

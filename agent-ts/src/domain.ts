@@ -238,10 +238,11 @@ export type DecisionFailure = "timeout" | "parse" | "transport" | "refused" | "a
 export type EventBody =
 	/**
 	 * `screenReported` is false when the mod reports no screen state, so the screen and the HUD are unknown. Journals from before it lack it.
+	 * `screen` is the screen the first frame showed, which may be a menu that was open before the session began. Without it the session assumes the game world.
 	 * `opening` is the run's opening message, empty for none. Only the first boot shows it. Journals from before it lack it.
 	 * `actionMode` is the run's starting action mode. Only the first boot sets it; later boots keep the journaled one. Without it a run starts careful.
 	 */
-	| { kind: "boot"; boot: BootId; capabilities: readonly MotorCapability[]; bridge: BridgeSessionRef | null; screenReported?: boolean; opening?: string; actionMode?: ActionMode }
+	| { kind: "boot"; boot: BootId; capabilities: readonly MotorCapability[]; bridge: BridgeSessionRef | null; screenReported?: boolean; screen?: ScreenState; opening?: string; actionMode?: ActionMode }
 	| { kind: "visual"; observation: ObservationMeta; signal: VisualSignal; screen: ScreenState }
 	/** The screen state as the mod reports it now, when it changed without a signal: the HUD, a title or slots. Same screen kind only. */
 	| { kind: "screen"; screen: ScreenState }

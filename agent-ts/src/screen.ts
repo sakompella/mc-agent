@@ -15,6 +15,9 @@ export type ScreenKind = (typeof SCREEN_KINDS)[number];
 /** The screens in which the agent walks: the others belong to the GUI controller. */
 export const isGameScreen = (kind: ScreenKind): boolean => kind === "game";
 
+/** The screens the GUI controller works: not the game world, and not death or disconnect, which hold no input for it. */
+export const isGuiScreen = (kind: ScreenKind): boolean => !isGameScreen(kind) && kind !== "death" && kind !== "disconnect";
+
 /** Slots are shown only while one of these is open. */
 const SLOT_SCREENS: readonly ScreenKind[] = ["inventory", "container", "crafting"];
 
