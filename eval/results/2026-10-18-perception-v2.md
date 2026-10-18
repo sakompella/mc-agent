@@ -6,22 +6,24 @@
 
 Two problems in the 168-scene set, both found in `eval/results/2026-10-18-sam3-vs-decision-models.md` (Flags):
 
-- **`hostile_visible` leaks through the objective.** On the 24 perception scenes the objective is 'Identify what is visible in this Minecraft screenshot.' on the 12 hostile-mob scenes and 'Your goal: Identify ...' on the 12 passive-mob scenes. The 24 hostile-category scenes are all positive and carry the long walking objective. So among the 48 scenes that ask the question, the objective text alone separates the classes: 'Your goal: Identify ...' is the only negative text.
+- **`hostile_visible` leaks through the objective.** The question is asked on 48 scenes: the 24 perception scenes and the 24 hostile-category scenes. On the 24 perception scenes the objective is 'Identify what is visible in this Minecraft screenshot.' on the 12 hostile-mob scenes and 'Your goal: Identify what is visible in this Minecraft screenshot.' on the 12 passive-mob scenes, which are the only negatives. So the exact text 'Your goal: Identify ...' appears on negatives only, and the objective alone separates the classes. The prefix 'Your goal:' by itself is not exclusive to them: the 24 hostile-category scenes are all positive, and 12 of them carry 'Your goal: Walk straight ahead ...' (the other 12 'Walk straight ahead ...'). Those 24 also have an action question that the perception scenes lack, so on all 48 scenes the question set separates classes too. The clean test of the objective is the 24 perception scenes: same two questions, and the objective differs only by the 'Your goal:' prefix.
 - **The hazard question has no negative.** All 24 scenes that ask it hold lava, water or a cliff. 'none' is never right, so false alarms on safe ground were never measured.
 
-The leak is visible in the stored no-image runs on the old set. A model that sees only the objective and the questions should rank the 36 positive scenes and the 12 negative ones at random. These do not (AUROC 0.00 means P(yes) is lower on every hostile scene than on every passive one, so the text separates the classes perfectly, in either direction):
+The leak is visible in the stored no-image runs on the old set. A model that sees only the objective and the questions should rank the positive scenes and the negative ones at random. These do not (AUROC 0.00 means P(yes) is lower on every hostile scene than on every passive one, so the text separates the classes perfectly, in either direction). The 48-scene column mixes two differences (the objective, and the action question that only the 24 hostile-category positives carry); the 24-perception-scene column has the same questions on every scene, so the objective prefix is the only difference there:
 
-| Model, no image, 168-scene set | Hostile AUROC ± SE, 48 scenes | accuracy / TPR / TNR | stored choices (yes / no) |
-|---|---|---|---|
-| Clef-Flash 4-bit (local MLX, M5) | 0.00 ± 0.00 | 25% / 0% / 100% | 0 / 48 |
-| OpenJev (Codiv) | 0.32 ± 0.08 | 25% / 0% / 100% | 0 / 48 |
-| d1-3B (local MPS, M5) | 0.00 ± 0.00 | 25% / 0% / 100% | 0 / 48 |
-| d1-omni-600M (local MPS, M5) | 1.00 ± 0.00 | 25% / 0% / 100% | 0 / 48 |
-| Clef-Flash (Cloudflare) | 0.67 ± 0.08 | 25% / 0% / 100% | 0 / 48 |
-| Clef 27B (Cloudflare) | 1.00 ± 0.00 | 25% / 0% / 100% | 0 / 48 |
-| Decider v1.1 (pplx-decider-v1.1-27b) | 1.00 ± 0.00 | 75% / 67% / 100% | 24 / 24 |
-| Classify-1 | 0.00 ± 0.00 | 25% / 0% / 100% | 0 / 48 |
-| **Decider v1.2, no image, perception-v2, 96 scenes** | 0.50 ± 0.00 | 62.5% / 0% / 100% | 0 / 96 |
+| Model, no image, 168-scene set | Hostile AUROC ± SE, 48 scenes | Hostile AUROC ± SE, the 24 perception scenes | accuracy / TPR / TNR (48 scenes) | stored choices (yes / no, 48 scenes) |
+|---|---|---|---|---|
+| Clef-Flash 4-bit (local MLX, M5) | 0.00 ± 0.00 | 0.00 ± 0.00 | 25% / 0% / 100% | 0 / 48 |
+| OpenJev (Codiv) | 0.32 ± 0.08 | 0.95 ± 0.04 | 25% / 0% / 100% | 0 / 48 |
+| d1-3B (local MPS, M5) | 0.00 ± 0.00 | 0.00 ± 0.00 | 25% / 0% / 100% | 0 / 48 |
+| d1-omni-600M (local MPS, M5) | 1.00 ± 0.00 | 1.00 ± 0.00 | 25% / 0% / 100% | 0 / 48 |
+| Clef-Flash (Cloudflare) | 0.67 ± 0.08 | 0.00 ± 0.00 | 25% / 0% / 100% | 0 / 48 |
+| Clef 27B (Cloudflare) | 1.00 ± 0.00 | 1.00 ± 0.00 | 25% / 0% / 100% | 0 / 48 |
+| Decider v1.1 (pplx-decider-v1.1-27b) | 1.00 ± 0.00 | 1.00 ± 0.00 | 75% / 67% / 100% | 24 / 24 |
+| Classify-1 | 0.00 ± 0.00 | 0.00 ± 0.00 | 25% / 0% / 100% | 0 / 48 |
+| **Decider v1.2, no image, perception-v2, 96 scenes** | 0.50 ± 0.00 (96 scenes) | 0.50 ± 0.00 | 62.5% / 0% / 100% | 0 / 96 |
+
+On the 24 perception scenes, seven of the eight old no-image runs rank the classes perfectly or in reverse, and OpenJev nearly perfectly (0.95); only the Decider v1.2 run on perception-v2 sits at 0.50. The Clef-Flash (Cloudflare) figure moves from 0.67 on 48 scenes to 0.00 on the 24, and OpenJev from 0.32 to 0.95, Hypothesis, not tested: on those two, the action question that only the hostile-category positives carry pulls against the prefix effect on the 48 scenes.
 
 Note a correction to the issue text: Decider v1.1 with no image does not answer 'always yes'. Its stored choices are 24 yes and 24 no, and its accuracy is 75%, TPR 67%, TNR 100%. The P(yes) ranks every hostile scene above every passive one.
 
@@ -85,7 +87,7 @@ python3 eval/score.py --manifest eval/perception-v2.jsonl \
 python3 eval/perception_table.py --v2 --scores eval/results/scores_20261018_perception_v2.json --old-scores <old-set scores>
 ```
 
-`<old-set scores>` is `score.py` on the 168 scenes for the same models, not committed (its numbers are the rows of `DECISION_MODELS.md`): `python3 eval/score.py --labels eval/labels/instinct-v1.jsonl eval/labels/instinct-v1-merged.jsonl --results eval/results/{pplx_v1_2_instinct_20261017,mercury_decide,luna_decisions,liquid_d1_ultra}_eval.jsonl --detections <the same five paths> --output /tmp/old-set-scores.json` (the Decider v1.2 file is `pplx_v1_2_instinct_20261017_eval.jsonl`). The no-image table above is `score.py --results` over the old no-image files (`minecraft_eval_final`, `openjev`, `d1`, `clef_cloud_flash`, `clef_cloud_27b`, `pplx`, `classify_1`, each `_eval.jsonl`).
+`<old-set scores>` is `score.py` on the 168 scenes for the same models, not committed (its numbers are the rows of `DECISION_MODELS.md`): `python3 eval/score.py --labels eval/labels/instinct-v1.jsonl eval/labels/instinct-v1-merged.jsonl --results eval/results/{pplx_v1_2_instinct_20261017,mercury_decide,luna_decisions,liquid_d1_ultra}_eval.jsonl --detections <the same five paths> --output /tmp/old-set-scores.json` (the Decider v1.2 file is `pplx_v1_2_instinct_20261017_eval.jsonl`). The no-image table above is `score.py --results` over the old no-image files `minecraft_eval_final.jsonl`, `openjev_eval.jsonl`, `d1_eval.jsonl`, `clef_cloud_flash_eval.jsonl`, `clef_cloud_27b_eval.jsonl`, `pplx_eval.jsonl` and `classify_1_eval.jsonl` (all in `eval/results/`); the 24-perception-scene column is `binary.hostile_visible.auroc_by_category.perception` of its `base_no_image` rows.
 
 The detectors use no inference: `score.py` maps each case to the detector frame named like its image file (`images/hazard-000.png` is frame `hazard-000`) and requires a row for every case. The detector rows are the ones of `DECISION_MODELS.md` section 2, so SAM 3.1 vocabulary 2 was still written after seeing these images (in-sample).
 
