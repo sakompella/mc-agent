@@ -57,9 +57,11 @@ def write_if_changed(path: Path, data: bytes, mode: int | None = None) -> bool:
     if path.exists() and path.read_bytes() == data:
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
-    if mode is not None:
-        path.chmod(mode)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o666 if mode is None else mode)  # a secret is never readable, even for an instant
+    with os.fdopen(fd, "wb") as out:
+        if mode is not None:
+            os.fchmod(fd, mode)
+        out.write(data)
     return True
 
 

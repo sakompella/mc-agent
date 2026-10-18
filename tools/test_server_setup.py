@@ -54,7 +54,9 @@ class SetupServerTests(unittest.TestCase):
         with (self.dir / "server.properties").open("a") as expanded:
             expanded.write("difficulty=easy\nmax-tick-time=60000\n")
         self.assertEqual(setup_server.setup(self.dir, SITE), [])
+        (self.dir / "server.properties").chmod(0o644)
         self.assertEqual(setup_server.setup(self.dir, {**SITE, "MC_SERVER_PORT": "25570"}), ["server.properties"])
+        self.assertEqual(stat.S_IMODE((self.dir / "server.properties").stat().st_mode), 0o600)
 
     def test_values_java_properties_would_read_back_differently_are_escaped_and_stay_stable(self):
         for password in ("a:b", "k=v", "#hash", "bang!", "back\\slash", " leading", r"fd7a:115c::1\x"):
