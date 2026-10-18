@@ -229,6 +229,7 @@ internal object BridgeHttp {
             headers.set("X-Source-Width", f.image.width.toString())
             headers.set("X-Source-Height", f.image.height.toString())
             headers.set("X-Frame-Id", f.id.toString())
+            headers.set("X-Screen-Id", f.screenId.toString())
             headers.set("X-Captured-At-Ms", f.capturedAt.toString())
             headers.set("X-Age-Ms", maxOf(0L, System.currentTimeMillis() - f.capturedAt).toString())
             headers.set("X-Readback-Timing", if (Lamo.VULKAN) "submit-to-callback" else "render-thread-cpu")

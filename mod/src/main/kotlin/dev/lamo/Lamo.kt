@@ -33,6 +33,9 @@ object Lamo : ClientModInitializer {
     internal val JSON = Gson()
     internal val STATS = FrameStats()
     internal val INPUT = InputLedger(128)
+
+    /** The number of the open screen, for frames and clicks. Client thread only. */
+    private val screens = ScreenIdentity()
     internal val VULKAN = FabricLoader.getInstance().isModLoaded("vulkanmod")
     internal val convert: ExecutorService = Executors.newSingleThreadExecutor { daemon(it, "lamo-convert") }
     internal val busy = AtomicBoolean()
@@ -72,7 +75,8 @@ object Lamo : ClientModInitializer {
 
     @Volatile private var running: Running? = null
 
-    internal class Frame(val id: Long, val capturedAt: Long, val readbackMs: Double, val image: BufferedImage)
+    /** [screenId] is the [ScreenIdentity] number of the screen the frame was drawn with. */
+    internal class Frame(val id: Long, val capturedAt: Long, val readbackMs: Double, val image: BufferedImage, val screenId: Long)
 
     private fun daemon(runnable: Runnable, name: String) = Thread(runnable, name).apply { isDaemon = true }
 
@@ -148,15 +152,16 @@ object Lamo : ClientModInitializer {
         lastCapture = now
         val capturedAt = System.currentTimeMillis()
         val id = ++frameId
+        val screenId = screens.observe(mc.screen)
         publishReads(id)
         try {
             if (!VULKAN) {
-                GlFrameCapture.submit(id, capturedAt)
+                GlFrameCapture.submit(id, capturedAt, screenId)
             } else {
                 Screenshot.takeScreenshot(mc.mainRenderTarget) { image ->
                     val readback = (System.nanoTime() - now) / 1e6
                     try {
-                        convert.execute { convert(image, id, capturedAt, readback) }
+                        convert.execute { convert(image, id, capturedAt, readback, screenId) }
                     } catch (e: RejectedExecutionException) {
                         image.close()
                         busy.set(false)
@@ -175,12 +180,12 @@ object Lamo : ClientModInitializer {
         }
     }
 
-    private fun convert(image: NativeImage, id: Long, at: Long, readback: Double) {
+    private fun convert(image: NativeImage, id: Long, at: Long, readback: Double, screenId: Long) {
         try {
             image.use {
                 val copy = BufferedImage(it.width, it.height, BufferedImage.TYPE_INT_RGB)
                 copy.setRGB(0, 0, it.width, it.height, it.pixels, 0, it.width)
-                newest = Frame(id, at, readback, copy)
+                newest = Frame(id, at, readback, copy, screenId)
             }
         } catch (e: Exception) {
             LOG.warn("Frame conversion failed", e)
@@ -246,6 +251,7 @@ object Lamo : ClientModInitializer {
         ViewerFeed.tick()
         if (running == null) return
         val now = System.currentTimeMillis()
+        screens.observe(Minecraft.getInstance().screen)
         for (action in taps) if (action !in holds.held) down(action, false)
         taps.clear()
         INPUT.drain(now) { request ->

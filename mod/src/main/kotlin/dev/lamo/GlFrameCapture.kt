@@ -16,9 +16,10 @@ internal object GlFrameCapture {
     private var fence = 0L
     private var id = 0L
     private var capturedAt = 0L
+    private var screenId = 0L
     private var submitMs = 0.0
 
-    fun submit(frameId: Long, at: Long) {
+    fun submit(frameId: Long, at: Long, screen: Long) {
         val target = Minecraft.getInstance().mainRenderTarget
         val texture = target.colorTexture as GlTexture
         width = target.width
@@ -46,6 +47,7 @@ internal object GlFrameCapture {
             GL32.glFlush()
             id = frameId
             capturedAt = at
+            screenId = screen
         } finally {
             GL32.glBindFramebuffer(GL32.GL_READ_FRAMEBUFFER, oldFbo)
             GL32.glBindBuffer(GL32.GL_PIXEL_PACK_BUFFER, oldPbo)
@@ -86,12 +88,13 @@ internal object GlFrameCapture {
         val h = height
         val frameId = id
         val at = capturedAt
+        val screen = screenId
         try {
             Lamo.convert.execute {
                 try {
                     val image = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
                     image.setRGB(0, 0, w, h, FramePixels.rgbaBottomUp(pixels, w, h), 0, w)
-                    Lamo.newest = Lamo.Frame(frameId, at, readback, image)
+                    Lamo.newest = Lamo.Frame(frameId, at, readback, image, screen)
                 } finally {
                     Lamo.busy.set(false)
                 }
