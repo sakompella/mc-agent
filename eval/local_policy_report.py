@@ -15,7 +15,6 @@ import json
 import math
 from pathlib import Path
 
-from adapters import questions_for
 from score import labelled, read_labels, score
 
 FORWARD = ("forward-short", "forward-medium", "jump-forward")
@@ -140,8 +139,8 @@ def main():
     parser.add_argument("--decider", nargs="+", required=True, help="Decider instinct_v1 result files, for pairing")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    cases = [json.loads(l) for l in Path("eval/manifest.jsonl").read_text().splitlines()]
-    v2 = [json.loads(l) for l in Path("eval/perception-v2.jsonl").read_text().splitlines()]
+    cases = [json.loads(line) for line in Path("eval/manifest.jsonl").read_text().splitlines()]
+    v2 = [json.loads(line) for line in Path("eval/perception-v2.jsonl").read_text().splitlines()]
     labels = read_labels(Path("eval/labels/instinct-v1.jsonl"))
     decider_errors = [hazard_forward_errors(read(p, "instinct_v1"), cases, labels, "instinct_v1") for p in args.decider]
     out = {
