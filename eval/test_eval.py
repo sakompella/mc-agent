@@ -837,6 +837,15 @@ class AxesVariantTests(unittest.TestCase):
         self.assertEqual(report["action"], {})
 
 
+class AxesWordingTests(unittest.TestCase):
+    def test_the_write_up_carries_the_wording_the_adapters_send(self):
+        write_up = (Path(__file__).parent / "results/2026-10-18-instinct-axes.md").read_text()
+        for axis, (text, options) in adapters.AXIS_QUESTIONS.items():
+            for wording in (text, *options.values()):
+                self.assertIn(wording, write_up)
+            self.assertIn(f"`{axis}`", write_up)
+
+
 class AxesLabelTests(unittest.TestCase):
     folder = Path(__file__).parent
 
