@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Persistent Minecraft stack. The hidden client runs on this Mac as a user LaunchAgent. Settings come from run/site.env.
-# With MC_SERVER_SSH set, the dedicated server runs in the Linux VM as a systemd user unit, reached over ssh.
+# With MC_SERVER_SSH set, the dedicated server runs on the Linux host it reaches (the VM, server-box) as a systemd user unit.
 # Without it, the server runs on this Mac: this checkout's server/run.sh with its files in $MC_SERVER_DIR/server (default: this checkout).
 # sync-server makes a server directory from what is in git plus run/site.env (the Paper jar, config, whitelist, telemetry plugin);
 # up does it first when the server is not running, so a clean checkout plus run/site.env is enough.
@@ -26,7 +26,7 @@ if [[ -n ${MC_SERVER_SSH:-} ]]; then
   UNIT=${MC_SERVER_UNIT:-clef-mc.service}
   on_server() { $MC_SERVER_SSH "$@"; }  # word-split on purpose: the value is a command line
   sctl() { on_server systemctl --user "$@"; }
-  server_where="systemd in the VM"
+  server_where="systemd user unit $UNIT over ssh"
   server_start() { if [[ $(sctl is-active "$UNIT") == active ]]; then echo "server already running"; else cmd_sync_server; sctl start "$UNIT"; fi; }
   server_stop() { sctl stop "$UNIT"; }
   server_state() { sctl show "$UNIT" -p ActiveState -p SubState -p MainPID -p NRestarts || echo "  vm unreachable"; }
@@ -179,18 +179,19 @@ export_to_vm() {
     on_server "mkdir -p $dir && tar -xf - -C $dir"
   grep -E '^MC_(SERVER_HOST|SERVER_PORT|RCON_PORT|RCON_PASSWORD)=' "$RUN/site.env" |
     on_server "mkdir -p $dir/run && umask 077 && cat > $dir/run/site.env"
-  on_server "mkdir -p .config/systemd/user && cat > .config/systemd/user/$UNIT" < "$ROOT/server/clef-mc.service"
+  sed "s|@MC_SERVER_DIR@|$MC_SERVER_DIR|" "$ROOT/server/clef-mc.service" |
+    on_server "mkdir -p .config/systemd/user && cat > .config/systemd/user/$UNIT"
   sctl daemon-reload
 }
 
 # Make a server directory from what is in git plus run/site.env: the pinned Paper jar, server.properties, whitelist, tracked config
 # and the lamo-telemetry plugin. DIR defaults to $MC_SERVER_DIR/server (a path relative to the VM user's home in the VM). Worlds,
 # logs and anything else already in DIR stay. Safe to repeat. In the VM it first copies the tracked files there (export_to_vm).
-# The VM unit runs ~/clef-server/server (its WorkingDirectory), so there MC_SERVER_DIR must be clef-server and DIR is not a choice.
+# The unit runs ~/$MC_SERVER_DIR/server (its WorkingDirectory), so over ssh DIR is not a choice.
 cmd_sync_server() {
   local dir=${1:-$MC_SERVER_DIR/server}
   if [[ -n ${MC_SERVER_SSH:-} ]]; then
-    [[ $dir == "$MC_SERVER_DIR/server" ]] || { echo "in the VM the server directory is $MC_SERVER_DIR/server, the unit's WorkingDirectory; not $dir" >&2; return 2; }
+    [[ $dir == "$MC_SERVER_DIR/server" ]] || { echo "over ssh the server directory is $MC_SERVER_DIR/server, the unit's WorkingDirectory; not $dir" >&2; return 2; }
     export_to_vm
     on_server "SERVER_DIR=$(quoted "$dir") bash $(quoted "$MC_SERVER_DIR/server/run.sh") setup"
   else

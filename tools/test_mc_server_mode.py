@@ -79,7 +79,7 @@ class VmServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             checkout = Checkout(Path(directory), 'MC_SERVER_SSH="ssh user@vm"\nMC_SERVER_UNIT=clef-mc.service\n')
             out = checkout.mc("status")
-            self.assertIn("== server (systemd in the VM)", out)
+            self.assertIn("== server (systemd user unit clef-mc.service over ssh)", out)
             self.assertIn("ssh user@vm systemctl --user show clef-mc.service -p ActiveState -p SubState -p MainPID -p NRestarts", checkout.recorded())
             self.assertNotIn("run.sh status", checkout.recorded())
 
