@@ -6,13 +6,13 @@ Sources: https://docs.papermc.io/paper/vanilla and https://gist.github.com/Earth
 
 ## Location
 
-The server runs in the Linux VM `mac-b-vm` (on the M5), not on the M4. Layout and operation are in `RUNBOOK.md`.
+The server runs where `run/site.env` says: in the Linux VM `mac-b-vm` (on the M5) as a systemd unit, or on the M4 through `server/run.sh`. Layout and operation are in `RUNBOOK.md` ("Set up a server" is the one command for both).
 
-- Files: `~/clef-server/server/` on the VM's own disk. The jar, worlds, `config/`, `plugins/`, `spigot.yml` and `bukkit.yml` were copied from the M4 on 2026-10-09. The Paper jar sha256 matches `PAPER_SHA256` in `run.sh`. Same seed (424242), same config and same flags.
-- Process: systemd user unit `clef-mc.service` (`server/clef-mc.service`), restarts on a crash. Control it with `tools/mc.sh`.
-- Network: offline mode, so `server-ip` is the VM's Tailscale IP only (never `0.0.0.0`) for both the game port 25565 and RCON 25575. Whitelist on and enforced for `lamo` and `owner_player`. `server.properties` is not in git; the RCON password is only there and in `run/site.env` on the M4.
-- Differences from the M4 copy: `server-ip`, `white-list`, `enforce-whitelist`, `rcon.password`, and the spark background profiler is off (`plugins/spark/config.json`). With it on, OpenJDK 21.0.12.1 on aarch64 crashed with SIGSEGV in the profiler.
-- The old M4 `server/` copy is a rollback. It runs only when `run/site.env` has no `MC_SERVER_SSH` (RUNBOOK.md, "Server on the M4"); it then needs `server-ip=127.0.0.1` and the whitelist, RCON password and spark settings above.
+- Files: all inputs are in git. `tools/mc.sh sync-server` builds a server directory from them: the pinned Paper jar (sha256 matches `PAPER_SHA256` in `run.sh`), `server.properties` from `server.properties.template` plus `run/site.env`, `whitelist.json` from `whitelist.txt`, `config/`, `spigot.yml`, `eula.txt`, and `plugin-config/` (spark profiler off, bStats off). Seed 424242, same flags.
+- Process: systemd user unit `clef-mc.service` (`server/clef-mc.service`) in the VM, restarts on a crash; `run.sh start` on a Mac. Control either with `tools/mc.sh`.
+- Network: offline mode, so `server-ip` is `MC_SERVER_HOST`: the VM's Tailscale IP in the VM (never `0.0.0.0`), `127.0.0.1` on the M4. Game port `MC_SERVER_PORT` and RCON `MC_RCON_PORT`. Whitelist on and enforced for `lamo` and `owner_player`. `server.properties` is not in git because it holds the RCON password; the template is, and the password lives only in `run/site.env`.
+- The spark background profiler is off (`plugin-config/spark/config.json`). With it on, OpenJDK 21.0.12.1 on aarch64 crashed with SIGSEGV in the profiler.
+- `server.properties.template` lists only the keys that differ from Paper's defaults: server address and ports, RCON, `online-mode=false`, whitelist on and enforced, `level-seed=424242`, `max-players=4`, `motd`, `pause-when-empty-seconds=60` (Paper's default is off), `player-idle-timeout=0`, `simulation-distance=6`, `view-distance=6`, `spawn-protection=0`. A server made from it matched the M4's running `server.properties` key for key (checked for issue #38, apart from ports and secrets).
 
 ## JVM
 
@@ -69,7 +69,7 @@ Already at the target value, so unchanged:
 
 - `config/paper-world-defaults.yml` `anticheat.anti-xray.enabled` = `false` (owner request (already false))
 - `spigot.yml` `world-settings.default.merge-radius.item` = `0.5` (vanilla (already 0.5))
-- `server.properties` `pause-when-empty-seconds` = `60` (vanilla). The file is gitignored (it holds RCON secrets), so it is not copied here.
+- `server.properties` `pause-when-empty-seconds` = `60` (vanilla; Paper's own default is `-1`, so the template sets it).
 - `anticheat.anti-xray.enabled` is `false` in `paper-world-defaults.yml`. The per-world `paper-world.yml` files hold no overrides.
 
 ## Decisions: exploits and fixes
@@ -103,4 +103,4 @@ The docs list these, but the generated files do not have them. Nothing was inven
 
 - Paper's `max-tnt-per-tick` vanilla value is `-1` (docs). The gist says `0`. Docs value used.
 - `entity-activation-range.*: 0` follows the docs vanilla value.
-- Config files are not gitignored, so they are committed in place (`server/config/*.yml`, `server/spigot.yml`). Paper rewrites them on start.
+- Config files are not gitignored, so they are committed in place (`server/config/*.yml`, `server/spigot.yml`). Paper rewrites them on start (with the same content, checked for issue #38). `setup_server.py` copies them into any other server directory.
