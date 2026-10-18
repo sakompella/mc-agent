@@ -14,7 +14,7 @@ tools/mc.sh logs [-f] [server|client|guard]   # server logs come from the VM jou
 tools/mc.sh sync-server  # copy server/run.sh and server/clef-mc.service to the VM, reload systemd, build and install the lamo-telemetry jar (sha256 checked)
 ```
 
-`mc.sh` reaches the VM with `MC_SERVER_SSH` from `run/site.env`.
+`mc.sh` reaches the VM with `MC_SERVER_SSH` from `run/site.env`. Without `MC_SERVER_SSH` the server runs on the M4 instead; see "Server on the M4".
 
 `up` is safe to repeat. It sets noon, clear weather, `spawn_mobs false`, `advance_time false`, `advance_weather false`.
 
@@ -167,6 +167,29 @@ Moving or rebuilding the server:
 
 The spark background profiler is off in the VM (`plugins/spark/config.json`, `backgroundProfiler: false`). With it on, OpenJDK 21.0.12.1 on aarch64 crashed with SIGSEGV in `vframeStreamForte::forte_next`, a sampling-profiler frame, a few seconds after start.
 
-The old M4 copy in `server/` stays as a rollback. Nothing starts it. To roll back, remove the `MC_*` keys from `run/site.env` and run `server/run.sh start paper`; the client then joins `127.0.0.1`.
+The old M4 copy in `server/` stays as a rollback; see "Server on the M4".
+
+## Server on the M4
+
+When the M5 or the VM is off, the server can run on the M4 from the main checkout's `server/`. The client is unchanged; only `run/site.env` differs.
+
+| `run/site.env` key | VM | M4 |
+|---|---|---|
+| `MC_SERVER_HOST` | the VM's Tailscale IP | `127.0.0.1` |
+| `MC_SERVER_SSH` | the ssh command | not set |
+| `MC_SERVER_DIR` | `clef-server` (in the VM user's home) | absolute path of the main checkout, so worktrees find the server too |
+| `MC_SERVER_UNIT` | `clef-mc.service` | not set |
+
+Without `MC_SERVER_SSH`, `tools/mc.sh` starts and stops `$MC_SERVER_DIR/server/run.sh` (paper) instead of the systemd unit. `logs server` and the wait for `Done (` read `server/logs/console-paper.log`. `sync-server` only installs the lamo-telemetry jar there. liveeval reads the telemetry run file from `$MC_SERVER_DIR/server/plugins/LamoTelemetry/runs/` on disk.
+
+Setting up `server/` on the M4 (it holds only tracked files until then):
+
+1. `rsync -a --ignore-existing backups/pre-vm-move-20261009-052513/server/ server/`. This copies the jar, worlds and plugins and keeps git's `run.sh`, `config/` and `spigot.yml`. Check the jar sha256 against `PAPER_SHA256` in `server/run.sh`. Java is temurin-21.0.9 in `~/Library/Java/JavaVirtualMachines`; `run.sh` picks it.
+2. In `server/server.properties`: `server-ip=127.0.0.1`, `white-list=true`, `enforce-whitelist=true`, `rcon.password` equal to `MC_RCON_PASSWORD`. In `server/plugins/spark/config.json`: `backgroundProfiler: false`, as in the VM.
+3. `cp -p run/site.env run/site.env.vm`, then edit `run/site.env` as in the table.
+4. `tools/mc.sh sync-server`, then `tools/mc.sh down && tools/mc.sh up`. The client must restart to join the new address.
+5. Whitelist the players once: `python3 bench/rcon.py "whitelist add lamo"`, and the same for `owner_player` and `tb_alpha`. A client that joined before this was kicked; restart it.
+
+Stop the M4 server with `tools/mc.sh down` (client too) or `server/run.sh stop` (server only). Back to the VM: `tools/mc.sh down`, `cp -p run/site.env.vm run/site.env`, `tools/mc.sh up`. The M4 worlds and the VM worlds are separate copies; nothing syncs them.
 
 `bench/idle_live.py` samples MSPT, RSS and CPU from the VM over ssh and records the TCP round trip from the M4 to the game port. Results are in `bench/results/`.

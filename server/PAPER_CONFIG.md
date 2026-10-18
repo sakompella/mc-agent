@@ -12,7 +12,7 @@ The server runs in the Linux VM `mac-b-vm` (on the M5), not on the M4. Layout an
 - Process: systemd user unit `clef-mc.service` (`server/clef-mc.service`), restarts on a crash. Control it with `tools/mc.sh`.
 - Network: offline mode, so `server-ip` is the VM's Tailscale IP only (never `0.0.0.0`) for both the game port 25565 and RCON 25575. Whitelist on and enforced for `lamo` and `owner_player`. `server.properties` is not in git; the RCON password is only there and in `run/site.env` on the M4.
 - Differences from the M4 copy: `server-ip`, `white-list`, `enforce-whitelist`, `rcon.password`, and the spark background profiler is off (`plugins/spark/config.json`). With it on, OpenJDK 21.0.12.1 on aarch64 crashed with SIGSEGV in the profiler.
-- The old M4 `server/` copy is a rollback only. Nothing starts it.
+- The old M4 `server/` copy is a rollback. It runs only when `run/site.env` has no `MC_SERVER_SSH` (RUNBOOK.md, "Server on the M4"); it then needs the same `server-ip=127.0.0.1`, whitelist and spark settings as above.
 
 ## JVM
 
