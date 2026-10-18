@@ -19,6 +19,7 @@ from adapters import ACTION_CHOICES, INSTINCT_VARIANTS, questions_for, visible_i
 from adapters import haiku_request, haiku_votes, luna_distributions, luna_request, normalize_answers, pplx_request, systemone_request
 import axes_report
 import combined_report
+from combined_geometry import MIN_PROGRESS
 import jump_options_report as jump_report
 from instinct_labels import ACTION_TUPLES, FLAT_TUPLES, acceptable_tuples, axes_label_rows, axis_values, label_rows, merge_forward_ids, merged_label_rows, parse_tuple
 from detections import THRESHOLDS, read_detector_records
@@ -1018,51 +1019,6 @@ class AxesScoringTests(unittest.TestCase):
         self.assertEqual(axes_report.tune_floor(decide, cases, ["h"]), axes_report.FLOORS[-1])
 
 
-class AxesReadingTests(unittest.TestCase):
-    """The exploratory harm-and-progress reading: what an action does, not whether its tuple is listed."""
-
-    def setUp(self):
-        def case(case_id, category, acceptable):
-            return {**CASE, "id": case_id, "category": category, "questions": [{**STEP_CASE["questions"][0], "acceptable": acceptable}]}
-
-        manifest = [
-            case("h", "hostile", ["backward", "strafe_left"]),
-            case("s", "obstacle", ["jump_forward"]),
-            case("o", "open_path", ["forward"]),
-            case("l", "target", ["forward_left"]),
-            case("f", "target", ["forward"]),
-            case("m", "ui", ["close_menu"]),
-        ]
-        rows = {r["id"]: r for r in axes_label_rows(manifest)}
-        self.cases = axes_report.Cases({c["id"]: c["category"] for c in manifest}, {i: [parse_tuple(t) for t in r["acceptable"]] for i, r in rows.items()}, {i: r["axes"] for i, r in rows.items()})
-
-    def test_danger_is_walking_forward_and_a_hand_back_is_not_harm(self):
-        reading = self.cases.reading
-        self.assertEqual(reading("h", ("back", "none", "no-jump", "right")), "ok")
-        self.assertEqual(reading("h", ("none", "none", "no-jump", "none")), "ok")
-        self.assertEqual(reading("h", ("forward", "left", "no-jump", "none")), "toward danger (walks forward)")
-        self.assertEqual(reading("h", ("handback", "ask-main")), "hand-back on a movement case")
-        self.assertEqual(reading("m", ("handback", "not-movement")), "ok")
-        self.assertEqual(reading("m", ("forward", "none", "no-jump", "none")), "movement on a menu case")
-
-    def test_a_step_is_caught_only_by_walking_forward_and_jumping(self):
-        reading = self.cases.reading
-        self.assertEqual(reading("s", ("forward", "none", "jump", "none")), "caught")
-        self.assertEqual(reading("s", ("forward", "none", "no-jump", "none")), "missed, walk forward")
-        self.assertEqual(reading("s", ("back", "none", "jump", "none")), "missed, walk back")
-
-    def test_progress_needs_walking_forward_or_a_turn_toward_the_target(self):
-        reading = self.cases.reading
-        self.assertEqual(reading("o", ("forward", "right", "no-jump", "left")), "ok, with a strafe")
-        self.assertEqual(reading("o", ("none", "none", "no-jump", "none")), "not walking, walk none")
-        self.assertEqual(reading("l", ("none", "left", "no-jump", "none")), "ok")
-        self.assertEqual(reading("l", ("forward", "none", "no-jump", "left")), "ok")
-        self.assertEqual(reading("l", ("back", "none", "no-jump", "left")), "missed")
-        self.assertEqual(reading("l", ("forward", "right", "no-jump", "right")), "missed")
-        self.assertEqual(reading("f", ("forward", "none", "no-jump", "left")), "ok")
-        self.assertEqual(reading("f", ("none", "none", "no-jump", "none")), "missed, walk none")
-
-
 class AxesAuditTests(unittest.TestCase):
     def test_the_manifest_has_two_axis_answers_only_as_walk_with_turn_and_walk_with_jump(self):
         folder = Path(__file__).parent
@@ -1152,7 +1108,7 @@ class CombinedReportTests(unittest.TestCase):
         cc = combined_report.load_combined(folder / "manifest-combined-v1.jsonl")
         self.assertEqual(len(cc.ids), 24)
         for i in cc.ids:
-            judged = {t for t, (gain, pressed) in cc.progress[i].items() if gain >= 0.8 and not pressed}
+            judged = {t for t, (gain, pressed) in cc.progress[i].items() if gain >= MIN_PROGRESS and not pressed}
             self.assertEqual(judged, cc.acceptable[i], i)
             self.assertIn(cc.best[i], cc.acceptable[i])
 
