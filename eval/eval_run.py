@@ -44,6 +44,7 @@ def main():
             "decisions",
             "luna_emulated",
             "qwen_logits",
+            "decider_vision_logits",
             "scene_probe",
         ],
         default="local",
@@ -84,13 +85,13 @@ def main():
     args = parser.parse_args()
     if args.no_image and (
         args.backend
-        not in ("local", "d1", "openjev", "clef_cloud", "pplx", "jev", "haiku", "decisions", "luna_emulated", "qwen_logits")
+        not in ("local", "d1", "openjev", "clef_cloud", "pplx", "jev", "haiku", "decisions", "luna_emulated", "qwen_logits", "decider_vision_logits")
         or args.variants != ["base"]
     ):
         parser.error(
             "--no-image requires an HTTP, local or d1 backend and --variants base"
         )
-    local_backends = ("local", "d1", "qwen_logits", "scene_probe")
+    local_backends = ("local", "d1", "qwen_logits", "decider_vision_logits", "scene_probe")
     if args.concurrency < 1 or (args.concurrency > 1 and args.backend in local_backends):
         parser.error("--concurrency is a positive integer, and above 1 only for HTTP backends")
     if args.backend in ("local", "d1"):
@@ -141,6 +142,11 @@ def main():
 
         controller = ChoiceLogitSystemOne(args.model_revision)
         print(f"Loaded {controller.model_repo}@{controller.model_revision} in {controller.load_s:.2f}s", flush=True)
+    elif args.backend == "decider_vision_logits":
+        from local_choice_logits import SlotLogitSystemOne
+
+        controller = SlotLogitSystemOne(args.model_revision)
+        print(f"Loaded {controller.model_repo}@{controller.model_revision} in {controller.load_s:.2f}s", flush=True)
     elif args.backend == "scene_probe":
         from scene_probe import SceneProbeSystemOne
 
@@ -174,7 +180,7 @@ def main():
                     raise ValueError(
                         "Existing results have different inputs or backend; choose a new output file"
                     )
-                if args.backend in ("d1", "qwen_logits") and (
+                if args.backend in ("d1", "qwen_logits", "decider_vision_logits") and (
                     previous.get("model_repo") != controller.model_repo
                     or previous.get("model_revision") != controller.model_revision
                 ):
@@ -216,7 +222,7 @@ def main():
         if args.backend == "local":
             record["model_repo"] = MODEL_REPO
             record["model_revision"] = MODEL_REVISION
-        elif args.backend in ("d1", "qwen_logits"):
+        elif args.backend in ("d1", "qwen_logits", "decider_vision_logits"):
             record["model_repo"] = controller.model_repo
             record["model_revision"] = controller.model_revision
         elif args.backend == "scene_probe":

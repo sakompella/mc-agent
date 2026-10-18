@@ -57,6 +57,20 @@ def softmax(logits):
     return {k: w / total for k, w in weights.items()}
 
 
+def slot_prompt(visible):
+    """decider-2b-vision's own prompt format (decider/prompt.py, multi-question form): a context, then per question
+    "Question k: ...", lettered "(A) ..." options and "Answer k: (", whose next-token logits are the answer. No answer
+    letter is ever inserted, so no slot sees an earlier answer."""
+    text = "Context:\n" + "Objective: " + visible["state"]["objective"]
+    multi = len(visible["questions"]) > 1
+    for k, question in enumerate(visible["questions"].values(), start=1):
+        number = f" {k}" if multi else ""
+        text += f"\n\nQuestion{number}: {question['instructions']}\nOptions:"
+        text += "".join(f"\n({letter}) {cid}: {desc}" for letter, cid, desc in lettered_options(question))
+        text += f"\nAnswer{number}: ("
+    return text
+
+
 class ChoiceLogitSystemOne:
     """Pinned Qwen3-VL on CPU, float32. decide() matches JevSystemOne.decide: (answers, latency_s, usage)."""
 
@@ -152,5 +166,81 @@ class ChoiceLogitSystemOne:
             "torch_threads": torch.get_num_threads(),
             "process_peak_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
             "host_cpu": os.uname().machine,
+        }
+        return normalize_answers(answers, questions_for(case, variant)), latency, usage
+
+
+DECIDER_VISION_REPO = "Mapika/decider-2b-vision"
+IMAGE_PLACEHOLDER = "<|vision_start|><|image_pad|><|vision_end|>"
+
+
+class SlotLogitSystemOne:
+    """Mapika/decider-2b-vision (Qwen3.5-2B VL) in its trained format: every question of a frame in one forward pass,
+    letter logits at each answer slot, softmax over every option's letter. Its card trains up to ten options (A-J); an
+    eleven-option question reads K as well, outside what it was trained on. CPU, float32."""
+
+    def __init__(self, revision=None):
+        import torch
+        from transformers import AutoModelForImageTextToText, AutoProcessor
+
+        self.torch = torch
+        self.model_repo = DECIDER_VISION_REPO
+        self.model_revision = pinned_revision(DECIDER_VISION_REPO, revision)
+        started = time.perf_counter()
+        self.processor = AutoProcessor.from_pretrained(DECIDER_VISION_REPO, revision=self.model_revision)
+        self.model = AutoModelForImageTextToText.from_pretrained(
+            DECIDER_VISION_REPO, revision=self.model_revision, dtype=torch.float32
+        ).eval()
+        self.load_s = time.perf_counter() - started
+        tokenizer = self.processor.tokenizer
+        self.letter_tokens = {}
+        for letter in LETTERS:
+            ids = tokenizer.encode(letter, add_special_tokens=False)
+            if len(ids) != 1:
+                raise ValueError(f"option letter {letter!r} is {len(ids)} tokens, not one")
+            self.letter_tokens[letter] = ids[0]
+        # An answer slot is the " (" after "Answer k:", found as decider/vision.py finds it.
+        self.slot_token = tokenizer.encode(" (", add_special_tokens=False)[-1]
+        self.colon = tokenizer.encode(":", add_special_tokens=False)[-1]
+        self.answer_token = tokenizer.encode("Answer", add_special_tokens=False)[0]
+
+    def decide(self, case, image, variant):
+        from PIL import Image
+
+        torch = self.torch
+        visible = visible_input(case, variant)
+        started = time.perf_counter()
+        decoded = None
+        if image is not None:
+            with Image.open(io.BytesIO(image)) as opened:
+                decoded = opened.convert("RGB")
+        text = (IMAGE_PLACEHOLDER if decoded is not None else "") + slot_prompt(visible)
+        with torch.inference_mode():
+            inputs = self.processor(
+                text=[text], images=[decoded] if decoded is not None else None, return_tensors="pt"
+            )
+            row = inputs["input_ids"][0].tolist()
+            slots = [
+                i
+                for i in range(2, len(row))
+                if row[i] == self.slot_token and row[i - 1] == self.colon and self.answer_token in row[max(0, i - 5) : i]
+            ]
+            if len(slots) != len(visible["questions"]):
+                raise ValueError(f"found {len(slots)} answer slots for {len(visible['questions'])} questions")
+            logits = self.model(**inputs).logits[0]
+        answers, raw_logits = {}, {}
+        for slot, (qid, question) in zip(slots, visible["questions"].items()):
+            values = {cid: float(logits[slot, self.letter_tokens[letter]]) for letter, cid, _ in lettered_options(question)}
+            raw_logits[qid] = values
+            answers[qid] = {"type": "choice", "probabilities": softmax(values)}
+        latency = time.perf_counter() - started
+        usage = {
+            "input_tokens": len(row),
+            "answer_slots": slots,
+            "image_grid_thw": inputs["image_grid_thw"].tolist() if "image_grid_thw" in inputs else None,
+            "raw_logits": raw_logits,
+            "load_s": self.load_s,
+            "torch_threads": torch.get_num_threads(),
+            "process_peak_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
         }
         return normalize_answers(answers, questions_for(case, variant)), latency, usage
