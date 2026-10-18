@@ -33,6 +33,7 @@ LOOKAHEAD = 2.0
 HEAD_COST = 0.06
 MIN_PROGRESS = 0.8
 EPS = 1e-6
+WALL_TOP = 3  # blocks; anything taller than one block is a wall, a step is one
 
 
 @dataclass(frozen=True)
