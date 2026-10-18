@@ -72,6 +72,9 @@ const FRAME_QUERY = "format=png&width=640&height=360";
 
 const STATUS_MEMORY = 128;
 
+/** As many frames' screen numbers as the observation hub keeps frame names for (`REF_MEMORY` in `observation.ts`), so a slow GUI answer still finds its frame's. */
+const SCREEN_MEMORY = 512;
+
 /** The `X-Screen-Id` of a frame: a positive integer, or null when the mod sent none (an older mod) or something else. */
 const screenIdOf = (header: string | null): number | null => {
 	if (header === null) return null;
@@ -258,7 +261,7 @@ export class BridgePort implements GamePortV2 {
 		this.screenIds.set(seq, screen);
 
 		for (const oldest of this.screenIds.keys()) {
-			if (this.screenIds.size <= STATUS_MEMORY) break;
+			if (this.screenIds.size <= SCREEN_MEMORY) break;
 			this.screenIds.delete(oldest);
 		}
 	}
