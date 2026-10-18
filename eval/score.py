@@ -324,8 +324,9 @@ def score(cases, records, labels=None):
         items = []
         for result in results:
             case = labelled(by_id[result["id"]], variant, labels)
+            skipped = result.get("not_answered", ())
             for q in case["questions"]:
-                if q["id"] in result["answers"]:
+                if q["id"] not in skipped:
                     items.append((case, q, result["answers"][q["id"]]))
         report = {"n_cases": len(results), "overall": metrics(items)}
         report["action"] = metrics([i for i in items if i[1]["id"] == "action"])

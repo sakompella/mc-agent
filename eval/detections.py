@@ -100,6 +100,10 @@ def answers_at(row, questions, mapping, threshold):
     return {q["id"]: ANSWER[q["id"]](boxes, mapping[q["id"]]) for q in questions if q["id"] in mapping}
 
 
+def not_answered(questions, mapping):
+    return [q["id"] for q in questions if q["id"] not in mapping]
+
+
 def read_detector_records(path, cases):
     """One record per case and threshold from `<dir>/<detector>.jsonl`. `<dir>/frames.jsonl` names the eval frames.
 
@@ -125,6 +129,7 @@ def read_detector_records(path, cases):
             "backend": path.stem,
             "variant": f"@{threshold}",
             "answers": answers_at(rows[frame_of[case["id"]]], case["questions"], mapping, threshold),
+            "not_answered": not_answered(case["questions"], mapping),
             "latency_s": rows[frame_of[case["id"]]]["latency_ms"] / 1000,
         }
         for threshold in THRESHOLDS

@@ -1019,7 +1019,7 @@ class DetectorRecordTests(unittest.TestCase):
         records = self.records("sam3.1-mps", {})
         self.assertEqual(len(records), len(DETECTOR_CASES) * len(THRESHOLDS))
         record = records["@0.3", "hostile-0"]
-        self.assertEqual(set(record), {"id", "backend", "variant", "answers", "latency_s"})
+        self.assertEqual(set(record), {"id", "backend", "variant", "answers", "not_answered", "latency_s"})
         self.assertEqual((record["backend"], record["latency_s"]), ("sam3.1-mps", 0.02))
 
     def test_hostile_visible_is_the_top_confidence_of_the_mapped_names_at_or_above_the_threshold(self):
@@ -1107,6 +1107,16 @@ class DetectorRecordTests(unittest.TestCase):
         self.assertEqual(report["choices"]["hazard"]["recall"], {"lava": {"n": 1, "correct": 1}})
         self.assertEqual(report["choices"]["side"]["given"], {"none": 1})
         self.assertEqual(report["binary"]["lava_water"], {"n": 1, "n_positive": 1, "auroc": None, "auroc_se": None})
+
+    def test_a_record_that_does_not_list_a_missing_answer_as_unanswered_is_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            records = read_detector_records(write_detector_rows(Path(tmp), "sam3.1-mps", {}), DETECTOR_CASES)
+        hazard = next(r for r in records if r["id"] == "hazard-0")
+        self.assertEqual(hazard["not_answered"], [])
+        self.assertEqual(next(r for r in records if r["id"] == "hostile-0")["not_answered"], ["action"])
+        del hazard["answers"]["hazard"]
+        with self.assertRaises(KeyError):
+            score(DETECTOR_CASES, records)
 
 
 def hazard_answer(choice, **probabilities):
