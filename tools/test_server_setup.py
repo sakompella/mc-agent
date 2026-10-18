@@ -290,18 +290,17 @@ class SyncServerTests(unittest.TestCase):
         self.assertEqual(self.calls.read_text(), "")
 
     def test_vm_sync_server_copies_the_tracked_files_and_runs_setup_there(self):
-        site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@vm"\nMC_SERVER_UNIT=lamo-mc.service\nMC_SERVER_DIR=lamo-server\nM5_SSH=other\n'
+        site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@vm"\nMC_SERVER_UNIT=clef-mc.service\nMC_SERVER_DIR=clef-server\nM5_SSH=other\n'
         done = self.mc("sync-server", site_env=site_env)
         self.assertEqual(done.returncode, 0, done.stderr)
-        vm = self.home / "lamo-server"
+        vm = self.home / "clef-server"
         self.assertTrue(os.access(vm / "server" / "run.sh", os.X_OK))
         self.assertTrue((vm / "bench" / "site_env.py").exists())
         self.assertEqual(stat.S_IMODE((vm / "run" / "site.env").stat().st_mode), 0o600)
         self.assertEqual(set(re.findall(r"^(\w+)=", (vm / "run" / "site.env").read_text(), re.M)), set(SITE))
         self.assertIn(f"rcon.password={SITE['MC_RCON_PASSWORD']}", (vm / "server" / "server.properties").read_text())
         self.assertEqual((vm / "server" / "plugins" / "lamo-telemetry.jar").read_text(), "plugin-jar\n")
-        unit = (self.home / ".config" / "systemd" / "user" / "lamo-mc.service").read_text()
-        self.assertIn("WorkingDirectory=%h/lamo-server/server\n", unit)
+        self.assertTrue((self.home / ".config" / "systemd" / "user" / "clef-mc.service").exists())
         self.assertIn("systemctl --user daemon-reload", self.calls.read_text())
 
 

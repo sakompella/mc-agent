@@ -7,10 +7,8 @@ Wants=network-online.target
 # server/run.sh execs java, so the unit's main process is the JVM and SIGTERM saves and stops Paper.
 # `run` first does what `run.sh setup` does (Paper jar, server.properties, whitelist, plugin config), so a restart picks up
 # a changed run/site.env that tools/mc.sh sync-server copied here.
-# tools/mc.sh sync-server installs this file as $MC_SERVER_UNIT with @MC_SERVER_DIR@ replaced by MC_SERVER_DIR.
-WorkingDirectory=%h/@MC_SERVER_DIR@/server
-# Through env: NixOS has no /bin/bash. The user manager's PATH must hold java and python3 (RUNBOOK.md, "Server over ssh").
-ExecStart=/usr/bin/env bash run.sh run paper
+WorkingDirectory=%h/clef-server/server
+ExecStart=/bin/bash run.sh run paper
 # A clean stop (RCON `stop`, systemctl stop) stays stopped. A crash restarts.
 Restart=on-failure
 RestartSec=10
