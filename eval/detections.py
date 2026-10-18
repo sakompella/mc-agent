@@ -40,6 +40,8 @@ COCO = {
     ),
 }
 
+# The HUD constants and in_hud equal those in perception/rfdetr_baseline/rfdetr_baseline/analyze.py, which cannot
+# import from eval/. COCO above equals its ANIMAL_OR_PERSON. Change both together.
 HUD_REGIONS = ((175.0, 295.0, 460.0, 360.0), (440.0, 250.0, 640.0, 360.0))
 CROSSHAIR = (320.0, 180.0)
 CROSSHAIR_BOX_MAX = 30.0

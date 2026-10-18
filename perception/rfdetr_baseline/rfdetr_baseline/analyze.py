@@ -25,6 +25,7 @@ from PIL import Image
 from rfdetr_baseline.frames import repo_root
 
 THRESHOLDS = (0.1, 0.3, 0.5)
+# Equal to COCO["hostile_visible"] in eval/detections.py, which scores the eval questions. Change both together.
 ANIMAL_OR_PERSON = {
     "person",
     "bird",
@@ -43,6 +44,7 @@ MOVE_BLOCKS = 0.5
 
 
 # Static overlay in every 640x360 frame: hotbar with health/hunger rows, and the held-item hand.
+# The HUD constants and in_hud are equal to those in eval/detections.py. Change both together.
 HUD_REGIONS = ((175.0, 295.0, 460.0, 360.0), (440.0, 250.0, 640.0, 360.0))
 
 
