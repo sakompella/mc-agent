@@ -155,7 +155,8 @@ One command makes a server directory from git plus `run/site.env`, on a Mac or i
 
 ```sh
 tools/mc.sh sync-server          # server/ (or $MC_SERVER_DIR/server); tools/mc.sh up runs it first when the server is not running
-MC_SERVER_PORT=25566 MC_RCON_PORT=25576 MC_RCON_PASSWORD=<other> tools/mc.sh sync-server /tmp/s   # a second server directory from the same checkout, with its own ports (the environment overrides run/site.env)
+tools/mc.sh sync-server /tmp/s   # a second server directory from the same checkout: jar, plugin, config
+SERVER_DIR=/tmp/s MC_SERVER_PORT=25566 MC_RCON_PORT=25576 MC_RCON_PASSWORD=<other> server/run.sh setup   # gives it its own ports and password
 ```
 
 What it does, in order (all safe to repeat):
@@ -187,7 +188,7 @@ git clone <repo> && cd mc-agent-tampering
 tools/mc.sh up                               # sets up the server directory, starts Paper, then the client (on the M4)
 ```
 
-On the M4 that is all: the client reads the same `run/site.env`. For a server that another machine's client joins, start only the server (`tools/mc.sh sync-server`, then `server/run.sh start paper`) and point that machine's `run/site.env` at it. Start that second server with the same variables: `SERVER_DIR=/tmp/s server/run.sh start paper`, and stop it with `SERVER_DIR=/tmp/s server/run.sh stop` (SIGTERM to the pid in that directory's `run.pid`; Paper saves the worlds). A new world is a new world: nothing syncs worlds. To carry the old one, copy `server/world*` into the new server directory before the first start, with Paper stopped.
+On the M4 that is all: the client reads the same `run/site.env`. For a server that another machine's client joins, start only the server (`tools/mc.sh sync-server`, then `server/run.sh start paper`) and point that machine's `run/site.env` at it. Give the overrides to `server/run.sh`, not to `tools/mc.sh`: `mc.sh` sources `run/site.env` after it reads your environment, so it would win. `run.sh` lets the environment win over `run/site.env`. Start that second server with the same variables: `SERVER_DIR=/tmp/s MC_SERVER_PORT=25566 MC_RCON_PORT=25576 MC_RCON_PASSWORD=<other> server/run.sh start paper`, and stop it with `SERVER_DIR=/tmp/s server/run.sh stop` (SIGTERM to the pid in that directory's `run.pid`; Paper saves the worlds). A new world is a new world: nothing syncs worlds. To carry the old one, copy `server/world*` into the new server directory before the first start, with Paper stopped.
 
 Scenes (`python -m liveeval ...`) do not need the old world files. They rebuild the whole arena box, and `save_world` and `restore_world` clone the box that is there, whatever it holds.
 

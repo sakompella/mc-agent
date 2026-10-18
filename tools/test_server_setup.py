@@ -207,6 +207,18 @@ class SyncServerTests(unittest.TestCase):
         self.assertEqual(self.mc("sync-server", site_env=self.local_site_env(elsewhere)).returncode, 0)
         self.assertTrue((elsewhere / "server" / "server.properties").exists())
 
+    def test_run_sh_setup_takes_ports_and_password_from_the_environment_over_site_env(self):
+        (self.root / "run").mkdir()
+        (self.root / "run" / "site.env").write_text("".join(f"{k}={v}\n" for k, v in SITE.items()))
+        second = self.root.parent / "second"
+        override = {"MC_SERVER_PORT": "25666", "MC_RCON_PORT": "25676", "MC_RCON_PASSWORD": "other-secret"}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("MC_")} | override | {"PATH": f"{self.bin}:{os.environ['PATH']}", "SERVER_DIR": str(second)}
+        done = subprocess.run(["bash", str(self.root / "server" / "run.sh"), "setup"], env=env, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        written = (second / "server.properties").read_text()
+        for line in ("server-port=25666", "rcon.port=25676", "rcon.password=other-secret", f"server-ip={SITE['MC_SERVER_HOST']}"):
+            self.assertIn(line, written)
+
     def test_vm_sync_server_refuses_a_directory_the_unit_does_not_run(self):
         site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@vm"\nMC_SERVER_DIR=clef-server\n'
         done = self.mc("sync-server", "/tmp/elsewhere", site_env=site_env)
