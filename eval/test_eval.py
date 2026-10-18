@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from adapters import D1_MODELS, DECISION_MODELS, D1SystemOne, JevSystemOne, assets_request, scaledown_request
 from adapters import ACTION_CHOICES, INSTINCT_VARIANTS, questions_for, visible_input
 from adapters import haiku_request, haiku_votes, luna_distributions, luna_request, normalize_answers, pplx_request, systemone_request
+import axes_report
 import jump_options_report as jump_report
 from instinct_labels import ACTION_TUPLES, FLAT_TUPLES, acceptable_tuples, axes_label_rows, axis_values, label_rows, merge_forward_ids, merged_label_rows, parse_tuple
 from detections import THRESHOLDS, read_detector_records
@@ -880,6 +881,159 @@ class AxesLabelTests(unittest.TestCase):
                 for choice, action in FLAT_TUPLES.items():
                     self.assertEqual(action in tuples, choice in flat[case["id"]], (case["id"], choice))
         self.assertTrue(all(len(set(t)) == len(t) for t in ACTION_TUPLES.values()))
+
+
+def axis_tables(rng):
+    """Random normalized probabilities for every axis question."""
+    tables = {}
+    for axis, (_, options) in adapters.AXIS_QUESTIONS.items():
+        weights = [rng.random() for _ in options]
+        tables[axis] = {o: w / sum(weights) for o, w in zip(options, weights)}
+    return tables
+
+
+def axes_of(**values):
+    """Axis tables that put 0.9 on the named values and the rest on the others; unnamed axes put it on their neutral value."""
+    tables = {}
+    for axis, (_, options) in adapters.AXIS_QUESTIONS.items():
+        top = values.get(axis, "no-jump" if axis == "jump" else "none")
+        tables[axis] = {o: 0.9 if o == top else 0.1 / (len(options) - 1) for o in options}
+    return tables
+
+
+NEUTRAL_MOVE = ("none", "none", "no-jump", "none")
+
+
+class AxesCombinationTests(unittest.TestCase):
+    def test_the_axes_combine_into_one_tuple(self):
+        answers = axes_of(walk="forward", turn="left")
+        for floor in (axes_report.MAX, 0.3):
+            self.assertEqual(axes_report.combine(answers, floor), ("forward", "none", "no-jump", "left"))
+
+    def test_a_hand_back_argmax_wins_over_every_movement_axis(self):
+        for hand_back in ("not-movement", "ask-main"):
+            answers = axes_of(walk="forward", handback=hand_back)
+            self.assertEqual(axes_report.combine(answers, 0.3), ("handback", hand_back))
+        weak = {**axes_of(walk="forward"), "handback": {"not-movement": 0.4, "ask-main": 0.1, "none": 0.5}}
+        self.assertEqual(axes_report.combine(weak, 0.3)[0], "forward")
+
+    def test_a_floor_takes_the_higher_option_over_it_and_none_when_nothing_passes(self):
+        probs = {"left": 0.35, "right": 0.30, "none": 0.35}
+        self.assertEqual(axes_report.axis_value("strafe", probs, 0.30), "left")
+        self.assertEqual(axes_report.axis_value("strafe", probs, 0.36), "none")
+        self.assertEqual(axes_report.axis_value("strafe", {"left": 0.3, "right": 0.3, "none": 0.4}, 0.3), "none")
+        self.assertEqual(axes_report.axis_value("jump", {"jump": 0.3, "no-jump": 0.7}, 0.3), "jump")
+        self.assertEqual(axes_report.axis_value("jump", {"jump": 0.3, "no-jump": 0.7}, 0.31), "no-jump")
+
+    def test_rule_max_is_the_argmax_that_normalize_answers_stores(self):
+        rng = random.Random(5)
+        for _ in range(100):
+            for axis, probs in axis_tables(rng).items():
+                question = next(q for q in adapters.axis_questions() if q["id"] == axis)
+                stored = normalize_answers({axis: {"type": "choice", "probabilities": probs}}, [question])[axis]["choice"]
+                self.assertEqual(axes_report.axis_value(axis, probs, axes_report.MAX), stored)
+
+    def test_every_combined_action_is_valid_and_a_higher_floor_only_switches_axes_off(self):
+        rng = random.Random(9)
+        for _ in range(300):
+            tables = axis_tables(rng)
+            lower, higher = sorted(rng.choice(axes_report.FLOORS) for _ in range(2))
+            low, high, most = (axes_report.combine(tables, f) for f in (lower, higher, axes_report.MAX))
+            for action in (low, high, most):
+                self.assertEqual(parse_tuple(action), action)
+            if low[0] == "handback":
+                self.assertEqual(low, high)
+            else:
+                self.assertTrue(all(h in (neutral, l) for h, l, neutral in zip(high, low, NEUTRAL_MOVE)))
+
+
+class AxesScoringTests(unittest.TestCase):
+    def cases(self):
+        def case(case_id, category, acceptable):
+            return {**CASE, "id": case_id, "category": category, "questions": [{**STEP_CASE["questions"][0], "acceptable": acceptable}]}
+
+        manifest = [case("h", "hazard", ["stop", "backward", "strafe_left"]), case("s", "obstacle", ["jump_forward"]), case("t", "target", ["forward_left"]), case("m", "ui", ["close_menu"])]
+        rows = {r["id"]: r for r in axes_label_rows(manifest)}
+        return axes_report.Cases({c["id"]: c["category"] for c in manifest}, {i: [parse_tuple(t) for t in r["acceptable"]] for i, r in rows.items()}, {i: r["axes"] for i, r in rows.items()})
+
+    def test_strict_needs_a_listed_tuple_and_lenient_accepts_combinations_of_acceptable_moves(self):
+        cases = self.cases()
+        back_and_left = ("back", "left", "no-jump", "none")
+        self.assertNotIn(back_and_left, cases.tuples["h"])
+        self.assertTrue(cases.lenient("h", back_and_left))
+        self.assertFalse(cases.lenient("h", ("forward", "none", "no-jump", "none")))
+        self.assertFalse(cases.lenient("h", ("none", "none", "jump", "none")))
+        self.assertTrue(cases.lenient("h", NEUTRAL_MOVE), "listed, so strict too")
+        self.assertFalse(cases.lenient("t", NEUTRAL_MOVE), "staying in place counts only where it is listed")
+        self.assertFalse(cases.lenient("m", NEUTRAL_MOVE))
+        self.assertTrue(cases.lenient("m", ("handback", "not-movement")))
+        self.assertFalse(cases.lenient("m", ("handback", "ask-main")))
+
+    def test_counts_steps_caught_false_jumps_and_hazard(self):
+        cases = self.cases()
+        actions = {
+            "h": ("back", "left", "jump", "none"),
+            "s": ("forward", "none", "jump", "none"),
+            "t": ("forward", "none", "no-jump", "left"),
+            "m": ("none", "none", "jump", "none"),
+        }
+        e = axes_report.evaluate(lambda i, f: actions[i], None, cases)
+        self.assertEqual((e["strict"], e["lenient"]), (2, 2))
+        self.assertEqual((e["steps"], e["n_steps"], e["false"], e["n_other"]), (1, 1, 2, 3))
+        self.assertEqual(e["false_categories"], {"hazard": 1, "ui": 1})
+        self.assertEqual((e["hazard"], e["n_hazard"]), (0, 1))
+        self.assertEqual(e["by_category"]["target"], (1, 1, 1))
+
+    def test_the_floor_is_chosen_for_the_most_strict_hits_and_ties_go_to_the_higher_floor(self):
+        cases = self.cases()
+        jump_forward = ("forward", "none", "jump", "none")
+        decide = lambda i, f: jump_forward if i == "s" and f <= 0.5 else NEUTRAL_MOVE
+        self.assertEqual(axes_report.tune_floor(decide, cases, ["s", "h"]), 0.5)
+        self.assertEqual(axes_report.tune_floor(decide, cases, ["h"]), axes_report.FLOORS[-1])
+
+
+class AxesAuditTests(unittest.TestCase):
+    def test_the_manifest_has_two_axis_answers_only_as_walk_with_turn_and_walk_with_jump(self):
+        folder = Path(__file__).parent
+        cases = axes_report.load_cases(folder / "manifest.jsonl", folder / "labels/instinct-axes.jsonl")
+
+        def together(i, *axes):
+            return any(t[0] != "handback" and all(t[n] != NEUTRAL_MOVE[n] for n in axes) for t in cases.tuples[i])
+
+        walk, strafe, jump, turn = range(4)
+        self.assertEqual(sum(together(i, walk, turn) for i in cases.ids), 15)
+        self.assertEqual(sum(together(i, walk, jump) for i in cases.ids), 12)
+        for pair in ((walk, strafe), (strafe, jump), (jump, turn), (strafe, turn)):
+            self.assertFalse(any(together(i, *pair) for i in cases.ids), pair)
+        self.assertEqual(sum(cases.is_step(i) for i in cases.ids), 12)
+
+
+class AxesReportOnStoredResultsTests(unittest.TestCase):
+    def test_flat_answers_scored_through_tuples_reproduce_score_py_on_the_stored_runs(self):
+        folder = Path(__file__).parent
+        cases = axes_report.load_cases(folder / "manifest.jsonl", folder / "labels/instinct-axes.jsonl")
+        for backend, scores_file, suffix in (
+            ("pplx_v1_2", "scores_20261017_instinct_v1_2.json", ""),
+            ("pplx_v1_2", "scores_20261017_instinct_v1_2_run2.json", "_run2"),
+            ("mercury_decide", "scores_20261017_instinct_jev.json", ""),
+            ("mercury_decide", "scores_20261017_instinct_run2_jev.json", "_run2"),
+        ):
+            stored = json.loads((folder / "results" / scores_file).read_text())[f"{backend}/instinct_v1"]["action"]
+            flat = jump_report.load_run([folder / f"results/{backend}_instinct_20261017{suffix}_eval.jsonl"], backend)
+            choice = {i: a["action"]["choice"] for i, a in flat.answers["instinct_v1"].items() if "action" in a}
+            e = axes_report.evaluate(lambda i, f: FLAT_TUPLES[choice[i]], None, cases)
+            self.assertAlmostEqual(e["strict"] / e["n"], stored["accuracy"], msg=scores_file)
+
+    def test_a_stored_axes_run_has_every_axis_answer_and_combines_into_valid_actions(self):
+        folder = Path(__file__).parent
+        cases = axes_report.load_cases(folder / "manifest.jsonl", folder / "labels/instinct-axes.jsonl")
+        run = jump_report.load_run([folder / "results/pplx_v1_2_instinct_axes_20261018_eval.jsonl"], "pplx_v1_2")
+        self.assertEqual(len(run.answers["instinct_axes"]), 168)
+        for i in cases.ids:
+            answers = {axis: run.answers["instinct_axes"][i][axis]["probabilities"] for axis in AXES}
+            for floor in (axes_report.MAX, 0.3):
+                action = axes_report.combine(answers, floor)
+                self.assertEqual(parse_tuple(action), action)
 
 
 class D1Tests(unittest.TestCase):
