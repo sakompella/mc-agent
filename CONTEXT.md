@@ -10,7 +10,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **M5**: the MacBook Air that hosts the `mac-b-vm` Linux VM and runs model inference when asked. Nothing Minecraft runs on its macOS.
 - **mac-b-vm**: the Linux VM on the M5; it can host the server.
 - **server-box**: a Linux machine (NixOS, Tailscale) that can host the server.
-- **server host**: the machine the server runs on, whichever `run/site.env` points at (ADR-0040).
+- **client machine**, **server host**, **inference host**: the three machine roles of ADR-0040. Today the client machine is the M4 and the inference host is the M5; the server host is whichever machine `run/site.env` points at (see `RUNBOOK.md`).
 
 ## The stack
 
