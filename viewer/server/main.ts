@@ -29,7 +29,7 @@ const { values } = parseArgs({
 	options: {
 		config: { type: "string", default: DEFAULT_CONFIG },
 		host: { type: "string", default: "127.0.0.1" },
-		port: { type: "string", default: "8768" },
+		port: { type: "string", default: "8770" },
 	},
 });
 

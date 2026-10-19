@@ -8,6 +8,8 @@ Files only. Nothing here launches the client. `tools/mc.sh up` does, under the g
 | `vulkan-min` | 8767 | VulkanMod 0.6.8, Lithium 0.21.4, Fabric Language Kotlin 1.14.2, lamo |
 | `sodium-full` | 8768 | sodium-min + Fabric API, Cloth Config, FerriteCore, ImmediatelyFast, Entity Culling, More Culling, ScalableLux, Krypton, C2ME, ModernFix, BadOptimizations, ZFastNoise, Better Block Entities |
 
+The bridge ports above are taken. The viewer feed (`../docs/VIEWER_FEED.md`) and the viewer page (`../viewer/README.md`) use 8769 and 8770 by default.
+
 The lamo mod is written in Kotlin and needs Fabric Language Kotlin in every instance. Sodium bundles the Fabric API modules it needs. Fabric API is only in `sodium-full` (Entity Culling needs it).
 Lithium does not need it. `vulkan-min` has no Sodium: Sodium declares `breaks vulkanmod`.
 

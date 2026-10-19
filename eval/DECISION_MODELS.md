@@ -334,7 +334,7 @@ Result labels are `clef_cloud_flash` and `clef_cloud_27b`. `--no-image` works. P
 | Endpoint | `POST https://openrouter.ai/api/alpha/decisions` |
 | Source of path | The `openrouter` Python SDK, not the public docs |
 | Auth | `OPENROUTER_API_KEY` in `~/repos/projects/mc-agent-tampering/.env` (gitignored, never print) |
-| Model | `perplexity/pplx-decider-v1.1-27b` (env `PPLX_MODEL`, the adapter's default), the model of the 2026-10-06 and 2026-10-15 runs. Responses report the resolved model `pplx-decider-v1.1-27b-20261006` and a `cost` field. v1.1 has had no OpenRouter endpoint since 2026-10-17, so a new run needs `PPLX_MODEL` set to another slug, or `--backend decisions` with `DECISIONS_MODEL=perplexity/pplx-decider-v1.2-20261016` (below) |
+| Model | `perplexity/pplx-decider-v1.2-20261016` (env `PPLX_MODEL`, the adapter's default since 2026-10-19), the dated Decider v1.2 the agent pins. Responses report the resolved model and a `cost` field. The 2026-10-06 and 2026-10-15 runs used `perplexity/pplx-decider-v1.1-27b` (resolved `pplx-decider-v1.1-27b-20261006`), which has had no OpenRouter endpoint since 2026-10-17 |
 | State shape | `state` must be an array: `[text, {"type":"image_url","image_url":{"url":"data:image/png;base64,..."}}]`. No top-level `images`. `pplx_request()` in `eval/adapters.py` does the conversion |
 | Price | $0.02 per M input tokens |
 | Rate | `EVAL_REQUESTS_PER_MINUTE`, default 60 |
