@@ -19,6 +19,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from liveeval.run import backup_corner
 from liveeval.scene import ARENA_BOX, START_PITCH, Pose
 
 SURFACE_BLOCKS = ("grass_block", "coarse_dirt", "podzol", "stone", "andesite", "diorite", "granite")  # none falls, and grass does not spread onto any
@@ -81,10 +82,19 @@ def forceload_chunks(box: tuple[int, int, int, int]) -> int:
 
 
 def near_arena(box: tuple[int, int, int, int]) -> bool:
-    """Whether the x0, z0, x1, z1 box is within ARENA_CLEARANCE blocks of the arena box, where scenes are built."""
+    """Whether the x0, z0, x1, z1 box shares a chunk with the arena box or its backup box, or with the ARENA_CLEARANCE blocks round either.
+    Compared in chunks, because a forceload remove releases whole chunks: an area that shared one could release the arena's own forceload,
+    which `run.restore_world` relies on after a crash."""
     x0, z0, x1, z1 = box
-    ax0, _, az0, ax1, _, az1 = ARENA_BOX
-    return x0 <= ax1 + ARENA_CLEARANCE and ax0 - ARENA_CLEARANCE <= x1 and z0 <= az1 + ARENA_CLEARANCE and az0 - ARENA_CLEARANCE <= z1
+    for px0, _, pz0, px1, _, pz1 in (ARENA_BOX, backup_corner()):
+        if _chunks_meet((x0, x1), (px0 - ARENA_CLEARANCE, px1 + ARENA_CLEARANCE)) and _chunks_meet((z0, z1), (pz0 - ARENA_CLEARANCE, pz1 + ARENA_CLEARANCE)):
+            return True
+    return False
+
+
+def _chunks_meet(a: tuple[int, int], b: tuple[int, int]) -> bool:
+    """Whether two block ranges, ends included, cover a common chunk row."""
+    return a[0] >> 4 <= b[1] >> 4 and b[0] >> 4 <= a[1] >> 4
 
 
 def _waypoint(data: dict) -> Waypoint:
@@ -112,7 +122,7 @@ def parse(data: dict) -> Area:
     if chunks > MAX_FORCELOAD_CHUNKS:
         raise AreaError(f"the area spans {chunks} chunks, over the {MAX_FORCELOAD_CHUNKS} one forceload takes")
     if near_arena(area.box):
-        raise AreaError(f"the area's box {area.box} is within {ARENA_CLEARANCE} blocks of the arena {ARENA_BOX}")
+        raise AreaError(f"the area's box {area.box} shares a chunk with the arena {ARENA_BOX} or its backup box, or with {ARENA_CLEARANCE} blocks round them")
     return area
 
 

@@ -304,13 +304,13 @@ class BuildArea(unittest.TestCase):
         self.assertTrue(rcon.sent[-1].startswith("forceload remove"))
 
     def test_an_area_that_comes_near_the_arena_is_refused_before_anything_is_sent(self):
-        for centre in ((996, 115), (900, 200), (900, 20), (810, 115)):  # radius 60 and the margins: each box meets the arena box (880..920 by 90..140) or its 8 block clearance
+        for centre in ((1011, 115), (900, 200), (900, 20), (810, 115), (2900, 115)):  # radius 60 and the margins: each box meets the arena box (880..920 by 90..140), its backup (2880..2920 by 90..140) or their 8 block clearance, in chunks
             rcon = FakeWorldRcon(world(flat))
             with self.assertRaisesRegex(SurveyError, "arena", msg=str(centre)):
                 survey.build_area(rcon, "t", centre, 60, 20, 1, 72)
             self.assertEqual(rcon.sent, [])
         far = FakeWorldRcon(world(flat))
-        survey.build_area(far, "t", (997, 115), 60, 10, 1, 72)  # the box starts at 929, the first x clear of the arena's 928
+        survey.build_area(far, "t", (1012, 115), 60, 10, 1, 72)  # the box starts at 944, the first chunk past the arena's 928 (chunk 58 ends at 943)
 
     def test_a_radius_over_the_forceload_limit_is_refused_before_anything_is_sent(self):
         rcon = FakeWorldRcon(world(flat))

@@ -274,7 +274,7 @@ def build_area(rcon, name: str, centre: tuple[int, int], radius: int, count: int
     reach = max(radius, START_REACH) + area_file.FORCELOAD_MARGIN  # the start may lie outside the radius, and the area's box reaches past its waypoints
     box = (centre[0] - reach, centre[1] - reach, centre[0] + reach, centre[1] + reach)
     if area_file.near_arena(box):
-        raise SurveyError(f"the area round {centre} with radius {radius} comes within {area_file.ARENA_CLEARANCE} blocks of the arena: move --centre or shrink --radius")
+        raise SurveyError(f"the area round {centre} with radius {radius} shares a chunk with the arena or its backup box, or with {area_file.ARENA_CLEARANCE} blocks round them: move --centre or shrink --radius")
     if area_file.forceload_chunks(box) > area_file.MAX_FORCELOAD_CHUNKS:
         raise SurveyError(f"--radius {radius} spans too many chunks for one forceload")
     rng = random.Random(seed)
