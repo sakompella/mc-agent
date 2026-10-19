@@ -18,20 +18,20 @@ Fabric and Mixin don't support Kotlin mixins, so these shapes are the ones known
 
 ## Install
 
-Build with `./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build`. Gradle downloads dependencies to `~/.gradle`. The dev game directory is `~/lamo-run`, not the mounted source folder. Copy `build/libs/lamo-0.1.0.jar` and `fabric-language-kotlin-1.14.2+kotlin.2.4.21.jar` (see `client/mods.json`) into the `mods` folder of a Prism instance with Minecraft 1.21.11 and Fabric Loader 0.19.5. Run vanilla, Sodium, or VulkanMod separately. Do not combine Sodium and VulkanMod.
+Build with `./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build`. Gradle downloads dependencies to `~/.gradle`. The dev game directory is `~/lamo-run`, not the mounted source folder. `python3 client/setup_instances.py` copies `build/libs/lamo-0.1.0.jar` and Fabric Language Kotlin into each client instance (`client/README.md`). To install by hand, put both jars (versions in `client/mods.json`) in the `mods` folder of a Minecraft 1.21.11 instance with Fabric Loader 0.19.5. Run vanilla, Sodium, or VulkanMod separately. Do not combine Sodium and VulkanMod.
 
 ## Config
 
-The first launch writes `config/lamo.json` with these defaults (loopback, no token). An instance set up before the rename from clef-bridge still has `config/clef-bridge.json`: the first launch moves it to `lamo.json` and logs a warning.
+The first launch writes `config/lamo.json` with these defaults (loopback, no token). `client/setup_instances.py` writes it with the instance's port only, so the other keys take the defaults. That is how the stack runs today: the agent is on the client machine and reaches the bridge on loopback. An instance set up before the rename from clef-bridge still has `config/clef-bridge.json`: the first launch moves it to `lamo.json` and logs a warning.
 
 ```json
 {"bind":"127.0.0.1","port":8766,"token":"","capture_interval_ms":50}
 ```
 
-Full config, as used for remote access:
+Full config, for a bridge that another machine reaches (not used today):
 
 ```json
-{"bind":"0.0.0.0","port":8766,"token_file":"/path/to/run/bridge-token","allow":["127.0.0.0/8","::1","<m5-lan-ip>","<lan-cidr>"],"capture_interval_ms":50}
+{"bind":"0.0.0.0","port":8766,"token_file":"/path/to/run/bridge-token","allow":["127.0.0.0/8","::1","<remote-host-ip>","<lan-cidr>"],"capture_interval_ms":50}
 ```
 
 - `token`: the bearer token. `token_file`: read the token from this file (trimmed) when `token` is empty. Use the file so the config can be committed without the secret.
@@ -43,15 +43,15 @@ The API returns only what the player's screen shows (ADR-0001): rendered pixels,
 
 ## API
 
-- `GET /health`: `ok`, `minecraft_version`, `renderer`, `window_width`, `window_height`, `fps`. The renderer string uses the game's GPU-device renderer, vendor, and version methods.
-- `GET /frame?format=jpeg&width=640&height=360&quality=85`: newest available image. PNG also supported. Width 1..1920, height 1..1080, JPEG quality 1..100, PNG zlib `level` 0..9 (default 1; the PNG is lossless at every level, only its size and encode time change). Explicit width/height stretches to that shape. Headers `X-Frame-Id`, `X-Screen-Id`, `X-Captured-At-Ms`, `X-Age-Ms`, `X-Readback-Ms`, `X-Encode-Ms`, `Server-Timing`. `X-Screen-Id` numbers the screen the frame was drawn with: it changes whenever the open screen becomes a different object (no screen is a state of its own, and a screen opened again is new), and a `click` names it (see "Click"). It is a counter, not a property of the screen. No frame queue. 503 before the first frame; 429 if both encoder slots are busy. Responses are not cached.
+- `GET /health`: `ok`, `minecraft_version`, `renderer`, `window_width`, `window_height`, `fps`, `throttle_reason`, `fps_limit` and `display_ms`. The renderer string uses the game's GPU-device renderer, vendor, and version methods.
+- `GET /frame?format=jpeg&width=640&height=360&quality=85`: newest available image. PNG also supported. Width 1..1920, height 1..1080, JPEG quality 1..100, PNG zlib `level` 0..9 (default 1; the PNG is lossless at every level, only its size and encode time change). Explicit width/height stretches to that shape. Headers `X-Frame-Id`, `X-Screen-Id`, `X-Captured-At-Ms`, `X-Age-Ms`, `X-Readback-Ms`, `X-Encode-Ms`, `X-Readback-Timing`, `X-Frame-Width`, `X-Frame-Height`, `X-Source-Width`, `X-Source-Height`, `Server-Timing`, and `Cache-Control: no-store`. `X-Screen-Id` numbers the screen the frame was drawn with: it changes whenever the open screen becomes a different object (no screen is a state of its own, and a screen opened again is new), and a `click` names it (see "Click"). It is a counter, not a property of the screen. No frame queue. 503 before the first frame; 429 if both encoder slots are busy. Responses are not cached.
 - `GET /screen`: what the player's screen shows, as JSON. Read-only. See "Screen state" below. 503 before the first client tick.
 - `GET /height-grid?frame=N`: the ground heights in view of the frame whose `X-Frame-Id` is `N`, as JSON, with the same `X-Frame-Id`. Read-only and optional. With `&names=1` after `frame=N` it also names what the rays met in each column. See "Height grid" below. 503 while there is none for that frame; 400 without `frame`, or with any other query.
 - `GET /crosshair?frame=N`: the name of the block, fluid or entity drawn under the crosshair in the frame whose `X-Frame-Id` is `N`, and its distance up to 12 blocks, as JSON, with the same `X-Frame-Id`. Read-only and optional. See "Crosshair" below. 503 while there is none for that frame; 400 without `frame`.
 - `GET /entities?frame=N`: the entities in view of that frame, nearest first, by kind, direction and distance, as JSON, with the same `X-Frame-Id`. Read-only and optional. See "Entities in view" below. 503 while there is none for that frame; 400 without `frame`.
 - `GET /chat?after=N`: the chat messages the client received in this boot after sequence number `N` (0 or missing: all held), oldest first, as JSON. Read-only; a read removes nothing. See "Chat" below.
 - `POST /chat`: sends one chat message as the player, with no chat screen. See "Chat" below.
-- `POST /input`: validates the whole request before queueing it. Returns 202 on admission with `{"ok":true,"seq":N}` and the headers `X-Received-At-Ms` (when the request arrived, epoch milliseconds) and `Server-Timing: serve;dur=...`, 400 for invalid JSON/names/types, 429 if the bounded input queue is full. 202 means queued, not applied: the request applies at the next client tick. `N` numbers the accepted inputs 1, 2, 3, ... in the order they were queued.
+- `POST /input`: validates the whole request before queueing it. Returns 202 on admission with `{"ok":true,"seq":N}` and the headers `X-Received-At-Ms` (when the request arrived, epoch milliseconds) and `Server-Timing: serve;dur=...`, 400 for invalid JSON/names/types or a body over 8192 bytes, 415 unless the `Content-Type` is `application/json` (every POST), 429 if the bounded input queue (128 inputs) is full. 202 means queued, not applied: the request applies at the next client tick. `N` numbers the accepted inputs 1, 2, 3, ... in the order they were queued.
 - `GET /input`: how far the client tick has got: `{"applied_seq":N,"applied_at_ms":T,"received_at_ms":R,"now_ms":M,"refused_seqs":[...]}`. `R` is when the bridge received input `N` (0 before the first), so `T - R` is how long it waited for the tick. Every input whose `seq` is at most `N` has been taken by the tick, and none after it; `N` is 0 before the first. `T` is the tick that took input `N` and `M` is the answer's time, both in epoch milliseconds, so `M - T` is how long ago it was taken. The tick takes the queue in order and records `N` after each input. `refused_seqs` holds the numbers of the newest 64 inputs the tick took and refused, oldest first: a number at most `N` that is listed there was not applied (only a `click` can be refused, see "Click"); every other number at most `N` was applied. Only the newest 64 are kept, so a reader must poll `GET /input` before more than 64 refusals pile up, or it will take an older refused click for applied.
 - `GET /stats`: frame interval, capture, and limiter sleep statistics since reset. `POST /stats/reset` clears them.
 
@@ -104,14 +104,14 @@ Chat is not drawn. `ChatDrawMixin` cancels `ChatComponent.render` at its head. T
 
 - `screen`: `world`, `inventory`, `container`, `crafting`, `furnace`, `chat`, `death`, `pause`, `menu` or `other`. The mapping from the screen class is `ScreenReader.kindOf`; a screen it does not know is `other`. `world` means no screen is open.
 - `title`: the open screen's title. Absent in the world.
-- `hud`: only in `world` and `chat`, and only while the HUD is shown (not after F1). Fields: `health` and `hunger` in half-points (20 is full), `armor` (only above 0), `air` as bubbles 0..10 (only underwater or below full air), `experience_level` (only above 0). In creative and spectator mode the game draws no health, hunger, armor or air, so they are absent. No hotbar: the hotbar stays in the frame only (owner rule).
+- `hud`: only in `world` and `chat`, and only while the HUD is shown (not after F1). Fields: `health` and `hunger` in half-points (20 is full), `armor` (only above 0), `air` as bubbles 0..10 (only underwater or below full air), `experience_level` (only above 0). In creative and spectator mode the game draws no health, hunger, armor or air, so they are absent. No hotbar: the hotbar stays in the frame only (ADR-0001).
 - `slots`: only on `inventory`, `container`, `crafting` and `furnace`. Each slot that shows an item: `index` is its position in the open menu (the slot id), `name` is the item name as displayed, `count` is the stack size.
 
 Not reported by `/screen`, by rule: coordinates, facing, the targeted block or entity, entity data, anything from the debug screen, server data. (The crosshair target and entities in view are their own optional endpoints.) Chat is not reported here: this client draws no chat lines (see "Chat"), so none is on screen, and messages reach the agent as `/chat` events. The action bar, titles and the hotbar are on screen but not reported for now.
 
 ## Height grid
 
-`GET /height-grid` returns the ground height of the 5 by 5 block columns in front of the agent, built only from what the screen shows (ADR-0001). It is its own endpoint, so `/screen` and its allow-list stay as they are. `HeightGridReport` in `HeightGrid.kt` is the whole allow-list of this one, and `HeightGridTest` fails if a key or a property is added. With `names=1` it may also carry names (ADR-0041; see "Names" below).
+`GET /height-grid` returns the ground height of the 5 by 5 block columns in front of the agent, built only from what the screen shows (ADR-0001). It is its own endpoint, so `/screen` and its allow-list stay as they are. `HeightGridReport` in `HeightGrid.kt` is the whole allow-list of this one, and `HeightGridTest` fails if a key or a property is added. With `names=1` it may also carry names (ADR-0030; see "Names" below).
 
 ```json
 {"turn":"grid turned 30° left of your view","rows":[["0","0","+1",">=+2?","?"],["0","+0.5","0","<=-1?","?"],["0","0","-1..+1.5?","?","?"],["0","-6","-6","?","?"],["0","0","0","0","?"]]}
@@ -173,6 +173,10 @@ Never sent: coordinates, block positions or states, facing, the ray, exact dista
 
 Never sent: coordinates, exact distances, entity ids, health, custom names, player names, equipment, anything about an entity that is not drawn or is hidden.
 
+## Viewer feed
+
+A second, optional listener streams the client's world to the user's viewer (`GET /observe`, `GET /feed-stats`). It is off unless `config/lamo-viewer-feed.json` exists, has its own port and token, binds loopback, and the agent never reads it. See `../docs/VIEWER_FEED.md` and `../viewer/README.md`.
+
 ## Capture and timing
 
 A mixin captures after drawing and before Window.updateDisplay. It calls Screenshot.takeScreenshot(RenderTarget, Consumer<NativeImage>). Vanilla forwards to the async readback overload. VulkanMod overrides that overload, using its Vulkan texture-to-buffer readback. Image conversion, downscale, and encoding run off the render thread. Only one readback/conversion is in flight. Slow capture skips intervals rather than queueing frames. Render-thread screenshot submission and the renderer's own readback callback still have costs; moving encoding off-thread cannot remove those.
@@ -196,9 +200,9 @@ The minimized setting disables the AFK/unfocused reduction, but a truly minimize
 
 ## Verification
 
-`./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" test` checks strict input parsing and statistics. `PYTHONPATH=.. python3 tests/verify_bridge.py --output examples` performs live pixel/input/timing checks using the stdlib client at `../minecraft_control/bridge.py`. `python3 tests/replay_protocol.py --token-file ../run/bridge-token` prints a normalized transcript of every request case above; diff two transcripts to check that a change kept the protocol. Hash changes alone are not proof of movement. Inspect captured frames to check the visual result.
+`./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" test` checks strict input parsing and statistics. `PYTHONPATH=python python3 tests/verify_bridge.py --output examples` performs live pixel/input/timing checks using the stdlib client at `python/minecraft_control/bridge.py`. `python3 tests/replay_protocol.py --token-file ../run/bridge-token` prints a normalized transcript of every request case above; diff two transcripts to check that a change kept the protocol. Hash changes alone are not proof of movement. Inspect captured frames to check the visual result.
 
-Runtime measurements and renderer results are recorded below after verification. Linux software-renderer timings are not estimates of Apple M4 performance.
+Measurements and renderer results are in `RENDERERS.md` and `../bench/RESULTS.md`, dated 2026-10-07. Linux software-renderer timings are not estimates of Apple M4 performance.
 
 ## Hidden window
 
@@ -212,4 +216,6 @@ Hidden mode is switched on only by the JVM property `-Dlamo.hidden=true`; the co
 
 Use `tools/guard/guard` around every hidden launch; see `tools/run_hidden_client.py`. Mixin targets are checked in `MIXIN_TARGETS.md`.
 
-Loom's local project cache is a `.gradle` symlink to the VM's `~/.cache/lamo-loom`. Do not copy this symlink to a different machine. `runClient` has an explicit absolute working directory of `~/lamo-run`. Loom's runDir setting alone treats absolute paths as relative; the task override prevents runtime files from being written under the mounted source folder.
+The macOS parts (Accessory policy, menu bar hint, NSWindow checks, the critical frame timer) run only on macOS (`IS_MAC` in `HiddenMode.kt`). On Linux the same GLFW hints apply and the limiter sleeps with `parkNanos`. The guard is a macOS tool. The client test on server-box ran under its own cage (`../RUNBOOK.md`).
+
+`runClient` has an explicit absolute working directory of `~/lamo-run`. Loom's runDir setting alone treats absolute paths as relative; the task override prevents runtime files from being written under the mounted source folder.

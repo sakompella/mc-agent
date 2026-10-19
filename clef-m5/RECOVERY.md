@@ -1,5 +1,7 @@
 # Recovery notes
 
+This directory is the old Clef setup: a Clef decision loop on the M5 that drove the player through the bridge. It is unused today, and the agent in `agent-ts/` does not touch it. It is kept until the user decides what to do with it (`../docs/KNOWN_ISSUES.md`). The local Clef-Flash backend of `eval/` runs from a copy of this code on the M5 (`../eval/README.md`), so check that before deleting anything. The notes below are history, as of 2026-10-08.
+
 The old project was deleted. This tree was rebuilt on 2026-10-08 by replaying the file writes and
 `str.replace` edits found in the original agent transcript (cells in order, up to the handoff).
 Replay was programmatic: each top-level statement of each recorded Python cell ran in a sandbox

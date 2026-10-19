@@ -1,5 +1,7 @@
 # lamo recovery notes
 
+Historical. Written 2026-10-10, when the mod was rebuilt from agent transcripts. It records how that went. For how the mod works today, read `README.md`. Statements below are as of that day.
+
 Client-side Fabric mod for Minecraft 1.21.11 (Loader 0.19.5, Loom 1.14.10, Mojang mappings, Java 21).
 It serves the newest rendered frame and takes input over HTTP. Source was rebuilt from agent transcripts
 (written 2026-10-07 on a Linux VM, then deleted). Rebuilt by replaying every file write and `edit` call.
@@ -7,7 +9,7 @@ It serves the newest rendered frame and takes input over HTTP. Source was rebuil
 ## Layout
 
 - `build.gradle`, `settings.gradle`, `gradle.properties`, `src/` - the Gradle project (was `clef_bridge/`).
-- `README.md` - the original agent README (API, options.txt, hidden window). Measurements section was never written.
+- `README.md` - started as the original agent README (API, options.txt, hidden window). It has been rewritten since.
 - `tests/verify_bridge.py`, `tests/measure_bridge.py` - live scripts. They need a running game. Not run on the M4.
 - `python/minecraft_control/bridge.py` - stdlib Python client (`BridgeClient`).
   `python/minecraft_control/tests/test_bridge.py` - its unit tests. Run: `cd python && python3 -m unittest minecraft_control.tests.test_bridge`.
@@ -30,34 +32,16 @@ with file I/O remapped to a staging dir and shell/network calls stubbed.
 - Binary files are lost: `examples/*.jpg` and the built jar from the Linux VM. The jar was rebuilt on the M4.
 - The last Linux Gradle build/test (18 tests passed) was before the hidden-window edits. The M4 build includes them
   and also passes 18 tests.
-- README says measurements are "recorded below" but nothing follows. Numbers the agent reported in messages
-  are in the section below.
+- The original README said measurements were "recorded below" but nothing followed. Numbers the agent reported in messages
+  are in the section below. Later measurements are in `RENDERERS.md`.
 - `build.gradle` has a Linux-style dev `runDir` (`~/lamo-run`) and a `-PtestServer` option (quickplay to
   localhost:25575). Only used by `runClient`, which was never run on the M4.
 - VulkanMod and Sodium paths were never tested in the transcripts (only vanilla GL on llvmpipe).
 - `renderer` in /health reads `RenderSystem.getDevice()` plus VulkanMod `driverInfo` by reflection.
 
-## API (default http://127.0.0.1:8766)
+## API
 
-Config file `config/lamo.json` (created with defaults on first start):
-`bind` ("127.0.0.1"), `port` (8766), `token` (""), `capture_interval_ms` (50, range 10..60000). (`hidden_window` was removed; hidden mode is `-Dlamo.hidden=true`, see README.)
-- A non-loopback `bind` needs a non-empty `token`. Otherwise the bridge disables itself (logs an error).
-- With a token set, send `Authorization: Bearer <token>`. Missing or wrong -> 401.
-- With no token on loopback, the `Host` header must be localhost/127.0.0.1/[::1] with the port (DNS rebinding guard).
-- Any request with an `Origin` header -> 403. POST needs `Content-Type: application/json` (else 415).
-
-Endpoints:
-- `GET /health` -> `{ok, minecraft_version, renderer, window_width, window_height, fps}`. `{"ok":false}` until the first frame.
-- `GET /frame?format=jpeg|png&width=640&height=360&quality=85` -> newest frame only. Width 1..1920, height 1..1080, quality 1..100.
-  Headers: `X-Frame-Id, X-Captured-At-Ms, X-Age-Ms, X-Readback-Ms, X-Encode-Ms, X-Frame-Width, X-Frame-Height`.
-  503 before the first frame. 429 if both encoders are busy.
-- `POST /input` body `{"hold":[], "release":[], "tap":[], "release_all":false, "look":{"yaw_deg":0,"pitch_deg":0}}`.
-  Actions: forward back left right jump sneak sprint attack use inventory drop hotbar_1..hotbar_9 close_screen.
-  Unknown names/fields, non-finite or non-numeric values -> 400. Body max 8192 bytes. 202 on success, 429 if queue full (128).
-  Applied on the client tick. While a screen is open, key presses are ignored except `close_screen`.
-- `GET /stats` -> frames, wall seconds, mean fps, frame-time p50/p95/p99/max, 1% low, `dropped_samples`, plus
-  `capture_submit_*` and `capture_calls`. `POST /stats/reset`.
-- Never returns coordinates, entities, blocks, inventory or server data.
+The API recovered here was small (`/health`, `/frame`, `/input`, `/stats`). It has grown a lot since: `/screen`, `/height-grid`, `/crosshair`, `/entities`, `/chat`, clicks, `hold_ms`, timing headers and the viewer feed. `README.md` is the reference.
 
 ## Hidden window mode (historical; now `-Dlamo.hidden=true`, see README)
 
@@ -71,7 +55,7 @@ What the transcripts show:
 3. Fix tried: `setMode` HEAD injection that cancels the call when hidden (sets fullscreen flags false). It is in the source.
    The transcript ends before a clear "not mapped" result. Last checks show the X window still listed;
    the agent's later input test (inventory, movement) ran in hidden mode, but map state after the fix is not recorded.
-   Treat hidden mode as unverified, and on macOS as untested.
+   That was the state when this was recovered. Hidden mode has since been checked on the client machine under the guard (`RENDERERS.md`, `../RUNBOOK.md`).
 
 ## Measurements the agent reported (Linux VM, llvmpipe, not M4 numbers)
 

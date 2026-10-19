@@ -8,7 +8,7 @@ Paper 1.21.11, Kotlin 2.4.21 on JVM 21 (ADR-0025), Gradle 9.2.1 (wrapper). The o
 
 ```sh
 ./gradlew --no-daemon test jar      # build/libs/lamo-telemetry.jar, same sha256 on every build; tests run on JDK 25 (Hegel)
-tools/mc.sh sync-server             # from the repo root: build, copy to the VM, verify the sha256, install
+tools/mc.sh sync-server             # from the repo root: build, copy to the server host, verify the sha256, install
 tools/mc.sh down && tools/mc.sh up  # Paper loads plugins at start
 ```
 
@@ -26,7 +26,7 @@ Console and RCON only (permission `lamo.admin`, default op; the tracked player i
 
 ## Output
 
-Data folder: `plugins/LamoTelemetry/` in the VM.
+Data folder: `plugins/LamoTelemetry/` in the server directory on the server host (server-box: `~/lamo/server/server/plugins/LamoTelemetry/`).
 
 - `runs/<id>.jsonl`: every event while a run is open. One file per run, never overwritten.
 - `idle.jsonl`: discrete events (not tick samples) outside any run. Rolls over to `idle.1.jsonl` at 10 MB.
@@ -57,17 +57,19 @@ Every line has `tick` (server tick), `ms` (epoch ms on the server clock), `playe
 
 ## Fetch
 
-`liveeval/` marks each run over RCON and pulls the file over the VM's ssh target (`MC_SERVER_SSH` in `run/site.env`):
+`liveeval/` marks each run over RCON and pulls the file over the server host's ssh target (`MC_SERVER_SSH` in `run/site.env`):
 
 ```sh
-ssh <target> cat clef-server/server/plugins/LamoTelemetry/runs/<id>.jsonl
+ssh <target> cat $MC_SERVER_DIR/server/plugins/LamoTelemetry/runs/<id>.jsonl
 ```
+
+`MC_SERVER_DIR` is the one in `run/site.env` (server-box: `lamo/server`). When the server runs on the client machine, liveeval reads the file from disk.
 
 This adds no listener, port or token. RCON replies are cut at 4096 bytes, too small for a minute of 20 Hz samples, so RCON carries only the commands and short JSON replies.
 
 ## Overhead
 
-Measured 2026-10-09 with `bench/plugin_overhead.py`, which turns recording on and off every 10 s inside one server process, so JVM warm-up and drift hit both states. Tick time is the mean of `tick query` windows of 5 s.
+Measured 2026-10-09, on the server host of the time, with `bench/plugin_overhead.py`, which turns recording on and off every 10 s inside one server process, so JVM warm-up and drift hit both states. Tick time is the mean of `tick query` windows of 5 s.
 
 | Case | On | Off | On minus off |
 | --- | --- | --- | --- |
