@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sys
 import tempfile
 import textwrap
@@ -197,6 +198,15 @@ class FullSession(SessionCase):
         self.assertEqual(argv[-2:], ["--mode", "cruise"])
         context = json.loads((self.run_dir() / "context.json").read_text())
         self.assertEqual((context["session"], context["area"], context["label"]), (True, "t", "fake"))
+
+    def test_nothing_that_says_where_a_target_is_reaches_the_agents_flags_environment_or_opening_text(self):
+        self.play(FakeWorld(AREA, at_target))
+        argv = json.loads((self.run_dir() / "argv.json").read_text())
+        flags = [a for a in argv if not a.startswith("/")]  # the run directory and the log are paths, and carry a timestamp
+        seen = flags + [(self.run_dir() / "context.json").read_text(), session.DEFAULT_INIT.read_text()]
+        numbers = {int(n) for text in seen for n in re.findall(r"-?\d+", text)}
+        coordinates = {AREA.start.x, AREA.start.z, *AREA.box} | {v for w in AREA.waypoints for v in (w.x, w.z, w.x + 1, w.z + 1, *w.centre)}
+        self.assertFalse({int(c) for c in coordinates} & numbers, "a coordinate of the area is in what the agent is given")
 
     def test_the_world_is_set_to_noon_clear_and_peaceful_before_and_after(self):
         world = FakeWorld(AREA, far_away)
