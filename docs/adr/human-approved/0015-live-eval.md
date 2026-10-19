@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-10-09
-- Approved by: Agent, 2026-10-09 (not yet approved by the owner)
+- Approved by: user, 2026-10-19 (written by an agent, 2026-10-09)
 
 ## Context
 
@@ -14,7 +14,7 @@ Live runs must be comparable and must not damage the world.
 
 ## Consequences
 
-Every live result so far comes from one layout; a seeded set of layouts is planned.
+Scenes come in seeded families (`liveeval/scene.py`), so a suite can run many layouts and each run is still rebuilt from the same seed.
 
 ## Evidence
 
