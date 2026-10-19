@@ -2,7 +2,7 @@
 
 What must hold for every path that changes who controls `lamo`, or that sends input to the game. Each rule has a check at the
 model-request or bridge-input seam (`agent-ts/test/control-contract.test.ts`, the mod's bridge tests). Design background:
-`_research/astra_system_review/design.md`. Decisions this keeps: no age limit on a picture or a reply (#20), damage stops nothing (#18),
+`_research/astra_system_review/design.md` (local only). Decisions this keeps: no age limit on a picture or a reply (#20), damage stops nothing (#18),
 no scene rules (ADR-0022).
 
 ## Words

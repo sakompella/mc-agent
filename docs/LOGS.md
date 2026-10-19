@@ -1,6 +1,6 @@
 # Logs
 
-The owner keeps every log, so any decision can be replayed, studied, used to improve the prompt, or used as training data. Nothing deletes a log by itself. `logs/` is gitignored and local.
+The user keeps every log, so any decision can be replayed, studied, used to improve the prompt, or used as training data. Nothing deletes a log by itself. `logs/` is gitignored and local.
 
 ## One directory per run
 
@@ -30,7 +30,7 @@ Privileged data (positions, telemetry, the scene) is in the evaluator's files an
 
 ## The session store becomes text
 
-`session.sqlite` is the agent's working state. Once the run is done, the owner wants text, so `tools/logs_archive.py` converts it. A run is done when its manifest says `finished`. A `running` manifest means the agent may still write, and a killed agent leaves `running` forever. Neither is ever touched.
+`session.sqlite` is the agent's working state. Once the run is done, the user wants text, so `tools/logs_archive.py` converts it. A run is done when its manifest says `finished`. A `running` manifest means the agent may still write, and a killed agent leaves `running` forever. Neither is ever touched.
 
 For each finished run with a `session.sqlite` that nothing has written to for 10 minutes (`--grace-minutes`):
 

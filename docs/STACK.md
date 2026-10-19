@@ -46,7 +46,7 @@ A hidden Fabric 1.21.11 client with Sodium, Lithium and the `lamo` mod. The inst
 
 ## Bridge
 
-An HTTP server inside the client mod. The agent reaches it at `127.0.0.1:8766` with the token from `run/bridge-token`. The config in use binds `0.0.0.0:8766` and allows only listed source IPs. Details and the allowlist are in `../mod/README.md`.
+An HTTP server inside the client mod. The agent reaches it at `127.0.0.1:8766`. The config `client/setup_instances.py` writes binds loopback only, with no token; a LAN bind needs a token and an allowlist (`../mod/README.md`, "Config"; `../RUNBOOK.md`).
 
 - `GET /frame` returns the newest frame (PNG by default, zlib level per request, `--png-level`) with frame id, screen id, age and `Server-Timing` headers.
 - `POST /input` takes hold, tap, look, `release_all` and a `click` at a point of the open screen (ADR-0039). It answers 202 (queued); `GET /input` says which inputs the game thread applied or refused.
