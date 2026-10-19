@@ -143,6 +143,7 @@ describe("the mod's height grid", () => {
 			rows: LAVA_GRID.rows.map((r, i) => (i === row ? r.map((h, j) => (j === at ? height : h)) : r)),
 			names: LAVA_GRID.names.map((r, i) => (i === row ? r.map((n, j) => (j === at ? name : n)) : r)),
 		});
+
 		expect(parseHeightGrid(cell(2, 2, null, "Lava"), true).isOk()).toBe(true);
 		expect(parseHeightGrid(cell(2, 4, null, null), true).isErr()).toBe(true);
 		expect(parseHeightGrid(cell(0, 0, null, null), true).isErr()).toBe(true);
