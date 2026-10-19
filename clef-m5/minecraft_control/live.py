@@ -1,4 +1,4 @@
-"""Client for the Clef Bridge on the M4 (see clef-minecraft/bridge/README.md).
+"""Client for the Clef Bridge on the M4 (see mod/README.md).
 
 GET /frame returns the newest rendered frame. POST /input queues key holds, taps and a look delta.
 Every request needs `Authorization: Bearer <token>`.
