@@ -491,7 +491,7 @@ class Restore(SessionCase):
 
     def test_a_record_write_cut_short_leaves_the_old_record(self):
         session.write_record({"area": "old", "box": [0, 0, 1, 1], "placed": None})
-        with mock.patch.object(session.os, "replace", side_effect=OSError("disk")), self.assertRaises(OSError):
+        with mock.patch.object(run.os, "replace", side_effect=OSError("disk")), self.assertRaises(OSError):
             session.write_record({"area": "new", "box": [0, 0, 1, 1], "placed": None})
         self.assertEqual(session.read_record()["area"], "old")
 

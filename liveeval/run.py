@@ -273,9 +273,15 @@ def save_world(rcon: Rcon) -> None:
 
 
 def restore_world(rcon: Rcon) -> None:
-    """Put the saved box back and clear the backup. Does nothing to the box when no backup is recorded, so it never copies air over the arena.
-    A recorded spawnpoint goes back either way."""
-    restore_respawn(rcon)
+    """Put the saved box back and clear the backup, then the recorded spawnpoint. Does nothing to the box when no backup is recorded, so it never
+    copies air over the arena."""
+    try:
+        restore_box(rcon)
+    finally:
+        restore_respawn(rcon)
+
+
+def restore_box(rcon: Rcon) -> None:
     if not CHANGES.exists():
         return
     x0, y0, z0, x1, y1, z1 = BOX
@@ -287,15 +293,34 @@ def restore_world(rcon: Rcon) -> None:
     CHANGES.unlink(missing_ok=True)
 
 
+def write_atomic(path: Path, text: str) -> None:
+    """The file holds either its old text or the new, never half: a crash during a write leaves the record that was there."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    with temporary.open("w") as out:
+        out.write(text)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(temporary, path)
+
+
+class UnexpectedReply(Exception):
+    """The server answered a command with text this evaluator does not know, so it cannot tell whether the command worked."""
+
+
+OVERWORLD = "minecraft:overworld"
+
+
 @dataclass(frozen=True)
 class Respawn:
-    """Where the player comes back after a death: a block and the facing. Java has no command to clear a spawnpoint, so "none" is the world spawn."""
+    """Where the player comes back after a death: a block, the facing and the dimension. Java has no command to clear a spawnpoint, so "none" is the world spawn."""
 
     x: int
     y: int
     z: int
     yaw: float
     pitch: float
+    dimension: str = OVERWORLD
 
     @classmethod
     def of(cls, x: float, y: float, z: float, yaw: float, pitch: float) -> Respawn:
@@ -306,41 +331,60 @@ class Respawn:
         return cls.of(pose.x, pose.y, pose.z, pose.yaw, pose.pitch)
 
     def command(self) -> str:
-        return f"spawnpoint {PLAYER} {self.x} {self.y} {self.z} {self.yaw:g} {self.pitch:g}"
+        command = f"spawnpoint {PLAYER} {self.x} {self.y} {self.z} {self.yaw:g} {self.pitch:g}"
+        return command if self.dimension == OVERWORLD else f"execute in {self.dimension} run {command}"
 
 
 WORLD_SPAWN = Respawn.of(*map(float, SPAWN_POSE.split()))
 NUMBER = r"(-?[\d.]+(?:[eE][-+]?\d+)?)"
-RESPAWN_NBT = (re.compile(r"pos: \[I; (-?\d+), (-?\d+), (-?\d+)\]"), re.compile(rf"yaw: {NUMBER}f"), re.compile(rf"pitch: {NUMBER}f"))
+RESPAWN_NBT = (
+    re.compile(r"pos: \[I; (-?\d+), (-?\d+), (-?\d+)\]"),
+    re.compile(rf"yaw: {NUMBER}f"),
+    re.compile(rf"pitch: {NUMBER}f"),
+    re.compile(r'dimension: "([^"]+)"'),
+)
 
 
 def read_respawn(rcon: Rcon) -> Respawn | None:
-    """The player's spawnpoint from its `respawn` data (Minecraft 1.21.5 and later), None when it has none."""
+    """The player's spawnpoint from its `respawn` data (Minecraft 1.21.5 and later), None when it has none. Raises PlayerOffline when the player is
+    not on the server and UnexpectedReply for any other reply that is not that data."""
     reply = rcon.command(f"data get entity {PLAYER} respawn")
     if "No entity was found" in reply:
         raise PlayerOffline(f"no spawnpoint for {PLAYER}: {reply[:200]}")
-    pos, yaw, pitch = (pattern.search(reply) for pattern in RESPAWN_NBT)
-    if not (pos and yaw and pitch):
+    if "Found no elements matching" in reply:
         return None
+    pos, yaw, pitch, dimension = (pattern.search(reply) for pattern in RESPAWN_NBT)
+    if not (pos and yaw and pitch and dimension):
+        raise UnexpectedReply(f"the spawnpoint of {PLAYER} is not in this reply: {reply[:200]}")
     x, y, z = map(int, pos.groups())
-    return Respawn(x, y, z, float(yaw.group(1)), float(pitch.group(1)))
+    return Respawn(x, y, z, float(yaw.group(1)), float(pitch.group(1)), dimension.group(1))
+
+
+def send_respawn(rcon: Rcon, respawn: Respawn) -> bool:
+    """Sets the spawnpoint. False when the player is offline. Raises UnexpectedReply when the server says anything else than that it was set."""
+    reply = rcon.command(respawn.command())
+    if "Set spawn point to" in reply:
+        return True
+    if "No player was found" in reply:
+        return False
+    raise UnexpectedReply(f"{respawn.command()!r} was not taken: {reply[:200]}")
 
 
 def set_respawn(rcon: Rcon, pose: Pose) -> None:
     """The player respawns at `pose` until `restore_respawn`. The spawnpoint it had is recorded first. A record already on disk is the
     real one (an earlier run died before putting it back), so it is kept."""
     if not RESPAWN_RECORD.exists():
-        RESPAWN_RECORD.parent.mkdir(parents=True, exist_ok=True)
-        RESPAWN_RECORD.write_text(json.dumps(asdict(read_respawn(rcon) or WORLD_SPAWN)))
-    rcon.command(Respawn.at(pose).command())
+        write_atomic(RESPAWN_RECORD, json.dumps(asdict(read_respawn(rcon) or WORLD_SPAWN)))
+    if not send_respawn(rcon, Respawn.at(pose)):
+        raise PlayerOffline(f"{PLAYER} left before its spawnpoint was set")
 
 
 def restore_respawn(rcon: Rcon) -> None:
-    """Puts the recorded spawnpoint back and clears the record. Does nothing without a record. A player who is offline cannot take it, so the record stays."""
+    """Puts the recorded spawnpoint back and clears the record once the server says it is set. Does nothing without a record. A player who is
+    offline cannot take it, so the record stays; so it does when the reply is not understood (UnexpectedReply)."""
     if not RESPAWN_RECORD.exists():
         return
-    reply = rcon.command(Respawn(**json.loads(RESPAWN_RECORD.read_text())).command())
-    if "No player was found" in reply:
+    if not send_respawn(rcon, Respawn(**json.loads(RESPAWN_RECORD.read_text()))):
         print(f"{PLAYER} is offline; its spawnpoint is still the scene's. The next restore puts it back.", file=sys.stderr)
         return
     RESPAWN_RECORD.unlink()
@@ -508,9 +552,11 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
             if server_run and not server_stop:
                 stop_server_run(rcon)
             rcon.command(f"tp {PLAYER} {SPAWN_POSE}")
-            restore_world(rcon)
-            rcon.command("gamerule immediate_respawn false")
-            rcon.command("scoreboard objectives remove deaths")
+            try:
+                restore_world(rcon)
+            finally:
+                rcon.command("gamerule immediate_respawn false")
+                rcon.command("scoreboard objectives remove deaths")
     if not log.exists() or not log.read_text().strip():
         raise RunFailed("agent wrote no steps")
     run_s = samples[-1].t

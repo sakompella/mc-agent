@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import re
 import shlex
 import signal
@@ -37,7 +36,7 @@ from typing import Any
 from liveeval import area as area_file
 from liveeval import compare, run, server_telemetry, survey, timings
 from liveeval.area import Area
-from liveeval.run import PLAYER, ROOT, Sample
+from liveeval.run import PLAYER, ROOT, Sample, write_atomic
 from liveeval.scene import VERTICAL_FOV
 from liveeval.session_score import Target, claim_stats, falls, fluid_seconds, gate, stuck_spans, target_stats, tour_index
 
@@ -55,17 +54,6 @@ class WorldMismatch(Exception):
 
 class RestoreFailed(Exception):
     """A block did not take its name back. The record stays, so a later restore tries again."""
-
-
-def write_atomic(path: Path, text: str) -> None:
-    """The file holds either its old text or the new, never half: a crash during a write leaves the record that was there."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
-    with temporary.open("w") as out:
-        out.write(text)
-        out.flush()
-        os.fsync(out.fileno())
-    os.replace(temporary, path)
 
 
 def write_record(record: Record) -> None:
@@ -103,8 +91,15 @@ def remove_target(rcon, record: Record) -> None:
 
 
 def restore_session(rcon) -> None:
-    """Undoes what a session left: the player's spawnpoint, the gold block shown, then the forceload, then the record. Does nothing when there is no record."""
-    run.restore_respawn(rcon)
+    """Undoes what a session left: the gold block shown, then the forceload, then the session record, then the player's spawnpoint from its own
+    record. Does nothing for a record that is not there."""
+    try:
+        restore_blocks(rcon)
+    finally:
+        run.restore_respawn(rcon)
+
+
+def restore_blocks(rcon) -> None:
     record = read_record()
     if record is None:
         return
