@@ -70,7 +70,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **scene**: the blocks, start pose and objective of one live eval attempt, as data (`liveeval/scene.py`). `Scene.from_seed(family, seed)` is deterministic.
 - **family**: a kind of scene: `gold`, `lava`, `lava_side`, `two_pools`, `cliff`, `cliff_ledge`, `search`, `wall`, `doorway`, `step_beside`.
 - **scenario**: the old name for a fixed scene: `gold`, `lava` and `search` are seed 0 of those families.
-- **suite**: a fixed list of layouts (family and seed) in `liveeval/suites/`, such as `v1` (20 layouts), `grid-names` (6), `claim-reach` (4) or `cliff-ledge` (4).
+- **suite**: a fixed list of layouts (family and seed) in `liveeval/suites/`, such as `v1` (20 layouts), `grid-names` (6), `grid-names-2` (6), `claim-reach` (4) or `cliff-ledge` (4).
 - **layout**: one family and seed in a suite.
 - **arm**: one agent command and label in a comparison.
 - **pass**: one run of every layout by every arm. Two arms that ran the same layout in the same pass are a **pair**.

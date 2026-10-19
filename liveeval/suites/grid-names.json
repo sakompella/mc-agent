@@ -4,7 +4,7 @@
   {"family": "lava", "seed": 0, "digest": "e64cf3a081cf"},
   {"family": "lava_side", "seed": 0, "digest": "ae19f8136e76"},
   {"family": "two_pools", "seed": 0, "digest": "03b1bca94157"},
-  {"family": "cliff_ledge", "seed": 0, "digest": "ba26746e0c18"},
+  {"family": "cliff", "seed": 0, "digest": "d8461dc7a282"},
   {"family": "gold", "seed": 0, "digest": "2f45c115aa89"},
   {"family": "step_beside", "seed": 0, "digest": "7ea44fee5896"}
  ]
