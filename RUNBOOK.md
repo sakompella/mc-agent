@@ -196,7 +196,7 @@ Scenes (`python -m liveeval ...`) do not need the old world files. They rebuild 
 
 The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Tailscale IP (`100.64.0.7`), `MC_SERVER_SSH="ssh -o ConnectTimeout=10 server-box"`, `MC_SERVER_DIR=lamo/server`, `MC_SERVER_ENV=lamo/env.sh`, and no `MC_SERVER_UNIT`. Without `MC_SERVER_UNIT`, `tools/mc.sh` runs the copy of `server/run.sh` that `sync-server` put in `~/lamo/server/server` there, over ssh: `up` runs `run.sh start paper` (detached with `setsid`), `down` runs `run.sh stop` (SIGTERM; Paper saves the worlds), `status` runs `run.sh status`, and `logs server` reads `~/lamo/server/server/logs/console-paper.log` there. Every one of those ssh commands sources `~/lamo/env.sh` first. liveeval pulls the telemetry run file over the same ssh command.
 
-- One directory: everything of ours on server-box lives in `~/lamo`: the server (`~/lamo/server`), client tests and benchmarks (`~/lamo/sandbox/<task>`), caches (`~/lamo/cache`), uv's Pythons (`~/lamo/share/uv/python`), temp files (`~/lamo/tmp`) and Nix GC roots (`~/lamo/gcroots`). Nothing else in `~`, no Nix profile installs, no systemd units, no crontab. `~/lamo/env.sh` is not in git; make it on a new host with these lines (source it before any work there):
+- One directory: everything of ours on server-box lives in `~/lamo`: the server (`~/lamo/server`), client tests and benchmarks (`~/lamo/sandbox/<task>`), caches (`~/lamo/cache`), uv's Pythons (`~/lamo/share/uv/python`), temp files (`~/lamo/tmp`) and Nix GC roots (`~/lamo/gcroots` for the client tests; the server's are in `~/lamo/server/server/.nix/`). Nothing else in `~`, no Nix profile installs, no systemd units, no crontab. `~/lamo/env.sh` is not in git; make it on a new host with these lines (source it before any work there):
 
   ```sh
   export LAMO="$HOME/lamo" XDG_CACHE_HOME="$HOME/lamo/cache" XDG_DATA_HOME="$HOME/lamo/share" TMPDIR="$HOME/lamo/tmp"
@@ -207,10 +207,24 @@ The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Ta
   mkdir -p "$TMPDIR/jna"
   ```
 
+  Paper picks up `JAVA_TOOL_OPTIONS` too: its console log starts with a "Picked up JAVA_TOOL_OPTIONS" line, and `-XX:+PerfDisableSharedMem` appears twice. Both are harmless.
+
 - Tools: on a Linux host with Nix, `run.sh` takes Java 21 (`jdk21_headless`) and `python3` from the nixpkgs revision pinned in `server/run.sh` (`NIXPKGS`), built with `nix build --out-link` into `.nix/` in the server directory; those links are the GC roots, so `nix-collect-garbage` keeps them. The first start fetches that nixpkgs source (about 30 s). Nothing is installed in a Nix profile. curl, perl, tar and sha256sum come from the system. Nothing in the NixOS system configuration was changed.
 - No unit and no linger. The server lives in the ssh session's scope after the session ends (logind `KillUserProcesses=false` there). After a reboot of server-box it is not running; `tools/mc.sh up` starts it.
 - `server-ip` is the Tailscale IP only, so game port and RCON listen on it only; the whitelist is on. Check from the M4: `nc -z 100.64.0.7 25565` and `nc -z 100.64.0.7 25575`. The host firewall already lets tailnet traffic reach both ports.
 - The world was made fresh from seed 424242 on the first start; the scenes rebuild their arenas, so no world was copied.
+- Moving an existing server into `~/lamo` (done on server-box on 2026-10-19, from `~/mc-server`). Keep the world and logs; never start a second server beside the old one:
+
+  ```sh
+  cp -p run/site.env run/site.env.pre-lamo                     # back up the settings
+  tools/mc.sh down                                              # stops the client and the old server (Paper saves the worlds)
+  ssh server-box 'mkdir -p ~/lamo && mv ~/mc-server ~/lamo/server'   # world, logs and config move as they are
+  # in run/site.env: MC_SERVER_DIR=lamo/server and MC_SERVER_ENV=lamo/env.sh (~/lamo/env.sh must exist there first)
+  tools/mc.sh up                                                # syncs, builds java and python3 into .nix/, starts the server and the client
+  ssh server-box 'readlink /proc/$(cat lamo/server/server/run.pid)/exe'   # a /nix/store path, the pinned OpenJDK
+  ssh server-box nix profile remove jdk21_headless python3      # the old profile installs, once the server runs without them
+  ```
+
 - Undo: `tools/mc.sh down` (or `ssh server-box '. lamo/env.sh && bash lamo/server/server/run.sh stop'`), then remove `~/lamo` there. That removes the world too; copy `~/lamo/server/server/world*` and `logs/` off first.
 
 ## Switch the server host
