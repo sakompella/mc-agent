@@ -51,9 +51,12 @@ class ReadEndpoint {
 	cold = false;
 	/** The `frame` query of every request, in order. */
 	readonly asked: (string | null)[] = [];
+	/** The whole query string of every request, in order. */
+	readonly queries: string[] = [];
 
 	answer(request: Request): Response {
 		this.asked.push(new URL(request.url).searchParams.get("frame"));
+		this.queries.push(new URL(request.url).search);
 
 		if (this.cold) {
 			this.cold = false;
@@ -214,7 +217,7 @@ class FakeBridge {
 	}
 }
 
-type Reads = { heightGrid?: boolean; crosshair?: boolean; entities?: boolean };
+type Reads = { heightGrid?: boolean; gridNames?: boolean; crosshair?: boolean; entities?: boolean };
 
 const portOf = (bridge: FakeBridge, timeoutMs = 150, reads: Reads = {}) => new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, timeoutMs, sendChatTimeoutMs: timeoutMs, ...reads });
 
@@ -497,6 +500,22 @@ describe("BridgePort over the current bridge", () => {
 		bridge.height.body = MOD_GRID;
 		expect((await port.newestFrame()).unwrap("after 404")?.heightGrid).toBeNull();
 		expect(bridge.paths.filter((p) => p === "/height-grid").length).toBe(asked);
+		bridge.stop();
+	});
+
+	test("with names off the grid is asked for exactly as before; with them on it is asked with names=1 and a body without names is left out", async () => {
+		const named = { ...MOD_GRID, names: MOD_GRID.rows.map((row) => row.map((_, i) => (i < 2 ? "Grass Block" : null))) };
+		const bridge = new FakeBridge();
+		bridge.height.body = MOD_GRID;
+		expect((await portOf(bridge, 150, { heightGrid: true }).newestFrame()).unwrap("names off")?.heightGrid).toEqual(MOD_GRID);
+		expect(bridge.height.queries).toEqual(["?frame=7"]);
+		bridge.height.body = named;
+		expect((await portOf(bridge, 150, { heightGrid: true }).newestFrame()).unwrap("names sent unasked")?.heightGrid).toBeNull();
+		const port = portOf(bridge, 150, { heightGrid: true, gridNames: true });
+		expect((await port.newestFrame()).unwrap("names on")?.heightGrid).toEqual(named);
+		expect(bridge.height.queries.at(-1)).toBe("?frame=7&names=1");
+		bridge.height.body = MOD_GRID;
+		expect((await port.newestFrame()).unwrap("names missing")?.heightGrid).toBeNull();
 		bridge.stop();
 	});
 

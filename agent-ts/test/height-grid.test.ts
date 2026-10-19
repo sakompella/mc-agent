@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Message } from "@earendil-works/pi-ai";
 import fc from "fast-check";
+import { join } from "node:path";
 import { HEIGHT_GRID_LABEL, parseHeightGrid, renderHeightGrid } from "../src/height-grid.ts";
+import { carefulText } from "../src/policy/careful.ts";
 import { controlContext } from "../src/policy/classifier.ts";
 import { stateText } from "../src/policy/decider.ts";
 import { Harness } from "../src/sim/harness.ts";
@@ -38,6 +40,29 @@ const turn = fc.oneof(fc.constant("grid lined up with your view"), fc.tuple(fc.c
 
 const grids = fc.record({ turn, rows: fc.array(fc.array(cell, { minLength: 5, maxLength: 5 }), { minLength: 5, maxLength: 5 }) });
 
+/** A body of `GET /height-grid?frame=N&names=1` with a lava pool in the centre row, as mod/README.md shows it. */
+const LAVA_GRID = {
+	turn: "grid lined up with your view",
+	rows: [
+		["0", "0", "0", "0", "0"],
+		["0", "0", "0", "0", "0"],
+		["0", "0", "?", "<=-1?", "?"],
+		["0", "0", "0", "0", "0"],
+		["0", "0", "0", "0", "0"],
+	],
+	names: [
+		["Grass Block", "Grass Block", "Grass Block", "Grass Block", "Grass Block"],
+		["Grass Block", "Grass Block", "Grass Block", "Grass Block", "Grass Block"],
+		["Grass Block", "Grass Block", "Lava", "Lava", null],
+		["Grass Block", "Grass Block", "Grass Block", "Grass Block", "Grass Block"],
+		["Grass Block", "Grass Block", "Grass Block", "Grass Block", "Grass Block"],
+	],
+};
+
+const display = fc.constantFrom("Grass Block", "Lava", "Water", "Short Grass", "Oak Leaves", "Stone", "Oak Wall Sign", "Cobbled Deepslate-Wall");
+
+const namedGrids = fc.record({ turn, rows: fc.array(fc.array(cell, { minLength: 5, maxLength: 5 }), { minLength: 5, maxLength: 5 }), names: fc.array(fc.array(fc.option(display, { nil: null }), { minLength: 5, maxLength: 5 }), { minLength: 5, maxLength: 5 }) });
+
 const withRow = (row: number, cells: string[]): typeof GRID => ({ ...GRID, rows: GRID.rows.map((r, i) => (i === row ? cells : r)) });
 
 describe("the mod's height grid", () => {
@@ -60,6 +85,53 @@ describe("the mod's height grid", () => {
 		expect(parseHeightGrid(withRow(0, ["0", "0", "0", "0"])).isErr()).toBe(true);
 		expect(parseHeightGrid({ ...GRID, x: 12 }).isErr()).toBe(true);
 		expect(parseHeightGrid(null).isErr()).toBe(true);
+	});
+
+	test("with names on, a grid parses with its names and renders each cell as its height, then its name, with | between cells", () => {
+		fc.assert(
+			fc.property(namedGrids, (grid) => {
+				expect(parseHeightGrid(grid, true).unwrap("grid")).toEqual(grid);
+				const [legend, ...lines] = renderHeightGrid(grid).split("\n");
+				expect(legend).toContain("the name of what the rays met on top of that column, when they met a block or fluid");
+
+				for (const [i, line] of lines.entries()) {
+					const cells = line.slice(line.indexOf(": ") + 2).split(" | ");
+					expect(cells.map((c) => c.split(" ")[0])).toEqual(grid.rows[i] ?? []);
+					expect(cells.map((c) => c.split(" ").slice(1).join(" ") || null)).toEqual(grid.names[i] ?? []);
+				}
+			}),
+		);
+	});
+
+	test("the text a model reads with names on, for a row with lava", () => {
+		expect(renderHeightGrid(LAVA_GRID)).toBe(
+			[
+				"ground height of each block column against your feet (0), in half blocks, 1 to 5 blocks ahead, grid lined up with your view; a trailing ? marks bounds, not an exact height. A cell is the height, then the name of what the rays met on top of that column, when they met a block or fluid; cells are separated by |.",
+				"far left: 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block",
+				"left: 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block",
+				"centre: 0 Grass Block | 0 Grass Block | ? Lava | <=-1? Lava | ?",
+				"right: 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block",
+				"far right: 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block",
+			].join("\n"),
+		);
+	});
+
+	test("a names key is refused unless names were asked for, and then it is required, and only display names or null pass", () => {
+		expect(parseHeightGrid(LAVA_GRID).isErr()).toBe(true);
+		expect(parseHeightGrid(GRID, true).isErr()).toBe(true);
+		expect(parseHeightGrid(LAVA_GRID, true).isOk()).toBe(true);
+		const withName = (name: string | number) => ({ ...LAVA_GRID, names: LAVA_GRID.names.map((row, i) => (i === 2 ? row.map((n, j) => (j === 4 ? name : n)) : row)) });
+
+		for (const bad of ["Stone 5", "stone5", "", "x".repeat(49), 5, "(1, 2)", "danger!", "Cobblestone, 3 away"]) expect(parseHeightGrid(withName(bad), true).isErr()).toBe(true);
+		expect(parseHeightGrid({ ...LAVA_GRID, names: LAVA_GRID.names.slice(1) }, true).isErr()).toBe(true);
+		expect(parseHeightGrid({ ...LAVA_GRID, names: LAVA_GRID.names.map((row) => row.slice(1)) }, true).isErr()).toBe(true);
+		expect(parseHeightGrid({ ...LAVA_GRID, x: 1 }, true).isErr()).toBe(true);
+	});
+
+	test("--grid-names without --height-grid stops at startup", () => {
+		const run = Bun.spawnSync([process.execPath, "src/main.ts", "go", "--grid-names"], { cwd: join(import.meta.dir, ".."), stderr: "pipe", stdout: "pipe" });
+		expect(run.exitCode).toBe(2);
+		expect(run.stderr.toString()).toContain("--grid-names needs --height-grid");
 	});
 
 	test("half blocks parse", () => {
@@ -105,6 +177,28 @@ describe("a run with the height grid on", () => {
 			expect(packet.heightGrid).toBe(renderHeightGrid(GRID));
 			expect(controlContext(packet, new Uint8Array()).state.height_grid).toBe(renderHeightGrid(GRID));
 			expect(stateText(controlContext(packet, new Uint8Array()).state)).toEndWith(shown);
+		}
+	});
+});
+
+describe("a run with the height grid and its names on", () => {
+	test("the main model and the movement controller read the names, one text for all of them", async () => {
+		const h = await Harness.create({ sim: { heightGrid: LAVA_GRID } });
+		open.push(h);
+		await h.start();
+		await h.run(30_000);
+		const rendered = renderHeightGrid(LAVA_GRID);
+		expect(rendered).toContain("centre: 0 Grass Block | 0 Grass Block | ? Lava | <=-1? Lava | ?");
+		const pictured = h.agent.requests.flatMap(userBlocks).filter((blocks) => blocks.some((b) => b.type === "image"));
+		expect(pictured.length).toBeGreaterThan(0);
+
+		for (const blocks of pictured) expect(blocks.at(-1)).toEqual({ type: "text", text: `Height grid: ${rendered}` });
+		expect(h.movement.packets.length).toBeGreaterThan(0);
+
+		for (const packet of h.movement.packets) {
+			expect(packet.heightGrid).toBe(rendered);
+			expect(carefulText(packet)).toContain(`Height grid:\n${rendered}`);
+			expect(controlContext(packet, new Uint8Array()).state.height_grid).toBe(rendered);
 		}
 	});
 });
