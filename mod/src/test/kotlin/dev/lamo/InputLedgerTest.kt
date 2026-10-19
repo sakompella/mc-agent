@@ -18,7 +18,7 @@ class InputLedgerTest {
     @Test
     fun `an input is reported applied only after the drain applied it, and in the order it was queued`() {
         val ledger = InputLedger(capacity = 8)
-        val numbers = (1L..5L).map { ledger.offer(request(it)) }
+        val numbers = (1L..5L).map { ledger.offer(request(it), 0) }
         assertEquals((1L..5L).toList(), numbers)
         assertEquals(0L, ledger.applied.seq)
 
@@ -36,9 +36,18 @@ class InputLedgerTest {
     }
 
     @Test
+    fun `what was applied says when the bridge received its newest input`() {
+        val ledger = InputLedger(capacity = 4)
+        ledger.offer(request(1), receivedAtMs = 900)
+        ledger.offer(request(2), receivedAtMs = 950)
+        ledger.drain(nowMs = 1_000) { true }
+        assertEquals(InputLedger.Applied(seq = 2, atMs = 1_000, receivedAtMs = 950), ledger.applied)
+    }
+
+    @Test
     fun `a drain with nothing queued leaves what was applied as it was`() {
         val ledger = InputLedger(capacity = 4)
-        ledger.offer(request(1))
+        ledger.offer(request(1), 0)
         ledger.drain(nowMs = 10) { true }
         ledger.drain(nowMs = 20) { error("nothing is queued") }
         assertEquals(InputLedger.Applied(seq = 1, atMs = 10), ledger.applied)
@@ -47,11 +56,11 @@ class InputLedgerTest {
     @Test
     fun `a full queue takes no number, and the next input accepted continues the count`() {
         val ledger = InputLedger(capacity = 2)
-        assertEquals(1L, ledger.offer(request(1)))
-        assertEquals(2L, ledger.offer(request(2)))
-        assertNull(ledger.offer(request(3)))
+        assertEquals(1L, ledger.offer(request(1), 0))
+        assertEquals(2L, ledger.offer(request(2), 0))
+        assertNull(ledger.offer(request(3), 0))
         ledger.drain(nowMs = 5) { true }
-        assertEquals(3L, ledger.offer(request(4)))
+        assertEquals(3L, ledger.offer(request(4), 0))
         val applied = ArrayList<Long>()
         ledger.drain(nowMs = 6) { applied += it.holdMs; true }
         assertEquals(listOf(4L), applied)
@@ -71,7 +80,7 @@ class InputLedgerTest {
                 start.await()
                 repeat(perThread) { i ->
                     val tag = (thread * perThread + i + 1).toLong()
-                    offered[ledger.offer(request(tag))!!] = tag
+                    offered[ledger.offer(request(tag), 0)!!] = tag
                 }
             }
         }
@@ -93,7 +102,7 @@ class InputLedgerTest {
         var drained = 0L
         for (round in rounds) {
             val tags = round.indices.map { drained + it + 1 }
-            tags.forEach { assertEquals(it, ledger.offer(request(it))) }
+            tags.forEach { assertEquals(it, ledger.offer(request(it), 0)) }
             round.forEachIndexed { i, refuses -> if (refuses) refusedByNumber += tags[i] }
             ledger.drain(nowMs = 1) { it.holdMs !in refusedByNumber }
             drained += round.size

@@ -91,8 +91,9 @@ internal object GlFrameCapture {
         try {
             Lamo.convert.execute {
                 try {
+                    val start = System.nanoTime()
                     val image = FramePixels.image(FramePixels.rgbaBottomUp(pixels, w, h), w, h)
-                    Lamo.newest = Lamo.Frame(frameId, at, readback, image, screen)
+                    Lamo.newest = Lamo.Frame(frameId, at, readback, (System.nanoTime() - start) / 1e6, image, screen)
                 } finally {
                     Lamo.busy.set(false)
                 }

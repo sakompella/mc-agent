@@ -77,8 +77,8 @@ object Lamo : ClientModInitializer {
 
     @Volatile private var running: Running? = null
 
-    /** [screenId] is the [ScreenIdentity] number of the screen the frame was drawn with. */
-    internal class Frame(val id: Long, val capturedAt: Long, val readbackMs: Double, val image: BufferedImage, val screenId: Long)
+    /** [screenId] is the [ScreenIdentity] number of the screen the frame was drawn with. [convertMs] is the time to turn the read pixels into [image]. */
+    internal class Frame(val id: Long, val capturedAt: Long, val readbackMs: Double, val convertMs: Double, val image: BufferedImage, val screenId: Long)
 
     private fun daemon(runnable: Runnable, name: String) = Thread(runnable, name).apply { isDaemon = true }
 
@@ -188,9 +188,10 @@ object Lamo : ClientModInitializer {
     private fun convert(image: NativeImage, id: Long, at: Long, readback: Double, screenId: Long) {
         try {
             image.use {
+                val start = System.nanoTime()
                 val copy = BufferedImage(it.width, it.height, BufferedImage.TYPE_INT_RGB)
                 copy.setRGB(0, 0, it.width, it.height, it.pixels, 0, it.width)
-                newest = Frame(id, at, readback, copy, screenId)
+                newest = Frame(id, at, readback, (System.nanoTime() - start) / 1e6, copy, screenId)
             }
         } catch (e: Exception) {
             LOG.warn("Frame conversion failed", e)

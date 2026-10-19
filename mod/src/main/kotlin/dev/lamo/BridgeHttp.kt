@@ -7,6 +7,7 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.net.URLDecoder
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.Semaphore
 import java.util.regex.Pattern
 import javax.imageio.IIOImage
@@ -28,8 +29,9 @@ internal object BridgeHttp {
     private val queryParts = Pattern.compile("&")
 
     fun handle(x: HttpExchange, config: BridgeConfig) {
+        val received = System.nanoTime()
         try {
-            route(x, config)
+            route(x, config, received)
         } catch (e: IllegalArgumentException) {
             json(x, 400, mapOf("error" to (e.message ?: "Invalid request")))
         } catch (e: Exception) {
@@ -40,7 +42,13 @@ internal object BridgeHttp {
         }
     }
 
-    private fun route(x: HttpExchange, config: BridgeConfig) {
+    /** A `Server-Timing` header value: each part's duration in ms, to 0.1 ms, e.g. `encode;dur=8.4, serve;dur=9.0`. */
+    internal fun serverTiming(vararg parts: Pair<String, Double>) = parts.joinToString(", ") { (name, ms) -> "$name;dur=${"%.1f".format(Locale.ROOT, ms)}" }
+
+    private fun msSince(nanos: Long) = (System.nanoTime() - nanos) / 1e6
+
+    /** [received] is the request's arrival in System.nanoTime; a timed answer reports the time from it to its headers as `serve`. */
+    private fun route(x: HttpExchange, config: BridgeConfig, received: Long) {
         val headers = x.requestHeaders
         if (!config.allowlist.allows(x.remoteAddress.address)) return json(x, 403, mapOf("error" to "Source address not allowed"))
         if (headers.containsKey("Origin")) return json(x, 403, mapOf("error" to "Browser origins are not allowed"))
@@ -80,13 +88,16 @@ internal object BridgeHttp {
             "/input" -> {
                 if (method == "GET") {
                     val applied = Lamo.INPUT.applied
-                    return json(x, 200, mapOf("applied_seq" to applied.seq, "applied_at_ms" to applied.atMs, "now_ms" to System.currentTimeMillis(), "refused_seqs" to applied.refused))
+                    return json(x, 200, mapOf("applied_seq" to applied.seq, "applied_at_ms" to applied.atMs, "received_at_ms" to applied.receivedAtMs, "now_ms" to System.currentTimeMillis(), "refused_seqs" to applied.refused))
                 }
                 expect(method, "POST")
+                val receivedAtMs = System.currentTimeMillis()
                 val body = x.requestBody.readNBytes(MAX_BODY_BYTES + 1)
                 require(body.size <= MAX_BODY_BYTES) { "Body exceeds $MAX_BODY_BYTES bytes" }
                 val input = InputRequest.parse(String(body))
-                val seq = Lamo.INPUT.offer(input) ?: return json(x, 429, mapOf("error" to "Input queue full"))
+                val seq = Lamo.INPUT.offer(input, receivedAtMs) ?: return json(x, 429, mapOf("error" to "Input queue full"))
+                x.responseHeaders.set("X-Received-At-Ms", receivedAtMs.toString())
+                x.responseHeaders.set("Server-Timing", serverTiming("serve" to msSince(received)))
                 json(x, 202, mapOf("ok" to true, "seq" to seq))
             }
             "/chat" -> when (method) {
@@ -121,7 +132,7 @@ internal object BridgeHttp {
             }
             "/frame" -> {
                 expect(method, "GET")
-                frame(x)
+                frame(x, received)
             }
             else -> json(x, 404, mapOf("error" to "Not found"))
         }
@@ -191,7 +202,7 @@ internal object BridgeHttp {
         return n
     }
 
-    private fun frame(x: HttpExchange) {
+    private fun frame(x: HttpExchange, received: Long) {
         val q = query(x.requestURI.rawQuery)
         val format = q["format"] ?: "jpeg"
         require(format == "jpeg" || format == "png") { "format must be jpeg or png" }
@@ -212,7 +223,10 @@ internal object BridgeHttp {
             } finally {
                 graphics.dispose()
             }
+            val scaleMs = msSince(start)
+            val encodeStart = System.nanoTime()
             val body = if (format == "png") PngEncoder.encode(scaled, level) else jpeg(scaled, quality)
+            val encodeMs = msSince(encodeStart)
             val headers = x.responseHeaders
             headers.set("Content-Type", "image/$format")
             headers.set("Cache-Control", "no-store")
@@ -226,7 +240,8 @@ internal object BridgeHttp {
             headers.set("X-Age-Ms", maxOf(0L, System.currentTimeMillis() - f.capturedAt).toString())
             headers.set("X-Readback-Timing", if (Lamo.VULKAN) "submit-to-callback" else "render-thread-cpu")
             headers.set("X-Readback-Ms", f.readbackMs.toString())
-            headers.set("X-Encode-Ms", ((System.nanoTime() - start) / 1e6).toString())
+            headers.set("X-Encode-Ms", (scaleMs + encodeMs).toString())
+            headers.set("Server-Timing", serverTiming("readback" to f.readbackMs, "convert" to f.convertMs, "scale" to scaleMs, "encode" to encodeMs, "serve" to msSince(received)))
             x.sendResponseHeaders(200, body.size.toLong())
             x.responseBody.write(body)
         } finally {
