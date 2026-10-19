@@ -12,7 +12,7 @@ questions. Each d1 model completed base, compact, explicit and base no-image run
 | d1-omni-600M | 0.194 / 0.201 / 0.201 | 0.481 | 0.229 / 0.477 | 0.555 / 0.744 | 107 / 138 / 582 |
 
 The category-majority action baseline is 0.8125. It receives category IDs and fits
-only train labels. No tested model reaches it. d1-3B is faster than Clef but weaker
+only train labels. None of these four models reaches it (hosted models run later do; see `DECISION_MODELS.md`). d1-3B is faster than Clef but weaker
 on this dataset. Omni is near chance and shows little image benefit on perception.
 Its no-image action accuracy exceeds its image accuracy. Neither result supports
 using these models to steer Minecraft without more work.
@@ -33,8 +33,8 @@ OpenJev timing includes HTTP transport. Clef uses its existing local MLX timing.
 
 GB means decimal gigabytes. Process RSS comes from cumulative macOS `ru_maxrss`.
 MPS figures are maximum post-call samples, not hardware high-water marks. Unified
-memory accounting overlaps, so these columns must not be added. Separate initial
-smokes peaked at 2.707 GB RSS for 3B and 5.528 GB RSS for omni during download/load.
+memory accounting overlaps, so these columns must not be added. Separate first
+checks peaked at 2.707 GB RSS for 3B and 5.528 GB RSS for omni during download/load.
 The full runs reused cached weights. Earlier Clef and OpenJev results do not record
 comparable process memory.
 

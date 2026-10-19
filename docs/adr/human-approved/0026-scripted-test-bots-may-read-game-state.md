@@ -14,7 +14,7 @@ Live tests may use scripted bots (mineflayer) as other players. They live in the
 
 ## Consequences
 
-The pinned mineflayer 4.39.0 loses knockback on 1.21.11 (mineflayer#4167) and needs a local patch until upstream fixes it. A viewer for the user (a 3D view of the world fed by the mod) is a separate, undecided stretch goal: its data feed would carry hidden state over the mod, so it needs its own ADR first.
+The pinned mineflayer 4.39.0 loses knockback on 1.21.11 (mineflayer#4167) and needs a local patch until upstream fixes it. A viewer for the user (a 3D view of the world fed by the mod) is a separate, undecided stretch goal: its data feed would carry hidden state over the mod, so it needs its own ADR first. That is now ADR-0027.
 
 ## Evidence
 

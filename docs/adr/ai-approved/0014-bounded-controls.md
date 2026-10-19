@@ -2,7 +2,7 @@
 
 - Status: superseded by ADR-0021 (agent decision, 2026-10-15)
 - Date: 2026-10-09
-- Approved by: Agent, 2026-10-09 (not yet approved by the owner)
+- Approved by: Agent, 2026-10-09 (not yet approved by the user)
 
 ## Context
 
@@ -18,7 +18,7 @@ Blocking TS violated "one action" in 4 lava runs before the v0.1 port.
 
 ## Evidence
 
-docs/V0_1.md, _research/python_vs_ts_diff_sol.md
+docs/history/v0-1.md, _research/python_vs_ts_diff_sol.md
 
 ## Superseded (2026-10-15)
 

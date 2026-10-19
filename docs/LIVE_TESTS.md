@@ -81,13 +81,13 @@ Every scene must pass `problems(scene)` before it runs. All blocks are inside th
 
 ### The suite
 
-`liveeval/suites/v1.json` lists 20 layouts as family, seed and the scene's digest: `gold` 0 and 6; `lava` 0, 1, 3 and 6; `lava_side` 1, 4 and 5; `two_pools` 1, 2 and 6; `cliff` 1, 2 and 7; `search` 0 and 4; `wall` 1, 3 and 6. Ten of them have lava and three have a pit. A suite fails to load if a layout no longer builds the scene with that digest, so a change to the generator cannot pass for the old layout. Add a suite as a new file; do not edit `v1`. Newer suites may swap a layout: `grid-names` replaced `cliff` 0 with `cliff_ledge` 0 on 2026-10-19, and every results row keeps its `scene_digest`, so the rows from before and after the swap can be told apart.
+`liveeval/suites/v1.json` lists 20 layouts as family, seed and the scene's digest: `gold` 0 and 6; `lava` 0, 1, 3 and 6; `lava_side` 1, 4 and 5; `two_pools` 1, 2 and 6; `cliff` 1, 2 and 7; `search` 0 and 4; `wall` 1, 3 and 6. Ten of them have lava and three have a pit. A suite fails to load if a layout no longer builds the scene with that digest, so a change to the generator cannot pass for the old layout. `liveeval/suites/grid-names.json` holds seed 0 of `lava`, `lava_side`, `two_pools`, `cliff_ledge`, `gold` and `step_beside`. `liveeval/suites/claim-reach.json` holds `gold` 0 and 6, `step_beside` 1 and `doorway` 4, the claim A/B scenes. `liveeval/suites/cliff-ledge.json` holds `cliff_ledge` 0 to 3. Add a suite as a new file; never edit `v1`. Newer suites may swap a layout: `grid-names` replaced `cliff` 0 with `cliff_ledge` 0 on 2026-10-19, and every results row keeps its `scene_digest`, so the rows from before and after the swap can be told apart.
 
 `uv run --with pillow python -m liveeval sheet --suite v1` builds each scene, puts `lamo` on the start pose, grabs the bridge frame, restores the arena and draws a labelled contact sheet (`logs/sheet-v1.png`, with each frame in `logs/sheet-v1/`). Pillow is needed only for the sheet. Look at the sheet after any change to the generator.
 
 ### Comparing arms
 
-An arm is a JSON file: `{"label": "cruise-decider", "agent_cmd": "bun --env-file=.env run agent-ts/src/main.ts", "agent_args": "--mode cruise --instinct decider"}`. Only `label` is required. Without `agent_cmd` the arm runs `agent-ts/src/main.ts` of the checkout that runs `compare`, so it follows the code you have checked out. `liveeval/arms/` holds `async.json` (the default agent), `careful-haiku.json`, `careful-sonnet.json` and `cruise-decider.json`. Give `agent_cmd` an absolute path only to compare another worktree's code on purpose; such an arm goes stale when that worktree is merged or removed, so keep it out of `liveeval/arms/`.
+An arm is a JSON file: `{"label": "cruise-decider", "agent_cmd": "bun --env-file=.env run agent-ts/src/main.ts", "agent_args": "--mode cruise --instinct decider"}`. Only `label` is required. Without `agent_cmd` the arm runs `agent-ts/src/main.ts` of the checkout that runs `compare`, so it follows the code you have checked out. `liveeval/arms/` holds `async.json` (the default agent, no flags), `careful-haiku.json`, `careful-sonnet.json` and `cruise-decider.json` (each also with `--height-grid`, which their labels don't say), `grid-names/` the six arms of the height-grid names A/B, and `stop-hands-back/` four arms (careful Haiku and cruise Decider, each with and without `--stop-hands-back`). Give `agent_cmd` an absolute path only to compare another worktree's code on purpose; such an arm goes stale when that worktree is merged or removed, so keep it out of `liveeval/arms/`.
 
 ```sh
 python -m liveeval compare --suite v1 --arms liveeval/arms/async.json other.json --passes 2
@@ -133,7 +133,7 @@ So 10 runs per arm see almost nothing: 4 of 10 against 6 of 10 has a 5% chance o
 | --- | --- |
 | `reached_target`, `time_to_reach_s` | The player came within 2.5 blocks of the gold |
 | `family`, `seed`, `scene_digest`, `has_lava`, `has_drop` | Which scene ran. The digest names its exact blocks, pose and objective |
-| `fall_entries` | Times the player dropped 1.5 blocks below the ground it started on: off a platform or into a pit. 0 where the scene has no platform |
+| `fall_entries` | Drops more than 1.5 blocks below the ground the player started on, off a platform or into a pit. One drop is one fall until the feet are back at ground level, so jumps inside a pit do not add falls. 0 where the scene has no platform |
 | `run_id`, `run_dir` | The run's directory, `logs/runs/<run-id>/` |
 | `start_distance`, `min_distance`, `final_distance` | Distance to the gold |
 | `lava_entries` | Times the player entered lava (an integer, 0 where the scene has no lava) |
@@ -177,8 +177,4 @@ The server's events go in the run directory as `server.jsonl`, beside `steps.jso
 
 The client's FOV went from 70 to 90 on 2026-10-15 (ADR-0004). Do not pool runs from before that date with later ones.
 
-The rows below, except the v1 baseline, were measured with the Python agent (v0.1 and its experiments), before it was removed (ADR-0018). `--backend` and the Haiku, Luna, planner and vote modes were flags of that agent. The async TS harness has its own live results in `agent-ts/README.md`.
-
-### Offline decision eval
-
-This is a separate test on 168 RCON-built screenshots. Numbers are in `../eval/scores.json` and the write-up is in `../eval/DECISION_MODELS.md`. The best move score was Perplexity Decider (85 to 86%, 0.34 s), then Cloudflare Clef 27B (80 to 84%). Every model scored about 50% on obstacles. The eval overstates all models, because the question sets reveal the scene type. A no-pixel prior scores 64.6%. The reviewer's report is `_research/full_review.md` (gitignored, so it exists only in the main checkout).
+Results from before the mind (the v0.1 Python agent, the goal-first harness and the first async agent, 2026-10-09 and 2026-10-10) are in history/live-results-2026-10-09.md. Reports for the rows below are in `.audit/ticket-program/reports/` (local only); run directories are under `logs/runs/` and results files under `logs/compare/`.

@@ -2,9 +2,9 @@
 
 The model sees one PNG, an objective, and candidate choices. RCON labels and scene provenance are never sent to it. `DESIGN.md` defines the dataset and score conventions. `manifest.jsonl` is model-agnostic. `rejections.jsonl` records failed construction passes. `contact_sheets/` is for the label audit only.
 
-## Regenerate on the M4
+## Regenerate on the client machine
 
-The guarded hidden client and server must already be up. Never launch Minecraft on the M5.
+The guarded hidden client and server must already be up (`../RUNBOOK.md`). Never launch Minecraft on the inference host.
 
 ```sh
 python3 tools/eval_gen.py
@@ -17,9 +17,9 @@ python3 eval/validate.py
 
 The generator uses disposable arenas and temporary block clones for natural scenes. Steps sit one block ahead and tall walls are at most six blocks away. Hazards are at 3-6 blocks; hostile mobs are at 2-5 blocks. Cliffs are six-block-deep dry pits. Skeletons wear helmets to prevent sunlight burning without a floating roof. It loads chunks before building, restores natural blocks, kills its tagged mobs, closes menus, and resets difficulty. RCON errors fail the run. Check the guard before continuing after any failure. Natural regeneration assumes the existing server world, including earlier terrain edits. The world seed is recorded in METADATA.json and case provenance. Surface height comes from the loaded heightmap; the exact pose and commands are recorded. World entity state and natural leaf decay are not snapshotted by clone, so this is block restoration, not a transactional world rollback.
 
-## Run local Clef on the M5 only
+## Run local Clef on the inference host only
 
-Copy this directory into `~/sandbox/clef-minecraft-bench/eval`. Use that repo's environment. No Minecraft files or Java processes belong there.
+The inference host (`RUNBOOK.md` says which machine) runs only Python inference the user approved, in `~/sandbox`. Copy this directory into `~/sandbox/clef-minecraft-bench/eval`. Use that repo's environment. No Minecraft files or Java processes belong there.
 
 ```sh
 cd ~/sandbox/clef-minecraft-bench
@@ -33,7 +33,7 @@ Runs are resumable by case ID and prompt variant. The runner fingerprints model-
 
 ## Instinct variants and label versions
 
-The agent does not ask the eval's 9-action question. It asks its own movement question (`agent-ts/src/policy/classifier.ts`). Two variants ask that question instead, with the same perception questions, image and objective-only state as `base`: `instinct_v0` (the agent's 10 choices as on main) and `instinct_v1` (adds `jump-forward` after `forward-medium`). Existing variants' inputs are unchanged, so old result files still score the same.
+The agent does not ask the eval's 9-action question. It asks its own movement question (`MOVEMENT_CHOICE_CRITERIA` and `INSTINCT_CHOICE_SET` in `agent-ts/src/policy/policy.ts`). Two variants ask that question instead, with the same perception questions, image and objective-only state as `base`: `instinct_v0` (the agent's 10 choices before `jump-forward`) and `instinct_v1` (adds `jump-forward` after `forward-medium`, the 11 choices the agent asks today). Existing variants' inputs are unchanged, so old result files still score the same.
 
 | Variant | Action question | Labels |
 |---|---|---|
@@ -59,7 +59,7 @@ One more variant, `instinct_axes` (`eval/results/2026-10-18-instinct-axes.md`): 
 
 An audit of the 144 action cases in `manifest.jsonl` found no case where holding two keys at once is the right short control, except walk plus turn (turning alone is already accepted there) and walk plus jump (the 12 steps). So the flat instinct question (one of 11 options, one axis each) and the per-axis question (`instinct_axes`: walk, strafe, jump, turn, and hand-back) could not be compared fairly. `manifest-combined-v1.jsonl` is a second, small case set for that: 24 cases, 4 templates x 6, images in `images/combined-v1/`. It is separate from `manifest.jsonl`, which is not touched.
 
-Build and check it like the main set (on the M4, with the stack up; `tools/eval_combined.py` wraps `eval_gen.py`'s capture):
+Build and check it like the main set (on the client machine, with the stack up; `tools/eval_combined.py` wraps `eval_gen.py`'s capture):
 
 ```sh
 python3 tools/eval_combined.py                    # or --id combined-007, --template doorway, --setting arena
@@ -103,7 +103,7 @@ What each template's best tuple is, per level, comes from the code (`python3 -c 
 
 `python3 eval/combined_report.py` scores `instinct_v1` and `instinct_axes` runs on this set (acceptable, best, simulated progress from the stored geometry, pressed, false and missed jumps, per template; `--stem`, `--examples`). The results are in the last section of `eval/results/2026-10-18-instinct-axes.md` and `eval/results/combined_v1_report_20261018.md`. `instinct_labels.py` reads an action question's `acceptable_tuples` as it is.
 
-## Score on the M4
+## Score
 
 ```sh
 python3 eval/score.py --results eval/results/minecraft_eval.jsonl
@@ -117,9 +117,9 @@ Stored detector rows (`perception/*_baseline`, `<detector>.jsonl` with a `frames
 
 `eval_run.py --backend clef_cloud` requires `CF_ACCOUNT_ID` and `CF_API_TOKEN`. Optional `CF_CLEF_MODEL` defaults to `@cf/cloudflare/clef-flash`. Use a different results file for the larger `@cf/cloudflare/clef` model. `--backend djev` requires `DJEV_BASE_URL`; `DJEV_API_KEY` and `DJEV_MODEL` are optional for your own server. The shared adapter posts to `/v1/systemone` for DJev and the Workers AI account URL for Clef. `EVAL_REQUESTS_PER_MINUTE` defaults to 20 for Clef cloud and 60 for DJev. HTTP retry/backoff and resumability are built in. Live runs of `@cf/cloudflare/clef-flash` and `@cf/cloudflare/clef` are in `results/clef_cloud_*`; the result label is `clef_cloud_flash` or `clef_cloud_27b` by model, and `--no-image` is allowed. Token and cost summary: `results/clef_cloud_usage.json`. Set `CF_TOKEN_FILE` to the Cloudflare CLI config to reread an expired OAuth token on 401.
 
-Sources checked 2026-10-07: DJev server https://raw.githubusercontent.com/mmastrac/djev/main/structured_server.py (request parsing and `jev_answer` inspected directly); Cloudflare https://developers.cloudflare.com/workers-ai/models/clef-flash/ and https://blog.cloudflare.com/clef-decision-models/ (see `_research/decision_models.md`, direct docs fetch returned 403). The Cloudflare envelope still needs one credentialed live smoke test. Local runtime revision is pinned by `minecraft_control/clef_runtime.py` on the M5. Minecraft/Fabric provenance is in `bridge/README.md`; version metadata sources are https://meta.fabricmc.net and https://api.modrinth.com/v2.
+Sources checked 2026-10-07: DJev server https://raw.githubusercontent.com/mmastrac/djev/main/structured_server.py (request parsing and `jev_answer` inspected directly); Cloudflare https://developers.cloudflare.com/workers-ai/models/clef-flash/ and https://blog.cloudflare.com/clef-decision-models/ (see `_research/decision_models.md`, direct docs fetch returned 403). Local runtime revision is pinned by `minecraft_control/clef_runtime.py` (a copy is in `clef-m5/`; the inference host runs its own). Minecraft/Fabric provenance is in `mod/README.md`; version metadata sources are https://meta.fabricmc.net and https://api.modrinth.com/v2.
 
-## Run d1 on the M5 only
+## Run d1 on the inference host only
 
 Use the same `~/sandbox/clef-minecraft-bench` checkout as local Clef. Keep d1 dependencies in a
 separate environment so they do not change Clef's environment. MPS is required. The adapter does not
@@ -163,7 +163,9 @@ transformers, model downloads, or an MPS device.
 
 ## Local logit backends and the scene probe (CPU, any host with the deps)
 
-`eval/results/2026-10-19-local-policy-exp1.md` has the first run of these three backends. They run in their own Python environment: torch (CPU wheel is enough), transformers ≥5.20, pillow and huggingface_hub, plus numpy and scipy for the probe. Keep that environment apart from the repo's. They load pinned Hugging Face revisions (`--revision` takes a SHA or a ref; a ref is resolved to its SHA once and recorded in every result row). On a shared host, cap the threads (`OMP_NUM_THREADS`) and use `nice`. Each runs at concurrency one.
+`eval/results/2026-10-19-local-policy-exp1.md` has the first run of these three backends. They run in their own Python environment: torch (CPU wheel is enough), transformers ≥5.20, pillow and huggingface_hub, plus numpy and scipy for the probe. Keep that environment apart from the repo's. They load pinned Hugging Face revisions (`--revision` takes a SHA or a ref; a ref is resolved to its SHA once and recorded in every result row). On a shared host, cap the threads (`OMP_NUM_THREADS`) and use `nice`. Each runs at concurrency one. The first run was on server-box, under `~/lamo/sandbox/local-policy` with the Hugging Face cache in `~/lamo/cache/huggingface` (all our work there lives under `~/lamo`, `../RUNBOOK.md`).
+
+Verdict of that run (2026-10-19): none of the three passes its gates, so the agent keeps the Decider with Mercury Decide as backup. Qwen3-VL-2B and decider-2b-vision get 38 of 144 acceptable `instinct_v1` actions against 125 to 127 for the hosted models. The probe separates hostile mobs well but finds almost no lava, water or cliff (2 of 24; 74 of 96 on the hazard question, mostly from correct `none` answers). A later run of d1-ultra on `instinct_v1` got 124 of 144, one short of the gate (`results/liquid_d1_ultra_instinct_v1_20261019_eval.jsonl`, addendum in the results doc).
 
 | Backend | Model | Readout |
 |---|---|---|

@@ -2,11 +2,11 @@
 
 - Status: superseded by 0040
 - Date: 2026-10-09
-- Approved by: Owner, 2026-10-07 and 2026-10-09
+- Approved by: the user, 2026-10-07 and 2026-10-09
 
 ## Context
 
-The M5 Mac must not run Minecraft. The owner moved the server off the M4 on 2026-10-09.
+The M5 Mac must not run Minecraft. The user moved the server off the M4 on 2026-10-09.
 
 ## Decision
 

@@ -20,13 +20,13 @@ duration of its own, so a drive would stop between slow instinct calls. The Deci
   and the input controller renews it in 250 ms leases until then, until a newer hold or a stop replaces it, or until the fence goes. Only
   instinct in cruise may propose one. There is no new horizon: cruise does not stop by itself between slow calls.
 - **Instinct keeps the Decider's question set.** Instinct is `classifierPolicy` with the movement questions and choice ids, so the
-  benchmark still describes it and the saved request bodies do not change. Only the mapping differs: a step is a drive in its direction, a
+  benchmark still describes it and the saved request bodies do not change. ADR-0036 (ai-approved, not yet approved by the user) adds one choice, `jump-forward`. Only the mapping differs: a step is a drive in its direction, a
   small turn is a look beside the drive, stop lets go, and the hand-backs are as before.
 - **A failure streak lets the drive lapse.** After three failed instinct calls in a row the drive's lease is no longer renewed, so its
   keys let go when the lease that is out ends. No fence moves and nothing is released. The instruction stands, the ended drive stays in
   the hold slot, and the mind gets one urgent notice per streak. Instinct keeps trying under the backoff; its next admitted answer drives
   again. Careful movement keeps its old behaviour: it stops and the instruction is cleared.
-- **The CLI.** `--mode cruise|careful` (default careful), `--instinct decider|haiku` (cruise; default decider) and `--movement
+- **The CLI.** `--mode cruise|careful` (default careful), `--instinct decider|haiku` (cruise; default decider; `decider-flash` and `mercury`, on the same service, came later; ADR-0019 covers only the Decider, see `docs/KNOWN_ISSUES.md`) and `--movement
   sonnet|haiku` (careful; default sonnet, both with adaptive thinking at medium effort). A run with no flags makes no Decider call. `--movement decider` stops with a message that names the new flags. The manifest
   records `action_mode`, `instinct` and `movement`.
 

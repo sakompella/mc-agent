@@ -2,11 +2,11 @@
 
 - Status: superseded by [0020](0020-async-agent-only.md) for the choice of agent. The removal of the Python agent stands.
 - Date: 2026-10-09
-- Approved by: Owner, 2026-10-09
+- Approved by: the user, 2026-10-09
 
 ## Context
 
-ADR-0008 made two TypeScript harnesses and kept the Python loop as the reference "until a TS harness matches it live". The async harness (`agent-ts/`) now sends v0.1's request, and the owner decided it is the agent.
+ADR-0008 made two TypeScript harnesses and kept the Python loop as the reference "until a TS harness matches it live". The async harness (`agent-ts/`) now sends v0.1's request, and the user decided it is the agent.
 
 The evidence, all from 2026-10-09:
 
@@ -23,11 +23,11 @@ The async TS harness is the agent. The Python agent is removed from the tree: th
 - The Python agent lives on in git history. The loop is at tag `v0.1`. The runners (`fast_eval`, `vote_eval`, `prompt_eval`, `prompt_live`) and the other backends are in commit `1562446`, the last one that has them.
 - The prompt files moved to `prompts/`, read by both TS harnesses.
 - Nothing compares live against Python from now on. The saved golden fixtures (`agent-ts/test/fixtures/v01_requests.json`, `agent-ts-blocking/test/fixtures/python-golden.json`) are frozen records of v0.1's request. The scripts that ran Python beside the harnesses are gone.
-- `agent-ts-blocking/` stays until the owner decides about it.
+- `agent-ts-blocking/` stays until the user decides about it.
 - This supersedes the line in ADR-0008 that Python stays the reference. A new Python agent needs a new ADR.
 - ADRs 0001, 0010 and 0011 name `agent/live_eval.py` and `agent/prompts/`. Those are now `liveeval/run.py` and `prompts/`.
 - At 10 runs the live comparison cannot show that the harness adds no risk. A seeded set of layouts with at least 20 runs a variant is the next test.
 
 ## Evidence
 
-agent-ts/README.md, docs/V0_1.md, docs/AGENT_LOOP.md
+agent-ts/README.md, docs/history/v0-1.md, docs/history/agent-loop-2026-10-09.md

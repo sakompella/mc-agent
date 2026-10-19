@@ -2,11 +2,11 @@
 
 - Status: accepted
 - Date: 2026-10-10
-- Approved by: Owner, 2026-10-10
+- Approved by: the user, 2026-10-10
 
 ## Context
 
-ADR-0008 made two TypeScript harnesses, and ADR-0018 made the goal-first one (`agent-ts/`, one rebuilt v0.1-style request per step) the agent while keeping the blocking one (`agent-ts-blocking/`) until the owner decided. Live comparisons between them were mostly noise. The agent being built now is the async design in `docs/AGENT_DESIGN.md`: one long-lived conversation, mostly async tools, a movement controller and a GUI controller.
+ADR-0008 made two TypeScript harnesses, and ADR-0018 made the goal-first one (`agent-ts/`, one rebuilt v0.1-style request per step) the agent while keeping the blocking one (`agent-ts-blocking/`) until the user decided. Live comparisons between them were mostly noise. The agent being built now is the async design in `docs/AGENT_DESIGN.md`: one long-lived conversation, mostly async tools, a movement controller and a GUI controller.
 
 ## Decision
 
@@ -21,4 +21,4 @@ ADR-0008 and ADR-0018's choice of agent are superseded. Until the new agent play
 
 ## Evidence
 
-The owner's decision on 2026-10-10. Tag `harnesses-final` (deb55e0).
+The user's decision on 2026-10-10. Tag `harnesses-final` (deb55e0).

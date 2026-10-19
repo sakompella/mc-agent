@@ -4,9 +4,9 @@
 Usage: run_hidden_client.py INSTANCE {title,world} [--deadline-ms N] [--sample-ms P] [--handshake-ms M]
 
   title: no quick-play; the game stops at the title screen.
-  world: quick-play into the server from client/make_launch_cmd.py (127.0.0.1:25565).
+  world: quick-play into the server from client/make_launch_cmd.py (MC_SERVER_HOST:MC_SERVER_PORT of run/site.env).
 
-The mod jar in client/INSTANCE/mods must be byte-identical to bridge/build/libs. The guard kills the
+The mod jar in client/INSTANCE/mods must be byte-identical to mod/build/libs/lamo-0.1.0.jar. The guard kills the
 whole process group if the game is frontmost, shows any on-screen window, or never writes the
 handshake. Prints the guard's JSON summary; logs go to logs/hidden-client/.
 """
