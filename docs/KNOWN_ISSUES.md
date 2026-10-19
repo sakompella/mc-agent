@@ -8,7 +8,7 @@ In the claim A/Bs of 2026-10-18 and 2026-10-19, today's agent claimed early in 1
 
 ## 2. Cruise drives past a reached target
 
-Most runs that reached the target and never claimed it drove through it: in the claim-next A/B, 22 of 27 went more than 5 blocks past, a median 2.2 s after reaching, and in 18 no picture reached the mind in between. Instinct often answers `stop` near the target (52 of 93 stops within 2.5 blocks, over 200 runs), but under the standing instruction its next answer drives on. Instinct has no answer for "the instruction is done". Two switches test fixes on unmerged branches: `--instinct-done` (`claim-next`) cut walk-offs from 7 to 4 of 20 (not significant) and raised early claims from 1 to 5, from hand-backs at about 3 blocks; `--stop-hands-back` (`stop-hands-back`, instinct's stop hands back to the mind) has no live result yet.
+Most runs that reached the target and never claimed it drove through it: in the claim-next A/B, 22 of 27 went more than 5 blocks past, a median 2.2 s after reaching, and in 18 no picture reached the mind in between. Instinct often answers `stop` near the target (52 of 93 stops within 2.5 blocks, over 200 runs), but under the standing instruction its next answer drives on. Instinct has no answer for "the instruction is done". Two switches test fixes: `--instinct-done` (`claim-next`, an unmerged branch) cut walk-offs from 7 to 4 of 20 (not significant) and raised early claims from 1 to 5, from hand-backs at about 3 blocks; `--stop-hands-back` (on main, off by default; instinct's stop hands the instruction back to the mind) has no live result yet; the combined claim A/B will measure it.
 
 The mind can also call `reconsider` again and again with no new picture while a drive runs (run `20261019-060519-gold-6-careful-haiku`, 19.6 to 30.2 s).
 
@@ -35,5 +35,5 @@ Two rules are not yet met (`CONTROL_CONTRACT.md`, "Not yet met"): the mind's dir
 ## 7. Smaller
 
 - A `liveeval` unit test took the live `run/arena.lock` while a compare waited on it (2026-10-18). Tests should use their own lock file.
-- `agent-ts` `bun test` failed one test in 1 of 3 full runs on 2026-10-19 (branch `stop-hands-back`), and passed in the other two. The test is not yet named.
+- `agent-ts` `bun test` failed one test in 1 of 3 full runs on 2026-10-19 (branch `stop-hands-back`, since landed), and passed in the other two. The test is not yet named.
 - World backups from 2026-10-09 (the first server's world and the old ClefBot player file) are in the ignored `backups/` folder of the main checkout. The current server host's world was made fresh from the seed, so the old stone floor at the spawn is not in it.

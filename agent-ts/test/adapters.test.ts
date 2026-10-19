@@ -619,6 +619,19 @@ describe("the movement controller on a classifier", () => {
 		});
 	});
 
+	test("with stop handing back, instinct's stop on the game screen hands back and every other answer reads as without it", () => {
+		hegel.test((tc) => {
+			const choice = tc.draw(gs.sampledFrom(choiceIds(INSTINCT_CHOICE_SET)));
+			const screen = tc.draw(gs.sampledFrom(["game", "inventory"] as const));
+			const packet = controlPacket({ screen });
+			const without = resultOf(packet, answers(choice), INSTINCT_CHOICE_SET).unwrap("result");
+			const withStop = resultOf(packet, answers(choice), INSTINCT_CHOICE_SET, true).unwrap("result");
+
+			if (choice === "stop" && screen === "game") return expect(withStop).toMatchObject({ kind: "hand-back", reason: "unsure" });
+			expect(withStop).toEqual(without);
+		});
+	});
+
 	test("the control context holds nothing but the instruction, the screen kind, the held input and two outcomes (ADR-0001)", () => {
 		const context = controlContext(controlPacket(), PNG);
 		expect(Object.keys(context.state).sort()).toEqual(["input_held", "last_outcomes", "objective", "screen"]);

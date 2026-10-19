@@ -1,0 +1,25 @@
+{
+ "name": "claim-reach",
+ "layouts": [
+  {
+   "family": "gold",
+   "seed": 0,
+   "digest": "2f45c115aa89"
+  },
+  {
+   "family": "gold",
+   "seed": 6,
+   "digest": "03250b373b27"
+  },
+  {
+   "family": "step_beside",
+   "seed": 1,
+   "digest": "9754509d15f5"
+  },
+  {
+   "family": "doorway",
+   "seed": 4,
+   "digest": "c4ed2cf0f381"
+  }
+ ]
+}
