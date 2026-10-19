@@ -499,7 +499,7 @@ class JevSystemOne:
         elif backend == "pplx":
             self.url = "https://openrouter.ai/api/alpha/decisions"
             key = os.environ["OPENROUTER_API_KEY"]
-            self.model = os.environ.get("PPLX_MODEL", "perplexity/pplx-decider-v1.1-27b")
+            self.model = os.environ.get("PPLX_MODEL", "perplexity/pplx-decider-v1.2-20261016")
             self.headers_extra = {"User-Agent": "clef-minecraft-eval/1.0"}
             self.interval = pacing_interval("60")
         elif backend == "jev":
