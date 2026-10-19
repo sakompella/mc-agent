@@ -12,7 +12,7 @@ Paper 1.21.11 build 132, started by `server/run.sh`. The script pins the build a
 
 | Setting | Value |
 | --- | --- |
-| Host | `server-box`, `~/mc-server/server`, `server/run.sh` over ssh (no systemd unit), OpenJDK 21.0.12.1 from the user's Nix profile |
+| Host | `server-box`, `~/lamo/server/server`, `server/run.sh` over ssh (no systemd unit), OpenJDK 21.0.12.1 from the nixpkgs revision pinned in `server/run.sh` |
 | Address | `100.64.0.7:25565` (Tailscale only), offline mode, whitelist enforced (`lamo`, `owner_player`) |
 | Java flags | Aikar's flags, `-Xms256M -Xmx3G` |
 | View and simulation distance | 6 |
