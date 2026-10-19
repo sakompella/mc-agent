@@ -69,7 +69,7 @@ This adds no listener, port or token. RCON replies are cut at 4096 bytes, too sm
 
 ## Overhead
 
-Measured 2026-10-09, on the server host of the time (the VM), with `bench/plugin_overhead.py`, which turns recording on and off every 10 s inside one server process, so JVM warm-up and drift hit both states. Tick time is the mean of `tick query` windows of 5 s.
+Measured 2026-10-09, on the server host of the time, with `bench/plugin_overhead.py`, which turns recording on and off every 10 s inside one server process, so JVM warm-up and drift hit both states. Tick time is the mean of `tick query` windows of 5 s.
 
 | Case | On | Off | On minus off |
 | --- | --- | --- | --- |

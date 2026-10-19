@@ -18,7 +18,7 @@ bun test             # offline tests against a local protocol server, no game ne
 A live check joins the real server as a bot, says one line, waits to receive a chat line (its own echo or another player's), and leaves.
 
 ```sh
-python3 bench/rcon.py "whitelist add tb_alpha"        # once per bot name, from the repo root
+python3 bench/rcon.py "whitelist add tb_alpha"        # once per bot name, from the repo root; RCON host and port come from run/site.env
 cd testbots && bun run live-check --name tb_alpha     # --logs DIR changes where the run directory goes
 python3 bench/rcon.py "whitelist remove tb_alpha"     # when the test is over
 ```
@@ -34,7 +34,7 @@ The exit code is 0 for `ok` and 1 for `failed`.
 
 ### Chat driver
 
-`bun run chat-driver --events FILE [--name tb_alpha]` joins the real server and then reads commands from stdin, one per line: `say <text>` (the text after the first space, as it is) and `leave`. Closing stdin leaves too. It appends one JSON line per event to `FILE`: `joined`, `said`, `heard` (`position` and `text`, every line it hears, its own echo and system lines too), `kicked`, `error` and `ended`, each with a UTC time `t`. It exits 0 once the bot has left or been disconnected, and 1 if it could not join. `liveeval/chat.py` (`python -m liveeval chat`) drives it, so it chooses when each message goes out.
+`bun run chat-driver --events FILE [--name tb_alpha]` joins the real server and then reads commands from stdin, one per line: `say <text>` (the text after the first space, as it is) and `leave`. Closing stdin leaves too. It appends one JSON line per event to `FILE`: `joined`, `said`, `heard` (`position` and `text`, every line it hears, its own echo and system lines too), `kicked`, `error` and `ended`, each with a UTC time `t`. It exits 0 once the bot has left or been disconnected, and 1 if it could not join. `liveeval/chat.py` (`python -m liveeval chat`) drives it, so it chooses when each message goes out. That command whitelists the bot itself and removes it afterwards if it added it.
 
 ## Script API
 
