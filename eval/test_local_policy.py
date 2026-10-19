@@ -12,7 +12,10 @@ import unittest
 from pathlib import Path
 
 from adapters import questions_for, visible_input
-from local_choice_logits import LETTERS, QUESTION_BREAK, lettered_options, prompt_text, slot_prompt, softmax
+import os
+from unittest.mock import patch
+
+from local_choice_logits import LETTERS, reverse_options_if_asked, QUESTION_BREAK, lettered_options, prompt_text, slot_prompt, softmax
 import local_policy_report as report
 
 EVAL = Path(__file__).parent
@@ -62,6 +65,16 @@ class ChoiceLogitPromptTests(unittest.TestCase):
             for number, question in zip(numbers, questions):
                 block = text.split(f"Question{number}: ", 1)[1].split(f"Answer{number}: (", 1)[0]
                 self.assertEqual(block.count("\n("), len(question["criteria"]))
+
+    def test_reversed_order_keeps_every_choice_and_flips_the_letters(self):
+        visible = visible_input(CASES[0], "instinct_v1")
+        with patch.dict(os.environ, {"DECISIONS_OPTION_ORDER": "reversed"}):
+            flipped = reverse_options_if_asked(visible)
+        for qid, question in visible["questions"].items():
+            self.assertEqual(list(flipped["questions"][qid]["criteria"]), list(reversed(question["criteria"])))
+            self.assertEqual(flipped["questions"][qid]["criteria"], question["criteria"])
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIs(reverse_options_if_asked(visible), visible)
 
     def test_softmax_covers_every_option_and_keeps_the_order(self):
         rng = random.Random(7)

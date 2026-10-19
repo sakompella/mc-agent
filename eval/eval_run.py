@@ -104,6 +104,8 @@ def main():
         ],
         "decisions": lambda: JevSystemOne("decisions").label,
     }.get(args.backend, lambda: args.backend)()
+    if args.backend in ("qwen_logits", "decider_vision_logits") and os.environ.get("DECISIONS_OPTION_ORDER") == "reversed":
+        result_backend += "_reversed"
     cases = [json.loads(line) for line in args.manifest.read_text().splitlines()]
     if args.limit:
         cases = cases[: args.limit]

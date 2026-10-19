@@ -49,6 +49,19 @@ def prompt_text(visible, question_id):
     )
 
 
+def reverse_options_if_asked(visible):
+    """DECISIONS_OPTION_ORDER=reversed lists every question's options last to first, as the HTTP decisions backend
+    does, to test whether a model prefers a letter position. The answers are keyed by choice id either way."""
+    if os.environ.get("DECISIONS_OPTION_ORDER") != "reversed":
+        return visible
+    return {
+        **visible,
+        "questions": {
+            qid: {**q, "criteria": dict(reversed(list(q["criteria"].items())))} for qid, q in visible["questions"].items()
+        },
+    }
+
+
 def softmax(logits):
     """Stable softmax over a {choice id: logit} map that covers every option."""
     top = max(logits.values())
@@ -110,7 +123,7 @@ class ChoiceLogitSystemOne:
         from PIL import Image
 
         torch = self.torch
-        visible = visible_input(case, variant)
+        visible = reverse_options_if_asked(visible_input(case, variant))
         started = time.perf_counter()
         decoded = None
         if image is not None:
@@ -208,7 +221,7 @@ class SlotLogitSystemOne:
         from PIL import Image
 
         torch = self.torch
-        visible = visible_input(case, variant)
+        visible = reverse_options_if_asked(visible_input(case, variant))
         started = time.perf_counter()
         decoded = None
         if image is not None:
