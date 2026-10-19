@@ -26,7 +26,7 @@ import {
 import { parseCrosshair } from "../crosshair.ts";
 import { REF_MEMORY } from "../observation.ts";
 import { parseEntities } from "../entities.ts";
-import { parseHeightGrid } from "../height-grid.ts";
+import { DEFAULT_AHEAD, parseHeightGrid } from "../height-grid.ts";
 import type { ScreenState } from "../screen.ts";
 import { noTrace, serverTiming, type Trace, tenths } from "../trace.ts";
 import { parseModScreen } from "./mod-screen.ts";
@@ -56,6 +56,8 @@ export type BridgePortOptions = {
 	heightGrid?: boolean;
 	/** With the height grid, also ask for the name of what the rays met in each column (`--grid-names`, `?names=1`). Off by default: then the request is as before. */
 	gridNames?: boolean;
+	/** With the height grid, ask for this many cells ahead, 5 to 10 (`--grid-ahead`, `&ahead=K`). Unset or 5: the request does not say, and the mod gives 5. */
+	gridAhead?: number | null;
 	/** The same for the crosshair target (`--crosshair`, `/crosshair`). */
 	crosshair?: boolean;
 	/** The same for the entities in view (`--entities`, `/entities`). */
@@ -192,11 +194,14 @@ export class BridgePort implements GamePortV2 {
 
 	private now = (): number => this.options.clock.now();
 
-	private readonly parseGrid = (raw: JsonValue) => parseHeightGrid(raw, this.options.gridNames === true);
+	private readonly parseGrid = (raw: JsonValue) => parseHeightGrid(raw, this.options.gridNames === true, this.options.gridAhead ?? DEFAULT_AHEAD);
 
-	/** What follows `?frame=N` for a read: the height grid asks for names on a run that wants them. */
+	/** What follows `?frame=N` for a read: the height grid asks for names on a run that wants them, then for more cells ahead than the mod gives unasked. */
 	private extraQuery(name: ReadName): string {
-		return name === "heightGrid" && this.options.gridNames === true ? "&names=1" : "";
+		if (name !== "heightGrid") return "";
+		const ahead = this.options.gridAhead ?? DEFAULT_AHEAD;
+
+		return `${this.options.gridNames === true ? "&names=1" : ""}${ahead > DEFAULT_AHEAD ? `&ahead=${ahead}` : ""}`;
 	}
 
 	private get(path: string): Promise<Result<Response, PortError>> {

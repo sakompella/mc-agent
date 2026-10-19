@@ -5,10 +5,11 @@ import { claudeEndpoint } from "./claude.ts";
 import { REPO_ROOT } from "./paths.ts";
 import { ACTION_MODES, INSTINCT_BACKENDS, MIND_BACKENDS, MOVEMENT_BACKENDS, objectiveOpening, runEpisode } from "./live/episode.ts";
 import { PNG_LEVELS } from "./live/bridge-port.ts";
+import { ASKABLE_AHEAD } from "./height-grid.ts";
 import { Harness } from "./sim/harness.ts";
 
-const USAGE = `usage: bun run start "<objective>" [--seconds N] [--log FILE] [--mind opus|sonnet] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid [--grid-names]] [--crosshair] [--entities] [--stop-hands-back] [--png-level 0-9] [--bridge-url URL] [--bridge-token-file FILE]
-       bun run start --session [--init FILE] [--seconds N] [--mind opus|sonnet] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid [--grid-names]] [--crosshair] [--entities] [--stop-hands-back] [--png-level 0-9]
+const USAGE = `usage: bun run start "<objective>" [--seconds N] [--log FILE] [--mind opus|sonnet] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid [--grid-names] [--grid-ahead 5-10]] [--crosshair] [--entities] [--stop-hands-back] [--png-level 0-9] [--bridge-url URL] [--bridge-token-file FILE]
+       bun run start --session [--init FILE] [--seconds N] [--mind opus|sonnet] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid [--grid-names] [--grid-ahead 5-10]] [--crosshair] [--entities] [--stop-hands-back] [--png-level 0-9]
        bun run start --sim [--minutes N] [--store FILE]
 Live: the agent plays the real game through the lamo bridge. The objective, with a request to say when it is done, is the opening message. The episode ends after
 --seconds (default 60), when the agent claims it is done, or on SIGINT or SIGTERM. The last stdout line is "outcome: reached|time|stopped".
@@ -22,6 +23,7 @@ The run directory is $LAMO_RUN_DIR, else logs/runs/<time>-<label>; $LAMO_RUN_CON
 --movement picks movement, used in careful and for its look-ins on cruise: Claude Sonnet 5.5 (default) or Claude Haiku 5.5, each with adaptive thinking and medium effort. Both go through the Claude endpoint.
 --height-grid: give the main model and the movement controller the mod's height grid of the ground ahead with each picture. Off by default.
 --grid-names: with --height-grid, each cell also names what the grid's rays met on top of that column (a block or fluid, by its display name). Off by default; needs --height-grid.
+--grid-ahead: with --height-grid, the grid reaches this many blocks ahead, 5 to 10, instead of 5 (the legend says how many). Off by default; needs --height-grid.
 --crosshair: the same for the crosshair target: the name of the block, fluid or entity under the crosshair, and its distance up to 12 blocks. Off by default.
 --entities: the same for the entities in view: their kinds, where they sit on the screen and their distance up to 12 blocks. Off by default.
 --stop-hands-back: a test switch for cruise. When instinct chooses stop, it hands the instruction back to the mind instead of staying in place under it. Off by default.
@@ -44,6 +46,7 @@ const { values, positionals } = parseArgs({
 		movement: { type: "string", default: "sonnet" },
 		"height-grid": { type: "boolean", default: false },
 		"grid-names": { type: "boolean", default: false },
+		"grid-ahead": { type: "string" },
 		crosshair: { type: "boolean", default: false },
 		entities: { type: "boolean", default: false },
 		"stop-hands-back": { type: "boolean", default: false },
@@ -90,6 +93,11 @@ async function live(): Promise<void> {
 
 	if (values["grid-names"] && !values["height-grid"]) fail("--grid-names needs --height-grid");
 
+	if (values["grid-ahead"] !== undefined && !values["height-grid"]) fail("--grid-ahead needs --height-grid");
+	const gridAhead = values["grid-ahead"] === undefined ? null : ASKABLE_AHEAD.find((k) => String(k) === values["grid-ahead"]);
+
+	if (gridAhead === undefined) return fail(`--grid-ahead must be an integer from ${ASKABLE_AHEAD[0]} to ${ASKABLE_AHEAD.at(-1)}`);
+
 	if (!values.session && given === "") fail("no objective");
 	const objective = values.session ? null : given;
 	const opening = values.init !== undefined ? readInit(values.init) : objective === null ? "" : objectiveOpening(objective);
@@ -110,7 +118,7 @@ async function live(): Promise<void> {
 	const endpoint = claudeEndpoint();
 
 	if (endpoint.isErr()) return fail(endpoint.error.message);
-	const outcome = await runEpisode({ objective, opening, seconds, log: values.log ?? null, mind, actionMode, instinct, movement, endpoint: endpoint.value, heightGrid: values["height-grid"], gridNames: values["grid-names"], crosshair: values.crosshair, entities: values.entities, stopHandsBack: values["stop-hands-back"], pngLevel, bridgeUrl: values["bridge-url"], tokenFile: values["bridge-token-file"], argv: process.argv.slice(2) });
+	const outcome = await runEpisode({ objective, opening, seconds, log: values.log ?? null, mind, actionMode, instinct, movement, endpoint: endpoint.value, heightGrid: values["height-grid"], gridNames: values["grid-names"], gridAhead, crosshair: values.crosshair, entities: values.entities, stopHandsBack: values["stop-hands-back"], pngLevel, bridgeUrl: values["bridge-url"], tokenFile: values["bridge-token-file"], argv: process.argv.slice(2) });
 	await new Promise<void>((resolve) => process.stdout.write(`outcome: ${outcome}\n`, () => resolve()));
 	process.exit(0);
 }
