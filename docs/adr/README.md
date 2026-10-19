@@ -55,4 +55,4 @@ Rules:
 | [0038](ai-approved/0038-review-hears-damage.md) | The cruise review hears the damage since the last review | agent |
 | [0039](ai-approved/0039-gui-click-at-a-point.md) | The bridge clicks a point of the screen, not a slot index | agent |
 | [0040](ai-approved/0040-machine-roles-server-on-any-host.md) | Machine roles; the server runs on any host that `run/site.env` names (supersedes 0002) | agent |
-| [0041](ai-approved/0041-height-grid-cells-may-carry-names.md) | Height-grid cells may carry names, on a switch (proposed; amends one clause of 0030) | not yet |
+| [0041](human-approved/0041-height-grid-cells-may-carry-names.md) | Height-grid cells may carry names, on a switch; a fluid cell shows its name alone (amends 0030) | user |
