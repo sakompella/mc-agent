@@ -4,11 +4,14 @@ import dev.hegel.Generators.integers
 import dev.hegel.HegelTest
 import dev.hegel.TestCase
 import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.util.zip.CRC32
 import javax.imageio.ImageIO
 import kotlin.random.Random
 
@@ -16,6 +19,24 @@ class PngEncoderTest {
     private fun pixelsOf(png: ByteArray): IntArray {
         val image = ImageIO.read(ByteArrayInputStream(png))
         return image.getRGB(0, 0, image.width, image.height, null, 0, image.width).map { it and 0xffffff }.toIntArray()
+    }
+
+    /** ImageIO ignores chunk CRCs, so check them here: signature, then IHDR, IDAT..., IEND, each with the CRC32 of type+data, nothing after. */
+    private fun assertWellFormedChunks(png: ByteArray) {
+        val signature = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10)
+        assertArrayEquals(signature, png.copyOfRange(0, 8))
+        val input = DataInputStream(ByteArrayInputStream(png, 8, png.size - 8))
+        val types = mutableListOf<String>()
+        while (input.available() > 0) {
+            val length = input.readInt()
+            val typeAndData = ByteArray(4 + length).also(input::readFully)
+            val crc = CRC32().apply { update(typeAndData) }
+            assertEquals(crc.value.toInt(), input.readInt(), "CRC of chunk ${types.size}")
+            types += String(typeAndData, 0, 4, Charsets.US_ASCII)
+        }
+        assertEquals("IHDR", types.first())
+        assertEquals("IEND", types.last())
+        assertEquals(setOf("IDAT"), types.drop(1).dropLast(1).toSet())
     }
 
     private fun imageIoPng(image: BufferedImage): ByteArray = ByteArrayOutputStream().also { ImageIO.write(image, "png", it) }.toByteArray()
@@ -38,8 +59,22 @@ class PngEncoderTest {
     fun decodesToTheSamePixelsAsTheImageIoPng(tc: TestCase) {
         val image = image(tc)
         val expected = image.getRGB(0, 0, image.width, image.height, null, 0, image.width).map { it and 0xffffff }.toIntArray()
-        assertArrayEquals(expected, pixelsOf(PngEncoder.encode(image)))
-        assertArrayEquals(pixelsOf(imageIoPng(image)), pixelsOf(PngEncoder.encode(image)))
+        val png = PngEncoder.encode(image)
+        assertWellFormedChunks(png)
+        assertArrayEquals(expected, pixelsOf(png))
+        assertArrayEquals(pixelsOf(imageIoPng(image)), pixelsOf(png))
+    }
+
+    /** Large enough that the compressed stream crosses the encoder's 64 KiB deflate buffer more than once. */
+    @Test
+    fun aFullHdNoisyFrameRoundTrips() {
+        val random = Random(7)
+        val image = BufferedImage(1920, 1080, BufferedImage.TYPE_INT_RGB)
+        val source = IntArray(1920 * 1080) { random.nextInt(0x1000000) }
+        image.setRGB(0, 0, 1920, 1080, source, 0, 1920)
+        val png = PngEncoder.encode(image)
+        assertWellFormedChunks(png)
+        assertArrayEquals(source, pixelsOf(png))
     }
 
     @Test
