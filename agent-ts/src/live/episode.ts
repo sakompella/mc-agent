@@ -20,7 +20,7 @@ import { type CallUsage, type ControlPolicy, type GuiPolicy, INSTINCT_CHOICE_SET
 import { RunRecorder, runDirectory } from "../recorder.ts";
 import { AgentRuntime } from "../runtime.ts";
 import { readStanding } from "../standing.ts";
-import { BridgePort } from "./bridge-port.ts";
+import { BridgePort, type PngLevel } from "./bridge-port.ts";
 import { pixelAnalyzer } from "./pixels.ts";
 import { type CallCost, StepLog, type StepUsage } from "./steps.ts";
 
@@ -73,6 +73,8 @@ export type EpisodeOptions = {
 	crosshair: boolean;
 	/** The same for the entities in view (`--entities`): kind, where on the screen and distance up to 12 blocks. */
 	entities: boolean;
+	/** The frame PNG's zlib level (`--png-level`), or null for the mod's default (level 1). The manifest records it. */
+	pngLevel: PngLevel | null;
 	bridgeUrl: string;
 	tokenFile: string;
 	argv: readonly string[];
@@ -165,6 +167,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		height_grid: options.heightGrid,
 		crosshair: options.crosshair,
 		entities: options.entities,
+		png_level: options.pngLevel,
 		context,
 	});
 
@@ -268,7 +271,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		recorder.call({ service: "mind", model: message.model, latency_ms: latencyMs, stop_reason: message.stopReason, error: message.errorMessage ?? null, usage: message.usage, thinking_level: message.providerThinkingLevel ?? null, tool_calls: tools, text: said, thinking });
 	};
 
-	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid, crosshair: options.crosshair, entities: options.entities });
+	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid, crosshair: options.crosshair, entities: options.entities, pngLevel: options.pngLevel });
 
 	await port.warmReads();
 
@@ -337,7 +340,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		throw new Error(`the bridge did not start: ${started.error.message}`);
 	}
 
-	console.error(`run: ${dir}\nmind: ${options.mind}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}`);
+	console.error(`run: ${dir}\nmind: ${options.mind}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\npng level: ${options.pngLevel ?? "mod default"}`);
 
 	const timer = setTimeout(wake, options.seconds * 1000);
 	await ended;

@@ -20,7 +20,7 @@ internal object BridgeHttp {
     private val frameQuery = Regex("frame=(0|[1-9][0-9]{0,18})")
     private val chatQuery = Regex("after=(0|[1-9][0-9]{0,17})")
     private val encoders = Semaphore(2)
-    private val frameOptions = setOf("format", "width", "height", "quality")
+    private val frameOptions = setOf("format", "width", "height", "quality", "level")
 
     // java.lang.String.split semantics: trailing empty parts are dropped, so "width=1&" is valid.
     private val queryParts = Pattern.compile("&")
@@ -193,6 +193,7 @@ internal object BridgeHttp {
         val width = integer(q, "width", 640, 1..1920)
         val height = integer(q, "height", 360, 1..1080)
         val quality = integer(q, "quality", 85, 1..100)
+        val level = integer(q, "level", PngEncoder.LEVEL, 0..9)
         if (!encoders.tryAcquire()) return json(x, 429, mapOf("error" to "Encoder busy"))
         try {
             // Sample the latest snapshot only after admission. There is no frame queue.
@@ -206,7 +207,7 @@ internal object BridgeHttp {
             } finally {
                 graphics.dispose()
             }
-            val body = if (format == "png") PngEncoder.encode(scaled) else jpeg(scaled, quality)
+            val body = if (format == "png") PngEncoder.encode(scaled, level) else jpeg(scaled, quality)
             val headers = x.responseHeaders
             headers.set("Content-Type", "image/$format")
             headers.set("Cache-Control", "no-store")

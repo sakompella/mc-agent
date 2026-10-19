@@ -9,10 +9,14 @@ import java.util.zip.Deflater
 import java.util.zip.DeflaterOutputStream
 
 /**
- * Lossless PNG for the bridge's frames: 8-bit RGB, filter type None on every row, zlib level [LEVEL].
- * ImageIO's PNG writer picks a filter per row by trying all five and compresses at level 4. That took about 20 ms per
- * 640x360 frame in a bare JVM and 40-55 ms inside the client on server-box's Xeon. This writes the same pixels in about
+ * Lossless PNG for the bridge's frames: 8-bit RGB, filter type None on every row, zlib level [LEVEL] unless a request picks
+ * another. ImageIO's PNG writer picks a filter per row by trying all five and compresses at level 4. That took about 20 ms
+ * per 640x360 frame in a bare JVM and 40-55 ms inside the client on server-box's Xeon. This writes the same pixels in about
  * half the time for about 6% more bytes.
+ *
+ * Level 1 is the default because a sweep of levels 0-9 and filters None/Sub/Up/Paeth on game frames found nothing better
+ * end to end: levels 2-9 and the other filters cut at most 8% of the bytes for 1-14x the encode time, and stored (level 0)
+ * doubles the bytes, which then cost more in the upload to the model APIs than the encode saves.
  */
 internal object PngEncoder {
     const val LEVEL = 1
@@ -20,7 +24,8 @@ internal object PngEncoder {
     private val signature = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10)
 
     /** [image] must be a whole TYPE_INT_RGB image (not a subimage), as made by `BufferedImage(w, h, TYPE_INT_RGB)`. */
-    fun encode(image: BufferedImage): ByteArray {
+    fun encode(image: BufferedImage, level: Int = LEVEL): ByteArray {
+        require(level in 0..9) { "zlib level must be 0..9" }
         require(image.type == BufferedImage.TYPE_INT_RGB) { "PngEncoder takes TYPE_INT_RGB images" }
         val width = image.width
         val height = image.height
@@ -41,7 +46,7 @@ internal object PngEncoder {
         }
 
         val idat = ByteArrayOutputStream(raw.size / 3)
-        val deflater = Deflater(LEVEL)
+        val deflater = Deflater(level)
         try {
             DeflaterOutputStream(idat, deflater, 1 shl 16).use { it.write(raw) }
         } finally {

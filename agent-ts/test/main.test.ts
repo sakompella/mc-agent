@@ -54,3 +54,16 @@ test("an unknown mind stops with a plain message that lists the choices", async 
 	expect(await run.exited).toBe(2);
 	expect(stderr).toStartWith("--mind must be one of opus, sonnet\n");
 });
+
+test("a --png-level outside the integers 0 to 9 stops with a plain message; one inside goes on to the Anthropic variables check", async () => {
+	const stderrOf = async (level: string) => {
+		const run = Bun.spawn(["bun", "run", MAIN, "walk forward", "--png-level", level], { cwd: tmpdir(), env: { PATH: process.env.PATH }, stdout: "pipe", stderr: "pipe" });
+		const stderr = await new Response(run.stderr).text();
+		expect(await run.exited).toBe(2);
+
+		return stderr;
+	};
+
+	for (const bad of ["10", "1.5", "01", "x"]) expect(await stderrOf(bad)).toStartWith("--png-level must be an integer from 0 to 9\n");
+	expect(await stderrOf("9")).toContain("ANTHROPIC_BASE_URL");
+});

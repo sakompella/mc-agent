@@ -57,7 +57,14 @@ export type BridgePortOptions = {
 	crosshair?: boolean;
 	/** The same for the entities in view (`--entities`, `/entities`). */
 	entities?: boolean;
+	/** The zlib level of the frame PNG (`--png-level`). Unset or null: the request names none and the mod uses its default, level 1. */
+	pngLevel?: PngLevel | null;
 };
+
+/** The zlib levels the mod's `/frame` takes. The PNG is lossless at each; only its size and encode time change. */
+export const PNG_LEVELS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+
+export type PngLevel = (typeof PNG_LEVELS)[number];
 
 /** The mod's reads that come with a frame, each at its own endpoint, each switched on by its own run option. */
 const READ_NAMES = ["heightGrid", "crosshair", "entities"] as const;
@@ -228,7 +235,9 @@ export class BridgePort implements GamePortV2 {
 	}
 
 	async newestFrame(): PortResult<BridgeFrame | null> {
-		const [answer, screen] = await Promise.all([this.get(`/frame?${FRAME_QUERY}`), this.screen()]);
+		const pngLevel = this.options.pngLevel ?? null;
+		const level = pngLevel === null ? "" : `&level=${pngLevel}`;
+		const [answer, screen] = await Promise.all([this.get(`/frame?${FRAME_QUERY}${level}`), this.screen()]);
 
 		if (answer.isErr()) return Result.err(answer.error);
 		const response = answer.value;

@@ -59,7 +59,7 @@ class PngEncoderTest {
     fun decodesToTheSamePixelsAsTheImageIoPng(tc: TestCase) {
         val image = image(tc)
         val expected = image.getRGB(0, 0, image.width, image.height, null, 0, image.width).map { it and 0xffffff }.toIntArray()
-        val png = PngEncoder.encode(image)
+        val png = PngEncoder.encode(image, tc.draw(integers().min(0).max(9), "level"))
         assertWellFormedChunks(png)
         assertArrayEquals(expected, pixelsOf(png))
         assertArrayEquals(pixelsOf(imageIoPng(image)), pixelsOf(png))
@@ -78,8 +78,9 @@ class PngEncoderTest {
     }
 
     @Test
-    fun refusesImagesItCannotReadDirectly() {
+    fun refusesImagesItCannotReadDirectlyAndLevelsZlibLacks() {
         assertThrows<IllegalArgumentException> { PngEncoder.encode(BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB)) }
         assertThrows<IllegalArgumentException> { PngEncoder.encode(BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB).getSubimage(1, 1, 2, 2)) }
+        assertThrows<IllegalArgumentException> { PngEncoder.encode(BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB), 10) }
     }
 }

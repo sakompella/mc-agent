@@ -11,7 +11,7 @@ import type { AcceptedAction, ActionOutcome, EventBody, MotorIntent } from "../s
 import { bootId, bridgeInstant, type ChatSendId, chatSendId, commandId, fence, instant, mintId, observationId, sessionId, text } from "../src/ids.ts";
 import { FrameStore } from "../src/frames.ts";
 import { InputController } from "../src/input-controller.ts";
-import { BridgePort, type InputBody } from "../src/live/bridge-port.ts";
+import { BridgePort, type InputBody, type PngLevel } from "../src/live/bridge-port.ts";
 import { DRIVE_CHOICES } from "../src/policy/policy.ts";
 import { ScriptedGui, ScriptedMovement, ScriptedReview } from "../src/policy/scripted.ts";
 import { AgentRuntime } from "../src/runtime.ts";
@@ -83,6 +83,8 @@ class FakeBridge {
 	holdQueue = false;
 	/** Every path asked for, in order. */
 	readonly paths: string[] = [];
+	/** The `level` query of every `/frame` request, in order. */
+	readonly frameLevels: (string | null)[] = [];
 	mode: Mode = "ok";
 	screen: object | null = null;
 	readonly height = new ReadEndpoint();
@@ -129,7 +131,11 @@ class FakeBridge {
 
 		if (path === "/screen") return this.screen === null ? new Response("not found", { status: 404 }) : Response.json(this.screen);
 
-		if (path === "/frame") return this.frameResponse();
+		if (path === "/frame") {
+			this.frameLevels.push(new URL(request.url).searchParams.get("level"));
+
+			return this.frameResponse();
+		}
 
 		if (path === "/chat") return this.handleChat(request);
 
@@ -214,7 +220,7 @@ class FakeBridge {
 	}
 }
 
-type Reads = { heightGrid?: boolean; crosshair?: boolean; entities?: boolean };
+type Reads = { heightGrid?: boolean; crosshair?: boolean; entities?: boolean; pngLevel?: PngLevel };
 
 const portOf = (bridge: FakeBridge, timeoutMs = 150, reads: Reads = {}) => new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, timeoutMs, sendChatTimeoutMs: timeoutMs, ...reads });
 
@@ -432,6 +438,15 @@ describe("BridgePort over the current bridge", () => {
 		expect(renderScreenState(unreportedScreen())).toContain("does not report the screen");
 		bridge.frameStatus = 503;
 		expect((await port.newestFrame()).unwrap("503")).toBeNull();
+		bridge.stop();
+	});
+
+	test("a frame request names a PNG level only when the run sets one, so without --png-level it is the request an older mod takes", async () => {
+		const bridge = new FakeBridge();
+		await portOf(bridge).newestFrame();
+		await portOf(bridge, 150, { pngLevel: 0 }).newestFrame();
+		await portOf(bridge, 150, { pngLevel: 9 }).newestFrame();
+		expect(bridge.frameLevels).toEqual([null, "0", "9"]);
 		bridge.stop();
 	});
 
