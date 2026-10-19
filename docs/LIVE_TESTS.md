@@ -86,7 +86,7 @@ Every scene must pass `problems(scene)` before it runs. All blocks are inside th
 
 ### Comparing arms
 
-An arm is a JSON file: `{"label": "cruise-decider", "agent_cmd": "bun --env-file=.env run agent-ts/src/main.ts", "agent_args": "--mode cruise --instinct decider"}`. Only `label` is required. Without `agent_cmd` the arm runs `agent-ts/src/main.ts` of the checkout that runs `compare`, so it follows the code you have checked out. `liveeval/arms/` holds `async.json` (the default agent), `careful-haiku.json`, `careful-sonnet.json` and `cruise-decider.json`, and `grid-names/` the six arms of the height-grid names A/B. Give `agent_cmd` an absolute path only to compare another worktree's code on purpose; such an arm goes stale when that worktree is merged or removed, so keep it out of `liveeval/arms/`.
+An arm is a JSON file: `{"label": "cruise-decider", "agent_cmd": "bun --env-file=.env run agent-ts/src/main.ts", "agent_args": "--mode cruise --instinct decider"}`. Only `label` is required. Without `agent_cmd` the arm runs `agent-ts/src/main.ts` of the checkout that runs `compare`, so it follows the code you have checked out. `liveeval/arms/` holds `async.json` (the default agent, no flags), `careful-haiku.json`, `careful-sonnet.json` and `cruise-decider.json` (each also with `--height-grid`, which their labels don't say), and `grid-names/` the six arms of the height-grid names A/B. Give `agent_cmd` an absolute path only to compare another worktree's code on purpose; such an arm goes stale when that worktree is merged or removed, so keep it out of `liveeval/arms/`.
 
 ```sh
 python -m liveeval compare --suite v1 --arms liveeval/arms/async.json other.json --passes 2
