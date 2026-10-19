@@ -18,7 +18,7 @@ from pathlib import Path
 from liveeval import stats
 
 # The spans liveeval's compare report shows besides each model service and each decision path: the frame fetch and the input.
-MAIN = ("frame", "apply", "apply ack")
+MAIN = ("frame", "input wait for tick", "apply", "apply ack")
 
 
 def _lines(path: Path) -> Iterator[dict]:
@@ -54,6 +54,10 @@ def trace_samples(run_dir: Path) -> dict[str, list[float]]:
                     out[f"{name} {part.removesuffix('_ms').replace('_', ' ')}"].append(span[part])
         elif kind == "input":
             out[f"input {span['kind']}"].append(span["ms"])
+            for name, ms in (span.get("bridge") or {}).items():
+                out[f"input bridge {name}"].append(ms)
+        elif kind == "tick":
+            out["input wait for tick"].append(span["ms"])
     return out
 
 

@@ -53,15 +53,16 @@ class Timings(unittest.TestCase):
             {"span": "frame", "at": 1, "ms": 30, "headers_ms": 12, "body_ms": 20, "reads_ms": 10, "bridge": {"encode": 8, "serve": 9}},
             {"span": "frame", "at": 2, "ms": 5, "headers_ms": 4, "body_ms": None, "reads_ms": 0, "bridge": None},
             {"span": "model", "at": 3, "ms": 700, "service": "instinct-decider", "queue_ms": 2, "headers_ms": 650, "first_byte_ms": 690},
-            {"span": "input", "at": 4, "ms": 41, "kind": "hold"},
+            {"span": "input", "at": 4, "ms": 41, "kind": "hold", "bridge": {"serve": 0.3}},
+            {"span": "tick", "at": 4, "ms": 33, "seq": 2},
         ])
         got = timings.samples(self.dir)
         self.assertEqual(got["frame"], [30, 5])
         self.assertEqual((got["frame net"], got["frame bridge encode"], got["frame body"]), ([11], [8], [20]))
         self.assertEqual(got["model instinct-decider first byte"], [690])
-        self.assertEqual(got["input hold"], [41])
+        self.assertEqual((got["input hold"], got["input bridge serve"], got["input wait for tick"]), ([41], [0.3], [33]))
         main = timings.main_spans(self.dir)
-        self.assertEqual(sorted(main), ["frame", "model instinct-decider"])
+        self.assertEqual(sorted(main), ["frame", "input wait for tick", "model instinct-decider"])
         self.assertEqual(main["frame"], {"n": 2, "p50": 17.5, "p95": 28.8, "max": 30})
 
     def test_an_empty_run_directory_has_no_spans(self):

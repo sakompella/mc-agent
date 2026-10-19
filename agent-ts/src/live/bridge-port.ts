@@ -115,7 +115,14 @@ const QueuedBody = Type.Object({ ok: Type.Literal(true), seq: Type.Integer({ min
  * The body of `GET /input`: the number of the newest input the mod's tick took, when (the mod's epoch milliseconds), and the mod's time now.
  * `refused_seqs` lists the recent inputs it took and refused, a click on a screen that was gone; a mod that never refuses has none.
  */
-const AppliedBody = Type.Object({ applied_seq: Type.Integer({ minimum: 0 }), applied_at_ms: Type.Number(), now_ms: Type.Number(), refused_seqs: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }))) });
+const AppliedBody = Type.Object({
+	applied_seq: Type.Integer({ minimum: 0 }),
+	applied_at_ms: Type.Number(),
+	now_ms: Type.Number(),
+	refused_seqs: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }))),
+	/** When the mod received the newest applied input; a mod from before the timing traces sends none. */
+	received_at_ms: Type.Optional(Type.Number()),
+});
 
 /** The number the mod gave an input, from the body of its 202, or null. */
 const seqOf = (text: string): number | null => {
@@ -171,6 +178,8 @@ export class BridgePort implements GamePortV2 {
 	private readonly timeoutMs: number;
 	private readonly auth: Record<string, string>;
 	private readonly trace: Trace;
+	/** The newest input whose wait for the mod's tick is traced. */
+	private tickTraced = 0;
 
 	constructor(private readonly options: BridgePortOptions) {
 		this.send = options.fetch ?? globalThis.fetch;
@@ -512,7 +521,7 @@ export class BridgePort implements GamePortV2 {
 	private async post(body: InputBody, kind: BridgeInput["kind"], command: CommandId | null = null): Promise<Sent> {
 		const { trace } = this;
 		const at = trace.now();
-		const span = { span: "input" as const, at: tenths(at), kind, command, seq: null, status: null, bridge: null };
+		const span = { span: "input" as const, at: tenths(at), kind, command, seq: null, status: null, received_at_ms: null, bridge: null };
 
 		const answer = await Result.tryPromise(() =>
 			this.send(`${this.options.baseUrl}/input`, {
@@ -532,7 +541,8 @@ export class BridgePort implements GamePortV2 {
 		const response = answer.value;
 		const text = await response.text().catch(() => "");
 		const seq = response.ok ? seqOf(text) : null;
-		trace.write({ ...span, seq, status: response.status, bridge: serverTiming(response.headers.get("Server-Timing")), ms: tenths(trace.now() - at) });
+		const received = Number(response.headers.get("X-Received-At-Ms") ?? Number.NaN);
+		trace.write({ ...span, seq, status: response.status, received_at_ms: Number.isFinite(received) ? received : null, bridge: serverTiming(response.headers.get("Server-Timing")), ms: tenths(trace.now() - at) });
 
 		if (response.ok) return { kind: "queued", seq };
 
@@ -613,7 +623,12 @@ export class BridgePort implements GamePortV2 {
 		const body = await Result.tryPromise(() => answer.value.json());
 
 		if (body.isErr() || !Value.Check(AppliedBody, body.value)) return Result.err(new PortError({ message: "GET /input came back unreadable" }));
-		const { applied_seq: seq, applied_at_ms: appliedAt, now_ms: now, refused_seqs: refused = [] } = body.value;
+		const { applied_seq: seq, applied_at_ms: appliedAt, now_ms: now, refused_seqs: refused = [], received_at_ms: received } = body.value;
+
+		if (received !== undefined && seq > this.tickTraced) {
+			this.tickTraced = seq;
+			this.trace.write({ span: "tick", at: tenths(this.trace.now() - (now - received)), ms: appliedAt - received, seq });
+		}
 
 		return Result.ok({ seq, at: this.now() - (seq === 0 ? 0 : Math.max(0, now - appliedAt)), refused: new Set(refused) });
 	}

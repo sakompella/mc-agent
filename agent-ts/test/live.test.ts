@@ -102,8 +102,10 @@ class FakeBridge {
 	frameStatus = 200;
 	/** The `X-Screen-Id` of every frame; null for an older mod that sends none. */
 	screenId: number | null = null;
-	/** The `Server-Timing` header of every frame and input answer; null for a mod that sends none. */
+	/** The `Server-Timing` header of every frame and input answer, and with it the input's `X-Received-At-Ms`; null for a mod that sends neither. */
 	serverTiming: string | null = null;
+	/** When the mod received each input, by its number. */
+	private readonly receivedAt = new Map<number, number>();
 	/** The numbers the client tick refused (a click on a screen that was gone), as `GET /input` lists them; null for an older mod that lists none. */
 	refusedSeqs: number[] | null = null;
 	/** The game client's chat, which the fake serves at `/chat` as the mod does. */
@@ -150,7 +152,7 @@ class FakeBridge {
 		if (request.method === "GET") {
 			if (!this.holdQueue) this.drain();
 
-			const answer = { applied_seq: this.appliedSeq, applied_at_ms: this.appliedAt, now_ms: this.wall() };
+			const answer = { applied_seq: this.appliedSeq, applied_at_ms: this.appliedAt, now_ms: this.wall(), received_at_ms: this.receivedAt.get(this.appliedSeq) ?? 0 };
 
 			return Response.json(this.refusedSeqs === null ? answer : { ...answer, refused_seqs: this.refusedSeqs.filter((seq) => seq <= this.appliedSeq) });
 		}
@@ -162,8 +164,9 @@ class FakeBridge {
 		switch (this.mode) {
 			case "ok": {
 				const seq = ++this.accepted;
+				this.receivedAt.set(seq, this.wall());
 
-				return Response.json({ ok: true, seq }, { status: 202, headers: this.serverTiming === null ? {} : { "Server-Timing": this.serverTiming } });
+				return Response.json({ ok: true, seq }, { status: 202, headers: this.serverTiming === null ? {} : { "Server-Timing": this.serverTiming, "X-Received-At-Ms": String(this.receivedAt.get(seq)) } });
 			}
 
 			case "slow": {
@@ -626,15 +629,23 @@ describe("timing spans from BridgePort", () => {
 		const port = new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, trace: { now: () => performance.now(), write: (span) => spans.push(span) } });
 		const control = (await port.acquire(SESSION)).unwrap("acquire");
 		const frame = (await port.newestFrame()).unwrap("frame");
+		let wall = 5_000;
+		bridge.wall = () => wall;
+		bridge.holdQueue = true;
 		const sent = command(port, control, { kind: "look", yaw: 10, pitch: 0, overMs: 0 }, 1000);
 		(await port.submit(sent)).unwrap("submit");
+		wall = 5_040;
+		bridge.drain();
+		(await port.status(control.id)).unwrap("status");
+		(await port.status(control.id)).unwrap("status again");
 		bridge.stop();
 
-		expect(spans.map((s) => s.span)).toEqual(["input", "frame", "input"]);
-		const [release, fetched, look] = spans;
+		expect(spans.map((s) => s.span)).toEqual(["input", "frame", "input", "tick"]);
+		const [release, fetched, look, tick] = spans;
 		expect(release).toMatchObject({ kind: "release", command: null, seq: 1, status: 202, bridge: { encode: 8.4, serve: 9.1 } });
+		expect(tick).toMatchObject({ seq: 2, ms: 40 });
 		expect(fetched).toMatchObject({ frame: frame?.ref.seq, status: 200, bytes: FRAME.length, age_ms: 12, bridge: { encode: 8.4, serve: 9.1 } });
-		expect(look).toMatchObject({ kind: "look", command: sent.commandId, seq: 2, status: 202 });
+		expect(look).toMatchObject({ kind: "look", command: sent.commandId, seq: 2, status: 202, received_at_ms: 5_000 });
 
 		if (fetched?.span !== "frame") throw new Error("the second span is the frame's");
 		expect(fetched.headers_ms).not.toBeNull();
