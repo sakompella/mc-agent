@@ -42,6 +42,7 @@ ATTEMPTS = 40  # candidates for the kind of waypoint wanted, then as many of the
 DEFAULT_RADIUS = 60
 MAX_RADIUS = 100
 SEARCH_RANGE = 40  # blocks up or down a column search goes before it gives up
+START_REACH = 24  # blocks from the centre the start may be searched
 LOAD_TRIES, LOAD_WAIT_S = 40, 0.5
 
 
@@ -150,7 +151,7 @@ class Survey:
         return out_of_view_share(self.start, self.waypoints)
 
 
-def find_start(terrain: Terrain, centre: tuple[int, int], rng: random.Random, reach: int = 24) -> Pose:
+def find_start(terrain: Terrain, centre: tuple[int, int], rng: random.Random, reach: int = START_REACH) -> Pose:
     """A start on the nearest qualifying patch to the centre, facing a random one of the four ways."""
     offsets = sorted(((dx, dz) for dx in range(-reach, reach + 1, 2) for dz in range(-reach, reach + 1, 2)), key=lambda o: (math.hypot(*o), o))
     for dx, dz in offsets:
@@ -185,7 +186,7 @@ def survey_waypoints(terrain: Terrain, start: Pose, count: int, rng: random.Rand
         for attempt in range(2 * ATTEMPTS):
             cx, cz = candidate(rng, here, heading, wanted if attempt < ATTEMPTS else not wanted)
             centre = (cx + 1.0, cz + 1.0)
-            if not (x0 <= cx and cx + 1 <= x1 and z0 <= cz and cz + 1 <= z1) or area_file.near_arena((cx, cz, cx + 1, cz + 1)):
+            if not (x0 <= cx and cx + 1 <= x1 and z0 <= cz and cz + 1 <= z1):
                 continue
             if not MIN_HOP <= math.dist(here, centre) <= MAX_HOP or any(math.dist(centre, w.centre) < MIN_SEPARATION for w in chosen):
                 continue
@@ -270,7 +271,10 @@ def world_seed(rcon) -> int:
 
 def build_area(rcon, name: str, centre: tuple[int, int], radius: int, count: int, seed: int, y_guess: int) -> Area:
     """Surveys the world behind `rcon` and returns the area. The box is force-loaded for the survey and released at the end."""
-    box = (centre[0] - radius - 4, centre[1] - radius - 4, centre[0] + radius + 4, centre[1] + radius + 4)
+    reach = max(radius, START_REACH) + area_file.FORCELOAD_MARGIN  # the start may lie outside the radius, and the area's box reaches past its waypoints
+    box = (centre[0] - reach, centre[1] - reach, centre[0] + reach, centre[1] + reach)
+    if area_file.near_arena(box):
+        raise SurveyError(f"the area round {centre} with radius {radius} comes within {area_file.ARENA_CLEARANCE} blocks of the arena: move --centre or shrink --radius")
     if area_file.forceload_chunks(box) > area_file.MAX_FORCELOAD_CHUNKS:
         raise SurveyError(f"--radius {radius} spans too many chunks for one forceload")
     rng = random.Random(seed)

@@ -195,13 +195,6 @@ class SurveyWaypoints(unittest.TestCase):
         with self.assertRaises(SurveyError):
             survey.find_start(sea, CENTRE, random.Random(0))
 
-    def test_no_waypoint_is_placed_in_the_arena(self):
-        near_arena = (880 + 20, 100)
-        terrain = FakeTerrain(flat)
-        found = survey.survey_waypoints(terrain, Pose(near_arena[0] + 30.0, 71.0, 100.0, 0), 30, random.Random(5), (800, 0, 1000, 200))
-        self.assertGreater(len(found.waypoints), 5)
-        self.assertFalse(any(area_file.near_arena((w.x, w.z, w.x + 1, w.z + 1)) for w in found.waypoints))
-
     def test_the_out_of_view_share_counts_from_the_starts_facing(self):
         start = Pose(0.0, 71.0, 0.0, 0)  # faces +z
         ahead, behind = Waypoint(-1, 14, 70, ("dirt",) * 4), Waypoint(-1, -16, 70, ("dirt",) * 4)
@@ -309,6 +302,15 @@ class BuildArea(unittest.TestCase):
         with self.assertRaises(SurveyError):
             survey.build_area(rcon, "t", CENTRE, 60, 20, 1, 72)
         self.assertTrue(rcon.sent[-1].startswith("forceload remove"))
+
+    def test_an_area_that_comes_near_the_arena_is_refused_before_anything_is_sent(self):
+        for centre in ((996, 115), (900, 200), (900, 20), (810, 115)):  # radius 60 and the margins: each box meets the arena box (880..920 by 90..140) or its 8 block clearance
+            rcon = FakeWorldRcon(world(flat))
+            with self.assertRaisesRegex(SurveyError, "arena", msg=str(centre)):
+                survey.build_area(rcon, "t", centre, 60, 20, 1, 72)
+            self.assertEqual(rcon.sent, [])
+        far = FakeWorldRcon(world(flat))
+        survey.build_area(far, "t", (997, 115), 60, 10, 1, 72)  # the box starts at 929, the first x clear of the arena's 928
 
     def test_a_radius_over_the_forceload_limit_is_refused_before_anything_is_sent(self):
         rcon = FakeWorldRcon(world(flat))
