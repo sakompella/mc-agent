@@ -132,9 +132,9 @@ Not reported by `/screen`, by rule: coordinates, facing, the targeted block or e
 
 The rays do not change with K: they are the same 64 by 36 rays cut off at 12 blocks (or where the fog hides everything), so far cells are weaker than near ones. Measured in `HeightGridAheadTest` over flat ground at FOV 90, pitch 5 and a 640 by 360 GUI with the hotbar and crosshair masked:
 
-- Four of the five rows (not the centre one) read an exact `0` in most of the 10 cells: the nearest 7 always, then a mix of exact `0` and `<=0?` or `<=+1.5?` for 8 to 10 (rays land farther apart the farther out they go: a row of rays 3° apart lands about 1.3 blocks apart at 6 blocks and 3.5 blocks apart at 10).
-- The centre row runs under the crosshair's mask, so it reads exact in the first 6 and then mostly `<=+1.5?`. Only at pitch 0 do cells read a bare `?` there.
-- Over a pit 3 blocks deep starting 6 blocks out, cells 6 to 8 read `<=0?`, `<=-0.5?` and `<=-1?` where flat ground reads `0`; with `ahead=5` the same grid is five `0` in every row. A cell a ray cannot see into (a pit's floor is hidden from far away by its near lip) reads as bounds or `?`, never as a height it does not have, and `theGridNeverContradictsTheGround` holds for every column the rays cross, near or far.
+- Four of the five rows (not the centre one) read an exact `0` in most of the 10 cells: the nearest 7 in this setup, then a mix of exact `0` and `<=0?` or `<=+1.5?` for 8 to 10 (rays land farther apart the farther out they go: a row of rays 3° apart lands about 1.3 blocks apart at 6 blocks and 3.5 blocks apart at 10).
+- The centre row runs under the hotbar's and the crosshair's masks: cell 1 reads `<=+0.5?`, cells 2 to 7 exact, then a mix of exact and `<=+1.5?`. Only at pitch 0 do cells read a bare `?` there.
+- Over a pit 3 blocks deep starting 6 blocks out, cells 6 to 8 read `<=0?`, `<=-0.5?` and `<=-1?` where flat ground reads `0`; with `ahead=5` the same grid is five `0` in each of the four rows off the centre. A cell a ray cannot see into (a pit's floor is hidden from far away by its near lip) reads as bounds or `?`, never as a height it does not have, and `theGridNeverContradictsTheGround` holds for every column the rays cross, near or far.
 - Cells farther than the rays reach read `?`: 12 blocks along the ray, shorter in fog.
 
 ### Names
