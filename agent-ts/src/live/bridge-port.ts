@@ -178,7 +178,7 @@ export class BridgePort implements GamePortV2 {
 	private readonly timeoutMs: number;
 	private readonly auth: Record<string, string>;
 	private readonly trace: Trace;
-	/** The newest input whose wait for the mod's tick is traced. */
+	/** The newest input whose wait for the mod's tick is traced. A restarted mod numbers from 1 again, so any other number is new. */
 	private tickTraced = 0;
 
 	constructor(private readonly options: BridgePortOptions) {
@@ -625,7 +625,7 @@ export class BridgePort implements GamePortV2 {
 		if (body.isErr() || !Value.Check(AppliedBody, body.value)) return Result.err(new PortError({ message: "GET /input came back unreadable" }));
 		const { applied_seq: seq, applied_at_ms: appliedAt, now_ms: now, refused_seqs: refused = [], received_at_ms: received } = body.value;
 
-		if (received !== undefined && seq > this.tickTraced) {
+		if (received !== undefined && seq > 0 && seq !== this.tickTraced) {
 			this.tickTraced = seq;
 			this.trace.write({ span: "tick", at: tenths(this.trace.now() - (now - received)), ms: appliedAt - received, seq });
 		}

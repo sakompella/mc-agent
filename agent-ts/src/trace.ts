@@ -13,9 +13,10 @@ export type FrameSpan = { span: "frame"; frame: number | null; status: number | 
 export type InputSpan = { span: "input"; kind: string; command: string | null; seq: number | null; status: number | null; received_at_ms: number | null; bridge: BridgeTiming | null };
 
 /**
- * How long the newest input the mod's client tick applied waited for it, from the mod receiving it: its `GET /input` `applied_at_ms` less
- * `received_at_ms`, both on the mod's clock. `at` is the receipt, mapped onto the agent's clock by how long ago the mod says it was. One per
- * newest input the port sees applied; inputs a tick applies together with a newer one have none of their own.
+ * How long the newest input the mod's client tick took (applied, or refused like a stale click) waited for it, from the mod receiving it: its
+ * `GET /input` `applied_at_ms` less `received_at_ms`, both on the mod's clock. `at` is the receipt, mapped onto the agent's clock by how long
+ * ago the mod says it was. One per newest input a status poll sees taken; older inputs taken before the same poll have none, and they waited
+ * longer, so in bursts this is a lower bound.
  */
 export type TickSpan = { span: "tick"; seq: number };
 

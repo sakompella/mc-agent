@@ -104,6 +104,8 @@ class FakeBridge {
 	screenId: number | null = null;
 	/** The `Server-Timing` header of every frame and input answer, and with it the input's `X-Received-At-Ms`; null for a mod that sends neither. */
 	serverTiming: string | null = null;
+	/** Whether `GET /input` says when the newest applied input was received, as a mod with timing does. */
+	receiptTimes = true;
 	/** When the mod received each input, by its number. */
 	private readonly receivedAt = new Map<number, number>();
 	/** The numbers the client tick refused (a click on a screen that was gone), as `GET /input` lists them; null for an older mod that lists none. */
@@ -152,9 +154,11 @@ class FakeBridge {
 		if (request.method === "GET") {
 			if (!this.holdQueue) this.drain();
 
-			const answer = { applied_seq: this.appliedSeq, applied_at_ms: this.appliedAt, now_ms: this.wall(), received_at_ms: this.receivedAt.get(this.appliedSeq) ?? 0 };
+			const answer = { applied_seq: this.appliedSeq, applied_at_ms: this.appliedAt, now_ms: this.wall() };
 
-			return Response.json(this.refusedSeqs === null ? answer : { ...answer, refused_seqs: this.refusedSeqs.filter((seq) => seq <= this.appliedSeq) });
+			const timed = this.receiptTimes ? { ...answer, received_at_ms: this.receivedAt.get(this.appliedSeq) ?? 0 } : answer;
+
+			return Response.json(this.refusedSeqs === null ? timed : { ...timed, refused_seqs: this.refusedSeqs.filter((seq) => seq <= this.appliedSeq) });
 		}
 
 		// SAFETY: the tests send only bodies the port built from InputBody.
@@ -651,6 +655,23 @@ describe("timing spans from BridgePort", () => {
 		expect(fetched.headers_ms).not.toBeNull();
 		expect(fetched.headers_ms!).toBeLessThanOrEqual(fetched.body_ms!);
 		expect(fetched.body_ms!).toBeLessThanOrEqual(fetched.ms);
+	});
+
+	test("a mod that sends no timing gives input spans without a receipt time and no tick span", async () => {
+		const bridge = new FakeBridge();
+		bridge.receiptTimes = false;
+		const spans: Span[] = [];
+		const port = new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, trace: { now: () => performance.now(), write: (span) => spans.push(span) } });
+		const control = (await port.acquire(SESSION)).unwrap("acquire");
+		(await port.submit(command(port, control, { kind: "look", yaw: 10, pitch: 0, overMs: 0 }, 1000))).unwrap("submit");
+		(await port.status(control.id)).unwrap("status");
+		bridge.stop();
+
+		expect(spans.map((s) => s.span)).toEqual(["input", "input"]);
+		expect(spans.map((s) => (s.span === "input" ? [s.received_at_ms, s.bridge] : null))).toEqual([
+			[null, null],
+			[null, null],
+		]);
 	});
 });
 
