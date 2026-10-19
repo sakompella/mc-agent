@@ -1,7 +1,12 @@
+import contextlib
+import io
+import json
 import math
+import tempfile
 import unittest
+from pathlib import Path
 
-from liveeval.rescore import EYE_HEIGHT, TOUCH_RANGE, eye_to_box, gold_box, radius_rule, touch_rule
+from liveeval.rescore import EYE_HEIGHT, main, TOUCH_RANGE, eye_to_box, gold_box, radius_rule, touch_rule
 from liveeval.scene import Scene
 
 
@@ -25,3 +30,13 @@ class Rescore(unittest.TestCase):
         self.assertAlmostEqual(eye_to_box(beside, gold_box(scene)), math.hypot(4.0, EYE_HEIGHT - 1))
         self.assertTrue(touch_rule(scene)(beside))
         self.assertFalse(touch_rule(scene)({**beside, "x": x1 + TOUCH_RANGE + 0.1}))
+
+    def test_a_finished_run_with_a_rate_limited_call_is_listed_and_left_out(self):
+        row = {"status": "ok", "arm": "a", "layout": "gold:0", "pass": 1, "run_dir": "/nowhere", "result": {"rate_limited_calls": 2}}
+        with tempfile.TemporaryDirectory() as tmp:
+            results = Path(tmp) / "r.jsonl"
+            results.write_text(json.dumps(row) + "\n")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                main([str(results)])
+        self.assertEqual([json.loads(line)["left_out"] for line in out.getvalue().splitlines()], ["rate_limited"])

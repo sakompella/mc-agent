@@ -5,7 +5,8 @@
 A radius rule reaches when the feet are within that many blocks of the gold's centre in x and z, as `server_telemetry.summarize` does.
 The touch rule reaches when the eye is within TOUCH_RANGE of the nearest point of a gold block: the eye is the feet plus EYE_HEIGHT
 (EYE_SNEAKING while sneaking), and the gold is the box its cells fill, one block high on the floor or on the step under it. Claims
-come from the agent's events.jsonl, as for the run's own result. Prints one row per results file, arm and rule.
+come from the agent's events.jsonl, as for the run's own result. Prints one row per results file, arm and rule. Finished runs with
+a rate-limited model call are left out, as in `report`, and listed first.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from liveeval import server_telemetry
+from liveeval.report import hurt_by_rate_limits
 from liveeval.run import claim_stats
 from liveeval.scene import Scene
 
@@ -89,6 +91,9 @@ def main(argv: list[str]) -> None:
         for line in path.read_text().splitlines():
             row = json.loads(line)
             if row["status"] != "ok":
+                continue
+            if hurt_by_rate_limits(row):
+                print(json.dumps({"file": path.name, "left_out": "rate_limited", "arm": row["arm"], "layout": row["layout"], "pass": row["pass"], "rate_limited_calls": row["result"]["rate_limited_calls"], "run_dir": row["run_dir"]}))
                 continue
             scored = rescore_run(row, rules)
             for name in rules:
