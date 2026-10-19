@@ -174,7 +174,7 @@ The server's events go in the run directory as `server.jsonl`, beside `steps.jso
 
 ## Results so far
 
-The client's FOV went from 70 to 90 on 2026-10-15 (ADR-0032). Do not pool runs from before that date with later ones.
+The client's FOV went from 70 to 90 on 2026-10-15 (ADR-0004). Do not pool runs from before that date with later ones.
 
 The rows below, except the v1 baseline, were measured with the Python agent (v0.1 and its experiments), before it was removed (ADR-0018). `--backend` and the Haiku, Luna, planner and vote modes were flags of that agent. The async TS harness has its own live results in `agent-ts/README.md`.
 

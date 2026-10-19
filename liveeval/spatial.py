@@ -35,7 +35,7 @@ from liveeval.stats import quantile, wilson
 ROOT = Path(__file__).resolve().parent.parent
 RUNS_DIR = ROOT / "logs" / "runs"
 PROBE_DIR = ROOT / "logs" / "probe" / "spatial-v2"
-FOV_BEFORE_IT_WAS_RECORDED = 70  # runs and sets made before ADR-0032 carry no vertical_fov
+FOV_BEFORE_IT_WAS_RECORDED = 70  # runs and sets made before the FOV-90 change (ADR-0004) carry no vertical_fov
 SET_SIZE = 150
 PLAYER = (ROOT / "client/player_name.txt").read_text().strip()
 POSE_LAG_S = 0.15  # a server tick, plus the client running a little ahead of the server

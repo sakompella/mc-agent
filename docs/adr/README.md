@@ -18,7 +18,7 @@ Rules:
 | [0001](human-approved/0001-screenshot-only-agent.md) | Screenshot-only agent (historical, superseded by 0030) | user |
 | [0002](human-approved/0002-machines.md) | Machine assignments (superseded by 0040) | user |
 | [0003](human-approved/0003-paper-vanilla-server.md) | Paper server that plays like vanilla | user |
-| [0004](human-approved/0004-client-settings.md) | Client settings | user |
+| [0004](human-approved/0004-client-settings.md) | Client settings, field of view 90 included | user |
 | [0005](human-approved/0005-player-name.md) | The agent player is `lamo` | user |
 | [0006](human-approved/0006-v0-1-one-model.md) | v0.1: one model is the whole agent | user |
 | [0007](human-approved/0007-model-route.md) | Model calls go through configured endpoints | user |
@@ -46,7 +46,7 @@ Rules:
 | [0029](human-approved/0029-mixins-may-be-kotlin.md) | Mixins may be Kotlin (merged into 0025) | user |
 | [0030](human-approved/0030-agent-sees-only-the-players-screen.md) | The agent sees only what a player sees (moved from 0001) | user |
 | [0031](human-approved/0031-how-agents-work-in-this-repo.md) | How agents work in this repo: workers, verification, commits | user |
-| [0032](ai-approved/0032-client-fov-90.md) | Client FOV 90 | agent |
+| [0032](human-approved/0032-client-fov-90.md) | Client FOV 90 (merged into 0004) | user |
 | [0033](ai-approved/0033-chat-delivery-contract.md) | Chat delivery: once per run across agent restarts, gaps reported | agent |
 | [0034](human-approved/0034-cruise-held-drive-two-slots.md) | Cruise: a held drive in two input slots | user |
 | [0035](ai-approved/0035-opus-mind-mode-text-mind-actions-to-movement.md) | Opus is the mind by default; the mind knows the action mode; movement hears of the mind's direct actions | agent |
