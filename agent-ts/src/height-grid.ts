@@ -59,7 +59,7 @@ export const HEIGHT_GRID_LABEL = "Height grid: ";
 
 const ROW_NAMES = ["far left", "left", "centre", "right", "far right"] as const;
 
-const NAMES_LEGEND = " A cell is the height, then the name of what the rays met on top of that column, when they met a block or fluid; cells are separated by |.";
+const NAMES_LEGEND = " A cell is the height, then the name of what the rays met on top of that column, when they met a block or fluid, whose height is its surface; cells are separated by |.";
 
 const named = (height: string, name: string | null): string => (name === null ? height : `${height} ${name}`);
 
