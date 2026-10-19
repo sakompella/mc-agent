@@ -13,7 +13,8 @@ World safety. The record in `logs/agent/live_session_changes.json` is written be
 before each target is placed, with the blocks it will replace and their names (checked live a moment before). Putting a block back replaces only
 a gold block, and the record is cleared only once every block holds its name again. A crash leaves the record, and the next session or
 `session restore` puts the blocks back first. Restoring twice is the same as restoring once. Nothing else in the world is changed, but the time,
-weather and difficulty are set to noon, clear and peaceful and set again at the end.
+weather and difficulty are set to noon, clear and peaceful and set again at the end. The player's spawnpoint is moved to the area's start so a
+death respawns there, and put back from its own record (`logs/agent/live_respawn.json`, written first) by the same restores.
 """
 
 from __future__ import annotations
@@ -102,7 +103,8 @@ def remove_target(rcon, record: Record) -> None:
 
 
 def restore_session(rcon) -> None:
-    """Undoes what a session left: the gold block shown, then the forceload, then the record. Does nothing when there is no record."""
+    """Undoes what a session left: the player's spawnpoint, the gold block shown, then the forceload, then the record. Does nothing when there is no record."""
+    run.restore_respawn(rcon)
     record = read_record()
     if record is None:
         return
@@ -237,6 +239,7 @@ def run_session(area: Area, arm: compare.Arm, seconds: float, init_file: Path = 
             run.heal(rcon)
             pose = area.start
             rcon.command(f"tp {PLAYER} {pose.x:g} {pose.y:g} {pose.z:g} {pose.yaw} {pose.pitch}")
+            run.set_respawn(rcon, pose)
             tour.show_next(rcon)
             time.sleep(1)
             try:

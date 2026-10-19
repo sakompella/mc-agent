@@ -28,7 +28,7 @@ import time
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
 from rcon import Rcon  # noqa: E402
 
 from liveeval import server_telemetry, timings  # noqa: E402
-from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, VERTICAL_FOV, Scene  # noqa: E402
+from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, VERTICAL_FOV, Pose, Scene  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAYER = (ROOT / "client/player_name.txt").read_text().strip()
@@ -55,6 +55,7 @@ BACKUP_Y = 200  # open sky there, so the copy overwrites no terrain
 LOG_DIR = ROOT / "logs" / "agent"
 RUNS_DIR = ROOT / "logs" / "runs"
 CHANGES = LOG_DIR / "live_world_changes.json"
+RESPAWN_RECORD = LOG_DIR / "live_respawn.json"  # the player's spawnpoint from before a run or session moved it
 ARENA_LOCK = ROOT / "run" / "arena.lock"
 LEGACY_NAMES = ("gold", "lava", "search")  # seed 0 of these families, the scenarios from before seeded scenes
 
@@ -272,7 +273,9 @@ def save_world(rcon: Rcon) -> None:
 
 
 def restore_world(rcon: Rcon) -> None:
-    """Put the saved box back and clear the backup. Does nothing when no backup is recorded, so it never copies air over the arena."""
+    """Put the saved box back and clear the backup. Does nothing to the box when no backup is recorded, so it never copies air over the arena.
+    A recorded spawnpoint goes back either way."""
+    restore_respawn(rcon)
     if not CHANGES.exists():
         return
     x0, y0, z0, x1, y1, z1 = BOX
@@ -282,6 +285,65 @@ def restore_world(rcon: Rcon) -> None:
     rcon.command(f"forceload remove {bx0} {bz0} {bx1} {bz1}")
     rcon.command(f"forceload remove {x0} {z0} {x1} {z1}")
     CHANGES.unlink(missing_ok=True)
+
+
+@dataclass(frozen=True)
+class Respawn:
+    """Where the player comes back after a death: a block and the facing. Java has no command to clear a spawnpoint, so "none" is the world spawn."""
+
+    x: int
+    y: int
+    z: int
+    yaw: float
+    pitch: float
+
+    @classmethod
+    def of(cls, x: float, y: float, z: float, yaw: float, pitch: float) -> Respawn:
+        return cls(math.floor(x), math.floor(y), math.floor(z), yaw, pitch)
+
+    @classmethod
+    def at(cls, pose: Pose) -> Respawn:
+        return cls.of(pose.x, pose.y, pose.z, pose.yaw, pose.pitch)
+
+    def command(self) -> str:
+        return f"spawnpoint {PLAYER} {self.x} {self.y} {self.z} {self.yaw:g} {self.pitch:g}"
+
+
+WORLD_SPAWN = Respawn.of(*map(float, SPAWN_POSE.split()))
+NUMBER = r"(-?[\d.]+(?:[eE][-+]?\d+)?)"
+RESPAWN_NBT = (re.compile(r"pos: \[I; (-?\d+), (-?\d+), (-?\d+)\]"), re.compile(rf"yaw: {NUMBER}f"), re.compile(rf"pitch: {NUMBER}f"))
+
+
+def read_respawn(rcon: Rcon) -> Respawn | None:
+    """The player's spawnpoint from its `respawn` data (Minecraft 1.21.5 and later), None when it has none."""
+    reply = rcon.command(f"data get entity {PLAYER} respawn")
+    if "No entity was found" in reply:
+        raise PlayerOffline(f"no spawnpoint for {PLAYER}: {reply[:200]}")
+    pos, yaw, pitch = (pattern.search(reply) for pattern in RESPAWN_NBT)
+    if not (pos and yaw and pitch):
+        return None
+    x, y, z = map(int, pos.groups())
+    return Respawn(x, y, z, float(yaw.group(1)), float(pitch.group(1)))
+
+
+def set_respawn(rcon: Rcon, pose: Pose) -> None:
+    """The player respawns at `pose` until `restore_respawn`. The spawnpoint it had is recorded first. A record already on disk is the
+    real one (an earlier run died before putting it back), so it is kept."""
+    if not RESPAWN_RECORD.exists():
+        RESPAWN_RECORD.parent.mkdir(parents=True, exist_ok=True)
+        RESPAWN_RECORD.write_text(json.dumps(asdict(read_respawn(rcon) or WORLD_SPAWN)))
+    rcon.command(Respawn.at(pose).command())
+
+
+def restore_respawn(rcon: Rcon) -> None:
+    """Puts the recorded spawnpoint back and clears the record. Does nothing without a record. A player who is offline cannot take it, so the record stays."""
+    if not RESPAWN_RECORD.exists():
+        return
+    reply = rcon.command(Respawn(**json.loads(RESPAWN_RECORD.read_text())).command())
+    if "No player was found" in reply:
+        print(f"{PLAYER} is offline; its spawnpoint is still the scene's. The next restore puts it back.", file=sys.stderr)
+        return
+    RESPAWN_RECORD.unlink()
 
 
 @contextmanager
@@ -414,6 +476,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
         try:
             park_and_heal(rcon)
             build_scene(rcon, scene)
+            set_respawn(rcon, scene.start)
             time.sleep(1)
             try:
                 server_run = server_telemetry.start_run(rcon, server_telemetry.run_id_for(run_dir))

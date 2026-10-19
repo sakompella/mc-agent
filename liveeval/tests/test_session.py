@@ -72,6 +72,7 @@ class FakeWorld:
         self.sent: list[str] = []
         self.forceloaded: set[str] = set()
         self.gold_fills = 0
+        self.respawn = 'lamo has the following entity data: {dimension: "minecraft:overworld", forced: 1b, pitch: 0.0f, pos: [I; 12, 70, -5], yaw: 90.0f}'
 
     def __enter__(self):
         return self
@@ -107,6 +108,12 @@ class FakeWorld:
             return "lamo has the following entity data: -1s"
         if text.startswith("scoreboard players get"):
             return "Can't get value of deaths for lamo; none is set"
+        if text.startswith("data get entity lamo respawn"):
+            return self.respawn
+        if words[:2] == ["spawnpoint", "lamo"]:
+            x, y, z, yaw, pitch = words[2:]
+            self.respawn = f'lamo has the following entity data: {{dimension: "minecraft:overworld", forced: 1b, pitch: {float(pitch)}f, pos: [I; {x}, {y}, {z}], yaw: {float(yaw)}f}}'
+            return f"Set spawn point to {x}, {y}, {z} [{yaw}] in minecraft:overworld for lamo"
         return ""
 
     def fill(self, x1, y1, z1, x2, y2, z2, name, only):
@@ -140,6 +147,7 @@ class SessionCase(unittest.TestCase):
             mock.patch.object(run, "RUNS_DIR", self.root / "runs"),
             mock.patch.object(run, "ARENA_LOCK", self.root / "arena.lock"),
             mock.patch.object(session, "SESSION_CHANGES", self.root / "changes.json"),
+            mock.patch.object(run, "RESPAWN_RECORD", self.root / "respawn.json"),
             mock.patch.object(run.time, "sleep", short_sleep),
             mock.patch.object(server_telemetry, "start_run", side_effect=server_telemetry.Unavailable("no plugin")),
         ]
@@ -215,6 +223,14 @@ class FullSession(SessionCase):
             self.assertEqual(world.sent.count(command), 2, command)
         self.assertEqual(world.sent[-1], "scoreboard objectives remove deaths")
 
+    def test_a_death_respawns_at_the_areas_start_and_the_spawnpoint_it_had_comes_back(self):
+        world = FakeWorld(AREA, at_target)
+        self.play(world)
+        start = AREA.start
+        spawnpoints = [c for c in world.sent if c.startswith("spawnpoint")]
+        self.assertEqual(spawnpoints, [f"spawnpoint lamo {int(start.x)} {int(start.y)} {int(start.z)} {start.yaw} {start.pitch}", "spawnpoint lamo 12 70 -5 90 0"])
+        self.assertFalse(run.RESPAWN_RECORD.exists())
+
     def test_a_player_who_never_arrives_has_one_target_shown_and_fails_the_pace_gate(self):
         world = FakeWorld(AREA, far_away)
         result = self.play(world)
@@ -280,6 +296,30 @@ class WorldSafety(SessionCase):
         with self.assertRaises(run.PlayerOffline):
             self.play(world)
         self.assertWorldRestored(world)
+
+    def test_an_error_during_the_session_still_puts_the_spawnpoint_back(self):
+        def drops_out(world):
+            raise run.PlayerOffline("gone")
+
+        world = FakeWorld(AREA, drops_out)
+        with self.assertRaises(run.PlayerOffline):
+            self.play(world)
+        self.assertEqual(run.read_respawn(world), run.Respawn(12, 70, -5, 90.0, 0.0))
+        self.assertFalse(run.RESPAWN_RECORD.exists())
+
+    def test_the_spawnpoint_is_recorded_before_the_session_moves_it(self):
+        world = FakeWorld(AREA, at_target)
+        seen = []
+        original = world.command
+
+        def spying(text):
+            if text.startswith("spawnpoint"):
+                seen.append(run.RESPAWN_RECORD.exists())
+            return original(text)
+
+        world.command = spying
+        self.play(world)
+        self.assertEqual(seen, [True, True])
 
     def test_a_session_that_the_agent_never_started_puts_the_blocks_back_and_raises(self):
         world = FakeWorld(AREA, at_target)
@@ -391,6 +431,14 @@ class Restore(SessionCase):
         world = self.dead_session()
         session.restore_session(world)
         self.assertWorldRestored(world)
+
+    def test_restore_puts_the_spawnpoint_back_that_a_crashed_session_had_moved(self):
+        world = self.dead_session()
+        run.set_respawn(world, AREA.start)
+        self.assertEqual(run.read_respawn(world), run.Respawn(1000, 71, 300, 0, 5))
+        session.restore_session(world)
+        self.assertEqual(run.read_respawn(world), run.Respawn(12, 70, -5, 90.0, 0.0))
+        self.assertFalse(run.RESPAWN_RECORD.exists())
 
     def test_restoring_again_changes_nothing_and_sends_nothing(self):
         world = self.dead_session()

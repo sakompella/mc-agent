@@ -25,7 +25,7 @@ The agent is `bun --env-file=.env run agent-ts/src/main.ts`, run from the repo r
 
 These three are seed 0 of the families `gold`, `lava` and `search` below. Every scenario run is `Scene.from_seed(family, seed)`.
 
-A run backs up the test area to a box 2000 blocks east at y = 200 (forceloaded, open sky, so it shades nothing), builds the scene, runs the loop, scores it and restores the area. `restore` does nothing unless `logs/agent/live_world_changes.json` exists. `immediate_respawn` is on only during runs.
+A run backs up the test area to a box 2000 blocks east at y = 200 (forceloaded, open sky, so it shades nothing), builds the scene, runs the loop, scores it and restores the area. `restore` does nothing unless `logs/agent/live_world_changes.json` exists. `immediate_respawn` is on only during runs. A run or session also sets the player's spawnpoint to its start pose, so a death respawns there and not at the world spawn (which in some scenes is inside the hazard). The spawnpoint it had is recorded first in `logs/agent/live_respawn.json` and put back by every restore. Java has no command to clear a spawnpoint, so a player with none gets the world spawn back.
 
 ## Test bots
 
@@ -197,7 +197,7 @@ An area file holds the world's seed, the start pose and the waypoints (corner x,
 
 ### What the session does
 
-It takes the arena lock for the whole session (so `restore` and arena runs wait), checks the area, puts the player on the start pose healed, sets noon, clear and peaceful, starts server telemetry, shows the first target and starts the agent. The player's position is read by RCON every 0.2 s. Within 2.5 blocks horizontally of the target's centre the target is put away and the next one shown: the waypoints in order, then back to the first, so every hop is one the survey checked. When the agent exits, it restores the blocks, sets noon, clear and peaceful again, and scores.
+It takes the arena lock for the whole session (so `restore` and arena runs wait), checks the area, puts the player on the start pose healed and makes it the respawn point, sets noon, clear and peaceful, starts server telemetry, shows the first target and starts the agent. The player's position is read by RCON every 0.2 s. Within 2.5 blocks horizontally of the target's centre the target is put away and the next one shown: the waypoints in order, then back to the first, so every hop is one the survey checked. When the agent exits, it restores the blocks, sets noon, clear and peaceful again, and scores.
 
 Start sessions, surveys and `session restore` from the main checkout. The arena lock is `run/arena.lock` of the checkout that runs them, and a worktree's `run/` is a separate directory, so a session started from a worktree would not exclude an arena run or another session started from main. (The record is in `logs/agent/`, which worktrees share through their `logs` symlink.) After a SIGKILL of the evaluator the record is safe but the agent it started keeps driving the client until its own `--seconds` ends: `pkill` that agent (`pkill -f "agent-ts/src/main.ts"`), then run `python -m liveeval session restore`, before any new session.
 
