@@ -17,8 +17,8 @@ from pathlib import Path
 
 from liveeval import stats
 
-# The spans liveeval's compare report shows: the frame fetch, every model call, the decision and the input.
-MAIN = ("frame", "model", "decide", "apply", "apply ack")
+# The spans liveeval's compare report shows besides each model service and each decision path: the frame fetch and the input.
+MAIN = ("frame", "apply", "apply ack")
 
 
 def _lines(path: Path) -> Iterator[dict]:
@@ -49,7 +49,7 @@ def trace_samples(run_dir: Path) -> dict[str, list[float]]:
         elif kind == "model":
             name = f"model {span['service']}"
             out[name].append(span["ms"])
-            for part in ("queue_ms", "headers_ms", "first_byte_ms"):
+            for part in ("queue_ms", "headers_ms", "first_byte_ms", "first_token_ms"):
                 if span.get(part) is not None:
                     out[f"{name} {part.removesuffix('_ms').replace('_', ' ')}"].append(span[part])
         elif kind == "input":
@@ -130,6 +130,10 @@ def table(summary: dict[str, dict]) -> str:
     return "\n".join(lines)
 
 
+def shown(ms: float | None) -> str:
+    return "-" if ms is None else f"{ms:.0f}"
+
+
 def decision_table(run_dir: Path) -> str:
     """Every decision with its frame age, its decide time and the model requests made on its frame while it ran."""
     calls: dict[str, list[dict]] = defaultdict(list)
@@ -140,9 +144,8 @@ def decision_table(run_dir: Path) -> str:
     for row in decisions(run_dir):
         end = row["at"] + (row["decide_ms"] or 0)
         mine = [c for c in calls[row["frame"]] if row["at"] - 1 <= c["at"] <= end + 1]
-        made = "; ".join(f"{c['service']} {c['ms']:.0f}: {c['queue_ms']}/{c['headers_ms']}/{c['first_byte_ms']}" for c in mine)
-        decide = "-" if row["decide_ms"] is None else f"{row['decide_ms']:.0f}"
-        lines.append(f"{row['decision']:<8}  {row['path']:<15}  {row['frame_age_ms']:>9.0f}  {decide:>6}  {row['answer'] or '-':<18}  {made}")
+        made = "; ".join(f"{c['service']} {c['ms']:.0f}: {shown(c['queue_ms'])}/{shown(c['headers_ms'])}/{shown(c['first_byte_ms'])}" for c in mine)
+        lines.append(f"{row['decision']:<8}  {row['path']:<15}  {row['frame_age_ms']:>9.0f}  {shown(row['decide_ms']):>6}  {row['answer'] or '-':<18}  {made}")
     return "\n".join(lines)
 
 
