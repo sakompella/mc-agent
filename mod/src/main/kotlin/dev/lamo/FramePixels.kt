@@ -1,5 +1,10 @@
 package dev.lamo
 
+import java.awt.image.BufferedImage
+import java.awt.image.DataBufferInt
+import java.awt.image.DirectColorModel
+import java.awt.image.Raster
+
 /** Converts bottom-up GL RGBA bytes to top-down RGB pixels. */
 internal object FramePixels {
     fun rgbaBottomUp(pixels: ByteArray, width: Int, height: Int): IntArray {
@@ -11,5 +16,17 @@ internal object FramePixels {
                 (pixels[offset + 1].toInt() and 255 shl 8) or (pixels[offset + 2].toInt() and 255)
         }
         return rgb
+    }
+
+    private val rgbMasks = intArrayOf(0xff0000, 0xff00, 0xff)
+
+    /**
+     * A TYPE_INT_RGB image backed by [rgb] itself, which the caller must not change afterwards. `setRGB` would copy every
+     * pixel through the colour model, which took 6 ms per 854x480 frame on server-box for the same pixels.
+     */
+    fun image(rgb: IntArray, width: Int, height: Int): BufferedImage {
+        require(width >= 1 && height >= 1 && rgb.size == width * height) { "Invalid RGB image dimensions" }
+        val raster = Raster.createPackedRaster(DataBufferInt(rgb, rgb.size), width, height, width, rgbMasks, null)
+        return BufferedImage(DirectColorModel(24, rgbMasks[0], rgbMasks[1], rgbMasks[2]), raster, false, null)
     }
 }

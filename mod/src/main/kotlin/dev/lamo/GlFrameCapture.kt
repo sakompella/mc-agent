@@ -3,7 +3,6 @@ package dev.lamo
 import com.mojang.blaze3d.opengl.GlTexture
 import net.minecraft.client.Minecraft
 import org.lwjgl.opengl.GL32
-import java.awt.image.BufferedImage
 
 /** One outstanding PBO. GPU completion is checked without waiting on the render thread. */
 internal object GlFrameCapture {
@@ -92,8 +91,7 @@ internal object GlFrameCapture {
         try {
             Lamo.convert.execute {
                 try {
-                    val image = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
-                    image.setRGB(0, 0, w, h, FramePixels.rgbaBottomUp(pixels, w, h), 0, w)
+                    val image = FramePixels.image(FramePixels.rgbaBottomUp(pixels, w, h), w, h)
                     Lamo.newest = Lamo.Frame(frameId, at, readback, image, screen)
                 } finally {
                     Lamo.busy.set(false)
