@@ -28,6 +28,7 @@ import { REF_MEMORY } from "../observation.ts";
 import { parseEntities } from "../entities.ts";
 import { parseHeightGrid } from "../height-grid.ts";
 import type { ScreenState } from "../screen.ts";
+import { noTrace, serverTiming, type Trace, tenths } from "../trace.ts";
 import { parseModScreen } from "./mod-screen.ts";
 
 /** The body of `POST /input` (mod/README.md). Every hold carries `hold_ms`, so the mod lets go by itself even if this process dies. */
@@ -57,6 +58,8 @@ export type BridgePortOptions = {
 	crosshair?: boolean;
 	/** The same for the entities in view (`--entities`, `/entities`). */
 	entities?: boolean;
+	/** Where the timing of every frame fetch and input post goes. Default: nowhere. */
+	trace?: Trace;
 };
 
 /** The mod's reads that come with a frame, each at its own endpoint, each switched on by its own run option. */
@@ -158,11 +161,13 @@ export class BridgePort implements GamePortV2 {
 	private readonly send: typeof globalThis.fetch;
 	private readonly timeoutMs: number;
 	private readonly auth: Record<string, string>;
+	private readonly trace: Trace;
 
 	constructor(private readonly options: BridgePortOptions) {
 		this.send = options.fetch ?? globalThis.fetch;
 		this.timeoutMs = options.timeoutMs ?? 1000;
 		this.auth = { Authorization: `Bearer ${options.token}` };
+		this.trace = options.trace ?? noTrace;
 		const switched = (on: boolean | undefined) => (on === true ? "on" : "off");
 		this.endpoints = { heightGrid: switched(options.heightGrid), crosshair: switched(options.crosshair), entities: switched(options.entities) };
 	}
@@ -228,27 +233,46 @@ export class BridgePort implements GamePortV2 {
 	}
 
 	async newestFrame(): PortResult<BridgeFrame | null> {
-		const [answer, screen] = await Promise.all([this.get(`/frame?${FRAME_QUERY}`), this.screen()]);
+		const { trace } = this;
+		const at = trace.now();
+		const sinceStart = () => tenths(trace.now() - at);
+		const timed = this.get(`/frame?${FRAME_QUERY}`).then((answer) => ({ answer, headersMs: sinceStart() }));
+		const [{ answer, headersMs }, screen] = await Promise.all([timed, this.screen()]);
+		const span = { span: "frame" as const, at: tenths(at), frame: null, status: null, headers_ms: null, body_ms: null, bytes: 0, age_ms: null, bridge: null, reads_ms: 0 };
 
-		if (answer.isErr()) return Result.err(answer.error);
+		if (answer.isErr()) {
+			trace.write({ ...span, ms: sinceStart() });
+
+			return Result.err(answer.error);
+		}
+
 		const response = answer.value;
+		const answered = { ...span, status: response.status, headers_ms: headersMs, bridge: serverTiming(response.headers.get("Server-Timing")) };
 
 		if (response.status === 429 || response.status === 503) {
 			await response.arrayBuffer();
+			trace.write({ ...answered, body_ms: sinceStart(), ms: sinceStart() });
 
 			return Result.ok(null);
 		}
 
-		if (!response.ok) return Result.err(new PortError({ message: `GET /frame answered ${response.status}` }));
+		if (!response.ok) {
+			trace.write({ ...answered, ms: sinceStart() });
+
+			return Result.err(new PortError({ message: `GET /frame answered ${response.status}` }));
+		}
+
 		const seq = Number(response.headers.get("X-Frame-Id"));
 		const age = Number(response.headers.get("X-Age-Ms"));
 		const captured = Number(response.headers.get("X-Captured-At-Ms"));
 
 		if (!Number.isInteger(seq) || !Number.isFinite(age)) return Result.err(new PortError({ message: "GET /frame came without X-Frame-Id or X-Age-Ms" }));
 		const png = new Uint8Array(await response.arrayBuffer());
+		const bodyMs = sinceStart();
 		this.noteScreen(seq, screenIdOf(response.headers.get("X-Screen-Id")));
 		const capturedAtUtc = new Date(Number.isFinite(captured) ? captured : Date.now() - age).toISOString();
 		const [heightGrid, crosshair, entities] = await Promise.all([this.read("heightGrid", seq, parseHeightGrid), this.read("crosshair", seq, parseCrosshair), this.read("entities", seq, parseEntities)]);
+		trace.write({ ...answered, frame: seq, body_ms: bodyMs, bytes: png.byteLength, age_ms: age, reads_ms: tenths(sinceStart() - bodyMs), ms: sinceStart() });
 
 		return Result.ok({ ref: { boot: this.boot, seq }, png, ageMsAtFetch: age, capturedAtUtc, screen, heightGrid, crosshair, entities });
 	}
@@ -328,7 +352,7 @@ export class BridgePort implements GamePortV2 {
 		this.sessionNo += 1;
 		this.session = controlSessionId(`control-${this.sessionNo}`);
 		this.lastSequence = 0;
-		const released = await this.post({ release_all: true });
+		const released = await this.post({ release_all: true }, "release");
 
 		if (released.kind === "unknown") return Result.err(new PortError({ message: `release_all on acquire: ${released.message}` }));
 
@@ -351,7 +375,7 @@ export class BridgePort implements GamePortV2 {
 
 		if (body === null) return Result.ok(this.refuse(command.commandId, "unsupported", now));
 		this.lastSequence = command.sequence;
-		const sent = await this.post(body);
+		const sent = await this.post(body, command.input.kind, command.commandId);
 
 		if (sent.kind === "unknown") {
 			this.unknown.add(command.commandId);
@@ -462,7 +486,11 @@ export class BridgePort implements GamePortV2 {
 	}
 
 	/** One `/input` request. 2xx is queued, with the mod's number from the body; 429 is a full queue, any other 4xx is refused, and everything else is unknown. */
-	private async post(body: InputBody): Promise<Sent> {
+	private async post(body: InputBody, kind: BridgeInput["kind"], command: CommandId | null = null): Promise<Sent> {
+		const { trace } = this;
+		const at = trace.now();
+		const span = { span: "input" as const, at: tenths(at), kind, command, seq: null, status: null, bridge: null };
+
 		const answer = await Result.tryPromise(() =>
 			this.send(`${this.options.baseUrl}/input`, {
 				method: "POST",
@@ -472,11 +500,18 @@ export class BridgePort implements GamePortV2 {
 			}),
 		);
 
-		if (answer.isErr()) return { kind: "unknown", message: `POST /input: ${String(answer.error.cause ?? answer.error.message)}` };
+		if (answer.isErr()) {
+			trace.write({ ...span, ms: tenths(trace.now() - at) });
+
+			return { kind: "unknown", message: `POST /input: ${String(answer.error.cause ?? answer.error.message)}` };
+		}
+
 		const response = answer.value;
 		const text = await response.text().catch(() => "");
+		const seq = response.ok ? seqOf(text) : null;
+		trace.write({ ...span, seq, status: response.status, bridge: serverTiming(response.headers.get("Server-Timing")), ms: tenths(trace.now() - at) });
 
-		if (response.ok) return { kind: "queued", seq: seqOf(text) };
+		if (response.ok) return { kind: "queued", seq };
 
 		if (response.status === 429) return { kind: "refused", reason: "queue-full" };
 
@@ -491,7 +526,7 @@ export class BridgePort implements GamePortV2 {
 
 		if (session === this.session) {
 			this.generation = Math.max(this.generation, generation);
-			const released = await this.post({ release_all: true });
+			const released = await this.post({ release_all: true }, "release");
 
 			if (released.kind === "queued") this.noteQueued({ kind: "release" }, released.seq, null, 0);
 		}
