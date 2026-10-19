@@ -1,0 +1,1 @@
+Gold blocks appear on the ground near you, one at a time. Walk to the gold block. When you reach it, it disappears and another one appears somewhere nearby, maybe out of view. Find it and walk to it, and keep going.

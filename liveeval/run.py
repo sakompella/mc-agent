@@ -3,6 +3,7 @@
     python -m liveeval gold|lava|search|<family>:<seed> [--seconds N] [--agent-cmd CMD --label NAME]
     python -m liveeval restore
     python -m liveeval compare|report|sheet|spatial|timings ...   (see compare.py, report.py, sheet.py, spatial.py and timings.py)
+    python -m liveeval survey|session ...   (open sessions in the normal world: see survey.py and session.py)
     python -m liveeval chat [--name tb_alpha]   (a test bot talks to the agent, see chat.py)
 
 A scene is `liveeval.scene.Scene`. `gold`, `lava` and `search` are seed 0 of those families. The agent is any command that
@@ -489,7 +490,7 @@ def agent_label(agent_cmd: list[str], label: str | None) -> str:
 
 
 def main() -> None:
-    if len(sys.argv) > 1 and sys.argv[1] in ("compare", "report", "sheet", "spatial", "chat", "timings"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("compare", "report", "sheet", "spatial", "chat", "timings", "survey", "session"):
         importlib.import_module(f"liveeval.{sys.argv[1]}").main(sys.argv[2:])
         return
     parser = argparse.ArgumentParser()
