@@ -231,7 +231,10 @@ class SyncServerTests(unittest.TestCase):
         self.root, self.home, self.bin, self.calls = tmp / "checkout", tmp / "vmhome", tmp / "bin", tmp / "calls.log"
         self.calls.touch()
         self.home.mkdir()
-        shutil.copytree(REPO / "server", self.root / "server")
+        tracked = subprocess.run(["git", "ls-files", "-z", "server"], cwd=REPO, capture_output=True, text=True, check=True).stdout.split("\0")
+        for name in filter(None, tracked):  # only tracked files: a real checkout's server/ also holds a world, logs and server.properties
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO / name, self.root / name)
         for name in ("bench/site_env.py", "bench/rcon.py", "tools/mc.sh"):
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REPO / name, self.root / name)

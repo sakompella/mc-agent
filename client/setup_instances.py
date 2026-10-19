@@ -5,7 +5,7 @@ Downloads each mod into client/_mods_cache, checks its sha512, then copies it in
 client/<instance>/mods. The pack configs come from the Simply Optimized & Up to Date
 1.21.11 mrpack in _research/tmp (skipped if the file is missing).
 """
-import hashlib, json, shutil, urllib.request, zipfile
+import argparse, hashlib, json, shutil, urllib.request, zipfile
 from pathlib import Path
 
 CLIENT = Path(__file__).resolve().parent
@@ -61,7 +61,13 @@ def build(name: str, port: int, mod_keys: list[str]) -> None:
                 (cfg / conf).write_bytes(z.read(f"overrides/config/{conf}"))
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0] + " Rewrites each instance's mods/, config/lamo.json and options.txt. Takes no arguments.")
+    parser.parse_args(argv)
     for name, (port, keys) in INSTANCES.items():
         build(name, port, keys)
         print("built", name)
+
+
+if __name__ == "__main__":
+    main()

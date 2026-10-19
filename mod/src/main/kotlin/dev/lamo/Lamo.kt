@@ -189,8 +189,8 @@ object Lamo : ClientModInitializer {
         try {
             image.use {
                 val start = System.nanoTime()
-                val copy = BufferedImage(it.width, it.height, BufferedImage.TYPE_INT_RGB)
-                copy.setRGB(0, 0, it.width, it.height, it.pixels, 0, it.width)
+                // getPixels returns a fresh ARGB array, so the image may own it.
+                val copy = FramePixels.image(it.pixels, it.width, it.height)
                 newest = Frame(id, at, readback, (System.nanoTime() - start) / 1e6, copy, screenId)
             }
         } catch (e: Exception) {
