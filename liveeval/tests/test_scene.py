@@ -49,6 +49,16 @@ class Legacy(unittest.TestCase):
         self.assertEqual(Scene.from_seed("gold", 0).target, (906.0, 110.0))
 
 
+class PitDepth(unittest.TestCase):
+    def test_a_pit_is_cut_as_deep_as_its_height_below_the_platform_top(self):
+        platform = Block("platform", Rect(890, 100, 900, 110), S.PLATFORM_HEIGHT)
+        gold = Block("gold", Rect(895, 108, 896, 109))
+        pits = {depth: Scene("x", 0, "", Pose(895.5, S.FLOOR_Y + 1 + S.PLATFORM_HEIGHT, 102.5, 0), (platform, Block("pit", Rect(893, 104, 897, 105), depth), gold)) for depth in (1, 2, S.PLATFORM_HEIGHT)}
+        top = S.FLOOR_Y + S.PLATFORM_HEIGHT
+        for depth, scene in pits.items():
+            self.assertIn(f"fill 893 {top + 1 - depth} 104 897 {top} 105 air", scene.commands(), depth)
+
+
 class EveryGeneratedScene(unittest.TestCase):
     def scenes(self):
         return [(family, seed, Scene.from_seed(family, seed)) for family in S.FAMILIES for seed in SEEDS]

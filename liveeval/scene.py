@@ -78,7 +78,7 @@ class Rect:
 class Block:
     kind: Kind
     rect: Rect
-    height: int = 1  # platforms and walls; a pit is as deep as the platform it cuts
+    height: int = 1  # platforms and walls; a pit is this many blocks deep
 
 
 @dataclass(frozen=True)
@@ -166,7 +166,7 @@ class Scene:
 
         commands = [f"fill {bx0} {by0} {bz0} {bx1} {by0} {bz1} stone", f"fill {bx0} {by0 + 1} {bz0} {bx1} {by1} {bz1} air"]
         commands += [fill(b.rect, FLOOR_Y + 1, FLOOR_Y + b.height, "stone") for b in self.of("platform")]
-        commands += [fill(b.rect, FLOOR_Y + 1, self.ground_y - 1, "air") for b in self.of("pit")]
+        commands += [fill(b.rect, gy - b.height, gy - 1, "air") for b in self.of("pit")]
         commands += [fill(b.rect, gy, gy + b.height - 1, "stone") for b in self.of("wall")]
         commands += [fill(b.rect, gy, gy + b.height - 1, "stone") for b in self.of("step")]
         commands += [fill(b.rect, gy + self.step_under(b.rect.x0, b.rect.z0), gy + self.step_under(b.rect.x0, b.rect.z0), "gold_block") for b in self.of("gold")]
@@ -476,11 +476,11 @@ def _draw_cliff(rng: random.Random) -> Layout:
     lo, hi = min(0, cl) - rng.randint(3, 6), max(0, cl) + rng.randint(3, 6)
     if rng.random() < 0.5:  # a chasm from one side edge, with a passage on the other
         gap = rng.randint(4, 6)
-        pit = LocalBlock("pit", front, front + depth - 1, int(lo), int(hi) - gap)
+        pit = LocalBlock("pit", front, front + depth - 1, int(lo), int(hi) - gap, PLATFORM_HEIGHT)
     else:  # an island hole with ground around it
         mid = front + (depth - 1) / 2
         l0 = round(_lateral(mid, (ca, cl)) + rng.uniform(-2, 2) - (width - 1) / 2)
-        pit = LocalBlock("pit", front, front + depth - 1, l0, l0 + width - 1)
+        pit = LocalBlock("pit", front, front + depth - 1, l0, l0 + width - 1, PLATFORM_HEIGHT)
     platform = LocalBlock("platform", -back, int(ca) + ahead_margin, min(int(lo), pit.l0), max(int(hi), pit.l1), PLATFORM_HEIGHT)
     return Layout(rng.choice(list(AXES)), (platform, pit, gold))
 
