@@ -97,18 +97,51 @@ describe("describeRequest", () => {
 	});
 });
 
-describe("tracedFetch", () => {
-	const service = slowService(40, 40);
-	afterAll(service.stop);
+/** A trace on a clock that moves only when a test moves it. */
+const onManualClock = () => {
+	let now = 0;
+	const spans: Span[] = [];
+	const trace: Trace = { now: () => now, write: (span) => spans.push(span) };
 
+	return { spans, trace, advance: (ms: number) => void (now += ms) };
+};
+
+/**
+ * `fetch` of a model service on that clock: the headers come `headersAfterMs` after the request, the first body chunk with them, and the
+ * second `betweenChunksMs` later. A streamed request gets `STREAMED_REPLY`; any other gets a 400.
+ */
+const serviceOn = (advance: (ms: number) => void, headersAfterMs: number, betweenChunksMs: number): typeof globalThis.fetch =>
+	Object.assign(async (_input: string | URL | Request, init?: RequestInit) => {
+		advance(headersAfterMs);
+		const streamed = String(init?.body).includes('"stream":true');
+		const chunks = streamed ? STREAMED_REPLY : ['{"error":', '"no model here"}'];
+		let sent = 0;
+
+		// No queue: a chunk is made, and the clock moved, only when the reader asks for it, as the bytes of a real reply arrive.
+		const body = new ReadableStream<Uint8Array>(
+			{
+				pull(controller) {
+					if (sent === chunks.length) return controller.close();
+
+					if (sent > 0) advance(betweenChunksMs);
+					controller.enqueue(new TextEncoder().encode(chunks[sent++]));
+				},
+			},
+			{ highWaterMark: 0 },
+		);
+
+		return new Response(body, streamed ? { headers: { "content-type": "text/event-stream" } } : { status: 400, headers: { "content-type": "application/json" } });
+	}, { preconnect: () => undefined });
+
+describe("tracedFetch", () => {
 	test("a call's requests are each one span, timed from the ask, the request, the headers, the first byte and the end, and the body reads the same", async () => {
-		const { trace, spans } = collecting();
-		const send = tracedFetch(trace);
+		const { trace, spans, advance } = onManualClock();
+		const send = tracedFetch(trace, serviceOn(advance, 40, 40));
 
 		const texts = await inModelCall(trace, "movement-careful-sonnet", "f00d", async () => {
-			await Bun.sleep(20);
-			const first = await (await send(service.url, { method: "POST", body: '{"model":"m1"}' })).text();
-			const second = await (await send(service.url, { method: "POST", body: '{"model":"m1"}' })).text();
+			advance(20);
+			const first = await (await send("http://model.test", { method: "POST", body: '{"model":"m1"}' })).text();
+			const second = await (await send("http://model.test", { method: "POST", body: '{"model":"m1"}' })).text();
 
 			return [first, second];
 		});
@@ -116,28 +149,22 @@ describe("tracedFetch", () => {
 		expect(texts).toEqual(['{"error":"no model here"}', '{"error":"no model here"}']);
 		const [first, second] = modelSpans(spans);
 		expect(first).toMatchObject({ service: "movement-careful-sonnet", frame: "f00d", model: "m1", attempt: 1, status: 400, request_bytes: 14, response_bytes: 25, first_token_ms: null, error: null });
-		expect(second).toMatchObject({ attempt: 2 });
-		expect(first!.queue_ms!).toBeGreaterThanOrEqual(15);
-		expect(second!.queue_ms!).toBeGreaterThan(first!.queue_ms! + first!.ms - 1);
-		expect(first!.headers_ms!).toBeGreaterThanOrEqual(35);
-		expect(first!.first_byte_ms!).toBeGreaterThanOrEqual(first!.headers_ms!);
-		expect(first!.ms).toBeGreaterThanOrEqual(first!.first_byte_ms! + 35);
+		expect(first).toMatchObject({ queue_ms: 20, headers_ms: 40, first_byte_ms: 40, ms: 80 });
+		expect(second).toMatchObject({ attempt: 2, queue_ms: 100 });
 	});
 
 	test("a streamed reply's first byte is its message_start and its first token the first delta, after the wait between them", async () => {
-		const { trace, spans } = collecting();
-		const reply = await (await tracedFetch(trace)(service.url, { method: "POST", body: '{"stream":true}' })).text();
+		const { trace, spans, advance } = onManualClock();
+		const reply = await (await tracedFetch(trace, serviceOn(advance, 40, 40))("http://model.test", { method: "POST", body: '{"stream":true}' })).text();
 		expect(reply).toBe(STREAMED_REPLY.join(""));
 		const [span] = modelSpans(spans);
-		expect(span!.first_token_ms!).toBeGreaterThanOrEqual(span!.first_byte_ms! + 35);
-		expect(span!.ms).toBeGreaterThanOrEqual(span!.first_token_ms!);
+		expect(span).toMatchObject({ first_byte_ms: 40, first_token_ms: 80, ms: 80 });
 	});
 
 	test("a request outside any call has no queue time, and a failed request is a span with its error", async () => {
-		const { trace, spans } = collecting();
-		const send = tracedFetch(trace);
-		await (await send(service.url, { method: "POST", body: "{}" })).arrayBuffer();
-		await expect(send("http://127.0.0.1:1/", { method: "POST", body: "{}" })).rejects.toThrow();
+		const { trace, spans, advance } = onManualClock();
+		await (await tracedFetch(trace, serviceOn(advance, 0, 0))("http://model.test", { method: "POST", body: "{}" })).arrayBuffer();
+		await expect(tracedFetch(trace)("http://127.0.0.1:1/", { method: "POST", body: "{}" })).rejects.toThrow();
 		const [outside, failed] = modelSpans(spans);
 		expect(outside).toMatchObject({ service: "unknown", queue_ms: null, model: null });
 		expect(failed).toMatchObject({ status: null, headers_ms: null });
