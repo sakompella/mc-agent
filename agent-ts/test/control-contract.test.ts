@@ -95,9 +95,15 @@ type Late = {
 	effects: readonly Effect[];
 };
 
-/** A decision starts, authority changes in generated order, and then its reply arrives late. */
-const lateReply = (tc: hegel.TestCase): Late => {
-	const path = tc.draw(gs.sampledFrom(["movement", "gui"] as const));
+/** Changes that each leave a GUI decision's reply no longer current: the fence moves, or the GUI controller loses the input. */
+const ENDS_GUI_AUTHORITY = ["stop", "screen-closes", "restart"] as const satisfies readonly Change[];
+
+/**
+ * A decision starts, authority changes in generated order, and then its reply arrives late. `stale` fixes a GUI decision whose reply is a GUI
+ * result and inserts one change that ends its authority among the drawn ones, so a test about late GUI results draws only those.
+ */
+const lateReply = (tc: hegel.TestCase, stale?: "gui-result"): Late => {
+	const path = stale === undefined ? tc.draw(gs.sampledFrom(["movement", "gui"] as const)) : "gui";
 	const rig = new Rig().boot().instruct();
 
 	if (path === "gui") rig.signal({ kind: "screen", value: "inventory" }, inventoryScreen());
@@ -110,9 +116,12 @@ const lateReply = (tc: hegel.TestCase): Late => {
 
 	const started = rig.start(path);
 	const at = rig.state;
-	const kind = tc.draw(gs.sampledFrom(repliesOf(path)));
+	const kind = tc.draw(gs.sampledFrom(stale === undefined ? repliesOf(path) : (["gui-finished-ok", "gui-finished-gave-up"] as const)));
+	const changes = tc.draw(gs.arrays(gs.sampledFrom(CHANGES), { maxSize: 6 }));
 
-	for (const what of tc.draw(gs.arrays(gs.sampledFrom(CHANGES), { maxSize: 6 }))) change(rig, what);
+	if (stale !== undefined) changes.splice(tc.draw(gs.integers({ minValue: 0, maxValue: changes.length })), 0, tc.draw(gs.sampledFrom(ENDS_GUI_AUTHORITY)));
+
+	for (const what of changes) change(rig, what);
 	const before = rig.state;
 	rig.effects.length = 0;
 	rig.send(reply(kind, path, started), rig.t + 50);
@@ -166,13 +175,9 @@ describe("rule 3: one admission rule for every reply", () => {
 	});
 
 	test("for any state a late GUI result is told to the mind once, marked late, and leaves the whole control state as it was", () => {
-		let told = 0;
-
 		hegel.test((tc) => {
-			const late = lateReply(tc);
-
-			if (late.current || !late.kind.startsWith("gui-finished")) return;
-			told += 1;
+			const late = lateReply(tc, "gui-result");
+			expect(late.current).toBe(false);
 			const notices = late.effects.flatMap((e) => (e.kind === "notify" ? [e.notice] : []));
 			expect(notices).toHaveLength(1);
 			expect(notices[0]?.urgent).toBe(false);
@@ -182,8 +187,6 @@ describe("rule 3: one admission rule for every reply", () => {
 			expect(late.after.safetyRevision).toBe(late.before.safetyRevision);
 			expect(late.after.mode).toBe(late.before.mode);
 		});
-
-		expect(told).toBeGreaterThan(0);
 	});
 
 	test("a reply that is still current works: an action starts, a hand-back or GUI completion moves the input, a failure counts", () => {
