@@ -12,7 +12,7 @@ class SuiteFile(unittest.TestCase):
     def test_v1_has_twenty_layouts_over_every_family_it_was_made_with_and_still_builds_them(self):
         v1 = suite.load("v1")
         self.assertEqual(len(v1.layouts), 20)
-        self.assertEqual({layout.family for layout in v1.layouts}, set(FAMILIES) - {"doorway", "step_beside"})
+        self.assertEqual({layout.family for layout in v1.layouts}, set(FAMILIES) - {"doorway", "step_beside", "cliff_ledge"})
         self.assertEqual(len({layout.id for layout in v1.layouts}), 20)
 
     def test_the_old_scenarios_are_in_the_suite_as_seed_zero(self):

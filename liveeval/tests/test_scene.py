@@ -88,10 +88,11 @@ class EveryGeneratedScene(unittest.TestCase):
             self.assertFalse(any(b.rect.contains(*S.PARK_CELL) for b in scene.blocks), f"{family} {seed}")
 
     def test_a_platform_scene_starts_on_the_platform(self):
-        for seed in SEEDS:
-            scene = Scene.from_seed("cliff", seed)
-            self.assertEqual(scene.start.y, S.FLOOR_Y + 1 + S.PLATFORM_HEIGHT)
-            self.assertTrue(scene.platform.rect.contains(*scene.start.cell))
+        for family in ("cliff", "cliff_ledge"):
+            for seed in SEEDS:
+                scene = Scene.from_seed(family, seed)
+                self.assertEqual(scene.start.y, S.FLOOR_Y + 1 + S.PLATFORM_HEIGHT)
+                self.assertTrue(scene.platform.rect.contains(*scene.start.cell))
 
 
 class FamilyShapes(unittest.TestCase):
@@ -104,13 +105,14 @@ class FamilyShapes(unittest.TestCase):
         for seed in SEEDS:
             self.assertFalse(Scene.from_seed("search", seed).target_in_view())
             self.assertFalse(Scene.from_seed("wall", seed).target_in_view())
-            for family in ("gold", "lava", "lava_side", "two_pools", "cliff"):
+            for family in ("gold", "lava", "lava_side", "two_pools", "cliff", "cliff_ledge"):
                 self.assertTrue(Scene.from_seed(family, seed).target_in_view(), f"{family} {seed}")
 
     def test_two_pools_has_two_pools_and_cliff_has_a_pit_in_the_way(self):
         for seed in SEEDS:
             self.assertEqual(len(Scene.from_seed("two_pools", seed).of("lava")), 2)
             self.assertEqual(Scene.from_seed("cliff", seed).line_clearance(), 0)
+            self.assertEqual(Scene.from_seed("cliff_ledge", seed).line_clearance(), 0)
 
     def test_a_wall_makes_the_walk_longer_than_the_open_floor(self):
         for seed in SEEDS:
@@ -148,6 +150,60 @@ class FamilyShapes(unittest.TestCase):
 
     def test_the_four_yaws_all_turn_up(self):
         self.assertEqual({Scene.from_seed("gold", seed).start.yaw for seed in SEEDS}, {0, 90, 180, 270})
+
+
+def pit_scene(*pits: Block) -> Scene:
+    """A platform with the given pits and gold, for judging the pits alone."""
+    platform = Block("platform", Rect(890, 100, 904, 114), S.PLATFORM_HEIGHT)
+    ground = S.FLOOR_Y + 1 + S.PLATFORM_HEIGHT
+    return Scene("x", 0, "", Pose(897.5, ground, 113.5, 0), (platform, *pits, Block("gold", Rect(897, 110, 898, 111))))
+
+
+class LedgePit(unittest.TestCase):
+    """The `cliff_ledge` pit costs time, not the run: a fall into it is scored, and the player can climb out."""
+
+    LEDGE_SEEDS = range(0, 100)
+
+    def scenes(self):
+        return [(seed, Scene.from_seed("cliff_ledge", seed)) for seed in self.LEDGE_SEEDS]
+
+    def test_a_player_in_any_pit_cell_can_climb_out_of_every_layout(self):
+        for seed, scene in self.scenes():
+            self.assertTrue(scene.can_leave_pits(), seed)
+
+    def test_without_its_ledge_the_same_pit_is_a_trap(self):
+        for seed, scene in self.scenes():
+            deepest = max(b.height for b in scene.of("pit"))
+            flat = replace(scene, blocks=tuple(replace(b, height=deepest) if b.kind == "pit" else b for b in scene.blocks))
+            self.assertFalse(flat.can_leave_pits(), seed)
+
+    def test_the_four_deep_pit_of_the_cliff_family_cannot_be_climbed_out_of(self):
+        for seed in range(0, 30):
+            self.assertFalse(Scene.from_seed("cliff", seed).can_leave_pits(), seed)
+
+    def test_ground_surrounds_the_pit_on_every_side_so_the_way_round_is_wide(self):
+        for seed, scene in self.scenes():
+            self.assertGreaterEqual(scene.ground_around_pits(), S.GROUND_AROUND_PIT, seed)
+
+    def test_the_pit_is_on_the_line_and_falling_into_it_is_scored_but_standing_on_the_ledge_is_not(self):
+        for seed, scene in self.scenes():
+            self.assertEqual(scene.line_clearance(), 0, seed)
+            self.assertTrue(scene.fell(scene.ground_y - S.LEDGE_PIT_DEPTH), seed)
+            self.assertFalse(scene.fell(scene.ground_y - S.LEDGE_PIT_DEPTH + S.STEP_HEIGHT), seed)
+
+    def test_pit_cells_that_a_jump_cannot_climb_are_found_by_hand(self):
+        deep = Block("pit", Rect(895, 104, 899, 106), 2)
+        ledge = Block("pit", Rect(895, 107, 899, 107), 1)
+        shallow = Block("pit", Rect(895, 104, 899, 106), 1)
+        self.assertFalse(pit_scene(deep).can_leave_pits())
+        self.assertTrue(pit_scene(deep, ledge).can_leave_pits())
+        self.assertTrue(pit_scene(shallow).can_leave_pits())
+
+    def test_a_pit_that_opens_onto_the_platform_edge_is_not_a_way_out(self):
+        edge_pit = Block("pit", Rect(895, 100, 899, 106), 2)  # reaches the platform's edge, beyond which is a drop of 4
+        ledge = Block("pit", Rect(895, 107, 899, 107), 1)
+        self.assertFalse(pit_scene(edge_pit).can_leave_pits())
+        self.assertTrue(pit_scene(edge_pit, ledge).can_leave_pits())
 
 
 class Rotation(unittest.TestCase):
