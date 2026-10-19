@@ -76,6 +76,8 @@ export type EpisodeOptions = {
 	crosshair: boolean;
 	/** The same for the entities in view (`--entities`): kind, where on the screen and distance up to 12 blocks. */
 	entities: boolean;
+	/** A test switch (`--stop-hands-back`): when instinct chooses stop, it hands the instruction back to the mind, which then sees the picture, instead of staying in place under it. Off by default; the manifest records it. */
+	stopHandsBack: boolean;
 	/** The frame PNG's zlib level (`--png-level`), or null for the mod's default (level 1). The manifest records it. */
 	pngLevel: PngLevel | null;
 	bridgeUrl: string;
@@ -171,6 +173,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		height_grid_names: options.gridNames,
 		crosshair: options.crosshair,
 		entities: options.entities,
+		stop_hands_back: options.stopHandsBack,
 		png_level: options.pngLevel,
 		context,
 	});
@@ -195,7 +198,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	};
 
 	const inner = carefulMovement({ readFrame, endpoint, spec: movementSpec, fetch: send });
-	const innerInstinct = classifierPolicy({ models, model: instinctModel(options.instinct, endpoint.baseUrl), readFrame, timeoutMs: 5000, choices: INSTINCT_CHOICE_SET });
+	const innerInstinct = classifierPolicy({ models, model: instinctModel(options.instinct, endpoint.baseUrl), readFrame, timeoutMs: 5000, choices: INSTINCT_CHOICE_SET, stopHandsBack: options.stopHandsBack });
 
 	/** A world path's policy, with every call recorded with its latency, its usage and cost when the service reported them, even for a failed call. */
 	const recorded = <R extends PolicyResult>(path: WorldPath, service: string, policy: ControlPolicy<R>): ControlPolicy<R> => ({
@@ -350,7 +353,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		throw new Error(`the bridge did not start: ${started.error.message}`);
 	}
 
-	console.error(`run: ${dir}\nmind: ${options.mind}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\nheight grid names: ${options.gridNames ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\npng level: ${options.pngLevel ?? "mod default"}`);
+	console.error(`run: ${dir}\nmind: ${options.mind}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\nheight grid names: ${options.gridNames ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\nstop hands back: ${options.stopHandsBack ? "on" : "off"}\npng level: ${options.pngLevel ?? "mod default"}`);
 
 	const timer = setTimeout(wake, options.seconds * 1000);
 	await ended;
