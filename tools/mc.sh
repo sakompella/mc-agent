@@ -3,6 +3,8 @@
 # With MC_SERVER_SSH set, the dedicated server runs on the Linux host it reaches: as the systemd user unit MC_SERVER_UNIT when that
 # is set (the VM), else with the copy of server/run.sh that sync-server put in ~/$MC_SERVER_DIR/server there (server-box).
 # Without it, the server runs on this Mac: this checkout's server/run.sh with its files in $MC_SERVER_DIR/server (default: this checkout).
+# MC_SERVER_ENV names a file on the ssh host that every command there sources first (server-box: lamo/env.sh, which keeps caches
+# and temp files under one directory).
 # sync-server makes a server directory from what is in git plus run/site.env (the Paper jar, config, whitelist, telemetry plugin);
 # up does it first when the server is not running, so a clean checkout plus run/site.env is enough.
 # Usage: tools/mc.sh up | reset | down | status | sync-server [DIR] | logs [-f] [server|client|guard]
@@ -24,10 +26,13 @@ label() { echo "dev.lamo.mc.$1"; }
 
 quoted() { printf %q "$1"; }
 
+if [[ -n ${MC_SERVER_SSH:-} ]]; then  # word-split on purpose: MC_SERVER_SSH is a command line
+  on_server() { $MC_SERVER_SSH "${MC_SERVER_ENV:+. $(quoted "$MC_SERVER_ENV") && }$*"; }
+fi
+
 if [[ -n ${MC_SERVER_SSH:-} && -n ${MC_SERVER_UNIT:-} ]]; then
   MC_SERVER_DIR=${MC_SERVER_DIR:-clef-server}
   UNIT=$MC_SERVER_UNIT
-  on_server() { $MC_SERVER_SSH "$@"; }  # word-split on purpose: the value is a command line
   sctl() { on_server systemctl --user "$@"; }
   server_where="systemd in the VM"
   server_start() { if [[ $(sctl is-active "$UNIT") == active ]]; then echo "server already running"; else cmd_sync_server; sctl start "$UNIT"; fi; }
@@ -38,7 +43,6 @@ if [[ -n ${MC_SERVER_SSH:-} && -n ${MC_SERVER_UNIT:-} ]]; then
 elif [[ -n ${MC_SERVER_SSH:-} ]]; then
   MC_SERVER_DIR=${MC_SERVER_DIR:?MC_SERVER_DIR must name the server directory on the ssh host}
   SERVER=$(quoted "$MC_SERVER_DIR/server")  # quoted for the shell on the server, which reads the on_server strings
-  on_server() { $MC_SERVER_SSH "$@"; }
   run_sh() { on_server "bash $SERVER/run.sh $*"; }  # the copy sync-server put there; its server directory is its own directory
   server_where="server/run.sh over ssh"
   server_start() { if run_sh status >/dev/null; then echo "server already running"; else cmd_sync_server; run_sh start paper; fi; }
