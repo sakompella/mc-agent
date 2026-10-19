@@ -1,6 +1,7 @@
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
-import { createProvider, type Provider } from "@earendil-works/pi-ai";
+import { createProvider, type Provider, type ProviderStreams } from "@earendil-works/pi-ai";
 import { Result, TaggedError } from "better-result";
+import { inModelCall, type Trace, tracedFetch } from "./trace.ts";
 
 export const CLAUDE_PROVIDER = "claude";
 
@@ -58,8 +59,19 @@ const CLAUDE_MODELS = [
 	{ id: OPUS_MEDIUM.id, name: "Claude Opus 5.5" },
 ] as const;
 
-/** The endpoint as a pi-ai provider, so a pi-durable conversation can run on Sonnet 5.5 or Opus 5.5 through it. */
-export function claudeProvider(endpoint: ClaudeEndpoint): Provider {
+/** The streams with every request traced as a call of `service`. */
+const tracedStreams = (api: ProviderStreams, trace: Trace, service: string): ProviderStreams => {
+	const send = tracedFetch(trace);
+
+	return {
+		...api,
+		stream: (model, context, options) => inModelCall(trace, service, null, () => api.stream(model, context, { ...options, fetch: send })),
+		streamSimple: (model, context, options) => inModelCall(trace, service, null, () => api.streamSimple(model, context, { ...options, fetch: send })),
+	};
+};
+
+/** The endpoint as a pi-ai provider, so a pi-durable conversation can run on Sonnet 5.5 or Opus 5.5 through it. With a trace, every request is traced as a `mind` call. */
+export function claudeProvider(endpoint: ClaudeEndpoint, trace?: Trace): Provider {
 	return createProvider({
 		id: CLAUDE_PROVIDER,
 		name: "Claude",
@@ -80,6 +92,6 @@ export function claudeProvider(endpoint: ClaudeEndpoint): Provider {
 			// Without it pi-ai sends budget thinking (`type: enabled`); these models are meant to run adaptive at an effort level.
 			compat: { forceAdaptiveThinking: true },
 		})),
-		api: anthropicMessagesApi(),
+		api: trace === undefined ? anthropicMessagesApi() : tracedStreams(anthropicMessagesApi(), trace, "mind"),
 	});
 }

@@ -2,7 +2,7 @@
 
     python -m liveeval gold|lava|search|<family>:<seed> [--seconds N] [--agent-cmd CMD --label NAME]
     python -m liveeval restore
-    python -m liveeval compare|report|sheet|spatial ...   (see compare.py, report.py, sheet.py and spatial.py)
+    python -m liveeval compare|report|sheet|spatial|timings ...   (see compare.py, report.py, sheet.py, spatial.py and timings.py)
     python -m liveeval chat [--name tb_alpha]   (a test bot talks to the agent, see chat.py)
 
 A scene is `liveeval.scene.Scene`. `gold`, `lava` and `search` are seed 0 of those families. The agent is any command that
@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
 from rcon import Rcon  # noqa: E402
 
-from liveeval import server_telemetry  # noqa: E402
+from liveeval import server_telemetry, timings  # noqa: E402
 from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, VERTICAL_FOV, Scene  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -458,6 +458,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
     result |= score_on_server(log, server_run, server_stop, server_unavailable, started_wall, result, scene)
     scored = result["server"] if result["server"]["status"] == "ok" else result
     result |= claim_stats(run_dir / "events.jsonl", started_wall, scored["time_to_reach_s"], outcome)
+    result["timings"] = timings.main_spans(run_dir)
     (run_dir / "result.json").write_text(json.dumps(result))
     index_run(run_dir)
     return result
@@ -474,7 +475,7 @@ def agent_label(agent_cmd: list[str], label: str | None) -> str:
 
 
 def main() -> None:
-    if len(sys.argv) > 1 and sys.argv[1] in ("compare", "report", "sheet", "spatial", "chat"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("compare", "report", "sheet", "spatial", "chat", "timings"):
         importlib.import_module(f"liveeval.{sys.argv[1]}").main(sys.argv[2:])
         return
     parser = argparse.ArgumentParser()

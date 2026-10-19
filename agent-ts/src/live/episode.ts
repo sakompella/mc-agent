@@ -18,6 +18,7 @@ import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
 import type { ActionMode, ControllerPath, WorldPath } from "../domain.ts";
 import { type CallUsage, type ControlPolicy, type GuiPolicy, INSTINCT_CHOICE_SET, type PolicyResult, type ReviewPolicy } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
+import { inModelCall, tracedFetch } from "../trace.ts";
 import { AgentRuntime } from "../runtime.ts";
 import { readStanding } from "../standing.ts";
 import { BridgePort, type PngLevel } from "./bridge-port.ts";
@@ -69,6 +70,8 @@ export type EpisodeOptions = {
 	endpoint: ClaudeEndpoint;
 	/** Ask the mod for its height grid and put it beside the pictures in both models' requests. Off by default; the manifest records it. */
 	heightGrid: boolean;
+	/** With the height grid, each cell also carries the name of what the rays met on top of its column (`--grid-names`, ADR-0041). Needs `heightGrid`. Off by default; the manifest records it. */
+	gridNames: boolean;
 	/** The same for the crosshair target (`--crosshair`): the block, fluid or entity under it, by name, with its distance up to 12 blocks. */
 	crosshair: boolean;
 	/** The same for the entities in view (`--entities`): kind, where on the screen and distance up to 12 blocks. */
@@ -165,15 +168,18 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		movement: options.movement,
 		controllers: { instinct: instinctName, movement: `${movementSpec.id} ${effortOf(movementSpec)}`, review: `${movementSpec.id} ${effortOf(movementSpec)}`, gui: `${SONNET_LOW.id} ${effortOf(SONNET_LOW)}` },
 		height_grid: options.heightGrid,
+		height_grid_names: options.gridNames,
 		crosshair: options.crosshair,
 		entities: options.entities,
 		png_level: options.pngLevel,
 		context,
 	});
 
+	const trace = recorder.trace();
+	const send = tracedFetch(trace);
 	const models = createModels();
-	models.setProvider(claudeProvider(endpoint));
-	models.setProvider(options.instinct === "haiku" ? haikuMockProvider({ endpoint }) : deciderProvider());
+	models.setProvider(claudeProvider(endpoint, trace));
+	models.setProvider(options.instinct === "haiku" ? haikuMockProvider({ endpoint, fetch: send }) : deciderProvider({ fetch: send }));
 	const store = new FrameStore();
 	const readFrame = (image: Parameters<FrameStore["read"]>[0]) => store.read(image).unwrapOr(new Uint8Array());
 	const costs = new CallCosts();
@@ -188,14 +194,14 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		recorder.saveFrame(bytes.value);
 	};
 
-	const inner = carefulMovement({ readFrame, endpoint, spec: movementSpec });
+	const inner = carefulMovement({ readFrame, endpoint, spec: movementSpec, fetch: send });
 	const innerInstinct = classifierPolicy({ models, model: instinctModel(options.instinct, endpoint.baseUrl), readFrame, timeoutMs: 5000, choices: INSTINCT_CHOICE_SET });
 
 	/** A world path's policy, with every call recorded with its latency, its usage and cost when the service reported them, even for a failed call. */
 	const recorded = <R extends PolicyResult>(path: WorldPath, service: string, policy: ControlPolicy<R>): ControlPolicy<R> => ({
 		async propose(packet, signal) {
 			const started = performance.now();
-			const result = await policy.propose(packet, signal);
+			const result = await inModelCall(trace, service, packet.image.sha256, () => policy.propose(packet, signal));
 			const latencyMs = Math.round(performance.now() - started);
 			const usage = result.isOk() ? result.value.usage : (result.error.usage ?? null);
 			costs.set(path, packet.image.sha256, { latencyMs, usage: stepUsage(usage) });
@@ -209,17 +215,19 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	const movement = recorded("movement", `movement-careful-${options.movement}`, inner);
 	const instinct = recorded("instinct", `instinct-${instinctName}`, innerInstinct);
 
-	const innerReview = carefulReview({ readFrame, endpoint, spec: movementSpec });
+	const innerReview = carefulReview({ readFrame, endpoint, spec: movementSpec, fetch: send });
 
 	/** Movement's review of cruise, every call recorded under a service that says so. A review makes no step, so its cost goes to no step. */
+	const reviewService = `movement-review-${options.movement}`;
+
 	const review: ReviewPolicy = {
 		async review(packet, signal) {
 			const started = performance.now();
-			const result = await innerReview.review(packet, signal);
+			const result = await inModelCall(trace, reviewService, packet.image.sha256, () => innerReview.review(packet, signal));
 			const latencyMs = Math.round(performance.now() - started);
 			saveFrame(packet.image);
 			recorder.call({
-				service: `movement-review-${options.movement}`,
+				service: reviewService,
 				frame: packet.image.sha256,
 				instruction: packet.instruction,
 				screen: packet.screen,
@@ -238,16 +246,18 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		},
 	};
 
-	const innerGui = sonnetGui({ readFrame, endpoint });
+	const innerGui = sonnetGui({ readFrame, endpoint, fetch: send });
+
+	const guiService = "gui-sonnet-low";
 
 	const gui: GuiPolicy = {
 		async propose(packet, signal) {
 			const started = performance.now();
-			const result = await innerGui.propose(packet, signal);
+			const result = await inModelCall(trace, guiService, packet.image.sha256, () => innerGui.propose(packet, signal));
 			const latencyMs = Math.round(performance.now() - started);
 			costs.set("gui", packet.image.sha256, { latencyMs, usage: stepUsage(result.isOk() ? result.value.usage : null) });
 			saveFrame(packet.image);
-			recorder.call({ service: "gui-sonnet-low", frame: packet.image.sha256, instruction: packet.instruction, screen_text: packet.screenText, frame_age_ms: packet.ageMs, latency_ms: latencyMs, result: result.isOk() ? result.value : null, error: result.isErr() ? { why: result.error.why, message: result.error.message } : null });
+			recorder.call({ service: guiService, frame: packet.image.sha256, instruction: packet.instruction, screen_text: packet.screenText, frame_age_ms: packet.ageMs, latency_ms: latencyMs, result: result.isOk() ? result.value : null, error: result.isErr() ? { why: result.error.why, message: result.error.message } : null });
 
 			return result;
 		},
@@ -271,7 +281,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		recorder.call({ service: "mind", model: message.model, latency_ms: latencyMs, stop_reason: message.stopReason, error: message.errorMessage ?? null, usage: message.usage, thinking_level: message.providerThinkingLevel ?? null, tool_calls: tools, text: said, thinking });
 	};
 
-	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid, crosshair: options.crosshair, entities: options.entities, pngLevel: options.pngLevel });
+	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid, gridNames: options.gridNames, crosshair: options.crosshair, entities: options.entities, pngLevel: options.pngLevel, trace });
 
 	await port.warmReads();
 
@@ -340,7 +350,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		throw new Error(`the bridge did not start: ${started.error.message}`);
 	}
 
-	console.error(`run: ${dir}\nmind: ${options.mind}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\npng level: ${options.pngLevel ?? "mod default"}`);
+	console.error(`run: ${dir}\nmind: ${options.mind}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\nheight grid names: ${options.gridNames ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\npng level: ${options.pngLevel ?? "mod default"}`);
 
 	const timer = setTimeout(wake, options.seconds * 1000);
 	await ended;

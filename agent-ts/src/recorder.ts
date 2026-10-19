@@ -2,12 +2,13 @@ import { appendFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { JsonValue } from "@earendil-works/chord";
 import { sha256Hex } from "./digest.ts";
+import type { Span, Trace } from "./trace.ts";
 
 /** The fields of `manifest.json` beyond the run's label and start. */
 export type ManifestFields = { [key: string]: JsonValue };
 
 /**
- * Where a run writes what it did: a manifest, one JSON line per call or event, and the frames by content hash. The models never read it.
+ * Where a run writes what it did: a manifest, one JSON line per call, event or timing span, and the frames by content hash. The models never read it.
  * Nothing secret goes in: callers pass requests with the image replaced by its hash, and responses without headers.
  */
 export class RunRecorder {
@@ -43,6 +44,16 @@ export class RunRecorder {
 	/** One model exchange, whole: the request as sent, the response as received, the usage and the time it took. The fields are only written, so the caller's own object type is accepted as it is. */
 	call<Entry extends object>(record: Entry): void {
 		appendFileSync(join(this.dir, "calls.jsonl"), `${JSON.stringify({ t: new Date().toISOString(), ...record })}\n`);
+	}
+
+	/** One timing record (`trace.ts`), to `timings.jsonl`. */
+	timing(span: Span): void {
+		appendFileSync(join(this.dir, "timings.jsonl"), `${JSON.stringify({ t: new Date().toISOString(), ...span })}\n`);
+	}
+
+	/** The run's trace: spans on the agent's clock, written here. */
+	trace(): Trace {
+		return { now: () => performance.now(), write: (span) => this.timing(span) };
 	}
 
 	event<Data extends object>(kind: string, data?: Data): void {

@@ -243,6 +243,20 @@ def disagreement_note(rows: list[dict]) -> str:
     return f"{off} of {len(ok)} runs had no server events and were scored by the RCON sampler. Runs where the sampler and the server disagree: {split}."
 
 
+def timing_section(rows: list[dict], arms: list[str]) -> str:
+    """The main timing spans per arm: the median over runs of each run's p50 and p95 (liveeval.timings). Runs from before timings were kept have none."""
+    timed = [r for r in rows if r["status"] == "ok" and r["result"].get("timings")]
+    if not timed:
+        return "No run has timings."
+    cells = []
+    for arm in arms:
+        mine = [r["result"]["timings"] for r in timed if r["arm"] == arm]
+        for span in sorted({name for t in mine for name in t}):
+            have = [t[span] for t in mine if span in t]
+            cells.append([arm, span, str(len(have)), num(statistics.median(t["p50"] for t in have), 0), num(statistics.median(t["p95"] for t in have), 0), num(max(t["max"] for t in have), 0)])
+    return table(["arm", "span", "runs", "median p50 ms", "median p95 ms", "max ms"], cells)
+
+
 def build(rows: list[dict], names: list[str]) -> str:
     good = [r for r in rows if r["status"] == "ok"]
     if not good:
@@ -262,6 +276,7 @@ def build(rows: list[dict], names: list[str]) -> str:
     ]
     if len(arms) > 1:
         parts += ["## Paired comparisons", *(paired_section(runs, a, b) for a, b in itertools.combinations(arms, 2))]
+    parts += ["## Timing", "Where each run's time went (`python -m liveeval timings <run dir>` gives every span of one run).\n\n" + timing_section(rows, arms)]
     parts += ["## By layout", "Reached over passes, and runs that entered lava or fell.\n\n" + layout_section(runs, arms), "## What these runs can detect", detectable_section(runs, arms)]
     return "\n\n".join(parts) + "\n"
 

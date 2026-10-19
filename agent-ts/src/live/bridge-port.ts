@@ -28,6 +28,7 @@ import { REF_MEMORY } from "../observation.ts";
 import { parseEntities } from "../entities.ts";
 import { parseHeightGrid } from "../height-grid.ts";
 import type { ScreenState } from "../screen.ts";
+import { noTrace, serverTiming, type Trace, tenths } from "../trace.ts";
 import { parseModScreen } from "./mod-screen.ts";
 
 /** The body of `POST /input` (mod/README.md). Every hold carries `hold_ms`, so the mod lets go by itself even if this process dies. */
@@ -53,12 +54,16 @@ export type BridgePortOptions = {
 	sendChatTimeoutMs?: number;
 	/** Ask the mod for its height grid with every frame (`--height-grid`). Off by default: then `/height-grid` is never requested. */
 	heightGrid?: boolean;
+	/** With the height grid, also ask for the name of what the rays met in each column (`--grid-names`, `?names=1`). Off by default: then the request is as before. */
+	gridNames?: boolean;
 	/** The same for the crosshair target (`--crosshair`, `/crosshair`). */
 	crosshair?: boolean;
 	/** The same for the entities in view (`--entities`, `/entities`). */
 	entities?: boolean;
 	/** The zlib level of the frame PNG (`--png-level`). Unset or null: the request names none and the mod uses its default, level 1. */
 	pngLevel?: PngLevel | null;
+	/** Where the timing of every frame fetch and input post goes. Default: nowhere. */
+	trace?: Trace;
 };
 
 /** The zlib levels the mod's `/frame` takes. The PNG is lossless at each; only its size and encode time change. */
@@ -165,16 +170,25 @@ export class BridgePort implements GamePortV2 {
 	private readonly send: typeof globalThis.fetch;
 	private readonly timeoutMs: number;
 	private readonly auth: Record<string, string>;
+	private readonly trace: Trace;
 
 	constructor(private readonly options: BridgePortOptions) {
 		this.send = options.fetch ?? globalThis.fetch;
 		this.timeoutMs = options.timeoutMs ?? 1000;
 		this.auth = { Authorization: `Bearer ${options.token}` };
+		this.trace = options.trace ?? noTrace;
 		const switched = (on: boolean | undefined) => (on === true ? "on" : "off");
 		this.endpoints = { heightGrid: switched(options.heightGrid), crosshair: switched(options.crosshair), entities: switched(options.entities) };
 	}
 
 	private now = (): number => this.options.clock.now();
+
+	private readonly parseGrid = (raw: JsonValue) => parseHeightGrid(raw, this.options.gridNames === true);
+
+	/** What follows `?frame=N` for a read: the height grid asks for names on a run that wants them. */
+	private extraQuery(name: ReadName): string {
+		return name === "heightGrid" && this.options.gridNames === true ? "&names=1" : "";
+	}
 
 	private get(path: string): Promise<Result<Response, PortError>> {
 		return Result.tryPromise({
@@ -213,7 +227,7 @@ export class BridgePort implements GamePortV2 {
 	 * apart, until each of them has come.
 	 */
 	async warmReads(): Promise<void> {
-		await Promise.all([this.read("heightGrid", 0, parseHeightGrid), this.read("crosshair", 0, parseCrosshair), this.read("entities", 0, parseEntities)]);
+		await Promise.all([this.read("heightGrid", 0, this.parseGrid), this.read("crosshair", 0, parseCrosshair), this.read("entities", 0, parseEntities)]);
 
 		for (let attempt = 0; attempt < 20; attempt++) {
 			const awaited = READ_NAMES.filter((name) => this.endpoints[name] === "on");
@@ -237,27 +251,51 @@ export class BridgePort implements GamePortV2 {
 	async newestFrame(): PortResult<BridgeFrame | null> {
 		const pngLevel = this.options.pngLevel ?? null;
 		const level = pngLevel === null ? "" : `&level=${pngLevel}`;
-		const [answer, screen] = await Promise.all([this.get(`/frame?${FRAME_QUERY}${level}`), this.screen()]);
+		const { trace } = this;
+		const at = trace.now();
+		const sinceStart = () => tenths(trace.now() - at);
+		const timed = this.get(`/frame?${FRAME_QUERY}${level}`).then((answer) => ({ answer, headersMs: sinceStart() }));
+		const [{ answer, headersMs }, screen] = await Promise.all([timed, this.screen()]);
+		const span = { span: "frame" as const, at: tenths(at), frame: null, status: null, headers_ms: null, body_ms: null, bytes: 0, age_ms: null, bridge: null, reads_ms: 0 };
 
-		if (answer.isErr()) return Result.err(answer.error);
+		if (answer.isErr()) {
+			trace.write({ ...span, ms: sinceStart() });
+
+			return Result.err(answer.error);
+		}
+
 		const response = answer.value;
+		const answered = { ...span, status: response.status, headers_ms: headersMs, bridge: serverTiming(response.headers.get("Server-Timing")) };
 
 		if (response.status === 429 || response.status === 503) {
 			await response.arrayBuffer();
+			trace.write({ ...answered, body_ms: sinceStart(), ms: sinceStart() });
 
 			return Result.ok(null);
 		}
 
-		if (!response.ok) return Result.err(new PortError({ message: `GET /frame answered ${response.status}` }));
+		if (!response.ok) {
+			trace.write({ ...answered, ms: sinceStart() });
+
+			return Result.err(new PortError({ message: `GET /frame answered ${response.status}` }));
+		}
+
 		const seq = Number(response.headers.get("X-Frame-Id"));
 		const age = Number(response.headers.get("X-Age-Ms"));
 		const captured = Number(response.headers.get("X-Captured-At-Ms"));
 
-		if (!Number.isInteger(seq) || !Number.isFinite(age)) return Result.err(new PortError({ message: "GET /frame came without X-Frame-Id or X-Age-Ms" }));
+		if (!Number.isInteger(seq) || !Number.isFinite(age)) {
+			trace.write({ ...answered, ms: sinceStart() });
+
+			return Result.err(new PortError({ message: "GET /frame came without X-Frame-Id or X-Age-Ms" }));
+		}
+
 		const png = new Uint8Array(await response.arrayBuffer());
+		const bodyMs = sinceStart();
 		this.noteScreen(seq, screenIdOf(response.headers.get("X-Screen-Id")));
 		const capturedAtUtc = new Date(Number.isFinite(captured) ? captured : Date.now() - age).toISOString();
-		const [heightGrid, crosshair, entities] = await Promise.all([this.read("heightGrid", seq, parseHeightGrid), this.read("crosshair", seq, parseCrosshair), this.read("entities", seq, parseEntities)]);
+		const [heightGrid, crosshair, entities] = await Promise.all([this.read("heightGrid", seq, this.parseGrid), this.read("crosshair", seq, parseCrosshair), this.read("entities", seq, parseEntities)]);
+		trace.write({ ...answered, frame: seq, body_ms: bodyMs, bytes: png.byteLength, age_ms: age, reads_ms: tenths(sinceStart() - bodyMs), ms: sinceStart() });
 
 		return Result.ok({ ref: { boot: this.boot, seq }, png, ageMsAtFetch: age, capturedAtUtc, screen, heightGrid, crosshair, entities });
 	}
@@ -280,7 +318,7 @@ export class BridgePort implements GamePortV2 {
 	 */
 	private async read<T>(name: ReadName, seq: number, parse: (raw: JsonValue) => Result<T, unknown>): Promise<T | null> {
 		if (this.endpoints[name] !== "on") return null;
-		const answer = await this.get(`${READ_PATH[name]}?frame=${seq}`);
+		const answer = await this.get(`${READ_PATH[name]}?frame=${seq}${this.extraQuery(name)}`);
 
 		if (answer.isErr()) return null;
 
@@ -337,7 +375,7 @@ export class BridgePort implements GamePortV2 {
 		this.sessionNo += 1;
 		this.session = controlSessionId(`control-${this.sessionNo}`);
 		this.lastSequence = 0;
-		const released = await this.post({ release_all: true });
+		const released = await this.post({ release_all: true }, "release");
 
 		if (released.kind === "unknown") return Result.err(new PortError({ message: `release_all on acquire: ${released.message}` }));
 
@@ -360,7 +398,7 @@ export class BridgePort implements GamePortV2 {
 
 		if (body === null) return Result.ok(this.refuse(command.commandId, "unsupported", now));
 		this.lastSequence = command.sequence;
-		const sent = await this.post(body);
+		const sent = await this.post(body, command.input.kind, command.commandId);
 
 		if (sent.kind === "unknown") {
 			this.unknown.add(command.commandId);
@@ -471,7 +509,11 @@ export class BridgePort implements GamePortV2 {
 	}
 
 	/** One `/input` request. 2xx is queued, with the mod's number from the body; 429 is a full queue, any other 4xx is refused, and everything else is unknown. */
-	private async post(body: InputBody): Promise<Sent> {
+	private async post(body: InputBody, kind: BridgeInput["kind"], command: CommandId | null = null): Promise<Sent> {
+		const { trace } = this;
+		const at = trace.now();
+		const span = { span: "input" as const, at: tenths(at), kind, command, seq: null, status: null, bridge: null };
+
 		const answer = await Result.tryPromise(() =>
 			this.send(`${this.options.baseUrl}/input`, {
 				method: "POST",
@@ -481,11 +523,18 @@ export class BridgePort implements GamePortV2 {
 			}),
 		);
 
-		if (answer.isErr()) return { kind: "unknown", message: `POST /input: ${String(answer.error.cause ?? answer.error.message)}` };
+		if (answer.isErr()) {
+			trace.write({ ...span, ms: tenths(trace.now() - at) });
+
+			return { kind: "unknown", message: `POST /input: ${String(answer.error.cause ?? answer.error.message)}` };
+		}
+
 		const response = answer.value;
 		const text = await response.text().catch(() => "");
+		const seq = response.ok ? seqOf(text) : null;
+		trace.write({ ...span, seq, status: response.status, bridge: serverTiming(response.headers.get("Server-Timing")), ms: tenths(trace.now() - at) });
 
-		if (response.ok) return { kind: "queued", seq: seqOf(text) };
+		if (response.ok) return { kind: "queued", seq };
 
 		if (response.status === 429) return { kind: "refused", reason: "queue-full" };
 
@@ -500,7 +549,7 @@ export class BridgePort implements GamePortV2 {
 
 		if (session === this.session) {
 			this.generation = Math.max(this.generation, generation);
-			const released = await this.post({ release_all: true });
+			const released = await this.post({ release_all: true }, "release");
 
 			if (released.kind === "queued") this.noteQueued({ kind: "release" }, released.seq, null, 0);
 		}

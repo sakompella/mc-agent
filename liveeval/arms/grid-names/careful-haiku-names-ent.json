@@ -1,0 +1,1 @@
+{"label": "careful-haiku-names-ent", "agent_args": "--mode careful --movement haiku --height-grid --grid-names --entities --bridge-token-file run/bridge-token"}
