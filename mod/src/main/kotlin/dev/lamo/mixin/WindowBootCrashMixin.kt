@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.Redirect
 
 /*
  * Split out of WindowMixin: a static handler for a static target (bootCrash) can only be a
- * file-facade mixin (ADR-0029), and WindowMixin is a class. The priority is WindowMixin's 1100, where
+ * file-facade mixin (ADR-0025), and WindowMixin is a class. The priority is WindowMixin's 1100, where
  * this redirect lived, so its order against VulkanMod's Window mixin is unchanged.
  */
 

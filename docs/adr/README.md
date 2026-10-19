@@ -39,11 +39,11 @@ Rules:
 | [0022](human-approved/0022-no-guards-general-mechanisms-only.md) | No guards against mistakes; general mechanisms only | user |
 | [0023](human-approved/0023-simple-open-prompts-no-owner-framing.md) | Simple, open prompts with no owner or assistant framing | user |
 | [0024](human-approved/0024-chat-messages-are-events-for-the-mind.md) | Chat messages are events for the mind | user |
-| [0025](human-approved/0025-kotlin-for-mod-and-server-plugins.md) | Kotlin for the client mod and server plugins | user |
+| [0025](human-approved/0025-kotlin-for-mod-and-server-plugins.md) | Kotlin for all JVM code, mixins included | user |
 | [0026](human-approved/0026-scripted-test-bots-may-read-game-state.md) | Scripted test bots for live tests may read game state | user |
 | [0027](human-approved/0027-textured-viewer-fed-by-the-mod.md) | A textured world viewer for the user, fed by the mod | user |
 | [0028](human-approved/0028-memory-is-a-continual-harness.md) | The agent's memory is a continual harness, refined during play (deferred) | user |
-| [0029](ai-approved/0029-mixins-may-be-kotlin.md) | Mixins may be Kotlin | agent |
+| [0029](human-approved/0029-mixins-may-be-kotlin.md) | Mixins may be Kotlin (merged into 0025) | user |
 | [0030](human-approved/0030-agent-sees-only-the-players-screen.md) | The agent sees only what a player sees (moved from 0001) | user |
 | [0031](human-approved/0031-how-agents-work-in-this-repo.md) | How agents work in this repo: workers, verification, commits | user |
 | [0032](ai-approved/0032-client-fov-90.md) | Client FOV 90 | agent |

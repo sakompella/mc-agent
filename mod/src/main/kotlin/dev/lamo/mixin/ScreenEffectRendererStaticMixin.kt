@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
 
 /*
  * The static hooks of ScreenEffectRenderer, split out of ScreenEffectRendererMixin: a static handler
- * for a static target can only be a file-facade mixin (ADR-0029).
+ * for a static target can only be a file-facade mixin (ADR-0025).
  */
 
 @Inject(require = 1, method = ["renderTex"], at = [At("HEAD")])

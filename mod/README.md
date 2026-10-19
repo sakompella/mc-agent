@@ -2,7 +2,19 @@
 
 Client-only Fabric mod for Minecraft Java 1.21.11. Kotlin 2.4.21 on Java 21, Fabric Loader 0.19.5, Loom 1.14.10, official Mojang mappings. It needs Fabric Language Kotlin 1.14.2+kotlin.2.4.21 at runtime (the Kotlin standard library). No Fabric API dependency.
 
-The mixins in `src/main/kotlin/.../mixin/` are Kotlin (ADR-0029), written under its rules. Fabric's Kotlin guide says mixin classes cannot be Kotlin files, and Mixin itself documents no Kotlin support, so this works in this setup only: `./gradlew offlineMixinProbe` (part of `check`) applies every mixin except the VulkanMod one to the Minecraft classes without the game. Tests are JUnit 5 and Hegel property tests.
+The mixins in `src/main/kotlin/.../mixin/` are Kotlin (ADR-0025), written under the rules in "Kotlin mixins" below. Fabric's Kotlin guide says mixin classes cannot be Kotlin files, and Mixin itself documents no Kotlin support, so this works in this setup only: `./gradlew offlineMixinProbe` (part of `check`) applies every mixin except the VulkanMod one to the Minecraft classes without the game. Tests are JUnit 5 and Hegel property tests.
+
+## Kotlin mixins
+
+Fabric and Mixin don't support Kotlin mixins, so these shapes are the ones known to work here (ADR-0025):
+
+- A mixin with instance injectors is a `class` (or `abstract class`) whose handlers are `private fun`.
+- A mixin whose targets are static is a file facade: `@file:JvmName("<Name>")`, `@file:Mixin(<Target>::class)`, and only `private` top-level functions. Mixin rejects `companion object` and `object` with `@JvmStatic`, because each adds a non-private static field (`Companion`, `INSTANCE`).
+- An accessor or invoker is a plain `interface` with abstract functions and an explicit name in `@Accessor("...")` or `@Invoker("...")`. It has no default methods and no companion.
+- A field in a mixin is a `private var`. Non-private properties make getters and setters that get merged into the target class. A `@Shadow` field is the same: `@Shadow private var width: Int = 0` compiles to a plain private field with no accessors, so it needs no `@JvmField`.
+- A mixin with both instance and static handlers is two mixins: the class keeps the instance handlers, and a file facade targeting the same class takes the static ones. Give the facade the same `priority` as the class.
+- A handler that needs the target instance casts `this` to the target class (`this as Target`), with `@Suppress("CAST_NEVER_SUCCEEDS")`. Kotlin's `Intrinsics` null checks in merged code are harmless: Fabric Language Kotlin puts the standard library on the classpath.
+- The build keeps Loom's default `useLegacyMixinAp = false`. tiny-remapper remaps the mixin annotations in the class files, so there is no refmap, for Kotlin or for Java.
 
 ## Install
 
