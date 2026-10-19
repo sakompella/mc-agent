@@ -295,6 +295,10 @@ class BuildArea(unittest.TestCase):
         built = survey.build_area(rcon, "t", CENTRE, 60, 20, 1, 72)
         self.assertEqual((len(built.waypoints), built.world_seed), (20, 424242))
         self.assertEqual(area_file.parse(built.row()), built)
+        block_at = world(with_lakes(rolling))
+        for w in built.waypoints:
+            for (x, y, z), name in zip(w.cells, w.blocks):
+                self.assertEqual((block_at(x, y, z), block_at(x, y + 1, z)), (name, "air"), "the waypoint's y is the layer of its blocks, with air above")
         adds = [c for c in rcon.sent if c.startswith("forceload add")]
         removes = [c for c in rcon.sent if c.startswith("forceload remove")]
         self.assertEqual([c.split(" ", 2)[2] for c in adds], [c.split(" ", 2)[2] for c in removes])
