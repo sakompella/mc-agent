@@ -14,7 +14,7 @@ The mind can also call `reconsider` again and again with no new picture while a 
 
 ## 3. Cliffs
 
-Every `cliff-0` run of the height-grid names A/B fell into the pit once and none reached the gold. This is a floor effect of the scene: the pit is 4 deep and starts about 6.5 blocks out, past the 5-block height grid, and a fall into it cannot be climbed out of. In 42 of 60 seeds the pit touches the platform edge, not the "ground round it" that `LIVE_TESTS.md` describes. A fairer family, `cliff_ledge` (a 2-deep pit with a ledge to climb), is on the unmerged branch `cliff-fair`.
+Every `cliff-0` run of the height-grid names A/B fell into the pit once and none reached the gold. This is a floor effect of the scene: the pit is 4 deep and starts about 6.5 blocks out, past the 5-block height grid, and a fall into it cannot be climbed out of. In 42 of 60 seeds the pit touches the platform edge, not the "ground round it" that `LIVE_TESTS.md` describes. A fairer family, `cliff_ledge` (a 2-deep pit with a ledge to climb), is in liveeval (suite `cliff-ledge.json`); `grid-names-2` is `grid-names` with `cliff_ledge` 0 in place of `cliff` 0, and the older suites keep the old cliff.
 
 ## 4. Lava in cruise
 

@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DECIDER_URL = "https://openrouter.ai/api/alpha/decisions"
-DECIDER_MODEL = "perplexity/pplx-decider-v1.1-27b"
+DECIDER_MODEL = "perplexity/pplx-decider-v1.2-20261016"
 DECIDER_PRICE_PER_MTOK = 0.02  # input only, used when a reply reports no cost
 USER_AGENT = "clef-minecraft-eval/1.0"
 TIMEOUT_S = 180

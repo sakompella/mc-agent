@@ -9,7 +9,7 @@ import java.security.SecureRandom
 
 /**
  * The viewer feed's settings. The feed is on only while `config/lamo-viewer-feed.json` exists; the mod never creates that file.
- * `{"port": 8767, "token_file": "/abs/path"}`: `port` is required, `token_file` is optional.
+ * `{"port": 8769, "token_file": "/abs/path"}`: `port` is required, `token_file` is optional.
  */
 internal class FeedConfig(val port: Int, val tokenFile: Path) {
     companion object {

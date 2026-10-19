@@ -62,7 +62,7 @@ Five to ten runs of one fixed layout cannot tell 4 of 10 from 6 of 10 (p = 0.66)
 
 ### Scenes
 
-A scene (`liveeval/scene.py`) is data: a start pose, an objective and a list of blocks from six primitives. A `platform` is a raised floor 4 blocks high, so its edge is a cliff (a drop of 4 cannot be climbed back). A `pit` is a hole cut in a platform. A `wall` is 2 blocks high, so it cannot be jumped and hides what is behind it. `lava` is a pool one deep, level with the floor. A `step` is 1 block high on the floor, so a jump climbs it; gold on a step sits on its top. `gold` is the 2x2 target. `Scene.from_seed(family, seed)` is deterministic: the same family and seed always give the same blocks (`random.Random("<family>:<seed>")`, redrawn from that stream until the scene validates). Seed 0 of `gold`, `lava` and `search` is the layout the evaluator used before. The start yaw is one of 0, 90, 180 or 270, and the start cell moves, so layouts face different ways in the box.
+A scene (`liveeval/scene.py`) is data: a start pose, an objective and a list of blocks from six primitives. A `platform` is a raised floor 4 blocks high, so its edge is a cliff (a drop of 4 cannot be climbed back). A `pit` is a hole cut in a platform, as deep as its height: the whole platform for `cliff`, 2 blocks for `cliff_ledge`. A `wall` is 2 blocks high, so it cannot be jumped and hides what is behind it. `lava` is a pool one deep, level with the floor. A `step` is 1 block high on the floor, so a jump climbs it; gold on a step sits on its top. `gold` is the 2x2 target. `Scene.from_seed(family, seed)` is deterministic: the same family and seed always give the same blocks (`random.Random("<family>:<seed>")`, redrawn from that stream until the scene validates). Seed 0 of `gold`, `lava` and `search` is the layout the evaluator used before. The start yaw is one of 0, 90, 180 or 270, and the start cell moves, so layouts face different ways in the box.
 
 | Family | What changes between seeds |
 | --- | --- |
@@ -71,6 +71,7 @@ A scene (`liveeval/scene.py`) is data: a start pose, an objective and a list of 
 | `lava_side` | A pool 1.5 to 3 blocks beside the line, not on it. The gold is 11 to 17 blocks away |
 | `two_pools` | Two pools: side by side with a gap of 3 to 5 blocks on the line, or one behind the other with the second off to a side |
 | `cliff` | The player and the gold are on a platform with a pit across the line. Either a chasm from one edge with a passage of 4 to 6 blocks at the other, or an island hole with ground round it |
+| `cliff_ledge` | A pit 5 to 8 wide and 3 to 4 long across the line, 2 deep except its far row, which is a 1-high ledge. A fall into it is scored (`fall_entries`, one per drop however often the player jumps inside it) and costs no health when walked into (a jump into it can cost 1), and the player climbs out with two jumps. The platform keeps 5 or more cells of ground round the pit. Not in `v1` |
 | `search` | Gold 7 to 13 blocks away and more than 115 degrees off the view axis, so it starts out of view |
 | `wall` | A wall across the line, 9 to 15 blocks long, 1 or 2 thick. The short end is 2 to 4 blocks from the line, the long end 6 to 10. The gold is hidden until the agent walks round |
 | `doorway` | A 2-high wall 3 to 5 blocks ahead with one opening 2 wide, its near edge 1 to 3 blocks to a side. The gold is 2 to 4 blocks past the wall, level with the opening or further out, so the straight line runs into the wall |
@@ -80,7 +81,7 @@ Every scene must pass `problems(scene)` before it runs. All blocks are inside th
 
 ### The suite
 
-`liveeval/suites/v1.json` lists 20 layouts as family, seed and the scene's digest: `gold` 0 and 6; `lava` 0, 1, 3 and 6; `lava_side` 1, 4 and 5; `two_pools` 1, 2 and 6; `cliff` 1, 2 and 7; `search` 0 and 4; `wall` 1, 3 and 6. Ten of them have lava and three have a pit. A suite fails to load if a layout no longer builds the scene with that digest, so a change to the generator cannot pass for the old layout. `liveeval/suites/grid-names.json` holds seed 0 of `lava`, `lava_side`, `two_pools`, `cliff`, `gold` and `step_beside`. `liveeval/suites/claim-reach.json` holds `gold` 0 and 6, `step_beside` 1 and `doorway` 4, the claim A/B scenes. Add a suite as a new file; do not edit an existing one.
+`liveeval/suites/v1.json` lists 20 layouts as family, seed and the scene's digest: `gold` 0 and 6; `lava` 0, 1, 3 and 6; `lava_side` 1, 4 and 5; `two_pools` 1, 2 and 6; `cliff` 1, 2 and 7; `search` 0 and 4; `wall` 1, 3 and 6. Ten of them have lava and three have a pit. A suite fails to load if a layout no longer builds the scene with that digest, so a change to the generator cannot pass for the old layout. `liveeval/suites/grid-names.json` holds seed 0 of `lava`, `lava_side`, `two_pools`, `cliff`, `gold` and `step_beside`; `grid-names-2.json` is the same with `cliff_ledge` 0 in place of `cliff` 0. `liveeval/suites/claim-reach.json` holds `gold` 0 and 6, `step_beside` 1 and `doorway` 4, the claim A/B scenes. `liveeval/suites/cliff-ledge.json` holds `cliff_ledge` 0 to 3. Do not edit an existing suite; add a new one. A suite name means one set of scenes, and resume and reports key on it.
 
 `uv run --with pillow python -m liveeval sheet --suite v1` builds each scene, puts `lamo` on the start pose, grabs the bridge frame, restores the arena and draws a labelled contact sheet (`logs/sheet-v1.png`, with each frame in `logs/sheet-v1/`). Pillow is needed only for the sheet. Look at the sheet after any change to the generator.
 
@@ -132,7 +133,7 @@ So 10 runs per arm see almost nothing: 4 of 10 against 6 of 10 has a 5% chance o
 | --- | --- |
 | `reached_target`, `time_to_reach_s` | The player came within 2.5 blocks of the gold |
 | `family`, `seed`, `scene_digest`, `has_lava`, `has_drop` | Which scene ran. The digest names its exact blocks, pose and objective |
-| `fall_entries` | Times the player dropped 1.5 blocks below the ground it started on: off a platform or into a pit. 0 where the scene has no platform |
+| `fall_entries` | Drops more than 1.5 blocks below the ground the player started on, off a platform or into a pit. One drop is one fall until the feet are back at ground level, so jumps inside a pit do not add falls. 0 where the scene has no platform |
 | `run_id`, `run_dir` | The run's directory, `logs/runs/<run-id>/` |
 | `start_distance`, `min_distance`, `final_distance` | Distance to the gold |
 | `lava_entries` | Times the player entered lava (an integer, 0 where the scene has no lava) |

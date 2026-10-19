@@ -151,7 +151,7 @@ class Generated(unittest.TestCase):
                     self.assertEqual(labeller(flipped, view), SWAP.get(label, label), f"{family} {seed} {labeller.__name__}")
 
     def test_no_layout_without_a_wall_has_a_wall_in_the_way(self):
-        for family in ("gold", "lava", "cliff", "search"):
+        for family in ("gold", "lava", "cliff", "cliff_ledge", "search"):
             for seed in SEEDS:
                 scene = Scene.from_seed(family, seed)
                 self.assertEqual(L.wall_detour(scene, start_view(scene)), "no_wall")
@@ -167,13 +167,21 @@ class Generated(unittest.TestCase):
             self.assertFalse(L.on_ground_level(scene, replace(on_top, y=scene.ground_y + 1.4)), seed)
             self.assertIn((step.x0, scene.ground_y, step.z0), L._occluders(scene))
 
+    def test_a_pit_is_solid_below_its_floor_and_open_above_it(self):
+        scene = Scene.from_seed("cliff_ledge", 1)
+        solid = L._occluders(scene)
+        for block in scene.of("pit"):
+            x, z = block.rect.x0, block.rect.z0
+            self.assertIn((x, scene.ground_y - block.height - 1, z), solid)
+            self.assertNotIn((x, scene.ground_y - block.height, z), solid)
+
     def test_a_doorway_gets_no_way_round_label(self):
         for seed in SEEDS:
             scene = Scene.from_seed("doorway", seed)
             self.assertIsNone(L.wall_detour(scene, start_view(scene)), seed)
 
     def test_every_start_is_clear_of_hazards_closer_than_its_clearance(self):
-        for family in ("lava", "cliff", "two_pools"):
+        for family in ("lava", "cliff", "cliff_ledge", "two_pools"):
             for seed in SEEDS:
                 scene = Scene.from_seed(family, seed)
                 distance = L.first_hazard_ahead(scene, start_view(scene))

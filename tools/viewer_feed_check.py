@@ -174,7 +174,7 @@ def frame_rate(bridge_port, bridge_token, seconds):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("out")
-    parser.add_argument("--feed-port", type=int, default=8767)
+    parser.add_argument("--feed-port", type=int, default=8769)
     parser.add_argument("--token-file", type=Path, default=Path.home() / ".local/state/lamo/viewer-feed-token")
     parser.add_argument("--bridge-port", type=int, default=8766)
     parser.add_argument("--bridge-token-file", type=Path)

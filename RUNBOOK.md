@@ -73,7 +73,7 @@ A 3D page of `lamo`'s world for the user, fed by the mod's viewer feed (`docs/VI
 
 ```sh
 (cd viewer && bun install && bun run assets && bun run build)   # once, and after viewer changes
-(cd viewer && bun run serve)                                    # http://127.0.0.1:8768/, needs the client up with the feed on
+(cd viewer && bun run serve)                                    # http://127.0.0.1:8770/, needs the client up with the feed on
 ```
 
 It binds loopback by default; `--host` takes only a loopback or tailnet address, because the page serves textures from Mojang's jar.
