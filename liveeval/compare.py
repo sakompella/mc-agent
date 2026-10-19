@@ -103,7 +103,7 @@ def key_of(row: dict) -> RunKey:
 
 
 def tally(rows: list[dict]) -> tuple[set[RunKey], Counter[RunKey]]:
-    """(runs with a good row, failed attempts per run)."""
+    """(runs with a good row, failed attempts per run). A `not-run` row is neither."""
     done = {key_of(r) for r in rows if r["status"] == "ok"}
     failures = Counter(key_of(r) for r in rows if r["status"] == "failed")
     return done, failures
@@ -115,9 +115,11 @@ def attempts_left(key: RunKey, rows: list[dict], retries: int) -> bool:
 
 
 def failure_of(error: Exception) -> dict:
-    """Why a run failed, in one of three kinds: the agent, the server link, or something else."""
+    """Why a run failed, in one of four kinds: the agent, the server link, the player not on the server, or something else."""
     if isinstance(error, run.RunFailed):
         kind = "agent"
+    elif isinstance(error, run.PlayerOffline):
+        kind = "offline"
     elif isinstance(error, (OSError, EOFError)):
         kind = "rcon"  # connection refused or reset, timeouts and a dropped VM all land here
     else:
@@ -205,7 +207,8 @@ def execute(
                 outcome = _summary(result)
             except Exception as error:  # noqa: BLE001 - every cause becomes a recorded reason, and KeyboardInterrupt still stops the loop
                 failure = failure_of(error)
-                row.update(status="failed", failure=failure, result=None)
+                # A run without the player is not an attempt: it costs no retry, and the next pass of the loop waits for the player.
+                row.update(status="not-run" if failure["kind"] == "offline" else "failed", failure=failure, result=None)
                 outcome = f"FAILED {failure['kind']}: {failure['message']}"
                 bug = error if failure["kind"] == "error" else None
             append_row(out, row)

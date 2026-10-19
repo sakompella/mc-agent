@@ -136,6 +136,25 @@ class Resume(unittest.TestCase):
                 self.execute(out, lambda *a, **k: result(), wait=down)
             self.assertEqual(compare.load_rows(out), [])
 
+    def test_a_run_the_player_was_offline_for_is_not_a_result_and_the_batch_waits_and_goes_on(self):
+        with tempfile.TemporaryDirectory() as d:
+            out, events = Path(d) / "r.jsonl", []
+
+            def asleep_once(*a, **k):
+                events.append("run")
+                if events.count("run") == 1:
+                    rcon = mock.Mock()
+                    rcon.command.return_value = "No entity was found"
+                    run.read_position(rcon)
+                return result()
+
+            counts = self.execute(out, asleep_once, retries=0, wait=lambda s: events.append("wait"), arms={"a": ARMS["a"]})
+            self.assertEqual(counts, Counter(ok=3, exhausted=0))
+            self.assertEqual(events[:4], ["wait", "run", "wait", "run"])
+            first, second = compare.load_rows(out)[:2]
+            self.assertEqual((first["status"], first["failure"]["kind"], first["result"]), ("not-run", "offline", None))
+            self.assertEqual((second["status"], second["attempt"]), ("ok", 1))
+
     def test_an_evaluator_bug_is_recorded_once_and_stops_the_batch(self):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "r.jsonl"
@@ -173,6 +192,7 @@ class Failures(unittest.TestCase):
         self.assertEqual(compare.failure_of(ConnectionResetError("x"))["kind"], "rcon")
         self.assertEqual(compare.failure_of(TimeoutError("x"))["kind"], "rcon")
         self.assertEqual(compare.failure_of(ValueError("x"))["kind"], "error")
+        self.assertEqual(compare.failure_of(run.PlayerOffline("x"))["kind"], "offline")
 
 
 class ProbeServer(unittest.TestCase):
