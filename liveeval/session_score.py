@@ -200,7 +200,8 @@ def claim_stats(claim_walls: Sequence[float], targets: Sequence[Target], samples
     return {"count": len(claim_walls), "within_2_5": within, "within_3_5": near}
 
 
-def gate(spans: Sequence[StuckSpan], deaths: int, targets_per_10min: float) -> dict:
-    """The pass rule of one session. `pace_ok` is there so that no stuck span and no death cannot pass by standing still."""
-    checks = {"no_stuck_span": not spans, "no_death": deaths == 0, "pace_ok": targets_per_10min >= MIN_TARGETS_PER_10MIN}
+def gate(spans: Sequence[StuckSpan], deaths: int, targets_per_10min: float, complete: bool = True) -> dict:
+    """The pass rule of one session. `pace_ok` is there so that no stuck span and no death cannot pass by standing still. `complete` is false
+    for a session that ended early, which cannot pass."""
+    checks = {"complete": complete, "no_stuck_span": not spans, "no_death": deaths == 0, "pace_ok": targets_per_10min >= MIN_TARGETS_PER_10MIN}
     return {**checks, "passed": all(checks.values())}

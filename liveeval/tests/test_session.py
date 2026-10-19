@@ -5,7 +5,7 @@ import tempfile
 import textwrap
 import time
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest import mock
@@ -295,6 +295,76 @@ class WorldSafety(SessionCase):
         session.write_record({"area": "t", "box": list(AREA.box), "placed": {"waypoint": 1, "cells": [[*cell, name] for cell, name in zip(waypoint.cells, waypoint.blocks)]}})
         self.play(world)
         self.assertWorldRestored(world)
+
+
+class MidSessionChange(SessionCase):
+    def sheep_at_second_waypoint(self, world: FakeWorld, regrow_at_release: bool = False):
+        """Once the first gold block is up, the second waypoint's first block changes, as if a sheep had eaten it."""
+        cell = AREA.waypoints[1].cells[0]
+        original = world.position
+        changed = []
+
+        def position(w: FakeWorld):
+            if w.golds() and not changed:
+                w.blocks[cell] = "coarse_dirt"
+                changed.append(1)
+            return original(w)
+
+        world.position = position
+        if regrow_at_release:
+            command = world.command
+
+            def releasing(text):
+                if text.startswith("forceload remove") and changed:
+                    world.blocks[cell] = world.initial[cell]
+                return command(text)
+
+            world.command = releasing
+        return cell
+
+    def test_the_session_ends_scored_up_to_then_with_the_world_restored(self):
+        world = FakeWorld(AREA, at_target)
+        cell = self.sheep_at_second_waypoint(world)
+        result = self.play(world)
+        self.assertEqual(result["status"], "world-changed")
+        self.assertIn("no longer", result["failure"])
+        self.assertEqual((result["targets_placed"], result["targets_reached"], result["outcome"]), (1, 1, None))
+        self.assertEqual((result["gate"]["complete"], result["gate"]["passed"]), (False, False))
+        self.assertEqual(json.loads((self.run_dir() / "result.json").read_text()), result)
+        world.initial[cell] = "coarse_dirt"  # the change is not ours to undo
+        self.assertWorldRestored(world)
+
+    def test_the_agent_is_stopped_when_the_session_ends_early(self):
+        world = FakeWorld(AREA, at_target)
+        self.sheep_at_second_waypoint(world)
+        started = time.monotonic()
+        self.play(world, seconds=30)
+        self.assertLess(time.monotonic() - started, 20, "the agent's 1.5 s run was not waited for, let alone 30 s")
+
+    def run_main(self, world: FakeWorld, arms: int) -> list[dict]:
+        area_path = self.root / "area.json"
+        area_file.save(AREA, area_path)
+        arm_paths = []
+        for n in range(arms):
+            arm = self.root / f"arm{n}.json"
+            arm.write_text(json.dumps({"label": f"arm{n}", "agent_cmd": f"{sys.executable} {self.root / 'agent.py'}"}))
+            arm_paths.append(str(arm))
+        with mock.patch.object(run, "Rcon", lambda: world), redirect_stdout(StringIO()) as out:
+            session.main(["--area", str(area_path), "--seconds", "1.5", "--arm", *arm_paths])
+        return [json.loads(line) for line in out.getvalue().splitlines()]
+
+    def test_the_arm_list_goes_on_after_a_cleanly_restored_world_change(self):
+        world = FakeWorld(AREA, at_target)
+        self.sheep_at_second_waypoint(world, regrow_at_release=True)
+        first, second = self.run_main(world, 2)
+        self.assertEqual((first["label"], first["status"], second["label"], second["status"]), ("arm0", "world-changed", "arm1", "ok"))
+        self.assertWorldRestored(world)
+
+    def test_the_arm_list_stops_when_the_record_is_still_there(self):
+        world = FakeWorld(AREA, far_away)
+        leave_record = lambda *a, **k: (session.write_record({"area": "t", "box": [0, 0, 1, 1], "placed": None}), {"status": "ok"})[1]  # noqa: E731
+        with mock.patch.object(session, "run_session", leave_record), self.assertRaisesRegex(SystemExit, "restore"):
+            self.run_main(world, 2)
 
 
 class Restore(SessionCase):

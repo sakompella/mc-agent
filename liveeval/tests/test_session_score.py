@@ -264,6 +264,9 @@ class Gate(unittest.TestCase):
         slow = gate([], 0, MIN_TARGETS_PER_10MIN - 0.1)
         self.assertEqual((slow["no_stuck_span"], slow["no_death"], slow["pace_ok"], slow["passed"]), (True, True, False, False))
 
+    def test_a_session_that_ended_early_cannot_pass(self):
+        self.assertFalse(gate([], 0, 5, complete=False)["passed"])
+
     def test_a_span_or_a_death_fails_and_the_rest_passes(self):
         self.assertFalse(gate([StuckSpan(0, 70, 0, 0)], 0, 5)["passed"])
         self.assertFalse(gate([], 1, 5)["passed"])
