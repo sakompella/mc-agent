@@ -23,13 +23,16 @@ const Cell = Type.String({ pattern: `^(${LEVEL}|${LEVEL}\\.\\.${LEVEL}\\?|>=${LE
 
 const Turn = Type.String({ pattern: "^grid (lined up with your view|turned (15|30|45)° (left|right) of your view)$" });
 
-/** The cells ahead of a grid with no `--grid-ahead`, and the most a run may ask for. */
-export const DEFAULT_AHEAD = 5;
-
-export const MAX_AHEAD = 10;
-
-/** The numbers of cells ahead a run may ask for. */
+/** The numbers of cells ahead a run may ask for with `--grid-ahead`. */
 export const ASKABLE_AHEAD = [5, 6, 7, 8, 9, 10] as const;
+
+export type Ahead = (typeof ASKABLE_AHEAD)[number];
+
+/** The cells ahead the mod gives when a request does not say. */
+export const DEFAULT_AHEAD: Ahead = 5;
+
+/** The most cells ahead a grid has. */
+export const MAX_AHEAD: Ahead = 10;
 
 const Row = Type.Array(Cell, { minItems: DEFAULT_AHEAD, maxItems: MAX_AHEAD });
 
@@ -70,10 +73,10 @@ const nullsHaveNames = (grid: { rows: readonly (readonly (string | null)[])[]; n
 
 /**
  * The answer to `GET /height-grid`. [withNames] is whether the request asked for names: then the body must carry them, and otherwise it
- * must not. [ahead] is the most cells ahead the request asked for; a body may have fewer (a mod that does not know `ahead` answers 5), and
- * what it has is what the grid's text says.
+ * must not. [ahead] is the most cells ahead the request asked for. A body with fewer is still a grid (its text says the width it has, never
+ * the number asked for); a mod older than `ahead` does not send one, it refuses the request with 400.
  */
-export function parseHeightGrid(raw: JsonValue, withNames = false, ahead = DEFAULT_AHEAD): Result<HeightGrid, BadHeightGrid> {
+export function parseHeightGrid(raw: JsonValue, withNames = false, ahead: number = DEFAULT_AHEAD): Result<HeightGrid, BadHeightGrid> {
 	const bad = Result.err(new BadHeightGrid({ message: "GET /height-grid did not answer a height grid" }));
 
 	if (withNames) return Value.Check(NamedHeightGridSchema, raw) && inOrder(raw) && nullsHaveNames(raw) && reaches(raw, ahead) ? Result.ok(raw) : bad;

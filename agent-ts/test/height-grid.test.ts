@@ -65,8 +65,24 @@ const DISPLAY_NAMES = ["Grass Block", "Lava", "Water", "Short Grass", "Oak Leave
 
 const TURNS = ["grid lined up with your view", "grid turned 15° left of your view", "grid turned 45° right of your view"];
 
-/** Grids [width] cells ahead in each row, as the mod writes them with `ahead=width`. */
-const gridsAhead = fc.integer({ min: 5, max: 10 }).chain((width) => fc.record({ turn, rows: fc.array(fc.array(cell, { minLength: width, maxLength: width }), { minLength: 5, maxLength: 5 }) }).map((grid) => ({ width, grid })));
+/** A cell as the mod writes it, of any of its forms. */
+const drawCell = (tc: hegel.TestCase): string => {
+	const a = tc.draw(gs.integers({ minValue: -600, maxValue: 600 }));
+	const b = tc.draw(gs.integers({ minValue: -600, maxValue: 600 }));
+
+	switch (tc.draw(gs.integers({ minValue: 0, maxValue: 4 }))) {
+		case 0:
+			return text(a);
+		case 1:
+			return a === b ? text(a) : `${text(Math.min(a, b))}..${text(Math.max(a, b))}?`;
+		case 2:
+			return `>=${text(a)}?`;
+		case 3:
+			return `<=${text(a)}?`;
+		default:
+			return "?";
+	}
+};
 
 /** Each row of [rows] repeated out to [width] cells. */
 const across = (rows: readonly (readonly (string | null)[])[], width: number) => rows.map((row) => Array.from({ length: width }, (_, j) => row[j % row.length] ?? null));
@@ -172,20 +188,21 @@ describe("the mod's height grid", () => {
 	});
 
 	test("a grid K cells ahead parses when K is no more than asked for, and its text says K blocks ahead", () => {
-		fc.assert(
-			fc.property(gridsAhead, ({ width, grid }) => {
-				for (const asked of [width, 10]) expect(parseHeightGrid(grid, false, asked).unwrap("grid")).toEqual(grid);
-				expect(renderHeightGrid(grid).split("\n")[0]).toContain(`in half blocks, 1 to ${width} blocks ahead, ${grid.turn};`);
-				expect(renderHeightGrid(grid).split("\n")).toHaveLength(6);
+		hegel.test((tc) => {
+			const width = tc.draw(gs.integers({ minValue: 5, maxValue: 10 }));
+			const grid = { turn: tc.draw(gs.sampledFrom(TURNS)), rows: Array.from({ length: 5 }, () => Array.from({ length: width }, () => drawCell(tc))) };
 
-				if (width > 5) expect(parseHeightGrid(grid).isErr()).toBe(true);
+			for (const asked of [width, 10]) expect(parseHeightGrid(grid, false, asked).unwrap("grid")).toEqual(grid);
+			expect(renderHeightGrid(grid).split("\n")[0]).toContain(`in half blocks, 1 to ${width} blocks ahead, ${grid.turn};`);
+			expect(renderHeightGrid(grid).split("\n")).toHaveLength(6);
 
-				if (width > 5) expect(parseHeightGrid(grid, false, width - 1).isErr()).toBe(true);
-			}),
-		);
+			if (width > 5) expect(parseHeightGrid(grid).isErr()).toBe(true);
+
+			if (width > 5) expect(parseHeightGrid(grid, false, width - 1).isErr()).toBe(true);
+		});
 	});
 
-	test("an old mod that ignores ahead answers 5 cells, and the text says 5 blocks ahead, not the number asked for", () => {
+	test("a body narrower than asked still parses, and the text says the width it has, not the number asked for", () => {
 		const grid = parseHeightGrid(GRID, false, 8).unwrap("grid");
 		expect(renderHeightGrid(grid).split("\n")[0]).toContain("1 to 5 blocks ahead");
 		expect(renderHeightGrid(grid)).toBe(renderHeightGrid(GRID));
