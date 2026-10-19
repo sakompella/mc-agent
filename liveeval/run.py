@@ -323,14 +323,24 @@ def burning(rcon: Rcon) -> bool:
     return bool((m := re.search(r"(-?\d+)s\b", reply)) and int(m.group(1)) > 0)
 
 
-def park_and_heal(rcon: Rcon) -> None:
-    """Moves the player out of the way and gives every run the same start: full health and food, and no fire left from the last run's lava."""
-    rcon.command(f"tp {PLAYER} {PARK_POSE}")
+def heal(rcon: Rcon) -> None:
+    """Full health and food, and no fire left from the last run's lava."""
     rcon.command(f"effect give {PLAYER} minecraft:instant_health 1 10 true")
     rcon.command(f"effect give {PLAYER} minecraft:saturation 1 10 true")
     deadline = time.monotonic() + MAX_BURN_WAIT_S
     while burning(rcon) and time.monotonic() < deadline:
         time.sleep(0.5)
+
+
+def park_and_heal(rcon: Rcon) -> None:
+    """Moves the player out of the way and gives every run the same start."""
+    rcon.command(f"tp {PLAYER} {PARK_POSE}")
+    heal(rcon)
+
+
+def death_count(rcon: Rcon) -> int:
+    reply = rcon.command(f"scoreboard players get {PLAYER} deaths")
+    return int(m.group(1)) if (m := re.search(r"has (\d+)", reply)) else 0  # unset until the first death
 
 
 def build_scene(rcon: Rcon, scene: Scene) -> None:
@@ -415,8 +425,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
             if server_run:
                 server_stop = stop_server_run(rcon)
             outcome = agent_outcome_line(agent, stderr_file)
-            score_reply = rcon.command(f"scoreboard players get {PLAYER} deaths")
-            deaths = int(m.group(1)) if (m := re.search(r"has (\d+)", score_reply)) else 0  # unset until the first death
+            deaths = death_count(rcon)
         finally:
             if server_run and not server_stop:
                 stop_server_run(rcon)
