@@ -11,6 +11,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -106,6 +107,8 @@ class RunShCase(unittest.TestCase):
         self.calls.touch()
         self.bin = self.tmp / "bin"
         executable(self.bin / "curl", '#!/bin/sh\necho "curl $*" >> "$CALLS"\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && echo jar > "$2"; shift; done\n')
+        # nix build --out-link LINK REF: LINK/bin holds this Python as both programs, so no real Nix build runs
+        executable(self.bin / "nix", f'#!/bin/sh\necho "nix $*" >> "$CALLS"\nwhile [ $# -gt 0 ]; do [ "$1" = --out-link ] && link=$2; shift; done\nmkdir -p "$link/bin" && ln -sf {sys.executable} "$link/bin/python3" && ln -sf {sys.executable} "$link/bin/java"\n')
 
     def fake_os(self, name: str, jar_sha256: str = PINNED_SHA256) -> None:
         executable(self.bin / "uname", f"#!/bin/sh\necho {name}\n")
@@ -128,6 +131,13 @@ class RunShSetupTests(RunShCase):
         self.assertEqual({call for call in self.calls.read_text().split() if call.startswith("sha")}, {"sha256sum"})
         self.assertTrue((self.tmp / "server" / "paper-1.21.11-132.jar").exists())
         self.assertIn("level-seed=424242", (self.tmp / "server" / "server.properties").read_text())
+
+    def test_linux_with_nix_renders_the_config_with_python_from_the_pinned_nixpkgs(self):
+        self.fake_os("Linux")
+        self.assertEqual(self.setup().returncode, 0)
+        pinned = re.search(r"^NIXPKGS=(\S+)", (REPO / "server" / "run.sh").read_text(), re.M).group(1)
+        self.assertIn(f"nix build --out-link .nix/python3 {pinned}#python3", self.calls.read_text().splitlines())
+        self.assertTrue((self.tmp / "server" / ".nix" / "python3").is_dir())
 
     def test_mac_branch_checks_the_jar_with_shasum(self):
         self.fake_os("Darwin")

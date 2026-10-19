@@ -15,12 +15,18 @@ cd "$SERVER_DIR"
 case $(uname -s) in
   Darwin)  # -F: fail when there is no JDK 21, instead of printing the default JDK
     default_java() { local home; home=$(/usr/libexec/java_home -F -v 21) && echo "$home/bin/java"; }
+    default_python() { echo python3; }
     sha256() { shasum -a 256 "$1" | cut -d' ' -f1; } ;;
-  Linux)  # the VM: apt openjdk-21-jre-headless puts java on PATH
-    default_java() { echo java; }
+  Linux)  # with Nix (server-box): the pinned nixpkgs builds; without (the VM): apt's openjdk-21-jre-headless and python3 on PATH
+    default_java() { if command -v nix >/dev/null; then pinned_nix_tool jdk21_headless java; else echo java; fi; }
+    default_python() { if command -v nix >/dev/null; then pinned_nix_tool python3 python3; else echo python3; fi; }
     sha256() { sha256sum "$1" | cut -d' ' -f1; } ;;
   *) echo "unsupported OS $(uname -s)" >&2; exit 2 ;;
 esac
+# nixos-26.11 of 2026-09-13: OpenJDK 21.0.12.1, Python 3.14.7. A fixed revision, so every host runs the same builds.
+NIXPKGS=github:NixOS/nixpkgs/02f5696b0e6097e589076d886b317b83ff0437d7
+# attribute, program: the program's path in the pinned build. The out-link in .nix/ is the GC root that keeps the build.
+pinned_nix_tool() { nix build --out-link ".nix/$1" "$NIXPKGS#$1" && echo "$SERVER_DIR/.nix/$1/bin/$2"; }
 PIDFILE=run.pid
 PAPER_BUILD=132
 PAPER_JAR=paper-1.21.11-$PAPER_BUILD.jar
@@ -51,7 +57,7 @@ fetch_paper() {
   paper_sha_ok || { rm -f "$PAPER_JAR"; echo "paper sha256 mismatch" >&2; exit 3; }
 }
 
-render_config() { python3 "$HERE/setup_server.py" "$SERVER_DIR"; }
+render_config() { local python; python=$(default_python); "$python" "$HERE/setup_server.py" "$SERVER_DIR"; }
 
 is_running() { [[ -f $PIDFILE ]] && kill -0 "$(cat $PIDFILE)" 2>/dev/null; }
 
