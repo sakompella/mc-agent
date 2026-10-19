@@ -15,15 +15,21 @@ class HeightGridReport(
     val rows: List<List<String>>,
     /** The display name of what the rays met on top of each cell's column, laid out as [rows]; null where they met none. Sent only with `names=1`. */
     val names: List<List<String?>>,
+    /** The cells whose top is a fluid's surface, laid out as [rows]. With `names=1` such a cell has no height: null in `rows`, its name alone says what it is. */
+    val fluid: List<List<Boolean>>,
 ) {
     init {
         require(rows.size == HeightGrid.SIDE && rows.all { it.size == HeightGrid.SIDE }) { "the height grid is ${HeightGrid.SIDE} by ${HeightGrid.SIDE}" }
         require(names.size == HeightGrid.SIDE && names.all { it.size == HeightGrid.SIDE }) { "the grid's names are ${HeightGrid.SIDE} by ${HeightGrid.SIDE}" }
         require(names.all { row -> row.all { it == null || Sight.isName(it) } }) { "not a display name in $names" }
+        require(fluid.size == HeightGrid.SIDE && fluid.all { it.size == HeightGrid.SIDE }) { "the grid's fluid cells are ${HeightGrid.SIDE} by ${HeightGrid.SIDE}" }
+        require(fluid.indices.all { i -> fluid[i].indices.all { j -> !fluid[i][j] || names[i][j] != null } }) { "a fluid cell without a name" }
     }
 
-    /** Without [withNames] this is exactly the answer from before names existed. */
-    fun wire(withNames: Boolean): Map<String, Any> = linkedMapOf<String, Any>("turn" to turn, "rows" to rows).also { if (withNames) it["names"] = names }
+    /** Without [withNames] this is exactly the answer from before names existed: every cell a height text. */
+    fun wire(withNames: Boolean): Map<String, Any> =
+        if (!withNames) linkedMapOf("turn" to turn, "rows" to rows)
+        else linkedMapOf("turn" to turn, "rows" to rows.mapIndexed { i, row -> row.mapIndexed { j, cell -> cell.takeUnless { fluid[i][j] } } }, "names" to names)
 }
 
 /** The 5 by 5 block columns in front of the agent's own column, along the block axis nearest its facing, as text and, on request, names. */
@@ -56,9 +62,14 @@ object HeightGrid {
         return LATERAL.map { r -> AHEAD.map { d -> BlockColumn(feet.x + d * forward.x + r * right.x, feet.z + d * forward.z + r * right.z) } }
     }
 
-    fun report(columns: Map<BlockColumn, ColumnHeights>, names: Map<BlockColumn, String>, feet: BlockColumn, yawDeg: Double): HeightGridReport {
+    fun report(columns: Map<BlockColumn, ColumnHeights>, tops: Map<BlockColumn, ColumnNames.Top>, feet: BlockColumn, yawDeg: Double): HeightGridReport {
         val cells = cellColumns(feet, yawDeg)
-        return HeightGridReport(turnText(turnDeg(yawDeg)), cells.map { row -> row.map { cellText(columns[it]) } }, cells.map { row -> row.map { names[it] } })
+        return HeightGridReport(
+            turnText(turnDeg(yawDeg)),
+            cells.map { row -> row.map { cellText(columns[it]) } },
+            cells.map { row -> row.map { tops[it]?.name } },
+            cells.map { row -> row.map { tops[it]?.fluid == true } },
+        )
     }
 
     fun turnText(deg: Int): String = when {

@@ -322,7 +322,7 @@ class HeightColumnsTest {
         val replacements = tc.draw(lists(sampledFrom(Kind.entries)).minSize(hidden.size).maxSize(hidden.size), "replacements")
         val changed = scene.with(hidden.zip(replacements).toMap())
         val feet = BlockColumn(ox, oz)
-        fun grid(s: Scene) = HeightGrid.report(s.columns(pose), s.names(pose), feet, yaw).let { it.rows to it.names }
+        fun grid(s: Scene) = HeightGrid.report(s.columns(pose), s.names(pose), feet, yaw).let { Triple(it.rows, it.names, it.fluid) }
         assertEquals(grid(scene), grid(changed), "changing ${hidden.size} block spaces no ray reached changed the grid or its names")
     }
 

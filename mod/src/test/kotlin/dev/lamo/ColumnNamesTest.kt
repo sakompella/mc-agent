@@ -58,14 +58,14 @@ class ColumnNamesTest {
                 else -> return@mapNotNull null
             }
             val name = nameOf(stop)?.takeIf(Sight::isName) ?: return@mapNotNull null
-            Triple(column, ray.eye.y + ray.direction.y * ray.length, name)
+            Triple(column, ray.eye.y + ray.direction.y * ray.length, ColumnNames.Top(name, fluid = stop is Stop.Fluid))
         }
         val names = ColumnNames.topNames(rays, ::nameOf)
         assertEquals(ends.map { it.first }.toSet(), names.keys, "a column is named exactly when a ray ended in it on something with a display name")
         for ((column, name) in names) {
             val here = ends.filter { it.first == column }
             val top = here.maxOf { it.second }
-            assertTrue(here.any { it.third == name && it.second == top }, "$name is not what the highest ray ended on in $column")
+            assertTrue(here.any { it.third == name && it.second == top }, "${name.name} is not what the highest ray ended on in $column")
         }
     }
 
@@ -100,6 +100,12 @@ class ColumnNamesTest {
         assertTrue(rays.any { it.stop == barrier }, "the rays meet the block that is not named")
         assertEquals(listOf("Grass Block", "Grass Block", "Lava", "Grass Block", "Grass Block"), report.names[2])
         assertNull(report.names[1][1])
+        // The lava cell, seen from above, is its name alone with names on; with names off it is the heights-only text it always was.
+        assertEquals(listOf(false, false, true, false, false), report.fluid[2])
+        val onWire = { names: Boolean -> (report.wire(names)["rows"] as List<*>)[2] as List<*> }
+        assertNull(onWire(true)[2])
+        assertEquals(report.rows[2][2], onWire(false)[2])
+        assertEquals(report.rows[2].filterIndexed { i, _ -> i != 2 }, onWire(true).filterIndexed { i, _ -> i != 2 })
     }
 
     /** A tunnel: a floor with a lava pool three blocks ahead and a ceiling over all of it, seen from low under the ceiling. The rays meet the ceiling from below. */
