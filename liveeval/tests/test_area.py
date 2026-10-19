@@ -1,0 +1,87 @@
+import copy
+import tempfile
+import unittest
+from pathlib import Path
+
+from liveeval import area
+from liveeval.area import AreaError, Waypoint
+
+DATA = {
+    "name": "t",
+    "world_seed": 424242,
+    "start": {"x": 1000.5, "y": 71.0, "z": 300.5, "yaw": 90},
+    "waypoints": [
+        {"x": 1010, "z": 312, "y": 70, "blocks": ["grass_block", "grass_block", "dirt", "grass_block"]},
+        {"x": 1020, "z": 300, "y": 70, "blocks": ["stone"] * 4},
+    ],
+}
+
+
+class Parse(unittest.TestCase):
+    def test_a_file_round_trips_through_save_and_load(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "areas" / "t.json"
+            area.save(area.parse(DATA), path)
+            loaded = area.load(path)
+        self.assertEqual(loaded, area.parse(DATA))
+        self.assertEqual(loaded.start.yaw, 90)
+
+    def test_a_waypoint_names_its_four_cells_and_its_centre(self):
+        w = Waypoint(10, 20, 70, ("dirt",) * 4)
+        self.assertEqual(w.cells, ((10, 70, 20), (11, 70, 20), (10, 70, 21), (11, 70, 21)))
+        self.assertEqual(w.centre, (11.0, 21.0))
+
+    def test_only_plain_blocks_are_allowed(self):
+        for bad in ("water", "grass", "dirt_path", "oak_log"):
+            data = copy.deepcopy(DATA)
+            data["waypoints"][0]["blocks"][2] = bad
+            with self.assertRaises(AreaError, msg=bad):
+                area.parse(data)
+
+    def test_a_waypoint_needs_four_blocks(self):
+        data = copy.deepcopy(DATA)
+        data["waypoints"][0]["blocks"] = ["dirt"] * 3
+        with self.assertRaises(AreaError):
+            area.parse(data)
+
+    def test_one_waypoint_is_not_a_tour(self):
+        data = copy.deepcopy(DATA)
+        data["waypoints"] = data["waypoints"][:1]
+        with self.assertRaises(AreaError):
+            area.parse(data)
+
+    def test_an_area_beside_the_arena_is_refused(self):
+        data = copy.deepcopy(DATA)
+        data["waypoints"][0].update(x=925, z=100)
+        with self.assertRaises(AreaError):
+            area.parse(data)
+
+    def test_an_area_too_big_for_one_forceload_is_refused(self):
+        data = copy.deepcopy(DATA)
+        data["waypoints"][1].update(x=1400, z=900)
+        with self.assertRaises(AreaError):
+            area.parse(data)
+
+    def test_the_box_holds_every_cell_and_the_start(self):
+        a = area.parse(DATA)
+        x0, z0, x1, z1 = a.box
+        for w in a.waypoints:
+            for x, _, z in w.cells:
+                self.assertTrue(x0 <= x <= x1 and z0 <= z <= z1)
+        self.assertTrue(x0 <= a.start.x <= x1 and z0 <= a.start.z <= z1)
+
+
+class Digest(unittest.TestCase):
+    def test_it_changes_with_the_waypoints_and_the_seed_but_not_with_the_survey_notes(self):
+        base = area.parse(DATA)
+        other_block = copy.deepcopy(DATA)
+        other_block["waypoints"][1]["blocks"][0] = "dirt"
+        other_seed = {**DATA, "world_seed": 1}
+        noted = {**DATA, "survey": {"anything": 1}}
+        self.assertNotEqual(base.digest, area.parse(other_block).digest)
+        self.assertNotEqual(base.digest, area.parse(other_seed).digest)
+        self.assertEqual(base.digest, area.parse(noted).digest)
+
+
+if __name__ == "__main__":
+    unittest.main()
