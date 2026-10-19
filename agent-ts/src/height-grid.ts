@@ -8,9 +8,10 @@ import { Name } from "./sight.ts";
  * The height grid the lamo mod builds from what the screen shows (ADR-0001, `mod/README.md` "Height grid"): the ground height of the 5 by 5
  * block columns ahead, relative to the agent's feet, and how the grid sits against the view. The patterns below admit no other text, so no
  * label or coordinate can reach a model through it. `names` is there only on a run with `--grid-names` (ADR-0041): per cell, the English
- * display name of what the rays met on top of that column, or null when they met no block or fluid. Without it, heights only.
+ * display name of what the rays met on top of that column, or null when they met no block or fluid. Where they met a fluid's surface the
+ * mod gives no height, only the name: that cell's entry in `rows` is null, and only on a run with names. Without `names`, heights only.
  */
-export type HeightGrid = { turn: string; rows: readonly (readonly string[])[]; names?: readonly (readonly (string | null)[])[] };
+export type HeightGrid = { turn: string; rows: readonly (readonly (string | null)[])[]; names?: readonly (readonly (string | null)[])[] };
 
 export class BadHeightGrid extends TaggedError("BadHeightGrid")<{ message: string }> {}
 
@@ -31,8 +32,11 @@ const HeightGridSchema = Type.Object(Grid, { additionalProperties: false });
 /** A cell's name is the crosshair's kind of name (`sight.ts`), or null. */
 const NameRow = Type.Array(Type.Union([Name, Type.Null()]), { minItems: 5, maxItems: 5 });
 
-/** The body of `GET /height-grid?frame=N&names=1`. Exactly these keys. */
-const NamedHeightGridSchema = Type.Object({ ...Grid, names: Type.Array(NameRow, { minItems: 5, maxItems: 5 }) }, { additionalProperties: false });
+/** A cell with only a name has a null height (ADR-0041). */
+const NamedRow = Type.Array(Type.Union([Cell, Type.Null()]), { minItems: 5, maxItems: 5 });
+
+/** The body of `GET /height-grid?frame=N&names=1`. Exactly these keys; a null height is allowed only where the cell has a name. */
+const NamedHeightGridSchema = Type.Object({ turn: Turn, rows: Type.Array(NamedRow, { minItems: 5, maxItems: 5 }), names: Type.Array(NameRow, { minItems: 5, maxItems: 5 }) }, { additionalProperties: false });
 
 const INTERVAL = /^([^.]+(?:\.5)?)\.\.(.+)\?$/u;
 
@@ -43,13 +47,16 @@ const ordered = (cell: string): boolean => {
 	return bounds === null || Number(bounds[1]) < Number(bounds[2]);
 };
 
-const inOrder = (grid: { rows: readonly (readonly string[])[] }): boolean => grid.rows.every((row) => row.every(ordered));
+const inOrder = (grid: { rows: readonly (readonly (string | null)[])[] }): boolean => grid.rows.every((row) => row.every((cell) => cell === null || ordered(cell)));
+
+/** A cell without a height says what it is instead. */
+const nullsHaveNames = (grid: { rows: readonly (readonly (string | null)[])[]; names: readonly (readonly (string | null)[])[] }): boolean => grid.rows.every((row, i) => row.every((cell, j) => cell !== null || grid.names[i]?.[j] != null));
 
 /** The answer to `GET /height-grid`. [withNames] is whether the request asked for names: then the body must carry them, and otherwise it must not. */
 export function parseHeightGrid(raw: JsonValue, withNames = false): Result<HeightGrid, BadHeightGrid> {
 	const bad = Result.err(new BadHeightGrid({ message: "GET /height-grid did not answer a height grid" }));
 
-	if (withNames) return Value.Check(NamedHeightGridSchema, raw) && inOrder(raw) ? Result.ok(raw) : bad;
+	if (withNames) return Value.Check(NamedHeightGridSchema, raw) && inOrder(raw) && nullsHaveNames(raw) ? Result.ok(raw) : bad;
 
 	return Value.Check(HeightGridSchema, raw) && inOrder(raw) ? Result.ok(raw) : bad;
 }
@@ -59,17 +66,18 @@ export const HEIGHT_GRID_LABEL = "Height grid: ";
 
 const ROW_NAMES = ["far left", "left", "centre", "right", "far right"] as const;
 
-const NAMES_LEGEND = " A cell is the height, then the name of what the rays met on top of that column, when they met a block or fluid; cells are separated by |.";
+const NAMES_LEGEND = " A cell is the height, then the name of what the rays met on top of that column, when they met a block or fluid; a name alone means they met that surface and no height is given; cells are separated by |.";
 
-const named = (height: string, name: string | null): string => (name === null ? height : `${height} ${name}`);
+/** A cell with names on: the height and the name, one of them, or `?` for a cell with neither (the parser admits no such cell). */
+const named = (height: string | null, name: string | null): string => (height === null ? (name ?? "?") : name === null ? height : `${height} ${name}`);
 
 /**
  * The grid as a few lines, for the value of a "Height grid" field: what a cell means with the grid's turn, then one row per lateral offset,
- * each from the nearest block out. With names a cell is its height, then its name if it has one, and `|` separates cells.
+ * each from the nearest block out. With names a cell is its height, then its name if it has one (a name alone where there is no height), and `|` separates cells.
  */
 export function renderHeightGrid(grid: HeightGrid): string {
 	const { names } = grid;
-	const cells = (row: readonly string[], i: number): string => (names === undefined ? row.join(" ") : row.map((height, j) => named(height, names[i]?.[j] ?? null)).join(" | "));
+	const cells = (row: readonly (string | null)[], i: number): string => (names === undefined ? row.join(" ") : row.map((height, j) => named(height, names[i]?.[j] ?? null)).join(" | "));
 	const rows = ROW_NAMES.map((name, i) => `${name}: ${cells(grid.rows[i] ?? [], i)}`);
 	const legend = `ground height of each block column against your feet (0), in half blocks, 1 to 5 blocks ahead, ${grid.turn}; a trailing ? marks bounds, not an exact height.${names === undefined ? "" : NAMES_LEGEND}`;
 

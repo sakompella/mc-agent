@@ -48,7 +48,7 @@ const LAVA_GRID = {
 	rows: [
 		["0", "0", "0", "0", "0"],
 		["0", "0", "0", "0", "0"],
-		["0", "0", "?", "<=-1?", "?"],
+		["0", "0", null, null, "?"],
 		["0", "0", "0", "0", "0"],
 		["0", "0", "0", "0", "0"],
 	],
@@ -92,18 +92,22 @@ describe("the mod's height grid", () => {
 		expect(parseHeightGrid(null).isErr()).toBe(true);
 	});
 
-	test("with names on, a grid parses with its names and renders each cell as its height, then its name, with | between cells", () => {
+	test("with names on, a grid parses with its names and renders each cell as its height then its name, or its name alone where it has no height, with | between cells", () => {
 		hegel.test((tc) => {
-			const heights = gs.sampledFrom(["0", "+0.5", "-6", "-2..+1.5?", ">=+2?", "<=-3.5?", "?"]);
-			const grid = { turn: tc.draw(gs.sampledFrom(TURNS)), rows: tc.draw(table(heights)), names: tc.draw(table(gs.optional(gs.sampledFrom(DISPLAY_NAMES)))) };
+			const cells = tc.draw(table(gs.tuples(gs.sampledFrom(["0", "+0.5", "-6", "-2..+1.5?", ">=+2?", "<=-3.5?", "?"]), gs.optional(gs.sampledFrom(DISPLAY_NAMES)), gs.booleans())));
+			const rows = cells.map((row) => row.map(([height, name, onlyName]) => (onlyName && name !== null ? null : height)));
+			const names = cells.map((row) => row.map(([, name]) => name));
+			const grid = { turn: tc.draw(gs.sampledFrom(TURNS)), rows, names };
 			expect(parseHeightGrid(grid, true).unwrap("grid")).toEqual(grid);
 			const [legend, ...lines] = renderHeightGrid(grid).split("\n");
 			expect(legend).toContain("the name of what the rays met on top of that column, when they met a block or fluid");
 
 			for (const [i, line] of lines.entries()) {
-				const cells = line.slice(line.indexOf(": ") + 2).split(" | ");
-				expect(cells.map((c) => c.split(" ")[0])).toEqual(grid.rows[i] ?? []);
-				expect(cells.map((c) => c.split(" ").slice(1).join(" ") || null)).toEqual(grid.names[i] ?? []);
+				const texts = line.slice(line.indexOf(": ") + 2).split(" | ");
+				const first = texts.map((c) => c.split(" ")[0] ?? "");
+				const hasHeight = first.map((word) => !/^[A-Za-z]/u.test(word));
+				expect(hasHeight).toEqual((rows[i] ?? []).map((height) => height !== null));
+				expect(texts.map((c, j) => (hasHeight[j] ? c.split(" ").slice(1).join(" ") : c) || null)).toEqual(names[i] ?? []);
 			}
 		});
 	});
@@ -111,10 +115,10 @@ describe("the mod's height grid", () => {
 	test("the text a model reads with names on, for a row with lava", () => {
 		expect(renderHeightGrid(LAVA_GRID)).toBe(
 			[
-				"ground height of each block column against your feet (0), in half blocks, 1 to 5 blocks ahead, grid lined up with your view; a trailing ? marks bounds, not an exact height. A cell is the height, then the name of what the rays met on top of that column, when they met a block or fluid; cells are separated by |.",
+				"ground height of each block column against your feet (0), in half blocks, 1 to 5 blocks ahead, grid lined up with your view; a trailing ? marks bounds, not an exact height. A cell is the height, then the name of what the rays met on top of that column, when they met a block or fluid; a name alone means they met that surface and no height is given; cells are separated by |.",
 				"far left: 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block",
 				"left: 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block",
-				"centre: 0 Grass Block | 0 Grass Block | ? Lava | <=-1? Lava | ?",
+				"centre: 0 Grass Block | 0 Grass Block | Lava | Lava | ?",
 				"right: 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block",
 				"far right: 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block",
 			].join("\n"),
@@ -131,6 +135,19 @@ describe("the mod's height grid", () => {
 		expect(parseHeightGrid({ ...LAVA_GRID, names: LAVA_GRID.names.slice(1) }, true).isErr()).toBe(true);
 		expect(parseHeightGrid({ ...LAVA_GRID, names: LAVA_GRID.names.map((row) => row.slice(1)) }, true).isErr()).toBe(true);
 		expect(parseHeightGrid({ ...LAVA_GRID, x: 1 }, true).isErr()).toBe(true);
+	});
+
+	test("a null height is allowed only with names on and only beside a name", () => {
+		const cell = (row: number, at: number, height: string | null, name: string | null) => ({
+			...LAVA_GRID,
+			rows: LAVA_GRID.rows.map((r, i) => (i === row ? r.map((h, j) => (j === at ? height : h)) : r)),
+			names: LAVA_GRID.names.map((r, i) => (i === row ? r.map((n, j) => (j === at ? name : n)) : r)),
+		});
+		expect(parseHeightGrid(cell(2, 2, null, "Lava"), true).isOk()).toBe(true);
+		expect(parseHeightGrid(cell(2, 4, null, null), true).isErr()).toBe(true);
+		expect(parseHeightGrid(cell(0, 0, null, null), true).isErr()).toBe(true);
+		expect(parseHeightGrid(cell(2, 2, "0", "Lava"), true).isOk()).toBe(true);
+		expect(parseHeightGrid({ ...GRID, rows: GRID.rows.map((row, i) => (i === 2 ? ["0", "0", null, "?", "?"] : row)) }).isErr()).toBe(true);
 	});
 
 	test("--grid-names without --height-grid stops at startup", () => {
