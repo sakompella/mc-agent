@@ -211,21 +211,7 @@ internal object BridgeHttp {
             } finally {
                 graphics.dispose()
             }
-            val bytes = ByteArrayOutputStream()
-            val writer = ImageIO.getImageWritersByFormatName(format).next()
-            try {
-                ImageIO.createImageOutputStream(bytes).use { stream ->
-                    writer.output = stream
-                    val params = writer.defaultWriteParam
-                    if (format == "jpeg") {
-                        params.compressionMode = ImageWriteParam.MODE_EXPLICIT
-                        params.compressionQuality = quality / 100f
-                    }
-                    writer.write(null, IIOImage(scaled, null, null), params)
-                }
-            } finally {
-                writer.dispose()
-            }
+            val body = if (format == "png") PngEncoder.encode(scaled) else jpeg(scaled, quality)
             val headers = x.responseHeaders
             headers.set("Content-Type", "image/$format")
             headers.set("Cache-Control", "no-store")
@@ -240,11 +226,27 @@ internal object BridgeHttp {
             headers.set("X-Readback-Timing", if (Lamo.VULKAN) "submit-to-callback" else "render-thread-cpu")
             headers.set("X-Readback-Ms", f.readbackMs.toString())
             headers.set("X-Encode-Ms", ((System.nanoTime() - start) / 1e6).toString())
-            val body = bytes.toByteArray()
             x.sendResponseHeaders(200, body.size.toLong())
             x.responseBody.write(body)
         } finally {
             encoders.release()
         }
+    }
+
+    private fun jpeg(image: BufferedImage, quality: Int): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        val writer = ImageIO.getImageWritersByFormatName("jpeg").next()
+        try {
+            ImageIO.createImageOutputStream(bytes).use { stream ->
+                writer.output = stream
+                val params = writer.defaultWriteParam
+                params.compressionMode = ImageWriteParam.MODE_EXPLICIT
+                params.compressionQuality = quality / 100f
+                writer.write(null, IIOImage(image, null, null), params)
+            }
+        } finally {
+            writer.dispose()
+        }
+        return bytes.toByteArray()
     }
 }
