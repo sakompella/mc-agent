@@ -18,4 +18,4 @@ The user and other players are treated the same.
 
 ## Evidence
 
-`agent-ts/src/observation.ts`, `agent-ts/src/live/inbox.ts`, `mod/src/main/kotlin/dev/lamo/ChatLines.kt`
+`agent-ts/src/observation.ts`, and the inbox file and screen-text chat of the time (`agent-ts/src/live/inbox.ts`, `mod/src/main/kotlin/dev/lamo/ChatLines.kt`, both since removed). Built in `agent-ts/src/chat.ts` and the mod's `ChatBuffer.kt`; ADR-0033 (proposed) says what "once" means.

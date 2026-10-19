@@ -10,7 +10,7 @@ The user chose configured Anthropic- and OpenAI-compatible endpoints over OpenRo
 
 ## Decision
 
-In-game calls use an Anthropic-compatible endpoint (Anthropic Messages for Claude). The endpoints' configuration is the user's, outside this repo.
+In-game calls use an Anthropic-compatible endpoint (Anthropic Messages for Claude). Code reaches it only through `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` in the root `.env`; GPT models go through an OpenAI-compatible API at `OPENAI_BASE_URL` with `OPENAI_API_KEY`. The endpoints' configuration is the user's, outside this repo.
 
 ## Consequences
 

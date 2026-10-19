@@ -19,4 +19,4 @@ Changes are tested before the default changes.
 
 ## Evidence
 
-agent/prompts/
+`agent/prompts/` at tag `v0.1`; the prompt today is the standing file `agent-ts/prompts/agent.md` (ADR-0023)

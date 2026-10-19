@@ -40,7 +40,7 @@ The objective, the user's messages and the agent's own past actions, reasons and
 
 ## Consequences
 
-Screen and HUD state from the client mod can route input (movement controller in the world, GUI controller in menus) and can go into model requests as text hints. For now the GUI is still operated by a model from the frame; hints are extra information, not an API that operates menus for it. Chat messages are planned to arrive as events when they're received, instead of as screen hints. Every new input field must be checked against the two lists above; a field that is on screen only sometimes is sent only while it is on screen.
+Screen and HUD state from the client mod can route input (instinct or movement in the world, the GUI controller in menus) and can go into model requests as text hints. For now the GUI is still operated by a model from the frame; hints are extra information, not an API that operates menus for it. Chat messages arrive as events when they're received, not as screen hints (ADR-0024). Every new input field must be checked against the two lists above; a field that is on screen only sometimes is sent only while it is on screen.
 
 ## Evidence
 
