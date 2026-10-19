@@ -6,21 +6,21 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 - **lamo**: the agent's Minecraft player. A play on "LM" (language model). The name lives in `client/player_name.txt`.
 - **user**: the person who runs this project and approves decisions (see `docs/adr/human-approved/`). In the game they are just another **player**, and the agent may ignore them. _Avoid_: owner.
-- **M4**: the MacBook Air that runs the Minecraft clients. Hostname `mac-a`.
-- **M5**: the MacBook Air that hosts the `mac-b-vm` Linux VM and runs model inference when asked. Nothing Minecraft runs on its macOS.
-- **mac-b-vm**: the Linux VM on the M5; it can host the server.
-- **server-box**: a Linux machine (NixOS, Tailscale) that can host the server.
-- **client machine**, **server host**, **inference host**: the three machine roles of ADR-0040. Today the client machine is the M4 and the inference host is the M5; the server host is whichever machine `run/site.env` points at (see `RUNBOOK.md`).
+- **client machine**, **server host**, **inference host**: the three machine roles of ADR-0040. Today the client machine is the M4, the server host is server-box and the inference host is the M5. The server host is whichever machine `run/site.env` names (`RUNBOOK.md`).
+- **M4**: the MacBook Air that runs the Minecraft clients. Hostname `mac-a`. A laptop: it moves and its Wi-Fi drops.
+- **M5**: the MacBook Air that runs model inference when asked, only Python inference the user approved, in `~/sandbox`. Nothing Minecraft runs on its macOS.
+- **server-box**: an always-on Linux machine (NixOS, x86_64, 12 threads, 31 GB, no GPU for ML, on the tailnet) that is today's server host. All our files there live under `~/lamo`. A Minecraft client test ran there with the user's approval (2026-10-18 and 2026-10-19); clients still run only on the M4.
+- **mac-b-vm**: the Linux VM on the M5 that was the server host until 2026-10-18. An unused fallback (`RUNBOOK.md`, "Server in the VM").
 
 ## The stack
 
 - **server**: the Paper 1.21.11 Minecraft server on the server host, built from `server/` by `tools/mc.sh sync-server`. Its settings are recorded in `server/PAPER_CONFIG.md`.
-- **hidden client**: the Fabric client on the M4 that `lamo` plays through, kept off screen by the **guard**.
+- **hidden client**: the Fabric client on the client machine that `lamo` plays through, kept off screen by the **guard**.
 - **bridge**: the `lamo` mod inside the hidden client. It serves frames and accepts input over HTTP.
 - **frame**: one screenshot from the bridge, 640x360, with an id and an age.
 - **frame age**: how old a frame is when it's used.
 - **telemetry**: server-side event logs about tracked players, written by the plugin in `server-plugin/`. Evaluator data only.
-- **model endpoint**: the Anthropic- or OpenAI-compatible service that model calls go to (ADR-0007). Code knows only that endpoint, `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` in the root `.env`, never the service behind it.
+- **model endpoint**: the Anthropic- or OpenAI-compatible service that model calls go to (ADR-0007). Code knows only its endpoints in the root `.env`: `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` (Anthropic-compatible) and `OPENAI_BASE_URL` and `OPENAI_API_KEY` (OpenAI-compatible), never the service behind them. Instinct's decision models go through OpenRouter instead (ADR-0019) and are paid.
 
 ## The agent
 
@@ -29,18 +29,17 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **harness**: the loop around the model. The agent is the async design (`docs/AGENT_DESIGN.md`). The **goal-first harness** (one rebuilt v0.1-style request per step, a JSON reply, the press in a background phase) was removed when the async agent landed. The **blocking** harness was removed (ADR-0020); both are at tag `harnesses-final`, and the Python harness is at tag `v0.1`.
 - **async**: the Unreal-style design. The model calls tools that return "running, id N" at once, the action runs in the background, and its completion arrives later as an event in one long-lived conversation (`agent-ts/`). Don't use "async" for the goal-first harness.
 - **evaluator**: the code that builds scenes, runs an agent and scores it from server state: `liveeval/`. It knows nothing about any one agent. It runs a command and reads the step log.
-- **brain** or **backend**: which model and settings a harness uses (`--backend`).
-- **step**: one decision: frame in, one control out.
-- **control**: one action from the fixed set: forward, jump_forward, strafe_left, strafe_right, back_off, turn_left, turn_right, stop, close_menu, respawn, done.
+- **backend**: which model and settings a layer uses: `--mind`, `--instinct`, `--movement`. v0.1 picked one with `--backend`. _Avoid_: brain.
+- **step**: one line of a run's `steps.jsonl`: one input applied or refused. In v0.1 it was one decision, frame in, one control out.
+- **control**: in v0.1, one action from its fixed set (forward, jump_forward, strafe_left, strafe_right, back_off, turn_left, turn_right, stop, close_menu, respawn, done). Today the mind acts through tools and instinct and movement through their choice sets; `control` remains a field of `steps.jsonl`.
 - **pulse**: a one-shot input: a look, a tap or a click. It runs beside the **hold** of its path. In v0.1 the word meant a control's bounded press of 250, 500 or 1000 ms.
 - **hold**: held keys: a move, a **drive** or a held interaction, renewed in short leases. A new hold replaces the old one, and a stop ends the hold and the pulse.
 - **drive**: the hold of **cruise mode**: a direction held with no duration of its own, until the instruction ends or **instinct** replaces or stops it.
-- **turn**: a camera turn of 15, 45 or 90 degrees.
-- **reason**: the short text the model gives with each control. The last 5 control and reason pairs are the agent's memory.
+- **look**: a camera turn, up to 90 degrees, as a pulse. In v0.1 a camera turn was a **turn** of 15, 45 or 90 degrees; today **turn** means one model turn, such as a mind turn.
+- **reason**: the short text a model gives with an action (`why` in movement's answers). In v0.1 the last 5 control and reason pairs were the agent's memory.
 - **watchdog**: the bridge's 3 s timer that releases every key if input stops.
-- **System One**: fast, instinctual decision-making: Jev-style decision models, or minimal-thinking executors. Not used in v0.1.
-- **System Two**: here, only "not System One": the model thinks as much as it chooses.
-- **movement controller**: the older name for the layer under the mind that follows its short visual instruction. It is now **instinct** in cruise mode and **movement** in careful mode.
+- **System One** and **System Two**: in the v0.1 docs, fast decision-making (Jev-style decision models) and its opposite. Today the fast layer is **instinct**.
+- **movement controller**: the older name for the layer under the mind that follows its short visual instruction. It is now **instinct** in cruise mode and **movement** in careful mode. _Avoid_ in new text.
 - **GUI controller**: Sonnet 5.5 at low effort, which takes over input whenever the screen isn't the game world (inventory, containers, crafting, chat, menus) and hands back afterwards.
 - **input controller**: the code that sends input to the bridge as short leases and stops it on pixel checks.
 - **standing file**: `agent-ts/prompts/agent.md`, the few plain lines every context window of the main model starts with: its system prompt, so it also heads the first request after a compaction (ADR-0023). It names no scene, block or person.
@@ -55,22 +54,23 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **switch**: a change of action mode. Only the mind (its `mode` tool) and movement (its `cruise` answer in careful, or a **review** in cruise) switch; no harness rule does (ADR-0022, ADR-0037).
 - **idle wake**: the turn the mind gets when nothing is delegated and nothing has reached it for 30 s, or for the wait the mind chose with its `reconsider` tool (`mind-idle` in the journal).
 - **review**: movement's look-in while cruise mode runs: a request at most every 5 s with two answers, keep cruise or take over (switch to careful). It holds no input (ADR-0037).
-- **height grid**: the optional 5 by 5 table of ground heights in front of `lamo`, built only from what the screen shows (ADR-0001). With `--grid-names` each cell may also carry the display name of what the grid's rays met on top of that column (ADR-0041).
+- **height grid**: the optional 5 by 5 table of ground heights in front of `lamo`, built only from what the screen shows (ADR-0030). With `--grid-names` each cell may also carry the display name of what the grid's rays met on top of that column, and a fluid cell shows its name alone (ADR-0030).
 - **continual harness**: the agent's stored notes and memories, edited during play by **refinement passes**. Deferred: not built for now (ADR-0028).
 - **refinement pass**: one round of reading recent play and making small, logged edits to the continual harness.
-- **crosshair target**: the optional name of the block, fluid or entity under the crosshair, with its distance in whole blocks up to 12; past that, the name only. Switched per run with `--crosshair` (ADR-0001).
-- **entities in view**: the optional list of entities the frame draws, nearest first: kind, where on the screen (fifths across, thirds down) and distance in whole blocks up to 12. Switched per run with `--entities` (ADR-0001).
+- **crosshair target**: the optional name of the block, fluid or entity under the crosshair, with its distance in whole blocks up to 12; past that, the name only. Switched per run with `--crosshair` (ADR-0030).
+- **entities in view**: the optional list of entities the frame draws, nearest first: kind, where on the screen (fifths across, thirds down) and distance in whole blocks up to 12. Switched per run with `--entities` (ADR-0030).
 - **entity**: a mob, player, dropped item or other non-block thing in the world. _Avoid_: object.
 - **executor** and **planner**: in the old experiments, a fast model that acts and a slower model that writes its instructions. Replaced by **mind**, **movement** and **instinct**.
+- **timing trace**: the spans a run writes to `timings.jsonl`: each frame fetch, model request and input post with its parts and the bridge's own times (`agent-ts/README.md`, "Timing traces"). Always on. `python -m liveeval timings` summarizes them.
 
 ## Testing
 
 - **run**: from the agent's start until its memory is cleared. Killing and restarting the program doesn't end a run. In live eval, each attempt at a layout clears memory first, so each attempt is one run.
 - **objective**: the task given to the agent, such as "walk to the gold block". It reaches the agent as the **opening message**.
 - **scene**: the blocks, start pose and objective of one live eval attempt, as data (`liveeval/scene.py`). `Scene.from_seed(family, seed)` is deterministic.
-- **family**: a kind of scene: `gold`, `lava`, `lava_side`, `two_pools`, `cliff`, `search`, `wall`.
+- **family**: a kind of scene: `gold`, `lava`, `lava_side`, `two_pools`, `cliff`, `cliff_ledge`, `search`, `wall`, `doorway`, `step_beside`.
 - **scenario**: the old name for a fixed scene: `gold`, `lava` and `search` are seed 0 of those families.
-- **suite**: a fixed list of layouts (family and seed), such as `v1`, with 20 layouts.
+- **suite**: a fixed list of layouts (family and seed) in `liveeval/suites/`, such as `v1` (20 layouts), `grid-names` (6), `grid-names-2` (6), `claim-reach` (4) or `cliff-ledge` (4).
 - **layout**: one family and seed in a suite.
 - **arm**: one agent command and label in a comparison.
 - **pass**: one run of every layout by every arm. Two arms that ran the same layout in the same pass are a **pair**.
@@ -80,6 +80,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **area**: a stretch of the normal world, surveyed once into a file in `liveeval/areas/`: a start pose and an ordered list of **waypoints**. `python -m liveeval survey` builds it.
 - **waypoint**: a 2 by 2 patch of plain surface blocks in an area where a **target** can appear.
 - **target**: in an open session, the gold block shown on a waypoint's four surface blocks. It is put away, and the next one shown, when `lamo` is within 2.5 blocks.
+- **live check**: any short run in the real game that checks one change; it writes a run directory like a live eval run. _Avoid_: smoke test.
 - **reached**: `lamo` got within 2.5 blocks of the target.
 - **lava entry**: `lamo` stepped into the lava pool. Counted per run and in total.
 - **claim**: the agent's `say` with `claim` set, meaning it says it finished. It is said and recorded when made, with no second look. A claim never counts as reaching; **reached** is the server's.

@@ -14,12 +14,12 @@ cd viewer
 bun install
 bun run assets   # textures and models from the 1.21.11 client jar into generated/ (gitignored)
 bun run build    # the page into dist/
-bun run serve    # http://127.0.0.1:8768/
+bun run serve    # http://127.0.0.1:8770/
 ```
 
 `bun run assets` takes the jar from `--jar <path>`, or from `~/Library/Application Support/minecraft/versions/1.21.11/1.21.11.jar`, or downloads it from Mojang. It refuses any jar whose sha1 is not `ba2df812c2d12e0219c489c4cd9a5e1f0760f5bd`. It prints how many blockstates resolved and fails on any unresolved model or missing texture.
 
-`bun run serve` reads the mod's feed config, `client/sodium-min/config/lamo-viewer-feed.json` by default (`--config <path>` for another), and the token file it names. Turn the feed on as `docs/VIEWER_FEED.md` says. Each page connection opens its own `GET /observe` to the mod on 127.0.0.1 and relays the bytes over a WebSocket; the browser never sees the token. The mod serves one viewer at a time, so keep one page open: a second one replaces the first, which then reconnects and replaces the second.
+`bun run serve` reads the mod's feed config, `client/sodium-min/config/lamo-viewer-feed.json` by default (`--config <path>` for another; `sodium-min` is the instance the stack runs, and you create the file by hand), and the token file it names. Turn the feed on as `docs/VIEWER_FEED.md` says. Each page connection opens its own `GET /observe` to the mod on 127.0.0.1 and relays the bytes over a WebSocket; the browser never sees the token. The mod serves one viewer at a time, so keep one page open: a second one replaces the first, which then reconnects and replaces the second.
 
 ## Mojang's assets stay on loopback or the tailnet
 

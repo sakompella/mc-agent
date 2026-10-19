@@ -29,7 +29,7 @@ const fixedCamera = (eye: Vec, target: Vec): View["camera"] => () => ({ eye, tar
 
 const { values } = parseArgs({
 	options: {
-		url: { type: "string", default: "http://127.0.0.1:8768/" },
+		url: { type: "string", default: "http://127.0.0.1:8770/" },
 		out: { type: "string", default: "/tmp/t16-shots" },
 		chrome: { type: "string", default: HEADLESS_SHELL },
 		fake: { type: "boolean", default: false },

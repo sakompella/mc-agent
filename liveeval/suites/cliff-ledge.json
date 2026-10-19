@@ -1,0 +1,9 @@
+{
+ "name": "cliff-ledge",
+ "layouts": [
+  {"family": "cliff_ledge", "seed": 0, "digest": "ba26746e0c18"},
+  {"family": "cliff_ledge", "seed": 1, "digest": "0f0e9244c668"},
+  {"family": "cliff_ledge", "seed": 2, "digest": "a287d1687a3b"},
+  {"family": "cliff_ledge", "seed": 3, "digest": "6320b87b604e"}
+ ]
+}

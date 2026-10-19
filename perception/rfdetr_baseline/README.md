@@ -1,5 +1,7 @@
 # Stock RF-DETR baseline on Minecraft frames
 
+Status: the detector direction was dropped on 2026-10-18. The agent gets entities from the mod's entities-in-view read and hazards from the height grid, with no detector training or fine-tuning. This benchmark stays as a dated reference; its scored rows are in `eval/DECISION_MODELS.md` section 2.
+
 Throwaway benchmark of Roboflow's pretrained RF-DETR (COCO weights, no fine-tuning)
 on Minecraft screenshots. Findings are in `FINDINGS.md` here (copy at `_research/rfdetr_baseline.md`, which is gitignored).
 RF-DETR is Roboflow's detector. YOLO is Ultralytics; it is not used here.
@@ -10,7 +12,7 @@ Weights download on first use to `~/.roboflow/models/` (Nano 349 MB). They are n
 ## Frames
 
 - `eval/images/`: 168 labeled 640x360 screenshots (obstacle, hazard, hostile, perception, ...). Labels come from `eval/manifest.jsonl`.
-- `logs/runs/*/frames/`: the frames the agent saw in live runs, in decision order (2107 frames, 65 runs, none of this needs the game). Where a run has `server.jsonl`, analysis uses per-tick player pose and damage events as ground truth for camera and body motion.
+- `logs/runs/*/frames/`: the frames the agent saw in live runs, in decision order (2107 frames from 65 runs when this was written on 2026-10-16, more now; none of this needs the game). Where a run has `server.jsonl`, analysis uses per-tick player pose and damage events as ground truth for camera and body motion.
 
 ## Run
 

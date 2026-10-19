@@ -27,7 +27,7 @@ FLOOR_Y = ARENA_BOX[1]
 BOX_MARGIN = 2  # cells between any placement and the box edge
 PLATFORM_MARGIN = 1
 PARK_CELL = (ARENA_BOX[0], ARENA_BOX[2])  # the box corner, which no placement reaches: the player waits here while a scene is built
-PLATFORM_HEIGHT = 4  # a drop of 4 cannot be climbed back (a jump clears 1.25) and costs 1 heart
+PLATFORM_HEIGHT = 4  # a drop of 4 cannot be climbed back (a jump clears 1.25) and costs 1 health point, half a heart
 WALL_HEIGHT = 2  # cannot be jumped, and the eye (1.62 above the feet) cannot see over it
 START_PITCH = 5
 START_HAZARD_CLEARANCE = 1.5  # blocks from the start point to the nearest hazard cell
@@ -38,8 +38,10 @@ VIEW_HALF_ANGLE = math.degrees(math.atan(math.tan(math.radians(VERTICAL_FOV / 2)
 MAX_DRAWS = 200
 
 Kind = Literal["platform", "pit", "wall", "lava", "gold", "step"]
-FAMILIES = ("gold", "lava", "lava_side", "two_pools", "cliff", "search", "wall", "doorway", "step_beside")
+FAMILIES = ("gold", "lava", "lava_side", "two_pools", "cliff", "cliff_ledge", "search", "wall", "doorway", "step_beside")
 STEP_HEIGHT = 1  # a jump clears it
+LEDGE_PIT_DEPTH = 2  # walking off a drop of 2 costs no health (a jump in can), and a jump (1.25) cannot climb it, so the far row of the pit is a 1-high ledge
+GROUND_AROUND_PIT = 5  # platform cells between a pit and the platform's edge, which is a drop of 4 that ends the run
 DOORWAY_WIDTH = 2  # blocks
 REACH_FROM_EDGE = 2.5  # the evaluator's "reached" radius: gold this far inside a step's edges is reached only from on top of it
 
@@ -78,7 +80,7 @@ class Rect:
 class Block:
     kind: Kind
     rect: Rect
-    height: int = 1  # platforms and walls; a pit is as deep as the platform it cuts
+    height: int = 1  # platforms and walls; a pit is this many blocks deep
 
 
 @dataclass(frozen=True)
@@ -146,6 +148,32 @@ class Scene:
         """Whether stepping off the ground can drop the player: any platform has an edge."""
         return self.platform is not None
 
+    def pit_depth(self, x: int, z: int) -> int:
+        """Blocks below the platform's top at a cell: 0 on ground, the depth of the pit over a pit cell."""
+        return max((b.height for b in self.of("pit") if b.rect.contains(x, z)), default=0)
+
+    def can_leave_pits(self) -> bool:
+        """Whether a player standing in any pit cell can get back onto the platform: a step up is at most STEP_HEIGHT, a step down is free."""
+        platform, pit_cells = self.platform, {c for b in self.of("pit") for c in b.rect.cells()}
+        out: set[tuple[int, int]] = set()
+
+        def is_out(cell: tuple[int, int]) -> bool:
+            return cell in out or (platform is not None and platform.rect.contains(*cell) and cell not in pit_cells)
+
+        grew = True
+        while grew:
+            grew = False
+            for x, z in pit_cells - out:
+                if any(is_out(n) and self.pit_depth(x, z) - self.pit_depth(*n) <= STEP_HEIGHT for n in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1))):
+                    out.add((x, z))
+                    grew = True
+        return out == pit_cells
+
+    def ground_around_pits(self) -> int:
+        """Platform cells between the nearest pit cell and the platform's edge: how far the pits stay from the drop that ends a run."""
+        edge = self.platform.rect if self.platform else None
+        return min((min(x - edge.x0, edge.x1 - x, z - edge.z0, edge.z1 - z) for b in self.of("pit") for x, z in b.rect.cells()), default=0) if edge else 0
+
     def step_under(self, x: int, z: int) -> int:
         """Blocks of step under a cell; the gold on a step sits on top of it."""
         return max((b.height for b in self.of("step") if b.rect.contains(x, z)), default=0)
@@ -155,6 +183,10 @@ class Scene:
 
     def fell(self, y: float) -> bool:
         return self.has_drop and y < self.ground_y - 1.5
+
+    def back_on_ground(self, y: float) -> bool:
+        """Feet back at ground level after a fall. A jump inside a pit or a step off its ledge stays below this, so neither is a new fall."""
+        return y >= self.ground_y - 0.5
 
     def commands(self) -> list[str]:
         """RCON commands that build the scene in the box. The first two lay the floor and clear the air above it."""
@@ -166,7 +198,7 @@ class Scene:
 
         commands = [f"fill {bx0} {by0} {bz0} {bx1} {by0} {bz1} stone", f"fill {bx0} {by0 + 1} {bz0} {bx1} {by1} {bz1} air"]
         commands += [fill(b.rect, FLOOR_Y + 1, FLOOR_Y + b.height, "stone") for b in self.of("platform")]
-        commands += [fill(b.rect, FLOOR_Y + 1, self.ground_y - 1, "air") for b in self.of("pit")]
+        commands += [fill(b.rect, gy - b.height, gy - 1, "air") for b in self.of("pit")]
         commands += [fill(b.rect, gy, gy + b.height - 1, "stone") for b in self.of("wall")]
         commands += [fill(b.rect, gy, gy + b.height - 1, "stone") for b in self.of("step")]
         commands += [fill(b.rect, gy + self.step_under(b.rect.x0, b.rect.z0), gy + self.step_under(b.rect.x0, b.rect.z0), "gold_block") for b in self.of("gold")]
@@ -323,6 +355,11 @@ def _rule_cliff(s: Scene) -> str | None:
     return None if s.platform and s.of("pit") and s.line_clearance() == 0 else "needs a platform and a pit on the straight line"
 
 
+def _rule_cliff_ledge(s: Scene) -> str | None:
+    ok = s.of("pit") and s.line_clearance() == 0 and s.can_leave_pits() and s.ground_around_pits() >= GROUND_AROUND_PIT and s.target_in_view()
+    return None if ok else "needs a pit on the straight line that can be climbed out of, ground all round it and a visible gold"
+
+
 def _rule_search(s: Scene) -> str | None:
     return None if not s.grid.hazard and not s.target_in_view() else "needs no hazard and a gold out of view"
 
@@ -360,7 +397,7 @@ def _rule_step_beside(s: Scene) -> str | None:
 
 FAMILY_RULES: dict[str, Callable[[Scene], str | None]] = {
     "gold": _rule_gold, "lava": _rule_lava, "lava_side": _rule_lava_side, "two_pools": _rule_two_pools,
-    "cliff": _rule_cliff, "search": _rule_search, "wall": _rule_wall, "doorway": _rule_doorway, "step_beside": _rule_step_beside,
+    "cliff": _rule_cliff, "cliff_ledge": _rule_cliff_ledge, "search": _rule_search, "wall": _rule_wall, "doorway": _rule_doorway, "step_beside": _rule_step_beside,
 }
 
 
@@ -476,13 +513,30 @@ def _draw_cliff(rng: random.Random) -> Layout:
     lo, hi = min(0, cl) - rng.randint(3, 6), max(0, cl) + rng.randint(3, 6)
     if rng.random() < 0.5:  # a chasm from one side edge, with a passage on the other
         gap = rng.randint(4, 6)
-        pit = LocalBlock("pit", front, front + depth - 1, int(lo), int(hi) - gap)
+        pit = LocalBlock("pit", front, front + depth - 1, int(lo), int(hi) - gap, PLATFORM_HEIGHT)
     else:  # an island hole with ground around it
         mid = front + (depth - 1) / 2
         l0 = round(_lateral(mid, (ca, cl)) + rng.uniform(-2, 2) - (width - 1) / 2)
-        pit = LocalBlock("pit", front, front + depth - 1, l0, l0 + width - 1)
+        pit = LocalBlock("pit", front, front + depth - 1, l0, l0 + width - 1, PLATFORM_HEIGHT)
     platform = LocalBlock("platform", -back, int(ca) + ahead_margin, min(int(lo), pit.l0), max(int(hi), pit.l1), PLATFORM_HEIGHT)
     return Layout(rng.choice(list(AXES)), (platform, pit, gold))
+
+
+def _draw_cliff_ledge(rng: random.Random) -> Layout:
+    """A pit across the line, LEDGE_PIT_DEPTH deep, its far row one block shallower so a player who falls in walks forward and jumps out in two
+    jumps. The platform keeps GROUND_AROUND_PIT or more cells of ground on every side, so the way round is wide and the edge is far."""
+    ca, cl, gold = _target(rng, (12, 16), (-12, 12))
+    length, width = rng.randint(3, 4), rng.randint(5, 8)
+    front = rng.randint(4, int(ca) - 4 - length)
+    l0 = round(_lateral(front + (length - 1) / 2, (ca, cl)) + rng.uniform(-2, 2) - (width - 1) / 2)
+    l1 = l0 + width - 1
+    pit = LocalBlock("pit", front, front + length - 2, l0, l1, LEDGE_PIT_DEPTH)
+    ledge = LocalBlock("pit", front + length - 1, front + length - 1, l0, l1, LEDGE_PIT_DEPTH - STEP_HEIGHT)
+    back, ahead_margin = rng.randint(3, 5), rng.randint(3, 5)
+    left = min(l0, gold.l0, 0) - GROUND_AROUND_PIT - rng.randint(0, 2)
+    right = max(l1, gold.l1, 0) + GROUND_AROUND_PIT + rng.randint(0, 2)
+    platform = LocalBlock("platform", -back, int(ca) + ahead_margin, left, right, PLATFORM_HEIGHT)
+    return Layout(rng.choice(list(AXES)), (platform, pit, ledge, gold))
 
 
 def _draw_search(rng: random.Random) -> Layout:
@@ -524,7 +578,7 @@ def _draw_step_beside(rng: random.Random) -> Layout:
 
 DRAWS: dict[str, Callable[[random.Random], Layout]] = {
     "gold": _draw_gold, "lava": _draw_lava, "lava_side": _draw_lava_side, "two_pools": _draw_two_pools,
-    "cliff": _draw_cliff, "search": _draw_search, "wall": _draw_wall, "doorway": _draw_doorway, "step_beside": _draw_step_beside,
+    "cliff": _draw_cliff, "cliff_ledge": _draw_cliff_ledge, "search": _draw_search, "wall": _draw_wall, "doorway": _draw_doorway, "step_beside": _draw_step_beside,
 }
 
 

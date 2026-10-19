@@ -27,6 +27,8 @@ export type ClassifierPolicyOptions = {
 	timeoutMs?: number;
 	/** What is asked and what each answer does. Default: the movement controller's; instinct passes `INSTINCT_CHOICE_SET`. */
 	choices?: ChoiceSet;
+	/** A test switch (`--stop-hands-back`): a stop on the game screen hands the instruction back to the main model instead of staying in place. The question is unchanged. Off by default. */
+	stopHandsBack?: boolean;
 };
 
 /** The same question on every call, in every scene, with the choices of the set. The screen is not asked: the mod reports it. */
@@ -105,7 +107,7 @@ const answerOf = (result: ClassifierResult, answer: ClassifierChoiceAnswer): Act
 };
 
 /** The mapping of the action answer to a result. A hand-back wins over a move. */
-export function resultOf(packet: ControlPacket, result: ClassifierResult, choices: ChoiceSet = MOVEMENT_CHOICE_SET): Result<InstinctResult, DecisionError> {
+export function resultOf(packet: ControlPacket, result: ClassifierResult, choices: ChoiceSet = MOVEMENT_CHOICE_SET, stopHandsBack = false): Result<InstinctResult, DecisionError> {
 	const usage = usageOf(result);
 	const action = choiceOf(result.answers, ACTION_QUESTION, choiceIds(choices));
 
@@ -120,6 +122,8 @@ export function resultOf(packet: ControlPacket, result: ClassifierResult, choice
 
 	if (packet.screen !== "game" && choice !== "stop") return handBack("not-movement", `the ${packet.screen} screen is open`);
 
+	if (stopHandsBack && packet.screen === "game" && choice === "stop") return handBack("unsure", "the controller stopped");
+
 	const intent = choices.intents[choice];
 
 	if (intent === undefined) return Result.err(new DecisionError({ why: "parse", message: `no intent for ${choice}`, usage: usage ?? undefined }));
@@ -129,7 +133,7 @@ export function resultOf(packet: ControlPacket, result: ClassifierResult, choice
 
 /** The movement controller or instinct on any pi-ai classifier backend: the Decider, the Haiku mock, or an ordinary model behind structured outputs. */
 export function classifierPolicy(options: ClassifierPolicyOptions): InstinctPolicy {
-	const { models, model, readFrame, timeoutMs, choices = MOVEMENT_CHOICE_SET } = options;
+	const { models, model, readFrame, timeoutMs, choices = MOVEMENT_CHOICE_SET, stopHandsBack = false } = options;
 
 	return {
 		async propose(packet, signal) {
@@ -138,7 +142,7 @@ export function classifierPolicy(options: ClassifierPolicyOptions): InstinctPoli
 
 			if (result.stopReason !== "stop") return Result.err(new DecisionError({ why: failureOf(result, signal), message: result.errorMessage ?? `classify ended with ${result.stopReason}`, usage: usageOf(result) ?? undefined }));
 
-			return resultOf(packet, result, choices);
+			return resultOf(packet, result, choices, stopHandsBack);
 		},
 	};
 }

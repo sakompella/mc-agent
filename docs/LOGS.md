@@ -1,6 +1,6 @@
 # Logs
 
-The owner keeps every log, so any decision can be replayed, studied, used to improve the prompt, or used as training data. Nothing deletes a log by itself. `logs/` is gitignored and local.
+The user keeps every log, so any decision can be replayed, studied, used to improve the prompt, or used as training data. Nothing deletes a log by itself. `logs/` is gitignored and local.
 
 ## One directory per run
 
@@ -31,7 +31,7 @@ Privileged data (positions, telemetry, the scene) is in the evaluator's files an
 
 ## The session store becomes text
 
-`session.sqlite` is the agent's working state. Once the run is done, the owner wants text, so `tools/logs_archive.py` converts it. A run is done when its manifest says `finished`. A `running` manifest means the agent may still write, and a killed agent leaves `running` forever. Neither is ever touched.
+`session.sqlite` is the agent's working state. Once the run is done, the user wants text, so `tools/logs_archive.py` converts it. A run is done when its manifest says `finished`. A `running` manifest means the agent may still write, and a killed agent leaves `running` forever. Neither is ever touched.
 
 For each finished run with a `session.sqlite` that nothing has written to for 10 minutes (`--grace-minutes`):
 
@@ -54,7 +54,7 @@ This runs as soon as a run is old enough to be quiet, not after `--days`. A cras
 
 ## Retention
 
-`python tools/logs_archive.py pack` (by hand or from cron) first exports sessions as above. It then packs each finished run older than 7 days (`--days`) into `logs/runs/<run-id>.tar.zst`, at zstd level 19 with long-distance matching. It reads the archive back and compares the sha256 of every file with the original before it removes the directory, and it puts `archived` on the index line. It never packs a run that is running, was killed, or still has a store. It also leaves a run alone that finished without an outcome (a smoke run). A second run changes nothing. `--dry-run` lists what it would do and touches nothing, `--keep-originals` keeps the directories.
+`python tools/logs_archive.py pack` (by hand or from cron) first exports sessions as above. It then packs each finished run older than 7 days (`--days`) into `logs/runs/<run-id>.tar.zst`, at zstd level 19 with long-distance matching. It reads the archive back and compares the sha256 of every file with the original before it removes the directory, and it puts `archived` on the index line. It never packs a run that is running, was killed, or still has a store. It also leaves a run alone that finished without an outcome (a live check). A second run changes nothing. `--dry-run` lists what it would do and touches nothing, `--keep-originals` keeps the directories.
 
 `python tools/logs_archive.py extract <run-id>` brings a run back and leaves a `.extracted` marker. After `--days` more days `pack` removes the extracted copy if it still matches the archive.
 

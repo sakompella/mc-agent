@@ -6,8 +6,8 @@ commands at generation time). Run frames carry the capture time of the decision
 they were shown to; server.jsonl in the run directory has the player state per
 tick, which analysis uses as ground truth for camera and body motion.
 
-Copied from perception/zeroshot_baseline/zeroshot_baseline/frames.py (itself a copy of
-perception/rfdetr_baseline's) so this probe stays self-contained. Keep the copies in step.
+Copied from perception/rfdetr_baseline/rfdetr_baseline/frames.py so this probe stays
+self-contained. Keep the copies in step.
 """
 
 import json

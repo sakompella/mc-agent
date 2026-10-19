@@ -1,6 +1,6 @@
 # Decision models (Jev style) handoff
 
-Status as of 2026-10-18 (`instinct_axes`, one question per control axis, was added after the jump options: see the variant table; the 2026-10-17 entries below are unchanged; the 2026-10-18 additions are the detector rows in section 2, issue #33, and perception-v2, issue #34). The Decider v1.2 and Decider Flash v1.2 runs (user decision 2026-10-17: v1.2 replaces v1.1 as the instinct Decider; v1.1 has no OpenRouter endpoints now) are scored in `eval/results/scores_20261017_instinct_v1_2.json` and `scores_20261017_instinct_v1_2_run2.json` and written up in `eval/results/2026-10-17-decider-v1-2.md`. Every number below comes from `eval/scores.json` and `eval/results/*.jsonl` unless it names another source. The 2026-10-15 rows (Decider rerun, Haiku 5.5, Jev 1.14) are scored in `eval/results/scores_20261015_jev_decider_haiku.json` and written up in `eval/results/2026-10-15-jev-decider-haiku.md`. The later 2026-10-15 run (GPT-6 Luna emulation through the endpoint, and the OpenRouter decision models that the guardrail refused) is scored in `eval/results/scores_20261015_decision_models.json` and written up in `eval/results/2026-10-15-decision-models.md`. The 2026-10-16 runs (the OpenRouter decision models the guardrail now allows: Jev 1.14 and 1.13, the three Clefs, Mercury Decide and its free variant, d1-ultra, Span-02, Luna Decisions, Classify-1) are scored in `eval/results/scores_20261016_new_models.json`, `scores_20261016_openrouter_c10.json` and `scores_20261016_jev_diagnostics.json`, and written up in `eval/results/2026-10-16-decision-models.md`. Detector rows (RF-DETR, YOLOE-26, SAM 3.1) are scored by the same script and sit in the same table (section 2, issue #33). The hostile columns of that table leak through the objective text and the hazard question has no negatives; perception-v2 (section 2, issue #34) fixes both. Read `eval/README.md` and `eval/DESIGN.md` for dataset and scoring rules.
+Status as of 2026-10-19. New that day: the local-policy runs (`eval/results/2026-10-19-local-policy-exp1.md`): Qwen3-VL-2B, decider-2b-vision and a DINOv2 probe fail their gates, and d1-ultra on `instinct_v1` gets 124 of 144, one short of the gate. New on 2026-10-18: `instinct_axes` (one question per control axis, see the variant table), the detector rows in section 2 (issue #33) and perception-v2 (issue #34). The 2026-10-17 entries below are unchanged. The Decider v1.2 and Decider Flash v1.2 runs (user decision 2026-10-17: v1.2 replaces v1.1 as the instinct Decider; v1.1 has no OpenRouter endpoints now) are scored in `eval/results/scores_20261017_instinct_v1_2.json` and `scores_20261017_instinct_v1_2_run2.json` and written up in `eval/results/2026-10-17-decider-v1-2.md`. Every number below comes from `eval/scores.json` and `eval/results/*.jsonl` unless it names another source. The 2026-10-15 rows (Decider rerun, Haiku 5.5, Jev 1.14) are scored in `eval/results/scores_20261015_jev_decider_haiku.json` and written up in `eval/results/2026-10-15-jev-decider-haiku.md`. The later 2026-10-15 run (GPT-6 Luna emulation through the endpoint, and the OpenRouter decision models that the guardrail refused) is scored in `eval/results/scores_20261015_decision_models.json` and written up in `eval/results/2026-10-15-decision-models.md`. The 2026-10-16 runs (the OpenRouter decision models the guardrail now allows: Jev 1.14 and 1.13, the three Clefs, Mercury Decide and its free variant, d1-ultra, Span-02, Luna Decisions, Classify-1) are scored in `eval/results/scores_20261016_new_models.json`, `scores_20261016_openrouter_c10.json` and `scores_20261016_jev_diagnostics.json`, and written up in `eval/results/2026-10-16-decision-models.md`. Detector rows (RF-DETR, YOLOE-26, SAM 3.1) are scored by the same script and sit in the same table (section 2, issue #33). The hostile columns of that table leak through the objective text and the hazard question has no negatives; perception-v2 (section 2, issue #34) fixes both. Read `eval/README.md` and `eval/DESIGN.md` for dataset and scoring rules.
 
 ## 1. What a decision model is here
 
@@ -25,7 +25,7 @@ The eval gives one 640x360 PNG, an objective and the questions. Per case: 1 acti
 | `explicit` | Longer literal descriptions and objective framing |
 | `base_no_image` (`--no-image`) | Same as base, no pixels. Measures what labels leak without vision |
 | `noul_probe` | 24-case perception probe, local Clef only |
-| `instinct_v0` | The agent's own movement question (10 choices) in place of the 9-action question. Labels: `labels/instinct-v1.jsonl` |
+| `instinct_v0` | The agent's own movement question as it was before `jump-forward` (10 choices) in place of the 9-action question. Labels: `labels/instinct-v1.jsonl` |
 | `instinct_v1` | `instinct_v0` plus `jump-forward` after `forward-medium`. Same labels file |
 | `jump_noul`, `jump_choice`, `instinct_v1_merged` | Jump as its own question next to `instinct_v0`'s movement question (Noul, or two-option Choice), and `instinct_v1` with one `forward` option. Labels: `instinct-v1.jsonl` (jump variants) and `instinct-v1-merged.jsonl` (derived). Written up in `eval/results/2026-10-18-instinct-jump-options.md`: a threshold on P(jump-forward) beat the flat question for Decider v1.2 and Mercury Decide on held-out cases by 2 to 4 answers in 144, a separate jump question and merging did not; not clear enough to change the agent |
 | `instinct_axes` | One choice question per control axis in one request (walk, strafe, jump, turn, handback), in place of the flat action question; combined in code into a tuple `(walk, strafe, jump, turn)` or a hand-back. Labels: `labels/instinct-axes.jsonl` (derived, `instinct_labels.py --axes`). Scored by `eval/axes_report.py`. Written up in `eval/results/2026-10-18-instinct-axes.md`: on the 144 action cases it is far below the flat `instinct_v1` for Decider v1.2 and Mercury Decide (strict 71 and 55 to 57 of 144 at the max rule against 125 and 125 to 127; best in-sample floor 102 and 73 to 75), because the turn and strafe axes fire on single-move cases and together (hypothesis); under a post-hoc harm-and-progress reading the Decider's axes are about level with flat (no walk toward danger in either) and Mercury's lose through ask-main hand-backs; the set has no case that needs a combination, so the idea itself is untested there |
@@ -334,7 +334,7 @@ Result labels are `clef_cloud_flash` and `clef_cloud_27b`. `--no-image` works. P
 | Endpoint | `POST https://openrouter.ai/api/alpha/decisions` |
 | Source of path | The `openrouter` Python SDK, not the public docs |
 | Auth | `OPENROUTER_API_KEY` in `~/repos/projects/mc-agent-tampering/.env` (gitignored, never print) |
-| Model | `perplexity/pplx-decider-v1.1-27b` (env `PPLX_MODEL`). Responses report the resolved model `pplx-decider-v1.1-27b-20261006` and a `cost` field |
+| Model | `perplexity/pplx-decider-v1.2-20261016` (env `PPLX_MODEL`, the adapter's default since 2026-10-19), the dated Decider v1.2 the agent pins. Responses report the resolved model and a `cost` field. The 2026-10-06 and 2026-10-15 runs used `perplexity/pplx-decider-v1.1-27b` (resolved `pplx-decider-v1.1-27b-20261006`), which has had no OpenRouter endpoint since 2026-10-17 |
 | State shape | `state` must be an array: `[text, {"type":"image_url","image_url":{"url":"data:image/png;base64,..."}}]`. No top-level `images`. `pplx_request()` in `eval/adapters.py` does the conversion |
 | Price | $0.02 per M input tokens |
 | Rate | `EVAL_REQUESTS_PER_MINUTE`, default 60 |
@@ -386,7 +386,7 @@ With `~typesafe/jev-latest` the response resolves to `typesafe/jev-1.14-20261014
 | Labels and shapes | `DECISION_MODELS` in `eval/adapters.py`. Images go in a `state` array as `image_url` parts, the shape OpenRouter documents for every Decisions model. `DECISIONS_REQUEST_SHAPE=assets` sends TypeSafe's native `assets` shape instead |
 | Live check | `eval/run_decisions.sh <slug> <output>` runs 2 cases with and without the image, stops if input tokens don't rise, prints the cost estimate, then runs the full set. Use `EVAL_REQUESTS_PER_MINUTE=0 CONCURRENCY=10` for the 10-game load, and `MANIFEST=eval/perception-v2.jsonl` for another case set |
 | Classify-1 | `DECISION_MODELS` points it at `scaledown_request`: `state.text` plus the screenshot as `state.document` (image_url parts get a 400). Run the no-image row as `DECISIONS_MODEL=scaledown/classify-1 python3 eval/eval_run.py --backend decisions --variants base --no-image ...` |
-| Allowed models (2026-10-16) | Decider v1.1, d1-ultra, Span-02, Classify-1, GPT-6 Luna Decisions, Mercury Decide and :free, Clef Omni, Clef Flash, Clef, Jev 1.14, Jev Latest, Jev 1.13. `liquid/d1` and the text-only models (Drex, Microsoft-Decision-1, Solar, Span-01 family, Kev, Tev1) are still refused |
+| Allowed models (2026-10-16) | Decider v1.1 lost its endpoints on 2026-10-17; Decider v1.2, Decider Flash v1.2 and the dated Mercury Decide slug are the models the later runs used. The 2026-10-16 list: Decider v1.1, d1-ultra, Span-02, Classify-1, GPT-6 Luna Decisions, Mercury Decide and :free, Clef Omni, Clef Flash, Clef, Jev 1.14, Jev Latest, Jev 1.13. `liquid/d1` and the text-only models (Drex, Microsoft-Decision-1, Solar, Span-01 family, Kev, Tev1) are still refused |
 | Probe | `python3 eval/probe_decisions.py eval/images/hazard-000.png <slug>...` makes one cheap call per model and prints the error body on refusal |
 
 ### GPT-6 Luna emulation through the endpoint
@@ -418,13 +418,13 @@ The scorer keys groups by `backend/variant`. Pass all result files, or earlier g
 | Candidate | Outcome | Why |
 |---|---|---|
 | DJev (DiffusionGemma-26B Jev clone, `snowicarus/diffusiongemma-26b-djev-v10-step160`) | Blocked, never scored | About 48 GB at BF16 and 19 GB at NVFP4. No Mac build with image support (`mmastrac/diffgemma` is text only). Prime Intellect key rejected as unauthorized for availability and pod list. RunPod: no credentials. Colab Pro G4 attempt: the vLLM fork overlay failed against Colab's system Python, and it was stopped for cost. Spend: $0. Evidence: `eval/results/djev_eval_blocker.json`, `djev_prime_*.txt`, `djev_runpod_prices.txt`, `eval/_djev_pod.json`. Scripts: `eval/djev_colab/` |
-| Kev, APUS-OpenJev, Strands Decider, GLiNER-Decide, Laya, Von | Not run | Alternatives survey (section 6) found them unfit |
+| Kev, APUS-OpenJev, Strands Decider, GLiNER-Decide, Laya, Von | Not run | Alternatives survey (`_research/decision_model_alternatives.md`) found them unfit |
 | Verdict | Not run | Text only, cannot take screenshots |
 | 27B local models | Not pursued | They fit the 32 GB M4 but take about 3 to 4 s per decision |
 | Clef-Flash 8-bit | Not pursued | No speed gain over 4-bit |
 | d1-3B, d1-omni-600M | Scored, rejected | Fast (p50 363 and 107 ms) but weak. See table. d1-3B scores 0% on obstacle, hazard and hostile at base |
 
-Remaining candidates: Qwen3.5-4B local (thinking off, short constrained answer), Vev-4B (NVIDIA-first, noncommercial weights, no Mac benchmark), JEV-27B-VL.
+Tried since (2026-10-19, `eval/results/2026-10-19-local-policy-exp1.md`): Qwen3-VL-2B, decider-2b-vision and a DINOv2 probe on server-box's CPU. None passes its gates. Not tried: Qwen3.5-4B local (thinking off, short constrained answer), Vev-4B (NVIDIA-first, noncommercial weights, no Mac benchmark), JEV-27B-VL.
 
 DJev Colab details: the MCP server `colab` is in `~/.mcporter/mcporter.json` (`uvx git+https://github.com/googlecolab/colab-mcp`, lifecycle `keep-alive`). Its `BROWSER` env points at `~/.mcporter/colab-capture-url.sh`, which saves the auth URL to `~/.mcporter/colab-last-url`. Working copies of the setup are in `/tmp/djev_colab/` (also holds tokens, do not copy those). Safe copies: `eval/djev_colab/setup.sh` (installs the vLLM stack, pins `VLLM_BASE`, `VLLM_REF`, `DJEV_REF`, model revision `858cc144...`, starts the DJev server and a tunnel, reports progress to a relay) and `eval/djev_colab/overlay_vllm.py` (the overlay that failed).
 
@@ -440,7 +440,7 @@ Full text: [`_research/full_review.md`](../_research/full_review.md). The review
 | Label and split issues | Pit depth is not clearly visible in screenshots. Dropped items clutter scenes. All 28 hard images are natural scenes from three locations, and hazard type, target side and time of day share the same `i % 3` cycle. Every scene uses night vision. Hostile mobs have `NoAI:1b` |
 | Scoring | Stop is accepted for all hazards and tall walls. Uniform random is 21.91% exactly (24.3% was one seed). 48 of 216 perception questions are all-no underwater checks |
 | Uncertainty | 95% Wilson intervals are wide (Clef compact 46.7 to 62.8, OpenJev explicit 60.8 to 75.8). One hard action moves the total 4.17 points |
-| Bridge | No key expiry in `InputRequest` or `tick()`. `/input` returns 202 on queueing, not on application. A stalled model call can leave keys held. Needs an independent release deadline |
+| Bridge | At the time of the review: no key expiry in `InputRequest` or `tick()`, and `/input` returns 202 on queueing, not on application. Both are fixed since. Every hold carries `hold_ms` and the mod releases it on its own in `tick()`, a 3 s watchdog releases every key, and `GET /input` reports what the tick applied (`../mod/README.md`) |
 | Latency corrections | The brief's 534-token, 770 ms prefill profile and "at least 400 ms network" claim are unsupported. The MLX card's 0.31 s is text on an M5 Max. Client pacing (3 s Cloudflare, 1 s OpenJev) sits outside `latency_s` |
 | Provenance | Fingerprints omit labels. Hosted records did not store the resolved model (the pplx rows now do) |
 
@@ -450,25 +450,25 @@ Consequence for the new rows: pplx and Cloudflare 27B beat the 81.25% category-m
 
 | What | Where |
 |---|---|
-| Research notes | `_research/` (not in git): `decision_models.md`, `cloudflare_clef_pricing.md`, `full_review.md`, `_full_review_brief.md` |
-| Alternatives survey | a T3 thread, and `/tmp/handoff-cheap-jev-alternatives.md` (temp dir, may be purged) |
+| Research notes | `_research/` (not in git, and only in the main checkout, not in worktrees): `decision_models.md`, `cloudflare_clef_pricing.md`, `full_review.md`, `_full_review_brief.md` |
+| Alternatives survey | `_research/decision_model_alternatives.md` |
 | Colab MCP | `~/.mcporter/mcporter.json` server `colab`, keep-alive. URL capture: `~/.mcporter/colab-capture-url.sh` |
 | DJev Colab scripts | `/tmp/djev_colab/`, safe copies in `eval/djev_colab/` |
 | DJev blocker evidence | `eval/results/djev_*`, `eval/_djev_pod.json` |
 | Eval code | `eval/adapters.py` (transports), `eval/eval_run.py` (runner), `eval/score.py` (the one scorer), `eval/detections.py` (detector rows as answers), `eval/perception_table.py`, `eval/perception_v2.py` (the perception-v2 case set), `eval/test_eval.py` |
 | Scores | `eval/scores.json` |
 | d1 report | `eval/D1_RESULTS.md` |
-| Private mirror | `~/repos/projects/mc-agent-tampering/eval/` (also holds `.env` with the OpenRouter key) |
-| Credentials | Codiv `~/.config/codiv/api_key`. Cloudflare via `bunx cf auth login`. OpenRouter in the mirror's `.env`. None are committed |
+| OpenRouter key | `OPENROUTER_API_KEY` in the main checkout's `.env` |
+| Credentials | Codiv `~/.config/codiv/api_key`. Cloudflare via `bunx cf auth login`. OpenRouter in the main checkout's `.env`. None are committed |
 
 ### Recommendation
 
 | Role | Choice | Reason |
 |---|---|---|
-| Hosted default | Perplexity Decider (`pplx-decider-v1.1-27b`) | 84.7% action, 100% on hazard actions (the only hosted decision model with 24 of 24, a lead of 1 to 4 scenes), ECE 0.120, identical answers on every run, p50 343 to 588 ms, about $0.017 per 1,000 decisions. Still the pick after the 2026-10-16 runs of every allowed model: Mercury Decide (86.8%), d1-ultra (86.1%) and Mercury Decide :free (85.4%) can't be told apart from it (paired p of 0.55, 0.80, 1.0); each missed at least one hazard scene |
+| Hosted default | Perplexity Decider v1.2, pinned `perplexity/pplx-decider-v1.2-20261016` (the agent's instinct default, ADR-0019) | Base action 84.7%, 24 of 24 hazard scenes, ECE 0.241 to 0.251, mean input 471 tokens, p95 0.60 to 0.80 s, 125 of 144 on `instinct_v1` in both runs (2026-10-17). Dated 2026-10-15 figures for v1.1, which has no endpoint now: 84.7% action, ECE 0.120, p50 343 to 588 ms, about $0.017 per 1,000 decisions. Still the pick after the 2026-10-16 runs of every allowed model (v1.1 figures): Mercury Decide (86.8%), d1-ultra (86.1%) and Mercury Decide :free (85.4%) can't be told apart from it (paired p of 0.55, 0.80, 1.0); each missed at least one hazard scene |
 | Second hosted model | Mercury Decide (`inception/mercury-decide`) | Same accuracy within noise, best obstacle score (62.5%), $0.0107 per 1,000, a different provider (hypothesis: useful if the Decider is rate-limited or down; untested). Weaker on open_path (66.7%), p95 1.4 s, and 96.5% self-agreement between runs |
 | Control-path stand-in | Claude Haiku 5.5 through the endpoint | 71.5% action, 41.7% on hazard actions, and one-hot confidence. Use only for testing the path (ADR-0019) |
 | Fallback | Clef 27B on Cloudflare | 79.9% base, free allowance, same SystemOne shape. Slower (p95 1680 ms) |
-| Offline work | Local Clef-Flash 4-bit | Works without network. Use `compact` (54.9% action) |
+| Offline eval runs | Local Clef-Flash 4-bit | Works without network. Use `compact` (54.9% action). Only the eval uses it; the agent runs no local model |
 
-Before trusting any of them near hazards: fix the schema leak, add the bridge input expiry, and re-score on fresh scenes.
+Before trusting any of them near hazards: fix the schema leak in the action question and re-score on fresh scenes. The bridge input expiry exists now. Hostile and hazard leaks are fixed in perception-v2 only.

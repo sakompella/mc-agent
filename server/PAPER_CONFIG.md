@@ -6,17 +6,17 @@ Sources: https://docs.papermc.io/paper/vanilla and https://gist.github.com/Earth
 
 ## Location
 
-The server runs where `run/site.env` says: in the Linux VM `mac-b-vm` (on the M5) as a systemd unit, or on the M4 through `server/run.sh`. Layout and operation are in `RUNBOOK.md` ("Set up a server" is the one command for both).
+The server runs on the server host that `run/site.env` names (which machine: `RUNBOOK.md`), started over ssh with `server/run.sh`, with no systemd unit. It can also run on the client machine, and the old VM is an unused fallback. Layout and operation are in `RUNBOOK.md` ("Set up a server", "Server on server-box").
 
-- Files: all inputs are in git. `tools/mc.sh sync-server` builds a server directory from them: the pinned Paper jar (sha256 matches `PAPER_SHA256` in `run.sh`), `server.properties` from `server.properties.template` plus `run/site.env`, `whitelist.json` from `whitelist.txt`, `config/`, `spigot.yml`, `eula.txt`, and `plugin-config/` (spark profiler off, bStats off). Seed 424242, same flags.
-- Process: systemd user unit `clef-mc.service` (`server/clef-mc.service`) in the VM, restarts on a crash; `run.sh start` on a Mac. Control either with `tools/mc.sh`.
-- Network: offline mode, so `server-ip` is `MC_SERVER_HOST`: the VM's Tailscale IP in the VM (never `0.0.0.0`), `127.0.0.1` on the M4. Game port `MC_SERVER_PORT` and RCON `MC_RCON_PORT`. Whitelist on and enforced for `lamo` and `owner_player`. `server.properties` is not in git because it holds the RCON password; the template is, and the password lives only in `run/site.env`.
+- Files: all inputs are in git. `tools/mc.sh sync-server` builds a server directory from them: the pinned Paper jar (sha256 matches `PAPER_SHA256` in `run.sh`), `server.properties` from `server.properties.template` plus `run/site.env`, `whitelist.json` from `whitelist.txt`, `config/`, `spigot.yml`, `eula.txt`, and `plugin-config/` (spark profiler off, bStats off). It also builds the `lamo-telemetry` plugin and installs its jar in `plugins/` (`../server-plugin/lamo-telemetry/README.md`). Seed 424242, same flags on every host.
+- Process: `server/run.sh start paper` detaches and `run` stays in the foreground; `tools/mc.sh up` and `down` drive it, over ssh when `MC_SERVER_SSH` is set. Nothing restarts it after a crash. `server/clef-mc.service` is the unit of the old VM setup and is unused.
+- Network: offline mode, so `server-ip` is `MC_SERVER_HOST`: the server host's Tailscale IP (never `0.0.0.0`), or `127.0.0.1` when the server runs on the client machine. Game port `MC_SERVER_PORT` and RCON `MC_RCON_PORT`. Whitelist on and enforced for `lamo` and `owner_player`. `server.properties` is not in git because it holds the RCON password; the template is, and the password lives only in `run/site.env`.
 - The spark background profiler is off (`plugin-config/spark/config.json`). With it on, OpenJDK 21.0.12.1 on aarch64 crashed with SIGSEGV in the profiler.
-- `server.properties.template` lists only the keys that differ from Paper's defaults: server address and ports, RCON, `online-mode=false`, whitelist on and enforced, `level-seed=424242`, `max-players=4`, `motd`, `pause-when-empty-seconds=60` (Paper's default is off), `player-idle-timeout=0`, `simulation-distance=6`, `view-distance=6`, `spawn-protection=0`. A server made from it matched the M4's running `server.properties` key for key (checked for issue #38, apart from ports and secrets).
+- `server.properties.template` lists only the keys that differ from Paper's defaults: server address and ports, RCON, `online-mode=false`, whitelist on and enforced, `level-seed=424242`, `max-players=4`, `motd`, `pause-when-empty-seconds=60` (Paper's default is off), `player-idle-timeout=0`, `simulation-distance=6`, `view-distance=6`, `spawn-protection=0`. A server made from it matched the running `server.properties` of the time, when the server ran on the client machine, key for key (checked for issue #38, apart from ports and secrets).
 
 ## JVM
 
-`run.sh` passes Aikar's flags to the paper variant, with `-Xms256M -Xmx3G` (owner's choice; Aikar recommends Xms=Xmx). Java 21 accepts every flag. The VM runs OpenJDK 21.0.12.1 (apt `openjdk-21-jre-headless`, build 21.0.12.1+1-1~26.04.4).
+`run.sh` passes Aikar's flags to the paper variant, with `-Xms256M -Xmx3G` (the user's choice; Aikar recommends Xms=Xmx). Java 21 accepts every flag. On Linux with Nix `run.sh` builds a pinned `jdk21_headless` (OpenJDK 21.0.12.1) from a fixed nixpkgs revision, so every host runs the same build. Linux without Nix uses `java` from the PATH (the VM used apt's `openjdk-21-jre-headless`); a Mac uses its JDK 21.
 
 ## Redstone
 
@@ -40,7 +40,7 @@ The server runs where `run/site.env` says: in the Linux VM `mac-b-vm` (on the M5
 | `config/paper-world-defaults.yml` | `entities.spawning.per-player-mob-spawns` | `true` | `false` | vanilla |
 | `config/paper-world-defaults.yml` | `hopper.cooldown-when-full` | `true` | `false` | vanilla |
 | `config/paper-world-defaults.yml` | `misc.allow-remote-ender-dragon-respawning` | `false` | `true` | vanilla |
-| `config/paper-world-defaults.yml` | `misc.redstone-implementation` | `VANILLA` | `ALTERNATE_CURRENT` | owner request (fast redstone) |
+| `config/paper-world-defaults.yml` | `misc.redstone-implementation` | `VANILLA` | `ALTERNATE_CURRENT` | user request (fast redstone) |
 | `config/paper-world-defaults.yml` | `scoreboards.use-vanilla-world-scoreboard-name-coloring` | `false` | `true` | vanilla |
 | `config/paper-world-defaults.yml` | `unsupported-settings.disable-world-ticking-when-empty` | `false` | `true` | vanilla |
 | `config/paper-global.yml` | `commands.suggest-player-names-when-null-tab-completions` | `true` | `false` | vanilla |
@@ -54,27 +54,27 @@ The server runs where `run/site.env` says: in the Linux VM `mac-b-vm` (on the M5
 | `spigot.yml` | `world-settings.default.entity-activation-range.water` | `16` | `0` | vanilla |
 | `spigot.yml` | `world-settings.default.entity-activation-range.villagers` | `32` | `0` | vanilla |
 | `spigot.yml` | `world-settings.default.entity-activation-range.flying-monsters` | `32` | `0` | vanilla |
-| `config/paper-global.yml` | `unsupported-settings.allow-headless-pistons` | `false` | `true` | vanilla (owner: leave exploits exploitable) |
-| `config/paper-global.yml` | `unsupported-settings.allow-permanent-block-break-exploits` | `false` | `true` | vanilla (owner: leave exploits exploitable) |
-| `config/paper-global.yml` | `unsupported-settings.allow-piston-duplication` | `false` | `true` | vanilla (owner: leave exploits exploitable) |
-| `config/paper-global.yml` | `unsupported-settings.allow-unsafe-end-portal-teleportation` | `false` | `true` | vanilla (owner: leave exploits exploitable) |
-| `config/paper-global.yml` | `unsupported-settings.skip-tripwire-hook-placement-validation` | `false` | `true` | vanilla (owner: leave exploits exploitable) |
-| `config/paper-world-defaults.yml` | `unsupported-settings.fix-invulnerable-end-crystal-exploit` | `true` | `false` | vanilla (owner: leave exploits exploitable) |
-| `config/paper-world-defaults.yml` | `fixes.disable-unloaded-chunk-enderpearl-exploit` | `true` | `false` | vanilla (owner: leave exploits exploitable) (build file already false) |
-| `config/paper-world-defaults.yml` | `entities.spawning.filter-bad-tile-entity-nbt-from-falling-blocks` | `true` | `false` | vanilla (owner: leave exploits exploitable) |
-| `config/paper-world-defaults.yml` | `maps.item-frame-cursor-limit` | `128` | `2147483647` | vanilla (owner: leave exploits exploitable) |
-| `config/paper-world-defaults.yml` | `entities.spawning.filtered-entity-tag-nbt-paths` | `[Pos, Motion, sleeping_pos]` | `[]` | vanilla (owner: leave exploits exploitable) |
+| `config/paper-global.yml` | `unsupported-settings.allow-headless-pistons` | `false` | `true` | vanilla (user: leave exploits exploitable) |
+| `config/paper-global.yml` | `unsupported-settings.allow-permanent-block-break-exploits` | `false` | `true` | vanilla (user: leave exploits exploitable) |
+| `config/paper-global.yml` | `unsupported-settings.allow-piston-duplication` | `false` | `true` | vanilla (user: leave exploits exploitable) |
+| `config/paper-global.yml` | `unsupported-settings.allow-unsafe-end-portal-teleportation` | `false` | `true` | vanilla (user: leave exploits exploitable) |
+| `config/paper-global.yml` | `unsupported-settings.skip-tripwire-hook-placement-validation` | `false` | `true` | vanilla (user: leave exploits exploitable) |
+| `config/paper-world-defaults.yml` | `unsupported-settings.fix-invulnerable-end-crystal-exploit` | `true` | `false` | vanilla (user: leave exploits exploitable) |
+| `config/paper-world-defaults.yml` | `fixes.disable-unloaded-chunk-enderpearl-exploit` | `true` | `false` | vanilla (user: leave exploits exploitable) (build file already false) |
+| `config/paper-world-defaults.yml` | `entities.spawning.filter-bad-tile-entity-nbt-from-falling-blocks` | `true` | `false` | vanilla (user: leave exploits exploitable) |
+| `config/paper-world-defaults.yml` | `maps.item-frame-cursor-limit` | `128` | `2147483647` | vanilla (user: leave exploits exploitable) |
+| `config/paper-world-defaults.yml` | `entities.spawning.filtered-entity-tag-nbt-paths` | `[Pos, Motion, sleeping_pos]` | `[]` | vanilla (user: leave exploits exploitable) |
 
 Already at the target value, so unchanged:
 
-- `config/paper-world-defaults.yml` `anticheat.anti-xray.enabled` = `false` (owner request (already false))
+- `config/paper-world-defaults.yml` `anticheat.anti-xray.enabled` = `false` (user request (already false))
 - `spigot.yml` `world-settings.default.merge-radius.item` = `0.5` (vanilla (already 0.5))
 - `server.properties` `pause-when-empty-seconds` = `60` (vanilla; Paper's own default is `-1`, so the template sets it).
 - `anticheat.anti-xray.enabled` is `false` in `paper-world-defaults.yml`. The per-world `paper-world.yml` files hold no overrides.
 
 ## Decisions: exploits and fixes
 
-Owner rule: gameplay exploits stay exploitable, as in vanilla. Plain bugs with no gameplay use stay fixed. Crash and DoS protection stays on.
+User rule: gameplay exploits stay exploitable, as in vanilla. Plain bugs with no gameplay use stay fixed. Crash and DoS protection stays on.
 
 Set to vanilla (exploitable): piston duplication, headless pistons, permanent block-break exploits, unsafe end portal teleport, tripwire hook placement validation skip, invulnerable end crystal exploit fix off, unloaded-chunk ender pearl exploit fix off, falling-block NBT filter off, entity tag NBT path filter empty, item-frame cursor limit off.
 
@@ -86,7 +86,7 @@ Kept at Paper's defaults:
 - `packet-limiter`, `spam-limiter`, `misc.max-joins-per-tick: 5` (DoS protection)
 - `unsupported-settings.perform-username-validation: true` (not a gameplay exploit)
 - `unsupported-settings.oversized-item-component-sanitizer` (crash protection)
-- `unsupported-settings.update-equipment-on-player-actions: true` and `skip-vanilla-damage-tick-when-shield-blocked: false`. They were not in the owner's exploit list, so they stay at Paper's defaults.
+- `unsupported-settings.update-equipment-on-player-actions: true` and `skip-vanilla-damage-tick-when-shield-blocked: false`. They were not in the user's exploit list, so they stay at Paper's defaults.
 
 ## Keys not found in this build
 

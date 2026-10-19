@@ -1,8 +1,10 @@
 # Zero-shot SAM 3.1 baseline on Minecraft frames
 
+Status: the detector direction was dropped on 2026-10-18. The agent gets entities from the mod's entities-in-view read and hazards from the height grid, with no detector training or fine-tuning. This benchmark stays as a dated reference; its scored rows are in `eval/DECISION_MODELS.md` section 2.
+
 Throwaway benchmark of Meta's SAM 3.1 (`facebook/sam3.1`, text-prompted concept segmentation) on
 Minecraft screenshots, no fine-tuning. Third perception baseline after `perception/rfdetr_baseline/`
-(stock RF-DETR, COCO head) and the YOLOE-26 zero-shot baseline. Findings are in `FINDINGS.md`.
+(stock RF-DETR, COCO head) and a YOLOE-26 zero-shot run (`perception/zeroshot_baseline/`, not in git). Findings are in `FINDINGS.md`.
 
 Own uv environment (Python 3.12, torch 2.14). Nothing is installed into other envs.
 
