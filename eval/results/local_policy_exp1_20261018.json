@@ -498,6 +498,7 @@
    "hazard_correct": 93,
    "hazard_n": 96,
    "false_alarms": 3,
+   "hazard_negatives": 72,
    "any_hazard_auroc": 1.0,
    "perception_ece": 0.12118667760223895,
    "latency": {
@@ -512,6 +513,7 @@
    "hazard_correct": 96,
    "hazard_n": 96,
    "false_alarms": 0,
+   "hazard_negatives": 72,
    "any_hazard_auroc": 1.0,
    "perception_ece": 0.03315787862933405,
    "latency": {
@@ -526,6 +528,7 @@
    "hazard_correct": 96,
    "hazard_n": 96,
    "false_alarms": 0,
+   "hazard_negatives": 72,
    "any_hazard_auroc": 1.0,
    "perception_ece": 0.08149122659740386,
    "latency": {
@@ -540,6 +543,7 @@
    "hazard_correct": 93,
    "hazard_n": 96,
    "false_alarms": 0,
+   "hazard_negatives": 72,
    "any_hazard_auroc": 0.9947916666666666,
    "perception_ece": 0.059200965447033446,
    "latency": {
@@ -554,6 +558,7 @@
    "hazard_correct": 95,
    "hazard_n": 96,
    "false_alarms": 0,
+   "hazard_negatives": 72,
    "any_hazard_auroc": 1.0,
    "perception_ece": 0.05047302015596164,
    "latency": {
@@ -568,11 +573,27 @@
    "hazard_correct": 74,
    "hazard_n": 96,
    "false_alarms": 0,
+   "hazard_negatives": 72,
    "any_hazard_auroc": 0.9571759259259259,
    "perception_ece": 0.03921150432458543,
    "latency": {
     "p50": 0.5341121390010812,
     "p95": 3.1837769839985413
+   }
+  },
+  {
+   "name": "scene_probe_by_location",
+   "hostile_auroc": 0.9949074074074074,
+   "hostile_auroc_se": 0.004868277404277226,
+   "hazard_correct": 74,
+   "hazard_n": 96,
+   "false_alarms": 0,
+   "hazard_negatives": 72,
+   "any_hazard_auroc": 0.9473379629629629,
+   "perception_ece": 0.09195715761368806,
+   "latency": {
+    "p50": 0.11144402300124057,
+    "p95": 0.11234922001312952
    }
   }
  ]

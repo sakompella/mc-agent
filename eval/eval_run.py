@@ -89,7 +89,7 @@ def main():
         or args.variants != ["base"]
     ):
         parser.error(
-            "--no-image requires an HTTP, local or d1 backend and --variants base"
+            "--no-image requires an HTTP, local, d1 or logit backend and --variants base"
         )
     local_backends = ("local", "d1", "qwen_logits", "decider_vision_logits", "scene_probe")
     if args.concurrency < 1 or (args.concurrency > 1 and args.backend in local_backends):

@@ -37,15 +37,17 @@ class ChoiceLogitPromptTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             lettered_options({"type": "noul", "instructions": "Is it?"})
 
-    def test_prompt_carries_no_labels_or_provenance(self):
+    def test_prompts_carry_no_labels_or_provenance(self):
         for case in CASES + V2:
             visible = visible_input(case, "instinct_v1" if case in CASES else "base")
-            for qid in visible["questions"]:
-                text = prompt_text(visible, qid)
+            texts = [prompt_text(visible, qid) for qid in visible["questions"]] + [slot_prompt(visible)]
+            for text in texts:
                 self.assertNotIn("provenance", text)
+                self.assertNotIn("acceptable", text)
                 for command in case["provenance"]["commands"]:
                     self.assertNotIn(command, text)
                 self.assertNotIn(case["id"], text)
+                self.assertNotIn(case["location"], text)
                 self.assertNotIn(case["category"] + "-", text)
 
     def test_questions_of_one_frame_share_the_prefix(self):

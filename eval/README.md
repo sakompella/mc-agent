@@ -159,3 +159,31 @@ allocated and driver memory after each call, not peaks.
 Model cards read directly for this adapter are [d1-3B](https://huggingface.co/LiquidAI/d1-3B) and
 [d1-omni-600M](https://huggingface.co/LiquidAI/d1-omni-600M). The mock tests run without torch,
 transformers, model downloads, or an MPS device.
+
+
+## Local logit backends and the scene probe (CPU, any host with the deps)
+
+`eval/results/2026-10-19-local-policy-exp1.md` has the first run of these three backends. They run in their own Python environment: torch (CPU wheel is enough), transformers ≥5.20, pillow and huggingface_hub, plus numpy and scipy for the probe. Keep that environment apart from the repo's. They load pinned Hugging Face revisions (`--revision` takes a SHA or a ref; a ref is resolved to its SHA once and recorded in every result row). On a shared host, cap the threads (`OMP_NUM_THREADS`) and use `nice`. Each runs at concurrency one.
+
+| Backend | Model | Readout |
+|---|---|---|
+| `qwen_logits` | `Qwen/Qwen3-VL-2B-Instruct` (`eval/local_choice_logits.py`, `ChoiceLogitSystemOne`) | One question at a time on a shared image+objective prefix (KV cache cut back after each). Softmax over the final-position logits of every option letter. |
+| `decider_vision_logits` | `Mapika/decider-2b-vision` (`SlotLogitSystemOne`) | Its own prompt format, every question in one pass. Softmax over every option letter at each `Answer k: (` slot. It was trained on 2–10 options; an 11-option question is outside that range. |
+| `scene_probe` | frozen `facebook/dinov2-small` + linear heads (`eval/scene_probe.py`) | Answers only `hostile_visible` and `hazard`, and refuses any other question. `--probe-dir` names the heads (default `eval/models/scene-probe-v1`). |
+
+No readout renormalises a partial list, and `usage.raw_logits` keeps the raw logits. `DECISIONS_OPTION_ORDER=reversed` lists the options last to first for the two logit backends, as it does for the HTTP decisions backend. Results are labelled `<backend>_reversed`. The `input_sha256` does not change, so give a reversed run its own output file.
+
+```sh
+python eval/eval_run.py --backend qwen_logits --revision <sha> --manifest eval/manifest.jsonl --variants instinct_v1 --output eval/results/<name>.jsonl
+python eval/eval_run.py --backend qwen_logits --revision <sha> --manifest eval/perception-v2.jsonl --variants base --no-image --output eval/results/<name>.jsonl
+python eval/train_scene_probe.py --split layout --encoder-revision <sha> --output eval/models/scene-probe-v1
+python eval/eval_run.py --backend scene_probe --probe-dir eval/models/scene-probe-v1 --manifest eval/perception-v2.jsonl --variants base --output eval/results/<name>.jsonl
+python eval/local_policy_timing.py --backend qwen_logits --revision <sha> --manifest eval/manifest.jsonl --variant instinct_v1 --calls 30 --size 854x480 --output eval/results/timing/<name>.json
+python3 eval/local_policy_report.py --decider <decider instinct_v1 files> --actions NAME FILE ... --perception NAME FILE ... --output eval/results/<name>.json
+```
+
+- **Probe training.** `train_scene_probe.py` cross-fits on the perception-v2 images. Every image is answered by heads that never saw its group: `--split layout` groups by (location, category), and `--split location` holds a whole place out. Temperatures come from nested held-out folds. An image whose bytes are in no fold (a new frame, or a re-encoded or resized copy of a training image) gets the `all` heads, which were trained on every perception-v2 image. `usage.fold` records which heads answered, so check it before reading a probe result as held out.
+- **Timing.** `local_policy_timing.py` replays warm calls at concurrency one and reports load and the first call apart. `--size 854x480` upscales the stored frames, so it measures timing only, not accuracy.
+- **Report.** `local_policy_report.py` builds the comparison table. It fits the action temperatures per location on the other locations, pairs hazard-forward errors against the `--decider` runs, and reads the perception-v2 rows. The exact command for the first run is in its results doc.
+
+Tests: `python3 -m unittest discover -s eval -p test_local_policy.py` (the probe tests skip without numpy/scipy), or with them: `uv run --no-project --with numpy --with scipy python -m unittest discover -s eval -p test_local_policy.py`.

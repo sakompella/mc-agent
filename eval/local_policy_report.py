@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The local-policy experiment table (eval/results/2026-10-18-local-policy-exp1.md): Qwen3-VL-2B choice logits and the
+"""The local-policy experiment table (eval/results/2026-10-19-local-policy-exp1.md): Qwen3-VL-2B choice logits and the
 DINOv2 scene probe against the stored Decider v1.2 and Mercury runs, scored by score.py, with the screening gates of
 _research/decision_model_alternatives.md.
 
@@ -125,7 +125,8 @@ def perception_row(name, records, cases):
         "hostile_auroc_se": binary["hostile_visible"]["auroc_se"],
         "hazard_correct": round(hazard["accuracy"] * hazard["n_questions"]),
         "hazard_n": hazard["n_questions"],
-        "false_alarms": round(binary["any_hazard"]["false_alarm_rate"] * 72),
+        "false_alarms": sum(f["question"] == "hazard" and f["acceptable"] == ["none"] for f in report["failures"]),
+        "hazard_negatives": sum(q["id"] == "hazard" and q["acceptable"] == ["none"] for c in cases for q in c["questions"]),
         "any_hazard_auroc": binary["any_hazard"]["auroc"],
         "perception_ece": report["perception"]["ece_10_bins"],
         "latency": report["latency_s"],
@@ -157,7 +158,7 @@ def main():
     for row in out["perception"]:
         print(
             f"{row['name']}: hostile AUROC {row['hostile_auroc']:.3f} ± {row['hostile_auroc_se']:.3f}, hazard "
-            f"{row['hazard_correct']}/{row['hazard_n']}, false alarms {row['false_alarms']}/72, "
+            f"{row['hazard_correct']}/{row['hazard_n']}, false alarms {row['false_alarms']}/{row['hazard_negatives']}, "
             f"p50/p95 {row['latency']['p50']:.2f}/{row['latency']['p95']:.2f} s"
         )
 
