@@ -21,7 +21,7 @@
  "l2": 1.0,
  "training_manifest": "eval/perception-v2.jsonl",
  "training_manifest_sha256": "d6313e3c3ab80e8a8f0e44ed6fd65d56ed1b20e1d8dd71298ea17d4cb97cf7e8",
- "split": "leave one scene group out; group = (location, category)",
+ "split": "leave one scene group out; group = layout",
  "n_groups": 24,
  "label_counts": {
   "hostile_visible": {

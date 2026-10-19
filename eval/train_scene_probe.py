@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Fit the scene probe's heads on frozen DINOv2 features, with every reported answer held out by scene group.
 
-Scenes are grouped by (location, category): images of one built layout at one place stay in one group, so near
-duplicates (the reused natural lots, one hazard pool at several distances) never sit on both sides of a split. For each
+Scenes are grouped by (location, category) by default: images of one built layout at one place stay in one group, so
+near duplicates (one hazard pool at several distances) never sit on both sides of a split. `--split location` is
+stricter: every scene at one place (the reused natural lot or arena, all categories) is held out together. For each
 group, heads are fitted on the other groups and answer only that group (the outer folds). Inside each outer fold a
 temperature per head is fitted on held-out logits: leave-one-group-out over the fold's own training groups, never the
 outer group. A last set of heads ("all") is fitted on every group, with temperatures from all outer held-out logits; it
@@ -32,8 +33,10 @@ def label_index(case, head):
     return HEADS[head].index(answer[0])
 
 
-def scene_group(case):
-    return f"{case['location']}/{case['category']}"
+SPLITS = {
+    "layout": lambda case: f"{case['location']}/{case['category']}",
+    "location": lambda case: case["location"],
+}
 
 
 def fit_heads(features, labels, rows):
@@ -71,6 +74,12 @@ def main():
     parser.add_argument("--manifest", type=Path, default=Path("eval/perception-v2.jsonl"))
     parser.add_argument("--output", type=Path, default=Path("eval/models/scene-probe-v1"))
     parser.add_argument("--encoder-revision", help="Hugging Face commit SHA or ref of the encoder")
+    parser.add_argument(
+        "--split",
+        choices=list(SPLITS),
+        default="layout",
+        help="layout: a group is one (location, category); location: a group is every scene at one place",
+    )
     args = parser.parse_args()
     cases = [json.loads(line) for line in args.manifest.read_text().splitlines()]
     images = [(args.manifest.parent / case["image"]).read_bytes() for case in cases]
@@ -80,7 +89,7 @@ def main():
     encoder = DinoEncoder(args.encoder_revision)
     features = np.stack([encoder.features(image) for image in images])
     labels = {head: np.array([label_index(case, head) for case in cases]) for head in HEADS}
-    groups = np.array([scene_group(case) for case in cases])
+    groups = np.array([SPLITS[args.split](case) for case in cases])
     every = np.arange(len(cases))
 
     arrays, folds = {}, []
@@ -117,7 +126,7 @@ def main():
         "l2": L2,
         "training_manifest": str(args.manifest),
         "training_manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
-        "split": "leave one scene group out; group = (location, category)",
+        "split": f"leave one scene group out; group = {args.split}",
         "n_groups": len(folds),
         "label_counts": {head: label_counts(labels[head], head) for head in HEADS},
         "all_temperatures": all_temps,

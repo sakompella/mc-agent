@@ -115,17 +115,25 @@ class SceneProbeTests(unittest.TestCase):
         from scene_probe import SceneProbe
 
         cls.probe = SceneProbe(EVAL / "models/scene-probe-v1")
+        cls.probes = [cls.probe, SceneProbe(EVAL / "models/scene-probe-v1-by-location")]
 
     def test_no_perception_v2_image_is_answered_by_heads_trained_on_it(self):
-        groups = {f"{c['location']}/{c['category']}" for c in V2}
-        folds = {fold["name"]: fold for fold in self.probe.meta["folds"]}
+        from train_scene_probe import SPLITS
+
+        for probe in self.probes:
+            with self.subTest(split=probe.meta["split"]):
+                self.check_held_out(probe, SPLITS[probe.meta["split"].rsplit(" ", 1)[1]])
+
+    def check_held_out(self, probe, group):
+        groups = {group(c) for c in V2}
+        folds = {fold["name"]: fold for fold in probe.meta["folds"]}
         self.assertEqual({fold["held_out_group"] for fold in folds.values()}, groups)
         held = [sha for fold in folds.values() for sha in fold["held_out_images"]]
         self.assertEqual(len(held), len(set(held)))
         for case in V2:
             sha = hashlib.sha256((EVAL / case["image"]).read_bytes()).hexdigest()
-            fold = folds[self.probe.heads_for(sha)]
-            self.assertEqual(fold["held_out_group"], f"{case['location']}/{case['category']}")
+            fold = folds[probe.heads_for(sha)]
+            self.assertEqual(fold["held_out_group"], group(case))
 
     def test_unseen_images_get_the_all_data_heads(self):
         self.assertEqual(self.probe.heads_for("0" * 64), "all")
