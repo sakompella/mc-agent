@@ -11,6 +11,7 @@ from unittest import mock
 
 from liveeval import run, server_telemetry
 from liveeval.scene import Scene
+from liveeval.tests.fake_server import answer_respawn_query
 
 AGENT = textwrap.dedent(
     """
@@ -76,7 +77,7 @@ class FakeRcon:
 
     sent: list[str] = []
     pos = "[900.5d, 77.0d, 101.5d]"
-    respawn = ""  # what `data get entity lamo respawn` answers; a spawnpoint command replaces it, as on the server
+    respawn = ""  # the whole `respawn` compound, answered one field at a time; a spawnpoint command replaces it, as on the server
     online = True
     refusal = ""  # when set, a spawnpoint command answers this instead of taking effect
 
@@ -93,7 +94,7 @@ class FakeRcon:
         if text.startswith("data get entity lamo Fire"):
             return "lamo has the following entity data: -1s"
         if text.startswith("data get entity lamo respawn"):
-            return FakeRcon.respawn or "Found no elements matching respawn for lamo"
+            return answer_respawn_query(FakeRcon.respawn, text)
         dimension, _, spawnpoint = text.removeprefix("execute in ").partition(" run ") if text.startswith("execute in ") else ("minecraft:overworld", "", text)
         if spawnpoint.startswith("spawnpoint lamo"):
             if FakeRcon.refusal:
@@ -306,12 +307,18 @@ class RespawnRecord(unittest.TestCase):
         self.assertEqual(FakeRcon.sent[-1], "spawnpoint lamo 12 70 -5 90 0")
 
     def test_a_reply_that_is_not_the_spawnpoint_is_an_error_not_no_spawnpoint(self):
-        for reply in ("Unknown or incomplete command, see below for error", 'lamo has the following entity data: {dimension: "minecraft:overworld", forced: 1b}'):
+        for reply in ("Unknown or incomplete command, see below for error", 'lamo has the following entity data: {dimension: "minecraft:overworld", forced: 1b, pitch: 0.0f, pos: [I; 12, 70, -5], yaw: tilted}'):
             FakeRcon.respawn = reply
             with self.assertRaises(run.UnexpectedReply):
                 run.set_respawn(self.rcon, self.scene.start)
             self.assertFalse(self.record.exists())
             self.assertEqual([c for c in FakeRcon.sent if c.startswith("spawnpoint")], [])
+
+    def test_the_spawnpoint_is_read_one_field_at_a_time_because_the_server_shortens_the_compound(self):
+        FakeRcon.respawn = self.ORIGINAL
+        self.assertTrue(answer_respawn_query(self.ORIGINAL, "data get entity lamo respawn").endswith("..."))
+        self.assertEqual(run.read_respawn(self.rcon), run.Respawn(12, 70, -5, 90.0, 0.0))
+        self.assertEqual([c.rpartition(".")[2] for c in FakeRcon.sent], ["pos", "yaw", "pitch", "dimension"])
 
     def test_no_respawn_data_means_no_spawnpoint_and_the_record_holds_the_world_spawn(self):
         FakeRcon.respawn = ""

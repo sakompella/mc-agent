@@ -352,25 +352,40 @@ class Respawn:
 
 WORLD_SPAWN = Respawn.of(*map(float, SPAWN_POSE.split()))
 NUMBER = r"(-?[\d.]+(?:[eE][-+]?\d+)?)"
-RESPAWN_NBT = (
-    re.compile(r"pos: \[I; (-?\d+), (-?\d+), (-?\d+)\]"),
-    re.compile(rf"yaw: {NUMBER}f"),
-    re.compile(rf"pitch: {NUMBER}f"),
-    re.compile(r'dimension: "([^"]+)"'),
-)
+DATA = "has the following entity data: "
+RESPAWN_FIELDS = {
+    "pos": re.compile(r"\[I; (-?\d+), (-?\d+), (-?\d+)\]"),
+    "yaw": re.compile(rf"{NUMBER}f"),
+    "pitch": re.compile(rf"{NUMBER}f"),
+    "dimension": re.compile(r'"([^"]+)"'),
+}
 
 
-def read_respawn(rcon: Rcon) -> Respawn | None:
-    """The player's spawnpoint from its `respawn` data (Minecraft 1.21.5 and later), None when it has none. Raises PlayerOffline when the player is
-    not on the server and UnexpectedReply for any other reply that is not that data."""
-    reply = rcon.command(f"data get entity {PLAYER} respawn")
+def read_respawn_field(rcon: Rcon, field: str) -> re.Match[str] | None:
+    """One field of the player's `respawn` data, None when the server finds nothing there. Raises PlayerOffline when the player is not on the
+    server and UnexpectedReply for any other reply that is not that field."""
+    reply = rcon.command(f"data get entity {PLAYER} respawn.{field}")
     if "No entity was found" in reply:
         raise PlayerOffline(f"no spawnpoint for {PLAYER}: {reply[:200]}")
     if "Found no elements matching" in reply:
         return None
-    pos, yaw, pitch, dimension = (pattern.search(reply) for pattern in RESPAWN_NBT)
-    if not (pos and yaw and pitch and dimension):
-        raise UnexpectedReply(f"the spawnpoint of {PLAYER} is not in this reply: {reply[:200]}")
+    match = RESPAWN_FIELDS[field].fullmatch(reply.strip().partition(DATA)[2])
+    if not match:
+        raise UnexpectedReply(f"the spawnpoint {field} of {PLAYER} is not in this reply: {reply[:200]}")
+    return match
+
+
+def read_respawn(rcon: Rcon) -> Respawn | None:
+    """The player's spawnpoint from its `respawn` data (Minecraft 1.21.5 and later), None when it has none. One query per field, because the server
+    shortens the whole compound with `...` and drops the fields at its end. Raises PlayerOffline when the player is not on the server and
+    UnexpectedReply for any other reply that is not that data."""
+    pos = read_respawn_field(rcon, "pos")
+    if pos is None:
+        return None
+    fields = {field: read_respawn_field(rcon, field) for field in ("yaw", "pitch", "dimension")}
+    if missing := [field for field, match in fields.items() if match is None]:
+        raise UnexpectedReply(f"the spawnpoint of {PLAYER} has a position but no {', '.join(missing)}")
+    yaw, pitch, dimension = fields.values()
     x, y, z = map(int, pos.groups())
     return Respawn(x, y, z, float(yaw.group(1)), float(pitch.group(1)), dimension.group(1))
 

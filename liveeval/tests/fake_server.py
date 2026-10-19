@@ -1,0 +1,16 @@
+import re
+
+DATA = "lamo has the following entity data: "
+
+
+def answer_respawn_query(stored: str, command: str) -> str:
+    """What the server answers `data get entity lamo respawn[.field]` when `stored` is the player's whole `respawn` compound (or a reply that is
+    not data, such as "No entity was found", which every query then gets). Like the server, it never gives the fields of the compound at once."""
+    if not stored.startswith(DATA + "{"):
+        return stored or f"Found no elements matching {command.rpartition(' ')[2]}"
+    path = command.rpartition(" ")[2]
+    if path == "respawn":
+        return stored[: len(DATA) + 60] + "..."
+    field = path.removeprefix("respawn.")
+    found = re.search(rf"[{{ ]{field}: (\[I; [^\]]*\]|[^,}}]*)", stored)
+    return f"{DATA}{found.group(1)}" if found else f"Found no elements matching {path}"

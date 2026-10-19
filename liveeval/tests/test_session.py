@@ -14,6 +14,7 @@ from unittest import mock
 from liveeval import area as area_file
 from liveeval import compare, run, server_telemetry, session
 from liveeval.session_score import tour_index
+from liveeval.tests.fake_server import answer_respawn_query
 
 real_sleep = time.sleep
 SEED = 424242
@@ -109,7 +110,7 @@ class FakeWorld:
         if text.startswith("scoreboard players get"):
             return "Can't get value of deaths for lamo; none is set"
         if text.startswith("data get entity lamo respawn"):
-            return self.respawn
+            return answer_respawn_query(self.respawn, text)
         if words[:2] == ["spawnpoint", "lamo"]:
             x, y, z, yaw, pitch = words[2:]
             self.respawn = f'lamo has the following entity data: {{dimension: "minecraft:overworld", forced: 1b, pitch: {float(pitch)}f, pos: [I; {x}, {y}, {z}], yaw: {float(yaw)}f}}'
