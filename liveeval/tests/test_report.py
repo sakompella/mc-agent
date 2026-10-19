@@ -29,6 +29,23 @@ def paired(arm_a_entries: list[bool], arm_b_entries: list[bool]) -> list[dict]:
     return rows
 
 
+class RateLimits(unittest.TestCase):
+    def test_a_finished_run_with_a_rate_limited_call_is_listed_and_left_out_of_the_tables(self):
+        hurt = row("b", "lava-0", lava=True)
+        hurt["result"]["rate_limited_calls"] = 3
+        hurt["run_dir"] = "logs/runs/hurt"
+        text = report.build([row("a", "lava-0"), hurt, row("a", "lava-1"), row("b", "lava-1")], ["r.jsonl"])
+        self.assertIn("## Rate-limited runs", text)
+        self.assertIn("b lava-0 pass 1: 3 rate-limited calls, `logs/runs/hurt`", text)
+        self.assertIn("b (1 runs)", text)
+        self.assertIn("a (2 runs)", text)
+
+    def test_runs_without_rate_limits_have_no_such_section(self):
+        clean = row("a", "lava-0")
+        clean["result"]["rate_limited_calls"] = 0
+        self.assertNotIn("Rate-limited", report.build([clean, row("b", "lava-0")], ["r.jsonl"]))
+
+
 class ToRun(unittest.TestCase):
     def test_the_server_events_win_when_the_run_has_them(self):
         server = {"status": "ok", "lava_entries": 2, "deaths": 1, "reached_target": False, "time_to_reach_s": None}

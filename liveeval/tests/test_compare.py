@@ -190,6 +190,14 @@ class Resume(unittest.TestCase):
             self.assertEqual(waits, [120, 240, 480, 900, 900, 900])
             self.assertLessEqual(sum(waits), compare.RATE_LIMIT_GIVE_UP_S)
 
+    def test_rate_limited_calls_counts_only_429_refusals_in_either_error_shape(self):
+        with tempfile.TemporaryDirectory() as d:
+            calls = Path(d) / "calls.jsonl"
+            lines = [{"error": '429 {"type":"error","error":{"type":"rate_limit_error"}}'}, {"error": {"why": "transport", "message": "HTTP 429: slow down"}}, {"error": {"why": "timeout", "message": "took 5000 ms"}}, {"error": None}, {"usage": {}}]
+            calls.write_text("".join(json.dumps(line) + "\n" for line in lines))
+            self.assertEqual(run.rate_limited_calls(calls), 2)
+            self.assertEqual(run.rate_limited_calls(Path(d) / "absent.jsonl"), 0)
+
     def test_an_agent_failure_without_a_429_still_uses_a_retry(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "RUNS_DIR", Path(d) / "runs"):
             def no_steps(*a, **k):
