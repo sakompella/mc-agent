@@ -1,27 +1,30 @@
 # Runbook: Minecraft server on server-box, hidden client on the M4
 
-The Paper server runs on `server-box` (NixOS, x86_64, on the tailnet), started over ssh with `server/run.sh` in `~/lamo/server/server`; there is no systemd unit there. See "Server on server-box". The VM (`mac-b-vm`, on the M5, systemd user unit `clef-mc.service`) and the M4 itself are the other server hosts; "Switch the server host" says how to move. The hidden client runs on the M4 as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`. The client joins the server over Tailscale. The Clef model runs on the M5; only frames and inputs cross the network. No Minecraft client and no Java ever run on the M5 macOS host.
+Machine roles (ADR-0040): the M4 is the client machine, server-box the server host, the M5 the inference host.
+
+The Paper server runs on `server-box` (NixOS, x86_64, on the tailnet), started over ssh with `server/run.sh` in `~/lamo/server/server`; there is no systemd unit there. See "Server on server-box". The M4 itself can host the server too, and the old VM (`mac-b-vm`, on the M5) is an unused fallback; "Switch the server host" says how to move. The hidden client runs on the M4 as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`, and joins the server over Tailscale. The agent runs on the M4 beside the client. No Minecraft client and no Java ever run on the M5 macOS host; it runs only Python inference the user approved, in `~/sandbox`.
 
 Machine-specific values (server address, ports, RCON password, ssh command) live in `run/site.env`, which is not in git. `run/site.env.example` documents every key.
 
 ## Commands
 
 ```sh
-tools/mc.sh up           # if the server is not running: sync-server (which builds the plugin with Gradle), then start it (VM unit, or run.sh on the M4) -> wait for Done -> RCON scene -> hidden client -> wait for /health
-tools/mc.sh down         # stop the client, then the server (VM unit or run.sh; SIGTERM; Paper saves the worlds)
+tools/mc.sh up           # if the server is not running: sync-server (which builds the plugin with Gradle), then start it (run.sh over ssh, run.sh on the M4, or the VM unit) -> wait for Done -> RCON scene -> hidden client -> wait for /health
+tools/mc.sh down         # stop the client, then the server (run.sh stop or the VM unit; SIGTERM; Paper saves the worlds)
 tools/mc.sh status       # client launchd state, server state, bridge /health, client RSS, latest guard events, any breach
-tools/mc.sh logs [-f] [server|client|guard]   # server logs: the VM journal, or server/logs/console-paper.log on the M4
+tools/mc.sh logs [-f] [server|client|guard]   # server logs: console-paper.log in the server directory (over ssh, or on the M4), or the VM journal
+tools/mc.sh reset        # put lamo back at the spawn
 tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env: Paper jar (pinned, hash-checked), server.properties, whitelist, tracked config, lamo-telemetry jar. over ssh (server-box, VM): copies the tracked files there first. DIR defaults to $MC_SERVER_DIR/server and over ssh can be nothing else; safe to repeat
 ```
 
-`mc.sh` reaches the VM with `MC_SERVER_SSH` from `run/site.env`. Without `MC_SERVER_SSH` the server runs on the M4 instead; see "Server on the M4".
+`mc.sh` reaches the server host with `MC_SERVER_SSH` from `run/site.env`. Without `MC_SERVER_SSH` the server runs on the M4 instead; see "Server on the M4".
 
 `up` is safe to repeat. It sets noon, clear weather, `spawn_mobs false`, `advance_time false`, `advance_weather false`.
 
 `up` does not install the client mod. After the mod changes (`mod/`), rebuild it and the instances, then restart:
 
 ```sh
-(cd mod && ./gradlew build) && python3 client/setup_instances.py && tools/mc.sh down && tools/mc.sh up
+(cd mod && ./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build) && python3 client/setup_instances.py && tools/mc.sh down && tools/mc.sh up
 ```
 
 `setup_instances.py` rewrites each instance's `mods/`, `config/lamo.json` and `options.txt`. The template `client/options.template.txt` lists only the settings that differ from the 1.21.11 defaults; the game fills in the rest and rewrites `options.txt` with every setting, so `client/sodium-min/options.txt` is not tracked. If the client keeps exiting with status 1, check `run/logs/client.log`; an old `clef-bridge` jar left in `mods/` is refused on purpose.
@@ -30,8 +33,9 @@ tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env
 
 ```sh
 python -m liveeval gold --seconds 60     # or lava or search; scores the async agent (label async)
-python -m liveeval cliff:12              # any <family>:<seed>; families: gold lava lava_side two_pools cliff search wall
+python -m liveeval cliff:12              # any <family>:<seed>; families: gold lava lava_side two_pools cliff search wall doorway step_beside
 python -m liveeval restore               # put the arena back after a run that was cut short
+python -m liveeval timings logs/runs/<run-id>   # where a run's time went (timing traces, agent-ts README)
 ```
 
 It needs the stack up (`tools/mc.sh up`) and nothing but the standard library on the Python side. The agent runs from the repo root as `<command> "<objective>" --seconds N --log FILE`, so any agent that writes the step log and ends with `outcome: ...` can be scored. Scenarios, scoring and the arena lock are in `docs/LIVE_TESTS.md`.
@@ -46,7 +50,7 @@ python -m liveeval compare --suite v1 --arms liveeval/arms/async.json other.json
 python -m liveeval report logs/compare/v1-async+other.jsonl
 ```
 
-An arm is a JSON file with a `label` and optionally `agent_cmd` and `agent_args`. `compare` appends one row per attempt and resumes when you run the same command again, so a crash or a VM drop costs only the run in flight. It waits up to 15 minutes for RCON and for `lamo`, restarts the hidden client once if `lamo` stays off, and stops with a message if the server stays down. One pass of `v1` is 20 runs per arm at about 100 s each. How many runs a comparison needs is in `docs/LIVE_TESTS.md` ("Power note"). Run it from the M4 with the stack up; it takes the arena lock for each run.
+An arm is a JSON file with a `label` and optionally `agent_cmd` and `agent_args`; `liveeval/arms/` holds the mode arms, which run the agent of the checkout you run `compare` from. `compare` appends one row per attempt and resumes when you run the same command again, so a crash or a server drop costs only the run in flight. It waits up to 15 minutes for RCON and for `lamo`, restarts the hidden client once if `lamo` stays off, and stops with a message if the server stays down. One pass of `v1` is 20 runs per arm at about 100 s each. How many runs a comparison needs is in `docs/LIVE_TESTS.md` ("Power note"). Run it from the M4 with the stack up; it takes the arena lock for each run.
 
 The agent's action mode is a flag too. `agent_args` takes `--mode cruise --instinct decider` (paid Perplexity Decider v1.2 calls, the default instinct), `--mode cruise --instinct decider-flash` (paid Decider Flash v1.2 calls, the same service and request, half the input price, recorded as `instinct-decider-flash`), `--mode cruise --instinct mercury` (paid Mercury Decide calls, the same service and request as the Decider, recorded as `instinct-mercury`) or `--mode cruise --instinct haiku`, or `--mode careful --movement sonnet|haiku`. In cruise, movement (`--movement`, Sonnet by default) also looks in at most every 5 s and may ask for careful; those calls go through the Claude endpoint like careful's and are recorded as `movement-review-sonnet|haiku`. With none the agent runs careful with Sonnet and makes no Decider call.
 
@@ -76,7 +80,7 @@ It binds loopback by default; `--host` takes only a loopback or tailnet address,
 
 ## Spatial probe
 
-Offline: no game, no live client. It measures how well each model judges 3D space in saved frames (results in `_research/spatial_probe.md`).
+Offline: no game, no live client. It measures how well each model judges 3D space in saved frames (results in `_research/spatial_probe.md`, local only).
 
 ```sh
 python -m liveeval spatial build                       # label frames in logs/runs/* and freeze logs/probe/spatial-v2/manifest.json
@@ -94,35 +98,34 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 - sha256: `5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba`
 - Source: `https://fill-data.papermc.io/v1/objects/<sha256>/paper-1.21.11-132.jar` (PaperMC downloads service, `/v3/projects/paper/versions/1.21.11/builds/latest`).
 - `server/run.sh` pins the build and the hash. `run.sh setup` (and `start` and `run`, which call it first) downloads the jar when missing and refuses a jar with a different hash. To change builds, edit `PAPER_BUILD` and `PAPER_SHA256` in `server/run.sh`.
-- Java 21, Aikar's flags with `-Xms256M -Xmx3G` (`AIKAR_FLAGS` in `server/run.sh`). In the VM: OpenJDK 21.0.12.1 from apt (`openjdk-21-jre-headless`). Seed 424242.
+- Java 21, Aikar's flags with `-Xms256M -Xmx3G` (`AIKAR_FLAGS` in `server/run.sh`). On server-box the JDK comes from the nixpkgs revision pinned in `run.sh`; on a Mac from `JAVA_HOME` or `java_home -v 21`; in the VM from apt (`openjdk-21-jre-headless`). Seed 424242.
 - On first start Paper moves the nether and end into `world_nether` and `world_the_end`. Back up `server/world*` before switching variants.
-- `server/run.sh start|run lithium` or `vanilla` still runs Fabric. The systemd unit passes `paper`, set in `server/clef-mc.service`.
+- `server/run.sh start|run lithium` or `vanilla` still runs Fabric. `tools/mc.sh` always starts `paper` (the VM unit passes it in `server/clef-mc.service`).
 - The hidden client stays Fabric 1.21.11 with Sodium and lamo.
 
 ## Ports and files
 
 | What | Where |
 | --- | --- |
-| Bridge (HTTP, token) | `0.0.0.0:8766`, e.g. `http://<m4-lan-ip>:8766` (LAN), `http://<m4-tailnet-ip>:8766` (Tailscale) |
-| Minecraft server | `<vm-tailnet-ip>:25565` (`MC_SERVER_HOST`, `MC_SERVER_PORT`). Bound to that address only, offline mode, whitelist on (`lamo`, `owner_player`, and any `tb_` test bot added for a test). |
-| RCON | `<vm-tailnet-ip>:25575`, same bind. Password: `MC_RCON_PASSWORD` in `run/site.env` (`sync-server` writes it into `server.properties`). |
+| Bridge (HTTP) | `127.0.0.1:8766` on the M4, loopback only (the agent runs beside the client) |
+| Minecraft server | `MC_SERVER_HOST:MC_SERVER_PORT`, today server-box's Tailscale IP, port 25565. Bound to that address only, offline mode, whitelist on (`lamo`, `owner_player`, and any `tb_` test bot added for a test). |
+| RCON | `MC_SERVER_HOST:MC_RCON_PORT` (25575), same bind. Password: `MC_RCON_PASSWORD` in `run/site.env` (`sync-server` writes it into `server.properties`). |
 | Server files (server-box) | `~/lamo/server/server/`, `~/lamo/server/bench/`, `~/lamo/server/run/site.env` there, written by `sync-server`. |
-| Server files (VM) | `~/clef-server/server/` (worlds, `server.properties`, `config/`, `plugins/`, `run.sh`), plus `~/clef-server/bench/` and `~/clef-server/run/site.env`, all written by `sync-server`. Not on the `/mnt/mac-b-share` share. |
-| Server unit (VM) | `~/.config/systemd/user/clef-mc.service`, a copy of `server/clef-mc.service` (written by `sync-server`). Linger is on for the VM user. |
+| Server files (VM, unused) | `~/clef-server/server/` (worlds, `server.properties`, `config/`, `plugins/`, `run.sh`), plus `~/clef-server/bench/` and `~/clef-server/run/site.env`, all written by `sync-server`. Not on the `/mnt/mac-b-share` share. |
+| Server unit (VM, unused) | `~/.config/systemd/user/clef-mc.service`, a copy of `server/clef-mc.service` (written by `sync-server`). Linger is on for the VM user. |
 | Site settings | `run/site.env` (mode 600, not in git), documented in `run/site.env.example` |
 | Bridge token | `run/bridge-token` (mode 600, gitignored) |
 | Viewer feed (off by default) | `127.0.0.1` on the port in `client/sodium-min/config/lamo-viewer-feed.json`; token in `~/.local/state/lamo/viewer-feed-token`. See `docs/VIEWER_FEED.md`. |
-| Bridge config | `client/sodium-min/config/lamo.json`, not in git. Copy `client/lamo.example.json` there and fill in `token_file` and `allow`. |
-| LaunchAgent plists | `run/launchd/` (symlinked into `~/Library/LaunchAgents` while up) |
-| Logs | Server: `tools/mc.sh logs server` (server-box: `~/lamo/server/server/logs/console-paper.log`; VM: the journal) and `~/clef-server/server/logs/latest.log` in the VM. Client: `run/logs/client.log` (rotated, 3 x 10 MB), `run/logs/client-rss.log`, `logs/hidden-client/guard-world-*.jsonl` |
+| Bridge config | `client/| Bridge config | `client/sodium-min/config/lamo.json`, not in git. `client/setup_instances.py` writes it with the port only, so the bridge binds loopback with no token. `client/lamo.example.json` is the shape for a LAN bind with a token and an allowlist (`mod/README.md`, "Config"). |un/launchd/` (symlinked into `~/Library/LaunchAgents` while up) |
+| Logs | Server: `tools/mc.sh logs server` (server-box: `~/lamo/server/server/logs/console-paper.log` and `latest.log` beside it; VM: the journal). Client: `The bridge listens on `127.0.0.1:8766` only, with no token: `setup_instances.py` writes no `bind`, `token_file` or `allow`, so the mod's defaults hold (loopback bind, loopback-only allowlist). The agent still sends the token in `run/bridge-token`; a bridge without a token ignores it.
 
-The bridge listens on `0.0.0.0:8766`, not only on loopback. It needs the bearer token and a source IP on the allowlist.
+Call the bridge: `curl http://127.0.0.1:8766/health` on the M4. API: see `mod/README.md`.
 
-Call the bridge: `curl -H "Authorization: Bearer $(cat run/bridge-token)" http://<m4-lan-ip>:8766/health`. API: see `mod/README.md`.
-
-Source IPs allowed: loopback, `<m5-lan-ip>` (M5), `<vm-tailnet-ip>` (the Linux VM), `<lan-cidr>`. Others get 403. Edit `allow` in the bridge config, then restart the client. Both machines use DHCP: if the M4 address changes, the URL changes, not the allowlist (unless the M5 address changes too).
+To reach it from another machine, give `lamo.json` a non-loopback `bind`, a `token_file` (needed for any non-loopback bind) and an `allow` list, as in `client/lamo.example.json`, then restart the client. `setup_instances.py` rewrites the file, so redo it after each run of that script.
 
 ## Rotate the token
+
+The token matters only for a bridge config that sets `token_file`.
 
 ```sh
 tools/mc.sh down
@@ -130,7 +133,10 @@ python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > run/bridge-token
 tools/mc.sh up
 ```
 
-Then give the new token to the Clef worker on the M5.
+mc.sh up
+```
+
+Anything else that calls the bridge reads `run/bridge-token` again (the agent does at each start).
 
 ## Guard and restarts
 
@@ -138,21 +144,23 @@ The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) a
 
 - After a guard breach (30-34): no relaunch. `run/guard-breach.json` records the code and log tail; `status` shows it. Find the cause, then `tools/mc.sh up` (it moves the record aside).
 - Other client crashes: relaunched by `tools/mc_client_loop.py`, at most 3 times, 10 s apart.
-- Server: systemd restarts it after a crash (`Restart=on-failure`, 10 s apart). A clean stop (`systemctl stop`, RCON `stop`) stays stopped. After a server restart, run `tools/mc.sh down && tools/mc.sh up`; the client does not rejoin by itself. If the VM stops, the server stops with it; `mc.sh up` starts it again.
+- Server: on server-box and the M4 nothing restarts it after a crash or a reboot; `tools/mc.sh up` starts it again. (The VM's systemd unit restarted it, `Restart=on-failure`.) After a server restart, run `tools/mc.sh down && tools/mc.sh up`; the client does not rejoin by itself.
 
 ## Long runs
 
 - Server `player-idle-timeout=0`: no idle kick. The client has no AFK limiter: the bridge forces the frame limit to NONE (`throttle_reason` in `/health`).
 - Client heap is `-Xms512M -Xmx5G` (`EXTRA_JVM` in `client/make_launch_cmd.py`). RSS of the whole client tree is sampled to `run/logs/client-rss.log`; check it for growth.
-- Paper rotates its own logs in the VM (`~/clef-server/server/logs/`).
+- Paper rotates its own logs in the server directory (`logs/`).
 
-## Reset and end-to-end check
-- `tools/mc.sh reset` teleports the player (`client/player_name.txt`) back to the fixed open-plains spawn (900.5 77 101.5, yaw 0). `up` does this too.
-- `tools/check_live.sh [seconds]` needs `run/site.env` to set `M5_SSH`, a command that runs one shell command on the Clef Mac. It runs the whole chain: stack status, a Clef loop on the M5 (`~/sandbox/clef-minecraft-bench/run_loop.sh`), the player's position before and after, and a check that the M5 runs no java. Exit 0 means every check passed.
+## Reset
+
+`tools/mc.sh reset` teleports the player (`client/player_name.txt`) back to the fixed open-plains spawn (900.5 77 101.5, yaw 0). `up` does this too.
+
+`tools/check_live.sh` is the end-to-end check of the Clef setup (a Clef loop on the M5 drives the player). It does not check today's agent and is kept until the user decides about the Clef code (`docs/KNOWN_ISSUES.md`). To check the stack today, run a short live eval (`python -m liveeval gold --seconds 60`).
 
 ## Set up a server
 
-One command makes a server directory from git plus `run/site.env`, on a Mac or in the VM. The machine that holds the server needs Java 21, python3 and curl (and perl for `server/run.sh start`; the VM unit uses `run`). The machine that runs `tools/mc.sh` needs git, tar and a JDK for the plugin's Gradle build.
+One command makes a server directory from git plus `run/site.env`, on a Mac or a Linux host. The machine that holds the server needs Java 21, python3 and curl (and perl for `server/run.sh start`; the VM unit uses `run`). The machine that runs `tools/mc.sh` needs git, tar and a JDK for the plugin's Gradle build.
 
 ```sh
 tools/mc.sh sync-server          # server/ (or $MC_SERVER_DIR/server); tools/mc.sh up runs it first when the server is not running
@@ -225,6 +233,7 @@ The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Ta
   ssh server-box nix profile remove jdk21_headless python3      # the old profile installs, once the server runs without them
   ```
 
+- Client test (2026-10-18 and 2026-10-19, approved by the user as an exception to clients only on the M4): both Quadro K420 cards ran the 1.21.11 client headless at 854x480 with hardware GL, each holding the 30 FPS cap, under `cage` in `~/lamo/sandbox/`. Report: `_research/hp_client_test.md` (local only). Whether the agent moves to server-box is being tested.
 - Undo: `tools/mc.sh down` (or `ssh server-box '. lamo/env.sh && bash lamo/server/server/run.sh stop'`), then remove `~/lamo` there. That removes the world too; copy `~/lamo/server/server/world*` and `logs/` off first.
 
 ## Switch the server host
@@ -248,7 +257,9 @@ Run `down` before replacing `run/site.env`: `down` stops the server that the cur
 | `MC_SERVER_UNIT` | not set: `run.sh` over ssh | `clef-mc.service` | not set |
 | `MC_SERVER_ENV` | `lamo/env.sh` | not set | not set |
 
-## Server in the VM
+## Server in the VM (unused fallback)
+
+The VM `mac-b-vm` on the M5 was the server host until 2026-10-18. Nothing uses it now; `tools/mc.sh` still supports it through `MC_SERVER_UNIT` (`run/site.env.vm`). The whitelist and network rules below hold on every host.
 
 Network and safety:
 
@@ -263,7 +274,7 @@ The spark background profiler is off, from `server/plugin-config/spark/config.js
 
 ## Server on the M4
 
-When the M5 or the VM is off, the server can run on the M4. The client is unchanged; only `run/site.env` differs. `server/` of the checkout you run `tools/mc.sh` from is the default place (`MC_SERVER_DIR` = that checkout; set it to the main checkout's absolute path so worktrees share one server). `sync-server` run from a worktree copies that worktree's `server/config/` and `spigot.yml` into that directory, so a main checkout on another branch shows them as modified.
+When server-box is off or unreachable, the server can run on the M4. The client is unchanged; only `run/site.env` differs. `server/` of the checkout you run `tools/mc.sh` from is the default place (`MC_SERVER_DIR` = that checkout; set it to the main checkout's absolute path so worktrees share one server). `sync-server` run from a worktree copies that worktree's `server/config/` and `spigot.yml` into that directory, so a main checkout on another branch shows them as modified.
 
 The `run/site.env` keys for each host are in the table in "Switch the server host".
 
