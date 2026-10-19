@@ -30,7 +30,7 @@ def resized(image_bytes, size):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--backend", choices=["qwen_logits", "scene_probe"], required=True)
+    parser.add_argument("--backend", choices=["qwen_logits", "decider_vision_logits", "scene_probe"], required=True)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--variant", required=True)
     parser.add_argument("--calls", type=int, default=30)
@@ -45,6 +45,10 @@ def main():
         from local_choice_logits import ChoiceLogitSystemOne
 
         backend = ChoiceLogitSystemOne(args.revision)
+    elif args.backend == "decider_vision_logits":
+        from local_choice_logits import SlotLogitSystemOne
+
+        backend = SlotLogitSystemOne(args.revision)
     else:
         from scene_probe import SceneProbeSystemOne
 
