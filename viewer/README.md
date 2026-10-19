@@ -14,7 +14,7 @@ cd viewer
 bun install
 bun run assets   # textures and models from the 1.21.11 client jar into generated/ (gitignored)
 bun run build    # the page into dist/
-bun run serve    # http://127.0.0.1:8768/ (the same number as the bridge port of the `sodium-full` instance; pass `--port` if you run that one)
+bun run serve    # http://127.0.0.1:8770/
 ```
 
 `bun run assets` takes the jar from `--jar <path>`, or from `~/Library/Application Support/minecraft/versions/1.21.11/1.21.11.jar`, or downloads it from Mojang. It refuses any jar whose sha1 is not `ba2df812c2d12e0219c489c4cd9a5e1f0760f5bd`. It prints how many blockstates resolved and fails on any unresolved model or missing texture.
