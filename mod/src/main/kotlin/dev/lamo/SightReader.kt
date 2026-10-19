@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.entity.NoopRenderer
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.shapes.CollisionContext
@@ -28,13 +29,14 @@ internal object SightReader {
         val pickable = frame.level.getEntities(null, alongRay).filter { drawnToPlayer(mc, frame, it) && it.isPickable && !it.isSpectator }
         val boxes = pickable.map { box(it, frame.partialTick).inflated(it.pickRadius.toDouble()) }
         val sample = RayCaster.cast(LevelVoxels(frame.level, CollisionContext.of(frame.player), onlyDrawn = true), boxes, eye, ahead, frame.range)
-        Sight.crosshair(sample) { stop ->
-            when (stop) {
-                is Stop.Block -> frame.level.getBlockState(BlockPos(stop.x, stop.y, stop.z)).block.name.string
-                is Stop.Fluid -> (if (stop.kind == FluidKind.LAVA) Blocks.LAVA else Blocks.WATER).name.string
-                is Stop.Entity -> kind(pickable[stop.index])
-            }
-        }
+        Sight.crosshair(sample) { stop -> if (stop is Stop.Entity) kind(pickable[stop.index]) else surfaceName(frame.level, stop) }
+    }
+
+    /** The display name of the block or fluid [stop] met, as the crosshair names it; null for an entity, and for a block the game does not draw. */
+    fun surfaceName(level: Level, stop: Stop): String? = when (stop) {
+        is Stop.Block -> level.getBlockState(BlockPos(stop.x, stop.y, stop.z)).takeIf(::isDrawn)?.block?.name?.string
+        is Stop.Fluid -> (if (stop.kind == FluidKind.LAVA) Blocks.LAVA else Blocks.WATER).name.string
+        is Stop.Entity -> null
     }
 
     /** The entities in view of the frame, nearest first. */

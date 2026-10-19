@@ -93,6 +93,15 @@ class HeightColumnsTest {
         }
 
         fun columns(pose: Pose) = HeightColumns.accumulate(rays(pose), feetY, pose.eye.y)
+
+        /** What a block or fluid is called in this scene: its kind, so what the rays met can be told from what they did not. */
+        private fun nameOf(stop: Stop): String? = when (stop) {
+            is Stop.Block -> kind(stop.x - offset.first, stop.y - offset.second, stop.z - offset.third).name.replace('_', ' ')
+            is Stop.Fluid -> stop.kind.name
+            is Stop.Entity -> null
+        }
+
+        fun names(pose: Pose) = ColumnNames.topNames(rays(pose), ::nameOf)
     }
 
     /** A camera in Minecraft's convention: yaw 0 faces +z and grows turning right, positive pitch looks down. */
@@ -313,8 +322,8 @@ class HeightColumnsTest {
         val replacements = tc.draw(lists(sampledFrom(Kind.entries)).minSize(hidden.size).maxSize(hidden.size), "replacements")
         val changed = scene.with(hidden.zip(replacements).toMap())
         val feet = BlockColumn(ox, oz)
-        fun grid(s: Scene) = HeightGrid.report(s.columns(pose), feet, yaw).rows
-        assertEquals(grid(scene), grid(changed), "changing ${hidden.size} block spaces no ray reached changed the grid")
+        fun grid(s: Scene) = HeightGrid.report(s.columns(pose), s.names(pose), feet, yaw).let { it.rows to it.names }
+        assertEquals(grid(scene), grid(changed), "changing ${hidden.size} block spaces no ray reached changed the grid or its names")
     }
 
     private fun flat(vararg changes: Pair<Triple<Int, Int, Int>, Kind>) =
