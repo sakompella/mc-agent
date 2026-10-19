@@ -18,4 +18,4 @@ Prompt changes are tested before the default changes (ADR-0011). The reminder me
 
 ## Evidence
 
-ADR-0011 (merged into this one). `agent-ts/src/agent-prompt.ts` (about 900 words, names gold and lava, casts the user as owner)
+ADR-0011 (merged into this one). `agent-ts/src/agent-prompt.ts`, since removed (about 900 words, names gold and lava, casts the user as owner)

@@ -44,7 +44,7 @@ Rules:
 | [0027](human-approved/0027-textured-viewer-fed-by-the-mod.md) | A textured world viewer for the user, fed by the mod | user |
 | [0028](human-approved/0028-memory-is-a-continual-harness.md) | The agent's memory is a continual harness, refined during play (deferred) | user |
 | [0029](human-approved/0029-mixins-may-be-kotlin.md) | Mixins may be Kotlin (merged into 0025) | user |
-| [0030](human-approved/0030-agent-sees-only-the-players-screen.md) | The agent sees only what a player sees (moved from 0001) | user |
+| [0030](human-approved/0030-agent-sees-only-the-players-screen.md) | The agent sees only what a player sees (moved from 0001); height-grid cells may carry names | user |
 | [0031](human-approved/0031-how-agents-work-in-this-repo.md) | How agents work in this repo: workers, verification, commits | user |
 | [0032](human-approved/0032-client-fov-90.md) | Client FOV 90 (merged into 0004) | user |
 | [0033](ai-approved/0033-chat-delivery-contract.md) | Chat delivery: once per run across agent restarts, gaps reported | agent |
@@ -55,4 +55,4 @@ Rules:
 | [0038](ai-approved/0038-review-hears-damage.md) | The cruise review hears the damage since the last review | agent |
 | [0039](ai-approved/0039-gui-click-at-a-point.md) | The bridge clicks a point of the screen, not a slot index | agent |
 | [0040](ai-approved/0040-machine-roles-server-on-any-host.md) | Machine roles; the server runs on any host that `run/site.env` names (supersedes 0002) | agent |
-| [0041](human-approved/0041-height-grid-cells-may-carry-names.md) | Height-grid cells may carry names, on a switch; a fluid cell shows its name alone (amends 0030) | user |
+| [0041](human-approved/0041-height-grid-cells-may-carry-names.md) | Height-grid cells may carry names (merged into 0030) | user |
