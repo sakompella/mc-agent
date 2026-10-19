@@ -21,11 +21,13 @@ internal object FramePixels {
     private val rgbMasks = intArrayOf(0xff0000, 0xff00, 0xff)
 
     /**
-     * A TYPE_INT_RGB image backed by [rgb] itself, which the caller must not change afterwards. `setRGB` would copy every
-     * pixel through the colour model, which took 6 ms per 854x480 frame on server-box for the same pixels.
+     * A TYPE_INT_RGB image backed by [rgb] itself, which the caller must not change afterwards. Any alpha in the top byte is
+     * cleared in place, so the array holds what `setRGB` would have stored. `setRGB` would copy every pixel through the
+     * colour model, which took 6 ms per 854x480 frame on server-box for the same pixels.
      */
     fun image(rgb: IntArray, width: Int, height: Int): BufferedImage {
         require(width >= 1 && height >= 1 && rgb.size == width * height) { "Invalid RGB image dimensions" }
+        for (i in rgb.indices) rgb[i] = rgb[i] and 0xffffff
         val raster = Raster.createPackedRaster(DataBufferInt(rgb, rgb.size), width, height, width, rgbMasks, null)
         return BufferedImage(DirectColorModel(24, rgbMasks[0], rgbMasks[1], rgbMasks[2]), raster, false, null)
     }
