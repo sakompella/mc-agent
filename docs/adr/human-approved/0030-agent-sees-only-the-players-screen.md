@@ -1,6 +1,6 @@
 # 0030. The agent gets only what is on the player's screen
 
-- Status: accepted (amended twice on 2026-10-10 and twice on 2026-10-11)
+- Status: accepted (amended twice on 2026-10-10, twice on 2026-10-11 and on 2026-10-19 with height-grid names)
 - Date: 2026-10-09
 - Approved by: the user, original brief (2026-10-07); amended by the user 2026-10-10, 2026-10-11 and 2026-10-19 (height-grid names, first written as ADR-0041 and merged into this one)
 - Moved from ADR-0001 on 2026-10-15 at the user's request. The decision is unchanged; only the wording around it is new.

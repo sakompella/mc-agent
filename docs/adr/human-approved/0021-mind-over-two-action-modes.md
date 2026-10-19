@@ -19,7 +19,7 @@ Names mind, movement and instinct: the user, 2026-10-14.
 
 ## Consequences
 
-The Sonnet-only alternative required by ADR-0019 remains. Who switches modes, and when, was left open here; ADR-0037 (proposed, not yet approved) answers it: the mind and movement switch, no harness rule does. Code mode (the model writing short programs of actions) fits careful mode, and is deferred with no issue open (the user, 2026-10-15). In the prototype, Sonnet checked the view before acting in 3 of 20 programs and Opus in 17 of 20, so careful mode should work on its own first. Revisit once it does.
+The Sonnet-only alternative required by ADR-0019 remains. Who switches modes, and when, was left open here; ADR-0037 (ai-approved, not yet approved by the user) answers it: the mind and movement switch, no harness rule does. Code mode (the model writing short programs of actions) fits careful mode, and is deferred with no issue open (the user, 2026-10-15). In the prototype, Sonnet checked the view before acting in 3 of 20 programs and Opus in 17 of 20, so careful mode should work on its own first. Revisit once it does.
 
 ## Evidence
 

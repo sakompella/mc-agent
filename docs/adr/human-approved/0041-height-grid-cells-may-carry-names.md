@@ -1,6 +1,6 @@
 # 0041. Height-grid cells may carry names
 
-- Status: merged into ADR-0030, 2026-10-19
+- Status: superseded by ADR-0030 (merged into it, 2026-10-19)
 - Date: 2026-10-19
 - Approved by: the user, 2026-10-19, as an amendment of ADR-0030
 

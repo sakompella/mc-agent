@@ -18,7 +18,7 @@ A stalled agent leaves the player still, not running.
 
 ## Evidence
 
-mod/README.md. The API has grown since, with the same token, allowlist and expiring input: `/screen`, `/height-grid`, `/crosshair`, `/entities`, `/chat`, clicks (ADR-0039, proposed) and timing headers. `mod/README.md` lists them all.
+mod/README.md. The API has grown since, with the same token, allowlist and expiring input: `/screen`, `/height-grid`, `/crosshair`, `/entities`, `/chat`, clicks (ADR-0039, ai-approved) and timing headers. `mod/README.md` lists them all.
 
 ## Note (2026-10-15)
 
