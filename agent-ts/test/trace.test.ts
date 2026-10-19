@@ -27,7 +27,24 @@ const collecting = () => {
 
 const modelSpans = (spans: readonly Span[]): Extract<Span, ModelSpan>[] => spans.flatMap((s) => (s.span === "model" ? [s] : []));
 
-/** A model service on localhost that keeps every request body as it arrived and answers each after the given waits: before the headers, and between two body chunks. */
+const sse = <Event extends { type: string }>(events: readonly Event[]): string[] => events.map((data) => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`);
+
+/** A short successful streamed Anthropic reply, "hello", in two parts: `message_start` first, the rest after a wait. */
+const STREAMED_REPLY = [
+	sse([{ type: "message_start", message: { id: "msg_1", type: "message", role: "assistant", model: "claude-sonnet-5-5", content: [], stop_reason: null, usage: { input_tokens: 5, output_tokens: 0 } } }]).join(""),
+	sse([
+		{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+		{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "hello" } },
+		{ type: "content_block_stop", index: 0 },
+		{ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } },
+		{ type: "message_stop" },
+	]).join(""),
+];
+
+/**
+ * A model service on localhost that keeps every request body as it arrived and answers each after the given waits: before the headers, and
+ * between two body chunks. A streamed request gets `STREAMED_REPLY`; any other gets a 400.
+ */
 function slowService(headersAfterMs: number, betweenChunksMs: number) {
 	const bodies: string[] = [];
 
@@ -35,9 +52,11 @@ function slowService(headersAfterMs: number, betweenChunksMs: number) {
 		hostname: "127.0.0.1",
 		port: 0,
 		fetch: async (request) => {
-			bodies.push(await request.text());
+			const text = await request.text();
+			bodies.push(text);
 			await Bun.sleep(headersAfterMs);
-			const chunks = ['{"error":', '"no model here"}'];
+			const streamed = text.includes('"stream":true');
+			const chunks = streamed ? STREAMED_REPLY : ['{"error":', '"no model here"}'];
 
 			const body = new ReadableStream<Uint8Array>({
 				async start(controller) {
@@ -48,7 +67,7 @@ function slowService(headersAfterMs: number, betweenChunksMs: number) {
 				},
 			});
 
-			return new Response(body, { status: 400, headers: { "content-type": "application/json" } });
+			return new Response(body, streamed ? { headers: { "content-type": "text/event-stream" } } : { status: 400, headers: { "content-type": "application/json" } });
 		},
 	});
 
@@ -96,13 +115,22 @@ describe("tracedFetch", () => {
 
 		expect(texts).toEqual(['{"error":"no model here"}', '{"error":"no model here"}']);
 		const [first, second] = modelSpans(spans);
-		expect(first).toMatchObject({ service: "movement-careful-sonnet", frame: "f00d", model: "m1", attempt: 1, status: 400, request_bytes: 14, response_bytes: 25, error: null });
+		expect(first).toMatchObject({ service: "movement-careful-sonnet", frame: "f00d", model: "m1", attempt: 1, status: 400, request_bytes: 14, response_bytes: 25, first_token_ms: null, error: null });
 		expect(second).toMatchObject({ attempt: 2 });
 		expect(first!.queue_ms!).toBeGreaterThanOrEqual(15);
 		expect(second!.queue_ms!).toBeGreaterThan(first!.queue_ms! + first!.ms - 1);
 		expect(first!.headers_ms!).toBeGreaterThanOrEqual(35);
 		expect(first!.first_byte_ms!).toBeGreaterThanOrEqual(first!.headers_ms!);
 		expect(first!.ms).toBeGreaterThanOrEqual(first!.first_byte_ms! + 35);
+	});
+
+	test("a streamed reply's first byte is its message_start and its first token the first delta, after the wait between them", async () => {
+		const { trace, spans } = collecting();
+		const reply = await (await tracedFetch(trace)(service.url, { method: "POST", body: '{"stream":true}' })).text();
+		expect(reply).toBe(STREAMED_REPLY.join(""));
+		const [span] = modelSpans(spans);
+		expect(span!.first_token_ms!).toBeGreaterThanOrEqual(span!.first_byte_ms! + 35);
+		expect(span!.ms).toBeGreaterThanOrEqual(span!.first_token_ms!);
 	});
 
 	test("a request outside any call has no queue time, and a failed request is a span with its error", async () => {
@@ -153,17 +181,21 @@ describe("with tracing on, every model service sends the same bytes", () => {
 		const image = { type: "image" as const, data: Buffer.from(FRAME).toString("base64"), mimeType: "image/png" };
 		const minds = createModels();
 		minds.setProvider(claude);
-		await minds.streamSimple(mind, { systemPrompt: "Play.", messages: [{ role: "user", content: [{ type: "text", text: "The game started." }, image], timestamp: 0 }] }, { maxTokens: 64, sessionId: "fixed-session" }).result();
+		const reply = await minds.streamSimple(mind, { systemPrompt: "Play.", messages: [{ role: "user", content: [{ type: "text", text: "The game started." }, image], timestamp: 0 }] }, { maxTokens: 64, sessionId: "fixed-session" }).result();
+
+		return { stop: reply.stopReason, error: reply.errorMessage ?? null, content: reply.content };
 	};
 
-	test("the careful, review, GUI, Haiku, Decider and mind request bodies arrive byte for byte as without it, and each made a span", async () => {
-		await callAll(globalThis.fetch, undefined);
+	test("the careful, review, GUI, Haiku, Decider and mind request bodies arrive byte for byte as without it, the mind's streamed reply reads the same, and each made a span", async () => {
+		const plainReply = await callAll(globalThis.fetch, undefined);
 		const plain = service.bodies.splice(0);
 		const { trace, spans } = collecting();
-		await callAll(tracedFetch(trace), trace);
+		const tracedReply = await callAll(tracedFetch(trace), trace);
 		const traced = service.bodies.splice(0);
 		expect(plain).toHaveLength(6);
 		expect(traced).toEqual(plain);
-		expect(modelSpans(spans).map((s) => [s.service, s.images, s.image_bytes])).toEqual([...Array.from({ length: 5 }, () => ["unknown", 1, FRAME.length]), ["mind", 1, FRAME.length]]);
+		expect(plainReply).toEqual({ stop: "stop", error: null, content: [{ type: "text", text: "hello" }] });
+		expect(tracedReply).toEqual(plainReply);
+		expect(modelSpans(spans).map((s) => [s.service, s.images, s.image_bytes, s.first_token_ms === null])).toEqual([...Array.from({ length: 5 }, () => ["unknown", 1, FRAME.length, true]), ["mind", 1, FRAME.length, false]]);
 	});
 });

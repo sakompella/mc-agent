@@ -14,8 +14,11 @@ export type InputSpan = { span: "input"; kind: string; command: string | null; s
 
 /**
  * One HTTP request to a model service. `queue_ms` runs from the moment the caller asked for the call to this request going out, so it holds
- * building the request and any wait before a retry; it is null for a request made outside a call. `headers_ms` and `first_byte_ms` are
- * measured from the request going out; `ms` ends when the body has been read.
+ * building the request and any wait before a retry; it is null for a request made outside a call. `headers_ms`, `first_byte_ms` and
+ * `first_token_ms` are measured from the request going out; `ms` ends when the body has been read. `first_byte_ms` is the first body chunk:
+ * for a streamed (SSE) reply that is the `message_start` event, sent before any token, and `first_token_ms` is the first
+ * `content_block_delta`; a reply that is not streamed has no `first_token_ms`. `response_bytes` are the decoded body's. A body that is not a
+ * string (none of the services sends one) counts as 0 bytes with no pictures.
  */
 export type ModelSpan = {
 	span: "model";
@@ -27,6 +30,7 @@ export type ModelSpan = {
 	queue_ms: number | null;
 	headers_ms: number | null;
 	first_byte_ms: number | null;
+	first_token_ms: number | null;
 	status: number | null;
 	request_bytes: number;
 	images: number;
@@ -107,29 +111,32 @@ export function tracedFetch(trace: Trace, send: typeof globalThis.fetch = global
 			...describeRequest(body),
 		};
 
-		const finish = (fields: { headers_ms: number | null; first_byte_ms: number | null; status: number | null; response_bytes: number; error: string | null }) => trace.write({ ...base, ...fields, ms: tenths(trace.now() - at) });
+		const finish = (fields: Pick<ModelSpan, "headers_ms" | "first_byte_ms" | "first_token_ms" | "status" | "response_bytes" | "error">) => trace.write({ ...base, ...fields, ms: tenths(trace.now() - at) });
 
 		let response: Response;
 
 		try {
 			response = await send(input, init);
 		} catch (error) {
-			finish({ headers_ms: null, first_byte_ms: null, status: null, response_bytes: 0, error: String(error) });
+			finish({ headers_ms: null, first_byte_ms: null, first_token_ms: null, status: null, response_bytes: 0, error: String(error) });
 			throw error;
 		}
 
 		const headersMs = tenths(trace.now() - at);
 
 		if (response.body === null) {
-			finish({ headers_ms: headersMs, first_byte_ms: null, status: response.status, response_bytes: 0, error: null });
+			finish({ headers_ms: headersMs, first_byte_ms: null, first_token_ms: null, status: response.status, response_bytes: 0, error: null });
 
 			return response;
 		}
 
 		const reader = response.body.getReader();
 		let firstByteMs: number | null = null;
+		let firstTokenMs: number | null = null;
 		let bytes = 0;
-		const end = (error: string | null) => finish({ headers_ms: headersMs, first_byte_ms: firstByteMs, status: response.status, response_bytes: bytes, error });
+		const streamed = response.headers.get("content-type")?.startsWith("text/event-stream") === true;
+		const text = new TextDecoder();
+		const end = (error: string | null) => finish({ headers_ms: headersMs, first_byte_ms: firstByteMs, first_token_ms: firstTokenMs, status: response.status, response_bytes: bytes, error });
 
 		const timed = new ReadableStream<Uint8Array>({
 			async pull(controller) {
@@ -144,6 +151,8 @@ export function tracedFetch(trace: Trace, send: typeof globalThis.fetch = global
 					}
 
 					firstByteMs ??= tenths(trace.now() - at);
+
+					if (streamed && firstTokenMs === null && text.decode(chunk.value, { stream: true }).includes("content_block_delta")) firstTokenMs = tenths(trace.now() - at);
 					bytes += chunk.value.byteLength;
 					controller.enqueue(chunk.value);
 				} catch (error) {

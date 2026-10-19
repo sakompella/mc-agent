@@ -266,7 +266,12 @@ export class BridgePort implements GamePortV2 {
 		const age = Number(response.headers.get("X-Age-Ms"));
 		const captured = Number(response.headers.get("X-Captured-At-Ms"));
 
-		if (!Number.isInteger(seq) || !Number.isFinite(age)) return Result.err(new PortError({ message: "GET /frame came without X-Frame-Id or X-Age-Ms" }));
+		if (!Number.isInteger(seq) || !Number.isFinite(age)) {
+			trace.write({ ...answered, ms: sinceStart() });
+
+			return Result.err(new PortError({ message: "GET /frame came without X-Frame-Id or X-Age-Ms" }));
+		}
+
 		const png = new Uint8Array(await response.arrayBuffer());
 		const bodyMs = sinceStart();
 		this.noteScreen(seq, screenIdOf(response.headers.get("X-Screen-Id")));
