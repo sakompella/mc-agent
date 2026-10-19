@@ -188,9 +188,8 @@ object Lamo : ClientModInitializer {
     private fun convert(image: NativeImage, id: Long, at: Long, readback: Double, screenId: Long) {
         try {
             image.use {
-                val copy = BufferedImage(it.width, it.height, BufferedImage.TYPE_INT_RGB)
-                copy.setRGB(0, 0, it.width, it.height, it.pixels, 0, it.width)
-                newest = Frame(id, at, readback, copy, screenId)
+                // getPixels returns a fresh ARGB array, so the image may own it.
+                newest = Frame(id, at, readback, FramePixels.image(it.pixels, it.width, it.height), screenId)
             }
         } catch (e: Exception) {
             LOG.warn("Frame conversion failed", e)
