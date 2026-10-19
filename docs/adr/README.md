@@ -30,7 +30,7 @@ Rules:
 | [0013](human-approved/0013-bridge-api.md) | Bridge HTTP API with expiring input (approved for now) | user |
 | [0014](ai-approved/0014-bounded-controls.md) | Bounded controls, one action per step (superseded by 0021) | agent |
 | [0015](human-approved/0015-live-eval.md) | Live scoring in a restored arena | user |
-| [0016](ai-approved/0016-keep-adaptive-thinking.md) | Keep adaptive thinking at medium effort | agent |
+| [0016](human-approved/0016-keep-adaptive-thinking.md) | Keep adaptive thinking at medium effort | user |
 | [0017](ai-approved/0017-offline-eval-diagnostic-only.md) | The offline eval set is a diagnostic | agent |
 | [0018](human-approved/0018-async-ts-harness-is-the-agent.md) | The async TS harness is the agent; the Python agent is removed | user |
 | [0019](human-approved/0019-fast-controller-decider.md) | A fast visual controller may use Perplexity Decider through OpenRouter | user |
