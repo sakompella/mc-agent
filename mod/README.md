@@ -99,7 +99,7 @@ Not reported by `/screen`, by rule: coordinates, facing, the targeted block or e
 
 ## Height grid
 
-`GET /height-grid` returns the ground height of the 5 by 5 block columns in front of the agent, built only from what the screen shows (ADR-0001). It is its own endpoint, so `/screen` and its allow-list stay as they are. `HeightGridReport` in `HeightGrid.kt` is the whole allow-list of this one, and `HeightGridTest` fails if a key or a property is added. With `names=1` it may also carry names (ADR-0041, proposed; see "Names" below).
+`GET /height-grid` returns the ground height of the 5 by 5 block columns in front of the agent, built only from what the screen shows (ADR-0001). It is its own endpoint, so `/screen` and its allow-list stay as they are. `HeightGridReport` in `HeightGrid.kt` is the whole allow-list of this one, and `HeightGridTest` fails if a key or a property is added. With `names=1` it may also carry names (ADR-0041; see "Names" below).
 
 ```json
 {"turn":"grid turned 30° left of your view","rows":[["0","0","+1",">=+2?","?"],["0","+0.5","0","<=-1?","?"],["0","0","-1..+1.5?","?","?"],["0","-6","-6","?","?"],["0","0","0","0","?"]]}
