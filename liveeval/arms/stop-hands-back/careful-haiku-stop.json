@@ -1,0 +1,1 @@
+{"label": "careful-haiku-stop", "agent_args": "--mode careful --movement haiku --height-grid --stop-hands-back --bridge-token-file run/bridge-token"}
