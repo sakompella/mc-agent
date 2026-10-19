@@ -38,7 +38,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **look**: a camera turn, up to 90 degrees, as a pulse. In v0.1 a camera turn was a **turn** of 15, 45 or 90 degrees; today **turn** means one model turn, such as a mind turn.
 - **reason**: the short text a model gives with an action (`why` in movement's answers). In v0.1 the last 5 control and reason pairs were the agent's memory.
 - **watchdog**: the bridge's 3 s timer that releases every key if input stops.
-- **System One** and **System Two**: in the v0.1 docs, fast decision-making (Jev-style decision models) and its opposite. Today: **instinct** and the **mind**.
+- **System One** and **System Two**: in the v0.1 docs, fast decision-making (Jev-style decision models) and its opposite. Today the fast layer is **instinct**.
 - **movement controller**: the older name for the layer under the mind that follows its short visual instruction. It is now **instinct** in cruise mode and **movement** in careful mode. _Avoid_ in new text.
 - **GUI controller**: Sonnet 5.5 at low effort, which takes over input whenever the screen isn't the game world (inventory, containers, crafting, chat, menus) and hands back afterwards.
 - **input controller**: the code that sends input to the bridge as short leases and stops it on pixel checks.
@@ -54,11 +54,11 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **switch**: a change of action mode. Only the mind (its `mode` tool) and movement (its `cruise` answer in careful, or a **review** in cruise) switch; no harness rule does (ADR-0022, ADR-0037).
 - **idle wake**: the turn the mind gets when nothing is delegated and nothing has reached it for 30 s, or for the wait the mind chose with its `reconsider` tool (`mind-idle` in the journal).
 - **review**: movement's look-in while cruise mode runs: a request at most every 5 s with two answers, keep cruise or take over (switch to careful). It holds no input (ADR-0037).
-- **height grid**: the optional 5 by 5 table of ground heights in front of `lamo`, built only from what the screen shows (ADR-0001). With `--grid-names` each cell may also carry the display name of what the grid's rays met on top of that column, and a fluid cell shows its name alone (ADR-0030).
+- **height grid**: the optional 5 by 5 table of ground heights in front of `lamo`, built only from what the screen shows (ADR-0030). With `--grid-names` each cell may also carry the display name of what the grid's rays met on top of that column, and a fluid cell shows its name alone (ADR-0030).
 - **continual harness**: the agent's stored notes and memories, edited during play by **refinement passes**. Deferred: not built for now (ADR-0028).
 - **refinement pass**: one round of reading recent play and making small, logged edits to the continual harness.
-- **crosshair target**: the optional name of the block, fluid or entity under the crosshair, with its distance in whole blocks up to 12; past that, the name only. Switched per run with `--crosshair` (ADR-0001).
-- **entities in view**: the optional list of entities the frame draws, nearest first: kind, where on the screen (fifths across, thirds down) and distance in whole blocks up to 12. Switched per run with `--entities` (ADR-0001).
+- **crosshair target**: the optional name of the block, fluid or entity under the crosshair, with its distance in whole blocks up to 12; past that, the name only. Switched per run with `--crosshair` (ADR-0030).
+- **entities in view**: the optional list of entities the frame draws, nearest first: kind, where on the screen (fifths across, thirds down) and distance in whole blocks up to 12. Switched per run with `--entities` (ADR-0030).
 - **entity**: a mob, player, dropped item or other non-block thing in the world. _Avoid_: object.
 - **executor** and **planner**: in the old experiments, a fast model that acts and a slower model that writes its instructions. Replaced by **mind**, **movement** and **instinct**.
 - **timing trace**: the spans a run writes to `timings.jsonl`: each frame fetch, model request and input post with its parts and the bridge's own times (`agent-ts/README.md`, "Timing traces"). Always on. `python -m liveeval timings` summarizes them.

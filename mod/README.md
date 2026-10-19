@@ -216,6 +216,6 @@ Hidden mode is switched on only by the JVM property `-Dlamo.hidden=true`; the co
 
 Use `tools/guard/guard` around every hidden launch; see `tools/run_hidden_client.py`. Mixin targets are checked in `MIXIN_TARGETS.md`.
 
-The macOS parts (Accessory policy, menu bar hint, NSWindow checks, the critical frame timer) run only on macOS (`IS_MAC` in `HiddenMode.kt`). On Linux the same GLFW hints apply and the limiter sleeps with `parkNanos`. The guard is a macOS tool. The client test on server-box ran under its own cage (`../RUNBOOK.md`).
+The macOS parts (Accessory policy, menu bar hint, NSWindow checks, the critical frame timer) run only on macOS (`IS_MAC` in `HiddenMode.kt`). On Linux the same GLFW hints apply and the limiter sleeps with `parkNanos`. The guard is a macOS tool. The client test on the server host ran under `cage`, a headless Wayland compositor, without the guard (`../RUNBOOK.md`).
 
 `runClient` has an explicit absolute working directory of `~/lamo-run`. Loom's runDir setting alone treats absolute paths as relative; the task override prevents runtime files from being written under the mounted source folder.

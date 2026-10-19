@@ -53,7 +53,7 @@ This runs as soon as a run is old enough to be quiet, not after `--days`. A cras
 
 ## Retention
 
-`python tools/logs_archive.py pack` (by hand or from cron) first exports sessions as above. It then packs each finished run older than 7 days (`--days`) into `logs/runs/<run-id>.tar.zst`, at zstd level 19 with long-distance matching. It reads the archive back and compares the sha256 of every file with the original before it removes the directory, and it puts `archived` on the index line. It never packs a run that is running, was killed, or still has a store. It also leaves a run alone that finished without an outcome (a smoke run). A second run changes nothing. `--dry-run` lists what it would do and touches nothing, `--keep-originals` keeps the directories.
+`python tools/logs_archive.py pack` (by hand or from cron) first exports sessions as above. It then packs each finished run older than 7 days (`--days`) into `logs/runs/<run-id>.tar.zst`, at zstd level 19 with long-distance matching. It reads the archive back and compares the sha256 of every file with the original before it removes the directory, and it puts `archived` on the index line. It never packs a run that is running, was killed, or still has a store. It also leaves a run alone that finished without an outcome (a live check). A second run changes nothing. `--dry-run` lists what it would do and touches nothing, `--keep-originals` keeps the directories.
 
 `python tools/logs_archive.py extract <run-id>` brings a run back and leaves a `.extracted` marker. After `--days` more days `pack` removes the extracted copy if it still matches the archive.
 

@@ -26,7 +26,7 @@ Console and RCON only (permission `lamo.admin`, default op; the tracked player i
 
 ## Output
 
-Data folder: `plugins/LamoTelemetry/` in the server directory on the server host (server-box: `~/lamo/server/server/plugins/LamoTelemetry/`).
+Data folder: `plugins/LamoTelemetry/` in the server directory on the server host.
 
 - `runs/<id>.jsonl`: every event while a run is open. One file per run, never overwritten.
 - `idle.jsonl`: discrete events (not tick samples) outside any run. Rolls over to `idle.1.jsonl` at 10 MB.
@@ -63,7 +63,7 @@ Every line has `tick` (server tick), `ms` (epoch ms on the server clock), `playe
 ssh <target> cat $MC_SERVER_DIR/server/plugins/LamoTelemetry/runs/<id>.jsonl
 ```
 
-`MC_SERVER_DIR` is the one in `run/site.env` (server-box: `lamo/server`). When the server runs on the client machine, liveeval reads the file from disk.
+`MC_SERVER_DIR` is the one in `run/site.env` (`RUNBOOK.md` has today's value). When the server runs on the client machine, liveeval reads the file from disk.
 
 This adds no listener, port or token. RCON replies are cut at 4096 bytes, too small for a minute of 20 Hz samples, so RCON carries only the commands and short JSON replies.
 

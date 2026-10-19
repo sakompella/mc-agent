@@ -33,8 +33,8 @@ OpenJev timing includes HTTP transport. Clef uses its existing local MLX timing.
 
 GB means decimal gigabytes. Process RSS comes from cumulative macOS `ru_maxrss`.
 MPS figures are maximum post-call samples, not hardware high-water marks. Unified
-memory accounting overlaps, so these columns must not be added. Separate initial
-smokes peaked at 2.707 GB RSS for 3B and 5.528 GB RSS for omni during download/load.
+memory accounting overlaps, so these columns must not be added. Separate first
+checks peaked at 2.707 GB RSS for 3B and 5.528 GB RSS for omni during download/load.
 The full runs reused cached weights. Earlier Clef and OpenJev results do not record
 comparable process memory.
 

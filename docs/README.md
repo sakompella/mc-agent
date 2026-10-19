@@ -7,7 +7,7 @@ Each file answers one question.
 | [adr/](adr/README.md) | What was decided, and who approved it? |
 | [AGENT_DESIGN.md](AGENT_DESIGN.md) | What shape does the agent have, and why? |
 | [CONTROL_CONTRACT.md](CONTROL_CONTRACT.md) | What must hold whenever control of `lamo` changes hands or input is sent? |
-| [STACK.md](STACK.md) | What are the server, client and bridge, and how do I watch? |
+| [STACK.md](STACK.md) | What are the server, client and bridge, and how do I watch it? |
 | [LIVE_TESTS.md](LIVE_TESTS.md) | How are agents scored in the game, and what did the tests show? |
 | [LOGS.md](LOGS.md) | What does a run log, where, and how long is it kept? |
 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | What is broken or unfinished, in priority order? |

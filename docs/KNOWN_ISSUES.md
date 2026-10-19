@@ -4,11 +4,11 @@ What is broken, weak or unfinished today, most important first. Measured results
 
 ## 1. Claims do not match reaching
 
-In the claim A/Bs of 2026-10-18 and 2026-10-19, today's agent claimed early in 1 to 6 of 20 runs per arm and missed a claim after reaching in 1 to 7. Most early claims come about 3 blocks from the gold's centre, where `liveeval` (2.5 blocks) does not count a reach. None of the tested fixes (a second look, a reach sentence, the crosshair target, a `done` choice for instinct) gave a clear gain; they live on unmerged branches. Whether 3 blocks should count as reaching a 2x2 block is open. `reached` from the server is the score; a claim never is.
+In the claim A/Bs of 2026-10-18 and 2026-10-19, today's agent claimed early in 1 to 6 runs per arm and missed a claim after reaching in 1 to 7 (A/Bs of 10 and 20 runs per arm; table in `LIVE_TESTS.md`). Most early claims come about 3 blocks from the gold's centre, where `liveeval` (2.5 blocks) does not count a reach. None of the tested fixes (a second look, a reach sentence, the crosshair target, a `done` choice for instinct) gave a clear gain; they live on unmerged branches. Whether 3 blocks should count as reaching a 2x2 block is open. `reached` from the server is the score; a claim never is.
 
 ## 2. Cruise drives past a reached target
 
-Most runs that reached the target and never claimed it drove through it: in the claim-next A/B, 22 of 27 went more than 5 blocks past, a median 2.2 s after reaching, and in 18 no picture reached the mind in between. Instinct often answers `stop` near the target (52 of 93 stops within 2.5 blocks, over 200 runs), but under the standing instruction its next answer drives on. Instinct has no answer for "the instruction is done". Two switches test fixes on unmerged branches: `--instinct-done` (`claim-next`) fixes most walk-offs and adds early hand-backs at about 3 blocks; `--stop-hands-back` (`stop-hands-back`, instinct's stop hands back to the mind) has no live result yet.
+Most runs that reached the target and never claimed it drove through it: in the claim-next A/B, 22 of 27 went more than 5 blocks past, a median 2.2 s after reaching, and in 18 no picture reached the mind in between. Instinct often answers `stop` near the target (52 of 93 stops within 2.5 blocks, over 200 runs), but under the standing instruction its next answer drives on. Instinct has no answer for "the instruction is done". Two switches test fixes on unmerged branches: `--instinct-done` (`claim-next`) cut walk-offs from 7 to 4 of 20 (not significant) and raised early claims from 1 to 5, from hand-backs at about 3 blocks; `--stop-hands-back` (`stop-hands-back`, instinct's stop hands back to the mind) has no live result yet.
 
 The mind can also call `reconsider` again and again with no new picture while a drive runs (run `20261019-060519-gold-6-careful-haiku`, 19.6 to 30.2 s).
 
@@ -36,4 +36,4 @@ Two rules are not yet met (`CONTROL_CONTRACT.md`, "Not yet met"): the mind's dir
 
 - A `liveeval` unit test took the live `run/arena.lock` while a compare waited on it (2026-10-18). Tests should use their own lock file.
 - `agent-ts` `bun test` failed one test in 1 of 3 full runs on 2026-10-19 (branch `stop-hands-back`), and passed in the other two. The test is not yet named.
-- World backups from 2026-10-09 (the first server's world and the old ClefBot player file) are in the ignored `backups/` folder of the main checkout. The server-box world was made fresh from the seed, so the old stone floor at the spawn is not in it.
+- World backups from 2026-10-09 (the first server's world and the old ClefBot player file) are in the ignored `backups/` folder of the main checkout. The current server host's world was made fresh from the seed, so the old stone floor at the spawn is not in it.

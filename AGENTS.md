@@ -38,7 +38,7 @@ Rules that are easy to break:
 - Never commit secrets. Keys live in `.env`, `run/site.env` and `~/.prime/agent/models.json`.
 - Commits are Conventional Commits. Don't push unless asked.
 - Agents write new ADRs only in `docs/adr/ai-approved/`. When a decision is extended, update its ADR rather than leaving it stale; an ADR merged into another becomes a short pointer.
-- Keep docs current: a change that makes a doc wrong fixes the doc in the same branch.
+- Keep docs current (the user, 2026-10-19: ADRs and docs are not left stale): a change that makes a doc wrong fixes the doc in the same branch.
 
 ## Agent skills
 

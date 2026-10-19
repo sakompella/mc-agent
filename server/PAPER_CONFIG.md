@@ -6,7 +6,7 @@ Sources: https://docs.papermc.io/paper/vanilla and https://gist.github.com/Earth
 
 ## Location
 
-The server runs on the server host that `run/site.env` names, today server-box, started over ssh with `server/run.sh`, with no systemd unit. It can also run on the client machine, and the old VM is an unused fallback. Layout and operation are in `RUNBOOK.md` ("Set up a server", "Server on server-box").
+The server runs on the server host that `run/site.env` names (which machine: `RUNBOOK.md`), started over ssh with `server/run.sh`, with no systemd unit. It can also run on the client machine, and the old VM is an unused fallback. Layout and operation are in `RUNBOOK.md` ("Set up a server", "Server on server-box").
 
 - Files: all inputs are in git. `tools/mc.sh sync-server` builds a server directory from them: the pinned Paper jar (sha256 matches `PAPER_SHA256` in `run.sh`), `server.properties` from `server.properties.template` plus `run/site.env`, `whitelist.json` from `whitelist.txt`, `config/`, `spigot.yml`, `eula.txt`, and `plugin-config/` (spark profiler off, bStats off). It also builds the `lamo-telemetry` plugin and installs its jar in `plugins/` (`../server-plugin/lamo-telemetry/README.md`). Seed 424242, same flags on every host.
 - Process: `server/run.sh start paper` detaches and `run` stays in the foreground; `tools/mc.sh up` and `down` drive it, over ssh when `MC_SERVER_SSH` is set. Nothing restarts it after a crash. `server/clef-mc.service` is the unit of the old VM setup and is unused.
@@ -16,7 +16,7 @@ The server runs on the server host that `run/site.env` names, today server-box, 
 
 ## JVM
 
-`run.sh` passes Aikar's flags to the paper variant, with `-Xms256M -Xmx3G` (the user's choice; Aikar recommends Xms=Xmx). Java 21 accepts every flag. On Linux with Nix (server-box) `run.sh` builds a pinned `jdk21_headless` (OpenJDK 21.0.12.1) from a fixed nixpkgs revision, so every host runs the same build. Linux without Nix uses `java` from the PATH (the VM used apt's `openjdk-21-jre-headless`); a Mac uses its JDK 21.
+`run.sh` passes Aikar's flags to the paper variant, with `-Xms256M -Xmx3G` (the user's choice; Aikar recommends Xms=Xmx). Java 21 accepts every flag. On Linux with Nix `run.sh` builds a pinned `jdk21_headless` (OpenJDK 21.0.12.1) from a fixed nixpkgs revision, so every host runs the same build. Linux without Nix uses `java` from the PATH (the VM used apt's `openjdk-21-jre-headless`); a Mac uses its JDK 21.
 
 ## Redstone
 

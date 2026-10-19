@@ -22,7 +22,7 @@ Cost shapes it too. Instinct's decision calls (Perplexity Decider through OpenRo
 | GUI controller | Sonnet 5.5 at low effort. Takes over whenever the screen isn't the game world (inventory, containers, crafting, menus) and clicks points of the screen (ADR-0039), then hands back. |
 | Observation hub | Keeps only the newest frame, plus the screen and HUD state the mod reports, and notices changes: health dropped, a screen opened, a death. |
 | Input controller | The only part that sends input. It renews holds in short leases, fences off stale commands and reports what the bridge applied. |
-| Session reducer | The one durable reducer. It orders events, decides what wakes the mind, and admits or refuses every reply (control contract). |
+| Session controller | The one durable reducer. It orders events, decides what wakes the mind, and admits or refuses every reply (control contract). |
 | Recorder | Writes everything to the run directory for logs and replay (`LOGS.md`). Models never read it. |
 
 Tools that start something in the game (`move`, `mode`, `stop`, `interact`, `look`, `press`, `gui`) are async: they reply "running" at once and report the result later as an event. A tool may block and answer directly only when it is quick and doesn't touch the game (`notes`, `recall`, `say`, `reconsider`).
