@@ -2,6 +2,9 @@ package dev.lamo
 
 import java.util.concurrent.atomic.AtomicLong
 
+/** `frame=<X-Frame-Id>` in a read's query: a frame id has no sign, no leading zero and at most 19 digits. The one group is the id. */
+internal const val FRAME_PARAM = "frame=(0|[1-9][0-9]{0,18})"
+
 /** The read of the frame [frameId] (the frame's X-Frame-Id), computed at System.nanoTime [computedAt]. */
 internal class FrameRead<T>(val frameId: Long, val computedAt: Long, val report: T)
 
