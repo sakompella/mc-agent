@@ -1,4 +1,6 @@
+import math
 import random
+import time
 import unittest
 
 from liveeval.run import Sample
@@ -10,6 +12,7 @@ from liveeval.session_score import (
     falls,
     fluid_seconds,
     gate,
+    enclosing_circle,
     stuck_spans,
     target_stats,
     thin,
@@ -90,6 +93,77 @@ class StuckSpans(unittest.TestCase):
         self.assertIs(kept[0], samples[0])
         self.assertIs(kept[-1], samples[-1])
         self.assertTrue(all(b.t - a.t >= 1.0 - 1e-9 for a, b in zip(kept, kept[1:-1])))
+
+
+def brute_radius(points: list[tuple[float, float]]) -> float:
+    """The smallest circle round the points, by trying every circle through two or three of them and keeping the smallest that holds all."""
+    if len(points) == 1:
+        return 0.0
+    candidates = []
+    for i, a in enumerate(points):
+        for j in range(i + 1, len(points)):
+            candidates.append(((a[0] + points[j][0]) / 2, (a[1] + points[j][1]) / 2))
+            for k in range(j + 1, len(points)):
+                b, c = points[j], points[k]
+                d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]))
+                if abs(d) > 1e-12:
+                    candidates.append((
+                        ((a[0] ** 2 + a[1] ** 2) * (b[1] - c[1]) + (b[0] ** 2 + b[1] ** 2) * (c[1] - a[1]) + (c[0] ** 2 + c[1] ** 2) * (a[1] - b[1])) / d,
+                        ((a[0] ** 2 + a[1] ** 2) * (c[0] - b[0]) + (b[0] ** 2 + b[1] ** 2) * (a[0] - c[0]) + (c[0] ** 2 + c[1] ** 2) * (b[0] - a[0])) / d,
+                    ))
+    return min(max(math.dist(centre, p) for p in points) for centre in candidates)
+
+
+class EnclosingCircle(unittest.TestCase):
+    def test_the_radius_matches_brute_force_on_random_point_sets(self):
+        for seed in range(300):
+            rng = random.Random(seed)
+            points = [(rng.uniform(-5, 5), rng.uniform(-5, 5)) for _ in range(rng.randint(1, 9))]
+            cx, cz, r = enclosing_circle(points)
+            self.assertAlmostEqual(r, brute_radius(points), places=6, msg=f"seed {seed}")
+            self.assertTrue(all(math.dist((cx, cz), p) <= r + 1e-6 for p in points), f"seed {seed}: a point is outside")
+
+    def test_points_in_a_line_duplicates_and_lattices_are_handled(self):
+        self.assertAlmostEqual(enclosing_circle([(0, 0), (1, 0), (2, 0), (4, 0)])[2], 2.0)
+        self.assertEqual(enclosing_circle([(1, 1)] * 5)[2], 0.0)
+        lattice = [(x, z) for x in range(-2, 3) for z in range(-2, 3)]
+        self.assertAlmostEqual(enclosing_circle(lattice)[2], 2 * math.sqrt(2))
+
+
+class StuckCircle(unittest.TestCase):
+    def test_points_on_a_3_block_circle_but_not_in_a_3_block_box_are_stuck(self):
+        # (+-3, 0) and (0, +-3): the bounding box's half-diagonal is 4.24, the smallest circle's radius 3
+        ring = [(3.0, 0.0), (0.0, 3.0), (-3.0, 0.0), (0.0, -3.0)]
+        samples = [Sample(float(t), *(ring[t % 4][0], 77.0, ring[t % 4][1])) for t in range(90)]
+        self.assertEqual(len(stuck_spans(samples)[0]), 1)
+        wider = [(3.2, 0.0), (0.0, 3.2), (-3.2, 0.0), (0.0, -3.2)]
+        self.assertEqual(stuck_spans([Sample(float(t), wider[t % 4][0], 77.0, wider[t % 4][1]) for t in range(90)])[0], [])
+
+    def test_every_stay_fits_a_circle_and_none_can_be_extended_by_one_more_sample(self):
+        for seed in range(25):
+            rng = random.Random(seed)
+            x = z = 0.0
+            samples = []
+            for t in range(400):
+                x, z = x + rng.uniform(-0.9, 0.9), z + rng.uniform(-0.9, 0.9)
+                samples.append(Sample(float(t), x, 77.0, z))
+            spans, longest = stuck_spans(samples, radius=1.5, min_s=3.0)
+            by_t = {s.t: s for s in samples}
+            for span in spans:
+                inside = [(s.x, s.z) for s in samples if span.start_s <= s.t <= span.end_s]
+                self.assertLessEqual(brute_radius(inside), 1.5 + 1e-6, f"seed {seed}")
+                after = by_t.get(span.end_s + 1.0)
+                if after is not None:
+                    self.assertGreater(brute_radius([*inside, (after.x, after.z)]), 1.5 - 1e-6, f"seed {seed}: the stay could run on")
+            self.assertGreaterEqual(longest, max((s.duration_s for s in spans), default=0.0))
+
+    def test_an_hour_of_jitter_in_one_spot_is_one_span_and_quick(self):
+        rng = random.Random(1)
+        samples = [Sample(t * 0.05, rng.uniform(-1, 1), 77.0, rng.uniform(-1, 1)) for t in range(72000)]
+        started = time.monotonic()
+        spans, _ = stuck_spans(samples)
+        self.assertEqual(len(spans), 1)
+        self.assertLess(time.monotonic() - started, 5.0)
 
 
 def column(ys: list[float], dt: float = 0.05) -> list[Sample]:

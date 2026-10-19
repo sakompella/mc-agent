@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import bisect
 import math
+import random
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -64,27 +65,69 @@ def thin(samples: Sequence[Sample], step: float = SAMPLE_STEP_S) -> list[Sample]
     return kept
 
 
+Circle = tuple[float, float, float]  # centre x, centre z, radius
+CIRCLE_SLACK = 1e-9
+
+
+def _inside(c: Circle, x: float, z: float) -> bool:
+    return math.hypot(x - c[0], z - c[1]) <= c[2] + CIRCLE_SLACK
+
+
+def _through_two(a: tuple[float, float], b: tuple[float, float]) -> Circle:
+    return (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, math.dist(a, b) / 2
+
+
+def _through_three(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]) -> Circle:
+    d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]))
+    if abs(d) < CIRCLE_SLACK:  # in a line: the widest pair spans them
+        return max((_through_two(a, b), _through_two(a, c), _through_two(b, c)), key=lambda circle: circle[2])
+    ux = ((a[0] ** 2 + a[1] ** 2) * (b[1] - c[1]) + (b[0] ** 2 + b[1] ** 2) * (c[1] - a[1]) + (c[0] ** 2 + c[1] ** 2) * (a[1] - b[1])) / d
+    uz = ((a[0] ** 2 + a[1] ** 2) * (c[0] - b[0]) + (b[0] ** 2 + b[1] ** 2) * (a[0] - c[0]) + (c[0] ** 2 + c[1] ** 2) * (b[0] - a[0])) / d
+    return ux, uz, math.dist((ux, uz), a)
+
+
+def enclosing_circle(points: Sequence[tuple[float, float]]) -> Circle:
+    """The smallest circle with every point inside (Welzl's algorithm in its incremental form; the shuffle, with a fixed seed, keeps it linear in expectation)."""
+    shuffled = list(points)
+    random.Random(0).shuffle(shuffled)
+    circle: Circle = (0.0, 0.0, -1.0)
+    for i, p in enumerate(shuffled):
+        if _inside(circle, *p):
+            continue
+        circle = (p[0], p[1], 0.0)
+        for j, q in enumerate(shuffled[:i]):
+            if _inside(circle, *q):
+                continue
+            circle = _through_two(p, q)
+            for r in shuffled[:j]:
+                if not _inside(circle, *r):
+                    circle = _through_three(p, q, r)
+    return circle
+
+
 def stuck_spans(samples: Sequence[Sample], radius: float = STUCK_RADIUS, min_s: float = STUCK_SECONDS) -> tuple[list[StuckSpan], float]:
-    """(the stays longer than `min_s`, the longest stay in seconds). A stay is a run of samples that fit in a circle of `radius` blocks, horizontally:
-    the circle round the middle of their bounding box, so a run that is too wide for it ends the stay. A stay starts at the first sample
-    that is not part of the stay before it. A long stay is reported once and the scan resumes after it, so spans never overlap."""
+    """(the stays longer than `min_s`, the longest stay in seconds). A stay is a run of samples that fit in some circle of `radius` blocks,
+    horizontally. A stay starts at the first sample that is not part of the stay before it, and runs while the smallest circle round its
+    samples keeps within `radius`. A long stay is reported once and the scan resumes after it, so spans never overlap."""
     points = thin(samples)
     spans: list[StuckSpan] = []
     longest, i = 0.0, 0
     while i < len(points):
-        x0 = x1 = points[i].x
-        z0 = z1 = points[i].z
-        last = i
+        window = [(points[i].x, points[i].z)]
+        circle, last = (window[0][0], window[0][1], 0.0), i
         while last + 1 < len(points):
-            n = points[last + 1]
-            if math.hypot(max(x1, n.x) - min(x0, n.x), max(z1, n.z) - min(z0, n.z)) / 2 > radius:
-                break
-            x0, x1, z0, z1 = min(x0, n.x), max(x1, n.x), min(z0, n.z), max(z1, n.z)
+            n = (points[last + 1].x, points[last + 1].z)
+            if not _inside(circle, *n):
+                grown = enclosing_circle([*window, n])
+                if grown[2] > radius:
+                    break
+                circle = grown
+            window.append(n)
             last += 1
         length = points[last].t - points[i].t
         longest = max(longest, length)
         if length > min_s:
-            spans.append(StuckSpan(points[i].t, points[last].t, (x0 + x1) / 2, (z0 + z1) / 2))
+            spans.append(StuckSpan(points[i].t, points[last].t, circle[0], circle[1]))
             i = last + 1
         else:
             i += 1

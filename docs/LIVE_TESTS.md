@@ -215,7 +215,7 @@ A target is the four surface blocks of a waypoint replaced by gold, so the groun
 | `targets_placed`, `targets_reached`, `targets_per_10min` | Targets shown and reached, and the rate per 10 minutes |
 | `time_to_target_s`, `time_to_target_median_s`, `time_to_target_max_s` | Placement to reach, from the agent's start for the first target |
 | `longest_without_reach_s` | The longest wait for one target, counting the last open one up to the session's end |
-| `stuck_spans`, `longest_stay_s` | Stays longer than 60 s inside a 3 block circle (the middle of the bounding box of the positions, horizontally), measured on positions thinned to one a second, and the longest stay found, so you see how close a session came |
+| `stuck_spans`, `longest_stay_s` | Stays longer than 60 s that fit in some circle of radius 3 blocks (the smallest circle round the positions, horizontally), measured on positions thinned to one a second, and the longest stay found, so you see how close a session came |
 | `deaths`, `damage_by_cause`, `lava_entries`, `fluid_s`, `falls` | Deaths (server, else the scoreboard), damage and lava from server events (null without them), seconds in water, and drops of more than 3 blocks without a landing |
 | `claims` | How many claims the agent made and how many came within 2.5 and 3.5 blocks of the target then shown. Informational: a claim never counts as reaching |
 | `gate` | `no_stuck_span`, `no_death`, `pace_ok` (at least 3 targets per 10 minutes, a guess to check against the first sessions, so that standing still cannot pass) and `passed` |
