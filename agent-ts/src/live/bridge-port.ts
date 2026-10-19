@@ -54,6 +54,8 @@ export type BridgePortOptions = {
 	sendChatTimeoutMs?: number;
 	/** Ask the mod for its height grid with every frame (`--height-grid`). Off by default: then `/height-grid` is never requested. */
 	heightGrid?: boolean;
+	/** With the height grid, also ask for the name of what the rays met in each column (`--grid-names`, `?names=1`). Off by default: then the request is as before. */
+	gridNames?: boolean;
 	/** The same for the crosshair target (`--crosshair`, `/crosshair`). */
 	crosshair?: boolean;
 	/** The same for the entities in view (`--entities`, `/entities`). */
@@ -174,6 +176,13 @@ export class BridgePort implements GamePortV2 {
 
 	private now = (): number => this.options.clock.now();
 
+	private readonly parseGrid = (raw: JsonValue) => parseHeightGrid(raw, this.options.gridNames === true);
+
+	/** What follows `?frame=N` for a read: the height grid asks for names on a run that wants them. */
+	private extraQuery(name: ReadName): string {
+		return name === "heightGrid" && this.options.gridNames === true ? "&names=1" : "";
+	}
+
 	private get(path: string): Promise<Result<Response, PortError>> {
 		return Result.tryPromise({
 			try: () => this.send(`${this.options.baseUrl}${path}`, { headers: this.auth, signal: AbortSignal.timeout(this.timeoutMs) }),
@@ -211,7 +220,7 @@ export class BridgePort implements GamePortV2 {
 	 * apart, until each of them has come.
 	 */
 	async warmReads(): Promise<void> {
-		await Promise.all([this.read("heightGrid", 0, parseHeightGrid), this.read("crosshair", 0, parseCrosshair), this.read("entities", 0, parseEntities)]);
+		await Promise.all([this.read("heightGrid", 0, this.parseGrid), this.read("crosshair", 0, parseCrosshair), this.read("entities", 0, parseEntities)]);
 
 		for (let attempt = 0; attempt < 20; attempt++) {
 			const awaited = READ_NAMES.filter((name) => this.endpoints[name] === "on");
@@ -276,7 +285,7 @@ export class BridgePort implements GamePortV2 {
 		const bodyMs = sinceStart();
 		this.noteScreen(seq, screenIdOf(response.headers.get("X-Screen-Id")));
 		const capturedAtUtc = new Date(Number.isFinite(captured) ? captured : Date.now() - age).toISOString();
-		const [heightGrid, crosshair, entities] = await Promise.all([this.read("heightGrid", seq, parseHeightGrid), this.read("crosshair", seq, parseCrosshair), this.read("entities", seq, parseEntities)]);
+		const [heightGrid, crosshair, entities] = await Promise.all([this.read("heightGrid", seq, this.parseGrid), this.read("crosshair", seq, parseCrosshair), this.read("entities", seq, parseEntities)]);
 		trace.write({ ...answered, frame: seq, body_ms: bodyMs, bytes: png.byteLength, age_ms: age, reads_ms: tenths(sinceStart() - bodyMs), ms: sinceStart() });
 
 		return Result.ok({ ref: { boot: this.boot, seq }, png, ageMsAtFetch: age, capturedAtUtc, screen, heightGrid, crosshair, entities });
@@ -300,7 +309,7 @@ export class BridgePort implements GamePortV2 {
 	 */
 	private async read<T>(name: ReadName, seq: number, parse: (raw: JsonValue) => Result<T, unknown>): Promise<T | null> {
 		if (this.endpoints[name] !== "on") return null;
-		const answer = await this.get(`${READ_PATH[name]}?frame=${seq}`);
+		const answer = await this.get(`${READ_PATH[name]}?frame=${seq}${this.extraQuery(name)}`);
 
 		if (answer.isErr()) return null;
 

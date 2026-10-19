@@ -84,21 +84,52 @@ class HeightGridTest {
         assertEquals(heights.exact == null, text.endsWith("?"), "a ? marks exactly the cells without an exact height: $text")
     }
 
+    private val lavaAhead = mapOf(BlockColumn(0, 1) to ColumnNames.Top("Grass Block", fluid = false), BlockColumn(0, 2) to ColumnNames.Top("Lava", fluid = true))
+
+    private fun report() = HeightGrid.report(mapOf(BlockColumn(0, 1) to ColumnHeights(h(0), h(0))), lavaAhead, BlockColumn(0, 0), 12.0)
+
     @Test
-    fun theWireHasExactlyTheseKeys() {
-        val report = HeightGrid.report(mapOf(BlockColumn(0, 1) to ColumnHeights(h(0), h(0))), BlockColumn(0, 0), 12.0)
-        val json = Gson().toJsonTree(report.wire()).asJsonObject
+    fun withoutNamesTheWireIsExactlyWhatItWasBeforeNamesExisted() {
+        val json = Gson().toJsonTree(report().wire(withNames = false)).asJsonObject
         assertEquals(setOf("turn", "rows"), json.keySet())
         assertEquals("grid turned 15° left of your view", json.get("turn").asString)
         assertEquals(listOf("?", "?", "?", "?", "?"), json.getAsJsonArray("rows")[0].asJsonArray.map { it.asString })
         assertEquals(listOf("0", "?", "?", "?", "?"), json.getAsJsonArray("rows")[2].asJsonArray.map { it.asString })
-        assertEquals(setOf("turn", "rows"), HeightGridReport::class.java.declaredFields.map { it.name }.toSet())
+        assertEquals(
+            """{"turn":"grid turned 15° left of your view","rows":[["?","?","?","?","?"],["?","?","?","?","?"],["0","?","?","?","?"],["?","?","?","?","?"],["?","?","?","?","?"]]}""",
+            Gson().toJson(report().wire(withNames = false)),
+        )
     }
 
     @Test
-    fun aGridIsFiveByFive() {
-        assertThrows<IllegalArgumentException> { HeightGridReport("grid lined up with your view", List(5) { List(4) { "?" } }) }
-        assertThrows<IllegalArgumentException> { HeightGridReport("grid lined up with your view", List(4) { List(5) { "?" } }) }
+    fun withNamesTheWireAddsTheNamesAndAFluidCellLosesItsHeightAndKeepsItsNulls() {
+        val json = Gson().toJsonTree(report().wire(withNames = true)).asJsonObject
+        assertEquals(setOf("turn", "rows", "names"), json.keySet())
+        val centreRow = json.getAsJsonArray("rows")[2].asJsonArray
+        assertEquals(listOf("0", null, "?", "?", "?"), centreRow.map { if (it.isJsonNull) null else it.asString })
+        assertEquals(report().wire(withNames = false)["rows"].let { (it as List<*>)[0] }, json.getAsJsonArray("rows")[0].asJsonArray.map { it.asString })
+        val centre = json.getAsJsonArray("names")[2].asJsonArray
+        assertEquals(listOf("Grass Block", "Lava", null, null, null), centre.map { if (it.isJsonNull) null else it.asString })
+        assertTrue(Gson().toJson(report().wire(withNames = true)).contains(""""names":[[null,null,null,null,null],"""))
+    }
+
+    @Test
+    fun theReportHasNoOtherFieldThanTheAllowList() {
+        assertEquals(setOf("turn", "rows", "names", "fluid"), HeightGridReport::class.java.declaredFields.map { it.name }.toSet())
+    }
+
+    @Test
+    fun aGridItsNamesAndItsFluidCellsAreFiveByFiveAndANameIsADisplayName() {
+        val turn = "grid lined up with your view"
+        val cells = List(5) { List(5) { "?" } }
+        val noNames = List(5) { List<String?>(5) { null } }
+        val noFluid = List(5) { List(5) { false } }
+        assertThrows<IllegalArgumentException> { HeightGridReport(turn, List(5) { List(4) { "?" } }, noNames, noFluid) }
+        assertThrows<IllegalArgumentException> { HeightGridReport(turn, List(4) { List(5) { "?" } }, noNames, noFluid) }
+        assertThrows<IllegalArgumentException> { HeightGridReport(turn, cells, List(5) { List<String?>(4) { null } }, noFluid) }
+        assertThrows<IllegalArgumentException> { HeightGridReport(turn, cells, noNames.mapIndexed { i, row -> if (i == 3) row.mapIndexed { j, _ -> if (j == 1) "Stone 5" else null } else row }, noFluid) }
+        assertThrows<IllegalArgumentException> { HeightGridReport(turn, cells, noNames, List(5) { List(4) { false } }) }
+        assertThrows<IllegalArgumentException> { HeightGridReport(turn, cells, noNames, List(5) { List(5) { true } }) }
     }
 
     private companion object {

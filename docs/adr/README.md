@@ -9,7 +9,7 @@ Rules:
 
 - New decisions an agent makes go in `ai-approved/`.
 - Move an ADR to `human-approved/` only when the user explicitly approves it, and update its `Approved by` line with who and when.
-- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0041.
+- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0042.
 - To change a decision, write a new ADR that supersedes the old one, and set the old one's status to `superseded by NNNN`.
 - ADRs hold no machine-specific facts: no host names, addresses or per-machine paths. Name a role (client machine, server host, inference host); which machine holds it lives in `RUNBOOK.md` and `CONTEXT.md`.
 
@@ -55,3 +55,4 @@ Rules:
 | [0038](ai-approved/0038-review-hears-damage.md) | The cruise review hears the damage since the last review | agent |
 | [0039](ai-approved/0039-gui-click-at-a-point.md) | The bridge clicks a point of the screen, not a slot index | agent |
 | [0040](ai-approved/0040-machine-roles-server-on-any-host.md) | Machine roles; the server runs on any host that `run/site.env` names (supersedes 0002) | agent |
+| [0041](human-approved/0041-height-grid-cells-may-carry-names.md) | Height-grid cells may carry names, on a switch; a fluid cell shows its name alone (amends 0030) | user |
