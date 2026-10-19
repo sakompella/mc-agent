@@ -156,6 +156,22 @@ class Generated(unittest.TestCase):
                 scene = Scene.from_seed(family, seed)
                 self.assertEqual(L.wall_detour(scene, start_view(scene)), "no_wall")
 
+    def test_the_gold_on_a_step_is_labelled_at_its_height_and_the_step_top_is_ground(self):
+        for seed in SEEDS:
+            scene = Scene.from_seed("step_beside", seed)
+            step = scene.of("step")[0].rect
+            self.assertEqual(L.gold_centre(scene)[1], scene.ground_y + 1.5, seed)
+            self.assertNotEqual(L.gold_visibility(scene, start_view(scene)), "none", seed)
+            on_top = L.View(step.x0 + 0.5, scene.ground_y + 1, step.z0 + 0.5, 0, 5)
+            self.assertTrue(L.on_ground_level(scene, on_top), seed)
+            self.assertFalse(L.on_ground_level(scene, replace(on_top, y=scene.ground_y + 1.4)), seed)
+            self.assertIn((step.x0, scene.ground_y, step.z0), L._occluders(scene))
+
+    def test_a_doorway_gets_no_way_round_label(self):
+        for seed in SEEDS:
+            scene = Scene.from_seed("doorway", seed)
+            self.assertIsNone(L.wall_detour(scene, start_view(scene)), seed)
+
     def test_every_start_is_clear_of_hazards_closer_than_its_clearance(self):
         for family in ("lava", "cliff", "two_pools"):
             for seed in SEEDS:

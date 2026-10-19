@@ -2,7 +2,7 @@
 
     python -m liveeval gold|lava|search|<family>:<seed> [--seconds N] [--agent-cmd CMD --label NAME]
     python -m liveeval restore
-    python -m liveeval compare|report|sheet|spatial ...   (see compare.py, report.py, sheet.py and spatial.py)
+    python -m liveeval compare|report|sheet|spatial|timings ...   (see compare.py, report.py, sheet.py, spatial.py and timings.py)
     python -m liveeval chat [--name tb_alpha]   (a test bot talks to the agent, see chat.py)
 
 A scene is `liveeval.scene.Scene`. `gold`, `lava` and `search` are seed 0 of those families. The agent is any command that
@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
 from rcon import Rcon  # noqa: E402
 
-from liveeval import server_telemetry  # noqa: E402
+from liveeval import server_telemetry, timings  # noqa: E402
 from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, VERTICAL_FOV, Scene  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -70,8 +70,16 @@ class Sample:
     z: float
 
 
+class PlayerOffline(Exception):
+    """The player was not on the server during the run, for example after the client's machine slept. The run says nothing about the agent."""
+
+
 def read_position(rcon: Rcon) -> tuple[float, float, float]:
-    x, y, z = map(float, re.findall(r"-?\d+\.\d+", rcon.command(f"data get entity {PLAYER} Pos")))
+    reply = rcon.command(f"data get entity {PLAYER} Pos")
+    numbers = re.findall(r"-?\d+\.\d+", reply)
+    if len(numbers) != 3:
+        raise PlayerOffline(f"no position for {PLAYER}: {reply[:200]}")
+    x, y, z = map(float, numbers)
     return x, y, z
 
 
@@ -262,12 +270,14 @@ def restore_world(rcon: Rcon) -> None:
 
 
 @contextmanager
-def arena_lock(path: Path = ARENA_LOCK) -> Iterator[None]:
-    """Exclusive flock on the arena, so concurrent live runs queue up instead of rebuilding the same blocks under each other.
+def arena_lock(path: Path | None = None) -> Iterator[None]:
+    """Exclusive flock on the arena (`ARENA_LOCK` unless `path` is given), so concurrent live runs queue up instead of rebuilding the
+    same blocks under each other. `ARENA_LOCK` is read at the call, so a test that patches it never takes the real lock.
 
     The kernel drops the lock when the process dies, so a crashed run never leaves a stale lock. The notice goes to stderr
     because stdout carries the result line.
     """
+    path = path or ARENA_LOCK
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as lock:
         try:
@@ -448,6 +458,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
     result |= score_on_server(log, server_run, server_stop, server_unavailable, started_wall, result, scene)
     scored = result["server"] if result["server"]["status"] == "ok" else result
     result |= claim_stats(run_dir / "events.jsonl", started_wall, scored["time_to_reach_s"], outcome)
+    result["timings"] = timings.main_spans(run_dir)
     (run_dir / "result.json").write_text(json.dumps(result))
     index_run(run_dir)
     return result
@@ -464,7 +475,7 @@ def agent_label(agent_cmd: list[str], label: str | None) -> str:
 
 
 def main() -> None:
-    if len(sys.argv) > 1 and sys.argv[1] in ("compare", "report", "sheet", "spatial", "chat"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("compare", "report", "sheet", "spatial", "chat", "timings"):
         importlib.import_module(f"liveeval.{sys.argv[1]}").main(sys.argv[2:])
         return
     parser = argparse.ArgumentParser()

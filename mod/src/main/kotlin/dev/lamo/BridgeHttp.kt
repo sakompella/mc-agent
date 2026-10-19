@@ -7,6 +7,7 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.net.URLDecoder
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.Semaphore
 import java.util.regex.Pattern
 import javax.imageio.IIOImage
@@ -18,16 +19,19 @@ internal object BridgeHttp {
 
     private val gson = Gson()
     private val frameQuery = Regex("frame=(0|[1-9][0-9]{0,18})")
+    private const val NAMES_QUERY = "&names=1"
+    private val heightGridQuery = Regex("${frameQuery.pattern}(${Regex.escape(NAMES_QUERY)})?")
     private val chatQuery = Regex("after=(0|[1-9][0-9]{0,17})")
     private val encoders = Semaphore(2)
-    private val frameOptions = setOf("format", "width", "height", "quality")
+    private val frameOptions = setOf("format", "width", "height", "quality", "level")
 
     // java.lang.String.split semantics: trailing empty parts are dropped, so "width=1&" is valid.
     private val queryParts = Pattern.compile("&")
 
     fun handle(x: HttpExchange, config: BridgeConfig) {
+        val received = System.nanoTime()
         try {
-            route(x, config)
+            route(x, config, received)
         } catch (e: IllegalArgumentException) {
             json(x, 400, mapOf("error" to (e.message ?: "Invalid request")))
         } catch (e: Exception) {
@@ -38,7 +42,13 @@ internal object BridgeHttp {
         }
     }
 
-    private fun route(x: HttpExchange, config: BridgeConfig) {
+    /** A `Server-Timing` header value: each part's duration in ms, to 0.1 ms, e.g. `encode;dur=8.4, serve;dur=9.0`. */
+    internal fun serverTiming(vararg parts: Pair<String, Double>) = parts.joinToString(", ") { (name, ms) -> "$name;dur=${"%.1f".format(Locale.ROOT, ms)}" }
+
+    private fun msSince(nanos: Long) = (System.nanoTime() - nanos) / 1e6
+
+    /** [received] is the request's arrival in System.nanoTime; a timed answer reports the time from it to its headers as `serve`. */
+    private fun route(x: HttpExchange, config: BridgeConfig, received: Long) {
         val headers = x.requestHeaders
         if (!config.allowlist.allows(x.remoteAddress.address)) return json(x, 403, mapOf("error" to "Source address not allowed"))
         if (headers.containsKey("Origin")) return json(x, 403, mapOf("error" to "Browser origins are not allowed"))
@@ -78,13 +88,16 @@ internal object BridgeHttp {
             "/input" -> {
                 if (method == "GET") {
                     val applied = Lamo.INPUT.applied
-                    return json(x, 200, mapOf("applied_seq" to applied.seq, "applied_at_ms" to applied.atMs, "now_ms" to System.currentTimeMillis(), "refused_seqs" to applied.refused))
+                    return json(x, 200, mapOf("applied_seq" to applied.seq, "applied_at_ms" to applied.atMs, "received_at_ms" to applied.receivedAtMs, "now_ms" to System.currentTimeMillis(), "refused_seqs" to applied.refused))
                 }
                 expect(method, "POST")
+                val receivedAtMs = System.currentTimeMillis()
                 val body = x.requestBody.readNBytes(MAX_BODY_BYTES + 1)
                 require(body.size <= MAX_BODY_BYTES) { "Body exceeds $MAX_BODY_BYTES bytes" }
                 val input = InputRequest.parse(String(body))
-                val seq = Lamo.INPUT.offer(input) ?: return json(x, 429, mapOf("error" to "Input queue full"))
+                val seq = Lamo.INPUT.offer(input, receivedAtMs) ?: return json(x, 429, mapOf("error" to "Input queue full"))
+                x.responseHeaders.set("X-Received-At-Ms", receivedAtMs.toString())
+                x.responseHeaders.set("Server-Timing", serverTiming("serve" to msSince(received)))
                 json(x, 202, mapOf("ok" to true, "seq" to seq))
             }
             "/chat" -> when (method) {
@@ -103,8 +116,9 @@ internal object BridgeHttp {
             }
             "/height-grid" -> {
                 expect(method, "GET")
-                val grid = frameRead(x, Lamo.heightGrids) ?: return json(x, 503, mapOf("error" to "No height grid for that frame"))
-                json(x, 200, grid.wire())
+                val query = frameMatch(x, heightGridQuery)
+                val grid = frameRead(x, Lamo.heightGrids, query) ?: return json(x, 503, mapOf("error" to "No height grid for that frame"))
+                json(x, 200, grid.wire(withNames = query.groupValues[2].isNotEmpty()))
             }
             "/crosshair" -> {
                 expect(method, "GET")
@@ -118,7 +132,7 @@ internal object BridgeHttp {
             }
             "/frame" -> {
                 expect(method, "GET")
-                frame(x)
+                frame(x, received)
             }
             else -> json(x, 404, mapOf("error" to "Not found"))
         }
@@ -146,11 +160,13 @@ internal object BridgeHttp {
         )
     }
 
+    /** The request's whole query as [query] matches it, whose first group is the frame; 400 when it does not match. */
+    private fun frameMatch(x: HttpExchange, query: Regex = frameQuery): MatchResult =
+        requireNotNull(query.matchEntire(x.requestURI.rawQuery ?: "")) { "Expected frame=<X-Frame-Id of a frame>" }
+
     /** The read of the frame the request names, or null while there is none; the request also keeps reads of that kind coming. */
-    private fun <T> frameRead(x: HttpExchange, lease: ReadLease<T>): T? {
-        val frame = frameQuery.matchEntire(x.requestURI.rawQuery ?: "")?.groupValues?.get(1)?.toLong()
-        requireNotNull(frame) { "Expected frame=<X-Frame-Id of a frame>" }
-        val read = lease.request(frame, System.nanoTime()) ?: return null
+    private fun <T> frameRead(x: HttpExchange, lease: ReadLease<T>, query: MatchResult = frameMatch(x)): T? {
+        val read = lease.request(query.groupValues[1].toLong(), System.nanoTime()) ?: return null
         x.responseHeaders.set("X-Frame-Id", read.frameId.toString())
         return read.report
     }
@@ -186,13 +202,14 @@ internal object BridgeHttp {
         return n
     }
 
-    private fun frame(x: HttpExchange) {
+    private fun frame(x: HttpExchange, received: Long) {
         val q = query(x.requestURI.rawQuery)
         val format = q["format"] ?: "jpeg"
         require(format == "jpeg" || format == "png") { "format must be jpeg or png" }
         val width = integer(q, "width", 640, 1..1920)
         val height = integer(q, "height", 360, 1..1080)
         val quality = integer(q, "quality", 85, 1..100)
+        val level = integer(q, "level", PngEncoder.LEVEL, 0..9)
         if (!encoders.tryAcquire()) return json(x, 429, mapOf("error" to "Encoder busy"))
         try {
             // Sample the latest snapshot only after admission. There is no frame queue.
@@ -206,21 +223,10 @@ internal object BridgeHttp {
             } finally {
                 graphics.dispose()
             }
-            val bytes = ByteArrayOutputStream()
-            val writer = ImageIO.getImageWritersByFormatName(format).next()
-            try {
-                ImageIO.createImageOutputStream(bytes).use { stream ->
-                    writer.output = stream
-                    val params = writer.defaultWriteParam
-                    if (format == "jpeg") {
-                        params.compressionMode = ImageWriteParam.MODE_EXPLICIT
-                        params.compressionQuality = quality / 100f
-                    }
-                    writer.write(null, IIOImage(scaled, null, null), params)
-                }
-            } finally {
-                writer.dispose()
-            }
+            val scaleMs = msSince(start)
+            val encodeStart = System.nanoTime()
+            val body = if (format == "png") PngEncoder.encode(scaled, level) else jpeg(scaled, quality)
+            val encodeMs = msSince(encodeStart)
             val headers = x.responseHeaders
             headers.set("Content-Type", "image/$format")
             headers.set("Cache-Control", "no-store")
@@ -234,12 +240,29 @@ internal object BridgeHttp {
             headers.set("X-Age-Ms", maxOf(0L, System.currentTimeMillis() - f.capturedAt).toString())
             headers.set("X-Readback-Timing", if (Lamo.VULKAN) "submit-to-callback" else "render-thread-cpu")
             headers.set("X-Readback-Ms", f.readbackMs.toString())
-            headers.set("X-Encode-Ms", ((System.nanoTime() - start) / 1e6).toString())
-            val body = bytes.toByteArray()
+            headers.set("X-Encode-Ms", (scaleMs + encodeMs).toString())
+            headers.set("Server-Timing", serverTiming("readback" to f.readbackMs, "convert" to f.convertMs, "scale" to scaleMs, "encode" to encodeMs, "serve" to msSince(received)))
             x.sendResponseHeaders(200, body.size.toLong())
             x.responseBody.write(body)
         } finally {
             encoders.release()
         }
+    }
+
+    private fun jpeg(image: BufferedImage, quality: Int): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        val writer = ImageIO.getImageWritersByFormatName("jpeg").next()
+        try {
+            ImageIO.createImageOutputStream(bytes).use { stream ->
+                writer.output = stream
+                val params = writer.defaultWriteParam
+                params.compressionMode = ImageWriteParam.MODE_EXPLICIT
+                params.compressionQuality = quality / 100f
+                writer.write(null, IIOImage(image, null, null), params)
+            }
+        } finally {
+            writer.dispose()
+        }
+        return bytes.toByteArray()
     }
 }

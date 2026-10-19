@@ -38,6 +38,18 @@ class ClientSetupTest(unittest.TestCase):
                     self.assertEqual(options["simulationDistance"], "6")
                     self.assertEqual(fov_degrees(options), scene.VERTICAL_FOV)
 
+    def test_help_and_unknown_arguments_build_nothing(self):
+        with patch.object(setup, "build") as build:
+            for argv in (["--help"], ["--bogus"], ["sodium-min"]):
+                with self.assertRaises(SystemExit), patch("sys.stdout"), patch("sys.stderr"):
+                    setup.main(argv)
+            build.assert_not_called()
+
+    def test_no_arguments_builds_every_instance(self):
+        with patch.object(setup, "build") as build, patch("builtins.print"):
+            setup.main([])
+        self.assertEqual([c.args[0] for c in build.call_args_list], list(setup.INSTANCES))
+
     def test_tracked_instance_options_use_the_evaluator_fov(self):
         for name in ("sodium-full", "vulkan-min"):  # sodium-min's options.txt is not tracked
             path = ROOT / "client" / name / "options.txt"

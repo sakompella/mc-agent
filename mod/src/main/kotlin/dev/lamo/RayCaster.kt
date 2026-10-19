@@ -85,7 +85,8 @@ object ScreenRays {
 sealed interface Stop {
     data class Block(val x: Int, val y: Int, val z: Int) : Stop
 
-    data class Fluid(val kind: FluidKind) : Stop
+    /** A fluid, and the block space where the ray met it, which places it in a column without float trouble at a column's edge. */
+    data class Fluid(val kind: FluidKind, val x: Int, val y: Int, val z: Int) : Stop
 
     data class Entity(val index: Int) : Stop
 }
@@ -163,13 +164,13 @@ object RayCaster {
         if (own != null) {
             // The ray enters a block space of its own fluid across a shared face, so its entry is on the fluid's surface at most.
             // What is seen where it leaves is its surface, or the other fluid that borders it.
-            if (fluid == null || fluid.kind != own || eye.y + direction.y * entered > y + fluid.surface + SLACK) offer(entered, RayEnd.NotGround, Stop.Fluid(fluid?.kind ?: own))
+            if (fluid == null || fluid.kind != own || eye.y + direction.y * entered > y + fluid.surface + SLACK) offer(entered, RayEnd.NotGround, Stop.Fluid(fluid?.kind ?: own, x, y, z))
             else if (direction.y > 0) {
                 val surface = (y + fluid.surface - eye.y) / direction.y
-                if (surface < leaves) offer(max(surface, entered), RayEnd.NotGround, Stop.Fluid(own))
+                if (surface < leaves) offer(max(surface, entered), RayEnd.NotGround, Stop.Fluid(own, x, y, z))
             }
         } else if (fluid != null) {
-            entry(Box(0.0, 0.0, 0.0, 1.0, fluid.surface, 1.0).moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction)?.let { offer(max(it.first, 0.0), RayEnd.NotGround, Stop.Fluid(fluid.kind)) }
+            entry(Box(0.0, 0.0, 0.0, 1.0, fluid.surface, 1.0).moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction)?.let { offer(max(it.first, 0.0), RayEnd.NotGround, Stop.Fluid(fluid.kind, x, y, z)) }
         }
         return best
     }

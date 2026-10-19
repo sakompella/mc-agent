@@ -24,7 +24,8 @@ import kotlin.math.min
  * or fluid surface, and also at the first entity box. They end where the game's fog hides everything, as the FogRenderer mixin reports it,
  * or at [REACH]. GUI draw bounds mask HUD and screen overlays. Projected bounds of submitted arm parts and held-item models mask each hand
  * only when it is drawn, with a 2% screen margin. Maps and full-screen effects withhold the grid. Chunk-mesh lag after a block change is
- * accepted; frame identity does not synchronize current voxel state with asynchronous mesh rebuild/upload.
+ * accepted; frame identity does not synchronize current voxel state with asynchronous mesh rebuild/upload. The same rays name what they met on
+ * top of each column ([ColumnNames]); the heights do not depend on the names.
  */
 internal object HeightGridReader {
     private const val REACH = 12.0
@@ -165,7 +166,8 @@ internal object HeightGridReader {
         val directions = ScreenRays.POINTS.map { (x, y) -> frame.view.direction(x, y) }
         val rays = ScreenRays.visibleDirections(directions, frame.mask).map { RayCaster.cast(world, entities, eye, it, length) }
         val feet = BlockPos.containing(frame.player.getPosition(frame.partialTick))
-        return HeightGrid.report(HeightColumns.accumulate(rays, feet.y, eye.y), BlockColumn(feet.x, feet.z), frame.yaw.toDouble())
+        val names = ColumnNames.topNames(rays) { SightReader.surfaceName(frame.level, it) }
+        return HeightGrid.report(HeightColumns.accumulate(rays, feet.y, eye.y), names, BlockColumn(feet.x, feet.z), frame.yaw.toDouble())
     }
 
     /** Renderer culling bounds plus every pose's physics dimensions, inflated by 0.5 blocks for animation and equipment. */

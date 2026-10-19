@@ -77,8 +77,8 @@ object Lamo : ClientModInitializer {
 
     @Volatile private var running: Running? = null
 
-    /** [screenId] is the [ScreenIdentity] number of the screen the frame was drawn with. */
-    internal class Frame(val id: Long, val capturedAt: Long, val readbackMs: Double, val image: BufferedImage, val screenId: Long)
+    /** [screenId] is the [ScreenIdentity] number of the screen the frame was drawn with. [convertMs] is the time to turn the read pixels into [image]. */
+    internal class Frame(val id: Long, val capturedAt: Long, val readbackMs: Double, val convertMs: Double, val image: BufferedImage, val screenId: Long)
 
     private fun daemon(runnable: Runnable, name: String) = Thread(runnable, name).apply { isDaemon = true }
 
@@ -86,6 +86,9 @@ object Lamo : ClientModInitializer {
         System.setProperty("java.awt.headless", "true")
         System.setProperty("sun.net.httpserver.maxReqTime", "10")
         System.setProperty("sun.net.httpserver.maxRspTime", "10")
+        // The JDK server writes response headers and body as two small segments. Without TCP_NODELAY the body waits
+        // for the peer's delayed ACK, about 40 ms on Linux, on every small response (measured on server-box and over ssh).
+        System.setProperty("sun.net.httpserver.nodelay", "true")
         ImageIO.setUseCache(false)
         try {
             val config = BridgeConfig.load(BridgeConfig.locate(FabricLoader.getInstance().configDir, LOG::warn), JSON)
@@ -185,9 +188,10 @@ object Lamo : ClientModInitializer {
     private fun convert(image: NativeImage, id: Long, at: Long, readback: Double, screenId: Long) {
         try {
             image.use {
-                val copy = BufferedImage(it.width, it.height, BufferedImage.TYPE_INT_RGB)
-                copy.setRGB(0, 0, it.width, it.height, it.pixels, 0, it.width)
-                newest = Frame(id, at, readback, copy, screenId)
+                val start = System.nanoTime()
+                // getPixels returns a fresh ARGB array, so the image may own it.
+                val copy = FramePixels.image(it.pixels, it.width, it.height)
+                newest = Frame(id, at, readback, (System.nanoTime() - start) / 1e6, copy, screenId)
             }
         } catch (e: Exception) {
             LOG.warn("Frame conversion failed", e)

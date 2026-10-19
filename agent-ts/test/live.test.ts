@@ -11,7 +11,7 @@ import type { AcceptedAction, ActionOutcome, EventBody, MotorIntent } from "../s
 import { bootId, bridgeInstant, type ChatSendId, chatSendId, commandId, fence, instant, mintId, observationId, sessionId, text } from "../src/ids.ts";
 import { FrameStore } from "../src/frames.ts";
 import { InputController } from "../src/input-controller.ts";
-import { BridgePort, type InputBody } from "../src/live/bridge-port.ts";
+import { BridgePort, type InputBody, type PngLevel } from "../src/live/bridge-port.ts";
 import { DRIVE_CHOICES } from "../src/policy/policy.ts";
 import { ScriptedGui, ScriptedMovement, ScriptedReview } from "../src/policy/scripted.ts";
 import { AgentRuntime } from "../src/runtime.ts";
@@ -22,6 +22,7 @@ import { parseModScreen } from "../src/live/mod-screen.ts";
 import { lumaGrid, pixelAnalyzer } from "../src/live/pixels.ts";
 import type { BridgeInput, ControlSession, SubmitCommand } from "../src/port.ts";
 import { renderScreenState, unreportedScreen } from "../src/screen.ts";
+import type { Span } from "../src/trace.ts";
 
 const FRAME = new Uint8Array(readFileSync(join(import.meta.dir, "fixtures", "frame.png")));
 
@@ -51,9 +52,12 @@ class ReadEndpoint {
 	cold = false;
 	/** The `frame` query of every request, in order. */
 	readonly asked: (string | null)[] = [];
+	/** The whole query string of every request, in order. */
+	readonly queries: string[] = [];
 
 	answer(request: Request): Response {
 		this.asked.push(new URL(request.url).searchParams.get("frame"));
+		this.queries.push(new URL(request.url).search);
 
 		if (this.cold) {
 			this.cold = false;
@@ -83,6 +87,8 @@ class FakeBridge {
 	holdQueue = false;
 	/** Every path asked for, in order. */
 	readonly paths: string[] = [];
+	/** The `level` query of every `/frame` request, in order. */
+	readonly frameLevels: (string | null)[] = [];
 	mode: Mode = "ok";
 	screen: object | null = null;
 	readonly height = new ReadEndpoint();
@@ -96,6 +102,12 @@ class FakeBridge {
 	frameStatus = 200;
 	/** The `X-Screen-Id` of every frame; null for an older mod that sends none. */
 	screenId: number | null = null;
+	/** The `Server-Timing` header of every frame and input answer, and with it the input's `X-Received-At-Ms`; null for a mod that sends neither. */
+	serverTiming: string | null = null;
+	/** Whether `GET /input` says when the newest applied input was received, as a mod with timing does. */
+	receiptTimes = true;
+	/** When the mod received each input, by its number. */
+	private readonly receivedAt = new Map<number, number>();
 	/** The numbers the client tick refused (a click on a screen that was gone), as `GET /input` lists them; null for an older mod that lists none. */
 	refusedSeqs: number[] | null = null;
 	/** The game client's chat, which the fake serves at `/chat` as the mod does. */
@@ -129,7 +141,11 @@ class FakeBridge {
 
 		if (path === "/screen") return this.screen === null ? new Response("not found", { status: 404 }) : Response.json(this.screen);
 
-		if (path === "/frame") return this.frameResponse();
+		if (path === "/frame") {
+			this.frameLevels.push(new URL(request.url).searchParams.get("level"));
+
+			return this.frameResponse();
+		}
 
 		if (path === "/chat") return this.handleChat(request);
 
@@ -140,7 +156,9 @@ class FakeBridge {
 
 			const answer = { applied_seq: this.appliedSeq, applied_at_ms: this.appliedAt, now_ms: this.wall() };
 
-			return Response.json(this.refusedSeqs === null ? answer : { ...answer, refused_seqs: this.refusedSeqs.filter((seq) => seq <= this.appliedSeq) });
+			const timed = this.receiptTimes ? { ...answer, received_at_ms: this.receivedAt.get(this.appliedSeq) ?? 0 } : answer;
+
+			return Response.json(this.refusedSeqs === null ? timed : { ...timed, refused_seqs: this.refusedSeqs.filter((seq) => seq <= this.appliedSeq) });
 		}
 
 		// SAFETY: the tests send only bodies the port built from InputBody.
@@ -150,8 +168,9 @@ class FakeBridge {
 		switch (this.mode) {
 			case "ok": {
 				const seq = ++this.accepted;
+				this.receivedAt.set(seq, this.wall());
 
-				return Response.json({ ok: true, seq }, { status: 202 });
+				return Response.json({ ok: true, seq }, { status: 202, headers: this.serverTiming === null ? {} : { "Server-Timing": this.serverTiming, "X-Received-At-Ms": String(this.receivedAt.get(seq)) } });
 			}
 
 			case "slow": {
@@ -175,6 +194,8 @@ class FakeBridge {
 		const headers = new Headers({ "X-Frame-Id": "7", "X-Age-Ms": "12", "X-Captured-At-Ms": String(this.wall() - 12) });
 
 		if (this.screenId !== null) headers.set("X-Screen-Id", String(this.screenId));
+
+		if (this.serverTiming !== null) headers.set("Server-Timing", this.serverTiming);
 
 		return new Response(FRAME, { headers });
 	}
@@ -214,7 +235,7 @@ class FakeBridge {
 	}
 }
 
-type Reads = { heightGrid?: boolean; crosshair?: boolean; entities?: boolean };
+type Reads = { heightGrid?: boolean; gridNames?: boolean; crosshair?: boolean; entities?: boolean; pngLevel?: PngLevel };
 
 const portOf = (bridge: FakeBridge, timeoutMs = 150, reads: Reads = {}) => new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, timeoutMs, sendChatTimeoutMs: timeoutMs, ...reads });
 
@@ -435,6 +456,15 @@ describe("BridgePort over the current bridge", () => {
 		bridge.stop();
 	});
 
+	test("a frame request names a PNG level only when the run sets one, so without --png-level it is the request an older mod takes", async () => {
+		const bridge = new FakeBridge();
+		await portOf(bridge).newestFrame();
+		await portOf(bridge, 150, { pngLevel: 0 }).newestFrame();
+		await portOf(bridge, 150, { pngLevel: 9 }).newestFrame();
+		expect(bridge.frameLevels).toEqual([null, "0", "9"]);
+		bridge.stop();
+	});
+
 	test("with GET /screen the mod's screen state comes with every frame, in the agent's closed shape", async () => {
 		const bridge = new FakeBridge();
 		bridge.screen = { screen: "inventory", title: "Inventory", slots: [{ index: 3, name: "Oak Log", count: 4 }], x: 12 };
@@ -497,6 +527,22 @@ describe("BridgePort over the current bridge", () => {
 		bridge.height.body = MOD_GRID;
 		expect((await port.newestFrame()).unwrap("after 404")?.heightGrid).toBeNull();
 		expect(bridge.paths.filter((p) => p === "/height-grid").length).toBe(asked);
+		bridge.stop();
+	});
+
+	test("with names off the grid is asked for exactly as before; with them on it is asked with names=1 and a body without names is left out", async () => {
+		const named = { ...MOD_GRID, names: MOD_GRID.rows.map((row) => row.map((_, i) => (i < 2 ? "Grass Block" : null))) };
+		const bridge = new FakeBridge();
+		bridge.height.body = MOD_GRID;
+		expect((await portOf(bridge, 150, { heightGrid: true }).newestFrame()).unwrap("names off")?.heightGrid).toEqual(MOD_GRID);
+		expect(bridge.height.queries).toEqual(["?frame=7"]);
+		bridge.height.body = named;
+		expect((await portOf(bridge, 150, { heightGrid: true }).newestFrame()).unwrap("names sent unasked")?.heightGrid).toBeNull();
+		const port = portOf(bridge, 150, { heightGrid: true, gridNames: true });
+		expect((await port.newestFrame()).unwrap("names on")?.heightGrid).toEqual(named);
+		expect(bridge.height.queries.at(-1)).toBe("?frame=7&names=1");
+		bridge.height.body = MOD_GRID;
+		expect((await port.newestFrame()).unwrap("names missing")?.heightGrid).toBeNull();
 		bridge.stop();
 	});
 
@@ -576,6 +622,56 @@ describe("BridgePort over the current bridge", () => {
 		const frame = (await portOf(bridge, 150, { heightGrid: true, crosshair: true, entities: true }).newestFrame()).unwrap("frame");
 		expect(frame).toMatchObject({ heightGrid: MOD_GRID, crosshair: { kind: "nothing" }, entities: [] });
 		bridge.stop();
+	});
+});
+
+describe("timing spans from BridgePort", () => {
+	test("a frame fetch and an input post each write one span, with the bridge's own times from its Server-Timing header", async () => {
+		const bridge = new FakeBridge();
+		bridge.serverTiming = "encode;dur=8.4, serve;dur=9.1";
+		const spans: Span[] = [];
+		const port = new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, trace: { now: () => performance.now(), write: (span) => spans.push(span) } });
+		const control = (await port.acquire(SESSION)).unwrap("acquire");
+		const frame = (await port.newestFrame()).unwrap("frame");
+		let wall = 5_000;
+		bridge.wall = () => wall;
+		bridge.holdQueue = true;
+		const sent = command(port, control, { kind: "look", yaw: 10, pitch: 0, overMs: 0 }, 1000);
+		(await port.submit(sent)).unwrap("submit");
+		wall = 5_040;
+		bridge.drain();
+		(await port.status(control.id)).unwrap("status");
+		(await port.status(control.id)).unwrap("status again");
+		bridge.stop();
+
+		expect(spans.map((s) => s.span)).toEqual(["input", "frame", "input", "tick"]);
+		const [release, fetched, look, tick] = spans;
+		expect(release).toMatchObject({ kind: "release", command: null, seq: 1, status: 202, bridge: { encode: 8.4, serve: 9.1 } });
+		expect(tick).toMatchObject({ seq: 2, ms: 40 });
+		expect(fetched).toMatchObject({ frame: frame?.ref.seq, status: 200, bytes: FRAME.length, age_ms: 12, bridge: { encode: 8.4, serve: 9.1 } });
+		expect(look).toMatchObject({ kind: "look", command: sent.commandId, seq: 2, status: 202, received_at_ms: 5_000 });
+
+		if (fetched?.span !== "frame") throw new Error("the second span is the frame's");
+		expect(fetched.headers_ms).not.toBeNull();
+		expect(fetched.headers_ms!).toBeLessThanOrEqual(fetched.body_ms!);
+		expect(fetched.body_ms!).toBeLessThanOrEqual(fetched.ms);
+	});
+
+	test("a mod that sends no timing gives input spans without a receipt time and no tick span", async () => {
+		const bridge = new FakeBridge();
+		bridge.receiptTimes = false;
+		const spans: Span[] = [];
+		const port = new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, trace: { now: () => performance.now(), write: (span) => spans.push(span) } });
+		const control = (await port.acquire(SESSION)).unwrap("acquire");
+		(await port.submit(command(port, control, { kind: "look", yaw: 10, pitch: 0, overMs: 0 }, 1000))).unwrap("submit");
+		(await port.status(control.id)).unwrap("status");
+		bridge.stop();
+
+		expect(spans.map((s) => s.span)).toEqual(["input", "input"]);
+		expect(spans.map((s) => (s.span === "input" ? [s.received_at_ms, s.bridge] : null))).toEqual([
+			[null, null],
+			[null, null],
+		]);
 	});
 });
 

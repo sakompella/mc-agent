@@ -11,10 +11,11 @@ internal class InputLedger(capacity: Int) {
     /**
      * The number of the newest input the tick took (0 before any) and the tick's time in epoch milliseconds, and the numbers of the
      * newest [MAX_REFUSED] inputs the tick refused (those it took and did nothing with), oldest first. One value, so a reader sees both together.
+     * [receivedAtMs] is when the bridge received that newest input, so `atMs - receivedAtMs` is how long it waited for the tick.
      */
-    data class Applied(val seq: Long, val atMs: Long, val refused: List<Long> = emptyList())
+    data class Applied(val seq: Long, val atMs: Long, val refused: List<Long> = emptyList(), val receivedAtMs: Long = 0)
 
-    private class Numbered(val seq: Long, val request: InputRequest)
+    private class Numbered(val seq: Long, val request: InputRequest, val receivedAtMs: Long)
 
     private val queue = ArrayBlockingQueue<Numbered>(capacity)
     private var accepted = 0L
@@ -22,10 +23,10 @@ internal class InputLedger(capacity: Int) {
     @Volatile var applied = Applied(0, 0)
         private set
 
-    /** The input's number, or null when the queue is full; a refused input takes no number. */
+    /** The input's number, or null when the queue is full; a refused input takes no number. [receivedAtMs] is when the request arrived, in epoch milliseconds. */
     @Synchronized
-    fun offer(request: InputRequest): Long? {
-        val numbered = Numbered(accepted + 1, request)
+    fun offer(request: InputRequest, receivedAtMs: Long): Long? {
+        val numbered = Numbered(accepted + 1, request, receivedAtMs)
         if (!queue.offer(numbered)) return null
         accepted = numbered.seq
         return numbered.seq
@@ -39,7 +40,7 @@ internal class InputLedger(capacity: Int) {
         while (true) {
             val next = queue.poll() ?: return
             val refused = if (apply(next.request)) applied.refused else (applied.refused + next.seq).takeLast(MAX_REFUSED)
-            applied = Applied(next.seq, nowMs, refused)
+            applied = Applied(next.seq, nowMs, refused, next.receivedAtMs)
         }
     }
 

@@ -4,6 +4,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.tags.FluidTags
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.RenderShape
+import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.shapes.CollisionContext
 
 /**
@@ -21,7 +22,7 @@ internal class LevelVoxels(private val level: Level, private val context: Collis
         val state = level.getBlockState(pos)
         val fluidState = level.getFluidState(pos)
         if (state.isAir && fluidState.isEmpty) return BlockView.EMPTY
-        val undrawn = onlyDrawn && state.renderShape == RenderShape.INVISIBLE && !state.hasBlockEntity()
+        val undrawn = onlyDrawn && !isDrawn(state)
         val drawn = if (undrawn) emptyList() else state.getShape(level, pos, context).toAabbs().map { Box(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }
         val collision = state.getCollisionShape(level, pos, context).toAabbs().map { Box(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }
         val kind = when {
@@ -32,3 +33,6 @@ internal class LevelVoxels(private val level: Level, private val context: Collis
         return BlockView(drawn, collision, kind?.let { FluidView(it, fluidState.getHeight(level, pos).toDouble()) }, state.canOcclude())
     }
 }
+
+/** Whether the frame draws this block: not one whose render shape is invisible and that has no block entity (which draws chests and the like). */
+internal fun isDrawn(state: BlockState) = !(state.renderShape == RenderShape.INVISIBLE && !state.hasBlockEntity())
