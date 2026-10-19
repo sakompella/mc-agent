@@ -1,9 +1,10 @@
 # Zero-shot open-vocabulary YOLO baselines (YOLO-World v2, YOLOE-26)
 
+Status: the detector direction was dropped on 2026-10-18. The agent gets entities from the mod's entities-in-view read and hazards from the height grid, with no detector training or fine-tuning. This benchmark stays as a dated reference; its scored rows are in `eval/DECISION_MODELS.md` section 2.
+
 Throwaway benchmark: Ultralytics YOLO-World v2 (s, m, l, x) and YOLOE-26 (n, s, m, l, x), text-prompted, no
 fine-tuning, on the 168 eval images. The perception-v2 cases (`eval/perception-v2.jsonl`) reuse those images, so one
-run scores both case sets. Results are in `FINDINGS.md`. Companion to `perception/zeroshot_baseline/` (YOLOE-26n only),
-`perception/rfdetr_baseline/` and `perception/sam3_baseline/`.
+run scores both case sets. Results are in `FINDINGS.md`. Companion to `perception/rfdetr_baseline/` and `perception/sam3_baseline/`, and to an earlier YOLOE-26n run (`perception/zeroshot_baseline/`, which is not in git).
 
 Own uv environment (ultralytics 8.4.182, torch 2.14.1, Python 3.14). Nothing is installed into other environments.
 Weights are not committed. They and the text encoders (CLIP ViT-B/32 for YOLO-World, MobileCLIP2-B for YOLOE) are
@@ -40,7 +41,7 @@ PYTHONPATH=perception/openvocab_more uv run --project perception/openvocab_more 
 
 ## Vocabulary
 
-22 prompts, given to the model verbatim: the 20 nouns of `perception/zeroshot_baseline` (creeper, skeleton, zombie,
+22 prompts, given to the model verbatim: the 20 nouns of that YOLOE-26n run (creeper, skeleton, zombie,
 spider, enderman, player, person, cow, pig, sheep, chicken, lava, water, cliff, gold block, diamond ore, chest, tree,
 flower, item) plus the two wordings SAM 3.1 vocabulary 2 added for the hazards, `orange lava` and `water pool`.
 Override with `--classes`.
@@ -58,4 +59,4 @@ Override with `--classes`.
 - Frames are 640x360; both families letterbox to 640. Boxes are scaled back to source pixels.
 - YOLO-World: `YOLOWorld("<model>.pt").set_classes(names)`. YOLOE: `model.set_classes(names, model.get_text_pe(names))`
   on `<model>-seg.pt`.
-- `frames.py` is copied from `perception/zeroshot_baseline`; keep the copies in step.
+- `frames.py` is copied from `perception/rfdetr_baseline/rfdetr_baseline/frames.py`; keep the copies in step.
