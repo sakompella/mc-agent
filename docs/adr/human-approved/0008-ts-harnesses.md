@@ -2,11 +2,11 @@
 
 - Status: superseded by [0020](0020-async-agent-only.md). (Earlier, the line "Python stays the reference" was superseded by [0018](0018-async-ts-harness-is-the-agent.md).)
 - Date: 2026-10-09
-- Approved by: Owner, 2026-10-09 (request parity relaxed to "generally similar" the same day)
+- Approved by: the user, 2026-10-09 (request parity relaxed to "generally similar" the same day)
 
 ## Context
 
-The owner asked for a Bun port on `@earendil-works/pi-durable`, and a harness without blocking tool calls in the style of Unreal Agent.
+The user asked for a Bun port on `@earendil-works/pi-durable`, and a harness without blocking tool calls in the style of Unreal Agent.
 
 ## Decision
 

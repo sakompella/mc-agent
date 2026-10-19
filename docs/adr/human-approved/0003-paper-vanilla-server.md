@@ -2,11 +2,11 @@
 
 - Status: accepted
 - Date: 2026-10-09
-- Approved by: Owner, 2026-10-09
+- Approved by: the user, 2026-10-09
 
 ## Context
 
-The owner wanted Paper instead of Fabric on the server, behaving like vanilla.
+The user wanted Paper instead of Fabric on the server, behaving like vanilla.
 
 ## Decision
 

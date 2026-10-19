@@ -2,7 +2,7 @@
 
 - Status: superseded by ADR-0021 (agent decision, 2026-10-15)
 - Date: 2026-10-09
-- Approved by: Agent, 2026-10-09 (not yet approved by the owner)
+- Approved by: Agent, 2026-10-09 (not yet approved by the user)
 
 ## Context
 
