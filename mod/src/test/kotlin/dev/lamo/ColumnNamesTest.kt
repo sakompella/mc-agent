@@ -9,6 +9,7 @@ import dev.hegel.Generators.sampledFrom
 import dev.hegel.HegelTest
 import dev.hegel.TestCase
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -96,10 +97,12 @@ class ColumnNamesTest {
         val pose = HeightColumnsTest.Pose(Vector3(0.5, 1.62, 0.5), 0.0, 40.0, 90.0)
         val rays = pose.directions().map { RayCaster.cast(world, emptyList(), pose.eye, it, 12.0) }
         val names = ColumnNames.topNames(rays) { stop -> if (stop == barrier) null else if (stop is Stop.Fluid) "Lava" else "Grass Block" }
-        val report = HeightGrid.report(HeightColumns.accumulate(rays, 0, pose.eye.y), names, BlockColumn(0, 0), 0.0)
+        val report = reportOf(rays, names, pose)
         assertTrue(rays.any { it.stop == barrier }, "the rays meet the block that is not named")
         assertEquals(listOf("Grass Block", "Grass Block", "Lava", "Grass Block", "Grass Block"), report.names[2])
         assertNull(report.names[1][1])
+        assertEquals("0", report.rowsWithFluids[2][2], "the lava's drawn surface, 0.125 below the floor, reads as the floor's height")
+        assertNotEquals("0", report.rows[2][2], "without names the lava gives no height")
     }
 
     /** A tunnel: a floor with a lava pool three blocks ahead and a ceiling over all of it, seen from low under the ceiling. The rays meet the ceiling from below. */
@@ -118,7 +121,15 @@ class ColumnNamesTest {
         val rays = pose.directions().map { RayCaster.cast(world, emptyList(), pose.eye, it, 12.0) }
         assertTrue(rays.any { (it.end as? RayEnd.Block)?.face == Face.DOWN }, "the rays meet the ceiling from below")
         val names = ColumnNames.topNames(rays) { stop -> if (stop is Stop.Fluid) "Lava" else if ((stop as Stop.Block).y == 1) "Stone" else "Grass Block" }
-        val report = HeightGrid.report(HeightColumns.accumulate(rays, 0, pose.eye.y), names, BlockColumn(0, 0), 0.0)
+        val report = reportOf(rays, names, pose)
         assertEquals(listOf("Grass Block", "Grass Block", "Lava", "Grass Block", "Grass Block"), report.names[2])
     }
+
+    private fun reportOf(rays: List<RaySample>, names: Map<BlockColumn, String>, pose: HeightColumnsTest.Pose) = HeightGrid.report(
+        HeightColumns.accumulate(rays, 0, pose.eye.y),
+        HeightColumns.accumulate(HeightColumns.withFluidSurfaces(rays), 0, pose.eye.y),
+        names,
+        BlockColumn(0, 0),
+        0.0,
+    )
 }

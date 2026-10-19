@@ -25,7 +25,8 @@ import kotlin.math.min
  * or at [REACH]. GUI draw bounds mask HUD and screen overlays. Projected bounds of submitted arm parts and held-item models mask each hand
  * only when it is drawn, with a 2% screen margin. Maps and full-screen effects withhold the grid. Chunk-mesh lag after a block change is
  * accepted; frame identity does not synchronize current voxel state with asynchronous mesh rebuild/upload. The same rays name what they met on
- * top of each column ([ColumnNames]); the heights do not depend on the names.
+ * top of each column ([ColumnNames]), and a second pass counts the fluid surfaces they met as heights ([HeightColumns.withFluidSurfaces]);
+ * the heights of blocks alone, which names-off requests get, depend on neither.
  */
 internal object HeightGridReader {
     private const val REACH = 12.0
@@ -167,7 +168,9 @@ internal object HeightGridReader {
         val rays = ScreenRays.visibleDirections(directions, frame.mask).map { RayCaster.cast(world, entities, eye, it, length) }
         val feet = BlockPos.containing(frame.player.getPosition(frame.partialTick))
         val names = ColumnNames.topNames(rays) { SightReader.surfaceName(frame.level, it) }
-        return HeightGrid.report(HeightColumns.accumulate(rays, feet.y, eye.y), names, BlockColumn(feet.x, feet.z), frame.yaw.toDouble())
+        val heights = HeightColumns.accumulate(rays, feet.y, eye.y)
+        val heightsWithFluids = HeightColumns.accumulate(HeightColumns.withFluidSurfaces(rays), feet.y, eye.y)
+        return HeightGrid.report(heights, heightsWithFluids, names, BlockColumn(feet.x, feet.z), frame.yaw.toDouble())
     }
 
     /** Renderer culling bounds plus every pose's physics dimensions, inflated by 0.5 blocks for animation and equipment. */

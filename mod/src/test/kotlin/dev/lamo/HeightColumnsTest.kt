@@ -94,6 +94,8 @@ class HeightColumnsTest {
 
         fun columns(pose: Pose) = HeightColumns.accumulate(rays(pose), feetY, pose.eye.y)
 
+        fun columnsWithFluids(pose: Pose) = HeightColumns.accumulate(HeightColumns.withFluidSurfaces(rays(pose)), feetY, pose.eye.y)
+
         /** What a block or fluid is called in this scene: its kind, so what the rays met can be told from what they did not. */
         private fun nameOf(stop: Stop): String? = when (stop) {
             is Stop.Block -> kind(stop.x - offset.first, stop.y - offset.second, stop.z - offset.third).name.replace('_', ' ')
@@ -322,8 +324,37 @@ class HeightColumnsTest {
         val replacements = tc.draw(lists(sampledFrom(Kind.entries)).minSize(hidden.size).maxSize(hidden.size), "replacements")
         val changed = scene.with(hidden.zip(replacements).toMap())
         val feet = BlockColumn(ox, oz)
-        fun grid(s: Scene) = HeightGrid.report(s.columns(pose), s.names(pose), feet, yaw).let { it.rows to it.names }
-        assertEquals(grid(scene), grid(changed), "changing ${hidden.size} block spaces no ray reached changed the grid or its names")
+        fun grid(s: Scene) = HeightGrid.report(s.columns(pose), s.columnsWithFluids(pose), s.names(pose), feet, yaw).let { Triple(it.rows, it.rowsWithFluids, it.names) }
+        assertEquals(grid(scene), grid(changed), "changing ${hidden.size} block spaces no ray reached changed the grid, its fluid heights or its names")
+    }
+
+    /** Counting the fluid surfaces the rays met moves no column that no ray met a fluid from outside in: the heights of blocks alone stay as they were. */
+    @HegelTest(testCases = 100)
+    fun fluidSurfacesGiveHeightsOnlyToTheColumnsTheyWereMetIn(tc: TestCase) {
+        val scene = tc.draw(complexScenes, "scene")
+        val at = tc.draw(poses, "at")
+        val pose = Pose(scene.eye(at.first, at.second), tc.draw(range(-180.0, 180.0), "yaw"), tc.draw(range(-40.0, 80.0), "pitch"), 70.0)
+        val rays = scene.rays(pose)
+        val plain = HeightColumns.accumulate(rays, scene.feetY, pose.eye.y)
+        val withFluids = HeightColumns.accumulate(HeightColumns.withFluidSurfaces(rays), scene.feetY, pose.eye.y)
+        val fluidColumns = rays.mapNotNull { (it.stop as? Stop.Fluid)?.let { fluid -> BlockColumn(fluid.x, fluid.z) } }.toSet()
+        for (column in plain.keys + withFluids.keys - fluidColumns) assertEquals(plain[column], withFluids[column], "$column changed without a fluid met in it")
+    }
+
+    /** Rays from above that all end on the top of one fluid surface give its column exactly the nearest half block of that surface. */
+    @HegelTest
+    fun aColumnWhoseOnlyRayEndsAreOnAFluidTopHasThatSurfaceAsItsExactHeight(tc: TestCase) {
+        val column = BlockColumn(tc.draw(integers().min(-500).max(500), "x"), tc.draw(integers().min(-500).max(500), "z"))
+        val feetY = tc.draw(integers().min(-60).max(300), "feetY")
+        val surface = feetY + tc.draw(range(-4.0, 1.0), "surface")
+        val eye = Vector3(column.x - 2.0, feetY + 1.62, column.z + 0.5)
+        val rays = tc.draw(lists(range(0.05, 0.95)).minSize(1).maxSize(6), "hits").map { across ->
+            val target = Vector3(column.x + across, surface, column.z + 0.5)
+            val direction = (target - eye).normalized()
+            RaySample(eye, direction, (target - eye).length(), RayEnd.NotGround, Stop.Fluid(FluidKind.WATER, column.x, Math.floor(surface).toInt(), column.z, Face.UP))
+        }
+        val heights = HeightColumns.accumulate(HeightColumns.withFluidSurfaces(rays), feetY, eye.y)[column]!!
+        assertEquals(HalfBlocks.nearest(surface - feetY), heights.exact)
     }
 
     private fun flat(vararg changes: Pair<Triple<Int, Int, Int>, Kind>) =

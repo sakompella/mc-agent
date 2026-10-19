@@ -85,8 +85,11 @@ object ScreenRays {
 sealed interface Stop {
     data class Block(val x: Int, val y: Int, val z: Int) : Stop
 
-    /** A fluid, and the block space where the ray met it, which places it in a column without float trouble at a column's edge. */
-    data class Fluid(val kind: FluidKind, val x: Int, val y: Int, val z: Int) : Stop
+    /**
+     * A fluid, and the block space where the ray met it, which places it in a column without float trouble at a column's edge. [face] is
+     * the face of the fluid's box the ray entered by when it met the fluid from outside; null for a ray that was inside a fluid.
+     */
+    data class Fluid(val kind: FluidKind, val x: Int, val y: Int, val z: Int, val face: Face? = null) : Stop
 
     data class Entity(val index: Int) : Stop
 }
@@ -170,7 +173,7 @@ object RayCaster {
                 if (surface < leaves) offer(max(surface, entered), RayEnd.NotGround, Stop.Fluid(own, x, y, z))
             }
         } else if (fluid != null) {
-            entry(Box(0.0, 0.0, 0.0, 1.0, fluid.surface, 1.0).moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction)?.let { offer(max(it.first, 0.0), RayEnd.NotGround, Stop.Fluid(fluid.kind, x, y, z)) }
+            entry(Box(0.0, 0.0, 0.0, 1.0, fluid.surface, 1.0).moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction)?.let { offer(max(it.first, 0.0), RayEnd.NotGround, Stop.Fluid(fluid.kind, x, y, z, it.second)) }
         }
         return best
     }

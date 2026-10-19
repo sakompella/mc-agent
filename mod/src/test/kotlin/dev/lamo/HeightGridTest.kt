@@ -86,7 +86,10 @@ class HeightGridTest {
 
     private val lavaAhead = mapOf(BlockColumn(0, 1) to "Grass Block", BlockColumn(0, 2) to "Lava")
 
-    private fun report() = HeightGrid.report(mapOf(BlockColumn(0, 1) to ColumnHeights(h(0), h(0))), lavaAhead, BlockColumn(0, 0), 12.0)
+    private val blocks = mapOf(BlockColumn(0, 1) to ColumnHeights(h(0), h(0)))
+
+    /** The lava column has no height among blocks, and the surface of the lava, half a block down, once fluids count. */
+    private fun report() = HeightGrid.report(blocks, blocks + (BlockColumn(0, 2) to ColumnHeights(h(-1), h(-1))), lavaAhead, BlockColumn(0, 0), 12.0)
 
     @Test
     fun withoutNamesTheWireIsExactlyWhatItWasBeforeNamesExisted() {
@@ -102,10 +105,10 @@ class HeightGridTest {
     }
 
     @Test
-    fun withNamesTheWireAddsOnlyTheNamesKeyAndKeepsItsNulls() {
+    fun withNamesTheWireAddsTheNamesAndTheHeightsOfFluidSurfacesAndKeepsItsNulls() {
         val json = Gson().toJsonTree(report().wire(withNames = true)).asJsonObject
         assertEquals(setOf("turn", "rows", "names"), json.keySet())
-        assertEquals(report().wire(withNames = false)["rows"], report().wire(withNames = true)["rows"])
+        assertEquals(listOf("0", "-0.5", "?", "?", "?"), json.getAsJsonArray("rows")[2].asJsonArray.map { it.asString })
         val centre = json.getAsJsonArray("names")[2].asJsonArray
         assertEquals(listOf("Grass Block", "Lava", null, null, null), centre.map { if (it.isJsonNull) null else it.asString })
         assertTrue(Gson().toJson(report().wire(withNames = true)).contains(""""names":[[null,null,null,null,null],"""))
@@ -113,18 +116,19 @@ class HeightGridTest {
 
     @Test
     fun theReportHasNoOtherFieldThanTheAllowList() {
-        assertEquals(setOf("turn", "rows", "names"), HeightGridReport::class.java.declaredFields.map { it.name }.toSet())
+        assertEquals(setOf("turn", "rows", "rowsWithFluids", "names"), HeightGridReport::class.java.declaredFields.map { it.name }.toSet())
     }
 
     @Test
-    fun aGridAndItsNamesAreFiveByFiveAndANameIsADisplayName() {
+    fun aGridItsFluidHeightsAndItsNamesAreFiveByFiveAndANameIsADisplayName() {
         val turn = "grid lined up with your view"
         val cells = List(5) { List(5) { "?" } }
         val noNames = List(5) { List<String?>(5) { null } }
-        assertThrows<IllegalArgumentException> { HeightGridReport(turn, List(5) { List(4) { "?" } }, noNames) }
-        assertThrows<IllegalArgumentException> { HeightGridReport(turn, List(4) { List(5) { "?" } }, noNames) }
-        assertThrows<IllegalArgumentException> { HeightGridReport(turn, cells, List(5) { List<String?>(4) { null } }) }
-        assertThrows<IllegalArgumentException> { HeightGridReport(turn, cells, noNames.mapIndexed { i, row -> if (i == 3) row.mapIndexed { j, _ -> if (j == 1) "Stone 5" else null } else row }) }
+        assertThrows<IllegalArgumentException> { HeightGridReport(turn, List(5) { List(4) { "?" } }, cells, noNames) }
+        assertThrows<IllegalArgumentException> { HeightGridReport(turn, List(4) { List(5) { "?" } }, cells, noNames) }
+        assertThrows<IllegalArgumentException> { HeightGridReport(turn, cells, List(4) { List(5) { "?" } }, noNames) }
+        assertThrows<IllegalArgumentException> { HeightGridReport(turn, cells, cells, List(5) { List<String?>(4) { null } }) }
+        assertThrows<IllegalArgumentException> { HeightGridReport(turn, cells, cells, noNames.mapIndexed { i, row -> if (i == 3) row.mapIndexed { j, _ -> if (j == 1) "Stone 5" else null } else row }) }
     }
 
     private companion object {
