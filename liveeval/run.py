@@ -70,8 +70,16 @@ class Sample:
     z: float
 
 
+class PlayerOffline(Exception):
+    """The player was not on the server during the run, for example after the client's machine slept. The run says nothing about the agent."""
+
+
 def read_position(rcon: Rcon) -> tuple[float, float, float]:
-    x, y, z = map(float, re.findall(r"-?\d+\.\d+", rcon.command(f"data get entity {PLAYER} Pos")))
+    reply = rcon.command(f"data get entity {PLAYER} Pos")
+    numbers = re.findall(r"-?\d+\.\d+", reply)
+    if len(numbers) != 3:
+        raise PlayerOffline(f"no position for {PLAYER}: {reply[:200]}")
+    x, y, z = map(float, numbers)
     return x, y, z
 
 
