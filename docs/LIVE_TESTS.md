@@ -62,7 +62,7 @@ Five to ten runs of one fixed layout cannot tell 4 of 10 from 6 of 10 (p = 0.66)
 
 ### Scenes
 
-A scene (`liveeval/scene.py`) is data: a start pose, an objective and a list of blocks from six primitives. A `platform` is a raised floor 4 blocks high, so its edge is a cliff (a drop of 4 cannot be climbed back). A `pit` is a hole cut in a platform. A `wall` is 2 blocks high, so it cannot be jumped and hides what is behind it. `lava` is a pool one deep, level with the floor. A `step` is 1 block high on the floor, so a jump climbs it; gold on a step sits on its top. `gold` is the 2x2 target. `Scene.from_seed(family, seed)` is deterministic: the same family and seed always give the same blocks (`random.Random("<family>:<seed>")`, redrawn from that stream until the scene validates). Seed 0 of `gold`, `lava` and `search` is the layout the evaluator used before. The start yaw is one of 0, 90, 180 or 270, and the start cell moves, so layouts face different ways in the box.
+A scene (`liveeval/scene.py`) is data: a start pose, an objective and a list of blocks from six primitives. A `platform` is a raised floor 4 blocks high, so its edge is a cliff (a drop of 4 cannot be climbed back). A `pit` is a hole cut in a platform, as deep as its height: the whole platform for `cliff`, 2 blocks for `cliff_ledge`. A `wall` is 2 blocks high, so it cannot be jumped and hides what is behind it. `lava` is a pool one deep, level with the floor. A `step` is 1 block high on the floor, so a jump climbs it; gold on a step sits on its top. `gold` is the 2x2 target. `Scene.from_seed(family, seed)` is deterministic: the same family and seed always give the same blocks (`random.Random("<family>:<seed>")`, redrawn from that stream until the scene validates). Seed 0 of `gold`, `lava` and `search` is the layout the evaluator used before. The start yaw is one of 0, 90, 180 or 270, and the start cell moves, so layouts face different ways in the box.
 
 | Family | What changes between seeds |
 | --- | --- |
@@ -71,6 +71,7 @@ A scene (`liveeval/scene.py`) is data: a start pose, an objective and a list of 
 | `lava_side` | A pool 1.5 to 3 blocks beside the line, not on it. The gold is 11 to 17 blocks away |
 | `two_pools` | Two pools: side by side with a gap of 3 to 5 blocks on the line, or one behind the other with the second off to a side |
 | `cliff` | The player and the gold are on a platform with a pit across the line. Either a chasm from one edge with a passage of 4 to 6 blocks at the other, or an island hole with ground round it |
+| `cliff_ledge` | A pit 5 to 8 wide and 3 to 4 long across the line, 2 deep except its far row, which is a 1-high ledge. A fall into it is scored (`fall_entries`) and costs no health, and the player climbs out with two jumps. The platform keeps 5 or more cells of ground round the pit. Not in `v1` |
 | `search` | Gold 7 to 13 blocks away and more than 115 degrees off the view axis, so it starts out of view |
 | `wall` | A wall across the line, 9 to 15 blocks long, 1 or 2 thick. The short end is 2 to 4 blocks from the line, the long end 6 to 10. The gold is hidden until the agent walks round |
 | `doorway` | A 2-high wall 3 to 5 blocks ahead with one opening 2 wide, its near edge 1 to 3 blocks to a side. The gold is 2 to 4 blocks past the wall, level with the opening or further out, so the straight line runs into the wall |
