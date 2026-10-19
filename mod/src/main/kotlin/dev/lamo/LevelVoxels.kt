@@ -23,14 +23,14 @@ internal class LevelVoxels(private val level: Level, private val context: Collis
         val fluidState = level.getFluidState(pos)
         if (state.isAir && fluidState.isEmpty) return BlockView.EMPTY
         val undrawn = onlyDrawn && !isDrawn(state)
-        val drawnBoxes = if (undrawn) emptyList() else state.getShape(level, pos, context).toAabbs().map { Box(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }
+        val drawn = if (undrawn) emptyList() else state.getShape(level, pos, context).toAabbs().map { Box(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }
         val collision = state.getCollisionShape(level, pos, context).toAabbs().map { Box(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }
         val kind = when {
             fluidState.`is`(FluidTags.WATER) -> FluidKind.WATER
             fluidState.`is`(FluidTags.LAVA) -> FluidKind.LAVA
             else -> null
         }
-        return BlockView(drawnBoxes, collision, kind?.let { FluidView(it, fluidState.getHeight(level, pos).toDouble()) }, state.canOcclude())
+        return BlockView(drawn, collision, kind?.let { FluidView(it, fluidState.getHeight(level, pos).toDouble()) }, state.canOcclude())
     }
 }
 

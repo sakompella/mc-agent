@@ -39,7 +39,7 @@ class ColumnNamesTest {
         val y = tc.draw(integers().min(0).max(2))
         val z = tc.draw(integers().min(0).max(2))
         when (tc.draw(integers().min(0).max(4))) {
-            0 -> RaySample(eye, direction, length, RayEnd.Block(x, y, z, Face.UP, null, false), Stop.Block(x, y, z))
+            0 -> RaySample(eye, direction, length, RayEnd.Block(x, y, z, tc.draw(sampledFrom(Face.entries)), null, false), Stop.Block(x, y, z))
             1 -> RaySample(eye, direction, length, RayEnd.NotGround, Stop.Fluid(tc.draw(sampledFrom(FluidKind.entries)), x, y, z))
             2 -> RaySample(eye, direction, length, RayEnd.NotGround, Stop.Entity(0))
             3 -> RaySample(eye, direction, length, RayEnd.Clear)
@@ -53,7 +53,7 @@ class ColumnNamesTest {
         val ends = rays.mapNotNull { ray ->
             val stop = ray.stop
             val column = when {
-                stop is Stop.Block && ray.end is RayEnd.Block -> BlockColumn(stop.x, stop.z)
+                stop is Stop.Block && ray.end is RayEnd.Block && ray.end.face.dy >= 0 -> BlockColumn(stop.x, stop.z)
                 stop is Stop.Fluid -> BlockColumn(stop.x, stop.z)
                 else -> return@mapNotNull null
             }
@@ -100,5 +100,25 @@ class ColumnNamesTest {
         assertTrue(rays.any { it.stop == barrier }, "the rays meet the block that is not named")
         assertEquals(listOf("Grass Block", "Grass Block", "Lava", "Grass Block", "Grass Block"), report.names[2])
         assertNull(report.names[1][1])
+    }
+
+    /** A tunnel: a floor with a lava pool three blocks ahead and a ceiling over all of it, seen from low under the ceiling. The rays meet the ceiling from below. */
+    @Test
+    fun aCeilingSeenFromBelowNamesNoColumnAndTheLavaUnderItStillReadsLava() {
+        val full = HeightColumnsTest.Kind.FULL.view
+        val world = VoxelWorld { x, y, z ->
+            when {
+                y == -1 && x == 0 && z == 3 -> BlockView(emptyList(), emptyList(), FluidView(FluidKind.LAVA, 0.875))
+                y == -1 -> full
+                y == 1 && x in -3..3 && z in 0..8 -> full
+                else -> BlockView.EMPTY
+            }
+        }
+        val pose = HeightColumnsTest.Pose(Vector3(0.5, 0.62, 0.5), 0.0, -10.0, 90.0)
+        val rays = pose.directions().map { RayCaster.cast(world, emptyList(), pose.eye, it, 12.0) }
+        assertTrue(rays.any { (it.end as? RayEnd.Block)?.face == Face.DOWN }, "the rays meet the ceiling from below")
+        val names = ColumnNames.topNames(rays) { stop -> if (stop is Stop.Fluid) "Lava" else if ((stop as Stop.Block).y == 1) "Stone" else "Grass Block" }
+        val report = HeightGrid.report(HeightColumns.accumulate(rays, 0, pose.eye.y), names, BlockColumn(0, 0), 0.0)
+        assertEquals(listOf("Grass Block", "Grass Block", "Lava", "Grass Block", "Grass Block"), report.names[2])
     }
 }

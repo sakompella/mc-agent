@@ -105,8 +105,9 @@ internal object BridgeHttp {
             }
             "/height-grid" -> {
                 expect(method, "GET")
-                val grid = frameRead(x, Lamo.heightGrids, heightGridQuery) ?: return json(x, 503, mapOf("error" to "No height grid for that frame"))
-                json(x, 200, grid.wire(withNames = x.requestURI.rawQuery.endsWith(NAMES_QUERY)))
+                val query = frameMatch(x, heightGridQuery)
+                val grid = frameRead(x, Lamo.heightGrids, query) ?: return json(x, 503, mapOf("error" to "No height grid for that frame"))
+                json(x, 200, grid.wire(withNames = query.groupValues[2].isNotEmpty()))
             }
             "/crosshair" -> {
                 expect(method, "GET")
@@ -148,11 +149,13 @@ internal object BridgeHttp {
         )
     }
 
+    /** The request's whole query as [query] matches it, whose first group is the frame; 400 when it does not match. */
+    private fun frameMatch(x: HttpExchange, query: Regex = frameQuery): MatchResult =
+        requireNotNull(query.matchEntire(x.requestURI.rawQuery ?: "")) { "Expected frame=<X-Frame-Id of a frame>" }
+
     /** The read of the frame the request names, or null while there is none; the request also keeps reads of that kind coming. */
-    private fun <T> frameRead(x: HttpExchange, lease: ReadLease<T>, query: Regex = frameQuery): T? {
-        val frame = query.matchEntire(x.requestURI.rawQuery ?: "")?.groupValues?.get(1)?.toLong()
-        requireNotNull(frame) { "Expected frame=<X-Frame-Id of a frame>" }
-        val read = lease.request(frame, System.nanoTime()) ?: return null
+    private fun <T> frameRead(x: HttpExchange, lease: ReadLease<T>, query: MatchResult = frameMatch(x)): T? {
+        val read = lease.request(query.groupValues[1].toLong(), System.nanoTime()) ?: return null
         x.responseHeaders.set("X-Frame-Id", read.frameId.toString())
         return read.report
     }

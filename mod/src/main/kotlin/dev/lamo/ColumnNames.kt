@@ -3,7 +3,7 @@ package dev.lamo
 /**
  * The name of what the grid's rays met on top of each column (ADR-0041): the display name of the block face or fluid surface where the
  * highest ray ended in that column. Entities never name a column (their boxes are masks, not drawn surfaces), nor does a ray that ended
- * clear or inside a block.
+ * clear or inside a block, nor a block face seen from below (a roof is not on top of the column).
  */
 object ColumnNames {
     private class Top(val y: Double, val name: String)
@@ -29,9 +29,9 @@ object ColumnNames {
         return tops.mapValues { it.value.name }
     }
 
-    /** The column of the block face or fluid the ray ended on; null for an entity, for a ray that ended clear and for one that started inside a block. */
+    /** The column of the block face or fluid the ray ended on; null for an entity, a ray that ended clear, one that started inside a block, and a block face seen from below. */
     private fun surfaceColumn(ray: RaySample): BlockColumn? = when (val stop = ray.stop) {
-        is Stop.Block -> if (ray.end is RayEnd.Block) BlockColumn(stop.x, stop.z) else null
+        is Stop.Block -> if ((ray.end as? RayEnd.Block)?.face?.let { it != Face.DOWN } == true) BlockColumn(stop.x, stop.z) else null
         is Stop.Fluid -> BlockColumn(stop.x, stop.z)
         is Stop.Entity, null -> null
     }
