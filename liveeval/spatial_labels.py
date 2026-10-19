@@ -78,11 +78,11 @@ def on_screen(xy: tuple[float, float] | None) -> bool:
 
 @cache
 def _occluders(scene: Scene) -> frozenset[tuple[int, int, int]]:
-    """Opaque blocks above the floor: the platform less its pits, the walls and the steps. The gold is the target, not an occluder."""
+    """Opaque blocks above the floor: the platform less what its pits cut out, the walls and the steps. The gold is the target, not an occluder."""
     solid = set()
-    platform, pits = scene.platform, scene.of("pit")
+    platform = scene.platform
     if platform:
-        solid |= {(x, y, z) for x, z in platform.rect.cells() if not any(p.rect.contains(x, z) for p in pits) for y in range(FLOOR_Y + 1, FLOOR_Y + 1 + platform.height)}
+        solid |= {(x, y, z) for x, z in platform.rect.cells() for y in range(FLOOR_Y + 1, scene.ground_y - scene.pit_depth(x, z))}
     for wall in scene.of("wall"):
         solid |= {(x, y, z) for x, z in wall.rect.cells() for y in range(scene.ground_y, scene.ground_y + wall.height)}
     for step in scene.of("step"):
