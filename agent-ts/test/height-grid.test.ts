@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Message } from "@earendil-works/pi-ai";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
 import fc from "fast-check";
 import { join } from "node:path";
 import { HEIGHT_GRID_LABEL, parseHeightGrid, renderHeightGrid } from "../src/height-grid.ts";
@@ -59,9 +61,12 @@ const LAVA_GRID = {
 	],
 };
 
-const display = fc.constantFrom("Grass Block", "Lava", "Water", "Short Grass", "Oak Leaves", "Stone", "Oak Wall Sign", "Cobbled Deepslate-Wall");
+const DISPLAY_NAMES = ["Grass Block", "Lava", "Water", "Short Grass", "Oak Leaves", "Stone", "Oak Wall Sign", "Cobbled Deepslate-Wall"];
 
-const namedGrids = fc.record({ turn, rows: fc.array(fc.array(cell, { minLength: 5, maxLength: 5 }), { minLength: 5, maxLength: 5 }), names: fc.array(fc.array(fc.option(display, { nil: null }), { minLength: 5, maxLength: 5 }), { minLength: 5, maxLength: 5 }) });
+const TURNS = ["grid lined up with your view", "grid turned 15° left of your view", "grid turned 45° right of your view"];
+
+/** A 5 by 5 table of values from [cells]. */
+const table = <T>(cells: gs.Generator<T>) => gs.arrays(gs.arrays(cells, { minSize: 5, maxSize: 5 }), { minSize: 5, maxSize: 5 });
 
 const withRow = (row: number, cells: string[]): typeof GRID => ({ ...GRID, rows: GRID.rows.map((r, i) => (i === row ? cells : r)) });
 
@@ -88,19 +93,19 @@ describe("the mod's height grid", () => {
 	});
 
 	test("with names on, a grid parses with its names and renders each cell as its height, then its name, with | between cells", () => {
-		fc.assert(
-			fc.property(namedGrids, (grid) => {
-				expect(parseHeightGrid(grid, true).unwrap("grid")).toEqual(grid);
-				const [legend, ...lines] = renderHeightGrid(grid).split("\n");
-				expect(legend).toContain("the name of what the rays met on top of that column, when they met a block or fluid");
+		hegel.test((tc) => {
+			const heights = gs.sampledFrom(["0", "+0.5", "-6", "-2..+1.5?", ">=+2?", "<=-3.5?", "?"]);
+			const grid = { turn: tc.draw(gs.sampledFrom(TURNS)), rows: tc.draw(table(heights)), names: tc.draw(table(gs.optional(gs.sampledFrom(DISPLAY_NAMES)))) };
+			expect(parseHeightGrid(grid, true).unwrap("grid")).toEqual(grid);
+			const [legend, ...lines] = renderHeightGrid(grid).split("\n");
+			expect(legend).toContain("the name of what the rays met on top of that column, when they met a block or fluid");
 
-				for (const [i, line] of lines.entries()) {
-					const cells = line.slice(line.indexOf(": ") + 2).split(" | ");
-					expect(cells.map((c) => c.split(" ")[0])).toEqual(grid.rows[i] ?? []);
-					expect(cells.map((c) => c.split(" ").slice(1).join(" ") || null)).toEqual(grid.names[i] ?? []);
-				}
-			}),
-		);
+			for (const [i, line] of lines.entries()) {
+				const cells = line.slice(line.indexOf(": ") + 2).split(" | ");
+				expect(cells.map((c) => c.split(" ")[0])).toEqual(grid.rows[i] ?? []);
+				expect(cells.map((c) => c.split(" ").slice(1).join(" ") || null)).toEqual(grid.names[i] ?? []);
+			}
+		});
 	});
 
 	test("the text a model reads with names on, for a row with lava", () => {
@@ -188,7 +193,6 @@ describe("a run with the height grid and its names on", () => {
 		await h.start();
 		await h.run(30_000);
 		const rendered = renderHeightGrid(LAVA_GRID);
-		expect(rendered).toContain("centre: 0 Grass Block | 0 Grass Block | ? Lava | <=-1? Lava | ?");
 		const pictured = h.agent.requests.flatMap(userBlocks).filter((blocks) => blocks.some((b) => b.type === "image"));
 		expect(pictured.length).toBeGreaterThan(0);
 

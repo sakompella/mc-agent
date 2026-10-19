@@ -61,13 +61,15 @@ const ROW_NAMES = ["far left", "left", "centre", "right", "far right"] as const;
 
 const NAMES_LEGEND = " A cell is the height, then the name of what the rays met on top of that column, when they met a block or fluid; cells are separated by |.";
 
+const named = (height: string, name: string | null): string => (name === null ? height : `${height} ${name}`);
+
 /**
  * The grid as a few lines, for the value of a "Height grid" field: what a cell means with the grid's turn, then one row per lateral offset,
  * each from the nearest block out. With names a cell is its height, then its name if it has one, and `|` separates cells.
  */
 export function renderHeightGrid(grid: HeightGrid): string {
 	const { names } = grid;
-	const cells = (row: readonly string[], i: number): string => (names === undefined ? row.join(" ") : row.map((height, j) => [height, names[i]?.[j] ?? null].filter((part) => part !== null).join(" ")).join(" | "));
+	const cells = (row: readonly string[], i: number): string => (names === undefined ? row.join(" ") : row.map((height, j) => named(height, names[i]?.[j] ?? null)).join(" | "));
 	const rows = ROW_NAMES.map((name, i) => `${name}: ${cells(grid.rows[i] ?? [], i)}`);
 	const legend = `ground height of each block column against your feet (0), in half blocks, 1 to 5 blocks ahead, ${grid.turn}; a trailing ? marks bounds, not an exact height.${names === undefined ? "" : NAMES_LEGEND}`;
 
