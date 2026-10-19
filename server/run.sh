@@ -23,10 +23,10 @@ case $(uname -s) in
     sha256() { sha256sum "$1" | cut -d' ' -f1; } ;;
   *) echo "unsupported OS $(uname -s)" >&2; exit 2 ;;
 esac
-# nixos-26.11 of 2026-09-13: OpenJDK 21.0.12.1, Python 3.14.7. A fixed revision, so every host runs the same builds.
+# nixos-unstable of 2026-09-13: OpenJDK 21.0.12.1, Python 3.14.7. A fixed revision, so every host runs the same builds.
 NIXPKGS=github:NixOS/nixpkgs/02f5696b0e6097e589076d886b317b83ff0437d7
 # attribute, program: the program's path in the pinned build. The out-link in .nix/ is the GC root that keeps the build.
-pinned_nix_tool() { nix build --out-link ".nix/$1" "$NIXPKGS#$1" && echo "$SERVER_DIR/.nix/$1/bin/$2"; }
+pinned_nix_tool() { nix --extra-experimental-features 'nix-command flakes' build --out-link ".nix/$1" "$NIXPKGS#$1" && echo "$SERVER_DIR/.nix/$1/bin/$2"; }
 PIDFILE=run.pid
 PAPER_BUILD=132
 PAPER_JAR=paper-1.21.11-$PAPER_BUILD.jar

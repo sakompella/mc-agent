@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import stat
@@ -107,8 +108,11 @@ class RunShCase(unittest.TestCase):
         self.calls.touch()
         self.bin = self.tmp / "bin"
         executable(self.bin / "curl", '#!/bin/sh\necho "curl $*" >> "$CALLS"\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && echo jar > "$2"; shift; done\n')
-        # nix build --out-link LINK REF: LINK/bin holds this Python as both programs, so no real Nix build runs
-        executable(self.bin / "nix", f'#!/bin/sh\necho "nix $*" >> "$CALLS"\nwhile [ $# -gt 0 ]; do [ "$1" = --out-link ] && link=$2; shift; done\nmkdir -p "$link/bin" && ln -sf {sys.executable} "$link/bin/python3" && ln -sf {sys.executable} "$link/bin/java"\n')
+        # nix ... build --out-link LINK REF: LINK/bin holds the programs in tools/, so no real Nix build runs
+        self.tools = self.tmp / "tools"
+        self.tools.mkdir()
+        (self.tools / "python3").symlink_to(sys.executable)
+        executable(self.bin / "nix", f'#!/bin/sh\necho "nix $*" >> "$CALLS"\nwhile [ $# -gt 0 ]; do [ "$1" = --out-link ] && link=$2; shift; done\nmkdir -p "$link" && ln -sfn {shlex.quote(str(self.tools))} "$link/bin"\n')
 
     def fake_os(self, name: str, jar_sha256: str = PINNED_SHA256) -> None:
         executable(self.bin / "uname", f"#!/bin/sh\necho {name}\n")
@@ -136,8 +140,21 @@ class RunShSetupTests(RunShCase):
         self.fake_os("Linux")
         self.assertEqual(self.setup().returncode, 0)
         pinned = re.search(r"^NIXPKGS=(\S+)", (REPO / "server" / "run.sh").read_text(), re.M).group(1)
-        self.assertIn(f"nix build --out-link .nix/python3 {pinned}#python3", self.calls.read_text().splitlines())
+        self.assertIn(f"build --out-link .nix/python3 {pinned}#python3", self.calls.read_text())
         self.assertTrue((self.tmp / "server" / ".nix" / "python3").is_dir())
+
+    def test_linux_without_nix_renders_the_config_with_python3_from_path(self):
+        self.fake_os("Linux")
+        (self.bin / "nix").unlink()
+        system = self.tmp / "system"  # a PATH without the real nix this machine may have
+        system.mkdir()
+        for tool in ("dirname", "mkdir", "cut", "rm"):
+            (system / tool).symlink_to(shutil.which(tool))
+        (system / "python3").symlink_to(sys.executable)
+        done = subprocess.run([shutil.which("bash"), str(REPO / "server" / "run.sh"), "setup"], env=self.env(PATH=f"{self.bin}:{system}"), capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("level-seed=424242", (self.tmp / "server" / "server.properties").read_text())
+        self.assertNotIn("nix", self.calls.read_text())
 
     def test_mac_branch_checks_the_jar_with_shasum(self):
         self.fake_os("Darwin")
@@ -166,9 +183,10 @@ class RunShStartTests(RunShCase):
         self.java_args = self.tmp / "java-args"
         executable(self.tmp / "jdk" / "bin" / "java", f'#!/bin/sh\nprintf "%s\\n" "$@" > {self.java_args}\nexec sleep 300\n')
 
-    def start(self, after_exit=lambda caller_pgid: None) -> subprocess.CompletedProcess:
+    def start(self, after_exit=lambda caller_pgid: None, java_home: bool = True) -> subprocess.CompletedProcess:
         """run.sh start as the last command of a caller with its own process group; after_exit gets that group's id."""
-        caller = subprocess.Popen(["bash", str(REPO / "server" / "run.sh"), "start", "paper"], env=self.env(JAVA_HOME=str(self.tmp / "jdk")), start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        env = self.env(JAVA_HOME=str(self.tmp / "jdk")) if java_home else {k: v for k, v in self.env().items() if k != "JAVA_HOME"}
+        caller = subprocess.Popen(["bash", str(REPO / "server" / "run.sh"), "start", "paper"], env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         out, err = caller.communicate()
         after_exit(caller.pid)
         return subprocess.CompletedProcess(caller.args, caller.returncode, out, err)
@@ -203,6 +221,14 @@ class RunShStartTests(RunShCase):
         self.assertEqual(started.returncode, 0, started.stderr)
         self.assertTrue(self.wait_for(self.java_args))
         os.kill(int((self.tmp / "server" / "run.pid").read_text()), 0)
+
+    def test_without_java_home_linux_runs_java_from_the_pinned_nixpkgs(self):
+        self.addCleanup(self.stop_server)
+        (self.tools / "java").symlink_to(self.tmp / "jdk" / "bin" / "java")
+        started = self.start(java_home=False)
+        self.assertEqual(started.returncode, 0, started.stderr)
+        self.assertTrue(self.wait_for(self.java_args))
+        self.assertIn("build --out-link .nix/jdk21_headless", self.calls.read_text())
 
     def test_a_server_that_dies_at_launch_fails_start_and_leaves_no_pid_file(self):
         executable(self.tmp / "jdk" / "bin" / "java", "#!/bin/sh\necho Unrecognized option >&2\nexit 1\n")
