@@ -19,6 +19,7 @@ The owner keeps every log, so any decision can be replayed, studied, used to imp
 | `server.jsonl` | `liveeval` | The lamo-telemetry events of the run. Evaluator data only. |
 | `positions.jsonl` | `liveeval` | The RCON position samples and the lava entry times. |
 | `result.json` | `liveeval` | The full result row. |
+| `targets.jsonl` | `liveeval session` | An open session only: each gold target shown, with its cells, `placed_wall` and `reached_wall` (`LIVE_TESTS.md`, "Open sessions in the normal world"). Its `positions.jsonl` has no lava column. |
 | `agent.stderr.log` | `liveeval` | What the agent printed to stderr. |
 | `init.txt`, `bot.jsonl`, `script.jsonl`, `agent-<n>.stdout.log`, `agent-<n>.stderr.log`, `bot.out.log` | `liveeval chat` | The chat test only (`LIVE_TESTS.md`, "Chat test"): the opening message, the test bot's events, the script's steps, and the output of each agent process and of the bot. Its `result.json` is the chat result, not a scene score. The run id is `<YYYYMMDD-HHMMSS>-chat`. |
 

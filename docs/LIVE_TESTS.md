@@ -6,6 +6,8 @@
 python -m liveeval gold   # or lava or search; --seconds 60 by default
 python -m liveeval cliff:12   # any <family>:<seed>, see "Scenes, suites and comparisons"
 python -m liveeval restore
+python -m liveeval survey --centre 1000 300 --name near-spawn            # an area of the normal world, see "Open sessions in the normal world"
+python -m liveeval session --area liveeval/areas/near-spawn.json --seconds 600 --arm liveeval/arms/cruise-decider.json
 python -m liveeval compare --suite v1 --arms a.json b.json --passes 2   # arms over a suite, resumable
 python -m liveeval report logs/compare/v1-a+b.jsonl                      # rates, intervals, paired tests
 uv run --with pillow python -m liveeval sheet --suite v1                 # contact sheet of the start frames
@@ -171,6 +173,55 @@ Each run takes an exclusive `flock` on `run/arena.lock`, from the arena backup t
 | `disagreements` | Where the sampler and the server differ on lava entries, deaths, reached, or time to reach by more than 0.5 s. Empty means they agree. |
 
 The server's events go in the run directory as `server.jsonl`, beside `steps.jsonl` and `positions.jsonl`. If the plugin is missing or the fetch fails, `server.status` says so and the run is scored by the sampler alone.
+
+## Open sessions in the normal world
+
+A scene lasts a minute or two in the arena. An open session asks a different question: can the agent play for 10 or 60 minutes in ordinary terrain without being stuck for more than a minute and without dying? The agent runs as `--session` with an opening message (`liveeval/objectives/gold-tour.txt`): gold blocks appear on the ground one at a time, and when it reaches one, another appears nearby, maybe out of view. A claim does not end the session. The evaluator shows the targets and scores from the server; nothing of that reaches a model.
+
+```sh
+python -m liveeval survey --centre 1000 300 --name near-spawn          # once per world: writes liveeval/areas/near-spawn.json
+python -m liveeval session --area liveeval/areas/near-spawn.json --seconds 600 \
+    --arm liveeval/arms/careful-haiku.json liveeval/arms/cruise-decider.json --repeat 3
+python -m liveeval session --area liveeval/areas/near-spawn.json --seconds 600 --label x --agent-args "--mode cruise --instinct decider"
+python -m liveeval session restore                                      # after a crash; the next session does this first anyway
+```
+
+### Survey
+
+`survey` builds the area file from the live world by RCON block tests (`execute if block`), and changes nothing in the world: it force-loads its box for the run and releases it at the end. It needs the server and RCON, not the client. `--centre X Z` is where the area sits (keep it clear of the arena; the area refuses to load within 8 blocks of the arena box), `--radius` (default 60, at most 100) bounds the waypoints, `--count` (default 40) is how many it looks for, `--seed` picks which of the many valid lists you get, `--y` is a guess at the ground height near the centre. The survey takes the arena lock. It prints the number of waypoints, the share out of view, the number of block tests and the area's digest. Commit the file; a session names it, and its digest goes into every result.
+
+A waypoint is a 2 by 2 patch of plain surface blocks (grass block, dirt, coarse dirt, podzol, stone, andesite, diorite, granite, sand or gravel) at one height with two blocks of air above, no water or lava within 2 cells, 10 to 25 blocks from the previous waypoint and at least 6 from every other. The ground on the straight way from one to the next climbs at most one block a step and holds no fluid. About half the waypoints are out of view of someone who has just reached the one before and faces the way they walked (more than 61 degrees off, the view's half width). The survey fails with a count when the terrain runs out of room; widen `--radius` or move `--centre`. Those rules are heuristics: the live sessions tell whether a hop is walkable.
+
+An area file holds the world's seed, the start pose and the waypoints (corner x, z, the surface y and the four block names). The session checks them all against the live world before it places anything and stops with `WorldMismatch` if the seed or any block differs, so a regenerated or changed world cannot be scored against a stale list.
+
+### What the session does
+
+It takes the arena lock for the whole session (so `restore` and arena runs wait), checks the area, puts the player on the start pose healed, sets noon, clear and peaceful, starts server telemetry, shows the first target and starts the agent. The player's position is read by RCON every 0.2 s. Within 2.5 blocks horizontally of the target's centre the target is put away and the next one shown: the waypoints in order, then back to the first, so every hop is one the survey checked. When the agent exits, it restores the blocks, sets noon, clear and peaceful again, and scores.
+
+A target is the four surface blocks of a waypoint replaced by gold, so the ground keeps its shape and the agent stands on it. The blocks go back by name, which restores them exactly because the waypoints are plain blocks. The world is protected like this:
+
+- The record, `logs/agent/live_session_changes.json`, is written before anything is touched: first with the force-loaded box, then, before each target is placed, with the four blocks and names it will replace (tested live a moment earlier). Writes are atomic.
+- Putting a block back replaces only a gold block, and the record is cleared only after every block reads back as its name. A block holding something else is somebody else's change: it is left alone, with a note on stderr.
+- A crash leaves the record. The next session and `session restore` put the blocks back first. Restoring twice is the same as restoring once, including after a crash between the last block and the record. A kill (SIGTERM) runs the same restore.
+
+### Reading the result
+
+`result.json` and the last stdout line, per session. The run directory also holds `targets.jsonl` (each target: index, waypoint, cells, centre, `placed_wall`, `reached_wall`), `positions.jsonl`, `server.jsonl`, `steps.jsonl` and the agent's own files.
+
+| Field | Meaning |
+| --- | --- |
+| `label`, `mode`, `seconds`, `area`, `area_digest`, `world_seed` | Which arm ran, for how long, where. `mode` is the `--mode` of the agent flags, null if absent |
+| `score_source` | `server` when the telemetry plugin's ticks scored the run, else `rcon`; `server.status` says why |
+| `targets_placed`, `targets_reached`, `targets_per_10min` | Targets shown and reached, and the rate per 10 minutes |
+| `time_to_target_s`, `time_to_target_median_s`, `time_to_target_max_s` | Placement to reach, from the agent's start for the first target |
+| `longest_without_reach_s` | The longest wait for one target, counting the last open one up to the session's end |
+| `stuck_spans`, `longest_stay_s` | Stays longer than 60 s inside a 3 block circle (the middle of the bounding box of the positions, horizontally), measured on positions thinned to one a second, and the longest stay found, so you see how close a session came |
+| `deaths`, `damage_by_cause`, `lava_entries`, `fluid_s`, `falls` | Deaths (server, else the scoreboard), damage and lava from server events (null without them), seconds in water, and drops of more than 3 blocks without a landing |
+| `claims` | How many claims the agent made and how many came within 2.5 and 3.5 blocks of the target then shown. Informational: a claim never counts as reaching |
+| `gate` | `no_stuck_span`, `no_death`, `pace_ok` (at least 3 targets per 10 minutes, a guess to check against the first sessions, so that standing still cannot pass) and `passed` |
+| `steps`, `timings`, `outcome` | The agent log's numbers as in a scene result, the timing spans (`python -m liveeval timings`) and the agent's outcome line |
+
+The gate for the longer-play check is three 10-minute sessions and one 60-minute session per mode (careful Haiku and cruise Decider), each with `gate.passed`. Four sessions per mode take about 1.5 h; the survey and setup add about 20 minutes. Cruise with the Decider costs about $0.05 an hour in Decider calls.
 
 ## Results so far
 
