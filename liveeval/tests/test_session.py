@@ -22,9 +22,9 @@ AREA = area_file.parse(
         "world_seed": SEED,
         "start": {"x": 1000.5, "y": 71.0, "z": 300.5, "yaw": 0},
         "waypoints": [
-            {"x": 1012, "z": 300, "y": 70, "blocks": ["grass_block", "grass_block", "dirt", "grass_block"]},
-            {"x": 1024, "z": 310, "y": 70, "blocks": ["stone", "andesite", "stone", "gravel"]},
-            {"x": 1030, "z": 324, "y": 71, "blocks": ["sand"] * 4},
+            {"x": 1012, "z": 300, "y": 70, "blocks": ["grass_block", "grass_block", "coarse_dirt", "grass_block"]},
+            {"x": 1024, "z": 310, "y": 70, "blocks": ["stone", "andesite", "stone", "granite"]},
+            {"x": 1030, "z": 324, "y": 71, "blocks": ["podzol"] * 4},
         ],
     }
 )
@@ -228,7 +228,7 @@ class FullSession(SessionCase):
 class WorldSafety(SessionCase):
     def test_a_surveyed_block_that_changed_stops_the_session_before_anything_is_placed(self):
         world = FakeWorld(AREA, at_target)
-        world.blocks[(1024, 70, 310)] = "dirt"
+        world.blocks[(1024, 70, 310)] = "coarse_dirt"
         world.initial = dict(world.blocks)
         with self.assertRaisesRegex(session.WorldMismatch, "1 surveyed blocks differ"):
             self.play(world)

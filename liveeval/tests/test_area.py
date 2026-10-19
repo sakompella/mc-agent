@@ -11,7 +11,7 @@ DATA = {
     "world_seed": 424242,
     "start": {"x": 1000.5, "y": 71.0, "z": 300.5, "yaw": 90},
     "waypoints": [
-        {"x": 1010, "z": 312, "y": 70, "blocks": ["grass_block", "grass_block", "dirt", "grass_block"]},
+        {"x": 1010, "z": 312, "y": 70, "blocks": ["grass_block", "grass_block", "coarse_dirt", "grass_block"]},
         {"x": 1020, "z": 300, "y": 70, "blocks": ["stone"] * 4},
     ],
 }
@@ -27,12 +27,12 @@ class Parse(unittest.TestCase):
         self.assertEqual(loaded.start.yaw, 90)
 
     def test_a_waypoint_names_its_four_cells_and_its_centre(self):
-        w = Waypoint(10, 20, 70, ("dirt",) * 4)
+        w = Waypoint(10, 20, 70, ("coarse_dirt",) * 4)
         self.assertEqual(w.cells, ((10, 70, 20), (11, 70, 20), (10, 70, 21), (11, 70, 21)))
         self.assertEqual(w.centre, (11.0, 21.0))
 
     def test_only_plain_blocks_are_allowed(self):
-        for bad in ("water", "grass", "dirt_path", "oak_log"):
+        for bad in ("water", "grass", "dirt_path", "oak_log", "dirt", "sand", "gravel", "red_sand", "white_concrete_powder", "suspicious_sand"):
             data = copy.deepcopy(DATA)
             data["waypoints"][0]["blocks"][2] = bad
             with self.assertRaises(AreaError, msg=bad):
@@ -40,7 +40,7 @@ class Parse(unittest.TestCase):
 
     def test_a_waypoint_needs_four_blocks(self):
         data = copy.deepcopy(DATA)
-        data["waypoints"][0]["blocks"] = ["dirt"] * 3
+        data["waypoints"][0]["blocks"] = ["coarse_dirt"] * 3
         with self.assertRaises(AreaError):
             area.parse(data)
 
@@ -75,7 +75,7 @@ class Digest(unittest.TestCase):
     def test_it_changes_with_the_waypoints_and_the_seed_but_not_with_the_survey_notes(self):
         base = area.parse(DATA)
         other_block = copy.deepcopy(DATA)
-        other_block["waypoints"][1]["blocks"][0] = "dirt"
+        other_block["waypoints"][1]["blocks"][0] = "granite"
         other_seed = {**DATA, "world_seed": 1}
         noted = {**DATA, "survey": {"anything": 1}}
         self.assertNotEqual(base.digest, area.parse(other_block).digest)

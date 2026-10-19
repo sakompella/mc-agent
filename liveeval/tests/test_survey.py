@@ -97,9 +97,9 @@ class Geometry(unittest.TestCase):
 class PatchAt(unittest.TestCase):
     def test_a_flat_patch_of_plain_blocks_qualifies_and_names_its_blocks_in_order(self):
         self.assertEqual(survey.patch_at(FakeTerrain(flat), 10, 20), Waypoint(10, 20, 70, ("grass_block",) * 4))
-        names = {(10, 20): "dirt", (11, 20): "stone", (10, 21): "sand", (11, 21): "gravel"}
+        names = {(10, 20): "coarse_dirt", (11, 20): "stone", (10, 21): "podzol", (11, 21): "granite"}
         mixed = survey.patch_at(FakeTerrain(lambda x, z: (70, names.get((x, z), "grass_block"))), 10, 20)
-        self.assertEqual(mixed.blocks, ("dirt", "stone", "sand", "gravel"))
+        self.assertEqual(mixed.blocks, ("coarse_dirt", "stone", "podzol", "granite"))
 
     def test_one_cell_a_block_higher_disqualifies_it(self):
         self.assertIsNone(survey.patch_at(FakeTerrain(lambda x, z: (71 if (x, z) == (11, 21) else 70, "grass_block")), 10, 20))
@@ -197,7 +197,7 @@ class SurveyWaypoints(unittest.TestCase):
 
     def test_the_out_of_view_share_counts_from_the_starts_facing(self):
         start = Pose(0.0, 71.0, 0.0, 0)  # faces +z
-        ahead, behind = Waypoint(-1, 14, 70, ("dirt",) * 4), Waypoint(-1, -16, 70, ("dirt",) * 4)
+        ahead, behind = Waypoint(-1, 14, 70, ("stone",) * 4), Waypoint(-1, -16, 70, ("stone",) * 4)
         self.assertEqual(survey.out_of_view_share(start, [ahead]), 0.0)
         self.assertEqual(survey.out_of_view_share(start, [behind]), 1.0)
         self.assertEqual(survey.out_of_view_share(start, []), 0.0)
@@ -245,9 +245,9 @@ class RconTerrainTest(unittest.TestCase):
             terrain.height(0, 0)
 
     def test_blocks_are_named_and_fluids_found(self):
-        names = {(0, 0): "dirt", (1, 0): "water", (2, 0): "lava", (3, 0): "obsidian"}
+        names = {(0, 0): "coarse_dirt", (1, 0): "water", (2, 0): "lava", (3, 0): "obsidian"}
         terrain = RconTerrain(FakeWorldRcon(world(lambda x, z: (70, names.get((x, z), "grass_block")))), 70)
-        self.assertEqual([terrain.block(x, 70, 0) for x in range(5)], ["dirt", "water", "lava", "other", "grass_block"])
+        self.assertEqual([terrain.block(x, 70, 0) for x in range(5)], ["coarse_dirt", "water", "lava", "other", "grass_block"])
         self.assertEqual([terrain.wet(x, 70, 0) for x in range(5)], [False, True, True, False, False])
         self.assertTrue(terrain.air(0, 71, 0))
         self.assertFalse(terrain.air(0, 70, 0))

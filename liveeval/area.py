@@ -3,12 +3,13 @@
 An area file (`liveeval/areas/<name>.json`) is written by `python -m liveeval survey` and read by `python -m liveeval session`:
 
     {"name": "near-spawn", "world_seed": 424242, "start": {"x": 1000.0, "y": 71.0, "z": 300.0, "yaw": 0},
-     "waypoints": [{"x": 1010, "z": 312, "y": 70, "blocks": ["grass_block", "grass_block", "dirt", "grass_block"]}, ...],
+     "waypoints": [{"x": 1010, "z": 312, "y": 70, "blocks": ["grass_block", "grass_block", "coarse_dirt", "grass_block"]}, ...],
      "survey": {...}}
 
 A waypoint is a 2 by 2 patch of surface blocks. `x` and `z` name its lowest corner, `y` the layer the blocks sit on, and `blocks` the four names
 in the order (x, z), (x+1, z), (x, z+1), (x+1, z+1). Only plain full blocks are allowed (`SURFACE_BLOCKS`): each has one state with air above, so
-putting the name back restores it exactly. `survey` is informational and the session never reads it.
+putting the name back restores it exactly. None falls under gravity (sand and gravel would, and a block update from the evaluator could drop
+one that floats over a cave) and grass does not spread onto any of them (it would onto dirt, so a name put back could differ from the world). `survey` is informational and the session never reads it.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from pathlib import Path
 
 from liveeval.scene import ARENA_BOX, START_PITCH, Pose
 
-SURFACE_BLOCKS = ("grass_block", "dirt", "coarse_dirt", "podzol", "stone", "andesite", "diorite", "granite", "sand", "gravel")
+SURFACE_BLOCKS = ("grass_block", "coarse_dirt", "podzol", "stone", "andesite", "diorite", "granite")  # none falls, and grass does not spread onto any
 FORCELOAD_MARGIN = 8  # blocks round the waypoints that stay loaded for the whole session
 MAX_FORCELOAD_CHUNKS = 256  # the game's limit for one forceload command
 ARENA_CLEARANCE = 8  # blocks between the area and the arena box
