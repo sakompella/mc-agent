@@ -146,6 +146,21 @@ def write_positions(path: Path, started_wall: float, samples: list[Sample], scen
             out.write(json.dumps({"t": round(s.t, 2), "x": round(s.x, 2), "y": round(s.y, 2), "z": round(s.z, 2), "in_lava": in_lava}) + "\n")
 
 
+RATE_LIMITED = re.compile(r"^429\b|\bHTTP 429\b|rate_limit_error")
+
+
+def rate_limited_calls(calls: Path) -> int:
+    """Model calls of a run (`calls.jsonl`) that the service refused with HTTP 429."""
+    if not calls.exists():
+        return 0
+    count = 0
+    for line in calls.read_text().splitlines():
+        error = json.loads(line).get("error") if line.strip() else None
+        message = error.get("message", "") if isinstance(error, dict) else error
+        count += isinstance(message, str) and bool(RATE_LIMITED.search(message))
+    return count
+
+
 def log_stats(path: str) -> dict:
     """Numbers of one step log. A line is a decision's outcome: applied, or refused with a reason in `refused`. A log from before refusals were
     written has no `refused` key, and its lines all count as applied. Latency and frame age cover every line: a reply that came back too
@@ -459,6 +474,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
     stats["decisions_per_s"] = round(stats.pop("decisions") / run_s, 2)
     stats |= control_stats(run_dir / "events.jsonl")
     stats["movement_held_share"] = None if stats["movement_held_s"] is None else round(stats["movement_held_s"] / run_s, 3)
+    stats["rate_limited_calls"] = rate_limited_calls(run_dir / "calls.jsonl")
     result = {
         "scenario": scene_id(scene),
         "family": scene.family,

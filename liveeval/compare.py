@@ -39,7 +39,6 @@ REJOIN_AFTER_S = 60  # RCON is back but `lamo` is not: the client sat through th
 CLIENT_UNIT = "dev.lamo.mc.client"
 RATE_LIMIT_WAIT_S = (120, 900)  # first wait and cap after a run the agent's model service rate-limited; each wait doubles
 RATE_LIMIT_GIVE_UP_S = 3600  # rate-limited runs this long in a row stop the batch
-RATE_LIMITED = re.compile(r"^429\b|\bHTTP 429\b|rate_limit_error")
 
 
 class ServerDown(Exception):
@@ -48,18 +47,6 @@ class ServerDown(Exception):
 
 class RateLimited(Exception):
     """The agent's model calls stayed rate-limited for RATE_LIMIT_GIVE_UP_S."""
-
-
-def rate_limited(calls: Path) -> bool:
-    """Whether a run's model calls (`calls.jsonl`) include one the service refused with HTTP 429."""
-    if not calls.exists():
-        return False
-    for line in calls.read_text().splitlines():
-        error = json.loads(line).get("error") if line.strip() else None
-        message = error.get("message", "") if isinstance(error, dict) else error
-        if isinstance(message, str) and RATE_LIMITED.search(message):
-            return True
-    return False
 
 
 @dataclass(frozen=True)
@@ -232,7 +219,7 @@ def execute(
                 outcome = _summary(result)
             except Exception as error:  # noqa: BLE001 - every cause becomes a recorded reason, and KeyboardInterrupt still stops the loop
                 failure = failure_of(error)
-                if failure["kind"] == "agent" and rate_limited(Path(row["run_dir"]) / "calls.jsonl"):
+                if failure["kind"] == "agent" and run.rate_limited_calls(Path(row["run_dir"]) / "calls.jsonl") > 0:
                     failure["kind"] = "rate-limit"
                 # A run without the player or without the model service is not an attempt: it costs no retry, and the loop runs it again.
                 row.update(status="not-run" if failure["kind"] in ("offline", "rate-limit") else "failed", failure=failure, result=None)
