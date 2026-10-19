@@ -53,6 +53,10 @@ class SurveyError(Exception):
     pass
 
 
+class ChunkNotLoaded(Exception):
+    pass
+
+
 class Terrain(Protocol):
     def height(self, x: int, z: int) -> int:
         """The y of the highest block that is not air. Raises NoGround."""
@@ -197,8 +201,18 @@ def survey_waypoints(terrain: Terrain, start: Pose, count: int, rng: random.Rand
     return Survey(start, chosen)
 
 
-class ChunkNotLoaded(Exception):
-    pass
+def block_test(rcon, x: int, y: int, z: int, block: str, sleep: Callable[[float], None] = time.sleep) -> bool:
+    """Whether the block at x, y, z is `block` (a name without `minecraft:`), by `execute if block`. A chunk that is not loaded yet is waited for."""
+    for _ in range(LOAD_TRIES):
+        reply = rcon.command(f"execute if block {x} {y} {z} minecraft:{block}")
+        if reply.startswith("Test passed"):
+            return True
+        if reply.startswith("Test failed"):
+            return False
+        if "not loaded" not in reply:
+            raise SurveyError(f"unexpected reply to a block test at {x} {y} {z}: {reply[:120]!r}")
+        sleep(LOAD_WAIT_S)
+    raise ChunkNotLoaded(f"{x} {y} {z} stayed unloaded for {LOAD_TRIES * LOAD_WAIT_S:g} s")
 
 
 class RconTerrain:
@@ -213,21 +227,9 @@ class RconTerrain:
     def test(self, x: int, y: int, z: int, block: str) -> bool:
         key = (x, y, z, block)
         if key not in self.tests:
-            self.tests[key] = self._ask(x, y, z, block)
-        return self.tests[key]
-
-    def _ask(self, x: int, y: int, z: int, block: str) -> bool:
-        for _ in range(LOAD_TRIES):
             self.commands += 1
-            reply = self.rcon.command(f"execute if block {x} {y} {z} minecraft:{block}")
-            if reply.startswith("Test passed"):
-                return True
-            if reply.startswith("Test failed"):
-                return False
-            if "not loaded" not in reply:
-                raise SurveyError(f"unexpected reply to a block test at {x} {y} {z}: {reply[:120]!r}")
-            self.sleep(LOAD_WAIT_S)
-        raise ChunkNotLoaded(f"{x} {y} {z} stayed unloaded for {LOAD_TRIES * LOAD_WAIT_S:g} s")
+            self.tests[key] = block_test(self.rcon, x, y, z, block, self.sleep)
+        return self.tests[key]
 
     def air(self, x: int, y: int, z: int) -> bool:
         return self.test(x, y, z, "air")

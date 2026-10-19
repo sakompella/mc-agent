@@ -210,14 +210,19 @@ def control_stats(events: Path) -> dict:
     return {"stale_starts": dict(stale), "movement_held_s": round(held_ms / 1000, 2)}
 
 
+def claim_walls(events: Path) -> list[float]:
+    """The wall-clock time of each `claim` line of an agent's events.jsonl."""
+    lines = (json.loads(line) for line in events.read_text().splitlines())
+    return [datetime.fromisoformat(line["t"]).timestamp() for line in lines if line.get("kind") == "claim"]
+
+
 def claim_stats(events: Path, started_wall: float, reached_at_s: float | None, outcome: str) -> dict:
     """What the agent claimed, apart from what it reached. `first_claim_s` is the first `claim` line of the agent's events.jsonl, in seconds after
     `started_wall`, the origin of the reach times. `claimed_before_reached` is that claim coming before the reach time, or with no reach at all;
     it is None when the agent wrote no events, so a claim has no time, and a reach exists. An agent without events claimed when its outcome line
     says `reached`. A false claim never makes a run reach: `reached_target` stays the server's."""
     if events.exists():
-        lines = (json.loads(line) for line in events.read_text().splitlines())
-        times = [datetime.fromisoformat(line["t"]).timestamp() - started_wall for line in lines if line.get("kind") == "claim"]
+        times = [wall - started_wall for wall in claim_walls(events)]
         claimed, first = bool(times), round(min(times), 2) if times else None
     else:
         claimed, first = outcome == "reached", None
