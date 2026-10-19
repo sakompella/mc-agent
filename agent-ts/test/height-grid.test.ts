@@ -48,7 +48,7 @@ const LAVA_GRID = {
 	rows: [
 		["0", "0", "0", "0", "0"],
 		["0", "0", "0", "0", "0"],
-		["0", "0", "-0.5", "-0.5", "?"],
+		["0", "0", "?", "<=-1?", "?"],
 		["0", "0", "0", "0", "0"],
 		["0", "0", "0", "0", "0"],
 	],
@@ -111,10 +111,10 @@ describe("the mod's height grid", () => {
 	test("the text a model reads with names on, for a row with lava", () => {
 		expect(renderHeightGrid(LAVA_GRID)).toBe(
 			[
-				"ground height of each block column against your feet (0), in half blocks, 1 to 5 blocks ahead, grid lined up with your view; a trailing ? marks bounds, not an exact height. A cell is the height, then the name of what the rays met on top of that column, when they met a block or fluid, whose height is its surface; cells are separated by |.",
+				"ground height of each block column against your feet (0), in half blocks, 1 to 5 blocks ahead, grid lined up with your view; a trailing ? marks bounds, not an exact height. A cell is the height, then the name of what the rays met on top of that column, when they met a block or fluid; cells are separated by |.",
 				"far left: 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block",
 				"left: 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block",
-				"centre: 0 Grass Block | 0 Grass Block | -0.5 Lava | -0.5 Lava | ?",
+				"centre: 0 Grass Block | 0 Grass Block | ? Lava | <=-1? Lava | ?",
 				"right: 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block",
 				"far right: 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block | 0 Grass Block",
 			].join("\n"),
