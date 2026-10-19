@@ -32,7 +32,21 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--backend",
-        choices=["local", "clef_cloud", "djev", "openjev", "d1", "pplx", "jev", "haiku", "decisions", "luna_emulated"],
+        choices=[
+            "local",
+            "clef_cloud",
+            "djev",
+            "openjev",
+            "d1",
+            "pplx",
+            "jev",
+            "haiku",
+            "decisions",
+            "luna_emulated",
+            "qwen_logits",
+            "decider_vision_logits",
+            "scene_probe",
+        ],
         default="local",
     )
     parser.add_argument("--model-id", choices=list(D1_MODELS), default="LiquidAI/d1-3B")
@@ -41,6 +55,12 @@ def main():
         "--model-revision",
         dest="model_revision",
         help="Hugging Face commit SHA or ref, resolved to a pinned SHA",
+    )
+    parser.add_argument(
+        "--probe-dir",
+        type=Path,
+        default=Path("eval/models/scene-probe-v1"),
+        help="Scene probe heads written by eval/train_scene_probe.py (scene_probe backend)",
     )
     parser.add_argument("--manifest", type=Path, default=Path("eval/manifest.jsonl"))
     parser.add_argument("--output", type=Path, required=True)
@@ -64,13 +84,15 @@ def main():
     )
     args = parser.parse_args()
     if args.no_image and (
-        args.backend not in ("local", "d1", "openjev", "clef_cloud", "pplx", "jev", "haiku", "decisions", "luna_emulated")
+        args.backend
+        not in ("local", "d1", "openjev", "clef_cloud", "pplx", "jev", "haiku", "decisions", "luna_emulated", "qwen_logits", "decider_vision_logits")
         or args.variants != ["base"]
     ):
         parser.error(
-            "--no-image requires an HTTP, local or d1 backend and --variants base"
+            "--no-image requires an HTTP, local, d1 or logit backend and --variants base"
         )
-    if args.concurrency < 1 or (args.concurrency > 1 and args.backend in ("local", "d1")):
+    local_backends = ("local", "d1", "qwen_logits", "decider_vision_logits", "scene_probe")
+    if args.concurrency < 1 or (args.concurrency > 1 and args.backend in local_backends):
         parser.error("--concurrency is a positive integer, and above 1 only for HTTP backends")
     if args.backend in ("local", "d1"):
         if "sandbox/clef-minecraft-bench" not in str(Path.cwd().resolve()):
@@ -82,6 +104,8 @@ def main():
         ],
         "decisions": lambda: JevSystemOne("decisions").label,
     }.get(args.backend, lambda: args.backend)()
+    if args.backend in ("qwen_logits", "decider_vision_logits") and os.environ.get("DECISIONS_OPTION_ORDER") == "reversed":
+        result_backend += "_reversed"
     cases = [json.loads(line) for line in args.manifest.read_text().splitlines()]
     if args.limit:
         cases = cases[: args.limit]
@@ -115,6 +139,21 @@ def main():
             f"Loaded {controller.model_repo}@{controller.model_revision} in {controller.load_s:.2f}s",
             flush=True,
         )
+    elif args.backend == "qwen_logits":
+        from local_choice_logits import ChoiceLogitSystemOne
+
+        controller = ChoiceLogitSystemOne(args.model_revision)
+        print(f"Loaded {controller.model_repo}@{controller.model_revision} in {controller.load_s:.2f}s", flush=True)
+    elif args.backend == "decider_vision_logits":
+        from local_choice_logits import SlotLogitSystemOne
+
+        controller = SlotLogitSystemOne(args.model_revision)
+        print(f"Loaded {controller.model_repo}@{controller.model_revision} in {controller.load_s:.2f}s", flush=True)
+    elif args.backend == "scene_probe":
+        from scene_probe import SceneProbeSystemOne
+
+        controller = SceneProbeSystemOne(args.probe_dir)
+        print(f"Loaded the scene probe {controller.probe.sha256[:12]} in {controller.load_s:.2f}s", flush=True)
     else:
         controller = JevSystemOne(args.backend)
     pending = []
@@ -143,7 +182,7 @@ def main():
                     raise ValueError(
                         "Existing results have different inputs or backend; choose a new output file"
                     )
-                if args.backend == "d1" and (
+                if args.backend in ("d1", "qwen_logits", "decider_vision_logits") and (
                     previous.get("model_repo") != controller.model_repo
                     or previous.get("model_revision") != controller.model_revision
                 ):
@@ -185,9 +224,12 @@ def main():
         if args.backend == "local":
             record["model_repo"] = MODEL_REPO
             record["model_revision"] = MODEL_REVISION
-        elif args.backend == "d1":
+        elif args.backend in ("d1", "qwen_logits", "decider_vision_logits"):
             record["model_repo"] = controller.model_repo
             record["model_revision"] = controller.model_revision
+        elif args.backend == "scene_probe":
+            record["probe_sha256"] = controller.probe.sha256
+            record["encoder_revision"] = controller.encoder.revision
         return record
 
     with args.output.open("a") as output:
