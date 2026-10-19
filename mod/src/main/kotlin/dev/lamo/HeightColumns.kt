@@ -149,19 +149,6 @@ object HeightColumns {
         }
     }
 
-    /**
-     * The rays as if the fluid surface each met from outside were a block face (ADR-0041): its top gives the height of the surface
-     * exactly, its side that height as a lower bound, and its underside nothing, as for blocks. A ray that was inside a fluid is left as it
-     * was. The column's empty-space upper bounds are off ([RayEnd.Block.airBoundsSafe] false): they assume full-width half blocks, and a
-     * fluid can be a thinner layer than the half block that air can rule out.
-     */
-    fun withFluidSurfaces(rays: List<RaySample>): List<RaySample> = rays.map { ray ->
-        val stop = ray.stop as? Stop.Fluid
-        val face = stop?.face
-        if (stop == null || face == null || face == Face.DOWN) ray
-        else RaySample(ray.eye, ray.direction, ray.length, RayEnd.Block(stop.x, stop.y, stop.z, face, ray.eye.y + ray.direction.y * ray.length, airBoundsSafe = false), stop)
-    }
-
     /** [feetY] is the y of the feet block and [eyeY] the eye's, where the rays start. Heights are relative to the feet block. */
     fun accumulate(rays: Iterable<RaySample>, feetY: Int, eyeY: Double): Map<BlockColumn, ColumnHeights> {
         val eye = eyeY - feetY
