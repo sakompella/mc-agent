@@ -105,10 +105,19 @@ def lava_flags(samples: list[Sample], scene: Scene) -> list[bool]:
     return [scene.in_lava(s.x, s.y, s.z) for s in samples]
 
 
+def fall_flags(samples: list[Sample], scene: Scene) -> list[bool]:
+    """True from a drop below ground until the feet are back at ground level, so one fall is one rising edge however often the player jumps meanwhile."""
+    flags, down = [], False
+    for s in samples:
+        down = scene.fell(s.y) or (down and not scene.back_on_ground(s.y))
+        flags.append(down)
+    return flags
+
+
 def score(samples: list[Sample], scene: Scene) -> dict:
     """`lava_entries` counts only lava, `fall_entries` only drops off a platform or into a pit. Both are 0 where the scene has none."""
     distances = [distance_to_gold(s, scene) for s in samples]
-    lava, fell = lava_flags(samples, scene), [scene.fell(s.y) for s in samples]
+    lava, fell = lava_flags(samples, scene), fall_flags(samples, scene)
     return {
         "start_distance": round(distances[0], 1),
         "final_distance": round(distances[-1], 1),

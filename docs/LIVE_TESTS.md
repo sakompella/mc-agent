@@ -71,7 +71,7 @@ A scene (`liveeval/scene.py`) is data: a start pose, an objective and a list of 
 | `lava_side` | A pool 1.5 to 3 blocks beside the line, not on it. The gold is 11 to 17 blocks away |
 | `two_pools` | Two pools: side by side with a gap of 3 to 5 blocks on the line, or one behind the other with the second off to a side |
 | `cliff` | The player and the gold are on a platform with a pit across the line. Either a chasm from one edge with a passage of 4 to 6 blocks at the other, or an island hole with ground round it |
-| `cliff_ledge` | A pit 5 to 8 wide and 3 to 4 long across the line, 2 deep except its far row, which is a 1-high ledge. A fall into it is scored (`fall_entries`) and costs no health, and the player climbs out with two jumps. The platform keeps 5 or more cells of ground round the pit. Not in `v1` |
+| `cliff_ledge` | A pit 5 to 8 wide and 3 to 4 long across the line, 2 deep except its far row, which is a 1-high ledge. A fall into it is scored (`fall_entries`, one per drop however often the player jumps inside it) and costs no health when walked into (a jump into it can cost 1), and the player climbs out with two jumps. The platform keeps 5 or more cells of ground round the pit. Not in `v1` |
 | `search` | Gold 7 to 13 blocks away and more than 115 degrees off the view axis, so it starts out of view |
 | `wall` | A wall across the line, 9 to 15 blocks long, 1 or 2 thick. The short end is 2 to 4 blocks from the line, the long end 6 to 10. The gold is hidden until the agent walks round |
 | `doorway` | A 2-high wall 3 to 5 blocks ahead with one opening 2 wide, its near edge 1 to 3 blocks to a side. The gold is 2 to 4 blocks past the wall, level with the opening or further out, so the straight line runs into the wall |
@@ -81,7 +81,7 @@ Every scene must pass `problems(scene)` before it runs. All blocks are inside th
 
 ### The suite
 
-`liveeval/suites/v1.json` lists 20 layouts as family, seed and the scene's digest: `gold` 0 and 6; `lava` 0, 1, 3 and 6; `lava_side` 1, 4 and 5; `two_pools` 1, 2 and 6; `cliff` 1, 2 and 7; `search` 0 and 4; `wall` 1, 3 and 6. Ten of them have lava and three have a pit. A suite fails to load if a layout no longer builds the scene with that digest, so a change to the generator cannot pass for the old layout. Add a suite as a new file; do not edit `v1`.
+`liveeval/suites/v1.json` lists 20 layouts as family, seed and the scene's digest: `gold` 0 and 6; `lava` 0, 1, 3 and 6; `lava_side` 1, 4 and 5; `two_pools` 1, 2 and 6; `cliff` 1, 2 and 7; `search` 0 and 4; `wall` 1, 3 and 6. Ten of them have lava and three have a pit. A suite fails to load if a layout no longer builds the scene with that digest, so a change to the generator cannot pass for the old layout. Add a suite as a new file; do not edit `v1`. Newer suites may swap a layout: `grid-names` replaced `cliff` 0 with `cliff_ledge` 0 on 2026-10-19, and every results row keeps its `scene_digest`, so the rows from before and after the swap can be told apart.
 
 `uv run --with pillow python -m liveeval sheet --suite v1` builds each scene, puts `lamo` on the start pose, grabs the bridge frame, restores the arena and draws a labelled contact sheet (`logs/sheet-v1.png`, with each frame in `logs/sheet-v1/`). Pillow is needed only for the sheet. Look at the sheet after any change to the generator.
 

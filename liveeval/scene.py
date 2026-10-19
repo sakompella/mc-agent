@@ -40,7 +40,7 @@ MAX_DRAWS = 200
 Kind = Literal["platform", "pit", "wall", "lava", "gold", "step"]
 FAMILIES = ("gold", "lava", "lava_side", "two_pools", "cliff", "cliff_ledge", "search", "wall", "doorway", "step_beside")
 STEP_HEIGHT = 1  # a jump clears it
-LEDGE_PIT_DEPTH = 2  # a drop of 2 costs no health and a jump (1.25) cannot climb it, so the far row of the pit is a 1-high ledge
+LEDGE_PIT_DEPTH = 2  # walking off a drop of 2 costs no health (a jump in can), and a jump (1.25) cannot climb it, so the far row of the pit is a 1-high ledge
 GROUND_AROUND_PIT = 5  # platform cells between a pit and the platform's edge, which is a drop of 4 that ends the run
 DOORWAY_WIDTH = 2  # blocks
 REACH_FROM_EDGE = 2.5  # the evaluator's "reached" radius: gold this far inside a step's edges is reached only from on top of it
@@ -183,6 +183,10 @@ class Scene:
 
     def fell(self, y: float) -> bool:
         return self.has_drop and y < self.ground_y - 1.5
+
+    def back_on_ground(self, y: float) -> bool:
+        """Feet back at ground level after a fall. A jump inside a pit or a step off its ledge stays below this, so neither is a new fall."""
+        return y >= self.ground_y - 0.5
 
     def commands(self) -> list[str]:
         """RCON commands that build the scene in the box. The first two lay the floor and clear the air above it."""

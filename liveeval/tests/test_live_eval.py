@@ -54,6 +54,12 @@ class ScoreTest(unittest.TestCase):
         scored = score(samples, CLIFF)
         self.assertEqual((scored["fall_entries"], scored["lava_entries"]), (2, 0))
 
+    def test_jumps_and_ledge_steps_inside_a_pit_are_one_fall(self):
+        top = CLIFF.start.y
+        heights = [top, top - 2, top - 0.75, top - 2, top - 1, top - 2, top - 1, top, top - 2]  # in, jump, land, ledge, down, ledge, out, in again
+        samples = [Sample(t / 5, 900.5, y, 100.5) for t, y in enumerate(heights)]
+        self.assertEqual(score(samples, CLIFF)["fall_entries"], 2)
+
     def test_lava_entries_are_integers_and_zero_without_lava(self):
         self.assertEqual(score([OUT, IN], GOLD_SCENE)["lava_entries"], 0)
         self.assertEqual(score([OUT, IN], LAVA)["lava_entries"], 1)
