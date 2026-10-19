@@ -103,6 +103,16 @@ class SshRunShServerTests(unittest.TestCase):
         self.assertIn("ssh host bash mc-server/server/run.sh stop", self.checkout.recorded())
         self.assertFalse([call for call in self.checkout.recorded() if "systemctl" in call])
 
+    def test_every_remote_command_sources_mc_server_env_first(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkout = Checkout(Path(directory), 'MC_SERVER_SSH="ssh host"\nMC_SERVER_DIR=lamo/server\nMC_SERVER_ENV=lamo/env.sh\n')
+            checkout.mc("status")
+            checkout.mc("logs", "server")
+            ssh_calls = [call for call in checkout.recorded() if call.startswith("ssh")]
+            self.assertIn("ssh host . lamo/env.sh && bash lamo/server/server/run.sh status", ssh_calls)
+            self.assertEqual(len(ssh_calls), 2)
+            self.assertTrue(all(call.startswith("ssh host . lamo/env.sh && ") for call in ssh_calls))
+
 
 if __name__ == "__main__":
     unittest.main()
