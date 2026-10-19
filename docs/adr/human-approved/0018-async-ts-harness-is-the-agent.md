@@ -30,4 +30,4 @@ The async TS harness is the agent. The Python agent is removed from the tree: th
 
 ## Evidence
 
-agent-ts/README.md, docs/V0_1.md, docs/AGENT_LOOP.md
+agent-ts/README.md, docs/history/v0-1.md, docs/history/agent-loop-2026-10-09.md

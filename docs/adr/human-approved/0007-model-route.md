@@ -16,4 +16,4 @@ In-game calls use an Anthropic-compatible endpoint (Anthropic Messages for Claud
 
 ## Evidence
 
-docs/AGENT_LOOP.md
+docs/history/agent-loop-2026-10-09.md

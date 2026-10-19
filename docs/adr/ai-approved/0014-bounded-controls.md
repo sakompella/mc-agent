@@ -18,7 +18,7 @@ Blocking TS violated "one action" in 4 lava runs before the v0.1 port.
 
 ## Evidence
 
-docs/V0_1.md, _research/python_vs_ts_diff_sol.md
+docs/history/v0-1.md, _research/python_vs_ts_diff_sol.md
 
 ## Superseded (2026-10-15)
 
