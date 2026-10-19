@@ -79,6 +79,13 @@ def forceload_chunks(box: tuple[int, int, int, int]) -> int:
     return ((x1 >> 4) - (x0 >> 4) + 1) * ((z1 >> 4) - (z0 >> 4) + 1)
 
 
+def near_arena(box: tuple[int, int, int, int]) -> bool:
+    """Whether the x0, z0, x1, z1 box is within ARENA_CLEARANCE blocks of the arena box, where scenes are built."""
+    x0, z0, x1, z1 = box
+    ax0, _, az0, ax1, _, az1 = ARENA_BOX
+    return x0 <= ax1 + ARENA_CLEARANCE and ax0 - ARENA_CLEARANCE <= x1 and z0 <= az1 + ARENA_CLEARANCE and az0 - ARENA_CLEARANCE <= z1
+
+
 def _waypoint(data: dict) -> Waypoint:
     names = data["blocks"]
     if len(names) != 4 or any(n not in SURFACE_BLOCKS for n in names):
@@ -103,8 +110,7 @@ def parse(data: dict) -> Area:
     chunks = forceload_chunks(area.box)
     if chunks > MAX_FORCELOAD_CHUNKS:
         raise AreaError(f"the area spans {chunks} chunks, over the {MAX_FORCELOAD_CHUNKS} one forceload takes")
-    ax0, _, az0, ax1, _, az1 = ARENA_BOX
-    if x0 <= ax1 + ARENA_CLEARANCE and ax0 - ARENA_CLEARANCE <= x1 and z0 <= az1 + ARENA_CLEARANCE and az0 - ARENA_CLEARANCE <= z1:
+    if near_arena(area.box):
         raise AreaError(f"the area's box {area.box} is within {ARENA_CLEARANCE} blocks of the arena {ARENA_BOX}")
     return area
 

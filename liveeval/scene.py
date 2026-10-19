@@ -94,7 +94,7 @@ class Pose:
         return math.floor(self.x), math.floor(self.z)
 
 
-def facing(yaw: int) -> tuple[float, float]:
+def facing(yaw: float) -> tuple[float, float]:
     """Unit vector (x, z) the player looks along. Yaw 0 faces +z and 90 faces -x."""
     return -math.sin(math.radians(yaw)), math.cos(math.radians(yaw))
 
