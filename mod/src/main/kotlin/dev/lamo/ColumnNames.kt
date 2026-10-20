@@ -1,12 +1,12 @@
 package dev.lamo
 
 /**
- * The name of what the grid's rays met on top of each column (ADR-0041): the display name of the block face or fluid surface where the
+ * The name of what the grid's rays met on top of each column (ADR-0030): the display name of the block face or fluid surface where the
  * highest ray ended in that column. Entities never name a column (their boxes are masks, not drawn surfaces), nor does a ray that ended
  * clear or inside a block, nor a block face seen from below (a roof is not on top of the column).
  */
 object ColumnNames {
-    /** What stopped the highest ray in a column: the display name, and whether it is a fluid's surface, which the grid gives no height (ADR-0041). */
+    /** What stopped the highest ray in a column: the display name, and whether it is a fluid's surface, which the grid gives no height (ADR-0030). */
     data class Top(val name: String, val fluid: Boolean)
 
     private class Highest(val y: Double, val top: Top)

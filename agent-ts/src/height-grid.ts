@@ -8,7 +8,7 @@ import { Name } from "./sight.ts";
  * The height grid the lamo mod builds from what the screen shows (ADR-0001, `mod/README.md` "Height grid"): the ground height of the block
  * columns ahead, five rows of 5 cells, or of up to 10 on a run with `--grid-ahead` (`mod/README.md` "How far ahead"), relative to the agent's
  * feet, and how the grid sits against the view. The patterns below admit no other text, so no
- * label or coordinate can reach a model through it. `names` is there only on a run with `--grid-names` (ADR-0041): per cell, the English
+ * label or coordinate can reach a model through it. `names` is there only on a run with the height grid (ADR-0030): per cell, the English
  * display name of what the rays met on top of that column, or null when they met no block or fluid. Where they met a fluid's surface the
  * mod gives no height, only the name: that cell's entry in `rows` is null, and only on a run with names. Without `names`, heights only.
  */

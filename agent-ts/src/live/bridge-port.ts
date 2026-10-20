@@ -54,7 +54,7 @@ export type BridgePortOptions = {
 	sendChatTimeoutMs?: number;
 	/** Ask the mod for its height grid with every frame (`--height-grid`). Off by default: then `/height-grid` is never requested. */
 	heightGrid?: boolean;
-	/** With the height grid, also ask for the name of what the rays met in each column (`--grid-names`, `?names=1`). Off by default: then the request is as before. */
+	/** With the height grid, also ask for the name of what the rays met in each column (`?names=1`). The run enables names with the grid unless `--no-grid-names` is set. */
 	gridNames?: boolean;
 	/** With the height grid, ask for this many cells ahead, 5 to 10 (`--grid-ahead`, `&ahead=K`). Unset or 5: the request does not say, and the mod gives 5. */
 	gridAhead?: Ahead | null;

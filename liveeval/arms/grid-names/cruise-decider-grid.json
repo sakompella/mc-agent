@@ -1,1 +1,1 @@
-{"label": "cruise-decider-grid", "agent_args": "--mode cruise --instinct decider --height-grid --bridge-token-file run/bridge-token"}
+{"label": "cruise-decider-grid", "agent_args": "--mode cruise --instinct decider --height-grid --no-grid-names --bridge-token-file run/bridge-token"}

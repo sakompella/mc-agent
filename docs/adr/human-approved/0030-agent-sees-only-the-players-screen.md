@@ -2,7 +2,7 @@
 
 - Status: accepted (amended twice on 2026-10-10, twice on 2026-10-11 and on 2026-10-19 with height-grid names)
 - Date: 2026-10-09
-- Approved by: the user, original brief (2026-10-07); amended by the user 2026-10-10, 2026-10-11 and 2026-10-19 (height-grid names, first written as ADR-0041 and merged into this one)
+- Approved by: the user, original brief (2026-10-07); amended by the user 2026-10-10, 2026-10-11 and 2026-10-19 (height-grid names)
 - Moved from ADR-0001 on 2026-10-15 at the user's request. The decision is unchanged; only the wording around it is new.
 
 ## Context
@@ -22,7 +22,7 @@ Allowed, because a player reads it off the screen:
 - chat and system messages while they are on screen, such as death messages;
 - information a player would get by hovering the mouse over something already on screen, such as an item's name and tooltip in an open inventory. Making the agent hover just to read it would be pointless, so it counts as visible.
 
-- a height grid of the ground in view, built only from what the screen shows (the user, 2026-10-11). Rays go from the camera through a fixed grid of screen points and stop at the first thing they meet, so nothing hidden can reach the grid. The grid is five block columns wide and, by default, five deep, in front of the block the agent stands in, along the block axis nearest its facing, with that offset given rounded to 15°. A switch, off by default, makes it reach up to 10 columns ahead from the same rays. Cells beyond where the rays reach (12 blocks, less in fog) read `?`, and far cells are sparser than near ones. Each cell gives the ground height relative to the agent's feet: exact where a ray landed on the top or where the proven lower and upper bounds meet, otherwise the bounds the rays prove (a side face gives a lower bound, empty space a ray crossed gives an upper bound), marked with a trailing `?`, or `?` alone where no ray came near. It is optional, off by default, and switched per run so its effect can be measured. Heights are in half blocks, so slabs and stairs read as `+0.5`. Things that are drawn but can be walked through, such as grass and flowers, and entities, block rays like anything else drawn but give no height. Without its names switch it carries heights only, never block names or labels such as "danger". With the names switch, each cell may carry the display name of what is on top of its column, and a cell whose top is a fluid shows its name in place of a height ("Height-grid names" below, from ADR-0041).
+- a height grid of the ground in view, built only from what the screen shows (the user, 2026-10-11). Rays go from the camera through a fixed grid of screen points and stop at the first thing they meet, so nothing hidden can reach the grid. The grid is five block columns wide and, by default, five deep, in front of the block the agent stands in, along the block axis nearest its facing, with that offset given rounded to 15°. A switch, off by default, makes it reach up to 10 columns ahead from the same rays. Cells beyond where the rays reach (12 blocks, less in fog) read `?`, and far cells are sparser than near ones. Each cell gives the ground height relative to the agent's feet: exact where a ray landed on the top or where the proven lower and upper bounds meet, otherwise the bounds the rays prove (a side face gives a lower bound, empty space a ray crossed gives an upper bound), marked with a trailing `?`, or `?` alone where no ray came near. It is optional, off by default, and switched per run so its effect can be measured. Heights are in half blocks, so slabs and stairs read as `+0.5`. Things that are drawn but can be walked through, such as grass and flowers, and entities, block rays like anything else drawn but give no height. Without its names switch it carries heights only, never block names or labels such as "danger". With the names switch, each cell may carry the display name of what is on top of its column, and a cell whose top is a fluid shows its name in place of a height ("Height-grid names" below).
 
 - the crosshair target: the name of the block or entity under the crosshair, and its distance up to 12 blocks; past 12 blocks, the name only (the user, 2026-10-11);
 - entities in view, by kind, direction and distance (the user, 2026-10-11).
@@ -40,9 +40,9 @@ The objective, the user's messages and the agent's own past actions, reasons and
 
 ## Height-grid names
 
-(The user, 2026-10-19; first written as ADR-0041.) The height grid gives each cell a ground height, built from what the screen shows. A fluid surface stops a ray but gives no height, so a lava or water cell reads only `?` and the model cannot tell it from an unseen cell. A player sees the lava, and a `?` beside a visible pool misleads. The crosshair already names one point of the screen, in English, by the block's display name. The user proposed naming each grid cell the same way.
+The user approved names on 2026-10-19 and made them the default with the grid on 2026-10-20. The height grid gives each cell a ground height, built from what the screen shows. A fluid surface stops a ray but gives no height, so a lava or water cell reads only `?` and the model cannot tell it from an unseen cell. A player sees the lava, and a `?` beside a visible pool misleads. The crosshair already names one point of the screen, in English, by the block's display name. The user proposed naming each grid cell the same way.
 
-On runs that switch it on, each cell may carry the English display name of the block or fluid the grid's rays met in that column. It is a separate switch, off by default, and it needs the height grid. The name rules are the crosshair's: the display name, matching `^[A-Za-z][A-Za-z '-]{0,47}$`, never sent otherwise. A block the game does not draw (barrier, structure void) is never named. Fluids are named `Water` and `Lava`, as the crosshair names them. Labels such as "danger" stay forbidden. A name comes only from what the screen draws.
+By default with the height grid, each cell may carry the English display name of the block or fluid the grid's rays met in that column. `--no-grid-names` turns names off. The height grid itself stays off by default. The name rules are the crosshair's: the display name, matching `^[A-Za-z][A-Za-z '-]{0,47}$`, never sent otherwise. A block the game does not draw (barrier, structure void) is never named. Fluids are named `Water` and `Lava`, as the crosshair names them. Labels such as "danger" stay forbidden. A name comes only from what the screen draws.
 
 Design decisions:
 
@@ -53,7 +53,7 @@ Design decisions:
 - **With names off, nothing changes.** Names are computed from the same rays in the same read, and never change a height. The bridge adds `names`, and the null heights, only when asked with `names=1`; without it the answer is byte for byte what it was, fluids give no height and read `?`, and the agent's requests are unchanged.
 - **The text is plain.** A cell reads as its height, then its name, such as `0 Grass Block`, or as its name alone, such as `Lava`, with `|` between cells. A short legend sentence says so. About 100 more tokens beside a picture is cheap, and a misread legend would spoil the measurement.
 
-The effect of names on play is measured, as for the height grid: the switch is per run (`--grid-names`) and the run manifest records it.
+The effect of names on play is measured, as for the height grid: the switch is per run (`--no-grid-names`) and the run manifest records it.
 
 ## Consequences
 

@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import kotlin.math.sqrt
 
-/** What names a grid cell (ADR-0041): the rays' highest end in the column on a block or fluid with a display name. */
+/** What names a grid cell (ADR-0030): the rays' highest end in the column on a block or fluid with a display name. */
 class ColumnNamesTest {
     /** Block names by position: one is not a display name, and one is null, as for a block the game does not draw. */
     private val vocabulary = listOf("Grass Block", "Stone", "Short Grass", "Oak Leaves", "Dirt", null, "Stone 5")

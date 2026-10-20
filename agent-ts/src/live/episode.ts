@@ -71,7 +71,7 @@ export type EpisodeOptions = {
 	endpoint: ClaudeEndpoint;
 	/** Ask the mod for its height grid and put it beside the pictures in both models' requests. Off by default; the manifest records it. */
 	heightGrid: boolean;
-	/** With the height grid, each cell also carries the name of what the rays met on top of its column (`--grid-names`, ADR-0041). Needs `heightGrid`. Off by default; the manifest records it. */
+	/** With the height grid, each cell also carries the name of what the rays met on top of its column (ADR-0030). On by default with `heightGrid`; the manifest records it. */
 	gridNames: boolean;
 	/** With the height grid, how many cells ahead it asks the mod for, 5 to 10 (`--grid-ahead`). Needs `heightGrid`. Null: the mod's 5, and the manifest records null. */
 	gridAhead: Ahead | null;

@@ -177,6 +177,24 @@ describe("the mod's height grid", () => {
 		expect(parseHeightGrid({ ...GRID, rows: GRID.rows.map((row, i) => (i === 2 ? ["0", "0", null, "?", "?"] : row)) }).isErr()).toBe(true);
 	});
 
+	test("names default on only with the grid, and --no-grid-names turns them off", () => {
+		for (const [args, heightGrid, gridNames] of [
+			[[], false, false],
+			[["--height-grid"], true, true],
+			[["--height-grid", "--no-grid-names"], true, false],
+			[["--no-grid-names"], false, false],
+			[["--height-grid", "--grid-names"], true, true],
+		] as const) {
+			const run = Bun.spawnSync([process.execPath, "--preload", "./test/fixtures/episode-options.ts", "src/main.ts", "go", ...args], {
+				cwd: join(import.meta.dir, ".."),
+				env: { ...process.env, ANTHROPIC_BASE_URL: "http://model.test", ANTHROPIC_API_KEY: "test-key" },
+				stderr: "pipe", stdout: "pipe",
+			});
+			expect(run.exitCode).toBe(0);
+			expect(JSON.parse(run.stdout.toString().split("\n")[0]!)).toEqual({ heightGrid, gridNames });
+		}
+	});
+
 	test("--grid-names without --height-grid stops at startup", () => {
 		const run = Bun.spawnSync([process.execPath, "src/main.ts", "go", "--grid-names"], { cwd: join(import.meta.dir, ".."), stderr: "pipe", stdout: "pipe" });
 		expect(run.exitCode).toBe(2);
