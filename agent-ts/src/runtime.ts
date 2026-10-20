@@ -364,8 +364,9 @@ export class AgentRuntime implements ToolHost {
 		const requirement = notice.frame;
 		const latest = requirement === false ? null : this.hub.latest();
 
-		if (notice.observation !== undefined && (latest?.observation.id !== notice.observation || !this.newerMindFrame(latest.observation))) return false;
 		const state = this.state;
+
+		if (notice.observation !== undefined && (state.control.owner !== "movement" || state.screen.kind !== "game" || state.control.instruction?.revision !== notice.observation.instructionRevision || latest?.observation.id !== notice.observation.id || !this.newerMindFrame(latest.observation))) return false;
 		const proven = notice.observation !== undefined ? latest !== null && pictureShowsInputs(state, latest.observation) : requirement === false || requirement === true || (state.control.applied.some((input) => input.action === requirement.afterAction) && latest !== null && pictureShowsInputs(state, latest.observation));
 		const frame = proven ? latest : null;
 

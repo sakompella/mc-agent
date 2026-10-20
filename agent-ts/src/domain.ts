@@ -383,8 +383,8 @@ export type Notice = {
 	frame: boolean | { afterAction: ActionId };
 	/** Dropped, not queued, when the mind is in the middle of a turn. */
 	onlyIfIdle?: true;
-	/** Require this exact captured frame for periodic mind observations. */
-	observation?: ObservationId;
+	/** Periodic observations are delivered only while this world instruction and frame still stand. */
+	observation?: { id: ObservationId; instructionRevision: Revision };
 };
 
 /**

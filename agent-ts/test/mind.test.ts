@@ -132,7 +132,7 @@ describe("periodic mind observations", () => {
 			await h.run(3500, 50);
 			const observations = h.runtime.notices.slice(-10).filter(({ notice }) => notice.text.startsWith("Periodic observation"));
 			expect(observations.length).toBeGreaterThanOrEqual(1);
-			const frames = observations.map(({ notice }) => notice.observation);
+			const frames = observations.map(({ notice }) => notice.observation?.id);
 			expect(frames.every((frame) => frame !== undefined)).toBe(true);
 			expect(new Set(frames).size).toBe(frames.length);
 			expect(h.runtime.submissions).toBeGreaterThan(initial);
@@ -209,6 +209,25 @@ describe("periodic mind observations", () => {
 		expect(h.runtime.submissions).toBe(before + 1);
 		h.runtime.hub.latest = latest;
 	});
+
+	for (const change of ["instruction", "gui"] as const) {
+		test(`a delayed observation is dropped after ${change} changes its delegation`, async () => {
+			const h = await session({ ...world("careful"), movementLatencyMs: () => 6000 });
+			await h.run(500, 50);
+			const frame = h.runtime.hub.latest();
+			const instruction = h.runtime.state.control.instruction;
+
+			if (frame === null || instruction === null) throw new Error("a frame and instruction are required");
+			const observation = await h.runtime.controller.dispatch({ kind: "mind-observe", instructionRevision: instruction.revision, observation: frame.observation });
+			h.runtime.hub.latest = () => frame;
+
+			if (change === "instruction") await h.drive(h.runtime.setInstruction("second instruction", 120, null));
+			else await h.drive(h.runtime.handOffToGui("inspect"));
+			const before = h.runtime.submissions;
+			await h.drive(h.runtime.apply(observation));
+			expect(h.runtime.submissions).toBe(before);
+		});
+	}
 
 	test("a delayed observation is dropped if its frame no longer shows all input", async () => {
 		const h = await session({ ...world("careful"), movementLatencyMs: () => 6000 });
