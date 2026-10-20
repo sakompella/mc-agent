@@ -12,6 +12,7 @@ import { bootId, type Instant, sessionId, text } from "../ids.ts";
 import { REPO_ROOT } from "../paths.ts";
 import { carefulMovement, carefulReview } from "../policy/careful.ts";
 import { classifierPolicy } from "../policy/classifier.ts";
+import { scanHandsBack } from "../policy/scan-hands-back.ts";
 import { deciderFlashModel, deciderModel, deciderProvider, mercuryModel } from "../policy/decider.ts";
 import { sonnetGui } from "../policy/gui-sonnet.ts";
 import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
@@ -88,6 +89,8 @@ export type EpisodeOptions = {
 	entities: boolean;
 	/** A test switch (`--stop-hands-back`): when instinct chooses stop, it hands the instruction back to the mind, which then sees the picture, instead of staying in place under it. Off by default; the manifest records it. */
 	stopHandsBack: boolean;
+	/** A test switch (`--scan-hands-back DEGREES`): after the controllers have turned the camera this far under one instruction without walking, the next turn is a hand-back to the mind instead. Null is off, the default; the manifest records it. */
+	scanHandsBackDegrees: number | null;
 	/** Optional mind observation cadence in seconds; null disables it. */
 	mindObserveSeconds: number | null;
 	/** Opt-in general search guidance in the mind standing text. No automatic actions or observations. */
@@ -190,6 +193,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		crosshair: options.crosshair,
 		entities: options.entities,
 		stop_hands_back: options.stopHandsBack,
+		scan_hands_back_degrees: options.scanHandsBackDegrees,
 		mind_observe_seconds: options.mindObserveSeconds,
 		search_guidance: options.searchGuidance,
 		png_level: options.pngLevel,
@@ -215,8 +219,9 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		recorder.saveFrame(bytes.value);
 	};
 
-	const inner = carefulMovement({ readFrame, endpoint, spec: movementSpec, fetch: send });
-	const innerInstinct = classifierPolicy({ models, model: instinctModel(options.instinct, endpoint.baseUrl), readFrame, timeoutMs: 5000, choices: INSTINCT_CHOICE_SET, stopHandsBack: options.stopHandsBack });
+	const scanning = options.scanHandsBackDegrees === null ? <R extends PolicyResult>(policy: ControlPolicy<R>): ControlPolicy<R> => policy : scanHandsBack(options.scanHandsBackDegrees);
+	const inner = scanning(carefulMovement({ readFrame, endpoint, spec: movementSpec, fetch: send }));
+	const innerInstinct = scanning(classifierPolicy({ models, model: instinctModel(options.instinct, endpoint.baseUrl), readFrame, timeoutMs: 5000, choices: INSTINCT_CHOICE_SET, stopHandsBack: options.stopHandsBack }));
 
 	/** A world path's policy, with every call recorded with its latency, its usage and cost when the service reported them, even for a failed call. */
 	const recorded = <R extends PolicyResult>(path: WorldPath, service: string, policy: ControlPolicy<R>): ControlPolicy<R> => ({
@@ -377,7 +382,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		throw new Error(`the bridge did not start: ${started.error.message}`);
 	}
 
-	console.error(`run: ${dir}\nmind: ${options.mind}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\nheight grid names: ${options.gridNames ? "on" : "off"}\nheight grid ahead: ${options.gridAhead ?? "mod default"}\nheight grid from: ${options.gridFrom}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\nstop hands back: ${options.stopHandsBack ? "on" : "off"}\npng level: ${options.pngLevel ?? "mod default"}`);
+	console.error(`run: ${dir}\nmind: ${options.mind}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\nheight grid names: ${options.gridNames ? "on" : "off"}\nheight grid ahead: ${options.gridAhead ?? "mod default"}\nheight grid from: ${options.gridFrom}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\nstop hands back: ${options.stopHandsBack ? "on" : "off"}\nscan hands back: ${options.scanHandsBackDegrees ?? "off"}\npng level: ${options.pngLevel ?? "mod default"}`);
 
 	const timer = setTimeout(wake, options.seconds * 1000);
 	await ended;
