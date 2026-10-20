@@ -5,6 +5,7 @@ mock.module("../../src/live/episode.ts", () => ({
 	...episode,
 	runEpisode: async (options: episode.EpisodeOptions) => {
 		console.log(JSON.stringify({ heightGrid: options.heightGrid, gridNames: options.gridNames }));
+
 		return "time";
 	},
 }));

@@ -190,6 +190,7 @@ describe("the mod's height grid", () => {
 				env: { ...process.env, ANTHROPIC_BASE_URL: "http://model.test", ANTHROPIC_API_KEY: "test-key" },
 				stderr: "pipe", stdout: "pipe",
 			});
+
 			expect(run.exitCode).toBe(0);
 			expect(JSON.parse(run.stdout.toString().split("\n")[0]!)).toEqual({ heightGrid, gridNames });
 		}
