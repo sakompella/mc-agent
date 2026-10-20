@@ -15,6 +15,14 @@ class SuiteFile(unittest.TestCase):
         self.assertEqual({layout.family for layout in v1.layouts}, set(FAMILIES) - {"doorway", "step_beside", "cliff_ledge"})
         self.assertEqual(len({layout.id for layout in v1.layouts}), 20)
 
+    def test_doorways_keeps_the_at_target_layout_and_three_more_fixed_layouts(self):
+        doorways = suite.load("doorways")
+        self.assertEqual(len(doorways.layouts), 4)
+        self.assertEqual({layout.family for layout in doorways.layouts}, {"doorway"})
+        self.assertEqual({layout.seed for layout in doorways.layouts}, {0, 1, 2, 4})
+        original = next(layout for layout in suite.load("claim-reach").layouts if layout.family == "doorway")
+        self.assertIn(original, doorways.layouts)
+
     def test_the_old_scenarios_are_in_the_suite_as_seed_zero(self):
         seeds = {layout.id for layout in suite.load("v1").layouts}
         self.assertLessEqual({"gold-0", "lava-0", "search-0"}, seeds)
