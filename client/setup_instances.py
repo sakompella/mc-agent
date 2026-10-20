@@ -54,7 +54,12 @@ def build(name: str, port: int, mod_keys: list[str]) -> None:
         shutil.copy(fetch(MODS[key]), mods_dir)
     shutil.copy(BRIDGE_JAR, mods_dir)
     (inst / "options.txt").write_text(OPTIONS)
-    (cfg / "lamo.json").write_text(json.dumps({"port": port}, indent=2) + "\n")
+    bridge_config = {
+        "port": port,
+        "token_file": str(ROOT / "run/bridge-token"),
+        "allow": ["127.0.0.0/8", "::1"],
+    }
+    (cfg / "lamo.json").write_text(json.dumps(bridge_config, indent=2) + "\n")
     if name == "sodium-full" and MRPACK.exists():
         with zipfile.ZipFile(MRPACK) as z:
             for conf in PACK_CONFIGS:

@@ -22,7 +22,7 @@ Build with `./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build`. Gra
 
 ## Config
 
-The first launch writes `config/lamo.json` with these defaults (loopback, no token). `client/setup_instances.py` writes it with the instance's port only, so the other keys take the defaults. That is how the stack runs today: the agent is on the client machine and reaches the bridge on loopback. An instance set up before the rename from clef-bridge still has `config/clef-bridge.json`: the first launch moves it to `lamo.json` and logs a warning.
+The first launch writes `config/lamo.json` with these defaults (loopback, no token). `client/setup_instances.py` writes each instance's port, a `token_file` pointing to the checkout's `run/bridge-token`, and the loopback allowlist `["127.0.0.0/8", "::1"]`. The bind stays on loopback. Remote access needs an explicit bind and a real remote allowlist; the example's placeholders are not copied. An instance set up before the rename from clef-bridge still has `config/clef-bridge.json`: the first launch moves it to `lamo.json` and logs a warning.
 
 ```json
 {"bind":"127.0.0.1","port":8766,"token":"","capture_interval_ms":50}

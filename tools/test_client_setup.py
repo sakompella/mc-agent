@@ -1,5 +1,6 @@
 """Instance setup must keep the approved six-chunk distances and the FOV the evaluator's camera assumes."""
 import importlib.util
+import json
 import sys
 import tempfile
 import unittest
@@ -37,6 +38,23 @@ class ClientSetupTest(unittest.TestCase):
                     self.assertEqual(options["renderDistance"], "6")
                     self.assertEqual(options["simulationDistance"], "6")
                     self.assertEqual(fov_degrees(options), scene.VERTICAL_FOV)
+
+    def test_each_instance_uses_the_bridge_token_file_and_loopback_allowlist(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            client = root / "client"
+            bridge = root / "lamo.jar"
+            bridge.write_bytes(b"fixture")
+            with patch.object(setup, "ROOT", root), patch.object(setup, "CLIENT", client), patch.object(setup, "BRIDGE_JAR", bridge), patch.object(setup, "MRPACK", root / "absent.mrpack"):
+                for name, (port, _) in setup.INSTANCES.items():
+                    with self.subTest(instance=name):
+                        setup.build(name, port, [])
+                        config = json.loads((client / name / "config/lamo.json").read_text())
+                        self.assertEqual(config["port"], port)
+                        self.assertEqual(config["token_file"], str(root / "run/bridge-token"))
+                        self.assertEqual(config["allow"], ["127.0.0.0/8", "::1"])
+                        self.assertNotIn("token", config)
+            self.assertFalse((root / "run/bridge-token").exists())
 
     def test_help_and_unknown_arguments_build_nothing(self):
         with patch.object(setup, "build") as build:
