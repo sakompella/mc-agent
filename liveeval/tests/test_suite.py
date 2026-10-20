@@ -53,7 +53,11 @@ class Capture(unittest.TestCase):
     SCENES = [("a", Scene.from_seed("gold", 0)), ("b", Scene.from_seed("cliff", 1))]
 
     def run_capture(self, rcon, grab):
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(sheet.run, "CHANGES", Path(d) / "changes.json"):
+        with (
+            tempfile.TemporaryDirectory() as d,
+            mock.patch.object(sheet.run, "CHANGES", Path(d) / "changes.json"),
+            mock.patch.object(sheet.run, "RESPAWN_RECORD", Path(d) / "respawn.json"),
+        ):
             try:
                 return rcon, sheet.capture(self.SCENES, rcon, grab, settle=0)
             except RuntimeError:
