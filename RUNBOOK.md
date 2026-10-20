@@ -140,7 +140,7 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 | LaunchAgent plists | `run/launchd/` (symlinked into `~/Library/LaunchAgents` while up) |
 | Logs | Server: `tools/mc.sh logs server` (server-box: `~/lamo/server/server/logs/console-paper.log` and `latest.log` beside it; VM: the journal). Client: `run/logs/client.log` (rotated, 3 x 10 MB), `run/logs/client-rss.log`, `logs/hidden-client/guard-world-*.jsonl` |
 
-The bridge listens on `127.0.0.1:8766` only and needs the token in `run/bridge-token`: `setup_instances.py` writes `token_file` and a loopback-only `allow` but no `bind`, so the bind stays loopback. The agent and `liveeval` send the token; a request without it gets 401. `/health` answers without it.
+The bridge listens on `127.0.0.1:8766` only and needs the token in `run/bridge-token`: `setup_instances.py` writes `token_file` and a loopback-only `allow` but no `bind`, so the bind stays loopback. The agent and `liveeval` send the token; a request without it, `/health` included, gets 401.
 
 Call the bridge: `curl http://127.0.0.1:8766/health` on the M4. API: see `mod/README.md`.
 
