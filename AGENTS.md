@@ -15,7 +15,6 @@ Layout in one line each:
 - `mod/` is the `lamo` bridge mod, `client/` the hidden client's instance setup, `tools/` the stack supervisor (`tools/mc.sh`) and the guard.
 - `server/` and `server-plugin/` are the Paper server setup and its telemetry plugin; `bench/` has the server and renderer benchmarks.
 - `testbots/` are scripted players for live tests, `viewer/` the user's 3D viewer.
-- `clef-m5/` and `tools/check_live.sh` are the old Clef setup, unused today.
 
 Checks, from the repo root. None needs the game.
 

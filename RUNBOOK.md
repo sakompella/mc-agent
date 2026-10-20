@@ -1,8 +1,8 @@
-# Runbook: Minecraft server on server-box, hidden client on the M4
+The old Clef loop and its check script have been removed. To check today's stack, run a short live eval (`python -m liveeval gold --seconds 60`). Historical setup notes remain in `docs/history/`.
 
-Machine roles (`RUNBOOK.md` and `CONTEXT.md`): the M4 is the client machine, server-box the server host, the M5 the inference host.
+Current machine roles: the M4 is the client machine, server-box the server host, the M5 the inference host.
 
-The Paper server runs on `server-box` (NixOS, x86_64, on the tailnet), started over ssh with `server/run.sh` in `~/lamo/server/server`; there is no systemd unit there. See "Server on server-box". The M4 itself can host the server too, and the old VM (`mac-b-vm`, on the M5) is an unused fallback; "Switch the server host" says how to move. The hidden client runs on the M4 as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`, and joins the server over Tailscale. The agent runs on the M4 beside the client. No Minecraft client and no Java ever run on the M5 macOS host; it runs only Python inference the user approved, in `~/sandbox`.
+The Paper server runs on `server-box` (NixOS, x86_64, on the tailnet), started over ssh with `server/run.sh` in `~/lamo/server/server`; there is no systemd unit there. See "Server on server-box". The M4 itself can host the server too, and the old VM (`mac-b-vm`, on the M5) is an unused fallback; "Switch the server host" says how to move. The hidden client runs on the M4 as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`, and joins the server over Tailscale. The agent runs on the M4 beside the client. The M5 currently runs user-approved Python inference in `~/sandbox`; this assignment is not a strict inference-host restriction.
 
 Machine-specific values (server address, ports, RCON password, ssh command) live in `run/site.env`, which is not in git. `run/site.env.example` documents every key.
 

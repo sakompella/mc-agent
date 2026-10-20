@@ -30,7 +30,7 @@ Two rules are not yet met (`CONTROL_CONTRACT.md`, "Not yet met"): the mind's dir
 - #30: a confidence floor for instinct.
 - #31: the cruise review cadence (5 s).
 - Two ADR questions: ADR-0003 says bStats is on, but `server/plugin-config/` turns it off; ADR-0019 allows the Decider through OpenRouter, and Decider Flash and Mercury Decide use the same route.
-- Code left from the Clef setup that today's setup does not use: `clef-m5/`, `tools/check_live.sh`, `server/clef-mc.service` and the VM path (`MC_SERVER_UNIT`) in `tools/mc.sh`.
+- The VM server path (`MC_SERVER_UNIT`) in `tools/mc.sh` remains as an unused fallback. The old Clef loop and check script have been removed.
 
 ## 7. Smaller
 
