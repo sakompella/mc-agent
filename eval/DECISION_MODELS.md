@@ -265,9 +265,9 @@ Reading: the no-image baseline is at chance (Decider v1.2 with no image: 0.50 ±
 
 ## 3. How to call each one
 
-Run all commands from the repo root unless stated. Never launch Minecraft or Java on the M5. Runs are resumable by case id and variant, and refuse to resume if model-visible inputs changed.
+Run all commands from the repo root unless stated. Current machine assignments live in `RUNBOOK.md` and `CONTEXT.md`; the inference-host role is not a strict restriction. Runs are resumable by case id and variant, and refuse to resume if model-visible inputs changed.
 
-### Local Clef-Flash (M5 only)
+### Local Clef-Flash (MLX required)
 
 ```sh
 cd ~/sandbox/clef-minecraft-bench
@@ -279,7 +279,7 @@ uv run python eval/eval_run.py --backend local --variants base --no-image --outp
 
 Runtime revision is pinned by `minecraft_control/clef_runtime.py` on the M5. Needs `mlx-vlm>=0.7.4,<0.8`. The 4-bit build is 6.2 GB.
 
-### d1 (M5 only, MPS required, no CPU fallback)
+### d1 (MPS required, no CPU fallback)
 
 ```sh
 uv venv .venv-d1 --python 3.12
