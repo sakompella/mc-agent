@@ -136,11 +136,11 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 | Site settings | `run/site.env` (mode 600, not in git), documented in `run/site.env.example` |
 | Bridge token | `run/bridge-token` (mode 600, gitignored) |
 | Viewer feed (off by default) | `127.0.0.1` on the port in `client/sodium-min/config/lamo-viewer-feed.json`; token in `~/.local/state/lamo/viewer-feed-token`. See `docs/VIEWER_FEED.md`. |
-| Bridge config | `client/sodium-min/config/lamo.json`, not in git. `client/setup_instances.py` writes it with the port only, so the bridge binds loopback with no token. `client/lamo.example.json` is the shape for a LAN bind with a token and an allowlist (`mod/README.md`, "Config"). |
+| Bridge config | `client/sodium-min/config/lamo.json`, not in git. `client/setup_instances.py` writes the port, `token_file` (`run/bridge-token`) and a loopback-only `allow`, so the bridge binds loopback and needs the token. `client/lamo.example.json` is the shape for a LAN bind with a token and an allowlist (`mod/README.md`, "Config"). |
 | LaunchAgent plists | `run/launchd/` (symlinked into `~/Library/LaunchAgents` while up) |
 | Logs | Server: `tools/mc.sh logs server` (server-box: `~/lamo/server/server/logs/console-paper.log` and `latest.log` beside it; VM: the journal). Client: `run/logs/client.log` (rotated, 3 x 10 MB), `run/logs/client-rss.log`, `logs/hidden-client/guard-world-*.jsonl` |
 
-The bridge listens on `127.0.0.1:8766` only, with no token: `setup_instances.py` writes no `bind`, `token_file` or `allow`, so the mod's defaults hold (loopback bind, loopback-only allowlist). The agent still sends the token in `run/bridge-token`; a bridge without a token ignores it.
+The bridge listens on `127.0.0.1:8766` only and needs the token in `run/bridge-token`: `setup_instances.py` writes `token_file` and a loopback-only `allow` but no `bind`, so the bind stays loopback. The agent and `liveeval` send the token; a request without it gets 401. `/health` answers without it.
 
 Call the bridge: `curl http://127.0.0.1:8766/health` on the M4. API: see `mod/README.md`.
 
@@ -148,7 +148,7 @@ To reach it from another machine, give `lamo.json` a non-loopback `bind`, a `tok
 
 ## Rotate the token
 
-The token matters only for a bridge config that sets a token (`token` or `token_file`).
+The bridge config from `setup_instances.py` reads this file, so a new token needs the restart below.
 
 ```sh
 tools/mc.sh down
