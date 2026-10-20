@@ -204,7 +204,7 @@ class Resume(unittest.TestCase):
             out = Path(d) / "r.jsonl"
             initial = [{**result(), "rate_limited_calls": 2}, {**result(), "rate_limited_calls": 0}, result()]
             # Seed rows written by the old comparison code, which marked all returned results ok.
-            for (key, _), returned in zip(compare.plan(SUITE.name, [l.id for l in SUITE.layouts], ["a"], 1), initial):
+            for (key, _), returned in zip(compare.plan(SUITE.name, [layout.id for layout in SUITE.layouts], ["a"], 1), initial):
                 compare.append_row(out, {"layout": key.layout, "pass": key.pass_no, "arm": key.arm, "status": "ok", "failure": None, "result": returned})
             rows = compare.load_rows(out)
             done, failures = compare.tally(rows)
