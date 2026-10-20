@@ -178,7 +178,7 @@ The server's events go in the run directory as `server.jsonl`, beside `steps.jso
 
 ## Open sessions in the normal world
 
-A scene lasts a minute or two in the arena. An open session asks a different question: can the agent play for 10 or 60 minutes in ordinary terrain without being stuck for more than a minute and without dying? The agent runs as `--session` with an opening message (`liveeval/objectives/gold-tour.txt`): gold blocks appear on the ground one at a time, and when it reaches one, another appears nearby, maybe out of view. A claim does not end the session. The evaluator shows the targets and scores from the server; nothing of that reaches a model.
+A scene lasts a minute or two in the arena. An open session asks a different question: can the agent play for 10 or 60 minutes in ordinary terrain without being stuck for more than a minute and without dying? The agent runs as `--session` with an opening message (`liveeval/objectives/gold-tour.txt`): gold blocks appear on the ground one at a time, and when it reaches one, another appears nearby, maybe out of view. A claim does not end the session. The evaluator shows the targets and scores from the server; nothing of that reaches a model, except the reach itself with `--announce-reach` (below).
 
 ```sh
 python -m liveeval survey --centre 1000 300 --name near-spawn          # once per world: writes liveeval/areas/near-spawn.json
@@ -218,7 +218,7 @@ A target is the four surface blocks of a waypoint replaced by gold, so the groun
 | Field | Meaning |
 | --- | --- |
 | `label`, `mode`, `seconds`, `area`, `area_digest`, `world_seed` | Which arm ran, for how long, where. `mode` is the `--mode` of the agent flags, null if absent |
-| `announce_reach` | Whether `--announce-reach` was on: an experiment, off by default, in which the server writes the chat line "You reached the gold block." to the player at each reach, so the agent sees in chat what a game would show it. Off, the agent learns of a reach only by seeing the block go |
+| `announce_reach` | Whether `--announce-reach` was on: an experiment, off by default, in which the server sends the player the chat line "You reached the gold block." at each reach, after recording it and before showing the next target. It reaches the mind as a chat event, so the model is told of each reach (the evaluator's reach signal); report such sessions as "with reach announcement". Off, the agent learns of a reach only by seeing the block go |
 | `score_source` | `server` when the telemetry plugin's ticks scored the run, else `rcon`; `server.status` says why |
 | `targets_placed`, `targets_reached`, `targets_per_10min` | Targets shown and reached, and the rate per 10 minutes |
 | `time_to_target_s`, `time_to_target_median_s`, `time_to_target_max_s` | Placement to reach, from the agent's start for the first target |

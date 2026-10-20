@@ -43,7 +43,7 @@ from liveeval.session_score import Target, claim_stats, falls, fluid_seconds, ga
 SESSION_CHANGES = run.LOG_DIR / "live_session_changes.json"
 DEFAULT_INIT = ROOT / "liveeval" / "objectives" / "gold-tour.txt"
 TARGET_BLOCK = "gold_block"
-REACH_NOTICE = "You reached the gold block."  # chat line for --announce-reach
+REACH_NOTICE = "You reached the gold block."
 WORLD_SETTINGS = ("time set noon", "weather clear", "difficulty peaceful")
 
 Record = dict[str, Any]

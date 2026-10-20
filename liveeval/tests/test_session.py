@@ -196,6 +196,10 @@ class FullSession(SessionCase):
             self.assertEqual(len(told), result["targets_reached"] if announce else 0)
             self.assertEqual(result["announce_reach"], announce)
             self.assertTrue(all(session.REACH_NOTICE in text for text in told))
+            if announce:
+                fills = [i for i, text in enumerate(world.sent) if text.startswith("fill ") and text.split()[7:] == ["minecraft:gold_block"]]
+                tells = [i for i, text in enumerate(world.sent) if text.startswith("tellraw ")]
+                self.assertTrue(all(fills[n] < tell < fills[n + 1] for n, tell in enumerate(tells)), "each line comes after its target and before the next one")
             shutil.rmtree(self.root / "runs")
 
     def test_the_result_names_the_arm_the_area_and_the_scores_and_is_on_disk(self):
