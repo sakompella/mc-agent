@@ -15,13 +15,14 @@ import sys
 import time
 import urllib.request
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from liveeval import run  # noqa: E402
 
-RECORD = ROOT / "run/inventory-check.json"
+RECORD = run.INVENTORY_RECORD
 # All fixture edits are inside the evaluator's saved arena.
 CHEST = "900 77 104"
 BARRELS = ("894 77 100", "894 77 101")
@@ -250,7 +251,7 @@ def save_fixture(rcon: LoggedRcon, out: Path) -> dict:
         "world_ready": False,
     }
     write_json(RECORD, record)
-    run.save_world(rcon)
+    run.save_world(rcon, inventory_check=True)
     record["world_ready"] = True
     write_json(RECORD, record)
     for barrel in BARRELS:
@@ -318,12 +319,13 @@ def restore_fixture(rcon: LoggedRcon, bridge: Bridge) -> None:
     set_game_mode(rcon, record["mode"])
     if int(entity_value(rcon, "SelectedItemSlot")) != record["selected"]:
         raise CheckFailed("restoring game mode changed the saved hotbar selection")
-    pose = " ".join(f"{n:g}" for n in record["pose"])
+    # Expand the float's round-tripping decimal without exponent notation for tp.
+    pose = " ".join(format(Decimal(str(n)), "f") for n in record["pose"])
     rcon.require(
         f"execute in {record['dimension']} run tp {run.PLAYER} {pose}", "Teleported"
     )
     if record["world_ready"] or run.CHANGES.exists():
-        run.restore_world(rcon)
+        run.restore_world(rcon, inventory_check=True)
     RECORD.unlink()
 
 
