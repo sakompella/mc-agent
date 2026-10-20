@@ -55,7 +55,7 @@ const rows: { service: string; ok: boolean; ms: number; input: number; output: n
 
 const never = new AbortController().signal;
 
-const packet: ControlPacket = { image, ageMs: 80, instruction: "walk to the gold block ahead", input: { running: null, remainingMs: null }, outcomes: [], screen: "game", damage: null, mindActions: [], heightGrid: null, crosshair: null, entities: null };
+const packet: ControlPacket = { image, ageMs: 80, instruction: "walk to the gold block ahead", instructionRevision: null, input: { running: null, remainingMs: null }, outcomes: [], screen: "game", damage: null, mindActions: [], heightGrid: null, crosshair: null, entities: null };
 
 const LongText = Type.String({ minLength: 401 });
 

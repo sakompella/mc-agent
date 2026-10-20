@@ -3,11 +3,11 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Result } from "better-result";
 import { degrees, type MotorIntent } from "../src/domain.ts";
-import { text } from "../src/ids.ts";
+import { revision, text } from "../src/ids.ts";
 import { type ControlPacket, type ControlPolicy, DecisionError, type PolicyResult } from "../src/policy/policy.ts";
 import { scanHandsBack } from "../src/policy/scan-hands-back.ts";
 
-const packet = (instruction: string): ControlPacket => ({ image: { sha256: "abc", bytes: 1 }, ageMs: 40, instruction, input: { running: null, remainingMs: null }, outcomes: [], screen: "game", damage: null, mindActions: [], heightGrid: null, crosshair: null, entities: null });
+const packet = (instruction: number): ControlPacket => ({ image: { sha256: "abc", bytes: 1 }, ageMs: 40, instruction: "look around for it and walk to it", instructionRevision: revision(instruction), input: { running: null, remainingMs: null }, outcomes: [], screen: "game", damage: null, mindActions: [], heightGrid: null, crosshair: null, entities: null });
 
 const LIMIT = 360;
 
@@ -35,7 +35,7 @@ const scripted = (intents: MotorIntent[]): ControlPolicy => ({
 	},
 });
 
-const answers = async (policy: ControlPolicy, instructions: readonly string[]) => {
+const answers = async (policy: ControlPolicy, instructions: readonly number[]) => {
 	const out: string[] = [];
 
 	for (const instruction of instructions) {
@@ -49,39 +49,46 @@ const answers = async (policy: ControlPolicy, instructions: readonly string[]) =
 describe("scan hands back", () => {
 	test("turning 360 degrees on the spot hands the instruction back, and the count starts again", async () => {
 		const wrapped = scanHandsBack(LIMIT)(scripted(Array.from({ length: 9 }, () => intentOf("look", 90))));
-		expect(await answers(wrapped, Array(9).fill("find it"))).toEqual(["look", "look", "look", "hand-back", "look", "look", "look", "hand-back", "look"]);
+		expect(await answers(wrapped, Array(9).fill(1))).toEqual(["look", "look", "look", "hand-back", "look", "look", "look", "hand-back", "look"]);
 	});
 
 	test("one count serves instinct and movement, so a change of mode keeps it", async () => {
 		const wrap = scanHandsBack(LIMIT);
 		const instinct = wrap(scripted([intentOf("look", 90), intentOf("look", 90)]));
 		const movement = wrap(scripted([intentOf("look", 90), intentOf("look", 90)]));
-		expect(await answers(instinct, ["find it"])).toEqual(["look"]);
-		expect(await answers(movement, ["find it", "find it"])).toEqual(["look", "look"]);
-		expect(await answers(instinct, ["find it"])).toEqual(["hand-back"]);
+		expect(await answers(instinct, [1])).toEqual(["look"]);
+		expect(await answers(movement, [1, 1])).toEqual(["look", "look"]);
+		expect(await answers(instinct, [1])).toEqual(["hand-back"]);
 	});
 
-	test("a hand-back says how far it turned and keeps the answer's usage", async () => {
+	test("a new instruction starts the count again, even with the same words", async () => {
+		const wrapped = scanHandsBack(LIMIT)(scripted(Array.from({ length: 6 }, () => intentOf("look", 90))));
+		expect(await answers(wrapped, [1, 1, 1, 2, 2, 2])).toEqual(["look", "look", "look", "look", "look", "look"]);
+	});
+
+	test("a hand-back says how far it turned and keeps the answer's usage and the classifier's answer", async () => {
+		const answer = { probabilities: { "look-right-small": 0.9, "ask-main": 0.1 }, confidence: 0.5, resolvedModel: "m", provider: "p" };
+
 		const inner: ControlPolicy = {
 			async propose() {
-				return Result.ok<PolicyResult, DecisionError>({ kind: "act", proposal: { intent: intentOf("look", 90), stopWhen: [], reason: text("test", 60) }, confidence: null, usage: { inputTokens: 5, outputTokens: 2, costUsd: null } });
+				return Result.ok<PolicyResult, DecisionError>({ kind: "act", proposal: { intent: intentOf("look", 90), stopWhen: [], reason: text("test", 60) }, confidence: null, usage: { inputTokens: 5, outputTokens: 2, costUsd: null }, answer });
 			},
 		};
 
 		const wrapped = scanHandsBack(90)(inner);
-		const result = (await wrapped.propose(packet("find it"), new AbortController().signal)).unwrap("a result");
+		const result = (await wrapped.propose(packet(1), new AbortController().signal)).unwrap("a result");
 
-		expect(result).toMatchObject({ kind: "hand-back", reason: "unsure", usage: { inputTokens: 5, outputTokens: 2, costUsd: null } });
+		expect(result).toMatchObject({ kind: "hand-back", reason: "unsure", usage: { inputTokens: 5, outputTokens: 2, costUsd: null }, answer });
 		expect(result.kind === "hand-back" ? result.why : "").toContain("90 degrees");
 	});
 
 	test("for any answers and instructions, it hands back exactly when the turning since the last step, drive or new instruction reaches the limit", async () => {
 		await hegel.testAsync(async (tc) => {
-			const steps = tc.draw(gs.arrays(gs.tuples(gs.sampledFrom(["look", "look", "look", "move", "drive", "stop"] as const), gs.integers({ minValue: -90, maxValue: 90 }), gs.sampledFrom(["a", "a", "b"])), { maxSize: 40 }));
+			const steps = tc.draw(gs.arrays(gs.tuples(gs.sampledFrom(["look", "look", "look", "move", "drive", "stop"] as const), gs.integers({ minValue: -90, maxValue: 90 }), gs.sampledFrom([1, 1, 2])), { maxSize: 40 }));
 			const wrapped = scanHandsBack(LIMIT)(scripted(steps.map(([kind, yaw]) => intentOf(kind, yaw))));
 			const got = await answers(wrapped, steps.map(([, , instruction]) => instruction));
 			let turned = 0;
-			let instruction = "";
+			let instruction = 0;
 
 			const expected = steps.map(([kind, yaw, now]) => {
 				if (now !== instruction) {

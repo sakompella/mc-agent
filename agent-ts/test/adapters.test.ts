@@ -74,6 +74,7 @@ const controlPacket = (over: Partial<ControlPacket> = {}): ControlPacket => ({
 	image: { sha256: "abc", bytes: PNG.length },
 	ageMs: 40,
 	instruction: "Walk toward the open area ahead.",
+	instructionRevision: null,
 	input: { running: "forward", remainingMs: 200 },
 	outcomes: ["forward 500 ms applied", "look left applied"],
 	screen: "game",

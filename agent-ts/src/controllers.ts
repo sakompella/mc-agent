@@ -269,6 +269,7 @@ export class Controllers {
 			image: observation.image,
 			ageMs: Math.max(0, Math.round(at - observation.receivedAt + observation.captureAgeUpperMs)),
 			instruction: state.control.instruction?.text ?? "",
+			instructionRevision: state.control.instruction?.revision ?? null,
 			input: { running: running === null ? null : heldName(running.proposal.intent), remainingMs: running === null ? null : Math.max(0, Math.round(running.validUntil - at)) },
 			outcomes: state.recent.slice(-2),
 			screen: state.screen.kind,

@@ -1,24 +1,24 @@
 import { Result } from "better-result";
-import { text } from "../ids.ts";
+import { type Revision, text } from "../ids.ts";
 import type { ControlPolicy, PolicyResult } from "./policy.ts";
 
 type HandBack = Extract<PolicyResult, { kind: "hand-back" }>;
 
 /**
- * A test switch (`--scan-hands-back DEGREES`): once the controllers together have turned the camera this many degrees under one instruction
- * without a step or a drive, the answer that would turn further hands the instruction back to the mind instead. The mind then sees the
- * picture and is told the views from here repeat. The count is shared by instinct and movement, so a switch of mode keeps it. It moves
- * no input and names no scene. Off by default.
+ * A test switch (`--scan-hands-back DEGREES`): once the controllers together have asked to turn the camera this many degrees under one
+ * instruction without a step or a drive, the answer that would turn further hands the instruction back to the mind instead. The mind then
+ * sees the picture and is told the views from here repeat. The count is shared by instinct and movement, so a switch of mode keeps it, and
+ * starts again with each new instruction, even one with the same words. It adds no input and names no scene. Off by default.
  */
 export function scanHandsBack(limitDegrees: number) {
-	let instruction = "";
+	let instruction: Revision | null = null;
 	let turned = 0;
 
 	return function wrap<R extends PolicyResult>(inner: ControlPolicy<R>): ControlPolicy<R | HandBack> {
 		return {
 			async propose(packet, signal) {
-				if (packet.instruction !== instruction) {
-					instruction = packet.instruction;
+				if (packet.instructionRevision !== instruction) {
+					instruction = packet.instructionRevision;
 					turned = 0;
 				}
 
@@ -33,10 +33,10 @@ export function scanHandsBack(limitDegrees: number) {
 				turned += Math.abs(intent.yaw);
 
 				if (turned < limitDegrees) return result;
-				const why = `it turned ${Math.round(turned)} degrees on the spot without walking; the views from here repeat, so choose where to stand`;
+				const why = `it was asked to turn ${Math.round(turned)} degrees on the spot without walking; the views from here repeat, so choose where to stand`;
 				turned = 0;
 
-				return Result.ok({ kind: "hand-back", reason: "unsure", why: text(why, 120), usage: result.value.usage });
+				return Result.ok({ kind: "hand-back", reason: "unsure", why: text(why, 120), usage: result.value.usage, answer: result.value.answer });
 			},
 		};
 	};

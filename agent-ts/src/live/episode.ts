@@ -89,7 +89,7 @@ export type EpisodeOptions = {
 	entities: boolean;
 	/** A test switch (`--stop-hands-back`): when instinct chooses stop, it hands the instruction back to the mind, which then sees the picture, instead of staying in place under it. Off by default; the manifest records it. */
 	stopHandsBack: boolean;
-	/** A test switch (`--scan-hands-back DEGREES`): after the controllers have turned the camera this far under one instruction without walking, the next turn is a hand-back to the mind instead. Null is off, the default; the manifest records it. */
+	/** A test switch (`--scan-hands-back DEGREES`): after the controllers have asked to turn the camera this far under one instruction without walking, the next turn is a hand-back to the mind instead. Null is off, the default; the manifest records it. */
 	scanHandsBackDegrees: number | null;
 	/** Optional mind observation cadence in seconds; null disables it. */
 	mindObserveSeconds: number | null;

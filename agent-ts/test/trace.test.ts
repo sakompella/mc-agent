@@ -182,6 +182,7 @@ describe("with tracing on, every model service sends the same bytes", () => {
 		image: { sha256: "abc", bytes: FRAME.length },
 		ageMs: 40,
 		instruction: "Walk toward the open area ahead.",
+		instructionRevision: null,
 		input: { running: "forward", remainingMs: 200 },
 		outcomes: ["forward 500 ms applied"],
 		screen: "game",

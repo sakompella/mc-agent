@@ -28,7 +28,7 @@ The run directory is $LAMO_RUN_DIR, else logs/runs/<time>-<label>; $LAMO_RUN_CON
 --crosshair: the same for the crosshair target: the name of the block, fluid or entity under the crosshair, and its distance up to 12 blocks. Off by default.
 --entities: the same for the entities in view: their kinds, where they sit on the screen and their distance up to 12 blocks. Off by default.
 --stop-hands-back: a test switch for cruise. When instinct chooses stop, it hands the instruction back to the mind instead of staying in place under it. Off by default.
---scan-hands-back: a test switch. Once instinct and movement together have turned the camera this many degrees under one instruction without a step or a drive, the answer that would turn further hands the instruction back to the mind. Off by default.
+--scan-hands-back: a test switch. Once instinct and movement together have asked to turn the camera this many degrees under one instruction without a step or a drive, the answer that would turn further hands the instruction back to the mind. Off by default.
 --search-guidance: append a few general search sentences to the mind standing text. Off by default; no automatic input, mode change or observation.
 --png-level: the zlib level 0-9 the mod compresses each frame PNG with. Every level gives the same pixels; only size and encode time change. Default: the mod's, level 1.
 --sim: the agent in the simulator, with a scripted model, on a virtual clock.`;

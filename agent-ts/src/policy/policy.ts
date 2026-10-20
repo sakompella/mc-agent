@@ -1,6 +1,6 @@
 import { type Result, TaggedError } from "better-result";
 import { type ActionProposal, type DecisionFailure, degrees, type Direction, type ImageRef, type MotorIntent } from "../domain.ts";
-import type { BoundedText, ObservationId } from "../ids.ts";
+import type { BoundedText, ObservationId, Revision } from "../ids.ts";
 import { text } from "../ids.ts";
 
 /** Reads the bytes of a frame the hub kept. The packets carry only the content id. */
@@ -17,6 +17,8 @@ export type ControlPacket = {
 	image: ImageRef;
 	ageMs: number;
 	instruction: string;
+	/** Which instruction this is: a new one, even with the same words, has a new revision. Not part of any request. */
+	instructionRevision: Revision | null;
 	input: { running: string | null; remainingMs: number | null };
 	outcomes: readonly string[];
 	/** The screen kind the mod reports, so the controller can tell when it is not the game world. */
