@@ -259,7 +259,7 @@ def timing_section(rows: list[dict], arms: list[str]) -> str:
 
 def hurt_by_rate_limits(row: dict) -> bool:
     """A finished run with a model call the service refused with HTTP 429: the agent played part of it without its model."""
-    return row["status"] == "ok" and (row["result"].get("rate_limited_calls") or 0) > 0
+    return row["status"] == "ok" and compare.rate_limited_result(row["result"])
 
 
 def rate_limit_section(hurt: list[dict]) -> str:

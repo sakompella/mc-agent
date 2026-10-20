@@ -181,6 +181,47 @@ class Resume(unittest.TestCase):
             self.assertEqual([(r["status"], r["failure"] and r["failure"]["kind"]) for r in rows[:4]], [("not-run", "rate-limit")] * 3 + [("ok", None)])
             self.assertEqual(len({r["layout"] for r in rows[:4]}), 1, "the same run is tried again")
 
+    def test_returned_rate_limited_results_are_retried_until_a_clean_result(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "RUNS_DIR", Path(d) / "runs"):
+            out, waits = Path(d) / "r.jsonl", []
+            returned = [{**result(), "rate_limited_calls": n} for n in (1, 3, 2, 0)]
+            runner = mock.Mock(side_effect=returned)
+            chosen = suite.build("t", [("gold", 0)])
+            with mock.patch.object(run, "rate_limited_calls", side_effect=AssertionError("use the returned counter, not old logs")):
+                counts = compare.execute(chosen, {"a": ARMS["a"]}, 1, out, retries=0, runner=runner, wait=lambda s: None, log=lambda t: None, sleep=waits.append)
+            self.assertEqual(counts, Counter(ok=1, exhausted=0))
+            self.assertEqual(waits, [120, 240, 480])
+            rows = compare.load_rows(out)
+            self.assertEqual([r["status"] for r in rows], ["not-run"] * 3 + ["ok"])
+            self.assertEqual([r["failure"]["kind"] for r in rows[:3]], ["rate-limit"] * 3)
+            self.assertIsNone(rows[-1]["failure"])
+            self.assertEqual([r["result"] for r in rows], returned)
+            self.assertEqual([r["attempt"] for r in rows], [1] * 4)
+            self.assertEqual(len({compare.key_of(r) for r in rows}), 1)
+
+    def test_resume_redoes_contaminated_ok_rows_but_keeps_clean_and_legacy_results(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "RUNS_DIR", Path(d) / "runs"):
+            out = Path(d) / "r.jsonl"
+            initial = [{**result(), "rate_limited_calls": 2}, {**result(), "rate_limited_calls": 0}, result()]
+            # Seed rows written by the old comparison code, which marked all returned results ok.
+            for (key, _), returned in zip(compare.plan(SUITE.name, [layout.id for layout in SUITE.layouts], ["a"], 1), initial):
+                compare.append_row(out, {"layout": key.layout, "pass": key.pass_no, "arm": key.arm, "status": "ok", "failure": None, "result": returned})
+            rows = compare.load_rows(out)
+            done, failures = compare.tally(rows)
+            self.assertEqual(done, {compare.key_of(r) for r in rows[1:]})
+            self.assertEqual(failures, Counter())
+            clean = {**result(), "rate_limited_calls": 0}
+            runner = mock.Mock(return_value=clean)
+            with mock.patch.object(run, "rate_limited_calls", side_effect=AssertionError("resume uses recorded counters")):
+                counts = self.execute(out, runner, retries=0, arms={"a": ARMS["a"]})
+                self.assertEqual(self.execute(out, runner, retries=0, arms={"a": ARMS["a"]}), counts)
+            self.assertEqual(counts, Counter(ok=3, exhausted=0))
+            runner.assert_called_once()
+            resumed = compare.load_rows(out)
+            self.assertEqual(resumed[:3], rows, "old rows are not rewritten")
+            self.assertEqual(compare.key_of(resumed[-1]), compare.key_of(rows[0]))
+            self.assertEqual((resumed[-1]["status"], resumed[-1]["attempt"], resumed[-1]["result"]), ("ok", 1, clean))
+
     def test_an_hour_of_rate_limits_stops_the_batch(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "RUNS_DIR", Path(d) / "runs"):
             out, waits = Path(d) / "r.jsonl", []
