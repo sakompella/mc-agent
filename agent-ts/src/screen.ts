@@ -4,7 +4,7 @@ import { Result, TaggedError } from "better-result";
 import { Value } from "typebox/value";
 
 /**
- * What is on the player's screen at one moment, as the lamo mod reads it from the client (ADR-0001). It is a closed type: there is no
+ * What is on the player's screen at one moment, as the lamo mod reads it from the client (ADR-0030). It is a closed type: there is no
  * field for coordinates, for what is where in the world, for distances, for mob health, for the hotbar or for anything out of view,
  * and `parseScreenState` refuses a value that carries one. A model may be told only what this type can hold.
  */

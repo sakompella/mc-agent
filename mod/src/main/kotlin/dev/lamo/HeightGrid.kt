@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * What GET /height-grid may say (ADR-0001, height grid, as amended by ADR-0030). This class is its whole allow-list: heights as text and
+ * What GET /height-grid may say (ADR-0030, height grid, as amended by ADR-0030). This class is its whole allow-list: heights as text and
  * the grid's turn from the view, and only when asked for them, display names of what the rays met; never coordinates, facing as a number
  * or labels. It holds the cells up to [HeightGrid.MAX_AHEAD] blocks ahead; [wire] says as many of them as the request asked for.
  */

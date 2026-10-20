@@ -277,7 +277,7 @@ class HeightColumnsTest {
             }
             heights.atLeast?.let { assertTrue(it <= HalfBlocks.nearest(highest), "lower bound ${it.text()} above every true ground surface in $column") }
             if (heights.exact != null) {
-                // ADR-0001 measures the observed top, not the highest hidden top elsewhere in the column.
+                // ADR-0030 measures the observed top, not the highest hidden top elsewhere in the column.
                 assertTrue(heights.exact in tops.map(HalfBlocks::nearest), "exact ${heights.exact} is not a real ground surface in $column")
             } else {
                 // Air bounds rule out supported geometry only up to the eye.

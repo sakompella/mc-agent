@@ -39,7 +39,7 @@ Full config, for a bridge that another machine reaches (not used today):
 - Non-loopback bind requires a nonempty token (after `token_file` is read). With any configured token, all endpoints require `Authorization: Bearer <token>`, including health; a wrong or missing token gets 401. The loopback Host-header check applies only when no token is set, so LAN clients can use any Host. Browser requests (any `Origin` header) are always 403.
 - HTTP is unencrypted. Use a private network or tunnel; do not expose this port to the public Internet. Configuration errors disable the bridge and log a reason; they do not stop the game. Interval must be 10..60000 ms. Restart after changing config.
 
-The API returns only what the player's screen shows (ADR-0001): rendered pixels, renderer information, timing and status messages, and what `/screen` reports. It never returns coordinates, facing, debug-screen data or server state. The ADR-0001 exceptions about the world are their own endpoints and nothing else: `/height-grid` (ground heights in view), `/crosshair` (the name of what is drawn under the crosshair and its distance up to 12 blocks) and `/entities` (the entities in view, by kind, direction and distance). Each is optional, built only from what the frame draws, and has its own allow-list type. Screenshots can naturally show anything visible in the game, including menus or chat.
+The API returns only what the player's screen shows (ADR-0030): rendered pixels, renderer information, timing and status messages, and what `/screen` reports. It never returns coordinates, facing, debug-screen data or server state. The ADR-0030 exceptions about the world are their own endpoints and nothing else: `/height-grid` (ground heights in view), `/crosshair` (the name of what is drawn under the crosshair and its distance up to 12 blocks) and `/entities` (the entities in view, by kind, direction and distance). Each is optional, built only from what the frame draws, and has its own allow-list type. Screenshots can naturally show anything visible in the game, including menus or chat.
 
 ## API
 
@@ -95,7 +95,7 @@ Chat is not drawn. `ChatDrawMixin` cancels `ChatComponent.render` at its head. T
 
 ## Screen state
 
-`GET /screen` returns a snapshot the client thread builds at the end of each client tick; HTTP threads only read the newest one. The Kotlin types in `ScreenReport.kt` are the whole allow-list. A field that is not a property of `ScreenReport`, `Hud` or `SlotItem` cannot be sent, and `ScreenReportTest` fails if a property or a JSON key is added without review. Every field follows ADR-0001: it is sent only while it is on the screen, and absent otherwise.
+`GET /screen` returns a snapshot the client thread builds at the end of each client tick; HTTP threads only read the newest one. The Kotlin types in `ScreenReport.kt` are the whole allow-list. A field that is not a property of `ScreenReport`, `Hud` or `SlotItem` cannot be sent, and `ScreenReportTest` fails if a property or a JSON key is added without review. Every field follows ADR-0030: it is sent only while it is on the screen, and absent otherwise.
 
 ```json
 {"screen":"world","hud":{"health":18,"hunger":17,"armor":5,"experience_level":3}}
@@ -104,14 +104,14 @@ Chat is not drawn. `ChatDrawMixin` cancels `ChatComponent.render` at its head. T
 
 - `screen`: `world`, `inventory`, `container`, `crafting`, `furnace`, `chat`, `death`, `pause`, `menu` or `other`. The mapping from the screen class is `ScreenReader.kindOf`; a screen it does not know is `other`. `world` means no screen is open.
 - `title`: the open screen's title. Absent in the world.
-- `hud`: only in `world` and `chat`, and only while the HUD is shown (not after F1). Fields: `health` and `hunger` in half-points (20 is full), `armor` (only above 0), `air` as bubbles 0..10 (only underwater or below full air), `experience_level` (only above 0). In creative and spectator mode the game draws no health, hunger, armor or air, so they are absent. No hotbar: the hotbar stays in the frame only (ADR-0001).
+- `hud`: only in `world` and `chat`, and only while the HUD is shown (not after F1). Fields: `health` and `hunger` in half-points (20 is full), `armor` (only above 0), `air` as bubbles 0..10 (only underwater or below full air), `experience_level` (only above 0). In creative and spectator mode the game draws no health, hunger, armor or air, so they are absent. No hotbar: the hotbar stays in the frame only (ADR-0030).
 - `slots`: only on `inventory`, `container`, `crafting` and `furnace`. Each slot that shows an item: `index` is its position in the open menu (the slot id), `name` is the item name as displayed, `count` is the stack size.
 
 Not reported by `/screen`, by rule: coordinates, facing, the targeted block or entity, entity data, anything from the debug screen, server data. (The crosshair target and entities in view are their own optional endpoints.) Chat is not reported here: this client draws no chat lines (see "Chat"), so none is on screen, and messages reach the agent as `/chat` events. The action bar, titles and the hotbar are on screen but not reported for now.
 
 ## Height grid
 
-`GET /height-grid` returns the ground height of the block columns in front of the agent, five rows of 5 to 10 cells (5 unless the request asks for more), built only from what the screen shows (ADR-0001). It is its own endpoint, so `/screen` and its allow-list stay as they are. `HeightGridReport` in `HeightGrid.kt` is the whole allow-list of this one, and `HeightGridTest` fails if a key or a property is added. With `names=1` it may also carry names (ADR-0030; see "Names" below).
+`GET /height-grid` returns the ground height of the block columns in front of the agent, five rows of 5 to 10 cells (5 unless the request asks for more), built only from what the screen shows (ADR-0030). It is its own endpoint, so `/screen` and its allow-list stay as they are. `HeightGridReport` in `HeightGrid.kt` is the whole allow-list of this one, and `HeightGridTest` fails if a key or a property is added. With `names=1` it may also carry names (ADR-0030; see "Names" below).
 
 ```json
 {"turn":"grid turned 30° left of your view","rows":[["0","0","+1",">=+2?","?"],["0","+0.5","0","<=-1?","?"],["0","0","-1..+1.5?","?","?"],["0","-6","-6","?","?"],["0","0","0","0","?"]]}
@@ -153,7 +153,7 @@ Never sent: coordinates, absolute facing, block kinds or states, and labels such
 
 ## Crosshair
 
-`GET /crosshair?frame=N` says what is drawn under the crosshair, built only from what the frame draws (ADR-0001, as amended). `CrosshairReport` in `Sight.kt` is the whole allow-list of this endpoint, and `SightTest` fails if a key or a property is added.
+`GET /crosshair?frame=N` says what is drawn under the crosshair, built only from what the frame draws (ADR-0030, as amended). `CrosshairReport` in `Sight.kt` is the whole allow-list of this endpoint, and `SightTest` fails if a key or a property is added.
 
 ```json
 {"name":null}

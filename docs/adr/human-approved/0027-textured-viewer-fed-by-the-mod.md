@@ -14,7 +14,7 @@ Build a browser viewer for the user only, in its own codebase. It lifts three fi
 
 ## Consequences
 
-The feed is hidden state under ADR-0001, and the mod is also the agent's input channel. So the feed has its own listener, off unless started on purpose, with its own port and token file that the agent never reads, and the bridge port never serves it (tested). Mojang's textures are never committed or served past loopback or the tailnet.
+The feed is hidden state under ADR-0030, and the mod is also the agent's input channel. So the feed has its own listener, off unless started on purpose, with its own port and token file that the agent never reads, and the bridge port never serves it (tested). Mojang's textures are never committed or served past loopback or the tailnet.
 
 ## Evidence
 

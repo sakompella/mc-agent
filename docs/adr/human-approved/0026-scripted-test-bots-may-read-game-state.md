@@ -6,7 +6,7 @@
 
 ## Context
 
-Live tests of chat, and of the agent around other players, need a second player that behaves the same way every time. A human can't do that on demand. ADR-0001 keeps hidden game state away from the models, but test equipment is not a model.
+Live tests of chat, and of the agent around other players, need a second player that behaves the same way every time. A human can't do that on demand. ADR-0030 keeps hidden game state away from the models, but test equipment is not a model.
 
 ## Decision
 

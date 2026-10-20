@@ -137,7 +137,7 @@ describe("haiku mock request", () => {
 		expect(text).toContain("look left applied");
 	});
 
-	test("the control context holds nothing but the intent, the held input and two outcomes (ADR-0001)", () => {
+	test("the control context holds nothing but the intent, the held input and two outcomes (ADR-0030)", () => {
 		const context = FAST_CONTEXT();
 		expect(Object.keys(context.state).sort()).toEqual(["input_held", "last_outcomes", "objective", "screen"]);
 		expect(findEvaluatorLeaks(JSON.stringify(context.state), ["forest", "4242001"])).toEqual([]);
@@ -632,7 +632,7 @@ describe("the movement controller on a classifier", () => {
 		});
 	});
 
-	test("the control context holds nothing but the instruction, the screen kind, the held input and two outcomes (ADR-0001)", () => {
+	test("the control context holds nothing but the instruction, the screen kind, the held input and two outcomes (ADR-0030)", () => {
 		const context = controlContext(controlPacket(), PNG);
 		expect(Object.keys(context.state).sort()).toEqual(["input_held", "last_outcomes", "objective", "screen"]);
 		expect(JSON.stringify(context.state)).not.toMatch(/hotbar|coordinates|seed/i);

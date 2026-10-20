@@ -7,7 +7,7 @@ import kotlin.math.max
 private val KEEPING_NULLS = GsonBuilder().serializeNulls().create()
 
 /**
- * What GET /crosshair may say (ADR-0001, crosshair target). This class is its whole allow-list: the name of what is drawn under the
+ * What GET /crosshair may say (ADR-0030, crosshair target). This class is its whole allow-list: the name of what is drawn under the
  * crosshair, or null for sky and nothing drawn, and its distance in whole blocks only up to [Sight.NEAR].
  */
 class CrosshairReport(val name: String?, val blocks: Int?) {
@@ -60,7 +60,7 @@ class SightedEntity(val kind: String, val across: Across, val height: Height, va
     }
 }
 
-/** What GET /entities may say (ADR-0001, entities in view): at most [Sight.MAX_ENTITIES] entities, nearest first. The whole allow-list. */
+/** What GET /entities may say (ADR-0030, entities in view): at most [Sight.MAX_ENTITIES] entities, nearest first. The whole allow-list. */
 class EntitiesReport(val entities: List<SightedEntity>) {
     init {
         require(entities.size <= Sight.MAX_ENTITIES) { "at most ${Sight.MAX_ENTITIES} entities" }
@@ -77,7 +77,7 @@ class Candidate(val kind: String, val box: Box, val drawn: Boolean)
  * [SightReader] is the glue.
  */
 object Sight {
-    /** Past this many whole blocks a read gives no distance (ADR-0001; about three times a player's build reach). */
+    /** Past this many whole blocks a read gives no distance (ADR-0030; about three times a player's build reach). */
     const val NEAR = 12
 
     const val MAX_ENTITIES = 8

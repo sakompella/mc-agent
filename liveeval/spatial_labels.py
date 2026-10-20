@@ -1,6 +1,6 @@
 """Ground-truth answers to the spatial probe's questions, computed from a scene and the player's pose at a frame.
 
-Evaluation labelling only (ADR-0001): the scene and the pose come from the scorer's files and never reach a model.
+Evaluation labelling only (ADR-0030): the scene and the pose come from the scorer's files and never reach a model.
 
 The camera is the client's: eye 1.62 above the feet, the vertical field of view and aspect of `liveeval.scene`,
 pitch positive looking down. A label is kept only when it is stable: the pose is known to within a tick or two of the

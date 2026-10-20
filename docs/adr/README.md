@@ -16,7 +16,6 @@ Rules:
 
 | ADR | Decision | Approved by |
 |---|---|---|
-| [0001](human-approved/0001-screenshot-only-agent.md) | Screenshot-only agent (historical, superseded by 0030) | user |
 | [0002](human-approved/0002-machines.md) | Machine assignments (superseded by 0040) | user |
 | [0003](human-approved/0003-paper-vanilla-server.md) | Paper server that plays like vanilla | user |
 | [0004](human-approved/0004-client-settings.md) | Client settings, field of view 90 included | user |

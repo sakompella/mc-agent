@@ -70,7 +70,7 @@ const ReviewAnswerSchema = Type.Union([Type.Object({ action: Type.Literal("keep"
 
 const ResponseSchema = Type.Object({ content: Type.Array(Type.Object({ type: Type.String(), text: Type.Optional(Type.String()) })), usage: MessagesUsage });
 
-/** The packet as text: the same fields every movement request carries (ADR-0001), and the optional reads only when the run has them. */
+/** The packet as text: the same fields every movement request carries (ADR-0030), and the optional reads only when the run has them. */
 export function carefulText(packet: ControlPacket): string {
 	const held = packet.input.running === null ? "nothing" : `${packet.input.running}, ${packet.input.remainingMs} ms left`;
 	const own = packet.outcomes.filter((o) => !packet.mindActions.includes(o));

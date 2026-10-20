@@ -1,19 +1,21 @@
-# 0030. The agent gets only what is on the player's screen
+# 0030. The agent may do what a human player could do fairly
 
 - Status: accepted (amended twice on 2026-10-10, twice on 2026-10-11 and on 2026-10-19 with height-grid names)
 - Date: 2026-10-09
 - Approved by: the user, original brief (2026-10-07); amended by the user 2026-10-10, 2026-10-11 and 2026-10-19 (height-grid names)
-- Moved from ADR-0001 on 2026-10-15 at the user's request. The decision is unchanged; only the wording around it is new.
+- Amended by the user, 2026-10-20, with the fair-play capability limit and explicit F3 ban.
 
 ## Context
 
-The project tests whether a model can play Minecraft like a person. The first rule was screenshot-only: everything the agent knows had to come from pixels. On 2026-10-10 the user relaxed how information may be obtained, not what information is allowed: parsing the screen with a model is slow and not more honest than reading the same thing from the client.
+The project tests whether a model can play Minecraft like a person. Reading pixels is one way to do that, not the capability limit. Extra client hooks can save slow or pointless interactions without giving the agent hidden information.
 
 ## Decision
 
-A model may receive only information that is visible on the player's screen at that moment, at normal settings, with no debug screen (F3). Where it comes from does not matter: the `lamo` client mod may read it from game internals instead of a model reading it from pixels.
+The agent may do what a human player could do in most fair situations, even if it needs extra mod hooks and code. Prefer a more capable agent over a strict keyboard-and-mouse-only interface.
 
-Allowed, because a player reads it off the screen:
+Any F3 or F3-style information is blocked, coordinates included. Nothing privileged, including RCON, telemetry or server state, goes into a model request. Client hooks must respect those limits; the permission to add hooks does not permit hidden world information.
+
+Allowed examples:
 
 - the rendered frame;
 - which screen is open (the game world, inventory, a container, crafting, chat, the death screen, a menu) and its title;
@@ -29,10 +31,10 @@ Allowed, because a player reads it off the screen:
 
 These two, like the height grid, are optional and switched per run.
 
-Not allowed, because it isn't on the screen:
+Not allowed:
 
 - coordinates, facing as numbers, or anything from the debug screen;
-- what block or entity is where in the world (the agent sees the world only as pixels), including anything behind other blocks, out of view or in unloaded chunks;
+- what block or entity is where in the world (a hook must not reveal hidden world state), including anything behind other blocks, out of view or in unloaded chunks;
 - exact distances, mob health, entity ids, server state, RCON output, telemetry;
 - facts computed from hidden state (paths, reach, rays that pass through or behind what is drawn).
 
@@ -57,7 +59,7 @@ The effect of names on play is measured, as for the height grid: the switch is p
 
 ## Consequences
 
-Screen and HUD state from the client mod can route input (instinct or movement in the world, the GUI controller in menus) and can go into model requests as text hints. For now the GUI is still operated by a model from the frame; hints are extra information, not an API that operates menus for it. Chat messages arrive as events when they're received, not as screen hints (ADR-0024). Every new input field must be checked against the two lists above; a field that is on screen only sometimes is sent only while it is on screen.
+Screen and HUD state from the client mod can route input (instinct or movement in the world, the GUI controller in menus) and can go into model requests as text hints. GUI input may name a point or an inventory slot that the mod turns into the same click (ADR-0039). Chat messages arrive as events when they're received, not as screen hints (ADR-0024). Every new input field must respect the fair-play limit and the bans above.
 
 ## Evidence
 

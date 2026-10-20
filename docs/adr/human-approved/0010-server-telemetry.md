@@ -10,7 +10,7 @@ RCON polling from the client machine every 0.2 s missed exact event times.
 
 ## Decision
 
-A Paper plugin logs what happens to the tracked players (position, flags, damage, deaths, respawns, menus) on the server, per run. `liveeval` scores from it, with RCON as a cross-check. It is evaluator data only (ADR-0001).
+A Paper plugin logs what happens to the tracked players (position, flags, damage, deaths, respawns, menus) on the server, per run. `liveeval` scores from it, with RCON as a cross-check. It is evaluator data only (ADR-0030).
 
 ## Consequences
 

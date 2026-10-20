@@ -35,7 +35,7 @@ enum class Face(val dx: Int, val dy: Int, val dz: Int) {
 /** A block column of the world: every block with this x and z. */
 data class BlockColumn(val x: Int, val z: Int)
 
-/** A height in half blocks: 3 is one and a half blocks up. The grid reports heights to the nearest half block (ADR-0001). */
+/** A height in half blocks: 3 is one and a half blocks up. The grid reports heights to the nearest half block (ADR-0030). */
 @JvmInline
 value class HalfBlocks(val halves: Int) : Comparable<HalfBlocks> {
     override fun compareTo(other: HalfBlocks) = halves.compareTo(other.halves)
@@ -88,7 +88,7 @@ data class ColumnHeights(val atLeast: HalfBlocks?, val atMost: HalfBlocks?) {
 }
 
 /**
- * Turns rays into per-column ground heights (ADR-0001, height grid). Each ray tells only about the columns it crossed before its end and
+ * Turns rays into per-column ground heights (ADR-0030, height grid). Each ray tells only about the columns it crossed before its end and
  * the block it ended on, so nothing behind the first thing it met can reach the result.
  *
  * A visible colliding top measures that surface exactly. A visible colliding side proves only the height of its hit point as a lower

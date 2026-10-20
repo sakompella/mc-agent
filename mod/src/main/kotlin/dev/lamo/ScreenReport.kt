@@ -1,7 +1,7 @@
 package dev.lamo
 
 /**
- * What GET /screen may say about the player's screen (ADR-0001).
+ * What GET /screen may say about the player's screen (ADR-0030).
  *
  * This file is the whole allow-list. A field that is not a property of [ScreenReport], [Hud] or [SlotItem]
  * and not written by their `wire` functions cannot reach the wire, so coordinates, facing, the targeted block

@@ -1,6 +1,6 @@
 import { Type } from "@earendil-works/pi-ai";
 
-/** How far the mod reports a distance: past it a block or entity gets a name and no number (ADR-0001). */
+/** How far the mod reports a distance: past it a block or entity gets a name and no number (ADR-0030). */
 export const MAX_BLOCKS = 12;
 
 /**

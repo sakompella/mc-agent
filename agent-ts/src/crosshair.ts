@@ -5,7 +5,7 @@ import { Value } from "typebox/value";
 import { Blocks, distanceText, Name } from "./sight.ts";
 
 /**
- * What the crosshair is on, from the lamo mod (ADR-0001, `mod/README.md` "Crosshair target"): the display name of the block, fluid or
+ * What the crosshair is on, from the lamo mod (ADR-0030, `mod/README.md` "Crosshair target"): the display name of the block, fluid or
  * entity under it and, up to 12 blocks away, how far in whole blocks. Past that it is the name only. Sky, or anything the frame does not
  * draw, is `nothing`.
  */

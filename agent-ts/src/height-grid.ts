@@ -5,7 +5,7 @@ import { Value } from "typebox/value";
 import { Name } from "./sight.ts";
 
 /**
- * The height grid the lamo mod builds from what the screen shows (ADR-0001, `mod/README.md` "Height grid"): the ground height of the block
+ * The height grid the lamo mod builds from what the screen shows (ADR-0030, `mod/README.md` "Height grid"): the ground height of the block
  * columns ahead, five rows of 5 cells, or of up to 10 on a run with `--grid-ahead` (`mod/README.md` "How far ahead"), relative to the agent's
  * feet, and how the grid sits against the view. The patterns below admit no other text, so no
  * label or coordinate can reach a model through it. `names` is there only on a run with the height grid (ADR-0030): per cell, the English

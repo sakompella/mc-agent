@@ -43,7 +43,7 @@ const questionsOf = (choices: ChoiceSet): ClassifierContext["questions"] => ({
 export const MOVEMENT_QUESTIONS = questionsOf(MOVEMENT_CHOICE_SET);
 
 /**
- * What the call may know (ADR-0001): the instruction, what is held, the last outcomes, the screen kind, a health drop the HUD showed since the
+ * What the call may know (ADR-0030): the instruction, what is held, the last outcomes, the screen kind, a health drop the HUD showed since the
  * last call and, on runs that switch them on, the height grid, the crosshair target and the entities in view. The frame goes in `images`.
  * Without a drop and with none of the reads the state is exactly what it was before they existed.
  */
