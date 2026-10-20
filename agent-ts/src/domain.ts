@@ -34,6 +34,9 @@ export type Rect01 = { x: number; y: number; w: number; h: number };
 
 export type Point01 = { x: number; y: number };
 
+/** A visible point or a menu slot on the open screen. The mod resolves a slot to the same mouse click. */
+export type ClickTarget = Point01 | { slot: number };
+
 /** An image by content. It carries no file name: a path can leak the scene type. */
 export type ImageRef = { sha256: string; bytes: number };
 
@@ -98,7 +101,7 @@ export type MotorIntent =
 	| { kind: "look"; yaw: Degrees; pitch: Degrees; overMs: LookDuration }
 	| { kind: "hold-interaction"; button: "attack" | "use"; duration: InteractionDuration; anchor: VisualAnchorId | null }
 	| { kind: "tap"; key: TapKey }
-	| { kind: "ui-click"; at: Point01; button: "left" | "right"; modifier: "none" | "shift"; screenEvidence: ObservationId }
+	| { kind: "ui-click"; at: ClickTarget; button: "left" | "right"; modifier: "none" | "shift"; screenEvidence: ObservationId }
 	| { kind: "stop" };
 
 export type StopCondition =

@@ -23,7 +23,7 @@ export const describeIntent = (intent: MotorIntent): string => {
 		case "hold-interaction":
 			return `hold ${intent.button} for ${intent.duration} ms`;
 		case "ui-click":
-			return `click at ${Math.round(intent.at.x * 100)}%, ${Math.round(intent.at.y * 100)}% of the screen`;
+			return "slot" in intent.at ? `click slot ${intent.at.slot}` : `click at ${Math.round(intent.at.x * 100)}%, ${Math.round(intent.at.y * 100)}% of the screen`;
 		case "stop":
 			return "release all keys";
 	}
