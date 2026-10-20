@@ -60,6 +60,7 @@ export type HarnessOptions = {
 	compaction?: Partial<CompactionConfig>;
 	reduce?: Partial<ReduceConfig>;
 	frameLimits?: FrameStoreLimits;
+	mindObserveMs?: number | null;
 	canaries?: readonly string[];
 	/** Reads the frames. Default: `simAnalyzer`, which reads the stand-in pixels; a run that serves a real picture needs the live one. */
 	analyzer?: FrameAnalyzer;
@@ -140,6 +141,7 @@ export class Harness {
 			standing: readStanding(),
 			opening: options.opening ?? "",
 			processBoot: bootId(`proc-${this.launches}`),
+			mindObserveMs: this.options.mindObserveMs,
 			reduce: { ...DEFAULT_REDUCE, ...options.reduce },
 			compaction: { ...DEFAULT_COMPACTION, ...options.compaction },
 			canaries: options.canaries,

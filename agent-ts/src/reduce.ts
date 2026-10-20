@@ -616,6 +616,15 @@ function onTimer(d: Draft, e: Extract<SessionEvent, { kind: "timer" }>): void {
 	notify(d, true, `Nothing in the picture has visibly changed for ${Math.round(instruction.progressWindowMs / 1000)} s while the movement controller followed "${instruction.text}" (${d.s.control.steps.count} steps in ${seconds} s). It may be stuck or already there.\n${statusText(d)}`);
 }
 
+function onMindObserve(d: Draft, e: Extract<SessionEvent, { kind: "mind-observe" }>): void {
+	const instruction = d.s.control.instruction;
+	if (instruction === null || instruction.revision !== e.instructionRevision) return;
+	recordFrame(d, e.observation);
+	const recent = d.s.recent.length === 0 ? "None." : d.s.recent.join("\n");
+	const notice: Notice = { urgent: false, text: `Periodic observation while the movement instruction remains active. Current instruction: \"${instruction.text}\". Recent outcomes:\n${recent}\n${statusText(d)}`, frame: true, onlyIfIdle: true, observation: e.observation.id };
+	d.effects.push({ kind: "notify", notice });
+}
+
 function onMindIdle(d: Draft, e: Extract<SessionEvent, { kind: "mind-idle" }>): void {
 	const seconds = Math.round(e.idleMs / 1000);
 	const why = e.scheduled ? `You asked to reconsider after ${seconds} s.` : `Nothing has reached you for ${seconds} s.`;
@@ -753,6 +762,10 @@ export function reduce(state: AgentSession, event: SessionEvent, config: ReduceC
 			break;
 		case "mind-idle":
 			onMindIdle(d, event);
+			break;
+
+		case "mind-observe":
+			onMindObserve(d, event);
 			break;
 	}
 

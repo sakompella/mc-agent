@@ -51,6 +51,8 @@ export type RuntimeDeps = {
 	opening: string;
 	/** Names this process. A new one starts at every launch, so ids from two launches never collide. */
 	processBoot: BootId;
+	/** Optional cadence for visual notices while a movement instruction is delegated. Null disables them. */
+	mindObserveMs?: number | null;
 	reduce?: ReduceConfig;
 	compaction?: CompactionConfig;
 	hub?: HubConfig;
@@ -127,6 +129,11 @@ export class AgentRuntime implements ToolHost {
 	private mindActiveAt: number;
 	/** How long the mind chose to wait before its next idle wake, until something reaches it. Null means the usual `IDLE_WAKE_MS`. */
 	private wakeAfterMs: number | null = null;
+	/** Last scheduled attempt for an optional delegated-instruction observation; independent of idle wakes. */
+	private lastMindObserveAttemptAt: number;
+	/** Identity of the newest image successfully submitted to the mind. */
+	private lastMindImage: { boot: BootId; seq: number; capturedAtUtc: string } | null = null;
+	private mindObservationPending = false;
 
 	private constructor(
 		private readonly deps: RuntimeDeps,
@@ -134,6 +141,7 @@ export class AgentRuntime implements ToolHost {
 	) {
 		const { port, clock } = deps;
 		this.mindActiveAt = clock.now();
+		this.lastMindObserveAttemptAt = clock.now();
 		this.hub = new FrameHub(port, deps.analyzer, deps.store, clock, deps.processBoot, deps.hub);
 		this.input = new InputController({ port, clock, session: deps.session, emit: async (body) => void (await this.dispatch(body)), frameRefOf: (id) => this.hub.frameRefOf(id), lastChangeAt: () => this.hub.lastChangeAt, onError: deps.onError, config: deps.input });
 		this.controllers = new Controllers({ controller, hub: this.hub, store: deps.store, clock, instinct: deps.instinct, movement: deps.movement, review: deps.review, gui: deps.gui, apply: (t) => this.apply(t), config: deps.controllers, onError: deps.onError });
@@ -344,24 +352,27 @@ export class AgentRuntime implements ToolHost {
 	 * or it goes as text only without waiting for a frame. Reads go only with their picture. Urgent ones
 	 * interrupt a turn.
 	 */
-	private async notify(notice: Notice, requestId: string): Promise<void> {
+	private async notify(notice: Notice, requestId: string): Promise<boolean> {
 		const leaked = (this.deps.canaries ?? []).filter((value) => notice.text.includes(value));
 
 		if (leaked.length > 0) {
 			this.deps.onError?.(`a notice held an evaluator value and was not sent: ${leaked.join(", ")}`);
 
-			return;
+			return false;
 		}
 
 		const requirement = notice.frame;
 		const latest = requirement === false ? null : this.hub.latest();
+		if (notice.observation !== undefined && latest?.observation.id !== notice.observation) return false;
 		const state = this.state;
-		const proven = requirement === false || requirement === true || (state.control.applied.some((input) => input.action === requirement.afterAction) && latest !== null && pictureShowsInputs(state, latest.observation));
+		const proven = notice.observation !== undefined ? latest !== null && pictureShowsInputs(state, latest.observation) : requirement === false || requirement === true || (state.control.applied.some((input) => input.action === requirement.afterAction) && latest !== null && pictureShowsInputs(state, latest.observation));
 		const frame = proven ? latest : null;
+		if (notice.observation !== undefined && frame === null) return false;
 		const content: UserInput = [{ type: "text", text: notice.text }];
 
 		if (frame !== null) {
 			const bytes = this.deps.store.read(frame.observation.image);
+			if (notice.observation !== undefined && bytes.isErr()) return false;
 
 			if (bytes.isOk()) {
 				content.push({ type: "image", data: base64(bytes.value), mimeType: "image/png" });
@@ -375,14 +386,16 @@ export class AgentRuntime implements ToolHost {
 		try {
 			await this.controller.root.submit({ type: "input", content, whenBusy, requestId }, context);
 		} catch (error) {
-			if (error instanceof ConversationBusy) return;
+			if (error instanceof ConversationBusy) return false;
 			throw error;
 		}
 
 		this.notices.push({ cursor: this.state.cursor, notice });
+		if (frame !== null && content.some((block) => block.type === "image")) this.lastMindImage = { boot: frame.observation.bridgeBoot, seq: frame.observation.frameSeq, capturedAtUtc: frame.observation.capturedAtUtc };
 		this.submitted += 1;
 		this.mindActiveAt = this.deps.clock.now();
 		this.wakeAfterMs = null;
+		return true;
 	}
 
 	/**
@@ -469,12 +482,32 @@ export class AgentRuntime implements ToolHost {
 				await this.controllers.tick();
 				this.maybeCompact();
 				this.wakeIdleMind();
+				this.observeInstruction();
 			} catch (error) {
 				this.deps.onError?.(String(error));
 			}
 
 			await clock.sleep(every);
 		}
+	}
+
+	/** Sends a current, proven frame at the configured cadence while an instruction is delegated. Busy turns are skipped, not queued. */
+	private observeInstruction(): void {
+		const interval = this.deps.mindObserveMs;
+		const now = this.deps.clock.now();
+		if (interval === undefined || interval === null || interval <= 0 || now - this.lastMindObserveAttemptAt < interval) return;
+		this.lastMindObserveAttemptAt = now;
+		const { instruction } = this.state.control;
+		const frame = this.hub.latest();
+		if (instruction === null || frame === null || !pictureShowsInputs(this.state, frame.observation)) return;
+		if (this.mindObservationPending) return;
+		const last = this.lastMindImage;
+		if (last !== null) {
+			const newer = frame.observation.bridgeBoot === last.boot ? frame.observation.frameSeq > last.seq : frame.observation.capturedAtUtc > last.capturedAtUtc;
+			if (!newer) return;
+		}
+		this.mindObservationPending = true;
+		this.track(this.controller.dispatchFrom((state) => state.control.instruction?.revision === instruction.revision ? { kind: "mind-observe", instructionRevision: instruction.revision, observation: frame.observation } : null).then((transition) => this.apply(transition)).finally(() => { this.mindObservationPending = false; }));
 	}
 
 	/**

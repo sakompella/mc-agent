@@ -88,6 +88,8 @@ export type EpisodeOptions = {
 	entities: boolean;
 	/** A test switch (`--stop-hands-back`): when instinct chooses stop, it hands the instruction back to the mind, which then sees the picture, instead of staying in place under it. Off by default; the manifest records it. */
 	stopHandsBack: boolean;
+	/** Optional mind observation cadence in seconds; null disables it. */
+	mindObserveSeconds: number | null;
 	/** The frame PNG's zlib level (`--png-level`), or null for the mod's default (level 1). The manifest records it. */
 	pngLevel: PngLevel | null;
 	bridgeUrl: string;
@@ -186,6 +188,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		crosshair: options.crosshair,
 		entities: options.entities,
 		stop_hands_back: options.stopHandsBack,
+		mind_observe_seconds: options.mindObserveSeconds,
 		png_level: options.pngLevel,
 		context,
 	});
@@ -323,6 +326,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		standing: readStanding(),
 		opening: options.opening,
 		processBoot: bootId(`live-${Date.now().toString(36)}`),
+		mindObserveMs: options.mindObserveSeconds === null ? null : options.mindObserveSeconds * 1000,
 		onSay: (said) => {
 			recorder.event("say", { text: said });
 			console.error(`lamo says: ${said}`);

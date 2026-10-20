@@ -8,7 +8,7 @@ import { PNG_LEVELS } from "./live/bridge-port.ts";
 import { ASKABLE_AHEAD, DEFAULT_FROM, GRID_FROM } from "./height-grid.ts";
 import { Harness } from "./sim/harness.ts";
 
-const USAGE = `usage: bun run start "<objective>" [--seconds N] [--log FILE] [--mind MODEL] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid [--no-grid-names] [--grid-ahead 5-10] [--grid-from 0|1]] [--crosshair] [--entities] [--stop-hands-back] [--png-level 0-9] [--bridge-url URL] [--bridge-token-file FILE]
+const USAGE = `usage: bun run start "<objective>" [--seconds N] [--log FILE] [--mind MODEL] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid [--no-grid-names] [--grid-ahead 5-10] [--grid-from 0|1]] [--crosshair] [--entities] [--stop-hands-back] [--mind-observe-seconds 1-300] [--png-level 0-9] [--bridge-url URL] [--bridge-token-file FILE]
        bun run start --session [--init FILE] [--seconds N] [--mind MODEL] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid [--no-grid-names] [--grid-ahead 5-10] [--grid-from 0|1]] [--crosshair] [--entities] [--stop-hands-back] [--png-level 0-9]
        bun run start --sim [--minutes N] [--store FILE]
 Live: the agent plays the real game through the lamo bridge. The objective, with a request to say when it is done, is the opening message. The episode ends after
@@ -53,6 +53,7 @@ const { values, positionals } = parseArgs({
 		crosshair: { type: "boolean", default: false },
 		entities: { type: "boolean", default: false },
 		"stop-hands-back": { type: "boolean", default: false },
+		"mind-observe-seconds": { type: "string" },
 		"png-level": { type: "string" },
 		"bridge-url": { type: "string", default: "http://127.0.0.1:8766" },
 		"bridge-token-file": { type: "string", default: join(REPO_ROOT, "run", "bridge-token") },
@@ -123,10 +124,12 @@ async function live(): Promise<void> {
 	if (movement === undefined) return fail(`--movement must be one of ${MOVEMENT_BACKENDS.join(", ")}`);
 
 	if (pngLevel === undefined) return fail("--png-level must be an integer from 0 to 9");
+	const observeSeconds = values["mind-observe-seconds"] === undefined ? null : Number(values["mind-observe-seconds"]);
+	if (observeSeconds !== null && (!Number.isFinite(observeSeconds) || observeSeconds < 1 || observeSeconds > 300)) return fail("--mind-observe-seconds must be a number from 1 to 300");
 	const endpoint = claudeEndpoint();
 
 	if (endpoint.isErr()) return fail(endpoint.error.message);
-	const outcome = await runEpisode({ objective, opening, seconds, log: values.log ?? null, mind, actionMode, instinct, movement, endpoint: endpoint.value, heightGrid: values["height-grid"], gridNames: values["height-grid"] && !values["no-grid-names"], gridAhead, gridFrom, crosshair: values.crosshair, entities: values.entities, stopHandsBack: values["stop-hands-back"], pngLevel, bridgeUrl: values["bridge-url"], tokenFile: values["bridge-token-file"], argv: process.argv.slice(2) });
+	const outcome = await runEpisode({ objective, opening, seconds, log: values.log ?? null, mind, actionMode, instinct, movement, endpoint: endpoint.value, heightGrid: values["height-grid"], gridNames: values["height-grid"] && !values["no-grid-names"], gridAhead, gridFrom, crosshair: values.crosshair, entities: values.entities, stopHandsBack: values["stop-hands-back"], mindObserveSeconds: observeSeconds, pngLevel, bridgeUrl: values["bridge-url"], tokenFile: values["bridge-token-file"], argv: process.argv.slice(2) });
 	await new Promise<void>((resolve) => process.stdout.write(`outcome: ${outcome}\n`, () => resolve()));
 	process.exit(0);
 }

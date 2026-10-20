@@ -103,6 +103,38 @@ describe("the controller hears of the mind's direct actions", () => {
 	}, 60_000);
 });
 
+describe("periodic mind observations", () => {
+	for (const actionMode of MODES) {
+		test(`in ${actionMode}, a configured cadence sends only newer proven pictures and keeps the instruction`, async () => {
+			const h = await session({ ...world(actionMode), mindObserveMs: 1000 });
+			const instruction = h.runtime.state.control.instruction;
+			const initial = h.runtime.submissions;
+			await h.run(3500, 50);
+			const observations = h.runtime.notices.slice(-10).filter(({ notice }) => notice.text.startsWith("Periodic observation"));
+			expect(observations.length).toBeGreaterThanOrEqual(1);
+			const frames = observations.map(({ notice }) => notice.observation);
+			expect(frames.every((frame) => frame !== undefined)).toBe(true);
+			expect(new Set(frames).size).toBe(frames.length);
+			expect(h.runtime.submissions).toBeGreaterThan(initial);
+			expect(h.runtime.state.control.instruction?.revision).toBe(instruction?.revision);
+			for (const { notice } of observations) {
+				expect(notice.onlyIfIdle).toBe(true);
+				expect(notice.text).toContain("Action mode:");
+				expect(notice.text).toContain("Recent outcomes:");
+			}
+		});
+	}
+
+	test("off by default, while reconsider turns cannot postpone the independent observation cadence", async () => {
+		const off = await session(world("careful"));
+		await off.run(2500, 50);
+		expect(off.runtime.notices.some(({ notice }) => notice.text.startsWith("Periodic observation"))).toBe(false);
+		const on = await session({ ...world("careful"), mindObserveMs: 1000 });
+		await on.run(3000, 50);
+		expect(on.runtime.notices.some(({ notice }) => notice.text.startsWith("Periodic observation"))).toBe(true);
+	});
+});
+
 const GOAL_A = "walk straight ahead";
 
 const GOAL_B = "turn and go left";
