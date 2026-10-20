@@ -4,7 +4,7 @@ What is broken, weak or unfinished today, most important first. Measured results
 
 ## 1. Claims do not match reaching
 
-In the claim A/Bs of 2026-10-18 and 2026-10-19, today's agent claimed early in 1 to 6 runs per arm and missed a claim after reaching in 1 to 7 (A/Bs of 10 and 20 runs per arm; table in `LIVE_TESTS.md`). Most early claims come about 3 blocks from the gold's centre, where `liveeval` (2.5 blocks) does not count a reach. None of the tested fixes (a second look, a reach sentence, the crosshair target, a `done` choice for instinct) gave a clear gain; they live on unmerged branches. Whether 3 blocks should count as reaching a 2x2 block is open. `reached` from the server is the score; a claim never is.
+In the at-target tests of 2026-10-18 and 2026-10-19, today's agent claimed early in 1 to 6 runs per arm and missed a claim after reaching in 1 to 7 (A/Bs of 10 and 20 runs per arm; table in `LIVE_TESTS.md`). Most early claims come about 3 blocks from the gold's centre, where `liveeval` (2.5 blocks) does not count a reach. None of the tested fixes (a second look, a reach sentence, the crosshair target, a `done` choice for instinct) gave a clear gain; they live on unmerged branches. Whether 3 blocks should count as reaching a 2x2 block is open. `reached` from the server is the score; a claim never is.
 
 ## 2. Cruise drives past a reached target
 

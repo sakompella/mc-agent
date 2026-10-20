@@ -72,6 +72,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **scenario**: the old name for a fixed scene: `gold`, `lava` and `search` are seed 0 of those families.
 - **suite**: a fixed list of layouts (family and seed) in `liveeval/suites/`, such as `v1` (20 layouts), `grid-names` (6), `grid-names-2` (6), `claim-reach` (4) or `cliff-ledge` (4).
 - **layout**: one family and seed in a suite.
+- **at-target test**: a live test that the agent reaches the target, stops there and says done (suite `claim-reach`). Older reports call it the claim A/B.
 - **arm**: one agent command and label in a comparison.
 - **pass**: one run of every layout by every arm. Two arms that ran the same layout in the same pass are a **pair**.
 - **arena**: the fixed area where scenarios are built, saved and restored. One run at a time, enforced by `run/arena.lock`.
