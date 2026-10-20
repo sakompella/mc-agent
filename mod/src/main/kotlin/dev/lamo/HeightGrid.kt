@@ -17,50 +17,63 @@ class HeightGridReport(
     val names: List<List<String?>>,
     /** The cells whose top is a fluid's surface, laid out as [rows]. With `names=1` such a cell has no height: null in `rows`, its name alone says what it is. */
     val fluid: List<List<Boolean>>,
+    /** First forward rank held internally. The wire adds it only for an own-column request. */
+    val from: Int = HeightGrid.DEFAULT_FROM,
 ) {
     init {
         val lateral = HeightGrid.LATERAL.count()
-        val ahead = rows.firstOrNull()?.size ?: 0
+        val ahead = (rows.firstOrNull()?.size ?: 0) + from - 1
+        require(from in HeightGrid.FROM) { "from $from is not one of ${HeightGrid.FROM}" }
+        val width = ahead - from + 1
         require(ahead in HeightGrid.ASKABLE) { "the height grid has $ahead cells ahead, not ${HeightGrid.ASKABLE}" }
-        require(rows.size == lateral && rows.all { it.size == ahead }) { "the height grid is $lateral by $ahead" }
-        require(names.size == lateral && names.all { it.size == ahead }) { "the grid's names are $lateral by $ahead" }
+        require(rows.size == lateral && rows.all { it.size == width }) { "the height grid is $lateral by $ahead" }
+        require(names.size == lateral && names.all { it.size == width }) { "the grid's names are $lateral by $ahead" }
         require(names.all { row -> row.all { it == null || Sight.isName(it) } }) { "not a display name in $names" }
-        require(fluid.size == lateral && fluid.all { it.size == ahead }) { "the grid's fluid cells are $lateral by $ahead" }
+        require(fluid.size == lateral && fluid.all { it.size == width }) { "the grid's fluid cells are $lateral by $ahead" }
         require(fluid.indices.all { i -> fluid[i].indices.all { j -> !fluid[i][j] || names[i][j] != null } }) { "a fluid cell without a name" }
     }
 
     /**
-     * The nearest [ahead] cells of each row. Without [withNames], and at [HeightGrid.DEFAULT_AHEAD], this is exactly the answer from before
+     * Ranks [from] through [ahead] of each row. Without [withNames], and at [HeightGrid.DEFAULT_AHEAD], this is exactly the answer from before
      * names and `ahead` existed: five rows of five, every cell a height text.
      */
-    fun wire(withNames: Boolean, ahead: Int = HeightGrid.DEFAULT_AHEAD): Map<String, Any> {
-        require(ahead in HeightGrid.ASKABLE && ahead <= rows[0].size) { "ahead $ahead is not one of ${HeightGrid.ASKABLE} within the ${rows[0].size} cells held" }
-        val nearRows = rows.map { it.take(ahead) }
-        return if (!withNames) linkedMapOf("turn" to turn, "rows" to nearRows)
+    fun wire(withNames: Boolean, ahead: Int = HeightGrid.DEFAULT_AHEAD, from: Int = HeightGrid.DEFAULT_FROM): Map<String, Any> {
+        require(from in HeightGrid.FROM && from >= this.from) { "from $from is not held by this grid" }
+        val start = from - this.from
+        val end = ahead - this.from + 1
+        require(ahead in HeightGrid.ASKABLE && end <= rows[0].size) { "ahead $ahead is not held by this grid" }
+        val nearRows = rows.map { it.subList(start, end) }
+        val body = if (!withNames) linkedMapOf<String, Any>("turn" to turn, "rows" to nearRows)
         else linkedMapOf(
             "turn" to turn,
-            "rows" to nearRows.mapIndexed { i, row -> row.mapIndexed { j, cell -> cell.takeUnless { fluid[i][j] } } },
-            "names" to names.map { it.take(ahead) },
+            "rows" to nearRows.mapIndexed { i, row -> row.mapIndexed { j, cell -> cell.takeUnless { fluid[i][j + start] } } },
+            "names" to names.map { it.subList(start, end) },
         )
+        if (from == 0) body["from"] = 0
+        return body
     }
 }
 
-/** What a `GET /height-grid` request may ask for beyond the frame: `frame=N`, then `&names=1`, then `&ahead=K`, in that order. */
-data class HeightGridQuery(val frame: Long, val names: Boolean, val ahead: Int) {
+/** What a `GET /height-grid` request may ask for beyond the frame: `frame=N`, then `&names=1`, then `&ahead=K`, then `&from=0|1`, in that order. */
+data class HeightGridQuery(val frame: Long, val names: Boolean, val ahead: Int, val from: Int = HeightGrid.DEFAULT_FROM) {
     companion object {
-        private val shape = Regex("$FRAME_PARAM(&names=1)?(?:&ahead=(5|6|7|8|9|10))?")
+        private val shape = Regex("$FRAME_PARAM(&names=1)?(?:&ahead=(5|6|7|8|9|10))?(?:&from=(0|1))?")
 
         /** 400 (an [IllegalArgumentException]) for any other query. */
         fun parse(query: String?): HeightGridQuery {
-            val match = requireNotNull(shape.matchEntire(query ?: "")) { "Expected frame=<X-Frame-Id of a frame>, then optionally &names=1, then &ahead=${HeightGrid.ASKABLE.first}..${HeightGrid.ASKABLE.last}" }
-            val (frame, names, ahead) = match.destructured
-            return HeightGridQuery(frame.toLong(), names.isNotEmpty(), ahead.ifEmpty { null }?.toInt() ?: HeightGrid.DEFAULT_AHEAD)
+            val match = requireNotNull(shape.matchEntire(query ?: "")) { "Expected frame=<X-Frame-Id of a frame>, then optionally &names=1, then &ahead=${HeightGrid.ASKABLE.first}..${HeightGrid.ASKABLE.last}, then &from=0|1" }
+            val (frame, names, ahead, from) = match.destructured
+            return HeightGridQuery(frame.toLong(), names.isNotEmpty(), ahead.ifEmpty { null }?.toInt() ?: HeightGrid.DEFAULT_AHEAD, from.ifEmpty { null }?.toInt() ?: HeightGrid.DEFAULT_FROM)
         }
     }
 }
 
-/** The block columns in front of the agent's own column, along the block axis nearest its facing, five rows wide, as text and, on request, names. */
+/** The block columns at or in front of the agent's own column, along the block axis nearest its facing, five rows wide, as text and, on request, names. */
 object HeightGrid {
+    const val DEFAULT_FROM = 1
+
+    val FROM = 0..DEFAULT_FROM
+
     /** How far ahead the grid goes when a request does not say (and the only way it went before `ahead`). */
     const val DEFAULT_AHEAD = 5
 
@@ -89,20 +102,22 @@ object HeightGrid {
     }
 
     /** The column of each cell: row by row as in [LATERAL], each by [AHEAD]. */
-    fun cellColumns(feet: BlockColumn, yawDeg: Double): List<List<BlockColumn>> {
+    fun cellColumns(feet: BlockColumn, yawDeg: Double, from: Int = DEFAULT_FROM): List<List<BlockColumn>> {
+        require(from in FROM)
         val q = quarter(yawDeg)
         val forward = FORWARD[q]
         val right = FORWARD[(q + 1) % 4]
-        return LATERAL.map { r -> AHEAD.map { d -> BlockColumn(feet.x + d * forward.x + r * right.x, feet.z + d * forward.z + r * right.z) } }
+        return LATERAL.map { r -> (from..MAX_AHEAD).map { d -> BlockColumn(feet.x + d * forward.x + r * right.x, feet.z + d * forward.z + r * right.z) } }
     }
 
     fun report(columns: Map<BlockColumn, ColumnHeights>, tops: Map<BlockColumn, ColumnNames.Top>, feet: BlockColumn, yawDeg: Double): HeightGridReport {
-        val cells = cellColumns(feet, yawDeg)
+        val cells = cellColumns(feet, yawDeg, from = 0)
         return HeightGridReport(
             turnText(turnDeg(yawDeg)),
             cells.map { row -> row.map { cellText(columns[it]) } },
             cells.map { row -> row.map { tops[it]?.name } },
             cells.map { row -> row.map { tops[it]?.fluid == true } },
+            from = 0,
         )
     }
 

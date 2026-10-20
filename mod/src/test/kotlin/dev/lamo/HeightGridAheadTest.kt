@@ -54,7 +54,7 @@ class HeightGridAheadTest {
         val x = tc.draw(integers().min(0).max(999), "x") / 1000.0
         val z = tc.draw(integers().min(0).max(999), "z") / 1000.0
         val columns = columns(flat(), Vector3(x, 1.62, z), yaw, pitch, fov)
-        for (row in HeightGrid.cellColumns(BlockColumn(0, 0), yaw)) for (cell in row) {
+        for (row in HeightGrid.cellColumns(BlockColumn(0, 0), yaw, from = 0)) for (cell in row) {
             val heights = columns[cell] ?: continue
             heights.atLeast?.let { assertTrue(it <= HalfBlocks(0), "lower bound ${it.text()} above flat ground at $cell") }
             heights.atMost?.let { assertTrue(it >= HalfBlocks(0), "upper bound ${it.text()} below flat ground at $cell") }
@@ -69,7 +69,7 @@ class HeightGridAheadTest {
         for (row in listOf(0, 1, 3, 4)) {
             val exact = report.rows[row].count { it == "0" }
             assertTrue(exact >= 7, "row $row has $exact exact cells of ${report.rows[row]}")
-            assertTrue(report.rows[row].take(HeightGrid.DEFAULT_AHEAD).all { it == "0" }, "the nearest five of row $row: ${report.rows[row]}")
+            assertTrue(report.rows[row].drop(1).take(HeightGrid.DEFAULT_AHEAD).all { it == "0" }, "the nearest five of row $row: ${report.rows[row]}")
         }
     }
 
@@ -79,7 +79,7 @@ class HeightGridAheadTest {
         for (row in listOf(0, 1, 3, 4)) {
             assertEquals(List(HeightGrid.DEFAULT_AHEAD) { "0" }, (grid(report, 5)[row] as List<*>), "row $row at ahead 5")
             for (ahead in 6..8) {
-                val cell = report.rows[row][ahead - 1]
+                val cell = report.rows[row][ahead]
                 assertTrue(cell != "0" && cell.endsWith("?"), "$ahead ahead in row $row reads $cell")
             }
         }

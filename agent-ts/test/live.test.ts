@@ -11,7 +11,7 @@ import type { AcceptedAction, ActionOutcome, EventBody, MotorIntent } from "../s
 import { bootId, bridgeInstant, type ChatSendId, chatSendId, commandId, fence, instant, mintId, observationId, sessionId, text } from "../src/ids.ts";
 import { FrameStore } from "../src/frames.ts";
 import { InputController } from "../src/input-controller.ts";
-import type { Ahead } from "../src/height-grid.ts";
+import type { Ahead, GridFrom, HeightGrid } from "../src/height-grid.ts";
 import { BridgePort, type InputBody, type PngLevel, type ReadRefusal } from "../src/live/bridge-port.ts";
 import { DRIVE_CHOICES } from "../src/policy/policy.ts";
 import { ScriptedGui, ScriptedMovement, ScriptedReview } from "../src/policy/scripted.ts";
@@ -240,7 +240,7 @@ class FakeBridge {
 	}
 }
 
-type Reads = { heightGrid?: boolean; gridNames?: boolean; gridAhead?: Ahead; onRefusedRead?: (refusal: ReadRefusal) => void; crosshair?: boolean; entities?: boolean; pngLevel?: PngLevel };
+type Reads = { heightGrid?: boolean; gridNames?: boolean; gridAhead?: Ahead; gridFrom?: GridFrom; onRefusedRead?: (refusal: ReadRefusal) => void; crosshair?: boolean; entities?: boolean; pngLevel?: PngLevel };
 
 const portOf = (bridge: FakeBridge, timeoutMs = 150, reads: Reads = {}) => new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, timeoutMs, sendChatTimeoutMs: timeoutMs, ...reads });
 
@@ -561,6 +561,44 @@ describe("BridgePort over the current bridge", () => {
 		bridge.height.body = wide(8);
 		expect((await portOf(bridge, 150, { heightGrid: true }).newestFrame()).unwrap("ahead not asked")?.heightGrid).toBeNull();
 		bridge.stop();
+	});
+
+	test("own-column reads keep names, ahead and frame identity, with unchanged default queries", async () => {
+		const bridge = new FakeBridge();
+
+		try {
+			for (const ahead of [5, 10] as const) for (const names of [false, true]) {
+				const rows = MOD_GRID.rows.map((row) => ["?", ...Array.from({ length: ahead }, (_, j) => row[j % row.length] ?? "?")]);
+				const own: HeightGrid = { turn: MOD_GRID.turn, rows, from: 0 };
+
+				if (names) own.names = rows.map((row) => row.map(() => "Stone"));
+				bridge.height.body = own;
+				const port = portOf(bridge, 150, { heightGrid: true, gridNames: names, gridAhead: ahead, gridFrom: 0 });
+				expect((await port.newestFrame()).unwrap("own frame")?.heightGrid).toEqual(own);
+				expect(bridge.height.queries.at(-1)).toBe(`?frame=7${names ? "&names=1" : ""}${ahead === 10 ? "&ahead=10" : ""}&from=0`);
+				bridge.height.frame = "6";
+				expect((await port.newestFrame()).unwrap("wrong frame")?.heightGrid).toBeNull();
+				bridge.height.frame = null;
+			}
+
+			bridge.height.body = MOD_GRID;
+
+			for (const gridFrom of [undefined, 1] as const) {
+				expect((await portOf(bridge, 150, { heightGrid: true, gridFrom }).newestFrame()).unwrap("default frame")?.heightGrid).toEqual(MOD_GRID);
+				expect(bridge.height.queries.at(-1)).toBe("?frame=7");
+			}
+
+			bridge.height.refuses = "from";
+			const refusals: ReadRefusal[] = [];
+			const port = portOf(bridge, 150, { heightGrid: true, gridFrom: 0, onRefusedRead: (r) => refusals.push(r) });
+			await port.newestFrame();
+			const count = bridge.height.queries.length;
+			await port.newestFrame();
+			expect(bridge.height.queries).toHaveLength(count);
+			expect(refusals).toEqual([{ path: "/height-grid", query: "?frame=7&from=0", status: 400 }]);
+		} finally {
+			bridge.stop();
+		}
 	});
 
 	test("a mod that refuses the query with 400 is told once to the run, and the read is not asked again", async () => {

@@ -6,13 +6,13 @@ import { Name } from "./sight.ts";
 
 /**
  * The height grid the lamo mod builds from what the screen shows (ADR-0030, `mod/README.md` "Height grid"): the ground height of the block
- * columns ahead, five rows of 5 cells, or of up to 10 on a run with `--grid-ahead` (`mod/README.md` "How far ahead"), relative to the agent's
+ * columns ahead, five rows of 5 cells, or of up to 10 on a run with `--grid-ahead`, plus a leading own rank with `--grid-from 0` (`mod/README.md` "How far ahead"), relative to the agent's
  * feet, and how the grid sits against the view. The patterns below admit no other text, so no
  * label or coordinate can reach a model through it. `names` is included by default with the height grid, unless disabled (ADR-0030): per cell, the English
  * display name of what the rays met on top of that column, or null when they met no block or fluid. Where they met a fluid's surface the
  * mod gives no height, only the name: that cell's entry in `rows` is null, and only on a run with names. Without `names`, heights only.
  */
-export type HeightGrid = { turn: string; rows: readonly (readonly (string | null)[])[]; names?: readonly (readonly (string | null)[])[] };
+export type HeightGrid = { from?: 0; turn: string; rows: readonly (readonly (string | null)[])[]; names?: readonly (readonly (string | null)[])[] };
 
 export class BadHeightGrid extends TaggedError("BadHeightGrid")<{ message: string }> {}
 
@@ -26,6 +26,12 @@ const Turn = Type.String({ pattern: "^grid (lined up with your view|turned (15|3
 /** The numbers of cells ahead a run may ask for with `--grid-ahead`. */
 export const ASKABLE_AHEAD = [5, 6, 7, 8, 9, 10] as const;
 
+export const GRID_FROM = [0, 1] as const;
+
+export type GridFrom = (typeof GRID_FROM)[number];
+
+export const DEFAULT_FROM: GridFrom = 1;
+
 export type Ahead = (typeof ASKABLE_AHEAD)[number];
 
 /** The cells ahead the mod gives when a request does not say. */
@@ -34,21 +40,21 @@ export const DEFAULT_AHEAD: Ahead = 5;
 /** The most cells ahead a grid has. */
 export const MAX_AHEAD: Ahead = 10;
 
-const Row = Type.Array(Cell, { minItems: DEFAULT_AHEAD, maxItems: MAX_AHEAD });
+const Row = Type.Array(Cell, { minItems: DEFAULT_AHEAD, maxItems: MAX_AHEAD + 1 });
 
-const Grid = { turn: Turn, rows: Type.Array(Row, { minItems: 5, maxItems: 5 }) };
+const Grid = { from: Type.Optional(Type.Literal(0)), turn: Turn, rows: Type.Array(Row, { minItems: 5, maxItems: 5 }) };
 
 /** The body of `GET /height-grid`. Exactly these keys. */
 const HeightGridSchema = Type.Object(Grid, { additionalProperties: false });
 
 /** A cell's name is the crosshair's kind of name (`sight.ts`), or null. */
-const NameRow = Type.Array(Type.Union([Name, Type.Null()]), { minItems: DEFAULT_AHEAD, maxItems: MAX_AHEAD });
+const NameRow = Type.Array(Type.Union([Name, Type.Null()]), { minItems: DEFAULT_AHEAD, maxItems: MAX_AHEAD + 1 });
 
 /** A cell with only a name has a null height (ADR-0030). */
-const NamedRow = Type.Array(Type.Union([Cell, Type.Null()]), { minItems: DEFAULT_AHEAD, maxItems: MAX_AHEAD });
+const NamedRow = Type.Array(Type.Union([Cell, Type.Null()]), { minItems: DEFAULT_AHEAD, maxItems: MAX_AHEAD + 1 });
 
 /** The body of `GET /height-grid?frame=N&names=1`. Exactly these keys; a null height is allowed only where the cell has a name. */
-const NamedHeightGridSchema = Type.Object({ turn: Turn, rows: Type.Array(NamedRow, { minItems: 5, maxItems: 5 }), names: Type.Array(NameRow, { minItems: 5, maxItems: 5 }) }, { additionalProperties: false });
+const NamedHeightGridSchema = Type.Object({ from: Type.Optional(Type.Literal(0)), turn: Turn, rows: Type.Array(NamedRow, { minItems: 5, maxItems: 5 }), names: Type.Array(NameRow, { minItems: 5, maxItems: 5 }) }, { additionalProperties: false });
 
 const INTERVAL = /^([^.]+(?:\.5)?)\.\.(.+)\?$/u;
 
@@ -62,10 +68,10 @@ const ordered = (cell: string): boolean => {
 const inOrder = (grid: { rows: readonly (readonly (string | null)[])[] }): boolean => grid.rows.every((row) => row.every((cell) => cell === null || ordered(cell)));
 
 /** The cells ahead in each row of a grid: the same in every row and, with names, in every row of names, and no more than the run asked for. */
-const reaches = (grid: { rows: readonly (readonly unknown[])[]; names?: readonly (readonly unknown[])[] }, ahead: number): boolean => {
+const reaches = (grid: { rows: readonly (readonly unknown[])[]; names?: readonly (readonly unknown[])[]; from?: 0 }, ahead: number, from: GridFrom): boolean => {
 	const width = grid.rows[0]?.length ?? 0;
 
-	return width <= ahead && [...grid.rows, ...(grid.names ?? [])].every((row) => row.length === width);
+	return (grid.from ?? DEFAULT_FROM) === from && width >= DEFAULT_AHEAD - from + 1 && width <= ahead - from + 1 && [...grid.rows, ...(grid.names ?? [])].every((row) => row.length === width);
 };
 
 /** A cell without a height says what it is instead. */
@@ -73,15 +79,15 @@ const nullsHaveNames = (grid: { rows: readonly (readonly (string | null)[])[]; n
 
 /**
  * The answer to `GET /height-grid`. [withNames] is whether the request asked for names: then the body must carry them, and otherwise it
- * must not. [ahead] is the most cells ahead the request asked for. A body with fewer is still a grid (its text says the width it has, never
+ * must not. [from] must match the body's start rank, with no metadata allowed for default rank 1. [ahead] is the most cells ahead the request asked for. A body with fewer is still a grid (its text says the width it has, never
  * the number asked for); a mod older than `ahead` does not send one, it refuses the request with 400.
  */
-export function parseHeightGrid(raw: JsonValue, withNames = false, ahead: number = DEFAULT_AHEAD): Result<HeightGrid, BadHeightGrid> {
+export function parseHeightGrid(raw: JsonValue, withNames = false, ahead: number = DEFAULT_AHEAD, from: GridFrom = DEFAULT_FROM): Result<HeightGrid, BadHeightGrid> {
 	const bad = Result.err(new BadHeightGrid({ message: "GET /height-grid did not answer a height grid" }));
 
-	if (withNames) return Value.Check(NamedHeightGridSchema, raw) && inOrder(raw) && nullsHaveNames(raw) && reaches(raw, ahead) ? Result.ok(raw) : bad;
+	if (withNames) return Value.Check(NamedHeightGridSchema, raw) && inOrder(raw) && nullsHaveNames(raw) && reaches(raw, ahead, from) ? Result.ok(raw) : bad;
 
-	return Value.Check(HeightGridSchema, raw) && inOrder(raw) && reaches(raw, ahead) ? Result.ok(raw) : bad;
+	return Value.Check(HeightGridSchema, raw) && inOrder(raw) && reaches(raw, ahead, from) ? Result.ok(raw) : bad;
 }
 
 /** What a height grid's text block in the conversation starts with. It sits right after the picture it belongs to. */
@@ -102,7 +108,9 @@ export function renderHeightGrid(grid: HeightGrid): string {
 	const { names } = grid;
 	const cells = (row: readonly (string | null)[], i: number): string => (names === undefined ? row.join(" ") : row.map((height, j) => named(height, names[i]?.[j] ?? null)).join(" | "));
 	const rows = ROW_NAMES.map((name, i) => `${name}: ${cells(grid.rows[i] ?? [], i)}`);
-	const legend = `ground height of each block column against your feet (0), in half blocks, 1 to ${grid.rows[0]?.length ?? DEFAULT_AHEAD} blocks ahead, ${grid.turn}; a trailing ? marks bounds, not an exact height.${names === undefined ? "" : NAMES_LEGEND}`;
+	const from = grid.from ?? DEFAULT_FROM;
+	const last = (grid.rows[0]?.length ?? DEFAULT_AHEAD) + from - 1;
+	const legend = `ground height of each block column against your feet (0), in half blocks, ${from} to ${last} blocks ahead, ${grid.turn}; a trailing ? marks bounds, not an exact height.${names === undefined ? "" : NAMES_LEGEND}${from === 0 ? " The first cell of each row is beside your own column; the centre row starts at your own column. Only this frame is read; unseen cells stay ?." : ""}`;
 
 	return [legend, ...rows].join("\n");
 }

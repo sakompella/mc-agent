@@ -26,7 +26,7 @@ import {
 import { parseCrosshair } from "../crosshair.ts";
 import { REF_MEMORY } from "../observation.ts";
 import { parseEntities } from "../entities.ts";
-import { type Ahead, DEFAULT_AHEAD, parseHeightGrid } from "../height-grid.ts";
+import { type Ahead, DEFAULT_AHEAD, DEFAULT_FROM, type GridFrom, parseHeightGrid } from "../height-grid.ts";
 import type { ScreenState } from "../screen.ts";
 import { noTrace, serverTiming, type Trace, tenths } from "../trace.ts";
 import { parseModScreen } from "./mod-screen.ts";
@@ -58,6 +58,8 @@ export type BridgePortOptions = {
 	gridNames?: boolean;
 	/** With the height grid, ask for this many cells ahead, 5 to 10 (`--grid-ahead`, `&ahead=K`). Unset or 5: the request does not say, and the mod gives 5. */
 	gridAhead?: Ahead | null;
+	/** First forward rank, 0 for the own column and its neighbours, or 1 by default. */
+	gridFrom?: GridFrom;
 	/** Told once per read when the mod refuses its request with a 400 (a mod older than the query, say): the read is then not asked again. Default: nobody is told. */
 	onRefusedRead?: (refusal: ReadRefusal) => void;
 	/** The same for the crosshair target (`--crosshair`, `/crosshair`). */
@@ -199,14 +201,14 @@ export class BridgePort implements GamePortV2 {
 
 	private now = (): number => this.options.clock.now();
 
-	private readonly parseGrid = (raw: JsonValue) => parseHeightGrid(raw, this.options.gridNames === true, this.options.gridAhead ?? DEFAULT_AHEAD);
+	private readonly parseGrid = (raw: JsonValue) => parseHeightGrid(raw, this.options.gridNames === true, this.options.gridAhead ?? DEFAULT_AHEAD, this.options.gridFrom ?? DEFAULT_FROM);
 
 	/** What follows `?frame=N` for a read: the height grid asks for names on a run that wants them, then for more cells ahead than the mod gives unasked. */
 	private extraQuery(name: ReadName): string {
 		if (name !== "heightGrid") return "";
 		const ahead = this.options.gridAhead ?? DEFAULT_AHEAD;
 
-		return `${this.options.gridNames === true ? "&names=1" : ""}${ahead > DEFAULT_AHEAD ? `&ahead=${ahead}` : ""}`;
+		return `${this.options.gridNames === true ? "&names=1" : ""}${ahead > DEFAULT_AHEAD ? `&ahead=${ahead}` : ""}${this.options.gridFrom === 0 ? "&from=0" : ""}`;
 	}
 
 	private get(path: string): Promise<Result<Response, PortError>> {

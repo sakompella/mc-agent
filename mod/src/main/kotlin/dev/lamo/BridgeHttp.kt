@@ -116,7 +116,7 @@ internal object BridgeHttp {
                 expect(method, "GET")
                 val query = HeightGridQuery.parse(x.requestURI.rawQuery)
                 val grid = frameRead(x, Lamo.heightGrids, query.frame) ?: return json(x, 503, mapOf("error" to "No height grid for that frame"))
-                json(x, 200, grid.wire(query.names, query.ahead))
+                json(x, 200, grid.wire(query.names, query.ahead, query.from))
             }
             "/crosshair" -> {
                 expect(method, "GET")

@@ -18,7 +18,7 @@ Every `cliff-0` run of the height-grid names A/B fell into the pit once and none
 
 ## 4. Lava in cruise
 
-Careful Haiku had no lava entry in 72 runs. Cruise with the Decider entered lava in 3 of 72 runs. In one death the Decider's height grid showed `Lava` cells and it still walked in. In a second A/B (162 hazard runs, 2 lava deaths) both deaths were steps into a pool beside the agent: the height grid covers only the 5 columns ahead, so it never showed that pool. A grid that also covers the agent's own column and the ones beside it can be tested behind a switch; only making it the default would change ADR-0030.
+Careful Haiku had no lava entry in 72 runs. Cruise with the Decider entered lava in 3 of 72 runs. In one death the Decider's height grid showed `Lava` cells and it still walked in. In a second A/B (162 hazard runs, 2 lava deaths) both deaths were steps into a pool beside the agent: the height grid covers only the 5 columns ahead, so it never showed that pool. `--height-grid --grid-from 0` adds the agent's own column and the ones beside it using the same current-frame rays. It is off by default and has no live result yet. Unseen cells still stay unknown; only making rank 0 the default would change ADR-0030.
 
 ## 5. Control contract gaps
 

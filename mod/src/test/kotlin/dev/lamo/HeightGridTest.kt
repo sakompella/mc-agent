@@ -196,7 +196,7 @@ class HeightGridTest {
 
     @Test
     fun theReportHasNoOtherFieldThanTheAllowList() {
-        assertEquals(setOf("turn", "rows", "names", "fluid"), HeightGridReport::class.java.declaredFields.map { it.name }.toSet())
+        assertEquals(setOf("turn", "rows", "names", "fluid", "from"), HeightGridReport::class.java.declaredFields.map { it.name }.toSet())
     }
 
     @Test
@@ -211,6 +211,73 @@ class HeightGridTest {
         assertThrows<IllegalArgumentException> { HeightGridReport(turn, cells, noNames.mapIndexed { i, row -> if (i == 3) row.mapIndexed { j, _ -> if (j == 1) "Stone 5" else null } else row }, noFluid) }
         assertThrows<IllegalArgumentException> { HeightGridReport(turn, cells, noNames, List(5) { List(4) { false } }) }
         assertThrows<IllegalArgumentException> { HeightGridReport(turn, cells, noNames, List(5) { List(5) { true } }) }
+    }
+
+    @HegelTest
+    fun addingTheOwnRankPreservesEveryExistingWireByte(tc: TestCase) {
+        val old = tc.draw(reports, "report")
+        val ahead = tc.draw(integers().min(5).max(10), "ahead")
+        val names = tc.draw(booleans(), "names")
+        val own = HeightGridReport(old.turn, old.rows.map { listOf("?") + it }, old.names.map { listOf("Water") + it }, old.fluid.map { listOf(true) + it }, from = 0)
+        assertEquals(Gson().toJson(old.wire(names, ahead)), Gson().toJson(own.wire(names, ahead)))
+        val body = own.wire(names, ahead, from = 0)
+        assertEquals(if (names) setOf("turn", "rows", "names", "from") else setOf("turn", "rows", "from"), body.keys)
+        assertEquals(0, body["from"])
+        for (key in listOf("rows") + if (names) listOf("names") else emptyList()) {
+            val rows = body[key] as List<*>
+            assertEquals(5, rows.size)
+            assertEquals(old.wire(names, ahead)[key], rows.map { (it as List<*>).drop(1) })
+            assertTrue(rows.all { (it as List<*>).size == ahead + 1 })
+        }
+        assertEquals(if (names) null else "?", ((body["rows"] as List<*>)[2] as List<*>)[0])
+        if (names) assertEquals("Water", ((body["names"] as List<*>)[2] as List<*>)[0])
+    }
+
+    @HegelTest
+    fun ownRankCellsRotateAndTranslateWithTheExistingGrid(tc: TestCase) {
+        val x = tc.draw(integers().min(-10000).max(10000), "x")
+        val z = tc.draw(integers().min(-10000).max(10000), "z")
+        val yaw = tc.draw(doubles().min(-10000.0).max(10000.0), "yaw")
+        val feet = BlockColumn(x, z)
+        val own = HeightGrid.cellColumns(feet, yaw, from = 0)
+        val existing = HeightGrid.cellColumns(feet, yaw)
+        assertEquals(feet, own[2][0])
+        assertEquals(existing, own.map { it.drop(1) })
+        for (row in own) {
+            val stepX = row[1].x - row[0].x
+            val stepZ = row[1].z - row[0].z
+            assertEquals(1, kotlin.math.abs(stepX) + kotlin.math.abs(stepZ))
+            assertTrue(row.zipWithNext().all { (a, b) -> b.x - a.x == stepX && b.z - a.z == stepZ })
+        }
+    }
+
+    @HegelTest
+    fun fromQueriesRoundTripAndDefaultToOne(tc: TestCase) {
+        val frame = tc.draw(integers().min(0).max(1000000), "frame")
+        val names = tc.draw(booleans(), "names")
+        val ahead = tc.draw(integers().min(5).max(10), "ahead")
+        val from = tc.draw(integers().min(0).max(1), "from")
+        val base = "frame=$frame" + (if (names) "&names=1" else "") + "&ahead=$ahead"
+        assertEquals(HeightGridQuery(frame.toLong(), names, ahead, from), HeightGridQuery.parse("$base&from=$from"))
+        assertEquals(HeightGridQuery(frame.toLong(), names, ahead, 1), HeightGridQuery.parse(base))
+    }
+
+    @Test
+    fun invalidFromQueriesAndUnavailableRanksAreRefused() {
+        for (bad in listOf("-1", "2", "00", "+0", "0.0", "zero", "")) assertThrows<IllegalArgumentException> { HeightGridQuery.parse("frame=1&from=$bad") }
+        for (bad in listOf("frame=1&from=0&from=0", "frame=1&from=0&names=1", "frame=1&from=0&ahead=5", "frame=1&from=0&", "from=0&frame=1")) assertThrows<IllegalArgumentException> { HeightGridQuery.parse(bad) }
+        val old = HeightGridReport("grid lined up with your view", List(5) { List(5) { "?" } }, List(5) { List<String?>(5) { null } }, List(5) { List(5) { false } })
+        assertThrows<IllegalArgumentException> { old.wire(false, from = 0) }
+        assertThrows<IllegalArgumentException> { report().wire(false, from = -1) }
+        assertThrows<IllegalArgumentException> { report().wire(false, from = 2) }
+    }
+
+    @Test
+    fun anUnseenOwnColumnStaysUnknownEvenWhenAnAheadColumnIsKnown() {
+        val own = report().wire(withNames = true, from = 0)
+        assertEquals("?", ((own["rows"] as List<*>)[2] as List<*>)[0])
+        assertEquals(null, ((own["names"] as List<*>)[2] as List<*>)[0])
+        assertEquals("0", ((own["rows"] as List<*>)[2] as List<*>)[1])
     }
 
     private companion object {

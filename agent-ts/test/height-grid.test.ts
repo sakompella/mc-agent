@@ -192,7 +192,7 @@ describe("the mod's height grid", () => {
 			});
 
 			expect(run.exitCode).toBe(0);
-			expect(JSON.parse(run.stdout.toString().split("\n")[0]!)).toEqual({ heightGrid, gridNames });
+			expect(JSON.parse(run.stdout.toString().split("\n")[0]!)).toEqual({ heightGrid, gridNames, gridFrom: 1 });
 		}
 	});
 
@@ -256,6 +256,78 @@ describe("the mod's height grid", () => {
 			const run = start("--height-grid", "--grid-ahead", bad);
 			expect(run.exitCode).toBe(2);
 			expect(run.stderr.toString()).toContain("--grid-ahead must be an integer from 5 to 10");
+		}
+	});
+
+	test("the default renderer is byte-identical to the pre-own-column renderer", () => {
+		hegel.test((tc) => {
+			const width = tc.draw(gs.integers({ minValue: 5, maxValue: 10 }));
+			const withNames = tc.draw(gs.booleans());
+			const rows = Array.from({ length: 5 }, () => Array.from({ length: width }, () => drawCell(tc)));
+			const names = rows.map((row) => row.map(() => tc.draw(gs.optional(gs.sampledFrom(DISPLAY_NAMES)))));
+			const turn = tc.draw(gs.sampledFrom(TURNS));
+			const grid = { turn, rows };
+
+			const oldLegend = `ground height of each block column against your feet (0), in half blocks, 1 to ${width} blocks ahead, ${grid.turn}; a trailing ? marks bounds, not an exact height.${withNames ? " A cell is the height, then the name of what the rays met on top of that column, when they met a block or fluid; a name alone means they met that surface and no height is given; cells are separated by |." : ""}`;
+			const oldRows = ["far left", "left", "centre", "right", "far right"].map((name, i) => `${name}: ${(rows[i] ?? []).map((cell, j) => withNames && names[i]?.[j] != null ? `${cell} ${names[i]?.[j]}` : cell).join(withNames ? " | " : " ")}`);
+			expect(renderHeightGrid((withNames ? parseHeightGrid({ ...grid, names }, true, width, 1) : parseHeightGrid(grid, false, width, 1)).unwrap("default grid"))).toBe([oldLegend, ...oldRows].join("\n"));
+		});
+	});
+
+	test("the own-column grid adds one cell without changing the remaining model text", () => {
+		hegel.test((tc) => {
+			const ahead = tc.draw(gs.integers({ minValue: 5, maxValue: 10 }));
+			const named = tc.draw(gs.booleans());
+			const base = named ? widenedNamed(LAVA_GRID, ahead) : widened(GRID, ahead);
+
+			const own = {
+				...base, from: 0 as const,
+				rows: base.rows.map((row) => [named ? null : "?", ...row]),
+			};
+
+			const body = named ? { ...own, names: widenedNamed(LAVA_GRID, ahead).names.map((row) => ["Water", ...row]) } : own;
+
+			const parsed = parseHeightGrid(body, named, ahead, 0).unwrap("own grid");
+			expect(parsed).toEqual(body);
+			expect(parseHeightGrid(body, named, ahead).isErr()).toBe(true);
+			expect(parseHeightGrid(base, named, ahead, 0).isErr()).toBe(true);
+			const [legend, ...lines] = renderHeightGrid(parsed).split("\n");
+			expect(legend).toContain(`0 to ${ahead} blocks ahead`);
+			expect(legend).toContain("the centre row starts at your own column");
+			const separator = named ? " | " : " ";
+			expect(lines.map((line) => `${line.slice(0, line.indexOf(": ") + 2)}${line.slice(line.indexOf(": ") + 2).split(separator).slice(1).join(separator)}`)).toEqual(renderHeightGrid(base).split("\n").slice(1));
+		});
+	});
+
+	test("own-column metadata, widths and fluid names remain strict", () => {
+		const own = { ...LAVA_GRID, from: 0, rows: LAVA_GRID.rows.map((row) => [null, ...row]), names: LAVA_GRID.names.map((row) => ["Lava", ...row]) };
+		expect(parseHeightGrid(own, true, 5, 0).isOk()).toBe(true);
+
+		for (const bad of [1, -1, 2, "0", null]) expect(parseHeightGrid({ ...own, from: bad }, true, 5, 0).isErr()).toBe(true);
+		expect(parseHeightGrid({ ...own, rows: own.rows.map((row) => row.slice(1)) }, true, 5, 0).isErr()).toBe(true);
+		expect(parseHeightGrid({ ...own, names: own.names.map((row) => [null, ...row.slice(1)]) }, true, 5, 0).isErr()).toBe(true);
+		expect(parseHeightGrid({ ...own, x: 1 }, true, 5, 0).isErr()).toBe(true);
+		expect(parseHeightGrid({ ...GRID, from: 0, rows: across(GRID.rows, 12) }, false, 10, 0).isErr()).toBe(true);
+	});
+
+	test("--grid-from accepts only 0 or 1 with the height grid and defaults to 1", () => {
+		const start = (...args: string[]) => Bun.spawnSync([process.execPath, "--preload", "./test/fixtures/episode-options.ts", "src/main.ts", "go", ...args], {
+			cwd: join(import.meta.dir, ".."), env: { ...process.env, ANTHROPIC_BASE_URL: "http://model.test", ANTHROPIC_API_KEY: "test-key" }, stderr: "pipe", stdout: "pipe",
+		});
+
+		for (const from of ["0", "1"]) {
+			const run = start("--height-grid", "--grid-from", from, "--grid-ahead", "10");
+			expect(run.exitCode).toBe(0);
+			expect(JSON.parse(run.stdout.toString().split("\n")[0]!).gridFrom).toBe(Number(from));
+			const missing = start("--grid-from", from);
+			expect(missing.exitCode).toBe(2);
+			expect(missing.stderr.toString()).toContain("--grid-from needs --height-grid");
+		}
+
+		for (const bad of ["-1", "2", "00", "+0", "0.0", "zero", ""]) {
+			const run = start("--height-grid", `--grid-from=${bad}`);
+			expect(run.exitCode).toBe(2);
+			expect(run.stderr.toString()).toContain("--grid-from must be 0 or 1");
 		}
 	});
 
@@ -325,14 +397,15 @@ describe("a run with the height grid and its names on", () => {
 
 describe("a run with the height grid reaching 10 blocks ahead", () => {
 	const FAR = widened(GRID, 10);
+	const OWN = { ...widened(GRID, 11), from: 0 as const };
 
-	test("the main model, careful movement and the Decider read the same text, with 10 cells in each row and 1 to 10 in its legend", async () => {
-		const h = await Harness.create({ sim: { heightGrid: FAR } });
+	test.each([FAR, OWN])("the main model, careful movement and the Decider read the same text for %j", async (grid) => {
+		const h = await Harness.create({ sim: { heightGrid: grid } });
 		open.push(h);
 		await h.start();
 		await h.run(30_000);
-		const rendered = renderHeightGrid(FAR);
-		expect(rendered.split("\n")[0]).toContain("1 to 10 blocks ahead");
+		const rendered = renderHeightGrid(grid);
+		expect(rendered.split("\n")[0]).toContain("10 blocks ahead");
 		const pictured = h.agent.requests.flatMap(userBlocks).filter((blocks) => blocks.some((b) => b.type === "image"));
 		expect(pictured.length).toBeGreaterThan(0);
 
