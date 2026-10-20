@@ -51,6 +51,5 @@ Rules:
 | [0034](human-approved/0034-cruise-held-drive-two-slots.md) | Cruise: a held drive in two input slots | user |
 | [0035](ai-approved/0035-opus-mind-mode-text-mind-actions-to-movement.md) | Opus is the mind by default; the mind knows the action mode; movement hears of the mind's direct actions | agent |
 | [0037](ai-approved/0037-mind-and-movement-switch-action-mode.md) | The mind and movement can switch the action mode; movement looks in on cruise (one bullet superseded by 0038) | agent |
-| [0038](ai-approved/0038-review-hears-damage.md) | The cruise review hears the damage since the last review | agent |
 | [0039](ai-approved/0039-gui-click-at-a-point.md) | The bridge clicks a point of the screen, not a slot index | agent |
 | [0040](ai-approved/0040-machine-roles-server-on-any-host.md) | Machine roles; the server runs on any host that `run/site.env` names (supersedes 0002) | agent |
