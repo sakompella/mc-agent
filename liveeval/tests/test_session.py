@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import textwrap
@@ -156,13 +157,13 @@ class SessionCase(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def play(self, world: FakeWorld, agent_source: str = AGENT, seconds: float = 1.5, arm: compare.Arm | None = None, area=AREA) -> dict:
+    def play(self, world: FakeWorld, agent_source: str = AGENT, seconds: float = 1.5, arm: compare.Arm | None = None, area=AREA, announce_reach: bool = False) -> dict:
         (self.root / "agent.py").write_text(agent_source)
         init = self.root / "init.txt"
         init.write_text("walk to the gold")
         arm = arm or compare.Arm("fake", (sys.executable, str(self.root / "agent.py")), ("--mode", "cruise"))
         with mock.patch.object(run, "Rcon", lambda: world):
-            return session.run_session(area, arm, seconds, init)
+            return session.run_session(area, arm, seconds, init, announce_reach=announce_reach)
 
     def run_dir(self) -> Path:
         (only,) = (self.root / "runs").iterdir()
@@ -186,6 +187,16 @@ class FullSession(SessionCase):
         self.assertEqual([r["waypoint"] for r in rows], [tour_index(i, 3) for i in range(len(rows))], "forward through the list, then back")
         self.assertTrue(all(r["reached_wall"] is not None for r in rows[:-1]) and rows[-1]["reached_wall"] is None)
         self.assertEqual(rows[1]["cells"][0], [1024, 70, 310])
+
+    def test_announce_reach_tells_the_player_once_per_reach_and_is_off_by_default(self):
+        for announce in (False, True):
+            world = FakeWorld(AREA, at_target)
+            result = self.play(world, announce_reach=announce)
+            told = [text for text in world.sent if text.startswith("tellraw ")]
+            self.assertEqual(len(told), result["targets_reached"] if announce else 0)
+            self.assertEqual(result["announce_reach"], announce)
+            self.assertTrue(all(session.REACH_NOTICE in text for text in told))
+            shutil.rmtree(self.root / "runs")
 
     def test_the_result_names_the_arm_the_area_and_the_scores_and_is_on_disk(self):
         world = FakeWorld(AREA, at_target)

@@ -185,6 +185,7 @@ python -m liveeval survey --centre 1000 300 --name near-spawn          # once pe
 python -m liveeval session --area liveeval/areas/near-spawn.json --seconds 600 \
     --arm liveeval/arms/careful-haiku.json liveeval/arms/cruise-decider.json --repeat 3
 python -m liveeval session --area liveeval/areas/near-spawn.json --seconds 600 --label x --agent-args "--mode cruise --instinct decider"
+python -m liveeval session --area liveeval/areas/plains-1500-500.json --seconds 600 --arm liveeval/arms/careful-haiku.json --announce-reach   # experiment, off by default
 python -m liveeval session restore                                      # after a crash; the next session does this first anyway
 ```
 
@@ -217,6 +218,7 @@ A target is the four surface blocks of a waypoint replaced by gold, so the groun
 | Field | Meaning |
 | --- | --- |
 | `label`, `mode`, `seconds`, `area`, `area_digest`, `world_seed` | Which arm ran, for how long, where. `mode` is the `--mode` of the agent flags, null if absent |
+| `announce_reach` | Whether `--announce-reach` was on: an experiment, off by default, in which the server writes the chat line "You reached the gold block." to the player at each reach, so the agent sees in chat what a game would show it. Off, the agent learns of a reach only by seeing the block go |
 | `score_source` | `server` when the telemetry plugin's ticks scored the run, else `rcon`; `server.status` says why |
 | `targets_placed`, `targets_reached`, `targets_per_10min` | Targets shown and reached, and the rate per 10 minutes |
 | `time_to_target_s`, `time_to_target_median_s`, `time_to_target_max_s` | Placement to reach, from the agent's start for the first target |

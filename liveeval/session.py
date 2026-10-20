@@ -43,6 +43,7 @@ from liveeval.session_score import Target, claim_stats, falls, fluid_seconds, ga
 SESSION_CHANGES = run.LOG_DIR / "live_session_changes.json"
 DEFAULT_INIT = ROOT / "liveeval" / "objectives" / "gold-tour.txt"
 TARGET_BLOCK = "gold_block"
+REACH_NOTICE = "You reached the gold block."  # chat line for --announce-reach
 WORLD_SETTINGS = ("time set noon", "weather clear", "difficulty peaceful")
 
 Record = dict[str, Any]
@@ -201,6 +202,7 @@ class Played:
     server_stop: dict | None = None
     server_unavailable: str | None = None
     failure: str | None = None  # set when the session ended early for a reason that is not the agent's
+    announce_reach: bool = False
 
 
 def stop_agent(agent: subprocess.Popen) -> None:
@@ -210,7 +212,7 @@ def stop_agent(agent: subprocess.Popen) -> None:
         agent.stdout.close()
 
 
-def run_session(area: Area, arm: compare.Arm, seconds: float, init_file: Path = DEFAULT_INIT, context: dict | None = None, run_id: str | None = None) -> dict:
+def run_session(area: Area, arm: compare.Arm, seconds: float, init_file: Path = DEFAULT_INIT, context: dict | None = None, run_id: str | None = None, announce_reach: bool = False) -> dict:
     """Runs the agent in the area for `seconds`, scores it and puts every block back. Raises WorldMismatch before placing anything if the world differs
     from the survey. A change to the world during the session ends it early with `status` "world-changed" in the result, scored up to then. Raises
     RunFailed when the agent leaves no outcome line (the run directory and its result.json stay)."""
@@ -218,7 +220,7 @@ def run_session(area: Area, arm: compare.Arm, seconds: float, init_file: Path = 
     run_dir = run.RUNS_DIR / run_id
     context = {"label": arm.label, "session": True, "area": area.name, "area_digest": area.digest, **(context or {})}
     record: Record = {"area": area.name, "box": list(area.box), "placed": None}
-    played = Played(run_id, run_dir, Tour(area, record, run_dir / "targets.jsonl"))
+    played = Played(run_id, run_dir, Tour(area, record, run_dir / "targets.jsonl"), announce_reach=announce_reach)
     tour = played.tour
     with run.arena_lock(), run.Rcon() as rcon:
         run_dir.mkdir(parents=True)
@@ -264,6 +266,8 @@ def run_session(area: Area, arm: compare.Arm, seconds: float, init_file: Path = 
                         positions.write(json.dumps({"t": round(sample.t, 2), "x": round(sample.x, 2), "y": round(sample.y, 2), "z": round(sample.z, 2)}) + "\n")
                         if tour.within(sample.x, sample.z):
                             tour.reached(rcon, time.time())
+                            if announce_reach:
+                                rcon.command(f"tellraw {PLAYER} {json.dumps({'text': REACH_NOTICE})}")
                             tour.show_next(rcon)
                         time.sleep(run.SAMPLE_S)
                 except WorldMismatch as changed:  # a sheep ate the grass, say: the session ends here, scored up to now, and the world is restored below
@@ -309,6 +313,7 @@ def finish(area: Area, arm: compare.Arm, seconds: float, played: Played) -> dict
         "agent_args": list(arm.agent_args),
         "agent_cmd": list(arm.agent_cmd),
         "seconds": seconds,
+        "announce_reach": played.announce_reach,
         "run_s": round(played.end_wall - started_wall, 1),
         "vertical_fov": VERTICAL_FOV,
         "run_id": played.run_id,
@@ -377,6 +382,7 @@ def main(argv: list[str]) -> None:
     parser.add_argument("--arm", nargs="+", type=Path, help="arm JSON files, as `compare` takes them; each runs one session")
     parser.add_argument("--repeat", type=int, default=1, help="with --arm: run the whole list this many times")
     parser.add_argument("--init", type=Path, default=DEFAULT_INIT, help="the opening message of the session")
+    parser.add_argument("--announce-reach", action="store_true", help="an experiment, off by default: the server writes a chat line to the player at each reach")
     args = parser.parse_args(argv)
     area = area_file.load(args.area)
     init = args.init.resolve()
@@ -384,7 +390,7 @@ def main(argv: list[str]) -> None:
         raise SystemExit(f"--init: {init} does not exist")
     for _ in range(args.repeat):
         for arm in arms_of(args):
-            result = run_session(area, arm, args.seconds, init)
+            result = run_session(area, arm, args.seconds, init, announce_reach=args.announce_reach)
             print(json.dumps(result), flush=True)
             if read_record() is not None:
                 raise SystemExit("the session left its record in place: restore the world (`session restore`) before another session")
