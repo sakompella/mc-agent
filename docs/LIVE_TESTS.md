@@ -6,6 +6,8 @@
 python -m liveeval gold   # or lava or search; --seconds 60 by default
 python -m liveeval cliff:12   # any <family>:<seed>, see "Scenes, suites and comparisons"
 python -m liveeval restore
+python -m liveeval survey --centre 1000 300 --name near-spawn            # an area of the normal world, see "Open sessions in the normal world"
+python -m liveeval session --area liveeval/areas/near-spawn.json --seconds 600 --arm liveeval/arms/cruise-decider.json
 python -m liveeval compare --suite v1 --arms a.json b.json --passes 2   # arms over a suite, resumable
 python -m liveeval report logs/compare/v1-a+b.jsonl                      # rates, intervals, paired tests
 uv run --with pillow python -m liveeval sheet --suite v1                 # contact sheet of the start frames
@@ -23,7 +25,7 @@ The agent is `bun --env-file=.env run agent-ts/src/main.ts`, run from the repo r
 
 These three are seed 0 of the families `gold`, `lava` and `search` below. Every scenario run is `Scene.from_seed(family, seed)`.
 
-A run backs up the test area to a box 2000 blocks east at y = 200 (forceloaded, open sky, so it shades nothing), builds the scene, runs the loop, scores it and restores the area. `restore` does nothing unless `logs/agent/live_world_changes.json` exists. `immediate_respawn` is on only during runs.
+A run backs up the test area to a box 2000 blocks east at y = 200 (forceloaded, open sky, so it shades nothing), builds the scene, runs the loop, scores it and restores the area. `restore` does nothing unless `logs/agent/live_world_changes.json` exists. `immediate_respawn` is on only during runs. A run or session also sets the player's spawnpoint to its start pose, so a death respawns there and not at the world spawn (which in some scenes is inside the hazard). The spawnpoint it had is recorded first in `logs/agent/live_respawn.json` and put back by every restore. Java has no command to clear a spawnpoint, so a player with none gets the world spawn back.
 
 ## Test bots
 
@@ -94,9 +96,9 @@ python -m liveeval compare --suite v1 --arms liveeval/arms/async.json other.json
 python -m liveeval report logs/compare/v1-async+other.jsonl
 ```
 
-`compare` runs the whole suite once per pass. Inside each layout and pass it orders the arms at random, from a seed made of the suite, layout and pass, so the same command always plans the same runs. It appends one row per attempt to the results file (`--out`, default `logs/compare/<suite>-<labels>.jsonl`). A row holds the layout, family, scene seed, scene digest, pass, arm, place in the order, attempt, run id, status, the reason a failed run failed (`agent`, `rcon` or `error`, with the message) and the whole result of an ok run. It also writes the row to `row.json` in the run directory.
+`compare` runs the whole suite once per pass. Inside each layout and pass it orders the arms at random, from a seed made of the suite, layout and pass, so the same command always plans the same runs. It appends one row per attempt to the results file (`--out`, default `logs/compare/<suite>-<labels>.jsonl`). A row holds the layout, family, scene seed, scene digest, pass, arm, place in the order, attempt, run id, status, the reason a run failed (`agent`, `rcon`, `offline`, `rate-limit` or `error`, with the message) and the whole result of an ok run. It also writes the row to `row.json` in the run directory. A run without `lamo` on the server (`offline`) or one that failed while the agent's model calls were rate-limited (`rate-limit`, an HTTP 429 in `calls.jsonl`) is a `not-run` row: it costs no retry and is run again, after the wait for the server, or after a wait of 2 minutes that doubles up to 15. An hour of rate limits in a row stops the batch. A finished run whose `rate_limited_calls` is above 0 is listed by `report` under "Rate-limited runs" and left out of its tables.
 
-Resuming is automatic. Run the same command again: finished runs are skipped and failed ones retried until `--retries` failures (default 2) are recorded for that run, after which the run is given up on. A larger `--retries` tries the given-up runs again. Before every attempt it waits for RCON and for `lamo` to be on the server, up to `--rcon-wait-min` (default 15). If `lamo` stays off for a minute after RCON is back, it restarts the hidden client once (`launchctl kickstart -k`, as in the runbook; `--no-rejoin` turns that off). If the server does not return in time, it stops without recording an attempt and says to rerun. A bug in the evaluator (an exception that is not the agent, RCON or the ssh fetch) is recorded once and stops the batch.
+Resuming is automatic. Run the same command again: finished runs are skipped and failed ones retried until `--retries` failures (default 2) are recorded for that run, after which the run is given up on. A larger `--retries` tries the given-up runs again. Before every attempt it waits for RCON and for `lamo` to be on the server, up to `--rcon-wait-min` (default 15). If `lamo` stays off for a minute after RCON is back, it restarts the hidden client once (`launchctl kickstart -k`, as in the runbook; `--no-rejoin` turns that off). If the server does not return in time, it stops without recording an attempt and says to rerun. After an hour of rate-limited runs in a row it stops and says to rerun when the model service is back. A bug in the evaluator (an exception that is not the agent, RCON or the ssh fetch) is recorded once and stops the batch.
 
 ### Reading the report
 
@@ -142,6 +144,7 @@ So 10 runs per arm see almost nothing: 4 of 10 against 6 of 10 has a 5% chance o
 | `latency_p50_ms`, `latency_p95_ms` | Per-decision latency from the agent log |
 | `decisions_per_s` | Logged lines per second, applied or refused |
 | `applied`, `refusals` | Decisions the bridge applied, and the refused ones counted by reason (`{}` when none). A run where every decision was refused is scored, with `applied` 0 |
+| `rate_limited_calls` | Model calls in the run's `calls.jsonl` that the service refused with HTTP 429. Above 0, the agent played part of the run without its model |
 | `respawns`, `timeouts`, `stale_drops`, `errors` | Loop health, from the agent log. `respawns` counts applied inputs. `stale_drops` counts `stale-basis` and `intervening-input` refusals. The latency and frame-age percentiles, `decisions_per_s` and the token totals cover every logged line, refused ones too, so they do not compare directly with runs from before refusals were logged. Failed, superseded, cancelled and unknown decisions write no line |
 | `stale_starts`, `movement_held_s`, `movement_held_share` | From the agent's `events.jsonl`, null when it writes none. `stale_starts` counts, per path, the decisions started on a picture taken before the last applied input (capture time is the frame's arrival minus its age bound, as `admit.ts` estimates it): the cause-level measure behind `intervening-input` refusals. `movement_held_s` is the time a move or a drive held movement keys, from its first application to its end; `movement_held_share` is that over `run_s` |
 | `timings` | The main timing spans of the run (`python -m liveeval timings`, agent-ts README "Timing traces"): `n`, `p50`, `p95` and `max` in ms for the frame fetch, each model service, `decide <path>`, `apply` and `apply ack`. `{}` for an agent that writes neither `timings.jsonl` nor `events.jsonl` |
@@ -172,6 +175,58 @@ Each run takes an exclusive `flock` on `run/arena.lock`, from the arena backup t
 | `disagreements` | Where the sampler and the server differ on lava entries, deaths, reached, or time to reach by more than 0.5 s. Empty means they agree. |
 
 The server's events go in the run directory as `server.jsonl`, beside `steps.jsonl` and `positions.jsonl`. If the plugin is missing or the fetch fails, `server.status` says so and the run is scored by the sampler alone.
+
+## Open sessions in the normal world
+
+A scene lasts a minute or two in the arena. An open session asks a different question: can the agent play for 10 or 60 minutes in ordinary terrain without being stuck for more than a minute and without dying? The agent runs as `--session` with an opening message (`liveeval/objectives/gold-tour.txt`): gold blocks appear on the ground one at a time, and when it reaches one, another appears nearby, maybe out of view. A claim does not end the session. The evaluator shows the targets and scores from the server; nothing of that reaches a model.
+
+```sh
+python -m liveeval survey --centre 1000 300 --name near-spawn          # once per world: writes liveeval/areas/near-spawn.json
+python -m liveeval session --area liveeval/areas/near-spawn.json --seconds 600 \
+    --arm liveeval/arms/careful-haiku.json liveeval/arms/cruise-decider.json --repeat 3
+python -m liveeval session --area liveeval/areas/near-spawn.json --seconds 600 --label x --agent-args "--mode cruise --instinct decider"
+python -m liveeval session restore                                      # after a crash; the next session does this first anyway
+```
+
+### Survey
+
+`survey` builds the area file from the live world by RCON block tests (`execute if block`), and changes nothing in the world: it force-loads its box for the run and releases it at the end. It needs the server and RCON, not the client. `--centre X Z` is where the area sits (keep it clear of the arena: the survey and the area refuse a box, the waypoints' square plus a margin of 8, that shares a chunk with the arena box or its backup box or with 8 blocks round them, because a forceload remove releases whole chunks; with the default radius a centre east of the arena needs x of 1012 or more), `--radius` (default 60, at most 100) bounds the waypoints, `--count` (default 40) is how many it looks for, `--seed` picks which of the many valid lists you get, `--y` is a guess at the ground height near the centre. The survey takes the arena lock. It prints the number of waypoints, the share out of view, the number of block tests and the area's digest. Commit the file; a session names it, and its digest goes into every result.
+
+A waypoint is a 2 by 2 patch of plain surface blocks (grass block, coarse dirt, podzol, stone, andesite, diorite or granite: none falls under gravity, so a block update from the evaluator cannot move one, and grass does not spread onto any of them, so plain dirt, sand and gravel are out) at one height with two blocks of air above, no water or lava within 2 cells, 10 to 25 blocks from the previous waypoint and at least 6 from every other. The ground on the straight way from one to the next climbs at most one block a step and holds no fluid. About half the waypoints are out of view of someone who has just reached the one before and faces the way they walked (more than 61 degrees off, the view's half width). The survey fails with a count when the terrain runs out of room; widen `--radius` or move `--centre`. Those rules are heuristics: the live sessions tell whether a hop is walkable.
+
+An area file holds the world's seed, the start pose and the waypoints (corner x, z, the surface y and the four block names). The session checks them all against the live world before it places anything and stops with `WorldMismatch` if the seed or any block differs, so a regenerated or changed world cannot be scored against a stale list.
+
+### What the session does
+
+It takes the arena lock for the whole session (so `restore` and arena runs wait), checks the area, puts the player on the start pose healed and makes it the respawn point, sets noon, clear and peaceful, starts server telemetry, shows the first target and starts the agent. The player's position is read by RCON every 0.2 s. Within 2.5 blocks horizontally of the target's centre the target is put away and the next one shown: the waypoints in order, then back to the first, so every hop is one the survey checked. When the agent exits, it restores the blocks, sets noon, clear and peaceful again, and scores.
+
+Start sessions, surveys and `session restore` from the main checkout. The arena lock is `run/arena.lock` of the checkout that runs them, and a worktree's `run/` is a separate directory, so a session started from a worktree would not exclude an arena run or another session started from main. (The record is in `logs/agent/`, which worktrees share through their `logs` symlink.) After a SIGKILL of the evaluator the record is safe but the agent it started keeps driving the client until its own `--seconds` ends: `pkill` that agent (`pkill -f "agent-ts/src/main.ts"`), then run `python -m liveeval session restore`, before any new session.
+
+A target is the four surface blocks of a waypoint replaced by gold, so the ground keeps its shape and the agent stands on it. The blocks go back by name, which restores them exactly because the waypoints are plain blocks. The world is protected like this:
+
+- The record, `logs/agent/live_session_changes.json`, is written before anything is touched: first with the force-loaded box, then, before each target is placed, with the four blocks and names it will replace (tested live a moment earlier). Writes are atomic.
+- Putting a block back replaces only a gold block, and the record is cleared only after every block reads back as its name. A block holding something else is somebody else's change: it is left alone, with a note on stderr.
+- A crash leaves the record. The next session and `session restore` put the blocks back first. Restoring twice is the same as restoring once, including after a crash between the last block and the record. A kill (SIGTERM) runs the same restore.
+
+### Reading the result
+
+`result.json` and the last stdout line, per session. The run directory also holds `targets.jsonl` (each target: index, waypoint, cells, centre, `placed_wall`, `reached_wall`), `positions.jsonl`, `server.jsonl`, `steps.jsonl` and the agent's own files.
+
+| Field | Meaning |
+| --- | --- |
+| `label`, `mode`, `seconds`, `area`, `area_digest`, `world_seed` | Which arm ran, for how long, where. `mode` is the `--mode` of the agent flags, null if absent |
+| `score_source` | `server` when the telemetry plugin's ticks scored the run, else `rcon`; `server.status` says why |
+| `targets_placed`, `targets_reached`, `targets_per_10min` | Targets shown and reached, and the rate per 10 minutes |
+| `time_to_target_s`, `time_to_target_median_s`, `time_to_target_max_s` | Placement to reach, from the agent's start for the first target |
+| `longest_without_reach_s` | The longest wait for one target, counting the last open one up to the session's end |
+| `stuck_spans`, `longest_stay_s` | Stays longer than 60 s that fit in some circle of radius 3 blocks (the smallest circle round the positions, horizontally), measured on positions thinned to one a second, and the longest stay found, so you see how close a session came |
+| `deaths`, `damage_by_cause`, `lava_entries`, `fluid_s`, `falls` | Deaths (server, else the scoreboard), damage and lava from server events (null without them), seconds in water, and drops of more than 3 blocks without a landing |
+| `claims` | How many claims the agent made and how many came within 2.5 and 3.5 blocks of the target then shown. Informational: a claim never counts as reaching |
+| `status`, `failure` | `ok`, or `world-changed` when a surveyed block changed during the session (a sheep eating grass, say): the session stops, is scored up to then, the world is restored and `--arm`/`--repeat` go on to the next session, or `agent-failed` (no outcome line, which also raises). A world that differs at the start stops before anything is placed and raises |
+| `gate` | `complete` (false for an early end), `no_stuck_span`, `no_death`, `pace_ok` (at least 3 targets per 10 minutes, a guess to check against the first sessions, so that standing still cannot pass) and `passed` |
+| `steps`, `timings`, `outcome` | The agent log's numbers as in a scene result, the timing spans (`python -m liveeval timings`) and the agent's outcome line |
+
+The gate for the longer-play check is three 10-minute sessions and one 60-minute session per mode (careful Haiku and cruise Decider), each with `gate.passed`. Four sessions per mode take about 1.5 h; the survey and setup add about 20 minutes. Cruise with the Decider costs about $0.05 an hour in Decider calls.
 
 ## Results so far
 

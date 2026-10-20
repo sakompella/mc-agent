@@ -257,10 +257,21 @@ def timing_section(rows: list[dict], arms: list[str]) -> str:
     return table(["arm", "span", "runs", "median p50 ms", "median p95 ms", "max ms"], cells)
 
 
+def hurt_by_rate_limits(row: dict) -> bool:
+    """A finished run with a model call the service refused with HTTP 429: the agent played part of it without its model."""
+    return row["status"] == "ok" and (row["result"].get("rate_limited_calls") or 0) > 0
+
+
+def rate_limit_section(hurt: list[dict]) -> str:
+    lines = [f"- {r['arm']} {r['layout']} pass {r['pass']}: {r['result']['rate_limited_calls']} rate-limited calls, `{r['run_dir']}`" for r in hurt]
+    return "Finished runs with any model call refused by a rate limit (HTTP 429). They are left out of every table below.\n\n" + "\n".join(lines)
+
+
 def build(rows: list[dict], names: list[str]) -> str:
-    good = [r for r in rows if r["status"] == "ok"]
+    hurt = [r for r in rows if hurt_by_rate_limits(r)]
+    good = [r for r in rows if r["status"] == "ok" and not hurt_by_rate_limits(r)]
     if not good:
-        return "No finished runs in " + ", ".join(names)
+        return "No finished runs in " + ", ".join(names) + ("" if not hurt else "\n\n## Rate-limited runs\n\n" + rate_limit_section(hurt))
     runs = [to_run(r) for r in good]
     arms = sorted({r.arm for r in runs})
     suites = sorted({r["suite"] for r in good})
@@ -271,6 +282,7 @@ def build(rows: list[dict], names: list[str]) -> str:
         disagreement_note(rows),
         "## Failures",
         failure_section(rows, arms),
+        *(["## Rate-limited runs", rate_limit_section(hurt)] if hurt else []),
         "## Per arm",
         "Rates are runs with the outcome over runs where it can happen, with 95% Wilson intervals. Lava entry counts only lava layouts. Fall counts only platform layouts. Latency is the median over runs of each run's p50 and p95.\n\n" + arm_table(runs, arms),
     ]

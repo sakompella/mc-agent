@@ -37,10 +37,16 @@ DEFAULT_RCON_WAIT_MIN = 15
 PROBE_INTERVAL_S = 10
 REJOIN_AFTER_S = 60  # RCON is back but `lamo` is not: the client sat through the outage on a disconnect screen
 CLIENT_UNIT = "dev.lamo.mc.client"
+RATE_LIMIT_WAIT_S = (120, 900)  # first wait and cap after a run the agent's model service rate-limited; each wait doubles
+RATE_LIMIT_GIVE_UP_S = 3600  # rate-limited runs this long in a row stop the batch
 
 
 class ServerDown(Exception):
     """RCON, or `lamo`, did not come back within the time allowed."""
+
+
+class RateLimited(Exception):
+    """The agent's model calls stayed rate-limited for RATE_LIMIT_GIVE_UP_S."""
 
 
 @dataclass(frozen=True)
@@ -115,7 +121,8 @@ def attempts_left(key: RunKey, rows: list[dict], retries: int) -> bool:
 
 
 def failure_of(error: Exception) -> dict:
-    """Why a run failed, in one of four kinds: the agent, the server link, the player not on the server, or something else."""
+    """Why a run failed: the agent, the server link, the player not on the server, or something else. `execute` turns an agent failure
+    whose model calls were rate-limited into `rate-limit`."""
     if isinstance(error, run.RunFailed):
         kind = "agent"
     elif isinstance(error, run.PlayerOffline):
@@ -184,13 +191,18 @@ def execute(
     runner: Callable[..., dict] = run.run_scene,
     wait: Callable[[float], None] = wait_for_server,
     log: Callable[[str], None] = print,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> Counter[str]:
-    """Runs what the results file does not already hold. Returns counts of runs by final state: ok, exhausted."""
+    """Runs what the results file does not already hold. Returns counts of runs by final state: ok, exhausted.
+
+    A run that failed while the agent's model calls were rate-limited is recorded as not run, costs no retry, and is run again after a
+    wait that starts at 2 minutes and doubles up to 15; RateLimited stops the batch after an hour of that."""
     scenes = {layout.id: (layout, scene) for layout, scene in chosen.scenes()}
     drop_torn_tail(out)
     rows = load_rows(out)
     steps = plan(chosen.name, list(scenes), list(arms), passes)
     total = len(steps)
+    limited_for, limit_wait = 0.0, RATE_LIMIT_WAIT_S[0]
     for number, (key, place) in enumerate(steps, start=1):
         layout, scene = scenes[key.layout]
         arm = arms[key.arm]
@@ -207,8 +219,10 @@ def execute(
                 outcome = _summary(result)
             except Exception as error:  # noqa: BLE001 - every cause becomes a recorded reason, and KeyboardInterrupt still stops the loop
                 failure = failure_of(error)
-                # A run without the player is not an attempt: it costs no retry, and the next pass of the loop waits for the player.
-                row.update(status="not-run" if failure["kind"] == "offline" else "failed", failure=failure, result=None)
+                if failure["kind"] == "agent" and run.rate_limited_calls(Path(row["run_dir"]) / "calls.jsonl") > 0:
+                    failure["kind"] = "rate-limit"
+                # A run without the player or without the model service is not an attempt: it costs no retry, and the loop runs it again.
+                row.update(status="not-run" if failure["kind"] in ("offline", "rate-limit") else "failed", failure=failure, result=None)
                 outcome = f"FAILED {failure['kind']}: {failure['message']}"
                 bug = error if failure["kind"] == "error" else None
             append_row(out, row)
@@ -216,6 +230,14 @@ def execute(
             if bug:
                 raise bug  # an evaluator bug, not a bad run: retrying it for every layout would only repeat it
             log(f"[{number}/{total}] {layout.id} pass {key.pass_no} {arm.label} attempt {attempt}: {outcome}")
+            if row["failure"] is None or row["failure"]["kind"] != "rate-limit":
+                limited_for, limit_wait = 0.0, RATE_LIMIT_WAIT_S[0]
+                continue
+            if limited_for + limit_wait > RATE_LIMIT_GIVE_UP_S:
+                raise RateLimited(f"the agent's model calls were rate-limited for {limited_for / 60:.0f} min")
+            log(f"rate-limited, waiting {limit_wait / 60:g} min")
+            sleep(limit_wait)
+            limited_for, limit_wait = limited_for + limit_wait, min(limit_wait * 2, RATE_LIMIT_WAIT_S[1])
     done, failures = tally(rows)
     wanted = {key for key, _ in steps}
     return Counter(ok=len(wanted & done), exhausted=len({k for k in wanted if k not in done and failures[k] > retries}))
@@ -252,6 +274,8 @@ def main(argv: list[str]) -> None:
         counts = execute(chosen, arms, args.passes, out, args.seconds, args.retries, args.rcon_wait_min * 60, wait=wait)
     except ServerDown as down:
         raise SystemExit(f"server not back after {args.rcon_wait_min:g} min ({down}). Rerun the same command to resume: {out}") from None
+    except RateLimited as limited:
+        raise SystemExit(f"stopped: {limited}. Rerun the same command to resume when the model service is back: {out}") from None
     print(f"{out}: {counts['ok']} runs done, {counts['exhausted']} given up after {args.retries + 1} attempts")
     if counts["exhausted"]:
         raise SystemExit(1)

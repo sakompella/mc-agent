@@ -1,4 +1,5 @@
 import json
+import math
 import sys
 import time
 import tempfile
@@ -10,6 +11,7 @@ from unittest import mock
 
 from liveeval import run, server_telemetry
 from liveeval.scene import Scene
+from liveeval.tests.fake_server import answer_respawn_query
 
 AGENT = textwrap.dedent(
     """
@@ -75,6 +77,9 @@ class FakeRcon:
 
     sent: list[str] = []
     pos = "[900.5d, 77.0d, 101.5d]"
+    respawn = ""  # the whole `respawn` compound, answered one field at a time; a spawnpoint command replaces it, as on the server
+    online = True
+    refusal = ""  # when set, a spawnpoint command answers this instead of taking effect
 
     def __enter__(self):
         return self
@@ -88,10 +93,24 @@ class FakeRcon:
             return f"lamo has the following entity data: {FakeRcon.pos}"
         if text.startswith("data get entity lamo Fire"):
             return "lamo has the following entity data: -1s"
+        if text.startswith("data get entity lamo respawn"):
+            return answer_respawn_query(FakeRcon.respawn, text)
+        dimension, _, spawnpoint = text.removeprefix("execute in ").partition(" run ") if text.startswith("execute in ") else ("minecraft:overworld", "", text)
+        if spawnpoint.startswith("spawnpoint lamo"):
+            if FakeRcon.refusal:
+                return FakeRcon.refusal
+            if not FakeRcon.online:
+                return "No player was found"
+            x, y, z, yaw, pitch = spawnpoint.split()[2:]
+            FakeRcon.respawn = f'lamo has the following entity data: {{dimension: "{dimension}", forced: 1b, pitch: {float(pitch)}f, pos: [I; {x}, {y}, {z}], yaw: {float(yaw)}f}}'
+            return f"Set spawn point to {x}, {y}, {z} [{yaw}] in {dimension} for lamo"
         return ""
 
 
 class RunScene(unittest.TestCase):
+    def setUp(self):
+        FakeRcon.respawn, FakeRcon.online, FakeRcon.refusal = "", True, ""
+
     def run_it(self, agent_source: str, scene: Scene):
         FakeRcon.sent = []
         with tempfile.TemporaryDirectory() as d:
@@ -101,6 +120,7 @@ class RunScene(unittest.TestCase):
             patches = [
                 mock.patch.object(run, "RUNS_DIR", root / "runs"),
                 mock.patch.object(run, "CHANGES", root / "changes.json"),
+                mock.patch.object(run, "RESPAWN_RECORD", root / "respawn.json"),
                 mock.patch.object(run, "ARENA_LOCK", root / "arena.lock"),
                 mock.patch.object(run, "Rcon", FakeRcon),
                 mock.patch.object(run.time, "sleep", short_sleep),
@@ -201,11 +221,157 @@ class RunScene(unittest.TestCase):
         self.assertIn("exit 3", str(failed))
         self.assertEqual(FakeRcon.sent[-1], "scoreboard objectives remove deaths")
 
+    def spawnpoints(self) -> list[str]:
+        return [c for c in FakeRcon.sent if c.startswith("spawnpoint")]
+
+    def test_a_death_respawns_at_the_scenes_start_and_the_spawnpoint_it_had_comes_back(self):
+        FakeRcon.respawn = 'lamo has the following entity data: {dimension: "minecraft:overworld", forced: 1b, pitch: 0.0f, pos: [I; 12, 70, -5], yaw: 90.0f}'
+        scene = Scene.from_seed("lava", 6)
+        self.run_it(AGENT, scene)
+        start = scene.start
+        self.assertEqual(self.spawnpoints(), [f"spawnpoint lamo {math.floor(start.x)} {math.floor(start.y)} {math.floor(start.z)} {start.yaw} {start.pitch}", "spawnpoint lamo 12 70 -5 90 0"])
+        self.assertLess(FakeRcon.sent.index(self.spawnpoints()[0]), FakeRcon.sent.index("gamerule immediate_respawn false"))
+
+    def test_a_player_with_no_spawnpoint_gets_the_world_spawn_back(self):
+        FakeRcon.respawn = ""
+        self.run_it(AGENT, Scene.from_seed("gold", 0))
+        self.assertEqual(self.spawnpoints()[-1], run.WORLD_SPAWN.command())
+
+    def test_the_spawnpoint_is_put_back_after_a_failed_run_too(self):
+        FakeRcon.respawn = 'lamo has the following entity data: {dimension: "minecraft:overworld", forced: 1b, pitch: 0.0f, pos: [I; 12, 70, -5], yaw: 90.0f}'
+        _, failed, _ = self.run_it(SILENT_AGENT, Scene.from_seed("gold", 0))
+        self.assertIsInstance(failed, run.RunFailed)
+        self.assertEqual(self.spawnpoints()[-1], "spawnpoint lamo 12 70 -5 90 0")
+
     def test_a_missing_agent_program_is_a_failed_run(self):
         FakeRcon.sent = []
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "RUNS_DIR", Path(d) / "runs"), mock.patch.object(run, "CHANGES", Path(d) / "c.json"), mock.patch.object(run, "ARENA_LOCK", Path(d) / "l"), mock.patch.object(run, "Rcon", FakeRcon), mock.patch.object(run.time, "sleep", short_sleep), mock.patch.object(server_telemetry, "start_run", side_effect=server_telemetry.Unavailable("x")):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "RUNS_DIR", Path(d) / "runs"), mock.patch.object(run, "CHANGES", Path(d) / "c.json"), mock.patch.object(run, "RESPAWN_RECORD", Path(d) / "r.json"), mock.patch.object(run, "ARENA_LOCK", Path(d) / "l"), mock.patch.object(run, "Rcon", FakeRcon), mock.patch.object(run.time, "sleep", short_sleep), mock.patch.object(server_telemetry, "start_run", side_effect=server_telemetry.Unavailable("x")):
             with self.assertRaises(run.RunFailed):
                 run.run_scene(Scene.from_seed("gold", 0), "fake", 1.0, ["/no/such/agent"])
+
+
+class RespawnRecord(unittest.TestCase):
+    ORIGINAL = 'lamo has the following entity data: {dimension: "minecraft:overworld", forced: 1b, pitch: 0.0f, pos: [I; 12, 70, -5], yaw: 90.0f}'
+
+    def setUp(self):
+        FakeRcon.sent, FakeRcon.respawn, FakeRcon.online, FakeRcon.refusal = [], self.ORIGINAL, True, ""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.record = Path(directory.name) / "respawn.json"
+        for patch in (mock.patch.object(run, "RESPAWN_RECORD", self.record), mock.patch.object(run, "CHANGES", Path(directory.name) / "changes.json")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.rcon = FakeRcon()
+        self.scene = Scene.from_seed("lava", 6)
+
+    def test_the_spawnpoint_is_recorded_before_it_is_changed(self):
+        class Spying(FakeRcon):
+            recorded_at_each_change: list[bool] = []
+
+            def command(self, text):
+                if text.startswith("spawnpoint"):
+                    Spying.recorded_at_each_change.append(run_record.exists())
+                return super().command(text)
+
+        run_record = self.record
+        run.set_respawn(Spying(), self.scene.start)
+        self.assertEqual(Spying.recorded_at_each_change, [True])
+        self.assertEqual(run.Respawn(**json.loads(self.record.read_text())), run.Respawn(12, 70, -5, 90.0, 0.0))
+
+    def test_after_a_crash_the_next_run_puts_back_the_spawnpoint_from_before_the_crashed_one(self):
+        run.set_respawn(self.rcon, self.scene.start)  # this run dies before restoring
+        run.set_respawn(self.rcon, Scene.from_seed("gold", 0).start)  # the next one, which would otherwise record the first scene's start
+        run.restore_world(self.rcon)
+        self.assertEqual(FakeRcon.sent[-1], "spawnpoint lamo 12 70 -5 90 0")
+        self.assertFalse(self.record.exists())
+
+    def test_a_restore_puts_it_back_whether_or_not_a_backup_is_recorded(self):
+        run.set_respawn(self.rcon, self.scene.start)
+        self.assertFalse(run.CHANGES.exists())
+        run.restore_world(self.rcon)
+        self.assertEqual(run.read_respawn(self.rcon), run.Respawn(12, 70, -5, 90.0, 0.0))
+
+    def test_without_a_record_a_restore_sends_nothing(self):
+        run.restore_world(self.rcon)
+        self.assertEqual(FakeRcon.sent, [])
+
+    def test_a_player_who_is_offline_keeps_the_record_until_it_can_take_the_spawnpoint(self):
+        run.set_respawn(self.rcon, self.scene.start)
+        FakeRcon.online = False
+        with mock.patch.object(run.sys, "stderr"):
+            run.restore_world(self.rcon)
+        self.assertTrue(self.record.exists())
+        FakeRcon.online = True
+        run.restore_world(self.rcon)
+        self.assertFalse(self.record.exists())
+        self.assertEqual(FakeRcon.sent[-1], "spawnpoint lamo 12 70 -5 90 0")
+
+    def test_a_reply_that_is_not_the_spawnpoint_is_an_error_not_no_spawnpoint(self):
+        for reply in ("Unknown or incomplete command, see below for error", 'lamo has the following entity data: {dimension: "minecraft:overworld", forced: 1b, pitch: 0.0f, pos: [I; 12, 70, -5], yaw: tilted}'):
+            FakeRcon.respawn = reply
+            with self.assertRaises(run.UnexpectedReply):
+                run.set_respawn(self.rcon, self.scene.start)
+            self.assertFalse(self.record.exists())
+            self.assertEqual([c for c in FakeRcon.sent if c.startswith("spawnpoint")], [])
+
+    def test_the_spawnpoint_is_read_one_field_at_a_time_because_the_server_shortens_the_compound(self):
+        FakeRcon.respawn = self.ORIGINAL
+        self.assertTrue(answer_respawn_query(self.ORIGINAL, "data get entity lamo respawn").endswith("..."))
+        self.assertEqual(run.read_respawn(self.rcon), run.Respawn(12, 70, -5, 90.0, 0.0))
+        self.assertEqual([c.rpartition(".")[2] for c in FakeRcon.sent], ["pos", "yaw", "pitch", "dimension"])
+
+    def test_no_respawn_data_means_no_spawnpoint_and_the_record_holds_the_world_spawn(self):
+        FakeRcon.respawn = ""
+        run.set_respawn(self.rcon, self.scene.start)
+        self.assertEqual(run.Respawn(**json.loads(self.record.read_text())), run.WORLD_SPAWN)
+
+    def test_a_spawnpoint_the_server_does_not_take_is_an_error_and_the_record_stays(self):
+        FakeRcon.refusal = "Unknown or incomplete command, see below for error"
+        with self.assertRaises(run.UnexpectedReply):
+            run.set_respawn(self.rcon, self.scene.start)
+        with self.assertRaises(run.UnexpectedReply):
+            run.restore_respawn(self.rcon)
+        self.assertTrue(self.record.exists())
+        FakeRcon.refusal = ""
+        run.restore_respawn(self.rcon)
+        self.assertFalse(self.record.exists())
+        self.assertEqual(run.read_respawn(self.rcon), run.Respawn(12, 70, -5, 90.0, 0.0))
+
+    def test_a_player_who_leaves_before_the_scene_spawnpoint_is_set_is_offline_and_the_record_stays(self):
+        FakeRcon.online = False
+        with self.assertRaises(run.PlayerOffline):
+            run.set_respawn(self.rcon, self.scene.start)
+        self.assertTrue(self.record.exists())
+
+    def test_a_spawnpoint_in_another_dimension_comes_back_in_that_dimension(self):
+        FakeRcon.respawn = 'lamo has the following entity data: {dimension: "minecraft:the_nether", forced: 1b, pitch: 0.0f, pos: [I; -3, 60, 7], yaw: 0.0f}'
+        run.set_respawn(self.rcon, self.scene.start)
+        run.restore_respawn(self.rcon)
+        self.assertEqual(FakeRcon.sent[-1], "execute in minecraft:the_nether run spawnpoint lamo -3 60 7 0 0")
+        self.assertEqual(run.read_respawn(self.rcon), run.Respawn(-3, 60, 7, 0.0, 0.0, "minecraft:the_nether"))
+
+    def test_a_record_write_cut_short_leaves_the_old_record(self):
+        run.set_respawn(self.rcon, self.scene.start)
+        with mock.patch.object(run.os, "replace", side_effect=OSError("disk")), self.assertRaises(OSError):
+            run.write_atomic(self.record, "{")
+        self.assertEqual(run.Respawn(**json.loads(self.record.read_text())), run.Respawn(12, 70, -5, 90.0, 0.0))
+
+    def test_a_failed_spawnpoint_restore_does_not_stop_the_box_restore_or_the_gamerule_reset(self):
+        FakeRcon.respawn = self.ORIGINAL
+        run.CHANGES.write_text("{}")
+        FakeRcon.refusal = ""
+        run.set_respawn(self.rcon, self.scene.start)
+        FakeRcon.refusal = "boom"
+        with self.assertRaises(run.UnexpectedReply):
+            run.restore_world(self.rcon)
+        self.assertTrue(any(c.startswith("clone") for c in FakeRcon.sent))
+        self.assertFalse(run.CHANGES.exists())
+
+    def test_a_player_who_is_offline_cannot_have_its_spawnpoint_read(self):
+        FakeRcon.respawn = "No entity was found"
+        with self.assertRaises(run.PlayerOffline):
+            run.set_respawn(self.rcon, self.scene.start)
+        self.assertFalse(self.record.exists())
 
 
 class ClaimStats(unittest.TestCase):

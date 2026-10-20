@@ -116,8 +116,8 @@ def rising_edges(flags: list[bool]) -> list[int]:
     return [i for i in range(1, len(flags)) if flags[i] and not flags[i - 1]]
 
 
-def summarize(events: list[dict], player: str, clock: ClockOffset, started_wall: float, goal_xz: tuple[float, float], reached_within: float) -> dict:
-    """Scores one run from server events. Times are seconds after started_wall, the same origin as the RCON sampler."""
+def summarize_player(events: list[dict], player: str, clock: ClockOffset, started_wall: float) -> dict:
+    """What happened to one player in a run, whatever the objective: lava, damage, deaths. Times are seconds after started_wall."""
     mine = [e for e in events if e.get("player") == player]
     ticks = [e for e in mine if e["type"] == "tick"]
 
@@ -125,8 +125,6 @@ def summarize(events: list[dict], player: str, clock: ClockOffset, started_wall:
         return round(wall_time(event, clock) - started_wall, 2)
 
     entries = [ticks[i] for i in rising_edges([bool(e["in_lava"]) for e in ticks])]
-    distances = [math.dist((e["x"], e["z"]), goal_xz) for e in ticks]
-    reach = next((e for e, d in zip(ticks, distances) if d <= reached_within), None)
     damage = [e for e in mine if e["type"] == "damage" and not e["cancelled"]]
     by_cause: dict[str, float] = {}
     for e in damage:
@@ -141,13 +139,23 @@ def summarize(events: list[dict], player: str, clock: ClockOffset, started_wall:
         "death_causes": [e["cause"] for e in deaths],
         "damage_taken": round(sum(e["final_damage"] for e in damage), 2),
         "damage_by_cause": by_cause,
-        "min_distance": round(min(distances), 1) if distances else None,
-        "reached_target": reach is not None,
-        "time_to_reach_s": round(since_start(reach), 1) if reach else None,
         "respawns": sum(e["type"] == "respawn" for e in mine),
         "events": len(events),
         "clock_offset_s": round(clock.seconds, 4),
         "clock_rtt_ms": round(clock.rtt_ms, 1),
+    }
+
+
+def summarize(events: list[dict], player: str, clock: ClockOffset, started_wall: float, goal_xz: tuple[float, float], reached_within: float) -> dict:
+    """Scores one run from server events. Times are seconds after started_wall, the same origin as the RCON sampler."""
+    ticks = [e for e in events if e.get("player") == player and e["type"] == "tick"]
+    distances = [math.dist((e["x"], e["z"]), goal_xz) for e in ticks]
+    reach = next((e for e, d in zip(ticks, distances) if d <= reached_within), None)
+    return {
+        **summarize_player(events, player, clock, started_wall),
+        "min_distance": round(min(distances), 1) if distances else None,
+        "reached_target": reach is not None,
+        "time_to_reach_s": round(round(wall_time(reach, clock) - started_wall, 2), 1) if reach else None,
     }
 
 

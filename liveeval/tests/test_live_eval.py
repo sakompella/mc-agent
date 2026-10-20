@@ -142,7 +142,7 @@ class SaveWorldTest(unittest.TestCase):
             record = Path(d) / "live_world_changes.json"
             record.write_text("{}")
             rcon = RecordingRcon()
-            with mock.patch.object(live_eval, "CHANGES", record):
+            with mock.patch.object(live_eval, "CHANGES", record), mock.patch.object(live_eval, "RESPAWN_RECORD", Path(d) / "respawn.json"):
                 save_world(rcon)
             clones = [i for i, c in enumerate(rcon.sent) if c.startswith("clone")]
             self.assertEqual(len(clones), 2)
@@ -154,7 +154,7 @@ class SaveWorldTest(unittest.TestCase):
     def test_without_a_record_only_the_new_backup_is_taken(self):
         with tempfile.TemporaryDirectory() as d:
             rcon = RecordingRcon()
-            with mock.patch.object(live_eval, "CHANGES", Path(d) / "live_world_changes.json"):
+            with mock.patch.object(live_eval, "CHANGES", Path(d) / "live_world_changes.json"), mock.patch.object(live_eval, "RESPAWN_RECORD", Path(d) / "respawn.json"):
                 save_world(rcon)
             self.assertEqual(sum(c.startswith("clone") for c in rcon.sent), 1)
 

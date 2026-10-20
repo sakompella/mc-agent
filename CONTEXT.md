@@ -76,6 +76,10 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **pass**: one run of every layout by every arm. Two arms that ran the same layout in the same pass are a **pair**.
 - **arena**: the fixed area where scenarios are built, saved and restored. One run at a time, enforced by `run/arena.lock`.
 - **live eval**: running and scoring scenarios in the real game with `python -m liveeval`.
+- **open session**: a live check of 10 or 60 minutes in the normal world, not the arena: the agent runs with `--session` and walks to **targets** one at a time (`python -m liveeval session`). It is scored for time stuck, deaths and targets per 10 minutes.
+- **area**: a stretch of the normal world, surveyed once into a file in `liveeval/areas/`: a start pose and an ordered list of **waypoints**. `python -m liveeval survey` builds it.
+- **waypoint**: a 2 by 2 patch of plain surface blocks in an area where a **target** can appear.
+- **target**: in an open session, the gold block shown on a waypoint's four surface blocks. It is put away, and the next one shown, when `lamo` is within 2.5 blocks.
 - **live check**: any short run in the real game that checks one change; it writes a run directory like a live eval run. _Avoid_: smoke test.
 - **reached**: `lamo` got within 2.5 blocks of the target.
 - **lava entry**: `lamo` stepped into the lava pool. Counted per run and in total.

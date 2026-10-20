@@ -62,6 +62,8 @@ How each ran:
 | `gpt-6-luna` emulating GPT-6 Luna Decisions (reasoning off, stated per-option probabilities) | An OpenAI-compatible chat API | `luna_emulated_eval.jsonl` |
 | `liquid/d1`, Drex v2.0 and v1.5, Microsoft-Decision-1, Solar Decide (and Flash), Span-01, Span-01 Lite (and :free), Kev 4B, Tev1 4B | OpenRouter | not run: still refused by the guardrail at about 23:30 EDT on 2026-10-15 (2026-10-16 UTC) (`decisions_probe_20261016b.jsonl`). `~typesafe/jev-latest` is allowed but resolves to Jev 1.14, so it wasn't run again |
 
+Inception's chat models `inception/mercury-2`, `mercury-2.5` and `mercury-3` are text-only on OpenRouter (HTTP 404, "No endpoints found that support image input", checked 2026-10-19), so none can be a careful movement model. Mercury Decide, above, takes images and stays the cruise backup.
+
 Accuracy (%). Action = acceptable-set accuracy over 144 action questions. Perception = 216 questions (includes the all-no underwater check, which inflates it). Per-category columns are action accuracy on base, 24 questions each.
 
 | Model | Action base / compact / explicit | Perception base | No-image action / perception | Base action: obstacle / hazard / hostile |

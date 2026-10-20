@@ -3,6 +3,7 @@
     python -m liveeval gold|lava|search|<family>:<seed> [--seconds N] [--agent-cmd CMD --label NAME]
     python -m liveeval restore
     python -m liveeval compare|report|sheet|spatial|timings ...   (see compare.py, report.py, sheet.py, spatial.py and timings.py)
+    python -m liveeval survey|session ...   (open sessions in the normal world: see survey.py and session.py)
     python -m liveeval chat [--name tb_alpha]   (a test bot talks to the agent, see chat.py)
 
 A scene is `liveeval.scene.Scene`. `gold`, `lava` and `search` are seed 0 of those families. The agent is any command that
@@ -27,7 +28,7 @@ import time
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -35,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
 from rcon import Rcon  # noqa: E402
 
 from liveeval import server_telemetry, timings  # noqa: E402
-from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, VERTICAL_FOV, Scene  # noqa: E402
+from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, VERTICAL_FOV, Pose, Scene  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAYER = (ROOT / "client/player_name.txt").read_text().strip()
@@ -54,6 +55,7 @@ BACKUP_Y = 200  # open sky there, so the copy overwrites no terrain
 LOG_DIR = ROOT / "logs" / "agent"
 RUNS_DIR = ROOT / "logs" / "runs"
 CHANGES = LOG_DIR / "live_world_changes.json"
+RESPAWN_RECORD = LOG_DIR / "live_respawn.json"  # the player's spawnpoint from before a run or session moved it
 ARENA_LOCK = ROOT / "run" / "arena.lock"
 LEGACY_NAMES = ("gold", "lava", "search")  # seed 0 of these families, the scenarios from before seeded scenes
 
@@ -145,6 +147,21 @@ def write_positions(path: Path, started_wall: float, samples: list[Sample], scen
             out.write(json.dumps({"t": round(s.t, 2), "x": round(s.x, 2), "y": round(s.y, 2), "z": round(s.z, 2), "in_lava": in_lava}) + "\n")
 
 
+RATE_LIMITED = re.compile(r"^429\b|\bHTTP 429\b|rate_limit_error")
+
+
+def rate_limited_calls(calls: Path) -> int:
+    """Model calls of a run (`calls.jsonl`) that the service refused with HTTP 429."""
+    if not calls.exists():
+        return 0
+    count = 0
+    for line in calls.read_text().splitlines():
+        error = json.loads(line).get("error") if line.strip() else None
+        message = error.get("message", "") if isinstance(error, dict) else error
+        count += isinstance(message, str) and bool(RATE_LIMITED.search(message))
+    return count
+
+
 def log_stats(path: str) -> dict:
     """Numbers of one step log. A line is a decision's outcome: applied, or refused with a reason in `refused`. A log from before refusals were
     written has no `refused` key, and its lines all count as applied. Latency and frame age cover every line: a reply that came back too
@@ -219,14 +236,19 @@ def control_stats(events: Path) -> dict:
     return {"stale_starts": dict(stale), "movement_held_s": round(held_ms / 1000, 2)}
 
 
+def claim_walls(events: Path) -> list[float]:
+    """The wall-clock time of each `claim` line of an agent's events.jsonl."""
+    lines = (json.loads(line) for line in events.read_text().splitlines())
+    return [datetime.fromisoformat(line["t"]).timestamp() for line in lines if line.get("kind") == "claim"]
+
+
 def claim_stats(events: Path, started_wall: float, reached_at_s: float | None, outcome: str) -> dict:
     """What the agent claimed, apart from what it reached. `first_claim_s` is the first `claim` line of the agent's events.jsonl, in seconds after
     `started_wall`, the origin of the reach times. `claimed_before_reached` is that claim coming before the reach time, or with no reach at all;
     it is None when the agent wrote no events, so a claim has no time, and a reach exists. An agent without events claimed when its outcome line
     says `reached`. A false claim never makes a run reach: `reached_target` stays the server's."""
     if events.exists():
-        lines = (json.loads(line) for line in events.read_text().splitlines())
-        times = [datetime.fromisoformat(line["t"]).timestamp() - started_wall for line in lines if line.get("kind") == "claim"]
+        times = [wall - started_wall for wall in claim_walls(events)]
         claimed, first = bool(times), round(min(times), 2) if times else None
     else:
         claimed, first = outcome == "reached", None
@@ -266,7 +288,15 @@ def save_world(rcon: Rcon) -> None:
 
 
 def restore_world(rcon: Rcon) -> None:
-    """Put the saved box back and clear the backup. Does nothing when no backup is recorded, so it never copies air over the arena."""
+    """Put the saved box back and clear the backup, then the recorded spawnpoint. Does nothing to the box when no backup is recorded, so it never
+    copies air over the arena."""
+    try:
+        restore_box(rcon)
+    finally:
+        restore_respawn(rcon)
+
+
+def restore_box(rcon: Rcon) -> None:
     if not CHANGES.exists():
         return
     x0, y0, z0, x1, y1, z1 = BOX
@@ -276,6 +306,118 @@ def restore_world(rcon: Rcon) -> None:
     rcon.command(f"forceload remove {bx0} {bz0} {bx1} {bz1}")
     rcon.command(f"forceload remove {x0} {z0} {x1} {z1}")
     CHANGES.unlink(missing_ok=True)
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """The file holds either its old text or the new, never half: a crash during a write leaves the record that was there."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    with temporary.open("w") as out:
+        out.write(text)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(temporary, path)
+
+
+class UnexpectedReply(Exception):
+    """The server answered a command with text this evaluator does not know, so it cannot tell whether the command worked."""
+
+
+OVERWORLD = "minecraft:overworld"
+
+
+@dataclass(frozen=True)
+class Respawn:
+    """Where the player comes back after a death: a block, the facing and the dimension. Java has no command to clear a spawnpoint, so "none" is the world spawn."""
+
+    x: int
+    y: int
+    z: int
+    yaw: float
+    pitch: float
+    dimension: str = OVERWORLD
+
+    @classmethod
+    def of(cls, x: float, y: float, z: float, yaw: float, pitch: float) -> Respawn:
+        return cls(math.floor(x), math.floor(y), math.floor(z), yaw, pitch)
+
+    @classmethod
+    def at(cls, pose: Pose) -> Respawn:
+        return cls.of(pose.x, pose.y, pose.z, pose.yaw, pose.pitch)
+
+    def command(self) -> str:
+        command = f"spawnpoint {PLAYER} {self.x} {self.y} {self.z} {self.yaw:g} {self.pitch:g}"
+        return command if self.dimension == OVERWORLD else f"execute in {self.dimension} run {command}"
+
+
+WORLD_SPAWN = Respawn.of(*map(float, SPAWN_POSE.split()))
+NUMBER = r"(-?[\d.]+(?:[eE][-+]?\d+)?)"
+DATA = "has the following entity data: "
+RESPAWN_FIELDS = {
+    "pos": re.compile(r"\[I; (-?\d+), (-?\d+), (-?\d+)\]"),
+    "yaw": re.compile(rf"{NUMBER}f"),
+    "pitch": re.compile(rf"{NUMBER}f"),
+    "dimension": re.compile(r'"([^"]+)"'),
+}
+
+
+def read_respawn_field(rcon: Rcon, field: str) -> re.Match[str] | None:
+    """One field of the player's `respawn` data, None when the server finds nothing there. Raises PlayerOffline when the player is not on the
+    server and UnexpectedReply for any other reply that is not that field."""
+    reply = rcon.command(f"data get entity {PLAYER} respawn.{field}")
+    if "No entity was found" in reply:
+        raise PlayerOffline(f"no spawnpoint for {PLAYER}: {reply[:200]}")
+    if "Found no elements matching" in reply:
+        return None
+    match = RESPAWN_FIELDS[field].fullmatch(reply.strip().partition(DATA)[2])
+    if not match:
+        raise UnexpectedReply(f"the spawnpoint {field} of {PLAYER} is not in this reply: {reply[:200]}")
+    return match
+
+
+def read_respawn(rcon: Rcon) -> Respawn | None:
+    """The player's spawnpoint from its `respawn` data (Minecraft 1.21.5 and later), None when it has none. One query per field, because the server
+    shortens the whole compound with `...` and drops the fields at its end. Raises PlayerOffline when the player is not on the server and
+    UnexpectedReply for any other reply that is not that data."""
+    pos = read_respawn_field(rcon, "pos")
+    if pos is None:
+        return None
+    fields = {field: read_respawn_field(rcon, field) for field in ("yaw", "pitch", "dimension")}
+    if missing := [field for field, match in fields.items() if match is None]:
+        raise UnexpectedReply(f"the spawnpoint of {PLAYER} has a position but no {', '.join(missing)}")
+    yaw, pitch, dimension = fields.values()
+    x, y, z = map(int, pos.groups())
+    return Respawn(x, y, z, float(yaw.group(1)), float(pitch.group(1)), dimension.group(1))
+
+
+def send_respawn(rcon: Rcon, respawn: Respawn) -> bool:
+    """Sets the spawnpoint. False when the player is offline. Raises UnexpectedReply when the server says anything else than that it was set."""
+    reply = rcon.command(respawn.command())
+    if "Set spawn point to" in reply:
+        return True
+    if "No player was found" in reply:
+        return False
+    raise UnexpectedReply(f"{respawn.command()!r} was not taken: {reply[:200]}")
+
+
+def set_respawn(rcon: Rcon, pose: Pose) -> None:
+    """The player respawns at `pose` until `restore_respawn`. The spawnpoint it had is recorded first. A record already on disk is the
+    real one (an earlier run died before putting it back), so it is kept."""
+    if not RESPAWN_RECORD.exists():
+        write_atomic(RESPAWN_RECORD, json.dumps(asdict(read_respawn(rcon) or WORLD_SPAWN)))
+    if not send_respawn(rcon, Respawn.at(pose)):
+        raise PlayerOffline(f"{PLAYER} left before its spawnpoint was set")
+
+
+def restore_respawn(rcon: Rcon) -> None:
+    """Puts the recorded spawnpoint back and clears the record once the server says it is set. Does nothing without a record. A player who is
+    offline cannot take it, so the record stays; so it does when the reply is not understood (UnexpectedReply)."""
+    if not RESPAWN_RECORD.exists():
+        return
+    if not send_respawn(rcon, Respawn(**json.loads(RESPAWN_RECORD.read_text()))):
+        print(f"{PLAYER} is offline; its spawnpoint is still the scene's. The next restore puts it back.", file=sys.stderr)
+        return
+    RESPAWN_RECORD.unlink()
 
 
 @contextmanager
@@ -332,14 +474,24 @@ def burning(rcon: Rcon) -> bool:
     return bool((m := re.search(r"(-?\d+)s\b", reply)) and int(m.group(1)) > 0)
 
 
-def park_and_heal(rcon: Rcon) -> None:
-    """Moves the player out of the way and gives every run the same start: full health and food, and no fire left from the last run's lava."""
-    rcon.command(f"tp {PLAYER} {PARK_POSE}")
+def heal(rcon: Rcon) -> None:
+    """Full health and food, and no fire left from the last run's lava."""
     rcon.command(f"effect give {PLAYER} minecraft:instant_health 1 10 true")
     rcon.command(f"effect give {PLAYER} minecraft:saturation 1 10 true")
     deadline = time.monotonic() + MAX_BURN_WAIT_S
     while burning(rcon) and time.monotonic() < deadline:
         time.sleep(0.5)
+
+
+def park_and_heal(rcon: Rcon) -> None:
+    """Moves the player out of the way and gives every run the same start."""
+    rcon.command(f"tp {PLAYER} {PARK_POSE}")
+    heal(rcon)
+
+
+def death_count(rcon: Rcon) -> int:
+    reply = rcon.command(f"scoreboard players get {PLAYER} deaths")
+    return int(m.group(1)) if (m := re.search(r"has (\d+)", reply)) else 0  # unset until the first death
 
 
 def build_scene(rcon: Rcon, scene: Scene) -> None:
@@ -398,6 +550,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
         try:
             park_and_heal(rcon)
             build_scene(rcon, scene)
+            set_respawn(rcon, scene.start)
             time.sleep(1)
             try:
                 server_run = server_telemetry.start_run(rcon, server_telemetry.run_id_for(run_dir))
@@ -424,15 +577,16 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
             if server_run:
                 server_stop = stop_server_run(rcon)
             outcome = agent_outcome_line(agent, stderr_file)
-            score_reply = rcon.command(f"scoreboard players get {PLAYER} deaths")
-            deaths = int(m.group(1)) if (m := re.search(r"has (\d+)", score_reply)) else 0  # unset until the first death
+            deaths = death_count(rcon)
         finally:
             if server_run and not server_stop:
                 stop_server_run(rcon)
             rcon.command(f"tp {PLAYER} {SPAWN_POSE}")
-            restore_world(rcon)
-            rcon.command("gamerule immediate_respawn false")
-            rcon.command("scoreboard objectives remove deaths")
+            try:
+                restore_world(rcon)
+            finally:
+                rcon.command("gamerule immediate_respawn false")
+                rcon.command("scoreboard objectives remove deaths")
     if not log.exists() or not log.read_text().strip():
         raise RunFailed("agent wrote no steps")
     run_s = samples[-1].t
@@ -444,6 +598,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
     stats["decisions_per_s"] = round(stats.pop("decisions") / run_s, 2)
     stats |= control_stats(run_dir / "events.jsonl")
     stats["movement_held_share"] = None if stats["movement_held_s"] is None else round(stats["movement_held_s"] / run_s, 3)
+    stats["rate_limited_calls"] = rate_limited_calls(run_dir / "calls.jsonl")
     result = {
         "scenario": scene_id(scene),
         "family": scene.family,
@@ -484,7 +639,7 @@ def agent_label(agent_cmd: list[str], label: str | None) -> str:
 
 
 def main() -> None:
-    if len(sys.argv) > 1 and sys.argv[1] in ("compare", "report", "sheet", "spatial", "chat", "timings"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("compare", "report", "sheet", "spatial", "chat", "timings", "survey", "session"):
         importlib.import_module(f"liveeval.{sys.argv[1]}").main(sys.argv[2:])
         return
     parser = argparse.ArgumentParser()

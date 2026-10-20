@@ -18,7 +18,7 @@ Every `cliff-0` run of the height-grid names A/B fell into the pit once and none
 
 ## 4. Lava in cruise
 
-Careful Haiku had no lava entry in 72 runs. Cruise with the Decider entered lava in 3 of 72 runs. In one death the Decider's height grid showed `Lava` cells and it still walked in.
+Careful Haiku had no lava entry in 72 runs. Cruise with the Decider entered lava in 3 of 72 runs. In one death the Decider's height grid showed `Lava` cells and it still walked in. In a second A/B (162 hazard runs, 2 lava deaths) both deaths were steps into a pool beside the agent: the height grid covers only the 5 columns ahead, so it never showed that pool. A grid that also covers the agent's own column and the ones beside it would be an ADR-0030 change for the user.
 
 ## 5. Control contract gaps
 
@@ -35,5 +35,4 @@ Two rules are not yet met (`CONTROL_CONTRACT.md`, "Not yet met"): the mind's dir
 ## 7. Smaller
 
 - A `liveeval` unit test took the live `run/arena.lock` while a compare waited on it (2026-10-18). Tests should use their own lock file.
-- `agent-ts` `bun test` failed one test in 1 of 3 full runs on 2026-10-19 (branch `stop-hands-back`, since landed), and passed in the other two. The test is not yet named.
 - World backups from 2026-10-09 (the first server's world and the old ClefBot player file) are in the ignored `backups/` folder of the main checkout. The current server host's world was made fresh from the seed, so the old stone floor at the spawn is not in it.
