@@ -1,5 +1,5 @@
 import { admit, staleReason } from "./admit.ts";
-import { describeActionMode, describeIntent, describeOutcome, describeRefusal } from "./describe.ts";
+import { describeIntent, describeOutcome, describeRefusal, describeStatus } from "./describe.ts";
 import type {
 	AcceptedAction,
 	ActionMode,
@@ -26,7 +26,7 @@ import type { ChatArrival } from "./chat.ts";
 import { isAhead } from "./chat.ts";
 import type { ActionId, BootId, DecisionId, Instant, ObservationId, SessionId } from "./ids.ts";
 import { chatSendId, eventId, fence, instant, nextFence, nextRevision, plus, revision } from "./ids.ts";
-import { initialScreen, isGameScreen, isGuiScreen, renderScreenState, unreportedScreen } from "./screen.ts";
+import { initialScreen, isGameScreen, isGuiScreen, unreportedScreen } from "./screen.ts";
 
 export type ReduceConfig = {
 	/** The notes are shown again every this many agent turns. 0 turns the reminder off. */
@@ -114,7 +114,7 @@ const setControl = (d: Draft, patch: Partial<AgentSession["control"]>): void => 
 };
 
 /** What every notice to the mind ends with: the action mode, read from the reducer's one value, then the screen. */
-const statusText = (d: Draft): string => `${describeActionMode(d.s.control.actionMode)}\n${renderScreenState(d.s.screen)}`;
+const statusText = (d: Draft): string => describeStatus(d.s);
 
 /** Ends the authority of every earlier input: a new generation, the running action cancelled. The instruction goes too unless it is kept. */
 function revokeInput(d: Draft, reason: CancelReason, keepInstruction = false): void {
@@ -293,7 +293,7 @@ function onAction(d: Draft, e: Extract<SessionEvent, { kind: "action" }>): void 
 	if (action.path === "direct") tellController(d, line);
 
 	if (outcome.kind === "application-unknown") notify(d, true, `I could not confirm that this was applied: ${line}\n${statusText(d)}`);
-	else if (action.path === "direct" && outcome.kind !== "superseded") notify(d, false, `Your action finished. ${line}\n${statusText(d)}`, { afterAction: action.id });
+	else if (action.path === "direct" && outcome.kind !== "superseded" && action.proposal.quietCompletion !== true) notify(d, false, `Your action finished. ${line}\n${statusText(d)}`, { afterAction: action.id });
 }
 
 /** The mind acted on its own: the instruction's controller is told once, in its next request. The instruction stands. */

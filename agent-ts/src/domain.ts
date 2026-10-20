@@ -111,7 +111,13 @@ export type StopCondition =
 	| { kind: "scene-change" }
 	| { kind: "no-visible-progress"; windowMs: DurationMs };
 
-export type ActionProposal = { intent: MotorIntent; stopWhen: readonly StopCondition[]; reason: BoundedText };
+export type ActionProposal = {
+	intent: MotorIntent;
+	stopWhen: readonly StopCondition[];
+	reason: BoundedText;
+	/** The action's completion sends no notice of its own: the sequence that started it reports it. */
+	quietCompletion?: true;
+};
 
 /** Which part chose the action: instinct (cruise), movement (careful), the GUI controller, or the main model's own tool call. */
 export type DecisionPath = "instinct" | "movement" | "gui" | "direct";

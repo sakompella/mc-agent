@@ -1,4 +1,5 @@
-import type { AcceptedAction, ActionMode, ActionOutcome, MotorIntent, Rejection } from "./domain.ts";
+import type { AcceptedAction, ActionMode, ActionOutcome, AgentSession, MotorIntent, Rejection } from "./domain.ts";
+import { renderScreenState } from "./screen.ts";
 
 /** What each action mode does, in the one wording the mind reads: its mode line and the descriptions of its `move` and `mode` tools. */
 export const CRUISE_LAYERS = "Instinct, a fast model, follows your instruction and keeps you moving, updating the direction often. Movement looks in now and then and may switch to careful.";
@@ -9,6 +10,27 @@ export const describeLayers = (mode: ActionMode): string => (mode === "cruise" ?
 
 /** The action mode as the mind is told it: harness state, not game data. */
 export const describeActionMode = (mode: ActionMode): string => `Action mode: ${mode}. ${describeLayers(mode)}`;
+
+/** What every notice to the mind ends with: the action mode, read from the reducer's one value, then the screen. */
+export const describeStatus = (session: AgentSession): string => `${describeActionMode(session.control.actionMode)}\n${renderScreenState(session.screen)}`;
+
+/** The four views of a look-around, each named by the turn that shows it. */
+export const LOOK_AROUND_LABELS = ["turned right 90", "turned right 180 (behind you)", "turned right 270 (your left)", "back where you started"] as const;
+
+export const describeLookAround = (turns: number): string => {
+	if (turns === LOOK_AROUND_LABELS.length) return "Your look-around finished: you turned right 90 degrees four times and face the way you started. Below is one picture after each turn, in order. They show those four views and nothing else.";
+	const facing = turns === 0 ? "" : ` You are turned right ${turns * 90} degrees from where you started.`;
+	const pictures = turns === 0 ? "" : " Below is one picture after each turn that was done, in order. They show those views and nothing else.";
+
+	return `Your look-around ended early, after ${turns} of ${LOOK_AROUND_LABELS.length} turns, because something else acted.${facing}${pictures}`;
+};
+
+/** The text before one view of a look-around. With no picture it says so in the same block. */
+export const describeLookAroundView = (turn: number, shown: boolean, waitSeconds: number): string => {
+	const heading = `View ${turn + 1} of ${LOOK_AROUND_LABELS.length}, ${LOOK_AROUND_LABELS[turn]}:`;
+
+	return shown ? heading : `${heading} no picture that shows this turn arrived within ${waitSeconds} s.`;
+};
 
 export const describeIntent = (intent: MotorIntent): string => {
 	switch (intent.kind) {

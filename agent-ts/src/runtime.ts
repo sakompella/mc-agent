@@ -9,8 +9,8 @@ import { type ChatArrival, chatEventFor, chatIntake, chatNotice, chatRequestId }
 import { buildSummary, type CompactionConfig, DEFAULT_COMPACTION, piPolicy, shouldCompactEarly } from "./compaction.ts";
 import { context, SessionController } from "./controller.ts";
 import { Controllers, type ControllersConfig } from "./controllers.ts";
-import { describeIntent, describeLayers } from "./describe.ts";
-import { type ActionMode, type ActionOutcome, type AcceptedAction, type AgentProfile, type AgentSession, type EventBody, type SessionEvent, type MotorIntent, type Notice, type ObservationMeta, type OperatorCommand, type OutgoingChat, type Rect01, type RefusedDecision, type Transition, liveActions, nothingDelegated } from "./domain.ts";
+import { describeIntent, describeLayers, describeLookAround, describeLookAroundView, describeStatus, LOOK_AROUND_LABELS } from "./describe.ts";
+import { type ActionMode, type ActionOutcome, type ActionProposal, type AcceptedAction, type AgentProfile, type AgentSession, type Effect, type EventBody, type SessionEvent, type MotorIntent, type Notice, type ObservationMeta, type OperatorCommand, type OutgoingChat, type Rect01, type RefusedDecision, type Transition, degrees, liveActions, nothingDelegated } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
 import type { ActionId, BootId, SessionId } from "./ids.ts";
@@ -53,6 +53,8 @@ export type RuntimeDeps = {
 	processBoot: BootId;
 	/** Optional cadence for visual notices while a movement instruction is delegated. Null disables them. */
 	mindObserveMs?: number | null;
+	/** A test switch: the mind gets the `look_around` tool. */
+	lookAround?: boolean;
 	reduce?: ReduceConfig;
 	compaction?: CompactionConfig;
 	hub?: HubConfig;
@@ -99,6 +101,11 @@ export const IDLE_WAKE_MS = 30_000;
 /** How long a direct action's completion waits for a picture taken after its input, before it goes as text only. */
 export const COMPLETION_PICTURE_WAIT_MS = 1500;
 
+const lookAroundTurn = (): ActionProposal => ({ intent: { kind: "look", yaw: degrees(90), pitch: degrees(0), overMs: 0 }, stopWhen: [], reason: text("look around", TEXT.reason), quietCompletion: true });
+
+/** One view of a look-around: the turn (from 0) that it follows, and the picture proven to show it, or null when none came in time. */
+type LookAroundView = { turn: number; frame: HubFrame | null };
+
 const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64");
 
 /** The action whose completion a notice's picture must show, or null when the notice asks for the newest picture or none. */
@@ -140,6 +147,7 @@ export class AgentRuntime implements ToolHost {
 	/** Identity of the newest image successfully submitted to the mind. */
 	private lastMindImage: { boot: BootId; seq: number; capturedAtUtc: string } | null = null;
 	private mindObservationPending = false;
+	private lookingAround = false;
 
 	private constructor(
 		private readonly deps: RuntimeDeps,
@@ -178,7 +186,7 @@ export class AgentRuntime implements ToolHost {
 					recall: (...a) => live().recall(...a),
 					say: (...a) => live().say(...a),
 					reconsider: (...a) => live().reconsider(...a),
-				}).map(register),
+				}, deps.lookAround === true ? { lookAround: () => live().lookAround() } : {}).map(register),
 				hooks: [
 					hook(GenerationTask, {
 						beforeRequest: (request) => {
@@ -379,13 +387,22 @@ export class AgentRuntime implements ToolHost {
 		return null;
 	}
 
+	/** A frame's picture as conversation blocks, then its notes, or null when the frame's bytes are gone. */
+	private pictureBlocks(frame: HubFrame): Exclude<UserInput, string> | null {
+		const bytes = this.deps.store.read(frame.observation.image);
+
+		if (bytes.isErr()) return null;
+
+		return [{ type: "image", data: base64(bytes.value), mimeType: "image/png" }, ...pictureNotes(frame).map((note) => ({ type: "text" as const, text: note }))];
+	}
+
 	/**
 	 * Puts an event into the conversation as a user message, with the newest picture when it asks for one, and that frame's height grid,
 	 * crosshair target and entities in view right after it, for those the run has on. A completion carries a picture that shows
 	 * its input, waiting a moment for it, or goes as text only. Reads go only with their picture. Urgent ones
-	 * interrupt a turn.
+	 * interrupt a turn. A look-around's `views` follow, each with a line of its own before its picture.
 	 */
-	private async notify(notice: Notice, requestId: string, cursor: number = this.state.cursor): Promise<boolean> {
+	private async notify(notice: Notice, requestId: string, cursor: number = this.state.cursor, views: readonly LookAroundView[] = []): Promise<boolean> {
 		const leaked = (this.deps.canaries ?? []).filter((value) => notice.text.includes(value));
 
 		if (leaked.length > 0) {
@@ -408,16 +425,20 @@ export class AgentRuntime implements ToolHost {
 
 		if (notice.observation !== undefined && frame === null) return false;
 		const content: UserInput = [{ type: "text", text: notice.text }];
+		const shown = frame === null ? null : this.pictureBlocks(frame);
 
-		if (frame !== null) {
-			const bytes = this.deps.store.read(frame.observation.image);
+		if (notice.observation !== undefined && shown === null) return false;
 
-			if (notice.observation !== undefined && bytes.isErr()) return false;
+		if (shown !== null) content.push(...shown);
+		let imaged = shown === null ? null : frame;
 
-			if (bytes.isOk()) {
-				content.push({ type: "image", data: base64(bytes.value), mimeType: "image/png" });
+		for (const view of views) {
+			const blocks = view.frame === null ? null : this.pictureBlocks(view.frame);
+			content.push({ type: "text", text: describeLookAroundView(view.turn, blocks !== null, COMPLETION_PICTURE_WAIT_MS / 1000) });
 
-				for (const note of pictureNotes(frame)) content.push({ type: "text", text: note });
+			if (blocks !== null) {
+				content.push(...blocks);
+				imaged = view.frame;
 			}
 		}
 
@@ -432,7 +453,7 @@ export class AgentRuntime implements ToolHost {
 
 		this.notices.push({ cursor, notice });
 
-		if (frame !== null && content.some((block) => block.type === "image")) this.lastMindImage = { boot: frame.observation.bridgeBoot, seq: frame.observation.frameSeq, capturedAtUtc: frame.observation.capturedAtUtc };
+		if (imaged !== null) this.lastMindImage = { boot: imaged.observation.bridgeBoot, seq: imaged.observation.frameSeq, capturedAtUtc: imaged.observation.capturedAtUtc };
 		this.submitted += 1;
 		this.mindActiveAt = this.deps.clock.now();
 		this.wakeAfterMs = null;
@@ -654,13 +675,14 @@ export class AgentRuntime implements ToolHost {
 		return Result.ok(before === mode ? `Already in ${mode}; nothing changed. ${standing}` : `Now in ${mode}. ${describeLayers(mode)} ${standing}`);
 	}
 
-	async direct(intent: MotorIntent, why: string): Promise<Result<string, ToolRefusal>> {
+	/** Proposes an action as the mind's own. The action and the session as it stood right after the action was admitted, or why it was not. */
+	private async startDirect(proposal: ActionProposal): Promise<Result<{ action: AcceptedAction; admitted: AgentSession }, ToolRefusal>> {
 		const frame = this.hub.latest();
 
 		if (frame === null) return Result.err(new ToolRefusal({ message: "There is no picture yet, so nothing was applied. Try again in a moment." }));
 		const { signals: _signals, screen: _screen, ...observation } = frame.observation;
-		const transition = await this.controller.dispatch({ kind: "direct", observation, proposal: { intent, stopWhen: [], reason: text(why, TEXT.reason) } });
-		const started = transition.effects.find((e) => e.kind === "start-action");
+		const transition = await this.controller.dispatch({ kind: "direct", observation, proposal });
+		const started = transition.effects.find((e): e is Extract<Effect, { kind: "start-action" }> => e.kind === "start-action");
 
 		if (started === undefined) {
 			const refusal = transition.effects.find((e) => e.kind === "notify");
@@ -670,9 +692,70 @@ export class AgentRuntime implements ToolHost {
 		}
 
 		await this.apply(transition);
-		const id = started.kind === "start-action" ? started.action.id : "";
 
-		return Result.ok(`Running: ${describeIntent(intent)} (${id}). The bridge applies it within a tick; its result comes as an event.`);
+		return Result.ok({ action: started.action, admitted: transition.state });
+	}
+
+	async direct(intent: MotorIntent, why: string): Promise<Result<string, ToolRefusal>> {
+		const started = await this.startDirect({ intent, stopWhen: [], reason: text(why, TEXT.reason) });
+
+		return started.map(({ action }) => `Running: ${describeIntent(intent)} (${action.id}). The bridge applies it within a tick; its result comes as an event.`);
+	}
+
+	/**
+	 * Turns right 90 degrees four times, each turn through the normal direct-action path, and reports once with a picture after each. The first turn
+	 * starts here, so a refusal answers the tool call; the rest run in the background.
+	 */
+	async lookAround(): Promise<Result<string, ToolRefusal>> {
+		if (this.lookingAround) return Result.err(new ToolRefusal({ message: "A look-around is already running; its result comes as an event." }));
+		const first = await this.startDirect(lookAroundTurn());
+
+		if (first.isErr()) return Result.err(first.error);
+		this.lookingAround = true;
+		this.track(this.runLookAround(first.value).finally(() => { this.lookingAround = false; }));
+
+		return Result.ok("Running: turning right 90 degrees four times. You get one event with a picture after each turn. It ends early if anything else acts.");
+	}
+
+	/** Waits until the bridge has applied the action, or it is certain not to be: it ended unapplied, another action took its place, or its authority ran out. */
+	private async turnApplied(action: AcceptedAction): Promise<boolean> {
+		const { clock } = this.deps;
+
+		while (this.running && clock.now() < action.validUntil) {
+			const { applied, pulse } = this.state.control;
+
+			if (applied.some((input) => input.action === action.id)) return true;
+
+			if (pulse === null || pulse.kind === "terminal" || pulse.action.id !== action.id) return false;
+			await clock.sleep((this.deps.hub ?? DEFAULT_HUB).pollMs);
+		}
+
+		return false;
+	}
+
+	/** Runs the turns of a look-around from its first, and sends the one notice. A turn counts once the bridge applied it; the run ends early when anything else acted since the last turn started. */
+	private async runLookAround(first: { action: AcceptedAction; admitted: AgentSession }): Promise<void> {
+		const views: LookAroundView[] = [];
+		let turn = first;
+
+		for (let n = 0; n < LOOK_AROUND_LABELS.length; n++) {
+			if (n > 0) {
+				const { fence } = turn.admitted.control;
+				const since = turn.admitted.counters.action;
+
+				if (!this.running || this.state.control.fence !== fence || this.state.counters.action !== since) break;
+				const next = await this.startDirect(lookAroundTurn());
+
+				if (next.isErr()) break;
+				turn = next.value;
+			}
+
+			if (!(await this.turnApplied(turn.action))) break;
+			views.push({ turn: n, frame: await this.pictureAfter(turn.action.id) });
+		}
+
+		if (!this.running) return;
+		await this.notify({ urgent: false, text: `${describeLookAround(views.length)}\n${describeStatus(this.state)}`, frame: false }, `look-around-${first.action.id}`, this.state.cursor, views);
 	}
 
 	async handOffToGui(instruction: string | null): Promise<Result<string, ToolRefusal>> {

@@ -25,7 +25,7 @@ Cost shapes it too. Instinct's decision calls (Perplexity Decider through OpenRo
 | Session controller | The one durable reducer. It orders events, decides what wakes the mind, and admits or refuses every reply (control contract). |
 | Recorder | Writes everything to the run directory for logs and replay (`LOGS.md`). Models never read it. |
 
-Tools that start something in the game (`move`, `mode`, `stop`, `interact`, `look`, `press`, `gui`) are async: they reply "running" at once and report the result later as an event. A tool may block and answer directly only when it is quick and doesn't touch the game (`notes`, `recall`, `say`, `reconsider`).
+Tools that start something in the game (`move`, `mode`, `stop`, `interact`, `look`, `press`, `gui`, and with the `--look-around` test switch `look_around`) are async: they reply "running" at once and report the result later as an event. A tool may block and answer directly only when it is quick and doesn't touch the game (`notes`, `recall`, `say`, `reconsider`).
 
 ### Why one long conversation
 

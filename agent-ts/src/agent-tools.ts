@@ -81,6 +81,16 @@ const look = (host: ToolHost): AsyncTool<ReturnType<typeof lookSchema>> => ({
 	start: (args) => host.direct({ kind: "look", yaw: degrees(args.yaw_degrees), pitch: degrees(args.pitch_degrees ?? 0), overMs: args.over_ms ?? 0 }, "look"),
 });
 
+const lookAround = (start: () => Promise<Result<string, ToolRefusal>>): AsyncTool<ReturnType<typeof Type.Object<Record<string, never>>>> => ({
+	kind: "async",
+	touchesGame: true,
+	name: "look_around",
+	description:
+		"Turn the camera right by 90 degrees four times in a row, ending the way it started, and get one picture after each turn, in order, in one event. Use it to see all round you from where you stand. The pictures show only those four views. It ends early, and says how many turns it did, if another action, an instruction, a stop or a menu comes first. Replies at once; the result comes later as an event.",
+	parameters: Type.Object({}),
+	start,
+});
+
 const pressSchema = () => Type.Object({ key: Type.Union([Type.Literal("inventory"), Type.Literal("close_screen"), Type.Literal("respawn"), ...HOTBAR_KEYS.map((k) => Type.Literal(k))]) });
 
 const press = (host: ToolHost): AsyncTool<ReturnType<typeof pressSchema>> => ({
@@ -149,8 +159,11 @@ const reconsider: (host: ToolHost) => BlockingTool<ReturnType<typeof reconsiderS
 	run: (args) => host.reconsider(args.seconds),
 });
 
+/** The tools of test switches. Each is left out unless its function is given. */
+export type SwitchedTools = { lookAround?: () => Promise<Result<string, ToolRefusal>> };
+
 /** Every tool, bound to a host. */
 // SAFETY: each tool is an AgentTool over its own parameters; the array erases that parameter type, and only register() reads it back.
-export const agentTools = (host: ToolHost): AgentTool[] => [move(host), mode(host), stop(host), interact(host), look(host), press(host), gui(host), notes(host), recall(host), say(host), reconsider(host)] as AgentTool[];
+export const agentTools = (host: ToolHost, switched: SwitchedTools = {}): AgentTool[] => [move(host), mode(host), stop(host), interact(host), look(host), ...(switched.lookAround === undefined ? [] : [lookAround(switched.lookAround)]), press(host), gui(host), notes(host), recall(host), say(host), reconsider(host)] as AgentTool[];
 
 export { ToolRefusal };

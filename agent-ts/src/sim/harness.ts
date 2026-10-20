@@ -58,6 +58,8 @@ export type HarnessOptions = {
 	opening?: string;
 	/** Use the opt-in general search guidance in the mind standing text. */
 	searchGuidance?: boolean;
+	/** Give the mind the `look_around` tool. Default: off. */
+	lookAround?: boolean;
 	sim?: Partial<SimOptions>;
 	compaction?: Partial<CompactionConfig>;
 	reduce?: Partial<ReduceConfig>;
@@ -144,6 +146,7 @@ export class Harness {
 			opening: options.opening ?? "",
 			processBoot: bootId(`proc-${this.launches}`),
 			mindObserveMs: this.options.mindObserveMs,
+			lookAround: options.lookAround,
 			reduce: { ...DEFAULT_REDUCE, ...options.reduce },
 			compaction: { ...DEFAULT_COMPACTION, ...options.compaction },
 			canaries: options.canaries,
