@@ -35,7 +35,7 @@ export type Rect01 = { x: number; y: number; w: number; h: number };
 export type Point01 = { x: number; y: number };
 
 /** A visible point or a menu slot on the open screen. The mod resolves a slot to the same mouse click. */
-export type ClickTarget = Point01 | { slot: number };
+export type ClickTarget = (Point01 & { slot?: never }) | { slot: number; x?: never; y?: never };
 
 /** An image by content. It carries no file name: a path can leak the scene type. */
 export type ImageRef = { sha256: string; bytes: number };

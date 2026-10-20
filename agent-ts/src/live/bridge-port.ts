@@ -4,7 +4,7 @@ import { Result } from "better-result";
 import { type ChatRead, parseChatRead, parseChatSent } from "../chat.ts";
 import { Value } from "typebox/value";
 import type { Clock } from "../clock.ts";
-import type { MotorCapability, TapKey } from "../domain.ts";
+import type { ClickTarget, MotorCapability, TapKey } from "../domain.ts";
 import { type BootId, bootId, bridgeInstant, type ChatSendId, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "../ids.ts";
 import {
 	type AdmissionReceipt,
@@ -40,7 +40,7 @@ export type InputBody = {
 	release_all?: boolean;
 	look?: { yaw_deg: number; pitch_deg: number };
 	/** A point of the frame or a visible menu slot, and the private `X-Screen-Id` of the frame it was chosen on. */
-	click?: ({ x: number; y: number } | { slot: number }) & { button: "left" | "right"; shift: boolean; screen: number };
+	click?: ClickTarget & { button: "left" | "right"; shift: boolean; screen: number };
 };
 
 export type BridgePortOptions = {
