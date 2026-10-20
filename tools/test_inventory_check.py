@@ -103,6 +103,15 @@ class InventoryCheckTests(unittest.TestCase):
                 self.assertTrue(json.loads(record.read_text())["inventory_ready"])
                 world.assert_not_called()
                 rcon.require.side_effect = None
+                rcon.command.side_effect = [
+                    "",
+                    "",
+                    f"lamo {check.run.DATA}0",
+                    f"lamo {check.run.DATA}2",
+                    "",
+                    f"lamo {check.run.DATA}1",
+                    f"lamo {check.run.DATA}2",
+                ]
                 check.restore_fixture(rcon, bridge)
                 self.assertFalse(record.exists())
                 world.assert_called_once_with(rcon)
@@ -111,6 +120,181 @@ class InventoryCheckTests(unittest.TestCase):
                 any("weapon.offhand from block" in command for command in calls)
             )
             bridge.input.assert_any_call({"tap": ["hotbar_3"]})
+
+    def test_noop_game_mode_is_accepted_only_when_actual_mode_matches(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw = Mock()
+            raw.command.side_effect = ["", f"lamo {check.run.DATA}0"]
+            rcon = check.LoggedRcon(raw, Path(directory))
+            check.set_game_mode(rcon, 0)
+            raw.command.assert_any_call(f"gamemode survival {check.run.PLAYER}")
+            raw.command.side_effect = ["Unknown command", f"lamo {check.run.DATA}1"]
+            with self.assertRaisesRegex(check.CheckFailed, "expected 0"):
+                check.set_game_mode(rcon, 0)
+
+    def test_already_restored_game_mode_does_not_block_repeatable_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            record = out / "recovery.json"
+            record.write_text(
+                json.dumps(
+                    {
+                        "mode": 0,
+                        "selected": 0,
+                        "pose": [1, 2, 3, 4, 5],
+                        "dimension": "minecraft:overworld",
+                        "occupied": [],
+                        "inventory_ready": False,
+                        "world_ready": True,
+                    }
+                )
+            )
+            raw = Mock()
+            raw.command.side_effect = [
+                "",
+                f"lamo {check.run.DATA}0",
+                f"lamo {check.run.DATA}0",
+                "",
+                f"lamo {check.run.DATA}0",
+                f"lamo {check.run.DATA}0",
+                "Teleported lamo",
+            ]
+            bridge = Mock()
+            with (
+                patch.object(check, "RECORD", record),
+                patch.object(check.run, "restore_world") as world,
+            ):
+                check.restore_fixture(check.LoggedRcon(raw, out), bridge)
+                world.assert_called_once()
+                self.assertFalse(record.exists())
+
+    def test_spectator_selection_is_restored_before_mode_and_verified_afterward(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            record = out / "recovery.json"
+            record.write_text(
+                json.dumps(
+                    {
+                        "mode": 3,
+                        "selected": 7,
+                        "pose": [1, 2, 3, 4, 5],
+                        "dimension": "minecraft:overworld",
+                        "occupied": [],
+                        "inventory_ready": False,
+                        "world_ready": True,
+                    }
+                )
+            )
+            order = []
+
+            def command(value):
+                order.append(value)
+                if "playerGameType" in value:
+                    return f"lamo {check.run.DATA}{3 if 'gamemode spectator lamo' in order else 0}"
+                if "SelectedItemSlot" in value:
+                    return f"lamo {check.run.DATA}7"
+                return "Teleported lamo" if " run tp " in value else ""
+
+            raw = Mock()
+            raw.command.side_effect = command
+            bridge = Mock()
+            bridge.input.side_effect = lambda body: order.append(body)
+            with (
+                patch.object(check, "RECORD", record),
+                patch.object(check.run, "restore_world"),
+            ):
+                check.restore_fixture(check.LoggedRcon(raw, out), bridge)
+            self.assertLess(
+                order.index({"tap": ["hotbar_8"]}),
+                order.index("gamemode spectator lamo"),
+            )
+            self.assertLess(
+                order.index("gamemode survival lamo"),
+                order.index({"tap": ["hotbar_8"]}),
+            )
+            self.assertEqual(
+                order.count(f"data get entity {check.run.PLAYER} SelectedItemSlot"), 2
+            )
+            self.assertFalse(record.exists())
+
+    def test_respawn_only_record_is_refused_without_adopting_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            respawn = out / "respawn.json"
+            respawn.write_text("unrelated evaluator recovery")
+            with (
+                patch.object(check, "RECORD", out / "inventory.json"),
+                patch.object(check.run, "CHANGES", out / "world.json"),
+                patch.object(check.run, "RESPAWN_RECORD", respawn),
+                patch.object(check.run, "save_world") as save_world,
+            ):
+                with self.assertRaises(check.CheckFailed):
+                    check.save_fixture(Mock(), out)
+                save_world.assert_not_called()
+                self.assertEqual(respawn.read_text(), "unrelated evaluator recovery")
+
+    def test_setup_failure_still_restores_player_and_arena(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            record = out / "recovery.json"
+
+            def fail_setup(rcon, run_out):
+                record.write_text(
+                    json.dumps(
+                        {
+                            "mode": 0,
+                            "selected": 0,
+                            "pose": [1, 2, 3, 4, 5],
+                            "dimension": "minecraft:overworld",
+                            "occupied": [],
+                            "inventory_ready": True,
+                            "world_ready": True,
+                        }
+                    )
+                )
+                raise check.CheckFailed("setup failed after inventory clear")
+
+            raw = Mock()
+            raw.command.side_effect = [
+                "",
+                "",
+                f"lamo {check.run.DATA}0",
+                f"lamo {check.run.DATA}0",
+                "",
+                f"lamo {check.run.DATA}0",
+                f"lamo {check.run.DATA}0",
+                "Teleported lamo",
+            ]
+            with (
+                patch.object(check, "RECORD", record),
+                patch.object(check.run, "CHANGES", out / "world.json"),
+                patch.object(check.run, "RESPAWN_RECORD", out / "respawn.json"),
+                patch.object(check.run, "arena_lock"),
+                patch.object(check.run, "Rcon") as rcon_context,
+                patch.object(check.run, "restore_world") as world,
+                patch.object(check, "Bridge"),
+                patch.object(check, "save_fixture", side_effect=fail_setup),
+                patch.object(
+                    check.sys,
+                    "argv",
+                    [
+                        "inventory_check",
+                        "--out",
+                        str(out / "run"),
+                        "--token-file",
+                        str(out / "token"),
+                    ],
+                ),
+            ):
+                (out / "token").write_text("test token")
+                rcon_context.return_value.__enter__.return_value = raw
+                self.assertEqual(check.main(), 1)
+                self.assertFalse(record.exists())
+                world.assert_called_once()
+                raw.command.assert_any_call(f"clear {check.run.PLAYER}")
+                summary = json.loads((out / "run/summary.json").read_text())
+                self.assertTrue(summary["cleanup"])
+                self.assertIn("setup failed", summary["error"])
 
     def test_arena_copy_failure_does_not_look_successful(self):
         with tempfile.TemporaryDirectory() as directory:

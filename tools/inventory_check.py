@@ -206,11 +206,22 @@ def entity_value(rcon: LoggedRcon, path: str) -> str:
     return reply.partition(run.DATA)[2].strip()
 
 
-def save_fixture(rcon: LoggedRcon, out: Path) -> dict:
-    if run.CHANGES.exists() or RECORD.exists():
+def require_clean_fixture() -> None:
+    if any(path.exists() for path in (RECORD, run.CHANGES, run.RESPAWN_RECORD)):
         raise CheckFailed(
             "unrestored fixture exists; restore it before starting another check"
         )
+
+
+def set_game_mode(rcon: LoggedRcon, mode: int) -> None:
+    rcon.command(f"gamemode {GAME_MODES[mode]} {run.PLAYER}")
+    actual = int(entity_value(rcon, "playerGameType"))
+    if actual != mode:
+        raise CheckFailed(f"game mode is {actual}, expected {mode}")
+
+
+def save_fixture(rcon: LoggedRcon, out: Path) -> dict:
+    require_clean_fixture()
     position = entity_value(rcon, "Pos")
     rotation = entity_value(rcon, "Rotation")
     dimension = json.loads(entity_value(rcon, "Dimension"))
@@ -261,7 +272,7 @@ def save_fixture(rcon: LoggedRcon, out: Path) -> dict:
     write_json(RECORD, record)
     write_json(out / "saved-player.json", record)
     rcon.command(f"clear {run.PLAYER}")
-    rcon.require(f"gamemode survival {run.PLAYER}", "game mode")
+    set_game_mode(rcon, 0)
     rcon.command("fill 897 76 99 903 76 106 minecraft:stone")
     rcon.command("fill 897 77 99 903 80 106 minecraft:air")
     rcon.require(f"setblock {CHEST} minecraft:chest[facing=north]", "Changed the block")
@@ -297,13 +308,20 @@ def restore_fixture(rcon: LoggedRcon, bridge: Bridge) -> None:
         # Mark only after every copy, so an interrupted restore can safely repeat.
         record["inventory_ready"] = False
         write_json(RECORD, record)
-    mode = GAME_MODES[record["mode"]]
-    rcon.require(f"gamemode {mode} {run.PLAYER}", "game mode")
+    set_game_mode(rcon, 0)
+    bridge.input({"tap": [f"hotbar_{record['selected'] + 1}"]})
+    deadline = time.monotonic() + WAIT_S
+    while int(entity_value(rcon, "SelectedItemSlot")) != record["selected"]:
+        if time.monotonic() >= deadline:
+            raise CheckFailed("saved hotbar selection was not restored")
+        time.sleep(0.05)
+    set_game_mode(rcon, record["mode"])
+    if int(entity_value(rcon, "SelectedItemSlot")) != record["selected"]:
+        raise CheckFailed("restoring game mode changed the saved hotbar selection")
     pose = " ".join(f"{n:g}" for n in record["pose"])
     rcon.require(
         f"execute in {record['dimension']} run tp {run.PLAYER} {pose}", "Teleported"
     )
-    bridge.input({"tap": [f"hotbar_{record['selected'] + 1}"]})
     if record["world_ready"] or run.CHANGES.exists():
         run.restore_world(rcon)
     RECORD.unlink()
@@ -413,10 +431,7 @@ def main() -> int:
             else:
                 bridge.wait_screen("world", "preflight")
                 # Do not adopt another run's recovery record on preflight failure.
-                if RECORD.exists() or run.CHANGES.exists():
-                    raise CheckFailed(
-                        "unrestored fixture; use --restore or python -m liveeval restore first"
-                    )
+                require_clean_fixture()
                 try:
                     save_fixture(rcon, out)
                     exercise(bridge)
