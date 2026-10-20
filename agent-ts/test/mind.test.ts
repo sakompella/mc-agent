@@ -531,7 +531,7 @@ describe("direct completion pictures", () => {
 		});
 	});
 
-	test("a look's completion carries the first picture taken after it, however soon the completion is ready", async () => {
+	test("a look's completion carries a picture taken after it, however soon the completion is ready", async () => {
 		const h = await idleRun();
 		const inputs = captureInputs(h);
 		const frames: HubFrame[] = [];
@@ -549,6 +549,58 @@ describe("direct completion pictures", () => {
 		const attached = images[0]?.data ?? "";
 		const taken = frames.filter((frame) => frame.observation.receivedAt - frame.observation.captureAgeUpperMs > receipt.at);
 		expect(taken.map((frame) => Buffer.from(h.store.read(frame.observation.image).unwrap("image")).toString("base64"))).toContain(attached);
+		expect(h.errors).toEqual([]);
+	});
+
+	const finishedNotices = (inputs: ReturnType<typeof captureInputs>) => inputs.filter((input) => input.type === "input" && Array.isArray(input.content) && input.content.some((block) => block.type === "text" && block.text.startsWith("Your action finished")));
+
+	test("an input applied while the completion waits forces a picture taken after it", async () => {
+		const h = await idleRun();
+		const inputs = captureInputs(h);
+		const original = h.runtime.hub.latest();
+
+		if (original === null) throw new Error("the run needs its opening picture");
+		let latest: HubFrame = original;
+		h.runtime.hub.latest = () => latest;
+		const takenAt = (at: number): HubFrame => ({ ...original, observation: { ...original.observation, receivedAt: instant(at), captureAgeUpperMs: 0 } });
+		const first = await appliedLook(h);
+		const firstReceipt = h.runtime.state.control.applied.find((input) => input.action === first.id);
+
+		if (firstReceipt === undefined) throw new Error("the look should have an application receipt");
+		const completion = await h.runtime.controller.dispatch({ kind: "action", action: first.id, state: { kind: "terminal", id: first.id, action: first, outcome: { kind: "expired" } } });
+		await h.runtime.apply(completion);
+		await h.run(200, 50);
+		const second = await appliedLook(h);
+		const secondReceipt = h.runtime.state.control.applied.find((input) => input.action === second.id);
+
+		if (secondReceipt === undefined) throw new Error("the second look should have an application receipt");
+		latest = takenAt(firstReceipt.at + 1);
+		expect(latest.observation.receivedAt).toBeLessThan(secondReceipt.at);
+		await h.run(300, 50);
+		expect(finishedNotices(inputs)).toHaveLength(0);
+		latest = takenAt(secondReceipt.at + 1);
+		await h.run(200, 50);
+		const [sent] = finishedNotices(inputs);
+		expect(finishedNotices(inputs)).toHaveLength(1);
+		expect(sent?.type === "input" && Array.isArray(sent.content) && sent.content.filter((block) => block.type === "image")).toHaveLength(1);
+		expect(h.errors).toEqual([]);
+	});
+
+	test("an event that arrives while the completion waits reaches the mind first, and the completion follows once, logged under its own cursor", async () => {
+		const h = await idleRun();
+		const inputs = captureInputs(h);
+		const original = h.runtime.hub.latest();
+
+		if (original === null) throw new Error("the run needs its opening picture");
+		h.runtime.hub.latest = () => original;
+		await h.drive(h.runtime.direct(look.intent, "look"));
+		await h.run(300, 50);
+		await h.player("alex here: hello", "alex");
+		await h.run(COMPLETION_PICTURE_WAIT_MS + 500, 50);
+		const order = inputs.flatMap((input) => (input.type === "input" && Array.isArray(input.content) ? input.content.flatMap((block) => (block.type === "text" && block.text.includes("hello") ? ["chat"] : block.type === "text" && block.text.startsWith("Your action finished") ? ["completion"] : [])) : []));
+		expect(order).toEqual(["chat", "completion"]);
+		const cursorOf = (needle: string) => h.runtime.notices.find((n) => n.notice.text.includes(needle))?.cursor ?? Number.NaN;
+		expect(cursorOf("Your action finished")).toBeLessThan(cursorOf("hello"));
 		expect(h.errors).toEqual([]);
 	});
 

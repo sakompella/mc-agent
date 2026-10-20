@@ -96,7 +96,7 @@ const CHAT_POLL_MS = 250;
 /** How long nothing may reach the mind, with nothing delegated, before it is given a turn. */
 export const IDLE_WAKE_MS = 30_000;
 
-/** How long a direct action's completion waits for the first picture taken after its input, before it goes as text only. */
+/** How long a direct action's completion waits for a picture taken after its input, before it goes as text only. */
 export const COMPLETION_PICTURE_WAIT_MS = 1500;
 
 const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64");
@@ -254,7 +254,7 @@ export class AgentRuntime implements ToolHost {
 					break;
 				case "notify": {
 					if (options.quiet === true) break;
-					const sent = this.notify(effect.notice, `n${cursor}-${index++}`);
+					const sent = this.notify(effect.notice, `n${cursor}-${index++}`, cursor);
 
 					// A completion waits for its picture without holding up the events behind it.
 					if (completedAction(effect.notice.frame) === null) await sent;
@@ -360,7 +360,7 @@ export class AgentRuntime implements ToolHost {
 	}
 
 	/**
-	 * The first picture that shows the input of a direct action, or null when the input has no receipt or no such picture comes within
+	 * A picture that shows the input of a direct action, or null when the input has no receipt or no such picture comes within
 	 * `COMPLETION_PICTURE_WAIT_MS`. The action's own terminal accounting never waits for it.
 	 */
 	private async pictureAfter(action: ActionId): Promise<HubFrame | null> {
@@ -381,11 +381,11 @@ export class AgentRuntime implements ToolHost {
 
 	/**
 	 * Puts an event into the conversation as a user message, with the newest picture when it asks for one, and that frame's height grid,
-	 * crosshair target and entities in view right after it, for those the run has on. A completion carries the first picture that shows
+	 * crosshair target and entities in view right after it, for those the run has on. A completion carries a picture that shows
 	 * its input, waiting a moment for it, or goes as text only. Reads go only with their picture. Urgent ones
 	 * interrupt a turn.
 	 */
-	private async notify(notice: Notice, requestId: string): Promise<boolean> {
+	private async notify(notice: Notice, requestId: string, cursor: number = this.state.cursor): Promise<boolean> {
 		const leaked = (this.deps.canaries ?? []).filter((value) => notice.text.includes(value));
 
 		if (leaked.length > 0) {
@@ -430,7 +430,7 @@ export class AgentRuntime implements ToolHost {
 			throw error;
 		}
 
-		this.notices.push({ cursor: this.state.cursor, notice });
+		this.notices.push({ cursor, notice });
 
 		if (frame !== null && content.some((block) => block.type === "image")) this.lastMindImage = { boot: frame.observation.bridgeBoot, seq: frame.observation.frameSeq, capturedAtUtc: frame.observation.capturedAtUtc };
 		this.submitted += 1;

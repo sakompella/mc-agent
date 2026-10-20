@@ -42,9 +42,10 @@ no scene rules (ADR-0022).
    drive's lease renewals are not decisions and not applied inputs: only its first application counts, so a running drive never holds a
    decision back. A mind direct-action completion attaches the latest picture only if its action still has an applied-input receipt,
    no input is waiting for application, and `receivedAt - captureAgeUpperMs` is strictly after every recorded application. The
-   completion waits up to 1.5 s (`COMPLETION_PICTURE_WAIT_MS`) for the first picture that meets this, so the mind sees what its look
+   completion waits up to 1.5 s (`COMPLETION_PICTURE_WAIT_MS`) for a picture that meets this, so the mind sees what its look
    did; if none comes, or the action has no receipt, it goes as text with no picture notes. Terminal accounting never waits, and
-   neither do the events behind the completion. Checks for this notice boundary: `agent-ts/test/mind.test.ts`.
+   neither do the events behind the completion: one that comes within the wait reaches the mind first, and the completion follows
+   with the status from when its action ended. Checks for this notice boundary: `agent-ts/test/mind.test.ts`.
 6. **A switch is a revoke.** The mind's switch and movement's switch answer are events of the one reducer (ADR-0037). A switch to the mode in
    force changes nothing. Any other, with an instruction standing, the game screen shown and the GUI controller not owning the input, moves the
    fence and ends both slots, as a new instruction does, so the held keys let go or the running move ends and the instruction stands whole.
