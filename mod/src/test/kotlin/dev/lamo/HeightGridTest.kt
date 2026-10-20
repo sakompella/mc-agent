@@ -1,9 +1,11 @@
 package dev.lamo
 
 import com.google.gson.Gson
+import dev.hegel.Generators.booleans
 import dev.hegel.Generators.composite
 import dev.hegel.Generators.doubles
 import dev.hegel.Generators.integers
+import dev.hegel.Generators.sampledFrom
 import dev.hegel.HegelTest
 import dev.hegel.TestCase
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -111,6 +113,85 @@ class HeightGridTest {
         val centre = json.getAsJsonArray("names")[2].asJsonArray
         assertEquals(listOf("Grass Block", "Lava", null, null, null), centre.map { if (it.isJsonNull) null else it.asString })
         assertTrue(Gson().toJson(report().wire(withNames = true)).contains(""""names":[[null,null,null,null,null],"""))
+    }
+
+    private val baselineBody =
+        """{"turn":"grid turned 15° left of your view","rows":[["?","?","?","?","?"],["?","?","?","?","?"],["0","?","?","?","?"],["?","?","?","?","?"],["?","?","?","?","?"]]}"""
+
+    private val baselineBodyWithNames =
+        """{"turn":"grid turned 15° left of your view","rows":[["?","?","?","?","?"],["?","?","?","?","?"],["0",null,"?","?","?"],["?","?","?","?","?"],["?","?","?","?","?"]],""" +
+            """"names":[[null,null,null,null,null],[null,null,null,null,null],["Grass Block","Lava",null,null,null],[null,null,null,null,null],[null,null,null,null,null]]}"""
+
+    @Test
+    fun theFiveAheadBodyIsTheOneFromBeforeAheadExistedWithAndWithoutNames() {
+        assertEquals(baselineBody, Gson().toJson(report().wire(withNames = false)))
+        assertEquals(baselineBody, Gson().toJson(report().wire(withNames = false, ahead = 5)))
+        assertEquals(baselineBodyWithNames, Gson().toJson(report().wire(withNames = true)))
+        assertEquals(baselineBodyWithNames, Gson().toJson(report().wire(withNames = true, ahead = 5)))
+    }
+
+    @Test
+    fun aGridHoldsNoMoreThanTheMostAHeadAndAskingForMoreOrFewerThanItAllowsIsRefused() {
+        val turn = "grid lined up with your view"
+        fun held(ahead: Int) = HeightGridReport(turn, List(5) { List(ahead) { "?" } }, List(5) { List<String?>(ahead) { null } }, List(5) { List(ahead) { false } })
+        assertThrows<IllegalArgumentException> { held(4) }
+        assertThrows<IllegalArgumentException> { held(11) }
+        assertEquals(10, held(10).wire(withNames = false, ahead = 10)["rows"].let { (it as List<*>)[0] as List<*> }.size)
+        assertThrows<IllegalArgumentException> { held(10).wire(withNames = false, ahead = 4) }
+        assertThrows<IllegalArgumentException> { held(10).wire(withNames = false, ahead = 11) }
+        assertThrows<IllegalArgumentException> { held(7).wire(withNames = false, ahead = 8) }
+    }
+
+    private val reports = composite<HeightGridReport> { tc: TestCase ->
+        val rows = List(5) { List(HeightGrid.MAX_AHEAD) { HeightGrid.cellText(tc.draw(columnHeights)) } }
+        val names = List(5) { List(HeightGrid.MAX_AHEAD) { tc.draw(sampledFrom(listOf("", "Stone", "Lava"))).takeIf { it.isNotEmpty() } } }
+        val fluid = names.map { row -> row.map { it != null && tc.draw(booleans()) } }
+        HeightGridReport("grid lined up with your view", rows, names, fluid)
+    }
+
+    @HegelTest
+    fun askingForFewerCellsAheadKeepsTheNearestOnesOfEveryRow(tc: TestCase) {
+        val ahead = tc.draw(integers().min(HeightGrid.ASKABLE.first).max(HeightGrid.ASKABLE.last), "ahead")
+        val withNames = tc.draw(booleans(), "withNames")
+        val report = tc.draw(reports, "report")
+        val all = report.wire(withNames, HeightGrid.MAX_AHEAD)
+        val some = report.wire(withNames, ahead)
+        assertEquals(all.keys, some.keys)
+        assertEquals(if (withNames) setOf("turn", "rows", "names") else setOf("turn", "rows"), some.keys)
+        for (key in some.keys - "turn") {
+            val wanted = (all[key] as List<*>).map { (it as List<*>).take(ahead) }
+            assertEquals(wanted, some[key], "$key at ahead $ahead")
+            assertTrue((some[key] as List<*>).size == 5 && (some[key] as List<*>).all { (it as List<*>).size == ahead })
+        }
+        assertEquals(report.wire(withNames), report.wire(withNames, HeightGrid.DEFAULT_AHEAD))
+    }
+
+    @HegelTest
+    fun aQueryIsTheFrameThenNamesThenAheadAndParsesBackAsAsked(tc: TestCase) {
+        val frame = tc.draw(integers().min(0).max(1_000_000_000), "frame")
+        val names = tc.draw(booleans(), "names")
+        val asksAhead = tc.draw(booleans(), "asksAhead")
+        val ahead = tc.draw(integers().min(HeightGrid.ASKABLE.first).max(HeightGrid.ASKABLE.last), "ahead")
+        val query = "frame=$frame" + (if (names) "&names=1" else "") + (if (asksAhead) "&ahead=$ahead" else "")
+        assertEquals(HeightGridQuery(frame.toLong(), names, if (asksAhead) ahead else HeightGrid.DEFAULT_AHEAD), HeightGridQuery.parse(query))
+    }
+
+    @HegelTest
+    fun aNumberAheadOutsideTheAllowedRangeIsRefused(tc: TestCase) {
+        val below = tc.draw(booleans(), "below")
+        val ahead = if (below) tc.draw(integers().min(-20).max(HeightGrid.ASKABLE.first - 1), "ahead") else tc.draw(integers().min(HeightGrid.ASKABLE.last + 1).max(100_000), "ahead")
+        assertThrows<IllegalArgumentException> { HeightGridQuery.parse("frame=3&ahead=$ahead") }
+    }
+
+    @Test
+    fun anyOtherQueryIsRefused() {
+        val refused = listOf(
+            null, "", "ahead=6", "frame=", "frame=-1", "frame=01", "frame=1&ahead=", "frame=1&ahead=05", "frame=1&ahead=+6", "frame=1&ahead=6.0", "frame=1&ahead=six",
+            "frame=1&ahead=6&names=1", "frame=1&names=1&ahead=6&", "frame=1&", "frame=1&ahead=6&ahead=7", "frame=1&names=1&names=1", "frame=1&names=0", "frame=1&other=1", "frame=1&ahead=6#",
+            "names=1&frame=1", "frame=1&frame=1", "frame=12345678901234567890",
+        )
+        for (query in refused) assertThrows<IllegalArgumentException>("query $query") { HeightGridQuery.parse(query) }
+        assertEquals(HeightGridQuery(Long.MAX_VALUE, names = true, ahead = 10), HeightGridQuery.parse("frame=9223372036854775807&names=1&ahead=10"))
     }
 
     @Test

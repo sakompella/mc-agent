@@ -55,7 +55,7 @@ An HTTP server inside the client mod. The agent reaches it at `127.0.0.1:8766`. 
 - `GET /chat` and `POST /chat` read the chat the client received and send the agent's messages (ADR-0024).
 - `/stats` and `/health` report timing and status.
 - `/screen` reports the open screen and the HUD as shown.
-- `/height-grid`, `/crosshair` and `/entities` answer for one frame (`?frame=N`, with `X-Frame-Id: N` back, 503 when the mod has none for it). The agent asks for each only when its switch is on: `--height-grid`, `--crosshair`, `--entities`, all off by default (ADR-0030, `../agent-ts/README.md`). `--grid-names`, also off by default, asks the grid for the names of what its rays met (`&names=1`; ADR-0030). The mod computes one only while someone asks for it.
+- `/height-grid`, `/crosshair` and `/entities` answer for one frame (`?frame=N`, with `X-Frame-Id: N` back, 503 when the mod has none for it). The agent asks for each only when its switch is on: `--height-grid`, `--crosshair`, `--entities`, all off by default (ADR-0030, `../agent-ts/README.md`). `--grid-names`, also off by default, asks the grid for the names of what its rays met (`&names=1`; ADR-0030); `--grid-ahead K` (5 to 10, needs `--height-grid`) asks for K columns ahead instead of 5 (`&ahead=K`, after `names`; `../mod/README.md` "How far ahead"). The mod computes one only while someone asks for it.
 - Watchdog. If no `/input` arrives for 3 s, the mod releases every key.
 
 The API never returns coordinates, exact distances or server state. What it says about blocks and entities is what the frame shows: ground heights, the name of what is under the crosshair and the kinds of entities in view, with distances in whole blocks up to 12.

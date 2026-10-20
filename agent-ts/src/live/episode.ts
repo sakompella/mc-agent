@@ -21,7 +21,8 @@ import { RunRecorder, runDirectory } from "../recorder.ts";
 import { inModelCall, tracedFetch } from "../trace.ts";
 import { AgentRuntime } from "../runtime.ts";
 import { readStanding } from "../standing.ts";
-import { BridgePort, type PngLevel } from "./bridge-port.ts";
+import type { Ahead } from "../height-grid.ts";
+import { BridgePort, type PngLevel, type ReadRefusal } from "./bridge-port.ts";
 import { pixelAnalyzer } from "./pixels.ts";
 import { type CallCost, StepLog, type StepUsage } from "./steps.ts";
 
@@ -72,6 +73,8 @@ export type EpisodeOptions = {
 	heightGrid: boolean;
 	/** With the height grid, each cell also carries the name of what the rays met on top of its column (`--grid-names`, ADR-0041). Needs `heightGrid`. Off by default; the manifest records it. */
 	gridNames: boolean;
+	/** With the height grid, how many cells ahead it asks the mod for, 5 to 10 (`--grid-ahead`). Needs `heightGrid`. Null: the mod's 5, and the manifest records null. */
+	gridAhead: Ahead | null;
 	/** The same for the crosshair target (`--crosshair`): the block, fluid or entity under it, by name, with its distance up to 12 blocks. */
 	crosshair: boolean;
 	/** The same for the entities in view (`--entities`): kind, where on the screen and distance up to 12 blocks. */
@@ -171,6 +174,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		controllers: { instinct: instinctName, movement: `${movementSpec.id} ${effortOf(movementSpec)}`, review: `${movementSpec.id} ${effortOf(movementSpec)}`, gui: `${SONNET_LOW.id} ${effortOf(SONNET_LOW)}` },
 		height_grid: options.heightGrid,
 		height_grid_names: options.gridNames,
+		height_grid_ahead: options.gridAhead,
 		crosshair: options.crosshair,
 		entities: options.entities,
 		stop_hands_back: options.stopHandsBack,
@@ -284,7 +288,12 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		recorder.call({ service: "mind", model: message.model, latency_ms: latencyMs, stop_reason: message.stopReason, error: message.errorMessage ?? null, usage: message.usage, thinking_level: message.providerThinkingLevel ?? null, tool_calls: tools, text: said, thinking });
 	};
 
-	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid, gridNames: options.gridNames, crosshair: options.crosshair, entities: options.entities, pngLevel: options.pngLevel, trace });
+	const refusedRead = ({ path, query, status }: ReadRefusal): void => {
+		console.error(`the mod refused GET ${path}${query} (${status}): it may be older than this run's switches (--grid-names, --grid-ahead); this read is not asked again, so the run goes on without it`);
+		recorder.event("read_refused", { path, query, status });
+	};
+
+	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid, gridNames: options.gridNames, gridAhead: options.gridAhead, crosshair: options.crosshair, entities: options.entities, pngLevel: options.pngLevel, trace, onRefusedRead: refusedRead });
 
 	await port.warmReads();
 
@@ -353,7 +362,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		throw new Error(`the bridge did not start: ${started.error.message}`);
 	}
 
-	console.error(`run: ${dir}\nmind: ${options.mind}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\nheight grid names: ${options.gridNames ? "on" : "off"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\nstop hands back: ${options.stopHandsBack ? "on" : "off"}\npng level: ${options.pngLevel ?? "mod default"}`);
+	console.error(`run: ${dir}\nmind: ${options.mind}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\nheight grid names: ${options.gridNames ? "on" : "off"}\nheight grid ahead: ${options.gridAhead ?? "mod default"}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\nstop hands back: ${options.stopHandsBack ? "on" : "off"}\npng level: ${options.pngLevel ?? "mod default"}`);
 
 	const timer = setTimeout(wake, options.seconds * 1000);
 	await ended;

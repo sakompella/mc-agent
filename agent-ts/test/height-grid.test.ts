@@ -65,6 +65,32 @@ const DISPLAY_NAMES = ["Grass Block", "Lava", "Water", "Short Grass", "Oak Leave
 
 const TURNS = ["grid lined up with your view", "grid turned 15° left of your view", "grid turned 45° right of your view"];
 
+/** A cell as the mod writes it, of any of its forms. */
+const drawCell = (tc: hegel.TestCase): string => {
+	const a = tc.draw(gs.integers({ minValue: -600, maxValue: 600 }));
+	const b = tc.draw(gs.integers({ minValue: -600, maxValue: 600 }));
+
+	switch (tc.draw(gs.integers({ minValue: 0, maxValue: 4 }))) {
+		case 0:
+			return text(a);
+		case 1:
+			return a === b ? text(a) : `${text(Math.min(a, b))}..${text(Math.max(a, b))}?`;
+		case 2:
+			return `>=${text(a)}?`;
+		case 3:
+			return `<=${text(a)}?`;
+		default:
+			return "?";
+	}
+};
+
+/** Each row of [rows] repeated out to [width] cells. */
+const across = (rows: readonly (readonly (string | null)[])[], width: number) => rows.map((row) => Array.from({ length: width }, (_, j) => row[j % row.length] ?? null));
+
+const widened = (grid: typeof GRID, width: number) => ({ ...grid, rows: across(grid.rows, width) });
+
+const widenedNamed = (grid: typeof LAVA_GRID, width: number) => ({ ...grid, rows: across(grid.rows, width), names: across(grid.names, width) });
+
 /** A 5 by 5 table of values from [cells]. */
 const table = <T>(cells: gs.Generator<T>) => gs.arrays(gs.arrays(cells, { minSize: 5, maxSize: 5 }), { minSize: 5, maxSize: 5 });
 
@@ -161,6 +187,59 @@ describe("the mod's height grid", () => {
 		expect(parseHeightGrid(withRow(2, ["+0.5", "-1.5", "-0.5..+2.5?", ">=+0.5?", "<=-12.5?"])).isOk()).toBe(true);
 	});
 
+	test("a grid K cells ahead parses when K is no more than asked for, and its text says K blocks ahead", () => {
+		hegel.test((tc) => {
+			const width = tc.draw(gs.integers({ minValue: 5, maxValue: 10 }));
+			const grid = { turn: tc.draw(gs.sampledFrom(TURNS)), rows: Array.from({ length: 5 }, () => Array.from({ length: width }, () => drawCell(tc))) };
+
+			for (const asked of [width, 10]) expect(parseHeightGrid(grid, false, asked).unwrap("grid")).toEqual(grid);
+			expect(renderHeightGrid(grid).split("\n")[0]).toContain(`in half blocks, 1 to ${width} blocks ahead, ${grid.turn};`);
+			expect(renderHeightGrid(grid).split("\n")).toHaveLength(6);
+
+			if (width > 5) expect(parseHeightGrid(grid).isErr()).toBe(true);
+
+			if (width > 5) expect(parseHeightGrid(grid, false, width - 1).isErr()).toBe(true);
+		});
+	});
+
+	test("a body narrower than asked still parses, and the text says the width it has, not the number asked for", () => {
+		const grid = parseHeightGrid(GRID, false, 8).unwrap("grid");
+		expect(renderHeightGrid(grid).split("\n")[0]).toContain("1 to 5 blocks ahead");
+		expect(renderHeightGrid(grid)).toBe(renderHeightGrid(GRID));
+	});
+
+	test("a grid with fewer than 5 or more than 10 cells ahead, or rows of different lengths, is refused whatever was asked", () => {
+		for (const width of [0, 1, 4, 11, 12]) expect(parseHeightGrid(widened(GRID, width), false, 10).isErr()).toBe(true);
+		const uneven = { ...GRID, rows: GRID.rows.map((row, i) => (i === 3 ? [...row, "0"] : row)) };
+		expect(parseHeightGrid(uneven, false, 10).isErr()).toBe(true);
+		expect(parseHeightGrid(widenedNamed(LAVA_GRID, 11), true, 10).isErr()).toBe(true);
+	});
+
+	test("with names on, a grid K cells ahead has names K cells ahead in every row, and its text has K cells in every row", () => {
+		const wide = widenedNamed(LAVA_GRID, 8);
+		expect(parseHeightGrid(wide, true, 8).unwrap("grid")).toEqual(wide);
+		expect(parseHeightGrid(wide, true, 7).isErr()).toBe(true);
+		expect(parseHeightGrid({ ...wide, names: LAVA_GRID.names }, true, 8).isErr()).toBe(true);
+		expect(parseHeightGrid({ ...wide, names: wide.names.map((row, i) => (i === 0 ? row.slice(1) : row)) }, true, 8).isErr()).toBe(true);
+		const [legend, ...lines] = renderHeightGrid(wide).split("\n");
+		expect(legend).toContain("1 to 8 blocks ahead");
+
+		for (const line of lines) expect(line.split(" | ")).toHaveLength(8);
+	});
+
+	test("--grid-ahead without --height-grid, or with anything but a whole number from 5 to 10, stops at startup", () => {
+		const start = (...args: string[]) => Bun.spawnSync([process.execPath, "src/main.ts", "go", ...args], { cwd: join(import.meta.dir, ".."), stderr: "pipe", stdout: "pipe" });
+		const withoutGrid = start("--grid-ahead", "8");
+		expect(withoutGrid.exitCode).toBe(2);
+		expect(withoutGrid.stderr.toString()).toContain("--grid-ahead needs --height-grid");
+
+		for (const bad of ["4", "11", "05", "+6", "6.0", "six", ""]) {
+			const run = start("--height-grid", "--grid-ahead", bad);
+			expect(run.exitCode).toBe(2);
+			expect(run.stderr.toString()).toContain("--grid-ahead must be an integer from 5 to 10");
+		}
+	});
+
 	test("the text a model reads", () => {
 		expect(renderHeightGrid(GRID)).toBe(
 			[
@@ -221,6 +300,31 @@ describe("a run with the height grid and its names on", () => {
 			expect(packet.heightGrid).toBe(rendered);
 			expect(carefulText(packet)).toContain(`Height grid:\n${rendered}`);
 			expect(controlContext(packet, new Uint8Array()).state.height_grid).toBe(rendered);
+		}
+	});
+});
+
+describe("a run with the height grid reaching 10 blocks ahead", () => {
+	const FAR = widened(GRID, 10);
+
+	test("the main model, careful movement and the Decider read the same text, with 10 cells in each row and 1 to 10 in its legend", async () => {
+		const h = await Harness.create({ sim: { heightGrid: FAR } });
+		open.push(h);
+		await h.start();
+		await h.run(30_000);
+		const rendered = renderHeightGrid(FAR);
+		expect(rendered.split("\n")[0]).toContain("1 to 10 blocks ahead");
+		const pictured = h.agent.requests.flatMap(userBlocks).filter((blocks) => blocks.some((b) => b.type === "image"));
+		expect(pictured.length).toBeGreaterThan(0);
+
+		for (const blocks of pictured) expect(blocks.at(-1)).toEqual({ type: "text", text: `Height grid: ${rendered}` });
+		expect(h.movement.packets.length).toBeGreaterThan(0);
+
+		for (const packet of h.movement.packets) {
+			expect(packet.heightGrid).toBe(rendered);
+			expect(carefulText(packet)).toContain(`Height grid:\n${rendered}`);
+			expect(controlContext(packet, new Uint8Array()).state.height_grid).toBe(rendered);
+			expect(stateText(controlContext(packet, new Uint8Array()).state)).toEndWith(`Height grid: ${rendered}`);
 		}
 	});
 });

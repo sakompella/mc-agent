@@ -26,7 +26,7 @@ import {
 import { parseCrosshair } from "../crosshair.ts";
 import { REF_MEMORY } from "../observation.ts";
 import { parseEntities } from "../entities.ts";
-import { parseHeightGrid } from "../height-grid.ts";
+import { type Ahead, DEFAULT_AHEAD, parseHeightGrid } from "../height-grid.ts";
 import type { ScreenState } from "../screen.ts";
 import { noTrace, serverTiming, type Trace, tenths } from "../trace.ts";
 import { parseModScreen } from "./mod-screen.ts";
@@ -56,6 +56,10 @@ export type BridgePortOptions = {
 	heightGrid?: boolean;
 	/** With the height grid, also ask for the name of what the rays met in each column (`--grid-names`, `?names=1`). Off by default: then the request is as before. */
 	gridNames?: boolean;
+	/** With the height grid, ask for this many cells ahead, 5 to 10 (`--grid-ahead`, `&ahead=K`). Unset or 5: the request does not say, and the mod gives 5. */
+	gridAhead?: Ahead | null;
+	/** Told once per read when the mod refuses its request with a 400 (a mod older than the query, say): the read is then not asked again. Default: nobody is told. */
+	onRefusedRead?: (refusal: ReadRefusal) => void;
 	/** The same for the crosshair target (`--crosshair`, `/crosshair`). */
 	crosshair?: boolean;
 	/** The same for the entities in view (`--entities`, `/entities`). */
@@ -70,6 +74,9 @@ export type BridgePortOptions = {
 export const PNG_LEVELS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
 export type PngLevel = (typeof PNG_LEVELS)[number];
+
+/** A read the mod answered 400, which the port then stops asking for. [query] is what followed the path. */
+export type ReadRefusal = { path: string; query: string; status: number };
 
 /** The mod's reads that come with a frame, each at its own endpoint, each switched on by its own run option. */
 const READ_NAMES = ["heightGrid", "crosshair", "entities"] as const;
@@ -173,7 +180,7 @@ export class BridgePort implements GamePortV2 {
 	private appliedHold: { keys: readonly BridgeKey[]; until: number } | null = null;
 	private releasedAt: number | null = null;
 	private screenEndpoint: "unknown" | "present" | "absent" = "unknown";
-	private readonly endpoints: Record<ReadName, "off" | "on" | "absent">;
+	private readonly endpoints: Record<ReadName, "off" | "on" | "absent" | "refused">;
 	private readonly send: typeof globalThis.fetch;
 	private readonly timeoutMs: number;
 	private readonly auth: Record<string, string>;
@@ -192,11 +199,14 @@ export class BridgePort implements GamePortV2 {
 
 	private now = (): number => this.options.clock.now();
 
-	private readonly parseGrid = (raw: JsonValue) => parseHeightGrid(raw, this.options.gridNames === true);
+	private readonly parseGrid = (raw: JsonValue) => parseHeightGrid(raw, this.options.gridNames === true, this.options.gridAhead ?? DEFAULT_AHEAD);
 
-	/** What follows `?frame=N` for a read: the height grid asks for names on a run that wants them. */
+	/** What follows `?frame=N` for a read: the height grid asks for names on a run that wants them, then for more cells ahead than the mod gives unasked. */
 	private extraQuery(name: ReadName): string {
-		return name === "heightGrid" && this.options.gridNames === true ? "&names=1" : "";
+		if (name !== "heightGrid") return "";
+		const ahead = this.options.gridAhead ?? DEFAULT_AHEAD;
+
+		return `${this.options.gridNames === true ? "&names=1" : ""}${ahead > DEFAULT_AHEAD ? `&ahead=${ahead}` : ""}`;
 	}
 
 	private get(path: string): Promise<Result<Response, PortError>> {
@@ -327,7 +337,8 @@ export class BridgePort implements GamePortV2 {
 	 */
 	private async read<T>(name: ReadName, seq: number, parse: (raw: JsonValue) => Result<T, unknown>): Promise<T | null> {
 		if (this.endpoints[name] !== "on") return null;
-		const answer = await this.get(`${READ_PATH[name]}?frame=${seq}${this.extraQuery(name)}`);
+		const query = `?frame=${seq}${this.extraQuery(name)}`;
+		const answer = await this.get(`${READ_PATH[name]}${query}`);
 
 		if (answer.isErr()) return null;
 
@@ -335,6 +346,11 @@ export class BridgePort implements GamePortV2 {
 			await answer.value.arrayBuffer();
 
 			if (answer.value.status === 404) this.endpoints[name] = "absent";
+
+			if (answer.value.status === 400) {
+				this.endpoints[name] = "refused";
+				this.options.onRefusedRead?.({ path: READ_PATH[name], query, status: 400 });
+			}
 
 			return null;
 		}
