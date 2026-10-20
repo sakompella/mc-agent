@@ -1,3 +1,5 @@
+# Runbook: Minecraft server on server-box, hidden client on the M4
+
 The old Clef loop and its check script have been removed. To check today's stack, run a short live eval (`python -m liveeval gold --seconds 60`). Historical setup notes remain in `docs/history/`.
 
 Current machine roles: the M4 is the client machine, server-box the server host, the M5 the inference host.
