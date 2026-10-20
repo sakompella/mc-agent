@@ -53,7 +53,7 @@ export function thinkingFields(thinking: Thinking): ThinkingFields {
 	return fields;
 }
 
-/** The models a pi-durable conversation can run on through the endpoint: the mind's two choices. Both have a 1M context and take images. */
+/** The built-in mind models. Other ids use the same image support and context limits. */
 const CLAUDE_MODELS = [
 	{ id: SONNET_MEDIUM.id, name: "Claude Sonnet 5.5" },
 	{ id: OPUS_MEDIUM.id, name: "Claude Opus 5.5" },
@@ -70,14 +70,16 @@ const tracedStreams = (api: ProviderStreams, trace: Trace, service: string): Pro
 	};
 };
 
-/** The endpoint as a pi-ai provider, so a pi-durable conversation can run on Sonnet 5.5 or Opus 5.5 through it. With a trace, every request is traced as a `mind` call. */
-export function claudeProvider(endpoint: ClaudeEndpoint, trace?: Trace): Provider {
+/** The endpoint as a pi-ai provider, including a run's chosen mind model. With a trace, every request is traced as a `mind` call. */
+export function claudeProvider(endpoint: ClaudeEndpoint, trace?: Trace, mindModelId?: string): Provider {
+	const models = mindModelId === undefined || CLAUDE_MODELS.some(({ id }) => id === mindModelId) ? CLAUDE_MODELS : [...CLAUDE_MODELS, { id: mindModelId, name: mindModelId }];
+
 	return createProvider({
 		id: CLAUDE_PROVIDER,
 		name: "Claude",
 		baseUrl: endpoint.baseUrl,
 		auth: { apiKey: { name: "Anthropic API key", resolve: async () => ({ auth: { apiKey: endpoint.apiKey }, source: "ANTHROPIC_API_KEY" }) } },
-		models: CLAUDE_MODELS.map(({ id, name }) => ({
+		models: models.map(({ id, name }) => ({
 			id,
 			name,
 			api: "anthropic-messages",

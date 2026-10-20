@@ -26,12 +26,17 @@ import { BridgePort, type PngLevel, type ReadRefusal } from "./bridge-port.ts";
 import { pixelAnalyzer } from "./pixels.ts";
 import { type CallCost, StepLog, type StepUsage } from "./steps.ts";
 
-/** The mind, the main conversation above both action modes: Opus 5.5 (ADR-0021), or Sonnet 5.5 for the Sonnet-only setup ADR-0019 keeps. */
-export const MIND_BACKENDS = ["opus", "sonnet"] as const;
-
-export type MindBackend = (typeof MIND_BACKENDS)[number];
-
-const MIND_SPECS: Record<MindBackend, ModelSpec> = { opus: OPUS_MEDIUM, sonnet: SONNET_MEDIUM };
+/** Resolve the convenience aliases; other model ids pass through to the endpoint unchanged. */
+export function mindSpec(mind: string): ModelSpec {
+	switch (mind) {
+		case "opus":
+			return OPUS_MEDIUM;
+		case "sonnet":
+			return SONNET_MEDIUM;
+		default:
+			return { ...OPUS_MEDIUM, id: mind };
+	}
+}
 
 export const ACTION_MODES = ["cruise", "careful"] as const satisfies readonly ActionMode[];
 
@@ -60,7 +65,7 @@ export type EpisodeOptions = {
 	/** The step log liveeval reads. Default: `steps.jsonl` in the run directory. */
 	log: string | null;
 	/** The mind's backend. */
-	mind: MindBackend;
+	mind: string;
 	/** The action mode the run starts in. */
 	actionMode: ActionMode;
 	/** Instinct's backend, used in cruise. */
@@ -153,7 +158,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	const stepsFile = options.log ?? join(dir, "steps.jsonl");
 	const instinctName = options.instinct === "haiku" ? "haiku-mock" : options.instinct;
 	const movementSpec = options.movement === "sonnet" ? SONNET_MEDIUM : HAIKU_MEDIUM;
-	const mindSpec = MIND_SPECS[options.mind];
+	const mindModel = mindSpec(options.mind);
 
 	const recorder = new RunRecorder(dir, label, {
 		schema: 1,
@@ -167,7 +172,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		argv: [...options.argv],
 		limits: { seconds: options.seconds },
 		mind: options.mind,
-		model: { id: mindSpec.id, request_fields: { ...thinkingFields(mindSpec.thinking) } },
+		model: { id: mindModel.id, request_fields: { ...thinkingFields(mindModel.thinking) } },
 		action_mode: options.actionMode,
 		instinct: options.instinct,
 		movement: options.movement,
@@ -185,7 +190,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	const trace = recorder.trace();
 	const send = tracedFetch(trace);
 	const models = createModels();
-	models.setProvider(claudeProvider(endpoint, trace));
+	models.setProvider(claudeProvider(endpoint, trace, mindModel.id));
 	models.setProvider(options.instinct === "haiku" ? haikuMockProvider({ endpoint, fetch: send }) : deciderProvider({ fetch: send }));
 	const store = new FrameStore();
 	const readFrame = (image: Parameters<FrameStore["read"]>[0]) => store.read(image).unwrapOr(new Uint8Array());
@@ -302,7 +307,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		clock: systemClock,
 		storage: await openNodeSqliteStorage(join(dir, "session.sqlite")),
 		models,
-		model: { provider: CLAUDE_PROVIDER, modelId: mindSpec.id },
+		model: { provider: CLAUDE_PROVIDER, modelId: mindModel.id },
 		actionMode: options.actionMode,
 		instinct,
 		movement,

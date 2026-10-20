@@ -48,11 +48,20 @@ test("an unknown action mode stops with a plain message", async () => {
 	expect(stderr).toStartWith("--mode must be one of cruise, careful\n");
 });
 
-test("an unknown mind stops with a plain message that lists the choices", async () => {
-	const run = Bun.spawn(["bun", "run", MAIN, "walk forward", "--mind", "haiku"], { cwd: tmpdir(), env: { PATH: process.env.PATH }, stdout: "pipe", stderr: "pipe" });
+test("the mind accepts both aliases and arbitrary model ids before checking endpoint variables", async () => {
+	for (const mind of ["opus", "sonnet", "claude-haiku-5-5", "custom/model-v2", "gpt-6-luna"]) {
+		const run = Bun.spawn(["bun", "run", MAIN, "walk forward", "--mind", mind], { cwd: tmpdir(), env: { PATH: process.env.PATH }, stdout: "pipe", stderr: "pipe" });
+		const stderr = await new Response(run.stderr).text();
+		expect(await run.exited).toBe(2);
+		expect(stderr).toStartWith("ANTHROPIC_BASE_URL and ANTHROPIC_API_KEY must be set in the repo root .env\n");
+	}
+});
+
+test("an empty mind stops with a plain message", async () => {
+	const run = Bun.spawn(["bun", "run", MAIN, "walk forward", "--mind", " "], { cwd: tmpdir(), env: { PATH: process.env.PATH }, stdout: "pipe", stderr: "pipe" });
 	const stderr = await new Response(run.stderr).text();
 	expect(await run.exited).toBe(2);
-	expect(stderr).toStartWith("--mind must be one of opus, sonnet\n");
+	expect(stderr).toStartWith("--mind must be a non-empty model id or opus|sonnet\n");
 });
 
 test("a --png-level outside the integers 0 to 9 stops with a plain message; one inside goes on to the Anthropic variables check", async () => {
