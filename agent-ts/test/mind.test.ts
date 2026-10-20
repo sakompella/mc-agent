@@ -5,7 +5,7 @@ import { Value } from "typebox/value";
 import { type AssistantMessage, fauxAssistantMessage, fauxText, fauxToolCall, type Message, type TranscriptContext } from "@earendil-works/pi-ai";
 import type { ActionOutcome, Direction, SessionEvent } from "../src/domain.ts";
 import { degrees, liveActions, nothingDelegated } from "../src/domain.ts";
-import { bridgeInstant, commandId, instant, text } from "../src/ids.ts";
+import { bootId, bridgeInstant, commandId, instant, text } from "../src/ids.ts";
 import type { HubFrame } from "../src/observation.ts";
 import { pictureNotes } from "../src/picture-notes.ts";
 import { carefulText } from "../src/policy/careful.ts";
@@ -177,6 +177,37 @@ describe("periodic mind observations", () => {
 		h.runtime.hub.latest = latest;
 		await h.run(4000, 50);
 		expect(h.runtime.notices.filter(({ notice }) => notice.observation !== undefined).length).toBeGreaterThan(frozen.length);
+	});
+
+	test("capture order is strict within a boot and across boot changes", async () => {
+		const h = await session({ ...world("careful"), movementLatencyMs: () => 6000 });
+		await h.run(500, 50);
+		const current = h.runtime.hub.latest();
+		const instruction = h.runtime.state.control.instruction;
+
+		if (current === null || instruction === null) throw new Error("a frame and instruction are required");
+
+		const observe = async () => {
+			const frame = h.runtime.hub.latest();
+
+			if (frame === null) throw new Error("frame required");
+			await h.drive(h.runtime.dispatch({ kind: "mind-observe", instructionRevision: instruction.revision, observation: frame.observation }));
+		};
+
+		await observe();
+		await h.run(3000, 50);
+		const before = h.runtime.submissions;
+		const latest = h.runtime.hub.latest.bind(h.runtime.hub);
+		h.runtime.hub.latest = () => current;
+		await observe();
+		expect(h.runtime.submissions).toBe(before);
+		h.runtime.hub.latest = () => ({ ...current, observation: { ...current.observation, bridgeBoot: bootId("different-boot"), capturedAtUtc: "2000-01-01T00:00:00.000Z" } });
+		await observe();
+		expect(h.runtime.submissions).toBe(before);
+		h.runtime.hub.latest = () => ({ ...current, observation: { ...current.observation, bridgeBoot: bootId("different-boot"), capturedAtUtc: "2099-01-01T00:00:00.000Z" } });
+		await observe();
+		expect(h.runtime.submissions).toBe(before + 1);
+		h.runtime.hub.latest = latest;
 	});
 
 	test("a delayed observation is dropped if its frame no longer shows all input", async () => {
