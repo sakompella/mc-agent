@@ -158,7 +158,7 @@ The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) a
 
 `tools/mc.sh reset` teleports the player (`client/player_name.txt`) back to the fixed open-plains spawn (900.5 77 101.5, yaw 0). `up` does this too.
 
-`tools/check_live.sh` is the end-to-end check of the Clef setup (a Clef loop on the M5 drives the player). It does not check today's agent and is kept until the user decides about the Clef code (`docs/KNOWN_ISSUES.md`). To check the stack today, run a short live eval (`python -m liveeval gold --seconds 60`).
+The Clef loop and its old check script were removed on 2026-10-20. Use a short live eval to check today's agent (`python -m liveeval gold --seconds 60`).
 
 ## Set up a server
 
