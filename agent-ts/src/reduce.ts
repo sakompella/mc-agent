@@ -100,7 +100,7 @@ function endSlot(d: Draft, slot: InputSlot, outcome: ActionOutcome): void {
 
 type Draft = { s: AgentSession; effects: Effect[]; at: Instant; config: ReduceConfig };
 
-const notify = (d: Draft, urgent: boolean, body: string, frame = true): void => {
+const notify = (d: Draft, urgent: boolean, body: string, frame: Notice["frame"] = true): void => {
 	const notice: Notice = { urgent, text: body, frame };
 	d.effects.push({ kind: "notify", notice });
 };
@@ -293,7 +293,7 @@ function onAction(d: Draft, e: Extract<SessionEvent, { kind: "action" }>): void 
 	if (action.path === "direct") tellController(d, line);
 
 	if (outcome.kind === "application-unknown") notify(d, true, `I could not confirm that this was applied: ${line}\n${statusText(d)}`);
-	else if (action.path === "direct" && outcome.kind !== "superseded") notify(d, false, `Your action finished. ${line}\n${statusText(d)}`);
+	else if (action.path === "direct" && outcome.kind !== "superseded") notify(d, false, `Your action finished. ${line}\n${statusText(d)}`, { afterAction: action.id });
 }
 
 /** The mind acted on its own: the instruction's controller is told once, in its next request. The instruction stands. */

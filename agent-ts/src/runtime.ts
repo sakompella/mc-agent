@@ -2,6 +2,7 @@ import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
 import { CompactionTask, ConversationBusy, createRegistry, defineExtension, type Storage, GenerationTask, hook, type ModelRef, type UserInput } from "@earendil-works/pi-durable";
 import { Result } from "better-result";
 import type { ErrorSink } from "./errors.ts";
+import { pictureShowsInputs } from "./admit.ts";
 import { agentTools, type ToolHost, ToolRefusal } from "./agent-tools.ts";
 import type { Clock } from "./clock.ts";
 import { type ChatArrival, chatEventFor, chatIntake, chatNotice, chatRequestId } from "./chat.ts";
@@ -339,7 +340,8 @@ export class AgentRuntime implements ToolHost {
 
 	/**
 	 * Puts an event into the conversation as a user message, with the newest picture when it asks for one, and that frame's height grid,
-	 * crosshair target and entities in view right after it, for those the run has on. They go only with their picture. Urgent ones
+	 * crosshair target and entities in view right after it, for those the run has on. A completion needs proof the picture shows its input,
+	 * or it goes as text only without waiting for a frame. Reads go only with their picture. Urgent ones
 	 * interrupt a turn.
 	 */
 	private async notify(notice: Notice, requestId: string): Promise<void> {
@@ -351,7 +353,11 @@ export class AgentRuntime implements ToolHost {
 			return;
 		}
 
-		const frame = notice.frame ? this.hub.latest() : null;
+		const requirement = notice.frame;
+		const latest = requirement === false ? null : this.hub.latest();
+		const state = this.state;
+		const proven = requirement === false || requirement === true || (state.control.applied.some((input) => input.action === requirement.afterAction) && latest !== null && pictureShowsInputs(state, latest.observation));
+		const frame = proven ? latest : null;
 		const content: UserInput = [{ type: "text", text: notice.text }];
 
 		if (frame !== null) {

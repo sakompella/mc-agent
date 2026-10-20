@@ -40,7 +40,11 @@ no scene rules (ADR-0022).
    while an input of either slot is still waiting to be applied (admitted, not yet applied). It waits for a later picture. This is an
    order rule, not an age rule: a picture of any age that comes after the input is fine. It holds for instinct, movement and movement's review alike. A
    drive's lease renewals are not decisions and not applied inputs: only its first application counts, so a running drive never holds a
-   decision back.
+   decision back. A mind direct-action completion attaches the latest picture only if its action still has an applied-input receipt,
+   no input is waiting for application, and `receivedAt - captureAgeUpperMs` is strictly after every recorded application. If this cannot
+   be proved, the completion is text-only with no picture notes. Terminal accounting and delivery do not wait for a new frame. This
+   omission schedules no fresh-image wake; the normal next event or idle wake may attach the latest available picture, without forcing
+   a fresh capture. Checks for this notice boundary: `agent-ts/test/mind.test.ts`.
 6. **A switch is a revoke.** The mind's switch and movement's switch answer are events of the one reducer (ADR-0037). A switch to the mode in
    force changes nothing. Any other, with an instruction standing, the game screen shown and the GUI controller not owning the input, moves the
    fence and ends both slots, as a new instruction does, so the held keys let go or the running move ends and the instruction stands whole.

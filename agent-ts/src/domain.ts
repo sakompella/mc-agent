@@ -378,8 +378,8 @@ export type Notice = {
 	/** A message, damage, death or a new screen interrupts a turn in progress. The others wait for its end. */
 	urgent: boolean;
 	text: string;
-	/** Attach the newest frame. */
-	frame: boolean;
+	/** Attach the newest frame, optionally only when it is proven to show this action and all other applied inputs. */
+	frame: boolean | { afterAction: ActionId };
 	/** Dropped, not queued, when the mind is in the middle of a turn. */
 	onlyIfIdle?: true;
 };

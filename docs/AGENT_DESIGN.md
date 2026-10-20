@@ -40,7 +40,7 @@ The models that judge 3D space best are the slowest, and the fast ones steer wel
 1. Instinct or movement (in the world), the GUI controller (in a menu) or the mind's own direct tool proposes an input.
 2. The reducer admits it only if it is the reply it waits for and its basis is still current: same fence, safety revision, instruction revision and action mode, and no input of another path applied since its picture. How old the frame is does not count (control contract, rule 3).
 3. The input controller sends it: a drive as 250 ms leases renewed until a newer hold or a stop, a bounded move for its own duration.
-4. The bridge reports when the game thread applied the input, not only that it queued it (`GET /input`). That report, the outcome and the newest frame return to the conversation as an event.
+4. The bridge reports when the game thread applied the input, not only that it queued it (`GET /input`). That report and the outcome return to the conversation as an event. A direct-action completion includes the newest frame only when its capture is proven to follow the applied input; otherwise the completion is text-only and does not wait for a frame.
 
 ### What wakes the mind
 

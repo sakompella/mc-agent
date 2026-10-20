@@ -3,9 +3,11 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Value } from "typebox/value";
 import { type AssistantMessage, fauxAssistantMessage, fauxText, fauxToolCall, type Message, type TranscriptContext } from "@earendil-works/pi-ai";
-import type { Direction, SessionEvent } from "../src/domain.ts";
+import type { ActionOutcome, Direction, SessionEvent } from "../src/domain.ts";
 import { degrees, liveActions, nothingDelegated } from "../src/domain.ts";
-import { commandId, instant, text } from "../src/ids.ts";
+import { bridgeInstant, commandId, instant, text } from "../src/ids.ts";
+import type { HubFrame } from "../src/observation.ts";
+import { pictureNotes } from "../src/picture-notes.ts";
 import { carefulText } from "../src/policy/careful.ts";
 import { DecisionError, type InstinctResult } from "../src/policy/policy.ts";
 import type { MovementScript } from "../src/policy/scripted.ts";
@@ -288,6 +290,184 @@ describe("for any order of events, whichever mode runs", () => {
 			{ testCases: 25 },
 		);
 	}, 120_000);
+});
+
+describe("direct completion pictures", () => {
+	const look = { intent: { kind: "look", yaw: degrees(30), pitch: degrees(0), overMs: 0 }, stopWhen: [], reason: text("look", 60) } as const;
+
+	/** Record the input at the conversation seam, before image limiting or a model's reply. */
+	function captureInputs(h: Harness) {
+		const inputs: Parameters<typeof h.runtime.controller.root.submit>[0][] = [];
+		const submit = h.runtime.controller.root.submit.bind(h.runtime.controller.root);
+		h.runtime.controller.root.submit = async (input, context) => {
+			inputs.push(input);
+
+			return submit(input, context);
+		};
+
+		return inputs;
+	}
+
+	/** Admit and acknowledge without starting the input controller, so frame arrival and terminal delivery can be ordered independently. */
+	async function appliedLook(h: Harness) {
+		const frame = h.runtime.hub.latest();
+
+		if (frame === null) throw new Error("the run needs its opening picture");
+		await h.runtime.controller.dispatch({ kind: "direct", observation: frame.observation, proposal: look });
+		const held = h.runtime.state.control.pulse;
+
+		if (held?.kind !== "proposed") throw new Error("the look should be proposed");
+		await h.runtime.controller.dispatch({ kind: "action", action: held.action.id, state: { kind: "running", action: held.action, command: commandId(`c-${held.action.id}`), appliedAt: bridgeInstant(h.sim.bridgeNow()), appliedLocal: instant(h.clock.now()) } });
+
+		return held.action;
+	}
+
+	test("a completion attaches a picture and its notes only when its capture is strictly after acknowledged input", async () => {
+		const h = await idleRun();
+		const inputs = captureInputs(h);
+		const original = h.runtime.hub.latest();
+
+		if (original === null) throw new Error("the run needs its opening picture");
+		let latest: HubFrame = original;
+		h.runtime.hub.latest = () => latest;
+		await hegel.testAsync(async (tc) => {
+			const action = await appliedLook(h);
+			const receipt = h.runtime.state.control.applied.find((input) => input.action === action.id);
+
+			if (receipt === undefined) throw new Error("the look should have an application receipt");
+			const age = tc.draw(gs.integers({ minValue: 0, maxValue: 10_000 }));
+			const captureOffset = tc.draw(gs.sampledFrom([-10_000, -1, 0, 1, 10_000]));
+			latest = {
+				...original,
+				observation: { ...original.observation, receivedAt: instant(receipt.at + age + captureOffset), captureAgeUpperMs: age },
+				crosshair: { kind: "target", name: "Stone", blocks: tc.draw(gs.integers({ minValue: 1, maxValue: 12 })) },
+				heightGrid: { turn: "grid lined up with your view", rows: Array.from({ length: 5 }, () => ["0", "0", "0", "0", "0"]) },
+				entities: [{ kind: "Cow", across: "left", height: "middle", blocks: 3 }],
+			};
+			const transition = await h.runtime.controller.dispatch({ kind: "action", action: action.id, state: { kind: "terminal", id: action.id, action, outcome: { kind: "expired" } } });
+			const pending = tc.draw(gs.booleans());
+
+			if (pending) await h.runtime.controller.dispatch({ kind: "direct", observation: latest.observation, proposal: look });
+			await h.drive(h.runtime.apply(transition));
+			const input = inputs.at(-1);
+
+			if (input?.type !== "input" || !Array.isArray(input.content)) throw new Error("the completion should be a user input");
+			const image = input.content.filter((block) => block.type === "image");
+			const attach = captureOffset > 0 && !pending;
+			expect(image).toHaveLength(attach ? 1 : 0);
+			expect(input.content.slice(2)).toEqual(attach ? pictureNotes(latest).map((text) => ({ type: "text", text })) : []);
+
+			if (attach) expect(image[0]?.data).toBe(Buffer.from(h.store.read(latest.observation.image).unwrap("image")).toString("base64"));
+		});
+	});
+
+	test("an old latest picture is omitted immediately; a later frame causes no duplicate completion, and the normal idle wake carries the latest picture", async () => {
+		const h = await idleRun();
+		const inputs = captureInputs(h);
+		h.sim.faults.stallMode = "frozen";
+		h.sim.faults.stallFramesUntil = Number.POSITIVE_INFINITY;
+		const original = h.runtime.hub.latest();
+		expect(original).not.toBeNull();
+		await h.drive(h.runtime.direct(look.intent, "look"));
+		await h.run(500, 50);
+		const completions = () => inputs.filter((input) => input.type === "input" && Array.isArray(input.content) && input.content.some((block) => block.type === "text" && block.text.startsWith("Your action finished")));
+		expect(completions()).toHaveLength(1);
+		const completion = completions()[0];
+
+		if (completion?.type !== "input" || !Array.isArray(completion.content)) throw new Error("the completion should be delivered");
+		expect(completion.content).toHaveLength(1);
+		const terminal = h.runtime.state.control.pulse;
+
+		if (terminal?.kind !== "terminal") throw new Error("the input must end without waiting for a picture");
+		await h.drive(h.runtime.dispatch({ kind: "action", action: terminal.id, state: terminal }));
+		expect(completions()).toHaveLength(1);
+		h.sim.faults.stallFramesUntil = 0;
+		await h.run(1000, 50);
+		expect(h.runtime.hub.latest()?.observation.id).not.toBe(original?.observation.id);
+		expect(completions()).toHaveLength(1);
+		expect(idleWakes(await h.runtime.controller.journal())).toHaveLength(0);
+		await h.run(IDLE_WAKE_MS + 4000, 50);
+		expect(completions()).toHaveLength(1);
+		expect(idleWakes(await h.runtime.controller.journal())).toHaveLength(1);
+		const wake = inputs.find((input) => input.type === "input" && Array.isArray(input.content) && input.content.some((block) => block.type === "text" && block.text.startsWith("Nothing has reached you")));
+		expect(wake?.type === "input" && Array.isArray(wake.content) && wake.content.some((block) => block.type === "image")).toBe(true);
+		expect(h.errors).toEqual([]);
+	});
+
+	test("delayed delivery uses the completed receipt even after its slot is overwritten, and omits the picture once that receipt is evicted", async () => {
+		const h = await idleRun();
+		const inputs = captureInputs(h);
+		const action = await appliedLook(h);
+		const completion = await h.runtime.controller.dispatch({ kind: "action", action: action.id, state: { kind: "terminal", id: action.id, action, outcome: { kind: "expired" } } });
+		const later = await appliedLook(h);
+		await h.runtime.controller.dispatch({ kind: "action", action: later.id, state: { kind: "terminal", id: later.id, action: later, outcome: { kind: "expired" } } });
+		await h.run(300, 50);
+		await h.drive(h.runtime.apply(completion));
+		const first = inputs.at(-1);
+		expect(first?.type === "input" && Array.isArray(first.content) && first.content.some((block) => block.type === "image")).toBe(true);
+
+		const evicted = await appliedLook(h);
+		const delayed = await h.runtime.controller.dispatch({ kind: "action", action: evicted.id, state: { kind: "terminal", id: evicted.id, action: evicted, outcome: { kind: "expired" } } });
+
+		for (let i = 0; i < 8; i++) {
+			const newer = await appliedLook(h);
+			await h.runtime.controller.dispatch({ kind: "action", action: newer.id, state: { kind: "terminal", id: newer.id, action: newer, outcome: { kind: "expired" } } });
+		}
+
+		expect(h.runtime.state.control.applied.some((input) => input.action === evicted.id)).toBe(false);
+		await h.run(300, 50);
+		await h.drive(h.runtime.apply(delayed));
+		const last = inputs.at(-1);
+		expect(last?.type === "input" && Array.isArray(last.content) && last.content.some((block) => block.type === "image")).toBe(false);
+	});
+
+	test("a never-applied action has no result picture, while an unknown-application notice keeps its existing latest picture", async () => {
+		const h = await idleRun();
+		const inputs = captureInputs(h);
+		const frame = h.runtime.hub.latest();
+
+		if (frame === null) throw new Error("the run needs its opening picture");
+		const outcomes: ActionOutcome[] = [{ kind: "rejected", reason: "never-applied" }, { kind: "application-unknown", command: null }];
+
+		for (const outcome of outcomes) {
+			await h.runtime.controller.dispatch({ kind: "direct", observation: frame.observation, proposal: look });
+			const held = h.runtime.state.control.pulse;
+
+			if (held?.kind !== "proposed") throw new Error("the look should be proposed");
+			await h.drive(h.runtime.dispatch({ kind: "action", action: held.action.id, state: { kind: "terminal", id: held.action.id, action: held.action, outcome } }));
+			const input = inputs.at(-1);
+			expect(input?.type === "input" && Array.isArray(input.content) && input.content.some((block) => block.type === "image")).toBe(outcome.kind === "application-unknown");
+		}
+	});
+
+	test("terminal notices keep their urgency, rejected completions happen once, and superseded or late terminals add no completion", () => {
+		const outcomes: ActionOutcome[] = [{ kind: "rejected", reason: "never-applied" }, { kind: "application-unknown", command: null }];
+		const rig = new Rig().boot();
+
+		for (const outcome of outcomes) {
+			rig.send({ kind: "direct", observation: rig.observation(), proposal: look });
+			const held = rig.state.control.pulse;
+
+			if (held?.kind !== "proposed") throw new Error("the look should be proposed");
+			const terminal = { kind: "action", action: held.action.id, state: { kind: "terminal", id: held.action.id, action: held.action, outcome } } as const;
+			const notices = rig.send(terminal).effects.flatMap((effect) => effect.kind === "notify" ? [effect.notice] : []);
+			expect(notices).toHaveLength(1);
+			expect(notices[0]?.urgent).toBe(outcome.kind === "application-unknown");
+			expect(notices[0]?.frame).toEqual(outcome.kind === "application-unknown" ? true : { afterAction: held.action.id });
+
+			if (outcome.kind !== "application-unknown") expect(rig.send(terminal).effects).toEqual([]);
+		}
+
+		rig.send({ kind: "direct", observation: rig.observation(), proposal: look });
+		const old = rig.state.control.pulse;
+		rig.send({ kind: "direct", observation: rig.observation(), proposal: look });
+		const replacement = rig.state.control.pulse;
+
+		if (old?.kind !== "proposed" || replacement?.kind !== "proposed") throw new Error("both looks should have been proposed");
+		const terminal = { kind: "action", action: old.action.id, state: { kind: "terminal", id: old.action.id, action: old.action, outcome: { kind: "superseded", by: replacement.action.id } } } as const;
+		expect(rig.send(terminal).effects).toEqual([]);
+		expect(rig.send({ ...terminal, state: { ...terminal.state, outcome: { kind: "expired" } } }).effects).toEqual([]);
+	});
 });
 
 /** The turns the mind was given for being idle, as the session journaled them. */
