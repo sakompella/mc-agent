@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import dev.hegel.Generators.booleans
 import dev.hegel.Generators.composite
 import dev.hegel.Generators.doubles
+import dev.hegel.Generators.integers
 import dev.hegel.Generators.lists
 import dev.hegel.Generators.longs
 import dev.hegel.Generators.sampledFrom
@@ -203,8 +204,13 @@ class InputRequestTest {
         rejects(Gson().toJson(mapOf("hold" to listOf("forward", name))))
     }
 
-    private fun clickFields(click: ClickRequest): Map<String, Any> =
-        mapOf("x" to click.x, "y" to click.y, "button" to click.button.wire, "shift" to click.shift, "screen" to click.screen)
+    private fun clickFields(click: ClickRequest): Map<String, Any> {
+        val target = when (val target = click.target) {
+            is ClickTarget.Point -> mapOf("x" to target.x, "y" to target.y)
+            is ClickTarget.Slot -> mapOf("slot" to target.index)
+        }
+        return target + mapOf("button" to click.button.wire, "shift" to click.shift, "screen" to click.screen)
+    }
 
     private fun clickBody(fields: Map<String, Any?>): String = Gson().newBuilder().serializeNulls().create().toJson(mapOf("click" to fields))
 
@@ -215,20 +221,42 @@ class InputRequestTest {
     }
 
     @HegelTest
+    fun everyValidSlotClickSurvivesTheWire(tc: TestCase) {
+        val click = tc.draw(slotClicks, "click")
+        assertEquals(InputRequest(click = click), InputRequest.parse(clickBody(clickFields(click))))
+    }
+
+    @HegelTest
+    fun aSlotCannotBeCombinedWithEitherPointCoordinate(tc: TestCase) {
+        val click = tc.draw(slotClicks, "click")
+        val axis = tc.draw(sampledFrom(listOf("x", "y")), "axis")
+        rejects(clickBody(clickFields(click) + (axis to tc.draw(fractions))))
+        rejects(clickBody(clickFields(click) + mapOf("x" to tc.draw(fractions), "y" to tc.draw(fractions))))
+    }
+
+    @HegelTest
+    fun anOutOfRangeSlotIsRejected(tc: TestCase) {
+        val slot = tc.draw(integers(), "slot")
+        tc.assume(slot !in 0..999)
+        rejects(clickBody(mapOf("slot" to slot, "screen" to 1)))
+        assertThrows<IllegalArgumentException> { ClickTarget.Slot(slot) }
+    }
+
+    @HegelTest
     fun aClickOutsideTheFrameIsRejected(tc: TestCase) {
         val click = tc.draw(clicks, "click")
         val outside = tc.draw(doubles().min(-1e6).max(1e6), "outside")
         tc.assume(outside < 0.0 || outside > 1.0)
         val axis = tc.draw(sampledFrom(listOf("x", "y")), "axis")
         rejects(clickBody(clickFields(click) + (axis to outside)))
-        assertThrows<IllegalArgumentException> { ClickRequest(outside, click.y, click.button, click.shift, click.screen) }
+        assertThrows<IllegalArgumentException> { ClickRequest(ClickTarget.Point(outside, (click.target as ClickTarget.Point).y), click.button, click.shift, click.screen) }
     }
 
     @HegelTest
     fun anyUnknownClickFieldIsRejected(tc: TestCase) {
         val click = tc.draw(clicks, "click")
         val field = tc.draw(text(), "field")
-        tc.assume(field !in clickFields(click).keys)
+        tc.assume(field !in clickFields(click).keys && field != "slot")
         rejects(clickBody(clickFields(click) + (field to 1)))
     }
 
@@ -243,9 +271,11 @@ class InputRequestTest {
     @Test
     fun aClickNeedsAPointAndAScreenAndTakesLeftWithoutShiftByDefault() {
         val minimal = InputRequest.parse("""{"click":{"x":0.5,"y":1,"screen":7}}""")
-        assertEquals(ClickRequest(0.5, 1.0, ClickButton.LEFT, shift = false, screen = 7), minimal.click)
+        assertEquals(ClickRequest(ClickTarget.Point(0.5, 1.0), ClickButton.LEFT, shift = false, screen = 7), minimal.click)
         assertEquals(null, InputRequest.parse("{}").click)
-        for (body in listOf("""{"click":null}""", """{"click":5}""", """{"click":[]}""", """{"click":{}}""",
+        for (body in listOf("""{"click":{"slot":null,"screen":1}}""", """{"click":{"slot":"1","screen":1}}""",
+            """{"click":{"slot":0.5,"screen":1}}""", """{"click":{"slot":0,"slot":1,"screen":1}}""",
+            """{"click":{"slot":0}}""", """{"click":{"slot":true,"screen":1}}""", """{"click":null}""", """{"click":5}""", """{"click":[]}""", """{"click":{}}""",
             """{"click":{"x":0.5,"y":0.5}}""", """{"click":{"x":0.5,"screen":1}}""", """{"click":{"y":0.5,"screen":1}}""",
             """{"click":{"x":0.5,"y":0.5,"screen":0}}""", """{"click":{"x":0.5,"y":0.5,"screen":-1}}""",
             """{"click":{"x":0.5,"y":0.5,"screen":1.5}}""", """{"click":{"x":0.5,"y":0.5,"screen":"1"}}""",

@@ -75,7 +75,7 @@ export function renderScreenState(state: ScreenState): string {
 	else parts.push(`Health ${hud.health}, hunger ${hud.hunger}, armor ${hud.armor}${hud.air === null ? "" : `, air ${hud.air}`}, XP level ${hud.xpLevel}.`);
 
 	if (state.slots.length > 0) {
-		parts.push("Open slots:", ...state.slots.filter((s) => s.item !== null).map((s) => `- slot ${s.slot}: ${s.count} ${s.item}${s.tooltip === null ? "" : ` (${s.tooltip})`}`));
+		parts.push("Open slots:", ...state.slots.map((s) => `- slot ${s.slot}: ${s.item === null ? "empty" : `${s.count} ${s.item}${s.tooltip === null ? "" : ` (${s.tooltip})`}`}`));
 	}
 
 	return parts.join("\n");

@@ -748,6 +748,27 @@ describe("the GUI controller on Sonnet", () => {
 		expect(done).toMatchObject({ kind: "done", ok: true, outcome: "closed the inventory" });
 	});
 
+	test("slot clicks preserve the target, button, modifier and frame evidence, and never accept a mixed point target", () => {
+		hegel.test((tc) => {
+			const slot = tc.draw(gs.integers({ minValue: 0, maxValue: 999 }));
+			const button = tc.draw(gs.sampledFrom(["left", "right"] as const));
+			const modifier = tc.draw(gs.sampledFrom(["none", "shift"] as const));
+			const answer = { action: "click", slot, button, modifier };
+			const parsed = parseGuiAnswer(JSON.stringify(answer), packet, null).unwrap("slot click");
+			expect(parsed.kind === "act" && parsed.proposal.intent).toEqual({ kind: "ui-click", at: { slot }, button, modifier, screenEvidence: packet.observation });
+			expect(parseGuiAnswer(JSON.stringify({ ...answer, x: 0.5, y: 0.5 }), packet, null).isErr()).toBe(true);
+		});
+	});
+
+	test("slot clicks require a menu index in the supported range", () => {
+		hegel.test((tc) => {
+			const slot = tc.draw(gs.integers());
+			expect(parseGuiAnswer(JSON.stringify({ action: "click", slot }), packet, null).isOk()).toBe(slot >= 0 && slot <= 999);
+		});
+
+		for (const slot of [null, "9", 1.5]) expect(parseGuiAnswer(JSON.stringify({ action: "click", slot }), packet, null).isErr()).toBe(true);
+	});
+
 	test("anything else is a parse failure, never an action", () => {
 		for (const bad of ["close it", '{"action":"drag"}', '{"action":"click","x":2,"y":0}', '{"action":"key","key":"drop"}', '{"action":"done"}', "[1]"]) {
 			const parsed = parseGuiAnswer(bad, packet, null);

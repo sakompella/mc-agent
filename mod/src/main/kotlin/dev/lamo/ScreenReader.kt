@@ -83,9 +83,9 @@ internal object ScreenReader {
     }
 
     private fun slots(screen: Screen): List<SlotItem> {
-        val menu = (screen as AbstractContainerScreen<*>).menu
-        return menu.slots
-            .filter { it.isActive && it.hasItem() }
-            .map { SlotItem(it.index, it.item.hoverName.string, it.item.count) }
+        return ContainerSlots.visible(screen).map { slot ->
+            if (slot.hasItem()) SlotItem(slot.index, slot.item.hoverName.string, slot.item.count)
+            else SlotItem(slot.index, null, 0)
+        }
     }
 }

@@ -11,12 +11,13 @@ import { callUsageOf, HttpError, MessagesUsage } from "./wire.ts";
 
 /**
  * The GUI controller's system text. It is short on purpose: the controller sees one screen at a time and does one thing per answer. The screen
- * text is a hint about what is open, not a way to operate it. The controller works from the picture with bounded clicks and keys.
+ * text identifies visible slots. The controller works from the picture and that text with bounded clicks and keys.
  */
 export const GUI_SYSTEM_PROMPT = `You operate menus in Minecraft for lamo, the agent. You see one picture of the game screen, a short text about what the screen shows, what the agent asked for, and your own last actions. Do one small thing at a time.
 
 Reply with exactly one JSON object and nothing else:
 - {"action":"click","x":0.5,"y":0.4,"button":"left","modifier":"none"} clicks a point. x and y are fractions of the picture's width and height from the top left. button is left or right. modifier is none or shift.
+- {"action":"click","slot":9,"button":"left","modifier":"none"} clicks the visible menu slot with that number. Use the slot numbers in the screen text, including empty destinations. Left click picks up or places a stack. Right click takes half or places one. Shift-click transfers a stack as in the game. Craft by placing ingredients in the visible crafting grid and clicking its result.
 - {"action":"key","key":"close_screen"} presses a key. key is close_screen, inventory, or hotbar-1 to hotbar-9.
 - {"action":"done","ok":true,"outcome":"what you did and what the screen shows now"} when the request is met, or when the screen is the game world and there is nothing left to do.
 - {"action":"done","ok":false,"outcome":"why you cannot continue"} when you are stuck or the request cannot be done.
@@ -35,7 +36,12 @@ const fail = (why: "parse" | "transport" | "refused" | "timeout" | "aborted", me
 
 const Fraction = Type.Number({ minimum: 0, maximum: 1 });
 
-const ClickSchema = Type.Object({ action: Type.Literal("click"), x: Fraction, y: Fraction, button: Type.Optional(Type.Union([Type.Literal("left"), Type.Literal("right")])), modifier: Type.Optional(Type.Union([Type.Literal("none"), Type.Literal("shift")])), reason: Type.Optional(Type.String()) });
+const ClickFields = { action: Type.Literal("click"), button: Type.Optional(Type.Union([Type.Literal("left"), Type.Literal("right")])), modifier: Type.Optional(Type.Union([Type.Literal("none"), Type.Literal("shift")])), reason: Type.Optional(Type.String()) };
+
+const ClickSchema = Type.Union([
+	Type.Object({ ...ClickFields, x: Fraction, y: Fraction }, { additionalProperties: false }),
+	Type.Object({ ...ClickFields, slot: Type.Integer({ minimum: 0, maximum: 999 }) }, { additionalProperties: false }),
+]);
 
 const KeySchema = Type.Object({ action: Type.Literal("key"), key: Type.Union([Type.Literal("close_screen"), Type.Literal("inventory"), ...HOTBAR_KEYS.map((k) => Type.Literal(k))]), reason: Type.Optional(Type.String()) });
 
@@ -79,7 +85,7 @@ export function parseGuiAnswer(reply: string, packet: GuiPacket, usage: CallUsag
 	const act = (proposal: ActionProposal): Result<GuiAnswer, DecisionError> => Result.ok({ kind: "act", proposal, usage });
 
 	if (raw.action === "click") {
-		return act({ intent: { kind: "ui-click", at: { x: raw.x, y: raw.y }, button: raw.button ?? "left", modifier: raw.modifier ?? "none", screenEvidence: packet.observation }, stopWhen: [], reason: text(raw.reason ?? "click", 60) });
+		return act({ intent: { kind: "ui-click", at: "slot" in raw ? { slot: raw.slot } : { x: raw.x, y: raw.y }, button: raw.button ?? "left", modifier: raw.modifier ?? "none", screenEvidence: packet.observation }, stopWhen: [], reason: text(raw.reason ?? "click", 60) });
 	}
 
 	if (raw.action === "key") return act({ intent: { kind: "tap", key: raw.key }, stopWhen: [], reason: text(raw.reason ?? raw.key, 60) });
