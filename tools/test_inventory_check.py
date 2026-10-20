@@ -114,12 +114,60 @@ class InventoryCheckTests(unittest.TestCase):
                 ]
                 check.restore_fixture(rcon, bridge)
                 self.assertFalse(record.exists())
-                world.assert_called_once_with(rcon)
+                world.assert_called_once_with(rcon, inventory_check=True)
             calls = [call.args[0] for call in rcon.require.call_args_list]
             self.assertTrue(
                 any("weapon.offhand from block" in command for command in calls)
             )
             bridge.input.assert_any_call({"tap": ["hotbar_3"]})
+
+    def test_saved_pose_round_trips_without_exponent_notation(self):
+        poses = [
+            [
+                29999999.12345678,
+                77.12345678901234,
+                -12345678.98765432,
+                179.123456789,
+                -89.987654321,
+            ],
+            [0.0000001, -0.00000002, 1.2345678901234567, 0.0000003, -0.0000004],
+        ]
+        for pose in poses:
+            with self.subTest(pose=pose), tempfile.TemporaryDirectory() as directory:
+                out = Path(directory)
+                record = out / "inventory.json"
+                values = {
+                    "Pos": json.dumps(pose[:3]),
+                    "Rotation": json.dumps(pose[3:]),
+                    "Dimension": '"minecraft:overworld"',
+                    "playerGameType": "0",
+                    "SelectedItemSlot": "0",
+                }
+                rcon, bridge = Mock(), Mock()
+                rcon.command.return_value = "Test failed"
+                with (
+                    patch.object(check, "RECORD", record),
+                    patch.object(check.run, "CHANGES", out / "world.json"),
+                    patch.object(check.run, "RESPAWN_RECORD", out / "respawn.json"),
+                    patch.object(check.run, "save_world") as save_world,
+                    patch.object(check.run, "restore_world") as restore_world,
+                    patch.object(
+                        check, "entity_value", side_effect=lambda _, field: values[field]
+                    ),
+                    patch.object(check, "set_game_mode"),
+                ):
+                    check.save_fixture(rcon, out)
+                    self.assertEqual(json.loads(record.read_text())["pose"], pose)
+                    check.restore_fixture(rcon, bridge)
+                    save_world.assert_called_once_with(rcon, inventory_check=True)
+                    restore_world.assert_called_once_with(rcon, inventory_check=True)
+                command = rcon.require.call_args.args[0]
+                arguments = command.split(" run tp ")[1].split()[1:]
+                self.assertEqual(len(arguments), 5)
+                for argument in arguments:
+                    self.assertRegex(argument, r"^-?[0-9]+(?:\.[0-9]+)?$")
+                self.assertEqual(list(map(float, arguments)), pose)
+                self.assertFalse(record.exists())
 
     def test_noop_game_mode_is_accepted_only_when_actual_mode_matches(self):
         with tempfile.TemporaryDirectory() as directory:

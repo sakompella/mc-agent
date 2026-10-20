@@ -291,6 +291,22 @@ class RespawnRecord(unittest.TestCase):
         run.restore_world(self.rcon)
         self.assertEqual(run.read_respawn(self.rcon), run.Respawn(12, 70, -5, 90.0, 0.0))
 
+    def test_inventory_recovery_blocks_generic_restore_and_new_arena_backup(self):
+        inventory = self.record.with_name("inventory.json")
+        inventory.write_text('{"inventory_ready": true}')
+        run.CHANGES.write_text("{}")
+        respawn = json.dumps(run.asdict(run.WORLD_SPAWN))
+        self.record.write_text(respawn)
+        with mock.patch.object(run, "INVENTORY_RECORD", inventory):
+            for recover in (run.restore_world, run.save_world):
+                with self.subTest(recover=recover.__name__):
+                    with self.assertRaisesRegex(run.RunFailed, "inventory_check.py --restore"):
+                        recover(self.rcon)
+                    self.assertEqual(FakeRcon.sent, [])
+                    self.assertEqual(inventory.read_text(), '{"inventory_ready": true}')
+                    self.assertEqual(run.CHANGES.read_text(), "{}")
+                    self.assertEqual(self.record.read_text(), respawn)
+
     def test_without_a_record_a_restore_sends_nothing(self):
         run.restore_world(self.rcon)
         self.assertEqual(FakeRcon.sent, [])

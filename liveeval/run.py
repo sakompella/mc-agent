@@ -56,6 +56,7 @@ LOG_DIR = ROOT / "logs" / "agent"
 RUNS_DIR = ROOT / "logs" / "runs"
 CHANGES = LOG_DIR / "live_world_changes.json"
 RESPAWN_RECORD = LOG_DIR / "live_respawn.json"  # the player's spawnpoint from before a run or session moved it
+INVENTORY_RECORD = ROOT / "run" / "inventory-check.json"
 ARENA_LOCK = ROOT / "run" / "arena.lock"
 LEGACY_NAMES = ("gold", "lava", "search")  # seed 0 of these families, the scenarios from before seeded scenes
 
@@ -271,13 +272,13 @@ def backup_corner(box: tuple[int, ...] = BOX) -> tuple[int, int, int, int, int, 
     return x0 + BACKUP_DX, BACKUP_Y, z0, x1 + BACKUP_DX, BACKUP_Y + y1 - y0, z1
 
 
-def save_world(rcon: Rcon) -> None:
+def save_world(rcon: Rcon, *, inventory_check: bool = False) -> None:
     """Copy the test box to the far backup box, then record that, so `restore` is exact. A crash before the record leaves only a harmless copy.
 
     A record already on disk means an earlier run died with the scene still built. Its backup is the real arena, so it goes back first.
     Otherwise the scene would be copied over the backup and become the arena for good.
     """
-    restore_world(rcon)
+    restore_world(rcon, inventory_check=inventory_check)
     x0, y0, z0, x1, y1, z1 = BOX
     bx0, by0, bz0, bx1, _, bz1 = backup_corner()
     rcon.command(f"forceload add {x0} {z0} {x1} {z1}")
@@ -287,9 +288,11 @@ def save_world(rcon: Rcon) -> None:
     CHANGES.write_text(json.dumps({"box": BOX, "backup_dx": BACKUP_DX}))
 
 
-def restore_world(rcon: Rcon) -> None:
+def restore_world(rcon: Rcon, *, inventory_check: bool = False) -> None:
     """Put the saved box back and clear the backup, then the recorded spawnpoint. Does nothing to the box when no backup is recorded, so it never
-    copies air over the arena."""
+    copies air over the arena. Only the inventory check may restore while its record exists; it owns the item/arena recovery order."""
+    if INVENTORY_RECORD.exists() and not inventory_check:
+        raise RunFailed("inventory check needs recovery; run python tools/inventory_check.py --restore first")
     try:
         restore_box(rcon)
     finally:
