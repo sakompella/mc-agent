@@ -12,7 +12,7 @@ import { carefulText } from "../src/policy/careful.ts";
 import { DecisionError, type InstinctResult } from "../src/policy/policy.ts";
 import type { MovementScript } from "../src/policy/scripted.ts";
 import { checkBridgeLog } from "../src/sim/game-sim.ts";
-import { initialSession, reduce } from "../src/reduce.ts";
+import { initialSession, reduce, replay } from "../src/reduce.ts";
 import { Harness, type HarnessOptions, SESSION_ID, SIM_PROFILE } from "../src/sim/harness.ts";
 import { IDLE_WAKE_MS } from "../src/runtime.ts";
 import { agentTools } from "../src/agent-tools.ts";
@@ -104,6 +104,26 @@ describe("the controller hears of the mind's direct actions", () => {
 });
 
 describe("periodic mind observations", () => {
+	test("observing any active instruction changes no control state, refuses old revisions, and replays", () => {
+		hegel.test((tc) => {
+			const mode = tc.draw(gs.sampledFrom(MODES));
+			const delay = tc.draw(gs.integers({ minValue: 0, maxValue: 300_000 }));
+			const rig = new Rig().boot(undefined, "", mode).instruct();
+			const instruction = rig.state.control.instruction;
+
+			if (instruction === null) throw new Error("instruction required");
+			const control = rig.state.control;
+			const observed = rig.advance(delay).send({ kind: "mind-observe", instructionRevision: instruction.revision, observation: rig.observation() });
+			expect(observed.state.control).toEqual(control);
+			expect(observed.effects).toHaveLength(1);
+			expect(observed.effects[0]?.kind).toBe("notify");
+			rig.instruct("new instruction");
+			const obsolete = rig.send({ kind: "mind-observe", instructionRevision: instruction.revision, observation: rig.observation() });
+			expect(obsolete.effects).toEqual([]);
+			expect(replay(initialSession(rig.state.id, rig.state.profile), rig.journal)).toEqual(rig.state);
+		});
+	});
+
 	for (const actionMode of MODES) {
 		test(`in ${actionMode}, a configured cadence sends only newer proven pictures and keeps the instruction`, async () => {
 			const h = await session({ ...world(actionMode), mindObserveMs: 1000 });
@@ -117,6 +137,7 @@ describe("periodic mind observations", () => {
 			expect(new Set(frames).size).toBe(frames.length);
 			expect(h.runtime.submissions).toBeGreaterThan(initial);
 			expect(h.runtime.state.control.instruction?.revision).toBe(instruction?.revision);
+
 			for (const { notice } of observations) {
 				expect(notice.onlyIfIdle).toBe(true);
 				expect(notice.text).toContain("Action mode:");
@@ -125,13 +146,79 @@ describe("periodic mind observations", () => {
 		});
 	}
 
-	test("off by default, while reconsider turns cannot postpone the independent observation cadence", async () => {
+	test("off by default, while repeated reconsider calls cannot postpone configured observations", async () => {
 		const off = await session(world("careful"));
 		await off.run(2500, 50);
-		expect(off.runtime.notices.some(({ notice }) => notice.text.startsWith("Periodic observation"))).toBe(false);
+		expect(off.runtime.notices.some(({ notice }) => notice.observation !== undefined)).toBe(false);
 		const on = await session({ ...world("careful"), mindObserveMs: 1000 });
-		await on.run(3000, 50);
-		expect(on.runtime.notices.some(({ notice }) => notice.text.startsWith("Periodic observation"))).toBe(true);
+
+		for (let i = 0; i < 8; i++) {
+			await on.runtime.reconsider(300);
+			on.runtime.onTurn(fauxAssistantMessage(fauxText("waiting")));
+			await on.run(500, 50);
+		}
+
+		expect(on.runtime.notices.filter(({ notice }) => notice.observation !== undefined).length).toBeGreaterThanOrEqual(2);
+	});
+
+	test("a frozen frame is not resent while a slow movement call still permits observations", async () => {
+		const h = await session({ ...world("careful"), mindObserveMs: 1000, movementLatencyMs: () => 6000 });
+		await h.run(1500, 50);
+		const before = h.runtime.notices.filter(({ notice }) => notice.observation !== undefined);
+		expect(before.length).toBeGreaterThan(0);
+		const current = h.runtime.hub.latest();
+
+		if (current === null) throw new Error("a frame is required");
+		const latest = h.runtime.hub.latest.bind(h.runtime.hub);
+		h.runtime.hub.latest = () => current;
+		await h.run(3500, 50);
+		const frozen = h.runtime.notices.filter(({ notice }) => notice.observation !== undefined);
+		expect(frozen.length - before.length).toBeLessThanOrEqual(1);
+		h.runtime.hub.latest = latest;
+		await h.run(4000, 50);
+		expect(h.runtime.notices.filter(({ notice }) => notice.observation !== undefined).length).toBeGreaterThan(frozen.length);
+	});
+
+	test("a delayed observation is dropped if its frame no longer shows all input", async () => {
+		const h = await session({ ...world("careful"), movementLatencyMs: () => 6000 });
+		await h.run(500, 50);
+		const frame = h.runtime.hub.latest();
+		const instruction = h.runtime.state.control.instruction;
+
+		if (frame === null || instruction === null) throw new Error("the run needs a frame and instruction");
+		const observation = await h.runtime.controller.dispatch({ kind: "mind-observe", instructionRevision: instruction.revision, observation: frame.observation });
+		const before = h.runtime.submissions;
+		await h.runtime.controller.dispatch({ kind: "direct", observation: frame.observation, proposal: { intent: { kind: "look", yaw: degrees(10), pitch: degrees(0), overMs: 0 }, reason: text("look", 60), stopWhen: [] } });
+		await h.drive(h.runtime.apply(observation));
+		expect(h.runtime.submissions).toBe(before);
+	});
+
+	test("observations skip a busy mind instead of interrupting or queuing, then resume on the cadence", async () => {
+		const h = await session({ ...world("careful"), mindObserveMs: 1000 });
+		let thinking = false;
+		let interrupted = false;
+
+		const next = async (_context: TranscriptContext, options: { signal?: AbortSignal } | undefined): Promise<AssistantMessage> => {
+			h.faux.appendResponses([next]);
+			thinking = true;
+			options?.signal?.addEventListener("abort", () => { interrupted = true; }, { once: true });
+			await h.clock.sleep(4500);
+			thinking = false;
+
+			return fauxAssistantMessage(fauxText("read"));
+		};
+
+		h.faux.setResponses([next]);
+		await h.player("think about this");
+		await h.run(500, 50);
+		expect(thinking).toBe(true);
+		const count = h.runtime.notices.filter(({ notice }) => notice.observation !== undefined).length;
+		await h.run(3000, 50);
+		expect(interrupted).toBe(false);
+		expect(h.runtime.notices.filter(({ notice }) => notice.observation !== undefined)).toHaveLength(count);
+		await h.run(2500, 50);
+		expect(h.runtime.notices.filter(({ notice }) => notice.observation !== undefined).length - count).toBeLessThanOrEqual(1);
+		expect(h.errors).toEqual([]);
 	});
 });
 

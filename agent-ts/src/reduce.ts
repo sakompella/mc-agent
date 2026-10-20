@@ -618,10 +618,11 @@ function onTimer(d: Draft, e: Extract<SessionEvent, { kind: "timer" }>): void {
 
 function onMindObserve(d: Draft, e: Extract<SessionEvent, { kind: "mind-observe" }>): void {
 	const instruction = d.s.control.instruction;
+
 	if (instruction === null || instruction.revision !== e.instructionRevision) return;
 	recordFrame(d, e.observation);
 	const recent = d.s.recent.length === 0 ? "None." : d.s.recent.join("\n");
-	const notice: Notice = { urgent: false, text: `Periodic observation while the movement instruction remains active. Current instruction: \"${instruction.text}\". Recent outcomes:\n${recent}\n${statusText(d)}`, frame: true, onlyIfIdle: true, observation: e.observation.id };
+	const notice: Notice = { urgent: false, text: `Periodic observation while the movement instruction remains active. Current instruction: "${instruction.text}". Recent outcomes:\n${recent}\n${statusText(d)}`, frame: true, onlyIfIdle: true, observation: e.observation.id };
 	d.effects.push({ kind: "notify", notice });
 }
 

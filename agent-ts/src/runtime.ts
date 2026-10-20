@@ -10,7 +10,7 @@ import { buildSummary, type CompactionConfig, DEFAULT_COMPACTION, piPolicy, shou
 import { context, SessionController } from "./controller.ts";
 import { Controllers, type ControllersConfig } from "./controllers.ts";
 import { describeIntent, describeLayers } from "./describe.ts";
-import { type ActionMode, type ActionOutcome, type AcceptedAction, type AgentProfile, type AgentSession, type EventBody, type SessionEvent, type MotorIntent, type Notice, type OperatorCommand, type OutgoingChat, type Rect01, type RefusedDecision, type Transition, liveActions, nothingDelegated } from "./domain.ts";
+import { type ActionMode, type ActionOutcome, type AcceptedAction, type AgentProfile, type AgentSession, type EventBody, type SessionEvent, type MotorIntent, type Notice, type ObservationMeta, type OperatorCommand, type OutgoingChat, type Rect01, type RefusedDecision, type Transition, liveActions, nothingDelegated } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
 import type { BootId, SessionId } from "./ids.ts";
@@ -363,15 +363,18 @@ export class AgentRuntime implements ToolHost {
 
 		const requirement = notice.frame;
 		const latest = requirement === false ? null : this.hub.latest();
-		if (notice.observation !== undefined && latest?.observation.id !== notice.observation) return false;
+
+		if (notice.observation !== undefined && (latest?.observation.id !== notice.observation || !this.newerMindFrame(latest.observation))) return false;
 		const state = this.state;
 		const proven = notice.observation !== undefined ? latest !== null && pictureShowsInputs(state, latest.observation) : requirement === false || requirement === true || (state.control.applied.some((input) => input.action === requirement.afterAction) && latest !== null && pictureShowsInputs(state, latest.observation));
 		const frame = proven ? latest : null;
+
 		if (notice.observation !== undefined && frame === null) return false;
 		const content: UserInput = [{ type: "text", text: notice.text }];
 
 		if (frame !== null) {
 			const bytes = this.deps.store.read(frame.observation.image);
+
 			if (notice.observation !== undefined && bytes.isErr()) return false;
 
 			if (bytes.isOk()) {
@@ -391,10 +394,12 @@ export class AgentRuntime implements ToolHost {
 		}
 
 		this.notices.push({ cursor: this.state.cursor, notice });
+
 		if (frame !== null && content.some((block) => block.type === "image")) this.lastMindImage = { boot: frame.observation.bridgeBoot, seq: frame.observation.frameSeq, capturedAtUtc: frame.observation.capturedAtUtc };
 		this.submitted += 1;
 		this.mindActiveAt = this.deps.clock.now();
 		this.wakeAfterMs = null;
+
 		return true;
 	}
 
@@ -491,21 +496,27 @@ export class AgentRuntime implements ToolHost {
 		}
 	}
 
+	private newerMindFrame(frame: ObservationMeta): boolean {
+		const last = this.lastMindImage;
+
+		return last === null || (frame.bridgeBoot === last.boot ? frame.frameSeq > last.seq : frame.capturedAtUtc > last.capturedAtUtc);
+	}
+
 	/** Sends a current, proven frame at the configured cadence while an instruction is delegated. Busy turns are skipped, not queued. */
 	private observeInstruction(): void {
 		const interval = this.deps.mindObserveMs;
 		const now = this.deps.clock.now();
+
 		if (interval === undefined || interval === null || interval <= 0 || now - this.lastMindObserveAttemptAt < interval) return;
 		this.lastMindObserveAttemptAt = now;
-		const { instruction } = this.state.control;
+		const { instruction, owner } = this.state.control;
 		const frame = this.hub.latest();
-		if (instruction === null || frame === null || !pictureShowsInputs(this.state, frame.observation)) return;
+
+		if (owner !== "movement" || this.state.screen.kind !== "game" || instruction === null || frame === null || !pictureShowsInputs(this.state, frame.observation)) return;
+
 		if (this.mindObservationPending) return;
-		const last = this.lastMindImage;
-		if (last !== null) {
-			const newer = frame.observation.bridgeBoot === last.boot ? frame.observation.frameSeq > last.seq : frame.observation.capturedAtUtc > last.capturedAtUtc;
-			if (!newer) return;
-		}
+
+		if (!this.newerMindFrame(frame.observation)) return;
 		this.mindObservationPending = true;
 		this.track(this.controller.dispatchFrom((state) => state.control.instruction?.revision === instruction.revision ? { kind: "mind-observe", instructionRevision: instruction.revision, observation: frame.observation } : null).then((transition) => this.apply(transition)).finally(() => { this.mindObservationPending = false; }));
 	}

@@ -69,10 +69,13 @@ test("--mind-observe-seconds is optional and limited to 1–300 seconds", async 
 		const run = Bun.spawn(["bun", "run", MAIN, "walk forward", "--mind-observe-seconds", seconds], { cwd: tmpdir(), env: { PATH: process.env.PATH }, stdout: "pipe", stderr: "pipe" });
 		const stderr = await new Response(run.stderr).text();
 		expect(await run.exited).toBe(2);
+
 		return stderr;
 	};
-	for (const bad of ["0", "301", "1.5", "nope"]) expect(await stderrOf(bad)).toContain("--mind-observe-seconds must be a number from 1 to 300");
-	expect(await stderrOf("1")).toContain("ANTHROPIC_BASE_URL");
+
+	for (const bad of ["0", "301", "NaN", "Infinity", "nope"]) expect(await stderrOf(bad)).toContain("--mind-observe-seconds must be a number from 1 to 300");
+
+	for (const valid of ["1", "1.5", "300"]) expect(await stderrOf(valid)).toContain("ANTHROPIC_BASE_URL");
 });
 
 test("a --png-level outside the integers 0 to 9 stops with a plain message; one inside goes on to the Anthropic variables check", async () => {
