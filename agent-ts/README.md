@@ -151,4 +151,3 @@ Not built: profiling. For the client, Java Flight Recorder (`-XX:StartFlightReco
 ## Consequences
 
 Messages sent while the agent is down arrive when it starts again, provided the game kept them. A message in the buffer past 256 is lost, and the gap says how many. A game restart loses what the agent had not read, and the gap says so with no count. A delivery that fails inside a run is not retried until the next start, so a later message can be delivered before it. Reads of an older boot arriving after a newer one would move the cursor back, which the agent's own poll loop never produces because its polls do not overlap.
-
