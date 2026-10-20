@@ -17,6 +17,8 @@
     "WindowSizingMixin",
     "VulkanGlfwInitMixin",
     "KeyMappingAccessor",
+    "ContainerScreenAccessor",
+    "RecipeBookScreenAccessor",
     "ChatComponentMixin",
     "ChatDrawMixin",
     "ChatListenerMixin",

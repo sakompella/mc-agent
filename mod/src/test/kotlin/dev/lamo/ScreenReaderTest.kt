@@ -25,6 +25,8 @@ import net.minecraft.client.gui.screens.options.OptionsScreen
 import net.minecraft.client.gui.screens.options.SoundOptionsScreen
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class ScreenReaderTest {
@@ -34,6 +36,16 @@ class ScreenReaderTest {
 
     @Test
     fun inventoryScreens() = assertKind(ScreenKind.INVENTORY, InventoryScreen::class.java, CreativeModeInventoryScreen::class.java)
+
+    @Test
+    fun namedSlotsExcludeCreativeTabsAndNonContainerScreens() {
+        assertFalse(ContainerSlots.supported(CreativeModeInventoryScreen::class.java))
+        assertFalse(ContainerSlots.supported(ChatScreen::class.java))
+        assertTrue(ContainerSlots.supported(InventoryScreen::class.java))
+        assertTrue(ContainerSlots.supported(ContainerScreen::class.java))
+        assertTrue(ContainerSlots.supported(CraftingScreen::class.java))
+        assertTrue(ContainerSlots.supported(FurnaceScreen::class.java))
+    }
 
     @Test
     fun craftingIsNotAGenericContainer() = assertKind(ScreenKind.CRAFTING, CraftingScreen::class.java)

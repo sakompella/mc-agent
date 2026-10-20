@@ -16,11 +16,24 @@ enum class ClickButton(val wire: String, val glfw: Int) {
     }
 }
 
-/** A click at a point of the frame, as fractions of its width and height from the top left, on the screen that [screen] numbers. */
-data class ClickRequest(val x: Double, val y: Double, val button: ClickButton, val shift: Boolean, val screen: Long) {
+/** Exactly one target on the open screen: a frame fraction or a menu slot index. */
+sealed interface ClickTarget {
+    data class Point(val x: Double, val y: Double) : ClickTarget {
+        init {
+            require(x in 0.0..1.0) { "click.x must be 0..1" }
+            require(y in 0.0..1.0) { "click.y must be 0..1" }
+        }
+    }
+
+    data class Slot(val index: Int) : ClickTarget {
+        init {
+            require(index in 0..999) { "click.slot must be 0..999" }
+        }
+    }
+}
+
+data class ClickRequest(val target: ClickTarget, val button: ClickButton, val shift: Boolean, val screen: Long) {
     init {
-        require(x in 0.0..1.0) { "click.x must be 0..1" }
-        require(y in 0.0..1.0) { "click.y must be 0..1" }
         require(screen >= 1) { "click.screen must be a positive integer" }
     }
 }
@@ -32,7 +45,7 @@ data class ClickRequest(val x: Double, val y: Double, val button: ClickButton, v
  * `release_all` (boolean) and `look`, an object with optional finite numbers `yaw_deg` and
  * `pitch_deg` (missing means 0). `hold_ms` is an optional integer 1..[MAX_HOLD_MS]: the keys in
  * `hold` are released that long after the request is applied (missing means held until released).
- * `click` is an object with `x` and `y` (finite numbers 0..1: the point of the frame, from its top left), `screen` (a positive integer: the
+ * `click` is an object with either `x` and `y` (finite numbers 0..1: the point of the frame, from its top left) or `slot` (integer 0..999), `screen` (a positive integer: the
  * `X-Screen-Id` of the frame the click was chosen on) and optional `button` (`left`, the default, or `right`) and `shift` (boolean, default
  * false). Unknown or duplicate fields, in the body, in `look` or in `click`, are rejected.
  */
@@ -148,6 +161,7 @@ data class InputRequest(
             require(reader.peek() == JsonToken.BEGIN_OBJECT) { "click must be an object" }
             var x: Double? = null
             var y: Double? = null
+            var slot: Int? = null
             var screen: Long? = null
             var button = ClickButton.LEFT
             var shift = false
@@ -159,6 +173,12 @@ data class InputRequest(
                 when (field) {
                     "x" -> x = readFraction(reader, field)
                     "y" -> y = readFraction(reader, field)
+                    "slot" -> {
+                        require(reader.peek() == JsonToken.NUMBER) { "click.slot must be an integer" }
+                        val value = reader.nextLong()
+                        require(value in 0..999) { "click.slot must be 0..999" }
+                        slot = value.toInt()
+                    }
                     "screen" -> {
                         require(reader.peek() == JsonToken.NUMBER) { "click.screen must be an integer" }
                         screen = reader.nextLong()
@@ -176,15 +196,18 @@ data class InputRequest(
                 }
             }
             reader.endObject()
-            return ClickRequest(
-                requireNotNull(x) { "click.x is missing" }, requireNotNull(y) { "click.y is missing" }, button, shift,
-                requireNotNull(screen) { "click.screen is missing" },
-            )
+            val target = if (slot != null) {
+                require(x == null && y == null) { "click must name either slot or x and y, not both" }
+                ClickTarget.Slot(slot)
+            } else {
+                ClickTarget.Point(requireNotNull(x) { "click.x is missing" }, requireNotNull(y) { "click.y is missing" })
+            }
+            return ClickRequest(target, button, shift, requireNotNull(screen) { "click.screen is missing" })
         }
 
         private fun readFraction(reader: JsonReader, field: String): Double {
             require(reader.peek() == JsonToken.NUMBER) { "click.$field must be a number" }
-            return reader.nextDouble() // strict mode rejects NaN/Infinity and overflow; ClickRequest checks the range
+            return reader.nextDouble() // strict mode rejects NaN/Infinity and overflow; ClickTarget.Point checks the range
         }
 
         private fun readNames(reader: JsonReader, field: String): List<String> {
