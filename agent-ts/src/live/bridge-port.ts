@@ -4,7 +4,7 @@ import { Result } from "better-result";
 import { type ChatRead, parseChatRead, parseChatSent } from "../chat.ts";
 import { Value } from "typebox/value";
 import type { Clock } from "../clock.ts";
-import type { MotorCapability, TapKey } from "../domain.ts";
+import type { ClickTarget, MotorCapability, TapKey } from "../domain.ts";
 import { type BootId, bootId, bridgeInstant, type ChatSendId, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "../ids.ts";
 import {
 	type AdmissionReceipt,
@@ -39,8 +39,8 @@ export type InputBody = {
 	tap?: string[];
 	release_all?: boolean;
 	look?: { yaw_deg: number; pitch_deg: number };
-	/** A point of the frame, as fractions from its top left, and the `X-Screen-Id` of the frame it was chosen on. */
-	click?: { x: number; y: number; button: "left" | "right"; shift: boolean; screen: number };
+	/** A point of the frame or a visible menu slot, and the private `X-Screen-Id` of the frame it was chosen on. */
+	click?: ClickTarget & { button: "left" | "right"; shift: boolean; screen: number };
 };
 
 export type BridgePortOptions = {
@@ -475,7 +475,7 @@ export class BridgePort implements GamePortV2 {
 			case "click": {
 				const screen = this.screenIds.get(sourceFrame.seq);
 
-				return screen === undefined ? null : { click: { x: input.at.x, y: input.at.y, button: input.button, shift: input.modifier === "shift", screen } };
+				return screen === undefined ? null : { click: { ...input.at, button: input.button, shift: input.modifier === "shift", screen } };
 			}
 		}
 	}

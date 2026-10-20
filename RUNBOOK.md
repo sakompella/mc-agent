@@ -44,6 +44,24 @@ It needs the stack up (`tools/mc.sh up`) and nothing but the standard library on
 
 Claude calls need `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` in the repo root `.env`. The default agent command loads that file with `bun --env-file=.env`, and `spatial ask` reads the same two variables for the Claude models. A variable already exported in the shell takes precedence over the `.env` file, so do not export `ANTHROPIC_BASE_URL` or `ANTHROPIC_API_KEY` in the shell.
 
+## Inventory, container and crafting live check
+
+After installing the slot-click bridge mod, run from the shared checkout with the stack already up and no other agent playing:
+
+```sh
+python tools/inventory_check.py
+python tools/inventory_check.py --out logs/runs/inventory-check-unique-name
+python tools/inventory_check.py --restore  # recover an interrupted inventory check
+```
+
+This scripted check makes no model calls and normally takes 10 to 30 seconds. Each state/input wait is capped at 5 seconds. It tests left-click transfers from hotbar to main inventory to a single chest and back, right-click splitting, shift-click merging, stale-screen and absent-slot refusals, and one oak log crafted into four oak planks in the inventory's 2×2 grid. The final result is checked by RCON too. The command exits 0 only on success, including cleanup, and 1 on failure.
+
+The check takes the evaluator's arena lock, saves the arena through its normal clone/restore path, and builds a small stone floor and chest inside that box. Two barrels elsewhere inside the saved arena hold exact copies of all occupied player slots, including armor and offhand. The check records the player's pose, dimension, game mode and selected hotbar slot before clearing the inventory for the fixture. It restores those items and settings before restoring the arena. Game mode is checked from `playerGameType`, so a successful no-op is accepted. The saved hotbar selection is restored in survival before returning to the saved game mode, then verified, including spectator starts. It does not change time, weather, difficulty or spawnpoint. It assumes the English item names used by the client. No coordinates, RCON data or other privileged state goes to a model, and the script never opens F3.
+
+Every run creates a new directory under `logs/runs/` with `frames/`, screen snapshots, `actions.jsonl`, `checks.jsonl`, evaluator-only `fixture.jsonl` and `saved-player.json`, plus `summary.json`. `--out` must name a directory that does not exist. Credentials come from `run/bridge-token` and `run/site.env`; `--bridge` and `--token-file` can override the bridge connection. Do not run from a separate worktree with its own runtime files, because the lock and recovery records must be shared.
+
+Cleanup runs on ordinary failure and Ctrl-C. If the process is killed or the server/client disconnects during cleanup, keep `run/inventory-check.json`, the arena backup and both fixture barrels intact, then run `--restore` when the stack is healthy. Restore is repeatable after a partial item copy. Do not run the generic `python -m liveeval restore` first: it would remove the barrels that hold the inventory copies. The script refuses to start over any unrestored arena, inventory or respawn record. It does not recover unrelated live-eval records. Never delete the run logs to reset a failed check.
+
 ## Compare agents over a suite
 
 ```sh

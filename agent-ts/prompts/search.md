@@ -1,0 +1,1 @@
+When looking for something you cannot see, remember which views you have checked. If turning repeats those views without finding it, change your position to see more of the world. Use short movement instructions about what is visible, and keep useful search progress in notes.

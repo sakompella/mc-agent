@@ -1,6 +1,6 @@
 import { Result, TaggedError } from "better-result";
 import type { ChatRead } from "./chat.ts";
-import type { MotorCapability, Point01, TapKey } from "./domain.ts";
+import type { ClickTarget, MotorCapability, TapKey } from "./domain.ts";
 import type { BootId, BridgeInstant, ChatSendId, CommandId, ControlSessionId, SessionId } from "./ids.ts";
 import type { Crosshair } from "./crosshair.ts";
 import type { Entities } from "./entities.ts";
@@ -17,7 +17,7 @@ export type BridgeInput =
 	| { kind: "release" }
 	| { kind: "look"; yaw: number; pitch: number; overMs: number }
 	| { kind: "tap"; key: TapKey }
-	| { kind: "click"; at: Point01; button: "left" | "right"; modifier: "none" | "shift" };
+	| { kind: "click"; at: ClickTarget; button: "left" | "right"; modifier: "none" | "shift" };
 
 export type BridgeFrameRef = { boot: BootId; seq: number };
 

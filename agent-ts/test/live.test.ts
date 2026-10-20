@@ -7,7 +7,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@ear
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import fc from "fast-check";
 import { systemClock } from "../src/clock.ts";
-import type { AcceptedAction, ActionOutcome, EventBody, MotorIntent } from "../src/domain.ts";
+import type { AcceptedAction, ActionOutcome, ClickTarget, EventBody, MotorIntent } from "../src/domain.ts";
 import { bootId, bridgeInstant, type ChatSendId, chatSendId, commandId, fence, instant, mintId, observationId, sessionId, text } from "../src/ids.ts";
 import { FrameStore } from "../src/frames.ts";
 import { InputController } from "../src/input-controller.ts";
@@ -774,7 +774,7 @@ describe("timing spans from BridgePort", () => {
 
 describe("clicks over the current bridge", () => {
 	/** A click chosen on the frame the fake serves, number 7. */
-	const click = (port: BridgePort, control: ControlSession, at = { x: 0.5, y: 0.5 }, button: "left" | "right" = "left", modifier: "none" | "shift" = "none"): SubmitCommand => ({
+	const click = (port: BridgePort, control: ControlSession, at: ClickTarget = { x: 0.5, y: 0.5 }, button: "left" | "right" = "left", modifier: "none" | "shift" = "none"): SubmitCommand => ({
 		...command(port, control, { kind: "click", at, button, modifier }, 2000),
 		sourceFrame: { boot: port.boot, seq: 7 },
 	});
@@ -799,6 +799,23 @@ describe("clicks over the current bridge", () => {
 				const modifier = tc.draw(gs.sampledFrom(["none", "shift"] as const));
 				const receipt = (await port.submit(click(port, control, at, button, modifier))).unwrap("submit");
 				expect(receipt).toMatchObject({ result: "admitted" });
+				expect(bridge.inputs.at(-1)).toEqual({ click: { ...at, button, shift: modifier === "shift", screen: bridge.screenId } });
+			} finally {
+				bridge.stop();
+			}
+		}));
+
+	test("named slots reach the bridge unchanged with the frame's private screen identity", () =>
+		hegel.testAsync(async (tc) => {
+			const bridge = new FakeBridge();
+
+			try {
+				bridge.screenId = tc.draw(gs.integers({ minValue: 1, maxValue: 1_000_000 }));
+				const { port, control } = await seen(bridge);
+				const at = { slot: tc.draw(gs.integers({ minValue: 0, maxValue: 999 })) };
+				const button = tc.draw(gs.sampledFrom(["left", "right"] as const));
+				const modifier = tc.draw(gs.sampledFrom(["none", "shift"] as const));
+				expect((await port.submit(click(port, control, at, button, modifier))).unwrap("submit")).toMatchObject({ result: "admitted" });
 				expect(bridge.inputs.at(-1)).toEqual({ click: { ...at, button, shift: modifier === "shift", screen: bridge.screenId } });
 			} finally {
 				bridge.stop();
@@ -980,16 +997,17 @@ describe("the input controller over BridgePort", () => {
 		bridge.refusedSeqs = [];
 		bridge.holdQueue = true;
 		const { input, outcome } = await rig(bridge);
-		const stale = action({ kind: "ui-click", at: { x: 0.2, y: 0.3 }, button: "left", modifier: "none", screenEvidence: observationId("o1") }, 1500);
+		const stale = action({ kind: "ui-click", at: { slot: 9 }, button: "left", modifier: "none", screenEvidence: observationId("o1") }, 1500);
 		await input.replace(stale, ["pulse"]);
 		bridge.refusedSeqs.push(bridge.accepted);
 		bridge.drain();
 		expect(await outcome(stale.id)).toEqual({ kind: "rejected", reason: "wrong-screen" });
-		expect(bridge.inputs.at(-1)).toEqual({ click: { x: 0.2, y: 0.3, button: "left", shift: false, screen: 6 } });
+		expect(bridge.inputs.at(-1)).toEqual({ click: { slot: 9, button: "left", shift: false, screen: 6 } });
 		bridge.holdQueue = false;
-		const live = action({ kind: "ui-click", at: { x: 0.7, y: 0.4 }, button: "right", modifier: "shift", screenEvidence: observationId("o1") }, 1500);
+		const live = action({ kind: "ui-click", at: { slot: 36 }, button: "right", modifier: "shift", screenEvidence: observationId("o1") }, 1500);
 		await input.replace(live, ["pulse"]);
 		expect(await outcome(live.id)).toEqual({ kind: "expired" });
+		expect(bridge.inputs.at(-1)).toEqual({ click: { slot: 36, button: "right", shift: true, screen: 6 } });
 		bridge.stop();
 	});
 
@@ -1021,6 +1039,12 @@ describe("live pixels and the mod's screen", () => {
 		const other = pixelAnalyzer({ change: 0, jump: 1000 });
 		const a = other.features(FRAME)!;
 		expect(other.features(FRAME)!.signature).not.toEqual(a.signature);
+	});
+
+	test("empty slots from the open menu remain named destinations in the GUI packet", () => {
+		const screen = parseModScreen({ screen: "inventory", title: "Crafting", slots: [{ index: 9, name: "Oak Log", count: 1 }, { index: 36, count: 0 }] }).unwrap("inventory");
+		expect(screen.slots).toEqual([{ slot: 9, item: "Oak Log", count: 1, tooltip: null }, { slot: 36, item: null, count: 0, tooltip: null }]);
+		expect(renderScreenState(screen)).toContain("- slot 9: 1 Oak Log\n- slot 36: empty");
 	});
 
 	test("the mod's screen keys map to the agent's: world is game, furnace a container, and an absent HUD is null", () => {

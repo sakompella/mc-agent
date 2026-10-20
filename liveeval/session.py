@@ -325,7 +325,6 @@ def finish(area: Area, arm: compare.Arm, seconds: float, played: Played) -> dict
         "damage_by_cause": summary.get("damage_by_cause"),
         "fluid_s": fluid_seconds(ticks) if server else None,
         "claims": claim_stats(run.claim_walls(events_file) if events_file.exists() else [], tour.targets, scored, started_wall),
-        "gate": gate(spans, deaths, stats["targets_per_10min"], complete=played.failure is None),
         "timings": timings.main_spans(run_dir),
     }
     if played.failure:
@@ -336,6 +335,13 @@ def finish(area: Area, arm: compare.Arm, seconds: float, played: Played) -> dict
             result["status"] = "ok"
         except run.RunFailed as failed:
             result |= {"status": "agent-failed", "outcome": None, "failure": str(failed)}
+    complete = (
+        result["status"] == "ok"
+        and result["outcome"] == "time"
+        and played.end_wall - started_wall >= seconds
+        and server is not None
+    )
+    result["gate"] = gate(spans, deaths, stats["targets_per_10min"], complete=complete)
     try:
         result["steps"] = run.log_stats(str(log)) if log.exists() and log.read_text().strip() else None
     except (KeyError, ValueError, IndexError, TypeError) as error:

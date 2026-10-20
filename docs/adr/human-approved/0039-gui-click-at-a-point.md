@@ -16,7 +16,7 @@ Screen identity stays between the bridge and the agent's input code and never re
 
 ## Implementation status
 
-Point clicks are implemented. Inventory-slot naming is approved but is a separate later implementation task. This decision does not claim slot naming exists today.
+Point clicks and inventory-slot naming are implemented. A named target carries the current menu slot index instead of point fractions. The mod resolves an active, visible slot to its centre and sends the same mouse press and release as a point click. It does not mutate inventory or send a direct slot-operation packet. Empty visible slots are reported too, so they can be named as destinations. Creative-mode tabs still use point clicks: their rearranged slot visibility is not implemented for named targets.
 
 The current input format, screen identity check and refusal reporting are documented in `mod/README.md`, under "Click".
 

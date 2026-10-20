@@ -90,6 +90,8 @@ export type EpisodeOptions = {
 	stopHandsBack: boolean;
 	/** Optional mind observation cadence in seconds; null disables it. */
 	mindObserveSeconds: number | null;
+	/** Opt-in general search guidance in the mind standing text. No automatic actions or observations. */
+	searchGuidance: boolean;
 	/** The frame PNG's zlib level (`--png-level`), or null for the mod's default (level 1). The manifest records it. */
 	pngLevel: PngLevel | null;
 	bridgeUrl: string;
@@ -189,6 +191,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		entities: options.entities,
 		stop_hands_back: options.stopHandsBack,
 		mind_observe_seconds: options.mindObserveSeconds,
+		search_guidance: options.searchGuidance,
 		png_level: options.pngLevel,
 		context,
 	});
@@ -323,7 +326,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		store,
 		session: sessionId("live"),
 		profile: PROFILE,
-		standing: readStanding(),
+		standing: readStanding(options.searchGuidance),
 		opening: options.opening,
 		processBoot: bootId(`live-${Date.now().toString(36)}`),
 		mindObserveMs: options.mindObserveSeconds === null ? null : options.mindObserveSeconds * 1000,

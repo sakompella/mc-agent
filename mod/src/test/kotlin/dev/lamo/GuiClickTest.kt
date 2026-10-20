@@ -36,10 +36,67 @@ class GuiClickTest {
         assertEquals(if (click.shift) GuiClick.MOD_SHIFT else 0, press.modifiers)
     }
 
+    @HegelTest
+    fun slotResolutionHappensOnlyOnTheMatchingScreen(tc: TestCase) {
+        val click = tc.draw(slotClicks, "click")
+        val open: Long? = when (tc.draw(sampledFrom(listOf("none", "same", "other")), "open")) {
+            "none" -> null
+            "same" -> click.screen
+            else -> click.screen + 1
+        }
+        val available = tc.draw(dev.hegel.Generators.booleans(), "available")
+        val point = GuiPoint(tc.draw(fractions) * 400, tc.draw(fractions) * 240)
+        val resolved = mutableListOf<Int>()
+        val press = GuiClick.decide(click, open, 400, 240) { index ->
+            resolved += index
+            point.takeIf { available }
+        }
+        val matches = open == click.screen
+        assertEquals(if (matches) listOf((click.target as ClickTarget.Slot).index) else emptyList<Int>(), resolved)
+        assertEquals(
+            if (matches && available) GuiPress(point.x, point.y, click.button.glfw, if (click.shift) 1 else 0) else null,
+            press,
+        )
+    }
+
+    @HegelTest
+    fun aVisibleSlotCenterMatchesTheEquivalentPointClick(tc: TestCase) {
+        val width = tc.draw(integers().min(16).max(4000), "width")
+        val height = tc.draw(integers().min(16).max(4000), "height")
+        val x = tc.draw(integers().min(0).max(width - 16), "x")
+        val y = tc.draw(integers().min(0).max(height - 16), "y")
+        val left = tc.draw(integers().min(-4000).max(4000), "left")
+        val top = tc.draw(integers().min(-4000).max(4000), "top")
+        val click = tc.draw(slotClicks, "click")
+        val center = checkNotNull(ContainerSlots.center(left, top, x - left, y - top, width, height))
+        assertEquals(GuiPoint(x + 8.0, y + 8.0), center)
+        val point = click.copy(target = ClickTarget.Point(center.x / width, center.y / height))
+        val slotPress = checkNotNull(GuiClick.decide(click, click.screen, width, height) { center })
+        val pointPress = checkNotNull(GuiClick.decide(point, point.screen, width, height))
+        assertEquals(pointPress.x, slotPress.x, 1e-9)
+        assertEquals(pointPress.y, slotPress.y, 1e-9)
+        assertEquals(pointPress.button, slotPress.button)
+        assertEquals(pointPress.modifiers, slotPress.modifiers)
+    }
+
+    @HegelTest
+    fun aSlotOutsideTheWindowHasNoCenter(tc: TestCase) {
+        val left = tc.draw(integers(), "left")
+        val top = tc.draw(integers(), "top")
+        val x = tc.draw(integers(), "slotX")
+        val y = tc.draw(integers(), "slotY")
+        val width = tc.draw(sizes, "width")
+        val height = tc.draw(sizes, "height")
+        val absoluteX = left.toLong() + x
+        val absoluteY = top.toLong() + y
+        val visible = absoluteX >= 0 && absoluteY >= 0 && absoluteX + 16 <= width && absoluteY + 16 <= height
+        assertEquals(visible, ContainerSlots.center(left, top, x, y, width, height) != null)
+    }
+
     @Test
     fun aFractionIsMultipliedByTheGuiScaledSize() {
-        val press = GuiClick.decide(ClickRequest(0.5, 0.25, ClickButton.RIGHT, shift = true, screen = 3), 3, 400, 240)
+        val press = GuiClick.decide(ClickRequest(ClickTarget.Point(0.5, 0.25), ClickButton.RIGHT, shift = true, screen = 3), 3, 400, 240)
         assertEquals(GuiPress(200.0, 60.0, button = 1, modifiers = 1), press)
-        assertNull(GuiClick.decide(ClickRequest(0.5, 0.25, ClickButton.LEFT, shift = false, screen = 3), 4, 400, 240))
+        assertNull(GuiClick.decide(ClickRequest(ClickTarget.Point(0.5, 0.25), ClickButton.LEFT, shift = false, screen = 3), 4, 400, 240))
     }
 }

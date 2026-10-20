@@ -2,6 +2,10 @@ package dev.lamo
 
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import dev.hegel.Generators.integers
+import dev.hegel.Generators.text
+import dev.hegel.HegelTest
+import dev.hegel.TestCase
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -49,6 +53,26 @@ class ScreenReportTest {
     fun theKeysOfAllKindsTogetherAreTheAllowedSet() {
         val union = ScreenKind.entries.flatMapTo(HashSet()) { keys(json(report(it))) }
         assertEquals(setOf("screen", "title", "hud", "slots"), union)
+    }
+
+    @HegelTest
+    fun emptySlotsOfferADestinationWithoutAnItemName(tc: TestCase) {
+        val index = tc.draw(integers().min(0).max(999), "index")
+        val report = ScreenReport(ScreenKind.INVENTORY, "Inventory", null, listOf(SlotItem(index, null, 0)))
+        val slot = json(report).getAsJsonArray("slots")[0].asJsonObject
+        assertEquals(setOf("index", "count"), keys(slot))
+        assertEquals(index, slot["index"].asInt)
+        assertEquals(0, slot["count"].asInt)
+    }
+
+    @HegelTest
+    fun occupiedSlotsKeepTheirWireFields(tc: TestCase) {
+        val index = tc.draw(integers().min(0).max(999), "index")
+        val name = tc.draw(text(), "name")
+        val count = tc.draw(integers().min(1), "count")
+        val wire = SlotItem(index, name, count).wire()
+        assertEquals(linkedMapOf("index" to index, "name" to name, "count" to count), wire)
+        assertEquals(listOf("index", "name", "count"), wire.keys.toList())
     }
 
     @Test

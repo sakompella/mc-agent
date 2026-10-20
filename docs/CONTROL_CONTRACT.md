@@ -20,7 +20,7 @@ no scene rules (ADR-0022).
 - **reply**: anything a request returns: an action, a hand-back, a GUI completion, or a failure.
 - **queued**: the bridge took the input into its queue (`POST /input` answered 202).
 - **applied**: the game thread took the input out of the queue and pressed, released or turned with it.
-- **click**: a pulse at a point of the picture. It names the screen of its basis frame. The mod refuses it on its tick when no screen is open or another one is; a refused click is reported rejected (`wrong-screen`), never applied (rule 4).
+- **click**: a pulse at a point of the picture or a named visible menu slot. It names the screen of its basis frame. The mod resolves a slot to a mouse point, then uses the same press and release. The mod refuses it on its tick when no screen is open, another one is, or the slot is not visible and active; a refused click is reported rejected (`wrong-screen`), never applied (rule 4).
 
 ## Rules
 

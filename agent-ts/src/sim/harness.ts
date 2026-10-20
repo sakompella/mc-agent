@@ -56,6 +56,8 @@ export type HarnessOptions = {
 	ignoreMessagesWith?: string;
 	/** The run's opening message. Default: none. */
 	opening?: string;
+	/** Use the opt-in general search guidance in the mind standing text. */
+	searchGuidance?: boolean;
 	sim?: Partial<SimOptions>;
 	compaction?: Partial<CompactionConfig>;
 	reduce?: Partial<ReduceConfig>;
@@ -138,7 +140,7 @@ export class Harness {
 			store: this.store,
 			session: SESSION_ID,
 			profile: SIM_PROFILE,
-			standing: readStanding(),
+			standing: readStanding(options.searchGuidance),
 			opening: options.opening ?? "",
 			processBoot: bootId(`proc-${this.launches}`),
 			mindObserveMs: this.options.mindObserveMs,
