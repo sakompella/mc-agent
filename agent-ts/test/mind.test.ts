@@ -14,7 +14,7 @@ import type { MovementScript } from "../src/policy/scripted.ts";
 import { checkBridgeLog } from "../src/sim/game-sim.ts";
 import { initialSession, reduce, replay } from "../src/reduce.ts";
 import { Harness, type HarnessOptions, SESSION_ID, SIM_PROFILE } from "../src/sim/harness.ts";
-import { IDLE_WAKE_MS } from "../src/runtime.ts";
+import { COMPLETION_PICTURE_WAIT_MS, IDLE_WAKE_MS } from "../src/runtime.ts";
 import { agentTools } from "../src/agent-tools.ts";
 import { initialScreen } from "../src/screen.ts";
 import { move, Rig } from "./support.ts";
@@ -518,6 +518,7 @@ describe("direct completion pictures", () => {
 
 			if (pending) await h.runtime.controller.dispatch({ kind: "direct", observation: latest.observation, proposal: look });
 			await h.drive(h.runtime.apply(transition));
+			await h.drive(h.runtime.settle());
 			const input = inputs.at(-1);
 
 			if (input?.type !== "input" || !Array.isArray(input.content)) throw new Error("the completion should be a user input");
@@ -530,7 +531,28 @@ describe("direct completion pictures", () => {
 		});
 	});
 
-	test("an old latest picture is omitted immediately; a later frame causes no duplicate completion, and the normal idle wake carries the latest picture", async () => {
+	test("a look's completion carries the first picture taken after it, however soon the completion is ready", async () => {
+		const h = await idleRun();
+		const inputs = captureInputs(h);
+		const frames: HubFrame[] = [];
+		h.runtime.hub.subscribe((event) => event.kind === "frame" && frames.push(event.frame));
+		await h.drive(h.runtime.direct(look.intent, "look"));
+		await h.run(3000, 50);
+		const completion = inputs.find((input) => input.type === "input" && Array.isArray(input.content) && input.content.some((block) => block.type === "text" && block.text.startsWith("Your action finished")));
+
+		if (completion?.type !== "input" || !Array.isArray(completion.content)) throw new Error("the completion should be delivered");
+		const [receipt] = h.runtime.state.control.applied;
+
+		if (receipt === undefined) throw new Error("the look should have an application receipt");
+		const images = completion.content.filter((block) => block.type === "image");
+		expect(images).toHaveLength(1);
+		const attached = images[0]?.data ?? "";
+		const taken = frames.filter((frame) => frame.observation.receivedAt - frame.observation.captureAgeUpperMs > receipt.at);
+		expect(taken.map((frame) => Buffer.from(h.store.read(frame.observation.image).unwrap("image")).toString("base64"))).toContain(attached);
+		expect(h.errors).toEqual([]);
+	});
+
+	test("with no picture taken after the input, the completion goes as text once the wait is over; a later frame causes no duplicate completion, and the normal idle wake carries the latest picture", async () => {
 		const h = await idleRun();
 		const inputs = captureInputs(h);
 		h.sim.faults.stallMode = "frozen";
@@ -538,7 +560,7 @@ describe("direct completion pictures", () => {
 		const original = h.runtime.hub.latest();
 		expect(original).not.toBeNull();
 		await h.drive(h.runtime.direct(look.intent, "look"));
-		await h.run(500, 50);
+		await h.run(COMPLETION_PICTURE_WAIT_MS + 500, 50);
 		const completions = () => inputs.filter((input) => input.type === "input" && Array.isArray(input.content) && input.content.some((block) => block.type === "text" && block.text.startsWith("Your action finished")));
 		expect(completions()).toHaveLength(1);
 		const completion = completions()[0];
@@ -555,7 +577,7 @@ describe("direct completion pictures", () => {
 		expect(h.runtime.hub.latest()?.observation.id).not.toBe(original?.observation.id);
 		expect(completions()).toHaveLength(1);
 		expect(idleWakes(await h.runtime.controller.journal())).toHaveLength(0);
-		await h.run(IDLE_WAKE_MS + 4000, 50);
+		await h.run(IDLE_WAKE_MS + 8000, 50);
 		expect(completions()).toHaveLength(1);
 		expect(idleWakes(await h.runtime.controller.journal())).toHaveLength(1);
 		const wake = inputs.find((input) => input.type === "input" && Array.isArray(input.content) && input.content.some((block) => block.type === "text" && block.text.startsWith("Nothing has reached you")));

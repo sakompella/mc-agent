@@ -13,10 +13,10 @@ import { describeIntent, describeLayers } from "./describe.ts";
 import { type ActionMode, type ActionOutcome, type AcceptedAction, type AgentProfile, type AgentSession, type EventBody, type SessionEvent, type MotorIntent, type Notice, type ObservationMeta, type OperatorCommand, type OutgoingChat, type Rect01, type RefusedDecision, type Transition, liveActions, nothingDelegated } from "./domain.ts";
 import type { FrameStore } from "./frames.ts";
 import { InputController, type InputConfig } from "./input-controller.ts";
-import type { BootId, SessionId } from "./ids.ts";
+import type { ActionId, BootId, SessionId } from "./ids.ts";
 import { duration, instant, parseBlock, parseDuration, parseText, text, TEXT, visualAnchorId } from "./ids.ts";
 import { journalLines, searchJournal } from "./journal.ts";
-import { DEFAULT_HUB, FrameHub, type FrameAnalyzer, type HubConfig, type HubEvent } from "./observation.ts";
+import { DEFAULT_HUB, FrameHub, type FrameAnalyzer, type HubConfig, type HubEvent, type HubFrame } from "./observation.ts";
 import type { GamePortV2, InputStatus } from "./port.ts";
 import { pictureNotes } from "./picture-notes.ts";
 import type { ControlPolicy, GuiPolicy, InstinctPolicy, ReviewPolicy } from "./policy/policy.ts";
@@ -96,7 +96,13 @@ const CHAT_POLL_MS = 250;
 /** How long nothing may reach the mind, with nothing delegated, before it is given a turn. */
 export const IDLE_WAKE_MS = 30_000;
 
+/** How long a direct action's completion waits for the first picture taken after its input, before it goes as text only. */
+export const COMPLETION_PICTURE_WAIT_MS = 1500;
+
 const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64");
+
+/** The action whose completion a notice's picture must show, or null when the notice asks for the newest picture or none. */
+const completedAction = (frame: Notice["frame"]): ActionId | null => (frame === true || frame === false ? null : frame.afterAction);
 
 const tokensOf = (message: Message): number => {
 	if (message.role === "assistant") return Math.ceil(JSON.stringify(message.content).length / 4);
@@ -246,9 +252,16 @@ export class AgentRuntime implements ToolHost {
 				case "start-action":
 					this.track(this.input.replace(effect.action, effect.ends));
 					break;
-				case "notify":
-					if (options.quiet !== true) await this.notify(effect.notice, `n${cursor}-${index++}`);
+				case "notify": {
+					if (options.quiet === true) break;
+					const sent = this.notify(effect.notice, `n${cursor}-${index++}`);
+
+					// A completion waits for its picture without holding up the events behind it.
+					if (completedAction(effect.notice.frame) === null) await sent;
+					else this.track(sent);
 					break;
+				}
+
 				case "say":
 					await this.postSay(effect, true);
 					break;
@@ -347,9 +360,29 @@ export class AgentRuntime implements ToolHost {
 	}
 
 	/**
+	 * The first picture that shows the input of a direct action, or null when the input has no receipt or no such picture comes within
+	 * `COMPLETION_PICTURE_WAIT_MS`. The action's own terminal accounting never waits for it.
+	 */
+	private async pictureAfter(action: ActionId): Promise<HubFrame | null> {
+		const { clock } = this.deps;
+		const giveUpAt = clock.now() + COMPLETION_PICTURE_WAIT_MS;
+
+		while (this.running && this.state.control.applied.some((input) => input.action === action)) {
+			const latest = this.hub.latest();
+
+			if (latest !== null && pictureShowsInputs(this.state, latest.observation)) return latest;
+
+			if (clock.now() >= giveUpAt) return null;
+			await clock.sleep((this.deps.hub ?? DEFAULT_HUB).pollMs);
+		}
+
+		return null;
+	}
+
+	/**
 	 * Puts an event into the conversation as a user message, with the newest picture when it asks for one, and that frame's height grid,
-	 * crosshair target and entities in view right after it, for those the run has on. A completion needs proof the picture shows its input,
-	 * or it goes as text only without waiting for a frame. Reads go only with their picture. Urgent ones
+	 * crosshair target and entities in view right after it, for those the run has on. A completion carries the first picture that shows
+	 * its input, waiting a moment for it, or goes as text only. Reads go only with their picture. Urgent ones
 	 * interrupt a turn.
 	 */
 	private async notify(notice: Notice, requestId: string): Promise<boolean> {
@@ -367,8 +400,11 @@ export class AgentRuntime implements ToolHost {
 		const state = this.state;
 
 		if (notice.observation !== undefined && (state.control.owner !== "movement" || state.screen.kind !== "game" || state.control.instruction?.revision !== notice.observation.instructionRevision || latest?.observation.id !== notice.observation.id || !this.newerMindFrame(latest.observation))) return false;
-		const proven = notice.observation !== undefined ? latest !== null && pictureShowsInputs(state, latest.observation) : requirement === false || requirement === true || (state.control.applied.some((input) => input.action === requirement.afterAction) && latest !== null && pictureShowsInputs(state, latest.observation));
-		const frame = proven ? latest : null;
+		const completed = completedAction(requirement);
+		let frame = latest;
+
+		if (notice.observation !== undefined) frame = latest !== null && pictureShowsInputs(state, latest.observation) ? latest : null;
+		else if (completed !== null) frame = await this.pictureAfter(completed);
 
 		if (notice.observation !== undefined && frame === null) return false;
 		const content: UserInput = [{ type: "text", text: notice.text }];
