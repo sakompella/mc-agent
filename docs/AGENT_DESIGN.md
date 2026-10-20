@@ -17,7 +17,7 @@ Cost shapes it too. Instinct's decision calls (Perplexity Decider through OpenRo
 | Part | Job |
 |---|---|
 | Mind | One long-lived conversation, Opus 5.5 by default (`--mind`, ADR-0021, ADR-0035). Holds purpose, goals and plans, sets the instruction the action layers follow, talks in chat, writes its notes, and switches the action mode. |
-| Instinct | In cruise mode: a fast decision model (Decider v1.2 by default, `--instinct`) that updates a held drive from the newest frame, often (ADR-0034, ADR-0036). |
+| Instinct | In cruise mode: a fast decision model (Decider v1.2 by default, `--instinct`) that updates a held drive from the newest frame, often (ADR-0034, ADR-0034). |
 | Movement | In careful mode: Sonnet or Haiku 5.5 (`--movement`) choosing each bounded action. In cruise it reviews now and then and may take over (ADR-0037, ADR-0038). |
 | GUI controller | Sonnet 5.5 at low effort. Takes over whenever the screen isn't the game world (inventory, containers, crafting, menus) and clicks points of the screen (ADR-0039), then hands back. |
 | Observation hub | Keeps only the newest frame, plus the screen and HUD state the mod reports, and notices changes: health dropped, a screen opened, a death. |

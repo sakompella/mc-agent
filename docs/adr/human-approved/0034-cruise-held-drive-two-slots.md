@@ -19,9 +19,7 @@ duration of its own, so a drive would stop between slow instinct calls. The Deci
 - **The drive.** A new motor intent with a direction, a gait and a jump, and no duration. Its authority ends at the instruction's own end,
   and the input controller renews it in 250 ms leases until then, until a newer hold or a stop replaces it, or until the fence goes. Only
   instinct in cruise may propose one. There is no new horizon: cruise does not stop by itself between slow calls.
-- **Instinct keeps the Decider's question set.** Instinct is `classifierPolicy` with the movement questions and choice ids, so the
-  benchmark still describes it and the saved request bodies do not change. ADR-0036 (ai-approved, not yet approved by the user) adds one choice, `jump-forward`. Only the mapping differs: a step is a drive in its direction, a
-  small turn is a look beside the drive, stop lets go, and the hand-backs are as before.
+- **Instinct's choice list includes `jump-forward`**, because one-block steps needed it. The other movement choices keep their ids: a step is a held drive, a small turn is a look beside it, stop lets go, and hand-backs are unchanged. The offline benchmark must name the question variant it measures.
 - **A failure streak lets the drive lapse.** After three failed instinct calls in a row the drive's lease is no longer renewed, so its
   keys let go when the lease that is out ends. No fence moves and nothing is released. The instruction stands, the ended drive stays in
   the hold slot, and the mind gets one urgent notice per streak. Instinct keeps trying under the backoff; its next admitted answer drives
