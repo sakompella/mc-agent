@@ -337,6 +337,8 @@ class WorldSafety(SessionCase):
         result = json.loads((self.run_dir() / "result.json").read_text())
         self.assertIsNone(result["outcome"])
         self.assertIn("no outcome line", result["failure"])
+        self.assertFalse(result["gate"]["complete"])
+        self.assertFalse(result["gate"]["passed"])
 
     def test_a_dead_sessions_gold_block_is_put_back_by_the_next_session(self):
         world = FakeWorld(AREA, far_away)
@@ -536,6 +538,35 @@ class ServerScoring(SessionCase):
             result = self.play(world)
         self.assertEqual(result["score_source"], "rcon")
         self.assertIn("fetch failed", result["server"]["status"])
+
+
+class SessionValidity(unittest.TestCase):
+    def test_only_a_full_normal_server_scored_session_can_pass(self):
+        cases = [
+            (600.0, "time", "ok", None, True),
+            (599.99, "time", "ok", None, False),
+            (600.0, "stopped", "ok", None, False),
+            (600.0, "time", "off: no plugin", None, False),
+            (600.0, "time", "ok", "world changed", False),
+        ]
+        for elapsed, outcome, server_status, failure, expected in cases:
+            with self.subTest(elapsed=elapsed, outcome=outcome, server_status=server_status, failure=failure), tempfile.TemporaryDirectory() as directory:
+                run_dir = Path(directory)
+                tour = session.Tour(AREA, {}, run_dir / "targets.jsonl")
+                played = session.Played("validity", run_dir, tour, started_wall=1000.0, end_wall=1000.0 + elapsed,
+                    server_run=server_telemetry.ServerRun("rid", server_telemetry.ClockOffset(0.0, 1.0)), failure=failure)
+                arm = compare.Arm("fake", ("fake",), ())
+                with (
+                    mock.patch.object(session, "fetch_server", return_value=(server_status, [])),
+                    mock.patch.object(server_telemetry, "summarize_player", return_value={"deaths": 0, "clock_offset_s": 0, "clock_rtt_ms": 1, "death_causes": [], "damage_taken": 0, "samples": 100}),
+                    mock.patch.object(session, "target_stats", return_value={"targets_per_10min": 4.0}),
+                    mock.patch.object(run, "agent_outcome_line", return_value=outcome),
+                    mock.patch.object(run, "index_run"),
+                ):
+                    result = session.finish(AREA, arm, 600.0, played)
+                self.assertEqual(result["gate"]["passed"], expected)
+                self.assertEqual(result["gate"]["complete"], expected)
+                self.assertEqual(json.loads((run_dir / "result.json").read_text())["gate"], result["gate"])
 
 
 class Cli(unittest.TestCase):
