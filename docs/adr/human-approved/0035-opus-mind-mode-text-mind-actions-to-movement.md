@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-10-17; updated 2026-10-20
-- Approved by: the user, 2026-10-20, for the mind model choice and unrestricted model ids. The mode text was agent-approved for issue #12, 2026-10-17; direct-action delivery was approved by the user, 2026-10-17.
+- Approved by: the user, 2026-10-20
 
 ## Context
 

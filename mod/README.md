@@ -39,7 +39,7 @@ Full config, for a bridge that another machine reaches (not used today):
 - Non-loopback bind requires a nonempty token (after `token_file` is read). With any configured token, all endpoints require `Authorization: Bearer <token>`, including health; a wrong or missing token gets 401. The loopback Host-header check applies only when no token is set, so LAN clients can use any Host. Browser requests (any `Origin` header) are always 403.
 - HTTP is unencrypted. Use a private network or tunnel; do not expose this port to the public Internet. Configuration errors disable the bridge and log a reason; they do not stop the game. Interval must be 10..60000 ms. Restart after changing config.
 
-The API returns only what the player's screen shows (ADR-0030): rendered pixels, renderer information, timing and status messages, and what `/screen` reports. It never returns coordinates, facing, debug-screen data or server state. The ADR-0030 exceptions about the world are their own endpoints and nothing else: `/height-grid` (ground heights in view), `/crosshair` (the name of what is drawn under the crosshair and its distance up to 12 blocks) and `/entities` (the entities in view, by kind, direction and distance). Each is optional, built only from what the frame draws, and has its own allow-list type. Screenshots can naturally show anything visible in the game, including menus or chat.
+The current API exposes what the player's screen shows, within the fair-play capability limit of ADR-0030: rendered pixels, renderer information, timing and status messages, and what `/screen` reports. It never returns coordinates, facing, debug-screen data or server state. Its current world reads have their own endpoints: `/height-grid` (ground heights in view), `/crosshair` (the name of what is drawn under the crosshair and its distance up to 12 blocks) and `/entities` (the entities in view, by kind, direction and distance). Each is optional, built only from what the frame draws, and has its own allow-list type. Screenshots can naturally show anything visible in the game, including menus or chat.
 
 ## API
 
@@ -95,7 +95,7 @@ Chat is not drawn. `ChatDrawMixin` cancels `ChatComponent.render` at its head. T
 
 ## Screen state
 
-`GET /screen` returns a snapshot the client thread builds at the end of each client tick; HTTP threads only read the newest one. The Kotlin types in `ScreenReport.kt` are the whole allow-list. A field that is not a property of `ScreenReport`, `Hud` or `SlotItem` cannot be sent, and `ScreenReportTest` fails if a property or a JSON key is added without review. Every field follows ADR-0030: it is sent only while it is on the screen, and absent otherwise.
+`GET /screen` returns a snapshot the client thread builds at the end of each client tick; HTTP threads only read the newest one. The Kotlin types in `ScreenReport.kt` are the whole allow-list. A field that is not a property of `ScreenReport`, `Hud` or `SlotItem` cannot be sent, and `ScreenReportTest` fails if a property or a JSON key is added without review. The current fields are sent only while they are on the screen, and absent otherwise. Additional hooks may be added within ADR-0030's fair-play limit, never for F3-style or privileged information.
 
 ```json
 {"screen":"world","hud":{"health":18,"hunger":17,"armor":5,"experience_level":3}}

@@ -8,7 +8,7 @@ The design is built and plays the live game through the bridge (`agent-ts/`, liv
 
 - **Keep going.** The agent isn't given a task that ends. It lives in the world, decides what's worth doing, does it, notices what happened, and picks the next thing. A death, an interruption or a finished job is part of the session, not its end.
 - **Move while it thinks.** The mind takes seconds per turn. The agent has to keep moving sensibly through those seconds.
-- **Play fair.** A model gets only what is on the player's screen at that moment (ADR-0030): the frame, the open screen, the HUD, open inventories, and the optional reads the mod takes from what is drawn (height grid, crosshair target, entities in view). Coordinates, hidden blocks, server data and telemetry never reach a model. Output is keyboard and mouse equivalents. This is the line between this agent and bots such as MCJev, which read the world through mineflayer.
+- **Play fair.** The agent may do what a human player could do in most fair situations, with extra mod hooks when useful (ADR-0030). Prefer capability over a keyboard-and-mouse-only interface. Any F3 or F3-style information, coordinates, hidden world state, RCON and telemetry stay out of model input.
 
 Cost shapes it too. Instinct's decision calls (Perplexity Decider through OpenRouter, ADR-0019) cost money, so they are the ones to keep few.
 

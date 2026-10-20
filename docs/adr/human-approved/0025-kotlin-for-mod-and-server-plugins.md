@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-10-15
-- Approved by: the user, 2026-10-15; updated 2026-10-19 with the mixin finding of ADR-0025, approved by the user
+- Approved by: the user, 2026-10-15; updated 2026-10-19 with the user-approved mixin finding
 
 ## Context
 
@@ -24,4 +24,4 @@ Kotlin mixins follow the rules in `mod/README.md` ("Kotlin mixins"), which keep 
 
 ## Evidence
 
-ADR-0025 (merged into this one), `.audit/ticket-program/reports/kotlin-mixin-probe.md`, live checks `logs/kotlin-mixin-live-20261015-035302` and `logs/t17-live-20261016-030516`.
+`.audit/ticket-program/reports/kotlin-mixin-probe.md`, live checks `logs/kotlin-mixin-live-20261015-035302` and `logs/t17-live-20261016-030516`.

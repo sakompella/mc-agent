@@ -8,7 +8,7 @@ These rules were in `docs/OWNER_RULES.md` (first in HANDOFF.md's hard rules, 202
 
 ## Context
 
-Agents and the workers they start need a few standing rules for how to work in this repo. They cover workers, checking work and commits. They say nothing about the game, the server or the machines, which have their own ADRs.
+Agents and the workers they start need a few standing rules for how to work in this repo. They cover workers, checking work and commits. They say nothing about the game or the server, which have their own ADRs. Current machine assignments live in `RUNBOOK.md` and `CONTEXT.md`.
 
 ## Decision
 
@@ -32,4 +32,4 @@ Working:
 
 `AGENTS.md`, under "Rules that are easy to break", repeats the commit lines as the always-loaded summary. This ADR records where they came from.
 
-The rest of the old file already lives in `RUNBOOK.md` and `CONTEXT.md` (machines), ADR-0003 (server), ADR-0005 (player name) and ADR-0030 (what the model sees). Its other lines were out of date and were dropped. The ban on Jev-like decision models was lifted by ADR-0006's 2026-10-10 amendment and ADR-0019. The note that the server was moving to another host ended when the move was done (`RUNBOOK.md` and `CONTEXT.md`, now `RUNBOOK.md` and `CONTEXT.md`).
+The rest of the old file already lives in `RUNBOOK.md` and `CONTEXT.md` for machines, ADR-0003 (server), ADR-0005 (player name) and ADR-0030 (what the model sees). Its other lines were out of date and were dropped. The ban on Jev-like decision models was lifted by ADR-0006's 2026-10-10 amendment and ADR-0019. The note that the server was moving to another host ended when the move was done (see `RUNBOOK.md` and `CONTEXT.md`).

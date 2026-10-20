@@ -8,7 +8,7 @@ import { Name } from "./sight.ts";
  * The height grid the lamo mod builds from what the screen shows (ADR-0030, `mod/README.md` "Height grid"): the ground height of the block
  * columns ahead, five rows of 5 cells, or of up to 10 on a run with `--grid-ahead` (`mod/README.md` "How far ahead"), relative to the agent's
  * feet, and how the grid sits against the view. The patterns below admit no other text, so no
- * label or coordinate can reach a model through it. `names` is there only on a run with the height grid (ADR-0030): per cell, the English
+ * label or coordinate can reach a model through it. `names` is included by default with the height grid, unless disabled (ADR-0030): per cell, the English
  * display name of what the rays met on top of that column, or null when they met no block or fluid. Where they met a fluid's surface the
  * mod gives no height, only the name: that cell's entry in `rows` is null, and only on a run with names. Without `names`, heights only.
  */
@@ -44,7 +44,7 @@ const HeightGridSchema = Type.Object(Grid, { additionalProperties: false });
 /** A cell's name is the crosshair's kind of name (`sight.ts`), or null. */
 const NameRow = Type.Array(Type.Union([Name, Type.Null()]), { minItems: DEFAULT_AHEAD, maxItems: MAX_AHEAD });
 
-/** A cell with only a name has a null height (ADR-0041). */
+/** A cell with only a name has a null height (ADR-0030). */
 const NamedRow = Type.Array(Type.Union([Cell, Type.Null()]), { minItems: DEFAULT_AHEAD, maxItems: MAX_AHEAD });
 
 /** The body of `GET /height-grid?frame=N&names=1`. Exactly these keys; a null height is allowed only where the cell has a name. */
