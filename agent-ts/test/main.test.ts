@@ -76,3 +76,10 @@ test("a --png-level outside the integers 0 to 9 stops with a plain message; one 
 	for (const bad of ["10", "1.5", "01", "x"]) expect(await stderrOf(bad)).toStartWith("--png-level must be an integer from 0 to 9\n");
 	expect(await stderrOf("9")).toContain("ANTHROPIC_BASE_URL");
 });
+
+test("--search-guidance is opt-in and accepted before any bridge or model call", async () => {
+	const run = Bun.spawn(["bun", "run", MAIN, "walk forward", "--search-guidance"], { cwd: tmpdir(), env: { PATH: process.env.PATH }, stdout: "pipe", stderr: "pipe" });
+	const stderr = await new Response(run.stderr).text();
+	expect(await run.exited).toBe(2);
+	expect(stderr).toStartWith("ANTHROPIC_BASE_URL and ANTHROPIC_API_KEY must be set in the repo root .env\n");
+});

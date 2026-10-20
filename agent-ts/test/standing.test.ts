@@ -8,6 +8,7 @@ import { SUMMARY_MARK } from "../src/compaction.ts";
 import { commandId } from "../src/ids.ts";
 import { objectiveOpening } from "../src/live/episode.ts";
 import { Harness } from "../src/sim/harness.ts";
+import { readStanding } from "../src/standing.ts";
 import { anthropicBody, captureMainRequests, type MainRequest } from "./request-bodies.ts";
 
 type Block = { type: string; text?: string; name?: string; input?: JsonValue; content?: JsonValue };
@@ -61,6 +62,24 @@ const systemOf = (body: Body): string => {
 };
 
 describe("the standing file", () => {
+	test("search guidance is opt-in and reaches the mind before and after compaction", async () => {
+		const baseline = readFileSync(STANDING_FILE, "utf8").trimEnd();
+		expect(readStanding()).toBe(baseline);
+		expect(readStanding(false)).toBe(baseline);
+		const guided = readStanding(true);
+		expect(guided).toStartWith(`${baseline}\n\n`);
+		expect(guided.length).toBeGreaterThan(baseline.length);
+		const { h, calls } = await make({ compaction: SMALL, searchGuidance: true });
+		await h.run(20_000);
+		await h.drive(h.runtime.compactNow("check search guidance in the next context"));
+		await h.run(20_000);
+		expect(h.runtime.state.compactions).toBeGreaterThanOrEqual(1);
+		const bodies = await bodiesOf(calls);
+		expect(bodies.some((body) => body.messages[0]?.content.some((block) => block.text?.includes(SUMMARY_MARK)))).toBe(true);
+
+		for (const body of bodies) expect(systemOf(body)).toBe(guided);
+	});
+
 	test("every request of a session is sent with the standing file as its system text, before and after a compaction", async () => {
 		const { h, calls } = await make({ compaction: SMALL, reduce: { reminderEvery: 4 } });
 		await h.run(20_000);

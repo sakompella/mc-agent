@@ -88,6 +88,8 @@ export type EpisodeOptions = {
 	entities: boolean;
 	/** A test switch (`--stop-hands-back`): when instinct chooses stop, it hands the instruction back to the mind, which then sees the picture, instead of staying in place under it. Off by default; the manifest records it. */
 	stopHandsBack: boolean;
+	/** Opt-in general search guidance in the mind standing text. No automatic actions or observations. */
+	searchGuidance: boolean;
 	/** The frame PNG's zlib level (`--png-level`), or null for the mod's default (level 1). The manifest records it. */
 	pngLevel: PngLevel | null;
 	bridgeUrl: string;
@@ -186,6 +188,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		crosshair: options.crosshair,
 		entities: options.entities,
 		stop_hands_back: options.stopHandsBack,
+		search_guidance: options.searchGuidance,
 		png_level: options.pngLevel,
 		context,
 	});
@@ -320,7 +323,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		store,
 		session: sessionId("live"),
 		profile: PROFILE,
-		standing: readStanding(),
+		standing: readStanding(options.searchGuidance),
 		opening: options.opening,
 		processBoot: bootId(`live-${Date.now().toString(36)}`),
 		onSay: (said) => {
