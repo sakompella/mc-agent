@@ -27,7 +27,7 @@ enum class ScreenKind(
     OTHER("other"),
 }
 
-/** The HUD as drawn. Each number is null while the game does not draw it. No hotbar (owner rule). */
+/** The HUD as drawn. Each number is null while the game does not draw it. The hotbar stays in the frame only. */
 class Hud(
     /** Hearts drawn, in half-hearts: 20 is a full bar. */
     val health: Int?,
@@ -51,9 +51,16 @@ class Hud(
     }
 }
 
-/** A slot that shows an item. [index] is the slot's position in the open screen's menu. [name] is the item name as displayed. */
-class SlotItem(val index: Int, val name: String, val count: Int) {
-    fun wire(): Map<String, Any> = linkedMapOf("index" to index, "name" to name, "count" to count)
+/** A visible active slot. [index] is its menu position; empty slots have count 0 and no [name]. */
+class SlotItem(val index: Int, val name: String?, val count: Int) {
+    init {
+        require(count >= 0 && ((name == null) == (count == 0))) { "an empty slot has count 0 and no name" }
+    }
+
+    fun wire(): Map<String, Any> = linkedMapOf<String, Any>("index" to index).also { out ->
+        name?.let { out["name"] = it }
+        out["count"] = count
+    }
 }
 
 /** One snapshot of the screen. The init block holds each field to the kinds that may show it. */

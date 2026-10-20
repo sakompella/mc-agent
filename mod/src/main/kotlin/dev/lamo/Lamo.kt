@@ -291,7 +291,9 @@ object Lamo : ClientModInitializer {
         val mc = Minecraft.getInstance()
         val screen = mc.screen
         val open = screens.observe(screen)
-        val press = GuiClick.decide(click, open.takeIf { screen != null }, mc.window.guiScaledWidth, mc.window.guiScaledHeight)
+        val press = GuiClick.decide(click, open.takeIf { screen != null }, mc.window.guiScaledWidth, mc.window.guiScaledHeight) { index ->
+            screen?.let { ContainerSlots.center(it, index) }
+        }
         if (screen == null || press == null) return false
         val event = MouseButtonEvent(press.x, press.y, MouseButtonInfo(press.button, press.modifiers))
         try {
