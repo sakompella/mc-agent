@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-10-09
-- Approved by: the user, 2026-10-09; updated 2026-10-19 with the field of view of ADR-0032, approved by the user
+- Approved by: the user, 2026-10-09; updated 2026-10-19 with the field of view of ADR-0004, approved by the user
 
 ## Context
 

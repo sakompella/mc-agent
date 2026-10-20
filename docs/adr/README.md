@@ -10,7 +10,7 @@ Rules:
 - New decisions an agent makes go in `ai-approved/`.
 - Move an ADR to `human-approved/` only when the user explicitly approves it, and update its `Approved by` line with who and when.
 - Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0042.
-- To change a decision, write a new ADR that supersedes the old one, and set the old one's status to `superseded by NNNN`.
+- Update a decision in place when it changes. An ADR merged into another is deleted and its references repointed; git history keeps it. ADRs list current decisions only.
 - ADRs govern production defaults and record why (the user, 2026-10-20). A test may break any ADR behind a switch that is off by default; decisions need test evidence. Ask the user only when a change would make such a test the default.
 - ADRs hold no machine-specific facts: no host names, addresses or per-machine paths. Name a role (client machine, server host, inference host); which machine holds it lives in `RUNBOOK.md` and `CONTEXT.md`.
 
@@ -24,10 +24,8 @@ Rules:
 | [0008](human-approved/0008-ts-harnesses.md) | TypeScript harnesses on pi-durable, blocking and non-blocking | user |
 | [0009](human-approved/0009-repo-and-tracking.md) | One repo, GitHub issues, ADRs split by approval | user |
 | [0010](human-approved/0010-server-telemetry.md) | Server-side telemetry for scoring | user |
-| [0011](human-approved/0011-short-general-prompt.md) | A short, general player prompt (merged into 0023) | user |
 | [0012](human-approved/0012-hidden-fabric-client.md) | Hidden Fabric client with a bridge mod | user |
 | [0013](human-approved/0013-bridge-api.md) | Bridge HTTP API with expiring input (approved for now) | user |
-| [0014](ai-approved/0014-bounded-controls.md) | Bounded controls, one action per step (superseded by 0021) | agent |
 | [0015](human-approved/0015-live-eval.md) | Live scoring in a restored arena | user |
 | [0016](human-approved/0016-keep-adaptive-thinking.md) | Keep adaptive thinking at medium effort | user |
 | [0017](human-approved/0017-offline-eval-diagnostic-only.md) | The offline eval set is a diagnostic | user |
@@ -42,10 +40,8 @@ Rules:
 | [0026](human-approved/0026-scripted-test-bots-may-read-game-state.md) | Scripted test bots for live tests may read game state | user |
 | [0027](human-approved/0027-textured-viewer-fed-by-the-mod.md) | A textured world viewer for the user, fed by the mod | user |
 | [0028](human-approved/0028-memory-is-a-continual-harness.md) | The agent's memory is a continual harness, refined during play (deferred) | user |
-| [0029](human-approved/0029-mixins-may-be-kotlin.md) | Mixins may be Kotlin (merged into 0025) | user |
 | [0030](human-approved/0030-agent-sees-only-the-players-screen.md) | The agent sees only what a player sees (moved from 0001); height-grid cells may carry names | user |
 | [0031](human-approved/0031-how-agents-work-in-this-repo.md) | How agents work in this repo: workers, verification, commits | user |
-| [0032](human-approved/0032-client-fov-90.md) | Client FOV 90 (merged into 0004) | user |
 | [0033](ai-approved/0033-chat-delivery-contract.md) | Chat delivery: once per run across agent restarts, gaps reported | agent |
 | [0034](human-approved/0034-cruise-held-drive-two-slots.md) | Cruise: a held drive in two input slots | user |
 | [0035](ai-approved/0035-opus-mind-mode-text-mind-actions-to-movement.md) | Opus is the mind by default; the mind knows the action mode; movement hears of the mind's direct actions | agent |
