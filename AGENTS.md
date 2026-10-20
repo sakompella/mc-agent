@@ -32,7 +32,6 @@ JVM code is Kotlin (ADR-0025): write new code in Kotlin and replace existing Jav
 
 Rules that are easy to break:
 
-- Minecraft clients run only on the client machine. The server runs on whichever host `run/site.env` points at. Nothing Minecraft runs on the inference host. The roles are ADR-0040; which machine holds each is in `RUNBOOK.md` and `CONTEXT.md`.
 - Server infrastructure is generic: all server code, scripts and config live in git and work on any Linux host or Mac (`tools/mc.sh sync-server`). The only untracked server inputs are the secrets in `run/site.env` and generated data (world, logs, caches). Change server settings in `server/`, never by hand on one machine.
 - Nothing privileged (coordinates, RCON, telemetry) or anything F3 shows goes into a model request.
 - Never commit secrets. Keys live in `.env`, `run/site.env` and `~/.prime/agent/models.json`.

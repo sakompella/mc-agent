@@ -4,7 +4,7 @@ Server, client and bridge. Commands live in `../RUNBOOK.md`.
 
 ## Where it runs
 
-Three roles (ADR-0040): the client machine runs the hidden client, the bridge and the guard; the server host runs Paper, whichever host `run/site.env` names; the inference host runs local model inference when asked. Which machine holds which role, and how to move the server, is in `../RUNBOOK.md` and `../CONTEXT.md`.
+Three roles (`RUNBOOK.md` and `CONTEXT.md`): the client machine runs the hidden client, the bridge and the guard; the server host runs Paper, whichever host `run/site.env` names; the inference host runs local model inference when asked. Which machine holds which role, and how to move the server, is in `../RUNBOOK.md` and `../CONTEXT.md`.
 
 ## Server
 

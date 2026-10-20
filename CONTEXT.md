@@ -6,9 +6,9 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 - **lamo**: the agent's Minecraft player. A play on "LM" (language model). The name lives in `client/player_name.txt`.
 - **user**: the person who runs this project and approves decisions (see `docs/adr/human-approved/`). In the game they are just another **player**, and the agent may ignore them. _Avoid_: owner.
-- **client machine**, **server host**, **inference host**: the three machine roles of ADR-0040. Today the client machine is the M4, the server host is server-box and the inference host is the M5. The server host is whichever machine `run/site.env` names (`RUNBOOK.md`).
+- **client machine**, **server host**, **inference host**: the three machine roles. Today the client machine is the M4, the server host is server-box and the inference host is the M5. The server host is whichever machine `run/site.env` names (`RUNBOOK.md`).
 - **M4**: the MacBook Air that runs the Minecraft clients. Hostname `mac-a`. A laptop: it moves and its Wi-Fi drops.
-- **M5**: the MacBook Air that runs model inference when asked, only Python inference the user approved, in `~/sandbox`. Nothing Minecraft runs on its macOS.
+- **M5**: the MacBook Air that runs model inference when asked, only Python inference the user approved, in `~/sandbox`. Machine assignment is operational guidance, not a strict inference-host restriction.
 - **server-box**: an always-on Linux machine (NixOS, x86_64, 12 threads, 31 GB, no GPU for ML, on the tailnet) that is today's server host. All our files there live under `~/lamo`. A Minecraft client test ran there with the user's approval (2026-10-18 and 2026-10-19); clients still run only on the M4.
 - **mac-b-vm**: the Linux VM on the M5 that was the server host until 2026-10-18. An unused fallback (`RUNBOOK.md`, "Server in the VM").
 

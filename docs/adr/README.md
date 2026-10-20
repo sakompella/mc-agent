@@ -16,7 +16,6 @@ Rules:
 
 | ADR | Decision | Approved by |
 |---|---|---|
-| [0002](human-approved/0002-machines.md) | Machine assignments (superseded by 0040) | user |
 | [0003](human-approved/0003-paper-vanilla-server.md) | Paper server that plays like vanilla | user |
 | [0004](human-approved/0004-client-settings.md) | Client settings, field of view 90 included | user |
 | [0005](human-approved/0005-player-name.md) | The agent player is `lamo` | user |
@@ -52,4 +51,3 @@ Rules:
 | [0035](ai-approved/0035-opus-mind-mode-text-mind-actions-to-movement.md) | Opus is the mind by default; the mind knows the action mode; movement hears of the mind's direct actions | agent |
 | [0037](ai-approved/0037-mind-and-movement-switch-action-mode.md) | The mind and movement can switch the action mode; movement looks in on cruise (one bullet superseded by 0038) | agent |
 | [0039](ai-approved/0039-gui-click-at-a-point.md) | The bridge clicks a point of the screen, not a slot index | agent |
-| [0040](ai-approved/0040-machine-roles-server-on-any-host.md) | Machine roles; the server runs on any host that `run/site.env` names (supersedes 0002) | agent |
