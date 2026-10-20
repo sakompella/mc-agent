@@ -55,6 +55,8 @@ export type RuntimeDeps = {
 	mindObserveMs?: number | null;
 	/** A test switch: the mind gets the `look_around` tool. */
 	lookAround?: boolean;
+	/** A test switch: a successful `reconsider` ends the mind's turn. */
+	reconsiderEndsTurn?: boolean;
 	reduce?: ReduceConfig;
 	compaction?: CompactionConfig;
 	hub?: HubConfig;
@@ -186,7 +188,7 @@ export class AgentRuntime implements ToolHost {
 					recall: (...a) => live().recall(...a),
 					say: (...a) => live().say(...a),
 					reconsider: (...a) => live().reconsider(...a),
-				}, deps.lookAround === true ? { lookAround: () => live().lookAround() } : {}).map(register),
+				}, { lookAround: deps.lookAround === true ? () => live().lookAround() : undefined, reconsiderEndsTurn: deps.reconsiderEndsTurn === true }).map(register),
 				hooks: [
 					hook(GenerationTask, {
 						beforeRequest: (request) => {

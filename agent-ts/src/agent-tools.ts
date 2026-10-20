@@ -150,20 +150,21 @@ const say: (host: ToolHost) => BlockingTool<ReturnType<typeof saySchema>> = (hos
 
 const reconsiderSchema = () => Type.Object({ seconds: Type.Integer({ minimum: 5, maximum: 300 }) });
 
-const reconsider: (host: ToolHost) => BlockingTool<ReturnType<typeof reconsiderSchema>> = (host) => ({
+const reconsider = (host: ToolHost, endsTurn: boolean): BlockingTool<ReturnType<typeof reconsiderSchema>> => ({
 	kind: "blocking",
 	replay: "safe",
 	name: "reconsider",
-	description: "Choose how long to wait, 5 to 300 seconds, before you get a turn if nothing happens and nothing is running for you, instead of the usual 30. Anything that reaches you before then ends the choice; choose again if you still want it. It has no effect while an instruction or an input is running.",
+	description: `Choose how long to wait, 5 to 300 seconds, before you get a turn if nothing happens and nothing is running for you, instead of the usual 30. Anything that reaches you before then ends the choice; choose again if you still want it. It has no effect while an instruction or an input is running.${endsTurn ? " Your turn ends when it succeeds." : ""}`,
+	endsTurn,
 	parameters: reconsiderSchema(),
 	run: (args) => host.reconsider(args.seconds),
 });
 
 /** The tools of test switches. Each is left out unless its function is given. */
-export type SwitchedTools = { lookAround?: () => Promise<Result<string, ToolRefusal>> };
+export type SwitchedTools = { lookAround?: (() => Promise<Result<string, ToolRefusal>>) | undefined; reconsiderEndsTurn?: boolean };
 
 /** Every tool, bound to a host. */
 // SAFETY: each tool is an AgentTool over its own parameters; the array erases that parameter type, and only register() reads it back.
-export const agentTools = (host: ToolHost, switched: SwitchedTools = {}): AgentTool[] => [move(host), mode(host), stop(host), interact(host), look(host), ...(switched.lookAround === undefined ? [] : [lookAround(switched.lookAround)]), press(host), gui(host), notes(host), recall(host), say(host), reconsider(host)] as AgentTool[];
+export const agentTools = (host: ToolHost, switched: SwitchedTools = {}): AgentTool[] => [move(host), mode(host), stop(host), interact(host), look(host), ...(switched.lookAround === undefined ? [] : [lookAround(switched.lookAround)]), press(host), gui(host), notes(host), recall(host), say(host), reconsider(host, switched.reconsiderEndsTurn === true)] as AgentTool[];
 
 export { ToolRefusal };

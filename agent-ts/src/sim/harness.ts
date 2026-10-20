@@ -60,6 +60,8 @@ export type HarnessOptions = {
 	searchGuidance?: boolean;
 	/** Give the mind the `look_around` tool. Default: off. */
 	lookAround?: boolean;
+	/** A successful `reconsider` ends the mind's turn. Default: off. */
+	reconsiderEndsTurn?: boolean;
 	sim?: Partial<SimOptions>;
 	compaction?: Partial<CompactionConfig>;
 	reduce?: Partial<ReduceConfig>;
@@ -147,6 +149,7 @@ export class Harness {
 			processBoot: bootId(`proc-${this.launches}`),
 			mindObserveMs: this.options.mindObserveMs,
 			lookAround: options.lookAround,
+			reconsiderEndsTurn: options.reconsiderEndsTurn,
 			reduce: { ...DEFAULT_REDUCE, ...options.reduce },
 			compaction: { ...DEFAULT_COMPACTION, ...options.compaction },
 			canaries: options.canaries,

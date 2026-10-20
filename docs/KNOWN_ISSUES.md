@@ -10,7 +10,7 @@ In the at-target tests of 2026-10-18 and 2026-10-19, today's agent claimed early
 
 Most runs that reached the target and never claimed it drove through it: in the claim-next A/B, 22 of 27 went more than 5 blocks past, a median 2.2 s after reaching, and in 18 no picture reached the mind in between. Instinct often answers `stop` near the target (52 of 93 stops within 2.5 blocks, over 200 runs), but under the standing instruction its next answer drives on. Instinct has no answer for "the instruction is done". Two switches test fixes: `--instinct-done` (`claim-next`, an unmerged branch) cut walk-offs from 7 to 4 of 20 (not significant) and raised early claims from 1 to 5, from hand-backs at about 3 blocks; `--stop-hands-back` (on main, off by default; instinct's stop hands the instruction back to the mind) has no live result yet; the combined claim A/B will measure it.
 
-The mind can also call `reconsider` again and again with no new picture while a drive runs (run `20261019-060519-gold-6-careful-haiku`, 19.6 to 30.2 s).
+The mind can also call `reconsider` again and again with no new picture while a drive runs (run `20261019-060519-gold-6-careful-haiku`, 19.6 to 30.2 s), and called it seven times in a row in `20261020-152628-session-plains-1500-500-lp-cruise-600-1`, each call keeping its turn open. `--reconsider-ends-turn` (a test switch, off by default) ends the turn at a successful `reconsider`; it has no live result yet.
 
 ## 3. Cliffs
 

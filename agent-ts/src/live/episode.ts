@@ -97,6 +97,8 @@ export type EpisodeOptions = {
 	searchGuidance: boolean;
 	/** A test switch (`--look-around`): the mind gets the `look_around` tool, which turns the camera right 90 degrees four times and returns a picture after each turn. Off by default; the manifest records it. */
 	lookAround: boolean;
+	/** A test switch (`--reconsider-ends-turn`): a successful `reconsider` ends the mind's turn, as an async tool does, instead of letting it call again. Off by default; the manifest records it. */
+	reconsiderEndsTurn: boolean;
 	/** The frame PNG's zlib level (`--png-level`), or null for the mod's default (level 1). The manifest records it. */
 	pngLevel: PngLevel | null;
 	bridgeUrl: string;
@@ -199,6 +201,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		mind_observe_seconds: options.mindObserveSeconds,
 		search_guidance: options.searchGuidance,
 		look_around: options.lookAround,
+		reconsider_ends_turn: options.reconsiderEndsTurn,
 		png_level: options.pngLevel,
 		context,
 	});
@@ -339,6 +342,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		processBoot: bootId(`live-${Date.now().toString(36)}`),
 		mindObserveMs: options.mindObserveSeconds === null ? null : options.mindObserveSeconds * 1000,
 		lookAround: options.lookAround,
+		reconsiderEndsTurn: options.reconsiderEndsTurn,
 		onSay: (said) => {
 			recorder.event("say", { text: said });
 			console.error(`lamo says: ${said}`);
@@ -386,7 +390,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		throw new Error(`the bridge did not start: ${started.error.message}`);
 	}
 
-	console.error(`run: ${dir}\nmind: ${options.mind}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\nheight grid names: ${options.gridNames ? "on" : "off"}\nheight grid ahead: ${options.gridAhead ?? "mod default"}\nheight grid from: ${options.gridFrom}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\nstop hands back: ${options.stopHandsBack ? "on" : "off"}\nscan hands back: ${options.scanHandsBackDegrees ?? "off"}\nlook around: ${options.lookAround ? "on" : "off"}\npng level: ${options.pngLevel ?? "mod default"}`);
+	console.error(`run: ${dir}\nmind: ${options.mind}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\nheight grid names: ${options.gridNames ? "on" : "off"}\nheight grid ahead: ${options.gridAhead ?? "mod default"}\nheight grid from: ${options.gridFrom}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\nstop hands back: ${options.stopHandsBack ? "on" : "off"}\nscan hands back: ${options.scanHandsBackDegrees ?? "off"}\nlook around: ${options.lookAround ? "on" : "off"}\nreconsider ends turn: ${options.reconsiderEndsTurn ? "on" : "off"}\npng level: ${options.pngLevel ?? "mod default"}`);
 
 	const timer = setTimeout(wake, options.seconds * 1000);
 	await ended;

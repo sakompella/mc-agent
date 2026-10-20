@@ -17,6 +17,8 @@ export type BlockingTool<P extends TSchema> = Described<P> & {
 	touchesGame?: false;
 	/** Whether a crash may run it again. Only a tool whose second run changes nothing is safe. */
 	replay: "safe" | "unsafe";
+	/** A test switch: a successful result ends the turn, as an async tool's does (once every call of the round does). Left out, the turn goes on. */
+	endsTurn?: boolean;
 	run(args: Static<P>): Promise<Result<string, ToolRefusal>>;
 };
 
@@ -36,12 +38,12 @@ const textResult = (value: string) => [{ type: "text" as const, text: value }];
 
 const failed = (refusal: ToolRefusal): ToolExecutionResult => ({ content: textResult(refusal.message), isError: true });
 
-/** What the harness hears of one call. An async tool that started ends the turn, and a blocking one does not. It needs only the call's arguments. */
+/** What the harness hears of one call. An async tool that started ends the turn, and a blocking one does not unless its test switch says so. It needs only the call's arguments. */
 export const executor =
 	<P extends TSchema>(tool: AgentTool<P>) =>
 	async (args: Static<P>): Promise<ToolExecutionResult> =>
 		tool.kind === "blocking"
-			? (await tool.run(args)).match<ToolExecutionResult>({ ok: (reply) => ({ content: textResult(reply) }), err: failed })
+			? (await tool.run(args)).match<ToolExecutionResult>({ ok: (reply) => (tool.endsTurn === true ? { content: textResult(reply), control: { terminate: true } } : { content: textResult(reply) }), err: failed })
 			: (await tool.start(args)).match<ToolExecutionResult>({ ok: (reply) => ({ content: textResult(reply), control: { terminate: true } }), err: failed });
 
 /** The pi-durable registration of a tool. An async tool ends its turn once every call of the round is async, until an event arrives. */
