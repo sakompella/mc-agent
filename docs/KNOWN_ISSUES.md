@@ -29,7 +29,7 @@ Two rules are not yet met (`CONTROL_CONTRACT.md`, "Not yet met"): the mind's dir
 - #29: ask jump as its own question, or put a threshold on P(jump-forward).
 - #30: a confidence floor for instinct.
 - #31: the cruise review cadence (5 s).
-- Two ADR questions: ADR-0003 says bStats is on, but `server/plugin-config/` turns it off; ADR-0019 allows the Decider through OpenRouter, and Decider Flash and Mercury Decide use the same route.
+- Resolved 2026-10-20: bStats is on, matching the vanilla-like server decision. Instinct model selection now covers the measured trade-off among Decider, Mercury Decide and other candidates.
 - The VM server path (`MC_SERVER_UNIT`) in `tools/mc.sh` remains as an unused fallback. The old Clef loop and check script have been removed.
 
 ## 7. Smaller
