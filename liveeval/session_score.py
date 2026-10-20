@@ -202,6 +202,6 @@ def claim_stats(claim_walls: Sequence[float], targets: Sequence[Target], samples
 
 def gate(spans: Sequence[StuckSpan], deaths: int, targets_per_10min: float, complete: bool = True) -> dict:
     """The pass rule of one session. `pace_ok` is there so that no stuck span and no death cannot pass by standing still. `complete` is false
-    for a session that ended early, which cannot pass."""
+    unless the session ran its full requested duration, ended normally at its time limit with status "ok", and was server-scored."""
     checks = {"complete": complete, "no_stuck_span": not spans, "no_death": deaths == 0, "pace_ok": targets_per_10min >= MIN_TARGETS_PER_10MIN}
     return {**checks, "passed": all(checks.values())}
