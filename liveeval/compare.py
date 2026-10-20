@@ -108,9 +108,14 @@ def key_of(row: dict) -> RunKey:
     return RunKey(row["layout"], row["pass"], row["arm"])
 
 
+def rate_limited_result(result: dict) -> bool:
+    """Use the counter recorded by the runner; older results without it remain usable."""
+    return (result.get("rate_limited_calls") or 0) > 0
+
+
 def tally(rows: list[dict]) -> tuple[set[RunKey], Counter[RunKey]]:
-    """(runs with a good row, failed attempts per run). A `not-run` row is neither."""
-    done = {key_of(r) for r in rows if r["status"] == "ok"}
+    """(runs with a good row, failed attempts per run). Not-run and rate-limited results count as neither."""
+    done = {key_of(r) for r in rows if r["status"] == "ok" and not rate_limited_result(r["result"])}
     failures = Counter(key_of(r) for r in rows if r["status"] == "failed")
     return done, failures
 
@@ -195,8 +200,8 @@ def execute(
 ) -> Counter[str]:
     """Runs what the results file does not already hold. Returns counts of runs by final state: ok, exhausted.
 
-    A run that failed while the agent's model calls were rate-limited is recorded as not run, costs no retry, and is run again after a
-    wait that starts at 2 minutes and doubles up to 15; RateLimited stops the batch after an hour of that."""
+    A run with rate-limited model calls is recorded as not run, whether it returned a result or failed. It costs no retry and is run
+    again after a wait that starts at 2 minutes and doubles up to 15; RateLimited stops the batch after an hour of that."""
     scenes = {layout.id: (layout, scene) for layout, scene in chosen.scenes()}
     drop_torn_tail(out)
     rows = load_rows(out)
@@ -215,8 +220,13 @@ def execute(
             bug = None
             try:
                 result = runner(scene, arm.label, seconds, list(arm.agent_cmd), list(arm.agent_args), context=context, run_id=run_id)
-                row.update(status="ok", failure=None, result=result)
-                outcome = _summary(result)
+                if rate_limited_result(result):
+                    failure = {"kind": "rate-limit", "message": f"{result['rate_limited_calls']} model calls were rate-limited"}
+                    row.update(status="not-run", failure=failure, result=result)
+                    outcome = f"NOT RUN rate-limit: {failure['message']}"
+                else:
+                    row.update(status="ok", failure=None, result=result)
+                    outcome = _summary(result)
             except Exception as error:  # noqa: BLE001 - every cause becomes a recorded reason, and KeyboardInterrupt still stops the loop
                 failure = failure_of(error)
                 if failure["kind"] == "agent" and run.rate_limited_calls(Path(row["run_dir"]) / "calls.jsonl") > 0:
