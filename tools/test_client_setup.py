@@ -56,6 +56,27 @@ class ClientSetupTest(unittest.TestCase):
                         self.assertNotIn("token", config)
             self.assertFalse((root / "run/bridge-token").exists())
 
+    def test_one_instance_builds_elsewhere_with_its_own_port_and_token_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bridge = root / "lamo.jar"
+            bridge.write_bytes(b"fixture")
+            dest, token = root / "set" / "instance", root / "set" / "bridge-token"
+            with patch.object(setup, "ROOT", root), patch.object(setup, "CLIENT", root / "client"), patch.object(setup, "BRIDGE_JAR", bridge), patch.object(setup, "fetch", return_value=bridge), patch("builtins.print"):
+                setup.main(["--instance", "sodium-min", "--dest", str(dest), "--port", "8801", "--token-file", str(token)])
+            config = json.loads((dest / "config/lamo.json").read_text())
+            self.assertEqual((config["port"], config["token_file"]), (8801, str(token)))
+            self.assertEqual([p.name for p in (dest / "mods").iterdir()], ["lamo.jar"])
+            self.assertTrue((dest / "options.txt").exists())
+            self.assertFalse((root / "client").exists())
+
+    def test_placement_options_need_an_instance(self):
+        with patch.object(setup, "build") as build:
+            for argv in (["--dest", "/tmp/x"], ["--port", "8801"], ["--port", "0"], ["--token-file", "/tmp/t"]):
+                with self.assertRaises(SystemExit), patch("sys.stderr"):
+                    setup.main(argv)
+            build.assert_not_called()
+
     def test_help_and_unknown_arguments_build_nothing(self):
         with patch.object(setup, "build") as build:
             for argv in (["--help"], ["--bogus"], ["sodium-min"]):
