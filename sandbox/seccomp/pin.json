@@ -1,0 +1,7 @@
+{
+	"repo": "containers/common",
+	"tag": "v0.64.2",
+	"commit": "82146f3af4750038f936ec9cd804d12a837e5cde",
+	"path": "pkg/seccomp/seccomp.json",
+	"sha256": "886ae167646b7e5db381ecf7c31e6de720a8e8da15cf3202fe1f67f424af2b75"
+}
