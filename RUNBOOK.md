@@ -38,7 +38,7 @@ tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env
 ```sh
 python -m liveeval gold --seconds 60     # or lava or search; scores the async agent (label async)
 python -m liveeval cliff:12              # any <family>:<seed>; families: gold lava lava_side two_pools cliff search wall doorway step_beside
-python -m liveeval early_game:3 --task table|pickaxe [--human <player>]   # make a crafting table or a stone pickaxe, an agent or a human (docs/LIVE_TESTS.md, "Early-game tasks")
+python -m liveeval early_game:3 --task table|pickaxe [--human human_a]   # make a crafting table or a stone pickaxe, an agent or a human (docs/LIVE_TESTS.md, "Early-game tasks")
 python -m liveeval restore               # put the arena back after a run that was cut short
 python -m liveeval timings logs/runs/<run-id>   # where a run's time went (timing traces, agent-ts README)
 ```
@@ -131,7 +131,7 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 | What | Where |
 | --- | --- |
 | Bridge (HTTP) | `127.0.0.1:8766` on the M4, loopback only (the agent runs beside the client). On a Linux client host, `127.0.0.1:<port>` there, one port and token per set ("Client on server-box") |
-| Minecraft server | `MC_SERVER_HOST:MC_SERVER_PORT`, today server-box's Tailscale IP, port 25565. Bound to that address only, offline mode, whitelist on (`lamo`, `owner_player`, and any `tb_` test bot added for a test). |
+| Minecraft server | `MC_SERVER_HOST:MC_SERVER_PORT`, today server-box's Tailscale IP, port 25565. Bound to that address only, offline mode, whitelist on (`lamo`, `owner_player`, and any `tb_` test bot or `human_` test name added for a run). |
 | RCON | `MC_SERVER_HOST:MC_RCON_PORT` (25575), same bind. Password: `MC_RCON_PASSWORD` in `run/site.env` (`sync-server` writes it into `server.properties`). |
 | Server files (server-box) | `~/lamo/server/server/`, `~/lamo/server/bench/`, `~/lamo/server/run/site.env` there, written by `sync-server`. |
 | Server files (VM, unused) | `~/clef-server/server/` (worlds, `server.properties`, `config/`, `plugins/`, `run.sh`), plus `~/clef-server/bench/` and `~/clef-server/run/site.env`, all written by `sync-server`. Not on the `/mnt/mac-b-share` share. |

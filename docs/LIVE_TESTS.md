@@ -6,7 +6,7 @@
 python -m liveeval gold   # or lava or search; --seconds 60 by default
 python -m liveeval cliff:12   # any <family>:<seed>, see "Scenes, suites and comparisons"
 python -m liveeval early_game:3 --task pickaxe   # an early-game task, see "Early-game tasks"
-python -m liveeval early_game:3 --task table --human owner_player   # the same, played by a human
+python -m liveeval early_game:3 --task table --human human_a   # the same, played by a human under a test name
 python -m liveeval restore
 python -m liveeval survey --centre 1000 300 --name near-spawn            # an area of the normal world, see "Open sessions in the normal world"
 python -m liveeval session --area liveeval/areas/near-spawn.json --seconds 600 --arm liveeval/arms/cruise-decider.json
@@ -244,10 +244,10 @@ Two tasks measure a first stretch of play for the agent and for a human on the s
 ```sh
 python -m liveeval early_game:3 --task table                       # the default agent, 600 s
 python -m liveeval early_game:3 --task pickaxe --label opus --agent-args "--mind opus"   # 1800 s
-python -m liveeval early_game:3 --task pickaxe --human owner_player # no agent; the named player plays
+python -m liveeval early_game:3 --task pickaxe --human human_a # no agent; a person plays as human_a
 ```
 
-`--seconds` replaces the time cap (600 s for `table`, 1800 s for `pickaxe`). `--agent-cmd`, `--agent-args` and `--label` work as for any run; `--human` takes none of them. `--objective` does not apply. `compare` does not run these layouts: it scores a walk to a gold block, and `run_scene` refuses an `early_game` scene.
+`--seconds` replaces the time cap (600 s for `table`, 1800 s for `pickaxe`). `--agent-cmd`, `--agent-args` and `--label` work as for any run; `--human` takes none of them (see "A human player" below). `--objective` does not apply. `compare` does not run these layouts: it scores a walk to a gold block, and `run_scene` refuses an `early_game` scene.
 
 ### The scene
 
@@ -264,7 +264,7 @@ The scene has no objective of its own (it is `""`); the task gives it. `python -
 
 ### Running a task
 
-Before the contestant starts the evaluator parks the player, heals it, sets noon, clear weather and peaceful, sets survival, clears the inventory, revokes every advancement and puts the player on the start pose. It then checks that the player holds none of the six milestones below and stops with `StartNotClean` if it does (a clear that did not take would score a stale advancement as done). The spawnpoint is set to the start and put back at the end, the arena is saved and restored, and dropped items inside the box are removed at the restore. `immediate_respawn` is on during the run for the agent and the human alike. A human's own inventory and advancements are cleared and are **not** restored, and the player is left in survival at the arena spawn.
+Before the contestant starts the evaluator parks the player, heals it, sets noon, clear weather and peaceful, sets survival, clears the inventory, revokes every advancement and puts the player on the start pose. It then checks that the player holds none of the six milestones below and stops with `StartNotClean` if it does (a clear that did not take would score a stale advancement as done). The spawnpoint is set to the start and put back at the end, the arena is saved and restored, and dropped items inside the box are removed at the restore. `immediate_respawn` is on during the run for the agent and the human alike. The player's inventory and advancements are cleared and are **not** restored, and the player is left in survival at the arena spawn. That is why a human never plays as a real player (next section).
 
 Once a second the evaluator asks the server, over RCON and never visible to the player, how many of each milestone the player carries (`clear <player> <item> 0`, which removes nothing) and whether its advancement is true (`execute if entity @a[name=<player>,advancements={...=true}]`):
 
@@ -295,9 +295,19 @@ The agent is stopped when the task is done, so its counts run up to that moment.
 
 Positions and server telemetry are not recorded for these runs. `tools/runlog.py` indexes `run_s`, `deaths` and `agent_outcome` of the result but not yet `done` or `time_to_done_s`.
 
+### A human player
+
+`--human <name>` takes a test name only: `human_` and 1 to 10 lowercase letters or digits (`human_a`). Any other name is refused with the reason, because a run clears the player's inventory and advancements and does not give them back, and a real player's progress must not be lost. The server is offline-mode, so any name works once it is whitelisted.
+
+Over RCON the run holds the arena lock, adds the name to the whitelist unless it is already there, and removes it at the end (also when the run fails) only if the run added it. The server enforces its whitelist, so the removal kicks the player. A failed removal is printed and the score is kept. Before anything else the run prints the steps to stderr:
+
+1. Connect to `MC_SERVER_HOST:MC_SERVER_PORT` from `run/site.env`, with the username shown (offline mode: no account, any launcher, Minecraft 1.21.11).
+2. The objective, in the task's own words.
+3. The run starts when the name is on the server. It waits up to 300 s for that and ends with `PlayerOffline` if nobody joins. It then clears, builds and starts as above, and ends when the task is done, the time is up, or at Ctrl-C.
+
 ### A first live check
 
-No live run has happened yet. Look at these first, with no model call: (1) `sheet --suite early-game` for the frame (grass, oak trees, a stone block, leaves not floating); (2) a `--human` run of `table`, checking that the polls see a log, planks and the table and that `story/root` flips only after the table; (3) whether the world below the grass is what a dig down should meet; (4) in the `pickaxe` task, that the outcrop gives cobblestone only with a wooden pickaxe, and that dropped items are gone after the restore. Only then run the agent.
+No live run has happened yet. Look at these first, with no model call: (1) `sheet --suite early-game` for the frame (grass, oak trees, a stone block, leaves not floating); (2) a `--human human_a` run of `table`, checking that the polls see a log, planks and the table and that `story/root` flips only after the table; (3) whether the world below the grass is what a dig down should meet; (4) in the `pickaxe` task, that the outcrop gives cobblestone only with a wooden pickaxe, and that dropped items are gone after the restore. Only then run the agent.
 
 ## Results so far
 
