@@ -81,6 +81,5 @@ Checked on 2026-10-22 against the Mojang manifest, Fabric meta, PaperMC and Modr
 
 ## Open questions
 
-- What does `reflex.run` return? Proposed: how it ended (a hand-back with the controller's reason, expiry, cancellation), never a game outcome.
 - The height grid's `turn` text gives the facing modulo 90 degrees (approved in ADR-0030). Does it stay under "no absolute facing"?
 - When the new agent becomes the default, ADR-0020, ADR-0021, ADR-0023, ADR-0024, ADR-0028, ADR-0033 and ADR-0013 need updating or deleting.
