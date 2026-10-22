@@ -73,6 +73,8 @@ The agent uses pi-durable's compaction. When the agent isn't busy it compacts ea
 - **Live scenes.** `liveeval` runs seeded scene families and suites, compares arms in pairs and reports rates with intervals (`LIVE_TESTS.md`). Telling 20% from 50% takes about 44 runs per arm.
 - **Chat.** `python -m liveeval chat` checks that every message reaches the agent once across restarts.
 - **Offline benchmarks** of the decision models (`../eval/`) are diagnostics only (ADR-0017).
-- **Not built yet:** long open sessions (10 to 60 minutes) with scheduled events, scored for keeping going, remembering and recovering.
+- **Open sessions.** `python -m liveeval session` scores 10 and 60 minute runs in the normal world for time stuck, deaths and targets per 10 minutes. Eight 10-minute sessions have run; none passed (`LIVE_TESTS.md`, "Longer play").
+- **Test switches.** An experiment sits behind a switch that is off by default and leaves every saved request body as it was. The list, where each lives and what live runs showed is in `LIVE_TESTS.md`, "Test switches and what they showed"; the flags are in `../agent-ts/README.md`.
+- **Not built yet:** scheduled events in a session, and scoring it for remembering.
 
 The proposal this design grew from is `_research/harness_design.md` (local only, gitignored). Where the two disagree, this file wins.
