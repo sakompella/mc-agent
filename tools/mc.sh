@@ -73,6 +73,7 @@ if [[ -n ${MC_CLIENT_SSH:-} ]]; then  # word-split on purpose: MC_CLIENT_SSH is 
   on_client() { $MC_CLIENT_SSH "${MC_CLIENT_ENV:+. $(quoted "$MC_CLIENT_ENV") && }$*"; }
   client_run() { local verb=$1; shift; on_client "bash $(quoted "$CLIENT_DIR/client/linux/run.sh") $verb --name $PLAYER --port ${MC_CLIENT_PORT:-8766}${*:+ $*}"; }
   client_where="cage on the client host over ssh"
+  bridge_where="127.0.0.1:${MC_CLIENT_PORT:-8766} on the client host (token: run/client/$PLAYER/bridge-token there)"
   client_start() {
     if client_run status >/dev/null; then echo "client already running"
     else client_run start --node "${MC_CLIENT_NODE:-128}" --server "${MC_SERVER_HOST:-127.0.0.1}:${MC_SERVER_PORT:-25565}"; fi
@@ -83,6 +84,7 @@ if [[ -n ${MC_CLIENT_SSH:-} ]]; then  # word-split on purpose: MC_CLIENT_SSH is 
   bridge_health() { client_run health; }
 else
   client_where="launchd"
+  bridge_where="$BRIDGE (token: $RUN/bridge-token)"
   client_start() {
     python3 "$ROOT/tools/mc_plists.py" >/dev/null
     retire_old_agent
@@ -159,7 +161,7 @@ cmd_up() {
   wait_for 180 "bridge /health" bridge_up
   wait_for 60 "player online" player_online
   place_player
-  echo "up. bridge: $BRIDGE (token: $RUN/bridge-token)"
+  echo "up. bridge: $bridge_where"
 }
 
 player_online() { $RCON "list" | grep -qw -- "$PLAYER"; }  # -w: tb_lamo is not lamo

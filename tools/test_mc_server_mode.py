@@ -156,6 +156,11 @@ class ClientHostTests(unittest.TestCase):
         self.assertIn(f"ssh clienthost . lamo/env.sh && {CLIENT_RUN_SH} start --name lamo --port 8771 --node 129 --server 100.1.2.3:25565", self.checkout.recorded())
         self.assertFalse([call for call in self.checkout.recorded() if call.startswith(("launchctl", "pkill"))])
 
+    def test_up_names_the_clients_bridge_and_token_file_not_the_macs(self):
+        out = self.checkout.mc("up")
+        self.assertIn("up. bridge: 127.0.0.1:8771 on the client host (token: run/client/lamo/bridge-token there)", out)
+        self.assertNotIn("8766", out)
+
     def test_up_leaves_a_running_client_alone(self):
         self.checkout.mc("up")
         out = self.checkout.mc("up")
