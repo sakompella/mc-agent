@@ -304,6 +304,7 @@ def restore_box(rcon: Rcon) -> None:
         return
     x0, y0, z0, x1, y1, z1 = BOX
     bx0, by0, bz0, bx1, by1, bz1 = backup_corner()
+    rcon.command(f"kill @e[type=minecraft:item,x={x0},y={y0},z={z0},dx={x1 - x0 + 1},dy={y1 - y0 + 1},dz={z1 - z0 + 1}]")  # drops a run left on the floor
     rcon.command(f"clone {bx0} {by0} {bz0} {bx1} {by1} {bz1} {x0} {y0} {z0}")
     rcon.command(f"fill {bx0} {by0} {bz0} {bx1} {by1} {bz1} air")
     rcon.command(f"forceload remove {bx0} {bz0} {bx1} {bz1}")

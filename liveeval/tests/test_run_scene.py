@@ -314,6 +314,14 @@ class RespawnRecord(unittest.TestCase):
         self.assertEqual(FakeRcon.sent[-1], run.WORLD_SPAWN.command())
         self.assertTrue(FakeRcon.sent[-1].startswith("spawnpoint lamo "))
 
+    def test_a_restore_drops_what_a_run_left_on_the_floor_before_the_box_comes_back(self):
+        run.save_world(self.rcon)
+        FakeRcon.sent.clear()
+        run.restore_world(self.rcon)
+        kill = "kill @e[type=minecraft:item,x=880,y=76,z=90,dx=41,dy=9,dz=51]"
+        self.assertIn(kill, FakeRcon.sent)
+        self.assertLess(FakeRcon.sent.index(kill), next(i for i, c in enumerate(FakeRcon.sent) if c.startswith("clone")))
+
     def test_without_a_record_a_restore_sends_nothing(self):
         run.restore_world(self.rcon)
         self.assertEqual(FakeRcon.sent, [])
