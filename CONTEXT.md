@@ -69,7 +69,7 @@ Not built yet; `docs/PROGRAMMING_AGENT.md` and ADR-0042 to ADR-0045.
 
 - **program**: a TypeScript file the agent writes and saves in its workspace, then runs as a job.
 - **job**: one run of a program, with its own id, logs, output and the code revision that ran. It can be inspected, cancelled and preempted.
-- **workspace**: the agent's writable directory of programs, notes and skills. The only directory its code can write.
+- **workspace**: the agent's writable directory of programs, notes and skills. The only host directory its code can write; anything else it writes (for example in `/tmp`) is lost with the container.
 - **sandbox**: the rootless container agent code runs in, with no network; it sees only the workspace, the SDK documentation (read-only) and the broker's socket.
 - **broker**: the process outside the sandbox that holds the bridge token, the model keys and control of the player, and carries out game actions and AI calls for agent code.
 - **reflex**: the one supplied porcelain command (`reflex.run`), a fast controller that follows a short instruction: today's instinct, a loop of Jev-style decisions that choose and hold the drive. Everything else the agent writes itself.

@@ -35,4 +35,4 @@ The agent is a programming agent. It writes the behaviour; the harness supplies 
 
 ## Evidence
 
-`docs/PROGRAMMING_AGENT.md`, which summarises the current-state audit of 2026-10-22 and the conversation the direction came from. The audit files themselves are git-ignored, local to the machine that ran the audit (`RUNBOOK.md` says which).
+`docs/PROGRAMMING_AGENT.md`, which summarises the current-state audit of 2026-10-22 and the conversation the direction came from. The audit files themselves are git-ignored and local to the server host.

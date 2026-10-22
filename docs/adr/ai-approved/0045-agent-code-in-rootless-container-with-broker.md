@@ -13,7 +13,8 @@ Today's agent is fair only because it has no file, shell or network tool. Agent-
 The REPL and every job run in a rootless podman container. A broker outside the container is the only process that holds the bridge token, the model keys and the control session.
 
 - The container gets the agent's workspace (read-write), the SDK documentation (read-only) and one unix socket to the broker. Nothing else is mounted: no repo, no run directory, no `.env`, no token, no site settings, no podman socket.
-- It runs with no network (`--network none`), no capabilities (`--cap-drop all`), `no-new-privileges`, a read-only root, a non-root user (`--user 1000:1000`, so its root never maps to the host user) and a seccomp profile that refuses new namespaces and mounts.
+- It runs with no network (`--network none`), no capabilities (`--cap-drop all`), `no-new-privileges`, a read-only root, a non-root process (`--user 1000:1000`) and a seccomp profile that refuses new namespaces and mounts.
+- The process's uid must map to a subordinate host uid with no host groups, never to the user who runs the sandbox. In rootless podman the container's root still maps to that user, so the launcher pins the user namespace and gives podman a minimal environment: an inherited setting such as `PODMAN_USERNS=keep-id` would otherwise map the process to the host user.
 - Game actions and all three AI APIs (ADR-0043) go through the broker, which records their spans and spend. The broker offers no way to start a container or a shell.
 - Only the runtime starts containers, always with these fixed flags.
 
@@ -26,4 +27,4 @@ The REPL and every job run in a rootless podman container. A broker outside the 
 
 ## Evidence
 
-The probe of 2026-10-22, summarised in `docs/PROGRAMMING_AGENT.md` ("Sandbox"); its raw notes are git-ignored and local. With the flags above and the stricter profile, nested user and mount namespaces and mounts failed (`ENOSYS`), the rootful socket refused connections even when mounted on purpose, no network was reachable, and the broker socket worked.
+Two probes of 2026-10-22, summarised in `docs/PROGRAMMING_AGENT.md` ("Sandbox"); their raw notes are git-ignored and local. The first mounted only the workspace and the broker socket: the broker answered, RCON and host loopback were unreachable, and the repo's `.env`, the site settings, `~/.ssh` and the podman socket were absent. The second also mounted the rootful socket on purpose, as a negative test: it refused every connection, and with the stricter profile nested user and mount namespaces and mounts failed (`ENOSYS`). Podman's default profile allowed them.
