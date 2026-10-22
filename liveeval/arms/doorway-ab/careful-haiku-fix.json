@@ -1,0 +1,1 @@
+{"label": "careful-haiku-fix", "agent_args": "--mind opus --mode careful --movement haiku --height-grid --bridge-token-file run/bridge-token"}

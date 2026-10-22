@@ -1,0 +1,1 @@
+{"label": "cruise-decider-fix", "agent_args": "--mind opus --mode cruise --movement sonnet --instinct decider --height-grid --bridge-token-file run/bridge-token"}

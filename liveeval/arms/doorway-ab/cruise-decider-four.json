@@ -1,0 +1,1 @@
+{"label": "cruise-decider-four", "agent_args": "--mind opus --mode cruise --movement sonnet --instinct decider --height-grid --scan-hands-back 360 --look-around --search-guidance --reconsider-ends-turn --bridge-token-file run/bridge-token"}
