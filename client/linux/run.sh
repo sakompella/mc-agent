@@ -35,7 +35,7 @@ parse_set() {
   [[ $NAME =~ ^[A-Za-z0-9_]{3,16}$ ]] || die "player name must be 3 to 16 letters, digits or _: $NAME"
   [[ $PORT =~ ^[0-9]+$ ]] || die "bridge port must be a number: $PORT"
   ((PORT >= 1024 && PORT <= 65535)) || die "bridge port must be 1024 to 65535: $PORT"
-  [[ $NODE =~ ^1[2-9][0-9]$ ]] || die "render node must be a number from 128: $NODE"
+  [[ $NODE =~ ^(12[89]|1[3-9][0-9])$ ]] || die "render node must be a number from 128 to 199: $NODE"
   [[ -z $SERVER || -z $WORLD ]] || die "--server and --world exclude each other"
   [[ -z $SERVER || $SERVER =~ ^[^:[:space:]]+:[0-9]+$ ]] || die "--server must be HOST:PORT: $SERVER"
   SET_DIR=$(realpath -m "$ROOT/run/client/$NAME")  # resolved like TOKEN_FILE, so the default token path equals $SET_DIR/bridge-token

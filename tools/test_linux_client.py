@@ -65,6 +65,7 @@ class ArgumentTests(unittest.TestCase):
             "port below 1024": ["--port", "80", "--world", "w"],
             "port not a number": ["--port", "http", "--world", "w"],
             "node is not a render node": ["--node", "0", "--world", "w"],
+            "node just below 128": ["--node", "127", "--world", "w"],
             "server and world": ["--server", "h:1", "--world", "w"],
             "server without a port": ["--server", "host", "--world", "w"],
             "neither server nor world": [],
