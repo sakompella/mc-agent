@@ -41,8 +41,9 @@ class FakeWorld:
     """The server as `run_task` sees it: one player with an inventory and advancements, changed by `events` as the fake clock passes their
     times. It starts dirty, with a crafting table and its advancement from an earlier game, which a run must clear."""
 
-    def __init__(self, clock: FakeClock, events: list[tuple[float, Callable[["FakeWorld"], None]]] = (), player: str = HUMAN, revoke_works: bool = True):
+    def __init__(self, clock: FakeClock, events: list[tuple[float, Callable[["FakeWorld"], None]]] = (), player: str = HUMAN, revoke_works: bool = True, whitelisted: tuple[str, ...] = (), joins_at: float = 0.0):
         self.clock, self.events, self.player, self.revoke_works = clock, sorted(events, key=lambda e: e[0]), player, revoke_works
+        self.whitelist, self.joins_at = list(whitelisted), joins_at
         self.inventory: dict[str, int] = {"minecraft:crafting_table": 1, "minecraft:dirt": 9}
         self.advancements = {ROOT_ADVANCEMENT}
         self.respawn = ORIGINAL_SPAWN.replace(HUMAN, player)
@@ -72,6 +73,14 @@ class FakeWorld:
             self.events.remove(event)
             event[1](self)
         words = text.split()
+        if text == "whitelist list":
+            return f"There are {len(self.whitelist)} whitelisted players: {', '.join(self.whitelist)}" if self.whitelist else "There are no whitelisted players"
+        if words[0] == "whitelist":
+            (self.whitelist.append if words[1] == "add" else self.whitelist.remove)(words[2])
+            return f"{words[1]} {words[2]}"
+        if text.startswith("execute if entity @a[name=") and "advancements" not in text:
+            online = text == f"execute if entity @a[name={self.player}]" and self.clock.at >= self.joins_at
+            return "Test passed. Count: 1" if online else "Test failed"
         if words[0] in ("clear", "gamemode", "advancement", "tp", "effect") and self.player not in words:
             return "No player was found"
         if text.startswith("clear "):
@@ -147,6 +156,7 @@ class Sandbox(unittest.TestCase):
             mock.patch.object(run, "RESPAWN_RECORD", self.root / "respawn.json"),
             mock.patch.object(run, "ARENA_LOCK", self.root / "arena.lock"),
             mock.patch.object(run, "index_run"),
+            mock.patch.object(early_game.site_env, "server_address", return_value=("mc.example", 25570)),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -202,7 +212,7 @@ class HumanFlow(Sandbox):
         world = FakeWorld(clock, revoke_works=False)
         with self.assertRaises(early_game.StartNotClean):
             self.play("table", Human(HUMAN), world=world)
-        self.assertNotIn("Make a crafting table.", self.stderr)
+        self.assertNotIn(f"{HUMAN}: Make a crafting table.", self.stderr)
         self.assertTrue(any(c.startswith("clone") for c in world.sent))
         self.assertFalse((self.root / "changes.json").exists())
 
@@ -215,7 +225,7 @@ class HumanFlow(Sandbox):
             self.assertIn(setting, sent)
         self.assertLess(index[f"tp {HUMAN} {run.SPAWN_POSE}"], max(i for i, c in enumerate(sent) if c.startswith("clone")))
         self.assertEqual(world.respawn, ORIGINAL_SPAWN)
-        self.assertEqual(sent[-1], "scoreboard objectives remove deaths")
+        self.assertEqual(sent[-2:], ["scoreboard objectives remove deaths", f"whitelist remove {HUMAN}"])
         self.assertFalse(any("lamo" in c for c in sent))
 
     def test_the_spawnpoint_is_the_scenes_start_while_the_human_plays(self):
@@ -227,8 +237,69 @@ class HumanFlow(Sandbox):
 
     def test_the_human_sees_the_objective_in_plain_words_and_nothing_else_about_the_scene(self):
         self.play("table", Human(HUMAN), TABLE_RUN[:1], seconds=5)
-        self.assertTrue(self.stderr.startswith(f"{HUMAN}: Make a crafting table."))
+        self.assertIn(f"{HUMAN}: Make a crafting table.", self.stderr)
         self.assertNotRegex(self.stderr.lower(), r"tree|stone|grass|outcrop|wood|log")
+
+    def test_the_human_is_told_the_address_the_username_and_the_objective_before_the_run_starts(self):
+        self.play("table", Human(HUMAN), TABLE_RUN[:1], seconds=5)
+        instructions, started, _ = self.stderr.partition(f"{HUMAN}: Make a crafting table.")
+        self.assertIn("mc.example:25570", instructions)
+        self.assertIn(f"username {HUMAN}", instructions)
+        self.assertIn("The objective: Make a crafting table.", instructions)
+        self.assertTrue(started)
+
+    def test_the_name_is_whitelisted_for_the_run_and_removed_afterwards_when_the_run_added_it(self):
+        clock = FakeClock()
+        world = FakeWorld(clock, whitelisted=("lamo",))
+        self.play("table", Human(HUMAN), world=world, seconds=5)
+        self.assertEqual(world.sent[:2], ["whitelist list", f"whitelist add {HUMAN}"])
+        self.assertEqual(world.whitelist, ["lamo"])
+
+    def test_a_name_that_was_already_whitelisted_stays(self):
+        clock = FakeClock()
+        world = FakeWorld(clock, whitelisted=("lamo", HUMAN))
+        self.play("table", Human(HUMAN), world=world, seconds=5)
+        self.assertFalse(any(c.startswith("whitelist add") or c.startswith("whitelist remove") for c in world.sent))
+        self.assertEqual(world.whitelist, ["lamo", HUMAN])
+
+    def test_the_run_waits_for_the_human_to_join_before_touching_the_player(self):
+        clock = FakeClock()
+        world = FakeWorld(clock, [(40.0 + time, change) for time, change in TABLE_RUN], joins_at=40.0)
+        result, _ = self.play("table", Human(HUMAN), world=world)
+        self.assertTrue(result["done"])
+        poll = f"execute if entity @a[name={HUMAN}]"
+        polls = [c for c in world.sent[2:world.sent.index(f"clear {HUMAN}")] if c == poll]
+        self.assertGreater(len(polls), 1)
+
+    def test_a_human_who_never_joins_ends_the_run_with_the_name_off_the_whitelist(self):
+        clock = FakeClock()
+        world = FakeWorld(clock, joins_at=float("inf"))
+        with self.assertRaisesRegex(run.PlayerOffline, "did not join"):
+            self.play("table", Human(HUMAN), world=world)
+        self.assertEqual(world.whitelist, [])
+        self.assertFalse(any(c.startswith(("clear", "clone")) for c in world.sent))
+
+    def test_the_name_comes_off_the_whitelist_when_the_start_is_not_clean_too(self):
+        clock = FakeClock()
+        world = FakeWorld(clock, revoke_works=False)
+        with self.assertRaises(early_game.StartNotClean):
+            self.play("table", Human(HUMAN), world=world)
+        self.assertEqual(world.whitelist, [])
+
+    def test_a_whitelist_remove_that_fails_is_reported_and_does_not_lose_the_score(self):
+        clock = FakeClock()
+        world = FakeWorld(clock, TABLE_RUN)
+        command = world.command
+
+        def failing(text):
+            if text.startswith("whitelist remove"):
+                raise OSError("connection reset")
+            return command(text)
+
+        world.command = failing
+        result, _ = self.play("table", Human(HUMAN), world=world)
+        self.assertTrue(result["done"])
+        self.assertIn(f"whitelist remove failed, {HUMAN} is still whitelisted", self.stderr)
 
     def test_ctrl_c_ends_the_run_with_the_score_so_far(self):
         clock = FakeClock()
@@ -244,14 +315,6 @@ class HumanFlow(Sandbox):
         world.command = interrupted
         result, _ = self.play("table", Human(HUMAN), world=world)
         self.assertEqual((result["end"], result["done"], result["milestones"]), ("stopped", False, {"log": 5.0}))
-
-    def test_a_player_who_is_not_on_the_server_is_offline_and_the_arena_is_restored(self):
-        clock = FakeClock()
-        world = FakeWorld(clock, player="somebody_else")
-        with self.assertRaises(run.PlayerOffline):
-            self.play("table", Human(HUMAN), world=world)
-        self.assertTrue(any(c.startswith("clone") for c in world.sent))
-
 
 class Scoring(unittest.TestCase):
     def test_clear_with_a_count_of_zero_reports_how_many_the_player_carries(self):

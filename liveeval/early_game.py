@@ -10,7 +10,8 @@ An item made and used up inside one poll (a log turned into planks) can be misse
 stone pickaxe grant stay true, so those three are not.
 
 A run clears the player's inventory and revokes every advancement first, so a human plays under a test name (`human_` and 1 to 10 lowercase
-letters or digits), never as a real player.
+letters or digits), never as a real player. The server is offline-mode, so the run whitelists that name and removes it afterwards only if it
+added it, tells the human how to join, and starts once the name is on the server.
 The arena, the spawnpoint and the world settings are put back as in `run.py` and `session.py`; the game mode stays survival.
 The agent is stopped when the task is done, so its model calls and inputs count up to that moment.
 """
@@ -18,20 +19,24 @@ The agent is stopped when the task is done, so its model calls and inputs count 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import shlex
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 from liveeval import run
+from liveeval.chat import whitelisted
 from liveeval.run import PLAYER, ROOT, WORLD_SETTINGS, RunFailed
 from liveeval.scene import Scene
+
+import site_env  # noqa: E402  (bench/ is on the path since `run` was imported)
 
 POLL_S = 1.0
 SETTLE_S = 1.0  # after the scene is built, as `run_scene` waits, so the client has the blocks before the contestant starts
@@ -133,6 +138,10 @@ class Contestant(Protocol):
     label: str
     player: str
 
+    def admitted(self, rcon, task: Task, clock: Callable[[], float], sleep: Callable[[float], None]) -> contextlib.AbstractContextManager:
+        """Held for the whole run, before the player is touched: lets the contestant onto the server and has it there."""
+        ...
+
     def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None: ...
 
     def ended(self) -> bool:
@@ -147,6 +156,16 @@ class Contestant(Protocol):
 
 
 TEST_NAME = re.compile(r"human_[a-z0-9]{1,10}")
+JOIN_WAIT_S = 300.0
+
+
+def is_online(rcon, player: str) -> bool:
+    reply = rcon.command(f"execute if entity @a[name={player}]")
+    if reply.startswith("Test passed"):
+        return True
+    if reply.startswith("Test failed"):
+        return False
+    raise run.UnexpectedReply(f"whether {player} is online is not in this reply: {reply[:200]}")
 
 
 @dataclass
@@ -162,6 +181,36 @@ class Human:
                 f"--human takes a test name, not {self.player!r}: human_ and 1 to 10 lowercase letters or digits, for example human_a. "
                 "A run clears the player's inventory and advancements and does not restore them, so a real player's name would lose their progress."
             )
+
+    @contextlib.contextmanager
+    def admitted(self, rcon, task: Task, clock: Callable[[], float], sleep: Callable[[float], None]) -> Iterator[None]:
+        """Whitelists the player unless it is already, says how to join, waits up to JOIN_WAIT_S for it to be on the server, and removes it
+        from the whitelist at the end only if this run added it. Removing it kicks the player, as the server enforces the whitelist."""
+        added = self.player not in whitelisted(rcon.command("whitelist list"))
+        if added:
+            rcon.command(f"whitelist add {self.player}")
+        try:
+            host, port = site_env.server_address()
+            print(
+                f"Connect to the server at {host}:{port} with the username {self.player} (offline mode: no account needed, any launcher, Minecraft 1.21.11).\n"
+                f"The objective: {task.objective}\n"
+                "The run starts when you are on the server. It clears your inventory and advancements, puts you in survival, and ends when you have it, "
+                "when the time is up, or at Ctrl-C.",
+                file=sys.stderr,
+                flush=True,
+            )
+            waited = clock()
+            while not is_online(rcon, self.player):
+                if clock() - waited >= JOIN_WAIT_S:
+                    raise run.PlayerOffline(f"{self.player} did not join within {JOIN_WAIT_S:g} s")
+                sleep(POLL_S)
+            yield
+        finally:
+            if added:
+                try:
+                    rcon.command(f"whitelist remove {self.player}")
+                except OSError as error:
+                    print(f"whitelist remove failed, {self.player} is still whitelisted: {error}", file=sys.stderr, flush=True)
 
     def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
         print(f"{self.player}: {task.objective}  ({seconds:g} s; Ctrl-C ends it early)", file=sys.stderr, flush=True)
@@ -186,6 +235,9 @@ class Agent:
     player: str = PLAYER
     process: subprocess.Popen | None = None
     terminated: bool = False
+
+    def admitted(self, rcon, task: Task, clock: Callable[[], float], sleep: Callable[[float], None]) -> contextlib.AbstractContextManager:
+        return contextlib.nullcontext()
 
     def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
         with (run_dir / "agent.stderr.log").open("w") as stderr:
@@ -280,7 +332,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
     run_id = run_id or run.make_run_id(scene, f"{task.name}-{contestant.label}")
     run_dir = run.RUNS_DIR / run_id
     context = {"label": contestant.label, "scenario": run.scene_id(scene), "family": scene.family, "seed": scene.seed, "scene_digest": scene.digest, "task": task.name, **(context or {})}
-    with run.arena_lock(), run.Rcon() as rcon:
+    with run.arena_lock(), run.Rcon() as rcon, contestant.admitted(rcon, task, clock, sleep):
         run_dir.mkdir(parents=True)
         run.save_world(rcon)
         rcon.command("scoreboard objectives add deaths deathCount")
