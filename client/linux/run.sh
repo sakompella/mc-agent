@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# One hidden client under cage on a render node of a Linux host with NixOS's system Mesa (server-box), detached like server/run.sh.
+# Usage: run.sh setup | build-mod | start | stop | status | health   [--name NAME] [--port PORT] [--node N] [--token-file FILE]
+#                                                                      [--server HOST:PORT | --world NAME]   (start only)
+# A set is one client with its own player name, bridge port, token and render node. Its files are in run/client/NAME/ (instance/
+# is the game directory, run.pid, client.log, cage.log; the directory is also cage's XDG_RUNTIME_DIR).
+# --server quick-plays into a multiplayer server, --world into a singleplayer world in instance/saves/.
+# Source ~/lamo/env.sh first. The tools come from one pinned nixpkgs, kept alive by a GC root in ~/lamo/gcroots.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/../.." && pwd)
+: "${LAMO:?source ~/lamo/env.sh first: it keeps caches and temp files under ~/lamo}"
+
+# nixos-unstable of 2026-10-20: glibc 2.44, the glibc of server-box's /run/opengl-driver Mesa (26.2.5). A JDK built against an older
+# glibc cannot load that Mesa, so move this pin when the system's glibc moves.
+NIXPKGS=github:NixOS/nixpkgs/e513db7b0a65def6f6e17bb55195dfe510871944
+GCROOT=$LAMO/gcroots/lamo-client  # tools/ (cage, wlr-randr, xdotool, curl, python3, portablemc, X and GL libraries) and jdk/
+FABRIC=fabric:1.21.11:0.19.5
+INSTANCE=sodium-min
+MOD_JAR=$ROOT/mod/build/libs/lamo-0.1.0.jar
+
+die() { echo "$*" >&2; exit 2; }
+
+parse_set() {
+  NAME=$(tr -d '[:space:]' < "$ROOT/client/player_name.txt"); PORT=8766; NODE=128; TOKEN_FILE=""; SERVER=""; WORLD=""
+  while (($#)); do
+    (($# >= 2)) || die "$1 needs a value"
+    case $1 in
+      --name) NAME=$2 ;; --port) PORT=$2 ;; --node) NODE=$2 ;; --token-file) TOKEN_FILE=$2 ;;
+      --server) SERVER=$2 ;; --world) WORLD=$2 ;;
+      *) die "unknown option $1" ;;
+    esac
+    shift 2
+  done
+  [[ $NAME =~ ^[A-Za-z0-9_]{3,16}$ ]] || die "player name must be 3 to 16 letters, digits or _: $NAME"
+  [[ $PORT =~ ^[0-9]+$ ]] || die "bridge port must be a number: $PORT"
+  ((PORT >= 1024 && PORT <= 65535)) || die "bridge port must be 1024 to 65535: $PORT"
+  [[ $NODE =~ ^(12[89]|1[3-9][0-9])$ ]] || die "render node must be a number from 128 to 199: $NODE"
+  [[ -z $SERVER || -z $WORLD ]] || die "--server and --world exclude each other"
+  [[ -z $SERVER || $SERVER =~ ^[^:[:space:]]+:[0-9]+$ ]] || die "--server must be HOST:PORT: $SERVER"
+  SET_DIR=$(realpath -m "$ROOT/run/client/$NAME")  # resolved like TOKEN_FILE, so the default token path equals $SET_DIR/bridge-token
+  TOKEN_FILE=$(realpath -m "${TOKEN_FILE:-$SET_DIR/bridge-token}")
+  PIDFILE=$SET_DIR/run.pid
+}
+
+# The pid file holds cage's pid, which is also its session id. Setsid made that session, so everything in it is this set's. But a pid
+# file can outlive its set and the pid can be reused, so a member counts only if its environment shows this set's XDG_RUNTIME_DIR.
+session_members() {
+  [[ -f $PIDFILE ]] || return 0
+  local member
+  for member in $(pgrep -s "$(cat "$PIDFILE")" || true); do
+    tr '\0' '\n' 2>/dev/null < "/proc/$member/environ" | grep -Fx "XDG_RUNTIME_DIR=$SET_DIR" > /dev/null && echo "$member"
+  done
+  return 0
+}
+
+is_running() { [[ -f $PIDFILE ]] && session_members | grep -Fx "$(cat "$PIDFILE")" > /dev/null; }
+
+build_tools() {
+  nix --extra-experimental-features 'nix-command flakes' build --out-link "$GCROOT" --expr "
+    let pkgs = (builtins.getFlake \"$NIXPKGS\").legacyPackages.x86_64-linux; in
+    pkgs.linkFarm \"lamo-client\" [
+      { name = \"jdk\"; path = pkgs.jdk21_headless; }
+      { name = \"tools\"; path = pkgs.symlinkJoin { name = \"lamo-client-tools\"; paths = with pkgs; [
+        cage wlr-randr xdotool curl python3 portablemc libglvnd libx11 libxext libxcursor libxrandr libxxf86vm libxi libxrender
+        libxfixes libxcb libpulseaudio alsa-lib ]; }; }
+    ]"
+  TOOLS=$GCROOT/tools
+  JDK=$GCROOT/jdk
+}
+
+install_game() {
+  "$TOOLS/bin/portablemc" --main-dir "$ROOT/client/main" start --dry "$FABRIC"
+}
+
+case "${1:-}" in
+  setup)
+    shift; (($# == 0)) || die "setup takes no options"
+    build_tools; install_game
+    ;;
+  build-mod)
+    shift; (($# == 0)) || die "build-mod takes no options"
+    build_tools
+    (cd "$ROOT/mod" && JAVA_HOME=$JDK ./gradlew --no-daemon --project-cache-dir "$LAMO/cache/lamo-gradle" remapJar)
+    ;;
+  start)
+    shift; parse_set "$@"
+    [[ -n $SERVER || -n $WORLD ]] || die "start needs --server HOST:PORT or --world NAME"
+    mkdir -p "$SET_DIR"; chmod 700 "$SET_DIR"
+    exec 9> "$SET_DIR/start.lock"
+    flock -n 9 || die "another start of $NAME is running"
+    is_running && { echo "already running ($(cat "$PIDFILE"))"; exit 0; }
+    [[ -z $(session_members) ]] || die "cage is gone but its session $(cat "$PIDFILE") still has processes; run: $0 stop --name $NAME"
+    [[ -c /dev/dri/renderD$NODE ]] || die "no render node /dev/dri/renderD$NODE"
+    [[ -f $MOD_JAR ]] || die "no $MOD_JAR; build it with: $0 build-mod"
+    build_tools
+    if [[ ! -f $TOKEN_FILE ]]; then
+      [[ $TOKEN_FILE == "$SET_DIR/bridge-token" ]] || die "no token file $TOKEN_FILE"
+      (umask 077; "$TOOLS/bin/python3" -c 'import secrets; print(secrets.token_urlsafe(32))' > "$TOKEN_FILE")
+    fi
+    "$TOOLS/bin/python3" "$ROOT/client/setup_instances.py" --instance "$INSTANCE" --dest "$SET_DIR/instance" --port "$PORT" --token-file "$TOKEN_FILE"
+    if [[ -n $WORLD ]]; then join=(--join-world "$WORLD"); else join=(--join-server "${SERVER%:*}" --join-server-port "${SERVER##*:}"); fi
+    export XDG_RUNTIME_DIR=$SET_DIR WLR_BACKENDS=headless WLR_RENDERER=gles2 WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1
+    export WLR_RENDER_DRM_DEVICE=/dev/dri/renderD$NODE
+    export LAMO_TOOLS=$TOOLS
+    setsid "$TOOLS/bin/cage" -d -- "$HERE/in_cage.sh" "$SET_DIR/client.log" \
+      "$TOOLS/bin/portablemc" --main-dir "$ROOT/client/main" start --mc-dir "$SET_DIR/instance" --jvm "$JDK/bin/java" \
+      --jvm-arg=-Xms512M,-Xmx5G -u "$NAME" --resolution 854x480 "${join[@]}" "$FABRIC" \
+      > "$SET_DIR/cage.log" 2>&1 < /dev/null 9>&- &
+    pid=$!
+    echo "$pid" > "$PIDFILE"
+    until ! kill -0 "$pid" 2>/dev/null || [[ $(ps -o pgid= -p "$pid" | tr -d ' ') == "$pid" ]]; do sleep 0.05; done
+    sleep 1
+    is_running || { rm -f "$PIDFILE"; echo "cage exited at start; see $SET_DIR/cage.log" >&2; exit 1; }
+    echo "started $NAME pid $pid on renderD$NODE, bridge 127.0.0.1:$PORT"
+    ;;
+  stop)
+    shift; parse_set "$@"
+    [[ -n $(session_members) ]] || { echo "not running"; rm -f "$PIDFILE"; exit 0; }
+    pid=$(cat "$PIDFILE")
+    pkill -TERM -s "$pid" || true
+    for _ in $(seq 20); do pgrep -s "$pid" >/dev/null || break; sleep 1; done
+    pkill -KILL -s "$pid" || true
+    rm -f "$PIDFILE"; echo stopped
+    ;;
+  status)
+    shift; parse_set "$@"
+    if is_running; then echo "running pid $(cat "$PIDFILE")"
+    elif [[ -n $(session_members) ]]; then echo "cage gone, session $(cat "$PIDFILE") still has processes; run stop"; exit 1
+    else echo "stopped"; exit 1; fi
+    ;;
+  health)
+    shift; parse_set "$@"
+    [[ -x $GCROOT/tools/bin/curl ]] || die "no tools in $GCROOT; run: $0 setup"
+    "$GCROOT/tools/bin/curl" -fsS -m 5 -H @<(printf 'Authorization: Bearer %s\n' "$(cat "$TOKEN_FILE")") "http://127.0.0.1:$PORT/health"
+    ;;
+  *) echo "usage: $0 setup | build-mod | start | stop | status | health [--name NAME] [--port PORT] [--node N] [--token-file FILE] [--server HOST:PORT | --world NAME]" >&2; exit 2 ;;
+esac

@@ -12,9 +12,11 @@ The agent needs frames and input without a visible window or OS-level input.
 
 Fabric 1.21.11 with Sodium and Lithium, plus the `lamo` mod, which captures frames and applies input inside the game. A guard process enforces that the window stays hidden.
 
+Minecraft stays on 1.21.11 (the user, 2026-10-22). Rechecked that day against primary sources: 1.21.11 is still served by Paper, Fabric, ReplayMod, CoreProtect and BlueMap, so the newer 26.x releases (Java 25, a port of the mod) buy nothing yet.
+
 ## Consequences
 
-Renderer and mod choices are benchmarked in `bench/RESULTS.md`.
+Renderer and mod choices are benchmarked in `bench/RESULTS.md`. The version check is in `docs/PROGRAMMING_AGENT.md`.
 
 ## Evidence
 

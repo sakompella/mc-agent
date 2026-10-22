@@ -2,7 +2,7 @@
 
 The agent plays Minecraft for hours from what a player sees. It keeps choosing what to do, and keeps moving while it thinks. This file says what shape it has and why. How each part works, its flags and its tests are in `../agent-ts/README.md`; the rules every change of control must keep are in `CONTROL_CONTRACT.md`; decisions are in `adr/`; the words are in `../CONTEXT.md`.
 
-The design is built and plays the live game through the bridge (`agent-ts/`, liveeval's default agent).
+The design is built and plays the live game through the bridge (`agent-ts/`, liveeval's default agent). It stays the default while its successor, an agent that writes its own programs, is planned and built (`PROGRAMMING_AGENT.md`).
 
 ## What the agent has to do
 
