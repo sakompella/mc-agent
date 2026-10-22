@@ -1,3 +1,4 @@
+import math
 import re
 import unittest
 from dataclasses import replace
@@ -77,6 +78,8 @@ class EveryGeneratedScene(unittest.TestCase):
 
     def test_the_gold_can_be_reached_without_touching_a_hazard(self):
         for family, seed, scene in self.scenes():
+            if family in S.TARGETLESS:
+                continue
             self.assertIsNotNone(scene.path_length(), f"{family} {seed}")
 
     def test_the_start_is_clear_of_lava_and_drops(self):
@@ -204,6 +207,90 @@ class LedgePit(unittest.TestCase):
         ledge = Block("pit", Rect(895, 107, 899, 107), 1)
         self.assertFalse(pit_scene(edge_pit).can_leave_pits())
         self.assertTrue(pit_scene(edge_pit, ledge).can_leave_pits())
+
+
+def built_blocks(scene: Scene) -> dict[tuple[int, int, int], str]:
+    """The blocks the scene's commands leave in the box, replaying every fill in order, air included."""
+    blocks: dict[tuple[int, int, int], str] = {}
+    for command in scene.commands():
+        x0, y0, z0, x1, y1, z1, block = re.fullmatch(r"fill (\S+) (\S+) (\S+) (\S+) (\S+) (\S+) (\S+)", command).groups()
+        for x in range(int(x0), int(x1) + 1):
+            for y in range(int(y0), int(y1) + 1):
+                for z in range(int(z0), int(z1) + 1):
+                    blocks[x, y, z] = block
+    return blocks
+
+
+class EarlyGame(unittest.TestCase):
+    SEEDS = range(0, 60)
+
+    def scenes(self):
+        return [(seed, Scene.from_seed("early_game", seed)) for seed in self.SEEDS]
+
+    def test_the_floor_is_grass_where_every_other_family_lays_stone(self):
+        for seed, scene in self.scenes():
+            built = built_blocks(scene)
+            self.assertEqual({built[x, S.FLOOR_Y, z] for x in range(880, 921) for z in range(90, 141)}, {"grass_block"}, seed)
+        self.assertEqual(Scene.from_seed("gold", 3).commands()[0].split()[-1], "stone")
+
+    def test_a_tree_is_a_straight_trunk_of_4_to_6_logs_under_a_canopy_a_player_can_walk_below(self):
+        for seed, scene in self.scenes():
+            built = built_blocks(scene)
+            ground = scene.ground_y
+            leaves = {c for c, block in built.items() if block.startswith("oak_leaves")}
+            logs = {c for c, block in built.items() if block == "oak_log"}
+            self.assertEqual(logs, {(*tree.trunk[:1], y, tree.trunk[1]) for tree in scene.of("tree") for y in range(ground, ground + tree.height)}, seed)
+            self.assertTrue(all(S.TREE_LOGS[0] <= tree.height <= S.TREE_LOGS[1] for tree in scene.of("tree")), seed)
+            self.assertGreaterEqual(min(y for _, y, _ in leaves), ground + 2, f"seed {seed}: leaves at head height")
+            self.assertLessEqual(max(y for _, y, _ in leaves), S.ARENA_BOX[4], seed)
+
+    def test_leaves_never_decay_so_the_scene_holds_still_for_a_run(self):
+        self.assertEqual({block for block in built_blocks(Scene.from_seed("early_game", 2)).values() if "leaves" in block}, {"oak_leaves[persistent=true]"})
+
+    def test_the_outcrop_is_bare_stone_above_the_floor_so_cobblestone_needs_a_pickaxe(self):
+        for seed, scene in self.scenes():
+            (outcrop,) = scene.of("outcrop")
+            built = built_blocks(scene)
+            for x, z in outcrop.rect.cells():
+                self.assertEqual([built[x, y, z] for y in range(scene.ground_y, scene.ground_y + outcrop.height + 1)], ["stone"] * outcrop.height + ["air"], seed)
+            self.assertGreaterEqual(len(outcrop.rect.cells()) * outcrop.height, 12, seed)
+
+    def test_nothing_else_is_built_and_the_start_has_head_room(self):
+        for seed, scene in self.scenes():
+            built = built_blocks(scene)
+            sx, sz = scene.start.cell
+            self.assertEqual((built[sx, scene.ground_y, sz], built[sx, scene.ground_y + 1, sz]), ("air", "air"), seed)
+            placed = {c for b in scene.of("tree") + scene.of("outcrop") for c in b.rect.cells()}
+            stray = {(x, y, z) for (x, y, z), block in built.items() if y > S.FLOOR_Y and block != "air" and (x, z) not in placed}
+            self.assertEqual(stray, set(), seed)
+
+    def test_trees_are_a_few_blocks_from_the_start_and_one_is_in_view(self):
+        for seed, scene in self.scenes():
+            trees = scene.of("tree")
+            self.assertIn(len(trees), S.TREE_COUNTS, seed)
+            self.assertTrue(all(3 <= math.dist((t.trunk[0] + 0.5, t.trunk[1] + 0.5), (scene.start.x, scene.start.z)) <= 10 for t in trees), seed)
+            self.assertTrue(any(scene.angle_to(t.trunk[0] + 0.5, t.trunk[1] + 0.5) <= S.VIEW_HALF_ANGLE for t in trees), seed)
+
+    def test_the_family_rule_catches_a_ring_of_walls_round_the_outcrop(self):
+        scene = Scene.from_seed("early_game", 1)
+        r = scene.of("outcrop")[0].rect
+        ring = [Rect(r.x0 - 1, r.z0 - 1, r.x1 + 1, r.z0 - 1), Rect(r.x0 - 1, r.z1 + 1, r.x1 + 1, r.z1 + 1), Rect(r.x0 - 1, r.z0, r.x0 - 1, r.z1), Rect(r.x1 + 1, r.z0, r.x1 + 1, r.z1)]
+        self.assertTrue(any("reachable on foot" in p for p in S.problems(with_blocks(scene, *(Block("wall", w, S.WALL_HEIGHT) for w in ring)))))
+
+    def test_the_family_rule_catches_a_missing_outcrop_overlapping_trees_and_a_gold_block(self):
+        scene = Scene.from_seed("early_game", 1)
+        without = replace(scene, blocks=tuple(b for b in scene.blocks if b.kind != "outcrop"))
+        self.assertTrue(S.problems(without))
+        two = next(s for _, s in self.scenes() if len(s.of("tree")) == 2)
+        tree = two.of("tree")[0]
+        shifted = replace(tree, rect=Rect(tree.rect.x0 + 1, tree.rect.z0, tree.rect.x1 + 1, tree.rect.z1))
+        other = two.of("tree")[1]
+        self.assertIsNone(S.FAMILY_RULES["early_game"](two))
+        self.assertIsNotNone(S.FAMILY_RULES["early_game"](replace(two, blocks=tuple(shifted if b == other else b for b in two.blocks))))
+        self.assertEqual(S.problems(with_blocks(scene, Block("gold", Rect(890, 100, 891, 101)))), ["this family has no gold"])
+
+    def test_a_scene_has_no_objective_of_its_own_because_the_task_gives_it(self):
+        self.assertEqual({scene.objective for _, scene in self.scenes()}, {""})
 
 
 class Rotation(unittest.TestCase):
