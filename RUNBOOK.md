@@ -36,6 +36,7 @@ tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env
 ```sh
 python -m liveeval gold --seconds 60     # or lava or search; scores the async agent (label async)
 python -m liveeval cliff:12              # any <family>:<seed>; families: gold lava lava_side two_pools cliff search wall doorway step_beside
+python -m liveeval early_game:3 --task table|pickaxe [--human <player>]   # make a crafting table or a stone pickaxe, an agent or a human (docs/LIVE_TESTS.md, "Early-game tasks")
 python -m liveeval restore               # put the arena back after a run that was cut short
 python -m liveeval timings logs/runs/<run-id>   # where a run's time went (timing traces, agent-ts README)
 ```

@@ -5,7 +5,7 @@
 
 The objective is two or three plain words and no hint. The evaluator scores over RCON and the player never sees it: it polls what the
 player carries and which advancements it holds about once a second, and the task is done when the player has its item or advancement.
-Time to done, and the time each step of the chain was first seen, are in seconds after the contestant started and as fine as the poll.
+Time to done, and the time each milestone of the chain was first seen, are in seconds after the contestant started and as fine as the poll.
 An item made and used up inside one poll (a log turned into planks) can be missed; the advancements that cobblestone, the table and the
 stone pickaxe grant stay true, so those three are not.
 
@@ -38,7 +38,7 @@ SETTLE_S = 1.0  # after the scene is built, as `run_scene` waits, so the client 
 
 @dataclass(frozen=True)
 class Milestone:
-    """A step of the chain. `item` is an item id or a `#tag`, as `clear` takes it. `advancement` is one the same step grants, which stays true after the item is used up."""
+    """An item of the chain. `item` is an item id or a `#tag`, as `clear` takes it. `advancement` is one the same item grants, which stays true after the item is used up."""
 
     name: str
     item: str
@@ -69,7 +69,7 @@ TASKS = {
 
 
 class StartNotClean(Exception):
-    """The player still held a step of the chain after the clear, so a score would not be its own."""
+    """The player still held a milestone after the clear, so a score would not be its own."""
 
 
 FOUND = re.compile(r"Found (\d+) matching item\(s\) on player")
@@ -102,7 +102,7 @@ def reached(rcon, player: str, milestone: Milestone) -> bool:
 
 @dataclass
 class Progress:
-    """When each step of the chain was first seen, in seconds after the start."""
+    """When each milestone was first seen, in seconds after the start."""
 
     seen: dict[str, float]
 
@@ -242,7 +242,7 @@ def model_use(calls: Path) -> dict:
 
 def watch(rcon, task: Task, player: str, seconds: float, ended: Callable[[], bool], clock: Callable[[], float], sleep: Callable[[float], None]) -> tuple[str, float, dict[str, float]]:
     """Polls until the task is done (`done`), `seconds` have passed (`time`), the contestant stopped by itself (`contestant-ended`, after one last
-    poll) or Ctrl-C (`stopped`). Returns how it ended, the seconds it ran and when each step was first seen."""
+    poll) or Ctrl-C (`stopped`). Returns how it ended, the seconds it ran and when each milestone was first seen."""
     progress, start = Progress({}), clock()
     try:
         while True:

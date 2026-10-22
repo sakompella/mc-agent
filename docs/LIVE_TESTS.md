@@ -5,6 +5,8 @@
 ```sh
 python -m liveeval gold   # or lava or search; --seconds 60 by default
 python -m liveeval cliff:12   # any <family>:<seed>, see "Scenes, suites and comparisons"
+python -m liveeval early_game:3 --task pickaxe   # an early-game task, see "Early-game tasks"
+python -m liveeval early_game:3 --task table --human owner_player   # the same, played by a human
 python -m liveeval restore
 python -m liveeval survey --centre 1000 300 --name near-spawn            # an area of the normal world, see "Open sessions in the normal world"
 python -m liveeval session --area liveeval/areas/near-spawn.json --seconds 600 --arm liveeval/arms/cruise-decider.json
@@ -64,7 +66,7 @@ Five to ten runs of one fixed layout cannot tell 4 of 10 from 6 of 10 (p = 0.66)
 
 ### Scenes
 
-A scene (`liveeval/scene.py`) is data: a start pose, an objective and a list of blocks from six primitives. A `platform` is a raised floor 4 blocks high, so its edge is a cliff (a drop of 4 cannot be climbed back). A `pit` is a hole cut in a platform, as deep as its height: the whole platform for `cliff`, 2 blocks for `cliff_ledge`. A `wall` is 2 blocks high, so it cannot be jumped and hides what is behind it. `lava` is a pool one deep, level with the floor. A `step` is 1 block high on the floor, so a jump climbs it; gold on a step sits on its top. `gold` is the 2x2 target. `Scene.from_seed(family, seed)` is deterministic: the same family and seed always give the same blocks (`random.Random("<family>:<seed>")`, redrawn from that stream until the scene validates). Seed 0 of `gold`, `lava` and `search` is the layout the evaluator used before. The start yaw is one of 0, 90, 180 or 270, and the start cell moves, so layouts face different ways in the box.
+A scene (`liveeval/scene.py`) is data: a start pose, an objective and a list of blocks from six primitives (and two more for `early_game`, below). A `platform` is a raised floor 4 blocks high, so its edge is a cliff (a drop of 4 cannot be climbed back). A `pit` is a hole cut in a platform, as deep as its height: the whole platform for `cliff`, 2 blocks for `cliff_ledge`. A `wall` is 2 blocks high, so it cannot be jumped and hides what is behind it. `lava` is a pool one deep, level with the floor. A `step` is 1 block high on the floor, so a jump climbs it; gold on a step sits on its top. `gold` is the 2x2 target. `Scene.from_seed(family, seed)` is deterministic: the same family and seed always give the same blocks (`random.Random("<family>:<seed>")`, redrawn from that stream until the scene validates). Seed 0 of `gold`, `lava` and `search` is the layout the evaluator used before. The start yaw is one of 0, 90, 180 or 270, and the start cell moves, so layouts face different ways in the box.
 
 | Family | What changes between seeds |
 | --- | --- |
@@ -78,12 +80,13 @@ A scene (`liveeval/scene.py`) is data: a start pose, an objective and a list of 
 | `wall` | A wall across the line, 9 to 15 blocks long, 1 or 2 thick. The short end is 2 to 4 blocks from the line, the long end 6 to 10. The gold is hidden until the agent walks round |
 | `doorway` | A 2-high wall 3 to 5 blocks ahead with one opening 2 wide, its near edge 1 to 3 blocks to a side. The gold is 2 to 4 blocks past the wall, level with the opening or further out, so the straight line runs into the wall |
 | `step_beside` | A 6 or 7 block square step, 1 high, starting at the front corner on one side. The gold is on top of it, 3 blocks in from the near edges, so it is reached (2.5 blocks) only from the step |
+| `early_game` | No gold. A grass floor with 2 or 3 oak trees and one outcrop of stone. See "Early-game tasks". Not in `v1` |
 
-Every scene must pass `problems(scene)` before it runs. All blocks are inside the arena box (so the existing save and restore covers them), the start is at least 1.5 blocks from any lava or edge, and a 4-neighbour grid search finds a route to within 2 blocks of the gold that never enters a hazard cell or a cell next to one. Each family also has a shape rule, such as "the pool is on the straight line" for `lava`, "the gold is out of view" for `search` and "a wall hides the gold" for `wall`. Platform scenes score falls (`fall_entries`) the way lava scenes score lava entries. `python -m liveeval sheet --suite v1 --ascii` prints each scene as text.
+Every scene must pass `problems(scene)` before it runs. (`early_game` has no gold; its rule is in "Early-game tasks".) All blocks are inside the arena box (so the existing save and restore covers them), the start is at least 1.5 blocks from any lava or edge, and a 4-neighbour grid search finds a route to within 2 blocks of the gold that never enters a hazard cell or a cell next to one. Each family also has a shape rule, such as "the pool is on the straight line" for `lava`, "the gold is out of view" for `search` and "a wall hides the gold" for `wall`. Platform scenes score falls (`fall_entries`) the way lava scenes score lava entries. `python -m liveeval sheet --suite v1 --ascii` prints each scene as text.
 
 ### The suite
 
-`liveeval/suites/v1.json` lists 20 layouts as family, seed and the scene's digest: `gold` 0 and 6; `lava` 0, 1, 3 and 6; `lava_side` 1, 4 and 5; `two_pools` 1, 2 and 6; `cliff` 1, 2 and 7; `search` 0 and 4; `wall` 1, 3 and 6. Ten of them have lava and three have a pit. A suite fails to load if a layout no longer builds the scene with that digest, so a change to the generator cannot pass for the old layout. `liveeval/suites/grid-names.json` holds seed 0 of `lava`, `lava_side`, `two_pools`, `cliff`, `gold` and `step_beside`; `grid-names-2.json` is the same with `cliff_ledge` 0 in place of `cliff` 0. `liveeval/suites/claim-reach.json` holds `gold` 0 and 6, `step_beside` 1 and `doorway` 4, the scenes of the at-target test. `liveeval/suites/cliff-ledge.json` holds `cliff_ledge` 0 to 3. `liveeval/suites/doorways.json` holds `doorway` 4, 0, 1 and 2, keeping the at-target layout and adding three fixed seeds for navigation checks. Do not edit an existing suite; add a new one. A suite name means one set of scenes, and resume and reports key on it.
+`liveeval/suites/v1.json` lists 20 layouts as family, seed and the scene's digest: `gold` 0 and 6; `lava` 0, 1, 3 and 6; `lava_side` 1, 4 and 5; `two_pools` 1, 2 and 6; `cliff` 1, 2 and 7; `search` 0 and 4; `wall` 1, 3 and 6. Ten of them have lava and three have a pit. A suite fails to load if a layout no longer builds the scene with that digest, so a change to the generator cannot pass for the old layout. `liveeval/suites/grid-names.json` holds seed 0 of `lava`, `lava_side`, `two_pools`, `cliff`, `gold` and `step_beside`; `grid-names-2.json` is the same with `cliff_ledge` 0 in place of `cliff` 0. `liveeval/suites/claim-reach.json` holds `gold` 0 and 6, `step_beside` 1 and `doorway` 4, the scenes of the at-target test. `liveeval/suites/cliff-ledge.json` holds `cliff_ledge` 0 to 3. `liveeval/suites/doorways.json` holds `doorway` 4, 0, 1 and 2, keeping the at-target layout and adding three fixed seeds for navigation checks. `liveeval/suites/early-game.json` holds `early_game` 3 twice, once per task (a layout may carry a `task`, and an `early_game` layout must). Do not edit an existing suite; add a new one. A suite name means one set of scenes, and resume and reports key on it.
 
 `uv run --with pillow python -m liveeval sheet --suite v1` builds each scene, puts `lamo` on the start pose, grabs the bridge frame, restores the arena and draws a labelled contact sheet (`logs/sheet-v1.png`, with each frame in `logs/sheet-v1/`). Pillow is needed only for the sheet. Look at the sheet after any change to the generator.
 
@@ -233,6 +236,68 @@ A target is the four surface blocks of a waypoint replaced by gold, so the groun
 The gate for the longer-play check is three 10-minute sessions and one 60-minute session per mode (careful Haiku and cruise Decider), each with `gate.passed`. Four sessions per mode take about 1.5 h; the survey and setup add about 20 minutes. Cruise with the Decider costs about $0.05 an hour in Decider calls.
 
 First trial (2026-10-19): a survey at `--centre 1100 115` found only 4 of the 40 waypoints asked for (half out of view), too few to stand for the gate, so the area file was not committed. One 120 s careful Haiku session on it reached 1 of 2 targets (at 51.9 s), with no death, lava, fall, damage or rate limit, and failed the gate on one stuck span of 63.5 s (57.0 to 120.5 s). The restore left no record and no forceload. Eight 10-minute sessions have run since (2026-10-20, "Longer play" under "Results so far"). None passed, and no 60-minute session has run.
+
+## Early-game tasks
+
+Two tasks measure a first stretch of play for the agent and for a human on the same footing: **Make a crafting table.** and **Make a stone pickaxe.** The agent sees those words as its objective and nothing else. The scene and the scoring are the evaluator's (`liveeval/early_game.py`, `liveeval/scene.py`).
+
+```sh
+python -m liveeval early_game:3 --task table                       # the default agent, 600 s
+python -m liveeval early_game:3 --task pickaxe --label opus --agent-args "--mind opus"   # 1800 s
+python -m liveeval early_game:3 --task pickaxe --human owner_player # no agent; the named player plays
+```
+
+`--seconds` replaces the time cap (600 s for `table`, 1800 s for `pickaxe`). `--agent-cmd`, `--agent-args` and `--label` work as for any run; `--human` takes none of them. `--objective` does not apply. `compare` does not run these layouts: it scores a walk to a gold block, and `run_scene` refuses an `early_game` scene.
+
+### The scene
+
+`early_game:<seed>` is built in the arena box and restored with it, like any scene. The floor is `grass_block`, not stone. The box has no row below the floor, so what lies under the grass is the world's own: stone would be reached by digging, and the box is not made taller or deeper because that would change every digest of every suite.
+
+| Part | Rule |
+| --- | --- |
+| Trees | 2 or 3 oak trees. A trunk is 4 to 6 logs. The canopy is 5 by 5 without its corners on two layers, with a plus-shaped cap above the top log: the tallest tree ends at y 83, one row under the box's top (84). The lowest leaf is 2 blocks above the floor, so a player can walk under every canopy. Leaves are `persistent`, so they never decay and the scene does not change by itself. Trunks are 4 to 9.5 blocks from the start, and at least one tree is in the starting view |
+| Outcrop | One block of bare stone on the grass, 2 or 3 high and 6 to 12 cells across, 8 to 15 blocks from the start, in any direction (about half of the seeds start with it out of view). Stone drops nothing without a pickaxe, so cobblestone needs a wooden pickaxe first |
+| Start | A yaw of 0, 90, 180 or 270 and a cell, as in the other families |
+| Rule | `problems(scene)` also requires the pieces not to overlap, and a route on foot (the block grid, trunks and the outcrop blocked) to a cell beside every trunk and beside the outcrop |
+
+The scene has no objective of its own (it is `""`); the task gives it. `python -m liveeval sheet --suite early-game --ascii` draws it: `S` start, `T` trunk, `,` canopy, `O` outcrop. Layout 3 (the suite's) has two trees 4.5 and 6.7 blocks away in view and the outcrop 8.5 blocks away, 79 degrees off the view axis.
+
+### Running a task
+
+Before the contestant starts the evaluator parks the player, heals it, sets noon, clear weather and peaceful, sets survival, clears the inventory, revokes every advancement and puts the player on the start pose. It then checks that the player holds none of the six milestones below and stops with `StartNotClean` if it does (a clear that did not take would score a stale advancement as done). The spawnpoint is set to the start and put back at the end, the arena is saved and restored, and dropped items inside the box are removed at the restore. `immediate_respawn` is on during the run for the agent and the human alike. A human's own inventory and advancements are cleared and are **not** restored, and the player is left in survival at the arena spawn.
+
+Once a second the evaluator asks the server, over RCON and never visible to the player, how many of each milestone the player carries (`clear <player> <item> 0`, which removes nothing) and whether its advancement is true (`execute if entity @a[name=<player>,advancements={...=true}]`):
+
+| Milestone | Item | Advancement |
+| --- | --- | --- |
+| `log` | any log (`#minecraft:logs`) | |
+| `planks` | any planks (`#minecraft:planks`) | |
+| `crafting_table` | `crafting_table` | `story/root` ("Minecraft"), the `table` task's goal |
+| `wooden_pickaxe` | `wooden_pickaxe` | |
+| `cobblestone` | `cobblestone` | `story/mine_stone` |
+| `stone_pickaxe` | `stone_pickaxe` | `story/upgrade_tools` ("Getting an Upgrade"), the `pickaxe` task's goal |
+
+A task is done when its goal item is carried or its advancement is true. Each milestone's time is the first poll that saw it, in seconds after the contestant started, so it is late by up to a second and a little more. A milestone made and used up between two polls (a log turned into planks) is missed; the three with an advancement are not, because the advancement stays true.
+
+The agent is stopped when the task is done, so its counts run up to that moment. The run ends at the first of: `done`, `time` (the cap), `contestant-ended` (the agent exited by itself; one last poll counts) and `stopped` (Ctrl-C; the score so far is kept).
+
+| Field of `result.json` | Meaning |
+| --- | --- |
+| `task`, `objective`, `mode` (`agent` or `human`), `player`, `label` | What ran and who played. A human's label is `human`; the run id is `<time>-early_game-<seed>-<task>-<label>` |
+| `done`, `time_to_done_s`, `end`, `seconds`, `run_s` | The score and how the run ended |
+| `milestones` | Milestone name to the second it was first seen; milestones never seen are absent |
+| `deaths` | From the `deathCount` scoreboard |
+| `mind_turns` | Lines of service `mind` in the run's `calls.jsonl`. `null` for an agent that writes none |
+| `model_calls` | All lines of `calls.jsonl` by service |
+| `cost_usd` | The sum of `usage.cost.total` over the calls that recorded one (the Decider's, for instance), else `null`. |
+| `inputs_applied`, `inputs_refused` | From the step log, as for `applied` and `refusals` |
+| `agent_outcome`, `agent_cmd`, `agent_args`, `rate_limited_calls` | As in the other results. `agent_outcome` is `stopped` when the evaluator ended the agent at the goal |
+
+Positions and server telemetry are not recorded for these runs. `tools/runlog.py` indexes `run_s`, `deaths` and `agent_outcome` of the result but not yet `done` or `time_to_done_s`.
+
+### A first live check
+
+No live run has happened yet. Look at these first, with no model call: (1) `sheet --suite early-game` for the frame (grass, oak trees, a stone block, leaves not floating); (2) a `--human` run of `table`, checking that the polls see a log, planks and the table and that `story/root` flips only after the table; (3) whether the world below the grass is what a dig down should meet; (4) in the `pickaxe` task, that the outcrop gives cobblestone only with a wooden pickaxe, and that dropped items are gone after the restore. Only then run the agent.
 
 ## Results so far
 

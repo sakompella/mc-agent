@@ -18,7 +18,7 @@ The user keeps every log, so any decision can be replayed, studied, used to impr
 | `session.jsonl` | `tools/logs_archive.py` | The store as text, one line per row. |
 | `server.jsonl` | `liveeval` | The lamo-telemetry events of the run. Evaluator data only. |
 | `positions.jsonl` | `liveeval` | The RCON position samples and the lava entry times. |
-| `result.json` | `liveeval` | The full result row. |
+| `result.json` | `liveeval` | The full result row. An early-game task run (`LIVE_TESTS.md`, "Early-game tasks") writes a task score instead: `milestones`, `time_to_done_s`, `mind_turns`. It has no `positions.jsonl` or `server.jsonl`, and its run id is `<time>-early_game-<seed>-<task>-<label>`, with the label `human` for a human. |
 | `targets.jsonl` | `liveeval session` | An open session only: each gold target shown, with its cells, `placed_wall` and `reached_wall` (`LIVE_TESTS.md`, "Open sessions in the normal world"). Its `positions.jsonl` has no lava column. Both hold coordinates, and the run directory is the agent's own: the agent only writes there and must not read it. |
 | `agent.stderr.log` | `liveeval` | What the agent printed to stderr. |
 | `init.txt`, `bot.jsonl`, `script.jsonl`, `agent-<n>.stdout.log`, `agent-<n>.stderr.log`, `bot.out.log` | `liveeval chat` | The chat test only (`LIVE_TESTS.md`, "Chat test"): the opening message, the test bot's events, the script's steps, and the output of each agent process and of the bot. Its `result.json` is the chat result, not a scene score. The run id is `<YYYYMMDD-HHMMSS>-chat`. |
