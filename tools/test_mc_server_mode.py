@@ -211,6 +211,12 @@ class LaunchdClientTests(unittest.TestCase):
         self.assertIn("== guard", out)
         self.assertTrue([call for call in self.checkout.recorded() if call.startswith("launchctl print")])
 
+    def test_up_builds_the_plists_before_it_starts_the_server(self):
+        executable(self.checkout.bin / "python3", "#!/bin/sh\nexit 1\n")
+        result = self.checkout.mc_result("up")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.checkout.recorded(), [])  # not even run.sh status
+
     def test_down_boots_out_the_agent_and_kills_a_guard_left_behind(self):
         self.checkout.mc("down")
         self.assertTrue([call for call in self.checkout.recorded() if call.startswith("pkill")])

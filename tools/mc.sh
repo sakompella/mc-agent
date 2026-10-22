@@ -73,6 +73,7 @@ if [[ -n ${MC_CLIENT_SSH:-} ]]; then  # word-split on purpose: MC_CLIENT_SSH is 
   on_client() { $MC_CLIENT_SSH "${MC_CLIENT_ENV:+. $(quoted "$MC_CLIENT_ENV") && }$*"; }
   client_run() { local verb=$1; shift; on_client "bash $(quoted "$CLIENT_DIR/client/linux/run.sh") $verb --name $PLAYER --port ${MC_CLIENT_PORT:-8766}${*:+ $*}"; }
   client_where="cage on the client host over ssh"
+  client_prepare() { :; }
   bridge_where="127.0.0.1:${MC_CLIENT_PORT:-8766} on the client host (token: run/client/$PLAYER/bridge-token there)"
   client_start() {
     if client_run status >/dev/null; then echo "client already running"
@@ -85,8 +86,8 @@ if [[ -n ${MC_CLIENT_SSH:-} ]]; then  # word-split on purpose: MC_CLIENT_SSH is 
 else
   client_where="launchd"
   bridge_where="$BRIDGE (token: $RUN/bridge-token)"
+  client_prepare() { python3 "$ROOT/tools/mc_plists.py" >/dev/null; }  # before the server starts, so a failure leaves nothing running
   client_start() {
-    python3 "$ROOT/tools/mc_plists.py" >/dev/null
     retire_old_agent
     if [[ -n $(agent_pid client || true) ]]; then
       echo "client already running"
@@ -154,6 +155,7 @@ cmd_up() {
     echo "clearing an earlier guard breach record:"; head -c 200 "$RUN/guard-breach.json"; echo
     mv "$RUN/guard-breach.json" "$RUN/guard-breach.previous.json"
   fi
+  client_prepare
   server_start
   wait_for 240 "server Done" server_done
   set_scene
