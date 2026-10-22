@@ -54,7 +54,7 @@ session_members() {
   return 0
 }
 
-is_running() { session_members | grep -Fx "$(cat "$PIDFILE")" > /dev/null; }
+is_running() { [[ -f $PIDFILE ]] && session_members | grep -Fx "$(cat "$PIDFILE")" > /dev/null; }
 
 build_tools() {
   nix --extra-experimental-features 'nix-command flakes' build --out-link "$GCROOT" --expr "

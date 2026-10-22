@@ -166,6 +166,12 @@ class StopTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout.strip()), (0, "stopped"))
         self.assertTrue(session_is_empty(leader.pid))
 
+    def test_status_and_stop_of_a_set_that_never_started_print_no_errors(self):
+        status = self.checkout.run("status", "--name", "lamo_a")
+        self.assertEqual((status.returncode, status.stdout.strip(), status.stderr), (1, "stopped", ""))
+        stop = self.checkout.run("stop", "--name", "lamo_a")
+        self.assertEqual((stop.returncode, stop.stdout.strip(), stop.stderr), (0, "not running", ""))
+
     def test_stop_without_a_running_set_is_fine(self):
         result = self.checkout.run("stop", "--name", "lamo_a")
         self.assertEqual((result.returncode, result.stdout.strip()), (0, "not running"))
