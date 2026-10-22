@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Create the three client instances (mods, config, options.txt). Never launches anything.
 
+With --instance it builds just that one, and --dest, --port and --token-file place it somewhere else with its own
+bridge port and token file (client/linux/run.sh does this for each set).
+
 Downloads each mod into client/_mods_cache, checks its sha512, then copies it into
 client/<instance>/mods. The pack configs come from the Simply Optimized & Up to Date
 1.21.11 mrpack in _research/tmp (skipped if the file is missing).
@@ -44,8 +47,8 @@ def fetch(mod: dict) -> Path:
     return path
 
 
-def build(name: str, port: int, mod_keys: list[str]) -> None:
-    inst = CLIENT / name
+def build(name: str, port: int, mod_keys: list[str], *, dest: Path | None = None, token_file: Path | None = None) -> None:
+    inst = dest or CLIENT / name
     mods_dir, cfg = inst / "mods", inst / "config"
     shutil.rmtree(mods_dir, ignore_errors=True)
     mods_dir.mkdir(parents=True)
@@ -56,7 +59,7 @@ def build(name: str, port: int, mod_keys: list[str]) -> None:
     (inst / "options.txt").write_text(OPTIONS)
     bridge_config = {
         "port": port,
-        "token_file": str(ROOT / "run/bridge-token"),
+        "token_file": str(token_file or ROOT / "run/bridge-token"),
         "allow": ["127.0.0.0/8", "::1"],
     }
     (cfg / "lamo.json").write_text(json.dumps(bridge_config, indent=2) + "\n")
@@ -67,11 +70,22 @@ def build(name: str, port: int, mod_keys: list[str]) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0] + " Rewrites each instance's mods/, config/lamo.json and options.txt. Takes no arguments.")
-    parser.parse_args(argv)
-    for name, (port, keys) in INSTANCES.items():
-        build(name, port, keys)
-        print("built", name)
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0] + " Rewrites each instance's mods/, config/lamo.json and options.txt.")
+    parser.add_argument("--instance", choices=INSTANCES, help="build only this instance")
+    parser.add_argument("--dest", type=Path, help="build it here instead of client/<instance>")
+    parser.add_argument("--port", type=int, help="its bridge port instead of the table's")
+    parser.add_argument("--token-file", type=Path, help="its bridge token file instead of run/bridge-token")
+    args = parser.parse_args(argv)
+    if args.instance is None:
+        if args.dest or args.port or args.token_file:
+            parser.error("--dest, --port and --token-file need --instance")
+        for name, (port, keys) in INSTANCES.items():
+            build(name, port, keys)
+            print("built", name)
+        return
+    port, keys = INSTANCES[args.instance]
+    build(args.instance, args.port or port, keys, dest=args.dest, token_file=args.token_file)
+    print("built", args.instance)
 
 
 if __name__ == "__main__":
