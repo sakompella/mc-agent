@@ -44,10 +44,13 @@ class Checkout:
             executable(self.bin / tool, RECORDING_SCRIPT)
 
     def mc(self, *args: str) -> str:
+        return self.mc_result(*args).stdout
+
+    def mc_result(self, *args: str) -> subprocess.CompletedProcess:
         # HOME too: down removes the client's plist link from ~/Library/LaunchAgents.
         env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "CALLS": str(self.calls), "HOME": str(self.root.parent)}
         env = {k: v for k, v in env.items() if not k.startswith("MC_")}
-        return subprocess.run(["bash", str(self.root / "tools" / "mc.sh"), *args], env=env, capture_output=True, text=True).stdout
+        return subprocess.run(["bash", str(self.root / "tools" / "mc.sh"), *args], env=env, capture_output=True, text=True)
 
     def recorded(self) -> list[str]:
         return self.calls.read_text().splitlines()
@@ -163,15 +166,19 @@ class ClientHostTests(unittest.TestCase):
 
     def test_down_stops_the_server_even_when_the_client_host_is_unreachable(self):
         executable(self.checkout.bin / "ssh", RECORDING_SCRIPT + 'case "$1" in clienthost) exit 255 ;; esac\n')
-        out = self.checkout.mc("down")
+        result = self.checkout.mc_result("down")
         self.assertIn("ssh serverhost bash lamo/server/server/run.sh stop", self.checkout.recorded())
-        self.assertIn("down", out)
+        self.assertIn("down", result.stdout)
+        self.assertEqual(result.returncode, 255)
 
     def test_up_leaves_a_running_client_alone(self):
         self.checkout.mc("up")
         out = self.checkout.mc("up")
         self.assertIn("client already running", out)
         self.assertEqual(len([call for call in self.client_calls() if " start " in call]), 1)
+
+    def test_down_succeeds_when_the_client_and_the_server_stop(self):
+        self.assertEqual(self.checkout.mc_result("down").returncode, 0)
 
     def test_down_stops_the_client_over_ssh_and_never_touches_launchd_or_the_guard(self):
         self.checkout.mc("down")
