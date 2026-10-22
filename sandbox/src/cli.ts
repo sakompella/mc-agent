@@ -1,17 +1,22 @@
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { Result } from "better-result";
+import { startBroker, traceFile } from "./broker.ts";
 import { type BadSpec, hostPath, imageRef, launch, type SandboxSpec } from "./launcher.ts";
 import { hardenedText, pinTag } from "./seccomp.ts";
 
 const USAGE = `usage:
   bun src/cli.ts seccomp           print the hardened seccomp profile
   bun src/cli.ts seccomp-pin TAG   vendor the profile of a containers/common tag and write the pin
+  bun src/cli.ts broker --socket PATH --trace FILE [--run-id ID]
+                                   serve the broker on a unix socket, appending log requests to FILE, until SIGINT or SIGTERM
   bun src/cli.ts launch --workspace DIR --socket PATH --image IMAGE [-- COMMAND...]
                                    run COMMAND in a sandbox container; exit with its status`;
 
 const { positionals, values } = parseArgs({
 	allowPositionals: true,
-	options: { workspace: { type: "string" }, socket: { type: "string" }, image: { type: "string" } },
+	options: { workspace: { type: "string" }, socket: { type: "string" }, image: { type: "string" }, trace: { type: "string" }, "run-id": { type: "string" } },
 });
 
 const [command, ...rest] = positionals;
@@ -46,6 +51,25 @@ const runSeccompPin = async (tag: string | undefined): Promise<number> => {
 	return 0;
 };
 
+const runBroker = async (): Promise<number> => {
+	const socketPath = values.socket;
+	const tracePath = values.trace;
+
+	if (socketPath === undefined || tracePath === undefined) return failed(USAGE);
+
+	for (const dir of new Set([dirname(socketPath), dirname(tracePath)])) mkdirSync(dir, { recursive: true, mode: 0o700 });
+	const broker = startBroker(socketPath, traceFile(tracePath, values["run-id"] ?? crypto.randomUUID(), () => new Date()));
+
+	if (broker.isErr()) return failed(broker.error.message);
+	console.log(`listening ${socketPath}`);
+	await new Promise<void>((done) => {
+		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => done());
+	});
+	broker.value.stop();
+
+	return 0;
+};
+
 const runLaunch = async (): Promise<number> => {
 	const spec = specOf();
 
@@ -65,6 +89,8 @@ const run = (): Promise<number> | number => {
 			return runSeccomp();
 		case "seccomp-pin":
 			return runSeccompPin(rest[0]);
+		case "broker":
+			return runBroker();
 		case "launch":
 			return runLaunch();
 		default:
