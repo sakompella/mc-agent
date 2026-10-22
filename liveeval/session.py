@@ -36,7 +36,7 @@ from typing import Any
 from liveeval import area as area_file
 from liveeval import compare, run, server_telemetry, survey, timings
 from liveeval.area import Area
-from liveeval.run import PLAYER, ROOT, Sample, write_atomic
+from liveeval.run import PLAYER, ROOT, WORLD_SETTINGS, Sample, write_atomic
 from liveeval.scene import VERTICAL_FOV
 from liveeval.session_score import Target, claim_stats, falls, fluid_seconds, gate, stuck_spans, target_stats, tour_index
 
@@ -44,7 +44,6 @@ SESSION_CHANGES = run.LOG_DIR / "live_session_changes.json"
 DEFAULT_INIT = ROOT / "liveeval" / "objectives" / "gold-tour.txt"
 TARGET_BLOCK = "gold_block"
 REACH_NOTICE = "You reached the gold block."
-WORLD_SETTINGS = ("time set noon", "weather clear", "difficulty peaceful")
 
 Record = dict[str, Any]
 

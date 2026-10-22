@@ -60,6 +60,7 @@ INVENTORY_RECORD = ROOT / "run" / "inventory-check.json"
 ARENA_LOCK = ROOT / "run" / "arena.lock"
 LEGACY_NAMES = ("gold", "lava", "search")  # seed 0 of these families, the scenarios from before seeded scenes
 
+WORLD_SETTINGS = ("time set noon", "weather clear", "difficulty peaceful")  # the world a session or a task starts in, and is left in
 
 class RunFailed(Exception):
     """The run did not produce a score for a reason on the agent's side, such as a crash or an empty step log."""
