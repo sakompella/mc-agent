@@ -115,11 +115,8 @@ const readPodmanInfo = async (podman: string, env: NodeJS.ProcessEnv): Promise<R
 	return code === 0 && parsed.isOk() && Value.Check(PodmanInfo, parsed.value) ? Result.ok(parsed.value) : Result.err(new Refused({ message: `podman info failed (exit ${code}): ${err.trim()}` }));
 };
 
-/**
- * The one way to start a sandbox container. It refuses before starting anything if the environment points at the rootful socket or podman is rootful or remote.
- * The seccomp profile is generated for this run and removed when the container exits.
- */
-export const launch = async (spec: SandboxSpec, stdio: "inherit" | "pipe", env: NodeJS.ProcessEnv = process.env): Promise<Result<Bun.Subprocess, Refused>> => {
+/** The podman binary the launcher would run, if it would run at all: not rootful, not remote, not named by a rootful CONTAINER_HOST. */
+export const checkPodman = async (env: NodeJS.ProcessEnv): Promise<Result<string, Refused>> => {
 	const refusal = refusalOfEnv(env);
 
 	if (refusal !== null) return Result.err(refusal);
@@ -131,7 +128,17 @@ export const launch = async (spec: SandboxSpec, stdio: "inherit" | "pipe", env: 
 	if (info.isErr()) return Result.err(info.error);
 	const hostRefusal = refusalOfPodman(info.value);
 
-	if (hostRefusal !== null) return Result.err(hostRefusal);
+	return hostRefusal === null ? Result.ok(podman) : Result.err(hostRefusal);
+};
+
+/**
+ * The one way to start a sandbox container. It starts nothing unless `checkPodman` passes.
+ * The seccomp profile is generated for this run and removed when the container exits.
+ */
+export const launch = async (spec: SandboxSpec, stdio: "inherit" | "pipe", env: NodeJS.ProcessEnv = process.env): Promise<Result<Bun.Subprocess, Refused>> => {
+	const podman = await checkPodman(env);
+
+	if (podman.isErr()) return Result.err(podman.error);
 	const profile = hardenedText();
 
 	if (profile.isErr()) return Result.err(new Refused({ message: profile.error.message }));
@@ -139,7 +146,7 @@ export const launch = async (spec: SandboxSpec, stdio: "inherit" | "pipe", env: 
 	const profilePath = hostPath(join(dir, "seccomp.json")).unwrap();
 
 	writeFileSync(profilePath, profile.value);
-	const proc = Bun.spawn([podman, ...podmanArgs(spec, profilePath)], { env, stdin: "ignore", stdout: stdio, stderr: stdio });
+	const proc = Bun.spawn([podman.value, ...podmanArgs(spec, profilePath)], { env, stdin: "ignore", stdout: stdio, stderr: stdio });
 
 	void proc.exited.then(() => rmSync(dir, { recursive: true, force: true }));
 
