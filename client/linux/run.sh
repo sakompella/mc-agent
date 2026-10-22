@@ -49,7 +49,7 @@ session_members() {
   [[ -f $PIDFILE ]] || return 0
   local member
   for member in $(pgrep -s "$(cat "$PIDFILE")" || true); do
-    tr '\0' '\n' < "/proc/$member/environ" 2>/dev/null | grep -Fx "XDG_RUNTIME_DIR=$SET_DIR" > /dev/null && echo "$member"
+    tr '\0' '\n' 2>/dev/null < "/proc/$member/environ" | grep -Fx "XDG_RUNTIME_DIR=$SET_DIR" > /dev/null && echo "$member"
   done
   return 0
 }
