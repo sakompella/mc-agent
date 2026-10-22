@@ -77,11 +77,11 @@ class PlayerOffline(Exception):
     """The player was not on the server during the run, for example after the client's machine slept. The run says nothing about the agent."""
 
 
-def read_position(rcon: Rcon) -> tuple[float, float, float]:
-    reply = rcon.command(f"data get entity {PLAYER} Pos")
+def read_position(rcon: Rcon, player: str = PLAYER) -> tuple[float, float, float]:
+    reply = rcon.command(f"data get entity {player} Pos")
     numbers = re.findall(r"-?\d+\.\d+", reply)
     if len(numbers) != 3:
-        raise PlayerOffline(f"no position for {PLAYER}: {reply[:200]}")
+        raise PlayerOffline(f"no position for {player}: {reply[:200]}")
     x, y, z = map(float, numbers)
     return x, y, z
 
@@ -331,7 +331,8 @@ OVERWORLD = "minecraft:overworld"
 
 @dataclass(frozen=True)
 class Respawn:
-    """Where the player comes back after a death: a block, the facing and the dimension. Java has no command to clear a spawnpoint, so "none" is the world spawn."""
+    """Where a player comes back after a death: a block, the facing and the dimension. Java has no command to clear a spawnpoint, so "none" is the world spawn.
+    The record names its player, so a restore puts the spawnpoint back on whoever a run moved it for."""
 
     x: int
     y: int
@@ -339,17 +340,18 @@ class Respawn:
     yaw: float
     pitch: float
     dimension: str = OVERWORLD
+    player: str = PLAYER
 
     @classmethod
-    def of(cls, x: float, y: float, z: float, yaw: float, pitch: float) -> Respawn:
-        return cls(math.floor(x), math.floor(y), math.floor(z), yaw, pitch)
+    def of(cls, x: float, y: float, z: float, yaw: float, pitch: float, player: str = PLAYER) -> Respawn:
+        return cls(math.floor(x), math.floor(y), math.floor(z), yaw, pitch, player=player)
 
     @classmethod
-    def at(cls, pose: Pose) -> Respawn:
-        return cls.of(pose.x, pose.y, pose.z, pose.yaw, pose.pitch)
+    def at(cls, pose: Pose, player: str = PLAYER) -> Respawn:
+        return cls.of(pose.x, pose.y, pose.z, pose.yaw, pose.pitch, player)
 
     def command(self) -> str:
-        command = f"spawnpoint {PLAYER} {self.x} {self.y} {self.z} {self.yaw:g} {self.pitch:g}"
+        command = f"spawnpoint {self.player} {self.x} {self.y} {self.z} {self.yaw:g} {self.pitch:g}"
         return command if self.dimension == OVERWORLD else f"execute in {self.dimension} run {command}"
 
 
@@ -364,33 +366,33 @@ RESPAWN_FIELDS = {
 }
 
 
-def read_respawn_field(rcon: Rcon, field: str) -> re.Match[str] | None:
+def read_respawn_field(rcon: Rcon, field: str, player: str = PLAYER) -> re.Match[str] | None:
     """One field of the player's `respawn` data, None when the server finds nothing there. Raises PlayerOffline when the player is not on the
     server and UnexpectedReply for any other reply that is not that field."""
-    reply = rcon.command(f"data get entity {PLAYER} respawn.{field}")
+    reply = rcon.command(f"data get entity {player} respawn.{field}")
     if "No entity was found" in reply:
-        raise PlayerOffline(f"no spawnpoint for {PLAYER}: {reply[:200]}")
+        raise PlayerOffline(f"no spawnpoint for {player}: {reply[:200]}")
     if "Found no elements matching" in reply:
         return None
     match = RESPAWN_FIELDS[field].fullmatch(reply.strip().partition(DATA)[2])
     if not match:
-        raise UnexpectedReply(f"the spawnpoint {field} of {PLAYER} is not in this reply: {reply[:200]}")
+        raise UnexpectedReply(f"the spawnpoint {field} of {player} is not in this reply: {reply[:200]}")
     return match
 
 
-def read_respawn(rcon: Rcon) -> Respawn | None:
+def read_respawn(rcon: Rcon, player: str = PLAYER) -> Respawn | None:
     """The player's spawnpoint from its `respawn` data (Minecraft 1.21.5 and later), None when it has none. One query per field, because the server
     shortens the whole compound with `...` and drops the fields at its end. Raises PlayerOffline when the player is not on the server and
     UnexpectedReply for any other reply that is not that data."""
-    pos = read_respawn_field(rcon, "pos")
+    pos = read_respawn_field(rcon, "pos", player)
     if pos is None:
         return None
-    fields = {field: read_respawn_field(rcon, field) for field in ("yaw", "pitch", "dimension")}
+    fields = {field: read_respawn_field(rcon, field, player) for field in ("yaw", "pitch", "dimension")}
     if missing := [field for field, match in fields.items() if match is None]:
-        raise UnexpectedReply(f"the spawnpoint of {PLAYER} has a position but no {', '.join(missing)}")
+        raise UnexpectedReply(f"the spawnpoint of {player} has a position but no {', '.join(missing)}")
     yaw, pitch, dimension = fields.values()
     x, y, z = map(int, pos.groups())
-    return Respawn(x, y, z, float(yaw.group(1)), float(pitch.group(1)), dimension.group(1))
+    return Respawn(x, y, z, float(yaw.group(1)), float(pitch.group(1)), dimension.group(1), player)
 
 
 def send_respawn(rcon: Rcon, respawn: Respawn) -> bool:
@@ -403,13 +405,13 @@ def send_respawn(rcon: Rcon, respawn: Respawn) -> bool:
     raise UnexpectedReply(f"{respawn.command()!r} was not taken: {reply[:200]}")
 
 
-def set_respawn(rcon: Rcon, pose: Pose) -> None:
+def set_respawn(rcon: Rcon, pose: Pose, player: str = PLAYER) -> None:
     """The player respawns at `pose` until `restore_respawn`. The spawnpoint it had is recorded first. A record already on disk is the
     real one (an earlier run died before putting it back), so it is kept."""
     if not RESPAWN_RECORD.exists():
-        write_atomic(RESPAWN_RECORD, json.dumps(asdict(read_respawn(rcon) or WORLD_SPAWN)))
-    if not send_respawn(rcon, Respawn.at(pose)):
-        raise PlayerOffline(f"{PLAYER} left before its spawnpoint was set")
+        write_atomic(RESPAWN_RECORD, json.dumps(asdict(read_respawn(rcon, player) or replace(WORLD_SPAWN, player=player))))
+    if not send_respawn(rcon, Respawn.at(pose, player)):
+        raise PlayerOffline(f"{player} left before its spawnpoint was set")
 
 
 def restore_respawn(rcon: Rcon) -> None:
@@ -417,8 +419,9 @@ def restore_respawn(rcon: Rcon) -> None:
     offline cannot take it, so the record stays; so it does when the reply is not understood (UnexpectedReply)."""
     if not RESPAWN_RECORD.exists():
         return
-    if not send_respawn(rcon, Respawn(**json.loads(RESPAWN_RECORD.read_text()))):
-        print(f"{PLAYER} is offline; its spawnpoint is still the scene's. The next restore puts it back.", file=sys.stderr)
+    respawn = Respawn(**json.loads(RESPAWN_RECORD.read_text()))
+    if not send_respawn(rcon, respawn):
+        print(f"{respawn.player} is offline; its spawnpoint is still the scene's. The next restore puts it back.", file=sys.stderr)
         return
     RESPAWN_RECORD.unlink()
 
@@ -472,24 +475,24 @@ def score_on_server(log: Path, server_run, stop_reply: dict | None, unavailable:
     return {"server": {"status": "ok", **server}, "disagreements": server_telemetry.disagreements(rcon_result, server)}
 
 
-def burning(rcon: Rcon) -> bool:
-    reply = rcon.command(f"data get entity {PLAYER} Fire")
+def burning(rcon: Rcon, player: str = PLAYER) -> bool:
+    reply = rcon.command(f"data get entity {player} Fire")
     return bool((m := re.search(r"(-?\d+)s\b", reply)) and int(m.group(1)) > 0)
 
 
-def heal(rcon: Rcon) -> None:
+def heal(rcon: Rcon, player: str = PLAYER) -> None:
     """Full health and food, and no fire left from the last run's lava."""
-    rcon.command(f"effect give {PLAYER} minecraft:instant_health 1 10 true")
-    rcon.command(f"effect give {PLAYER} minecraft:saturation 1 10 true")
+    rcon.command(f"effect give {player} minecraft:instant_health 1 10 true")
+    rcon.command(f"effect give {player} minecraft:saturation 1 10 true")
     deadline = time.monotonic() + MAX_BURN_WAIT_S
-    while burning(rcon) and time.monotonic() < deadline:
+    while burning(rcon, player) and time.monotonic() < deadline:
         time.sleep(0.5)
 
 
-def park_and_heal(rcon: Rcon) -> None:
+def park_and_heal(rcon: Rcon, player: str = PLAYER) -> None:
     """Moves the player out of the way and gives every run the same start."""
-    rcon.command(f"tp {PLAYER} {PARK_POSE}")
-    heal(rcon)
+    rcon.command(f"tp {player} {PARK_POSE}")
+    heal(rcon, player)
 
 
 def death_count(rcon: Rcon) -> int:
@@ -497,11 +500,11 @@ def death_count(rcon: Rcon) -> int:
     return int(m.group(1)) if (m := re.search(r"has (\d+)", reply)) else 0  # unset until the first death
 
 
-def build_scene(rcon: Rcon, scene: Scene) -> None:
+def build_scene(rcon: Rcon, scene: Scene, player: str = PLAYER) -> None:
     for command in scene.commands():
         rcon.command(command)
     pose = scene.start
-    rcon.command(f"tp {PLAYER} {pose.x:g} {pose.y} {pose.z:g} {pose.yaw} {pose.pitch}")
+    rcon.command(f"tp {player} {pose.x:g} {pose.y} {pose.z:g} {pose.yaw} {pose.pitch}")
 
 
 def scene_id(scene: Scene) -> str:

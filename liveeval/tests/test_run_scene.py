@@ -307,6 +307,13 @@ class RespawnRecord(unittest.TestCase):
                     self.assertEqual(run.CHANGES.read_text(), "{}")
                     self.assertEqual(self.record.read_text(), respawn)
 
+    def test_a_record_from_before_it_named_its_player_belongs_to_lamo(self):
+        legacy = {key: value for key, value in run.asdict(run.WORLD_SPAWN).items() if key != "player"}
+        self.record.write_text(json.dumps(legacy))
+        run.restore_world(self.rcon)
+        self.assertEqual(FakeRcon.sent[-1], run.WORLD_SPAWN.command())
+        self.assertTrue(FakeRcon.sent[-1].startswith("spawnpoint lamo "))
+
     def test_without_a_record_a_restore_sends_nothing(self):
         run.restore_world(self.rcon)
         self.assertEqual(FakeRcon.sent, [])
