@@ -90,6 +90,13 @@ class ArgumentTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout.strip()), (0, f"already running ({leader.pid})"))
         self.assertIsNone(leader.poll())
 
+    def test_a_relative_token_file_is_made_absolute(self):
+        script = self.checkout.root / "client" / "linux" / "run.sh"
+        result = subprocess.run(
+            ["bash", "-c", f'source <(sed -n "/^parse_set()/,/^}}/p" {script}); ROOT=/r; parse_set --token-file rel/token; echo "$TOKEN_FILE"'],
+            env=self.checkout.env, cwd="/tmp", capture_output=True, text=True,
+        )
+        self.assertEqual(result.stdout.strip(), "/tmp/rel/token", result.stderr)
 
 
 @unittest.skipUnless(sys.platform == "linux", "the launcher is for Linux hosts")

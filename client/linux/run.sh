@@ -39,7 +39,7 @@ parse_set() {
   [[ -z $SERVER || -z $WORLD ]] || die "--server and --world exclude each other"
   [[ -z $SERVER || $SERVER =~ ^[^:[:space:]]+:[0-9]+$ ]] || die "--server must be HOST:PORT: $SERVER"
   SET_DIR=$ROOT/run/client/$NAME
-  TOKEN_FILE=${TOKEN_FILE:-$SET_DIR/bridge-token}
+  TOKEN_FILE=$(realpath -m "${TOKEN_FILE:-$SET_DIR/bridge-token}")
   PIDFILE=$SET_DIR/run.pid
 }
 
