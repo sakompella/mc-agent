@@ -19,7 +19,7 @@ The limit stays the fair player's (ADR-0030): the agent may do what a human play
 | AI APIs | `llm.generate` (clean context), `decision.query` (Jev-style typed choices), `mind.fork` (ADR-0043) | none; policies take game-specific packets |
 | Tools | never removed; a disabled tool returns `ToolDisabled` with no side effect | static tool list, no per-tool policy |
 | Sandbox | rootless podman, a broker holding every secret (ADR-0045) | probed once (below) |
-| PaperCut | a command that records friction in the SDK | none |
+| PaperCut | a log the agent writes to about friction (confusing interface, missing affordance, suspected bug), for the user to review; only what he accepts becomes a change. Agents may read it for genuine bugs, but many reports are wrong. A simple triage web page may come later | none |
 | Runs and traces | one artifact collection per run; spans with run, execution, span and parent ids | per-run directories and JSONL logs exist (`LOGS.md`); no span ids, no code revision in the manifest |
 | Evaluator side | telemetry plugin, positions per tick, liveeval scoring | exists and is reused; BlueMap and CoreProtect are not installed |
 
@@ -70,7 +70,7 @@ The smallest end-to-end proof:
 3. The runtime with `repl.eval`, `program.run`, `program.status`, `program.cancel`, `papercut` and `say`, and the tool policy hook.
 4. `llm.generate`. `decision.query` and `mind.fork` follow.
 5. One trace file per run, with ids, and the evaluator's files in a directory the agent cannot reach.
-6. A short live demonstration on one of the measured failure scenes: the agent reads the SDK docs, writes a program, runs it, reads its log, revises it; a chat message preempts the job; a killed job lets go of the keys within one lease.
+6. A short live demonstration on one of the measured failure scenes: the agent reads the SDK docs, writes a program, runs it, reads its log, revises it, and records any friction in PaperCut; a chat message preempts the job; a killed job lets go of the keys within one lease.
 
 While the broker is the only process with the bridge token, the mod-side control session can wait for the next slice.
 
