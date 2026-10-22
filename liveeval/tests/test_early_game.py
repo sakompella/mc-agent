@@ -17,11 +17,11 @@ from liveeval.early_game import TASKS, Agent, Human
 from liveeval.scene import Scene
 from liveeval.tests.fake_server import answer_respawn_query
 
-HUMAN = "owner_player"
+HUMAN = "human_a"
 SCENE = Scene.from_seed("early_game", 1)
 T0 = early_game.SETTLE_S  # the fake clock's reading when the contestant starts
 ROOT_ADVANCEMENT, STONE_AGE, UPGRADE = "minecraft:story/root", "minecraft:story/mine_stone", "minecraft:story/upgrade_tools"
-ORIGINAL_SPAWN = 'owner_player has the following entity data: {dimension: "minecraft:overworld", forced: 1b, pitch: 0.0f, pos: [I; 12, 70, -5], yaw: 90.0f}'
+ORIGINAL_SPAWN = 'human_a has the following entity data: {dimension: "minecraft:overworld", forced: 1b, pitch: 0.0f, pos: [I; 12, 70, -5], yaw: 90.0f}'
 real_sleep = time.sleep
 
 
@@ -211,7 +211,7 @@ class HumanFlow(Sandbox):
         sent, start = world.sent, SCENE.start
         index = {c: i for i, c in reversed(list(enumerate(sent)))}
         self.assertLess(index[f"clear {HUMAN}"], index[f"tp {HUMAN} {start.x:g} {start.y} {start.z:g} {start.yaw} {start.pitch}"])
-        for setting in ("gamemode survival owner_player", "advancement revoke owner_player everything", "time set noon", "weather clear", "difficulty peaceful"):
+        for setting in ("gamemode survival human_a", "advancement revoke human_a everything", "time set noon", "weather clear", "difficulty peaceful"):
             self.assertIn(setting, sent)
         self.assertLess(index[f"tp {HUMAN} {run.SPAWN_POSE}"], max(i for i, c in enumerate(sent) if c.startswith("clone")))
         self.assertEqual(world.respawn, ORIGINAL_SPAWN)
@@ -424,6 +424,15 @@ class CommandLine(unittest.TestCase):
         call = self.run_cli(human=HUMAN)
         self.assertEqual((call.args[1], call.args[2], call.args[3]), (TASKS["table"], Human(HUMAN), None))
         self.assertEqual(self.run_cli(human=HUMAN, seconds=90.0, task="pickaxe").args[1:], (TASKS["pickaxe"], Human(HUMAN), 90.0))
+
+    def test_only_test_names_may_play_and_the_error_says_why(self):
+        for name in ("owner_player", "lamo", "human_", "Human_a", "human_A", "human_abcdefghijk", "human_a-b", "xhuman_a", "human_a\n"):
+            with self.assertRaisesRegex(SystemExit, "test name.*clears the player's inventory", msg=name):
+                self.run_cli(human=name)
+
+    def test_test_names_are_accepted(self):
+        for name in ("human_a", "human_0", "human_abcdefghij", "human_a1b2c3"):
+            self.assertEqual(self.run_cli(human=name).args[2], Human(name))
 
     def test_an_agent_run_uses_the_default_agent_unless_given_another(self):
         contestant = self.run_cli().args[2]

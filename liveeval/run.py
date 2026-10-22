@@ -1,7 +1,7 @@
 """Live scenes for an agent, scored with RCON and the server's telemetry. The model never sees any of this.
 
     python -m liveeval gold|lava|search|<family>:<seed> [--seconds N] [--agent-cmd CMD --label NAME]
-    python -m liveeval early_game:<seed> --task table|pickaxe [--human <player>]   (make a crafting table or a stone pickaxe, see early_game.py)
+    python -m liveeval early_game:<seed> --task table|pickaxe [--human human_a]   (make a crafting table or a stone pickaxe, see early_game.py)
     python -m liveeval restore
     python -m liveeval compare|report|sheet|spatial|timings ...   (see compare.py, report.py, sheet.py, spatial.py and timings.py)
     python -m liveeval survey|session ...   (open sessions in the normal world: see survey.py and session.py)
@@ -659,7 +659,7 @@ def main() -> None:
     parser.add_argument("--seconds", type=float, help="the run's time limit (default 60, or the task's for early_game: 600 for table, 1800 for pickaxe)")
     parser.add_argument("--objective", help="replaces the scene's objective text")
     parser.add_argument("--task", help="early_game scenes only: table or pickaxe, see liveeval/early_game.py")
-    parser.add_argument("--human", metavar="PLAYER", help="early_game scenes only: that player plays the task, and no agent runs")
+    parser.add_argument("--human", metavar="PLAYER", help="early_game scenes only: a person plays the task as this test name (human_ and up to 10 lowercase letters or digits), and no agent runs")
     parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--mode cruise --instinct haiku"')
     parser.add_argument("--agent-cmd", default=shlex.join(DEFAULT_AGENT_CMD), help="the agent to score, run from the repository root")
     args = parser.parse_args()

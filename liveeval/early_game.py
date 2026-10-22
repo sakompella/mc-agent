@@ -1,7 +1,7 @@
 """Early-game tasks: make a crafting table, make a stone pickaxe. An agent or a human plays them in the `early_game` scene family.
 
     python -m liveeval early_game:<seed> --task table|pickaxe [--seconds N] [--agent-cmd CMD --label NAME] [--agent-args "..."]
-    python -m liveeval early_game:<seed> --task table|pickaxe --human <player> [--seconds N]
+    python -m liveeval early_game:<seed> --task table|pickaxe --human human_a [--seconds N]
 
 The objective is two or three plain words and no hint. The evaluator scores over RCON and the player never sees it: it polls what the
 player carries and which advancements it holds about once a second, and the task is done when the player has its item or advancement.
@@ -9,7 +9,8 @@ Time to done, and the time each milestone of the chain was first seen, are in se
 An item made and used up inside one poll (a log turned into planks) can be missed; the advancements that cobblestone, the table and the
 stone pickaxe grant stay true, so those three are not.
 
-A run clears the player's inventory and revokes every advancement first, so a human's own progress on the server is gone afterwards.
+A run clears the player's inventory and revokes every advancement first, so a human plays under a test name (`human_` and 1 to 10 lowercase
+letters or digits), never as a real player.
 The arena, the spawnpoint and the world settings are put back as in `run.py` and `session.py`; the game mode stays survival.
 The agent is stopped when the task is done, so its model calls and inputs count up to that moment.
 """
@@ -145,10 +146,22 @@ class Contestant(Protocol):
         ...
 
 
+TEST_NAME = re.compile(r"human_[a-z0-9]{1,10}")
+
+
 @dataclass
 class Human:
+    """A person at the game. `player` is a test name, because a run clears the player's inventory and advancements and does not give them back."""
+
     player: str
     label: str = "human"
+
+    def __post_init__(self) -> None:
+        if not TEST_NAME.fullmatch(self.player):
+            raise ValueError(
+                f"--human takes a test name, not {self.player!r}: human_ and 1 to 10 lowercase letters or digits, for example human_a. "
+                "A run clears the player's inventory and advancements and does not restore them, so a real player's name would lose their progress."
+            )
 
     def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
         print(f"{self.player}: {task.objective}  ({seconds:g} s; Ctrl-C ends it early)", file=sys.stderr, flush=True)
@@ -323,7 +336,10 @@ def run_cli(scene: Scene, args: argparse.Namespace) -> dict:
         raise SystemExit("--human runs no agent: leave --agent-cmd, --agent-args and --label out")
     task = TASKS[args.task]
     if args.human:
-        contestant: Contestant = Human(args.human)
+        try:
+            contestant: Contestant = Human(args.human)
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
     else:
         command = tuple(shlex.split(args.agent_cmd))
         contestant = Agent(run.agent_label(list(command), args.label), command, tuple(shlex.split(args.agent_args)))
