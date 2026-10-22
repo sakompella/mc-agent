@@ -1,0 +1,113 @@
+"""client/linux/run.sh: what it refuses before it touches anything, and that stop ends everything a set started.
+Runs a copy of the launcher in a temporary checkout. No nix, no cage, no game."""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+LINUX = Path(__file__).resolve().parents[1] / "client" / "linux"
+
+
+class Checkout:
+    def __init__(self, directory: Path):
+        self.root = directory / "checkout"
+        (self.root / "client" / "linux").mkdir(parents=True)
+        for script in ("run.sh", "in_cage.sh"):
+            shutil.copy(LINUX / script, self.root / "client" / "linux" / script)
+        (self.root / "client" / "player_name.txt").write_text("lamo\n")
+        self.env = {**os.environ, "LAMO": str(directory / "lamo")}
+
+    def run(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["bash", str(self.root / "client" / "linux" / "run.sh"), *args], env=self.env, capture_output=True, text=True)
+
+    def set_dir(self, name: str) -> Path:
+        return self.root / "run" / "client" / name
+
+
+def session_is_empty(sid: int) -> bool:
+    return subprocess.run(["pgrep", "-s", str(sid)], capture_output=True).returncode != 0
+
+
+@unittest.skipUnless(sys.platform == "linux", "the launcher is for Linux hosts")
+class ArgumentTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.checkout = Checkout(Path(directory.name))
+
+    def test_start_refuses_bad_sets_and_creates_nothing(self):
+        bad = {
+            "name too short": ["--name", "ab", "--world", "w"],
+            "name with a dash": ["--name", "lamo-a", "--world", "w"],
+            "name too long": ["--name", "a" * 17, "--world", "w"],
+            "port below 1024": ["--port", "80", "--world", "w"],
+            "port not a number": ["--port", "http", "--world", "w"],
+            "node is not a render node": ["--node", "0", "--world", "w"],
+            "server and world": ["--server", "h:1", "--world", "w"],
+            "server without a port": ["--server", "host", "--world", "w"],
+            "neither server nor world": [],
+            "unknown option": ["--bogus", "x", "--world", "w"],
+            "option without a value": ["--world"],
+        }
+        for label, args in bad.items():
+            with self.subTest(label):
+                result = self.checkout.run("start", *args)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertFalse((self.checkout.root / "run").exists())
+
+    def test_a_set_without_a_name_is_the_player_in_player_name_txt(self):
+        self.checkout.set_dir("lamo").mkdir(parents=True)
+        (self.checkout.set_dir("lamo") / "run.pid").write_text(f"{os.getpid()}\n")
+        self.assertEqual(self.checkout.run("status").stdout.strip(), f"running pid {os.getpid()}")
+        self.assertEqual(self.checkout.run("status", "--name", "lamo_a").stdout.strip(), "stopped")
+
+
+@unittest.skipUnless(sys.platform == "linux", "the launcher is for Linux hosts")
+class StopTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.checkout = Checkout(Path(directory.name))
+
+    def start_fake_set(self, name: str) -> subprocess.Popen:
+        """A session leader with a child, as cage is with the game under it."""
+        leader = subprocess.Popen(["bash", "-c", "sleep 60 & sleep 60"], start_new_session=True)
+        self.addCleanup(lambda: subprocess.run(["pkill", "-KILL", "-s", str(leader.pid)]))
+        threading.Thread(target=leader.wait, daemon=True).start()  # reap it, as init reaps cage once run.sh has exited
+        self.checkout.set_dir(name).mkdir(parents=True, exist_ok=True)
+        (self.checkout.set_dir(name) / "run.pid").write_text(f"{leader.pid}\n")
+        time.sleep(0.2)
+        return leader
+
+    def test_status_follows_the_pid_file(self):
+        leader = self.start_fake_set("lamo_a")
+        self.assertEqual(self.checkout.run("status", "--name", "lamo_a").stdout.strip(), f"running pid {leader.pid}")
+        self.checkout.run("stop", "--name", "lamo_a")
+        self.assertEqual(self.checkout.run("status", "--name", "lamo_a").returncode, 1)
+
+    def test_stop_ends_the_whole_session_and_removes_the_pid_file(self):
+        leader = self.start_fake_set("lamo_a")
+        result = self.checkout.run("stop", "--name", "lamo_a")
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, "stopped"))
+        self.assertTrue(session_is_empty(leader.pid))
+        self.assertFalse((self.checkout.set_dir("lamo_a") / "run.pid").exists())
+
+    def test_stop_leaves_other_sets_running(self):
+        _, b = self.start_fake_set("lamo_a"), self.start_fake_set("lamo_b")
+        self.checkout.run("stop", "--name", "lamo_a")
+        self.assertIsNone(b.poll())
+        self.assertFalse(session_is_empty(b.pid))
+
+    def test_stop_without_a_running_set_is_fine(self):
+        result = self.checkout.run("stop", "--name", "lamo_a")
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, "not running"))
+
+
+if __name__ == "__main__":
+    unittest.main()
