@@ -72,7 +72,7 @@ class ClientSetupTest(unittest.TestCase):
 
     def test_placement_options_need_an_instance(self):
         with patch.object(setup, "build") as build:
-            for argv in (["--dest", "/tmp/x"], ["--port", "8801"], ["--token-file", "/tmp/t"]):
+            for argv in (["--dest", "/tmp/x"], ["--port", "8801"], ["--port", "0"], ["--token-file", "/tmp/t"]):
                 with self.assertRaises(SystemExit), patch("sys.stderr"):
                     setup.main(argv)
             build.assert_not_called()

@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--token-file", type=Path, help="its bridge token file instead of run/bridge-token")
     args = parser.parse_args(argv)
     if args.instance is None:
-        if args.dest or args.port or args.token_file:
+        if any(option is not None for option in (args.dest, args.port, args.token_file)):
             parser.error("--dest, --port and --token-file need --instance")
         for name, (port, keys) in INSTANCES.items():
             build(name, port, keys)
