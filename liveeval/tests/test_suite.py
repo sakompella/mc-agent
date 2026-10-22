@@ -1,3 +1,4 @@
+import io
 import json
 import tempfile
 import unittest
@@ -22,6 +23,33 @@ class SuiteFile(unittest.TestCase):
         self.assertEqual({layout.seed for layout in doorways.layouts}, {0, 1, 2, 4})
         original = next(layout for layout in suite.load("claim-reach").layouts if layout.family == "doorway")
         self.assertIn(original, doorways.layouts)
+
+    def test_early_game_holds_both_tasks_on_one_scene_and_still_builds_it(self):
+        early = suite.load("early-game")
+        self.assertEqual([layout.id for layout in early.layouts], ["early_game-3-table", "early_game-3-pickaxe"])
+        self.assertEqual({layout.digest for layout in early.layouts}, {Scene.from_seed("early_game", 3).digest})
+
+    def test_a_task_goes_with_a_family_that_has_no_gold_and_only_with_one_of_them(self):
+        for picks in ([("early_game", 3)], [("gold", 0, "table")], [("early_game", 3, "axe")]):
+            with tempfile.TemporaryDirectory() as d:
+                path = Path(d) / "t.json"
+                path.write_text(suite.build("t", picks).dump())
+                with self.assertRaisesRegex(ValueError, "needs a task"):
+                    suite.load(str(path))
+
+    def test_tasks_survive_dump_and_load(self):
+        built = suite.build("t", [("gold", 0), ("early_game", 5, "pickaxe")])
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "t.json"
+            path.write_text(built.dump())
+            self.assertEqual(suite.load(str(path)), built)
+
+    def test_the_ascii_sheet_draws_trees_and_the_outcrop(self):
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            sheet.main(["--suite", "early-game", "--only", "early_game-3-table", "--ascii"])
+        text = out.getvalue()
+        self.assertTrue(text.startswith("early_game-3-table  yaw 90"))
+        self.assertTrue(all(char in text for char in "STO,"))
 
     def test_the_old_scenarios_are_in_the_suite_as_seed_zero(self):
         seeds = {layout.id for layout in suite.load("v1").layouts}
