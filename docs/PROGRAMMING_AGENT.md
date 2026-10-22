@@ -33,7 +33,7 @@ The first mounted only the workspace and one broker socket:
 - The broker answered through the socket. RCON and the host's loopback ports were unreachable.
 - The repo's `.env`, the site settings, `~/.ssh` and the podman socket were absent, and the environment held only the image's own variables.
 
-The second ran three variants (the same flags; with `--user 1000:1000`; with `--userns=nomap`, which podman could not start) under the default seccomp profile and then under one without namespace and mount calls, each with the rootful podman socket mounted on purpose, as a negative test:
+The second mounted the rootful podman socket on purpose, as a negative test, and ran four variants: the same flags under podman's default seccomp profile; the same flags under a profile without namespace and mount calls; that profile plus `--user 1000:1000`; and `--userns=nomap`, which podman could not start. Results:
 
 - New user and mount namespaces and mounts failed. Podman's default profile allows them, so the stricter profile is needed.
 - The rootful socket refused every connection.
