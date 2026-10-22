@@ -6,10 +6,10 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 - **lamo**: the agent's Minecraft player. A play on "LM" (language model). The name lives in `client/player_name.txt`.
 - **user**: the person who runs this project and approves decisions (see `docs/adr/human-approved/`). In the game they are just another **player**, and the agent may ignore them. _Avoid_: owner.
-- **client machine**, **server host**, **inference host**: the three machine roles. Today the client machine is the M4, the server host is server-box and the inference host is the M5. The server host is whichever machine `run/site.env` names (`RUNBOOK.md`).
+- **client machine**, **server host**, **inference host**: the three machine roles. Today the client machine is the M4, the server host is server-box and the inference host is the M5. Work is moving almost entirely onto server-box (the user, 2026-10-22), unless a measurement shows a benefit elsewhere (`docs/PROGRAMMING_AGENT.md`, "Machines"). The server host is whichever machine `run/site.env` names (`RUNBOOK.md`).
 - **M4**: the MacBook Air that runs the Minecraft clients. Hostname `mac-a`. A laptop: it moves and its Wi-Fi drops.
 - **M5**: the MacBook Air that runs model inference when asked, only Python inference the user approved, in `~/sandbox`. Machine assignment is operational guidance, not a strict inference-host restriction.
-- **server-box**: an always-on Linux machine (NixOS, x86_64, 12 threads, 31 GB, no GPU for ML, on the tailnet) that is today's server host. All our files there live under `~/lamo`. A Minecraft client test ran there with the user's approval (2026-10-18 and 2026-10-19); clients still run only on the M4.
+- **server-box**: an always-on Linux machine (NixOS, x86_64, 12 threads, 31 GB, no GPU for ML, on the tailnet) that is today's server host. All our files there live under `~/lamo`. A Minecraft client test ran there with the user's approval (2026-10-18 and 2026-10-19). Clients run on the M4 until a tracked Linux launcher exists; then they move to server-box (the user, 2026-10-22).
 - **mac-b-vm**: the Linux VM on the M5 that was the server host until 2026-10-18. An unused fallback (`RUNBOOK.md`, "Server in the VM").
 
 ## The stack
@@ -62,6 +62,18 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **entity**: a mob, player, dropped item or other non-block thing in the world. _Avoid_: object.
 - **executor** and **planner**: in the old experiments, a fast model that acts and a slower model that writes its instructions. Replaced by **mind**, **movement** and **instinct**.
 - **timing trace**: the spans a run writes to `timings.jsonl`: each frame fetch, model request and input post with its parts and the bridge's own times (`agent-ts/README.md`, "Timing traces"). Always on. `python -m liveeval timings` summarizes them.
+
+## The programming agent (planned)
+
+Not built yet; `docs/PROGRAMMING_AGENT.md` and ADR-0042 to ADR-0045.
+
+- **program**: a TypeScript file the agent writes and saves in its workspace, then runs as a job.
+- **job**: one run of a program, with its own id, logs, output and the code revision that ran. It can be inspected, cancelled and preempted.
+- **workspace**: the agent's writable directory of programs, notes and skills. The only directory its code can write.
+- **sandbox**: the rootless container agent code runs in, with no network and only the workspace and the broker's socket.
+- **broker**: the process outside the sandbox that holds the bridge token, the model keys and control of the player, and carries out game actions and AI calls for agent code.
+- **PaperCut**: the one supplied utility, a command that records friction in the SDK: confusing interfaces, missing affordances, bugs.
+- **set**: one server with its own client and player, so several runs can go on in parallel. Each set's player has its own name (ADR-0005).
 
 ## Testing
 

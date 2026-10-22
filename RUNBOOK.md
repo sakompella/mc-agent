@@ -2,7 +2,7 @@
 
 The old Clef loop and its check script have been removed. To check today's stack, run a short live eval (`python -m liveeval gold --seconds 60`). Historical setup notes remain in `docs/history/`.
 
-Current machine roles: the M4 is the client machine, server-box the server host, the M5 the inference host.
+Current machine roles: the M4 is the client machine, server-box the server host, the M5 the inference host. Work is moving almost entirely onto server-box (the user, 2026-10-22); until a tracked Linux client launcher exists, the commands below are the current setup (`docs/PROGRAMMING_AGENT.md`, "Machines").
 
 The Paper server runs on `server-box` (NixOS, x86_64, on the tailnet), started over ssh with `server/run.sh` in `~/lamo/server/server`; there is no systemd unit there. See "Server on server-box". The M4 itself can host the server too, and the old VM (`mac-b-vm`, on the M5) is an unused fallback; "Switch the server host" says how to move. The hidden client runs on the M4 as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`, and joins the server over Tailscale. The agent runs on the M4 beside the client. The M5 currently runs user-approved Python inference in `~/sandbox`; this assignment is not a strict inference-host restriction.
 

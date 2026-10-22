@@ -1,0 +1,85 @@
+# The programming agent
+
+The direction the user set on 2026-10-22, what exists for it today, and what to build first. Nothing here is built yet; today's agent (`AGENT_DESIGN.md`) stays the default until the new one passes its tests and the user makes it the default. Decisions: ADR-0042 to ADR-0045, and the amended ADR-0005 and ADR-0012.
+
+## The idea
+
+Today the mind gives an instruction, and a controller (instinct in cruise, movement in careful) chooses each input. The new agent writes TypeScript instead. It tries the SDK in a REPL, saves programs, runs them as jobs, reads their logs, and changes them when they fail. The harness gives it fair plumbing, model access and persistence, and almost nothing else. Navigation, gathering, crafting and recovery are the agent's own code. The measured failures in `KNOWN_ISSUES.md` (reached but never claimed, scanning at doorways, search drift, water) become its first test cases: the question is what the agent writes to get past them.
+
+The limit stays the fair player's (ADR-0030): the agent may do what a human player could do fairly, and sees no coordinates, F3 data, absolute facing, server state or evaluator data.
+
+## Parts
+
+| Part | What it is | Today |
+|---|---|---|
+| SDK | `observe`, `move` (forward and strafe of -1, 0 or 1, walk, sprint or sneak, jump, a required duration), `look` (relative), `stop`, interactions, GUI slot groups, events | The mod's reads and inputs exist; the SDK does not. Ownership exists only inside `agent-ts` (`agent-ts/src/live/bridge-port.ts`), not in the mod |
+| Action results | input sent, or a plumbing error; never the effect (ADR-0044) | n/a |
+| REPL and programs | a persistent TypeScript REPL; saved `.ts` programs run as jobs with start, inspect, cancel, preempt, stdout, stderr, logs and the code revision | none |
+| Main loop | a minimal pi-durable runtime; user messages and interruptions reach it while jobs run | pi-durable 1.1.0 is in use for the current mind; its fork, `beforeTool` hooks and execution environment are unused and untested |
+| AI APIs | `llm.generate` (clean context), `decision.query` (Jev-style typed choices), `mind.fork` (ADR-0043) | none; policies take game-specific packets |
+| Tools | never removed; a disabled tool returns `ToolDisabled` with no side effect | static tool list, no per-tool policy |
+| Sandbox | rootless podman, a broker holding every secret (ADR-0045) | probed once (below) |
+| PaperCut | a command that records friction in the SDK | none |
+| Runs and traces | one artifact collection per run; spans with run, execution, span and parent ids | per-run directories and JSONL logs exist (`LOGS.md`); no span ids, no code revision in the manifest |
+| Evaluator side | telemetry plugin, positions per tick, liveeval scoring | exists and is reused; BlueMap and CoreProtect are not installed |
+
+## Sandbox
+
+A probe on 2026-10-22 on server-box ran a container with `--network none --cap-drop all --security-opt no-new-privileges --read-only --user 1000:1000` and a seccomp profile without namespace and mount calls. Only the workspace and one broker socket were mounted. Results:
+
+- The broker answered through the socket. RCON and the host's loopback ports were unreachable.
+- `.env`, the site settings, `~/.ssh` and the podman socket were absent.
+- New user and mount namespaces and mounts failed. Podman's default profile allows them, so the stricter profile is needed.
+- The rootful podman socket, mounted on purpose, refused every connection.
+- The container user maps to a subordinate uid with no host groups.
+
+Open on the host: the user `USER` is in the `podman` group, so any process he runs outside a container can use the rootful socket, which is root. Removing that needs a NixOS change by the user (`KNOWN_ISSUES.md`).
+
+## Machines
+
+Work moves almost entirely onto server-box: server, client, agent, liveeval, sandbox and run storage (the user, 2026-10-22), unless a measurement shows a benefit elsewhere. The measurements so far, from the hp client test of 2026-10-18 and 2026-10-19 (`_research/hp_client_test.md` on the M4):
+
+- A client under `cage` on one Quadro K420 held 29.6 to 29.8 fps at the 30 fps cap while the agent walked into new terrain. The server stayed at 2 to 4 ms per tick.
+- With agent, client and server all on server-box, the agent used about 22% of one core and the host stayed 85 to 90% idle.
+- Frame capture age was 127 to 132 ms at p50, against 121 to 123 ms on the M4. Decide to apply was 21 to 28 ms, against 28 ms.
+- Two clients ran at once, one per card, each at the 30 fps cap.
+
+Several sets can run in parallel: one server per client, one client per card, each player with its own name (ADR-0005). Not yet measured: two sets loading new terrain at once, long sessions, a larger window, client recording. Frames from server-box's Mesa renderer differ from the M4's, so new results are compared with a baseline rerun on server-box, not pooled with old M4 runs.
+
+To do: a tracked Linux client launcher (today the `cage` wrapper lives only in `~/lamo/sandbox/mc-client-test`), a client host and several sets in `tools/mc.sh` and `run/site.env`, liveeval on server-box, and secrets for server-box (a new RCON password, an hp `.env`), which need the user's approval.
+
+## Tasks and steps
+
+The first tasks are early-game advancements, which a player sees as a toast and in chat:
+
+| Task | Advancement | Minimum chain |
+|---|---|---|
+| Crafting table | "Minecraft" (`story/root`): have a crafting table | 1 log, 4 planks, the table |
+| Stone pickaxe | "Getting an Upgrade" (`story/upgrade_tools`), after "Stone Age" | 3 logs, 12 planks, the table, sticks, a wooden pickaxe, 3 cobblestone, the stone pickaxe |
+
+The evaluator scores them from the inventory over RCON. A step is one mind turn; model calls, inputs, time and spend are recorded beside it. A budget of inputs would punish programs, which is what the agent is meant to write.
+
+Before setting a step budget, measure it: the user plays each task once from the same start, and today's agent runs each task 3 times with only a time cap (10 minutes for the table, 30 for the pickaxe). The only data so far: crafting planks from 3 logs already in the inventory took 56 s, 18 mind turns and 7 GUI-controller calls (2026-10-20). The start needs a tree and exposed stone in reach; the arena's stone floor would make cobblestone trivial.
+
+## First slice
+
+The smallest end-to-end proof:
+
+1. The sandbox and broker on server-box, with the flags above.
+2. A thin SDK through the broker: `observe`, `move`, `look`, `stop`, `events`.
+3. The runtime with `repl.eval`, `program.run`, `program.status`, `program.cancel`, `papercut` and `say`, and the tool policy hook.
+4. `llm.generate`. `decision.query` and `mind.fork` follow.
+5. One trace file per run, with ids, and the evaluator's files in a directory the agent cannot reach.
+6. A short live demonstration on one of the measured failure scenes: the agent reads the SDK docs, writes a program, runs it, reads its log, revises it; a chat message preempts the job; a killed job lets go of the keys within one lease.
+
+While the broker is the only process with the bridge token, the mod-side control session can wait for the next slice.
+
+## Versions
+
+Checked on 2026-10-22 against the Mojang manifest, Fabric meta, PaperMC and Modrinth: the newest release is 26.3 (Java 25). 1.21.11 still has Paper build 132 (deployed), Fabric loader 0.19.5, Sodium 0.8.15-beta.1, ReplayMod 2.6.28 (2026-10-18), CoreProtect 24.1, BlueMap 5.16 (the last tagged for 1.21.11) and Flashback 0.39.10. Tags are publisher metadata, not tests. The project stays on 1.21.11 (ADR-0012).
+
+## Open questions
+
+- Is the archive's reflex controller a program on top of the three AI APIs, or something more?
+- The height grid's `turn` text gives the facing modulo 90 degrees (approved in ADR-0030). Does it stay under "no absolute facing"?
+- When the new agent becomes the default, ADR-0020, ADR-0021, ADR-0023, ADR-0024, ADR-0028, ADR-0033 and ADR-0013 need updating or deleting.

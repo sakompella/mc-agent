@@ -87,18 +87,34 @@ From the longer-play and at-target work of 2026-10-20. Gate means the longer-pla
 3. **Area hazards and a re-survey.** Should the survey require each target to be visible from somewhere near the previous one? Should an area for this gate keep deep water and drops (ravines, caves) away from the waypoint chain, or is getting out of water and ravines part of what the gate should demand? Both change the evaluation. Water or drops ended or wrecked 5 of 8 sessions.
 4. **`--announce-reach` and the headline.** The evaluator writes "You reached the gold block." to the agent's chat at each reach; the mind sees it as a chat event. It worked as built in `lp-careful-600-pilot-ar` (2 targets; the mind's notes counted both reaches). Does a result with it count for the headline, or only as "with reach announcement"? It feeds the evaluator's reach signal to the model. Until you say, report such sessions with the label.
 5. **The reach rule: 2.5 or 3.5 blocks.** The server's reach is within 2.5 blocks of the gold's centre. Most early claims are about 3 blocks out. At 3.5 blocks the focused test's early claims fall from 2 to 0 (baseline) and from 5 to 2 (`done`), and reached rises from 21 to 26 and 24 to 28. A touch rule exists in the rescore tool (eye within 4.5 blocks of the block). Does a claim at 3 to 3.5 blocks count as reaching a 2x2 block?
-6. #29: ask jump as its own question, or put a threshold on P(jump-forward).
-7. #30: a confidence floor for instinct.
-8. #31: the cruise review cadence (5 s).
+6. **The reflex controller.** Is it a program on top of the three AI APIs (ADR-0043), or something more?
+7. **The height grid's `turn` text.** It gives the facing modulo 90 degrees (ADR-0030 approves it). Does it stay under "no absolute facing" (ADR-0042)?
+8. #29: ask jump as its own question, or put a threshold on P(jump-forward).
+9. #30: a confidence floor for instinct.
+10. #31: the cruise review cadence (5 s).
 
 ## Next steps
 
-In this order. Nothing here needs a decision first except the last item.
+The user changed direction on 2026-10-22: the agent becomes a programming agent (`PROGRAMMING_AGENT.md`, ADR-0042). The four steps planned before (the doorway A/B rerun, the input-continuity switch, landing the rescore tool, the longer-play gate sessions) are paused, not resumed by inertia. Their notes stay below and in `LIVE_TESTS.md` as evidence and as baselines.
+
+In this order:
+
+1. **The first slice** of `PROGRAMMING_AGENT.md`: the sandbox and broker on server-box, a thin SDK, the runtime with REPL and jobs, `llm.generate`, one trace per run, a short demonstration on a measured failure scene.
+2. **Step baselines** for the crafting table and the stone pickaxe: the user plays each once; today's agent runs each 3 times with only a time cap. Live runs need a go-ahead.
+3. **Move work onto server-box**: a tracked Linux client launcher, several sets in `tools/mc.sh`, liveeval there, secrets there (needs the user).
+
+### Paused on 2026-10-22
+
+The earlier plan, kept for when its runs are wanted as baselines. Not resumed by inertia.
 
 1. **Rerun the doorway A/B (32 runs, on the M4).** Four arms, two passes, 90 s, suite `liveeval/suites/doorways.json` (`doorway` seeds 4, 0, 1 and 2): `careful-haiku-fix` and `cruise-decider-fix` (main, no search switches) against `careful-haiku-four` and `cruise-decider-four` (the same plus `--scan-hands-back 360 --look-around --search-guidance --reconsider-ends-turn`). The arm files are `liveeval/arms/doorway-ab/`. Run `python -m liveeval compare --suite liveeval/suites/doorways.json --arms liveeval/arms/doorway-ab/*.json --passes 2 --seconds 90 --retries 1 --out logs/compare/doorway-ab2/run.jsonl` from the main checkout, detached, with the stack up and no other agent playing. `compare` resumes on layout, pass and arm label, so the 4 finished runs in that file are kept. The first attempt used `logs/compare/doorway-ab2/supervise.py run`, which detaches the compare, runs `liveeval restore` at the end and writes the exit codes to `run.status.json` and a line to `LIVE_DONE.log`; it hard-codes paths of the M4 and lives under ignored `logs/`. Compare time to first move above 0.5 block, reached, and how many hand-backs the mind answered with a new instruction.
 2. **Build the input-continuity switch** (design below). Evidence for it: the cruise water session and the pre-empted look-around (items 7 and 8).
 3. **Land the radius rescore tool.** It exists only on the `claim-next` branch, in the worktree `/Users/USER/repos/projects/mc-agent-tampering-wt/claim-next` (the M4): `liveeval/rescore.py` and `liveeval/tests/test_rescore.py`, commits `de26cbaf9` and `96a280f48`. `python -m liveeval rescore RESULTS.jsonl ... [--radii 2.5 3.0 3.5]` rescores stored runs at other radii and at touch range from their server tick samples, and leaves out runs hurt by a rate limit as `report` does. Cherry-pick the two commits onto a branch from main. Checked on 2026-10-20: one conflict, in the subcommand list of `main()` in `liveeval/run.py` (add `rescore` to main's longer list, which has `survey` and `session`). The walk-off counts in the focused test came from a separate offline script, not this tool.
 4. **Longer play gate sessions**, only once the area and gate questions above are settled: three 10-minute sessions and one 60-minute session per mode (careful Haiku and cruise Decider, Opus mind), each with `gate.passed`.
+
+### Host: the rootful podman socket
+
+On server-box the user `USER` is in the `podman` group, and `/run/podman/podman.sock` (`root:podman`, socket-activated) accepts that group. Any process running as `USER` outside a container can start a root container, so the sandbox's broker must not run with that group. Fix: a NixOS change by the user (remove `USER` from `podman`, or turn off the rootful socket). Something called the socket at 13:49 on 2026-10-22 (`GET /info` from `python-httpx`); the caller is not known.
 
 ### Input-continuity switch: design
 
