@@ -43,7 +43,18 @@ parse_set() {
   PIDFILE=$SET_DIR/run.pid
 }
 
-is_running() { [[ -f $PIDFILE ]] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
+# The pid file holds cage's pid, which is also its session id. Setsid made that session, so everything in it is this set's. But a pid
+# file can outlive its set and the pid can be reused, so a member counts only if its environment shows this set's XDG_RUNTIME_DIR.
+session_members() {
+  [[ -f $PIDFILE ]] || return 0
+  local member
+  for member in $(pgrep -s "$(cat "$PIDFILE")" || true); do
+    tr '\0' '\n' < "/proc/$member/environ" 2>/dev/null | grep -Fx "XDG_RUNTIME_DIR=$SET_DIR" > /dev/null && echo "$member"
+  done
+  return 0
+}
+
+is_running() { session_members | grep -Fx "$(cat "$PIDFILE")" > /dev/null; }
 
 build_tools() {
   nix --extra-experimental-features 'nix-command flakes' build --out-link "$GCROOT" --expr "
@@ -75,9 +86,10 @@ case "${1:-}" in
   start)
     shift; parse_set "$@"
     [[ -n $SERVER || -n $WORLD ]] || die "start needs --server HOST:PORT or --world NAME"
+    is_running && { echo "already running ($(cat "$PIDFILE"))"; exit 1; }
+    [[ -z $(session_members) ]] || die "cage is gone but its session $(cat "$PIDFILE") still has processes; run: $0 stop --name $NAME"
     [[ -c /dev/dri/renderD$NODE ]] || die "no render node /dev/dri/renderD$NODE"
     [[ -f $MOD_JAR ]] || die "no $MOD_JAR; build it with: $0 build-mod"
-    is_running && { echo "already running ($(cat "$PIDFILE"))"; exit 1; }
     mkdir -p "$SET_DIR"; chmod 700 "$SET_DIR"
     build_tools
     if [[ ! -f $TOKEN_FILE ]]; then
@@ -102,7 +114,7 @@ case "${1:-}" in
     ;;
   stop)
     shift; parse_set "$@"
-    is_running || { echo "not running"; rm -f "$PIDFILE"; exit 0; }
+    [[ -n $(session_members) ]] || { echo "not running"; rm -f "$PIDFILE"; exit 0; }
     pid=$(cat "$PIDFILE")
     pkill -TERM -s "$pid" || true
     for _ in $(seq 20); do pgrep -s "$pid" >/dev/null || break; sleep 1; done
@@ -111,7 +123,9 @@ case "${1:-}" in
     ;;
   status)
     shift; parse_set "$@"
-    if is_running; then echo "running pid $(cat "$PIDFILE")"; else echo "stopped"; exit 1; fi
+    if is_running; then echo "running pid $(cat "$PIDFILE")"
+    elif [[ -n $(session_members) ]]; then echo "cage gone, session $(cat "$PIDFILE") still has processes; run stop"; exit 1
+    else echo "stopped"; exit 1; fi
     ;;
   health)
     shift; parse_set "$@"

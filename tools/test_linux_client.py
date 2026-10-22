@@ -34,6 +34,22 @@ def session_is_empty(sid: int) -> bool:
     return subprocess.run(["pgrep", "-s", str(sid)], capture_output=True).returncode != 0
 
 
+def start_session(checkout: Checkout, name: str, *, in_set: bool = True) -> subprocess.Popen:
+    """A session leader with a child, as cage is with the game under it. in_set: its environment names the set's directory, as cage's does."""
+    set_dir = checkout.set_dir(name)
+    set_dir.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "XDG_RUNTIME_DIR": str(set_dir) if in_set else "/run/user/other"}
+    leader = subprocess.Popen(["bash", "-c", "sleep 60 & sleep 60"], env=env, start_new_session=True)
+    threading.Thread(target=leader.wait, daemon=True).start()  # reap it, as init reaps cage once run.sh has exited
+    (set_dir / "run.pid").write_text(f"{leader.pid}\n")
+    time.sleep(0.2)
+    return leader
+
+
+def end_session(sid: int) -> None:
+    subprocess.run(["pkill", "-KILL", "-s", str(sid)])
+
+
 @unittest.skipUnless(sys.platform == "linux", "the launcher is for Linux hosts")
 class ArgumentTests(unittest.TestCase):
     def setUp(self):
@@ -62,10 +78,11 @@ class ArgumentTests(unittest.TestCase):
                 self.assertFalse((self.checkout.root / "run").exists())
 
     def test_a_set_without_a_name_is_the_player_in_player_name_txt(self):
-        self.checkout.set_dir("lamo").mkdir(parents=True)
-        (self.checkout.set_dir("lamo") / "run.pid").write_text(f"{os.getpid()}\n")
-        self.assertEqual(self.checkout.run("status").stdout.strip(), f"running pid {os.getpid()}")
+        leader = start_session(self.checkout, "lamo")
+        self.addCleanup(end_session, leader.pid)
+        self.assertEqual(self.checkout.run("status").stdout.strip(), f"running pid {leader.pid}")
         self.assertEqual(self.checkout.run("status", "--name", "lamo_a").stdout.strip(), "stopped")
+
 
 
 @unittest.skipUnless(sys.platform == "linux", "the launcher is for Linux hosts")
@@ -75,14 +92,9 @@ class StopTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.checkout = Checkout(Path(directory.name))
 
-    def start_fake_set(self, name: str) -> subprocess.Popen:
-        """A session leader with a child, as cage is with the game under it."""
-        leader = subprocess.Popen(["bash", "-c", "sleep 60 & sleep 60"], start_new_session=True)
-        self.addCleanup(lambda: subprocess.run(["pkill", "-KILL", "-s", str(leader.pid)]))
-        threading.Thread(target=leader.wait, daemon=True).start()  # reap it, as init reaps cage once run.sh has exited
-        self.checkout.set_dir(name).mkdir(parents=True, exist_ok=True)
-        (self.checkout.set_dir(name) / "run.pid").write_text(f"{leader.pid}\n")
-        time.sleep(0.2)
+    def start_fake_set(self, name: str, *, in_set: bool = True) -> subprocess.Popen:
+        leader = start_session(self.checkout, name, in_set=in_set)
+        self.addCleanup(end_session, leader.pid)
         return leader
 
     def test_status_follows_the_pid_file(self):
@@ -103,6 +115,31 @@ class StopTests(unittest.TestCase):
         self.checkout.run("stop", "--name", "lamo_a")
         self.assertIsNone(b.poll())
         self.assertFalse(session_is_empty(b.pid))
+
+    def test_stop_with_a_stale_pid_file_leaves_the_unrelated_session_alone(self):
+        stranger = self.start_fake_set("lamo_a", in_set=False)
+        result = self.checkout.run("stop", "--name", "lamo_a")
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, "not running"))
+        self.assertIsNone(stranger.poll())
+        self.assertFalse(session_is_empty(stranger.pid))
+        self.assertFalse((self.checkout.set_dir("lamo_a") / "run.pid").exists())
+
+    def test_status_and_start_do_not_take_a_stranger_for_the_set(self):
+        self.start_fake_set("lamo_a", in_set=False)
+        self.assertEqual(self.checkout.run("status", "--name", "lamo_a").stdout.strip(), "stopped")
+        self.assertNotIn("already running", self.checkout.run("start", "--name", "lamo_a", "--world", "w").stdout)
+
+    def test_stop_ends_the_members_left_after_cage_died(self):
+        leader = self.start_fake_set("lamo_a")
+        leader.kill()
+        leader.wait()
+        time.sleep(0.2)
+        self.assertFalse(session_is_empty(leader.pid))
+        self.assertIn("still has processes", self.checkout.run("status", "--name", "lamo_a").stdout)
+        self.assertEqual(self.checkout.run("start", "--name", "lamo_a", "--world", "w").returncode, 2)
+        result = self.checkout.run("stop", "--name", "lamo_a")
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, "stopped"))
+        self.assertTrue(session_is_empty(leader.pid))
 
     def test_stop_without_a_running_set_is_fine(self):
         result = self.checkout.run("stop", "--name", "lamo_a")
