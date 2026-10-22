@@ -1,6 +1,7 @@
 """client/linux/run.sh: what it refuses before it touches anything, and that stop ends everything a set started.
 Runs a copy of the launcher in a temporary checkout. No nix, no cage, no game."""
 
+import fcntl
 import os
 import shutil
 import subprocess
@@ -90,6 +91,15 @@ class ArgumentTests(unittest.TestCase):
         result = self.checkout.run("start", "--name", "lamo_a", "--world", "w")
         self.assertEqual((result.returncode, result.stdout.strip()), (0, f"already running ({leader.pid})"))
         self.assertIsNone(leader.poll())
+
+    def test_a_second_start_of_the_same_set_is_refused_while_the_first_one_starts(self):
+        set_dir = self.checkout.set_dir("lamo_a")
+        set_dir.mkdir(parents=True)
+        with open(set_dir / "start.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            result = self.checkout.run("start", "--name", "lamo_a", "--world", "w")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("another start of lamo_a is running", result.stderr)
 
     def test_health_without_the_tools_says_to_run_setup(self):
         result = self.checkout.run("health")

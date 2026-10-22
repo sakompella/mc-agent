@@ -86,11 +86,13 @@ case "${1:-}" in
   start)
     shift; parse_set "$@"
     [[ -n $SERVER || -n $WORLD ]] || die "start needs --server HOST:PORT or --world NAME"
+    mkdir -p "$SET_DIR"; chmod 700 "$SET_DIR"
+    exec 9> "$SET_DIR/start.lock"
+    flock -n 9 || die "another start of $NAME is running"
     is_running && { echo "already running ($(cat "$PIDFILE"))"; exit 0; }
     [[ -z $(session_members) ]] || die "cage is gone but its session $(cat "$PIDFILE") still has processes; run: $0 stop --name $NAME"
     [[ -c /dev/dri/renderD$NODE ]] || die "no render node /dev/dri/renderD$NODE"
     [[ -f $MOD_JAR ]] || die "no $MOD_JAR; build it with: $0 build-mod"
-    mkdir -p "$SET_DIR"; chmod 700 "$SET_DIR"
     build_tools
     if [[ ! -f $TOKEN_FILE ]]; then
       [[ $TOKEN_FILE == "$SET_DIR/bridge-token" ]] || die "no token file $TOKEN_FILE"
@@ -104,7 +106,7 @@ case "${1:-}" in
     setsid "$TOOLS/bin/cage" -d -- "$HERE/in_cage.sh" "$SET_DIR/client.log" \
       "$TOOLS/bin/portablemc" --main-dir "$ROOT/client/main" start --mc-dir "$SET_DIR/instance" --jvm "$JDK/bin/java" \
       --jvm-arg=-Xms512M,-Xmx5G -u "$NAME" --resolution 854x480 "${join[@]}" "$FABRIC" \
-      > "$SET_DIR/cage.log" 2>&1 < /dev/null &
+      > "$SET_DIR/cage.log" 2>&1 < /dev/null 9>&- &
     pid=$!
     echo "$pid" > "$PIDFILE"
     until ! kill -0 "$pid" 2>/dev/null || [[ $(ps -o pgid= -p "$pid" | tr -d ' ') == "$pid" ]]; do sleep 0.05; done
