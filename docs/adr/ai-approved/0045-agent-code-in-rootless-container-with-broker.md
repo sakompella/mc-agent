@@ -26,4 +26,4 @@ The REPL and every job run in a rootless podman container. A broker outside the 
 
 ## Evidence
 
-The probe of 2026-10-22: `.audit/podman-hardening.md` (git-ignored, on server-box). With the flags above and the stricter profile, nested user and mount namespaces and mounts failed (`ENOSYS`), the rootful socket refused connections even when mounted on purpose, no network was reachable, and the broker socket worked.
+The probe of 2026-10-22, summarised in `docs/PROGRAMMING_AGENT.md` ("Sandbox"); its raw notes are git-ignored and local. With the flags above and the stricter profile, nested user and mount namespaces and mounts failed (`ENOSYS`), the rootful socket refused connections even when mounted on purpose, no network was reachable, and the broker socket worked.

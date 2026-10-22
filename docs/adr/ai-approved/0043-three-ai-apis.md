@@ -26,4 +26,4 @@ All three are traced (model, latency, tokens, cost, the calling job and span) an
 
 ## Evidence
 
-`docs/PROGRAMMING_AGENT.md`; the user's comments of 2026-10-22 in the HP session.
+`docs/PROGRAMMING_AGENT.md`; the user's comments of 2026-10-22.

@@ -25,4 +25,4 @@ It never returns distance moved, position, facing, whether a target was reached,
 
 ## Evidence
 
-The user's comment of 2026-10-22 in the HP session; ADR-0030.
+The user's comment of 2026-10-22; ADR-0030.

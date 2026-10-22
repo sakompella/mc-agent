@@ -35,4 +35,4 @@ The agent is a programming agent. It writes the behaviour; the harness supplies 
 
 ## Evidence
 
-`docs/PROGRAMMING_AGENT.md`. The direction and the conversation it came from: `.audit/minecraft-handoff-2026-10-22/` (a reconstructed archive, not a transcript). The current-state audit: `.audit/current-state-audit.md` and `.audit/audit-worker-source.md` (git-ignored, on server-box).
+`docs/PROGRAMMING_AGENT.md`, which summarises the current-state audit of 2026-10-22 and the conversation the direction came from. The audit files themselves are git-ignored, local to the machine that ran the audit (`RUNBOOK.md` says which).
