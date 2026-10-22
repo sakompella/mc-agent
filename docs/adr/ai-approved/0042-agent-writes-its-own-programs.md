@@ -1,0 +1,37 @@
+# 0042. The agent writes its own programs over fair plumbing
+
+- Status: accepted as the direction; not built
+- Date: 2026-10-22
+- Approved by: pending. The user set this direction on 2026-10-22; move it to `human-approved/` once he approves this wording.
+
+## Context
+
+The agent of ADR-0020 and ADR-0021 is a mind over two action modes. Its controllers choose each input, and its tools are a fixed list. Live tests show where it fails: it reaches a target and never claims it, it turns in place at doorways, its search drifts, and water and drops wreck long sessions (`docs/KNOWN_ISSUES.md`).
+
+RuneBench showed another shape: an agent that writes and runs code against a stable SDK, sees its program fail, and improves it. The user chose that shape for this project on 2026-10-22. The point is to see what an agent builds for itself when the harness gives it reliable plumbing and little else. The measured failures are its first test cases, not reasons to wait.
+
+## Decision
+
+The agent is a programming agent. It writes the behaviour; the harness supplies the plumbing.
+
+- **Plumbing.** A TypeScript SDK over the `lamo` mod gives fair observations and relative controls, and owns control: leases, receipts, cancellation, rejection of stale commands, release on a crash. The fair-play limit of ADR-0030 is unchanged. Actions report that input was sent, never its effect (ADR-0044).
+- **Execution.** A persistent TypeScript REPL for experiments and saved TypeScript programs that run as jobs. A job can be started, inspected, cancelled and preempted. Each keeps its stdout, stderr, logs and the exact code that ran. The main conversation stays responsive while jobs run.
+- **Main loop.** A minimal pi-durable runtime holds the durable main conversation and delivers user messages and interruptions.
+- **AI from code.** Three separate APIs (ADR-0043).
+- **Porcelain.** The agent writes its own navigation, gathering, crafting and recovery. The only supplied starter utility is PaperCut, a command that records friction in the SDK. No skill library, no automatic skill curation.
+- **Tools.** Tools are never removed. A fork may disable a tool: it stays in the model's tool list and its call returns a `ToolDisabled` error with no side effect. Restrictions are enforced below tool names, by the sandbox and broker (ADR-0045), so a shell or network call cannot bypass them.
+- **No weave.** A program that needs help awaits a fork; there is no automatic merge of transcripts.
+- **Traces and runs.** Structured spans with run, execution, span and parent ids, and one artifact collection per run. Run identity must survive replacing the map, recorder or runtime.
+- **Evaluator data stays out.** CoreProtect, server coordinates, absolute facing, maps and evaluator telemetry never enter gameplay-agent inputs. A human seeing a map or heatmap does not give the agent that access.
+
+## Consequences
+
+- The current agent stays the production default (ADR-0020, ADR-0021) until the new runtime passes its tests and the user makes it the default. Until then this ADR guides new work only, behind its own entry point.
+- ADR-0028 (continual harness) does not apply: memory is the agent's own writable notes, programs and skills.
+- Reused as they are: the mod's allow-list reads, frame and screen ids, chat delivery once (ADR-0033), the telemetry plugin, the pi-durable journal and compaction. Adapted: the input controller's leases and fences become the SDK's ownership layer.
+- Missing today: the REPL, jobs, sandbox, forks, the AI APIs, PaperCut, span ids in run logs, a mod-side control session.
+- Measurement keeps liveeval's discipline: fixed scenes, server-side scoring the agent never sees, and a comparison against today's agent on the same host.
+
+## Evidence
+
+`docs/PROGRAMMING_AGENT.md`. The direction and the conversation it came from: `.audit/minecraft-handoff-2026-10-22/` (a reconstructed archive, not a transcript). The current-state audit: `.audit/current-state-audit.md` and `.audit/audit-worker-source.md` (git-ignored, on server-box).
