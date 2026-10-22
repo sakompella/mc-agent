@@ -86,7 +86,7 @@ case "${1:-}" in
   start)
     shift; parse_set "$@"
     [[ -n $SERVER || -n $WORLD ]] || die "start needs --server HOST:PORT or --world NAME"
-    is_running && { echo "already running ($(cat "$PIDFILE"))"; exit 1; }
+    is_running && { echo "already running ($(cat "$PIDFILE"))"; exit 0; }
     [[ -z $(session_members) ]] || die "cage is gone but its session $(cat "$PIDFILE") still has processes; run: $0 stop --name $NAME"
     [[ -c /dev/dri/renderD$NODE ]] || die "no render node /dev/dri/renderD$NODE"
     [[ -f $MOD_JAR ]] || die "no $MOD_JAR; build it with: $0 build-mod"

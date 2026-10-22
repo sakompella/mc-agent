@@ -83,6 +83,13 @@ class ArgumentTests(unittest.TestCase):
         self.assertEqual(self.checkout.run("status").stdout.strip(), f"running pid {leader.pid}")
         self.assertEqual(self.checkout.run("status", "--name", "lamo_a").stdout.strip(), "stopped")
 
+    def test_start_on_a_running_set_succeeds_and_changes_nothing(self):
+        leader = start_session(self.checkout, "lamo_a")
+        self.addCleanup(end_session, leader.pid)
+        result = self.checkout.run("start", "--name", "lamo_a", "--world", "w")
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, f"already running ({leader.pid})"))
+        self.assertIsNone(leader.poll())
+
 
 
 @unittest.skipUnless(sys.platform == "linux", "the launcher is for Linux hosts")
