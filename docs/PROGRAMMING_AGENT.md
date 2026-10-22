@@ -20,7 +20,7 @@ The limit stays the fair player's (ADR-0030): the agent may do what a human play
 | Tools | never removed; a disabled tool returns `ToolDisabled` with no side effect | static tool list, no per-tool policy |
 | Sandbox | rootless podman, a broker holding every secret (ADR-0045) | probed once (below) |
 | Reflex | `reflex.run`, the one supplied porcelain command: a fast controller that follows a short instruction, reusing today's instinct and movement controllers. Everything else, retries included, is the agent's own code | instinct and movement exist as in-process policies taking game-specific packets (`agent-ts/src/policy/`) |
-| PaperCut | a log the agent writes to about friction (confusing interface, missing affordance, suspected bug), for the user to review; only what he accepts becomes a change. Agents may read it for genuine bugs, but many reports are wrong. A simple triage web page may come later | none |
+| PaperCut | a log the agent writes to about friction (confusing interface, missing affordance, suspected bug). A bug may be fixed by an agent once shown real (reproduced, cause found, a failing test that the fix makes pass); features wait for the user's review. Every decision on a report goes into a decision log with its reason, evidence and fix commit. A simple triage web page may come later | none |
 | Runs and traces | one artifact collection per run; spans with run, execution, span and parent ids | per-run directories and JSONL logs exist (`LOGS.md`); no span ids, no code revision in the manifest |
 | Evaluator side | telemetry plugin, positions per tick, liveeval scoring | exists and is reused; BlueMap and CoreProtect are not installed |
 
