@@ -1,6 +1,7 @@
 """Live scenes for an agent, scored with RCON and the server's telemetry. The model never sees any of this.
 
     python -m liveeval gold|lava|search|<family>:<seed> [--seconds N] [--agent-cmd CMD --label NAME]
+    python -m liveeval early_game:<seed> --task table|pickaxe [--human <player>]   (make a crafting table or a stone pickaxe, see early_game.py)
     python -m liveeval restore
     python -m liveeval compare|report|sheet|spatial|timings ...   (see compare.py, report.py, sheet.py, spatial.py and timings.py)
     python -m liveeval survey|session ...   (open sessions in the normal world: see survey.py and session.py)
@@ -36,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
 from rcon import Rcon  # noqa: E402
 
 from liveeval import server_telemetry, timings  # noqa: E402
-from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, VERTICAL_FOV, Pose, Scene  # noqa: E402
+from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, TARGETLESS, VERTICAL_FOV, Pose, Scene  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAYER = (ROOT / "client/player_name.txt").read_text().strip()
@@ -59,8 +60,8 @@ RESPAWN_RECORD = LOG_DIR / "live_respawn.json"  # the player's spawnpoint from b
 INVENTORY_RECORD = ROOT / "run" / "inventory-check.json"
 ARENA_LOCK = ROOT / "run" / "arena.lock"
 LEGACY_NAMES = ("gold", "lava", "search")  # seed 0 of these families, the scenarios from before seeded scenes
-
 WORLD_SETTINGS = ("time set noon", "weather clear", "difficulty peaceful")  # the world a session or a task starts in, and is left in
+
 
 class RunFailed(Exception):
     """The run did not produce a score for a reason on the agent's side, such as a crash or an empty step log."""
@@ -497,8 +498,8 @@ def park_and_heal(rcon: Rcon, player: str = PLAYER) -> None:
     heal(rcon, player)
 
 
-def death_count(rcon: Rcon) -> int:
-    reply = rcon.command(f"scoreboard players get {PLAYER} deaths")
+def death_count(rcon: Rcon, player: str = PLAYER) -> int:
+    reply = rcon.command(f"scoreboard players get {player} deaths")
     return int(m.group(1)) if (m := re.search(r"has (\d+)", reply)) else 0  # unset until the first death
 
 
@@ -543,6 +544,8 @@ def agent_outcome_line(agent: subprocess.Popen, stderr_file: Path) -> str:
 
 def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], agent_args: Sequence[str] = (), context: dict | None = None, run_id: str | None = None) -> dict:
     """Builds the scene, runs the agent in it, scores the run and puts the arena back. Raises RunFailed when the agent leaves no score."""
+    if scene.family in TARGETLESS:
+        raise ValueError(f"{scene.family} scenes have no gold to score: run them with --task (liveeval/early_game.py)")
     run_id = run_id or make_run_id(scene, label)
     run_dir = RUNS_DIR / run_id
     log, stderr_file = run_dir / "steps.jsonl", run_dir / "agent.stderr.log"
@@ -653,8 +656,10 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("scene", help=f"{', '.join(LEGACY_NAMES)}, <family>:<seed> (families: {', '.join(FAMILIES)}) or restore")
     parser.add_argument("--label", help=f"names the agent in the run id and the result (default {DEFAULT_LABEL} for the default agent, else custom)")
-    parser.add_argument("--seconds", type=float, default=60)
+    parser.add_argument("--seconds", type=float, help="the run's time limit (default 60, or the task's for early_game: 600 for table, 1800 for pickaxe)")
     parser.add_argument("--objective", help="replaces the scene's objective text")
+    parser.add_argument("--task", help="early_game scenes only: table or pickaxe, see liveeval/early_game.py")
+    parser.add_argument("--human", metavar="PLAYER", help="early_game scenes only: that player plays the task, and no agent runs")
     parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--mode cruise --instinct haiku"')
     parser.add_argument("--agent-cmd", default=shlex.join(DEFAULT_AGENT_CMD), help="the agent to score, run from the repository root")
     args = parser.parse_args()
@@ -664,9 +669,16 @@ def main() -> None:
         return
     agent_cmd = shlex.split(args.agent_cmd)
     scene = parse_scene(args.scene)
+    if scene.family in TARGETLESS:
+        from liveeval import early_game  # imports this module
+
+        print(json.dumps(early_game.run_cli(scene, args)))
+        return
+    if args.task or args.human:
+        raise SystemExit(f"--task and --human are for the {', '.join(TARGETLESS)} family")
     if args.objective:
         scene = replace(scene, objective=args.objective)
-    print(json.dumps(run_scene(scene, agent_label(agent_cmd, args.label), args.seconds, agent_cmd, shlex.split(args.agent_args))))
+    print(json.dumps(run_scene(scene, agent_label(agent_cmd, args.label), 60 if args.seconds is None else args.seconds, agent_cmd, shlex.split(args.agent_args))))
 
 
 if __name__ == "__main__":

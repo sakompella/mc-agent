@@ -1,0 +1,330 @@
+"""Early-game tasks: make a crafting table, make a stone pickaxe. An agent or a human plays them in the `early_game` scene family.
+
+    python -m liveeval early_game:<seed> --task table|pickaxe [--seconds N] [--agent-cmd CMD --label NAME] [--agent-args "..."]
+    python -m liveeval early_game:<seed> --task table|pickaxe --human <player> [--seconds N]
+
+The objective is two or three plain words and no hint. The evaluator scores over RCON and the player never sees it: it polls what the
+player carries and which advancements it holds about once a second, and the task is done when the player has its item or advancement.
+Time to done, and the time each step of the chain was first seen, are in seconds after the contestant started and as fine as the poll.
+An item made and used up inside one poll (a log turned into planks) can be missed; the advancements that cobblestone, the table and the
+stone pickaxe grant stay true, so those three are not.
+
+A run clears the player's inventory and revokes every advancement first, so a human's own progress on the server is gone afterwards.
+The arena, the spawnpoint and the world settings are put back as in `run.py` and `session.py`; the game mode stays survival.
+The agent is stopped when the task is done, so its model calls and inputs count up to that moment.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shlex
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from liveeval import run
+from liveeval.run import PLAYER, ROOT, WORLD_SETTINGS, RunFailed
+from liveeval.scene import Scene
+
+POLL_S = 1.0
+SETTLE_S = 1.0  # after the scene is built, as `run_scene` waits, so the client has the blocks before the contestant starts
+
+
+@dataclass(frozen=True)
+class Milestone:
+    """A step of the chain. `item` is an item id or a `#tag`, as `clear` takes it. `advancement` is one the same step grants, which stays true after the item is used up."""
+
+    name: str
+    item: str
+    advancement: str | None = None
+
+
+LOG = Milestone("log", "#minecraft:logs")
+PLANKS = Milestone("planks", "#minecraft:planks")
+CRAFTING_TABLE = Milestone("crafting_table", "minecraft:crafting_table", "minecraft:story/root")
+WOODEN_PICKAXE = Milestone("wooden_pickaxe", "minecraft:wooden_pickaxe")
+COBBLESTONE = Milestone("cobblestone", "minecraft:cobblestone", "minecraft:story/mine_stone")
+STONE_PICKAXE = Milestone("stone_pickaxe", "minecraft:stone_pickaxe", "minecraft:story/upgrade_tools")
+MILESTONES = (LOG, PLANKS, CRAFTING_TABLE, WOODEN_PICKAXE, COBBLESTONE, STONE_PICKAXE)
+
+
+@dataclass(frozen=True)
+class Task:
+    name: str
+    objective: str
+    goal: Milestone
+    seconds: int  # the default time cap
+
+
+TASKS = {
+    "table": Task("table", "Make a crafting table.", CRAFTING_TABLE, 600),
+    "pickaxe": Task("pickaxe", "Make a stone pickaxe.", STONE_PICKAXE, 1800),
+}
+
+
+class StartNotClean(Exception):
+    """The player still held a step of the chain after the clear, so a score would not be its own."""
+
+
+FOUND = re.compile(r"Found (\d+) matching item\(s\) on player")
+
+
+def count_item(rcon, player: str, item: str) -> int:
+    """How many of `item` the player carries, from `clear` with a count of 0, which removes nothing."""
+    reply = rcon.command(f"clear {player} {item} 0")
+    if found := FOUND.search(reply):
+        return int(found.group(1))
+    if "No items were found" in reply:
+        return 0
+    if "No player was found" in reply:
+        raise run.PlayerOffline(f"{player} is not on the server")
+    raise run.UnexpectedReply(f"the count of {item} on {player} is not in this reply: {reply[:200]}")
+
+
+def has_advancement(rcon, player: str, advancement: str) -> bool:
+    reply = rcon.command(f"execute if entity @a[name={player},advancements={{{advancement}=true}}]")
+    if reply.startswith("Test passed"):
+        return True
+    if reply.startswith("Test failed"):
+        return False
+    raise run.UnexpectedReply(f"the advancement {advancement} of {player} is not in this reply: {reply[:200]}")
+
+
+def reached(rcon, player: str, milestone: Milestone) -> bool:
+    return count_item(rcon, player, milestone.item) > 0 or (milestone.advancement is not None and has_advancement(rcon, player, milestone.advancement))
+
+
+@dataclass
+class Progress:
+    """When each step of the chain was first seen, in seconds after the start."""
+
+    seen: dict[str, float]
+
+    def poll(self, rcon, player: str, at: float) -> None:
+        for milestone in MILESTONES:
+            if milestone.name not in self.seen and reached(rcon, player, milestone):
+                self.seen[milestone.name] = round(at, 1)
+
+    def done(self, task: Task) -> bool:
+        return task.goal.name in self.seen
+
+
+def prepare_player(rcon, player: str) -> None:
+    """Gives every run the same start: survival, noon, peaceful, full health, nothing carried, no advancement. Raises StartNotClean when the clear did not take."""
+    run.park_and_heal(rcon, player)
+    for command in (*WORLD_SETTINGS, f"gamemode survival {player}", f"clear {player}", f"advancement revoke {player} everything"):
+        rcon.command(command)
+    held = Progress({})
+    held.poll(rcon, player, 0)
+    if held.seen:
+        raise StartNotClean(f"{player} still has {sorted(held.seen)} after the clear")
+
+
+class Contestant(Protocol):
+    """Whoever plays the task: an agent the evaluator runs, or a human at the game."""
+
+    label: str
+    player: str
+
+    def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None: ...
+
+    def ended(self) -> bool:
+        """Whether it stopped on its own."""
+        ...
+
+    def stop(self) -> None: ...
+
+    def report(self, run_dir: Path) -> dict:
+        """Result fields of its own. Called after the arena is restored. Raises RunFailed when an agent left no score."""
+        ...
+
+
+@dataclass
+class Human:
+    player: str
+    label: str = "human"
+
+    def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
+        print(f"{self.player}: {task.objective}  ({seconds:g} s; Ctrl-C ends it early)", file=sys.stderr, flush=True)
+
+    def ended(self) -> bool:
+        return False
+
+    def stop(self) -> None:
+        pass
+
+    def report(self, run_dir: Path) -> dict:
+        return {"mode": "human"}
+
+
+@dataclass
+class Agent:
+    """A command run as `run_scene` runs it: `<objective> --seconds N --log FILE`, then its flags."""
+
+    label: str
+    command: tuple[str, ...]
+    args: tuple[str, ...] = ()
+    player: str = PLAYER
+    process: subprocess.Popen | None = None
+    terminated: bool = False
+
+    def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
+        with (run_dir / "agent.stderr.log").open("w") as stderr:
+            try:
+                self.process = subprocess.Popen(
+                    [*self.command, task.objective, "--seconds", str(seconds), "--log", str(run_dir / "steps.jsonl"), *self.args],
+                    stdout=subprocess.PIPE,
+                    stderr=stderr,
+                    text=True,
+                    cwd=ROOT,
+                    env=run.run_dir_env(run_dir, context),
+                )
+            except OSError as error:
+                raise RunFailed(f"agent did not start: {error}") from error
+
+    def ended(self) -> bool:
+        return self.process is not None and self.process.poll() is not None
+
+    def stop(self) -> None:
+        if self.process is not None and self.process.poll() is None:
+            self.process.terminate()
+            self.terminated = True
+        if self.process is not None:
+            self.process.wait()
+
+    def report(self, run_dir: Path) -> dict:
+        log = run_dir / "steps.jsonl"
+        try:
+            outcome = run.agent_outcome_line(self.process, run_dir / "agent.stderr.log")
+        except RunFailed:
+            if not self.terminated:
+                raise
+            outcome = None  # stopped by the evaluator and it said nothing: the score stands
+        if not log.exists() or not log.read_text().strip():
+            raise RunFailed("agent wrote no steps")
+        try:
+            steps = run.log_stats(str(log))
+        except (KeyError, ValueError, IndexError, TypeError) as error:
+            raise RunFailed(f"step log unreadable: {type(error).__name__}: {error}") from error
+        return {
+            "mode": "agent",
+            "agent_cmd": list(self.command),
+            "agent_args": list(self.args),
+            "agent_outcome": outcome,
+            "inputs_applied": steps["applied"],
+            "inputs_refused": sum(steps["refusals"].values()),
+            "rate_limited_calls": run.rate_limited_calls(run_dir / "calls.jsonl"),
+            **model_use(run_dir / "calls.jsonl"),
+        }
+
+
+def model_use(calls: Path) -> dict:
+    """What the run's `calls.jsonl` records: `mind_turns` is its lines of service `mind`, `model_calls` its lines by service, `cost_usd` the sum of
+    the `usage.cost.total` the calls recorded, None when none did. All None for an agent that writes no such file."""
+    if not calls.exists():
+        return {"mind_turns": None, "model_calls": None, "cost_usd": None}
+    lines = [json.loads(line) for line in calls.read_text().splitlines() if line.strip()]
+    by_service: dict[str, int] = {}
+    costs = []
+    for line in lines:
+        by_service[line["service"]] = by_service.get(line["service"], 0) + 1
+        usage = line.get("usage")
+        if isinstance(usage, dict) and isinstance(usage.get("cost"), dict) and isinstance(usage["cost"].get("total"), (int, float)):
+            costs.append(usage["cost"]["total"])
+    return {"mind_turns": by_service.get("mind", 0), "model_calls": by_service, "cost_usd": sum(costs) if costs else None}
+
+
+def watch(rcon, task: Task, player: str, seconds: float, ended: Callable[[], bool], clock: Callable[[], float], sleep: Callable[[float], None]) -> tuple[str, float, dict[str, float]]:
+    """Polls until the task is done (`done`), `seconds` have passed (`time`), the contestant stopped by itself (`contestant-ended`, after one last
+    poll) or Ctrl-C (`stopped`). Returns how it ended, the seconds it ran and when each step was first seen."""
+    progress, start = Progress({}), clock()
+    try:
+        while True:
+            over, tick = ended(), clock()
+            progress.poll(rcon, player, tick - start)
+            if progress.done(task):
+                return "done", clock() - start, progress.seen
+            if over:
+                return "contestant-ended", clock() - start, progress.seen
+            if clock() - start >= seconds:
+                return "time", clock() - start, progress.seen
+            sleep(max(0.0, POLL_S - (clock() - tick)))
+    except KeyboardInterrupt:
+        return "stopped", clock() - start, progress.seen
+
+
+def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | None = None, context: dict | None = None, run_id: str | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> dict:
+    """Builds the scene, puts the player on its start with nothing, starts the contestant, scores until the task is done, the time is up or the
+    contestant ends, and puts the arena back. Raises RunFailed when an agent leaves no score and StartNotClean when the clear did not take."""
+    seconds = task.seconds if seconds is None else seconds
+    player = contestant.player
+    run_id = run_id or run.make_run_id(scene, f"{task.name}-{contestant.label}")
+    run_dir = run.RUNS_DIR / run_id
+    context = {"label": contestant.label, "scenario": run.scene_id(scene), "family": scene.family, "seed": scene.seed, "scene_digest": scene.digest, "task": task.name, **(context or {})}
+    with run.arena_lock(), run.Rcon() as rcon:
+        run_dir.mkdir(parents=True)
+        run.save_world(rcon)
+        rcon.command("scoreboard objectives add deaths deathCount")
+        rcon.command("gamerule immediate_respawn true")  # the bridge cannot click Respawn, and a human gets the same rule
+        try:
+            prepare_player(rcon, player)
+            run.build_scene(rcon, scene, player)
+            run.set_respawn(rcon, scene.start, player)
+            sleep(SETTLE_S)
+            contestant.start(task, seconds, run_dir, context)
+            end, run_s, seen = watch(rcon, task, player, seconds, contestant.ended, clock, sleep)
+            deaths = run.death_count(rcon, player)
+        finally:
+            contestant.stop()
+            rcon.command(f"tp {player} {run.SPAWN_POSE}")
+            try:
+                run.restore_world(rcon)
+            finally:
+                for command in (*WORLD_SETTINGS, "gamerule immediate_respawn false", "scoreboard objectives remove deaths"):
+                    rcon.command(command)
+    result = {
+        "task": task.name,
+        "objective": task.objective,
+        "scenario": run.scene_id(scene),
+        "family": scene.family,
+        "seed": scene.seed,
+        "scene_digest": scene.digest,
+        "label": contestant.label,
+        "player": player,
+        "run_id": run_id,
+        "run_dir": str(run_dir),
+        "seconds": seconds,
+        "run_s": round(run_s, 1),
+        "end": end,
+        "done": task.goal.name in seen,
+        "time_to_done_s": seen.get(task.goal.name),
+        "milestones": seen,
+        "deaths": deaths,
+        **contestant.report(run_dir),
+    }
+    (run_dir / "result.json").write_text(json.dumps(result))
+    run.index_run(run_dir)
+    return result
+
+
+def run_cli(scene: Scene, args: argparse.Namespace) -> dict:
+    """The `early_game:<seed>` command line of `run.main`."""
+    if args.task not in TASKS:
+        raise SystemExit(f"{scene.family} needs --task {'|'.join(TASKS)}")
+    if args.objective:
+        raise SystemExit("--objective does not apply: the task gives the objective")
+    if args.human and (args.agent_cmd != shlex.join(run.DEFAULT_AGENT_CMD) or args.agent_args or args.label):
+        raise SystemExit("--human runs no agent: leave --agent-cmd, --agent-args and --label out")
+    task = TASKS[args.task]
+    if args.human:
+        contestant: Contestant = Human(args.human)
+    else:
+        command = tuple(shlex.split(args.agent_cmd))
+        contestant = Agent(run.agent_label(list(command), args.label), command, tuple(shlex.split(args.agent_args)))
+    return run_task(scene, task, contestant, args.seconds)

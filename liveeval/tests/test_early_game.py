@@ -1,0 +1,445 @@
+import argparse
+import io
+import json
+import re
+import shlex
+import sys
+import tempfile
+import textwrap
+import time
+import unittest
+from collections.abc import Callable
+from pathlib import Path
+from unittest import mock
+
+from liveeval import early_game, run
+from liveeval.early_game import TASKS, Agent, Human
+from liveeval.scene import Scene
+from liveeval.tests.fake_server import answer_respawn_query
+
+HUMAN = "owner_player"
+SCENE = Scene.from_seed("early_game", 1)
+T0 = early_game.SETTLE_S  # the fake clock's reading when the contestant starts
+ROOT_ADVANCEMENT, STONE_AGE, UPGRADE = "minecraft:story/root", "minecraft:story/mine_stone", "minecraft:story/upgrade_tools"
+ORIGINAL_SPAWN = 'owner_player has the following entity data: {dimension: "minecraft:overworld", forced: 1b, pitch: 0.0f, pos: [I; 12, 70, -5], yaw: 90.0f}'
+real_sleep = time.sleep
+
+
+class FakeClock:
+    def __init__(self, real_pause: float = 0.0):
+        self.at, self.real_pause = 0.0, real_pause
+
+    def now(self) -> float:
+        return self.at
+
+    def sleep(self, seconds: float) -> None:
+        self.at += seconds
+        real_sleep(self.real_pause)
+
+
+class FakeWorld:
+    """The server as `run_task` sees it: one player with an inventory and advancements, changed by `events` as the fake clock passes their
+    times. It starts dirty, with a crafting table and its advancement from an earlier game, which a run must clear."""
+
+    def __init__(self, clock: FakeClock, events: list[tuple[float, Callable[["FakeWorld"], None]]] = (), player: str = HUMAN, revoke_works: bool = True):
+        self.clock, self.events, self.player, self.revoke_works = clock, sorted(events, key=lambda e: e[0]), player, revoke_works
+        self.inventory: dict[str, int] = {"minecraft:crafting_table": 1, "minecraft:dirt": 9}
+        self.advancements = {ROOT_ADVANCEMENT}
+        self.respawn = ORIGINAL_SPAWN.replace(HUMAN, player)
+        self.sent: list[str] = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def give(self, item: str, count: int = 1) -> None:
+        self.inventory[item] = self.inventory.get(item, 0) + count
+
+    def take(self, item: str, count: int = 1) -> None:
+        self.inventory[item] -= count
+        if not self.inventory[item]:
+            del self.inventory[item]
+
+    def count(self, item: str) -> int:
+        suffix = {"#minecraft:logs": "_log", "#minecraft:planks": "_planks"}.get(item)
+        return sum(n for name, n in self.inventory.items() if (name.endswith(suffix) if suffix else name == item))
+
+    def command(self, text: str) -> str:
+        self.sent.append(text)
+        for event in [e for e in self.events if e[0] <= self.clock.at]:
+            self.events.remove(event)
+            event[1](self)
+        words = text.split()
+        if words[0] in ("clear", "gamemode", "advancement", "tp", "effect") and self.player not in words:
+            return "No player was found"
+        if text.startswith("clear "):
+            if len(words) == 2:
+                self.inventory.clear()
+                return f"Removed 11 item(s) from player {self.player}"
+            found = self.count(words[2])
+            return f"Found {found} matching item(s) on player {self.player}" if found else f"No items were found on player {self.player}"
+        if text.startswith("advancement revoke"):
+            if self.revoke_works:
+                self.advancements.clear()
+            return f"Revoked {len(self.advancements)} advancements from {self.player}"
+        if text.startswith("execute if entity"):
+            match = re.fullmatch(r"execute if entity @a\[name=(\S+),advancements=\{(\S+)=true\}\]", text)
+            return "Test passed. Count: 1" if match and match.group(1) == self.player and match.group(2) in self.advancements else "Test failed"
+        if text.startswith(f"data get entity {self.player} Fire"):
+            return f"{self.player} has the following entity data: -1s"
+        if f"data get entity {self.player} respawn" in text:
+            return answer_respawn_query(self.respawn, text)
+        if text.startswith(f"spawnpoint {self.player}"):
+            x, y, z, yaw, pitch = words[2:]
+            self.respawn = f'{self.player} has the following entity data: {{dimension: "minecraft:overworld", forced: 1b, pitch: {float(pitch)}f, pos: [I; {x}, {y}, {z}], yaw: {float(yaw)}f}}'
+            return f"Set spawn point to {x}, {y}, {z} [{yaw}] in minecraft:overworld for {self.player}"
+        if text.startswith("scoreboard players get"):
+            return f"Can't get value of deaths for {self.player}; none is set"
+        return ""
+
+
+def at(seconds: float, change: Callable[[FakeWorld], None]) -> tuple[float, Callable[[FakeWorld], None]]:
+    return T0 + seconds, change
+
+
+def give(item: str, count: int = 1):
+    return lambda world: world.give(item, count)
+
+
+def grant(advancement: str):
+    return lambda world: world.advancements.add(advancement)
+
+
+def crafting(spent: str, made: str, advancement: str | None = None):
+    def craft(world: FakeWorld) -> None:
+        world.take(spent)
+        world.give(made)
+        if advancement:
+            world.advancements.add(advancement)
+
+    return craft
+
+
+TABLE_RUN = [
+    at(5, give("minecraft:oak_log", 3)),
+    at(12.5, crafting("minecraft:oak_log", "minecraft:oak_planks")),
+    at(20, lambda w: (w.take("minecraft:oak_planks"), w.give("minecraft:crafting_table"), w.advancements.add(ROOT_ADVANCEMENT))),
+]
+PICKAXE_RUN = TABLE_RUN + [
+    at(41, give("minecraft:wooden_pickaxe")),
+    at(55, lambda w: (w.give("minecraft:cobblestone", 3), w.advancements.add(STONE_AGE))),
+    at(70, lambda w: (w.take("minecraft:cobblestone", 3), w.give("minecraft:stone_pickaxe"), w.advancements.add(UPGRADE))),
+]
+
+
+class Sandbox(unittest.TestCase):
+    """Runs `run_task` against a FakeWorld with every file the run writes in a temporary directory."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        for patch in (
+            mock.patch.object(run, "RUNS_DIR", self.root / "runs"),
+            mock.patch.object(run, "CHANGES", self.root / "changes.json"),
+            mock.patch.object(run, "RESPAWN_RECORD", self.root / "respawn.json"),
+            mock.patch.object(run, "ARENA_LOCK", self.root / "arena.lock"),
+            mock.patch.object(run, "index_run"),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def play(self, task: str, contestant, events=(), seconds: float | None = None, world: FakeWorld | None = None, real_pause: float = 0.0):
+        clock = world.clock if world else FakeClock(real_pause)
+        world = world or FakeWorld(clock, list(events), player=contestant.player)
+        with mock.patch.object(run, "Rcon", lambda: world), mock.patch.object(sys, "stderr", io.StringIO()) as stderr:
+            try:
+                result = early_game.run_task(SCENE, TASKS[task], contestant, seconds, clock=clock.now, sleep=clock.sleep)
+            finally:
+                self.stderr = stderr.getvalue()
+        return result, world
+
+
+class HumanFlow(Sandbox):
+    def test_a_human_who_makes_the_table_is_done_when_it_shows_up_in_their_inventory(self):
+        result, _ = self.play("table", Human(HUMAN), TABLE_RUN)
+        self.assertEqual((result["done"], result["end"], result["time_to_done_s"], result["mode"], result["player"]), (True, "done", 20.0, "human", HUMAN))
+        self.assertEqual(result["milestones"], {"log": 5.0, "planks": 13.0, "crafting_table": 20.0})
+        self.assertEqual(json.loads((Path(result["run_dir"]) / "result.json").read_text()), result)
+        self.assertRegex(result["run_id"], r"-early_game-1-table-human$")
+
+    def test_a_step_is_seen_at_the_first_poll_after_it_happens(self):
+        result, _ = self.play("table", Human(HUMAN), [at(2.2, give("minecraft:oak_log", 3)), *TABLE_RUN[1:]])
+        self.assertEqual(result["milestones"]["log"], 3.0)
+
+    def test_the_pickaxe_is_not_done_at_the_table_and_the_whole_chain_is_timed(self):
+        result, _ = self.play("pickaxe", Human(HUMAN), PICKAXE_RUN)
+        self.assertEqual((result["done"], result["time_to_done_s"]), (True, 70.0))
+        self.assertEqual(list(result["milestones"]), ["log", "planks", "crafting_table", "wooden_pickaxe", "cobblestone", "stone_pickaxe"])
+        self.assertEqual(result["milestones"]["cobblestone"], 55.0)
+
+    def test_the_time_cap_ends_a_run_that_is_not_done_and_keeps_the_steps_it_saw(self):
+        result, _ = self.play("table", Human(HUMAN), TABLE_RUN[:1], seconds=30)
+        self.assertEqual((result["done"], result["time_to_done_s"], result["end"], result["seconds"]), (False, None, "time", 30))
+        self.assertEqual(result["milestones"], {"log": 5.0})
+        self.assertGreaterEqual(result["run_s"], 30)
+
+    def test_each_task_has_its_own_default_cap(self):
+        self.assertEqual((TASKS["table"].seconds, TASKS["pickaxe"].seconds), (600, 1800))
+        result, _ = self.play("table", Human(HUMAN))
+        self.assertEqual((result["seconds"], result["end"]), (600, "time"))
+
+    def test_a_player_who_had_the_table_and_its_advancement_before_starts_from_nothing(self):
+        result, world = self.play("table", Human(HUMAN), [at(3, give("minecraft:oak_log"))], seconds=10)
+        self.assertFalse(result["done"])
+        self.assertNotIn("crafting_table", result["milestones"])
+        self.assertEqual(world.inventory, {"minecraft:oak_log": 1})
+
+    def test_a_clear_that_did_not_take_stops_the_run_before_anyone_plays_and_the_arena_is_still_restored(self):
+        clock = FakeClock()
+        world = FakeWorld(clock, revoke_works=False)
+        with self.assertRaises(early_game.StartNotClean):
+            self.play("table", Human(HUMAN), world=world)
+        self.assertNotIn("Make a crafting table.", self.stderr)
+        self.assertTrue(any(c.startswith("clone") for c in world.sent))
+        self.assertFalse((self.root / "changes.json").exists())
+
+    def test_the_player_is_prepared_then_put_on_the_start_and_the_arena_and_spawnpoint_come_back(self):
+        _, world = self.play("table", Human(HUMAN), TABLE_RUN)
+        sent, start = world.sent, SCENE.start
+        index = {c: i for i, c in reversed(list(enumerate(sent)))}
+        self.assertLess(index[f"clear {HUMAN}"], index[f"tp {HUMAN} {start.x:g} {start.y} {start.z:g} {start.yaw} {start.pitch}"])
+        for setting in ("gamemode survival owner_player", "advancement revoke owner_player everything", "time set noon", "weather clear", "difficulty peaceful"):
+            self.assertIn(setting, sent)
+        self.assertLess(index[f"tp {HUMAN} {run.SPAWN_POSE}"], max(i for i, c in enumerate(sent) if c.startswith("clone")))
+        self.assertEqual(world.respawn, ORIGINAL_SPAWN)
+        self.assertEqual(sent[-1], "scoreboard objectives remove deaths")
+        self.assertFalse(any("lamo" in c for c in sent))
+
+    def test_the_spawnpoint_is_the_scenes_start_while_the_human_plays(self):
+        _, world = self.play("table", Human(HUMAN), TABLE_RUN)
+        start = SCENE.start
+        spawn = [c for c in world.sent if c.startswith("spawnpoint")]
+        self.assertEqual(spawn[0], f"spawnpoint {HUMAN} {int(start.x)} {start.y} {int(start.z)} {start.yaw} {start.pitch}")
+        self.assertEqual(spawn[-1], f"spawnpoint {HUMAN} 12 70 -5 90 0")
+
+    def test_the_human_sees_the_objective_in_plain_words_and_nothing_else_about_the_scene(self):
+        self.play("table", Human(HUMAN), TABLE_RUN[:1], seconds=5)
+        self.assertTrue(self.stderr.startswith(f"{HUMAN}: Make a crafting table."))
+        self.assertNotRegex(self.stderr.lower(), r"tree|stone|grass|outcrop|wood|log")
+
+    def test_ctrl_c_ends_the_run_with_the_score_so_far(self):
+        clock = FakeClock()
+        world = FakeWorld(clock, TABLE_RUN[:1])
+        original, pending = world.command, [True]
+
+        def interrupted(text):
+            if clock.at > T0 + 8 and pending:
+                pending.clear()
+                raise KeyboardInterrupt
+            return original(text)
+
+        world.command = interrupted
+        result, _ = self.play("table", Human(HUMAN), world=world)
+        self.assertEqual((result["end"], result["done"], result["milestones"]), ("stopped", False, {"log": 5.0}))
+
+    def test_a_player_who_is_not_on_the_server_is_offline_and_the_arena_is_restored(self):
+        clock = FakeClock()
+        world = FakeWorld(clock, player="somebody_else")
+        with self.assertRaises(run.PlayerOffline):
+            self.play("table", Human(HUMAN), world=world)
+        self.assertTrue(any(c.startswith("clone") for c in world.sent))
+
+
+class Scoring(unittest.TestCase):
+    def test_clear_with_a_count_of_zero_reports_how_many_the_player_carries(self):
+        class Rcon:
+            sent: list[str] = []
+
+            def __init__(self, reply):
+                self.reply = reply
+
+            def command(self, text):
+                Rcon.sent.append(text)
+                return self.reply
+
+        self.assertEqual(early_game.count_item(Rcon("Found 3 matching item(s) on player lamo"), "lamo", "minecraft:oak_log"), 3)
+        self.assertEqual(early_game.count_item(Rcon("Found 1 matching item(s) on player lamo"), "lamo", "minecraft:oak_log"), 1)
+        self.assertEqual(early_game.count_item(Rcon("No items were found on player lamo"), "lamo", "minecraft:oak_log"), 0)
+        self.assertEqual(Rcon.sent[0], "clear lamo minecraft:oak_log 0")
+        with self.assertRaises(run.PlayerOffline):
+            early_game.count_item(Rcon("No player was found"), "lamo", "x")
+        with self.assertRaises(run.UnexpectedReply):
+            early_game.count_item(Rcon("Unknown or incomplete command"), "lamo", "x")
+
+    def test_an_advancement_test_reads_passed_with_or_without_a_count_and_failed(self):
+        class Rcon:
+            def __init__(self, reply):
+                self.reply = reply
+
+            def command(self, text):
+                self.text = text
+                return self.reply
+
+        for reply, expected in (("Test passed", True), ("Test passed. Count: 1", True), ("Test failed", False)):
+            self.assertEqual(early_game.has_advancement(Rcon(reply), "lamo", UPGRADE), expected, reply)
+        rcon = Rcon("Test failed")
+        early_game.has_advancement(rcon, "lamo", UPGRADE)
+        self.assertEqual(rcon.text, "execute if entity @a[name=lamo,advancements={minecraft:story/upgrade_tools=true}]")
+        with self.assertRaises(run.UnexpectedReply):
+            early_game.has_advancement(Rcon("Unknown or incomplete command"), "lamo", UPGRADE)
+
+    def test_an_item_made_and_used_up_between_polls_is_still_seen_through_its_advancement(self):
+        class Rcon:
+            def command(self, text):
+                return "No items were found on player lamo" if text.startswith("clear") else "Test passed"
+
+        progress = early_game.Progress({})
+        progress.poll(Rcon(), "lamo", 3.04)
+        self.assertEqual(set(progress.seen), {"crafting_table", "cobblestone", "stone_pickaxe"})
+        self.assertEqual(progress.seen["cobblestone"], 3.0)
+
+    def test_a_task_is_done_by_its_item_alone_or_by_its_advancement_alone(self):
+        class Rcon:
+            def __init__(self, item: bool, advancement: bool):
+                self.item, self.advancement = item, advancement
+
+            def command(self, text):
+                if text.startswith("clear"):
+                    return "Found 1 matching item(s) on player lamo" if self.item and "stone_pickaxe" in text else "No items were found on player lamo"
+                return "Test passed" if self.advancement and "upgrade_tools" in text else "Test failed"
+
+        for item, advancement in ((True, False), (False, True), (True, True)):
+            progress = early_game.Progress({})
+            progress.poll(Rcon(item, advancement), "lamo", 9)
+            self.assertTrue(progress.done(TASKS["pickaxe"]), (item, advancement))
+        progress = early_game.Progress({})
+        progress.poll(Rcon(False, False), "lamo", 9)
+        self.assertFalse(progress.done(TASKS["pickaxe"]))
+
+    def test_the_two_tasks_are_worded_plainly_and_end_at_the_item_and_advancement_the_user_named(self):
+        self.assertEqual({name: task.objective for name, task in TASKS.items()}, {"table": "Make a crafting table.", "pickaxe": "Make a stone pickaxe."})
+        self.assertEqual((TASKS["table"].goal.item, TASKS["table"].goal.advancement), ("minecraft:crafting_table", "minecraft:story/root"))
+        self.assertEqual((TASKS["pickaxe"].goal.item, TASKS["pickaxe"].goal.advancement), ("minecraft:stone_pickaxe", "minecraft:story/upgrade_tools"))
+
+
+class ModelUse(unittest.TestCase):
+    def test_mind_turns_calls_by_service_and_the_cost_the_calls_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            calls = Path(d) / "calls.jsonl"
+            lines = [
+                {"service": "mind", "usage": {"input": 9, "output": 1, "cost": {"total": 0}}},
+                {"service": "mind", "usage": None, "error": "429"},
+                {"service": "instinct-decider", "usage": {"input": 900, "output": 4, "cost": {"total": 0.000018}}},
+                {"service": "instinct-decider", "usage": {"inputTokens": 5, "outputTokens": 1}},
+                {"service": "gui-sonnet-low"},
+            ]
+            calls.write_text("".join(json.dumps(line) + "\n" for line in lines))
+            self.assertEqual(early_game.model_use(calls), {"mind_turns": 2, "model_calls": {"mind": 2, "instinct-decider": 2, "gui-sonnet-low": 1}, "cost_usd": 0.000018})
+            calls.write_text(json.dumps({"service": "mind", "usage": {"input": 1}}) + "\n")
+            self.assertEqual(early_game.model_use(calls)["cost_usd"], None)
+
+    def test_an_agent_without_a_call_log_has_none(self):
+        self.assertEqual(early_game.model_use(Path("/nonexistent/calls.jsonl")), {"mind_turns": None, "model_calls": None, "cost_usd": None})
+
+
+AGENT = textwrap.dedent(
+    """
+    import json, os, signal, sys, time
+    run_dir = os.environ["LAMO_RUN_DIR"]
+    log = sys.argv[sys.argv.index("--log") + 1]
+    json.dump({"argv": sys.argv[1:], "context": json.loads(os.environ["LAMO_RUN_CONTEXT"])}, open(run_dir + "/argv.json", "w"))
+    step = {"frame_age_ms": 50, "latency_ms": 900, "usage": None, "control": "forward", "timeout": False, "dropped_stale": False, "error": None, "refused": None}
+    open(log, "w").write("".join(json.dumps(s) + "\\n" for s in (step, step, {**step, "refused": "stale-basis"})))
+    calls = [{"service": "mind"}, {"service": "mind"}, {"service": "mind"}, {"service": "movement-careful-sonnet"}]
+    open(run_dir + "/calls.jsonl", "w").write("".join(json.dumps(c) + "\\n" for c in calls))
+    stop = lambda *_: (print("outcome: stopped", flush=True), sys.exit(0))
+    signal.signal(signal.SIGTERM, stop)
+    if "--quits" in sys.argv:
+        print("outcome: reached")
+        sys.exit(0)
+    time.sleep(60)
+    """
+)
+
+
+class AgentFlow(Sandbox):
+    def agent(self, *flags: str) -> Agent:
+        script = self.root / "agent.py"
+        script.write_text(AGENT)
+        return Agent("fake", (sys.executable, str(script)), tuple(flags))
+
+    def test_the_agent_gets_the_objective_and_nothing_else_of_the_task_and_is_stopped_when_it_is_done(self):
+        result, world = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
+        self.assertEqual((result["done"], result["end"], result["time_to_done_s"], result["mode"]), (True, "done", 20.0, "agent"))
+        files = json.loads((Path(result["run_dir"]) / "argv.json").read_text())
+        self.assertEqual(files["argv"][:5], ["Make a crafting table.", "--seconds", "600", "--log", result["run_dir"] + "/steps.jsonl"])
+        self.assertEqual((files["context"]["task"], files["context"]["scenario"], files["context"]["scene_digest"]), ("table", "early_game-1", SCENE.digest))
+        self.assertEqual(result["agent_outcome"], "stopped")
+        self.assertEqual(world.sent[-1], "scoreboard objectives remove deaths")
+
+    def test_the_result_counts_mind_turns_model_calls_and_inputs_applied(self):
+        result, _ = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
+        self.assertEqual((result["mind_turns"], result["model_calls"]), (3, {"mind": 3, "movement-careful-sonnet": 1}))
+        self.assertEqual((result["inputs_applied"], result["inputs_refused"], result["cost_usd"], result["rate_limited_calls"]), (2, 1, None, 0))
+
+    def test_an_agent_that_quits_before_the_task_is_done_ends_the_run_with_one_last_poll(self):
+        result, _ = self.play("table", self.agent("--quits"), [at(0, give("minecraft:oak_log"))], real_pause=0.3)
+        self.assertEqual((result["end"], result["done"], result["agent_outcome"], result["milestones"]), ("contestant-ended", False, "reached", {"log": 0.0}))
+
+    def test_the_agent_plays_as_the_agents_player_and_is_cleared_and_sent_back_like_a_human(self):
+        result, world = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
+        self.assertEqual(result["player"], run.PLAYER)
+        self.assertIn(f"clear {run.PLAYER}", world.sent)
+        self.assertIn(f"tp {run.PLAYER} {run.SPAWN_POSE}", world.sent)
+        self.assertTrue(any(c.startswith("clone") for c in world.sent))
+
+    def test_an_agent_that_writes_no_steps_is_a_failed_run(self):
+        script = self.root / "silent.py"
+        script.write_text("import sys; print('outcome: time')")
+        with self.assertRaisesRegex(run.RunFailed, "no steps"):
+            self.play("table", Agent("silent", (sys.executable, str(script))), real_pause=0.05, events=TABLE_RUN)
+
+    def test_an_agent_that_does_not_start_is_a_failed_run_and_the_arena_is_restored(self):
+        clock = FakeClock()
+        world = FakeWorld(clock, player=run.PLAYER)
+        with self.assertRaisesRegex(run.RunFailed, "did not start"):
+            self.play("table", Agent("none", ("/no/such/agent",)), world=world)
+        self.assertTrue(any(c.startswith("clone") for c in world.sent))
+
+
+class CommandLine(unittest.TestCase):
+    def args(self, **given) -> argparse.Namespace:
+        defaults = {"task": "table", "seconds": None, "objective": None, "human": None, "label": None, "agent_args": "", "agent_cmd": shlex.join(run.DEFAULT_AGENT_CMD)}
+        return argparse.Namespace(**{**defaults, **given})
+
+    def run_cli(self, **given):
+        with mock.patch.object(early_game, "run_task", return_value={}) as run_task:
+            early_game.run_cli(SCENE, self.args(**given))
+        return run_task.call_args
+
+    def test_a_human_run_uses_the_named_player_and_the_tasks_own_cap_unless_told_otherwise(self):
+        call = self.run_cli(human=HUMAN)
+        self.assertEqual((call.args[1], call.args[2], call.args[3]), (TASKS["table"], Human(HUMAN), None))
+        self.assertEqual(self.run_cli(human=HUMAN, seconds=90.0, task="pickaxe").args[1:], (TASKS["pickaxe"], Human(HUMAN), 90.0))
+
+    def test_an_agent_run_uses_the_default_agent_unless_given_another(self):
+        contestant = self.run_cli().args[2]
+        self.assertEqual((contestant.label, contestant.command), (run.DEFAULT_LABEL, tuple(run.DEFAULT_AGENT_CMD)))
+        contestant = self.run_cli(agent_cmd="python agent.py", agent_args="--mode cruise", label="mine").args[2]
+        self.assertEqual((contestant.label, contestant.command, contestant.args), ("mine", ("python", "agent.py"), ("--mode", "cruise")))
+
+    def test_the_command_line_refuses_what_makes_no_sense(self):
+        for given in ({"task": None}, {"task": "axe"}, {"objective": "walk"}, {"human": HUMAN, "label": "x"}, {"human": HUMAN, "agent_args": "--mode cruise"}, {"human": HUMAN, "agent_cmd": "python a.py"}):
+            with self.assertRaises(SystemExit, msg=str(given)):
+                self.run_cli(**given)
+
+    def test_an_early_game_scene_is_not_a_gold_run(self):
+        with self.assertRaisesRegex(ValueError, "--task"):
+            run.run_scene(SCENE, "x", 1.0, ["true"])
+
+
+if __name__ == "__main__":
+    unittest.main()
