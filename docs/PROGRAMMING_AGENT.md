@@ -12,7 +12,7 @@ The limit stays the fair player's (ADR-0030): the agent may do what a human play
 
 | Part | What it is | Today |
 |---|---|---|
-| SDK | the fair reads of ADR-0030 (height grid, crosshair target, entities in view) on by default, unlike today's opt-in switches; the height grid keeps its `turn` text, since a player sees how the block grid lines up (decided 2026-10-22). `observe`, `move` (forward and strafe of -1, 0 or 1, walk, sprint or sneak, jump, a required duration), `look` (relative), `stop`, interactions, GUI slot groups, events | The mod's reads and inputs exist; the SDK does not. Ownership exists only inside `agent-ts` (`agent-ts/src/live/bridge-port.ts`), not in the mod |
+| SDK | the fair reads of ADR-0030 (height grid, crosshair target, entities in view) on by default, unlike today's opt-in switches; the height grid keeps its `turn` text, since a player sees how the block grid lines up. Both decided by the coordinating agent on 2026-10-22, when the user asked it to settle such questions itself; open to his review. `observe`, `move` (forward and strafe of -1, 0 or 1, walk, sprint or sneak, jump, a required duration), `look` (relative), `stop`, interactions, GUI slot groups, events | The mod's reads and inputs exist; the SDK does not. Ownership exists only inside `agent-ts` (`agent-ts/src/live/bridge-port.ts`), not in the mod |
 | Action results | input sent, or a plumbing error; never the effect (ADR-0044) | n/a |
 | REPL and programs | a persistent TypeScript REPL; saved `.ts` programs run as jobs with start, inspect, cancel, preempt, stdout, stderr, logs and the code revision | none |
 | Main loop | a minimal pi-durable runtime; user messages and interruptions reach it while jobs run | pi-durable 1.1.0 is in use for the current mind; its fork, `beforeTool` hooks and execution environment are unused and untested |
@@ -33,7 +33,7 @@ The first mounted only the workspace and one broker socket:
 - The broker answered through the socket. RCON and the host's loopback ports were unreachable.
 - The repo's `.env`, the site settings, `~/.ssh` and the podman socket were absent, and the environment held only the image's own variables.
 
-The second added `--user 1000:1000` and a seccomp profile without namespace and mount calls, and mounted the rootful podman socket on purpose, as a negative test:
+The second ran three variants (the same flags; with `--user 1000:1000`; with `--userns=nomap`, which podman could not start) under the default seccomp profile and then under one without namespace and mount calls, each with the rootful podman socket mounted on purpose, as a negative test:
 
 - New user and mount namespaces and mounts failed. Podman's default profile allows them, so the stricter profile is needed.
 - The rootful socket refused every connection.
