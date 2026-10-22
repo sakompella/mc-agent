@@ -20,7 +20,7 @@ All three are traced (model, latency, tokens, cost, the calling job and span) an
 
 ## Consequences
 
-- Reflex (`reflex.run`) is not a fourth AI API. It is the one supplied porcelain command (ADR-0042): today's instinct and movement controllers, behind an SDK call, using `decision.query` and `llm.generate` underneath. Proposed: it reports how it ended (its controller handed back, with the controller's own reason; the instruction expired; it was cancelled), never a game outcome (ADR-0044).
+- Reflex (`reflex.run`) is not a fourth AI API. It is the one supplied porcelain command (ADR-0042): today's instinct behind an SDK call, a loop of `decision.query` calls that choose and renew the held drive. It does not use `llm.generate`; careful movement is not part of it. Proposed: it reports how it ended (its controller handed back, with the controller's own reason; the instruction expired; it was cancelled), never a game outcome (ADR-0044).
 - Today's instinct is one use of `decision.query` with its fixed choice set; movement and the GUI controller are uses of `llm.generate`.
 - The aliases in use today are only `opus` and `sonnet` (`agent-ts/src/claude.ts`); the runtime needs a table for the others.
 

@@ -72,7 +72,7 @@ Not built yet; `docs/PROGRAMMING_AGENT.md` and ADR-0042 to ADR-0045.
 - **workspace**: the agent's writable directory of programs, notes and skills. The only directory its code can write.
 - **sandbox**: the rootless container agent code runs in, with no network and only the workspace and the broker's socket.
 - **broker**: the process outside the sandbox that holds the bridge token, the model keys and control of the player, and carries out game actions and AI calls for agent code.
-- **reflex**: the one supplied porcelain command (`reflex.run`), a fast controller that follows a short instruction, built from today's instinct and movement. Everything else the agent writes itself.
+- **reflex**: the one supplied porcelain command (`reflex.run`), a fast controller that follows a short instruction: today's instinct, a loop of Jev-style decisions that choose and hold the drive. Everything else the agent writes itself.
 - **PaperCut**: the one supplied utility, a log the agent writes to about friction in the SDK or harness (confusing interfaces, missing affordances, suspected bugs). A report is a claim, not a finding. A bug may be fixed once shown real; features wait for the user. Each decision on a report is kept in a decision log.
 - **set**: one server with its own client and player, so several runs can go on in parallel. Each set's player has its own name (ADR-0005).
 
