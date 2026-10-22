@@ -19,6 +19,7 @@ The limit stays the fair player's (ADR-0030): the agent may do what a human play
 | AI APIs | `llm.generate` (clean context), `decision.query` (Jev-style typed choices), `mind.fork` (ADR-0043) | none; policies take game-specific packets |
 | Tools | never removed; a disabled tool returns `ToolDisabled` with no side effect | static tool list, no per-tool policy |
 | Sandbox | rootless podman, a broker holding every secret (ADR-0045) | probed once (below) |
+| Reflex | `reflex.run`, the one supplied porcelain command: a fast controller that follows a short instruction, reusing today's instinct and movement controllers. Everything else, retries included, is the agent's own code | instinct and movement exist as in-process policies taking game-specific packets (`agent-ts/src/policy/`) |
 | PaperCut | a log the agent writes to about friction (confusing interface, missing affordance, suspected bug), for the user to review; only what he accepts becomes a change. Agents may read it for genuine bugs, but many reports are wrong. A simple triage web page may come later | none |
 | Runs and traces | one artifact collection per run; spans with run, execution, span and parent ids | per-run directories and JSONL logs exist (`LOGS.md`); no span ids, no code revision in the manifest |
 | Evaluator side | telemetry plugin, positions per tick, liveeval scoring | exists and is reused; BlueMap and CoreProtect are not installed |
@@ -80,6 +81,6 @@ Checked on 2026-10-22 against the Mojang manifest, Fabric meta, PaperMC and Modr
 
 ## Open questions
 
-- Is the archive's reflex controller a program on top of the three AI APIs, or something more?
+- What does `reflex.run` return? Proposed: how it ended (a hand-back with the controller's reason, expiry, cancellation), never a game outcome.
 - The height grid's `turn` text gives the facing modulo 90 degrees (approved in ADR-0030). Does it stay under "no absolute facing"?
 - When the new agent becomes the default, ADR-0020, ADR-0021, ADR-0023, ADR-0024, ADR-0028, ADR-0033 and ADR-0013 need updating or deleting.
