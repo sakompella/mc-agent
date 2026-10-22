@@ -172,10 +172,12 @@ place_player() {
 }
 
 cmd_down() {
-  client_stop
+  local client_status=0
+  client_stop || { client_status=$?; echo "client stop failed (exit $client_status); stopping the server anyway" >&2; }
   server_stop
   unload_agent server  # an old M4 server agent, from before the server moved to the VM
   echo down
+  return "$client_status"
 }
 
 cmd_status() {

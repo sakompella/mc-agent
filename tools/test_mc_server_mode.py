@@ -161,6 +161,12 @@ class ClientHostTests(unittest.TestCase):
         self.assertIn("up. bridge: 127.0.0.1:8771 on the client host (token: run/client/lamo/bridge-token there)", out)
         self.assertNotIn("8766", out)
 
+    def test_down_stops_the_server_even_when_the_client_host_is_unreachable(self):
+        executable(self.checkout.bin / "ssh", RECORDING_SCRIPT + 'case "$1" in clienthost) exit 255 ;; esac\n')
+        out = self.checkout.mc("down")
+        self.assertIn("ssh serverhost bash lamo/server/server/run.sh stop", self.checkout.recorded())
+        self.assertIn("down", out)
+
     def test_up_leaves_a_running_client_alone(self):
         self.checkout.mc("up")
         out = self.checkout.mc("up")
