@@ -77,6 +77,7 @@ Two rules are not yet met (`CONTROL_CONTRACT.md`, "Not yet met"): the mind's dir
 - The VM server path (`MC_SERVER_UNIT`) in `tools/mc.sh` remains as an unused fallback.
 - An at-target run on 2026-10-20 failed three times with "agent wrote no steps" (`gold-6` pass 4, `done` arm) and was given up; cause not found.
 - A detached compare that ends cannot tell the coordinating agent. The six-arm at-target test ended at 09:25Z on 2026-10-20 and nobody noticed for hours. Supervisors now write a completion file, a line in `.audit/ticket-program/reports/LIVE_DONE.log` and a best-effort desktop notification. None retries or confirms delivery.
+- **The rootful podman socket on server-box.** On server-box the user `USER` is in the `podman` group, and `/run/podman/podman.sock` (`root:podman`, socket-activated) accepts that group. Any process running as `USER` outside a container can start a root container, so the sandbox's broker must not run with that group. Fix: a NixOS change by the user (remove `USER` from `podman`, or turn off the rootful socket). Something called the socket at 13:49 on 2026-10-22 (`GET /info` from `python-httpx`); the caller is not known. A NixOS change for it is being prepared in the user's nix repository (a T3 task, "hp: disable the rootful podman socket", 2026-10-22); it applies only once he switches the system.
 
 ## Open questions for the user
 
@@ -93,7 +94,17 @@ From the longer-play and at-target work of 2026-10-20. Gate means the longer-pla
 
 ## Next steps
 
-In this order. Nothing here needs a decision first except the last item.
+The user changed direction on 2026-10-22: the agent becomes a programming agent (`PROGRAMMING_AGENT.md`, ADR-0042). The four steps planned before (the doorway A/B rerun, the input-continuity switch, landing the rescore tool, the longer-play gate sessions) are paused, not resumed by inertia. Their notes stay below and in `LIVE_TESTS.md` as evidence and as baselines.
+
+In this order:
+
+1. **The first slice** of `PROGRAMMING_AGENT.md`: the sandbox and broker on server-box, a thin SDK, the runtime with REPL and jobs, `llm.generate`, one trace per run, a short demonstration on a measured failure scene.
+2. **Step baselines** for the crafting table and the stone pickaxe: today's agent runs each 3 times with only a time cap, and the user plays each once.
+3. **Move work onto server-box**: a tracked Linux client launcher, several sets in `tools/mc.sh`, liveeval there, secrets there (needs the user).
+
+### Paused on 2026-10-22
+
+The earlier plan, kept for when its runs are wanted as baselines. Not resumed by inertia.
 
 1. **Rerun the doorway A/B (32 runs, on the M4).** Four arms, two passes, 90 s, suite `liveeval/suites/doorways.json` (`doorway` seeds 4, 0, 1 and 2): `careful-haiku-fix` and `cruise-decider-fix` (main, no search switches) against `careful-haiku-four` and `cruise-decider-four` (the same plus `--scan-hands-back 360 --look-around --search-guidance --reconsider-ends-turn`). The arm files are `liveeval/arms/doorway-ab/`. Run `python -m liveeval compare --suite liveeval/suites/doorways.json --arms liveeval/arms/doorway-ab/*.json --passes 2 --seconds 90 --retries 1 --out logs/compare/doorway-ab2/run.jsonl` from the main checkout, detached, with the stack up and no other agent playing. `compare` resumes on layout, pass and arm label, so the 4 finished runs in that file are kept. The first attempt used `logs/compare/doorway-ab2/supervise.py run`, which detaches the compare, runs `liveeval restore` at the end and writes the exit codes to `run.status.json` and a line to `LIVE_DONE.log`; it hard-codes paths of the M4 and lives under ignored `logs/`. Compare time to first move above 0.5 block, reached, and how many hand-backs the mind answered with a new instruction.
 2. **Build the input-continuity switch** (design below). Evidence for it: the cruise water session and the pre-empted look-around (items 7 and 8).
