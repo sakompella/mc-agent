@@ -129,6 +129,7 @@ case "${1:-}" in
     ;;
   health)
     shift; parse_set "$@"
+    [[ -x $GCROOT/tools/bin/curl ]] || die "no tools in $GCROOT; run: $0 setup"
     "$GCROOT/tools/bin/curl" -fsS -m 5 -H @<(printf 'Authorization: Bearer %s\n' "$(cat "$TOKEN_FILE")") "http://127.0.0.1:$PORT/health"
     ;;
   *) echo "usage: $0 setup | build-mod | start | stop | status | health [--name NAME] [--port PORT] [--node N] [--token-file FILE] [--server HOST:PORT | --world NAME]" >&2; exit 2 ;;

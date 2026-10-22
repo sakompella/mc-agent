@@ -91,6 +91,12 @@ class ArgumentTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout.strip()), (0, f"already running ({leader.pid})"))
         self.assertIsNone(leader.poll())
 
+    def test_health_without_the_tools_says_to_run_setup(self):
+        result = self.checkout.run("health")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("run: ", result.stderr)
+        self.assertIn(" setup", result.stderr)
+
     def test_a_relative_token_file_is_made_absolute(self):
         script = self.checkout.root / "client" / "linux" / "run.sh"
         result = subprocess.run(
