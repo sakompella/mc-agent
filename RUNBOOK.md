@@ -162,7 +162,7 @@ The agent reads `run/bridge-token` again at each start.
 
 ## Client on server-box
 
-`client/linux/run.sh` runs one hidden client on a Linux host with NixOS's system Mesa (server-box), detached like `server/run.sh start`: `setsid`, a pid file, logs. The client runs under `cage` (a headless Wayland compositor with XWayland) on a chosen render node, at 854x480 with the 30 FPS cap from `client/options.template.txt`. The instance is built by `client/setup_instances.py` (the `sodium-min` mods, `config/lamo.json`, `options.txt`), once per set.
+`client/linux/run.sh` runs one hidden client on a Linux host with NixOS's system Mesa (server-box), detached like `server/run.sh start`: `setsid`, a pid file, logs. The client runs under `cage` (a headless Wayland compositor with XWayland) on a chosen render node, at 854x480 with the 30 FPS cap from `client/options.template.txt`. The instance is built by `client/setup_instances.py` (the `sodium-min` mods, `config/lamo.json`, `options.txt`), rebuilt on every start.
 
 A set is one client: its own player name, bridge port, token and render node. Its files are in `run/client/<name>/`: `instance/` (the game directory), `bridge-token` (made on the first start, mode 600), `run.pid`, `client.log`, `cage.log`. The bridge listens on `127.0.0.1:<port>` and needs that set's token.
 
