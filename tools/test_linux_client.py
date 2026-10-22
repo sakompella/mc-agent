@@ -98,6 +98,17 @@ class ArgumentTests(unittest.TestCase):
         )
         self.assertEqual(result.stdout.strip(), "/tmp/rel/token", result.stderr)
 
+    def test_the_default_token_path_is_inside_the_set_directory_from_a_symlinked_checkout(self):
+        link = self.checkout.root.parent / "link"
+        link.symlink_to(self.checkout.root)
+        script = self.checkout.root / "client" / "linux" / "run.sh"
+        result = subprocess.run(
+            ["bash", "-c", f'source <(sed -n "/^parse_set()/,/^}}/p" {script}); ROOT={link}; parse_set --name lamo_a; echo "$SET_DIR"; echo "$TOKEN_FILE"'],
+            env=self.checkout.env, capture_output=True, text=True,
+        )
+        set_dir, token_file = result.stdout.split()
+        self.assertEqual(token_file, f"{set_dir}/bridge-token", result.stderr)
+
 
 @unittest.skipUnless(sys.platform == "linux", "the launcher is for Linux hosts")
 class StopTests(unittest.TestCase):

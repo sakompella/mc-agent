@@ -38,7 +38,7 @@ parse_set() {
   [[ $NODE =~ ^1[2-9][0-9]$ ]] || die "render node must be a number from 128: $NODE"
   [[ -z $SERVER || -z $WORLD ]] || die "--server and --world exclude each other"
   [[ -z $SERVER || $SERVER =~ ^[^:[:space:]]+:[0-9]+$ ]] || die "--server must be HOST:PORT: $SERVER"
-  SET_DIR=$ROOT/run/client/$NAME
+  SET_DIR=$(realpath -m "$ROOT/run/client/$NAME")  # resolved like TOKEN_FILE, so the default token path equals $SET_DIR/bridge-token
   TOKEN_FILE=$(realpath -m "${TOKEN_FILE:-$SET_DIR/bridge-token}")
   PIDFILE=$SET_DIR/run.pid
 }
