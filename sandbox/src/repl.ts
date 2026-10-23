@@ -5,8 +5,8 @@ import type { EvalResult, ReplReply, ReplRequest } from "../../mcsdk/src/executi
 import { type Container, SDK_MOUNT, WORKSPACE_MOUNT } from "./launcher.ts";
 import type { Host } from "./runtime.ts";
 
-/** One evaluation of TypeScript in the REPL: the code, how long it may run, whether the REPL takes control for it (preempting a job that holds it), and whether it supersedes an evaluation still running. */
-export type EvalRequest = { code: string; timeoutMs: number; takeControl: boolean; supersede: boolean };
+/** One evaluation of TypeScript in the REPL: the code, how long it may run, whether the REPL takes control for it (preempting a job that holds it), whether it supersedes an evaluation still running, and the span of the tool call that asked for it. */
+export type EvalRequest = { code: string; timeoutMs: number; takeControl: boolean; supersede: boolean; startedBy: string | null };
 
 /** The evaluation did not start: another is running and this one did not ask to supersede it, or the REPL could not start. */
 export class EvalRefused extends TaggedError("EvalRefused")<{ message: string }> {}
@@ -181,7 +181,7 @@ export const startRepl = (host: Host): Repl => {
 
 	return {
 		eval: async (request) => {
-			const registered = await host.register();
+			const registered = await host.register(request.startedBy);
 
 			if (registered.isErr()) return Result.err(new EvalRefused({ message: registered.error.message }));
 			const { execution, token } = registered.value;

@@ -1,5 +1,3 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { createModels, createProvider, type Model } from "@earendil-works/pi-ai";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { Type, type Static } from "typebox";
@@ -8,6 +6,9 @@ import { deciderProvider } from "../../agent-ts/src/policy/decider.ts";
 import type { AiOptions, ModelAlias } from "./ai.ts";
 
 export const AiConfig = Type.Object({ aliases: Type.Record(Type.String(), Type.Object({ route: Type.Union([Type.Literal("claude"), Type.Literal("gpt"), Type.Literal("openrouter-decider")]), model: Type.String({ minLength: 1 }) }, { additionalProperties: false })), spendUsd: Type.Optional(Type.Number({ minimum: 0 })), callsPerRun: Type.Optional(Type.Integer({ minimum: 1, maximum: 4 })), callsPerExecution: Type.Optional(Type.Integer({ minimum: 1, maximum: 2 })) }, { additionalProperties: false });
+
+/** The run's AI limits, as the manifest records them: the configured ones, or the broker's defaults. */
+export const aiLimits = (raw: Static<typeof AiConfig> | undefined) => ({ spendUsd: raw?.spendUsd ?? 5, modelCallsInFlight: raw?.callsPerRun ?? 4, modelCallsInFlightPerExecution: raw?.callsPerExecution ?? 2 });
 
 export const configuredAiOptions = (raw: Static<typeof AiConfig>, records: string, env: NodeJS.ProcessEnv = process.env): AiOptions => {
 	const required = (name: string): string => {
@@ -45,8 +46,6 @@ export const configuredAiOptions = (raw: Static<typeof AiConfig>, records: strin
 			aliases[name] = { ...alias, kind: "decision", paid: true, target };
 		}
 	}
-
-	writeFileSync(join(records, "ai.json"), JSON.stringify({ models: raw.aliases, limits: { spendUsd: raw.spendUsd ?? 5, callsPerRun: raw.callsPerRun ?? 4, callsPerExecution: raw.callsPerExecution ?? 2 } }, null, 2), { mode: 0o600 });
 
 	return { aliases, models, records, secrets: [env.ANTHROPIC_API_KEY, env.OPENAI_API_KEY, env.OPENROUTER_API_KEY].filter((key): key is string => Boolean(key)), spendUsd: raw.spendUsd, callsPerRun: raw.callsPerRun, callsPerExecution: raw.callsPerExecution };
 };

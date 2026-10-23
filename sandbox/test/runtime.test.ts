@@ -11,7 +11,7 @@ import { readTrace, type SimRuntime, simRuntime } from "./support.ts";
 /** One lease of a hold, in milliseconds: the longest the mod keeps keys held without a renewal. */
 const LEASE_MS = 250;
 
-const evaluation = (code: string, more: Partial<EvalRequest> = {}): EvalRequest => ({ code, timeoutMs: 5000, takeControl: false, supersede: false, ...more });
+const evaluation = (code: string, more: Partial<EvalRequest> = {}): EvalRequest => ({ code, timeoutMs: 5000, takeControl: false, supersede: false, startedBy: null, ...more });
 
 const run = (program: string, more: { takeControl?: boolean; timeLimitMs?: number | null } = {}) => ({ program, args: null, takeControl: more.takeControl ?? true, timeLimitMs: more.timeLimitMs ?? null, startedBy: null });
 

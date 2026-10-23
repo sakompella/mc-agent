@@ -419,6 +419,18 @@ export const loadImage = async (tarball: string, env: NodeJS.ProcessEnv = proces
 	return output;
 };
 
+/** Runs `command` as root of the user namespace the containers run in, through `podman unshare` with the launcher's environment, after the checks of `checkPodman`. Resolves with its stdout. */
+export const unshare = async (command: readonly string[], env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> => {
+	const prepared = await preparePodman(env, stateRoot);
+
+	if (prepared.isErr()) return Result.err(prepared.error);
+	const output = await podmanOutput(prepared.value.podman, prepared.value.env, ["unshare", ...command]);
+
+	rmSync(prepared.value.configDir, { recursive: true, force: true });
+
+	return output;
+};
+
 /**
  * A running sandbox container. `proc` is its podman process: the container's stdio (stdin only when `interactive`) and its exit status. A signal sent to `proc` reaches the program, which ignores it unless it set a handler, since it is the container's first process.
  * `kill` ends the container at once, whatever its program does.
