@@ -1,0 +1,206 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { type AssistantMessage, createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type Message, type TranscriptContext } from "@earendil-works/pi-ai";
+import { MemoryStorage } from "@earendil-works/pi-durable";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
+import { type MainLoop, openMainLoop, TOOL_NAMES, type ToolName } from "../src/main-loop.ts";
+import type { TraceLine } from "../src/trace.ts";
+import { readTrace, SIM_SET, type SimRuntime, simRuntime } from "./support.ts";
+
+type Call = ReturnType<typeof fauxToolCall>;
+
+const MODEL = { provider: "faux-main", modelId: "faux" } as const;
+
+const textOf = (message: Message): string =>
+	message.role === "assistant" ? "" : !Array.isArray(message.content) ? message.content : message.content.map((block) => (block.type === "text" ? block.text : "")).join("");
+
+/**
+ * The main loop's model, scripted: each user message it is sent goes to `answer`, which returns the tool calls it makes; after their results it answers "ok" and ends its turn.
+ * It keeps what it heard, the tool results it got, and the tools each request listed.
+ */
+const scriptedModel = (answer: (heard: string) => Call[]) => {
+	const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, input: ["text"] }] });
+	const heard: string[] = [];
+	const results: { tool: string; text: string; isError: boolean }[] = [];
+	const listed = new Set<string>();
+	let answers = 0;
+
+	const respond = (context: TranscriptContext): AssistantMessage => {
+		faux.appendResponses([respond]);
+
+		for (const message of context.messages) if (message.role === "system") for (const tool of message.toolsAdded ?? []) listed.add(tool.name);
+		const last = context.messages.at(-1);
+
+		if (last?.role === "toolResult") {
+			for (const message of context.messages.slice(context.messages.findLastIndex((m) => m.role === "assistant") + 1)) if (message.role === "toolResult") results.push({ tool: message.toolName, text: textOf(message), isError: message.isError });
+			answers += 1;
+
+			return fauxAssistantMessage(fauxText("ok"));
+		}
+
+		const said = last === undefined ? "" : textOf(last);
+		const calls = answer(said);
+
+		heard.push(said);
+
+		if (calls.length > 0) return fauxAssistantMessage(calls, { stopReason: "toolUse" });
+		answers += 1;
+
+		return fauxAssistantMessage(fauxText("ok"));
+	};
+
+	faux.setResponses([respond]);
+	const models = createModels();
+
+	models.setProvider(faux.provider);
+
+	return { models, heard, results, listed, answers: () => answers };
+};
+
+const until = async (held: () => boolean, ms = 10_000): Promise<void> => {
+	const end = performance.now() + ms;
+
+	while (!held() && performance.now() < end) await Bun.sleep(10);
+
+	if (!held()) throw new Error("timed out waiting");
+};
+
+const WALK = `import { mcsdk } from "mcsdk";
+
+await mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 1500 });
+console.log("walked");
+`;
+
+const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, disabled: readonly ToolName[] = []): Promise<MainLoop> =>
+	openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", disabled });
+
+const ABOUT = { harness: "programming-agent", objective: "walk", set: SIM_SET, mainModel: "main", timeCapS: 60 } as const;
+
+describe("the main loop, with a scripted model, against the game simulator", () => {
+	test("its tools run code; a chat message arrives while a job runs, and the job's end arrives as an event; the trace, the manifest and the records follow", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		let job = "";
+		let stateAtChat: string | null = null;
+
+		const model = scriptedModel((heard) => {
+			if (heard.startsWith("User message: walk")) return [fauxToolCall("repl_eval", { code: `await Bun.write("walk.ts", ${JSON.stringify(WALK)}); "written"` }), fauxToolCall("program_run", { program: "walk.ts" })];
+
+			if (heard.startsWith("Chat from aditya")) {
+				stateAtChat = t.runtime.program.status(job)?.record.state ?? null;
+
+				return [fauxToolCall("say", { text: "hello aditya" })];
+			}
+
+			if (heard.startsWith(`Job ${job}`)) return [fauxToolCall("papercut", { summary: "walk has no way to say how far", expected: "a distance", happened: "only Applied" })];
+
+			return [];
+		});
+
+		const loop = await open(t, model);
+
+		await loop.deliver({ kind: "user", text: "walk" });
+		await until(() => model.results.some((result) => result.tool === "program_run"));
+		job = JSON.parse(model.results.find((result) => result.tool === "program_run")?.text ?? "{}").job;
+		await until(() => t.sim.heldKeys.includes("forward"));
+		t.sim.chat.arrive("aditya", "hello there");
+		await until(() => model.heard.some((heard) => heard.startsWith(`Job ${job}`)) && model.results.some((result) => result.tool === "papercut"));
+		await loop.stop();
+		await t.runtime.stop({ ended: "stopped" });
+
+		expect(model.heard).toEqual(["User message: walk", "Chat from aditya: hello there", `Job ${job} (walk.ts) ended: finished. the process exited with code 0`]);
+		expect(stateAtChat === "running").toBe(true);
+		expect(model.results.find((result) => result.tool === "repl_eval")).toMatchObject({ isError: false, text: expect.stringContaining('"result": "written"') });
+		expect(t.sim.chat.sent.map((sent) => sent.text)).toEqual(["hello aditya"]);
+
+		const trace = readTrace(t.runtime.layout.trace);
+		const calls = trace.filter((line) => line.kind === "tool-call");
+		const turns = new Set(trace.filter((line) => line.kind === "turn").map((line) => line.span));
+		const call = (name: string): TraceLine | undefined => calls.find((line) => line.name === name);
+
+		expect(calls.map((line) => line.name)).toEqual(["repl_eval", "program_run", "say", "papercut"]);
+		expect(calls.every((line) => line.parent !== null && turns.has(line.parent))).toBe(true);
+		expect(trace.find((line) => line.kind === "execution" && line.execution === job)?.parent).toBe(call("program_run")?.span ?? "none");
+		expect(trace.some((line) => line.kind === "execution" && line.parent === call("repl_eval")?.span)).toBe(true);
+		expect(trace.find((line) => line.kind === "game-action" && line.name === "say")).toMatchObject({ parent: call("say")?.span, status: "ok" });
+		expect(trace.find((line) => line.kind === "papercut")).toMatchObject({ span: call("papercut")?.span, attrs: { summary: "walk has no way to say how far", sdk: "0.1.0" } });
+
+		const { layout } = t.runtime;
+		const [papercut, ...more] = readFileSync(layout.papercuts, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+
+		expect(more).toEqual([]);
+		expect(papercut).toEqual({ run: "run-1", execution: null, span: call("papercut")?.span, parent: call("papercut")?.parent, program: null, sdk: "0.1.0", at: expect.any(String), summary: "walk has no way to say how far", expected: "a distance", happened: "only Applied", reproduce: null });
+
+		const manifest = JSON.parse(readFileSync(layout.manifest, "utf8"));
+
+		expect(manifest).toMatchObject({ run: "run-1", status: "finished", harness: "programming-agent", mainModel: "main", objective: "walk", outcome: { ended: "stopped" }, models: {}, limits: { spendUsd: 5, modelCallsInFlight: 4, modelCallsInFlightPerExecution: 2, timeCapS: 60 }, switches: { heightGrid: false, crosshair: false, entities: false } });
+		expect(Date.parse(manifest.endedAt)).toBeGreaterThanOrEqual(Date.parse(manifest.startedAt));
+		expect(readFileSync(join(layout.savedWorkspace, "walk.ts"), "utf8")).toBe(WALK);
+		expect(readFileSync(layout.conversation, "utf8")).toContain(`[call program_run] {"program":"walk.ts"}`);
+		expect(readdirSync(join(layout.docs, "api"))).toContain("index.d.ts");
+		t.remove();
+	}, 60_000);
+
+	describe("a disabled tool", () => {
+		let t: SimRuntime;
+
+		beforeAll(async () => {
+			t = await simRuntime({ about: ABOUT });
+		});
+
+		afterAll(async () => {
+			await t.stop();
+		});
+
+		test("property: stays listed, and any call of it returns ToolDisabled and changes nothing in the workspace, the jobs, the chat or the keys", async () => {
+			let pending: Call[] = [];
+			const model = scriptedModel(() => pending);
+			const loop = await open(t, model, TOOL_NAMES);
+			const { layout } = t.runtime;
+			let cases = 0;
+
+			const arbitraryCall = gs.sampledFrom<ToolName>([...TOOL_NAMES]).map((tool): Call => {
+				switch (tool) {
+					case "repl_eval":
+						return fauxToolCall(tool, { code: `await Bun.write("planted.ts", "1"); await (await import("mcsdk")).mcsdk.core.say("planted")`, takeControl: true });
+					case "program_run":
+						return fauxToolCall(tool, { program: "walk.ts" });
+					case "program_status":
+					case "program_cancel":
+						return fauxToolCall(tool, { job: "x-1" });
+					case "papercut":
+						return fauxToolCall(tool, { summary: "s", expected: "e", happened: "h" });
+					case "say":
+						return fauxToolCall(tool, { text: "planted" });
+				}
+			});
+
+			t.write("walk.ts", WALK);
+
+			await hegel.testAsync(
+				async (tc) => {
+					pending = tc.draw(gs.arrays(arbitraryCall, { minSize: 1, maxSize: 4 }));
+					const before = model.answers();
+					const results = model.results.length;
+
+					await loop.deliver({ kind: "user", text: `case ${++cases}` });
+					await until(() => model.answers() > before);
+
+					expect(model.results.slice(results).map((result) => [result.tool, result.isError, result.text.includes("ToolDisabled")])).toEqual(pending.map((call) => [call.name, true, true]));
+				},
+				{ testCases: 15 },
+			);
+			await loop.stop();
+
+			expect([...model.listed].sort()).toEqual([...TOOL_NAMES].sort());
+			expect(readdirSync(layout.workspace)).toEqual(["walk.ts"]);
+			expect(readdirSync(layout.jobs)).toEqual([]);
+			expect(existsSync(layout.papercuts)).toBe(false);
+			expect(t.sim.chat.sent).toEqual([]);
+			expect(t.started).toEqual([]);
+			expect(readTrace(layout.trace).filter((line) => line.kind === "game-action" || line.kind === "execution")).toEqual([]);
+			expect(readTrace(layout.trace).filter((line) => line.kind === "tool-call").every((line) => line.status === "refused")).toBe(true);
+		}, 120_000);
+	});
+});
