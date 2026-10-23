@@ -76,7 +76,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **waitFor**: a supplied porcelain command that waits until a predicate over events and observations holds or a timeout passes, and reports only which of the two happened.
 - **reflex**: a supplied porcelain command (`reflex.run`), a fast controller that follows a short instruction: the controller agent's instinct, a loop of Jev-style decisions that choose and hold the drive. Everything else the agent writes itself.
 - **PaperCut**: the one supplied utility, a log the agent writes to about friction in the SDK or harness (confusing interfaces, missing affordances, suspected bugs). A report is a claim, not a finding. A bug may be fixed once shown real; features wait for the user. Each decision on a report is kept in a decision log.
-- **set**: one server with its own client and player, so several runs can go on in parallel. Each set's player has its own name (ADR-0005).
+- **set**: one server with its own world, ports, RCON password and arena, and its own client with its player name, bridge port, token and render node, so several runs can go on in parallel. Each set's player has its own name (ADR-0005). The default set is `lamo`; another set is named by `--set NAME`.
 
 ## Testing
 

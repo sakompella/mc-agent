@@ -164,6 +164,8 @@ Each run starts with the player parked in the box corner, healed and with any fi
 
 Each run takes an exclusive `flock` on `run/arena.lock`, from the arena backup to the restore. A second run, or `restore`, prints `waiting for arena` on stderr and waits. Hold the same lock around anything else that needs a quiet server, such as a restart or a tick-time measurement. If a run dies, the next run puts the dead run's backup back before it takes its own, so a half-built scene never becomes the arena.
 
+The lock and the records are per set. `python -m liveeval --set NAME ...` (the flag first; or `LAMO_SET=NAME`) runs on set NAME from `run/sets/NAME.env` (`run/set.env.example`): its RCON, its player, its server's telemetry file, and its bridge, which liveeval passes to the agent as `--bridge-url` and `--bridge-token-file` before the run's own `--agent-args` (so those win). Its lock is `run/sets/NAME/arena.lock`, its inventory record beside it, and its arena and spawnpoint records are in `logs/agent/sets/NAME/`. So runs on two sets go on at the same time, each in its own server's arena, and neither waits for nor restores the other's. Without `--set` the default set `lamo` uses `run/site.env`, `run/arena.lock` and `logs/agent/` as before. Every result records its `set`.
+
 `liveeval/` also marks each run in the `lamo-telemetry` plugin and scores the run from the server's own events. The RCON sampler stays as a cross-check.
 
 | Field | Meaning |
