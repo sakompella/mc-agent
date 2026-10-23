@@ -339,8 +339,11 @@ def put_back(rcon, contestant: Contestant) -> None:
         try:
             run.restore_world(rcon)
         finally:
-            for command in (*WORLD_SETTINGS, "gamerule immediate_respawn false", "scoreboard objectives remove deaths"):
-                rcon.command(command)
+            try:
+                run.restore_respawn(rcon, contestant.player)
+            finally:
+                for command in (*WORLD_SETTINGS, "gamerule immediate_respawn false", "scoreboard objectives remove deaths"):
+                    rcon.command(command)
 
 
 def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | None = None, context: dict | None = None, run_id: str | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> dict:

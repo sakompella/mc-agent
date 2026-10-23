@@ -42,9 +42,9 @@ class FakeWorld:
     """The server as `run_task` sees it: one player with an inventory and advancements, changed by `events` as the fake clock passes their
     times. It starts dirty, with a crafting table and its advancement from an earlier game, which a run must clear."""
 
-    def __init__(self, clock: FakeClock, events: list[tuple[float, Callable[["FakeWorld"], None]]] = (), player: str = HUMAN, revoke_works: bool = True, whitelisted: tuple[str, ...] = (), joins_at: float = 0.0):
+    def __init__(self, clock: FakeClock, events: list[tuple[float, Callable[["FakeWorld"], None]]] = (), player: str = HUMAN, revoke_works: bool = True, whitelisted: tuple[str, ...] = (), joins_at: float = 0.0, leaves_at: float = float("inf")):
         self.clock, self.events, self.player, self.revoke_works = clock, sorted(events, key=lambda e: e[0]), player, revoke_works
-        self.whitelist, self.joins_at = list(whitelisted), joins_at
+        self.whitelist, self.joins_at, self.leaves_at = list(whitelisted), joins_at, leaves_at
         self.inventory: dict[str, int] = {"minecraft:crafting_table": 1, "minecraft:dirt": 9}
         self.advancements = {ROOT_ADVANCEMENT}
         self.respawn = ORIGINAL_SPAWN.replace(HUMAN, player)
@@ -80,8 +80,10 @@ class FakeWorld:
             (self.whitelist.append if words[1] == "add" else self.whitelist.remove)(words[2])
             return f"{words[1]} {words[2]}"
         if text.startswith("execute if entity @a[name=") and "advancements" not in text:
-            online = text == f"execute if entity @a[name={self.player}]" and self.clock.at >= self.joins_at
+            online = text == f"execute if entity @a[name={self.player}]" and self.joins_at <= self.clock.at < self.leaves_at
             return "Test passed. Count: 1" if online else "Test failed"
+        if self.clock.at >= self.leaves_at and self.player in words:
+            return "No entity was found" if words[0] == "data" else "No player was found"
         if words[0] in ("clear", "gamemode", "advancement", "tp", "effect") and self.player not in words:
             return "No player was found"
         if text.startswith("clear "):
@@ -101,6 +103,8 @@ class FakeWorld:
             return f"{self.player} has the following entity data: -1s"
         if f"data get entity {self.player} respawn" in text:
             return answer_respawn_query(self.respawn, text)
+        if words[0] == "spawnpoint" and words[1] != self.player:
+            return "No player was found"
         if text.startswith(f"spawnpoint {self.player}"):
             x, y, z, yaw, pitch = words[2:]
             self.respawn = f'{self.player} has the following entity data: {{dimension: "minecraft:overworld", forced: 1b, pitch: {float(pitch)}f, pos: [I; {x}, {y}, {z}], yaw: {float(yaw)}f}}'
@@ -302,6 +306,15 @@ class HumanFlow(Sandbox):
         self.assertTrue(result["done"])
         self.assertIn(f"whitelist remove failed, {HUMAN} is still whitelisted", self.stderr)
 
+    def test_a_spawnpoint_record_left_for_another_player_does_not_stop_this_players_own_being_saved_and_put_back(self):
+        left_for_lamo = run.Respawn(1, 2, 3, 0.0, 0.0, player=run.PLAYER)
+        run.RESPAWN_RECORD.write_text(json.dumps(run.asdict(left_for_lamo)))
+        clock = FakeClock()
+        world = FakeWorld(clock)
+        self.play("table", Human(HUMAN), world=world, seconds=5)
+        self.assertEqual(world.respawn, ORIGINAL_SPAWN)
+        self.assertEqual(run.Respawn(**json.loads(run.RESPAWN_RECORD.read_text())), left_for_lamo)
+
     def test_ctrl_c_ends_the_run_with_the_score_so_far(self):
         clock = FakeClock()
         world = FakeWorld(clock, TABLE_RUN[:1])
@@ -463,6 +476,11 @@ class AgentFlow(Sandbox):
         self.assertIn(f"clear {run.PLAYER}", world.sent)
         self.assertIn(f"tp {run.PLAYER} {run.SPAWN_POSE}", world.sent)
         self.assertTrue(any(c.startswith("clone") for c in world.sent))
+
+    def test_a_spawnpoint_record_left_for_a_human_does_not_stop_the_agents_player_getting_its_spawnpoint_back(self):
+        run.respawn_record(HUMAN).write_text(json.dumps(run.asdict(run.Respawn(1, 2, 3, 0.0, 0.0, player=HUMAN))))
+        _, world = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
+        self.assertEqual(world.respawn, ORIGINAL_SPAWN.replace(HUMAN, run.PLAYER))
 
     def test_an_agent_that_ignores_sigterm_is_killed_after_the_grace_and_the_arena_is_still_restored(self):
         agent = self.agent("--deaf")

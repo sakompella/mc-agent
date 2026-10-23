@@ -408,25 +408,35 @@ def send_respawn(rcon: Rcon, respawn: Respawn) -> bool:
     raise UnexpectedReply(f"{respawn.command()!r} was not taken: {reply[:200]}")
 
 
+def respawn_record(player: str) -> Path:
+    """Where `player`'s spawnpoint from before a run is kept. The real player's is `RESPAWN_RECORD`; each other player has a file beside it, so
+    one player's record never stands in for another's."""
+    if player == PLAYER:
+        return RESPAWN_RECORD
+    return RESPAWN_RECORD.with_name(f"{RESPAWN_RECORD.stem}_{player}{RESPAWN_RECORD.suffix}")
+
+
 def set_respawn(rcon: Rcon, pose: Pose, player: str = PLAYER) -> None:
-    """The player respawns at `pose` until `restore_respawn`. The spawnpoint it had is recorded first. A record already on disk is the
+    """The player respawns at `pose` until `restore_respawn`. The spawnpoint it had is recorded first. A record of that player already on disk is the
     real one (an earlier run died before putting it back), so it is kept."""
-    if not RESPAWN_RECORD.exists():
-        write_atomic(RESPAWN_RECORD, json.dumps(asdict(read_respawn(rcon, player) or replace(WORLD_SPAWN, player=player))))
+    record = respawn_record(player)
+    if not record.exists():
+        write_atomic(record, json.dumps(asdict(read_respawn(rcon, player) or replace(WORLD_SPAWN, player=player))))
     if not send_respawn(rcon, Respawn.at(pose, player)):
         raise PlayerOffline(f"{player} left before its spawnpoint was set")
 
 
-def restore_respawn(rcon: Rcon) -> None:
-    """Puts the recorded spawnpoint back and clears the record once the server says it is set. Does nothing without a record. A player who is
-    offline cannot take it, so the record stays; so it does when the reply is not understood (UnexpectedReply)."""
-    if not RESPAWN_RECORD.exists():
+def restore_respawn(rcon: Rcon, player: str = PLAYER) -> None:
+    """Puts the player's recorded spawnpoint back and clears the record once the server says it is set. Does nothing without a record. A player who
+    is offline cannot take it, so the record stays; so it does when the reply is not understood (UnexpectedReply)."""
+    record = respawn_record(player)
+    if not record.exists():
         return
-    respawn = Respawn(**json.loads(RESPAWN_RECORD.read_text()))
+    respawn = Respawn(**json.loads(record.read_text()))
     if not send_respawn(rcon, respawn):
-        print(f"{respawn.player} is offline; its spawnpoint is still the scene's. The next restore puts it back.", file=sys.stderr)
+        print(f"{player} is offline; its spawnpoint is still the scene's. The next restore puts it back.", file=sys.stderr)
         return
-    RESPAWN_RECORD.unlink()
+    record.unlink()
 
 
 @contextmanager
