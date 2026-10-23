@@ -16,7 +16,7 @@ import { type BadSpec, brokerSocketAt, type Container, type ExecutionToken, exec
 import { codeRevision, hostVersions, type Manifest, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
 import type { ActionOutcome, RuntimeRequest, RuntimeResults } from "./protocol.ts";
 import { type Repl, startRepl } from "./repl.ts";
-import { type Json, openTraceFile, readTraceFile, spanId, type TraceLine } from "./trace.ts";
+import { type Json, openTraceFile, spanId, type Trace, type TraceLine } from "./trace.ts";
 
 /** The SDK's own directory, copied into each run. */
 const SDK_SOURCE = resolve(import.meta.dir, "..", "..", "mcsdk");
@@ -114,7 +114,7 @@ export type Host = {
 	start(token: ExecutionToken | null, command: string[], interactive: boolean): Promise<Result<Container<"pipe">, Refused | BadSpec>>;
 	/** Stores `text` once under its sha256 in the records. */
 	blob(text: string): BlobRef;
-	/** The log lines an execution sent, from the trace. */
+	/** The log lines an execution sent, as the trace has them. */
 	logOf(execution: string): TraceLine[];
 };
 
@@ -250,8 +250,25 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		return failed(`the game's control session: ${started.error.message}`);
 	}
 
+	const logs = new Map<string, TraceLine[]>();
+
+	const traceKeepingLogs: Trace = {
+		write: (line) => {
+			const written = trace.value.write(line);
+
+			if (written.isOk() && line.kind === "log" && line.execution !== null) {
+				const lines = logs.get(line.execution);
+
+				if (lines === undefined) logs.set(line.execution, [line]);
+				else lines.push(line);
+			}
+
+			return written;
+		},
+	};
+
 	const forks = createForks();
-	const broker = await startBroker({ forks, ai: aiOptions.value === null ? undefined : createAi(aiOptions.value), run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: trace.value, game });
+	const broker = await startBroker({ forks, ai: aiOptions.value === null ? undefined : createAi(aiOptions.value), run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
 
 	if (broker.isErr()) {
 		await game.close();
@@ -300,7 +317,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 			return { sha256, bytes: Buffer.byteLength(text) };
 		},
-		logOf: (execution) => readTraceFile(layout.trace).filter((line) => line.execution === execution && line.kind === "log"),
+		logOf: (execution) => [...(logs.get(execution) ?? [])],
 	};
 
 	const programs = startPrograms(host);

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
@@ -234,6 +234,20 @@ describe("jobs, against the game simulator", () => {
 		expect(blob(record?.stdout?.sha256 ?? "")).toBe(`args {"steps":3}\nduration\n`);
 		expect(record?.controlHeld).toHaveLength(1);
 		expect(JSON.parse(readFileSync(join(t.runtime.layout.jobs, `${job}.json`), "utf8"))).toEqual(record);
+	});
+
+	test("a job's status does not slow down as the run's trace grows", async () => {
+		t.write("waits.ts", "await Bun.sleep(60_000);\n");
+		const { job } = (await t.runtime.program.run(run("waits.ts", { takeControl: false }))).unwrap();
+		const at = new Date().toISOString();
+		const noise: TraceLine = { run: "run-1", execution: "another", span: "noise", parent: null, kind: "log", name: "probe.noise", start: at, end: at, status: "ok", attrs: {} };
+
+		appendFileSync(t.runtime.layout.trace, `${JSON.stringify(noise)}\n`.repeat(100_000));
+		const started = performance.now();
+
+		for (let read = 0; read < 20; read++) expect(t.runtime.program.status(job)?.log).toEqual([]);
+		expect(performance.now() - started).toBeLessThan(250);
+		await t.runtime.program.cancel(job, "cancel");
 	});
 
 	test("a job that throws failed; one whose process is killed crashed; one past its time limit timed out", async () => {
