@@ -8,6 +8,7 @@ import { AI_SCHEMAS, type AiResults } from "./ai-protocol.ts";
 import { ForkSchema, ForkAnswerSchema } from "./fork.ts";
 import { EventsReadSchema } from "./events.ts";
 import type { EventsBatch } from "../../mcsdk/src/events.ts";
+import type { WireObservation } from "../../mcsdk/src/client.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
 export const PROTOCOL_VERSION = 1;
@@ -31,7 +32,7 @@ const MoveArgs = { forward: Axis, strafe: Axis, gait: Type.Optional(Type.Union([
 
 const LookArgs = { yaw: Type.Number({ minimum: -180, maximum: 180 }), pitch: Type.Number({ minimum: -90, maximum: 90 }) };
 
-const ObserveArgs = { reads: Type.Optional(Type.Array(HelperRead, { maxItems: 3 })) };
+const ObserveArgs = { reads: Type.Optional(Type.Array(HelperRead, { maxItems: 3 })), pixels: Type.Optional(Type.Boolean()) };
 
 /** Chat as a player can type it: not blank, no control character, DEL or section sign (the server disconnects a client that sends one). */
 const ChatText = Type.String({ maxLength: 256, pattern: "^[^\\u0000-\\u001f\\u007f\\u00a7]*[^\\s\\u0000-\\u001f\\u007f\\u00a7][^\\u0000-\\u001f\\u007f\\u00a7]*$" });
@@ -109,7 +110,7 @@ export type SandboxResults = AiResults & {
 	"mind.fork": string;
 	ping: { pong: true };
 	hello: { run: string; execution: string; protocol: number };
-	observe: sdk.Observation;
+	observe: WireObservation;
 	"events.read": EventsBatch;
 	move: ActionOutcome;
 	look: ActionOutcome;

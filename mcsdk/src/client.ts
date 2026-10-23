@@ -5,7 +5,7 @@ import type { ActionSummary } from "./execution.ts";
 import { aiMembers, type AiRequest } from "./ai.ts";
 import { type InteractCore, type InteractRequest, interactCore } from "./interact.ts";
 import { createEvents, createWaitFor, type Events, type EventsArgs, type WaitFor } from "./events.ts";
-import type { Applied, ControlStatus, HelperRead, LookArgs, MoveArgs, Observation, ObserveArgs, Outcome, PlumbingError } from "./types.ts";
+import type { Applied, ControlStatus, HelperRead, LookArgs, MoveArgs, Observation, ObservationFor, ObserveArgs, Outcome, PlumbingError } from "./types.ts";
 
 /** The broker protocol this SDK speaks. */
 const PROTOCOL = 1;
@@ -17,12 +17,15 @@ type Request = ForkRequest | AiRequest | ({ kind: "events.read" } & EventsArgs) 
 
 type GameAction = Extract<Request, { kind: "move" | "look" | "say" | "stop" | "interact" | "gui.click" }>;
 
+/** An observation as the broker sends it: the pixels' bytes are base64. */
+export type WireObservation = Observation & { pixels?: { width: number; height: number; rgba: string } };
+
 type Answer = { id: string; ok: true; result: unknown } | { id: string | null; ok: false; error: Refusal };
 
 export type Core = InteractCore & {
 	readonly events: Events;
-	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack. A helper read in `reads` that the run has off is `ReadOff`. */
-	observe(args?: ObserveArgs): Promise<Outcome<Observation>>;
+	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack, and with `pixels: true` the frame's pixels. A helper read in `reads` that the run has off is `ReadOff`. */
+	observe<A extends ObserveArgs = ObserveArgs>(args?: A): Promise<Outcome<ObservationFor<A>>>;
 	/** Holds the keys for `durationMs` and resolves when the hold ends, with how it ended. */
 	move(args: MoveArgs): Promise<Outcome<Applied>>;
 	/** Turns the camera by relative degrees and resolves when the client applied the turn. */
@@ -185,11 +188,16 @@ export const connectAs = (socketPath: string, token: () => string): Mcsdk => {
 
 	const core: Core = {
 		events,
-		observe: async (args = {}) => {
-			const answer = await call({ kind: "observe", ...args }, args.reads ?? []);
+		observe: async <A extends ObserveArgs = ObserveArgs>(args?: A): Promise<Outcome<ObservationFor<A>>> => {
+			const answer = await call({ kind: "observe", ...args }, args?.reads ?? []);
 
-			// SAFETY: the broker answers `observe` with an `Observation`, and `hello` checked it speaks this protocol.
-			return answer.ok ? { ok: true, value: answer.result as Observation } : answer;
+			if (!answer.ok) return answer;
+			// SAFETY: the broker answers `observe` with a `WireObservation` that has `pixels` exactly when asked, and `hello` checked it speaks this protocol.
+			const { pixels, ...observation } = answer.result as WireObservation;
+			const value = pixels === undefined ? observation : { ...observation, pixels: { width: pixels.width, height: pixels.height, rgba: new Uint8Array(Buffer.from(pixels.rgba, "base64")) } };
+
+			// SAFETY: see above; `value` has `pixels` exactly when `args` asked for them.
+			return { ok: true, value: value as ObservationFor<A> };
 		},
 		move: (args) => act({ kind: "move", ...args }),
 		look: (args) => act({ kind: "look", ...args }),
