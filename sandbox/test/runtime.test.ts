@@ -121,6 +121,17 @@ describe("the REPL, against the game simulator", () => {
 		);
 	}, 60_000);
 
+	test("stopping the REPL answers the running evaluation as cancelled, after its keys are released", async () => {
+		const { repl } = t.runtime;
+		const walking = repl.eval(evaluation(`import { mcsdk } from "mcsdk"; await mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 8000 })`, { takeControl: true }));
+
+		await waitFor(() => t.sim.heldKeys.length > 0);
+		await repl.stop();
+		await waitFor(() => t.sim.heldKeys.length === 0, HANDOFF_MS);
+		expect(t.sim.heldKeys).toEqual([]);
+		expect((await Promise.race([walking, Bun.sleep(300).then(() => null)]))?.unwrap()).toMatchObject({ ok: false, error: { kind: "cancelled" } });
+	});
+
 	test("an evaluation stuck in a loop is killed after its timeout, and the next one starts a new REPL with no state", async () => {
 		const { repl } = t.runtime;
 

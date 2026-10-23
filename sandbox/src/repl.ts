@@ -15,6 +15,7 @@ export type Repl = {
 	eval(request: EvalRequest): Promise<Result<EvalResult, EvalRefused>>;
 	/** Cancels the running evaluation, if any. */
 	cancel(): Promise<void>;
+	/** Ends the newest evaluation's execution, answering it as cancelled if it runs, then kills the worker. */
 	stop(): Promise<void>;
 };
 
@@ -214,6 +215,16 @@ export const startRepl = (host: Host): Repl => {
 			if (newest !== null && !newest.done) await abandon(newest, "cancelled", "the evaluation was cancelled");
 		},
 		stop: async () => {
+			const last = newest;
+
+			newest = null;
+
+			if (last !== null) {
+				active?.results.delete(last.n);
+				await host.end(last.execution);
+				answer(last, failed("cancelled", "the REPL stopped"));
+			}
+
 			const live = worker === null ? null : (await worker).unwrapOr(null);
 
 			if (live !== null) await stopWorker(live);
