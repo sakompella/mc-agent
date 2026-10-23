@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-10-09
-- Approved by: the user (from OWNER_RULES.md, 2026-10-09)
+- Approved by: the user (from OWNER_RULES.md, 2026-10-09; workers, review and merges updated by the user, 2026-10-23)
 
 These rules were in `docs/OWNER_RULES.md` (first in HANDOFF.md's hard rules, 2026-10-09) until 2026-10-15, when they moved here and the file was removed.
 
@@ -14,7 +14,9 @@ Agents and the workers they start need a few standing rules for how to work in t
 
 Workers and verification:
 
-- Workers use Sonnet 5.5 at medium effort or higher for real work.
+- Workers are Opus (`claude/claude-opus-5-5`) or Sol (`gpt/gpt-6.1-sol`), at up to medium effort. High effort is for hard tasks only.
+- Sol does the reviews. Sonnet (`claude/claude-sonnet-5-5`) at low effort is fine for docs-only work.
+- Every branch is cross-reviewed by Opus and by Sol (by Sonnet instead of one of them for docs-only work) until both approve. Then it is merged with an explicit `--no-ff` merge commit (the user, 2026-10-23).
 - Verify every worker's output yourself before reporting. Run the tests, read the diffs and check live state.
 
 Commits:
@@ -32,4 +34,4 @@ Working:
 
 `AGENTS.md`, under "Rules that are easy to break", repeats the commit lines as the always-loaded summary. This ADR records where they came from.
 
-The rest of the old file already lives in `RUNBOOK.md` and `CONTEXT.md` for machines, ADR-0003 (server), ADR-0005 (player name) and ADR-0030 (what the model sees). Its other lines were out of date and were dropped. The ban on Jev-like decision models was lifted by ADR-0006's 2026-10-10 amendment and ADR-0019. The note that the server was moving to another host ended when the move was done (see `RUNBOOK.md` and `CONTEXT.md`).
+The rest of the old file already lives in `RUNBOOK.md` and `CONTEXT.md` for machines, ADR-0003 (server), ADR-0005 (player name) and ADR-0030 (what the model sees). Its other lines were out of date and were dropped. The ban on Jev-like decision models was lifted on 2026-10-10 (ADR-0019). The note that the server was moving to another host ended when the move was done (see `RUNBOOK.md` and `CONTEXT.md`).
