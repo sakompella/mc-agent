@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import { createModels } from "@earendil-works/pi-ai";
+import { claudeProvider } from "../src/claude.ts";
 import { RATE_LIMIT_POLICY, type RateLimitHooks, rateLimitedFetch, retryAfterMs } from "../src/rate-limit.ts";
-import { inModelCall, type Span, type Trace } from "../src/trace.ts";
+import { inModelCall, type Span, type Trace, tracedFetch } from "../src/trace.ts";
 
 /** A refusal as the fake service sends it: the status, and the `Retry-After` seconds when it names one. */
 type Refused = { status: 429 | 529; retryAfterS: number | null };
@@ -102,6 +104,40 @@ describe("rateLimitedFetch", () => {
 		const pending = rateLimitedFetch(send, { onWait: () => abort.abort(new Error("turn ended")), onGiveUp: () => undefined })("http://model.test", { method: "POST", body: "x", signal: abort.signal });
 		await expect(pending).rejects.toThrow("turn ended");
 		expect(bodies).toHaveLength(1);
+	});
+});
+
+describe("the mind through a rate-limited fetch", () => {
+	test("a 429 is waited out under the mind's call and the turn gets its reply, with the refusal, the wait and the answer each a span", async () => {
+		const reply = 'event: message_start\ndata: {"type":"message_start","message":{"id":"m","type":"message","role":"assistant","model":"claude-opus-5-5","content":[],"stop_reason":null,"usage":{"input_tokens":1,"output_tokens":0}}}\n\nevent: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\nevent: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}\n\nevent: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\nevent: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}\n\nevent: message_stop\ndata: {"type":"message_stop"}\n\n';
+		let requests = 0;
+
+		const server = Bun.serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch: async (request) => {
+				await request.text();
+				requests += 1;
+
+				return requests === 1 ? new Response('{"type":"error","error":{"type":"rate_limit_error"}}', { status: 429, headers: { "retry-after": "0" } }) : new Response(reply, { headers: { "content-type": "text/event-stream" } });
+			},
+		});
+
+		try {
+			const spans: Span[] = [];
+			const trace: Trace = { now: () => performance.now(), write: (span) => spans.push(span) };
+			const waits: string[] = [];
+			const send = rateLimitedFetch(tracedFetch(trace), { onWait: ({ service }) => waits.push(service), onGiveUp: () => undefined }, { trace });
+			const claude = claudeProvider({ baseUrl: `http://127.0.0.1:${server.port}`, apiKey: "not-a-key" }, trace, undefined, send);
+			const models = createModels();
+			models.setProvider(claude);
+			const answer = await models.streamSimple(claude.getModels()[0]!, { systemPrompt: "Play.", messages: [{ role: "user", content: "go", timestamp: 0 }] }, { maxTokens: 64 }).result();
+			expect([answer.stopReason, answer.content]).toEqual(["stop", [{ type: "text", text: "hello" }]]);
+			expect(waits).toEqual(["mind"]);
+			expect(spans.map((s) => [s.span, s.span === "model" ? s.status : null])).toEqual([["model", 429], ["rate-limit", null], ["model", 200]]);
+		} finally {
+			void server.stop(true);
+		}
 	});
 });
 

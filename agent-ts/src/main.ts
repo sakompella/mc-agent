@@ -12,7 +12,8 @@ const USAGE = `usage: bun run start "<objective>" [--seconds N] [--log FILE] [--
        bun run start --session [--init FILE] [--seconds N] [--mind MODEL] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid [--no-grid-names] [--grid-ahead 5-10] [--grid-from 0|1]] [--crosshair] [--entities] [--stop-hands-back] [--scan-hands-back 90-1080] [--mind-observe-seconds 1-300] [--search-guidance] [--look-around] [--reconsider-ends-turn] [--png-level 0-9]
        bun run start --sim [--minutes N] [--store FILE]
 Live: the agent plays the real game through the lamo bridge. The objective, with a request to say when it is done, is the opening message. The episode ends after
---seconds (default 60), when the agent claims it is done, or on SIGINT or SIGTERM. The last stdout line is "outcome: reached|time|stopped".
+--seconds (default 60), when the agent claims it is done, or on SIGINT or SIGTERM. The last stdout line is "outcome: reached|time|stopped|rate-limited".
+A 429 or 529 from a model service is waited out (its Retry-After, else 2 s doubling to 60 s) and the request sent again; after 3 min of refusals the run ends as rate-limited.
 --session: an open session with no objective. A claim does not end it; only --seconds or a signal does.
 --init: the text of this file, without its final newline, is the opening message of a session. Without it the opening message is empty.
 Chat: every chat message the game client receives reaches the agent once as a chat event, and the agent's say tool goes to game chat through the mod.

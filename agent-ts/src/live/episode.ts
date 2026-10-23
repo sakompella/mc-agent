@@ -19,6 +19,7 @@ import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
 import type { ActionMode, ControllerPath, WorldPath } from "../domain.ts";
 import { type CallUsage, type ControlPolicy, type GuiPolicy, INSTINCT_CHOICE_SET, type PolicyResult, type ReviewPolicy } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
+import { rateLimitedFetch } from "../rate-limit.ts";
 import { inModelCall, tracedFetch } from "../trace.ts";
 import { AgentRuntime } from "../runtime.ts";
 import { readStanding } from "../standing.ts";
@@ -51,8 +52,11 @@ export const MOVEMENT_BACKENDS = ["sonnet", "haiku"] as const;
 
 export type MovementBackend = (typeof MOVEMENT_BACKENDS)[number];
 
-/** How an episode ended, as the last stdout line says it: the agent claimed it was done, the time ran out, or someone stopped it. */
-export type EpisodeOutcome = "reached" | "time" | "stopped";
+/**
+ * How an episode ended, as the last stdout line says it: the agent claimed it was done, the time ran out, someone stopped it, or a model
+ * service refused it for longer than the rate-limit bound (`rate-limit.ts`).
+ */
+export type EpisodeOutcome = "reached" | "time" | "stopped" | "rate-limited";
 
 /** The opening message for a liveeval episode: the objective, and how to say it is done. */
 export const objectiveOpening = (objective: string): string => `${objective}. When you have done it, say so with say and set claim.`;
@@ -159,7 +163,8 @@ const instinctModel = (instinct: InstinctBackend, claudeBaseUrl: string) => {
 
 /**
  * One live run. A liveeval episode has an objective, sent as the opening message, and ends at the time limit, when the agent claims it is
- * done, or on SIGINT or SIGTERM. An open session has no objective and ends only at the time limit or on a signal. In both, every chat
+ * done, or on SIGINT or SIGTERM. An open session has no objective and ends only at the time limit or on a signal. Either ends early when a
+ * model service refuses its calls for longer than the rate-limit bound; shorter refusals are waited out, each wait an event. In both, every chat
  * message the game client receives reaches the agent once as a chat event. Every key is released at the end. The run directory gets the manifest, every model
  * call, the session events, the frames the decisions used and the agent's own sqlite store.
  */
@@ -207,9 +212,29 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	});
 
 	const trace = recorder.trace();
-	const send = tracedFetch(trace);
+	let claimed = false;
+	let rateLimited = false;
+	let wake: () => void = () => undefined;
+
+	const ended = new Promise<void>((resolve) => {
+		wake = resolve;
+	});
+
+	const send = rateLimitedFetch(
+		tracedFetch(trace),
+		{
+			onWait: ({ service, status, waitMs, retryAfterMs, limitedForMs }) => recorder.event("rate_limit_wait", { service, status, wait_ms: waitMs, retry_after_ms: retryAfterMs, limited_for_ms: limitedForMs }),
+			onGiveUp: ({ service, status, limitedForMs }) => {
+				recorder.event("rate_limit_give_up", { service, status, limited_for_ms: limitedForMs });
+				console.error(`${service} was refused (HTTP ${status}) for ${Math.round(limitedForMs / 1000)} s: ending the run as rate-limited`);
+				rateLimited = true;
+				wake();
+			},
+		},
+		{ trace },
+	);
 	const models = createModels();
-	models.setProvider(claudeProvider(endpoint, trace, mindModel.id));
+	models.setProvider(claudeProvider(endpoint, trace, mindModel.id, send));
 	models.setProvider(options.instinct === "haiku" ? haikuMockProvider({ endpoint, fetch: send }) : deciderProvider({ fetch: send }));
 	const store = new FrameStore();
 	const readFrame = (image: Parameters<FrameStore["read"]>[0]) => store.read(image).unwrapOr(new Uint8Array());
@@ -297,13 +322,6 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 
 	const wallOffset = Date.now() - systemClock.now();
 	const steps = new StepLog(stepsFile, (at: Instant) => wallOffset + at, (path, sha) => costs.get(path, sha));
-	let claimed = false;
-	let wake: () => void = () => undefined;
-
-	const ended = new Promise<void>((resolve) => {
-		wake = resolve;
-	});
-
 	const onReply = (message: AssistantMessage): void => {
 		const latencyMs = message.durationMs ?? 0;
 		steps.reply({ latencyMs, usage: { input_tokens: message.usage.input + message.usage.cacheWrite, output_tokens: message.usage.output, cache_read_input_tokens: message.usage.cacheRead } });
@@ -395,7 +413,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	const timer = setTimeout(wake, options.seconds * 1000);
 	await ended;
 	clearTimeout(timer);
-	const outcome: EpisodeOutcome = stopped ? "stopped" : claimed ? "reached" : "time";
+	const outcome: EpisodeOutcome = stopped ? "stopped" : rateLimited ? "rate-limited" : claimed ? "reached" : "time";
 	await runtime.shutdown();
 	await runtime.controller.root.abort(background, { background: true }).catch(() => undefined);
 	await runtime.controller.close().catch(() => undefined);

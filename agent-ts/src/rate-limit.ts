@@ -67,7 +67,7 @@ export function rateLimitedFetch(send: typeof globalThis.fetch, hooks: RateLimit
 				return response;
 			}
 
-			await response.body?.cancel();
+			await response.arrayBuffer();
 			hooks.onWait({ ...refusal, waitMs });
 			const at = trace.now();
 
