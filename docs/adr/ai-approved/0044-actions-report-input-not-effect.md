@@ -13,7 +13,7 @@ An SDK could answer `move` with how far the player went, or `look` with the new 
 A game action returns only one of these:
 
 - the input went out and the client applied it;
-- a plumbing error: no control, a bad argument, a stale or foreign command, the client is gone.
+- a typed plumbing error, such as no control or a bad argument (the full list is in the SDK spec, #75).
 
 It never returns distance moved, position, facing, whether a target was reached, or any other effect. The agent learns the effect from its next observation, which follows the fair-play limit (ADR-0030). The SDK provides no odometry.
 

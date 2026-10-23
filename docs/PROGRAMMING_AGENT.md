@@ -2,6 +2,15 @@
 
 The direction: an agent that writes and runs its own TypeScript programs. Decisions: ADR-0042 to ADR-0045, and the amended ADR-0005 and ADR-0012. The controller agent (`AGENT_DESIGN.md`) stays the default until the programming agent passes its tests and the user makes it the default. Status lives in GitHub Issues.
 
+## Specs
+
+The detail lives in four spec issues:
+
+- [#75](https://github.com/sakompella/mc-agent-tampering/issues/75): the `mcsdk` SDK and the agent runtime (REPL, saved programs, jobs, the main loop).
+- [#76](https://github.com/sakompella/mc-agent-tampering/issues/76): the broker protocol between the sandbox and the host.
+- [#77](https://github.com/sakompella/mc-agent-tampering/issues/77): run storage and traces.
+- [#78](https://github.com/sakompella/mc-agent-tampering/issues/78): a control session in the mod.
+
 ## The idea
 
 The controller agent's mind gives an instruction, and a controller (instinct in cruise, movement in careful) chooses each input. The programming agent writes TypeScript instead. It tries the SDK in a REPL, saves programs, runs them as jobs, reads their logs, and changes them when they fail. The harness gives it fair plumbing, model access and persistence, and almost nothing else. Navigation, gathering, crafting and recovery are the agent's own code. The failures measured with the controller agent (reached but never claimed, scanning at doorways, search drift, water) are its first test cases: the question is what the agent writes to get past them.
@@ -67,7 +76,7 @@ The smallest end-to-end proof:
 5. One trace file per run, with ids, and the evaluator's files in a directory the agent cannot reach.
 6. A short live demonstration on one of the measured failure scenes: the agent reads the SDK docs, writes a program, runs it, reads its log, revises it, and records any friction in PaperCut; a chat message preempts the job; a killed job lets go of the keys within one lease.
 
-While the broker is the only process with the bridge token, the mod-side control session can wait for the next slice.
+While the broker is the only process with the bridge token, the mod-side control session (#78) can wait for the next slice.
 
 ## Versions
 

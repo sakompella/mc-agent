@@ -12,11 +12,11 @@ Programs the agent writes need model help in three different ways: a one-off que
 
 Agent code gets three AI APIs, kept separate:
 
-1. **A standard LLM call with a clean context** (`llm.generate`). A prompt and optional images go in. Text comes out, or a TypeBox-typed object when a schema is given. No conversation history comes with it.
-2. **A typesafe decision call in the Jev style** (`decision.query`, the TypeSafe Jev and Decider request shape). The caller declares a fixed set of typed choices. The answer is the chosen option and a probability for each choice. It is not a general model API.
-3. **A fork of the main loop** (`mind.fork`). A stateful conversation starts from a committed snapshot of the main conversation, with its own history and its own tool policy: inherited tools stay defined, disabled ones return `ToolDisabled`, task tools may be added. Its result returns to the program that awaited it. A fork never gets its own control of the player; game input goes through the same ownership as everything else.
+1. **A standard LLM call with a clean context** (`llm.generate`). No conversation history comes with it.
+2. **A typesafe decision call in the Jev style** (`decision.query`, the TypeSafe Jev and Decider request shape). The caller declares a fixed set of typed choices and gets the chosen one with a probability for each. It is not a general model API.
+3. **A fork of the main loop** (`mind.fork`). A stateful conversation from a committed snapshot of the main conversation, with its own history and tool policy. Its result returns to the program that awaited it. A fork never gets its own control of the player; game input goes through the same ownership as everything else.
 
-All three are traced (model, latency, tokens, cost, the calling job and span) and take a model alias that the runtime resolves. Claude and GPT go through their configured endpoints (ADR-0007); decision models go through OpenRouter (ADR-0019). Spend and concurrency are bounded per run as loop guards.
+All three are traced and take a model alias that the runtime resolves. Claude and GPT go through their configured endpoints (ADR-0007); decision models go through OpenRouter (ADR-0019). Spend and concurrency are bounded per run as loop guards. Each call's arguments and answer are in the SDK spec (#75); the broker's routing and caps are in the broker spec (#76).
 
 ## Consequences
 
