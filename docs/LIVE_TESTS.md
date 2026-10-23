@@ -27,7 +27,7 @@ The agent is `bun --env-file=.env run agent-ts/src/main.ts`, run from the repo r
 
 These three are seed 0 of the families `gold`, `lava` and `search` below. Every scenario run is `Scene.from_seed(family, seed)`.
 
-A run backs up the test area to a box 2000 blocks east at y = 200 (forceloaded, open sky, so it shades nothing), builds the scene, runs the loop, scores it and restores the area. `restore` does nothing unless `logs/agent/live_world_changes.json` exists. `immediate_respawn` is on only during runs. A run or session also sets the player's spawnpoint to its start pose, so a death respawns there and not at the world spawn (which in some scenes is inside the hazard). The spawnpoint it had is recorded first in `logs/agent/live_respawn.json` and put back by every restore. Java has no command to clear a spawnpoint, so a player with none gets the world spawn back.
+A run backs up the test area to a box 2000 blocks east at y = 200 (forceloaded, open sky, so it shades nothing), builds the scene, runs the loop, scores it and restores the area. `restore` does nothing unless `logs/agent/live_world_changes.json` exists. `immediate_respawn` is on only during runs. A run or session also sets the player's spawnpoint to its start pose, so a death respawns there and not at the world spawn (which in some scenes is inside the hazard). The spawnpoint it had is recorded first in `logs/agent/live_respawn.json` and put back by every restore (another player's record, such as an early-game test name's, is a file beside it, `live_respawn_<name>.json`, so one player's record never stands in for another's). Java has no command to clear a spawnpoint, so a player with none gets the world spawn back.
 
 ## Test bots
 
@@ -264,7 +264,7 @@ The scene has no objective of its own (it is `""`); the task gives it. `python -
 
 ### Running a task
 
-Before the contestant starts the evaluator parks the player, heals it, sets noon, clear weather and peaceful, sets survival, clears the inventory, revokes every advancement and puts the player on the start pose. It then checks that the player holds none of the six milestones below and stops with `StartNotClean` if it does (a clear that did not take would score a stale advancement as done). The spawnpoint is set to the start and put back at the end, the arena is saved and restored, and dropped items inside the box are removed at the restore. `immediate_respawn` is on during the run for the agent and the human alike. The player's inventory and advancements are cleared and are **not** restored, and the player is left in survival at the arena spawn. That is why a human never plays as a real player (next section).
+Before the contestant starts the evaluator parks the player, heals it, sets noon, clear weather and peaceful, sets survival, clears the inventory, revokes every advancement and puts the player on the start pose. It then checks that the player holds none of the six milestones below and stops with `StartNotClean` if it does (a clear that did not take would score a stale advancement as done). The spawnpoint is set to the start and put back at the end (a test name that is offline then cannot take it back: its record is dropped and it keeps the scene's spawnpoint, which is harmless for a throwaway name; the agent's player keeps its record and gets the spawnpoint at the next restore), the arena is saved and restored, and dropped items inside the box are removed at the restore. `immediate_respawn` is on during the run for the agent and the human alike. The inventory is cleared again when the run ends, so no later run starts with what this one made; advancements are **not** restored, and the player is left in survival at the arena spawn. When a human plays, the agent's player (`lamo`) is parked out of the arena for the run and sent to the arena spawn afterwards. That is why a human never plays as a real player (next section).
 
 Once a second the evaluator asks the server, over RCON and never visible to the player, how many of each milestone the player carries (`clear <player> <item> 0`, which removes nothing) and whether its advancement is true (`execute if entity @a[name=<player>,advancements={...=true}]`):
 
@@ -279,7 +279,7 @@ Once a second the evaluator asks the server, over RCON and never visible to the 
 
 A task is done when its goal item is carried or its advancement is true. Each milestone's time is the first poll that saw it, in seconds after the contestant started, so it is late by up to a second and a little more. A milestone made and used up between two polls (a log turned into planks) is missed; the three with an advancement are not, because the advancement stays true.
 
-The agent is stopped when the task is done, so its counts run up to that moment. The run ends at the first of: `done`, `time` (the cap), `contestant-ended` (the agent exited by itself; one last poll counts) and `stopped` (Ctrl-C; the score so far is kept).
+The agent is stopped when the task is done (SIGTERM, then SIGKILL after 10 s if it is still running), so its counts run up to that moment, and the arena is put back even when stopping it fails. The run ends at the first of: `done`, `time` (the cap), `contestant-ended` (the agent exited by itself; one last poll counts) and `stopped` (Ctrl-C; the score so far is kept).
 
 | Field of `result.json` | Meaning |
 | --- | --- |
