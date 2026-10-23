@@ -175,16 +175,25 @@ def write_positions(path: Path, started_wall: float, samples: list[Sample], scen
 RATE_LIMITED = re.compile(r"^429\b|\bHTTP 429\b|rate_limit_error")
 
 
-def rate_limited_calls(calls: Path) -> int:
-    """Model calls of a run (`calls.jsonl`) that the service refused with HTTP 429."""
-    if not calls.exists():
-        return 0
+def rate_limited_calls(run_dir: Path) -> int:
+    """Model requests of a run that a service refused with HTTP 429: the calls in `calls.jsonl` that failed with one, and the refusals the
+    agent waited out before sending the request again (`rate_limit_wait` in `events.jsonl`, a 429 or a 529)."""
     count = 0
-    for line in calls.read_text().splitlines():
-        error = json.loads(line).get("error") if line.strip() else None
+    for line in _json_lines(run_dir / "calls.jsonl"):
+        error = line.get("error")
         message = error.get("message", "") if isinstance(error, dict) else error
         count += isinstance(message, str) and bool(RATE_LIMITED.search(message))
-    return count
+    return count + sum(line.get("kind") == "rate_limit_wait" for line in _json_lines(run_dir / "events.jsonl"))
+
+
+def _json_lines(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+
+
+def result_status(result: dict) -> str:
+    """`rate-limited` for a run that is not a valid score, because a model service refused some of its requests or the agent ended it as
+    rate-limited; else `ok`."""
+    return "rate-limited" if (result.get("rate_limited_calls") or 0) > 0 or result.get("agent_outcome") == "rate-limited" else "ok"
 
 
 def log_stats(path: str) -> dict:
@@ -746,7 +755,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
     stats["decisions_per_s"] = round(stats.pop("decisions") / run_s, 2)
     stats |= control_stats(run_dir / "events.jsonl")
     stats["movement_held_share"] = None if stats["movement_held_s"] is None else round(stats["movement_held_s"] / run_s, 3)
-    stats["rate_limited_calls"] = rate_limited_calls(run_dir / "calls.jsonl")
+    stats["rate_limited_calls"] = rate_limited_calls(run_dir)
     result = {
         "scenario": scene_id(scene),
         "family": scene.family,
@@ -772,6 +781,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
     scored = result["server"] if result["server"]["status"] == "ok" else result
     result |= claim_stats(run_dir / "events.jsonl", started_wall, scored["time_to_reach_s"], outcome)
     result["timings"] = timings.main_spans(run_dir)
+    result["status"] = result_status(result)
     (run_dir / "result.json").write_text(json.dumps(result))
     index_run(run_dir)
     return result

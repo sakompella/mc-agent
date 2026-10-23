@@ -570,6 +570,8 @@ AGENT = textwrap.dedent(
     open(log, "w").write("".join(json.dumps(s) + "\\n" for s in (step, step, {**step, "refused": "stale-basis"})))
     calls = [{"service": "mind"}, {"service": "mind"}, {"service": "mind"}, {"service": "movement-careful-sonnet"}]
     open(run_dir + "/calls.jsonl", "w").write("".join(json.dumps(c) + "\\n" for c in calls))
+    if "--waited" in sys.argv:
+        open(run_dir + "/events.jsonl", "w").write(json.dumps({"kind": "rate_limit_wait", "service": "mind", "status": 429}) + "\\n")
     stop = lambda *_: (print("outcome: stopped", flush=True), sys.exit(0))
     signal.signal(signal.SIGTERM, stop)
     if "--quits" in sys.argv:
@@ -602,7 +604,11 @@ class AgentFlow(Sandbox):
     def test_the_result_counts_mind_turns_model_calls_and_inputs_applied(self):
         result, _ = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
         self.assertEqual((result["mind_turns"], result["model_calls"]), (3, {"mind": 3, "movement-careful-sonnet": 1}))
-        self.assertEqual((result["inputs_applied"], result["inputs_refused"], result["cost_usd"], result["rate_limited_calls"]), (2, 1, None, 0))
+        self.assertEqual((result["inputs_applied"], result["inputs_refused"], result["cost_usd"], result["rate_limited_calls"], result["status"]), (2, 1, None, 0, "ok"))
+
+    def test_a_refusal_the_agent_waited_out_makes_the_result_rate_limited(self):
+        result, _ = self.play("table", self.agent("--waited"), TABLE_RUN, real_pause=0.05)
+        self.assertEqual((result["rate_limited_calls"], result["status"], result["done"]), (1, "rate-limited", True))
 
     def test_an_agent_that_quits_before_the_task_is_done_ends_the_run_with_one_last_poll(self):
         result, _ = self.play("table", self.agent("--quits"), [at(0, give("minecraft:oak_log"))], real_pause=0.3)

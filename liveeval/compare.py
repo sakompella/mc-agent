@@ -230,7 +230,7 @@ def execute(
                     outcome = _summary(result)
             except Exception as error:  # noqa: BLE001 - every cause becomes a recorded reason, and KeyboardInterrupt still stops the loop
                 failure = failure_of(error)
-                if failure["kind"] == "agent" and run.rate_limited_calls(Path(row["run_dir"]) / "calls.jsonl") > 0:
+                if failure["kind"] == "agent" and run.rate_limited_calls(Path(row["run_dir"])) > 0:
                     failure["kind"] = "rate-limit"
                 # A run without the player or without the model service is not an attempt: it costs no retry, and the loop runs it again.
                 row.update(status="not-run" if failure["kind"] in ("offline", "rate-limit") else "failed", failure=failure, result=None)

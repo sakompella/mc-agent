@@ -56,6 +56,11 @@ CLAIMING_AGENT = AGENT.replace(
         """
     ),
 ).replace("time.sleep(1.5)", "time.sleep(0.8)")
+WAITED_OUT_AGENT = AGENT.replace(
+    'print("outcome: time")',
+    'open(os.environ["LAMO_RUN_DIR"] + "/events.jsonl", "w").write(json.dumps({"t": "x", "kind": "rate_limit_wait", "service": "mind", "status": 429}) + "\\n")\nprint("outcome: time")',
+)
+GAVE_UP_AGENT = AGENT.replace('print("outcome: time")', 'print("outcome: rate-limited")')
 SILENT_AGENT = "import sys; sys.exit(3)"
 
 
@@ -212,6 +217,15 @@ class FullSession(SessionCase):
             self.assertIn(key, result)
         self.assertEqual((result["lava_entries"], result["fluid_s"], result["damage_by_cause"]), (None, None, None), "the sampler cannot see these")
         self.assertEqual(result["claims"]["count"], 0)
+
+    def test_a_session_with_a_rate_limited_model_call_or_ended_as_rate_limited_says_so_and_cannot_pass(self):
+        for agent, calls, status in ((AGENT, 0, "ok"), (WAITED_OUT_AGENT, 1, "rate-limited"), (GAVE_UP_AGENT, 0, "rate-limited")):
+            with self.subTest(status=status, calls=calls):
+                result = self.play(FakeWorld(AREA, at_target), agent)
+                self.assertEqual((result["rate_limited_calls"], result["status"]), (calls, status))
+                if status == "rate-limited":
+                    self.assertFalse(result["gate"]["complete"])
+                shutil.rmtree(self.root / "runs")
 
     def test_the_agent_is_started_as_an_open_session_with_the_arms_flags_and_a_run_directory(self):
         self.play(FakeWorld(AREA, at_target))

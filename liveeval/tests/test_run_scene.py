@@ -64,6 +64,11 @@ CLAIM_AGENT = textwrap.dedent(
     """
 )
 ARGV_AGENT = AGENT.replace('print("outcome: time")', 'open(os.environ["LAMO_RUN_DIR"] + "/argv.json", "w").write(json.dumps(sys.argv[1:]))\nprint("outcome: time")')
+WAITED_OUT_AGENT = AGENT.replace(
+    'print("outcome: time")',
+    'open(os.environ["LAMO_RUN_DIR"] + "/events.jsonl", "w").write(json.dumps({"t": "x", "kind": "rate_limit_wait", "service": "mind", "status": 429, "wait_ms": 2000}) + "\\n")\nprint("outcome: time")',
+)
+GAVE_UP_AGENT = AGENT.replace('print("outcome: time")', 'print("outcome: rate-limited")')
 NO_EVENTS_CLAIM_AGENT = AGENT.replace('print("outcome: time")', 'print("outcome: reached")')
 SILENT_AGENT = "import sys; sys.exit(3)"
 real_sleep = time.sleep
@@ -188,6 +193,14 @@ class RunScene(unittest.TestCase):
         self.assertEqual((result["stale_starts"], result["movement_held_s"]), ({"movement": 1}, 0.25))
         self.assertAlmostEqual(result["movement_held_share"], 0.25 / result["run_s"], delta=0.05)
         self.assertEqual(json.loads(files["result.json"])["stale_starts"], {"movement": 1})
+
+    def test_a_run_with_a_refusal_the_agent_waited_out_or_one_it_ended_as_rate_limited_is_not_a_valid_score(self):
+        for agent, calls, status in ((AGENT, 0, "ok"), (WAITED_OUT_AGENT, 1, "rate-limited"), (GAVE_UP_AGENT, 0, "rate-limited")):
+            with self.subTest(status=status, calls=calls):
+                result, files, _ = self.run_it(agent, Scene.from_seed("gold", 0))
+                self.assertIsNotNone(result, f"the run failed: {files}")
+                self.assertEqual((result["rate_limited_calls"], result["status"]), (calls, status))
+                self.assertEqual(json.loads(files["result.json"])["status"], status)
 
     def test_an_agent_without_events_has_no_control_numbers(self):
         result, _, _ = self.run_it(AGENT, Scene.from_seed("gold", 0))

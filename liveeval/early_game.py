@@ -277,7 +277,7 @@ class Agent:
             "agent_outcome": outcome,
             "inputs_applied": steps["applied"],
             "inputs_refused": sum(steps["refusals"].values()),
-            "rate_limited_calls": run.rate_limited_calls(run_dir / "calls.jsonl"),
+            "rate_limited_calls": run.rate_limited_calls(run_dir),
             **model_use(run_dir / "calls.jsonl"),
         }
 
@@ -402,6 +402,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
         "left_region_s": watched.left_region_s,
         **contestant.report(run_dir),
     }
+    result["status"] = run.result_status(result)
     (run_dir / "result.json").write_text(json.dumps(result))
     run.index_run(run_dir)
     return result

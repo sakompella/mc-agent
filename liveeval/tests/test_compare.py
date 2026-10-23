@@ -231,13 +231,16 @@ class Resume(unittest.TestCase):
             self.assertEqual(waits, [120, 240, 480, 900, 900, 900])
             self.assertLessEqual(sum(waits), compare.RATE_LIMIT_GIVE_UP_S)
 
-    def test_rate_limited_calls_counts_only_429_refusals_in_either_error_shape(self):
+    def test_rate_limited_calls_counts_429_refusals_in_either_error_shape_and_every_refusal_the_agent_waited_out(self):
         with tempfile.TemporaryDirectory() as d:
-            calls = Path(d) / "calls.jsonl"
+            run_dir = Path(d)
+            self.assertEqual(run.rate_limited_calls(run_dir), 0)
             lines = [{"error": '429 {"type":"error","error":{"type":"rate_limit_error"}}'}, {"error": {"why": "transport", "message": "HTTP 429: slow down"}}, {"error": {"why": "timeout", "message": "took 5000 ms"}}, {"error": None}, {"usage": {}}]
-            calls.write_text("".join(json.dumps(line) + "\n" for line in lines))
-            self.assertEqual(run.rate_limited_calls(calls), 2)
-            self.assertEqual(run.rate_limited_calls(Path(d) / "absent.jsonl"), 0)
+            (run_dir / "calls.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
+            self.assertEqual(run.rate_limited_calls(run_dir), 2)
+            events = [{"kind": "rate_limit_wait", "service": "mind", "status": 429}, {"kind": "rate_limit_wait", "service": "mind", "status": 529}, {"kind": "turn"}]
+            (run_dir / "events.jsonl").write_text("".join(json.dumps(line) + "\n" for line in events))
+            self.assertEqual(run.rate_limited_calls(run_dir), 4)
 
     def test_an_agent_failure_without_a_429_still_uses_a_retry(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "RUNS_DIR", Path(d) / "runs"):

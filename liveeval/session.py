@@ -331,13 +331,14 @@ def finish(area: Area, arm: compare.Arm, seconds: float, played: Played) -> dict
         "fluid_s": fluid_seconds(ticks) if server else None,
         "claims": claim_stats(run.claim_walls(events_file) if events_file.exists() else [], tour.targets, scored, started_wall),
         "timings": timings.main_spans(run_dir),
+        "rate_limited_calls": run.rate_limited_calls(run_dir),
     }
     if played.failure:
         result |= {"status": "world-changed", "outcome": None, "failure": played.failure}
     else:
         try:
             result["outcome"] = run.agent_outcome_line(played.agent, run_dir / "agent.stderr.log")
-            result["status"] = "ok"
+            result["status"] = run.result_status({**result, "agent_outcome": result["outcome"]})
         except run.RunFailed as failed:
             result |= {"status": "agent-failed", "outcome": None, "failure": str(failed)}
     complete = (
