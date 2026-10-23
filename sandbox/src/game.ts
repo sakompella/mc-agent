@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import { EventStream } from "./events.ts";
 import type { Clock } from "../../agent-ts/src/clock.ts";
 import type { AcceptedAction, ActionOutcome, CancelReason, EventBody, MotorIntent, Rejection } from "../../agent-ts/src/domain.ts";
 import { degrees, slotOf } from "../../agent-ts/src/domain.ts";
@@ -77,6 +78,7 @@ type Waiting = { slot: "hold" | "pulse"; command: CommandId; appliedAt: BridgeIn
  * Every input of every execution goes through here, so there is one sender. A hold is renewed here, never by the program.
  */
 export class Game {
+	readonly events: EventStream;
 	private readonly input: InputController;
 	private latest: BridgeFrameRef | null = null;
 	private actions = 0;
@@ -88,6 +90,7 @@ export class Game {
 		private readonly port: GamePortV2,
 		private readonly clock: Clock,
 	) {
+		this.events = new EventStream(port);
 		this.input = new InputController({ port, clock, session: sessionId("broker"), emit: (body) => this.onEvent(body), frameRefOf: (id) => this.basis.get(id) ?? null, lastChangeAt: () => clock.now() });
 	}
 
