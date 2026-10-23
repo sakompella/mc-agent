@@ -1,0 +1,4 @@
+/** Runtime tool names, shared by tool policy and fork request validation. */
+export const TOOL_NAMES = ["repl_eval", "program_run", "program_status", "program_cancel", "papercut", "say"] as const;
+
+export type ToolName = (typeof TOOL_NAMES)[number];

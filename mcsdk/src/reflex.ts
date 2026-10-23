@@ -8,6 +8,8 @@ export type ReflexEnd = { ended: "handed-back"; reason: string } | { ended: "exp
 
 export type ReflexOutcome = { ok: true; value: ReflexEnd } | { ok: false; error: PlumbingError | AiError };
 
+type Movement = { failure: PlumbingError | null };
+
 type Action = { kind: "drive"; forward: MoveArgs["forward"]; strafe: MoveArgs["strafe"]; jump?: boolean } | { kind: "look"; yaw: number } | { kind: "stop" } | { kind: "hand-back"; reason: string };
 
 const actions = {
@@ -63,7 +65,7 @@ export const reflexMember = (core: Core, decision: Mcsdk["decision"]) => ({
 
 		const bounded = async <T>(call: Promise<T>): Promise<T | ReflexEnd> => Promise.race([call, ending]);
 		let drive: Extract<Action, { kind: "drive" }> | null = null;
-		const movement: { failure: PlumbingError | null } = { failure: null };
+		const movement: Movement = { failure: null };
 		let running = true;
 		let generation = 0;
 		let held: Promise<void> = Promise.resolve();

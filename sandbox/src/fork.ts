@@ -1,14 +1,15 @@
 import { Type, type Static } from "typebox";
 import { Result } from "better-result";
 import type { Refusal } from "./protocol.ts";
+import { TOOL_NAMES } from "./tool-names.ts";
 
 const id = Type.String({ minLength: 1, maxLength: 64 });
 
-export const ForkSchema = Type.Object({ id, kind: Type.Literal("mind.fork"), task: Type.String({ minLength: 1, maxLength: 16000 }), tools: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 64 }), { maxItems: 32, uniqueItems: true })) }, { additionalProperties: false });
+export const ForkSchema = Type.Object({ id, kind: Type.Literal("mind.fork"), task: Type.String({ minLength: 1, maxLength: 16000 }), tools: Type.Optional(Type.Array(Type.Union(TOOL_NAMES.map((name) => Type.Literal(name))), { maxItems: 32, uniqueItems: true })) }, { additionalProperties: false });
 
 export const ForkAnswerSchema = Type.Object({ id, kind: Type.Literal("fork.answer"), fork: id, answer: Type.Union([Type.Object({ ok: Type.Literal(true), value: Type.String({ maxLength: 48000 }) }, { additionalProperties: false }), Type.Object({ ok: Type.Literal(false), error: Type.String({ maxLength: 1000 }) }, { additionalProperties: false })]) }, { additionalProperties: false });
 
-export type ForkTask = { fork: string; execution: string; parent: string; signal: AbortSignal; task: string; tools?: string[] };
+export type ForkTask = { fork: string; execution: string; parent: string; signal: AbortSignal; task: string; tools?: Static<typeof ForkSchema>["tools"] };
 
 type Pending = { task: ForkTask; settle: (answer: Result<string, Refusal>) => void; abort: AbortController };
 

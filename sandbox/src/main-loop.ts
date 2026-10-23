@@ -12,11 +12,9 @@ import type { JobRecord, JobStatus } from "./jobs.ts";
 import type { ForkTask } from "./fork.ts";
 import type { Runtime } from "./runtime.ts";
 import { type Json, spanId } from "./trace.ts";
+import type { ToolName } from "./tool-names.ts";
 
-/** The main loop's tools. A model API allows no dots in a tool name, so `repl.eval` is `repl_eval`, and so on. */
-export const TOOL_NAMES = ["repl_eval", "program_run", "program_status", "program_cancel", "papercut", "say"] as const;
-
-export type ToolName = (typeof TOOL_NAMES)[number];
+export { TOOL_NAMES, type ToolName } from "./tool-names.ts";
 
 /**
  * The tool policy of one conversation: the tools disabled in it. A disabled tool stays in the conversation's tool list, and a call of it
@@ -231,7 +229,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 
 						const fork = forkTasks.get(api.conversationId);
 						const noControl = fork !== undefined && ["program_run", "program_cancel", "say"].includes(call.name);
-						const notSelected = fork !== undefined && ["repl_eval", "program_status"].includes(call.name) && !(fork.tools ?? []).includes(call.name);
+						const notSelected = fork !== undefined && ["repl_eval", "program_status"].includes(call.name) && !(fork.tools ?? []).some((name) => name === call.name);
 						const takeControl = fork !== undefined && call.name === "repl_eval" && Value.Check(Type.Object({ takeControl: Type.Literal(true) }), call.arguments);
 
 						if (!noControl && !notSelected && !takeControl && !(policy?.disabled ?? []).some((name) => name === call.name)) return undefined;
@@ -276,12 +274,6 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 	}, context);
 
 	const runFork = async (task: ForkTask): Promise<void> => {
-		if (task.tools?.some((name) => !TOOL_NAMES.some((tool) => tool === name))) {
-			await runtime.forkAnswer(task.fork, { ok: false, error: "unknown fork tool" });
-
-			return;
-		}
-
 		const snapshot = await root.context(context);
 		const at = snapshot.entries.at(-1)?.id;
 

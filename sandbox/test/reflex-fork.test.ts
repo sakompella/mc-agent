@@ -45,6 +45,43 @@ test("reflex follows typed choices on the caller's SDK, holds through a slow dec
 	} finally { await run.stop(); }
 });
 
+test("losing control during a reflex drive cancels it and releases held input", async () => {
+	const run = await simRun();
+
+	try {
+		const registration = await run.control();
+		const sdk = connect(run.layout.socket, registration.token);
+
+		const reflex = reflexMember(sdk.core, { query: async (args) => {
+			const choice = "forward-medium";
+
+			if (!(choice in args.choices)) throw new Error("missing choice");
+
+			// SAFETY: the scripted choice is checked against the supplied choices above.
+			return { ok: true, value: { choice, probabilities: {} } } as Awaited<ReturnType<typeof sdk.decision.query<typeof args.choices>>>;
+		} });
+
+		const running = reflex.run({ instruction: "walk", maxMs: 5000 });
+
+		await until(() => run.sim.heldKeys.includes("forward"));
+		await run.control();
+		expect(await running).toEqual({ ok: true, value: { ended: "cancelled" } });
+		expect(run.sim.heldKeys).toEqual([]);
+	} finally { await run.stop(); }
+});
+
+test("unknown fork tools are rejected as BadArgument before a fork starts", async () => {
+	const run = await simRun();
+
+	try {
+		const registration = await run.register();
+		const sdk = connect(run.layout.socket, registration.token);
+		const result = await sdk.mind.fork({ task: "inspect", tools: ["unknown_tool"] });
+
+		expect(result).toMatchObject({ ok: false, error: { kind: "BadArgument" } });
+	} finally { await run.stop(); }
+});
+
 test("reflex expiry and cancellation do not dispatch a late model answer", async () => {
 	const run = await simRun();
 
