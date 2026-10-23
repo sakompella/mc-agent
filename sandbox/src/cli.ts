@@ -12,7 +12,7 @@ import { hardenedText, pinTag } from "./seccomp.ts";
 const USAGE = `usage:
   bun src/cli.ts seccomp           print the hardened seccomp profile
   bun src/cli.ts seccomp-pin TAG   vendor the profile of a containers/common tag and write the pin
-  bun src/cli.ts program run --runs-root DIR --image IMAGE --bridge URL --token-file FILE [--run-id ID] [--ai-config FILE] PROGRAM.ts
+  bun src/cli.ts program run --runs-root DIR --image IMAGE --bridge URL --token-file FILE [--run-id ID] [--ai-config FILE] [--player NAME] [--server ADDRESS] PROGRAM.ts
                                    make the run DIR/ID, start the broker on the bridge at URL with the token in FILE,
                                    and run PROGRAM.ts in a sandbox container until it ends; exit with its status
   bun src/cli.ts launch --workspace-root DIR --workspace DIR --docs DIR --sdk DIR --socket PATH --image IMAGE [-- COMMAND...]
@@ -36,6 +36,8 @@ const { positionals, values } = parseArgs({
 		"token-file": { type: "string" },
 		"run-id": { type: "string" },
 		"ai-config": { type: "string" },
+		player: { type: "string" },
+		server: { type: "string" },
 	},
 });
 
@@ -87,9 +89,9 @@ const runProgramCommand = async (): Promise<number> => {
 
 	if (token.isErr()) return failed(`cannot read the bridge token file ${tokenFile}`);
 	const port = new BridgePort({ baseUrl: bridge, token: token.value, clock: systemClock, onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })) });
-	const run = values["run-id"] ?? newRunId(new Date());
+	const run = values["run-id"] ?? newRunId(new Date(), "program");
 
-	const ran = await runProgram({ runsRoot: realpathSync(runsRoot), run, program, image: image.value, port, clock: systemClock, aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")) }, (cancel) => {
+	const ran = await runProgram({ runsRoot: realpathSync(runsRoot), run, program, image: image.value, port, clock: systemClock, set: { player: values.player ?? null, server: values.server ?? null, client: bridge }, aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")) }, (cancel) => {
 		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, cancel);
 	});
 

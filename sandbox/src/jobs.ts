@@ -219,7 +219,7 @@ export const startPrograms = (host: Host): Programs => {
 			const program = programPath(request.program);
 
 			if (program.isErr()) return Result.err(program.error);
-			const registered = await host.register();
+			const registered = await host.register(request.startedBy);
 
 			if (registered.isErr()) return Result.err(new ProgramNotRun({ message: registered.error.message }));
 			const { execution, token } = registered.value;

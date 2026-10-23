@@ -1,26 +1,33 @@
-import { chmodSync, cpSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, cpSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
 import type { Clock } from "../../agent-ts/src/clock.ts";
 import type { GamePortV2 } from "../../agent-ts/src/port.ts";
 import { Value } from "typebox/value";
-import { AiConfig, configuredAiOptions } from "./ai-config.ts";
-import { createAi } from "./ai.ts";
+import { AiConfig, aiLimits, configuredAiOptions } from "./ai-config.ts";
+import { type AiOptions, createAi } from "./ai.ts";
 import { startBroker } from "./broker.ts";
+import type { EventStream } from "./events.ts";
 import { Game } from "./game.ts";
 import { type BlobRef, type Programs, startPrograms } from "./jobs.ts";
-import { type BadSpec, brokerSocketAt, type Container, type ExecutionToken, executionToken, hostPath, type ImageRef, launch, type Refused, type SandboxSpec, workspaceUnder } from "./launcher.ts";
-import type { RuntimeRequest, RuntimeResults } from "./protocol.ts";
+import { type BadSpec, brokerSocketAt, type Container, type ExecutionToken, executionToken, hostPath, type ImageRef, launch, type Refused, type SandboxSpec, unshare, workspaceUnder } from "./launcher.ts";
+import { codeRevision, hostVersions, type Manifest, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
+import type { ActionOutcome, RuntimeRequest, RuntimeResults } from "./protocol.ts";
 import { type Repl, startRepl } from "./repl.ts";
-import { openTraceFile, readTraceFile, type TraceLine } from "./trace.ts";
+import { type Json, openTraceFile, readTraceFile, spanId, type TraceLine } from "./trace.ts";
 
 /** The SDK's own directory, copied into each run. */
 const SDK_SOURCE = resolve(import.meta.dir, "..", "..", "mcsdk");
 
+const TSC = resolve(import.meta.dir, "..", "node_modules", ".bin", "tsc");
+
+const COPY_TREE = resolve(import.meta.dir, "copy-tree.ts");
+
 /**
  * One run's directory, below the runs root: the workspace (the only part mounted read-write), the control area (the broker's sockets and the trace, never mounted)
- * and the agent records: the SDK the run used (mounted read-only as the SDK and its documentation), a record per job, and blobs named by their sha256.
+ * and the agent records: the manifest, the SDK the run used and its documentation (each mounted read-only), a record per job, blobs named by their sha256,
+ * the PaperCut log, the main loop's session store and its text export, and the workspace as the run left it.
  */
 export const runLayout = (runsRoot: string, run: string) => {
 	const dir = join(runsRoot, run);
@@ -31,9 +38,15 @@ export const runLayout = (runsRoot: string, run: string) => {
 		workspace: join(dir, "workspace"),
 		control: join(dir, "control"),
 		records,
+		manifest: join(records, "manifest.json"),
 		sdk: join(records, "sdk"),
+		docs: join(records, "docs"),
 		jobs: join(records, "jobs"),
 		blobs: join(records, "blobs"),
+		papercuts: join(records, "papercut.jsonl"),
+		session: join(records, "session.sqlite"),
+		conversation: join(records, "conversation.txt"),
+		savedWorkspace: join(records, "workspace"),
 		socket: join(dir, "control", "broker.sock"),
 		runtimeSocket: join(dir, "control", "runtime.sock"),
 		trace: join(dir, "control", "trace.jsonl"),
@@ -42,26 +55,36 @@ export const runLayout = (runsRoot: string, run: string) => {
 
 export type RunLayout = ReturnType<typeof runLayout>;
 
-/** A local time stamp and a word, as run ids are elsewhere (`docs/LOGS.md`): `YYYYMMDD-HHMMSS-program`. */
-export const newRunId = (at: Date): string => {
+/** A local time stamp and a word, as run ids are elsewhere (`docs/LOGS.md`): `YYYYMMDD-HHMMSS-program` or `YYYYMMDD-HHMMSS-agent`. */
+export const newRunId = (at: Date, word: "program" | "agent"): string => {
 	const pad = (n: number) => String(n).padStart(2, "0");
 
-	return `${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}-program`;
+	return `${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}-${word}`;
 };
 
-/** Copies the SDK's package file, readme and sources, readable by every user, since the container user is a subordinate uid. */
+/** Makes a tree readable by every user, since the container user is a subordinate uid. */
+const openToAll = (path: string): void => {
+	const directory = statSync(path).isDirectory();
+
+	chmodSync(path, directory ? 0o755 : 0o644);
+
+	if (directory) for (const entry of readdirSync(path)) openToAll(join(path, entry));
+};
+
+/** Copies the SDK's package file, readme and sources. */
 const copySdk = (to: string): void => {
 	cpSync(SDK_SOURCE, to, { recursive: true, filter: (from) => !from.includes("node_modules") });
+	openToAll(to);
+};
 
-	const open = (path: string): void => {
-		const directory = statSync(path).isDirectory();
+/** The SDK's documentation, generated from its source: its readme, and the declarations of its public surface with their doc comments, which `tsc` emits from `src/index.ts`. */
+const writeDocs = (to: string): void => {
+	mkdirSync(to);
+	copyFileSync(join(SDK_SOURCE, "README.md"), join(to, "README.md"));
+	const emitted = Bun.spawnSync([TSC, "--ignoreConfig", "--declaration", "--emitDeclarationOnly", "--skipLibCheck", "--target", "esnext", "--module", "preserve", "--moduleResolution", "bundler", "--allowImportingTsExtensions", "--rewriteRelativeImportExtensions", "--types", "bun", "--outDir", join(to, "api"), join(SDK_SOURCE, "src", "index.ts")], { stdout: "pipe", stderr: "pipe" });
 
-		chmodSync(path, directory ? 0o755 : 0o644);
-
-		if (directory) for (const entry of readdirSync(path)) open(join(path, entry));
-	};
-
-	open(to);
+	if (!emitted.success) throw new Error(`tsc could not emit the SDK's declarations: ${emitted.stdout.toString()}${emitted.stderr.toString()}`);
+	openToAll(to);
 };
 
 export class RuntimeFailed extends TaggedError("RuntimeFailed")<{ message: string }> {}
@@ -73,8 +96,8 @@ export type Launch = (spec: SandboxSpec) => Promise<Result<Container<"pipe">, Re
 export type Host = {
 	readonly run: string;
 	readonly layout: RunLayout;
-	/** A new execution and the token its process binds its broker connection with. */
-	register(): Promise<Result<{ execution: string; token: ExecutionToken }, RuntimeFailed>>;
+	/** A new execution and the token its process binds its broker connection with. `parent` is the span of the tool call that started it, if any. */
+	register(parent: string | null): Promise<Result<{ execution: string; token: ExecutionToken }, RuntimeFailed>>;
 	/** Ends an execution: its control, if it held it, is revoked, and its connections are refused and closed. Resolves with what its paid model calls cost, in US dollars, once they settled; 0 for an execution that had ended. */
 	end(execution: string): Promise<number>;
 	/** Ends an execution, as `end` does, unless a request of it is being answered. Resolves with whether it ended. */
@@ -91,11 +114,39 @@ export type Host = {
 	logOf(execution: string): TraceLine[];
 };
 
-/** `aiConfig` is the host-side model table of `--ai-config`, unparsed; without it AI calls are refused. Its route credentials come from `env`. */
-export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; aiConfig?: unknown; env?: NodeJS.ProcessEnv; launch?: Launch };
+/** Runs a command as root of the containers' user namespace, where the workspace's files belong to the runtime: the launcher's `unshare`; a test may run it directly. */
+export type Unshare = (command: readonly string[]) => Promise<Result<string, Refused>>;
 
-/** The runtime of one run: the REPL and the jobs, run in sandbox containers through one broker. */
-export type Runtime = { readonly layout: RunLayout; readonly repl: Repl; readonly program: Programs; stop(): Promise<void> };
+/**
+ * `aiConfig` is the host-side model table of `--ai-config`, unparsed; without it AI calls are refused. Its route credentials come from `env`.
+ * `about` is what the manifest says of the run that the runtime cannot find out itself.
+ */
+export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; launch?: Launch; unshare?: Unshare };
+
+/** A PaperCut report (#75): friction the agent met in the SDK or the harness, what it expected and what happened. */
+export type PaperCut = { summary: string; expected: string; happened: string; reproduce: string | null };
+
+/** Where a PaperCut report came from: the execution that filed it (none for the main loop) and its span. */
+export type PaperCutStamp = { execution: string | null; span: string; parent: string | null };
+
+/** The runtime of one run: the REPL and the jobs, run in sandbox containers through one broker, and what the main loop needs beside them. */
+export type Runtime = {
+	readonly layout: RunLayout;
+	readonly repl: Repl;
+	readonly program: Programs;
+	/** The run's event journal, as the broker keeps it. */
+	readonly events: Pick<EventStream, "read">;
+	/** The run's model table, for the main loop's own model; null without an AI configuration. */
+	readonly ai: Pick<AiOptions, "aliases" | "models"> | null;
+	/** Sends one chat message as the player, outside the ownership of control, since chat holds no key. */
+	say(text: string, parent: string | null): Promise<Result<ActionOutcome, RuntimeFailed>>;
+	/** Writes a span or event of the main loop into the run's trace, through the broker. */
+	trace(line: Extract<RuntimeRequest, { kind: "trace.write" }>["line"]): Promise<void>;
+	/** Appends a report, stamped with the run, the SDK version and the program revision, to the PaperCut log, which nothing in the sandbox can read. */
+	papercut(report: PaperCut, stamp: PaperCutStamp): Promise<void>;
+	/** Ends the jobs and the REPL, keeps a copy of the workspace in the records, stops the broker and finishes the manifest with `outcome`. */
+	stop(outcome?: Json): Promise<void>;
+};
 
 /** One request on the runtime socket. */
 const askRuntime = <K extends RuntimeRequest["kind"]>(socketPath: string, request: Extract<RuntimeRequest, { kind: K }>): Promise<Result<RuntimeResults[K], RuntimeFailed>> =>
@@ -118,7 +169,7 @@ const askRuntime = <K extends RuntimeRequest["kind"]>(socketPath: string, reques
 	});
 
 /**
- * Starts a run: makes its directory, takes the game's control session, starts the broker, and gives back the REPL and the jobs.
+ * Starts a run: makes its directory and writes its manifest, takes the game's control session, starts the broker, and gives back the REPL and the jobs.
  * Nothing holds control until the runtime grants it: `program.run` takes it by default, `repl.eval` when asked.
  */
 export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runtime, RuntimeFailed>> => {
@@ -128,26 +179,59 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	const made = Result.try(() => {
 		for (const dir of [layout.dir, layout.workspace, layout.control, layout.records, layout.jobs, layout.blobs]) mkdirSync(dir, { mode: 0o700 });
 		copySdk(layout.sdk);
+		writeDocs(layout.docs);
 	});
 
 	if (made.isErr()) return fail(`cannot make the run directory ${layout.dir}: ${String(made.error)}`);
+	const { aiConfig, about } = options;
+	const config = aiConfig === undefined ? undefined : Value.Check(AiConfig, aiConfig) ? aiConfig : null;
+
+	let manifest: Manifest = {
+		run: options.run,
+		traceSchema: TRACE_SCHEMA,
+		status: "running",
+		startedAt: new Date().toISOString(),
+		endedAt: null,
+		harness: about.harness,
+		code: codeRevision(),
+		versions: hostVersions(options.image),
+		world: { seed: null, scene: null, snapshot: null },
+		set: about.set,
+		switches: { heightGrid: false, crosshair: false, entities: false, pngLevel: null },
+		models: config?.aliases ?? {},
+		mainModel: about.mainModel,
+		limits: { ...aiLimits(config ?? undefined), timeCapS: about.timeCapS },
+		objective: about.objective,
+		outcome: null,
+	};
+
+	const finish = (outcome: Json): void => {
+		manifest = { ...manifest, status: "finished", endedAt: new Date().toISOString(), outcome };
+		writeManifest(layout.manifest, manifest);
+	};
+
+	writeManifest(layout.manifest, manifest);
+
+	const failed = (message: string) => {
+		finish({ failed: message });
+
+		return fail(message);
+	};
+
 	const trace = openTraceFile(layout.trace, layout.workspace);
 
-	if (trace.isErr()) return fail(trace.error.message);
-	const { aiConfig } = options;
+	if (trace.isErr()) return failed(trace.error.message);
 
-	const ai = Result.try(() => {
-		if (aiConfig === undefined) return undefined;
+	const aiOptions = Result.try(() => {
+		if (config === null) throw new Error("invalid AI config");
 
-		if (!Value.Check(AiConfig, aiConfig)) throw new Error("invalid AI config");
-
-		return createAi(configuredAiOptions(aiConfig, layout.records, options.env));
+		return config === undefined ? null : configuredAiOptions(config, layout.records, options.env);
 	});
 
-	if (ai.isErr()) {
+	if (aiOptions.isErr()) {
 		trace.value.close();
 
-		return fail("the AI configuration or route credentials are invalid");
+		return failed("the AI configuration or route credentials are invalid");
 	}
 
 	const game = new Game(options.port, options.clock);
@@ -156,44 +240,47 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	if (started.isErr()) {
 		trace.value.close();
 
-		return fail(`the game's control session: ${started.error.message}`);
+		return failed(`the game's control session: ${started.error.message}`);
 	}
 
-	const broker = await startBroker({ ai: ai.value, run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: trace.value, game });
+	const broker = await startBroker({ ai: aiOptions.value === null ? undefined : createAi(aiOptions.value), run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: trace.value, game });
 
 	if (broker.isErr()) {
 		await game.close();
 		trace.value.close();
 
-		return fail(broker.error.message);
+		return failed(broker.error.message);
 	}
 
 	const launchContainer: Launch = options.launch ?? ((spec) => launch(spec, "pipe"));
+	const unshareCommand: Unshare = options.unshare ?? ((command) => unshare(command));
 	let asked = 0;
 	const id = (): string => `rt${++asked}`;
+	// SAFETY: adding the id to a request of kind K without its id gives back a request of kind K; the spread of a union loses that pairing.
+	const ask = <K extends RuntimeRequest["kind"]>(request: Omit<Extract<RuntimeRequest, { kind: K }>, "id">) => askRuntime<K>(layout.runtimeSocket, { id: id(), ...request } as Extract<RuntimeRequest, { kind: K }>);
 
 	const host: Host = {
 		run: options.run,
 		layout,
-		register: async () => (await askRuntime<"execution.register">(layout.runtimeSocket, { id: id(), kind: "execution.register" })).andThen(({ execution, token }) => executionToken(token).map((parsed) => ({ execution, token: parsed })).mapError((error) => new RuntimeFailed({ message: error.message }))),
-		end: async (execution) => (await askRuntime<"execution.end">(layout.runtimeSocket, { id: id(), kind: "execution.end", execution })).map(({ spendUsd }) => spendUsd).unwrapOr(0),
-		endIdle: async (execution) => (await askRuntime<"execution.endIdle">(layout.runtimeSocket, { id: id(), kind: "execution.endIdle", execution })).map(({ ended }) => ended).unwrapOr(false),
+		register: async (parent) => (await ask<"execution.register">({ kind: "execution.register", parent })).andThen(({ execution, token }) => executionToken(token).map((parsed) => ({ execution, token: parsed })).mapError((error) => new RuntimeFailed({ message: error.message }))),
+		end: async (execution) => (await ask<"execution.end">({ kind: "execution.end", execution })).map(({ spendUsd }) => spendUsd).unwrapOr(0),
+		endIdle: async (execution) => (await ask<"execution.endIdle">({ kind: "execution.endIdle", execution })).map(({ ended }) => ended).unwrapOr(false),
 		takeControl: async (execution) => {
 			const at = new Date().toISOString();
 
-			return (await askRuntime<"control.grant">(layout.runtimeSocket, { id: id(), kind: "control.grant", execution })).map(({ previous }) => {
+			return (await ask<"control.grant">({ kind: "control.grant", execution })).map(({ previous }) => {
 				programs.controlMoved(previous, execution, at);
 			});
 		},
 		revoke: async (execution) => {
 			const at = new Date().toISOString();
-			const revoked = await askRuntime<"control.revoke">(layout.runtimeSocket, { id: id(), kind: "control.revoke", execution });
+			const revoked = await ask<"control.revoke">({ kind: "control.revoke", execution });
 
 			if (revoked.isOk() && revoked.value.revoked) programs.controlMoved(execution, null, at);
 		},
 		start: async (token, command, interactive) => {
 			const spec = workspaceUnder(options.runsRoot, layout.workspace).andThen((workspace) =>
-				hostPath(layout.sdk).andThen((sdk) => brokerSocketAt(layout.socket).map((brokerSocket) => ({ workspace, docs: sdk, sdk, brokerSocket, executionToken: token, interactive, image: options.image, command }))),
+				hostPath(layout.docs).andThen((docs) => hostPath(layout.sdk).andThen((sdk) => brokerSocketAt(layout.socket).map((brokerSocket) => ({ workspace, docs, sdk, brokerSocket, executionToken: token, interactive, image: options.image, command })))),
 			);
 
 			return spec.isErr() ? Result.err(spec.error) : launchContainer(spec.value);
@@ -211,14 +298,43 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	const programs = startPrograms(host);
 	const repl = startRepl(host);
 
+	const writeTrace: Runtime["trace"] = async (line) => {
+		const written = await ask<"trace.write">({ kind: "trace.write", line });
+
+		if (written.isErr()) console.error(`runtime: ${written.error.message}`);
+	};
+
+	/** Copies the workspace into the records once nothing runs in it, as the runtime's user, through the containers' user namespace. */
+	const saveWorkspace = async (): Promise<void> => {
+		const at = new Date().toISOString();
+		const copied = await unshareCommand([process.execPath, COPY_TREE, layout.workspace, layout.savedWorkspace]);
+		const skipped = copied.andThen((text) => Result.try(() => JSON.parse(text)));
+
+		await writeTrace({ execution: null, span: spanId(), parent: null, kind: "event", name: "workspace.saved", start: at, end: new Date().toISOString(), status: skipped.isOk() ? "ok" : "error", attrs: skipped.isOk() ? { skipped: skipped.value } : { error: skipped.error.message } });
+	};
+
 	return Result.ok({
 		layout,
 		repl,
 		program: programs,
-		stop: async () => {
+		events: game.events,
+		ai: aiOptions.value,
+		say: (text, parent) => ask<"say">({ kind: "say", text, parent }),
+		trace: writeTrace,
+		papercut: async (report, stamp) => {
+			const at = new Date().toISOString();
+			const program = stamp.execution === null ? null : (programs.status(stamp.execution)?.record.sourceHash ?? null);
+			const line = { run: options.run, ...stamp, program, sdk: sdkVersion(), at, ...report };
+
+			appendFileSync(layout.papercuts, `${JSON.stringify(line)}\n`, { mode: 0o600 });
+			await writeTrace({ ...stamp, kind: "papercut", name: "papercut", start: at, end: at, status: "ok", attrs: { summary: report.summary, program, sdk: line.sdk } });
+		},
+		stop: async (outcome = null) => {
 			await Promise.all([programs.stop(), repl.stop()]);
+			await saveWorkspace();
 			await broker.value.stop();
 			trace.value.close();
+			finish(outcome);
 		},
 	});
 };

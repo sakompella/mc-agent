@@ -8,8 +8,9 @@ import { World } from "../../agent-ts/src/sim/world.ts";
 import { type Broker, startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
 import { Result } from "better-result";
-import { type Container, hostPath, imageRef, LAUNCHER_STATE, podmanConfigFiles, podmanEnv, SDK_MOUNT, stateDirAt, WORKSPACE_MOUNT } from "../src/launcher.ts";
-import { type Launch, type Runtime, type RuntimeOptions, runLayout, startRuntime } from "../src/runtime.ts";
+import { type Container, hostPath, imageRef, LAUNCHER_STATE, podmanConfigFiles, podmanEnv, Refused, SDK_MOUNT, stateDirAt, WORKSPACE_MOUNT } from "../src/launcher.ts";
+import type { RunAbout } from "../src/manifest.ts";
+import { type Launch, type Runtime, type RuntimeOptions, runLayout, startRuntime, type Unshare } from "../src/runtime.ts";
 import { type Json, openTraceFile, readTraceFile, type TraceFile, type TraceLine } from "../src/trace.ts";
 
 export const SANDBOX_DIR = join(import.meta.dir, "..");
@@ -147,10 +148,23 @@ export const hostLaunch =
 
 export type Started = { command: readonly string[]; container: Container<"pipe"> };
 
-export type SimRuntime = { root: string; sim: GameSim; runtime: Runtime; started: Started[]; write: (program: string, source: string) => void; stop: () => Promise<void> };
+/** The runtime's `unshare` for a run whose workspace belongs to the test's own user: the command, run directly. */
+export const hostUnshare: Unshare = async (command) => {
+	const ran = await runIn([...command]);
+
+	return ran.code === 0 ? Result.ok(ran.stdout) : Result.err(new Refused({ message: ran.stderr }));
+};
+
+/** The set of a run against the simulator. */
+export const SIM_SET = { player: "sim", server: null, client: null };
+
+export const SIM_ABOUT: RunAbout = { harness: "program-run", objective: "a test", set: SIM_SET, mainModel: null, timeCapS: null };
+
+/** `stop` stops the runtime and removes the run; `remove` only removes it, after a test stopped the runtime itself to read what it left. */
+export type SimRuntime = { root: string; sim: GameSim; runtime: Runtime; started: Started[]; write: (program: string, source: string) => void; stop: () => Promise<void>; remove: () => void };
 
 /** A runtime whose REPL and jobs are host processes, against agent-ts's game simulator in real time, with the model table and route variables in `more`. Programs import `mcsdk` through a `node_modules` beside the run. */
-export const simRuntime = async (more: Pick<RuntimeOptions, "aiConfig" | "env"> = {}): Promise<SimRuntime> => {
+export const simRuntime = async (more: Partial<Pick<RuntimeOptions, "aiConfig" | "env" | "about">> = {}): Promise<SimRuntime> => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
 
 	mkdirSync(join(root, "node_modules"));
@@ -159,7 +173,7 @@ export const simRuntime = async (more: Pick<RuntimeOptions, "aiConfig" | "env"> 
 
 	void sim.start();
 	const started: Started[] = [];
-	const runtime = (await startRuntime({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, launch: hostLaunch(started), ...more })).unwrap();
+	const runtime = (await startRuntime({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, about: SIM_ABOUT, launch: hostLaunch(started), unshare: hostUnshare, ...more })).unwrap();
 
 	return {
 		root,
@@ -169,6 +183,10 @@ export const simRuntime = async (more: Pick<RuntimeOptions, "aiConfig" | "env"> 
 		write: (program, source) => writeFileSync(join(runtime.layout.workspace, program), source),
 		stop: async () => {
 			await runtime.stop();
+			sim.stop();
+			rmSync(root, { recursive: true, force: true });
+		},
+		remove: () => {
 			sim.stop();
 			rmSync(root, { recursive: true, force: true });
 		},

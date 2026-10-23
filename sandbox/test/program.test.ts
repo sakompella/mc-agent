@@ -8,7 +8,7 @@ import { World } from "../../agent-ts/src/sim/world.ts";
 import { checkPodman, imageRef, launch } from "../src/launcher.ts";
 import { runProgram } from "../src/program.ts";
 import { type Launch, startRuntime } from "../src/runtime.ts";
-import { readTrace, runIn, statePodman } from "./support.ts";
+import { readTrace, runIn, SIM_ABOUT, SIM_SET, statePodman } from "./support.ts";
 
 const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? "docker.io/oven/bun:1.4.2-alpine";
 
@@ -90,7 +90,7 @@ const runSource = async (root: string, run: string, source: string, world: World
 		if (sim.heldKeys.length > 0) heldAt.push(performance.now());
 	}, 5);
 
-	const ran = await runProgram({ runsRoot: root, run, program, image: imageRef(IMAGE).unwrap(), port: sim, clock: systemClock, launch: noting(exits) });
+	const ran = await runProgram({ runsRoot: root, run, program, image: imageRef(IMAGE).unwrap(), port: sim, clock: systemClock, launch: noting(exits), set: SIM_SET });
 
 	clearInterval(sampler);
 	sim.stop();
@@ -163,9 +163,9 @@ describe.skipIf(skip !== null)(skip === null ? "programs in the sandbox containe
 		const sim = new GameSim({ clock: systemClock, world: new World() });
 
 		void sim.start();
-		const runtime = (await startRuntime({ runsRoot: root, run: "repl", image: imageRef(IMAGE).unwrap(), port: sim, clock: systemClock })).unwrap();
+		const runtime = (await startRuntime({ runsRoot: root, run: "repl", image: imageRef(IMAGE).unwrap(), port: sim, clock: systemClock, about: SIM_ABOUT })).unwrap();
 		const { repl, program } = runtime;
-		const evaluate = async (code: string) => (await repl.eval({ code, timeoutMs: 30_000, takeControl: false, supersede: false })).unwrap();
+		const evaluate = async (code: string) => (await repl.eval({ code, timeoutMs: 30_000, takeControl: false, supersede: false, startedBy: null })).unwrap();
 		const walk = `import { mcsdk } from "mcsdk";\n\nconsole.log(JSON.stringify(await mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 500 })));\n`;
 		const stubborn = `process.on("SIGTERM", () => undefined);\nfor (;;) {}\n`;
 
