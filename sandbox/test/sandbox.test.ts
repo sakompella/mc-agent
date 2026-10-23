@@ -3,7 +3,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSyn
 import { hostname, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Result } from "better-result";
-import { checkPodman, launcherPodman, loadImage, refusalOfMapping, ROOTFUL_SOCKET, WORKSPACE_MOUNT } from "../src/launcher.ts";
+import { brokerSocketAt, checkPodman, hostPath, imageRef, launch, launcherPodman, loadImage, refusalOfMapping, ROOTFUL_SOCKET, WORKSPACE_MOUNT, workspaceUnder } from "../src/launcher.ts";
 
 const IMAGE = process.env.LAMO_SANDBOX_TEST_IMAGE ?? "docker.io/library/python:3.13-alpine";
 
@@ -76,14 +76,15 @@ const ENETUNREACH = 101;
 
 const hostEnv = (): NodeJS.ProcessEnv => process.env;
 
-/** Why these tests cannot run here, or null: podman or the image is missing. A podman the launcher refuses fails them instead, since that is the launcher's to explain. */
+/** Why these tests cannot run here, or null: podman is missing, or the image is not in the launcher's store. A podman the launcher refuses fails them instead, since that is the launcher's to explain. */
 const skipReason = async (): Promise<string | null> => {
-	const podman = Bun.which("podman", { PATH: hostEnv().PATH ?? "" });
+	if (Bun.which("podman", { PATH: hostEnv().PATH ?? "" }) === null) return "podman is not on PATH";
 
-	if (podman === null) return "podman is not on PATH";
-	const image = Bun.spawn([podman, "image", "exists", IMAGE], { env: hostEnv(), stdout: "ignore", stderr: "ignore" });
+	if ((await checkPodman(hostEnv())).isErr()) return null;
 
-	return (await image.exited) === 0 ? null : `image ${IMAGE} is not in podman's storage; run: podman pull ${IMAGE}`;
+	return (await launcherPodman(["image", "exists", IMAGE])).isOk()
+		? null
+		: `image ${IMAGE} is not in the launcher's store; run: podman pull ${IMAGE} && podman save --output image.tar ${IMAGE} && bun src/cli.ts load image.tar`;
 };
 
 const skip = await skipReason();
@@ -416,6 +417,114 @@ describe.skipIf(skip !== null)("loading an image", () => {
 	}, 120_000);
 });
 
+type ScratchPodman = { readonly graphRoot: string; readonly runRoot: string; readonly database: string; readonly runtimeDir?: string };
+
+/** Plain podman, with the store and database given and none of the launcher's checks, run in `dir`, where its config files go. */
+const scratchPodman = async (dir: string, { graphRoot, runRoot, database, runtimeDir }: ScratchPodman, ...args: string[]): Promise<string> => {
+	writeFileSync(join(dir, "storage.conf"), `[storage]\ndriver = "overlay"\ngraphroot = ${JSON.stringify(graphRoot)}\nrunroot = ${JSON.stringify(runRoot)}\n`);
+	writeFileSync(join(dir, "containers.conf"), `[engine]\nstatic_dir = ${JSON.stringify(database)}\n`);
+	const runtime = runtimeDir === undefined ? {} : { XDG_RUNTIME_DIR: runtimeDir };
+	const ran = await runIn(["podman", ...args], { ...hostEnv(), ...runtime, CONTAINERS_CONF: join(dir, "containers.conf"), CONTAINERS_STORAGE_CONF: join(dir, "storage.conf") });
+
+	if (ran.code !== 0) throw new Error(`podman ${args.join(" ")} exited ${ran.code}: ${ran.stderr}`);
+
+	return ran.stdout.trim();
+};
+
+describe.skipIf(skip !== null)("an image store the launcher does not own", () => {
+	const CRAFTED_IMAGE = "localhost/sandbox-test-crafted:1";
+	const SECRET = "a host file behind a 0700 parent\n";
+	let scratch = "";
+	let dataHome = "";
+	let graphRoot = "";
+	let socket: Bun.UnixSocketListener<undefined>;
+	const states: string[] = [];
+
+	/**
+	 * A store at `XDG_DATA_HOME` in `scratch`, as a caller could name it, holding an image whose top layer is a symlink to a host directory.
+	 * The directory, readable by others, sits in a 0700 one, so only the host user could read it, unless podman mounts it.
+	 */
+	beforeAll(async () => {
+		scratch = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-store-"));
+		dataHome = join(scratch, "data");
+		graphRoot = join(dataHome, "containers", "storage");
+		const victim = join(scratch, "home", "victim");
+		const context = join(scratch, "context");
+		const crafting = { graphRoot, runRoot: join(scratch, "runroot"), database: join(scratch, "libpod") };
+
+		mkdirSync(victim, { recursive: true });
+		chmodSync(dirname(victim), 0o700);
+		chmodSync(victim, 0o755);
+		writeFileSync(join(victim, "secret.txt"), SECRET);
+		chmodSync(join(victim, "secret.txt"), 0o644);
+		mkdirSync(context);
+		writeFileSync(join(context, "marker"), "marker\n");
+		writeFileSync(join(context, "Containerfile"), `FROM ${IMAGE}\nCOPY marker /marker\n`);
+		(await launcherPodman(["save", "--output", join(scratch, "image.tar"), IMAGE])).unwrap();
+		await scratchPodman(scratch, crafting, "load", "--quiet", "--input", join(scratch, "image.tar"));
+		await scratchPodman(scratch, crafting, "build", "--quiet", "--pull=never", "--network=none", "--tag", CRAFTED_IMAGE, context);
+		const topLayer = await scratchPodman(scratch, crafting, "image", "inspect", "--format", "{{.GraphDriver.Data.UpperDir}}", CRAFTED_IMAGE);
+
+		await unshare("rm", "-rf", topLayer);
+		symlinkSync(victim, topLayer);
+		mkdirSync(join(scratch, "runs", "workspace"), { recursive: true });
+		mkdirSync(join(scratch, "docs"));
+		socket = Bun.listen({ unix: join(scratch, "broker.sock"), socket: { data: () => undefined } });
+	}, 240_000);
+
+	afterAll(async () => {
+		socket?.stop(true);
+
+		for (const state of states) await removeState(state);
+		await unshare("rm", "-rf", scratch);
+	});
+
+	const newState = (): string => {
+		const state = freshState();
+
+		states.push(state);
+
+		return state;
+	};
+
+	test("named by the caller's XDG_DATA_HOME, is not used: its image is not found, and the host file stays unread", async () => {
+		const spec = {
+			workspace: workspaceUnder(join(scratch, "runs"), join(scratch, "runs", "workspace")).unwrap(),
+			docs: hostPath(join(scratch, "docs")).unwrap(),
+			brokerSocket: brokerSocketAt(join(scratch, "broker.sock")).unwrap(),
+			image: imageRef(CRAFTED_IMAGE).unwrap(),
+			command: ["cat", "/secret.txt"],
+		};
+
+		const proc = (await launch(spec, "pipe", { ...hostEnv(), XDG_DATA_HOME: dataHome }, newState())).unwrap();
+		// SAFETY: the launch was asked for "pipe", so stdout is a stream.
+		const [stdout, code] = await Promise.all([new Response(proc.stdout as ReadableStream).text(), proc.exited]);
+
+		expect(stdout).not.toContain(SECRET.trim());
+		expect(code).not.toBe(0);
+	}, 120_000);
+
+	test("linked in as the launcher's store makes the launcher refuse", async () => {
+		const state = newState();
+
+		symlinkSync(graphRoot, join(state, "storage"));
+		const refused = await checkPodman(hostEnv(), state);
+
+		expect(refused.isErr() && refused.error.message).toContain(join(state, "storage"));
+	});
+
+	test("recorded in the launcher's database, as a launch before the launcher had its own store left it, makes the launcher refuse", async () => {
+		const state = newState();
+		const runtimeDir = join(state, "run");
+
+		mkdirSync(runtimeDir, { mode: 0o700 });
+		await scratchPodman(scratch, { graphRoot, runRoot: join(runtimeDir, "containers"), database: join(state, "libpod"), runtimeDir }, "info");
+		const refused = await checkPodman(hostEnv(), state);
+
+		expect(refused.isErr() && refused.error.message).toContain(`graphroot ${graphRoot}`);
+	});
+});
+
 /** Podman configuration that, if podman read it, would mount a host file and a host directory, set a variable, add a device, keep the host user's groups and run a hook on the host. */
 const writeHostileConfig = (home: string) => {
 	const config = join(home, ".config", "containers");
@@ -501,9 +610,7 @@ describe.skipIf(skip !== null)("an image's own settings", () => {
 	beforeAll(async () => {
 		context = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-image-"));
 		writeFileSync(join(context, "Containerfile"), `FROM ${IMAGE}\nHEALTHCHECK --interval=1s CMD true\n`);
-		const built = await runIn(["podman", "build", "--quiet", "--pull=never", "--network=none", "--format=docker", "--tag", HEALTHCHECK_IMAGE, context]);
-
-		if (built.code !== 0) throw new Error(`podman build exited ${built.code}: ${built.stderr}`);
+		(await launcherPodman(["build", "--quiet", "--pull=never", "--network=none", "--format=docker", "--tag", HEALTHCHECK_IMAGE, context])).unwrap();
 		hostListener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
 		run = await startRun(hostListener.port, hostEnv(), { image: HEALTHCHECK_IMAGE });
 	}, 240_000);
@@ -512,7 +619,7 @@ describe.skipIf(skip !== null)("an image's own settings", () => {
 		hostListener?.stop(true);
 
 		if (run !== undefined) await stopRun(run);
-		await runIn(["podman", "rmi", "--force", HEALTHCHECK_IMAGE]);
+		await launcherPodman(["rmi", "--force", HEALTHCHECK_IMAGE]);
 		rmSync(context, { recursive: true, force: true });
 	});
 

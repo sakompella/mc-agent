@@ -14,12 +14,12 @@ import {
 	imageRef,
 	launch,
 	podmanArgs,
-	podmanCallerOf,
 	podmanConfigFiles,
 	podmanEnv,
 	refusalOfEnv,
 	refusalOfMapping,
 	refusalOfPodman,
+	refusalOfStoreDir,
 	ROOTFUL_SOCKET,
 	type SandboxSpec,
 	type StateDir,
@@ -123,15 +123,11 @@ describe("the podman command line", () => {
 });
 
 describe("podman's configuration", () => {
-	const CALLER_NAMES = ["HOME", "PATH", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "PODMAN_USERNS", "CONTAINERS_CONF", "CONTAINERS_CONF_OVERRIDE", "CONTAINERS_STORAGE_CONF", "CONTAINERS_REGISTRIES_CONF", "CONTAINER_HOST", "HTTP_PROXY", "https_proxy", "LD_PRELOAD"];
-
-	const CALLER = { path: "/bin", dataHome: "/data" };
-
 	// SAFETY: only formatted into the environment and config files; nothing is made there.
 	const STATE = "/h/state" as StateDir;
 
 	test("podman's environment is the caller's PATH, a runtime directory in the launcher's state, and the launcher's directory for everything it reads as configuration", () => {
-		expect<Record<string, string>>(podmanEnv(CALLER, CANON_CONFIG, STATE)).toEqual({
+		expect<Record<string, string>>(podmanEnv("/bin", CANON_CONFIG, STATE)).toEqual({
 			PATH: "/bin",
 			XDG_RUNTIME_DIR: "/h/state/run",
 			HOME: "/h/podman",
@@ -142,26 +138,14 @@ describe("podman's configuration", () => {
 		});
 	});
 
-	test("of the caller's environment only PATH and the data directory count, whatever else it sets", () => {
+	test("the config files hold the launcher's state, its store included, and the hooks directory as written, whatever characters the paths have", () => {
 		hegel.test((tc) => {
-			const caller = Object.fromEntries(tc.draw(gs.arrays(gs.tuples(gs.sampledFrom(CALLER_NAMES), gs.text({ minSize: 1, maxSize: 20 })), { maxSize: CALLER_NAMES.length })));
-			const parsed = podmanCallerOf(caller);
-			const dataHome = caller.XDG_DATA_HOME ?? (caller.HOME === undefined ? undefined : join(caller.HOME, ".local", "share"));
-
-			if (dataHome === undefined) expect(parsed.isErr()).toBe(true);
-			else expect(parsed.unwrap()).toEqual({ path: caller.PATH ?? "", dataHome });
-		});
-	});
-
-	test("the config files hold the store, the launcher's state and the hooks directory as written, whatever characters the paths have", () => {
-		hegel.test((tc) => {
-			const caller = { path: "/bin", dataHome: `/${tc.draw(gs.text({ minSize: 1 }))}` };
 			// SAFETY: only formatted into the files.
 			const state = `/${tc.draw(gs.text({ minSize: 1 }))}` as StateDir;
 			const configDir = path(`/p/${drawSegments(tc)}`);
-			const files = podmanConfigFiles(configDir, caller, state);
+			const files = podmanConfigFiles(configDir, state);
 
-			expect(Bun.TOML.parse(files["storage.conf"])).toEqual({ storage: { driver: "overlay", graphroot: join(caller.dataHome, "containers", "storage"), runroot: join(state, "run", "containers") } });
+			expect(Bun.TOML.parse(files["storage.conf"])).toEqual({ storage: { driver: "overlay", graphroot: join(state, "storage"), runroot: join(state, "run", "containers") } });
 			expect(Bun.TOML.parse(files["containers.conf"])).toEqual({ engine: { hooks_dir: [join(configDir, "hooks.d")], static_dir: join(state, "libpod"), volume_path: join(state, "volumes") } });
 			expect([files["registries.conf"], files["mounts.conf"]]).toEqual(["", ""]);
 		});
@@ -211,15 +195,18 @@ describe("refusing the rootful podman", () => {
 		}
 	});
 
-	test("podman is accepted only if it runs containers itself, rootless, with the launcher's storage.conf and runroot", () => {
+	test("podman is accepted only if it runs containers itself, rootless, with the launcher's storage.conf, graphroot and runroot", () => {
+		const LAUNCHERS = { configFile: "/h/podman/storage.conf", graphRoot: "/h/state/storage", runRoot: "/h/state/run/containers" };
+
 		hegel.test((tc) => {
 			const rootless = tc.draw(gs.booleans());
 			const serviceIsRemote = tc.draw(gs.booleans());
-			const configFile = tc.draw(gs.sampledFrom(["/h/podman/storage.conf", "/home/u/.config/containers/storage.conf", "/etc/containers/storage.conf"]));
-			const runRoot = tc.draw(gs.sampledFrom(["/h/state/run/containers", "/run/user/1000/containers"]));
-			const info = { host: { security: { rootless }, serviceIsRemote }, store: { configFile, runRoot } };
+			const configFile = tc.draw(gs.sampledFrom([LAUNCHERS.configFile, "/home/u/.config/containers/storage.conf", "/etc/containers/storage.conf"]));
+			const graphRoot = tc.draw(gs.sampledFrom([LAUNCHERS.graphRoot, "/home/u/.local/share/containers/storage"]));
+			const runRoot = tc.draw(gs.sampledFrom([LAUNCHERS.runRoot, "/run/user/1000/containers"]));
+			const info = { host: { security: { rootless }, serviceIsRemote }, store: { configFile, graphRoot, runRoot } };
 
-			expect(refusalOfPodman(info, "/h/podman/storage.conf", "/h/state/run/containers") === null).toBe(rootless && !serviceIsRemote && configFile === "/h/podman/storage.conf" && runRoot === "/h/state/run/containers");
+			expect(refusalOfPodman(info, LAUNCHERS) === null).toBe(rootless && !serviceIsRemote && configFile === LAUNCHERS.configFile && graphRoot === LAUNCHERS.graphRoot && runRoot === LAUNCHERS.runRoot);
 		});
 	});
 
@@ -290,6 +277,29 @@ describe("the launcher's state directory", () => {
 
 		expect(stateDirAt(open).isErr()).toBe(true);
 		expect(stateDirAt(link).isErr()).toBe(true);
+	});
+});
+
+describe("a directory of podman's store", () => {
+	const scratch = realpathSync(mkdtempSync(join(tmpdir(), "launcher-store-")));
+
+	afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+	test("is accepted when it is this user's and only the user can write it, and refused when group or others can write it or it is a symlink", () => {
+		const dirAt = (name: string, mode: number): string => {
+			const dir = join(scratch, name);
+
+			mkdirSync(dir);
+			chmodSync(dir, mode);
+
+			return dir;
+		};
+
+		for (const mode of [0o700, 0o750, 0o755]) expect(refusalOfStoreDir(dirAt(`mode-${mode.toString(8)}`, mode))).toBeNull();
+
+		for (const mode of [0o770, 0o707, 0o777]) expect(refusalOfStoreDir(dirAt(`mode-${mode.toString(8)}`, mode))).not.toBeNull();
+		symlinkSync(join(scratch, "mode-700"), join(scratch, "link"));
+		expect(refusalOfStoreDir(join(scratch, "link"))).not.toBeNull();
 	});
 });
 
