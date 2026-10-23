@@ -95,7 +95,7 @@ data class InputRequest(
 
         private fun invalidJson(cause: Exception) = IllegalArgumentException("invalid JSON: ${cause.message}", cause)
 
-        private fun readObject(reader: JsonReader): InputRequest {
+        internal fun readObject(reader: JsonReader): InputRequest {
             require(reader.peek() == JsonToken.BEGIN_OBJECT) { "body must be a JSON object" }
             var hold = emptyList<String>()
             var release = emptyList<String>()
