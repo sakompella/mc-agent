@@ -28,6 +28,8 @@ export type BridgeFrameRef = { boot: BootId; seq: number };
  */
 export type BridgeFrame = {
 	ref: BridgeFrameRef;
+	/** The mod's `X-Screen-Id`: it numbers the screen the frame was drawn with and changes whenever another screen opens. Null when the mod sent none. */
+	screenId: number | null;
 	png: Uint8Array;
 	ageMsAtFetch: number;
 	capturedAtUtc: string;

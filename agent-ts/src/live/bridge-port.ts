@@ -313,12 +313,13 @@ export class BridgePort implements GamePortV2 {
 
 		const png = new Uint8Array(await response.arrayBuffer());
 		const bodyMs = sinceStart();
-		this.noteScreen(seq, screenIdOf(response.headers.get("X-Screen-Id")));
+		const screenId = screenIdOf(response.headers.get("X-Screen-Id"));
+		this.noteScreen(seq, screenId);
 		const capturedAtUtc = new Date(Number.isFinite(captured) ? captured : Date.now() - age).toISOString();
 		const [heightGrid, crosshair, entities] = await Promise.all([this.read("heightGrid", seq, this.parseGrid), this.read("crosshair", seq, parseCrosshair), this.read("entities", seq, parseEntities)]);
 		trace.write({ ...answered, frame: seq, body_ms: bodyMs, bytes: png.byteLength, age_ms: age, reads_ms: tenths(sinceStart() - bodyMs), ms: sinceStart() });
 
-		return Result.ok({ ref: { boot: this.boot, seq }, png, ageMsAtFetch: age, capturedAtUtc, screen, heightGrid, crosshair, entities });
+		return Result.ok({ ref: { boot: this.boot, seq }, screenId, png, ageMsAtFetch: age, capturedAtUtc, screen, heightGrid, crosshair, entities });
 	}
 
 	private noteScreen(seq: number, screen: number | null): void {

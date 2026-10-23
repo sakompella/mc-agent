@@ -40,6 +40,6 @@ export type Hud = { health: number; hunger: number; armor: number; air: number |
 
 /**
  * The newest frame and what the client showed with it. `frame` names the frame; `png` is its bytes in base64.
- * `screen` is null when the client does not report its screen; `hud` is null while the HUD is not shown.
+ * `screen` is null when the client does not report its screen; its `id` numbers the open screen and changes whenever another one opens, and is null when the client does not number it. `hud` is null while the HUD is not shown.
  */
-export type Observation = { frame: string; png: string; capturedAt: string; screen: { kind: ScreenKind; title: string | null } | null; hud: Hud | null };
+export type Observation = { frame: string; png: string; capturedAt: string; screen: { id: number | null; kind: ScreenKind; title: string | null } | null; hud: Hud | null };

@@ -123,10 +123,10 @@ export class Game {
 		const frame = await this.port.newestFrame();
 
 		if (frame.isErr() || frame.value === null) return null;
-		const { ref, png, capturedAtUtc, screen } = frame.value;
+		const { ref, screenId, png, capturedAtUtc, screen } = frame.value;
 		this.latest = ref;
 
-		return { frame: `${ref.boot}:${ref.seq}`, png: Buffer.from(png).toString("base64"), capturedAt: capturedAtUtc, screen: screen === null ? null : { kind: screen.kind, title: screen.title }, hud: screen?.hud ?? null };
+		return { frame: `${ref.boot}:${ref.seq}`, png: Buffer.from(png).toString("base64"), capturedAt: capturedAtUtc, screen: screen === null ? null : { id: screenId, kind: screen.kind, title: screen.title }, hud: screen?.hud ?? null };
 	}
 
 	/** Runs one input under `fence` and resolves with what became of it: a hold when it ends, a look when the client applied it. */

@@ -148,7 +148,7 @@ export class GameSim implements GamePortV2 {
 		const clockNow = this.options.clock.now();
 		const screen = this.options.world.screenState();
 		const inGame = screen.kind === "game";
-		this.frame = { ref: { boot: this.boot, seq: this.frameSeq }, png: this.options.framePng ?? encodeFrame(this.options.world.rendered(), this.frameSeq), ageMsAtFetch: 0, capturedAtUtc: new Date(this.epoch + clockNow).toISOString(), screen, heightGrid: inGame ? (this.options.heightGrid ?? null) : null, crosshair: inGame ? (this.options.crosshair ?? null) : null, entities: inGame ? (this.options.entities ?? null) : null };
+		this.frame = { ref: { boot: this.boot, seq: this.frameSeq }, screenId: this.options.world.screenId, png: this.options.framePng ?? encodeFrame(this.options.world.rendered(), this.frameSeq), ageMsAtFetch: 0, capturedAtUtc: new Date(this.epoch + clockNow).toISOString(), screen, heightGrid: inGame ? (this.options.heightGrid ?? null) : null, crosshair: inGame ? (this.options.crosshair ?? null) : null, entities: inGame ? (this.options.entities ?? null) : null };
 		this.capturedAt = clockNow;
 	}
 	private capturedAt = 0;

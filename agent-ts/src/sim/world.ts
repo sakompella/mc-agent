@@ -29,7 +29,9 @@ export type WorldOptions = {
 
 /** A very small world: trees to walk to and chop, an owner who walks away, a death. It exists to give frames and screen states something to show. */
 export class World {
-	screen: ScreenKind = "game";
+	private shown: ScreenKind = "game";
+	/** Numbers the open screen as the mod's `X-Screen-Id` does: it changes whenever another screen opens, the game world included. */
+	screenId = 1;
 	scene = 1;
 	wood = 0;
 	health = MAX_HEALTH;
@@ -54,6 +56,15 @@ export class World {
 		private readonly script: readonly WorldEvent[] = [],
 		private readonly options: WorldOptions = {},
 	) {}
+
+	get screen(): ScreenKind {
+		return this.shown;
+	}
+
+	set screen(kind: ScreenKind) {
+		if (kind !== this.shown) this.screenId += 1;
+		this.shown = kind;
+	}
 
 	private get autoRespawnMs(): number | null {
 		return this.options.autoRespawnMs === undefined ? 1500 : this.options.autoRespawnMs;

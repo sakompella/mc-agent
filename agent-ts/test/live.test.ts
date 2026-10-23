@@ -454,7 +454,9 @@ describe("BridgePort over the current bridge", () => {
 		const port = portOf(bridge);
 		expect((await port.capabilities()).unwrap("caps").screenReported).toBe(false);
 		const frame = (await port.newestFrame()).unwrap("frame");
-		expect(frame).toMatchObject({ ref: { seq: 7 }, ageMsAtFetch: 12, screen: null });
+		expect(frame).toMatchObject({ ref: { seq: 7 }, screenId: null, ageMsAtFetch: 12, screen: null });
+		bridge.screenId = 4;
+		expect((await port.newestFrame()).unwrap("numbered frame")).toMatchObject({ screenId: 4 });
 		expect(renderScreenState(unreportedScreen())).toContain("does not report the screen");
 		bridge.frameStatus = 503;
 		expect((await port.newestFrame()).unwrap("503")).toBeNull();

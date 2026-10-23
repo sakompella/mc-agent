@@ -30,7 +30,7 @@ A game action (`move`, `look`, `say`, `stop`) resolves with `Applied`, `{ comman
 
 ## `mcsdk.core`
 
-- `observe({ reads? })` returns the newest frame (`frame`, its name, and `png`, its bytes in base64), `capturedAt` (UTC), the open `screen` (`kind`, `title`) and the `hud` (health, hunger, armor, air, XP level). `reads` names helper reads (`heightGrid`, `crosshair`, `entities`); every one is off in the base environment.
+- `observe({ reads? })` returns the newest frame (`frame`, its name, and `png`, its bytes in base64), `capturedAt` (UTC), the open `screen` (`id`, `kind`, `title`; `id` numbers the open screen and changes whenever another screen opens, the game world included) and the `hud` (health, hunger, armor, air, XP level). `reads` names helper reads (`heightGrid`, `crosshair`, `entities`); every one is off in the base environment.
 - `move({ forward, strafe, gait?, jump?, durationMs })` holds keys for `durationMs` (1 to 10 000) and resolves when the hold ends. `forward` and `strafe` are -1, 0 or 1 (back or forward, left or right). `gait` is `walk` (the default), `sprint` (needs `forward` 1) or `sneak`. A newer move replaces the running one. The broker renews the hold in leases, so the keys are released within one lease if the program dies.
 - `look({ yaw, pitch })` turns the camera by relative degrees, yaw -180 to 180 (positive turns right), pitch -90 to 90 (positive looks down), and resolves when the client applied the turn.
 - `say(text)` sends one chat message as the player: 1 to 256 characters, not blank, no control characters or section sign.
