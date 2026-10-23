@@ -6,6 +6,8 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import {
 	BROKER_SOCKET_MOUNT,
+	type BrokerSocket,
+	brokerSocketAt,
 	DOCS_MOUNT,
 	type HostPath,
 	hostPath,
@@ -29,11 +31,11 @@ import {
 
 const path = (raw: string): HostPath => hostPath(raw).unwrap();
 
-// SAFETY: these tests only format a command line from the path, and no container starts, so no directory needs to exist.
+// SAFETY: these tests only format a command line from the paths, and no container starts, so no directory or socket needs to exist.
 const specOf = (workspace: string, docs: string, brokerSocket: string, image: string, command: readonly string[]): SandboxSpec => ({
 	workspace: workspace as Workspace,
 	docs: path(docs),
-	brokerSocket: path(brokerSocket),
+	brokerSocket: brokerSocket as BrokerSocket,
 	image: imageRef(image).unwrap(),
 	command,
 });
@@ -312,5 +314,26 @@ describe("the user namespace podman runs the container in", () => {
 		for (const map of ["0 1000 1\n", "0 1000 1\n1 200000 65536\n", "0 1000 1\n1 165000 65536\n"]) {
 			expect(refusalOfMapping("uid", map, SUBORDINATE, USER)).not.toBeNull();
 		}
+	});
+});
+
+describe("the broker socket", () => {
+	const scratch = realpathSync(mkdtempSync(join(tmpdir(), "launcher-socket-")));
+	const socketPath = join(scratch, "broker.sock");
+	const listener = Bun.listen({ unix: socketPath, socket: { data: () => undefined } });
+
+	afterAll(() => {
+		listener.stop(true);
+		rmSync(scratch, { recursive: true, force: true });
+	});
+
+	test("is a unix socket at the path itself", () => {
+		mkdirSync(join(scratch, "dir"));
+		writeFileSync(join(scratch, "file"), "");
+		symlinkSync(socketPath, join(scratch, "link"));
+
+		expect<string>(brokerSocketAt(socketPath).unwrap()).toBe(socketPath);
+
+		for (const name of ["dir", "file", "link", "missing"]) expect(brokerSocketAt(join(scratch, name)).isErr()).toBe(true);
 	});
 });

@@ -499,11 +499,30 @@ describe.skipIf(skip !== null)("the launcher's refusals, through its command lin
 	const scratch = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-refusals-")));
 	const root = join(scratch, "runs");
 	const workspace = join(root, "workspace");
-	const launchArgs = (...more: string[]) => cli("launch", "--workspace-root", root, "--docs", join(scratch, "docs"), "--socket", join(scratch, "broker.sock"), "--image", IMAGE, ...more, "--", "true");
+	const socketPath = join(scratch, "broker.sock");
+	const launchArgs = (...more: string[]) => cli("launch", "--workspace-root", root, "--docs", join(scratch, "docs"), "--socket", socketPath, "--image", IMAGE, ...more, "--", "true");
+	let socket: Bun.UnixSocketListener<undefined>;
 
-	beforeAll(() => mkdirSync(workspace, { recursive: true }));
+	beforeAll(() => {
+		mkdirSync(workspace, { recursive: true });
+		socket = Bun.listen({ unix: socketPath, socket: { data: () => undefined } });
+	});
 
-	afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+	afterAll(() => {
+		socket.stop(true);
+		rmSync(scratch, { recursive: true, force: true });
+	});
+
+	test("a broker socket that is not a unix socket is refused before podman runs", async () => {
+		const file = join(scratch, "not-a-socket");
+
+		writeFileSync(file, "");
+
+		const ran = await runIn(cli("launch", "--workspace-root", root, "--workspace", workspace, "--docs", join(scratch, "docs"), "--socket", file, "--image", IMAGE, "--", "true"));
+
+		expect(ran.code).toBe(1);
+		expect(ran.stderr).toContain("is not a unix socket");
+	});
 
 	test("a workspace outside the workspace root is refused, and its files keep their owner", async () => {
 		const outside = join(scratch, "home");
@@ -522,7 +541,7 @@ describe.skipIf(skip !== null)("the launcher's refusals, through its command lin
 	test("an image that is not in the store is not pulled: the launch fails without contacting its registry", async () => {
 		let connections = 0;
 		const registry = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open: () => void (connections += 1), data: () => undefined } });
-		const ran = await runIn(cli("launch", "--workspace-root", root, "--workspace", workspace, "--docs", join(scratch, "docs"), "--socket", join(scratch, "broker.sock"), "--image", `127.0.0.1:${registry.port}/sandbox/absent:1`, "--", "true"));
+		const ran = await runIn(cli("launch", "--workspace-root", root, "--workspace", workspace, "--docs", join(scratch, "docs"), "--socket", socketPath, "--image", `127.0.0.1:${registry.port}/sandbox/absent:1`, "--", "true"));
 
 		registry.stop(true);
 		expect(ran.code).not.toBe(0);

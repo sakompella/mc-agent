@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { Result } from "better-result";
 import { openTraceFile, startBroker } from "./broker.ts";
-import { type BadSpec, hostPath, imageRef, launch, type SandboxSpec, workspaceUnder } from "./launcher.ts";
+import { type BadSpec, brokerSocketAt, hostPath, imageRef, launch, type SandboxSpec, workspaceUnder } from "./launcher.ts";
 import { hardenedText, pinTag } from "./seccomp.ts";
 
 const USAGE = `usage:
@@ -15,7 +15,8 @@ const USAGE = `usage:
   bun src/cli.ts launch --workspace-root DIR --workspace DIR --docs DIR --socket PATH --image IMAGE [-- COMMAND...]
                                    run COMMAND in a sandbox container; exit with its status.
                                    DIR for --workspace must be a real directory below --workspace-root: podman
-                                   changes the owner of all of it. --docs is mounted read-only`;
+                                   changes the owner of all of it. --docs is mounted read-only.
+                                   PATH for --socket must be a unix socket, not a symlink to one`;
 
 const { positionals, values } = parseArgs({
 	allowPositionals: true,
@@ -33,7 +34,7 @@ const failed = (message: string): number => {
 const specOf = (): Result<SandboxSpec, BadSpec> =>
 	workspaceUnder(values["workspace-root"] ?? "", values.workspace ?? "").andThen((workspace) =>
 		hostPath(values.docs ?? "").andThen((docs) =>
-			hostPath(values.socket ?? "").andThen((brokerSocket) => imageRef(values.image ?? "").map((image) => ({ workspace, docs, brokerSocket, image, command: rest }))),
+			brokerSocketAt(values.socket ?? "").andThen((brokerSocket) => imageRef(values.image ?? "").map((image) => ({ workspace, docs, brokerSocket, image, command: rest }))),
 		),
 	);
 

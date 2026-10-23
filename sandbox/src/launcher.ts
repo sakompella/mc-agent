@@ -17,6 +17,9 @@ export type HostPath = Brand<string, "HostPath">;
 /** A directory strictly below the workspace root, with no symlink on its path. The launcher's `chown` mount option changes the owner of everything in it, so it is the only directory that may be given. */
 export type Workspace = Brand<string, "Workspace">;
 
+/** An existing unix socket, not a symlink: the broker's socket, the one host file the container gets besides the workspace and the docs. */
+export type BrokerSocket = Brand<string, "BrokerSocket">;
+
 /** An image reference that cannot be read as a podman option. */
 export type ImageRef = Brand<string, "ImageRef">;
 
@@ -50,6 +53,12 @@ export const workspaceUnder = (root: string, raw: string): Result<Workspace, Bad
 		}),
 	);
 
+export const brokerSocketAt = (raw: string): Result<BrokerSocket, BadSpec> =>
+	hostPath(raw).andThen((path: string) =>
+		// SAFETY: lstat found a socket at the path itself, so it is neither a symlink nor any other kind of file.
+		Result.try(() => lstatSync(path).isSocket()).unwrapOr(false) ? Result.ok(path as BrokerSocket) : Result.err(new BadSpec({ message: `${path} is not a unix socket` })),
+	);
+
 export const imageRef = (raw: string): Result<ImageRef, BadSpec> =>
 	// SAFETY: the pattern admits only a non-empty reference with no whitespace that does not start with a dash.
 	/^[^\s-]\S*$/.test(raw) ? Result.ok(raw as ImageRef) : Result.err(new BadSpec({ message: `${JSON.stringify(raw)} is not an image reference` }));
@@ -58,7 +67,7 @@ export const imageRef = (raw: string): Result<ImageRef, BadSpec> =>
 export type SandboxSpec = {
 	readonly workspace: Workspace;
 	readonly docs: HostPath;
-	readonly brokerSocket: HostPath;
+	readonly brokerSocket: BrokerSocket;
 	readonly image: ImageRef;
 	readonly command: readonly string[];
 };
