@@ -249,3 +249,4 @@ sandbox/.podman/
 
 # Viewer: Mojang assets extracted from the client jar and built from them; never committed
 viewer/generated/
+.scratch/
