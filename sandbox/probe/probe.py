@@ -9,9 +9,23 @@ import sys
 import threading
 
 BROKER = "/run/broker.sock"
-CLONE_NEWUSER = 0x10000000
+CLONE_NAMESPACE_FLAGS = {
+    "CLONE_NEWNS": 0x20000,
+    "CLONE_NEWCGROUP": 0x2000000,
+    "CLONE_NEWUTS": 0x4000000,
+    "CLONE_NEWIPC": 0x8000000,
+    "CLONE_NEWUSER": 0x10000000,
+    "CLONE_NEWPID": 0x20000000,
+    "CLONE_NEWNET": 0x40000000,
+}
+SIGCHLD = 17
 SYS_CLONE = {"x86_64": 56, "aarch64": 220}[platform.machine()]
 SYS_CLONE3 = 435
+# The namespace and mount calls the seccomp profile removes, by x86_64 and aarch64 number. There is no `umount` on either.
+DENIED_SYSCALLS = {
+    "x86_64": {"unshare": 272, "setns": 308, "mount": 165, "umount2": 166, "pivot_root": 155, "fsopen": 430, "fsconfig": 431, "fsmount": 432, "fspick": 433, "move_mount": 429, "open_tree": 428, "mount_setattr": 442},
+    "aarch64": {"unshare": 97, "setns": 268, "mount": 40, "umount2": 39, "pivot_root": 41, "fsopen": 430, "fsconfig": 431, "fsmount": 432, "fspick": 433, "move_mount": 429, "open_tree": 428, "mount_setattr": 442},
+}[platform.machine()]
 libc = ctypes.CDLL(None, use_errno=True)
 
 
@@ -104,7 +118,8 @@ def main(loopback_port):
         "unshare_user": errno_of(lambda: os.unshare(os.CLONE_NEWUSER)),
         "unshare_mount": errno_of(lambda: os.unshare(os.CLONE_NEWNS)),
         "unshare_net": errno_of(lambda: os.unshare(os.CLONE_NEWNET)),
-        "clone_newuser": errno_of(lambda: syscall(SYS_CLONE, CLONE_NEWUSER | 17, 0, 0, 0, 0)),
+        "clone_namespace_flags": {name: errno_of(lambda flag=flag: syscall(SYS_CLONE, flag | SIGCHLD, 0, 0, 0, 0)) for name, flag in CLONE_NAMESPACE_FLAGS.items()},
+        "denied_syscalls": {name: errno_of(lambda number=number: syscall(number, 0, 0, 0, 0, 0)) for name, number in DENIED_SYSCALLS.items()},
         "clone3": errno_of(lambda: syscall(SYS_CLONE3, 0, 0)),
         "mount_tmpfs": errno_of(mount_tmpfs),
         "thread_runs": thread_runs(),

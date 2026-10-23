@@ -61,6 +61,28 @@ describe("hardening any seccomp profile", () => {
 	});
 });
 
+/** Written out here, not read from the module, so that dropping a call from `DENIED_SYSCALLS` fails a test. */
+const EXPECTED_DENIED_SYSCALLS = ["unshare", "setns", "mount", "umount", "umount2", "pivot_root", "fsopen", "fsmount", "fsconfig", "fspick", "move_mount", "open_tree", "mount_setattr"];
+
+const NAMESPACE_FLAG_VALUES = {
+	CLONE_NEWTIME: 0x80,
+	CLONE_NEWNS: 0x20000,
+	CLONE_NEWCGROUP: 0x2000000,
+	CLONE_NEWUTS: 0x4000000,
+	CLONE_NEWIPC: 0x8000000,
+	CLONE_NEWUSER: 0x10000000,
+	CLONE_NEWPID: 0x20000000,
+	CLONE_NEWNET: 0x40000000,
+};
+
+const SIGCHLD = 17;
+
+const THREAD_FLAGS = 0x3d0f00;
+
+/** What the kernel does with a masked-equal rule: the call matches when the argument, masked, equals the rule's second value. */
+const cloneIsAllowed = (profile: Profile, flags: number): boolean =>
+	rulesNaming(profile, "clone").some((rule) => rule.action === "SCMP_ACT_ALLOW" && (rule.args ?? []).every(({ index, value, valueTwo }) => index === 0 && (flags & value) === valueTwo));
+
 describe("the vendored containers/common profile", () => {
 	test("matches the sha256 in its pin", () => {
 		expect(loadUpstream().isOk()).toBe(true);
@@ -83,5 +105,28 @@ describe("the vendored containers/common profile", () => {
 
 	test("masks the clone flags that make a namespace: 0x7E020080", () => {
 		expect(NAMESPACE_FLAGS).toBe(0x7e020080);
+	});
+});
+
+describe("every call and flag the profile must refuse, one by one", () => {
+	const profile: Profile = JSON.parse(hardenedText().unwrap());
+
+	test("the list of denied calls is exactly the list below", () => {
+		expect([...DENIED_SYSCALLS]).toEqual(EXPECTED_DENIED_SYSCALLS);
+	});
+
+	test.each(EXPECTED_DENIED_SYSCALLS)("%s is allowed by the upstream profile and by no rule of the generated one", (name) => {
+		expect(allows(loadUpstream().unwrap(), name)).toBe(true);
+		expect(rulesNaming(profile, name)).toEqual([]);
+	});
+
+	test.each(Object.entries(NAMESPACE_FLAG_VALUES))("clone with %s is refused, alone and beside the flags of a thread", (_name, flag) => {
+		expect(cloneIsAllowed(profile, flag | SIGCHLD)).toBe(false);
+		expect(cloneIsAllowed(profile, flag | THREAD_FLAGS)).toBe(false);
+	});
+
+	test("clone without a namespace flag is allowed, for a process and for a thread", () => {
+		expect(cloneIsAllowed(profile, SIGCHLD)).toBe(true);
+		expect(cloneIsAllowed(profile, THREAD_FLAGS)).toBe(true);
 	});
 });

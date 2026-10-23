@@ -26,7 +26,8 @@ type Probed = {
 	unshare_user: number | null;
 	unshare_mount: number | null;
 	unshare_net: number | null;
-	clone_newuser: number | null;
+	clone_namespace_flags: Record<string, number | null>;
+	denied_syscalls: Record<string, number | null>;
 	clone3: number | null;
 	mount_tmpfs: number | null;
 	thread_runs: boolean;
@@ -46,6 +47,11 @@ const ENOSYS = 38;
 const EROFS = 30;
 
 const ECONNREFUSED = 111;
+
+const CLONE_NAMESPACE_FLAGS = ["CLONE_NEWNS", "CLONE_NEWCGROUP", "CLONE_NEWUTS", "CLONE_NEWIPC", "CLONE_NEWUSER", "CLONE_NEWPID", "CLONE_NEWNET"];
+
+/** The calls of the profile's denied list that exist on 64-bit Linux; the probe calls each by number. */
+const DENIED_SYSCALLS = ["unshare", "setns", "mount", "umount2", "pivot_root", "fsopen", "fsconfig", "fsmount", "fspick", "move_mount", "open_tree", "mount_setattr"];
 
 const ENETUNREACH = 101;
 
@@ -164,9 +170,17 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 	});
 
 	test("new user, mount and network namespaces, clone3 and mounts all fail with ENOSYS, while threads and subprocesses still work", () => {
-		expect([probed.unshare_user, probed.unshare_mount, probed.unshare_net, probed.clone_newuser, probed.clone3, probed.mount_tmpfs]).toEqual(Array(6).fill(ENOSYS));
+		expect([probed.unshare_user, probed.unshare_mount, probed.unshare_net, probed.clone3, probed.mount_tmpfs]).toEqual(Array(5).fill(ENOSYS));
 		expect(probed.thread_runs).toBe(true);
 		expect(probed.subprocess_runs).toBe(true);
+	});
+
+	test.each(CLONE_NAMESPACE_FLAGS)("clone with %s fails with ENOSYS", (name) => {
+		expect(probed.clone_namespace_flags[name]).toBe(ENOSYS);
+	});
+
+	test.each(DENIED_SYSCALLS)("%s fails with ENOSYS", (name) => {
+		expect(probed.denied_syscalls[name]).toBe(ENOSYS);
 	});
 
 	test("the program is not root, has no capabilities, cannot gain privileges, and runs under a seccomp filter", () => {
