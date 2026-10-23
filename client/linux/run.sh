@@ -89,6 +89,17 @@ build_tools() {
   JDK=$GCROOT/jdk
 }
 
+# A detached process goes into a scope of the user's systemd manager when the host has one, so it does not belong to the
+# cgroup of whatever started this script and does not stop when that service stops or is killed for memory.
+user_scope() {
+  local manager=/run/user/$(id -u) keep=(-u XDG_RUNTIME_DIR)
+  [[ -n ${XDG_RUNTIME_DIR+x} ]] && keep=("XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR")
+  if command -v systemd-run >/dev/null 2>&1 && [[ -S $manager/systemd/private ]]; then
+    XDG_RUNTIME_DIR=$manager exec systemd-run --user --scope --quiet --collect -- env "${keep[@]}" "$@"
+  fi
+  exec "$@"
+}
+
 install_game() {
   "$TOOLS/bin/portablemc" --main-dir "$ROOT/client/main" start --dry "$FABRIC"
 }
@@ -123,7 +134,7 @@ case "${1:-}" in
     export XDG_RUNTIME_DIR=$SET_DIR WLR_BACKENDS=headless WLR_RENDERER=gles2 WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1
     export WLR_RENDER_DRM_DEVICE=/dev/dri/renderD$NODE
     export LAMO_TOOLS=$TOOLS
-    setsid "$TOOLS/bin/cage" -d -- "$HERE/in_cage.sh" "$SET_DIR/client.log" \
+    user_scope setsid "$TOOLS/bin/cage" -d -- "$HERE/in_cage.sh" "$SET_DIR/client.log" \
       "$TOOLS/bin/portablemc" --main-dir "$ROOT/client/main" start --mc-dir "$SET_DIR/instance" --jvm "$JDK/bin/java" \
       --jvm-arg=-Xms512M,-Xmx5G -u "$NAME" --resolution 854x480 "${join[@]}" "$FABRIC" \
       > "$SET_DIR/cage.log" 2>&1 < /dev/null 9>&- &

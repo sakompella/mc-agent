@@ -12,6 +12,16 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "${SERVER_DIR:-$HERE}"
 SERVER_DIR=$(cd "${SERVER_DIR:-$HERE}" && pwd)
 cd "$SERVER_DIR"
+# A detached process goes into a scope of the user's systemd manager when the host has one, so it does not belong to the
+# cgroup of whatever started this script and does not stop when that service stops or is killed for memory.
+user_scope() {
+  local manager=/run/user/$(id -u) keep=(-u XDG_RUNTIME_DIR)
+  [[ -n ${XDG_RUNTIME_DIR+x} ]] && keep=("XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR")
+  if command -v systemd-run >/dev/null 2>&1 && [[ -S $manager/systemd/private ]]; then
+    XDG_RUNTIME_DIR=$manager exec systemd-run --user --scope --quiet --collect -- env "${keep[@]}" "$@"
+  fi
+  exec "$@"
+}
 case $(uname -s) in
   Darwin)  # -F: fail when there is no JDK 21, instead of printing the default JDK
     default_java() { local home; home=$(/usr/libexec/java_home -F -v 21) && echo "$home/bin/java"; }
@@ -81,7 +91,7 @@ case "${1:-}" in
       echo $$ > $PIDFILE  # exec keeps this pid
       exec "$JAVA" -Djava.awt.headless=true "${CONSOLE_FLAGS[@]}" "${jvm_flags[@]}" -jar "$launch_jar" nogui < /dev/null
     fi
-    perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$JAVA" -Djava.awt.headless=true "${CONSOLE_FLAGS[@]}" "${jvm_flags[@]}" -jar "$launch_jar" nogui \
+    user_scope perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$JAVA" -Djava.awt.headless=true "${CONSOLE_FLAGS[@]}" "${jvm_flags[@]}" -jar "$launch_jar" nogui \
       > "logs/console-$variant.log" 2>&1 < /dev/null &
     pid=$!
     echo $pid > $PIDFILE
