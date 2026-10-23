@@ -84,6 +84,10 @@ PAUSED_AGENT = textwrap.dedent(
     """
 )
 STILL_PAUSED_AGENT = PAUSED_AGENT.replace('events.write(json.dumps({"t": "x", "kind": "rate-limit-resume", "paused_ms": 1000}) + "\\n")', "")
+REFUSED_CALL_AGENT = AGENT.replace(
+    'print("outcome: time")',
+    'open(os.environ["LAMO_RUN_DIR"] + "/calls.jsonl", "w").write(json.dumps({"service": "mind", "error": {"why": "transport", "message": "HTTP 429: slow down"}}) + "\\n")\nprint("outcome: time")',
+)
 GAVE_UP_AGENT = AGENT.replace('print("outcome: time")', 'print("outcome: rate-limited")')
 NO_EVENTS_CLAIM_AGENT = AGENT.replace('print("outcome: time")', 'print("outcome: reached")')
 SILENT_AGENT = "import sys; sys.exit(3)"
@@ -213,8 +217,8 @@ class RunScene(unittest.TestCase):
         self.assertAlmostEqual(result["movement_held_share"], 0.25 / result["run_s"], delta=0.05)
         self.assertEqual(json.loads(files["result.json"])["stale_starts"], {"movement": 1})
 
-    def test_a_run_with_a_refusal_the_agent_waited_out_or_one_it_ended_as_rate_limited_is_not_a_valid_score(self):
-        for agent, calls, status in ((AGENT, 0, "ok"), (WAITED_OUT_AGENT, 1, "rate-limited"), (GAVE_UP_AGENT, 0, "rate-limited")):
+    def test_a_refusal_waited_out_paused_leaves_a_run_valid_and_one_a_call_got_as_its_answer_or_a_rate_limited_outcome_does_not(self):
+        for agent, calls, status in ((AGENT, 0, "ok"), (WAITED_OUT_AGENT, 0, "ok"), (REFUSED_CALL_AGENT, 1, "rate-limited"), (GAVE_UP_AGENT, 0, "rate-limited")):
             with self.subTest(status=status, calls=calls):
                 result, files, _ = self.run_it(agent, Scene.from_seed("gold", 0))
                 self.assertIsNotNone(result, f"the run failed: {files}")
@@ -229,7 +233,7 @@ class RunScene(unittest.TestCase):
         self.assertEqual(FakeRcon.frozen_in_record, [True, True], "the freeze is in the world-change record from before the freeze to after the unfreeze")
         self.assertAlmostEqual(result["paused_s"], 1.0, delta=0.3)
         self.assertLess(result["run_s"], 1.0, "the agent ran 1.6 s, 1 s of it paused")
-        self.assertEqual(result["status"], "rate-limited")
+        self.assertEqual(result["status"], "ok", "waits that all resumed leave the run valid")
 
     def test_an_agent_that_ends_paused_leaves_the_game_unfrozen(self):
         result, files, _ = self.run_it(STILL_PAUSED_AGENT, Scene.from_seed("gold", 0))

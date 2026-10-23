@@ -15,8 +15,8 @@ a gold block, and the record is cleared only once every block holds its name aga
 `session restore` puts the blocks back first. Restoring twice is the same as restoring once. Nothing else in the world is changed, but the time,
 weather and difficulty are set to noon, clear and peaceful and set again at the end. The player's spawnpoint is moved to the area's start so a
 death respawns there, and put back from its own record (`logs/agent/live_respawn.json`, written first) by the same restores.
-While the agent waits out a rate limit the game is frozen (`pause.py`) and the record says so, so a restore unfreezes it. A session with a
-wait is rate-limited and not scored, so its times are wall-clock and keep the paused time; `paused_s` says how much.
+While the agent waits out a rate limit the game is frozen (`pause.py`) and the record says so, so a restore unfreezes it. A session's times
+are wall-clock and keep the paused time; `paused_s` says how much.
 """
 
 from __future__ import annotations

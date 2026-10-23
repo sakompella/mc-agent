@@ -609,6 +609,8 @@ AGENT = textwrap.dedent(
     step = {"frame_age_ms": 50, "latency_ms": 900, "usage": None, "control": "forward", "timeout": False, "dropped_stale": False, "error": None, "refused": None}
     open(log, "w").write("".join(json.dumps(s) + "\\n" for s in (step, step, {**step, "refused": "stale-basis"})))
     calls = [{"service": "mind"}, {"service": "mind"}, {"service": "mind"}, {"service": "movement-careful-sonnet"}]
+    if "--refused" in sys.argv:
+        calls.append({"service": "mind", "error": {"why": "transport", "message": "HTTP 429: slow down"}})
     open(run_dir + "/calls.jsonl", "w").write("".join(json.dumps(c) + "\\n" for c in calls))
     if "--waited" in sys.argv:
         open(run_dir + "/events.jsonl", "w").write(json.dumps({"kind": "rate-limit-wait", "service": "mind", "status": 429}) + "\\n")
@@ -646,9 +648,11 @@ class AgentFlow(Sandbox):
         self.assertEqual((result["mind_turns"], result["model_calls"]), (3, {"mind": 3, "movement-careful-sonnet": 1}))
         self.assertEqual((result["inputs_applied"], result["inputs_refused"], result["cost_usd"], result["rate_limited_calls"], result["status"]), (2, 1, None, 0, "ok"))
 
-    def test_a_refusal_the_agent_waited_out_makes_the_result_rate_limited(self):
-        result, _ = self.play("table", self.agent("--waited"), TABLE_RUN, real_pause=0.05)
-        self.assertEqual((result["rate_limited_calls"], result["status"], result["done"]), (1, "rate-limited", True))
+    def test_a_refusal_the_agent_waited_out_paused_leaves_the_result_valid_and_one_a_call_got_as_its_answer_does_not(self):
+        for flag, expected in (("--waited", (0, "ok", True)), ("--refused", (1, "rate-limited", True))):
+            with self.subTest(flag=flag):
+                result, _ = self.play("table", self.agent(flag), TABLE_RUN, real_pause=0.05)
+                self.assertEqual((result["rate_limited_calls"], result["status"], result["done"]), expected)
 
     def test_an_agent_that_quits_before_the_task_is_done_ends_the_run_with_one_last_poll(self):
         result, _ = self.play("table", self.agent("--quits"), [at(0, give("minecraft:oak_log"))], real_pause=0.3)

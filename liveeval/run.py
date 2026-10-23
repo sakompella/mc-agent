@@ -178,14 +178,14 @@ RATE_LIMIT_GIVE_UP_S = 3600  # rate-limited runs this long in a row stop a batch
 
 
 def rate_limited_calls(run_dir: Path) -> int:
-    """Model requests of a run that a service refused with HTTP 429 or 529: the calls in `calls.jsonl` that failed with one, and the
-    refusals the agent waited out before sending the request again (`rate-limit-wait` in `events.jsonl`)."""
+    """Model calls of a run whose answer was a refusal, HTTP 429 or 529: the calls in `calls.jsonl` that failed with one. A refusal the agent
+    waited out (`rate-limit-wait` in `events.jsonl`) is not one: the call got its answer, and the game was frozen while it waited (`pause.py`)."""
     count = 0
     for line in _json_lines(run_dir / "calls.jsonl"):
         error = line.get("error")
         message = error.get("message", "") if isinstance(error, dict) else error
         count += isinstance(message, str) and bool(RATE_LIMITED.search(message))
-    return count + sum(line.get("kind") == "rate-limit-wait" for line in _json_lines(run_dir / "events.jsonl"))
+    return count
 
 
 def _json_lines(path: Path) -> list[dict]:
@@ -193,8 +193,8 @@ def _json_lines(path: Path) -> list[dict]:
 
 
 def result_status(result: dict) -> str:
-    """`rate-limited` for a run that is not a valid score, because a model service refused some of its requests or the agent ended it as
-    rate-limited; else `ok`."""
+    """`rate-limited` for a run that is not a valid score, because a model call got a refusal as its answer or the agent ended it as
+    rate-limited (paused for its whole bound); else `ok`. Refusals waited out while the game was frozen leave a run valid."""
     return "rate-limited" if (result.get("rate_limited_calls") or 0) > 0 or result.get("agent_outcome") == "rate-limited" else "ok"
 
 

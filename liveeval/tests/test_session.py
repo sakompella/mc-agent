@@ -72,6 +72,10 @@ PAUSED_AGENT = AGENT.replace(
         """
     ),
 )
+REFUSED_CALL_AGENT = AGENT.replace(
+    'print("outcome: time")',
+    'open(os.environ["LAMO_RUN_DIR"] + "/calls.jsonl", "w").write(json.dumps({"service": "mind", "error": {"why": "transport", "message": "HTTP 429: slow down"}}) + "\\n")\nprint("outcome: time")',
+)
 GAVE_UP_AGENT = AGENT.replace('print("outcome: time")', 'print("outcome: rate-limited")')
 SILENT_AGENT = "import sys; sys.exit(3)"
 
@@ -233,8 +237,8 @@ class FullSession(SessionCase):
         self.assertEqual((result["lava_entries"], result["fluid_s"], result["damage_by_cause"]), (None, None, None), "the sampler cannot see these")
         self.assertEqual(result["claims"]["count"], 0)
 
-    def test_a_session_with_a_rate_limited_model_call_or_ended_as_rate_limited_says_so_and_cannot_pass(self):
-        for agent, calls, status in ((AGENT, 0, "ok"), (WAITED_OUT_AGENT, 1, "rate-limited"), (GAVE_UP_AGENT, 0, "rate-limited")):
+    def test_a_session_with_a_refused_call_or_ended_as_rate_limited_says_so_and_cannot_pass_and_one_whose_waits_resumed_is_valid(self):
+        for agent, calls, status in ((AGENT, 0, "ok"), (WAITED_OUT_AGENT, 0, "ok"), (REFUSED_CALL_AGENT, 1, "rate-limited"), (GAVE_UP_AGENT, 0, "rate-limited")):
             with self.subTest(status=status, calls=calls):
                 result = self.play(FakeWorld(AREA, at_target), agent)
                 self.assertEqual((result["rate_limited_calls"], result["status"]), (calls, status))
@@ -248,7 +252,7 @@ class FullSession(SessionCase):
         self.assertEqual([c for c in world.sent if c.startswith("tick ")], ["tick freeze", "tick unfreeze"])
         self.assertEqual(world.frozen_in_record, [True, True])
         self.assertAlmostEqual(result["paused_s"], 0.6, delta=0.3)
-        self.assertEqual(result["status"], "rate-limited")
+        self.assertEqual(result["status"], "ok", "waits that all resumed leave the run valid")
         self.assertWorldRestored(world)
 
     def test_the_agent_is_started_as_an_open_session_with_the_arms_flags_and_a_run_directory(self):

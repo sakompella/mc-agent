@@ -231,7 +231,7 @@ class Resume(unittest.TestCase):
             self.assertEqual(waits, [120, 240, 480, 900, 900, 900])
             self.assertLessEqual(sum(waits), run.RATE_LIMIT_GIVE_UP_S)
 
-    def test_rate_limited_calls_counts_429_and_529_refusals_in_either_error_shape_and_every_refusal_the_agent_waited_out(self):
+    def test_rate_limited_calls_counts_429_and_529_refusals_in_either_error_shape_and_not_the_refusals_the_agent_waited_out_paused(self):
         with tempfile.TemporaryDirectory() as d:
             run_dir = Path(d)
             self.assertEqual(run.rate_limited_calls(run_dir), 0)
@@ -248,7 +248,7 @@ class Resume(unittest.TestCase):
             self.assertEqual(run.rate_limited_calls(run_dir), 4)
             events = [{"kind": "rate-limit-wait", "service": "mind", "status": 429}, {"kind": "rate-limit-wait", "service": "mind", "status": 529}, {"kind": "rate-limit-resume"}, {"kind": "turn"}]
             (run_dir / "events.jsonl").write_text("".join(json.dumps(line) + "\n" for line in events))
-            self.assertEqual(run.rate_limited_calls(run_dir), 6)
+            self.assertEqual(run.rate_limited_calls(run_dir), 4)
 
     def test_a_result_the_agent_ended_as_rate_limited_is_not_a_result_even_with_no_refusal_counted(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "RUNS_DIR", Path(d) / "runs"):
