@@ -215,13 +215,6 @@ class Played:
     pauses: pause.Pauses | None = None
 
 
-def stop_agent(agent: subprocess.Popen) -> None:
-    agent.terminate()
-    agent.wait()
-    if agent.stdout:
-        agent.stdout.close()
-
-
 def run_session(area: Area, arm: compare.Arm, seconds: float, init_file: Path = DEFAULT_INIT, context: dict | None = None, run_id: str | None = None, announce_reach: bool = False) -> dict:
     """Runs the agent in the area for `seconds`, scores it and puts every block back. Raises WorldMismatch before placing anything if the world differs
     from the survey. A change to the world during the session ends it early with `status` "world-changed" in the result, scored up to then. Raises
@@ -284,7 +277,7 @@ def run_session(area: Area, arm: compare.Arm, seconds: float, init_file: Path = 
                         time.sleep(run.SAMPLE_S)
                 except WorldMismatch as changed:  # a sheep ate the grass, say: the session ends here, scored up to now, and the world is restored below
                     played.failure = f"world changed during the session: {changed}"
-                    stop_agent(played.agent)
+                    run.stop_agent(played.agent)
                 played.pauses.end(rcon)
             played.end_wall = time.time()
             if played.server_run:
@@ -294,7 +287,7 @@ def run_session(area: Area, arm: compare.Arm, seconds: float, init_file: Path = 
             with run.Rcon() as cleanup:  # not the polling connection, which Ctrl-C or a dropped connection may have cut
                 try:
                     if played.agent is not None and played.agent.poll() is None:
-                        stop_agent(played.agent)
+                        run.stop_agent(played.agent)
                     if played.pauses is not None:
                         played.pauses.end(cleanup)
                     if played.server_run and not played.server_stop:

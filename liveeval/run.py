@@ -53,6 +53,7 @@ REACHED_WITHIN = 2.5
 STUCK_WINDOW_S = 2.0
 STUCK_BELOW_BLOCKS = 0.5
 SAMPLE_S = 0.2
+STOP_GRACE_S = 10.0  # how long a terminated agent may take to exit before it is killed
 Box = tuple[int, int, int, int, int, int]  # x0 y0 z0 x1 y1 z1, ends included
 BOX: Box = ARENA_BOX  # every block the scenes touch
 CLONE_LIMIT = 32768  # blocks one clone or fill takes in vanilla
@@ -733,6 +734,19 @@ def index_run(run_dir: Path) -> None:
         runlog.reindex(run_dir)
 
 
+def stop_agent(agent: subprocess.Popen) -> None:
+    """Ends an agent that still runs, killing it if it outlives `STOP_GRACE_S` after SIGTERM, and closes its output, which nobody reads after."""
+    if agent.poll() is None:
+        agent.terminate()
+        try:
+            agent.wait(STOP_GRACE_S)
+        except subprocess.TimeoutExpired:
+            agent.kill()
+            agent.wait()
+    if agent.stdout:
+        agent.stdout.close()
+
+
 def agent_outcome_line(agent: subprocess.Popen, stderr_file: Path) -> str:
     with agent.stdout as stdout:
         lines = stdout.read().strip().splitlines()
@@ -755,6 +769,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
     server_stop = None
     server_unavailable = None
     pauses = None
+    agent = None
     with arena_lock(), Rcon() as rcon:
         run_dir.mkdir(parents=True)  # after the connect, so an unreachable server leaves no empty directory
         save_world(rcon)
@@ -795,6 +810,8 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
             outcome = agent_outcome_line(agent, stderr_file)
             deaths = death_count(rcon)
         finally:
+            if agent is not None:
+                stop_agent(agent)
             with Rcon() as cleanup:  # not the polling connection, which Ctrl-C or a dropped connection may have cut
                 if pauses:
                     pauses.end(cleanup)

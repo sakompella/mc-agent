@@ -91,6 +91,7 @@ REFUSED_CALL_AGENT = AGENT.replace(
 GAVE_UP_AGENT = AGENT.replace('print("outcome: time")', 'print("outcome: rate-limited")')
 NO_EVENTS_CLAIM_AGENT = AGENT.replace('print("outcome: time")', 'print("outcome: reached")')
 SILENT_AGENT = "import sys; sys.exit(3)"
+HANGING_AGENT = "import time; time.sleep(60)"
 real_sleep = time.sleep
 
 
@@ -156,6 +157,21 @@ class CutAtFreeze(FakeRcon):
                 raise KeyboardInterrupt
             self.dropped = True
         return reply
+
+
+class DroppedWhilePolling(FakeRcon):
+    """A run's first connection drops at the first position read. Later connections work."""
+
+    opened = 0
+
+    def __init__(self):
+        DroppedWhilePolling.opened += 1
+        self.first = DroppedWhilePolling.opened == 1
+
+    def command(self, text):
+        if self.first and text.startswith("data get entity lamo Pos"):
+            raise ConnectionResetError("connection reset by peer")
+        return super().command(text)
 
 
 class RunScene(unittest.TestCase):
@@ -272,6 +288,20 @@ class RunScene(unittest.TestCase):
                 self.assertEqual([c for c in FakeRcon.sent if c.startswith("tick ")], ["tick freeze", "tick unfreeze"])
                 self.assertLess(FakeRcon.sent.index("tick unfreeze"), max(i for i, c in enumerate(FakeRcon.sent) if c == f"tp {run.PLAYER} {run.SPAWN_POSE}"), "unfrozen before the arena is put back")
                 self.assertTrue(FakeRcon.sent[-1].startswith("scoreboard objectives remove"), "the whole put-back ran")
+
+    def test_a_run_whose_polling_fails_ends_its_agent(self):
+        real_popen, started = run.subprocess.Popen, []
+
+        def popen(*args, **kwargs):
+            started.append(real_popen(*args, **kwargs))
+            return started[-1]
+
+        with mock.patch.object(run.subprocess, "Popen", popen), mock.patch.object(DroppedWhilePolling, "opened", 0), self.assertRaises(ConnectionResetError):
+            self.run_it(HANGING_AGENT, Scene.from_seed("gold", 0), rcon=DroppedWhilePolling)
+        agent = started[0]
+        self.addCleanup(agent.kill)
+        self.assertIsNotNone(agent.poll(), "the agent still runs after the run ended")
+        self.assertEqual(FakeRcon.sent[-1], "scoreboard objectives remove deaths")
 
     def test_a_restore_unfreezes_a_game_a_dead_run_left_frozen(self):
         FakeRcon.sent = []
