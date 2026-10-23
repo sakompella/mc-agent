@@ -127,9 +127,9 @@ internal object BridgeHttp {
                 val now = System.currentTimeMillis()
                 val answer = when (operation) {
                     "acquire" -> control.acquire(now, f["leaseMs"]?.toLong() ?: 1000)
-                    "renew" -> control.renew(requireNotNull(f["session"]), requireNotNull(f["leaseId"]), now, f["leaseMs"]?.toLong() ?: 1000)
-                    "stop" -> control.stop(requireNotNull(f["session"]), now)
-                    else -> control.release(requireNotNull(f["session"]), now)
+                    "renew" -> control.renew(requireNotNull(f["session"]) { "session is missing" }, requireNotNull(f["leaseId"]) { "leaseId is missing" }, now, f["leaseMs"]?.toLong() ?: 1000)
+                    "stop" -> control.stop(requireNotNull(f["session"]) { "session is missing" }, now)
+                    else -> control.release(requireNotNull(f["session"]) { "session is missing" }, now)
                 }
                 json(x, 200, answer)
             }

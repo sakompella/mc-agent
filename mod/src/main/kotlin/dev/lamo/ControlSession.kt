@@ -159,7 +159,7 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     @Synchronized
     fun legacy(input: InputRequest, now: Long): Pair<Long?, Refusal?> {
         refusal(null, now)?.let { log(it.wire); return null to it }
-        if (queue.size >= capacity) return null to Refusal.QUEUE_FULL
+        if (queue.size >= capacity) { log(Refusal.QUEUE_FULL.wire); return null to Refusal.QUEUE_FULL }
         val seq = ++accepted
         queue.addLast(Pending(seq, input, now, null))
         return seq to null
@@ -181,6 +181,7 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
         releasePending = true
     }
 
+    /** Callbacks run under the session lock; heldKeys may expire holds and release their keys. */
     @Synchronized
     fun tick(now: Long, releaseKeys: () -> Unit, apply: (InputRequest) -> Boolean, heldKeys: () -> List<String>) {
         if (grant?.let { now >= it.lease.expiresAtMs } == true) {

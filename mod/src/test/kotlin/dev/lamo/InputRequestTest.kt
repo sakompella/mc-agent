@@ -19,8 +19,10 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
 class InputRequestTest {
+    private fun parse(body: String): InputRequest = (ControlWire.input(body) as ControlWire.InputBody.Legacy).input
+
     private fun rejects(body: String) {
-        assertThrows<IllegalArgumentException>(body) { InputRequest.parse(body) }
+        assertThrows<IllegalArgumentException>(body) { parse(body) }
     }
 
     private val wireNames = Action.entries.map { it.wire }
@@ -36,7 +38,7 @@ class InputRequestTest {
 
     @Test
     fun parsesValidBodies() {
-        val r = InputRequest.parse(""" {"hold":["forward","sprint"],"release":["back"],"tap":["hotbar_3"],"release_all":true} """)
+        val r = parse(""" {"hold":["forward","sprint"],"release":["back"],"tap":["hotbar_3"],"release_all":true} """)
         assertEquals(listOf(Action.FORWARD, Action.SPRINT), r.hold)
         assertEquals(listOf(Action.BACK), r.release)
         assertEquals(listOf(Action.HOTBAR_3), r.tap)
@@ -44,16 +46,16 @@ class InputRequestTest {
         assertEquals(0.0, r.yawDeg)
         assertEquals(0.0, r.pitchDeg)
 
-        val empty = InputRequest.parse("{}")
+        val empty = parse("{}")
         assertEquals(emptyList<Action>(), empty.hold)
         assertFalse(empty.releaseAll)
     }
 
     @Test
     fun holdMsIsOptionalAndBounded() {
-        assertEquals(0, InputRequest.parse("""{"hold":["forward"]}""").holdMs)
-        assertEquals(250, InputRequest.parse("""{"hold":["forward"],"hold_ms":250}""").holdMs)
-        assertEquals(5000, InputRequest.parse("""{"hold_ms":5000}""").holdMs)
+        assertEquals(0, parse("""{"hold":["forward"]}""").holdMs)
+        assertEquals(250, parse("""{"hold":["forward"],"hold_ms":250}""").holdMs)
+        assertEquals(5000, parse("""{"hold_ms":5000}""").holdMs)
         rejects("""{"hold_ms":0}""")
         rejects("""{"hold_ms":-1}""")
         rejects("""{"hold_ms":5001}""")
@@ -66,7 +68,7 @@ class InputRequestTest {
     @Test
     fun everyNameIsAccepted() {
         val all = wireNames.joinToString(",") { "\"$it\"" }
-        assertEquals(Action.entries, InputRequest.parse("""{"tap":[$all]}""").tap)
+        assertEquals(Action.entries, parse("""{"tap":[$all]}""").tap)
     }
 
     @Test
@@ -106,17 +108,17 @@ class InputRequestTest {
 
     @Test
     fun parsesLookWithExactDecimals() {
-        val r = InputRequest.parse("""{"look":{"yaw_deg":-12.5,"pitch_deg":0.1}}""")
+        val r = parse("""{"look":{"yaw_deg":-12.5,"pitch_deg":0.1}}""")
         assertEquals(-12.5, r.yawDeg)
         assertEquals(0.1, r.pitchDeg)
-        assertEquals(180.0, InputRequest.parse("""{"look":{"yaw_deg":1.8e2}}""").yawDeg)
-        val yawOnly = InputRequest.parse("""{"look":{"yaw_deg":33.25}}""")
+        assertEquals(180.0, parse("""{"look":{"yaw_deg":1.8e2}}""").yawDeg)
+        val yawOnly = parse("""{"look":{"yaw_deg":33.25}}""")
         assertEquals(33.25, yawOnly.yawDeg)
         assertEquals(0.0, yawOnly.pitchDeg)
-        val pitchOnly = InputRequest.parse("""{"look":{"pitch_deg":-89.999}}""")
+        val pitchOnly = parse("""{"look":{"pitch_deg":-89.999}}""")
         assertEquals(0.0, pitchOnly.yawDeg)
         assertEquals(-89.999, pitchOnly.pitchDeg)
-        assertEquals(0.0, InputRequest.parse("""{"look":{}}""").yawDeg)
+        assertEquals(0.0, parse("""{"look":{}}""").yawDeg)
     }
 
     @Test
@@ -142,12 +144,12 @@ class InputRequestTest {
     @Test
     fun enforcesLimits() {
         val ok = List(InputRequest.MAX_NAMES_PER_LIST) { "\"jump\"" }.joinToString(",")
-        assertEquals(InputRequest.MAX_NAMES_PER_LIST, InputRequest.parse("""{"tap":[$ok]}""").tap.size)
+        assertEquals(InputRequest.MAX_NAMES_PER_LIST, parse("""{"tap":[$ok]}""").tap.size)
         rejects("""{"tap":[$ok,"jump"]}""")
 
         rejects("""{"tap":[]}""" + " ".repeat(InputRequest.MAX_BODY_CHARS))
         val exactly = "{}" + " ".repeat(InputRequest.MAX_BODY_CHARS - 2)
-        assertDoesNotThrow { InputRequest.parse(exactly) }
+        assertDoesNotThrow { parse(exactly) }
     }
 
     @Test
@@ -159,7 +161,7 @@ class InputRequestTest {
 
     @Test
     fun aBodyWithSeveralFaultsReportsTheFieldFaultFirst() {
-        val error = assertThrows<IllegalArgumentException> { InputRequest.parse("""{"hold":["fly"],"foo":1}""") }
+        val error = assertThrows<IllegalArgumentException> { parse("""{"hold":["fly"],"foo":1}""") }
         assertEquals("unknown field: foo", error.message)
     }
 
@@ -186,7 +188,7 @@ class InputRequestTest {
     @HegelTest
     fun everyValidRequestSurvivesTheWire(tc: TestCase) {
         val request = tc.draw(requests, "request")
-        assertEquals(request, InputRequest.parse(Gson().toJson(fields(request))))
+        assertEquals(request, parse(Gson().toJson(fields(request))))
     }
 
     @HegelTest
@@ -217,13 +219,13 @@ class InputRequestTest {
     @HegelTest
     fun everyValidClickSurvivesTheWire(tc: TestCase) {
         val click = tc.draw(clicks, "click")
-        assertEquals(InputRequest(click = click), InputRequest.parse(clickBody(clickFields(click))))
+        assertEquals(InputRequest(click = click), parse(clickBody(clickFields(click))))
     }
 
     @HegelTest
     fun everyValidSlotClickSurvivesTheWire(tc: TestCase) {
         val click = tc.draw(slotClicks, "click")
-        assertEquals(InputRequest(click = click), InputRequest.parse(clickBody(clickFields(click))))
+        assertEquals(InputRequest(click = click), parse(clickBody(clickFields(click))))
     }
 
     @HegelTest
@@ -270,9 +272,9 @@ class InputRequestTest {
 
     @Test
     fun aClickNeedsAPointAndAScreenAndTakesLeftWithoutShiftByDefault() {
-        val minimal = InputRequest.parse("""{"click":{"x":0.5,"y":1,"screen":7}}""")
+        val minimal = parse("""{"click":{"x":0.5,"y":1,"screen":7}}""")
         assertEquals(ClickRequest(ClickTarget.Point(0.5, 1.0), ClickButton.LEFT, shift = false, screen = 7), minimal.click)
-        assertEquals(null, InputRequest.parse("{}").click)
+        assertEquals(null, parse("{}").click)
         for (body in listOf("""{"click":{"slot":null,"screen":1}}""", """{"click":{"slot":"1","screen":1}}""",
             """{"click":{"slot":0.5,"screen":1}}""", """{"click":{"slot":0,"slot":1,"screen":1}}""",
             """{"click":{"slot":0}}""", """{"click":{"slot":true,"screen":1}}""", """{"click":null}""", """{"click":5}""", """{"click":[]}""", """{"click":{}}""",
@@ -291,7 +293,7 @@ class InputRequestTest {
     fun arbitraryTextIsParsedOrRejectedNeverCrashes(tc: TestCase) {
         val body = tc.draw(text(), "body")
         try {
-            InputRequest.parse(body)
+            ControlWire.input(body)
         } catch (e: IllegalArgumentException) {
             return
         }

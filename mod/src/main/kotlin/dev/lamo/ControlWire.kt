@@ -77,6 +77,8 @@ internal object ControlWire {
             throw IllegalArgumentException("invalid JSON: ${e.message}", e)
         } catch (e: IllegalStateException) {
             throw IllegalArgumentException("invalid JSON: ${e.message}", e)
+        } catch (e: NumberFormatException) {
+            throw IllegalArgumentException("invalid JSON: ${e.message}", e)
         }
     }
 }

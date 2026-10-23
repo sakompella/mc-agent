@@ -32,6 +32,9 @@ class ControlBridgeTest {
             val malformed = post("/input", """{"hold":["flyy"]}""")
             assertEquals(400, malformed.first)
             assertEquals("unknown input name in hold: flyy", malformed.second["error"].asString)
+            val overflow = post("/input", """{"hold_ms":99999999999999999999}""")
+            assertEquals(400, overflow.first)
+            assertTrue(overflow.second["error"].asString.startsWith("invalid JSON: Expected a long"))
             fun get(path: String): com.google.gson.JsonObject {
                 val request = HttpRequest.newBuilder(URI("http://localhost:${server.address.port}$path"))
                     .header("Authorization", "Bearer test-token").GET().build()
@@ -42,6 +45,12 @@ class ControlBridgeTest {
                 return JsonParser.parseString(response.body()).asJsonObject
             }
             assertTrue(get("/control/status")["session"] == null)
+            val missingSession = post("/control/stop", "{}")
+            assertEquals(400, missingSession.first)
+            assertEquals("session is missing", missingSession.second["error"].asString)
+            val missingLease = post("/control/renew", """{"session":"test"}""")
+            assertEquals(400, missingLease.first)
+            assertEquals("leaseId is missing", missingLease.second["error"].asString)
             val legacy = post("/input", """{"hold":["forward"]}""")
             assertEquals(202, legacy.first)
             assertEquals(1L, legacy.second["seq"].asLong)
