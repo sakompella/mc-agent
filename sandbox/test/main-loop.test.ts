@@ -163,6 +163,26 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await t.stop();
 	}, 60_000);
 
+	test("a tool whose runtime call throws still gets its tool-call span, with status error", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		const model = scriptedModel((heard) => (heard === "User message: greet" ? [fauxToolCall("say", { text: "hello" })] : []));
+		const runtime = { ...t.runtime, say: () => Promise.reject(new Error("the runtime socket closed")) };
+		const loop = await openMainLoop({ runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", disabled: [] });
+
+		await loop.deliver({ kind: "user", text: "greet" });
+		await until(() => model.results.length > 0);
+		await loop.stop();
+
+		const trace = readTrace(t.runtime.layout.trace);
+		const turns = new Set(trace.filter((line) => line.kind === "turn").map((line) => line.span));
+		const call = trace.find((line) => line.kind === "tool-call" && line.name === "say");
+
+		expect(model.results).toEqual([{ tool: "say", text: expect.stringContaining("the runtime socket closed"), isError: true }]);
+		expect(call).toMatchObject({ status: "error", attrs: { error: expect.stringContaining("the runtime socket closed") } });
+		expect(turns.has(call?.parent ?? "none")).toBe(true);
+		await t.stop();
+	}, 60_000);
+
 	describe("a disabled tool", () => {
 		let t: SimRuntime;
 

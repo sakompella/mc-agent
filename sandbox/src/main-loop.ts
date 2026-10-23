@@ -2,6 +2,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { Context } from "@earendil-works/chord";
 import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
 import { createRegistry, defineDoc, defineExtension, defineTool, GenerationTask, Harness, hook, type ModelRef, type Storage, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
+import { Result } from "better-result";
 import { writeFileSync } from "node:fs";
 import { type Static, type TSchema, Type } from "typebox";
 import { DEFAULT_COMPACTION, piPolicy } from "../../agent-ts/src/compaction.ts";
@@ -69,6 +70,9 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 	].join("\n\n");
 };
 
+/** What a tool call answers: the text the model gets, whether it went well, and the attributes of its trace span. */
+type ToolDone = { text: string; ok: boolean; attrs?: Record<string, Json> };
+
 export type MainLoopOptions = {
 	runtime: Runtime;
 	storage: Storage;
@@ -109,19 +113,19 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 	let turn: string | null = null;
 	let delivered = 0;
 
-	/** Runs one tool call as a span under the current turn, and traces it with its status. */
-	const traced = async (tool: ToolName, run: (span: string) => Promise<{ text: string; ok: boolean; attrs?: Record<string, Json> }>): Promise<ToolExecutionResult> => {
+	/** Runs one tool call as a span under the current turn, and traces it with its status. A call that throws is an error result. */
+	const traced = async (tool: ToolName, run: (span: string) => Promise<ToolDone>): Promise<ToolExecutionResult> => {
 		const span = spanId();
 		const start = new Date().toISOString();
 		const parent = turn;
-		const done = await run(span);
+		const done = (await Result.tryPromise(() => run(span))).match({ ok: (value): ToolDone => value, err: ({ message }): ToolDone => ({ text: message, ok: false, attrs: { error: message } }) });
 
 		await runtime.trace({ execution: null, span, parent, kind: "tool-call", name: tool, start, end: new Date().toISOString(), status: done.ok ? "ok" : "error", attrs: done.attrs ?? {} });
 
 		return { content: [{ type: "text", text: clip(done.text) }], isError: !done.ok };
 	};
 
-	const tool = <P extends TSchema>(name: ToolName, description: string, parameters: P, run: (args: Static<P>, span: string, context: Context) => Promise<{ text: string; ok: boolean; attrs?: Record<string, Json> }>) =>
+	const tool = <P extends TSchema>(name: ToolName, description: string, parameters: P, run: (args: Static<P>, span: string, context: Context) => Promise<ToolDone>) =>
 		defineTool({ name, description, parameters, execute: (args: Static<P>, _api, context) => traced(name, (span) => run(args, span, context)) });
 
 	const deliver = async (event: MainLoopEvent): Promise<void> => {
