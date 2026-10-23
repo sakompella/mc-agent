@@ -28,7 +28,7 @@ The limit stays the fair player's (ADR-0030): the agent may do what a human play
 
 Built in `sandbox/` (its README has the commands):
 
-- A launcher, the only way to start a container, with fixed flags, a minimal environment for podman, pinned namespaces, and three host mounts: the workspace (read-write, below one configured root), the SDK documentation (read-only) and the broker's socket.
+- A launcher, the only way to start a container, with fixed flags, a minimal environment and a configuration of its own for podman, pinned namespaces, and three host mounts: the workspace (read-write, below one configured root), the SDK documentation (read-only) and the broker's socket.
 - A broker on a unix socket that answers `ping` and `log` and offers no way to start a process. The trace file it writes stays outside the workspace and is opened without following symlinks.
 - A seccomp profile generated from a pinned release of the common library, without the namespace and mount calls.
 

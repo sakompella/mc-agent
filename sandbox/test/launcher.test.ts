@@ -12,12 +12,14 @@ import {
 	imageRef,
 	launch,
 	podmanArgs,
+	podmanConfigFiles,
 	podmanEnv,
 	refusalOfEnv,
 	refusalOfPodman,
 	ROOTFUL_SOCKET,
 	type SandboxSpec,
 	WORKSPACE_MOUNT,
+	storageRootsOf,
 	type Workspace,
 	workspaceUnder,
 } from "../src/launcher.ts";
@@ -35,15 +37,17 @@ const specOf = (workspace: string, docs: string, brokerSocket: string, image: st
 
 const CANON = specOf("/h/workspace", "/h/docs", "/h/broker.sock", "example.test/image:1", ["probe", "--flag"]);
 
-const CANON_PROFILE = path("/h/seccomp.json");
+const CANON_CONFIG = path("/h/podman");
 
-const flagsBeforeImage = (spec: SandboxSpec, profile: HostPath): string[] => podmanArgs(spec, profile).slice(0, podmanArgs(spec, profile).length - 1 - spec.command.length);
+const flagsBeforeImage = (spec: SandboxSpec, configDir: HostPath): string[] => podmanArgs(spec, configDir).slice(0, podmanArgs(spec, configDir).length - 1 - spec.command.length);
 
 const drawSegments = (tc: hegel.TestCase): string => tc.draw(gs.arrays(gs.text({ minSize: 1, maxSize: 8 }).filter((s) => !/[,\n\0/]/.test(s) && s !== "." && s !== ".."), { minSize: 1, maxSize: 5 })).join("/");
 
 describe("the podman command line", () => {
-	test("is the fixed flags, the generated profile, the workspace read-write, the docs read-only, the broker socket, then the image and the command", () => {
-		expect(podmanArgs(CANON, CANON_PROFILE)).toEqual([
+	test("is the launcher's mounts.conf, the fixed flags, the generated profile, the workspace read-write, the docs read-only, the broker socket, then the image and the command", () => {
+		expect(podmanArgs(CANON, CANON_CONFIG)).toEqual([
+			"--default-mounts-file",
+			"/h/podman/mounts.conf",
 			"run",
 			"--rm",
 			"--network",
@@ -67,7 +71,7 @@ describe("the podman command line", () => {
 			"private",
 			"--http-proxy=false",
 			"--security-opt",
-			"seccomp=/h/seccomp.json",
+			"seccomp=/h/podman/seccomp.json",
 			"--mount",
 			`type=bind,source=/h/workspace,target=${WORKSPACE_MOUNT},rw,chown`,
 			"--mount",
@@ -80,26 +84,26 @@ describe("the podman command line", () => {
 		]);
 	});
 
-	test("differs between specs only in the four host paths, the image and the command", () => {
+	test("differs between specs only in the four host paths, the config directory, the image and the command", () => {
 		hegel.test((tc) => {
 			const workspace = `/w/${drawSegments(tc)}`;
 			const docs = `/d/${drawSegments(tc)}`;
 			const socket = `/s/${drawSegments(tc)}`;
-			const profile = `/p/${drawSegments(tc)}`;
+			const configDir = `/p/${drawSegments(tc)}`;
 			const spec = specOf(workspace, docs, socket, "img", tc.draw(gs.arrays(gs.text(), { maxSize: 5 })));
 
-			const masked = flagsBeforeImage(spec, path(profile)).map((arg) =>
-				arg.replace(spec.workspace, "/h/workspace").replace(spec.docs, "/h/docs").replace(spec.brokerSocket, "/h/broker.sock").replace(profile, "/h/seccomp.json"),
+			const masked = flagsBeforeImage(spec, path(configDir)).map((arg) =>
+				arg.replace(spec.workspace, "/h/workspace").replace(spec.docs, "/h/docs").replace(spec.brokerSocket, "/h/broker.sock").replace(configDir, "/h/podman"),
 			);
 
-			expect(masked).toEqual(flagsBeforeImage({ ...CANON, command: spec.command }, CANON_PROFILE));
+			expect(masked).toEqual(flagsBeforeImage({ ...CANON, command: spec.command }, CANON_CONFIG));
 		});
 	});
 
 	test("puts the command after the image, so no command argument is read as a podman option", () => {
 		hegel.test((tc) => {
 			const command = tc.draw(gs.arrays(gs.sampledFrom(["--privileged", "-v", "--network=host", "--cap-add=ALL", "--pid", "host", "--userns=host", "-it", "--"]), { maxSize: 6 }));
-			const args = podmanArgs({ ...CANON, command }, CANON_PROFILE);
+			const args = podmanArgs({ ...CANON, command }, CANON_CONFIG);
 
 			expect(args.slice(args.length - command.length)).toEqual(command);
 			expect(args.indexOf(CANON.image)).toBe(args.length - command.length - 1);
@@ -107,25 +111,43 @@ describe("the podman command line", () => {
 	});
 });
 
-describe("the environment podman gets", () => {
-	test("is HOME, PATH and the XDG directories from the caller, and none of what changes namespaces, config, connection or proxy", () => {
-		const caller = {
-			HOME: "/home/u",
-			PATH: "/bin",
-			XDG_RUNTIME_DIR: "/run/u",
-			XDG_CONFIG_HOME: "/cfg",
-			XDG_DATA_HOME: "/data",
-			PODMAN_USERNS: "keep-id",
-			CONTAINERS_CONF: "/evil.conf",
-			CONTAINERS_CONF_OVERRIDE: "/evil.conf",
-			CONTAINER_HOST: "unix:///run/podman/podman.sock",
-			HTTP_PROXY: "http://user:secret@x",
-			https_proxy: "http://user:secret@x",
-			LD_PRELOAD: "/evil.so",
-		};
+describe("podman's configuration", () => {
+	const CALLER_NAMES = ["HOME", "PATH", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "PODMAN_USERNS", "CONTAINERS_CONF", "CONTAINERS_CONF_OVERRIDE", "CONTAINERS_STORAGE_CONF", "CONTAINERS_REGISTRIES_CONF", "CONTAINER_HOST", "HTTP_PROXY", "https_proxy", "LD_PRELOAD"];
 
-		expect(podmanEnv(caller)).toEqual({ HOME: "/home/u", PATH: "/bin", XDG_RUNTIME_DIR: "/run/u", XDG_CONFIG_HOME: "/cfg", XDG_DATA_HOME: "/data" });
-		expect(podmanEnv({ PATH: "/bin" })).toEqual({ PATH: "/bin" });
+	test("podman's environment is PATH and XDG_RUNTIME_DIR from the caller, and the launcher's directory for everything it reads as configuration, whatever else the caller sets", () => {
+		hegel.test((tc) => {
+			const caller = Object.fromEntries(tc.draw(gs.arrays(gs.tuples(gs.sampledFrom(CALLER_NAMES), gs.text({ minSize: 1, maxSize: 20 })), { maxSize: CALLER_NAMES.length })));
+			const env = podmanEnv(caller, CANON_CONFIG);
+
+			expect(env).toEqual({
+				PATH: caller.PATH ?? "",
+				...(caller.XDG_RUNTIME_DIR === undefined ? {} : { XDG_RUNTIME_DIR: caller.XDG_RUNTIME_DIR }),
+				HOME: "/h/podman",
+				XDG_CONFIG_HOME: "/h/podman",
+				CONTAINERS_CONF: "/h/podman/containers.conf",
+				CONTAINERS_STORAGE_CONF: "/h/podman/storage.conf",
+				CONTAINERS_REGISTRIES_CONF: "/h/podman/registries.conf",
+			});
+		});
+	});
+
+	test("the config files hold the storage roots and the hooks directory as written, whatever characters the paths have", () => {
+		hegel.test((tc) => {
+			const roots = { graphRoot: `/${tc.draw(gs.text({ minSize: 1 }))}`, runRoot: `/${tc.draw(gs.text({ minSize: 1 }))}` };
+			const configDir = path(`/p/${drawSegments(tc)}`);
+			const files = podmanConfigFiles(configDir, roots);
+
+			expect(Bun.TOML.parse(files["storage.conf"] ?? "")).toEqual({ storage: { driver: "overlay", graphroot: roots.graphRoot, runroot: roots.runRoot } });
+			expect(Bun.TOML.parse(files["containers.conf"] ?? "")).toEqual({ engine: { hooks_dir: [join(configDir, "hooks.d")] } });
+			expect([files["registries.conf"], files["mounts.conf"]]).toEqual(["", ""]);
+		});
+	});
+
+	test("the storage roots are podman's rootless defaults, and refused without XDG_RUNTIME_DIR or a data directory", () => {
+		expect(storageRootsOf({ XDG_DATA_HOME: "/d", HOME: "/h", XDG_RUNTIME_DIR: "/r" }).unwrap()).toEqual({ graphRoot: "/d/containers/storage", runRoot: "/r/containers" });
+		expect(storageRootsOf({ HOME: "/h", XDG_RUNTIME_DIR: "/r" }).unwrap()).toEqual({ graphRoot: "/h/.local/share/containers/storage", runRoot: "/r/containers" });
+		expect(storageRootsOf({ HOME: "/h" }).isErr()).toBe(true);
+		expect(storageRootsOf({ XDG_RUNTIME_DIR: "/r" }).isErr()).toBe(true);
 	});
 });
 
@@ -172,12 +194,13 @@ describe("refusing the rootful podman", () => {
 		}
 	});
 
-	test("podman is accepted only if it runs containers itself and rootless", () => {
+	test("podman is accepted only if it runs containers itself, rootless, with the launcher's storage.conf", () => {
 		hegel.test((tc) => {
 			const rootless = tc.draw(gs.booleans());
 			const serviceIsRemote = tc.draw(gs.booleans());
+			const configFile = tc.draw(gs.sampledFrom(["/h/podman/storage.conf", "/home/u/.config/containers/storage.conf", "/etc/containers/storage.conf"]));
 
-			expect(refusalOfPodman({ host: { security: { rootless }, serviceIsRemote } }) === null).toBe(rootless && !serviceIsRemote);
+			expect(refusalOfPodman({ host: { security: { rootless }, serviceIsRemote }, store: { configFile } }, "/h/podman/storage.conf") === null).toBe(rootless && !serviceIsRemote && configFile === "/h/podman/storage.conf");
 		});
 	});
 

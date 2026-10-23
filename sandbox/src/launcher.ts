@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, posix, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
@@ -96,16 +96,22 @@ const FIXED_FLAGS: readonly string[] = [
 	"--http-proxy=false",
 ];
 
+/** The files of the directory the launcher writes for one run. Podman reads its configuration from here and nowhere else the caller controls. */
+const CONFIG_FILES = { containers: "containers.conf", storage: "storage.conf", registries: "registries.conf", mounts: "mounts.conf", seccomp: "seccomp.json", hooks: "hooks.d" } as const;
+
 /**
- * The whole `podman run` command line. Every flag but the four host paths is a constant; the command comes after the image so it cannot be read as an option.
- * The namespaces and the proxy are set on the command line, which beats PODMAN_USERNS, containers.conf and the caller's proxy variables.
+ * The whole podman command line. Every flag but the four host paths and the config directory is a constant; the command comes after the image so it cannot be read as an option.
+ * The namespaces and the proxy are set on the command line, which beats PODMAN_USERNS and the caller's proxy variables.
  * In rootless podman `--userns host` is the user's own user namespace: container root is the host user and every other uid is a subordinate one, which is why the process runs as 1000.
+ * `--default-mounts-file` names the launcher's empty mounts.conf, so no system or user mounts.conf adds a mount; containers.conf cannot set it.
  */
-export const podmanArgs = (spec: SandboxSpec, seccompProfile: HostPath): string[] => [
+export const podmanArgs = (spec: SandboxSpec, configDir: HostPath): string[] => [
+	"--default-mounts-file",
+	join(configDir, CONFIG_FILES.mounts),
 	"run",
 	...FIXED_FLAGS,
 	"--security-opt",
-	`seccomp=${seccompProfile}`,
+	`seccomp=${join(configDir, CONFIG_FILES.seccomp)}`,
 	"--mount",
 	`type=bind,source=${spec.workspace},target=${WORKSPACE_MOUNT},rw,chown`,
 	"--mount",
@@ -116,11 +122,46 @@ export const podmanArgs = (spec: SandboxSpec, seccompProfile: HostPath): string[
 	...spec.command,
 ];
 
-const PODMAN_ENV_NAMES = ["HOME", "PATH", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME"] as const;
+/** Where podman keeps this user's images and containers: its rootless defaults, worked out here because the launcher's storage.conf has to name them. */
+export type StorageRoots = { readonly graphRoot: string; readonly runRoot: string };
 
-/** What rootless podman needs from its caller's environment, and nothing else: no PODMAN_*, CONTAINERS_CONF*, CONTAINER_HOST or proxy variable. */
-export const podmanEnv = (env: NodeJS.ProcessEnv): Record<string, string> =>
-	Object.fromEntries(PODMAN_ENV_NAMES.flatMap((name) => (env[name] === undefined ? [] : [[name, env[name]]])));
+export const storageRootsOf = (env: NodeJS.ProcessEnv): Result<StorageRoots, Refused> => {
+	const dataHome = env.XDG_DATA_HOME ?? (env.HOME === undefined ? undefined : join(env.HOME, ".local", "share"));
+
+	if (dataHome === undefined || env.XDG_RUNTIME_DIR === undefined) return Result.err(new Refused({ message: "rootless podman needs XDG_RUNTIME_DIR, and XDG_DATA_HOME or HOME, to find its storage" }));
+
+	return Result.ok({ graphRoot: join(dataHome, "containers", "storage"), runRoot: join(env.XDG_RUNTIME_DIR, "containers") });
+};
+
+/** A TOML basic string: JSON's escapes are a subset of TOML's, and TOML also wants DEL escaped. */
+const tomlString = (value: string): string => JSON.stringify(value).replaceAll("\x7f", "\\u007f");
+
+/**
+ * podman's whole configuration, as file name and contents. containers.conf only points hooks at an empty directory (the default is a system one); everything else in it is podman's built-in default.
+ * storage.conf names the user's usual store, so images pulled with plain podman are found. registries.conf and mounts.conf are empty.
+ */
+export const podmanConfigFiles = (configDir: HostPath, roots: StorageRoots): Record<string, string> => ({
+	[CONFIG_FILES.containers]: `[engine]\nhooks_dir = [${tomlString(join(configDir, CONFIG_FILES.hooks))}]\n`,
+	[CONFIG_FILES.storage]: `[storage]\ndriver = "overlay"\ngraphroot = ${tomlString(roots.graphRoot)}\nrunroot = ${tomlString(roots.runRoot)}\n`,
+	[CONFIG_FILES.registries]: "",
+	[CONFIG_FILES.mounts]: "",
+});
+
+/**
+ * The environment podman runs with: PATH and XDG_RUNTIME_DIR from the caller, and the rest pointing at the launcher's config directory.
+ * CONTAINERS_CONF makes podman read that one containers.conf and skip the system, user and drop-in files (`systemConfigs` in go.podman.io/common v0.67.2).
+ * CONTAINERS_STORAGE_CONF and CONTAINERS_REGISTRIES_CONF do the same for storage and registries. HOME and XDG_CONFIG_HOME at the directory leave no user file (mounts.conf, policy.json, auth, short-name aliases) to find.
+ * Nothing else of the caller's reaches podman: no PODMAN_*, CONTAINERS_CONF_OVERRIDE, CONTAINER_HOST or proxy variable.
+ */
+export const podmanEnv = (env: NodeJS.ProcessEnv, configDir: HostPath): Record<string, string> => ({
+	PATH: env.PATH ?? "",
+	...(env.XDG_RUNTIME_DIR === undefined ? {} : { XDG_RUNTIME_DIR: env.XDG_RUNTIME_DIR }),
+	HOME: configDir,
+	XDG_CONFIG_HOME: configDir,
+	CONTAINERS_CONF: join(configDir, CONFIG_FILES.containers),
+	CONTAINERS_STORAGE_CONF: join(configDir, CONFIG_FILES.storage),
+	CONTAINERS_REGISTRIES_CONF: join(configDir, CONFIG_FILES.registries),
+});
 
 /** The rootful podman service socket. A process that can use it is root. */
 export const ROOTFUL_SOCKET = "/run/podman/podman.sock";
@@ -140,63 +181,96 @@ export const refusalOfEnv = (env: NodeJS.ProcessEnv): Refused | null =>
 const PodmanInfo = Type.Object(
 	{
 		host: Type.Object({ security: Type.Object({ rootless: Type.Boolean() }, { additionalProperties: true }), serviceIsRemote: Type.Boolean() }, { additionalProperties: true }),
+		store: Type.Object({ configFile: Type.String() }, { additionalProperties: true }),
 	},
 	{ additionalProperties: true },
 );
 
 export type PodmanInfo = Static<typeof PodmanInfo>;
 
-/** Refuse unless podman runs containers itself, as a user without root: not through a remote service, whichever socket or connection that is. */
-export const refusalOfPodman = (info: PodmanInfo): Refused | null => {
+/** Refuse unless podman runs containers itself, as a user without root, and read the launcher's storage.conf: not through a remote service, whichever socket or connection that is. */
+export const refusalOfPodman = (info: PodmanInfo, storageConf: string): Refused | null => {
 	if (info.host.serviceIsRemote) return new Refused({ message: "podman here talks to a remote service (CONTAINER_HOST, CONTAINER_CONNECTION or a default connection); the launcher needs podman to run containers itself" });
 
 	if (!info.host.security.rootless) return new Refused({ message: "podman here is rootful; the launcher needs rootless podman" });
 
+	if (info.store.configFile !== storageConf) return new Refused({ message: `podman read its storage configuration from ${info.store.configFile}, not the launcher's ${storageConf}` });
+
 	return null;
 };
 
-const readPodmanInfo = async (podman: string, env: NodeJS.ProcessEnv): Promise<Result<PodmanInfo, Refused>> => {
-	const info = Bun.spawn([podman, "info", "--format", "json"], { env: podmanEnv(env), stdout: "pipe", stderr: "pipe" });
+const readPodmanInfo = async (podman: string, env: Record<string, string>): Promise<Result<PodmanInfo, Refused>> => {
+	const info = Bun.spawn([podman, "info", "--format", "json"], { env, stdout: "pipe", stderr: "pipe" });
 	const [out, err, code] = await Promise.all([new Response(info.stdout).text(), new Response(info.stderr).text(), info.exited]);
 	const parsed = Result.try(() => JSON.parse(out));
 
 	return code === 0 && parsed.isOk() && Value.Check(PodmanInfo, parsed.value) ? Result.ok(parsed.value) : Result.err(new Refused({ message: `podman info failed (exit ${code}): ${err.trim()}` }));
 };
 
-/** The podman binary the launcher would run, if it would run at all: not rootful, not remote, not named by a rootful CONTAINER_HOST. */
-export const checkPodman = async (env: NodeJS.ProcessEnv): Promise<Result<string, Refused>> => {
+const writeConfigDir = (env: NodeJS.ProcessEnv): Result<HostPath, Refused> =>
+	storageRootsOf(env).andThen((roots) =>
+		hardenedText()
+			.mapError((error) => new Refused({ message: error.message }))
+			.andThen((profile) => {
+				const dir = hostPath(mkdtempSync(join(tmpdir(), "sandbox-podman-"))).unwrap();
+				const written = Result.try(() => {
+					mkdirSync(join(dir, CONFIG_FILES.hooks));
+					writeFileSync(join(dir, CONFIG_FILES.seccomp), profile);
+
+					for (const [name, text] of Object.entries(podmanConfigFiles(dir, roots))) writeFileSync(join(dir, name), text);
+				});
+
+				if (written.isOk()) return Result.ok(dir);
+				rmSync(dir, { recursive: true, force: true });
+
+				return Result.err(new Refused({ message: `cannot write podman's configuration in ${dir}: ${String(written.error)}` }));
+			}),
+	);
+
+type PreparedPodman = { readonly podman: string; readonly configDir: HostPath; readonly env: Record<string, string> };
+
+/** The podman binary and the config directory the launcher would use, if it would run at all. The caller removes the directory. */
+const preparePodman = async (env: NodeJS.ProcessEnv): Promise<Result<PreparedPodman, Refused>> => {
 	const refusal = refusalOfEnv(env);
 
 	if (refusal !== null) return Result.err(refusal);
 	const podman = Bun.which("podman", { PATH: env.PATH ?? "" });
 
 	if (podman === null) return Result.err(new Refused({ message: "podman is not on PATH" }));
-	const info = await readPodmanInfo(podman, env);
+	const configDir = writeConfigDir(env);
 
-	if (info.isErr()) return Result.err(info.error);
-	const hostRefusal = refusalOfPodman(info.value);
+	if (configDir.isErr()) return Result.err(configDir.error);
+	const prepared = { podman, configDir: configDir.value, env: podmanEnv(env, configDir.value) };
+	const info = await readPodmanInfo(podman, prepared.env);
+	const hostRefusal = info.isErr() ? info.error : refusalOfPodman(info.value, join(prepared.configDir, CONFIG_FILES.storage));
 
-	return hostRefusal === null ? Result.ok(podman) : Result.err(hostRefusal);
+	if (hostRefusal === null) return Result.ok(prepared);
+	rmSync(prepared.configDir, { recursive: true, force: true });
+
+	return Result.err(hostRefusal);
+};
+
+/** The podman binary the launcher would run, if it would run at all: not rootful, not remote, not named by a rootful CONTAINER_HOST, and reading the launcher's configuration. */
+export const checkPodman = async (env: NodeJS.ProcessEnv): Promise<Result<string, Refused>> => {
+	const prepared = await preparePodman(env);
+
+	if (prepared.isOk()) rmSync(prepared.value.configDir, { recursive: true, force: true });
+
+	return prepared.map(({ podman }) => podman);
 };
 
 /**
- * The one way to start a sandbox container. It starts nothing unless `checkPodman` passes. Podman gets `podmanEnv(env)`, not `env`.
- * The seccomp profile is generated for this run and removed when the container exits.
+ * The one way to start a sandbox container. It starts nothing unless the checks of `checkPodman` pass. Podman gets `podmanEnv`, not `env`.
+ * The config directory, seccomp profile included, is written for this run and removed when the container exits.
  */
 export const launch = async (spec: SandboxSpec, stdio: "inherit" | "pipe", env: NodeJS.ProcessEnv = process.env): Promise<Result<Bun.Subprocess, Refused>> => {
-	const podman = await checkPodman(env);
+	const prepared = await preparePodman(env);
 
-	if (podman.isErr()) return Result.err(podman.error);
-	const profile = hardenedText();
+	if (prepared.isErr()) return Result.err(prepared.error);
+	const { podman, configDir } = prepared.value;
+	const proc = Bun.spawn([podman, ...podmanArgs(spec, configDir)], { env: prepared.value.env, stdin: "ignore", stdout: stdio, stderr: stdio });
 
-	if (profile.isErr()) return Result.err(new Refused({ message: profile.error.message }));
-	const dir = mkdtempSync(join(tmpdir(), "sandbox-seccomp-"));
-	const profilePath = hostPath(join(dir, "seccomp.json")).unwrap();
-
-	writeFileSync(profilePath, profile.value);
-	const proc = Bun.spawn([podman.value, ...podmanArgs(spec, profilePath)], { env: podmanEnv(env), stdin: "ignore", stdout: stdio, stderr: stdio });
-
-	void proc.exited.then(() => rmSync(dir, { recursive: true, force: true }));
+	void proc.exited.then(() => rmSync(configDir, { recursive: true, force: true }));
 
 	return Result.ok(proc);
 };

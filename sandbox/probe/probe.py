@@ -146,6 +146,8 @@ def main(loopback_port):
         "pids": sorted(int(name) for name in os.listdir("/proc") if name.isdigit()),
         "hostname": socket.gethostname(),
         "cgroup": read("/proc/self/cgroup"),
+        "env_names": sorted(os.environ),
+        "dev_entries": sorted(os.listdir("/dev")),
     }
 
 

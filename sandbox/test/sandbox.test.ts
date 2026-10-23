@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { checkPodman, ROOTFUL_SOCKET } from "../src/launcher.ts";
@@ -43,6 +43,8 @@ type Probed = {
 	pids: number[];
 	hostname: string;
 	cgroup: string;
+	env_names: string[];
+	dev_entries: string[];
 	uid_map: [number, number, number][];
 };
 
@@ -102,6 +104,8 @@ const isPodmanInfrastructure = (mount: Mount): boolean =>
 	mount.fstype === "devtmpfs"
 		? mount.root === "/null" || DEVICE_NODES.includes(mount.mountpoint)
 		: (INFRASTRUCTURE_FILES.includes(mount.mountpoint) && /\/overlay-containers\/[0-9a-f]{64}\/userdata\//.test(mount.root)) || (/^\/(proc|sys)\//.test(mount.mountpoint) && mount.root.endsWith("/crun/.empty-directory"));
+
+const hostBackedMounts = (probed: Probed): Mount[] => probed.mounts.filter((mount) => !CONTAINER_ONLY_FILESYSTEMS.includes(mount.fstype) && !isPodmanInfrastructure(mount));
 
 type Run = { dir: string; workspace: string; docs: string; socketPath: string; tracePath: string; broker: Bun.Subprocess<"ignore", "pipe", "inherit">; probed: Probed };
 
@@ -221,7 +225,7 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 	});
 
 	test("nothing else from the host is mounted: only the workspace, the docs, the broker socket and what podman makes itself", () => {
-		const hostBacked = probed.mounts.filter((mount) => !CONTAINER_ONLY_FILESYSTEMS.includes(mount.fstype) && !isPodmanInfrastructure(mount));
+		const hostBacked = hostBackedMounts(probed);
 
 		expect(hostBacked.map((mount) => mount.mountpoint).sort()).toEqual(["/docs", "/run/broker.sock", "/work"]);
 		expect(hostBacked.find((mount) => mount.mountpoint === "/docs")?.root.endsWith(`/${basename(runDir)}/docs`)).toBe(true);
@@ -273,6 +277,78 @@ describe.skipIf(skip !== null)("a caller's environment cannot change the contain
 		expect(run.probed.pids.length).toBeLessThan(10);
 		expect(run.probed.hostname).not.toBe(hostname());
 		expect(run.probed.cgroup).toBe("0::/\n");
+	});
+});
+
+/** Podman configuration that, if podman read it, would mount a host file and a host directory, set a variable, add a device, keep the host user's groups and run a hook on the host. */
+const writeHostileConfig = (home: string): { conf: string; marker: string } => {
+	const config = join(home, ".config", "containers");
+	const hooks = join(home, "hooks.d");
+	const secrets = join(home, "secrets");
+	const marker = join(home, "hook-ran");
+	const conf = join(config, "containers.conf");
+
+	for (const dir of [config, hooks, secrets]) mkdirSync(dir, { recursive: true });
+	writeFileSync(join(home, "host-secret"), "outside the workspace\n");
+	writeFileSync(join(secrets, "token"), "outside the workspace\n");
+	writeFileSync(
+		conf,
+		[
+			"[containers]",
+			`volumes = [${JSON.stringify(`${join(home, "host-secret")}:/host-secret:ro`)}]`,
+			'env = ["INJECTED_SECRET=from-host-config"]',
+			'devices = ["/dev/zero:/dev/injected"]',
+			'annotations = ["run.oci.keep_original_groups=1"]',
+			"[engine]",
+			`hooks_dir = [${JSON.stringify(hooks)}]`,
+			"",
+		].join("\n"),
+	);
+	writeFileSync(join(config, "mounts.conf"), `${secrets}:/run/injected\n`);
+	writeFileSync(join(hooks, "touch.json"), JSON.stringify({ version: "1.0.0", hook: { path: "/bin/sh", args: ["sh", "-c", `echo ran > ${marker}`] }, when: { always: true }, stages: ["prestart", "createRuntime"] }));
+
+	return { conf, marker };
+};
+
+describe.skipIf(skip !== null)("podman reads only the configuration the launcher writes", () => {
+	/** Each way a caller could name podman configuration, given the hostile configuration's home. */
+	const callerEnvs: Record<string, (home: string, conf: string) => NodeJS.ProcessEnv> = {
+		"XDG_CONFIG_HOME and HOME": (home) => ({ ...hostEnv(), HOME: home, XDG_CONFIG_HOME: join(home, ".config") }),
+		"CONTAINERS_CONF and CONTAINERS_CONF_OVERRIDE": (_home, conf) => ({ ...hostEnv(), CONTAINERS_CONF: conf, CONTAINERS_CONF_OVERRIDE: conf }),
+	};
+	const homes: string[] = [];
+	const runs: Record<string, { run: Run; marker: string }> = {};
+	let hostListener: Bun.TCPSocketListener;
+
+	beforeAll(async () => {
+		hostListener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
+
+		for (const [via, envOf] of Object.entries(callerEnvs)) {
+			const home = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-hostile-"));
+			const { conf, marker } = writeHostileConfig(home);
+
+			homes.push(home);
+			runs[via] = { run: await startRun(hostListener.port, envOf(home, conf)), marker };
+		}
+	}, 240_000);
+
+	afterAll(async () => {
+		hostListener.stop(true);
+
+		for (const { run } of Object.values(runs)) await stopRun(run);
+
+		for (const home of homes) rmSync(home, { recursive: true, force: true });
+	});
+
+	test.each(Object.keys(callerEnvs))("a hostile configuration named by the caller's %s adds no mount, variable, device, group or hook", (via) => {
+		const { run, marker } = runs[via] ?? { run: undefined, marker: "" };
+		const probed = run?.probed as Probed;
+
+		expect(hostBackedMounts(probed).map((mount) => mount.mountpoint).sort()).toEqual(["/docs", "/run/broker.sock", "/work"]);
+		expect(probed.env_names).not.toContain("INJECTED_SECRET");
+		expect(probed.dev_entries).not.toContain("injected");
+		expect(probed.groups).toEqual([1000]);
+		expect(existsSync(marker)).toBe(false);
 	});
 });
 
