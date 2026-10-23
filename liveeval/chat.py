@@ -342,7 +342,7 @@ def play(chat: ChatRun) -> None:
 
 
 def make_run_id() -> str:
-    return f"{time.strftime('%Y%m%d-%H%M%S')}-chat"
+    return f"{run.run_stamp()}-chat"
 
 
 def summary(result: dict, run_dir: Path) -> str:

@@ -7,10 +7,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest import mock
 
-from liveeval import compare, run, sheet
+from liveeval import area, chat, compare, run, session, sheet, suite
+from liveeval.scene import Scene
+from liveeval.tests import test_compare
 
 ROOT = Path(__file__).resolve().parents[2]
 IMPORT_RUN = """
@@ -61,6 +64,9 @@ class SetImportTests(unittest.TestCase):
         self.assertEqual(seen["agent_args"], ["--bridge-url", "http://127.0.0.1:8767", "--bridge-token-file", "/t/b token"])
 
 
+DEFAULT = run.site_env.Set("lamo", {}, "lamo", "http://127.0.0.1:8766", ROOT / "run" / "bridge-token")
+
+
 def lamo_b(token_file: Path) -> run.site_env.Set:
     return run.site_env.Set("lamo_b", {}, "lamo_b", "http://127.0.0.1:8767", token_file)
 
@@ -98,6 +104,33 @@ class SetClientTests(unittest.TestCase):
         (argv,), options = ran.call_args
         self.assertEqual(argv, [str(ROOT / "tools" / "mc.sh"), "restart-client"])
         self.assertEqual(options["env"]["LAMO_SET"], "lamo_b")
+
+
+class SetArtifactTests(unittest.TestCase):
+    """What a named set's runs share with the default set's on disk and in their arms: nothing that one set's runs read back as the other's."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.dir = Path(directory.name)
+        self.token = self.dir / "b.token"
+        self.use_set(lamo_b(self.token))
+
+    def use_set(self, chosen):
+        patcher = mock.patch.object(run, "SET", chosen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_runs_on_two_sets_in_the_same_second_get_two_directories(self):
+        scene = Scene.from_seed("gold", 0)
+        place = area.load(ROOT / "liveeval" / "areas" / "plains-1500-500.json")
+        with mock.patch.object(run.time, "strftime", return_value="20261023-120000"):
+            named = (run.make_run_id(scene, "x"), session.make_run_id(place, "x"), chat.make_run_id())
+            with mock.patch.object(run, "SET", DEFAULT):
+                default = (run.make_run_id(scene, "x"), session.make_run_id(place, "x"), chat.make_run_id())
+        self.assertEqual(default, ("20261023-120000-gold-0-x", "20261023-120000-session-plains-1500-500-x", "20261023-120000-chat"))
+        for a, b in zip(named, default):
+            self.assertNotEqual(a, b)
 
 
 class SetFlagTests(unittest.TestCase):

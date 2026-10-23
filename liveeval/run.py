@@ -645,8 +645,14 @@ def scene_id(scene: Scene) -> str:
     return f"{scene.family}-{scene.seed}"
 
 
+def run_stamp() -> str:
+    """How every run id starts: the time, then a named set's name, so runs on two sets that start in the same second get two directories."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    return stamp if SET.is_default else f"{stamp}-{SET.name}"
+
+
 def make_run_id(scene: Scene, label: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]", "-", f"{time.strftime('%Y%m%d-%H%M%S')}-{scene_id(scene)}-{label}")
+    return re.sub(r"[^A-Za-z0-9._-]", "-", f"{run_stamp()}-{scene_id(scene)}-{label}")
 
 
 def run_dir_env(run_dir: Path, context: dict) -> dict[str, str]:

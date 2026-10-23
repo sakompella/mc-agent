@@ -168,7 +168,7 @@ def mode_of(agent_args: Sequence[str]) -> str | None:
 
 
 def make_run_id(area: Area, label: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]", "-", f"{time.strftime('%Y%m%d-%H%M%S')}-session-{area.name}-{label}")
+    return re.sub(r"[^A-Za-z0-9._-]", "-", f"{run.run_stamp()}-session-{area.name}-{label}")
 
 
 def fetch_server(server_run, stop_reply: dict | None, unavailable: str | None, run_dir: Path) -> tuple[str, list[dict]]:
