@@ -311,7 +311,7 @@ podman pull docker.io/library/python:3.13-alpine && podman save --output $LAMO/t
 (cd sandbox && nix shell nixpkgs#bun -c bash -c 'bun install && bun run check && bun test --timeout 60000')
 ```
 
-podman is the system's (`/run/current-system/sw/bin/podman`). Plain podman keeps its storage in `~/lamo/share/containers/storage`; the launcher keeps its own in `sandbox/.podman/storage` and runs only images loaded there. The launcher refuses the rootful podman, but the user `USER` is in the `podman` group, which can call the rootful socket directly, and that is root; closing it needs a NixOS change by the user.
+podman is the system's (`/run/current-system/sw/bin/podman`). Plain podman keeps its storage in `~/lamo/share/containers/storage`; the launcher keeps its own in `sandbox/.podman/storage` and runs only images loaded there. The launcher refuses the rootful podman. The rootful socket is off and the `podman` group has no members (hp's NixOS config, 2026-10-23), so the user `USER` cannot reach root through podman.
 
 ## Switch the server host
 
