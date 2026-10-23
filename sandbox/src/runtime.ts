@@ -174,14 +174,18 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		layout,
 		register: async () => (await askRuntime<"execution.register">(layout.runtimeSocket, { id: id(), kind: "execution.register" })).andThen(({ execution, token }) => executionToken(token).map((parsed) => ({ execution, token: parsed })).mapError((error) => new RuntimeFailed({ message: error.message }))),
 		end: async (execution) => void (await askRuntime<"execution.end">(layout.runtimeSocket, { id: id(), kind: "execution.end", execution })),
-		takeControl: async (execution) =>
-			(await askRuntime<"control.grant">(layout.runtimeSocket, { id: id(), kind: "control.grant", execution })).map(({ previous }) => {
-				programs.controlMoved(previous, execution);
-			}),
+		takeControl: async (execution) => {
+			const at = new Date().toISOString();
+
+			return (await askRuntime<"control.grant">(layout.runtimeSocket, { id: id(), kind: "control.grant", execution })).map(({ previous }) => {
+				programs.controlMoved(previous, execution, at);
+			});
+		},
 		revoke: async (execution) => {
+			const at = new Date().toISOString();
 			const revoked = await askRuntime<"control.revoke">(layout.runtimeSocket, { id: id(), kind: "control.revoke", execution });
 
-			if (revoked.isOk() && revoked.value.revoked) programs.controlMoved(execution, null);
+			if (revoked.isOk() && revoked.value.revoked) programs.controlMoved(execution, null, at);
 		},
 		start: async (token, command, interactive) => {
 			const spec = workspaceUnder(options.runsRoot, layout.workspace).andThen((workspace) =>

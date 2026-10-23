@@ -26,6 +26,9 @@ process.on("SIGTERM", () => undefined);
 for (;;) await mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 300 });
 `;
 
+/** How long a handoff of control may take against the simulator, in milliseconds: the round trip of the stop that releases the old holder's keys. Well under a lease or a walk's hold. */
+const HANDOFF_MS = 100;
+
 /** The wall-clock time of a reading of the simulator's clock (`performance.now`), to compare with the UTC times of a job record. */
 const wallOf = (clockMs: number): number => performance.timeOrigin + clockMs;
 
@@ -77,6 +80,7 @@ describe("the REPL, against the game simulator", () => {
 		const timedOut = (await repl.eval(evaluation("await Bun.sleep(8000)", { timeoutMs: 300 }))).unwrap();
 
 		expect(timedOut).toMatchObject({ ok: false, error: { kind: "timeout" } });
+		await waitFor(() => t.sim.heldKeys.length === 0, HANDOFF_MS);
 		expect(t.sim.heldKeys).toEqual([]);
 		expect((await repl.eval(evaluation("(await mcsdk.core.control.status()).ok && base"))).unwrap()).toMatchObject({ ok: true, result: 40 });
 		expect((await repl.eval(evaluation(`await mcsdk.core.look({ yaw: 5, pitch: 0 })`))).unwrap()).toMatchObject({ result: { ok: false, error: { kind: "NoControl" } } });
@@ -162,10 +166,11 @@ describe("jobs, against the game simulator", () => {
 		const releasedBy = wallOf(Math.max(...t.sim.holds.filter((hold) => hold.commandId.startsWith(`${first.job}.`)).map((hold) => hold.toClock ?? Number.POSITIVE_INFINITY)));
 
 		expect(preempted).toMatchObject({ state: "preempted", endReason: `preempted by ${second.job}` });
-		expect(releasedBy).toBeLessThanOrEqual(Date.parse(preempted?.controlHeld[0]?.to ?? "") + 1);
+		expect(releasedBy - Date.parse(preempted?.controlHeld[0]?.to ?? "")).toBeLessThan(HANDOFF_MS);
 		await waitFor(() => t.sim.holds.some((hold) => hold.commandId.startsWith(`${second.job}.`)));
 		expect(t.sim.heldKeys).toEqual(["forward"]);
 		expect(await program.cancel(second.job, "cancel")).toMatchObject({ state: "cancelled" });
+		await waitFor(() => t.sim.heldKeys.length === 0, HANDOFF_MS);
 		expect(t.sim.heldKeys).toEqual([]);
 	});
 

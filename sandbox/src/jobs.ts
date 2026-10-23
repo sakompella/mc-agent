@@ -59,8 +59,8 @@ export type Programs = {
 	cancel(job: string, reason: "cancel" | "preempt"): Promise<JobRecord | null>;
 	/** The job's final record, once it has ended. */
 	ended(job: string): Promise<JobRecord> | null;
-	/** Control moved from one execution to another (either may be none). A job that loses control is preempted. */
-	controlMoved(from: string | null, to: string | null): void;
+	/** Control moved from one execution to another (either may be none) at `at`, the UTC time the runtime asked for it. A job that loses control is preempted. */
+	controlMoved(from: string | null, to: string | null, at: string): void;
 	/** Cancels every job still running and resolves when all have ended. */
 	stop(): Promise<void>;
 };
@@ -125,10 +125,10 @@ export const startPrograms = (host: Host): Programs => {
 	const now = (): string => new Date().toISOString();
 	const save = (job: Job): void => writeFileSync(join(host.layout.jobs, `${job.record.job}.json`), `${JSON.stringify(job.record, null, 2)}\n`, { mode: 0o600 });
 
-	const closeControl = (job: Job): void => {
+	const closeControl = (job: Job, at: string): void => {
 		const open = job.record.controlHeld.at(-1);
 
-		if (open !== undefined && open.to === null) open.to = now();
+		if (open !== undefined && open.to === null) open.to = at;
 	};
 
 	/** Asks a job to end: control first, so none of its input applies after, then its process, which gets SIGTERM and, after the grace, is killed. */
@@ -148,8 +148,10 @@ export const startPrograms = (host: Host): Programs => {
 	};
 
 	const finish = async (job: Job, exit: NonNullable<JobRecord["exit"]>): Promise<void> => {
+		const endedAt = now();
+
 		await host.end(job.record.job);
-		closeControl(job);
+		closeControl(job, endedAt);
 		const log = host.logOf(job.record.job);
 
 		job.record = {
@@ -261,17 +263,17 @@ export const startPrograms = (host: Host): Programs => {
 			return job.ended;
 		},
 		ended: (id) => jobs.get(id)?.ended ?? null,
-		controlMoved: (from, to) => {
+		controlMoved: (from, to, at) => {
 			const lost = from === null ? undefined : jobs.get(from);
 			const gained = to === null ? undefined : jobs.get(to);
 
 			if (lost !== undefined && from !== to) {
-				closeControl(lost);
+				closeControl(lost, at);
 
 				if (to !== null) void end(lost, { state: "preempted", reason: `preempted by ${to}` });
 			}
 
-			if (gained !== undefined && from !== to) gained.record.controlHeld.push({ from: now(), to: null });
+			if (gained !== undefined && from !== to) gained.record.controlHeld.push({ from: at, to: null });
 		},
 		stop: async () => {
 			const running = [...jobs.values()].filter((job) => job.record.endedAt === null);
