@@ -60,6 +60,18 @@ WAITED_OUT_AGENT = AGENT.replace(
     'print("outcome: time")',
     'open(os.environ["LAMO_RUN_DIR"] + "/events.jsonl", "w").write(json.dumps({"t": "x", "kind": "rate-limit-wait", "service": "mind", "status": 429}) + "\\n")\nprint("outcome: time")',
 )
+PAUSED_AGENT = AGENT.replace(
+    "time.sleep(1.5)",
+    textwrap.dedent(
+        """
+        events = open(os.environ["LAMO_RUN_DIR"] + "/events.jsonl", "a", buffering=1)
+        events.write(json.dumps({"t": "x", "kind": "rate-limit-wait", "service": "mind", "status": 429}) + "\\n")
+        time.sleep(0.6)
+        events.write(json.dumps({"t": "x", "kind": "rate-limit-resume", "paused_ms": 600}) + "\\n")
+        time.sleep(0.6)
+        """
+    ),
+)
 GAVE_UP_AGENT = AGENT.replace('print("outcome: time")', 'print("outcome: rate-limited")')
 SILENT_AGENT = "import sys; sys.exit(3)"
 
@@ -79,6 +91,7 @@ class FakeWorld:
         self.sent: list[str] = []
         self.forceloaded: set[str] = set()
         self.gold_fills = 0
+        self.frozen_in_record: list[bool | None] = []  # the record's "frozen" at each tick command
         self.respawn = 'lamo has the following entity data: {dimension: "minecraft:overworld", forced: 1b, pitch: 0.0f, pos: [I; 12, 70, -5], yaw: 90.0f}'
 
     def __enter__(self):
@@ -96,6 +109,8 @@ class FakeWorld:
 
     def command(self, text: str) -> str:
         self.sent.append(text)
+        if text.startswith("tick "):
+            self.frozen_in_record.append(json.loads(session.SESSION_CHANGES.read_text()).get("frozen"))
         words = text.split()
         if words[:3] == ["execute", "if", "block"]:
             x, y, z, block = int(words[3]), int(words[4]), int(words[5]), words[6].removeprefix("minecraft:")
@@ -226,6 +241,15 @@ class FullSession(SessionCase):
                 if status == "rate-limited":
                     self.assertFalse(result["gate"]["complete"])
                 shutil.rmtree(self.root / "runs")
+
+    def test_the_game_is_frozen_while_the_agent_waits_out_a_rate_limit_and_the_record_says_so_meanwhile(self):
+        world = FakeWorld(AREA, at_target)
+        result = self.play(world, PAUSED_AGENT)
+        self.assertEqual([c for c in world.sent if c.startswith("tick ")], ["tick freeze", "tick unfreeze"])
+        self.assertEqual(world.frozen_in_record, [True, True])
+        self.assertAlmostEqual(result["paused_s"], 0.6, delta=0.3)
+        self.assertEqual(result["status"], "rate-limited")
+        self.assertWorldRestored(world)
 
     def test_the_agent_is_started_as_an_open_session_with_the_arms_flags_and_a_run_directory(self):
         self.play(FakeWorld(AREA, at_target))
@@ -480,6 +504,13 @@ class Restore(SessionCase):
         session.restore_session(world)
         self.assertEqual(run.read_respawn(world), run.Respawn(12, 70, -5, 90.0, 0.0))
         self.assertFalse(run.RESPAWN_RECORD.exists())
+
+    def test_restore_unfreezes_a_game_a_crashed_session_left_frozen(self):
+        world = self.dead_session()
+        session.mark_frozen(session.read_record(), True)
+        session.restore_session(world)
+        self.assertEqual(world.sent[0], "tick unfreeze")
+        self.assertWorldRestored(world)
 
     def test_restoring_again_changes_nothing_and_sends_nothing(self):
         world = self.dead_session()
