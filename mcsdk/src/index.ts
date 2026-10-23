@@ -9,6 +9,10 @@ export type { AiJson, AiError, AiOutcome, GenerateArgs, DecisionArgs, Decision }
 
 export type * from "./interact.ts";
 
+export type { ReflexArgs, ReflexEnd, ReflexOutcome } from "./reflex.ts";
+
+export type { ForkArgs } from "./mind.ts";
+
 export type { Core, Mcsdk } from "./client.ts";
 
 /**

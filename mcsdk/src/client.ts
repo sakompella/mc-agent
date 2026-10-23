@@ -1,3 +1,5 @@
+import { mindMember, type ForkRequest } from "./mind.ts";
+import { reflexMember } from "./reflex.ts";
 import { createConnection, type Socket } from "node:net";
 import type { ActionSummary } from "./execution.ts";
 import { aiMembers, type AiRequest } from "./ai.ts";
@@ -11,7 +13,7 @@ const PROTOCOL = 1;
 type Refusal = { code: string; message: string; field?: string };
 
 /** Every request this SDK sends, without its id. */
-type Request = AiRequest | ({ kind: "events.read" } & EventsArgs) | { kind: "hello"; token: string } | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | { kind: "stop" } | InteractRequest | { kind: "control.status" };
+type Request = ForkRequest | AiRequest | ({ kind: "events.read" } & EventsArgs) | { kind: "hello"; token: string } | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | { kind: "stop" } | InteractRequest | { kind: "control.status" };
 
 type GameAction = Extract<Request, { kind: "move" | "look" | "say" | "stop" | "interact" | "gui.click" }>;
 
@@ -35,7 +37,7 @@ export type Core = InteractCore & {
 	};
 };
 
-export type Mcsdk = { readonly core: Core; readonly waitFor: WaitFor } & ReturnType<typeof aiMembers>;
+export type Mcsdk = { readonly core: Core; readonly waitFor: WaitFor } & ReturnType<typeof aiMembers> & { readonly reflex: ReturnType<typeof reflexMember>; readonly mind: ReturnType<typeof mindMember> };
 
 const inFlight = new WeakMap<Mcsdk, () => ActionSummary[]>();
 
@@ -204,10 +206,14 @@ export const connectAs = (socketPath: string, token: () => string): Mcsdk => {
 		}),
 	};
 
+	const ai = aiMembers((request) => current().exchange(request));
+
 	const sdk: Mcsdk = Object.freeze({
 		core: Object.freeze(core),
 		waitFor: createWaitFor(events, core.observe),
-		...aiMembers((request) => current().exchange(request)),
+		...ai,
+		reflex: Object.freeze(reflexMember(core, ai.decision)),
+		mind: mindMember((request) => current().exchange(request)),
 	});
 
 	inFlight.set(sdk, () => [...(connections.get(token())?.acting.values() ?? [])].map(({ request: { kind, ...args }, since }) => ({ kind, args, runningMs: Math.round(performance.now() - since) })));

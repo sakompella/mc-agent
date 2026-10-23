@@ -2,6 +2,7 @@ import { chmodSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname } from "node:path";
 import { Result, TaggedError } from "better-result";
+import { createForks, type Forks } from "./fork.ts";
 import { Ownership } from "./control.ts";
 import type { Game } from "./game.ts";
 import type { Ai } from "./ai.ts";
@@ -44,6 +45,7 @@ export type BrokerOptions = {
 	trace: Trace;
 	game: Game;
 	ai?: Ai;
+	forks?: Forks;
 	now?: () => Date;
 };
 
@@ -128,6 +130,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	const connections = new WeakMap<Socket, Connection>();
 	const control = new Ownership<Execution>(game);
 	let mainSaid = 0;
+	const forks = options.forks ?? createForks();
 
 	/** Whether the line reached the trace. A line that did not is reported on stderr. */
 	const write = (line: Omit<TraceLine, "run">): boolean => {
@@ -179,6 +182,15 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		if (execution === null) return refused(id, { code: "not-bound", message: "send hello with the execution token first" }, request.kind);
 
 		switch (request.kind) {
+			case "mind.fork": {
+				const slot = options.ai?.reserveFork(execution.id);
+
+				if (slot?.isErr()) return refused(id, slot.error, request.kind);
+				const answered = await forks.start({ fork: span, parent: span, execution: execution.id, task: request.task, tools: request.tools }).finally(() => { if (slot?.isOk()) slot.value(); });
+
+				return { response: answered.isOk() ? ok<"mind.fork">(answered.value) : refusalOf(id, answered.error), kind: "model-call", name: request.kind, status: answered.isOk() ? "ok" : "refused", attrs: { fork: span } };
+			}
+
 			case "llm.generate":
 			case "decision.query": {
 				if (options.ai === undefined) return { ...refused<SandboxResults>(id, { code: "unknown-alias", message: "no model aliases are configured for this run" }, request.kind), kind: "model-call" };
@@ -255,6 +267,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 	const end = async (execution: Execution): Promise<void> => {
 		execution.ended = true;
+		forks.cancel(execution.id);
 		executions.delete(execution.id);
 
 		if (execution.token !== null) byToken.delete(execution.token);
@@ -269,6 +282,8 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		const { id } = request;
 
 		switch (request.kind) {
+			case "fork.answer":
+				return { response: { id, ok: true, result: { answered: forks.answer(request) } }, kind: "event", name: request.kind, status: "ok", attrs: { fork: request.fork } };
 			case "execution.register": {
 				const token = crypto.randomUUID().replaceAll("-", "");
 				const execution: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), parent: request.parent ?? null, startedAt: now().toISOString(), token, ended: false, sockets: new Set(), said: 0, modelCalls: new Set(), answering: 0 };
@@ -346,7 +361,10 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	const onSandboxClose = (socket: Socket): void => {
 		const execution = connections.get(socket)?.execution;
 
-		if (execution !== null && execution !== undefined) void control.revoke(execution);
+		if (execution !== null && execution !== undefined) {
+			forks.cancel(execution.id);
+			void control.revoke(execution);
+		}
 	};
 
 	/** Traces the refusal of a line too large to read. The line itself is not kept. */

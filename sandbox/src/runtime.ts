@@ -9,6 +9,7 @@ import { AiConfig, aiLimits, configuredAiOptions } from "./ai-config.ts";
 import { type AiOptions, createAi } from "./ai.ts";
 import { startBroker } from "./broker.ts";
 import type { EventStream } from "./events.ts";
+import { createForks, type Forks } from "./fork.ts";
 import { Game } from "./game.ts";
 import { type BlobRef, type Programs, startPrograms } from "./jobs.ts";
 import { type BadSpec, brokerSocketAt, type Container, type ExecutionToken, executionToken, hostPath, type ImageRef, launch, type Refused, type SandboxSpec, unshare, workspaceUnder } from "./launcher.ts";
@@ -132,7 +133,10 @@ export type PaperCutStamp = { execution: string | null; span: string; parent: st
 /** The runtime of one run: the REPL and the jobs, run in sandbox containers through one broker, and what the main loop needs beside them. */
 export type Runtime = {
 	readonly layout: RunLayout;
+	readonly forks: Forks;
+	forkAnswer(fork: string, answer: Extract<RuntimeRequest, { kind: "fork.answer" }>["answer"]): Promise<void>;
 	readonly repl: Repl;
+	createForkRepl(): Repl;
 	readonly program: Programs;
 	/** The run's event journal, as the broker keeps it. */
 	readonly events: Pick<EventStream, "read">;
@@ -243,7 +247,8 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		return failed(`the game's control session: ${started.error.message}`);
 	}
 
-	const broker = await startBroker({ ai: aiOptions.value === null ? undefined : createAi(aiOptions.value), run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: trace.value, game });
+	const forks = createForks();
+	const broker = await startBroker({ forks, ai: aiOptions.value === null ? undefined : createAi(aiOptions.value), run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: trace.value, game });
 
 	if (broker.isErr()) {
 		await game.close();
@@ -315,7 +320,10 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	return Result.ok({
 		layout,
+		forks,
+		forkAnswer: async (fork, answer) => { await ask<"fork.answer">({ kind: "fork.answer", fork, answer }); },
 		repl,
+		createForkRepl: () => startRepl({ ...host, takeControl: async () => Result.err(new RuntimeFailed({ message: "forks cannot take control" })) }),
 		program: programs,
 		events: game.events,
 		ai: aiOptions.value,

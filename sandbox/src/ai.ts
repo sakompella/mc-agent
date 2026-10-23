@@ -162,7 +162,20 @@ export const createAi = (options: AiOptions) => {
 	/** What the paid model calls of `execution` cost, in US dollars, as far as they have settled. */
 	const spentOn = (execution: string): number => spentBy.get(execution) ?? 0;
 
-	return { observe, call, spentOn };
+	const reserveFork = (execution: string): Result<() => void, Refusal> => {
+		const active = executions.get(execution) ?? 0;
+
+		if (inFlight >= (options.callsPerRun ?? 4) || active >= (options.callsPerExecution ?? 2)) return Result.err({ code: "busy", message: "the run or execution has no free model call slot" });
+		inFlight++;
+		executions.set(execution, active + 1);
+
+		return Result.ok(() => {
+			inFlight--;
+			executions.set(execution, (executions.get(execution) ?? 1) - 1);
+		});
+	};
+
+	return { observe, call, spentOn, reserveFork };
 };
 
 export type Ai = ReturnType<typeof createAi>;
