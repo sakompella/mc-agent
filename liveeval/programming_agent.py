@@ -4,7 +4,7 @@ counts from the run's records afterwards.
 
 The agent's run lives under `RUNS_ROOT/<run-id>/` (docs/LOGS.md, "Programming agent runs") with the evaluator's run id, so both sides line up.
 The evaluator's own directory is `run.RUNS_DIR/<run-id>/`, outside `RUNS_ROOT`, where the launcher accepts workspaces, and is never mounted
-(#77). The agent process gets nothing of it: no `LAMO_RUN_DIR`, no context, no scene.
+(#77). The agent process gets nothing of it: its environment is `PASSED_ENV` of the evaluator's, so no `LAMO_RUN_DIR`, no context, no scene.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ LABEL = "programming"
 IMAGE = "docker.io/oven/bun:1.4.2-alpine"
 RUNS_ROOT = ROOT / "logs" / "programming-runs"
 AI_CONFIG = {"aliases": {"main": {"route": "claude", "model": "claude-opus-5-5"}}}  # the controller agent's mind is Opus too
+PASSED_ENV = ("PATH", "HOME", "TMPDIR", "XDG_CACHE_HOME")  # all of the evaluator's environment the agent gets; its routes' keys come from ROOT's .env
 GAME_ACTIONS = frozenset({"move", "look", "interact", "gui.click", "say", "stop"})
 
 
@@ -82,7 +83,7 @@ class ProgrammingAgent:
         flags += ["--ai-config", str(ai_config), "--player", self.player, "--server", f"{host}:{port}", "--seconds", f"{seconds:g}"]
         with (run_dir / "agent.stderr.log").open("w") as output:
             try:
-                self.process = subprocess.Popen([*self.command, *flags, *self.args, task.objective], stdin=subprocess.DEVNULL, stdout=output, stderr=output, cwd=ROOT / "sandbox", env=dict(os.environ))
+                self.process = subprocess.Popen([*self.command, *flags, *self.args, task.objective], stdin=subprocess.DEVNULL, stdout=output, stderr=output, cwd=ROOT / "sandbox", env={name: os.environ[name] for name in PASSED_ENV if name in os.environ})
             except OSError as error:
                 raise RunFailed(f"agent did not start: {error}") from error
 

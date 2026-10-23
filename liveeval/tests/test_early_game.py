@@ -1,6 +1,7 @@
 import argparse
 import io
 import json
+import os
 import re
 import shlex
 import signal
@@ -731,7 +732,7 @@ PROGRAMMING_AGENT = textwrap.dedent(
     run = os.path.join(flags["--runs-root"], flags["--run-id"])
     for part in ("records/jobs", "control"):
         os.makedirs(os.path.join(run, part), exist_ok=True)
-    json.dump({"argv": sys.argv[1:], "env": sorted(k for k in os.environ if k.startswith("LAMO_RUN")), "ai": json.load(open(flags["--ai-config"]))}, open(os.path.join(run, "argv.json"), "w"))
+    json.dump({"argv": sys.argv[1:], "env": sorted(os.environ), "ai": json.load(open(flags["--ai-config"]))}, open(os.path.join(run, "argv.json"), "w"))
     def line(kind, name, status="ok", **attrs):
         return {"run": flags["--run-id"], "execution": None, "span": "s", "parent": None, "kind": kind, "name": name, "start": "t", "end": "t", "status": status, "attrs": attrs}
     trace = [
@@ -774,14 +775,17 @@ class ProgrammingAgentFlow(Sandbox):
         return self.root / "agent-runs" / result["run_id"]
 
     def test_the_agent_gets_the_objective_the_set_and_its_model_and_nothing_of_the_evaluator(self):
-        result, _ = self.play("pickaxe", self.agent("--disable-tool", "say"), PICKAXE_RUN, real_pause=0.05)
+        evaluators = {"LAMO_RUN_DIR": "/evaluator/run", "LAMO_RUN_CONTEXT": "{}", "ANTHROPIC_API_KEY": "host-key"}
+        with mock.patch.dict(os.environ, evaluators):
+            result, _ = self.play("pickaxe", self.agent("--disable-tool", "say"), PICKAXE_RUN, real_pause=0.05)
         given = json.loads((self.records(result) / "argv.json").read_text())
         flags = dict(zip(given["argv"][:-1:2], given["argv"][1::2]))
         self.assertEqual(given["argv"][-1], "Make a stone pickaxe.")
         self.assertEqual((flags["--run-id"], flags["--player"], flags["--server"], flags["--seconds"], flags["--disable-tool"]), (result["run_id"], run.PLAYER, "mc.example:25570", "1800", "say"))
         self.assertEqual((flags["--bridge"], flags["--token-file"]), (run.SET.bridge_url, str(run.SET.bridge_token_file)))
         self.assertEqual(given["ai"]["aliases"]["main"], {"route": "claude", "model": "claude-opus-5-5"})
-        self.assertEqual(given["env"], [])
+        self.assertIn("PATH", given["env"])
+        self.assertFalse(set(evaluators) & set(given["env"]))
         self.assertNotIn(str(self.root / "agent-runs"), result["run_dir"])
         self.assertEqual((result["done"], result["agent_outcome"], result["agent_run_dir"]), (True, "stopped", str(self.records(result))))
 
