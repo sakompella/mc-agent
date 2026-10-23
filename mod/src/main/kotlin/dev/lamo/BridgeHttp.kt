@@ -26,12 +26,15 @@ internal object BridgeHttp {
     // java.lang.String.split semantics: trailing empty parts are dropped, so "width=1&" is valid.
     private val queryParts = Pattern.compile("&")
 
-    fun handle(x: HttpExchange, config: BridgeConfig) {
+    fun handle(x: HttpExchange, config: BridgeConfig, control: ControlSession = Lamo.INPUT) {
         val received = System.nanoTime()
+        x.responseHeaders.set("X-Control-Boot", control.boot)
+        x.responseHeaders.set("X-Control-Now-Ms", System.currentTimeMillis().toString())
         try {
-            route(x, config, received)
+            route(x, config, received, control)
         } catch (e: IllegalArgumentException) {
-            json(x, 400, mapOf("error" to (e.message ?: "Invalid request")))
+            Lamo.LOG.warn("Bridge refused: bad-request")
+            json(x, 400, mapOf("error" to (e.message ?: "Invalid request"), "result" to "rejected", "reason" to "bad-request", "boot" to control.boot, "nowMs" to System.currentTimeMillis()))
         } catch (e: Exception) {
             Lamo.LOG.warn("HTTP request failed", e)
             json(x, 500, mapOf("error" to "Bridge error"))
@@ -46,7 +49,7 @@ internal object BridgeHttp {
     private fun msSince(nanos: Long) = (System.nanoTime() - nanos) / 1e6
 
     /** [received] is the request's arrival in System.nanoTime; a timed answer reports the time from it to its headers as `serve`. */
-    private fun route(x: HttpExchange, config: BridgeConfig, received: Long) {
+    private fun route(x: HttpExchange, config: BridgeConfig, received: Long, control: ControlSession) {
         val headers = x.requestHeaders
         if (!config.allowlist.allows(x.remoteAddress.address)) return json(x, 403, mapOf("error" to "Source address not allowed"))
         if (headers.containsKey("Origin")) return json(x, 403, mapOf("error" to "Browser origins are not allowed"))
@@ -85,18 +88,50 @@ internal object BridgeHttp {
             }
             "/input" -> {
                 if (method == "GET") {
-                    val applied = Lamo.INPUT.applied
+                    val applied = control.applied
                     return json(x, 200, mapOf("applied_seq" to applied.seq, "applied_at_ms" to applied.atMs, "received_at_ms" to applied.receivedAtMs, "now_ms" to System.currentTimeMillis(), "refused_seqs" to applied.refused))
                 }
                 expect(method, "POST")
                 val receivedAtMs = System.currentTimeMillis()
                 val body = x.requestBody.readNBytes(MAX_BODY_BYTES + 1)
                 require(body.size <= MAX_BODY_BYTES) { "Body exceeds $MAX_BODY_BYTES bytes" }
-                val input = InputRequest.parse(String(body))
-                val seq = Lamo.INPUT.offer(input, receivedAtMs) ?: return json(x, 429, mapOf("error" to "Input queue full"))
+                val parsed = ControlWire.input(String(body))
+                val input = when (parsed) {
+                    is ControlWire.InputBody.Command -> {
+                        val receipt = control.admit(parsed.command, receivedAtMs)
+                        return json(x, if (receipt is ControlSession.Receipt.Admitted) 202 else 409, receipt)
+                    }
+                    is ControlWire.InputBody.Legacy -> parsed.input
+                }
+                val (seq, reason) = control.legacy(input, receivedAtMs)
+                if (reason != null) return json(x, if (reason == ControlSession.Refusal.QUEUE_FULL) 429 else 409, mapOf("result" to "rejected", "reason" to reason, "boot" to control.boot, "nowMs" to receivedAtMs))
                 x.responseHeaders.set("X-Received-At-Ms", receivedAtMs.toString())
                 x.responseHeaders.set("Server-Timing", serverTiming("serve" to msSince(received)))
                 json(x, 202, mapOf("ok" to true, "seq" to seq))
+            }
+            "/control/status" -> {
+                expect(method, "GET")
+                json(x, 200, control.status(System.currentTimeMillis()))
+            }
+            "/control/acquire", "/control/renew", "/control/stop", "/control/release" -> {
+                expect(method, "POST")
+                val body = x.requestBody.readNBytes(MAX_BODY_BYTES + 1)
+                require(body.size <= MAX_BODY_BYTES) { "Body exceeds $MAX_BODY_BYTES bytes" }
+                val operation = x.requestURI.path.substringAfterLast('/')
+                val allowed = when (operation) {
+                    "acquire" -> setOf("leaseMs")
+                    "renew" -> setOf("session", "leaseId", "leaseMs")
+                    else -> setOf("session")
+                }
+                val f = ControlWire.fields(String(body), allowed).fields
+                val now = System.currentTimeMillis()
+                val answer = when (operation) {
+                    "acquire" -> control.acquire(now, f["leaseMs"]?.toLong() ?: 1000)
+                    "renew" -> control.renew(requireNotNull(f["session"]) { "session is missing" }, requireNotNull(f["leaseId"]) { "leaseId is missing" }, now, f["leaseMs"]?.toLong() ?: 1000)
+                    "stop" -> control.stop(requireNotNull(f["session"]) { "session is missing" }, now)
+                    else -> control.release(requireNotNull(f["session"]) { "session is missing" }, now)
+                }
+                json(x, 200, answer)
             }
             "/chat" -> when (method) {
                 "GET" -> {

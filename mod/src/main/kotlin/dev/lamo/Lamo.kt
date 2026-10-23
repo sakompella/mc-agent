@@ -34,7 +34,7 @@ object Lamo : ClientModInitializer {
     internal val LOG: Logger = LoggerFactory.getLogger("lamo")
     internal val JSON = Gson()
     internal val STATS = FrameStats()
-    internal val INPUT = InputLedger(128)
+    internal val INPUT = ControlSession(log = { LOG.warn("Control refused: {}", it) })
 
     /** The number of the open screen, for frames and clicks. Client thread only. */
     private val screens = ScreenIdentity()
@@ -261,7 +261,11 @@ object Lamo : ClientModInitializer {
         screens.observe(Minecraft.getInstance().screen)
         for (action in taps) if (action !in holds.held) down(action, false)
         taps.clear()
-        INPUT.drain(now) { request ->
+        INPUT.tick(now, releaseKeys = {
+            for (action in holds.held + taps) down(action, false)
+            holds.releaseAll()
+            taps.clear()
+        }, apply = { request ->
             holds.noteInput(now)
             if (request.releaseAll) {
                 for (action in holds.held) down(action, false)
@@ -279,8 +283,10 @@ object Lamo : ClientModInitializer {
             }
             Minecraft.getInstance().player?.turn(request.yawDeg / 0.15, request.pitchDeg / 0.15)
             request.click?.let(::click) ?: true
-        }
-        for (action in holds.expire(now)) down(action, false)
+        }, heldKeys = {
+            for (action in holds.expire(now)) down(action, false)
+            (holds.held + taps).map { it.wire }.sorted()
+        })
         val noScreen = Minecraft.getInstance().screen == null
         for (action in holds.held) down(action, noScreen)
         publishScreen()

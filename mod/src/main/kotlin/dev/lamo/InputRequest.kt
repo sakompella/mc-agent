@@ -1,10 +1,7 @@
 package dev.lamo
 
-import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
-import java.io.IOException
-import java.io.StringReader
 
 enum class ClickButton(val wire: String, val glfw: Int) {
     LEFT("left", 0),
@@ -74,29 +71,13 @@ data class InputRequest(
         const val MAX_NAMES_PER_LIST = 32
         const val MAX_HOLD_MS = 5000L
 
-        /** Throws IllegalArgumentException for anything but one valid JSON object. */
-        fun parse(body: String): InputRequest {
-            require(body.length <= MAX_BODY_CHARS) { "body longer than $MAX_BODY_CHARS chars" }
-            try {
-                JsonReader(StringReader(body)).use { reader ->
-                    reader.strictness = Strictness.STRICT
-                    val request = readObject(reader)
-                    require(reader.peek() == JsonToken.END_DOCUMENT) { "trailing content after JSON object" }
-                    return request
-                }
-            } catch (e: IOException) {
-                throw invalidJson(e)
-            } catch (e: IllegalStateException) {
-                throw invalidJson(e)
-            } catch (e: NumberFormatException) {
-                throw invalidJson(e)
-            }
+        internal fun readObject(reader: JsonReader): InputRequest {
+            require(reader.peek() == JsonToken.BEGIN_OBJECT) { "body must be a JSON object" }
+            reader.beginObject()
+            return readFields(reader)
         }
 
-        private fun invalidJson(cause: Exception) = IllegalArgumentException("invalid JSON: ${cause.message}", cause)
-
-        private fun readObject(reader: JsonReader): InputRequest {
-            require(reader.peek() == JsonToken.BEGIN_OBJECT) { "body must be a JSON object" }
+        internal fun readFields(reader: JsonReader, firstField: String? = null): InputRequest {
             var hold = emptyList<String>()
             var release = emptyList<String>()
             var tap = emptyList<String>()
@@ -105,9 +86,10 @@ data class InputRequest(
             var holdMs = 0L
             var click: ClickRequest? = null
             val seen = HashSet<String>()
-            reader.beginObject()
-            while (reader.hasNext()) {
-                val field = reader.nextName()
+            var nextField = firstField
+            while (nextField != null || reader.hasNext()) {
+                val field = nextField ?: reader.nextName()
+                nextField = null
                 require(seen.add(field)) { "duplicate field: $field" }
                 when (field) {
                     "hold" -> hold = readNames(reader, field)

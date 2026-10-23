@@ -51,8 +51,8 @@ The current API exposes what the player's screen shows, within the fair-play cap
 - `GET /entities?frame=N`: the entities in view of that frame, nearest first, by kind, direction and distance, as JSON, with the same `X-Frame-Id`. Read-only and optional. See "Entities in view" below. 503 while there is none for that frame; 400 without `frame`.
 - `GET /chat?after=N`: the chat messages the client received in this boot after sequence number `N` (0 or missing: all held), oldest first, as JSON. Read-only; a read removes nothing. See "Chat" below.
 - `POST /chat`: sends one chat message as the player, with no chat screen. See "Chat" below.
-- `POST /input`: validates the whole request before queueing it. Returns 202 on admission with `{"ok":true,"seq":N}` and the headers `X-Received-At-Ms` (when the request arrived, epoch milliseconds) and `Server-Timing: serve;dur=...`, 400 for invalid JSON/names/types or a body over 8192 bytes, 415 unless the `Content-Type` is `application/json` (every POST), 429 if the bounded input queue (128 inputs) is full. 202 means queued, not applied: the request applies at the next client tick. `N` numbers the accepted inputs 1, 2, 3, ... in the order they were queued.
-- `GET /input`: how far the client tick has got: `{"applied_seq":N,"applied_at_ms":T,"received_at_ms":R,"now_ms":M,"refused_seqs":[...]}`. `R` is when the bridge received input `N` (0 before the first), so `T - R` is how long it waited for the tick. Every input whose `seq` is at most `N` has been taken by the tick, and none after it; `N` is 0 before the first. `T` is the tick that took input `N` and `M` is the answer's time, both in epoch milliseconds, so `M - T` is how long ago it was taken. The tick takes the queue in order and records `N` after each input. `refused_seqs` holds the numbers of the newest 64 inputs the tick took and refused, oldest first: a number at most `N` that is listed there was not applied (only a `click` can be refused, see "Click"); every other number at most `N` was applied. Only the newest 64 are kept, so a reader must poll `GET /input` before more than 64 refusals pile up, or it will take an older refused click for applied.
+- `POST /input`: validates the whole request before queueing it. Returns 202 on admission with `{"ok":true,"seq":N}` and the headers `X-Received-At-Ms` (when the request arrived, epoch milliseconds) and `Server-Timing: serve;dur=...`, 400 for invalid JSON/names/types or a body over 8192 bytes, 409 for `no-session` while a control session is held (see "Control session"), 415 unless the `Content-Type` is `application/json` (every POST), 429 if the bounded input queue (128 inputs) is full. 202 means queued, not applied: the request applies at the next client tick. `N` numbers the accepted inputs 1, 2, 3, ... in the order they were queued.
+- `GET /input`: how far the client tick has got: `{"applied_seq":N,"applied_at_ms":T,"received_at_ms":R,"now_ms":M,"refused_seqs":[...]}`. `R` is when the bridge received input `N` (0 before the first), so `T - R` is how long it waited for the tick. Every input whose `seq` is at most `N` has been taken by the tick, and none after it; `N` is 0 before the first. `T` is the tick that took input `N` and `M` is the answer's time, both in epoch milliseconds, so `M - T` is how long ago it was taken. The tick takes the queue in order and records `N` after each input. `refused_seqs` holds the numbers of the newest 64 inputs the tick took and refused, oldest first: a number at most `N` that is listed there was not applied (a click can be refused, or input can expire or be revoked by control-session fencing); every other number at most `N` was applied. Only the newest 64 are kept, so a reader must poll `GET /input` before more than 64 refusals pile up, or it will take an older unapplied input for applied.
 - `GET /stats`: frame interval, capture, and limiter sleep statistics since reset. `POST /stats/reset` clears them.
 
 ```json
@@ -62,6 +62,61 @@ The current API exposes what the player's screen shows, within the fair-play cap
 Names: `forward`, `back`, `left`, `right`, `jump`, `sneak`, `sprint`, `attack`, `use`, `inventory`, `drop`, `hotbar_1` through `hotbar_9`, `close_screen`, `respawn`. Names are case-sensitive. Missing fields mean no action. Unknown fields, duplicate fields, nulls, and non-finite look values are rejected. Look values are degree deltas, not absolute angles. Positive yaw turns right; positive pitch looks down. Player.turn uses vanilla interpolation and pitch clamping. No movement or view state is returned.
 
 A hold keeps the key down until released. With `hold_ms` (integer 1..5000, optional) the mod releases the keys in that request's `hold` on its own that long after it applies the request, in `tick()`, even if the client process stalls. Holding a key again moves its deadline. Tap increments the mapping's click count and presses it for one client tick; it then goes up unless also held. `close_screen` calls the current screen's onClose behavior and never opens a pause menu. `respawn` clicks Respawn and closes the death screen; it does nothing unless the death screen is open. `release_all` releases bridge-held actions, not unrelated physical keyboard input. Request order is release_all, release, hold, tap, look, click. Physical input may conflict with injected input. Watchdog: if no `/input` request arrives for 3 seconds, the mod releases every held key. A client that holds keys without `hold_ms` must therefore send some request at least every 3 seconds (an empty `{}` works).
+
+## Control session
+
+The broker can fence input with a control session (#78). Observations need no session.
+All routes keep the bridge token and source allowlist checks. Responses carry
+`X-Control-Boot` and `X-Control-Now-Ms`, including legacy reads.
+
+- `POST /control/acquire` with `{}` or `{"leaseMs":1000}` replaces any session and returns
+  `{session,generation,lease:{id,expiresAtMs},boot,nowMs}`. Lease length is 1..5000 ms.
+  Acquire discards all queued input and releases bridge-held keys on the next tick.
+- `POST /control/renew` takes `{session,leaseId,leaseMs?}`. It returns the session's
+  generation and a new lease id and expiry. A renewal must name the latest lease id.
+  An older or wrong lease id returns `bad-request` with HTTP 200.
+- `POST /control/stop` takes `{session}` and returns `{generation,fencedAtMs,boot,nowMs}`.
+  The generation changes on arrival. On the next tick the mod releases keys before
+  applying input, and revokes queued commands from older generations.
+- `POST /control/release` takes `{session}`. It discards queued input, ends the session
+  and releases keys on the next tick.
+- `GET /control/status` returns `{session,generation,lease,boot,nowMs,commands,heldKeys,lastReleaseAtMs}`.
+  `commands` contains the newest 256 records, each with `receipt`, `state`, `reason`,
+  `appliedAtMs` and `endedAtMs`. Absent times and reasons are omitted. States are
+  `queued`, `applied`, `expired`, `revoked` and `rejected`. A refused click reports
+  `stale-screen`; other fields in that input still run first, as with legacy clicks.
+
+Session input uses `POST /input` with an envelope:
+
+```json
+{"session":"SESSION","generation":1,"sequence":1,"commandId":"command-1","deadlineMs":1900000000000,"input":{"hold":["forward"],"hold_ms":250}}
+```
+
+The receipt contains `{commandId,boot,duplicate,nowMs,result}` plus `seq` when
+admitted, or `reason` when rejected. Admission returns HTTP 202; refusal returns
+409. The mod checks session, lease, generation, command-id retry, increasing
+sequence, future deadline and queue capacity, in that order. Refusals are
+`no-session`, `foreign-session`, `lease-expired`, `stale-generation`, `bad-sequence`,
+`expired`, `queue-full` and `bad-request`. Malformed JSON or fields return 400.
+Control lifecycle refusals return HTTP 200 with `{result:"rejected",reason,boot,nowMs}`.
+A repeated id returns the original receipt with `duplicate:true`, without applying
+again. This includes rejected receipts. After `queue-full` or a stop, use a new command id to retry.
+A duplicate keeps the original `nowMs`; the response header carries the current time.
+Retry history lasts until acquire and grows with every new id; status history is limited
+to 256 records. Long-lived holders should acquire a fresh session to bound retry memory.
+
+Lease expiry on a tick revokes queued commands, ends the session and releases keys.
+Hold duration and the 3 s watchdog still apply independently. Refusals and lease
+expiry are logged. Deadlines and times are epoch milliseconds on the mod's clock.
+A boot change requires acquiring again. Queued commands whose deadline passes
+before the tick become `expired` without applying.
+
+Without a session, legacy input works unchanged. While a session is held, legacy
+input gets `no-session`. After lease expiry, legacy input resumes once the tick
+has ended the session. `GET /input` remains the legacy progress read; its refused
+numbers also include expired and revoked commands. Use `/control/status` to
+distinguish these states. Acquire and release can advance that progress read by
+discarding queued input before the next tick.
 
 ## Click
 
