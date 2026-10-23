@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
@@ -8,7 +9,9 @@ import { World } from "../../agent-ts/src/sim/world.ts";
 import { connect, type Mcsdk } from "../../mcsdk/src/client.ts";
 import { type Broker, startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
+import { isInside } from "../src/paths.ts";
 import { openTraceFile, type TraceFile } from "../src/trace.ts";
+import { workspaceImagePath } from "../src/workspace-image.ts";
 import { ask, tempRun } from "./support.ts";
 
 /** A 3x2 PNG ImageMagick wrote from known RGBA bytes, as 4-bit indexed colour with a transparent palette entry. */
@@ -118,3 +121,18 @@ describe("observe with pixels, against a simulator serving a chosen picture", ()
 	});
 });
 
+test("property: a workspace image path never names anything outside the workspace, and /work/P names what P names", () => {
+	hegel.test((tc) => {
+		const segments = tc.draw(gs.arrays(gs.sampledFrom(["a", "b.png", "..", ".", "", "work", "\0"]), { maxSize: 6 }));
+		const raw = (tc.draw(gs.booleans()) ? "/" : "") + segments.join("/");
+		const parsed = workspaceImagePath(raw);
+
+		if (parsed.isOk()) {
+			expect(isInside("/ws", resolve("/ws", parsed.value)) && resolve("/ws", parsed.value) !== "/ws").toBe(true);
+			expect(parsed.value.includes("\0")).toBe(false);
+		}
+
+		if (!raw.startsWith("/")) expect(workspaceImagePath(`/work/${raw}`)).toEqual(parsed);
+		else if (!raw.startsWith("/work/")) expect(parsed.isErr()).toBe(true);
+	}, { testCases: 300 });
+});

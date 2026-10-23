@@ -10,7 +10,7 @@ export const AiConfig = Type.Object({ aliases: Type.Record(Type.String(), Type.O
 /** The run's AI limits, as the manifest records them: the configured ones, or the broker's defaults. */
 export const aiLimits = (raw: Static<typeof AiConfig> | undefined) => ({ spendUsd: raw?.spendUsd ?? 5, modelCallsInFlight: raw?.callsPerRun ?? 4, modelCallsInFlightPerExecution: raw?.callsPerExecution ?? 2 });
 
-export const configuredAiOptions = (raw: Static<typeof AiConfig>, records: string, env: NodeJS.ProcessEnv = process.env): AiOptions => {
+export const configuredAiOptions = (raw: Static<typeof AiConfig>, records: string, env: NodeJS.ProcessEnv = process.env): Omit<AiOptions, "images"> => {
 	const required = (name: string): string => {
 		const value = env[name];
 

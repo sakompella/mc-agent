@@ -6,17 +6,17 @@ import { Value } from "typebox/value";
 import type { Models, Model, Api, ClassifierModel, ClassifierApi, ImageContent, Usage } from "@earendil-works/pi-ai";
 import type { Observation } from "../../mcsdk/src/types.ts";
 import type { AiRequest, AiResults } from "./ai-protocol.ts";
+import type { Images } from "./images.ts";
 import type { Refusal } from "./protocol.ts";
 import type { Json } from "./trace.ts";
 
 export type ModelAlias = { route: string; model: string; paid: boolean } & ({ kind: "llm"; target: Model<Api> } | { kind: "decision"; target: ClassifierModel<ClassifierApi> });
 
-export type AiOptions = { aliases: Readonly<Record<string, ModelAlias>>; models: Models; records: string; secrets?: readonly string[]; spendUsd?: number; callsPerRun?: number; callsPerExecution?: number };
+export type AiOptions = { aliases: Readonly<Record<string, ModelAlias>>; models: Models; images: Images; records: string; secrets?: readonly string[]; spendUsd?: number; callsPerRun?: number; callsPerExecution?: number };
 
 export type AiResult = { result: Result<AiResults[keyof AiResults], Refusal>; attrs: Record<string, Json> };
 
 export const createAi = (options: AiOptions) => {
-	const frames = new Map<string, string>();
 	const executions = new Map<string, number>();
 	let inFlight = 0;
 	let spend = 0;
@@ -34,23 +34,20 @@ export const createAi = (options: AiOptions) => {
 	};
 
 	const observe = (observation: Observation): void => {
-		frames.set(observation.frame, observation.png);
 		blob(observation.png);
-
-		if (frames.size > 128) {
-			const first = frames.keys().next();
-
-			if (!first.done) frames.delete(first.value);
-		}
 	};
 
 	const call = async (request: AiRequest, execution: string): Promise<AiResult> => {
 		const attrs: AiResult["attrs"] = { alias: scrub(request.model) };
 
-		const refuse = (code: Refusal["code"], message: string): AiResult => {
-			attrs.code = code;
+		const refuse = (code: Refusal["code"], message: string): AiResult => refuseWith({ code, message });
 
-			return { result: Result.err({ code, message }), attrs };
+		const refuseWith = (refusal: Refusal): AiResult => {
+			attrs.code = refusal.code;
+
+			if (refusal.reason !== undefined) attrs.reason = refusal.reason;
+
+			return { result: Result.err(refusal), attrs };
 		};
 
 		const alias = Object.hasOwn(options.aliases, request.model) ? options.aliases[request.model] : undefined;
@@ -62,11 +59,11 @@ export const createAi = (options: AiOptions) => {
 		if ((request.kind === "llm.generate") !== (alias.kind === "llm")) return refuse("bad-request", "the alias does not support this AI API");
 		const images: ImageContent[] = [];
 
-		for (const frame of request.images ?? []) {
-			const data = frames.get(frame);
+		for (const [index, ref] of (request.images ?? []).entries()) {
+			const image = await options.images.resolve(ref);
 
-			if (data === undefined) return refuse("unknown-frame", "an image is not a recent frame from this run");
-			images.push({ type: "image", data, mimeType: "image/png" });
+			if (image.isErr()) return refuseWith({ ...image.error, field: `/images/${index}` });
+			images.push({ type: "image", ...image.value });
 		}
 
 		if (alias.paid && paidInFlight) return refuse("busy", "a paid call is settling the run spend");
@@ -108,7 +105,7 @@ export const createAi = (options: AiOptions) => {
 
 		try {
 			attrs.requestBlob = blob(JSON.stringify(request));
-			attrs.frameBlobs = images.map((image) => blob(image.data));
+			attrs.imageBlobs = images.map((image) => blob(image.data));
 			let value: AiResults[keyof AiResults];
 			let usage: Usage;
 

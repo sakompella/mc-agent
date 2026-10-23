@@ -10,6 +10,8 @@ import { type AiOptions, createAi } from "./ai.ts";
 import { startBroker } from "./broker.ts";
 import type { EventStream } from "./events.ts";
 import { createForks, type Forks } from "./fork.ts";
+import { createImages } from "./images.ts";
+import type { ImageRead } from "./workspace-image.ts";
 import { Game } from "./game.ts";
 import { type BlobRef, type Programs, startPrograms } from "./jobs.ts";
 import { type BadSpec, brokerSocketAt, type Container, type ExecutionToken, executionToken, hostPath, type ImageRef, launch, type Refused, type SandboxSpec, unshare, workspaceUnder } from "./launcher.ts";
@@ -27,6 +29,8 @@ const PACKAGE = resolve(import.meta.dir, "..");
 const TSC = join(PACKAGE, "node_modules", ".bin", "tsc");
 
 const COPY_TREE = resolve(import.meta.dir, "copy-tree.ts");
+
+const WORKSPACE_IMAGE = resolve(import.meta.dir, "workspace-image.ts");
 
 /**
  * One run's directory, below the runs root: the workspace (the only part mounted read-write), the control area (the broker's sockets and the trace, never mounted)
@@ -267,8 +271,13 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		},
 	};
 
+	const launchContainer: Launch = options.launch ?? ((spec) => launch(spec, "pipe"));
+	const unshareCommand: Unshare = options.unshare ?? ((command) => unshare(command));
+
+	// SAFETY: workspace-image.ts prints one ImageRead as JSON.
+	const images = createImages(async (path) => (await unshareCommand([process.execPath, WORKSPACE_IMAGE, layout.workspace, path])).andThen((text) => Result.try(() => JSON.parse(text) as ImageRead)).unwrapOr<ImageRead>({ ok: false, reason: "unreadable" }));
 	const forks = createForks();
-	const broker = await startBroker({ forks, ai: aiOptions.value === null ? undefined : createAi(aiOptions.value), run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
+	const broker = await startBroker({ forks, images, ai: aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images }), run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
 
 	if (broker.isErr()) {
 		await game.close();
@@ -277,8 +286,6 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		return failed(broker.error.message);
 	}
 
-	const launchContainer: Launch = options.launch ?? ((spec) => launch(spec, "pipe"));
-	const unshareCommand: Unshare = options.unshare ?? ((command) => unshare(command));
 	let asked = 0;
 	const id = (): string => `rt${++asked}`;
 	// SAFETY: adding the id to a request of kind K without its id gives back a request of kind K; the spread of a union loses that pairing.

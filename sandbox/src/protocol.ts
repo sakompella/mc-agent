@@ -8,6 +8,7 @@ import { AI_SCHEMAS, type AiResults } from "./ai-protocol.ts";
 import { ForkSchema, ForkAnswerSchema } from "./fork.ts";
 import { EventsReadSchema } from "./events.ts";
 import type { EventsBatch } from "../../mcsdk/src/events.ts";
+import type { ImageProblem } from "../../mcsdk/src/ai.ts";
 import type { WireObservation } from "../../mcsdk/src/client.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
@@ -178,10 +179,10 @@ const _sameContract: [
 
 void _sameContract;
 
-export type ErrorCode = "bad-json" | "bad-request" | "unknown-kind" | "too-large" | "not-bound" | "execution-ended" | "no-control" | "read-off" | "client-gone" | "trace-failed" | "unknown-alias" | "unknown-frame" | "spend-cap" | "busy" | "quota" | "model-error";
+export type ErrorCode = "bad-json" | "bad-request" | "unknown-kind" | "too-large" | "not-bound" | "execution-ended" | "no-control" | "read-off" | "client-gone" | "trace-failed" | "unknown-alias" | "unknown-frame" | "spend-cap" | "busy" | "quota" | "model-error" | "bad-image";
 
-/** A refused request. `field` is a JSON pointer into the request at what was refused, for `bad-request` and `read-off`. */
-export type Refusal = { code: ErrorCode; message: string; field?: string };
+/** A refused request. `field` is a JSON pointer into the request at what was refused, for `bad-request` and `read-off`; `reason` says what is wrong with the image of a `bad-image`. */
+export type Refusal = { code: ErrorCode; message: string; field?: string; reason?: ImageProblem };
 
 export class ProtocolError extends TaggedError("ProtocolError")<Refusal & { id: string | null }> {}
 

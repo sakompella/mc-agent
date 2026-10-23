@@ -1,0 +1,50 @@
+import { Result } from "better-result";
+import { Value } from "typebox/value";
+import { ImageFileRef } from "./ai-protocol.ts";
+import type { ImageProblem, ModelImage } from "../../mcsdk/src/ai.ts";
+import type { Observation } from "../../mcsdk/src/types.ts";
+import type { Refusal } from "./protocol.ts";
+import { type Image, type ImageRead, MAX_IMAGE_BYTES, type WorkspaceImagePath, workspaceImagePath } from "./workspace-image.ts";
+
+/** How many of the run's newest frames a model call or the main loop may name. */
+export const KEPT_FRAMES = 128;
+
+const PROBLEM_TEXT: Record<ImageProblem, string> = {
+	"outside-workspace": "the path is not below /work",
+	symlink: "the file or a directory on its way is a symlink",
+	missing: "no file has this path",
+	"not-a-file": "the path is not a regular file",
+	"not-an-image": "the file is not a PNG or JPEG",
+	"too-large": `the file is larger than ${MAX_IMAGE_BYTES} bytes`,
+	unreadable: "the broker could not read the file",
+};
+
+/**
+ * The images agent code may name: the run's newest frames, which the broker remembers as it observes them, and PNG and JPEG files in the workspace, which `read` reads from the host side.
+ * `resolve` gives one as a model takes it, or the refusal of a frame that is not recent or a file that is not a readable image.
+ */
+export const createImages = (read: (path: WorkspaceImagePath) => Promise<ImageRead>) => {
+	const frames = new Map<string, string>();
+
+	return {
+		remember: (observation: Observation): void => {
+			frames.set(observation.frame, observation.png);
+
+			if (frames.size > KEPT_FRAMES) frames.delete(frames.keys().next().value ?? "");
+		},
+		resolve: async (ref: ModelImage): Promise<Result<Image, Refusal>> => {
+			if (!Value.Check(ImageFileRef, ref)) {
+				const data = frames.get(ref);
+
+				return data === undefined ? Result.err({ code: "unknown-frame", message: "an image is not a recent frame from this run" }) : Result.ok({ mimeType: "image/png", data });
+			}
+
+			const path = workspaceImagePath(ref.path);
+			const got = path.isOk() ? await read(path.value) : { ok: false as const, reason: path.error };
+
+			return got.ok ? Result.ok(got.image) : Result.err({ code: "bad-image", reason: got.reason, message: `${ref.path}: ${PROBLEM_TEXT[got.reason]}` });
+		},
+	};
+};
+
+export type Images = ReturnType<typeof createImages>;
