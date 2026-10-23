@@ -233,9 +233,7 @@ A target is the four surface blocks of a waypoint replaced by gold, so the groun
 | `gate` | `complete` requires the full requested duration before rounding, outcome `time`, status `ok`, and server scoring. A stopped, short, failed, world-changed or RCON-only session cannot pass. Also checks `no_stuck_span`, `no_death`, `pace_ok` (at least 3 targets per 10 minutes, so that standing still cannot pass) and `passed`. The user dropped the pace target on 2026-10-23: sessions are run and reported, and `pace_ok` and `passed` are informational |
 | `steps`, `timings`, `outcome` | The agent log's numbers as in a scene result, the timing spans (`python -m liveeval timings`) and the agent's outcome line |
 
-The longer-play check is three 10-minute sessions and one 60-minute session per mode (careful Haiku and cruise Decider). Until 2026-10-23 each had to have `gate.passed`; the user then dropped the pace target, so the sessions are run and reported and `gate.passed` is informational. Four sessions per mode take about 1.5 h; the survey and setup add about 20 minutes. Cruise with the Decider costs about $0.05 an hour in Decider calls.
-
-First trial (2026-10-19): a survey at `--centre 1100 115` found only 4 of the 40 waypoints asked for (half out of view), too few to stand for the gate, so the area file was not committed. One 120 s careful Haiku session on it reached 1 of 2 targets (at 51.9 s), with no death, lava, fall, damage or rate limit, and failed the gate on one stuck span of 63.5 s (57.0 to 120.5 s). The restore left no record and no forceload. Eight 10-minute sessions have run since (2026-10-20, "Longer play" under "Results so far"). None passed, and no 60-minute session has run.
+The longer-play check is three 10-minute sessions and one 60-minute session per mode (careful Haiku and cruise Decider). `gate.passed` is informational; there is no pace target. Four sessions per mode take about 1.5 h; the survey and setup add about 20 minutes. Cruise with the Decider costs about $0.05 an hour in Decider calls.
 
 ## Early-game tasks
 
@@ -316,10 +314,28 @@ Over RCON the run holds the arena lock, adds the name to the whitelist unless it
 
 ### A first live check
 
-No live run has happened yet. Look at these first, with no model call: (1) `sheet --suite early-game` for the frame (grass, oak trees, a stone block, leaves not floating); (2) a `--human human_a` run of `table`, checking that the polls see a log, planks and the table and that `story/root` flips only after the table; (3) whether the world below the grass is what a dig down should meet, and after a run that dug, that the shaft is gone (look under the floor and 24 blocks down, and at `left_region`), and that the bedrock shell at x 2871 to 2929, y 199 to 241, z 81 to 149 stands during the run (look for holes at its bottom layer and any fire, lava or cobblestone round it) and is gone after the restore; (4) in the `pickaxe` task, that the outcrop gives cobblestone only with a wooden pickaxe, and that dropped items are gone after the restore. Only then run the agent.
+Before the first run of a changed task, look at these, with no model call: (1) `sheet --suite early-game` for the frame (grass, oak trees, a stone block, leaves not floating); (2) a `--human human_a` run of `table`, checking that the polls see a log, planks and the table and that `story/root` flips only after the table; (3) whether the world below the grass is what a dig down should meet, and after a run that dug, that the shaft is gone (look under the floor and 24 blocks down, and at `left_region`), and that the bedrock shell at x 2871 to 2929, y 199 to 241, z 81 to 149 stands during the run (look for holes at its bottom layer and any fire, lava or cobblestone round it) and is gone after the restore; (4) in the `pickaxe` task, that the outcrop gives cobblestone only with a wooden pickaxe, and that dropped items are gone after the restore. Then run the agent.
 
-## Results so far
+## Results
 
-The client's FOV went from 70 to 90 on 2026-10-15 (ADR-0004). Do not pool runs from before that date with later ones.
+Results are dated files in `results/`. They are frozen records and are never edited; a new test gets a new file. Results from before the mind (2026-10-09 and 2026-10-10) are in history/live-results-2026-10-09.md. The client's FOV went from 70 to 90 on 2026-10-15 (ADR-0004): do not pool runs from before that date with later ones.
 
-Results from before the mind (the v0.1 Python agent, the goal-first harness and the first async agent, 2026-10-09 and 2026-10-10) are in history/live-results-2026-10-09.md. Reports for the rows below are in `.audit/ticket-program/reports/` (local only); run directories are under `logs/runs/` and results files under `logs/compare/`. `logs/` and `.audit/` are git-ignored: the evidence of 2026-10-20 (every path below that starts with `logs/` or `.audit/`) exists only on the M4, the client machine, so a clone on another machine has the numbers in this file and not the runs. Runs of the `claim-next` branch are in the `logs/runs/` of its worktree, `mc-agent-tampering-wt/claim-next`.
+| File | What it holds |
+| --- | --- |
+| 2026-10-09-rcon-sampler-check.md | Server events against the RCON sampler |
+| 2026-10-15-modes-jump-instinct.md | Modes, jump and the instinct model |
+| 2026-10-18-claims.md | Claim checks on test branches |
+| 2026-10-18-height-grid-names.md | Height-grid names A/B |
+| 2026-10-19-cliff-ledge.md | Cliff ledge |
+| 2026-10-19-grid-ahead-cliff-ledge.md | `--grid-ahead` on the cliff ledge |
+| 2026-10-19-open-session-first-trial.md | First open session |
+| 2026-10-20-at-target-focused.md | At-target test, focused |
+| 2026-10-20-at-target-six-arms.md | At-target test, six arms, stopped early |
+| 2026-10-20-doorways.md | Doorway pilots and the partial A/B |
+| 2026-10-20-inventory-crafting-check.md | Inventory and crafting check |
+| 2026-10-20-longer-play.md | Eight 10-minute open sessions |
+| 2026-10-23-test-switch-evidence.md | Every test switch and what live runs showed |
+
+Plus the dated files of the sandbox, server-box and version checks (`results/2026-10-22-sandbox-probes.md`, `results/2026-10-19-hp-client-test.md`, `results/2026-10-22-version-check.md`).
+
+Test switches are off by default. The agent's are in `agent-ts/README.md` and the `main.ts` usage text; the evaluator's `--announce-reach` is in "Open sessions in the normal world". What live runs showed for each is in `results/2026-10-23-test-switch-evidence.md`.
