@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { describeRequest } from "../src/trace.ts";
 
 const MAIN = join(import.meta.dir, "..", "src", "main.ts");
 
@@ -96,4 +97,40 @@ test("--search-guidance is opt-in and accepted before any bridge or model call",
 	const stderr = await new Response(run.stderr).text();
 	expect(await run.exited).toBe(2);
 	expect(stderr).toStartWith("ANTHROPIC_BASE_URL and ANTHROPIC_API_KEY must be set in the repo root .env\n");
+});
+
+/** Runs `--preflight` against a fake Claude endpoint that answers each model with `statusOf(model)`; returns the exit code, stdout and the models asked. */
+async function preflightAgainst(statusOf: (model: string) => number, flags: readonly string[] = []) {
+	const asked: string[] = [];
+
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch: async (request) => {
+			const model = describeRequest(await request.text()).model ?? "none";
+			asked.push(model);
+
+			return new Response("{}", { status: statusOf(model) });
+		},
+	});
+
+	try {
+		const run = Bun.spawn(["bun", "run", MAIN, "--preflight", ...flags], { cwd: tmpdir(), env: { PATH: process.env.PATH, ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.port}`, ANTHROPIC_API_KEY: "not-a-key" }, stdout: "pipe", stderr: "pipe" });
+		const stdout = await new Response(run.stdout).text();
+
+		return { code: await run.exited, stdout, asked: asked.toSorted() };
+	} finally {
+		void server.stop(true);
+	}
+}
+
+test("--preflight asks each Claude model the run would use once, and exits 0 when all answer", async () => {
+	expect(await preflightAgainst(() => 200, ["--mode", "cruise", "--instinct", "decider"])).toEqual({ code: 0, stdout: "claude-opus-5-5: 200\nclaude-sonnet-5-5: 200\n", asked: ["claude-opus-5-5", "claude-sonnet-5-5"] });
+	expect((await preflightAgainst(() => 200, ["--mind", "sonnet", "--movement", "haiku", "--instinct", "haiku"])).asked).toEqual(["claude-haiku-5-5", "claude-sonnet-5-5"]);
+});
+
+test("--preflight exits 75 when a model is rate-limited or overloaded, and 1 when one fails otherwise", async () => {
+	expect((await preflightAgainst((model) => (model === "claude-opus-5-5" ? 429 : 200))).code).toBe(75);
+	expect((await preflightAgainst((model) => (model === "claude-sonnet-5-5" ? 529 : 200))).code).toBe(75);
+	expect((await preflightAgainst((model) => (model === "claude-opus-5-5" ? 400 : 200))).code).toBe(1);
 });

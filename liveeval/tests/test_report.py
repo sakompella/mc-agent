@@ -36,7 +36,7 @@ class RateLimits(unittest.TestCase):
         hurt["run_dir"] = "logs/runs/hurt"
         text = report.build([row("a", "lava-0"), hurt, row("a", "lava-1"), row("b", "lava-1")], ["r.jsonl"])
         self.assertIn("## Rate-limited runs", text)
-        self.assertIn("b lava-0 pass 1: 3 rate-limited calls, `logs/runs/hurt`", text)
+        self.assertIn("b lava-0 pass 1: 3 rate-limited calls, outcome reached, `logs/runs/hurt`", text)
         self.assertIn("b (1 runs)", text)
         self.assertIn("a (2 runs)", text)
 

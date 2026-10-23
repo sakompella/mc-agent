@@ -64,6 +64,31 @@ CLAIM_AGENT = textwrap.dedent(
     """
 )
 ARGV_AGENT = AGENT.replace('print("outcome: time")', 'open(os.environ["LAMO_RUN_DIR"] + "/argv.json", "w").write(json.dumps(sys.argv[1:]))\nprint("outcome: time")')
+WAITED_OUT_AGENT = AGENT.replace(
+    'print("outcome: time")',
+    'open(os.environ["LAMO_RUN_DIR"] + "/events.jsonl", "w").write(json.dumps({"t": "x", "kind": "rate-limit-wait", "service": "mind", "status": 429, "wait_ms": 2000}) + "\\n")\nprint("outcome: time")',
+)
+PAUSED_AGENT = textwrap.dedent(
+    """
+    import json, os, sys, time
+    log = sys.argv[sys.argv.index("--log") + 1]
+    events = open(os.environ["LAMO_RUN_DIR"] + "/events.jsonl", "a", buffering=1)
+    time.sleep(0.3)
+    events.write(json.dumps({"t": "x", "kind": "rate-limit-wait", "service": "mind", "status": 429, "wait_ms": 1000}) + "\\n")
+    time.sleep(1.0)
+    events.write(json.dumps({"t": "x", "kind": "rate-limit-resume", "paused_ms": 1000}) + "\\n")
+    time.sleep(0.3)
+    line = {"frame_age_ms": 50, "latency_ms": 900, "usage": None, "control": "forward", "timeout": False, "dropped_stale": 0, "error": None}
+    open(log, "w").write(json.dumps(line) + "\\n")
+    print("outcome: time")
+    """
+)
+STILL_PAUSED_AGENT = PAUSED_AGENT.replace('events.write(json.dumps({"t": "x", "kind": "rate-limit-resume", "paused_ms": 1000}) + "\\n")', "")
+REFUSED_CALL_AGENT = AGENT.replace(
+    'print("outcome: time")',
+    'open(os.environ["LAMO_RUN_DIR"] + "/calls.jsonl", "w").write(json.dumps({"service": "mind", "error": {"why": "transport", "message": "HTTP 429: slow down"}}) + "\\n")\nprint("outcome: time")',
+)
+GAVE_UP_AGENT = AGENT.replace('print("outcome: time")', 'print("outcome: rate-limited")')
 NO_EVENTS_CLAIM_AGENT = AGENT.replace('print("outcome: time")', 'print("outcome: reached")')
 SILENT_AGENT = "import sys; sys.exit(3)"
 real_sleep = time.sleep
@@ -81,6 +106,7 @@ class FakeRcon:
     respawn = ""  # the whole `respawn` compound, answered one field at a time; a spawnpoint command replaces it, as on the server
     online = True
     refusal = ""  # when set, a spawnpoint command answers this instead of taking effect
+    frozen_in_record: list[bool | None] = []  # the record's "frozen" at each tick command
 
     def __enter__(self):
         return self
@@ -90,6 +116,8 @@ class FakeRcon:
 
     def command(self, text):
         FakeRcon.sent.append(text)
+        if text.startswith("tick "):
+            FakeRcon.frozen_in_record.append(json.loads(run.CHANGES.read_text()).get("frozen"))
         if text.startswith("data get entity lamo Pos"):
             return f"lamo has the following entity data: {FakeRcon.pos}"
         if text.startswith("data get entity lamo Fire"):
@@ -108,12 +136,34 @@ class FakeRcon:
         return answer_world_copy(text)
 
 
+class CutAtFreeze(FakeRcon):
+    """A run's first connection, whose `tick freeze` reaches the server and is then cut: by Ctrl-C in the middle of the reply, or, when
+    `dropping`, by the connection dropping, after which it fails every command. Later connections work."""
+
+    dropping = False
+    opened = 0
+
+    def __init__(self):
+        CutAtFreeze.opened += 1
+        self.cut, self.dropped = CutAtFreeze.opened == 1, False
+
+    def command(self, text):
+        if self.dropped:
+            raise ConnectionResetError("connection reset by peer")
+        reply = super().command(text)
+        if self.cut and text == "tick freeze":
+            if not CutAtFreeze.dropping:
+                raise KeyboardInterrupt
+            self.dropped = True
+        return reply
+
+
 class RunScene(unittest.TestCase):
     def setUp(self):
         FakeRcon.respawn, FakeRcon.online, FakeRcon.refusal = "", True, ""
 
-    def run_it(self, agent_source: str, scene: Scene, agent_args: tuple[str, ...] = ()):
-        FakeRcon.sent = []
+    def run_it(self, agent_source: str, scene: Scene, agent_args: tuple[str, ...] = (), rcon: type[FakeRcon] = FakeRcon):
+        FakeRcon.sent, FakeRcon.frozen_in_record = [], []
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             agent = root / "agent.py"
@@ -123,7 +173,7 @@ class RunScene(unittest.TestCase):
                 mock.patch.object(run, "CHANGES", root / "changes.json"),
                 mock.patch.object(run, "RESPAWN_RECORD", root / "respawn.json"),
                 mock.patch.object(run, "ARENA_LOCK", root / "arena.lock"),
-                mock.patch.object(run, "Rcon", FakeRcon),
+                mock.patch.object(run, "Rcon", rcon),
                 mock.patch.object(run.time, "sleep", short_sleep),
                 mock.patch.object(server_telemetry, "start_run", side_effect=server_telemetry.Unavailable("no plugin")),
             ]
@@ -188,6 +238,48 @@ class RunScene(unittest.TestCase):
         self.assertEqual((result["stale_starts"], result["movement_held_s"]), ({"movement": 1}, 0.25))
         self.assertAlmostEqual(result["movement_held_share"], 0.25 / result["run_s"], delta=0.05)
         self.assertEqual(json.loads(files["result.json"])["stale_starts"], {"movement": 1})
+
+    def test_a_refusal_waited_out_paused_leaves_a_run_valid_and_one_a_call_got_as_its_answer_or_a_rate_limited_outcome_does_not(self):
+        for agent, calls, status in ((AGENT, 0, "ok"), (WAITED_OUT_AGENT, 0, "ok"), (REFUSED_CALL_AGENT, 1, "rate-limited"), (GAVE_UP_AGENT, 0, "rate-limited")):
+            with self.subTest(status=status, calls=calls):
+                result, files, _ = self.run_it(agent, Scene.from_seed("gold", 0))
+                self.assertIsNotNone(result, f"the run failed: {files}")
+                self.assertEqual((result["rate_limited_calls"], result["status"]), (calls, status))
+                self.assertEqual(json.loads(files["result.json"])["status"], status)
+
+    def test_the_game_is_frozen_while_the_agent_waits_out_a_rate_limit_and_the_pause_is_not_scored_time(self):
+        result, files, _ = self.run_it(PAUSED_AGENT, Scene.from_seed("gold", 0))
+        self.assertIsNotNone(result, f"the run failed: {files}")
+        ticks = [c for c in FakeRcon.sent if c.startswith("tick ")]
+        self.assertEqual(ticks, ["tick freeze", "tick unfreeze"])
+        self.assertEqual(FakeRcon.frozen_in_record, [True, True], "the freeze is in the world-change record from before the freeze to after the unfreeze")
+        self.assertAlmostEqual(result["paused_s"], 1.0, delta=0.3)
+        self.assertLess(result["run_s"], 1.0, "the agent ran 1.6 s, 1 s of it paused")
+        self.assertEqual(result["status"], "ok", "waits that all resumed leave the run valid")
+
+    def test_an_agent_that_ends_paused_leaves_the_game_unfrozen(self):
+        result, files, _ = self.run_it(STILL_PAUSED_AGENT, Scene.from_seed("gold", 0))
+        self.assertIsNotNone(result, f"the run failed: {files}")
+        ticks = [c for c in FakeRcon.sent if c.startswith("tick ")]
+        self.assertEqual(ticks, ["tick freeze", "tick unfreeze"])
+        self.assertLess(FakeRcon.sent.index("tick unfreeze"), max(i for i, c in enumerate(FakeRcon.sent) if c == f"tp {run.PLAYER} {run.SPAWN_POSE}"))
+
+    def test_a_run_cut_off_at_the_freeze_by_ctrl_c_or_a_dropped_connection_leaves_the_game_unfrozen_and_the_arena_restored(self):
+        for dropping, cut in ((False, KeyboardInterrupt), (True, ConnectionResetError)):
+            with self.subTest(cut=cut.__name__), mock.patch.object(CutAtFreeze, "dropping", dropping), mock.patch.object(CutAtFreeze, "opened", 0):
+                with self.assertRaises(cut):
+                    self.run_it(STILL_PAUSED_AGENT, Scene.from_seed("gold", 0), rcon=CutAtFreeze)
+                self.assertEqual([c for c in FakeRcon.sent if c.startswith("tick ")], ["tick freeze", "tick unfreeze"])
+                self.assertLess(FakeRcon.sent.index("tick unfreeze"), max(i for i, c in enumerate(FakeRcon.sent) if c == f"tp {run.PLAYER} {run.SPAWN_POSE}"), "unfrozen before the arena is put back")
+                self.assertTrue(FakeRcon.sent[-1].startswith("scoreboard objectives remove"), "the whole put-back ran")
+
+    def test_a_restore_unfreezes_a_game_a_dead_run_left_frozen(self):
+        FakeRcon.sent = []
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "CHANGES", Path(d) / "changes.json"):
+            run.CHANGES.write_text(json.dumps({"box": [0, 0, 0, 1, 1, 1], "backup_dx": run.BACKUP_DX, "frozen": True}))
+            run.restore_box(FakeRcon())
+            self.assertEqual(FakeRcon.sent[0], "tick unfreeze")
+            self.assertFalse(run.CHANGES.exists())
 
     def test_an_agent_without_events_has_no_control_numbers(self):
         result, _, _ = self.run_it(AGENT, Scene.from_seed("gold", 0))

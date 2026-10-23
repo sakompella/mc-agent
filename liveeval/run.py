@@ -28,7 +28,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
@@ -38,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
 import site_env  # noqa: E402
 from rcon import Rcon  # noqa: E402
 
-from liveeval import server_telemetry, timings  # noqa: E402
+from liveeval import pause, server_telemetry, timings  # noqa: E402
 from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, TARGETLESS, VERTICAL_FOV, Pose, Scene  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -172,19 +172,69 @@ def write_positions(path: Path, started_wall: float, samples: list[Sample], scen
             out.write(json.dumps({"t": round(s.t, 2), "x": round(s.x, 2), "y": round(s.y, 2), "z": round(s.z, 2), "in_lava": in_lava}) + "\n")
 
 
-RATE_LIMITED = re.compile(r"^429\b|\bHTTP 429\b|rate_limit_error")
+RATE_LIMITED = re.compile(r"^(429|529)\b|\bHTTP (429|529)\b|rate_limit_error|overloaded_error")
+RATE_LIMIT_WAIT_S = (120, 900)  # first wait and cap after a run the agent's model service rate-limited; each wait doubles
+RATE_LIMIT_GIVE_UP_S = 3600  # rate-limited runs this long in a row stop a batch
 
 
-def rate_limited_calls(calls: Path) -> int:
-    """Model calls of a run (`calls.jsonl`) that the service refused with HTTP 429."""
-    if not calls.exists():
-        return 0
+def rate_limited_calls(run_dir: Path) -> int:
+    """Model calls of a run whose answer was a refusal, HTTP 429 or 529: the calls in `calls.jsonl` that failed with one. A refusal the agent
+    waited out (`rate-limit-wait` in `events.jsonl`) is not one: the call got its answer, and the game was frozen while it waited (`pause.py`)."""
     count = 0
-    for line in calls.read_text().splitlines():
-        error = json.loads(line).get("error") if line.strip() else None
+    for line in _json_lines(run_dir / "calls.jsonl"):
+        error = line.get("error")
         message = error.get("message", "") if isinstance(error, dict) else error
         count += isinstance(message, str) and bool(RATE_LIMITED.search(message))
     return count
+
+
+def _json_lines(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+
+
+def result_status(result: dict) -> str:
+    """`rate-limited` for a run that is not a valid score, because a model call got a refusal as its answer or the agent ended it as
+    rate-limited (paused for its whole bound); else `ok`. Refusals waited out while the game was frozen leave a run valid."""
+    return "rate-limited" if (result.get("rate_limited_calls") or 0) > 0 or result.get("agent_outcome") == "rate-limited" else "ok"
+
+
+PREFLIGHT_RATE_LIMITED = 75  # the exit code of the agent's `--preflight` when a model refused with 429 or 529 (agent-ts src/live/preflight.ts)
+
+
+class RateLimited(Exception):
+    """The agent's model services stayed rate-limited for RATE_LIMIT_GIVE_UP_S."""
+
+
+def wait_for_models(agent_cmd: Sequence[str], agent_args: Sequence[str], sleep: Callable[[float], None] = time.sleep, log: Callable[[str], None] = lambda text: print(text, file=sys.stderr, flush=True)) -> None:
+    """Before a run: the agent's `--preflight` sends one smallest request to each model it would use. While one is rate-limited this waits as
+    `retry_rate_limited` does and asks again, rather than start a run that would only be rate-limited; it raises RateLimited after
+    RATE_LIMIT_GIVE_UP_S. An agent whose preflight fails otherwise, or that has none, raises RunFailed."""
+    waited, wait = 0.0, RATE_LIMIT_WAIT_S[0]
+    while True:
+        checked = subprocess.run([*agent_cmd, "--preflight", *agent_args], cwd=ROOT, capture_output=True, text=True)
+        if checked.returncode == 0:
+            return
+        answers = " ".join(checked.stdout.split())
+        if checked.returncode != PREFLIGHT_RATE_LIMITED:
+            raise RunFailed(f"agent preflight exit {checked.returncode}: {answers or checked.stderr.strip()[-300:] or 'no output'}")
+        if waited + wait > RATE_LIMIT_GIVE_UP_S:
+            raise RateLimited(f"the agent's models were rate-limited for {waited / 60:.0f} min before the run ({answers})")
+        log(f"preflight: rate-limited ({answers}), waiting {wait / 60:g} min before the run")
+        sleep(wait)
+        waited, wait = waited + wait, min(wait * 2, RATE_LIMIT_WAIT_S[1])
+
+
+def retry_rate_limited(attempt: Callable[[], dict], retries: int, sleep: Callable[[float], None] = time.sleep, log: Callable[[str], None] = lambda text: print(text, file=sys.stderr, flush=True)) -> dict:
+    """Runs `attempt`, and while its result is rate-limited (`result_status`) and retries are left, waits as `compare` does (2 minutes, doubling
+    up to 15) and runs it again. Returns the last result; the rate-limited ones stay in their run directories."""
+    result, wait = attempt(), RATE_LIMIT_WAIT_S[0]
+    for _ in range(retries):
+        if result_status(result) != "rate-limited":
+            break
+        log(f"rate-limited ({result.get('rate_limited_calls')} refused model calls, {result['run_dir']}): running it again in {wait / 60:g} min")
+        sleep(wait)
+        result, wait = attempt(), min(wait * 2, RATE_LIMIT_WAIT_S[1])
+    return result
 
 
 def log_stats(path: str) -> dict:
@@ -267,13 +317,14 @@ def claim_walls(events: Path) -> list[float]:
     return [datetime.fromisoformat(line["t"]).timestamp() for line in lines if line.get("kind") == "claim"]
 
 
-def claim_stats(events: Path, started_wall: float, reached_at_s: float | None, outcome: str) -> dict:
+def claim_stats(events: Path, started_wall: float, reached_at_s: float | None, outcome: str, unpaused: Callable[[float], float] = lambda t: t) -> dict:
     """What the agent claimed, apart from what it reached. `first_claim_s` is the first `claim` line of the agent's events.jsonl, in seconds after
     `started_wall`, the origin of the reach times. `claimed_before_reached` is that claim coming before the reach time, or with no reach at all;
     it is None when the agent wrote no events, so a claim has no time, and a reach exists. An agent without events claimed when its outcome line
-    says `reached`. A false claim never makes a run reach: `reached_target` stays the server's."""
+    says `reached`. A false claim never makes a run reach: `reached_target` stays the server's. `unpaused` takes the time paused out
+    (`pause.Pauses.unpaused`), as out of the reach times."""
     if events.exists():
-        times = [wall - started_wall for wall in claim_walls(events)]
+        times = [unpaused(wall - started_wall) for wall in claim_walls(events)]
         claimed, first = bool(times), round(min(times), 2) if times else None
     else:
         claimed, first = outcome == "reached", None
@@ -407,12 +458,15 @@ def restore_world(rcon: Rcon, *, inventory_check: bool = False) -> None:
 def restore_box(rcon: Rcon) -> None:
     """Clone the region back, and only then clear the backup and drop the record. A clone that fails raises before that, so the record and the
     backup stay for the next restore. A record still marked `"saving"` means the backup never finished, so the region was never changed and
-    nothing is cloned back; what the save built (backup, shell, forceloads) is taken down all the same, and doing so again is harmless."""
+    nothing is cloned back; what the save built (backup, shell, forceloads) is taken down all the same, and doing so again is harmless. A
+    record marked `"frozen"` is from a run that died while the agent waited out a rate limit: the server is unfrozen first."""
     if not CHANGES.exists():
         return
     record = json.loads(CHANGES.read_text())
     if "box" not in record:
         raise RunFailed(f"{CHANGES} names no region, so it is from a build older than regions: check the arena, then delete the file")
+    if record.get("frozen"):
+        rcon.command(pause.UNFREEZE)
     region: Box = tuple(record["box"])
     shell = record.get("shell", False)  # only an early-game record has one
     x0, y0, z0, x1, y1, z1 = region
@@ -429,6 +483,12 @@ def restore_box(rcon: Rcon) -> None:
     rcon.command(f"forceload remove {bx0} {bz0} {bx1} {bz1}")
     rcon.command(f"forceload remove {x0} {z0} {x1} {z1}")
     CHANGES.unlink(missing_ok=True)
+
+
+def mark_frozen(path: Path, frozen: bool) -> None:
+    """Puts `"frozen": true` into the world-change record at `path`, or takes it out, so a restore unfreezes a server a dead run left frozen."""
+    record = {key: value for key, value in json.loads(path.read_text()).items() if key != "frozen"}
+    write_atomic(path, json.dumps({**record, "frozen": True} if frozen else record))
 
 
 def write_atomic(path: Path, text: str) -> None:
@@ -590,8 +650,9 @@ def stop_server_run(rcon) -> dict | None:
         return None
 
 
-def score_on_server(log: Path, server_run, stop_reply: dict | None, unavailable: str | None, started_wall: float, rcon_result: dict, scene: Scene) -> dict:
-    """Pulls the run's server events next to the step log (as server.jsonl in the run directory) and scores them. The RCON sampler's numbers stay as the cross-check."""
+def score_on_server(log: Path, server_run, stop_reply: dict | None, unavailable: str | None, started_wall: float, rcon_result: dict, scene: Scene, unpaused: Callable[[float], float] = lambda t: t) -> dict:
+    """Pulls the run's server events next to the step log (as server.jsonl in the run directory) and scores them. The RCON sampler's numbers stay as the cross-check.
+    `unpaused` takes the time paused out of the reach and lava entry times, as out of the sampler's."""
     if server_run is None:
         return {"server": {"status": f"off: {unavailable}"}, "disagreements": []}
     if stop_reply is None:
@@ -602,6 +663,8 @@ def score_on_server(log: Path, server_run, stop_reply: dict | None, unavailable:
         return {"server": {"status": f"fetch failed: {error}"}, "disagreements": []}
     log.with_name("server.jsonl").write_text(text)
     server = server_telemetry.summarize(server_telemetry.parse_events(text), PLAYER, server_run.clock, started_wall, scene.target, REACHED_WITHIN)
+    server["lava_entry_t"] = [round(unpaused(t), 2) for t in server["lava_entry_t"]]
+    server["time_to_reach_s"] = None if server["time_to_reach_s"] is None else round(unpaused(server["time_to_reach_s"]), 1)
     steps = [json.loads(line) for line in log.read_text().splitlines()]
     server["lava_entry_steps"] = [server_telemetry.step_before(wall, steps) for wall in server["lava_entry_wall"]]
     server["dropped"] = stop_reply["dropped"]
@@ -680,7 +743,8 @@ def agent_outcome_line(agent: subprocess.Popen, stderr_file: Path) -> str:
 
 
 def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], agent_args: Sequence[str] = (), context: dict | None = None, run_id: str | None = None) -> dict:
-    """Builds the scene, runs the agent in it, scores the run and puts the arena back. Raises RunFailed when the agent leaves no score."""
+    """Builds the scene, runs the agent in it, scores the run and puts the arena back. The game is frozen while the agent waits out a rate
+    limit (`pause.py`), and the scored times leave that time out. Raises RunFailed when the agent leaves no score."""
     if scene.family in TARGETLESS:
         raise ValueError(f"{scene.family} scenes have no gold to score: run them with --task (liveeval/early_game.py)")
     run_id = run_id or make_run_id(scene, label)
@@ -690,6 +754,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
     server_run = None
     server_stop = None
     server_unavailable = None
+    pauses = None
     with arena_lock(), Rcon() as rcon:
         run_dir.mkdir(parents=True)  # after the connect, so an unreachable server leaves no empty directory
         save_world(rcon)
@@ -718,27 +783,34 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
                 except OSError as error:
                     raise RunFailed(f"agent did not start: {error}") from error
                 started, started_wall = time.monotonic(), time.time()
+                pauses = pause.Pauses(run_dir / "events.jsonl", lambda frozen: mark_frozen(CHANGES, frozen), time.monotonic)
                 samples = []
                 while agent.poll() is None:
                     samples.append(Sample(time.monotonic() - started, *read_position(rcon)))
+                    pauses.poll(rcon)
                     time.sleep(SAMPLE_S)
+                pauses.end(rcon)
             if server_run:
                 server_stop = stop_server_run(rcon)
             outcome = agent_outcome_line(agent, stderr_file)
             deaths = death_count(rcon)
         finally:
-            if server_run and not server_stop:
-                stop_server_run(rcon)
-            rcon.command(f"tp {PLAYER} {SPAWN_POSE}")
-            try:
-                restore_world(rcon)
-            finally:
-                rcon.command("gamerule immediate_respawn false")
-                rcon.command("scoreboard objectives remove deaths")
+            with Rcon() as cleanup:  # not the polling connection, which Ctrl-C or a dropped connection may have cut
+                if pauses:
+                    pauses.end(cleanup)
+                if server_run and not server_stop:
+                    stop_server_run(cleanup)
+                cleanup.command(f"tp {PLAYER} {SPAWN_POSE}")
+                try:
+                    restore_world(cleanup)
+                finally:
+                    cleanup.command("gamerule immediate_respawn false")
+                    cleanup.command("scoreboard objectives remove deaths")
     if not log.exists() or not log.read_text().strip():
         raise RunFailed("agent wrote no steps")
-    run_s = samples[-1].t
     write_positions(run_dir / "positions.jsonl", started_wall, samples, scene)
+    samples = [replace(s, t=pauses.unpaused(s.t)) for s in samples]
+    run_s = samples[-1].t
     try:
         stats = log_stats(str(log))
     except (KeyError, ValueError, IndexError, TypeError) as error:  # a line that is not JSON or lacks a key `log_stats` reads
@@ -746,7 +818,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
     stats["decisions_per_s"] = round(stats.pop("decisions") / run_s, 2)
     stats |= control_stats(run_dir / "events.jsonl")
     stats["movement_held_share"] = None if stats["movement_held_s"] is None else round(stats["movement_held_s"] / run_s, 3)
-    stats["rate_limited_calls"] = rate_limited_calls(run_dir / "calls.jsonl")
+    stats["rate_limited_calls"] = rate_limited_calls(run_dir)
     result = {
         "scenario": scene_id(scene),
         "family": scene.family,
@@ -762,16 +834,18 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
         "log": str(log),
         "agent_outcome": outcome,
         "run_s": round(run_s, 1),
+        "paused_s": round(pauses.paused_s(), 1),
         "time_to_reach_s": time_to_reach(samples, scene),
         "deaths": deaths,
         **score(samples, scene),
         "lava_entry_t": lava_entry_times(samples, scene),
         **stats,
     }
-    result |= score_on_server(log, server_run, server_stop, server_unavailable, started_wall, result, scene)
+    result |= score_on_server(log, server_run, server_stop, server_unavailable, started_wall, result, scene, pauses.unpaused)
     scored = result["server"] if result["server"]["status"] == "ok" else result
-    result |= claim_stats(run_dir / "events.jsonl", started_wall, scored["time_to_reach_s"], outcome)
+    result |= claim_stats(run_dir / "events.jsonl", started_wall, scored["time_to_reach_s"], outcome, pauses.unpaused)
     result["timings"] = timings.main_spans(run_dir)
+    result["status"] = result_status(result)
     (run_dir / "result.json").write_text(json.dumps(result))
     index_run(run_dir)
     return result
@@ -800,23 +874,35 @@ def main() -> None:
     parser.add_argument("--human", metavar="PLAYER", help="early_game scenes only: a person plays the task as this test name (human_ and up to 10 lowercase letters or digits), and no agent runs")
     parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--mode cruise --instinct haiku"')
     parser.add_argument("--agent-cmd", default=shlex.join(DEFAULT_AGENT_CMD), help="the agent to score, run from the repository root")
+    parser.add_argument("--retry-rate-limited", type=int, default=0, metavar="N", help="run a rate-limited run again up to N times, after a wait of 2 minutes that doubles up to 15 (default 0)")
     args = parser.parse_args()
     if args.scene == "restore":
         with arena_lock(), Rcon() as rcon:
             restore_world(rcon)
         return
-    agent_cmd = shlex.split(args.agent_cmd)
+    agent_cmd, agent_args = shlex.split(args.agent_cmd), shlex.split(args.agent_args)
     scene = parse_scene(args.scene)
     if scene.family in TARGETLESS:
         from liveeval import early_game  # imports this module
 
-        print(json.dumps(early_game.run_cli(scene, args)))
-        return
-    if args.task or args.human:
-        raise SystemExit(f"--task and --human are for the {', '.join(TARGETLESS)} family")
-    if args.objective:
-        scene = replace(scene, objective=args.objective)
-    print(json.dumps(run_scene(scene, agent_label(agent_cmd, args.label), 60 if args.seconds is None else args.seconds, agent_cmd, shlex.split(args.agent_args))))
+        play = lambda: early_game.run_cli(scene, args)  # noqa: E731
+    else:
+        if args.task or args.human:
+            raise SystemExit(f"--task and --human are for the {', '.join(TARGETLESS)} family")
+        if args.objective:
+            scene = replace(scene, objective=args.objective)
+        label, seconds = agent_label(agent_cmd, args.label), 60 if args.seconds is None else args.seconds
+        play = lambda: run_scene(scene, label, seconds, agent_cmd, agent_args)  # noqa: E731
+
+    def attempt() -> dict:
+        if not args.human:
+            wait_for_models(agent_cmd, agent_args)
+        return play()
+
+    try:
+        print(json.dumps(retry_rate_limited(attempt, args.retry_rate_limited)))
+    except RateLimited as limited:
+        raise SystemExit(f"not run: {limited}") from None
 
 
 if __name__ == "__main__":

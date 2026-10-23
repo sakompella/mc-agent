@@ -47,8 +47,11 @@ export type ModelSpan = {
 	error: string | null;
 };
 
+/** A wait before a model request goes out again, after the service refused it with `status` (429 or 529). `retry_after_ms` is the wait the service asked for, null when it named none. */
+export type RateLimitSpan = { span: "rate-limit"; service: string; status: number; retry_after_ms: number | null };
+
 /** A timing record: when it started on the agent's clock (the clock of the events' `at`, in ms) and how long it took. */
-export type Span = (FrameSpan | InputSpan | TickSpan | ModelSpan) & { at: number; ms: number };
+export type Span = (FrameSpan | InputSpan | TickSpan | ModelSpan | RateLimitSpan) & { at: number; ms: number };
 
 /** Where spans go, and the clock they are measured on. */
 export type Trace = { now: () => number; write: (span: Span) => void };
@@ -80,6 +83,9 @@ const calls = new AsyncLocalStorage<Call>();
 
 /** Runs one model call, so that every request it makes is traced under `service`, with the time from `askedAt` to each request as its queue time. */
 export const inModelCall = <T>(trace: Trace, service: string, frame: string | null, run: () => T): T => calls.run({ service, frame, askedAt: trace.now(), attempts: 0 }, run);
+
+/** The service of the model call this code runs in, or "unknown" outside one. */
+export const currentService = (): string => calls.getStore()?.service ?? "unknown";
 
 /** What a request body says about itself: the model asked for, and the pictures it carries as base64 data or data URLs with their decoded size. */
 export type RequestFacts = { model: string | null; images: number; image_bytes: number };

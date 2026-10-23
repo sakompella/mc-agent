@@ -64,7 +64,7 @@ The agent uses pi-durable's compaction. When the agent isn't busy it compacts ea
 
 - **Keys can't stay stuck.** Every hold expires in the bridge (`hold_ms`), the bridge watchdog releases everything after 3 s without input, and a stop or a switch moves the fence so late replies are refused. An input already in flight to the mod can still apply after a stop, for at most 250 ms (`CONTROL_CONTRACT.md`).
 - **Restarts.** The agent restarts into the same run directory from its journal. Running actions are marked unknown and never resumed; chat is delivered once across restarts (ADR-0033).
-- **Model failures.** A timeout, a rate limit or an unreadable reply means no new input. After three failed instinct calls in a row the drive lapses and the mind is told (ADR-0034).
+- **Model failures.** A rate limit (429) or an overloaded service (529) is waited out and the same request sent again, so the call still gets its answer; while it waits the run is paused (keys released, no controller decides, the time limit stops) and the evaluator freezes the game, and a run paused for 15 minutes in all ends as rate-limited. A timeout, a rate limit that outlasts the call or an unreadable reply means no new input. After three failed instinct calls in a row the drive lapses and the mind is told (ADR-0034).
 - **Death.** The mind is told it died, that every movement instruction is gone, and that where it is and what it carries are uncertain until it looks. Live eval runs turn on the `immediate_respawn` gamerule; otherwise the mind's `press respawn` works only on the death screen.
 
 ## Testing

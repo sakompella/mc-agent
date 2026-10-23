@@ -59,19 +59,18 @@ const CLAUDE_MODELS = [
 	{ id: OPUS_MEDIUM.id, name: "Claude Opus 5.5" },
 ] as const;
 
-/** The streams with every request traced as a call of `service`. */
-const tracedStreams = (api: ProviderStreams, trace: Trace, service: string): ProviderStreams => {
-	const send = tracedFetch(trace);
+/** The streams with every request sent by `send` as a call of `service`, which the trace names it under. */
+const tracedStreams = (api: ProviderStreams, trace: Trace, service: string, send: typeof globalThis.fetch): ProviderStreams => ({
+	...api,
+	stream: (model, context, options) => inModelCall(trace, service, null, () => api.stream(model, context, { ...options, fetch: send })),
+	streamSimple: (model, context, options) => inModelCall(trace, service, null, () => api.streamSimple(model, context, { ...options, fetch: send })),
+});
 
-	return {
-		...api,
-		stream: (model, context, options) => inModelCall(trace, service, null, () => api.stream(model, context, { ...options, fetch: send })),
-		streamSimple: (model, context, options) => inModelCall(trace, service, null, () => api.streamSimple(model, context, { ...options, fetch: send })),
-	};
-};
-
-/** The endpoint as a pi-ai provider, including a run's chosen mind model. With a trace, every request is traced as a `mind` call. */
-export function claudeProvider(endpoint: ClaudeEndpoint, trace?: Trace, mindModelId?: string): Provider {
+/**
+ * The endpoint as a pi-ai provider, including a run's chosen mind model. With a trace, every request is a `mind` call, sent through `send`:
+ * by default `tracedFetch(trace)`, and a run passes that wrapped in its rate-limit waits.
+ */
+export function claudeProvider(endpoint: ClaudeEndpoint, trace?: Trace, mindModelId?: string, send?: typeof globalThis.fetch): Provider {
 	const models = mindModelId === undefined || CLAUDE_MODELS.some(({ id }) => id === mindModelId) ? CLAUDE_MODELS : [...CLAUDE_MODELS, { id: mindModelId, name: mindModelId }];
 
 	return createProvider({
@@ -94,6 +93,6 @@ export function claudeProvider(endpoint: ClaudeEndpoint, trace?: Trace, mindMode
 			// Without it pi-ai sends budget thinking (`type: enabled`); these models are meant to run adaptive at an effort level.
 			compat: { forceAdaptiveThinking: true },
 		})),
-		api: trace === undefined ? anthropicMessagesApi() : tracedStreams(anthropicMessagesApi(), trace, "mind"),
+		api: trace === undefined ? anthropicMessagesApi() : tracedStreams(anthropicMessagesApi(), trace, "mind", send ?? tracedFetch(trace)),
 	});
 }

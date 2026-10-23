@@ -10,6 +10,7 @@ import textwrap
 import time
 import unittest
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from unittest import mock
 
@@ -183,6 +184,45 @@ class Sandbox(unittest.TestCase):
             finally:
                 self.stderr = stderr.getvalue()
         return result, world
+
+
+def agent_event(run_id: str, kind: str):
+    """A line the agent writes to its events.jsonl at that moment of the run."""
+
+    def write(world: FakeWorld) -> None:
+        with (run.RUNS_DIR / run_id / "events.jsonl").open("a") as events:
+            events.write(json.dumps({"t": "x", "kind": kind}) + "\n")
+
+    return write
+
+
+@dataclass
+class EndsAt(Human):
+    """A contestant that stops on its own once the fake clock reads `at`, as an agent does at its own bound."""
+
+    clock: FakeClock | None = None
+    at: float = float("inf")
+
+    def ended(self) -> bool:
+        return self.clock.now() >= self.at
+
+
+class Paused(Sandbox):
+    def test_the_game_is_frozen_while_the_agent_waits_out_a_rate_limit_and_neither_the_cap_nor_the_times_count_it(self):
+        events = [at(3, agent_event("p", "rate-limit-wait")), at(13, agent_event("p", "rate-limit-resume")), *TABLE_RUN]
+        result, world = self.play("table", Human(HUMAN), events, seconds=15, run_id="p")
+        self.assertEqual([c for c in world.sent if c.startswith("tick ")], ["tick freeze", "tick unfreeze"])
+        self.assertEqual((result["end"], result["done"], result["paused_s"]), ("done", True, 10.0))
+        self.assertEqual(result["milestones"], {"log": 4.0, "planks": 4.0, "crafting_table": 10.0}, "the evaluator sees each line at the poll after it")
+
+    def test_a_run_that_ends_frozen_is_unfrozen_before_the_world_is_put_back_and_the_frozen_time_is_not_played(self):
+        clock = FakeClock()
+        world = FakeWorld(clock, [at(3, agent_event("q", "rate-limit-wait"))])
+        result, _ = self.play("table", EndsAt(HUMAN, clock=clock, at=T0 + 8), seconds=5, world=world, run_id="q")
+        ticks = [i for i, c in enumerate(world.sent) if c.startswith("tick ")]
+        self.assertEqual([world.sent[i] for i in ticks], ["tick freeze", "tick unfreeze"])
+        self.assertLess(ticks[1], next(i for i, c in enumerate(world.sent) if c.startswith("clone") and i > ticks[0]))
+        self.assertEqual((result["end"], result["run_s"], result["paused_s"]), ("contestant-ended", 4.0, 4.0))
 
 
 class HumanFlow(Sandbox):
@@ -569,7 +609,11 @@ AGENT = textwrap.dedent(
     step = {"frame_age_ms": 50, "latency_ms": 900, "usage": None, "control": "forward", "timeout": False, "dropped_stale": False, "error": None, "refused": None}
     open(log, "w").write("".join(json.dumps(s) + "\\n" for s in (step, step, {**step, "refused": "stale-basis"})))
     calls = [{"service": "mind"}, {"service": "mind"}, {"service": "mind"}, {"service": "movement-careful-sonnet"}]
+    if "--refused" in sys.argv:
+        calls.append({"service": "mind", "error": {"why": "transport", "message": "HTTP 429: slow down"}})
     open(run_dir + "/calls.jsonl", "w").write("".join(json.dumps(c) + "\\n" for c in calls))
+    if "--waited" in sys.argv:
+        open(run_dir + "/events.jsonl", "w").write(json.dumps({"kind": "rate-limit-wait", "service": "mind", "status": 429}) + "\\n")
     stop = lambda *_: (print("outcome: stopped", flush=True), sys.exit(0))
     signal.signal(signal.SIGTERM, stop)
     if "--quits" in sys.argv:
@@ -602,7 +646,13 @@ class AgentFlow(Sandbox):
     def test_the_result_counts_mind_turns_model_calls_and_inputs_applied(self):
         result, _ = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
         self.assertEqual((result["mind_turns"], result["model_calls"]), (3, {"mind": 3, "movement-careful-sonnet": 1}))
-        self.assertEqual((result["inputs_applied"], result["inputs_refused"], result["cost_usd"], result["rate_limited_calls"]), (2, 1, None, 0))
+        self.assertEqual((result["inputs_applied"], result["inputs_refused"], result["cost_usd"], result["rate_limited_calls"], result["status"]), (2, 1, None, 0, "ok"))
+
+    def test_a_refusal_the_agent_waited_out_paused_leaves_the_result_valid_and_one_a_call_got_as_its_answer_does_not(self):
+        for flag, expected in (("--waited", (0, "ok", True)), ("--refused", (1, "rate-limited", True))):
+            with self.subTest(flag=flag):
+                result, _ = self.play("table", self.agent(flag), TABLE_RUN, real_pause=0.05)
+                self.assertEqual((result["rate_limited_calls"], result["status"], result["done"]), expected)
 
     def test_an_agent_that_quits_before_the_task_is_done_ends_the_run_with_one_last_poll(self):
         result, _ = self.play("table", self.agent("--quits"), [at(0, give("minecraft:oak_log"))], real_pause=0.3)

@@ -15,6 +15,8 @@ a gold block, and the record is cleared only once every block holds its name aga
 `session restore` puts the blocks back first. Restoring twice is the same as restoring once. Nothing else in the world is changed, but the time,
 weather and difficulty are set to noon, clear and peaceful and set again at the end. The player's spawnpoint is moved to the area's start so a
 death respawns there, and put back from its own record (`logs/agent/live_respawn.json`, written first) by the same restores.
+While the agent waits out a rate limit the game is frozen (`pause.py`) and the record says so, so a restore unfreezes it. A session's times
+are wall-clock and keep the paused time; `paused_s` says how much.
 """
 
 from __future__ import annotations
@@ -34,7 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from liveeval import area as area_file
-from liveeval import compare, run, server_telemetry, survey, timings
+from liveeval import compare, pause, run, server_telemetry, survey, timings
 from liveeval.area import Area
 from liveeval.run import PLAYER, ROOT, WORLD_SETTINGS, Sample, write_atomic
 from liveeval.scene import VERTICAL_FOV
@@ -58,6 +60,12 @@ class RestoreFailed(Exception):
 
 def write_record(record: Record) -> None:
     write_atomic(SESSION_CHANGES, json.dumps(record))
+
+
+def mark_frozen(record: Record, frozen: bool) -> None:
+    """Notes in the record that the agent's rate-limit wait froze the game, so a restore after a crash unfreezes it."""
+    record["frozen"] = frozen
+    write_record(record)
 
 
 def read_record() -> Record | None:
@@ -103,6 +111,8 @@ def restore_blocks(rcon) -> None:
     record = read_record()
     if record is None:
         return
+    if record.get("frozen"):
+        rcon.command(pause.UNFREEZE)
     rcon.command(f"forceload add {box_args(record['box'])}")  # the blocks to restore must be loaded
     remove_target(rcon, record)
     rcon.command(f"forceload remove {box_args(record['box'])}")
@@ -202,6 +212,7 @@ class Played:
     server_unavailable: str | None = None
     failure: str | None = None  # set when the session ended early for a reason that is not the agent's
     announce_reach: bool = False
+    pauses: pause.Pauses | None = None
 
 
 def stop_agent(agent: subprocess.Popen) -> None:
@@ -257,6 +268,7 @@ def run_session(area: Area, arm: compare.Arm, seconds: float, init_file: Path = 
                     raise run.RunFailed(f"agent did not start: {error}") from error
                 started = time.monotonic()
                 played.started_wall = time.time()
+                played.pauses = pause.Pauses(run_dir / "events.jsonl", lambda frozen: mark_frozen(record, frozen), time.monotonic)
                 positions.write(json.dumps({"started_wall": played.started_wall}) + "\n")
                 try:
                     while played.agent.poll() is None:
@@ -268,25 +280,30 @@ def run_session(area: Area, arm: compare.Arm, seconds: float, init_file: Path = 
                             if announce_reach:
                                 rcon.command(f"tellraw {PLAYER} {json.dumps({'text': REACH_NOTICE})}")
                             tour.show_next(rcon)
+                        played.pauses.poll(rcon)
                         time.sleep(run.SAMPLE_S)
                 except WorldMismatch as changed:  # a sheep ate the grass, say: the session ends here, scored up to now, and the world is restored below
                     played.failure = f"world changed during the session: {changed}"
                     stop_agent(played.agent)
+                played.pauses.end(rcon)
             played.end_wall = time.time()
             if played.server_run:
                 played.server_stop = run.stop_server_run(rcon)
             played.deaths = run.death_count(rcon)
         finally:
-            try:
-                if played.agent is not None and played.agent.poll() is None:
-                    stop_agent(played.agent)
-                if played.server_run and not played.server_stop:
-                    run.stop_server_run(rcon)
-                rcon.command(f"tp {PLAYER} {run.SPAWN_POSE}")
-                restore_session(rcon)
-            finally:
-                for command in (*WORLD_SETTINGS, "gamerule immediate_respawn false", "scoreboard objectives remove deaths"):
-                    rcon.command(command)
+            with run.Rcon() as cleanup:  # not the polling connection, which Ctrl-C or a dropped connection may have cut
+                try:
+                    if played.agent is not None and played.agent.poll() is None:
+                        stop_agent(played.agent)
+                    if played.pauses is not None:
+                        played.pauses.end(cleanup)
+                    if played.server_run and not played.server_stop:
+                        run.stop_server_run(cleanup)
+                    cleanup.command(f"tp {PLAYER} {run.SPAWN_POSE}")
+                    restore_session(cleanup)
+                finally:
+                    for command in (*WORLD_SETTINGS, "gamerule immediate_respawn false", "scoreboard objectives remove deaths"):
+                        cleanup.command(command)
     return finish(area, arm, seconds, played)
 
 
@@ -315,6 +332,7 @@ def finish(area: Area, arm: compare.Arm, seconds: float, played: Played) -> dict
         "seconds": seconds,
         "announce_reach": played.announce_reach,
         "run_s": round(played.end_wall - started_wall, 1),
+        "paused_s": round(played.pauses.paused_s(), 1) if played.pauses else 0.0,
         "vertical_fov": VERTICAL_FOV,
         "run_id": played.run_id,
         "run_dir": str(run_dir),
@@ -331,13 +349,14 @@ def finish(area: Area, arm: compare.Arm, seconds: float, played: Played) -> dict
         "fluid_s": fluid_seconds(ticks) if server else None,
         "claims": claim_stats(run.claim_walls(events_file) if events_file.exists() else [], tour.targets, scored, started_wall),
         "timings": timings.main_spans(run_dir),
+        "rate_limited_calls": run.rate_limited_calls(run_dir),
     }
     if played.failure:
         result |= {"status": "world-changed", "outcome": None, "failure": played.failure}
     else:
         try:
             result["outcome"] = run.agent_outcome_line(played.agent, run_dir / "agent.stderr.log")
-            result["status"] = "ok"
+            result["status"] = run.result_status({**result, "agent_outcome": result["outcome"]})
         except run.RunFailed as failed:
             result |= {"status": "agent-failed", "outcome": None, "failure": str(failed)}
     complete = (
@@ -390,6 +409,10 @@ def main(argv: list[str]) -> None:
         raise SystemExit(f"--init: {init} does not exist")
     for _ in range(args.repeat):
         for arm in arms_of(args):
+            try:
+                run.wait_for_models(arm.agent_cmd, arm.agent_args)
+            except run.RateLimited as limited:
+                raise SystemExit(f"not run: {limited}") from None
             result = run_session(area, arm, args.seconds, init, announce_reach=args.announce_reach)
             print(json.dumps(result), flush=True)
             if read_record() is not None:

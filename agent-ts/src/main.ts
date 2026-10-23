@@ -5,14 +5,18 @@ import { claudeEndpoint } from "./claude.ts";
 import { REPO_ROOT } from "./paths.ts";
 import { ACTION_MODES, INSTINCT_BACKENDS, MOVEMENT_BACKENDS, objectiveOpening, runEpisode } from "./live/episode.ts";
 import { PNG_LEVELS } from "./live/bridge-port.ts";
+import { claudeModels, preflight, preflightExitCode } from "./live/preflight.ts";
 import { ASKABLE_AHEAD, DEFAULT_FROM, GRID_FROM } from "./height-grid.ts";
 import { Harness } from "./sim/harness.ts";
 
-const USAGE = `usage: bun run start "<objective>" [--seconds N] [--log FILE] [--mind MODEL] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid [--no-grid-names] [--grid-ahead 5-10] [--grid-from 0|1]] [--crosshair] [--entities] [--stop-hands-back] [--scan-hands-back 90-1080] [--mind-observe-seconds 1-300] [--search-guidance] [--look-around] [--reconsider-ends-turn] [--png-level 0-9] [--bridge-url URL] [--bridge-token-file FILE]
-       bun run start --session [--init FILE] [--seconds N] [--mind MODEL] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid [--no-grid-names] [--grid-ahead 5-10] [--grid-from 0|1]] [--crosshair] [--entities] [--stop-hands-back] [--scan-hands-back 90-1080] [--mind-observe-seconds 1-300] [--search-guidance] [--look-around] [--reconsider-ends-turn] [--png-level 0-9]
+const USAGE = `usage: bun run start "<objective>" [--seconds N] [--log FILE] [--mind MODEL] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid [--no-grid-names] [--grid-ahead 5-10] [--grid-from 0|1]] [--crosshair] [--entities] [--stop-hands-back] [--scan-hands-back 90-1080] [--mind-observe-seconds 1-300] [--search-guidance] [--look-around] [--reconsider-ends-turn] [--png-level 0-9] [--max-pause-minutes N] [--bridge-url URL] [--bridge-token-file FILE]
+       bun run start --session [--init FILE] [--seconds N] [--mind MODEL] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid [--no-grid-names] [--grid-ahead 5-10] [--grid-from 0|1]] [--crosshair] [--entities] [--stop-hands-back] [--scan-hands-back 90-1080] [--mind-observe-seconds 1-300] [--search-guidance] [--look-around] [--reconsider-ends-turn] [--png-level 0-9] [--max-pause-minutes N]
        bun run start --sim [--minutes N] [--store FILE]
+       bun run start --preflight [--mind MODEL] [--instinct ...] [--movement ...] [any run flag]
 Live: the agent plays the real game through the lamo bridge. The objective, with a request to say when it is done, is the opening message. The episode ends after
---seconds (default 60), when the agent claims it is done, or on SIGINT or SIGTERM. The last stdout line is "outcome: reached|time|stopped".
+--seconds (default 60), when the agent claims it is done, or on SIGINT or SIGTERM. The last stdout line is "outcome: reached|time|stopped|rate-limited".
+A 429 or 529 from a model service is waited out (its Retry-After, else 2 s doubling to 60 s) and the request sent again. While it waits the run is paused:
+every key is released, no controller decides and --seconds stops counting. Paused for --max-pause-minutes in all (default 15), the run ends as rate-limited.
 --session: an open session with no objective. A claim does not end it; only --seconds or a signal does.
 --init: the text of this file, without its final newline, is the opening message of a session. Without it the opening message is empty.
 Chat: every chat message the game client receives reaches the agent once as a chat event, and the agent's say tool goes to game chat through the mod.
@@ -33,17 +37,20 @@ The run directory is $LAMO_RUN_DIR, else logs/runs/<time>-<label>; $LAMO_RUN_CON
 --look-around: a test switch. The mind gets one more tool, look_around: it turns the camera right 90 degrees four times and returns one picture after each turn in one event. Off by default.
 --reconsider-ends-turn: a test switch. A successful reconsider call ends the mind's turn, as an async tool does, so it cannot call reconsider again and again within one turn. Off by default.
 --png-level: the zlib level 0-9 the mod compresses each frame PNG with. Every level gives the same pixels; only size and encode time change. Default: the mod's, level 1.
---sim: the agent in the simulator, with a scripted model, on a virtual clock.`;
+--sim: the agent in the simulator, with a scripted model, on a virtual clock.
+--preflight: no run. One smallest request to each Claude model the other flags would use (not the Decider services), one line per model on stdout; exit 0 when all answered, 75 when one refused with 429 or 529, else 1.`;
 
 const { values, positionals } = parseArgs({
 	allowPositionals: true,
 	options: {
 		sim: { type: "boolean", default: false },
+		preflight: { type: "boolean", default: false },
 		session: { type: "boolean", default: false },
 		init: { type: "string" },
 		minutes: { type: "string", default: "10" },
 		store: { type: "string" },
 		seconds: { type: "string", default: "60" },
+		"max-pause-minutes": { type: "string", default: "15" },
 		log: { type: "string" },
 		mind: { type: "string", default: "opus" },
 		mode: { type: "string", default: "careful" },
@@ -93,6 +100,7 @@ async function simulate(): Promise<void> {
 async function live(): Promise<void> {
 	const given = positionals.join(" ").trim();
 	const seconds = Number(values.seconds);
+	const maxPauseMinutes = Number(values["max-pause-minutes"]);
 	const mind = values.mind;
 	const actionMode = ACTION_MODES.find((m) => m === values.mode);
 	const instinct = INSTINCT_BACKENDS.find((b) => b === values.instinct);
@@ -121,6 +129,8 @@ async function live(): Promise<void> {
 
 	if (!Number.isFinite(seconds) || seconds <= 0) fail("--seconds must be a positive number");
 
+	if (!Number.isFinite(maxPauseMinutes) || maxPauseMinutes < 0) fail("--max-pause-minutes must be a number of minutes, 0 or more");
+
 	if (values.movement === "decider") fail("--movement decider is gone: the Decider is instinct now. Use --mode cruise --instinct decider, or --mode careful --movement sonnet|haiku");
 
 	if (mind.trim() === "") return fail("--mind must be a non-empty model id or opus|sonnet");
@@ -141,9 +151,27 @@ async function live(): Promise<void> {
 	const endpoint = claudeEndpoint();
 
 	if (endpoint.isErr()) return fail(endpoint.error.message);
-	const outcome = await runEpisode({ objective, opening, seconds, log: values.log ?? null, mind, actionMode, instinct, movement, endpoint: endpoint.value, heightGrid: values["height-grid"], gridNames: values["height-grid"] && !values["no-grid-names"], gridAhead, gridFrom, crosshair: values.crosshair, entities: values.entities, stopHandsBack: values["stop-hands-back"], scanHandsBackDegrees, mindObserveSeconds: observeSeconds, searchGuidance: values["search-guidance"], lookAround: values["look-around"], reconsiderEndsTurn: values["reconsider-ends-turn"], pngLevel, bridgeUrl: values["bridge-url"], tokenFile: values["bridge-token-file"], argv: process.argv.slice(2) });
+	const outcome = await runEpisode({ objective, opening, seconds, maxPauseMinutes, log: values.log ?? null, mind, actionMode, instinct, movement, endpoint: endpoint.value, heightGrid: values["height-grid"], gridNames: values["height-grid"] && !values["no-grid-names"], gridAhead, gridFrom, crosshair: values.crosshair, entities: values.entities, stopHandsBack: values["stop-hands-back"], scanHandsBackDegrees, mindObserveSeconds: observeSeconds, searchGuidance: values["search-guidance"], lookAround: values["look-around"], reconsiderEndsTurn: values["reconsider-ends-turn"], pngLevel, bridgeUrl: values["bridge-url"], tokenFile: values["bridge-token-file"], argv: process.argv.slice(2) });
 	await new Promise<void>((resolve) => process.stdout.write(`outcome: ${outcome}\n`, () => resolve()));
 	process.exit(0);
 }
 
-await (values.sim ? simulate() : live());
+async function checkModels(): Promise<void> {
+	const instinct = INSTINCT_BACKENDS.find((b) => b === values.instinct);
+	const movement = MOVEMENT_BACKENDS.find((b) => b === values.movement);
+
+	if (values.mind.trim() === "") return fail("--mind must be a non-empty model id or opus|sonnet");
+
+	if (instinct === undefined) return fail(`--instinct must be one of ${INSTINCT_BACKENDS.join(", ")}`);
+
+	if (movement === undefined) return fail(`--movement must be one of ${MOVEMENT_BACKENDS.join(", ")}`);
+	const endpoint = claudeEndpoint();
+
+	if (endpoint.isErr()) return fail(endpoint.error.message);
+	const answers = await preflight(endpoint.value, claudeModels(values.mind, movement, instinct));
+	const lines = answers.map(({ model, status, error }) => `${model}: ${status ?? error}\n`).join("");
+	await new Promise<void>((resolve) => process.stdout.write(lines, () => resolve()));
+	process.exit(preflightExitCode(answers));
+}
+
+await (values.sim ? simulate() : values.preflight ? checkModels() : live());
