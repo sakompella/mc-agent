@@ -5,7 +5,8 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { deciderModel } from "../../agent-ts/src/policy/decider.ts";
 import type { EvalRequest } from "../src/repl.ts";
-import { type SimRuntime, simRuntime } from "./support.ts";
+import type { TraceLine } from "../src/trace.ts";
+import { readTrace, type SimRuntime, simRuntime } from "./support.ts";
 
 /** One lease of a hold, in milliseconds: the longest the mod keeps keys held without a renewal. */
 const LEASE_MS = 250;
@@ -273,6 +274,10 @@ describe("a job's spend", () => {
 
 type Step = { kind: "run"; takeControl: boolean } | { kind: "cancel"; job: number; reason: "cancel" | "preempt" } | { kind: "die"; job: number } | { kind: "wait"; ms: number };
 
+/** Whether `line` is the broker's answer to a runtime request that took control from `job`: a grant to another, a revoke, or its end. The input sent before it may still apply until then. */
+const tookControlFrom = (line: TraceLine, job: string): boolean =>
+	(line.name === "control.grant" && line.attrs.previous === job) || (line.name === "control.revoke" && line.attrs.execution === job && line.attrs.revoked === true) || (line.name === "execution.end" && line.attrs.execution === job);
+
 /** How far apart the runtime's UTC times and the simulator's clock may be, in milliseconds. */
 const CLOCK_SLACK_MS = 5;
 
@@ -328,9 +333,11 @@ describe("ownership under any interleaving", () => {
 				await Promise.all(jobs.map((job) => t.runtime.program.cancel(job, "cancel")));
 				applied += t.sim.applied.filter((input) => jobs.some((job) => input.commandId.startsWith(`${job}.`))).length;
 
+				const trace = readTrace(t.runtime.layout.trace);
+
 				for (const job of jobs) {
-					const [held] = t.runtime.program.status(job)?.record.controlHeld ?? [];
-					const revokedAt = held === undefined ? Number.NEGATIVE_INFINITY : Date.parse(held.to ?? "");
+					const held = (t.runtime.program.status(job)?.record.controlHeld.length ?? 0) > 0;
+					const revokedAt = held ? Math.min(...trace.filter((line) => tookControlFrom(line, job)).map((line) => Date.parse(line.end ?? line.start))) : Number.NEGATIVE_INFINITY;
 					const releaseBy = Math.min(revokedAt, diedAt.get(job) ?? Number.POSITIVE_INFINITY) + LEASE_MS;
 					const mine = (commandId: string) => commandId.startsWith(`${job}.`);
 
