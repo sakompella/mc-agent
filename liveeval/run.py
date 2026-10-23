@@ -348,7 +348,10 @@ def restore_box(rcon: Rcon) -> None:
     backup stay for the next restore."""
     if not CHANGES.exists():
         return
-    region: Box = tuple(json.loads(CHANGES.read_text()).get("box", BOX))  # a record without a region is from before regions: the arena box
+    record = json.loads(CHANGES.read_text())
+    if "box" not in record:
+        raise RunFailed(f"{CHANGES} names no region, so it is from a build older than regions: check the arena, then delete the file")
+    region: Box = tuple(record["box"])
     x0, y0, z0, x1, y1, z1 = region
     bx0, _, _, bx1, _, _ = backup_corner(region)
     rcon.command(f"kill @e[type=minecraft:item,x={x0},y={y0},z={z0},dx={x1 - x0 + 1},dy={y1 - y0 + 1},dz={z1 - z0 + 1}]")  # drops a run left on the floor

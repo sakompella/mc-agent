@@ -389,7 +389,7 @@ class RespawnRecord(unittest.TestCase):
 
     def test_a_failed_spawnpoint_restore_does_not_stop_the_box_restore_or_the_gamerule_reset(self):
         FakeRcon.respawn = self.ORIGINAL
-        run.CHANGES.write_text("{}")
+        run.CHANGES.write_text(json.dumps({"box": run.BOX, "backup_dx": run.BACKUP_DX}))
         FakeRcon.refusal = ""
         run.set_respawn(self.rcon, self.scene.start)
         FakeRcon.refusal = "boom"

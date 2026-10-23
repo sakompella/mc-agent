@@ -141,7 +141,7 @@ class SaveWorldTest(unittest.TestCase):
     def test_a_stale_record_is_restored_before_the_new_backup_is_taken(self):
         with tempfile.TemporaryDirectory() as d:
             record = Path(d) / "live_world_changes.json"
-            record.write_text("{}")
+            record.write_text(json.dumps({"box": live_eval.BOX, "backup_dx": live_eval.BACKUP_DX}))
             rcon = RecordingRcon()
             with mock.patch.object(live_eval, "CHANGES", record), mock.patch.object(live_eval, "RESPAWN_RECORD", Path(d) / "respawn.json"):
                 save_world(rcon)

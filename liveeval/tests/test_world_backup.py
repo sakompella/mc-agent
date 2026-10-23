@@ -131,6 +131,13 @@ class Backup(unittest.TestCase):
         self.assertIn("forceload remove 10 20 17 27", self.world.sent)
         self.assertIn(f"forceload remove {10 + run.BACKUP_DX} 20 {17 + run.BACKUP_DX} 27", self.world.sent)
 
+    def test_a_record_without_a_region_is_refused_and_left_for_a_person_to_check(self):
+        run.CHANGES.write_text("{}")
+        with self.assertRaisesRegex(run.RunFailed, "older than regions"):
+            run.restore_world(self.world)
+        self.assertEqual(self.world.sent, [])
+        self.assertEqual(run.CHANGES.read_text(), "{}")
+
     def refuse_clones(self, reply: str = "That position is not loaded"):
         command = self.world.command
         self.world.command = lambda text: reply if text.startswith("clone") else command(text)
