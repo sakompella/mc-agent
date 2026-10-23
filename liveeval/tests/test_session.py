@@ -439,8 +439,9 @@ class MidSessionChange(SessionCase):
             arm = self.root / f"arm{n}.json"
             arm.write_text(json.dumps({"label": f"arm{n}", "agent_cmd": f"{sys.executable} {self.root / 'agent.py'}"}))
             arm_paths.append(str(arm))
-        with mock.patch.object(run, "Rcon", lambda: world), redirect_stdout(StringIO()) as out:
+        with mock.patch.object(run, "Rcon", lambda: world), mock.patch.object(run, "wait_for_models") as preflight, redirect_stdout(StringIO()) as out:
             session.main(["--area", str(area_path), "--seconds", "1.5", "--arm", *arm_paths])
+        self.assertEqual([call.args[0] for call in preflight.call_args_list], [(sys.executable, str(self.root / "agent.py"))] * arms, "each arm's models are asked before its session")
         return [json.loads(line) for line in out.getvalue().splitlines()]
 
     def test_the_arm_list_goes_on_after_a_cleanly_restored_world_change(self):

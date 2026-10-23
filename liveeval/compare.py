@@ -43,10 +43,6 @@ class ServerDown(Exception):
     """RCON, or `lamo`, did not come back within the time allowed."""
 
 
-class RateLimited(Exception):
-    """The agent's model calls stayed rate-limited for `run.RATE_LIMIT_GIVE_UP_S`."""
-
-
 @dataclass(frozen=True)
 class Arm:
     label: str
@@ -196,8 +192,10 @@ def execute(
     wait: Callable[[float], None] = wait_for_server,
     log: Callable[[str], None] = print,
     sleep: Callable[[float], None] = time.sleep,
+    preflight: Callable[[Arm], None] = lambda arm: None,
 ) -> Counter[str]:
-    """Runs what the results file does not already hold. Returns counts of runs by final state: ok, exhausted.
+    """Runs what the results file does not already hold. Returns counts of runs by final state: ok, exhausted. Before each attempt it waits
+    for the server and then calls `preflight` with the arm (`main` passes `run.wait_for_models`).
 
     A run with rate-limited model calls is recorded as not run, whether it returned a result or failed. It costs no retry and is run
     again after a wait that starts at 2 minutes and doubles up to 15; RateLimited stops the batch after an hour of that."""
@@ -212,6 +210,7 @@ def execute(
         arm = arms[key.arm]
         while attempts_left(key, rows, retries):
             wait(rcon_wait_s)
+            preflight(arm)
             attempt = tally(rows)[1][key] + 1
             run_id = run.make_run_id(scene, arm.label)
             context = {"suite": chosen.name, "layout": layout.id, "pass": key.pass_no, "arm": arm.label, "order": place, "attempt": attempt}
@@ -243,7 +242,7 @@ def execute(
                 limited_for, limit_wait = 0.0, run.RATE_LIMIT_WAIT_S[0]
                 continue
             if limited_for + limit_wait > run.RATE_LIMIT_GIVE_UP_S:
-                raise RateLimited(f"the agent's model calls were rate-limited for {limited_for / 60:.0f} min")
+                raise run.RateLimited(f"the agent's model calls were rate-limited for {limited_for / 60:.0f} min")
             log(f"rate-limited, waiting {limit_wait / 60:g} min")
             sleep(limit_wait)
             limited_for, limit_wait = limited_for + limit_wait, min(limit_wait * 2, run.RATE_LIMIT_WAIT_S[1])
@@ -281,10 +280,10 @@ def main(argv: list[str]) -> None:
     out = args.out or results_dir / f"{chosen.name}-{'+'.join(sorted(arms))}.jsonl"
     wait = lambda seconds: wait_for_server(seconds, rejoin=None if args.no_rejoin else rejoin_client)  # noqa: E731
     try:
-        counts = execute(chosen, arms, args.passes, out, args.seconds, args.retries, args.rcon_wait_min * 60, wait=wait)
+        counts = execute(chosen, arms, args.passes, out, args.seconds, args.retries, args.rcon_wait_min * 60, wait=wait, preflight=lambda arm: run.wait_for_models(arm.agent_cmd, arm.agent_args))
     except ServerDown as down:
         raise SystemExit(f"server not back after {args.rcon_wait_min:g} min ({down}). Rerun the same command to resume: {out}") from None
-    except RateLimited as limited:
+    except run.RateLimited as limited:
         raise SystemExit(f"stopped: {limited}. Rerun the same command to resume when the model service is back: {out}") from None
     print(f"{out}: {counts['ok']} runs done, {counts['exhausted']} given up after {args.retries + 1} attempts")
     if counts["exhausted"]:

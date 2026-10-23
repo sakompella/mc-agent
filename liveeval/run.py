@@ -198,6 +198,32 @@ def result_status(result: dict) -> str:
     return "rate-limited" if (result.get("rate_limited_calls") or 0) > 0 or result.get("agent_outcome") == "rate-limited" else "ok"
 
 
+PREFLIGHT_RATE_LIMITED = 75  # the exit code of the agent's `--preflight` when a model refused with 429 or 529 (agent-ts src/live/preflight.ts)
+
+
+class RateLimited(Exception):
+    """The agent's model services stayed rate-limited for RATE_LIMIT_GIVE_UP_S."""
+
+
+def wait_for_models(agent_cmd: Sequence[str], agent_args: Sequence[str], sleep: Callable[[float], None] = time.sleep, log: Callable[[str], None] = lambda text: print(text, file=sys.stderr, flush=True)) -> None:
+    """Before a run: the agent's `--preflight` sends one smallest request to each model it would use. While one is rate-limited this waits as
+    `retry_rate_limited` does and asks again, rather than start a run that would only be rate-limited; it raises RateLimited after
+    RATE_LIMIT_GIVE_UP_S. An agent whose preflight fails otherwise, or that has none, raises RunFailed."""
+    waited, wait = 0.0, RATE_LIMIT_WAIT_S[0]
+    while True:
+        checked = subprocess.run([*agent_cmd, "--preflight", *agent_args], cwd=ROOT, capture_output=True, text=True)
+        if checked.returncode == 0:
+            return
+        answers = " ".join(checked.stdout.split())
+        if checked.returncode != PREFLIGHT_RATE_LIMITED:
+            raise RunFailed(f"agent preflight exit {checked.returncode}: {answers or checked.stderr.strip()[-300:] or 'no output'}")
+        if waited + wait > RATE_LIMIT_GIVE_UP_S:
+            raise RateLimited(f"the agent's models were rate-limited for {waited / 60:.0f} min before the run ({answers})")
+        log(f"preflight: rate-limited ({answers}), waiting {wait / 60:g} min before the run")
+        sleep(wait)
+        waited, wait = waited + wait, min(wait * 2, RATE_LIMIT_WAIT_S[1])
+
+
 def retry_rate_limited(attempt: Callable[[], dict], retries: int, sleep: Callable[[float], None] = time.sleep, log: Callable[[str], None] = lambda text: print(text, file=sys.stderr, flush=True)) -> dict:
     """Runs `attempt`, and while its result is rate-limited (`result_status`) and retries are left, waits as `compare` does (2 minutes, doubling
     up to 15) and runs it again. Returns the last result; the rate-limited ones stay in their run directories."""
@@ -831,19 +857,29 @@ def main() -> None:
         with arena_lock(), Rcon() as rcon:
             restore_world(rcon)
         return
-    agent_cmd = shlex.split(args.agent_cmd)
+    agent_cmd, agent_args = shlex.split(args.agent_cmd), shlex.split(args.agent_args)
     scene = parse_scene(args.scene)
     if scene.family in TARGETLESS:
         from liveeval import early_game  # imports this module
 
-        print(json.dumps(retry_rate_limited(lambda: early_game.run_cli(scene, args), args.retry_rate_limited)))
-        return
-    if args.task or args.human:
-        raise SystemExit(f"--task and --human are for the {', '.join(TARGETLESS)} family")
-    if args.objective:
-        scene = replace(scene, objective=args.objective)
-    label, seconds, agent_args = agent_label(agent_cmd, args.label), 60 if args.seconds is None else args.seconds, shlex.split(args.agent_args)
-    print(json.dumps(retry_rate_limited(lambda: run_scene(scene, label, seconds, agent_cmd, agent_args), args.retry_rate_limited)))
+        play = lambda: early_game.run_cli(scene, args)  # noqa: E731
+    else:
+        if args.task or args.human:
+            raise SystemExit(f"--task and --human are for the {', '.join(TARGETLESS)} family")
+        if args.objective:
+            scene = replace(scene, objective=args.objective)
+        label, seconds = agent_label(agent_cmd, args.label), 60 if args.seconds is None else args.seconds
+        play = lambda: run_scene(scene, label, seconds, agent_cmd, agent_args)  # noqa: E731
+
+    def attempt() -> dict:
+        if not args.human:
+            wait_for_models(agent_cmd, agent_args)
+        return play()
+
+    try:
+        print(json.dumps(retry_rate_limited(attempt, args.retry_rate_limited)))
+    except RateLimited as limited:
+        raise SystemExit(f"not run: {limited}") from None
 
 
 if __name__ == "__main__":

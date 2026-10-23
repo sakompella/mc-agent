@@ -391,6 +391,10 @@ def main(argv: list[str]) -> None:
         raise SystemExit(f"--init: {init} does not exist")
     for _ in range(args.repeat):
         for arm in arms_of(args):
+            try:
+                run.wait_for_models(arm.agent_cmd, arm.agent_args)
+            except run.RateLimited as limited:
+                raise SystemExit(f"not run: {limited}") from None
             result = run_session(area, arm, args.seconds, init, announce_reach=args.announce_reach)
             print(json.dumps(result), flush=True)
             if read_record() is not None:

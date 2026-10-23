@@ -226,7 +226,7 @@ class Resume(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "RUNS_DIR", Path(d) / "runs"):
             out, waits = Path(d) / "r.jsonl", []
             runner, _ = self.limited_runner(Path(d) / "runs", 100)
-            with self.assertRaisesRegex(compare.RateLimited, "rate-limited for"):
+            with self.assertRaisesRegex(run.RateLimited, "rate-limited for"):
                 compare.execute(SUITE, {"a": ARMS["a"]}, 1, out, runner=runner, wait=lambda s: None, log=lambda t: None, sleep=waits.append)
             self.assertEqual(waits, [120, 240, 480, 900, 900, 900])
             self.assertLessEqual(sum(waits), run.RATE_LIMIT_GIVE_UP_S)
