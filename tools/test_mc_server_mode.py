@@ -50,10 +50,10 @@ class Checkout:
     def mc(self, *args: str) -> str:
         return self.mc_result(*args).stdout
 
-    def mc_result(self, *args: str) -> subprocess.CompletedProcess:
+    def mc_result(self, *args: str, lamo_set: str | None = None) -> subprocess.CompletedProcess:
         # HOME too: down removes the client's plist link from ~/Library/LaunchAgents.
         env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "CALLS": str(self.calls), "HOME": str(self.root.parent)}
-        env = {k: v for k, v in env.items() if not k.startswith("MC_")}
+        env = {k: v for k, v in env.items() if not k.startswith("MC_") and k != "LAMO_SET"} | ({"LAMO_SET": lamo_set} if lamo_set else {})
         return subprocess.run(["bash", str(self.root / "tools" / "mc.sh"), *args], env=env, capture_output=True, text=True)
 
     def recorded(self) -> list[str]:
@@ -207,6 +207,7 @@ started="$(dirname "$CALLS")/started"
 case "$1" in
   status) [ -f "$started" ] ;;
   start) touch "$started" ;;
+  stop) rm -f "$started" ;;
   health) echo '{"ok":true}' ;;
 esac
 """
@@ -269,6 +270,27 @@ class NamedSetTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(self.checkout.recorded(), [])
 
+    def test_lamo_set_in_the_environment_picks_the_set_as_the_flag_does(self):
+        out = self.checkout.mc_result("status", lamo_set="lamo_b").stdout
+        self.assertIn(f"SERVER_DIR={self.checkout.server_dir}/server", self.checkout.recorded())
+        self.assertIn("client/linux/run.sh health --name lamo_b --port 8767 --token-file /t/lamo b.token", self.checkout.recorded())
+        self.assertIn("100.1.2.3:25566", out)
+        self.assertNotIn("SERVER_DIR=/the/default/set/server", self.checkout.recorded())
+
+    def test_the_flag_wins_over_lamo_set_in_the_environment(self):
+        self.checkout.mc_result("--set", "lamo", "status", lamo_set="lamo_b")
+        self.assertIn("SERVER_DIR=/the/default/set/server", self.checkout.recorded())
+        self.assertIn("client/linux/run.sh health --name lamo --port 8766", self.checkout.recorded())
+
+    def test_restart_client_stops_and_starts_the_sets_client_on_this_host(self):
+        (self.checkout.calls.parent / "started").touch()
+        result = self.checkout.mc_result("restart-client", lamo_set="lamo_b")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        restart = self.checkout.recorded()
+        self.assertIn("client/linux/run.sh stop --name lamo_b --port 8767 --token-file /t/lamo b.token", restart)
+        self.assertIn("client/linux/run.sh start --name lamo_b --port 8767 --token-file /t/lamo b.token --node 129 --server 100.1.2.3:25566", restart)
+        self.assertFalse([call for call in restart if call.startswith(("launchctl", "pkill", "ssh"))])
+
     def test_the_default_set_by_name_is_run_site_env(self):
         self.checkout.mc("--set", "lamo", "status")
         self.assertIn("SERVER_DIR=/the/default/set/server", self.checkout.recorded())
@@ -312,6 +334,10 @@ class LaunchdClientTests(unittest.TestCase):
         result = self.checkout.mc_result("up")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.checkout.recorded(), [])  # not even run.sh status
+
+    def test_restart_client_kickstarts_the_client_agent(self):
+        self.checkout.mc("restart-client")
+        self.assertEqual(self.checkout.recorded(), [f"launchctl kickstart -k gui/{os.getuid()}/dev.lamo.mc.client"])
 
     def test_down_boots_out_the_agent_and_kills_a_guard_left_behind(self):
         self.checkout.mc("down")
