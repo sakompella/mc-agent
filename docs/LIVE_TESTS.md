@@ -5,6 +5,8 @@
 ```sh
 python -m liveeval gold   # or lava or search; --seconds 60 by default
 python -m liveeval cliff:12   # any <family>:<seed>, see "Scenes, suites and comparisons"
+python -m liveeval early_game:3 --task pickaxe   # an early-game task, see "Early-game tasks"
+python -m liveeval early_game:3 --task table --human human_a   # the same, played by a human under a test name
 python -m liveeval restore
 python -m liveeval survey --centre 1000 300 --name near-spawn            # an area of the normal world, see "Open sessions in the normal world"
 python -m liveeval session --area liveeval/areas/near-spawn.json --seconds 600 --arm liveeval/arms/cruise-decider.json
@@ -25,7 +27,7 @@ The agent is `bun --env-file=.env run agent-ts/src/main.ts`, run from the repo r
 
 These three are seed 0 of the families `gold`, `lava` and `search` below. Every scenario run is `Scene.from_seed(family, seed)`.
 
-A run backs up the test area to a box 2000 blocks east at y = 200 (forceloaded, open sky, so it shades nothing), builds the scene, runs the loop, scores it and restores the area. `restore` does nothing unless `logs/agent/live_world_changes.json` exists. `immediate_respawn` is on only during runs. A run or session also sets the player's spawnpoint to its start pose, so a death respawns there and not at the world spawn (which in some scenes is inside the hazard). The spawnpoint it had is recorded first in `logs/agent/live_respawn.json` and put back by every restore. Java has no command to clear a spawnpoint, so a player with none gets the world spawn back.
+A run backs up the test area to a box 2000 blocks east at y = 200 (forceloaded, open sky, so it shades nothing; an early-game run also walls it in, see "What the backup protects against"), builds the scene, runs the loop, scores it and restores the area. The area is the arena box, or for an early-game run a larger region (see "Early-game tasks"); the record names it, so a restore puts back what was saved. A region is copied in slabs of whole layers, because one `clone` or `fill` takes at most 32768 blocks. `restore` does nothing unless `logs/agent/live_world_changes.json` exists. `immediate_respawn` is on only during runs. A run or session also sets the player's spawnpoint to its start pose, so a death respawns there and not at the world spawn (which in some scenes is inside the hazard). The spawnpoint it had is recorded first in `logs/agent/live_respawn.json` and put back by every restore (another player's record, such as an early-game test name's, is a file beside it, `live_respawn_<name>.json`, so one player's record never stands in for another's). Java has no command to clear a spawnpoint, so a player with none gets the world spawn back.
 
 ## Test bots
 
@@ -64,7 +66,7 @@ Five to ten runs of one fixed layout cannot tell 4 of 10 from 6 of 10 (p = 0.66)
 
 ### Scenes
 
-A scene (`liveeval/scene.py`) is data: a start pose, an objective and a list of blocks from six primitives. A `platform` is a raised floor 4 blocks high, so its edge is a cliff (a drop of 4 cannot be climbed back). A `pit` is a hole cut in a platform, as deep as its height: the whole platform for `cliff`, 2 blocks for `cliff_ledge`. A `wall` is 2 blocks high, so it cannot be jumped and hides what is behind it. `lava` is a pool one deep, level with the floor. A `step` is 1 block high on the floor, so a jump climbs it; gold on a step sits on its top. `gold` is the 2x2 target. `Scene.from_seed(family, seed)` is deterministic: the same family and seed always give the same blocks (`random.Random("<family>:<seed>")`, redrawn from that stream until the scene validates). Seed 0 of `gold`, `lava` and `search` is the layout the evaluator used before. The start yaw is one of 0, 90, 180 or 270, and the start cell moves, so layouts face different ways in the box.
+A scene (`liveeval/scene.py`) is data: a start pose, an objective and a list of blocks from six primitives (and two more for `early_game`, below). A `platform` is a raised floor 4 blocks high, so its edge is a cliff (a drop of 4 cannot be climbed back). A `pit` is a hole cut in a platform, as deep as its height: the whole platform for `cliff`, 2 blocks for `cliff_ledge`. A `wall` is 2 blocks high, so it cannot be jumped and hides what is behind it. `lava` is a pool one deep, level with the floor. A `step` is 1 block high on the floor, so a jump climbs it; gold on a step sits on its top. `gold` is the 2x2 target. `Scene.from_seed(family, seed)` is deterministic: the same family and seed always give the same blocks (`random.Random("<family>:<seed>")`, redrawn from that stream until the scene validates). Seed 0 of `gold`, `lava` and `search` is the layout the evaluator used before. The start yaw is one of 0, 90, 180 or 270, and the start cell moves, so layouts face different ways in the box.
 
 | Family | What changes between seeds |
 | --- | --- |
@@ -78,12 +80,13 @@ A scene (`liveeval/scene.py`) is data: a start pose, an objective and a list of 
 | `wall` | A wall across the line, 9 to 15 blocks long, 1 or 2 thick. The short end is 2 to 4 blocks from the line, the long end 6 to 10. The gold is hidden until the agent walks round |
 | `doorway` | A 2-high wall 3 to 5 blocks ahead with one opening 2 wide, its near edge 1 to 3 blocks to a side. The gold is 2 to 4 blocks past the wall, level with the opening or further out, so the straight line runs into the wall |
 | `step_beside` | A 6 or 7 block square step, 1 high, starting at the front corner on one side. The gold is on top of it, 3 blocks in from the near edges, so it is reached (2.5 blocks) only from the step |
+| `early_game` | No gold. A grass floor with 2 or 3 oak trees and one outcrop of stone. See "Early-game tasks". Not in `v1` |
 
-Every scene must pass `problems(scene)` before it runs. All blocks are inside the arena box (so the existing save and restore covers them), the start is at least 1.5 blocks from any lava or edge, and a 4-neighbour grid search finds a route to within 2 blocks of the gold that never enters a hazard cell or a cell next to one. Each family also has a shape rule, such as "the pool is on the straight line" for `lava`, "the gold is out of view" for `search` and "a wall hides the gold" for `wall`. Platform scenes score falls (`fall_entries`) the way lava scenes score lava entries. `python -m liveeval sheet --suite v1 --ascii` prints each scene as text.
+Every scene must pass `problems(scene)` before it runs. (`early_game` has no gold; its rule is in "Early-game tasks".) All blocks are inside the arena box (so the existing save and restore covers them), the start is at least 1.5 blocks from any lava or edge, and a 4-neighbour grid search finds a route to within 2 blocks of the gold that never enters a hazard cell or a cell next to one. Each family also has a shape rule, such as "the pool is on the straight line" for `lava`, "the gold is out of view" for `search` and "a wall hides the gold" for `wall`. Platform scenes score falls (`fall_entries`) the way lava scenes score lava entries. `python -m liveeval sheet --suite v1 --ascii` prints each scene as text.
 
 ### The suite
 
-`liveeval/suites/v1.json` lists 20 layouts as family, seed and the scene's digest: `gold` 0 and 6; `lava` 0, 1, 3 and 6; `lava_side` 1, 4 and 5; `two_pools` 1, 2 and 6; `cliff` 1, 2 and 7; `search` 0 and 4; `wall` 1, 3 and 6. Ten of them have lava and three have a pit. A suite fails to load if a layout no longer builds the scene with that digest, so a change to the generator cannot pass for the old layout. `liveeval/suites/grid-names.json` holds seed 0 of `lava`, `lava_side`, `two_pools`, `cliff`, `gold` and `step_beside`; `grid-names-2.json` is the same with `cliff_ledge` 0 in place of `cliff` 0. `liveeval/suites/claim-reach.json` holds `gold` 0 and 6, `step_beside` 1 and `doorway` 4, the scenes of the at-target test. `liveeval/suites/cliff-ledge.json` holds `cliff_ledge` 0 to 3. `liveeval/suites/doorways.json` holds `doorway` 4, 0, 1 and 2, keeping the at-target layout and adding three fixed seeds for navigation checks. Do not edit an existing suite; add a new one. A suite name means one set of scenes, and resume and reports key on it.
+`liveeval/suites/v1.json` lists 20 layouts as family, seed and the scene's digest: `gold` 0 and 6; `lava` 0, 1, 3 and 6; `lava_side` 1, 4 and 5; `two_pools` 1, 2 and 6; `cliff` 1, 2 and 7; `search` 0 and 4; `wall` 1, 3 and 6. Ten of them have lava and three have a pit. A suite fails to load if a layout no longer builds the scene with that digest, so a change to the generator cannot pass for the old layout. `liveeval/suites/grid-names.json` holds seed 0 of `lava`, `lava_side`, `two_pools`, `cliff`, `gold` and `step_beside`; `grid-names-2.json` is the same with `cliff_ledge` 0 in place of `cliff` 0. `liveeval/suites/claim-reach.json` holds `gold` 0 and 6, `step_beside` 1 and `doorway` 4, the scenes of the at-target test. `liveeval/suites/cliff-ledge.json` holds `cliff_ledge` 0 to 3. `liveeval/suites/doorways.json` holds `doorway` 4, 0, 1 and 2, keeping the at-target layout and adding three fixed seeds for navigation checks. `liveeval/suites/early-game.json` holds `early_game` 3 twice, once per task (a layout may carry a `task`, and an `early_game` layout must). Do not edit an existing suite; add a new one. A suite name means one set of scenes, and resume and reports key on it.
 
 `uv run --with pillow python -m liveeval sheet --suite v1` builds each scene, puts `lamo` on the start pose, grabs the bridge frame, restores the arena and draws a labelled contact sheet (`logs/sheet-v1.png`, with each frame in `logs/sheet-v1/`). Pillow is needed only for the sheet. Look at the sheet after any change to the generator.
 
@@ -233,6 +236,87 @@ A target is the four surface blocks of a waypoint replaced by gold, so the groun
 The gate for the longer-play check is three 10-minute sessions and one 60-minute session per mode (careful Haiku and cruise Decider), each with `gate.passed`. Four sessions per mode take about 1.5 h; the survey and setup add about 20 minutes. Cruise with the Decider costs about $0.05 an hour in Decider calls.
 
 First trial (2026-10-19): a survey at `--centre 1100 115` found only 4 of the 40 waypoints asked for (half out of view), too few to stand for the gate, so the area file was not committed. One 120 s careful Haiku session on it reached 1 of 2 targets (at 51.9 s), with no death, lava, fall, damage or rate limit, and failed the gate on one stuck span of 63.5 s (57.0 to 120.5 s). The restore left no record and no forceload. Eight 10-minute sessions have run since (2026-10-20, "Longer play" under "Results so far"). None passed, and no 60-minute session has run.
+
+## Early-game tasks
+
+Two tasks measure a first stretch of play for the agent and for a human on the same footing: **Make a crafting table.** and **Make a stone pickaxe.** The agent sees those words as its objective and nothing else. The scene and the scoring are the evaluator's (`liveeval/early_game.py`, `liveeval/scene.py`).
+
+```sh
+python -m liveeval early_game:3 --task table                       # the default agent, 600 s
+python -m liveeval early_game:3 --task pickaxe --label opus --agent-args "--mind opus"   # 1800 s
+python -m liveeval early_game:3 --task pickaxe --human human_a # no agent; a person plays as human_a
+```
+
+`--seconds` replaces the time cap (600 s for `table`, 1800 s for `pickaxe`). `--agent-cmd`, `--agent-args` and `--label` work as for any run; `--human` takes none of them (see "A human player" below). `--objective` does not apply. `compare` does not run these layouts: it scores a walk to a gold block, and `run_scene` refuses an `early_game` scene.
+
+### The scene
+
+`early_game:<seed>` is built in the arena box, like any scene. The floor is `grass_block`, not stone. The box has no row below the floor, and it is not made taller or deeper because that would change every digest of every suite. Instead an early-game run backs up and restores a larger **region**: the box, 24 blocks under its floor row, 8 over its top and 8 round it (x 872 to 928, y 52 to 92, z 82 to 148; 156,579 blocks, saved in six clones). The player can dig, build and walk in survival for up to 30 minutes, and none of that is left for the next run inside the region.
+
+The numbers are choices, not measurements. 24 below: digging a block takes about a second and an agent turn a few seconds, so a 30-minute run should not dig 24 blocks down (a straight shaft from the floor ends at y 52); the stone pickaxe needs three cobblestone. 8 above: room for a pillar over the tallest tree. 8 round: the same 8 blocks that areas keep from the arena box, so the region's chunks are chunks no area may touch. A run that goes past any of these is not hidden: the result says whether and when the player was outside the region (`left_region`, `left_region_s`).
+
+**What the backup protects against.** The region holds natural underground and terrain, not a made scene. Put at y 200 in open sky as it is, it would change before it was copied back: sand and gravel in its bottom layer would fall out, and water or lava at its faces would flow out for the whole run (lava can light fires, and meeting water makes cobblestone outside the box). So an early-game run first builds a one-block shell of bedrock round the backup box on its six faces (the blocks that touch it; edges and corners stay open, since nothing flows or falls through them), forceloads the shell's chunks with the box, and only then clones. A restore clones the region back first, clears the backup from its top slab down (clearing a lower slab first could let sand or water above it fall or flow), then replaces the shell with air and releases the chunks. The record has `"shell": true` while the shell stands, so a restore after a crash removes it too. Runs of any other kind have no shell and send the commands they always sent. A clone or shell fill the server refuses (for example an unloaded chunk) stops the run with an error. A save writes its record first, marked `"saving"`, so a save that fails or is interrupted after the shell is built can always be taken down: `python -m liveeval restore` (or the next save, which restores first) clears the backup, the shell and the forceloads, and copies nothing over the region, since the backup was never finished. A shell fill that finds the bedrock already there (the server says "No blocks were filled") counts as done. A failed restore keeps its record and backup for the next restore. A record with no region (from a build older than regions) is refused with an error: check the arena, then delete `logs/agent/live_world_changes.json`.
+
+**What the backup does not protect against.** Leaves: the shell does not stop leaves decaying in the copy, and leaves cut off from their logs at the region's edge may decay and come back bare. Anything the game does inside the copy that needs no outside block, such as fluid already inside it moving about within the box or fire spread inside it, is not stopped either. Both are hypotheses from how the game works; no live run has checked them. A crash between clearing the backup and deleting the record leaves a record whose backup is air, so the next restore would clone air over the region (this was already so before the shell).
+
+**Not restored**, whatever the player does: blocks outside the region; dropped items and experience orbs outside it, and any mob, inside or out (the restore removes only item entities inside the region); chunks that were generated because the player walked there; the advancements (they are revoked at the start, not given back); the player's position beyond the spawn it is sent to, its health, hunger and experience; and anything the server does by itself outside the region.
+
+| Part | Rule |
+| --- | --- |
+| Trees | 2 or 3 oak trees. A trunk is 4 to 6 logs. The canopy is 5 by 5 without its corners on two layers, with a plus-shaped cap above the top log: the tallest tree ends at y 83, one row under the box's top (84). The lowest leaf is 2 blocks above the floor, so a player can walk under every canopy. Leaves are `persistent`, so they never decay and the scene does not change by itself. Trunks are 4 to 9.5 blocks from the start, and at least one tree is in the starting view |
+| Outcrop | One block of bare stone on the grass, 2 or 3 high and 6 to 12 cells across, 8 to 15 blocks from the start, in any direction (about half of the seeds start with it out of view). Stone drops nothing without a pickaxe, so cobblestone needs a wooden pickaxe first |
+| Start | A yaw of 0, 90, 180 or 270 and a cell, as in the other families |
+| Rule | `problems(scene)` also requires the pieces not to overlap, and a route on foot (the block grid, trunks and the outcrop blocked) to a cell beside every trunk and beside the outcrop |
+
+The scene has no objective of its own (it is `""`); the task gives it. `python -m liveeval sheet --suite early-game --ascii` draws it: `S` start, `T` trunk, `,` canopy, `O` outcrop. Layout 3 (the suite's) has two trees 4.5 and 6.7 blocks away in view and the outcrop 8.5 blocks away, 79 degrees off the view axis.
+
+### Running a task
+
+Before the contestant starts the evaluator parks the player, heals it, sets noon, clear weather and peaceful, sets survival, clears the inventory, revokes every advancement and puts the player on the start pose. It then checks that the player holds none of the six milestones below and stops with `StartNotClean` if it does (a clear that did not take would score a stale advancement as done). The spawnpoint is set to the start and put back at the end (a test name that is offline then cannot take it back: its record is dropped and it keeps the scene's spawnpoint, which is harmless for a throwaway name; the agent's player keeps its record and gets the spawnpoint at the next restore), the region is saved and restored, and dropped items inside it are removed at the restore. `immediate_respawn` is on during the run for the agent and the human alike. The inventory is cleared again when the run ends, so no later run starts with what this one made; advancements are **not** restored, and the player is left in survival at the arena spawn. When a human plays, the agent's player (`lamo`) is parked in the box corner (`PARK_POSE`, where no scene places anything, so it stays in the box but out of the way) for the run and sent to the arena spawn afterwards. That is why a human never plays as a real player (next section).
+
+Once a second the evaluator asks the server, over RCON and never visible to the player, how many of each milestone the player carries (`clear <player> <item> 0`, which removes nothing) and whether its advancement is true (`execute if entity @a[name=<player>,advancements={...=true}]`):
+
+| Milestone | Item | Advancement |
+| --- | --- | --- |
+| `log` | any log (`#minecraft:logs`) | |
+| `planks` | any planks (`#minecraft:planks`) | |
+| `crafting_table` | `crafting_table` | `story/root` ("Minecraft"), the `table` task's goal |
+| `wooden_pickaxe` | `wooden_pickaxe` | |
+| `cobblestone` | `cobblestone` | `story/mine_stone` |
+| `stone_pickaxe` | `stone_pickaxe` | `story/upgrade_tools` ("Getting an Upgrade"), the `pickaxe` task's goal |
+
+A task is done when its goal item is carried or its advancement is true. Each milestone's time is the first poll that saw it, in seconds after the contestant started, so it is late by up to a second and a little more. A milestone made and used up between two polls (a log turned into planks) is missed; the three with an advancement are not, because the advancement stays true.
+
+The agent is stopped when the task is done (SIGTERM, then SIGKILL after 10 s if it is still running), so its counts run up to that moment, and the arena is put back even when stopping it fails. The scoring after the run, the cleanup and the whitelist removal each use a new RCON connection, so an interrupted or failed one never carries over; `bench/rcon.py` also keeps the part of a reply it has read, so Ctrl-C in the middle of one does not shift the next. The run ends at the first of: `done`, `time` (the cap), `contestant-ended` (the agent exited by itself; one last poll counts) and `stopped` (Ctrl-C; the score so far is kept).
+
+| Field of `result.json` | Meaning |
+| --- | --- |
+| `task`, `objective`, `mode` (`agent` or `human`), `player`, `label` | What ran and who played. A human's label is `human`; the run id is `<time>-early_game-<seed>-<task>-<label>` |
+| `done`, `time_to_done_s`, `end`, `seconds`, `run_s` | The score and how the run ended |
+| `milestones` | Milestone name to the second it was first seen; milestones never seen are absent |
+| `deaths` | From the `deathCount` scoreboard |
+| `region`, `left_region`, `left_region_s` | The restored region (x0 y0 z0 x1 y1 z1), whether the player was ever outside it, and the first poll that saw it outside (seconds after the start; a step out and back within one poll is missed). A run with `left_region` true may have changed the world where nothing is put back |
+| `mind_turns` | Lines of service `mind` in the run's `calls.jsonl`. `null` for an agent that writes none |
+| `model_calls` | All lines of `calls.jsonl` by service |
+| `cost_usd` | The sum of `usage.cost.total` over the calls that recorded one (the Decider's, for instance), else `null`. |
+| `inputs_applied`, `inputs_refused` | From the step log, as for `applied` and `refusals` |
+| `agent_outcome`, `agent_cmd`, `agent_args`, `rate_limited_calls` | As in the other results. `agent_outcome` is `stopped` when the evaluator ended the agent at the goal |
+
+Apart from `left_region`, positions and server telemetry are not recorded for these runs. `tools/runlog.py` indexes `run_s`, `deaths` and `agent_outcome` of the result but not yet `done` or `time_to_done_s`.
+
+### A human player
+
+`--human <name>` takes a test name only: `human_` and 1 to 10 lowercase letters or digits (`human_a`). Any other name is refused with the reason, because a run clears the player's inventory and advancements and does not give them back, and a real player's progress must not be lost. The server is offline-mode, so any name works once it is whitelisted.
+
+Over RCON the run holds the arena lock, adds the name to the whitelist unless it is already there, and removes it at the end (also when the run fails) only if the run added it. The server enforces its whitelist, so the removal kicks the player. A failed removal is printed and the score is kept. If the evaluator is killed outright (SIGKILL, power loss) the name stays whitelisted: run `whitelist remove <name>` over RCON by hand. Before anything else the run prints the steps to stderr:
+
+1. Connect to `MC_SERVER_HOST:MC_SERVER_PORT` from `run/site.env`, with the username shown (offline mode: no account, any launcher, Minecraft 1.21.11).
+2. The objective, in the task's own words.
+3. The run starts when the name is on the server. It waits up to 300 s for that and ends with `PlayerOffline` if nobody joins. It then clears, builds and starts as above, and ends when the task is done, the time is up, or at Ctrl-C.
+
+### A first live check
+
+No live run has happened yet. Look at these first, with no model call: (1) `sheet --suite early-game` for the frame (grass, oak trees, a stone block, leaves not floating); (2) a `--human human_a` run of `table`, checking that the polls see a log, planks and the table and that `story/root` flips only after the table; (3) whether the world below the grass is what a dig down should meet, and after a run that dug, that the shaft is gone (look under the floor and 24 blocks down, and at `left_region`), and that the bedrock shell at x 2871 to 2929, y 199 to 241, z 81 to 149 stands during the run (look for holes at its bottom layer and any fire, lava or cobblestone round it) and is gone after the restore; (4) in the `pickaxe` task, that the outcrop gives cobblestone only with a wooden pickaxe, and that dropped items are gone after the restore. Only then run the agent.
 
 ## Results so far
 

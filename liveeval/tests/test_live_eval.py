@@ -11,6 +11,7 @@ from liveeval import run as live_eval
 from liveeval import server_telemetry
 from liveeval.run import Sample, arena_lock, lava_entry_times, save_world, score, score_on_server, time_to_reach, write_positions
 from liveeval.scene import Scene
+from liveeval.tests.fake_server import answer_world_copy
 
 LAVA, GOLD_SCENE, CLIFF = Scene.from_seed("lava", 0), Scene.from_seed("gold", 0), Scene.from_seed("cliff", 1)
 OUT, IN = Sample(0.0, 894.5, 77.0, 103.5), Sample(0.0, 898.5, 76.5, 103.5)  # the pool is x 898 to 902, z 103 to 107
@@ -133,14 +134,14 @@ class RecordingRcon:
 
     def command(self, text):
         self.sent.append(text)
-        return ""
+        return answer_world_copy(text)
 
 
 class SaveWorldTest(unittest.TestCase):
     def test_a_stale_record_is_restored_before_the_new_backup_is_taken(self):
         with tempfile.TemporaryDirectory() as d:
             record = Path(d) / "live_world_changes.json"
-            record.write_text("{}")
+            record.write_text(json.dumps({"box": live_eval.BOX, "backup_dx": live_eval.BACKUP_DX}))
             rcon = RecordingRcon()
             with mock.patch.object(live_eval, "CHANGES", record), mock.patch.object(live_eval, "RESPAWN_RECORD", Path(d) / "respawn.json"):
                 save_world(rcon)
