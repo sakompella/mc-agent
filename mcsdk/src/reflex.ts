@@ -63,7 +63,7 @@ export const reflexMember = (core: Core, decision: Mcsdk["decision"]) => ({
 
 		const bounded = async <T>(call: Promise<T>): Promise<T | ReflexEnd> => Promise.race([call, ending]);
 		let drive: Extract<Action, { kind: "drive" }> | null = null;
-		let failure: PlumbingError | null = null;
+		const movement: { failure: PlumbingError | null } = { failure: null };
 		let running = true;
 		let generation = 0;
 		let held: Promise<void> = Promise.resolve();
@@ -73,7 +73,7 @@ export const reflexMember = (core: Core, decision: Mcsdk["decision"]) => ({
 				const moved = await core.move({ forward: drive.forward, strafe: drive.strafe, jump: drive.jump, gait: "walk", durationMs: Math.max(1, Math.min(1000, Math.ceil(deadline - performance.now()))) });
 
 				if (!moved.ok) {
-					failure = moved.error;
+					movement.failure = moved.error;
 
 					return;
 				}
@@ -84,7 +84,7 @@ export const reflexMember = (core: Core, decision: Mcsdk["decision"]) => ({
 
 		try {
 			while (performance.now() < deadline && !signal?.aborted) {
-				if (failure !== null) return { ok: false, error: failure };
+				if (movement.failure !== null) return movement.failure.kind === "NoControl" || movement.failure.kind === "Cancelled" ? { ok: true, value: { ended: "cancelled" } } : { ok: false, error: movement.failure };
 				const status = await bounded(core.control.status());
 
 				if ("ended" in status) return { ok: true, value: status };
