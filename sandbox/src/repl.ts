@@ -1,0 +1,224 @@
+import { Result, TaggedError } from "better-result";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
+import type { EvalResult, ReplReply, ReplRequest } from "../../mcsdk/src/execution.ts";
+import { type Container, SDK_MOUNT, WORKSPACE_MOUNT } from "./launcher.ts";
+import type { Host } from "./runtime.ts";
+
+/** One evaluation of TypeScript in the REPL: the code, how long it may run, whether the REPL takes control for it (preempting a job that holds it), and whether it supersedes an evaluation still running. */
+export type EvalRequest = { code: string; timeoutMs: number; takeControl: boolean; supersede: boolean };
+
+/** The evaluation did not start: another is running and this one did not ask to supersede it, or the REPL could not start. */
+export class EvalRefused extends TaggedError("EvalRefused")<{ message: string }> {}
+
+export type Repl = {
+	eval(request: EvalRequest): Promise<Result<EvalResult, EvalRefused>>;
+	/** Cancels the running evaluation, if any. */
+	cancel(): Promise<void>;
+	stop(): Promise<void>;
+};
+
+/** How long the worker may take to answer a ping after an evaluation was abandoned before it is restarted. */
+const PING_MS = 1000;
+
+/** The most lines of stray output (written past `console`) one evaluation keeps. */
+const MAX_STRAY_LINES = 1000;
+
+type Worker = { execution: string; container: Container<"pipe">; send: (request: ReplRequest) => void; results: Map<number, (reply: Extract<ReplReply, { repl: "result" }>) => void>; pongs: Map<number, () => void>; stray: string[] };
+
+type Evaluation = { n: number; startedAt: number; settle: (result: EvalResult) => void; done: boolean; timer: Timer | null };
+
+const ReplReplyLine = Type.Union([
+	Type.Object({ repl: Type.Literal("ready") }),
+	Type.Object({ repl: Type.Literal("pong"), ping: Type.Number() }),
+	Type.Object({ repl: Type.Literal("result"), eval: Type.Number(), result: Type.Object({}, { additionalProperties: true }) }),
+]);
+
+/** Calls `onLine` with each line of `stream` until it closes. */
+const eachLine = async (stream: ReadableStream<Uint8Array>, onLine: (line: string) => void): Promise<void> => {
+	const decoder = new TextDecoder();
+	let pending = "";
+
+	for await (const chunk of stream) {
+		const lines = (pending + decoder.decode(chunk, { stream: true })).split("\n");
+
+		pending = lines.pop() ?? "";
+		lines.forEach(onLine);
+	}
+
+	if (pending !== "") onLine(pending);
+};
+
+/**
+ * The run's REPL: one worker (`repl-worker.ts`) in a container of its own, with its own execution, started at the first evaluation and kept, so its state lives across evaluations.
+ * One evaluation runs at a time. An evaluation that times out, is cancelled or is superseded is answered at once; the REPL's control is revoked first, so none of the input it sent applies after.
+ * Its code may go on running in the worker without control. A worker that does not answer after a timeout or a cancel is killed, and the next evaluation starts a new one, with no state.
+ */
+export const startRepl = (host: Host): Repl => {
+	let worker: Promise<Result<Worker, EvalRefused>> | null = null;
+	let active: Worker | null = null;
+	let current: Evaluation | null = null;
+	let evaluations = 0;
+	let pings = 0;
+
+	const end = (evaluation: Evaluation, result: Omit<EvalResult, "elapsedMs">): void => {
+		if (evaluation.done) return;
+		evaluation.done = true;
+
+		if (evaluation.timer !== null) clearTimeout(evaluation.timer);
+
+		if (current === evaluation) current = null;
+		evaluation.settle({ ...result, elapsedMs: Math.round(performance.now() - evaluation.startedAt) });
+	};
+
+	const failed = (kind: NonNullable<EvalResult["error"]>["kind"], message: string): Omit<EvalResult, "elapsedMs"> => ({ ok: false, result: null, logs: [], error: { kind, message }, activeActions: [] });
+
+	const stopWorker = async (live: Worker): Promise<void> => {
+		if (active !== live) return;
+		active = null;
+		worker = null;
+		await live.container.kill();
+		await host.end(live.execution);
+	};
+
+	const startWorker = async (): Promise<Result<Worker, EvalRefused>> => {
+		const registered = await host.register();
+
+		if (registered.isErr()) return Result.err(new EvalRefused({ message: registered.error.message }));
+		const { execution, token } = registered.value;
+		const container = await host.start(token, ["bun", "run", `${SDK_MOUNT}/src/repl-worker.ts`, WORKSPACE_MOUNT], true);
+
+		if (container.isErr()) {
+			await host.end(execution);
+
+			return Result.err(new EvalRefused({ message: `the REPL could not start: ${container.error.message}` }));
+		}
+
+		const { proc } = container.value;
+		const { promise: ready, resolve: onReady } = Promise.withResolvers<boolean>();
+
+		const live: Worker = {
+			execution,
+			container: container.value,
+			send: (request) => void proc.stdin?.write(`${JSON.stringify(request)}\n`),
+			results: new Map(),
+			pongs: new Map(),
+			stray: [],
+		};
+
+		const onLine = (line: string): void => {
+			const parsed = Result.try(() => JSON.parse(line));
+			const reply = parsed.isOk() && Value.Check(ReplReplyLine, parsed.value) ? parsed.value : null;
+
+			if (reply === null) {
+				if (live.stray.length < MAX_STRAY_LINES) live.stray.push(line);
+
+				return;
+			}
+
+			// SAFETY: the line fits one of the worker's replies.
+			const typed = reply as ReplReply;
+
+			if (typed.repl === "ready") onReady(true);
+			else if (typed.repl === "pong") live.pongs.get(typed.ping)?.();
+			else live.results.get(typed.eval)?.(typed);
+		};
+
+		void eachLine(proc.stdout, onLine);
+		void eachLine(proc.stderr, (line) => live.stray.length < MAX_STRAY_LINES && live.stray.push(line));
+		void proc.exited.then(async (code) => {
+			onReady(false);
+
+			if (active !== live) return;
+
+			if (current !== null) end(current, failed("exception", `the REPL process ended (exit ${code}); its state is gone`));
+			await stopWorker(live);
+		});
+
+		if (!(await ready)) return Result.err(new EvalRefused({ message: "the REPL exited before it was ready" }));
+		active = live;
+
+		return Result.ok(live);
+	};
+
+	/** Whether the worker still answers, so it is not stuck in a loop. */
+	const answers = (live: Worker): Promise<boolean> => {
+		const ping = ++pings;
+		const { promise, resolve } = Promise.withResolvers<boolean>();
+		const timer = setTimeout(() => resolve(false), PING_MS);
+
+		live.pongs.set(ping, () => {
+			clearTimeout(timer);
+			resolve(true);
+		});
+		live.send({ ping });
+
+		return promise.finally(() => live.pongs.delete(ping));
+	};
+
+	const abandon = async (evaluation: Evaluation, kind: "timeout" | "cancelled" | "superseded", message: string): Promise<void> => {
+		const live = worker === null ? null : (await worker).unwrapOr(null);
+
+		if (live === null) return end(evaluation, failed(kind, message));
+		live.results.delete(evaluation.n);
+		await host.revoke(live.execution);
+		const stuck = kind !== "superseded" && !(await answers(live));
+
+		if (stuck) await stopWorker(live);
+		end(evaluation, failed(kind, stuck ? `${message}; the REPL did not answer, so it was killed, and its state is gone` : `${message}; its code may still be running in the REPL, without control`));
+	};
+
+	return {
+		eval: async (request) => {
+			const previous = current;
+
+			if (previous !== null && !request.supersede) return Result.err(new EvalRefused({ message: "an evaluation is running; ask to supersede it" }));
+			const { promise, resolve } = Promise.withResolvers<EvalResult>();
+			const evaluation: Evaluation = { n: ++evaluations, startedAt: performance.now(), settle: resolve, done: false, timer: null };
+
+			current = evaluation;
+
+			if (previous !== null) await abandon(previous, "superseded", "a newer evaluation superseded this one");
+			worker ??= startWorker();
+			const live = await worker;
+
+			if (live.isErr()) {
+				worker = null;
+				end(evaluation, failed("exception", live.error.message));
+
+				return Result.err(live.error);
+			}
+
+			if (evaluation.done) return Result.ok(await promise);
+
+			if (request.takeControl) {
+				const taken = await host.takeControl(live.value.execution);
+
+				if (taken.isErr()) end(evaluation, failed("exception", `the REPL could not take control: ${taken.error.message}`));
+			}
+
+			live.value.stray.length = 0;
+			live.value.results.set(evaluation.n, (reply) => {
+				live.value.results.delete(evaluation.n);
+				const stray = live.value.stray.splice(0);
+
+				end(evaluation, { ...reply.result, logs: [...reply.result.logs, ...stray] });
+			});
+
+			if (!evaluation.done) {
+				evaluation.timer = setTimeout(() => void abandon(evaluation, "timeout", `the evaluation ran past ${request.timeoutMs} ms`), request.timeoutMs);
+				live.value.send({ eval: evaluation.n, code: request.code });
+			}
+
+			return Result.ok(await promise);
+		},
+		cancel: async () => {
+			if (current !== null) await abandon(current, "cancelled", "the evaluation was cancelled");
+		},
+		stop: async () => {
+			const live = worker === null ? null : (await worker).unwrapOr(null);
+
+			if (live !== null) await stopWorker(live);
+		},
+	};
+};

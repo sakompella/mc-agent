@@ -43,10 +43,13 @@ const SANDBOX_SCHEMAS = [
 	closed("stop", {}),
 	closed("interact", InteractArgs),
 	closed("gui.click", GuiClickArgs),
+	closed("control.status", {}),
 	closed("log", { event: Type.String({ pattern: "^[a-z][a-z0-9_.-]{0,63}$" }), fields: Type.Optional(Type.Record(Type.String({ maxLength: 64 }), Scalar, { maxProperties: 32 })) }),
 ] as const;
 
-const RUNTIME_SCHEMAS = [closed("execution.register", {}), closed("execution.end", { execution: Type.String({ minLength: 1, maxLength: 64 }) })] as const;
+const ExecutionRef = { execution: Type.String({ minLength: 1, maxLength: 64 }) };
+
+const RUNTIME_SCHEMAS = [closed("execution.register", {}), closed("execution.end", ExecutionRef), closed("control.grant", ExecutionRef), closed("control.revoke", ExecutionRef)] as const;
 
 /**
  * Everything a sandboxed program may ask the broker, on the socket mounted into the container. The set is closed: a kind that is not here is refused, and no kind starts a process or a container.
@@ -77,6 +80,7 @@ export type SandboxResults = AiResults & {
 	stop: ActionOutcome;
 	interact: ActionOutcome;
 	"gui.click": ActionOutcome;
+	"control.status": sdk.ControlStatus;
 	/** The span of the trace line the log became. */
 	log: { span: string };
 };
@@ -84,6 +88,10 @@ export type SandboxResults = AiResults & {
 export type RuntimeResults = {
 	"execution.register": { execution: string; token: string };
 	"execution.end": { ended: true };
+	/** The execution that held control before, if any. Its input in flight was refused and its keys released. */
+	"control.grant": { previous: string | null };
+	/** Whether the execution held control until now. */
+	"control.revoke": { revoked: boolean };
 };
 
 const PHASE = { validation: Type.Literal("validation"), ownership: Type.Literal("ownership"), application: Type.Literal("application"), dispatch: Type.Literal("dispatch") };

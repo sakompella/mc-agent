@@ -2,7 +2,7 @@ import { chmodSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname } from "node:path";
 import { Result, TaggedError } from "better-result";
-import { type ControlFence, fence as controlFence } from "../../agent-ts/src/ids.ts";
+import { Ownership } from "./control.ts";
 import type { Game } from "./game.ts";
 import type { Ai } from "./ai.ts";
 import { guiClick, interact } from "./interact.ts";
@@ -108,7 +108,7 @@ const serve = (path: string, mode: number, handlers: Handlers): Promise<Result<S
 /**
  * The broker: the one process that drives the game for a run's programs. It listens on two sockets in directories closed to group and others.
  * The sandbox socket takes the closed set of `SandboxRequest`; a connection is bound to one execution by `hello` and answers nothing but `ping` before it.
- * The runtime socket registers and ends executions. The newest registered execution holds control; only it may send game actions.
+ * The runtime socket registers and ends executions and grants and revokes control; only the execution holding control may send game actions.
  * Every request and its answer become one line of the run's trace.
  */
 export const startBroker = async (options: BrokerOptions): Promise<Result<Broker, BrokerNotStarted>> => {
@@ -126,8 +126,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	const executions = new Map<string, Execution>();
 	const byToken = new Map<string, Execution>();
 	const connections = new WeakMap<Socket, Connection>();
-	let holder: Execution | null = null;
-	let fence: ControlFence = controlFence(1);
+	const control = new Ownership<Execution>(game);
 
 	/** Whether the line reached the trace. A line that did not is reported on stderr. */
 	const write = (line: Omit<TraceLine, "run">): boolean => {
@@ -138,44 +137,20 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		return written.isOk();
 	};
 
-	/**
-	 * Gives control to `to`. If someone held it, the fence moves, so their input in flight is refused, and the keys are released.
-	 * Control changes before the first await, so of two handoffs in flight the later one holds.
-	 */
-	const handControl = async (to: Execution | null, why: "preempted" | "ended"): Promise<void> => {
-		const from = holder;
-
-		holder = to;
-
-		if (from !== null) game.events.append({ kind: "control.lost", execution: from.id, reason: why });
-
-		if (to !== null) game.events.append({ kind: "control.granted", execution: to.id });
-
-		if (from === null) return;
-		fence = controlFence(fence + 1);
-		await game.stop(fence, why);
-	};
-
-	const revokeControl = async (from: Execution): Promise<void> => {
-		if (holder === from) await handControl(null, "ended");
-	};
-
 	const act = async (request: GameAction, execution: Execution): Promise<ActionOutcome> => {
 		switch (request.kind) {
 			case "move":
-				return game.move(execution.id, fence, { forward: request.forward, strafe: request.strafe, gait: request.gait, jump: request.jump, durationMs: request.durationMs });
+				return game.move(execution.id, control.fence, { forward: request.forward, strafe: request.strafe, gait: request.gait, jump: request.jump, durationMs: request.durationMs });
 			case "look":
-				return game.look(execution.id, fence, { yaw: request.yaw, pitch: request.pitch });
+				return game.look(execution.id, control.fence, { yaw: request.yaw, pitch: request.pitch });
 			case "say":
 				return game.say(`${execution.id}.say${++execution.said}`, request.text);
 			case "stop":
-				fence = controlFence(fence + 1);
-
-				return game.stop(fence, "stop");
+				return control.stop();
 			case "interact":
-				return interact(game, execution.id, fence, request.input);
+				return interact(game, execution.id, control.fence, request.input);
 			case "gui.click":
-				return guiClick(game, execution.id, fence, { target: request.target, button: request.button, shift: request.shift, screen: request.screen });
+				return guiClick(game, execution.id, control.fence, { target: request.target, button: request.button, shift: request.shift, screen: request.screen });
 		}
 	};
 
@@ -234,13 +209,16 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				return { response: ok<"observe">(observation), kind: "observation", name: "observe", status: "ok", attrs: { ...requestAttrs(request), frame: observation.frame } };
 			}
 
+			case "control.status":
+				return { response: ok<"control.status">({ held: control.holds(execution) }), kind: "event", name: request.kind, status: "ok", attrs: {} };
+
 			case "move":
 			case "look":
 			case "say":
 			case "stop":
 			case "interact":
 			case "gui.click": {
-				if (holder !== execution) return refused(id, { code: "no-control", message: "this execution does not hold control" }, request.kind);
+				if (!control.holds(execution)) return refused(id, { code: "no-control", message: "this execution does not hold control" }, request.kind);
 				const outcome = await act(request, execution);
 
 				return { response: ok<GameAction["kind"]>(outcome), kind: "game-action", name: request.kind, status: outcomeStatus(outcome), attrs: { ...requestAttrs(request), ...outcomeAttrs(outcome) } };
@@ -270,7 +248,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		execution.ended = true;
 
 		if (execution.token !== null) byToken.delete(execution.token);
-		await revokeControl(execution);
+		await control.revoke(execution);
 
 		for (const socket of execution.sockets) socket.end(`${JSON.stringify(refusalOf(null, { code: "execution-ended", message: "this execution has ended" }))}\n`);
 		write({ execution: execution.id, span: execution.span, parent: null, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: {} });
@@ -287,8 +265,6 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				executions.set(execution.id, execution);
 				byToken.set(token, execution);
 
-				await handControl(execution, "preempted");
-
 				return { response: { id, ok: true, result: { execution: execution.id, token } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id } };
 			}
 
@@ -299,6 +275,24 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				await end(execution);
 
 				return { response: { id, ok: true, result: { ended: true } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id } };
+			}
+
+			case "control.grant": {
+				const execution = executions.get(request.execution);
+
+				if (execution === undefined || execution.ended) return refused(id, { code: "execution-ended", message: "no running execution has this id" }, request.kind);
+				const previous = (await control.grant(execution))?.id ?? null;
+
+				return { response: { id, ok: true, result: { previous } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id, previous } };
+			}
+
+			case "control.revoke": {
+				const execution = executions.get(request.execution);
+
+				if (execution === undefined || execution.ended) return refused(id, { code: "execution-ended", message: "no running execution has this id" }, request.kind);
+				const revoked = await control.revoke(execution);
+
+				return { response: { id, ok: true, result: { revoked } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id, revoked } };
 			}
 		}
 	};
@@ -317,7 +311,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	const onSandboxClose = (socket: Socket): void => {
 		const execution = connections.get(socket)?.execution;
 
-		if (execution !== null && execution !== undefined) void revokeControl(execution);
+		if (execution !== null && execution !== undefined) void control.revoke(execution);
 	};
 
 	/** Traces the refusal of a line too large to read. The line itself is not kept. */
