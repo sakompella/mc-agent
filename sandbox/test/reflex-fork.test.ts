@@ -1,11 +1,14 @@
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "bun:test";
-import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall, fauxText } from "@earendil-works/pi-ai";
+import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall, fauxText, type ToolResultMessage } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { connect } from "../../mcsdk/src/client.ts";
 import { reflexMember } from "../../mcsdk/src/reflex.ts";
 import { openMainLoop } from "../src/main-loop.ts";
+import type { ToolName } from "../src/tool-names.ts";
 import { simRun, simRuntime, readTrace } from "./support.ts";
 
 const until = async (predicate: () => boolean) => {
@@ -187,6 +190,65 @@ test("a fork's requested REPL computes and observes without control, even while 
 		expect(readTrace(run.runtime.layout.trace).filter((line) => line.name === "control.grant").length).toBe(1);
 		expect(run.sim.heldKeys).toEqual([]);
 	} finally { await loop.stop(); await run.stop(); }
+}, 30000);
+
+
+const forkViewsImage = async (disabled: ToolName[]) => {
+	const run = await simRuntime();
+	const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("a crop")]);
+	const faux = fauxProvider({ provider: "fork-image", models: [{ id: "faux", input: ["text", "image"] }] });
+	const models = createModels();
+	let viewed: ToolResultMessage | undefined;
+
+	models.setProvider(faux.provider);
+
+	const respond: Parameters<typeof faux.setResponses>[0][number] = (ctx) => {
+		faux.appendResponses([respond]);
+		const last = ctx.messages.at(-1);
+
+		if (last?.role === "toolResult") {
+			viewed = last;
+
+			return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "seen" })], { stopReason: "toolUse" });
+		}
+
+		if (JSON.stringify(ctx.messages).includes("image-task")) return fauxAssistantMessage([fauxToolCall("view_image", { path: "crop.png" })], { stopReason: "toolUse" });
+
+		return fauxAssistantMessage(fauxText("ready"));
+	};
+
+	faux.setResponses([respond]);
+	writeFileSync(join(run.runtime.layout.workspace, "crop.png"), png);
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-image", modelId: "faux" }, alias: "main", instructions: "Play.", disabled });
+
+	try {
+		await loop.deliver({ kind: "user", text: "hello" });
+		await Bun.sleep(100);
+		const reply = await run.runtime.repl.eval({ code: 'const { mcsdk } = await import("mcsdk"); await mcsdk.mind.fork({ task: "image-task" })', timeoutMs: 10000, takeControl: false, supersede: false, startedBy: null });
+		const call = readTrace(run.runtime.layout.trace).find((line) => line.kind === "tool-call" && line.name === "view_image");
+
+		return { png, answer: reply.unwrap().result, viewed, call, blobs: readdirSync(run.runtime.layout.blobs).map((hash) => readFileSync(join(run.runtime.layout.blobs, hash), "utf8")) };
+	} finally { await loop.stop(); await run.stop(); }
+};
+
+test("a fork's view_image puts the workspace image into the fork's next model request", async () => {
+	const { png, answer, viewed, call } = await forkViewsImage([]);
+
+	expect(answer).toEqual({ ok: true, value: "seen" });
+	expect(viewed?.isError).toBe(false);
+	expect(viewed?.content.filter((block) => block.type === "image")).toEqual([{ type: "image", mimeType: "image/png", data: png.toString("base64") }]);
+	expect(call?.status).toBe("ok");
+}, 30000);
+
+test("a fork of a main conversation that disables view_image gets ToolDisabled, and the image is neither read nor kept", async () => {
+	const { png, answer, viewed, call, blobs } = await forkViewsImage(["view_image"]);
+
+	expect(answer).toEqual({ ok: true, value: "seen" });
+	expect(viewed?.isError).toBe(true);
+	expect(JSON.stringify(viewed?.content)).toContain("ToolDisabled");
+	expect(viewed?.content.some((block) => block.type === "image")).toBe(false);
+	expect(call?.status).toBe("refused");
+	expect(blobs).not.toContain(png.toString("base64"));
 }, 30000);
 
 
