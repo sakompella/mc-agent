@@ -103,8 +103,8 @@ def key_of(row: dict) -> RunKey:
 
 
 def rate_limited_result(result: dict) -> bool:
-    """Use the counter recorded by the runner; older results without it remain usable."""
-    return (result.get("rate_limited_calls") or 0) > 0
+    """`run.result_status` from the recorded result, so resuming reads no old logs; older results without its fields remain usable."""
+    return run.result_status(result) == "rate-limited"
 
 
 def tally(rows: list[dict]) -> tuple[set[RunKey], Counter[RunKey]]:
@@ -219,7 +219,7 @@ def execute(
             try:
                 result = runner(scene, arm.label, seconds, list(arm.agent_cmd), list(arm.agent_args), context=context, run_id=run_id)
                 if rate_limited_result(result):
-                    failure = {"kind": "rate-limit", "message": f"{result['rate_limited_calls']} model calls were rate-limited"}
+                    failure = {"kind": "rate-limit", "message": f"{result.get('rate_limited_calls')} model calls were rate-limited, outcome {result.get('agent_outcome')}"}
                     row.update(status="not-run", failure=failure, result=result)
                     outcome = f"NOT RUN rate-limit: {failure['message']}"
                 else:

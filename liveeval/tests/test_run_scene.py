@@ -66,7 +66,7 @@ CLAIM_AGENT = textwrap.dedent(
 ARGV_AGENT = AGENT.replace('print("outcome: time")', 'open(os.environ["LAMO_RUN_DIR"] + "/argv.json", "w").write(json.dumps(sys.argv[1:]))\nprint("outcome: time")')
 WAITED_OUT_AGENT = AGENT.replace(
     'print("outcome: time")',
-    'open(os.environ["LAMO_RUN_DIR"] + "/events.jsonl", "w").write(json.dumps({"t": "x", "kind": "rate_limit_wait", "service": "mind", "status": 429, "wait_ms": 2000}) + "\\n")\nprint("outcome: time")',
+    'open(os.environ["LAMO_RUN_DIR"] + "/events.jsonl", "w").write(json.dumps({"t": "x", "kind": "rate-limit-wait", "service": "mind", "status": 429, "wait_ms": 2000}) + "\\n")\nprint("outcome: time")',
 )
 GAVE_UP_AGENT = AGENT.replace('print("outcome: time")', 'print("outcome: rate-limited")')
 NO_EVENTS_CLAIM_AGENT = AGENT.replace('print("outcome: time")', 'print("outcome: reached")')

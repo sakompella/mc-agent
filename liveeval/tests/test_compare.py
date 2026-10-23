@@ -231,16 +231,34 @@ class Resume(unittest.TestCase):
             self.assertEqual(waits, [120, 240, 480, 900, 900, 900])
             self.assertLessEqual(sum(waits), run.RATE_LIMIT_GIVE_UP_S)
 
-    def test_rate_limited_calls_counts_429_refusals_in_either_error_shape_and_every_refusal_the_agent_waited_out(self):
+    def test_rate_limited_calls_counts_429_and_529_refusals_in_either_error_shape_and_every_refusal_the_agent_waited_out(self):
         with tempfile.TemporaryDirectory() as d:
             run_dir = Path(d)
             self.assertEqual(run.rate_limited_calls(run_dir), 0)
-            lines = [{"error": '429 {"type":"error","error":{"type":"rate_limit_error"}}'}, {"error": {"why": "transport", "message": "HTTP 429: slow down"}}, {"error": {"why": "timeout", "message": "took 5000 ms"}}, {"error": None}, {"usage": {}}]
+            lines = [
+                {"error": '429 {"type":"error","error":{"type":"rate_limit_error"}}'},
+                {"error": {"why": "transport", "message": "HTTP 429: slow down"}},
+                {"error": '529 {"type":"error","error":{"type":"overloaded_error"}}'},
+                {"error": {"why": "transport", "message": "HTTP 529: overloaded"}},
+                {"error": {"why": "timeout", "message": "took 5000 ms"}},
+                {"error": None},
+                {"usage": {}},
+            ]
             (run_dir / "calls.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
-            self.assertEqual(run.rate_limited_calls(run_dir), 2)
-            events = [{"kind": "rate_limit_wait", "service": "mind", "status": 429}, {"kind": "rate_limit_wait", "service": "mind", "status": 529}, {"kind": "turn"}]
-            (run_dir / "events.jsonl").write_text("".join(json.dumps(line) + "\n" for line in events))
             self.assertEqual(run.rate_limited_calls(run_dir), 4)
+            events = [{"kind": "rate-limit-wait", "service": "mind", "status": 429}, {"kind": "rate-limit-wait", "service": "mind", "status": 529}, {"kind": "rate-limit-resume"}, {"kind": "turn"}]
+            (run_dir / "events.jsonl").write_text("".join(json.dumps(line) + "\n" for line in events))
+            self.assertEqual(run.rate_limited_calls(run_dir), 6)
+
+    def test_a_result_the_agent_ended_as_rate_limited_is_not_a_result_even_with_no_refusal_counted(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "RUNS_DIR", Path(d) / "runs"):
+            out, waits = Path(d) / "r.jsonl", []
+            returned = [{**result(), "rate_limited_calls": 0, "agent_outcome": "rate-limited"}, {**result(), "rate_limited_calls": 0}]
+            chosen = suite.build("t", [("gold", 0)])
+            counts = compare.execute(chosen, {"a": ARMS["a"]}, 1, out, retries=0, runner=mock.Mock(side_effect=returned), wait=lambda s: None, log=lambda t: None, sleep=waits.append)
+            self.assertEqual(counts, Counter(ok=1, exhausted=0))
+            self.assertEqual([(r["status"], r["failure"] and r["failure"]["kind"]) for r in compare.load_rows(out)], [("not-run", "rate-limit"), ("ok", None)])
+            self.assertEqual(waits, [120])
 
     def test_an_agent_failure_without_a_429_still_uses_a_retry(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "RUNS_DIR", Path(d) / "runs"):

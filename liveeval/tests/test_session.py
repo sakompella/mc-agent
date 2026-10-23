@@ -58,7 +58,7 @@ CLAIMING_AGENT = AGENT.replace(
 ).replace("time.sleep(1.5)", "time.sleep(0.8)")
 WAITED_OUT_AGENT = AGENT.replace(
     'print("outcome: time")',
-    'open(os.environ["LAMO_RUN_DIR"] + "/events.jsonl", "w").write(json.dumps({"t": "x", "kind": "rate_limit_wait", "service": "mind", "status": 429}) + "\\n")\nprint("outcome: time")',
+    'open(os.environ["LAMO_RUN_DIR"] + "/events.jsonl", "w").write(json.dumps({"t": "x", "kind": "rate-limit-wait", "service": "mind", "status": 429}) + "\\n")\nprint("outcome: time")',
 )
 GAVE_UP_AGENT = AGENT.replace('print("outcome: time")', 'print("outcome: rate-limited")')
 SILENT_AGENT = "import sys; sys.exit(3)"

@@ -258,13 +258,13 @@ def timing_section(rows: list[dict], arms: list[str]) -> str:
 
 
 def hurt_by_rate_limits(row: dict) -> bool:
-    """A finished run with a model call the service refused with HTTP 429: the agent played part of it without its model."""
+    """A finished run with a model call the service refused with HTTP 429 or 529, or that the agent ended as rate-limited."""
     return row["status"] == "ok" and compare.rate_limited_result(row["result"])
 
 
 def rate_limit_section(hurt: list[dict]) -> str:
-    lines = [f"- {r['arm']} {r['layout']} pass {r['pass']}: {r['result']['rate_limited_calls']} rate-limited calls, `{r['run_dir']}`" for r in hurt]
-    return "Finished runs with any model call refused by a rate limit (HTTP 429). They are left out of every table below.\n\n" + "\n".join(lines)
+    lines = [f"- {r['arm']} {r['layout']} pass {r['pass']}: {r['result'].get('rate_limited_calls')} rate-limited calls, outcome {r['result'].get('agent_outcome')}, `{r['run_dir']}`" for r in hurt]
+    return "Finished runs with any model call refused by a rate limit (HTTP 429 or 529), or ended as rate-limited. They are left out of every table below.\n\n" + "\n".join(lines)
 
 
 def build(rows: list[dict], names: list[str]) -> str:

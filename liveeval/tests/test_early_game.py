@@ -571,7 +571,7 @@ AGENT = textwrap.dedent(
     calls = [{"service": "mind"}, {"service": "mind"}, {"service": "mind"}, {"service": "movement-careful-sonnet"}]
     open(run_dir + "/calls.jsonl", "w").write("".join(json.dumps(c) + "\\n" for c in calls))
     if "--waited" in sys.argv:
-        open(run_dir + "/events.jsonl", "w").write(json.dumps({"kind": "rate_limit_wait", "service": "mind", "status": 429}) + "\\n")
+        open(run_dir + "/events.jsonl", "w").write(json.dumps({"kind": "rate-limit-wait", "service": "mind", "status": 429}) + "\\n")
     stop = lambda *_: (print("outcome: stopped", flush=True), sys.exit(0))
     signal.signal(signal.SIGTERM, stop)
     if "--quits" in sys.argv:

@@ -172,20 +172,20 @@ def write_positions(path: Path, started_wall: float, samples: list[Sample], scen
             out.write(json.dumps({"t": round(s.t, 2), "x": round(s.x, 2), "y": round(s.y, 2), "z": round(s.z, 2), "in_lava": in_lava}) + "\n")
 
 
-RATE_LIMITED = re.compile(r"^429\b|\bHTTP 429\b|rate_limit_error")
+RATE_LIMITED = re.compile(r"^(429|529)\b|\bHTTP (429|529)\b|rate_limit_error|overloaded_error")
 RATE_LIMIT_WAIT_S = (120, 900)  # first wait and cap after a run the agent's model service rate-limited; each wait doubles
 RATE_LIMIT_GIVE_UP_S = 3600  # rate-limited runs this long in a row stop a batch
 
 
 def rate_limited_calls(run_dir: Path) -> int:
-    """Model requests of a run that a service refused with HTTP 429: the calls in `calls.jsonl` that failed with one, and the refusals the
-    agent waited out before sending the request again (`rate_limit_wait` in `events.jsonl`, a 429 or a 529)."""
+    """Model requests of a run that a service refused with HTTP 429 or 529: the calls in `calls.jsonl` that failed with one, and the
+    refusals the agent waited out before sending the request again (`rate-limit-wait` in `events.jsonl`)."""
     count = 0
     for line in _json_lines(run_dir / "calls.jsonl"):
         error = line.get("error")
         message = error.get("message", "") if isinstance(error, dict) else error
         count += isinstance(message, str) and bool(RATE_LIMITED.search(message))
-    return count + sum(line.get("kind") == "rate_limit_wait" for line in _json_lines(run_dir / "events.jsonl"))
+    return count + sum(line.get("kind") == "rate-limit-wait" for line in _json_lines(run_dir / "events.jsonl"))
 
 
 def _json_lines(path: Path) -> list[dict]:
