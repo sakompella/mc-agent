@@ -71,7 +71,10 @@ def library_paths(libs: list[dict]) -> list[Path]:
     return paths
 
 
-def build(work_dir: str, server: str | None = None) -> list[str]:
+def build(
+    work_dir: str, server: str | None = None, *,
+    username: str | None = None, gc_log: Path | None = None,
+) -> list[str]:
     child, parent = load(VERSION), load(child_parent := "1.21.11")
     features = {"is_quick_play_multiplayer": True, "has_custom_resolution": True}
     classpath = library_paths(parent["libraries"]) + library_paths(child["libraries"])
@@ -81,7 +84,7 @@ def build(work_dir: str, server: str | None = None) -> list[str]:
         "natives_directory": str(MAIN / "bin" / VERSION),
         "launcher_name": "clef", "launcher_version": "0.1",
         "classpath": ":".join(map(str, classpath)),
-        "auth_player_name": (CLIENT / "player_name.txt").read_text().strip(), "version_name": VERSION,
+        "auth_player_name": username or (CLIENT / "player_name.txt").read_text().strip(), "version_name": VERSION,
         "game_directory": work_dir, "assets_root": str(MAIN / "assets"),
         "assets_index_name": parent["assetIndex"]["id"],
         "auth_uuid": "00000000-0000-0000-0000-000000000000", "auth_access_token": "0",
@@ -92,7 +95,10 @@ def build(work_dir: str, server: str | None = None) -> list[str]:
     jvm = flatten(parent["arguments"]["jvm"] + child["arguments"]["jvm"], features)
     jvm.append(f"-Dlog4j.configurationFile={log_cfg}")
     game = flatten(parent["arguments"]["game"] + child["arguments"]["game"], features)
-    cmd = [str(JAVA), *EXTRA_JVM, *jvm, child["mainClass"], *game]
+    extra_jvm = list(EXTRA_JVM)
+    if gc_log is not None:
+        extra_jvm[-1] = f"-Xlog:gc*:file={gc_log}:time,uptime,level,tags:filecount=3,filesize=10m"
+    cmd = [str(JAVA), *extra_jvm, *jvm, child["mainClass"], *game]
     return [_fill(a, subst) for a in cmd]
 
 

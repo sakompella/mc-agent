@@ -27,6 +27,26 @@ Lithium does not need it. `vulkan-min` has no Sodium: Sodium declares `breaks vu
 `tools/mc.sh up` starts the client. To see the java command, run `python3 client/make_launch_cmd.py sodium-min`, or fill `<WORK_DIR>` and `<SERVER>` in `launch_cmd.txt`. Run a hidden client only through `tools/run_hidden_client.py`, which wraps it in the guard.
 Auto-join comes from `--quickPlayMultiplayer`, set to `MC_SERVER_HOST:MC_SERVER_PORT` in `run/site.env` (the server host, see `../RUNBOOK.md`; default `127.0.0.1:25565`). Add your own JVM flags. Username is the one line in `player_name.txt` (`lamo`), offline.
 
+## Visible human client on macOS
+
+With `client/main/` installed, launch a separate offline player:
+
+```sh
+python3 client/human.py --server HOST:PORT
+```
+
+The default name is `human_a`. `--username` changes it and `--instance` changes
+its separate game directory, `~/lamo/human-client/instance`. The launcher copies
+the agent's options on first use, including FOV 90, render distance 6 and an
+854x480 window. Later option changes are kept. It downloads and verifies the
+pinned Sodium jar, and refuses other mods in this instance. There is no bridge,
+`-Dlamo.hidden` or guard. Logs stay in the human instance, not `run/`.
+Close the game window to quit.
+
+For a scored human task, start the evaluator first and then launch this client.
+See [A human player](../docs/LIVE_TESTS.md#a-human-player). Use a throwaway test
+name because the evaluator clears its inventory and advancements.
+
 ## Linux launcher
 `linux/run.sh` starts one client under `cage` (headless Wayland, XWayland) on a render node of server-box, detached with a pid file and logs, and stops it again. It takes the player name, bridge port, token file and render node per set, so several clients can run side by side, one per card: `run.sh start --name lamo_a --port 8767 --node 129 --server HOST:PORT`. `--world NAME` joins a singleplayer world instead. Other commands: `setup`, `build-mod`, `stop`, `status`, `health`. `RUNBOOK.md` ("Client on server-box") has the setup, the pinned nixpkgs, and `tools/mc.sh`'s `MC_CLIENT_*` keys.
 
