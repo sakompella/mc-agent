@@ -10,7 +10,7 @@ import { hardenedText, pinTag } from "./seccomp.ts";
 const USAGE = `usage:
   bun src/cli.ts seccomp           print the hardened seccomp profile
   bun src/cli.ts seccomp-pin TAG   vendor the profile of a containers/common tag and write the pin
-  bun src/cli.ts program run --runs-root DIR --image IMAGE --bridge URL --token-file FILE [--run-id ID] PROGRAM.ts
+  bun src/cli.ts program run --runs-root DIR --image IMAGE --bridge URL --token-file FILE [--run-id ID] [--ai-config FILE] PROGRAM.ts
                                    make the run DIR/ID, start the broker on the bridge at URL with the token in FILE,
                                    and run PROGRAM.ts in a sandbox container until it ends; exit with its status
   bun src/cli.ts launch --workspace-root DIR --workspace DIR --docs DIR --sdk DIR --socket PATH --image IMAGE [-- COMMAND...]
@@ -33,6 +33,7 @@ const { positionals, values } = parseArgs({
 		bridge: { type: "string" },
 		"token-file": { type: "string" },
 		"run-id": { type: "string" },
+		"ai-config": { type: "string" },
 	},
 });
 
@@ -86,7 +87,7 @@ const runProgramCommand = async (): Promise<number> => {
 	const port = new BridgePort({ baseUrl: bridge, token: token.value, clock: systemClock });
 	const run = values["run-id"] ?? newRunId(new Date());
 
-	const ran = await runProgram({ runsRoot: realpathSync(runsRoot), run, program, image: image.value, port, clock: systemClock, stdio: "inherit" }, (proc) => {
+	const ran = await runProgram({ runsRoot: realpathSync(runsRoot), run, program, image: image.value, port, clock: systemClock, stdio: "inherit", aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")) }, (proc) => {
 		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => proc.kill(signal));
 	});
 

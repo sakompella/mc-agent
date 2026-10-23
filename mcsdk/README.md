@@ -6,7 +6,7 @@ The SDK agent-written programs import inside the sandbox (`docs/PROGRAMMING_AGEN
 import { mcsdk } from "mcsdk";
 ```
 
-`mcsdk` is one frozen object. Its only member is `core`, the plumbing.
+`mcsdk` is one frozen object. Its members are `core`, the plumbing, and the AI APIs `llm` and `decision`.
 
 ## Results
 
@@ -35,3 +35,12 @@ A game action (`move`, `look`, `say`, `stop`) resolves with `Applied`, `{ comman
 - `look({ yaw, pitch })` turns the camera by relative degrees, yaw -180 to 180 (positive turns right), pitch -90 to 90 (positive looks down), and resolves when the client applied the turn.
 - `say(text)` sends one chat message as the player: 1 to 256 characters, not blank, no control characters or section sign.
 - `stop()` ends this execution's hold and turn, refuses its input still in flight, and resolves when the keys are released.
+
+## AI calls
+
+- `mcsdk.llm.generate({ model, prompt, images?, schema? })` makes one clean-context model call. It returns text, or parsed JSON checked against the optional TypeBox schema.
+- `mcsdk.decision.query({ model, prompt, images?, choices })` returns `{ choice, probabilities }`. `choices` maps choice ids to their descriptions. The result preserves those ids in its type and probability map.
+
+`model` is an alias from the run's model table, not an upstream model id. `images` is an array of frame references returned by `core.observe`. Only the run's 128 most recent frames are accepted. The broker keeps the image bytes and never accepts image URLs or bytes in an AI request.
+
+Both calls return `{ ok: true, value }` or `{ ok: false, error: { kind, message } }`. Error kinds are `BadArgument`, `UnknownAlias`, `UnknownFrame`, `SpendCap`, `Busy`, `ModelError`, `ClientGone` and `Cancelled`. Model calls do not require control of the player.
