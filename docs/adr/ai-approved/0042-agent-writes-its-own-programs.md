@@ -6,7 +6,7 @@
 
 ## Context
 
-The agent of ADR-0020 and ADR-0021 is a mind over two action modes. Its controllers choose each input, and its tools are a fixed list. Live tests show where it fails: it reaches a target and never claims it, it turns in place at doorways, its search drifts, and water and drops wreck long sessions (`docs/KNOWN_ISSUES.md`).
+The agent of ADR-0020 and ADR-0021 is a mind over two action modes. Its controllers choose each input, and its tools are a fixed list. Live tests show where it fails: it reaches a target and never claims it, it turns in place at doorways, its search drifts, and water and drops wreck long sessions (issues #42 to #48).
 
 RuneBench showed another shape: an agent that writes and runs code against a stable SDK, sees its program fail, and improves it. The user chose that shape for this project on 2026-10-22. The point is to see what an agent builds for itself when the harness gives it reliable plumbing and little else. The measured failures are its first test cases, not reasons to wait.
 

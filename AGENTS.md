@@ -7,7 +7,7 @@ Start with:
 - `CONTEXT.md` for the vocabulary.
 - `docs/adr/README.md` for the decisions. Those in `docs/adr/human-approved/` win over `ai-approved/`. Read ADR-0031 before starting workers or committing.
 - `docs/PROGRAMMING_AGENT.md` for the planned successor of the controller agent (the user's direction of 2026-10-22).
-- `docs/README.md` for the docs index, `agent-ts/README.md` for the agent, `RUNBOOK.md` for commands and which machine holds which role, `docs/KNOWN_ISSUES.md` for what is broken now. `docs/history/` holds earlier setups (v0.1, Clef); don't take commands from it.
+- `docs/README.md` for the docs index, `agent-ts/README.md` for the agent, `RUNBOOK.md` for commands and which machine holds which role, GitHub Issues for what is broken now. `docs/history/` holds earlier setups (v0.1, Clef); don't take commands from it.
 
 Layout in one line each:
 

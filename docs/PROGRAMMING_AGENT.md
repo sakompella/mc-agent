@@ -4,7 +4,7 @@ The direction the user set on 2026-10-22, what exists for it today, and what to 
 
 ## The idea
 
-Today the mind gives an instruction, and a controller (instinct in cruise, movement in careful) chooses each input. The new agent writes TypeScript instead. It tries the SDK in a REPL, saves programs, runs them as jobs, reads their logs, and changes them when they fail. The harness gives it fair plumbing, model access and persistence, and almost nothing else. Navigation, gathering, crafting and recovery are the agent's own code. The measured failures in `KNOWN_ISSUES.md` (reached but never claimed, scanning at doorways, search drift, water) become its first test cases: the question is what the agent writes to get past them.
+Today the mind gives an instruction, and a controller (instinct in cruise, movement in careful) chooses each input. The new agent writes TypeScript instead. It tries the SDK in a REPL, saves programs, runs them as jobs, reads their logs, and changes them when they fail. The harness gives it fair plumbing, model access and persistence, and almost nothing else. Navigation, gathering, crafting and recovery are the agent's own code. The measured failures in the issue tracker (reached but never claimed, scanning at doorways, search drift, water) become its first test cases: the question is what the agent writes to get past them.
 
 The limit stays the fair player's (ADR-0030): the agent may do what a human player could do fairly, and sees no coordinates, F3 data, absolute facing, server state or evaluator data.
 
@@ -49,7 +49,7 @@ The second mounted the rootful podman socket on purpose, as a negative test, and
 - The rootful socket refused every connection.
 - The process's uid 1000 maps to a subordinate host uid with no host groups. The container's root still maps to the user who runs it, which is why the process must not run as root.
 
-Open on the host: the user `USER` is in the `podman` group, so any process he runs outside a container can use the rootful socket, which is root. Removing that needs a NixOS change by the user (`KNOWN_ISSUES.md`).
+Open on the host: the user `USER` is in the `podman` group, so any process he runs outside a container can use the rootful socket, which is root. Removing that needs a NixOS change by the user (issue #57).
 
 ## Machines
 

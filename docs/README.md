@@ -11,7 +11,6 @@ Each file answers one question.
 | [STACK.md](STACK.md) | What are the server, client and bridge, and how do I watch it? |
 | [LIVE_TESTS.md](LIVE_TESTS.md) | How are agents scored in the game, what did the tests show, and which test switches exist? |
 | [LOGS.md](LOGS.md) | What does a run log, where, and how long is it kept? |
-| [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | What is broken or unfinished, in priority order? What waits on the user, and what is next? |
 | VIEWER_FEED.md | How do I turn on the mod's viewer feed, and what does it send? |
 | history/ | What did earlier setups and agents (v0.1, Clef) do and score? |
 | research/ | Dated research notes: mods, hidden windows, second macOS users, decision models and pricing |
@@ -19,6 +18,7 @@ Each file answers one question.
 
 Other places to look:
 
+- GitHub Issues (`agents/issue-tracker.md`) hold what is broken, unfinished or next, and what waits on the user.
 - `../RUNBOOK.md` has the commands for the whole stack and which machine holds which role.
 - `../CONTEXT.md` has the vocabulary.
 - `../agent-ts/README.md` has the agent: how it works, the live mode, its flags and tests. Its prompts: the standing file `agent-ts/prompts/agent.md` for the mind, `agent-ts/src/policy/gui-sonnet.ts` for the GUI controller.
