@@ -35,7 +35,7 @@ Privileged data (positions, telemetry, the scene) is in the evaluator's files an
 | `control/` | `broker.sock`, `runtime.sock` and `trace.jsonl`: one line per span or event (tool call, execution, model call, game action, observation, log, PaperCut report), each with run, execution, span and parent ids. Never mounted, and written only by the broker. |
 | `records/` | `manifest.json` (`status` `running`, then `finished` with the end time and outcome), `sdk/` and `docs/` (the SDK the run used and its generated docs, mounted read-only), `jobs/<job>.json`, `blobs/<sha256>` (model bodies, job sources and output), `papercut.jsonl`, and `workspace/`, the workspace copied at the end without its symlinks, FIFOs, sockets and devices. An `agent` run adds `session.sqlite`, the main loop's pi-durable store, and `conversation.txt`, its conversation as text. Both stay. |
 
-`tools/logs_archive.py` reads a run's top-level `manifest.json`, so it neither converts nor packs these runs. The evaluator's records of a run (positions, telemetry, scores, targets) go under a separate root named by the same run id, never below the runs root and never mounted (#77).
+`tools/logs_archive.py` reads a run's top-level `manifest.json`, so it neither converts nor packs these runs. The evaluator's records of a run (positions, telemetry, scores, targets) go under a separate root named by the same run id, never below the runs root and never mounted (#77). `liveeval --agent programming` uses `logs/programming-runs/` as the runs root and keeps its own files in `logs/runs/<run-id>/` (`LIVE_TESTS.md`, "The programming agent").
 
 ## The index
 

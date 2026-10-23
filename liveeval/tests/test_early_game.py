@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from unittest import mock
 
-from liveeval import area, early_game, run
+from liveeval import area, early_game, programming_agent, run
 from liveeval.early_game import TASKS, Agent, Human
 from liveeval.scene import ARENA_BOX, Scene
 from liveeval.tests.fake_server import answer_respawn_query, answer_world_copy
@@ -724,9 +724,103 @@ class AgentFlow(Sandbox):
         self.assertTrue(any(c.startswith("clone") for c in world.sent))
 
 
+PROGRAMMING_AGENT = textwrap.dedent(
+    """
+    import json, os, signal, sys, time
+    flags = dict(zip(sys.argv[1:-1:2], sys.argv[2::2]))
+    run = os.path.join(flags["--runs-root"], flags["--run-id"])
+    for part in ("records/jobs", "control"):
+        os.makedirs(os.path.join(run, part), exist_ok=True)
+    json.dump({"argv": sys.argv[1:], "env": sorted(k for k in os.environ if k.startswith("LAMO_RUN")), "ai": json.load(open(flags["--ai-config"]))}, open(os.path.join(run, "argv.json"), "w"))
+    def line(kind, name, status="ok", **attrs):
+        return {"run": flags["--run-id"], "execution": None, "span": "s", "parent": None, "kind": kind, "name": name, "start": "t", "end": "t", "status": status, "attrs": attrs}
+    trace = [
+        line("turn", "main", cost=0, error=None),
+        line("turn", "main", "error", cost=0, error="429 rate_limit_error" if "--refused" in sys.argv else "aborted"),
+        line("tool-call", "repl_eval"), line("tool-call", "repl_eval", "error"), line("tool-call", "repl_eval", "refused", error="ToolDisabled"),
+        line("tool-call", "program_run"),
+        line("game-action", "move", command="c1"), line("game-action", "look", command="c2"), line("game-action", "gui.click", "error", error="StaleScreen"),
+        line("game-action", "move", "unknown", error="ApplicationUnknown"), line("event", "move", "refused", code="no-control"),
+        line("model-call", "decision.query", cost=0.002, httpStatuses=[200]), line("model-call", "llm.generate", cost=0, httpStatuses=[529, 200] if "--retried" in sys.argv else [200]),
+        line("model-call", "llm.generate", "refused", code="busy"),
+        line("observation", "observe"),
+    ]
+    open(os.path.join(run, "control", "trace.jsonl"), "w").write("".join(json.dumps(l) + "\\n" for l in trace))
+    open(os.path.join(run, "records", "jobs", "j1.json"), "w").write("{}")
+    open(os.path.join(run, "records", "papercut.jsonl"), "w").write('{"summary": "a"}\\n{"summary": "b"}\\n')
+    manifest = os.path.join(run, "records", "manifest.json")
+    end = lambda outcome: (json.dump({"status": "finished", "outcome": outcome}, open(manifest, "w")), sys.exit(0))
+    json.dump({"status": "running", "outcome": None}, open(manifest, "w"))
+    if "--fails" in sys.argv:
+        end({"failed": "the bridge did not answer"})
+    if "--killed" in sys.argv:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    else:
+        signal.signal(signal.SIGTERM, lambda *_: end({"ended": "stopped"}))
+    if "--quits" in sys.argv:
+        end({"ended": "time"})
+    time.sleep(60)
+    """
+)
+
+
+class ProgrammingAgentFlow(Sandbox):
+    def agent(self, *flags: str) -> programming_agent.ProgrammingAgent:
+        script = self.root / "programming_agent.py"
+        script.write_text(PROGRAMMING_AGENT)
+        return programming_agent.ProgrammingAgent("programming", tuple(flags), (sys.executable, str(script)), self.root / "agent-runs")
+
+    def records(self, result) -> Path:
+        return self.root / "agent-runs" / result["run_id"]
+
+    def test_the_agent_gets_the_objective_the_set_and_its_model_and_nothing_of_the_evaluator(self):
+        result, _ = self.play("pickaxe", self.agent("--disable-tool", "say"), PICKAXE_RUN, real_pause=0.05)
+        given = json.loads((self.records(result) / "argv.json").read_text())
+        flags = dict(zip(given["argv"][:-1:2], given["argv"][1::2]))
+        self.assertEqual(given["argv"][-1], "Make a stone pickaxe.")
+        self.assertEqual((flags["--run-id"], flags["--player"], flags["--server"], flags["--seconds"], flags["--disable-tool"]), (result["run_id"], run.PLAYER, "mc.example:25570", "1800", "say"))
+        self.assertEqual((flags["--bridge"], flags["--token-file"]), (run.SET.bridge_url, str(run.SET.bridge_token_file)))
+        self.assertEqual(given["ai"]["aliases"]["main"], {"route": "claude", "model": "claude-opus-5-5"})
+        self.assertEqual(given["env"], [])
+        self.assertNotIn(str(self.root / "agent-runs"), result["run_dir"])
+        self.assertEqual((result["done"], result["agent_outcome"], result["agent_run_dir"]), (True, "stopped", str(self.records(result))))
+
+    def test_the_result_has_the_controller_agents_fields_from_the_trace_and_the_jobs_evaluations_and_papercuts_from_the_records(self):
+        result, _ = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
+        counted = {key: result[key] for key in ("mind_turns", "model_calls", "inputs_applied", "inputs_refused", "rate_limited_calls", "status", "jobs", "repl_evaluations", "papercuts")}
+        self.assertEqual(counted, {"mind_turns": 2, "model_calls": {"mind": 2, "decision.query": 1, "llm.generate": 1}, "inputs_applied": 2, "inputs_refused": 2, "rate_limited_calls": 0, "status": "ok", "jobs": 1, "repl_evaluations": 2, "papercuts": 2})
+        self.assertAlmostEqual(result["cost_usd"], 0.002)
+
+    def test_a_refused_main_loop_turn_or_a_429_or_529_an_agent_call_got_makes_the_run_rate_limited(self):
+        for flag in ("--refused", "--retried"):
+            with self.subTest(flag=flag):
+                result, _ = self.play("table", self.agent(flag), TABLE_RUN, real_pause=0.05, run_id=flag)
+                self.assertEqual((result["rate_limited_calls"], result["status"]), (1, "rate-limited"))
+
+    def test_an_agent_that_ends_at_its_own_time_cap_ends_the_run_with_one_last_poll(self):
+        result, _ = self.play("table", self.agent("--quits"), [at(0, give("minecraft:oak_log"))], real_pause=0.3)
+        self.assertEqual((result["end"], result["agent_outcome"], result["milestones"]), ("contestant-ended", "time", {"log": 0.0}))
+
+    def test_an_agent_killed_after_the_grace_keeps_the_score_with_no_outcome(self):
+        agent = self.agent("--killed")
+        with mock.patch.object(run, "STOP_GRACE_S", 0.3):
+            result, world = self.play("table", agent, TABLE_RUN, real_pause=0.05)
+        self.assertEqual((result["done"], agent.process.returncode, result["agent_outcome"]), (True, -signal.SIGKILL, None))
+        self.assertTrue(any(c.startswith("clone") for c in world.sent))
+
+    def test_an_agent_that_failed_or_left_no_records_is_a_failed_run_and_the_arena_is_restored(self):
+        silent = programming_agent.ProgrammingAgent(command=(sys.executable, "-c", "print('no bridge')"), runs_root=self.root / "agent-runs")
+        for run_id, agent, message in (("failed", self.agent("--fails"), "bridge did not answer"), ("silent", silent, "no run records: no bridge")):
+            with self.subTest(message=message):
+                world = FakeWorld(FakeClock(0.05), TABLE_RUN, player=run.PLAYER)
+                with self.assertRaisesRegex(run.RunFailed, message):
+                    self.play("table", agent, world=world, run_id=run_id)
+                self.assertTrue(any(c.startswith("clone") for c in world.sent))
+
+
 class CommandLine(unittest.TestCase):
     def args(self, **given) -> argparse.Namespace:
-        defaults = {"task": "table", "seconds": None, "objective": None, "human": None, "label": None, "agent_args": "", "agent_cmd": shlex.join(run.DEFAULT_AGENT_CMD)}
+        defaults = {"task": "table", "seconds": None, "objective": None, "human": None, "label": None, "agent_args": "", "agent_cmd": shlex.join(run.DEFAULT_AGENT_CMD), "agent": "controller"}
         return argparse.Namespace(**{**defaults, **given})
 
     def run_cli(self, **given):
@@ -754,8 +848,13 @@ class CommandLine(unittest.TestCase):
         contestant = self.run_cli(agent_cmd="python agent.py", agent_args="--mode cruise", label="mine").args[2]
         self.assertEqual((contestant.label, contestant.command, contestant.args), ("mine", ("python", "agent.py"), ("--mode", "cruise")))
 
+    def test_agent_programming_runs_the_programming_agent_with_its_flags(self):
+        contestant = self.run_cli(agent="programming", agent_args="--disable-tool say").args[2]
+        self.assertEqual((type(contestant), contestant.label, contestant.args), (programming_agent.ProgrammingAgent, "programming", ("--disable-tool", "say")))
+        self.assertEqual(self.run_cli(agent="programming", label="opus").args[2].label, "opus")
+
     def test_the_command_line_refuses_what_makes_no_sense(self):
-        for given in ({"task": None}, {"task": "axe"}, {"objective": "walk"}, {"human": HUMAN, "label": "x"}, {"human": HUMAN, "agent_args": "--mode cruise"}, {"human": HUMAN, "agent_cmd": "python a.py"}):
+        for given in ({"task": None}, {"task": "axe"}, {"objective": "walk"}, {"human": HUMAN, "label": "x"}, {"human": HUMAN, "agent_args": "--mode cruise"}, {"human": HUMAN, "agent_cmd": "python a.py"}, {"human": HUMAN, "agent": "programming"}, {"agent": "programming", "agent_cmd": "python a.py"}):
             with self.assertRaises(SystemExit, msg=str(given)):
                 self.run_cli(**given)
 

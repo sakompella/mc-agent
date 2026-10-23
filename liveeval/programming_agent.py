@@ -1,0 +1,127 @@
+"""The programming agent as an early-game contestant (`--agent programming`): `sandbox/src/cli.ts agent` (sandbox/README.md, "agent") on the
+selected set, its main loop on Opus over the configured route. The evaluator runs and stops it as it runs the controller agent, and reads its
+counts from the run's records afterwards.
+
+The agent's run lives under `RUNS_ROOT/<run-id>/` (docs/LOGS.md, "Programming agent runs") with the evaluator's run id, so both sides line up.
+The evaluator's own directory is `run.RUNS_DIR/<run-id>/`, outside `RUNS_ROOT`, where the launcher accepts workspaces, and is never mounted
+(#77). The agent process gets nothing of it: no `LAMO_RUN_DIR`, no context, no scene.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import subprocess
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from liveeval import run
+from liveeval.run import PLAYER, ROOT, RunFailed
+from liveeval.tasks import Task
+
+import site_env  # noqa: E402  (bench/ is on the path since `run` was imported)
+
+COMMAND = ("bun", "--env-file=../.env", "src/cli.ts", "agent")  # run from sandbox/, as its README says; ROOT's .env holds the endpoint
+LABEL = "programming"
+IMAGE = "docker.io/oven/bun:1.4.2-alpine"
+RUNS_ROOT = ROOT / "logs" / "programming-runs"
+AI_CONFIG = {"aliases": {"main": {"route": "claude", "model": "claude-opus-5-5"}}}  # the controller agent's mind is Opus too
+GAME_ACTIONS = frozenset({"move", "look", "interact", "gui.click", "say", "stop"})
+
+
+def trace_use(lines: list[dict]) -> dict:
+    """What the run's trace counts. `mind_turns` are the main loop's replies; `model_calls` has them as `mind`, and the calls agent code made
+    by API, counting only calls that reached the route. An input is applied when its game action was answered `Applied`, and refused when it
+    came back as a plumbing error or the broker refused it (no control, say); one whose application is unknown is neither, as in a step log.
+    `rate_limited_calls` are main-loop replies that failed with a refusal and model calls that got a 429 or 529, retried or not: the
+    programming agent never pauses the game. `cost_usd` sums the recorded cost, None when nothing recorded one."""
+    turns = [line for line in lines if line["kind"] == "turn"]
+    calls = [line for line in lines if line["kind"] == "model-call" and line["attrs"].get("httpStatuses")]
+    actions = [line for line in lines if line["kind"] == "game-action"]
+    refused_by_broker = [line for line in lines if line["kind"] == "event" and line["status"] == "refused" and line["name"] in GAME_ACTIONS]
+    costs = [cost for line in turns + calls if isinstance(cost := line["attrs"].get("cost"), (int, float))]
+    rate_limited = sum(isinstance(error := line["attrs"].get("error"), str) and bool(run.RATE_LIMITED.search(error)) for line in turns)
+    rate_limited += sum(any(status in (429, 529) for status in line["attrs"]["httpStatuses"]) for line in calls)
+    return {
+        "mind_turns": len(turns),
+        "model_calls": {"mind": len(turns), **Counter(line["name"] for line in calls)},
+        "cost_usd": sum(costs) if costs else None,
+        "inputs_applied": sum(line["status"] == "ok" for line in actions),
+        "inputs_refused": sum(line["status"] == "error" for line in actions) + len(refused_by_broker),
+        "rate_limited_calls": rate_limited,
+        "repl_evaluations": sum(line["kind"] == "tool-call" and line["name"] == "repl_eval" and line["status"] != "refused" for line in lines),
+    }
+
+
+def json_lines(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+
+
+@dataclass
+class ProgrammingAgent:
+    label: str = LABEL
+    args: tuple[str, ...] = ()
+    command: tuple[str, ...] = COMMAND
+    runs_root: Path = RUNS_ROOT
+    player: str = PLAYER
+    process: subprocess.Popen | None = None
+    terminated: bool = False
+
+    def admitted(self, rcon, task: Task, clock: Callable[[], float], sleep: Callable[[float], None]) -> contextlib.AbstractContextManager:
+        return contextlib.nullcontext()
+
+    def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
+        ai_config = run_dir / "ai-config.json"
+        ai_config.write_text(json.dumps(AI_CONFIG))
+        self.runs_root.mkdir(parents=True, exist_ok=True)
+        host, port = site_env.server_address()
+        flags = ["--runs-root", str(self.runs_root), "--run-id", run_dir.name, "--image", IMAGE, "--bridge", run.SET.bridge_url, "--token-file", str(run.SET.bridge_token_file)]
+        flags += ["--ai-config", str(ai_config), "--player", self.player, "--server", f"{host}:{port}", "--seconds", f"{seconds:g}"]
+        with (run_dir / "agent.stderr.log").open("w") as output:
+            try:
+                self.process = subprocess.Popen([*self.command, *flags, *self.args, task.objective], stdin=subprocess.DEVNULL, stdout=output, stderr=output, cwd=ROOT / "sandbox", env=dict(os.environ))
+            except OSError as error:
+                raise RunFailed(f"agent did not start: {error}") from error
+
+    def ended(self) -> bool:
+        return self.process is not None and self.process.poll() is not None
+
+    def stop(self) -> None:
+        if self.process is None:
+            return
+        if self.process.poll() is None:
+            self.process.terminate()
+            self.terminated = True
+        try:
+            self.process.wait(run.STOP_GRACE_S)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+
+    def report(self, run_dir: Path) -> dict:
+        """The controller agent's fields, from the agent's records and trace, plus its jobs, REPL evaluations and PaperCut reports.
+        `agent_outcome` is how the main loop ended (`time` or `stopped`), None when the evaluator stopped it and it wrote no end."""
+        records = self.runs_root / run_dir.name
+        manifest_file = records / "records" / "manifest.json"
+        if not manifest_file.exists():
+            tail = (run_dir / "agent.stderr.log").read_text()[-300:].strip()
+            raise RunFailed(f"agent exit {self.process.returncode} with no run records: {tail or 'no output'}")
+        outcome = json.loads(manifest_file.read_text())["outcome"]
+        if outcome is None and not self.terminated:
+            raise RunFailed(f"agent exit {self.process.returncode} without an outcome in {manifest_file}")
+        if outcome is not None and "ended" not in outcome:
+            raise RunFailed(f"agent failed: {outcome}")
+        return {
+            "mode": "agent",
+            "agent": "programming",
+            "agent_cmd": list(self.command),
+            "agent_args": list(self.args),
+            "agent_run_dir": str(records),
+            "agent_outcome": None if outcome is None else outcome["ended"],
+            **trace_use(json_lines(records / "control" / "trace.jsonl")),
+            "jobs": len(list((records / "records" / "jobs").glob("*.json"))),
+            "papercuts": len(json_lines(records / "records" / "papercut.jsonl")),
+        }
