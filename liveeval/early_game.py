@@ -5,7 +5,8 @@
 
 The objective is two or three plain words and no hint. The evaluator scores over RCON and the player never sees it: it polls what the
 player carries and which advancements it holds about once a second, and the task is done when the player has its item or advancement.
-Time to done, and the time each milestone of the chain was first seen, are in seconds after the contestant started and as fine as the poll.
+Time to done, and the time each milestone of the chain was first seen, are in seconds after the contestant started and as fine as the poll,
+less the time the game was frozen while the agent waited out a rate limit (`pause.py`); the time cap counts the same way.
 An item made and used up inside one poll (a log turned into planks) can be missed; the advancements that cobblestone, the table and the
 stone pickaxe grant stay true, so those three are not.
 
@@ -33,7 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple, Protocol
 
-from liveeval import run
+from liveeval import pause, run
 from liveeval.chat import whitelisted
 from liveeval.run import PLAYER, ROOT, WORLD_SETTINGS, RunFailed
 from liveeval.scene import ARENA_BOX, Scene
@@ -310,35 +311,43 @@ class Watched(NamedTuple):
     left_region_s: float | None  # when the player was first seen outside `REGION`, as the milestones' times are
 
 
-def watch(rcon, task: Task, player: str, seconds: float, ended: Callable[[], bool], clock: Callable[[], float], sleep: Callable[[float], None]) -> Watched:
-    """Polls until the task is done (`done`), `seconds` have passed (`time`), the contestant stopped by itself (`contestant-ended`, after one last
-    poll) or Ctrl-C (`stopped`). Returns how it ended, the seconds it ran, when each milestone was first seen and when the player was first
-    outside the restored region."""
-    progress, start, left = Progress({}), clock(), None
+def watch(rcon, task: Task, player: str, seconds: float, ended: Callable[[], bool], pauses: pause.Pauses, sleep: Callable[[float], None]) -> Watched:
+    """Polls until the task is done (`done`), `seconds` of play have passed (`time`), the contestant stopped by itself (`contestant-ended`, after one
+    last poll) or Ctrl-C (`stopped`). Each poll also freezes or unfreezes the game as the agent's rate-limit pauses say (`pause.py`). Returns how
+    it ended, the seconds it played, when each milestone was first seen and when the player was first outside the restored region, all in
+    seconds of play after the start of `pauses`: paused time is left out."""
+    progress, left = Progress({}), None
+
+    def played() -> float:
+        return pauses.unpaused(pauses.clock() - pauses.started)
+
     try:
         while True:
-            over, tick = ended(), clock()
-            progress.poll(rcon, player, tick - start)
+            over, tick, at = ended(), pauses.clock(), played()
+            pauses.poll(rcon)
+            progress.poll(rcon, player, at)
             if left is None and not run.contains(REGION, *run.read_position(rcon, player)):
-                left = round(tick - start, 1)
+                left = round(at, 1)
             if progress.done(task):
-                return Watched("done", clock() - start, progress.seen, left)
+                return Watched("done", played(), progress.seen, left)
             if over:
-                return Watched("contestant-ended", clock() - start, progress.seen, left)
-            if clock() - start >= seconds:
-                return Watched("time", clock() - start, progress.seen, left)
-            sleep(max(0.0, POLL_S - (clock() - tick)))
+                return Watched("contestant-ended", played(), progress.seen, left)
+            if played() >= seconds:
+                return Watched("time", played(), progress.seen, left)
+            sleep(max(0.0, POLL_S - (pauses.clock() - tick)))
     except KeyboardInterrupt:
-        return Watched("stopped", clock() - start, progress.seen, left)
+        return Watched("stopped", played(), progress.seen, left)
 
 
-def put_back(contestant: Contestant) -> None:
-    """Stops the contestant, then puts the player, the arena and the world settings back over a new connection: the one that polled may have been
-    cut by Ctrl-C or an error in the middle of a reply. Every step runs even when an earlier one raises."""
+def put_back(contestant: Contestant, pauses: pause.Pauses | None) -> None:
+    """Stops the contestant, then unfreezes the game and puts the player, the arena and the world settings back over a new connection: the one that
+    polled may have been cut by Ctrl-C or an error in the middle of a reply. Every step runs even when an earlier one raises."""
     try:
         contestant.stop()
     finally:
         with run.Rcon() as rcon:
+            if pauses is not None:
+                pauses.end(rcon)
             for player in dict.fromkeys((contestant.player, run.PLAYER)):
                 rcon.command(f"tp {player} {run.SPAWN_POSE}")
             rcon.command(f"clear {contestant.player}")  # what the run gave or made is not carried into later runs
@@ -360,6 +369,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
     run_id = run_id or run.make_run_id(scene, f"{task.name}-{contestant.label}")
     run_dir = run.RUNS_DIR / run_id
     context = {"label": contestant.label, "scenario": run.scene_id(scene), "family": scene.family, "seed": scene.seed, "scene_digest": scene.digest, "task": task.name, **(context or {})}
+    pauses = None
     with run.arena_lock(), run.Rcon() as rcon, contestant.admitted(rcon, task, clock, sleep):
         run_dir.mkdir(parents=True)
         run.save_world(rcon, region=REGION, shell=True)
@@ -372,12 +382,13 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
             run.build_scene(rcon, scene, player)
             run.set_respawn(rcon, scene.start, player)
             sleep(SETTLE_S)
+            pauses = pause.Pauses(run_dir / "events.jsonl", lambda frozen: run.mark_frozen(run.CHANGES, frozen), clock)
             contestant.start(task, seconds, run_dir, context)
-            watched = watch(rcon, task, player, seconds, contestant.ended, clock, sleep)
+            watched = watch(rcon, task, player, seconds, contestant.ended, pauses, sleep)
             with run.Rcon() as scoring:  # not the polling connection, which Ctrl-C may have cut mid-reply
                 deaths = run.death_count(scoring, player)
         finally:
-            put_back(contestant)
+            put_back(contestant, pauses)
     result = {
         "task": task.name,
         "objective": task.objective,
@@ -392,6 +403,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
         "run_dir": str(run_dir),
         "seconds": seconds,
         "run_s": round(watched.run_s, 1),
+        "paused_s": round(pauses.paused_s(), 1),
         "end": watched.end,
         "done": task.goal.name in watched.seen,
         "time_to_done_s": watched.seen.get(task.goal.name),
