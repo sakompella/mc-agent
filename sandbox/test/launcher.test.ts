@@ -12,6 +12,7 @@ import {
 	imageRef,
 	launch,
 	podmanArgs,
+	podmanCallerOf,
 	podmanConfigFiles,
 	podmanEnv,
 	refusalOfEnv,
@@ -19,7 +20,6 @@ import {
 	ROOTFUL_SOCKET,
 	type SandboxSpec,
 	WORKSPACE_MOUNT,
-	storageRootsOf,
 	type Workspace,
 	workspaceUnder,
 } from "../src/launcher.ts";
@@ -120,40 +120,41 @@ describe("the podman command line", () => {
 describe("podman's configuration", () => {
 	const CALLER_NAMES = ["HOME", "PATH", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "PODMAN_USERNS", "CONTAINERS_CONF", "CONTAINERS_CONF_OVERRIDE", "CONTAINERS_STORAGE_CONF", "CONTAINERS_REGISTRIES_CONF", "CONTAINER_HOST", "HTTP_PROXY", "https_proxy", "LD_PRELOAD"];
 
-	test("podman's environment is PATH and XDG_RUNTIME_DIR from the caller, and the launcher's directory for everything it reads as configuration, whatever else the caller sets", () => {
+	const CALLER = { path: "/bin", runtimeDir: "/run/u", dataHome: "/data" };
+
+	test("podman's environment is the caller's PATH and runtime directory, and the launcher's directory for everything it reads as configuration", () => {
+		expect<Record<string, string>>(podmanEnv(CALLER, CANON_CONFIG)).toEqual({
+			PATH: "/bin",
+			XDG_RUNTIME_DIR: "/run/u",
+			HOME: "/h/podman",
+			XDG_CONFIG_HOME: "/h/podman",
+			CONTAINERS_CONF: "/h/podman/containers.conf",
+			CONTAINERS_STORAGE_CONF: "/h/podman/storage.conf",
+			CONTAINERS_REGISTRIES_CONF: "/h/podman/registries.conf",
+		});
+	});
+
+	test("of the caller's environment only PATH, XDG_RUNTIME_DIR and the data directory count, whatever else it sets", () => {
 		hegel.test((tc) => {
 			const caller = Object.fromEntries(tc.draw(gs.arrays(gs.tuples(gs.sampledFrom(CALLER_NAMES), gs.text({ minSize: 1, maxSize: 20 })), { maxSize: CALLER_NAMES.length })));
-			const env = podmanEnv(caller, CANON_CONFIG);
+			const parsed = podmanCallerOf(caller);
+			const dataHome = caller.XDG_DATA_HOME ?? (caller.HOME === undefined ? undefined : join(caller.HOME, ".local", "share"));
 
-			expect(env).toEqual({
-				PATH: caller.PATH ?? "",
-				...(caller.XDG_RUNTIME_DIR === undefined ? {} : { XDG_RUNTIME_DIR: caller.XDG_RUNTIME_DIR }),
-				HOME: "/h/podman",
-				XDG_CONFIG_HOME: "/h/podman",
-				CONTAINERS_CONF: "/h/podman/containers.conf",
-				CONTAINERS_STORAGE_CONF: "/h/podman/storage.conf",
-				CONTAINERS_REGISTRIES_CONF: "/h/podman/registries.conf",
-			});
+			if (caller.XDG_RUNTIME_DIR === undefined || dataHome === undefined) expect(parsed.isErr()).toBe(true);
+			else expect(parsed.unwrap()).toEqual({ path: caller.PATH ?? "", runtimeDir: caller.XDG_RUNTIME_DIR, dataHome });
 		});
 	});
 
 	test("the config files hold the storage roots and the hooks directory as written, whatever characters the paths have", () => {
 		hegel.test((tc) => {
-			const roots = { graphRoot: `/${tc.draw(gs.text({ minSize: 1 }))}`, runRoot: `/${tc.draw(gs.text({ minSize: 1 }))}` };
+			const caller = { path: "/bin", runtimeDir: `/${tc.draw(gs.text({ minSize: 1 }))}`, dataHome: `/${tc.draw(gs.text({ minSize: 1 }))}` };
 			const configDir = path(`/p/${drawSegments(tc)}`);
-			const files = podmanConfigFiles(configDir, roots);
+			const files = podmanConfigFiles(configDir, caller);
 
-			expect(Bun.TOML.parse(files["storage.conf"] ?? "")).toEqual({ storage: { driver: "overlay", graphroot: roots.graphRoot, runroot: roots.runRoot } });
-			expect(Bun.TOML.parse(files["containers.conf"] ?? "")).toEqual({ engine: { hooks_dir: [join(configDir, "hooks.d")] } });
+			expect(Bun.TOML.parse(files["storage.conf"])).toEqual({ storage: { driver: "overlay", graphroot: join(caller.dataHome, "containers", "storage"), runroot: join(caller.runtimeDir, "containers") } });
+			expect(Bun.TOML.parse(files["containers.conf"])).toEqual({ engine: { hooks_dir: [join(configDir, "hooks.d")] } });
 			expect([files["registries.conf"], files["mounts.conf"]]).toEqual(["", ""]);
 		});
-	});
-
-	test("the storage roots are podman's rootless defaults, and refused without XDG_RUNTIME_DIR or a data directory", () => {
-		expect(storageRootsOf({ XDG_DATA_HOME: "/d", HOME: "/h", XDG_RUNTIME_DIR: "/r" }).unwrap()).toEqual({ graphRoot: "/d/containers/storage", runRoot: "/r/containers" });
-		expect(storageRootsOf({ HOME: "/h", XDG_RUNTIME_DIR: "/r" }).unwrap()).toEqual({ graphRoot: "/h/.local/share/containers/storage", runRoot: "/r/containers" });
-		expect(storageRootsOf({ HOME: "/h" }).isErr()).toBe(true);
-		expect(storageRootsOf({ XDG_RUNTIME_DIR: "/r" }).isErr()).toBe(true);
 	});
 });
 
