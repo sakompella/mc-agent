@@ -81,16 +81,14 @@ Two rules are not yet met (`CONTROL_CONTRACT.md`, "Not yet met"): the mind's dir
 
 ## Open questions for the user
 
-From the longer-play and at-target work of 2026-10-20. Gate means the longer-play gate in `LIVE_TESTS.md`.
+Answered by the user on 2026-10-23 (they apply if the longer-play or at-target experiments come back):
 
-1. **Gate pace.** Is about 3 targets per 10 minutes fair for flush gold hidden in grass 11 to 25 blocks away, when the agent sees it only within about 12 blocks? Each find needs a coverage search. The best session so far made 2 per 10 minutes. Proposal: play 10 minutes yourself on this area with the same opening, scored by the same gate (the same `session` command with a human client, or the same RCON placement). If a human gets well above 3 at 854x480, the gate stands and the agent's search is the gap. If not, the gate or the area should change.
-2. **A bigger client window.** The client renders 854x480 and the agent sees 640x360. Should the window be larger (1280x720 or 1920x1080) so pictures carry what a human sees? It is a client setting and a latency and cost trade-off (ADR-0019). A `--frame-size` flag was dropped: above 854x480 it only upscales.
-3. **Area hazards and a re-survey.** Should the survey require each target to be visible from somewhere near the previous one? Should an area for this gate keep deep water and drops (ravines, caves) away from the waypoint chain, or is getting out of water and ravines part of what the gate should demand? Both change the evaluation. Water or drops ended or wrecked 5 of 8 sessions.
-4. **`--announce-reach` and the headline.** The evaluator writes "You reached the gold block." to the agent's chat at each reach; the mind sees it as a chat event. It worked as built in `lp-careful-600-pilot-ar` (2 targets; the mind's notes counted both reaches). Does a result with it count for the headline, or only as "with reach announcement"? It feeds the evaluator's reach signal to the model. Until you say, report such sessions with the label.
-5. **The reach rule: 2.5 or 3.5 blocks.** The server's reach is within 2.5 blocks of the gold's centre. Most early claims are about 3 blocks out. At 3.5 blocks the focused test's early claims fall from 2 to 0 (baseline) and from 5 to 2 (`done`), and reached rises from 21 to 26 and 24 to 28. A touch rule exists in the rescore tool (eye within 4.5 blocks of the block). Does a claim at 3 to 3.5 blocks count as reaching a 2x2 block?
-6. #29: ask jump as its own question, or put a threshold on P(jump-forward).
-7. #30: a confidence floor for instinct.
-8. #31: the cruise review cadence (5 s).
+- **Gate pace:** no target. Run the sessions and report what they do.
+- **Area hazards:** for simple tests, keep deep water and drops away from the targets. Borders round an area: maybe, not decided.
+- **`--announce-reach`:** such sessions count only under their own label, "with reach announcement".
+- **The reach rule:** 3.5 blocks counts as reaching a 2x2 target. liveeval still scores 2.5 today; changing it waits until those tests run again.
+- **A bigger client window** is still open.
+- #29 to #31 (jump as its own question, a confidence floor for instinct, the review cadence) apply to the controller agent's instinct only; not pursued.
 
 ## Next steps
 
@@ -99,7 +97,7 @@ The user changed direction on 2026-10-22: the agent becomes a programming agent 
 In this order:
 
 1. **The first slice** of `PROGRAMMING_AGENT.md`: the sandbox and broker on server-box, a thin SDK, the runtime with REPL and jobs, `llm.generate`, one trace per run, a short demonstration on a measured failure scene.
-2. **Step baselines** for the crafting table and the stone pickaxe: today's agent runs each 3 times with only a time cap, and the user plays each once.
+2. **Step baselines** for the crafting table and the stone pickaxe: the controller agent runs each 3 times with only a time cap, and the user plays each once.
 3. **Move work onto server-box**: a tracked Linux client launcher, several sets in `tools/mc.sh`, liveeval there, secrets there (needs the user).
 
 ### Paused on 2026-10-22

@@ -67,6 +67,9 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 ## The programming agent (planned)
 
+- **controller agent**: the agent built today (`AGENT_DESIGN.md`): a mind that gives instructions to controllers (instinct in cruise, movement in careful) which choose each input. It stays the default and is the baseline the programming agent is compared with. _Avoid_: old agent, today's agent.
+- **programming agent**: the planned agent that writes and runs its own TypeScript programs (`docs/PROGRAMMING_AGENT.md`).
+
 Not built yet; `docs/PROGRAMMING_AGENT.md` and ADR-0042 to ADR-0045.
 
 - **program**: a TypeScript file the agent writes and saves in its workspace, then runs as a job.
