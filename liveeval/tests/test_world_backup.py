@@ -131,6 +131,64 @@ class Backup(unittest.TestCase):
         self.assertIn("forceload remove 10 20 17 27", self.world.sent)
         self.assertIn(f"forceload remove {10 + run.BACKUP_DX} 20 {17 + run.BACKUP_DX} 27", self.world.sent)
 
+    def test_a_run_without_a_shell_sends_exactly_these_commands(self):
+        world = BlockWorld(limit=32768)
+        with mock.patch.object(run, "CLONE_LIMIT", 32768):
+            run.save_world(world)
+            saved = list(world.sent)
+            world.sent.clear()
+            run.restore_world(world)
+        x0, y0, z0, x1, y1, z1 = run.BOX
+        bx0, by0, by1 = x0 + run.BACKUP_DX, run.BACKUP_Y, run.BACKUP_Y + y1 - y0
+        bx1 = x1 + run.BACKUP_DX
+        box, backup = f"{x0} {y0} {z0} {x1} {y1} {z1}", f"{bx0} {by0} {z0} {bx1} {by1} {z1}"
+        self.assertEqual(saved, [f"forceload add {x0} {z0} {x1} {z1}", f"forceload add {bx0} {z0} {bx1} {z1}", f"clone {box} {bx0} {by0} {z0}"])
+        self.assertEqual(
+            world.sent,
+            [
+                f"kill @e[type=minecraft:item,x={x0},y={y0},z={z0},dx={x1 - x0 + 1},dy={y1 - y0 + 1},dz={z1 - z0 + 1}]",
+                f"clone {backup} {x0} {y0} {z0}",
+                f"fill {backup} air",
+                f"forceload remove {bx0} {z0} {bx1} {z1}",
+                f"forceload remove {x0} {z0} {x1} {z1}",
+            ],
+        )
+        self.assertFalse(any(run.SHELL_BLOCK in c for c in saved + world.sent))
+
+    def test_the_shell_is_six_faces_that_do_not_overlap_and_wall_the_box_in_on_every_side(self):
+        box = run.backup_corner(REGION)
+        inside, faces = set(cells(box)), [set(cells(face)) for face in run.shell_faces(box)]
+        shell = set().union(*faces)
+        self.assertEqual(sum(map(len, faces)), len(shell), "no block is filled twice")
+        self.assertFalse(shell & inside)
+        neighbours = {(x + dx, y + dy, z + dz) for x, y, z in inside for dx, dy, dz in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))}
+        self.assertEqual(shell, neighbours - inside, "every block that touches the box is in the shell, and nothing else is")
+
+    def test_with_a_shell_the_walls_are_built_before_any_clone_and_come_down_with_the_backup(self):
+        run.save_world(self.world, region=REGION, shell=True)
+        sent = self.world.sent
+        walls = [i for i, c in enumerate(sent) if c.endswith(run.SHELL_BLOCK)]
+        self.assertEqual(len(walls), 6)
+        self.assertLess(max(walls), min(i for i, c in enumerate(sent) if c.startswith("clone")))
+        self.assertGreater(min(i for i, c in enumerate(sent) if c.startswith("clone")), sent.index(f"forceload add {9 + run.BACKUP_DX} 19 {18 + run.BACKUP_DX} 28"), "the walls' chunks are loaded first")
+        self.assertEqual(json.loads(run.CHANGES.read_text())["shell"], True)
+        self.assertEqual(set(self.world.outside().values()), {run.SHELL_BLOCK, "stone"})
+        self.world.sent.clear()
+        run.restore_world(self.world)
+        self.assertEqual(self.world.outside(), {}, "walls and copy are gone")
+        self.assertIn(f"forceload remove {9 + run.BACKUP_DX} 19 {18 + run.BACKUP_DX} 28", self.world.sent)
+        last_clone = max(i for i, c in enumerate(self.world.sent) if c.startswith("clone"))
+        for face in run.shell_faces(run.backup_corner(REGION)):
+            self.assertGreater(self.world.sent.index(f"fill {' '.join(map(str, face))} air"), last_clone)
+
+    def test_a_shell_is_filled_only_after_the_server_says_the_fill_worked(self):
+        command = self.world.command
+        self.world.command = lambda text: "That position is not loaded" if text.endswith(run.SHELL_BLOCK) else command(text)
+        with self.assertRaisesRegex(run.UnexpectedReply, "not loaded"):
+            run.save_world(self.world, region=REGION, shell=True)
+        self.assertFalse(run.CHANGES.exists())
+        self.assertFalse([c for c in self.world.sent if c.startswith("clone")])
+
     def test_a_record_without_a_region_is_refused_and_left_for_a_person_to_check(self):
         run.CHANGES.write_text("{}")
         with self.assertRaisesRegex(run.RunFailed, "older than regions"):

@@ -306,30 +306,64 @@ def clone_command(source: Box, target: Box) -> str:
     return f"clone {' '.join(map(str, source))} {' '.join(map(str, target[:3]))}"
 
 
-def clone(rcon: Rcon, source: Box, target: Box) -> None:
-    """Raises UnexpectedReply when the server did not clone, so a failed copy is never taken for a backup, or for a restore that may delete the record."""
-    command = clone_command(source, target)
+SHELL_BLOCK = "minecraft:bedrock"  # nothing moves it: no fluid flows into it, no gravity, no decay
+
+
+def shell_faces(box: Box) -> list[Box]:
+    """The six faces of a one-block-thick shell round `box`: the blocks that touch it. The edges and corners are left out, because nothing flows
+    or falls through them."""
+    x0, y0, z0, x1, y1, z1 = box
+    return [
+        (x0, y0 - 1, z0, x1, y0 - 1, z1),
+        (x0, y1 + 1, z0, x1, y1 + 1, z1),
+        (x0 - 1, y0, z0, x0 - 1, y1, z1),
+        (x1 + 1, y0, z0, x1 + 1, y1, z1),
+        (x0, y0, z0 - 1, x1, y1, z0 - 1),
+        (x0, y0, z1 + 1, x1, y1, z1 + 1),
+    ]
+
+
+def command_succeeded(rcon: Rcon, command: str, success: str) -> None:
     reply = rcon.command(command)
-    if "Successfully cloned" not in reply:
+    if success not in reply:
         raise UnexpectedReply(f"`{command}` did not work: {reply[:200]}")
 
 
-def save_world(rcon: Rcon, *, region: Box = BOX, inventory_check: bool = False) -> None:
+def clone(rcon: Rcon, source: Box, target: Box) -> None:
+    """Raises UnexpectedReply when the server did not clone, so a failed copy is never taken for a backup, or for a restore that may delete the record."""
+    command_succeeded(rcon, clone_command(source, target), "Successfully cloned")
+
+
+def save_world(rcon: Rcon, *, region: Box = BOX, shell: bool = False, inventory_check: bool = False) -> None:
     """Copy `region` to the far backup box, then record that, so `restore` is exact. A crash before the record leaves only a harmless copy.
 
     A record already on disk means an earlier run died with the scene still built. Its backup is the real arena, so it goes back first.
     Otherwise the scene would be copied over the backup and become the arena for good. The record names the region, so a restore puts back
     whatever region was saved, not the one the restoring run would use.
+
+    With `shell`, SHELL_BLOCK walls the backup box in on all six faces before the clone, so sand and gravel cannot fall out of the copy and water
+    or lava cannot flow out of it for the whole run. The shell and its forceloaded chunks go with the record, and a restore removes them. It does
+    not stop leaves decaying inside the copy. Only the early-game region needs it: the arena box is made, not natural, and a shell would change
+    the commands of every other run.
     """
     restore_world(rcon, inventory_check=inventory_check)
     x0, _, z0, x1, _, z1 = region
-    bx0, _, _, bx1, _, _ = backup_corner(region)
     rcon.command(f"forceload add {x0} {z0} {x1} {z1}")
-    rcon.command(f"forceload add {bx0} {z0} {bx1} {z1}")
+    rcon.command("forceload add {} {} {} {}".format(*backup_chunks(region, shell)))
+    if shell:
+        for face in shell_faces(backup_corner(region)):
+            command_succeeded(rcon, f"fill {' '.join(map(str, face))} {SHELL_BLOCK}", "Successfully filled")
     for slab in slabs(region):
         clone(rcon, slab, in_backup(slab, region))
     CHANGES.parent.mkdir(parents=True, exist_ok=True)
-    CHANGES.write_text(json.dumps({"box": region, "backup_dx": BACKUP_DX}))
+    CHANGES.write_text(json.dumps({"box": region, "backup_dx": BACKUP_DX, **({"shell": True} if shell else {})}))
+
+
+def backup_chunks(region: Box, shell: bool) -> tuple[int, int, int, int]:
+    """x0 z0 x1 z1 of what is forceloaded round the backup: the backup box, and its shell when there is one."""
+    bx0, _, bz0, bx1, _, bz1 = backup_corner(region)
+    pad = 1 if shell else 0
+    return bx0 - pad, bz0 - pad, bx1 + pad, bz1 + pad
 
 
 def restore_world(rcon: Rcon, *, inventory_check: bool = False) -> None:
@@ -352,14 +386,18 @@ def restore_box(rcon: Rcon) -> None:
     if "box" not in record:
         raise RunFailed(f"{CHANGES} names no region, so it is from a build older than regions: check the arena, then delete the file")
     region: Box = tuple(record["box"])
+    shell = record.get("shell", False)  # only an early-game record has one
     x0, y0, z0, x1, y1, z1 = region
-    bx0, _, _, bx1, _, _ = backup_corner(region)
+    bx0, bz0, bx1, bz1 = backup_chunks(region, shell)
     rcon.command(f"kill @e[type=minecraft:item,x={x0},y={y0},z={z0},dx={x1 - x0 + 1},dy={y1 - y0 + 1},dz={z1 - z0 + 1}]")  # drops a run left on the floor
     for slab in slabs(region):
         clone(rcon, in_backup(slab, region), slab)
     for slab in slabs(region):
         rcon.command(f"fill {' '.join(map(str, in_backup(slab, region)))} air")
-    rcon.command(f"forceload remove {bx0} {z0} {bx1} {z1}")
+    if shell:
+        for face in shell_faces(backup_corner(region)):
+            rcon.command(f"fill {' '.join(map(str, face))} air")
+    rcon.command(f"forceload remove {bx0} {bz0} {bx1} {bz1}")
     rcon.command(f"forceload remove {x0} {z0} {x1} {z1}")
     CHANGES.unlink(missing_ok=True)
 

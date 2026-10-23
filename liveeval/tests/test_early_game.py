@@ -402,6 +402,20 @@ class RestoredRegion(Sandbox):
     def test_the_margin_stays_inside_the_chunks_that_areas_already_keep_clear_of_the_arena(self):
         self.assertLessEqual(early_game.MARGIN, area.ARENA_CLEARANCE)
 
+    def test_the_backup_is_walled_in_before_the_first_clone_and_the_walls_come_down_after_the_last_clone_back(self):
+        _, world = self.play("table", Human(HUMAN), TABLE_RUN)
+        walls = [i for i, c in enumerate(world.sent) if c.startswith("fill") and c.endswith(run.SHELL_BLOCK)]
+        clones = [i for i, c in enumerate(world.sent) if c.startswith("clone")]
+        self.assertEqual(len(walls), 6)
+        self.assertLess(max(walls), min(clones))
+        for face in run.shell_faces(run.backup_corner(early_game.REGION)):
+            self.assertGreater(world.sent.index(f"fill {' '.join(map(str, face))} air"), max(clones))
+
+    def test_the_walls_and_their_forceloaded_chunks_are_chunks_that_no_area_may_touch(self):
+        x0, z0, x1, z1 = run.backup_chunks(early_game.REGION, shell=True)
+        for corner in ((x0, z0), (x0, z1), (x1, z0), (x1, z1)):
+            self.assertTrue(area.near_arena((*corner, *corner)), corner)
+
 
 class LeavingTheRegion(Sandbox):
     X0, Y0, Z0, X1, Y1, Z1 = early_game.REGION

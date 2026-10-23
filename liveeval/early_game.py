@@ -355,7 +355,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
     context = {"label": contestant.label, "scenario": run.scene_id(scene), "family": scene.family, "seed": scene.seed, "scene_digest": scene.digest, "task": task.name, **(context or {})}
     with run.arena_lock(), run.Rcon() as rcon, contestant.admitted(rcon, task, clock, sleep):
         run_dir.mkdir(parents=True)
-        run.save_world(rcon, region=REGION)
+        run.save_world(rcon, region=REGION, shell=True)
         rcon.command("scoreboard objectives add deaths deathCount")
         rcon.command("gamerule immediate_respawn true")  # the bridge cannot click Respawn, and a human gets the same rule
         try:
