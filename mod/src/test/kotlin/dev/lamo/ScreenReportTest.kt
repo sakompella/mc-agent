@@ -2,6 +2,7 @@ package dev.lamo
 
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import java.lang.reflect.Modifier
 import dev.hegel.Generators.integers
 import dev.hegel.Generators.text
 import dev.hegel.HegelTest
@@ -13,7 +14,7 @@ import org.junit.jupiter.api.assertThrows
 
 class ScreenReportTest {
     private val fullHud = Hud(health = 18, hunger = 17, armor = 5, air = 7, experienceLevel = 3)
-    private val slots = listOf(SlotItem(9, "Oak Log", 12))
+    private val slots = listOf(SlotItem(9, SlotPlace(SlotGroup.INVENTORY, 0), "Oak Log", 12))
 
     private fun report(kind: ScreenKind) = ScreenReport(
         kind,
@@ -28,7 +29,7 @@ class ScreenReportTest {
 
     @Test
     fun everyKindUsesOnlyTheAllowedKeys() {
-        val allowed = setOf("screen", "title", "hud", "slots")
+        val allowed = setOf("screen", "title", "hud", "slots", "carried")
         for (kind in ScreenKind.entries) {
             val keys = keys(json(report(kind)))
             assertTrue(allowed.containsAll(keys), "$kind has keys outside the allowed set: $keys")
@@ -46,21 +47,24 @@ class ScreenReportTest {
     fun anInventoryHasExactlyTheseKeys() {
         val inventory = json(report(ScreenKind.INVENTORY))
         assertEquals(setOf("screen", "title", "slots"), keys(inventory))
-        assertEquals(setOf("index", "name", "count"), keys(inventory.getAsJsonArray("slots")[0].asJsonObject))
+        assertEquals(setOf("index", "group", "group_index", "name", "count"), keys(inventory.getAsJsonArray("slots")[0].asJsonObject))
+        val carrying = ScreenReport(ScreenKind.INVENTORY, "Crafting", null, slots, Stack("Oak Log", 1))
+        assertEquals(setOf("name", "count"), keys(json(carrying).getAsJsonObject("carried")))
     }
 
     @Test
     fun theKeysOfAllKindsTogetherAreTheAllowedSet() {
         val union = ScreenKind.entries.flatMapTo(HashSet()) { keys(json(report(it))) }
         assertEquals(setOf("screen", "title", "hud", "slots"), union)
+        assertThrows<IllegalArgumentException> { ScreenReport(ScreenKind.WORLD, null, fullHud, null, Stack("Oak Log", 1)) }
     }
 
     @HegelTest
     fun emptySlotsOfferADestinationWithoutAnItemName(tc: TestCase) {
         val index = tc.draw(integers().min(0).max(999), "index")
-        val report = ScreenReport(ScreenKind.INVENTORY, "Inventory", null, listOf(SlotItem(index, null, 0)))
+        val report = ScreenReport(ScreenKind.INVENTORY, "Inventory", null, listOf(SlotItem(index, SlotPlace(SlotGroup.CONTAINER, 0), null, 0)))
         val slot = json(report).getAsJsonArray("slots")[0].asJsonObject
-        assertEquals(setOf("index", "count"), keys(slot))
+        assertEquals(setOf("index", "group", "group_index", "count"), keys(slot))
         assertEquals(index, slot["index"].asInt)
         assertEquals(0, slot["count"].asInt)
     }
@@ -70,17 +74,52 @@ class ScreenReportTest {
         val index = tc.draw(integers().min(0).max(999), "index")
         val name = tc.draw(text(), "name")
         val count = tc.draw(integers().min(1), "count")
-        val wire = SlotItem(index, name, count).wire()
-        assertEquals(linkedMapOf("index" to index, "name" to name, "count" to count), wire)
-        assertEquals(listOf("index", "name", "count"), wire.keys.toList())
+        val wire = SlotItem(index, SlotPlace(SlotGroup.HOTBAR, 2), name, count).wire()
+        assertEquals(linkedMapOf("index" to index, "group" to "hotbar", "group_index" to 2, "name" to name, "count" to count), wire)
+        assertEquals(listOf("index", "group", "group_index", "name", "count"), wire.keys.toList())
+    }
+
+    @HegelTest
+    fun everySlotOfThePlayersInventoryHasItsOwnPlaceInItsGroup(tc: TestCase) {
+        val a = tc.draw(integers().min(0).max(40), "a")
+        val b = tc.draw(integers().min(0).max(40), "b")
+        val place = SlotPlace.ofPlayerInventory(a)
+        val sizes = mapOf(SlotGroup.HOTBAR to 9, SlotGroup.INVENTORY to 27, SlotGroup.ARMOR to 4, SlotGroup.OFFHAND to 1)
+        assertTrue(place.index < sizes.getValue(place.group), "$a is $place")
+        assertEquals(a == b, place == SlotPlace.ofPlayerInventory(b))
+    }
+
+    /** The player's menu as vanilla lays it out: result, the 2x2 grid, armor head to feet, the inventory, the hotbar and the off hand. */
+    private fun playerMenuPlace(menuIndex: Int): SlotPlace = when (menuIndex) {
+        0 -> SlotPlace(SlotGroup.RESULT, 0)
+        in 1..4 -> SlotPlace(SlotGroup.CRAFTING, menuIndex - 1)
+        in 5..8 -> SlotPlace.ofPlayerInventory(39 - (menuIndex - 5))
+        in 9..35 -> SlotPlace.ofPlayerInventory(menuIndex)
+        in 36..44 -> SlotPlace.ofPlayerInventory(menuIndex - 36)
+        else -> SlotPlace.ofPlayerInventory(40)
+    }
+
+    @Test
+    fun thePlayersMenuWhileCraftingMatchesTheSharedFixture() {
+        val stacks = mapOf(SlotPlace(SlotGroup.CRAFTING, 0) to Stack("Oak Log", 1), SlotPlace(SlotGroup.RESULT, 0) to Stack("Oak Planks", 4), SlotPlace(SlotGroup.HOTBAR, 0) to Stack("Oak Log", 1))
+        val slots = (0..45).map { index ->
+            val place = playerMenuPlace(index)
+            val stack = stacks[place]
+            SlotItem(index, place, stack?.name, stack?.count ?: 0)
+        }
+        val report = ScreenReport(ScreenKind.INVENTORY, "Crafting", null, slots, Stack("Oak Log", 1))
+        val fixture = javaClass.getResource("/screen-inventory-crafting.json")!!.readText()
+        assertEquals(Gson().fromJson(fixture, JsonObject::class.java), json(report))
     }
 
     @Test
     fun anAddedPropertyFailsUntilItIsReviewed() {
-        fun fields(type: Class<*>) = type.declaredFields.map { it.name }.toSet()
-        assertEquals(setOf("kind", "title", "hud", "slots"), fields(ScreenReport::class.java))
+        fun fields(type: Class<*>) = type.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }.map { it.name }.toSet()
+        assertEquals(setOf("kind", "title", "hud", "slots", "carried"), fields(ScreenReport::class.java))
         assertEquals(setOf("health", "hunger", "armor", "air", "experienceLevel"), fields(Hud::class.java))
-        assertEquals(setOf("index", "name", "count"), fields(SlotItem::class.java))
+        assertEquals(setOf("index", "place", "name", "count"), fields(SlotItem::class.java))
+        assertEquals(setOf("group", "index"), fields(SlotPlace::class.java))
+        assertEquals(setOf("name", "count"), fields(Stack::class.java))
     }
 
     @Test
