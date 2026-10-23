@@ -91,6 +91,10 @@ export class Game {
 		this.input = new InputController({ port, clock, session: sessionId("broker"), emit: (body) => this.onEvent(body), frameRefOf: (id) => this.basis.get(id) ?? null, lastChangeAt: () => clock.now() });
 	}
 
+	async close(): Promise<void> {
+		await this.port.close?.();
+	}
+
 	/** Takes the bridge's control session, which fences every earlier one and releases whatever it held. */
 	async start(): Promise<Result<void, PortError>> {
 		return (await this.input.start()).map(() => undefined);

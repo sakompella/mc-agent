@@ -358,7 +358,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		recorder.event("read_refused", { path, query, status });
 	};
 
-	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid, gridNames: options.gridNames, gridAhead: options.gridAhead, gridFrom: options.gridFrom, crosshair: options.crosshair, entities: options.entities, pngLevel: options.pngLevel, trace, onRefusedRead: refusedRead });
+	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid, gridNames: options.gridNames, gridAhead: options.gridAhead, gridFrom: options.gridFrom, crosshair: options.crosshair, entities: options.entities, pngLevel: options.pngLevel, trace, onRefusedRead: refusedRead, onControlLost: (session) => recorder.event("control_lost", { session }) });
 
 	await port.warmReads();
 
@@ -425,6 +425,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	const started = await runtime.start();
 
 	if (started.isErr()) {
+		await port.close();
 		recorder.end("failed", { error: started.error.message });
 		await runtime.controller.close();
 		throw new Error(`the bridge did not start: ${started.error.message}`);
@@ -436,6 +437,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	await ended;
 	const outcome: EpisodeOutcome = stopped ? "stopped" : rateLimited ? "rate-limited" : claimed ? "reached" : "time";
 	await runtime.shutdown();
+	await port.close();
 	await runtime.controller.root.abort(background, { background: true }).catch(() => undefined);
 	await runtime.controller.close().catch(() => undefined);
 	recorder.end("finished", { outcome, steps: steps.count });

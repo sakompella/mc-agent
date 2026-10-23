@@ -122,6 +122,7 @@ export const runProgram = async (options: ProgramRun, onStarted: (proc: Bun.Subp
 	const broker = await startBroker({ ai, run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: trace.value, game });
 
 	if (broker.isErr()) {
+		await game.close();
 		trace.value.close();
 
 		return fail(broker.error.message);
