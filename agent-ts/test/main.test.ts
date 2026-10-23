@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { describeRequest } from "../src/trace.ts";
 
 const MAIN = join(import.meta.dir, "..", "src", "main.ts");
 
@@ -106,7 +107,7 @@ async function preflightAgainst(statusOf: (model: string) => number, flags: read
 		hostname: "127.0.0.1",
 		port: 0,
 		fetch: async (request) => {
-			const { model } = (await request.json()) as { model: string };
+			const model = describeRequest(await request.text()).model ?? "none";
 			asked.push(model);
 
 			return new Response("{}", { status: statusOf(model) });

@@ -29,6 +29,7 @@ export async function preflight(endpoint: ClaudeEndpoint, specs: readonly ModelS
 				body: JSON.stringify(body),
 				signal: AbortSignal.timeout(30_000),
 			});
+
 			await response.arrayBuffer();
 
 			return { model: spec.id, status: response.status, error: null };

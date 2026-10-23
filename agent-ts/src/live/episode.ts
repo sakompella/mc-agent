@@ -235,6 +235,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		},
 		{ trace },
 	);
+
 	const models = createModels();
 	models.setProvider(claudeProvider(endpoint, trace, mindModel.id, send));
 	models.setProvider(options.instinct === "haiku" ? haikuMockProvider({ endpoint, fetch: send }) : deciderProvider({ fetch: send }));
@@ -324,6 +325,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 
 	const wallOffset = Date.now() - systemClock.now();
 	const steps = new StepLog(stepsFile, (at: Instant) => wallOffset + at, (path, sha) => costs.get(path, sha));
+
 	const onReply = (message: AssistantMessage): void => {
 		const latencyMs = message.durationMs ?? 0;
 		steps.reply({ latencyMs, usage: { input_tokens: message.usage.input + message.usage.cacheWrite, output_tokens: message.usage.output, cache_read_input_tokens: message.usage.cacheRead } });

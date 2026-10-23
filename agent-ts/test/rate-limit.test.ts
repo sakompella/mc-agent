@@ -62,6 +62,7 @@ describe("rateLimitedFetch", () => {
 					gaveUp = true;
 					break;
 				}
+
 				expected.push(wait);
 				waited += wait;
 			}
