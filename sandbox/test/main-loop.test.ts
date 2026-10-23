@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AssistantMessage, createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type Message, type TranscriptContext } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
@@ -18,12 +18,12 @@ const textOf = (message: Message): string =>
 
 /**
  * The main loop's model, scripted: each user message it is sent goes to `answer`, which returns the tool calls it makes; after their results it answers "ok" and ends its turn.
- * It keeps what it heard, the tool results it got, and the tools each request listed.
+ * It keeps what it heard, the tool results it got with their images, and the tools each request listed.
  */
 const scriptedModel = (answer: (heard: string) => Call[]) => {
-	const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, input: ["text"] }] });
+	const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, input: ["text", "image"] }] });
 	const heard: string[] = [];
-	const results: { tool: string; text: string; isError: boolean }[] = [];
+	const results: { tool: string; text: string; images: { mimeType: string; data: string }[]; isError: boolean }[] = [];
 	const listed = new Set<string>();
 	let answers = 0;
 
@@ -34,7 +34,7 @@ const scriptedModel = (answer: (heard: string) => Call[]) => {
 		const last = context.messages.at(-1);
 
 		if (last?.role === "toolResult") {
-			for (const message of context.messages.slice(context.messages.findLastIndex((m) => m.role === "assistant") + 1)) if (message.role === "toolResult") results.push({ tool: message.toolName, text: textOf(message), isError: message.isError });
+			for (const message of context.messages.slice(context.messages.findLastIndex((m) => m.role === "assistant") + 1)) if (message.role === "toolResult") results.push({ tool: message.toolName, text: textOf(message), images: message.content.flatMap((block) => (block.type === "image" ? [{ mimeType: block.mimeType, data: block.data }] : [])), isError: message.isError });
 			answers += 1;
 
 			return fauxAssistantMessage(fauxText("ok"));
@@ -143,6 +143,50 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		t.remove();
 	}, 60_000);
 
+	test("view_image puts a workspace image or a recent frame into the conversation as an image; a missing file, a symlink or a call naming both is an error result", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("a crop")]);
+		let frame = "";
+
+		writeFileSync(join(t.runtime.layout.workspace, "crop.png"), png);
+		symlinkSync(join(t.runtime.layout.workspace, "crop.png"), join(t.runtime.layout.workspace, "link.png"));
+
+		const model = scriptedModel((heard) => {
+			if (heard === "User message: look") return [fauxToolCall("repl_eval", { code: `const { mcsdk } = await import("mcsdk"); const seen = await mcsdk.core.observe(); seen.ok ? seen.value.frame : null` }), fauxToolCall("view_image", { path: "/work/crop.png" }), fauxToolCall("view_image", { path: "gone.png" }), fauxToolCall("view_image", { path: "link.png" }), fauxToolCall("view_image", { path: "crop.png", frame: "1:1" })];
+
+			if (heard === "User message: the frame") return [fauxToolCall("view_image", { frame })];
+
+			return [];
+		});
+
+		const loop = await open(t, model);
+
+		await loop.deliver({ kind: "user", text: "look" });
+		await until(() => model.results.filter((result) => result.tool === "view_image").length === 4);
+		frame = JSON.parse(model.results.find((result) => result.tool === "repl_eval")?.text ?? "{}").result;
+		await loop.deliver({ kind: "user", text: "the frame" });
+		await until(() => model.results.filter((result) => result.tool === "view_image").length === 5);
+		await loop.stop();
+
+		const viewed = model.results.filter((result) => result.tool === "view_image");
+
+		expect(viewed.map(({ isError, images }) => ({ isError, images: images.length }))).toEqual([
+			{ isError: false, images: 1 },
+			{ isError: true, images: 0 },
+			{ isError: true, images: 0 },
+			{ isError: true, images: 0 },
+			{ isError: false, images: 1 },
+		]);
+		expect(viewed[0]?.images).toEqual([{ mimeType: "image/png", data: png.toString("base64") }]);
+		expect(viewed.slice(1, 4).map((result) => result.text.split(":")[0])).toEqual(["BadImage (missing)", "BadImage (symlink)", "BadArgument"]);
+		expect(viewed[4]?.images[0]?.mimeType).toBe("image/png");
+		const traced = readTrace(t.runtime.layout.trace).filter((line) => line.kind === "tool-call" && line.name === "view_image");
+
+		expect(traced.map((line) => line.status)).toEqual(["ok", "error", "error", "error", "ok"]);
+		expect(readFileSync(join(t.runtime.layout.blobs, String(traced[0]?.attrs.blob)), "utf8")).toBe(png.toString("base64"));
+		await t.stop();
+	}, 60_000);
+
 	test("stopping it during a long evaluation that holds control cancels the evaluation at once, and its keys go", async () => {
 		const t = await simRuntime({ about: ABOUT });
 
@@ -166,7 +210,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 	test("a reply that failed with a 429 is a turn with status error that names the error, and the retried reply follows it", async () => {
 		const t = await simRuntime({ about: ABOUT });
-		const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, input: ["text"] }] });
+		const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, input: ["text", "image"] }] });
 		const models = createModels();
 		const rateLimited = `429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}`;
 
@@ -200,7 +244,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const turns = new Set(trace.filter((line) => line.kind === "turn").map((line) => line.span));
 		const call = trace.find((line) => line.kind === "tool-call" && line.name === "say");
 
-		expect(model.results).toEqual([{ tool: "say", text: expect.stringContaining("the runtime socket closed"), isError: true }]);
+		expect(model.results).toEqual([{ tool: "say", text: expect.stringContaining("the runtime socket closed"), images: [], isError: true }]);
 		expect(call).toMatchObject({ status: "error", attrs: { error: expect.stringContaining("the runtime socket closed") } });
 		expect(turns.has(call?.parent ?? "none")).toBe(true);
 		await t.stop();
@@ -237,6 +281,8 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 						return fauxToolCall(tool, { summary: "s", expected: "e", happened: "h" });
 					case "say":
 						return fauxToolCall(tool, { text: "planted" });
+					case "view_image":
+						return fauxToolCall(tool, { path: "walk.ts" });
 				}
 			});
 

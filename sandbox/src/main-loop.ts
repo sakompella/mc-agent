@@ -1,6 +1,6 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { Context } from "@earendil-works/chord";
-import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
+import type { AssistantMessage, ImageContent, Message, Models } from "@earendil-works/pi-ai";
 import { createRegistry, defineDoc, defineExtension, defineTool, GenerationTask, Harness, hook, type ModelRef, type Storage, type ConversationId, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
 import { Result } from "better-result";
 import { writeFileSync } from "node:fs";
@@ -70,8 +70,8 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 	].join("\n\n");
 };
 
-/** What a tool call answers: the text the model gets, whether it went well, and the attributes of its trace span. */
-type ToolDone = { text: string; ok: boolean; attrs?: Record<string, Json> };
+/** What a tool call answers: the text the model gets and the images after it, whether it went well, and the attributes of its trace span. */
+type ToolDone = { text: string; images?: ImageContent[]; ok: boolean; attrs?: Record<string, Json> };
 
 export type MainLoopOptions = {
 	runtime: Runtime;
@@ -127,7 +127,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 
 		await runtime.trace({ execution: null, span, parent, kind: "tool-call", name: tool, start, end: new Date().toISOString(), status: done.ok ? "ok" : "error", attrs: done.attrs ?? {} });
 
-		return { content: [{ type: "text", text: clip(done.text) }], isError: !done.ok };
+		return { content: [{ type: "text", text: clip(done.text) }, ...(done.images ?? [])], isError: !done.ok };
 	};
 
 	const tool = <P extends TSchema>(name: ToolName, description: string, parameters: P, run: (args: Static<P>, span: string, context: Context, conversation: ConversationId) => Promise<ToolDone>) =>
@@ -191,6 +191,22 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 				await runtime.papercut({ summary: args.summary, expected: args.expected, happened: args.happened, reproduce: args.reproduce ?? null }, { execution: null, span: spanId(), parent: span });
 
 				return { text: "recorded", ok: true };
+			},
+		),
+		tool(
+			"view_image",
+			"Shows you one image: a PNG or JPEG file in the workspace (path, relative to /work or absolute below it, at most 3 MiB) or one of the run's 128 newest frames (frame, the frame id of an observation). Give exactly one of path and frame.",
+			Type.Object({ path: Type.Optional(Type.String({ minLength: 1 })), frame: Type.Optional(Type.String({ minLength: 1 })) }),
+			async (args): Promise<ToolDone> => {
+				const ref = args.path === undefined ? args.frame : args.frame === undefined ? { path: args.path } : undefined;
+
+				if (ref === undefined) return { text: "BadArgument: give exactly one of path and frame", ok: false };
+				const image = await runtime.image(ref);
+
+				if (image.isErr()) return { text: `${image.error.code === "unknown-frame" ? "UnknownFrame" : `BadImage (${image.error.reason})`}: ${image.error.message}`, ok: false, attrs: { error: image.error.reason ?? image.error.code } };
+				const { mimeType, data, blob } = image.value;
+
+				return { text: args.path ?? `frame ${args.frame}`, images: [{ type: "image", mimeType, data }], ok: true, attrs: { blob, mimeType } };
 			},
 		),
 		tool("say", "Sends one chat message as the player. It needs no control. Returns that the input was applied, or a plumbing error.", Type.Object({ text: Type.String({ minLength: 1, maxLength: 256 }) }), async (args, span) => {
