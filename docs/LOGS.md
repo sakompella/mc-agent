@@ -25,6 +25,18 @@ The user keeps every log, so any decision can be replayed, studied, used to impr
 
 Privileged data (positions, telemetry, the scene) is in the evaluator's files and in the manifest `context`. It never reaches a model request. `calls.jsonl` and `session.jsonl` hold what the models were sent and what they answered, and nothing else.
 
+## Programming agent runs
+
+`sandbox/` writes a run of the programming agent (`agent`) or of one program (`program run`) to `<runs-root>/<run-id>/`, below the `--runs-root` it is given. The run id is `YYYYMMDD-HHMMSS-agent` or `YYYYMMDD-HHMMSS-program`, local time. The run has three parts, each mode 0700, and its layout is `runLayout` in `sandbox/src/runtime.ts`:
+
+| Part | Holds |
+|---|---|
+| `workspace/` | What the agent's code wrote. The only part mounted into the sandbox (read-write, at `/work`). Its files belong to the container user, a subordinate uid, so read them with `podman unshare`. |
+| `control/` | `broker.sock`, `runtime.sock` and `trace.jsonl`: one line per span or event (tool call, execution, model call, game action, observation, log, PaperCut report), each with run, execution, span and parent ids. Never mounted, and written only by the broker. |
+| `records/` | `manifest.json` (`status` `running`, then `finished` with the end time and outcome), `sdk/` and `docs/` (the SDK the run used and its generated docs, mounted read-only), `jobs/<job>.json`, `blobs/<sha256>` (model bodies, job sources and output), `papercut.jsonl`, and `workspace/`, the workspace copied at the end without its symlinks, FIFOs, sockets and devices. An `agent` run adds `session.sqlite`, the main loop's pi-durable store, and `conversation.txt`, its conversation as text. Both stay. |
+
+`tools/logs_archive.py` reads a run's top-level `manifest.json`, so it neither converts nor packs these runs. The evaluator's records of a run (positions, telemetry, scores, targets) go under a separate root named by the same run id, never below the runs root and never mounted (#77).
+
 ## The index
 
 `logs/runs/index.jsonl` has one line per run, keyed by `run_id`. It holds times, harness, label, model and thinking, prompt, objective, outcome, steps, scene family and seed, git commit and dirty flag, bytes, a `result` summary (reached, time, lava entries, deaths, latency) once `liveeval` has scored the run, and `archived` once the run is packed. The agent or `liveeval` appends the line when a run ends, and `liveeval` replaces it with the result on it (`tools/runlog.py`, `reindex`). The old logs are in it too (below).
