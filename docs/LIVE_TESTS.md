@@ -27,7 +27,7 @@ The agent is `bun --env-file=.env run agent-ts/src/main.ts`, run from the repo r
 
 These three are seed 0 of the families `gold`, `lava` and `search` below. Every scenario run is `Scene.from_seed(family, seed)`.
 
-A run backs up the test area to a box 2000 blocks east at y = 200 (forceloaded, open sky, so it shades nothing), builds the scene, runs the loop, scores it and restores the area. `restore` does nothing unless `logs/agent/live_world_changes.json` exists. `immediate_respawn` is on only during runs. A run or session also sets the player's spawnpoint to its start pose, so a death respawns there and not at the world spawn (which in some scenes is inside the hazard). The spawnpoint it had is recorded first in `logs/agent/live_respawn.json` and put back by every restore (another player's record, such as an early-game test name's, is a file beside it, `live_respawn_<name>.json`, so one player's record never stands in for another's). Java has no command to clear a spawnpoint, so a player with none gets the world spawn back.
+A run backs up the test area to a box 2000 blocks east at y = 200 (forceloaded, open sky, so it shades nothing), builds the scene, runs the loop, scores it and restores the area. The area is the arena box, or for an early-game run a larger region (see "Early-game tasks"); the record names it, so a restore puts back what was saved. A region is copied in slabs of whole layers, because one `clone` or `fill` takes at most 32768 blocks. `restore` does nothing unless `logs/agent/live_world_changes.json` exists. `immediate_respawn` is on only during runs. A run or session also sets the player's spawnpoint to its start pose, so a death respawns there and not at the world spawn (which in some scenes is inside the hazard). The spawnpoint it had is recorded first in `logs/agent/live_respawn.json` and put back by every restore (another player's record, such as an early-game test name's, is a file beside it, `live_respawn_<name>.json`, so one player's record never stands in for another's). Java has no command to clear a spawnpoint, so a player with none gets the world spawn back.
 
 ## Test bots
 
@@ -251,7 +251,11 @@ python -m liveeval early_game:3 --task pickaxe --human human_a # no agent; a per
 
 ### The scene
 
-`early_game:<seed>` is built in the arena box and restored with it, like any scene. The floor is `grass_block`, not stone. The box has no row below the floor, so what lies under the grass is the world's own: stone would be reached by digging, and the box is not made taller or deeper because that would change every digest of every suite.
+`early_game:<seed>` is built in the arena box, like any scene. The floor is `grass_block`, not stone. The box has no row below the floor, and it is not made taller or deeper because that would change every digest of every suite. Instead an early-game run backs up and restores a larger **region**: the box, 24 blocks under its floor row, 8 over its top and 8 round it (x 872 to 928, y 52 to 92, z 82 to 148; 156,579 blocks, saved in six clones). The player can dig, build and walk in survival for up to 30 minutes, and none of that is left for the next run inside the region.
+
+The numbers are choices, not measurements. 24 below: digging a block takes about a second and an agent turn a few seconds, so a 30-minute run should not dig 24 blocks down (a straight shaft from the floor ends at y 52); the stone pickaxe needs three cobblestone. 8 above: room for a pillar over the tallest tree. 8 round: the same 8 blocks that areas keep from the arena box, so the region's chunks are chunks no area may touch. A run that goes past any of these is not hidden: the result says whether and when the player was outside the region (`left_region`, `left_region_s`).
+
+**Not restored**, whatever the player does: blocks outside the region; dropped items and experience orbs outside it, and any mob, inside or out (the restore removes only item entities inside the region); chunks that were generated because the player walked there; the advancements (they are revoked at the start, not given back); the player's position beyond the spawn it is sent to, its health, hunger and experience; and anything the server does by itself outside the region.
 
 | Part | Rule |
 | --- | --- |
@@ -264,7 +268,7 @@ The scene has no objective of its own (it is `""`); the task gives it. `python -
 
 ### Running a task
 
-Before the contestant starts the evaluator parks the player, heals it, sets noon, clear weather and peaceful, sets survival, clears the inventory, revokes every advancement and puts the player on the start pose. It then checks that the player holds none of the six milestones below and stops with `StartNotClean` if it does (a clear that did not take would score a stale advancement as done). The spawnpoint is set to the start and put back at the end (a test name that is offline then cannot take it back: its record is dropped and it keeps the scene's spawnpoint, which is harmless for a throwaway name; the agent's player keeps its record and gets the spawnpoint at the next restore), the arena is saved and restored, and dropped items inside the box are removed at the restore. `immediate_respawn` is on during the run for the agent and the human alike. The inventory is cleared again when the run ends, so no later run starts with what this one made; advancements are **not** restored, and the player is left in survival at the arena spawn. When a human plays, the agent's player (`lamo`) is parked out of the arena for the run and sent to the arena spawn afterwards. That is why a human never plays as a real player (next section).
+Before the contestant starts the evaluator parks the player, heals it, sets noon, clear weather and peaceful, sets survival, clears the inventory, revokes every advancement and puts the player on the start pose. It then checks that the player holds none of the six milestones below and stops with `StartNotClean` if it does (a clear that did not take would score a stale advancement as done). The spawnpoint is set to the start and put back at the end (a test name that is offline then cannot take it back: its record is dropped and it keeps the scene's spawnpoint, which is harmless for a throwaway name; the agent's player keeps its record and gets the spawnpoint at the next restore), the region is saved and restored, and dropped items inside it are removed at the restore. `immediate_respawn` is on during the run for the agent and the human alike. The inventory is cleared again when the run ends, so no later run starts with what this one made; advancements are **not** restored, and the player is left in survival at the arena spawn. When a human plays, the agent's player (`lamo`) is parked out of the arena for the run and sent to the arena spawn afterwards. That is why a human never plays as a real player (next section).
 
 Once a second the evaluator asks the server, over RCON and never visible to the player, how many of each milestone the player carries (`clear <player> <item> 0`, which removes nothing) and whether its advancement is true (`execute if entity @a[name=<player>,advancements={...=true}]`):
 
@@ -279,7 +283,7 @@ Once a second the evaluator asks the server, over RCON and never visible to the 
 
 A task is done when its goal item is carried or its advancement is true. Each milestone's time is the first poll that saw it, in seconds after the contestant started, so it is late by up to a second and a little more. A milestone made and used up between two polls (a log turned into planks) is missed; the three with an advancement are not, because the advancement stays true.
 
-The agent is stopped when the task is done (SIGTERM, then SIGKILL after 10 s if it is still running), so its counts run up to that moment, and the arena is put back even when stopping it fails. The run ends at the first of: `done`, `time` (the cap), `contestant-ended` (the agent exited by itself; one last poll counts) and `stopped` (Ctrl-C; the score so far is kept).
+The agent is stopped when the task is done (SIGTERM, then SIGKILL after 10 s if it is still running), so its counts run up to that moment, and the arena is put back even when stopping it fails. The scoring after the run, the cleanup and the whitelist removal each use a new RCON connection, so an interrupted or failed one never carries over; `bench/rcon.py` also keeps the part of a reply it has read, so Ctrl-C in the middle of one does not shift the next. The run ends at the first of: `done`, `time` (the cap), `contestant-ended` (the agent exited by itself; one last poll counts) and `stopped` (Ctrl-C; the score so far is kept).
 
 | Field of `result.json` | Meaning |
 | --- | --- |
@@ -287,13 +291,14 @@ The agent is stopped when the task is done (SIGTERM, then SIGKILL after 10 s if 
 | `done`, `time_to_done_s`, `end`, `seconds`, `run_s` | The score and how the run ended |
 | `milestones` | Milestone name to the second it was first seen; milestones never seen are absent |
 | `deaths` | From the `deathCount` scoreboard |
+| `region`, `left_region`, `left_region_s` | The restored region (x0 y0 z0 x1 y1 z1), whether the player was ever outside it, and the first poll that saw it outside (seconds after the start; a step out and back within one poll is missed). A run with `left_region` true may have changed the world where nothing is put back |
 | `mind_turns` | Lines of service `mind` in the run's `calls.jsonl`. `null` for an agent that writes none |
 | `model_calls` | All lines of `calls.jsonl` by service |
 | `cost_usd` | The sum of `usage.cost.total` over the calls that recorded one (the Decider's, for instance), else `null`. |
 | `inputs_applied`, `inputs_refused` | From the step log, as for `applied` and `refusals` |
 | `agent_outcome`, `agent_cmd`, `agent_args`, `rate_limited_calls` | As in the other results. `agent_outcome` is `stopped` when the evaluator ended the agent at the goal |
 
-Positions and server telemetry are not recorded for these runs. `tools/runlog.py` indexes `run_s`, `deaths` and `agent_outcome` of the result but not yet `done` or `time_to_done_s`.
+Apart from `left_region`, positions and server telemetry are not recorded for these runs. `tools/runlog.py` indexes `run_s`, `deaths` and `agent_outcome` of the result but not yet `done` or `time_to_done_s`.
 
 ### A human player
 
@@ -307,7 +312,7 @@ Over RCON the run holds the arena lock, adds the name to the whitelist unless it
 
 ### A first live check
 
-No live run has happened yet. Look at these first, with no model call: (1) `sheet --suite early-game` for the frame (grass, oak trees, a stone block, leaves not floating); (2) a `--human human_a` run of `table`, checking that the polls see a log, planks and the table and that `story/root` flips only after the table; (3) whether the world below the grass is what a dig down should meet; (4) in the `pickaxe` task, that the outcrop gives cobblestone only with a wooden pickaxe, and that dropped items are gone after the restore. Only then run the agent.
+No live run has happened yet. Look at these first, with no model call: (1) `sheet --suite early-game` for the frame (grass, oak trees, a stone block, leaves not floating); (2) a `--human human_a` run of `table`, checking that the polls see a log, planks and the table and that `story/root` flips only after the table; (3) whether the world below the grass is what a dig down should meet, and after a run that dug, that the shaft is gone (look under the floor and 24 blocks down, and at `left_region`); (4) in the `pickaxe` task, that the outcrop gives cobblestone only with a wooden pickaxe, and that dropped items are gone after the restore. Only then run the agent.
 
 ## Results so far
 

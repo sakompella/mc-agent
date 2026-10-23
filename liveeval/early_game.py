@@ -12,7 +12,9 @@ stone pickaxe grant stay true, so those three are not.
 A run clears the player's inventory and revokes every advancement first, so a human plays under a test name (`human_` and 1 to 10 lowercase
 letters or digits), never as a real player. The server is offline-mode, so the run whitelists that name and removes it afterwards only if it
 added it, tells the human how to join, and starts once the name is on the server.
-The arena, the spawnpoint and the world settings are put back as in `run.py` and `session.py`; the game mode stays survival.
+The arena, the spawnpoint and the world settings are put back as in `run.py` and `session.py`; the game mode stays survival. The arena is a larger
+region than the box (`REGION`: 24 blocks under it, 8 over it and 8 round it), because the player can dig, build and walk out; the result says whether
+it was ever outside (`left_region`). What is not put back is listed in docs/LIVE_TESTS.md.
 The agent is stopped when the task is done, so its model calls and inputs count up to that moment.
 """
 
