@@ -13,7 +13,7 @@ What we know about the cause:
 - Cruise drives through a reached target. In the claim-next A/B, 22 of 27 runs that reached and never claimed went more than 5 blocks past, a median 2.2 s after reaching, and in 18 no picture reached the mind in between.
 - Instinct often answers `stop` near the target (52 of 93 stops within 2.5 blocks, over 200 runs), but under the standing instruction its next answer drives on. Instinct has no answer for "the instruction is done".
 - `--instinct-done` (a done choice for instinct) and `--stop-hands-back` (instinct's stop hands the instruction back to the mind) did not fix it. In the six-arm at-target test (84 runs, 14 per arm, cut early at a budget cutoff) the best count of reached-then-claimed was 7 of 14 for `done`, against 5 of 14 for the baseline, with 2 early claims. Stop hand-back showed no clear gain: careful 8 reached and 7 claimed against 10 and 6, cruise 8 and 5 against 7 and 5. Earlier, `--instinct-done` cut walk-offs from 7 to 4 of 20 and raised early claims from 1 to 5; the walk-off cut did not repeat in the focused test.
-- Most early claims come about 3 blocks from the gold's centre, where `liveeval` (2.5 blocks) does not count a reach. Scored at 3.5 blocks, early claims fall from 2 to 0 for the baseline and from 5 to 2 for `done` in the focused test. Whether 3 or 3.5 blocks should count as reaching a 2x2 block is open (questions below).
+- Most early claims come about 3 blocks from the gold's centre, where `liveeval` (2.5 blocks) does not count a reach. Scored at 3.5 blocks, early claims fall from 2 to 0 for the baseline and from 5 to 2 for `done` in the focused test. The user accepted 3.5 blocks as reaching a 2x2 target on 2026-10-23 (questions below); liveeval still scores 2.5 until these tests run again.
 - "Claimed after reach" does not show the agent had stopped. Nobody has yet checked the position and held input at claim time.
 - The same failure shows in open sessions: in `lp-careful-600-pilot-v2` the agent walked over target 1 at 121 s, did not know, and searched on. `--announce-reach` (evaluator) tells it. In the at-target tests nothing tells it.
 
@@ -88,7 +88,7 @@ The older questions, answered by the user on 2026-10-23 (they apply if the longe
 - **`--announce-reach`:** such sessions count only under their own label, "with reach announcement".
 - **The reach rule:** 3.5 blocks counts as reaching a 2x2 target. liveeval still scores 2.5 today; changing it waits until those tests run again.
 - **A bigger client window** is still open.
-- #29 to #31 (jump as its own question, a confidence floor for instinct, the review cadence) apply to the controller agent's instinct only; not pursued.
+- #29 to #31 (jump as its own question and a confidence floor for instinct, and the cadence of movement's review in cruise, ADR-0037) apply only to the controller agent; not pursued.
 
 ## Next steps
 
