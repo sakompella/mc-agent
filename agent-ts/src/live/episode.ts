@@ -55,8 +55,8 @@ export type MovementBackend = (typeof MOVEMENT_BACKENDS)[number];
 export const movementSpec = (movement: MovementBackend): ModelSpec => (movement === "sonnet" ? SONNET_MEDIUM : HAIKU_MEDIUM);
 
 /**
- * How an episode ended, as the last stdout line says it: the agent claimed it was done, the time ran out, someone stopped it, or a model
- * service refused it for longer than the rate-limit bound (`rate-limit.ts`).
+ * How an episode ended, as the last stdout line says it: the agent claimed it was done, the time ran out, someone stopped it, or the run
+ * was paused for model refusals for the whole rate-limit bound (`rate-limit.ts`).
  */
 export type EpisodeOutcome = "reached" | "time" | "stopped" | "rate-limited";
 
