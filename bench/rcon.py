@@ -14,6 +14,8 @@ AUTH, EXEC = 3, 2
 
 
 class Rcon:
+    _pending = b""  # read off the socket, not yet part of a whole packet
+
     def __init__(self, host=None, port=None, password=None, timeout=30):
         env = site_env.load()
         host = host or env.get("MC_SERVER_HOST", "127.0.0.1")
@@ -31,18 +33,19 @@ class Rcon:
         self.sock.sendall(struct.pack("<i", len(data)) + data)
         return self._id
 
-    def _recv_exact(self, n):
-        buf = b""
-        while len(buf) < n:
-            chunk = self.sock.recv(n - len(buf))
+    def _fill(self, n):
+        """Reads until `n` bytes are pending. Bytes stay in `_pending` until a whole packet has arrived, so an interrupt (Ctrl-C) between two reads loses none."""
+        while len(self._pending) < n:
+            chunk = self.sock.recv(n - len(self._pending))
             if not chunk:
                 raise ConnectionError("RCON closed")
-            buf += chunk
-        return buf
+            self._pending += chunk
 
     def _recv(self):
-        (length,) = struct.unpack("<i", self._recv_exact(4))
-        data = self._recv_exact(length)
+        self._fill(4)
+        (length,) = struct.unpack("<i", self._pending[:4])
+        self._fill(4 + length)
+        data, self._pending = self._pending[4 : 4 + length], self._pending[4 + length :]
         rid, kind = struct.unpack("<ii", data[:8])
         return rid, kind, data[8:-2].decode(errors="replace")
 
