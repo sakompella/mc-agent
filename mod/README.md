@@ -63,6 +63,57 @@ Names: `forward`, `back`, `left`, `right`, `jump`, `sneak`, `sprint`, `attack`, 
 
 A hold keeps the key down until released. With `hold_ms` (integer 1..5000, optional) the mod releases the keys in that request's `hold` on its own that long after it applies the request, in `tick()`, even if the client process stalls. Holding a key again moves its deadline. Tap increments the mapping's click count and presses it for one client tick; it then goes up unless also held. `close_screen` calls the current screen's onClose behavior and never opens a pause menu. `respawn` clicks Respawn and closes the death screen; it does nothing unless the death screen is open. `release_all` releases bridge-held actions, not unrelated physical keyboard input. Request order is release_all, release, hold, tap, look, click. Physical input may conflict with injected input. Watchdog: if no `/input` request arrives for 3 seconds, the mod releases every held key. A client that holds keys without `hold_ms` must therefore send some request at least every 3 seconds (an empty `{}` works).
 
+## Control session
+
+The broker can fence input with a control session (#78). Observations need no session.
+All routes keep the bridge token and source allowlist checks. Responses carry
+`X-Control-Boot` and `X-Control-Now-Ms`, including legacy reads.
+
+- `POST /control/acquire` with `{}` or `{"leaseMs":1000}` replaces any session and returns
+  `{session,generation,lease:{id,expiresAtMs},boot,nowMs}`. Lease length is 1..5000 ms.
+  Acquire discards all queued input and releases bridge-held keys on the next tick.
+- `POST /control/renew` takes `{session,leaseId,leaseMs?}`. It returns the session's
+  generation and a new lease id and expiry. A renewal must name the latest lease id.
+- `POST /control/stop` takes `{session}` and returns `{generation,fencedAtMs,boot,nowMs}`.
+  The generation changes on arrival. On the next tick the mod releases keys before
+  applying input, and revokes queued commands from older generations.
+- `POST /control/release` takes `{session}`. It discards queued input, ends the session
+  and releases keys on the next tick.
+- `GET /control/status` returns `{session,generation,lease,boot,nowMs,commands,heldKeys,lastReleaseAtMs}`.
+  `commands` contains the newest 256 records, each with `receipt`, `state`, `reason`,
+  `appliedAtMs` and `endedAtMs`. Absent times and reasons are omitted. States are
+  `queued`, `applied`, `expired`, `revoked` and `rejected`. A refused click reports
+  `stale-screen`; other fields in that input still run first, as with legacy clicks.
+
+Session input uses `POST /input` with an envelope:
+
+```json
+{"session":"SESSION","generation":1,"sequence":1,"commandId":"command-1","deadlineMs":1900000000000,"input":{"hold":["forward"],"hold_ms":250}}
+```
+
+The receipt contains `{commandId,boot,duplicate,nowMs,result}` plus `seq` when
+admitted, or `reason` when rejected. Admission returns HTTP 202; refusal returns
+409. The mod checks session, lease, generation, command-id retry, increasing
+sequence, future deadline and queue capacity, in that order. Refusals are
+`no-session`, `foreign-session`, `lease-expired`, `stale-generation`, `bad-sequence`,
+`expired`, `queue-full` and `bad-request`. Malformed JSON or fields return 400.
+Control lifecycle refusals return HTTP 200 with `{result:"rejected",reason,boot,nowMs}`.
+A repeated id returns the original receipt with `duplicate:true`, without applying
+again. Retry history lasts until acquire; status history is limited to 256 records.
+
+Lease expiry on a tick revokes queued commands, ends the session and releases keys.
+Hold duration and the 3 s watchdog still apply independently. Refusals and lease
+expiry are logged. Deadlines and times are epoch milliseconds on the mod's clock.
+A boot change requires acquiring again. Queued commands whose deadline passes
+before the tick become `expired` without applying.
+
+Without a session, legacy input works unchanged. While a session is held, legacy
+input gets `no-session`. After lease expiry, legacy input resumes once the tick
+has ended the session. `GET /input` remains the legacy progress read; its refused
+numbers also include expired and revoked commands. Use `/control/status` to
+distinguish these states. Acquire and release can advance that progress read by
+discarding queued input before the next tick.
+
 ## Click
 
 `POST /input` also takes `"click": {"x": 0.5, "y": 0.4, "button": "left", "shift": false, "screen": 12}` or `"click": {"slot": 36, "button": "right", "shift": false, "screen": 12}`. Both make a mouse press and release on the open screen. A point can target a slot, an empty crafting-grid cell or a button. A slot target names the current menu index from `/screen`, including an empty slot, and resolves to that slot's GUI center.
