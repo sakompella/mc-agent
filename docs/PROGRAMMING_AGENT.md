@@ -12,7 +12,7 @@ The limit stays the fair player's (ADR-0030): the agent may do what a human play
 
 | Part | What it is | Today |
 |---|---|---|
-| SDK | a minimal base (the user, 2026-10-23): the screenshot, the open screen and HUD, chat and events. The mod's helper reads (height grid with its `turn` text, crosshair target, entities in view) are not in the base; the agent works without them, and they stay optional switches for experiments. `observe`, `move` (forward and strafe of -1, 0 or 1, walk, sprint or sneak, jump, a required duration), `look` (relative), `stop`, interactions, GUI slot groups, events | The mod's reads and inputs exist; the SDK does not. Ownership exists only inside `agent-ts` (`agent-ts/src/live/bridge-port.ts`), not in the mod |
+| SDK | a minimal base (the user, 2026-10-23): the screenshot, the open screen and HUD, chat and events. The mod's helper reads (height grid with its `turn` text, crosshair target, entities in view) are not in the base; they stay optional switches for experiments. `observe`, `move` (forward and strafe of -1, 0 or 1, walk, sprint or sneak, jump, a required duration), `look` (relative), `stop`, interactions, GUI slot groups, events | The mod's reads and inputs exist; the SDK does not. Ownership exists only inside `agent-ts` (`agent-ts/src/live/bridge-port.ts`), not in the mod |
 | Action results | input sent, or a plumbing error; never the effect (ADR-0044) | n/a |
 | REPL and programs | a persistent TypeScript REPL; saved `.ts` programs run as jobs with start, inspect, cancel, preempt, stdout, stderr, logs and the code revision | none |
 | Main loop | a minimal pi-durable runtime; user messages and interruptions reach it while jobs run | pi-durable 1.1.0 is in use for the current mind; its fork, `beforeTool` hooks and execution environment are unused and untested |
@@ -57,7 +57,6 @@ To do: a tracked Linux client launcher (today the `cage` wrapper lives only in `
 ## Tasks and steps
 
 Reaching a spot ("walk from here to the gold") is not the right test for everything. The first tasks are crafting goals; later ones should test other skills too, such as gathering, surviving a night, building something and answering a player in chat.
-
 
 The first tasks are early-game advancements, which a player sees as a toast and in chat:
 

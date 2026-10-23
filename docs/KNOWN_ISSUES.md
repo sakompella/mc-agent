@@ -79,9 +79,9 @@ Two rules are not yet met (`CONTROL_CONTRACT.md`, "Not yet met"): the mind's dir
 - A detached compare that ends cannot tell the coordinating agent. The six-arm at-target test ended at 09:25Z on 2026-10-20 and nobody noticed for hours. Supervisors now write a completion file, a line in `.audit/ticket-program/reports/LIVE_DONE.log` and a best-effort desktop notification. None retries or confirms delivery.
 - **The rootful podman socket on server-box.** On server-box the user `USER` is in the `podman` group, and `/run/podman/podman.sock` (`root:podman`, socket-activated) accepts that group. Any process running as `USER` outside a container can start a root container, so the sandbox's broker must not run with that group. Fix: a NixOS change by the user (remove `USER` from `podman`, or turn off the rootful socket). Something called the socket at 13:49 on 2026-10-22 (`GET /info` from `python-httpx`); the caller is not known. A NixOS change for it is being prepared in the user's nix repository (a T3 task, "hp: disable the rootful podman socket", 2026-10-22); it applies only once he switches the system.
 
-## Open questions for the user
+## Questions for the user
 
-Answered by the user on 2026-10-23 (they apply if the longer-play or at-target experiments come back):
+The older questions, answered by the user on 2026-10-23 (they apply if the longer-play or at-target experiments come back):
 
 - **Gate pace:** no target. Run the sessions and report what they do.
 - **Area hazards:** for simple tests, keep deep water and drops away from the targets. Borders round an area: maybe, not decided.
