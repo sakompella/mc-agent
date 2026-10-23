@@ -66,7 +66,5 @@ class SetFileTests(unittest.TestCase):
             self.load("lamo_c", site_env.selected)
 
 
-
-
 if __name__ == "__main__":
     unittest.main()
