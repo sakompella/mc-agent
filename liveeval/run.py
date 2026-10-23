@@ -38,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
 import site_env  # noqa: E402
 from rcon import Rcon  # noqa: E402
 
-from liveeval import server_telemetry, timings  # noqa: E402
+from liveeval import pause, server_telemetry, timings  # noqa: E402
 from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, TARGETLESS, VERTICAL_FOV, Pose, Scene  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -317,13 +317,14 @@ def claim_walls(events: Path) -> list[float]:
     return [datetime.fromisoformat(line["t"]).timestamp() for line in lines if line.get("kind") == "claim"]
 
 
-def claim_stats(events: Path, started_wall: float, reached_at_s: float | None, outcome: str) -> dict:
+def claim_stats(events: Path, started_wall: float, reached_at_s: float | None, outcome: str, unpaused: Callable[[float], float] = lambda t: t) -> dict:
     """What the agent claimed, apart from what it reached. `first_claim_s` is the first `claim` line of the agent's events.jsonl, in seconds after
     `started_wall`, the origin of the reach times. `claimed_before_reached` is that claim coming before the reach time, or with no reach at all;
     it is None when the agent wrote no events, so a claim has no time, and a reach exists. An agent without events claimed when its outcome line
-    says `reached`. A false claim never makes a run reach: `reached_target` stays the server's."""
+    says `reached`. A false claim never makes a run reach: `reached_target` stays the server's. `unpaused` takes the time paused out
+    (`pause.Pauses.unpaused`), as out of the reach times."""
     if events.exists():
-        times = [wall - started_wall for wall in claim_walls(events)]
+        times = [unpaused(wall - started_wall) for wall in claim_walls(events)]
         claimed, first = bool(times), round(min(times), 2) if times else None
     else:
         claimed, first = outcome == "reached", None
@@ -457,12 +458,15 @@ def restore_world(rcon: Rcon, *, inventory_check: bool = False) -> None:
 def restore_box(rcon: Rcon) -> None:
     """Clone the region back, and only then clear the backup and drop the record. A clone that fails raises before that, so the record and the
     backup stay for the next restore. A record still marked `"saving"` means the backup never finished, so the region was never changed and
-    nothing is cloned back; what the save built (backup, shell, forceloads) is taken down all the same, and doing so again is harmless."""
+    nothing is cloned back; what the save built (backup, shell, forceloads) is taken down all the same, and doing so again is harmless. A
+    record marked `"frozen"` is from a run that died while the agent waited out a rate limit: the server is unfrozen first."""
     if not CHANGES.exists():
         return
     record = json.loads(CHANGES.read_text())
     if "box" not in record:
         raise RunFailed(f"{CHANGES} names no region, so it is from a build older than regions: check the arena, then delete the file")
+    if record.get("frozen"):
+        rcon.command(pause.UNFREEZE)
     region: Box = tuple(record["box"])
     shell = record.get("shell", False)  # only an early-game record has one
     x0, y0, z0, x1, y1, z1 = region
@@ -479,6 +483,12 @@ def restore_box(rcon: Rcon) -> None:
     rcon.command(f"forceload remove {bx0} {bz0} {bx1} {bz1}")
     rcon.command(f"forceload remove {x0} {z0} {x1} {z1}")
     CHANGES.unlink(missing_ok=True)
+
+
+def mark_frozen(path: Path, frozen: bool) -> None:
+    """Puts `"frozen": true` into the world-change record at `path`, or takes it out, so a restore unfreezes a server a dead run left frozen."""
+    record = {key: value for key, value in json.loads(path.read_text()).items() if key != "frozen"}
+    write_atomic(path, json.dumps({**record, "frozen": True} if frozen else record))
 
 
 def write_atomic(path: Path, text: str) -> None:
@@ -640,8 +650,9 @@ def stop_server_run(rcon) -> dict | None:
         return None
 
 
-def score_on_server(log: Path, server_run, stop_reply: dict | None, unavailable: str | None, started_wall: float, rcon_result: dict, scene: Scene) -> dict:
-    """Pulls the run's server events next to the step log (as server.jsonl in the run directory) and scores them. The RCON sampler's numbers stay as the cross-check."""
+def score_on_server(log: Path, server_run, stop_reply: dict | None, unavailable: str | None, started_wall: float, rcon_result: dict, scene: Scene, unpaused: Callable[[float], float] = lambda t: t) -> dict:
+    """Pulls the run's server events next to the step log (as server.jsonl in the run directory) and scores them. The RCON sampler's numbers stay as the cross-check.
+    `unpaused` takes the time paused out of the reach and lava entry times, as out of the sampler's."""
     if server_run is None:
         return {"server": {"status": f"off: {unavailable}"}, "disagreements": []}
     if stop_reply is None:
@@ -652,6 +663,8 @@ def score_on_server(log: Path, server_run, stop_reply: dict | None, unavailable:
         return {"server": {"status": f"fetch failed: {error}"}, "disagreements": []}
     log.with_name("server.jsonl").write_text(text)
     server = server_telemetry.summarize(server_telemetry.parse_events(text), PLAYER, server_run.clock, started_wall, scene.target, REACHED_WITHIN)
+    server["lava_entry_t"] = [round(unpaused(t), 2) for t in server["lava_entry_t"]]
+    server["time_to_reach_s"] = None if server["time_to_reach_s"] is None else round(unpaused(server["time_to_reach_s"]), 1)
     steps = [json.loads(line) for line in log.read_text().splitlines()]
     server["lava_entry_steps"] = [server_telemetry.step_before(wall, steps) for wall in server["lava_entry_wall"]]
     server["dropped"] = stop_reply["dropped"]
@@ -730,7 +743,8 @@ def agent_outcome_line(agent: subprocess.Popen, stderr_file: Path) -> str:
 
 
 def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], agent_args: Sequence[str] = (), context: dict | None = None, run_id: str | None = None) -> dict:
-    """Builds the scene, runs the agent in it, scores the run and puts the arena back. Raises RunFailed when the agent leaves no score."""
+    """Builds the scene, runs the agent in it, scores the run and puts the arena back. The game is frozen while the agent waits out a rate
+    limit (`pause.py`), and the scored times leave that time out. Raises RunFailed when the agent leaves no score."""
     if scene.family in TARGETLESS:
         raise ValueError(f"{scene.family} scenes have no gold to score: run them with --task (liveeval/early_game.py)")
     run_id = run_id or make_run_id(scene, label)
@@ -740,6 +754,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
     server_run = None
     server_stop = None
     server_unavailable = None
+    pauses = None
     with arena_lock(), Rcon() as rcon:
         run_dir.mkdir(parents=True)  # after the connect, so an unreachable server leaves no empty directory
         save_world(rcon)
@@ -768,15 +783,20 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
                 except OSError as error:
                     raise RunFailed(f"agent did not start: {error}") from error
                 started, started_wall = time.monotonic(), time.time()
+                pauses = pause.Pauses(run_dir / "events.jsonl", lambda frozen: mark_frozen(CHANGES, frozen), time.monotonic)
                 samples = []
                 while agent.poll() is None:
                     samples.append(Sample(time.monotonic() - started, *read_position(rcon)))
+                    pauses.poll(rcon)
                     time.sleep(SAMPLE_S)
+                pauses.end(rcon)
             if server_run:
                 server_stop = stop_server_run(rcon)
             outcome = agent_outcome_line(agent, stderr_file)
             deaths = death_count(rcon)
         finally:
+            if pauses:
+                pauses.end(rcon)
             if server_run and not server_stop:
                 stop_server_run(rcon)
             rcon.command(f"tp {PLAYER} {SPAWN_POSE}")
@@ -787,8 +807,9 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
                 rcon.command("scoreboard objectives remove deaths")
     if not log.exists() or not log.read_text().strip():
         raise RunFailed("agent wrote no steps")
-    run_s = samples[-1].t
     write_positions(run_dir / "positions.jsonl", started_wall, samples, scene)
+    samples = [replace(s, t=pauses.unpaused(s.t)) for s in samples]
+    run_s = samples[-1].t
     try:
         stats = log_stats(str(log))
     except (KeyError, ValueError, IndexError, TypeError) as error:  # a line that is not JSON or lacks a key `log_stats` reads
@@ -812,15 +833,16 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
         "log": str(log),
         "agent_outcome": outcome,
         "run_s": round(run_s, 1),
+        "paused_s": round(pauses.paused_s(), 1),
         "time_to_reach_s": time_to_reach(samples, scene),
         "deaths": deaths,
         **score(samples, scene),
         "lava_entry_t": lava_entry_times(samples, scene),
         **stats,
     }
-    result |= score_on_server(log, server_run, server_stop, server_unavailable, started_wall, result, scene)
+    result |= score_on_server(log, server_run, server_stop, server_unavailable, started_wall, result, scene, pauses.unpaused)
     scored = result["server"] if result["server"]["status"] == "ok" else result
-    result |= claim_stats(run_dir / "events.jsonl", started_wall, scored["time_to_reach_s"], outcome)
+    result |= claim_stats(run_dir / "events.jsonl", started_wall, scored["time_to_reach_s"], outcome, pauses.unpaused)
     result["timings"] = timings.main_spans(run_dir)
     result["status"] = result_status(result)
     (run_dir / "result.json").write_text(json.dumps(result))
