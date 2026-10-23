@@ -63,6 +63,16 @@ describe("the REPL, against the game simulator", () => {
 		expect((await repl.eval(evaluation(`import { mcsdk } from "mcsdk"; typeof mcsdk.core.observe`))).unwrap()).toMatchObject({ ok: true, result: "function" });
 	});
 
+	test.each([
+		["for", `for (let i = 0; i < 3; i++) { await Promise.resolve(); console.log(i); }`, null, ["0", "1", "2"]],
+		["for-of", `for (const i of [0, 1, 2]) { await Promise.resolve(); console.log(i); }`, null, ["0", "1", "2"]],
+		["while", `let remaining = 3; while (remaining > 0) { await Promise.resolve(); console.log(--remaining); }`, null, ["2", "1", "0"]],
+		["block", `const blockMarker = "block"; { await Promise.resolve(); console.log(blockMarker); }`, null, ["block"]],
+		["bare await", `await Promise.resolve(42)`, 42, []],
+	] as const)("an evaluation ending in %s with await completes with its logs and result", async (_kind, code, result, logs) => {
+		expect((await t.runtime.repl.eval(evaluation(code))).unwrap()).toMatchObject({ ok: true, result, logs: [...logs], error: null, activeActions: [] });
+	});
+
 	test("an evaluation is refused while another runs, unless it supersedes it; the superseded one says so", async () => {
 		const { repl } = t.runtime;
 		const slow = repl.eval(evaluation(`await Bun.sleep(2000); "slow"`));

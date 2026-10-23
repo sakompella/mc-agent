@@ -73,8 +73,9 @@ const evaluate = async (n: number, code: string): Promise<void> => {
 	};
 
 	try {
-		// SAFETY: in REPL mode the transpiler wraps the code in an async function that resolves with its last value, whatever that is.
-		const { value } = (await vm.runInThisContext(transpiler.transformSync(code), { filename: join(workspace, "repl"), importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER })) as { value: Json | undefined };
+		// SAFETY: Bun's REPL transform wraps a final expression in { value }; a final statement can resolve to undefined.
+		const completion = (await vm.runInThisContext(transpiler.transformSync(code), { filename: join(workspace, "repl"), importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER })) as { value: Json | undefined } | undefined;
+		const value = completion?.value;
 		const json = asJson(value);
 
 		reply(json === null ? { ok: false, result: null, error: { kind: "unserializable-result", message: `the last value cannot be JSON: ${Bun.inspect(value)}` } } : { ok: true, result: json.json, error: null });
