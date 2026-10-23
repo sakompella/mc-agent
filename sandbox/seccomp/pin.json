@@ -1,7 +1,7 @@
 {
-	"repo": "containers/common",
-	"tag": "v0.64.2",
-	"commit": "82146f3af4750038f936ec9cd804d12a837e5cde",
-	"path": "pkg/seccomp/seccomp.json",
-	"sha256": "886ae167646b7e5db381ecf7c31e6de720a8e8da15cf3202fe1f67f424af2b75"
+	"repo": "podman-container-tools/container-libs",
+	"tag": "common/v0.67.2",
+	"commit": "62c711d302a4349b959816d5f3d1b5d8b3a7df73",
+	"path": "common/pkg/seccomp/seccomp.json",
+	"sha256": "2598b3b98e6970f37f917e210202fa8976aefcd99abf8955803a6e35bba17eb4"
 }

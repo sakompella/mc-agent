@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { DENIED_SYSCALLS, hardened, hardenedText, loadUpstream, NAMESPACE_FLAGS, type Profile, type Rule } from "../src/seccomp.ts";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { Result } from "better-result";
+import { BadPin, DENIED_SYSCALLS, fetchPin, hardened, hardenedText, loadUpstream, NAMESPACE_FLAGS, type Profile, type Rule } from "../src/seccomp.ts";
 
 const ORDINARY: readonly string[] = ["read", "write", "openat", "futex", "socket", "personality", "prctl"];
 
@@ -83,7 +86,7 @@ const THREAD_FLAGS = 0x3d0f00;
 const cloneIsAllowed = (profile: Profile, flags: number): boolean =>
 	rulesNaming(profile, "clone").some((rule) => rule.action === "SCMP_ACT_ALLOW" && (rule.args ?? []).every(({ index, value, valueTwo }) => index === 0 && (flags & value) === valueTwo));
 
-describe("the vendored containers/common profile", () => {
+describe("the vendored container-libs profile", () => {
 	test("matches the sha256 in its pin", () => {
 		expect(loadUpstream().isOk()).toBe(true);
 	});
@@ -105,6 +108,55 @@ describe("the vendored containers/common profile", () => {
 
 	test("masks the clone flags that make a namespace: 0x7E020080", () => {
 		expect(NAMESPACE_FLAGS).toBe(0x7e020080);
+	});
+
+	test("is pinned to a release tag of container-libs, whose commit is a full sha", () => {
+		const pin = JSON.parse(readFileSync(new URL("../seccomp/pin.json", import.meta.url), "utf8"));
+
+		expect(pin.repo).toBe("podman-container-tools/container-libs");
+		expect(pin.tag).toMatch(/^common\/v\d+\.\d+\.\d+$/);
+		expect(pin.path).toBe("common/pkg/seccomp/seccomp.json");
+		expect(pin.commit).toMatch(/^[0-9a-f]{40}$/);
+	});
+});
+
+describe("repinning", () => {
+	const SHA = "0123456789abcdef0123456789abcdef01234567";
+	const PROFILE = JSON.stringify({ defaultAction: "SCMP_ACT_ERRNO", syscalls: [] });
+	const API = "https://api.github.com/repos/podman-container-tools/container-libs";
+	const RAW = "https://raw.githubusercontent.com/podman-container-tools/container-libs";
+	const SERVED: Record<string, string> = {
+		[`${API}/git/ref/tags/common/v0.67.2`]: JSON.stringify({ ref: "refs/tags/common/v0.67.2" }),
+		[`${API}/commits/refs/tags/common/v0.67.2`]: JSON.stringify({ sha: SHA }),
+		[`${RAW}/${SHA}/common/pkg/seccomp/seccomp.json`]: PROFILE,
+	};
+	const requested: string[] = [];
+	const serve = async (url: string): Promise<Result<string, BadPin>> => {
+		requested.push(url);
+
+		return url in SERVED ? Result.ok(SERVED[url] ?? "") : Result.err(new BadPin({ message: `GET ${url} answered 404` }));
+	};
+
+	test("records the tag, the commit it names and the hash of the file fetched at that commit", async () => {
+		requested.length = 0;
+		const { pin, text } = (await fetchPin("common/v0.67.2", serve)).unwrap();
+
+		expect(pin).toEqual({
+			repo: "podman-container-tools/container-libs",
+			tag: "common/v0.67.2",
+			commit: SHA,
+			path: "common/pkg/seccomp/seccomp.json",
+			sha256: createHash("sha256").update(PROFILE).digest("hex"),
+		});
+		expect(text).toBe(PROFILE);
+		expect(requested.at(-1)).toBe(`${RAW}/${SHA}/common/pkg/seccomp/seccomp.json`);
+	});
+
+	test("refuses a name that is not a tag, such as a branch, and fetches no file for it", async () => {
+		requested.length = 0;
+
+		expect((await fetchPin("main", serve)).isErr()).toBe(true);
+		expect(requested.some((url) => url.startsWith(RAW))).toBe(false);
 	});
 });
 

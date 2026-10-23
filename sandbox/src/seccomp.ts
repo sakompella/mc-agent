@@ -134,30 +134,46 @@ export const loadUpstream = (): Result<Profile, BadPin> => {
 /** The profile podman is given, as the exact bytes `render` makes of it. */
 export const hardenedText = (): Result<string, BadPin> => loadUpstream().map((upstream) => render(hardened(upstream)));
 
-const GITHUB_REPO = "containers/common";
+/** The repository that holds the profile: containers/common moved to containers/container-libs (`go.podman.io/common`), which GitHub now serves as podman-container-tools/container-libs. */
+const GITHUB_REPO = "podman-container-tools/container-libs";
 
-const PROFILE_PATH = "pkg/seccomp/seccomp.json";
+const PROFILE_PATH = "common/pkg/seccomp/seccomp.json";
 
 const Commit = Type.Object({ sha: Pin.properties.commit }, { additionalProperties: true });
 
-const fetchText = async (url: string): Promise<Result<string, BadPin>> => {
+/** Fetches a URL as text. It is a parameter of `fetchPin` so a test can answer without the network. */
+export type Get = (url: string) => Promise<Result<string, BadPin>>;
+
+const get: Get = async (url) => {
 	const response = await fetch(url);
 
 	return response.ok ? Result.ok(await response.text()) : Result.err(new BadPin({ message: `GET ${url} answered ${response.status}` }));
 };
 
-/** Repin to a containers/common tag: fetch the commit the tag names and the profile at that tag, vendor the file and write the pin. */
-export const pinTag = async (tag: string): Promise<Result<Pin, BadPin>> => {
-	const ref = encodeURIComponent(tag);
-	const commit = (await fetchText(`https://api.github.com/repos/${GITHUB_REPO}/commits/${ref}`)).andThen((body) => parseAs(Commit, body, `the commit of ${tag}`));
-	const text = (await fetchText(`https://raw.githubusercontent.com/${GITHUB_REPO}/${ref}/${PROFILE_PATH}`)).andThen((body) => parseAs(Profile, body, `${PROFILE_PATH} at ${tag}`).map(() => body));
+/** The pin for a release tag and the file it pins. The file is fetched by the commit the tag names, so a moved or reused name cannot change it, and a name that is not a tag is refused. */
+export const fetchPin = async (tag: string, fetchText: Get = get): Promise<Result<{ pin: Pin; text: string }, BadPin>> => {
+	const tagPath = tag.split("/").map(encodeURIComponent).join("/");
+	const api = `https://api.github.com/repos/${GITHUB_REPO}`;
+	const exists = await fetchText(`${api}/git/ref/tags/${tagPath}`);
+
+	if (exists.isErr()) return Result.err(new BadPin({ message: `${tag} is not a tag of ${GITHUB_REPO}: ${exists.error.message}` }));
+	const commit = (await fetchText(`${api}/commits/refs/tags/${tagPath}`)).andThen((body) => parseAs(Commit, body, `the commit of ${tag}`));
 
 	if (commit.isErr()) return Result.err(commit.error);
+	const text = (await fetchText(`https://raw.githubusercontent.com/${GITHUB_REPO}/${commit.value.sha}/${PROFILE_PATH}`)).andThen((body) =>
+		parseAs(Profile, body, `${PROFILE_PATH} at ${tag}`).map(() => body),
+	);
 
-	if (text.isErr()) return Result.err(text.error);
-	const pin: Pin = { repo: GITHUB_REPO, tag, commit: commit.value.sha, path: PROFILE_PATH, sha256: sha256Of(text.value) };
-	writeFileSync(UPSTREAM_FILE, text.value);
-	writeFileSync(PIN_FILE, `${JSON.stringify(pin, null, "\t")}\n`);
+	return text.map((body) => ({ pin: { repo: GITHUB_REPO, tag, commit: commit.value.sha, path: PROFILE_PATH, sha256: sha256Of(body) }, text: body }));
+};
 
-	return Result.ok(pin);
+/** Repin to a container-libs release tag: vendor the profile at the commit the tag names and write the pin. */
+export const pinTag = async (tag: string): Promise<Result<Pin, BadPin>> => {
+	const fetched = await fetchPin(tag);
+
+	if (fetched.isErr()) return Result.err(fetched.error);
+	writeFileSync(UPSTREAM_FILE, fetched.value.text);
+	writeFileSync(PIN_FILE, `${JSON.stringify(fetched.value.pin, null, "\t")}\n`);
+
+	return Result.ok(fetched.value.pin);
 };
