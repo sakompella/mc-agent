@@ -5,8 +5,8 @@
 # checkout MC_CLIENT_DIR there (git is its sync; the mod jar is built there with run.sh build-mod). On a Linux host without MC_CLIENT_SSH it
 # runs through this checkout's client/linux/run.sh. MC_CLIENT_ENV, MC_CLIENT_NODE, MC_CLIENT_PORT and MC_CLIENT_TOKEN_FILE are the env file
 # to source, the render node number, the bridge port and the token file. The guard and client memory log are Mac-only.
-# With MC_SERVER_SSH set, the dedicated server runs on the Linux host it reaches: as the systemd user unit MC_SERVER_UNIT when that
-# is set (the VM), else with the copy of server/run.sh that sync-server put in ~/$MC_SERVER_DIR/server there (server-box).
+# With MC_SERVER_SSH set, the dedicated server runs on the Linux host it reaches,
+# with the copy of server/run.sh that sync-server put in ~/$MC_SERVER_DIR/server there.
 # Without it, the server runs on this Mac: this checkout's server/run.sh with its files in $MC_SERVER_DIR/server (default: this checkout).
 # MC_SERVER_ENV names a file on the ssh host that every command there sources first (server-box: lamo/env.sh, which keeps caches
 # and temp files under one directory).
@@ -49,17 +49,7 @@ if [[ -n ${MC_SERVER_SSH:-} ]]; then  # word-split on purpose: MC_SERVER_SSH is 
   on_server() { $MC_SERVER_SSH "${MC_SERVER_ENV:+. $(quoted "$MC_SERVER_ENV") && }$*"; }
 fi
 
-if [[ -n ${MC_SERVER_SSH:-} && -n ${MC_SERVER_UNIT:-} ]]; then
-  MC_SERVER_DIR=${MC_SERVER_DIR:-clef-server}
-  UNIT=$MC_SERVER_UNIT
-  sctl() { on_server systemctl --user "$@"; }
-  server_where="systemd in the VM"
-  server_start() { if [[ $(sctl is-active "$UNIT") == active ]]; then echo "server already running"; else cmd_sync_server; sctl start "$UNIT"; fi; }
-  server_stop() { sctl stop "$UNIT"; }
-  server_state() { sctl show "$UNIT" -p ActiveState -p SubState -p MainPID -p NRestarts || echo "  vm unreachable"; }
-  server_log() { on_server "journalctl --user -o cat --no-pager _SYSTEMD_INVOCATION_ID=\$(systemctl --user show -p InvocationID --value $UNIT)"; }
-  server_tail() { on_server journalctl --user -u "$UNIT" -n 20 --no-pager ${1:+-f}; }  # $1 non-empty: follow
-elif [[ -n ${MC_SERVER_SSH:-} ]]; then
+if [[ -n ${MC_SERVER_SSH:-} ]]; then
   MC_SERVER_DIR=${MC_SERVER_DIR:?MC_SERVER_DIR must name the server directory on the ssh host}
   SERVER=$(quoted "$MC_SERVER_DIR/server")  # quoted for the shell on the server, which reads the on_server strings
   run_sh() { on_server "bash $SERVER/run.sh $*"; }  # the copy sync-server put there; its server directory is its own directory
@@ -253,26 +243,23 @@ install_plugin() {
 # The files the server side needs from the checkout, laid out as in the repo under $MC_SERVER_DIR on the ssh host: server/, the
 # site.env reader setup_server.py imports, and the four site.env keys server.properties is made from (mode 600: one is the RCON password),
 # with the set's MC_PLAYER for the whitelist.
-export_to_vm() {
+export_to_server() {
   local dir; dir=$(quoted "$MC_SERVER_DIR")
   git -C "$ROOT" ls-files -z server bench/site_env.py | COPYFILE_DISABLE=1 tar -C "$ROOT" --no-xattrs -cf - --null -T - |
     on_server "mkdir -p $dir && tar -xf - -C $dir"
   grep -E '^MC_(SERVER_HOST|SERVER_PORT|RCON_PORT|RCON_PASSWORD|PLAYER)=' "$SITE_FILE" |
     on_server "mkdir -p $dir/run && umask 077 && cat > $dir/run/site.env"
-  [[ -n ${UNIT:-} ]] || return 0
-  on_server "mkdir -p .config/systemd/user && cat > .config/systemd/user/$UNIT" < "$ROOT/server/clef-mc.service"
-  sctl daemon-reload
 }
 
 # Make a server directory from what is in git plus run/site.env: the pinned Paper jar, server.properties, whitelist, tracked config
 # and the lamo-telemetry plugin. DIR defaults to $MC_SERVER_DIR/server (over ssh, a path relative to the remote user's home). Worlds,
-# logs and anything else already in DIR stay. Safe to repeat. Over ssh it first copies the tracked files there (export_to_vm).
-# Over ssh DIR is not a choice: the server runs in ~/$MC_SERVER_DIR/server (the VM unit's WorkingDirectory is ~/clef-server/server).
+# logs and anything else already in DIR stay. Safe to repeat. Over ssh it first copies the tracked files there (export_to_server).
+# Over ssh DIR is not a choice: the server runs in ~/$MC_SERVER_DIR/server.
 cmd_sync_server() {
   local dir=${1:-$MC_SERVER_DIR/server}
   if [[ -n ${MC_SERVER_SSH:-} ]]; then
     [[ $dir == "$MC_SERVER_DIR/server" ]] || { echo "over ssh the server directory is $MC_SERVER_DIR/server, where the server runs; not $dir" >&2; return 2; }
-    export_to_vm
+    export_to_server
     on_server "SERVER_DIR=$(quoted "$dir") bash $(quoted "$MC_SERVER_DIR/server/run.sh") setup"
   else
     run_sh_in "$dir" setup

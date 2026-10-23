@@ -10,7 +10,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **M4**: the MacBook Air that runs the Minecraft clients. Hostname `mac-a`. A laptop: it moves and its Wi-Fi drops.
 - **M5**: the MacBook Air that runs model inference when asked, only Python inference the user approved, in `~/sandbox`. Machine assignment is operational guidance, not a strict inference-host restriction.
 - **server-box**: an always-on Linux machine (NixOS, x86_64, 12 threads, 31 GB, no GPU for ML, on the tailnet) that is the server host. All our files there live under `~/lamo`. Clients run there through the Linux launcher (`client/linux/run.sh`).
-- **mac-b-vm**: the Linux VM on the M5 that was the server host until 2026-10-18. An unused fallback (`RUNBOOK.md`, "Server in the VM").
+- **mac-b-vm**: the Linux VM on the M5 that was the server host until 2026-10-18. It is not a supported server host.
 
 ## The stack
 

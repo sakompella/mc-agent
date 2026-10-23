@@ -326,15 +326,15 @@ class SyncServerTests(unittest.TestCase):
         for line in ("server-port=25666", "rcon.port=25676", "rcon.password=other-secret", f"server-ip={SITE['MC_SERVER_HOST']}"):
             self.assertIn(line, written)
 
-    def test_vm_sync_server_refuses_a_directory_the_unit_does_not_run(self):
+    def test_ssh_sync_server_refuses_a_directory_the_server_does_not_run(self):
         site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@vm"\nMC_SERVER_DIR=clef-server\n'
         done = self.mc("sync-server", "/tmp/elsewhere", site_env=site_env)
         self.assertEqual(done.returncode, 2)
         self.assertIn("over ssh the server directory is clef-server/server", done.stderr)
         self.assertEqual(self.calls.read_text(), "")
 
-    def test_vm_sync_server_copies_the_tracked_files_and_runs_setup_there(self):
-        site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@vm"\nMC_SERVER_UNIT=clef-mc.service\nMC_SERVER_DIR=clef-server\nM5_SSH=other\n'
+    def test_ssh_sync_server_copies_the_tracked_files_and_runs_setup_there(self):
+        site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@vm"\nMC_SERVER_DIR=clef-server\nM5_SSH=other\n'
         done = self.mc("sync-server", site_env=site_env)
         self.assertEqual(done.returncode, 0, done.stderr)
         vm = self.home / "clef-server"
@@ -344,8 +344,8 @@ class SyncServerTests(unittest.TestCase):
         self.assertEqual(set(re.findall(r"^(\w+)=", (vm / "run" / "site.env").read_text(), re.M)), set(SITE))
         self.assertIn(f"rcon.password={SITE['MC_RCON_PASSWORD']}", (vm / "server" / "server.properties").read_text())
         self.assertEqual((vm / "server" / "plugins" / "lamo-telemetry.jar").read_text(), "plugin-jar\n")
-        self.assertTrue((self.home / ".config" / "systemd" / "user" / "clef-mc.service").exists())
-        self.assertIn("systemctl --user daemon-reload", self.calls.read_text())
+        self.assertFalse((self.home / ".config").exists())
+        self.assertNotIn("systemctl", self.calls.read_text())
 
     def test_sync_server_of_a_named_set_builds_its_server_from_its_own_file(self):
         set_dir = self.root.parent / "server-b"

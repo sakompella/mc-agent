@@ -1,4 +1,4 @@
-"""tools/mc.sh drives the server in the VM when run/site.env sets MC_SERVER_SSH, else runs the checkout's server/run.sh
+"""tools/mc.sh drives the server over ssh when run/site.env sets MC_SERVER_SSH, else runs the checkout's server/run.sh
 on the files in $MC_SERVER_DIR/server on this Mac. With MC_CLIENT_SSH it drives the client on a Linux host through
 client/linux/run.sh instead of launchd. Runs a copy of mc.sh in a temporary checkout with fake launchctl, curl,
 run.sh and ssh. No game, no network."""
@@ -82,18 +82,8 @@ class LocalServerTests(unittest.TestCase):
         self.assertIn("Done (3.1s)!", self.checkout.mc("logs", "server"))
 
 
-class VmServerTests(unittest.TestCase):
-    def test_status_asks_systemd_in_the_vm(self):
-        with tempfile.TemporaryDirectory() as directory:
-            checkout = Checkout(Path(directory), 'MC_SERVER_SSH="ssh user@vm"\nMC_SERVER_UNIT=clef-mc.service\n')
-            out = checkout.mc("status")
-            self.assertIn("== server (systemd in the VM)", out)
-            self.assertIn("ssh user@vm systemctl --user show clef-mc.service -p ActiveState -p SubState -p MainPID -p NRestarts", checkout.recorded())
-            self.assertNotIn("run.sh status", checkout.recorded())
-
-
 class SshRunShServerTests(unittest.TestCase):
-    """MC_SERVER_SSH without MC_SERVER_UNIT: the server's own copy of run.sh, run through ssh."""
+    """MC_SERVER_SSH runs the server's own copy of run.sh through ssh."""
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
