@@ -15,7 +15,8 @@ Agents and the workers they start need a few standing rules for how to work in t
 Workers and verification:
 
 - Workers are Opus (`claude/claude-opus-5-5`) or Sol (`gpt/gpt-6.1-sol`), at up to medium effort. High effort is for hard tasks only.
-- Code changes are cross-reviewed by Opus and Sol until both approve. Docs-only changes need one review, by Sonnet (`claude/claude-sonnet-5-5`) at low effort, and no Sol review (the user, 2026-10-23). Then it is merged with an explicit `--no-ff` merge commit (the user, 2026-10-23).
+- A code change gets one reviewer from the other model family than its writer: Sol reviews what Opus writes, Opus reviews what Sol writes, until the reviewer approves. Small code changes need no review. Docs changes, especially straightforward ones, need no review subagent; the coordinating agent checks them itself.
+- A branch with several commits lands with an explicit `--no-ff` merge commit. A single small commit lands on main directly, with no merge commit.
 - Verify every worker's output yourself before reporting. Run the tests, read the diffs and check live state.
 
 Commits:
