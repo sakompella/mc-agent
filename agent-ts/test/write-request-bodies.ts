@@ -19,7 +19,8 @@ import { fixedRunBodies } from "./request-bodies.ts";
  * description (#13): the main model's seven bodies changed in that one sentence. It was rewritten for the Decider's new model id
  * (`perplexity/pplx-decider-v1.2`, replacing v1.1 27B): only `model` changed, in the Decider's request bodies. It was rewritten for the claim that is
  * recorded when made (#24): one `say` result in the seventh main body. It was rewritten for the `reconsider` tool (#26): the main model's seven bodies
- * gained the tool after `say`.
+ * gained the tool after `say`. It was rewritten for the 5000 ms `interact` hold: the main model's seven bodies changed in that tool's
+ * description and its allowed `ms` values.
  *
  * When a request changes on purpose, rewrite the file in place and say in the commit what changed:
  *

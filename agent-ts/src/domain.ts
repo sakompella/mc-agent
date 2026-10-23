@@ -69,7 +69,7 @@ export type MotorCapability = "move" | "look" | "interact" | "ui";
 
 export const MOVE_MS = [250, 500, 1000] as const;
 
-export const INTERACT_MS = [250, 500, 1000, 2000] as const;
+export const INTERACT_MS = [250, 500, 1000, 2000, 5000] as const;
 
 export const LOOK_OVER_MS = [0, 200, 400] as const;
 
