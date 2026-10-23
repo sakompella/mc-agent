@@ -42,6 +42,8 @@ const heldKeys = (intent: MotorIntent): readonly BridgeKey[] | null => {
 
 	if (intent.kind === "hold-interaction") return [intent.button];
 
+	if (intent.kind === "keys") return intent.keys;
+
 	return null;
 };
 

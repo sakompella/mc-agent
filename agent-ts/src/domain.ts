@@ -18,6 +18,7 @@ import type {
 	VisualAnchorId,
 } from "./ids.ts";
 import type { ChatArrival, ChatCursor } from "./chat.ts";
+import type { BridgeKey } from "./port.ts";
 import type { ScreenKind, ScreenState } from "./screen.ts";
 
 // Time is the process clock of one boot (`Instant`), or UTC text on records. The `boot` event clears every stored instant.
@@ -102,7 +103,9 @@ export type MotorIntent =
 	| { kind: "hold-interaction"; button: "attack" | "use"; duration: InteractionDuration; anchor: VisualAnchorId | null }
 	| { kind: "tap"; key: TapKey }
 	| { kind: "ui-click"; at: ClickTarget; button: "left" | "right"; modifier: "none" | "shift"; screenEvidence: ObservationId }
-	| { kind: "stop" };
+	| { kind: "stop" }
+	/** Holds exactly these keys: the programming agent's `move` (mcsdk), which can walk forward and strafe at once, and sprint. The controller agent never sends it. */
+	| { kind: "keys"; keys: readonly BridgeKey[] };
 
 export type StopCondition =
 	| { kind: "screen-changed" }

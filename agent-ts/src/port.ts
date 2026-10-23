@@ -9,7 +9,7 @@ import type { ScreenState } from "./screen.ts";
 
 /** The game-facing protocol of section 7 of the design. The real bridge speaks it in stage 3. The simulator speaks it now. */
 
-export type BridgeKey = "forward" | "back" | "left" | "right" | "jump" | "sneak" | "attack" | "use";
+export type BridgeKey = "forward" | "back" | "left" | "right" | "jump" | "sneak" | "sprint" | "attack" | "use";
 
 /** One bounded input. A `hold` replaces the held state; it is not queued behind earlier holds. */
 export type BridgeInput =
