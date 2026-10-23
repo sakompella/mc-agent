@@ -30,6 +30,9 @@ const LookArgs = { yaw: Type.Number({ minimum: -180, maximum: 180 }), pitch: Typ
 
 const ObserveArgs = { reads: Type.Optional(Type.Array(HelperRead, { maxItems: 3 })) };
 
+/** Chat as a player can type it: not blank, no control character, DEL or section sign (the server disconnects a client that sends one). */
+const ChatText = Type.String({ maxLength: 256, pattern: "^[^\\u0000-\\u001f\\u007f\\u00a7]*[^\\s\\u0000-\\u001f\\u007f\\u00a7][^\\u0000-\\u001f\\u007f\\u00a7]*$" });
+
 const SANDBOX_SCHEMAS = [
 	...AI_SCHEMAS,
 	closed("ping", {}),
@@ -38,8 +41,7 @@ const SANDBOX_SCHEMAS = [
 	EventsReadSchema,
 	closed("move", MoveArgs),
 	closed("look", LookArgs),
-	/** Chat as a player can type it: not blank, no control character, DEL or section sign (the server disconnects a client that sends one). */
-	closed("say", { text: Type.String({ maxLength: 256, pattern: "^[^\\u0000-\\u001f\\u007f\\u00a7]*[^\\s\\u0000-\\u001f\\u007f\\u00a7][^\\u0000-\\u001f\\u007f\\u00a7]*$" }) }),
+	closed("say", { text: ChatText }),
 	closed("stop", {}),
 	closed("interact", InteractArgs),
 	closed("gui.click", GuiClickArgs),
@@ -49,7 +51,36 @@ const SANDBOX_SCHEMAS = [
 
 const ExecutionRef = { execution: Type.String({ minLength: 1, maxLength: 64 }) };
 
-const RUNTIME_SCHEMAS = [closed("execution.register", {}), closed("execution.end", ExecutionRef), closed("execution.endIdle", ExecutionRef), closed("control.grant", ExecutionRef), closed("control.revoke", ExecutionRef)] as const;
+const SpanRef = Type.Union([Type.String({ minLength: 1, maxLength: 64 }), Type.Null()]);
+
+/** The span a runtime request hangs under in the trace: the main loop's tool call that asked for it, or none. */
+const Parent = { parent: SpanRef };
+
+/** A span or event of the runtime's own, which the broker writes into the trace as the run's one writer. */
+const RuntimeTraceLine = Type.Object(
+	{
+		execution: Type.Union([Type.String({ maxLength: 64 }), Type.Null()]),
+		span: Type.String({ minLength: 1, maxLength: 64 }),
+		...Parent,
+		kind: Type.Union([Type.Literal("turn"), Type.Literal("tool-call"), Type.Literal("papercut"), Type.Literal("event")]),
+		name: Type.String({ minLength: 1, maxLength: 128 }),
+		start: Type.String(),
+		end: Type.Union([Type.String(), Type.Null()]),
+		status: Type.Union([Type.Literal("ok"), Type.Literal("refused"), Type.Literal("error"), Type.Literal("unknown")]),
+		attrs: Type.Record(Type.String(), Type.Unknown()),
+	},
+	{ additionalProperties: false },
+);
+
+const RUNTIME_SCHEMAS = [
+	closed("execution.register", { parent: Type.Optional(SpanRef) }),
+	closed("execution.end", ExecutionRef),
+	closed("execution.endIdle", ExecutionRef),
+	closed("control.grant", ExecutionRef),
+	closed("control.revoke", ExecutionRef),
+	closed("trace.write", { line: RuntimeTraceLine }),
+	closed("say", { text: ChatText, ...Parent }),
+] as const;
 
 /**
  * Everything a sandboxed program may ask the broker, on the socket mounted into the container. The set is closed: a kind that is not here is refused, and no kind starts a process or a container.
@@ -95,6 +126,9 @@ export type RuntimeResults = {
 	"control.grant": { previous: string | null };
 	/** Whether the execution held control until now. */
 	"control.revoke": { revoked: boolean };
+	"trace.write": { span: string };
+	/** The main loop's chat. Chat holds no key, so it needs no control. */
+	say: ActionOutcome;
 };
 
 const PHASE = { validation: Type.Literal("validation"), ownership: Type.Literal("ownership"), application: Type.Literal("application"), dispatch: Type.Literal("dispatch") };

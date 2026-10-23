@@ -28,12 +28,12 @@ const MAX_LINE_CHARS = 64 * 1024;
  * A program the runtime registered: a REPL evaluation or a job. Its token binds one connection with `hello` and is then spent.
  * `span` is the execution's span; every request of the execution hangs under it. `answering` counts its requests not answered yet.
  */
-type Execution = { id: string; span: string; startedAt: string; token: string | null; ended: boolean; sockets: Set<Socket>; said: number; modelCalls: Set<Promise<unknown>>; answering: number };
+type Execution = { id: string; span: string; parent: string | null; startedAt: string; token: string | null; ended: boolean; sockets: Set<Socket>; said: number; modelCalls: Set<Promise<unknown>>; answering: number };
 
 type Connection = { execution: Execution | null };
 
-/** One answer and how its trace line reads. */
-type Answered<Results> = { response: Response<Results>; kind: TraceLine["kind"]; name: string; status: TraceLine["status"]; attrs: Record<string, Json> };
+/** One answer and how its trace line reads. `parent` is the span a runtime request hangs under; `line` is the whole trace line of a request that is one. */
+type Answered<Results> = { response: Response<Results>; kind: TraceLine["kind"]; name: string; status: TraceLine["status"]; attrs: Record<string, Json>; parent?: string | null; line?: Omit<TraceLine, "run"> };
 
 export type BrokerOptions = {
 	run: string;
@@ -127,6 +127,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	const byToken = new Map<string, Execution>();
 	const connections = new WeakMap<Socket, Connection>();
 	const control = new Ownership<Execution>(game);
+	let mainSaid = 0;
 
 	/** Whether the line reached the trace. A line that did not is reported on stderr. */
 	const write = (line: Omit<TraceLine, "run">): boolean => {
@@ -261,7 +262,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 		for (const socket of execution.sockets) socket.end(`${JSON.stringify(refusalOf(null, { code: "execution-ended", message: "this execution has ended" }))}\n`);
 		await Promise.all(execution.modelCalls);
-		write({ execution: execution.id, span: execution.span, parent: null, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: {} });
+		write({ execution: execution.id, span: execution.span, parent: execution.parent, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: {} });
 	};
 
 	const answerRuntime = async (request: RuntimeRequest): Promise<Answered<RuntimeResults>> => {
@@ -270,7 +271,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		switch (request.kind) {
 			case "execution.register": {
 				const token = crypto.randomUUID().replaceAll("-", "");
-				const execution: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), startedAt: now().toISOString(), token, ended: false, sockets: new Set(), said: 0, modelCalls: new Set(), answering: 0 };
+				const execution: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), parent: request.parent ?? null, startedAt: now().toISOString(), token, ended: false, sockets: new Set(), said: 0, modelCalls: new Set(), answering: 0 };
 
 				executions.set(execution.id, execution);
 				byToken.set(token, execution);
@@ -315,6 +316,19 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 				return { response: { id, ok: true, result: { revoked } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id, revoked } };
 			}
+
+			case "trace.write": {
+				const { line } = request;
+
+				// SAFETY: the line was parsed from JSON, so its attributes are JSON.
+				return { response: { id, ok: true, result: { span: line.span } }, kind: line.kind, name: line.name, status: line.status, attrs: {}, line: { ...line, attrs: line.attrs as Record<string, Json> } };
+			}
+
+			case "say": {
+				const outcome = await game.say(`main.say${++mainSaid}`, request.text);
+
+				return { response: { id, ok: true, result: outcome }, kind: "game-action", name: "say", status: outcomeStatus(outcome), attrs: { text: request.text, ...outcomeAttrs(outcome) }, parent: request.parent };
+			}
 		}
 	};
 
@@ -322,10 +336,10 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		const start = now().toISOString();
 		const request = parseRuntimeRequest(line);
 		const answered = request.isOk() ? await answerRuntime(request.value) : refused<RuntimeResults>(request.error.id, refusalFields(request.error), "request");
+		const traced = write(answered.line ?? { execution: null, span: spanId(), parent: answered.parent ?? null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs });
+		const response = traced || answered.line === undefined ? answered.response : refusalOf(answered.response.id, { code: "trace-failed", message: "the trace file could not be written" });
 
-		write({ execution: null, span: spanId(), parent: null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs });
-
-		return `${JSON.stringify(answered.response)}\n`;
+		return `${JSON.stringify(response)}\n`;
 	};
 
 	/** A program that dies or hangs up lets go of the keys at once, not when the runtime notices. */
