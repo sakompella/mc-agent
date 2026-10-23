@@ -9,7 +9,7 @@ Rules:
 
 - New decisions an agent makes go in `ai-approved/`.
 - Move an ADR to `human-approved/` only when the user explicitly approves it, and update its `Approved by` line with who and when.
-- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0042.
+- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0046.
 - Update a decision in place when it changes. An ADR merged into another is deleted and its references repointed; git history keeps it. ADRs list current decisions only.
 - ADRs govern production defaults and record why (the user, 2026-10-20). A test may break any ADR behind a switch that is off by default; decisions need test evidence. Ask the user only when a change would make such a test the default.
 - ADRs hold no machine-specific facts: no host names, addresses or per-machine paths. Name a role (client machine, server host, inference host); which machine holds it lives in `RUNBOOK.md` and `CONTEXT.md`.
@@ -18,7 +18,7 @@ Rules:
 |---|---|---|
 | [0003](human-approved/0003-paper-vanilla-server.md) | Paper server that plays like vanilla | user |
 | [0004](human-approved/0004-client-settings.md) | Client settings, field of view 90 included | user |
-| [0005](human-approved/0005-player-name.md) | The agent player is `lamo` | user |
+| [0005](human-approved/0005-player-name.md) | The agent player's name is per set; today it is `lamo` | user |
 | [0006](human-approved/0006-v0-1-one-model.md) | v0.1: one model is the whole agent | user |
 | [0007](human-approved/0007-model-route.md) | Model calls go through configured endpoints | user |
 | [0009](human-approved/0009-repo-and-tracking.md) | One repo, GitHub issues, ADRs split by approval | user |
@@ -45,3 +45,7 @@ Rules:
 | [0035](human-approved/0035-opus-mind-mode-text-mind-actions-to-movement.md) | Opus is the mind by default; the mind knows the action mode; movement hears of the mind's direct actions | user |
 | [0037](human-approved/0037-mind-and-movement-switch-action-mode.md) | The mind and movement switch action mode; cruise reviews hear damage | user |
 | [0039](human-approved/0039-gui-click-at-a-point.md) | GUI input may name a screen point or an inventory slot | user |
+| [0042](ai-approved/0042-agent-writes-its-own-programs.md) | The agent writes its own programs over fair plumbing (direction, not built) | pending |
+| [0043](ai-approved/0043-three-ai-apis.md) | Three AI APIs for agent code: clean-context LLM, typed decision, fork (not built) | pending |
+| [0044](ai-approved/0044-actions-report-input-not-effect.md) | Actions report that input was sent, never its effect (not built) | pending |
+| [0045](ai-approved/0045-agent-code-in-rootless-container-with-broker.md) | Agent code runs in a rootless container; a broker holds every secret (not built) | pending |

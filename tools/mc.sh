@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Persistent Minecraft stack. The hidden client runs on this Mac as a user LaunchAgent. Settings come from run/site.env.
+# With MC_CLIENT_SSH set, the client runs instead on the Linux host it reaches (server-box), in cage, through client/linux/run.sh in the
+# checkout MC_CLIENT_DIR there (git is its sync; the mod jar is built there with run.sh build-mod). MC_CLIENT_ENV, MC_CLIENT_NODE and
+# MC_CLIENT_PORT are the env file to source, the render node number and the bridge port. The guard and client memory log are Mac-only.
 # With MC_SERVER_SSH set, the dedicated server runs on the Linux host it reaches: as the systemd user unit MC_SERVER_UNIT when that
 # is set (the VM), else with the copy of server/run.sh that sync-server put in ~/$MC_SERVER_DIR/server there (server-box).
 # Without it, the server runs on this Mac: this checkout's server/run.sh with its files in $MC_SERVER_DIR/server (default: this checkout).
@@ -65,6 +68,44 @@ else
   server_log() { cat "$(console_log)"; }
   server_tail() { tail -n 20 ${1:+-F} "$(console_log)"; }
 fi
+if [[ -n ${MC_CLIENT_SSH:-} ]]; then  # word-split on purpose: MC_CLIENT_SSH is a command line
+  CLIENT_DIR=${MC_CLIENT_DIR:?MC_CLIENT_DIR must name the checkout on the client host}
+  on_client() { $MC_CLIENT_SSH "${MC_CLIENT_ENV:+. $(quoted "$MC_CLIENT_ENV") && }$*"; }
+  client_run() { local verb=$1; shift; on_client "bash $(quoted "$CLIENT_DIR/client/linux/run.sh") $verb --name $PLAYER --port ${MC_CLIENT_PORT:-8766}${*:+ $*}"; }
+  client_where="cage on the client host over ssh"
+  client_prepare() { :; }
+  bridge_where="127.0.0.1:${MC_CLIENT_PORT:-8766} on the client host (token: run/client/$PLAYER/bridge-token there)"
+  client_start() {
+    if client_run status >/dev/null; then echo "client already running"
+    else client_run start --node "${MC_CLIENT_NODE:-128}" --server "${MC_SERVER_HOST:-127.0.0.1}:${MC_SERVER_PORT:-25565}"; fi
+  }
+  client_stop() { client_run stop; }
+  client_state() { echo "  $(client_run status)"; }
+  client_tail() { on_client "tail -n 20 ${1:+-F }$(quoted "$CLIENT_DIR/run/client/$PLAYER/client.log")"; }  # $1 non-empty: follow
+  bridge_health() { client_run health; }
+else
+  client_where="launchd"
+  bridge_where="$BRIDGE (token: $RUN/bridge-token)"
+  client_prepare() { python3 "$ROOT/tools/mc_plists.py" >/dev/null; }  # before the server starts, so a failure leaves nothing running
+  client_start() {
+    retire_old_agent
+    if [[ -n $(agent_pid client || true) ]]; then
+      echo "client already running"
+    else
+      load_agent client
+      launchctl kickstart -k "$DOMAIN/$(label client)"
+    fi
+  }
+  client_stop() {
+    unload_agent client
+    retire_old_agent
+    pkill -f 'tools/guard/guard' 2>/dev/null || true
+    pkill -9 -f 'lamo.handshake=' 2>/dev/null || true  # a game left behind by a dead guard
+  }
+  client_state() { launchctl print "$DOMAIN/$(label client)" 2>/dev/null | grep -E '^\s(state|pid|last exit code|runs) =' || echo "  not loaded"; }
+  client_tail() { tail -n 20 ${1:+-F} "$RUN/logs/client.log"; }
+  bridge_health() { bridge_get /health; }
+fi
 is_loaded() { launchctl print "$DOMAIN/$(label "$1")" >/dev/null 2>&1; }
 guard_log() { ls -t "$ROOT"/logs/hidden-client/guard-world-*.jsonl 2>/dev/null | head -1; }
 
@@ -99,7 +140,7 @@ wait_for() {  # seconds, description, command...
 }
 
 server_done() { server_log | grep 'Done (' >/dev/null; }  # grep -q would close the pipe early; pipefail then fails
-bridge_up() { bridge_get /health | grep -q '"ok":true'; }
+bridge_up() { bridge_health | grep -q '"ok":true'; }
 
 # Force-loaded chunks keep ticking; a killed eval_gen or live_eval leaves its arenas loaded (3072 chunks once cost ~7 ms per tick).
 set_scene() {
@@ -110,25 +151,19 @@ set_scene() {
 
 cmd_up() {
   mkdir -p "$RUN/logs"
-  python3 "$ROOT/tools/mc_plists.py" >/dev/null
   if [[ -f $RUN/guard-breach.json ]]; then
     echo "clearing an earlier guard breach record:"; head -c 200 "$RUN/guard-breach.json"; echo
     mv "$RUN/guard-breach.json" "$RUN/guard-breach.previous.json"
   fi
+  client_prepare
   server_start
   wait_for 240 "server Done" server_done
   set_scene
-  retire_old_agent
-  if [[ -n $(agent_pid client || true) ]]; then
-    echo "client already running"
-  else
-    load_agent client
-    launchctl kickstart -k "$DOMAIN/$(label client)"
-  fi
+  client_start
   wait_for 180 "bridge /health" bridge_up
   wait_for 60 "player online" player_online
   place_player
-  echo "up. bridge: $BRIDGE (token: $RUN/bridge-token)"
+  echo "up. bridge: $bridge_where"
 }
 
 player_online() { $RCON "list" | grep -qw -- "$PLAYER"; }  # -w: tb_lamo is not lamo
@@ -139,22 +174,22 @@ place_player() {
 }
 
 cmd_down() {
-  unload_agent client
-  retire_old_agent
-  pkill -f 'tools/guard/guard' 2>/dev/null || true
-  pkill -9 -f 'lamo.handshake=' 2>/dev/null || true  # a game left behind by a dead guard
+  local client_status=0
+  client_stop || { client_status=$?; echo "client stop failed (exit $client_status); stopping the server anyway" >&2; }
   server_stop
   unload_agent server  # an old M4 server agent, from before the server moved to the VM
   echo down
+  return "$client_status"
 }
 
 cmd_status() {
-  echo "== client (launchd)"
-  launchctl print "$DOMAIN/$(label client)" 2>/dev/null | grep -E '^\s(state|pid|last exit code|runs) =' || echo "  not loaded"
+  echo "== client ($client_where)"
+  client_state
   echo "== server ($server_where)"
   server_state
   echo "== server address"; echo "  ${MC_SERVER_HOST:-127.0.0.1}:${MC_SERVER_PORT:-25565}"
-  echo "== bridge /health"; bridge_get /health || echo "unreachable"; echo
+  echo "== bridge /health"; bridge_health || echo "unreachable"; echo
+  [[ -z ${MC_CLIENT_SSH:-} ]] || return 0  # the memory log and the guard are Mac-only
   echo "== client memory"; tail -n 3 "$RUN/logs/client-rss.log" 2>/dev/null || echo "  no samples yet"
   echo "== guard"
   local log; log=$(guard_log)
@@ -226,9 +261,10 @@ cmd_logs() {
   local files=()
   case $which in
     server) server_tail ${follow[@]+follow}; return ;;
-    client) files=("$RUN/logs/client.log") ;;
+    client) client_tail ${follow[@]+follow}; return ;;
     guard) files=("$(guard_log)") ;;
-    all) files=("$RUN/logs/client.log" "$(guard_log)") ;;
+    all) [[ -z ${MC_CLIENT_SSH:-} ]] || { client_tail ${follow[@]+follow}; return; }
+         files=("$RUN/logs/client.log" "$(guard_log)") ;;
     *) echo "unknown log: $which" >&2; exit 2 ;;
   esac
   tail -n 20 ${follow[@]+"${follow[@]}"} "${files[@]}"

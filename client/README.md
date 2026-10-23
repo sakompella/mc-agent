@@ -1,6 +1,6 @@
 # Client instances (Minecraft 1.21.11, Fabric loader 0.19.5)
 
-Files only. Nothing here launches the client. `tools/mc.sh up` does, under the guard (`../RUNBOOK.md`).
+Instance files, plus the Linux launcher in `linux/`. On the M4 `tools/mc.sh up` launches the client, under the guard (`../RUNBOOK.md`). On a Linux host `linux/run.sh` does, with no guard (below).
 
 | Instance | Port | Mods |
 |---|---|---|
@@ -26,6 +26,13 @@ Lithium does not need it. `vulkan-min` has no Sodium: Sodium declares `breaks vu
 ## Launch
 `tools/mc.sh up` starts the client. To see the java command, run `python3 client/make_launch_cmd.py sodium-min`, or fill `<WORK_DIR>` and `<SERVER>` in `launch_cmd.txt`. Run a hidden client only through `tools/run_hidden_client.py`, which wraps it in the guard.
 Auto-join comes from `--quickPlayMultiplayer`, set to `MC_SERVER_HOST:MC_SERVER_PORT` in `run/site.env` (the server host, see `../RUNBOOK.md`; default `127.0.0.1:25565`). Add your own JVM flags. Username is the one line in `player_name.txt` (`lamo`), offline.
+
+## Linux launcher
+`linux/run.sh` starts one client under `cage` (headless Wayland, XWayland) on a render node of server-box, detached with a pid file and logs, and stops it again. It takes the player name, bridge port, token file and render node per set, so several clients can run side by side, one per card: `run.sh start --name lamo_a --port 8767 --node 129 --server HOST:PORT`. `--world NAME` joins a singleplayer world instead. Other commands: `setup`, `build-mod`, `stop`, `status`, `health`. `RUNBOOK.md` ("Client on server-box") has the setup, the pinned nixpkgs, and `tools/mc.sh`'s `MC_CLIENT_*` keys.
+
+- Each set gets its own instance in `run/client/<name>/instance/`, built by `setup_instances.py --instance sodium-min --dest ... --port ... --token-file ...` (the same mods, config and `options.txt` as `sodium-min`) and rebuilt on every start. The token file is `run/client/<name>/bridge-token`, made on the first start.
+- `client/main/` is shared, and holds Linux natives on the Linux host. `in_cage.sh` is what runs inside cage: it sets the output to 854x480, points the JVM at the system Mesa and focuses the game window, which XWayland input needs.
+- Not on Linux: the guard and `-Dlamo.hidden` (macOS only). `make_launch_cmd.py` is the M4's command (macOS JDK path and natives); the Linux client is launched through portablemc.
 
 ## Notes
 - `graphicsPreset` is `custom`, with each fast setting written out. 1.21.11 has no `graphicsMode` key.

@@ -1,5 +1,6 @@
 """tools/mc.sh drives the server in the VM when run/site.env sets MC_SERVER_SSH, else runs the checkout's server/run.sh
-on the files in $MC_SERVER_DIR/server on this Mac. Runs a copy of mc.sh in a temporary checkout with fake launchctl, curl,
+on the files in $MC_SERVER_DIR/server on this Mac. With MC_CLIENT_SSH it drives the client on a Linux host through
+client/linux/run.sh instead of launchd. Runs a copy of mc.sh in a temporary checkout with fake launchctl, curl,
 run.sh and ssh. No game, no network."""
 
 import os
@@ -43,10 +44,13 @@ class Checkout:
             executable(self.bin / tool, RECORDING_SCRIPT)
 
     def mc(self, *args: str) -> str:
+        return self.mc_result(*args).stdout
+
+    def mc_result(self, *args: str) -> subprocess.CompletedProcess:
         # HOME too: down removes the client's plist link from ~/Library/LaunchAgents.
         env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "CALLS": str(self.calls), "HOME": str(self.root.parent)}
         env = {k: v for k, v in env.items() if not k.startswith("MC_")}
-        return subprocess.run(["bash", str(self.root / "tools" / "mc.sh"), *args], env=env, capture_output=True, text=True).stdout
+        return subprocess.run(["bash", str(self.root / "tools" / "mc.sh"), *args], env=env, capture_output=True, text=True)
 
     def recorded(self) -> list[str]:
         return self.calls.read_text().splitlines()
@@ -112,6 +116,111 @@ class SshRunShServerTests(unittest.TestCase):
             self.assertIn("ssh host . lamo/env.sh && bash lamo/server/server/run.sh status", ssh_calls)
             self.assertEqual(len(ssh_calls), 2)
             self.assertTrue(all(call.startswith("ssh host . lamo/env.sh && ") for call in ssh_calls))
+
+
+FAKE_PLAYER_LIST = "#!/bin/sh\necho 'There are 1 of a max of 20 players online: lamo'\n"
+# The ssh host's answers: the server is up, and the client is stopped until its run.sh start has been called.
+FAKE_SSH = RECORDING_SCRIPT + r"""started="$(dirname "$CALLS")/started"
+case "$*" in
+  *client/linux/run.sh\ status*) [ -f "$started" ] ;;
+  *client/linux/run.sh\ start*) touch "$started" ;;
+  *client/linux/run.sh\ health*) echo '{"ok":true}' ;;
+  *console-*) echo "[Server thread/INFO]: Done (1.0s)!" ;;
+esac
+"""
+CLIENT_HOST_SITE_ENV = """MC_SERVER_SSH="ssh serverhost"
+MC_SERVER_DIR=lamo/server
+MC_SERVER_HOST=100.1.2.3
+MC_SERVER_PORT=25565
+MC_CLIENT_SSH="ssh clienthost"
+MC_CLIENT_DIR=lamo/mc
+MC_CLIENT_ENV=lamo/env.sh
+MC_CLIENT_NODE=129
+MC_CLIENT_PORT=8771
+"""
+CLIENT_RUN_SH = "bash lamo/mc/client/linux/run.sh"
+
+
+class ClientHostTests(unittest.TestCase):
+    """MC_CLIENT_SSH: the client is run.sh in the client host's checkout, and launchd and the guard stay out of it."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.checkout = Checkout(Path(directory.name), CLIENT_HOST_SITE_ENV)
+        executable(self.checkout.bin / "ssh", FAKE_SSH)
+        executable(self.checkout.bin / "python3", FAKE_PLAYER_LIST)
+
+    def client_calls(self) -> list[str]:
+        return [call for call in self.checkout.recorded() if call.startswith("ssh clienthost")]
+
+    def test_up_starts_the_client_with_its_set_and_server_address(self):
+        self.checkout.mc("up")
+        self.assertIn(f"ssh clienthost . lamo/env.sh && {CLIENT_RUN_SH} start --name lamo --port 8771 --node 129 --server 100.1.2.3:25565", self.checkout.recorded())
+        self.assertFalse([call for call in self.checkout.recorded() if call.startswith(("launchctl", "pkill"))])
+
+    def test_up_names_the_clients_bridge_and_token_file_not_the_macs(self):
+        out = self.checkout.mc("up")
+        self.assertIn("up. bridge: 127.0.0.1:8771 on the client host (token: run/client/lamo/bridge-token there)", out)
+        self.assertNotIn("8766", out)
+
+    def test_down_stops_the_server_even_when_the_client_host_is_unreachable(self):
+        executable(self.checkout.bin / "ssh", RECORDING_SCRIPT + 'case "$1" in clienthost) exit 255 ;; esac\n')
+        result = self.checkout.mc_result("down")
+        self.assertIn("ssh serverhost bash lamo/server/server/run.sh stop", self.checkout.recorded())
+        self.assertIn("down", result.stdout)
+        self.assertEqual(result.returncode, 255)
+
+    def test_up_leaves_a_running_client_alone(self):
+        self.checkout.mc("up")
+        out = self.checkout.mc("up")
+        self.assertIn("client already running", out)
+        self.assertEqual(len([call for call in self.client_calls() if " start " in call]), 1)
+
+    def test_down_succeeds_when_the_client_and_the_server_stop(self):
+        self.assertEqual(self.checkout.mc_result("down").returncode, 0)
+
+    def test_down_stops_the_client_over_ssh_and_never_touches_launchd_or_the_guard(self):
+        self.checkout.mc("down")
+        self.assertIn(f"ssh clienthost . lamo/env.sh && {CLIENT_RUN_SH} stop --name lamo --port 8771", self.checkout.recorded())
+        self.assertFalse([call for call in self.checkout.recorded() if call.startswith("pkill") or "mc.client" in call])
+
+    def test_status_asks_the_client_host_and_has_no_guard_section(self):
+        out = self.checkout.mc("status")
+        self.assertIn("== client (cage on the client host over ssh)", out)
+        self.assertIn(f"ssh clienthost . lamo/env.sh && {CLIENT_RUN_SH} health --name lamo --port 8771", self.checkout.recorded())
+        self.assertNotIn("== guard", out)
+        self.assertFalse([call for call in self.checkout.recorded() if call.startswith("launchctl")])
+
+    def test_client_log_is_read_on_the_client_host(self):
+        self.checkout.mc("logs", "client")
+        self.assertIn("ssh clienthost . lamo/env.sh && tail -n 20 lamo/mc/run/client/lamo/client.log", self.checkout.recorded())
+
+
+class LaunchdClientTests(unittest.TestCase):
+    """Without MC_CLIENT_SSH the client stays a LaunchAgent on this Mac."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.checkout = Checkout(Path(directory.name), "MC_SERVER_HOST=127.0.0.1\nMC_SERVER_DIR=$SERVER_DIR\n")
+
+    def test_status_reads_launchd_and_the_guard(self):
+        out = self.checkout.mc("status")
+        self.assertIn("== client (launchd)", out)
+        self.assertIn("== guard", out)
+        self.assertTrue([call for call in self.checkout.recorded() if call.startswith("launchctl print")])
+
+    def test_up_builds_the_plists_before_it_starts_the_server(self):
+        executable(self.checkout.bin / "python3", "#!/bin/sh\nexit 1\n")
+        result = self.checkout.mc_result("up")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.checkout.recorded(), [])  # not even run.sh status
+
+    def test_down_boots_out_the_agent_and_kills_a_guard_left_behind(self):
+        self.checkout.mc("down")
+        self.assertTrue([call for call in self.checkout.recorded() if call.startswith("pkill")])
+        self.assertFalse([call for call in self.checkout.recorded() if call.startswith("ssh")])
 
 
 if __name__ == "__main__":

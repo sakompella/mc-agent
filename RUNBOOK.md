@@ -2,7 +2,7 @@
 
 The old Clef loop and its check script have been removed. To check today's stack, run a short live eval (`python -m liveeval gold --seconds 60`). Historical setup notes remain in `docs/history/`.
 
-Current machine roles: the M4 is the client machine, server-box the server host, the M5 the inference host.
+Current machine roles: the M4 is the client machine, server-box the server host, the M5 the inference host. Work is moving almost entirely onto server-box (the user, 2026-10-22); until a tracked Linux client launcher exists, the commands below are the current setup (`docs/PROGRAMMING_AGENT.md`, "Machines").
 
 The Paper server runs on `server-box` (NixOS, x86_64, on the tailnet), started over ssh with `server/run.sh` in `~/lamo/server/server`; there is no systemd unit there. See "Server on server-box". The M4 itself can host the server too, and the old VM (`mac-b-vm`, on the M5) is an unused fallback; "Switch the server host" says how to move. The hidden client runs on the M4 as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`, and joins the server over Tailscale. The agent runs on the M4 beside the client. The M5 currently runs user-approved Python inference in `~/sandbox`; this assignment is not a strict inference-host restriction.
 
@@ -20,6 +20,8 @@ tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env
 ```
 
 `mc.sh` reaches the server host with `MC_SERVER_SSH` from `run/site.env`. Without `MC_SERVER_SSH` the server runs on the M4 instead; see "Server on the M4".
+
+`mc.sh` runs the client as a LaunchAgent on the M4 unless `run/site.env` sets `MC_CLIENT_SSH`; then it runs on the Linux host that command reaches, through `client/linux/run.sh`. See "Client on server-box".
 
 `up` is safe to repeat. It sets noon, clear weather, `spawn_mobs false`, `advance_time false`, `advance_weather false`.
 
@@ -127,7 +129,7 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 
 | What | Where |
 | --- | --- |
-| Bridge (HTTP) | `127.0.0.1:8766` on the M4, loopback only (the agent runs beside the client) |
+| Bridge (HTTP) | `127.0.0.1:8766` on the M4, loopback only (the agent runs beside the client). On a Linux client host, `127.0.0.1:<port>` there, one port and token per set ("Client on server-box") |
 | Minecraft server | `MC_SERVER_HOST:MC_SERVER_PORT`, today server-box's Tailscale IP, port 25565. Bound to that address only, offline mode, whitelist on (`lamo`, `owner_player`, and any `tb_` test bot added for a test). |
 | RCON | `MC_SERVER_HOST:MC_RCON_PORT` (25575), same bind. Password: `MC_RCON_PASSWORD` in `run/site.env` (`sync-server` writes it into `server.properties`). |
 | Server files (server-box) | `~/lamo/server/server/`, `~/lamo/server/bench/`, `~/lamo/server/run/site.env` there, written by `sync-server`. |
@@ -157,6 +159,42 @@ tools/mc.sh up
 ```
 
 The agent reads `run/bridge-token` again at each start.
+
+## Client on server-box
+
+`client/linux/run.sh` runs one hidden client on a Linux host with NixOS's system Mesa (server-box), detached like `server/run.sh start`: `setsid`, a pid file, logs. The client runs under `cage` (a headless Wayland compositor with XWayland) on a chosen render node, at 854x480 with the 30 FPS cap from `client/options.template.txt`. The instance is built by `client/setup_instances.py` (the `sodium-min` mods, `config/lamo.json`, `options.txt`), rebuilt on every start.
+
+A set is one client: its own player name, bridge port, token and render node. Its files are in `run/client/<name>/`: `instance/` (the game directory), `bridge-token` (made on the first start, mode 600), `run.pid`, `client.log`, `cage.log`. The bridge listens on `127.0.0.1:<port>` and needs that set's token.
+
+```sh
+source ~/lamo/env.sh                       # caches, temp files and JVM temp dirs under ~/lamo
+client/linux/run.sh setup                  # once: the pinned tools, and Minecraft 1.21.11 with Fabric into client/main
+client/linux/run.sh build-mod              # once, and after mod changes: mod/build/libs/lamo-0.1.0.jar with the pinned JDK
+client/linux/run.sh start --name lamo --port 8766 --node 128 --server 100.x.y.z:25565
+client/linux/run.sh health --name lamo --port 8766    # bridge /health, sending the set's token
+client/linux/run.sh status --name lamo     # running pid N, or stopped (exit 1)
+client/linux/run.sh stop --name lamo       # ends everything the set started; leaves other sets alone
+```
+
+`--name` defaults to `client/player_name.txt`, `--port` to 8766, `--node` to 128 (`/dev/dri/renderD128`; the second card is 129). `start` needs `--server HOST:PORT` (quick play into that server) or `--world NAME` (a singleplayer world in `run/client/<name>/instance/saves/`). A second set is a second call with another `--name`, `--port` and `--node`. Run `setup` before starting sets at the same time, so they do not install the game together. `--token-file FILE` uses a token you made yourself; it must exist (a relative path is taken from the current directory). `start` on a running set does nothing and exits 0. `stop` ends the set's session only when one of its processes names the set's directory in its environment, so a stale `run.pid` never reaches another session. It also ends what is left of a set whose cage died. A second `start` of the same set while the first is still starting is refused.
+
+The tools (cage, wlr-randr, xdotool, curl, python3, portablemc, the X and GL libraries, the JDK) come from one pinned nixpkgs, with the GC root `~/lamo/gcroots/lamo-client`. The JDK must be built against the glibc of the system Mesa in `/run/opengl-driver` (2.44 today); a JDK on an older glibc cannot load it. When a system update moves that glibc, move `NIXPKGS` in `client/linux/run.sh`. XWayland keeps its socket in `/tmp/.X11-unix`, the one thing the launcher puts outside `~/lamo`.
+
+Drive it from the M4 with `tools/mc.sh` by adding to the M4's `run/site.env` (`run/site.env.example` has the comments):
+
+```sh
+MC_CLIENT_SSH="ssh -o ConnectTimeout=10 server-box"
+MC_CLIENT_DIR=lamo/mc-agent-tampering      # the checkout on server-box, relative to its home; update it with git there
+MC_CLIENT_ENV=lamo/env.sh
+MC_CLIENT_NODE=128
+MC_CLIENT_PORT=8766
+```
+
+`up`, `down`, `status` and `logs client` then use `run.sh` there; the player name is `client/player_name.txt` of the checkout `mc.sh` runs from. Without `MC_CLIENT_SSH` nothing changes on the M4.
+
+Checked on server-box on 2026-10-22, in a singleplayer world, without joining the game server: the client started on `renderD128` (`OpenGL / NVE7 / Mesa / 4.3 (Core Profile) Mesa 26.2.5`), `/health` answered on loopback with the token (401 without it), the frame was 854x480, and over 60 s of walking the bridge's `/stats` read a mean of 29.76 FPS (p99 frame time 33.7 ms) at the 30 FPS cap. Two sets at once, one per card, each held 29.8 FPS. `stop` left no process.
+
+Mac only: the guard (`tools/guard/guard`), `-Dlamo.hidden` (the invisible-window mode of `HiddenMode.kt`; cage's output is the hidden screen here), the LaunchAgent plists, `run/logs/client-rss.log`, and `tools/run_hidden_client.py`. `mc.sh status` leaves the guard and memory sections out when the client is remote.
 
 ## Guard and restarts
 
@@ -253,7 +291,7 @@ The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Ta
   ssh server-box nix profile remove jdk21_headless python3      # the old profile installs, once the server runs without them
   ```
 
-- Client test (2026-10-18 and 2026-10-19, approved by the user as an exception to clients only on the M4): both Quadro K420 cards ran the 1.21.11 client headless at 854x480 with hardware GL, each holding the 30 FPS cap, under `cage` in `~/lamo/sandbox/`. Report: `_research/hp_client_test.md` (local only). Whether the agent moves to server-box is being tested.
+- Client test (2026-10-18 and 2026-10-19, approved by the user as an exception to clients only on the M4): both Quadro K420 cards ran the 1.21.11 client headless at 854x480 with hardware GL, each holding the 30 FPS cap, under `cage` in `~/lamo/sandbox/`. Report: `_research/hp_client_test.md` (local only). The tracked launcher (`client/linux/run.sh`, "Client on server-box") replaces that wrapper. Whether the agent moves to server-box is being tested.
 - Undo: `tools/mc.sh down` (or `ssh server-box '. lamo/env.sh && bash lamo/server/server/run.sh stop'`), then remove `~/lamo` there. That removes the world too; copy `~/lamo/server/server/world*` and `logs/` off first.
 
 ## Sandbox on server-box
