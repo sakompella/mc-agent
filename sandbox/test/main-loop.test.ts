@@ -164,6 +164,28 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await t.stop();
 	}, 60_000);
 
+	test("a reply that failed with a 429 is a turn with status error that names the error, and the retried reply follows it", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, input: ["text"] }] });
+		const models = createModels();
+		const rateLimited = `429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}`;
+
+		faux.setResponses([fauxAssistantMessage([], { stopReason: "error", errorMessage: rateLimited }), fauxAssistantMessage(fauxText("ok"))]);
+		models.setProvider(faux.provider);
+		const loop = await openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models, model: MODEL, alias: "main", instructions: "You play.", disabled: [] });
+		const turns = () => readTrace(t.runtime.layout.trace).filter((line) => line.kind === "turn");
+
+		await loop.deliver({ kind: "user", text: "walk" });
+		await until(() => turns().length === 2);
+		await loop.stop();
+
+		expect(turns()).toMatchObject([
+			{ status: "error", attrs: { stopReason: "error", error: rateLimited } },
+			{ status: "ok", attrs: { stopReason: "stop", error: null } },
+		]);
+		await t.stop();
+	}, 60_000);
+
 	test("a tool whose runtime call throws still gets its tool-call span, with status error", async () => {
 		const t = await simRuntime({ about: ABOUT });
 		const model = scriptedModel((heard) => (heard === "User message: greet" ? [fauxToolCall("say", { text: "hello" })] : []));

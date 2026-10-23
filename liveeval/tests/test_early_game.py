@@ -737,7 +737,7 @@ PROGRAMMING_AGENT = textwrap.dedent(
         return {"run": flags["--run-id"], "execution": None, "span": "s", "parent": None, "kind": kind, "name": name, "start": "t", "end": "t", "status": status, "attrs": attrs}
     trace = [
         line("turn", "main", cost=0, error=None),
-        line("turn", "main", "error", cost=0, error="429 rate_limit_error" if "--refused" in sys.argv else "aborted"),
+        line("turn", "main", "error", cost=0, error='429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}' if "--refused" in sys.argv else "aborted"),
         line("tool-call", "repl_eval"), line("tool-call", "repl_eval", "error"), line("tool-call", "repl_eval", "refused", error="ToolDisabled"),
         line("tool-call", "program_run"),
         line("game-action", "move", command="c1"), line("game-action", "look", command="c2"), line("game-action", "gui.click", "error", error="StaleScreen"),
