@@ -47,11 +47,13 @@ class BlockWorld:
                 return f"That position is too large (maximum is {self.limit}, specified {volume(source)})"
             moved = {(x - source[0] + target[0], y - source[1] + target[1], z - source[2] + target[2]): self.blocks.get((x, y, z), "air") for x, y, z in cells(source)}
             self.blocks.update(moved)
+            return f"Successfully cloned {volume(source)} blocks"
         elif text.startswith("fill"):
             box = tuple(numbers[:6])
             if volume(box) > self.limit:
                 return f"That position is too large (maximum is {self.limit}, specified {volume(box)})"
             self.blocks.update({cell: text.split()[7] for cell in cells(box)})
+            return f"Successfully filled {volume(box)} blocks"
         return ""
 
     def region(self) -> dict:
@@ -113,9 +115,9 @@ class Backup(unittest.TestCase):
 
     def test_the_default_region_is_the_arena_box_alone_in_one_clone(self):
         with mock.patch.object(run, "CLONE_LIMIT", 32768):
-            rcon = mock.Mock()
+            rcon = BlockWorld(limit=run.CLONE_LIMIT)
             run.save_world(rcon)
-        clones = [call.args[0] for call in rcon.command.call_args_list if call.args[0].startswith("clone")]
+        clones = [command for command in rcon.sent if command.startswith("clone")]
         x0, y0, z0, x1, y1, z1 = run.BOX
         self.assertEqual(clones, [f"clone {x0} {y0} {z0} {x1} {y1} {z1} {x0 + run.BACKUP_DX} {run.BACKUP_Y} {z0}"])
         self.assertEqual(json.loads(run.CHANGES.read_text()), {"box": list(run.BOX), "backup_dx": run.BACKUP_DX})
@@ -128,6 +130,26 @@ class Backup(unittest.TestCase):
         run.restore_world(self.world)
         self.assertIn("forceload remove 10 20 17 27", self.world.sent)
         self.assertIn(f"forceload remove {10 + run.BACKUP_DX} 20 {17 + run.BACKUP_DX} 27", self.world.sent)
+
+    def refuse_clones(self, reply: str = "That position is not loaded"):
+        command = self.world.command
+        self.world.command = lambda text: reply if text.startswith("clone") else command(text)
+
+    def test_a_save_whose_clone_fails_is_reported_and_leaves_no_record(self):
+        self.refuse_clones()
+        with self.assertRaisesRegex(run.UnexpectedReply, "not loaded"):
+            run.save_world(self.world, region=REGION)
+        self.assertFalse(run.CHANGES.exists(), "a record would make a restore copy the unsaved backup over the region")
+
+    def test_a_restore_whose_clone_fails_is_reported_and_keeps_the_backup_and_the_record(self):
+        run.save_world(self.world, region=REGION)
+        self.world.sent.clear()
+        self.refuse_clones()
+        with self.assertRaisesRegex(run.UnexpectedReply, "not loaded"):
+            run.restore_world(self.world)
+        self.assertTrue(run.CHANGES.exists())
+        self.assertFalse([c for c in self.world.sent if c.startswith("fill")], "the backup is not cleared")
+        self.assertNotEqual(self.world.outside(), {}, "the backup is still there")
 
 
 if __name__ == "__main__":

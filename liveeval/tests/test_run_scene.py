@@ -11,7 +11,7 @@ from unittest import mock
 
 from liveeval import run, server_telemetry
 from liveeval.scene import Scene
-from liveeval.tests.fake_server import answer_respawn_query
+from liveeval.tests.fake_server import answer_respawn_query, answer_world_copy
 
 AGENT = textwrap.dedent(
     """
@@ -104,7 +104,7 @@ class FakeRcon:
             x, y, z, yaw, pitch = spawnpoint.split()[2:]
             FakeRcon.respawn = f'lamo has the following entity data: {{dimension: "{dimension}", forced: 1b, pitch: {float(pitch)}f, pos: [I; {x}, {y}, {z}], yaw: {float(yaw)}f}}'
             return f"Set spawn point to {x}, {y}, {z} [{yaw}] in {dimension} for lamo"
-        return ""
+        return answer_world_copy(text)
 
 
 class RunScene(unittest.TestCase):

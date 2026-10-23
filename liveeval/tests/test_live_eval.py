@@ -11,6 +11,7 @@ from liveeval import run as live_eval
 from liveeval import server_telemetry
 from liveeval.run import Sample, arena_lock, lava_entry_times, save_world, score, score_on_server, time_to_reach, write_positions
 from liveeval.scene import Scene
+from liveeval.tests.fake_server import answer_world_copy
 
 LAVA, GOLD_SCENE, CLIFF = Scene.from_seed("lava", 0), Scene.from_seed("gold", 0), Scene.from_seed("cliff", 1)
 OUT, IN = Sample(0.0, 894.5, 77.0, 103.5), Sample(0.0, 898.5, 76.5, 103.5)  # the pool is x 898 to 902, z 103 to 107
@@ -133,7 +134,7 @@ class RecordingRcon:
 
     def command(self, text):
         self.sent.append(text)
-        return ""
+        return answer_world_copy(text)
 
 
 class SaveWorldTest(unittest.TestCase):

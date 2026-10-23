@@ -13,3 +13,8 @@ def answer_respawn_query(stored: str, command: str) -> str:
     field = path.removeprefix("respawn.")
     found = re.search(rf"[{{ ]{field}: (\[I; [^\]]*\]|[^,}}]*)", stored)
     return f"{data}{found.group(1)}" if found else f"Found no elements matching {path}"
+
+
+def answer_world_copy(command: str) -> str:
+    """What the server answers a `clone` or `fill` that worked, and "" for any other command."""
+    return {"clone": "Successfully cloned 1 blocks", "fill": "Successfully filled 1 blocks"}.get(command.split()[0], "")

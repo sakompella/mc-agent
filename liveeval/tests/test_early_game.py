@@ -16,7 +16,7 @@ from unittest import mock
 from liveeval import area, early_game, run
 from liveeval.early_game import TASKS, Agent, Human
 from liveeval.scene import ARENA_BOX, Scene
-from liveeval.tests.fake_server import answer_respawn_query
+from liveeval.tests.fake_server import answer_respawn_query, answer_world_copy
 
 HUMAN = "human_a"
 SCENE = Scene.from_seed("early_game", 1)
@@ -115,7 +115,7 @@ class FakeWorld:
             return f"Set spawn point to {x}, {y}, {z} [{yaw}] in minecraft:overworld for {self.player}"
         if text.startswith("scoreboard players get"):
             return f"Can't get value of deaths for {self.player}; none is set"
-        return ""
+        return answer_world_copy(text)
 
 
 def at(seconds: float, change: Callable[[FakeWorld], None]) -> tuple[float, Callable[[FakeWorld], None]]:

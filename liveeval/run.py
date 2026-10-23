@@ -306,6 +306,14 @@ def clone_command(source: Box, target: Box) -> str:
     return f"clone {' '.join(map(str, source))} {' '.join(map(str, target[:3]))}"
 
 
+def clone(rcon: Rcon, source: Box, target: Box) -> None:
+    """Raises UnexpectedReply when the server did not clone, so a failed copy is never taken for a backup, or for a restore that may delete the record."""
+    command = clone_command(source, target)
+    reply = rcon.command(command)
+    if "Successfully cloned" not in reply:
+        raise UnexpectedReply(f"`{command}` did not work: {reply[:200]}")
+
+
 def save_world(rcon: Rcon, *, region: Box = BOX, inventory_check: bool = False) -> None:
     """Copy `region` to the far backup box, then record that, so `restore` is exact. A crash before the record leaves only a harmless copy.
 
@@ -319,7 +327,7 @@ def save_world(rcon: Rcon, *, region: Box = BOX, inventory_check: bool = False) 
     rcon.command(f"forceload add {x0} {z0} {x1} {z1}")
     rcon.command(f"forceload add {bx0} {z0} {bx1} {z1}")
     for slab in slabs(region):
-        rcon.command(clone_command(slab, in_backup(slab, region)))
+        clone(rcon, slab, in_backup(slab, region))
     CHANGES.parent.mkdir(parents=True, exist_ok=True)
     CHANGES.write_text(json.dumps({"box": region, "backup_dx": BACKUP_DX}))
 
@@ -336,6 +344,8 @@ def restore_world(rcon: Rcon, *, inventory_check: bool = False) -> None:
 
 
 def restore_box(rcon: Rcon) -> None:
+    """Clone the region back, and only then clear the backup and drop the record. A clone that fails raises before that, so the record and the
+    backup stay for the next restore."""
     if not CHANGES.exists():
         return
     region: Box = tuple(json.loads(CHANGES.read_text()).get("box", BOX))  # a record without a region is from before regions: the arena box
@@ -343,7 +353,7 @@ def restore_box(rcon: Rcon) -> None:
     bx0, _, _, bx1, _, _ = backup_corner(region)
     rcon.command(f"kill @e[type=minecraft:item,x={x0},y={y0},z={z0},dx={x1 - x0 + 1},dy={y1 - y0 + 1},dz={z1 - z0 + 1}]")  # drops a run left on the floor
     for slab in slabs(region):
-        rcon.command(clone_command(in_backup(slab, region), slab))
+        clone(rcon, in_backup(slab, region), slab)
     for slab in slabs(region):
         rcon.command(f"fill {' '.join(map(str, in_backup(slab, region)))} air")
     rcon.command(f"forceload remove {bx0} {z0} {bx1} {z1}")

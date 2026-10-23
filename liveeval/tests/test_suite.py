@@ -9,6 +9,7 @@ from unittest import mock
 
 from liveeval import sheet, suite
 from liveeval.scene import FAMILIES, Scene
+from liveeval.tests.fake_server import answer_world_copy
 
 
 class SuiteFile(unittest.TestCase):
@@ -89,7 +90,7 @@ class Rcon:
 
     def command(self, text):
         self.sent.append(text)
-        return ""
+        return answer_world_copy(text)
 
 
 class Capture(unittest.TestCase):
