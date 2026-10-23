@@ -114,6 +114,8 @@ python -m liveeval spatial report --to /tmp/spatial.md
 
 Labels come from the scene and the server's per-tick pose, never from a model, and never reach the agent. `ask` stops paying the Decider at $0.10 for the whole probe. `build` refuses to replace a manifest that answers already refer to.
 
+The client's FOV went from 70 to 90 on 2026-10-15 (ADR-0004), and each run's `result.json` records `vertical_fov` (a run without it was captured at 70). `spatial build` skips runs from another FOV, `spatial relabel` refuses a set from another FOV, and the default set is `spatial-v2`. The offline eval images in `eval/` were made at 70, and `tools/eval_gen.py` places its left and right golds for 70. A built instance keeps its old `options.txt` until `client/setup_instances.py` rebuilds it or its `fov` line is edited.
+
 ## Server variant
 
 The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 54846016 bytes).

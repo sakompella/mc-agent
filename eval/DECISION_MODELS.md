@@ -474,3 +474,16 @@ Consequence for the new rows: pplx and Cloudflare 27B beat the 81.25% category-m
 | Offline eval runs | Local Clef-Flash 4-bit | Works without network. Use `compact` (54.9% action). Only the eval uses it; the agent runs no local model |
 
 Before trusting any of them near hazards: fix the schema leak in the action question and re-score on fresh scenes. The bridge input expiry exists now. Hostile and hazard leaks are fixed in perception-v2 only.
+
+## Options as of 2026-10-20 (moved from ADR-0019)
+
+These results screen candidates; they do not substitute for paired live runs. HTTP concurrency and local timing boundaries differ.
+
+| Option | Evidence and role today |
+|---|---|
+| Pinned Decider v1.2 | Current default. 125/144 acceptable `instinct_v1` actions in each stored run; p50/p95 0.48/0.60 s in the stored concurrency-10 HTTP run. |
+| Mercury Decide | Backup. 127/144 and 125/144; p50/p95 0.42/0.54 s in the stored HTTP run. |
+| d1-ultra | 124/144, with four added hazard-forward errors. Best measured perception in this comparison, hostile AUROC 0.982 and hazard 96/96 with no false alarms. About 4x Decider's input-token price; p50/p95 0.67/1.33 s. Not yet a replacement. |
+| Decider Flash v1.2 | Cheap and fast, about half Decider's price and 320 ms p50, but weak moves: 63.2 to 64.6% on instinct questions; its six jump choices were hazards. |
+| Local small models | Not viable now. Qwen3-VL-2B and decider-2b-vision each got 38/144 and took 7 to 11 s per frame on the CPU host. The DINOv2 probe was fast but failed its hazard gate, 74/96, and is not a movement policy. |
+| Mercury 2 / 2.5 / 3 chat | Text-only on OpenRouter when checked 2026-10-19; image requests returned HTTP 404. Not visual instinct candidates. Mercury Decide is a different service. |

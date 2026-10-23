@@ -16,16 +16,16 @@ ADR-0021 puts a mind over two action modes, and ADR-0022 says the harness adds n
 - **The mind's tool.** `mode` (`cruise` or `careful`) is an async tool that touches the game. Its reply says the mode now in force and that the instruction stands, or that the mode already was in force. The mind learns the mode otherwise from the status line of every notice and the compaction summary (ADR-0035). The `move` tool, the `mode` tool and that line describe the layers in one wording, kept in `describe.ts`.
 - **Movement switches from careful by an answer.** `{"action":"cruise","why":"..."}` hands the instruction to instinct. It passes the same gate as every reply. The mind gets a notice (not urgent, with the picture): movement switched, its why, the instruction stands, and the mode line.
 - **Movement looks in during cruise.** While cruise follows an instruction on the game screen, movement gets a review request at most once per `reviewMinIntervalMs` (default 5000 ms), counted from the later of the last review's start, the instruction's start and the switch to cruise. The request is careful's (same model and `--movement`, same picture and packet text) under its own system text with two answers: `keep`, or `take-over` with a why, which asks for careful. It cannot propose input and holds no motor grant. Its basis is movement's path under cruise; a switch answer is admitted only if that basis is still current (acting mode, safety revision, fence, instruction revision, owner, action mode), so the mind wins over a review that started before its own switch, a new instruction or a stop.
-- **The review runs beside instinct's call**, in its own inflight slot and call handle. Instinct's launch does not wait for a review and a review does not wait for instinct's call, so instinct's updates cannot starve it and it does not slow instinct. The GUI controller waits for every call, the review included. Instinct's paid calls stay one at a time.
-- **A failed review changes nothing.** It is recorded (`calls.jsonl`, `events.jsonl`) and counts toward no failure streak, no backoff and no notice to the mind. A `keep` only frees the slot.
-- **Each review hears the health drops since the previous review.** These are tracked separately from instinct's pending news and reach one review, as "Health dropped from X to Y." Damage already delivered in careful is not repeated after a switch to cruise. Instinct's requests and cadence stay unchanged. The mind's direct actions reach neither the review nor instinct's request. Damage never forces a switch; the review decides (ADR-0022).
-- **Nothing triggers a switch except these.** No switch on damage, failure, a hand-back, budget or time (ADR-0022). The run's `--mode` is still the starting mode, and `manifest.json` records it as `action_mode` whatever happens later.
+- **The review runs beside instinct's call**, in its own slot, so neither waits for the other; the GUI controller waits for both. Instinct's paid calls stay one at a time.
+- **A failed review changes nothing.** It is recorded and counts toward no failure streak, backoff or notice. A `keep` only frees the slot.
+- **Each review hears the health drops since the previous review**, once each. Instinct's requests and cadence stay unchanged, and the mind's direct actions reach neither. Damage never forces a switch; the review decides (ADR-0022).
+- **Nothing triggers a switch except these.** No switch on damage, failure, a hand-back, budget or time (ADR-0022). `--mode` is the starting mode; `manifest.json` records it as `action_mode`.
 
 ## Consequences
 
-- After a switch the new mode's path waits until the old path's unresolved call settles, because one call of instinct or movement is out at a time. A real call that was asked to abort returns quickly; one that cannot be cancelled holds the new path back until it returns, even after the 8 s limit has given up on it.
-- A review costs one more movement-model call per 5 s of cruise. With the default Sonnet it counts against the endpoint's rate limit.
-- A request that is refused after a switch is recorded with its reason (`stale-basis` or `wrong-mode`) like any refused reply.
+- After a switch the new mode's path waits until the old path's unresolved call settles, since one call is out at a time.
+- A review costs one more movement-model call per 5 s of cruise, against the endpoint's rate limit.
+- A request refused after a switch is recorded with its reason (`stale-basis` or `wrong-mode`). The details are in `agent-ts/README.md` ("Switching", "Movement's review").
 
 ## Evidence
 
