@@ -8,11 +8,13 @@ import type { Observation } from "../../mcsdk/src/types.ts";
 import type { AiRequest, AiResults } from "./ai-protocol.ts";
 import type { Images } from "./images.ts";
 import type { Refusal } from "./protocol.ts";
+import type { RateLimits } from "./rate-limits.ts";
 import type { Json } from "./trace.ts";
 
 export type ModelAlias = { route: string; model: string; paid: boolean } & ({ kind: "llm"; target: Model<Api> } | { kind: "decision"; target: ClassifierModel<ClassifierApi> });
 
-export type AiOptions = { aliases: Readonly<Record<string, ModelAlias>>; models: Models; images: Images; records: string; secrets?: readonly string[]; spendUsd?: number; callsPerRun?: number; callsPerExecution?: number };
+/** `fetchAs` is the run's fetch for one model call of a service (`RateLimits` in `rate-limits.ts`), which waits out refusals with the run paused. */
+export type AiOptions = { aliases: Readonly<Record<string, ModelAlias>>; models: Models; images: Images; records: string; fetchAs: RateLimits["fetchAs"]; secrets?: readonly string[]; spendUsd?: number; callsPerRun?: number; callsPerExecution?: number };
 
 export type AiResult = { result: Result<AiResults[keyof AiResults], Refusal>; attrs: Record<string, Json> };
 
@@ -85,19 +87,7 @@ export const createAi = (options: AiOptions) => {
 			spentBy.set(execution, (spentBy.get(execution) ?? 0) + cost);
 		};
 
-		const send: typeof globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-			for (let attempt = 0; ; attempt++) {
-				const response = await fetch(input, init);
-				statuses.push(response.status);
-
-				if (attempt !== 0 || (response.status !== 429 && response.status !== 529)) return response;
-				const seconds = Number(response.headers.get("retry-after") ?? "0.1");
-
-				if (!Number.isFinite(seconds) || seconds < 0 || seconds > 2) return response;
-				await response.body?.cancel();
-				await Bun.sleep(seconds * 1000);
-			}
-		}, { preconnect: globalThis.fetch.preconnect });
+		const send = options.fetchAs(request.model, statuses);
 
 		attrs.httpStatuses = statuses;
 		attrs.tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };

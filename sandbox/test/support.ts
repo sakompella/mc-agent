@@ -160,7 +160,7 @@ export const SIM_ABOUT: RunAbout = { harness: "program-run", objective: "a test"
 export type SimRuntime = { root: string; sim: GameSim; runtime: Runtime; started: Started[]; write: (program: string, source: string) => void; stop: () => Promise<void>; remove: () => void };
 
 /** A runtime whose REPL and jobs are host processes, against agent-ts's game simulator in real time, with the model table and route variables in `more`. Programs import `mcsdk` through a `node_modules` beside the run. */
-export const simRuntime = async (more: Partial<Pick<RuntimeOptions, "aiConfig" | "env" | "about">> = {}): Promise<SimRuntime> => {
+export const simRuntime = async (more: Partial<Pick<RuntimeOptions, "aiConfig" | "env" | "about" | "rateLimitPolicy" | "onRateLimit">> = {}): Promise<SimRuntime> => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
 
 	mkdirSync(join(root, "node_modules"));

@@ -1,16 +1,26 @@
-import { createModels, createProvider, type Model } from "@earendil-works/pi-ai";
+import { createModels, createProvider, type Model, type Provider } from "@earendil-works/pi-ai";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { Type, type Static } from "typebox";
 import { claudeProvider } from "../../agent-ts/src/claude.ts";
 import { deciderProvider } from "../../agent-ts/src/policy/decider.ts";
 import type { AiOptions, ModelAlias } from "./ai.ts";
+import type { RateLimits } from "./rate-limits.ts";
 
 export const AiConfig = Type.Object({ aliases: Type.Record(Type.String(), Type.Object({ route: Type.Union([Type.Literal("claude"), Type.Literal("gpt"), Type.Literal("openrouter-decider")]), model: Type.String({ minLength: 1 }) }, { additionalProperties: false })), spendUsd: Type.Optional(Type.Number({ minimum: 0 })), callsPerRun: Type.Optional(Type.Integer({ minimum: 1, maximum: 4 })), callsPerExecution: Type.Optional(Type.Integer({ minimum: 1, maximum: 2 })) }, { additionalProperties: false });
 
 /** The run's AI limits, as the manifest records them: the configured ones, or the broker's defaults. */
 export const aiLimits = (raw: Static<typeof AiConfig> | undefined) => ({ spendUsd: raw?.spendUsd ?? 5, modelCallsInFlight: raw?.callsPerRun ?? 4, modelCallsInFlightPerExecution: raw?.callsPerExecution ?? 2 });
 
-export const configuredAiOptions = (raw: Static<typeof AiConfig>, records: string, env: NodeJS.ProcessEnv = process.env): Omit<AiOptions, "images"> => {
+/** `provider` with `send` as the fetch of each request that brings none: the main loop's, since pi-durable passes no fetch. The broker's calls bring their own. */
+const sendingBy = (provider: Provider, send: typeof globalThis.fetch): Provider => ({
+	...provider,
+	streamSimple: (model, context, options) => provider.streamSimple(model, context, { ...options, fetch: options?.fetch ?? send }),
+});
+
+/** The service the main loop's model calls are waited out as, in `rate-limits.jsonl`. */
+const MAIN_LOOP_SERVICE = "main-loop";
+
+export const configuredAiOptions = (raw: Static<typeof AiConfig>, records: string, fetchAs: RateLimits["fetchAs"], env: NodeJS.ProcessEnv = process.env): Omit<AiOptions, "images"> => {
 	const required = (name: string): string => {
 		const value = env[name];
 
@@ -25,7 +35,7 @@ export const configuredAiOptions = (raw: Static<typeof AiConfig>, records: strin
 	for (const [name, alias] of Object.entries(raw.aliases)) {
 		if (alias.route === "claude") {
 			const provider = claudeProvider({ baseUrl: required("ANTHROPIC_BASE_URL"), apiKey: required("ANTHROPIC_API_KEY") }, undefined, alias.model);
-			models.setProvider(provider);
+			models.setProvider(sendingBy(provider, fetchAs(MAIN_LOOP_SERVICE)));
 			const target = provider.getModels().find((model) => model.id === alias.model);
 
 			if (target === undefined) throw new Error("Claude alias model is missing");
@@ -35,7 +45,7 @@ export const configuredAiOptions = (raw: Static<typeof AiConfig>, records: strin
 			const apiKey = required("OPENAI_API_KEY");
 			const target: Model<"openai-responses"> = { id: alias.model, name: alias.model, provider: "gpt", api: "openai-responses", baseUrl, reasoning: true, input: ["text", "image"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200000, maxTokens: 32768 };
 			const previous = models.getModels("gpt");
-			models.setProvider(createProvider({ id: "gpt", models: [...previous, target], auth: { apiKey: { name: "endpoint key", resolve: async () => ({ auth: { apiKey } }) } }, api: openAIResponsesApi() }));
+			models.setProvider(sendingBy(createProvider({ id: "gpt", models: [...previous, target], auth: { apiKey: { name: "endpoint key", resolve: async () => ({ auth: { apiKey } }) } }, api: openAIResponsesApi() }), fetchAs(MAIN_LOOP_SERVICE)));
 			aliases[name] = { ...alias, kind: "llm", paid: false, target };
 		} else {
 			const provider = deciderProvider({ baseUrl: env.OPENROUTER_BASE_URL, apiKey: () => required("OPENROUTER_API_KEY") });
@@ -47,5 +57,5 @@ export const configuredAiOptions = (raw: Static<typeof AiConfig>, records: strin
 		}
 	}
 
-	return { aliases, models, records, secrets: [env.ANTHROPIC_API_KEY, env.OPENAI_API_KEY, env.OPENROUTER_API_KEY].filter((key): key is string => Boolean(key)), spendUsd: raw.spendUsd, callsPerRun: raw.callsPerRun, callsPerExecution: raw.callsPerExecution };
+	return { aliases, models, records, fetchAs, secrets: [env.ANTHROPIC_API_KEY, env.OPENAI_API_KEY, env.OPENROUTER_API_KEY].filter((key): key is string => Boolean(key)), spendUsd: raw.spendUsd, callsPerRun: raw.callsPerRun, callsPerExecution: raw.callsPerExecution };
 };
