@@ -58,30 +58,41 @@ const outcomeStatus = (outcome: ActionOutcome): TraceLine["status"] => (outcome.
 
 const requestAttrs = ({ id, kind: _kind, ...rest }: GameAction | Extract<SandboxRequest, { kind: "observe" }>) => ({ request: id, ...rest });
 
-/** Serves `onLine` on a unix socket: one JSON request per line, at most 64 KiB, answered in the order the answers are ready. A longer line is refused and the connection closed. */
-const serve = (path: string, mode: number, onLine: (line: string, socket: Socket) => Promise<string>, onClose: (socket: Socket) => void): Promise<Result<Server, BrokerNotStarted>> =>
-	new Promise((started) => {
-		const tooLarge = `${JSON.stringify(refusalOf(null, { code: "too-large", message: `a request line is at most ${MAX_LINE_CHARS} characters` }))}\n`;
+/** What a socket does with its connections: answers a line, records a line refused as too large, and lets go of a closed connection. */
+type Handlers = { line: (line: string, socket: Socket) => Promise<string>; tooLarge: (socket: Socket) => void; close: (socket: Socket) => void };
 
+const TOO_LARGE: Refusal = { code: "too-large", message: `a request line is at most ${MAX_LINE_CHARS} characters` };
+
+/** Serves `handlers` on a unix socket: one JSON request per line, at most 64 KiB, answered in the order the answers are ready. A longer line is refused once, and the connection closed without reading more. */
+const serve = (path: string, mode: number, handlers: Handlers): Promise<Result<Server, BrokerNotStarted>> =>
+	new Promise((started) => {
 		const server = createServer((socket) => {
 			let pending = "";
 
-			socket.setEncoding("utf8");
-			socket.on("error", () => socket.destroy());
-			socket.on("close", () => onClose(socket));
-			socket.on("data", (chunk: string) => {
+			const refuseTooLarge = (): void => {
+				socket.off("data", onData);
+				handlers.tooLarge(socket);
+				socket.end(`${JSON.stringify(refusalOf(null, TOO_LARGE))}\n`);
+			};
+
+			const onData = (chunk: string): void => {
 				const lines = (pending + chunk).split("\n");
 
 				pending = lines.pop() ?? "";
 
 				for (const line of lines) {
-					if (line.length > MAX_LINE_CHARS) return void socket.end(tooLarge);
+					if (line.length > MAX_LINE_CHARS) return refuseTooLarge();
 
-					if (line.trim() !== "") void onLine(line, socket).then((answer) => socket.writable && socket.write(answer));
+					if (line.trim() !== "") void handlers.line(line, socket).then((answer) => socket.writable && socket.write(answer));
 				}
 
-				if (pending.length > MAX_LINE_CHARS) socket.end(tooLarge);
-			});
+				if (pending.length > MAX_LINE_CHARS) refuseTooLarge();
+			};
+
+			socket.setEncoding("utf8");
+			socket.on("error", () => socket.destroy());
+			socket.on("close", () => handlers.close(socket));
+			socket.on("data", onData);
 		});
 
 		server.on("error", (error) => started(Result.err(new BrokerNotStarted({ message: `cannot listen on ${path}: ${String(error)}` }))));
@@ -279,10 +290,17 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		if (execution !== null && execution !== undefined) void revokeControl(execution);
 	};
 
-	const sandbox = await serve(options.socketPath, 0o666, onSandboxLine, onSandboxClose);
+	/** Traces the refusal of a line too large to read. The line itself is not kept. */
+	const traceTooLarge = (execution: Execution | null): void => {
+		const at = now().toISOString();
+
+		write({ execution: execution?.id ?? null, span: spanId(), parent: execution?.span ?? null, kind: "event", name: "request", start: at, end: at, status: "refused", attrs: { ...TOO_LARGE } });
+	};
+
+	const sandbox = await serve(options.socketPath, 0o666, { line: onSandboxLine, tooLarge: (socket) => traceTooLarge(connections.get(socket)?.execution ?? null), close: onSandboxClose });
 
 	if (sandbox.isErr()) return Result.err(sandbox.error);
-	const runtime = await serve(options.runtimeSocketPath, 0o600, onRuntimeLine, () => undefined);
+	const runtime = await serve(options.runtimeSocketPath, 0o600, { line: onRuntimeLine, tooLarge: () => traceTooLarge(null), close: () => undefined });
 
 	if (runtime.isErr()) {
 		sandbox.value.close();

@@ -300,8 +300,14 @@ describe("the broker's sockets", () => {
 		expect(await program.send({ id: "x", kind: "ping", pad: "x" })).toMatchObject({ ok: false, error: { code: "bad-request", field: "/pad" } });
 		program.socket.write("not json\n");
 		expect(await program.send({ id: "y", kind: "ping" })).toMatchObject({ ok: true });
+		await program.send({ id: "h", kind: "hello", token: (await run.register()).token });
 		program.socket.write(`${"x".repeat(70_000)}\n`);
 		await program.closed;
+		const refusals = run.lines().filter((line) => line.status === "refused" && line.attrs.code === "too-large");
+
+		expect(refusals).toHaveLength(1);
+		expect(refusals[0]?.parent).not.toBeNull();
+		expect(readFileSync(run.layout.trace, "utf8")).not.toContain("x".repeat(100));
 		await run.stop();
 	});
 
