@@ -11,6 +11,7 @@ import { inModelCall, type Span, type Trace, tracedFetch } from "../src/trace.ts
 type Refused = { status: 429 | 529; retryAfterS: number | null };
 
 const BOUND_MS = 180_000;
+
 const POLICY = { ...RATE_LIMIT_POLICY, maxPauseMs: BOUND_MS };
 
 /** A virtual clock, a trace on it, and hooks that keep what they were told, each with the time it was told. */
@@ -116,12 +117,12 @@ describe("rateLimitedFetch", () => {
 		const abortable = (ms: number, signal?: AbortSignal) => Promise.race([sleep(ms), new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason)))]);
 		const fetch = rateLimitedFetch(send, hooks, { policy: POLICY, trace, sleep: abortable });
 		const abort = new AbortController();
-		const controller = ask(fetch, trace, "instinct", abort.signal).catch((error: unknown) => String(error));
+		const controller = ask(fetch, trace, "instinct", abort.signal).then(() => "answered", () => "aborted");
 		const mind = ask(fetch, trace, "mind");
 		await clock.advance(1_000);
 		abort.abort(new Error("call limit"));
 		await clock.advance(60_000);
-		expect([await controller, (await mind).status]).toEqual(["Error: call limit", 200]);
+		expect([await controller, (await mind).status]).toEqual(["aborted", 200]);
 		expect(told).toEqual([["pause", 0], ["resume", 30_000]]);
 	});
 

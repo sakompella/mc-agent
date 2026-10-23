@@ -56,7 +56,7 @@ export function rateLimitedFetch(send: typeof globalThis.fetch, hooks: RateLimit
 	};
 
 	/** How long this refusal waits, and whether the run is given up on after it: the pause may not pass `policy.maxPauseMs` in all. */
-	const hold = (askedMs: number): { waitMs: number; last: boolean } => {
+	const hold = (askedMs: number) => {
 		const now = trace.now();
 		const from = pause?.from ?? now;
 		const latest = from + policy.maxPauseMs - pausedBeforeMs;

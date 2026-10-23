@@ -4,7 +4,7 @@ import type { Clock } from "../clock.ts";
  * A run's time limit, counted in time played: `end` is called once `ms` of it have passed. The count starts at `start` and stands still
  * from `pause` to `resume`, which may come in any order and more than once.
  */
-export function playTime(ms: number, clock: Clock, end: () => void): { start: () => void; pause: () => void; resume: () => void } {
+export function playTime(ms: number, clock: Clock, end: () => void) {
 	let leftMs = ms;
 	let playingSince: number | null = null;
 	let started = false;
