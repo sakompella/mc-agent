@@ -12,7 +12,7 @@ export type EventBody =
 
 export type GameEvent = EventBody & { seq: number; time: string };
 
-export type EventsArgs = { cursor: number; waitMs?: number };
+export type EventsArgs = { cursor: number | null; waitMs?: number };
 
 export type EventsBatch = { cursor: number; events: GameEvent[] };
 
@@ -60,7 +60,7 @@ const OBSERVE_INTERVAL_MS = 250;
 export const createWaitFor = (events: Events, observe: () => Promise<Outcome<Observation>>): WaitFor => async (predicate, { timeoutMs }) => {
 	if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0) return { ok: false, error: { kind: "BadArgument", phase: "validation", field: "timeoutMs", message: "timeoutMs must be a nonnegative safe integer" } };
 	const until = performance.now() + timeoutMs;
-	const initial = await events.read({ cursor: 0 });
+	const initial = await events.read({ cursor: null });
 
 	if (!initial.ok) return initial;
 	let cursor = initial.value.cursor;

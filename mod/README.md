@@ -153,10 +153,11 @@ Chat is not drawn. `ChatDrawMixin` cancels `ChatComponent.render` at its head. T
 `GET /screen` returns a snapshot the client thread builds at the end of each client tick; HTTP threads only read the newest one. The Kotlin types in `ScreenReport.kt` are the whole allow-list. A field that is not a property of `ScreenReport`, `Hud`, `SlotItem`, `SlotPlace` or `Stack` cannot be sent, and `ScreenReportTest` fails if a property or a JSON key is added without review. The current fields are sent only while they are on the screen, and absent otherwise. Additional hooks may be added within ADR-0030's fair-play limit, never for F3-style or privileged information.
 
 ```json
-{"screen":"world","hud":{"health":18,"hunger":17,"armor":5,"experience_level":3}}
-{"screen":"inventory","title":"Crafting","slots":[{"index":1,"group":"crafting","group_index":0,"name":"Oak Log","count":1},{"index":36,"group":"hotbar","group_index":0,"count":0}],"carried":{"name":"Oak Log","count":2}}
+{"screen_id":12,"screen":"world","hud":{"health":18,"hunger":17,"armor":5,"experience_level":3}}
+{"screen_id":13,"screen":"inventory","title":"Crafting","slots":[{"index":1,"group":"crafting","group_index":0,"name":"Oak Log","count":1},{"index":36,"group":"hotbar","group_index":0,"count":0}],"carried":{"name":"Oak Log","count":2}}
 ```
 
+- `screen_id`: positive screen identity from the same counter as `X-Screen-Id`. It changes whenever the open screen object changes, including reopening a screen of the same kind. It can be read without requesting a frame.
 - `screen`: `world`, `inventory`, `container`, `crafting`, `furnace`, `chat`, `death`, `pause`, `menu` or `other`. The mapping from the screen class is `ScreenReader.kindOf`; a screen it does not know is `other`. `world` means no screen is open.
 - `title`: the open screen's title. Absent in the world.
 - `hud`: only in `world` and `chat`, and only while the HUD is shown (not after F1). Fields: `health` and `hunger` in half-points (20 is full), `armor` (only above 0), `air` as bubbles 0..10 (only underwater or below full air), `experience_level` (only above 0). In creative and spectator mode the game draws no health, hunger, armor or air, so they are absent. No hotbar: the hotbar stays in the frame only (ADR-0030).

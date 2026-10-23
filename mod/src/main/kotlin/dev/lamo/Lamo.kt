@@ -320,7 +320,7 @@ object Lamo : ClientModInitializer {
 
     private fun publishScreen() {
         try {
-            screen = ScreenReader.read(Minecraft.getInstance())
+            screen = ScreenReader.read(Minecraft.getInstance(), screens.observe(Minecraft.getInstance().screen))
             screenReadFailed = false
         } catch (e: Exception) {
             screen = null

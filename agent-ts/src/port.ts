@@ -19,6 +19,8 @@ export type BridgeInput =
 	| { kind: "tap"; key: TapKey }
 	| { kind: "click"; at: ClickTarget; button: "left" | "right"; modifier: "none" | "shift" };
 
+export type BridgeScreen = { boot: BootId; screenId: number | null; screen: ScreenState };
+
 export type BridgeFrameRef = { boot: BootId; seq: number };
 
 /**
@@ -73,6 +75,8 @@ export interface GamePortV2 {
 	time(): PortResult<BridgeInstant>;
 	/** Null while the bridge has no frame yet or is busy. */
 	newestFrame(): PortResult<BridgeFrame | null>;
+	/** Null when the mod does not support screen reports; failures are errors. No frame encoding. */
+	readScreen(): PortResult<BridgeScreen | null>;
 	acquire(session: SessionId): PortResult<ControlSession>;
 	submit(command: SubmitCommand): PortResult<AdmissionReceipt>;
 	revoke(session: ControlSessionId, generation: number): PortResult<StopReceipt>;

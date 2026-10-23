@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import { systemClock } from "../../agent-ts/src/clock.ts";
+import { BridgePort } from "../../agent-ts/src/live/bridge-port.ts";
 import { World } from "../../agent-ts/src/sim/world.ts";
 import { connect } from "../../mcsdk/src/client.ts";
 import { EventStream } from "../src/events.ts";
@@ -131,7 +133,7 @@ test("waitFor sees new events and observations and reports only whether its pred
 	}
 });
 
-test("screen, HUD and death changes come from the simulator's fair frame", async () => {
+test("screen, HUD and death changes come from the simulator's screen snapshot", async () => {
 	const world = new World();
 	const run = await simRun(world);
 
@@ -150,6 +152,93 @@ test("screen, HUD and death changes come from the simulator's fair frame", async
 
 		expect(unwrap(await sdk.core.events.read({ cursor: changed.cursor, waitMs: 100 })).events).toEqual([]);
 		expect(performance.now() - before).toBeGreaterThanOrEqual(90);
+	} finally {
+		await run.stop();
+	}
+});
+
+
+test("event polling reads screen identity without requesting frames", async () => {
+	const paths: string[] = [];
+
+	const server = Bun.serve({ port: 0, fetch(request) {
+		const path = new URL(request.url).pathname;
+		paths.push(path);
+
+		if (path === "/chat") return Response.json({ boot: "test", oldest: 1, newest: 0, events: [] });
+
+		if (path === "/screen") return Response.json({ screen_id: 42, screen: "death", title: "You died!" });
+
+		return new Response(null, { status: 503 });
+	} });
+
+	const stream = new EventStream(new BridgePort({ baseUrl: server.url.toString().replace(/\/$/, ""), token: "test", clock: systemClock }));
+
+	try {
+		await stream.start();
+		const batch = await stream.read(0, 0);
+		expect(paths).not.toContain("/frame");
+		expect(batch.events).toContainEqual(expect.objectContaining({ kind: "screen.changed", screen: { id: 42, kind: "death", title: "You died!" } }));
+	} finally {
+		stream.stop();
+		await server.stop(true);
+	}
+});
+
+test("failed screen reads preserve state and do not repeat death on recovery", async () => {
+	let failed = false;
+
+	const server = Bun.serve({ port: 0, fetch(request) {
+		const path = new URL(request.url).pathname;
+
+		if (path === "/chat") return Response.json({ boot: "test", oldest: 1, newest: 0, events: [] });
+
+		if (path === "/screen") return failed ? new Response(null, { status: 503 }) : Response.json({ screen_id: 42, screen: "death", title: "You died!" });
+
+		return new Response(new Uint8Array([1]), { headers: { "X-Frame-Id": "1", "X-Screen-Id": "42", "X-Age-Ms": "0" } });
+	} });
+
+	const stream = new EventStream(new BridgePort({ baseUrl: server.url.toString().replace(/\/$/, ""), token: "test", clock: systemClock }));
+
+	try {
+		await stream.start();
+		const start = await stream.read(0, 0);
+		expect(start.events.filter((event) => event.kind === "death")).toHaveLength(1);
+		failed = true;
+		expect((await stream.read(start.cursor, 600)).events).toEqual([]);
+		failed = false;
+		expect((await stream.read(start.cursor, 600)).events).toEqual([]);
+	} finally {
+		stream.stop();
+		await server.stop(true);
+	}
+});
+
+test("waitFor ignores matching events journaled before the call", async () => {
+	const run = await simRun();
+
+	try {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const before = unwrap(await sdk.core.events.read({ cursor: 0 }));
+		run.sim.chat.arrive("Alex", "already answered");
+		const old = unwrap(await sdk.core.events.read({ cursor: before.cursor, waitMs: 2000 }));
+		expect(old.events).toContainEqual(expect.objectContaining({ kind: "chat", text: "already answered" }));
+		expect(await sdk.waitFor((input) => input.kind === "event" && input.event.kind === "chat" && input.event.text === "already answered", { timeoutMs: 100 })).toEqual({ ok: true, value: { held: false } });
+	} finally {
+		await run.stop();
+	}
+});
+
+
+test("head-only reads omit history and future cursors are refused", async () => {
+	const run = await simRun();
+
+	try {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const all = unwrap(await sdk.core.events.read({ cursor: 0 }));
+		expect(all.events.length).toBeGreaterThan(0);
+		expect(unwrap(await sdk.core.events.read({ cursor: null, waitMs: 5000 }))).toEqual({ cursor: all.cursor, events: [] });
+		expect(await sdk.core.events.read({ cursor: all.cursor + 1 })).toMatchObject({ ok: false, error: { kind: "BadArgument" } });
 	} finally {
 		await run.stop();
 	}

@@ -6,7 +6,7 @@ import type { EventBody, EventsBatch, GameEvent } from "../../mcsdk/src/events.t
 export const EventsReadSchema = Type.Object({
 	id: Type.String({ minLength: 1, maxLength: 64 }),
 	kind: Type.Literal("events.read"),
-	cursor: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+	cursor: Type.Union([Type.Null(), Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })]),
 	waitMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 5000 })),
 }, { additionalProperties: false });
 
@@ -76,28 +76,33 @@ export class EventStream {
 			}
 		}
 
-		const frame = await this.port.newestFrame();
+		const snapshot = await this.port.readScreen();
 
-		if (frame.isErr() || frame.value === null || this.stopped) return;
-		const { screen, ref } = frame.value;
-		const screenId = frame.value.screenId;
-		const nextScreen = JSON.stringify({ boot: ref.boot, id: screenId, kind: screen?.kind, title: screen?.title });
-		const nextHud = JSON.stringify(screen?.hud ?? null);
+		if (snapshot.isErr() || snapshot.value === null || this.stopped) return;
+		const { screen, boot, screenId } = snapshot.value;
+		const nextScreen = JSON.stringify({ boot, id: screenId, kind: screen.kind, title: screen.title });
+		const nextHud = JSON.stringify(screen.hud);
 
 		if (nextScreen !== this.screen) {
 			this.screen = nextScreen;
-			this.append({ kind: "screen.changed", screen: screen === null ? null : { kind: screen.kind, title: screen.title, id: screenId } });
+			this.append({ kind: "screen.changed", screen: { kind: screen.kind, title: screen.title, id: screenId } });
 
-			if (screen?.kind === "death") this.append({ kind: "death" });
+			if (screen.kind === "death") this.append({ kind: "death" });
 		}
 
 		if (nextHud !== this.hud) {
 			this.hud = nextHud;
-			this.append({ kind: "hud.changed", hud: screen?.hud ?? null });
+			this.append({ kind: "hud.changed", hud: screen.hud });
 		}
 	}
 
-	async read(cursor: number, waitMs: number): Promise<EventsBatch> {
+	get cursor(): number {
+		return this.seq;
+	}
+
+	async read(cursor: number | null, waitMs: number): Promise<EventsBatch> {
+		if (cursor === null) return { cursor: this.seq, events: [] };
+
 		if (cursor >= this.seq && waitMs > 0 && !this.stopped) await new Promise<void>((resolve) => {
 			const wake = (): void => {
 				clearTimeout(timer);

@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import type { Clock } from "../clock.ts";
 import { type BootId, type BridgeInstant, bootId, bridgeInstant, type ChatSendId, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "../ids.ts";
-import type { AdmissionReceipt, BridgeCapabilities, BridgeFrame, BridgeInput, BridgeKey, CommandStatus, ControlSession, GamePortV2, InputStatus, PortResult, StopReceipt, SubmitCommand, SubmitRefusal } from "../port.ts";
+import type { AdmissionReceipt, BridgeCapabilities, BridgeFrame, BridgeInput, BridgeKey, BridgeScreen, CommandStatus, ControlSession, GamePortV2, InputStatus, PortResult, StopReceipt, SubmitCommand, SubmitRefusal } from "../port.ts";
 import { PortError } from "../port.ts";
 import type { MotorCapability } from "../domain.ts";
 import type { Crosshair } from "../crosshair.ts";
@@ -236,6 +236,12 @@ export class GameSim implements GamePortV2 {
 		await this.latency();
 
 		return Result.ok(answer);
+	}
+
+	async readScreen(): PortResult<BridgeScreen | null> {
+		await this.latency();
+
+		return Result.ok({ boot: this.boot, screenId: this.options.world.screenId, screen: this.options.world.screenState() });
 	}
 
 	async newestFrame(): PortResult<BridgeFrame | null> {

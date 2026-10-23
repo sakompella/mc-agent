@@ -131,7 +131,7 @@ The sandbox socket (`/run/broker.sock` in the container). A connection answers o
 | `gui.click` | `{target, button?, shift?, screen}`: `target` is `{group, index}` or `{x, y}` | `Outcome<Applied>`, when the client applied it. The broker reads the newest frame: a screen id other than `screen` is `StaleScreen`, a slot it does not show `BadArgument`; otherwise the click goes out as chosen on that frame, and the mod refuses it (`StaleScreen`) if another screen opened since |
 | `say` | `{text}` | `Outcome<Applied>` |
 | `stop` | `{}` | `Outcome<Applied>`, when the release is applied. It moves the fence, so input in flight is refused |
-| `events.read` | `{cursor, waitMs?}`: cursor starts at 0, wait is 0 to 5000 ms | `{cursor, events}`: bounded, sequence-ordered journal with dropped-range gaps |
+| `events.read` | `{cursor, waitMs?}`: cursor starts at 0; null returns only the head, wait is 0 to 5000 ms | `{cursor, events}`: bounded, sequence-ordered journal with dropped-range gaps |
 | `log` | `{event, fields?}`: `event` is `[a-z][a-z0-9_.-]{0,63}`, `fields` at most 32 string, number, boolean or null values | `{span}`: the span of its trace line |
 
 The arguments and results are the SDK's (`../mcsdk/README.md`). A game action the bridge refused, or whose application is unknown, is not a refusal: it is an `Outcome` with a plumbing error. AI calls are described under "AI routes" below. Their request kinds are `llm.generate` and `decision.query`, with the arguments from the SDK.

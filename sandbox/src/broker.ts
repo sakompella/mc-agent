@@ -210,7 +210,9 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 				return { response: answered.result.isOk() ? ok<typeof request.kind>(answered.result.value) : refusalOf(id, answered.result.error), kind: "model-call", name: request.kind, status: answered.result.isOk() ? "ok" : "refused", attrs: answered.attrs };
 			}
+
 			case "events.read": {
+				if (request.cursor !== null && request.cursor > game.events.cursor) return refused(id, { code: "bad-request", message: "cursor is past the journal head", field: "/cursor" }, request.kind);
 				const batch = await game.events.read(request.cursor, request.waitMs ?? 0);
 
 				return { response: ok<"events.read">(batch), kind: "event", name: request.kind, status: "ok", attrs: { cursor: request.cursor, next: batch.cursor, count: batch.events.length } };

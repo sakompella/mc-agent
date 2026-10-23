@@ -37,12 +37,12 @@ A game action (`move`, `look`, `interact`, `gui.click`, `say`, `stop`) resolves 
 - `gui.click({ target, button?, shift?, screen })` clicks the open screen as a mouse does. `target` is a slot, `{ group, index }`, or a point, `{ x, y }` in fractions 0 to 1 of the frame from its top left. `button` is `left` (the default) or `right`; `shift` holds shift for the click. `screen` is the `screen.id` of the observation the click was chosen on; if another screen is open by then, the click is `StaleScreen` and lands nowhere. A slot the screen does not show is `BadArgument` at `target`. It resolves when the client applied the click.
 - `say(text)` sends one chat message as the player: 1 to 256 characters, not blank, no control characters or section sign.
 - `stop()` ends this execution's hold and turn, refuses its input still in flight, and resolves when the keys are released.
-- `events.read({ cursor, waitMs? })` returns `{ cursor, events }`. The cursor is the last sequence read, starting at 0. A read removes nothing. `waitMs` defaults to 0 and is an integer from 0 to 5000. It waits only when no newer event is available.
+- `events.read({ cursor, waitMs? })` returns `{ cursor, events }`. The cursor is the last sequence read, starting at 0. A null cursor returns the head cursor with no events or wait. A cursor past the head is refused as `BadArgument`. A read removes nothing. `waitMs` defaults to 0 and is an integer from 0 to 5000. It waits only when no newer event is available.
 - `events.stream({ cursor? })` is an async generator of event outcomes. It starts at cursor 0 by default and stops after a plumbing error.
 
 ### Events
 
-Every event has a sequence number `seq` and a UTC `time` assigned when the broker records it. The broker polls the bridge every 250 ms. Screen or HUD states that change between polls may not appear.
+Every event has a sequence number `seq` and a UTC `time` assigned when the broker records it. The broker polls `/chat` and `/screen` every 250 ms without fetching a frame. Failed screen reads leave the last screen and HUD unchanged. Screen or HUD states that change between polls may not appear.
 
 | kind | fields |
 |---|---|
@@ -55,7 +55,7 @@ Every event has a sequence number `seq` and a UTC `time` assigned when the broke
 | `control.lost` | `execution`, `reason` of `preempted` or `ended` |
 | `gap` | inclusive dropped sequence range `from`, `to` |
 
-The journal retains 1024 events per run. Reading a dropped range returns a `gap` before the retained events. A gap's `seq` is the last dropped sequence. Bridge chat already present at broker startup is not replayed. Control events name the execution whose control changed; reading events does not require control.
+The journal retains 1024 events per run. Reading a dropped range returns a `gap` before the retained events. A gap's `seq` is the last dropped sequence; its `time` is the oldest retained event's time, not the time of the drop. Bridge chat already present at broker startup is not replayed. Control events name the execution whose control changed; reading events does not require control.
 
 ## `mcsdk.waitFor`
 
