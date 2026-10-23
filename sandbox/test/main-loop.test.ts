@@ -142,6 +142,27 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		t.remove();
 	}, 60_000);
 
+	test("stopping it during a long evaluation that holds control cancels the evaluation at once, and its keys go", async () => {
+		const t = await simRuntime({ about: ABOUT });
+
+		const model = scriptedModel((heard) =>
+			heard === "User message: walk" ? [fauxToolCall("repl_eval", { code: `const { mcsdk } = await import("mcsdk"); for (let i = 0; i < 3; i++) await mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 10_000 })`, takeControl: true, timeoutMs: 60_000 })] : [],
+		);
+
+		const loop = await open(t, model);
+
+		await loop.deliver({ kind: "user", text: "walk" });
+		await until(() => t.sim.heldKeys.includes("forward"));
+		const stopping = performance.now();
+
+		await loop.stop();
+
+		expect(performance.now() - stopping).toBeLessThan(5000);
+		expect(t.sim.heldKeys).toEqual([]);
+		expect(readTrace(t.runtime.layout.trace).find((line) => line.kind === "tool-call" && line.name === "repl_eval")).toMatchObject({ status: "ok", attrs: { ok: false, error: "cancelled" } });
+		await t.stop();
+	}, 60_000);
+
 	describe("a disabled tool", () => {
 		let t: SimRuntime;
 

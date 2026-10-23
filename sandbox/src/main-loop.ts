@@ -1,4 +1,5 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import type { Context } from "@earendil-works/chord";
 import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
 import { createRegistry, defineDoc, defineExtension, defineTool, GenerationTask, Harness, hook, type ModelRef, type Storage, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
 import { writeFileSync } from "node:fs";
@@ -83,7 +84,7 @@ export type MainLoopOptions = {
 export type MainLoop = {
 	/** Puts an event into the main conversation. It steers a run in progress, or starts one. */
 	deliver(event: MainLoopEvent): Promise<void>;
-	/** Stops the event intake and the conversation, and writes the conversation's text export into the records. */
+	/** Stops the event intake and the conversation, cancelling an evaluation it runs, and writes the conversation's text export into the records. */
 	stop(): Promise<void>;
 };
 
@@ -120,8 +121,8 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		return { content: [{ type: "text", text: clip(done.text) }], isError: !done.ok };
 	};
 
-	const tool = <P extends TSchema>(name: ToolName, description: string, parameters: P, run: (args: Static<P>, span: string) => Promise<{ text: string; ok: boolean; attrs?: Record<string, Json> }>) =>
-		defineTool({ name, description, parameters, execute: (args: Static<P>) => traced(name, (span) => run(args, span)) });
+	const tool = <P extends TSchema>(name: ToolName, description: string, parameters: P, run: (args: Static<P>, span: string, context: Context) => Promise<{ text: string; ok: boolean; attrs?: Record<string, Json> }>) =>
+		defineTool({ name, description, parameters, execute: (args: Static<P>, _api, context) => traced(name, (span) => run(args, span, context)) });
 
 	const deliver = async (event: MainLoopEvent): Promise<void> => {
 		await root.submit({ type: "input", content: eventText(event), whenBusy: "steer", requestId: requestIdOf(event, ++delivered) }, context);
@@ -132,8 +133,11 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 			"repl_eval",
 			"Evaluates TypeScript in the persistent REPL in the sandbox; what an evaluation declares stays for the next. `await` and `import` work. Returns { ok, result (the last expression as JSON), logs, error, elapsedMs, activeActions }. Only one evaluation runs at a time: another is refused unless it supersedes the running one. An evaluation holds control of the player only with takeControl, which preempts a job that holds it, until the next evaluation starts.",
 			Type.Object({ code: Type.String({ minLength: 1 }), timeoutMs: Type.Optional(Type.Integer({ minimum: 1, maximum: 600_000, description: "default 30000" })), takeControl: Type.Optional(Type.Boolean({ description: "default false" })), supersede: Type.Optional(Type.Boolean({ description: "default false" })) }),
-			async (args, span) => {
-				const answered = await runtime.repl.eval({ code: args.code, timeoutMs: args.timeoutMs ?? 30_000, takeControl: args.takeControl ?? false, supersede: args.supersede ?? false, startedBy: span });
+			async (args, span, { abortSignal }) => {
+				const cancel = () => void runtime.repl.cancel();
+
+				abortSignal?.addEventListener("abort", cancel);
+				const answered = await runtime.repl.eval({ code: args.code, timeoutMs: args.timeoutMs ?? 30_000, takeControl: args.takeControl ?? false, supersede: args.supersede ?? false, startedBy: span }).finally(() => abortSignal?.removeEventListener("abort", cancel));
 
 				return answered.isOk() ? { text: json(answered.value), ok: true, attrs: { ok: answered.value.ok, error: answered.value.error?.kind ?? null } } : { text: answered.error.message, ok: false };
 			},
