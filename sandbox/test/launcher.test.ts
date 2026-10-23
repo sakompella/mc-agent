@@ -70,6 +70,7 @@ describe("the podman command line", () => {
 			"--cgroupns",
 			"private",
 			"--http-proxy=false",
+			"--pull=never",
 			"--security-opt",
 			"seccomp=/h/podman/seccomp.json",
 			"--mount",

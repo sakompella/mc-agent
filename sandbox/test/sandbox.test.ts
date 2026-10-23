@@ -376,6 +376,16 @@ describe.skipIf(skip !== null)("the launcher's refusals, through its command lin
 		expect([statSync(outside).uid, statSync(join(outside, "precious")).uid]).toEqual([HOST_UID, HOST_UID]);
 	});
 
+	test("an image that is not in the store is not pulled: the launch fails without contacting its registry", async () => {
+		let connections = 0;
+		const registry = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open: () => void (connections += 1), data: () => undefined } });
+		const ran = await runIn(cli("launch", "--workspace-root", root, "--workspace", workspace, "--docs", join(scratch, "docs"), "--socket", join(scratch, "broker.sock"), "--image", `127.0.0.1:${registry.port}/sandbox/absent:1`, "--", "true"));
+
+		registry.stop(true);
+		expect(ran.code).not.toBe(0);
+		expect(connections).toBe(0);
+	});
+
 	test("a rootful CONTAINER_HOST is refused and nothing runs", async () => {
 		const ran = await runIn(launchArgs("--workspace", workspace), { ...hostEnv(), CONTAINER_HOST: `unix://${ROOTFUL_SOCKET}` });
 

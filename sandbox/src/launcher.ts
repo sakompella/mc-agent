@@ -94,6 +94,7 @@ const FIXED_FLAGS: readonly string[] = [
 	"--cgroupns",
 	"private",
 	"--http-proxy=false",
+	"--pull=never",
 ];
 
 /** The files of the directory the launcher writes for one run. Podman reads its configuration from here and nowhere else the caller controls. */
