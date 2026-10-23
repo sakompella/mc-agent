@@ -82,6 +82,11 @@ def mounts():
     return found
 
 
+def read(path):
+    with open(path) as handle:
+        return handle.read()
+
+
 def uid_map():
     """Each line of /proc/self/uid_map as [first uid inside, first uid outside, length]."""
     with open("/proc/self/uid_map") as handle:
@@ -140,6 +145,7 @@ def main(loopback_port):
         "proxy_env": sorted(name for name in os.environ if "proxy" in name.lower()),
         "pids": sorted(int(name) for name in os.listdir("/proc") if name.isdigit()),
         "hostname": socket.gethostname(),
+        "cgroup": read("/proc/self/cgroup"),
     }
 
 

@@ -63,6 +63,8 @@ describe("the podman command line", () => {
 			"private",
 			"--uts",
 			"private",
+			"--cgroupns",
+			"private",
 			"--http-proxy=false",
 			"--security-opt",
 			"seccomp=/h/seccomp.json",

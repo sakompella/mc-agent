@@ -42,6 +42,7 @@ type Probed = {
 	proxy_env: string[];
 	pids: number[];
 	hostname: string;
+	cgroup: string;
 	uid_map: [number, number, number][];
 };
 
@@ -237,7 +238,7 @@ describe.skipIf(skip !== null)("a caller's environment cannot change the contain
 	beforeAll(async () => {
 		configHome = mkdtempSync(join(tmpdir(), "sandbox-config-"));
 		mkdirSync(join(configHome, "containers"));
-		writeFileSync(join(configHome, "containers", "containers.conf"), '[containers]\nuserns = "host"\npidns = "host"\nipcns = "host"\nutsns = "host"\n');
+		writeFileSync(join(configHome, "containers", "containers.conf"), '[containers]\nuserns = "host"\npidns = "host"\nipcns = "host"\nutsns = "host"\ncgroupns = "host"\n');
 		hostListener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
 		run = await startRun(hostListener.port, {
 			...hostEnv(),
@@ -268,9 +269,10 @@ describe.skipIf(skip !== null)("a caller's environment cannot change the contain
 		expect(run.probed.proxy_env).toEqual([]);
 	});
 
-	test("the pid and uts namespaces are the container's own, whatever containers.conf says", () => {
+	test("the pid, uts and cgroup namespaces are the container's own, whatever containers.conf says", () => {
 		expect(run.probed.pids.length).toBeLessThan(10);
 		expect(run.probed.hostname).not.toBe(hostname());
+		expect(run.probed.cgroup).toBe("0::/\n");
 	});
 });
 

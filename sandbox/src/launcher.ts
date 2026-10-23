@@ -91,6 +91,8 @@ const FIXED_FLAGS: readonly string[] = [
 	"private",
 	"--uts",
 	"private",
+	"--cgroupns",
+	"private",
 	"--http-proxy=false",
 ];
 
