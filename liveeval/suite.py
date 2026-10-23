@@ -10,8 +10,8 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from liveeval.early_game import TASKS
 from liveeval.scene import TARGETLESS, Scene
+from liveeval.tasks import TASKS
 
 SUITES_DIR = Path(__file__).resolve().parent / "suites"
 

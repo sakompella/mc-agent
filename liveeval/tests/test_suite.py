@@ -1,5 +1,7 @@
 import io
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,6 +30,11 @@ class SuiteFile(unittest.TestCase):
         early = suite.load("early-game")
         self.assertEqual([layout.id for layout in early.layouts], ["early_game-3-table", "early_game-3-pickaxe"])
         self.assertEqual({layout.digest for layout in early.layouts}, {Scene.from_seed("early_game", 3).digest})
+
+    def test_loading_a_suite_does_not_pull_in_the_runner_or_the_rcon_client(self):
+        code = "import sys, liveeval.suite; print(sorted({'liveeval.early_game', 'liveeval.run', 'liveeval.chat', 'rcon'} & set(sys.modules)))"
+        loaded = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=Path(__file__).resolve().parents[2])
+        self.assertEqual(loaded.stdout.strip(), "[]")
 
     def test_a_task_goes_with_a_family_that_has_no_gold_and_only_with_one_of_them(self):
         for picks in ([("early_game", 3)], [("gold", 0, "table")], [("early_game", 3, "axe")]):

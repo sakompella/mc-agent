@@ -35,44 +35,13 @@ from liveeval import run
 from liveeval.chat import whitelisted
 from liveeval.run import PLAYER, ROOT, WORLD_SETTINGS, RunFailed
 from liveeval.scene import Scene
+from liveeval.tasks import MILESTONES, TASKS, Milestone, Task
 
 import site_env  # noqa: E402  (bench/ is on the path since `run` was imported)
 
 POLL_S = 1.0
 STOP_GRACE_S = 10.0  # how long a terminated agent may take to exit before it is killed
 SETTLE_S = 1.0  # after the scene is built, as `run_scene` waits, so the client has the blocks before the contestant starts
-
-
-@dataclass(frozen=True)
-class Milestone:
-    """An item of the chain. `item` is an item id or a `#tag`, as `clear` takes it. `advancement` is one the same item grants, which stays true after the item is used up."""
-
-    name: str
-    item: str
-    advancement: str | None = None
-
-
-LOG = Milestone("log", "#minecraft:logs")
-PLANKS = Milestone("planks", "#minecraft:planks")
-CRAFTING_TABLE = Milestone("crafting_table", "minecraft:crafting_table", "minecraft:story/root")
-WOODEN_PICKAXE = Milestone("wooden_pickaxe", "minecraft:wooden_pickaxe")
-COBBLESTONE = Milestone("cobblestone", "minecraft:cobblestone", "minecraft:story/mine_stone")
-STONE_PICKAXE = Milestone("stone_pickaxe", "minecraft:stone_pickaxe", "minecraft:story/upgrade_tools")
-MILESTONES = (LOG, PLANKS, CRAFTING_TABLE, WOODEN_PICKAXE, COBBLESTONE, STONE_PICKAXE)
-
-
-@dataclass(frozen=True)
-class Task:
-    name: str
-    objective: str
-    goal: Milestone
-    seconds: int  # the default time cap
-
-
-TASKS = {
-    "table": Task("table", "Make a crafting table.", CRAFTING_TABLE, 600),
-    "pickaxe": Task("pickaxe", "Make a stone pickaxe.", STONE_PICKAXE, 1800),
-}
 
 
 class StartNotClean(Exception):
