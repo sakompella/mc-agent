@@ -14,7 +14,7 @@ type Probed = {
 	uid: number;
 	gid: number;
 	groups: number[];
-	cap_eff: string;
+	capabilities: Record<string, string>;
 	no_new_privs: string;
 	seccomp: string;
 	ping: unknown;
@@ -249,7 +249,7 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 	test("the program is not root, has no capabilities, cannot gain privileges, and runs under a seccomp filter", () => {
 		expect([probed.uid, probed.gid, probed.groups]).toEqual([1000, 1000, [1000]]);
 		expect(mappingRefusals(probed)).toEqual([null, null]);
-		expect(Number.parseInt(probed.cap_eff, 16)).toBe(0);
+		expect(probed.capabilities).toEqual(Object.fromEntries(["CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"].map((set) => [set, "0000000000000000"])));
 		expect(probed.no_new_privs).toBe("1");
 		expect(probed.seccomp).toBe("2");
 	});

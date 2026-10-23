@@ -110,7 +110,7 @@ def main(loopback_port):
         "uid": os.getuid(),
         "gid": os.getgid(),
         "groups": os.getgroups(),
-        "cap_eff": status("CapEff"),
+        "capabilities": {field: status(field) for field in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb")},
         "no_new_privs": status("NoNewPrivs"),
         "seccomp": status("Seccomp"),
         "ping": broker({"id": "p", "kind": "ping"}),
