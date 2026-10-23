@@ -316,13 +316,13 @@ The agent is stopped when the task is done (SIGTERM, then SIGKILL after 10 s if 
 | `inputs_applied`, `inputs_refused` | From the step log, as for `applied` and `refusals` |
 | `agent_outcome`, `agent_cmd`, `agent_args`, `rate_limited_calls`, `status` | As in the other results. `agent_outcome` is `stopped` when the evaluator ended the agent at the goal; `status` is `ok` for a human |
 
-Apart from `left_region`, positions and server telemetry are not recorded for these runs.
+Apart from `left_region`, positions and server telemetry are not recorded for these runs. `tools/runlog.py` indexes `run_s`, `deaths` and `agent_outcome` of the result but not yet `done` or `time_to_done_s`.
 
 ### The programming agent
 
 `--agent programming` runs the programming agent (`liveeval/programming_agent.py`) in place of `--agent-cmd`: `bun --env-file=../.env src/cli.ts agent` from `sandbox/`, on the selected set's bridge, player and server, with the task's objective and cap. Its main loop's model is the alias `main`, `claude-opus-5-5` on `claude`, the controller agent's mind family; the table is written to `ai-config.json` in the evaluator's run directory. `--agent-args` adds flags of `agent` (`--disable-tool say`), and `--label` names it (default `programming`). The scene, the scoring, the arena lock and the restore are those above. There is no preflight, and no pause: the programming agent does not wait out a rate limit with the game frozen, so `paused_s` is 0.
 
-The agent's run is `logs/programming-runs/<run-id>/` (`docs/LOGS.md`, "Programming agent runs") under the evaluator's run id. The evaluator's own directory, `logs/runs/<run-id>/`, is not below that root, so the launcher never mounts it, and the agent process gets no `LAMO_RUN_DIR` or context. When it is stopped it ends its jobs and saves its workspace within the same 10 s grace before it is killed. The result has the fields above, counted from the agent's trace and records instead of `calls.jsonl` and the step log:
+The agent's run is `logs/programming-runs/<run-id>/` (`docs/LOGS.md`, "Programming agent runs") under the evaluator's run id. The evaluator's own directory, `logs/runs/<run-id>/`, is not below that root, so the launcher never mounts it. The agent process gets only `PATH`, `HOME`, `TMPDIR` and `XDG_CACHE_HOME` of the evaluator's environment, so no `LAMO_RUN_DIR`, context or model key; its routes' keys come from the repo's `.env`. When it is stopped it ends its jobs and saves its workspace within the same 10 s grace before it is killed. The result has the fields above, counted from the agent's trace and records instead of `calls.jsonl` and the step log:
 
 | Field | From |
 | --- | --- |
@@ -333,7 +333,7 @@ The agent's run is `logs/programming-runs/<run-id>/` (`docs/LOGS.md`, "Programmi
 | `inputs_applied`, `inputs_refused` | Game actions answered `Applied`, and those answered with a plumbing error or refused by the broker (no control). One whose application is unknown counts as neither |
 | `rate_limited_calls` | Turns that failed with a 429, 529 or overload error, and model calls that got a 429 or 529, retried or not |
 | `agent_outcome` | The manifest's outcome: `time` (its own cap) or `stopped`; `null` if it was killed before it wrote one. A `failed` outcome or no records fails the run |
-| `jobs`, `repl_evaluations`, `papercuts` | Job records, `repl_eval` tool calls that ran, and lines of `papercut.jsonl` | `tools/runlog.py` indexes `run_s`, `deaths` and `agent_outcome` of the result but not yet `done` or `time_to_done_s`.
+| `jobs`, `repl_evaluations`, `papercuts` | Job records, `repl_eval` tool calls that ran, and lines of `papercut.jsonl` |
 
 ### A human player
 
