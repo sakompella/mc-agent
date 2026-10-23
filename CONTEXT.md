@@ -63,15 +63,15 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **executor** and **planner**: in the old experiments, a fast model that acts and a slower model that writes its instructions. Replaced by **mind**, **movement** and **instinct**.
 - **timing trace**: the spans a run writes to `timings.jsonl`: each frame fetch, model request and input post with its parts and the bridge's own times (`agent-ts/README.md`, "Timing traces"). Always on. `python -m liveeval timings` summarizes them.
 
-## The programming agent (planned)
+## The programming agent (planned; only the sandbox is built)
 
-Not built yet; `docs/PROGRAMMING_AGENT.md` and ADR-0042 to ADR-0045.
+Built so far: the sandbox launcher, a broker that answers only `ping` and `log`, and the pinned seccomp profile, in `sandbox/`. Not built: the SDK, the runtime (programs, jobs, the REPL) and the AI APIs. See `docs/PROGRAMMING_AGENT.md` and ADR-0042 to ADR-0045.
 
 - **program**: a TypeScript file the agent writes and saves in its workspace, then runs as a job.
 - **job**: one run of a program, with its own id, logs, output and the code revision that ran. It can be inspected, cancelled and preempted.
 - **workspace**: the agent's writable directory of programs, notes and skills. The only host directory its code can write; anything else it writes (for example in `/tmp`) is lost with the container.
-- **sandbox**: the rootless container agent code runs in, with no network; it sees only the workspace, the SDK documentation (read-only) and the broker's socket.
-- **broker**: the process outside the sandbox that holds the bridge token, the model keys and control of the player, and carries out game actions and AI calls for agent code.
+- **sandbox**: the rootless container agent code runs in, with no network; it sees only the workspace, the SDK documentation (read-only) and the broker's socket. Its launcher is the **sandbox launcher** (`sandbox/src/launcher.ts`), not the Linux client launcher.
+- **broker**: the process outside the sandbox that holds the bridge token, the model keys and control of the player, and carries out game actions and AI calls for agent code. Today it only answers `ping` and writes `log` records to a trace file; it holds no token yet.
 - **reflex**: the one supplied porcelain command (`reflex.run`), a fast controller that follows a short instruction: today's instinct, a loop of Jev-style decisions that choose and hold the drive. Everything else the agent writes itself.
 - **PaperCut**: the one supplied utility, a log the agent writes to about friction in the SDK or harness (confusing interfaces, missing affordances, suspected bugs). A report is a claim, not a finding. A bug may be fixed once shown real; features wait for the user. Each decision on a report is kept in a decision log.
 - **set**: one server with its own client and player, so several runs can go on in parallel. Each set's player has its own name (ADR-0005).

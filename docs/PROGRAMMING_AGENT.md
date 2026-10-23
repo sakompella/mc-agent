@@ -1,6 +1,6 @@
 # The programming agent
 
-The direction the user set on 2026-10-22, what exists for it today, and what to build first. Nothing here is built yet; today's agent (`AGENT_DESIGN.md`) stays the default until the new one passes its tests and the user makes it the default. Decisions: ADR-0042 to ADR-0045, and the amended ADR-0005 and ADR-0012.
+The direction the user set on 2026-10-22, what exists for it today, and what to build first. Only the sandbox is built (`sandbox/`): a launcher, a broker that answers `ping` and `log`, and a pinned seccomp profile. There is no SDK, runtime or AI API yet; today's agent (`AGENT_DESIGN.md`) stays the default until the new one passes its tests and the user makes it the default. Decisions: ADR-0042 to ADR-0045, and the amended ADR-0005 and ADR-0012.
 
 ## The idea
 
@@ -18,7 +18,7 @@ The limit stays the fair player's (ADR-0030): the agent may do what a human play
 | Main loop | a minimal pi-durable runtime; user messages and interruptions reach it while jobs run | pi-durable 1.1.0 is in use for the current mind; its fork, `beforeTool` hooks and execution environment are unused and untested |
 | AI APIs | `llm.generate` (clean context), `decision.query` (Jev-style typed choices), `mind.fork` (ADR-0043) | none; policies take game-specific packets |
 | Tools | never removed; a disabled tool returns `ToolDisabled` with no side effect | static tool list, no per-tool policy |
-| Sandbox | rootless podman, a broker holding every secret (ADR-0045) | probed once (below) |
+| Sandbox | rootless podman, a broker holding every secret (ADR-0045) | built in `sandbox/` and tested with a real container (below): the launcher, a broker with only `ping` and `log`, a pinned seccomp profile. No runtime starts them yet, and the broker holds no token |
 | Reflex | `reflex.run`, the one supplied porcelain command: a fast controller that follows a short instruction: today's instinct, a loop of Jev-style decisions that choose and hold the drive. Everything else, retries included, is the agent's own code | instinct exists as an in-process policy taking a game-specific packet (`agent-ts/src/policy/`, `classifierPolicy`) |
 | PaperCut | a log the agent writes to about friction (confusing interface, missing affordance, suspected bug). A bug may be fixed by an agent once shown real (reproduced, cause found, a failing test that the fix makes pass); features wait for the user's review. Every decision on a report goes into a decision log with its reason, evidence and fix commit. A simple triage web page may come later | none |
 | Runs and traces | one artifact collection per run; spans with run, execution, span and parent ids | per-run directories and JSONL logs exist (`LOGS.md`); no span ids, no code revision in the manifest |
@@ -26,7 +26,17 @@ The limit stays the fair player's (ADR-0030): the agent may do what a human play
 
 ## Sandbox
 
-Two probes on 2026-10-22 on server-box, both with `--network none --cap-drop all --security-opt no-new-privileges --read-only`.
+Built in `sandbox/` (its README has the commands):
+
+- A launcher, the only way to start a container, with fixed flags, a minimal environment for podman, pinned namespaces, and three host mounts: the workspace (read-write, below one configured root), the SDK documentation (read-only) and the broker's socket.
+- A broker on a unix socket that answers `ping` and `log` and offers no way to start a process. The trace file it writes stays outside the workspace and is opened without following symlinks.
+- A seccomp profile generated from a pinned release of the common library, without the namespace and mount calls.
+
+`sandbox/test/sandbox.test.ts` runs a real container through the launcher and the broker. It checks that there is no network (only loopback; neither the host's loopback nor an outside address answers), that the namespace and mount calls fail with `ENOSYS`, that the process is not root, has no capabilities and maps to a subordinate host uid even with `PODMAN_USERNS=keep-id` in the caller's environment, that the root filesystem and the docs are read-only, and that the only host files mounted are the workspace, the docs and the socket.
+
+Not built: the SDK requests, the runtime that starts one broker and one container per run, and CPU, memory and process limits.
+
+Two probes on 2026-10-22 on server-box (raw notes git-ignored), both with `--network none --cap-drop all --security-opt no-new-privileges --read-only`.
 
 The first mounted only the workspace and one broker socket:
 
@@ -71,7 +81,7 @@ Before setting a step budget, measure it: the user plays each task once from the
 
 The smallest end-to-end proof:
 
-1. The sandbox and broker on server-box, with the flags above.
+1. The sandbox and broker on server-box, with the flags above. Built in `sandbox/` except the runtime that starts one broker and one container per run; the broker answers only `ping` and `log`.
 2. A thin SDK through the broker: `observe`, `move`, `look`, `stop`, `events`.
 3. The runtime with `repl.eval`, `program.run`, `program.status`, `program.cancel`, `papercut` and `say`, and the tool policy hook.
 4. `llm.generate`. `decision.query` and `mind.fork` follow.
