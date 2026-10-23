@@ -40,9 +40,35 @@ await Bun.sleep(1500);
 process.exit(3);
 `;
 
+const CRAFT = `import { mcsdk } from "mcsdk";
+
+const { core } = mcsdk;
+const look = async () => {
+	const seen = await core.observe();
+
+	if (!seen.ok) throw new Error(seen.error.kind);
+
+	return seen.value;
+};
+const results = [await core.interact({ key: "inventory" })];
+
+await Bun.sleep(300);
+const open = await look();
+const log = open.slots.find((slot) => (slot.group === "hotbar" || slot.group === "inventory") && slot.item !== null && slot.item.name.endsWith("Log"));
+const screen = open.screen?.id ?? 0;
+
+results.push(await core.gui.click({ target: { group: log?.group ?? "hotbar", index: log?.index ?? 0 }, screen }));
+results.push(await core.gui.click({ target: { group: "crafting", index: 0 }, screen }));
+await Bun.sleep(300);
+results.push(await core.gui.click({ target: { group: "result", index: 0 }, shift: true, screen }));
+results.push(await core.interact({ key: "close-screen" }));
+await Bun.sleep(300);
+console.log(JSON.stringify({ kind: open.screen?.kind, log, results: results.map((r) => r.ok), after: (await look()).screen?.kind }));
+`;
+
 /** Runs `source` as the run's program against the simulator, and notes when keys were held and when the container exited. */
-const runSource = async (root: string, run: string, source: string) => {
-	const sim = new GameSim({ clock: systemClock, world: new World() });
+const runSource = async (root: string, run: string, source: string, world: World = new World()) => {
+	const sim = new GameSim({ clock: systemClock, world });
 	const program = join(root, `${run}.ts`);
 	const heldAt: number[] = [];
 	let exitedAt = 0;
@@ -97,6 +123,25 @@ describe.skipIf(skip !== null)(skip === null ? "a program in the sandbox contain
 		expect(sim.applied.some((applied) => applied.kind === "look")).toBe(true);
 		expect(sim.chat.sent.map((sent) => sent.text)).toEqual(["hello from the sandbox"]);
 		expect(sim.heldKeys).toEqual([]);
+	}, 120_000);
+
+	test("a program opens the inventory, clicks a log into the 2x2 grid by its group, shift-clicks the result and closes the inventory", async () => {
+		const world = new World();
+
+		world.wood = 2;
+		const { ran } = await runSource(root, "craft", CRAFT, world);
+		const { exitCode, layout } = ran.unwrap();
+		const clicks = readTrace(layout.trace).filter((line) => line.kind === "game-action" && line.name === "gui.click");
+
+		expect(exitCode).toBe(0);
+		expect(world.taps).toEqual(["inventory", "close_screen"]);
+		expect(world.clicks.map(({ at, modifier }) => [at, modifier])).toEqual([
+			[{ slot: 36 }, "none"],
+			[{ slot: 1 }, "none"],
+			[{ slot: 0 }, "shift"],
+		]);
+		expect(clicks.map((line) => line.status)).toEqual(["ok", "ok", "ok"]);
+		expect(world.screen).toBe("game");
 	}, 120_000);
 
 	test("a program that exits in the middle of a move lets go of the keys within one lease", async () => {
