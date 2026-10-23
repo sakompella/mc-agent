@@ -13,9 +13,9 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
-from liveeval import early_game, run
+from liveeval import area, early_game, run
 from liveeval.early_game import TASKS, Agent, Human
-from liveeval.scene import Scene
+from liveeval.scene import ARENA_BOX, Scene
 from liveeval.tests.fake_server import answer_respawn_query
 
 HUMAN = "human_a"
@@ -370,6 +370,29 @@ class HumanFlow(Sandbox):
         self.assertEqual(world.whitelist, [])
         self.assertTrue(any(c.startswith("clone") for c in world.sent))
         self.assertFalse((self.root / "changes.json").exists())
+
+
+class RestoredRegion(Sandbox):
+    def clones(self, world: FakeWorld) -> tuple[list[run.Box], list[run.Box]]:
+        """The boxes cloned from the world into the backup, and those cloned back (as the boxes they come to)."""
+        numbers = [list(map(int, c.split()[1:])) for c in world.sent if c.startswith("clone")]
+        saved = [tuple(n[:6]) for n in numbers if n[0] < run.BACKUP_DX]
+        back = [(n[6], n[7], n[8], n[6] + n[3] - n[0], n[7] + n[4] - n[1], n[8] + n[5] - n[2]) for n in numbers if n[0] >= run.BACKUP_DX]
+        return saved, back
+
+    def test_a_run_saves_and_restores_the_box_with_24_blocks_below_the_floor_and_8_above_and_around_it(self):
+        _, world = self.play("table", Human(HUMAN), TABLE_RUN)
+        x0, y0, z0, x1, y1, z1 = ARENA_BOX
+        whole = (x0 - 8, y0 - 24, z0 - 8, x1 + 8, y1 + 8, z1 + 8)
+        saved, back = self.clones(world)
+        self.assertEqual(sorted(back), sorted(saved), "each part comes back to where it was taken")
+        volumes = [(b[3] - b[0] + 1) * (b[4] - b[1] + 1) * (b[5] - b[2] + 1) for b in saved]
+        self.assertEqual(sum(volumes), (whole[3] - whole[0] + 1) * (whole[4] - whole[1] + 1) * (whole[5] - whole[2] + 1), "every block of the region once")
+        self.assertEqual((min(b[0] for b in saved), min(b[1] for b in saved), min(b[2] for b in saved), max(b[3] for b in saved), max(b[4] for b in saved), max(b[5] for b in saved)), whole)
+        self.assertTrue(all(volume <= 32768 for volume in volumes))
+
+    def test_the_margin_stays_inside_the_chunks_that_areas_already_keep_clear_of_the_arena(self):
+        self.assertLessEqual(early_game.MARGIN, area.ARENA_CLEARANCE)
 
 
 class Scoring(unittest.TestCase):

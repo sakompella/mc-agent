@@ -34,14 +34,27 @@ from typing import Protocol
 from liveeval import run
 from liveeval.chat import whitelisted
 from liveeval.run import PLAYER, ROOT, WORLD_SETTINGS, RunFailed
-from liveeval.scene import Scene
+from liveeval.scene import ARENA_BOX, Scene
 from liveeval.tasks import MILESTONES, TASKS, Milestone, Task
 
 import site_env  # noqa: E402  (bench/ is on the path since `run` was imported)
 
 POLL_S = 1.0
 STOP_GRACE_S = 10.0  # how long a terminated agent may take to exit before it is killed
+DEPTH_BELOW_FLOOR = 24  # blocks under the floor row. A guess, not measured: more than a 30-minute pickaxe run should dig (docs/LIVE_TESTS.md says why)
+HEIGHT_ABOVE_BOX = 8  # blocks backed up over the box top, for a pillar or a tower
+MARGIN = 8  # blocks backed up round the box. No more than area.ARENA_CLEARANCE, so the region's chunks are chunks no area may touch
 SETTLE_S = 1.0  # after the scene is built, as `run_scene` waits, so the client has the blocks before the contestant starts
+
+
+def restored_region(box: run.Box = ARENA_BOX) -> run.Box:
+    """What an early-game run backs up and restores: the arena box, `DEPTH_BELOW_FLOOR` blocks under it, `HEIGHT_ABOVE_BOX` over it and `MARGIN` round it.
+    ARENA_BOX itself stays as it is, because every scene digest depends on it."""
+    x0, y0, z0, x1, y1, z1 = box
+    return x0 - MARGIN, y0 - DEPTH_BELOW_FLOOR, z0 - MARGIN, x1 + MARGIN, y1 + HEIGHT_ABOVE_BOX, z1 + MARGIN
+
+
+REGION = restored_region()
 
 
 class StartNotClean(Exception):
@@ -330,7 +343,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
     context = {"label": contestant.label, "scenario": run.scene_id(scene), "family": scene.family, "seed": scene.seed, "scene_digest": scene.digest, "task": task.name, **(context or {})}
     with run.arena_lock(), run.Rcon() as rcon, contestant.admitted(rcon, task, clock, sleep):
         run_dir.mkdir(parents=True)
-        run.save_world(rcon)
+        run.save_world(rcon, region=REGION)
         rcon.command("scoreboard objectives add deaths deathCount")
         rcon.command("gamerule immediate_respawn true")  # the bridge cannot click Respawn, and a human gets the same rule
         try:
