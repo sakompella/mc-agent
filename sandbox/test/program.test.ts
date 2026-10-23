@@ -9,15 +9,16 @@ import { checkPodman, imageRef, launch } from "../src/launcher.ts";
 import { runProgram } from "../src/program.ts";
 import { type Launch, startRuntime } from "../src/runtime.ts";
 import { readTrace, runIn, SIM_ABOUT, SIM_SET, statePodman } from "./support.ts";
+import sandboxImage from "../image.json";
 
-const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? "docker.io/oven/bun:1.4.2-alpine";
+const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? `${sandboxImage.name}:${sandboxImage.tag}`;
 
 const skipReason = async (): Promise<string | null> => {
 	if (Bun.which("podman", { PATH: process.env.PATH ?? "" }) === null) return "podman is not on PATH";
 
 	if ((await checkPodman(process.env)).isErr()) return null;
 
-	return (await statePodman(["image", "exists", IMAGE])).code === 0 ? null : `image ${IMAGE} is not in the launcher's store; run: podman pull ${IMAGE} && podman save --output bun.tar ${IMAGE} && bun src/cli.ts load bun.tar`;
+	return (await statePodman(["image", "exists", IMAGE])).code === 0 ? null : `image ${IMAGE} is not in the launcher's store; build and load it as described in sandbox/README.md`;
 };
 
 const skip = await skipReason();

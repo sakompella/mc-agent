@@ -26,7 +26,8 @@ import site_env  # noqa: E402  (bench/ is on the path since `run` was imported)
 
 COMMAND = ("bun", "--env-file=../.env", "src/cli.ts", "agent")  # run from sandbox/, as its README says; ROOT's .env holds the endpoint
 LABEL = "programming"
-IMAGE = "docker.io/oven/bun:1.4.2-alpine"
+SANDBOX_IMAGE = json.loads((ROOT / "sandbox" / "image.json").read_text())
+IMAGE = f"{SANDBOX_IMAGE['name']}:{SANDBOX_IMAGE['tag']}"
 RUNS_ROOT = ROOT / "logs" / "programming-runs"
 AI_CONFIG = {"aliases": {"main": {"route": "claude", "model": "claude-opus-5-5"}}}  # the controller agent's mind is Opus too
 PASSED_ENV = ("PATH", "HOME", "TMPDIR", "XDG_CACHE_HOME")  # all of the evaluator's environment the agent gets; its routes' keys come from ROOT's .env

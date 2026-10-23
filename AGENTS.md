@@ -18,9 +18,10 @@ Layout in one line each:
 - `sandbox/` is the rootless-container launcher, the broker and the pinned seccomp profile that agent-written code runs behind (ADR-0045), and `program run`. `mcsdk/` is the SDK that code imports; `sandbox/` type-checks and tests it.
 - `testbots/` are scripted players for live tests, `viewer/` the user's 3D viewer.
 
-Checks, from the repo root. None needs the game.
+Checks, from the repo root. None needs the game. Run `nix develop` first for the pinned Bun and Python environment. On Linux it also supplies libstdc++ for Hegel; no manual `LD_LIBRARY_PATH` is needed.
 
 ```sh
+nix develop
 python -m unittest discover -s liveeval/tests -t .
 (cd agent-ts && bun run check && bun test --timeout 20000)
 (cd sandbox && bun install && bun run check && bun test --timeout 60000)   # after bun install in agent-ts; the container tests skip without podman; see sandbox/README.md
