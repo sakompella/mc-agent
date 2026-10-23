@@ -76,6 +76,10 @@ export type Broker = { readonly socketPath: string; stop: () => void };
 
 type Connection = { pending: string; decoder: TextDecoder };
 
+const hangUpTooLarge = (socket: Bun.Socket<Connection>): void => {
+	socket.end(`${JSON.stringify(TOO_LARGE)}\n`);
+};
+
 /**
  * Listen on a unix socket. The socket is mode 0666 so the container's mapped uid can connect, so its directory must be private to the host user: a directory open to group or others is refused.
  * The trace file belongs outside the workspace; `openTraceFile` refuses one inside it.
@@ -100,13 +104,16 @@ export const startBroker = (socketPath: string, trace: Trace): Result<Broker, Br
 					socket.data.pending = lines.pop() ?? "";
 
 					for (const line of lines) {
-						if (line.trim() !== "") socket.write(line.length > MAX_LINE_CHARS ? `${JSON.stringify(TOO_LARGE)}\n` : respond(line, trace));
+						if (line.length > MAX_LINE_CHARS) {
+							hangUpTooLarge(socket);
+
+							return;
+						}
+
+						if (line.trim() !== "") socket.write(respond(line, trace));
 					}
 
-					if (socket.data.pending.length > MAX_LINE_CHARS) {
-						socket.write(`${JSON.stringify(TOO_LARGE)}\n`);
-						socket.end();
-					}
+					if (socket.data.pending.length > MAX_LINE_CHARS) hangUpTooLarge(socket);
 				},
 			},
 		}),

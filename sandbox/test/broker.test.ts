@@ -179,6 +179,17 @@ describe("the broker on a unix socket", () => {
 		]);
 	});
 
+	test("refuses a complete line longer than the limit and hangs up before reading the next request", async () => {
+		const dir = privateDir();
+		const { trace, records } = memoryTrace();
+		const broker = startBroker(join(dir, "broker.sock"), trace).unwrap();
+		const lines = await exchange(broker.socketPath, [`${"x".repeat(70_000)}\n`, `${JSON.stringify({ id: "after", kind: "log", event: "after.hangup" })}\n`], 2);
+
+		broker.stop();
+		expect(lines.map((l) => JSON.parse(l))).toMatchObject([{ ok: false, error: { code: "too-large" } }]);
+		expect(records).toEqual([]);
+	});
+
 	test("refuses a line longer than the limit and hangs up", async () => {
 		const dir = privateDir();
 		const broker = startBroker(join(dir, "broker.sock"), memoryTrace().trace).unwrap();
