@@ -9,6 +9,7 @@ import {
 	type BrokerSocket,
 	brokerSocketAt,
 	DOCS_MOUNT,
+	executionToken,
 	type HostPath,
 	hostPath,
 	imageRef,
@@ -22,6 +23,7 @@ import {
 	refusalOfStoreDir,
 	ROOTFUL_SOCKET,
 	type SandboxSpec,
+	SDK_MOUNT,
 	type StateDir,
 	stateDirAt,
 	WORKSPACE_MOUNT,
@@ -32,15 +34,19 @@ import {
 const path = (raw: string): HostPath => hostPath(raw).unwrap();
 
 // SAFETY: these tests only format a command line from the paths, and no container starts, so no directory or socket needs to exist.
-const specOf = (workspace: string, docs: string, brokerSocket: string, image: string, command: readonly string[]): SandboxSpec => ({
+const specOf = (workspace: string, docs: string, sdk: string, brokerSocket: string, token: string, image: string, command: readonly string[]): SandboxSpec => ({
 	workspace: workspace as Workspace,
 	docs: path(docs),
+	sdk: path(sdk),
 	brokerSocket: brokerSocket as BrokerSocket,
+	executionToken: executionToken(token).unwrap(),
 	image: imageRef(image).unwrap(),
 	command,
 });
 
-const CANON = specOf("/h/workspace", "/h/docs", "/h/broker.sock", "example.test/image:1", ["probe", "--flag"]);
+const CANON_TOKEN = "0123456789abcdef0123456789abcdef";
+
+const CANON = specOf("/h/workspace", "/h/docs", "/h/sdk", "/h/broker.sock", CANON_TOKEN, "example.test/image:1", ["probe", "--flag"]);
 
 const CANON_CONFIG = path("/h/podman");
 
@@ -49,7 +55,7 @@ const flagsBeforeImage = (spec: SandboxSpec, configDir: HostPath): string[] => p
 const drawSegments = (tc: hegel.TestCase): string => tc.draw(gs.arrays(gs.text({ minSize: 1, maxSize: 8 }).filter((s) => !/[,\n\0/]/.test(s) && s !== "." && s !== ".."), { minSize: 1, maxSize: 5 })).join("/");
 
 describe("the podman command line", () => {
-	test("is the launcher's mounts.conf, the fixed flags, the generated profile, the workspace read-write, the docs read-only, the broker socket, then the image and the command", () => {
+	test("is the launcher's mounts.conf, the fixed flags, the generated profile, the workspace read-write, the docs and the SDK read-only, the broker socket, the execution token, then the image and the command", () => {
 		expect(podmanArgs(CANON, CANON_CONFIG)).toEqual([
 			"--default-mounts-file",
 			"/h/podman/mounts.conf",
@@ -88,23 +94,35 @@ describe("the podman command line", () => {
 			"--mount",
 			`type=bind,source=/h/docs,target=${DOCS_MOUNT},ro`,
 			"--mount",
+			`type=bind,source=/h/sdk,target=${SDK_MOUNT},ro`,
+			"--mount",
 			`type=bind,source=/h/broker.sock,target=${BROKER_SOCKET_MOUNT}`,
+			"--env",
+			`MCSDK_TOKEN=${CANON_TOKEN}`,
 			"example.test/image:1",
 			"probe",
 			"--flag",
 		]);
 	});
 
-	test("differs between specs only in the four host paths, the config directory, the image and the command", () => {
+	test("differs between specs only in the five host paths, the config directory, the token, the image and the command", () => {
 		hegel.test((tc) => {
 			const workspace = `/w/${drawSegments(tc)}`;
 			const docs = `/d/${drawSegments(tc)}`;
+			const sdk = `/k/${drawSegments(tc)}`;
 			const socket = `/s/${drawSegments(tc)}`;
 			const configDir = `/p/${drawSegments(tc)}`;
-			const spec = specOf(workspace, docs, socket, "img", tc.draw(gs.arrays(gs.text(), { maxSize: 5 })));
+			const token = tc.draw(gs.text({ alphabet: "0123456789abcdef", minSize: 32, maxSize: 32 }));
+			const spec = specOf(workspace, docs, sdk, socket, token, "img", tc.draw(gs.arrays(gs.text(), { maxSize: 5 })));
 
 			const masked = flagsBeforeImage(spec, path(configDir)).map((arg) =>
-				arg.replace(spec.workspace, "/h/workspace").replace(spec.docs, "/h/docs").replace(spec.brokerSocket, "/h/broker.sock").replace(configDir, "/h/podman"),
+				arg
+					.replace(spec.workspace, "/h/workspace")
+					.replace(spec.docs, "/h/docs")
+					.replace(spec.sdk, "/h/sdk")
+					.replace(spec.brokerSocket, "/h/broker.sock")
+					.replace(configDir, "/h/podman")
+					.replace(token, CANON_TOKEN),
 			);
 
 			expect(masked).toEqual(flagsBeforeImage({ ...CANON, command: spec.command }, CANON_CONFIG));

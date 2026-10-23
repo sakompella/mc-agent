@@ -1,0 +1,184 @@
+import { Result } from "better-result";
+import type { Clock } from "../../agent-ts/src/clock.ts";
+import type { AcceptedAction, ActionOutcome, CancelReason, EventBody, MotorIntent, Rejection } from "../../agent-ts/src/domain.ts";
+import { degrees } from "../../agent-ts/src/domain.ts";
+import { type ActionId, type BridgeInstant, chatSendId, type CommandId, type ControlFence, commandId, instant, mintId, observationId, sessionId, text } from "../../agent-ts/src/ids.ts";
+import { InputController } from "../../agent-ts/src/input-controller.ts";
+import type { BridgeFrameRef, BridgeKey, GamePortV2, PortError } from "../../agent-ts/src/port.ts";
+import type * as sdk from "../../mcsdk/src/types.ts";
+import type { ActionOutcome as Outcome } from "./protocol.ts";
+
+const err = (error: sdk.PlumbingError): Outcome => ({ ok: false, error });
+
+const applied = (command: CommandId, appliedAt: number, ended?: sdk.Applied["ended"]): Outcome => ({ ok: true, value: ended === undefined ? { command, appliedAt } : { command, appliedAt, ended } });
+
+const unknown = (command: CommandId): Outcome => err({ kind: "ApplicationUnknown", phase: "application", command });
+
+/** The input controller's refusals as the SDK's plumbing errors. It only gives the first five; the rest belong to the controller agent's gate. */
+const REJECTED: Record<Rejection, sdk.PlumbingError> = {
+	"stale-fence": { kind: "StaleCommand", phase: "ownership" },
+	"wrong-screen": { kind: "StaleScreen", phase: "application" },
+	expired: { kind: "Busy", phase: "dispatch" },
+	unsupported: { kind: "Busy", phase: "dispatch" },
+	"stale-frame": { kind: "ClientGone", phase: "dispatch" },
+	capability: { kind: "ClientGone", phase: "dispatch" },
+	"clock-uncertain": { kind: "ClientGone", phase: "dispatch" },
+	"stale-basis": { kind: "StaleCommand", phase: "ownership" },
+	"intervening-input": { kind: "StaleCommand", phase: "ownership" },
+	"wrong-owner": { kind: "StaleCommand", phase: "ownership" },
+	mode: { kind: "StaleCommand", phase: "ownership" },
+	"wrong-mode": { kind: "StaleCommand", phase: "ownership" },
+	"never-applied": { kind: "StaleCommand", phase: "ownership" },
+};
+
+/** Why the broker ends an execution's input: its own `stop`, another execution taking control, or the execution ending or losing its connection. */
+export type StopWhy = "stop" | "preempted" | "ended";
+
+const CANCEL_REASON: Record<StopWhy, CancelReason> = { stop: "request", preempted: "operator-stop", ended: "safety" };
+
+/** What became of an input once it ended. A hold whose application was never seen is unknown, never applied. */
+const resultOf = (outcome: ActionOutcome, seen: { command: CommandId; appliedAt: BridgeInstant | null }): Outcome => {
+	const ended = (how: NonNullable<sdk.Applied["ended"]>): Outcome => (seen.appliedAt === null ? unknown(seen.command) : applied(seen.command, seen.appliedAt, how));
+
+	switch (outcome.kind) {
+		case "rejected":
+			return err(REJECTED[outcome.reason]);
+		case "application-unknown":
+			return unknown(outcome.command ?? seen.command);
+		case "cancelled":
+			if (outcome.reason === "request") return ended("stopped");
+
+			return err({ kind: "Cancelled", phase: "ownership", reason: outcome.reason === "operator-stop" ? "preempted" : "control-lost" });
+		case "superseded":
+			return ended("replaced");
+		case "expired":
+		case "condition-met":
+			return ended("duration");
+	}
+};
+
+const keysOf = (args: sdk.MoveArgs): BridgeKey[] => [
+	...(args.forward === 1 ? (["forward"] as const) : args.forward === -1 ? (["back"] as const) : []),
+	...(args.strafe === 1 ? (["right"] as const) : args.strafe === -1 ? (["left"] as const) : []),
+	...(args.gait === "sprint" ? (["sprint"] as const) : args.gait === "sneak" ? (["sneak"] as const) : []),
+	...(args.jump === true ? (["jump"] as const) : []),
+];
+
+/** How long a look may wait to be applied. */
+const ONE_SHOT_MS = 1000;
+
+/** How long `stop` waits to see the release applied. */
+const RELEASE_WAIT_MS = 1000;
+
+type Waiting = { slot: "hold" | "pulse"; command: CommandId; appliedAt: BridgeInstant | null; settle: (outcome: Outcome) => void };
+
+/**
+ * The game as the broker drives it: one bridge port and the controller agent's input controller, which owns the leases, fences and command ids.
+ * Every input of every execution goes through here, so there is one sender. A hold is renewed here, never by the program.
+ */
+export class Game {
+	private readonly input: InputController;
+	private latest: BridgeFrameRef | null = null;
+	private actions = 0;
+	private readonly waiting = new Map<ActionId, Waiting>();
+
+	constructor(
+		private readonly port: GamePortV2,
+		private readonly clock: Clock,
+	) {
+		this.input = new InputController({ port, clock, session: sessionId("broker"), emit: (body) => this.onEvent(body), frameRefOf: () => this.latest, lastChangeAt: () => clock.now() });
+	}
+
+	/** Takes the bridge's control session, which fences every earlier one and releases whatever it held. */
+	async start(): Promise<Result<void, PortError>> {
+		return (await this.input.start()).map(() => undefined);
+	}
+
+	private async onEvent(body: EventBody): Promise<void> {
+		if (body.kind !== "action") return;
+		const entry = this.waiting.get(body.action);
+
+		if (entry === undefined) return;
+		const { state } = body;
+
+		if (state.kind === "admitted") entry.command = state.command;
+
+		if (state.kind === "running") {
+			entry.command = state.command;
+			entry.appliedAt = state.appliedAt;
+
+			if (entry.slot === "pulse") this.finish(body.action, applied(state.command, state.appliedAt));
+		}
+
+		if (state.kind === "terminal") this.finish(body.action, resultOf(state.outcome, entry));
+	}
+
+	private finish(action: ActionId, outcome: Outcome): void {
+		this.waiting.get(action)?.settle(outcome);
+		this.waiting.delete(action);
+	}
+
+	/** The newest frame and the screen the client showed with it, or null when the client has no frame or does not answer. */
+	async observe(): Promise<sdk.Observation | null> {
+		const frame = await this.port.newestFrame();
+
+		if (frame.isErr() || frame.value === null) return null;
+		const { ref, png, capturedAtUtc, screen } = frame.value;
+		this.latest = ref;
+
+		return { frame: `${ref.boot}:${ref.seq}`, png: Buffer.from(png).toString("base64"), capturedAt: capturedAtUtc, screen: screen === null ? null : { kind: screen.kind, title: screen.title }, hud: screen?.hud ?? null };
+	}
+
+	/** Runs one input under `fence` and resolves with what became of it: a hold when it ends, a look when the client applied it. */
+	private async run(prefix: string, fence: ControlFence, intent: MotorIntent, ms: number): Promise<Outcome> {
+		if (this.latest === null) await this.observe();
+		const id = mintId<"Action">(`${prefix}.a`, ++this.actions);
+		const now = this.clock.now();
+		const action: AcceptedAction = { id, decision: null, path: "direct", fence, basedOn: observationId("newest"), issuedAt: instant(now), validUntil: instant(now + ms), proposal: { intent, stopWhen: [], reason: text(`mcsdk ${intent.kind}`) } };
+		const slot = intent.kind === "look" ? "pulse" : "hold";
+		const done = new Promise<Outcome>((settle) => this.waiting.set(id, { slot, command: commandId(`${id}.1`), appliedAt: null, settle }));
+
+		await this.input.replace(action, [slot]);
+
+		return done;
+	}
+
+	async move(prefix: string, fence: ControlFence, args: sdk.MoveArgs): Promise<Outcome> {
+		if (args.gait === "sprint" && args.forward !== 1) return err({ kind: "BadArgument", phase: "validation", field: "gait", message: "sprint needs forward 1" });
+
+		return this.run(prefix, fence, { kind: "keys", keys: keysOf(args) }, args.durationMs);
+	}
+
+	async look(prefix: string, fence: ControlFence, args: sdk.LookArgs): Promise<Outcome> {
+		return this.run(prefix, fence, { kind: "look", yaw: degrees(args.yaw), pitch: degrees(args.pitch), overMs: 0 }, ONE_SHOT_MS);
+	}
+
+	/** Says `text` in chat once under `id`; a repeated id sends nothing. */
+	async say(id: string, text: string): Promise<Outcome> {
+		const sent = await this.port.sendChat(chatSendId(id), text);
+
+		return sent.isOk() ? applied(commandId(id), this.clock.now()) : unknown(commandId(id));
+	}
+
+	/**
+	 * Ends every input older than `fence` and revokes the bridge's generation, so input in flight is refused, then waits to see the release applied.
+	 * The inputs that end resolve with how they ended: a `stop` of the program's own ends them as stopped, the others as cancelled.
+	 */
+	async stop(fence: ControlFence, why: StopWhy): Promise<Outcome> {
+		const receipt = await this.input.stop(fence, CANCEL_REASON[why]);
+		const session = this.input.inspect().session;
+
+		if (receipt === null || session === null) return err({ kind: "ClientGone", phase: "dispatch" });
+		const command = commandId(`stop.g${receipt.generation}`);
+		const until = this.clock.now() + RELEASE_WAIT_MS;
+
+		while (this.clock.now() < until) {
+			const status = await this.port.status(session);
+
+			if (status.isOk() && status.value.releasedAt !== null && status.value.releasedAt >= receipt.installedAt) return applied(command, status.value.releasedAt);
+			await this.clock.sleep(25);
+		}
+
+		return unknown(command);
+	}
+}
