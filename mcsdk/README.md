@@ -6,7 +6,7 @@ The SDK agent-written programs import inside the sandbox (`docs/PROGRAMMING_AGEN
 import { mcsdk } from "mcsdk";
 ```
 
-`mcsdk` is one frozen object. `core` is the plumbing, `waitFor` is the supplied predicate waiter, and `llm` and `decision` are the AI APIs.
+`mcsdk` is one frozen object. `core` is the plumbing, `waitFor` is the supplied predicate waiter, `reflex` is the supplied fast controller, and `llm`, `decision` and `mind` are the AI APIs.
 
 ## Results
 
@@ -73,6 +73,18 @@ The predicate receives `{ kind: "event", event }` for each new event after the c
 `model` is an alias from the run's model table, not an upstream model id. `images` is an array of frame references returned by `core.observe`. Only the run's 128 most recent frames are accepted. The broker keeps the image bytes and never accepts image URLs or bytes in an AI request.
 
 Both calls return `{ ok: true, value }` or `{ ok: false, error: { kind, message } }`. Error kinds are `BadArgument`, `UnknownAlias`, `UnknownFrame`, `SpendCap`, `Busy`, `ModelError`, `ClientGone` and `Cancelled`. Model calls do not require control of the player.
+
+## `mcsdk.reflex.run`
+
+`reflex.run({ instruction, model?, maxMs, signal? })` follows the instruction with repeated `decision.query` calls and the caller's `core` calls. `model` defaults to the alias `instinct`. The alias must support decisions. It chooses a held walking direction, a jump, a relative look or a stop. The drive stays held while a decision waits. Decisions start at most twice a second. It supplies no careful movement, review, GUI controller or retries.
+
+It returns an outcome containing `{ ended: "handed-back", reason }`, `{ ended: "expired" }` or `{ ended: "cancelled" }`. A non-game screen, `not-movement` or `ask-main` hands back. `maxMs` is a nonnegative safe integer. The optional AbortSignal cancels the loop. Lost control cancels it; plumbing and model failures return error outcomes. It stops its input before resolving and never grants or revokes control. The calling execution still holds control if it held it throughout.
+
+## `mcsdk.mind.fork`
+
+`mind.fork({ task, tools? })` returns an AI outcome containing the fork's final text answer. The runtime creates a separate durable conversation from the main conversation's latest committed entry. Later main messages and fork messages stay separate. The broker holds the SDK request open until the runtime sends `fork.answer`, after the fork calls `fork_answer`. A fork that ends without that call returns `ModelError`.
+
+The fork inherits the main conversation's tool policy. Disabled tools remain listed and return `ToolDisabled` without side effects. `tools` is an optional array of inherited tool names. `program_run`, `program_cancel` and `say` are always disabled. `repl_eval` and `program_status` are disabled unless named in `tools`. `papercut` follows the inherited policy. A requested `repl_eval` uses a separate persistent REPL for that fork, with no control. Asking for `takeControl: true` returns `ToolDisabled`; game actions from its code return `NoControl`. Observations and model calls remain available. The fork never receives the caller's execution token. Ending the caller ends the fork. No transcript is merged back into the main conversation.
 
 ## Runners
 

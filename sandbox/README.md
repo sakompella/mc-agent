@@ -183,6 +183,12 @@ Its tools are `repl_eval`, `program_run`, `program_status`, `program_cancel`, `p
 
 The system prompt (`systemPrompt`) says what the agent can do and nothing on how: the sandbox, the SDK and its docs at `/docs`, the workspace, the model aliases and the events. Every reply of the model is a `turn` trace line, with alias, model, latency, tokens, cost and its tool calls; every tool call a `tool-call` line under it, `error` if it failed or threw and `refused` if its tool is disabled; and the evaluation, job, chat message or PaperCut report it caused hangs under that call. Stopping the agent stops the conversation and cancels an evaluation it is running, so its control is revoked at once. At the end the conversation is written to `records/conversation.txt`.
 
+## Forks and reflex
+
+`mcsdk.reflex.run` lives in the SDK and uses only decision calls and core input under the calling execution's control. `mcsdk/README.md` describes its arguments and results.
+
+The broker accepts `mind.fork` and keeps its request open. The runtime forks the main loop at its latest committed entry and runs a separate conversation in the same durable store. `fork_answer` sends the final text back through the host-only `fork.answer` request. The fork uses the same before-tool policy hook, with additional restrictions described in `mcsdk/README.md`. Its optional REPL has a separate worker and executions that cannot take control. Fork turns and tools link back to the SDK request in the trace. Cancelling the caller aborts its pending forks. Forks share the broker's AI concurrency slots with other model calls.
+
 ## AI routes
 
 `program run --ai-config FILE` enables `llm.generate` and `decision.query`. FILE is host-side JSON with one `aliases` table, plus optional `spendUsd`, `callsPerRun` and `callsPerExecution`. Each alias names `{ "route": "claude" | "gpt" | "openrouter-decider", "model": "upstream-id" }`. Claude and GPT use the endpoints in `ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY` and `OPENAI_BASE_URL`/`OPENAI_API_KEY`. Decision models use OpenRouter (or `OPENROUTER_BASE_URL`) and `OPENROUTER_API_KEY`. Set these on the host before starting the CLI, for example with Bun's `--env-file`. No credential is mounted or passed to a container.
@@ -195,4 +201,4 @@ Each AI call is a `model-call` trace span with alias, route, model, latency, tok
 
 ## Not done
 
-CPU and memory limits for runaway programs are untested (server-box has no systemd user session, so podman falls back to cgroupfs). `reflex.run` and `mind.fork` are the next ticket (#87).
+CPU and memory limits for runaway programs are untested (server-box has no systemd user session, so podman falls back to cgroupfs).
