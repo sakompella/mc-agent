@@ -75,7 +75,8 @@ Built so far: the sandbox launcher, a broker that answers only `ping` and `log`,
 - **workspace**: the agent's writable directory of programs, notes and skills. The only host directory its code can write; anything else it writes (for example in `/tmp`) is lost with the container.
 - **sandbox**: the rootless container agent code runs in, with no network; it sees only the workspace, the SDK documentation (read-only) and the broker's socket. Its launcher is the **sandbox launcher** (`sandbox/src/launcher.ts`), not the Linux client launcher.
 - **broker**: the process outside the sandbox that holds the bridge token, the model keys and control of the player, and carries out game actions and AI calls for agent code. Today it only answers `ping` and writes `log` records to a trace file; it holds no token yet.
-- **reflex**: the one supplied porcelain command (`reflex.run`), a fast controller that follows a short instruction: today's instinct, a loop of Jev-style decisions that choose and hold the drive. Everything else the agent writes itself.
+- **waitFor**: a supplied porcelain command that waits until a predicate over events and observations holds or a timeout passes, and reports only which of the two happened.
+- **reflex**: a supplied porcelain command (`reflex.run`), a fast controller that follows a short instruction: today's instinct, a loop of Jev-style decisions that choose and hold the drive. Everything else the agent writes itself.
 - **PaperCut**: the one supplied utility, a log the agent writes to about friction in the SDK or harness (confusing interfaces, missing affordances, suspected bugs). A report is a claim, not a finding. A bug may be fixed once shown real; features wait for the user. Each decision on a report is kept in a decision log.
 - **set**: one server with its own client and player, so several runs can go on in parallel. Each set's player has its own name (ADR-0005).
 
