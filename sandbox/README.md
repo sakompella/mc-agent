@@ -161,13 +161,13 @@ The sandbox socket (`/run/broker.sock` in the container). A connection answers o
 
 The arguments and results are the SDK's (`../mcsdk/README.md`). A game action the bridge refused, or whose application is unknown, is not a refusal: it is an `Outcome` with a plumbing error. AI calls are described under "AI routes" below. Their request kinds are `llm.generate` and `decision.query`, with the arguments from the SDK.
 
-Error codes: `bad-json`, `bad-request` (the schema failed, including any extra property), `unknown-kind`, `too-large`, `not-bound`, `execution-ended`, `no-control`, `read-off`, `unknown-alias`, `unknown-frame`, `spend-cap`, `busy`, `model-error`, `client-gone` and `trace-failed` (a `log` whose line could not be written).
+Error codes: `bad-json`, `bad-request` (the schema failed, including any extra property), `unknown-kind`, `too-large`, `not-bound`, `execution-ended`, `no-control`, `read-off`, `unknown-alias`, `unknown-frame`, `spend-cap`, `busy`, `quota`, `model-error`, `client-gone` and `trace-failed` (a `log` whose line could not be written).
 
 Every request and its answer, refusals included, is one line of `control/trace.jsonl` (mode 0600) in the `TraceLine` shape of #77: `{run, execution, span, parent, kind, name, start, end, status, attrs}`. A request of an execution hangs under the execution's span, whose own line (`kind: "execution"`) is written when it ends. A game action's `attrs` hold its arguments and its receipt (`command`, `appliedAt`, `ended`) or its error kind; an observation's the frame it named. The tokens are in no line.
 
 The set is closed. The broker offers no request that starts a process or a container, and it must not import one. Only the launcher starts containers. To add a kind, add its schema to `protocol.ts`, its result to `SandboxResults` or `RuntimeResults`, and a case to the broker's `answer` or `answerRuntime`; the compiler flags a missing case or result.
 
-Not yet limited: how much a program can log, and how many connections it opens. Those quotas belong with the runtime's per-run limits.
+Logs and runtime-submitted spans (`trace.write`) share a per-run cap of 10,000 records and 50 MB (50,000,000 bytes) of UTF-8 JSON text. A log counts its `{event, fields}` payload, with absent fields counted as `{}`; a submitted span counts its `line`. A request that would exceed either cap is refused with `quota` before its content is recorded. Refused requests consume no quota. Automatic request and refusal trace lines do not count toward these limits. The manifest records the caps as `limits.logRecords` and `limits.logBytes`. Connection counts are not yet limited.
 
 ## Tests
 

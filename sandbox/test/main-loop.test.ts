@@ -135,7 +135,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		const manifest = JSON.parse(readFileSync(layout.manifest, "utf8"));
 
-		expect(manifest).toMatchObject({ run: "run-1", status: "finished", harness: "programming-agent", mainModel: "main", objective: "walk", outcome: { ended: "stopped" }, models: {}, limits: { spendUsd: 5, modelCallsInFlight: 4, modelCallsInFlightPerExecution: 2, timeCapS: 60 }, switches: { heightGrid: false, crosshair: false, entities: false } });
+		expect(manifest).toMatchObject({ run: "run-1", status: "finished", harness: "programming-agent", mainModel: "main", objective: "walk", outcome: { ended: "stopped" }, models: {}, limits: { spendUsd: 5, modelCallsInFlight: 4, modelCallsInFlightPerExecution: 2, logRecords: 10_000, logBytes: 50_000_000, timeCapS: 60 }, switches: { heightGrid: false, crosshair: false, entities: false } });
 		expect(Date.parse(manifest.endedAt)).toBeGreaterThanOrEqual(Date.parse(manifest.startedAt));
 		expect(readFileSync(join(layout.savedWorkspace, "walk.ts"), "utf8")).toBe(WALK);
 		expect(readFileSync(layout.conversation, "utf8")).toContain(`[call program_run] {"program":"walk.ts"}`);

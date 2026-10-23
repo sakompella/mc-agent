@@ -27,7 +27,7 @@ export type Manifest = {
 	/** The run's one table of model aliases, and the alias of the main loop's model, if a main loop ran. */
 	models: ModelTable;
 	mainModel: string | null;
-	limits: { spendUsd: number; modelCallsInFlight: number; modelCallsInFlightPerExecution: number; timeCapS: number | null };
+	limits: { spendUsd: number; modelCallsInFlight: number; modelCallsInFlightPerExecution: number; logRecords: number; logBytes: number; timeCapS: number | null };
 	objective: string;
 	outcome: Json | null;
 };

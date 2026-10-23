@@ -381,6 +381,90 @@ describe("the broker's sockets", () => {
 	});
 });
 
+describe("per-run log quotas", () => {
+	test("logs and runtime spans share a record cap across executions, without blocking other requests", async () => {
+		const run = await simRun();
+		const first = rawConnection(run.layout.socket);
+		const second = rawConnection(run.layout.socket);
+		const runtime = rawConnection(run.layout.runtimeSocket);
+		const line = { execution: null, span: "submitted", parent: null, kind: "tool-call", name: "submitted", start: "t", end: "t", status: "ok", attrs: {} };
+
+		try {
+			for (const connection of [first, second]) expect(await connection.send({ id: "hello", kind: "hello", token: (await run.register()).token })).toMatchObject({ ok: true });
+
+			for (let batch = 0; batch < 100; batch += 1) {
+				const answers = await Promise.all(Array.from({ length: 100 }, (_, offset) => {
+					const index = batch * 100 + offset;
+					const id = `record${index}`;
+
+					return index % 2 === 0 ? runtime.send({ id, kind: "trace.write", line }) : (index % 4 === 1 ? first : second).send({ id, kind: "log", event: "quota.record" });
+				}));
+
+				expect(answers.every((answer) => answer.ok)).toBe(true);
+			}
+
+			expect(await first.send({ id: "over-log", kind: "log", event: "quota.over" })).toMatchObject({ ok: false, error: { code: "quota" } });
+			expect(await runtime.send({ id: "over-span", kind: "trace.write", line })).toMatchObject({ ok: false, error: { code: "quota" } });
+			expect(await second.send({ id: "ping", kind: "ping" })).toMatchObject({ ok: true });
+			expect(run.lines().filter((entry) => entry.kind === "log" || entry.kind === "tool-call")).toHaveLength(10_000);
+			expect(run.lines().filter((entry) => entry.status === "refused").map((entry) => entry.attrs.code)).toEqual(["quota", "quota"]);
+		} finally {
+			for (const connection of [first, second, runtime]) connection.socket.destroy();
+			await run.stop();
+		}
+
+		const fresh = await simRun();
+		const connection = rawConnection(fresh.layout.socket);
+
+		try {
+			await connection.send({ id: "hello", kind: "hello", token: (await fresh.register()).token });
+			expect(await connection.send({ id: "log", kind: "log", event: "fresh.run" })).toMatchObject({ ok: true });
+		} finally {
+			connection.socket.destroy();
+			await fresh.stop();
+		}
+	}, 30_000);
+
+	test("log text is capped at 50 MB of UTF-8 JSON, accepts the exact boundary and never stores refused content", async () => {
+		const run = await simRun();
+		const connection = rawConnection(run.layout.socket);
+		const event = "quota.bytes";
+		const fields = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`f${index}`, "界".repeat(4096)]));
+		const bytes = Buffer.byteLength(JSON.stringify({ event, fields }), "utf8");
+		const count = Math.floor(50_000_000 / bytes);
+
+		try {
+			await connection.send({ id: "hello", kind: "hello", token: (await run.register()).token });
+
+			for (let index = 0; index < count; index += 1) expect(await connection.send({ id: `bytes${index}`, kind: "log", event, fields })).toMatchObject({ ok: true });
+			expect(await connection.send({ id: "too-much", kind: "log", event, fields })).toMatchObject({ ok: false, error: { code: "quota" } });
+
+			const remaining = 50_000_000 - count * bytes;
+			const tail: Record<string, string> = {};
+
+			while (Buffer.byteLength(JSON.stringify({ event, fields: tail }), "utf8") < remaining) {
+				const key = `f${Object.keys(tail).length}`;
+
+				tail[key] = "";
+				const available = remaining - Buffer.byteLength(JSON.stringify({ event, fields: tail }), "utf8");
+
+				tail[key] = "x".repeat(Math.min(4096, available));
+			}
+
+			expect(Buffer.byteLength(JSON.stringify({ event, fields: tail }), "utf8")).toBe(remaining);
+			expect(await connection.send({ id: "exact", kind: "log", event, fields: tail })).toMatchObject({ ok: true });
+			expect(await connection.send({ id: "past", kind: "log", event: "must.not.persist", fields: { text: "refused-secret-marker" } })).toMatchObject({ ok: false, error: { code: "quota" } });
+			const recorded = readFileSync(run.layout.trace, "utf8");
+
+			expect(recorded).not.toContain("refused-secret-marker");
+			expect(recorded.split('"kind":"log"').length - 1).toBe(count + 1);
+		} finally {
+			connection.socket.destroy();
+			await run.stop();
+		}
+	}, 30_000);
+});
+
 describe("the trace file", () => {
 	test("a symlink at the trace path is refused, and what it points to is left alone", () => {
 		const run = tempRun("trace-");

@@ -11,6 +11,7 @@ import {
 	type ActionOutcome,
 	type GameAction,
 	PROTOCOL_VERSION,
+	LOG_LIMITS,
 	parseRuntimeRequest,
 	parseSandboxRequest,
 	type ProtocolError,
@@ -130,6 +131,18 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	const connections = new WeakMap<Socket, Connection>();
 	const control = new Ownership<Execution>(game);
 	let mainSaid = 0;
+	const logUsage = { records: 0, bytes: 0 };
+
+	const reserveLog = (text: string): boolean => {
+		const bytes = Buffer.byteLength(text, "utf8");
+
+		if (logUsage.records >= LOG_LIMITS.logRecords || logUsage.bytes + bytes > LOG_LIMITS.logBytes) return false;
+		logUsage.records += 1;
+		logUsage.bytes += bytes;
+
+		return true;
+	};
+
 	const forks = options.forks ?? createForks();
 
 	/** Whether the line reached the trace. A line that did not is reported on stderr. */
@@ -210,6 +223,8 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			}
 
 			case "log":
+				if (!reserveLog(JSON.stringify({ event: request.event, fields: request.fields ?? {} }))) return refused(id, { code: "quota", message: "the run log record or text limit was reached" }, request.kind);
+
 				return { response: ok<"log">({ span }), kind: "log", name: request.event, status: "ok", attrs: request.fields ?? {} };
 
 			case "observe": {
@@ -334,6 +349,8 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 			case "trace.write": {
 				const { line } = request;
+
+				if (!reserveLog(JSON.stringify(line))) return refused(id, { code: "quota", message: "the run log record or text limit was reached" }, request.kind);
 
 				// SAFETY: the line was parsed from JSON, so its attributes are JSON.
 				return { response: { id, ok: true, result: { span: line.span } }, kind: line.kind, name: line.name, status: line.status, attrs: {}, line: { ...line, attrs: line.attrs as Record<string, Json> } };

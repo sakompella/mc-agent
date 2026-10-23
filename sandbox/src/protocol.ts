@@ -25,6 +25,8 @@ const HelperRead = Type.Union([Type.Literal("heightGrid"), Type.Literal("crossha
 /** The longest move a program may ask for, in milliseconds. */
 export const MAX_MOVE_MS = 10_000;
 
+export const LOG_LIMITS = { logRecords: 10_000, logBytes: 50_000_000 } as const;
+
 const MoveArgs = { forward: Axis, strafe: Axis, gait: Type.Optional(Type.Union([Type.Literal("walk"), Type.Literal("sprint"), Type.Literal("sneak")])), jump: Type.Optional(Type.Boolean()), durationMs: Type.Integer({ minimum: 1, maximum: MAX_MOVE_MS }) };
 
 const LookArgs = { yaw: Type.Number({ minimum: -180, maximum: 180 }), pitch: Type.Number({ minimum: -90, maximum: 90 }) };
@@ -175,7 +177,7 @@ const _sameContract: [
 
 void _sameContract;
 
-export type ErrorCode = "bad-json" | "bad-request" | "unknown-kind" | "too-large" | "not-bound" | "execution-ended" | "no-control" | "read-off" | "client-gone" | "trace-failed" | "unknown-alias" | "unknown-frame" | "spend-cap" | "busy" | "model-error";
+export type ErrorCode = "bad-json" | "bad-request" | "unknown-kind" | "too-large" | "not-bound" | "execution-ended" | "no-control" | "read-off" | "client-gone" | "trace-failed" | "unknown-alias" | "unknown-frame" | "spend-cap" | "busy" | "quota" | "model-error";
 
 /** A refused request. `field` is a JSON pointer into the request at what was refused, for `bad-request` and `read-off`. */
 export type Refusal = { code: ErrorCode; message: string; field?: string };

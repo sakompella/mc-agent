@@ -14,7 +14,7 @@ import { Game } from "./game.ts";
 import { type BlobRef, type Programs, startPrograms } from "./jobs.ts";
 import { type BadSpec, brokerSocketAt, type Container, type ExecutionToken, executionToken, hostPath, type ImageRef, launch, type Refused, type SandboxSpec, unshare, workspaceUnder } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
-import type { ActionOutcome, RuntimeRequest, RuntimeResults } from "./protocol.ts";
+import { LOG_LIMITS, type ActionOutcome, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
 import { type Repl, startRepl } from "./repl.ts";
 import { type Json, openTraceFile, spanId, type Trace, type TraceLine } from "./trace.ts";
 
@@ -207,7 +207,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		switches: { heightGrid: false, crosshair: false, entities: false, pngLevel: null },
 		models: config?.aliases ?? {},
 		mainModel: about.mainModel,
-		limits: { ...aiLimits(config ?? undefined), timeCapS: about.timeCapS },
+		limits: { ...aiLimits(config ?? undefined), ...LOG_LIMITS, timeCapS: about.timeCapS },
 		objective: about.objective,
 		outcome: null,
 	};
