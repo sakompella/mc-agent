@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import type { Clock } from "../../agent-ts/src/clock.ts";
 import type { AcceptedAction, ActionOutcome, CancelReason, EventBody, MotorIntent, Rejection } from "../../agent-ts/src/domain.ts";
 import { degrees, slotOf } from "../../agent-ts/src/domain.ts";
-import { type ActionId, type BridgeInstant, chatSendId, type CommandId, type ControlFence, commandId, instant, mintId, observationId, sessionId, text } from "../../agent-ts/src/ids.ts";
+import { type ActionId, type BridgeInstant, chatSendId, type CommandId, type ControlFence, commandId, instant, mintId, type ObservationId, observationId, sessionId, text } from "../../agent-ts/src/ids.ts";
 import { InputController } from "../../agent-ts/src/input-controller.ts";
 import type { BridgeFrame, BridgeFrameRef, BridgeKey, GamePortV2, PortError } from "../../agent-ts/src/port.ts";
 import type * as sdk from "../../mcsdk/src/types.ts";
@@ -81,12 +81,14 @@ export class Game {
 	private latest: BridgeFrameRef | null = null;
 	private actions = 0;
 	private readonly waiting = new Map<ActionId, Waiting>();
+	/** The frame each running action was chosen on, under the observation id the action is based on: the bridge submits it with that frame's screen. */
+	private readonly basis = new Map<ObservationId, BridgeFrameRef>();
 
 	constructor(
 		private readonly port: GamePortV2,
 		private readonly clock: Clock,
 	) {
-		this.input = new InputController({ port, clock, session: sessionId("broker"), emit: (body) => this.onEvent(body), frameRefOf: () => this.latest, lastChangeAt: () => clock.now() });
+		this.input = new InputController({ port, clock, session: sessionId("broker"), emit: (body) => this.onEvent(body), frameRefOf: (id) => this.basis.get(id) ?? null, lastChangeAt: () => clock.now() });
 	}
 
 	/** Takes the bridge's control session, which fences every earlier one and releases whatever it held. */
@@ -116,9 +118,10 @@ export class Game {
 	private finish(action: ActionId, outcome: Outcome): void {
 		this.waiting.get(action)?.settle(outcome);
 		this.waiting.delete(action);
+		this.basis.delete(observationId(action));
 	}
 
-	/** The newest frame, which later input is sent as chosen on, or null when the client has no frame or does not answer. */
+	/** The newest frame, which later input is sent as chosen on unless it names its own, or null when the client has no frame or does not answer. */
 	async newestFrame(): Promise<BridgeFrame | null> {
 		const frame = await this.port.newestFrame();
 
@@ -146,12 +149,18 @@ export class Game {
 		};
 	}
 
-	/** Runs one input under `fence` and resolves with what became of it: a hold when it ends, a one-shot input when the client applied it. */
-	async send(prefix: string, fence: ControlFence, intent: MotorIntent, ms: number): Promise<Outcome> {
-		if (this.latest === null) await this.observe();
+	/**
+	 * Runs one input under `fence`, as chosen on `chosenOn` or else the newest frame, and resolves with what became of it: a hold when it ends,
+	 * a one-shot input when the client applied it.
+	 */
+	async send(prefix: string, fence: ControlFence, intent: MotorIntent, ms: number, chosenOn?: BridgeFrameRef): Promise<Outcome> {
+		const frame = chosenOn ?? this.latest ?? (await this.newestFrame())?.ref;
 		const id = mintId<"Action">(`${prefix}.a`, ++this.actions);
+		const basedOn = observationId(id);
+
+		if (frame !== undefined) this.basis.set(basedOn, frame);
 		const now = this.clock.now();
-		const action: AcceptedAction = { id, decision: null, path: "direct", fence, basedOn: observationId("newest"), issuedAt: instant(now), validUntil: instant(now + ms), proposal: { intent, stopWhen: [], reason: text(`mcsdk ${intent.kind}`) } };
+		const action: AcceptedAction = { id, decision: null, path: "direct", fence, basedOn, issuedAt: instant(now), validUntil: instant(now + ms), proposal: { intent, stopWhen: [], reason: text(`mcsdk ${intent.kind}`) } };
 		const slot = slotOf(intent);
 		const done = new Promise<Outcome>((settle) => this.waiting.set(id, { slot, command: commandId(`${id}.1`), appliedAt: null, settle }));
 

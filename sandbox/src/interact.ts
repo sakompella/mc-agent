@@ -91,7 +91,7 @@ const clickTarget = (screen: ScreenState | null, target: sdk.GuiTarget): ClickTa
 
 /**
  * Clicks on the screen the newest frame shows, when it is `args.screen`: a slot is found there by its group and index, and the click is sent as chosen on that frame,
- * so the mod refuses it if another screen opened since. A screen already gone is `StaleScreen`, and a slot the screen does not show is a bad argument.
+ * whatever frames other calls fetch meanwhile, so the mod refuses it if another screen opened since. A screen already gone is `StaleScreen`, and a slot the screen does not show is a bad argument.
  */
 export const guiClick = async (game: Game, prefix: string, fence: ControlFence, args: sdk.ClickArgs): Promise<ActionOutcome> => {
 	const frame = await game.newestFrame();
@@ -103,5 +103,5 @@ export const guiClick = async (game: Game, prefix: string, fence: ControlFence, 
 
 	if (at === null) return { ok: false, error: { kind: "BadArgument", phase: "validation", field: "target", message: "the screen shows no slot of that group and index" } };
 
-	return game.send(prefix, fence, { kind: "ui-click", at, button: args.button ?? "left", modifier: args.shift === true ? "shift" : "none", screenEvidence: observationId(`frame-${frame.ref.seq}`) }, ONE_SHOT_MS);
+	return game.send(prefix, fence, { kind: "ui-click", at, button: args.button ?? "left", modifier: args.shift === true ? "shift" : "none", screenEvidence: observationId(`frame-${frame.ref.seq}`) }, ONE_SHOT_MS, frame.ref);
 };

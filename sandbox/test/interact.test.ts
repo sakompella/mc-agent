@@ -1,9 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import { Result } from "better-result";
 import { Value } from "typebox/value";
+import { systemClock } from "../../agent-ts/src/clock.ts";
+import { fence } from "../../agent-ts/src/ids.ts";
+import type { BridgeFrame } from "../../agent-ts/src/port.ts";
+import { GameSim } from "../../agent-ts/src/sim/game-sim.ts";
+import { World } from "../../agent-ts/src/sim/world.ts";
 import { connect } from "../../mcsdk/src/client.ts";
 import type { Mcsdk, Observation } from "../../mcsdk/src/index.ts";
+import { Game } from "../src/game.ts";
+import { guiClick } from "../src/interact.ts";
 import { ActionOutcomeSchema } from "../src/protocol.ts";
 import { type SimRun, simRun } from "./support.ts";
 
@@ -199,4 +207,46 @@ describe("interact and gui.click through the broker, against the game simulator"
 
 		expect(line).toMatchObject({ name: "interact", status: "ok", attrs: { input: { key: "hotbar-2" }, command: expect.any(String) } });
 	});
+});
+
+/** A simulator that answers its next frame fetches with the frames queued in `answers`, then with its newest frame again. */
+class QueuedFrames extends GameSim {
+	readonly answers: BridgeFrame[] = [];
+
+	override async newestFrame(): ReturnType<GameSim["newestFrame"]> {
+		const queued = this.answers.shift();
+
+		return queued === undefined ? super.newestFrame() : Result.ok(queued);
+	}
+}
+
+test("a click chosen on a screen goes to that screen, though an observation of a newer screen lands before it is sent", async () => {
+	const world = new World();
+	const sim = new QueuedFrames({ clock: systemClock, world });
+
+	const shown = async (screen: "game" | "inventory"): Promise<BridgeFrame> => {
+		world.screen = screen;
+		await Bun.sleep(120);
+		const frame = (await sim.newestFrame()).unwrap();
+
+		if (frame === null) throw new Error("the simulator drew no frame");
+
+		return frame;
+	};
+
+	void sim.start();
+	const chosen = await shown("inventory");
+
+	await shown("game");
+	const newer = await shown("inventory");
+	const game = new Game(sim, systemClock);
+
+	(await game.start()).unwrap();
+	sim.answers.push(chosen, newer);
+	const [clicked, observed] = await Promise.all([guiClick(game, "race", fence(1), { target: { group: "hotbar", index: 0 }, screen: chosen.screenId ?? 0 }), game.observe()]);
+
+	expect(observed?.screen?.id).toBe(newer.screenId);
+	expect(clicked).toEqual({ ok: false, error: { kind: "StaleScreen", phase: "application" } });
+	expect(world.clicks).toEqual([]);
+	sim.stop();
 });
