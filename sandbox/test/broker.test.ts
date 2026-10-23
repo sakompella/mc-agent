@@ -238,6 +238,16 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(await sdk.core.look({ yaw: 1, pitch: 0 })).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
 	});
 
+	test("a spent token is ClientGone on every call, not a throw", async () => {
+		const { token } = await run.register();
+
+		expect(await connect(run.layout.socket, token).core.observe()).toMatchObject({ ok: true });
+		const reused = connect(run.layout.socket, token);
+
+		expect(await reused.core.observe()).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
+		expect(await reused.core.look({ yaw: 1, pitch: 0 })).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
+	});
+
 	test("a call after the execution ended resolves at once instead of waiting forever", async () => {
 		const { execution, token } = await run.register();
 		const sdk = connect(run.layout.socket, token);

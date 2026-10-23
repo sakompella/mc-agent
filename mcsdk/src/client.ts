@@ -55,7 +55,7 @@ const plumbingErrorOf = (refusal: Refusal, reads: readonly HelperRead[]): Plumbi
 /**
  * The SDK over one connection to the broker at `socketPath`, bound to the execution whose one-use `token` it sends in `hello`.
  * The connection opens on the first call and holds the process open only while a call waits.
- * A broker that cannot be reached, or that hangs up before `hello` is answered, leaves a closed socket, so that call and every later one is `ClientGone`.
+ * A broker that cannot be reached, that hangs up before `hello` is answered, or that refuses `hello` (the execution ended or its token is spent) leaves a closed socket, so that call and every later one is `ClientGone`, as after an execution ends.
  */
 export const connect = (socketPath: string, token: string): Mcsdk => {
 	const waiting = new Map<string, (answer: Answer) => void>();
@@ -106,9 +106,12 @@ export const connect = (socketPath: string, token: string): Mcsdk => {
 			socket.on("connect", async () => {
 				const hello = await exchange(socket, { kind: "hello", token });
 
-				if (!hello.ok && hello.error.code === "client-gone") return ready(socket);
+				if (!hello.ok) {
+					socket.destroy();
 
-				if (!hello.ok) return refuse(new Error(`mcsdk: the broker refused hello: ${hello.error.message}`));
+					return ready(socket);
+				}
+
 				// SAFETY: the broker answers `hello` with its run, the execution and its protocol version.
 				const { protocol } = hello.result as { protocol: number };
 
