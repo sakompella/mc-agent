@@ -1,5 +1,5 @@
 import type { TapKey } from "../domain.ts";
-import type { BridgeKey } from "../port.ts";
+import type { BridgeInput, BridgeKey } from "../port.ts";
 import { FULL_HUD, initialScreen, type ScreenKind, type ScreenState, type SlotGroup, type SlotState } from "../screen.ts";
 import type { Rendered } from "./render.ts";
 
@@ -53,7 +53,8 @@ export class World {
 	readonly evaluator = { family: "forest", seed: 4242001, scene_digest: "world-digest-canary", x: 123.5, y: 64, z: -77.25 };
 	readonly deaths: number[] = [];
 	readonly taps: TapKey[] = [];
-	readonly clicks: number[] = [];
+	/** The clicks the open screen took, with the screen id they landed on. */
+	readonly clicks: (Extract<BridgeInput, { kind: "click" }> & { screen: number })[] = [];
 	readonly looks: number[] = [];
 	travelled = 0;
 
@@ -188,8 +189,8 @@ export class World {
 		else if (key === "close_screen" && this.screen === "inventory") this.screen = "game";
 	}
 
-	click(nowMs: number): void {
-		this.clicks.push(nowMs);
+	click(click: World["clicks"][number]): void {
+		this.clicks.push(click);
 	}
 
 	look(nowMs: number): void {
