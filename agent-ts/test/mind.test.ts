@@ -497,6 +497,7 @@ describe("direct completion pictures", () => {
 		const original = h.runtime.hub.latest();
 
 		if (original === null) throw new Error("the run needs its opening picture");
+		h.store.pin(original.observation.image);
 		let latest: HubFrame = original;
 		h.runtime.hub.latest = () => latest;
 		await hegel.testAsync(async (tc) => {
