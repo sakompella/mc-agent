@@ -121,6 +121,13 @@ class SetArtifactTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_every_supplied_arm_reaches_the_sets_bridge_with_the_sets_token_alone(self):
+        for path in sorted((ROOT / "liveeval" / "arms").rglob("*.json")):
+            arm = compare.load_arm(path)
+            argv = run.agent_command(arm.agent_cmd, [], arm.agent_args)
+            tokens = [argv[i + 1] for i, word in enumerate(argv) if word == "--bridge-token-file"]
+            self.assertEqual(tokens, [str(self.token)], path.name)
+
     def test_a_compare_on_one_set_does_not_resume_from_another_sets_rows(self):
         layouts = suite.build("t", [("gold", 0)])
         arms = {"a": compare.Arm("a", ("agent",), ())}
