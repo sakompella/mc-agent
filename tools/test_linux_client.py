@@ -127,6 +127,59 @@ class ArgumentTests(unittest.TestCase):
         self.assertEqual(token_file, f"{set_dir}/bridge-token", result.stderr)
 
 
+SET_B_ENV = """MC_SERVER_HOST=100.1.2.3
+MC_SERVER_PORT=25566
+MC_PLAYER=lamo_b
+MC_CLIENT_PORT=8767
+MC_CLIENT_NODE=129
+MC_CLIENT_TOKEN_FILE=/t/lamo_b.token
+"""
+
+
+@unittest.skipUnless(sys.platform == "linux", "the launcher is for Linux hosts")
+class SetOptionTests(unittest.TestCase):
+    """--set NAME: the set's player, port, node, token file and server from its settings file."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.checkout = Checkout(Path(directory.name))
+        (self.checkout.root / "run" / "sets").mkdir(parents=True)
+        (self.checkout.root / "run" / "sets" / "lamo_b.env").write_text(SET_B_ENV)
+        (self.checkout.root / "run" / "site.env").write_text("MC_SERVER_HOST=100.9.9.9\n")
+
+    def parsed(self, *args: str) -> subprocess.CompletedProcess:
+        script = self.checkout.root / "client" / "linux" / "run.sh"
+        functions = f'source <(sed -n "/^die()/p; /^load_set()/,/^}}/p; /^parse_set()/,/^}}/p" {script})'
+        return subprocess.run(
+            ["bash", "-c", f'{functions}; ROOT={self.checkout.root}; parse_set "$@"; echo "$NAME $PORT $NODE $TOKEN_FILE $SERVER $WORLD"', "parse", *args],
+            env=self.checkout.env, capture_output=True, text=True,
+        )
+
+    def test_a_set_gives_its_player_port_node_token_and_server(self):
+        self.assertEqual(self.parsed("--set", "lamo_b").stdout.split(), ["lamo_b", "8767", "129", "/t/lamo_b.token", "100.1.2.3:25566"])
+
+    def test_options_after_the_set_override_it_and_a_world_replaces_its_server(self):
+        self.assertEqual(self.parsed("--set", "lamo_b", "--port", "9000", "--world", "w").stdout.split()[1:], ["9000", "129", "/t/lamo_b.token", "w"])
+
+    def test_the_default_set_is_run_site_env_with_the_launchers_defaults(self):
+        name, port, node, token, server = self.parsed("--set", "lamo").stdout.split()
+        self.assertEqual((name, port, node, server), ("lamo", "8766", "128", "100.9.9.9:25565"))
+        self.assertTrue(token.endswith("/run/client/lamo/bridge-token"))
+
+    def test_a_set_without_a_file_or_with_a_path_for_a_name_is_refused(self):
+        for name in ("lamo_c", "../sets/lamo_b"):
+            with self.subTest(name):
+                result = self.checkout.run("status", "--set", name)
+                self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_status_of_a_set_follows_its_players_directory(self):
+        leader = start_session(self.checkout, "lamo_b")
+        self.addCleanup(end_session, leader.pid)
+        self.assertEqual(self.checkout.run("status", "--set", "lamo_b").stdout.strip(), f"running pid {leader.pid}")
+        self.assertEqual(self.checkout.run("status").stdout.strip(), "stopped")
+
+
 @unittest.skipUnless(sys.platform == "linux", "the launcher is for Linux hosts")
 class StopTests(unittest.TestCase):
     def setUp(self):
