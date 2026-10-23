@@ -7,6 +7,9 @@ import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from
 /** A run of the programming agent: its objective, the alias of its main loop's model, its time cap in seconds, its set and the tools disabled in its main conversation. */
 export type AgentRun = Omit<RuntimeOptions, "about"> & { objective: string; model: string; seconds: number; set: Manifest["set"]; disabled: readonly ToolName[] };
 
+/** The AI configuration of an `agent` run given none: the main loop's alias `main`. */
+export const DEFAULT_AI_CONFIG = { aliases: { main: { route: "claude", model: "claude-sonnet-5-5" } } } as const;
+
 /** How a run of the programming agent ended: its time cap passed, or it was stopped. */
 export type AgentOutcome = { ended: "time" | "stopped" };
 

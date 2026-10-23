@@ -36,7 +36,7 @@ Run from `sandbox/`. `bun install` once. On server-box the environment is in `RU
 bun src/cli.ts seccomp                # print the hardened profile podman is given
 bun src/cli.ts seccomp-pin common/v0.67.2   # repin: vendor that container-libs tag's profile and write the pin
 bun src/cli.ts program run --runs-root RUNS --image docker.io/oven/bun:1.4.2-alpine --bridge http://127.0.0.1:8767 --token-file TOKEN [--run-id ID] [--player NAME] [--server ADDRESS] PROGRAM.ts
-bun src/cli.ts agent --runs-root RUNS --image docker.io/oven/bun:1.4.2-alpine --bridge http://127.0.0.1:8767 --token-file TOKEN --ai-config AI.json [--model ALIAS] [--seconds 600] [--disable-tool NAME]... OBJECTIVE...
+bun src/cli.ts agent --runs-root RUNS --image docker.io/oven/bun:1.4.2-alpine --bridge http://127.0.0.1:8767 --token-file TOKEN [--ai-config AI.json] [--model ALIAS] [--seconds 600] [--disable-tool NAME]... OBJECTIVE...
 bun src/cli.ts launch --workspace-root RUNS --workspace RUN/workspace --docs DOCS --sdk SDK --socket RUN/control/broker.sock --image IMAGE -- COMMAND...
 bun src/cli.ts load IMAGE.tar         # put the images of a podman save tarball into the launcher's store
 bun run check                         # tsc
@@ -177,7 +177,7 @@ That last file skips with a message (`SKIPPED sandbox container tests: ...`) onl
 
 ## agent
 
-`agent` starts a runtime as `program run` does, with `--ai-config` required, and runs the programming agent's main loop on it (`src/main-loop.ts`, ADR-0042) until `--seconds` pass or SIGINT or SIGTERM. The run id defaults to `YYYYMMDD-HHMMSS-agent`. The main loop is one durable pi-durable conversation in `records/session.sqlite`, with agent-ts's compaction policy (`agent-ts/src/compaction.ts`). Its model is the alias `--model` (default `main`) of the AI configuration, which must be an `llm` alias. The objective is its first user message; each line on stdin is another.
+`agent` starts a runtime as `program run` does and runs the programming agent's main loop on it (`src/main-loop.ts`, ADR-0042) until `--seconds` pass or SIGINT or SIGTERM. The run id defaults to `YYYYMMDD-HHMMSS-agent`. The main loop is one durable pi-durable conversation in `records/session.sqlite`, with agent-ts's compaction policy (`agent-ts/src/compaction.ts`). Its model is the alias `--model` (default `main`) of the AI configuration, which must be an `llm` alias. Without `--ai-config` the configuration is `DEFAULT_AI_CONFIG` (`src/agent.ts`): `main` is `claude-sonnet-5-5` on `claude`. The objective is its first user message; each line on stdin is another.
 
 Its tools are `repl_eval`, `program_run`, `program_status`, `program_cancel`, `papercut` and `say`: the runtime's `repl.eval`, `program.run`, `program.status`, `program.cancel`, `papercut` and `say`, renamed since model APIs allow no dot in a tool name. A result is cut at 20,000 characters (`MAX_RESULT_CHARS`). Each conversation has a tool policy document, `ToolPolicy`, of the tools disabled in it; `--disable-tool` disables one in the main conversation. A disabled tool stays listed, and a before-tool hook answers a call of it with `ToolDisabled` and does nothing else. User messages, chat messages from other players and the end of each job reach the conversation as events, steering a reply in progress; each has an id, so it goes in once.
 

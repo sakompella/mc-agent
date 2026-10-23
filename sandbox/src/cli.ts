@@ -5,7 +5,7 @@ import { Result } from "better-result";
 import { systemClock } from "../../agent-ts/src/clock.ts";
 import { BridgePort } from "../../agent-ts/src/live/bridge-port.ts";
 import { type BadSpec, brokerSocketAt, hostPath, imageRef, launch, loadImage, type SandboxSpec, workspaceUnder } from "./launcher.ts";
-import { runAgent } from "./agent.ts";
+import { DEFAULT_AI_CONFIG, runAgent } from "./agent.ts";
 import { TOOL_NAMES, type ToolName } from "./main-loop.ts";
 import { runProgram } from "./program.ts";
 import { newRunId } from "./runtime.ts";
@@ -17,9 +17,10 @@ const USAGE = `usage:
   bun src/cli.ts program run --runs-root DIR --image IMAGE --bridge URL --token-file FILE [--run-id ID] [--ai-config FILE] [--player NAME] [--server ADDRESS] PROGRAM.ts
                                    make the run DIR/ID, start the broker on the bridge at URL with the token in FILE,
                                    and run PROGRAM.ts in a sandbox container until it ends; exit with its status
-  bun src/cli.ts agent --runs-root DIR --image IMAGE --bridge URL --token-file FILE --ai-config FILE [--model ALIAS] [--seconds N] [--run-id ID] [--player NAME] [--server ADDRESS] [--disable-tool NAME]... OBJECTIVE...
+  bun src/cli.ts agent --runs-root DIR --image IMAGE --bridge URL --token-file FILE [--ai-config FILE] [--model ALIAS] [--seconds N] [--run-id ID] [--player NAME] [--server ADDRESS] [--disable-tool NAME]... OBJECTIVE...
                                    run the programming agent on OBJECTIVE for N seconds (default 600), its main loop on the model
-                                   ALIAS of FILE (default main); each line on stdin reaches it as a user message
+                                   ALIAS of FILE (default main; without FILE, main is claude-sonnet-5-5 on claude);
+                                   each line on stdin reaches it as a user message
   bun src/cli.ts launch --workspace-root DIR --workspace DIR --docs DIR --sdk DIR --socket PATH --image IMAGE [-- COMMAND...]
                                    run COMMAND in a sandbox container; exit with its status.
                                    DIR for --workspace must be a real directory below --workspace-root: podman
@@ -118,7 +119,7 @@ const runAgentCommand = async (): Promise<number> => {
 	const seconds = Number(values.seconds);
 	const disabled = values["disable-tool"].map((name) => TOOL_NAMES.find((tool) => tool === name));
 
-	if (objective === "" || runsRoot === undefined || bridge === undefined || tokenFile === undefined || aiConfig === undefined) return failed(USAGE);
+	if (objective === "" || runsRoot === undefined || bridge === undefined || tokenFile === undefined) return failed(USAGE);
 
 	if (!Number.isFinite(seconds) || seconds <= 0) return failed("--seconds must be a positive number");
 
@@ -133,7 +134,7 @@ const runAgentCommand = async (): Promise<number> => {
 	const run = values["run-id"] ?? newRunId(new Date(), "agent");
 	const set = { player: values.player ?? null, server: values.server ?? null, client: bridge };
 
-	const ran = await runAgent({ runsRoot: realpathSync(runsRoot), run, image: image.value, port, clock: systemClock, aiConfig: JSON.parse(readFileSync(aiConfig, "utf8")), objective, model: values.model, seconds, set, disabled: disabled.filter((name): name is ToolName => name !== undefined) }, ({ deliver, stop }) => {
+	const ran = await runAgent({ runsRoot: realpathSync(runsRoot), run, image: image.value, port, clock: systemClock, aiConfig: aiConfig === undefined ? DEFAULT_AI_CONFIG : JSON.parse(readFileSync(aiConfig, "utf8")), objective, model: values.model, seconds, set, disabled: disabled.filter((name): name is ToolName => name !== undefined) }, ({ deliver, stop }) => {
 		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stop);
 		void (async () => {
 			for await (const line of console) if (line.trim() !== "") await deliver({ kind: "user", text: line.trim() });
