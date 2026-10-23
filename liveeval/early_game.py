@@ -29,7 +29,7 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 from liveeval import run
 from liveeval.chat import whitelisted
@@ -294,23 +294,33 @@ def model_use(calls: Path) -> dict:
     return {"mind_turns": by_service.get("mind", 0), "model_calls": by_service, "cost_usd": sum(costs) if costs else None}
 
 
-def watch(rcon, task: Task, player: str, seconds: float, ended: Callable[[], bool], clock: Callable[[], float], sleep: Callable[[float], None]) -> tuple[str, float, dict[str, float]]:
+class Watched(NamedTuple):
+    end: str
+    run_s: float
+    seen: dict[str, float]
+    left_region_s: float | None  # when the player was first seen outside `REGION`, as the milestones' times are
+
+
+def watch(rcon, task: Task, player: str, seconds: float, ended: Callable[[], bool], clock: Callable[[], float], sleep: Callable[[float], None]) -> Watched:
     """Polls until the task is done (`done`), `seconds` have passed (`time`), the contestant stopped by itself (`contestant-ended`, after one last
-    poll) or Ctrl-C (`stopped`). Returns how it ended, the seconds it ran and when each milestone was first seen."""
-    progress, start = Progress({}), clock()
+    poll) or Ctrl-C (`stopped`). Returns how it ended, the seconds it ran, when each milestone was first seen and when the player was first
+    outside the restored region."""
+    progress, start, left = Progress({}), clock(), None
     try:
         while True:
             over, tick = ended(), clock()
             progress.poll(rcon, player, tick - start)
+            if left is None and not run.contains(REGION, *run.read_position(rcon, player)):
+                left = round(tick - start, 1)
             if progress.done(task):
-                return "done", clock() - start, progress.seen
+                return Watched("done", clock() - start, progress.seen, left)
             if over:
-                return "contestant-ended", clock() - start, progress.seen
+                return Watched("contestant-ended", clock() - start, progress.seen, left)
             if clock() - start >= seconds:
-                return "time", clock() - start, progress.seen
+                return Watched("time", clock() - start, progress.seen, left)
             sleep(max(0.0, POLL_S - (clock() - tick)))
     except KeyboardInterrupt:
-        return "stopped", clock() - start, progress.seen
+        return Watched("stopped", clock() - start, progress.seen, left)
 
 
 def put_back(contestant: Contestant) -> None:
@@ -354,7 +364,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
             run.set_respawn(rcon, scene.start, player)
             sleep(SETTLE_S)
             contestant.start(task, seconds, run_dir, context)
-            end, run_s, seen = watch(rcon, task, player, seconds, contestant.ended, clock, sleep)
+            watched = watch(rcon, task, player, seconds, contestant.ended, clock, sleep)
             with run.Rcon() as scoring:  # not the polling connection, which Ctrl-C may have cut mid-reply
                 deaths = run.death_count(scoring, player)
         finally:
@@ -371,12 +381,15 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
         "run_id": run_id,
         "run_dir": str(run_dir),
         "seconds": seconds,
-        "run_s": round(run_s, 1),
-        "end": end,
-        "done": task.goal.name in seen,
-        "time_to_done_s": seen.get(task.goal.name),
-        "milestones": seen,
+        "run_s": round(watched.run_s, 1),
+        "end": watched.end,
+        "done": task.goal.name in watched.seen,
+        "time_to_done_s": watched.seen.get(task.goal.name),
+        "milestones": watched.seen,
         "deaths": deaths,
+        "region": list(REGION),
+        "left_region": watched.left_region_s is not None,
+        "left_region_s": watched.left_region_s,
         **contestant.report(run_dir),
     }
     (run_dir / "result.json").write_text(json.dumps(result))

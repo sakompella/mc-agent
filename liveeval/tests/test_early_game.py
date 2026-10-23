@@ -48,6 +48,7 @@ class FakeWorld:
         self.inventory: dict[str, int] = {"minecraft:crafting_table": 1, "minecraft:dirt": 9}
         self.advancements = {ROOT_ADVANCEMENT}
         self.respawn = ORIGINAL_SPAWN.replace(HUMAN, player)
+        self.position = (900.5, 77.0, 101.5)
         self.sent: list[str] = []
 
     def __enter__(self):
@@ -99,6 +100,9 @@ class FakeWorld:
         if text.startswith("execute if entity"):
             match = re.fullmatch(r"execute if entity @a\[name=(\S+),advancements=\{(\S+)=true\}\]", text)
             return "Test passed. Count: 1" if match and match.group(1) == self.player and match.group(2) in self.advancements else "Test failed"
+        if text == f"data get entity {self.player} Pos":
+            x, y, z = self.position
+            return f"{self.player} has the following entity data: [{x}d, {y}d, {z}d]"
         if text.startswith(f"data get entity {self.player} Fire"):
             return f"{self.player} has the following entity data: -1s"
         if f"data get entity {self.player} respawn" in text:
@@ -120,6 +124,10 @@ def at(seconds: float, change: Callable[[FakeWorld], None]) -> tuple[float, Call
 
 def give(item: str, count: int = 1):
     return lambda world: world.give(item, count)
+
+
+def walk_to(x: float, y: float, z: float):
+    return lambda world: setattr(world, "position", (float(x), float(y), float(z)))
 
 
 def grant(advancement: str):
@@ -166,12 +174,12 @@ class Sandbox(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def play(self, task: str, contestant, events=(), seconds: float | None = None, world: FakeWorld | None = None, real_pause: float = 0.0, connect: Callable[[], object] | None = None):
+    def play(self, task: str, contestant, events=(), seconds: float | None = None, world: FakeWorld | None = None, real_pause: float = 0.0, connect: Callable[[], object] | None = None, run_id: str | None = None):
         clock = world.clock if world else FakeClock(real_pause)
         world = world or FakeWorld(clock, list(events), player=contestant.player)
         with mock.patch.object(run, "Rcon", connect or (lambda: world)), mock.patch.object(sys, "stderr", io.StringIO()) as stderr:
             try:
-                result = early_game.run_task(SCENE, TASKS[task], contestant, seconds, clock=clock.now, sleep=clock.sleep)
+                result = early_game.run_task(SCENE, TASKS[task], contestant, seconds, run_id=run_id, clock=clock.now, sleep=clock.sleep)
             finally:
                 self.stderr = stderr.getvalue()
         return result, world
@@ -393,6 +401,34 @@ class RestoredRegion(Sandbox):
 
     def test_the_margin_stays_inside_the_chunks_that_areas_already_keep_clear_of_the_arena(self):
         self.assertLessEqual(early_game.MARGIN, area.ARENA_CLEARANCE)
+
+
+class LeavingTheRegion(Sandbox):
+    X0, Y0, Z0, X1, Y1, Z1 = early_game.REGION
+
+    def test_a_player_who_stays_inside_is_recorded_as_having_stayed(self):
+        result, _ = self.play("table", Human(HUMAN), TABLE_RUN)
+        self.assertEqual((result["left_region"], result["left_region_s"], result["region"]), (False, None, list(early_game.REGION)))
+
+    def test_walking_out_below_above_or_to_the_side_is_seen_at_the_first_poll_outside(self):
+        for name, outside in (
+            ("down a shaft", (900.5, self.Y0 - 0.5, 101.5)),
+            ("up a tower", (900.5, self.Y1 + 1.2, 101.5)),
+            ("east", (self.X1 + 1.5, 77.0, 101.5)),
+            ("north", (900.5, 77.0, self.Z0 - 0.3)),
+        ):
+            with self.subTest(name):
+                result, _ = self.play("table", Human(HUMAN), [*TABLE_RUN, at(9.5, walk_to(*outside))], run_id=name)
+                self.assertEqual((result["left_region"], result["left_region_s"]), (True, 10.0))
+
+    def test_coming_back_does_not_clear_it_and_the_first_time_out_is_kept(self):
+        events = [*TABLE_RUN, at(7, walk_to(self.X1 + 5, 77, 101.5)), at(11, walk_to(900.5, 77, 101.5)), at(14, walk_to(self.X0 - 5, 77, 101.5))]
+        result, _ = self.play("table", Human(HUMAN), events)
+        self.assertEqual((result["left_region"], result["left_region_s"]), (True, 7.0))
+
+    def test_the_edge_blocks_of_the_region_are_inside(self):
+        result, _ = self.play("table", Human(HUMAN), [*TABLE_RUN, at(3, walk_to(self.X1 + 0.99, self.Y0 + 0.0, self.Z0 + 0.0))])
+        self.assertFalse(result["left_region"])
 
 
 class Scoring(unittest.TestCase):
