@@ -5,6 +5,7 @@ import type * as sdk from "../../mcsdk/src/types.ts";
 import { GuiClickArgs, InteractArgs } from "./interact.ts";
 import type { Json } from "./trace.ts";
 import { AI_SCHEMAS, type AiResults } from "./ai-protocol.ts";
+import { ForkSchema, ForkAnswerSchema } from "./fork.ts";
 import { EventsReadSchema } from "./events.ts";
 import type { EventsBatch } from "../../mcsdk/src/events.ts";
 
@@ -35,6 +36,7 @@ const ChatText = Type.String({ maxLength: 256, pattern: "^[^\\u0000-\\u001f\\u00
 
 const SANDBOX_SCHEMAS = [
 	...AI_SCHEMAS,
+	ForkSchema,
 	closed("ping", {}),
 	closed("hello", { token: Type.String({ pattern: "^[0-9a-f]{32}$" }) }),
 	closed("observe", ObserveArgs),
@@ -73,6 +75,7 @@ const RuntimeTraceLine = Type.Object(
 );
 
 const RUNTIME_SCHEMAS = [
+	ForkAnswerSchema,
 	closed("execution.register", { parent: Type.Optional(SpanRef) }),
 	closed("execution.end", ExecutionRef),
 	closed("execution.endIdle", ExecutionRef),
@@ -101,6 +104,7 @@ export type GameAction = Extract<SandboxRequest, { kind: "move" | "look" | "say"
 export type ActionOutcome = sdk.Outcome<sdk.Applied>;
 
 export type SandboxResults = AiResults & {
+	"mind.fork": string;
 	ping: { pong: true };
 	hello: { run: string; execution: string; protocol: number };
 	observe: sdk.Observation;
@@ -117,6 +121,7 @@ export type SandboxResults = AiResults & {
 };
 
 export type RuntimeResults = {
+	"fork.answer": { answered: boolean };
 	"execution.register": { execution: string; token: string };
 	/** What the execution's paid model calls cost, in US dollars, once every call it had in flight settled. */
 	"execution.end": { spendUsd: number };

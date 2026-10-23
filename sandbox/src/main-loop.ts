@@ -1,20 +1,20 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { Context } from "@earendil-works/chord";
 import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
-import { createRegistry, defineDoc, defineExtension, defineTool, GenerationTask, Harness, hook, type ModelRef, type Storage, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
+import { createRegistry, defineDoc, defineExtension, defineTool, GenerationTask, Harness, hook, type ModelRef, type Storage, type ConversationId, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
 import { Result } from "better-result";
 import { writeFileSync } from "node:fs";
+import { Value } from "typebox/value";
 import { type Static, type TSchema, Type } from "typebox";
 import { DEFAULT_COMPACTION, piPolicy } from "../../agent-ts/src/compaction.ts";
 import type { GameEvent } from "../../mcsdk/src/events.ts";
 import type { JobRecord, JobStatus } from "./jobs.ts";
+import type { ForkTask } from "./fork.ts";
 import type { Runtime } from "./runtime.ts";
 import { type Json, spanId } from "./trace.ts";
+import type { ToolName } from "./tool-names.ts";
 
-/** The main loop's tools. A model API allows no dots in a tool name, so `repl.eval` is `repl_eval`, and so on. */
-export const TOOL_NAMES = ["repl_eval", "program_run", "program_status", "program_cancel", "papercut", "say"] as const;
-
-export type ToolName = (typeof TOOL_NAMES)[number];
+export { TOOL_NAMES, type ToolName } from "./tool-names.ts";
 
 /**
  * The tool policy of one conversation: the tools disabled in it. A disabled tool stays in the conversation's tool list, and a call of it
@@ -111,13 +111,18 @@ const exportLines = (message: Message): string[] => {
 export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> => {
 	const { runtime } = options;
 	let turn: string | null = null;
+	const forkTurns = new Map<ConversationId, string>();
+	const forkRepls = new Map<ConversationId, Runtime["repl"]>();
 	let delivered = 0;
+	const forkTasks = new Map<ConversationId, ForkTask>();
+	const activeForks = new Set<Promise<void>>();
+	const forkConversations = new Set<Awaited<ReturnType<Harness["root"]>>>();
 
 	/** Runs one tool call as a span under the current turn, and traces it with its status. A call that throws is an error result. */
-	const traced = async (tool: ToolName, run: (span: string) => Promise<ToolDone>): Promise<ToolExecutionResult> => {
+	const traced = async (tool: ToolName, run: (span: string) => Promise<ToolDone>, conversation: ConversationId): Promise<ToolExecutionResult> => {
 		const span = spanId();
 		const start = new Date().toISOString();
-		const parent = turn;
+		const parent = forkTurns.get(conversation) ?? turn;
 		const done = (await Result.tryPromise(() => run(span))).match({ ok: (value): ToolDone => value, err: ({ message }): ToolDone => ({ text: message, ok: false, attrs: { error: message } }) });
 
 		await runtime.trace({ execution: null, span, parent, kind: "tool-call", name: tool, start, end: new Date().toISOString(), status: done.ok ? "ok" : "error", attrs: done.attrs ?? {} });
@@ -125,8 +130,8 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		return { content: [{ type: "text", text: clip(done.text) }], isError: !done.ok };
 	};
 
-	const tool = <P extends TSchema>(name: ToolName, description: string, parameters: P, run: (args: Static<P>, span: string, context: Context) => Promise<ToolDone>) =>
-		defineTool({ name, description, parameters, execute: (args: Static<P>, _api, context) => traced(name, (span) => run(args, span, context)) });
+	const tool = <P extends TSchema>(name: ToolName, description: string, parameters: P, run: (args: Static<P>, span: string, context: Context, conversation: ConversationId) => Promise<ToolDone>) =>
+		defineTool({ name, description, parameters, execute: (args: Static<P>, api, context) => traced(name, (span) => run(args, span, context, api.conversationId), api.conversationId) });
 
 	const deliver = async (event: MainLoopEvent): Promise<void> => {
 		await root.submit({ type: "input", content: eventText(event), whenBusy: "steer", requestId: requestIdOf(event, ++delivered) }, context);
@@ -137,11 +142,12 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 			"repl_eval",
 			"Evaluates TypeScript in the persistent REPL in the sandbox; what an evaluation declares stays for the next. `await` and `import` work. Returns { ok, result (the last expression as JSON), logs, error, elapsedMs, activeActions }. Only one evaluation runs at a time: another is refused unless it supersedes the running one. An evaluation holds control of the player only with takeControl, which preempts a job that holds it, until the next evaluation starts.",
 			Type.Object({ code: Type.String({ minLength: 1 }), timeoutMs: Type.Optional(Type.Integer({ minimum: 1, maximum: 600_000, description: "default 30000" })), takeControl: Type.Optional(Type.Boolean({ description: "default false" })), supersede: Type.Optional(Type.Boolean({ description: "default false" })) }),
-			async (args, span, { abortSignal }) => {
-				const cancel = () => void runtime.repl.cancel();
+			async (args, span, { abortSignal }, conversation) => {
+				const repl = forkRepls.get(conversation) ?? runtime.repl;
+				const cancel = () => void repl.cancel();
 
 				abortSignal?.addEventListener("abort", cancel);
-				const answered = await runtime.repl.eval({ code: args.code, timeoutMs: args.timeoutMs ?? 30_000, takeControl: args.takeControl ?? false, supersede: args.supersede ?? false, startedBy: span }).finally(() => abortSignal?.removeEventListener("abort", cancel));
+				const answered = await repl.eval({ code: args.code, timeoutMs: args.timeoutMs ?? 30_000, takeControl: args.takeControl ?? false, supersede: args.supersede ?? false, startedBy: span }).finally(() => abortSignal?.removeEventListener("abort", cancel));
 
 				return answered.isOk() ? { text: json(answered.value), ok: true, attrs: { ok: answered.value.ok, error: answered.value.error?.kind ?? null } } : { text: answered.error.message, ok: false };
 			},
@@ -194,36 +200,61 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		}),
 	];
 
+	const answerTool = defineTool({
+		name: "fork_answer",
+		description: "Ends this fork with its final answer to the calling program.",
+		parameters: Type.Object({ answer: Type.String({ maxLength: 48000 }) }),
+		execute: async ({ answer }, api) => {
+			const task = forkTasks.get(api.conversationId);
+
+			if (task === undefined) return { content: [{ type: "text", text: "ToolDisabled: this is not a fork" }], isError: true };
+			const at = new Date().toISOString();
+			await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? task.parent, kind: "tool-call", name: "fork_answer", start: at, end: at, status: "ok", attrs: { fork: task.fork } });
+			await runtime.forkAnswer(task.fork, { ok: true, value: answer });
+
+			return { content: [{ type: "text", text: "answered" }], control: { terminate: true } };
+		},
+	});
+
 	const registry = createRegistry();
 
 	registry.install(
 		defineExtension({
 			name: "programming-agent",
-			tools,
+			tools: [...tools, answerTool],
 			hooks: [
 				hook(ToolTask, {
 					beforeTool: async (call, api) => {
 						const policy = await api.snapshot(ToolPolicy, api.conversationId, context);
 
-						if (!(policy?.disabled ?? []).some((name) => name === call.name)) return undefined;
+						const fork = forkTasks.get(api.conversationId);
+						const noControl = fork !== undefined && ["program_run", "program_cancel", "say"].includes(call.name);
+						const notSelected = fork !== undefined && ["repl_eval", "program_status"].includes(call.name) && !(fork.tools ?? []).some((name) => name === call.name);
+						const takeControl = fork !== undefined && call.name === "repl_eval" && Value.Check(Type.Object({ takeControl: Type.Literal(true) }), call.arguments);
+
+						if (!noControl && !notSelected && !takeControl && !(policy?.disabled ?? []).some((name) => name === call.name)) return undefined;
 						const at = new Date().toISOString();
 
-						await runtime.trace({ execution: null, span: spanId(), parent: turn, kind: "tool-call", name: call.name, start: at, end: at, status: "refused", attrs: { error: "ToolDisabled" } });
+						await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? turn, kind: "tool-call", name: call.name, start: at, end: at, status: "refused", attrs: { error: "ToolDisabled" } });
 
 						return { block: `ToolDisabled: ${call.name} is disabled in this conversation` };
 					},
 				}),
 				hook(GenerationTask, {
-					afterResponse: async (message: AssistantMessage) => {
+					afterResponse: async (message: AssistantMessage, api) => {
 						const end = new Date();
 
-						turn = spanId();
+						const span = spanId();
+						const fork = forkTasks.get(api.conversationId);
+
+						if (fork === undefined) turn = span;
+						else forkTurns.set(api.conversationId, span);
 						await runtime.trace({
 							execution: null,
-							span: turn,
-							parent: null,
+							span,
+							parent: fork?.parent ?? null,
 							kind: "turn",
-							name: "main",
+							name: fork === undefined ? "main" : "fork",
 							start: new Date(end.getTime() - (message.durationMs ?? 0)).toISOString(),
 							end: end.toISOString(),
 							status: message.stopReason === "error" || message.stopReason === "aborted" ? "error" : "ok",
@@ -236,12 +267,49 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 	);
 
 	const harness = await Harness.open(options.storage, { models: options.models, registry, settings: { compaction: piPolicy(DEFAULT_COMPACTION), toolExecution: "sequential" } }, context);
-	const root = await harness.root(context, { agent: { model: options.model, thinkingLevel: "medium", instructions: options.instructions } });
+	const root = await harness.root(context, { agent: { model: options.model, thinkingLevel: "medium", instructions: options.instructions, tools } });
 
 	await root.commit(async (tx) => {
 		(await tx.doc(ToolPolicy, root.id)).disabled = [...options.disabled];
 	}, context);
 
+	const runFork = async (task: ForkTask): Promise<void> => {
+		const snapshot = await root.context(context);
+		const at = snapshot.entries.at(-1)?.id;
+
+		if (at === undefined) {
+			await runtime.forkAnswer(task.fork, { ok: false, error: "the main conversation has no committed snapshot" });
+
+			return;
+		}
+
+		const fork = await root.fork(at, { ownership: { kind: "ownerless" }, agent: { tools: [...tools, answerTool] } }, context);
+		forkTasks.set(fork.id, task);
+		const repl = runtime.createForkRepl();
+		forkRepls.set(fork.id, repl);
+		forkConversations.add(fork);
+		const cancel = () => void fork.abort(context);
+		task.signal.addEventListener("abort", cancel, { once: true });
+
+		try {
+			if (task.signal.aborted) return;
+			await fork.submit({ type: "input", content: `${task.task}\nReturn your final answer with fork_answer.`, requestId: task.fork }, context);
+			await fork.waitForIdle(context);
+			await runtime.forkAnswer(task.fork, { ok: false, error: "the fork ended without fork_answer" });
+		} finally {
+			await repl.stop();
+			forkRepls.delete(fork.id);
+			task.signal.removeEventListener("abort", cancel);
+			forkTasks.delete(fork.id);
+			forkTurns.delete(fork.id);
+			forkConversations.delete(fork);
+		}
+	};
+
+	runtime.forks.listen((task) => {
+		const work = runFork(task).catch(async () => runtime.forkAnswer(task.fork, { ok: false, error: "the fork failed" })).finally(() => activeForks.delete(work));
+		activeForks.add(work);
+	});
 	let reading = true;
 	const head = await runtime.events.read(null, 0);
 
@@ -264,8 +332,11 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		deliver,
 		stop: async () => {
 			reading = false;
+			runtime.forks.listen(null);
 			await intake;
 			await root.abort(context);
+			await Promise.all([...forkConversations].map((fork) => fork.abort(context)));
+			await Promise.all(activeForks);
 			const view = await root.context(context);
 
 			writeFileSync(runtime.layout.conversation, `${view.entries.flatMap((entry) => (entry.model ?? []).flatMap(exportLines)).join("\n")}\n`, { mode: 0o600 });
