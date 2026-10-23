@@ -117,7 +117,7 @@ const stopRun = async (run: Pick<Run, "broker" | "dir">): Promise<void> => {
 };
 
 /** One run: a broker, then a container through the launcher, started with `env` as the launcher's environment, and what the probe in it reported. */
-const startRun = async (hostPort: number, env: NodeJS.ProcessEnv): Promise<Run> => {
+const startRun = async (hostPort: number, env: NodeJS.ProcessEnv, image = IMAGE): Promise<Run> => {
 	const dir = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-test-"));
 	const workspace = join(dir, "workspace");
 	const docs = join(dir, "docs");
@@ -134,7 +134,7 @@ const startRun = async (hostPort: number, env: NodeJS.ProcessEnv): Promise<Run> 
 
 	await broker.stdout.getReader().read();
 
-	const ran = await runIn(cli("launch", "--workspace-root", dir, "--workspace", workspace, "--docs", docs, "--socket", socketPath, "--image", IMAGE, "--", "python", "/work/probe.py", String(hostPort)), env);
+	const ran = await runIn(cli("launch", "--workspace-root", dir, "--workspace", workspace, "--docs", docs, "--socket", socketPath, "--image", image, "--", "python", "/work/probe.py", String(hostPort)), env);
 	const run = { dir, workspace, docs, socketPath, tracePath, broker };
 
 	if (ran.code !== 0) {
@@ -361,6 +361,34 @@ describe.skipIf(skip !== null)("podman reads only the configuration the launcher
 		expect(probed.dev_entries).not.toContain("injected");
 		expect(probed.groups).toEqual([1000]);
 		expect(existsSync(marker)).toBe(false);
+	});
+});
+
+describe.skipIf(skip !== null)("an image's own settings", () => {
+	const HEALTHCHECK_IMAGE = "localhost/sandbox-test-healthcheck:1";
+	const context = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-image-"));
+	let hostListener: Bun.TCPSocketListener;
+	let run: Run;
+
+	beforeAll(async () => {
+		writeFileSync(join(context, "Containerfile"), `FROM ${IMAGE}\nHEALTHCHECK --interval=1s CMD true\n`);
+		const built = await runIn(["podman", "build", "--quiet", "--pull=never", "--network=none", "--format=docker", "--tag", HEALTHCHECK_IMAGE, context]);
+
+		if (built.code !== 0) throw new Error(`podman build exited ${built.code}: ${built.stderr}`);
+		hostListener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
+		run = await startRun(hostListener.port, hostEnv(), HEALTHCHECK_IMAGE);
+	}, 240_000);
+
+	afterAll(async () => {
+		hostListener?.stop(true);
+
+		if (run !== undefined) await stopRun(run);
+		await runIn(["podman", "rmi", "--force", HEALTHCHECK_IMAGE]);
+		rmSync(context, { recursive: true, force: true });
+	});
+
+	test("a HEALTHCHECK in the image sets up nothing on the host, so the container runs even without a systemd user session", () => {
+		expect(run.probed.uid).toBe(1000);
 	});
 });
 
