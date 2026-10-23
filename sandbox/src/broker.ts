@@ -355,6 +355,18 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				return { response: { id, ok: true, result: { revoked } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id, revoked } };
 			}
 
+			case "control.pause": {
+				const held = (await control.pause())?.id ?? null;
+
+				return { response: { id, ok: true, result: { held } }, kind: "event", name: request.kind, status: "ok", attrs: { held } };
+			}
+
+			case "control.resume": {
+				const held = control.resume()?.id ?? null;
+
+				return { response: { id, ok: true, result: { held } }, kind: "event", name: request.kind, status: "ok", attrs: { held } };
+			}
+
 			case "trace.write": {
 				const { line } = request;
 

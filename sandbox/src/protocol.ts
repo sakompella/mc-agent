@@ -85,6 +85,8 @@ const RUNTIME_SCHEMAS = [
 	closed("execution.endIdle", ExecutionRef),
 	closed("control.grant", ExecutionRef),
 	closed("control.revoke", ExecutionRef),
+	closed("control.pause", {}),
+	closed("control.resume", {}),
 	closed("trace.write", { line: RuntimeTraceLine }),
 	closed("say", { text: ChatText, ...Parent }),
 ] as const;
@@ -135,6 +137,10 @@ export type RuntimeResults = {
 	"control.grant": { previous: string | null };
 	/** Whether the execution held control until now. */
 	"control.revoke": { revoked: boolean };
+	/** The holder, which keeps control but may send no input until `control.resume`; its input in flight was refused and its keys released. */
+	"control.pause": { held: string | null };
+	/** The holder, which may send input again. */
+	"control.resume": { held: string | null };
 	"trace.write": { span: string };
 	/** The main loop's chat. Chat holds no key, so it needs no control. */
 	say: ActionOutcome;

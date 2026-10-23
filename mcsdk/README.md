@@ -28,7 +28,7 @@ A game action (`move`, `look`, `interact`, `gui.click`, `say`, `stop`) resolves 
 | `ApplicationUnknown` | application | the input may or may not have been applied; `command` names it |
 | `Cancelled` | ownership | another execution took control (`preempted`) or this one lost it (`control-lost`) |
 
-Only one execution holds control at a time: the one the runtime last granted it to. A job that takes control preempts the holder. Losing control ends the holder's input in flight and releases its keys; its later game actions are `NoControl`.
+Only one execution holds control at a time: the one the runtime last granted it to. A job that takes control preempts the holder. Losing control ends the holder's input in flight and releases its keys; its later game actions are `NoControl`. While the run is paused for a model rate limit, no execution holds control: the holder's input in flight ends and its keys are released, its game actions are `NoControl`, and control comes back to it when the pause ends.
 
 ## `mcsdk.core`
 
@@ -53,8 +53,8 @@ Every event has a sequence number `seq` and a UTC `time` assigned when the broke
 | `screen.changed` | `screen`, with native screen `id`, `kind`, `title`, or null when unreported |
 | `hud.changed` | `hud`, or null when not shown |
 | `death` | no additional fields |
-| `control.granted` | `execution` |
-| `control.lost` | `execution`, `reason` of `preempted` or `ended` |
+| `control.granted` | `execution`; also when a pause ends and the holder gets control back |
+| `control.lost` | `execution`, `reason` of `preempted`, `ended` or `paused` (the run is paused while a model service's rate limit is waited out; the holder gets control back with a `control.granted` when it ends) |
 | `gap` | inclusive dropped sequence range `from`, `to` |
 
 The journal retains 1024 events per run. Reading a dropped range returns a `gap` before the retained events. A gap's `seq` is the last dropped sequence; its `time` is the oldest retained event's time, not the time of the drop. Bridge chat already present at broker startup is not replayed. Control events name the execution whose control changed; reading events does not require control.
