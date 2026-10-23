@@ -98,28 +98,36 @@ describe("the REPL, against the game simulator", () => {
 		expect(t.sim.heldKeys).toEqual([]);
 	});
 
-	test("property: however an evaluation is abandoned, its later input never applies, even after a newer evaluation takes control, and its output stays out of that one's logs", async () => {
+	test("property: however an evaluation finishes or is abandoned, its later input never applies, even after a newer evaluation takes control, its game action is NoControl while it can still observe, and its output stays out of that one's logs", async () => {
 		const { repl } = t.runtime;
+
+		const lateCalls = `(async () => {
+	const looked = await mcsdk.core.look({ yaw: 17, pitch: 0 });
+	const seen = await mcsdk.core.observe();
+	console.log("late");
+	return { look: looked.ok || looked.error.kind, observe: seen.ok };
+})()`;
 
 		await hegel.testAsync(
 			async (tc) => {
-				const how = tc.draw(gs.sampledFrom<"supersede" | "timeout" | "cancel">(["supersede", "timeout", "cancel"]));
+				const how = tc.draw(gs.sampledFrom<"finish" | "supersede" | "timeout" | "cancel">(["finish", "supersede", "timeout", "cancel"]));
 				const lateMs = tc.draw(gs.integers({ minValue: 0, maxValue: 300 }));
-				const abandoned = repl.eval(evaluation(`import { mcsdk } from "mcsdk"; await Bun.sleep(${150 + lateMs}); console.log("late", JSON.stringify(await mcsdk.core.look({ yaw: 17, pitch: 0 }))); "late"`, { takeControl: true, timeoutMs: how === "timeout" ? 100 : 5000 }));
+				const abandoned = repl.eval(evaluation(`import { mcsdk } from "mcsdk"; globalThis.lateResult = Bun.sleep(${150 + lateMs}).then(() => ${lateCalls}); ${how === "finish" ? "" : "await Bun.sleep(5000);"} "late"`, { takeControl: true, timeoutMs: how === "timeout" ? 100 : 5000 }));
 
 				await Bun.sleep(100);
 
 				if (how === "cancel") await repl.cancel();
 
-				if (how === "timeout") await abandoned;
+				if (how === "timeout" || how === "finish") await abandoned;
 				const applied = t.sim.applied.length;
 				const newer = (await repl.eval(evaluation(`await Bun.sleep(${lateMs + 300}); "newer"`, { takeControl: true, supersede: how === "supersede" }))).unwrap();
 
-				expect((await abandoned).unwrap()).toMatchObject({ ok: false, error: { kind: { supersede: "superseded", timeout: "timeout", cancel: "cancelled" }[how] } });
+				expect((await abandoned).unwrap()).toMatchObject(how === "finish" ? { ok: true, result: "late" } : { ok: false, error: { kind: { supersede: "superseded", timeout: "timeout", cancel: "cancelled" }[how] } });
 				expect(newer).toMatchObject({ ok: true, result: "newer", logs: [] });
+				expect((await repl.eval(evaluation("await globalThis.lateResult.finally(() => delete globalThis.lateResult)"))).unwrap()).toMatchObject({ ok: true, result: { look: "NoControl", observe: true }, logs: [] });
 				expect(t.sim.applied.length).toBe(applied);
 			},
-			{ testCases: 6 },
+			{ testCases: 8 },
 		);
 	}, 60_000);
 

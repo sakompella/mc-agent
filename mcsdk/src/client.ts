@@ -144,7 +144,7 @@ const brokerConnection = (socketPath: string, token: string) => {
 
 /**
  * The SDK over the broker at `socketPath`. Each call acts as the execution whose token `token()` names when the call is made, over that execution's own connection.
- * A job's token is fixed. The REPL worker names the token of the evaluation a call comes from, so code left running from an earlier evaluation acts as that evaluation's execution, which has ended.
+ * A job's token is fixed. The REPL worker names the token of the evaluation a call comes from, so code left running from an earlier evaluation acts as that evaluation's execution, which no longer holds control.
  */
 export const connectAs = (socketPath: string, token: () => string): Mcsdk => {
 	const connections = new Map<string, ReturnType<typeof brokerConnection>>();
