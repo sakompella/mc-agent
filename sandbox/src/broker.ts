@@ -124,12 +124,22 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		return written.isOk();
 	};
 
-	/** Takes control from `from`, if it holds it: the fence moves, so its input in flight is refused, and the keys are released. */
-	const revokeControl = async (from: Execution, why: "preempted" | "ended"): Promise<void> => {
-		if (holder !== from) return;
-		holder = null;
+	/**
+	 * Gives control to `to`. If someone held it, the fence moves, so their input in flight is refused, and the keys are released.
+	 * Control changes before the first await, so of two handoffs in flight the later one holds.
+	 */
+	const handControl = async (to: Execution | null, why: "preempted" | "ended"): Promise<void> => {
+		const from = holder;
+
+		holder = to;
+
+		if (from === null) return;
 		fence = controlFence(fence + 1);
 		await game.stop(fence, why);
+	};
+
+	const revokeControl = async (from: Execution): Promise<void> => {
+		if (holder === from) await handControl(null, "ended");
 	};
 
 	const act = async (request: GameAction, execution: Execution): Promise<ActionOutcome> => {
@@ -219,7 +229,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		execution.ended = true;
 
 		if (execution.token !== null) byToken.delete(execution.token);
-		await revokeControl(execution, "ended");
+		await revokeControl(execution);
 
 		for (const socket of execution.sockets) socket.end(`${JSON.stringify(refusalOf(null, { code: "execution-ended", message: "this execution has ended" }))}\n`);
 		write({ execution: execution.id, span: execution.span, parent: null, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: {} });
@@ -236,8 +246,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				executions.set(execution.id, execution);
 				byToken.set(token, execution);
 
-				if (holder !== null) await revokeControl(holder, "preempted");
-				holder = execution;
+				await handControl(execution, "preempted");
 
 				return { response: { id, ok: true, result: { execution: execution.id, token } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id } };
 			}
@@ -267,7 +276,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	const onSandboxClose = (socket: Socket): void => {
 		const execution = connections.get(socket)?.execution;
 
-		if (execution !== null && execution !== undefined) void revokeControl(execution, "ended");
+		if (execution !== null && execution !== undefined) void revokeControl(execution);
 	};
 
 	const sandbox = await serve(options.socketPath, 0o666, onSandboxLine, onSandboxClose);

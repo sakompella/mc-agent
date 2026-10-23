@@ -203,6 +203,34 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(await ask(run.layout.runtimeSocket, JSON.stringify({ id: "e2", kind: "execution.end", execution }))).toMatchObject({ ok: false, error: { code: "execution-ended" } });
 	});
 
+	test("concurrent registrations leave control with the newest one, whatever their timing", async () => {
+		const runtime = rawConnection(run.layout.runtimeSocket);
+		let burst = 0;
+
+		await hegel.testAsync(
+			async (tc) => {
+				const gapsMs = tc.draw(gs.arrays(gs.integers({ minValue: 0, maxValue: 5 }), { minSize: 1, maxSize: 3 }));
+				const ids = [0, ...gapsMs].map((_, i) => `b${++burst}.${i}`);
+				const registering = [];
+
+				for (const [i, id] of ids.entries()) {
+					registering.push(runtime.send({ id, kind: "execution.register" }));
+
+					if (i < gapsMs.length) await Bun.sleep(gapsMs[i] ?? 0);
+				}
+
+				// SAFETY: the runtime socket answers a register with the execution and its token.
+				const tokens = (await Promise.all(registering)).map((answer) => (answer as { result: { token: string } }).result.token);
+				const looks = await Promise.all(tokens.map((token) => connect(run.layout.socket, token).core.look({ yaw: 1, pitch: 0 })));
+
+				expect(looks.at(-1)).toMatchObject({ ok: true });
+				expect(looks.slice(0, -1).every((look) => !look.ok && look.error.kind === "NoControl")).toBe(true);
+			},
+			{ testCases: 10 },
+		);
+		runtime.socket.end();
+	}, 60_000);
+
 	test("a broker that cannot be reached is ClientGone, not a throw", async () => {
 		const sdk = connect(join(run.root, "no-broker.sock"), "0".repeat(32));
 
