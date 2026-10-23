@@ -478,7 +478,7 @@ describe("BridgePort over the current bridge", () => {
 		const port = portOf(bridge);
 		expect((await port.capabilities()).unwrap("caps").screenReported).toBe(true);
 		const frame = (await port.newestFrame()).unwrap("frame");
-		expect(frame?.screen).toEqual({ kind: "inventory", title: "Inventory", hud: null, slots: [{ slot: 3, item: "Oak Log", count: 4, tooltip: null }] });
+		expect(frame?.screen).toEqual({ kind: "inventory", title: "Inventory", hud: null, slots: [{ slot: 3, place: null, item: "Oak Log", count: 4, tooltip: null }], carried: null });
 		bridge.stop();
 	});
 
@@ -1045,12 +1045,26 @@ describe("live pixels and the mod's screen", () => {
 
 	test("empty slots from the open menu remain named destinations in the GUI packet", () => {
 		const screen = parseModScreen({ screen: "inventory", title: "Crafting", slots: [{ index: 9, name: "Oak Log", count: 1 }, { index: 36, count: 0 }] }).unwrap("inventory");
-		expect(screen.slots).toEqual([{ slot: 9, item: "Oak Log", count: 1, tooltip: null }, { slot: 36, item: null, count: 0, tooltip: null }]);
+		expect(screen.slots).toEqual([{ slot: 9, place: null, item: "Oak Log", count: 1, tooltip: null }, { slot: 36, place: null, item: null, count: 0, tooltip: null }]);
 		expect(renderScreenState(screen)).toContain("- slot 9: 1 Oak Log\n- slot 36: empty");
 	});
 
+	test("the mod's player menu while crafting: every slot has its group and index there, and the carried stack comes along", () => {
+		const fixture = JSON.parse(readFileSync(join(import.meta.dir, "../../mod/src/test/resources/screen-inventory-crafting.json"), "utf8"));
+		const screen = parseModScreen(fixture).unwrap("fixture");
+		const at = (group: string, index: number) => screen.slots.find((s) => s.place?.group === group && s.place.index === index);
+
+		expect(screen.slots).toHaveLength(46);
+		expect(screen.slots.every((s) => s.place !== null)).toBe(true);
+		expect(at("crafting", 0)).toMatchObject({ slot: 1, item: "Oak Log", count: 1 });
+		expect(at("result", 0)).toMatchObject({ slot: 0, item: "Oak Planks", count: 4 });
+		expect(at("hotbar", 8)).toMatchObject({ slot: 44, item: null });
+		expect(screen.carried).toEqual({ item: "Oak Log", count: 1 });
+		expect(parseModScreen({ ...fixture, screen: "world", title: undefined, slots: undefined }).unwrap("world").carried).toBeNull();
+	});
+
 	test("the mod's screen keys map to the agent's: world is game, furnace a container, and an absent HUD is null", () => {
-		expect(parseModScreen({ screen: "world", hud: { health: 18, hunger: 20 } }).unwrap("world")).toEqual({ kind: "game", title: null, hud: { health: 18, hunger: 20, armor: 0, air: null, xpLevel: 0 }, slots: [] });
+		expect(parseModScreen({ screen: "world", hud: { health: 18, hunger: 20 } }).unwrap("world")).toEqual({ kind: "game", title: null, hud: { health: 18, hunger: 20, armor: 0, air: null, xpLevel: 0 }, slots: [], carried: null });
 		expect(parseModScreen({ screen: "furnace", title: "Furnace" }).unwrap("furnace")).toMatchObject({ kind: "container", hud: null });
 		expect(parseModScreen({ screen: "pause" }).unwrap("pause").kind).toBe("menu");
 		expect(parseModScreen({ screen: "world", hud: { health: 99, hunger: 20 } }).isErr()).toBe(true);

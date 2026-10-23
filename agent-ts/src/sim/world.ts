@@ -1,10 +1,15 @@
 import type { TapKey } from "../domain.ts";
 import type { BridgeKey } from "../port.ts";
-import { FULL_HUD, initialScreen, type ScreenKind, type ScreenState } from "../screen.ts";
+import { FULL_HUD, initialScreen, type ScreenKind, type ScreenState, type SlotGroup, type SlotState } from "../screen.ts";
 import type { Rendered } from "./render.ts";
 
 /** Things that happen to the agent whatever it does. Times are ms from the start of the world. */
 export type WorldEvent = { at: number; kind: "die" | "owner-appears" | "owner-leaves" };
+
+const range = (n: number, group: SlotGroup) => Array.from({ length: n }, (_, index) => ({ group, index }));
+
+/** The player's own menu as the game lays it out: the result, the 2x2 grid, the armor from the head down, the inventory, the hotbar and the off hand. Wood goes to the first hotbar slot. */
+const PLAYER_MENU: readonly NonNullable<SlotState["place"]>[] = [...range(1, "result"), ...range(4, "crafting"), ...range(4, "armor").reverse(), ...range(27, "inventory"), ...range(9, "hotbar"), ...range(1, "offhand")];
 
 const TREE_DISTANCES = [12, 9, 15, 8, 11];
 
@@ -94,7 +99,7 @@ export class World {
 			kind: this.screen,
 			title: open ? "Inventory" : this.screen === "death" ? "You died!" : null,
 			hud: { ...FULL_HUD, health: Math.max(0, this.health) },
-			slots: open ? [{ slot: 0, item: this.wood > 0 ? "Oak Log" : null, count: this.wood, tooltip: this.wood > 0 ? "Oak Log" : null }] : [],
+			slots: open ? PLAYER_MENU.map((place, slot) => (place.group === "hotbar" && place.index === 0 && this.wood > 0 ? { slot, place, item: "Oak Log", count: this.wood, tooltip: "Oak Log" } : { slot, place, item: null, count: 0, tooltip: null })) : [],
 		};
 	}
 

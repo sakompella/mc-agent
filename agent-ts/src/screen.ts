@@ -23,11 +23,22 @@ const SLOT_SCREENS: readonly ScreenKind[] = ["inventory", "container", "crafting
 
 export type Hud = { health: number; hunger: number; armor: number; air: number | null; xpLevel: number };
 
-/** One slot of an open inventory or container. The tooltip is what a hover would show for the item already on screen. */
-export type SlotState = { slot: number; item: string | null; count: number; tooltip: string | null };
+/** The parts of a menu, named the same in every menu: the player's hotbar, the rest of the inventory, armor and off hand, a crafting grid, a result slot, and any other container. */
+export const SLOT_GROUPS = ["hotbar", "inventory", "armor", "offhand", "crafting", "result", "container"] as const;
 
-/** `hud` is null while the HUD is not shown, or when the mod does not report it. */
-export type ScreenState = { kind: ScreenKind; title: string | null; hud: Hud | null; slots: readonly SlotState[] };
+export type SlotGroup = (typeof SLOT_GROUPS)[number];
+
+/**
+ * One slot of an open inventory or container. `slot` is its index in the open menu; `place` is its group and its index there, null when the mod does not say.
+ * The tooltip is what a hover would show for the item already on screen.
+ */
+export type SlotState = { slot: number; place: { group: SlotGroup; index: number } | null; item: string | null; count: number; tooltip: string | null };
+
+/** The stack on the mouse cursor while a menu is open. */
+export type CarriedStack = { item: string; count: number };
+
+/** `hud` is null while the HUD is not shown, or when the mod does not report it. `carried` is null while nothing is carried. */
+export type ScreenState = { kind: ScreenKind; title: string | null; hud: Hud | null; slots: readonly SlotState[]; carried: CarriedStack | null };
 
 export class BadScreenState extends TaggedError("BadScreenState")<{ message: string }> {}
 
@@ -40,11 +51,15 @@ const HudSchema = Type.Object(
 	{ additionalProperties: false },
 );
 
-const SlotSchema = Type.Object({ slot: Type.Integer({ minimum: 0, maximum: 999 }), item: Nullable(Line), count: Type.Integer({ minimum: 0, maximum: 99 }), tooltip: Nullable(Line) }, { additionalProperties: false });
+const PlaceSchema = Type.Object({ group: Type.Union(SLOT_GROUPS.map((g) => Type.Literal(g))), index: Type.Integer({ minimum: 0, maximum: 999 }) }, { additionalProperties: false });
+
+const SlotSchema = Type.Object({ slot: Type.Integer({ minimum: 0, maximum: 999 }), place: Nullable(PlaceSchema), item: Nullable(Line), count: Type.Integer({ minimum: 0, maximum: 99 }), tooltip: Nullable(Line) }, { additionalProperties: false });
+
+const CarriedSchema = Type.Object({ item: Line, count: Type.Integer({ minimum: 1, maximum: 99 }) }, { additionalProperties: false });
 
 /** The whole contract of a screen state. `additionalProperties: false` at every level is what keeps coordinates, world data and the hotbar out. */
 const ScreenSchema = Type.Object(
-	{ kind: Type.Union(SCREEN_KINDS.map((k) => Type.Literal(k))), title: Nullable(Line), hud: Nullable(HudSchema), slots: Type.Array(SlotSchema, { maxItems: 120 }) },
+	{ kind: Type.Union(SCREEN_KINDS.map((k) => Type.Literal(k))), title: Nullable(Line), hud: Nullable(HudSchema), slots: Type.Array(SlotSchema, { maxItems: 120 }), carried: Nullable(CarriedSchema) },
 	{ additionalProperties: false },
 );
 
@@ -58,7 +73,7 @@ const describeFailure = (raw: JsonValue): string => {
 export function parseScreenState(raw: JsonValue): Result<ScreenState, BadScreenState> {
 	if (!Value.Check(ScreenSchema, raw)) return Result.err(new BadScreenState({ message: describeFailure(raw) }));
 
-	if (raw.slots.length > 0 && !SLOT_SCREENS.includes(raw.kind)) return Result.err(new BadScreenState({ message: "slots are shown only while an inventory or container is open" }));
+	if ((raw.slots.length > 0 || raw.carried !== null) && !SLOT_SCREENS.includes(raw.kind)) return Result.err(new BadScreenState({ message: "slots and a carried stack are shown only while an inventory or container is open" }));
 
 	return Result.ok(raw);
 }
@@ -85,8 +100,8 @@ export function renderScreenState(state: ScreenState): string {
  * What the agent knows of the screen when the mod reports none: nothing. The game world is assumed, because the movement controller
  * walks only there, and the text says that menus and the HUD must be read from the picture.
  */
-export const unreportedScreen = (): ScreenState => ({ kind: "game", title: null, hud: null, slots: [] });
+export const unreportedScreen = (): ScreenState => ({ kind: "game", title: null, hud: null, slots: [], carried: null });
 
 export const FULL_HUD: Hud = { health: 20, hunger: 20, armor: 0, air: null, xpLevel: 0 };
 
-export const initialScreen = (): ScreenState => ({ kind: "game", title: null, hud: FULL_HUD, slots: [] });
+export const initialScreen = (): ScreenState => ({ kind: "game", title: null, hud: FULL_HUD, slots: [], carried: null });

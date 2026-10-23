@@ -2,10 +2,10 @@ import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result } from "better-result";
 import { Value } from "typebox/value";
-import { BadScreenState, type Hud, parseScreenState, type ScreenKind, type ScreenState } from "../screen.ts";
+import { BadScreenState, type Hud, parseScreenState, SLOT_GROUPS, type ScreenKind, type ScreenState } from "../screen.ts";
 
 /**
- * The body of the mod's `GET /screen`, as its author planned it on 2026-10-10: snake_case keys, each absent while the game does not show
+ * The body of the mod's `GET /screen` (mod/README.md, "Screen state"): snake_case keys, each absent while the game does not show
  * it. This is read here and turned into the agent's closed `ScreenState`; keys outside this list are ignored, so nothing else reaches a model.
  */
 const MOD_KINDS = ["world", "inventory", "container", "crafting", "furnace", "chat", "death", "pause", "menu", "other"] as const;
@@ -22,7 +22,8 @@ const ModScreenSchema = Type.Object({
 			experience_level: Type.Optional(Type.Number()),
 		}),
 	),
-	slots: Type.Optional(Type.Array(Type.Object({ index: Type.Integer(), name: Type.Optional(Type.String()), count: Type.Integer() }))),
+	slots: Type.Optional(Type.Array(Type.Object({ index: Type.Integer(), group: Type.Optional(Type.Union(SLOT_GROUPS.map((g) => Type.Literal(g)))), group_index: Type.Optional(Type.Integer()), name: Type.Optional(Type.String()), count: Type.Integer() }))),
+	carried: Type.Optional(Type.Object({ name: Type.String(), count: Type.Integer() })),
 });
 
 const KIND = { world: "game", inventory: "inventory", container: "container", crafting: "crafting", furnace: "container", chat: "chat", death: "death", pause: "menu", menu: "menu", other: "other" } as const satisfies Record<(typeof MOD_KINDS)[number], ScreenKind>;
@@ -45,6 +46,7 @@ export function parseModScreen(raw: JsonValue): Result<ScreenState, BadScreenSta
 		kind,
 		title: raw.title === undefined ? null : clip(raw.title),
 		hud: hudOf(raw.hud),
-		slots: slotted ? (raw.slots ?? []).slice(0, 120).map((s) => ({ slot: s.index, item: s.name === undefined ? null : clip(s.name), count: s.count, tooltip: null })) : [],
+		slots: slotted ? (raw.slots ?? []).slice(0, 120).map((s) => ({ slot: s.index, place: s.group === undefined || s.group_index === undefined ? null : { group: s.group, index: s.group_index }, item: s.name === undefined ? null : clip(s.name), count: s.count, tooltip: null })) : [],
+		carried: slotted && raw.carried !== undefined ? { item: clip(raw.carried.name), count: raw.carried.count } : null,
 	});
 }
