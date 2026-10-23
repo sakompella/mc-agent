@@ -1,7 +1,10 @@
 import { type Static, Type } from "typebox";
 import type { AiJson, Decision } from "../../mcsdk/src/ai.ts";
 
-const common = { id: Type.String({ minLength: 1, maxLength: 64 }), model: Type.String({ minLength: 1, maxLength: 128 }), prompt: Type.String({ minLength: 1, maxLength: 32768 }), images: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { maxItems: 8 })) };
+/** An image file in the workspace, as an AI request names it. The other kind of image is a frame id, a string. */
+export const ImageFileRef = Type.Object({ path: Type.String({ minLength: 1, maxLength: 1024 }) }, { additionalProperties: false });
+
+const common = { id: Type.String({ minLength: 1, maxLength: 64 }), model: Type.String({ minLength: 1, maxLength: 128 }), prompt: Type.String({ minLength: 1, maxLength: 32768 }), images: Type.Optional(Type.Array(Type.Union([Type.String({ minLength: 1, maxLength: 128 }), ImageFileRef]), { maxItems: 8 })) };
 
 export const AI_SCHEMAS = [
 	Type.Object({ ...common, kind: Type.Literal("llm.generate"), schema: Type.Optional(Type.Record(Type.String(), Type.Unknown())) }, { additionalProperties: false }),

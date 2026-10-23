@@ -10,11 +10,14 @@ import { type AiOptions, createAi } from "./ai.ts";
 import { startBroker } from "./broker.ts";
 import type { EventStream } from "./events.ts";
 import { createForks, type Forks } from "./fork.ts";
+import { createImages } from "./images.ts";
+import type { Image, ImageRead } from "./workspace-image.ts";
+import type { ModelImage } from "../../mcsdk/src/ai.ts";
 import { Game } from "./game.ts";
 import { type BlobRef, type Programs, startPrograms } from "./jobs.ts";
 import { type BadSpec, brokerSocketAt, type Container, type ExecutionToken, executionToken, hostPath, type ImageRef, launch, type Refused, type SandboxSpec, unshare, workspaceUnder } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
-import { LOG_LIMITS, type ActionOutcome, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
+import { LOG_LIMITS, type ActionOutcome, type Refusal, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
 import { type Repl, startRepl } from "./repl.ts";
 import { type Json, openTraceFile, spanId, type Trace, type TraceLine } from "./trace.ts";
 
@@ -27,6 +30,8 @@ const PACKAGE = resolve(import.meta.dir, "..");
 const TSC = join(PACKAGE, "node_modules", ".bin", "tsc");
 
 const COPY_TREE = resolve(import.meta.dir, "copy-tree.ts");
+
+const WORKSPACE_IMAGE = resolve(import.meta.dir, "workspace-image.ts");
 
 /**
  * One run's directory, below the runs root: the workspace (the only part mounted read-write), the control area (the broker's sockets and the trace, never mounted)
@@ -145,6 +150,8 @@ export type Runtime = {
 	readonly events: Pick<EventStream, "read">;
 	/** The run's model table, for the main loop's own model; null without an AI configuration. */
 	readonly ai: Pick<AiOptions, "aliases" | "models"> | null;
+	/** A recent frame or a workspace image, as a model takes it, saved as a blob; or why it was refused. */
+	image(ref: ModelImage): Promise<Result<Image & { blob: string }, Refusal>>;
 	/** Sends one chat message as the player, outside the ownership of control, since chat holds no key. */
 	say(text: string, parent: string | null): Promise<Result<ActionOutcome, RuntimeFailed>>;
 	/** Writes a span or event of the main loop into the run's trace, through the broker. */
@@ -267,8 +274,13 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		},
 	};
 
+	const launchContainer: Launch = options.launch ?? ((spec) => launch(spec, "pipe"));
+	const unshareCommand: Unshare = options.unshare ?? ((command) => unshare(command));
+
+	// SAFETY: workspace-image.ts prints one ImageRead as JSON.
+	const images = createImages(async (path) => (await unshareCommand([process.execPath, WORKSPACE_IMAGE, layout.workspace, path])).andThen((text) => Result.try(() => JSON.parse(text) as ImageRead)).unwrapOr<ImageRead>({ ok: false, reason: "unreadable" }));
 	const forks = createForks();
-	const broker = await startBroker({ forks, ai: aiOptions.value === null ? undefined : createAi(aiOptions.value), run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
+	const broker = await startBroker({ forks, images, ai: aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images }), run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
 
 	if (broker.isErr()) {
 		await game.close();
@@ -277,8 +289,6 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		return failed(broker.error.message);
 	}
 
-	const launchContainer: Launch = options.launch ?? ((spec) => launch(spec, "pipe"));
-	const unshareCommand: Unshare = options.unshare ?? ((command) => unshare(command));
 	let asked = 0;
 	const id = (): string => `rt${++asked}`;
 	// SAFETY: adding the id to a request of kind K without its id gives back a request of kind K; the spread of a union loses that pairing.
@@ -347,6 +357,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		program: programs,
 		events: game.events,
 		ai: aiOptions.value,
+		image: async (ref) => (await images.resolve(ref)).map((image) => ({ ...image, blob: host.blob(image.data).sha256 })),
 		say: (text, parent) => ask<"say">({ kind: "say", text, parent }),
 		trace: writeTrace,
 		papercut: async (report, stamp) => {

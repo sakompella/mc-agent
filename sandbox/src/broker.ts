@@ -6,6 +6,8 @@ import { createForks, type Forks } from "./fork.ts";
 import { Ownership } from "./control.ts";
 import type { Game } from "./game.ts";
 import type { Ai } from "./ai.ts";
+import type { Images } from "./images.ts";
+import { pixelsOf } from "./pixels.ts";
 import { guiClick, interact } from "./interact.ts";
 import {
 	type ActionOutcome,
@@ -46,6 +48,8 @@ export type BrokerOptions = {
 	trace: Trace;
 	game: Game;
 	ai?: Ai;
+	/** The frames and workspace images AI calls and the main loop may name; the broker remembers each frame it observes. */
+	images?: Images;
 	forks?: Forks;
 	now?: () => Date;
 };
@@ -235,9 +239,13 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 				if (observation === null) return refused(id, { code: "client-gone", message: "the game client has no frame or does not answer" }, "observe");
 
+				options.images?.remember(observation);
 				options.ai?.observe(observation);
+				const pixels = request.pixels === true ? pixelsOf(observation.png) : undefined;
 
-				return { response: ok<"observe">(observation), kind: "observation", name: "observe", status: "ok", attrs: { ...requestAttrs(request), frame: observation.frame } };
+				if (pixels === null) return refused(id, { code: "client-gone", message: "the game client's frame is not a PNG the broker can decode" }, "observe");
+
+				return { response: ok<"observe">(pixels === undefined ? observation : { ...observation, pixels }), kind: "observation", name: "observe", status: "ok", attrs: { ...requestAttrs(request), frame: observation.frame } };
 			}
 
 			case "control.status":

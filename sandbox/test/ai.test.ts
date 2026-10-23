@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
@@ -12,6 +13,8 @@ import { GameSim } from "../../agent-ts/src/sim/game-sim.ts";
 import { World } from "../../agent-ts/src/sim/world.ts";
 import { connect } from "../../mcsdk/src/client.ts";
 import { createAi, type ModelAlias } from "../src/ai.ts";
+import { createImages } from "../src/images.ts";
+import { MAX_IMAGE_BYTES, readWorkspaceImage } from "../src/workspace-image.ts";
 import { startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
 import { openTraceFile } from "../src/trace.ts";
@@ -53,8 +56,9 @@ const fixture = async (cap = 5) => {
 	void sim.start();
 	const game = new Game(sim, systemClock);
 	(await game.start()).unwrap();
-	const ai = createAi({ aliases, models, records: run.layout.records, secrets: ["fake-secret"], spendUsd: cap });
-	const broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, ai })).unwrap();
+	const images = createImages(async (path) => readWorkspaceImage(run.layout.workspace, path));
+	const ai = createAi({ aliases, models, images, records: run.layout.records, secrets: ["fake-secret"], spendUsd: cap });
+	const broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, ai, images })).unwrap();
 
 	const sdk = async () => {
 		const answer = await ask(run.layout.runtimeSocket, JSON.stringify({ id: crypto.randomUUID(), kind: "execution.register" }));
@@ -187,5 +191,64 @@ test("paid calls settle before admitting more spend, including a billed malforme
 		expect(await first).toMatchObject({ ok: false, error: { kind: "ModelError" } });
 		expect(await sdk.decision.query(args)).toMatchObject({ ok: false, error: { kind: "SpendCap" } });
 		expect(run.requests.length).toBe(1);
+	} finally { await run.stop(); }
+});
+
+test("AI calls take PNG and JPEG files from the workspace; a path outside it, a symlink, a missing file, a non-file, a non-image and an oversize file are refused before any model call and never read", async () => {
+	const run = await fixture();
+	const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("a crop")]);
+	const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("a photo")]);
+	const secret = Buffer.concat([png, Buffer.from("SECRET-BYTES")]);
+	const workspace = run.layout.workspace;
+	const at = (path: string) => join(workspace, path);
+
+	try {
+		const sdk = await run.sdk();
+
+		writeFileSync(at("crop.png"), png);
+		mkdirSync(at("out"));
+		writeFileSync(at("out/photo.jpg"), jpeg);
+		writeFileSync(join(run.root, "secret.png"), secret);
+		symlinkSync(join(run.root, "secret.png"), at("link.png"));
+		symlinkSync(run.root, at("up"));
+		mkdirSync(at("dir.png"));
+		expect(Bun.spawnSync(["mkfifo", at("pipe.png")]).success).toBe(true);
+		writeFileSync(at("notes.png"), "not an image");
+		writeFileSync(at("big.png"), Buffer.concat([png, Buffer.alloc(MAX_IMAGE_BYTES)]));
+
+		expect(await sdk.llm.generate({ model: "vision", prompt: "describe", images: [{ path: "crop.png" }, { path: "/work/out/photo.jpg" }] })).toEqual({ ok: true, value: "a tree" });
+		expect(await sdk.decision.query({ model: "fast", prompt: "pick", images: [{ path: "./out/../crop.png" }], choices: { left: "left", right: "right" } })).toMatchObject({ ok: true });
+		const sent = JSON.stringify(run.requests);
+
+		expect(sent).toContain(png.toString("base64"));
+		expect(sent).toContain(jpeg.toString("base64"));
+		expect(sent).toContain("image/jpeg");
+		const generated = readTrace(run.layout.trace).find((line) => line.name === "llm.generate");
+
+		expect(generated?.attrs.imageBlobs).toBeArrayOfSize(2);
+		expect([generated?.attrs.imageBlobs].flat().map((hash) => readFileSync(join(run.layout.records, "blobs", String(hash)), "utf8"))).toEqual([png.toString("base64"), jpeg.toString("base64")]);
+		const before = run.requests.length;
+
+		for (const [path, reason] of [
+			["../secret.png", "outside-workspace"],
+			["/etc/passwd", "outside-workspace"],
+			["/work/../secret.png", "outside-workspace"],
+			["link.png", "symlink"],
+			["up/secret.png", "symlink"],
+			["nothing.png", "missing"],
+			["crop.png/inside.png", "missing"],
+			["dir.png", "not-a-file"],
+			["pipe.png", "not-a-file"],
+			["notes.png", "not-an-image"],
+			["big.png", "too-large"],
+		] as const) {
+			expect({ path, answer: await sdk.llm.generate({ model: "vision", prompt: "describe", images: [{ path: "crop.png" }, { path }] }) }).toMatchObject({ path, answer: { ok: false, error: { kind: "BadImage", reason } } });
+		}
+
+		expect(run.requests.length).toBe(before);
+		const kept = [readFileSync(run.layout.trace, "utf8"), ...readdirSync(join(run.layout.records, "blobs")).map((hash) => readFileSync(join(run.layout.records, "blobs", hash), "utf8"))].join("\n");
+
+		expect(kept).not.toContain(secret.toString("base64"));
+		expect(kept).not.toContain("SECRET-BYTES");
 	} finally { await run.stop(); }
 });

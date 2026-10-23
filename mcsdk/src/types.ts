@@ -32,7 +32,14 @@ export type MoveArgs = { forward: Axis; strafe: Axis; gait?: Gait; jump?: boolea
 /** A turn of the camera by relative degrees: yaw -180 to 180 (positive turns right), pitch -90 to 90 (positive looks down). */
 export type LookArgs = { yaw: number; pitch: number };
 
-export type ObserveArgs = { reads?: HelperRead[] };
+/** `pixels: true` adds the frame's decoded `pixels` to the observation. */
+export type ObserveArgs = { reads?: HelperRead[]; pixels?: boolean };
+
+/** A frame's pixels: `rgba` holds 4 bytes per pixel (red, green, blue, alpha), row by row from the top left, so pixel (x, y) starts at byte `4 * (y * width + x)`. */
+export type Pixels = { width: number; height: number; rgba: Uint8Array };
+
+/** What `observe(args)` resolves to: an `Observation`, with `pixels` when `args` asked for them. */
+export type ObservationFor<A extends ObserveArgs> = A extends { pixels: true } ? Observation & { pixels: Pixels } : Observation;
 
 /** Whether this execution holds control, and so may send game input. The runtime grants control; another execution can take it at any time. */
 export type ControlStatus = { held: boolean };
