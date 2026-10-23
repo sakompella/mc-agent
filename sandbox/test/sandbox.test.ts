@@ -302,7 +302,7 @@ describe.skipIf(skip !== null)("a caller's environment cannot change the contain
 });
 
 /** Podman configuration that, if podman read it, would mount a host file and a host directory, set a variable, add a device, keep the host user's groups and run a hook on the host. */
-const writeHostileConfig = (home: string): { conf: string; marker: string } => {
+const writeHostileConfig = (home: string) => {
 	const config = join(home, ".config", "containers");
 	const hooks = join(home, "hooks.d");
 	const secrets = join(home, "secrets");
@@ -333,10 +333,11 @@ const writeHostileConfig = (home: string): { conf: string; marker: string } => {
 
 describe.skipIf(skip !== null)("podman reads only the configuration the launcher writes", () => {
 	/** Each way a caller could name podman configuration, given the hostile configuration's home. */
-	const callerEnvs: Record<string, (home: string, conf: string) => NodeJS.ProcessEnv> = {
-		"XDG_CONFIG_HOME and HOME": (home) => ({ ...hostEnv(), HOME: home, XDG_CONFIG_HOME: join(home, ".config") }),
-		"CONTAINERS_CONF and CONTAINERS_CONF_OVERRIDE": (_home, conf) => ({ ...hostEnv(), CONTAINERS_CONF: conf, CONTAINERS_CONF_OVERRIDE: conf }),
+	const callerEnvs = {
+		"XDG_CONFIG_HOME and HOME": (home: string): NodeJS.ProcessEnv => ({ ...hostEnv(), HOME: home, XDG_CONFIG_HOME: join(home, ".config") }),
+		"CONTAINERS_CONF and CONTAINERS_CONF_OVERRIDE": (_home: string, conf: string): NodeJS.ProcessEnv => ({ ...hostEnv(), CONTAINERS_CONF: conf, CONTAINERS_CONF_OVERRIDE: conf }),
 	};
+
 	const homes: string[] = [];
 	const runs: Record<string, { run: Run; marker: string }> = {};
 	let hostListener: Bun.TCPSocketListener;
@@ -362,8 +363,11 @@ describe.skipIf(skip !== null)("podman reads only the configuration the launcher
 	});
 
 	test.each(Object.keys(callerEnvs))("a hostile configuration named by the caller's %s adds no mount, variable, device, group or hook", (via) => {
-		const { run, marker } = runs[via] ?? { run: undefined, marker: "" };
-		const probed = run?.probed as Probed;
+		const entry = runs[via];
+
+		if (entry === undefined) throw new Error(`no run through ${via}`);
+		const { probed } = entry.run;
+		const { marker } = entry;
 
 		expect(hostBackedMounts(probed).map((mount) => mount.mountpoint).sort()).toEqual(["/docs", "/run/broker.sock", "/work"]);
 		expect(probed.env_names).not.toContain("INJECTED_SECRET");
@@ -447,8 +451,7 @@ describe.skipIf(skip !== null)("the launcher's refusals, through its command lin
 	test("an image that is not in the store is not pulled: the launch fails without contacting its registry", async () => {
 		let connections = 0;
 		const registry = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open: () => void (connections += 1), data: () => undefined } });
-		const startedAt = Math.floor(Date.now() / 1000);
-	const ran = await runIn(cli("launch", "--workspace-root", root, "--workspace", workspace, "--docs", join(scratch, "docs"), "--socket", join(scratch, "broker.sock"), "--image", `127.0.0.1:${registry.port}/sandbox/absent:1`, "--", "true"));
+		const ran = await runIn(cli("launch", "--workspace-root", root, "--workspace", workspace, "--docs", join(scratch, "docs"), "--socket", join(scratch, "broker.sock"), "--image", `127.0.0.1:${registry.port}/sandbox/absent:1`, "--", "true"));
 
 		registry.stop(true);
 		expect(ran.code).not.toBe(0);
