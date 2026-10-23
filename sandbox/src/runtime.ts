@@ -21,7 +21,10 @@ import { type Json, openTraceFile, readTraceFile, spanId, type TraceLine } from 
 /** The SDK's own directory, copied into each run. */
 const SDK_SOURCE = resolve(import.meta.dir, "..", "..", "mcsdk");
 
-const TSC = resolve(import.meta.dir, "..", "node_modules", ".bin", "tsc");
+/** The sandbox package, whose `node_modules` holds `tsc` and the bun types it emits the SDK's declarations against. */
+const PACKAGE = resolve(import.meta.dir, "..");
+
+const TSC = join(PACKAGE, "node_modules", ".bin", "tsc");
 
 const COPY_TREE = resolve(import.meta.dir, "copy-tree.ts");
 
@@ -82,7 +85,7 @@ const copySdk = (to: string): void => {
 const writeDocs = (to: string): void => {
 	mkdirSync(to);
 	copyFileSync(join(SDK_SOURCE, "README.md"), join(to, "README.md"));
-	const emitted = Bun.spawnSync([TSC, "--ignoreConfig", "--declaration", "--emitDeclarationOnly", "--skipLibCheck", "--target", "esnext", "--module", "preserve", "--moduleResolution", "bundler", "--allowImportingTsExtensions", "--rewriteRelativeImportExtensions", "--types", "bun", "--outDir", join(to, "api"), join(SDK_SOURCE, "src", "index.ts")], { stdout: "pipe", stderr: "pipe" });
+	const emitted = Bun.spawnSync([TSC, "--ignoreConfig", "--declaration", "--emitDeclarationOnly", "--skipLibCheck", "--target", "esnext", "--module", "preserve", "--moduleResolution", "bundler", "--allowImportingTsExtensions", "--rewriteRelativeImportExtensions", "--types", "bun", "--outDir", join(to, "api"), join(SDK_SOURCE, "src", "index.ts")], { cwd: PACKAGE, stdout: "pipe", stderr: "pipe" });
 
 	if (!emitted.success) throw new Error(`tsc could not emit the SDK's declarations: ${emitted.stdout.toString()}${emitted.stderr.toString()}`);
 	openToAll(to);
