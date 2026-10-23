@@ -307,6 +307,7 @@ def clone_command(source: Box, target: Box) -> str:
 
 
 SHELL_BLOCK = "minecraft:bedrock"  # nothing moves it: no fluid flows into it, no gravity, no decay
+NO_BLOCK_CHANGED = "No blocks were filled"  # vanilla's reply to a fill whose blocks already match; for a shell face that is the wanted state
 
 
 def shell_faces(box: Box) -> list[Box]:
@@ -323,9 +324,10 @@ def shell_faces(box: Box) -> list[Box]:
     ]
 
 
-def command_succeeded(rcon: Rcon, command: str, success: str) -> None:
+def command_succeeded(rcon: Rcon, command: str, *accepted: str) -> None:
+    """Raises UnexpectedReply unless the reply holds one of the `accepted` texts."""
     reply = rcon.command(command)
-    if success not in reply:
+    if not any(text in reply for text in accepted):
         raise UnexpectedReply(f"`{command}` did not work: {reply[:200]}")
 
 
@@ -352,7 +354,7 @@ def save_world(rcon: Rcon, *, region: Box = BOX, shell: bool = False, inventory_
     rcon.command("forceload add {} {} {} {}".format(*backup_chunks(region, shell)))
     if shell:
         for face in shell_faces(backup_corner(region)):
-            command_succeeded(rcon, f"fill {' '.join(map(str, face))} {SHELL_BLOCK}", "Successfully filled")
+            command_succeeded(rcon, f"fill {' '.join(map(str, face))} {SHELL_BLOCK}", "Successfully filled", NO_BLOCK_CHANGED)
     for slab in slabs(region):
         clone(rcon, slab, in_backup(slab, region))
     CHANGES.parent.mkdir(parents=True, exist_ok=True)

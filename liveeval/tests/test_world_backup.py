@@ -26,7 +26,8 @@ def volume(box: Box) -> int:
 
 
 class BlockWorld:
-    """Understands the commands a backup sends: clone and fill (refusing more than `limit` blocks, as the server does), and takes the rest as no-ops."""
+    """Understands the commands a backup sends: clone and fill (refusing more than `limit` blocks and answering a fill that changes nothing with
+    "No blocks were filled", as the server does), and takes the rest as no-ops."""
 
     def __init__(self, limit: int):
         self.blocks = {cell: "stone" if cell[1] < STONE_BELOW else "air" for cell in cells(REGION)}
@@ -52,7 +53,10 @@ class BlockWorld:
             box = tuple(numbers[:6])
             if volume(box) > self.limit:
                 return f"That position is too large (maximum is {self.limit}, specified {volume(box)})"
-            self.blocks.update({cell: text.split()[7] for cell in cells(box)})
+            block = text.split()[7]
+            if all(self.blocks.get(cell, "air") == block for cell in cells(box)):
+                return "No blocks were filled"  # vanilla counts only the blocks a fill changed
+            self.blocks.update({cell: block for cell in cells(box)})
             return f"Successfully filled {volume(box)} blocks"
         return ""
 
@@ -188,6 +192,18 @@ class Backup(unittest.TestCase):
             run.save_world(self.world, region=REGION, shell=True)
         self.assertFalse(run.CHANGES.exists())
         self.assertFalse([c for c in self.world.sent if c.startswith("clone")])
+
+    def test_a_shell_that_already_stands_is_not_a_failure_because_the_server_says_no_block_changed(self):
+        run.save_world(self.world, region=REGION, shell=True)
+        run.CHANGES.unlink()  # the shell and its copy stand with no record, as after a crash in an older build
+        run.save_world(self.world, region=REGION, shell=True)
+        self.assertEqual(set(self.world.outside().values()), {run.SHELL_BLOCK, "stone"})
+
+    def test_only_the_shell_fills_may_answer_that_no_block_changed(self):
+        command = self.world.command
+        self.world.command = lambda text: "No blocks were filled" if text.startswith("clone") else command(text)
+        with self.assertRaisesRegex(run.UnexpectedReply, "No blocks were filled"):
+            run.save_world(self.world, region=REGION, shell=True)
 
     def test_a_record_without_a_region_is_refused_and_left_for_a_person_to_check(self):
         run.CHANGES.write_text("{}")
