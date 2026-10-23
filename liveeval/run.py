@@ -50,7 +50,9 @@ REACHED_WITHIN = 2.5
 STUCK_WINDOW_S = 2.0
 STUCK_BELOW_BLOCKS = 0.5
 SAMPLE_S = 0.2
-BOX = ARENA_BOX  # every block the scenes touch
+Box = tuple[int, int, int, int, int, int]  # x0 y0 z0 x1 y1 z1, ends included
+BOX: Box = ARENA_BOX  # every block the scenes touch
+CLONE_LIMIT = 32768  # blocks one clone or fill takes in vanilla
 BACKUP_DX = 2000  # far enough east that the copy shades nothing near the arena
 BACKUP_Y = 200  # open sky there, so the copy overwrites no terrain
 LOG_DIR = ROOT / "logs" / "agent"
@@ -268,30 +270,62 @@ def time_to_reach(samples: list[Sample], scene: Scene) -> float | None:
     return next((round(s.t, 1) for s in samples if distance_to_gold(s, scene) <= REACHED_WITHIN), None)
 
 
-def backup_corner(box: tuple[int, ...] = BOX) -> tuple[int, int, int, int, int, int]:
+def backup_corner(box: Box = BOX) -> Box:
     """The backup box: same size as the test box, BACKUP_DX blocks east and up at BACKUP_Y, so it never shades the arena."""
     x0, y0, z0, x1, y1, z1 = box
     return x0 + BACKUP_DX, BACKUP_Y, z0, x1 + BACKUP_DX, BACKUP_Y + y1 - y0, z1
 
 
-def save_world(rcon: Rcon, *, inventory_check: bool = False) -> None:
-    """Copy the test box to the far backup box, then record that, so `restore` is exact. A crash before the record leaves only a harmless copy.
+def slabs(box: Box, limit: int | None = None) -> Iterator[Box]:
+    """`box` cut into runs of whole layers, none over `limit` blocks (CLONE_LIMIT), which is all one clone or fill takes. Raises ValueError for a
+    single layer over it."""
+    limit = CLONE_LIMIT if limit is None else limit
+    x0, y0, z0, x1, y1, z1 = box
+    layer = (x1 - x0 + 1) * (z1 - z0 + 1)
+    if layer > limit:
+        raise ValueError(f"a layer of {layer} blocks is over the {limit} one clone takes")
+    rows = limit // layer
+    for y in range(y0, y1 + 1, rows):
+        yield x0, y, z0, x1, min(y + rows - 1, y1), z1
+
+
+def in_backup(slab: Box, region: Box) -> Box:
+    """Where the part `slab` of `region` is kept: the shift that takes `region` to `backup_corner(region)`."""
+    x0, y0, z0, x1, y1, z1 = slab
+    dy = BACKUP_Y - region[1]
+    return x0 + BACKUP_DX, y0 + dy, z0, x1 + BACKUP_DX, y1 + dy, z1
+
+
+def contains(box: Box, x: float, y: float, z: float) -> bool:
+    """Whether the block that holds the point is in `box`."""
+    x0, y0, z0, x1, y1, z1 = box
+    return x0 <= math.floor(x) <= x1 and y0 <= math.floor(y) <= y1 and z0 <= math.floor(z) <= z1
+
+
+def clone_command(source: Box, target: Box) -> str:
+    return f"clone {' '.join(map(str, source))} {' '.join(map(str, target[:3]))}"
+
+
+def save_world(rcon: Rcon, *, region: Box = BOX, inventory_check: bool = False) -> None:
+    """Copy `region` to the far backup box, then record that, so `restore` is exact. A crash before the record leaves only a harmless copy.
 
     A record already on disk means an earlier run died with the scene still built. Its backup is the real arena, so it goes back first.
-    Otherwise the scene would be copied over the backup and become the arena for good.
+    Otherwise the scene would be copied over the backup and become the arena for good. The record names the region, so a restore puts back
+    whatever region was saved, not the one the restoring run would use.
     """
     restore_world(rcon, inventory_check=inventory_check)
-    x0, y0, z0, x1, y1, z1 = BOX
-    bx0, by0, bz0, bx1, _, bz1 = backup_corner()
+    x0, _, z0, x1, _, z1 = region
+    bx0, _, _, bx1, _, _ = backup_corner(region)
     rcon.command(f"forceload add {x0} {z0} {x1} {z1}")
-    rcon.command(f"forceload add {bx0} {bz0} {bx1} {bz1}")
-    rcon.command(f"clone {x0} {y0} {z0} {x1} {y1} {z1} {bx0} {by0} {bz0}")
+    rcon.command(f"forceload add {bx0} {z0} {bx1} {z1}")
+    for slab in slabs(region):
+        rcon.command(clone_command(slab, in_backup(slab, region)))
     CHANGES.parent.mkdir(parents=True, exist_ok=True)
-    CHANGES.write_text(json.dumps({"box": BOX, "backup_dx": BACKUP_DX}))
+    CHANGES.write_text(json.dumps({"box": region, "backup_dx": BACKUP_DX}))
 
 
 def restore_world(rcon: Rcon, *, inventory_check: bool = False) -> None:
-    """Put the saved box back and clear the backup, then the recorded spawnpoint. Does nothing to the box when no backup is recorded, so it never
+    """Put the saved region back and clear the backup, then the recorded spawnpoint. Does nothing to the region when no backup is recorded, so it never
     copies air over the arena. Only the inventory check may restore while its record exists; it owns the item/arena recovery order."""
     if INVENTORY_RECORD.exists() and not inventory_check:
         raise RunFailed("inventory check needs recovery; run python tools/inventory_check.py --restore first")
@@ -304,12 +338,15 @@ def restore_world(rcon: Rcon, *, inventory_check: bool = False) -> None:
 def restore_box(rcon: Rcon) -> None:
     if not CHANGES.exists():
         return
-    x0, y0, z0, x1, y1, z1 = BOX
-    bx0, by0, bz0, bx1, by1, bz1 = backup_corner()
+    region: Box = tuple(json.loads(CHANGES.read_text()).get("box", BOX))  # a record without a region is from before regions: the arena box
+    x0, y0, z0, x1, y1, z1 = region
+    bx0, _, _, bx1, _, _ = backup_corner(region)
     rcon.command(f"kill @e[type=minecraft:item,x={x0},y={y0},z={z0},dx={x1 - x0 + 1},dy={y1 - y0 + 1},dz={z1 - z0 + 1}]")  # drops a run left on the floor
-    rcon.command(f"clone {bx0} {by0} {bz0} {bx1} {by1} {bz1} {x0} {y0} {z0}")
-    rcon.command(f"fill {bx0} {by0} {bz0} {bx1} {by1} {bz1} air")
-    rcon.command(f"forceload remove {bx0} {bz0} {bx1} {bz1}")
+    for slab in slabs(region):
+        rcon.command(clone_command(in_backup(slab, region), slab))
+    for slab in slabs(region):
+        rcon.command(f"fill {' '.join(map(str, in_backup(slab, region)))} air")
+    rcon.command(f"forceload remove {bx0} {z0} {bx1} {z1}")
     rcon.command(f"forceload remove {x0} {z0} {x1} {z1}")
     CHANGES.unlink(missing_ok=True)
 

@@ -1,0 +1,134 @@
+"""The world backup of `save_world` and `restore_world`, run against a small model of the server's blocks: a dict from cell to block name."""
+
+import itertools
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from liveeval import run
+
+Box = tuple[int, int, int, int, int, int]
+REGION: Box = (10, 4, 20, 17, 13, 27)  # 8 by 10 by 8
+STONE_BELOW = 8  # rows y 4 to 7 hold stone, y 8 and above are air except what a test places
+
+
+def cells(box: Box):
+    x0, y0, z0, x1, y1, z1 = box
+    return itertools.product(range(x0, x1 + 1), range(y0, y1 + 1), range(z0, z1 + 1))
+
+
+def volume(box: Box) -> int:
+    x0, y0, z0, x1, y1, z1 = box
+    return (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1)
+
+
+class BlockWorld:
+    """Understands the commands a backup sends: clone and fill (refusing more than `limit` blocks, as the server does), and takes the rest as no-ops."""
+
+    def __init__(self, limit: int):
+        self.blocks = {cell: "stone" if cell[1] < STONE_BELOW else "air" for cell in cells(REGION)}
+        self.limit, self.sent = limit, []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def command(self, text: str) -> str:
+        self.sent.append(text)
+        numbers = list(map(int, re.findall(r"-?\d+", text)))
+        if text.startswith("clone"):
+            source, target = tuple(numbers[:6]), tuple(numbers[6:9])
+            if volume(source) > self.limit:
+                return f"That position is too large (maximum is {self.limit}, specified {volume(source)})"
+            moved = {(x - source[0] + target[0], y - source[1] + target[1], z - source[2] + target[2]): self.blocks.get((x, y, z), "air") for x, y, z in cells(source)}
+            self.blocks.update(moved)
+        elif text.startswith("fill"):
+            box = tuple(numbers[:6])
+            if volume(box) > self.limit:
+                return f"That position is too large (maximum is {self.limit}, specified {volume(box)})"
+            self.blocks.update({cell: text.split()[7] for cell in cells(box)})
+        return ""
+
+    def region(self) -> dict:
+        return {cell: self.blocks[cell] for cell in cells(REGION)}
+
+    def outside(self) -> dict:
+        inside = set(cells(REGION))
+        return {cell: name for cell, name in self.blocks.items() if cell not in inside and name != "air"}
+
+
+class Backup(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        for patch in (
+            mock.patch.object(run, "CHANGES", Path(directory.name) / "changes.json"),
+            mock.patch.object(run, "RESPAWN_RECORD", Path(directory.name) / "respawn.json"),
+            mock.patch.object(run, "CLONE_LIMIT", 250),  # 250 blocks, so the 640-block region takes four slabs of up to 3 rows
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.world = BlockWorld(limit=250)
+
+    def test_slabs_cover_a_box_exactly_and_none_is_over_the_limit(self):
+        for box in (REGION, (0, 0, 0, 0, 0, 0), (5, -3, 5, 14, 40, 9), (0, 0, 0, 14, 2, 14)):
+            slabs = list(run.slabs(box, 250))
+            self.assertEqual(sorted(cell for slab in slabs for cell in cells(slab)), sorted(cells(box)), box)
+            self.assertTrue(all(volume(slab) <= 250 for slab in slabs), box)
+
+    def test_a_layer_over_the_limit_cannot_be_split_by_rows_and_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "layer"):
+            list(run.slabs((0, 0, 0, 20, 3, 20), 250))
+
+    def test_a_region_over_the_clone_limit_is_saved_and_restored_in_slabs_the_server_accepts(self):
+        run.save_world(self.world, region=REGION)
+        self.assertGreater(sum(c.startswith("clone") for c in self.world.sent), 1)
+        before = self.world.region()
+        self.world.blocks[(12, 6, 22)] = "air"  # dug below the floor
+        self.world.blocks[(12, 12, 22)] = "dirt"  # built at the top
+        self.world.blocks[(17, 8, 27)] = "stone"  # on the edge
+        run.restore_world(self.world)
+        self.assertEqual(self.world.region(), before)
+        self.assertEqual(self.world.outside(), {}, "the backup is cleared and nothing else was touched")
+        self.assertFalse(run.CHANGES.exists())
+        self.assertFalse([reply for reply in self.world.sent if "too large" in reply])
+
+    def test_a_restore_uses_the_region_that_was_recorded_not_the_one_a_later_run_would_use(self):
+        run.save_world(self.world, region=REGION)
+        self.world.blocks[(10, 4, 20)] = "air"
+        self.assertEqual(json.loads(run.CHANGES.read_text())["box"], list(REGION))
+        run.save_world(self.world, region=(10, 8, 20, 13, 9, 23))  # a later run with a smaller region finds the record, so the old region goes back first
+        self.assertEqual(self.world.blocks[(10, 4, 20)], "stone")
+
+    def test_an_item_left_in_the_region_is_removed_and_the_selector_spans_the_whole_region(self):
+        run.save_world(self.world, region=REGION)
+        self.world.sent.clear()
+        run.restore_world(self.world)
+        self.assertIn("kill @e[type=minecraft:item,x=10,y=4,z=20,dx=8,dy=10,dz=8]", self.world.sent)
+
+    def test_the_default_region_is_the_arena_box_alone_in_one_clone(self):
+        with mock.patch.object(run, "CLONE_LIMIT", 32768):
+            rcon = mock.Mock()
+            run.save_world(rcon)
+        clones = [call.args[0] for call in rcon.command.call_args_list if call.args[0].startswith("clone")]
+        x0, y0, z0, x1, y1, z1 = run.BOX
+        self.assertEqual(clones, [f"clone {x0} {y0} {z0} {x1} {y1} {z1} {x0 + run.BACKUP_DX} {run.BACKUP_Y} {z0}"])
+        self.assertEqual(json.loads(run.CHANGES.read_text()), {"box": list(run.BOX), "backup_dx": run.BACKUP_DX})
+
+    def test_both_the_region_and_its_backup_are_forceloaded_while_the_backup_exists(self):
+        run.save_world(self.world, region=REGION)
+        self.assertIn("forceload add 10 20 17 27", self.world.sent)
+        self.assertIn(f"forceload add {10 + run.BACKUP_DX} 20 {17 + run.BACKUP_DX} 27", self.world.sent)
+        self.world.sent.clear()
+        run.restore_world(self.world)
+        self.assertIn("forceload remove 10 20 17 27", self.world.sent)
+        self.assertIn(f"forceload remove {10 + run.BACKUP_DX} 20 {17 + run.BACKUP_DX} 27", self.world.sent)
+
+
+if __name__ == "__main__":
+    unittest.main()
