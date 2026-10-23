@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { isAbsolute, join, posix, resolve } from "node:path";
-import { Result, TaggedError } from "better-result";
+import { Result, TaggedError, type UnhandledException } from "better-result";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { isInside } from "./paths.ts";
@@ -150,24 +150,27 @@ export type StateDir = Brand<string, "StateDir">;
 
 const STATE_LAYOUT = { store: "storage", runtime: "run", database: "libpod", volumes: "volumes" } as const;
 
-/** Make `root` and its runtime directory with mode 0700, or refuse when `root` is there already and open to others, someone else's or a symlink. */
+/** Make `root` and its runtime directory with mode 0700, or refuse when `root` is there already and open to others, someone else's or a symlink. `root` is checked before anything is made in it. */
 export const stateDirAt = (root: string): Result<StateDir, Refused> =>
 	hostPath(root)
 		.mapError((error) => new Refused({ message: error.message }))
 		.andThen((path: string) => {
+			const cannotMake = (error: UnhandledException) => new Refused({ message: `cannot make the launcher's state directory ${path}: ${String(error)}` });
+
 			const made = Result.try(() => {
-				mkdirSync(join(path, STATE_LAYOUT.runtime), { recursive: true, mode: 0o700 });
+				mkdirSync(path, { recursive: true, mode: 0o700 });
 
 				return lstatSync(path);
 			});
 
-			if (made.isErr()) return Result.err(new Refused({ message: `cannot make the launcher's state directory ${path}: ${String(made.error)}` }));
+			if (made.isErr()) return Result.err(cannotMake(made.error));
 			const stat = made.value;
 
 			if (!stat.isDirectory() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0) return Result.err(new Refused({ message: `the launcher's state directory ${path} must be a directory of this user with mode 0700` }));
+			const runtime = Result.try(() => mkdirSync(join(path, STATE_LAYOUT.runtime), { recursive: true, mode: 0o700 }));
 
 			// SAFETY: just checked to be this user's directory, closed to group and others, and (by lstat) not a symlink.
-			return Result.ok(path as StateDir);
+			return runtime.isOk() ? Result.ok(path as StateDir) : Result.err(cannotMake(runtime.error));
 		});
 
 /** Where podman must keep its store, its config file aside: the graphroot and runroot in the launcher's state. */

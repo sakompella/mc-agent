@@ -3,7 +3,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSyn
 import { hostname, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Result } from "better-result";
-import { brokerSocketAt, checkPodman, hostPath, imageRef, launch, launcherPodman, loadImage, refusalOfMapping, ROOTFUL_SOCKET, WORKSPACE_MOUNT, workspaceUnder } from "../src/launcher.ts";
+import { brokerSocketAt, checkPodman, hostPath, imageRef, launch, launcherPodman, loadImage, refusalOfMapping, ROOTFUL_SOCKET, stateDirAt, WORKSPACE_MOUNT, workspaceUnder } from "../src/launcher.ts";
 
 const IMAGE = process.env.LAMO_SANDBOX_TEST_IMAGE ?? "docker.io/library/python:3.13-alpine";
 
@@ -393,6 +393,28 @@ describe.skipIf(skip !== null)("a pause process planted in the launcher's own st
 		const refused = await checkPodman(hostEnv(), await plantedState({ uid: false, gid: true }));
 
 		expect(refused.isErr() && refused.error.message).toContain(`container gid 1000 maps to host gid ${userInfo().gid}`);
+	});
+});
+
+describe.skipIf(skip !== null)("a launcher state directory of another user", () => {
+	let scratch = "";
+
+	beforeAll(async () => {
+		scratch = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-foreign-"));
+		mkdirSync(join(scratch, "state"), { mode: 0o700 });
+		chmodSync(join(scratch, "state"), 0o700);
+		const chowned = await unshare("chown", "1:1", join(scratch, "state"));
+
+		if (chowned.code !== 0) throw new Error(`podman unshare chown exited ${chowned.code}: ${chowned.stderr}`);
+	});
+
+	afterAll(() => unshare("rm", "-rf", scratch));
+
+	test("is refused because it is not this user's, even closed to everyone else", () => {
+		const refused = stateDirAt(join(scratch, "state"));
+
+		expect(statSync(join(scratch, "state")).uid).not.toBe(HOST_UID);
+		expect(refused.isErr() && refused.error.message).toContain("must be a directory of this user");
 	});
 });
 
