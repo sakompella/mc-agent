@@ -426,16 +426,20 @@ def set_respawn(rcon: Rcon, pose: Pose, player: str = PLAYER) -> None:
         raise PlayerOffline(f"{player} left before its spawnpoint was set")
 
 
-def restore_respawn(rcon: Rcon, player: str = PLAYER) -> None:
+def restore_respawn(rcon: Rcon, player: str = PLAYER, *, forget_if_offline: bool = False) -> None:
     """Puts the player's recorded spawnpoint back and clears the record once the server says it is set. Does nothing without a record. A player who
-    is offline cannot take it, so the record stays; so it does when the reply is not understood (UnexpectedReply)."""
+    is offline cannot take it, so the record stays and the next restore tries again, unless `forget_if_offline`: then the record is dropped and the
+    player keeps the scene's spawnpoint, which is harmless for a throwaway test name. The record also stays when the reply is not understood
+    (UnexpectedReply)."""
     record = respawn_record(player)
     if not record.exists():
         return
     respawn = Respawn(**json.loads(record.read_text()))
     if not send_respawn(rcon, respawn):
-        print(f"{player} is offline; its spawnpoint is still the scene's. The next restore puts it back.", file=sys.stderr)
-        return
+        if not forget_if_offline:
+            print(f"{player} is offline; its spawnpoint is still the scene's. The next restore puts it back.", file=sys.stderr)
+            return
+        print(f"{player} is offline; it keeps the scene's spawnpoint, and its record is dropped.", file=sys.stderr)
     record.unlink()
 
 

@@ -482,6 +482,18 @@ class AgentFlow(Sandbox):
         _, world = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
         self.assertEqual(world.respawn, ORIGINAL_SPAWN.replace(HUMAN, run.PLAYER))
 
+    def test_a_human_who_leaves_mid_run_leaves_no_spawnpoint_record_and_a_later_agent_run_gets_its_own_back(self):
+        world = FakeWorld(FakeClock(), TABLE_RUN[:1], leaves_at=T0 + 8)
+        with self.assertRaises(run.PlayerOffline):
+            self.play("table", Human(HUMAN), world=world)
+        self.assertFalse(run.respawn_record(HUMAN).exists())
+        self.assertIn(f"{HUMAN} is offline; it keeps the scene's spawnpoint", self.stderr)
+        self.assertEqual(world.whitelist, [])
+
+        lamo = FakeWorld(FakeClock(0.05), TABLE_RUN, player=run.PLAYER)
+        self.play("table", self.agent(), world=lamo)
+        self.assertEqual(lamo.respawn, ORIGINAL_SPAWN.replace(HUMAN, run.PLAYER))
+
     def test_an_agent_that_ignores_sigterm_is_killed_after_the_grace_and_the_arena_is_still_restored(self):
         agent = self.agent("--deaf")
         began = time.monotonic()

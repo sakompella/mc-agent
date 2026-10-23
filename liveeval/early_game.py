@@ -340,7 +340,7 @@ def put_back(rcon, contestant: Contestant) -> None:
             run.restore_world(rcon)
         finally:
             try:
-                run.restore_respawn(rcon, contestant.player)
+                run.restore_respawn(rcon, contestant.player, forget_if_offline=contestant.player != run.PLAYER)
             finally:
                 for command in (*WORLD_SETTINGS, "gamerule immediate_respawn false", "scoreboard objectives remove deaths"):
                     rcon.command(command)
