@@ -58,7 +58,7 @@ const ask = (fetch: typeof globalThis.fetch, trace: Trace, body: string, signal?
 const refusedGen = gs.composite((tc): Refused => ({ status: tc.draw(gs.sampledFrom([429, 529] as const)), retryAfterS: tc.draw(gs.oneOf(gs.just(null), gs.integers({ minValue: 0, maxValue: 240 }))) }));
 
 describe("rateLimitedFetch", () => {
-	test("refusals are waited out, Retry-After when named and doubling waits otherwise; the refusal comes back only once the run was paused for the whole bound", async () => {
+	test("refusals are waited out, Retry-After when named and doubling waits otherwise; the refusal comes back only once the run has been paused for the whole bound", async () => {
 		await hegel.testAsync(async (tc) => {
 			const refusals = tc.draw(gs.arrays(refusedGen, { maxSize: 10 }));
 			const { clock, trace, spans, told, waits, hooks, sleep } = onVirtualClock();
@@ -67,7 +67,7 @@ describe("rateLimitedFetch", () => {
 			await clock.advance(10 * BOUND_MS);
 			const response = await pending;
 			const asked = refusals.map((refused, i) => (refused.retryAfterS === null ? Math.min(POLICY.maxWaitMs, POLICY.firstWaitMs * 2 ** i) : refused.retryAfterS * 1000));
-			const gaveUp = asked.reduce((sum, ms) => sum + ms, 0) > BOUND_MS;
+			const gaveUp = asked.reduce((sum, ms) => sum + ms, 0) >= BOUND_MS;
 
 			expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(gaveUp ? BOUND_MS : asked.reduce((sum, ms) => sum + ms, 0));
 			expect(waits.every((ms, i) => ms <= asked[i]!)).toBe(true);
@@ -85,7 +85,7 @@ describe("rateLimitedFetch", () => {
 		await clock.advance(BOUND_MS);
 		expect((await pending).status).toBe(529);
 		expect(bodies).toEqual(["a"]);
-		expect(told).toEqual([["pause", 0], ["resume", BOUND_MS], ["give-up", BOUND_MS]]);
+		expect(told).toEqual([["pause", 0], ["give-up", BOUND_MS]]);
 	});
 
 	test("refusals that name no wait are given up on at the bound, not when the next doubled wait would pass it", async () => {
@@ -108,7 +108,7 @@ describe("rateLimitedFetch", () => {
 		const second = ask(fetch, trace, "b");
 		await clock.advance(BOUND_MS);
 		expect((await second).status).toBe(429);
-		expect(told).toEqual([["pause", 0], ["resume", 100_000], ["pause", 150_000], ["resume", BOUND_MS], ["give-up", 230_000]]);
+		expect(told).toEqual([["pause", 0], ["resume", 100_000], ["pause", 150_000], ["give-up", 230_000]]);
 	});
 
 	test("a pause lasts until its longest wait ends, even when that request was aborted", async () => {
@@ -124,6 +124,22 @@ describe("rateLimitedFetch", () => {
 		await clock.advance(60_000);
 		expect([await controller, (await mind).status]).toEqual(["aborted", 200]);
 		expect(told).toEqual([["pause", 0], ["resume", 30_000]]);
+	});
+
+	test("a run paused for the whole bound is given up on at the bound, not resumed, even when every request that paused it was aborted", async () => {
+		const { clock, trace, told, hooks, sleep } = onVirtualClock();
+		const { send } = service([{ status: 429, retryAfterS: 181 }]);
+		const abortable = (ms: number, signal?: AbortSignal) => Promise.race([sleep(ms), new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason)))]);
+		const fetch = rateLimitedFetch(send, hooks, { policy: POLICY, trace, sleep: abortable });
+		const abort = new AbortController();
+		const controller = ask(fetch, trace, "movement", abort.signal).then(() => "answered", () => "aborted");
+		await clock.advance(1_000);
+		abort.abort(new Error("controllers paused"));
+		await clock.advance(BOUND_MS);
+		expect(await controller).toBe("aborted");
+		expect(told).toEqual([["pause", 0], ["give-up", BOUND_MS]]);
+		expect((await ask(fetch, trace, "mind")).status).toBe(200);
+		expect(told).toHaveLength(2);
 	});
 
 	test("an abort ends the wait at once, and the request is not sent again", async () => {
