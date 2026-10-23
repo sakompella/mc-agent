@@ -266,6 +266,15 @@ class HumanFlow(Sandbox):
         self.assertIn("The objective: Make a crafting table.", instructions)
         self.assertTrue(started)
 
+    def test_the_human_is_told_the_objective_in_game_chat_once_on_the_server(self):
+        clock = FakeClock()
+        world = FakeWorld(clock, whitelisted=("lamo",))
+        self.play("table", Human(HUMAN), world=world, seconds=5)
+        told = [c for c in world.sent if c.startswith(f"tellraw {HUMAN} ")]
+        self.assertEqual(len(told), 1)
+        self.assertIn("Make a crafting table.", json.loads(told[0].split(" ", 2)[2])["text"])
+        self.assertLess(world.sent.index(told[0]), world.sent.index(f"clear {HUMAN}"))
+
     def test_the_name_is_whitelisted_for_the_run_and_removed_afterwards_when_the_run_added_it(self):
         clock = FakeClock()
         world = FakeWorld(clock, whitelisted=("lamo",))

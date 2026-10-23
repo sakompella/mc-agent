@@ -189,6 +189,8 @@ class Human:
                 if clock() - waited >= JOIN_WAIT_S:
                     raise run.PlayerOffline(f"{self.player} did not join within {JOIN_WAIT_S:g} s")
                 sleep(POLL_S)
+            message = {"text": f"Objective: {task.objective} The run ends when you have it, or at the time limit.", "color": "yellow"}
+            rcon.command(f"tellraw {self.player} {json.dumps(message)}")
             yield
         finally:
             if added:
