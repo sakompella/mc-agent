@@ -78,7 +78,7 @@ def mounts():
         for line in handle:
             left, right = line.rstrip("\n").split(" - ")
             fields = left.split(" ")
-            found.append({"root": fields[3], "mountpoint": fields[4], "fstype": right.split(" ")[0]})
+            found.append({"root": fields[3], "mountpoint": fields[4], "options": fields[5].split(","), "fstype": right.split(" ")[0]})
     return found
 
 
@@ -86,6 +86,11 @@ def uid_map():
     """Each line of /proc/self/uid_map as [first uid inside, first uid outside, length]."""
     with open("/proc/self/uid_map") as handle:
         return [[int(field) for field in line.split()] for line in handle]
+
+
+def write_docs():
+    with open("/docs/probe-wrote.txt", "w") as handle:
+        handle.write("written inside the container")
 
 
 def write_workspace():
@@ -126,6 +131,9 @@ def main(loopback_port):
         "subprocess_runs": subprocess.run(["true"]).returncode == 0,
         "workspace_write": errno_of(write_workspace),
         "workspace_entries": sorted(os.listdir("/work")),
+        "docs_write": errno_of(write_docs),
+        "docs_remove": errno_of(lambda: os.remove("/docs/README.md")),
+        "docs_entries": sorted(os.listdir("/docs")),
         "root_write": errno_of(lambda: open("/etc/probe", "w")),
         "mounts": mounts(),
         "uid_map": uid_map(),

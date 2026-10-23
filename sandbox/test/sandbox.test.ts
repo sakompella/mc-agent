@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { checkPodman, ROOTFUL_SOCKET } from "../src/launcher.ts";
@@ -8,7 +8,7 @@ const IMAGE = process.env.LAMO_SANDBOX_TEST_IMAGE ?? "docker.io/library/python:3
 
 const SANDBOX_DIR = join(import.meta.dir, "..");
 
-type Mount = { root: string; mountpoint: string; fstype: string };
+type Mount = { root: string; mountpoint: string; options: string[]; fstype: string };
 
 type Probed = {
 	uid: number;
@@ -34,6 +34,9 @@ type Probed = {
 	subprocess_runs: boolean;
 	workspace_write: number | null;
 	workspace_entries: string[];
+	docs_write: number | null;
+	docs_remove: number | null;
+	docs_entries: string[];
 	root_write: number | null;
 	mounts: Mount[];
 	proxy_env: string[];
@@ -43,6 +46,8 @@ type Probed = {
 };
 
 const HOST_UID = process.getuid?.() ?? -1;
+
+const DOCS_TEXT = "the SDK documentation\n";
 
 const ENOSYS = 38;
 
@@ -97,7 +102,7 @@ const isPodmanInfrastructure = (mount: Mount): boolean =>
 		? mount.root === "/null" || DEVICE_NODES.includes(mount.mountpoint)
 		: (INFRASTRUCTURE_FILES.includes(mount.mountpoint) && /\/overlay-containers\/[0-9a-f]{64}\/userdata\//.test(mount.root)) || (/^\/(proc|sys)\//.test(mount.mountpoint) && mount.root.endsWith("/crun/.empty-directory"));
 
-type Run = { dir: string; workspace: string; socketPath: string; tracePath: string; broker: Bun.Subprocess<"ignore", "pipe", "inherit">; probed: Probed };
+type Run = { dir: string; workspace: string; docs: string; socketPath: string; tracePath: string; broker: Bun.Subprocess<"ignore", "pipe", "inherit">; probed: Probed };
 
 const stopRun = async (run: Pick<Run, "broker" | "dir">): Promise<void> => {
 	run.broker.kill();
@@ -108,18 +113,22 @@ const stopRun = async (run: Pick<Run, "broker" | "dir">): Promise<void> => {
 const startRun = async (hostPort: number, env: NodeJS.ProcessEnv): Promise<Run> => {
 	const dir = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-test-"));
 	const workspace = join(dir, "workspace");
+	const docs = join(dir, "docs");
 	const socketPath = join(dir, "control", "broker.sock");
 	const tracePath = join(dir, "control", "trace.jsonl");
 
 	mkdirSync(workspace, { mode: 0o700 });
+	mkdirSync(docs);
+	chmodSync(docs, 0o755);
+	writeFileSync(join(docs, "README.md"), DOCS_TEXT, { mode: 0o644 });
 	mkdirSync(dirname(socketPath), { mode: 0o700 });
 	copyFileSync(join(SANDBOX_DIR, "probe/probe.py"), join(workspace, "probe.py"));
 	const broker = Bun.spawn(cli("broker", "--workspace", workspace, "--socket", socketPath, "--trace", tracePath, "--run-id", "sandbox-test"), { cwd: SANDBOX_DIR, stdout: "pipe" });
 
 	await broker.stdout.getReader().read();
 
-	const ran = await runIn(cli("launch", "--workspace-root", dir, "--workspace", workspace, "--socket", socketPath, "--image", IMAGE, "--", "python", "/work/probe.py", String(hostPort)), env);
-	const run = { dir, workspace, socketPath, tracePath, broker };
+	const ran = await runIn(cli("launch", "--workspace-root", dir, "--workspace", workspace, "--docs", docs, "--socket", socketPath, "--image", IMAGE, "--", "python", "/work/probe.py", String(hostPort)), env);
+	const run = { dir, workspace, docs, socketPath, tracePath, broker };
 
 	if (ran.code !== 0) {
 		await stopRun(run);
@@ -202,10 +211,19 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 		expect(probed.root_write).toBe(EROFS);
 	});
 
-	test("nothing else from the host is mounted: only the workspace, the broker socket and what podman makes itself", () => {
+	test("the docs can be read from inside but not written, changed or removed, and stay as they were on the host", () => {
+		expect(probed.docs_entries).toEqual(["README.md"]);
+		expect([probed.docs_write, probed.docs_remove]).toEqual([EROFS, EROFS]);
+		expect(probed.mounts.find((mount) => mount.mountpoint === "/docs")?.options).toContain("ro");
+		expect(readdirSync(run.docs)).toEqual(["README.md"]);
+		expect(readFileSync(join(run.docs, "README.md"), "utf8")).toBe(DOCS_TEXT);
+	});
+
+	test("nothing else from the host is mounted: only the workspace, the docs, the broker socket and what podman makes itself", () => {
 		const hostBacked = probed.mounts.filter((mount) => !CONTAINER_ONLY_FILESYSTEMS.includes(mount.fstype) && !isPodmanInfrastructure(mount));
 
-		expect(hostBacked.map((mount) => mount.mountpoint).sort()).toEqual(["/run/broker.sock", "/work"]);
+		expect(hostBacked.map((mount) => mount.mountpoint).sort()).toEqual(["/docs", "/run/broker.sock", "/work"]);
+		expect(hostBacked.find((mount) => mount.mountpoint === "/docs")?.root.endsWith(`/${basename(runDir)}/docs`)).toBe(true);
 		expect(hostBacked.find((mount) => mount.mountpoint === "/work")?.root.endsWith(`/${basename(runDir)}/workspace`)).toBe(true);
 		expect(hostBacked.find((mount) => mount.mountpoint === "/run/broker.sock")?.root.endsWith(`/${basename(runDir)}/control/broker.sock`)).toBe(true);
 	});
@@ -260,7 +278,7 @@ describe.skipIf(skip !== null)("the launcher's refusals, through its command lin
 	const scratch = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-refusals-")));
 	const root = join(scratch, "runs");
 	const workspace = join(root, "workspace");
-	const launchArgs = (...more: string[]) => cli("launch", "--workspace-root", root, "--socket", join(scratch, "broker.sock"), "--image", IMAGE, ...more, "--", "true");
+	const launchArgs = (...more: string[]) => cli("launch", "--workspace-root", root, "--docs", join(scratch, "docs"), "--socket", join(scratch, "broker.sock"), "--image", IMAGE, ...more, "--", "true");
 
 	beforeAll(() => mkdirSync(workspace, { recursive: true }));
 

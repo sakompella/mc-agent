@@ -12,14 +12,14 @@ const USAGE = `usage:
   bun src/cli.ts broker --workspace DIR --socket PATH --trace FILE [--run-id ID]
                                    serve the broker on a unix socket, appending log requests to FILE, until SIGINT or SIGTERM.
                                    FILE must not be inside DIR, the container's workspace, and must not be a symlink
-  bun src/cli.ts launch --workspace-root DIR --workspace DIR --socket PATH --image IMAGE [-- COMMAND...]
+  bun src/cli.ts launch --workspace-root DIR --workspace DIR --docs DIR --socket PATH --image IMAGE [-- COMMAND...]
                                    run COMMAND in a sandbox container; exit with its status.
                                    DIR for --workspace must be a real directory below --workspace-root: podman
-                                   changes the owner of all of it`;
+                                   changes the owner of all of it. --docs is mounted read-only`;
 
 const { positionals, values } = parseArgs({
 	allowPositionals: true,
-	options: { "workspace-root": { type: "string" }, workspace: { type: "string" }, socket: { type: "string" }, image: { type: "string" }, trace: { type: "string" }, "run-id": { type: "string" } },
+	options: { "workspace-root": { type: "string" }, workspace: { type: "string" }, docs: { type: "string" }, socket: { type: "string" }, image: { type: "string" }, trace: { type: "string" }, "run-id": { type: "string" } },
 });
 
 const [command, ...rest] = positionals;
@@ -32,7 +32,9 @@ const failed = (message: string): number => {
 
 const specOf = (): Result<SandboxSpec, BadSpec> =>
 	workspaceUnder(values["workspace-root"] ?? "", values.workspace ?? "").andThen((workspace) =>
-		hostPath(values.socket ?? "").andThen((brokerSocket) => imageRef(values.image ?? "").map((image) => ({ workspace, brokerSocket, image, command: rest }))),
+		hostPath(values.docs ?? "").andThen((docs) =>
+			hostPath(values.socket ?? "").andThen((brokerSocket) => imageRef(values.image ?? "").map((image) => ({ workspace, docs, brokerSocket, image, command: rest }))),
+		),
 	);
 
 const runSeccomp = (): number => {

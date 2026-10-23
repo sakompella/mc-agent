@@ -54,15 +54,18 @@ export const imageRef = (raw: string): Result<ImageRef, BadSpec> =>
 	// SAFETY: the pattern admits only a non-empty reference with no whitespace that does not start with a dash.
 	/^[^\s-]\S*$/.test(raw) ? Result.ok(raw as ImageRef) : Result.err(new BadSpec({ message: `${JSON.stringify(raw)} is not an image reference` }));
 
-/** What a sandbox container is given: its workspace, the broker's socket, the image and the command to run. Nothing else varies. */
+/** What a sandbox container is given: its workspace, the SDK documentation (read-only), the broker's socket, the image and the command to run. Nothing else varies. */
 export type SandboxSpec = {
 	readonly workspace: Workspace;
+	readonly docs: HostPath;
 	readonly brokerSocket: HostPath;
 	readonly image: ImageRef;
 	readonly command: readonly string[];
 };
 
 export const WORKSPACE_MOUNT = "/work";
+
+export const DOCS_MOUNT = "/docs";
 
 export const BROKER_SOCKET_MOUNT = "/run/broker.sock";
 
@@ -92,7 +95,7 @@ const FIXED_FLAGS: readonly string[] = [
 ];
 
 /**
- * The whole `podman run` command line. Every flag but the three host paths is a constant; the command comes after the image so it cannot be read as an option.
+ * The whole `podman run` command line. Every flag but the four host paths is a constant; the command comes after the image so it cannot be read as an option.
  * The namespaces and the proxy are set on the command line, which beats PODMAN_USERNS, containers.conf and the caller's proxy variables.
  * In rootless podman `--userns host` is the user's own user namespace: container root is the host user and every other uid is a subordinate one, which is why the process runs as 1000.
  */
@@ -103,6 +106,8 @@ export const podmanArgs = (spec: SandboxSpec, seccompProfile: HostPath): string[
 	`seccomp=${seccompProfile}`,
 	"--mount",
 	`type=bind,source=${spec.workspace},target=${WORKSPACE_MOUNT},rw,chown`,
+	"--mount",
+	`type=bind,source=${spec.docs},target=${DOCS_MOUNT},ro`,
 	"--mount",
 	`type=bind,source=${spec.brokerSocket},target=${BROKER_SOCKET_MOUNT}`,
 	spec.image,

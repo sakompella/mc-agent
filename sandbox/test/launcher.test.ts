@@ -6,6 +6,7 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import {
 	BROKER_SOCKET_MOUNT,
+	DOCS_MOUNT,
 	type HostPath,
 	hostPath,
 	imageRef,
@@ -24,14 +25,15 @@ import {
 const path = (raw: string): HostPath => hostPath(raw).unwrap();
 
 // SAFETY: these tests only format a command line from the path, and no container starts, so no directory needs to exist.
-const specOf = (workspace: string, brokerSocket: string, image: string, command: readonly string[]): SandboxSpec => ({
+const specOf = (workspace: string, docs: string, brokerSocket: string, image: string, command: readonly string[]): SandboxSpec => ({
 	workspace: workspace as Workspace,
+	docs: path(docs),
 	brokerSocket: path(brokerSocket),
 	image: imageRef(image).unwrap(),
 	command,
 });
 
-const CANON = specOf("/h/workspace", "/h/broker.sock", "example.test/image:1", ["probe", "--flag"]);
+const CANON = specOf("/h/workspace", "/h/docs", "/h/broker.sock", "example.test/image:1", ["probe", "--flag"]);
 
 const CANON_PROFILE = path("/h/seccomp.json");
 
@@ -40,7 +42,7 @@ const flagsBeforeImage = (spec: SandboxSpec, profile: HostPath): string[] => pod
 const drawSegments = (tc: hegel.TestCase): string => tc.draw(gs.arrays(gs.text({ minSize: 1, maxSize: 8 }).filter((s) => !/[,\n\0/]/.test(s) && s !== "." && s !== ".."), { minSize: 1, maxSize: 5 })).join("/");
 
 describe("the podman command line", () => {
-	test("is the fixed flags, the generated profile, the workspace read-write, the broker socket, then the image and the command", () => {
+	test("is the fixed flags, the generated profile, the workspace read-write, the docs read-only, the broker socket, then the image and the command", () => {
 		expect(podmanArgs(CANON, CANON_PROFILE)).toEqual([
 			"run",
 			"--rm",
@@ -67,6 +69,8 @@ describe("the podman command line", () => {
 			"--mount",
 			`type=bind,source=/h/workspace,target=${WORKSPACE_MOUNT},rw,chown`,
 			"--mount",
+			`type=bind,source=/h/docs,target=${DOCS_MOUNT},ro`,
+			"--mount",
 			`type=bind,source=/h/broker.sock,target=${BROKER_SOCKET_MOUNT}`,
 			"example.test/image:1",
 			"probe",
@@ -74,13 +78,16 @@ describe("the podman command line", () => {
 		]);
 	});
 
-	test("differs between specs only in the three host paths, the image and the command", () => {
+	test("differs between specs only in the four host paths, the image and the command", () => {
 		hegel.test((tc) => {
 			const workspace = `/w/${drawSegments(tc)}`;
+			const docs = `/d/${drawSegments(tc)}`;
 			const socket = `/s/${drawSegments(tc)}`;
 			const profile = `/p/${drawSegments(tc)}`;
-			const spec = specOf(workspace, socket, "img", tc.draw(gs.arrays(gs.text(), { maxSize: 5 })));
-			const masked = flagsBeforeImage(spec, path(profile)).map((arg) => arg.replace(spec.workspace, "/h/workspace").replace(spec.brokerSocket, "/h/broker.sock").replace(profile, "/h/seccomp.json"));
+			const spec = specOf(workspace, docs, socket, "img", tc.draw(gs.arrays(gs.text(), { maxSize: 5 })));
+			const masked = flagsBeforeImage(spec, path(profile)).map((arg) =>
+				arg.replace(spec.workspace, "/h/workspace").replace(spec.docs, "/h/docs").replace(spec.brokerSocket, "/h/broker.sock").replace(profile, "/h/seccomp.json"),
+			);
 
 			expect(masked).toEqual(flagsBeforeImage({ ...CANON, command: spec.command }, CANON_PROFILE));
 		});
