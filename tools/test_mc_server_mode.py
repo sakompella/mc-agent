@@ -210,6 +210,71 @@ case "$1" in
   health) echo '{"ok":true}' ;;
 esac
 """
+SET_B_ENV = """MC_SERVER_HOST=100.1.2.3
+MC_SERVER_PORT=25566
+MC_RCON_PORT=25576
+MC_SERVER_DIR=$SERVER_DIR
+MC_PLAYER=lamo_b
+MC_CLIENT_PORT=8767
+MC_CLIENT_TOKEN_FILE="/t/lamo b.token"
+MC_CLIENT_NODE=129
+"""
+FAKE_RCON = 'shift\necho "rcon LAMO_SET=$LAMO_SET $*" >> "$CALLS"\necho "There are 1 of a max of 20 players online: lamo_b"\n'
+
+
+class NamedSetTests(unittest.TestCase):
+    """--set NAME: run/sets/NAME.env instead of run/site.env, here with the server and the client on this Linux host."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.checkout = Checkout(Path(directory.name), "MC_SERVER_HOST=127.0.0.1\nMC_SERVER_DIR=/the/default/set\n")
+        self.checkout.uname("Linux")
+        (self.checkout.root / "run" / "sets").mkdir()
+        (self.checkout.root / "run" / "sets" / "lamo_b.env").write_text(SET_B_ENV.replace("$SERVER_DIR", str(self.checkout.server_dir)))
+        executable(self.checkout.root / "client" / "linux" / "run.sh", FAKE_CLIENT_RUN_SH)
+        executable(self.checkout.bin / "python3", "#!/bin/sh\n" + FAKE_RCON)
+
+    def calls(self, prefix: str) -> list[str]:
+        return [call for call in self.checkout.recorded() if call.startswith(prefix)]
+
+    def test_up_starts_the_sets_client_with_its_player_port_token_node_and_server(self):
+        result = self.checkout.mc_result("--set", "lamo_b", "up")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("client/linux/run.sh start --name lamo_b --port 8767 --token-file /t/lamo b.token --node 129 --server 100.1.2.3:25566", self.checkout.recorded())
+        self.assertIn(f"SERVER_DIR={self.checkout.server_dir}/server", self.checkout.recorded())
+        self.assertNotIn("SERVER_DIR=/the/default/set/server", self.checkout.recorded())
+        self.assertFalse(self.calls("launchctl") or self.calls("pkill") or self.calls("ssh"))
+
+    def test_rcon_reads_the_same_set_and_places_its_player(self):
+        self.checkout.mc("--set", "lamo_b", "up")
+        rcon = self.calls("rcon")
+        self.assertTrue(rcon and all(call.startswith("rcon LAMO_SET=lamo_b ") for call in rcon), rcon)
+        self.assertIn("rcon LAMO_SET=lamo_b tp lamo_b 900.5 77 101.5 0 5", rcon)
+
+    def test_status_and_health_ask_the_sets_client(self):
+        out = self.checkout.mc("--set", "lamo_b", "status")
+        self.assertIn("== client (cage on this host)", out)
+        self.assertIn("client/linux/run.sh health --name lamo_b --port 8767 --token-file /t/lamo b.token", self.checkout.recorded())
+        self.assertNotIn("== guard", out)
+
+    def test_a_set_without_its_file_stops_before_anything_runs(self):
+        result = self.checkout.mc_result("--set", "lamo_c", "status")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("run/sets/lamo_c.env", result.stderr)
+        self.assertEqual(self.checkout.recorded(), [])
+
+    def test_a_set_name_with_a_path_in_it_is_refused(self):
+        result = self.checkout.mc_result("--set", "../site", "status")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(self.checkout.recorded(), [])
+
+    def test_the_default_set_by_name_is_run_site_env(self):
+        self.checkout.mc("--set", "lamo", "status")
+        self.assertIn("SERVER_DIR=/the/default/set/server", self.checkout.recorded())
+        self.assertIn("client/linux/run.sh health --name lamo --port 8766", self.checkout.recorded())
+
+
 class LinuxClientTests(unittest.TestCase):
     """On a Linux host without MC_CLIENT_SSH the client is this checkout's client/linux/run.sh, with the token file of the settings."""
 

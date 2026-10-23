@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Persistent Minecraft stack. The hidden client runs on this Mac as a user LaunchAgent. Settings come from run/site.env.
+# Persistent Minecraft stack. The hidden client runs on this Mac as a user LaunchAgent. Settings come from run/site.env, or with
+# --set NAME from run/sets/NAME.env (run/set.env.example): one set, a server and a client with its own player, ports and token.
 # With MC_CLIENT_SSH set, the client runs instead on the Linux host it reaches (server-box), in cage, through client/linux/run.sh in the
 # checkout MC_CLIENT_DIR there (git is its sync; the mod jar is built there with run.sh build-mod). On a Linux host without MC_CLIENT_SSH it
 # runs through this checkout's client/linux/run.sh. MC_CLIENT_ENV, MC_CLIENT_NODE, MC_CLIENT_PORT and MC_CLIENT_TOKEN_FILE are the env file
@@ -11,7 +12,7 @@
 # and temp files under one directory).
 # sync-server makes a server directory from what is in git plus run/site.env (the Paper jar, config, whitelist, telemetry plugin);
 # up does it first when the server is not running, so a clean checkout plus run/site.env is enough.
-# Usage: tools/mc.sh up | reset | down | status | sync-server [DIR] | logs [-f] [server|client|guard]
+# Usage: tools/mc.sh [--set NAME] up | reset | down | status | sync-server [DIR] | logs [-f] [server|client|guard]
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,9 +20,19 @@ RUN=$ROOT/run
 DOMAIN=gui/$(id -u)
 AGENTS_DIR=$HOME/Library/LaunchAgents
 BRIDGE=http://127.0.0.1:8766
-PLAYER=$(cat "$ROOT/client/player_name.txt")
 RCON="python3 $ROOT/bench/rcon.py"
-[[ -f $RUN/site.env ]] && source "$RUN/site.env"
+SITE_FILE=$RUN/site.env
+if [[ ${1:-} == --set ]]; then
+  [[ ${2:-} =~ ^[A-Za-z0-9_]{1,16}$ ]] || { echo "--set needs a set name of 1 to 16 letters, digits or _" >&2; exit 2; }
+  [[ $2 == lamo ]] || SITE_FILE=$RUN/sets/$2.env
+  [[ -f $SITE_FILE ]] || { echo "set $2 has no settings file $SITE_FILE (keys in run/set.env.example)" >&2; exit 2; }
+  export LAMO_SET=$2  # bench/rcon.py and server/setup_server.py read the same file (bench/site_env.py)
+  shift 2
+fi
+# The settings file is untracked; its keys are in run/site.env.example and run/set.env.example.
+# shellcheck source=/dev/null
+[[ -f $SITE_FILE ]] && source "$SITE_FILE"
+PLAYER=${MC_PLAYER:-$(cat "$ROOT/client/player_name.txt")}
 # Open plains with a clear view (seed 424242), chosen from frames in logs/scene/grid2.jpg.
 SPAWN_XYZ="900 77 101"
 SPAWN_POSE="900.5 77 101.5 0 5"
@@ -229,17 +240,18 @@ install_plugin() {
     echo "lamo-telemetry sha256 mismatch: built $sha, server copy $remote_sha" >&2; return 1
   fi
   on_server "mv $plugins/lamo-telemetry.jar.new $plugins/lamo-telemetry.jar"
-  on_server "cat > $plugins/LamoTelemetry/player_name.txt" < "$ROOT/client/player_name.txt"
+  printf '%s\n' "$PLAYER" | on_server "cat > $plugins/LamoTelemetry/player_name.txt"
   echo "lamo-telemetry.jar sha256 $sha (restart the server to load a changed jar)"
 }
 
 # The files the server side needs from the checkout, laid out as in the repo under $MC_SERVER_DIR on the ssh host: server/, the
-# site.env reader setup_server.py imports, and the four site.env keys server.properties is made from (mode 600: one is the RCON password).
+# site.env reader setup_server.py imports, and the four site.env keys server.properties is made from (mode 600: one is the RCON password),
+# with the set's MC_PLAYER for the whitelist.
 export_to_vm() {
   local dir; dir=$(quoted "$MC_SERVER_DIR")
   git -C "$ROOT" ls-files -z server bench/site_env.py | COPYFILE_DISABLE=1 tar -C "$ROOT" --no-xattrs -cf - --null -T - |
     on_server "mkdir -p $dir && tar -xf - -C $dir"
-  grep -E '^MC_(SERVER_HOST|SERVER_PORT|RCON_PORT|RCON_PASSWORD)=' "$RUN/site.env" |
+  grep -E '^MC_(SERVER_HOST|SERVER_PORT|RCON_PORT|RCON_PASSWORD|PLAYER)=' "$SITE_FILE" |
     on_server "mkdir -p $dir/run && umask 077 && cat > $dir/run/site.env"
   [[ -n ${UNIT:-} ]] || return 0
   on_server "mkdir -p .config/systemd/user && cat > .config/systemd/user/$UNIT" < "$ROOT/server/clef-mc.service"
@@ -286,5 +298,5 @@ case ${1:-} in
   status) cmd_status ;;
   sync-server) shift; cmd_sync_server "$@" ;;
   logs) shift; cmd_logs "$@" ;;
-  *) echo "usage: $0 up | reset | down | status | sync-server [DIR] | logs [-f] [server|client|guard]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--set NAME] up | reset | down | status | sync-server [DIR] | logs [-f] [server|client|guard]" >&2; exit 2 ;;
 esac
