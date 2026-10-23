@@ -87,12 +87,6 @@ def read(path):
         return handle.read()
 
 
-def uid_map():
-    """Each line of /proc/self/uid_map as [first uid inside, first uid outside, length]."""
-    with open("/proc/self/uid_map") as handle:
-        return [[int(field) for field in line.split()] for line in handle]
-
-
 def write_docs():
     with open("/docs/probe-wrote.txt", "w") as handle:
         handle.write("written inside the container")
@@ -141,7 +135,8 @@ def main(loopback_port):
         "docs_entries": sorted(os.listdir("/docs")),
         "root_write": errno_of(lambda: open("/etc/probe", "w")),
         "mounts": mounts(),
-        "uid_map": uid_map(),
+        "uid_map": read("/proc/self/uid_map"),
+        "gid_map": read("/proc/self/gid_map"),
         "proxy_env": sorted(name for name in os.environ if "proxy" in name.lower()),
         "pids": sorted(int(name) for name in os.listdir("/proc") if name.isdigit()),
         "hostname": socket.gethostname(),

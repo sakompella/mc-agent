@@ -1,4 +1,5 @@
-import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { userInfo } from "node:os";
 import { isAbsolute, join, posix, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
 import { type Static, Type } from "typebox";
@@ -68,8 +69,10 @@ export const DOCS_MOUNT = "/docs";
 
 export const BROKER_SOCKET_MOUNT = "/run/broker.sock";
 
-/** The container user. The process is not container root, and its uid maps to a subordinate uid with no host groups. */
-const CONTAINER_USER = "1000:1000";
+/** The container user's uid and gid. The process is not container root, and its ids map to subordinate ones with no host groups. */
+const CONTAINER_ID = 1000;
+
+const CONTAINER_USER = `${CONTAINER_ID}:${CONTAINER_ID}`;
 
 const FIXED_FLAGS: readonly string[] = [
 	"--rm",
@@ -241,12 +244,57 @@ export const refusalOfPodman = (info: PodmanInfo, storageConf: string, runroot: 
 	return null;
 };
 
-const readPodmanInfo = async (podman: string, env: Record<string, string>): Promise<Result<PodmanInfo, Refused>> => {
-	const info = Bun.spawn([podman, "info", "--format", "json"], { env, stdout: "pipe", stderr: "pipe" });
-	const [out, err, code] = await Promise.all([new Response(info.stdout).text(), new Response(info.stderr).text(), info.exited]);
-	const parsed = Result.try(() => JSON.parse(out));
+/** The host user, as /etc/subuid and /etc/subgid name it, and the ids its own files and processes have. Read from the password database, not the environment. */
+export type HostUser = { readonly name: string; readonly uid: number; readonly gid: number };
 
-	return code === 0 && parsed.isOk() && Value.Check(PodmanInfo, parsed.value) ? Result.ok(parsed.value) : Result.err(new Refused({ message: `podman info failed (exit ${code}): ${err.trim()}` }));
+/**
+ * Refuse unless container id 1000 maps, under `map` (the text of a /proc/PID/uid_map or gid_map), into one of the host user's ranges in `subordinate` (the text of /etc/subuid or /etc/subgid) and not onto the user's own uid or gid.
+ * Podman runs the container in the user namespace of its pause process; a planted one can map the container user onto the host user.
+ */
+export const refusalOfMapping = (kind: "uid" | "gid", map: string, subordinate: string, user: HostUser): Refused | null => {
+	const rows = (text: string, separator: RegExp) => text.split("\n").filter((line) => line.trim() !== "").map((line) => line.trim().split(separator));
+
+	const hostId = rows(map, /\s+/)
+		.map((fields) => fields.map(Number))
+		.flatMap(([inside = Number.NaN, outside = Number.NaN, count = 0]) => (inside <= CONTAINER_ID && CONTAINER_ID < inside + count ? [outside + CONTAINER_ID - inside] : []))
+		.at(0);
+
+	const granted = rows(subordinate, /:/).some(([owner, first, count]) => (owner === user.name || owner === String(user.uid)) && hostId !== undefined && Number(first) <= hostId && hostId < Number(first) + Number(count));
+
+	if (hostId === undefined || Number.isNaN(hostId)) return new Refused({ message: `podman's user namespace does not map container ${kind} ${CONTAINER_ID}` });
+
+	if (hostId === (kind === "uid" ? user.uid : user.gid)) return new Refused({ message: `container ${kind} ${CONTAINER_ID} maps to host ${kind} ${hostId}, the host user's own; podman joined a user namespace it did not make` });
+
+	return granted ? null : new Refused({ message: `container ${kind} ${CONTAINER_ID} maps to host ${kind} ${hostId}, which /etc/sub${kind} does not give ${user.name}` });
+};
+
+const podmanOutput = async (podman: string, env: Record<string, string>, args: readonly string[]): Promise<Result<string, Refused>> => {
+	const proc = Bun.spawn([podman, ...args], { env, stdout: "pipe", stderr: "pipe" });
+	const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+
+	return code === 0 ? Result.ok(out) : Result.err(new Refused({ message: `podman ${args.join(" ")} failed (exit ${code}): ${err.trim()}` }));
+};
+
+const readPodmanInfo = async (podman: string, env: Record<string, string>): Promise<Result<PodmanInfo, Refused>> =>
+	(await podmanOutput(podman, env, ["info", "--format", "json"])).andThen((out) => {
+		const parsed = Result.try(() => JSON.parse(out));
+
+		return parsed.isOk() && Value.Check(PodmanInfo, parsed.value) ? Result.ok(parsed.value) : Result.err(new Refused({ message: "podman info printed something other than its JSON report" }));
+	});
+
+/** The refusal for the user namespace podman would run the container in, read through `podman unshare` with the launcher's environment, or null. */
+const refusalOfNamespace = async (podman: string, env: Record<string, string>): Promise<Refused | null> => {
+	const { username, uid, gid } = userInfo();
+
+	for (const kind of ["uid", "gid"] as const) {
+		const map = await podmanOutput(podman, env, ["unshare", "cat", `/proc/self/${kind}_map`]);
+		const subordinate = Result.try(() => readFileSync(`/etc/sub${kind}`, "utf8")).unwrapOr("");
+		const refusal = map.isErr() ? map.error : refusalOfMapping(kind, map.value, subordinate, { name: username, uid, gid });
+
+		if (refusal !== null) return refusal;
+	}
+
+	return null;
 };
 
 const writeConfigDir = (caller: PodmanCaller, state: StateDir): Result<HostPath, Refused> =>
@@ -289,7 +337,7 @@ const preparePodman = async (env: NodeJS.ProcessEnv, stateRoot: string): Promise
 	if (configDir.isErr()) return Result.err(configDir.error);
 	const prepared = { podman, configDir: configDir.value, env: podmanEnv(caller.value, configDir.value, state.value) };
 	const info = await readPodmanInfo(podman, prepared.env);
-	const hostRefusal = info.isErr() ? info.error : refusalOfPodman(info.value, join(prepared.configDir, CONFIG_FILES.storage), runrootOf(state.value));
+	const hostRefusal = info.isErr() ? info.error : (refusalOfPodman(info.value, join(prepared.configDir, CONFIG_FILES.storage), runrootOf(state.value)) ?? (await refusalOfNamespace(podman, prepared.env)));
 
 	if (hostRefusal === null) return Result.ok(prepared);
 	rmSync(prepared.configDir, { recursive: true, force: true });
@@ -297,7 +345,7 @@ const preparePodman = async (env: NodeJS.ProcessEnv, stateRoot: string): Promise
 	return Result.err(hostRefusal);
 };
 
-/** The podman binary the launcher would run, if it would run at all: not rootful, not remote, not named by a rootful CONTAINER_HOST, and reading the launcher's configuration. */
+/** The podman binary the launcher would run, if it would run at all: not rootful, not remote, not named by a rootful CONTAINER_HOST, reading the launcher's configuration, and in a user namespace where the container user is subordinate. */
 export const checkPodman = async (env: NodeJS.ProcessEnv, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> => {
 	const prepared = await preparePodman(env, stateRoot);
 

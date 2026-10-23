@@ -16,6 +16,7 @@ import {
 	podmanConfigFiles,
 	podmanEnv,
 	refusalOfEnv,
+	refusalOfMapping,
 	refusalOfPodman,
 	ROOTFUL_SOCKET,
 	type SandboxSpec,
@@ -287,5 +288,29 @@ describe("the launcher's state directory", () => {
 
 		expect(stateDirAt(open).isErr()).toBe(true);
 		expect(stateDirAt(link).isErr()).toBe(true);
+	});
+});
+
+describe("the user namespace podman runs the container in", () => {
+	const USER = { name: "u", uid: 1000, gid: 100 };
+	const SUBORDINATE = "other:200000:65536\nu:100000:65536\n";
+	const PODMAN_MADE = "         0       1000          1\n         1     100000      65536\n";
+
+	test("is accepted when container id 1000 maps into the user's subordinate range, named by user name or uid", () => {
+		expect(refusalOfMapping("uid", PODMAN_MADE, SUBORDINATE, USER)).toBeNull();
+		expect(refusalOfMapping("gid", PODMAN_MADE, "1000:100000:65536\n", USER)).toBeNull();
+	});
+
+	test("is refused when container id 1000 is the host user's own uid or gid, even inside a subordinate range", () => {
+		const planted = "0 100000 1000\n1000 1000 1\n1001 101000 60000\n";
+
+		expect(refusalOfMapping("uid", planted, SUBORDINATE, USER)?.message).toContain("maps to host uid 1000");
+		expect(refusalOfMapping("gid", "0 100000 1000\n1000 100 1\n", `${SUBORDINATE}u:0:200000\n`, USER)?.message).toContain("maps to host gid 100");
+	});
+
+	test("is refused when container id 1000 is unmapped, or maps outside the user's own ranges", () => {
+		for (const map of ["0 1000 1\n", "0 1000 1\n1 200000 65536\n", "0 1000 1\n1 165000 65536\n"]) {
+			expect(refusalOfMapping("uid", map, SUBORDINATE, USER)).not.toBeNull();
+		}
 	});
 });

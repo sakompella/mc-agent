@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { checkPodman, ROOTFUL_SOCKET, WORKSPACE_MOUNT } from "../src/launcher.ts";
+import { checkPodman, refusalOfMapping, ROOTFUL_SOCKET, WORKSPACE_MOUNT } from "../src/launcher.ts";
 
 const IMAGE = process.env.LAMO_SANDBOX_TEST_IMAGE ?? "docker.io/library/python:3.13-alpine";
 
@@ -47,10 +47,16 @@ type Probed = {
 	dev_entries: string[];
 	etc_hosts: string;
 	etc_passwd: string;
-	uid_map: [number, number, number][];
+	uid_map: string;
+	gid_map: string;
 };
 
 const HOST_UID = process.getuid?.() ?? -1;
+
+const HOST_USER = { name: userInfo().username, uid: HOST_UID, gid: userInfo().gid };
+
+/** What the launcher checks before it starts a container, checked again from inside: container uid and gid 1000 are subordinate ids of the host user, not its own. */
+const mappingRefusals = (probed: Probed) => [refusalOfMapping("uid", probed.uid_map, readFileSync("/etc/subuid", "utf8"), HOST_USER), refusalOfMapping("gid", probed.gid_map, readFileSync("/etc/subgid", "utf8"), HOST_USER)];
 
 const DOCS_TEXT = "the SDK documentation\n";
 
@@ -242,6 +248,7 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 
 	test("the program is not root, has no capabilities, cannot gain privileges, and runs under a seccomp filter", () => {
 		expect([probed.uid, probed.gid, probed.groups]).toEqual([1000, 1000, [1000]]);
+		expect(mappingRefusals(probed)).toEqual([null, null]);
 		expect(Number.parseInt(probed.cap_eff, 16)).toBe(0);
 		expect(probed.no_new_privs).toBe("1");
 		expect(probed.seccomp).toBe("2");
@@ -327,10 +334,8 @@ describe.skipIf(skip !== null)("a caller's environment cannot change the contain
 	});
 
 	test("the program is uid 1000 and that uid maps to a subordinate host uid, not the host user, whatever PODMAN_USERNS or a pause process under the caller's XDG_RUNTIME_DIR says", () => {
-		const [inside, outside] = run.probed.uid_map.find(([first, , length]) => first <= 1000 && 1000 < first + length) ?? [];
-
 		expect(run.probed.uid).toBe(1000);
-		expect((outside ?? 0) + 1000 - (inside ?? 0)).not.toBe(HOST_UID);
+		expect(mappingRefusals(run.probed)).toEqual([null, null]);
 		expect(statSync(run.workspace).uid).not.toBe(HOST_UID);
 	});
 
@@ -342,6 +347,28 @@ describe.skipIf(skip !== null)("a caller's environment cannot change the contain
 		expect(run.probed.pids.length).toBeLessThan(10);
 		expect(run.probed.hostname).not.toBe(hostname());
 		expect(run.probed.cgroup).toBe("0::/\n");
+	});
+});
+
+describe.skipIf(skip !== null)("a pause process planted in the launcher's own state", () => {
+	let state = "";
+	let planted: Bun.Subprocess;
+
+	beforeAll(async () => {
+		state = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-state-"));
+		chmodSync(state, 0o700);
+		planted = await plantPauseProcess(join(state, "run"));
+	});
+
+	afterAll(async () => {
+		planted?.kill();
+		await unshare("rm", "-rf", state);
+	});
+
+	test("makes the launcher refuse, because uid 1000 would be the host user", async () => {
+		const refused = await checkPodman(hostEnv(), state);
+
+		expect(refused.isErr() && refused.error.message).toContain(`container uid 1000 maps to host uid ${HOST_UID}`);
 	});
 });
 
