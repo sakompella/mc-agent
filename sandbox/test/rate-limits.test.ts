@@ -5,12 +5,14 @@ import { join } from "node:path";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import type { Static } from "typebox";
 import { systemClock } from "../../agent-ts/src/clock.ts";
 import { GameSim } from "../../agent-ts/src/sim/game-sim.ts";
 import { World } from "../../agent-ts/src/sim/world.ts";
 import { connect } from "../../mcsdk/src/client.ts";
 import { imageRef } from "../src/launcher.ts";
 import { runAgent } from "../src/agent.ts";
+import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
 import { openMainLoop } from "../src/main-loop.ts";
 import { type PauseLine, runRateLimits } from "../src/rate-limits.ts";
 import { hostLaunch, hostUnshare, readTrace, SIM_SET, simRun, simRuntime, type Started, tempRun } from "./support.ts";
@@ -31,12 +33,13 @@ const answer = (text: string): Response =>
 		{ headers: { "content-type": "text/event-stream" } },
 	);
 
-/** A model service that answers the next `refusals` requests with `status` and `Retry-After: retryAfter`, and every other one with text. */
+/** A model service that answers the next `refusals` requests with `status` and `Retry-After: retryAfter`, and every other one with text, each after `delayMs`. */
 const scriptedService = () => {
-	const script = { refusals: 0, status: 429, retryAfter: "1" };
+	const script = { refusals: 0, status: 429, retryAfter: "1", delayMs: 0 };
 
 	const server = Bun.serve({ port: 0, fetch: async (request) => {
 		await request.text();
+		await Bun.sleep(script.delayMs);
 
 		if (script.refusals <= 0) return answer("ok");
 		script.refusals -= 1;
@@ -47,7 +50,7 @@ const scriptedService = () => {
 	return { script, env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.port}`, ANTHROPIC_API_KEY: "test-key" }, stop: () => server.stop(true) };
 };
 
-const AI_CONFIG = { aliases: { main: { route: "claude", model: "claude-haiku-5-5" } } };
+const AI_CONFIG = { aliases: { main: { route: "claude", model: "claude-haiku-5-5" } } } satisfies Static<typeof AiConfig>;
 
 const pauseLines = (file: string): PauseLine[] => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter((line) => line !== "").map((line) => JSON.parse(line)) : []);
 
@@ -155,9 +158,34 @@ test("a pause that cannot hold input back is given up on at its first wait, and 
 	service.script.refusals = 1;
 
 	try {
-		expect((await fetchAs("probe")(service.env.ANTHROPIC_BASE_URL)).status).toBe(200);
+		expect((await fetchAs("probe", { attemptMs: 10_000 })(service.env.ANTHROPIC_BASE_URL)).status).toBe(200);
 		expect(gaveUp).toBe(1);
 		expect(pauseLines(run.layout.rateLimits)).toEqual([expect.objectContaining({ kind: "rate-limit-give-up", service: "probe", status: 429 })]);
+	} finally {
+		run.remove();
+		service.stop();
+	}
+});
+
+test("each attempt of a main-loop call has its own time limit, which the waits between attempts do not count", async () => {
+	const service = scriptedService();
+	const run = tempRun("pause-test-");
+	const { fetchAs } = runRateLimits(run.layout.rateLimits, { pause: async () => true, resume: async () => undefined, giveUp: () => undefined });
+	const ai = configuredAiOptions(AI_CONFIG, run.layout.records, fetchAs, service.env, 1500);
+	const main = ai.aliases.main;
+
+	const ask = async () => {
+		if (main?.kind !== "llm") throw new Error("no main alias");
+
+		return (await ai.models.completeSimple(main.target, { messages: [{ role: "user", content: "go", timestamp: Date.now() }] })).stopReason;
+	};
+
+	try {
+		service.script.refusals = 2;
+		expect(await ask()).toBe("stop");
+		expect(pauseLines(run.layout.rateLimits).map((line) => line.kind)).toEqual(["rate-limit-wait", "rate-limit-resume", "rate-limit-wait", "rate-limit-resume"]);
+		service.script.delayMs = 2000;
+		expect(await ask()).toBe("error");
 	} finally {
 		run.remove();
 		service.stop();

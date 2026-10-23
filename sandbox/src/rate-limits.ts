@@ -15,8 +15,11 @@ export type PauseLine =
  */
 export type PauseEffects = { pause: () => Promise<boolean>; resume: () => Promise<void>; giveUp: () => void };
 
-/** One model call of the broker's: each attempt's HTTP status goes to `statuses`, and each attempt has `attemptMs` to answer. Waits between attempts do not count. */
-export type CallLimits = { statuses: number[]; attemptMs: number };
+/** One model call: each attempt has `attemptMs` to answer, and its HTTP status goes to `statuses` when given. Waits between attempts do not count. */
+export type CallLimits = { attemptMs: number; statuses?: number[] };
+
+/** The largest timer delay. A model client's own deadline counts the rate-limit waits; set to this it never ends a call, and `CallLimits.attemptMs` limits each attempt instead. */
+export const NO_CALL_DEADLINE_MS = 2 ** 31 - 1;
 
 const calls = new AsyncLocalStorage<CallLimits>();
 
@@ -31,7 +34,7 @@ const attempt: typeof globalThis.fetch = Object.assign(
 		try {
 			const response = await fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, late.signal]) : late.signal });
 
-			call.statuses.push(response.status);
+			call.statuses?.push(response.status);
 
 			return response;
 		} finally {
@@ -46,7 +49,7 @@ const attempt: typeof globalThis.fetch = Object.assign(
  * the request sent again (agent-ts's `rateLimitedFetch`), and the run is paused from the first refusal until the last wait ends. Each wait,
  * the resume and a give-up are lines of `file`, in the order they happen: a wait's once `effects.pause` has held input back, the resume's
  * before `effects.resume`. A pause that could not hold input back is given up on at its first wait.
- * `fetchAs(service, call?)` is the fetch of the model calls of `service`, each attempt limited as `call` says.
+ * `fetchAs(service, call)` is the fetch of the model calls of `service`, each attempt limited as `call` says.
  */
 export const runRateLimits = (file: string, effects: PauseEffects, policy: RateLimitPolicy = RATE_LIMIT_POLICY) => {
 	const write = (line: PauseLine): void => appendFileSync(file, `${JSON.stringify({ t: new Date().toISOString(), ...line })}\n`, { mode: 0o600 });
@@ -84,8 +87,8 @@ export const runRateLimits = (file: string, effects: PauseEffects, policy: RateL
 		{ policy },
 	);
 
-	const fetchAs = (service: string, call?: CallLimits): typeof globalThis.fetch =>
-		Object.assign((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => inModelCall(noTrace, service, null, () => (call === undefined ? send(input, init) : calls.run(call, () => send(input, init)))), { preconnect: globalThis.fetch.preconnect });
+	const fetchAs = (service: string, call: CallLimits): typeof globalThis.fetch =>
+		Object.assign((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => inModelCall(noTrace, service, null, () => calls.run(call, () => send(input, init))), { preconnect: globalThis.fetch.preconnect });
 
 	return { fetchAs };
 };

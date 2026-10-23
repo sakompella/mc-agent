@@ -8,7 +8,7 @@ import type { Observation } from "../../mcsdk/src/types.ts";
 import type { AiRequest, AiResults } from "./ai-protocol.ts";
 import type { Images } from "./images.ts";
 import type { Refusal } from "./protocol.ts";
-import type { RateLimits } from "./rate-limits.ts";
+import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
 import type { Json } from "./trace.ts";
 
 export type ModelAlias = { route: string; model: string; paid: boolean } & ({ kind: "llm"; target: Model<Api> } | { kind: "decision"; target: ClassifierModel<ClassifierApi> });
@@ -18,9 +18,6 @@ export type ModelAlias = { route: string; model: string; paid: boolean } & ({ ki
  * Each attempt of a call has `attemptMs` (default 60 s) to answer; the waits between attempts do not count.
  */
 export type AiOptions = { aliases: Readonly<Record<string, ModelAlias>>; models: Models; images: Images; records: string; fetchAs: RateLimits["fetchAs"]; secrets?: readonly string[]; spendUsd?: number; callsPerRun?: number; callsPerExecution?: number; attemptMs?: number };
-
-/** The largest timer delay, so the model clients' own deadline, which counts rate-limit waits and defaults to 10 minutes, never ends a call. */
-const NO_CALL_DEADLINE_MS = 2 ** 31 - 1;
 
 export type AiResult = { result: Result<AiResults[keyof AiResults], Refusal>; attrs: Record<string, Json> };
 
