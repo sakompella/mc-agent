@@ -1,8 +1,9 @@
 import { createConnection, type Socket } from "node:net";
+import type { ActionSummary } from "./execution.ts";
 import { aiMembers, type AiRequest } from "./ai.ts";
 import { type InteractCore, type InteractRequest, interactCore } from "./interact.ts";
 import { createEvents, createWaitFor, type Events, type EventsArgs, type WaitFor } from "./events.ts";
-import type { Applied, HelperRead, LookArgs, MoveArgs, Observation, ObserveArgs, Outcome, PlumbingError } from "./types.ts";
+import type { Applied, ControlStatus, HelperRead, LookArgs, MoveArgs, Observation, ObserveArgs, Outcome, PlumbingError } from "./types.ts";
 
 /** The broker protocol this SDK speaks. */
 const PROTOCOL = 1;
@@ -10,7 +11,9 @@ const PROTOCOL = 1;
 type Refusal = { code: string; message: string; field?: string };
 
 /** Every request this SDK sends, without its id. */
-type Request = AiRequest | ({ kind: "events.read" } & EventsArgs) | { kind: "hello"; token: string } | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | { kind: "stop" } | InteractRequest;
+type Request = AiRequest | ({ kind: "events.read" } & EventsArgs) | { kind: "hello"; token: string } | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | { kind: "stop" } | InteractRequest | { kind: "control.status" };
+
+type GameAction = Extract<Request, { kind: "move" | "look" | "say" | "stop" | "interact" | "gui.click" }>;
 
 type Answer = { id: string; ok: true; result: unknown } | { id: string | null; ok: false; error: Refusal };
 
@@ -26,9 +29,19 @@ export type Core = InteractCore & {
 	say(text: string): Promise<Outcome<Applied>>;
 	/** Ends this program's hold and look at once, and resolves when the keys are released. */
 	stop(): Promise<Outcome<Applied>>;
+	readonly control: {
+		/** Whether this program holds control. Only the holder's game actions are sent; the others are `NoControl`. */
+		status(): Promise<Outcome<ControlStatus>>;
+	};
 };
 
 export type Mcsdk = { readonly core: Core; readonly waitFor: WaitFor } & ReturnType<typeof aiMembers>;
+
+const inFlight = new WeakMap<Mcsdk, Map<number, { request: GameAction; since: number }>>();
+
+/** The game actions of `sdk` that have not resolved yet. For the REPL worker, which reports them with each evaluation. */
+export const actionsInFlight = (sdk: Mcsdk): ActionSummary[] =>
+	[...(inFlight.get(sdk)?.values() ?? [])].map(({ request: { kind, ...args }, since }) => ({ kind, args, runningMs: Math.round(performance.now() - since) }));
 
 /** The plumbing error a refusal stands for. A refusal no correct SDK call can get is a bug here, so it throws. */
 const plumbingErrorOf = (refusal: Refusal, reads: readonly HelperRead[]): PlumbingError => {
@@ -63,7 +76,9 @@ const plumbingErrorOf = (refusal: Refusal, reads: readonly HelperRead[]): Plumbi
  */
 export const connect = (socketPath: string, token: string): Mcsdk => {
 	const waiting = new Map<string, (answer: Answer) => void>();
+	const acting = new Map<number, { request: GameAction; since: number }>();
 	let sent = 0;
+	let acts = 0;
 	let opened: Promise<Socket> | null = null;
 
 	const hangUp = (): void => {
@@ -131,8 +146,11 @@ export const connect = (socketPath: string, token: string): Mcsdk => {
 		return answer.ok ? answer : { ok: false, error: plumbingErrorOf(answer.error, reads) };
 	};
 
-	const act = async (request: Request): Promise<Outcome<Applied>> => {
-		const answer = await call(request);
+	const act = async (request: GameAction): Promise<Outcome<Applied>> => {
+		const key = ++acts;
+
+		acting.set(key, { request, since: performance.now() });
+		const answer = await call(request).finally(() => acting.delete(key));
 
 		// SAFETY: the broker answers every game action with an `Outcome<Applied>`, and `hello` checked it speaks this protocol.
 		return answer.ok ? (answer.result as Outcome<Applied>) : answer;
@@ -153,11 +171,27 @@ export const connect = (socketPath: string, token: string): Mcsdk => {
 		say: (text) => act({ kind: "say", text }),
 		stop: () => act({ kind: "stop" }),
 		...interactCore(act),
+		control: Object.freeze({
+			status: async (): Promise<Outcome<ControlStatus>> => {
+				const answer = await call({ kind: "control.status" });
+
+				// SAFETY: the broker answers `control.status` with a `ControlStatus`, and `hello` checked it speaks this protocol.
+				return answer.ok ? { ok: true, value: answer.result as ControlStatus } : answer;
+			},
+		}),
 	};
 
-	return Object.freeze({ core: Object.freeze(core), waitFor: createWaitFor(events, core.observe), ...aiMembers(async (request) => {
-		opened ??= open();
+	const sdk: Mcsdk = Object.freeze({
+		core: Object.freeze(core),
+		waitFor: createWaitFor(events, core.observe),
+		...aiMembers(async (request) => {
+			opened ??= open();
 
-		return exchange(await opened, request);
-	}) });
+			return exchange(await opened, request);
+		}),
+	});
+
+	inFlight.set(sdk, acting);
+
+	return sdk;
 };

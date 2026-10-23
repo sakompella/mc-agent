@@ -1,6 +1,6 @@
 # mcsdk
 
-The SDK agent-written programs import inside the sandbox (`docs/PROGRAMMING_AGENT.md`, ADR-0042). It talks only to the broker, on `/run/broker.sock`, as the execution named by `MCSDK_TOKEN`. The launcher mounts this directory read-only at `/node_modules/mcsdk` and at `/docs`. The SDK has no external dependencies and needs no `bun install`, on the host or in the container. The host broker installs its own dependencies in `sandbox/` and `agent-ts/` as described in `sandbox/README.md`.
+The SDK agent-written programs import inside the sandbox (`docs/PROGRAMMING_AGENT.md`, ADR-0042). It talks only to the broker, on `/run/broker.sock` (or `MCSDK_BROKER`), as the execution named by `MCSDK_TOKEN`. The launcher mounts this directory read-only at `/node_modules/mcsdk` and at `/docs`. The SDK has no external dependencies and needs no `bun install`, on the host or in the container. The host broker installs its own dependencies in `sandbox/` and `agent-ts/` as described in `sandbox/README.md`.
 
 ```ts
 import { mcsdk } from "mcsdk";
@@ -27,6 +27,8 @@ A game action (`move`, `look`, `interact`, `gui.click`, `say`, `stop`) resolves 
 | `ClientGone` | dispatch | the game client or the broker does not answer |
 | `ApplicationUnknown` | application | the input may or may not have been applied; `command` names it |
 | `Cancelled` | ownership | another execution took control (`preempted`) or this one lost it (`control-lost`) |
+
+Only one execution holds control at a time: the one the runtime last granted it to. A job that takes control preempts the holder. Losing control ends the holder's input in flight and releases its keys; its later game actions are `NoControl`.
 
 ## `mcsdk.core`
 
@@ -63,7 +65,6 @@ The journal retains 1024 events per run. Reading a dropped range returns a `gap`
 
 The predicate receives `{ kind: "event", event }` for each new event after the call starts, and `{ kind: "observation", observation }` for observations taken at 250 ms intervals. It may return a boolean or a promise of one. Predicate exceptions propagate to the caller. The predicate gets only the events and observations available through `core`; the result adds no game outcome. A running observation or predicate is not interrupted by the timeout, but a result returned after the deadline cannot count as held.
 
-
 ## AI calls
 
 - `mcsdk.llm.generate({ model, prompt, images?, schema? })` makes one clean-context model call. It returns text, or parsed JSON checked against the optional plain JSON Schema object. A schema result has type `AiJson`; callers narrow it before reading fields. No schema-builder package is installed in the container.
@@ -72,3 +73,7 @@ The predicate receives `{ kind: "event", event }` for each new event after the c
 `model` is an alias from the run's model table, not an upstream model id. `images` is an array of frame references returned by `core.observe`. Only the run's 128 most recent frames are accepted. The broker keeps the image bytes and never accepts image URLs or bytes in an AI request.
 
 Both calls return `{ ok: true, value }` or `{ ok: false, error: { kind, message } }`. Error kinds are `BadArgument`, `UnknownAlias`, `UnknownFrame`, `SpendCap`, `Busy`, `ModelError`, `ClientGone` and `Cancelled`. Model calls do not require control of the player.
+
+## Runners
+
+The runtime (`../sandbox/README.md`) starts these in the sandbox; they are not part of `mcsdk`. `src/repl-worker.ts` is the REPL: it evaluates TypeScript sent on stdin, one JSON line each, and answers each with an `EvalResult` (`src/execution.ts`). `src/job-runner.ts` runs one job's program: it reports the exact source on its first line of stdout, then runs it, with the job's arguments as JSON in `process.argv[2]`.
