@@ -109,7 +109,7 @@ const isPodmanInfrastructure = (mount: Mount): boolean =>
 
 const hostBackedMounts = (probed: Probed): Mount[] => probed.mounts.filter((mount) => !CONTAINER_ONLY_FILESYSTEMS.includes(mount.fstype) && !isPodmanInfrastructure(mount));
 
-type Run = { dir: string; workspace: string; docs: string; socketPath: string; tracePath: string; broker: Bun.Subprocess<"ignore", "pipe", "inherit">; probed: Probed };
+type Run = { dir: string; workspace: string; docs: string; socketPath: string; tracePath: string; broker: Bun.Subprocess<"ignore", "pipe", "inherit">; probed: Probed; startedAt: number };
 
 const stopRun = async (run: Pick<Run, "broker" | "dir">): Promise<void> => {
 	run.broker.kill();
@@ -136,6 +136,7 @@ const startRun = async (hostPort: number, env: NodeJS.ProcessEnv, { image = IMAG
 
 	await broker.stdout.getReader().read();
 
+	const startedAt = Math.floor(Date.now() / 1000);
 	const ran = await runIn(cli("launch", "--workspace-root", dir, "--workspace", workspace, "--docs", docs, "--socket", socketPath, "--image", image, "--", interpreter === undefined ? "python" : `${WORKSPACE_MOUNT}/${interpreter}`, "/work/probe.py", String(hostPort)), env);
 	const run = { dir, workspace, docs, socketPath, tracePath, broker };
 
@@ -144,7 +145,7 @@ const startRun = async (hostPort: number, env: NodeJS.ProcessEnv, { image = IMAG
 		throw new Error(`launch exited ${ran.code}: ${ran.stderr}`);
 	}
 
-	return { ...run, probed: JSON.parse(ran.stdout.trim().split("\n").at(-1) ?? "") };
+	return { ...run, startedAt, probed: JSON.parse(ran.stdout.trim().split("\n").at(-1) ?? "") };
 };
 
 describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the launcher and the broker" : `a sandbox container [SKIPPED: ${skip}]`, () => {
@@ -224,6 +225,12 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 		expect(hosts.map(([address]) => address).filter((address) => !(address?.startsWith("127.") || address === "::1"))).toEqual([]);
 		expect(passwd.map(([name]) => name)).not.toContain(userInfo().username);
 		expect(passwd.map((fields) => fields[5])).not.toContain(userInfo().homedir);
+	});
+
+	test.skipIf(Bun.which("journalctl") === null)("what the program prints reaches the launcher and not the host's journal", async () => {
+		const journal = await runIn(["journalctl", "--quiet", "--output=cat", `--since=@${run.startedAt}`, `_UID=${HOST_UID}`]);
+
+		expect(journal.stdout.includes(basename(runDir))).toBe(false);
 	});
 
 	test("the root filesystem is read-only", () => {
@@ -440,7 +447,8 @@ describe.skipIf(skip !== null)("the launcher's refusals, through its command lin
 	test("an image that is not in the store is not pulled: the launch fails without contacting its registry", async () => {
 		let connections = 0;
 		const registry = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open: () => void (connections += 1), data: () => undefined } });
-		const ran = await runIn(cli("launch", "--workspace-root", root, "--workspace", workspace, "--docs", join(scratch, "docs"), "--socket", join(scratch, "broker.sock"), "--image", `127.0.0.1:${registry.port}/sandbox/absent:1`, "--", "true"));
+		const startedAt = Math.floor(Date.now() / 1000);
+	const ran = await runIn(cli("launch", "--workspace-root", root, "--workspace", workspace, "--docs", join(scratch, "docs"), "--socket", join(scratch, "broker.sock"), "--image", `127.0.0.1:${registry.port}/sandbox/absent:1`, "--", "true"));
 
 		registry.stop(true);
 		expect(ran.code).not.toBe(0);

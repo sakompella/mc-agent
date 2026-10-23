@@ -75,6 +75,7 @@ describe("the podman command line", () => {
 			"--passwd=false",
 			"--no-healthcheck",
 			"--systemd=false",
+			"--log-driver=none",
 			"--security-opt",
 			"seccomp=/h/podman/seccomp.json",
 			"--mount",

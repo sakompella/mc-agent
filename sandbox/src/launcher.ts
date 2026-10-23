@@ -99,6 +99,7 @@ const FIXED_FLAGS: readonly string[] = [
 	"--passwd=false",
 	"--no-healthcheck",
 	"--systemd=false",
+	"--log-driver=none",
 ];
 
 /** The files of the directory the launcher writes for one run. Podman reads its configuration from here and nowhere else the caller controls. */
