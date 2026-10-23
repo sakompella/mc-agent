@@ -337,7 +337,11 @@ def clone(rcon: Rcon, source: Box, target: Box) -> None:
 
 
 def save_world(rcon: Rcon, *, region: Box = BOX, shell: bool = False, inventory_check: bool = False) -> None:
-    """Copy `region` to the far backup box, then record that, so `restore` is exact. A crash before the record leaves only a harmless copy.
+    """Copy `region` to the far backup box, then record that, so `restore` is exact.
+
+    The record is written first, marked `"saving"`, before the forceloads and the shell it tells a restore to take down, so a save that dies
+    anywhere (a refused clone, Ctrl-C, a crash) can always be cleaned up. A restore of a `"saving"` record only clears the backup and the shell:
+    the backup is not complete, so it is never copied over the region. The mark is dropped once the last clone has worked.
 
     A record already on disk means an earlier run died with the scene still built. Its backup is the real arena, so it goes back first.
     Otherwise the scene would be copied over the backup and become the arena for good. The record names the region, so a restore puts back
@@ -349,6 +353,8 @@ def save_world(rcon: Rcon, *, region: Box = BOX, shell: bool = False, inventory_
     the commands of every other run.
     """
     restore_world(rcon, inventory_check=inventory_check)
+    record = {"box": region, "backup_dx": BACKUP_DX, **({"shell": True} if shell else {})}
+    write_atomic(CHANGES, json.dumps({**record, "saving": True}))
     x0, _, z0, x1, _, z1 = region
     rcon.command(f"forceload add {x0} {z0} {x1} {z1}")
     rcon.command("forceload add {} {} {} {}".format(*backup_chunks(region, shell)))
@@ -357,8 +363,7 @@ def save_world(rcon: Rcon, *, region: Box = BOX, shell: bool = False, inventory_
             command_succeeded(rcon, f"fill {' '.join(map(str, face))} {SHELL_BLOCK}", "Successfully filled", NO_BLOCK_CHANGED)
     for slab in slabs(region):
         clone(rcon, slab, in_backup(slab, region))
-    CHANGES.parent.mkdir(parents=True, exist_ok=True)
-    CHANGES.write_text(json.dumps({"box": region, "backup_dx": BACKUP_DX, **({"shell": True} if shell else {})}))
+    write_atomic(CHANGES, json.dumps(record))
 
 
 def backup_chunks(region: Box, shell: bool) -> tuple[int, int, int, int]:
@@ -381,7 +386,8 @@ def restore_world(rcon: Rcon, *, inventory_check: bool = False) -> None:
 
 def restore_box(rcon: Rcon) -> None:
     """Clone the region back, and only then clear the backup and drop the record. A clone that fails raises before that, so the record and the
-    backup stay for the next restore."""
+    backup stay for the next restore. A record still marked `"saving"` means the backup never finished, so the region was never changed and
+    nothing is cloned back; what the save built (backup, shell, forceloads) is taken down all the same, and doing so again is harmless."""
     if not CHANGES.exists():
         return
     record = json.loads(CHANGES.read_text())
@@ -391,9 +397,10 @@ def restore_box(rcon: Rcon) -> None:
     shell = record.get("shell", False)  # only an early-game record has one
     x0, y0, z0, x1, y1, z1 = region
     bx0, bz0, bx1, bz1 = backup_chunks(region, shell)
-    rcon.command(f"kill @e[type=minecraft:item,x={x0},y={y0},z={z0},dx={x1 - x0 + 1},dy={y1 - y0 + 1},dz={z1 - z0 + 1}]")  # drops a run left on the floor
-    for slab in slabs(region):
-        clone(rcon, in_backup(slab, region), slab)
+    if not record.get("saving"):
+        rcon.command(f"kill @e[type=minecraft:item,x={x0},y={y0},z={z0},dx={x1 - x0 + 1},dy={y1 - y0 + 1},dz={z1 - z0 + 1}]")  # drops a run left on the floor
+        for slab in slabs(region):
+            clone(rcon, in_backup(slab, region), slab)
     for slab in slabs(region):
         rcon.command(f"fill {' '.join(map(str, in_backup(slab, region)))} air")
     if shell:

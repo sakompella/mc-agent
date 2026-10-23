@@ -190,8 +190,19 @@ class Backup(unittest.TestCase):
         self.world.command = lambda text: "That position is not loaded" if text.endswith(run.SHELL_BLOCK) else command(text)
         with self.assertRaisesRegex(run.UnexpectedReply, "not loaded"):
             run.save_world(self.world, region=REGION, shell=True)
-        self.assertFalse(run.CHANGES.exists())
         self.assertFalse([c for c in self.world.sent if c.startswith("clone")])
+
+    def test_the_record_is_written_before_the_first_thing_a_restore_must_take_down(self):
+        command, recorded = self.world.command, []
+        def watch(text):
+            if text.startswith(("forceload add", "fill")):
+                recorded.append(run.CHANGES.exists())
+            return command(text)
+        self.world.command = watch
+        run.save_world(self.world, region=REGION, shell=True)
+        self.assertTrue(recorded)
+        self.assertTrue(all(recorded))
+        self.assertNotIn("saving", json.loads(run.CHANGES.read_text()), "a finished save is a plain record")
 
     def test_a_shell_that_already_stands_is_not_a_failure_because_the_server_says_no_block_changed(self):
         run.save_world(self.world, region=REGION, shell=True)
@@ -216,11 +227,57 @@ class Backup(unittest.TestCase):
         command = self.world.command
         self.world.command = lambda text: reply if text.startswith("clone") else command(text)
 
-    def test_a_save_whose_clone_fails_is_reported_and_leaves_no_record(self):
+    def test_a_save_whose_clone_fails_is_reported_and_its_restore_does_not_copy_the_unsaved_backup_over_the_region(self):
+        before = self.world.region()
         self.refuse_clones()
         with self.assertRaisesRegex(run.UnexpectedReply, "not loaded"):
             run.save_world(self.world, region=REGION)
-        self.assertFalse(run.CHANGES.exists(), "a record would make a restore copy the unsaved backup over the region")
+        self.assertTrue(json.loads(run.CHANGES.read_text())["saving"])
+        self.world.sent.clear()
+        run.restore_world(self.world)
+        self.assertFalse([c for c in self.world.sent if c.startswith("clone")], "the backup was never filled")
+        self.assertEqual(self.world.region(), before)
+        self.assertFalse(run.CHANGES.exists())
+
+    def test_a_partial_shell_then_a_refused_clone_is_taken_down_by_restore_and_the_next_save_works(self):
+        command = self.world.command
+        self.world.command = lambda text: "That position is not loaded" if text.startswith("clone") else command(text)
+        with self.assertRaises(run.UnexpectedReply):
+            run.save_world(self.world, region=REGION, shell=True)
+        self.assertIn(run.SHELL_BLOCK, self.world.outside().values())
+        self.world.command = command
+        run.restore_world(self.world)
+        self.assertEqual(self.world.outside(), {})
+        self.assertIn(f"forceload remove {9 + run.BACKUP_DX} 19 {18 + run.BACKUP_DX} 28", self.world.sent)
+        run.save_world(self.world, region=REGION, shell=True)
+        run.restore_world(self.world)
+        self.assertEqual(self.world.outside(), {})
+
+    def test_a_complete_shell_then_ctrl_c_is_taken_down_by_restore_and_the_next_save_works(self):
+        command = self.world.command
+        def interrupt(text):
+            if text.startswith("clone"):
+                raise KeyboardInterrupt
+            return command(text)
+        self.world.command = interrupt
+        with self.assertRaises(KeyboardInterrupt):
+            run.save_world(self.world, region=REGION, shell=True)
+        self.assertEqual(sum(v == run.SHELL_BLOCK for v in self.world.outside().values()), sum(volume(f) for f in run.shell_faces(run.backup_corner(REGION))))
+        self.world.command = command
+        run.restore_world(self.world)
+        self.assertEqual(self.world.outside(), {})
+        run.save_world(self.world, region=REGION, shell=True)
+        run.restore_world(self.world)
+        self.assertEqual(self.world.outside(), {})
+
+    def test_restoring_a_partial_save_twice_is_the_same_as_once(self):
+        self.refuse_clones()
+        with self.assertRaises(run.UnexpectedReply):
+            run.save_world(self.world, region=REGION, shell=True)
+        run.restore_world(self.world)
+        after_once = dict(self.world.blocks)
+        run.restore_world(self.world)
+        self.assertEqual(self.world.blocks, after_once)
 
     def test_a_restore_whose_clone_fails_is_reported_and_keeps_the_backup_and_the_record(self):
         run.save_world(self.world, region=REGION)
