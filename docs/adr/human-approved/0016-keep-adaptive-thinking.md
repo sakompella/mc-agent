@@ -6,7 +6,7 @@
 
 ## Context
 
-Measured on the one-model agent of v0.1 (ADR-0006), before the mind and the two action modes (ADR-0021). Offline, Sonnet with thinking off (`between_tools`, low effort) was as accurate and faster.
+Measured on the one-model agent of v0.1 (`docs/history/v0-1.md`, tag `v0.1`), before the mind and the two action modes (ADR-0021). Offline, Sonnet with thinking off (`between_tools`, low effort) was as accurate and faster.
 
 ## Decision
 

@@ -13,7 +13,7 @@ What we know about the cause:
 - Cruise drives through a reached target. In the claim-next A/B, 22 of 27 runs that reached and never claimed went more than 5 blocks past, a median 2.2 s after reaching, and in 18 no picture reached the mind in between.
 - Instinct often answers `stop` near the target (52 of 93 stops within 2.5 blocks, over 200 runs), but under the standing instruction its next answer drives on. Instinct has no answer for "the instruction is done".
 - `--instinct-done` (a done choice for instinct) and `--stop-hands-back` (instinct's stop hands the instruction back to the mind) did not fix it. In the six-arm at-target test (84 runs, 14 per arm, cut early at a budget cutoff) the best count of reached-then-claimed was 7 of 14 for `done`, against 5 of 14 for the baseline, with 2 early claims. Stop hand-back showed no clear gain: careful 8 reached and 7 claimed against 10 and 6, cruise 8 and 5 against 7 and 5. Earlier, `--instinct-done` cut walk-offs from 7 to 4 of 20 and raised early claims from 1 to 5; the walk-off cut did not repeat in the focused test.
-- Most early claims come about 3 blocks from the gold's centre, where `liveeval` (2.5 blocks) does not count a reach. Scored at 3.5 blocks, early claims fall from 2 to 0 for the baseline and from 5 to 2 for `done` in the focused test. Whether 3 or 3.5 blocks should count as reaching a 2x2 block is open (questions below).
+- Most early claims come about 3 blocks from the gold's centre, where `liveeval` (2.5 blocks) does not count a reach. Scored at 3.5 blocks, early claims fall from 2 to 0 for the baseline and from 5 to 2 for `done` in the focused test. The user accepted 3.5 blocks as reaching a 2x2 target on 2026-10-23 (questions below); liveeval still scores 2.5 until these tests run again.
 - "Claimed after reach" does not show the agent had stopped. Nobody has yet checked the position and held input at claim time.
 - The same failure shows in open sessions: in `lp-careful-600-pilot-v2` the agent walked over target 1 at 121 s, did not know, and searched on. `--announce-reach` (evaluator) tells it. In the at-target tests nothing tells it.
 
@@ -36,7 +36,7 @@ In open sessions on `plains-1500-500` (`LIVE_TESTS.md`, "Longer play") the agent
 
 ## 4. The agent sees a target only within about 12 blocks
 
-A live probe aimed the camera straight at a flush 2x2 gold target over grass. In the agent's 640x360 picture it covers 183 yellow pixels at 8 blocks, 21 at 12, 5 at 16, 2 at 20 and 1 at 21.6. The client window and source frame are 854x480, so larger pictures are upscales with no new detail; a human at 1920x1080 would see about 5 times the pixels of the native frame. A ray check of the 33 hops of the area found a clear line from the reach point to the next target for 9; 19 are hidden only by grass and flowers, 5 by terrain. So most finds are a coverage search. Evidence: `.audit/ticket-program/reports/longer-play-run/probe/` (frames) and `visibility.jsonl`. A bigger window is a question for the user.
+A live probe aimed the camera straight at a flush 2x2 gold target over grass. In the agent's 640x360 picture it covers 183 yellow pixels at 8 blocks, 21 at 12, 5 at 16, 2 at 20 and 1 at 21.6. The client window and source frame are 854x480, so larger pictures are upscales with no new detail; a human at 1920x1080 would see about 5 times the pixels of the native frame. A ray check of the 33 hops of the area found a clear line from the reach point to the next target for 9; 19 are hidden only by grass and flowers, 5 by terrain. So most finds are a coverage search. Evidence: `.audit/ticket-program/reports/longer-play-run/probe/` (frames) and `visibility.jsonl`. A bigger window is an open question ("Questions for the user" below).
 
 ## 5. The mind calls `reconsider` again and again
 
@@ -79,18 +79,16 @@ Two rules are not yet met (`CONTROL_CONTRACT.md`, "Not yet met"): the mind's dir
 - A detached compare that ends cannot tell the coordinating agent. The six-arm at-target test ended at 09:25Z on 2026-10-20 and nobody noticed for hours. Supervisors now write a completion file, a line in `.audit/ticket-program/reports/LIVE_DONE.log` and a best-effort desktop notification. None retries or confirms delivery.
 - **The rootful podman socket on server-box.** On server-box the user `USER` is in the `podman` group, and `/run/podman/podman.sock` (`root:podman`, socket-activated) accepts that group. Any process running as `USER` outside a container can start a root container, so the sandbox's broker must not run with that group. Fix: a NixOS change by the user (remove `USER` from `podman`, or turn off the rootful socket). Something called the socket at 13:49 on 2026-10-22 (`GET /info` from `python-httpx`); the caller is not known. A NixOS change for it is being prepared in the user's nix repository (a T3 task, "hp: disable the rootful podman socket", 2026-10-22); it applies only once he switches the system.
 
-## Open questions for the user
+## Questions for the user
 
-From the longer-play and at-target work of 2026-10-20. Gate means the longer-play gate in `LIVE_TESTS.md`.
+The older questions, answered by the user on 2026-10-23 (they apply if the longer-play or at-target experiments come back):
 
-1. **Gate pace.** Is about 3 targets per 10 minutes fair for flush gold hidden in grass 11 to 25 blocks away, when the agent sees it only within about 12 blocks? Each find needs a coverage search. The best session so far made 2 per 10 minutes. Proposal: play 10 minutes yourself on this area with the same opening, scored by the same gate (the same `session` command with a human client, or the same RCON placement). If a human gets well above 3 at 854x480, the gate stands and the agent's search is the gap. If not, the gate or the area should change.
-2. **A bigger client window.** The client renders 854x480 and the agent sees 640x360. Should the window be larger (1280x720 or 1920x1080) so pictures carry what a human sees? It is a client setting and a latency and cost trade-off (ADR-0019). A `--frame-size` flag was dropped: above 854x480 it only upscales.
-3. **Area hazards and a re-survey.** Should the survey require each target to be visible from somewhere near the previous one? Should an area for this gate keep deep water and drops (ravines, caves) away from the waypoint chain, or is getting out of water and ravines part of what the gate should demand? Both change the evaluation. Water or drops ended or wrecked 5 of 8 sessions.
-4. **`--announce-reach` and the headline.** The evaluator writes "You reached the gold block." to the agent's chat at each reach; the mind sees it as a chat event. It worked as built in `lp-careful-600-pilot-ar` (2 targets; the mind's notes counted both reaches). Does a result with it count for the headline, or only as "with reach announcement"? It feeds the evaluator's reach signal to the model. Until you say, report such sessions with the label.
-5. **The reach rule: 2.5 or 3.5 blocks.** The server's reach is within 2.5 blocks of the gold's centre. Most early claims are about 3 blocks out. At 3.5 blocks the focused test's early claims fall from 2 to 0 (baseline) and from 5 to 2 (`done`), and reached rises from 21 to 26 and 24 to 28. A touch rule exists in the rescore tool (eye within 4.5 blocks of the block). Does a claim at 3 to 3.5 blocks count as reaching a 2x2 block?
-6. #29: ask jump as its own question, or put a threshold on P(jump-forward).
-7. #30: a confidence floor for instinct.
-8. #31: the cruise review cadence (5 s).
+- **Gate pace:** no target. Run the sessions and report what they do.
+- **Area hazards:** for simple tests, keep deep water and drops away from the targets. Borders round an area: maybe, not decided.
+- **`--announce-reach`:** such sessions count only under their own label, "with reach announcement".
+- **The reach rule:** 3.5 blocks counts as reaching a 2x2 target. liveeval still scores 2.5 today; changing it waits until those tests run again.
+- **A bigger client window** is still open.
+- #29 to #31 (jump as its own question and a confidence floor for instinct, and the cadence of movement's review in cruise, ADR-0037) apply only to the controller agent; not pursued.
 
 ## Next steps
 
@@ -99,7 +97,7 @@ The user changed direction on 2026-10-22: the agent becomes a programming agent 
 In this order:
 
 1. **The first slice** of `PROGRAMMING_AGENT.md`: the sandbox and broker on server-box (the launcher, a broker with `ping` and `log`, and the seccomp profile are built in `sandbox/`; no runtime runs them yet), a thin SDK, the runtime with REPL and jobs, `llm.generate`, one trace per run, a short demonstration on a measured failure scene.
-2. **Step baselines** for the crafting table and the stone pickaxe: today's agent runs each 3 times with only a time cap, and the user plays each once.
+2. **Step baselines** for the crafting table and the stone pickaxe: the controller agent runs each 3 times with only a time cap, and the user plays each once.
 3. **Move work onto server-box**: a tracked Linux client launcher, several sets in `tools/mc.sh`, liveeval there, secrets there (needs the user).
 
 ### Paused on 2026-10-22
@@ -109,7 +107,7 @@ The earlier plan, kept for when its runs are wanted as baselines. Not resumed by
 1. **Rerun the doorway A/B (32 runs, on the M4).** Four arms, two passes, 90 s, suite `liveeval/suites/doorways.json` (`doorway` seeds 4, 0, 1 and 2): `careful-haiku-fix` and `cruise-decider-fix` (main, no search switches) against `careful-haiku-four` and `cruise-decider-four` (the same plus `--scan-hands-back 360 --look-around --search-guidance --reconsider-ends-turn`). The arm files are `liveeval/arms/doorway-ab/`. Run `python -m liveeval compare --suite liveeval/suites/doorways.json --arms liveeval/arms/doorway-ab/*.json --passes 2 --seconds 90 --retries 1 --out logs/compare/doorway-ab2/run.jsonl` from the main checkout, detached, with the stack up and no other agent playing. `compare` resumes on layout, pass and arm label, so the 4 finished runs in that file are kept. The first attempt used `logs/compare/doorway-ab2/supervise.py run`, which detaches the compare, runs `liveeval restore` at the end and writes the exit codes to `run.status.json` and a line to `LIVE_DONE.log`; it hard-codes paths of the M4 and lives under ignored `logs/`. Compare time to first move above 0.5 block, reached, and how many hand-backs the mind answered with a new instruction.
 2. **Build the input-continuity switch** (design below). Evidence for it: the cruise water session and the pre-empted look-around (items 7 and 8).
 3. **Land the radius rescore tool.** It exists only on the `claim-next` branch, in the worktree `/Users/USER/repos/projects/mc-agent-tampering-wt/claim-next` (the M4): `liveeval/rescore.py` and `liveeval/tests/test_rescore.py`, commits `de26cbaf9` and `96a280f48`. `python -m liveeval rescore RESULTS.jsonl ... [--radii 2.5 3.0 3.5]` rescores stored runs at other radii and at touch range from their server tick samples, and leaves out runs hurt by a rate limit as `report` does. Cherry-pick the two commits onto a branch from main. Checked on 2026-10-20: one conflict, in the subcommand list of `main()` in `liveeval/run.py` (add `rescore` to main's longer list, which has `survey` and `session`). The walk-off counts in the focused test came from a separate offline script, not this tool.
-4. **Longer play gate sessions**, only once the area and gate questions above are settled: three 10-minute sessions and one 60-minute session per mode (careful Haiku and cruise Decider, Opus mind), each with `gate.passed`.
+4. **Longer play sessions**: three 10-minute sessions and one 60-minute session per mode (careful Haiku and cruise Decider, Opus mind), run and reported; `gate.passed` is informational since the user dropped the pace target (2026-10-23).
 
 ### Input-continuity switch: design
 

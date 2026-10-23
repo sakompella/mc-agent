@@ -1,4 +1,7 @@
+import io
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,13 +9,14 @@ from unittest import mock
 
 from liveeval import sheet, suite
 from liveeval.scene import FAMILIES, Scene
+from liveeval.tests.fake_server import answer_world_copy
 
 
 class SuiteFile(unittest.TestCase):
     def test_v1_has_twenty_layouts_over_every_family_it_was_made_with_and_still_builds_them(self):
         v1 = suite.load("v1")
         self.assertEqual(len(v1.layouts), 20)
-        self.assertEqual({layout.family for layout in v1.layouts}, set(FAMILIES) - {"doorway", "step_beside", "cliff_ledge"})
+        self.assertEqual({layout.family for layout in v1.layouts}, set(FAMILIES) - {"doorway", "step_beside", "cliff_ledge", "early_game"})
         self.assertEqual(len({layout.id for layout in v1.layouts}), 20)
 
     def test_doorways_keeps_the_at_target_layout_and_three_more_fixed_layouts(self):
@@ -22,6 +26,38 @@ class SuiteFile(unittest.TestCase):
         self.assertEqual({layout.seed for layout in doorways.layouts}, {0, 1, 2, 4})
         original = next(layout for layout in suite.load("claim-reach").layouts if layout.family == "doorway")
         self.assertIn(original, doorways.layouts)
+
+    def test_early_game_holds_both_tasks_on_one_scene_and_still_builds_it(self):
+        early = suite.load("early-game")
+        self.assertEqual([layout.id for layout in early.layouts], ["early_game-3-table", "early_game-3-pickaxe"])
+        self.assertEqual({layout.digest for layout in early.layouts}, {Scene.from_seed("early_game", 3).digest})
+
+    def test_loading_a_suite_does_not_pull_in_the_runner_or_the_rcon_client(self):
+        code = "import sys, liveeval.suite; print(sorted({'liveeval.early_game', 'liveeval.run', 'liveeval.chat', 'rcon'} & set(sys.modules)))"
+        loaded = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=Path(__file__).resolve().parents[2])
+        self.assertEqual(loaded.stdout.strip(), "[]")
+
+    def test_a_task_goes_with_a_family_that_has_no_gold_and_only_with_one_of_them(self):
+        for picks in ([("early_game", 3)], [("gold", 0, "table")], [("early_game", 3, "axe")]):
+            with tempfile.TemporaryDirectory() as d:
+                path = Path(d) / "t.json"
+                path.write_text(suite.build("t", picks).dump())
+                with self.assertRaisesRegex(ValueError, "needs a task"):
+                    suite.load(str(path))
+
+    def test_tasks_survive_dump_and_load(self):
+        built = suite.build("t", [("gold", 0), ("early_game", 5, "pickaxe")])
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "t.json"
+            path.write_text(built.dump())
+            self.assertEqual(suite.load(str(path)), built)
+
+    def test_the_ascii_sheet_draws_trees_and_the_outcrop(self):
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            sheet.main(["--suite", "early-game", "--only", "early_game-3-table", "--ascii"])
+        text = out.getvalue()
+        self.assertTrue(text.startswith("early_game-3-table  yaw 90"))
+        self.assertTrue(all(char in text for char in "STO,"))
 
     def test_the_old_scenarios_are_in_the_suite_as_seed_zero(self):
         seeds = {layout.id for layout in suite.load("v1").layouts}
@@ -54,7 +90,7 @@ class Rcon:
 
     def command(self, text):
         self.sent.append(text)
-        return ""
+        return answer_world_copy(text)
 
 
 class Capture(unittest.TestCase):

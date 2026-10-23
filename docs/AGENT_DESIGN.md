@@ -54,7 +54,7 @@ A chat message, a health drop, a death or menu screen, an action finishing, a ha
 
 A chat message reaches the mind once, as its own event, and is not tracked or reminded (ADR-0023, ADR-0024, ADR-0033). A claim ("I'm done", `say` with `claim`) changes nothing in the agent; it is said and recorded when made, and the evaluator checks it against the server.
 
-A self-improving memory (a continual harness) is the intended direction and is deferred (ADR-0028).
+Automatic memory curation (a continual harness) was dropped; the direction is the agent's own writable notes (ADR-0042).
 
 ## Compaction
 

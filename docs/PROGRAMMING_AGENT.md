@@ -1,6 +1,6 @@
 # The programming agent
 
-The direction the user set on 2026-10-22, what exists for it today, and what to build first. Only the sandbox is built (`sandbox/`): a launcher, a broker that answers `ping` and `log`, and a pinned seccomp profile. There is no SDK, runtime or AI API yet; today's agent (`AGENT_DESIGN.md`) stays the default until the new one passes its tests and the user makes it the default. Decisions: ADR-0042 to ADR-0045, and the amended ADR-0005 and ADR-0012.
+The direction the user set on 2026-10-22, what exists for it today, and what to build first. Only the sandbox is built (`sandbox/`): a launcher, a broker that answers `ping` and `log`, and a pinned seccomp profile. There is no SDK, runtime or AI API yet; the controller agent (`AGENT_DESIGN.md`) stays the default until the new one passes its tests and the user makes it the default. Decisions: ADR-0042 to ADR-0045, and the amended ADR-0005 and ADR-0012.
 
 ## The idea
 
@@ -12,7 +12,7 @@ The limit stays the fair player's (ADR-0030): the agent may do what a human play
 
 | Part | What it is | Today |
 |---|---|---|
-| SDK | the fair reads of ADR-0030 (height grid, crosshair target, entities in view) on by default, unlike today's opt-in switches; the height grid keeps its `turn` text, since a player sees how the block grid lines up. Both decided by the coordinating agent on 2026-10-22, when the user asked it to settle such questions itself; open to his review. `observe`, `move` (forward and strafe of -1, 0 or 1, walk, sprint or sneak, jump, a required duration), `look` (relative), `stop`, interactions, GUI slot groups, events | The mod's reads and inputs exist; the SDK does not. Ownership exists only inside `agent-ts` (`agent-ts/src/live/bridge-port.ts`), not in the mod |
+| SDK | a minimal base (the user, 2026-10-23): the screenshot, the open screen and HUD, chat and events. The mod's helper reads (height grid with its `turn` text, crosshair target, entities in view) are not in the base; they stay optional switches for experiments. `observe`, `move` (forward and strafe of -1, 0 or 1, walk, sprint or sneak, jump, a required duration), `look` (relative), `stop`, interactions, GUI slot groups, events | The mod's reads and inputs exist; the SDK does not. Ownership exists only inside `agent-ts` (`agent-ts/src/live/bridge-port.ts`), not in the mod |
 | Action results | input sent, or a plumbing error; never the effect (ADR-0044) | n/a |
 | REPL and programs | a persistent TypeScript REPL; saved `.ts` programs run as jobs with start, inspect, cancel, preempt, stdout, stderr, logs and the code revision | none |
 | Main loop | a minimal pi-durable runtime; user messages and interruptions reach it while jobs run | pi-durable 1.1.0 is in use for the current mind; its fork, `beforeTool` hooks and execution environment are unused and untested |
@@ -60,11 +60,13 @@ Work moves almost entirely onto server-box: server, client, agent, liveeval, san
 - Frame capture age was 127 to 132 ms at p50, against 121 to 123 ms on the M4. Decide to apply was 21 to 28 ms, against 28 ms.
 - Two clients ran at once, one per card, each at the 30 fps cap.
 
-Several sets can run in parallel: one server per client, one client per card, each player with its own name (ADR-0005). Not yet measured: two sets loading new terrain at once, long sessions, a larger window, client recording. Frames from server-box's Mesa renderer differ from the M4's, so new results are compared with a baseline rerun on server-box, not pooled with old M4 runs.
+Several sets can run in parallel: one server per client, one client per card, each player with its own name (ADR-0005). server-box has two cards, so two sets can run there; the M4 can be a third client. Not yet measured: two sets loading new terrain at once, long sessions, a larger window, client recording. Frames from server-box's Mesa renderer differ from the M4's, so new results are compared with a baseline rerun on server-box, not pooled with old M4 runs.
 
 To do: a tracked Linux client launcher (today the `cage` wrapper lives only in `~/lamo/sandbox/mc-client-test`), a client host and several sets in `tools/mc.sh` and `run/site.env`, liveeval on server-box, and secrets for server-box (a new RCON password, an hp `.env`), which need the user's approval.
 
 ## Tasks and steps
+
+Reaching a spot ("walk from here to the gold") is not the right test for everything. The first tasks are crafting goals; later ones should test other skills too, such as gathering, surviving a night, building something and answering a player in chat.
 
 The first tasks are early-game advancements, which a player sees as a toast and in chat:
 
@@ -75,7 +77,7 @@ The first tasks are early-game advancements, which a player sees as a toast and 
 
 The evaluator scores them from the inventory over RCON. A step is one mind turn; model calls, inputs, time and spend are recorded beside it. A budget of inputs would punish programs, which is what the agent is meant to write.
 
-Before setting a step budget, measure it: the user plays each task once from the same start, and today's agent runs each task 3 times with only a time cap (10 minutes for the table, 30 for the pickaxe). The only data so far: crafting planks from 3 logs already in the inventory took 56 s, 18 mind turns and 7 GUI-controller calls (2026-10-20). The start needs a tree and exposed stone in reach; the arena's stone floor would make cobblestone trivial.
+Before setting a step budget, measure it: the user plays each task once from the same start, and the controller agent runs each task 3 times with only a time cap (10 minutes for the table, 30 for the pickaxe). The only data so far: crafting planks from 3 logs already in the inventory took 56 s, 18 mind turns and 7 GUI-controller calls (2026-10-20). The start needs a tree and exposed stone in reach; the arena's stone floor would make cobblestone trivial.
 
 ## First slice
 
@@ -96,4 +98,4 @@ Checked on 2026-10-22 against the Mojang manifest, Fabric meta, PaperMC and Modr
 
 ## Open questions
 
-- When the new agent becomes the default, ADR-0020, ADR-0021, ADR-0023, ADR-0024, ADR-0028, ADR-0033 and ADR-0013 need updating or deleting.
+- When the new agent becomes the default, ADR-0020, ADR-0021, ADR-0023, ADR-0024, ADR-0033 and ADR-0013 need updating or deleting.

@@ -17,7 +17,7 @@ Both earlier harnesses are removed. Git keeps them: tag `harnesses-final` is the
 
 ## Consequences
 
-The Python agent is also removed and remains at tag `v0.1`; `liveeval/` is the Python evaluator, not an agent. The async agent has the live entry point `agent-ts/src/main.ts`. Historical baselines come from the tags, not from a second agent in this tree.
+The Python agent is also removed and remains at tag `v0.1`; `liveeval/` is the Python evaluator, not an agent. The async agent has the live entry point `agent-ts/src/main.ts`. Historical baselines come from the tags, not from a second agent in this tree. The planned programming agent (`docs/PROGRAMMING_AGENT.md`) is not built; until it is, the async agent stays the only agent.
 
 ## Evidence
 

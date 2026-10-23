@@ -24,11 +24,14 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 ## The agent
 
+- **controller agent**: the agent built today (`AGENT_DESIGN.md`): a mind that gives instructions to controllers (instinct in cruise, movement in careful) which choose each input. It stays the default and is the baseline the programming agent is compared with. _Avoid_: old agent, today's agent.
 - **player**: a human playing Minecraft (for example the user joining the server). The AI is **the agent**, never "the player"; its in-game character is `lamo`.
 - **agent**: the program that turns frames into input: the async agent in `agent-ts/` (`docs/AGENT_DESIGN.md`, ADR-0020). **v0.1** is the tagged version, `v0.1`: the Python loop with one model, Claude Sonnet 5.5, doing everything.
 - **harness**: the loop around the model. The agent is the async design (`docs/AGENT_DESIGN.md`). The **goal-first harness** (one rebuilt v0.1-style request per step, a JSON reply, the press in a background phase) was removed when the async agent landed. The **blocking** harness was removed (ADR-0020); both are at tag `harnesses-final`, and the Python harness is at tag `v0.1`.
 - **async**: the Unreal-style design. The model calls tools that return "running, id N" at once, the action runs in the background, and its completion arrives later as an event in one long-lived conversation (`agent-ts/`). Don't use "async" for the goal-first harness.
 - **evaluator**: the code that builds scenes, runs an agent and scores it from server state: `liveeval/`. It knows nothing about any one agent. It runs a command and reads the step log.
+- **early-game task**: one of the two tasks of the `early_game` scene family, "Make a crafting table." and "Make a stone pickaxe.". The objective is those words and nothing else. The evaluator scores it from what the player carries; the agent or a human may play it (`docs/LIVE_TESTS.md`, "Early-game tasks").
+- **milestone**: an item in an early-game task's chain (log, planks, crafting table, wooden pickaxe, cobblestone, stone pickaxe) whose first-seen time the evaluator records. _Avoid_: step, which is a line of `steps.jsonl`.
 - **backend**: which model and settings a layer uses: `--mind`, `--instinct`, `--movement`. v0.1 picked one with `--backend`. _Avoid_: brain.
 - **step**: one line of a run's `steps.jsonl`: one input applied or refused. In v0.1 it was one decision, frame in, one control out.
 - **control**: in v0.1, one action from its fixed set (forward, jump_forward, strafe_left, strafe_right, back_off, turn_left, turn_right, stop, close_menu, respawn, done). Today the mind acts through tools and instinct and movement through their choice sets; `control` remains a field of `steps.jsonl`.
@@ -55,8 +58,6 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **idle wake**: the turn the mind gets when nothing is delegated and nothing has reached it for 30 s, or for the wait the mind chose with its `reconsider` tool (`mind-idle` in the journal).
 - **review**: movement's look-in while cruise mode runs: a request at most every 5 s with two answers, keep cruise or take over (switch to careful). It holds no input (ADR-0037).
 - **height grid**: the optional table of ground heights in front of `lamo`, five rows of 5 columns ahead (up to 10 with `--grid-ahead`, a test switch), with an optional leading rank 0 for the agent's own column and those beside it (`--grid-from 0`, default 1), built only from what the screen shows (ADR-0030). By default each cell may also carry the display name of what the grid's rays met on top of that column, and a fluid cell shows its name alone (ADR-0030).
-- **continual harness**: the agent's stored notes and memories, edited during play by **refinement passes**. Deferred: not built for now (ADR-0028).
-- **refinement pass**: one round of reading recent play and making small, logged edits to the continual harness.
 - **crosshair target**: the optional name of the block, fluid or entity under the crosshair, with its distance in whole blocks up to 12; past that, the name only. Switched per run with `--crosshair` (ADR-0030).
 - **entities in view**: the optional list of entities the frame draws, nearest first: kind, where on the screen (fifths across, thirds down) and distance in whole blocks up to 12. Switched per run with `--entities` (ADR-0030).
 - **entity**: a mob, player, dropped item or other non-block thing in the world. _Avoid_: object.
@@ -64,6 +65,8 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **timing trace**: the spans a run writes to `timings.jsonl`: each frame fetch, model request and input post with its parts and the bridge's own times (`agent-ts/README.md`, "Timing traces"). Always on. `python -m liveeval timings` summarizes them.
 
 ## The programming agent (planned; only the sandbox is built)
+
+- **programming agent**: the planned agent that writes and runs its own TypeScript programs (`docs/PROGRAMMING_AGENT.md`).
 
 Built so far: the sandbox launcher, a broker that answers only `ping` and `log`, and the pinned seccomp profile, in `sandbox/`. Not built: the SDK, the runtime (programs, jobs, the REPL) and the AI APIs. See `docs/PROGRAMMING_AGENT.md` and ADR-0042 to ADR-0045.
 
