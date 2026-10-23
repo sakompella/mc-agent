@@ -48,9 +48,9 @@ class Rcon:
 
     def _request(self, kind, body):
         sent = self._send(kind, body)
-        while True:  # auth sends an empty response first
+        while True:  # auth sends an empty response first; a reply to an earlier command that was never read (Ctrl-C) is skipped
             rid, rkind, text = self._recv()
-            if kind == EXEC or rkind == 2:
+            if rid == sent if kind == EXEC else rkind == 2:
                 return rid, text
 
     def command(self, cmd):
