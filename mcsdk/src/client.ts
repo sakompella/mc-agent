@@ -139,6 +139,7 @@ export const connect = (socketPath: string, token: string): Mcsdk => {
 	};
 
 	const events = createEvents(call);
+
 	const core: Core = {
 		events,
 		observe: async (args = {}) => {

@@ -123,7 +123,6 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		if ((dirMode.value & 0o077) !== 0) return Result.err(new BrokerNotStarted({ message: `the directory of ${path} is open to group or others; use mode 0700` }));
 	}
 
-	await game.events.start();
 	const executions = new Map<string, Execution>();
 	const byToken = new Map<string, Execution>();
 	const connections = new WeakMap<Socket, Connection>();
@@ -149,6 +148,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		holder = to;
 
 		if (from !== null) game.events.append({ kind: "control.lost", execution: from.id, reason: why });
+
 		if (to !== null) game.events.append({ kind: "control.granted", execution: to.id });
 
 		if (from === null) return;
@@ -336,9 +336,12 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		return Result.err(runtime.error);
 	}
 
+	await game.events.start();
+
 	return Result.ok({
 		stop: async () => {
 			game.events.stop();
+
 			for (const execution of executions.values()) if (!execution.ended) await end(execution);
 
 			await game.close();

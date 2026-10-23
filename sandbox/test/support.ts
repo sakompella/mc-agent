@@ -72,7 +72,7 @@ export const ask = (socketPath: string, line: string): Promise<Record<string, Js
 export type SimRun = ReturnType<typeof tempRun> & { sim: GameSim; world: World; broker: Broker; trace: TraceFile; register: () => Promise<{ execution: string; token: string }>; lines: () => TraceLine[]; stop: () => Promise<void> };
 
 /** The broker of one run on real sockets, driving agent-ts's game simulator in real time. */
-export const simRun = async (): Promise<SimRun> => {
+export const simRun = async (world: World = new World()): Promise<SimRun> => {
 	const run = tempRun("broker-test-");
 	const world = new World();
 	const sim = new GameSim({ clock: systemClock, world });

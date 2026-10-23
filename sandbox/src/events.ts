@@ -11,6 +11,7 @@ export const EventsReadSchema = Type.Object({
 }, { additionalProperties: false });
 
 const CAPACITY = 1024;
+
 const POLL_MS = 250;
 
 /** One run's bounded journal. Bridge chat cursors never escape into the journal's sequence space. */
@@ -58,6 +59,8 @@ export class EventStream {
 	private async poll(): Promise<void> {
 		const chat = await this.port.readChat(this.chat?.seq ?? 0);
 
+		if (this.stopped) return;
+
 		if (chat.isOk()) {
 			const read = chat.value;
 			// A new boot may have lower sequence numbers than the request's old cursor.
@@ -77,7 +80,7 @@ export class EventStream {
 
 		if (frame.isErr() || frame.value === null || this.stopped) return;
 		const { screen, ref } = frame.value;
-		const screenId = "screenId" in frame.value && typeof frame.value.screenId === "number" ? frame.value.screenId : null;
+		const screenId = frame.value.screenId;
 		const nextScreen = JSON.stringify({ boot: ref.boot, id: screenId, kind: screen?.kind, title: screen?.title });
 		const nextHud = JSON.stringify(screen?.hud ?? null);
 
@@ -101,6 +104,7 @@ export class EventStream {
 				this.readers.delete(wake);
 				resolve();
 			};
+
 			const timer = setTimeout(wake, waitMs);
 
 			this.readers.add(wake);

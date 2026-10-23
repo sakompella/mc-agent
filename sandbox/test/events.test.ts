@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import { World } from "../../agent-ts/src/sim/world.ts";
 import { connect } from "../../mcsdk/src/client.ts";
 import { EventStream } from "../src/events.ts";
 import { parseSandboxRequest } from "../src/protocol.ts";
@@ -28,18 +29,18 @@ test("cursor reads preserve every retained event exactly once and mark exactly t
 			const stream = new EventStream(run.sim);
 
 			for (let i = 1; i <= count; ++i) stream.append({ kind: "chat", sender: null, own: false, text: String(i) });
-			// read without a wait executes synchronously up to its returned promise.
-			return stream.read(cursor, 0).then((batch) => {
-				const first = Math.max(1, count - 1024 + 1);
-				const missing = Math.max(0, first - cursor - 1);
-				const gap = batch.events.filter((event) => event.kind === "gap");
 
-				expect(gap).toHaveLength(missing > 0 ? 1 : 0);
+			const batch = await stream.read(cursor, 0);
 
-				if (missing > 0) expect(gap[0]).toMatchObject({ from: cursor + 1, to: first - 1, seq: first - 1 });
-				expect(batch.cursor).toBe(count);
-				expect(batch.events.filter((event) => event.kind === "chat").map((event) => event.seq)).toEqual(Array.from({ length: count - Math.max(cursor, first - 1) }, (_, i) => Math.max(cursor, first - 1) + i + 1));
-			});
+			const first = Math.max(1, count - 1024 + 1);
+			const missing = Math.max(0, first - cursor - 1);
+			const gap = batch.events.filter((event) => event.kind === "gap");
+
+			expect(gap).toHaveLength(missing > 0 ? 1 : 0);
+
+			if (missing > 0) expect(gap[0]).toMatchObject({ from: cursor + 1, to: first - 1, seq: first - 1 });
+			expect(batch.cursor).toBe(count);
+			expect(batch.events.filter((event) => event.kind === "chat").map((event) => event.seq)).toEqual(Array.from({ length: count - Math.max(cursor, first - 1) }, (_, i) => Math.max(cursor, first - 1) + i + 1));
 		});
 	} finally {
 		await run.stop();
@@ -60,6 +61,11 @@ test("the broker polls chat, reports drops and restarts, and keeps readers indep
 		expect(batch.events).toContainEqual(expect.objectContaining({ kind: "chat", sender: "Alex", own: false, text: "hello" }));
 		expect(unwrap(await sdk.core.events.read({ cursor: start.cursor })).events).toEqual(batch.events);
 		expect(unwrap(await sdk.core.events.read({ cursor: batch.cursor })).events).toEqual([]);
+		const stream = sdk.core.events.stream({ cursor: start.cursor });
+		const item = await stream.next();
+
+		expect(item.value).toEqual({ ok: true, value: batch.events[0] });
+		await stream.return(undefined);
 
 		for (let i = 0; i < 300; ++i) run.sim.chat.arrive(null, `line ${i}`);
 		const overflow = unwrap(await sdk.core.events.read({ cursor: batch.cursor, waitMs: 2000 }));
@@ -120,6 +126,30 @@ test("waitFor sees new events and observations and reports only whether its pred
 		expect(performance.now() - before).toBeLessThan(600);
 		expect(await sdk.waitFor(() => true, { timeoutMs: 0 })).toEqual({ ok: true, value: { held: false } });
 		expect(await sdk.waitFor(() => true, { timeoutMs: -1 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "timeoutMs" } });
+	} finally {
+		await run.stop();
+	}
+});
+
+test("screen, HUD and death changes come from the simulator's fair frame", async () => {
+	const world = new World();
+	const run = await simRun(world);
+
+	try {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const start = unwrap(await sdk.core.events.read({ cursor: 0 }));
+
+		world.screen = "death";
+		world.health = 0;
+		const changed = unwrap(await sdk.core.events.read({ cursor: start.cursor, waitMs: 2000 }));
+
+		expect(changed.events).toContainEqual(expect.objectContaining({ kind: "screen.changed", screen: { id: world.screenId, kind: "death", title: "You died!" } }));
+		expect(changed.events).toContainEqual(expect.objectContaining({ kind: "death" }));
+		expect(changed.events).toContainEqual(expect.objectContaining({ kind: "hud.changed", hud: expect.objectContaining({ health: 0 }) }));
+		const before = performance.now();
+
+		expect(unwrap(await sdk.core.events.read({ cursor: changed.cursor, waitMs: 100 })).events).toEqual([]);
+		expect(performance.now() - before).toBeGreaterThanOrEqual(90);
 	} finally {
 		await run.stop();
 	}

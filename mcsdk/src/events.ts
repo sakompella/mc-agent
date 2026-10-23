@@ -11,13 +11,18 @@ export type EventBody =
 	| { kind: "gap"; from: number; to: number };
 
 export type GameEvent = EventBody & { seq: number; time: string };
+
 export type EventsArgs = { cursor: number; waitMs?: number };
+
 export type EventsBatch = { cursor: number; events: GameEvent[] };
+
 export type Events = {
 	read(args: EventsArgs): Promise<Outcome<EventsBatch>>;
 	stream(args?: { cursor?: number }): AsyncGenerator<Outcome<GameEvent>>;
 };
+
 export type WaitInput = { kind: "event"; event: GameEvent } | { kind: "observation"; observation: Observation };
+
 export type WaitFor = (predicate: (input: WaitInput) => boolean | Promise<boolean>, options: { timeoutMs: number }) => Promise<Outcome<{ held: boolean }>>;
 
 type EventCall = (request: { kind: "events.read" } & EventsArgs) => Promise<{ ok: true; result: unknown } | { ok: false; error: Extract<Outcome<never>, { ok: false }>["error"] }>;
