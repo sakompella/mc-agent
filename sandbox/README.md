@@ -129,7 +129,7 @@ The sandbox socket (`/run/broker.sock` in the container). A connection answers o
 
 The arguments and results are the SDK's (`../mcsdk/README.md`). A game action the bridge refused, or whose application is unknown, is not a refusal: it is an `Outcome` with a plumbing error. AI calls are described under "AI routes" below. Their request kinds are `llm.generate` and `decision.query`, with the arguments from the SDK.
 
-Error codes: `bad-json`, `bad-request` (the schema failed, including any extra property), `unknown-kind`, `too-large`, `not-bound`, `execution-ended`, `no-control`, `read-off`, `client-gone` and `trace-failed` (a `log` whose line could not be written).
+Error codes: `bad-json`, `bad-request` (the schema failed, including any extra property), `unknown-kind`, `too-large`, `not-bound`, `execution-ended`, `no-control`, `read-off`, `unknown-alias`, `unknown-frame`, `spend-cap`, `busy`, `model-error`, `client-gone` and `trace-failed` (a `log` whose line could not be written).
 
 Every request and its answer, refusals included, is one line of `control/trace.jsonl` (mode 0600) in the `TraceLine` shape of #77: `{run, execution, span, parent, kind, name, start, end, status, attrs}`. A request of an execution hangs under the execution's span, whose own line (`kind: "execution"`) is written when it ends. A game action's `attrs` hold its arguments and its receipt (`command`, `appliedAt`, `ended`) or its error kind; an observation's the frame it named. The tokens are in no line.
 
@@ -143,16 +143,16 @@ Not yet limited: how much a program can log, and how many connections it opens. 
 
 That last file skips with a message (`SKIPPED sandbox container tests: ...`) only when podman is not on `PATH` or the image is not in the launcher's store. When the launcher refuses the podman it finds, the tests fail, starting with "the launcher accepts this host's podman", which prints the refusal. The image is `docker.io/library/python:3.13-alpine`, or `LAMO_SANDBOX_TEST_IMAGE`; pull it once with `podman pull`, then `podman save` it and `load` it. The tests make other states in `TMPDIR`; each gets its own store and pause process, and the tests remove both.
 
-## Not done
-
-CPU and memory limits for runaway programs are untested (server-box has no systemd user session, so podman falls back to cgroupfs). The runtime's REPL and jobs, control grants, events, interactions are covered by the sibling tickets (#82 to #87).
-
 ## AI routes
 
 `program run --ai-config FILE` enables `llm.generate` and `decision.query`. FILE is host-side JSON with one `aliases` table, plus optional `spendUsd`, `callsPerRun` and `callsPerExecution`. Each alias names `{ "route": "claude" | "gpt" | "openrouter-decider", "model": "upstream-id" }`. Claude and GPT use the endpoints in `ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY` and `OPENAI_BASE_URL`/`OPENAI_API_KEY`. Decision models use OpenRouter and `OPENROUTER_API_KEY`. Set these on the host before starting the CLI, for example with Bun's `--env-file`. No credential is mounted or passed to a container.
 
-The run records its model table and effective limits in `records/ai.json`. Paid spend defaults to $5, with four model calls per run and two per execution in flight. Configured call limits may lower, but not raise, these maxima. A refusal does not queue a call. Paid cost comes from the provider's reported usage, including malformed answers when usage is available. Paid calls settle one at a time, so spend cannot cross the cap by more than one answer. A paid call while one is in flight gets `busy`.
+The run records its model table and effective limits in `records/ai.json`. Paid spend defaults to $5, with four model calls per run and two per execution in flight. Configured call limits may lower, but not raise, these maxima. A refusal does not queue a call. Paid cost comes from the provider's reported usage, including malformed answers when usage is available. Missing cost is counted as $0. Paid calls settle one at a time, so spend cannot cross the cap by more than one answer. A paid call while one is in flight gets `busy`.
 
 Each AI call is a `model-call` trace span with alias, route, model, latency, tokens, cost and request/answer blob hashes. Bodies and frame bytes are saved by hash under `records/blobs/`. Provider error bodies are never returned or traced. Known route keys are removed from model text and blobs. HTTP 429 and 529 receive at most one retry, only with a wait of at most two seconds. `httpStatuses` records every HTTP attempt, including retries and failed calls. Decision adapter retries are disabled for broker calls.
 
 `test/ai.test.ts` drives the SDK over real broker sockets against a local scripted HTTP service. It covers text, schema answers, frame references, decisions, paid spend, zero-priced calls after the paid cap, both concurrency caps and visible bounded retries. It makes no paid call.
+
+## Not done
+
+CPU and memory limits for runaway programs are untested (server-box has no systemd user session, so podman falls back to cgroupfs). The runtime's REPL and jobs, control grants, events and interactions are covered by the sibling tickets (#82 to #87).

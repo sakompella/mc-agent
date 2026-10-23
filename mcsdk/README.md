@@ -1,6 +1,6 @@
 # mcsdk
 
-The SDK agent-written programs import inside the sandbox (`docs/PROGRAMMING_AGENT.md`, ADR-0042). It talks only to the broker, on `/run/broker.sock`, as the execution named by `MCSDK_TOKEN`. The launcher mounts this directory read-only at `/node_modules/mcsdk` and at `/docs`.
+The SDK agent-written programs import inside the sandbox (`docs/PROGRAMMING_AGENT.md`, ADR-0042). It talks only to the broker, on `/run/broker.sock`, as the execution named by `MCSDK_TOKEN`. The launcher mounts this directory read-only at `/node_modules/mcsdk` and at `/docs`. The SDK has no external dependencies and needs no `bun install`, on the host or in the container. The host broker installs its own dependencies in `sandbox/` and `agent-ts/` as described in `sandbox/README.md`.
 
 ```ts
 import { mcsdk } from "mcsdk";
@@ -38,7 +38,7 @@ A game action (`move`, `look`, `say`, `stop`) resolves with `Applied`, `{ comman
 
 ## AI calls
 
-- `mcsdk.llm.generate({ model, prompt, images?, schema? })` makes one clean-context model call. It returns text, or parsed JSON checked against the optional TypeBox schema.
+- `mcsdk.llm.generate({ model, prompt, images?, schema? })` makes one clean-context model call. It returns text, or parsed JSON checked against the optional plain JSON Schema object. A schema result has type `AiJson`; callers narrow it before reading fields. No schema-builder package is installed in the container.
 - `mcsdk.decision.query({ model, prompt, images?, choices })` returns `{ choice, probabilities }`. `choices` maps choice ids to their descriptions. The result preserves those ids in its type and probability map.
 
 `model` is an alias from the run's model table, not an upstream model id. `images` is an array of frame references returned by `core.observe`. Only the run's 128 most recent frames are accepted. The broker keeps the image bytes and never accepts image URLs or bytes in an AI request.

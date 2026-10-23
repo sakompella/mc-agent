@@ -1,5 +1,3 @@
-import type { Static, TSchema } from "typebox";
-
 export type AiJson = string | number | boolean | null | readonly AiJson[] | { readonly [key: string]: AiJson };
 
 export type AiError = { kind: "BadArgument" | "UnknownAlias" | "UnknownFrame" | "SpendCap" | "Busy" | "ModelError" | "ClientGone" | "Cancelled"; message: string };
@@ -33,7 +31,7 @@ export const aiMembers = (call: (request: AiRequest) => Promise<AiAnswer>) => {
 	};
 
 	return {
-		llm: Object.freeze({ generate: <S extends TSchema = never>(args: Omit<GenerateArgs, "schema"> & { schema?: S }) => ask<[S] extends [never] ? string : Static<S>>({ kind: "llm.generate", ...args }) }),
+		llm: Object.freeze({ generate: <S extends object = never>(args: Omit<GenerateArgs, "schema"> & { schema?: S }) => ask<[S] extends [never] ? string : AiJson>({ kind: "llm.generate", ...args }) }),
 		decision: Object.freeze({ query: <C extends Record<string, string>>(args: DecisionArgs<C>) => ask<Decision<C>>({ kind: "decision.query", ...args }) }),
 	};
 };

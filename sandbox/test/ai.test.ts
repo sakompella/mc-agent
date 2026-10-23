@@ -79,13 +79,12 @@ test("SDK AI calls use clean context, resolve frames and validate structured ans
 		expect(await sdk.llm.generate({ model: "vision", prompt: "what is on screen", images: [seen.value.frame] })).toEqual({ ok: true, value: "a tree" });
 		expect(JSON.stringify(run.requests)).toContain("image/png");
 		run.set({ text: '{"count":3}' });
-		const counted = await sdk.llm.generate({ model: "vision", prompt: "count", schema: Type.Object({ count: Type.Integer() }) });
+		const schema = { type: "object", properties: { count: { type: "integer" } }, required: ["count"], additionalProperties: false };
+		const counted = await sdk.llm.generate({ model: "vision", prompt: "count", schema });
 
 		expect(counted).toEqual({ ok: true, value: { count: 3 } });
-
-		if (counted.ok) expect(counted.value.count + 1).toBe(4);
 		run.set({ text: '{"count":"wrong"}' });
-		expect(await sdk.llm.generate({ model: "vision", prompt: "count", schema: Type.Object({ count: Type.Integer() }) })).toMatchObject({ ok: false, error: { kind: "ModelError" } });
+		expect(await sdk.llm.generate({ model: "vision", prompt: "count", schema })).toMatchObject({ ok: false, error: { kind: "ModelError" } });
 		const before = run.requests.length;
 		expect(await sdk.llm.generate({ model: "nope", prompt: "test" })).toMatchObject({ ok: false, error: { kind: "UnknownAlias" } });
 		expect(await sdk.llm.generate({ model: "vision", prompt: "test", images: ["external-image"] })).toMatchObject({ ok: false, error: { kind: "UnknownFrame" } });
