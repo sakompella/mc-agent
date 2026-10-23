@@ -73,18 +73,53 @@ describe("the REPL, against the game simulator", () => {
 
 	test("an evaluation that times out loses control first: its hold ends at once, and the REPL keeps its state", async () => {
 		const { repl } = t.runtime;
-		const moving = (await repl.eval(evaluation(`void mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 8000 }); await Bun.sleep(200); "moving"`, { takeControl: true }))).unwrap();
+		const timingOut = repl.eval(evaluation(`void mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 8000 }); await Bun.sleep(8000)`, { takeControl: true, timeoutMs: 500 }));
 
-		expect(moving).toMatchObject({ ok: true, activeActions: [{ kind: "move", args: { forward: 1, strafe: 0, durationMs: 8000 } }] });
+		await waitFor(() => t.sim.heldKeys.length > 0);
 		expect(t.sim.heldKeys).toEqual(["forward"]);
-		const timedOut = (await repl.eval(evaluation("await Bun.sleep(8000)", { timeoutMs: 300 }))).unwrap();
-
-		expect(timedOut).toMatchObject({ ok: false, error: { kind: "timeout" } });
+		expect((await timingOut).unwrap()).toMatchObject({ ok: false, error: { kind: "timeout" } });
 		await waitFor(() => t.sim.heldKeys.length === 0, HANDOFF_MS);
 		expect(t.sim.heldKeys).toEqual([]);
 		expect((await repl.eval(evaluation("(await mcsdk.core.control.status()).ok && base"))).unwrap()).toMatchObject({ ok: true, result: 40 });
 		expect((await repl.eval(evaluation(`await mcsdk.core.look({ yaw: 5, pitch: 0 })`))).unwrap()).toMatchObject({ result: { ok: false, error: { kind: "NoControl" } } });
 	});
+
+	test("input an evaluation left in flight goes on after its answer, until the next evaluation starts", async () => {
+		const { repl } = t.runtime;
+		const moving = (await repl.eval(evaluation(`void mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 8000 }); await Bun.sleep(200); "moving"`, { takeControl: true }))).unwrap();
+
+		expect(moving).toMatchObject({ ok: true, activeActions: [{ kind: "move", args: { forward: 1, strafe: 0, durationMs: 8000 } }] });
+		await Bun.sleep(300);
+		expect(t.sim.heldKeys).toEqual(["forward"]);
+		expect((await repl.eval(evaluation("(await mcsdk.core.control.status()).ok"))).unwrap()).toMatchObject({ ok: true, result: true, activeActions: [] });
+		await waitFor(() => t.sim.heldKeys.length === 0, HANDOFF_MS);
+		expect(t.sim.heldKeys).toEqual([]);
+	});
+
+	test("property: however an evaluation is abandoned, its later input never applies, even after a newer evaluation takes control, and its output stays out of that one's logs", async () => {
+		const { repl } = t.runtime;
+
+		await hegel.testAsync(
+			async (tc) => {
+				const how = tc.draw(gs.sampledFrom<"supersede" | "timeout" | "cancel">(["supersede", "timeout", "cancel"]));
+				const lateMs = tc.draw(gs.integers({ minValue: 0, maxValue: 300 }));
+				const abandoned = repl.eval(evaluation(`import { mcsdk } from "mcsdk"; await Bun.sleep(${150 + lateMs}); console.log("late", JSON.stringify(await mcsdk.core.look({ yaw: 17, pitch: 0 }))); "late"`, { takeControl: true, timeoutMs: how === "timeout" ? 100 : 5000 }));
+
+				await Bun.sleep(100);
+
+				if (how === "cancel") await repl.cancel();
+
+				if (how === "timeout") await abandoned;
+				const applied = t.sim.applied.length;
+				const newer = (await repl.eval(evaluation(`await Bun.sleep(${lateMs + 300}); "newer"`, { takeControl: true, supersede: how === "supersede" }))).unwrap();
+
+				expect((await abandoned).unwrap()).toMatchObject({ ok: false, error: { kind: { supersede: "superseded", timeout: "timeout", cancel: "cancelled" }[how] } });
+				expect(newer).toMatchObject({ ok: true, result: "newer", logs: [] });
+				expect(t.sim.applied.length).toBe(applied);
+			},
+			{ testCases: 6 },
+		);
+	}, 60_000);
 
 	test("an evaluation stuck in a loop is killed after its timeout, and the next one starts a new REPL with no state", async () => {
 		const { repl } = t.runtime;

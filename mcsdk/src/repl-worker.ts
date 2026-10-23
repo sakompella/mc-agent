@@ -1,15 +1,17 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { format } from "node:util";
 import vm from "node:vm";
 import { actionsInFlight } from "./client.ts";
-import type { EvalResult, Json, ReplReply, ReplRequest } from "./execution.ts";
+import { type EvalResult, executionToken, type Json, type ReplReply, type ReplRequest } from "./execution.ts";
 import { mcsdk } from "./index.ts";
 
 /**
  * The REPL in the sandbox: `bun run repl-worker.ts WORKSPACE`. It reads one `ReplRequest` per line on stdin and writes one `ReplReply` per line on stdout.
  * Each evaluation is TypeScript run at the top level of this one process, so what it declares stays for the next; `await` and `import` work, and imports resolve as from a file in WORKSPACE.
- * Evaluations are not queued: a new one starts at once beside any still running, and output goes to the newest.
+ * Each evaluation acts as its own execution, named by the token that comes with it, and so does everything its code starts.
+ * Evaluations are not queued: a new one starts at once beside any still running. Output goes to the evaluation whose code wrote it, and is dropped once that one was answered; output from outside any evaluation goes to the newest.
  */
 const [workspace = "/work"] = process.argv.slice(2);
 
@@ -18,14 +20,19 @@ const MAX_LOG_LINES = 1000;
 
 const transpiler = new Bun.Transpiler({ loader: "ts", replMode: true });
 
+/** The evaluation the running code belongs to, for everything its code starts, timers and promises included. */
+const evaluationScope = new AsyncLocalStorage<{ eval: number; token: string }>();
+
+executionToken.current = () => evaluationScope.getStore()?.token ?? "";
+
 const logs = new Map<number, string[]>();
 
 let newest = 0;
 
 const send = (reply: ReplReply): void => void process.stdout.write(`${JSON.stringify(reply)}\n`);
 
-const keep = (text: string): void => {
-	const lines = logs.get(newest);
+const keep = (text: string, evaluation = evaluationScope.getStore()?.eval ?? newest): void => {
+	const lines = logs.get(evaluation);
 
 	if (lines !== undefined && lines.length < MAX_LOG_LINES) lines.push(text);
 };
@@ -82,7 +89,7 @@ createInterface({ input: process.stdin })
 		const request = JSON.parse(line) as ReplRequest;
 
 		if ("ping" in request) send({ repl: "pong", ping: request.ping });
-		else void evaluate(request.eval, request.code);
+		else void evaluationScope.run({ eval: request.eval, token: request.token }, () => evaluate(request.eval, request.code));
 	})
 	.on("close", () => process.exit(0));
 

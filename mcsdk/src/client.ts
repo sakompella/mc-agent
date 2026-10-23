@@ -37,11 +37,10 @@ export type Core = InteractCore & {
 
 export type Mcsdk = { readonly core: Core; readonly waitFor: WaitFor } & ReturnType<typeof aiMembers>;
 
-const inFlight = new WeakMap<Mcsdk, Map<number, { request: GameAction; since: number }>>();
+const inFlight = new WeakMap<Mcsdk, () => ActionSummary[]>();
 
-/** The game actions of `sdk` that have not resolved yet. For the REPL worker, which reports them with each evaluation. */
-export const actionsInFlight = (sdk: Mcsdk): ActionSummary[] =>
-	[...(inFlight.get(sdk)?.values() ?? [])].map(({ request: { kind, ...args }, since }) => ({ kind, args, runningMs: Math.round(performance.now() - since) }));
+/** The game actions of `sdk` that have not resolved yet, of the execution it acts as now. For the REPL worker, which reports them with each evaluation. */
+export const actionsInFlight = (sdk: Mcsdk): ActionSummary[] => inFlight.get(sdk)?.() ?? [];
 
 /** The plumbing error a refusal stands for. A refusal no correct SDK call can get is a bug here, so it throws. */
 const plumbingErrorOf = (refusal: Refusal, reads: readonly HelperRead[]): PlumbingError => {
@@ -70,15 +69,13 @@ const plumbingErrorOf = (refusal: Refusal, reads: readonly HelperRead[]): Plumbi
 };
 
 /**
- * The SDK over one connection to the broker at `socketPath`, bound to the execution whose one-use `token` it sends in `hello`.
- * The connection opens on the first call and holds the process open only while a call waits.
- * A broker that cannot be reached, that hangs up before `hello` is answered, or that refuses `hello` (the execution ended or its token is spent) leaves a closed socket, so that call and every later one is `ClientGone`, as after an execution ends.
+ * One execution's connection to the broker at `socketPath`, bound by the one-use `token` it sends in `hello`.
+ * It opens on the first exchange and holds the process open only while an exchange waits.
+ * A broker that cannot be reached, that hangs up before `hello` is answered, or that refuses `hello` (the execution ended or its token is spent) leaves a closed socket, so that exchange and every later one is `client-gone`, as after an execution ends.
  */
-export const connect = (socketPath: string, token: string): Mcsdk => {
+const brokerConnection = (socketPath: string, token: string) => {
 	const waiting = new Map<string, (answer: Answer) => void>();
-	const acting = new Map<number, { request: GameAction; since: number }>();
 	let sent = 0;
-	let acts = 0;
 	let opened: Promise<Socket> | null = null;
 
 	const hangUp = (): void => {
@@ -139,14 +136,40 @@ export const connect = (socketPath: string, token: string): Mcsdk => {
 			});
 		});
 
+	return {
+		exchange: async (request: Request): Promise<Answer> => exchange(await (opened ??= open()), request),
+		acting: new Map<number, { request: GameAction; since: number }>(),
+	};
+};
+
+/**
+ * The SDK over the broker at `socketPath`. Each call acts as the execution whose token `token()` names when the call is made, over that execution's own connection.
+ * A job's token is fixed. The REPL worker names the token of the evaluation a call comes from, so code left running from an earlier evaluation acts as that evaluation's execution, which has ended.
+ */
+export const connectAs = (socketPath: string, token: () => string): Mcsdk => {
+	const connections = new Map<string, ReturnType<typeof brokerConnection>>();
+	let acts = 0;
+
+	const current = (): ReturnType<typeof brokerConnection> => {
+		const named = token();
+		const known = connections.get(named);
+
+		if (known !== undefined) return known;
+		const opened = brokerConnection(socketPath, named);
+
+		connections.set(named, opened);
+
+		return opened;
+	};
+
 	const call = async (request: Request, reads: readonly HelperRead[] = []): Promise<{ ok: true; result: unknown } | { ok: false; error: PlumbingError }> => {
-		opened ??= open();
-		const answer = await exchange(await opened, request);
+		const answer = await current().exchange(request);
 
 		return answer.ok ? answer : { ok: false, error: plumbingErrorOf(answer.error, reads) };
 	};
 
 	const act = async (request: GameAction): Promise<Outcome<Applied>> => {
+		const { acting } = current();
 		const key = ++acts;
 
 		acting.set(key, { request, since: performance.now() });
@@ -184,14 +207,13 @@ export const connect = (socketPath: string, token: string): Mcsdk => {
 	const sdk: Mcsdk = Object.freeze({
 		core: Object.freeze(core),
 		waitFor: createWaitFor(events, core.observe),
-		...aiMembers(async (request) => {
-			opened ??= open();
-
-			return exchange(await opened, request);
-		}),
+		...aiMembers((request) => current().exchange(request)),
 	});
 
-	inFlight.set(sdk, acting);
+	inFlight.set(sdk, () => [...(connections.get(token())?.acting.values() ?? [])].map(({ request: { kind, ...args }, since }) => ({ kind, args, runningMs: Math.round(performance.now() - since) })));
 
 	return sdk;
 };
+
+/** The SDK as the one execution whose token is `token`. */
+export const connect = (socketPath: string, token: string): Mcsdk => connectAs(socketPath, () => token);

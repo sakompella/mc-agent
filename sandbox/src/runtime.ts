@@ -81,7 +81,8 @@ export type Host = {
 	takeControl(execution: string): Promise<Result<void, RuntimeFailed>>;
 	/** Takes control from `execution` if it holds it: the fence moves, so none of its input in flight applies, and its keys are released. */
 	revoke(execution: string): Promise<void>;
-	start(token: ExecutionToken, command: string[], interactive: boolean): Promise<Result<Container<"pipe">, Refused | BadSpec>>;
+	/** Starts a container running `command` as the execution `token` binds, or, for the REPL, whose evaluations each bring their own, as none. */
+	start(token: ExecutionToken | null, command: string[], interactive: boolean): Promise<Result<Container<"pipe">, Refused | BadSpec>>;
 	/** Stores `text` once under its sha256 in the records. */
 	blob(text: string): BlobRef;
 	/** The log lines an execution sent, from the trace. */

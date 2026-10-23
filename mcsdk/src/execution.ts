@@ -15,8 +15,14 @@ export type EvalResult = {
 	activeActions: ActionSummary[];
 };
 
-/** A line the runtime writes to the REPL worker's stdin: an evaluation of TypeScript, or a check that the worker still answers. */
-export type ReplRequest = { eval: number; code: string } | { ping: number };
+/** A line the runtime writes to the REPL worker's stdin: an evaluation of TypeScript with the token of its own execution, or a check that the worker still answers. */
+export type ReplRequest = { eval: number; token: string; code: string } | { ping: number };
+
+/**
+ * The token of the execution an `mcsdk` call acts as, read at each call: the launcher's `MCSDK_TOKEN`.
+ * The REPL worker replaces `current` with the token of the evaluation the calling code came from.
+ */
+export const executionToken = { current: (): string => process.env.MCSDK_TOKEN ?? "" };
 
 /** A line the REPL worker writes to stdout. Every other line on its stdout is output an evaluation wrote around `console`. */
 export type ReplReply = { repl: "ready" } | { repl: "pong"; ping: number } | { repl: "result"; eval: number; result: Omit<EvalResult, "elapsedMs"> };
