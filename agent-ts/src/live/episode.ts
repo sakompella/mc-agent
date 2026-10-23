@@ -52,6 +52,8 @@ export const MOVEMENT_BACKENDS = ["sonnet", "haiku"] as const;
 
 export type MovementBackend = (typeof MOVEMENT_BACKENDS)[number];
 
+export const movementSpec = (movement: MovementBackend): ModelSpec => (movement === "sonnet" ? SONNET_MEDIUM : HAIKU_MEDIUM);
+
 /**
  * How an episode ended, as the last stdout line says it: the agent claimed it was done, the time ran out, someone stopped it, or a model
  * service refused it for longer than the rate-limit bound (`rate-limit.ts`).
@@ -175,7 +177,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	const dir = runDirectory(REPO_ROOT, label);
 	const stepsFile = options.log ?? join(dir, "steps.jsonl");
 	const instinctName = options.instinct === "haiku" ? "haiku-mock" : options.instinct;
-	const movementSpec = options.movement === "sonnet" ? SONNET_MEDIUM : HAIKU_MEDIUM;
+	const movementModel = movementSpec(options.movement);
 	const mindModel = mindSpec(options.mind);
 
 	const recorder = new RunRecorder(dir, label, {
@@ -194,7 +196,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		action_mode: options.actionMode,
 		instinct: options.instinct,
 		movement: options.movement,
-		controllers: { instinct: instinctName, movement: `${movementSpec.id} ${effortOf(movementSpec)}`, review: `${movementSpec.id} ${effortOf(movementSpec)}`, gui: `${SONNET_LOW.id} ${effortOf(SONNET_LOW)}` },
+		controllers: { instinct: instinctName, movement: `${movementModel.id} ${effortOf(movementModel)}`, review: `${movementModel.id} ${effortOf(movementModel)}`, gui: `${SONNET_LOW.id} ${effortOf(SONNET_LOW)}` },
 		height_grid: options.heightGrid,
 		height_grid_names: options.gridNames,
 		height_grid_ahead: options.gridAhead,
@@ -251,7 +253,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	};
 
 	const scanning = options.scanHandsBackDegrees === null ? <R extends PolicyResult>(policy: ControlPolicy<R>): ControlPolicy<R> => policy : scanHandsBack(options.scanHandsBackDegrees);
-	const inner = scanning(carefulMovement({ readFrame, endpoint, spec: movementSpec, fetch: send }));
+	const inner = scanning(carefulMovement({ readFrame, endpoint, spec: movementModel, fetch: send }));
 	const innerInstinct = scanning(classifierPolicy({ models, model: instinctModel(options.instinct, endpoint.baseUrl), readFrame, timeoutMs: 5000, choices: INSTINCT_CHOICE_SET, stopHandsBack: options.stopHandsBack }));
 
 	/** A world path's policy, with every call recorded with its latency, its usage and cost when the service reported them, even for a failed call. */
@@ -272,7 +274,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	const movement = recorded("movement", `movement-careful-${options.movement}`, inner);
 	const instinct = recorded("instinct", `instinct-${instinctName}`, innerInstinct);
 
-	const innerReview = carefulReview({ readFrame, endpoint, spec: movementSpec, fetch: send });
+	const innerReview = carefulReview({ readFrame, endpoint, spec: movementModel, fetch: send });
 
 	/** Movement's review of cruise, every call recorded under a service that says so. A review makes no step, so its cost goes to no step. */
 	const reviewService = `movement-review-${options.movement}`;
