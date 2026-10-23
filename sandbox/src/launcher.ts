@@ -95,6 +95,8 @@ const FIXED_FLAGS: readonly string[] = [
 	"private",
 	"--http-proxy=false",
 	"--pull=never",
+	"--no-hosts",
+	"--passwd=false",
 ];
 
 /** The files of the directory the launcher writes for one run. Podman reads its configuration from here and nowhere else the caller controls. */

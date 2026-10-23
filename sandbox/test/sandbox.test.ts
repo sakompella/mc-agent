@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { hostname, tmpdir } from "node:os";
+import { hostname, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { checkPodman, ROOTFUL_SOCKET } from "../src/launcher.ts";
 
@@ -45,6 +45,8 @@ type Probed = {
 	cgroup: string;
 	env_names: string[];
 	dev_entries: string[];
+	etc_hosts: string;
+	etc_passwd: string;
 	uid_map: [number, number, number][];
 };
 
@@ -210,6 +212,16 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 		expect(probed.workspace_write).toBeNull();
 		expect((await unshare("cat", join(workspace, "probe-wrote.txt"))).stdout).toBe("written inside the container");
 		expect((await unshare("stat", "-c", "%u:%g", join(workspace, "probe-wrote.txt"))).stdout.trim()).toBe("1000:1000");
+	});
+
+	test("the container's /etc/hosts and /etc/passwd name neither the host, a host address nor the host user", () => {
+		const hosts = probed.etc_hosts.split("\n").map((line) => line.replace(/#.*/, "").trim().split(/\s+/)).filter((fields) => fields[0] !== "");
+		const passwd = probed.etc_passwd.split("\n").map((line) => line.split(":"));
+
+		expect(hosts.flatMap((fields) => fields.slice(1))).not.toContain(hostname());
+		expect(hosts.map(([address]) => address).filter((address) => !(address?.startsWith("127.") || address === "::1"))).toEqual([]);
+		expect(passwd.map(([name]) => name)).not.toContain(userInfo().username);
+		expect(passwd.map((fields) => fields[5])).not.toContain(userInfo().homedir);
 	});
 
 	test("the root filesystem is read-only", () => {

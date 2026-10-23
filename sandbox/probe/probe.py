@@ -148,6 +148,8 @@ def main(loopback_port):
         "cgroup": read("/proc/self/cgroup"),
         "env_names": sorted(os.environ),
         "dev_entries": sorted(os.listdir("/dev")),
+        "etc_hosts": read("/etc/hosts"),
+        "etc_passwd": read("/etc/passwd"),
     }
 
 
