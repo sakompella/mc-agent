@@ -58,8 +58,6 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **idle wake**: the turn the mind gets when nothing is delegated and nothing has reached it for 30 s, or for the wait the mind chose with its `reconsider` tool (`mind-idle` in the journal).
 - **review**: movement's look-in while cruise mode runs: a request at most every 5 s with two answers, keep cruise or take over (switch to careful). It holds no input (ADR-0037).
 - **height grid**: the optional table of ground heights in front of `lamo`, five rows of 5 columns ahead (up to 10 with `--grid-ahead`, a test switch), with an optional leading rank 0 for the agent's own column and those beside it (`--grid-from 0`, default 1), built only from what the screen shows (ADR-0030). By default each cell may also carry the display name of what the grid's rays met on top of that column, and a fluid cell shows its name alone (ADR-0030).
-- **continual harness**: the agent's stored notes and memories, edited during play by **refinement passes**. Deferred: not built for now (ADR-0028).
-- **refinement pass**: one round of reading recent play and making small, logged edits to the continual harness.
 - **crosshair target**: the optional name of the block, fluid or entity under the crosshair, with its distance in whole blocks up to 12; past that, the name only. Switched per run with `--crosshair` (ADR-0030).
 - **entities in view**: the optional list of entities the frame draws, nearest first: kind, where on the screen (fifths across, thirds down) and distance in whole blocks up to 12. Switched per run with `--entities` (ADR-0030).
 - **entity**: a mob, player, dropped item or other non-block thing in the world. _Avoid_: object.

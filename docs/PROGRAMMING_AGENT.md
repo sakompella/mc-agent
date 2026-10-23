@@ -88,4 +88,4 @@ Checked on 2026-10-22 against the Mojang manifest, Fabric meta, PaperMC and Modr
 
 ## Open questions
 
-- When the new agent becomes the default, ADR-0020, ADR-0021, ADR-0023, ADR-0024, ADR-0028, ADR-0033 and ADR-0013 need updating or deleting.
+- When the new agent becomes the default, ADR-0020, ADR-0021, ADR-0023, ADR-0024, ADR-0033 and ADR-0013 need updating or deleting.
