@@ -56,9 +56,9 @@ nix develop -c bun sandbox/src/cli.ts load "$LAMO/tmp/sandbox-runtime"
 nix develop -c bun sandbox/src/cli.ts load "$LAMO/tmp/sandbox-probe"
 ```
 
-Set the output paths to any writable location if `$LAMO` is unset. The runtime image is `localhost/lamo-sandbox:latest`, the default in the commands above and the program container tests. It contains Bun, its library closure and `mcsdk` with its README. It has no Nix executable or system package manager. The launcher mounts the run's recorded SDK and docs over the baked copies so a run uses its recorded revision. The image sets no entrypoint, so the launcher chooses each command.
+Set the output paths to any writable location if `$LAMO` is unset. The runtime image is `localhost/lamo-sandbox:latest`. `image.json` defines its name and tag for the Nix build, CLI default and liveeval programming agent. The program container tests use the same image. It contains Bun, its library closure and `mcsdk` with its README. It has no Nix executable or system package manager. The launcher mounts the run's recorded SDK and docs over the baked copies so a run uses its recorded revision. The image sets no entrypoint, so the launcher chooses each command.
 
-`localhost/lamo-sandbox-probe:latest` adds Python and coreutils for the syscall probe. Only the isolation tests use it; jobs and the REPL use the smaller runtime image. `LAMO_SANDBOX_BUN_IMAGE` and `LAMO_SANDBOX_TEST_IMAGE` can override the corresponding test images. Image names use a fixed local tag; rebuild and load after changing the SDK or the pin.
+`localhost/lamo-sandbox-probe:latest` adds Python and coreutils for the syscall probe. Only the isolation tests use it; jobs and the REPL use the smaller runtime image. `LAMO_SANDBOX_BUN_IMAGE` and `LAMO_SANDBOX_TEST_IMAGE` can override the corresponding test images. Image names use a fixed local tag; rebuild and load after changing the pin. SDK changes take effect through the run's read-only mounts without an image rebuild.
 
 ## program run
 
@@ -70,7 +70,7 @@ Set the output paths to any writable location if `$LAMO` is unset. The runtime i
 
 The bridge port takes a native mod session with a 1000 ms lease and renews it every 300 ms, including while the broker is idle. Transient renewal failures retry within the remaining lease. Losing the lease reports `control_lost`; it never takes control again. If the broker dies, the mod releases input by the lease expiry on its next tick. Normal shutdown releases the session. Mods without `/control/status` use the bridge port's legacy emulation.
 
-It then takes the game's control session through the bridge at `--bridge` with the token in `--token-file`, starts the runtime (below) and runs the program as one job that takes control. When the job ends it prints the job's stdout and stderr, stops the runtime and exits with the program's status. SIGINT or SIGTERM cancels the job. Use the Nix-built runtime image described below.
+It then takes the game's control session through the bridge at `--bridge` with the token in `--token-file`, starts the runtime (below) and runs the program as one job that takes control. When the job ends it prints the job's stdout and stderr, stops the runtime and exits with the program's status. SIGINT or SIGTERM cancels the job. Use the Nix-built runtime image described above.
 
 Keep the workspace and `control/` apart: only the workspace is mounted, so the trace file and the sockets stay out of the container. The trace file is opened once with `O_NOFOLLOW` (a symlink at that path is refused) and written through that descriptor, and one inside the workspace is refused. The broker makes the sandbox socket mode 0666 (the container user is a different uid on the host) and the runtime socket 0600, and refuses to start unless their directory is closed to group and others.
 

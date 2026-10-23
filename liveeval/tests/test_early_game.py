@@ -783,6 +783,8 @@ class ProgrammingAgentFlow(Sandbox):
         self.assertEqual(given["argv"][-1], "Make a stone pickaxe.")
         self.assertEqual((flags["--run-id"], flags["--player"], flags["--server"], flags["--seconds"], flags["--disable-tool"]), (result["run_id"], run.PLAYER, "mc.example:25570", "1800", "say"))
         self.assertEqual((flags["--bridge"], flags["--token-file"]), (run.SET.bridge_url, str(run.SET.bridge_token_file)))
+        image = json.loads((run.ROOT / "sandbox" / "image.json").read_text())
+        self.assertEqual(flags["--image"], f"{image['name']}:{image['tag']}")
         self.assertEqual(given["ai"]["aliases"]["main"], {"route": "claude", "model": "claude-opus-5-5"})
         self.assertIn("PATH", given["env"])
         self.assertFalse(set(evaluators) & set(given["env"]))

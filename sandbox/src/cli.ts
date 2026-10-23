@@ -10,14 +10,15 @@ import { TOOL_NAMES, type ToolName } from "./main-loop.ts";
 import { runProgram } from "./program.ts";
 import { newRunId } from "./runtime.ts";
 import { hardenedText, pinTag } from "./seccomp.ts";
+import sandboxImage from "../image.json";
 
 const USAGE = `usage:
   bun src/cli.ts seccomp           print the hardened seccomp profile
   bun src/cli.ts seccomp-pin TAG   vendor the profile of a containers/common tag and write the pin
-  bun src/cli.ts program run --runs-root DIR --image IMAGE --bridge URL --token-file FILE [--run-id ID] [--ai-config FILE] [--player NAME] [--server ADDRESS] PROGRAM.ts
+  bun src/cli.ts program run --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--ai-config FILE] [--player NAME] [--server ADDRESS] PROGRAM.ts
                                    make the run DIR/ID, start the broker on the bridge at URL with the token in FILE,
                                    and run PROGRAM.ts in a sandbox container until it ends; exit with its status
-  bun src/cli.ts agent --runs-root DIR --image IMAGE --bridge URL --token-file FILE [--ai-config FILE] [--model ALIAS] [--seconds N] [--run-id ID] [--player NAME] [--server ADDRESS] [--disable-tool NAME]... OBJECTIVE...
+  bun src/cli.ts agent --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--ai-config FILE] [--model ALIAS] [--seconds N] [--run-id ID] [--player NAME] [--server ADDRESS] [--disable-tool NAME]... OBJECTIVE...
                                    run the programming agent on OBJECTIVE for N seconds (default 600), its main loop on the model
                                    ALIAS of FILE (default main; without FILE, main is claude-sonnet-5-5 on claude);
                                    each line on stdin reaches it as a user message
@@ -36,7 +37,7 @@ const { positionals, values } = parseArgs({
 		docs: { type: "string" },
 		sdk: { type: "string" },
 		socket: { type: "string" },
-		image: { type: "string" },
+		image: { type: "string", default: `${sandboxImage.name}:${sandboxImage.tag}` },
 		"runs-root": { type: "string" },
 		bridge: { type: "string" },
 		"token-file": { type: "string" },

@@ -9,8 +9,9 @@ import { checkPodman, imageRef, launch } from "../src/launcher.ts";
 import { runProgram } from "../src/program.ts";
 import { type Launch, startRuntime } from "../src/runtime.ts";
 import { readTrace, runIn, SIM_ABOUT, SIM_SET, statePodman } from "./support.ts";
+import sandboxImage from "../image.json";
 
-const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? "localhost/lamo-sandbox:latest";
+const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? `${sandboxImage.name}:${sandboxImage.tag}`;
 
 const skipReason = async (): Promise<string | null> => {
 	if (Bun.which("podman", { PATH: process.env.PATH ?? "" }) === null) return "podman is not on PATH";
