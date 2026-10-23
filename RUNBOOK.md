@@ -304,10 +304,11 @@ export XDG_CONFIG_HOME=$LAMO/config XDG_RUNTIME_DIR=$LAMO/tmp/sbx/run    # no sy
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 export LD_LIBRARY_PATH=$(nix build --no-link --print-out-paths nixpkgs#stdenv.cc.cc.lib)/lib    # Hegel's native library needs libstdc++
 (cd sandbox && nix shell nixpkgs#bun -c bash -c 'bun install && bun run check && bun test --timeout 60000')
-podman pull docker.io/library/python:3.13-alpine                                # once; the container tests skip without the image
+podman pull docker.io/library/python:3.13-alpine && podman save --output $LAMO/tmp/python.tar docker.io/library/python:3.13-alpine
+(cd sandbox && nix shell nixpkgs#bun -c bun src/cli.ts load $LAMO/tmp/python.tar)    # once; the container tests skip without the image in the launcher's store
 ```
 
-podman is the system's (`/run/current-system/sw/bin/podman`). Its storage lands in `~/lamo/share/containers/storage`. The launcher refuses the rootful podman, but the user `USER` is in the `podman` group, which can call the rootful socket directly, and that is root; closing it needs a NixOS change by the user.
+podman is the system's (`/run/current-system/sw/bin/podman`). Plain podman keeps its storage in `~/lamo/share/containers/storage`; the launcher keeps its own in `sandbox/.podman/storage` and runs only images loaded there. The launcher refuses the rootful podman, but the user `USER` is in the `podman` group, which can call the rootful socket directly, and that is root; closing it needs a NixOS change by the user.
 
 ## Switch the server host
 
