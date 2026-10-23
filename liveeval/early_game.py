@@ -280,19 +280,24 @@ class Agent:
         }
 
 
+def recorded_cost(usage: object) -> float | None:
+    if not isinstance(usage, dict):
+        return None
+    cost = usage["cost"].get("total") if isinstance(usage.get("cost"), dict) else usage.get("costUsd")
+    return cost if isinstance(cost, (int, float)) else None
+
+
 def model_use(calls: Path) -> dict:
     """What the run's `calls.jsonl` records: `mind_turns` is its lines of service `mind`, `model_calls` its lines by service, `cost_usd` the sum of
-    the `usage.cost.total` the calls recorded, None when none did. All None for an agent that writes no such file."""
+    the cost the calls recorded, None when none did. The mind records pi-ai's `usage.cost.total`; the controllers record `usage.costUsd`.
+    All None for an agent that writes no such file."""
     if not calls.exists():
         return {"mind_turns": None, "model_calls": None, "cost_usd": None}
     lines = [json.loads(line) for line in calls.read_text().splitlines() if line.strip()]
     by_service: dict[str, int] = {}
-    costs = []
+    costs = [cost for line in lines if (cost := recorded_cost(line.get("usage"))) is not None]
     for line in lines:
         by_service[line["service"]] = by_service.get(line["service"], 0) + 1
-        usage = line.get("usage")
-        if isinstance(usage, dict) and isinstance(usage.get("cost"), dict) and isinstance(usage["cost"].get("total"), (int, float)):
-            costs.append(usage["cost"]["total"])
     return {"mind_turns": by_service.get("mind", 0), "model_calls": by_service, "cost_usd": sum(costs) if costs else None}
 
 
