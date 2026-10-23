@@ -2,15 +2,16 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { Result } from "better-result";
-import { startBroker, traceFile } from "./broker.ts";
+import { openTraceFile, startBroker } from "./broker.ts";
 import { type BadSpec, hostPath, imageRef, launch, type SandboxSpec, workspaceUnder } from "./launcher.ts";
 import { hardenedText, pinTag } from "./seccomp.ts";
 
 const USAGE = `usage:
   bun src/cli.ts seccomp           print the hardened seccomp profile
   bun src/cli.ts seccomp-pin TAG   vendor the profile of a containers/common tag and write the pin
-  bun src/cli.ts broker --socket PATH --trace FILE [--run-id ID]
-                                   serve the broker on a unix socket, appending log requests to FILE, until SIGINT or SIGTERM
+  bun src/cli.ts broker --workspace DIR --socket PATH --trace FILE [--run-id ID]
+                                   serve the broker on a unix socket, appending log requests to FILE, until SIGINT or SIGTERM.
+                                   FILE must not be inside DIR, the container's workspace, and must not be a symlink
   bun src/cli.ts launch --workspace-root DIR --workspace DIR --socket PATH --image IMAGE [-- COMMAND...]
                                    run COMMAND in a sandbox container; exit with its status.
                                    DIR for --workspace must be a real directory below --workspace-root: podman
@@ -56,18 +57,27 @@ const runSeccompPin = async (tag: string | undefined): Promise<number> => {
 const runBroker = async (): Promise<number> => {
 	const socketPath = values.socket;
 	const tracePath = values.trace;
+	const workspace = values.workspace;
 
-	if (socketPath === undefined || tracePath === undefined) return failed(USAGE);
+	if (socketPath === undefined || tracePath === undefined || workspace === undefined) return failed(USAGE);
 
 	for (const dir of new Set([dirname(socketPath), dirname(tracePath)])) mkdirSync(dir, { recursive: true, mode: 0o700 });
-	const broker = startBroker(socketPath, traceFile(tracePath, values["run-id"] ?? crypto.randomUUID(), () => new Date()));
+	const trace = openTraceFile(tracePath, workspace, values["run-id"] ?? crypto.randomUUID(), () => new Date());
 
-	if (broker.isErr()) return failed(broker.error.message);
+	if (trace.isErr()) return failed(trace.error.message);
+	const broker = startBroker(socketPath, trace.value);
+
+	if (broker.isErr()) {
+		trace.value.close();
+
+		return failed(broker.error.message);
+	}
 	console.log(`listening ${socketPath}`);
 	await new Promise<void>((done) => {
 		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => done());
 	});
 	broker.value.stop();
+	trace.value.close();
 
 	return 0;
 };

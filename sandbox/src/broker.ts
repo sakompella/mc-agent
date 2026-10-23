@@ -1,26 +1,47 @@
-import { appendFileSync, chmodSync, rmSync, statSync } from "node:fs";
-import { dirname } from "node:path";
+import { chmodSync, closeSync, constants, openSync, realpathSync, rmSync, statSync, writeSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
+import { isInside } from "./paths.ts";
 import { ProtocolError, parseRequest, type Request, type Response } from "./protocol.ts";
 
 /** Where `log` requests go. It returns the record's number in the run, from 1. */
 export type Trace = { append: (event: string, fields: Record<string, string | number | boolean | null>) => Result<number, ProtocolError> };
 
-/** A trace that appends one JSON line per record to a file: time, run id, number, event and fields. */
-export const traceFile = (path: string, runId: string, now: () => Date): Trace => {
+export class TraceNotOpened extends TaggedError("TraceNotOpened")<{ message: string }> {}
+
+export type TraceFile = Trace & { close: () => void };
+
+const APPEND_NOFOLLOW = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW;
+
+/**
+ * A trace that appends one JSON line per record to a file: time, run id, number, event and fields.
+ * The file is opened once, without following a symlink, and written through that descriptor, so nothing that later replaces the path changes where records go.
+ * A trace file inside `workspace`, the one directory the container can write, is refused.
+ */
+export const openTraceFile = (path: string, workspace: string, runId: string, now: () => Date): Result<TraceFile, TraceNotOpened> => {
+	const refuse = (why: string): Result<TraceFile, TraceNotOpened> => Result.err(new TraceNotOpened({ message: `trace file ${path} ${why}` }));
+	const where = Result.try(() => ({ trace: join(realpathSync(dirname(resolve(path))), basename(path)), workspace: realpathSync(workspace) }));
+
+	if (where.isErr()) return refuse(`or the workspace ${workspace} cannot be resolved`);
+
+	if (isInside(where.value.workspace, where.value.trace)) return refuse(`is inside the workspace ${workspace}`);
+	const fd = Result.try(() => openSync(path, APPEND_NOFOLLOW, 0o600));
+
+	if (fd.isErr()) return refuse("cannot be opened for appending; a symlink is refused");
 	let seq = 0;
 
-	return {
+	return Result.ok({
+		close: () => closeSync(fd.value),
 		append: (event, fields) => {
 			const line = `${JSON.stringify({ ts: now().toISOString(), run: runId, seq: seq + 1, kind: "log", event, fields })}\n`;
-			const written = Result.try(() => appendFileSync(path, line, { mode: 0o600 }));
+			const written = Result.try(() => writeSync(fd.value, line));
 
 			if (written.isErr()) return Result.err(new ProtocolError({ code: "trace-failed", message: "the trace file could not be written", id: null }));
 			seq += 1;
 
 			return Result.ok(seq);
 		},
-	};
+	});
 };
 
 const answer = (request: Request, trace: Trace): Response => {
@@ -57,7 +78,7 @@ type Connection = { pending: string; decoder: TextDecoder };
 
 /**
  * Listen on a unix socket. The socket is mode 0666 so the container's mapped uid can connect, so its directory must be private to the host user: a directory open to group or others is refused.
- * The trace file belongs outside the workspace; the broker only writes where it is told.
+ * The trace file belongs outside the workspace; `openTraceFile` refuses one inside it.
  */
 export const startBroker = (socketPath: string, trace: Trace): Result<Broker, BrokerNotStarted> => {
 	const dirMode = Result.try(() => statSync(dirname(socketPath)).mode);

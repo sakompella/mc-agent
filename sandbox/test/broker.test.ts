@@ -1,11 +1,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Result } from "better-result";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { respond, startBroker, type Trace, traceFile } from "../src/broker.ts";
+import { openTraceFile, respond, startBroker, type Trace } from "../src/broker.ts";
 import { KINDS, type Response } from "../src/protocol.ts";
 
 type Fields = Record<string, string | number | boolean | null>;
@@ -99,11 +99,20 @@ describe("what the broker answers", () => {
 const dirs: string[] = [];
 
 const privateDir = (): string => {
-	const dir = mkdtempSync(join(tmpdir(), "broker-test-"));
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), "broker-test-")));
 
 	dirs.push(dir);
 
 	return dir;
+};
+
+/** A directory for a workspace, apart from the one the trace file is in. */
+const workspaceDir = (): string => {
+	const dir = privateDir();
+
+	mkdirSync(join(dir, "workspace"));
+
+	return join(dir, "workspace");
 };
 
 afterAll(() => {
@@ -145,7 +154,7 @@ describe("the broker on a unix socket", () => {
 	test("answers ping and log, and writes the trace file beside the socket, one JSON line per log", async () => {
 		const dir = privateDir();
 		const tracePath = join(dir, "trace.jsonl");
-		const broker = startBroker(join(dir, "broker.sock"), traceFile(tracePath, "run-1", () => new Date("2026-10-22T12:00:00Z"))).unwrap();
+		const broker = startBroker(join(dir, "broker.sock"), openTraceFile(tracePath, workspaceDir(), "run-1", () => new Date("2026-10-22T12:00:00Z")).unwrap()).unwrap();
 		const lines = await exchange(broker.socketPath, [`${JSON.stringify({ id: "a", kind: "ping" })}\n${JSON.stringify({ id: "b", kind: "log", event: "probe.start", fields: { n: 1 } })}\n`], 2);
 
 		broker.stop();
@@ -199,5 +208,67 @@ describe("the broker on a unix socket", () => {
 
 		broker.stop();
 		expect(() => statSync(broker.socketPath)).toThrow();
+	});
+});
+
+describe("the trace file", () => {
+	const record = (trace: Trace): void => void trace.append("probe.event", {});
+
+	test("a symlink at the trace path is refused, and what it points to is left alone", () => {
+		const dir = privateDir();
+		const target = join(dir, "target");
+
+		writeFileSync(target, "kept\n");
+		symlinkSync(target, join(dir, "trace.jsonl"));
+
+		expect(openTraceFile(join(dir, "trace.jsonl"), workspaceDir(), "r", () => new Date()).isErr()).toBe(true);
+		expect(readFileSync(target, "utf8")).toBe("kept\n");
+	});
+
+	test("records go to the file that was opened, even if the path is later replaced by a symlink", () => {
+		const dir = privateDir();
+		const target = join(dir, "target");
+		const tracePath = join(dir, "trace.jsonl");
+		const trace = openTraceFile(tracePath, workspaceDir(), "r", () => new Date()).unwrap();
+
+		record(trace);
+		rmSync(tracePath);
+		writeFileSync(target, "kept\n");
+		symlinkSync(target, tracePath);
+		record(trace);
+		trace.close();
+
+		expect(readFileSync(target, "utf8")).toBe("kept\n");
+	});
+
+	test("a trace path inside the workspace is refused, however the path reaches it", () => {
+		const workspace = workspaceDir();
+		const elsewhere = privateDir();
+
+		mkdirSync(join(workspace, "sub"));
+		symlinkSync(workspace, join(elsewhere, "into-workspace"));
+
+		for (const path of [join(workspace, "trace.jsonl"), join(workspace, "sub", "trace.jsonl"), join(workspace, "sub", "..", "trace.jsonl"), join(elsewhere, "into-workspace", "trace.jsonl")]) {
+			expect(openTraceFile(path, workspace, "r", () => new Date()).isErr()).toBe(true);
+		}
+
+		expect(() => statSync(join(workspace, "trace.jsonl"))).toThrow();
+		expect(openTraceFile(join(elsewhere, "trace.jsonl"), workspace, "r", () => new Date()).isOk()).toBe(true);
+		expect(openTraceFile(`${workspace}-trace.jsonl`, workspace, "r", () => new Date()).isOk()).toBe(true);
+	});
+
+	test("the broker command refuses to start when its trace file is inside the workspace", async () => {
+		const workspace = workspaceDir();
+		const control = privateDir();
+		const proc = Bun.spawn([process.execPath, "src/cli.ts", "broker", "--workspace", workspace, "--socket", join(control, "broker.sock"), "--trace", join(workspace, "trace.jsonl")], {
+			cwd: join(import.meta.dir, ".."),
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+
+		expect(code).toBe(1);
+		expect(stderr).toContain("is inside the workspace");
+		expect(() => statSync(join(control, "broker.sock"))).toThrow();
 	});
 });

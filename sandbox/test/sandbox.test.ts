@@ -114,7 +114,7 @@ const startRun = async (hostPort: number, env: NodeJS.ProcessEnv): Promise<Run> 
 	mkdirSync(workspace, { mode: 0o700 });
 	mkdirSync(dirname(socketPath), { mode: 0o700 });
 	copyFileSync(join(SANDBOX_DIR, "probe/probe.py"), join(workspace, "probe.py"));
-	const broker = Bun.spawn(cli("broker", "--socket", socketPath, "--trace", tracePath, "--run-id", "sandbox-test"), { cwd: SANDBOX_DIR, stdout: "pipe" });
+	const broker = Bun.spawn(cli("broker", "--workspace", workspace, "--socket", socketPath, "--trace", tracePath, "--run-id", "sandbox-test"), { cwd: SANDBOX_DIR, stdout: "pipe" });
 
 	await broker.stdout.getReader().read();
 
