@@ -336,6 +336,7 @@ def put_back(rcon, contestant: Contestant) -> None:
         contestant.stop()
     finally:
         rcon.command(f"tp {contestant.player} {run.SPAWN_POSE}")
+        rcon.command(f"clear {contestant.player}")  # what the run gave or made is not carried into later runs
         try:
             run.restore_world(rcon)
         finally:

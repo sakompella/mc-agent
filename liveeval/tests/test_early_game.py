@@ -207,10 +207,9 @@ class HumanFlow(Sandbox):
         self.assertEqual((result["seconds"], result["end"]), (600, "time"))
 
     def test_a_player_who_had_the_table_and_its_advancement_before_starts_from_nothing(self):
-        result, world = self.play("table", Human(HUMAN), [at(3, give("minecraft:oak_log"))], seconds=10)
+        result, _ = self.play("table", Human(HUMAN), [at(3, give("minecraft:oak_log"))], seconds=10)
         self.assertFalse(result["done"])
-        self.assertNotIn("crafting_table", result["milestones"])
-        self.assertEqual(world.inventory, {"minecraft:oak_log": 1})
+        self.assertEqual(result["milestones"], {"log": 3.0})
 
     def test_a_clear_that_did_not_take_stops_the_run_before_anyone_plays_and_the_arena_is_still_restored(self):
         clock = FakeClock()
@@ -493,6 +492,11 @@ class AgentFlow(Sandbox):
         lamo = FakeWorld(FakeClock(0.05), TABLE_RUN, player=run.PLAYER)
         self.play("table", self.agent(), world=lamo)
         self.assertEqual(lamo.respawn, ORIGINAL_SPAWN.replace(HUMAN, run.PLAYER))
+
+    def test_the_agents_player_carries_nothing_of_the_run_afterwards(self):
+        result, world = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
+        self.assertTrue(result["done"])
+        self.assertEqual(world.inventory, {})
 
     def test_an_agent_that_ignores_sigterm_is_killed_after_the_grace_and_the_arena_is_still_restored(self):
         agent = self.agent("--deaf")
