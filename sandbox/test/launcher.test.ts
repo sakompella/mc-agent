@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import * as hegel from "@hegeldev/hegel";
@@ -19,6 +19,8 @@ import {
 	refusalOfPodman,
 	ROOTFUL_SOCKET,
 	type SandboxSpec,
+	type StateDir,
+	stateDirAt,
 	WORKSPACE_MOUNT,
 	type Workspace,
 	workspaceUnder,
@@ -120,12 +122,15 @@ describe("the podman command line", () => {
 describe("podman's configuration", () => {
 	const CALLER_NAMES = ["HOME", "PATH", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "PODMAN_USERNS", "CONTAINERS_CONF", "CONTAINERS_CONF_OVERRIDE", "CONTAINERS_STORAGE_CONF", "CONTAINERS_REGISTRIES_CONF", "CONTAINER_HOST", "HTTP_PROXY", "https_proxy", "LD_PRELOAD"];
 
-	const CALLER = { path: "/bin", runtimeDir: "/run/u", dataHome: "/data" };
+	const CALLER = { path: "/bin", dataHome: "/data" };
 
-	test("podman's environment is the caller's PATH and runtime directory, and the launcher's directory for everything it reads as configuration", () => {
-		expect<Record<string, string>>(podmanEnv(CALLER, CANON_CONFIG)).toEqual({
+	// SAFETY: only formatted into the environment and config files; nothing is made there.
+	const STATE = "/h/state" as StateDir;
+
+	test("podman's environment is the caller's PATH, a runtime directory in the launcher's state, and the launcher's directory for everything it reads as configuration", () => {
+		expect<Record<string, string>>(podmanEnv(CALLER, CANON_CONFIG, STATE)).toEqual({
 			PATH: "/bin",
-			XDG_RUNTIME_DIR: "/run/u",
+			XDG_RUNTIME_DIR: "/h/state/run",
 			HOME: "/h/podman",
 			XDG_CONFIG_HOME: "/h/podman",
 			CONTAINERS_CONF: "/h/podman/containers.conf",
@@ -134,25 +139,27 @@ describe("podman's configuration", () => {
 		});
 	});
 
-	test("of the caller's environment only PATH, XDG_RUNTIME_DIR and the data directory count, whatever else it sets", () => {
+	test("of the caller's environment only PATH and the data directory count, whatever else it sets", () => {
 		hegel.test((tc) => {
 			const caller = Object.fromEntries(tc.draw(gs.arrays(gs.tuples(gs.sampledFrom(CALLER_NAMES), gs.text({ minSize: 1, maxSize: 20 })), { maxSize: CALLER_NAMES.length })));
 			const parsed = podmanCallerOf(caller);
 			const dataHome = caller.XDG_DATA_HOME ?? (caller.HOME === undefined ? undefined : join(caller.HOME, ".local", "share"));
 
-			if (caller.XDG_RUNTIME_DIR === undefined || dataHome === undefined) expect(parsed.isErr()).toBe(true);
-			else expect(parsed.unwrap()).toEqual({ path: caller.PATH ?? "", runtimeDir: caller.XDG_RUNTIME_DIR, dataHome });
+			if (dataHome === undefined) expect(parsed.isErr()).toBe(true);
+			else expect(parsed.unwrap()).toEqual({ path: caller.PATH ?? "", dataHome });
 		});
 	});
 
-	test("the config files hold the storage roots and the hooks directory as written, whatever characters the paths have", () => {
+	test("the config files hold the store, the launcher's state and the hooks directory as written, whatever characters the paths have", () => {
 		hegel.test((tc) => {
-			const caller = { path: "/bin", runtimeDir: `/${tc.draw(gs.text({ minSize: 1 }))}`, dataHome: `/${tc.draw(gs.text({ minSize: 1 }))}` };
+			const caller = { path: "/bin", dataHome: `/${tc.draw(gs.text({ minSize: 1 }))}` };
+			// SAFETY: only formatted into the files.
+			const state = `/${tc.draw(gs.text({ minSize: 1 }))}` as StateDir;
 			const configDir = path(`/p/${drawSegments(tc)}`);
-			const files = podmanConfigFiles(configDir, caller);
+			const files = podmanConfigFiles(configDir, caller, state);
 
-			expect(Bun.TOML.parse(files["storage.conf"])).toEqual({ storage: { driver: "overlay", graphroot: join(caller.dataHome, "containers", "storage"), runroot: join(caller.runtimeDir, "containers") } });
-			expect(Bun.TOML.parse(files["containers.conf"])).toEqual({ engine: { hooks_dir: [join(configDir, "hooks.d")] } });
+			expect(Bun.TOML.parse(files["storage.conf"])).toEqual({ storage: { driver: "overlay", graphroot: join(caller.dataHome, "containers", "storage"), runroot: join(state, "run", "containers") } });
+			expect(Bun.TOML.parse(files["containers.conf"])).toEqual({ engine: { hooks_dir: [join(configDir, "hooks.d")], static_dir: join(state, "libpod"), volume_path: join(state, "volumes") } });
 			expect([files["registries.conf"], files["mounts.conf"]]).toEqual(["", ""]);
 		});
 	});
@@ -201,13 +208,15 @@ describe("refusing the rootful podman", () => {
 		}
 	});
 
-	test("podman is accepted only if it runs containers itself, rootless, with the launcher's storage.conf", () => {
+	test("podman is accepted only if it runs containers itself, rootless, with the launcher's storage.conf and runroot", () => {
 		hegel.test((tc) => {
 			const rootless = tc.draw(gs.booleans());
 			const serviceIsRemote = tc.draw(gs.booleans());
 			const configFile = tc.draw(gs.sampledFrom(["/h/podman/storage.conf", "/home/u/.config/containers/storage.conf", "/etc/containers/storage.conf"]));
+			const runRoot = tc.draw(gs.sampledFrom(["/h/state/run/containers", "/run/user/1000/containers"]));
+			const info = { host: { security: { rootless }, serviceIsRemote }, store: { configFile, runRoot } };
 
-			expect(refusalOfPodman({ host: { security: { rootless }, serviceIsRemote }, store: { configFile } }, "/h/podman/storage.conf") === null).toBe(rootless && !serviceIsRemote && configFile === "/h/podman/storage.conf");
+			expect(refusalOfPodman(info, "/h/podman/storage.conf", "/h/state/run/containers") === null).toBe(rootless && !serviceIsRemote && configFile === "/h/podman/storage.conf" && runRoot === "/h/state/run/containers");
 		});
 	});
 
@@ -254,5 +263,29 @@ describe("the workspace root", () => {
 	test("a relative root or workspace is refused", () => {
 		expect(workspaceUnder("runs", inside).isErr()).toBe(true);
 		expect(workspaceUnder(root, "run-1/workspace").isErr()).toBe(true);
+	});
+});
+
+describe("the launcher's state directory", () => {
+	const scratch = realpathSync(mkdtempSync(join(tmpdir(), "launcher-state-")));
+
+	afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+	test("is made with its runtime directory, both closed to everyone else", () => {
+		const state = stateDirAt(join(scratch, "new", "state")).unwrap();
+
+		expect([statSync(state).mode & 0o777, statSync(join(state, "run")).mode & 0o777]).toEqual([0o700, 0o700]);
+	});
+
+	test("is refused when it is open to others or a symlink", () => {
+		const open = join(scratch, "open");
+		const link = join(scratch, "link");
+
+		mkdirSync(open);
+		chmodSync(open, 0o755);
+		symlinkSync(stateDirAt(join(scratch, "real")).unwrap(), link);
+
+		expect(stateDirAt(open).isErr()).toBe(true);
+		expect(stateDirAt(link).isErr()).toBe(true);
 	});
 });

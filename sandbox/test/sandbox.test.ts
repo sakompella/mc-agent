@@ -92,6 +92,42 @@ const runIn = async (command: string[], env: NodeJS.ProcessEnv = hostEnv()): Pro
 
 const cli = (...args: string[]): string[] => [process.execPath, "src/cli.ts", ...args];
 
+/** The first subordinate range /etc/subuid or /etc/subgid gives the host user. */
+const subordinateRange = (file: string) => {
+	const [, first, count] = readFileSync(file, "utf8").split("\n").map((line) => line.split(":")).find(([owner]) => owner === userInfo().username || owner === String(HOST_UID)) ?? [];
+
+	return { first: Number(first), count: Number(count) };
+};
+
+/**
+ * A process in a new user and mount namespace whose uid and gid 1000 are the host user's own uid and group, with the rest subordinate, as a planted pause process would have.
+ * shadow's newuidmap lets a user map their own ids. The caller kills it.
+ */
+const hostMappedNamespace = async (): Promise<Bun.Subprocess> => {
+	const holder = Bun.spawn(["unshare", "--user", "--mount", "sleep", "infinity"]);
+
+	while (readFileSync(`/proc/${holder.pid}/comm`, "utf8").trim() !== "sleep") await Bun.sleep(10);
+
+	for (const [tool, file, own] of [["newuidmap", "/etc/subuid", HOST_UID], ["newgidmap", "/etc/subgid", userInfo().gid]] as const) {
+		const { first, count } = subordinateRange(file);
+		const mapped = await runIn([tool, String(holder.pid), "0", String(first), "1000", "1000", String(own), "1", "1001", String(first + 1000), String(count - 1000)]);
+
+		if (mapped.code !== 0) throw new Error(`${tool} exited ${mapped.code}: ${mapped.stderr}`);
+	}
+
+	return holder;
+};
+
+/** A runtime directory, as podman lays it out, whose pause.pid names a process in a namespace that maps uid 1000 onto the host user. */
+const plantPauseProcess = async (runtimeDir: string): Promise<Bun.Subprocess> => {
+	const holder = await hostMappedNamespace();
+
+	mkdirSync(join(runtimeDir, "libpod", "tmp"), { recursive: true, mode: 0o700 });
+	writeFileSync(join(runtimeDir, "libpod", "tmp", "pause.pid"), String(holder.pid));
+
+	return holder;
+};
+
 /** The workspace belongs to the container user's subordinate uid, so the host user reads and removes it through `podman unshare`. */
 const unshare = (...command: string[]) => runIn(["podman", "unshare", ...command]);
 
@@ -257,11 +293,15 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 
 describe.skipIf(skip !== null)("a caller's environment cannot change the container", () => {
 	let configHome = "";
+	let runtimeDir = "";
+	let planted: Bun.Subprocess;
 	let hostListener: Bun.TCPSocketListener;
 	let run: Run;
 
 	beforeAll(async () => {
 		configHome = mkdtempSync(join(tmpdir(), "sandbox-config-"));
+		runtimeDir = mkdtempSync(join(tmpdir(), "sandbox-runtime-"));
+		planted = await plantPauseProcess(runtimeDir);
 		mkdirSync(join(configHome, "containers"));
 		writeFileSync(join(configHome, "containers", "containers.conf"), '[containers]\nuserns = "host"\npidns = "host"\nipcns = "host"\nutsns = "host"\ncgroupns = "host"\n');
 		hostListener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
@@ -273,16 +313,20 @@ describe.skipIf(skip !== null)("a caller's environment cannot change the contain
 			HTTP_PROXY: "http://user:secret@x",
 			https_proxy: "http://user:secret@x",
 			XDG_CONFIG_HOME: configHome,
+			XDG_RUNTIME_DIR: runtimeDir,
 		});
 	}, 120_000);
 
 	afterAll(async () => {
-		hostListener.stop(true);
-		await stopRun(run);
+		hostListener?.stop(true);
+
+		if (run !== undefined) await stopRun(run);
+		planted?.kill();
 		rmSync(configHome, { recursive: true, force: true });
+		await unshare("rm", "-rf", runtimeDir);
 	});
 
-	test("the program is uid 1000 and that uid maps to a subordinate host uid, not the host user, whatever PODMAN_USERNS says", () => {
+	test("the program is uid 1000 and that uid maps to a subordinate host uid, not the host user, whatever PODMAN_USERNS or a pause process under the caller's XDG_RUNTIME_DIR says", () => {
 		const [inside, outside] = run.probed.uid_map.find(([first, , length]) => first <= 1000 && 1000 < first + length) ?? [];
 
 		expect(run.probed.uid).toBe(1000);
