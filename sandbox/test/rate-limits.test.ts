@@ -12,8 +12,8 @@ import { connect } from "../../mcsdk/src/client.ts";
 import { imageRef } from "../src/launcher.ts";
 import { runAgent } from "../src/agent.ts";
 import { openMainLoop } from "../src/main-loop.ts";
-import type { PauseLine } from "../src/rate-limits.ts";
-import { hostLaunch, hostUnshare, readTrace, SIM_SET, simRun, simRuntime, type Started } from "./support.ts";
+import { type PauseLine, runRateLimits } from "../src/rate-limits.ts";
+import { hostLaunch, hostUnshare, readTrace, SIM_SET, simRun, simRuntime, type Started, tempRun } from "./support.ts";
 
 /** One Anthropic messages stream answering `text` and ending the turn. */
 const answer = (text: string): Response =>
@@ -104,6 +104,62 @@ test("a main-loop call answered 429 then 200 pauses the run: the walking job los
 		expect(readTrace(runtime.layout.trace).filter((line) => line.kind === "turn").map((line) => [line.status, line.attrs.error])).toEqual([["ok", null]]);
 	} finally {
 		await t.stop();
+		service.stop();
+	}
+});
+
+test("a wait is written only once control is held back and the holder's keys are released, however long releasing them takes", async () => {
+	const service = scriptedService();
+	const t = await simRuntime({ aiConfig: AI_CONFIG, env: service.env });
+
+	try {
+		const { runtime } = t;
+		const ai = runtime.ai;
+
+		if (ai === null || ai.aliases.main?.kind !== "llm") throw new Error("no main alias");
+		t.write("walk.ts", WALKS);
+		const { job } = (await runtime.program.run({ program: "walk.ts", args: null, takeControl: true, timeLimitMs: null, startedBy: null })).unwrap();
+
+		await until(() => t.sim.heldKeys.includes("forward"));
+		const revoke = t.sim.revoke.bind(t.sim);
+		let revoked = false;
+
+		t.sim.revoke = async (...args) => {
+			await Bun.sleep(400);
+			const receipt = await revoke(...args);
+
+			revoked = true;
+
+			return receipt;
+		};
+
+		service.script.refusals = 1;
+		const answered = ai.models.completeSimple(ai.aliases.main.target, { messages: [{ role: "user", content: "go", timestamp: Date.now() }] });
+
+		await until(() => pauseLines(runtime.layout.rateLimits).length > 0);
+		expect({ revoked, forward: t.sim.heldKeys.includes("forward") }).toEqual({ revoked: true, forward: false });
+		expect((await answered).stopReason).toBe("stop");
+		await runtime.program.cancel(job, "cancel");
+	} finally {
+		await t.stop();
+		service.stop();
+	}
+});
+
+test("a pause that cannot hold input back is given up on at its first wait, and no wait is written", async () => {
+	const service = scriptedService();
+	const run = tempRun("pause-test-");
+	let gaveUp = 0;
+	const { fetchAs } = runRateLimits(run.layout.rateLimits, { pause: async () => false, resume: async () => undefined, giveUp: () => void (gaveUp += 1) });
+
+	service.script.refusals = 1;
+
+	try {
+		expect((await fetchAs("probe")(service.env.ANTHROPIC_BASE_URL)).status).toBe(200);
+		expect(gaveUp).toBe(1);
+		expect(pauseLines(run.layout.rateLimits)).toEqual([expect.objectContaining({ kind: "rate-limit-give-up", service: "probe", status: 429 })]);
+	} finally {
+		run.remove();
 		service.stop();
 	}
 });

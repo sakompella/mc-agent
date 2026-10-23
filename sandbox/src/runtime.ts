@@ -132,9 +132,9 @@ export type Unshare = (command: readonly string[]) => Promise<Result<string, Ref
 /**
  * `aiConfig` is the host-side model table of `--ai-config`, unparsed; without it AI calls are refused. Its route credentials come from `env`.
  * `about` is what the manifest says of the run that the runtime cannot find out itself.
- * `rateLimitPolicy` bounds the waits of the run's rate-limit pause, and `onRateLimit` hears when the pause starts, ends or is given up on.
+ * `rateLimitPolicy` bounds the waits of the run's rate-limit pause, and `onRateLimit` hears when the pause has held input back, when it ended and when it was given up on.
  */
-export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; launch?: Launch; unshare?: Unshare; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<PauseEffects> };
+export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; launch?: Launch; unshare?: Unshare; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>> };
 
 /** A PaperCut report (#75): friction the agent met in the SDK or the harness, what it expected and what happened. */
 export type PaperCut = { summary: string; expected: string; happened: string; reproduce: string | null };
@@ -241,29 +241,28 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	if (trace.isErr()) return failed(trace.error.message);
 
 	let paused = false;
-	let handoffs = Promise.resolve();
-
-	/** Pauses and resumes go to the broker one at a time, in the order the waits ask for them. */
-	const handOff = (kind: "control.pause" | "control.resume"): void => {
-		handoffs = handoffs.then(async () => {
-			const at = new Date().toISOString();
-			const answered = await ask<typeof kind>({ kind });
-
-			if (answered.isOk() && answered.value.held !== null) programs.controlMoved(kind === "control.pause" ? answered.value.held : null, kind === "control.pause" ? null : answered.value.held, at);
-		});
-	};
 
 	const rateLimits = runRateLimits(
 		layout.rateLimits,
 		{
-			pause: () => {
+			pause: async () => {
 				paused = true;
-				handOff("control.pause");
+				const at = new Date().toISOString();
+				const answered = await ask<"control.pause">({ kind: "control.pause" });
+
+				if (answered.isErr()) return false;
+
+				if (answered.value.held !== null) programs.controlMoved(answered.value.held, null, at);
 				options.onRateLimit?.pause?.();
+
+				return true;
 			},
-			resume: () => {
+			resume: async () => {
 				paused = false;
-				handOff("control.resume");
+				const at = new Date().toISOString();
+				const answered = await ask<"control.resume">({ kind: "control.resume" });
+
+				if (answered.isOk() && answered.value.held !== null) programs.controlMoved(null, answered.value.held, at);
 				options.onRateLimit?.resume?.();
 			},
 			giveUp: () => options.onRateLimit?.giveUp?.(),

@@ -59,7 +59,7 @@ const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY) => 
 	void sim.start();
 	const game = new Game(sim, systemClock);
 	(await game.start()).unwrap();
-	const { fetchAs } = runRateLimits(run.layout.rateLimits, { pause: () => undefined, resume: () => undefined, giveUp: () => undefined }, policy);
+	const { fetchAs } = runRateLimits(run.layout.rateLimits, { pause: async () => true, resume: async () => undefined, giveUp: () => undefined }, policy);
 	const images = createImages(async (path) => readWorkspaceImage(run.layout.workspace, path));
 	const ai = createAi({ aliases, models, images, records: run.layout.records, fetchAs, secrets: ["fake-secret"], spendUsd: cap });
 	const broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, ai, images })).unwrap();
