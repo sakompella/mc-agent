@@ -178,7 +178,8 @@ class Human:
         finally:
             if added:
                 try:
-                    rcon.command(f"whitelist remove {self.player}")
+                    with run.Rcon() as fresh:
+                        fresh.command(f"whitelist remove {self.player}")
                 except OSError as error:
                     print(f"whitelist remove failed, {self.player} is still whitelisted: {error}", file=sys.stderr, flush=True)
 
@@ -299,22 +300,24 @@ def watch(rcon, task: Task, player: str, seconds: float, ended: Callable[[], boo
         return "stopped", clock() - start, progress.seen
 
 
-def put_back(rcon, contestant: Contestant) -> None:
-    """Stops the contestant, then puts the player, the arena and the world settings back. Every step runs even when an earlier one raises."""
+def put_back(contestant: Contestant) -> None:
+    """Stops the contestant, then puts the player, the arena and the world settings back over a new connection: the one that polled may have been
+    cut by Ctrl-C or an error in the middle of a reply. Every step runs even when an earlier one raises."""
     try:
         contestant.stop()
     finally:
-        for player in dict.fromkeys((contestant.player, run.PLAYER)):
-            rcon.command(f"tp {player} {run.SPAWN_POSE}")
-        rcon.command(f"clear {contestant.player}")  # what the run gave or made is not carried into later runs
-        try:
-            run.restore_world(rcon)
-        finally:
+        with run.Rcon() as rcon:
+            for player in dict.fromkeys((contestant.player, run.PLAYER)):
+                rcon.command(f"tp {player} {run.SPAWN_POSE}")
+            rcon.command(f"clear {contestant.player}")  # what the run gave or made is not carried into later runs
             try:
-                run.restore_respawn(rcon, contestant.player, forget_if_offline=contestant.player != run.PLAYER)
+                run.restore_world(rcon)
             finally:
-                for command in (*WORLD_SETTINGS, "gamerule immediate_respawn false", "scoreboard objectives remove deaths"):
-                    rcon.command(command)
+                try:
+                    run.restore_respawn(rcon, contestant.player, forget_if_offline=contestant.player != run.PLAYER)
+                finally:
+                    for command in (*WORLD_SETTINGS, "gamerule immediate_respawn false", "scoreboard objectives remove deaths"):
+                        rcon.command(command)
 
 
 def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | None = None, context: dict | None = None, run_id: str | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> dict:
@@ -339,9 +342,10 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
             sleep(SETTLE_S)
             contestant.start(task, seconds, run_dir, context)
             end, run_s, seen = watch(rcon, task, player, seconds, contestant.ended, clock, sleep)
-            deaths = run.death_count(rcon, player)
+            with run.Rcon() as scoring:  # not the polling connection, which Ctrl-C may have cut mid-reply
+                deaths = run.death_count(scoring, player)
         finally:
-            put_back(rcon, contestant)
+            put_back(contestant)
     result = {
         "task": task.name,
         "objective": task.objective,

@@ -166,10 +166,10 @@ class Sandbox(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def play(self, task: str, contestant, events=(), seconds: float | None = None, world: FakeWorld | None = None, real_pause: float = 0.0):
+    def play(self, task: str, contestant, events=(), seconds: float | None = None, world: FakeWorld | None = None, real_pause: float = 0.0, connect: Callable[[], object] | None = None):
         clock = world.clock if world else FakeClock(real_pause)
         world = world or FakeWorld(clock, list(events), player=contestant.player)
-        with mock.patch.object(run, "Rcon", lambda: world), mock.patch.object(sys, "stderr", io.StringIO()) as stderr:
+        with mock.patch.object(run, "Rcon", connect or (lambda: world)), mock.patch.object(sys, "stderr", io.StringIO()) as stderr:
             try:
                 result = early_game.run_task(SCENE, TASKS[task], contestant, seconds, clock=clock.now, sleep=clock.sleep)
             finally:
@@ -334,6 +334,43 @@ class HumanFlow(Sandbox):
         world.command = interrupted
         result, _ = self.play("table", Human(HUMAN), world=world)
         self.assertEqual((result["end"], result["done"], result["milestones"]), ("stopped", False, {"log": 5.0}))
+
+    def test_after_ctrl_c_the_score_and_the_cleanup_use_a_new_connection_because_the_one_that_was_interrupted_is_not_trusted(self):
+        clock = FakeClock()
+        world = FakeWorld(clock, TABLE_RUN[:1])
+        connections: list[Connection] = []
+
+        class Connection:
+            """The first connection is cut by Ctrl-C and fails from then on, as a socket left half way through a reply does."""
+
+            broken = False
+
+            def __init__(self):
+                self.first = not connections
+                connections.append(self)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def command(self, text):
+                if self.broken:
+                    raise ConnectionError("RCON closed")
+                if self.first and clock.at > T0 + 8:
+                    self.broken = True
+                    raise KeyboardInterrupt
+                return world.command(text)
+
+        result, _ = self.play("table", Human(HUMAN), world=world, connect=Connection)
+        self.assertEqual((result["end"], result["milestones"]), ("stopped", {"log": 5.0}))
+        self.assertGreater(len(connections), 1)
+        self.assertEqual(world.respawn, ORIGINAL_SPAWN)
+        self.assertEqual(world.whitelist, [])
+        self.assertTrue(any(c.startswith("clone") for c in world.sent))
+        self.assertFalse((self.root / "changes.json").exists())
+
 
 class Scoring(unittest.TestCase):
     def test_clear_with_a_count_of_zero_reports_how_many_the_player_carries(self):
