@@ -263,6 +263,7 @@ export class GameSim implements GamePortV2 {
 		this.lastSequence = 0;
 		this.dropPending("revoked");
 		this.releaseNeeded = true;
+		this.releasedAt = null;
 
 		return Result.ok({ id: this.session, generation: this.generation, boot: this.boot });
 	}
@@ -342,6 +343,7 @@ export class GameSim implements GamePortV2 {
 			this.revokes.push({ boot: this.boot, generation: this.generation, installedAt: now });
 			this.dropPending("revoked");
 			this.releaseNeeded = true;
+			this.releasedAt = null;
 		}
 
 		await this.latency();
@@ -395,6 +397,7 @@ export class GameSim implements GamePortV2 {
 		this.statuses.clear();
 		this.held = null;
 		this.releaseNeeded = false;
+		this.releasedAt = null;
 		this.lastSequence = 0;
 		this.frame = null;
 	}

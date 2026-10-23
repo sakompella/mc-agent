@@ -95,6 +95,30 @@ describe("the simulated bridge keeps the rules of the real protocol", () => {
 		expect(checkBridgeLog(b.sim, 60)).toEqual([]);
 	});
 
+	test("a same-clock revoke does not report the previous release while keys await the next tick", async () => {
+		const clock = new VirtualClock(0);
+		const sim = new GameSim({ clock, world: new World(), transportMs: 0, bridgeOffsetMs: OFFSET });
+		void sim.start();
+		const session = (await clock.until(sim.acquire(SESSION))).unwrap("session");
+		const frame = (await clock.until(sim.newestFrame())).unwrap("frame")!;
+		const submit = async (sequence: number) => clock.until(sim.submit({ session: session.id, generation: session.generation, sequence, commandId: commandId(`hold-${sequence}`), sourceFrame: frame.ref, deadline: bridgeInstant(OFFSET + 2000), input: { kind: "hold", keys: ["forward"] } }));
+		await submit(1);
+		await clock.advance(50 - clock.now());
+		await submit(2);
+		await clock.advance(100 - clock.now());
+		expect(sim.heldKeys).toEqual(["forward"]);
+		const receipt = (await clock.until(sim.revoke(session.id, session.generation + 1))).unwrap("revoke");
+		const pending = (await clock.until(sim.status(session.id))).unwrap("pending");
+		expect(pending.held).toEqual(["forward"]);
+		expect(pending.releasedAt).toBeNull();
+		await clock.advance(150 - clock.now());
+		const released = (await clock.until(sim.status(session.id))).unwrap("released");
+		expect(released.held).toEqual([]);
+		expect(released.releasedAt).toBe(bridgeInstant(OFFSET + 150));
+		expect(released.releasedAt!).toBeGreaterThan(receipt.installedAt);
+		sim.stop();
+	});
+
 	test("a command whose deadline has passed is refused and never applied, and a bad sequence is refused", async () => {
 		const b = new Bench();
 		await b.boot();
