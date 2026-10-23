@@ -230,7 +230,13 @@ class HumanFlow(Sandbox):
         self.assertLess(index[f"tp {HUMAN} {run.SPAWN_POSE}"], max(i for i, c in enumerate(sent) if c.startswith("clone")))
         self.assertEqual(world.respawn, ORIGINAL_SPAWN)
         self.assertEqual(sent[-2:], ["scoreboard objectives remove deaths", f"whitelist remove {HUMAN}"])
-        self.assertFalse(any("lamo" in c for c in sent))
+        self.assertEqual([c for c in sent if "lamo" in c], [f"tp lamo {run.PARK_POSE}", f"tp lamo {run.SPAWN_POSE}"])
+
+    def test_the_agents_player_waits_out_of_the_arena_while_a_human_plays_and_is_sent_back_after(self):
+        _, world = self.play("table", Human(HUMAN), TABLE_RUN)
+        sent = world.sent
+        self.assertLess(sent.index(f"tp lamo {run.PARK_POSE}"), sent.index(f"clear {HUMAN}"))
+        self.assertGreater(sent.index(f"tp lamo {run.SPAWN_POSE}"), sent.index(f"tp {HUMAN} {run.SPAWN_POSE}"))
 
     def test_the_spawnpoint_is_the_scenes_start_while_the_human_plays(self):
         _, world = self.play("table", Human(HUMAN), TABLE_RUN)

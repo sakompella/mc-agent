@@ -335,7 +335,8 @@ def put_back(rcon, contestant: Contestant) -> None:
     try:
         contestant.stop()
     finally:
-        rcon.command(f"tp {contestant.player} {run.SPAWN_POSE}")
+        for player in dict.fromkeys((contestant.player, run.PLAYER)):
+            rcon.command(f"tp {player} {run.SPAWN_POSE}")
         rcon.command(f"clear {contestant.player}")  # what the run gave or made is not carried into later runs
         try:
             run.restore_world(rcon)
@@ -361,6 +362,8 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
         rcon.command("scoreboard objectives add deaths deathCount")
         rcon.command("gamerule immediate_respawn true")  # the bridge cannot click Respawn, and a human gets the same rule
         try:
+            if player != run.PLAYER:
+                rcon.command(f"tp {run.PLAYER} {run.PARK_POSE}")  # the agent's player is not left standing in the arena that is built around a human
             prepare_player(rcon, player)
             run.build_scene(rcon, scene, player)
             run.set_respawn(rcon, scene.start, player)
