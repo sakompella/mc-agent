@@ -14,7 +14,7 @@ RuneBench showed another shape: an agent that writes and runs code against a sta
 
 The agent is a programming agent. It writes the behaviour; the harness supplies the plumbing.
 
-- **Plumbing.** A TypeScript SDK over the `lamo` mod gives fair observations and relative controls, and owns control: leases, receipts, cancellation, rejection of stale commands, release on a crash. The fair-play limit of ADR-0030 is unchanged. Its optional reads (height grid, crosshair target, entities in view) are on by default for this agent, unlike today's opt-in switches; the height grid keeps its `turn` text, because a player sees how the block grid lines up, so it is not the absolute facing banned below. Both were set by the coordinating agent on 2026-10-22 at the user's request and are open to his review. Actions report that input was sent, never its effect (ADR-0044).
+- **Plumbing.** A TypeScript SDK over the `lamo` mod gives fair observations and relative controls, and owns control: leases, receipts, cancellation, rejection of stale commands, release on a crash. The fair-play limit of ADR-0030 is unchanged. The base environment is minimal (the user, 2026-10-23): the screenshot, the open screen and HUD, chat and events. The mod's helper reads (height grid, crosshair target, entities in view) are not part of it; they stay optional switches for experiments. Actions report that input was sent, never its effect (ADR-0044).
 - **Execution.** A persistent TypeScript REPL for experiments and saved TypeScript programs that run as jobs. A job can be started, inspected, cancelled and preempted. Each keeps its stdout, stderr, logs and the exact code that ran. The main conversation stays responsive while jobs run.
 - **Main loop.** A minimal pi-durable runtime holds the durable main conversation and delivers user messages and interruptions.
 - **AI from code.** Three separate APIs (ADR-0043).
@@ -31,7 +31,7 @@ The agent is a programming agent. It writes the behaviour; the harness supplies 
 - ADR-0028 (continual harness) does not apply: memory is the agent's own writable notes, programs and skills.
 - Reused as they are: the mod's allow-list reads, frame and screen ids, chat delivery once (ADR-0033), the telemetry plugin, the pi-durable journal and compaction. Adapted: the input controller's leases and fences become the SDK's ownership layer.
 - Missing today: the REPL, jobs, sandbox, forks, the AI APIs, PaperCut, span ids in run logs, a mod-side control session.
-- Measurement keeps liveeval's discipline: fixed scenes, server-side scoring the agent never sees, and a comparison against today's agent on the same host.
+- Measurement keeps liveeval's discipline: fixed scenes, server-side scoring the agent never sees, and a comparison against the controller agent on the same host.
 
 ## Evidence
 

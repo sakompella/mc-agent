@@ -215,7 +215,7 @@ The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) a
 
 `tools/mc.sh reset` teleports the player (`client/player_name.txt`) back to the fixed open-plains spawn (900.5 77 101.5, yaw 0). `up` does this too.
 
-The Clef loop and its old check script were removed on 2026-10-20. Use a short live eval to check today's agent (`python -m liveeval gold --seconds 60`).
+The Clef loop and its old check script were removed on 2026-10-20. Use a short live eval to check the controller agent (`python -m liveeval gold --seconds 60`).
 
 ## Set up a server
 
