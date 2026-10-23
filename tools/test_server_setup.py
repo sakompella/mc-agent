@@ -93,6 +93,11 @@ class SetupServerTests(unittest.TestCase):
         self.assertEqual(entries[0], added_over_rcon)
         self.assertEqual({e["name"] for e in entries}, {"tb_alpha", *(REPO / "server" / "whitelist.txt").read_text().split()})
 
+    def test_whitelist_holds_a_named_sets_player(self):
+        setup_server.setup(self.dir, {**SITE, "MC_PLAYER": "lamo_b"})
+        entries = json.loads((self.dir / "whitelist.json").read_text())
+        self.assertIn({"uuid": setup_server.offline_uuid("lamo_b"), "name": "lamo_b"}, entries)
+
     def test_offline_uuid_is_the_one_an_offline_mode_server_gave_lamo(self):
         self.assertEqual(setup_server.offline_uuid("lamo"), "08e4f26f-39ff-30f5-96cd-61e3fc6a3949")
 

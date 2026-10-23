@@ -212,6 +212,7 @@ backups/
 # Runtime secrets, pids, launchd plists
 run/*
 !run/site.env.example
+!run/set.env.example
 .audit/
 
 # Site-specific bridge config (copy client/lamo.example.json). clef-bridge.json is its name before the

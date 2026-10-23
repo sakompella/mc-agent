@@ -5,7 +5,7 @@
 
 In SERVER_DIR it writes server.properties (server.properties.template with the MC_* values of run/site.env, which
 the environment overrides) and whitelist.json (the names in whitelist.txt are added; entries added later, for
-example over RCON, stay). It copies the tracked config: config/, spigot.yml, eula.txt, and plugin-config/<plugin>/
+example over RCON, stay), and so is MC_PLAYER when it is set. It copies the tracked config: config/, spigot.yml, eula.txt, and plugin-config/<plugin>/
 into plugins/<plugin>/. A second run changes nothing. A value the template needs and site.env lacks stops it
 with the key's name. The Paper jar, the lamo-telemetry jar and the world are not its job (run.sh and tools/mc.sh).
 """
@@ -91,6 +91,8 @@ def setup(server_dir: Path, values: Mapping[str, str]) -> list[str]:
     whitelist = server_dir / "whitelist.json"
     entries = json.loads(whitelist.read_text()) if whitelist.exists() else []
     names = [line.strip() for line in (HERE / "whitelist.txt").read_text().splitlines() if line.strip()]
+    if "MC_PLAYER" in values:  # a named set's player (bench/site_env.py)
+        names.append(values["MC_PLAYER"])
     put("whitelist.json", json.dumps(with_players(entries, names), indent=2).encode())
     for src, relative in tracked_copies():
         put(relative, src.read_bytes())
