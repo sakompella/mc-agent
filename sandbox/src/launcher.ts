@@ -374,20 +374,17 @@ export const checkPodman = async (env: NodeJS.ProcessEnv, stateRoot: string = LA
 	return prepared.map(({ podman }) => podman);
 };
 
-/** Run `podman ARGS` as a launch would, after the same checks, and return what it prints: for host commands on the launcher's store, such as loading an image. */
-export const launcherPodman = async (args: readonly string[], env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> => {
+/** Load the images in the tarball `podman save` wrote into the store the launcher runs images from, after the checks of `checkPodman`. The launcher never pulls, so this is how an image gets there. */
+export const loadImage = async (tarball: string, env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> => {
 	const prepared = await preparePodman(env, stateRoot);
 
 	if (prepared.isErr()) return Result.err(prepared.error);
-	const output = await podmanOutput(prepared.value.podman, prepared.value.env, args);
+	const output = await podmanOutput(prepared.value.podman, prepared.value.env, ["load", "--input", tarball]);
 
 	rmSync(prepared.value.configDir, { recursive: true, force: true });
 
 	return output;
 };
-
-/** Load the images in the tarball `podman save` wrote into the store the launcher runs images from. The launcher never pulls, so this is how an image gets there. */
-export const loadImage = (tarball: string, env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> => launcherPodman(["load", "--input", tarball], env, stateRoot);
 
 /**
  * The one way to start a sandbox container. It starts nothing unless the checks of `checkPodman` pass. Podman gets `podmanEnv`, not `env`.

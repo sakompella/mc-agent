@@ -3,7 +3,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSyn
 import { hostname, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Result } from "better-result";
-import { brokerSocketAt, checkPodman, hostPath, imageRef, launch, launcherPodman, loadImage, refusalOfMapping, ROOTFUL_SOCKET, stateDirAt, WORKSPACE_MOUNT, workspaceUnder } from "../src/launcher.ts";
+import { brokerSocketAt, checkPodman, hostPath, imageRef, LAUNCHER_STATE, launch, loadImage, podmanConfigFiles, podmanEnv, refusalOfMapping, ROOTFUL_SOCKET, stateDirAt, WORKSPACE_MOUNT, workspaceUnder } from "../src/launcher.ts";
 
 const IMAGE = process.env.LAMO_SANDBOX_TEST_IMAGE ?? "docker.io/library/python:3.13-alpine";
 
@@ -76,13 +76,42 @@ const ENETUNREACH = 101;
 
 const hostEnv = (): NodeJS.ProcessEnv => process.env;
 
+const runIn = async (command: string[], env: NodeJS.ProcessEnv = hostEnv()): Promise<{ code: number; stdout: string; stderr: string }> => {
+	const proc = Bun.spawn(command, { cwd: SANDBOX_DIR, env, stdout: "pipe", stderr: "pipe" });
+	const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+
+	return { code, stdout, stderr };
+};
+
+/** Plain podman in the launcher's state `state`, with the configuration and environment a launch has but none of its checks: for the tests' own image commands. */
+const statePodman = async (args: string[], state: string = LAUNCHER_STATE): Promise<{ code: number; stdout: string; stderr: string }> => {
+	const stateDir = stateDirAt(state).unwrap();
+	const configDir = hostPath(mkdtempSync(join(stateDir, "config-"))).unwrap();
+
+	mkdirSync(join(configDir, "hooks.d"));
+
+	for (const [name, text] of Object.entries(podmanConfigFiles(configDir, stateDir))) writeFileSync(join(configDir, name), text);
+	const ran = await runIn(["podman", ...args], podmanEnv(hostEnv().PATH ?? "", configDir, stateDir));
+
+	rmSync(configDir, { recursive: true, force: true });
+
+	return ran;
+};
+
+/** `statePodman`, failing unless podman exits 0. */
+const statePodmanOk = async (args: string[], state?: string): Promise<void> => {
+	const ran = await statePodman(args, state);
+
+	if (ran.code !== 0) throw new Error(`podman ${args.join(" ")} exited ${ran.code}: ${ran.stderr}`);
+};
+
 /** Why these tests cannot run here, or null: podman is missing, or the image is not in the launcher's store. A podman the launcher refuses fails them instead, since that is the launcher's to explain. */
 const skipReason = async (): Promise<string | null> => {
 	if (Bun.which("podman", { PATH: hostEnv().PATH ?? "" }) === null) return "podman is not on PATH";
 
 	if ((await checkPodman(hostEnv())).isErr()) return null;
 
-	return (await launcherPodman(["image", "exists", IMAGE])).isOk()
+	return (await statePodman(["image", "exists", IMAGE])).code === 0
 		? null
 		: `image ${IMAGE} is not in the launcher's store; run: podman pull ${IMAGE} && podman save --output image.tar ${IMAGE} && bun src/cli.ts load image.tar`;
 };
@@ -96,13 +125,6 @@ test.skipIf(skip !== null)("the launcher accepts this host's podman", async () =
 
 	expect(podman.isErr() ? podman.error.message : null).toBeNull();
 });
-
-const runIn = async (command: string[], env: NodeJS.ProcessEnv = hostEnv()): Promise<{ code: number; stdout: string; stderr: string }> => {
-	const proc = Bun.spawn(command, { cwd: SANDBOX_DIR, env, stdout: "pipe", stderr: "pipe" });
-	const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-
-	return { code, stdout, stderr };
-};
 
 const cli = (...args: string[]): string[] => [process.execPath, "src/cli.ts", ...args];
 
@@ -442,7 +464,7 @@ describe.skipIf(skip !== null)("loading an image", () => {
 	beforeAll(async () => {
 		state = freshState();
 		tarball = join(state, "image.tar");
-		(await launcherPodman(["save", "--output", tarball, IMAGE])).unwrap();
+		await statePodmanOk(["save", "--output", tarball, IMAGE]);
 	}, 120_000);
 
 	afterAll(() => removeState(state));
@@ -451,7 +473,7 @@ describe.skipIf(skip !== null)("loading an image", () => {
 		const loaded = await loadImage(tarball, hostEnv(), state);
 
 		expect(loaded.isErr() ? loaded.error.message : null).toBeNull();
-		expect((await launcherPodman(["image", "exists", IMAGE], hostEnv(), state)).isOk()).toBe(true);
+		expect((await statePodman(["image", "exists", IMAGE], state)).code).toBe(0);
 	}, 120_000);
 });
 
@@ -519,7 +541,7 @@ describe.skipIf(skip !== null)("an image store the launcher does not own", () =>
 		mkdirSync(context);
 		writeFileSync(join(context, "marker"), "marker\n");
 		writeFileSync(join(context, "Containerfile"), `FROM ${IMAGE}\nCOPY marker /marker\n`);
-		(await launcherPodman(["save", "--output", join(scratch, "image.tar"), IMAGE])).unwrap();
+		await statePodmanOk(["save", "--output", join(scratch, "image.tar"), IMAGE]);
 		await scratchPodman(scratch, crafting, "load", "--quiet", "--input", join(scratch, "image.tar"));
 		await scratchPodman(scratch, crafting, "build", "--quiet", "--pull=never", "--network=none", "--tag", CRAFTED_IMAGE, context);
 		const topLayer = await scratchPodman(scratch, crafting, "image", "inspect", "--format", "{{.GraphDriver.Data.UpperDir}}", CRAFTED_IMAGE);
@@ -670,7 +692,7 @@ describe.skipIf(skip !== null)("an image's own settings", () => {
 	beforeAll(async () => {
 		context = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-image-"));
 		writeFileSync(join(context, "Containerfile"), `FROM ${IMAGE}\nHEALTHCHECK --interval=1s CMD true\n`);
-		(await launcherPodman(["build", "--quiet", "--pull=never", "--network=none", "--format=docker", "--tag", HEALTHCHECK_IMAGE, context])).unwrap();
+		await statePodmanOk(["build", "--quiet", "--pull=never", "--network=none", "--format=docker", "--tag", HEALTHCHECK_IMAGE, context]);
 		hostListener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
 		run = await startRun(hostListener.port, hostEnv(), { image: HEALTHCHECK_IMAGE });
 	}, 240_000);
@@ -679,7 +701,7 @@ describe.skipIf(skip !== null)("an image's own settings", () => {
 		hostListener?.stop(true);
 
 		if (run !== undefined) await stopRun(run);
-		await launcherPodman(["rmi", "--force", HEALTHCHECK_IMAGE]);
+		await statePodman(["rmi", "--force", HEALTHCHECK_IMAGE]);
 		rmSync(context, { recursive: true, force: true });
 	});
 
