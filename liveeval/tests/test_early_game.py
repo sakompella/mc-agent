@@ -533,6 +533,20 @@ class ModelUse(unittest.TestCase):
             calls.write_text(json.dumps({"service": "mind", "usage": {"input": 1}}) + "\n")
             self.assertEqual(early_game.model_use(calls)["cost_usd"], None)
 
+    def test_cost_sums_the_mind_shape_and_the_controller_shape(self):
+        with tempfile.TemporaryDirectory() as d:
+            calls = Path(d) / "calls.jsonl"
+            lines = [
+                {"service": "mind", "usage": {"input": 9, "output": 1, "cost": {"total": 0}}},
+                {"service": "instinct-decider", "usage": {"inputTokens": 800, "outputTokens": 3, "costUsd": 0.00002}},
+                {"service": "instinct-decider", "usage": {"inputTokens": 900, "outputTokens": 4, "costUsd": 0.00003}},
+                {"service": "movement-sonnet", "usage": {"inputTokens": 700, "outputTokens": 20, "costUsd": None}},
+            ]
+            calls.write_text("".join(json.dumps(line) + "\n" for line in lines))
+            self.assertAlmostEqual(early_game.model_use(calls)["cost_usd"], 0.00005, places=12)
+            calls.write_text(json.dumps(lines[3]) + "\n")
+            self.assertEqual(early_game.model_use(calls)["cost_usd"], None)
+
     def test_an_agent_without_a_call_log_has_none(self):
         self.assertEqual(early_game.model_use(Path("/nonexistent/calls.jsonl")), {"mind_turns": None, "model_calls": None, "cost_usd": None})
 

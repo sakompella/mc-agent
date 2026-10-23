@@ -59,7 +59,7 @@ const interact = (host: ToolHost): AsyncTool<ReturnType<typeof interactSchema>> 
 	kind: "async",
 	touchesGame: true,
 	name: "interact",
-	description: "Hold the attack (break, hit) or use (place, open) button for 250, 500, 1000 or 2000 ms while looking at something. Replies at once; the result comes later as an event.",
+	description: "Hold the attack (break, hit) or use (place, open) button for 250, 500, 1000, 2000 or 5000 ms while looking at something. Letting go loses the progress of breaking a block, so hold long enough in one call: a log by hand needs about 3 s. Replies at once; the result comes later as an event.",
 	parameters: interactSchema(),
 	start: (args) => host.direct({ kind: "hold-interaction", button: args.button, duration: args.ms, anchor: null }, args.why ?? args.button),
 });

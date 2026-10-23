@@ -296,7 +296,7 @@ The agent is stopped when the task is done (SIGTERM, then SIGKILL after 10 s if 
 | `region`, `left_region`, `left_region_s` | The restored region (x0 y0 z0 x1 y1 z1), whether the player was ever outside it, and the first poll that saw it outside (seconds after the start; a step out and back within one poll is missed). A run with `left_region` true may have changed the world where nothing is put back |
 | `mind_turns` | Lines of service `mind` in the run's `calls.jsonl`. `null` for an agent that writes none |
 | `model_calls` | All lines of `calls.jsonl` by service |
-| `cost_usd` | The sum of `usage.cost.total` over the calls that recorded one (the Decider's, for instance), else `null`. |
+| `cost_usd` | The sum of the cost over the calls that recorded one, else `null`: the mind's `usage.cost.total` and the controllers' `usage.costUsd` (the Decider's, for instance). |
 | `inputs_applied`, `inputs_refused` | From the step log, as for `applied` and `refusals` |
 | `agent_outcome`, `agent_cmd`, `agent_args`, `rate_limited_calls` | As in the other results. `agent_outcome` is `stopped` when the evaluator ended the agent at the goal |
 

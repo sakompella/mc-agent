@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
 import { VirtualClock } from "../src/clock.ts";
 import { MANDATORY_STOPS } from "../src/admit.ts";
 import type { AcceptedAction, ActionProposal, DecisionPath, EventBody, InputSlot, Observation, VisualSignal } from "../src/domain.ts";
-import { degrees, slotOf } from "../src/domain.ts";
+import { degrees, INTERACT_MS, slotOf } from "../src/domain.ts";
 import { bootId, bridgeInstant, commandId, controlSessionId, fence as fenceOf, instant, mintId, observationId, sessionId, text } from "../src/ids.ts";
 import { InputController } from "../src/input-controller.ts";
 import { initialScreen } from "../src/screen.ts";
@@ -350,6 +352,34 @@ describe("a drive at the bridge", () => {
 		expect(forwardKeys(b)).toEqual([]);
 		expect(checkBridgeLog(b.sim, 120)).toEqual([]);
 	});
+});
+
+describe("a held interaction at the bridge", () => {
+	test("keeps its button down without a gap through every lease renewal, for each duration the mind can ask, 5000 ms included", () =>
+		hegel.testAsync(
+			async (tc) => {
+				const duration = tc.draw(gs.sampledFrom(INTERACT_MS));
+				const button = tc.draw(gs.sampledFrom(["attack", "use"] as const));
+				const b = new Bench();
+				await b.boot();
+				const action = b.action({ intent: { kind: "hold-interaction", button, duration, anchor: null }, stopWhen: [...MANDATORY_STOPS], reason: text("break the log", 20) }, duration);
+				await b.clock.until(b.replace(action));
+				await b.clock.advance(60);
+				const gaps: number[] = [];
+
+				while (b.clock.now() < action.validUntil - 60) {
+					if (!b.sim.heldKeys.includes(button)) gaps.push(b.clock.now());
+					await b.clock.advance(20);
+				}
+
+				expect(gaps).toEqual([]);
+				await b.clock.advance(400);
+				expect(b.sim.heldKeys).toEqual([]);
+				expect(b.terminal(action.id)).toEqual([{ kind: "expired" }]);
+				expect(checkBridgeLog(b.sim, 120)).toEqual([]);
+			},
+			{ testCases: 12 },
+		));
 });
 
 describe("a drive that jumps at the bridge", () => {

@@ -963,3 +963,12 @@ describe("the mind schedules its own reconsideration", () => {
 		);
 	}, 300_000);
 });
+
+describe("the interact tool", () => {
+	test("holds up to 5000 ms, long enough to break a log by hand, and takes only its listed durations", async () => {
+		const { Result } = await import("better-result");
+		const ok = async () => Result.ok("");
+		const tool = agentTools({ setInstruction: ok, stopMovement: ok, switchMode: ok, direct: ok, handOffToGui: ok, notes: ok, recall: ok, say: ok, reconsider: ok }).find((candidate) => candidate.name === "interact");
+		expect([250, 2000, 3000, 5000, 5001].map((ms) => Value.Check(tool!.parameters, { button: "attack", ms }))).toEqual([true, true, false, true, false]);
+	});
+});
