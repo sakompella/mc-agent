@@ -1,0 +1,202 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
+import { Value } from "typebox/value";
+import { connect } from "../../mcsdk/src/client.ts";
+import type { Mcsdk, Observation } from "../../mcsdk/src/index.ts";
+import { ActionOutcomeSchema } from "../src/protocol.ts";
+import { type SimRun, simRun } from "./support.ts";
+
+const seen = async (sdk: Mcsdk): Promise<Observation> => {
+	const observed = await sdk.core.observe();
+
+	if (!observed.ok) throw new Error(`observe failed: ${observed.error.kind}`);
+
+	return observed.value;
+};
+
+describe("interact and gui.click through the broker, against the game simulator", () => {
+	let run: SimRun;
+
+	beforeAll(async () => {
+		run = await simRun();
+	});
+
+	afterAll(async () => {
+		await run.stop();
+	});
+
+	const inGame = async (sdk: Mcsdk): Promise<void> => {
+		run.world.screen = "game";
+		await Bun.sleep(120);
+		expect((await seen(sdk)).screen?.kind).toBe("game");
+	};
+
+	test("the inventory key opens the player's menu: a new screen id, its slots by group, nothing carried; close-screen closes it", async () => {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+
+		await inGame(sdk);
+		const before = await seen(sdk);
+
+		expect(before.slots).toEqual([]);
+		expect(await sdk.core.interact({ key: "inventory" })).toMatchObject({ ok: true, value: { command: expect.any(String) } });
+		await Bun.sleep(120);
+		const open = await seen(sdk);
+		const count = (group: string) => open.slots.filter((slot) => slot.group === group).length;
+
+		expect(open.screen).toEqual({ id: expect.any(Number), kind: "inventory", title: "Inventory" });
+		expect(open.screen?.id).not.toBe(before.screen?.id);
+		expect([count("result"), count("crafting"), count("armor"), count("inventory"), count("hotbar"), count("offhand")]).toEqual([1, 4, 4, 27, 9, 1]);
+		expect(open.carried).toBeNull();
+		expect(await sdk.core.interact({ key: "close-screen" })).toMatchObject({ ok: true });
+		await Bun.sleep(120);
+		expect((await seen(sdk)).screen?.kind).toBe("game");
+		expect(run.world.taps.slice(-2)).toEqual(["inventory", "close_screen"]);
+	});
+
+	test("a click of a button and the other keys are one tap each", async () => {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+
+		for (const input of [{ click: "attack" }, { click: "use" }, { key: "drop" }, { key: "hotbar-3" }] as const) expect(await sdk.core.interact(input)).toMatchObject({ ok: true });
+		expect(run.world.taps.slice(-4)).toEqual(["attack", "use", "drop", "hotbar-3"]);
+	});
+
+	test("a held attack longer than a lease is renewed by the broker until its duration ends, then let go", async () => {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const holdsBefore = run.sim.holds.length;
+		const held = sdk.core.interact({ hold: "attack", durationMs: 900 });
+
+		await Bun.sleep(600);
+		expect(run.sim.heldKeys).toEqual(["attack"]);
+		expect(await held).toMatchObject({ ok: true, value: { ended: "duration" } });
+		await Bun.sleep(100);
+		expect(run.sim.heldKeys).toEqual([]);
+		expect(run.sim.holds.length - holdsBefore).toBeGreaterThan(2);
+	});
+
+	test("a held button replaces a running move, and a newer move replaces the held button", async () => {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const moving = sdk.core.move({ forward: 1, strafe: 0, durationMs: 5000 });
+
+		await Bun.sleep(300);
+		const using = sdk.core.interact({ hold: "use", durationMs: 5000 });
+
+		expect(await moving).toMatchObject({ ok: true, value: { ended: "replaced" } });
+		await Bun.sleep(300);
+		expect(run.sim.heldKeys).toEqual(["use"]);
+		const back = sdk.core.move({ forward: -1, strafe: 0, durationMs: 200 });
+
+		expect(await using).toMatchObject({ ok: true, value: { ended: "replaced" } });
+		expect(await back).toMatchObject({ ok: true, value: { ended: "duration" } });
+	});
+
+	test("a slot is clicked by its group and index, on the menu index the screen gives it, with the button and shift; a point is clicked as given", async () => {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+
+		run.world.screen = "inventory";
+		await Bun.sleep(120);
+		const { screen } = await seen(sdk);
+		const id = screen?.id ?? 0;
+
+		expect(await sdk.core.gui.click({ target: { group: "crafting", index: 0 }, screen: id })).toMatchObject({ ok: true });
+		expect(await sdk.core.gui.click({ target: { group: "hotbar", index: 0 }, button: "right", shift: true, screen: id })).toMatchObject({ ok: true });
+		expect(await sdk.core.gui.click({ target: { group: "result", index: 0 }, screen: id })).toMatchObject({ ok: true });
+		expect(await sdk.core.gui.click({ target: { x: 0.25, y: 0.75 }, screen: id })).toMatchObject({ ok: true });
+		expect(run.world.clicks.slice(-4)).toEqual([
+			{ kind: "click", at: { slot: 1 }, button: "left", modifier: "none", screen: id },
+			{ kind: "click", at: { slot: 36 }, button: "right", modifier: "shift", screen: id },
+			{ kind: "click", at: { slot: 0 }, button: "left", modifier: "none", screen: id },
+			{ kind: "click", at: { x: 0.25, y: 0.75 }, button: "left", modifier: "none", screen: id },
+		]);
+		expect(await sdk.core.gui.click({ target: { group: "container", index: 0 }, screen: id })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "target" } });
+		await inGame(sdk);
+	});
+
+	test("a click on a screen that is gone is StaleScreen and reaches no screen", async () => {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+
+		run.world.screen = "inventory";
+		await Bun.sleep(120);
+		const { screen } = await seen(sdk);
+		const clicks = run.world.clicks.length;
+
+		await sdk.core.interact({ key: "close-screen" });
+		await Bun.sleep(120);
+		expect(await sdk.core.gui.click({ target: { group: "hotbar", index: 0 }, screen: screen?.id ?? 0 })).toEqual({ ok: false, error: { kind: "StaleScreen", phase: "application" } });
+		expect(run.world.clicks.length).toBe(clicks);
+	});
+
+	test("property: however soon the screen changes after a click is sent, the click is applied only on the screen it named, and is StaleScreen otherwise", async () => {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+
+		await hegel.testAsync(
+			async (tc) => {
+				const delayMs = tc.draw(gs.integers({ minValue: 0, maxValue: 120 }));
+
+				run.world.screen = "inventory";
+				await Bun.sleep(120);
+				const id = (await seen(sdk)).screen?.id ?? 0;
+				const clicked = sdk.core.gui.click({ target: { group: "hotbar", index: 1 }, screen: id });
+
+				await Bun.sleep(delayMs);
+				run.world.screen = "game";
+				const result = await clicked;
+				const landed = run.world.clicks.at(-1);
+
+				if (result.ok) expect(landed?.screen).toBe(id);
+				else expect(result.error).toEqual({ kind: "StaleScreen", phase: "application" });
+			},
+			{ testCases: 15 },
+		);
+	}, 60_000);
+
+	test("bad arguments are BadArgument, and an execution without control gets NoControl", async () => {
+		const older = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+
+		expect(await sdk.core.interact({ hold: "attack", durationMs: 0 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: expect.stringMatching(/^input/) } });
+		// @ts-expect-error a key outside the closed set
+		expect(await sdk.core.interact({ key: "sprint" })).toMatchObject({ ok: false, error: { kind: "BadArgument" } });
+		expect(await sdk.core.gui.click({ target: { x: 1.5, y: 0 }, screen: 1 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: expect.stringMatching(/^target/) } });
+		expect(await older.core.interact({ key: "inventory" })).toEqual({ ok: false, error: { kind: "NoControl", phase: "ownership" } });
+		expect(await older.core.gui.click({ target: { x: 0.5, y: 0.5 }, screen: 1 })).toEqual({ ok: false, error: { kind: "NoControl", phase: "ownership" } });
+	});
+
+	test("property: whatever interactions and clicks a program sends at once, every result fits its closed schema", async () => {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const button = gs.sampledFrom<"attack" | "use">(["attack", "use"]);
+
+		await hegel.testAsync(
+			async (tc) => {
+				const screen = (await seen(sdk)).screen?.id ?? 1;
+
+				const calls = tc.draw(
+					gs.arrays(
+						gs.oneOf(
+							button.map((click) => () => sdk.core.interact({ click })),
+							gs.tuples(button, gs.integers({ minValue: 1, maxValue: 300 })).map(([hold, durationMs]) => () => sdk.core.interact({ hold, durationMs })),
+							gs.sampledFrom(["inventory", "close-screen", "drop", "hotbar-9"] as const).map((key) => () => sdk.core.interact({ key })),
+							gs.tuples(gs.floats({ minValue: 0, maxValue: 1 }), gs.floats({ minValue: 0, maxValue: 1 }), gs.booleans()).map(([x, y, shift]) => () => sdk.core.gui.click({ target: { x, y }, shift, screen })),
+							gs.integers({ minValue: 0, maxValue: 8 }).map((index) => () => sdk.core.gui.click({ target: { group: "hotbar", index }, screen })),
+						),
+						{ minSize: 1, maxSize: 4 },
+					),
+				);
+
+				for (const result of await Promise.all(calls.map((call) => call()))) expect(Value.Check(ActionOutcomeSchema, result)).toBe(true);
+			},
+			{ testCases: 15 },
+		);
+		await inGame(sdk);
+	}, 60_000);
+
+	test("an interaction is one game-action trace line holding its input and its receipt", async () => {
+		const { execution, token } = await run.register();
+		const sdk = connect(run.layout.socket, token);
+
+		await sdk.core.interact({ key: "hotbar-2" });
+		const line = run.lines().findLast((l) => l.kind === "game-action" && l.execution === execution);
+
+		expect(line).toMatchObject({ name: "interact", status: "ok", attrs: { input: { key: "hotbar-2" }, command: expect.any(String) } });
+	});
+});

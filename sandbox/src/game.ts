@@ -1,10 +1,10 @@
 import { Result } from "better-result";
 import type { Clock } from "../../agent-ts/src/clock.ts";
 import type { AcceptedAction, ActionOutcome, CancelReason, EventBody, MotorIntent, Rejection } from "../../agent-ts/src/domain.ts";
-import { degrees } from "../../agent-ts/src/domain.ts";
+import { degrees, slotOf } from "../../agent-ts/src/domain.ts";
 import { type ActionId, type BridgeInstant, chatSendId, type CommandId, type ControlFence, commandId, instant, mintId, observationId, sessionId, text } from "../../agent-ts/src/ids.ts";
 import { InputController } from "../../agent-ts/src/input-controller.ts";
-import type { BridgeFrameRef, BridgeKey, GamePortV2, PortError } from "../../agent-ts/src/port.ts";
+import type { BridgeFrame, BridgeFrameRef, BridgeKey, GamePortV2, PortError } from "../../agent-ts/src/port.ts";
 import type * as sdk from "../../mcsdk/src/types.ts";
 import type { ActionOutcome as Outcome } from "./protocol.ts";
 
@@ -64,8 +64,8 @@ const keysOf = (args: sdk.MoveArgs): BridgeKey[] => [
 	...(args.jump === true ? (["jump"] as const) : []),
 ];
 
-/** How long a look may wait to be applied. */
-const ONE_SHOT_MS = 1000;
+/** How long a one-shot input (a look, a tap, a click) may wait to be applied. */
+export const ONE_SHOT_MS = 1000;
 
 /** How long `stop` waits to see the release applied. */
 const RELEASE_WAIT_MS = 1000;
@@ -118,24 +118,41 @@ export class Game {
 		this.waiting.delete(action);
 	}
 
-	/** The newest frame and the screen the client showed with it, or null when the client has no frame or does not answer. */
-	async observe(): Promise<sdk.Observation | null> {
+	/** The newest frame, which later input is sent as chosen on, or null when the client has no frame or does not answer. */
+	async newestFrame(): Promise<BridgeFrame | null> {
 		const frame = await this.port.newestFrame();
 
 		if (frame.isErr() || frame.value === null) return null;
-		const { ref, screenId, png, capturedAtUtc, screen } = frame.value;
-		this.latest = ref;
+		this.latest = frame.value.ref;
 
-		return { frame: `${ref.boot}:${ref.seq}`, png: Buffer.from(png).toString("base64"), capturedAt: capturedAtUtc, screen: screen === null ? null : { id: screenId, kind: screen.kind, title: screen.title }, hud: screen?.hud ?? null };
+		return frame.value;
 	}
 
-	/** Runs one input under `fence` and resolves with what became of it: a hold when it ends, a look when the client applied it. */
-	private async run(prefix: string, fence: ControlFence, intent: MotorIntent, ms: number): Promise<Outcome> {
+	/** The newest frame and the screen the client showed with it, or null when the client has no frame or does not answer. */
+	async observe(): Promise<sdk.Observation | null> {
+		const frame = await this.newestFrame();
+
+		if (frame === null) return null;
+		const { ref, screenId, png, capturedAtUtc, screen } = frame;
+
+		return {
+			frame: `${ref.boot}:${ref.seq}`,
+			png: Buffer.from(png).toString("base64"),
+			capturedAt: capturedAtUtc,
+			screen: screen === null ? null : { id: screenId, kind: screen.kind, title: screen.title },
+			hud: screen?.hud ?? null,
+			slots: (screen?.slots ?? []).flatMap(({ place, item, count }) => (place === null ? [] : [{ group: place.group, index: place.index, item: item === null ? null : { name: item, count } }])),
+			carried: screen === null || screen.carried === null ? null : { name: screen.carried.item, count: screen.carried.count },
+		};
+	}
+
+	/** Runs one input under `fence` and resolves with what became of it: a hold when it ends, a one-shot input when the client applied it. */
+	async send(prefix: string, fence: ControlFence, intent: MotorIntent, ms: number): Promise<Outcome> {
 		if (this.latest === null) await this.observe();
 		const id = mintId<"Action">(`${prefix}.a`, ++this.actions);
 		const now = this.clock.now();
 		const action: AcceptedAction = { id, decision: null, path: "direct", fence, basedOn: observationId("newest"), issuedAt: instant(now), validUntil: instant(now + ms), proposal: { intent, stopWhen: [], reason: text(`mcsdk ${intent.kind}`) } };
-		const slot = intent.kind === "look" ? "pulse" : "hold";
+		const slot = slotOf(intent);
 		const done = new Promise<Outcome>((settle) => this.waiting.set(id, { slot, command: commandId(`${id}.1`), appliedAt: null, settle }));
 
 		await this.input.replace(action, [slot]);
@@ -146,11 +163,11 @@ export class Game {
 	async move(prefix: string, fence: ControlFence, args: sdk.MoveArgs): Promise<Outcome> {
 		if (args.gait === "sprint" && args.forward !== 1) return err({ kind: "BadArgument", phase: "validation", field: "gait", message: "sprint needs forward 1" });
 
-		return this.run(prefix, fence, { kind: "keys", keys: keysOf(args) }, args.durationMs);
+		return this.send(prefix, fence, { kind: "keys", keys: keysOf(args) }, args.durationMs);
 	}
 
 	async look(prefix: string, fence: ControlFence, args: sdk.LookArgs): Promise<Outcome> {
-		return this.run(prefix, fence, { kind: "look", yaw: degrees(args.yaw), pitch: degrees(args.pitch), overMs: 0 }, ONE_SHOT_MS);
+		return this.send(prefix, fence, { kind: "look", yaw: degrees(args.yaw), pitch: degrees(args.pitch), overMs: 0 }, ONE_SHOT_MS);
 	}
 
 	/** Says `text` in chat once under `id`; a repeated id sends nothing. */

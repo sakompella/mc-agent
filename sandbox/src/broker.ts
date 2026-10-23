@@ -5,6 +5,7 @@ import { Result, TaggedError } from "better-result";
 import { type ControlFence, fence as controlFence } from "../../agent-ts/src/ids.ts";
 import type { Game } from "./game.ts";
 import type { Ai } from "./ai.ts";
+import { guiClick, interact } from "./interact.ts";
 import {
 	type ActionOutcome,
 	type GameAction,
@@ -167,6 +168,10 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				fence = controlFence(fence + 1);
 
 				return game.stop(fence, "stop");
+			case "interact":
+				return interact(game, execution.id, fence, request.input);
+			case "gui.click":
+				return guiClick(game, execution.id, fence, { target: request.target, button: request.button, shift: request.shift, screen: request.screen });
 		}
 	};
 
@@ -221,7 +226,9 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			case "move":
 			case "look":
 			case "say":
-			case "stop": {
+			case "stop":
+			case "interact":
+			case "gui.click": {
 				if (holder !== execution) return refused(id, { code: "no-control", message: "this execution does not hold control" }, request.kind);
 				const outcome = await act(request, execution);
 

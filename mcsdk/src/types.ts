@@ -38,8 +38,18 @@ export type ScreenKind = "game" | "inventory" | "container" | "crafting" | "chat
 
 export type Hud = { health: number; hunger: number; armor: number; air: number | null; xpLevel: number };
 
+/** A part of an open menu, named the same in every menu: the player's `hotbar` (0 to 8), the rest of the `inventory` (0 to 26, row by row), `armor` (0 feet to 3 head) and `offhand`, a `crafting` grid (row by row), a `result` slot, and any other `container` (a chest, a furnace), each counted in its own order. */
+export type SlotGroup = "hotbar" | "inventory" | "armor" | "offhand" | "crafting" | "result" | "container";
+
+/** What a stack shows: its name as displayed and its size. */
+export type Stack = { name: string; count: number };
+
+/** One visible slot of the open menu: its group, its index in the group, and its stack, or null when it is empty. */
+export type Slot = { group: SlotGroup; index: number; item: Stack | null };
+
 /**
  * The newest frame and what the client showed with it. `frame` names the frame; `png` is its bytes in base64.
  * `screen` is null when the client does not report its screen; its `id` numbers the open screen and changes whenever another one opens, and is null when the client does not number it. `hud` is null while the HUD is not shown.
+ * `slots` are the visible slots of an open inventory, container or crafting screen, and `carried` the stack on the mouse cursor there; empty and null elsewhere.
  */
-export type Observation = { frame: string; png: string; capturedAt: string; screen: { id: number | null; kind: ScreenKind; title: string | null } | null; hud: Hud | null };
+export type Observation = { frame: string; png: string; capturedAt: string; screen: { id: number | null; kind: ScreenKind; title: string | null } | null; hud: Hud | null; slots: Slot[]; carried: Stack | null };
