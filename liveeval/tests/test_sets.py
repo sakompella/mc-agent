@@ -121,6 +121,28 @@ class SetArtifactTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_a_compare_on_one_set_does_not_resume_from_another_sets_rows(self):
+        layouts = suite.build("t", [("gold", 0)])
+        arms = {"a": compare.Arm("a", ("agent",), ())}
+        out = self.dir / "shared.jsonl"
+        other = {"suite": "t", "layout": layouts.layouts[0].id, "pass": 1, "arm": "a", "status": "ok", "failure": None, "result": {"set": "lamo"}}
+        compare.append_row(out, {**other, "set": "lamo"})
+        compare.append_row(out, other)  # a row from before sets, which the default set ran
+        calls = []
+        compare.execute(layouts, arms, 1, out, runner=lambda *a, **k: calls.append(1) or test_compare.result(), wait=lambda seconds: None, log=lambda text: None)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(compare.load_rows(out)[-1]["set"], "lamo_b")
+
+    def test_a_named_sets_compare_keeps_its_results_apart_from_the_default_sets(self):
+        arm = str(ROOT / "liveeval" / "arms" / "async.json")
+        seen = {}
+        for chosen in (DEFAULT, lamo_b(self.token)):
+            with mock.patch.object(run, "SET", chosen), mock.patch.object(compare, "execute", return_value=Counter(ok=1)) as execute, mock.patch("builtins.print"):
+                compare.main(["--suite", "v1", "--only", "gold-0", "--arms", arm])
+            seen[chosen.name] = execute.call_args.args[3]
+        self.assertEqual(seen["lamo"], ROOT / "logs" / "compare" / "v1-async.jsonl")
+        self.assertNotEqual(seen["lamo_b"].parent, seen["lamo"].parent)
+
     def test_runs_on_two_sets_in_the_same_second_get_two_directories(self):
         scene = Scene.from_seed("gold", 0)
         place = area.load(ROOT / "liveeval" / "areas" / "plains-1500-500.json")
