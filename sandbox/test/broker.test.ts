@@ -203,6 +203,13 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(await ask(run.layout.runtimeSocket, JSON.stringify({ id: "e2", kind: "execution.end", execution }))).toMatchObject({ ok: false, error: { code: "execution-ended" } });
 	});
 
+	test("a broker that cannot be reached is ClientGone, not a throw", async () => {
+		const sdk = connect(join(run.root, "no-broker.sock"), "0".repeat(32));
+
+		expect(await sdk.core.observe()).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
+		expect(await sdk.core.look({ yaw: 1, pitch: 0 })).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
+	});
+
 	test("a call after the execution ended resolves at once instead of waiting forever", async () => {
 		const { execution, token } = await run.register();
 		const sdk = connect(run.layout.socket, token);
