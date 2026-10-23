@@ -16,7 +16,7 @@ Minecraft stays on 1.21.11 (the user, 2026-10-22). Rechecked that day against pr
 
 ## Consequences
 
-Renderer and mod choices are benchmarked in `bench/RESULTS.md`. The version check is in `docs/PROGRAMMING_AGENT.md`.
+Renderer and mod choices are benchmarked in `bench/RESULTS.md`. The version check is in `docs/results/2026-10-22-version-check.md`.
 
 ## Evidence
 

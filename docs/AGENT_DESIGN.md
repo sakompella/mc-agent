@@ -2,7 +2,7 @@
 
 The agent plays Minecraft for hours from what a player sees. It keeps choosing what to do, and keeps moving while it thinks. This file says what shape it has and why. How each part works, its flags and its tests are in `../agent-ts/README.md`; the rules every change of control must keep are in `CONTROL_CONTRACT.md`; decisions are in `adr/`; the words are in `../CONTEXT.md`.
 
-The design is built and plays the live game through the bridge (`agent-ts/`, liveeval's default agent). It stays the default while its successor, an agent that writes its own programs, is planned and built (`PROGRAMMING_AGENT.md`).
+The agent plays the live game through the bridge (`agent-ts/`, liveeval's default agent). It stays the default until its successor, an agent that writes its own programs, replaces it (`PROGRAMMING_AGENT.md`).
 
 ## What the agent has to do
 
@@ -62,7 +62,7 @@ The agent uses pi-durable's compaction. When the agent isn't busy it compacts ea
 
 ## Safety and recovery
 
-- **Keys can't stay stuck.** Every hold expires in the bridge (`hold_ms`), the bridge watchdog releases everything after 3 s without input, and a stop or a switch moves the fence so late replies are refused. The mod does not check a generation yet, so an input already in flight can still apply after a stop, for at most 250 ms (control contract, "Not yet met").
+- **Keys can't stay stuck.** Every hold expires in the bridge (`hold_ms`), the bridge watchdog releases everything after 3 s without input, and a stop or a switch moves the fence so late replies are refused. An input already in flight to the mod can still apply after a stop, for at most 250 ms (`CONTROL_CONTRACT.md`).
 - **Restarts.** The agent restarts into the same run directory from its journal. Running actions are marked unknown and never resumed; chat is delivered once across restarts (ADR-0033).
 - **Model failures.** A timeout, a rate limit or an unreadable reply means no new input. After three failed instinct calls in a row the drive lapses and the mind is told (ADR-0034).
 - **Death.** The mind is told it died, that every movement instruction is gone, and that where it is and what it carries are uncertain until it looks. Live eval runs turn on the `immediate_respawn` gamerule; otherwise the mind's `press respawn` works only on the death screen.
@@ -73,8 +73,8 @@ The agent uses pi-durable's compaction. When the agent isn't busy it compacts ea
 - **Live scenes.** `liveeval` runs seeded scene families and suites, compares arms in pairs and reports rates with intervals (`LIVE_TESTS.md`). Telling 20% from 50% takes about 44 runs per arm.
 - **Chat.** `python -m liveeval chat` checks that every message reaches the agent once across restarts.
 - **Offline benchmarks** of the decision models (`../eval/`) are diagnostics only (ADR-0017).
-- **Open sessions.** `python -m liveeval session` scores 10 and 60 minute runs in the normal world for time stuck, deaths and targets per 10 minutes. Eight 10-minute sessions have run; none passed (`LIVE_TESTS.md`, "Longer play").
-- **Test switches.** An experiment sits behind a switch that is off by default and leaves every saved request body as it was. The list, where each lives and what live runs showed is in `LIVE_TESTS.md`, "Test switches and what they showed"; the flags are in `../agent-ts/README.md`.
-- **Not built yet:** scheduled events in a session, and scoring it for remembering.
+- **Open sessions.** `python -m liveeval session` scores 10 and 60 minute runs in the normal world for time stuck, deaths and targets per 10 minutes. Results: `results/2026-10-20-longer-play.md`.
+- **Test switches.** An experiment sits behind a switch that is off by default and leaves every saved request body as it was. What live runs showed for each is in `results/2026-10-23-test-switch-evidence.md`; the flags are in `../agent-ts/README.md`.
+- **Memory.** Scheduled events in a session and scoring it for remembering are part of the design.
 
 The proposal this design grew from is `_research/harness_design.md` (local only, gitignored). Where the two disagree, this file wins.

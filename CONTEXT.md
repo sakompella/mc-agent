@@ -6,10 +6,10 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 - **lamo**: the agent's Minecraft player. A play on "LM" (language model). The name lives in `client/player_name.txt`.
 - **user**: the person who runs this project and approves decisions (see `docs/adr/human-approved/`). In the game they are just another **player**, and the agent may ignore them. _Avoid_: owner.
-- **client machine**, **server host**, **inference host**: the three machine roles. Today the client machine is the M4, the server host is server-box and the inference host is the M5. Work is moving almost entirely onto server-box (the user, 2026-10-22), unless a measurement shows a benefit elsewhere (`docs/PROGRAMMING_AGENT.md`, "Machines"). The server host is whichever machine `run/site.env` names (`RUNBOOK.md`).
+- **client machine**, **server host**, **inference host**: the three machine roles. The client machine is the M4, the server host is server-box and the inference host is the M5. Work lives almost entirely on server-box unless a measurement shows a benefit elsewhere (`docs/PROGRAMMING_AGENT.md`, "Machines"). The server host is whichever machine `run/site.env` names (`RUNBOOK.md`).
 - **M4**: the MacBook Air that runs the Minecraft clients. Hostname `mac-a`. A laptop: it moves and its Wi-Fi drops.
 - **M5**: the MacBook Air that runs model inference when asked, only Python inference the user approved, in `~/sandbox`. Machine assignment is operational guidance, not a strict inference-host restriction.
-- **server-box**: an always-on Linux machine (NixOS, x86_64, 12 threads, 31 GB, no GPU for ML, on the tailnet) that is today's server host. All our files there live under `~/lamo`. A Minecraft client test ran there with the user's approval (2026-10-18 and 2026-10-19). Clients move there from the M4 (the user, 2026-10-22) once the Linux launcher (`client/linux/run.sh`) is on main; until then they run on the M4.
+- **server-box**: an always-on Linux machine (NixOS, x86_64, 12 threads, 31 GB, no GPU for ML, on the tailnet) that is the server host. All our files there live under `~/lamo`. Clients run there through the Linux launcher (`client/linux/run.sh`).
 - **mac-b-vm**: the Linux VM on the M5 that was the server host until 2026-10-18. An unused fallback (`RUNBOOK.md`, "Server in the VM").
 
 ## The stack
@@ -24,7 +24,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 ## The agent
 
-- **controller agent**: the agent built today (`AGENT_DESIGN.md`): a mind that gives instructions to controllers (instinct in cruise, movement in careful) which choose each input. It stays the default and is the baseline the programming agent is compared with. _Avoid_: old agent, today's agent.
+- **controller agent**: the agent of `AGENT_DESIGN.md`: a mind that gives instructions to controllers (instinct in cruise, movement in careful) which choose each input. It stays the default and is the baseline the programming agent is compared with. _Avoid_: old agent, today's agent.
 - **player**: a human playing Minecraft (for example the user joining the server). The AI is **the agent**, never "the player"; its in-game character is `lamo`.
 - **agent**: the program that turns frames into input: the async agent in `agent-ts/` (`docs/AGENT_DESIGN.md`, ADR-0020). **v0.1** is the tagged version, `v0.1`: the Python loop with one model, Claude Sonnet 5.5, doing everything.
 - **harness**: the loop around the model. The agent is the async design (`docs/AGENT_DESIGN.md`). The **goal-first harness** (one rebuilt v0.1-style request per step, a JSON reply, the press in a background phase) was removed when the async agent landed. The **blocking** harness was removed (ADR-0020); both are at tag `harnesses-final`, and the Python harness is at tag `v0.1`.
@@ -64,19 +64,17 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **executor** and **planner**: in the old experiments, a fast model that acts and a slower model that writes its instructions. Replaced by **mind**, **movement** and **instinct**.
 - **timing trace**: the spans a run writes to `timings.jsonl`: each frame fetch, model request and input post with its parts and the bridge's own times (`agent-ts/README.md`, "Timing traces"). Always on. `python -m liveeval timings` summarizes them.
 
-## The programming agent (planned; only the sandbox is built)
+## The programming agent
 
-- **programming agent**: the planned agent that writes and runs its own TypeScript programs (`docs/PROGRAMMING_AGENT.md`).
-
-Built so far: the sandbox launcher, a broker that answers only `ping` and `log`, and the pinned seccomp profile, in `sandbox/`. Not built: the SDK, the runtime (programs, jobs, the REPL) and the AI APIs. See `docs/PROGRAMMING_AGENT.md` and ADR-0042 to ADR-0045.
+- **programming agent**: the agent that writes and runs its own TypeScript programs (`docs/PROGRAMMING_AGENT.md`, ADR-0042 to ADR-0045).
 
 - **program**: a TypeScript file the agent writes and saves in its workspace, then runs as a job.
 - **job**: one run of a program, with its own id, logs, output and the code revision that ran. It can be inspected, cancelled and preempted.
 - **workspace**: the agent's writable directory of programs, notes and skills. The only host directory its code can write; anything else it writes (for example in `/tmp`) is lost with the container.
 - **sandbox**: the rootless container agent code runs in, with no network; it sees only the workspace, the SDK documentation (read-only) and the broker's socket. Its launcher is the **sandbox launcher** (`sandbox/src/launcher.ts`), not the Linux client launcher.
-- **broker**: the process outside the sandbox that holds the bridge token, the model keys and control of the player, and carries out game actions and AI calls for agent code. Today it only answers `ping` and writes `log` records to a trace file; it holds no token yet.
+- **broker**: the process outside the sandbox that holds the bridge token, the model keys and control of the player, and carries out game actions and AI calls for agent code. It answers game actions and AI calls and writes trace records.
 - **waitFor**: a supplied porcelain command that waits until a predicate over events and observations holds or a timeout passes, and reports only which of the two happened.
-- **reflex**: a supplied porcelain command (`reflex.run`), a fast controller that follows a short instruction: today's instinct, a loop of Jev-style decisions that choose and hold the drive. Everything else the agent writes itself.
+- **reflex**: a supplied porcelain command (`reflex.run`), a fast controller that follows a short instruction: the controller agent's instinct, a loop of Jev-style decisions that choose and hold the drive. Everything else the agent writes itself.
 - **PaperCut**: the one supplied utility, a log the agent writes to about friction in the SDK or harness (confusing interfaces, missing affordances, suspected bugs). A report is a claim, not a finding. A bug may be fixed once shown real; features wait for the user. Each decision on a report is kept in a decision log.
 - **set**: one server with its own client and player, so several runs can go on in parallel. Each set's player has its own name (ADR-0005).
 

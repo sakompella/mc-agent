@@ -1,12 +1,12 @@
 # 0042. The agent writes its own programs over fair plumbing
 
-- Status: accepted as the direction; not built
+- Status: accepted as the direction
 - Date: 2026-10-22
 - Approved by: pending. The user set this direction on 2026-10-22; move it to `human-approved/` once he approves this wording.
 
 ## Context
 
-The agent of ADR-0020 and ADR-0021 is a mind over two action modes. Its controllers choose each input, and its tools are a fixed list. Live tests show where it fails: it reaches a target and never claims it, it turns in place at doorways, its search drifts, and water and drops wreck long sessions (`docs/KNOWN_ISSUES.md`).
+The agent of ADR-0020 and ADR-0021 is a mind over two action modes. Its controllers choose each input, and its tools are a fixed list. Live tests show where it fails: it reaches a target and never claims it, it turns in place at doorways, its search drifts, and water and drops wreck long sessions (issues #42 to #48).
 
 RuneBench showed another shape: an agent that writes and runs code against a stable SDK, sees its program fail, and improves it. The user chose that shape for this project on 2026-10-22. The point is to see what an agent builds for itself when the harness gives it reliable plumbing and little else. The measured failures are its first test cases, not reasons to wait.
 
@@ -14,7 +14,7 @@ RuneBench showed another shape: an agent that writes and runs code against a sta
 
 The agent is a programming agent. It writes the behaviour; the harness supplies the plumbing.
 
-- **Package.** Agent code imports one TypeScript package, `mcsdk` (not built yet), as one object: `import * as mcsdk from "mcsdk"`. Plumbing is `mcsdk.core` (for example `mcsdk.core.move(...)`); everything else hangs off the same object: `mcsdk.waitFor`, `mcsdk.reflex`, and the AI APIs `mcsdk.llm`, `mcsdk.decision` and `mcsdk.mind` (ADR-0043). One import gives the agent the whole surface, and the REPL can list it (the user, 2026-10-23).
+- **Package.** Agent code imports one TypeScript package, `mcsdk`, as one object: `import * as mcsdk from "mcsdk"`. Plumbing is `mcsdk.core` (for example `mcsdk.core.move(...)`); everything else hangs off the same object: `mcsdk.waitFor`, `mcsdk.reflex`, and the AI APIs `mcsdk.llm`, `mcsdk.decision` and `mcsdk.mind` (ADR-0043). One import gives the agent the whole surface, and the REPL can list it (the user, 2026-10-23).
 - **No advice.** The harness exposes capabilities and does not advise how to use them: no prompt guidance on latency, versioning its own workspace or asking for clarification. The agent works those out (the user, 2026-10-23).
 - **Plumbing.** A TypeScript SDK over the `lamo` mod gives fair observations and relative controls, and owns control: leases, receipts, cancellation, rejection of stale commands, release on a crash. The fair-play limit of ADR-0030 is unchanged. The base environment is minimal (the user, 2026-10-23): the screenshot, the open screen and HUD, chat and events. The mod's helper reads (height grid, crosshair target, entities in view) are not part of it; they stay optional switches for experiments. Actions report that input was sent, never its effect (ADR-0044).
 - **Execution.** A persistent TypeScript REPL for experiments and saved TypeScript programs that run as jobs. A job can be started, inspected, cancelled and preempted. Each keeps its stdout, stderr, logs and the exact code that ran. The main conversation stays responsive while jobs run.
@@ -32,9 +32,8 @@ The agent is a programming agent. It writes the behaviour; the harness supplies 
 - The current agent stays the production default (ADR-0020, ADR-0021) until the new runtime passes its tests and the user makes it the default. Until then this ADR guides new work only, behind its own entry point.
 - Memory is the agent's own writable notes, programs and skills. There is no automatic skill curation and no continual harness (an earlier deferred decision, deleted 2026-10-23; git history keeps it).
 - Reused as they are: the mod's allow-list reads, frame and screen ids, chat delivery once (ADR-0033), the telemetry plugin, the pi-durable journal and compaction. Adapted: the input controller's leases and fences become the SDK's ownership layer.
-- Built so far: the sandbox launcher, a broker with `ping` and `log`, and the seccomp profile (`sandbox/`). Missing: the SDK, the REPL, jobs, forks, the AI APIs, PaperCut, span ids in run logs, a mod-side control session.
 - Measurement keeps liveeval's discipline: fixed scenes, server-side scoring the agent never sees, and a comparison against the controller agent on the same host.
 
 ## Evidence
 
-`docs/PROGRAMMING_AGENT.md`, which summarises the current-state audit of 2026-10-22 and the conversation the direction came from. The audit files themselves are git-ignored and local to the server host.
+`docs/PROGRAMMING_AGENT.md`, which sets out the design. The audit of 2026-10-22 the direction came from is git-ignored and local to the server host.

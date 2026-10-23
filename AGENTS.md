@@ -6,8 +6,8 @@ Start with:
 
 - `CONTEXT.md` for the vocabulary.
 - `docs/adr/README.md` for the decisions. Those in `docs/adr/human-approved/` win over `ai-approved/`. Read ADR-0031 before starting workers or committing.
-- `docs/PROGRAMMING_AGENT.md` for the planned successor of the controller agent (the user's direction of 2026-10-22).
-- `docs/README.md` for the docs index, `agent-ts/README.md` for the agent, `RUNBOOK.md` for commands and which machine holds which role, `docs/KNOWN_ISSUES.md` for what is broken now. `docs/history/` holds earlier setups (v0.1, Clef); don't take commands from it.
+- `docs/PROGRAMMING_AGENT.md` for the design of the programming agent, the successor of the controller agent.
+- `docs/README.md` for the docs index, `agent-ts/README.md` for the agent, `RUNBOOK.md` for commands and which machine holds which role, GitHub Issues for what is broken now. `docs/history/` holds earlier setups (v0.1, Clef); don't take commands from it.
 
 Layout in one line each:
 
@@ -15,7 +15,7 @@ Layout in one line each:
 - `liveeval/` is the Python evaluator. It scores any agent in the real game (`python -m liveeval gold`). `eval/` is the offline eval set (a diagnostic, ADR-0017).
 - `mod/` is the `lamo` bridge mod, `client/` the hidden client's instance setup, `tools/` the stack supervisor (`tools/mc.sh`) and the guard.
 - `server/` and `server-plugin/` are the Paper server setup and its telemetry plugin; `bench/` has the server and renderer benchmarks.
-- `sandbox/` is the rootless-container launcher, the broker and the pinned seccomp profile that agent-written code will run behind (ADR-0045). Not wired to the agent yet.
+- `sandbox/` is the rootless-container launcher, the broker and the pinned seccomp profile that agent-written code runs behind (ADR-0045).
 - `testbots/` are scripted players for live tests, `viewer/` the user's 3D viewer.
 
 Checks, from the repo root. None needs the game.
@@ -40,7 +40,15 @@ Rules that are easy to break:
 - Commits are Conventional Commits. Don't push unless asked.
 - Agents write new ADRs only in `docs/adr/ai-approved/`. When a decision is extended, update its ADR rather than leaving it stale; an ADR merged into another is deleted and its references repointed; git history keeps it.
 - ADRs govern production defaults. A test may break any ADR behind an off-by-default switch; ask the user only before making it the default (`docs/adr/README.md`).
-- Keep docs current (the user, 2026-10-19: ADRs and docs are not left stale): a change that makes a doc wrong fixes the doc in the same branch.
+- Keep docs current: a change that makes a doc wrong fixes the doc in the same branch.
+
+## Where things go
+
+- **Status lives in GitHub Issues.** What is broken, unfinished, next or waiting on the user is an issue, not a paragraph in a doc. Link the issue from the doc if a reader needs it.
+- **Results are dated files under `docs/results/`**, named `YYYY-MM-DD-name.md`, and never edited. A frozen file says so in its first lines. A new test or a rerun gets a new file; a correction goes in a new file that links the old one.
+- **Design docs and ADRs describe the desired state.** They never say "today", "built so far" or "not built yet". An ADR records a decision, not progress.
+- **One job per doc.** A doc is a how-to, a reference, an explanation or a tutorial, not a mix. Code that says it already (flags, tests) is not repeated in a doc. `CONTEXT.md` is a glossary only.
+- **Working notes stay in `.audit/` or `.scratch/`** (git-ignored). Don't commit them.
 
 ## Agent skills
 
