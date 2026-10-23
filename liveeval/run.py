@@ -401,7 +401,7 @@ def restore_box(rcon: Rcon) -> None:
         rcon.command(f"kill @e[type=minecraft:item,x={x0},y={y0},z={z0},dx={x1 - x0 + 1},dy={y1 - y0 + 1},dz={z1 - z0 + 1}]")  # drops a run left on the floor
         for slab in slabs(region):
             clone(rcon, in_backup(slab, region), slab)
-    for slab in slabs(region):
+    for slab in reversed(list(slabs(region))):  # top first: clearing a slab takes away what holds the one above, so sand or water there could start to fall or flow
         rcon.command(f"fill {' '.join(map(str, in_backup(slab, region)))} air")
     if shell:
         for face in shell_faces(backup_corner(region)):

@@ -117,6 +117,14 @@ class Backup(unittest.TestCase):
         run.restore_world(self.world)
         self.assertIn("kill @e[type=minecraft:item,x=10,y=4,z=20,dx=8,dy=10,dz=8]", self.world.sent)
 
+    def test_the_backup_is_cleared_from_the_top_slab_down(self):
+        run.save_world(self.world, region=REGION)
+        self.world.sent.clear()
+        run.restore_world(self.world)
+        cleared = [int(c.split()[2]) for c in self.world.sent if c.startswith("fill")]
+        self.assertGreater(len(cleared), 1)
+        self.assertEqual(cleared, sorted(cleared, reverse=True))
+
     def test_the_default_region_is_the_arena_box_alone_in_one_clone(self):
         with mock.patch.object(run, "CLONE_LIMIT", 32768):
             rcon = BlockWorld(limit=run.CLONE_LIMIT)
