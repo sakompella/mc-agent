@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { Result } from "better-result";
 import { startBroker, traceFile } from "./broker.ts";
-import { type BadSpec, hostPath, imageRef, launch, type SandboxSpec } from "./launcher.ts";
+import { type BadSpec, hostPath, imageRef, launch, type SandboxSpec, workspaceUnder } from "./launcher.ts";
 import { hardenedText, pinTag } from "./seccomp.ts";
 
 const USAGE = `usage:
@@ -11,12 +11,14 @@ const USAGE = `usage:
   bun src/cli.ts seccomp-pin TAG   vendor the profile of a containers/common tag and write the pin
   bun src/cli.ts broker --socket PATH --trace FILE [--run-id ID]
                                    serve the broker on a unix socket, appending log requests to FILE, until SIGINT or SIGTERM
-  bun src/cli.ts launch --workspace DIR --socket PATH --image IMAGE [-- COMMAND...]
-                                   run COMMAND in a sandbox container; exit with its status`;
+  bun src/cli.ts launch --workspace-root DIR --workspace DIR --socket PATH --image IMAGE [-- COMMAND...]
+                                   run COMMAND in a sandbox container; exit with its status.
+                                   DIR for --workspace must be a real directory below --workspace-root: podman
+                                   changes the owner of all of it`;
 
 const { positionals, values } = parseArgs({
 	allowPositionals: true,
-	options: { workspace: { type: "string" }, socket: { type: "string" }, image: { type: "string" }, trace: { type: "string" }, "run-id": { type: "string" } },
+	options: { "workspace-root": { type: "string" }, workspace: { type: "string" }, socket: { type: "string" }, image: { type: "string" }, trace: { type: "string" }, "run-id": { type: "string" } },
 });
 
 const [command, ...rest] = positionals;
@@ -28,7 +30,7 @@ const failed = (message: string): number => {
 };
 
 const specOf = (): Result<SandboxSpec, BadSpec> =>
-	hostPath(values.workspace ?? "").andThen((workspace) =>
+	workspaceUnder(values["workspace-root"] ?? "", values.workspace ?? "").andThen((workspace) =>
 		hostPath(values.socket ?? "").andThen((brokerSocket) => imageRef(values.image ?? "").map((image) => ({ workspace, brokerSocket, image, command: rest }))),
 	);
 

@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, posix, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
+import { isInside } from "./paths.ts";
 import { hardenedText } from "./seccomp.ts";
 
 declare const tag: unique symbol;
@@ -12,6 +13,9 @@ type Brand<T, Name extends string> = T & { readonly [tag]: Name };
 
 /** An absolute, normalised path on the host that `--mount` can take: it has no comma, newline or NUL. */
 export type HostPath = Brand<string, "HostPath">;
+
+/** A directory strictly below the workspace root, with no symlink on its path. The launcher's `chown` mount option changes the owner of everything in it, so it is the only directory that may be given. */
+export type Workspace = Brand<string, "Workspace">;
 
 /** An image reference that cannot be read as a podman option. */
 export type ImageRef = Brand<string, "ImageRef">;
@@ -28,13 +32,31 @@ export const hostPath = (raw: string): Result<HostPath, BadSpec> => {
 	return Result.ok(resolve(raw) as HostPath);
 };
 
+/** The workspace `raw` under `root`: both absolute, the workspace an existing directory below the root (not the root), and neither reached through a symlink. */
+export const workspaceUnder = (root: string, raw: string): Result<Workspace, BadSpec> =>
+	hostPath(root).andThen((rootPath) =>
+		hostPath(raw).andThen((workspace) => {
+			const refuse = (why: string): Result<Workspace, BadSpec> => Result.err(new BadSpec({ message: `workspace ${workspace} ${why} (workspace root ${rootPath})` }));
+
+			if (workspace === rootPath || !isInside(rootPath, workspace)) return refuse("is not below the workspace root");
+			const real = Result.try(() => ({ root: realpathSync(rootPath), workspace: realpathSync(workspace), directory: statSync(workspace).isDirectory() }));
+
+			if (real.isErr() || !real.value.directory) return refuse("is not an existing directory");
+
+			if (real.value.root !== rootPath || real.value.workspace !== workspace) return refuse("is reached through a symlink");
+
+			// SAFETY: the path is below the root, is an existing directory, and equals its own real path, so no symlink is on it.
+			return Result.ok((workspace as string) as Workspace);
+		}),
+	);
+
 export const imageRef = (raw: string): Result<ImageRef, BadSpec> =>
 	// SAFETY: the pattern admits only a non-empty reference with no whitespace that does not start with a dash.
 	/^[^\s-]\S*$/.test(raw) ? Result.ok(raw as ImageRef) : Result.err(new BadSpec({ message: `${JSON.stringify(raw)} is not an image reference` }));
 
 /** What a sandbox container is given: its workspace, the broker's socket, the image and the command to run. Nothing else varies. */
 export type SandboxSpec = {
-	readonly workspace: HostPath;
+	readonly workspace: Workspace;
 	readonly brokerSocket: HostPath;
 	readonly image: ImageRef;
 	readonly command: readonly string[];

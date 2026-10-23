@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { checkPodman, ROOTFUL_SOCKET } from "../src/launcher.ts";
@@ -41,6 +41,8 @@ type Probed = {
 	hostname: string;
 	uid_map: [number, number, number][];
 };
+
+const HOST_UID = process.getuid?.() ?? -1;
 
 const ENOSYS = 38;
 
@@ -104,7 +106,7 @@ const stopRun = async (run: Pick<Run, "broker" | "dir">): Promise<void> => {
 
 /** One run: a broker, then a container through the launcher, started with `env` as the launcher's environment, and what the probe in it reported. */
 const startRun = async (hostPort: number, env: NodeJS.ProcessEnv): Promise<Run> => {
-	const dir = mkdtempSync(join(tmpdir(), "sandbox-test-"));
+	const dir = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-test-"));
 	const workspace = join(dir, "workspace");
 	const socketPath = join(dir, "control", "broker.sock");
 	const tracePath = join(dir, "control", "trace.jsonl");
@@ -116,7 +118,7 @@ const startRun = async (hostPort: number, env: NodeJS.ProcessEnv): Promise<Run> 
 
 	await broker.stdout.getReader().read();
 
-	const ran = await runIn(cli("launch", "--workspace", workspace, "--socket", socketPath, "--image", IMAGE, "--", "python", "/work/probe.py", String(hostPort)), env);
+	const ran = await runIn(cli("launch", "--workspace-root", dir, "--workspace", workspace, "--socket", socketPath, "--image", IMAGE, "--", "python", "/work/probe.py", String(hostPort)), env);
 	const run = { dir, workspace, socketPath, tracePath, broker };
 
 	if (ran.code !== 0) {
@@ -240,8 +242,8 @@ describe.skipIf(skip !== null)("a caller's environment cannot change the contain
 		const [inside, outside] = run.probed.uid_map.find(([first, , length]) => first <= 1000 && 1000 < first + length) ?? [];
 
 		expect(run.probed.uid).toBe(1000);
-		expect((outside ?? 0) + 1000 - (inside ?? 0)).not.toBe(process.getuid?.());
-		expect(statSync(run.workspace).uid).not.toBe(process.getuid?.());
+		expect((outside ?? 0) + 1000 - (inside ?? 0)).not.toBe(HOST_UID);
+		expect(statSync(run.workspace).uid).not.toBe(HOST_UID);
 	});
 
 	test("no proxy variable reaches the container", () => {
@@ -255,11 +257,31 @@ describe.skipIf(skip !== null)("a caller's environment cannot change the contain
 });
 
 describe.skipIf(skip !== null)("the launcher's refusals, through its command line", () => {
-	const launchWith = (containerHost: string) =>
-		runIn(cli("launch", "--workspace", "/nonexistent/workspace", "--socket", "/nonexistent/broker.sock", "--image", IMAGE, "--", "true"), { ...hostEnv(), CONTAINER_HOST: containerHost });
+	const scratch = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-refusals-")));
+	const root = join(scratch, "runs");
+	const workspace = join(root, "workspace");
+	const launchArgs = (...more: string[]) => cli("launch", "--workspace-root", root, "--socket", join(scratch, "broker.sock"), "--image", IMAGE, ...more, "--", "true");
+
+	beforeAll(() => mkdirSync(workspace, { recursive: true }));
+
+	afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+	test("a workspace outside the workspace root is refused, and its files keep their owner", async () => {
+		const outside = join(scratch, "home");
+
+		mkdirSync(outside);
+		writeFileSync(join(outside, "precious"), "");
+
+		const ran = await runIn(launchArgs("--workspace", outside));
+
+		expect(ran.code).toBe(1);
+		expect(ran.stderr).toContain("is not below the workspace root");
+		expect(ran.stdout).toBe("");
+		expect([statSync(outside).uid, statSync(join(outside, "precious")).uid]).toEqual([HOST_UID, HOST_UID]);
+	});
 
 	test("a rootful CONTAINER_HOST is refused and nothing runs", async () => {
-		const ran = await launchWith(`unix://${ROOTFUL_SOCKET}`);
+		const ran = await runIn(launchArgs("--workspace", workspace), { ...hostEnv(), CONTAINER_HOST: `unix://${ROOTFUL_SOCKET}` });
 
 		expect(ran.code).toBe(1);
 		expect(ran.stderr).toContain(ROOTFUL_SOCKET);

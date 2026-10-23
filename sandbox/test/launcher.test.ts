@@ -1,13 +1,31 @@
-import { describe, expect, test } from "bun:test";
-import { isAbsolute, resolve } from "node:path";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { BROKER_SOCKET_MOUNT, type HostPath, hostPath, imageRef, launch, podmanArgs, podmanEnv, refusalOfEnv, refusalOfPodman, ROOTFUL_SOCKET, type SandboxSpec, WORKSPACE_MOUNT } from "../src/launcher.ts";
+import {
+	BROKER_SOCKET_MOUNT,
+	type HostPath,
+	hostPath,
+	imageRef,
+	launch,
+	podmanArgs,
+	podmanEnv,
+	refusalOfEnv,
+	refusalOfPodman,
+	ROOTFUL_SOCKET,
+	type SandboxSpec,
+	WORKSPACE_MOUNT,
+	type Workspace,
+	workspaceUnder,
+} from "../src/launcher.ts";
 
 const path = (raw: string): HostPath => hostPath(raw).unwrap();
 
+// SAFETY: these tests only format a command line from the path, and no container starts, so no directory needs to exist.
 const specOf = (workspace: string, brokerSocket: string, image: string, command: readonly string[]): SandboxSpec => ({
-	workspace: path(workspace),
+	workspace: workspace as Workspace,
 	brokerSocket: path(brokerSocket),
 	image: imageRef(image).unwrap(),
 	command,
@@ -159,5 +177,42 @@ describe("refusing the rootful podman", () => {
 
 		expect(refused.isErr() && refused.error.message).toContain(ROOTFUL_SOCKET);
 		expect(missing.isErr() && missing.error.message).not.toContain(ROOTFUL_SOCKET);
+	});
+});
+
+describe("the workspace root", () => {
+	const scratch = realpathSync(mkdtempSync(join(tmpdir(), "launcher-root-")));
+	const root = join(scratch, "runs");
+	const inside = join(root, "run-1", "workspace");
+	const outside = join(scratch, "elsewhere");
+
+	for (const dir of [inside, join(outside, "sub")]) mkdirSync(dir, { recursive: true });
+	writeFileSync(join(root, "file"), "");
+	symlinkSync(outside, join(root, "link-to-outside"));
+	symlinkSync(root, join(scratch, "link-to-root"));
+
+	afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+	test("a directory below the root is the workspace", () => {
+		expect<string>(workspaceUnder(root, inside).unwrap()).toBe(inside);
+		expect<string>(workspaceUnder(`${root}/run-1/..`, `${root}/run-1/workspace/`).unwrap()).toBe(inside);
+	});
+
+	test("the root itself, its parent, a sibling directory, a path that only starts like the root, and a file are refused", () => {
+		for (const raw of [root, scratch, outside, `${root}-other`, join(root, "file"), join(root, "missing"), "/"]) {
+			expect(workspaceUnder(root, raw).isErr()).toBe(true);
+		}
+	});
+
+	test("a symlink in the way is refused, whether it is the workspace, a parent of it or the root", () => {
+		expect(workspaceUnder(root, join(root, "link-to-outside")).isErr()).toBe(true);
+		expect(workspaceUnder(root, join(root, "link-to-outside", "sub")).isErr()).toBe(true);
+		expect(workspaceUnder(join(scratch, "link-to-root"), join(scratch, "link-to-root", "run-1", "workspace")).isErr()).toBe(true);
+		expect(workspaceUnder(root, join(scratch, "link-to-root", "run-1", "workspace")).isErr()).toBe(true);
+	});
+
+	test("a relative root or workspace is refused", () => {
+		expect(workspaceUnder("runs", inside).isErr()).toBe(true);
+		expect(workspaceUnder(root, "run-1/workspace").isErr()).toBe(true);
 	});
 });
