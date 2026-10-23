@@ -44,7 +44,7 @@ export const WORKSPACE_MOUNT = "/work";
 
 export const BROKER_SOCKET_MOUNT = "/run/broker.sock";
 
-/** The container user. Its root would be the host user, so it is not root; its uid maps to a subordinate uid with no host groups. */
+/** The container user. The process is not container root, and its uid maps to a subordinate uid with no host groups. */
 const CONTAINER_USER = "1000:1000";
 
 const FIXED_FLAGS: readonly string[] = [
@@ -58,9 +58,22 @@ const FIXED_FLAGS: readonly string[] = [
 	"--read-only",
 	"--user",
 	CONTAINER_USER,
+	"--userns",
+	"host",
+	"--pid",
+	"private",
+	"--ipc",
+	"private",
+	"--uts",
+	"private",
+	"--http-proxy=false",
 ];
 
-/** The whole `podman run` command line. Every flag but the three host paths is a constant; the command comes after the image so it cannot be read as an option. */
+/**
+ * The whole `podman run` command line. Every flag but the three host paths is a constant; the command comes after the image so it cannot be read as an option.
+ * The namespaces and the proxy are set on the command line, which beats PODMAN_USERNS, containers.conf and the caller's proxy variables.
+ * In rootless podman `--userns host` is the user's own user namespace: container root is the host user and every other uid is a subordinate one, which is why the process runs as 1000.
+ */
 export const podmanArgs = (spec: SandboxSpec, seccompProfile: HostPath): string[] => [
 	"run",
 	...FIXED_FLAGS,
@@ -73,6 +86,12 @@ export const podmanArgs = (spec: SandboxSpec, seccompProfile: HostPath): string[
 	spec.image,
 	...spec.command,
 ];
+
+const PODMAN_ENV_NAMES = ["HOME", "PATH", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME"] as const;
+
+/** What rootless podman needs from its caller's environment, and nothing else: no PODMAN_*, CONTAINERS_CONF*, CONTAINER_HOST or proxy variable. */
+export const podmanEnv = (env: NodeJS.ProcessEnv): Record<string, string> =>
+	Object.fromEntries(PODMAN_ENV_NAMES.flatMap((name) => (env[name] === undefined ? [] : [[name, env[name]]])));
 
 /** The rootful podman service socket. A process that can use it is root. */
 export const ROOTFUL_SOCKET = "/run/podman/podman.sock";
@@ -108,7 +127,7 @@ export const refusalOfPodman = (info: PodmanInfo): Refused | null => {
 };
 
 const readPodmanInfo = async (podman: string, env: NodeJS.ProcessEnv): Promise<Result<PodmanInfo, Refused>> => {
-	const info = Bun.spawn([podman, "info", "--format", "json"], { env, stdout: "pipe", stderr: "pipe" });
+	const info = Bun.spawn([podman, "info", "--format", "json"], { env: podmanEnv(env), stdout: "pipe", stderr: "pipe" });
 	const [out, err, code] = await Promise.all([new Response(info.stdout).text(), new Response(info.stderr).text(), info.exited]);
 	const parsed = Result.try(() => JSON.parse(out));
 
@@ -132,7 +151,7 @@ export const checkPodman = async (env: NodeJS.ProcessEnv): Promise<Result<string
 };
 
 /**
- * The one way to start a sandbox container. It starts nothing unless `checkPodman` passes.
+ * The one way to start a sandbox container. It starts nothing unless `checkPodman` passes. Podman gets `podmanEnv(env)`, not `env`.
  * The seccomp profile is generated for this run and removed when the container exits.
  */
 export const launch = async (spec: SandboxSpec, stdio: "inherit" | "pipe", env: NodeJS.ProcessEnv = process.env): Promise<Result<Bun.Subprocess, Refused>> => {
@@ -146,7 +165,7 @@ export const launch = async (spec: SandboxSpec, stdio: "inherit" | "pipe", env: 
 	const profilePath = hostPath(join(dir, "seccomp.json")).unwrap();
 
 	writeFileSync(profilePath, profile.value);
-	const proc = Bun.spawn([podman.value, ...podmanArgs(spec, profilePath)], { env, stdin: "ignore", stdout: stdio, stderr: stdio });
+	const proc = Bun.spawn([podman.value, ...podmanArgs(spec, profilePath)], { env: podmanEnv(env), stdin: "ignore", stdout: stdio, stderr: stdio });
 
 	void proc.exited.then(() => rmSync(dir, { recursive: true, force: true }));
 

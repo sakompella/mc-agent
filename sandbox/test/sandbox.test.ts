@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { checkPodman, ROOTFUL_SOCKET } from "../src/launcher.ts";
 
@@ -35,6 +35,10 @@ type Probed = {
 	workspace_entries: string[];
 	root_write: number | null;
 	mounts: Mount[];
+	proxy_env: string[];
+	pids: number[];
+	hostname: string;
+	uid_map: [number, number, number][];
 };
 
 const ENOSYS = 38;
@@ -45,14 +49,14 @@ const ECONNREFUSED = 111;
 
 const ENETUNREACH = 101;
 
-const podmanEnv = (): NodeJS.ProcessEnv => process.env;
+const hostEnv = (): NodeJS.ProcessEnv => process.env;
 
 /** Why these tests cannot run here, or null. A podman the launcher would refuse is not a place to run a sandbox. */
 const skipReason = async (): Promise<string | null> => {
-	const podman = await checkPodman(podmanEnv());
+	const podman = await checkPodman(hostEnv());
 
 	if (podman.isErr()) return podman.error.message;
-	const image = Bun.spawn([podman.value, "image", "exists", IMAGE], { env: podmanEnv(), stdout: "ignore", stderr: "ignore" });
+	const image = Bun.spawn([podman.value, "image", "exists", IMAGE], { env: hostEnv(), stdout: "ignore", stderr: "ignore" });
 
 	return (await image.exited) === 0 ? null : `image ${IMAGE} is not in podman's storage; run: podman pull ${IMAGE}`;
 };
@@ -61,7 +65,7 @@ const skip = await skipReason();
 
 if (skip !== null) console.warn(`SKIPPED sandbox container tests: ${skip}`);
 
-const runIn = async (command: string[], env: NodeJS.ProcessEnv = podmanEnv()): Promise<{ code: number; stdout: string; stderr: string }> => {
+const runIn = async (command: string[], env: NodeJS.ProcessEnv = hostEnv()): Promise<{ code: number; stdout: string; stderr: string }> => {
 	const proc = Bun.spawn(command, { cwd: SANDBOX_DIR, env, stdout: "pipe", stderr: "pipe" });
 	const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
 
@@ -85,37 +89,55 @@ const isPodmanInfrastructure = (mount: Mount): boolean =>
 		? mount.root === "/null" || DEVICE_NODES.includes(mount.mountpoint)
 		: (INFRASTRUCTURE_FILES.includes(mount.mountpoint) && /\/overlay-containers\/[0-9a-f]{64}\/userdata\//.test(mount.root)) || (/^\/(proc|sys)\//.test(mount.mountpoint) && mount.root.endsWith("/crun/.empty-directory"));
 
+type Run = { dir: string; workspace: string; socketPath: string; tracePath: string; broker: Bun.Subprocess<"ignore", "pipe", "inherit">; probed: Probed };
+
+const stopRun = async (run: Pick<Run, "broker" | "dir">): Promise<void> => {
+	run.broker.kill();
+	await unshare("rm", "-rf", run.dir);
+};
+
+/** One run: a broker, then a container through the launcher, started with `env` as the launcher's environment, and what the probe in it reported. */
+const startRun = async (hostPort: number, env: NodeJS.ProcessEnv): Promise<Run> => {
+	const dir = mkdtempSync(join(tmpdir(), "sandbox-test-"));
+	const workspace = join(dir, "workspace");
+	const socketPath = join(dir, "control", "broker.sock");
+	const tracePath = join(dir, "control", "trace.jsonl");
+
+	mkdirSync(workspace, { mode: 0o700 });
+	mkdirSync(dirname(socketPath), { mode: 0o700 });
+	copyFileSync(join(SANDBOX_DIR, "probe/probe.py"), join(workspace, "probe.py"));
+	const broker = Bun.spawn(cli("broker", "--socket", socketPath, "--trace", tracePath, "--run-id", "sandbox-test"), { cwd: SANDBOX_DIR, stdout: "pipe" });
+
+	await broker.stdout.getReader().read();
+
+	const ran = await runIn(cli("launch", "--workspace", workspace, "--socket", socketPath, "--image", IMAGE, "--", "python", "/work/probe.py", String(hostPort)), env);
+	const run = { dir, workspace, socketPath, tracePath, broker };
+
+	if (ran.code !== 0) {
+		await stopRun(run);
+		throw new Error(`launch exited ${ran.code}: ${ran.stderr}`);
+	}
+
+	return { ...run, probed: JSON.parse(ran.stdout.trim().split("\n").at(-1) ?? "") };
+};
+
 describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the launcher and the broker" : `a sandbox container [SKIPPED: ${skip}]`, () => {
 	let runDir = "";
 	let workspace = "";
-	let socketPath = "";
 	let tracePath = "";
 	let hostListener: Bun.TCPSocketListener;
-	let broker: Bun.Subprocess<"ignore", "pipe", "inherit">;
+	let run: Run;
 	let probed: Probed;
 
 	beforeAll(async () => {
-		runDir = mkdtempSync(join(tmpdir(), "sandbox-test-"));
-		workspace = join(runDir, "workspace");
-		socketPath = join(runDir, "control", "broker.sock");
-		tracePath = join(runDir, "control", "trace.jsonl");
 		hostListener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
-		mkdirSync(workspace, { mode: 0o700 });
-		mkdirSync(dirname(socketPath), { mode: 0o700 });
-		copyFileSync(join(SANDBOX_DIR, "probe/probe.py"), join(workspace, "probe.py"));
-		broker = Bun.spawn(cli("broker", "--socket", socketPath, "--trace", tracePath, "--run-id", "sandbox-test"), { cwd: SANDBOX_DIR, stdout: "pipe" });
-		await broker.stdout.getReader().read();
-
-		const ran = await runIn(cli("launch", "--workspace", workspace, "--socket", socketPath, "--image", IMAGE, "--", "python", "/work/probe.py", String(hostListener.port)));
-
-		if (ran.code !== 0) throw new Error(`launch exited ${ran.code}: ${ran.stderr}`);
-		probed = JSON.parse(ran.stdout.trim().split("\n").at(-1) ?? "");
+		run = await startRun(hostListener.port, hostEnv());
+		({ dir: runDir, workspace, tracePath, probed } = run);
 	}, 120_000);
 
 	afterAll(async () => {
-		broker.kill();
 		hostListener.stop(true);
-		await unshare("rm", "-rf", runDir);
+		await stopRun(run);
 	});
 
 	test("ping goes through the broker socket, and the broker refuses a request kind it does not have", () => {
@@ -173,22 +195,60 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 	});
 });
 
+describe.skipIf(skip !== null)("a caller's environment cannot change the container", () => {
+	let configHome = "";
+	let hostListener: Bun.TCPSocketListener;
+	let run: Run;
+
+	beforeAll(async () => {
+		configHome = mkdtempSync(join(tmpdir(), "sandbox-config-"));
+		mkdirSync(join(configHome, "containers"));
+		writeFileSync(join(configHome, "containers", "containers.conf"), '[containers]\nuserns = "host"\npidns = "host"\nipcns = "host"\nutsns = "host"\n');
+		hostListener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
+		run = await startRun(hostListener.port, {
+			...hostEnv(),
+			PODMAN_USERNS: "keep-id",
+			CONTAINER_HOST: "unix:///nonexistent/user.sock",
+			CONTAINER_CONNECTION: "nonexistent",
+			HTTP_PROXY: "http://user:secret@x",
+			https_proxy: "http://user:secret@x",
+			XDG_CONFIG_HOME: configHome,
+		});
+	}, 120_000);
+
+	afterAll(async () => {
+		hostListener.stop(true);
+		await stopRun(run);
+		rmSync(configHome, { recursive: true, force: true });
+	});
+
+	test("the program is uid 1000 and that uid maps to a subordinate host uid, not the host user, whatever PODMAN_USERNS says", () => {
+		const [inside, outside] = run.probed.uid_map.find(([first, , length]) => first <= 1000 && 1000 < first + length) ?? [];
+
+		expect(run.probed.uid).toBe(1000);
+		expect((outside ?? 0) + 1000 - (inside ?? 0)).not.toBe(process.getuid?.());
+		expect(statSync(run.workspace).uid).not.toBe(process.getuid?.());
+	});
+
+	test("no proxy variable reaches the container", () => {
+		expect(run.probed.proxy_env).toEqual([]);
+	});
+
+	test("the pid and uts namespaces are the container's own, whatever containers.conf says", () => {
+		expect(run.probed.pids.length).toBeLessThan(10);
+		expect(run.probed.hostname).not.toBe(hostname());
+	});
+});
+
 describe.skipIf(skip !== null)("the launcher's refusals, through its command line", () => {
 	const launchWith = (containerHost: string) =>
-		runIn(cli("launch", "--workspace", "/nonexistent/workspace", "--socket", "/nonexistent/broker.sock", "--image", IMAGE, "--", "true"), { ...podmanEnv(), CONTAINER_HOST: containerHost });
+		runIn(cli("launch", "--workspace", "/nonexistent/workspace", "--socket", "/nonexistent/broker.sock", "--image", IMAGE, "--", "true"), { ...hostEnv(), CONTAINER_HOST: containerHost });
 
 	test("a rootful CONTAINER_HOST is refused and nothing runs", async () => {
 		const ran = await launchWith(`unix://${ROOTFUL_SOCKET}`);
 
 		expect(ran.code).toBe(1);
 		expect(ran.stderr).toContain(ROOTFUL_SOCKET);
-		expect(ran.stdout).toBe("");
-	});
-
-	test("any other remote podman is refused too", async () => {
-		const ran = await launchWith("unix:///nonexistent/user.sock");
-
-		expect(ran.code).toBe(1);
 		expect(ran.stdout).toBe("");
 	});
 });

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { isAbsolute, resolve } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { BROKER_SOCKET_MOUNT, type HostPath, hostPath, imageRef, launch, podmanArgs, refusalOfEnv, refusalOfPodman, ROOTFUL_SOCKET, type SandboxSpec, WORKSPACE_MOUNT } from "../src/launcher.ts";
+import { BROKER_SOCKET_MOUNT, type HostPath, hostPath, imageRef, launch, podmanArgs, podmanEnv, refusalOfEnv, refusalOfPodman, ROOTFUL_SOCKET, type SandboxSpec, WORKSPACE_MOUNT } from "../src/launcher.ts";
 
 const path = (raw: string): HostPath => hostPath(raw).unwrap();
 
@@ -35,6 +35,15 @@ describe("the podman command line", () => {
 			"--read-only",
 			"--user",
 			"1000:1000",
+			"--userns",
+			"host",
+			"--pid",
+			"private",
+			"--ipc",
+			"private",
+			"--uts",
+			"private",
+			"--http-proxy=false",
 			"--security-opt",
 			"seccomp=/h/seccomp.json",
 			"--mount",
@@ -67,6 +76,28 @@ describe("the podman command line", () => {
 			expect(args.slice(args.length - command.length)).toEqual(command);
 			expect(args.indexOf(CANON.image)).toBe(args.length - command.length - 1);
 		});
+	});
+});
+
+describe("the environment podman gets", () => {
+	test("is HOME, PATH and the XDG directories from the caller, and none of what changes namespaces, config, connection or proxy", () => {
+		const caller = {
+			HOME: "/home/u",
+			PATH: "/bin",
+			XDG_RUNTIME_DIR: "/run/u",
+			XDG_CONFIG_HOME: "/cfg",
+			XDG_DATA_HOME: "/data",
+			PODMAN_USERNS: "keep-id",
+			CONTAINERS_CONF: "/evil.conf",
+			CONTAINERS_CONF_OVERRIDE: "/evil.conf",
+			CONTAINER_HOST: "unix:///run/podman/podman.sock",
+			HTTP_PROXY: "http://user:secret@x",
+			https_proxy: "http://user:secret@x",
+			LD_PRELOAD: "/evil.so",
+		};
+
+		expect(podmanEnv(caller)).toEqual({ HOME: "/home/u", PATH: "/bin", XDG_RUNTIME_DIR: "/run/u", XDG_CONFIG_HOME: "/cfg", XDG_DATA_HOME: "/data" });
+		expect(podmanEnv({ PATH: "/bin" })).toEqual({ PATH: "/bin" });
 	});
 });
 
