@@ -2,6 +2,7 @@ import { chmodSync, copyFileSync, cpSync, mkdirSync, readdirSync, statSync } fro
 import { createConnection } from "node:net";
 import { join, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
+import { Value } from "typebox/value";
 import type { Clock } from "../../agent-ts/src/clock.ts";
 import type { GamePortV2 } from "../../agent-ts/src/port.ts";
 import { startBroker } from "./broker.ts";
@@ -9,6 +10,8 @@ import { Game } from "./game.ts";
 import { brokerSocketAt, executionToken, hostPath, type ImageRef, launch, WORKSPACE_MOUNT, workspaceUnder } from "./launcher.ts";
 import type { RuntimeRequest, RuntimeResults } from "./protocol.ts";
 import { openTraceFile } from "./trace.ts";
+import { AiConfig, configuredAiOptions } from "./ai-config.ts";
+import { createAi } from "./ai.ts";
 
 /** The SDK's own directory, copied into each run. */
 const SDK_SOURCE = resolve(import.meta.dir, "..", "..", "mcsdk");
@@ -28,7 +31,7 @@ export type RunLayout = ReturnType<typeof runLayout>;
 export class ProgramNotRun extends TaggedError("ProgramNotRun")<{ message: string }> {}
 
 /** `stdio` is where the program's output goes; the rest of `env` and `stateRoot` are the launcher's, as in `launch`. */
-export type ProgramRun = { runsRoot: string; run: string; program: string; image: ImageRef; port: GamePortV2; clock: Clock; stdio: "inherit" | "pipe"; env?: NodeJS.ProcessEnv; stateRoot?: string };
+export type ProgramRun = { runsRoot: string; run: string; program: string; image: ImageRef; port: GamePortV2; clock: Clock; stdio: "inherit" | "pipe"; aiConfig?: unknown; env?: NodeJS.ProcessEnv; stateRoot?: string };
 
 /** A local time stamp and a word, as run ids are elsewhere (`docs/LOGS.md`): `YYYYMMDD-HHMMSS-program`. */
 export const newRunId = (at: Date): string => {
@@ -91,6 +94,22 @@ export const runProgram = async (options: ProgramRun, onStarted: (proc: Bun.Subp
 	const trace = openTraceFile(layout.trace, layout.workspace);
 
 	if (trace.isErr()) return fail(trace.error.message);
+
+	const configured = Result.try(() => {
+		if (options.aiConfig === undefined) return undefined;
+
+		if (!Value.Check(AiConfig, options.aiConfig)) throw new Error("invalid AI config");
+
+		return createAi(configuredAiOptions(options.aiConfig, layout.records, options.env));
+	});
+
+	if (configured.isErr()) {
+		trace.value.close();
+
+		return fail("the AI configuration or route credentials are invalid");
+	}
+
+	const ai = configured.value;
 	const game = new Game(options.port, options.clock);
 	const started = await game.start();
 
@@ -100,7 +119,7 @@ export const runProgram = async (options: ProgramRun, onStarted: (proc: Bun.Subp
 		return fail(`the game's control session: ${started.error.message}`);
 	}
 
-	const broker = await startBroker({ run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: trace.value, game });
+	const broker = await startBroker({ ai, run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: trace.value, game });
 
 	if (broker.isErr()) {
 		trace.value.close();

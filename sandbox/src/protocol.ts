@@ -3,6 +3,7 @@ import { type Static, type TObject, Type } from "typebox";
 import { Value } from "typebox/value";
 import type * as sdk from "../../mcsdk/src/types.ts";
 import type { Json } from "./trace.ts";
+import { AI_SCHEMAS, type AiResults } from "./ai-protocol.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
 export const PROTOCOL_VERSION = 1;
@@ -27,6 +28,7 @@ const LookArgs = { yaw: Type.Number({ minimum: -180, maximum: 180 }), pitch: Typ
 const ObserveArgs = { reads: Type.Optional(Type.Array(HelperRead, { maxItems: 3 })) };
 
 const SANDBOX_SCHEMAS = [
+	...AI_SCHEMAS,
 	closed("ping", {}),
 	closed("hello", { token: Type.String({ pattern: "^[0-9a-f]{32}$" }) }),
 	closed("observe", ObserveArgs),
@@ -58,7 +60,7 @@ export type GameAction = Extract<SandboxRequest, { kind: "move" | "look" | "say"
 
 export type ActionOutcome = sdk.Outcome<sdk.Applied>;
 
-export type SandboxResults = {
+export type SandboxResults = AiResults & {
 	ping: { pong: true };
 	hello: { run: string; execution: string; protocol: number };
 	observe: sdk.Observation;
@@ -114,7 +116,7 @@ const _sameContract: [
 
 void _sameContract;
 
-export type ErrorCode = "bad-json" | "bad-request" | "unknown-kind" | "too-large" | "not-bound" | "execution-ended" | "no-control" | "read-off" | "client-gone" | "trace-failed";
+export type ErrorCode = "bad-json" | "bad-request" | "unknown-kind" | "too-large" | "not-bound" | "execution-ended" | "no-control" | "read-off" | "client-gone" | "trace-failed" | "unknown-alias" | "unknown-frame" | "spend-cap" | "busy" | "model-error";
 
 /** A refused request. `field` is a JSON pointer into the request at what was refused, for `bad-request` and `read-off`. */
 export type Refusal = { code: ErrorCode; message: string; field?: string };

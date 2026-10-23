@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { Result, TaggedError } from "better-result";
 import { type ControlFence, fence as controlFence } from "../../agent-ts/src/ids.ts";
 import type { Game } from "./game.ts";
+import type { Ai } from "./ai.ts";
 import {
 	type ActionOutcome,
 	type GameAction,
@@ -41,6 +42,7 @@ export type BrokerOptions = {
 	runtimeSocketPath: string;
 	trace: Trace;
 	game: Game;
+	ai?: Ai;
 	now?: () => Date;
 };
 
@@ -192,6 +194,14 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		if (execution === null) return refused(id, { code: "not-bound", message: "send hello with the execution token first" }, request.kind);
 
 		switch (request.kind) {
+			case "llm.generate":
+			case "decision.query": {
+				if (options.ai === undefined) return { ...refused<SandboxResults>(id, { code: "unknown-alias", message: "no model aliases are configured for this run" }, request.kind), kind: "model-call" };
+				const answered = await options.ai.call(request, execution.id);
+
+				return { response: answered.result.isOk() ? ok<typeof request.kind>(answered.result.value) : refusalOf(id, answered.result.error), kind: "model-call", name: request.kind, status: answered.result.isOk() ? "ok" : "refused", attrs: answered.attrs };
+			}
+
 			case "log":
 				return { response: ok<"log">({ span }), kind: "log", name: request.event, status: "ok", attrs: request.fields ?? {} };
 
@@ -202,6 +212,8 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				const observation = await game.observe();
 
 				if (observation === null) return refused(id, { code: "client-gone", message: "the game client has no frame or does not answer" }, "observe");
+
+				options.ai?.observe(observation);
 
 				return { response: ok<"observe">(observation), kind: "observation", name: "observe", status: "ok", attrs: { ...requestAttrs(request), frame: observation.frame } };
 			}

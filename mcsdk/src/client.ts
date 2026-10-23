@@ -1,4 +1,5 @@
 import { createConnection, type Socket } from "node:net";
+import { aiMembers, type AiRequest } from "./ai.ts";
 import type { Applied, HelperRead, LookArgs, MoveArgs, Observation, ObserveArgs, Outcome, PlumbingError } from "./types.ts";
 
 /** The broker protocol this SDK speaks. */
@@ -7,7 +8,7 @@ const PROTOCOL = 1;
 type Refusal = { code: string; message: string; field?: string };
 
 /** Every request this SDK sends, without its id. */
-type Request = { kind: "hello"; token: string } | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | { kind: "stop" };
+type Request = AiRequest | { kind: "hello"; token: string } | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | { kind: "stop" };
 
 type Answer = { id: string; ok: true; result: unknown } | { id: string | null; ok: false; error: Refusal };
 
@@ -24,7 +25,7 @@ export type Core = {
 	stop(): Promise<Outcome<Applied>>;
 };
 
-export type Mcsdk = { readonly core: Core };
+export type Mcsdk = { readonly core: Core } & ReturnType<typeof aiMembers>;
 
 /** The plumbing error a refusal stands for. A refusal no correct SDK call can get is a bug here, so it throws. */
 const plumbingErrorOf = (refusal: Refusal, reads: readonly HelperRead[]): PlumbingError => {
@@ -147,5 +148,9 @@ export const connect = (socketPath: string, token: string): Mcsdk => {
 		stop: () => act({ kind: "stop" }),
 	};
 
-	return Object.freeze({ core: Object.freeze(core) });
+	return Object.freeze({ core: Object.freeze(core), ...aiMembers(async (request) => {
+		opened ??= open();
+
+		return exchange(await opened, request);
+	}) });
 };

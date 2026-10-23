@@ -229,9 +229,9 @@ export function deciderProvider(options: DeciderOptions = {}): Provider {
 	const { apiKey = deciderApiKey, fetch: send = globalThis.fetch, sleep = abortableSleep } = options;
 
 	/** One retry at most, and only when the service says to wait: 429, 502, 503 or 504 with a short Retry-After. A spent quota is not retried. */
-	const post = async (url: string, key: string, body: DeciderRequest, signal: AbortSignal | undefined): Promise<JsonValue> => {
+	const post = async (url: string, key: string, body: DeciderRequest, signal: AbortSignal | undefined, requestFetch: typeof globalThis.fetch = send, maxRetries = 1): Promise<JsonValue> => {
 		for (let attempt = 0; ; attempt += 1) {
-			const response = await send(url, {
+			const response = await requestFetch(url, {
 				method: "POST",
 				headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "User-Agent": USER_AGENT },
 				body: JSON.stringify(body),
@@ -242,7 +242,7 @@ export function deciderProvider(options: DeciderOptions = {}): Provider {
 			const text = await response.text();
 			const wait = retryWaitMs(response.headers);
 
-			if (attempt === 0 && RETRY_STATUSES.includes(response.status) && !text.includes("quota_exceeded") && wait <= MAX_RETRY_WAIT_MS) {
+			if (attempt < maxRetries && RETRY_STATUSES.includes(response.status) && !text.includes("quota_exceeded") && wait <= MAX_RETRY_WAIT_MS) {
 				await sleep(wait, signal);
 				continue;
 			}
@@ -255,7 +255,7 @@ export function deciderProvider(options: DeciderOptions = {}): Provider {
 		guarded("Decider", model, callOptions, async (result) => {
 			if (callOptions?.apiKey === undefined) throw new Error(`no API key for provider ${model.provider}`);
 			const url = `${model.baseUrl.replace(/\/+$/u, "")}/decisions`;
-			const reply = await post(url, callOptions.apiKey, deciderRequest(model, context), requestSignal(callOptions));
+			const reply = await post(url, callOptions.apiKey, deciderRequest(model, context), requestSignal(callOptions), callOptions?.fetch, callOptions?.maxRetries);
 
 			const parsed = parseDeciderReply(reply);
 
