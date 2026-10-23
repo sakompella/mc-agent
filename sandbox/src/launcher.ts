@@ -299,6 +299,15 @@ export const refusalOfStoreDir = (path: string): Refused | null => {
 /** The host user, as /etc/subuid and /etc/subgid name it, and the ids its own files and processes have. Read from the password database, not the environment. */
 export type HostUser = { readonly name: string; readonly uid: number; readonly gid: number };
 
+/** The host user from the password database through `id`, which follows NSS. Bun's `userInfo().username` reads `USER` and says "unknown" without it. */
+export const hostUser = (): Result<HostUser, Refused> => {
+	const { uid, gid } = userInfo();
+	const id = Bun.spawnSync(["id", "-un", String(uid)], { env: { PATH: process.env.PATH ?? "/run/current-system/sw/bin:/usr/bin:/bin" } });
+	const name = id.stdout.toString().trim();
+
+	return id.exitCode === 0 && name !== "" ? Result.ok({ name, uid, gid }) : Result.err(new Refused({ message: `the password database has no name for uid ${uid}` }));
+};
+
 /**
  * Refuse unless container id 1000 maps, under `map` (the text of a /proc/PID/uid_map or gid_map), into one of the host user's ranges in `subordinate` (the text of /etc/subuid or /etc/subgid) and not onto the user's own uid or gid.
  * Podman runs the container in the user namespace of its pause process; a planted one can map the container user onto the host user.
@@ -336,12 +345,14 @@ const readPodmanInfo = async (podman: string, env: Record<string, string>): Prom
 
 /** The refusal for the user namespace podman would run the container in, read through `podman unshare` with the launcher's environment, or null. */
 const refusalOfNamespace = async (podman: string, env: Record<string, string>): Promise<Refused | null> => {
-	const { username, uid, gid } = userInfo();
+	const user = hostUser();
+
+	if (user.isErr()) return user.error;
 
 	for (const kind of ["uid", "gid"] as const) {
 		const map = await podmanOutput(podman, env, ["unshare", "cat", `/proc/self/${kind}_map`]);
 		const subordinate = Result.try(() => readFileSync(`/etc/sub${kind}`, "utf8")).unwrapOr("");
-		const refusal = map.isErr() ? map.error : refusalOfMapping(kind, map.value, subordinate, { name: username, uid, gid });
+		const refusal = map.isErr() ? map.error : refusalOfMapping(kind, map.value, subordinate, user.value);
 
 		if (refusal !== null) return refusal;
 	}

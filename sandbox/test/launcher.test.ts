@@ -11,6 +11,7 @@ import {
 	type ContainerName,
 	DOCS_MOUNT,
 	executionToken,
+	hostUser,
 	type HostPath,
 	hostPath,
 	imageRef,
@@ -340,6 +341,13 @@ describe("the user namespace podman runs the container in", () => {
 	const USER = { name: "u", uid: 1000, gid: 100 };
 	const SUBORDINATE = "other:200000:65536\nu:100000:65536\n";
 	const PODMAN_MADE = "         0       1000          1\n         1     100000      65536\n";
+
+	test("names the host user from the password database even with no USER in the environment", () => {
+		const probe = Bun.spawnSync([process.execPath, "-e", `import { hostUser } from ${JSON.stringify(resolve(import.meta.dir, "../src/launcher.ts"))}; console.log(JSON.stringify(hostUser().unwrap()))`], { env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" } });
+		const expected = Bun.spawnSync(["id", "-un"]).stdout.toString().trim();
+
+		expect(JSON.parse(probe.stdout.toString())).toMatchObject({ name: expected });
+	});
 
 	test("is accepted when container id 1000 maps into the user's subordinate range, named by user name or uid", () => {
 		expect(refusalOfMapping("uid", PODMAN_MADE, SUBORDINATE, USER)).toBeNull();
