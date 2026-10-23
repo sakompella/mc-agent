@@ -6,7 +6,7 @@ Start with:
 
 - `CONTEXT.md` for the vocabulary.
 - `docs/adr/README.md` for the decisions. Those in `docs/adr/human-approved/` win over `ai-approved/`. Read ADR-0031 before starting workers or committing.
-- `docs/PROGRAMMING_AGENT.md` for the planned successor of the controller agent (the user's direction of 2026-10-22).
+- `docs/PROGRAMMING_AGENT.md` for the planned successor of the controller agent.
 - `docs/README.md` for the docs index, `agent-ts/README.md` for the agent, `RUNBOOK.md` for commands and which machine holds which role, GitHub Issues for what is broken now. `docs/history/` holds earlier setups (v0.1, Clef); don't take commands from it.
 
 Layout in one line each:
@@ -40,7 +40,7 @@ Rules that are easy to break:
 - Commits are Conventional Commits. Don't push unless asked.
 - Agents write new ADRs only in `docs/adr/ai-approved/`. When a decision is extended, update its ADR rather than leaving it stale; an ADR merged into another is deleted and its references repointed; git history keeps it.
 - ADRs govern production defaults. A test may break any ADR behind an off-by-default switch; ask the user only before making it the default (`docs/adr/README.md`).
-- Keep docs current (the user, 2026-10-19: ADRs and docs are not left stale): a change that makes a doc wrong fixes the doc in the same branch.
+- Keep docs current: a change that makes a doc wrong fixes the doc in the same branch.
 
 ## Agent skills
 

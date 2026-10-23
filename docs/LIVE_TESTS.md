@@ -156,7 +156,7 @@ The player position is sampled every 0.2 s.
 
 Every run has a directory, `logs/runs/<run-id>/`, with the run id `<YYYYMMDD-HHMMSS>-<family>-<seed>-<label>`. The evaluator passes it to the agent as `LAMO_RUN_DIR` and the scene and arm as JSON in `LAMO_RUN_CONTEXT`, and the agent writes its own files there. The evaluator adds `steps.jsonl` (the step log it passes with `--log`), `agent.stderr.log`, `positions.jsonl`, `server.jsonl` and `result.json`, and updates `logs/runs/index.jsonl`. `compare` also writes the results-file row as `row.json`. The full layout of the directory is in [LOGS.md](LOGS.md).
 
-Keep live eval data. Don't delete run directories or results files, and give every new live test (including test-bot and viewer checks) a run directory the same way (the user, 2026-10-14).
+Keep live eval data. Don't delete run directories or results files, and give every new live test (including test-bot and viewer checks) a run directory the same way.
 
 Each run starts with the player parked in the box corner, healed and with any fire from the last run out, so a scene is never built on the player and one run's lava does not carry into the next.
 
@@ -230,7 +230,7 @@ A target is the four surface blocks of a waypoint replaced by gold, so the groun
 | `deaths`, `damage_by_cause`, `lava_entries`, `fluid_s`, `falls` | Deaths (server, else the scoreboard), damage and lava from server events (null without them), seconds in water, and drops of more than 3 blocks without a landing |
 | `claims` | How many claims the agent made and how many came within 2.5 and 3.5 blocks of the target then shown. Informational: a claim never counts as reaching |
 | `status`, `failure` | `ok`, or `world-changed` when a surveyed block changed during the session (a sheep eating grass, say): the session stops, is scored up to then, the world is restored and `--arm`/`--repeat` go on to the next session, or `agent-failed` (no outcome line, which also raises). A world that differs at the start stops before anything is placed and raises |
-| `gate` | `complete` requires the full requested duration before rounding, outcome `time`, status `ok`, and server scoring. A stopped, short, failed, world-changed or RCON-only session cannot pass. Also checks `no_stuck_span`, `no_death`, `pace_ok` (at least 3 targets per 10 minutes, so that standing still cannot pass) and `passed`. The user dropped the pace target on 2026-10-23: sessions are run and reported, and `pace_ok` and `passed` are informational |
+| `gate` | `complete` requires the full requested duration before rounding, outcome `time`, status `ok`, and server scoring. A stopped, short, failed, world-changed or RCON-only session cannot pass. Also checks `no_stuck_span`, `no_death`, `pace_ok` (at least 3 targets per 10 minutes, so that standing still cannot pass) and `passed`. There is no pace target: sessions are run and reported, and `pace_ok` and `passed` are informational |
 | `steps`, `timings`, `outcome` | The agent log's numbers as in a scene result, the timing spans (`python -m liveeval timings`) and the agent's outcome line |
 
 The longer-play check is three 10-minute sessions and one 60-minute session per mode (careful Haiku and cruise Decider). `gate.passed` is informational; there is no pace target. Four sessions per mode take about 1.5 h; the survey and setup add about 20 minutes. Cruise with the Decider costs about $0.05 an hour in Decider calls.

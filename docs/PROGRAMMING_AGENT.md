@@ -1,6 +1,6 @@
 # The programming agent
 
-The direction the user set on 2026-10-22: an agent that writes and runs its own TypeScript programs. Decisions: ADR-0042 to ADR-0045, and the amended ADR-0005 and ADR-0012. The controller agent (`AGENT_DESIGN.md`) stays the default until the programming agent passes its tests and the user makes it the default. Status lives in GitHub Issues.
+The direction: an agent that writes and runs its own TypeScript programs. Decisions: ADR-0042 to ADR-0045, and the amended ADR-0005 and ADR-0012. The controller agent (`AGENT_DESIGN.md`) stays the default until the programming agent passes its tests and the user makes it the default. Status lives in GitHub Issues.
 
 ## The idea
 
