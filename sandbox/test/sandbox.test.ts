@@ -113,18 +113,22 @@ const subordinateRange = (file: string) => {
 	return { first: Number(first), count: Number(count) };
 };
 
+type HostIds = { readonly uid: boolean; readonly gid: boolean };
+
 /**
- * A process in a new user and mount namespace whose uid and gid 1000 are the host user's own uid and group, with the rest subordinate, as a planted pause process would have.
+ * A process in a new user and mount namespace whose uid and gid 1000 are, where `onHost` says so, the host user's own uid and group, as a planted pause process would have.
+ * Where it does not, the map is the one podman makes: 0 is the host user and every other id subordinate.
  * shadow's newuidmap lets a user map their own ids. The caller kills it.
  */
-const hostMappedNamespace = async (): Promise<Bun.Subprocess> => {
+const hostMappedNamespace = async (onHost: HostIds): Promise<Bun.Subprocess> => {
 	const holder = Bun.spawn(["unshare", "--user", "--mount", "sleep", "infinity"]);
 
 	while (readFileSync(`/proc/${holder.pid}/comm`, "utf8").trim() !== "sleep") await Bun.sleep(10);
 
-	for (const [tool, file, own] of [["newuidmap", "/etc/subuid", HOST_UID], ["newgidmap", "/etc/subgid", userInfo().gid]] as const) {
+	for (const [kind, tool, file, own] of [["uid", "newuidmap", "/etc/subuid", HOST_UID], ["gid", "newgidmap", "/etc/subgid", userInfo().gid]] as const) {
 		const { first, count } = subordinateRange(file);
-		const mapped = await runIn([tool, String(holder.pid), "0", String(first), "1000", "1000", String(own), "1", "1001", String(first + 1000), String(count - 1000)]);
+		const map = onHost[kind] ? [0, first, 1000, 1000, own, 1, 1001, first + 1000, count - 1000] : [0, own, 1, 1, first, count];
+		const mapped = await runIn([tool, String(holder.pid), ...map.map(String)]);
 
 		if (mapped.code !== 0) throw new Error(`${tool} exited ${mapped.code}: ${mapped.stderr}`);
 	}
@@ -132,9 +136,9 @@ const hostMappedNamespace = async (): Promise<Bun.Subprocess> => {
 	return holder;
 };
 
-/** A runtime directory, as podman lays it out, whose pause.pid names a process in a namespace that maps uid 1000 onto the host user. */
-const plantPauseProcess = async (runtimeDir: string): Promise<Bun.Subprocess> => {
-	const holder = await hostMappedNamespace();
+/** A runtime directory, as podman lays it out, whose pause.pid names a process in a namespace that maps uid or gid 1000, as `onHost` says, onto the host user. */
+const plantPauseProcess = async (runtimeDir: string, onHost: HostIds = { uid: true, gid: true }): Promise<Bun.Subprocess> => {
+	const holder = await hostMappedNamespace(onHost);
 
 	mkdirSync(join(runtimeDir, "libpod", "tmp"), { recursive: true, mode: 0o700 });
 	writeFileSync(join(runtimeDir, "libpod", "tmp", "pause.pid"), String(holder.pid));
@@ -359,24 +363,36 @@ describe.skipIf(skip !== null)("a caller's environment cannot change the contain
 });
 
 describe.skipIf(skip !== null)("a pause process planted in the launcher's own state", () => {
-	let state = "";
-	let planted: Bun.Subprocess;
+	const states: string[] = [];
+	const planted: Bun.Subprocess[] = [];
 
-	beforeAll(async () => {
-		state = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-state-"));
+	/** A launcher state whose runtime directory names a planted pause process. */
+	const plantedState = async (onHost: HostIds): Promise<string> => {
+		const state = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-state-"));
+
 		chmodSync(state, 0o700);
-		planted = await plantPauseProcess(join(state, "run"));
-	});
+		states.push(state);
+		planted.push(await plantPauseProcess(join(state, "run"), onHost));
+
+		return state;
+	};
 
 	afterAll(async () => {
-		planted?.kill();
-		await unshare("rm", "-rf", state);
+		for (const holder of planted) holder.kill();
+
+		for (const state of states) await unshare("rm", "-rf", state);
 	});
 
 	test("makes the launcher refuse, because uid 1000 would be the host user", async () => {
-		const refused = await checkPodman(hostEnv(), state);
+		const refused = await checkPodman(hostEnv(), await plantedState({ uid: true, gid: true }));
 
 		expect(refused.isErr() && refused.error.message).toContain(`container uid 1000 maps to host uid ${HOST_UID}`);
+	});
+
+	test("makes the launcher refuse when only gid 1000 would be the host user's group", async () => {
+		const refused = await checkPodman(hostEnv(), await plantedState({ uid: false, gid: true }));
+
+		expect(refused.isErr() && refused.error.message).toContain(`container gid 1000 maps to host gid ${userInfo().gid}`);
 	});
 });
 
