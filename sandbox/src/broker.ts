@@ -147,6 +147,10 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 		holder = to;
 
+		if (from !== null) game.events.append({ kind: "control.lost", execution: from.id, reason: why });
+
+		if (to !== null) game.events.append({ kind: "control.granted", execution: to.id });
+
 		if (from === null) return;
 		fence = controlFence(fence + 1);
 		await game.stop(fence, why);
@@ -205,6 +209,13 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				const answered = await options.ai.call(request, execution.id);
 
 				return { response: answered.result.isOk() ? ok<typeof request.kind>(answered.result.value) : refusalOf(id, answered.result.error), kind: "model-call", name: request.kind, status: answered.result.isOk() ? "ok" : "refused", attrs: answered.attrs };
+			}
+
+			case "events.read": {
+				if (request.cursor !== null && request.cursor > game.events.cursor) return refused(id, { code: "bad-request", message: "cursor is past the journal head", field: "/cursor" }, request.kind);
+				const batch = await game.events.read(request.cursor, request.waitMs ?? 0);
+
+				return { response: ok<"events.read">(batch), kind: "event", name: request.kind, status: "ok", attrs: { cursor: request.cursor, next: batch.cursor, count: batch.events.length } };
 			}
 
 			case "log":
@@ -327,8 +338,12 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		return Result.err(runtime.error);
 	}
 
+	await game.events.start();
+
 	return Result.ok({
 		stop: async () => {
+			game.events.stop();
+
 			for (const execution of executions.values()) if (!execution.ended) await end(execution);
 
 			await game.close();

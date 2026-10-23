@@ -11,6 +11,7 @@ import {
 	type BridgeCapabilities,
 	type BridgeFrame,
 	type BridgeFrameRef,
+	type BridgeScreen,
 	type BridgeInput,
 	type BridgeKey,
 	type CommandStatus,
@@ -95,6 +96,8 @@ const MAX_HOLD_MS = 5000;
 const FRAME_QUERY = "format=png&width=640&height=360";
 
 const STATUS_MEMORY = 128;
+
+const ScreenIdentityBody = Type.Object({ screen_id: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) });
 
 /** The `X-Screen-Id` of a frame: a positive integer, or null when the mod sent none (an older mod) or something else. */
 const screenIdOf = (header: string | null): number | null => {
@@ -425,29 +428,41 @@ export class BridgePort implements GamePortV2 {
 
 	/** The mod's screen state, or null when it serves none, or this one could not be read. */
 	private async screen(): Promise<ScreenState | null> {
-		if (this.screenEndpoint === "absent") return null;
+		const read = await this.readScreen();
+
+		return read.isOk() ? read.value?.screen ?? null : null;
+	}
+
+	async readScreen(): PortResult<BridgeScreen | null> {
+		if (this.screenEndpoint === "absent") return Result.ok(null);
 		const answer = await this.get("/screen");
 
-		if (answer.isErr()) return null;
+		if (answer.isErr()) return Result.err(answer.error);
 
 		if (answer.value.status === 404) {
 			await answer.value.arrayBuffer();
 			this.screenEndpoint = "absent";
 
-			return null;
+			return Result.ok(null);
 		}
 
 		if (!answer.value.ok) {
 			await answer.value.arrayBuffer();
 
-			return null;
+			return Result.err(new PortError({ message: `GET /screen answered ${answer.value.status}` }));
 		}
 
 		this.screenEndpoint = "present";
 		// SAFETY: a response body that parses is JSON data; parseModScreen checks its shape.
 		const body = await Result.tryPromise(() => answer.value.json() as Promise<JsonValue>);
 
-		return body.isOk() ? parseModScreen(body.value).unwrapOr(null) : null;
+		if (body.isErr()) return Result.err(new PortError({ message: "GET /screen did not answer JSON" }));
+		const screen = parseModScreen(body.value);
+
+		if (screen.isErr()) return Result.err(new PortError({ message: screen.error.message }));
+		const id = Value.Check(ScreenIdentityBody, body.value) ? body.value.screen_id : null;
+
+		return Result.ok({ boot: this.boot, screenId: id, screen: screen.value });
 	}
 
 	/** A new control session fences every older one and releases whatever the bridge holds. */

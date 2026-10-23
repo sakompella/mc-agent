@@ -116,15 +116,17 @@ class ScreenReport(
     val slots: List<SlotItem>?,
     /** The stack on the mouse cursor, drawn under it; only on slot screens, null while nothing is carried. */
     val carried: Stack? = null,
+    val screenId: Long,
 ) {
     init {
+        require(screenId > 0) { "screen identity must be positive" }
         require(kind != ScreenKind.WORLD || title == null) { "no screen is open in the world" }
         require(hud == null || (kind.showsHud && !hud.isEmpty())) { "no HUD to report for $kind" }
         require((slots != null) == kind.showsSlots) { "slots are reported exactly for slot screens, not $kind" }
         require(carried == null || kind.showsSlots) { "nothing is carried outside a slot screen, as on $kind" }
     }
 
-    fun wire(): Map<String, Any> = linkedMapOf<String, Any>("screen" to kind.wire).also { out ->
+    fun wire(): Map<String, Any> = linkedMapOf<String, Any>("screen" to kind.wire, "screen_id" to screenId).also { out ->
         title?.let { out["title"] = it }
         hud?.let { out["hud"] = it.wire() }
         slots?.let { out["slots"] = it.map(SlotItem::wire) }

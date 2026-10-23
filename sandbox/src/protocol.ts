@@ -5,6 +5,8 @@ import type * as sdk from "../../mcsdk/src/types.ts";
 import { GuiClickArgs, InteractArgs } from "./interact.ts";
 import type { Json } from "./trace.ts";
 import { AI_SCHEMAS, type AiResults } from "./ai-protocol.ts";
+import { EventsReadSchema } from "./events.ts";
+import type { EventsBatch } from "../../mcsdk/src/events.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
 export const PROTOCOL_VERSION = 1;
@@ -33,6 +35,7 @@ const SANDBOX_SCHEMAS = [
 	closed("ping", {}),
 	closed("hello", { token: Type.String({ pattern: "^[0-9a-f]{32}$" }) }),
 	closed("observe", ObserveArgs),
+	EventsReadSchema,
 	closed("move", MoveArgs),
 	closed("look", LookArgs),
 	/** Chat as a player can type it: not blank, no control character, DEL or section sign (the server disconnects a client that sends one). */
@@ -67,6 +70,7 @@ export type SandboxResults = AiResults & {
 	ping: { pong: true };
 	hello: { run: string; execution: string; protocol: number };
 	observe: sdk.Observation;
+	"events.read": EventsBatch;
 	move: ActionOutcome;
 	look: ActionOutcome;
 	say: ActionOutcome;

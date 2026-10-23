@@ -1,6 +1,7 @@
 import { createConnection, type Socket } from "node:net";
 import { aiMembers, type AiRequest } from "./ai.ts";
 import { type InteractCore, type InteractRequest, interactCore } from "./interact.ts";
+import { createEvents, createWaitFor, type Events, type EventsArgs, type WaitFor } from "./events.ts";
 import type { Applied, HelperRead, LookArgs, MoveArgs, Observation, ObserveArgs, Outcome, PlumbingError } from "./types.ts";
 
 /** The broker protocol this SDK speaks. */
@@ -9,11 +10,12 @@ const PROTOCOL = 1;
 type Refusal = { code: string; message: string; field?: string };
 
 /** Every request this SDK sends, without its id. */
-type Request = AiRequest | { kind: "hello"; token: string } | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | { kind: "stop" } | InteractRequest;
+type Request = AiRequest | ({ kind: "events.read" } & EventsArgs) | { kind: "hello"; token: string } | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | { kind: "stop" } | InteractRequest;
 
 type Answer = { id: string; ok: true; result: unknown } | { id: string | null; ok: false; error: Refusal };
 
 export type Core = InteractCore & {
+	readonly events: Events;
 	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack. A helper read in `reads` that the run has off is `ReadOff`. */
 	observe(args?: ObserveArgs): Promise<Outcome<Observation>>;
 	/** Holds the keys for `durationMs` and resolves when the hold ends, with how it ended. */
@@ -26,7 +28,7 @@ export type Core = InteractCore & {
 	stop(): Promise<Outcome<Applied>>;
 };
 
-export type Mcsdk = { readonly core: Core } & ReturnType<typeof aiMembers>;
+export type Mcsdk = { readonly core: Core; readonly waitFor: WaitFor } & ReturnType<typeof aiMembers>;
 
 /** The plumbing error a refusal stands for. A refusal no correct SDK call can get is a bug here, so it throws. */
 const plumbingErrorOf = (refusal: Refusal, reads: readonly HelperRead[]): PlumbingError => {
@@ -136,7 +138,10 @@ export const connect = (socketPath: string, token: string): Mcsdk => {
 		return answer.ok ? (answer.result as Outcome<Applied>) : answer;
 	};
 
+	const events = createEvents(call);
+
 	const core: Core = {
+		events,
 		observe: async (args = {}) => {
 			const answer = await call({ kind: "observe", ...args }, args.reads ?? []);
 
@@ -150,7 +155,7 @@ export const connect = (socketPath: string, token: string): Mcsdk => {
 		...interactCore(act),
 	};
 
-	return Object.freeze({ core: Object.freeze(core), ...aiMembers(async (request) => {
+	return Object.freeze({ core: Object.freeze(core), waitFor: createWaitFor(events, core.observe), ...aiMembers(async (request) => {
 		opened ??= open();
 
 		return exchange(await opened, request);
