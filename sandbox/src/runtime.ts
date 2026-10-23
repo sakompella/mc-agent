@@ -77,6 +77,8 @@ export type Host = {
 	register(): Promise<Result<{ execution: string; token: ExecutionToken }, RuntimeFailed>>;
 	/** Ends an execution: its control, if it held it, is revoked, and its connections are refused and closed. Resolves with what its paid model calls cost, in US dollars, once they settled; 0 for an execution that had ended. */
 	end(execution: string): Promise<number>;
+	/** Ends an execution, as `end` does, unless a request of it is being answered. Resolves with whether it ended. */
+	endIdle(execution: string): Promise<boolean>;
 	/** Gives control to `execution`. A job that held it is preempted. */
 	takeControl(execution: string): Promise<Result<void, RuntimeFailed>>;
 	/** Takes control from `execution` if it holds it: the fence moves, so none of its input in flight applies, and its keys are released. */
@@ -175,6 +177,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		layout,
 		register: async () => (await askRuntime<"execution.register">(layout.runtimeSocket, { id: id(), kind: "execution.register" })).andThen(({ execution, token }) => executionToken(token).map((parsed) => ({ execution, token: parsed })).mapError((error) => new RuntimeFailed({ message: error.message }))),
 		end: async (execution) => (await askRuntime<"execution.end">(layout.runtimeSocket, { id: id(), kind: "execution.end", execution })).map(({ spendUsd }) => spendUsd).unwrapOr(0),
+		endIdle: async (execution) => (await askRuntime<"execution.endIdle">(layout.runtimeSocket, { id: id(), kind: "execution.endIdle", execution })).map(({ ended }) => ended).unwrapOr(false),
 		takeControl: async (execution) => {
 			const at = new Date().toISOString();
 

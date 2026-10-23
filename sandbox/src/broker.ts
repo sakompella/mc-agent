@@ -25,10 +25,10 @@ import { type Json, spanId, type Trace, type TraceLine } from "./trace.ts";
 const MAX_LINE_CHARS = 64 * 1024;
 
 /**
- * A program the runtime registered: a REPL or a job. Its token binds one connection with `hello` and is then spent.
- * `span` is the execution's span; every request of the execution hangs under it.
+ * A program the runtime registered: a REPL evaluation or a job. Its token binds one connection with `hello` and is then spent.
+ * `span` is the execution's span; every request of the execution hangs under it. `answering` counts its requests not answered yet.
  */
-type Execution = { id: string; span: string; startedAt: string; token: string | null; ended: boolean; sockets: Set<Socket>; said: number; modelCalls: Set<Promise<unknown>> };
+type Execution = { id: string; span: string; startedAt: string; token: string | null; ended: boolean; sockets: Set<Socket>; said: number; modelCalls: Set<Promise<unknown>>; answering: number };
 
 type Connection = { execution: Execution | null };
 
@@ -237,7 +237,12 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		const start = now().toISOString();
 		const span = spanId();
 		const request = parseSandboxRequest(line);
+		const asking = connection.execution;
+
+		if (asking !== null) asking.answering += 1;
 		const answered = request.isOk() ? await answer(request.value, connection, span) : refused<SandboxResults>(request.error.id, refusalFields(request.error), "request");
+
+		if (asking !== null) asking.answering -= 1;
 		const { execution } = connection;
 
 		if (execution !== null) execution.sockets.add(socket);
@@ -249,6 +254,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 	const end = async (execution: Execution): Promise<void> => {
 		execution.ended = true;
+		executions.delete(execution.id);
 
 		if (execution.token !== null) byToken.delete(execution.token);
 		await control.revoke(execution);
@@ -264,7 +270,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		switch (request.kind) {
 			case "execution.register": {
 				const token = crypto.randomUUID().replaceAll("-", "");
-				const execution: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), startedAt: now().toISOString(), token, ended: false, sockets: new Set(), said: 0, modelCalls: new Set() };
+				const execution: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), startedAt: now().toISOString(), token, ended: false, sockets: new Set(), said: 0, modelCalls: new Set(), answering: 0 };
 
 				executions.set(execution.id, execution);
 				byToken.set(token, execution);
@@ -279,6 +285,17 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				await end(execution);
 
 				return { response: { id, ok: true, result: { spendUsd: options.ai?.spentOn(execution.id) ?? 0 } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id } };
+			}
+
+			case "execution.endIdle": {
+				const execution = executions.get(request.execution);
+
+				if (execution === undefined || execution.ended) return refused(id, { code: "execution-ended", message: "no running execution has this id" }, request.kind);
+				const ended = execution.answering === 0;
+
+				if (ended) await end(execution);
+
+				return { response: { id, ok: true, result: { ended } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id, ended } };
 			}
 
 			case "control.grant": {

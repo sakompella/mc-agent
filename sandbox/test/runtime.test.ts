@@ -4,7 +4,7 @@ import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { deciderModel } from "../../agent-ts/src/policy/decider.ts";
-import type { EvalRequest } from "../src/repl.ts";
+import { type EvalRequest, KEPT_EVALUATIONS } from "../src/repl.ts";
 import type { TraceLine } from "../src/trace.ts";
 import { readTrace, type SimRuntime, simRuntime } from "./support.ts";
 
@@ -147,6 +147,50 @@ describe("the REPL, against the game simulator", () => {
 
 		expect((await repl.eval(evaluation("for (;;) {}", { timeoutMs: 300 }))).unwrap()).toMatchObject({ ok: false, error: { kind: "timeout", message: expect.stringContaining("state is gone") } });
 		expect((await repl.eval(evaluation("typeof base"))).unwrap()).toMatchObject({ ok: true, result: "undefined" });
+	});
+});
+
+describe("the REPL's open executions", () => {
+	let t: SimRuntime;
+
+	beforeAll(async () => {
+		t = await simRuntime();
+	});
+
+	afterAll(async () => {
+		await t.stop();
+	});
+
+	/** Keeps a helper whose calls run as this evaluation when `call` is called later from another one. */
+	const KEEP_HELPER = `import { mcsdk } from "mcsdk";
+(globalThis.helpers ??= []).push((() => {
+	const { promise, resolve } = Promise.withResolvers();
+
+	return { call: resolve, result: promise.then(async () => {
+		const looked = await mcsdk.core.look({ yaw: 1, pitch: 0 });
+		const seen = await mcsdk.core.observe();
+
+		return { look: looked.ok || looked.error.kind, observe: seen.ok || seen.error.kind };
+	}) };
+})())`;
+
+	const openExecutions = (): number => {
+		const trace = readTrace(t.runtime.layout.trace);
+		const ended = new Set(trace.filter((line) => line.kind === "execution").map((line) => line.execution));
+
+		return trace.filter((line) => line.name === "execution.register" && !ended.has(String(line.attrs.execution))).length;
+	};
+
+	test("past the newest KEPT_EVALUATIONS finished evaluations, the older ones end: their helpers get ClientGone, while the newer ones' observe and get NoControl", async () => {
+		const older = 3;
+
+		for (let i = 0; i < KEPT_EVALUATIONS + older; i++) expect((await t.runtime.repl.eval(evaluation(KEEP_HELPER))).unwrap()).toMatchObject({ ok: true, result: i + 1 });
+		await waitFor(() => openExecutions() === KEPT_EVALUATIONS);
+		expect(openExecutions()).toBe(KEPT_EVALUATIONS);
+
+		const results = (await t.runtime.repl.eval(evaluation("for (const helper of globalThis.helpers) helper.call(); await Promise.all(globalThis.helpers.map((helper) => helper.result))"))).unwrap();
+
+		expect(results).toMatchObject({ ok: true, result: [...Array.from({ length: older }, () => ({ look: "ClientGone", observe: "ClientGone" })), ...Array.from({ length: KEPT_EVALUATIONS }, () => ({ look: "NoControl", observe: true }))] });
 	});
 });
 

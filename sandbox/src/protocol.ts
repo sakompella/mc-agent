@@ -49,7 +49,7 @@ const SANDBOX_SCHEMAS = [
 
 const ExecutionRef = { execution: Type.String({ minLength: 1, maxLength: 64 }) };
 
-const RUNTIME_SCHEMAS = [closed("execution.register", {}), closed("execution.end", ExecutionRef), closed("control.grant", ExecutionRef), closed("control.revoke", ExecutionRef)] as const;
+const RUNTIME_SCHEMAS = [closed("execution.register", {}), closed("execution.end", ExecutionRef), closed("execution.endIdle", ExecutionRef), closed("control.grant", ExecutionRef), closed("control.revoke", ExecutionRef)] as const;
 
 /**
  * Everything a sandboxed program may ask the broker, on the socket mounted into the container. The set is closed: a kind that is not here is refused, and no kind starts a process or a container.
@@ -89,6 +89,8 @@ export type RuntimeResults = {
 	"execution.register": { execution: string; token: string };
 	/** What the execution's paid model calls cost, in US dollars, once every call it had in flight settled. */
 	"execution.end": { spendUsd: number };
+	/** Whether the execution ended: only one with no request being answered does. */
+	"execution.endIdle": { ended: boolean };
 	/** The execution that held control before, if any. Its input in flight was refused and its keys released. */
 	"control.grant": { previous: string | null };
 	/** Whether the execution held control until now. */

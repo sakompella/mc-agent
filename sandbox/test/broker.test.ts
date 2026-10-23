@@ -235,6 +235,19 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(await ask(run.layout.runtimeSocket, JSON.stringify({ id: "e2", kind: "execution.end", execution }))).toMatchObject({ ok: false, error: { code: "execution-ended" } });
 	});
 
+	test("ending an idle execution leaves one whose move still holds open, and ends it once the move is answered", async () => {
+		const { execution, token } = await run.control();
+		const sdk = connect(run.layout.socket, token);
+		const held = sdk.core.move({ forward: 1, strafe: 0, durationMs: 600 });
+
+		await Bun.sleep(100);
+		expect(await run.runtime({ kind: "execution.endIdle", execution })).toMatchObject({ ok: true, result: { ended: false } });
+		expect(await held).toMatchObject({ ok: true });
+		expect(await run.runtime({ kind: "execution.endIdle", execution })).toMatchObject({ ok: true, result: { ended: true } });
+		await Bun.sleep(100);
+		expect(await sdk.core.observe()).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
+	});
+
 	test("concurrent grants leave control with the last one sent, whatever their timing", async () => {
 		const runtime = rawConnection(run.layout.runtimeSocket);
 		let burst = 0;
