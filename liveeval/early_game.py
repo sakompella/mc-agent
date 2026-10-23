@@ -2,6 +2,7 @@
 
     python -m liveeval early_game:<seed> --task table|pickaxe [--seconds N] [--agent-cmd CMD --label NAME] [--agent-args "..."]
     python -m liveeval early_game:<seed> --task table|pickaxe --human human_a [--seconds N]
+    python -m liveeval early_game:<seed> --task table|pickaxe --agent programming [--label NAME] [--agent-args "..."]   (programming_agent.py)
 
 The objective is two or three plain words and no hint. The evaluator scores over RCON and the player never sees it: it polls what the
 player carries and which advancements it holds about once a second, and the task is done when the player has its item or advancement.
@@ -34,7 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple, Protocol
 
-from liveeval import pause, run
+from liveeval import pause, programming_agent, run
 from liveeval.chat import whitelisted
 from liveeval.run import PLAYER, ROOT, WORLD_SETTINGS, RunFailed
 from liveeval.scene import ARENA_BOX, Scene
@@ -426,12 +427,16 @@ def run_cli(scene: Scene, args: argparse.Namespace) -> dict:
         raise SystemExit(f"{scene.family} needs --task {'|'.join(TASKS)}")
     if args.objective:
         raise SystemExit("--objective does not apply: the task gives the objective")
-    if args.human and (args.agent_cmd != shlex.join(run.DEFAULT_AGENT_CMD) or args.agent_args or args.label):
-        raise SystemExit("--human runs no agent: leave --agent-cmd, --agent-args and --label out")
+    if args.human and (args.agent_cmd != shlex.join(run.DEFAULT_AGENT_CMD) or args.agent_args or args.label or args.agent != "controller"):
+        raise SystemExit("--human runs no agent: leave --agent, --agent-cmd, --agent-args and --label out")
+    if args.agent == "programming" and args.agent_cmd != shlex.join(run.DEFAULT_AGENT_CMD):
+        raise SystemExit("--agent programming runs sandbox/src/cli.ts agent: leave --agent-cmd out")
     task = TASKS[args.task]
-    if args.human:
+    if args.agent == "programming":
+        contestant: Contestant = programming_agent.ProgrammingAgent(args.label or programming_agent.LABEL, tuple(shlex.split(args.agent_args)))
+    elif args.human:
         try:
-            contestant: Contestant = Human(args.human)
+            contestant = Human(args.human)
         except ValueError as error:
             raise SystemExit(str(error)) from error
     else:

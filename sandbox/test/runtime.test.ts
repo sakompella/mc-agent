@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
@@ -306,6 +307,23 @@ describe("jobs, against the game simulator", () => {
 		await waitFor(() => t.sim.heldKeys.length > 0);
 		expect((await t.runtime.repl.eval(evaluation(`import { mcsdk } from "mcsdk"; (await mcsdk.core.control.status())`, { takeControl: true }))).unwrap()).toMatchObject({ result: { ok: true, value: { held: true } } });
 		expect(await t.runtime.program.ended(first.job)).toMatchObject({ state: "preempted" });
+	});
+});
+
+describe("a run's documentation", () => {
+	test("is generated whatever directory the caller runs from", async () => {
+		const from = process.cwd();
+
+		process.chdir(tmpdir());
+
+		try {
+			const t = await simRuntime();
+
+			expect(readdirSync(join(t.runtime.layout.docs, "api"))).toContain("index.d.ts");
+			await t.stop();
+		} finally {
+			process.chdir(from);
+		}
 	});
 });
 

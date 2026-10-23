@@ -258,7 +258,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 							start: new Date(end.getTime() - (message.durationMs ?? 0)).toISOString(),
 							end: end.toISOString(),
 							status: message.stopReason === "error" || message.stopReason === "aborted" ? "error" : "ok",
-							attrs: { alias: options.alias, model: message.model, stopReason: message.stopReason, latencyMs: message.durationMs ?? null, tokens: { input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead, cacheWrite: message.usage.cacheWrite }, cost: message.usage.cost.total, toolCalls: message.content.flatMap((block) => (block.type === "toolCall" ? [block.name] : [])) },
+							attrs: { alias: options.alias, model: message.model, stopReason: message.stopReason, latencyMs: message.durationMs ?? null, tokens: { input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead, cacheWrite: message.usage.cacheWrite }, cost: message.usage.cost.total, error: message.errorMessage ?? null, toolCalls: message.content.flatMap((block) => (block.type === "toolCall" ? [block.name] : [])) },
 						});
 					},
 				}),

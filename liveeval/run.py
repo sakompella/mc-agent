@@ -889,6 +889,7 @@ def main() -> None:
     parser.add_argument("--objective", help="replaces the scene's objective text")
     parser.add_argument("--task", help="early_game scenes only: table or pickaxe, see liveeval/early_game.py")
     parser.add_argument("--human", metavar="PLAYER", help="early_game scenes only: a person plays the task as this test name (human_ and up to 10 lowercase letters or digits), and no agent runs")
+    parser.add_argument("--agent", choices=("controller", "programming"), default="controller", help="early_game scenes only: programming runs the programming agent (liveeval/programming_agent.py) instead of --agent-cmd")
     parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--mode cruise --instinct haiku"')
     parser.add_argument("--agent-cmd", default=shlex.join(DEFAULT_AGENT_CMD), help="the agent to score, run from the repository root")
     parser.add_argument("--retry-rate-limited", type=int, default=0, metavar="N", help="run a rate-limited run again up to N times, after a wait of 2 minutes that doubles up to 15 (default 0)")
@@ -904,15 +905,15 @@ def main() -> None:
 
         play = lambda: early_game.run_cli(scene, args)  # noqa: E731
     else:
-        if args.task or args.human:
-            raise SystemExit(f"--task and --human are for the {', '.join(TARGETLESS)} family")
+        if args.task or args.human or args.agent != "controller":
+            raise SystemExit(f"--task, --human and --agent are for the {', '.join(TARGETLESS)} family")
         if args.objective:
             scene = replace(scene, objective=args.objective)
         label, seconds = agent_label(agent_cmd, args.label), 60 if args.seconds is None else args.seconds
         play = lambda: run_scene(scene, label, seconds, agent_cmd, agent_args)  # noqa: E731
 
     def attempt() -> dict:
-        if not args.human:
+        if not args.human and args.agent == "controller":
             wait_for_models(agent_cmd, agent_args)
         return play()
 
