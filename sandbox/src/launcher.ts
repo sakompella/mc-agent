@@ -357,7 +357,7 @@ const preparePodman = async (env: NodeJS.ProcessEnv, stateRoot: string): Promise
 
 	const hostRefusal = info.isErr()
 		? info.error
-		: (refusalOfPodman(info.value, store) ?? (await refusalOfNamespace(podman, prepared.env)) ?? refusalOfStoreDir(store.graphRoot) ?? refusalOfStoreDir(store.runRoot));
+		: ((await refusalOfNamespace(podman, prepared.env)) ?? refusalOfStoreDir(store.graphRoot) ?? refusalOfStoreDir(store.runRoot) ?? refusalOfPodman(info.value, store));
 
 	if (hostRefusal === null) return Result.ok(prepared);
 	rmSync(prepared.configDir, { recursive: true, force: true });

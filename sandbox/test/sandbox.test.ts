@@ -455,6 +455,27 @@ describe.skipIf(skip !== null)("loading an image", () => {
 	}, 120_000);
 });
 
+describe.skipIf(skip !== null)("a store directory that group and others can write", () => {
+	const states: string[] = [];
+
+	afterAll(async () => {
+		for (const state of states) await removeState(state);
+	});
+
+	for (const [role, dir] of [["graphroot", "storage"], ["runroot", join("run", "containers")]] as const) {
+		test(`as the ${role} makes the launcher refuse`, async () => {
+			const state = freshState();
+
+			states.push(state);
+			(await checkPodman(hostEnv(), state)).unwrap();
+			chmodSync(join(state, dir), 0o777);
+			const refused = await checkPodman(hostEnv(), state);
+
+			expect(refused.isErr() && refused.error.message).toContain(`store directory ${join(state, dir)}`);
+		}, 60_000);
+	}
+});
+
 type ScratchPodman = { readonly graphRoot: string; readonly runRoot: string; readonly database: string; readonly runtimeDir?: string };
 
 /** Plain podman, with the store and database given and none of the launcher's checks, run in `dir`, where its config files go. */
@@ -548,7 +569,7 @@ describe.skipIf(skip !== null)("an image store the launcher does not own", () =>
 		symlinkSync(graphRoot, join(state, "storage"));
 		const refused = await checkPodman(hostEnv(), state);
 
-		expect(refused.isErr() && refused.error.message).toContain(join(state, "storage"));
+		expect(refused.isErr() && refused.error.message).toContain(`store directory ${join(state, "storage")}`);
 	});
 
 	test("recorded in the launcher's database, as a launch before the launcher had its own store left it, makes the launcher refuse", async () => {
@@ -556,6 +577,7 @@ describe.skipIf(skip !== null)("an image store the launcher does not own", () =>
 		const runtimeDir = join(state, "run");
 
 		mkdirSync(runtimeDir, { mode: 0o700 });
+		mkdirSync(join(state, "storage"), { mode: 0o700 });
 		await scratchPodman(scratch, { graphRoot, runRoot: join(runtimeDir, "containers"), database: join(state, "libpod"), runtimeDir }, "info");
 		const refused = await checkPodman(hostEnv(), state);
 
