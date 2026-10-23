@@ -11,7 +11,6 @@ import {
 	type ContainerName,
 	DOCS_MOUNT,
 	executionToken,
-	hostUser,
 	type HostPath,
 	hostPath,
 	imageRef,
