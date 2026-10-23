@@ -3,6 +3,7 @@ import io
 import json
 import re
 import shlex
+import signal
 import sys
 import tempfile
 import textwrap
@@ -423,6 +424,10 @@ AGENT = textwrap.dedent(
     if "--quits" in sys.argv:
         print("outcome: reached")
         sys.exit(0)
+    if "--deaf" in sys.argv:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        time.sleep(8)
+        sys.exit(0)
     time.sleep(60)
     """
 )
@@ -458,6 +463,29 @@ class AgentFlow(Sandbox):
         self.assertIn(f"clear {run.PLAYER}", world.sent)
         self.assertIn(f"tp {run.PLAYER} {run.SPAWN_POSE}", world.sent)
         self.assertTrue(any(c.startswith("clone") for c in world.sent))
+
+    def test_an_agent_that_ignores_sigterm_is_killed_after_the_grace_and_the_arena_is_still_restored(self):
+        agent = self.agent("--deaf")
+        began = time.monotonic()
+        with mock.patch.object(early_game, "STOP_GRACE_S", 0.3):
+            result, world = self.play("table", agent, TABLE_RUN, real_pause=0.05)
+        self.assertLess(time.monotonic() - began, 5)
+        self.assertEqual((result["done"], agent.process.returncode, result["agent_outcome"]), (True, -signal.SIGKILL, None))
+        self.assertTrue(any(c.startswith("clone") for c in world.sent))
+        self.assertFalse((self.root / "changes.json").exists())
+
+    def test_a_contestant_that_fails_to_stop_still_has_the_arena_and_player_put_back(self):
+        class Unstoppable(Human):
+            def stop(self):
+                raise OSError("stop failed")
+
+        clock = FakeClock()
+        world = FakeWorld(clock)
+        with self.assertRaisesRegex(OSError, "stop failed"):
+            self.play("table", Unstoppable(HUMAN), world=world, seconds=5)
+        self.assertEqual(world.respawn, ORIGINAL_SPAWN)
+        self.assertTrue(any(c.startswith("clone") for c in world.sent))
+        self.assertEqual(world.sent[-2:], ["scoreboard objectives remove deaths", f"whitelist remove {HUMAN}"])
 
     def test_an_agent_that_writes_no_steps_is_a_failed_run(self):
         script = self.root / "silent.py"

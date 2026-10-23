@@ -39,6 +39,7 @@ from liveeval.scene import Scene
 import site_env  # noqa: E402  (bench/ is on the path since `run` was imported)
 
 POLL_S = 1.0
+STOP_GRACE_S = 10.0  # how long a terminated agent may take to exit before it is killed
 SETTLE_S = 1.0  # after the scene is built, as `run_scene` waits, so the client has the blocks before the contestant starts
 
 
@@ -257,10 +258,15 @@ class Agent:
         return self.process is not None and self.process.poll() is not None
 
     def stop(self) -> None:
-        if self.process is not None and self.process.poll() is None:
+        if self.process is None:
+            return
+        if self.process.poll() is None:
             self.process.terminate()
             self.terminated = True
-        if self.process is not None:
+        try:
+            self.process.wait(STOP_GRACE_S)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
             self.process.wait()
 
     def report(self, run_dir: Path) -> dict:
@@ -324,6 +330,19 @@ def watch(rcon, task: Task, player: str, seconds: float, ended: Callable[[], boo
         return "stopped", clock() - start, progress.seen
 
 
+def put_back(rcon, contestant: Contestant) -> None:
+    """Stops the contestant, then puts the player, the arena and the world settings back. Every step runs even when an earlier one raises."""
+    try:
+        contestant.stop()
+    finally:
+        rcon.command(f"tp {contestant.player} {run.SPAWN_POSE}")
+        try:
+            run.restore_world(rcon)
+        finally:
+            for command in (*WORLD_SETTINGS, "gamerule immediate_respawn false", "scoreboard objectives remove deaths"):
+                rcon.command(command)
+
+
 def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | None = None, context: dict | None = None, run_id: str | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> dict:
     """Builds the scene, puts the player on its start with nothing, starts the contestant, scores until the task is done, the time is up or the
     contestant ends, and puts the arena back. Raises RunFailed when an agent leaves no score and StartNotClean when the clear did not take."""
@@ -346,13 +365,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
             end, run_s, seen = watch(rcon, task, player, seconds, contestant.ended, clock, sleep)
             deaths = run.death_count(rcon, player)
         finally:
-            contestant.stop()
-            rcon.command(f"tp {player} {run.SPAWN_POSE}")
-            try:
-                run.restore_world(rcon)
-            finally:
-                for command in (*WORLD_SETTINGS, "gamerule immediate_respawn false", "scoreboard objectives remove deaths"):
-                    rcon.command(command)
+            put_back(rcon, contestant)
     result = {
         "task": task.name,
         "objective": task.objective,
