@@ -1,8 +1,8 @@
 # 0043. Three AI APIs for agent code
 
-- Status: accepted as the direction
+- Status: accepted
 - Date: 2026-10-22
-- Approved by: pending. The user decided the three APIs on 2026-10-22; move to `human-approved/` once he approves this wording.
+- Approved by: the user, 2026-10-23
 
 ## Context
 

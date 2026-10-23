@@ -1,8 +1,8 @@
 # 0045. Agent code runs in a rootless container; a broker holds every secret
 
-- Status: accepted as the direction
+- Status: accepted
 - Date: 2026-10-22
-- Approved by: pending. The user asked for Docker or podman sandboxing on 2026-10-22; move to `human-approved/` once he approves this wording.
+- Approved by: the user, 2026-10-23
 
 ## Context
 

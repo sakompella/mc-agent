@@ -43,7 +43,7 @@ Rules:
 | [0035](human-approved/0035-opus-mind-mode-text-mind-actions-to-movement.md) | Opus is the mind by default; the mind knows the action mode; movement hears of the mind's direct actions | user |
 | [0037](human-approved/0037-mind-and-movement-switch-action-mode.md) | The mind and movement switch action mode; cruise reviews hear damage | user |
 | [0039](human-approved/0039-gui-click-at-a-point.md) | GUI input may name a screen point or an inventory slot | user |
-| [0042](ai-approved/0042-agent-writes-its-own-programs.md) | The agent writes its own programs over fair plumbing | pending |
-| [0043](ai-approved/0043-three-ai-apis.md) | Three AI APIs for agent code: clean-context LLM, typed decision, fork | pending |
-| [0044](ai-approved/0044-actions-report-input-not-effect.md) | Actions report that input was sent, never its effect | pending |
-| [0045](ai-approved/0045-agent-code-in-rootless-container-with-broker.md) | Agent code runs in a rootless container; a broker holds every secret | pending |
+| [0042](human-approved/0042-agent-writes-its-own-programs.md) | The agent writes its own programs over fair plumbing | user |
+| [0043](human-approved/0043-three-ai-apis.md) | Three AI APIs for agent code: clean-context LLM, typed decision, fork | user |
+| [0044](human-approved/0044-actions-report-input-not-effect.md) | Actions report that input was sent, never its effect | user |
+| [0045](human-approved/0045-agent-code-in-rootless-container-with-broker.md) | Agent code runs in a rootless container; a broker holds every secret | user |

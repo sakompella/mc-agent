@@ -1,8 +1,8 @@
 # 0042. The agent writes its own programs over fair plumbing
 
-- Status: accepted as the direction
+- Status: accepted
 - Date: 2026-10-22
-- Approved by: pending. The user set this direction on 2026-10-22; move it to `human-approved/` once he approves this wording.
+- Approved by: the user, 2026-10-23
 
 ## Context
 
