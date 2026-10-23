@@ -6,13 +6,13 @@ The SDK agent-written programs import inside the sandbox (`docs/PROGRAMMING_AGEN
 import { mcsdk } from "mcsdk";
 ```
 
-`mcsdk` is one frozen object. Its members are `core`, the plumbing, and the AI APIs `llm` and `decision`.
+`mcsdk` is one frozen object. Its members are `core`, the plumbing (`core.gui` holds the GUI calls), and the AI APIs `llm` and `decision`.
 
 ## Results
 
 Every call returns a promise of `{ ok: true, value }` or `{ ok: false, error }`. An expected failure is a value; a call throws only for a bug in the SDK or a broker that speaks another protocol.
 
-A game action (`move`, `look`, `say`, `stop`) resolves with `Applied`, `{ command, appliedAt, ended? }`: the input went out and the client applied it. `appliedAt` is milliseconds on the broker's clock. `ended` says how a move's hold ended: `duration`, `replaced` by a newer move, or `stopped`. No result says anything about the game's response to the input.
+A game action (`move`, `look`, `interact`, `gui.click`, `say`, `stop`) resolves with `Applied`, `{ command, appliedAt, ended? }`: the input went out and the client applied it. `appliedAt` is milliseconds on the broker's clock. `ended` says how a hold (a move or a held button) ended: `duration`, `replaced` by a newer hold, or `stopped`. No result says anything about the game's response to the input.
 
 `error` is a `PlumbingError` with a `kind` and the `phase` it failed in:
 
@@ -22,7 +22,7 @@ A game action (`move`, `look`, `say`, `stop`) resolves with `Applied`, `{ comman
 | `ReadOff` | validation | `observe` asked for a helper read this run has off |
 | `NoControl` | ownership | this execution does not hold control |
 | `StaleCommand` | ownership | the broker refused the input as older than its fence |
-| `StaleScreen` | application | the screen the input was chosen on is gone |
+| `StaleScreen` | application | the screen a `gui.click` was chosen on is gone |
 | `Busy` | dispatch | the input could not be sent in time |
 | `ClientGone` | dispatch | the game client or the broker does not answer |
 | `ApplicationUnknown` | application | the input may or may not have been applied; `command` names it |
@@ -30,9 +30,11 @@ A game action (`move`, `look`, `say`, `stop`) resolves with `Applied`, `{ comman
 
 ## `mcsdk.core`
 
-- `observe({ reads? })` returns the newest frame (`frame`, its name, and `png`, its bytes in base64), `capturedAt` (UTC), the open `screen` (`id`, `kind`, `title`; `id` numbers the open screen and changes whenever another screen opens, the game world included) and the `hud` (health, hunger, armor, air, XP level). `reads` names helper reads (`heightGrid`, `crosshair`, `entities`); every one is off in the base environment.
+- `observe({ reads? })` returns the newest frame (`frame`, its name, and `png`, its bytes in base64), `capturedAt` (UTC), the open `screen` (`id`, `kind`, `title`; `id` numbers the open screen and changes whenever another screen opens, the game world included) and the `hud` (health, hunger, armor, air, XP level), and on an open inventory, container or crafting screen its visible `slots` and the `carried` stack on the mouse cursor (otherwise `[]` and `null`). A slot is `{ group, index, item }`: `item` is `{ name, count }` or null when empty, and `group` is the part of the menu it belongs to, named the same in every menu: `hotbar` (0 to 8) and `inventory` (0 to 26, row by row) for the player's own inventory, `armor` (0 feet to 3 head), `offhand`, `crafting` (a crafting grid, row by row), `result` (a result slot), and `container` for any other container (a chest, a furnace), each counted in that container's own order. `reads` names helper reads (`heightGrid`, `crosshair`, `entities`); every one is off in the base environment.
 - `move({ forward, strafe, gait?, jump?, durationMs })` holds keys for `durationMs` (1 to 10 000) and resolves when the hold ends. `forward` and `strafe` are -1, 0 or 1 (back or forward, left or right). `gait` is `walk` (the default), `sprint` (needs `forward` 1) or `sneak`. A newer move replaces the running one. The broker renews the hold in leases, so the keys are released within one lease if the program dies.
 - `look({ yaw, pitch })` turns the camera by relative degrees, yaw -180 to 180 (positive turns right), pitch -90 to 90 (positive looks down), and resolves when the client applied the turn.
+- `interact(input)` takes one of `{ click: "attack" | "use" }`, a button clicked once; `{ hold: "attack" | "use", durationMs }`, a button held for `durationMs` (1 to 10 000), which is a hold like a move: it replaces the running hold and is replaced by a newer one, the broker renews it in leases, and it resolves when it ends; or `{ key }`, one key pressed: `inventory`, `close-screen`, `drop`, `respawn` or `hotbar-1` to `hotbar-9`. A click or a key resolves when the client applied it.
+- `gui.click({ target, button?, shift?, screen })` clicks the open screen as a mouse does. `target` is a slot, `{ group, index }`, or a point, `{ x, y }` in fractions 0 to 1 of the frame from its top left. `button` is `left` (the default) or `right`; `shift` holds shift for the click. `screen` is the `screen.id` of the observation the click was chosen on; if another screen is open by then, the click is `StaleScreen` and lands nowhere. A slot the screen does not show is `BadArgument` at `target`. It resolves when the client applied the click.
 - `say(text)` sends one chat message as the player: 1 to 256 characters, not blank, no control characters or section sign.
 - `stop()` ends this execution's hold and turn, refuses its input still in flight, and resolves when the keys are released.
 
