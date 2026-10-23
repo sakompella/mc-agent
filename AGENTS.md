@@ -15,7 +15,7 @@ Layout in one line each:
 - `liveeval/` is the Python evaluator. It scores any agent in the real game (`python -m liveeval gold`). `eval/` is the offline eval set (a diagnostic, ADR-0017).
 - `mod/` is the `lamo` bridge mod, `client/` the hidden client's instance setup, `tools/` the stack supervisor (`tools/mc.sh`) and the guard.
 - `server/` and `server-plugin/` are the Paper server setup and its telemetry plugin; `bench/` has the server and renderer benchmarks.
-- `sandbox/` is the rootless-container launcher, the broker and the pinned seccomp profile that agent-written code runs behind (ADR-0045).
+- `sandbox/` is the rootless-container launcher, the broker and the pinned seccomp profile that agent-written code runs behind (ADR-0045), and `program run`. `mcsdk/` is the SDK that code imports; `sandbox/` type-checks and tests it.
 - `testbots/` are scripted players for live tests, `viewer/` the user's 3D viewer.
 
 Checks, from the repo root. None needs the game.
@@ -23,7 +23,7 @@ Checks, from the repo root. None needs the game.
 ```sh
 python -m unittest discover -s liveeval/tests -t .
 (cd agent-ts && bun run check && bun test --timeout 20000)
-(cd sandbox && bun install && bun run check && bun test --timeout 60000)   # the container tests skip without podman; see sandbox/README.md
+(cd sandbox && bun install && bun run check && bun test --timeout 60000)   # after bun install in agent-ts; the container tests skip without podman; see sandbox/README.md
 (cd tools && python -m unittest discover -s . -p "test_*.py")
 (cd mod && ./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build)   # after mod changes
 ```
