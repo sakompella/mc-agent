@@ -20,6 +20,7 @@ import type { ActionMode, ControllerPath, WorldPath } from "../domain.ts";
 import { type CallUsage, type ControlPolicy, type GuiPolicy, INSTINCT_CHOICE_SET, type PolicyResult, type ReviewPolicy } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
 import { RATE_LIMIT_POLICY, rateLimitedFetch } from "../rate-limit.ts";
+import { playTime } from "./play-time.ts";
 import { inModelCall, tracedFetch } from "../trace.ts";
 import { AgentRuntime } from "../runtime.ts";
 import { readStanding } from "../standing.ts";
@@ -226,24 +227,14 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		wake = resolve;
 	});
 
-	let playLeftMs = options.seconds * 1000;
-	let playingSince: number | null = null;
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	const limit = playTime(options.seconds * 1000, systemClock, wake);
 	let pauses = 0;
-
-	const play = (): void => {
-		playingSince = performance.now();
-		timer = setTimeout(wake, playLeftMs);
-	};
 
 	const send = rateLimitedFetch(
 		tracedFetch(trace),
 		{
 			onPause: () => {
-				clearTimeout(timer);
-
-				if (playingSince !== null) playLeftMs -= performance.now() - playingSince;
-				playingSince = null;
+				limit.pause();
 				pauses += 1;
 				void runtime.send({ kind: "pause", id: commandId(`rate-limit-pause-${pauses}`) }).catch(() => undefined);
 			},
@@ -251,7 +242,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 			onResume: (pausedMs) => {
 				recorder.event("rate-limit-resume", { paused_ms: Math.round(pausedMs) });
 				void runtime.send({ kind: "resume", id: commandId(`rate-limit-resume-${pauses}`) }).catch(() => undefined);
-				play();
+				limit.resume();
 			},
 			onGiveUp: ({ service, status }) => {
 				recorder.event("rate-limit-give-up", { service, status });
@@ -441,9 +432,8 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 
 	console.error(`run: ${dir}\nmind: ${options.mind}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\nheight grid names: ${options.gridNames ? "on" : "off"}\nheight grid ahead: ${options.gridAhead ?? "mod default"}\nheight grid from: ${options.gridFrom}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\nstop hands back: ${options.stopHandsBack ? "on" : "off"}\nscan hands back: ${options.scanHandsBackDegrees ?? "off"}\nlook around: ${options.lookAround ? "on" : "off"}\nreconsider ends turn: ${options.reconsiderEndsTurn ? "on" : "off"}\npng level: ${options.pngLevel ?? "mod default"}`);
 
-	play();
+	limit.start();
 	await ended;
-	clearTimeout(timer);
 	const outcome: EpisodeOutcome = stopped ? "stopped" : rateLimited ? "rate-limited" : claimed ? "reached" : "time";
 	await runtime.shutdown();
 	await runtime.controller.root.abort(background, { background: true }).catch(() => undefined);
