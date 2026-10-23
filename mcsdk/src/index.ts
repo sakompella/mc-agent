@@ -3,6 +3,7 @@ import { connect, type Mcsdk } from "./client.ts";
 export type * from "./types.ts";
 
 export type { AiJson, AiError, AiOutcome, GenerateArgs, DecisionArgs, Decision } from "./ai.ts";
+
 export type * from "./interact.ts";
 
 export type { Core, Mcsdk } from "./client.ts";
