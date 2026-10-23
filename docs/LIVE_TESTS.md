@@ -304,7 +304,7 @@ Apart from `left_region`, positions and server telemetry are not recorded for th
 
 `--human <name>` takes a test name only: `human_` and 1 to 10 lowercase letters or digits (`human_a`). Any other name is refused with the reason, because a run clears the player's inventory and advancements and does not give them back, and a real player's progress must not be lost. The server is offline-mode, so any name works once it is whitelisted.
 
-Over RCON the run holds the arena lock, adds the name to the whitelist unless it is already there, and removes it at the end (also when the run fails) only if the run added it. The server enforces its whitelist, so the removal kicks the player. A failed removal is printed and the score is kept. Before anything else the run prints the steps to stderr:
+Over RCON the run holds the arena lock, adds the name to the whitelist unless it is already there, and removes it at the end (also when the run fails) only if the run added it. The server enforces its whitelist, so the removal kicks the player. A failed removal is printed and the score is kept. If the evaluator is killed outright (SIGKILL, power loss) the name stays whitelisted: run `whitelist remove <name>` over RCON by hand. Before anything else the run prints the steps to stderr:
 
 1. Connect to `MC_SERVER_HOST:MC_SERVER_PORT` from `run/site.env`, with the username shown (offline mode: no account, any launcher, Minecraft 1.21.11).
 2. The objective, in the task's own words.
