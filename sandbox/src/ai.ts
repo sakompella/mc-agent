@@ -20,6 +20,7 @@ export const createAi = (options: AiOptions) => {
 	const executions = new Map<string, number>();
 	let inFlight = 0;
 	let spend = 0;
+	const spentBy = new Map<string, number>();
 	let paidInFlight = false;
 	const scrub = (text: string): string => (options.secrets ?? []).reduce((clean, key) => key === "" ? clean : clean.split(key).join("[redacted]"), text);
 
@@ -81,6 +82,12 @@ export const createAi = (options: AiOptions) => {
 		const start = performance.now();
 		const statuses: number[] = [];
 
+		const charge = (cost: number): void => {
+			attrs.cost = cost;
+			spend += cost;
+			spentBy.set(execution, (spentBy.get(execution) ?? 0) + cost);
+		};
+
 		const send: typeof globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
 			for (let attempt = 0; ; attempt++) {
 				const response = await fetch(input, init);
@@ -111,8 +118,7 @@ export const createAi = (options: AiOptions) => {
 				const answer = await options.models.completeSimple(alias.target, { messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...images], timestamp: Date.now() }] }, { fetch: send, maxTokens: 4096, maxRetries: 0, maxRetryDelayMs: 2000, timeoutMs: 60000 });
 				usage = answer.usage;
 				attrs.tokens = { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite };
-				attrs.cost = alias.paid ? usage.cost.total : 0;
-				spend += alias.paid ? usage.cost.total : 0;
+				charge(alias.paid ? usage.cost.total : 0);
 
 				if (answer.stopReason === "error" || answer.stopReason === "aborted") return refuse("model-error", "the model call failed");
 				const text = scrub(answer.content.filter((part) => part.type === "text").map((part) => part.text).join(""));
@@ -129,8 +135,7 @@ export const createAi = (options: AiOptions) => {
 				const answer = await options.models.classify(alias.target, { state: { prompt: request.prompt }, images, questions: { decision: { type: "choice", instructions: request.prompt, criteria: request.choices } } }, { fetch: send, maxRetries: 0, timeoutMs: 60000 });
 				usage = answer.usage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 				attrs.tokens = { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite };
-				attrs.cost = alias.paid ? usage.cost.total : 0;
-				spend += alias.paid ? usage.cost.total : 0;
+				charge(alias.paid ? usage.cost.total : 0);
 				const chosen = answer.answers.decision;
 
 				if (answer.stopReason === "error" || chosen?.type !== "choice") return refuse("model-error", "the decision model call failed");
@@ -154,7 +159,10 @@ export const createAi = (options: AiOptions) => {
 		}
 	};
 
-	return { observe, call };
+	/** What the paid model calls of `execution` cost, in US dollars, as far as they have settled. */
+	const spentOn = (execution: string): number => spentBy.get(execution) ?? 0;
+
+	return { observe, call, spentOn };
 };
 
 export type Ai = ReturnType<typeof createAi>;

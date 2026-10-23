@@ -1,4 +1,4 @@
-import { closeSync, constants, openSync, realpathSync, writeSync } from "node:fs";
+import { closeSync, constants, openSync, readFileSync, realpathSync, writeSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
 import { isInside } from "./paths.ts";
@@ -54,3 +54,10 @@ export const openTraceFile = (path: string, workspace: string): Result<TraceFile
 			Result.try(() => void writeSync(fd.value, `${JSON.stringify(line)}\n`)).mapError(() => new TraceNotWritten({ message: "the trace file could not be written" })),
 	});
 };
+
+/** The lines of a trace file, in the order they were written. */
+export const readTraceFile = (path: string): TraceLine[] =>
+	readFileSync(path, "utf8")
+		.split("\n")
+		.filter((line) => line !== "")
+		.map((line) => JSON.parse(line));

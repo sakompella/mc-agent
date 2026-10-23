@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,9 +7,10 @@ import { GameSim } from "../../agent-ts/src/sim/game-sim.ts";
 import { World } from "../../agent-ts/src/sim/world.ts";
 import { type Broker, startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
-import { hostPath, LAUNCHER_STATE, podmanConfigFiles, podmanEnv, stateDirAt } from "../src/launcher.ts";
-import { runLayout } from "../src/program.ts";
-import { type Json, openTraceFile, type TraceFile, type TraceLine } from "../src/trace.ts";
+import { Result } from "better-result";
+import { type Container, hostPath, imageRef, LAUNCHER_STATE, podmanConfigFiles, podmanEnv, SDK_MOUNT, stateDirAt, WORKSPACE_MOUNT } from "../src/launcher.ts";
+import { type Launch, type Runtime, type RuntimeOptions, runLayout, startRuntime } from "../src/runtime.ts";
+import { type Json, openTraceFile, readTraceFile, type TraceFile, type TraceLine } from "../src/trace.ts";
 
 export const SANDBOX_DIR = join(import.meta.dir, "..");
 
@@ -45,11 +46,7 @@ export const tempRun = (prefix: string) => {
 	return { root, layout, remove: () => rmSync(root, { recursive: true, force: true }) };
 };
 
-export const readTrace = (path: string): TraceLine[] =>
-	readFileSync(path, "utf8")
-		.split("\n")
-		.filter((line) => line !== "")
-		.map((line) => JSON.parse(line));
+export const readTrace = readTraceFile;
 
 /** Sends one line and resolves with the first line that comes back. */
 export const ask = (socketPath: string, line: string): Promise<Record<string, Json>> =>
@@ -69,7 +66,18 @@ export const ask = (socketPath: string, line: string): Promise<Record<string, Js
 		});
 	});
 
-export type SimRun = ReturnType<typeof tempRun> & { sim: GameSim; world: World; broker: Broker; trace: TraceFile; register: () => Promise<{ execution: string; token: string }>; lines: () => TraceLine[]; stop: () => Promise<void> };
+/** `register` registers an execution; `control` registers one and grants it control, as `program.run` does; `runtime` sends one runtime request. */
+export type SimRun = ReturnType<typeof tempRun> & {
+	sim: GameSim;
+	world: World;
+	broker: Broker;
+	trace: TraceFile;
+	register: () => Promise<{ execution: string; token: string }>;
+	control: () => Promise<{ execution: string; token: string }>;
+	runtime: (request: Record<string, Json>) => Promise<Record<string, Json>>;
+	lines: () => TraceLine[];
+	stop: () => Promise<void>;
+};
 
 /** The broker of one run on real sockets, driving agent-ts's game simulator in real time. */
 export const simRun = async (world: World = new World()): Promise<SimRun> => {
@@ -82,7 +90,15 @@ export const simRun = async (world: World = new World()): Promise<SimRun> => {
 	(await game.start()).unwrap();
 	const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
 	const broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game })).unwrap();
-	let registered = 0;
+	let asked = 0;
+	const runtime = (request: Record<string, Json>) => ask(run.layout.runtimeSocket, JSON.stringify({ id: `rt${++asked}`, ...request }));
+
+	const register = async () => {
+		const answer = await runtime({ kind: "execution.register" });
+
+		// SAFETY: the runtime socket answers a register with the execution and its token.
+		return (answer as { result: { execution: string; token: string } }).result;
+	};
 
 	return {
 		...run,
@@ -90,18 +106,71 @@ export const simRun = async (world: World = new World()): Promise<SimRun> => {
 		world,
 		broker,
 		trace,
-		register: async () => {
-			const answer = await ask(run.layout.runtimeSocket, JSON.stringify({ id: `reg${++registered}`, kind: "execution.register" }));
+		register,
+		control: async () => {
+			const registered = await register();
 
-			// SAFETY: the runtime socket answers a register with the execution and its token.
-			return (answer as { result: { execution: string; token: string } }).result;
+			await runtime({ kind: "control.grant", execution: registered.execution });
+
+			return registered;
 		},
+		runtime,
 		lines: () => readTrace(run.layout.trace),
 		stop: async () => {
 			await broker.stop();
 			trace.close();
 			sim.stop();
 			run.remove();
+		},
+	};
+};
+
+/** Where the SDK is on this host. A host-process launch maps the container's `/node_modules/mcsdk` here. */
+export const MCSDK_DIR = join(SANDBOX_DIR, "..", "mcsdk");
+
+/**
+ * The runtime's launch run as host processes instead of containers: the same commands, with the container paths mapped to the host's and the broker socket given in `MCSDK_BROKER`.
+ * Each process it starts is added to `started` with its command. `kill` sends SIGKILL, as `podman kill` does.
+ */
+export const hostLaunch =
+	(started: Started[]): Launch =>
+	async (spec) => {
+		const command = spec.command.map((arg) => (arg === "bun" ? process.execPath : arg.replace(SDK_MOUNT, MCSDK_DIR).replace(WORKSPACE_MOUNT, spec.workspace)));
+		const env = { PATH: process.env.PATH ?? "", MCSDK_TOKEN: spec.executionToken ?? "", MCSDK_BROKER: spec.brokerSocket };
+		const proc = Bun.spawn(command, { cwd: spec.workspace, env, stdin: spec.interactive ? "pipe" : "ignore", stdout: "pipe", stderr: "pipe" });
+		const container = { proc, kill: async () => void proc.kill("SIGKILL") };
+
+		started.push({ command: spec.command, container });
+
+		return Result.ok(container);
+	};
+
+export type Started = { command: readonly string[]; container: Container<"pipe"> };
+
+export type SimRuntime = { root: string; sim: GameSim; runtime: Runtime; started: Started[]; write: (program: string, source: string) => void; stop: () => Promise<void> };
+
+/** A runtime whose REPL and jobs are host processes, against agent-ts's game simulator in real time, with the model table and route variables in `more`. Programs import `mcsdk` through a `node_modules` beside the run. */
+export const simRuntime = async (more: Pick<RuntimeOptions, "aiConfig" | "env"> = {}): Promise<SimRuntime> => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
+
+	mkdirSync(join(root, "node_modules"));
+	symlinkSync(MCSDK_DIR, join(root, "node_modules", "mcsdk"));
+	const sim = new GameSim({ clock: systemClock, world: new World() });
+
+	void sim.start();
+	const started: Started[] = [];
+	const runtime = (await startRuntime({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, launch: hostLaunch(started), ...more })).unwrap();
+
+	return {
+		root,
+		sim,
+		runtime,
+		started,
+		write: (program, source) => writeFileSync(join(runtime.layout.workspace, program), source),
+		stop: async () => {
+			await runtime.stop();
+			sim.stop();
+			rmSync(root, { recursive: true, force: true });
 		},
 	};
 };

@@ -71,7 +71,7 @@ export const imageRef = (raw: string): Result<ImageRef, BadSpec> =>
 	/^[^\s-]\S*$/.test(raw) ? Result.ok(raw as ImageRef) : Result.err(new BadSpec({ message: `${JSON.stringify(raw)} is not an image reference` }));
 
 /**
- * What a sandbox container is given: its workspace, the SDK documentation and the SDK (both read-only), the broker's socket, the execution token of the program it runs, if any, the image and the command to run. Nothing else varies.
+ * What a sandbox container is given: its workspace, the SDK documentation and the SDK (both read-only), the broker's socket, the execution token of the program it runs, if any, whether its stdin stays open, the image and the command to run. Nothing else varies.
  * The SDK directory, like the docs, must be readable by other users: the container user is a different uid on the host.
  */
 export type SandboxSpec = {
@@ -80,9 +80,16 @@ export type SandboxSpec = {
 	readonly sdk: HostPath;
 	readonly brokerSocket: BrokerSocket;
 	readonly executionToken: ExecutionToken | null;
+	readonly interactive: boolean;
 	readonly image: ImageRef;
 	readonly command: readonly string[];
 };
+
+/** The name the launcher gives a container, so that it can kill it: `lamo-sandbox-` and 16 hex digits. */
+export type ContainerName = Brand<string, "ContainerName">;
+
+// SAFETY: the name is the fixed prefix and hex digits of a fresh UUID.
+export const newContainerName = (): ContainerName => `lamo-sandbox-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}` as ContainerName;
 
 export const WORKSPACE_MOUNT = "/work";
 
@@ -135,16 +142,20 @@ const FIXED_FLAGS: readonly string[] = [
 const CONFIG_FILES = { containers: "containers.conf", storage: "storage.conf", registries: "registries.conf", mounts: "mounts.conf", seccomp: "seccomp.json", hooks: "hooks.d" } as const;
 
 /**
- * The whole podman command line. Every flag but the five host paths, the config directory and the token is a constant; the command comes after the image so it cannot be read as an option.
+ * The whole podman command line. Every flag but the five host paths, the config directory, the container's name, the token and `--interactive` is a constant; the command comes after the image so it cannot be read as an option.
  * The namespaces and the proxy are set on the command line, which beats PODMAN_USERNS and the caller's proxy variables.
  * In rootless podman `--userns host` is the user's own user namespace: container root is the host user and every other uid is a subordinate one, which is why the process runs as 1000.
  * `--default-mounts-file` names the launcher's empty mounts.conf, so no system or user mounts.conf adds a mount; containers.conf cannot set it.
+ * `--log-level=error` keeps podman's warnings (such as its fallback to cgroupfs without a systemd user session) out of the program's stderr.
  */
-export const podmanArgs = (spec: SandboxSpec, configDir: HostPath): string[] => [
+export const podmanArgs = (spec: SandboxSpec, configDir: HostPath, name: ContainerName): string[] => [
 	"--default-mounts-file",
 	join(configDir, CONFIG_FILES.mounts),
+	"--log-level=error",
 	"run",
 	...FIXED_FLAGS,
+	"--name",
+	name,
 	"--security-opt",
 	`seccomp=${join(configDir, CONFIG_FILES.seccomp)}`,
 	"--mount",
@@ -156,6 +167,7 @@ export const podmanArgs = (spec: SandboxSpec, configDir: HostPath): string[] => 
 	"--mount",
 	`type=bind,source=${spec.brokerSocket},target=${BROKER_SOCKET_MOUNT}`,
 	...(spec.executionToken === null ? [] : ["--env", `${TOKEN_VARIABLE}=${spec.executionToken}`]),
+	...(spec.interactive ? ["--interactive"] : []),
 	spec.image,
 	...spec.command,
 ];
@@ -408,17 +420,28 @@ export const loadImage = async (tarball: string, env: NodeJS.ProcessEnv = proces
 };
 
 /**
+ * A running sandbox container. `proc` is its podman process: the container's stdio (stdin only when `interactive`) and its exit status. A signal sent to `proc` reaches the program, which ignores it unless it set a handler, since it is the container's first process.
+ * `kill` ends the container at once, whatever its program does.
+ */
+export type Container<Stdio extends "inherit" | "pipe"> = { readonly proc: Bun.Subprocess<"pipe" | "ignore", Stdio, Stdio>; readonly kill: () => Promise<void> };
+
+/**
  * The one way to start a sandbox container. It starts nothing unless the checks of `checkPodman` pass. Podman gets `podmanEnv`, not `env`.
  * The config directory, seccomp profile included, is written for this run and removed when the container exits.
  */
-export const launch = async (spec: SandboxSpec, stdio: "inherit" | "pipe", env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<Bun.Subprocess, Refused>> => {
+export const launch = async <Stdio extends "inherit" | "pipe">(spec: SandboxSpec, stdio: Stdio, env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<Container<Stdio>, Refused>> => {
 	const prepared = await preparePodman(env, stateRoot);
 
 	if (prepared.isErr()) return Result.err(prepared.error);
 	const { podman, configDir } = prepared.value;
-	const proc = Bun.spawn([podman, ...podmanArgs(spec, configDir)], { env: prepared.value.env, stdin: "ignore", stdout: stdio, stderr: stdio });
+	const name = newContainerName();
+	const proc = Bun.spawn([podman, ...podmanArgs(spec, configDir, name)], { env: prepared.value.env, stdin: spec.interactive ? "pipe" : "ignore", stdout: stdio, stderr: stdio });
 
 	void proc.exited.then(() => rmSync(configDir, { recursive: true, force: true }));
 
-	return Result.ok(proc);
+	const kill = async (): Promise<void> => {
+		if (proc.exitCode === null) await podmanOutput(podman, prepared.value.env, ["kill", "--signal", "KILL", name]);
+	};
+
+	return Result.ok({ proc, kill });
 };

@@ -34,6 +34,9 @@ export type LookArgs = { yaw: number; pitch: number };
 
 export type ObserveArgs = { reads?: HelperRead[] };
 
+/** Whether this execution holds control, and so may send game input. The runtime grants control; another execution can take it at any time. */
+export type ControlStatus = { held: boolean };
+
 export type ScreenKind = "game" | "inventory" | "container" | "crafting" | "chat" | "death" | "disconnect" | "menu" | "other";
 
 export type Hud = { health: number; hunger: number; armor: number; air: number | null; xpLevel: number };

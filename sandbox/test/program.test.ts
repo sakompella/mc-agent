@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { systemClock } from "../../agent-ts/src/clock.ts";
 import { GameSim } from "../../agent-ts/src/sim/game-sim.ts";
 import { World } from "../../agent-ts/src/sim/world.ts";
-import { checkPodman, imageRef } from "../src/launcher.ts";
+import { checkPodman, imageRef, launch } from "../src/launcher.ts";
 import { runProgram } from "../src/program.ts";
+import { type Launch, startRuntime } from "../src/runtime.ts";
 import { readTrace, runIn, statePodman } from "./support.ts";
 
 const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? "docker.io/oven/bun:1.4.2-alpine";
@@ -66,12 +67,21 @@ await Bun.sleep(300);
 console.log(JSON.stringify({ kind: open.screen?.kind, log, results: results.map((r) => r.ok), after: (await look()).screen?.kind }));
 `;
 
-/** Runs `source` as the run's program against the simulator, and notes when keys were held and when the container exited. */
+/** The real launcher, noting when each container exited. */
+const noting = (exits: number[]): Launch => async (spec) => {
+	const container = await launch(spec, "pipe");
+
+	if (container.isOk()) void container.value.proc.exited.then(() => exits.push(performance.now()));
+
+	return container;
+};
+
+/** Runs `source` with `program run` against the simulator, and notes when keys were held and when the container exited. */
 const runSource = async (root: string, run: string, source: string, world: World = new World()) => {
 	const sim = new GameSim({ clock: systemClock, world });
 	const program = join(root, `${run}.ts`);
 	const heldAt: number[] = [];
-	let exitedAt = 0;
+	const exits: number[] = [];
 
 	writeFileSync(program, source);
 	void sim.start();
@@ -80,19 +90,15 @@ const runSource = async (root: string, run: string, source: string, world: World
 		if (sim.heldKeys.length > 0) heldAt.push(performance.now());
 	}, 5);
 
-	const ran = await runProgram({ runsRoot: root, run, program, image: imageRef(IMAGE).unwrap(), port: sim, clock: systemClock, stdio: "pipe" }, (proc) => {
-		void proc.exited.then(() => {
-			exitedAt = performance.now();
-		});
-	});
+	const ran = await runProgram({ runsRoot: root, run, program, image: imageRef(IMAGE).unwrap(), port: sim, clock: systemClock, launch: noting(exits) });
 
 	clearInterval(sampler);
 	sim.stop();
 
-	return { sim, ran, heldAt, exitedAt };
+	return { sim, ran, heldAt, exitedAt: exits[0] ?? 0 };
 };
 
-describe.skipIf(skip !== null)(skip === null ? "a program in the sandbox container, through the broker" : `a program in the sandbox container [SKIPPED: ${skip}]`, () => {
+describe.skipIf(skip !== null)(skip === null ? "programs in the sandbox container, through the broker" : `programs in the sandbox container [SKIPPED: ${skip}]`, () => {
 	let root = "";
 
 	beforeAll(() => {
@@ -104,14 +110,15 @@ describe.skipIf(skip !== null)(skip === null ? "a program in the sandbox contain
 		rmSync(root, { recursive: true, force: true });
 	});
 
-	test("imports mcsdk, observes, looks, walks and says a line; each input is applied and traced under its execution", async () => {
+	test("program run imports mcsdk, observes, looks, walks and says a line; each input is applied and traced under its job", async () => {
 		const { sim, ran } = await runSource(root, "walk", WALK);
-		const { exitCode, layout } = ran.unwrap();
+		const { record, layout } = ran.unwrap();
 		const lines = readTrace(layout.trace);
 		const execution = lines.find((line) => line.kind === "execution");
 		const actions = lines.filter((line) => line.kind === "game-action");
 
-		expect(exitCode).toBe(0);
+		expect(record).toMatchObject({ state: "finished", exit: { code: 0 }, program: "program.ts" });
+		expect(execution?.execution).toBe(record.job);
 		expect(actions.map((line) => [line.name, line.status])).toEqual([
 			["look", "ok"],
 			["move", "ok"],
@@ -130,10 +137,10 @@ describe.skipIf(skip !== null)(skip === null ? "a program in the sandbox contain
 
 		world.wood = 2;
 		const { ran } = await runSource(root, "craft", CRAFT, world);
-		const { exitCode, layout } = ran.unwrap();
+		const { record, layout } = ran.unwrap();
 		const clicks = readTrace(layout.trace).filter((line) => line.kind === "game-action" && line.name === "gui.click");
 
-		expect(exitCode).toBe(0);
+		expect(record).toMatchObject({ state: "finished", exit: { code: 0 } });
 		expect(world.taps).toEqual(["inventory", "close_screen"]);
 		expect(world.clicks.map(({ at, modifier }) => [at, modifier])).toEqual([
 			[{ slot: 36 }, "none"],
@@ -147,8 +154,33 @@ describe.skipIf(skip !== null)(skip === null ? "a program in the sandbox contain
 	test("a program that exits in the middle of a move lets go of the keys within one lease", async () => {
 		const { ran, heldAt, exitedAt } = await runSource(root, "dies", DIES);
 
-		expect(ran.unwrap().exitCode).toBe(3);
+		expect(ran.unwrap().record).toMatchObject({ state: "failed", exit: { code: 3 } });
 		expect(heldAt.length).toBeGreaterThan(0);
 		expect(Math.max(...heldAt) - exitedAt).toBeLessThan(250);
 	}, 120_000);
+
+	test("a REPL evaluation writes a program and a job runs it, each in its own container; cancel kills a job that ignores SIGTERM", async () => {
+		const sim = new GameSim({ clock: systemClock, world: new World() });
+
+		void sim.start();
+		const runtime = (await startRuntime({ runsRoot: root, run: "repl", image: imageRef(IMAGE).unwrap(), port: sim, clock: systemClock })).unwrap();
+		const { repl, program } = runtime;
+		const evaluate = async (code: string) => (await repl.eval({ code, timeoutMs: 30_000, takeControl: false, supersede: false })).unwrap();
+		const walk = `import { mcsdk } from "mcsdk";\n\nconsole.log(JSON.stringify(await mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 500 })));\n`;
+		const stubborn = `process.on("SIGTERM", () => undefined);\nfor (;;) {}\n`;
+
+		expect(await evaluate(`import { mcsdk } from "mcsdk"; const seen = await mcsdk.core.observe(); seen.ok && seen.value.screen`)).toMatchObject({ ok: true, result: { kind: "game" } });
+		expect(await evaluate(`await Bun.write("/work/walk.ts", ${JSON.stringify(walk)}); await Bun.write("/work/stubborn.ts", ${JSON.stringify(stubborn)}); seen.ok`)).toMatchObject({ ok: true, result: true });
+		const walked = (await program.run({ program: "walk.ts", args: null, takeControl: true, timeLimitMs: null, startedBy: null })).unwrap();
+		const record = await program.ended(walked.job);
+
+		expect(record).toMatchObject({ state: "finished", exit: { code: 0 }, sourceHash: new Bun.CryptoHasher("sha256").update(walk).digest("hex") });
+		expect(program.status(walked.job)?.stdout).toContain(`"ended":"duration"`);
+		const stuck = (await program.run({ program: "stubborn.ts", args: null, takeControl: false, timeLimitMs: null, startedBy: null })).unwrap();
+
+		while (program.status(stuck.job)?.record.sourceHash === null) await Bun.sleep(50);
+		expect(await program.cancel(stuck.job, "cancel")).toMatchObject({ state: "cancelled", exit: { code: 137 } });
+		await runtime.stop();
+		sim.stop();
+	}, 180_000);
 });

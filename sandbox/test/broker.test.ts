@@ -102,7 +102,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 	});
 
 	test("before hello only ping is answered; a token binds one connection once", async () => {
-		const { token } = await run.register();
+		const { token } = await run.control();
 		const first = rawConnection(run.layout.socket);
 		const second = rawConnection(run.layout.socket);
 
@@ -116,7 +116,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 	});
 
 	test("observe gives the newest frame and the screen; a helper read is off", async () => {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket, (await run.control()).token);
 		const seen = await sdk.core.observe();
 
 		expect(seen.ok && seen.value.screen).toEqual({ id: expect.any(Number), kind: "game", title: null });
@@ -125,7 +125,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 	});
 
 	test("a move holds forward, strafe and sprint together until its duration ends, then lets go", async () => {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket, (await run.control()).token);
 		const moved = sdk.core.move({ forward: 1, strafe: 1, gait: "sprint", durationMs: 600 });
 
 		await Bun.sleep(300);
@@ -136,7 +136,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 	});
 
 	test("bad arguments come back as BadArgument at their field", async () => {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket, (await run.control()).token);
 
 		expect(await sdk.core.move({ forward: 0, strafe: 1, gait: "sprint", durationMs: 100 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "gait" } });
 		expect(await sdk.core.move({ forward: 1, strafe: 0, durationMs: 0 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "durationMs" } });
@@ -144,7 +144,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 	});
 
 	test("look and say are applied; a newer move replaces the running one, and stop ends it as stopped", async () => {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket, (await run.control()).token);
 		const looks = run.sim.applied.filter((a) => a.kind === "look").length;
 
 		expect(await sdk.core.look({ yaw: 30, pitch: -5 })).toMatchObject({ ok: true, value: { command: expect.any(String) } });
@@ -165,20 +165,52 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(run.sim.heldKeys).toEqual([]);
 	});
 
-	test("a newer execution takes control: the older one's hold is cancelled and its next action gets NoControl", async () => {
-		const older = connect(run.layout.socket, (await run.register()).token);
+	test("a registered execution has no control until it is granted; control.status says which one holds it", async () => {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+
+		expect(await sdk.core.control.status()).toEqual({ ok: true, value: { held: false } });
+		expect(await sdk.core.look({ yaw: 10, pitch: 0 })).toEqual({ ok: false, error: { kind: "NoControl", phase: "ownership" } });
+		const holder = connect(run.layout.socket, (await run.control()).token);
+
+		expect(await holder.core.control.status()).toEqual({ ok: true, value: { held: true } });
+		expect(await sdk.core.control.status()).toEqual({ ok: true, value: { held: false } });
+	});
+
+	test("a grant takes control: the older holder's hold is cancelled, its next action gets NoControl, and the grant names it", async () => {
+		const first = await run.control();
+		const older = connect(run.layout.socket, first.token);
 		const held = older.core.move({ forward: 1, strafe: 0, durationMs: 5000 });
 
 		await Bun.sleep(300);
-		const newer = connect(run.layout.socket, (await run.register()).token);
+		const second = await run.register();
+		const granted = await run.runtime({ kind: "control.grant", execution: second.execution });
+		const newer = connect(run.layout.socket, second.token);
 
+		expect(granted).toMatchObject({ ok: true, result: { previous: first.execution } });
 		expect(await held).toEqual({ ok: false, error: { kind: "Cancelled", phase: "ownership", reason: "preempted" } });
 		expect(await older.core.look({ yaw: 10, pitch: 0 })).toEqual({ ok: false, error: { kind: "NoControl", phase: "ownership" } });
 		expect(await newer.core.look({ yaw: 10, pitch: 0 })).toMatchObject({ ok: true });
 	});
 
+	test("a revoke releases the holder's keys at once and leaves no one in control; a revoke of another execution changes nothing", async () => {
+		const holder = await run.control();
+		const other = await run.register();
+		const sdk = connect(run.layout.socket, holder.token);
+		const held = sdk.core.move({ forward: 1, strafe: 0, durationMs: 5000 });
+
+		await Bun.sleep(300);
+		expect(run.sim.heldKeys).toEqual(["forward"]);
+		expect(await run.runtime({ kind: "control.revoke", execution: other.execution })).toMatchObject({ ok: true, result: { revoked: false } });
+		expect(run.sim.heldKeys).toEqual(["forward"]);
+		expect(await run.runtime({ kind: "control.revoke", execution: holder.execution })).toMatchObject({ ok: true, result: { revoked: true } });
+		expect(run.sim.heldKeys).toEqual([]);
+		expect(await held).toMatchObject({ ok: false, error: { kind: "Cancelled" } });
+		expect(await sdk.core.control.status()).toEqual({ ok: true, value: { held: false } });
+		expect(await run.runtime({ kind: "control.grant", execution: "x-nobody" })).toMatchObject({ ok: false, error: { code: "execution-ended" } });
+	});
+
 	test("a program that dies mid-move lets go of the keys within one lease", async () => {
-		const { token } = await run.register();
+		const { token } = await run.control();
 		const program = rawConnection(run.layout.socket);
 
 		await program.send({ id: "h", kind: "hello", token });
@@ -194,7 +226,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 	});
 
 	test("ending an execution refuses its connection and closes it", async () => {
-		const { execution, token } = await run.register();
+		const { execution, token } = await run.control();
 		const program = rawConnection(run.layout.socket);
 
 		await program.send({ id: "h", kind: "hello", token });
@@ -203,25 +235,37 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(await ask(run.layout.runtimeSocket, JSON.stringify({ id: "e2", kind: "execution.end", execution }))).toMatchObject({ ok: false, error: { code: "execution-ended" } });
 	});
 
-	test("concurrent registrations leave control with the newest one, whatever their timing", async () => {
+	test("ending an idle execution leaves one whose move still holds open, and ends it once the move is answered", async () => {
+		const { execution, token } = await run.control();
+		const sdk = connect(run.layout.socket, token);
+		const held = sdk.core.move({ forward: 1, strafe: 0, durationMs: 600 });
+
+		await Bun.sleep(100);
+		expect(await run.runtime({ kind: "execution.endIdle", execution })).toMatchObject({ ok: true, result: { ended: false } });
+		expect(await held).toMatchObject({ ok: true });
+		expect(await run.runtime({ kind: "execution.endIdle", execution })).toMatchObject({ ok: true, result: { ended: true } });
+		await Bun.sleep(100);
+		expect(await sdk.core.observe()).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
+	});
+
+	test("concurrent grants leave control with the last one sent, whatever their timing", async () => {
 		const runtime = rawConnection(run.layout.runtimeSocket);
 		let burst = 0;
 
 		await hegel.testAsync(
 			async (tc) => {
 				const gapsMs = tc.draw(gs.arrays(gs.integers({ minValue: 0, maxValue: 5 }), { minSize: 1, maxSize: 3 }));
-				const ids = [0, ...gapsMs].map((_, i) => `b${++burst}.${i}`);
-				const registering = [];
+				const registered = await Promise.all([0, ...gapsMs].map(() => run.register()));
+				const granting = [];
 
-				for (const [i, id] of ids.entries()) {
-					registering.push(runtime.send({ id, kind: "execution.register" }));
+				for (const [i, { execution }] of registered.entries()) {
+					granting.push(runtime.send({ id: `g${++burst}`, kind: "control.grant", execution }));
 
 					if (i < gapsMs.length) await Bun.sleep(gapsMs[i] ?? 0);
 				}
 
-				// SAFETY: the runtime socket answers a register with the execution and its token.
-				const tokens = (await Promise.all(registering)).map((answer) => (answer as { result: { token: string } }).result.token);
-				const looks = await Promise.all(tokens.map((token) => connect(run.layout.socket, token).core.look({ yaw: 1, pitch: 0 })));
+				await Promise.all(granting);
+				const looks = await Promise.all(registered.map(({ token }) => connect(run.layout.socket, token).core.look({ yaw: 1, pitch: 0 })));
 
 				expect(looks.at(-1)).toMatchObject({ ok: true });
 				expect(looks.slice(0, -1).every((look) => !look.ok && look.error.kind === "NoControl")).toBe(true);
@@ -239,7 +283,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 	});
 
 	test("a spent token is ClientGone on every call, not a throw", async () => {
-		const { token } = await run.register();
+		const { token } = await run.control();
 
 		expect(await connect(run.layout.socket, token).core.observe()).toMatchObject({ ok: true });
 		const reused = connect(run.layout.socket, token);
@@ -249,7 +293,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 	});
 
 	test("a call after the execution ended resolves at once instead of waiting forever", async () => {
-		const { execution, token } = await run.register();
+		const { execution, token } = await run.control();
 		const sdk = connect(run.layout.socket, token);
 
 		expect(await sdk.core.observe()).toMatchObject({ ok: true });
@@ -259,7 +303,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 	});
 
 	test("property: whatever a program sends, no game-action result carries a field outside its closed schema", async () => {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket, (await run.control()).token);
 		const axis = gs.sampledFrom<-1 | 0 | 1>([-1, 0, 1]);
 
 		await hegel.testAsync(
@@ -283,7 +327,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 	}, 60_000);
 
 	test("every request is one trace line; game actions hang under their execution's span; no token is in the trace", async () => {
-		const { token } = await run.register();
+		const { token } = await run.control();
 		const sdk = connect(run.layout.socket, token);
 
 		await sdk.core.look({ yaw: 5, pitch: 0 });
@@ -310,7 +354,7 @@ describe("the broker's sockets", () => {
 		expect(await program.send({ id: "x", kind: "ping", pad: "x" })).toMatchObject({ ok: false, error: { code: "bad-request", field: "/pad" } });
 		program.socket.write("not json\n");
 		expect(await program.send({ id: "y", kind: "ping" })).toMatchObject({ ok: true });
-		await program.send({ id: "h", kind: "hello", token: (await run.register()).token });
+		await program.send({ id: "h", kind: "hello", token: (await run.control()).token });
 		program.socket.write(`${"x".repeat(70_000)}\n`);
 		await program.closed;
 		const refusals = run.lines().filter((line) => line.status === "refused" && line.attrs.code === "too-large");

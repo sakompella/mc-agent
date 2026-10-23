@@ -557,13 +557,13 @@ describe.skipIf(skip !== null)("an image store the launcher does not own", () =>
 			sdk: hostPath(join(scratch, "docs")).unwrap(),
 			brokerSocket: brokerSocketAt(join(scratch, "broker.sock")).unwrap(),
 			executionToken: null,
+			interactive: false,
 			image: imageRef(CRAFTED_IMAGE).unwrap(),
 			command: ["cat", "/secret.txt"],
 		};
 
-		const proc = (await launch(spec, "pipe", { ...hostEnv(), XDG_DATA_HOME: dataHome }, newState())).unwrap();
-		// SAFETY: the launch was asked for "pipe", so stdout is a stream.
-		const [stdout, code] = await Promise.all([new Response(proc.stdout as ReadableStream).text(), proc.exited]);
+		const { proc } = (await launch(spec, "pipe", { ...hostEnv(), XDG_DATA_HOME: dataHome }, newState())).unwrap();
+		const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
 
 		expect(stdout).not.toContain(SECRET.trim());
 		expect(code).not.toBe(0);

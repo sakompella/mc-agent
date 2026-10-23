@@ -93,10 +93,10 @@ test("readers see grants and loss of control even without control", async () => 
 	const run = await simRun();
 
 	try {
-		const first = await run.register();
+		const first = await run.control();
 		const sdk = connect(run.layout.socket, first.token);
 		const start = unwrap(await sdk.core.events.read({ cursor: 0 }));
-		const second = await run.register();
+		const second = await run.control();
 		const batch = unwrap(await sdk.core.events.read({ cursor: start.cursor }));
 
 		expect(batch.events.map(({ kind }) => kind)).toEqual(["control.lost", "control.granted"]);
@@ -113,7 +113,7 @@ test("waitFor sees new events and observations and reports only whether its pred
 	const run = await simRun();
 
 	try {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket, (await run.control()).token);
 		const waiting = sdk.waitFor((input) => input.kind === "event" && input.event.kind === "chat" && input.event.text === "answer me", { timeoutMs: 2000 });
 		const arrival = setTimeout(() => run.sim.chat.arrive("Alex", "answer me"), 300);
 

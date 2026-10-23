@@ -1,10 +1,12 @@
 import { readFileSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { Result } from "better-result";
 import { systemClock } from "../../agent-ts/src/clock.ts";
 import { BridgePort } from "../../agent-ts/src/live/bridge-port.ts";
 import { type BadSpec, brokerSocketAt, hostPath, imageRef, launch, loadImage, type SandboxSpec, workspaceUnder } from "./launcher.ts";
-import { newRunId, runProgram } from "./program.ts";
+import { runProgram } from "./program.ts";
+import { newRunId } from "./runtime.ts";
 import { hardenedText, pinTag } from "./seccomp.ts";
 
 const USAGE = `usage:
@@ -49,7 +51,7 @@ const specOf = (): Result<SandboxSpec, BadSpec> =>
 	workspaceUnder(values["workspace-root"] ?? "", values.workspace ?? "").andThen((workspace) =>
 		hostPath(values.docs ?? "").andThen((docs) =>
 			hostPath(values.sdk ?? "").andThen((sdk) =>
-				brokerSocketAt(values.socket ?? "").andThen((brokerSocket) => imageRef(values.image ?? "").map((image) => ({ workspace, docs, sdk, brokerSocket, executionToken: null, image, command: rest }))),
+				brokerSocketAt(values.socket ?? "").andThen((brokerSocket) => imageRef(values.image ?? "").map((image) => ({ workspace, docs, sdk, brokerSocket, executionToken: null, interactive: false, image, command: rest }))),
 			),
 		),
 	);
@@ -87,27 +89,30 @@ const runProgramCommand = async (): Promise<number> => {
 	const port = new BridgePort({ baseUrl: bridge, token: token.value, clock: systemClock, onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })) });
 	const run = values["run-id"] ?? newRunId(new Date());
 
-	const ran = await runProgram({ runsRoot: realpathSync(runsRoot), run, program, image: image.value, port, clock: systemClock, stdio: "inherit", aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")) }, (proc) => {
-		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => proc.kill(signal));
+	const ran = await runProgram({ runsRoot: realpathSync(runsRoot), run, program, image: image.value, port, clock: systemClock, aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")) }, (cancel) => {
+		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, cancel);
 	});
 
 	if (ran.isErr()) return failed(ran.error.message);
-	console.error(`run ${run}: ${ran.value.layout.dir}; trace ${ran.value.layout.trace}`);
+	const { layout, record } = ran.value;
 
-	return ran.value.exitCode;
+	for (const [blob, stream] of [[record.stdout, process.stdout], [record.stderr, process.stderr]] as const) if (blob !== null) stream.write(readFileSync(join(layout.blobs, blob.sha256)));
+	console.error(`run ${run}: ${layout.dir}; job ${record.job} ${record.state}: ${record.endReason}; trace ${layout.trace}`);
+
+	return record.exit !== null && "code" in record.exit ? record.exit.code : 1;
 };
 
 const runLaunch = async (): Promise<number> => {
 	const spec = specOf();
 
 	if (spec.isErr()) return failed(`${spec.error.message}\n${USAGE}`);
-	const proc = await launch(spec.value, "inherit");
+	const container = await launch(spec.value, "inherit");
 
-	if (proc.isErr()) return failed(proc.error.message);
+	if (container.isErr()) return failed(container.error.message);
 
-	for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => proc.value.kill(signal));
+	for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void container.value.kill());
 
-	return await proc.value.exited;
+	return await container.value.proc.exited;
 };
 
 const runLoad = async (tarball: string | undefined): Promise<number> => {

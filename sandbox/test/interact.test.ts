@@ -41,7 +41,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 	};
 
 	test("the inventory key opens the player's menu: a new screen id, its slots by group, nothing carried; close-screen closes it", async () => {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket, (await run.control()).token);
 
 		await inGame(sdk);
 		const before = await seen(sdk);
@@ -63,14 +63,14 @@ describe("interact and gui.click through the broker, against the game simulator"
 	});
 
 	test("a click of a button and the other keys are one tap each", async () => {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket, (await run.control()).token);
 
 		for (const input of [{ click: "attack" }, { click: "use" }, { key: "drop" }, { key: "hotbar-3" }] as const) expect(await sdk.core.interact(input)).toMatchObject({ ok: true });
 		expect(run.world.taps.slice(-4)).toEqual(["attack", "use", "drop", "hotbar-3"]);
 	});
 
 	test("a held attack longer than a lease is renewed by the broker until its duration ends, then let go", async () => {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket, (await run.control()).token);
 		const holdsBefore = run.sim.holds.length;
 		const held = sdk.core.interact({ hold: "attack", durationMs: 900 });
 
@@ -83,7 +83,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 	});
 
 	test("a held button replaces a running move, and a newer move replaces the held button", async () => {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket, (await run.control()).token);
 		const moving = sdk.core.move({ forward: 1, strafe: 0, durationMs: 5000 });
 
 		await Bun.sleep(300);
@@ -99,7 +99,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 	});
 
 	test("a slot is clicked by its group and index, on the menu index the screen gives it, with the button and shift; a point is clicked as given", async () => {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket, (await run.control()).token);
 
 		run.world.screen = "inventory";
 		await Bun.sleep(120);
@@ -121,7 +121,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 	});
 
 	test("a click on a screen that is gone is StaleScreen and reaches no screen", async () => {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket, (await run.control()).token);
 
 		run.world.screen = "inventory";
 		await Bun.sleep(120);
@@ -135,7 +135,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 	});
 
 	test("property: however soon the screen changes after a click is sent, the click is applied only on the screen it named, and is StaleScreen otherwise", async () => {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket, (await run.control()).token);
 
 		await hegel.testAsync(
 			async (tc) => {
@@ -160,7 +160,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 
 	test("bad arguments are BadArgument, and an execution without control gets NoControl", async () => {
 		const older = connect(run.layout.socket, (await run.register()).token);
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket, (await run.control()).token);
 
 		expect(await sdk.core.interact({ hold: "attack", durationMs: 0 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: expect.stringMatching(/^input/) } });
 		// @ts-expect-error a key outside the closed set
@@ -171,7 +171,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 	});
 
 	test("property: whatever interactions and clicks a program sends at once, every result fits its closed schema", async () => {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket, (await run.control()).token);
 		const button = gs.sampledFrom<"attack" | "use">(["attack", "use"]);
 
 		await hegel.testAsync(
@@ -199,7 +199,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 	}, 60_000);
 
 	test("an interaction is one game-action trace line holding its input and its receipt", async () => {
-		const { execution, token } = await run.register();
+		const { execution, token } = await run.control();
 		const sdk = connect(run.layout.socket, token);
 
 		await sdk.core.interact({ key: "hotbar-2" });
