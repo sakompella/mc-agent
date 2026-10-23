@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { checkPodman, ROOTFUL_SOCKET } from "../src/launcher.ts";
+import { checkPodman, ROOTFUL_SOCKET, WORKSPACE_MOUNT } from "../src/launcher.ts";
 
 const IMAGE = process.env.LAMO_SANDBOX_TEST_IMAGE ?? "docker.io/library/python:3.13-alpine";
 
@@ -116,8 +116,8 @@ const stopRun = async (run: Pick<Run, "broker" | "dir">): Promise<void> => {
 	await unshare("rm", "-rf", run.dir);
 };
 
-/** One run: a broker, then a container through the launcher, started with `env` as the launcher's environment, and what the probe in it reported. */
-const startRun = async (hostPort: number, env: NodeJS.ProcessEnv, image = IMAGE): Promise<Run> => {
+/** One run: a broker, then a container through the launcher, started with `env` as the launcher's environment, and what the probe in it reported. `interpreter` names the probe's python inside the workspace, as a symlink, when the command's name matters. */
+const startRun = async (hostPort: number, env: NodeJS.ProcessEnv, { image = IMAGE, interpreter }: { image?: string; interpreter?: string } = {}): Promise<Run> => {
 	const dir = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-test-"));
 	const workspace = join(dir, "workspace");
 	const docs = join(dir, "docs");
@@ -130,11 +130,13 @@ const startRun = async (hostPort: number, env: NodeJS.ProcessEnv, image = IMAGE)
 	writeFileSync(join(docs, "README.md"), DOCS_TEXT, { mode: 0o644 });
 	mkdirSync(dirname(socketPath), { mode: 0o700 });
 	copyFileSync(join(SANDBOX_DIR, "probe/probe.py"), join(workspace, "probe.py"));
+
+	if (interpreter !== undefined) symlinkSync("/usr/local/bin/python3", join(workspace, interpreter));
 	const broker = Bun.spawn(cli("broker", "--workspace", workspace, "--socket", socketPath, "--trace", tracePath, "--run-id", "sandbox-test"), { cwd: SANDBOX_DIR, stdout: "pipe" });
 
 	await broker.stdout.getReader().read();
 
-	const ran = await runIn(cli("launch", "--workspace-root", dir, "--workspace", workspace, "--docs", docs, "--socket", socketPath, "--image", image, "--", "python", "/work/probe.py", String(hostPort)), env);
+	const ran = await runIn(cli("launch", "--workspace-root", dir, "--workspace", workspace, "--docs", docs, "--socket", socketPath, "--image", image, "--", interpreter === undefined ? "python" : `${WORKSPACE_MOUNT}/${interpreter}`, "/work/probe.py", String(hostPort)), env);
 	const run = { dir, workspace, docs, socketPath, tracePath, broker };
 
 	if (ran.code !== 0) {
@@ -376,7 +378,7 @@ describe.skipIf(skip !== null)("an image's own settings", () => {
 
 		if (built.code !== 0) throw new Error(`podman build exited ${built.code}: ${built.stderr}`);
 		hostListener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
-		run = await startRun(hostListener.port, hostEnv(), HEALTHCHECK_IMAGE);
+		run = await startRun(hostListener.port, hostEnv(), { image: HEALTHCHECK_IMAGE });
 	}, 240_000);
 
 	afterAll(async () => {
@@ -389,6 +391,25 @@ describe.skipIf(skip !== null)("an image's own settings", () => {
 
 	test("a HEALTHCHECK in the image sets up nothing on the host, so the container runs even without a systemd user session", () => {
 		expect(run.probed.uid).toBe(1000);
+	});
+});
+
+describe.skipIf(skip !== null)("the command's name", () => {
+	let hostListener: Bun.TCPSocketListener;
+	let run: Run;
+
+	beforeAll(async () => {
+		hostListener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
+		run = await startRun(hostListener.port, hostEnv(), { interpreter: "systemd" });
+	}, 120_000);
+
+	afterAll(async () => {
+		hostListener.stop(true);
+		await stopRun(run);
+	});
+
+	test("a command named systemd does not put podman in systemd mode: the cgroup filesystem stays read-only", () => {
+		expect(run.probed.mounts.find((mount) => mount.mountpoint === "/sys/fs/cgroup")?.options).toContain("ro");
 	});
 });
 
