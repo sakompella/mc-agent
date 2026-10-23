@@ -24,7 +24,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 ## The agent
 
-- **controller agent**: the agent built today (`AGENT_DESIGN.md`): a mind that gives instructions to controllers (instinct in cruise, movement in careful) which choose each input. It stays the default and is the baseline the programming agent is compared with. _Avoid_: old agent, today's agent.
+- **controller agent**: the agent of `AGENT_DESIGN.md`: a mind that gives instructions to controllers (instinct in cruise, movement in careful) which choose each input. It stays the default and is the baseline the programming agent is compared with. _Avoid_: old agent, today's agent.
 - **player**: a human playing Minecraft (for example the user joining the server). The AI is **the agent**, never "the player"; its in-game character is `lamo`.
 - **agent**: the program that turns frames into input: the async agent in `agent-ts/` (`docs/AGENT_DESIGN.md`, ADR-0020). **v0.1** is the tagged version, `v0.1`: the Python loop with one model, Claude Sonnet 5.5, doing everything.
 - **harness**: the loop around the model. The agent is the async design (`docs/AGENT_DESIGN.md`). The **goal-first harness** (one rebuilt v0.1-style request per step, a JSON reply, the press in a background phase) was removed when the async agent landed. The **blocking** harness was removed (ADR-0020); both are at tag `harnesses-final`, and the Python harness is at tag `v0.1`.
@@ -74,7 +74,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **sandbox**: the rootless container agent code runs in, with no network; it sees only the workspace, the SDK documentation (read-only) and the broker's socket. Its launcher is the **sandbox launcher** (`sandbox/src/launcher.ts`), not the Linux client launcher.
 - **broker**: the process outside the sandbox that holds the bridge token, the model keys and control of the player, and carries out game actions and AI calls for agent code. It answers game actions and AI calls and writes trace records.
 - **waitFor**: a supplied porcelain command that waits until a predicate over events and observations holds or a timeout passes, and reports only which of the two happened.
-- **reflex**: a supplied porcelain command (`reflex.run`), a fast controller that follows a short instruction: today's instinct, a loop of Jev-style decisions that choose and hold the drive. Everything else the agent writes itself.
+- **reflex**: a supplied porcelain command (`reflex.run`), a fast controller that follows a short instruction: the controller agent's instinct, a loop of Jev-style decisions that choose and hold the drive. Everything else the agent writes itself.
 - **PaperCut**: the one supplied utility, a log the agent writes to about friction in the SDK or harness (confusing interfaces, missing affordances, suspected bugs). A report is a claim, not a finding. A bug may be fixed once shown real; features wait for the user. Each decision on a report is kept in a decision log.
 - **set**: one server with its own client and player, so several runs can go on in parallel. Each set's player has its own name (ADR-0005).
 
