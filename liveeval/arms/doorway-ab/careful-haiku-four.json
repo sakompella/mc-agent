@@ -1,1 +1,1 @@
-{"label": "careful-haiku-four", "agent_args": "--mind opus --mode careful --movement haiku --height-grid --scan-hands-back 360 --look-around --search-guidance --reconsider-ends-turn --bridge-token-file run/bridge-token"}
+{"label": "careful-haiku-four", "agent_args": "--mind opus --mode careful --movement haiku --height-grid --scan-hands-back 360 --look-around --search-guidance --reconsider-ends-turn"}

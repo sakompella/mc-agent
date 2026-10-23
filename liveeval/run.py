@@ -6,6 +6,7 @@
     python -m liveeval compare|report|sheet|spatial|timings ...   (see compare.py, report.py, sheet.py, spatial.py and timings.py)
     python -m liveeval survey|session ...   (open sessions in the normal world: see survey.py and session.py)
     python -m liveeval chat [--name tb_alpha]   (a test bot talks to the agent, see chat.py)
+    python -m liveeval --set NAME ...   (any of the above on set NAME: its RCON, player, bridge, telemetry and arena lock; see __main__.py)
 
 A scene is `liveeval.scene.Scene`. `gold`, `lava` and `search` are seed 0 of those families. The agent is any command that
 takes "<objective> --seconds N --log FILE", writes one JSON line per input applied or refused to the log (the keys `log_stats` reads)
@@ -34,13 +35,15 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
+import site_env  # noqa: E402
 from rcon import Rcon  # noqa: E402
 
 from liveeval import server_telemetry, timings  # noqa: E402
 from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, TARGETLESS, VERTICAL_FOV, Pose, Scene  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-PLAYER = (ROOT / "client/player_name.txt").read_text().strip()
+SET = site_env.selected()  # LAMO_SET; Rcon and the telemetry fetch read the same set's settings
+PLAYER = SET.player
 DEFAULT_AGENT_CMD = ["bun", "--env-file=.env", "run", "agent-ts/src/main.ts"]  # relative to ROOT, where the agent runs and .env holds the Claude endpoint
 DEFAULT_LABEL = "async"
 SPAWN_POSE = "900.5 77 101.5 0 5"  # where the player is left after a run
@@ -55,12 +58,29 @@ BOX: Box = ARENA_BOX  # every block the scenes touch
 CLONE_LIMIT = 32768  # blocks one clone or fill takes in vanilla
 BACKUP_DX = 2000  # far enough east that the copy shades nothing near the arena
 BACKUP_Y = 200  # open sky there, so the copy overwrites no terrain
-LOG_DIR = ROOT / "logs" / "agent"
+
+
+def set_dirs(name: str) -> tuple[Path, Path]:
+    """Where a set keeps its arena lock and inventory record, and its world and spawnpoint records. The default set keeps the places from before
+    sets; another set has its own, so a run on one set never restores or waits for another's arena."""
+    if name == site_env.DEFAULT_SET:
+        return ROOT / "run", ROOT / "logs" / "agent"
+    return ROOT / "run" / "sets" / name, ROOT / "logs" / "agent" / "sets" / name
+
+
+def agent_command(agent_cmd: Sequence[str], run_flags: Sequence[str], agent_args: Sequence[str]) -> list[str]:
+    """The command line of an agent run on the selected set. A named set's bridge flags go before the run's own agent args, so those win;
+    the default set's agent finds its bridge by its own defaults."""
+    bridge = [] if SET.is_default else ["--bridge-url", SET.bridge_url, "--bridge-token-file", str(SET.bridge_token_file)]
+    return [*agent_cmd, *run_flags, *bridge, *agent_args]
+
+
+SET_RUN_DIR, LOG_DIR = set_dirs(SET.name)
 RUNS_DIR = ROOT / "logs" / "runs"
 CHANGES = LOG_DIR / "live_world_changes.json"
 RESPAWN_RECORD = LOG_DIR / "live_respawn.json"  # the player's spawnpoint from before a run or session moved it
-INVENTORY_RECORD = ROOT / "run" / "inventory-check.json"
-ARENA_LOCK = ROOT / "run" / "arena.lock"
+INVENTORY_RECORD = SET_RUN_DIR / "inventory-check.json"
+ARENA_LOCK = SET_RUN_DIR / "arena.lock"
 LEGACY_NAMES = ("gold", "lava", "search")  # seed 0 of these families, the scenarios from before seeded scenes
 WORLD_SETTINGS = ("time set noon", "weather clear", "difficulty peaceful")  # the world a session or a task starts in, and is left in
 
@@ -625,8 +645,14 @@ def scene_id(scene: Scene) -> str:
     return f"{scene.family}-{scene.seed}"
 
 
+def run_stamp() -> str:
+    """How every run id starts: the time, then a named set's name, so runs on two sets that start in the same second get two directories."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    return stamp if SET.is_default else f"{stamp}-{SET.name}"
+
+
 def make_run_id(scene: Scene, label: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]", "-", f"{time.strftime('%Y%m%d-%H%M%S')}-{scene_id(scene)}-{label}")
+    return re.sub(r"[^A-Za-z0-9._-]", "-", f"{run_stamp()}-{scene_id(scene)}-{label}")
 
 
 def run_dir_env(run_dir: Path, context: dict) -> dict[str, str]:
@@ -682,7 +708,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
             with stderr_file.open("w") as stderr:
                 try:
                     agent = subprocess.Popen(
-                        [*agent_cmd, scene.objective, "--seconds", str(seconds), "--log", str(log), *agent_args],
+                        agent_command(agent_cmd, [scene.objective, "--seconds", str(seconds), "--log", str(log)], agent_args),
                         stdout=subprocess.PIPE,
                         stderr=stderr,
                         text=True,
@@ -726,6 +752,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
         "family": scene.family,
         "seed": scene.seed,
         "scene_digest": scene.digest,
+        "set": SET.name,
         "vertical_fov": VERTICAL_FOV,
         "label": label,
         "agent_args": agent_args,

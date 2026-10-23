@@ -16,6 +16,7 @@ tools/mc.sh down         # stop the client, then the server (run.sh stop or the 
 tools/mc.sh status       # client launchd state, server state, bridge /health, client RSS, latest guard events, any breach
 tools/mc.sh logs [-f] [server|client|guard]   # server logs: console-paper.log in the server directory (over ssh, or on the M4), or the VM journal
 tools/mc.sh reset        # put lamo back at the spawn
+tools/mc.sh restart-client  # restart only the hidden client: launchctl kickstart -k on the Mac, client/linux/run.sh stop and start on Linux (compare does this when the player stays off)
 tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env: Paper jar (pinned, hash-checked), server.properties, whitelist, tracked config, lamo-telemetry jar. over ssh (server-box, VM): copies the tracked files there first. DIR defaults to $MC_SERVER_DIR/server and over ssh can be nothing else; safe to repeat
 ```
 
@@ -193,11 +194,37 @@ MC_CLIENT_NODE=128
 MC_CLIENT_PORT=8766
 ```
 
-`up`, `down`, `status` and `logs client` then use `run.sh` there; the player name is `client/player_name.txt` of the checkout `mc.sh` runs from. Without `MC_CLIENT_SSH` nothing changes on the M4.
+`up`, `down`, `status` and `logs client` then use `run.sh` there; the player name is `client/player_name.txt` of the checkout `mc.sh` runs from (`MC_PLAYER` for a named set). `MC_CLIENT_TOKEN_FILE` passes a token file of your own. Without `MC_CLIENT_SSH` nothing changes on the M4; on a Linux host without it, `mc.sh` runs this checkout's `client/linux/run.sh` directly.
 
 Checked on server-box on 2026-10-22, in a singleplayer world, without joining the game server: the client started on `renderD128` (`OpenGL / NVE7 / Mesa / 4.3 (Core Profile) Mesa 26.2.5`), `/health` answered on loopback with the token (401 without it), the frame was 854x480, and over 60 s of walking the bridge's `/stats` read a mean of 29.76 FPS (p99 frame time 33.7 ms) at the 30 FPS cap. Two sets at once, one per card, each held 29.8 FPS. `stop` left no process.
 
 Mac only: the guard (`tools/guard/guard`), `-Dlamo.hidden` (the invisible-window mode of `HiddenMode.kt`; cage's output is the hidden screen here), the LaunchAgent plists, `run/logs/client-rss.log`, and `tools/run_hidden_client.py`. `mc.sh status` leaves the guard and memory sections out when the client is remote.
+
+## Several sets on one host
+
+A set is one Paper server with its own world, ports, RCON password and arena, and one client with its own player name, bridge port, token and render node (`CONTEXT.md`). Two sets run liveeval at the same time. The default set, `lamo`, keeps its settings in `run/site.env`. Any other set NAME keeps them in `run/sets/NAME.env` (mode 600, untracked; keys in `run/set.env.example`), and `--set NAME`, or else `LAMO_SET=NAME` in the environment, picks it:
+
+```sh
+tools/mc.sh --set lamo_b up | down | status | restart-client | sync-server | logs ...   # the set's server (run.sh) and client (client/linux/run.sh on a Linux host)
+client/linux/run.sh status --set lamo_b                                 # the set's player, port, node and token file; the other options override it
+python -m liveeval --set lamo_b gold:0 --seconds 60                     # the set's RCON, player, bridge, telemetry and arena lock (docs/LIVE_TESTS.md)
+```
+
+`--set` comes first in `mc.sh` and liveeval and wins over `LAMO_SET`. Both export `LAMO_SET`, which `bench/site_env.py` and `client/linux/run.sh` read, so `bench/rcon.py`, `server/setup_server.py`, the telemetry fetch and every liveeval command (the agent's bridge flags, `sheet`'s frames, `compare`'s client restart) use the same set. Without either nothing changes.
+
+The sets on server-box, both in the main checkout's `run/`:
+
+| Set | Settings | Server directory | Game, RCON port | Player | Bridge | Render node |
+| --- | --- | --- | --- | --- | --- | --- |
+| `lamo` | `run/site.env` | `~/lamo/server/server` | 25565, 25575 | `lamo` | 8766, `run/bridge-token` | 128 |
+| `lamo_b` | `run/sets/lamo_b.env` | `~/lamo/server-b/server` | 25566, 25576 | `lamo_b` | 8767, `run/sets/lamo_b.token` | 129 |
+
+Make a new set (here `lamo_c`):
+
+1. Write `run/sets/lamo_c.env` from `run/set.env.example`, mode 600: free game and RCON ports, a new `MC_SERVER_DIR`, a player name, a free bridge port, a token file and a render node. Make the RCON password and the token with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'` straight into the files, so they are never printed.
+2. `tools/mc.sh --set lamo_c up`. It builds the server directory from git (`sync-server`: jar, config, whitelist with the set's player, the telemetry plugin tracking that player), starts Paper, which makes the world from seed 424242, then starts the client and places the player.
+
+Each set's world, logs and arena are its own. A set's client files are in `run/client/<player>/` of the checkout whose `client/linux/run.sh` started it.
 
 ## Guard and restarts
 
@@ -227,6 +254,7 @@ One command makes a server directory from git plus `run/site.env`, on a Mac or a
 tools/mc.sh sync-server          # server/ (or $MC_SERVER_DIR/server); tools/mc.sh up runs it first when the server is not running
 tools/mc.sh sync-server /tmp/s   # a second server directory from the same checkout: jar, plugin, config
 SERVER_DIR=/tmp/s MC_SERVER_PORT=25566 MC_RCON_PORT=25576 MC_RCON_PASSWORD=<other> server/run.sh setup   # gives it its own ports and password
+tools/mc.sh --set lamo_b sync-server   # the server directory of a set, from run/sets/lamo_b.env ("Several sets on one host")
 ```
 
 What it does, in order (all safe to repeat):

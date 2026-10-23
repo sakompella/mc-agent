@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Persistent Minecraft stack. The hidden client runs on this Mac as a user LaunchAgent. Settings come from run/site.env.
+# Persistent Minecraft stack. The hidden client runs on this Mac as a user LaunchAgent. Settings come from run/site.env, or for
+# set NAME (--set NAME, else LAMO_SET=NAME) from run/sets/NAME.env (run/set.env.example): a server and a client with its own player, ports and token.
 # With MC_CLIENT_SSH set, the client runs instead on the Linux host it reaches (server-box), in cage, through client/linux/run.sh in the
-# checkout MC_CLIENT_DIR there (git is its sync; the mod jar is built there with run.sh build-mod). MC_CLIENT_ENV, MC_CLIENT_NODE and
-# MC_CLIENT_PORT are the env file to source, the render node number and the bridge port. The guard and client memory log are Mac-only.
+# checkout MC_CLIENT_DIR there (git is its sync; the mod jar is built there with run.sh build-mod). On a Linux host without MC_CLIENT_SSH it
+# runs through this checkout's client/linux/run.sh. MC_CLIENT_ENV, MC_CLIENT_NODE, MC_CLIENT_PORT and MC_CLIENT_TOKEN_FILE are the env file
+# to source, the render node number, the bridge port and the token file. The guard and client memory log are Mac-only.
 # With MC_SERVER_SSH set, the dedicated server runs on the Linux host it reaches: as the systemd user unit MC_SERVER_UNIT when that
 # is set (the VM), else with the copy of server/run.sh that sync-server put in ~/$MC_SERVER_DIR/server there (server-box).
 # Without it, the server runs on this Mac: this checkout's server/run.sh with its files in $MC_SERVER_DIR/server (default: this checkout).
@@ -10,7 +12,7 @@
 # and temp files under one directory).
 # sync-server makes a server directory from what is in git plus run/site.env (the Paper jar, config, whitelist, telemetry plugin);
 # up does it first when the server is not running, so a clean checkout plus run/site.env is enough.
-# Usage: tools/mc.sh up | reset | down | status | sync-server [DIR] | logs [-f] [server|client|guard]
+# Usage: tools/mc.sh [--set NAME] up | reset | down | status | restart-client | sync-server [DIR] | logs [-f] [server|client|guard]
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -18,9 +20,23 @@ RUN=$ROOT/run
 DOMAIN=gui/$(id -u)
 AGENTS_DIR=$HOME/Library/LaunchAgents
 BRIDGE=http://127.0.0.1:8766
-PLAYER=$(cat "$ROOT/client/player_name.txt")
 RCON="python3 $ROOT/bench/rcon.py"
-[[ -f $RUN/site.env ]] && source "$RUN/site.env"
+if [[ ${1:-} == --set ]]; then
+  [[ -n ${2:-} ]] || { echo "--set needs a set name" >&2; exit 2; }
+  LAMO_SET=$2
+  shift 2
+fi
+export LAMO_SET=${LAMO_SET:-lamo}  # bench/site_env.py and client/linux/run.sh read the same set
+[[ $LAMO_SET =~ ^[A-Za-z0-9_]{1,16}$ ]] || { echo "a set name is 1 to 16 letters, digits or _: $LAMO_SET" >&2; exit 2; }
+SITE_FILE=$RUN/site.env
+if [[ $LAMO_SET != lamo ]]; then
+  SITE_FILE=$RUN/sets/$LAMO_SET.env
+  [[ -f $SITE_FILE ]] || { echo "set $LAMO_SET has no settings file $SITE_FILE (keys in run/set.env.example)" >&2; exit 2; }
+fi
+# The settings file is untracked; its keys are in run/site.env.example and run/set.env.example.
+# shellcheck source=/dev/null
+[[ -f $SITE_FILE ]] && source "$SITE_FILE"
+PLAYER=${MC_PLAYER:-$(cat "$ROOT/client/player_name.txt")}
 # Open plains with a clear view (seed 424242), chosen from frames in logs/scene/grid2.jpg.
 SPAWN_XYZ="900 77 101"
 SPAWN_POSE="900.5 77 101.5 0 5"
@@ -68,18 +84,27 @@ else
   server_log() { cat "$(console_log)"; }
   server_tail() { tail -n 20 ${1:+-F} "$(console_log)"; }
 fi
-if [[ -n ${MC_CLIENT_SSH:-} ]]; then  # word-split on purpose: MC_CLIENT_SSH is a command line
-  CLIENT_DIR=${MC_CLIENT_DIR:?MC_CLIENT_DIR must name the checkout on the client host}
-  on_client() { $MC_CLIENT_SSH "${MC_CLIENT_ENV:+. $(quoted "$MC_CLIENT_ENV") && }$*"; }
-  client_run() { local verb=$1; shift; on_client "bash $(quoted "$CLIENT_DIR/client/linux/run.sh") $verb --name $PLAYER --port ${MC_CLIENT_PORT:-8766}${*:+ $*}"; }
-  client_where="cage on the client host over ssh"
+if [[ -n ${MC_CLIENT_SSH:-} || $(uname -s) == Linux ]]; then
+  CLIENT_ON_LINUX=1
+  if [[ -n ${MC_CLIENT_SSH:-} ]]; then  # word-split on purpose: MC_CLIENT_SSH is a command line
+    CLIENT_DIR=${MC_CLIENT_DIR:?MC_CLIENT_DIR must name the checkout on the client host}
+    on_client() { $MC_CLIENT_SSH "${MC_CLIENT_ENV:+. $(quoted "$MC_CLIENT_ENV") && }$*"; }
+    client_where="cage on the client host over ssh"
+  else
+    CLIENT_DIR=$ROOT
+    on_client() { bash -c "$*"; }
+    client_where="cage on this host"
+  fi
+  token_option=${MC_CLIENT_TOKEN_FILE:+ --token-file $(quoted "$MC_CLIENT_TOKEN_FILE")}
+  client_run() { local verb=$1; shift; on_client "bash $(quoted "$CLIENT_DIR/client/linux/run.sh") $verb --name $PLAYER --port ${MC_CLIENT_PORT:-8766}$token_option${*:+ $*}"; }
   client_prepare() { :; }
-  bridge_where="127.0.0.1:${MC_CLIENT_PORT:-8766} on the client host (token: run/client/$PLAYER/bridge-token there)"
+  bridge_where="127.0.0.1:${MC_CLIENT_PORT:-8766} on the client host (token: ${MC_CLIENT_TOKEN_FILE:-run/client/$PLAYER/bridge-token} there)"
   client_start() {
     if client_run status >/dev/null; then echo "client already running"
     else client_run start --node "${MC_CLIENT_NODE:-128}" --server "${MC_SERVER_HOST:-127.0.0.1}:${MC_SERVER_PORT:-25565}"; fi
   }
   client_stop() { client_run stop; }
+  client_restart() { client_run stop; client_start; }
   client_state() { echo "  $(client_run status)"; }
   client_tail() { on_client "tail -n 20 ${1:+-F }$(quoted "$CLIENT_DIR/run/client/$PLAYER/client.log")"; }  # $1 non-empty: follow
   bridge_health() { client_run health; }
@@ -96,6 +121,7 @@ else
       launchctl kickstart -k "$DOMAIN/$(label client)"
     fi
   }
+  client_restart() { launchctl kickstart -k "$DOMAIN/$(label client)"; }
   client_stop() {
     unload_agent client
     retire_old_agent
@@ -189,7 +215,7 @@ cmd_status() {
   server_state
   echo "== server address"; echo "  ${MC_SERVER_HOST:-127.0.0.1}:${MC_SERVER_PORT:-25565}"
   echo "== bridge /health"; bridge_health || echo "unreachable"; echo
-  [[ -z ${MC_CLIENT_SSH:-} ]] || return 0  # the memory log and the guard are Mac-only
+  [[ -z ${CLIENT_ON_LINUX:-} ]] || return 0  # the memory log and the guard are Mac-only
   echo "== client memory"; tail -n 3 "$RUN/logs/client-rss.log" 2>/dev/null || echo "  no samples yet"
   echo "== guard"
   local log; log=$(guard_log)
@@ -220,17 +246,18 @@ install_plugin() {
     echo "lamo-telemetry sha256 mismatch: built $sha, server copy $remote_sha" >&2; return 1
   fi
   on_server "mv $plugins/lamo-telemetry.jar.new $plugins/lamo-telemetry.jar"
-  on_server "cat > $plugins/LamoTelemetry/player_name.txt" < "$ROOT/client/player_name.txt"
+  printf '%s\n' "$PLAYER" | on_server "cat > $plugins/LamoTelemetry/player_name.txt"
   echo "lamo-telemetry.jar sha256 $sha (restart the server to load a changed jar)"
 }
 
 # The files the server side needs from the checkout, laid out as in the repo under $MC_SERVER_DIR on the ssh host: server/, the
-# site.env reader setup_server.py imports, and the four site.env keys server.properties is made from (mode 600: one is the RCON password).
+# site.env reader setup_server.py imports, and the four site.env keys server.properties is made from (mode 600: one is the RCON password),
+# with the set's MC_PLAYER for the whitelist.
 export_to_vm() {
   local dir; dir=$(quoted "$MC_SERVER_DIR")
   git -C "$ROOT" ls-files -z server bench/site_env.py | COPYFILE_DISABLE=1 tar -C "$ROOT" --no-xattrs -cf - --null -T - |
     on_server "mkdir -p $dir && tar -xf - -C $dir"
-  grep -E '^MC_(SERVER_HOST|SERVER_PORT|RCON_PORT|RCON_PASSWORD)=' "$RUN/site.env" |
+  grep -E '^MC_(SERVER_HOST|SERVER_PORT|RCON_PORT|RCON_PASSWORD|PLAYER)=' "$SITE_FILE" |
     on_server "mkdir -p $dir/run && umask 077 && cat > $dir/run/site.env"
   [[ -n ${UNIT:-} ]] || return 0
   on_server "mkdir -p .config/systemd/user && cat > .config/systemd/user/$UNIT" < "$ROOT/server/clef-mc.service"
@@ -263,7 +290,7 @@ cmd_logs() {
     server) server_tail ${follow[@]+follow}; return ;;
     client) client_tail ${follow[@]+follow}; return ;;
     guard) files=("$(guard_log)") ;;
-    all) [[ -z ${MC_CLIENT_SSH:-} ]] || { client_tail ${follow[@]+follow}; return; }
+    all) [[ -z ${CLIENT_ON_LINUX:-} ]] || { client_tail ${follow[@]+follow}; return; }
          files=("$RUN/logs/client.log" "$(guard_log)") ;;
     *) echo "unknown log: $which" >&2; exit 2 ;;
   esac
@@ -275,7 +302,8 @@ case ${1:-} in
   reset) place_player ;;
   down) cmd_down ;;
   status) cmd_status ;;
+  restart-client) client_restart ;;
   sync-server) shift; cmd_sync_server "$@" ;;
   logs) shift; cmd_logs "$@" ;;
-  *) echo "usage: $0 up | reset | down | status | sync-server [DIR] | logs [-f] [server|client|guard]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--set NAME] up | reset | down | status | restart-client | sync-server [DIR] | logs [-f] [server|client|guard]" >&2; exit 2 ;;
 esac

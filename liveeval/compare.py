@@ -5,8 +5,9 @@
 An arm file is JSON: {"label": "cruise-decider", "agent_cmd": "bun --env-file=.env run agent-ts/src/main.ts", "agent_args": "--mode cruise --instinct decider"}.
 Only the label is required. Each layout runs once per pass for every arm, in an order drawn per layout and pass from a seed
 that depends on nothing else, so the same invocation plans the same runs. Rerunning it skips finished runs and retries
-failed ones until `--retries` failures have been recorded for a run. Before every attempt it waits for RCON and for `lamo`
-to be on the server, up to `--rcon-wait-min`, and then stops without recording an attempt so the run can resume.
+failed ones until `--retries` failures have been recorded for a run. Rows that another set recorded in the same file count
+for nothing. Before every attempt it waits for RCON and for the set's player to be on the server, up to `--rcon-wait-min`,
+and then stops without recording an attempt so the run can resume.
 """
 
 from __future__ import annotations
@@ -36,7 +37,6 @@ DEFAULT_RETRIES = 2
 DEFAULT_RCON_WAIT_MIN = 15
 PROBE_INTERVAL_S = 10
 REJOIN_AFTER_S = 60  # RCON is back but `lamo` is not: the client sat through the outage on a disconnect screen
-CLIENT_UNIT = "dev.lamo.mc.client"
 RATE_LIMIT_WAIT_S = (120, 900)  # first wait and cap after a run the agent's model service rate-limited; each wait doubles
 RATE_LIMIT_GIVE_UP_S = 3600  # rate-limited runs this long in a row stop the batch
 
@@ -156,7 +156,8 @@ def probe_server() -> str | None:
 
 
 def rejoin_client() -> None:
-    subprocess.run(["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{CLIENT_UNIT}"], check=False, capture_output=True)
+    """Restarts the selected set's client through tools/mc.sh, which knows where and how each set's client runs."""
+    subprocess.run([str(run.ROOT / "tools" / "mc.sh"), "restart-client"], env={**os.environ, "LAMO_SET": run.SET.name}, check=False, capture_output=True)
 
 
 def wait_for_server(timeout_s: float, probe: Callable[[], str | None] = probe_server, rejoin: Callable[[], None] | None = rejoin_client, sleep=time.sleep, clock=time.monotonic) -> None:
@@ -204,7 +205,7 @@ def execute(
     again after a wait that starts at 2 minutes and doubles up to 15; RateLimited stops the batch after an hour of that."""
     scenes = {layout.id: (layout, scene) for layout, scene in chosen.scenes()}
     drop_torn_tail(out)
-    rows = load_rows(out)
+    rows = [row for row in load_rows(out) if row.get("set", run.site_env.DEFAULT_SET) == run.SET.name]
     steps = plan(chosen.name, list(scenes), list(arms), passes)
     total = len(steps)
     limited_for, limit_wait = 0.0, RATE_LIMIT_WAIT_S[0]
@@ -216,7 +217,7 @@ def execute(
             attempt = tally(rows)[1][key] + 1
             run_id = run.make_run_id(scene, arm.label)
             context = {"suite": chosen.name, "layout": layout.id, "pass": key.pass_no, "arm": arm.label, "order": place, "attempt": attempt}
-            row: dict[str, Any] = {**context, "family": scene.family, "seed": scene.seed, "scene_digest": scene.digest, "run_id": run_id, "run_dir": str(run.RUNS_DIR / run_id), "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            row: dict[str, Any] = {**context, "set": run.SET.name, "family": scene.family, "seed": scene.seed, "scene_digest": scene.digest, "run_id": run_id, "run_dir": str(run.RUNS_DIR / run_id), "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
             bug = None
             try:
                 result = runner(scene, arm.label, seconds, list(arm.agent_cmd), list(arm.agent_args), context=context, run_id=run_id)
@@ -265,7 +266,7 @@ def main(argv: list[str]) -> None:
     parser.add_argument("--suite", default="v1")
     parser.add_argument("--arms", nargs="+", type=Path, required=True, help="arm JSON files")
     parser.add_argument("--passes", type=int, default=1)
-    parser.add_argument("--out", type=Path, help="results file (default logs/compare/<suite>-<labels>.jsonl, so the same command resumes)")
+    parser.add_argument("--out", type=Path, help="results file (default logs/compare/<suite>-<labels>.jsonl, logs/compare/sets/NAME/... on set NAME, so the same command resumes)")
     parser.add_argument("--only", nargs="*", default=[], help="run only these layout ids, such as lava-1")
     parser.add_argument("--seconds", type=float, default=DEFAULT_SECONDS)
     parser.add_argument("--retries", type=int, default=DEFAULT_RETRIES, help="failed attempts allowed per run before it is given up on")
@@ -278,7 +279,8 @@ def main(argv: list[str]) -> None:
     chosen = suite.load(args.suite)
     if args.only:
         chosen = suite.Suite(chosen.name, tuple(layout for layout in chosen.layouts if layout.id in args.only))
-    out = args.out or run.ROOT / "logs" / "compare" / f"{chosen.name}-{'+'.join(sorted(arms))}.jsonl"
+    results_dir = run.ROOT / "logs" / "compare" if run.SET.is_default else run.ROOT / "logs" / "compare" / "sets" / run.SET.name
+    out = args.out or results_dir / f"{chosen.name}-{'+'.join(sorted(arms))}.jsonl"
     wait = lambda seconds: wait_for_server(seconds, rejoin=None if args.no_rejoin else rejoin_client)  # noqa: E731
     try:
         counts = execute(chosen, arms, args.passes, out, args.seconds, args.retries, args.rcon_wait_min * 60, wait=wait)

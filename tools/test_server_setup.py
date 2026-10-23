@@ -93,6 +93,11 @@ class SetupServerTests(unittest.TestCase):
         self.assertEqual(entries[0], added_over_rcon)
         self.assertEqual({e["name"] for e in entries}, {"tb_alpha", *(REPO / "server" / "whitelist.txt").read_text().split()})
 
+    def test_whitelist_holds_a_named_sets_player(self):
+        setup_server.setup(self.dir, {**SITE, "MC_PLAYER": "lamo_b"})
+        entries = json.loads((self.dir / "whitelist.json").read_text())
+        self.assertIn({"uuid": setup_server.offline_uuid("lamo_b"), "name": "lamo_b"}, entries)
+
     def test_offline_uuid_is_the_one_an_offline_mode_server_gave_lamo(self):
         self.assertEqual(setup_server.offline_uuid("lamo"), "08e4f26f-39ff-30f5-96cd-61e3fc6a3949")
 
@@ -341,6 +346,20 @@ class SyncServerTests(unittest.TestCase):
         self.assertEqual((vm / "server" / "plugins" / "lamo-telemetry.jar").read_text(), "plugin-jar\n")
         self.assertTrue((self.home / ".config" / "systemd" / "user" / "clef-mc.service").exists())
         self.assertIn("systemctl --user daemon-reload", self.calls.read_text())
+
+    def test_sync_server_of_a_named_set_builds_its_server_from_its_own_file(self):
+        set_dir = self.root.parent / "server-b"
+        (self.root / "run" / "sets").mkdir(parents=True)
+        set_site = {**SITE, "MC_SERVER_PORT": "25666", "MC_RCON_PORT": "25676", "MC_RCON_PASSWORD": "set-b-secret"}
+        (self.root / "run" / "sets" / "lamo_b.env").write_text("".join(f"{k}={v}\n" for k, v in set_site.items()) + f"MC_SERVER_DIR={set_dir}\nMC_PLAYER=lamo_b\n")
+        done = self.mc("--set", "lamo_b", "sync-server", site_env=self.local_site_env(self.root))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        written = (set_dir / "server" / "server.properties").read_text()
+        for line in ("server-port=25666", "rcon.port=25676", "rcon.password=set-b-secret"):
+            self.assertIn(line, written)
+        self.assertIn("lamo_b", {entry["name"] for entry in json.loads((set_dir / "server" / "whitelist.json").read_text())})
+        self.assertEqual((set_dir / "server" / "plugins" / "LamoTelemetry" / "player_name.txt").read_text(), "lamo_b\n")
+        self.assertFalse((self.root / "server" / "server.properties").exists())
 
     def test_ssh_sync_server_without_a_unit_installs_none(self):
         site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@host"\nMC_SERVER_DIR=mc-server\n'

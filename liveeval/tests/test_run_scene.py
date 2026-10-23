@@ -63,6 +63,7 @@ CLAIM_AGENT = textwrap.dedent(
     print("outcome: reached")
     """
 )
+ARGV_AGENT = AGENT.replace('print("outcome: time")', 'open(os.environ["LAMO_RUN_DIR"] + "/argv.json", "w").write(json.dumps(sys.argv[1:]))\nprint("outcome: time")')
 NO_EVENTS_CLAIM_AGENT = AGENT.replace('print("outcome: time")', 'print("outcome: reached")')
 SILENT_AGENT = "import sys; sys.exit(3)"
 real_sleep = time.sleep
@@ -111,7 +112,7 @@ class RunScene(unittest.TestCase):
     def setUp(self):
         FakeRcon.respawn, FakeRcon.online, FakeRcon.refusal = "", True, ""
 
-    def run_it(self, agent_source: str, scene: Scene):
+    def run_it(self, agent_source: str, scene: Scene, agent_args: tuple[str, ...] = ()):
         FakeRcon.sent = []
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -130,7 +131,7 @@ class RunScene(unittest.TestCase):
                 p.start()
             try:
                 try:
-                    result = run.run_scene(scene, "fake", 1.0, [sys.executable, str(agent)], context={"suite": "t", "layout": "x-1"})
+                    result = run.run_scene(scene, "fake", 1.0, [sys.executable, str(agent)], agent_args, context={"suite": "t", "layout": "x-1"})
                 except run.RunFailed as failed:
                     return None, failed, root
                 files = {p.name: p.read_text() for p in (root / "runs" / result["run_id"]).iterdir()}
@@ -158,6 +159,20 @@ class RunScene(unittest.TestCase):
         self.assertEqual((result["lava_entries"], result["fall_entries"], result["has_lava"], result["has_drop"]), (0, 0, True, False))
         self.assertFalse(result["reached_target"])
         self.assertEqual(result["server"]["status"], "off: no plugin")
+
+    def test_the_default_set_adds_no_agent_flags_and_is_recorded(self):
+        result, files, _ = self.run_it(ARGV_AGENT, Scene.from_seed("gold", 0), ("--mode", "careful"))
+        self.assertEqual(json.loads(files["argv.json"])[-2:], ["--mode", "careful"])
+        self.assertNotIn("--bridge-url", json.loads(files["argv.json"]))
+        self.assertEqual(result["set"], "lamo")
+
+    def test_a_named_sets_bridge_flags_come_before_the_runs_own_so_those_win(self):
+        set_flags = ["--bridge-url", "http://127.0.0.1:8767", "--bridge-token-file", "/t/b.token"]
+        with mock.patch.object(run, "SET", run.site_env.Set("lamo_b", {}, "lamo_b", "http://127.0.0.1:8767", Path("/t/b.token"))):
+            result, files, _ = self.run_it(ARGV_AGENT, Scene.from_seed("gold", 0), ("--bridge-token-file", "/mine"))
+        argv = json.loads(files["argv.json"])
+        self.assertEqual(argv[argv.index("--log") + 2 :], [*set_flags, "--bridge-token-file", "/mine"])
+        self.assertEqual(result["set"], "lamo_b")
 
     def test_a_run_where_every_decision_was_refused_is_scored_with_zero_applied(self):
         result, files, _ = self.run_it(ALL_REFUSED_AGENT, Scene.from_seed("lava", 0))

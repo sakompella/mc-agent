@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # One hidden client under cage on a render node of a Linux host with NixOS's system Mesa (server-box), detached like server/run.sh.
-# Usage: run.sh setup | build-mod | start | stop | status | health   [--name NAME] [--port PORT] [--node N] [--token-file FILE]
+# Usage: run.sh setup | build-mod | start | stop | status | health   [--set SET] [--name NAME] [--port PORT] [--node N] [--token-file FILE]
 #                                                                      [--server HOST:PORT | --world NAME]   (start only)
 # A set is one client with its own player name, bridge port, token and render node. Its files are in run/client/NAME/ (instance/
 # is the game directory, run.pid, client.log, cage.log; the directory is also cage's XDG_RUNTIME_DIR).
+# --set SET, else LAMO_SET=SET, takes those from the set's settings file (run/site.env for lamo, else run/sets/SET.env; run/set.env.example):
+# MC_PLAYER, MC_CLIENT_PORT, MC_CLIENT_NODE, MC_CLIENT_TOKEN_FILE, and MC_SERVER_HOST:MC_SERVER_PORT for start. The other options override it.
 # --server quick-plays into a multiplayer server, --world into a singleplayer world in instance/saves/.
 # Source ~/lamo/env.sh first. The tools come from one pinned nixpkgs, kept alive by a GC root in ~/lamo/gcroots.
 set -euo pipefail
@@ -21,17 +23,35 @@ MOD_JAR=$ROOT/mod/build/libs/lamo-0.1.0.jar
 
 die() { echo "$*" >&2; exit 2; }
 
+load_set() {  # after the options are read: the set's file gives what they leave out
+  [[ $1 =~ ^[A-Za-z0-9_]{1,16}$ ]] || die "set name must be 1 to 16 letters, digits or _: $1"
+  local file=$ROOT/run/sets/$1.env
+  [[ $1 == lamo ]] && file=$ROOT/run/site.env
+  [[ $1 == lamo || -f $file ]] || die "set $1 has no settings file $file"
+  if [[ -f $file ]]; then
+    # shellcheck source=/dev/null  # untracked; its keys are in run/set.env.example
+    source "$file"
+  fi
+  NAME=${MC_PLAYER:-$NAME}; PORT=${MC_CLIENT_PORT:-$PORT}; NODE=${MC_CLIENT_NODE:-$NODE}; TOKEN_FILE=${MC_CLIENT_TOKEN_FILE:-$TOKEN_FILE}
+  [[ -n $SERVER || -n $WORLD ]] || SERVER=${MC_SERVER_HOST:-127.0.0.1}:${MC_SERVER_PORT:-25565}
+}
+
 parse_set() {
-  NAME=$(tr -d '[:space:]' < "$ROOT/client/player_name.txt"); PORT=8766; NODE=128; TOKEN_FILE=""; SERVER=""; WORLD=""
+  local set_name=${LAMO_SET:-} name="" port="" node="" token_file=""
+  SERVER=""; WORLD=""
   while (($#)); do
     (($# >= 2)) || die "$1 needs a value"
     case $1 in
-      --name) NAME=$2 ;; --port) PORT=$2 ;; --node) NODE=$2 ;; --token-file) TOKEN_FILE=$2 ;;
+      --set) set_name=$2 ;;
+      --name) name=$2 ;; --port) port=$2 ;; --node) node=$2 ;; --token-file) token_file=$2 ;;
       --server) SERVER=$2 ;; --world) WORLD=$2 ;;
       *) die "unknown option $1" ;;
     esac
     shift 2
   done
+  NAME=$(tr -d '[:space:]' < "$ROOT/client/player_name.txt"); PORT=8766; NODE=128; TOKEN_FILE=""
+  [[ -z $set_name ]] || load_set "$set_name"
+  NAME=${name:-$NAME}; PORT=${port:-$PORT}; NODE=${node:-$NODE}; TOKEN_FILE=${token_file:-$TOKEN_FILE}
   [[ $NAME =~ ^[A-Za-z0-9_]{3,16}$ ]] || die "player name must be 3 to 16 letters, digits or _: $NAME"
   [[ $PORT =~ ^[0-9]+$ ]] || die "bridge port must be a number: $PORT"
   ((PORT >= 1024 && PORT <= 65535)) || die "bridge port must be 1024 to 65535: $PORT"
@@ -134,5 +154,5 @@ case "${1:-}" in
     [[ -x $GCROOT/tools/bin/curl ]] || die "no tools in $GCROOT; run: $0 setup"
     "$GCROOT/tools/bin/curl" -fsS -m 5 -H @<(printf 'Authorization: Bearer %s\n' "$(cat "$TOKEN_FILE")") "http://127.0.0.1:$PORT/health"
     ;;
-  *) echo "usage: $0 setup | build-mod | start | stop | status | health [--name NAME] [--port PORT] [--node N] [--token-file FILE] [--server HOST:PORT | --world NAME]" >&2; exit 2 ;;
+  *) echo "usage: $0 setup | build-mod | start | stop | status | health [--set SET] [--name NAME] [--port PORT] [--node N] [--token-file FILE] [--server HOST:PORT | --world NAME]" >&2; exit 2 ;;
 esac
