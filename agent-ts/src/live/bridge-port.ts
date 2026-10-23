@@ -45,10 +45,11 @@ export type InputBody = {
 };
 
 export type BridgePortOptions = {
+	onControlLost?: (session: ControlSessionId) => void;
 	baseUrl: string;
 	token: string;
 	clock: Clock;
-	fetch?: typeof globalThis.fetch;
+	fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 	/** The most one request may take. Past it the outcome of an input is unknown. */
 	timeoutMs?: number;
 	/** The most a chat send may take. The mod waits up to 2 s for the client thread to take the message, so the default is longer. */
@@ -155,7 +156,10 @@ type Queued = { seq: number | null; input: BridgeInput; commandId: CommandId | n
 /** How far the mod's client tick has got, with the time it applied the newest input on this port's clock, and the numbers it refused. */
 type Reached = { seq: number; at: number; refused: ReadonlySet<number> };
 
-/** The bridge transport. Mods with control routes own fencing, receipts, clock and leases; older mods use local emulation. */
+/**
+ * The bridge transport. Mods with control routes own fencing, receipts, clock and leases; older mods use local emulation.
+ * Clicks name their source frame's private screen id. Each frame fetch includes enabled helper reads; a 404 on /screen means unknown screen and HUD.
+ */
 export class BridgePort implements GamePortV2 {
 	boot: BootId = bootId(`lamo-bridge-${Math.random().toString(16).slice(2, 8)}`);
 	private native: ModControl | null | undefined;
@@ -177,7 +181,7 @@ export class BridgePort implements GamePortV2 {
 	private releasedAt: number | null = null;
 	private screenEndpoint: "unknown" | "present" | "absent" = "unknown";
 	private readonly endpoints: Record<ReadName, "off" | "on" | "absent" | "refused">;
-	private readonly send: typeof globalThis.fetch;
+	private readonly send: NonNullable<BridgePortOptions["fetch"]>;
 	private readonly timeoutMs: number;
 	private readonly auth: Record<string, string>;
 	private readonly trace: Trace;
@@ -222,6 +226,8 @@ export class BridgePort implements GamePortV2 {
 				(boot) => {
 					this.boot = bootId(boot);
 				},
+				this.options.clock,
+				this.options.onControlLost,
 			);
 
 			return (await this.native.time()).map(() => undefined);
@@ -466,12 +472,8 @@ export class BridgePort implements GamePortV2 {
 
 	async submit(command: SubmitCommand): PortResult<AdmissionReceipt> {
 		if (this.native) {
-			const now = await this.native.time();
-
-			if (now.isErr()) return Result.err(now.error);
-
 			if (command.sourceFrame.boot !== this.boot) return Result.ok({ commandId: command.commandId, boot: this.boot, duplicate: false, result: "rejected", reason: "boot-mismatch" });
-			const body = this.bodyOf(command.input, command.deadline - now.value, command.sourceFrame);
+			const body = this.bodyOf(command.input, command.deadline - this.native.now(), command.sourceFrame);
 
 			if (body !== null && command.input.kind === "hold") {
 				const keys = command.input.keys;
@@ -479,11 +481,8 @@ export class BridgePort implements GamePortV2 {
 			}
 
 			if (body === null) return Result.ok({ commandId: command.commandId, boot: this.boot, duplicate: false, result: "rejected", reason: "unsupported" });
-			const sent = await this.native.submit(command, body);
 
-			if (sent.isOk() && sent.value.result === "admitted") this.requested = command.input.kind === "hold" ? command.input.keys : command.input.kind === "release" ? [] : this.requested;
-
-			return sent;
+			return this.native.submit(command, body);
 		}
 
 		const known = this.receipts.get(command.commandId);

@@ -358,7 +358,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		recorder.event("read_refused", { path, query, status });
 	};
 
-	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid, gridNames: options.gridNames, gridAhead: options.gridAhead, gridFrom: options.gridFrom, crosshair: options.crosshair, entities: options.entities, pngLevel: options.pngLevel, trace, onRefusedRead: refusedRead });
+	const port = new BridgePort({ baseUrl: options.bridgeUrl, token: readFileSync(options.tokenFile, "utf8").trim(), clock: systemClock, heightGrid: options.heightGrid, gridNames: options.gridNames, gridAhead: options.gridAhead, gridFrom: options.gridFrom, crosshair: options.crosshair, entities: options.entities, pngLevel: options.pngLevel, trace, onRefusedRead: refusedRead, onControlLost: (session) => recorder.event("control_lost", { session }) });
 
 	await port.warmReads();
 

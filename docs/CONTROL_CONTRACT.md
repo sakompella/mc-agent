@@ -56,6 +56,6 @@ no scene rules (ADR-0022).
 ## Not yet met (follow-ups, not part of this step)
 
 - The mind's direct tools build their basis when the tool runs, not when the mind's turn started (`runtime.ts`). They need a turn identity.
-- The fence is local. An input already in flight to the mod can still apply after a stop; the mod does not check a generation (design.md,
-  "The bridge must participate"). A cruise drive renews its lease every 100 ms, so a renewal is often in flight: one that lands after a
-  stop holds its keys until its own `hold_ms` ends, at most 250 ms later.
+## Mod enforcement
+
+On the native session path the mod checks the session, generation, sequence and deadline on arrival. Stop moves the generation before answering, and the next tick drops older queued input and releases held keys. Receipts confirm admission; status confirms application. Session expiry releases keys on the next tick even if the broker dies. The 404-only legacy path has a local fence, so an in-flight input may outlive stop by its remaining `hold_ms`, at most 250 ms for a cruise renewal.

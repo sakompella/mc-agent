@@ -84,7 +84,7 @@ const runProgramCommand = async (): Promise<number> => {
 	const token = Result.try(() => readFileSync(tokenFile, "utf8").trim());
 
 	if (token.isErr()) return failed(`cannot read the bridge token file ${tokenFile}`);
-	const port = new BridgePort({ baseUrl: bridge, token: token.value, clock: systemClock });
+	const port = new BridgePort({ baseUrl: bridge, token: token.value, clock: systemClock, onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })) });
 	const run = values["run-id"] ?? newRunId(new Date());
 
 	const ran = await runProgram({ runsRoot: realpathSync(runsRoot), run, program, image: image.value, port, clock: systemClock, stdio: "inherit", aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")) }, (proc) => {
