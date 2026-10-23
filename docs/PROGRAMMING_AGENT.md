@@ -24,7 +24,7 @@ The limit stays the fair player's (ADR-0030): the agent may do what a human play
 | SDK | A minimal base: the screenshot, the open screen and HUD, chat and events. The mod's helper reads (height grid with its `turn` text, crosshair target, entities in view) are not in the base; they stay optional switches for experiments. Calls: `observe`, `move` (forward and strafe of -1, 0 or 1, walk, sprint or sneak, jump, a required duration), `look` (relative), `stop`, interactions, GUI slot groups, events. Ownership of control (leases, fences) sits in the SDK layer |
 | Action results | Input sent, or a plumbing error; never the effect (ADR-0044) |
 | REPL and programs | A persistent TypeScript REPL. Saved `.ts` programs run as jobs with start, inspect, cancel, preempt, stdout, stderr, logs and the code revision |
-| Main loop | A minimal pi-durable runtime. User messages and interruptions reach it while jobs run |
+| Main loop | A minimal pi-durable runtime. User messages, chat from other players and job ends reach it as events while jobs run. Its tools are the runtime's calls; model APIs allow no dot in a tool name, so `repl.eval` is the tool `repl_eval`, and so on |
 | AI APIs | `llm.generate` (clean context), `decision.query` (Jev-style typed choices), `mind.fork` (ADR-0043) |
 | Tools | Never removed. A disabled tool returns `ToolDisabled` with no side effect |
 | Sandbox | Rootless podman, with a broker that holds every secret (ADR-0045) |

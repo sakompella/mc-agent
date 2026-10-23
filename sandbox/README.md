@@ -1,6 +1,6 @@
 # sandbox
 
-Where agent-written code runs, and the one process it may talk to (`docs/PROGRAMMING_AGENT.md`, ADR-0045): a launcher, a broker that drives the game for the run's programs, a pinned seccomp profile, the runtime that runs the REPL and jobs through them, and `program run`, which runs one program as one job. AI calls go through the broker and pi-ai, with the route credentials held outside the container. The SDK the programs import is `../mcsdk/`.
+Where agent-written code runs, and the one process it may talk to (`docs/PROGRAMMING_AGENT.md`, ADR-0045): a launcher, a broker that drives the game for the run's programs, a pinned seccomp profile, the runtime that runs the REPL and jobs through them, `program run`, which runs one program as one job, and `agent`, the programming agent's main loop on that runtime. AI calls go through the broker and pi-ai, with the route credentials held outside the container. The SDK the programs import is `../mcsdk/`.
 
 It is a package at the repo root because it is runtime plumbing beside `agent-ts/`, not part of the controller agent, and it is TypeScript on bun, so it does not belong in `tools/` (shell and Python).
 
@@ -19,6 +19,10 @@ src/runtime.ts     the runtime of one run: the run directory, the broker, the RE
 src/repl.ts        the REPL: one worker container kept across evaluations, each evaluation an execution of its own
 src/jobs.ts        jobs: a container each, their records and how they end
 src/program.ts     program run: one job on a new runtime
+src/main-loop.ts   the main loop: one pi-durable conversation, its tools, its tool policy and its events
+src/agent.ts       agent: the main loop on a new runtime, until its time cap
+src/manifest.ts    the run's manifest (#77)
+src/copy-tree.ts   copies the workspace into the records at the end, without following links
 src/cli.ts         the commands below
 seccomp/           pin.json and the vendored upstream profile it pins
 probe/probe.py     runs inside a container for the tests and reports what it can do
@@ -31,7 +35,8 @@ Run from `sandbox/`. `bun install` once. On server-box the environment is in `RU
 ```sh
 bun src/cli.ts seccomp                # print the hardened profile podman is given
 bun src/cli.ts seccomp-pin common/v0.67.2   # repin: vendor that container-libs tag's profile and write the pin
-bun src/cli.ts program run --runs-root RUNS --image docker.io/oven/bun:1.4.2-alpine --bridge http://127.0.0.1:8767 --token-file TOKEN [--run-id ID] PROGRAM.ts
+bun src/cli.ts program run --runs-root RUNS --image docker.io/oven/bun:1.4.2-alpine --bridge http://127.0.0.1:8767 --token-file TOKEN [--run-id ID] [--player NAME] [--server ADDRESS] PROGRAM.ts
+bun src/cli.ts agent --runs-root RUNS --image docker.io/oven/bun:1.4.2-alpine --bridge http://127.0.0.1:8767 --token-file TOKEN --ai-config AI.json [--model ALIAS] [--seconds 600] [--disable-tool NAME]... OBJECTIVE...
 bun src/cli.ts launch --workspace-root RUNS --workspace RUN/workspace --docs DOCS --sdk SDK --socket RUN/control/broker.sock --image IMAGE -- COMMAND...
 bun src/cli.ts load IMAGE.tar         # put the images of a podman save tarball into the launcher's store
 bun run check                         # tsc
@@ -46,11 +51,9 @@ bun test --timeout 60000              # properties, the broker on a real socket,
 
 - `workspace/`, the only part mounted read-write; the program is copied there as `program.ts`;
 - `control/`, never mounted: `broker.sock`, `runtime.sock` and `trace.jsonl`;
-- `records/`: `records/sdk/` is a copy of `../mcsdk` (mode 0755 and 0644, since the container user is another uid), the SDK the run used, mounted read-only as the SDK and as the docs; `records/jobs/JOB.json`, each job's record; `records/blobs/SHA256`, the bodies the records name.
+- `records/`: `records/manifest.json`, the run's manifest (`Manifest` in `src/manifest.ts`, #77), written with status `running` at the start and again with `finished`, the end time and the outcome at the end; `records/sdk/` is a copy of `../mcsdk` (mode 0755 and 0644, since the container user is another uid), the SDK the run used, mounted read-only as the SDK; `records/docs/`, mounted read-only as `/docs`, is the SDK's README and the declarations `tsc` emits from its `src/index.ts`, with their doc comments, in `api/`; `records/jobs/JOB.json`, each job's record; `records/papercut.jsonl`, the PaperCut reports; `records/blobs/SHA256`, the bodies the records name; `records/workspace/`, a copy of the workspace made when the run stops, inside the containers' user namespace (`podman unshare`) since its files belong to the container user, with links copied as links. An `agent` run adds `records/session.sqlite`, the main loop's pi-durable store, and `records/conversation.txt`, its conversation as text.
 
 The bridge port takes a native mod session with a 1000 ms lease and renews it every 300 ms, including while the broker is idle. Transient renewal failures retry within the remaining lease. Losing the lease reports `control_lost`; it never takes control again. If the broker dies, the mod releases input by the lease expiry on its next tick. Normal shutdown releases the session. Mods without `/control/status` use the bridge port's legacy emulation.
-
-It then takes the game's control session through the bridge at `--bridge` with the token in `--token-file`, starts the broker, registers one execution on the runtime socket, and runs `bun run /work/program.ts` in a container with the execution's token. When the program exits it ends the execution, which releases any key still held, stops the broker and exits with the program's status. SIGINT or SIGTERM stops the container. The image needs bun; until #69 builds one with nix, load the official one: `podman pull docker.io/oven/bun:1.4.2-alpine && podman save --output bun.tar docker.io/oven/bun:1.4.2-alpine && bun src/cli.ts load bun.tar`.
 
 It then takes the game's control session through the bridge at `--bridge` with the token in `--token-file`, starts the runtime (below) and runs the program as one job that takes control. When the job ends it prints the job's stdout and stderr, stops the runtime and exits with the program's status. SIGINT or SIGTERM cancels the job. The image needs bun; until #69 builds one with nix, load the official one: `podman pull docker.io/oven/bun:1.4.2-alpine && podman save --output bun.tar docker.io/oven/bun:1.4.2-alpine && bun src/cli.ts load bun.tar`.
 
@@ -172,11 +175,19 @@ Not yet limited: how much a program can log, and how many connections it opens. 
 
 That last file skips with a message (`SKIPPED sandbox container tests: ...`) only when podman is not on `PATH` or the image is not in the launcher's store. When the launcher refuses the podman it finds, the tests fail, starting with "the launcher accepts this host's podman", which prints the refusal. The image is `docker.io/library/python:3.13-alpine`, or `LAMO_SANDBOX_TEST_IMAGE`; pull it once with `podman pull`, then `podman save` it and `load` it. The tests make other states in `TMPDIR`; each gets its own store and pause process, and the tests remove both.
 
+## agent
+
+`agent` starts a runtime as `program run` does, with `--ai-config` required, and runs the programming agent's main loop on it (`src/main-loop.ts`, ADR-0042) until `--seconds` pass or SIGINT or SIGTERM. The run id defaults to `YYYYMMDD-HHMMSS-agent`. The main loop is one durable pi-durable conversation in `records/session.sqlite`, with agent-ts's compaction policy (`agent-ts/src/compaction.ts`). Its model is the alias `--model` (default `main`) of the AI configuration, which must be an `llm` alias. The objective is its first user message; each line on stdin is another.
+
+Its tools are `repl_eval`, `program_run`, `program_status`, `program_cancel`, `papercut` and `say`: the runtime's `repl.eval`, `program.run`, `program.status`, `program.cancel`, `papercut` and `say`, renamed since model APIs allow no dot in a tool name. A result is cut at 20,000 characters (`MAX_RESULT_CHARS`). Each conversation has a tool policy document, `ToolPolicy`, of the tools disabled in it; `--disable-tool` disables one in the main conversation. A disabled tool stays listed, and a before-tool hook answers a call of it with `ToolDisabled` and does nothing else. User messages, chat messages from other players and the end of each job reach the conversation as events, steering a reply in progress; each has an id, so it goes in once.
+
+The system prompt (`systemPrompt`) says what the agent can do and nothing on how: the sandbox, the SDK and its docs at `/docs`, the workspace, the model aliases and the events. Every reply of the model is a `turn` trace line, with alias, model, latency, tokens, cost and its tool calls; every tool call a `tool-call` line under it, `refused` if its tool is disabled; and the evaluation, job, chat message or PaperCut report it caused hangs under that call. At the end the conversation is written to `records/conversation.txt`.
+
 ## AI routes
 
 `program run --ai-config FILE` enables `llm.generate` and `decision.query`. FILE is host-side JSON with one `aliases` table, plus optional `spendUsd`, `callsPerRun` and `callsPerExecution`. Each alias names `{ "route": "claude" | "gpt" | "openrouter-decider", "model": "upstream-id" }`. Claude and GPT use the endpoints in `ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY` and `OPENAI_BASE_URL`/`OPENAI_API_KEY`. Decision models use OpenRouter (or `OPENROUTER_BASE_URL`) and `OPENROUTER_API_KEY`. Set these on the host before starting the CLI, for example with Bun's `--env-file`. No credential is mounted or passed to a container.
 
-The run records its model table and effective limits in `records/ai.json`. Paid spend defaults to $5, with four model calls per run and two per execution in flight. Configured call limits may lower, but not raise, these maxima. A refusal does not queue a call. Paid cost comes from the provider's reported usage, including malformed answers when usage is available. Missing cost is counted as $0. Paid calls settle one at a time, so spend cannot cross the cap by more than one answer. A paid call while one is in flight gets `busy`.
+The manifest records the model table (`models`) and the effective limits (`limits`). Paid spend defaults to $5, with four model calls per run and two per execution in flight. Configured call limits may lower, but not raise, these maxima. A refusal does not queue a call. Paid cost comes from the provider's reported usage, including malformed answers when usage is available. Missing cost is counted as $0. Paid calls settle one at a time, so spend cannot cross the cap by more than one answer. A paid call while one is in flight gets `busy`.
 
 Each AI call is a `model-call` trace span with alias, route, model, latency, tokens, cost and request/answer blob hashes. Bodies and frame bytes are saved by hash under `records/blobs/`. Provider error bodies are never returned or traced. Known route keys are removed from model text and blobs. HTTP 429 and 529 receive at most one retry, only with a wait of at most two seconds. `httpStatuses` records every HTTP attempt, including retries and failed calls. Decision adapter retries are disabled for broker calls.
 
@@ -184,4 +195,4 @@ Each AI call is a `model-call` trace span with alias, route, model, latency, tok
 
 ## Not done
 
-CPU and memory limits for runaway programs are untested (server-box has no systemd user session, so podman falls back to cgroupfs). The main loop, `reflex.run` and `mind.fork` are the next tickets (#86, #87).
+CPU and memory limits for runaway programs are untested (server-box has no systemd user session, so podman falls back to cgroupfs). `reflex.run` and `mind.fork` are the next ticket (#87).
