@@ -1,3 +1,4 @@
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Result } from "better-result";
 import { type MainLoop, openMainLoop, systemPrompt, type ToolName } from "./main-loop.ts";
@@ -32,9 +33,11 @@ export const runAgent = async (options: AgentRun, onStarted: (control: { deliver
 		return Result.err(new RuntimeFailed({ message }));
 	}
 
+	const storage = await openNodeSqliteStorage(layout.session);
+
 	const loop = await openMainLoop({
 		runtime: runtime.value,
-		storage: await openNodeSqliteStorage(layout.session),
+		storage,
 		models: ai.models,
 		model: { provider: alias.target.provider, modelId: alias.target.id },
 		alias: options.model,
@@ -51,6 +54,7 @@ export const runAgent = async (options: AgentRun, onStarted: (control: { deliver
 
 	clearTimeout(timer);
 	await loop.stop();
+	await storage.close(BACKGROUND_CONTEXT);
 	await runtime.value.stop(outcome);
 
 	return Result.ok({ layout, outcome });
