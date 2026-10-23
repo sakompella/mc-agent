@@ -260,11 +260,13 @@ describe("the trace file", () => {
 	test("the broker command refuses to start when its trace file is inside the workspace", async () => {
 		const workspace = workspaceDir();
 		const control = privateDir();
+
 		const proc = Bun.spawn([process.execPath, "src/cli.ts", "broker", "--workspace", workspace, "--socket", join(control, "broker.sock"), "--trace", join(workspace, "trace.jsonl")], {
 			cwd: join(import.meta.dir, ".."),
 			stdout: "pipe",
 			stderr: "pipe",
 		});
+
 		const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
 
 		expect(code).toBe(1);

@@ -46,7 +46,7 @@ export const workspaceUnder = (root: string, raw: string): Result<Workspace, Bad
 			if (real.value.root !== rootPath || real.value.workspace !== workspace) return refuse("is reached through a symlink");
 
 			// SAFETY: the path is below the root, is an existing directory, and equals its own real path, so no symlink is on it.
-			return Result.ok((workspace as string) as Workspace);
+			return Result.ok(real.value.workspace as Workspace);
 		}),
 	);
 

@@ -125,16 +125,20 @@ describe("repinning", () => {
 	const PROFILE = JSON.stringify({ defaultAction: "SCMP_ACT_ERRNO", syscalls: [] });
 	const API = "https://api.github.com/repos/podman-container-tools/container-libs";
 	const RAW = "https://raw.githubusercontent.com/podman-container-tools/container-libs";
-	const SERVED: Record<string, string> = {
-		[`${API}/git/ref/tags/common/v0.67.2`]: JSON.stringify({ ref: "refs/tags/common/v0.67.2" }),
-		[`${API}/commits/refs/tags/common/v0.67.2`]: JSON.stringify({ sha: SHA }),
-		[`${RAW}/${SHA}/common/pkg/seccomp/seccomp.json`]: PROFILE,
-	};
+
+	const served = new Map([
+		[`${API}/git/ref/tags/common/v0.67.2`, JSON.stringify({ ref: "refs/tags/common/v0.67.2" })],
+		[`${API}/commits/refs/tags/common/v0.67.2`, JSON.stringify({ sha: SHA })],
+		[`${RAW}/${SHA}/common/pkg/seccomp/seccomp.json`, PROFILE],
+	]);
+
 	const requested: string[] = [];
+
 	const serve = async (url: string): Promise<Result<string, BadPin>> => {
 		requested.push(url);
+		const body = served.get(url);
 
-		return url in SERVED ? Result.ok(SERVED[url] ?? "") : Result.err(new BadPin({ message: `GET ${url} answered 404` }));
+		return body === undefined ? Result.err(new BadPin({ message: `GET ${url} answered 404` })) : Result.ok(body);
 	};
 
 	test("records the tag, the commit it names and the hash of the file fetched at that commit", async () => {

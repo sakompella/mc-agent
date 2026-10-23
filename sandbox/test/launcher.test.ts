@@ -85,6 +85,7 @@ describe("the podman command line", () => {
 			const socket = `/s/${drawSegments(tc)}`;
 			const profile = `/p/${drawSegments(tc)}`;
 			const spec = specOf(workspace, docs, socket, "img", tc.draw(gs.arrays(gs.text(), { maxSize: 5 })));
+
 			const masked = flagsBeforeImage(spec, path(profile)).map((arg) =>
 				arg.replace(spec.workspace, "/h/workspace").replace(spec.docs, "/h/docs").replace(spec.brokerSocket, "/h/broker.sock").replace(profile, "/h/seccomp.json"),
 			);

@@ -160,6 +160,7 @@ export const fetchPin = async (tag: string, fetchText: Get = get): Promise<Resul
 	const commit = (await fetchText(`${api}/commits/refs/tags/${tagPath}`)).andThen((body) => parseAs(Commit, body, `the commit of ${tag}`));
 
 	if (commit.isErr()) return Result.err(commit.error);
+
 	const text = (await fetchText(`https://raw.githubusercontent.com/${GITHUB_REPO}/${commit.value.sha}/${PROFILE_PATH}`)).andThen((body) =>
 		parseAs(Profile, body, `${PROFILE_PATH} at ${tag}`).map(() => body),
 	);
