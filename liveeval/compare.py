@@ -36,7 +36,6 @@ DEFAULT_RETRIES = 2
 DEFAULT_RCON_WAIT_MIN = 15
 PROBE_INTERVAL_S = 10
 REJOIN_AFTER_S = 60  # RCON is back but `lamo` is not: the client sat through the outage on a disconnect screen
-CLIENT_UNIT = "dev.lamo.mc.client"
 RATE_LIMIT_WAIT_S = (120, 900)  # first wait and cap after a run the agent's model service rate-limited; each wait doubles
 RATE_LIMIT_GIVE_UP_S = 3600  # rate-limited runs this long in a row stop the batch
 
@@ -156,7 +155,8 @@ def probe_server() -> str | None:
 
 
 def rejoin_client() -> None:
-    subprocess.run(["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{CLIENT_UNIT}"], check=False, capture_output=True)
+    """Restarts the selected set's client through tools/mc.sh, which knows where and how each set's client runs."""
+    subprocess.run([str(run.ROOT / "tools" / "mc.sh"), "restart-client"], env={**os.environ, "LAMO_SET": run.SET.name}, check=False, capture_output=True)
 
 
 def wait_for_server(timeout_s: float, probe: Callable[[], str | None] = probe_server, rejoin: Callable[[], None] | None = rejoin_client, sleep=time.sleep, clock=time.monotonic) -> None:

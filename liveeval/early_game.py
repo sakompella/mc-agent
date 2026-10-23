@@ -231,7 +231,7 @@ class Agent:
         with (run_dir / "agent.stderr.log").open("w") as stderr:
             try:
                 self.process = subprocess.Popen(
-                    [*self.command, task.objective, "--seconds", str(seconds), "--log", str(run_dir / "steps.jsonl"), *run.SET_AGENT_ARGS, *self.args],
+                    run.agent_command(self.command, [task.objective, "--seconds", str(seconds), "--log", str(run_dir / "steps.jsonl")], self.args),
                     stdout=subprocess.PIPE,
                     stderr=stderr,
                     text=True,
@@ -385,7 +385,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
         "family": scene.family,
         "seed": scene.seed,
         "scene_digest": scene.digest,
-        "set": run.SET,
+        "set": run.SET.name,
         "label": contestant.label,
         "player": player,
         "run_id": run_id,

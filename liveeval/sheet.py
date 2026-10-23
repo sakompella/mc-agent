@@ -2,7 +2,7 @@
 
     uv run --with pillow python -m liveeval sheet --suite v1 [--out logs/sheet-v1.png] [--only lava-1 cliff-2] [--ascii]
 
-For each scene it builds it in the arena, puts `lamo` on the start pose, grabs the bridge's /frame and restores the arena
+For each scene it builds it in the arena, puts the set's player on the start pose, grabs the bridge's /frame and restores the arena
 (under the arena lock). Pillow draws the sheet and is imported only here, so the rest of liveeval needs the standard library.
 `--ascii` prints each scene as text and touches no server.
 """
@@ -23,7 +23,6 @@ from rcon import Rcon  # noqa: E402
 from liveeval import compare, run, suite  # noqa: E402
 from liveeval.scene import Scene, render  # noqa: E402
 
-BRIDGE = "http://127.0.0.1:8766"
 SETTLE_S = 2.5  # the client needs a moment to mesh the rebuilt blocks and the new view
 MAX_FRAME_AGE_MS = 1000
 TILE = (480, 270)
@@ -32,9 +31,9 @@ COLUMNS = 4
 
 
 def bridge_frame() -> tuple[bytes, int]:
-    """The newest 640x360 PNG from the hidden client and its age in ms. The token is read from run/bridge-token and goes only in the header."""
-    token = (run.ROOT / "run" / "bridge-token").read_text().strip()
-    request = urllib.request.Request(f"{BRIDGE}/frame?format=png&width=640&height=360", headers={"Authorization": f"Bearer {token}"})
+    """The newest 640x360 PNG from the selected set's client and its age in ms. The token goes only in the header."""
+    token = run.SET.bridge_token_file.read_text().strip()
+    request = urllib.request.Request(f"{run.SET.bridge_url}/frame?format=png&width=640&height=360", headers={"Authorization": f"Bearer {token}"})
     with urllib.request.urlopen(request, timeout=20) as response:
         return response.read(), int(response.headers.get("X-Age-Ms", "999999"))
 

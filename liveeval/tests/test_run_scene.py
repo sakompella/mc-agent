@@ -168,7 +168,7 @@ class RunScene(unittest.TestCase):
 
     def test_a_named_sets_bridge_flags_come_before_the_runs_own_so_those_win(self):
         set_flags = ["--bridge-url", "http://127.0.0.1:8767", "--bridge-token-file", "/t/b.token"]
-        with mock.patch.object(run, "SET", "lamo_b"), mock.patch.object(run, "SET_AGENT_ARGS", set_flags):
+        with mock.patch.object(run, "SET", run.site_env.Set("lamo_b", {}, "lamo_b", "http://127.0.0.1:8767", Path("/t/b.token"))):
             result, files, _ = self.run_it(ARGV_AGENT, Scene.from_seed("gold", 0), ("--bridge-token-file", "/mine"))
         argv = json.loads(files["argv.json"])
         self.assertEqual(argv[argv.index("--log") + 2 :], [*set_flags, "--bridge-token-file", "/mine"])

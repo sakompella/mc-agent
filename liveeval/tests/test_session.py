@@ -223,6 +223,14 @@ class FullSession(SessionCase):
         context = json.loads((self.run_dir() / "context.json").read_text())
         self.assertEqual((context["session"], context["area"], context["label"]), (True, "t", "fake"))
 
+    def test_a_named_sets_session_drives_its_bridge_and_says_which_set_it_ran_on(self):
+        named = run.site_env.Set("lamo_b", {}, "lamo_b", "http://127.0.0.1:8767", Path("/t/b.token"))
+        with mock.patch.object(run, "SET", named):
+            result = self.play(FakeWorld(AREA, at_target))
+        argv = json.loads((self.run_dir() / "argv.json").read_text())
+        self.assertEqual(argv[argv.index("--log") + 2 :], ["--bridge-url", "http://127.0.0.1:8767", "--bridge-token-file", "/t/b.token", "--mode", "cruise"])
+        self.assertEqual(result["set"], "lamo_b")
+
     def test_nothing_that_says_where_a_target_is_reaches_the_agents_flags_environment_or_opening_text(self):
         self.play(FakeWorld(AREA, at_target))
         argv = json.loads((self.run_dir() / "argv.json").read_text())

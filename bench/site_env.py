@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -49,9 +50,32 @@ def load(path: Path | None = None) -> dict[str, str]:
     return {**values, **{k: v for k, v in os.environ.items() if k in values or k.startswith("MC_")}}
 
 
-def player(values: dict[str, str]) -> str:
-    """The set's player: MC_PLAYER, else the name in client/player_name.txt."""
-    return values.get("MC_PLAYER") or (ROOT / "client" / "player_name.txt").read_text().strip()
+@dataclass(frozen=True)
+class Set:
+    """The selected set as programs on this host reach it: its settings, its player and its client's bridge."""
+
+    name: str
+    settings: dict[str, str]
+    player: str
+    bridge_url: str
+    bridge_token_file: Path
+
+    @property
+    def is_default(self) -> bool:
+        return self.name == DEFAULT_SET
+
+
+def selected() -> Set:
+    """The set LAMO_SET names. Its player is MC_PLAYER, else the name in client/player_name.txt. A named set's bridge is MC_CLIENT_PORT and
+    MC_CLIENT_TOKEN_FILE, which it must have; the default set's is the bridge every program finds without flags (8766, run/bridge-token)."""
+    name, settings = selected_set(), load()
+    player = settings.get("MC_PLAYER") or (ROOT / "client" / "player_name.txt").read_text().strip()
+    if name == DEFAULT_SET:
+        return Set(name, settings, player, "http://127.0.0.1:8766", ROOT / "run" / "bridge-token")
+    missing = [key for key in ("MC_CLIENT_PORT", "MC_CLIENT_TOKEN_FILE") if key not in settings]
+    if missing:
+        raise SystemExit(f"set {name} needs {' and '.join(missing)} in {set_file(name)}")
+    return Set(name, settings, player, f"http://127.0.0.1:{settings['MC_CLIENT_PORT']}", Path(settings["MC_CLIENT_TOKEN_FILE"]))
 
 
 def server_address() -> tuple[str, int]:

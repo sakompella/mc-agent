@@ -246,7 +246,7 @@ def run_session(area: Area, arm: compare.Arm, seconds: float, init_file: Path = 
             with (run_dir / "agent.stderr.log").open("w") as stderr, (run_dir / "positions.jsonl").open("w", buffering=1) as positions:
                 try:
                     played.agent = subprocess.Popen(
-                        [*arm.agent_cmd, "--session", "--init", str(init_file), "--seconds", str(seconds), "--log", str(run_dir / "steps.jsonl"), *arm.agent_args],
+                        run.agent_command(arm.agent_cmd, ["--session", "--init", str(init_file), "--seconds", str(seconds), "--log", str(run_dir / "steps.jsonl")], arm.agent_args),
                         stdout=subprocess.PIPE,
                         stderr=stderr,
                         text=True,
@@ -307,6 +307,7 @@ def finish(area: Area, arm: compare.Arm, seconds: float, played: Played) -> dict
         "area": area.name,
         "area_digest": area.digest,
         "world_seed": area.world_seed,
+        "set": run.SET.name,
         "label": arm.label,
         "mode": mode_of(arm.agent_args),
         "agent_args": list(arm.agent_args),

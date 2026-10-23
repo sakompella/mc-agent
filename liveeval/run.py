@@ -42,9 +42,8 @@ from liveeval import server_telemetry, timings  # noqa: E402
 from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, TARGETLESS, VERTICAL_FOV, Pose, Scene  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-SET = site_env.selected_set()  # LAMO_SET; Rcon and the telemetry fetch read the same set's settings
-SET_SETTINGS = site_env.load()
-PLAYER = site_env.player(SET_SETTINGS)
+SET = site_env.selected()  # LAMO_SET; Rcon and the telemetry fetch read the same set's settings
+PLAYER = SET.player
 DEFAULT_AGENT_CMD = ["bun", "--env-file=.env", "run", "agent-ts/src/main.ts"]  # relative to ROOT, where the agent runs and .env holds the Claude endpoint
 DEFAULT_LABEL = "async"
 SPAWN_POSE = "900.5 77 101.5 0 5"  # where the player is left after a run
@@ -69,18 +68,14 @@ def set_dirs(name: str) -> tuple[Path, Path]:
     return ROOT / "run" / "sets" / name, ROOT / "logs" / "agent" / "sets" / name
 
 
-def bridge_args(name: str, settings: dict[str, str]) -> list[str]:
-    """Agent flags that point the agent at a named set's bridge. The default set's agent finds its bridge by its own defaults."""
-    if name == site_env.DEFAULT_SET:
-        return []
-    missing = [key for key in ("MC_CLIENT_PORT", "MC_CLIENT_TOKEN_FILE") if key not in settings]
-    if missing:
-        raise SystemExit(f"set {name} needs {' and '.join(missing)} in {site_env.set_file(name)}")
-    return ["--bridge-url", f"http://127.0.0.1:{settings['MC_CLIENT_PORT']}", "--bridge-token-file", settings["MC_CLIENT_TOKEN_FILE"]]
+def agent_command(agent_cmd: Sequence[str], run_flags: Sequence[str], agent_args: Sequence[str]) -> list[str]:
+    """The command line of an agent run on the selected set. A named set's bridge flags go before the run's own agent args, so those win;
+    the default set's agent finds its bridge by its own defaults."""
+    bridge = [] if SET.is_default else ["--bridge-url", SET.bridge_url, "--bridge-token-file", str(SET.bridge_token_file)]
+    return [*agent_cmd, *run_flags, *bridge, *agent_args]
 
 
-SET_RUN_DIR, LOG_DIR = set_dirs(SET)
-SET_AGENT_ARGS = bridge_args(SET, SET_SETTINGS)  # before the run's own agent args, so those win
+SET_RUN_DIR, LOG_DIR = set_dirs(SET.name)
 RUNS_DIR = ROOT / "logs" / "runs"
 CHANGES = LOG_DIR / "live_world_changes.json"
 RESPAWN_RECORD = LOG_DIR / "live_respawn.json"  # the player's spawnpoint from before a run or session moved it
@@ -707,7 +702,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
             with stderr_file.open("w") as stderr:
                 try:
                     agent = subprocess.Popen(
-                        [*agent_cmd, scene.objective, "--seconds", str(seconds), "--log", str(log), *SET_AGENT_ARGS, *agent_args],
+                        agent_command(agent_cmd, [scene.objective, "--seconds", str(seconds), "--log", str(log)], agent_args),
                         stdout=subprocess.PIPE,
                         stderr=stderr,
                         text=True,
@@ -751,7 +746,7 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
         "family": scene.family,
         "seed": scene.seed,
         "scene_digest": scene.digest,
-        "set": SET,
+        "set": SET.name,
         "vertical_fov": VERTICAL_FOV,
         "label": label,
         "agent_args": agent_args,

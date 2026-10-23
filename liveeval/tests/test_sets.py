@@ -1,4 +1,5 @@
-"""A set's settings, player, arena lock, records and bridge flags as liveeval.run reads them at import. No game, no network."""
+"""A set's settings, player, arena lock, records and bridge as liveeval reads them, and that every command reaches the selected set's
+client: the agent's bridge flags, the sheet's frames and the client restart. No game, no network."""
 
 import json
 import os
@@ -7,8 +8,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from liveeval import run
+from liveeval import compare, run, sheet
 
 ROOT = Path(__file__).resolve().parents[2]
 IMPORT_RUN = """
@@ -18,8 +20,8 @@ sys.path.insert(0, "bench")
 import site_env
 site_env.SETS_DIR = Path(sys.argv[1])
 from liveeval import run
-print(json.dumps({"set": run.SET, "player": run.PLAYER, "lock": str(run.ARENA_LOCK), "changes": str(run.CHANGES),
-                  "respawn": str(run.RESPAWN_RECORD), "inventory": str(run.INVENTORY_RECORD), "agent_args": run.SET_AGENT_ARGS}))
+print(json.dumps({"set": run.SET.name, "player": run.PLAYER, "lock": str(run.ARENA_LOCK), "changes": str(run.CHANGES),
+                  "respawn": str(run.RESPAWN_RECORD), "inventory": str(run.INVENTORY_RECORD), "agent_args": run.agent_command([], [], [])}))
 """
 
 
@@ -59,10 +61,43 @@ class SetImportTests(unittest.TestCase):
         self.assertEqual(seen["agent_args"], ["--bridge-url", "http://127.0.0.1:8767", "--bridge-token-file", "/t/b token"])
 
 
-class BridgeArgsTests(unittest.TestCase):
-    def test_a_named_set_without_its_bridge_settings_stops_with_their_names(self):
-        with self.assertRaisesRegex(SystemExit, "MC_CLIENT_TOKEN_FILE"):
-            run.bridge_args("lamo_b", {"MC_CLIENT_PORT": "8767"})
+def lamo_b(token_file: Path) -> run.site_env.Set:
+    return run.site_env.Set("lamo_b", {}, "lamo_b", "http://127.0.0.1:8767", token_file)
+
+
+class SetClientTests(unittest.TestCase):
+    """What liveeval commands other than a scene run send to a named set's client."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.token = Path(directory.name) / "b.token"
+        self.token.write_text("b-token\n")
+        patcher = mock.patch.object(run, "SET", lamo_b(self.token))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_sheet_grabs_frames_from_the_sets_bridge_with_its_token(self):
+        requests = []
+
+        def urlopen(request, timeout):
+            requests.append(request)
+            response = mock.MagicMock()
+            response.__enter__.return_value.read.return_value = b"png"
+            response.__enter__.return_value.headers = {"X-Age-Ms": "5"}
+            return response
+
+        with mock.patch.object(sheet.urllib.request, "urlopen", urlopen):
+            self.assertEqual(sheet.bridge_frame(), (b"png", 5))
+        self.assertTrue(requests[0].full_url.startswith("http://127.0.0.1:8767/frame?"), requests[0].full_url)
+        self.assertEqual(requests[0].get_header("Authorization"), "Bearer b-token")
+
+    def test_a_client_restart_goes_to_the_sets_client_through_mc_sh(self):
+        with mock.patch.object(compare.subprocess, "run") as ran:
+            compare.rejoin_client()
+        (argv,), options = ran.call_args
+        self.assertEqual(argv, [str(ROOT / "tools" / "mc.sh"), "restart-client"])
+        self.assertEqual(options["env"]["LAMO_SET"], "lamo_b")
 
 
 class SetFlagTests(unittest.TestCase):
