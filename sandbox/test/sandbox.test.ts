@@ -75,12 +75,12 @@ const ENETUNREACH = 101;
 
 const hostEnv = (): NodeJS.ProcessEnv => process.env;
 
-/** Why these tests cannot run here, or null. A podman the launcher would refuse is not a place to run a sandbox. */
+/** Why these tests cannot run here, or null: podman or the image is missing. A podman the launcher refuses fails them instead, since that is the launcher's to explain. */
 const skipReason = async (): Promise<string | null> => {
-	const podman = await checkPodman(hostEnv());
+	const podman = Bun.which("podman", { PATH: hostEnv().PATH ?? "" });
 
-	if (podman.isErr()) return podman.error.message;
-	const image = Bun.spawn([podman.value, "image", "exists", IMAGE], { env: hostEnv(), stdout: "ignore", stderr: "ignore" });
+	if (podman === null) return "podman is not on PATH";
+	const image = Bun.spawn([podman, "image", "exists", IMAGE], { env: hostEnv(), stdout: "ignore", stderr: "ignore" });
 
 	return (await image.exited) === 0 ? null : `image ${IMAGE} is not in podman's storage; run: podman pull ${IMAGE}`;
 };
@@ -88,6 +88,12 @@ const skipReason = async (): Promise<string | null> => {
 const skip = await skipReason();
 
 if (skip !== null) console.warn(`SKIPPED sandbox container tests: ${skip}`);
+
+test.skipIf(skip !== null)("the launcher accepts this host's podman", async () => {
+	const podman = await checkPodman(hostEnv());
+
+	expect(podman.isErr() ? podman.error.message : null).toBeNull();
+});
 
 const runIn = async (command: string[], env: NodeJS.ProcessEnv = hostEnv()): Promise<{ code: number; stdout: string; stderr: string }> => {
 	const proc = Bun.spawn(command, { cwd: SANDBOX_DIR, env, stdout: "pipe", stderr: "pipe" });
@@ -450,11 +456,12 @@ describe.skipIf(skip !== null)("podman reads only the configuration the launcher
 
 describe.skipIf(skip !== null)("an image's own settings", () => {
 	const HEALTHCHECK_IMAGE = "localhost/sandbox-test-healthcheck:1";
-	const context = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-image-"));
+	let context = "";
 	let hostListener: Bun.TCPSocketListener;
 	let run: Run;
 
 	beforeAll(async () => {
+		context = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-image-"));
 		writeFileSync(join(context, "Containerfile"), `FROM ${IMAGE}\nHEALTHCHECK --interval=1s CMD true\n`);
 		const built = await runIn(["podman", "build", "--quiet", "--pull=never", "--network=none", "--format=docker", "--tag", HEALTHCHECK_IMAGE, context]);
 
@@ -496,14 +503,18 @@ describe.skipIf(skip !== null)("the command's name", () => {
 });
 
 describe.skipIf(skip !== null)("the launcher's refusals, through its command line", () => {
-	const scratch = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-refusals-")));
-	const root = join(scratch, "runs");
-	const workspace = join(root, "workspace");
-	const socketPath = join(scratch, "broker.sock");
+	let scratch = "";
+	let root = "";
+	let workspace = "";
+	let socketPath = "";
 	const launchArgs = (...more: string[]) => cli("launch", "--workspace-root", root, "--docs", join(scratch, "docs"), "--socket", socketPath, "--image", IMAGE, ...more, "--", "true");
 	let socket: Bun.UnixSocketListener<undefined>;
 
 	beforeAll(() => {
+		scratch = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-refusals-")));
+		root = join(scratch, "runs");
+		workspace = join(root, "workspace");
+		socketPath = join(scratch, "broker.sock");
 		mkdirSync(workspace, { recursive: true });
 		socket = Bun.listen({ unix: socketPath, socket: { data: () => undefined } });
 	});
