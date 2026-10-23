@@ -614,7 +614,7 @@ AGENT = textwrap.dedent(
         calls.append({"service": "mind", "error": {"why": "transport", "message": "HTTP 429: slow down"}})
     open(run_dir + "/calls.jsonl", "w").write("".join(json.dumps(c) + "\\n" for c in calls))
     if "--waited" in sys.argv:
-        open(run_dir + "/events.jsonl", "w").write(json.dumps({"kind": "rate-limit-wait", "service": "mind", "status": 429}) + "\\n")
+        open(run_dir + "/events.jsonl", "w").write(json.dumps({"kind": "rate-limit-wait", "service": "mind", "status": 429}) + "\\n" + json.dumps({"kind": "rate-limit-resume", "paused_ms": 10}) + "\\n")
     stop = lambda *_: (print("outcome: stopped", flush=True), sys.exit(0))
     signal.signal(signal.SIGTERM, stop)
     if "--quits" in sys.argv:
@@ -758,6 +758,8 @@ PROGRAMMING_AGENT = textwrap.dedent(
         pause("rate-limit-wait"), time.sleep(0.5), pause("rate-limit-resume")
     if "--gave-up" in sys.argv:
         pause("rate-limit-wait"), time.sleep(0.3), pause("rate-limit-give-up"), end({"ended": "rate-limited"})
+    if "--stopped-waiting" in sys.argv:
+        pause("rate-limit-wait"), time.sleep(0.3), end({"ended": "stopped"})
     if "--fails" in sys.argv:
         end({"failed": "the bridge did not answer"})
     if "--killed" in sys.argv:
@@ -819,6 +821,12 @@ class ProgrammingAgentFlow(Sandbox):
         result, world = self.play("table", self.agent("--gave-up"), TABLE_RUN, real_pause=0.05)
         self.assertEqual([c for c in world.sent if c.startswith("tick ")], ["tick freeze", "tick unfreeze"])
         self.assertEqual((result["end"], result["agent_outcome"], result["status"]), ("contestant-ended", "rate-limited", "rate-limited"))
+
+    def test_an_agent_stopped_during_a_wait_that_never_resumed_is_rate_limited_and_the_game_is_unfrozen(self):
+        result, world = self.play("table", self.agent("--stopped-waiting"), TABLE_RUN, real_pause=0.05)
+        self.assertEqual([c for c in world.sent if c.startswith("tick ")], ["tick freeze", "tick unfreeze"])
+        self.assertEqual((result["agent_outcome"], result["status"]), ("stopped", "rate-limited"))
+        self.assertTrue(result["unresumed_wait"])
 
     def test_an_agent_that_ends_at_its_own_time_cap_ends_the_run_with_one_last_poll(self):
         result, _ = self.play("table", self.agent("--quits"), [at(0, give("minecraft:oak_log"))], real_pause=0.3)

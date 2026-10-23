@@ -415,6 +415,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
         "seconds": seconds,
         "run_s": round(watched.run_s, 1),
         "paused_s": round(pauses.paused_s(), 1),
+        "unresumed_wait": pauses.unresumed(),
         "end": watched.end,
         "done": task.goal.name in watched.seen,
         "time_to_done_s": watched.seen.get(task.goal.name),

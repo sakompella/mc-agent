@@ -194,9 +194,10 @@ def _json_lines(path: Path) -> list[dict]:
 
 
 def result_status(result: dict) -> str:
-    """`rate-limited` for a run that is not a valid score, because a model call got a refusal as its answer or the agent ended it as
-    rate-limited (paused for its whole bound); else `ok`. Refusals waited out while the game was frozen leave a run valid."""
-    return "rate-limited" if (result.get("rate_limited_calls") or 0) > 0 or result.get("agent_outcome") == "rate-limited" else "ok"
+    """`rate-limited` for a run that is not a valid score, because a model call got a refusal as its answer, the agent ended it as
+    rate-limited (paused for its whole bound) or it ended during a wait that never resumed; else `ok`. Refusals waited out while the game
+    was frozen leave a run valid."""
+    return "rate-limited" if (result.get("rate_limited_calls") or 0) > 0 or result.get("agent_outcome") == "rate-limited" or result.get("unresumed_wait") else "ok"
 
 
 PREFLIGHT_RATE_LIMITED = 75  # the exit code of the agent's `--preflight` when a model refused with 429 or 529 (agent-ts src/live/preflight.ts)

@@ -27,6 +27,7 @@ class Pauses:
     started: float = field(init=False)
     spans: list[tuple[float, float]] = field(default_factory=list)
     since: float | None = None
+    waiting: bool = False
     read: int = 0
 
     def __post_init__(self) -> None:
@@ -35,18 +36,18 @@ class Pauses:
     def poll(self, rcon) -> None:
         """Reads the lines the agent wrote since the last poll and freezes or unfreezes the server when they leave it paused or not. A wait and
         its resume within one poll change nothing."""
-        paused = self.since is not None
-        for line in self._new_lines():
-            if line.get("kind") == "rate-limit-wait":
-                paused = True
-            elif line.get("kind") == "rate-limit-resume":
-                paused = False
-        if paused and self.since is None:
+        self._follow()
+        if self.waiting and self.since is None:
             self.mark(True)
             self.since = self.clock() - self.started  # before the freeze, whose reply a Ctrl-C may cut after the server took it
             rcon.command(FREEZE)
-        elif not paused:
+        elif not self.waiting:
             self.end(rcon)
+
+    def unresumed(self) -> bool:
+        """Whether the agent's lines, read to the end, leave a wait that never resumed. A run with one is not a valid score (#80)."""
+        self._follow()
+        return self.waiting
 
     def end(self, rcon) -> None:
         """Unfreezes the server if it may be frozen. Every way a run ends calls it, over a new connection: the polling one may be cut."""
@@ -64,6 +65,13 @@ class Pauses:
         """`t` seconds after the start, less the time paused before it: the time the agent could play."""
         still = [(self.since, t)] if self.since is not None else []
         return t - sum(max(0.0, min(t, end) - start) for start, end in self.spans + still)
+
+    def _follow(self) -> None:
+        for line in self._new_lines():
+            if line.get("kind") == "rate-limit-wait":
+                self.waiting = True
+            elif line.get("kind") == "rate-limit-resume":
+                self.waiting = False
 
     def _new_lines(self) -> list[dict]:
         if not self.events.exists():
