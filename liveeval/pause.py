@@ -43,13 +43,13 @@ class Pauses:
                 paused = False
         if paused and self.since is None:
             self.mark(True)
+            self.since = self.clock() - self.started  # before the freeze, whose reply a Ctrl-C may cut after the server took it
             rcon.command(FREEZE)
-            self.since = self.clock() - self.started
         elif not paused:
             self.end(rcon)
 
     def end(self, rcon) -> None:
-        """Unfreezes the server if it is frozen. Every way a run ends calls it."""
+        """Unfreezes the server if it may be frozen. Every way a run ends calls it, over a new connection: the polling one may be cut."""
         if self.since is None:
             return
         rcon.command(UNFREEZE)

@@ -136,11 +136,33 @@ class FakeRcon:
         return answer_world_copy(text)
 
 
+class CutAtFreeze(FakeRcon):
+    """A run's first connection, whose `tick freeze` reaches the server and is then cut: by Ctrl-C in the middle of the reply, or, when
+    `dropping`, by the connection dropping, after which it fails every command. Later connections work."""
+
+    dropping = False
+    opened = 0
+
+    def __init__(self):
+        CutAtFreeze.opened += 1
+        self.cut, self.dropped = CutAtFreeze.opened == 1, False
+
+    def command(self, text):
+        if self.dropped:
+            raise ConnectionResetError("connection reset by peer")
+        reply = super().command(text)
+        if self.cut and text == "tick freeze":
+            if not CutAtFreeze.dropping:
+                raise KeyboardInterrupt
+            self.dropped = True
+        return reply
+
+
 class RunScene(unittest.TestCase):
     def setUp(self):
         FakeRcon.respawn, FakeRcon.online, FakeRcon.refusal = "", True, ""
 
-    def run_it(self, agent_source: str, scene: Scene, agent_args: tuple[str, ...] = ()):
+    def run_it(self, agent_source: str, scene: Scene, agent_args: tuple[str, ...] = (), rcon: type[FakeRcon] = FakeRcon):
         FakeRcon.sent, FakeRcon.frozen_in_record = [], []
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -151,7 +173,7 @@ class RunScene(unittest.TestCase):
                 mock.patch.object(run, "CHANGES", root / "changes.json"),
                 mock.patch.object(run, "RESPAWN_RECORD", root / "respawn.json"),
                 mock.patch.object(run, "ARENA_LOCK", root / "arena.lock"),
-                mock.patch.object(run, "Rcon", FakeRcon),
+                mock.patch.object(run, "Rcon", rcon),
                 mock.patch.object(run.time, "sleep", short_sleep),
                 mock.patch.object(server_telemetry, "start_run", side_effect=server_telemetry.Unavailable("no plugin")),
             ]
@@ -241,6 +263,15 @@ class RunScene(unittest.TestCase):
         ticks = [c for c in FakeRcon.sent if c.startswith("tick ")]
         self.assertEqual(ticks, ["tick freeze", "tick unfreeze"])
         self.assertLess(FakeRcon.sent.index("tick unfreeze"), max(i for i, c in enumerate(FakeRcon.sent) if c == f"tp {run.PLAYER} {run.SPAWN_POSE}"))
+
+    def test_a_run_cut_off_at_the_freeze_by_ctrl_c_or_a_dropped_connection_leaves_the_game_unfrozen_and_the_arena_restored(self):
+        for dropping, cut in ((False, KeyboardInterrupt), (True, ConnectionResetError)):
+            with self.subTest(cut=cut.__name__), mock.patch.object(CutAtFreeze, "dropping", dropping), mock.patch.object(CutAtFreeze, "opened", 0):
+                with self.assertRaises(cut):
+                    self.run_it(STILL_PAUSED_AGENT, Scene.from_seed("gold", 0), rcon=CutAtFreeze)
+                self.assertEqual([c for c in FakeRcon.sent if c.startswith("tick ")], ["tick freeze", "tick unfreeze"])
+                self.assertLess(FakeRcon.sent.index("tick unfreeze"), max(i for i, c in enumerate(FakeRcon.sent) if c == f"tp {run.PLAYER} {run.SPAWN_POSE}"), "unfrozen before the arena is put back")
+                self.assertTrue(FakeRcon.sent[-1].startswith("scoreboard objectives remove"), "the whole put-back ran")
 
     def test_a_restore_unfreezes_a_game_a_dead_run_left_frozen(self):
         FakeRcon.sent = []

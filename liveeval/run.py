@@ -795,16 +795,17 @@ def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], ag
             outcome = agent_outcome_line(agent, stderr_file)
             deaths = death_count(rcon)
         finally:
-            if pauses:
-                pauses.end(rcon)
-            if server_run and not server_stop:
-                stop_server_run(rcon)
-            rcon.command(f"tp {PLAYER} {SPAWN_POSE}")
-            try:
-                restore_world(rcon)
-            finally:
-                rcon.command("gamerule immediate_respawn false")
-                rcon.command("scoreboard objectives remove deaths")
+            with Rcon() as cleanup:  # not the polling connection, which Ctrl-C or a dropped connection may have cut
+                if pauses:
+                    pauses.end(cleanup)
+                if server_run and not server_stop:
+                    stop_server_run(cleanup)
+                cleanup.command(f"tp {PLAYER} {SPAWN_POSE}")
+                try:
+                    restore_world(cleanup)
+                finally:
+                    cleanup.command("gamerule immediate_respawn false")
+                    cleanup.command("scoreboard objectives remove deaths")
     if not log.exists() or not log.read_text().strip():
         raise RunFailed("agent wrote no steps")
     write_positions(run_dir / "positions.jsonl", started_wall, samples, scene)

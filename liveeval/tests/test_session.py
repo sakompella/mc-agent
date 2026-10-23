@@ -154,6 +154,25 @@ class FakeWorld:
                 self.blocks[cell] = name
 
 
+class Connection:
+    """A connection to `world`. One that `drops_after_freeze` fails every command after its `tick freeze`, as a dropped connection does."""
+
+    def __init__(self, world: FakeWorld, drops_after_freeze: bool = False):
+        self.world, self.drops, self.dropped = world, drops_after_freeze, False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def command(self, text: str) -> str:
+        if self.dropped:
+            raise ConnectionResetError("connection reset by peer")
+        self.dropped = self.drops and text == "tick freeze"
+        return self.world.command(text)
+
+
 def at_target(world: FakeWorld) -> tuple[float, float, float]:
     centre = world.gold_centre()
     return (centre[0], 71.0, centre[1]) if centre else (1000.5, 71.0, 300.5)
@@ -253,6 +272,16 @@ class FullSession(SessionCase):
         self.assertEqual(world.frozen_in_record, [True, True])
         self.assertAlmostEqual(result["paused_s"], 0.6, delta=0.3)
         self.assertEqual(result["status"], "ok", "waits that all resumed leave the run valid")
+        self.assertWorldRestored(world)
+
+    def test_a_session_whose_connection_drops_while_the_game_is_frozen_unfreezes_it_and_restores_the_world_over_a_new_one(self):
+        world = FakeWorld(AREA, at_target)
+        (self.root / "agent.py").write_text(PAUSED_AGENT)
+        (self.root / "init.txt").write_text("walk to the gold")
+        connections = iter([Connection(world, drops_after_freeze=True)])
+        with mock.patch.object(run, "Rcon", lambda: next(connections, None) or Connection(world)), self.assertRaises(ConnectionResetError):
+            session.run_session(AREA, compare.Arm("fake", (sys.executable, str(self.root / "agent.py")), ()), 1.5, self.root / "init.txt")
+        self.assertEqual([c for c in world.sent if c.startswith("tick ")], ["tick freeze", "tick unfreeze"])
         self.assertWorldRestored(world)
 
     def test_the_agent_is_started_as_an_open_session_with_the_arms_flags_and_a_run_directory(self):

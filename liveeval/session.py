@@ -291,18 +291,19 @@ def run_session(area: Area, arm: compare.Arm, seconds: float, init_file: Path = 
                 played.server_stop = run.stop_server_run(rcon)
             played.deaths = run.death_count(rcon)
         finally:
-            try:
-                if played.agent is not None and played.agent.poll() is None:
-                    stop_agent(played.agent)
-                if played.pauses is not None:
-                    played.pauses.end(rcon)
-                if played.server_run and not played.server_stop:
-                    run.stop_server_run(rcon)
-                rcon.command(f"tp {PLAYER} {run.SPAWN_POSE}")
-                restore_session(rcon)
-            finally:
-                for command in (*WORLD_SETTINGS, "gamerule immediate_respawn false", "scoreboard objectives remove deaths"):
-                    rcon.command(command)
+            with run.Rcon() as cleanup:  # not the polling connection, which Ctrl-C or a dropped connection may have cut
+                try:
+                    if played.agent is not None and played.agent.poll() is None:
+                        stop_agent(played.agent)
+                    if played.pauses is not None:
+                        played.pauses.end(cleanup)
+                    if played.server_run and not played.server_stop:
+                        run.stop_server_run(cleanup)
+                    cleanup.command(f"tp {PLAYER} {run.SPAWN_POSE}")
+                    restore_session(cleanup)
+                finally:
+                    for command in (*WORLD_SETTINGS, "gamerule immediate_respawn false", "scoreboard objectives remove deaths"):
+                        cleanup.command(command)
     return finish(area, arm, seconds, played)
 
 
