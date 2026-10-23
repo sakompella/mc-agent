@@ -124,13 +124,14 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		expect(trace.find((line) => line.kind === "execution" && line.execution === job)?.parent).toBe(call("program_run")?.span ?? "none");
 		expect(trace.some((line) => line.kind === "execution" && line.parent === call("repl_eval")?.span)).toBe(true);
 		expect(trace.find((line) => line.kind === "game-action" && line.name === "say")).toMatchObject({ parent: call("say")?.span, status: "ok" });
-		expect(trace.find((line) => line.kind === "papercut")).toMatchObject({ span: call("papercut")?.span, attrs: { summary: "walk has no way to say how far", sdk: "0.1.0" } });
+		expect(trace.find((line) => line.kind === "papercut")).toMatchObject({ parent: call("papercut")?.span, attrs: { summary: "walk has no way to say how far", sdk: "0.1.0" } });
+		expect(new Set(trace.map((line) => line.span)).size).toBe(trace.length);
 
 		const { layout } = t.runtime;
 		const [papercut, ...more] = readFileSync(layout.papercuts, "utf8").trim().split("\n").map((line) => JSON.parse(line));
 
 		expect(more).toEqual([]);
-		expect(papercut).toEqual({ run: "run-1", execution: null, span: call("papercut")?.span, parent: call("papercut")?.parent, program: null, sdk: "0.1.0", at: expect.any(String), summary: "walk has no way to say how far", expected: "a distance", happened: "only Applied", reproduce: null });
+		expect(papercut).toEqual({ run: "run-1", execution: null, span: trace.find((line) => line.kind === "papercut")?.span, parent: call("papercut")?.span, program: null, sdk: "0.1.0", at: expect.any(String), summary: "walk has no way to say how far", expected: "a distance", happened: "only Applied", reproduce: null });
 
 		const manifest = JSON.parse(readFileSync(layout.manifest, "utf8"));
 

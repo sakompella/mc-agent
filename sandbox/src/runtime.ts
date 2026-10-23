@@ -126,7 +126,7 @@ export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; p
 /** A PaperCut report (#75): friction the agent met in the SDK or the harness, what it expected and what happened. */
 export type PaperCut = { summary: string; expected: string; happened: string; reproduce: string | null };
 
-/** Where a PaperCut report came from: the execution that filed it (none for the main loop) and its span. */
+/** Where a PaperCut report came from: the execution that filed it (none for the main loop), the report's own span and the span it hangs under. */
 export type PaperCutStamp = { execution: string | null; span: string; parent: string | null };
 
 /** The runtime of one run: the REPL and the jobs, run in sandbox containers through one broker, and what the main loop needs beside them. */

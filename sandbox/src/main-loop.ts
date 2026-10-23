@@ -182,7 +182,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 			"Files a PaperCut report for the user: something in the SDK or the harness got in your way (a confusing interface, a missing affordance, a suspected bug). It is stamped with the run and where you were. You cannot read reports back.",
 			Type.Object({ summary: Type.String({ minLength: 1, maxLength: 500 }), expected: Type.String({ minLength: 1, maxLength: 4000 }), happened: Type.String({ minLength: 1, maxLength: 4000 }), reproduce: Type.Optional(Type.String({ maxLength: 8000 })) }),
 			async (args, span) => {
-				await runtime.papercut({ summary: args.summary, expected: args.expected, happened: args.happened, reproduce: args.reproduce ?? null }, { execution: null, span, parent: turn });
+				await runtime.papercut({ summary: args.summary, expected: args.expected, happened: args.happened, reproduce: args.reproduce ?? null }, { execution: null, span: spanId(), parent: span });
 
 				return { text: "recorded", ok: true };
 			},
