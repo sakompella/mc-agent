@@ -1,6 +1,6 @@
 # 0045. Agent code runs in a rootless container; a broker holds every secret
 
-- Status: accepted as the direction. Built in `sandbox/`: the launcher with these flags, a broker that answers only `ping` and `log`, and the pinned seccomp profile, tested with a real container. Not built: the SDK requests, the AI APIs and the runtime that starts one broker and one container per run
+- Status: accepted as the direction
 - Date: 2026-10-22
 - Approved by: pending. The user asked for Docker or podman sandboxing on 2026-10-22; move to `human-approved/` once he approves this wording.
 
@@ -24,8 +24,8 @@ The REPL and every job run in a rootless podman container. A broker outside the 
 - The workspace mount makes podman change the owner of everything in it, so the launcher accepts a workspace only below one configured root, never through a symlink.
 - Host tools read the workspace through `podman unshare`, because its files belong to a subordinate uid.
 - The host user that runs the broker must not be able to reach root through podman. A user in the `podman` group can use the rootful socket, which is root. That is a host setting outside this repo (issue #57).
-- CPU and memory limits for runaway programs are untested.
+- CPU, memory and process limits for runaway programs are not set by this decision.
 
 ## Evidence
 
-Two probes of 2026-10-22, summarised in `docs/PROGRAMMING_AGENT.md` ("Sandbox"); their raw notes are git-ignored and local. `sandbox/test/sandbox.test.ts` repeats the checks in a real container through the launcher and the broker, and `sandbox/README.md` describes them. The first mounted only the workspace and the broker socket: the broker answered, RCON and host loopback were unreachable, and the repo's `.env`, the site settings, `~/.ssh` and the podman socket were absent. The second also mounted the rootful socket on purpose, as a negative test: it refused every connection, and with the stricter profile nested user and mount namespaces and mounts failed (`ENOSYS`). Podman's default profile allowed them.
+Two probes of 2026-10-22, recorded in `docs/results/2026-10-22-sandbox-probes.md`; their raw notes are git-ignored and local. `sandbox/test/sandbox.test.ts` repeats the checks in a real container through the launcher and the broker, and `sandbox/README.md` describes them. The first mounted only the workspace and the broker socket: the broker answered, RCON and host loopback were unreachable, and the repo's `.env`, the site settings, `~/.ssh` and the podman socket were absent. The second also mounted the rootful socket on purpose, as a negative test: it refused every connection, and with the stricter profile nested user and mount namespaces and mounts failed (`ENOSYS`). Podman's default profile allowed them.

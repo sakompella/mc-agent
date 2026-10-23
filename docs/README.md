@@ -6,7 +6,7 @@ Each file answers one question.
 | --- | --- |
 | [adr/](adr/README.md) | What was decided, and who approved it? |
 | [AGENT_DESIGN.md](AGENT_DESIGN.md) | What shape does the agent have, and why? |
-| [PROGRAMMING_AGENT.md](PROGRAMMING_AGENT.md) | What is the planned programming agent, what exists for it, and what comes first? |
+| [PROGRAMMING_AGENT.md](PROGRAMMING_AGENT.md) | What is the design of the programming agent? |
 | [CONTROL_CONTRACT.md](CONTROL_CONTRACT.md) | What must hold whenever control of `lamo` changes hands or input is sent? |
 | [STACK.md](STACK.md) | What are the server, client and bridge, and how do I watch it? |
 | [LIVE_TESTS.md](LIVE_TESTS.md) | How are agents scored in the game, what did the tests show, and which test switches exist? |

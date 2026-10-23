@@ -1,6 +1,6 @@
 # 0044. Actions report that input was sent, never its effect
 
-- Status: accepted as the direction; not built
+- Status: accepted as the direction
 - Date: 2026-10-22
 - Approved by: pending. The user decided this on 2026-10-22; move to `human-approved/` once he approves this wording.
 
