@@ -30,7 +30,7 @@ The agent is a programming agent. It writes the behaviour; the harness supplies 
 - The current agent stays the production default (ADR-0020, ADR-0021) until the new runtime passes its tests and the user makes it the default. Until then this ADR guides new work only, behind its own entry point.
 - Memory is the agent's own writable notes, programs and skills. There is no automatic skill curation and no continual harness (an earlier deferred decision, deleted 2026-10-23; git history keeps it).
 - Reused as they are: the mod's allow-list reads, frame and screen ids, chat delivery once (ADR-0033), the telemetry plugin, the pi-durable journal and compaction. Adapted: the input controller's leases and fences become the SDK's ownership layer.
-- Missing today: the REPL, jobs, sandbox, forks, the AI APIs, PaperCut, span ids in run logs, a mod-side control session.
+- Built so far: the sandbox launcher, a broker with `ping` and `log`, and the seccomp profile (`sandbox/`). Missing: the SDK, the REPL, jobs, forks, the AI APIs, PaperCut, span ids in run logs, a mod-side control session.
 - Measurement keeps liveeval's discipline: fixed scenes, server-side scoring the agent never sees, and a comparison against the controller agent on the same host.
 
 ## Evidence

@@ -2,7 +2,7 @@
 
 Where agent-written code will run, and the one process it may talk to. This is the first slice of the programming agent (`docs/PROGRAMMING_AGENT.md`, ADR-0045): a launcher, a broker and a pinned seccomp profile. Nothing here talks to the game or to a model yet.
 
-It is a package at the repo root because it is runtime plumbing beside `agent-ts/`, not part of today's agent, and it is TypeScript on bun, so it does not belong in `tools/` (shell and Python).
+It is a package at the repo root because it is runtime plumbing beside `agent-ts/`, not part of the controller agent, and it is TypeScript on bun, so it does not belong in `tools/` (shell and Python).
 
 ```
 src/seccomp.ts     the hardened seccomp profile, generated from the vendored container-libs profile
