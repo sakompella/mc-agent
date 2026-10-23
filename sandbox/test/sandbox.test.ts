@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { checkPodman, refusalOfMapping, ROOTFUL_SOCKET, WORKSPACE_MOUNT } from "../src/launcher.ts";
+import { Result } from "better-result";
+import { checkPodman, launcherPodman, loadImage, refusalOfMapping, ROOTFUL_SOCKET, WORKSPACE_MOUNT } from "../src/launcher.ts";
 
 const IMAGE = process.env.LAMO_SANDBOX_TEST_IMAGE ?? "docker.io/library/python:3.13-alpine";
 
@@ -376,6 +377,43 @@ describe.skipIf(skip !== null)("a pause process planted in the launcher's own st
 
 		expect(refused.isErr() && refused.error.message).toContain(`container uid 1000 maps to host uid ${HOST_UID}`);
 	});
+});
+
+/** A new launcher state directory, which gets a store and a pause process of its own on first use. */
+const freshState = (): string => {
+	const state = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-state-"));
+
+	chmodSync(state, 0o700);
+
+	return state;
+};
+
+/** Stop the pause process podman started for `state`, if it is still there, and remove the state with the subordinate-owned files in its store. */
+const removeState = async (state: string): Promise<void> => {
+	const pauseFile = join(state, "run", "libpod", "tmp", "pause.pid");
+
+	if (existsSync(pauseFile)) Result.try(() => process.kill(Number(readFileSync(pauseFile, "utf8"))));
+	await unshare("rm", "-rf", state);
+};
+
+describe.skipIf(skip !== null)("loading an image", () => {
+	let state = "";
+	let tarball = "";
+
+	beforeAll(async () => {
+		state = freshState();
+		tarball = join(state, "image.tar");
+		(await launcherPodman(["save", "--output", tarball, IMAGE])).unwrap();
+	}, 120_000);
+
+	afterAll(() => removeState(state));
+
+	test("puts the images of a tarball from podman save into the store the launcher runs images from", async () => {
+		const loaded = await loadImage(tarball, hostEnv(), state);
+
+		expect(loaded.isErr() ? loaded.error.message : null).toBeNull();
+		expect((await launcherPodman(["image", "exists", IMAGE], hostEnv(), state)).isOk()).toBe(true);
+	}, 120_000);
 });
 
 /** Podman configuration that, if podman read it, would mount a host file and a host directory, set a variable, add a device, keep the host user's groups and run a hook on the host. */

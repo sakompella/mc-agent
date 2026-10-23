@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { Result } from "better-result";
 import { openTraceFile, startBroker } from "./broker.ts";
-import { type BadSpec, brokerSocketAt, hostPath, imageRef, launch, type SandboxSpec, workspaceUnder } from "./launcher.ts";
+import { type BadSpec, brokerSocketAt, hostPath, imageRef, launch, loadImage, type SandboxSpec, workspaceUnder } from "./launcher.ts";
 import { hardenedText, pinTag } from "./seccomp.ts";
 
 const USAGE = `usage:
@@ -16,7 +16,8 @@ const USAGE = `usage:
                                    run COMMAND in a sandbox container; exit with its status.
                                    DIR for --workspace must be a real directory below --workspace-root: podman
                                    changes the owner of all of it. --docs is mounted read-only.
-                                   PATH for --socket must be a unix socket, not a symlink to one`;
+                                   PATH for --socket must be a unix socket, not a symlink to one
+  bun src/cli.ts load TARBALL      load the images of a tarball from podman save into the store the launcher runs images from`;
 
 const { positionals, values } = parseArgs({
 	allowPositionals: true,
@@ -99,6 +100,16 @@ const runLaunch = async (): Promise<number> => {
 	return await proc.value.exited;
 };
 
+const runLoad = async (tarball: string | undefined): Promise<number> => {
+	if (tarball === undefined) return failed(USAGE);
+	const loaded = await loadImage(tarball);
+
+	if (loaded.isErr()) return failed(loaded.error.message);
+	process.stdout.write(loaded.value);
+
+	return 0;
+};
+
 const run = (): Promise<number> | number => {
 	switch (command) {
 		case "seccomp":
@@ -109,6 +120,8 @@ const run = (): Promise<number> | number => {
 			return runBroker();
 		case "launch":
 			return runLaunch();
+		case "load":
+			return runLoad(rest[0]);
 		default:
 			return failed(USAGE);
 	}
