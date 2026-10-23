@@ -54,7 +54,7 @@ const eachLine = async (stream: ReadableStream<Uint8Array>, onLine: (line: strin
 /**
  * The run's REPL: one worker (`repl-worker.ts`) in a container of its own, started at the first evaluation and kept, so its state lives across evaluations.
  * Each evaluation is an execution of its own, so control is granted to that evaluation and to nothing else. One evaluation runs at a time.
- * An evaluation that times out, is cancelled or is superseded is answered at once, after its execution ended: its control is revoked and its connections closed, so none of its input applies after, whatever of its code goes on running.
+ * An evaluation that times out, is cancelled or is superseded is answered at once, after its control was revoked, and its execution ends: only a newer evaluation's execution can get control, so none of its input applies after, whatever of its code goes on running.
  * A worker that does not answer after a timeout or a cancel is killed, and the next evaluation starts a new one, with no state.
  */
 export const startRepl = (host: Host): Repl => {
@@ -73,6 +73,12 @@ export const startRepl = (host: Host): Repl => {
 	};
 
 	const failed = (kind: NonNullable<EvalResult["error"]>["kind"], message: string): Omit<EvalResult, "elapsedMs"> => ({ ok: false, result: null, logs: [], error: { kind, message }, activeActions: [] });
+
+	/** Ends an evaluation's execution. Its control is revoked when this resolves; its connections close at once, without waiting for its model calls to settle. */
+	const retire = async (evaluation: Evaluation): Promise<void> => {
+		await host.revoke(evaluation.execution);
+		void host.end(evaluation.execution);
+	};
 
 	const stopWorker = async (live: Worker): Promise<void> => {
 		if (active !== live) return;
@@ -124,7 +130,7 @@ export const startRepl = (host: Host): Repl => {
 			await stopWorker(live);
 
 			if (newest === null) return;
-			await host.end(newest.execution);
+			await retire(newest);
 			answer(newest, failed("exception", `the REPL process ended (exit ${code}); its state is gone`));
 		});
 
@@ -153,11 +159,11 @@ export const startRepl = (host: Host): Repl => {
 		const live = active;
 
 		live?.results.delete(evaluation.n);
-		await host.end(evaluation.execution);
+		await retire(evaluation);
 		const stuck = kind !== "superseded" && live !== null && !(await answers(live));
 
 		if (stuck) await stopWorker(live);
-		answer(evaluation, failed(kind, stuck ? `${message}; the REPL did not answer, so it was killed, and its state is gone` : `${message}; its code may still be running in the REPL, but its execution has ended, so none of its SDK calls is answered`));
+		answer(evaluation, failed(kind, stuck ? `${message}; the REPL did not answer, so it was killed, and its state is gone` : `${message}; its code may still be running in the REPL, but its execution has ended, so its SDK calls are refused`));
 	};
 
 	return {
@@ -179,7 +185,7 @@ export const startRepl = (host: Host): Repl => {
 
 			newest = evaluation;
 
-			if (previous !== null) await (previous.done ? host.end(previous.execution) : abandon(previous, "superseded", "a newer evaluation superseded this one"));
+			if (previous !== null) await (previous.done ? retire(previous) : abandon(previous, "superseded", "a newer evaluation superseded this one"));
 			worker ??= startWorker();
 			const live = await worker;
 
@@ -221,7 +227,7 @@ export const startRepl = (host: Host): Repl => {
 
 			if (last !== null) {
 				active?.results.delete(last.n);
-				await host.end(last.execution);
+				await retire(last);
 				answer(last, failed("cancelled", "the REPL stopped"));
 			}
 

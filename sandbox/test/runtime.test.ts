@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import { deciderModel } from "../../agent-ts/src/policy/decider.ts";
 import type { EvalRequest } from "../src/repl.ts";
 import { type SimRuntime, simRuntime } from "./support.ts";
 
@@ -242,6 +243,31 @@ describe("jobs, against the game simulator", () => {
 		await waitFor(() => t.sim.heldKeys.length > 0);
 		expect((await t.runtime.repl.eval(evaluation(`import { mcsdk } from "mcsdk"; (await mcsdk.core.control.status())`, { takeControl: true }))).unwrap()).toMatchObject({ result: { ok: true, value: { held: true } } });
 		expect(await t.runtime.program.ended(first.job)).toMatchObject({ state: "preempted" });
+	});
+});
+
+describe("a job's spend", () => {
+	test("is what its own paid model calls cost, a billed malformed answer included, and not another job's", async () => {
+		const decisions = Bun.serve({
+			port: 0,
+			fetch: async (request) => {
+				const malformed = (await request.text()).includes("malformed");
+
+				return Response.json({ answers: { decision: { probabilities: malformed ? { other: 1 } : { left: 0.8, right: 0.2 } } }, usage: { input_tokens: 10, output_tokens: 2, cost: 0.1 } });
+			},
+		});
+
+		const t = await simRuntime({ aiConfig: { aliases: { fast: { route: "openrouter-decider", model: deciderModel().id } } }, env: { OPENROUTER_API_KEY: "fake-secret", OPENROUTER_BASE_URL: `http://127.0.0.1:${decisions.port}` } });
+
+		t.write("decides.ts", `import { mcsdk } from "mcsdk";\n\nconst choices = { left: "go left", right: "go right" };\nconst answers = [await mcsdk.decision.query({ model: "fast", prompt: "well formed", choices }), await mcsdk.decision.query({ model: "fast", prompt: "malformed", choices })];\nconsole.log(JSON.stringify(answers.map((answer) => answer.ok || answer.error.kind)));\n`);
+		t.write("idle.ts", "await Bun.sleep(100);\n");
+		const [paid, idle] = await Promise.all(["decides.ts", "idle.ts"].map(async (program) => t.runtime.program.ended((await t.runtime.program.run(run(program, { takeControl: false }))).unwrap().job)));
+
+		expect(readFileSync(join(t.runtime.layout.blobs, paid?.stdout?.sha256 ?? ""), "utf8")).toBe(`[true,"ModelError"]\n`);
+		expect(paid?.spendUsd).toBeCloseTo(0.2, 10);
+		expect(idle?.spendUsd).toBe(0);
+		await t.stop();
+		decisions.stop(true);
 	});
 });
 

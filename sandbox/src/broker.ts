@@ -28,7 +28,7 @@ const MAX_LINE_CHARS = 64 * 1024;
  * A program the runtime registered: a REPL or a job. Its token binds one connection with `hello` and is then spent.
  * `span` is the execution's span; every request of the execution hangs under it.
  */
-type Execution = { id: string; span: string; startedAt: string; token: string | null; ended: boolean; sockets: Set<Socket>; said: number };
+type Execution = { id: string; span: string; startedAt: string; token: string | null; ended: boolean; sockets: Set<Socket>; said: number; modelCalls: Set<Promise<unknown>> };
 
 type Connection = { execution: Execution | null };
 
@@ -181,7 +181,10 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			case "llm.generate":
 			case "decision.query": {
 				if (options.ai === undefined) return { ...refused<SandboxResults>(id, { code: "unknown-alias", message: "no model aliases are configured for this run" }, request.kind), kind: "model-call" };
-				const answered = await options.ai.call(request, execution.id);
+				const calling = options.ai.call(request, execution.id);
+
+				execution.modelCalls.add(calling);
+				const answered = await calling.finally(() => execution.modelCalls.delete(calling));
 
 				return { response: answered.result.isOk() ? ok<typeof request.kind>(answered.result.value) : refusalOf(id, answered.result.error), kind: "model-call", name: request.kind, status: answered.result.isOk() ? "ok" : "refused", attrs: answered.attrs };
 			}
@@ -251,6 +254,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		await control.revoke(execution);
 
 		for (const socket of execution.sockets) socket.end(`${JSON.stringify(refusalOf(null, { code: "execution-ended", message: "this execution has ended" }))}\n`);
+		await Promise.all(execution.modelCalls);
 		write({ execution: execution.id, span: execution.span, parent: null, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: {} });
 	};
 
@@ -260,7 +264,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		switch (request.kind) {
 			case "execution.register": {
 				const token = crypto.randomUUID().replaceAll("-", "");
-				const execution: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), startedAt: now().toISOString(), token, ended: false, sockets: new Set(), said: 0 };
+				const execution: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), startedAt: now().toISOString(), token, ended: false, sockets: new Set(), said: 0, modelCalls: new Set() };
 
 				executions.set(execution.id, execution);
 				byToken.set(token, execution);
@@ -274,7 +278,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				if (execution === undefined || execution.ended) return refused(id, { code: "execution-ended", message: "no running execution has this id" }, request.kind);
 				await end(execution);
 
-				return { response: { id, ok: true, result: { ended: true } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id } };
+				return { response: { id, ok: true, result: { spendUsd: options.ai?.spentOn(execution.id) ?? 0 } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id } };
 			}
 
 			case "control.grant": {

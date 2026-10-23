@@ -37,7 +37,7 @@ export const configuredAiOptions = (raw: Static<typeof AiConfig>, records: strin
 			models.setProvider(createProvider({ id: "gpt", models: [...previous, target], auth: { apiKey: { name: "endpoint key", resolve: async () => ({ auth: { apiKey } }) } }, api: openAIResponsesApi() }));
 			aliases[name] = { ...alias, kind: "llm", paid: false, target };
 		} else {
-			const provider = deciderProvider({ apiKey: () => required("OPENROUTER_API_KEY") });
+			const provider = deciderProvider({ baseUrl: env.OPENROUTER_BASE_URL, apiKey: () => required("OPENROUTER_API_KEY") });
 			models.setProvider(provider);
 			const target = models.getModelOfType("classifier", provider.id, alias.model);
 

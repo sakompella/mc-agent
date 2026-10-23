@@ -87,7 +87,8 @@ export type SandboxResults = AiResults & {
 
 export type RuntimeResults = {
 	"execution.register": { execution: string; token: string };
-	"execution.end": { ended: true };
+	/** What the execution's paid model calls cost, in US dollars, once every call it had in flight settled. */
+	"execution.end": { spendUsd: number };
 	/** The execution that held control before, if any. Its input in flight was refused and its keys released. */
 	"control.grant": { previous: string | null };
 	/** Whether the execution held control until now. */

@@ -20,6 +20,7 @@ export type BlobRef = { sha256: string; bytes: number };
 /**
  * What a job keeps (#75). `program` is its path in the workspace and `sourceHash` names the exact source that ran, kept as a blob; it is null until the job's process read it.
  * `stdout`, `stderr` and `log` (its log lines from the trace, as JSON lines) are blobs once the job has ended. `controlHeld` holds each span of time it held control, in UTC.
+ * `spendUsd` is what its paid model calls cost, in US dollars, from the broker's accounting once they settled; it is 0 until the job has ended.
  */
 export type JobRecord = {
 	job: string;
@@ -150,7 +151,8 @@ export const startPrograms = (host: Host): Programs => {
 	const finish = async (job: Job, exit: NonNullable<JobRecord["exit"]>): Promise<void> => {
 		const endedAt = now();
 
-		await host.end(job.record.job);
+		const spendUsd = await host.end(job.record.job);
+
 		closeControl(job, endedAt);
 		const log = host.logOf(job.record.job);
 
@@ -163,6 +165,7 @@ export const startPrograms = (host: Host): Programs => {
 			stdout: host.blob(job.stdout.text()),
 			stderr: host.blob(job.stderr.text()),
 			log: host.blob(log.map((line) => `${JSON.stringify(line)}\n`).join("")),
+			spendUsd,
 		};
 		save(job);
 		job.settle(job.record);

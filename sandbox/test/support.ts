@@ -9,7 +9,7 @@ import { type Broker, startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
 import { Result } from "better-result";
 import { type Container, hostPath, imageRef, LAUNCHER_STATE, podmanConfigFiles, podmanEnv, SDK_MOUNT, stateDirAt, WORKSPACE_MOUNT } from "../src/launcher.ts";
-import { type Launch, type Runtime, runLayout, startRuntime } from "../src/runtime.ts";
+import { type Launch, type Runtime, type RuntimeOptions, runLayout, startRuntime } from "../src/runtime.ts";
 import { type Json, openTraceFile, readTraceFile, type TraceFile, type TraceLine } from "../src/trace.ts";
 
 export const SANDBOX_DIR = join(import.meta.dir, "..");
@@ -149,8 +149,8 @@ export type Started = { command: readonly string[]; container: Container<"pipe">
 
 export type SimRuntime = { root: string; sim: GameSim; runtime: Runtime; started: Started[]; write: (program: string, source: string) => void; stop: () => Promise<void> };
 
-/** A runtime whose REPL and jobs are host processes, against agent-ts's game simulator in real time. Programs import `mcsdk` through a `node_modules` beside the run. */
-export const simRuntime = async (): Promise<SimRuntime> => {
+/** A runtime whose REPL and jobs are host processes, against agent-ts's game simulator in real time, with the model table and route variables in `more`. Programs import `mcsdk` through a `node_modules` beside the run. */
+export const simRuntime = async (more: Pick<RuntimeOptions, "aiConfig" | "env"> = {}): Promise<SimRuntime> => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
 
 	mkdirSync(join(root, "node_modules"));
@@ -159,7 +159,7 @@ export const simRuntime = async (): Promise<SimRuntime> => {
 
 	void sim.start();
 	const started: Started[] = [];
-	const runtime = (await startRuntime({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, launch: hostLaunch(started) })).unwrap();
+	const runtime = (await startRuntime({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, launch: hostLaunch(started), ...more })).unwrap();
 
 	return {
 		root,

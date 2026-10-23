@@ -75,8 +75,8 @@ export type Host = {
 	readonly layout: RunLayout;
 	/** A new execution and the token its process binds its broker connection with. */
 	register(): Promise<Result<{ execution: string; token: ExecutionToken }, RuntimeFailed>>;
-	/** Ends an execution: its connections are refused and closed, and its control, if it held it, revoked. */
-	end(execution: string): Promise<void>;
+	/** Ends an execution: its control, if it held it, is revoked, and its connections are refused and closed. Resolves with what its paid model calls cost, in US dollars, once they settled; 0 for an execution that had ended. */
+	end(execution: string): Promise<number>;
 	/** Gives control to `execution`. A job that held it is preempted. */
 	takeControl(execution: string): Promise<Result<void, RuntimeFailed>>;
 	/** Takes control from `execution` if it holds it: the fence moves, so none of its input in flight applies, and its keys are released. */
@@ -174,7 +174,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		run: options.run,
 		layout,
 		register: async () => (await askRuntime<"execution.register">(layout.runtimeSocket, { id: id(), kind: "execution.register" })).andThen(({ execution, token }) => executionToken(token).map((parsed) => ({ execution, token: parsed })).mapError((error) => new RuntimeFailed({ message: error.message }))),
-		end: async (execution) => void (await askRuntime<"execution.end">(layout.runtimeSocket, { id: id(), kind: "execution.end", execution })),
+		end: async (execution) => (await askRuntime<"execution.end">(layout.runtimeSocket, { id: id(), kind: "execution.end", execution })).map(({ spendUsd }) => spendUsd).unwrapOr(0),
 		takeControl: async (execution) => {
 			const at = new Date().toISOString();
 
