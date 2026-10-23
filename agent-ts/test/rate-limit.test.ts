@@ -4,22 +4,33 @@ import * as gs from "@hegeldev/hegel/generators";
 import { createModels } from "@earendil-works/pi-ai";
 import { claudeProvider } from "../src/claude.ts";
 import { RATE_LIMIT_POLICY, type RateLimitHooks, rateLimitedFetch, retryAfterMs } from "../src/rate-limit.ts";
+import { VirtualClock } from "../src/clock.ts";
 import { inModelCall, type Span, type Trace, tracedFetch } from "../src/trace.ts";
 
 /** A refusal as the fake service sends it: the status, and the `Retry-After` seconds when it names one. */
 type Refused = { status: 429 | 529; retryAfterS: number | null };
 
-/** A clock that moves only when the fake sleep waits, a trace on it, and hooks that keep what they were told. */
-const onManualClock = () => {
-	let now = 0;
-	const spans: Span[] = [];
-	const trace: Trace = { now: () => now, write: (span) => spans.push(span) };
-	const waits: number[] = [];
-	const givenUp: number[] = [];
-	const hooks: RateLimitHooks = { onWait: ({ waitMs }) => waits.push(waitMs), onGiveUp: ({ limitedForMs }) => givenUp.push(limitedForMs) };
-	const sleep = async (ms: number) => void (now += ms);
+const BOUND_MS = 180_000;
+const POLICY = { ...RATE_LIMIT_POLICY, maxPauseMs: BOUND_MS };
 
-	return { trace, spans, waits, givenUp, hooks, sleep };
+/** A virtual clock, a trace on it, and hooks that keep what they were told, each with the time it was told. */
+const onVirtualClock = () => {
+	const clock = new VirtualClock();
+	const spans: Span[] = [];
+	const trace: Trace = { now: clock.now, write: (span) => spans.push(span) };
+	const told: [string, number][] = [];
+	const waits: number[] = [];
+
+	const hooks: RateLimitHooks = {
+		onPause: () => told.push(["pause", clock.now()]),
+		onWait: ({ waitMs }) => waits.push(waitMs),
+		onResume: (pausedMs) => told.push(["resume", pausedMs]),
+		onGiveUp: () => told.push(["give-up", clock.now()]),
+	};
+
+	const sleep = (ms: number) => clock.sleep(ms);
+
+	return { clock, trace, spans, told, waits, hooks, sleep };
 };
 
 /** A service that answers each request with the next of `script`: a refusal, or 200 "ok" for null and once the script has run out. */
@@ -41,68 +52,83 @@ const service = (script: readonly (Refused | null)[]) => {
 	return { send, bodies };
 };
 
-const refusedGen = gs.composite((tc): Refused => ({ status: tc.draw(gs.sampledFrom([429, 529] as const)), retryAfterS: tc.draw(gs.oneOf(gs.just(null), gs.integers({ minValue: 0, maxValue: 120 }))) }));
+const ask = (fetch: typeof globalThis.fetch, trace: Trace, body: string, signal?: AbortSignal) => inModelCall(trace, "mind", null, () => fetch("http://model.test", { method: "POST", body, signal }));
+
+const refusedGen = gs.composite((tc): Refused => ({ status: tc.draw(gs.sampledFrom([429, 529] as const)), retryAfterS: tc.draw(gs.oneOf(gs.just(null), gs.integers({ minValue: 0, maxValue: 240 }))) }));
 
 describe("rateLimitedFetch", () => {
-	test("refusals are waited out, Retry-After when named and doubling waits otherwise, and the caller gets the answer; past the bound it gets the refusal", async () => {
+	test("refusals are waited out, Retry-After when named and doubling waits otherwise; the refusal comes back only once the run was paused for the whole bound", async () => {
 		await hegel.testAsync(async (tc) => {
-			const refusals = tc.draw(gs.arrays(refusedGen, { maxSize: 8 }));
-			const { trace, spans, waits, givenUp, hooks, sleep } = onManualClock();
+			const refusals = tc.draw(gs.arrays(refusedGen, { maxSize: 10 }));
+			const { clock, trace, spans, told, waits, hooks, sleep } = onVirtualClock();
 			const { send, bodies } = service(refusals);
-			const response = await inModelCall(trace, "mind", null, () => rateLimitedFetch(send, hooks, { trace, sleep })("http://model.test", { method: "POST", body: "same" }));
+			const pending = ask(rateLimitedFetch(send, hooks, { policy: POLICY, trace, sleep }), trace, "same");
+			await clock.advance(10 * BOUND_MS);
+			const response = await pending;
+			const asked = refusals.map((refused, i) => (refused.retryAfterS === null ? Math.min(POLICY.maxWaitMs, POLICY.firstWaitMs * 2 ** i) : refused.retryAfterS * 1000));
+			const gaveUp = asked.reduce((sum, ms) => sum + ms, 0) > BOUND_MS;
 
-			const expected: number[] = [];
-			let waited = 0;
-			let gaveUp = false;
-
-			for (const [i, refused] of refusals.entries()) {
-				const wait = refused.retryAfterS === null ? Math.min(RATE_LIMIT_POLICY.maxWaitMs, RATE_LIMIT_POLICY.firstWaitMs * 2 ** i) : refused.retryAfterS * 1000;
-
-				if (waited + wait > RATE_LIMIT_POLICY.giveUpAfterMs) {
-					gaveUp = true;
-					break;
-				}
-
-				expected.push(wait);
-				waited += wait;
-			}
-
-			expect(waits).toEqual(expected);
-			expect(spans.map((s) => (s.span === "rate-limit" ? [s.service, s.ms] : null))).toEqual(expected.map((ms) => ["mind", ms]));
-			expect(bodies).toEqual(Array.from({ length: expected.length + 1 }, () => "same"));
-			expect(givenUp).toEqual(gaveUp ? [waited] : []);
-			expect(response.status).toBe(gaveUp ? refusals[expected.length]!.status : 200);
+			expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(gaveUp ? BOUND_MS : asked.reduce((sum, ms) => sum + ms, 0));
+			expect(waits.every((ms, i) => ms <= asked[i]!)).toBe(true);
+			expect(spans.flatMap((s) => (s.span === "rate-limit" ? [s.ms] : []))).toEqual(waits);
+			expect(bodies.every((body) => body === "same")).toBe(true);
+			expect(told.filter(([what]) => what === "give-up")).toEqual(gaveUp ? [["give-up", BOUND_MS]] : []);
+			expect(response.status).toBe(gaveUp ? refusals[bodies.length - 1]!.status : 200);
 		});
 	});
 
-	test("a service refused for the whole bound is given up on, a new request of it at once, and an answer starts the count again", async () => {
-		const { trace, waits, givenUp, hooks, sleep } = onManualClock();
-		const { send } = service([{ status: 429, retryAfterS: 180 }, { status: 429, retryAfterS: null }, { status: 429, retryAfterS: null }, null, { status: 529, retryAfterS: null }]);
-		const fetch = rateLimitedFetch(send, hooks, { trace, sleep });
-		const statuses: number[] = [];
-
-		for (const body of ["a", "b", "c", "d"]) statuses.push((await inModelCall(trace, "mind", null, () => fetch("http://model.test", { method: "POST", body }))).status);
-
-		expect(statuses).toEqual([429, 429, 200, 200]);
-		expect(waits).toEqual([180_000, 2_000]);
-		expect(givenUp).toEqual([180_000, 180_000]);
+	test("a Retry-After past the bound waits until the bound, then gives the refusal back without sending the request again", async () => {
+		const { clock, trace, told, hooks, sleep } = onVirtualClock();
+		const { send, bodies } = service([{ status: 529, retryAfterS: 181 }]);
+		const pending = ask(rateLimitedFetch(send, hooks, { policy: POLICY, trace, sleep }), trace, "a");
+		await clock.advance(BOUND_MS);
+		expect((await pending).status).toBe(529);
+		expect(bodies).toEqual(["a"]);
+		expect(told).toEqual([["pause", 0], ["resume", BOUND_MS], ["give-up", BOUND_MS]]);
 	});
 
-	test("each service has its own count: one refused for the whole bound does not end the waits of another", async () => {
-		const { trace, waits, givenUp, hooks, sleep } = onManualClock();
-		const { send } = service([{ status: 429, retryAfterS: 180 }, { status: 429, retryAfterS: null }, { status: 429, retryAfterS: null }]);
-		const fetch = rateLimitedFetch(send, hooks, { trace, sleep });
-		const mind = await inModelCall(trace, "mind", null, () => fetch("http://model.test", { method: "POST", body: "a" }));
-		const movement = await inModelCall(trace, "movement-careful-sonnet", "f00d", () => fetch("http://model.test", { method: "POST", body: "b" }));
-		expect([mind.status, movement.status]).toEqual([429, 200]);
-		expect(waits).toEqual([180_000, 2_000]);
-		expect(givenUp).toEqual([180_000]);
+	test("refusals that name no wait are given up on at the bound, not when the next doubled wait would pass it", async () => {
+		const { clock, trace, told, hooks, sleep } = onVirtualClock();
+		const { send } = service(Array.from({ length: 20 }, () => ({ status: 429 as const, retryAfterS: null })));
+		const pending = ask(rateLimitedFetch(send, hooks, { policy: POLICY, trace, sleep }), trace, "a");
+		await clock.advance(BOUND_MS);
+		expect((await pending).status).toBe(429);
+		expect(told.at(-1)).toEqual(["give-up", BOUND_MS]);
+	});
+
+	test("the bound is the run's paused time in all: separate pauses add up, and an answer between them does not start it again", async () => {
+		const { clock, trace, told, hooks, sleep } = onVirtualClock();
+		const { send } = service([{ status: 429, retryAfterS: 100 }, null, { status: 429, retryAfterS: 100 }]);
+		const fetch = rateLimitedFetch(send, hooks, { policy: POLICY, trace, sleep });
+		const first = ask(fetch, trace, "a");
+		await clock.advance(100_000);
+		expect((await first).status).toBe(200);
+		await clock.advance(50_000);
+		const second = ask(fetch, trace, "b");
+		await clock.advance(BOUND_MS);
+		expect((await second).status).toBe(429);
+		expect(told).toEqual([["pause", 0], ["resume", 100_000], ["pause", 150_000], ["resume", BOUND_MS], ["give-up", 230_000]]);
+	});
+
+	test("a pause lasts until its longest wait ends, even when that request was aborted", async () => {
+		const { clock, trace, told, hooks, sleep } = onVirtualClock();
+		const { send } = service([{ status: 429, retryAfterS: 30 }, { status: 429, retryAfterS: 5 }]);
+		const abortable = (ms: number, signal?: AbortSignal) => Promise.race([sleep(ms), new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason)))]);
+		const fetch = rateLimitedFetch(send, hooks, { policy: POLICY, trace, sleep: abortable });
+		const abort = new AbortController();
+		const controller = ask(fetch, trace, "instinct", abort.signal).catch((error: unknown) => String(error));
+		const mind = ask(fetch, trace, "mind");
+		await clock.advance(1_000);
+		abort.abort(new Error("call limit"));
+		await clock.advance(60_000);
+		expect([await controller, (await mind).status]).toEqual(["Error: call limit", 200]);
+		expect(told).toEqual([["pause", 0], ["resume", 30_000]]);
 	});
 
 	test("an abort ends the wait at once, and the request is not sent again", async () => {
 		const { send, bodies } = service([{ status: 429, retryAfterS: 60 }]);
 		const abort = new AbortController();
-		const pending = rateLimitedFetch(send, { onWait: () => abort.abort(new Error("turn ended")), onGiveUp: () => undefined })("http://model.test", { method: "POST", body: "x", signal: abort.signal });
+		const pending = rateLimitedFetch(send, { onPause: () => undefined, onWait: () => abort.abort(new Error("turn ended")), onResume: () => undefined, onGiveUp: () => undefined })("http://model.test", { method: "POST", body: "x", signal: abort.signal });
 		await expect(pending).rejects.toThrow("turn ended");
 		expect(bodies).toHaveLength(1);
 	});
@@ -128,7 +154,7 @@ describe("the mind through a rate-limited fetch", () => {
 			const spans: Span[] = [];
 			const trace: Trace = { now: () => performance.now(), write: (span) => spans.push(span) };
 			const waits: string[] = [];
-			const send = rateLimitedFetch(tracedFetch(trace), { onWait: ({ service }) => waits.push(service), onGiveUp: () => undefined }, { trace });
+			const send = rateLimitedFetch(tracedFetch(trace), { onPause: () => undefined, onWait: ({ service }) => waits.push(service), onResume: () => undefined, onGiveUp: () => undefined }, { trace });
 			const claude = claudeProvider({ baseUrl: `http://127.0.0.1:${server.port}`, apiKey: "not-a-key" }, trace, undefined, send);
 			const models = createModels();
 			models.setProvider(claude);

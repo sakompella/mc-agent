@@ -8,7 +8,7 @@ import { systemClock } from "../clock.ts";
 import { context as background } from "../controller.ts";
 import { CLAUDE_PROVIDER, type ClaudeEndpoint, claudeProvider, HAIKU_MEDIUM, type ModelSpec, OPUS_MEDIUM, SONNET_LOW, SONNET_MEDIUM, thinkingFields } from "../claude.ts";
 import { FrameStore } from "../frames.ts";
-import { bootId, type Instant, sessionId, text } from "../ids.ts";
+import { bootId, commandId, type Instant, sessionId, text } from "../ids.ts";
 import { REPO_ROOT } from "../paths.ts";
 import { carefulMovement, carefulReview } from "../policy/careful.ts";
 import { classifierPolicy } from "../policy/classifier.ts";
@@ -19,7 +19,7 @@ import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
 import type { ActionMode, ControllerPath, WorldPath } from "../domain.ts";
 import { type CallUsage, type ControlPolicy, type GuiPolicy, INSTINCT_CHOICE_SET, type PolicyResult, type ReviewPolicy } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
-import { rateLimitedFetch } from "../rate-limit.ts";
+import { RATE_LIMIT_POLICY, rateLimitedFetch } from "../rate-limit.ts";
 import { inModelCall, tracedFetch } from "../trace.ts";
 import { AgentRuntime } from "../runtime.ts";
 import { readStanding } from "../standing.ts";
@@ -68,7 +68,10 @@ export type EpisodeOptions = {
 	objective: string | null;
 	/** The opening message, or "" for none. A liveeval episode's is `objectiveOpening(objective)`. */
 	opening: string;
+	/** The time limit, in seconds of play: time paused for a rate limit does not count. */
 	seconds: number;
+	/** The run ends as rate-limited once it has been paused for rate limits this long in all. */
+	maxPauseMinutes: number;
 	/** The step log liveeval reads. Default: `steps.jsonl` in the run directory. */
 	log: string | null;
 	/** The mind's backend. */
@@ -165,8 +168,9 @@ const instinctModel = (instinct: InstinctBackend, claudeBaseUrl: string) => {
 
 /**
  * One live run. A liveeval episode has an objective, sent as the opening message, and ends at the time limit, when the agent claims it is
- * done, or on SIGINT or SIGTERM. An open session has no objective and ends only at the time limit or on a signal. Either ends early when a
- * model service refuses its calls for longer than the rate-limit bound; shorter refusals are waited out, each wait an event. In both, every chat
+ * done, or on SIGINT or SIGTERM. An open session has no objective and ends only at the time limit or on a signal. While a model refusal
+ * is waited out the run is paused: every key is released, no controller decides, the time limit stops, and `rate-limit-wait` and
+ * `rate-limit-resume` events say so, for the evaluator to freeze the game. Paused for `maxPauseMinutes` in all, the run ends. In both, every chat
  * message the game client receives reaches the agent once as a chat event. Every key is released at the end. The run directory gets the manifest, every model
  * call, the session events, the frames the decisions used and the agent's own sqlite store.
  */
@@ -222,18 +226,41 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 		wake = resolve;
 	});
 
+	let playLeftMs = options.seconds * 1000;
+	let playingSince: number | null = null;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let pauses = 0;
+
+	const play = (): void => {
+		playingSince = performance.now();
+		timer = setTimeout(wake, playLeftMs);
+	};
+
 	const send = rateLimitedFetch(
 		tracedFetch(trace),
 		{
-			onWait: ({ service, status, waitMs, retryAfterMs, limitedForMs }) => recorder.event("rate_limit_wait", { service, status, wait_ms: waitMs, retry_after_ms: retryAfterMs, limited_for_ms: limitedForMs }),
-			onGiveUp: ({ service, status, limitedForMs }) => {
-				recorder.event("rate_limit_give_up", { service, status, limited_for_ms: limitedForMs });
-				console.error(`${service} was refused (HTTP ${status}) for ${Math.round(limitedForMs / 1000)} s: ending the run as rate-limited`);
+			onPause: () => {
+				clearTimeout(timer);
+
+				if (playingSince !== null) playLeftMs -= performance.now() - playingSince;
+				playingSince = null;
+				pauses += 1;
+				void runtime.send({ kind: "pause", id: commandId(`rate-limit-pause-${pauses}`) }).catch(() => undefined);
+			},
+			onWait: ({ service, status, waitMs, retryAfterMs }) => recorder.event("rate-limit-wait", { service, status, wait_ms: waitMs, retry_after_ms: retryAfterMs }),
+			onResume: (pausedMs) => {
+				recorder.event("rate-limit-resume", { paused_ms: Math.round(pausedMs) });
+				void runtime.send({ kind: "resume", id: commandId(`rate-limit-resume-${pauses}`) }).catch(() => undefined);
+				play();
+			},
+			onGiveUp: ({ service, status }) => {
+				recorder.event("rate-limit-give-up", { service, status });
+				console.error(`paused for rate limits for ${options.maxPauseMinutes} min in all, the last ${service} (HTTP ${status}): ending the run as rate-limited`);
 				rateLimited = true;
 				wake();
 			},
 		},
-		{ trace },
+		{ trace, policy: { ...RATE_LIMIT_POLICY, maxPauseMs: options.maxPauseMinutes * 60_000 } },
 	);
 
 	const models = createModels();
@@ -414,7 +441,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 
 	console.error(`run: ${dir}\nmind: ${options.mind}\naction mode: ${runtime.state.control.actionMode} (instinct ${options.instinct}, movement ${options.movement})\nscreen state from the mod: ${runtime.state.screen.hud === null ? "not reported" : "reported"}\nheight grid: ${options.heightGrid ? "on" : "off"}\nheight grid names: ${options.gridNames ? "on" : "off"}\nheight grid ahead: ${options.gridAhead ?? "mod default"}\nheight grid from: ${options.gridFrom}\ncrosshair: ${options.crosshair ? "on" : "off"}\nentities: ${options.entities ? "on" : "off"}\nstop hands back: ${options.stopHandsBack ? "on" : "off"}\nscan hands back: ${options.scanHandsBackDegrees ?? "off"}\nlook around: ${options.lookAround ? "on" : "off"}\nreconsider ends turn: ${options.reconsiderEndsTurn ? "on" : "off"}\npng level: ${options.pngLevel ?? "mod default"}`);
 
-	const timer = setTimeout(wake, options.seconds * 1000);
+	play();
 	await ended;
 	clearTimeout(timer);
 	const outcome: EpisodeOutcome = stopped ? "stopped" : rateLimited ? "rate-limited" : claimed ? "reached" : "time";
