@@ -37,8 +37,6 @@ DEFAULT_RETRIES = 2
 DEFAULT_RCON_WAIT_MIN = 15
 PROBE_INTERVAL_S = 10
 REJOIN_AFTER_S = 60  # RCON is back but `lamo` is not: the client sat through the outage on a disconnect screen
-RATE_LIMIT_WAIT_S = (120, 900)  # first wait and cap after a run the agent's model service rate-limited; each wait doubles
-RATE_LIMIT_GIVE_UP_S = 3600  # rate-limited runs this long in a row stop the batch
 
 
 class ServerDown(Exception):
@@ -46,7 +44,7 @@ class ServerDown(Exception):
 
 
 class RateLimited(Exception):
-    """The agent's model calls stayed rate-limited for RATE_LIMIT_GIVE_UP_S."""
+    """The agent's model calls stayed rate-limited for `run.RATE_LIMIT_GIVE_UP_S`."""
 
 
 @dataclass(frozen=True)
@@ -208,7 +206,7 @@ def execute(
     rows = [row for row in load_rows(out) if row.get("set", run.site_env.DEFAULT_SET) == run.SET.name]
     steps = plan(chosen.name, list(scenes), list(arms), passes)
     total = len(steps)
-    limited_for, limit_wait = 0.0, RATE_LIMIT_WAIT_S[0]
+    limited_for, limit_wait = 0.0, run.RATE_LIMIT_WAIT_S[0]
     for number, (key, place) in enumerate(steps, start=1):
         layout, scene = scenes[key.layout]
         arm = arms[key.arm]
@@ -242,13 +240,13 @@ def execute(
                 raise bug  # an evaluator bug, not a bad run: retrying it for every layout would only repeat it
             log(f"[{number}/{total}] {layout.id} pass {key.pass_no} {arm.label} attempt {attempt}: {outcome}")
             if row["failure"] is None or row["failure"]["kind"] != "rate-limit":
-                limited_for, limit_wait = 0.0, RATE_LIMIT_WAIT_S[0]
+                limited_for, limit_wait = 0.0, run.RATE_LIMIT_WAIT_S[0]
                 continue
-            if limited_for + limit_wait > RATE_LIMIT_GIVE_UP_S:
+            if limited_for + limit_wait > run.RATE_LIMIT_GIVE_UP_S:
                 raise RateLimited(f"the agent's model calls were rate-limited for {limited_for / 60:.0f} min")
             log(f"rate-limited, waiting {limit_wait / 60:g} min")
             sleep(limit_wait)
-            limited_for, limit_wait = limited_for + limit_wait, min(limit_wait * 2, RATE_LIMIT_WAIT_S[1])
+            limited_for, limit_wait = limited_for + limit_wait, min(limit_wait * 2, run.RATE_LIMIT_WAIT_S[1])
     done, failures = tally(rows)
     wanted = {key for key, _ in steps}
     return Counter(ok=len(wanted & done), exhausted=len({k for k in wanted if k not in done and failures[k] > retries}))

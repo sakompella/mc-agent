@@ -28,7 +28,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
@@ -173,6 +173,8 @@ def write_positions(path: Path, started_wall: float, samples: list[Sample], scen
 
 
 RATE_LIMITED = re.compile(r"^429\b|\bHTTP 429\b|rate_limit_error")
+RATE_LIMIT_WAIT_S = (120, 900)  # first wait and cap after a run the agent's model service rate-limited; each wait doubles
+RATE_LIMIT_GIVE_UP_S = 3600  # rate-limited runs this long in a row stop a batch
 
 
 def rate_limited_calls(run_dir: Path) -> int:
@@ -194,6 +196,19 @@ def result_status(result: dict) -> str:
     """`rate-limited` for a run that is not a valid score, because a model service refused some of its requests or the agent ended it as
     rate-limited; else `ok`."""
     return "rate-limited" if (result.get("rate_limited_calls") or 0) > 0 or result.get("agent_outcome") == "rate-limited" else "ok"
+
+
+def retry_rate_limited(attempt: Callable[[], dict], retries: int, sleep: Callable[[float], None] = time.sleep, log: Callable[[str], None] = lambda text: print(text, file=sys.stderr, flush=True)) -> dict:
+    """Runs `attempt`, and while its result is rate-limited (`result_status`) and retries are left, waits as `compare` does (2 minutes, doubling
+    up to 15) and runs it again. Returns the last result; the rate-limited ones stay in their run directories."""
+    result, wait = attempt(), RATE_LIMIT_WAIT_S[0]
+    for _ in range(retries):
+        if result_status(result) != "rate-limited":
+            break
+        log(f"rate-limited ({result.get('rate_limited_calls')} refused model calls, {result['run_dir']}): running it again in {wait / 60:g} min")
+        sleep(wait)
+        result, wait = attempt(), min(wait * 2, RATE_LIMIT_WAIT_S[1])
+    return result
 
 
 def log_stats(path: str) -> dict:
@@ -810,6 +825,7 @@ def main() -> None:
     parser.add_argument("--human", metavar="PLAYER", help="early_game scenes only: a person plays the task as this test name (human_ and up to 10 lowercase letters or digits), and no agent runs")
     parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--mode cruise --instinct haiku"')
     parser.add_argument("--agent-cmd", default=shlex.join(DEFAULT_AGENT_CMD), help="the agent to score, run from the repository root")
+    parser.add_argument("--retry-rate-limited", type=int, default=0, metavar="N", help="run a rate-limited run again up to N times, after a wait of 2 minutes that doubles up to 15 (default 0)")
     args = parser.parse_args()
     if args.scene == "restore":
         with arena_lock(), Rcon() as rcon:
@@ -820,13 +836,14 @@ def main() -> None:
     if scene.family in TARGETLESS:
         from liveeval import early_game  # imports this module
 
-        print(json.dumps(early_game.run_cli(scene, args)))
+        print(json.dumps(retry_rate_limited(lambda: early_game.run_cli(scene, args), args.retry_rate_limited)))
         return
     if args.task or args.human:
         raise SystemExit(f"--task and --human are for the {', '.join(TARGETLESS)} family")
     if args.objective:
         scene = replace(scene, objective=args.objective)
-    print(json.dumps(run_scene(scene, agent_label(agent_cmd, args.label), 60 if args.seconds is None else args.seconds, agent_cmd, shlex.split(args.agent_args))))
+    label, seconds, agent_args = agent_label(agent_cmd, args.label), 60 if args.seconds is None else args.seconds, shlex.split(args.agent_args)
+    print(json.dumps(retry_rate_limited(lambda: run_scene(scene, label, seconds, agent_cmd, agent_args), args.retry_rate_limited)))
 
 
 if __name__ == "__main__":

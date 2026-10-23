@@ -229,7 +229,7 @@ class Resume(unittest.TestCase):
             with self.assertRaisesRegex(compare.RateLimited, "rate-limited for"):
                 compare.execute(SUITE, {"a": ARMS["a"]}, 1, out, runner=runner, wait=lambda s: None, log=lambda t: None, sleep=waits.append)
             self.assertEqual(waits, [120, 240, 480, 900, 900, 900])
-            self.assertLessEqual(sum(waits), compare.RATE_LIMIT_GIVE_UP_S)
+            self.assertLessEqual(sum(waits), run.RATE_LIMIT_GIVE_UP_S)
 
     def test_rate_limited_calls_counts_429_refusals_in_either_error_shape_and_every_refusal_the_agent_waited_out(self):
         with tempfile.TemporaryDirectory() as d:
