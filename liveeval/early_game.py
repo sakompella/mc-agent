@@ -360,7 +360,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
         rcon.command("gamerule immediate_respawn true")  # the bridge cannot click Respawn, and a human gets the same rule
         try:
             if player != run.PLAYER:
-                rcon.command(f"tp {run.PLAYER} {run.PARK_POSE}")  # the agent's player is not left standing in the arena that is built around a human
+                rcon.command(f"tp {run.PLAYER} {run.PARK_POSE}")  # the agent's player is not left standing where the scene is built around a human
             prepare_player(rcon, player)
             run.build_scene(rcon, scene, player)
             run.set_respawn(rcon, scene.start, player)

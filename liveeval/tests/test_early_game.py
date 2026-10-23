@@ -240,7 +240,7 @@ class HumanFlow(Sandbox):
         self.assertEqual(sent[-2:], ["scoreboard objectives remove deaths", f"whitelist remove {HUMAN}"])
         self.assertEqual([c for c in sent if "lamo" in c], [f"tp lamo {run.PARK_POSE}", f"tp lamo {run.SPAWN_POSE}"])
 
-    def test_the_agents_player_waits_out_of_the_arena_while_a_human_plays_and_is_sent_back_after(self):
+    def test_the_agents_player_waits_in_the_box_corner_while_a_human_plays_and_is_sent_back_after(self):
         _, world = self.play("table", Human(HUMAN), TABLE_RUN)
         sent = world.sent
         self.assertLess(sent.index(f"tp lamo {run.PARK_POSE}"), sent.index(f"clear {HUMAN}"))
