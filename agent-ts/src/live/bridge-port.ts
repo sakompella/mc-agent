@@ -29,6 +29,7 @@ import { parseEntities } from "../entities.ts";
 import { type Ahead, DEFAULT_AHEAD, DEFAULT_FROM, type GridFrom, parseHeightGrid } from "../height-grid.ts";
 import type { ScreenState } from "../screen.ts";
 import { noTrace, serverTiming, type Trace, tenths } from "../trace.ts";
+import { ModControl } from "./mod-control.ts";
 import { parseModScreen } from "./mod-screen.ts";
 
 /** The body of `POST /input` (mod/README.md). Every hold carries `hold_ms`, so the mod lets go by itself even if this process dies. */
@@ -154,21 +155,11 @@ type Queued = { seq: number | null; input: BridgeInput; commandId: CommandId | n
 /** How far the mod's client tick has got, with the time it applied the newest input on this port's clock, and the numbers it refused. */
 type Reached = { seq: number; at: number; refused: ReadonlySet<number> };
 
-/**
- * `GamePortV2` over the current lamo bridge, which has no fencing, bridge clock or command ids. This emulates them on this side,
- * honestly: a 202 answer to `/input` means queued, with the mod's number for the input, a 4xx is refused, and a timeout, a 5xx or a
- * broken connection is unknown. An input is applied only when `GET /input` says the mod's tick has applied that number, and `status`
- * reports nothing as applied or released before. Generations and sequences are checked here, since this process is the only one that
- * sends input. A revoke sends `release_all`. The bridge clock is this process's clock, so deadlines become `hold_ms` and no key outlives
- * its lease; the mod's time of applying is mapped onto it by how long ago the mod says it was. A frame comes
- * with the mod's screen state when the mod serves `GET /screen`; a 404 there means it does not, and frames then carry no screen. A click
- * names the screen of the frame it was chosen on, the `X-Screen-Id` the mod sent with that frame, which stays inside this port: the mod
- * refuses the click on its tick if another screen is open by then, and `status` then reports it rejected. On a run
- * with the height grid, the crosshair target or the entities in view on, a frame also carries the mod's `GET /height-grid`, `/crosshair` or
- * `/entities` of that same frame, or null for each whenever the mod has none for it.
- */
+/** The bridge transport. Mods with control routes own fencing, receipts, clock and leases; older mods use local emulation. */
 export class BridgePort implements GamePortV2 {
-	readonly boot: BootId = bootId(`lamo-bridge-${Math.random().toString(16).slice(2, 8)}`);
+	boot: BootId = bootId(`lamo-bridge-${Math.random().toString(16).slice(2, 8)}`);
+	private native: ModControl | null | undefined;
+	private probing: Promise<Result<void, PortError>> | null = null;
 	private generation = 0;
 	private sessionNo = 0;
 	private session: ControlSessionId | null = null;
@@ -202,6 +193,49 @@ export class BridgePort implements GamePortV2 {
 		this.endpoints = { heightGrid: switched(options.heightGrid), crosshair: switched(options.crosshair), entities: switched(options.entities) };
 	}
 
+	private async probeControl(): Promise<Result<void, PortError>> {
+		if (this.native !== undefined) return Result.ok(undefined);
+
+		if (this.probing !== null) return this.probing;
+		this.probing = (async () => {
+			const response = await this.get("/control/status");
+
+			if (response.isErr()) return Result.err(response.error);
+			await response.value.arrayBuffer();
+
+			if (response.value.status === 404) {
+				this.native = null;
+
+				return Result.ok(undefined);
+			}
+
+			if (!response.value.ok) return Result.err(new PortError({ message: "control session probe failed" }));
+			this.native = new ModControl(
+				(path, body) =>
+					body === undefined
+						? this.get(path)
+						: Result.tryPromise({
+								try: () =>
+									this.send(`${this.options.baseUrl}${path}`, { method: "POST", headers: { ...this.auth, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(this.timeoutMs) }),
+								catch: () => new PortError({ message: `POST ${path} failed` }),
+							}),
+				(boot) => {
+					this.boot = bootId(boot);
+				},
+			);
+
+			return (await this.native.time()).map(() => undefined);
+		})();
+		const result = await this.probing;
+		this.probing = null;
+
+		return result;
+	}
+
+	async close(): Promise<void> {
+		await this.native?.close();
+	}
+
 	private now = (): number => this.options.clock.now();
 
 	private readonly parseGrid = (raw: JsonValue) => parseHeightGrid(raw, this.options.gridNames === true, this.options.gridAhead ?? DEFAULT_AHEAD, this.options.gridFrom ?? DEFAULT_FROM);
@@ -223,6 +257,9 @@ export class BridgePort implements GamePortV2 {
 
 	/** `GET /health` says the mod is up. `ui` covers key taps and clicks; a click is sent only for a frame that came with a screen number. */
 	async capabilities(): PortResult<BridgeCapabilities> {
+		const control = await this.probeControl();
+
+		if (control.isErr()) return Result.err(control.error);
 		const health = await this.get("/health");
 
 		if (health.isErr()) return Result.err(health.error);
@@ -267,12 +304,19 @@ export class BridgePort implements GamePortV2 {
 		}
 	}
 
-	/** The bridge has no clock of its own on the wire, so its clock is this one. The offset is zero and known exactly. */
+	/** The mod clock for native sessions; the local clock for legacy emulation. */
 	async time(): PortResult<ReturnType<typeof bridgeInstant>> {
-		return Result.ok(bridgeInstant(this.now()));
+		const control = await this.probeControl();
+
+		if (control.isErr()) return Result.err(control.error);
+
+		return this.native ? this.native.time() : Result.ok(bridgeInstant(this.now()));
 	}
 
 	async newestFrame(): PortResult<BridgeFrame | null> {
+		const control = await this.probeControl();
+
+		if (control.isErr()) return Result.err(control.error);
 		const pngLevel = this.options.pngLevel ?? null;
 		const level = pngLevel === null ? "" : `&level=${pngLevel}`;
 		const { trace } = this;
@@ -402,6 +446,11 @@ export class BridgePort implements GamePortV2 {
 
 	/** A new control session fences every older one and releases whatever the bridge holds. */
 	async acquire(_session: SessionId): PortResult<ControlSession> {
+		const control = await this.probeControl();
+
+		if (control.isErr()) return Result.err(control.error);
+
+		if (this.native) return this.native.acquire();
 		this.generation += 1;
 		this.sessionNo += 1;
 		this.session = controlSessionId(`control-${this.sessionNo}`);
@@ -416,6 +465,27 @@ export class BridgePort implements GamePortV2 {
 	}
 
 	async submit(command: SubmitCommand): PortResult<AdmissionReceipt> {
+		if (this.native) {
+			const now = await this.native.time();
+
+			if (now.isErr()) return Result.err(now.error);
+
+			if (command.sourceFrame.boot !== this.boot) return Result.ok({ commandId: command.commandId, boot: this.boot, duplicate: false, result: "rejected", reason: "boot-mismatch" });
+			const body = this.bodyOf(command.input, command.deadline - now.value, command.sourceFrame);
+
+			if (body !== null && command.input.kind === "hold") {
+				const keys = command.input.keys;
+				body.release = (["forward", "back", "left", "right", "jump", "sneak", "sprint", "attack", "use"] satisfies BridgeKey[]).filter((key) => !keys.includes(key));
+			}
+
+			if (body === null) return Result.ok({ commandId: command.commandId, boot: this.boot, duplicate: false, result: "rejected", reason: "unsupported" });
+			const sent = await this.native.submit(command, body);
+
+			if (sent.isOk() && sent.value.result === "admitted") this.requested = command.input.kind === "hold" ? command.input.keys : command.input.kind === "release" ? [] : this.requested;
+
+			return sent;
+		}
+
 		const known = this.receipts.get(command.commandId);
 
 		if (known !== undefined) return Result.ok({ ...known, duplicate: true });
@@ -577,6 +647,7 @@ export class BridgePort implements GamePortV2 {
 
 	/** The fence takes hold here at once. The release is sent too; if it is lost, the holds still end at their own `hold_ms`. */
 	async revoke(session: ControlSessionId, generation: number): PortResult<StopReceipt> {
+		if (this.native) return this.native.revoke(session);
 		const installedAt = this.now();
 
 		if (session === this.session) {
@@ -656,6 +727,7 @@ export class BridgePort implements GamePortV2 {
 	}
 
 	async status(_session: ControlSessionId): PortResult<InputStatus> {
+		if (this.native) return this.native.status();
 		const reached = await this.reached();
 
 		if (reached.isErr()) return Result.err(reached.error);

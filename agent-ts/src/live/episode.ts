@@ -425,6 +425,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	const started = await runtime.start();
 
 	if (started.isErr()) {
+		await port.close();
 		recorder.end("failed", { error: started.error.message });
 		await runtime.controller.close();
 		throw new Error(`the bridge did not start: ${started.error.message}`);
@@ -436,6 +437,7 @@ export async function runEpisode(options: EpisodeOptions): Promise<EpisodeOutcom
 	await ended;
 	const outcome: EpisodeOutcome = stopped ? "stopped" : rateLimited ? "rate-limited" : claimed ? "reached" : "time";
 	await runtime.shutdown();
+	await port.close();
 	await runtime.controller.root.abort(background, { background: true }).catch(() => undefined);
 	await runtime.controller.close().catch(() => undefined);
 	recorder.end("finished", { outcome, steps: steps.count });

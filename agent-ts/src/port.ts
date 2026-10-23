@@ -67,8 +67,9 @@ export class PortError extends TaggedError("PortError")<{ message: string }> {}
 export type PortResult<T> = Promise<Result<T, PortError>>;
 
 export interface GamePortV2 {
+	close?(): Promise<void>;
 	capabilities(): PortResult<BridgeCapabilities>;
-	/** The bridge's monotonic clock now, for the clock-offset handshake. */
+	/** The bridge's clock now, for the clock-offset handshake. */
 	time(): PortResult<BridgeInstant>;
 	/** Null while the bridge has no frame yet or is busy. */
 	newestFrame(): PortResult<BridgeFrame | null>;

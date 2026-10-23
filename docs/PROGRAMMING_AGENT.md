@@ -76,7 +76,7 @@ The smallest end-to-end proof:
 5. One trace file per run, with ids, and the evaluator's files in a directory the agent cannot reach.
 6. A short live demonstration on one of the measured failure scenes: the agent reads the SDK docs, writes a program, runs it, reads its log, revises it, and records any friction in PaperCut; a chat message preempts the job; a killed job lets go of the keys within one lease.
 
-While the broker is the only process with the bridge token, the mod-side control session (#78) can wait for the next slice.
+The broker takes the mod's control session and renews its lease independently of program input. A broker crash releases keys within that lease; normal shutdown releases the session explicitly.
 
 ## Versions
 

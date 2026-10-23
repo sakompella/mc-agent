@@ -12,6 +12,7 @@ src/protocol.ts    the broker's closed request schemas, for the sandbox socket a
 src/trace.ts       the run's trace file: one TraceLine per span or event
 src/game.ts        the game side of the broker: agent-ts's bridge port and input controller
 src/interact.ts    the interact and gui.click kinds: their argument schemas and how the broker sends them
+../agent-ts/src/live/mod-control.ts   native mod sessions, leases and receipts
 src/broker.ts      the broker: the two unix sockets, executions, control
 src/program.ts     program run: the run directory, the broker, one execution, one container
 src/cli.ts         the commands below
@@ -42,6 +43,8 @@ bun test --timeout 60000              # properties, the broker on a real socket,
 - `workspace/`, the only part mounted read-write; the program is copied there as `program.ts`;
 - `control/`, never mounted: `broker.sock`, `runtime.sock` and `trace.jsonl`;
 - `records/`: `records/sdk/` is a copy of `../mcsdk` (mode 0755 and 0644, since the container user is another uid), the SDK the run used, mounted read-only as the SDK and as the docs.
+
+The bridge port takes a native mod session with a 1000 ms lease and renews it every 300 ms, including while the broker is idle. A lost renewal ends renewal rather than taking control again. If the broker dies, the mod releases input by the lease expiry on its next tick. Normal shutdown releases the session. Mods without `/control/status` use the bridge port's legacy emulation.
 
 It then takes the game's control session through the bridge at `--bridge` with the token in `--token-file`, starts the broker, registers one execution on the runtime socket, and runs `bun run /work/program.ts` in a container with the execution's token. When the program exits it ends the execution, which releases any key still held, stops the broker and exits with the program's status. SIGINT or SIGTERM stops the container. The image needs bun; until #69 builds one with nix, load the official one: `podman pull docker.io/oven/bun:1.4.2-alpine && podman save --output bun.tar docker.io/oven/bun:1.4.2-alpine && bun src/cli.ts load bun.tar`.
 

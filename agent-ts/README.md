@@ -16,6 +16,10 @@ bun run smoke main-opus               # the mind on Opus 5.5 for three turns of 
 
 Every Claude call goes to the Anthropic-compatible endpoint at `ANTHROPIC_BASE_URL`, with `ANTHROPIC_API_KEY`, both set in the repo root `.env`. The `start` and `smoke` scripts load it with `--env-file=../.env`, because bun reads `.env` only from the working directory. A variable already exported in the shell takes precedence over the `.env` file, so do not export `ANTHROPIC_BASE_URL` or `ANTHROPIC_API_KEY` in the shell. `src/claude.ts` reads the two variables once at startup and stops with an error that names a missing one.
 
+## Bridge control
+
+The live bridge port uses the mod's control session when `/control/status` is present. The mod owns generations, duplicate command receipts, application status and the epoch clock. The port renews a 1000 ms session lease every 300 ms and releases the session when the episode ends. Failed renewal does not acquire control again. Mods that answer 404 to the control probe retain the legacy input emulation.
+
 ## How it works
 
 The mind, the main model, sees one append-only conversation. Events arrive as user messages (a chat message arrived, health dropped, a screen opened, an action finished, the movement controller handed back), with what changed, what the bridge applied, the screen as text and the newest available picture. A direct-action completion attaches a picture proven to show that input, waiting up to 1.5 s for it; otherwise it is text only. The model answers with tool calls.

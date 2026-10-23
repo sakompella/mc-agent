@@ -331,6 +331,8 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		stop: async () => {
 			for (const execution of executions.values()) if (!execution.ended) await end(execution);
 
+			await game.close();
+
 			for (const server of [sandbox.value, runtime.value]) server.close();
 
 			for (const path of [options.socketPath, options.runtimeSocketPath]) rmSync(path, { force: true });
