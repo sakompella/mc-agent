@@ -22,7 +22,7 @@ import { Game } from "../src/game.ts";
 import { openTraceFile } from "../src/trace.ts";
 import { ask, readTrace, tempRun } from "./support.ts";
 
-const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY) => {
+const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY, attemptMs?: number) => {
 	let text = "a tree";
 	let status = 200;
 	let retryAfter = "0";
@@ -61,7 +61,7 @@ const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY) => 
 	(await game.start()).unwrap();
 	const { fetchAs } = runRateLimits(run.layout.rateLimits, { pause: async () => true, resume: async () => undefined, giveUp: () => undefined }, policy);
 	const images = createImages(async (path) => readWorkspaceImage(run.layout.workspace, path));
-	const ai = createAi({ aliases, models, images, records: run.layout.records, fetchAs, secrets: ["fake-secret"], spendUsd: cap });
+	const ai = createAi({ aliases, models, images, records: run.layout.records, fetchAs, secrets: ["fake-secret"], spendUsd: cap, attemptMs });
 	const broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, ai, images })).unwrap();
 
 	const sdk = async () => {
@@ -137,6 +137,23 @@ test("429 and 529 are waited out and sent again, every attempt visible in the tr
 			expect(readFileSync(run.layout.trace, "utf8")).not.toContain("fake-secret");
 		} finally { await run.stop(); }
 	}
+});
+
+test("each attempt of a call has its own time limit, which waits between attempts do not count, for both AI APIs", async () => {
+	const run = await fixture(5, RATE_LIMIT_POLICY, 300);
+
+	try {
+		const sdk = await run.sdk();
+		const calls = [() => sdk.llm.generate({ model: "vision", prompt: "wait" }), () => sdk.decision.query({ model: "fast", prompt: "pick", choices: { left: "left", right: "right" } })];
+
+		for (const call of calls) {
+			run.set({ status: 429, failures: 1, retryAfter: "1", delay: 0 });
+			expect(await call()).toMatchObject({ ok: true });
+			expect(readTrace(run.layout.trace).at(-1)?.attrs.httpStatuses).toEqual([429, 200]);
+			run.set({ delay: 600 });
+			expect(await call()).toMatchObject({ ok: false, error: { kind: "ModelError" } });
+		}
+	} finally { await run.stop(); }
 });
 
 test("calls beyond two per execution or four per run are refused without queueing", async () => {

@@ -15,16 +15,28 @@ export type PauseLine =
  */
 export type PauseEffects = { pause: () => Promise<boolean>; resume: () => Promise<void>; giveUp: () => void };
 
-/** The HTTP statuses of the model call this code runs in, one per attempt. */
-const attempts = new AsyncLocalStorage<number[]>();
+/** One model call of the broker's: each attempt's HTTP status goes to `statuses`, and each attempt has `attemptMs` to answer. Waits between attempts do not count. */
+export type CallLimits = { statuses: number[]; attemptMs: number };
 
-const recordedFetch: typeof globalThis.fetch = Object.assign(
+const calls = new AsyncLocalStorage<CallLimits>();
+
+const attempt: typeof globalThis.fetch = Object.assign(
 	async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-		const response = await fetch(input, init);
+		const call = calls.getStore();
 
-		attempts.getStore()?.push(response.status);
+		if (call === undefined) return fetch(input, init);
+		const late = new AbortController();
+		const timer = setTimeout(() => late.abort(new DOMException(`no answer in ${call.attemptMs} ms`, "TimeoutError")), call.attemptMs);
 
-		return response;
+		try {
+			const response = await fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, late.signal]) : late.signal });
+
+			call.statuses.push(response.status);
+
+			return response;
+		} finally {
+			clearTimeout(timer);
+		}
 	},
 	{ preconnect: globalThis.fetch.preconnect },
 );
@@ -34,7 +46,7 @@ const recordedFetch: typeof globalThis.fetch = Object.assign(
  * the request sent again (agent-ts's `rateLimitedFetch`), and the run is paused from the first refusal until the last wait ends. Each wait,
  * the resume and a give-up are lines of `file`, in the order they happen: a wait's once `effects.pause` has held input back, the resume's
  * before `effects.resume`. A pause that could not hold input back is given up on at its first wait.
- * `fetchAs(service, statuses?)` is the fetch of the model calls of `service`; given `statuses`, it pushes each attempt's status there.
+ * `fetchAs(service, call?)` is the fetch of the model calls of `service`, each attempt limited as `call` says.
  */
 export const runRateLimits = (file: string, effects: PauseEffects, policy: RateLimitPolicy = RATE_LIMIT_POLICY) => {
 	const write = (line: PauseLine): void => appendFileSync(file, `${JSON.stringify({ t: new Date().toISOString(), ...line })}\n`, { mode: 0o600 });
@@ -54,7 +66,7 @@ export const runRateLimits = (file: string, effects: PauseEffects, policy: RateL
 	};
 
 	const send = rateLimitedFetch(
-		recordedFetch,
+		attempt,
 		{
 			onPause: () =>
 				inTurn(async () => {
@@ -72,8 +84,8 @@ export const runRateLimits = (file: string, effects: PauseEffects, policy: RateL
 		{ policy },
 	);
 
-	const fetchAs = (service: string, statuses?: number[]): typeof globalThis.fetch =>
-		Object.assign((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => inModelCall(noTrace, service, null, () => (statuses === undefined ? send(input, init) : attempts.run(statuses, () => send(input, init)))), { preconnect: globalThis.fetch.preconnect });
+	const fetchAs = (service: string, call?: CallLimits): typeof globalThis.fetch =>
+		Object.assign((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => inModelCall(noTrace, service, null, () => (call === undefined ? send(input, init) : calls.run(call, () => send(input, init)))), { preconnect: globalThis.fetch.preconnect });
 
 	return { fetchAs };
 };
