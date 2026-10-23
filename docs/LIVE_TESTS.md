@@ -335,6 +335,7 @@ Results are dated files in `results/`. They are frozen records and are never edi
 | 2026-10-20-inventory-crafting-check.md | Inventory and crafting check |
 | 2026-10-20-longer-play.md | Eight 10-minute open sessions |
 | 2026-10-23-test-switch-evidence.md | Every test switch and what live runs showed |
+| 2026-10-23-early-game-pickaxe.md | Early-game stone pickaxe: the controller agent against a human |
 
 Plus the dated files of the sandbox, server-box and version checks (`results/2026-10-22-sandbox-probes.md`, `results/2026-10-19-hp-client-test.md`, `results/2026-10-22-version-check.md`).
 
