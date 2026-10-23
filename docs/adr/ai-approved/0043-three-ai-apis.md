@@ -20,7 +20,7 @@ All three are traced (model, latency, tokens, cost, the calling job and span) an
 
 ## Consequences
 
-- Reflex (`reflex.run`) is not a fourth AI API. It is the one supplied porcelain command (ADR-0042): today's instinct behind an SDK call, a loop of `decision.query` calls that choose and renew the held drive. It uses only `decision.query`: no `llm.generate`, no careful movement, no movement review (ADR-0037) and no GUI controller. An answer that would hand off today (`ask-main`, `not-movement`) ends the reflex run instead. It reports how it ended (the user, 2026-10-22) (its controller handed back, with the controller's own reason; the instruction expired; it was cancelled), never a game outcome (ADR-0044).
+- Reflex (`reflex.run`) is not a fourth AI API. It is one of the two supplied porcelain commands (ADR-0042): the controller agent's instinct behind an SDK call, a loop of `decision.query` calls that choose and renew the held drive. It uses only `decision.query`: no `llm.generate`, no careful movement, no movement review (ADR-0037) and no GUI controller. An answer that would hand off today (`ask-main`, `not-movement`) ends the reflex run instead. It reports how it ended (the user, 2026-10-22) (its controller handed back, with the controller's own reason; the instruction expired; it was cancelled), never a game outcome (ADR-0044).
 - Today's instinct is one use of `decision.query` with its fixed choice set; movement and the GUI controller are uses of `llm.generate`.
 - Today's aliases are per layer, resolved in `agent-ts/src/live/episode.ts`: `opus` and `sonnet` for the mind, `sonnet` and `haiku` for movement, and `decider`, `decider-flash`, `mercury` and `haiku` for instinct. The runtime needs one table for all three APIs.
 
