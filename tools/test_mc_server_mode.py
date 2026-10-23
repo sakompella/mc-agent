@@ -42,6 +42,10 @@ class Checkout:
         self.bin = directory / "bin"
         for tool in ("launchctl", "curl", "ssh", "pkill"):  # a real pkill would end the live game
             executable(self.bin / tool, RECORDING_SCRIPT)
+        self.uname("Darwin")
+
+    def uname(self, system: str) -> None:
+        executable(self.bin / "uname", f"#!/bin/sh\necho {system}\n")
 
     def mc(self, *args: str) -> str:
         return self.mc_result(*args).stdout
@@ -195,6 +199,33 @@ class ClientHostTests(unittest.TestCase):
     def test_client_log_is_read_on_the_client_host(self):
         self.checkout.mc("logs", "client")
         self.assertIn("ssh clienthost . lamo/env.sh && tail -n 20 lamo/mc/run/client/lamo/client.log", self.checkout.recorded())
+
+
+FAKE_CLIENT_RUN_SH = r"""#!/bin/sh
+echo "client/linux/run.sh $*" >> "$CALLS"
+started="$(dirname "$CALLS")/started"
+case "$1" in
+  status) [ -f "$started" ] ;;
+  start) touch "$started" ;;
+  health) echo '{"ok":true}' ;;
+esac
+"""
+class LinuxClientTests(unittest.TestCase):
+    """On a Linux host without MC_CLIENT_SSH the client is this checkout's client/linux/run.sh, with the token file of the settings."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.checkout = Checkout(Path(directory.name), "MC_SERVER_HOST=127.0.0.1\nMC_SERVER_DIR=$SERVER_DIR\nMC_CLIENT_TOKEN_FILE=/t/token\n")
+        self.checkout.uname("Linux")
+        executable(self.checkout.root / "client" / "linux" / "run.sh", FAKE_CLIENT_RUN_SH)
+
+    def test_status_asks_the_local_launcher_and_has_no_guard_section(self):
+        out = self.checkout.mc("status")
+        self.assertIn("== client (cage on this host)", out)
+        self.assertIn("client/linux/run.sh health --name lamo --port 8766 --token-file /t/token", self.checkout.recorded())
+        self.assertNotIn("== guard", out)
+        self.assertFalse([call for call in self.checkout.recorded() if call.startswith(("launchctl", "ssh"))])
 
 
 class LaunchdClientTests(unittest.TestCase):

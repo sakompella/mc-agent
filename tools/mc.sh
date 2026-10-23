@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Persistent Minecraft stack. The hidden client runs on this Mac as a user LaunchAgent. Settings come from run/site.env.
 # With MC_CLIENT_SSH set, the client runs instead on the Linux host it reaches (server-box), in cage, through client/linux/run.sh in the
-# checkout MC_CLIENT_DIR there (git is its sync; the mod jar is built there with run.sh build-mod). MC_CLIENT_ENV, MC_CLIENT_NODE and
-# MC_CLIENT_PORT are the env file to source, the render node number and the bridge port. The guard and client memory log are Mac-only.
+# checkout MC_CLIENT_DIR there (git is its sync; the mod jar is built there with run.sh build-mod). On a Linux host without MC_CLIENT_SSH it
+# runs through this checkout's client/linux/run.sh. MC_CLIENT_ENV, MC_CLIENT_NODE, MC_CLIENT_PORT and MC_CLIENT_TOKEN_FILE are the env file
+# to source, the render node number, the bridge port and the token file. The guard and client memory log are Mac-only.
 # With MC_SERVER_SSH set, the dedicated server runs on the Linux host it reaches: as the systemd user unit MC_SERVER_UNIT when that
 # is set (the VM), else with the copy of server/run.sh that sync-server put in ~/$MC_SERVER_DIR/server there (server-box).
 # Without it, the server runs on this Mac: this checkout's server/run.sh with its files in $MC_SERVER_DIR/server (default: this checkout).
@@ -68,13 +69,21 @@ else
   server_log() { cat "$(console_log)"; }
   server_tail() { tail -n 20 ${1:+-F} "$(console_log)"; }
 fi
-if [[ -n ${MC_CLIENT_SSH:-} ]]; then  # word-split on purpose: MC_CLIENT_SSH is a command line
-  CLIENT_DIR=${MC_CLIENT_DIR:?MC_CLIENT_DIR must name the checkout on the client host}
-  on_client() { $MC_CLIENT_SSH "${MC_CLIENT_ENV:+. $(quoted "$MC_CLIENT_ENV") && }$*"; }
-  client_run() { local verb=$1; shift; on_client "bash $(quoted "$CLIENT_DIR/client/linux/run.sh") $verb --name $PLAYER --port ${MC_CLIENT_PORT:-8766}${*:+ $*}"; }
-  client_where="cage on the client host over ssh"
+if [[ -n ${MC_CLIENT_SSH:-} || $(uname -s) == Linux ]]; then
+  CLIENT_ON_LINUX=1
+  if [[ -n ${MC_CLIENT_SSH:-} ]]; then  # word-split on purpose: MC_CLIENT_SSH is a command line
+    CLIENT_DIR=${MC_CLIENT_DIR:?MC_CLIENT_DIR must name the checkout on the client host}
+    on_client() { $MC_CLIENT_SSH "${MC_CLIENT_ENV:+. $(quoted "$MC_CLIENT_ENV") && }$*"; }
+    client_where="cage on the client host over ssh"
+  else
+    CLIENT_DIR=$ROOT
+    on_client() { bash -c "$*"; }
+    client_where="cage on this host"
+  fi
+  token_option=${MC_CLIENT_TOKEN_FILE:+ --token-file $(quoted "$MC_CLIENT_TOKEN_FILE")}
+  client_run() { local verb=$1; shift; on_client "bash $(quoted "$CLIENT_DIR/client/linux/run.sh") $verb --name $PLAYER --port ${MC_CLIENT_PORT:-8766}$token_option${*:+ $*}"; }
   client_prepare() { :; }
-  bridge_where="127.0.0.1:${MC_CLIENT_PORT:-8766} on the client host (token: run/client/$PLAYER/bridge-token there)"
+  bridge_where="127.0.0.1:${MC_CLIENT_PORT:-8766} on the client host (token: ${MC_CLIENT_TOKEN_FILE:-run/client/$PLAYER/bridge-token} there)"
   client_start() {
     if client_run status >/dev/null; then echo "client already running"
     else client_run start --node "${MC_CLIENT_NODE:-128}" --server "${MC_SERVER_HOST:-127.0.0.1}:${MC_SERVER_PORT:-25565}"; fi
@@ -189,7 +198,7 @@ cmd_status() {
   server_state
   echo "== server address"; echo "  ${MC_SERVER_HOST:-127.0.0.1}:${MC_SERVER_PORT:-25565}"
   echo "== bridge /health"; bridge_health || echo "unreachable"; echo
-  [[ -z ${MC_CLIENT_SSH:-} ]] || return 0  # the memory log and the guard are Mac-only
+  [[ -z ${CLIENT_ON_LINUX:-} ]] || return 0  # the memory log and the guard are Mac-only
   echo "== client memory"; tail -n 3 "$RUN/logs/client-rss.log" 2>/dev/null || echo "  no samples yet"
   echo "== guard"
   local log; log=$(guard_log)
@@ -263,7 +272,7 @@ cmd_logs() {
     server) server_tail ${follow[@]+follow}; return ;;
     client) client_tail ${follow[@]+follow}; return ;;
     guard) files=("$(guard_log)") ;;
-    all) [[ -z ${MC_CLIENT_SSH:-} ]] || { client_tail ${follow[@]+follow}; return; }
+    all) [[ -z ${CLIENT_ON_LINUX:-} ]] || { client_tail ${follow[@]+follow}; return; }
          files=("$RUN/logs/client.log" "$(guard_log)") ;;
     *) echo "unknown log: $which" >&2; exit 2 ;;
   esac
