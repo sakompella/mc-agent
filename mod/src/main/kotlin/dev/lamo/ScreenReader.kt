@@ -21,6 +21,10 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.tags.FluidTags
 import net.minecraft.util.Mth
 import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.player.Inventory
+import net.minecraft.world.inventory.CraftingContainer
+import net.minecraft.world.inventory.ResultContainer
+import net.minecraft.world.inventory.Slot
 
 /**
  * Reads what the player's screen shows. Client thread only. The one place that touches Minecraft state for
@@ -62,6 +66,7 @@ internal object ScreenReader {
             title,
             hud = if (kind.showsHud && player != null) hud(mc, player) else null,
             slots = if (kind.showsSlots) slots(screen) else null,
+            carried = if (kind.showsSlots) carried(screen) else null,
         )
     }
 
@@ -84,8 +89,23 @@ internal object ScreenReader {
 
     private fun slots(screen: Screen): List<SlotItem> {
         return ContainerSlots.visible(screen).map { slot ->
-            if (slot.hasItem()) SlotItem(slot.index, slot.item.hoverName.string, slot.item.count)
-            else SlotItem(slot.index, null, 0)
+            val place = placeOf(slot)
+            if (slot.hasItem()) SlotItem(slot.index, place, slot.item.hoverName.string, slot.item.count)
+            else SlotItem(slot.index, place, null, 0)
         }
+    }
+
+    /** The menu's own structure names the part: the container behind the slot, never the screen it is shown on. */
+    private fun placeOf(slot: Slot): SlotPlace = when (slot.container) {
+        is Inventory -> SlotPlace.ofPlayerInventory(slot.containerSlot)
+        is ResultContainer -> SlotPlace(SlotGroup.RESULT, slot.containerSlot)
+        is CraftingContainer -> SlotPlace(SlotGroup.CRAFTING, slot.containerSlot)
+        else -> SlotPlace(SlotGroup.CONTAINER, slot.containerSlot)
+    }
+
+    private fun carried(screen: Screen): Stack? {
+        if (!ContainerSlots.supported(screen.javaClass)) return null
+        val stack = (screen as AbstractContainerScreen<*>).menu.carried
+        return if (stack.isEmpty) null else Stack(stack.hoverName.string, stack.count)
     }
 }

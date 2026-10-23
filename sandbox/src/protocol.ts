@@ -2,6 +2,7 @@ import { Result, TaggedError } from "better-result";
 import { type Static, type TObject, Type } from "typebox";
 import { Value } from "typebox/value";
 import type * as sdk from "../../mcsdk/src/types.ts";
+import { GuiClickArgs, InteractArgs } from "./interact.ts";
 import type { Json } from "./trace.ts";
 import { AI_SCHEMAS, type AiResults } from "./ai-protocol.ts";
 
@@ -37,6 +38,8 @@ const SANDBOX_SCHEMAS = [
 	/** Chat as a player can type it: not blank, no control character, DEL or section sign (the server disconnects a client that sends one). */
 	closed("say", { text: Type.String({ maxLength: 256, pattern: "^[^\\u0000-\\u001f\\u007f\\u00a7]*[^\\s\\u0000-\\u001f\\u007f\\u00a7][^\\u0000-\\u001f\\u007f\\u00a7]*$" }) }),
 	closed("stop", {}),
+	closed("interact", InteractArgs),
+	closed("gui.click", GuiClickArgs),
 	closed("log", { event: Type.String({ pattern: "^[a-z][a-z0-9_.-]{0,63}$" }), fields: Type.Optional(Type.Record(Type.String({ maxLength: 64 }), Scalar, { maxProperties: 32 })) }),
 ] as const;
 
@@ -56,7 +59,7 @@ export const RuntimeRequest = Type.Union([...RUNTIME_SCHEMAS]);
 export type RuntimeRequest = Static<typeof RuntimeRequest>;
 
 /** The game actions: the kinds that only the execution holding control may send. */
-export type GameAction = Extract<SandboxRequest, { kind: "move" | "look" | "say" | "stop" }>;
+export type GameAction = Extract<SandboxRequest, { kind: "move" | "look" | "say" | "stop" | "interact" | "gui.click" }>;
 
 export type ActionOutcome = sdk.Outcome<sdk.Applied>;
 
@@ -68,6 +71,8 @@ export type SandboxResults = AiResults & {
 	look: ActionOutcome;
 	say: ActionOutcome;
 	stop: ActionOutcome;
+	interact: ActionOutcome;
+	"gui.click": ActionOutcome;
 	/** The span of the trace line the log became. */
 	log: { span: string };
 };

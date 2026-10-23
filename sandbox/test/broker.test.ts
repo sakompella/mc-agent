@@ -119,7 +119,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 		const sdk = connect(run.layout.socket, (await run.register()).token);
 		const seen = await sdk.core.observe();
 
-		expect(seen.ok && seen.value.screen).toEqual({ kind: "game", title: null });
+		expect(seen.ok && seen.value.screen).toEqual({ id: expect.any(Number), kind: "game", title: null });
 		expect(seen.ok && Buffer.from(seen.value.png, "base64").subarray(1, 4).toString()).toBe("PNG");
 		expect(await sdk.core.observe({ reads: ["crosshair"] })).toEqual({ ok: false, error: { kind: "ReadOff", phase: "validation", read: "crosshair" } });
 	});

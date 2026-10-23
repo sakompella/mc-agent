@@ -29,7 +29,7 @@ class Rig {
 	constructor() {
 		const port = {
 			newestFrame: async () => {
-				const frame: BridgeFrame = { ref: { boot: bootId("b"), seq: this.seq }, png: new Uint8Array([this.seq % 256, this.seq >> 8]), ageMsAtFetch: 0, capturedAtUtc: "2026-10-16T00:00:00Z", screen: this.screen, heightGrid: null, crosshair: null, entities: null };
+				const frame: BridgeFrame = { ref: { boot: bootId("b"), seq: this.seq }, screenId: 1, png: new Uint8Array([this.seq % 256, this.seq >> 8]), ageMsAtFetch: 0, capturedAtUtc: "2026-10-16T00:00:00Z", screen: this.screen, heightGrid: null, crosshair: null, entities: null };
 
 				return Result.ok(frame);
 			},

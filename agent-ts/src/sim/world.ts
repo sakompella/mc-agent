@@ -1,10 +1,15 @@
 import type { TapKey } from "../domain.ts";
-import type { BridgeKey } from "../port.ts";
-import { FULL_HUD, initialScreen, type ScreenKind, type ScreenState } from "../screen.ts";
+import type { BridgeInput, BridgeKey } from "../port.ts";
+import { FULL_HUD, initialScreen, type ScreenKind, type ScreenState, type SlotGroup, type SlotState } from "../screen.ts";
 import type { Rendered } from "./render.ts";
 
 /** Things that happen to the agent whatever it does. Times are ms from the start of the world. */
 export type WorldEvent = { at: number; kind: "die" | "owner-appears" | "owner-leaves" };
+
+const range = (n: number, group: SlotGroup) => Array.from({ length: n }, (_, index) => ({ group, index }));
+
+/** The player's own menu as the game lays it out: the result, the 2x2 grid, the armor from the head down, the inventory, the hotbar and the off hand. Wood goes to the first hotbar slot. */
+const PLAYER_MENU: readonly NonNullable<SlotState["place"]>[] = [...range(1, "result"), ...range(4, "crafting"), ...range(4, "armor").reverse(), ...range(27, "inventory"), ...range(9, "hotbar"), ...range(1, "offhand")];
 
 const TREE_DISTANCES = [12, 9, 15, 8, 11];
 
@@ -29,7 +34,9 @@ export type WorldOptions = {
 
 /** A very small world: trees to walk to and chop, an owner who walks away, a death. It exists to give frames and screen states something to show. */
 export class World {
-	screen: ScreenKind = "game";
+	private shown: ScreenKind = "game";
+	/** Numbers the open screen as the mod's `X-Screen-Id` does: it changes whenever another screen opens, the game world included. */
+	screenId = 1;
 	scene = 1;
 	wood = 0;
 	health = MAX_HEALTH;
@@ -46,7 +53,8 @@ export class World {
 	readonly evaluator = { family: "forest", seed: 4242001, scene_digest: "world-digest-canary", x: 123.5, y: 64, z: -77.25 };
 	readonly deaths: number[] = [];
 	readonly taps: TapKey[] = [];
-	readonly clicks: number[] = [];
+	/** The clicks the open screen took, with the screen id they landed on. */
+	readonly clicks: (Extract<BridgeInput, { kind: "click" }> & { screen: number })[] = [];
 	readonly looks: number[] = [];
 	travelled = 0;
 
@@ -54,6 +62,15 @@ export class World {
 		private readonly script: readonly WorldEvent[] = [],
 		private readonly options: WorldOptions = {},
 	) {}
+
+	get screen(): ScreenKind {
+		return this.shown;
+	}
+
+	set screen(kind: ScreenKind) {
+		if (kind !== this.shown) this.screenId += 1;
+		this.shown = kind;
+	}
 
 	private get autoRespawnMs(): number | null {
 		return this.options.autoRespawnMs === undefined ? 1500 : this.options.autoRespawnMs;
@@ -83,7 +100,7 @@ export class World {
 			kind: this.screen,
 			title: open ? "Inventory" : this.screen === "death" ? "You died!" : null,
 			hud: { ...FULL_HUD, health: Math.max(0, this.health) },
-			slots: open ? [{ slot: 0, item: this.wood > 0 ? "Oak Log" : null, count: this.wood, tooltip: this.wood > 0 ? "Oak Log" : null }] : [],
+			slots: open ? PLAYER_MENU.map((place, slot) => (place.group === "hotbar" && place.index === 0 && this.wood > 0 ? { slot, place, item: "Oak Log", count: this.wood, tooltip: "Oak Log" } : { slot, place, item: null, count: 0, tooltip: null })) : [],
 		};
 	}
 
@@ -172,8 +189,8 @@ export class World {
 		else if (key === "close_screen" && this.screen === "inventory") this.screen = "game";
 	}
 
-	click(nowMs: number): void {
-		this.clicks.push(nowMs);
+	click(click: World["clicks"][number]): void {
+		this.clicks.push(click);
 	}
 
 	look(nowMs: number): void {

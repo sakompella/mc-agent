@@ -39,7 +39,8 @@ export type SimOptions = {
 /** Faults a test can set on the bridge. */
 export type Faults = { dropSubmits: number; loseResponses: number; stallFramesUntil: number; stallMode: "none" | "503" | "frozen"; extraTransportMs: number };
 
-type Pending = { commandId: CommandId; generation: number; sequence: number; input: BridgeInput; deadline: number; admittedAt: number };
+/** `screen` is the screen id of the frame the input was chosen on, as a click names it to the mod. */
+type Pending = { commandId: CommandId; generation: number; sequence: number; input: BridgeInput; deadline: number; admittedAt: number; screen: number | null };
 
 /** What the bridge applied, for the gates to check from outside the simulator's own logic. */
 export type AppliedRecord = { commandId: CommandId; boot: BootId; generation: number; acceptedGenerationAtApply: number; sequence: number; kind: BridgeInput["kind"]; deadline: number; appliedAt: number; appliedClock: number; revokesInstalled: number };
@@ -53,6 +54,8 @@ export type HoldInterval = { commandId: CommandId; boot: BootId; from: number; t
 export type ChatFaults = { loseReadResponses: number; loseSendResponses: number };
 
 const WATCHDOG_MS = 3000;
+
+const FRAME_SCREEN_MEMORY = 64;
 
 /**
  * The bridge as section 7 describes it, in memory. It enforces what the real bridge will: one control session owns the keys,
@@ -83,6 +86,8 @@ export class GameSim implements GamePortV2 {
 	private releaseNeeded = false;
 	private frame: BridgeFrame | null = null;
 	private frameSeq = 0;
+	/** The screen id of each recent frame, by frame number. */
+	private readonly frameScreens = new Map<number, number>();
 	private running = false;
 	private readonly offset: number;
 	private readonly transport: number;
@@ -145,10 +150,12 @@ export class GameSim implements GamePortV2 {
 	private renderFrame(): void {
 		if (this.faults.stallMode === "frozen" && this.options.clock.now() < this.faults.stallFramesUntil && this.frame !== null) return;
 		this.frameSeq += 1;
+		this.frameScreens.set(this.frameSeq, this.options.world.screenId);
+		this.frameScreens.delete(this.frameSeq - FRAME_SCREEN_MEMORY);
 		const clockNow = this.options.clock.now();
 		const screen = this.options.world.screenState();
 		const inGame = screen.kind === "game";
-		this.frame = { ref: { boot: this.boot, seq: this.frameSeq }, png: this.options.framePng ?? encodeFrame(this.options.world.rendered(), this.frameSeq), ageMsAtFetch: 0, capturedAtUtc: new Date(this.epoch + clockNow).toISOString(), screen, heightGrid: inGame ? (this.options.heightGrid ?? null) : null, crosshair: inGame ? (this.options.crosshair ?? null) : null, entities: inGame ? (this.options.entities ?? null) : null };
+		this.frame = { ref: { boot: this.boot, seq: this.frameSeq }, screenId: this.options.world.screenId, png: this.options.framePng ?? encodeFrame(this.options.world.rendered(), this.frameSeq), ageMsAtFetch: 0, capturedAtUtc: new Date(this.epoch + clockNow).toISOString(), screen, heightGrid: inGame ? (this.options.heightGrid ?? null) : null, crosshair: inGame ? (this.options.crosshair ?? null) : null, entities: inGame ? (this.options.entities ?? null) : null };
 		this.capturedAt = clockNow;
 	}
 	private capturedAt = 0;
@@ -169,6 +176,13 @@ export class GameSim implements GamePortV2 {
 		}
 
 		const { world, clock } = this.options;
+
+		if (p.input.kind === "click" && p.screen !== world.screenId) {
+			this.statuses.set(p.commandId, { ...status, state: "rejected", reason: "stale-screen", endedAt: bridgeInstant(now) });
+
+			return;
+		}
+
 		this.lastInputAt = now;
 		this.applied.push({ commandId: p.commandId, boot: this.boot, generation: p.generation, acceptedGenerationAtApply: this.generation, sequence: p.sequence, kind: p.input.kind, deadline: p.deadline, appliedAt: now, appliedClock: clock.now(), revokesInstalled: this.revokes.length });
 		this.statuses.set(p.commandId, { ...status, state: "applied", appliedAt: bridgeInstant(now) });
@@ -193,7 +207,7 @@ export class GameSim implements GamePortV2 {
 				world.tap(input.key);
 				break;
 			case "click":
-				world.click(clock.now());
+				world.click({ ...input, screen: world.screenId });
 				break;
 		}
 	}
@@ -297,7 +311,7 @@ export class GameSim implements GamePortV2 {
 
 		if (this.pending.length >= this.queueMax) return refuse("queue-full");
 		this.lastSequence = args.sequence;
-		this.pending.push({ commandId: args.commandId, generation: args.generation, sequence: args.sequence, input: args.input, deadline: args.deadline, admittedAt: now });
+		this.pending.push({ commandId: args.commandId, generation: args.generation, sequence: args.sequence, input: args.input, deadline: args.deadline, admittedAt: now, screen: this.frameScreens.get(args.sourceFrame.seq) ?? null });
 		const receipt: AdmissionReceipt = { commandId: args.commandId, boot: this.boot, duplicate: false, result: "admitted", admittedAt: bridgeInstant(now) };
 		this.receipts.set(args.commandId, receipt);
 		this.statuses.set(args.commandId, { commandId: args.commandId, state: "queued" });

@@ -3,7 +3,7 @@ package dev.lamo
 /**
  * What GET /screen may say about the player's screen (ADR-0030).
  *
- * This file is the whole allow-list. A field that is not a property of [ScreenReport], [Hud] or [SlotItem]
+ * This file is the whole allow-list. A field that is not a property of [ScreenReport], [Hud], [SlotItem], [SlotPlace] or [Stack]
  * and not written by their `wire` functions cannot reach the wire, so coordinates, facing, the targeted block
  * or entity, entity data, debug-screen data and server data have no place to go. A field that is on screen only
  * sometimes is null or absent the rest of the time.
@@ -51,13 +51,56 @@ class Hud(
     }
 }
 
-/** A visible active slot. [index] is its menu position; empty slots have count 0 and no [name]. */
-class SlotItem(val index: Int, val name: String?, val count: Int) {
+/** The part of a menu a slot belongs to, from the container behind the slot, so every menu names it the same way. */
+enum class SlotGroup(val wire: String) {
+    HOTBAR("hotbar"),
+    INVENTORY("inventory"),
+    /** 0 is the feet, 3 the head. */
+    ARMOR("armor"),
+    OFFHAND("offhand"),
+    CRAFTING("crafting"),
+    RESULT("result"),
+    /** Any other container: a chest, a furnace, a hopper. */
+    CONTAINER("container"),
+}
+
+/** Where a slot sits: its [group] and its [index] within the group, counted from 0 in the container's own order (row by row for a grid). */
+data class SlotPlace(val group: SlotGroup, val index: Int) {
+    init {
+        require(index >= 0) { "a slot's index in its group is not negative" }
+    }
+
+    companion object {
+        /** A slot of the player's own inventory, by its index there: the hotbar first, then the rest of the inventory, the armor and the off hand. */
+        fun ofPlayerInventory(containerSlot: Int): SlotPlace = when {
+            containerSlot < HOTBAR_SIZE -> SlotPlace(SlotGroup.HOTBAR, containerSlot)
+            containerSlot < ARMOR_START -> SlotPlace(SlotGroup.INVENTORY, containerSlot - HOTBAR_SIZE)
+            containerSlot == OFFHAND_SLOT -> SlotPlace(SlotGroup.OFFHAND, 0)
+            else -> SlotPlace(SlotGroup.ARMOR, containerSlot - ARMOR_START)
+        }
+
+        private const val HOTBAR_SIZE = 9
+        private const val ARMOR_START = 36
+        private const val OFFHAND_SLOT = 40
+    }
+}
+
+/** What a stack shows: its displayed name and its size. */
+class Stack(val name: String, val count: Int) {
+    init {
+        require(count > 0) { "a stack has at least one item" }
+    }
+
+    fun wire(): Map<String, Any> = linkedMapOf("name" to name, "count" to count)
+}
+
+/** A visible active slot. [index] is its menu position, [place] its group and index there; empty slots have count 0 and no [name]. */
+class SlotItem(val index: Int, val place: SlotPlace, val name: String?, val count: Int) {
     init {
         require(count >= 0 && ((name == null) == (count == 0))) { "an empty slot has count 0 and no name" }
     }
 
-    fun wire(): Map<String, Any> = linkedMapOf<String, Any>("index" to index).also { out ->
+    fun wire(): Map<String, Any> = linkedMapOf<String, Any>("index" to index, "group" to place.group.wire, "group_index" to place.index).also { out ->
         name?.let { out["name"] = it }
         out["count"] = count
     }
@@ -71,16 +114,20 @@ class ScreenReport(
     val hud: Hud?,
     /** Non-null exactly when [ScreenKind.showsSlots]. */
     val slots: List<SlotItem>?,
+    /** The stack on the mouse cursor, drawn under it; only on slot screens, null while nothing is carried. */
+    val carried: Stack? = null,
 ) {
     init {
         require(kind != ScreenKind.WORLD || title == null) { "no screen is open in the world" }
         require(hud == null || (kind.showsHud && !hud.isEmpty())) { "no HUD to report for $kind" }
         require((slots != null) == kind.showsSlots) { "slots are reported exactly for slot screens, not $kind" }
+        require(carried == null || kind.showsSlots) { "nothing is carried outside a slot screen, as on $kind" }
     }
 
     fun wire(): Map<String, Any> = linkedMapOf<String, Any>("screen" to kind.wire).also { out ->
         title?.let { out["title"] = it }
         hud?.let { out["hud"] = it.wire() }
         slots?.let { out["slots"] = it.map(SlotItem::wire) }
+        carried?.let { out["carried"] = it.wire() }
     }
 }

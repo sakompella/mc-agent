@@ -72,7 +72,7 @@ describe("parsing at the boundary", () => {
 });
 
 describe("the screen state is a closed type", () => {
-	const good = { kind: "game", title: null, hud: { health: 20, hunger: 20, armor: 0, air: null, xpLevel: 3 }, slots: [] };
+	const good = { kind: "game", title: null, hud: { health: 20, hunger: 20, armor: 0, air: null, xpLevel: 3 }, slots: [], carried: null };
 
 	test("a screen state with only what a screen shows parses and renders without a hotbar", () => {
 		const parsed = parseScreenState(good);
@@ -88,7 +88,7 @@ describe("the screen state is a closed type", () => {
 				const extra = { [key]: value };
 				const forbiddenField = { ...good, ...extra };
 				const forbiddenInHud = { ...good, hud: { ...good.hud, ...extra } };
-				const forbiddenInSlot = { ...good, kind: "inventory", slots: [{ slot: 0, item: "Oak Log", count: 1, tooltip: null, ...extra }] };
+				const forbiddenInSlot = { ...good, kind: "inventory", slots: [{ slot: 0, place: { group: "hotbar", index: 0 }, item: "Oak Log", count: 1, tooltip: null, ...extra }] };
 				const raw = level === "screen" ? forbiddenField : level === "hud" ? forbiddenInHud : forbiddenInSlot;
 
 				return parseScreenState(raw).isErr();
@@ -97,9 +97,12 @@ describe("the screen state is a closed type", () => {
 	});
 
 	test("slots show only while an inventory or container is open", () => {
-		const slots = [{ slot: 0, item: "Oak Log", count: 4, tooltip: "Oak Log" }];
+		const slots = [{ slot: 0, place: null, item: "Oak Log", count: 4, tooltip: "Oak Log" }];
+		const carried = { item: "Oak Log", count: 1 };
 		expect(parseScreenState({ ...good, slots }).isErr()).toBe(true);
-		expect(parseScreenState({ ...good, kind: "inventory", title: "Inventory", slots }).isOk()).toBe(true);
+		expect(parseScreenState({ ...good, carried }).isErr()).toBe(true);
+		expect(parseScreenState({ ...good, kind: "inventory", title: "Inventory", slots, carried }).isOk()).toBe(true);
+		expect(parseScreenState({ ...good, kind: "inventory", title: "Inventory", slots: [{ ...slots[0], place: { group: "pocket", index: 0 } }] }).isErr()).toBe(true);
 	});
 
 	test("the type itself has no place for a hotbar or a position", () => {

@@ -1,5 +1,6 @@
 import { createConnection, type Socket } from "node:net";
 import { aiMembers, type AiRequest } from "./ai.ts";
+import { type InteractCore, type InteractRequest, interactCore } from "./interact.ts";
 import type { Applied, HelperRead, LookArgs, MoveArgs, Observation, ObserveArgs, Outcome, PlumbingError } from "./types.ts";
 
 /** The broker protocol this SDK speaks. */
@@ -8,12 +9,12 @@ const PROTOCOL = 1;
 type Refusal = { code: string; message: string; field?: string };
 
 /** Every request this SDK sends, without its id. */
-type Request = AiRequest | { kind: "hello"; token: string } | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | { kind: "stop" };
+type Request = AiRequest | { kind: "hello"; token: string } | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | { kind: "stop" } | InteractRequest;
 
 type Answer = { id: string; ok: true; result: unknown } | { id: string | null; ok: false; error: Refusal };
 
-export type Core = {
-	/** The newest frame, the open screen and its title, and the HUD. A helper read in `reads` that the run has off is `ReadOff`. */
+export type Core = InteractCore & {
+	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack. A helper read in `reads` that the run has off is `ReadOff`. */
 	observe(args?: ObserveArgs): Promise<Outcome<Observation>>;
 	/** Holds the keys for `durationMs` and resolves when the hold ends, with how it ended. */
 	move(args: MoveArgs): Promise<Outcome<Applied>>;
@@ -146,6 +147,7 @@ export const connect = (socketPath: string, token: string): Mcsdk => {
 		look: (args) => act({ kind: "look", ...args }),
 		say: (text) => act({ kind: "say", text }),
 		stop: () => act({ kind: "stop" }),
+		...interactCore(act),
 	};
 
 	return Object.freeze({ core: Object.freeze(core), ...aiMembers(async (request) => {

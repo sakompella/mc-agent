@@ -89,9 +89,10 @@ export const HOTBAR_KEYS = ["hotbar-1", "hotbar-2", "hotbar-3", "hotbar-4", "hot
 
 export type HotbarKey = (typeof HOTBAR_KEYS)[number];
 
-export type TapKey = "inventory" | HotbarKey | "close_screen" | "respawn";
+/** `drop`, `attack` and `use` are pressed only by the programming agent's `interact` (mcsdk); the controller agent's tools never offer them. */
+export type TapKey = "inventory" | HotbarKey | "close_screen" | "respawn" | "drop" | "attack" | "use";
 
-export const TAP_KEYS = ["inventory", ...HOTBAR_KEYS, "close_screen", "respawn"] as const satisfies readonly TapKey[];
+export const TAP_KEYS = ["inventory", ...HOTBAR_KEYS, "close_screen", "respawn", "drop", "attack", "use"] as const satisfies readonly TapKey[];
 
 export type Direction = "forward" | "back" | "left" | "right";
 

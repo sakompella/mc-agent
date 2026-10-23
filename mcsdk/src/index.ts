@@ -4,6 +4,8 @@ export type * from "./types.ts";
 
 export type { AiJson, AiError, AiOutcome, GenerateArgs, DecisionArgs, Decision } from "./ai.ts";
 
+export type * from "./interact.ts";
+
 export type { Core, Mcsdk } from "./client.ts";
 
 /** The whole SDK as one object. `mcsdk.core` is the plumbing. In the sandbox it talks to the broker at `/run/broker.sock` as the execution the launcher named in `MCSDK_TOKEN`. */
