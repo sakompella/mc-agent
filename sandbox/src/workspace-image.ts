@@ -1,9 +1,8 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readlinkSync, readSync, realpathSync, type Stats } from "node:fs";
-import { join, posix } from "node:path";
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { posix } from "node:path";
 import { Result } from "better-result";
 import type { ImageProblem } from "../../mcsdk/src/ai.ts";
 import { WORKSPACE_MOUNT } from "./launcher.ts";
-import { isInside } from "./paths.ts";
 
 /** The largest image file an AI call or the main loop takes from the workspace. */
 export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
@@ -35,58 +34,62 @@ const JPEG_SIGNATURE = Buffer.from([0xff, 0xd8, 0xff]);
 
 const mimeTypeOf = (head: Buffer): Image["mimeType"] | null => (head.subarray(0, 8).equals(PNG_SIGNATURE) ? "image/png" : head.subarray(0, 3).equals(JPEG_SIGNATURE) ? "image/jpeg" : null);
 
+/** Opens `name` in the directory open as `dirFd` without following a symlink there: the kernel resolves `/proc/self/fd/N` to that very directory, whatever has since replaced its path. */
+const openBelow = (dirFd: number, name: string): number => openSync(`/proc/self/fd/${dirFd}/${name}`, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+
 /**
  * Reads the PNG or JPEG file at `path` below `workspace`, refusing a symlink anywhere on the way, anything but a regular file, a file larger than `MAX_IMAGE_BYTES` and one that is not a PNG or JPEG, before reading it.
- * The runtime runs it as root of the containers' user namespace, which can read the host user's files too, so the file it opened must also lie below `workspace` by the kernel's own account of the descriptor; a directory swapped for a symlink after the checks fails that.
+ * The runtime runs it as root of the containers' user namespace, which can read the host user's files too, so it opens each component in the descriptor of the directory before it and decides on what it opened, never on a path that agent code can change meanwhile.
  */
 export const readWorkspaceImage = (workspace: string, path: WorkspaceImagePath): ImageRead => {
 	const refused = (reason: ImageProblem): ImageRead => ({ ok: false, reason });
 	const parts = path.split("/");
-	let at = workspace;
-	let stat: Stats | undefined;
+	let fd = openSync(workspace, constants.O_RDONLY | constants.O_DIRECTORY);
 
 	try {
 		for (const [index, part] of parts.entries()) {
-			at = join(at, part);
-			stat = lstatSync(at, { throwIfNoEntry: false });
+			const next = openBelow(fd, part);
 
-			if (stat === undefined) return refused("missing");
+			closeSync(fd);
+			fd = next;
 
-			if (stat.isSymbolicLink()) return refused("symlink");
-
-			if (index < parts.length - 1 && !stat.isDirectory()) return refused("missing");
+			if (index < parts.length - 1 && !fstatSync(fd).isDirectory()) return refused("missing");
 		}
 
-		if (stat === undefined || !stat.isFile()) return refused("not-a-file");
+		const stat = fstatSync(fd);
+
+		if (!stat.isFile()) return refused("not-a-file");
 
 		if (stat.size > MAX_IMAGE_BYTES) return refused("too-large");
-		const fd = openSync(at, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+		const bytes = Buffer.alloc(MAX_IMAGE_BYTES + 1);
 
-		try {
-			if (!fstatSync(fd).isFile() || !isInside(realpathSync(workspace), readlinkSync(`/proc/self/fd/${fd}`))) return refused("symlink");
-			const head = Buffer.alloc(8);
-			const mimeType = mimeTypeOf(head.subarray(0, readSync(fd, head, 0, head.length, 0)));
-
-			if (mimeType === null) return refused("not-an-image");
-			const bytes = Buffer.alloc(MAX_IMAGE_BYTES + 1);
-			let length = 0;
+		const fillTo = (from: number, end: number): number => {
+			let length = from;
 			let read = -1;
 
-			while (read !== 0 && length < bytes.length) {
-				read = readSync(fd, bytes, length, bytes.length - length, length);
+			while (read !== 0 && length < end) {
+				read = readSync(fd, bytes, length, end - length, length);
 				length += read;
 			}
 
-			if (length > MAX_IMAGE_BYTES) return refused("too-large");
+			return length;
+		};
 
-			return { ok: true, image: { mimeType, data: bytes.subarray(0, length).toString("base64") } };
-		} finally {
-			closeSync(fd);
-		}
+		const head = fillTo(0, PNG_SIGNATURE.length);
+		const mimeType = mimeTypeOf(bytes.subarray(0, head));
+
+		if (mimeType === null) return refused("not-an-image");
+		const length = fillTo(head, bytes.length);
+
+		if (length > MAX_IMAGE_BYTES) return refused("too-large");
+
+		return { ok: true, image: { mimeType, data: bytes.subarray(0, length).toString("base64") } };
 	} catch (error) {
 		const code = error instanceof Error && "code" in error ? error.code : null;
 
 		return refused(code === "ENOENT" || code === "ENOTDIR" ? "missing" : code === "ELOOP" ? "symlink" : "unreadable");
+	} finally {
+		closeSync(fd);
 	}
 };
 
