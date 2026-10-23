@@ -152,6 +152,21 @@ describe("the simulated bridge keeps the rules of the real protocol", () => {
 });
 
 describe("the input controller", () => {
+	test("a hold that expires after admission but before its first lease settles replace", async () => {
+		const b = new Bench();
+		await b.boot();
+		const action = b.action(hold(), 3);
+		let now = b.clock.now();
+
+		b.clock.now = () => now++;
+		const state = await b.clock.until(b.replace(action), 100);
+
+		expect(state).toMatchObject({ kind: "terminal", id: action.id, outcome: { kind: "expired" } });
+		expect(b.terminal(action.id)).toEqual([{ kind: "expired" }]);
+		expect(b.sim.applied).toEqual([]);
+		expect(b.input.inspect().hold).toBeNull();
+	});
+
 	test("a hold is leased in short pieces and ends at its own hard deadline, with the bridge's clock a week away from ours", async () => {
 		const b = new Bench();
 		await b.boot();

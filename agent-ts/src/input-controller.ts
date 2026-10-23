@@ -353,7 +353,7 @@ export class InputController {
 			}
 
 			if (abort.signal.aborted) return;
-			await this.terminal(action, { kind: "expired" });
+			await finish({ kind: "expired" });
 		};
 	}
 
