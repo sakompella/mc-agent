@@ -50,7 +50,7 @@ Work moves almost entirely onto server-box: server, client, agent, liveeval, san
 - Frame capture age was 127 to 132 ms at p50, against 121 to 123 ms on the M4. Decide to apply was 21 to 28 ms, against 28 ms.
 - Two clients ran at once, one per card, each at the 30 fps cap.
 
-Several sets can run in parallel: one server per client, one client per card, each player with its own name (ADR-0005). server-box has two cards, so two sets run there; the M4 can be a third client. Not yet measured: two sets loading new terrain at once, long sessions, a larger window, client recording. Frames from server-box's Mesa renderer differ from the M4's, so new results are compared with a baseline rerun on server-box, not pooled with old M4 runs.
+Several sets can run in parallel: one server per client, one client per card, each player with its own name (ADR-0005). server-box has two cards, so two sets can run there; the M4 can be a third client. Not yet measured: two sets loading new terrain at once, long sessions, a larger window, client recording. Frames from server-box's Mesa renderer differ from the M4's, so new results are compared with a baseline rerun on server-box, not pooled with old M4 runs.
 
 To do: a tracked Linux client launcher (today the `cage` wrapper lives only in `~/lamo/sandbox/mc-client-test`), a client host and several sets in `tools/mc.sh` and `run/site.env`, liveeval on server-box, and secrets for server-box (a new RCON password, an hp `.env`), which need the user's approval.
 
