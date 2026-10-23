@@ -16,6 +16,7 @@ tools/mc.sh down         # stop the client, then the server (run.sh stop or the 
 tools/mc.sh status       # client launchd state, server state, bridge /health, client RSS, latest guard events, any breach
 tools/mc.sh logs [-f] [server|client|guard]   # server logs: console-paper.log in the server directory (over ssh, or on the M4), or the VM journal
 tools/mc.sh reset        # put lamo back at the spawn
+tools/mc.sh restart-client  # restart only the hidden client: launchctl kickstart -k on the Mac, client/linux/run.sh stop and start on Linux (compare does this when the player stays off)
 tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env: Paper jar (pinned, hash-checked), server.properties, whitelist, tracked config, lamo-telemetry jar. over ssh (server-box, VM): copies the tracked files there first. DIR defaults to $MC_SERVER_DIR/server and over ssh can be nothing else; safe to repeat
 ```
 
@@ -201,15 +202,15 @@ Mac only: the guard (`tools/guard/guard`), `-Dlamo.hidden` (the invisible-window
 
 ## Several sets on one host
 
-A set is one Paper server with its own world, ports, RCON password and arena, and one client with its own player name, bridge port, token and render node (`CONTEXT.md`). Two sets run liveeval at the same time. The default set, `lamo`, keeps its settings in `run/site.env`. Any other set NAME keeps them in `run/sets/NAME.env` (mode 600, untracked; keys in `run/set.env.example`), and `--set NAME` picks it:
+A set is one Paper server with its own world, ports, RCON password and arena, and one client with its own player name, bridge port, token and render node (`CONTEXT.md`). Two sets run liveeval at the same time. The default set, `lamo`, keeps its settings in `run/site.env`. Any other set NAME keeps them in `run/sets/NAME.env` (mode 600, untracked; keys in `run/set.env.example`), and `--set NAME`, or else `LAMO_SET=NAME` in the environment, picks it:
 
 ```sh
-tools/mc.sh --set lamo_b up | down | status | sync-server | logs ...   # the set's server (run.sh) and client (client/linux/run.sh on a Linux host)
-client/linux/run.sh status --set lamo_b                                 # the set's player, port, node and token file; options after --set override it
+tools/mc.sh --set lamo_b up | down | status | restart-client | sync-server | logs ...   # the set's server (run.sh) and client (client/linux/run.sh on a Linux host)
+client/linux/run.sh status --set lamo_b                                 # the set's player, port, node and token file; the other options override it
 python -m liveeval --set lamo_b gold:0 --seconds 60                     # the set's RCON, player, bridge, telemetry and arena lock (docs/LIVE_TESTS.md)
 ```
 
-`--set` comes first in `mc.sh` and liveeval. It exports `LAMO_SET`, which `bench/site_env.py` reads, so `bench/rcon.py`, `server/setup_server.py` and the telemetry fetch use the same file. Without `--set` nothing changes.
+`--set` comes first in `mc.sh` and liveeval and wins over `LAMO_SET`. Both export `LAMO_SET`, which `bench/site_env.py` and `client/linux/run.sh` read, so `bench/rcon.py`, `server/setup_server.py`, the telemetry fetch and every liveeval command (the agent's bridge flags, `sheet`'s frames, `compare`'s client restart) use the same set. Without either nothing changes.
 
 The sets on server-box, both in the main checkout's `run/`:
 
