@@ -24,16 +24,11 @@ duration of its own, so a drive would stop between slow instinct calls. The Deci
   keys let go when the lease that is out ends. No fence moves and nothing is released. The instruction stands, the ended drive stays in
   the hold slot, and the mind gets one urgent notice per streak. Instinct keeps trying under the backoff; its next admitted answer drives
   again. Careful movement keeps its old behaviour: it stops and the instruction is cleared.
-- **The CLI.** `--mode cruise|careful` (default careful), `--instinct decider|haiku` (cruise; default decider; `decider-flash` and `mercury`, on the same service, came later; ADR-0019 governs model selection) and `--movement
-  sonnet|haiku` (careful; default sonnet, both with adaptive thinking at medium effort). A run with no flags makes no Decider call. `--movement decider` stops with a message that names the new flags. The manifest
-  records `action_mode`, `instinct` and `movement`.
+- **The CLI.** `--mode cruise|careful` (default careful), `--instinct` and `--movement` pick the models (ADR-0019 governs instinct's model). A run with no flags makes no Decider call. The flags and their defaults are in `agent-ts/README.md`.
 
 ## Consequences
 
-The mode is one reducer value; the first boot sets it and a restart keeps it. A request records the mode it started under, so a later
-switch (#13) makes it `wrong-mode`. A path's own running hold no longer refuses its next reply as intervening input. A drive's renewals
-are not decisions and not applied inputs, so they never hold a decision back (control contract, rules 3 and 5). A renewal in flight at a
-stop can still apply until the mod checks a generation; it ends at its own `hold_ms`.
+The mode is one reducer value; the first boot sets it and a restart keeps it. A request records the mode it started under, so a later switch makes it `wrong-mode` (ADR-0037). A drive's renewals are not decisions and never hold a decision back (control contract, rules 3 and 5).
 
 ## Evidence
 

@@ -16,18 +16,9 @@ A production switch needs offline screening and paired live runs under ADR-0017.
 
 The capability and information limits are ADR-0030. Every model's actions use the same input control path.
 
-## Options as of 2026-10-20
+## Options
 
-These results screen candidates; they do not substitute for paired live runs. HTTP concurrency and local timing boundaries differ.
-
-| Option | Evidence and role today |
-|---|---|
-| Pinned Decider v1.2 | Current default. 125/144 acceptable `instinct_v1` actions in each stored run; p50/p95 0.48/0.60 s in the stored concurrency-10 HTTP run. |
-| Mercury Decide | Backup. 127/144 and 125/144; p50/p95 0.42/0.54 s in the stored HTTP run. |
-| d1-ultra | 124/144, with four added hazard-forward errors. Best measured perception in this comparison, hostile AUROC 0.982 and hazard 96/96 with no false alarms. About 4x Decider's input-token price; p50/p95 0.67/1.33 s. Not yet a replacement. |
-| Decider Flash v1.2 | Cheap and fast, about half Decider's price and 320 ms p50, but weak moves: 63.2 to 64.6% on instinct questions; its six jump choices were hazards. |
-| Local small models | Not viable now. Qwen3-VL-2B and decider-2b-vision each got 38/144 and took 7 to 11 s per frame on the CPU host. The DINOv2 probe was fast but failed its hazard gate, 74/96, and is not a movement policy. |
-| Mercury 2 / 2.5 / 3 chat | Text-only on OpenRouter when checked 2026-10-19; image requests returned HTTP 404. Not visual instinct candidates. Mercury Decide is a different service. |
+The comparison of candidates (Decider, Mercury Decide, d1-ultra, Decider Flash, local small models, Mercury chat models) is in `eval/DECISION_MODELS.md`, "Options as of 2026-10-20". It screens candidates; it does not replace paired live runs.
 
 ## Evidence
 

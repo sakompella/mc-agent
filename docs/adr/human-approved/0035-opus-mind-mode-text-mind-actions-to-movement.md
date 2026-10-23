@@ -18,10 +18,8 @@ The mind also needs to know which action mode runs. When it acts directly, the c
 
 ## Consequences
 
-- Opus is slower than Sonnet (the mind's turns took 3 to 4 s in the check of this ticket), so goal changes and chat answers take that long. The controllers keep running during a turn. A goal change revokes the running input as every new instruction does, so in cruise the drive's keys let go at that moment, and instinct drives again only when its first answer under the new goal arrives.
-- A reply a controller started under the old goal is refused as `stale-basis` once the new goal is set (control contract, rule 3). An input already in flight to the mod can still apply in the moment before the revoke reaches it; that gap is the contract's "not yet met" item and stays.
-- Arbitrary ids use the built-in mind model metadata, including image support and a 1M context limit. A model with different capabilities or request settings may need a later provider change.
-- Offline tests check aliases, arbitrary model ids in request bodies and CLI parsing, with no model call. `agent-ts/test/mind.test.ts` covers the mode and direct-action decisions with scripted stand-ins.
+- Opus is slower than Sonnet (a mind turn took 3 to 4 s), so goal changes and chat answers take that long while the controllers keep running. A new goal revokes the running input, and a reply a controller started under the old goal is refused as `stale-basis` (control contract, rule 3).
+- Arbitrary ids use the built-in mind model metadata (image support, 1M context). A model with different capabilities or request settings may need a later provider change.
 
 ## Evidence
 
