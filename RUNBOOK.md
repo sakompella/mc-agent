@@ -295,6 +295,22 @@ The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Ta
 - Client test (2026-10-18 and 2026-10-19, approved by the user as an exception to clients only on the M4): both Quadro K420 cards ran the 1.21.11 client headless at 854x480 with hardware GL, each holding the 30 FPS cap, under `cage` in `~/lamo/sandbox/`. Report: `_research/hp_client_test.md` (local only). The tracked launcher (`client/linux/run.sh`, "Client on server-box") replaces that wrapper. Whether the agent moves to server-box is being tested.
 - Undo: `tools/mc.sh down` (or `ssh server-box '. lamo/env.sh && bash lamo/server/server/run.sh stop'`), then remove `~/lamo` there. That removes the world too; copy `~/lamo/server/server/world*` and `logs/` off first.
 
+## Sandbox on server-box
+
+Agent-written code will run in a rootless podman container behind a broker (`sandbox/README.md`, ADR-0045). The commands live in that README; these are the host settings for server-box.
+
+```sh
+source ~/lamo/env.sh
+export XDG_CONFIG_HOME=$LAMO/config XDG_RUNTIME_DIR=$LAMO/tmp/sbx/run    # no systemd user session, so podman keeps its runtime files here
+mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+export LD_LIBRARY_PATH=$(nix build --no-link --print-out-paths nixpkgs#stdenv.cc.cc.lib)/lib    # Hegel's native library needs libstdc++
+podman pull docker.io/library/python:3.13-alpine && podman save --output $LAMO/tmp/python.tar docker.io/library/python:3.13-alpine
+(cd sandbox && nix shell nixpkgs#bun -c bash -c 'bun install && bun src/cli.ts load $LAMO/tmp/python.tar')    # once; the container tests skip without the image in the launcher's store
+(cd sandbox && nix shell nixpkgs#bun -c bash -c 'bun install && bun run check && bun test --timeout 60000')
+```
+
+podman is the system's (`/run/current-system/sw/bin/podman`). Plain podman keeps its storage in `~/lamo/share/containers/storage`; the launcher keeps its own in `sandbox/.podman/storage` and runs only images loaded there. The launcher refuses the rootful podman, but the user `USER` is in the `podman` group, which can call the rootful socket directly, and that is root; closing it needs a NixOS change by the user.
+
 ## Switch the server host
 
 Each host has its own `run/site.env` (mode 600, untracked). Keep the others beside it: `run/site.env.m4` (server on this Mac), `run/site.env.vm` (the VM). Switch with the client restarted, since it quick-plays into the address it read at start:

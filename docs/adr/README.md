@@ -46,4 +46,4 @@ Rules:
 | [0042](ai-approved/0042-agent-writes-its-own-programs.md) | The agent writes its own programs over fair plumbing (direction, not built) | pending |
 | [0043](ai-approved/0043-three-ai-apis.md) | Three AI APIs for agent code: clean-context LLM, typed decision, fork (not built) | pending |
 | [0044](ai-approved/0044-actions-report-input-not-effect.md) | Actions report that input was sent, never its effect (not built) | pending |
-| [0045](ai-approved/0045-agent-code-in-rootless-container-with-broker.md) | Agent code runs in a rootless container; a broker holds every secret (not built) | pending |
+| [0045](ai-approved/0045-agent-code-in-rootless-container-with-broker.md) | Agent code runs in a rootless container; a broker holds every secret (launcher, broker with `ping` and `log`, and seccomp profile built; SDK and runtime not) | pending |

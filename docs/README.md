@@ -23,6 +23,7 @@ Other places to look:
 - `../CONTEXT.md` has the vocabulary.
 - `../agent-ts/README.md` has the agent: how it works, the live mode, its flags and tests. Its prompts: the standing file `agent-ts/prompts/agent.md` for the mind, `agent-ts/src/policy/gui-sonnet.ts` for the GUI controller.
 - `../mod/README.md` has the bridge API and how to rebuild the mod.
+- `../sandbox/README.md` has the sandbox launcher, the broker and the seccomp profile pin.
 - `../server/PAPER_CONFIG.md` lists every Paper setting changed and why.
 - `../viewer/README.md` has the 3D viewer page that draws the viewer feed.
 - `../testbots/README.md` has the scripted test bots.

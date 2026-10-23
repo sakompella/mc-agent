@@ -244,5 +244,8 @@ clef-m5/results/
 # Hegel property-test failure database
 .hegel/
 
+# The sandbox launcher's podman state (sandbox/README.md)
+sandbox/.podman/
+
 # Viewer: Mojang assets extracted from the client jar and built from them; never committed
 viewer/generated/

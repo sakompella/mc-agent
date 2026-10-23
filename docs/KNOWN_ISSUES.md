@@ -96,7 +96,7 @@ The user changed direction on 2026-10-22: the agent becomes a programming agent 
 
 In this order:
 
-1. **The first slice** of `PROGRAMMING_AGENT.md`: the sandbox and broker on server-box, a thin SDK, the runtime with REPL and jobs, `llm.generate`, one trace per run, a short demonstration on a measured failure scene.
+1. **The first slice** of `PROGRAMMING_AGENT.md`: the sandbox and broker on server-box (the launcher, a broker with `ping` and `log`, and the seccomp profile are built in `sandbox/`; no runtime runs them yet), a thin SDK, the runtime with REPL and jobs, `llm.generate`, one trace per run, a short demonstration on a measured failure scene.
 2. **Step baselines** for the crafting table and the stone pickaxe: the controller agent runs each 3 times with only a time cap, and the user plays each once.
 3. **Move work onto server-box**: a tracked Linux client launcher, several sets in `tools/mc.sh`, liveeval there, secrets there (needs the user).
 
