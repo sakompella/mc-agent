@@ -74,6 +74,7 @@ All routes keep the bridge token and source allowlist checks. Responses carry
   Acquire discards all queued input and releases bridge-held keys on the next tick.
 - `POST /control/renew` takes `{session,leaseId,leaseMs?}`. It returns the session's
   generation and a new lease id and expiry. A renewal must name the latest lease id.
+  An older or wrong lease id returns `bad-request` with HTTP 200.
 - `POST /control/stop` takes `{session}` and returns `{generation,fencedAtMs,boot,nowMs}`.
   The generation changes on arrival. On the next tick the mod releases keys before
   applying input, and revokes queued commands from older generations.
@@ -99,7 +100,10 @@ sequence, future deadline and queue capacity, in that order. Refusals are
 `expired`, `queue-full` and `bad-request`. Malformed JSON or fields return 400.
 Control lifecycle refusals return HTTP 200 with `{result:"rejected",reason,boot,nowMs}`.
 A repeated id returns the original receipt with `duplicate:true`, without applying
-again. Retry history lasts until acquire; status history is limited to 256 records.
+again. This includes rejected receipts. After `queue-full`, use a new command id to retry.
+A duplicate keeps the original `nowMs`; the response header carries the current time.
+Retry history lasts until acquire and grows with every new id; status history is limited
+to 256 records. Long-lived holders should acquire a fresh session to bound retry memory.
 
 Lease expiry on a tick revokes queued commands, ends the session and releases keys.
 Hold duration and the 3 s watchdog still apply independently. Refusals and lease

@@ -96,12 +96,15 @@ internal object BridgeHttp {
                 val body = x.requestBody.readNBytes(MAX_BODY_BYTES + 1)
                 require(body.size <= MAX_BODY_BYTES) { "Body exceeds $MAX_BODY_BYTES bytes" }
                 val parsed = ControlWire.input(String(body))
-                parsed.command?.let { command ->
-                    val receipt = control.admit(command, receivedAtMs)
-                    return json(x, if (receipt.result == "admitted") 202 else 409, receipt)
+                val input = when (parsed) {
+                    is ControlWire.InputBody.Command -> {
+                        val receipt = control.admit(parsed.command, receivedAtMs)
+                        return json(x, if (receipt is ControlSession.Receipt.Admitted) 202 else 409, receipt)
+                    }
+                    is ControlWire.InputBody.Legacy -> parsed.input
                 }
-                val (seq, reason) = control.legacy(requireNotNull(parsed.legacy), receivedAtMs)
-                if (reason != null) return json(x, if (reason == "queue-full") 429 else 409, mapOf("result" to "rejected", "reason" to reason, "boot" to control.boot, "nowMs" to receivedAtMs))
+                val (seq, reason) = control.legacy(input, receivedAtMs)
+                if (reason != null) return json(x, if (reason == ControlSession.Refusal.QUEUE_FULL) 429 else 409, mapOf("result" to "rejected", "reason" to reason, "boot" to control.boot, "nowMs" to receivedAtMs))
                 x.responseHeaders.set("X-Received-At-Ms", receivedAtMs.toString())
                 x.responseHeaders.set("Server-Timing", serverTiming("serve" to msSince(received)))
                 json(x, 202, mapOf("ok" to true, "seq" to seq))
