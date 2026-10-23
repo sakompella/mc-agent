@@ -360,7 +360,8 @@ const refusalOfNamespace = async (podman: string, env: Record<string, string>): 
 	return null;
 };
 
-const writeConfigDir = (state: StateDir): Result<HostPath, Refused> =>
+/** Write the launcher configuration and seccomp profile in a fresh private directory. The caller removes it. */
+export const writeConfigDir = (state: StateDir): Result<HostPath, Refused> =>
 	hardenedText()
 		.mapError((error) => new Refused({ message: error.message }))
 		.andThen((profile) => {

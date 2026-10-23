@@ -6,7 +6,7 @@ import { Result } from "better-result";
 import { readTrace, runIn, SANDBOX_DIR, type SimRun, simRun, statePodman } from "./support.ts";
 import { brokerSocketAt, checkPodman, hostPath, imageRef, launch, loadImage, refusalOfMapping, ROOTFUL_SOCKET, stateDirAt, WORKSPACE_MOUNT, workspaceUnder } from "../src/launcher.ts";
 
-const IMAGE = process.env.LAMO_SANDBOX_TEST_IMAGE ?? "docker.io/library/python:3.13-alpine";
+const IMAGE = process.env.LAMO_SANDBOX_TEST_IMAGE ?? "localhost/lamo-sandbox-probe:latest";
 
 type Mount = { root: string; mountpoint: string; options: string[]; fstype: string };
 
@@ -90,7 +90,7 @@ const skipReason = async (): Promise<string | null> => {
 
 	return (await statePodman(["image", "exists", IMAGE])).code === 0
 		? null
-		: `image ${IMAGE} is not in the launcher's store; run: podman pull ${IMAGE} && podman save --output image.tar ${IMAGE} && bun src/cli.ts load image.tar`;
+		: `image ${IMAGE} is not in the launcher's store; build and load it as described in sandbox/README.md`;
 };
 
 const skip = await skipReason();
@@ -192,7 +192,7 @@ const startRun = async (hostPort: number, env: NodeJS.ProcessEnv, { image = IMAG
 	readableDir(sdk, { "package.json": "{}\n" });
 	copyFileSync(join(SANDBOX_DIR, "probe/probe.py"), join(workspace, "probe.py"));
 
-	if (interpreter !== undefined) symlinkSync("/usr/local/bin/python3", join(workspace, interpreter));
+	if (interpreter !== undefined) symlinkSync("/bin/python3", join(workspace, interpreter));
 
 	const startedAt = Math.floor(Date.now() / 1000);
 	const ran = await runIn(cli("launch", "--workspace-root", dir, "--workspace", workspace, "--docs", docs, "--sdk", sdk, "--socket", socketPath, "--image", image, "--", interpreter === undefined ? "python" : `${WORKSPACE_MOUNT}/${interpreter}`, "/work/probe.py", String(hostPort)), env);

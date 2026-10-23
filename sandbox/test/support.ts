@@ -8,7 +8,7 @@ import { World } from "../../agent-ts/src/sim/world.ts";
 import { type Broker, startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
 import { Result } from "better-result";
-import { type Container, hostPath, imageRef, LAUNCHER_STATE, podmanConfigFiles, podmanEnv, Refused, SDK_MOUNT, stateDirAt, WORKSPACE_MOUNT } from "../src/launcher.ts";
+import { type Container, imageRef, LAUNCHER_STATE, podmanEnv, Refused, SDK_MOUNT, stateDirAt, WORKSPACE_MOUNT, writeConfigDir } from "../src/launcher.ts";
 import type { RunAbout } from "../src/manifest.ts";
 import { type Launch, type Runtime, type RuntimeOptions, runLayout, startRuntime, type Unshare } from "../src/runtime.ts";
 import { type Json, openTraceFile, readTraceFile, type TraceFile, type TraceLine } from "../src/trace.ts";
@@ -25,11 +25,7 @@ export const runIn = async (command: string[], env: NodeJS.ProcessEnv = process.
 /** Plain podman in the launcher's state `state`, with the configuration and environment a launch has but none of its checks: for the tests' own image commands. */
 export const statePodman = async (args: string[], state: string = LAUNCHER_STATE): Promise<{ code: number; stdout: string; stderr: string }> => {
 	const stateDir = stateDirAt(state).unwrap();
-	const configDir = hostPath(mkdtempSync(join(stateDir, "config-"))).unwrap();
-
-	mkdirSync(join(configDir, "hooks.d"));
-
-	for (const [name, text] of Object.entries(podmanConfigFiles(configDir, stateDir))) writeFileSync(join(configDir, name), text);
+	const configDir = writeConfigDir(stateDir).unwrap();
 	const ran = await runIn(["podman", ...args], podmanEnv(process.env.PATH ?? "", configDir, stateDir));
 
 	rmSync(configDir, { recursive: true, force: true });

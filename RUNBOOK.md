@@ -332,12 +332,14 @@ Agent-written code will run in a rootless podman container behind a broker (`san
 source ~/lamo/env.sh
 export XDG_CONFIG_HOME=$LAMO/config XDG_RUNTIME_DIR=$LAMO/tmp/sbx/run    # no systemd user session, so podman keeps its runtime files here
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
-export LD_LIBRARY_PATH=$(nix build --no-link --print-out-paths nixpkgs#stdenv.cc.cc.lib)/lib    # Hegel's native library needs libstdc++
-podman pull docker.io/library/python:3.13-alpine && podman save --output $LAMO/tmp/python.tar docker.io/library/python:3.13-alpine
-podman pull docker.io/oven/bun:1.4.2-alpine && podman save --output $LAMO/tmp/bun.tar docker.io/oven/bun:1.4.2-alpine
-(cd sandbox && nix shell nixpkgs#bun -c bash -c 'bun install && bun src/cli.ts load $LAMO/tmp/python.tar && bun src/cli.ts load $LAMO/tmp/bun.tar')    # once per checkout; the container tests skip without the images in the launcher's store
-(cd agent-ts && nix shell nixpkgs#bun -c bun install)    # the broker imports agent-ts's code
-(cd sandbox && nix shell nixpkgs#bun -c bash -c 'bun install && bun run check && bun test --timeout 60000')
+nix develop    # from the repo root; pinned Bun, Python and Hegel's libstdc++
+(cd agent-ts && bun install)    # the broker imports agent-ts's code
+(cd sandbox && bun install)
+nix build .#sandbox-image --out-link "$LAMO/tmp/sandbox-runtime"
+nix build .#sandbox-probe-image --out-link "$LAMO/tmp/sandbox-probe"
+bun sandbox/src/cli.ts load "$LAMO/tmp/sandbox-runtime"
+bun sandbox/src/cli.ts load "$LAMO/tmp/sandbox-probe"
+(cd sandbox && bun run check && bun test --timeout 60000)
 ```
 
 podman is the system's (`/run/current-system/sw/bin/podman`). Plain podman keeps its storage in `~/lamo/share/containers/storage`; the launcher keeps its own in `sandbox/.podman/storage` and runs only images loaded there. The launcher refuses the rootful podman. The rootful socket is off and the `podman` group has no members (hp's NixOS config, 2026-10-23), so the user `USER` cannot reach root through podman.
