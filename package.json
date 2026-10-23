@@ -4,7 +4,7 @@
   "description": "Lint tooling only. The package is agent-ts/.",
   "type": "module",
   "scripts": {
-    "lint": "oxlint agent-ts sandbox testbots viewer"
+    "lint": "oxlint agent-ts sandbox mcsdk testbots viewer"
   },
   "devDependencies": {
     "@oxlint/plugins": "1.87.0",

@@ -1,287 +1,385 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createConnection } from "node:net";
 import { join } from "node:path";
-import { Result } from "better-result";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { openTraceFile, respond, startBroker, type Trace } from "../src/broker.ts";
-import { KINDS, type Response } from "../src/protocol.ts";
+import { Value } from "typebox/value";
+import { systemClock } from "../../agent-ts/src/clock.ts";
+import { GameSim } from "../../agent-ts/src/sim/game-sim.ts";
+import { World } from "../../agent-ts/src/sim/world.ts";
+import { connect } from "../../mcsdk/src/client.ts";
+import { startBroker } from "../src/broker.ts";
+import { Game } from "../src/game.ts";
+import { ActionOutcomeSchema, parseSandboxRequest, SANDBOX_KINDS } from "../src/protocol.ts";
+import { type Json, openTraceFile } from "../src/trace.ts";
+import { ask, type SimRun, simRun, tempRun } from "./support.ts";
 
-type Fields = Record<string, string | number | boolean | null>;
+const drawFields = (tc: hegel.TestCase): Record<string, string | number | boolean | null> =>
+	Object.fromEntries(tc.draw(gs.arrays(gs.tuples(gs.text({ maxSize: 64 }), gs.oneOf<string | number | boolean | null>(gs.text({ maxSize: 40 }), gs.integers(), gs.booleans(), gs.just(null))), { maxSize: 8 })));
 
-type Traced = { event: string; fields: Fields };
+describe("the closed request set", () => {
+	test("a request of any kind outside the closed set is refused as unknown, whatever else it carries", () => {
+		hegel.test((tc) => {
+			const kind = tc.draw(gs.text()).concat("!");
+			const parsed = parseSandboxRequest(JSON.stringify({ ...drawFields(tc), id: "1", kind }));
 
-type MemoryTrace = { trace: Trace; records: Traced[] };
+			expect(SANDBOX_KINDS.includes(kind)).toBe(false);
+			expect(parsed.isErr() && parsed.error.code).toBe("unknown-kind");
+		});
+	});
 
-const memoryTrace = (): MemoryTrace => {
-	const records: Traced[] = [];
+	test("an extra property on any kind is refused, and the refusal points at it", () => {
+		hegel.test((tc) => {
+			const kind = tc.draw(gs.sampledFrom([...SANDBOX_KINDS]));
+			const extra = tc.draw(gs.sampledFrom(["cmd", "argv", "image", "spawn", "position", "facing"]));
+			const parsed = parseSandboxRequest(JSON.stringify({ id: "1", kind, [extra]: "x" }));
+
+			expect(parsed.isErr() && parsed.error.code).toBe("bad-request");
+		});
+	});
+
+	test("a move out of bounds is refused at the field that is out of bounds", () => {
+		const refusal = (fields: { durationMs?: number; strafe?: number }) => {
+			const parsed = parseSandboxRequest(JSON.stringify({ id: "m", kind: "move", forward: 1, strafe: 0, durationMs: 100, ...fields }));
+
+			return parsed.isErr() ? { code: parsed.error.code, field: parsed.error.field } : null;
+		};
+
+		expect(refusal({ durationMs: 0 })).toEqual({ code: "bad-request", field: "/durationMs" });
+		expect(refusal({ durationMs: 10_001 })).toEqual({ code: "bad-request", field: "/durationMs" });
+		expect(refusal({ strafe: 2 })).toEqual({ code: "bad-request", field: "/strafe" });
+		expect(refusal({ durationMs: undefined })).toEqual({ code: "bad-request", field: "/durationMs" });
+	});
+});
+
+/** A raw connection: write lines, read answer lines in the order they come. */
+const rawConnection = (socketPath: string) => {
+	const socket = createConnection(socketPath);
+	const lines: Record<string, Json>[] = [];
+	let pending = "";
+
+	socket.setEncoding("utf8");
+	socket.on("data", (chunk: string) => {
+		const parts = (pending + chunk).split("\n");
+
+		pending = parts.pop() ?? "";
+		lines.push(...parts.map((part) => JSON.parse(part)));
+	});
+
+	const closed = new Promise<void>((done) => socket.on("close", () => done()));
 
 	return {
-		records,
-		trace: {
-			append: (event, fields) => {
-				records.push({ event, fields });
+		socket,
+		closed,
+		send: async (request: Record<string, Json>): Promise<Record<string, Json>> => {
+			socket.write(`${JSON.stringify(request)}\n`);
 
-				return Result.ok(records.length);
-			},
+			for (;;) {
+				const answer = lines.find((line) => line.id === request.id);
+
+				if (answer !== undefined) return answer;
+				await Bun.sleep(5);
+			}
 		},
 	};
 };
 
-const reply = (line: string, trace: Trace): Response => JSON.parse(respond(line, trace));
+describe("the broker on real sockets, against the game simulator", () => {
+	let run: SimRun;
 
-const drawId = (tc: hegel.TestCase): string => tc.draw(gs.text({ minSize: 1, maxSize: 64 }));
-
-const EVENTS = gs.tuples(gs.sampledFrom(["a", "m", "z"]), gs.text({ alphabet: "abcdefghijklmnopqrstuvwxyz0123456789_.-", maxSize: 63 })).map(([head, tail]) => `${head}${tail}`);
-
-const drawFields = (tc: hegel.TestCase): Fields =>
-	Object.fromEntries(tc.draw(gs.arrays(gs.tuples(gs.text({ maxSize: 64 }), gs.oneOf<string | number | boolean | null>(gs.text({ maxSize: 40 }), gs.integers(), gs.booleans(), gs.just(null))), { maxSize: 8 })));
-
-describe("what the broker answers", () => {
-	test("a ping gets a pong under the same id", () => {
-		hegel.test((tc) => {
-			const id = drawId(tc);
-
-			expect(reply(JSON.stringify({ id, kind: "ping" }), memoryTrace().trace)).toEqual({ id, ok: true, result: { pong: true } });
-		});
+	beforeAll(async () => {
+		run = await simRun();
 	});
 
-	test("a request of any kind outside the closed set is refused as unknown, whatever else it carries, and leaves no trace", () => {
-		hegel.test((tc) => {
-			const kind = tc.draw(gs.text()).concat("!");
-			const { trace, records } = memoryTrace();
-			const id = drawId(tc);
-			const response = reply(JSON.stringify({ ...drawFields(tc), id, kind }), trace);
-
-			expect(KINDS.includes(kind)).toBe(false);
-			expect(response).toMatchObject({ ok: false, error: { code: "unknown-kind" } });
-			expect(records).toEqual([]);
-		});
+	afterAll(async () => {
+		await run.stop();
 	});
 
-	test("an extra property on a known kind is refused, so the set of requests stays closed", () => {
-		hegel.test((tc) => {
-			const kind = tc.draw(gs.sampledFrom(["ping", "log"]));
-			const extra = tc.draw(gs.sampledFrom(["cmd", "argv", "image", "spawn", "extra"]));
-			const { trace, records } = memoryTrace();
-			const response = reply(JSON.stringify({ id: "1", kind, event: "ok", [extra]: "x" }), trace);
-
-			expect(response).toMatchObject({ ok: false, error: { code: "bad-request" } });
-			expect(records).toEqual([]);
-		});
+	test("the sandbox socket is open to the container's uid, the runtime socket only to the host user", () => {
+		expect(statSync(run.layout.socket).mode & 0o777).toBe(0o666);
+		expect(statSync(run.layout.runtimeSocket).mode & 0o777).toBe(0o600);
 	});
 
-	test("any line at all gets exactly one JSON line back, and a refusal never reaches the trace", () => {
-		hegel.test((tc) => {
-			const line = tc.draw(gs.oneOf(gs.text(), gs.text().map((s) => JSON.stringify({ kind: s })), gs.text().map((s) => JSON.stringify([s]))));
-			const { trace, records } = memoryTrace();
-			const text = respond(line, trace);
+	test("before hello only ping is answered; a token binds one connection once", async () => {
+		const { token } = await run.register();
+		const first = rawConnection(run.layout.socket);
+		const second = rawConnection(run.layout.socket);
 
-			expect(text.endsWith("\n") && !text.slice(0, -1).includes("\n")).toBe(true);
-
-			if (!JSON.parse(text).ok) expect(records).toEqual([]);
-		});
+		expect(await first.send({ id: "p", kind: "ping" })).toEqual({ id: "p", ok: true, result: { pong: true } });
+		expect(await first.send({ id: "o", kind: "observe" })).toMatchObject({ ok: false, error: { code: "not-bound" } });
+		expect(await first.send({ id: "h", kind: "hello", token })).toMatchObject({ ok: true, result: { run: "run-1", protocol: 1 } });
+		expect(await second.send({ id: "h", kind: "hello", token })).toMatchObject({ ok: false, error: { code: "not-bound" } });
+		expect(await first.send({ id: "l", kind: "log", event: "probe.hello", fields: { n: 1 } })).toMatchObject({ ok: true });
+		first.socket.end();
+		second.socket.end();
 	});
 
-	test("each log request is traced once, in order, with its event and fields, and answered with its number", () => {
-		hegel.test((tc) => {
-			const { trace, records } = memoryTrace();
-			const sent = tc.draw(gs.arrays(EVENTS, { maxSize: 6 })).map((event) => ({ event, fields: drawFields(tc) }));
-			const answers = sent.map(({ event, fields }, i) => reply(JSON.stringify({ id: `r${i}`, kind: "log", event, fields }), trace));
+	test("observe gives the newest frame and the screen; a helper read is off", async () => {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const seen = await sdk.core.observe();
 
-			expect(records).toEqual(sent);
-			expect(answers).toEqual(sent.map((_, i) => ({ id: `r${i}`, ok: true, result: { seq: i + 1 } })));
-		});
+		expect(seen.ok && seen.value.screen).toEqual({ kind: "game", title: null });
+		expect(seen.ok && Buffer.from(seen.value.png, "base64").subarray(1, 4).toString()).toBe("PNG");
+		expect(await sdk.core.observe({ reads: ["crosshair"] })).toEqual({ ok: false, error: { kind: "ReadOff", phase: "validation", read: "crosshair" } });
 	});
-});
 
-const dirs: string[] = [];
+	test("a move holds forward, strafe and sprint together until its duration ends, then lets go", async () => {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const moved = sdk.core.move({ forward: 1, strafe: 1, gait: "sprint", durationMs: 600 });
 
-const privateDir = (): string => {
-	const dir = realpathSync(mkdtempSync(join(tmpdir(), "broker-test-")));
+		await Bun.sleep(300);
+		expect([...run.sim.heldKeys].sort()).toEqual(["forward", "right", "sprint"]);
+		expect(await moved).toMatchObject({ ok: true, value: { ended: "duration" } });
+		await Bun.sleep(100);
+		expect(run.sim.heldKeys).toEqual([]);
+	});
 
-	dirs.push(dir);
+	test("bad arguments come back as BadArgument at their field", async () => {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
 
-	return dir;
-};
+		expect(await sdk.core.move({ forward: 0, strafe: 1, gait: "sprint", durationMs: 100 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "gait" } });
+		expect(await sdk.core.move({ forward: 1, strafe: 0, durationMs: 0 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "durationMs" } });
+		expect(await sdk.core.look({ yaw: 200, pitch: 0 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "yaw" } });
+	});
 
-/** A directory for a workspace, apart from the one the trace file is in. */
-const workspaceDir = (): string => {
-	const dir = privateDir();
+	test("look and say are applied; a newer move replaces the running one, and stop ends it as stopped", async () => {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const looks = run.sim.applied.filter((a) => a.kind === "look").length;
 
-	mkdirSync(join(dir, "workspace"));
+		expect(await sdk.core.look({ yaw: 30, pitch: -5 })).toMatchObject({ ok: true, value: { command: expect.any(String) } });
+		expect(run.sim.applied.filter((a) => a.kind === "look").length).toBe(looks + 1);
+		expect(await sdk.core.say("hello from a program")).toMatchObject({ ok: true });
+		expect(run.sim.chat.sent.at(-1)?.text).toBe("hello from a program");
 
-	return join(dir, "workspace");
-};
+		const first = sdk.core.move({ forward: 1, strafe: 0, durationMs: 5000 });
 
-afterAll(() => {
-	for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
-});
+		await Bun.sleep(300);
+		const second = sdk.core.move({ forward: -1, strafe: 0, durationMs: 5000 });
 
-/** Writes each string to the socket, in turn, and collects reply lines until `count` have come. */
-const exchange = (socketPath: string, writes: readonly string[], count: number): Promise<string[]> =>
-	new Promise((resolve) => {
-		const lines: string[] = [];
-		let pending = "";
+		expect(await first).toMatchObject({ ok: true, value: { ended: "replaced" } });
+		await Bun.sleep(300);
+		expect(run.sim.heldKeys).toEqual(["back"]);
+		expect(await sdk.core.stop()).toMatchObject({ ok: true });
+		expect(await second).toMatchObject({ ok: true, value: { ended: "stopped" } });
+		expect(run.sim.heldKeys).toEqual([]);
+	});
 
-		void Bun.connect({
-			unix: socketPath,
-			socket: {
-				open: async (socket) => {
-					for (const text of writes) {
-						socket.write(text);
-						await Bun.sleep(5);
-					}
-				},
-				data: (socket, chunk) => {
-					const parts = (pending + chunk.toString()).split("\n");
+	test("a newer execution takes control: the older one's hold is cancelled and its next action gets NoControl", async () => {
+		const older = connect(run.layout.socket, (await run.register()).token);
+		const held = older.core.move({ forward: 1, strafe: 0, durationMs: 5000 });
 
-					pending = parts.pop() ?? "";
-					lines.push(...parts);
+		await Bun.sleep(300);
+		const newer = connect(run.layout.socket, (await run.register()).token);
 
-					if (lines.length >= count) {
-						socket.end();
-						resolve(lines);
-					}
-				},
-				close: () => resolve(lines),
+		expect(await held).toEqual({ ok: false, error: { kind: "Cancelled", phase: "ownership", reason: "preempted" } });
+		expect(await older.core.look({ yaw: 10, pitch: 0 })).toEqual({ ok: false, error: { kind: "NoControl", phase: "ownership" } });
+		expect(await newer.core.look({ yaw: 10, pitch: 0 })).toMatchObject({ ok: true });
+	});
+
+	test("a program that dies mid-move lets go of the keys within one lease", async () => {
+		const { token } = await run.register();
+		const program = rawConnection(run.layout.socket);
+
+		await program.send({ id: "h", kind: "hello", token });
+		program.socket.write(`${JSON.stringify({ id: "m", kind: "move", forward: 1, strafe: 0, durationMs: 8000 })}\n`);
+		await Bun.sleep(400);
+		expect(run.sim.heldKeys).toEqual(["forward"]);
+		const diedAt = performance.now();
+
+		program.socket.destroy();
+
+		while (run.sim.heldKeys.length > 0 && performance.now() - diedAt < 2000) await Bun.sleep(5);
+		expect(performance.now() - diedAt).toBeLessThan(250 + 100);
+	});
+
+	test("ending an execution refuses its connection and closes it", async () => {
+		const { execution, token } = await run.register();
+		const program = rawConnection(run.layout.socket);
+
+		await program.send({ id: "h", kind: "hello", token });
+		expect(await ask(run.layout.runtimeSocket, JSON.stringify({ id: "e", kind: "execution.end", execution }))).toMatchObject({ ok: true });
+		await program.closed;
+		expect(await ask(run.layout.runtimeSocket, JSON.stringify({ id: "e2", kind: "execution.end", execution }))).toMatchObject({ ok: false, error: { code: "execution-ended" } });
+	});
+
+	test("concurrent registrations leave control with the newest one, whatever their timing", async () => {
+		const runtime = rawConnection(run.layout.runtimeSocket);
+		let burst = 0;
+
+		await hegel.testAsync(
+			async (tc) => {
+				const gapsMs = tc.draw(gs.arrays(gs.integers({ minValue: 0, maxValue: 5 }), { minSize: 1, maxSize: 3 }));
+				const ids = [0, ...gapsMs].map((_, i) => `b${++burst}.${i}`);
+				const registering = [];
+
+				for (const [i, id] of ids.entries()) {
+					registering.push(runtime.send({ id, kind: "execution.register" }));
+
+					if (i < gapsMs.length) await Bun.sleep(gapsMs[i] ?? 0);
+				}
+
+				// SAFETY: the runtime socket answers a register with the execution and its token.
+				const tokens = (await Promise.all(registering)).map((answer) => (answer as { result: { token: string } }).result.token);
+				const looks = await Promise.all(tokens.map((token) => connect(run.layout.socket, token).core.look({ yaw: 1, pitch: 0 })));
+
+				expect(looks.at(-1)).toMatchObject({ ok: true });
+				expect(looks.slice(0, -1).every((look) => !look.ok && look.error.kind === "NoControl")).toBe(true);
 			},
-		});
+			{ testCases: 10 },
+		);
+		runtime.socket.end();
+	}, 60_000);
+
+	test("a broker that cannot be reached is ClientGone, not a throw", async () => {
+		const sdk = connect(join(run.root, "no-broker.sock"), "0".repeat(32));
+
+		expect(await sdk.core.observe()).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
+		expect(await sdk.core.look({ yaw: 1, pitch: 0 })).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
 	});
 
-describe("the broker on a unix socket", () => {
-	test("answers ping and log, and writes the trace file beside the socket, one JSON line per log", async () => {
-		const dir = privateDir();
-		const tracePath = join(dir, "trace.jsonl");
-		const broker = startBroker(join(dir, "broker.sock"), openTraceFile(tracePath, workspaceDir(), "run-1", () => new Date("2026-10-22T12:00:00Z")).unwrap()).unwrap();
-		const lines = await exchange(broker.socketPath, [`${JSON.stringify({ id: "a", kind: "ping" })}\n${JSON.stringify({ id: "b", kind: "log", event: "probe.start", fields: { n: 1 } })}\n`], 2);
+	test("a spent token is ClientGone on every call, not a throw", async () => {
+		const { token } = await run.register();
 
-		broker.stop();
-		expect(lines.map((l) => JSON.parse(l))).toEqual([
-			{ id: "a", ok: true, result: { pong: true } },
-			{ id: "b", ok: true, result: { seq: 1 } },
-		]);
-		expect(readFileSync(tracePath, "utf8").trimEnd().split("\n").map((l) => JSON.parse(l))).toEqual([{ ts: "2026-10-22T12:00:00.000Z", run: "run-1", seq: 1, kind: "log", event: "probe.start", fields: { n: 1 } }]);
-		expect(statSync(tracePath).mode & 0o777).toBe(0o600);
+		expect(await connect(run.layout.socket, token).core.observe()).toMatchObject({ ok: true });
+		const reused = connect(run.layout.socket, token);
+
+		expect(await reused.core.observe()).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
+		expect(await reused.core.look({ yaw: 1, pitch: 0 })).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
 	});
 
-	test("reads a request split across writes, and keeps answering after a bad line", async () => {
-		const dir = privateDir();
-		const broker = startBroker(join(dir, "broker.sock"), memoryTrace().trace).unwrap();
-		const request = JSON.stringify({ id: "x", kind: "ping" });
-		const lines = await exchange(broker.socketPath, ["not json\n", request.slice(0, 7), `${request.slice(7)}\n`], 2);
+	test("a call after the execution ended resolves at once instead of waiting forever", async () => {
+		const { execution, token } = await run.register();
+		const sdk = connect(run.layout.socket, token);
 
-		broker.stop();
-		expect(lines.map((l) => JSON.parse(l))).toEqual([
-			{ id: null, ok: false, error: { code: "bad-json", message: "the line is not JSON" } },
-			{ id: "x", ok: true, result: { pong: true } },
-		]);
+		expect(await sdk.core.observe()).toMatchObject({ ok: true });
+		await ask(run.layout.runtimeSocket, JSON.stringify({ id: "e", kind: "execution.end", execution }));
+		await Bun.sleep(100);
+		expect(await sdk.core.look({ yaw: 10, pitch: 0 })).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
 	});
 
-	test("refuses a complete line longer than the limit and hangs up before reading the next request", async () => {
-		const dir = privateDir();
-		const { trace, records } = memoryTrace();
-		const broker = startBroker(join(dir, "broker.sock"), trace).unwrap();
-		const lines = await exchange(broker.socketPath, [`${"x".repeat(70_000)}\n`, `${JSON.stringify({ id: "after", kind: "log", event: "after.hangup" })}\n`], 2);
+	test("property: whatever a program sends, no game-action result carries a field outside its closed schema", async () => {
+		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const axis = gs.sampledFrom<-1 | 0 | 1>([-1, 0, 1]);
 
-		broker.stop();
-		expect(lines.map((l) => JSON.parse(l))).toMatchObject([{ ok: false, error: { code: "too-large" } }]);
-		expect(records).toEqual([]);
+		await hegel.testAsync(
+			async (tc) => {
+				const calls = tc.draw(
+					gs.arrays(
+						gs.oneOf(
+							gs.tuples(axis, axis, gs.sampledFrom<"walk" | "sprint" | "sneak">(["walk", "sprint", "sneak"]), gs.booleans(), gs.integers({ minValue: 1, maxValue: 300 })).map(([forward, strafe, gait, jump, durationMs]) => () => sdk.core.move({ forward, strafe, gait, jump, durationMs })),
+							gs.tuples(gs.floats({ minValue: -180, maxValue: 180 }), gs.floats({ minValue: -90, maxValue: 90 })).map(([yaw, pitch]) => () => sdk.core.look({ yaw, pitch })),
+							gs.text({ alphabet: "abc xyz", minSize: 1, maxSize: 20 }).filter((text) => text.trim() !== "").map((text) => () => sdk.core.say(text)),
+							gs.just(() => sdk.core.stop()),
+						),
+						{ minSize: 1, maxSize: 4 },
+					),
+				);
+
+				for (const result of await Promise.all(calls.map((call) => call()))) expect(Value.Check(ActionOutcomeSchema, result)).toBe(true);
+			},
+			{ testCases: 15 },
+		);
+	}, 60_000);
+
+	test("every request is one trace line; game actions hang under their execution's span; no token is in the trace", async () => {
+		const { token } = await run.register();
+		const sdk = connect(run.layout.socket, token);
+
+		await sdk.core.look({ yaw: 5, pitch: 0 });
+		const lines = run.lines();
+		const spans = new Map(lines.map((line) => [line.span, line]));
+		const actions = lines.filter((line) => line.kind === "game-action");
+
+		expect(actions.length).toBeGreaterThan(0);
+		expect(new Set(lines.map((line) => line.span)).size).toBe(lines.length);
+		expect(lines.every((line) => line.run === "run-1")).toBe(true);
+		expect(actions.every((line) => line.parent !== null && line.execution !== null)).toBe(true);
+		expect(readFileSync(run.layout.trace, "utf8")).not.toContain(token);
+		expect(lines.filter((line) => line.kind === "log" && line.name === "probe.hello")).toHaveLength(1);
+		expect(lines.filter((line) => line.kind === "execution").every((line) => line.parent === null)).toBe(true);
+		expect(spans.size).toBe(lines.length);
+	});
+});
+
+describe("the broker's sockets", () => {
+	test("a long line is refused and the connection closed; a bad line does not stop the next", async () => {
+		const run = await simRun();
+		const program = rawConnection(run.layout.socket);
+
+		expect(await program.send({ id: "x", kind: "ping", pad: "x" })).toMatchObject({ ok: false, error: { code: "bad-request", field: "/pad" } });
+		program.socket.write("not json\n");
+		expect(await program.send({ id: "y", kind: "ping" })).toMatchObject({ ok: true });
+		await program.send({ id: "h", kind: "hello", token: (await run.register()).token });
+		program.socket.write(`${"x".repeat(70_000)}\n`);
+		await program.closed;
+		const refusals = run.lines().filter((line) => line.status === "refused" && line.attrs.code === "too-large");
+
+		expect(refusals).toHaveLength(1);
+		expect(refusals[0]?.parent).not.toBeNull();
+		expect(readFileSync(run.layout.trace, "utf8")).not.toContain("x".repeat(100));
+		await run.stop();
 	});
 
-	test("refuses a line longer than the limit and hangs up", async () => {
-		const dir = privateDir();
-		const broker = startBroker(join(dir, "broker.sock"), memoryTrace().trace).unwrap();
-		const lines = await exchange(broker.socketPath, ["x".repeat(70_000)], 1);
-
-		broker.stop();
-		expect(JSON.parse(lines[0] ?? "null")).toMatchObject({ ok: false, error: { code: "too-large" } });
-	});
-
-	test("takes a socket that any local uid may connect to, but only in a directory closed to group and others", () => {
-		const dir = privateDir();
-		const broker = startBroker(join(dir, "broker.sock"), memoryTrace().trace).unwrap();
-
-		expect(statSync(broker.socketPath).mode & 0o777).toBe(0o666);
-		broker.stop();
-
-		const open = join(dir, "open");
+	test("a socket directory open to group or others is refused", async () => {
+		const run = tempRun("broker-open-");
+		const open = join(run.root, "open");
 
 		mkdirSync(open);
 		chmodSync(open, 0o755);
-		expect(startBroker(join(open, "broker.sock"), memoryTrace().trace).isErr()).toBe(true);
-	});
+		const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
+		const game = new Game(new GameSim({ clock: systemClock, world: new World() }), systemClock);
+		const started = await startBroker({ run: "r", socketPath: join(open, "broker.sock"), runtimeSocketPath: run.layout.runtimeSocket, trace, game });
 
-	test("stopping removes the socket file", () => {
-		const dir = privateDir();
-		const broker = startBroker(join(dir, "broker.sock"), memoryTrace().trace).unwrap();
-
-		broker.stop();
-		expect(() => statSync(broker.socketPath)).toThrow();
+		expect(started.isErr()).toBe(true);
+		trace.close();
+		run.remove();
 	});
 });
 
 describe("the trace file", () => {
-	const record = (trace: Trace): void => void trace.append("probe.event", {});
-
 	test("a symlink at the trace path is refused, and what it points to is left alone", () => {
-		const dir = privateDir();
-		const target = join(dir, "target");
+		const run = tempRun("trace-");
+		const target = join(run.root, "target");
 
 		writeFileSync(target, "kept\n");
-		symlinkSync(target, join(dir, "trace.jsonl"));
-
-		expect(openTraceFile(join(dir, "trace.jsonl"), workspaceDir(), "r", () => new Date()).isErr()).toBe(true);
+		symlinkSync(target, run.layout.trace);
+		expect(openTraceFile(run.layout.trace, run.layout.workspace).isErr()).toBe(true);
 		expect(readFileSync(target, "utf8")).toBe("kept\n");
+		run.remove();
 	});
 
-	test("records go to the file that was opened, even if the path is later replaced by a symlink", () => {
-		const dir = privateDir();
-		const target = join(dir, "target");
-		const tracePath = join(dir, "trace.jsonl");
-		const trace = openTraceFile(tracePath, workspaceDir(), "r", () => new Date()).unwrap();
+	test("lines go to the file that was opened, even if the path is later replaced by a symlink", () => {
+		const run = tempRun("trace-");
+		const target = join(run.root, "target");
+		const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
+		const line = { run: "r", execution: null, span: "s", parent: null, kind: "event", name: "n", start: "t", end: null, status: "ok", attrs: {} } as const;
 
-		record(trace);
-		rmSync(tracePath);
+		trace.write(line);
+		rmSync(run.layout.trace);
 		writeFileSync(target, "kept\n");
-		symlinkSync(target, tracePath);
-		record(trace);
+		symlinkSync(target, run.layout.trace);
+		trace.write(line);
 		trace.close();
-
 		expect(readFileSync(target, "utf8")).toBe("kept\n");
+		run.remove();
 	});
 
 	test("a trace path inside the workspace is refused, however the path reaches it", () => {
-		const workspace = workspaceDir();
-		const elsewhere = privateDir();
+		const run = tempRun("trace-");
+		const { workspace } = run.layout;
+		const elsewhere = join(run.root, "elsewhere");
 
 		mkdirSync(join(workspace, "sub"));
+		mkdirSync(elsewhere);
 		symlinkSync(workspace, join(elsewhere, "into-workspace"));
 
 		for (const path of [join(workspace, "trace.jsonl"), join(workspace, "sub", "trace.jsonl"), join(workspace, "sub", "..", "trace.jsonl"), join(elsewhere, "into-workspace", "trace.jsonl")]) {
-			expect(openTraceFile(path, workspace, "r", () => new Date()).isErr()).toBe(true);
+			expect(openTraceFile(path, workspace).isErr()).toBe(true);
 		}
 
 		expect(() => statSync(join(workspace, "trace.jsonl"))).toThrow();
-		expect(openTraceFile(join(elsewhere, "trace.jsonl"), workspace, "r", () => new Date()).isOk()).toBe(true);
-		expect(openTraceFile(`${workspace}-trace.jsonl`, workspace, "r", () => new Date()).isOk()).toBe(true);
-	});
-
-	test("the broker command refuses to start when its trace file is inside the workspace", async () => {
-		const workspace = workspaceDir();
-		const control = privateDir();
-
-		const proc = Bun.spawn([process.execPath, "src/cli.ts", "broker", "--workspace", workspace, "--socket", join(control, "broker.sock"), "--trace", join(workspace, "trace.jsonl")], {
-			cwd: join(import.meta.dir, ".."),
-			stdout: "pipe",
-			stderr: "pipe",
-		});
-
-		const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
-
-		expect(code).toBe(1);
-		expect(stderr).toContain("is inside the workspace");
-		expect(() => statSync(join(control, "broker.sock"))).toThrow();
+		expect(openTraceFile(join(elsewhere, "trace.jsonl"), workspace).isOk()).toBe(true);
+		run.remove();
 	});
 });

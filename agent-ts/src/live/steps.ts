@@ -55,6 +55,8 @@ export function controlOf(intent: MotorIntent): StepControl {
 			return { control: "click", amount: null };
 		case "stop":
 			return { control: "stop", amount: null };
+		case "keys":
+			return { control: intent.keys.join("+"), amount: null };
 	}
 }
 

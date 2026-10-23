@@ -335,7 +335,9 @@ export XDG_CONFIG_HOME=$LAMO/config XDG_RUNTIME_DIR=$LAMO/tmp/sbx/run    # no sy
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 export LD_LIBRARY_PATH=$(nix build --no-link --print-out-paths nixpkgs#stdenv.cc.cc.lib)/lib    # Hegel's native library needs libstdc++
 podman pull docker.io/library/python:3.13-alpine && podman save --output $LAMO/tmp/python.tar docker.io/library/python:3.13-alpine
-(cd sandbox && nix shell nixpkgs#bun -c bash -c 'bun install && bun src/cli.ts load $LAMO/tmp/python.tar')    # once; the container tests skip without the image in the launcher's store
+podman pull docker.io/oven/bun:1.4.2-alpine && podman save --output $LAMO/tmp/bun.tar docker.io/oven/bun:1.4.2-alpine
+(cd sandbox && nix shell nixpkgs#bun -c bash -c 'bun install && bun src/cli.ts load $LAMO/tmp/python.tar && bun src/cli.ts load $LAMO/tmp/bun.tar')    # once per checkout; the container tests skip without the images in the launcher's store
+(cd agent-ts && nix shell nixpkgs#bun -c bun install)    # the broker imports agent-ts's code
 (cd sandbox && nix shell nixpkgs#bun -c bash -c 'bun install && bun run check && bun test --timeout 60000')
 ```
 

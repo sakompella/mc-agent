@@ -19,6 +19,7 @@ export const capabilityOf = (intent: MotorIntent): MotorCapability | null => {
 	switch (intent.kind) {
 		case "move":
 		case "drive":
+		case "keys":
 			return "move";
 		case "look":
 			return "look";
@@ -55,6 +56,7 @@ const screenAllows = (intent: MotorIntent, screen: ScreenKind): boolean => {
 			return true;
 		case "move":
 		case "drive":
+		case "keys":
 		case "look":
 		case "hold-interaction":
 			return isGameScreen(screen);

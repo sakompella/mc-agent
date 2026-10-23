@@ -1,63 +1,170 @@
 import { Result, TaggedError } from "better-result";
-import { type Static, Type } from "typebox";
+import { type Static, type TObject, Type } from "typebox";
 import { Value } from "typebox/value";
+import type * as sdk from "../../mcsdk/src/types.ts";
+import type { Json } from "./trace.ts";
+
+/** The version `hello` reports. An SDK built for another one fails loudly. */
+export const PROTOCOL_VERSION = 1;
 
 const RequestId = Type.String({ minLength: 1, maxLength: 64 });
 
 const Scalar = Type.Union([Type.String({ maxLength: 4096 }), Type.Number(), Type.Boolean(), Type.Null()]);
 
-const Ping = Type.Object({ id: RequestId, kind: Type.Literal("ping") }, { additionalProperties: false });
+const closed = <K extends string, P extends Parameters<typeof Type.Object>[0]>(kind: K, properties: P) => Type.Object({ id: RequestId, kind: Type.Literal(kind), ...properties }, { additionalProperties: false });
 
-const Log = Type.Object(
-	{
-		id: RequestId,
-		kind: Type.Literal("log"),
-		event: Type.String({ pattern: "^[a-z][a-z0-9_.-]{0,63}$" }),
-		fields: Type.Optional(Type.Record(Type.String({ maxLength: 64 }), Scalar, { maxProperties: 32 })),
-	},
+const Axis = Type.Union([Type.Literal(-1), Type.Literal(0), Type.Literal(1)]);
+
+const HelperRead = Type.Union([Type.Literal("heightGrid"), Type.Literal("crosshair"), Type.Literal("entities")]);
+
+/** The longest move a program may ask for, in milliseconds. */
+export const MAX_MOVE_MS = 10_000;
+
+const MoveArgs = { forward: Axis, strafe: Axis, gait: Type.Optional(Type.Union([Type.Literal("walk"), Type.Literal("sprint"), Type.Literal("sneak")])), jump: Type.Optional(Type.Boolean()), durationMs: Type.Integer({ minimum: 1, maximum: MAX_MOVE_MS }) };
+
+const LookArgs = { yaw: Type.Number({ minimum: -180, maximum: 180 }), pitch: Type.Number({ minimum: -90, maximum: 90 }) };
+
+const ObserveArgs = { reads: Type.Optional(Type.Array(HelperRead, { maxItems: 3 })) };
+
+const SANDBOX_SCHEMAS = [
+	closed("ping", {}),
+	closed("hello", { token: Type.String({ pattern: "^[0-9a-f]{32}$" }) }),
+	closed("observe", ObserveArgs),
+	closed("move", MoveArgs),
+	closed("look", LookArgs),
+	/** Chat as a player can type it: not blank, no control character, DEL or section sign (the server disconnects a client that sends one). */
+	closed("say", { text: Type.String({ maxLength: 256, pattern: "^[^\\u0000-\\u001f\\u007f\\u00a7]*[^\\s\\u0000-\\u001f\\u007f\\u00a7][^\\u0000-\\u001f\\u007f\\u00a7]*$" }) }),
+	closed("stop", {}),
+	closed("log", { event: Type.String({ pattern: "^[a-z][a-z0-9_.-]{0,63}$" }), fields: Type.Optional(Type.Record(Type.String({ maxLength: 64 }), Scalar, { maxProperties: 32 })) }),
+] as const;
+
+const RUNTIME_SCHEMAS = [closed("execution.register", {}), closed("execution.end", { execution: Type.String({ minLength: 1, maxLength: 64 }) })] as const;
+
+/**
+ * Everything a sandboxed program may ask the broker, on the socket mounted into the container. The set is closed: a kind that is not here is refused, and no kind starts a process or a container.
+ * To add a kind: a schema here, its result in `SandboxResults`, and a case in the broker's `answer` (the compiler checks the last two).
+ */
+export const SandboxRequest = Type.Union([...SANDBOX_SCHEMAS]);
+
+export type SandboxRequest = Static<typeof SandboxRequest>;
+
+/** What the runtime may ask, on the socket that stays in the run's control area and is never mounted. */
+export const RuntimeRequest = Type.Union([...RUNTIME_SCHEMAS]);
+
+export type RuntimeRequest = Static<typeof RuntimeRequest>;
+
+/** The game actions: the kinds that only the execution holding control may send. */
+export type GameAction = Extract<SandboxRequest, { kind: "move" | "look" | "say" | "stop" }>;
+
+export type ActionOutcome = sdk.Outcome<sdk.Applied>;
+
+export type SandboxResults = {
+	ping: { pong: true };
+	hello: { run: string; execution: string; protocol: number };
+	observe: sdk.Observation;
+	move: ActionOutcome;
+	look: ActionOutcome;
+	say: ActionOutcome;
+	stop: ActionOutcome;
+	/** The span of the trace line the log became. */
+	log: { span: string };
+};
+
+export type RuntimeResults = {
+	"execution.register": { execution: string; token: string };
+	"execution.end": { ended: true };
+};
+
+const PHASE = { validation: Type.Literal("validation"), ownership: Type.Literal("ownership"), application: Type.Literal("application"), dispatch: Type.Literal("dispatch") };
+
+const errorOf = <K extends string, P extends Parameters<typeof Type.Object>[0]>(kind: K, properties: P) => Type.Object({ kind: Type.Literal(kind), ...properties }, { additionalProperties: false });
+
+/** The closed shapes of a game action's result: the receipt of applied input, or a plumbing error. No field for distance, position, facing or reach (ADR-0044). */
+export const AppliedSchema = Type.Object(
+	{ command: Type.String(), appliedAt: Type.Number(), ended: Type.Optional(Type.Union([Type.Literal("duration"), Type.Literal("replaced"), Type.Literal("stopped")])) },
 	{ additionalProperties: false },
 );
 
-/**
- * Everything a sandboxed program may ask the broker. The set is closed: a kind that is not here is refused, and no kind starts a process or a container.
- * To add a kind: a schema here, its result in `Results`, and a case in `respond` (the compiler checks the last two).
- */
-export const Request = Type.Union([Ping, Log]);
+export const PlumbingErrorSchema = Type.Union([
+	errorOf("BadArgument", { phase: PHASE.validation, field: Type.String(), message: Type.String() }),
+	errorOf("ReadOff", { phase: PHASE.validation, read: HelperRead }),
+	errorOf("NoControl", { phase: PHASE.ownership }),
+	errorOf("StaleCommand", { phase: PHASE.ownership }),
+	errorOf("StaleScreen", { phase: PHASE.application }),
+	errorOf("Busy", { phase: PHASE.dispatch }),
+	errorOf("ClientGone", { phase: PHASE.dispatch }),
+	errorOf("ApplicationUnknown", { phase: PHASE.application, command: Type.String() }),
+	errorOf("Cancelled", { phase: PHASE.ownership, reason: Type.Union([Type.Literal("job-cancelled"), Type.Literal("preempted"), Type.Literal("control-lost")]) }),
+]);
 
-export type Request = Static<typeof Request>;
+export const ActionOutcomeSchema = Type.Union([
+	Type.Object({ ok: Type.Literal(true), value: AppliedSchema }, { additionalProperties: false }),
+	Type.Object({ ok: Type.Literal(false), error: PlumbingErrorSchema }, { additionalProperties: false }),
+]);
 
-export type RequestKind = Request["kind"];
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
-/** What the broker answers to each kind. */
-export type Results = {
-	ping: { pong: true };
-	log: { seq: number };
-};
+/** The SDK's types and the broker's schemas are one contract: these fail to compile when they drift apart. */
+const _sameContract: [
+	Same<Static<typeof ActionOutcomeSchema>, ActionOutcome>,
+	Same<Omit<Extract<SandboxRequest, { kind: "move" }>, "id" | "kind">, sdk.MoveArgs>,
+	Same<Omit<Extract<SandboxRequest, { kind: "look" }>, "id" | "kind">, sdk.LookArgs>,
+	Same<Omit<Extract<SandboxRequest, { kind: "observe" }>, "id" | "kind">, sdk.ObserveArgs>,
+] = [true, true, true, true];
 
-export const KINDS: readonly string[] = [Ping, Log].map((schema) => schema.properties.kind.const);
+void _sameContract;
 
-export type ErrorCode = "bad-json" | "bad-request" | "unknown-kind" | "too-large" | "trace-failed";
+export type ErrorCode = "bad-json" | "bad-request" | "unknown-kind" | "too-large" | "not-bound" | "execution-ended" | "no-control" | "read-off" | "client-gone" | "trace-failed";
 
-export class ProtocolError extends TaggedError("ProtocolError")<{ code: ErrorCode; message: string; id: string | null }> {}
+/** A refused request. `field` is a JSON pointer into the request at what was refused, for `bad-request` and `read-off`. */
+export type Refusal = { code: ErrorCode; message: string; field?: string };
 
-export type Response =
-	| { id: string; ok: true; result: Results[RequestKind] }
-	| { id: string | null; ok: false; error: { code: ErrorCode; message: string } };
+export class ProtocolError extends TaggedError("ProtocolError")<Refusal & { id: string | null }> {}
+
+export type Response<Results> = { id: string; ok: true; result: Results[keyof Results] } | { id: string | null; ok: false; error: Refusal };
 
 const Identified = Type.Object({ id: RequestId }, { additionalProperties: true });
 
 const Kinded = Type.Object({ kind: Type.String() }, { additionalProperties: true });
 
-/** One request line: JSON, then the closed schema. A refusal keeps the request's id when it had a usable one. */
-export const parseRequest = (line: string): Result<Request, ProtocolError> => {
-	const raw = Result.try(() => JSON.parse(line));
+/** Where the first problem of `value` against `schema` is, as a JSON pointer: the bad property, a missing one or an extra one. */
+const fieldOf = (schema: TObject, value: Json): string => {
+	const [first] = Value.Errors(schema, value);
 
-	if (raw.isErr()) return Result.err(new ProtocolError({ code: "bad-json", message: "the line is not JSON", id: null }));
-	const id = Value.Check(Identified, raw.value) ? raw.value.id : null;
+	if (first === undefined || first.instancePath !== "") return first?.instancePath ?? "";
+	// SAFETY: TypeBox names the missing or extra properties of an object in these params.
+	const { requiredProperties, additionalProperties } = first.params as { requiredProperties?: string[]; additionalProperties?: string[] };
 
-	if (!Value.Check(Kinded, raw.value)) return Result.err(new ProtocolError({ code: "bad-request", message: "a request is an object with a kind", id }));
-
-	if (!KINDS.includes(raw.value.kind)) return Result.err(new ProtocolError({ code: "unknown-kind", message: `no request kind ${JSON.stringify(raw.value.kind)}`, id }));
-
-	return Value.Check(Request, raw.value) ? Result.ok(raw.value) : Result.err(new ProtocolError({ code: "bad-request", message: `the ${raw.value.kind} request does not fit its schema`, id }));
+	return `/${requiredProperties?.[0] ?? additionalProperties?.[0] ?? ""}`;
 };
+
+/** A parser for one socket's closed set: JSON, then the schema of the request's kind. A refusal keeps the request's id when it had a usable one. */
+const parserOf =
+	<R extends { kind: string }>(schemas: ReadonlyMap<string, TObject>) =>
+	(line: string): Result<R, ProtocolError> => {
+		const raw = Result.try(() => JSON.parse(line));
+
+		if (raw.isErr()) return Result.err(new ProtocolError({ code: "bad-json", message: "the line is not JSON", id: null }));
+		const id = Value.Check(Identified, raw.value) ? raw.value.id : null;
+
+		if (!Value.Check(Kinded, raw.value)) return Result.err(new ProtocolError({ code: "bad-request", message: "a request is an object with a kind", id }));
+		const kind = raw.value.kind;
+		const schema = schemas.get(kind);
+
+		if (schema === undefined) return Result.err(new ProtocolError({ code: "unknown-kind", message: `no request kind ${JSON.stringify(kind)}`, id }));
+
+		if (!Value.Check(schema, raw.value)) {
+			const field = fieldOf(schema, raw.value);
+
+			return Result.err(new ProtocolError({ code: "bad-request", message: `the ${kind} request does not fit its schema at ${field}`, field, id }));
+		}
+
+		// SAFETY: the value fits the schema of its kind, one member of the union R is the static type of.
+		return Result.ok(raw.value as R);
+	};
+
+export const SANDBOX_KINDS: readonly string[] = SANDBOX_SCHEMAS.map((schema) => schema.properties.kind.const);
+
+export const parseSandboxRequest = parserOf<SandboxRequest>(new Map<string, TObject>(SANDBOX_SCHEMAS.map((schema) => [schema.properties.kind.const, schema])));
+
+export const parseRuntimeRequest = parserOf<RuntimeRequest>(new Map<string, TObject>(RUNTIME_SCHEMAS.map((schema) => [schema.properties.kind.const, schema])));

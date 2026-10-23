@@ -1,0 +1,8 @@
+import { connect, type Mcsdk } from "./client.ts";
+
+export type * from "./types.ts";
+
+export type { Core, Mcsdk } from "./client.ts";
+
+/** The whole SDK as one object. `mcsdk.core` is the plumbing. In the sandbox it talks to the broker at `/run/broker.sock` as the execution the launcher named in `MCSDK_TOKEN`. */
+export const mcsdk: Mcsdk = connect("/run/broker.sock", process.env.MCSDK_TOKEN ?? "");

@@ -1,27 +1,39 @@
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { Result } from "better-result";
-import { openTraceFile, startBroker } from "./broker.ts";
+import { systemClock } from "../../agent-ts/src/clock.ts";
+import { BridgePort } from "../../agent-ts/src/live/bridge-port.ts";
 import { type BadSpec, brokerSocketAt, hostPath, imageRef, launch, loadImage, type SandboxSpec, workspaceUnder } from "./launcher.ts";
+import { newRunId, runProgram } from "./program.ts";
 import { hardenedText, pinTag } from "./seccomp.ts";
 
 const USAGE = `usage:
   bun src/cli.ts seccomp           print the hardened seccomp profile
   bun src/cli.ts seccomp-pin TAG   vendor the profile of a containers/common tag and write the pin
-  bun src/cli.ts broker --workspace DIR --socket PATH --trace FILE [--run-id ID]
-                                   serve the broker on a unix socket, appending log requests to FILE, until SIGINT or SIGTERM.
-                                   FILE must not be inside DIR, the container's workspace, and must not be a symlink
-  bun src/cli.ts launch --workspace-root DIR --workspace DIR --docs DIR --socket PATH --image IMAGE [-- COMMAND...]
+  bun src/cli.ts program run --runs-root DIR --image IMAGE --bridge URL --token-file FILE [--run-id ID] PROGRAM.ts
+                                   make the run DIR/ID, start the broker on the bridge at URL with the token in FILE,
+                                   and run PROGRAM.ts in a sandbox container until it ends; exit with its status
+  bun src/cli.ts launch --workspace-root DIR --workspace DIR --docs DIR --sdk DIR --socket PATH --image IMAGE [-- COMMAND...]
                                    run COMMAND in a sandbox container; exit with its status.
                                    DIR for --workspace must be a real directory below --workspace-root: podman
-                                   changes the owner of all of it. --docs is mounted read-only.
+                                   changes the owner of all of it. --docs and --sdk are mounted read-only.
                                    PATH for --socket must be a unix socket, not a symlink to one
   bun src/cli.ts load TARBALL      load the images of a tarball from podman save into the store the launcher runs images from`;
 
 const { positionals, values } = parseArgs({
 	allowPositionals: true,
-	options: { "workspace-root": { type: "string" }, workspace: { type: "string" }, docs: { type: "string" }, socket: { type: "string" }, image: { type: "string" }, trace: { type: "string" }, "run-id": { type: "string" } },
+	options: {
+		"workspace-root": { type: "string" },
+		workspace: { type: "string" },
+		docs: { type: "string" },
+		sdk: { type: "string" },
+		socket: { type: "string" },
+		image: { type: "string" },
+		"runs-root": { type: "string" },
+		bridge: { type: "string" },
+		"token-file": { type: "string" },
+		"run-id": { type: "string" },
+	},
 });
 
 const [command, ...rest] = positionals;
@@ -35,7 +47,9 @@ const failed = (message: string): number => {
 const specOf = (): Result<SandboxSpec, BadSpec> =>
 	workspaceUnder(values["workspace-root"] ?? "", values.workspace ?? "").andThen((workspace) =>
 		hostPath(values.docs ?? "").andThen((docs) =>
-			brokerSocketAt(values.socket ?? "").andThen((brokerSocket) => imageRef(values.image ?? "").map((image) => ({ workspace, docs, brokerSocket, image, command: rest }))),
+			hostPath(values.sdk ?? "").andThen((sdk) =>
+				brokerSocketAt(values.socket ?? "").andThen((brokerSocket) => imageRef(values.image ?? "").map((image) => ({ workspace, docs, sdk, brokerSocket, executionToken: null, image, command: rest }))),
+			),
 		),
 	);
 
@@ -58,33 +72,28 @@ const runSeccompPin = async (tag: string | undefined): Promise<number> => {
 	return 0;
 };
 
-const runBroker = async (): Promise<number> => {
-	const socketPath = values.socket;
-	const tracePath = values.trace;
-	const workspace = values.workspace;
+const runProgramCommand = async (): Promise<number> => {
+	const [verb, program] = rest;
+	const { "runs-root": runsRoot, bridge, "token-file": tokenFile } = values;
 
-	if (socketPath === undefined || tracePath === undefined || workspace === undefined) return failed(USAGE);
+	if (verb !== "run" || program === undefined || runsRoot === undefined || bridge === undefined || tokenFile === undefined) return failed(USAGE);
+	const image = imageRef(values.image ?? "");
 
-	for (const dir of new Set([dirname(socketPath), dirname(tracePath)])) mkdirSync(dir, { recursive: true, mode: 0o700 });
-	const trace = openTraceFile(tracePath, workspace, values["run-id"] ?? crypto.randomUUID(), () => new Date());
+	if (image.isErr()) return failed(`${image.error.message}\n${USAGE}`);
+	const token = Result.try(() => readFileSync(tokenFile, "utf8").trim());
 
-	if (trace.isErr()) return failed(trace.error.message);
-	const broker = startBroker(socketPath, trace.value);
+	if (token.isErr()) return failed(`cannot read the bridge token file ${tokenFile}`);
+	const port = new BridgePort({ baseUrl: bridge, token: token.value, clock: systemClock });
+	const run = values["run-id"] ?? newRunId(new Date());
 
-	if (broker.isErr()) {
-		trace.value.close();
-
-		return failed(broker.error.message);
-	}
-
-	console.log(`listening ${socketPath}`);
-	await new Promise<void>((done) => {
-		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => done());
+	const ran = await runProgram({ runsRoot: realpathSync(runsRoot), run, program, image: image.value, port, clock: systemClock, stdio: "inherit" }, (proc) => {
+		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => proc.kill(signal));
 	});
-	broker.value.stop();
-	trace.value.close();
 
-	return 0;
+	if (ran.isErr()) return failed(ran.error.message);
+	console.error(`run ${run}: ${ran.value.layout.dir}; trace ${ran.value.layout.trace}`);
+
+	return ran.value.exitCode;
 };
 
 const runLaunch = async (): Promise<number> => {
@@ -116,8 +125,8 @@ const run = (): Promise<number> | number => {
 			return runSeccomp();
 		case "seccomp-pin":
 			return runSeccompPin(rest[0]);
-		case "broker":
-			return runBroker();
+		case "program":
+			return runProgramCommand();
 		case "launch":
 			return runLaunch();
 		case "load":

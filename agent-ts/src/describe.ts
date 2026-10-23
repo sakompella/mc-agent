@@ -48,6 +48,8 @@ export const describeIntent = (intent: MotorIntent): string => {
 			return "slot" in intent.at ? `click slot ${intent.at.slot}` : `click at ${Math.round(intent.at.x * 100)}%, ${Math.round(intent.at.y * 100)}% of the screen`;
 		case "stop":
 			return "release all keys";
+		case "keys":
+			return `hold ${intent.keys.join(" and ")}`;
 	}
 };
 

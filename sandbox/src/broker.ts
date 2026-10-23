@@ -1,132 +1,322 @@
-import { chmodSync, closeSync, constants, openSync, realpathSync, rmSync, statSync, writeSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { chmodSync, rmSync, statSync } from "node:fs";
+import { createServer, type Server, type Socket } from "node:net";
+import { dirname } from "node:path";
 import { Result, TaggedError } from "better-result";
-import { isInside } from "./paths.ts";
-import { ProtocolError, parseRequest, type Request, type Response } from "./protocol.ts";
-
-/** Where `log` requests go. It returns the record's number in the run, from 1. */
-export type Trace = { append: (event: string, fields: Record<string, string | number | boolean | null>) => Result<number, ProtocolError> };
-
-export class TraceNotOpened extends TaggedError("TraceNotOpened")<{ message: string }> {}
-
-export type TraceFile = Trace & { close: () => void };
-
-const APPEND_NOFOLLOW = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW;
-
-/**
- * A trace that appends one JSON line per record to a file: time, run id, number, event and fields.
- * The file is opened once, without following a symlink, and written through that descriptor, so nothing that later replaces the path changes where records go.
- * A trace file inside `workspace`, the one directory the container can write, is refused.
- */
-export const openTraceFile = (path: string, workspace: string, runId: string, now: () => Date): Result<TraceFile, TraceNotOpened> => {
-	const refuse = (why: string): Result<TraceFile, TraceNotOpened> => Result.err(new TraceNotOpened({ message: `trace file ${path} ${why}` }));
-	const where = Result.try(() => ({ trace: join(realpathSync(dirname(resolve(path))), basename(path)), workspace: realpathSync(workspace) }));
-
-	if (where.isErr()) return refuse(`or the workspace ${workspace} cannot be resolved`);
-
-	if (isInside(where.value.workspace, where.value.trace)) return refuse(`is inside the workspace ${workspace}`);
-	const fd = Result.try(() => openSync(path, APPEND_NOFOLLOW, 0o600));
-
-	if (fd.isErr()) return refuse("cannot be opened for appending; a symlink is refused");
-	let seq = 0;
-
-	return Result.ok({
-		close: () => closeSync(fd.value),
-		append: (event, fields) => {
-			const line = `${JSON.stringify({ ts: now().toISOString(), run: runId, seq: seq + 1, kind: "log", event, fields })}\n`;
-			const written = Result.try(() => writeSync(fd.value, line));
-
-			if (written.isErr()) return Result.err(new ProtocolError({ code: "trace-failed", message: "the trace file could not be written", id: null }));
-			seq += 1;
-
-			return Result.ok(seq);
-		},
-	});
-};
-
-const answer = (request: Request, trace: Trace): Response => {
-	switch (request.kind) {
-		case "ping":
-			return { id: request.id, ok: true, result: { pong: true } };
-		case "log": {
-			const written = trace.append(request.event, request.fields ?? {});
-
-			return written.isOk()
-				? { id: request.id, ok: true, result: { seq: written.value } }
-				: { id: request.id, ok: false, error: { code: written.error.code, message: written.error.message } };
-		}
-	}
-};
-
-/** One request line in, one response line out. Never throws. */
-export const respond = (line: string, trace: Trace): string => {
-	const request = parseRequest(line);
-	const response: Response = request.isOk() ? answer(request.value, trace) : { id: request.error.id, ok: false, error: { code: request.error.code, message: request.error.message } };
-
-	return `${JSON.stringify(response)}\n`;
-};
+import { type ControlFence, fence as controlFence } from "../../agent-ts/src/ids.ts";
+import type { Game } from "./game.ts";
+import {
+	type ActionOutcome,
+	type GameAction,
+	PROTOCOL_VERSION,
+	parseRuntimeRequest,
+	parseSandboxRequest,
+	type ProtocolError,
+	type Refusal,
+	type Response,
+	type RuntimeRequest,
+	type RuntimeResults,
+	type SandboxRequest,
+	type SandboxResults,
+} from "./protocol.ts";
+import { type Json, spanId, type Trace, type TraceLine } from "./trace.ts";
 
 const MAX_LINE_CHARS = 64 * 1024;
 
-const TOO_LARGE: Response = { id: null, ok: false, error: { code: "too-large", message: `a request line is at most ${MAX_LINE_CHARS} characters` } };
+/**
+ * A program the runtime registered: a REPL or a job. Its token binds one connection with `hello` and is then spent.
+ * `span` is the execution's span; every request of the execution hangs under it.
+ */
+type Execution = { id: string; span: string; startedAt: string; token: string | null; ended: boolean; sockets: Set<Socket>; said: number };
+
+type Connection = { execution: Execution | null };
+
+/** One answer and how its trace line reads. */
+type Answered<Results> = { response: Response<Results>; kind: TraceLine["kind"]; name: string; status: TraceLine["status"]; attrs: Record<string, Json> };
+
+export type BrokerOptions = {
+	run: string;
+	/** The socket mounted into the container, mode 0666 so the container's mapped uid can connect. */
+	socketPath: string;
+	/** The runtime's socket, mode 0600, never mounted. */
+	runtimeSocketPath: string;
+	trace: Trace;
+	game: Game;
+	now?: () => Date;
+};
 
 export class BrokerNotStarted extends TaggedError("BrokerNotStarted")<{ message: string }> {}
 
-export type Broker = { readonly socketPath: string; stop: () => void };
+export type Broker = { stop: () => Promise<void> };
 
-type Connection = { pending: string; decoder: TextDecoder };
+const refusalOf = <Results>(id: string | null, error: Refusal): Response<Results> => ({ id, ok: false, error });
 
-const hangUpTooLarge = (socket: Bun.Socket<Connection>): void => {
-	socket.end(`${JSON.stringify(TOO_LARGE)}\n`);
-};
+const refused = <Results>(id: string | null, error: Refusal, name: string): Answered<Results> => ({ response: refusalOf(id, error), kind: "event", name, status: "refused", attrs: { ...error } });
+
+const outcomeAttrs = (outcome: ActionOutcome): Record<string, Json> => (outcome.ok ? { ...outcome.value } : { error: outcome.error.kind });
+
+const outcomeStatus = (outcome: ActionOutcome): TraceLine["status"] => (outcome.ok ? "ok" : outcome.error.kind === "ApplicationUnknown" ? "unknown" : "error");
+
+const requestAttrs = ({ id, kind: _kind, ...rest }: GameAction | Extract<SandboxRequest, { kind: "observe" }>) => ({ request: id, ...rest });
+
+/** What a socket does with its connections: answers a line, records a line refused as too large, and lets go of a closed connection. */
+type Handlers = { line: (line: string, socket: Socket) => Promise<string>; tooLarge: (socket: Socket) => void; close: (socket: Socket) => void };
+
+const TOO_LARGE: Refusal = { code: "too-large", message: `a request line is at most ${MAX_LINE_CHARS} characters` };
+
+/** Serves `handlers` on a unix socket: one JSON request per line, at most 64 KiB, answered in the order the answers are ready. A longer line is refused once, and the connection closed without reading more. */
+const serve = (path: string, mode: number, handlers: Handlers): Promise<Result<Server, BrokerNotStarted>> =>
+	new Promise((started) => {
+		const server = createServer((socket) => {
+			let pending = "";
+
+			const refuseTooLarge = (): void => {
+				socket.off("data", onData);
+				handlers.tooLarge(socket);
+				socket.end(`${JSON.stringify(refusalOf(null, TOO_LARGE))}\n`);
+			};
+
+			const onData = (chunk: string): void => {
+				const lines = (pending + chunk).split("\n");
+
+				pending = lines.pop() ?? "";
+
+				for (const line of lines) {
+					if (line.length > MAX_LINE_CHARS) return refuseTooLarge();
+
+					if (line.trim() !== "") void handlers.line(line, socket).then((answer) => socket.writable && socket.write(answer));
+				}
+
+				if (pending.length > MAX_LINE_CHARS) refuseTooLarge();
+			};
+
+			socket.setEncoding("utf8");
+			socket.on("error", () => socket.destroy());
+			socket.on("close", () => handlers.close(socket));
+			socket.on("data", onData);
+		});
+
+		server.on("error", (error) => started(Result.err(new BrokerNotStarted({ message: `cannot listen on ${path}: ${String(error)}` }))));
+		server.listen(path, () => {
+			chmodSync(path, mode);
+			started(Result.ok(server));
+		});
+	});
 
 /**
- * Listen on a unix socket. The socket is mode 0666 so the container's mapped uid can connect, so its directory must be private to the host user: a directory open to group or others is refused.
- * The trace file belongs outside the workspace; `openTraceFile` refuses one inside it.
+ * The broker: the one process that drives the game for a run's programs. It listens on two sockets in directories closed to group and others.
+ * The sandbox socket takes the closed set of `SandboxRequest`; a connection is bound to one execution by `hello` and answers nothing but `ping` before it.
+ * The runtime socket registers and ends executions. The newest registered execution holds control; only it may send game actions.
+ * Every request and its answer become one line of the run's trace.
  */
-export const startBroker = (socketPath: string, trace: Trace): Result<Broker, BrokerNotStarted> => {
-	const dirMode = Result.try(() => statSync(dirname(socketPath)).mode);
+export const startBroker = async (options: BrokerOptions): Promise<Result<Broker, BrokerNotStarted>> => {
+	const { run, trace, game } = options;
+	const now = options.now ?? (() => new Date());
 
-	if (dirMode.isErr()) return Result.err(new BrokerNotStarted({ message: `the directory of ${socketPath} cannot be read` }));
+	for (const path of [options.socketPath, options.runtimeSocketPath]) {
+		const dirMode = Result.try(() => statSync(dirname(path)).mode);
 
-	if ((dirMode.value & 0o077) !== 0) return Result.err(new BrokerNotStarted({ message: `the directory of ${socketPath} is open to group or others; use mode 0700` }));
+		if (dirMode.isErr()) return Result.err(new BrokerNotStarted({ message: `the directory of ${path} cannot be read` }));
 
-	const listener = Result.try(() =>
-		Bun.listen<Connection>({
-			unix: socketPath,
-			socket: {
-				open: (socket) => {
-					socket.data = { pending: "", decoder: new TextDecoder() };
-				},
-				data: (socket, chunk) => {
-					const lines = (socket.data.pending + socket.data.decoder.decode(chunk, { stream: true })).split("\n");
+		if ((dirMode.value & 0o077) !== 0) return Result.err(new BrokerNotStarted({ message: `the directory of ${path} is open to group or others; use mode 0700` }));
+	}
 
-					socket.data.pending = lines.pop() ?? "";
+	const executions = new Map<string, Execution>();
+	const byToken = new Map<string, Execution>();
+	const connections = new WeakMap<Socket, Connection>();
+	let holder: Execution | null = null;
+	let fence: ControlFence = controlFence(1);
 
-					for (const line of lines) {
-						if (line.length > MAX_LINE_CHARS) {
-							hangUpTooLarge(socket);
+	/** Whether the line reached the trace. A line that did not is reported on stderr. */
+	const write = (line: Omit<TraceLine, "run">): boolean => {
+		const written = trace.write({ run, ...line });
 
-							return;
-						}
+		if (written.isErr()) console.error(`broker: ${written.error.message}`);
 
-						if (line.trim() !== "") socket.write(respond(line, trace));
-					}
+		return written.isOk();
+	};
 
-					if (socket.data.pending.length > MAX_LINE_CHARS) hangUpTooLarge(socket);
-				},
-			},
-		}),
-	);
+	/**
+	 * Gives control to `to`. If someone held it, the fence moves, so their input in flight is refused, and the keys are released.
+	 * Control changes before the first await, so of two handoffs in flight the later one holds.
+	 */
+	const handControl = async (to: Execution | null, why: "preempted" | "ended"): Promise<void> => {
+		const from = holder;
 
-	if (listener.isErr()) return Result.err(new BrokerNotStarted({ message: `cannot listen on ${socketPath}: ${String(listener.error)}` }));
-	chmodSync(socketPath, 0o666);
+		holder = to;
+
+		if (from === null) return;
+		fence = controlFence(fence + 1);
+		await game.stop(fence, why);
+	};
+
+	const revokeControl = async (from: Execution): Promise<void> => {
+		if (holder === from) await handControl(null, "ended");
+	};
+
+	const act = async (request: GameAction, execution: Execution): Promise<ActionOutcome> => {
+		switch (request.kind) {
+			case "move":
+				return game.move(execution.id, fence, { forward: request.forward, strafe: request.strafe, gait: request.gait, jump: request.jump, durationMs: request.durationMs });
+			case "look":
+				return game.look(execution.id, fence, { yaw: request.yaw, pitch: request.pitch });
+			case "say":
+				return game.say(`${execution.id}.say${++execution.said}`, request.text);
+			case "stop":
+				fence = controlFence(fence + 1);
+
+				return game.stop(fence, "stop");
+		}
+	};
+
+	/** The answer to one request of `connection`. `span` is the span its trace line gets. */
+	const answer = async (request: SandboxRequest, connection: Connection, span: string): Promise<Answered<SandboxResults>> => {
+		const { id } = request;
+		const ok = <K extends keyof SandboxResults>(result: SandboxResults[K]) => ({ id, ok: true as const, result });
+		const { execution } = connection;
+
+		if (execution?.ended === true) return refused(id, { code: "execution-ended", message: "this execution has ended" }, request.kind);
+
+		if (request.kind === "ping") return { response: ok<"ping">({ pong: true }), kind: "event", name: "ping", status: "ok", attrs: {} };
+
+		if (request.kind === "hello") {
+			const bound = execution === null ? byToken.get(request.token) : undefined;
+
+			if (bound === undefined) return refused(id, { code: "not-bound", message: "no execution waits for this token, or this connection is bound already" }, "hello");
+			byToken.delete(request.token);
+			bound.token = null;
+			connection.execution = bound;
+
+			return { response: ok<"hello">({ run, execution: bound.id, protocol: PROTOCOL_VERSION }), kind: "event", name: "hello", status: "ok", attrs: {} };
+		}
+
+		if (execution === null) return refused(id, { code: "not-bound", message: "send hello with the execution token first" }, request.kind);
+
+		switch (request.kind) {
+			case "log":
+				return { response: ok<"log">({ span }), kind: "log", name: request.event, status: "ok", attrs: request.fields ?? {} };
+
+			case "observe": {
+				const [off] = request.reads ?? [];
+
+				if (off !== undefined) return refused(id, { code: "read-off", message: `the helper read ${off} is off in this run`, field: "/reads/0" }, "observe");
+				const observation = await game.observe();
+
+				if (observation === null) return refused(id, { code: "client-gone", message: "the game client has no frame or does not answer" }, "observe");
+
+				return { response: ok<"observe">(observation), kind: "observation", name: "observe", status: "ok", attrs: { ...requestAttrs(request), frame: observation.frame } };
+			}
+
+			case "move":
+			case "look":
+			case "say":
+			case "stop": {
+				if (holder !== execution) return refused(id, { code: "no-control", message: "this execution does not hold control" }, request.kind);
+				const outcome = await act(request, execution);
+
+				return { response: ok<GameAction["kind"]>(outcome), kind: "game-action", name: request.kind, status: outcomeStatus(outcome), attrs: { ...requestAttrs(request), ...outcomeAttrs(outcome) } };
+			}
+		}
+	};
+
+	/** Answers one line of the sandbox socket and traces it. A log request is its own trace line. */
+	const onSandboxLine = async (line: string, socket: Socket): Promise<string> => {
+		const connection = connections.get(socket) ?? { execution: null };
+
+		connections.set(socket, connection);
+		const start = now().toISOString();
+		const span = spanId();
+		const request = parseSandboxRequest(line);
+		const answered = request.isOk() ? await answer(request.value, connection, span) : refused<SandboxResults>(request.error.id, refusalFields(request.error), "request");
+		const { execution } = connection;
+
+		if (execution !== null) execution.sockets.add(socket);
+		const traced = write({ execution: execution?.id ?? null, span, parent: execution?.span ?? null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs });
+		const response = traced || answered.kind !== "log" ? answered.response : refusalOf(answered.response.id, { code: "trace-failed", message: "the trace file could not be written" });
+
+		return `${JSON.stringify(response)}\n`;
+	};
+
+	const end = async (execution: Execution): Promise<void> => {
+		execution.ended = true;
+
+		if (execution.token !== null) byToken.delete(execution.token);
+		await revokeControl(execution);
+
+		for (const socket of execution.sockets) socket.end(`${JSON.stringify(refusalOf(null, { code: "execution-ended", message: "this execution has ended" }))}\n`);
+		write({ execution: execution.id, span: execution.span, parent: null, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: {} });
+	};
+
+	const answerRuntime = async (request: RuntimeRequest): Promise<Answered<RuntimeResults>> => {
+		const { id } = request;
+
+		switch (request.kind) {
+			case "execution.register": {
+				const token = crypto.randomUUID().replaceAll("-", "");
+				const execution: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), startedAt: now().toISOString(), token, ended: false, sockets: new Set(), said: 0 };
+
+				executions.set(execution.id, execution);
+				byToken.set(token, execution);
+
+				await handControl(execution, "preempted");
+
+				return { response: { id, ok: true, result: { execution: execution.id, token } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id } };
+			}
+
+			case "execution.end": {
+				const execution = executions.get(request.execution);
+
+				if (execution === undefined || execution.ended) return refused(id, { code: "execution-ended", message: "no running execution has this id" }, request.kind);
+				await end(execution);
+
+				return { response: { id, ok: true, result: { ended: true } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id } };
+			}
+		}
+	};
+
+	const onRuntimeLine = async (line: string): Promise<string> => {
+		const start = now().toISOString();
+		const request = parseRuntimeRequest(line);
+		const answered = request.isOk() ? await answerRuntime(request.value) : refused<RuntimeResults>(request.error.id, refusalFields(request.error), "request");
+
+		write({ execution: null, span: spanId(), parent: null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs });
+
+		return `${JSON.stringify(answered.response)}\n`;
+	};
+
+	/** A program that dies or hangs up lets go of the keys at once, not when the runtime notices. */
+	const onSandboxClose = (socket: Socket): void => {
+		const execution = connections.get(socket)?.execution;
+
+		if (execution !== null && execution !== undefined) void revokeControl(execution);
+	};
+
+	/** Traces the refusal of a line too large to read. The line itself is not kept. */
+	const traceTooLarge = (execution: Execution | null): void => {
+		const at = now().toISOString();
+
+		write({ execution: execution?.id ?? null, span: spanId(), parent: execution?.span ?? null, kind: "event", name: "request", start: at, end: at, status: "refused", attrs: { ...TOO_LARGE } });
+	};
+
+	const sandbox = await serve(options.socketPath, 0o666, { line: onSandboxLine, tooLarge: (socket) => traceTooLarge(connections.get(socket)?.execution ?? null), close: onSandboxClose });
+
+	if (sandbox.isErr()) return Result.err(sandbox.error);
+	const runtime = await serve(options.runtimeSocketPath, 0o600, { line: onRuntimeLine, tooLarge: () => traceTooLarge(null), close: () => undefined });
+
+	if (runtime.isErr()) {
+		sandbox.value.close();
+
+		return Result.err(runtime.error);
+	}
 
 	return Result.ok({
-		socketPath,
-		stop: () => {
-			listener.value.stop(true);
-			rmSync(socketPath, { force: true });
+		stop: async () => {
+			for (const execution of executions.values()) if (!execution.ended) await end(execution);
+
+			for (const server of [sandbox.value, runtime.value]) server.close();
+
+			for (const path of [options.socketPath, options.runtimeSocketPath]) rmSync(path, { force: true });
 		},
 	});
 };
+
+const refusalFields = ({ code, message, field }: ProtocolError): Refusal => (field === undefined ? { code, message } : { code, message, field });
