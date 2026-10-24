@@ -19,6 +19,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **bridge**: the `lamo` mod inside the hidden client. It serves frames and accepts input over HTTP.
 - **frame**: one screenshot from the bridge, with an id and an age. The programming agent requests the full source size, 854x480 at the default client window size.
 - **frame age**: how old a frame is when it's used.
+- **client frame**: a frame of the hidden client's screen that the evaluator records about once a second during an agent run, for the user and the run viewer. Evaluator data; the agent never sees it.
 - **telemetry**: server-side event logs about tracked players, written by the plugin in `server-plugin/`. Evaluator data only.
 - **model endpoint**: the Anthropic- or OpenAI-compatible service that model calls go to (ADR-0007). Code knows only its endpoints in the root `.env`: `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` (Anthropic-compatible) and `OPENAI_BASE_URL` and `OPENAI_API_KEY` (OpenAI-compatible), never the service behind them. Decision models (`decision.query`, `reflex.run`) go through OpenRouter instead (ADR-0019) and are paid.
 

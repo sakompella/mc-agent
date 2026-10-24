@@ -4,7 +4,7 @@ The user keeps every log, so any decision can be replayed, studied, used to impr
 
 ## One directory per run
 
-`logs/runs/<run-id>/`. The run id is `YYYYMMDD-HHMMSS-<scene>-<label>` in local time; an early-game run's is `YYYYMMDD-HHMMSS-early_game-<seed>-<task>-<label>`. `liveeval` writes the evaluator's files there: `result.json` (the score, `LIVE_TESTS.md`), and for an agent run `ai-config.json` (its model table) and `agent.stderr.log`. The programming agent keeps its own records apart ("Programming agent runs" below).
+`logs/runs/<run-id>/`. The run id is `YYYYMMDD-HHMMSS-<scene>-<label>` in local time; an early-game run's is `YYYYMMDD-HHMMSS-early_game-<seed>-<task>-<label>`. `liveeval` writes the evaluator's files there: `result.json` (the score, `LIVE_TESTS.md`), and for an agent run `ai-config.json` (its model table), `agent.stderr.log` and `client-frames/`. The programming agent keeps its own records apart ("Programming agent runs" below).
 
 The controller agent (tag `controller-agent-final`) wrote its files into the same directory, as in the table below (for example `20261010-062301-gold-0-async`). It stamped its own times in UTC (`...Z`), `liveeval` and the old harness in local time. `tools/logs_archive.py` reads both.
 
@@ -23,6 +23,7 @@ The controller agent (tag `controller-agent-final`) wrote its files into the sam
 | `result.json` | `liveeval` | The full result row. An early-game task run (`LIVE_TESTS.md`, "Early-game tasks") writes a task score instead: `milestones`, `time_to_done_s`, `mind_turns`. It has no `positions.jsonl` or `server.jsonl`, and its run id is `<time>-early_game-<seed>-<task>-<label>`, with the label `human` for a human. |
 | `targets.jsonl` | `liveeval session` | An open session only: each gold target shown, with its cells, `placed_wall` and `reached_wall` (`docs/LIVE_TESTS.md` at tag `controller-agent-final`, "Open sessions in the normal world"). Its `positions.jsonl` has no lava column. Both hold coordinates, and the run directory is the agent's own: the agent only writes there and must not read it. |
 | `agent.stderr.log` | `liveeval` | What the agent printed to stderr. |
+| `client-frames/` | `liveeval` | A programming-agent run only: the client's own screen about once a second while the agent runs, as `<capture ms>.jpg` (source size, JPEG quality 70), and `index.jsonl` with one line per frame kept, oldest first: `at` (the client's capture time, ms since the epoch), `file`, `frame` and `screen` (the bridge's ids), `bytes` and `encode_ms`. Evaluator data: never mounted for the agent, shown in the run viewer. |
 | `init.txt`, `bot.jsonl`, `script.jsonl`, `agent-<n>.stdout.log`, `agent-<n>.stderr.log`, `bot.out.log` | `liveeval chat` | The chat test only (`docs/LIVE_TESTS.md` at tag `controller-agent-final`, "Chat test"): the opening message, the test bot's events, the script's steps, and the output of each agent process and of the bot. Its `result.json` is the chat result, not a scene score. The run id is `<YYYYMMDD-HHMMSS>-chat`. |
 
 Privileged data (positions, telemetry, the scene) is in the evaluator's files and in the manifest `context`. It never reaches a model request. `calls.jsonl` and `session.jsonl` hold what the models were sent and what they answered, and nothing else.

@@ -96,6 +96,7 @@ The agent is stopped when the task is done (SIGTERM, then SIGKILL after 10 s if 
 | `cost_usd` | The cost the turns and those calls recorded, else `null`. |
 | `inputs_applied`, `inputs_refused` | Game actions answered `Applied`, and those answered with a plumbing error or refused by the broker (no control). One whose application is unknown counts as neither |
 | `jobs`, `repl_evaluations`, `papercuts` | Job records, `repl_eval` tool calls that ran, and lines of `papercut.jsonl` |
+| `client_frames` | Recording the client's screen (`docs/LOGS.md`, `client-frames/`): `frames` and `bytes` kept, `busy` polls the bridge answered 429, `failed` polls, and `cpu_s`, the poller's CPU seconds |
 | `rate_limited_calls` | Turns that failed with a 429, 529 or overload error, and model calls whose last answer was a 429 or 529. Refusals waited out are not counted |
 | `agent_outcome`, `agent_cmd`, `agent_args`, `status` | `agent_outcome` is the agent's manifest outcome: `time` (its own cap), `stopped` or `rate-limited`, and `null` when the evaluator stopped it before it wrote one; a `failed` outcome or no records fails the run. `status` is `ok`, or `rate-limited` ("Rate limits" above); it is `ok` for a human |
 

@@ -4,6 +4,7 @@ A read-only page per programming-agent run, built from the run's records (`docs/
 
 - **Code** (left): the agent's code for each `repl_eval`, or a job's program, highlighted, with its result, logs and error. Lines new since the previous evaluation are marked when it revises it.
 - **What the agent saw** (right): the image its model was last shown (`view_image`, or an image sent with `llm.generate` from code). Between looks, the newest frame the broker observed, labelled as not seen by the model, with the last look in the corner.
+- **Client** (beside it, purple, dashed): the hidden client's own screen as the evaluator recorded it, about once a second (`client-frames/` in `docs/LOGS.md`), with the inventory, crafting and chat screens the agent's frames may not show. Evaluator data: the agent never saw it. A purple dashed strip on the timeline marks where these frames exist. A run without them has no client view.
 - **Words**: user messages and events, the model's text and thinking, and a chip for each tool call, look, model call from code and job. Agent logs show their severity, event, execution and fields. Click a time or a chip to jump there.
 - **Header**: the run, its objective, model, set and frame size; turns, model calls from code, tokens and spend up to the playhead.
 - **Evaluator** (footer, purple, dashed): the evaluator's score from `logs/runs/<run id>/result.json` and its milestones, also drawn on the timeline. This is privileged data and kept apart from what the agent saw.
@@ -30,6 +31,7 @@ python3 run-viewer/server.py --host 127.0.0.1 --host "$(tailscale ip -4)"   # ht
 | jobs | `records/jobs/<job>.json` and the source and output blobs they name |
 | observed frames | the PNG blobs in `records/blobs/`, at the time each was written |
 | milestones | `result.json`, seconds of play from the run's start |
+| client frames | `logs/runs/<run id>/client-frames/index.jsonl`, at the client's capture time |
 
 The trace names an observation's frame but not its blob, so a frame's time is its blob's modification time. The broker writes the blob as it observes the frame, and writes it again when the frame is shown to a model, so a frame later looked at appears only at the look. A copy of the records that does not keep modification times loses the observed frames' times.
 
