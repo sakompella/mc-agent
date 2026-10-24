@@ -3,10 +3,10 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Result } from "better-result";
 import { FrameStore } from "../src/frames.ts";
-import { bootId } from "../src/ids.ts";
+import { bootId } from "../../sandbox/src/bridge/ids.ts";
 import { FrameHub, type FrameAnalyzer } from "../src/observation.ts";
-import type { BridgeFrame } from "../src/port.ts";
-import { FULL_HUD, initialScreen, type ScreenState } from "../src/screen.ts";
+import type { BridgeFrame } from "../../sandbox/src/bridge/port.ts";
+import { FULL_HUD, initialScreen, type ScreenState } from "../../sandbox/src/bridge/screen.ts";
 import { arrival } from "./support.ts";
 
 const analyzer: FrameAnalyzer = { features: () => ({ scene: 1, signature: 1, tracking: false }) };

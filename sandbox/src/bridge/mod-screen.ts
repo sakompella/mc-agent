@@ -2,7 +2,7 @@ import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result } from "better-result";
 import { Value } from "typebox/value";
-import { BadScreenState, type Hud, parseScreenState, SLOT_GROUPS, type ScreenKind, type ScreenState } from "../screen.ts";
+import { BadScreenState, type Hud, parseScreenState, SLOT_GROUPS, type ScreenKind, type ScreenState } from "./screen.ts";
 
 /**
  * The body of the mod's `GET /screen` (mod/README.md, "Screen state"): snake_case keys, each absent while the game does not show

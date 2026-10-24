@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { createModels } from "@earendil-works/pi-ai";
-import { claudeProvider } from "../src/claude.ts";
-import { RATE_LIMIT_POLICY, type RateLimitHooks, rateLimitedFetch, retryAfterMs } from "../src/rate-limit.ts";
-import { VirtualClock } from "../src/clock.ts";
-import { inModelCall, type Span, type Trace, tracedFetch } from "../src/trace.ts";
+import { claudeProvider } from "../src/models/claude.ts";
+import { RATE_LIMIT_POLICY, type RateLimitHooks, rateLimitedFetch, retryAfterMs } from "../src/models/rate-limit.ts";
+import { VirtualClock } from "../src/bridge/clock.ts";
+import { inModelCall, type Span, type Trace, tracedFetch } from "../src/models/trace.ts";
 
 /** A refusal as the fake service sends it: the status, and the `Retry-After` seconds when it names one. */
 type Refused = { status: 429 | 529; retryAfterS: number | null };

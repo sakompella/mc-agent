@@ -1,9 +1,9 @@
 import { type AssistantMessage, type Message, fauxAssistantMessage, fauxText, fauxToolCall, type FauxProviderHandle, type TranscriptContext } from "@earendil-works/pi-ai";
-import type { Clock } from "../clock.ts";
-import { observationId, text } from "../ids.ts";
+import type { Clock } from "../../../sandbox/src/bridge/clock.ts";
+import { observationId, text } from "../../../sandbox/src/bridge/ids.ts";
 import type { GuiScript, MovementScript } from "../policy/scripted.ts";
 import { type ChoiceIntents, type InstinctResult, MOVEMENT_CHOICES, proposalOf, type ReadFrame } from "../policy/policy.ts";
-import { decodeFrame, type Rendered } from "./render.ts";
+import { decodeFrame, type Rendered } from "../../../sandbox/test/sim/render.ts";
 
 /** What the scripted agent knows: only what the model would be shown. It reads the newest picture out of the transcript and the event text. */
 type Seen = { text: string; view: Rendered | null };

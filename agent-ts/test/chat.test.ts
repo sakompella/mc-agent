@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { type ChatArrival, chatEventFor, chatIntake, chatNotice, chatRequestId, isAhead, parseChatRead } from "../src/chat.ts";
-import type { AgentSession, EventBody, SessionEvent } from "../src/domain.ts";
-import { bootId, eventId, instant } from "../src/ids.ts";
+import { type ChatArrival, chatEventFor, chatIntake, chatNotice, chatRequestId } from "../../sandbox/src/bridge/chat.ts";
+import type { AgentSession, EventBody, SessionEvent } from "../../sandbox/src/bridge/domain.ts";
+import { bootId, eventId, instant } from "../../sandbox/src/bridge/ids.ts";
 import { initialSession, reduce } from "../src/reduce.ts";
-import { SimChat } from "../src/sim/sim-chat.ts";
-import { arrival, MOD_BOOT, profile, SESSION } from "./support.ts";
+import { SimChat } from "../../sandbox/test/sim/sim-chat.ts";
+import { arrival, profile, SESSION } from "./support.ts";
 
 /** A session taking events one at a time, journaling every one it is given, as the controller does. */
 class Journaled {
@@ -140,35 +140,6 @@ describe("taking chat into the journal", () => {
 		});
 	});
 
-	test("a run's first read takes no arrival, only marks where it starts; a new boot or dropped arrivals are a gap that jumps the cursor", () => {
-		const mod = new SimChat({ salt: "u", capacity: 3 });
-
-		for (let i = 1; i <= 5; i++) mod.arrive("alex", `m${i}`);
-
-		const first = chatIntake(null, mod.read(0));
-		expect(first).toEqual({ sync: { kind: "chat-start", boot: mod.boot, after: 5 }, arrivals: [] });
-		const cursor = { boot: mod.boot, seq: 1 };
-		const dropped = chatIntake(cursor, mod.read(1));
-		expect(dropped.sync).toEqual({ kind: "chat-gap", boot: mod.boot, after: 2, lost: 1 });
-		expect(dropped.arrivals.map((a) => a.seq)).toEqual([3, 4, 5]);
-		expect(chatIntake({ boot: mod.boot, seq: 2 }, mod.read(2)).sync).toBeNull();
-		mod.reboot();
-		mod.arrive("alex", "after the restart");
-		const rebooted = chatIntake(cursor, mod.read(0));
-		expect(rebooted.sync).toEqual({ kind: "chat-gap", boot: mod.boot, after: 0, lost: null });
-		expect(rebooted.arrivals.map((a): unknown[] => [a.seq, a.text])).toEqual([[1, "after the restart"]]);
-	});
-
-	test("a position is ahead of the cursor in a new boot or at a later number in the same one", () => {
-		hegel.test((tc) => {
-			const seq = tc.draw(gs.integers({ minValue: 0, maxValue: 50 }));
-			const at = tc.draw(gs.integers({ minValue: 0, maxValue: 50 }));
-			expect(isAhead({ boot: MOD_BOOT, seq }, MOD_BOOT, at)).toBe(at > seq);
-			expect(isAhead({ boot: MOD_BOOT, seq }, bootId("other"), at)).toBe(true);
-			expect(isAhead(null, MOD_BOOT, at)).toBe(true);
-		});
-	});
-
 	test("one chat arrival changes the session by its cursor and its delivery and nothing else", () => {
 		hegel.test((tc) => {
 			const session = new Journaled();
@@ -214,24 +185,5 @@ describe("how a chat message is put to the model", () => {
 			const b = { boot: bootId(tc.draw(gs.fromRegex("[a-z]{1,4}-[0-9]"))), seq: tc.draw(gs.integers({ minValue: 1, maxValue: 99 })) };
 			expect(chatRequestId(a) === chatRequestId(b)).toBe(a.boot === b.boot && a.seq === b.seq);
 		});
-	});
-});
-
-describe("the mod's answer", () => {
-	const read = { boot: "mod-1", oldest: 1, newest: 2, events: [{ seq: 1, sender: "alex", own: false, text: "hi" }, { seq: 2, sender: null, own: true, text: "hi" }] };
-
-	test("a well-formed answer parses, keeping the null sender, the own flag and two identical texts as two events", () => {
-		const parsed = parseChatRead(read).unwrap("read");
-		expect(parsed.events.map((e): unknown[] => [e.seq, e.sender, e.own, e.text])).toEqual([
-			[1, "alex", false, "hi"],
-			[2, null, true, "hi"],
-		]);
-	});
-
-	test("an answer with a missing field, a wrong type, a zero number or an extra key is refused", () => {
-		for (const bad of [{ ...read, boot: undefined }, { ...read, oldest: 0 }, { ...read, events: [{ seq: 1, sender: 3, own: false, text: "x" }] }, { ...read, extra: 1 }, { ...read, events: [{ seq: 1, sender: null, own: false }] }]) {
-			// SAFETY: the test builds malformed bodies on purpose; parseChatRead takes JSON data.
-			expect(parseChatRead(JSON.parse(JSON.stringify(bad))).isErr()).toBe(true);
-		}
 	});
 });

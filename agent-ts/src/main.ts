@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { claudeEndpoint } from "./claude.ts";
-import { REPO_ROOT } from "./paths.ts";
+import { claudeEndpoint } from "../../sandbox/src/models/claude.ts";
+import { REPO_ROOT } from "../../sandbox/src/models/paths.ts";
 import { ACTION_MODES, INSTINCT_BACKENDS, MOVEMENT_BACKENDS, objectiveOpening, runEpisode } from "./live/episode.ts";
-import { PNG_LEVELS } from "./live/bridge-port.ts";
+import { PNG_LEVELS } from "../../sandbox/src/bridge/bridge-port.ts";
 import { claudeModels, preflight, preflightExitCode } from "./live/preflight.ts";
-import { ASKABLE_AHEAD, DEFAULT_FROM, GRID_FROM } from "./height-grid.ts";
+import { ASKABLE_AHEAD, DEFAULT_FROM, GRID_FROM } from "../../sandbox/src/bridge/height-grid.ts";
 import { Harness } from "./sim/harness.ts";
 
 const USAGE = `usage: bun run start "<objective>" [--seconds N] [--log FILE] [--mind MODEL] [--mode cruise|careful] [--instinct decider|decider-flash|mercury|haiku] [--movement sonnet|haiku] [--height-grid [--no-grid-names] [--grid-ahead 5-10] [--grid-from 0|1]] [--crosshair] [--entities] [--stop-hands-back] [--scan-hands-back 90-1080] [--mind-observe-seconds 1-300] [--search-guidance] [--look-around] [--reconsider-ends-turn] [--png-level 0-9] [--max-pause-minutes N] [--bridge-url URL] [--bridge-token-file FILE]

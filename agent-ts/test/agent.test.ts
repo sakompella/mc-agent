@@ -7,7 +7,7 @@ import { pixelAnalyzer } from "../src/live/pixels.ts";
 import { classifierPolicy, controlContext } from "../src/policy/classifier.ts";
 import type { ControlPacket } from "../src/policy/policy.ts";
 import { haikuMockModel } from "../src/policy/haiku-mock.ts";
-import type { BridgeInput } from "../src/port.ts";
+import type { BridgeInput } from "../../sandbox/src/bridge/port.ts";
 import { Harness } from "../src/sim/harness.ts";
 import { findEvaluatorLeaks } from "./leaks.ts";
 import { pictures } from "./support.ts";

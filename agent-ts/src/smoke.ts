@@ -7,24 +7,24 @@ import { Result } from "better-result";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { controlContext } from "./policy/classifier.ts";
-import { CLAUDE_PROVIDER, claudeEndpoint, claudeProvider, HAIKU_MEDIUM, type ModelSpec, OPUS_MEDIUM, SONNET_LOW, SONNET_MEDIUM } from "./claude.ts";
+import { CLAUDE_PROVIDER, claudeEndpoint, claudeProvider, HAIKU_MEDIUM, type ModelSpec, OPUS_MEDIUM, SONNET_LOW, SONNET_MEDIUM } from "../../sandbox/src/models/claude.ts";
 import { describeIntent } from "./describe.ts";
 import { carefulMovement, carefulRequest } from "./policy/careful.ts";
-import { systemClock } from "./clock.ts";
-import { deciderModel, deciderProvider, deciderRequest } from "./policy/decider.ts";
+import { systemClock } from "../../sandbox/src/bridge/clock.ts";
+import { deciderModel, deciderProvider, deciderRequest } from "../../sandbox/src/models/decider.ts";
 import { guiRequest, sonnetGui } from "./policy/gui-sonnet.ts";
 import { haikuMockModel, haikuMockProvider, haikuRequest } from "./policy/haiku-mock.ts";
 import { type ControlPacket, DRIVE_CHOICES, type GuiPacket } from "./policy/policy.ts";
-import { REPO_ROOT } from "./paths.ts";
+import { REPO_ROOT } from "../../sandbox/src/models/paths.ts";
 import { RunRecorder, runDirectory } from "./recorder.ts";
 import { FrameStore } from "./frames.ts";
 import { AgentRuntime } from "./runtime.ts";
 import { readStanding } from "./standing.ts";
-import { GameSim } from "./sim/game-sim.ts";
-import { World } from "./sim/world.ts";
+import { GameSim } from "../../sandbox/test/sim/game-sim.ts";
+import { World } from "../../sandbox/test/sim/world.ts";
 import { ScriptedGui, ScriptedMovement, ScriptedReview } from "./policy/scripted.ts";
 import { hourGuiScript, hourMovementScript } from "./sim/hour-script.ts";
-import { bootId, observationId, sessionId, text } from "./ids.ts";
+import { bootId, observationId, sessionId, text } from "../../sandbox/src/bridge/ids.ts";
 
 /**
  * One real call per service, to prove the wire formats, recorded in a run directory. Nothing more: the Decider costs

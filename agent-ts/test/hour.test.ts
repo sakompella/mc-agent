@@ -3,7 +3,7 @@ import { mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initialSession, replay } from "../src/reduce.ts";
-import { checkBridgeLog } from "../src/sim/game-sim.ts";
+import { checkBridgeLog } from "../../sandbox/test/sim/game-sim.ts";
 import { Harness, SESSION_ID, SIM_PROFILE } from "../src/sim/harness.ts";
 import { findEvaluatorLeaks } from "./leaks.ts";
 import { pictures, summariesIn } from "./support.ts";

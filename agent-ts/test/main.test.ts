@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describeRequest } from "../src/trace.ts";
+import { describeRequest } from "../../sandbox/src/models/trace.ts";
 
 const MAIN = join(import.meta.dir, "..", "src", "main.ts");
 

@@ -1,8 +1,8 @@
 import { Type } from "@earendil-works/pi-ai";
 import type { Result } from "better-result";
 import { CAREFUL_LAYERS, CRUISE_LAYERS } from "./describe.ts";
-import type { ActionMode, MotorIntent, Rect01 } from "./domain.ts";
-import { degrees, HOTBAR_KEYS, INTERACT_MS, LOOK_OVER_MS } from "./domain.ts";
+import type { ActionMode, MotorIntent, Rect01 } from "../../sandbox/src/bridge/domain.ts";
+import { degrees, HOTBAR_KEYS, INTERACT_MS, LOOK_OVER_MS } from "../../sandbox/src/bridge/domain.ts";
 import { type AgentTool, type AsyncTool, type BlockingTool, ToolRefusal } from "./tools.ts";
 
 /** What the tools need from the running agent. The runtime implements it. */

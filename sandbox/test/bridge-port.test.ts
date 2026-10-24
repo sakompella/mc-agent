@@ -3,27 +3,17 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai";
-import { MemoryStorage } from "@earendil-works/pi-durable";
-import fc from "fast-check";
-import { systemClock } from "../src/clock.ts";
-import type { AcceptedAction, ActionOutcome, ClickTarget, EventBody, MotorIntent } from "../src/domain.ts";
-import { bootId, bridgeInstant, type ChatSendId, chatSendId, commandId, fence, instant, mintId, observationId, sessionId, text } from "../src/ids.ts";
-import { FrameStore } from "../src/frames.ts";
-import { InputController } from "../src/input-controller.ts";
-import type { Ahead, GridFrom, HeightGrid } from "../src/height-grid.ts";
-import { BridgePort, type InputBody, type PngLevel, type ReadRefusal } from "../src/live/bridge-port.ts";
-import { DRIVE_CHOICES } from "../src/policy/policy.ts";
-import { ScriptedGui, ScriptedMovement, ScriptedReview } from "../src/policy/scripted.ts";
-import { AgentRuntime } from "../src/runtime.ts";
-import { readStanding } from "../src/standing.ts";
-import { hourGuiScript, hourMovementScript } from "../src/sim/hour-script.ts";
-import { SimChat } from "../src/sim/sim-chat.ts";
-import { parseModScreen } from "../src/live/mod-screen.ts";
-import { lumaGrid, pixelAnalyzer } from "../src/live/pixels.ts";
-import type { BridgeInput, ControlSession, SubmitCommand } from "../src/port.ts";
-import { renderScreenState, unreportedScreen } from "../src/screen.ts";
-import type { Span } from "../src/trace.ts";
+import { systemClock } from "../src/bridge/clock.ts";
+import type { AcceptedAction, ActionOutcome, ClickTarget, EventBody, MotorIntent } from "../src/bridge/domain.ts";
+import { bridgeInstant, type ChatSendId, chatSendId, commandId, fence, instant, mintId, observationId, sessionId, text } from "../src/bridge/ids.ts";
+import { InputController } from "../src/bridge/input-controller.ts";
+import type { Ahead, GridFrom, HeightGrid } from "../src/bridge/height-grid.ts";
+import { BridgePort, type InputBody, type PngLevel, type ReadRefusal } from "../src/bridge/bridge-port.ts";
+import { SimChat } from "./sim/sim-chat.ts";
+import { parseModScreen } from "../src/bridge/mod-screen.ts";
+import type { BridgeInput, ControlSession, SubmitCommand } from "../src/bridge/port.ts";
+import { renderScreenState, unreportedScreen } from "../src/bridge/screen.ts";
+import type { Span } from "../src/models/trace.ts";
 
 const FRAME = new Uint8Array(readFileSync(join(import.meta.dir, "fixtures", "frame.png")));
 
@@ -375,16 +365,20 @@ describe("BridgePort over the current bridge", () => {
 	test("every hold carries hold_ms within the mod's 1..5000 and never past its deadline", async () => {
 		const bridge = new FakeBridge();
 		const { port, control } = await opened(bridge);
-		await fc.assert(
-			fc.asyncProperty(fc.integer({ min: 2, max: 20_000 }), fc.subarray(["forward", "back", "left", "right", "jump", "sneak"] as const, { minLength: 1 }), async (lease, keys) => {
+		await hegel.testAsync(
+			async (tc) => {
+				const lease = tc.draw(gs.integers({ minValue: 2, maxValue: 20_000 }));
+				const keys = tc.draw(gs.arrays(gs.sampledFrom(["forward", "back", "left", "right", "jump", "sneak"] as const), { minSize: 1, maxSize: 6, unique: true }));
 				const receipt = (await port.submit(command(port, control, { kind: "hold", keys }, lease))).unwrap("submit");
 				const body = bridge.inputs.at(-1)!;
 
-				if (receipt.result === "rejected") return receipt.reason === "expired";
-
-				return body.hold_ms !== undefined && body.hold_ms >= 1 && body.hold_ms <= 5000 && body.hold_ms <= lease;
-			}),
-			{ numRuns: 60 },
+				if (receipt.result === "rejected") expect(receipt.reason).toBe("expired");
+				else {
+					expect(body.hold_ms).toBeGreaterThanOrEqual(1);
+					expect(body.hold_ms).toBeLessThanOrEqual(Math.min(5000, lease));
+				}
+			},
+			{ testCases: 60 },
 		);
 		expect(bridge.inputs.filter((b) => b.hold !== undefined).every((b) => b.hold_ms !== undefined)).toBe(true);
 		bridge.stop();
@@ -1026,23 +1020,6 @@ describe("the input controller over BridgePort", () => {
 
 
 describe("live pixels and the mod's screen", () => {
-	test("the PNG decoder reads the bridge's frame into a brightness grid: sky above, ground below", () => {
-		const grid = lumaGrid(FRAME, 16, 9)!;
-		expect(grid.cells).toHaveLength(144);
-		const mean = (row: number) => grid.cells.slice(row * 16, row * 16 + 16).reduce((a, b) => a + b, 0) / 16;
-		expect(mean(0)).toBeGreaterThan(mean(8));
-		expect(lumaGrid(new Uint8Array([1, 2, 3]), 16, 9)).toBeNull();
-	});
-
-	test("the analyzer's signature stays put for the same picture and moves for a different one", () => {
-		const analyzer = pixelAnalyzer();
-		const first = analyzer.features(FRAME)!;
-		expect(analyzer.features(FRAME)).toEqual(first);
-		const other = pixelAnalyzer({ change: 0, jump: 1000 });
-		const a = other.features(FRAME)!;
-		expect(other.features(FRAME)!.signature).not.toEqual(a.signature);
-	});
-
 	test("empty slots from the open menu remain named destinations in the GUI packet", () => {
 		const screen = parseModScreen({ screen: "inventory", title: "Crafting", slots: [{ index: 9, name: "Oak Log", count: 1 }, { index: 36, count: 0 }] }).unwrap("inventory");
 		expect(screen.slots).toEqual([{ slot: 9, place: null, item: "Oak Log", count: 1, tooltip: null }, { slot: 36, place: null, item: null, count: 0, tooltip: null }]);
@@ -1143,44 +1120,3 @@ describe("chat over the current bridge", () => {
 	});
 });
 
-describe("a session that starts with a menu open", () => {
-	test("the first decision knows the menu: the screen is the bridge's, the GUI controller has the input, and the opening notice says so", async () => {
-		const bridge = new FakeBridge();
-		bridge.screen = { screen: "crafting", title: "Crafting", slots: [{ index: 3, name: "Oak Log", count: 4 }] };
-		bridge.screenId = 5;
-		const faux = fauxProvider({ provider: "faux-agent", models: [{ id: "faux-sonnet", reasoning: false, input: ["text", "image"], contextWindow: 200_000 }] });
-		faux.setResponses([fauxAssistantMessage(fauxText("ok"))]);
-		const models = createModels();
-		models.setProvider(faux.provider);
-		const store = new FrameStore();
-		const readFrame = (image: Parameters<FrameStore["read"]>[0]) => store.read(image).unwrapOr(new Uint8Array());
-
-		const runtime = await AgentRuntime.open({
-			port: portOf(bridge, 1000),
-			clock: systemClock,
-			storage: new MemoryStorage(),
-			models,
-			model: { provider: "faux-agent", modelId: "faux-sonnet" },
-			actionMode: "careful",
-			instinct: new ScriptedMovement(hourMovementScript(readFrame, DRIVE_CHOICES), { clock: systemClock }),
-			movement: new ScriptedMovement(hourMovementScript(readFrame), { clock: systemClock }),
-			review: new ScriptedReview(() => ({ kind: "keep", usage: null }), { clock: systemClock }),
-			gui: new ScriptedGui(hourGuiScript, { clock: systemClock }),
-			analyzer: pixelAnalyzer(),
-			store,
-			session: sessionId("menu-start"),
-			profile: { name: text("lamo", 60), about: text("A curious character.", 100) },
-			standing: readStanding(),
-			opening: "",
-			processBoot: bootId("menu-start-1"),
-		});
-
-		(await runtime.start()).unwrap("start");
-		const { screen, control } = runtime.state;
-		expect(screen).toMatchObject({ kind: "crafting", title: "Crafting" });
-		expect(control.owner).toBe("gui");
-		expect(runtime.notices.map((n) => JSON.stringify(n.notice)).join("\n")).toContain("Screen: crafting");
-		await runtime.shutdown();
-		bridge.stop();
-	});
-});

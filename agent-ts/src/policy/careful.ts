@@ -2,11 +2,11 @@ import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result } from "better-result";
 import { Value } from "typebox/value";
-import { type ClaudeEndpoint, type ModelSpec, SONNET_MEDIUM, thinkingFields } from "../claude.ts";
-import { type ActionProposal, degrees, MOVE_MS } from "../domain.ts";
-import { text } from "../ids.ts";
+import { type ClaudeEndpoint, type ModelSpec, SONNET_MEDIUM, thinkingFields } from "../../../sandbox/src/models/claude.ts";
+import { type ActionProposal, degrees, MOVE_MS } from "../../../sandbox/src/bridge/domain.ts";
+import { text } from "../../../sandbox/src/bridge/ids.ts";
 import { type ControlPacket, type ControlPolicy, DecisionError, type PolicyResult, type ReadFrame, type ReviewPolicy, type ReviewResult } from "./policy.ts";
-import { type CallUsage, callUsageOf, HttpError, MessagesUsage } from "./wire.ts";
+import { type CallUsage, callUsageOf, HttpError, MessagesUsage } from "../../../sandbox/src/models/wire.ts";
 
 /**
  * Movement's system text in careful mode. It says what the answers do and nothing about any place or thing: the model judges the picture.

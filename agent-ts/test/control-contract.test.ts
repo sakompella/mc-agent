@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import type { AgentSession, DecisionFailure, Effect, EventBody } from "../src/domain.ts";
-import { degrees } from "../src/domain.ts";
-import { commandId, text } from "../src/ids.ts";
+import type { AgentSession, DecisionFailure, Effect, EventBody } from "../../sandbox/src/bridge/domain.ts";
+import { degrees } from "../../sandbox/src/bridge/domain.ts";
+import { commandId, text } from "../../sandbox/src/bridge/ids.ts";
 import type { MovementScript } from "../src/policy/scripted.ts";
 import { Harness } from "../src/sim/harness.ts";
 import { gameScreen, move, Rig, t } from "./support.ts";

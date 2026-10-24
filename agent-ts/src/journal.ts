@@ -1,6 +1,6 @@
-import { chatNotice } from "./chat.ts";
+import { chatNotice } from "../../sandbox/src/bridge/chat.ts";
 import { describeIntent, describeOutcome } from "./describe.ts";
-import type { SessionEvent } from "./domain.ts";
+import type { SessionEvent } from "../../sandbox/src/bridge/domain.ts";
 
 /**
  * The journal as the agent may read it. Each event becomes lines of text about what the agent saw, was told and did. Events carry no

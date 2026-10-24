@@ -1,6 +1,6 @@
 import { Type } from "typebox";
-import { chatIntake, type ChatCursor } from "../../agent-ts/src/chat.ts";
-import type { GamePortV2 } from "../../agent-ts/src/port.ts";
+import { chatIntake, type ChatCursor } from "./bridge/chat.ts";
+import type { GamePortV2 } from "./bridge/port.ts";
 import type { EventBody, EventsBatch, GameEvent } from "../../mcsdk/src/events.ts";
 
 export const EventsReadSchema = Type.Object({

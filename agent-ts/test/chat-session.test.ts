@@ -3,9 +3,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
-import { chatEventFor, chatNotice, chatRequestId } from "../src/chat.ts";
+import { chatEventFor, chatNotice, chatRequestId } from "../../sandbox/src/bridge/chat.ts";
 import { context } from "../src/controller.ts";
-import { text } from "../src/ids.ts";
+import { text } from "../../sandbox/src/bridge/ids.ts";
 import { journalLines } from "../src/journal.ts";
 import { Harness } from "../src/sim/harness.ts";
 

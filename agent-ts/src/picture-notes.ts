@@ -1,6 +1,6 @@
-import { CROSSHAIR_LABEL, type Crosshair, renderCrosshair } from "./crosshair.ts";
-import { ENTITIES_LABEL, type Entities, renderEntities } from "./entities.ts";
-import { HEIGHT_GRID_LABEL, type HeightGrid, renderHeightGrid } from "./height-grid.ts";
+import { CROSSHAIR_LABEL, type Crosshair, renderCrosshair } from "../../sandbox/src/bridge/crosshair.ts";
+import { ENTITIES_LABEL, type Entities, renderEntities } from "../../sandbox/src/bridge/entities.ts";
+import { HEIGHT_GRID_LABEL, type HeightGrid, renderHeightGrid } from "../../sandbox/src/bridge/height-grid.ts";
 
 /** What the mod read for a frame, beside its picture. A read is null when the run does not switch it on, or the mod had none for the frame. */
 export type PictureReads = { heightGrid: HeightGrid | null; crosshair: Crosshair | null; entities: Entities | null };

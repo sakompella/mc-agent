@@ -1,16 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { VirtualClock } from "../src/clock.ts";
-import { MANDATORY_STOPS } from "../src/admit.ts";
-import type { AcceptedAction, ActionProposal, DecisionPath, EventBody, InputSlot, Observation, VisualSignal } from "../src/domain.ts";
-import { degrees, INTERACT_MS, slotOf } from "../src/domain.ts";
-import { bootId, bridgeInstant, commandId, controlSessionId, fence as fenceOf, instant, mintId, observationId, sessionId, text } from "../src/ids.ts";
-import { InputController } from "../src/input-controller.ts";
-import { initialScreen } from "../src/screen.ts";
-import { checkBridgeLog, GameSim } from "../src/sim/game-sim.ts";
-import { World } from "../src/sim/world.ts";
-import type { BridgeFrameRef } from "../src/port.ts";
+import { VirtualClock } from "../src/bridge/clock.ts";
+import type { AcceptedAction, ActionProposal, DecisionPath, EventBody, InputSlot, Observation, VisualSignal } from "../src/bridge/domain.ts";
+import { degrees, INTERACT_MS, slotOf } from "../src/bridge/domain.ts";
+import { bootId, bridgeInstant, commandId, controlSessionId, fence as fenceOf, instant, mintId, observationId, sessionId, text } from "../src/bridge/ids.ts";
+import { InputController } from "../src/bridge/input-controller.ts";
+import { initialScreen } from "../src/bridge/screen.ts";
+import { checkBridgeLog, GameSim } from "./sim/game-sim.ts";
+import { World } from "./sim/world.ts";
+import type { BridgeFrameRef } from "../src/bridge/port.ts";
 
 const SESSION = sessionId("s");
 
@@ -272,18 +271,6 @@ describe("the input controller", () => {
 		expect(hold0.toClock! - stoppedAt).toBeLessThanOrEqual(300);
 	});
 
-	test("damage does not stop a move even when the move lists every stop the harness adds", async () => {
-		const b = new Bench();
-		await b.boot();
-		const action = b.action({ ...hold("forward", 1000), stopWhen: MANDATORY_STOPS }, 1000);
-		await b.clock.until(b.replace(action));
-		await b.clock.advance(300);
-		await frameWith(b, { kind: "damage", from: 20, to: 12 });
-		await b.clock.advance(200);
-		expect(b.terminal(action.id)).toEqual([]);
-		expect(forwardKeys(b)).toEqual(["forward"]);
-	});
-
 	test("a lost answer is retried under the same command id and applied once", async () => {
 		const b = new Bench();
 		await b.boot();
@@ -401,7 +388,7 @@ describe("a held interaction at the bridge", () => {
 				const button = tc.draw(gs.sampledFrom(["attack", "use"] as const));
 				const b = new Bench();
 				await b.boot();
-				const action = b.action({ intent: { kind: "hold-interaction", button, duration, anchor: null }, stopWhen: [...MANDATORY_STOPS], reason: text("break the log", 20) }, duration);
+				const action = b.action({ intent: { kind: "hold-interaction", button, duration, anchor: null }, stopWhen: [], reason: text("break the log", 20) }, duration);
 				await b.clock.until(b.replace(action));
 				await b.clock.advance(60);
 				const gaps: number[] = [];

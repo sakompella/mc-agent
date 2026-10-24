@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { systemClock } from "../../agent-ts/src/clock.ts";
-import { BridgePort } from "../../agent-ts/src/live/bridge-port.ts";
-import { World } from "../../agent-ts/src/sim/world.ts";
+import { systemClock } from "../src/bridge/clock.ts";
+import { BridgePort } from "../src/bridge/bridge-port.ts";
+import { World } from "./sim/world.ts";
 import { connect } from "../../mcsdk/src/client.ts";
 import { EventStream } from "../src/events.ts";
 import { parseSandboxRequest } from "../src/protocol.ts";

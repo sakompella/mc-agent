@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { playTime } from "../../agent-ts/src/live/play-time.ts";
+import { playTime } from "./bridge/play-time.ts";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Result } from "better-result";
 import { type MainLoop, openMainLoop, systemPrompt, type ToolName } from "./main-loop.ts";

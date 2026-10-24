@@ -1,5 +1,5 @@
 import { appendFileSync } from "node:fs";
-import { liveActions } from "../../src/domain.ts";
+import { liveActions } from "../../../sandbox/src/bridge/domain.ts";
 import { Harness } from "../../src/sim/harness.ts";
 
 /**

@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { type Revision, text } from "../ids.ts";
+import { type Revision, text } from "../../../sandbox/src/bridge/ids.ts";
 import type { ControlPolicy, PolicyResult } from "./policy.ts";
 
 type HandBack = Extract<PolicyResult, { kind: "hand-back" }>;

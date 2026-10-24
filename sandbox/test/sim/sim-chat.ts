@@ -1,5 +1,5 @@
-import type { ChatArrival, ChatRead } from "../chat.ts";
-import { type BootId, bootId, type ChatSendId, TEXT, text } from "../ids.ts";
+import type { ChatArrival, ChatRead } from "../../src/bridge/chat.ts";
+import { type BootId, bootId, type ChatSendId, TEXT, text } from "../../src/bridge/ids.ts";
 
 export type SimChatOptions = {
 	/** The most arrivals the mod holds. */

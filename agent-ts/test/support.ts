@@ -1,11 +1,11 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { SUMMARY_MARK } from "../src/compaction.ts";
-import type { ActionMode, AgentSession, EventBody, MotorCapability, ObservationMeta, SessionEvent, Transition, VisualSignal, Effect, ActionProposal, DecisionBasis } from "../src/domain.ts";
-import type { ChatArrival } from "../src/chat.ts";
-import type { BoundedText, DecisionId } from "../src/ids.ts";
-import { bootId, decisionId, duration, eventId, instant, observationId, sessionId, text } from "../src/ids.ts";
+import type { ActionMode, AgentSession, EventBody, MotorCapability, ObservationMeta, SessionEvent, Transition, VisualSignal, Effect, ActionProposal, DecisionBasis } from "../../sandbox/src/bridge/domain.ts";
+import type { ChatArrival } from "../../sandbox/src/bridge/chat.ts";
+import type { BoundedText, DecisionId } from "../../sandbox/src/bridge/ids.ts";
+import { bootId, decisionId, duration, eventId, instant, observationId, sessionId, text } from "../../sandbox/src/bridge/ids.ts";
 import { DEFAULT_REDUCE, initialSession, type ReduceConfig, reduce } from "../src/reduce.ts";
-import { initialScreen, type ScreenState } from "../src/screen.ts";
+import { initialScreen, type ScreenState } from "../../sandbox/src/bridge/screen.ts";
 
 export const SESSION = sessionId("s1");
 

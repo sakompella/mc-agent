@@ -1,27 +1,27 @@
 import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
 import { CompactionTask, ConversationBusy, createRegistry, defineExtension, type Storage, GenerationTask, hook, type ModelRef, type UserInput } from "@earendil-works/pi-durable";
 import { Result } from "better-result";
-import type { ErrorSink } from "./errors.ts";
+import type { ErrorSink } from "../../sandbox/src/bridge/errors.ts";
 import { pictureShowsInputs } from "./admit.ts";
 import { agentTools, type ToolHost, ToolRefusal } from "./agent-tools.ts";
-import type { Clock } from "./clock.ts";
-import { type ChatArrival, chatEventFor, chatIntake, chatNotice, chatRequestId } from "./chat.ts";
+import type { Clock } from "../../sandbox/src/bridge/clock.ts";
+import { type ChatArrival, chatEventFor, chatIntake, chatNotice, chatRequestId } from "../../sandbox/src/bridge/chat.ts";
 import { buildSummary, type CompactionConfig, DEFAULT_COMPACTION, piPolicy, shouldCompactEarly } from "./compaction.ts";
 import { context, SessionController } from "./controller.ts";
 import { Controllers, type ControllersConfig } from "./controllers.ts";
 import { describeIntent, describeLayers, describeLookAround, describeLookAroundView, describeStatus, LOOK_AROUND_LABELS } from "./describe.ts";
-import { type ActionMode, type ActionOutcome, type ActionProposal, type AcceptedAction, type AgentProfile, type AgentSession, type Effect, type EventBody, type SessionEvent, type MotorIntent, type Notice, type ObservationMeta, type OperatorCommand, type OutgoingChat, type Rect01, type RefusedDecision, type Transition, degrees, liveActions, nothingDelegated } from "./domain.ts";
+import { type ActionMode, type ActionOutcome, type ActionProposal, type AcceptedAction, type AgentProfile, type AgentSession, type Effect, type EventBody, type SessionEvent, type MotorIntent, type Notice, type ObservationMeta, type OperatorCommand, type OutgoingChat, type Rect01, type RefusedDecision, type Transition, degrees, liveActions, nothingDelegated } from "../../sandbox/src/bridge/domain.ts";
 import type { FrameStore } from "./frames.ts";
-import { InputController, type InputConfig } from "./input-controller.ts";
-import type { ActionId, BootId, SessionId } from "./ids.ts";
-import { duration, instant, parseBlock, parseDuration, parseText, text, TEXT, visualAnchorId } from "./ids.ts";
+import { InputController, type InputConfig } from "../../sandbox/src/bridge/input-controller.ts";
+import type { ActionId, BootId, SessionId } from "../../sandbox/src/bridge/ids.ts";
+import { duration, instant, parseBlock, parseDuration, parseText, text, TEXT, visualAnchorId } from "../../sandbox/src/bridge/ids.ts";
 import { journalLines, searchJournal } from "./journal.ts";
 import { DEFAULT_HUB, FrameHub, type FrameAnalyzer, type HubConfig, type HubEvent, type HubFrame } from "./observation.ts";
-import type { GamePortV2, InputStatus } from "./port.ts";
+import type { GamePortV2, InputStatus } from "../../sandbox/src/bridge/port.ts";
 import { pictureNotes } from "./picture-notes.ts";
 import type { ControlPolicy, GuiPolicy, InstinctPolicy, ReviewPolicy } from "./policy/policy.ts";
 import { type ReduceConfig, DEFAULT_REDUCE } from "./reduce.ts";
-import type { ScreenState } from "./screen.ts";
+import type { ScreenState } from "../../sandbox/src/bridge/screen.ts";
 import { register, limitImages } from "./tools.ts";
 
 export type RuntimeDeps = {

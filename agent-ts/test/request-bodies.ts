@@ -1,9 +1,9 @@
 import type { Message, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
 import type { ControlPacket } from "../src/policy/policy.ts";
-import { claudeProvider, HAIKU_MEDIUM, SONNET_MEDIUM } from "../src/claude.ts";
+import { claudeProvider, HAIKU_MEDIUM, SONNET_MEDIUM } from "../../sandbox/src/models/claude.ts";
 import { carefulRequest } from "../src/policy/careful.ts";
 import { controlContext } from "../src/policy/classifier.ts";
-import { deciderModel, deciderRequest } from "../src/policy/decider.ts";
+import { deciderModel, deciderRequest } from "../../sandbox/src/models/decider.ts";
 import { haikuMockModel, haikuRequest } from "../src/policy/haiku-mock.ts";
 import { Harness, type HarnessOptions } from "../src/sim/harness.ts";
 

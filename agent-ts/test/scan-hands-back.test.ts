@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Result } from "better-result";
-import { degrees, type MotorIntent } from "../src/domain.ts";
-import { revision, text } from "../src/ids.ts";
+import { degrees, type MotorIntent } from "../../sandbox/src/bridge/domain.ts";
+import { revision, text } from "../../sandbox/src/bridge/ids.ts";
 import { type ControlPacket, type ControlPolicy, DecisionError, type PolicyResult } from "../src/policy/policy.ts";
 import { scanHandsBack } from "../src/policy/scan-hands-back.ts";
 

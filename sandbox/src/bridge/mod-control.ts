@@ -1,10 +1,10 @@
 import { Type } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
 import { Result } from "better-result";
-import { bootId, bridgeInstant, commandId, controlSessionId, type ControlSessionId } from "../ids.ts";
-import { PortError, type AdmissionReceipt, type ControlSession, type InputStatus, type CommandStatus, type PortResult, type StopReceipt, type SubmitCommand, type SubmitRefusal } from "../port.ts";
-import { systemClock, type Clock } from "../clock.ts";
-import type { BridgeKey } from "../port.ts";
+import { bootId, bridgeInstant, commandId, controlSessionId, type ControlSessionId } from "./ids.ts";
+import { PortError, type AdmissionReceipt, type ControlSession, type InputStatus, type CommandStatus, type PortResult, type StopReceipt, type SubmitCommand, type SubmitRefusal } from "./port.ts";
+import { systemClock, type Clock } from "./clock.ts";
+import type { BridgeKey } from "./port.ts";
 import type { InputBody } from "./bridge-port.ts";
 
 const Lease = Type.Object({ id: Type.String(), expiresAtMs: Type.Number() });

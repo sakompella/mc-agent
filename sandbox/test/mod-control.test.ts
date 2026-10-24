@@ -1,12 +1,12 @@
 import { Type } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
 import { expect, test } from "bun:test";
-import { systemClock, VirtualClock } from "../src/clock.ts";
-import { bridgeInstant, commandId, sessionId } from "../src/ids.ts";
-import { BridgePort } from "../src/live/bridge-port.ts";
-import { ModControl } from "../src/live/mod-control.ts";
+import { systemClock, VirtualClock } from "../src/bridge/clock.ts";
+import { bridgeInstant, commandId, sessionId } from "../src/bridge/ids.ts";
+import { BridgePort } from "../src/bridge/bridge-port.ts";
+import { ModControl } from "../src/bridge/mod-control.ts";
 import { Result } from "better-result";
-import { bootId, controlSessionId } from "../src/ids.ts";
+import { bootId, controlSessionId } from "../src/bridge/ids.ts";
 
 test("native sessions use the mod clock, retry commands, renew the latest lease and fence through stop", async () => {
 	const paths: string[] = [];

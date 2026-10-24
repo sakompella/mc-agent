@@ -1,4 +1,4 @@
-import type { Clock } from "../clock.ts";
+import type { Clock } from "./clock.ts";
 
 /**
  * A run's time limit, counted in time played: `end` is called once `ms` of it have passed. The count starts at `start` and stands still

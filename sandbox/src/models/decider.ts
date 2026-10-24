@@ -18,7 +18,7 @@ import {
 import { Result } from "better-result";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
-import { REPO_ROOT } from "../paths.ts";
+import { REPO_ROOT } from "./paths.ts";
 import { abortableSleep, BadReply, choiceIds, dataUrl, guarded, HttpError, noteService, OptionalCount, parseReply, readJson, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "./wire.ts";
 
 export const DECIDER_API = "openrouter-decider-alpha";

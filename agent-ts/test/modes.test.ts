@@ -2,12 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { pictureShowsInputs } from "../src/admit.ts";
-import type { ActionProposal, DecisionBasis, Direction, SessionEvent } from "../src/domain.ts";
-import { degrees, isReview, worldPathOf } from "../src/domain.ts";
-import { bridgeInstant, commandId, decisionId, instant, text } from "../src/ids.ts";
+import type { ActionProposal, DecisionBasis, Direction, SessionEvent } from "../../sandbox/src/bridge/domain.ts";
+import { degrees, isReview, worldPathOf } from "../../sandbox/src/bridge/domain.ts";
+import { bridgeInstant, commandId, decisionId, instant, text } from "../../sandbox/src/bridge/ids.ts";
 import { DecisionError, type InstinctResult } from "../src/policy/policy.ts";
 import type { MovementScript } from "../src/policy/scripted.ts";
-import { checkBridgeLog } from "../src/sim/game-sim.ts";
+import { checkBridgeLog } from "../../sandbox/test/sim/game-sim.ts";
 import { Harness, type HarnessOptions } from "../src/sim/harness.ts";
 import { BOOT, move, Rig, t } from "./support.ts";
 

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { claudeEndpoint, claudeProvider, OPUS_MEDIUM, SONNET_MEDIUM, thinkingFields } from "../src/claude.ts";
+import { claudeEndpoint, claudeProvider, OPUS_MEDIUM, SONNET_MEDIUM, thinkingFields } from "../../sandbox/src/models/claude.ts";
 import { mindSpec } from "../src/live/episode.ts";
 import { Harness } from "../src/sim/harness.ts";
 import { anthropicBody, captureMainRequests } from "./request-bodies.ts";

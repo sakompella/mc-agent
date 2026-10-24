@@ -2,12 +2,12 @@ import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result } from "better-result";
 import { Value } from "typebox/value";
-import type { ActionProposal } from "../domain.ts";
-import { HOTBAR_KEYS } from "../domain.ts";
-import { parseText, text } from "../ids.ts";
-import { type ClaudeEndpoint, type ModelSpec, SONNET_LOW, thinkingFields } from "../claude.ts";
+import type { ActionProposal } from "../../../sandbox/src/bridge/domain.ts";
+import { HOTBAR_KEYS } from "../../../sandbox/src/bridge/domain.ts";
+import { parseText, text } from "../../../sandbox/src/bridge/ids.ts";
+import { type ClaudeEndpoint, type ModelSpec, SONNET_LOW, thinkingFields } from "../../../sandbox/src/models/claude.ts";
 import { DecisionError, type GuiAnswer, type GuiPacket, type GuiPolicy, type ReadFrame } from "./policy.ts";
-import { type CallUsage, callUsageOf, HttpError, MessagesUsage } from "./wire.ts";
+import { type CallUsage, callUsageOf, HttpError, MessagesUsage } from "../../../sandbox/src/models/wire.ts";
 
 /**
  * The GUI controller's system text. It is short on purpose: the controller sees one screen at a time and does one thing per answer. The screen

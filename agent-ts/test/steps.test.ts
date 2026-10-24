@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AcceptedAction, ActionOutcome, Rejection } from "../src/domain.ts";
-import { bridgeInstant, commandId, instant, observationId, decisionId } from "../src/ids.ts";
+import type { AcceptedAction, ActionOutcome, Rejection } from "../../sandbox/src/bridge/domain.ts";
+import { bridgeInstant, commandId, instant, observationId, decisionId } from "../../sandbox/src/bridge/ids.ts";
 import { type StepLine, StepLog } from "../src/live/steps.ts";
 import { gameScreen, move, Rig, t } from "./support.ts";
 

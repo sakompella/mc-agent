@@ -1,19 +1,19 @@
 import { Result } from "better-result";
-import type { Clock } from "./clock.ts";
+import type { Clock } from "../../sandbox/src/bridge/clock.ts";
 import { pictureShowsInputs } from "./admit.ts";
 import type { SessionController } from "./controller.ts";
-import { type ActionMode, type AgentSession, type ControllerPath, type DecisionBasis, type DecisionFailure, type DecisionPath, liveActions, type MotorIntent, type WorldPath, worldPathOf } from "./domain.ts";
-import type { DecisionId, Instant, ObservationId } from "./ids.ts";
-import { decisionId, instant, text } from "./ids.ts";
-import type { ErrorSink } from "./errors.ts";
-import { renderCrosshair } from "./crosshair.ts";
-import { renderEntities } from "./entities.ts";
-import { renderHeightGrid } from "./height-grid.ts";
+import { type ActionMode, type AgentSession, type ControllerPath, type DecisionBasis, type DecisionFailure, type DecisionPath, liveActions, type MotorIntent, type WorldPath, worldPathOf } from "../../sandbox/src/bridge/domain.ts";
+import type { DecisionId, Instant, ObservationId } from "../../sandbox/src/bridge/ids.ts";
+import { decisionId, instant, text } from "../../sandbox/src/bridge/ids.ts";
+import type { ErrorSink } from "../../sandbox/src/bridge/errors.ts";
+import { renderCrosshair } from "../../sandbox/src/bridge/crosshair.ts";
+import { renderEntities } from "../../sandbox/src/bridge/entities.ts";
+import { renderHeightGrid } from "../../sandbox/src/bridge/height-grid.ts";
 import type { FrameHub, HubFrame } from "./observation.ts";
 import { type ControlPacket, type ControlPolicy, DecisionError, type GuiPacket, type GuiPolicy, type InstinctPolicy, type InstinctResult, type PolicyResult, type ReviewPolicy } from "./policy/policy.ts";
-import { renderScreenState } from "./screen.ts";
+import { renderScreenState } from "../../sandbox/src/bridge/screen.ts";
 import type { FrameStore } from "./frames.ts";
-import type { Transition } from "./domain.ts";
+import type { Transition } from "../../sandbox/src/bridge/domain.ts";
 
 export type ControllersConfig = {
 	tickMs: number;

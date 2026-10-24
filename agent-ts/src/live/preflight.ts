@@ -1,4 +1,4 @@
-import { type ClaudeEndpoint, HAIKU_5_5, type ModelSpec, SONNET_LOW, thinkingFields } from "../claude.ts";
+import { type ClaudeEndpoint, HAIKU_5_5, type ModelSpec, SONNET_LOW, thinkingFields } from "../../../sandbox/src/models/claude.ts";
 import { type InstinctBackend, mindSpec, type MovementBackend, movementSpec } from "./episode.ts";
 
 /** The exit code of `--preflight` when a model refused for now (429 or 529): EX_TEMPFAIL, try again later. */

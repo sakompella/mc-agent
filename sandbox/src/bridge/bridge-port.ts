@@ -1,11 +1,11 @@
 import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result } from "better-result";
-import { type ChatRead, parseChatRead, parseChatSent } from "../chat.ts";
+import { type ChatRead, parseChatRead, parseChatSent } from "./chat.ts";
 import { Value } from "typebox/value";
-import type { Clock } from "../clock.ts";
-import type { ClickTarget, MotorCapability, TapKey } from "../domain.ts";
-import { type BootId, bootId, bridgeInstant, type ChatSendId, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "../ids.ts";
+import type { Clock } from "./clock.ts";
+import type { ClickTarget, MotorCapability, TapKey } from "./domain.ts";
+import { type BootId, bootId, bridgeInstant, type ChatSendId, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "./ids.ts";
 import {
 	type AdmissionReceipt,
 	type BridgeCapabilities,
@@ -23,12 +23,12 @@ import {
 	type StopReceipt,
 	type SubmitCommand,
 	type SubmitRefusal,
-} from "../port.ts";
-import { parseCrosshair } from "../crosshair.ts";
-import { parseEntities } from "../entities.ts";
-import { type Ahead, DEFAULT_AHEAD, DEFAULT_FROM, type GridFrom, parseHeightGrid } from "../height-grid.ts";
-import type { ScreenState } from "../screen.ts";
-import { noTrace, serverTiming, type Trace, tenths } from "../trace.ts";
+} from "./port.ts";
+import { parseCrosshair } from "./crosshair.ts";
+import { parseEntities } from "./entities.ts";
+import { type Ahead, DEFAULT_AHEAD, DEFAULT_FROM, type GridFrom, parseHeightGrid } from "./height-grid.ts";
+import type { ScreenState } from "./screen.ts";
+import { noTrace, serverTiming, type Trace, tenths } from "../models/trace.ts";
 import { ModControl } from "./mod-control.ts";
 import { parseModScreen } from "./mod-screen.ts";
 

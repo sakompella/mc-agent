@@ -1,7 +1,7 @@
 import type { ClassifierAnswer, ClassifierApi, ClassifierChoiceAnswer, ClassifierContext, ClassifierModel, ClassifierResult, Models } from "@earendil-works/pi-ai";
 import { Result } from "better-result";
-import type { DecisionFailure } from "../domain.ts";
-import { text } from "../ids.ts";
+import type { DecisionFailure } from "../../../sandbox/src/bridge/domain.ts";
+import { text } from "../../../sandbox/src/bridge/ids.ts";
 import {
 	type ActionAnswer,
 	type ChoiceSet,
@@ -14,7 +14,7 @@ import {
 	proposalOf,
 	type ReadFrame,
 } from "./policy.ts";
-import { type CallUsage, serviceNotesOf } from "./wire.ts";
+import { type CallUsage, serviceNotesOf } from "../../../sandbox/src/models/wire.ts";
 
 const ACTION_QUESTION = "action";
 

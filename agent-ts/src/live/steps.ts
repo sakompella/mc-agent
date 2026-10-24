@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { AcceptedAction, ActionProposal, ActionState, ControllerPath, DecisionPath, MotorIntent, ObservationMeta, Rejection, RefusedDecision, SessionEvent } from "../domain.ts";
-import type { ActionId, DecisionId, Instant, ObservationId } from "../ids.ts";
+import type { AcceptedAction, ActionProposal, ActionState, ControllerPath, DecisionPath, MotorIntent, ObservationMeta, Rejection, RefusedDecision, SessionEvent } from "../../../sandbox/src/bridge/domain.ts";
+import type { ActionId, DecisionId, Instant, ObservationId } from "../../../sandbox/src/bridge/ids.ts";
 
 /** Token counts in the names `liveeval/run.py` `log_stats` reads. */
 export type StepUsage = { input_tokens: number; output_tokens: number; cache_read_input_tokens: number };

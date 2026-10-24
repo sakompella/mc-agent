@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import type { ScreenKind } from "../screen.ts";
+import type { ScreenKind } from "../../src/bridge/screen.ts";
 
 /**
  * What a simulated frame shows. It stands in for pixels: the frame bytes carry it, and the analyzer reads it back from the bytes.

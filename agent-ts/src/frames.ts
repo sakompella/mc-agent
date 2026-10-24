@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Result, TaggedError } from "better-result";
-import type { ImageRef } from "./domain.ts";
+import type { ImageRef } from "../../sandbox/src/bridge/domain.ts";
 import { sha256Hex } from "./digest.ts";
 
 /** A frame the store dropped, as its bound requires. */

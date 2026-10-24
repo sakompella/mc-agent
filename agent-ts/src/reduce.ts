@@ -20,13 +20,13 @@ import type {
 	SessionEvent,
 	Transition,
 	VisualSignal,
-} from "./domain.ts";
-import { type InputSlot, isLive, isWorldPath, liveActions, slotOf, slotOfBasis } from "./domain.ts";
-import type { ChatArrival } from "./chat.ts";
-import { isAhead } from "./chat.ts";
-import type { ActionId, BootId, DecisionId, Instant, ObservationId, SessionId } from "./ids.ts";
-import { chatSendId, eventId, fence, instant, nextFence, nextRevision, plus, revision } from "./ids.ts";
-import { initialScreen, isGameScreen, isGuiScreen, unreportedScreen } from "./screen.ts";
+} from "../../sandbox/src/bridge/domain.ts";
+import { type InputSlot, isLive, isWorldPath, liveActions, slotOf, slotOfBasis } from "../../sandbox/src/bridge/domain.ts";
+import type { ChatArrival } from "../../sandbox/src/bridge/chat.ts";
+import { isAhead } from "../../sandbox/src/bridge/chat.ts";
+import type { ActionId, BootId, DecisionId, Instant, ObservationId, SessionId } from "../../sandbox/src/bridge/ids.ts";
+import { chatSendId, eventId, fence, instant, nextFence, nextRevision, plus, revision } from "../../sandbox/src/bridge/ids.ts";
+import { initialScreen, isGameScreen, isGuiScreen, unreportedScreen } from "../../sandbox/src/bridge/screen.ts";
 
 export type ReduceConfig = {
 	/** The notes are shown again every this many agent turns. 0 turns the reminder off. */

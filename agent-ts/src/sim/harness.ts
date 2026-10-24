@@ -1,12 +1,12 @@
 import { createModels, fauxProvider, type FauxProviderHandle } from "@earendil-works/pi-ai";
 import { MemoryStorage, type Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { VirtualClock } from "../clock.ts";
+import { VirtualClock } from "../../../sandbox/src/bridge/clock.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "../compaction.ts";
-import type { ActionMode, DecisionPath, Rejection } from "../domain.ts";
+import type { ActionMode, DecisionPath, Rejection } from "../../../sandbox/src/bridge/domain.ts";
 import { DRIVE_CHOICES, type InstinctResult } from "../policy/policy.ts";
 import { FrameStore, type FrameStoreLimits } from "../frames.ts";
-import { bootId, sessionId, text } from "../ids.ts";
+import { bootId, sessionId, text } from "../../../sandbox/src/bridge/ids.ts";
 import type { FrameAnalyzer } from "../observation.ts";
 import { ScriptedGui, ScriptedMovement, ScriptedReview, type GuiScript, type MovementScript, type ReviewScript } from "../policy/scripted.ts";
 import type { ReduceConfig } from "../reduce.ts";
@@ -14,10 +14,10 @@ import { DEFAULT_REDUCE } from "../reduce.ts";
 import { context } from "../controller.ts";
 import { AgentRuntime } from "../runtime.ts";
 import { readStanding } from "../standing.ts";
-import { GameSim, type SimOptions } from "./game-sim.ts";
+import { GameSim, type SimOptions } from "../../../sandbox/test/sim/game-sim.ts";
 import { type AgentScript, hourGuiScript, hourMovementScript, scriptedAgent } from "./hour-script.ts";
-import { decodeFrame } from "./render.ts";
-import { World, type WorldEvent, type WorldOptions } from "./world.ts";
+import { decodeFrame } from "../../../sandbox/test/sim/render.ts";
+import { World, type WorldEvent, type WorldOptions } from "../../../sandbox/test/sim/world.ts";
 
 /** The analyzer of the simulator: it reads the stand-in pixels back out of the frame bytes, and nothing else. */
 export const simAnalyzer: FrameAnalyzer = {

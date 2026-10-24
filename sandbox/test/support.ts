@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { systemClock } from "../../agent-ts/src/clock.ts";
-import { GameSim } from "../../agent-ts/src/sim/game-sim.ts";
-import { World } from "../../agent-ts/src/sim/world.ts";
+import { systemClock } from "../src/bridge/clock.ts";
+import { GameSim } from "./sim/game-sim.ts";
+import { World } from "./sim/world.ts";
 import { type Broker, startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
 import { Result } from "better-result";
@@ -76,7 +76,7 @@ export type SimRun = ReturnType<typeof tempRun> & {
 	stop: () => Promise<void>;
 };
 
-/** The broker of one run on real sockets, driving agent-ts's game simulator in real time. */
+/** The broker of one run on real sockets, driving the game simulator (`sim/`) in real time. */
 export const simRun = async (world: World = new World()): Promise<SimRun> => {
 	const run = tempRun("broker-test-");
 	const sim = new GameSim({ clock: systemClock, world });
@@ -159,7 +159,7 @@ export const SIM_ABOUT: RunAbout = { harness: "program-run", objective: "a test"
 /** `stop` stops the runtime and removes the run; `remove` only removes it, after a test stopped the runtime itself to read what it left. */
 export type SimRuntime = { root: string; sim: GameSim; runtime: Runtime; started: Started[]; write: (program: string, source: string) => void; stop: () => Promise<void>; remove: () => void };
 
-/** A runtime whose REPL and jobs are host processes, against agent-ts's game simulator in real time, with the model table and route variables in `more`. Programs import `mcsdk` through a `node_modules` beside the run. */
+/** A runtime whose REPL and jobs are host processes, against the game simulator in real time, with the model table and route variables in `more`. Programs import `mcsdk` through a `node_modules` beside the run. */
 export const simRuntime = async (more: Partial<Pick<RuntimeOptions, "aiConfig" | "env" | "about" | "rateLimitPolicy" | "onRateLimit">> = {}): Promise<SimRuntime> => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
 

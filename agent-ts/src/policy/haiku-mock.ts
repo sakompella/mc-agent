@@ -17,8 +17,8 @@ import {
 import { Result } from "better-result";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
-import { type ClaudeEndpoint, HAIKU_5_5, thinkingFields } from "../claude.ts";
-import { abortableSleep, BadReply, choiceIds, guarded, HttpError, OptionalCount, parseReply, readJson, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "./wire.ts";
+import { type ClaudeEndpoint, HAIKU_5_5, thinkingFields } from "../../../sandbox/src/models/claude.ts";
+import { abortableSleep, BadReply, choiceIds, guarded, HttpError, OptionalCount, parseReply, readJson, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "../../../sandbox/src/models/wire.ts";
 
 export const HAIKU_MOCK_API = "haiku-mock-decisions";
 

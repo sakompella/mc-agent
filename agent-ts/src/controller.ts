@@ -2,9 +2,9 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord";
 import type { Models } from "@earendil-works/pi-ai";
 import { type AgentChange, type Conversation, type Cursor, defineDoc, defineEntry, type EntryId, Harness, type HarnessSettings, type JsonObject, type RegistryReader, type Storage } from "@earendil-works/pi-durable";
-import type { Clock } from "./clock.ts";
-import type { AgentProfile, AgentSession, ControlState, EventBody, MovementInstruction, SessionEvent, Transition } from "./domain.ts";
-import { eventId, instant, type Instant, type SessionId } from "./ids.ts";
+import type { Clock } from "../../sandbox/src/bridge/clock.ts";
+import type { AgentProfile, AgentSession, ControlState, EventBody, MovementInstruction, SessionEvent, Transition } from "../../sandbox/src/bridge/domain.ts";
+import { eventId, instant, type Instant, type SessionId } from "../../sandbox/src/bridge/ids.ts";
 import { DEFAULT_REDUCE, initialSession, type ReduceConfig, reduce } from "./reduce.ts";
 
 export const context = BACKGROUND_CONTEXT;

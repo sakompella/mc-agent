@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { VirtualClock } from "../src/clock.ts";
-import { playTime } from "../src/live/play-time.ts";
+import { VirtualClock } from "../src/bridge/clock.ts";
+import { playTime } from "../src/bridge/play-time.ts";
 
 describe("playTime", () => {
 	test("the limit ends once its time has been played: paused time does not count, and a resume before the start does not start it", async () => {

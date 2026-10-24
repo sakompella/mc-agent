@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import type { Clock } from "../clock.ts";
+import type { Clock } from "../../../sandbox/src/bridge/clock.ts";
 import { type ControlPacket, type ControlPolicy, DecisionError, type GuiAnswer, type GuiPacket, type GuiPolicy, type PolicyResult, type ReviewPolicy, type ReviewResult } from "./policy.ts";
 
 /** A controller that answers from a function. The tests use it for the movement and GUI controllers: the path, not the play. */

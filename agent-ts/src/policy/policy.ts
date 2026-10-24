@@ -1,8 +1,8 @@
 import { type Result, TaggedError } from "better-result";
-import { type ActionProposal, type DecisionFailure, degrees, type Direction, type ImageRef, type MotorIntent } from "../domain.ts";
-import type { BoundedText, ObservationId, Revision } from "../ids.ts";
-import { text } from "../ids.ts";
-import type { CallUsage } from "./wire.ts";
+import { type ActionProposal, type DecisionFailure, degrees, type Direction, type ImageRef, type MotorIntent } from "../../../sandbox/src/bridge/domain.ts";
+import type { BoundedText, ObservationId, Revision } from "../../../sandbox/src/bridge/ids.ts";
+import { text } from "../../../sandbox/src/bridge/ids.ts";
+import type { CallUsage } from "../../../sandbox/src/models/wire.ts";
 
 /** Reads the bytes of a frame the hub kept. The packets carry only the content id. */
 export type ReadFrame = (image: ImageRef) => Uint8Array;

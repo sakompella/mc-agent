@@ -1,9 +1,9 @@
 import type { Message } from "@earendil-works/pi-ai";
 import type { CompactionPolicy } from "@earendil-works/pi-durable";
 import { describeActionMode, describeIntent } from "./describe.ts";
-import { type AgentSession, liveActions } from "./domain.ts";
-import type { Instant } from "./ids.ts";
-import { isGameScreen, renderScreenState } from "./screen.ts";
+import { type AgentSession, liveActions } from "../../sandbox/src/bridge/domain.ts";
+import type { Instant } from "../../sandbox/src/bridge/ids.ts";
+import { isGameScreen, renderScreenState } from "../../sandbox/src/bridge/screen.ts";
 import { notesPage } from "./reduce.ts";
 
 /** How the agent's conversation is compacted. Every number can be changed; the defaults assume a 1M window and a soft line near 55%. */

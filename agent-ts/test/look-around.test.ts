@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { degrees, type MotorIntent } from "../src/domain.ts";
-import { text } from "../src/ids.ts";
+import { degrees, type MotorIntent } from "../../sandbox/src/bridge/domain.ts";
+import { text } from "../../sandbox/src/bridge/ids.ts";
 import type { HubFrame } from "../src/observation.ts";
 import { COMPLETION_PICTURE_WAIT_MS } from "../src/runtime.ts";
 import { Harness } from "../src/sim/harness.ts";

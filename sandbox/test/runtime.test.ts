@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { deciderModel } from "../../agent-ts/src/policy/decider.ts";
+import { deciderModel } from "../src/models/decider.ts";
 import { type EvalRequest, KEPT_EVALUATIONS } from "../src/repl.ts";
 import type { TraceLine } from "../src/trace.ts";
 import { readTrace, type SimRuntime, simRuntime } from "./support.ts";

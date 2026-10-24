@@ -1,4 +1,4 @@
-import { abortableSleep, type Sleep } from "./policy/wire.ts";
+import { abortableSleep, type Sleep } from "./wire.ts";
 import { currentService, noTrace, tenths, type Trace } from "./trace.ts";
 
 /** What a model service answers when it has no capacity for the request now: rate limited (429) or overloaded (529). */

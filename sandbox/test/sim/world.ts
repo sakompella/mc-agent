@@ -1,6 +1,6 @@
-import type { TapKey } from "../domain.ts";
-import type { BridgeInput, BridgeKey } from "../port.ts";
-import { FULL_HUD, initialScreen, type ScreenKind, type ScreenState, type SlotGroup, type SlotState } from "../screen.ts";
+import type { TapKey } from "../../src/bridge/domain.ts";
+import type { BridgeInput, BridgeKey } from "../../src/bridge/port.ts";
+import { FULL_HUD, initialScreen, type ScreenKind, type ScreenState, type SlotGroup, type SlotState } from "../../src/bridge/screen.ts";
 import type { Rendered } from "./render.ts";
 
 /** Things that happen to the agent whatever it does. Times are ms from the start of the world. */

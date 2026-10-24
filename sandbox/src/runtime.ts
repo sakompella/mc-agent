@@ -2,9 +2,9 @@ import { appendFileSync, chmodSync, copyFileSync, cpSync, mkdirSync, readdirSync
 import { createConnection } from "node:net";
 import { join, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
-import type { Clock } from "../../agent-ts/src/clock.ts";
-import type { RateLimitPolicy } from "../../agent-ts/src/rate-limit.ts";
-import type { GamePortV2 } from "../../agent-ts/src/port.ts";
+import type { Clock } from "./bridge/clock.ts";
+import type { RateLimitPolicy } from "./models/rate-limit.ts";
+import type { GamePortV2 } from "./bridge/port.ts";
 import { Value } from "typebox/value";
 import { AiConfig, aiLimits, configuredAiOptions } from "./ai-config.ts";
 import { type AiOptions, createAi } from "./ai.ts";

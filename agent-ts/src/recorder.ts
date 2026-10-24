@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { JsonValue } from "@earendil-works/chord";
 import { sha256Hex } from "./digest.ts";
-import type { Span, Trace } from "./trace.ts";
+import type { Span, Trace } from "../../sandbox/src/models/trace.ts";
 
 /** The fields of `manifest.json` beyond the run's label and start. */
 export type ManifestFields = { [key: string]: JsonValue };

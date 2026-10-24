@@ -1,13 +1,13 @@
-import type { ChatArrival } from "./chat.ts";
-import type { Clock } from "./clock.ts";
-import type { Observation, ObservationMeta, VisualAnchor, VisualSignal } from "./domain.ts";
+import type { ChatArrival } from "../../sandbox/src/bridge/chat.ts";
+import type { Clock } from "../../sandbox/src/bridge/clock.ts";
+import type { Observation, ObservationMeta, VisualAnchor, VisualSignal } from "../../sandbox/src/bridge/domain.ts";
 import type { FrameStore } from "./frames.ts";
-import type { BootId, ObservationId } from "./ids.ts";
-import { instant, observationId, text } from "./ids.ts";
+import type { BootId, ObservationId } from "../../sandbox/src/bridge/ids.ts";
+import { instant, observationId, text } from "../../sandbox/src/bridge/ids.ts";
 import type { PictureReads } from "./picture-notes.ts";
-import { REF_MEMORY } from "./live/bridge-port.ts";
-import type { BridgeFrame, BridgeFrameRef, GamePortV2 } from "./port.ts";
-import { unreportedScreen, type ScreenState } from "./screen.ts";
+import { REF_MEMORY } from "../../sandbox/src/bridge/bridge-port.ts";
+import type { BridgeFrame, BridgeFrameRef, GamePortV2 } from "../../sandbox/src/bridge/port.ts";
+import { unreportedScreen, type ScreenState } from "../../sandbox/src/bridge/screen.ts";
 
 /** What a pixel check reads from a frame. Stage 3 reads real pixels. The simulator reads its stand-in. */
 export type FrameFeatures = {

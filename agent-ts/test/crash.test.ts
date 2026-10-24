@@ -7,9 +7,9 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { context, SnapshotDoc } from "../src/controller.ts";
 import { journalLines, searchJournal } from "../src/journal.ts";
-import type { AgentSession } from "../src/domain.ts";
+import type { AgentSession } from "../../sandbox/src/bridge/domain.ts";
 import { initialSession, replay } from "../src/reduce.ts";
-import { checkBridgeLog } from "../src/sim/game-sim.ts";
+import { checkBridgeLog } from "../../sandbox/test/sim/game-sim.ts";
 import { Harness, SESSION_ID, SIM_PROFILE } from "../src/sim/harness.ts";
 
 const CHILD = join(import.meta.dir, "fixtures", "agent-child.ts");

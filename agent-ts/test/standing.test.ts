@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SUMMARY_MARK } from "../src/compaction.ts";
-import { commandId } from "../src/ids.ts";
+import { commandId } from "../../sandbox/src/bridge/ids.ts";
 import { objectiveOpening } from "../src/live/episode.ts";
 import { Harness } from "../src/sim/harness.ts";
 import { readStanding } from "../src/standing.ts";

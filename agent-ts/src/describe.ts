@@ -1,5 +1,5 @@
-import type { AcceptedAction, ActionMode, ActionOutcome, AgentSession, MotorIntent, Rejection } from "./domain.ts";
-import { renderScreenState } from "./screen.ts";
+import type { AcceptedAction, ActionMode, ActionOutcome, AgentSession, MotorIntent, Rejection } from "../../sandbox/src/bridge/domain.ts";
+import { renderScreenState } from "../../sandbox/src/bridge/screen.ts";
 
 /** What each action mode does, in the one wording the mind reads: its mode line and the descriptions of its `move` and `mode` tools. */
 export const CRUISE_LAYERS = "Instinct, a fast model, follows your instruction and keeps you moving, updating the direction often. Movement looks in now and then and may switch to careful.";

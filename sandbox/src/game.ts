@@ -1,12 +1,12 @@
 import { Result } from "better-result";
-import { BridgePort, type BridgePortOptions } from "../../agent-ts/src/live/bridge-port.ts";
+import { BridgePort, type BridgePortOptions } from "./bridge/bridge-port.ts";
 import { EventStream } from "./events.ts";
-import type { Clock } from "../../agent-ts/src/clock.ts";
-import type { AcceptedAction, ActionOutcome, CancelReason, EventBody, MotorIntent, Rejection } from "../../agent-ts/src/domain.ts";
-import { degrees, slotOf } from "../../agent-ts/src/domain.ts";
-import { type ActionId, type BridgeInstant, chatSendId, type CommandId, type ControlFence, commandId, instant, mintId, type ObservationId, observationId, sessionId, text } from "../../agent-ts/src/ids.ts";
-import { InputController } from "../../agent-ts/src/input-controller.ts";
-import type { BridgeFrame, BridgeFrameRef, BridgeKey, GamePortV2, PortError } from "../../agent-ts/src/port.ts";
+import type { Clock } from "./bridge/clock.ts";
+import type { AcceptedAction, ActionOutcome, CancelReason, EventBody, MotorIntent, Rejection } from "./bridge/domain.ts";
+import { degrees, slotOf } from "./bridge/domain.ts";
+import { type ActionId, type BridgeInstant, chatSendId, type CommandId, type ControlFence, commandId, instant, mintId, type ObservationId, observationId, sessionId, text } from "./bridge/ids.ts";
+import { InputController } from "./bridge/input-controller.ts";
+import type { BridgeFrame, BridgeFrameRef, BridgeKey, GamePortV2, PortError } from "./bridge/port.ts";
 import type * as sdk from "../../mcsdk/src/types.ts";
 import type { ActionOutcome as Outcome } from "./protocol.ts";
 

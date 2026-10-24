@@ -1,9 +1,9 @@
 import { Result, TaggedError } from "better-result";
-import type { AcceptedAction, ActionProposal, AgentSession, AppliedInput, DecisionBasis, MotorCapability, MotorIntent, ObservationMeta, Rejection, StopCondition } from "./domain.ts";
-import { isReview, isWorldPath, liveActions, worldPathOf } from "./domain.ts";
-import type { ActionId, DecisionId, Instant } from "./ids.ts";
-import { mintId, plus } from "./ids.ts";
-import { isGameScreen, type ScreenKind } from "./screen.ts";
+import type { AcceptedAction, ActionProposal, AgentSession, AppliedInput, DecisionBasis, MotorCapability, MotorIntent, ObservationMeta, Rejection, StopCondition } from "../../sandbox/src/bridge/domain.ts";
+import { isReview, isWorldPath, liveActions, worldPathOf } from "../../sandbox/src/bridge/domain.ts";
+import type { ActionId, DecisionId, Instant } from "../../sandbox/src/bridge/ids.ts";
+import { mintId, plus } from "../../sandbox/src/bridge/ids.ts";
+import { isGameScreen, type ScreenKind } from "../../sandbox/src/bridge/screen.ts";
 
 /** How long a one-shot input may wait to be applied, from the moment it is admitted. */
 const ONE_SHOT_MS = 1000;
