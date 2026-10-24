@@ -48,17 +48,17 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 - **programming agent**: the agent that writes and runs its own TypeScript programs (`docs/PROGRAMMING_AGENT.md`, ADR-0042 to ADR-0045).
 
-- **program**: a TypeScript file the agent writes and saves in its workspace, then runs as a job.
-- **job**: one run of a program, with its own id, logs, output and the code revision that ran. It can be inspected, cancelled and preempted.
+- **program**: a TypeScript file the agent writes and saves in its workspace, then runs with `bun run` from `bash`.
+- **bash command**: one call of the main loop's `bash` tool, with its own id and log file. It answers inline if it ends within 60 s, else `running, id N`, and its end then arrives as an event. `async: true` answers at once.
 - **workspace**: the agent's writable directory of programs, notes and skills. The only host directory its code can write; anything else it writes (for example in `/tmp`) is lost with the container.
 - **sandbox**: the rootless container agent code runs in, with no network; it sees only the workspace, the SDK and its documentation (read-only) and the broker's socket. Its launcher is the **sandbox launcher** (`sandbox/src/launcher.ts`), not the Linux client launcher.
 - **broker**: the process outside the sandbox that holds the bridge token, the model keys and control of the player, and carries out game actions and AI calls for agent code. It answers game actions and AI calls and writes trace records.
-- **execution**: one program the runtime registered with the broker, a job or one REPL evaluation. Its one-use token binds the program's broker connection (`hello`); every request on it is the execution's, and only the execution holding **control** may send game actions.
+- **execution**: one connection to the broker from the sandbox: a process the agent started, or one REPL evaluation. It begins with `hello`; every request on it is the execution's, and only the execution holding **control** may send game actions. An execution takes control with an SDK call, and the newest taker holds it.
 - **trace**: the run's one JSONL file of spans and events, each with run, execution, span and parent ids, written only by the broker.
 - **slot group**: a part of an open menu as the game's menu structure names it (`hotbar`, `inventory`, `armor`, `offhand`, `crafting`, `result`, `container`), the same in every menu of a kind. The SDK names a slot by its group and its index in the group, never by scene.
 - **waitFor**: a supplied porcelain command that waits until a predicate over events and observations holds or a timeout passes, and reports only which of the two happened.
 - **reflex**: a supplied porcelain command (`reflex.run`), a fast controller that follows a short instruction: a loop of Jev-style decisions that choose and hold the movement, as the controller agent's instinct did. Everything else the agent writes itself.
-- **PaperCut**: the one supplied utility, a log the agent writes to about friction in the SDK or harness (confusing interfaces, missing affordances, suspected bugs). A report is a claim, not a finding. A bug may be fixed once shown real; features wait for the user. Each decision on a report is kept in a decision log.
+- **PaperCut**: the one supplied utility, a `papercut` command in the sandbox that files a report about friction in the SDK or harness (confusing interfaces, missing affordances, suspected bugs). A report is a claim, not a finding. A bug may be fixed once shown real; features wait for the user. Each decision on a report is kept in a decision log.
 - **set**: one server with its own world, ports, RCON password and arena, and its own client with its player name, bridge port, token and render node, so several runs can go on in parallel. Each set's player has its own name (ADR-0005). The default set is `lamo`; another set is named by `--set NAME`.
 
 ## Testing
