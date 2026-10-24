@@ -16,6 +16,7 @@ REPO = HERE.parent
 PAGES = {"/": ("index.html", "text/html; charset=utf-8"), "/code-display.js": ("code-display.js", "text/javascript; charset=utf-8")}
 RUN_PATH = re.compile(r"^/api/runs/([^/]+)$")
 FRAME_PATH = re.compile(r"^/api/runs/([^/]+)/frames/([0-9a-f]{64})$")
+CLIENT_FRAME_PATH = re.compile(r"^/api/runs/([^/]+)/client-frames/([0-9]+\.jpg)$")
 
 
 def handler(runs_root: Path, evals_root: Path) -> type[BaseHTTPRequestHandler]:
@@ -51,6 +52,12 @@ def handler(runs_root: Path, evals_root: Path) -> type[BaseHTTPRequestHandler]:
                     self.send(HTTPStatus.NOT_FOUND, b"no such frame", "text/plain")
                 else:
                     self.send(HTTPStatus.OK, png, "image/png", {"Cache-Control": "public, max-age=31536000, immutable"})
+            elif (match := CLIENT_FRAME_PATH.match(path)) and (dirs := run_dirs(match[1])):
+                jpeg = records.client_frame(dirs[1], match[2])
+                if jpeg is None:
+                    self.send(HTTPStatus.NOT_FOUND, b"no such client frame", "text/plain")
+                else:
+                    self.send(HTTPStatus.OK, jpeg, "image/jpeg", {"Cache-Control": "public, max-age=31536000, immutable"})
             elif (match := RUN_PATH.match(path)) and (dirs := run_dirs(match[1])):
                 tag = f'"{records.version(*dirs)}"'
                 if self.headers.get("If-None-Match") == tag:

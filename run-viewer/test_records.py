@@ -19,6 +19,7 @@ PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(40))
 FRAME = base64.b64encode(PNG).decode()
 SEEN = base64.b64encode(PNG + b"seen").decode()
 SOURCE = "console.log('chop')"
+JPEG = b"\xff\xd8\xff\xe0client screen"
 
 
 def iso(ms: int) -> str:
@@ -137,6 +138,12 @@ def make_run(root: Path, run_id: str = "20270115-120000-early_game-3-pickaxe-fix
         "source_frame_size": {"width": 854, "height": 480},
     }
     (eval_dir / "result.json").write_text(json.dumps(result))
+    client_frames = eval_dir / "client-frames"
+    client_frames.mkdir()
+    index = [{"at": started + 2_000 + i * 1_000, "file": f"{started + 2_000 + i * 1_000}.jpg", "frame": 40 + i, "screen": 1, "bytes": len(JPEG), "encode_ms": 6.0} for i in range(2)]
+    for line in index:
+        (client_frames / line["file"]).write_bytes(JPEG)
+    (client_frames / "index.jsonl").write_text("".join(json.dumps(line) + "\n" for line in index))
     return run_dir, eval_dir
 
 
@@ -178,6 +185,10 @@ class RecordsTest(unittest.TestCase):
         frames = {moment["image"]: moment["at"] for moment in self.of("frame")}
         self.assertEqual(set(frames), {records.blob_name(FRAME), records.blob_name(SEEN)})
         self.assertEqual(frames[records.blob_name(FRAME)], START + 3_500)
+
+    def test_the_clients_recorded_frames_are_moments_at_their_capture_times(self) -> None:
+        self.assertEqual([(m["at"], m["image"]) for m in self.of("client")], [(START + 2_000, f"{START + 2_000}.jpg"), (START + 3_000, f"{START + 3_000}.jpg")])
+        self.assertEqual(records.client_frame(self.eval_dir, f"{START + 2_000}.jpg"), JPEG)
 
     def test_model_calls_jobs_and_turns_carry_their_text_and_spend(self) -> None:
         [call], [job], [turn] = self.of("llm"), self.of("job"), self.of("turn")
@@ -239,12 +250,25 @@ class ServerTest(unittest.TestCase):
             )
         self.assertEqual(self.get(path, {"If-None-Match": headers["ETag"]})[0], 200)
 
+    def test_a_live_run_changes_when_a_client_frame_is_recorded(self) -> None:
+        path = f"/api/runs/{self.run_dir.name}"
+        tag = self.get(path)[1]["ETag"]
+        with (self.root / "runs" / self.run_dir.name / "client-frames" / "index.jsonl").open("a") as index:
+            index.write(json.dumps({"at": START + 9_000, "file": f"{START + 9_000}.jpg"}) + "\n")
+        self.assertEqual(self.get(path, {"If-None-Match": tag})[0], 200)
+
     def test_frames_are_served_as_png_and_nothing_outside_the_runs_is(self) -> None:
         status, headers, body = self.get(f"/api/runs/{self.run_dir.name}/frames/{records.blob_name(FRAME)}")
         self.assertEqual((status, headers["Content-Type"], body), (200, "image/png", PNG))
         self.assertEqual(self.get(f"/api/runs/{self.run_dir.name}/frames/{records.blob_name(SOURCE)}")[0], 404)
         for path in ("/api/runs/..", "/api/runs/%2E%2E", "/api/runs/..%2Fruns", f"/api/runs/{self.run_dir.name}/frames/..%2F..%2Fmanifest.json"):
             self.assertEqual(self.get(path)[0], 404, path)
+
+    def test_client_frames_are_served_as_jpeg_from_the_evaluators_run_dir_only(self) -> None:
+        status, headers, body = self.get(f"/api/runs/{self.run_dir.name}/client-frames/{START + 2_000}.jpg")
+        self.assertEqual((status, headers["Content-Type"], body), (200, "image/jpeg", JPEG))
+        for name in ("1.jpg", "index.jsonl", "..%2Fresult.json", "..%2F..%2Fruns%2Fresult.json"):
+            self.assertEqual(self.get(f"/api/runs/{self.run_dir.name}/client-frames/{name}")[0], 404, name)
 
 
 if __name__ == "__main__":

@@ -122,6 +122,14 @@ class Frame(TypedDict):
     image: str
 
 
+class Client(TypedDict):
+    """A frame of the client's own screen that the evaluator recorded (`liveeval/client_frames.py`). Privileged: the agent never saw it."""
+
+    kind: Literal["client"]
+    at: int
+    image: str
+
+
 class Turn(TypedDict):
     kind: Literal["turn"]
     at: int
@@ -141,7 +149,7 @@ class Log(TypedDict):
     fields: dict
 
 
-Moment = User | Words | Eval | Tool | Look | Llm | Job | Frame | Turn | Log
+Moment = User | Words | Eval | Tool | Look | Llm | Job | Frame | Client | Turn | Log
 
 
 class Run(TypedDict):
@@ -404,6 +412,10 @@ def read_frames(blobs: Path) -> list[Moment]:
     return [{"kind": "frame", "at": at, "image": name} for at, name in sorted(frames)]
 
 
+def read_client_frames(client_frames: Path) -> list[Moment]:
+    return [{"kind": "client", "at": line["at"], "image": line["file"]} for line in _jsonl(client_frames / "index.jsonl")]
+
+
 def read_run(run_dir: Path, eval_dir: Path) -> Run:
     records = run_dir / "records"
     manifest = _json(records / "manifest.json")
@@ -415,6 +427,7 @@ def read_run(run_dir: Path, eval_dir: Path) -> Run:
         *read_trace(run_dir / "control" / "trace.jsonl", blobs),
         *read_jobs(records / "jobs", blobs),
         *read_frames(blobs),
+        *read_client_frames(eval_dir / "client-frames"),
     ]
     main = manifest.get("models", {}).get(manifest.get("mainModel"), {})
     return {
@@ -434,7 +447,7 @@ def read_run(run_dir: Path, eval_dir: Path) -> Run:
 def version(run_dir: Path, eval_dir: Path) -> str:
     """Changes whenever a file the run is read from changes, so a live run can be polled cheaply."""
     paths = [run_dir / "records" / name for name in ("manifest.json", "session.sqlite", "session.sqlite-wal", "jobs", "blobs")]
-    paths += [run_dir / "control" / "trace.jsonl", eval_dir / "result.json"]
+    paths += [run_dir / "control" / "trace.jsonl", eval_dir / "result.json", eval_dir / "client-frames" / "index.jsonl"]
     stamps = [f"{path.stat().st_mtime_ns}:{path.stat().st_size}" if path.exists() else "-" for path in paths]
     return hashlib.sha256("|".join(stamps).encode()).hexdigest()[:16]
 
@@ -443,3 +456,9 @@ def frame_png(blobs: Path, name: str) -> bytes | None:
     """A frame blob's PNG bytes, or None when the run has no frame by that name."""
     path = blobs / name
     return base64.b64decode(path.read_bytes()) if path.is_file() and _is_frame(path) else None
+
+
+def client_frame(eval_dir: Path, name: str) -> bytes | None:
+    """A recorded client frame's JPEG bytes, or None when the run has none by that name. `name` is a file name the index gives."""
+    path = eval_dir / "client-frames" / name
+    return path.read_bytes() if path.is_file() else None

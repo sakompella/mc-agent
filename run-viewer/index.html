@@ -47,7 +47,13 @@
   .ok { color:var(--ok) } .bad { color:var(--bad) }
 
   #right { display:grid; grid-template-rows:minmax(0,58fr) minmax(0,42fr); min-height:0 }
-  #view { position:relative; min-height:0; background:#000; display:flex; align-items:center; justify-content:center }
+  #views { display:grid; grid-template-columns:minmax(0,1fr); min-height:0 } #views.two { grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
+  #view, #client { position:relative; min-height:0; background:#000; display:flex; align-items:center; justify-content:center }
+  #client { border:1px dashed #4a3560; background:var(--evalbg) }
+  #client > img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain }
+  #client .cap { position:absolute; left:10px; top:8px; font-size:12px; padding:2px 8px; border-radius:6px; background:rgba(0,0,0,.7); color:var(--soft) }
+  #client .nopic { color:var(--faint) }
+  #client .cap b { color:var(--eval); font-size:10.5px; letter-spacing:.12em; margin-right:6px }
   #view > img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain }
   #cap { position:absolute; left:10px; top:8px; font-size:12px; padding:2px 8px; border-radius:6px; background:rgba(0,0,0,.65); color:var(--soft) }
   #cap.look { color:#111; background:var(--acc); font-weight:600 }
@@ -74,6 +80,7 @@
   #track .tick { position:absolute; top:36px; width:1px; height:12px; background:#5e5e6d }
   #track .tick.look { background:var(--acc); top:48px; height:6px }
   #track .tick.code { background:var(--blue); top:32px; height:6px }
+  #track .clients { position:absolute; top:55px; height:0; border-top:2px dashed var(--eval) }
   #track .mark { position:absolute; top:2px; transform:translateX(-50%); font:10.5px var(--mono); color:var(--eval); white-space:nowrap }
   #track .mark.end { transform:translateX(-100%) } #track .mark.end::after { left:100% }
   #track .mark::after { content:""; position:absolute; left:50%; top:14px; width:2px; height:32px; background:var(--eval) }
@@ -104,7 +111,10 @@
     <pre id="out"></pre>
   </section>
   <section id="right">
-    <div id="view"><img id="img" alt="" hidden><span id="nopic">no frame yet</span><span id="cap" hidden></span><div id="inset" hidden><b>last look</b><img alt=""></div></div>
+    <div id="views">
+      <div id="view"><img id="img" alt="" hidden><span id="nopic">no frame yet</span><span id="cap" hidden></span><div id="inset" hidden><b>last look</b><img alt=""></div></div>
+      <div id="client" hidden><img alt="" hidden><span class="nopic">no client frame yet</span><span class="cap"><b>CLIENT · EVALUATOR · NOT SEEN BY THE AGENT</b><span></span></span></div>
+    </div>
     <div class="pane"><h4>Words</h4><div id="words"></div></div>
   </section>
 </main>
@@ -122,9 +132,10 @@ const { esc, codeHTML } = CodeDisplay;
 const $ = id => document.getElementById(id);
 const clockText = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const frameUrl = name => `/api/runs/${encodeURIComponent(run.id)}/frames/${name}`;
+const clientFrameUrl = name => `/api/runs/${encodeURIComponent(run.id)}/client-frames/${name}`;
 const summarize = v => v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v, null, 1);
 
-let run = null, etag = null, t = 0, playing = false, following = false, lastFrameAt = null;
+let run = null, etag = null, t = 0, playing = false, following = false, lastFrameAt = null, lastClientAt = null;
 const journal = [];
 
 function end() { return run.endedAt ?? Math.max(Date.now(), run.moments.at(-1)?.at ?? run.startedAt); }
@@ -183,12 +194,18 @@ function buildRun() {
   const span = end() - run.startedAt;
   const pos = at => `${Math.min(100, Math.max(0, (at - run.startedAt) / span * 100))}%`;
   const track = $('track');
-  track.querySelectorAll('.tick, .mark').forEach(n => n.remove());
+  track.querySelectorAll('.tick, .mark, .clients').forEach(n => n.remove());
   const add = (cls, at, text) => { const n = document.createElement('div'); n.className = cls; n.style.left = pos(at); if (text) n.textContent = text; n.title = clockText(at - run.startedAt) + (text ? ` ${text}` : ''); track.append(n); };
   for (const m of run.moments) {
     if (m.kind === 'turn') add('tick', m.at);
     else if (m.kind === 'look') add('tick look', m.at);
     else if (m.kind === 'eval' || m.kind === 'job') add('tick code', m.at);
+  }
+  const clients = run.moments.filter(m => m.kind === 'client');
+  $('client').hidden = !clients.length; $('views').classList.toggle('two', clients.length > 0);
+  if (clients.length) {
+    const strip = document.createElement('div'); strip.className = 'clients'; strip.title = 'client frames the evaluator recorded';
+    strip.style.left = pos(clients[0].at); strip.style.width = `calc(${pos(clients.at(-1).at)} - ${pos(clients[0].at)})`; track.append(strip);
   }
   let lastMark = -1;
   for (const ms of ev?.milestones ?? []) {
@@ -269,6 +286,13 @@ function renderView(at) {
   if (look && m.kind !== 'look') { const img = $('inset').querySelector('img'); const src = frameUrl(look.image); if (!img.src.endsWith(src)) img.src = src; }
 }
 
+function renderClient(at) {
+  const m = lastBefore(new Set(['client']), at), img = $('client').querySelector('img');
+  img.hidden = !m; $('client').querySelector('.nopic').hidden = !!m;
+  if (m && lastClientAt !== m.at) { img.src = clientFrameUrl(m.image); lastClientAt = m.at; }
+  $('client').querySelector('.cap span').textContent = m ? clockText(m.at - run.startedAt) : '';
+}
+
 function renderWords(at) {
   let atBottom = $('words').scrollHeight - $('words').scrollTop - $('words').clientHeight < 40;
   let changed = false;
@@ -300,7 +324,7 @@ function render() {
   $('head').style.left = pct; $('track').querySelector('.fill').style.width = pct;
   $('clock').textContent = `${clockText(t - run.startedAt)} / ${clockText(last - run.startedAt)}`;
   $('play').textContent = playing ? '❚❚' : '▶';
-  renderCode(t); renderView(t); renderWords(t); renderStats(t); renderEvaluator(t);
+  renderCode(t); renderView(t); renderClient(t); renderWords(t); renderStats(t); renderEvaluator(t);
 }
 
 function seekTo(at) { t = at; following = run.status === 'running' && at >= end() - 1000; render(); }
