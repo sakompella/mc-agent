@@ -204,7 +204,7 @@ Mac only: the guard (`tools/guard/guard`), `-Dlamo.hidden` (the invisible-window
 
 ## Several sets on one host
 
-A set is one Paper server with its own world, ports, RCON password and arena, and one client with its own player name, bridge port, token and render node (`CONTEXT.md`). Two sets run liveeval at the same time. The default set, `lamo`, keeps its settings in `run/site.env`. Any other set NAME keeps them in `run/sets/NAME.env` (mode 600, untracked; keys in `run/set.env.example`), and `--set NAME`, or else `LAMO_SET=NAME` in the environment, picks it:
+A set is one Paper server with its own world, ports, RCON password and arena, and one client with its own player name, bridge port, token and render node (`CONTEXT.md`). Three sets can run liveeval at the same time. The default set, `lamo`, keeps its settings in `run/site.env`. Any other set NAME keeps them in `run/sets/NAME.env` (mode 600, untracked; keys in `run/set.env.example`), and `--set NAME`, or else `LAMO_SET=NAME` in the environment, picks it:
 
 ```sh
 tools/mc.sh --set lamo_b up | down | status | restart-client | sync-server | logs ...   # the set's server (run.sh) and client (client/linux/run.sh on a Linux host)
@@ -214,12 +214,13 @@ python -m liveeval --set lamo_b gold:0 --seconds 60                     # the se
 
 `--set` comes first in `mc.sh` and liveeval and wins over `LAMO_SET`. Both export `LAMO_SET`, which `bench/site_env.py` and `client/linux/run.sh` read, so `bench/rcon.py`, `server/setup_server.py`, the telemetry fetch and every liveeval command (the agent's bridge flags, `sheet`'s frames, `compare`'s client restart) use the same set. Without either nothing changes.
 
-The sets on server-box, both in the main checkout's `run/`:
+The sets use the main server-box checkout's `run/`:
 
 | Set | Settings | Server directory | Game, RCON port | Player | Bridge | Render node |
 | --- | --- | --- | --- | --- | --- | --- |
 | `lamo` | `run/site.env` | `~/lamo/server/server` | 25565, 25575 | `lamo` | 8766, `run/bridge-token` | 128 |
 | `lamo_b` | `run/sets/lamo_b.env` | `~/lamo/server-b/server` | 25566, 25576 | `lamo_b` | 8767, `run/sets/lamo_b.token` | 129 |
+| `lamo_c` | `run/sets/lamo_c.env` | `~/lamo/server-c/server` | 25567, 25577 | `lamo_c` | 8771, `run/sets/lamo_c.token` | M4 |
 
 Make a new set (here `lamo_c`):
 
@@ -227,6 +228,43 @@ Make a new set (here `lamo_c`):
 2. `tools/mc.sh --set lamo_c up`. It builds the server directory from git (`sync-server`: jar, config, whitelist with the set's player, the telemetry plugin tracking that player), starts Paper, which makes the world from seed 424242, then starts the client and places the player.
 
 Each set's world, logs and arena are its own. A set's client files are in `run/client/<player>/` of the checkout whose `client/linux/run.sh` started it.
+
+### Third set with the M4 client
+
+`lamo_c` runs Paper, liveeval and the broker on server-box, and the hidden client on the M4. Keep its Mac checkout outside `~/repos`, at `~/.local/share/lamo/mc-agent-tampering-c`. Do not change the daily checkout's work in progress. The separate checkout needs the native `client/main/` assets, mod cache, JDK and compiled guard described in `client/README.md`. It may link the existing assets and cache read-only. Deploy the same built bridge jar to its `mod/build/libs/` before starting.
+
+The server-box set file adds these routing keys:
+
+```sh
+MC_CLIENT_PLATFORM=Darwin
+MC_CLIENT_SSH="ssh mac-a"
+MC_CLIENT_DIR=/Users/USER/.local/share/lamo/mc-agent-tampering-c
+```
+
+The Mac checkout has its own `run/sets/lamo_c.env`, with the same player, server address and ports, but no `MC_CLIENT_SSH`. Its `MC_CLIENT_TOKEN_FILE` names the Mac's absolute token path. Copy the same secret token to each host, mode 600, without printing it. The bridge binds only to loopback on the Mac. Port 8771 avoids the Mac instance and viewer ports 8766 through 8770.
+
+Start the tunnel on server-box in its user manager, not T3's service cgroup:
+
+```sh
+XDG_RUNTIME_DIR=/run/user/1000 systemd-run --user --scope --quiet --collect --unit=lamo-c-bridge \
+  ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+  -L 127.0.0.1:8771:127.0.0.1:8771 mac-a
+```
+
+This foreground command stays in a terminal of its own. Restart it after a lost SSH connection. It creates no persistent unit. Stop only this scope with `XDG_RUNTIME_DIR=/run/user/1000 systemctl --user stop lamo-c-bridge.scope` when it is no longer needed.
+
+Check `ssh mac-a 'uptime; memory_pressure'` before starting. Do not run more than two heavy jobs on the fanless M4. Named Mac clients run with `nice -n 10`, a separate launchd label, `dev.lamo.mc.lamo_c.client`, and an instance and logs below `run/client/lamo_c/`. Starting also prints load and free-memory readings. Stop the client whenever no run needs it:
+
+```sh
+tools/mc.sh --set lamo_c up             # create/start only this set's server and client
+tools/mc.sh --set lamo_c stop-client    # leave Paper running, stop only this Mac client
+tools/mc.sh --set lamo_c start-client   # start it again without resetting the server world
+tools/mc.sh --set lamo_c status
+flock ~/lamo/tmp/live-lamo_c.lock python -m liveeval --set lamo_c early_game:3 --task pickaxe --agent programming --seconds 120 --label m4-smoke
+tools/mc.sh --set lamo_c stop-client
+```
+
+Hold the lock for the whole live check. Never stop `lamo` or `lamo_b` to use this set. Do not restart the Mac's T3 or OrbStack services. Mac client shutdown boots out only this set's LaunchAgent; the loop signals its child guard, which kills only the game process group it started. It never kills by process-name pattern.
 
 ## Guard and restarts
 

@@ -25,9 +25,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "bench"))
 import site_env  # noqa: E402
 
-RUN = ROOT / "run"
+SET = site_env.selected()
+RUN = ROOT / "run" / (f"client/{SET.player}" if not SET.is_default else "")
 LOGS = RUN / "logs"
-INSTANCE = "sodium-min"
+INSTANCE = "sodium-min" if SET.is_default else str(RUN / "instance")
 MAX_RESTARTS = 3
 BREACH_CODES = range(30, 35)
 LOG_LIMIT, LOG_KEEP = 10_000_000, 3
@@ -85,14 +86,8 @@ def watch_rss(proc: subprocess.Popen) -> None:
             f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} rss_mb={tree_rss_mb(proc.pid):.0f}\n")
 
 
-def kill_orphans() -> None:
-    """If the guard dies by SIGKILL it cannot kill the game; the game then keeps the pipe and the port."""
-    subprocess.run(["pkill", "-9", "-f", "lamo.handshake="], check=False)
-
-
 def run_once(log: RotatingLog) -> int:
     global child
-    kill_orphans()
     cmd = [sys.executable, str(ROOT / "tools/run_hidden_client.py"), INSTANCE, "world",
            "--deadline-ms", "0", "--sample-ms", str(GUARD_TICK_MS), "--handshake-ms", "30000"]
     child = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
@@ -100,7 +95,6 @@ def run_once(log: RotatingLog) -> int:
     reader = threading.Thread(target=lambda: [log.write(line) for line in child.stdout], daemon=True)
     reader.start()
     code = child.wait()
-    kill_orphans()
     reader.join(timeout=5)
     return code
 
