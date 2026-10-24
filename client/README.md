@@ -13,7 +13,7 @@ The bridge ports above are taken. The viewer feed (`../docs/VIEWER_FEED.md`) and
 The lamo mod is written in Kotlin and needs Fabric Language Kotlin in every instance. Sodium bundles the Fabric API modules it needs. Fabric API is only in `sodium-full` (Entity Culling needs it).
 Lithium does not need it. `vulkan-min` has no Sodium: Sodium declares `breaks vulkanmod`.
 
-`sodium-min` is the instance the stack runs (`tools/mc_client_loop.py`). `python3 client/setup_instances.py` builds all three, but `sodium-min`'s mods, config and `options.txt` are git-ignored, so a fresh checkout has no tracked `sodium-min` directory. `sodium-full` and `vulkan-min` keep a tracked `options.txt` and some config. Each instance's `config/lamo.json` includes its port, an absolute `token_file` pointing to the repository's `run/bridge-token`, and an `allow` list of `127.0.0.0/8` and `::1`. The bridge keeps its loopback bind default and requires the token. Setup neither reads nor creates the token file; it must exist before the client starts. `lamo.example.json` shows the extra bind and allowlist settings for a bridge that other machines reach; setup does not copy its placeholder addresses.
+`sodium-min` is the default Mac instance (`tools/mc_client_loop.py`). Named Mac sets use an isolated `run/client/<player>/instance/` with their own port, token and player. `tools/mc.sh --set NAME start-client` and `stop-client` control only that client. See the third-set instructions in `../RUNBOOK.md`. `python3 client/setup_instances.py` builds all three, but `sodium-min`'s mods, config and `options.txt` are git-ignored, so a fresh checkout has no tracked `sodium-min` directory. `sodium-full` and `vulkan-min` keep a tracked `options.txt` and some config. Each instance's `config/lamo.json` includes its port, an absolute `token_file` pointing to the repository's `run/bridge-token`, and an `allow` list of `127.0.0.0/8` and `::1`. The bridge keeps its loopback bind default and requires the token. Setup neither reads nor creates the token file; it must exist before the client starts. `lamo.example.json` shows the extra bind and allowlist settings for a bridge that other machines reach; setup does not copy its placeholder addresses.
 
 ## Layout
 - `main/` shared game dir (versions, libraries, assets). Installed with `portablemc start --dry`. Git-ignored.
@@ -24,7 +24,7 @@ Lithium does not need it. `vulkan-min` has no Sodium: Sodium declares `breaks vu
 - `check_mods.py` checks `depends`, `breaks` and `conflicts`, including nested jars.
 
 ## Launch
-`tools/mc.sh up` starts the client. To see the java command, run `python3 client/make_launch_cmd.py sodium-min`, or fill `<WORK_DIR>` and `<SERVER>` in `launch_cmd.txt`. Run a hidden client only through `tools/run_hidden_client.py`, which wraps it in the guard.
+`tools/mc.sh up` starts the client. To see the java command, run `python3 client/make_launch_cmd.py sodium-min`, or fill `<WORK_DIR>` and `<SERVER>` in `launch_cmd.txt`. Run a hidden client only through `tools/run_hidden_client.py`, which wraps it in the guard. Named launchd client loops run at niceness 10; the default Mac client keeps its original priority. Shutdown signals the guard and its own game process group, never a name-matched process.
 Auto-join comes from `--quickPlayMultiplayer`, set to `MC_SERVER_HOST:MC_SERVER_PORT` in `run/site.env` (the server host, see `../RUNBOOK.md`; default `127.0.0.1:25565`). Add your own JVM flags. Username is the one line in `player_name.txt` (`lamo`), offline.
 
 ## Visible human client on macOS

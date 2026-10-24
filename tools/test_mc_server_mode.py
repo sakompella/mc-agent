@@ -323,17 +323,70 @@ class LaunchdClientTests(unittest.TestCase):
         executable(self.checkout.bin / "python3", "#!/bin/sh\nexit 1\n")
         result = self.checkout.mc_result("up")
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.checkout.recorded(), [])  # not even run.sh status
+        self.assertEqual(self.checkout.recorded(), [f"launchctl print gui/{os.getuid()}/dev.lamo.mc.client"])
 
-    def test_restart_client_kickstarts_the_client_agent(self):
-        self.checkout.mc("restart-client")
+    def test_stop_client_boots_out_only_the_client_and_does_not_stop_the_server(self):
+        self.checkout.mc("stop-client")
+        self.assertIn(f"launchctl bootout gui/{os.getuid()}/dev.lamo.mc.client", self.checkout.recorded())
+        self.assertFalse([call for call in self.checkout.recorded() if call.startswith(("pkill", "run.sh", "ssh"))])
+
+    def test_restart_default_client_keeps_kickstart_path(self):
+        result = self.checkout.mc_result("restart-client")
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.checkout.recorded(), [f"launchctl kickstart -k gui/{os.getuid()}/dev.lamo.mc.client"])
 
-    def test_down_boots_out_the_agent_and_kills_a_guard_left_behind(self):
-        self.checkout.mc("down")
-        self.assertTrue([call for call in self.checkout.recorded() if call.startswith("pkill")])
-        self.assertFalse([call for call in self.checkout.recorded() if call.startswith("ssh")])
+    def test_start_refuses_bound_bridge_without_loading_a_client(self):
+        executable(self.checkout.bin / "python3", "#!/bin/sh\nexit 0\n")
+        executable(self.checkout.bin / "lsof", RECORDING_SCRIPT + "echo 12345\n")
+        executable(self.checkout.bin / "launchctl", RECORDING_SCRIPT + "exit 1\n")
+        result = self.checkout.mc_result("start-client")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("BridgePortInUse", result.stderr)
+        self.assertIn("12345", result.stderr)
+        self.assertFalse([c for c in self.checkout.recorded() if "bootstrap" in c or "kickstart" in c])
 
+
+class MacClientHostTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.checkout = Checkout(Path(directory.name), "MC_SERVER_DIR=$SERVER_DIR\n")
+        self.checkout.uname("Linux")
+        sets = self.checkout.root / "run/sets"
+        sets.mkdir()
+        (sets / "lamo_c.env").write_text(
+            'MC_CLIENT_PLATFORM=Darwin\nMC_CLIENT_SSH="ssh mac"\nMC_CLIENT_DIR="/a path/client"\n'
+            'MC_PLAYER=lamo_c\nMC_CLIENT_PORT=8771\nMC_SERVER_DIR=' + str(self.checkout.server_dir) + '\n')
+
+    def test_start_and_stop_client_use_the_remote_sets_mac_commands_only(self):
+        for verb in ("start-client", "stop-client"):
+            result = self.checkout.mc_result("--set", "lamo_c", verb)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"ssh mac cd /a\\ path/client && bash tools/mc.sh --set lamo_c {verb}", self.checkout.recorded())
+        self.assertFalse([call for call in self.checkout.recorded() if call.startswith(("run.sh", "launchctl", "pkill"))])
+
+    def test_status_checks_hp_bridge_and_not_the_linux_launcher(self):
+        self.checkout.mc("--set", "lamo_c", "status")
+        self.assertTrue(any(c.startswith("curl ") and "127.0.0.1:8771/health" in c for c in self.checkout.recorded()))
+        self.assertFalse([call for call in self.checkout.recorded() if "client/linux/run.sh" in call])
+
+    def test_local_named_mac_stop_is_scoped_to_its_launchd_label(self):
+        self.checkout.uname("Darwin")
+        (self.checkout.root / "run/sets/lamo_c.env").write_text("MC_PLAYER=lamo_c\n")
+        result = self.checkout.mc_result("--set", "lamo_c", "stop-client")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.checkout.recorded(), [
+            f"launchctl print gui/{os.getuid()}/dev.lamo.mc.lamo_c.client",
+            f"launchctl bootout gui/{os.getuid()}/dev.lamo.mc.lamo_c.client"])
+
+
+    def test_status_detects_missing_hp_tunnel_even_when_mac_is_healthy(self):
+        executable(self.checkout.bin / "ssh", RECORDING_SCRIPT + "echo '{\"ok\":true}'\n")
+        executable(self.checkout.bin / "curl", RECORDING_SCRIPT + "exit 7\n")
+        result = self.checkout.mc_result("--set", "lamo_c", "status")
+        self.assertIn("unreachable", result.stdout)
+        self.assertTrue(any(c.startswith("curl ") and "127.0.0.1:8771/health" in c for c in self.checkout.recorded()))
+        self.assertFalse(any("client-health" in c for c in self.checkout.recorded()))
 
 if __name__ == "__main__":
     unittest.main()

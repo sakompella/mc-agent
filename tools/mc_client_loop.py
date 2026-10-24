@@ -4,7 +4,8 @@
 Policy:
   guard breach (exit 30-34)  -> record run/guard-breach.json and stop. Never relaunch.
   clean exit (0)             -> stop.
-  any other exit (a crash)   -> wait for the server and relaunch, at most MAX_RESTARTS times.
+  signal exit               -> stop; the game may be orphaned.
+  other nonzero exit        -> wait for the server and relaunch, at most MAX_RESTARTS times.
 
 Game output goes to run/logs/client.log, rotated at 10 MB (3 files kept).
 The process tree's RSS is sampled every 5 minutes into run/logs/client-rss.log.
@@ -25,9 +26,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "bench"))
 import site_env  # noqa: E402
 
-RUN = ROOT / "run"
+SET = site_env.selected()
+RUN = ROOT / "run" / (f"client/{SET.player}" if not SET.is_default else "")
 LOGS = RUN / "logs"
-INSTANCE = "sodium-min"
+INSTANCE = "sodium-min" if SET.is_default else str(RUN / "instance")
 MAX_RESTARTS = 3
 BREACH_CODES = range(30, 35)
 LOG_LIMIT, LOG_KEEP = 10_000_000, 3
@@ -85,24 +87,24 @@ def watch_rss(proc: subprocess.Popen) -> None:
             f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} rss_mb={tree_rss_mb(proc.pid):.0f}\n")
 
 
-def kill_orphans() -> None:
-    """If the guard dies by SIGKILL it cannot kill the game; the game then keeps the pipe and the port."""
-    subprocess.run(["pkill", "-9", "-f", "lamo.handshake="], check=False)
-
-
 def run_once(log: RotatingLog) -> int:
     global child
-    kill_orphans()
     cmd = [sys.executable, str(ROOT / "tools/run_hidden_client.py"), INSTANCE, "world",
            "--deadline-ms", "0", "--sample-ms", str(GUARD_TICK_MS), "--handshake-ms", "30000"]
     child = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
-    threading.Thread(target=watch_rss, args=(child,), daemon=True).start()
-    reader = threading.Thread(target=lambda: [log.write(line) for line in child.stdout], daemon=True)
-    reader.start()
-    code = child.wait()
-    kill_orphans()
-    reader.join(timeout=5)
-    return code
+    proc = child
+    try:
+        threading.Thread(target=watch_rss, args=(proc,), daemon=True).start()
+        reader = threading.Thread(target=lambda: [log.write(line) for line in proc.stdout], daemon=True)
+        reader.start()
+        code = proc.wait()
+        reader.join(timeout=5)
+        return code
+    finally:
+        if proc.poll() is None:
+            proc.send_signal(signal.SIGTERM)
+            proc.wait()
+        child = None
 
 
 def on_term(_signum, _frame) -> None:
@@ -132,6 +134,8 @@ def main() -> int:
         log.write(f"[loop] client exited with {code}\n".encode())
         if stopping.is_set() or code == 0:
             return 0
+        if code < 0:
+            return 128 - code
         if code in BREACH_CODES:
             record_breach(code)
             return code

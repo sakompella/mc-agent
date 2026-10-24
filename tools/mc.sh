@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Persistent Minecraft stack. The hidden client runs on this Mac as a user LaunchAgent. Settings come from run/site.env, or for
 # set NAME (--set NAME, else LAMO_SET=NAME) from run/sets/NAME.env (run/set.env.example): a server and a client with its own player, ports and token.
-# With MC_CLIENT_SSH set, the client runs instead on the Linux host it reaches (server-box), in cage, through client/linux/run.sh in the
+# With MC_CLIENT_SSH and MC_CLIENT_PLATFORM=Darwin, client commands go to the remote checkout's named launchd client.
+# With MC_CLIENT_SSH set otherwise, the client runs on the Linux host it reaches (server-box), in cage, through client/linux/run.sh in the
 # checkout MC_CLIENT_DIR there (git is its sync; the mod jar is built there with run.sh build-mod). On a Linux host without MC_CLIENT_SSH it
 # runs through this checkout's client/linux/run.sh. MC_CLIENT_ENV, MC_CLIENT_NODE, MC_CLIENT_PORT and MC_CLIENT_TOKEN_FILE are the env file
 # to source, the render node number, the bridge port and the token file. The guard and client memory log are Mac-only.
@@ -12,7 +13,7 @@
 # and temp files under one directory).
 # sync-server makes a server directory from what is in git plus run/site.env (the Paper jar, config, whitelist, telemetry plugin);
 # up does it first when the server is not running, so a clean checkout plus run/site.env is enough.
-# Usage: tools/mc.sh [--set NAME] up | reset | down | status | restart-client | sync-server [DIR] | logs [-f] [server|client|guard]
+# Usage: tools/mc.sh [--set NAME] up | reset | down | status | start-client | stop-client | restart-client | sync-server [DIR] | logs [-f] [server|client|guard]
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -41,7 +42,7 @@ PLAYER=${MC_PLAYER:-$(cat "$ROOT/client/player_name.txt")}
 SPAWN_XYZ="900 77 101"
 SPAWN_POSE="900.5 77 101.5 0 5"
 
-label() { echo "dev.lamo.mc.$1"; }
+label() { if [[ $LAMO_SET == lamo ]]; then echo "dev.lamo.mc.$1"; else echo "dev.lamo.mc.$LAMO_SET.$1"; fi; }
 
 quoted() { printf %q "$1"; }
 
@@ -74,8 +75,22 @@ else
   server_log() { cat "$(console_log)"; }
   server_tail() { tail -n 20 ${1:+-F} "$(console_log)"; }
 fi
-if [[ -n ${MC_CLIENT_SSH:-} || $(uname -s) == Linux ]]; then
-  CLIENT_ON_LINUX=1
+if [[ -n ${MC_CLIENT_SSH:-} && ${MC_CLIENT_PLATFORM:-Linux} == Darwin ]]; then
+  CLIENT_WITHOUT_LOCAL_GUARD=1
+  CLIENT_DIR=${MC_CLIENT_DIR:?MC_CLIENT_DIR must name the checkout on the client host}
+  client_where="launchd on the client host over ssh"
+  bridge_where="127.0.0.1:${MC_CLIENT_PORT:-8766} through the SSH tunnel"
+  client_run() { $MC_CLIENT_SSH "cd $(quoted "$CLIENT_DIR") && bash tools/mc.sh --set $(quoted "$LAMO_SET") $1"; }
+  client_prepare() { :; }
+  client_start() { client_run start-client; }
+  client_stop() { client_run stop-client; }
+  client_restart() { client_stop; client_start; }
+  client_state() { client_run client-status; }
+  client_tail() { $MC_CLIENT_SSH "tail -n 20 ${1:+-F }$(quoted "$CLIENT_DIR/run/client/$PLAYER/logs/client.log")"; }
+  BRIDGE=http://127.0.0.1:${MC_CLIENT_PORT:-8766}
+  bridge_health() { bridge_get /health; }
+elif [[ -n ${MC_CLIENT_SSH:-} || $(uname -s) == Linux ]]; then
+  CLIENT_WITHOUT_LOCAL_GUARD=1
   if [[ -n ${MC_CLIENT_SSH:-} ]]; then  # word-split on purpose: MC_CLIENT_SSH is a command line
     CLIENT_DIR=${MC_CLIENT_DIR:?MC_CLIENT_DIR must name the checkout on the client host}
     on_client() { $MC_CLIENT_SSH "${MC_CLIENT_ENV:+. $(quoted "$MC_CLIENT_ENV") && }$*"; }
@@ -100,23 +115,40 @@ if [[ -n ${MC_CLIENT_SSH:-} || $(uname -s) == Linux ]]; then
   bridge_health() { client_run health; }
 else
   client_where="launchd"
-  bridge_where="$BRIDGE (token: $RUN/bridge-token)"
-  client_prepare() { python3 "$ROOT/tools/mc_plists.py" >/dev/null; }  # before the server starts, so a failure leaves nothing running
+  BRIDGE=http://127.0.0.1:${MC_CLIENT_PORT:-8766}
+  bridge_where="$BRIDGE (token: ${MC_CLIENT_TOKEN_FILE:-$RUN/bridge-token})"
+  if [[ $LAMO_SET != lamo ]]; then RUN=$ROOT/run/client/$PLAYER; fi
+  client_prepare() {
+    if [[ -n $(agent_pid client || true) ]]; then return 0; fi
+    if [[ $LAMO_SET != lamo ]]; then
+      uptime
+      memory_pressure | tail -n 1
+      nice -n 10 python3 "$ROOT/client/setup_instances.py" --instance sodium-min --dest "$RUN/instance" --port "${MC_CLIENT_PORT:?}" --token-file "${MC_CLIENT_TOKEN_FILE:?}"
+    fi
+    python3 "$ROOT/tools/mc_plists.py" >/dev/null
+  }
   client_start() {
-    retire_old_agent
+    if [[ $LAMO_SET == lamo ]]; then retire_old_agent; fi
     if [[ -n $(agent_pid client || true) ]]; then
       echo "client already running"
     else
+      if python3 -c 'import socket, sys; s = socket.socket(); s.settimeout(1); sys.exit(s.connect_ex(("127.0.0.1", int(sys.argv[1]))))' "${MC_CLIENT_PORT:-8766}"; then
+        local pid
+        pid=$(lsof -nP -tiTCP:"${MC_CLIENT_PORT:-8766}" -sTCP:LISTEN 2>/dev/null || true)
+        echo "BridgePortInUse: set $LAMO_SET port ${MC_CLIENT_PORT:-8766}${pid:+ PID $pid}; refusing to start another client" >&2
+        return 1
+      fi
       load_agent client
       launchctl kickstart -k "$DOMAIN/$(label client)"
     fi
   }
-  client_restart() { launchctl kickstart -k "$DOMAIN/$(label client)"; }
+  client_restart() {
+    if [[ $LAMO_SET == lamo ]]; then launchctl kickstart -k "$DOMAIN/$(label client)"
+    else client_stop; client_prepare; client_start; fi
+  }
   client_stop() {
     unload_agent client
-    retire_old_agent
-    pkill -f 'tools/guard/guard' 2>/dev/null || true
-    pkill -9 -f 'lamo.handshake=' 2>/dev/null || true  # a game left behind by a dead guard
+    if [[ $LAMO_SET == lamo ]]; then retire_old_agent; fi
   }
   client_state() { launchctl print "$DOMAIN/$(label client)" 2>/dev/null | grep -E '^\s(state|pid|last exit code|runs) =' || echo "  not loaded"; }
   client_tail() { tail -n 20 ${1:+-F} "$RUN/logs/client.log"; }
@@ -126,11 +158,12 @@ is_loaded() { launchctl print "$DOMAIN/$(label "$1")" >/dev/null 2>&1; }
 guard_log() { ls -t "$ROOT"/logs/hidden-client/guard-world-*.jsonl 2>/dev/null | head -1; }
 
 bridge_get() {  # path; the token goes through a header file descriptor, not argv
-  curl -s -m 5 -H @<(printf 'Authorization: Bearer %s\n' "$(cat "$RUN/bridge-token")") "$BRIDGE$1"
+  curl -s -m 5 -H @<(printf 'Authorization: Bearer %s\n' "$(cat "${MC_CLIENT_TOKEN_FILE:-$RUN/bridge-token}")") "$BRIDGE$1"
 }
 
 load_agent() {
-  local plist=$RUN/launchd/$(label "$1").plist
+  local plist=$ROOT/run/launchd/$(label "$1").plist
+  mkdir -p "$AGENTS_DIR"
   ln -sf "$plist" "$AGENTS_DIR/$(label "$1").plist"
   is_loaded "$1" || launchctl bootstrap "$DOMAIN" "$AGENTS_DIR/$(label "$1").plist"
 }
@@ -193,7 +226,7 @@ cmd_down() {
   local client_status=0
   client_stop || { client_status=$?; echo "client stop failed (exit $client_status); stopping the server anyway" >&2; }
   server_stop
-  unload_agent server  # an old M4 server agent, from before the server moved to the VM
+  if [[ $(uname -s) == Darwin && $LAMO_SET == lamo ]]; then unload_agent server; fi
   echo down
   return "$client_status"
 }
@@ -205,7 +238,7 @@ cmd_status() {
   server_state
   echo "== server address"; echo "  ${MC_SERVER_HOST:-127.0.0.1}:${MC_SERVER_PORT:-25565}"
   echo "== bridge /health"; bridge_health || echo "unreachable"; echo
-  [[ -z ${CLIENT_ON_LINUX:-} ]] || return 0  # the memory log and the guard are Mac-only
+  [[ -z ${CLIENT_WITHOUT_LOCAL_GUARD:-} ]] || return 0  # the memory log and the guard are Mac-only
   echo "== client memory"; tail -n 3 "$RUN/logs/client-rss.log" 2>/dev/null || echo "  no samples yet"
   echo "== guard"
   local log; log=$(guard_log)
@@ -277,7 +310,7 @@ cmd_logs() {
     server) server_tail ${follow[@]+follow}; return ;;
     client) client_tail ${follow[@]+follow}; return ;;
     guard) files=("$(guard_log)") ;;
-    all) [[ -z ${CLIENT_ON_LINUX:-} ]] || { client_tail ${follow[@]+follow}; return; }
+    all) [[ -z ${CLIENT_WITHOUT_LOCAL_GUARD:-} ]] || { client_tail ${follow[@]+follow}; return; }
          files=("$RUN/logs/client.log" "$(guard_log)") ;;
     *) echo "unknown log: $which" >&2; exit 2 ;;
   esac
@@ -289,8 +322,12 @@ case ${1:-} in
   reset) place_player ;;
   down) cmd_down ;;
   status) cmd_status ;;
+  start-client) client_prepare; client_start ;;
+  stop-client) client_stop ;;
+  client-status) client_state ;;
+  client-health) bridge_health ;;
   restart-client) client_restart ;;
   sync-server) shift; cmd_sync_server "$@" ;;
   logs) shift; cmd_logs "$@" ;;
-  *) echo "usage: $0 [--set NAME] up | reset | down | status | restart-client | sync-server [DIR] | logs [-f] [server|client|guard]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--set NAME] up | reset | down | status | start-client | stop-client | restart-client | sync-server [DIR] | logs [-f] [server|client|guard]" >&2; exit 2 ;;
 esac

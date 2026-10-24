@@ -33,7 +33,9 @@ def sha256(path: Path) -> str:
 
 
 def hidden_command(instance: Path, stage: str, handshake: Path) -> list[str]:
-    cmd = make_launch_cmd.build(str(instance))
+    settings = make_launch_cmd.site_env.selected()
+    gc_log = ROOT / "run" / "client" / settings.player / "logs" / "client-gc.log" if not settings.is_default else None
+    cmd = make_launch_cmd.build(str(instance), username=settings.player, gc_log=gc_log)
     if "-XstartOnFirstThread" not in cmd:
         raise SystemExit("launch command lacks -XstartOnFirstThread")
     cmd = [cmd[0], *HIDDEN_JVM, f"-Dlamo.handshake={handshake}", *cmd[1:]]
