@@ -1115,4 +1115,3 @@ describe("chat over the current bridge", () => {
 		bridge.stop();
 	});
 });
-
