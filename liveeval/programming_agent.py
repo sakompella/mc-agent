@@ -4,6 +4,7 @@ main loop on Opus over the configured route. The evaluator runs and stops it, an
 The agent's run lives under `RUNS_ROOT/<run-id>/` (docs/LOGS.md, "Programming agent runs") with the evaluator's run id, so both sides line up.
 The evaluator's own directory is `run.RUNS_DIR/<run-id>/`, outside `RUNS_ROOT`, where the launcher accepts workspaces, and is never mounted
 (#77). The agent process gets nothing of it: its environment is `PASSED_ENV` of the evaluator's, so no `LAMO_RUN_DIR`, no context, no scene.
+While the agent runs, the evaluator records the client's own screen there (`client_frames.py`).
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from liveeval import run
+from liveeval import client_frames, run
 from liveeval.run import PLAYER, ROOT, RunFailed
 from liveeval.tasks import Task
 
@@ -73,13 +74,15 @@ class ProgrammingAgent:
     process: subprocess.Popen | None = None
     terminated: bool = False
     source_frame_size: dict[str, int] | None = None
+    client_frames: client_frames.Recording | None = None
 
     def admitted(self, rcon, task: Task, clock: Callable[[], float], sleep: Callable[[float], None]) -> contextlib.AbstractContextManager:
         return contextlib.nullcontext()
 
     def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
+        token = run.SET.bridge_token_file.read_text().strip()
         try:
-            request = urllib.request.Request(f"{run.SET.bridge_url}/frame?format=png&size=source", headers={"Authorization": f"Bearer {run.SET.bridge_token_file.read_text().strip()}"})
+            request = urllib.request.Request(f"{run.SET.bridge_url}/frame?format=png&size=source", headers={"Authorization": f"Bearer {token}"})
             with urllib.request.urlopen(request, timeout=5) as response:
                 self.source_frame_size = {axis: int(response.headers.get(f"X-Source-{axis.title()}")) for axis in ("width", "height")}
                 if any(value <= 0 for value in self.source_frame_size.values()):
@@ -92,6 +95,7 @@ class ProgrammingAgent:
         host, port = site_env.server_address()
         flags = ["--runs-root", str(self.runs_root), "--run-id", run_dir.name, "--image", IMAGE, "--bridge", run.SET.bridge_url, "--token-file", str(run.SET.bridge_token_file)]
         flags += ["--ai-config", str(ai_config), "--player", self.player, "--server", f"{host}:{port}", "--seconds", f"{seconds:g}"]
+        self.client_frames = client_frames.Recording(run_dir, run.SET.bridge_url, token)
         with (run_dir / "agent.stderr.log").open("w") as output:
             try:
                 self.process = subprocess.Popen([*self.command, *flags, *self.args, task.objective], stdin=subprocess.DEVNULL, stdout=output, stderr=output, cwd=ROOT / "sandbox", env={name: os.environ[name] for name in PASSED_ENV if name in os.environ})
@@ -106,19 +110,24 @@ class ProgrammingAgent:
         return self.process is not None and self.process.poll() is not None
 
     def stop(self) -> None:
-        if self.process is None:
-            return
-        if self.process.poll() is None:
-            self.process.terminate()
-            self.terminated = True
         try:
-            self.process.wait(run.STOP_GRACE_S)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            self.process.wait()
+            if self.process is None:
+                return
+            if self.process.poll() is None:
+                self.process.terminate()
+                self.terminated = True
+            try:
+                self.process.wait(run.STOP_GRACE_S)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        finally:
+            if self.client_frames is not None:
+                self.client_frames.stop()
 
     def report(self, run_dir: Path) -> dict:
-        """Its turns, model calls, inputs and cost from the agent's records and trace, and its jobs, REPL evaluations and PaperCut reports.
+        """Its turns, model calls, inputs and cost from the agent's records and trace, its jobs, REPL evaluations and PaperCut reports, and what
+        recording the client's screen kept and cost (`client_frames.Recording.summary`).
         `agent_outcome` is how the main loop ended (`time`, `stopped` or `rate-limited`), None when the evaluator stopped it and it wrote no end."""
         records = self.runs_root / run_dir.name
         manifest_file = records / "records" / "manifest.json"
@@ -137,6 +146,7 @@ class ProgrammingAgent:
             "agent_args": list(self.args),
             "agent_run_dir": str(records),
             "source_frame_size": self.source_frame_size,
+            "client_frames": self.client_frames.summary(),
             "agent_outcome": None if outcome is None else outcome["ended"],
             **trace_use(json_lines(records / "control" / "trace.jsonl")),
             "jobs": len(list((records / "records" / "jobs").glob("*.json"))),

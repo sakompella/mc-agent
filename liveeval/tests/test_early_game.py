@@ -17,6 +17,7 @@ from unittest import mock
 from liveeval import early_game, programming_agent, run
 from liveeval.early_game import TASKS, Human
 from liveeval.scene import ARENA_BOX, Scene
+from liveeval.tests.fake_bridge import FakeBridge
 from liveeval.tests.fake_server import answer_respawn_query, answer_world_copy
 
 HUMAN = "human_a"
@@ -609,7 +610,9 @@ class ProgrammingAgentFlow(Sandbox):
         super().setUp()
         self.token = self.root / "bridge-token"
         self.token.write_text("test-token")
-        setting = mock.patch.object(run, "SET", replace(run.SET, bridge_token_file=self.token))
+        self.bridge = FakeBridge([(200, 1), (200, 2)])
+        self.addCleanup(self.bridge.close)
+        setting = mock.patch.object(run, "SET", replace(run.SET, bridge_url=self.bridge.url, bridge_token_file=self.token))
         setting.start()
         self.addCleanup(setting.stop)
         self.frame = mock.patch.object(programming_agent.urllib.request, "urlopen")
@@ -623,6 +626,14 @@ class ProgrammingAgentFlow(Sandbox):
         request = self.urlopen.call_args.args[0]
         self.assertEqual(request.full_url, f"{run.SET.bridge_url}/frame?format=png&size=source")
         self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
+
+    def test_the_clients_screen_is_recorded_in_the_evaluators_run_dir_and_nothing_of_it_in_the_agents(self):
+        result, _ = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
+        index = Path(result["run_dir"]) / "client-frames" / "index.jsonl"
+        kept = [json.loads(line)["file"] for line in index.read_text().splitlines()]
+        self.assertTrue(kept)
+        self.assertEqual(result["client_frames"]["frames"], len(kept))
+        self.assertFalse(any(path.name in kept or path.name == "client-frames" for path in self.records(result).rglob("*")))
 
     def test_missing_source_frame_headers_fail_before_the_agent_starts(self):
         self.urlopen.return_value.__enter__.return_value.headers = {}
