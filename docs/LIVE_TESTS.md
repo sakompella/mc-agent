@@ -12,10 +12,13 @@ python -m liveeval survey --centre 1000 300 --name near-spawn            # an ar
 python -m liveeval session --area liveeval/areas/near-spawn.json --seconds 600 --arm liveeval/arms/cruise-decider.json
 python -m liveeval compare --suite v1 --arms a.json b.json --passes 2   # arms over a suite, resumable
 python -m liveeval report logs/compare/v1-a+b.jsonl                      # rates, intervals, paired tests
+python -m liveeval rescore logs/compare/v1-a+b.jsonl --radii 2.5 3.0 3.5   # stored server ticks, also scored at touch range
 uv run --with pillow python -m liveeval sheet --suite v1                 # contact sheet of the start frames
 ```
 
 The agent is `bun --env-file=.env run agent-ts/src/main.ts`, run from the repo root (the `.env` there holds the Claude endpoint), and the result is labelled `async`. To score another agent, pass `--agent-cmd "<command>" --label <name>`. The command gets `"<objective>" --seconds N --log FILE` and must write one JSON line per input applied or refused to the log (the keys `liveeval/run.py` `log_stats` reads: `frame_age_ms`, `latency_ms`, `usage`, `control`, `timeout`, `dropped_stale`, `error`, and `refused`, the rejection reason or null, which an agent that never refuses may leave out) and print `outcome: ...` last. Before the run it is called once more as `<command> --preflight` plus the flags, and must exit 0 when its models answer (see "Rate limits"). `--agent-args "--mode cruise --instinct haiku"` adds flags to the agent; with none it runs careful with Sonnet, which makes no Decider call. `restore` undoes a run that was cut short.
+
+`rescore` reads comparison result rows and their saved run directories. It prints reached, claimed, early claims and missed claims per arm and reach rule. Touch range is an eye-to-gold-box distance of 4.5 blocks. Runs without server samples are counted as unscored. Rate-limited runs and runs with an unresumed wait are excluded, as in `report`. It does not change stored results or the evaluator's 2.5-block reach rule.
 
 ## Rate limits
 
