@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from liveeval import area, early_game, programming_agent, run
-from liveeval.early_game import TASKS, Agent, Human
+from liveeval.early_game import TASKS, Human
 from liveeval.scene import ARENA_BOX, Scene
 from liveeval.tests.fake_server import answer_respawn_query, answer_world_copy
 
@@ -567,164 +567,6 @@ class Scoring(unittest.TestCase):
         self.assertEqual((TASKS["pickaxe"].goal.item, TASKS["pickaxe"].goal.advancement), ("minecraft:stone_pickaxe", "minecraft:story/upgrade_tools"))
 
 
-class ModelUse(unittest.TestCase):
-    def test_mind_turns_calls_by_service_and_the_cost_the_calls_recorded(self):
-        with tempfile.TemporaryDirectory() as d:
-            calls = Path(d) / "calls.jsonl"
-            lines = [
-                {"service": "mind", "usage": {"input": 9, "output": 1, "cost": {"total": 0}}},
-                {"service": "mind", "usage": None, "error": "429"},
-                {"service": "instinct-decider", "usage": {"input": 900, "output": 4, "cost": {"total": 0.000018}}},
-                {"service": "instinct-decider", "usage": {"inputTokens": 5, "outputTokens": 1}},
-                {"service": "gui-sonnet-low"},
-            ]
-            calls.write_text("".join(json.dumps(line) + "\n" for line in lines))
-            self.assertEqual(early_game.model_use(calls), {"mind_turns": 2, "model_calls": {"mind": 2, "instinct-decider": 2, "gui-sonnet-low": 1}, "cost_usd": 0.000018})
-            calls.write_text(json.dumps({"service": "mind", "usage": {"input": 1}}) + "\n")
-            self.assertEqual(early_game.model_use(calls)["cost_usd"], None)
-
-    def test_cost_sums_the_mind_shape_and_the_controller_shape(self):
-        with tempfile.TemporaryDirectory() as d:
-            calls = Path(d) / "calls.jsonl"
-            lines = [
-                {"service": "mind", "usage": {"input": 9, "output": 1, "cost": {"total": 0}}},
-                {"service": "instinct-decider", "usage": {"inputTokens": 800, "outputTokens": 3, "costUsd": 0.00002}},
-                {"service": "instinct-decider", "usage": {"inputTokens": 900, "outputTokens": 4, "costUsd": 0.00003}},
-                {"service": "movement-sonnet", "usage": {"inputTokens": 700, "outputTokens": 20, "costUsd": None}},
-            ]
-            calls.write_text("".join(json.dumps(line) + "\n" for line in lines))
-            self.assertAlmostEqual(early_game.model_use(calls)["cost_usd"], 0.00005, places=12)
-            calls.write_text(json.dumps(lines[3]) + "\n")
-            self.assertEqual(early_game.model_use(calls)["cost_usd"], None)
-
-    def test_an_agent_without_a_call_log_has_none(self):
-        self.assertEqual(early_game.model_use(Path("/nonexistent/calls.jsonl")), {"mind_turns": None, "model_calls": None, "cost_usd": None})
-
-
-AGENT = textwrap.dedent(
-    """
-    import json, os, signal, sys, time
-    run_dir = os.environ["LAMO_RUN_DIR"]
-    log = sys.argv[sys.argv.index("--log") + 1]
-    json.dump({"argv": sys.argv[1:], "context": json.loads(os.environ["LAMO_RUN_CONTEXT"])}, open(run_dir + "/argv.json", "w"))
-    step = {"frame_age_ms": 50, "latency_ms": 900, "usage": None, "control": "forward", "timeout": False, "dropped_stale": False, "error": None, "refused": None}
-    open(log, "w").write("".join(json.dumps(s) + "\\n" for s in (step, step, {**step, "refused": "stale-basis"})))
-    calls = [{"service": "mind"}, {"service": "mind"}, {"service": "mind"}, {"service": "movement-careful-sonnet"}]
-    if "--refused" in sys.argv:
-        calls.append({"service": "mind", "error": {"why": "transport", "message": "HTTP 429: slow down"}})
-    open(run_dir + "/calls.jsonl", "w").write("".join(json.dumps(c) + "\\n" for c in calls))
-    if "--waited" in sys.argv:
-        open(run_dir + "/events.jsonl", "w").write(json.dumps({"kind": "rate-limit-wait", "service": "mind", "status": 429}) + "\\n" + json.dumps({"kind": "rate-limit-resume", "paused_ms": 10}) + "\\n")
-    stop = lambda *_: (print("outcome: stopped", flush=True), sys.exit(0))
-    signal.signal(signal.SIGTERM, stop)
-    if "--quits" in sys.argv:
-        print("outcome: reached")
-        sys.exit(0)
-    if "--deaf" in sys.argv:
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        time.sleep(8)
-        sys.exit(0)
-    time.sleep(60)
-    """
-)
-
-
-class AgentFlow(Sandbox):
-    def agent(self, *flags: str) -> Agent:
-        script = self.root / "agent.py"
-        script.write_text(AGENT)
-        return Agent("fake", (sys.executable, str(script)), tuple(flags))
-
-    def test_the_agent_gets_the_objective_and_nothing_else_of_the_task_and_is_stopped_when_it_is_done(self):
-        result, world = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
-        self.assertEqual((result["done"], result["end"], result["time_to_done_s"], result["mode"]), (True, "done", 20.0, "agent"))
-        files = json.loads((Path(result["run_dir"]) / "argv.json").read_text())
-        self.assertEqual(files["argv"][:5], ["Make a crafting table.", "--seconds", "600", "--log", result["run_dir"] + "/steps.jsonl"])
-        self.assertEqual((files["context"]["task"], files["context"]["scenario"], files["context"]["scene_digest"]), ("table", "early_game-1", SCENE.digest))
-        self.assertEqual(result["agent_outcome"], "stopped")
-        self.assertEqual(world.sent[-1], "scoreboard objectives remove deaths")
-
-    def test_the_result_counts_mind_turns_model_calls_and_inputs_applied(self):
-        result, _ = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
-        self.assertEqual((result["mind_turns"], result["model_calls"]), (3, {"mind": 3, "movement-careful-sonnet": 1}))
-        self.assertEqual((result["inputs_applied"], result["inputs_refused"], result["cost_usd"], result["rate_limited_calls"], result["status"]), (2, 1, None, 0, "ok"))
-
-    def test_a_refusal_the_agent_waited_out_paused_leaves_the_result_valid_and_one_a_call_got_as_its_answer_does_not(self):
-        for flag, expected in (("--waited", (0, "ok", True)), ("--refused", (1, "rate-limited", True))):
-            with self.subTest(flag=flag):
-                result, _ = self.play("table", self.agent(flag), TABLE_RUN, real_pause=0.05)
-                self.assertEqual((result["rate_limited_calls"], result["status"], result["done"]), expected)
-
-    def test_an_agent_that_quits_before_the_task_is_done_ends_the_run_with_one_last_poll(self):
-        result, _ = self.play("table", self.agent("--quits"), [at(0, give("minecraft:oak_log"))], real_pause=0.3)
-        self.assertEqual((result["end"], result["done"], result["agent_outcome"], result["milestones"]), ("contestant-ended", False, "reached", {"log": 0.0}))
-
-    def test_the_agent_plays_as_the_agents_player_and_is_cleared_and_sent_back_like_a_human(self):
-        result, world = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
-        self.assertEqual(result["player"], run.PLAYER)
-        self.assertIn(f"clear {run.PLAYER}", world.sent)
-        self.assertIn(f"tp {run.PLAYER} {run.SPAWN_POSE}", world.sent)
-        self.assertTrue(any(c.startswith("clone") for c in world.sent))
-
-    def test_a_spawnpoint_record_left_for_a_human_does_not_stop_the_agents_player_getting_its_spawnpoint_back(self):
-        run.respawn_record(HUMAN).write_text(json.dumps(run.asdict(run.Respawn(1, 2, 3, 0.0, 0.0, player=HUMAN))))
-        _, world = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
-        self.assertEqual(world.respawn, ORIGINAL_SPAWN.replace(HUMAN, run.PLAYER))
-
-    def test_a_human_who_leaves_mid_run_leaves_no_spawnpoint_record_and_a_later_agent_run_gets_its_own_back(self):
-        world = FakeWorld(FakeClock(), TABLE_RUN[:1], leaves_at=T0 + 8)
-        with self.assertRaises(run.PlayerOffline):
-            self.play("table", Human(HUMAN), world=world)
-        self.assertFalse(run.respawn_record(HUMAN).exists())
-        self.assertIn(f"{HUMAN} is offline; it keeps the scene's spawnpoint", self.stderr)
-        self.assertEqual(world.whitelist, [])
-
-        lamo = FakeWorld(FakeClock(0.05), TABLE_RUN, player=run.PLAYER)
-        self.play("table", self.agent(), world=lamo)
-        self.assertEqual(lamo.respawn, ORIGINAL_SPAWN.replace(HUMAN, run.PLAYER))
-
-    def test_the_agents_player_carries_nothing_of_the_run_afterwards(self):
-        result, world = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
-        self.assertTrue(result["done"])
-        self.assertEqual(world.inventory, {})
-
-    def test_an_agent_that_ignores_sigterm_is_killed_after_the_grace_and_the_arena_is_still_restored(self):
-        agent = self.agent("--deaf")
-        began = time.monotonic()
-        with mock.patch.object(early_game, "STOP_GRACE_S", 0.3):
-            result, world = self.play("table", agent, TABLE_RUN, real_pause=0.05)
-        self.assertLess(time.monotonic() - began, 5)
-        self.assertEqual((result["done"], agent.process.returncode, result["agent_outcome"]), (True, -signal.SIGKILL, None))
-        self.assertTrue(any(c.startswith("clone") for c in world.sent))
-        self.assertFalse((self.root / "changes.json").exists())
-
-    def test_a_contestant_that_fails_to_stop_still_has_the_arena_and_player_put_back(self):
-        class Unstoppable(Human):
-            def stop(self):
-                raise OSError("stop failed")
-
-        clock = FakeClock()
-        world = FakeWorld(clock)
-        with self.assertRaisesRegex(OSError, "stop failed"):
-            self.play("table", Unstoppable(HUMAN), world=world, seconds=5)
-        self.assertEqual(world.respawn, ORIGINAL_SPAWN)
-        self.assertTrue(any(c.startswith("clone") for c in world.sent))
-        self.assertEqual(world.sent[-2:], ["scoreboard objectives remove deaths", f"whitelist remove {HUMAN}"])
-
-    def test_an_agent_that_writes_no_steps_is_a_failed_run(self):
-        script = self.root / "silent.py"
-        script.write_text("import sys; print('outcome: time')")
-        with self.assertRaisesRegex(run.RunFailed, "no steps"):
-            self.play("table", Agent("silent", (sys.executable, str(script))), real_pause=0.05, events=TABLE_RUN)
-
-    def test_an_agent_that_does_not_start_is_a_failed_run_and_the_arena_is_restored(self):
-        clock = FakeClock()
-        world = FakeWorld(clock, player=run.PLAYER)
-        with self.assertRaisesRegex(run.RunFailed, "did not start"):
-            self.play("table", Agent("none", ("/no/such/agent",)), world=world)
-        self.assertTrue(any(c.startswith("clone") for c in world.sent))
-
-
 PROGRAMMING_AGENT = textwrap.dedent(
     """
     import json, os, signal, sys, time
@@ -823,7 +665,7 @@ class ProgrammingAgentFlow(Sandbox):
         self.assertNotIn(str(self.root / "agent-runs"), result["run_dir"])
         self.assertEqual((result["done"], result["agent_outcome"], result["agent_run_dir"]), (True, "stopped", str(self.records(result))))
 
-    def test_the_result_has_the_controller_agents_fields_from_the_trace_and_the_jobs_evaluations_and_papercuts_from_the_records(self):
+    def test_the_result_counts_turns_calls_inputs_and_cost_from_the_trace_and_jobs_evaluations_and_papercuts_from_the_records(self):
         result, _ = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
         counted = {key: result[key] for key in ("mind_turns", "model_calls", "inputs_applied", "inputs_refused", "rate_limited_calls", "status", "jobs", "repl_evaluations", "papercuts")}
         self.assertEqual(counted, {"mind_turns": 2, "model_calls": {"mind": 2, "decision.query": 1, "llm.generate": 1}, "inputs_applied": 2, "inputs_refused": 2, "rate_limited_calls": 0, "status": "ok", "jobs": 1, "repl_evaluations": 2, "papercuts": 2})
@@ -872,10 +714,59 @@ class ProgrammingAgentFlow(Sandbox):
                     self.play("table", agent, world=world, run_id=run_id)
                 self.assertTrue(any(c.startswith("clone") for c in world.sent))
 
+    def test_the_agent_plays_as_the_agents_player_and_is_cleared_and_sent_back_like_a_human(self):
+        result, world = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
+        self.assertEqual(result["player"], run.PLAYER)
+        self.assertIn(f"clear {run.PLAYER}", world.sent)
+        self.assertIn(f"tp {run.PLAYER} {run.SPAWN_POSE}", world.sent)
+        self.assertTrue(any(c.startswith("clone") for c in world.sent))
+
+    def test_a_spawnpoint_record_left_for_a_human_does_not_stop_the_agents_player_getting_its_spawnpoint_back(self):
+        run.respawn_record(HUMAN).write_text(json.dumps(run.asdict(run.Respawn(1, 2, 3, 0.0, 0.0, player=HUMAN))))
+        _, world = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
+        self.assertEqual(world.respawn, ORIGINAL_SPAWN.replace(HUMAN, run.PLAYER))
+
+    def test_a_human_who_leaves_mid_run_leaves_no_spawnpoint_record_and_a_later_agent_run_gets_its_own_back(self):
+        world = FakeWorld(FakeClock(), TABLE_RUN[:1], leaves_at=T0 + 8)
+        with self.assertRaises(run.PlayerOffline):
+            self.play("table", Human(HUMAN), world=world)
+        self.assertFalse(run.respawn_record(HUMAN).exists())
+        self.assertIn(f"{HUMAN} is offline; it keeps the scene's spawnpoint", self.stderr)
+        self.assertEqual(world.whitelist, [])
+
+        lamo = FakeWorld(FakeClock(0.05), TABLE_RUN, player=run.PLAYER)
+        self.play("table", self.agent(), world=lamo)
+        self.assertEqual(lamo.respawn, ORIGINAL_SPAWN.replace(HUMAN, run.PLAYER))
+
+    def test_the_agents_player_carries_nothing_of_the_run_afterwards(self):
+        result, world = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
+        self.assertTrue(result["done"])
+        self.assertEqual(world.inventory, {})
+
+    def test_a_contestant_that_fails_to_stop_still_has_the_arena_and_player_put_back(self):
+        class Unstoppable(Human):
+            def stop(self):
+                raise OSError("stop failed")
+
+        clock = FakeClock()
+        world = FakeWorld(clock)
+        with self.assertRaisesRegex(OSError, "stop failed"):
+            self.play("table", Unstoppable(HUMAN), world=world, seconds=5)
+        self.assertEqual(world.respawn, ORIGINAL_SPAWN)
+        self.assertTrue(any(c.startswith("clone") for c in world.sent))
+        self.assertEqual(world.sent[-2:], ["scoreboard objectives remove deaths", f"whitelist remove {HUMAN}"])
+
+    def test_an_agent_that_does_not_start_is_a_failed_run_and_the_arena_is_restored(self):
+        clock = FakeClock()
+        world = FakeWorld(clock, player=run.PLAYER)
+        with self.assertRaisesRegex(run.RunFailed, "did not start"):
+            self.play("table", programming_agent.ProgrammingAgent(command=("/no/such/agent",), runs_root=self.root / "agent-runs"), world=world)
+        self.assertTrue(any(c.startswith("clone") for c in world.sent))
+
 
 class CommandLine(unittest.TestCase):
     def args(self, **given) -> argparse.Namespace:
-        defaults = {"task": "table", "seconds": None, "objective": None, "human": None, "label": None, "agent_args": "", "agent_cmd": shlex.join(run.DEFAULT_AGENT_CMD), "agent": "controller"}
+        defaults = {"task": "table", "seconds": None, "objective": None, "human": None, "label": None, "agent_args": "", "agent_cmd": shlex.join(run.DEFAULT_AGENT_CMD)}
         return argparse.Namespace(**{**defaults, **given})
 
     def run_cli(self, **given):
@@ -897,19 +788,13 @@ class CommandLine(unittest.TestCase):
         for name in ("human_a", "human_0", "human_abcdefghij", "human_a1b2c3"):
             self.assertEqual(self.run_cli(human=name).args[2], Human(name))
 
-    def test_an_agent_run_uses_the_default_agent_unless_given_another(self):
-        contestant = self.run_cli().args[2]
-        self.assertEqual((contestant.label, contestant.command), (run.DEFAULT_LABEL, tuple(run.DEFAULT_AGENT_CMD)))
-        contestant = self.run_cli(agent_cmd="python agent.py", agent_args="--mode cruise", label="mine").args[2]
-        self.assertEqual((contestant.label, contestant.command, contestant.args), ("mine", ("python", "agent.py"), ("--mode", "cruise")))
-
-    def test_agent_programming_runs_the_programming_agent_with_its_flags(self):
-        contestant = self.run_cli(agent="programming", agent_args="--disable-tool say").args[2]
+    def test_an_agent_run_runs_the_programming_agent_with_its_flags(self):
+        contestant = self.run_cli(agent_args="--disable-tool say").args[2]
         self.assertEqual((type(contestant), contestant.label, contestant.args), (programming_agent.ProgrammingAgent, "programming", ("--disable-tool", "say")))
-        self.assertEqual(self.run_cli(agent="programming", label="opus").args[2].label, "opus")
+        self.assertEqual(self.run_cli(label="opus").args[2].label, "opus")
 
     def test_the_command_line_refuses_what_makes_no_sense(self):
-        for given in ({"task": None}, {"task": "axe"}, {"objective": "walk"}, {"human": HUMAN, "label": "x"}, {"human": HUMAN, "agent_args": "--mode cruise"}, {"human": HUMAN, "agent_cmd": "python a.py"}, {"human": HUMAN, "agent": "programming"}, {"agent": "programming", "agent_cmd": "python a.py"}):
+        for given in ({"task": None}, {"task": "axe"}, {"objective": "walk"}, {"human": HUMAN, "label": "x"}, {"human": HUMAN, "agent_args": "--disable-tool say"}, {"agent_cmd": "python a.py"}):
             with self.assertRaises(SystemExit, msg=str(given)):
                 self.run_cli(**given)
 

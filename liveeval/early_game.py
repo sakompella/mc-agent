@@ -1,8 +1,7 @@
 """Early-game tasks: make a crafting table, make a stone pickaxe. An agent or a human plays them in the `early_game` scene family.
 
-    python -m liveeval early_game:<seed> --task table|pickaxe [--seconds N] [--agent-cmd CMD --label NAME] [--agent-args "..."]
+    python -m liveeval early_game:<seed> --task table|pickaxe [--seconds N] [--label NAME] [--agent-args "..."]   (the programming agent, programming_agent.py)
     python -m liveeval early_game:<seed> --task table|pickaxe --human human_a [--seconds N]
-    python -m liveeval early_game:<seed> --task table|pickaxe --agent programming [--label NAME] [--agent-args "..."]   (programming_agent.py)
 
 The objective is two or three plain words and no hint. The evaluator scores over RCON and the player never sees it: it polls what the
 player carries and which advancements it holds about once a second, and the task is done when the player has its item or advancement.
@@ -27,7 +26,6 @@ import contextlib
 import json
 import re
 import shlex
-import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -37,14 +35,13 @@ from typing import NamedTuple, Protocol
 
 from liveeval import pause, programming_agent, run
 from liveeval.chat import whitelisted
-from liveeval.run import PLAYER, ROOT, WORLD_SETTINGS, RunFailed
+from liveeval.run import WORLD_SETTINGS
 from liveeval.scene import ARENA_BOX, Scene
 from liveeval.tasks import MILESTONES, TASKS, Milestone, Task
 
 import site_env  # noqa: E402  (bench/ is on the path since `run` was imported)
 
 POLL_S = 1.0
-STOP_GRACE_S = 10.0  # how long a terminated agent may take to exit before it is killed
 DEPTH_BELOW_FLOOR = 24  # blocks under the floor row. A guess, not measured: more than a 30-minute pickaxe run should dig (docs/LIVE_TESTS.md says why)
 HEIGHT_ABOVE_BOX = 8  # blocks backed up over the box top, for a pillar or a tower
 MARGIN = 8  # blocks backed up round the box. No more than area.ARENA_CLEARANCE, so the region's chunks are chunks no area may touch
@@ -222,99 +219,6 @@ class Human:
         return {"mode": "human"}
 
 
-@dataclass
-class Agent:
-    """A command run as `run_scene` runs it: `<objective> --seconds N --log FILE`, then its flags."""
-
-    label: str
-    command: tuple[str, ...]
-    args: tuple[str, ...] = ()
-    player: str = PLAYER
-    process: subprocess.Popen | None = None
-    terminated: bool = False
-
-    def admitted(self, rcon, task: Task, clock: Callable[[], float], sleep: Callable[[float], None]) -> contextlib.AbstractContextManager:
-        return contextlib.nullcontext()
-
-    def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
-        with (run_dir / "agent.stderr.log").open("w") as stderr:
-            try:
-                self.process = subprocess.Popen(
-                    run.agent_command(self.command, [task.objective, "--seconds", str(seconds), "--log", str(run_dir / "steps.jsonl")], self.args),
-                    stdout=subprocess.PIPE,
-                    stderr=stderr,
-                    text=True,
-                    cwd=ROOT,
-                    env=run.run_dir_env(run_dir, context),
-                )
-            except OSError as error:
-                raise RunFailed(f"agent did not start: {error}") from error
-
-    def pause_events(self, run_dir: Path) -> Path:
-        return run_dir / "events.jsonl"
-
-    def ended(self) -> bool:
-        return self.process is not None and self.process.poll() is not None
-
-    def stop(self) -> None:
-        if self.process is None:
-            return
-        if self.process.poll() is None:
-            self.process.terminate()
-            self.terminated = True
-        try:
-            self.process.wait(STOP_GRACE_S)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            self.process.wait()
-
-    def report(self, run_dir: Path) -> dict:
-        log = run_dir / "steps.jsonl"
-        try:
-            outcome = run.agent_outcome_line(self.process, run_dir / "agent.stderr.log")
-        except RunFailed:
-            if not self.terminated:
-                raise
-            outcome = None  # stopped by the evaluator and it said nothing: the score stands
-        if not log.exists() or not log.read_text().strip():
-            raise RunFailed("agent wrote no steps")
-        try:
-            steps = run.log_stats(str(log))
-        except (KeyError, ValueError, IndexError, TypeError) as error:
-            raise RunFailed(f"step log unreadable: {type(error).__name__}: {error}") from error
-        return {
-            "mode": "agent",
-            "agent_cmd": list(self.command),
-            "agent_args": list(self.args),
-            "agent_outcome": outcome,
-            "inputs_applied": steps["applied"],
-            "inputs_refused": sum(steps["refusals"].values()),
-            "rate_limited_calls": run.rate_limited_calls(run_dir),
-            **model_use(run_dir / "calls.jsonl"),
-        }
-
-
-def recorded_cost(usage: object) -> float | None:
-    if not isinstance(usage, dict):
-        return None
-    cost = usage["cost"].get("total") if isinstance(usage.get("cost"), dict) else usage.get("costUsd")
-    return cost if isinstance(cost, (int, float)) else None
-
-
-def model_use(calls: Path) -> dict:
-    """What the run's `calls.jsonl` records: `mind_turns` is its lines of service `mind`, `model_calls` its lines by service, `cost_usd` the sum of
-    the cost the calls recorded, None when none did. The mind records pi-ai's `usage.cost.total`; the controllers record `usage.costUsd`.
-    All None for an agent that writes no such file."""
-    if not calls.exists():
-        return {"mind_turns": None, "model_calls": None, "cost_usd": None}
-    lines = [json.loads(line) for line in calls.read_text().splitlines() if line.strip()]
-    by_service: dict[str, int] = {}
-    costs = [cost for line in lines if (cost := recorded_cost(line.get("usage"))) is not None]
-    for line in lines:
-        by_service[line["service"]] = by_service.get(line["service"], 0) + 1
-    return {"mind_turns": by_service.get("mind", 0), "model_calls": by_service, "cost_usd": sum(costs) if costs else None}
-
-
 class Watched(NamedTuple):
     end: str
     run_s: float
@@ -438,19 +342,16 @@ def run_cli(scene: Scene, args: argparse.Namespace) -> dict:
         raise SystemExit(f"{scene.family} needs --task {'|'.join(TASKS)}")
     if args.objective:
         raise SystemExit("--objective does not apply: the task gives the objective")
-    if args.human and (args.agent_cmd != shlex.join(run.DEFAULT_AGENT_CMD) or args.agent_args or args.label or args.agent != "controller"):
-        raise SystemExit("--human runs no agent: leave --agent, --agent-cmd, --agent-args and --label out")
-    if args.agent == "programming" and args.agent_cmd != shlex.join(run.DEFAULT_AGENT_CMD):
-        raise SystemExit("--agent programming runs sandbox/src/cli.ts agent: leave --agent-cmd out")
+    if args.human and (args.agent_args or args.label):
+        raise SystemExit("--human runs no agent: leave --agent-args and --label out")
+    if args.agent_cmd != shlex.join(run.DEFAULT_AGENT_CMD):
+        raise SystemExit("early-game tasks run the programming agent (sandbox/src/cli.ts agent): leave --agent-cmd out")
     task = TASKS[args.task]
-    if args.agent == "programming":
-        contestant: Contestant = programming_agent.ProgrammingAgent(args.label or programming_agent.LABEL, tuple(shlex.split(args.agent_args)))
-    elif args.human:
+    if args.human:
         try:
-            contestant = Human(args.human)
+            contestant: Contestant = Human(args.human)
         except ValueError as error:
             raise SystemExit(str(error)) from error
     else:
-        command = tuple(shlex.split(args.agent_cmd))
-        contestant = Agent(run.agent_label(list(command), args.label), command, tuple(shlex.split(args.agent_args)))
+        contestant = programming_agent.ProgrammingAgent(args.label or programming_agent.LABEL, tuple(shlex.split(args.agent_args)))
     return run_task(scene, task, contestant, args.seconds)

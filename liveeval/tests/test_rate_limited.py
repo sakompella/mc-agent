@@ -100,9 +100,10 @@ class CommandLine(unittest.TestCase):
         self.assertEqual((runner.call_count, json.loads(printed[-1])["run_dir"]), (2, "logs/runs/1"))
         self.assertEqual([call.args for call in self.preflight.call_args_list], [(run.DEFAULT_AGENT_CMD, ["--mode", "cruise"])] * 2, "the models are asked before each run")
 
-    def test_a_human_early_game_run_asks_no_model(self):
-        self.main("early_game:1", "--task", "table", "--human", "human_a", run_task=results(0))
-        self.preflight.assert_not_called()
+    def test_an_early_game_run_sends_no_preflight(self):
+        for contestant in ((), ("--human", "human_a")):
+            self.main("early_game:1", "--task", "table", *contestant, run_task=results(0))
+            self.preflight.assert_not_called()
 
     def test_an_early_game_task_runs_a_rate_limited_run_again_with_the_flag_and_not_without(self):
         runner = results(1, 0)
