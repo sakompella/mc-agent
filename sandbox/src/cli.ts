@@ -16,10 +16,11 @@ import sandboxImage from "../image.json";
 const USAGE = `usage:
   bun src/cli.ts seccomp           print the hardened seccomp profile
   bun src/cli.ts seccomp-pin TAG   vendor the profile of a containers/common tag and write the pin
-  bun src/cli.ts program run --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--ai-config FILE] [--player NAME] [--server ADDRESS] PROGRAM.ts
+  bun src/cli.ts program run --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--ai-config FILE] [--player NAME] [--server ADDRESS] [--no-auto-respawn] PROGRAM.ts
                                    make the run DIR/ID, start the broker on the bridge at URL with the token in FILE,
-                                   and run PROGRAM.ts in a sandbox container until it ends; exit with its status
-  bun src/cli.ts agent --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--ai-config FILE] [--model ALIAS] [--seconds N] [--max-pause-minutes M] [--run-id ID] [--player NAME] [--server ADDRESS] [--disable-tool NAME]... OBJECTIVE...
+                                   and run PROGRAM.ts in a sandbox container until it ends; exit with its status.
+                                   The broker presses respawn a second after each death unless --no-auto-respawn
+  bun src/cli.ts agent --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--ai-config FILE] [--model ALIAS] [--seconds N] [--max-pause-minutes M] [--run-id ID] [--player NAME] [--server ADDRESS] [--disable-tool NAME]... [--no-auto-respawn] OBJECTIVE...
                                    run the programming agent on OBJECTIVE for N seconds of play (default 600), its main loop on the model
                                    ALIAS of FILE (default main; without FILE, main is claude-opus-5-5 on claude);
                                    each line on stdin reaches it as a user message. Paused for rate limits for M minutes in all
@@ -51,6 +52,7 @@ const { positionals, values } = parseArgs({
 		seconds: { type: "string", default: "600" },
 		"max-pause-minutes": { type: "string", default: "15" },
 		"disable-tool": { type: "string", multiple: true, default: [] },
+		"no-auto-respawn": { type: "boolean", default: false },
 	},
 });
 
@@ -104,7 +106,7 @@ const runProgramCommand = async (): Promise<number> => {
 	const port = programmingBridgePort({ baseUrl: bridge, token: token.value, clock: systemClock, onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })) });
 	const run = values["run-id"] ?? newRunId(new Date(), "program");
 
-	const ran = await runProgram({ runsRoot: realpathSync(runsRoot), run, program, image: image.value, port, clock: systemClock, set: { player: values.player ?? null, server: values.server ?? null, client: bridge }, aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")) }, (cancel) => {
+	const ran = await runProgram({ runsRoot: realpathSync(runsRoot), run, program, image: image.value, port, clock: systemClock, set: { player: values.player ?? null, server: values.server ?? null, client: bridge }, autoRespawn: !values["no-auto-respawn"], aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")) }, (cancel) => {
 		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, cancel);
 	});
 
@@ -141,7 +143,7 @@ const runAgentCommand = async (): Promise<number> => {
 	const run = values["run-id"] ?? newRunId(new Date(), "agent");
 	const set = { player: values.player ?? null, server: values.server ?? null, client: bridge };
 
-	const ran = await runAgent({ runsRoot: realpathSync(runsRoot), run, image: image.value, port, clock: systemClock, aiConfig: aiConfig === undefined ? DEFAULT_AI_CONFIG : JSON.parse(readFileSync(aiConfig, "utf8")), objective, model: values.model, seconds, rateLimitPolicy: { ...RATE_LIMIT_POLICY, maxPauseMs: maxPauseMinutes * 60_000 }, set, disabled: disabled.filter((name): name is ToolName => name !== undefined) }, ({ deliver, stop }) => {
+	const ran = await runAgent({ runsRoot: realpathSync(runsRoot), run, image: image.value, port, clock: systemClock, aiConfig: aiConfig === undefined ? DEFAULT_AI_CONFIG : JSON.parse(readFileSync(aiConfig, "utf8")), objective, model: values.model, seconds, rateLimitPolicy: { ...RATE_LIMIT_POLICY, maxPauseMs: maxPauseMinutes * 60_000 }, autoRespawn: !values["no-auto-respawn"], set, disabled: disabled.filter((name): name is ToolName => name !== undefined) }, ({ deliver, stop }) => {
 		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stop);
 		void (async () => {
 			for await (const line of console) if (line.trim() !== "") await deliver({ kind: "user", text: line.trim() });

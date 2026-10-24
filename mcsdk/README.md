@@ -52,7 +52,7 @@ Every event has a sequence number `seq` and a UTC `time` assigned when the broke
 | `chat.gap` | `lost`, the number of dropped bridge messages, or null after a client restart |
 | `screen.changed` | `screen`, with native screen `id`, `kind`, `title`, or null when unreported |
 | `hud.changed` | `hud`, or null when not shown |
-| `death` | no additional fields |
+| `death` | no additional fields. Unless the run was started with `--no-auto-respawn`, the runtime presses `respawn` about a second later |
 | `control.granted` | `execution`; also when a pause ends and the holder gets control back |
 | `control.lost` | `execution`, `reason` of `preempted`, `ended` or `paused` (the run is paused while a model service's rate limit is waited out; the holder gets control back with a `control.granted` when it ends) |
 | `gap` | inclusive dropped sequence range `from`, `to` |

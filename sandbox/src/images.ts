@@ -20,11 +20,13 @@ const PROBLEM_TEXT: Record<ImageProblem, string> = {
 };
 
 /**
- * The images agent code may name: the run's newest frames, which the broker remembers as it observes them, and PNG and JPEG files in the workspace, which `read` reads from the host side.
- * `resolve` gives one as a model takes it, or the refusal of a frame that is not recent or a file that is not a readable image.
+ * The images agent code may name: the run's newest frames, which the broker remembers as it observes them, the frames it keeps for the whole run (each death screen's),
+ * and PNG and JPEG files in the workspace, which `read` reads from the host side.
+ * `resolve` gives one as a model takes it, or the refusal of a frame that is neither recent nor kept or a file that is not a readable image.
  */
 export const createImages = (read: (path: WorkspaceImagePath) => Promise<ImageRead>) => {
 	const frames = new Map<string, string>();
+	const kept = new Map<string, string>();
 
 	return {
 		remember: (observation: Observation): void => {
@@ -32,9 +34,12 @@ export const createImages = (read: (path: WorkspaceImagePath) => Promise<ImageRe
 
 			if (frames.size > KEPT_FRAMES) frames.delete(frames.keys().next().value ?? "");
 		},
+		keep: (observation: Observation): void => {
+			kept.set(observation.frame, observation.png);
+		},
 		resolve: async (ref: ModelImage): Promise<Result<Image, Refusal>> => {
 			if (!Value.Check(ImageFileRef, ref)) {
-				const data = frames.get(ref);
+				const data = frames.get(ref) ?? kept.get(ref);
 
 				return data === undefined ? Result.err({ code: "unknown-frame", message: "the frame id was not returned by observe in this run or is no longer retained" }) : Result.ok({ mimeType: "image/png", data });
 			}

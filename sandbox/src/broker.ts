@@ -9,6 +9,7 @@ import type { Ai } from "./ai.ts";
 import type { Images } from "./images.ts";
 import { pixelsOf } from "./pixels.ts";
 import { guiClick, interact } from "./interact.ts";
+import { type Death, watchDeaths } from "./respawn.ts";
 import {
 	type ActionOutcome,
 	type GameAction,
@@ -51,6 +52,8 @@ export type BrokerOptions = {
 	/** The frames and workspace images AI calls and the main loop may name; the broker remembers each frame it observes. */
 	images?: Images;
 	forks?: Forks;
+	/** Watch for deaths: keep each death screen's frame, trace the death, press respawn after a short delay when `autoRespawn` is on, and tell `onDeath`. */
+	deaths?: { autoRespawn: boolean; onDeath: (death: Death) => void };
 	now?: () => Date;
 };
 
@@ -424,9 +427,31 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 	await game.events.start();
 
+	const { deaths } = options;
+
+	const deathWatch =
+		deaths === undefined
+			? null
+			: watchDeaths({
+					events: game.events,
+					observe: () => game.observe(),
+					keep: (observation) => {
+						options.images?.keep(observation);
+						options.ai?.observe(observation);
+					},
+					respawn: deaths.autoRespawn ? () => interact(game, "respawn", control.fence, { key: "respawn" }) : null,
+					onDeath: (death) => {
+						write({ execution: null, span: spanId(), parent: null, kind: "event", name: "death", start: death.at, end: now().toISOString(), status: death.respawn === null ? "ok" : outcomeStatus(death.respawn), attrs: { seq: death.seq, frame: death.frame, respawn: death.respawn === null ? null : outcomeAttrs(death.respawn) } });
+						deaths.onDeath(death);
+					},
+				});
+
 	return Result.ok({
 		stop: async () => {
+			const watched = deathWatch?.stop();
+
 			game.events.stop();
+			await watched;
 
 			for (const execution of executions.values()) if (!execution.ended) await end(execution);
 

@@ -159,13 +159,13 @@ export const SIM_ABOUT: RunAbout = { harness: "program-run", objective: "a test"
 /** `stop` stops the runtime and removes the run; `remove` only removes it, after a test stopped the runtime itself to read what it left. */
 export type SimRuntime = { root: string; sim: GameSim; runtime: Runtime; started: Started[]; write: (program: string, source: string) => void; stop: () => Promise<void>; remove: () => void };
 
-/** A runtime whose REPL and jobs are host processes, against the game simulator in real time, with the model table and route variables in `more`. Programs import `mcsdk` through a `node_modules` beside the run. */
-export const simRuntime = async (more: Partial<Pick<RuntimeOptions, "aiConfig" | "env" | "about" | "rateLimitPolicy" | "onRateLimit">> = {}): Promise<SimRuntime> => {
+/** A runtime whose REPL and jobs are host processes, against the game simulator playing `world` in real time, with the model table, route variables and switches in `more`. Programs import `mcsdk` through a `node_modules` beside the run. */
+export const simRuntime = async (more: Partial<Pick<RuntimeOptions, "aiConfig" | "env" | "about" | "rateLimitPolicy" | "onRateLimit" | "autoRespawn">> = {}, world: World = new World()): Promise<SimRuntime> => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
 
 	mkdirSync(join(root, "node_modules"));
 	symlinkSync(MCSDK_DIR, join(root, "node_modules", "mcsdk"));
-	const sim = new GameSim({ clock: systemClock, world: new World() });
+	const sim = new GameSim({ clock: systemClock, world });
 
 	void sim.start();
 	const started: Started[] = [];

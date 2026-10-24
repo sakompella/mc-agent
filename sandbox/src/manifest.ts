@@ -24,7 +24,7 @@ export type Manifest = {
 	versions: { minecraft: string | null; mod: string | null; paper: string | null; telemetryPlugin: string | null; sdk: string; runtime: string | null; bun: string; podman: string | null; image: string; seccompPin: string };
 	world: { seed: string | null; scene: { family: string; seed: number } | { area: string } | null; snapshot: string | null };
 	set: { player: string | null; server: string | null; client: string | null };
-	switches: { heightGrid: boolean; crosshair: boolean; entities: boolean; pngLevel: number | null };
+	switches: { heightGrid: boolean; crosshair: boolean; entities: boolean; pngLevel: number | null; autoRespawn: boolean };
 	/** The run's one table of model aliases, and the alias of the main loop's model, if a main loop ran. */
 	models: ModelTable;
 	mainModel: string | null;
