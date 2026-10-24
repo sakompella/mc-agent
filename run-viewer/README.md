@@ -8,9 +8,14 @@ A read-only page per programming-agent run, built from the run's records (`docs/
 - **Words**: user messages and events, the model's text and thinking, and a chip for each tool call, look, model call from code and job. Agent logs show their severity, event, execution and fields. Click a time or a chip to jump there.
 - **Header**: the run, its objective, model, set and frame size; turns, model calls from code, tokens and spend up to the playhead.
 - **Evaluator** (footer, purple, dashed): the evaluator's score from `logs/runs/<run id>/result.json` and its milestones, also drawn on the timeline. This is privileged data and kept apart from what the agent saw.
+- **Path** (right column, purple, dashed, only when the evaluator recorded positions): the player's feet from above on a grid of block coordinates (x east to the right, z south down), bright up to the playhead and faint after it, with the start, the end, deaths, milestones and the player now. Click it to jump to the nearest moment the player stood there. Evaluator data, like the band below.
 - **Timeline**: grey ticks are turns, blue ticks code, amber ticks looks. Drag to scrub, space to play, the select sets the speed.
 
 `?run=<run id>&t=<seconds>` opens a run at a time. Without `run` the page lists the runs, newest first, with task, set, frame size and result.
+
+## Heatmap
+
+`/heatmap` (the header's **heatmap** button) adds up the player's positions over every run in `--evals-root` the evaluator recorded positions for, chosen by task, scene, agent, frame size and a date range (the run id's date). Each cell is one block column, `floor(x)` by `floor(z)`, height ignored. **Dwell** is the seconds the player's feet were in the column, summed over the chosen runs: each position sample counts for the run's sample period (one server tick, 0.05 s, unless the plugin's `sample-every-ticks` says otherwise). **Visits** is how many times a run came into the column from another one. The colour scale is logarithmic. The filters go in the URL, so a heatmap can be linked.
 
 ## Run it
 
@@ -32,6 +37,7 @@ python3 run-viewer/server.py --host 127.0.0.1 --host "$(tailscale ip -4)"   # ht
 | observed frames | the PNG blobs in `records/blobs/`, at the time each was written |
 | milestones | `result.json`, seconds of play from the run's start |
 | client frames | `logs/runs/<run id>/client-frames/index.jsonl`, at the client's capture time |
+| positions, deaths (path and heatmap) | the evaluator's `server.jsonl` (`docs/LOGS.md`): the plugin's tick samples and death events for the run's player, put on the run's clock with `result.json`'s `server.clock_offset_s` |
 
 The trace names an observation's frame but not its blob, so a frame's time is its blob's modification time. The broker writes the blob as it observes the frame, and writes it again when the frame is shown to a model, so a frame later looked at appears only at the look. A copy of the records that does not keep modification times loses the observed frames' times.
 
@@ -43,7 +49,7 @@ Milestones are placed at the run's start plus their seconds of play. A run pause
 (cd run-viewer && python3 -m unittest)
 ```
 
-They build a small run in a temporary directory and read it through `records.py` and the server.
+They build a small run in a temporary directory and read it through `records.py`, `tracks.py` and the server.
 
 ## Credit
 

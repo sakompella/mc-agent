@@ -87,6 +87,15 @@
   #track .mark.low { top:14px } #track .mark.low::after { top:13px; height:20px }
   #head { position:absolute; top:28px; width:2px; height:30px; background:var(--fg); transform:translateX(-1px); pointer-events:none }
 
+  main.mapped { grid-template-columns:minmax(0,36fr) minmax(0,42fr) minmax(0,26fr) }
+  #pathpane { min-height:0; display:flex; flex-direction:column; background:var(--evalbg); border-left:1px dashed #4a3560 }
+  #pathpane > h4 { margin:0; padding:8px 14px 6px; font-size:10.5px; font-weight:700; letter-spacing:.12em; color:var(--eval) }
+  #path { flex:1; min-height:0; width:100%; cursor:crosshair }
+  #pathkey { padding:4px 12px 8px; font:11px var(--mono); color:var(--dim) }
+  #pathkey .start { color:var(--ok) } #pathkey .death { color:var(--bad) } #pathkey .ms { color:var(--eval) }
+  a.button { font-size:13px; color:var(--soft); background:var(--panel2); border:1px solid var(--line); border-radius:7px; padding:4px 10px; text-decoration:none }
+  a.button:hover { color:var(--fg); border-color:#30303a }
+
   #picker { position:fixed; z-index:5; top:48px; left:12px; width:min(1100px, calc(100vw - 24px)); max-height:calc(100vh - 64px); overflow:auto; background:#17171c; border:1px solid #33333d; border-radius:10px; padding:8px 12px 12px; box-shadow:0 16px 48px rgba(0,0,0,.65) }
   #picker table { width:100%; border-collapse:collapse; font-size:13px }
   #picker th { text-align:left; font-size:11px; color:var(--dim); font-weight:600; letter-spacing:.08em; padding:4px 8px; position:sticky; top:-8px; background:#17171c }
@@ -95,12 +104,14 @@
   #picker .id { font:12px var(--mono); color:var(--soft) } .lv { color:var(--live); font-weight:700 }
 </style>
 <script src="code-display.js"></script>
+<script src="arena-map.js"></script>
 </head>
 <body>
 <header>
   <button id="who" title="Pick a run"><span class="t">Pick a run</span><span class="m"></span></button>
   <div id="doing"></div>
   <div id="stats"></div>
+  <a class="button" href="/heatmap" title="Heatmaps of the player's positions over many runs">heatmap</a>
   <span id="badge"></span>
   <span id="clock">0:00</span>
 </header>
@@ -116,6 +127,11 @@
       <div id="client" hidden><img alt="" hidden><span class="nopic">no client frame yet</span><span class="cap"><b>CLIENT · EVALUATOR · NOT SEEN BY THE AGENT</b><span></span></span></div>
     </div>
     <div class="pane"><h4>Words</h4><div id="words"></div></div>
+  </section>
+  <section id="pathpane" hidden>
+    <h4>PATH · EVALUATOR · NOT SEEN BY THE AGENT</h4>
+    <canvas id="path"></canvas>
+    <div id="pathkey"></div>
   </section>
 </main>
 <footer>
@@ -214,6 +230,56 @@ function buildRun() {
     lastMark = at - lastMark < 0.08 ? -1 : at;
   }
   $('evaluator').hidden = !ev;
+  const positions = ev?.track;
+  $('pathpane').hidden = !positions;
+  document.querySelector('main').classList.toggle('mapped', !!positions);
+  pathBox = positions ? ArenaMap.bounds([], positions.samples) : null;
+  pathDrawnAt = null;
+  if (positions) $('pathkey').innerHTML = `feet every ${positions.sampleS} s · ${positions.samples.length} samples<br><span class="start">● start</span> ■ end <span class="death">✕ death</span> <span class="ms">◆ milestone</span> ○ now · click to jump`;
+}
+
+let pathBox = null, pathDrawnAt = null, pathMap = null;
+const JUMP_BLOCKS = 4;  // a longer step between samples is a teleport (a respawn), not walking, so the line breaks there
+
+function sampleAt(samples, at) {
+  let lo = 0, hi = samples.length - 1, found = -1;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (samples[mid].at <= at) { found = mid; lo = mid + 1; } else hi = mid - 1; }
+  return found;
+}
+
+function renderPath(at) {
+  const ev = run.evaluator, track = ev?.track;
+  if (!track || pathDrawnAt === at) return;
+  pathDrawnAt = at;
+  const map = pathMap = ArenaMap.frame($('path'), pathBox), { ctx } = map, samples = track.samples;
+  if (ev.region) ArenaMap.region(map, ev.region);
+  const now = sampleAt(samples, at);
+  const line = (from, to, color, width) => {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = 'round'; ctx.beginPath();
+    for (let i = from; i <= to; i++) {
+      const s = samples[i], p = samples[i - 1];
+      const jump = i === from || Math.hypot(s.x - p.x, s.z - p.z) > JUMP_BLOCKS;
+      ctx[jump ? 'moveTo' : 'lineTo'](map.x(s.x), map.z(s.z));
+    }
+    ctx.stroke();
+  };
+  line(Math.max(0, now), samples.length - 1, '#3a3a46', 1);
+  if (now >= 0) line(0, now, '#c792ea', 2);
+  const mark = (i, draw) => { if (i >= 0) draw(map.x(samples[i].x), map.z(samples[i].z)); };
+  mark(0, (x, z) => { ctx.fillStyle = '#8fcf8a'; ctx.beginPath(); ctx.arc(x, z, 5, 0, 7); ctx.fill(); });
+  mark(samples.length - 1, (x, z) => { ctx.strokeStyle = '#f0f0f2'; ctx.lineWidth = 2; ctx.strokeRect(x - 5, z - 5, 10, 10); });
+  const labels = [];
+  for (const ms of ev.milestones) mark(sampleAt(samples, ms.at), (x, z) => {
+    ctx.fillStyle = ms.at <= at ? '#c792ea' : '#5b4a6e'; ctx.beginPath(); ctx.moveTo(x, z - 6); ctx.lineTo(x + 5, z); ctx.lineTo(x, z + 6); ctx.lineTo(x - 5, z); ctx.fill();
+    let y = z + 3;
+    while (labels.some(l => Math.abs(l.x - x) < 90 && Math.abs(l.y - y) < 11)) y += 11;
+    labels.push({ x, y });
+    ctx.font = '10px ui-monospace, Menlo, monospace'; ctx.textAlign = 'left'; ctx.fillText(ms.name.replaceAll('_', ' '), x + 8, y);
+  });
+  for (const death of track.deaths) mark(sampleAt(samples, death), (x, z) => {
+    ctx.strokeStyle = '#e0564f'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x - 5, z - 5); ctx.lineTo(x + 5, z + 5); ctx.moveTo(x + 5, z - 5); ctx.lineTo(x - 5, z + 5); ctx.stroke();
+  });
+  mark(now, (x, z) => { ctx.fillStyle = '#f0f0f2'; ctx.strokeStyle = '#0b0b0d'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, z, 6, 0, 7); ctx.fill(); ctx.stroke(); });
 }
 
 function wordNode(m) {
@@ -324,7 +390,7 @@ function render() {
   $('head').style.left = pct; $('track').querySelector('.fill').style.width = pct;
   $('clock').textContent = `${clockText(t - run.startedAt)} / ${clockText(last - run.startedAt)}`;
   $('play').textContent = playing ? '❚❚' : '▶';
-  renderCode(t); renderView(t); renderClient(t); renderWords(t); renderStats(t); renderEvaluator(t);
+  renderCode(t); renderView(t); renderClient(t); renderWords(t); renderStats(t); renderEvaluator(t); renderPath(t);
 }
 
 function seekTo(at) { t = at; following = run.status === 'running' && at >= end() - 1000; render(); }
@@ -333,6 +399,14 @@ const seekAtPointer = e => { const box = track.getBoundingClientRect(); seekTo(r
 track.onpointerdown = e => { if (!run) return; track.setPointerCapture(e.pointerId); seekAtPointer(e); track.onpointermove = seekAtPointer; };
 track.onpointerup = () => { track.onpointermove = null; };
 $('words').onclick = e => { const n = e.target.closest('[data-at]'); if (n && (n.classList.contains('tm') || n.classList.contains('chip'))) { e.preventDefault(); seekTo(+n.dataset.at || +n.parentElement.dataset.at); } };
+$('path').onclick = e => {
+  const samples = run?.evaluator?.track?.samples; if (!samples?.length || !pathMap) return;
+  const box = $('path').getBoundingClientRect();
+  const block = pathMap.toBlock(e.clientX - box.left, e.clientY - box.top);
+  const nearest = samples.reduce((best, s) => Math.hypot(s.x - block.x, s.z - block.z) < Math.hypot(best.x - block.x, best.z - block.z) ? s : best);
+  seekTo(nearest.at);
+};
+addEventListener('resize', () => { pathDrawnAt = null; if (run) render(); });
 $('play').onclick = () => { if (!run) return; if (!playing && t >= end()) t = run.startedAt; playing = !playing; render(); };
 document.onkeydown = e => { if (e.key === ' ' && e.target === document.body) { e.preventDefault(); $('play').click(); } };
 
