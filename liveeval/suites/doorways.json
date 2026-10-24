@@ -1,9 +1,0 @@
-{
- "name": "doorways",
- "layouts": [
-  {"family": "doorway", "seed": 4, "digest": "c4ed2cf0f381"},
-  {"family": "doorway", "seed": 0, "digest": "758df4b55cfb"},
-  {"family": "doorway", "seed": 1, "digest": "2f43dd84144a"},
-  {"family": "doorway", "seed": 2, "digest": "0b4e5fc92a26"}
- ]
-}

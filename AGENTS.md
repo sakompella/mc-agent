@@ -6,16 +6,15 @@ Start with:
 
 - `CONTEXT.md` for the vocabulary.
 - `docs/adr/README.md` for the decisions. Those in `docs/adr/human-approved/` win over `ai-approved/`. Read ADR-0031 before starting workers or committing.
-- `docs/PROGRAMMING_AGENT.md` for the design of the programming agent, the successor of the controller agent.
-- `docs/README.md` for the docs index, `agent-ts/README.md` for the agent, `RUNBOOK.md` for commands and which machine holds which role, GitHub Issues for what is broken now. `docs/history/` holds earlier setups (v0.1, Clef); don't take commands from it.
+- `docs/PROGRAMMING_AGENT.md` for the design of the programming agent, the project's one agent.
+- `docs/README.md` for the docs index, `sandbox/README.md` for running the agent, `RUNBOOK.md` for commands and which machine holds which role, GitHub Issues for what is broken now. `docs/history/` holds earlier setups (v0.1, Clef); don't take commands from it.
 
 Layout in one line each:
 
-- `agent-ts/` holds the agent of `docs/AGENT_DESIGN.md`: the mind over cruise and careful modes, playing live through the bridge. Tag `harnesses-final` has the earlier harnesses (ADR-0020), and tag `v0.1` the Python loop.
-- `liveeval/` is the Python evaluator. It scores any agent in the real game (`python -m liveeval gold`). `eval/` is the offline eval set (a diagnostic, ADR-0017).
+- `sandbox/` holds the programming agent (`src/cli.ts agent`), the rootless-container launcher, the broker and the pinned seccomp profile that agent-written code runs behind (ADR-0045), and `program run`. `mcsdk/` is the SDK that code imports; `sandbox/` type-checks and tests it. Tag `controller-agent-final` has the controller agent (`agent-ts/`), tag `harnesses-final` the earlier harnesses (ADR-0020), and tag `v0.1` the Python loop.
+- `liveeval/` is the Python evaluator. It scores the programming agent or a human on early-game tasks in the real game (`python -m liveeval early_game:0 --task table`). `eval/` is the offline eval set (a diagnostic, ADR-0017).
 - `mod/` is the `lamo` bridge mod, `client/` the hidden client's instance setup, `tools/` the stack supervisor (`tools/mc.sh`) and the guard.
 - `server/` and `server-plugin/` are the Paper server setup and its telemetry plugin; `bench/` has the server and renderer benchmarks.
-- `sandbox/` is the rootless-container launcher, the broker and the pinned seccomp profile that agent-written code runs behind (ADR-0045), and `program run`. `mcsdk/` is the SDK that code imports; `sandbox/` type-checks and tests it.
 - `testbots/` are scripted players for live tests, `viewer/` the user's 3D viewer.
 
 Checks, from the repo root. None needs the game. Run `nix develop` first for the pinned Bun and Python environment. On Linux it also supplies libstdc++ for Hegel; no manual `LD_LIBRARY_PATH` is needed.
@@ -23,8 +22,7 @@ Checks, from the repo root. None needs the game. Run `nix develop` first for the
 ```sh
 nix develop
 python -m unittest discover -s liveeval/tests -t .
-(cd agent-ts && bun run check && bun test --timeout 20000)
-(cd sandbox && bun install && bun run check && bun test --timeout 60000)   # after bun install in agent-ts; the container tests skip without podman; see sandbox/README.md
+(cd sandbox && bun install && bun run check && bun test --timeout 60000)   # the container tests skip without podman; see sandbox/README.md
 (cd tools && python -m unittest discover -s . -p "test_*.py")
 (cd mod && ./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build)   # after mod changes
 ```

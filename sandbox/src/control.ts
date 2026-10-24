@@ -1,4 +1,4 @@
-import { type ControlFence, fence as controlFence } from "../../agent-ts/src/ids.ts";
+import { type ControlFence, fence as controlFence } from "./bridge/ids.ts";
 import type { Game } from "./game.ts";
 import type { ActionOutcome } from "./protocol.ts";
 

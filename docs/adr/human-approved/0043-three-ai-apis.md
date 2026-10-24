@@ -20,9 +20,9 @@ Agent code gets three AI APIs, kept separate:
 
 ## Consequences
 
-- Reflex (`reflex.run`) is not a fourth AI API. It is one of the two supplied porcelain commands (ADR-0042): the controller agent's instinct behind an SDK call, a loop of `decision.query` calls that choose and renew the held drive. It uses only `decision.query`: no `llm.generate`, no careful movement, no movement review (ADR-0037) and no GUI controller. An answer that would hand off today (`ask-main`, `not-movement`) ends the reflex run instead. It reports how it ended (the user, 2026-10-22) (its controller handed back, with the controller's own reason; the instruction expired; it was cancelled), never a game outcome (ADR-0044).
-- The controller agent's instinct is one use of `decision.query` with its fixed choice set; movement and the GUI controller are uses of `llm.generate`.
-- The runtime has one table of model aliases for all three APIs. The controller agent keeps one per layer in `agent-ts/src/live/episode.ts`.
+- Reflex (`reflex.run`) is not a fourth AI API. It is one of the two supplied porcelain commands (ADR-0042): the instinct of the controller agent (tag `controller-agent-final`) behind an SDK call, a loop of `decision.query` calls that choose and renew the held drive. It uses only `decision.query`: no `llm.generate`, no careful movement, no movement review and no GUI controller. An answer that handed off in the controller agent (`ask-main`, `not-movement`) ends the reflex run instead. It reports how it ended (the user, 2026-10-22) (its controller handed back, with the controller's own reason; the instruction expired; it was cancelled), never a game outcome (ADR-0044).
+- The controller agent's instinct was one use of `decision.query` with its fixed choice set; its movement and GUI controller were uses of `llm.generate`.
+- The runtime has one table of model aliases for all three APIs.
 
 ## Evidence
 

@@ -1,6 +1,6 @@
 # The programming agent
 
-The direction: an agent that writes and runs its own TypeScript programs. Decisions: ADR-0042 to ADR-0045, and the amended ADR-0005 and ADR-0012. The controller agent (`AGENT_DESIGN.md`) stays the default until the programming agent passes its tests and the user makes it the default. Status lives in GitHub Issues.
+The direction: an agent that writes and runs its own TypeScript programs. Decisions: ADR-0042 to ADR-0045, and the amended ADR-0005 and ADR-0012. It is the project's only agent; the controller agent before it is at tag `controller-agent-final`. Status lives in GitHub Issues.
 
 ## Specs
 
@@ -13,7 +13,7 @@ The detail lives in four spec issues:
 
 ## The idea
 
-The controller agent's mind gives an instruction, and a controller (instinct in cruise, movement in careful) chooses each input. The programming agent writes TypeScript instead. It tries the SDK in a REPL, saves programs, runs them as jobs, reads their logs, and changes them when they fail. The harness gives it fair plumbing, model access and persistence, and almost nothing else. Navigation, gathering, crafting and recovery are the agent's own code. The failures measured with the controller agent (reached but never claimed, scanning at doorways, search drift, water) are its first test cases: the question is what the agent writes to get past them.
+In the controller agent a mind gave an instruction, and a controller chose each input. The programming agent writes TypeScript instead. It tries the SDK in a REPL, saves programs, runs them as jobs, reads their logs, and changes them when they fail. The harness gives it fair plumbing, model access and persistence, and almost nothing else. Navigation, gathering, crafting and recovery are the agent's own code. The failures measured with the controller agent (reached but never claimed, scanning at doorways, search drift, water) are its first test cases: the question is what the agent writes to get past them.
 
 The limit stays the fair player's (ADR-0030): the agent may do what a human player could do fairly, and sees no coordinates, F3 data, absolute facing, server state or evaluator data.
 
@@ -28,7 +28,7 @@ The limit stays the fair player's (ADR-0030): the agent may do what a human play
 | AI APIs | `llm.generate` (clean context), `decision.query` (Jev-style typed choices), `mind.fork` (ADR-0043) |
 | Tools | Never removed. A disabled tool returns `ToolDisabled` with no side effect |
 | Sandbox | Rootless podman, with a broker that holds every secret (ADR-0045) |
-| Porcelain | Two supplied commands only. `waitFor`: the agent's predicate over fair events and observations, with a timeout; it reports only whether the predicate held or the timeout passed. `reflex.run`: a fast controller that follows a short instruction, a loop of Jev-style decisions that choose and hold the drive. Plumbing is `mcsdk.core`; porcelain and the AI APIs are the package's other members (`mcsdk.waitFor`, `mcsdk.reflex`, `mcsdk.llm`, `mcsdk.decision`, `mcsdk.mind`). Everything else, retries included, is the agent's own code, and the harness gives no advice on how to use it |
+| Porcelain | Two supplied commands only. `waitFor`: the agent's predicate over fair events and observations, with a timeout; it reports only whether the predicate held or the timeout passed. `reflex.run`: a fast controller that follows a short instruction, a loop of Jev-style decisions that choose and hold the movement. Plumbing is `mcsdk.core`; porcelain and the AI APIs are the package's other members (`mcsdk.waitFor`, `mcsdk.reflex`, `mcsdk.llm`, `mcsdk.decision`, `mcsdk.mind`). Everything else, retries included, is the agent's own code, and the harness gives no advice on how to use it |
 | PaperCut | A log the agent writes to about friction (confusing interface, missing affordance, suspected bug). A bug may be fixed by an agent once shown real (reproduced, cause found, a failing test that the fix makes pass); features wait for the user's review. Every decision on a report goes into a decision log with its reason, evidence and fix commit. A simple triage web page may come later |
 | Runs and traces | One artifact collection per run. Spans carry run, execution, span and parent ids, and the manifest names the code revision. Per-run directories and JSONL logs are described in `LOGS.md` |
 | Evaluator side | The telemetry plugin, positions per tick and liveeval scoring. They are reused and stay out of the agent's reach |
@@ -38,7 +38,7 @@ The limit stays the fair player's (ADR-0030): the agent may do what a human play
 The sandbox lives in `sandbox/` (its README has the commands), the SDK in `mcsdk/` (its README lists the calls and errors):
 
 - A launcher, the only way to start a container, with fixed flags, a minimal environment and a configuration of its own for podman, pinned namespaces, and four host mounts: the workspace (read-write, below one configured root), the SDK documentation and the SDK itself (read-only; `import { mcsdk } from "mcsdk"` resolves to it) and the broker's socket. A program also gets its execution token.
-- A broker with two unix sockets: the sandbox socket, mounted into the container, takes a closed set of requests (`hello`, `observe`, `move`, `look`, `interact`, `gui.click`, `say`, `stop`, `control.status`, `ping`, `log`); the runtime socket, mode 0600 and never mounted, registers and ends executions, grants and revokes control, and holds it back while a model rate limit is waited out with the game frozen. One execution holds control at a time; the runtime grants it, and revokes it before it ends a process. It offers no way to start a process. It is the only bridge client of its set and drives the game through agent-ts's bridge port and input controller, so it, not the program, renews holds. It writes every request and answer as one line of the run's trace, outside the workspace, opened without following symlinks.
+- A broker with two unix sockets: the sandbox socket, mounted into the container, takes a closed set of requests (`hello`, `observe`, `move`, `look`, `interact`, `gui.click`, `say`, `stop`, `control.status`, `ping`, `log`); the runtime socket, mode 0600 and never mounted, registers and ends executions, grants and revokes control, and holds it back while a model rate limit is waited out with the game frozen. One execution holds control at a time; the runtime grants it, and revokes it before it ends a process. It offers no way to start a process. It is the only bridge client of its set and drives the game through the bridge port and input controller (`sandbox/src/bridge/`), so it, not the program, renews holds. It writes every request and answer as one line of the run's trace, outside the workspace, opened without following symlinks.
 - A seccomp profile generated from a pinned release of the common library, without the namespace and mount calls.
 - One broker per run and one container per execution. The runtime makes the run's directory (workspace, control area, records), starts the broker, and runs the REPL in one container and each job in its own; `program run` runs one program as one job. CPU, memory and process limits are a runtime concern.
 
@@ -63,7 +63,7 @@ The first tasks are early-game advancements, which a player sees as a toast and 
 | Crafting table | "Minecraft" (`story/root`): have a crafting table | 1 log, 4 planks, the table |
 | Stone pickaxe | "Getting an Upgrade" (`story/upgrade_tools`), after "Stone Age" | 3 logs, 12 planks, the table, sticks, a wooden pickaxe, 3 cobblestone, the stone pickaxe |
 
-The evaluator scores them from the inventory over RCON. A step is one mind turn; model calls, inputs, time and spend are recorded beside it. A budget of inputs would punish programs, which is what the agent is meant to write, so the step budget comes from a measured baseline: the user plays each task once from the same start, and the controller agent runs each task 3 times with only a time cap (10 minutes for the table, 30 for the pickaxe). The start needs a tree and exposed stone in reach; the arena's stone floor would make cobblestone trivial.
+The evaluator scores them from the inventory over RCON. A step is one main-loop turn; model calls, inputs, time and spend are recorded beside it. A budget of inputs would punish programs, which is what the agent is meant to write, so the step budget comes from a measured baseline: the user's play of each task from the same start, and the controller agent's three runs of each with only a time cap (10 minutes for the table, 30 for the pickaxe), both in `docs/results/`. The start needs a tree and exposed stone in reach; the arena's stone floor would make cobblestone trivial.
 
 ## First slice
 
@@ -81,7 +81,3 @@ The broker takes the mod's control session and renews its lease independently of
 ## Versions
 
 The project stays on 1.21.11 (ADR-0012). The latest check is in `results/2026-10-22-version-check.md`.
-
-## Open questions
-
-- When the new agent becomes the default, ADR-0020, ADR-0021, ADR-0023, ADR-0024, ADR-0033 and ADR-0013 need updating or deleting.

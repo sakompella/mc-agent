@@ -1,6 +1,5 @@
-"""The programming agent as an early-game contestant (`--agent programming`): `sandbox/src/cli.ts agent` (sandbox/README.md, "agent") on the
-selected set, its main loop on Opus over the configured route. The evaluator runs and stops it as it runs the controller agent, and reads its
-counts from the run's records afterwards.
+"""The programming agent as the early-game contestant: `sandbox/src/cli.ts agent` (sandbox/README.md, "agent") on the selected set, its
+main loop on Opus over the configured route. The evaluator runs and stops it, and reads its counts from the run's records afterwards.
 
 The agent's run lives under `RUNS_ROOT/<run-id>/` (docs/LOGS.md, "Programming agent runs") with the evaluator's run id, so both sides line up.
 The evaluator's own directory is `run.RUNS_DIR/<run-id>/`, outside `RUNS_ROOT`, where the launcher accepts workspaces, and is never mounted
@@ -30,7 +29,7 @@ LABEL = "programming"
 SANDBOX_IMAGE = json.loads((ROOT / "sandbox" / "image.json").read_text())
 IMAGE = f"{SANDBOX_IMAGE['name']}:{SANDBOX_IMAGE['tag']}"
 RUNS_ROOT = ROOT / "logs" / "programming-runs"
-AI_CONFIG = {"aliases": {"main": {"route": "claude", "model": "claude-opus-5-5"}}}  # the controller agent's mind is Opus too
+AI_CONFIG = {"aliases": {"main": {"route": "claude", "model": "claude-opus-5-5"}}}
 PASSED_ENV = ("PATH", "HOME", "TMPDIR", "XDG_CACHE_HOME")  # all of the evaluator's environment the agent gets; its routes' keys come from ROOT's .env
 GAME_ACTIONS = frozenset({"move", "look", "interact", "gui.click", "say", "stop"})
 
@@ -38,7 +37,7 @@ GAME_ACTIONS = frozenset({"move", "look", "interact", "gui.click", "say", "stop"
 def trace_use(lines: list[dict]) -> dict:
     """What the run's trace counts. `mind_turns` are the main loop's replies; `model_calls` has them as `mind`, and the calls agent code made
     by API, counting only calls that reached the route. An input is applied when its game action was answered `Applied`, and refused when it
-    came back as a plumbing error or the broker refused it (no control, say); one whose application is unknown is neither, as in a step log.
+    came back as a plumbing error or the broker refused it (no control, say); one whose application is unknown is neither.
     `rate_limited_calls` are main-loop replies that failed with a refusal and model calls whose last answer was a 429 or 529: the agent
     waits out every refusal with the game frozen (`pause_events`) until its pause bound, so only a refusal it gave up on counts.
     `cost_usd` sums the recorded cost, None when nothing recorded one."""
@@ -119,7 +118,7 @@ class ProgrammingAgent:
             self.process.wait()
 
     def report(self, run_dir: Path) -> dict:
-        """The controller agent's fields, from the agent's records and trace, plus its jobs, REPL evaluations and PaperCut reports.
+        """Its turns, model calls, inputs and cost from the agent's records and trace, and its jobs, REPL evaluations and PaperCut reports.
         `agent_outcome` is how the main loop ended (`time`, `stopped` or `rate-limited`), None when the evaluator stopped it and it wrote no end."""
         records = self.runs_root / run_dir.name
         manifest_file = records / "records" / "manifest.json"

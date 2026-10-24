@@ -1,6 +1,6 @@
 # Runbook: Minecraft server on server-box, hidden client on the M4
 
-The old Clef loop and its check script have been removed. To check today's stack, run a short live eval (`python -m liveeval gold --seconds 60`). Historical setup notes remain in `docs/history/`.
+To check the stack, run a short live eval (`python -m liveeval early_game:3 --task table --seconds 60`). Historical setup notes remain in `docs/history/`.
 
 Current machine roles: the M4 is the client machine, server-box the server host, the M5 the inference host. Work lives almost entirely on server-box (`docs/PROGRAMMING_AGENT.md`, "Machines").
 
@@ -16,7 +16,7 @@ tools/mc.sh down         # stop the client, then the server (run.sh stop or the 
 tools/mc.sh status       # client launchd state, server state, bridge /health, client RSS, latest guard events, any breach
 tools/mc.sh logs [-f] [server|client|guard]   # server logs: console-paper.log in the server directory (over ssh, or on the M4), or the VM journal
 tools/mc.sh reset        # put lamo back at the spawn
-tools/mc.sh restart-client  # restart only the hidden client: launchctl kickstart -k on the Mac, client/linux/run.sh stop and start on Linux (compare does this when the player stays off)
+tools/mc.sh restart-client  # restart only the hidden client: launchctl kickstart -k on the Mac, client/linux/run.sh stop and start on Linux
 tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env: Paper jar (pinned, hash-checked), server.properties, whitelist, tracked config, lamo-telemetry jar. over ssh (server-box, VM): copies the tracked files there first. DIR defaults to $MC_SERVER_DIR/server and over ssh can be nothing else; safe to repeat
 ```
 
@@ -34,19 +34,16 @@ tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env
 
 `setup_instances.py` rewrites each instance's `mods/`, `config/lamo.json` and `options.txt`. The template `client/options.template.txt` lists only the settings that differ from the 1.21.11 defaults; the game fills in the rest and rewrites `options.txt` with every setting, so `client/sodium-min/options.txt` is not tracked. If the client keeps exiting with status 1, check `run/logs/client.log`; an old `clef-bridge` jar left in `mods/` is refused on purpose.
 
-## Score an agent live
+## Score the agent live
 
 ```sh
-python -m liveeval gold --seconds 60     # or lava or search; scores the async agent (label async)
-python -m liveeval cliff:12              # any <family>:<seed>; families: gold lava lava_side two_pools cliff search wall doorway step_beside
-python -m liveeval early_game:3 --task table|pickaxe [--human human_a]   # make a crafting table or a stone pickaxe, an agent or a human (docs/LIVE_TESTS.md, "Early-game tasks")
+python -m liveeval early_game:3 --task table|pickaxe [--human human_a]   # make a crafting table or a stone pickaxe, the programming agent or a human (docs/LIVE_TESTS.md)
 python -m liveeval restore               # put the arena back after a run that was cut short
-python -m liveeval timings logs/runs/<run-id>   # where a run's time went (timing traces, agent-ts README)
 ```
 
-It needs the stack up (`tools/mc.sh up`) and nothing but the standard library on the Python side. The agent runs from the repo root as `<command> "<objective>" --seconds N --log FILE`, so any agent that writes the step log and ends with `outcome: ...` can be scored. Scenarios, scoring and the arena lock are in `docs/LIVE_TESTS.md`.
+It needs the stack up (`tools/mc.sh up`) and nothing but the standard library on the Python side. The agent runs from `sandbox/` (`docs/LIVE_TESTS.md`, "The agent"). The scene, the scoring and the arena lock are in `docs/LIVE_TESTS.md`.
 
-Claude calls need `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` in the repo root `.env`. The default agent command loads that file with `bun --env-file=.env`, and `spatial ask` reads the same two variables for the Claude models. A variable already exported in the shell takes precedence over the `.env` file, so do not export `ANTHROPIC_BASE_URL` or `ANTHROPIC_API_KEY` in the shell.
+Claude calls need `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` in the repo root `.env`. The agent loads that file with `bun --env-file=../.env`, and `spatial ask` reads the same two variables for the Claude models. A variable already exported in the shell takes precedence over the `.env` file, so do not export `ANTHROPIC_BASE_URL` or `ANTHROPIC_API_KEY` in the shell.
 
 ## Inventory, container and crafting live check
 
@@ -65,18 +62,6 @@ The check takes the evaluator's arena lock, saves the arena through its normal c
 Every run creates a new directory under `logs/runs/` with `frames/`, screen snapshots, `actions.jsonl`, `checks.jsonl`, evaluator-only `fixture.jsonl` and `saved-player.json`, plus `summary.json`. `--out` must name a directory that does not exist. Credentials come from `run/bridge-token` and `run/site.env`; `--bridge` and `--token-file` can override the bridge connection. Do not run from a separate worktree with its own runtime files, because the lock and recovery records must be shared.
 
 Cleanup runs on ordinary failure and Ctrl-C. If the process is killed or the server/client disconnects during cleanup, keep `run/inventory-check.json`, the arena backup and both fixture barrels intact, then run `--restore` when the stack is healthy. Restore is repeatable after a partial item copy. The generic `python -m liveeval restore` and new arena runs refuse to restore while the inventory recovery record exists, because restoring the arena first would remove the barrels that hold the inventory copies. Run the inventory check's `--restore` first. The script refuses to start over any unrestored arena, inventory or respawn record. It does not recover unrelated live-eval records. Never delete the run logs to reset a failed check.
-
-## Compare agents over a suite
-
-```sh
-uv run --with pillow python -m liveeval sheet --suite v1       # contact sheet of the 20 start frames (logs/sheet-v1.png), Pillow only here
-python -m liveeval compare --suite v1 --arms liveeval/arms/async.json other.json --passes 2
-python -m liveeval report logs/compare/v1-async+other.jsonl
-```
-
-An arm is a JSON file with a `label` and optionally `agent_cmd` and `agent_args`; `liveeval/arms/` holds the mode arms, which run the agent of the checkout you run `compare` from. `compare` appends one row per attempt and resumes when you run the same command again, so a crash or a server drop costs only the run in flight. It waits up to 15 minutes for RCON and for `lamo`, restarts the hidden client once if `lamo` stays off, and stops with a message if the server stays down. A run with a model call answered 429 or 529 (not waited out under a pause) or ended as rate-limited, even if the agent returned a result, is recorded as not-run and costs no retry: `compare` waits (2 minutes, doubling up to 15) and runs it again, and stops after an hour of that. One pass of `v1` is 20 runs per arm at about 100 s each. How many runs a comparison needs is in `docs/LIVE_TESTS.md` ("Power note"). Run it from the M4 with the stack up; it takes the arena lock for each run.
-
-The agent's action mode is a flag too. `agent_args` takes `--mode cruise --instinct decider` (paid Perplexity Decider v1.2 calls, the default instinct), `--mode cruise --instinct decider-flash` (paid Decider Flash v1.2 calls, the same service and request, half the input price, recorded as `instinct-decider-flash`), `--mode cruise --instinct mercury` (paid Mercury Decide calls, the same service and request as the Decider, recorded as `instinct-mercury`) or `--mode cruise --instinct haiku`, or `--mode careful --movement sonnet|haiku`. In cruise, movement (`--movement`, Sonnet by default) also looks in at most every 5 s and may ask for careful; those calls go through the Claude endpoint like careful's and are recorded as `movement-review-sonnet|haiku`. With none the agent runs careful with Sonnet and makes no Decider call.
 
 ## Test bots
 
@@ -209,10 +194,10 @@ A set is one Paper server with its own world, ports, RCON password and arena, an
 ```sh
 tools/mc.sh --set lamo_b up | down | status | restart-client | sync-server | logs ...   # the set's server (run.sh) and client (client/linux/run.sh on a Linux host)
 client/linux/run.sh status --set lamo_b                                 # the set's player, port, node and token file; the other options override it
-python -m liveeval --set lamo_b gold:0 --seconds 60                     # the set's RCON, player, bridge, telemetry and arena lock (docs/LIVE_TESTS.md)
+python -m liveeval --set lamo_b early_game:3 --task table --seconds 60   # the set's RCON, player, bridge and arena lock (docs/LIVE_TESTS.md)
 ```
 
-`--set` comes first in `mc.sh` and liveeval and wins over `LAMO_SET`. Both export `LAMO_SET`, which `bench/site_env.py` and `client/linux/run.sh` read, so `bench/rcon.py`, `server/setup_server.py`, the telemetry fetch and every liveeval command (the agent's bridge flags, `sheet`'s frames, `compare`'s client restart) use the same set. Without either nothing changes.
+`--set` comes first in `mc.sh` and liveeval and wins over `LAMO_SET`. Both export `LAMO_SET`, which `bench/site_env.py` and `client/linux/run.sh` read, so `bench/rcon.py`, `server/setup_server.py`, the telemetry fetch and every liveeval command (the agent's bridge flags) use the same set. Without either nothing changes.
 
 The sets use the main server-box checkout's `run/`:
 
@@ -302,8 +287,6 @@ The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) a
 
 `tools/mc.sh reset` teleports the player (`client/player_name.txt`) back to the fixed open-plains spawn (900.5 77 101.5, yaw 0). `up` does this too.
 
-The Clef loop and its old check script were removed on 2026-10-20. Use a short live eval to check the controller agent (`python -m liveeval gold --seconds 60`).
-
 ## Set up a server
 
 One command makes a server directory from git plus `run/site.env`, on a Mac or a Linux host. The machine that holds the server needs Java 21, python3 and curl (and perl for `server/run.sh start`; the VM unit uses `run`). The machine that runs `tools/mc.sh` needs git, tar and a JDK for the plugin's Gradle build.
@@ -345,7 +328,7 @@ tools/mc.sh up                               # sets up the server directory, sta
 
 On the M4 that is all: the client reads the same `run/site.env`. For a server that another machine's client joins, start only the server (`tools/mc.sh sync-server`, then `server/run.sh start paper`) and point that machine's `run/site.env` at it. Give the overrides to `server/run.sh`, not to `tools/mc.sh`: `mc.sh` sources `run/site.env` after it reads your environment, so it would win. `run.sh` lets the environment win over `run/site.env`. Start that second server with the same variables: `SERVER_DIR=/tmp/s MC_SERVER_PORT=25566 MC_RCON_PORT=25576 MC_RCON_PASSWORD=<other> server/run.sh start paper`, and stop it with `SERVER_DIR=/tmp/s server/run.sh stop` (SIGTERM to the pid in that directory's `run.pid`; Paper saves the worlds). A new world is a new world: nothing syncs worlds. To carry the old one, copy `server/world*` into the new server directory before the first start, with Paper stopped.
 
-Scenes (`python -m liveeval ...`) do not need the old world files. They rebuild the whole arena box, and `save_world` and `restore_world` clone the box that is there, whatever it holds.
+Early-game runs (`python -m liveeval ...`) do not need the old world files. They rebuild the whole arena box, and `save_world` and `restore_world` clone the region that is there, whatever it holds.
 
 ## Server on server-box
 
@@ -392,7 +375,6 @@ source ~/lamo/env.sh
 export XDG_CONFIG_HOME=$LAMO/config XDG_RUNTIME_DIR=$LAMO/tmp/sbx/run    # no systemd user session, so podman keeps its runtime files here
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 nix develop    # from the repo root; pinned Bun, Python and Hegel's libstdc++
-(cd agent-ts && bun install)    # the broker imports agent-ts's code
 (cd sandbox && bun install)
 nix build .#sandbox-image --out-link "$LAMO/tmp/sandbox-runtime"
 nix build .#sandbox-probe-image --out-link "$LAMO/tmp/sandbox-probe"
@@ -431,7 +413,7 @@ When server-box is off or unreachable, the server can run on the M4. The client 
 
 The `run/site.env` keys for each host are in the table in "Switch the server host".
 
-Without `MC_SERVER_SSH`, `tools/mc.sh` runs this checkout's `server/run.sh` (paper) on the files in `$MC_SERVER_DIR/server`, as on the ssh host. `logs server` and the wait for `Done (` read `server/logs/console-paper.log`. liveeval reads the telemetry run file from `$MC_SERVER_DIR/server/plugins/LamoTelemetry/runs/` on disk. Java is found with `JAVA_HOME`, or `/usr/libexec/java_home -F -v 21`; with no JDK 21 `run.sh start` stops instead of taking another JDK.
+Without `MC_SERVER_SSH`, `tools/mc.sh` runs this checkout's `server/run.sh` (paper) on the files in `$MC_SERVER_DIR/server`, as on the ssh host. `logs server` and the wait for `Done (` read `server/logs/console-paper.log`. `bench/plugin_overhead.py` reads the telemetry run file from `$MC_SERVER_DIR/server/plugins/LamoTelemetry/runs/` on disk. Java is found with `JAVA_HOME`, or `/usr/libexec/java_home -F -v 21`; with no JDK 21 `run.sh start` stops instead of taking another JDK.
 
 Switch to or from the M4 as in "Switch the server host" (`run/site.env.m4` holds the M4 settings).
 

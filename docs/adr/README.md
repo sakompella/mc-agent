@@ -27,21 +27,18 @@ Rules:
 | [0015](human-approved/0015-live-eval.md) | Live scoring in a restored arena | user |
 | [0016](human-approved/0016-keep-adaptive-thinking.md) | Keep adaptive thinking at medium effort | user |
 | [0017](human-approved/0017-offline-eval-diagnostic-only.md) | The offline eval set is a diagnostic | user |
-| [0019](human-approved/0019-fast-controller-decider.md) | Instinct chooses a decision model by latency, quality and cost | user |
-| [0020](human-approved/0020-async-agent-only.md) | The async agent is the only agent; both earlier harnesses are removed | user |
-| [0021](human-approved/0021-mind-over-two-action-modes.md) | A mind over two action modes (cruise and careful) | user |
+| [0019](human-approved/0019-fast-controller-decider.md) | Fast decisions use the decision model chosen by latency, quality and cost | user |
+| [0020](human-approved/0020-async-agent-only.md) | One agent in the tree; earlier agents are removed and kept at tags | user |
 | [0022](human-approved/0022-no-guards-general-mechanisms-only.md) | No guards against mistakes; general mechanisms only | user |
 | [0023](human-approved/0023-simple-open-prompts-no-owner-framing.md) | Simple, open prompts with no owner or assistant framing | user |
-| [0024](human-approved/0024-chat-messages-are-events-for-the-mind.md) | Chat messages are events for the mind | user |
+| [0024](human-approved/0024-chat-messages-are-events-for-the-mind.md) | Chat messages are events for the agent | user |
 | [0025](human-approved/0025-kotlin-for-mod-and-server-plugins.md) | Kotlin for all JVM code, mixins included | user |
 | [0026](human-approved/0026-scripted-test-bots-may-read-game-state.md) | Scripted test bots for live tests may read game state | user |
 | [0027](human-approved/0027-textured-viewer-fed-by-the-mod.md) | A textured world viewer for the user, fed by the mod | user |
 | [0030](human-approved/0030-agent-sees-only-the-players-screen.md) | Fair-play capability limit; no F3 or privileged information; optional named height grid | user |
 | [0031](human-approved/0031-how-agents-work-in-this-repo.md) | How agents work in this repo: workers, cross-review, merges, commits | user |
-| [0033](human-approved/0033-chat-delivery-contract.md) | Each chat message reaches the mind once | user |
-| [0034](human-approved/0034-cruise-held-drive-two-slots.md) | Cruise: a held drive in two input slots | user |
-| [0035](human-approved/0035-opus-mind-mode-text-mind-actions-to-movement.md) | Opus is the mind by default; the mind knows the action mode; movement hears of the mind's direct actions | user |
-| [0037](human-approved/0037-mind-and-movement-switch-action-mode.md) | The mind and movement switch action mode; cruise reviews hear damage | user |
+| [0033](human-approved/0033-chat-delivery-contract.md) | Each chat message reaches the agent once | user |
+| [0034](human-approved/0034-cruise-held-drive-two-slots.md) | A held drive in two input slots | user |
 | [0039](human-approved/0039-gui-click-at-a-point.md) | GUI input may name a screen point or an inventory slot | user |
 | [0042](human-approved/0042-agent-writes-its-own-programs.md) | The agent writes its own programs over fair plumbing | user |
 | [0043](human-approved/0043-three-ai-apis.md) | Three AI APIs for agent code: clean-context LLM, typed decision, fork | user |

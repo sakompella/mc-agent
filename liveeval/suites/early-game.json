@@ -1,7 +1,0 @@
-{
- "name": "early-game",
- "layouts": [
-  {"family": "early_game", "seed": 3, "digest": "bb7e0ff966ff", "task": "table"},
-  {"family": "early_game", "seed": 3, "digest": "bb7e0ff966ff", "task": "pickaxe"}
- ]
-}

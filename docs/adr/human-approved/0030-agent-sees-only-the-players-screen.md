@@ -59,8 +59,8 @@ The effect of names on play is measured, as for the height grid: the switch is p
 
 ## Consequences
 
-Screen and HUD state from the client mod can route input (instinct or movement in the world, the GUI controller in menus) and can go into model requests as text hints. GUI input may name a point or an inventory slot that the mod turns into the same click (ADR-0039). Chat messages arrive as events when they're received, not as screen hints (ADR-0024). Every new input field must respect the fair-play limit and the bans above.
+Screen and HUD state from the client mod can route input and can go into model requests as text hints. GUI input may name a point or an inventory slot that the mod turns into the same click (ADR-0039). Chat messages arrive as events when they're received, not as screen hints (ADR-0024). Every new input field must respect the fair-play limit and the bans above.
 
 ## Evidence
 
-the rules list of 2026-10-09 (`git show cc21cc1:docs/OWNER_RULES.md`), docs/AGENT_DESIGN.md. Height-grid names: `mod/README.md` ("Height grid", "Crosshair"), `mod/src/main/kotlin/dev/lamo/ColumnNames.kt`, `agent-ts/src/height-grid.ts`.
+the rules list of 2026-10-09 (`git show cc21cc1:docs/OWNER_RULES.md`), `docs/AGENT_DESIGN.md` at tag `controller-agent-final`. Height-grid names: `mod/README.md` ("Height grid", "Crosshair"), `mod/src/main/kotlin/dev/lamo/ColumnNames.kt`, `sandbox/src/bridge/height-grid.ts`.

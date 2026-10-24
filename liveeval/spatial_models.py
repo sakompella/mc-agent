@@ -1,6 +1,6 @@
 """The models the spatial probe asks, each through the route the agent uses: the Decider on OpenRouter's alpha decisions
-route (ADR-0019, as in agent-ts/src/policy/decider.ts) and Claude through the Anthropic-compatible endpoint at
-ANTHROPIC_BASE_URL (agent-ts/src/claude.ts). Every model gets the same picture and the same question text. Keys are read
+route (ADR-0019, as in sandbox/src/models/decider.ts) and Claude through the Anthropic-compatible endpoint at
+ANTHROPIC_BASE_URL (sandbox/src/models/claude.ts). Every model gets the same picture and the same question text. Keys are read
 when a call is made and never logged.
 """
 

@@ -1,8 +1,8 @@
 import { createModels, createProvider, type Model, type Provider } from "@earendil-works/pi-ai";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { Type, type Static } from "typebox";
-import { claudeProvider } from "../../agent-ts/src/claude.ts";
-import { deciderProvider } from "../../agent-ts/src/policy/decider.ts";
+import { claudeProvider } from "./models/claude.ts";
+import { deciderProvider } from "./models/decider.ts";
 import type { AiOptions, ModelAlias } from "./ai.ts";
 import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
 

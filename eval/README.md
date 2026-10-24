@@ -33,7 +33,7 @@ Runs are resumable by case ID and prompt variant. The runner fingerprints model-
 
 ## Instinct variants and label versions
 
-The agent does not ask the eval's 9-action question. It asks its own movement question (`MOVEMENT_CHOICE_CRITERIA` and `INSTINCT_CHOICE_SET` in `agent-ts/src/policy/policy.ts`). Two variants ask that question instead, with the same perception questions, image and objective-only state as `base`: `instinct_v0` (the agent's 10 choices before `jump-forward`) and `instinct_v1` (adds `jump-forward` after `forward-medium`, the 11 choices the agent asks today). Existing variants' inputs are unchanged, so old result files still score the same.
+The controller agent did not ask the eval's 9-action question. It asked its own movement question (`MOVEMENT_CHOICE_CRITERIA` and `INSTINCT_CHOICE_SET` in `agent-ts/src/policy/policy.ts` at tag `controller-agent-final`). Two variants ask that question instead, with the same perception questions, image and objective-only state as `base`: `instinct_v0` (its 10 choices before `jump-forward`) and `instinct_v1` (adds `jump-forward` after `forward-medium`, the 11 choices it asked last). Existing variants' inputs are unchanged, so old result files still score the same.
 
 | Variant | Action question | Labels |
 |---|---|---|

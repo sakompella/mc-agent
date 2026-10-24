@@ -1,10 +1,10 @@
 {
   "name": "mc-agent-tampering-lint",
   "private": true,
-  "description": "Lint tooling only. The package is agent-ts/.",
+  "description": "Lint tooling only.",
   "type": "module",
   "scripts": {
-    "lint": "oxlint agent-ts sandbox mcsdk testbots viewer"
+    "lint": "oxlint sandbox mcsdk testbots viewer"
   },
   "devDependencies": {
     "@oxlint/plugins": "1.87.0",

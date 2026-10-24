@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { appendFileSync } from "node:fs";
-import { RATE_LIMIT_POLICY, type RateLimitPolicy, type Refusal, rateLimitedFetch } from "../../agent-ts/src/rate-limit.ts";
-import { inModelCall, noTrace } from "../../agent-ts/src/trace.ts";
+import { RATE_LIMIT_POLICY, type RateLimitPolicy, type Refusal, rateLimitedFetch } from "./models/rate-limit.ts";
+import { inModelCall, noTrace } from "./models/trace.ts";
 
-/** A line of the run's `rate-limits.jsonl`: the lines of these kinds in the controller agent's `events.jsonl`, which the evaluator follows (`liveeval/pause.py`). */
+/** A line of the run's `rate-limits.jsonl`: the lines the evaluator follows (`liveeval/pause.py`). */
 export type PauseLine =
 	| { kind: "rate-limit-wait"; service: string; status: number; wait_ms: number; retry_after_ms: number | null }
 	| { kind: "rate-limit-resume"; paused_ms: number }
@@ -72,7 +72,7 @@ const attempt: typeof globalThis.fetch = Object.assign(
 
 /**
  * The run's one rate-limit pause, shared by every model call of the run: the main loop's and the broker's. A 429 or 529 is waited out and
- * the request sent again (agent-ts's `rateLimitedFetch`), and the run is paused from the first refusal until the last wait ends. Each wait,
+ * the request sent again (`rateLimitedFetch`, `models/rate-limit.ts`), and the run is paused from the first refusal until the last wait ends. Each wait,
  * the resume and a give-up are lines of `file`, in the order they happen: a wait's once `effects.pause` has held input back, the resume's
  * before `effects.resume`. A pause that could not hold input back is given up on at its first wait.
  * `fetchAs(service, call)` is the fetch of the model calls of `service`, each attempt limited as `call` says.

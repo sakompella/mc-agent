@@ -22,4 +22,4 @@ The current input format, screen identity check and refusal reporting are docume
 
 ## Evidence
 
-`mod/src/main/kotlin/dev/lamo/GuiClick.kt`, `ScreenIdentity.kt`, `agent-ts/src/live/bridge-port.ts`, `agent-ts/test/live.test.ts`, `docs/CONTROL_CONTRACT.md`.
+`mod/src/main/kotlin/dev/lamo/GuiClick.kt`, `ScreenIdentity.kt`, `sandbox/src/bridge/bridge-port.ts`, `sandbox/test/bridge-port.test.ts`.

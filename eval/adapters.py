@@ -20,8 +20,8 @@ D1_MODELS = {
 
 VARIANTS = ("base", "compact", "explicit")
 
-# The agent's instinct question as it is on main (agent-ts/src/policy/classifier.ts MOVEMENT_QUESTIONS and
-# policy.ts MOVEMENT_CHOICE_CRITERIA), copied in the agent's order. The agent also sends the screen, what is held
+# The controller agent's instinct question as at tag controller-agent-final (agent-ts/src/policy/classifier.ts MOVEMENT_QUESTIONS
+# and policy.ts MOVEMENT_CHOICE_CRITERIA), copied in the agent's order. The agent also sends the screen, what is held
 # and the last outcomes; the eval sends the objective only, as base does.
 INSTINCT_QUESTION = "Which one short control best follows the instruction in this picture?"
 INSTINCT_CHOICES = {
@@ -342,7 +342,7 @@ HAIKU_SYSTEM = (
 
 
 def haiku_request(request):
-    """The body `haikuRequest` in agent-ts/src/policy/haiku-mock.ts sends: structured output, thinking off."""
+    """The body `haikuRequest` in agent-ts/src/policy/haiku-mock.ts sent at tag controller-agent-final: structured output, thinking off."""
     questions = request["questions"]
     if any(q["type"] != "choice" for q in questions.values()):
         raise ValueError("the Haiku backend answers choice questions only")

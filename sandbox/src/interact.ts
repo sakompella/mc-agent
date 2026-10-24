@@ -1,6 +1,6 @@
-import type { ClickTarget, TapKey } from "../../agent-ts/src/domain.ts";
-import { type ControlFence, observationId } from "../../agent-ts/src/ids.ts";
-import type { ScreenState, SlotGroup as AgentSlotGroup } from "../../agent-ts/src/screen.ts";
+import type { ClickTarget, TapKey } from "./bridge/domain.ts";
+import { type ControlFence, observationId } from "./bridge/ids.ts";
+import type { ScreenState, SlotGroup as AgentSlotGroup } from "./bridge/screen.ts";
 import type * as sdk from "../../mcsdk/src/interact.ts";
 import { type Static, Type } from "typebox";
 import { type Game, ONE_SHOT_MS } from "./game.ts";

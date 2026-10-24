@@ -1,7 +1,8 @@
 """The index of run directories: `logs/runs/index.jsonl`, one line per run, keyed by `run_id`.
 
-The agent (`agent-ts/src/manifest.ts`) writes `manifest.json` in a run directory and appends the run's line when the
-run ends. The evaluator adds `result.json` and calls `reindex`, which puts the result summary on the line. The
+The controller agent (`agent-ts/src/manifest.ts` at tag `controller-agent-final`) wrote `manifest.json` in its run
+directories and appended each run's line when the run ended, and the evaluator added `result.json` and called `reindex`,
+which puts the result summary on the line. Programming agent runs keep their own records and are not indexed here. The
 archive tool marks packed runs with `archived`. Writers replace a known line and append a new one, so nobody
 rewrites the lines of other runs.
 
@@ -43,7 +44,7 @@ def dir_bytes(path: Path) -> int:
 
 
 def entry_from_manifest(manifest: dict, bytes_: int | None = None) -> dict:
-    """The index line of a manifest. `agent-ts/src/manifest.ts` `indexEntry` builds the same line, and the fixtures in `tools/fixtures/` pin both."""
+    """The index line of a manifest, the line the controller agent's `indexEntry` built; the fixtures in `tools/fixtures/` pin it."""
     model = manifest.get("model") or {}
     thinking = (model.get("request_fields") or {}).get("thinking") or {}
     git = manifest.get("git") or {}

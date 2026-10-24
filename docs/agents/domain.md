@@ -23,7 +23,7 @@ Single-context repo (most repos):
 │   │   └── 0030-agent-sees-only-the-players-screen.md
 │   └── ai-approved/
 │       └── 0012-hidden-fabric-client.md
-└── agent-ts/, liveeval/, mod/, server/, ...
+└── sandbox/, liveeval/, mod/, server/, ...
 ```
 
 This repo is single-context.
