@@ -15,7 +15,7 @@ Layout in one line each:
 - `liveeval/` is the Python evaluator. It scores the programming agent or a human on early-game tasks in the real game (`python -m liveeval early_game:0 --task table`). `eval/` is the offline eval set (a diagnostic, ADR-0017).
 - `mod/` is the `lamo` bridge mod, `client/` the hidden client's instance setup, `tools/` the stack supervisor (`tools/mc.sh`) and the guard.
 - `server/` and `server-plugin/` are the Paper server setup and its telemetry plugin; `bench/` has the server and renderer benchmarks.
-- `testbots/` are scripted players for live tests, `viewer/` the user's 3D viewer.
+- `testbots/` are scripted players for live tests, `viewer/` the user's 3D viewer, `run-viewer/` the user's page for watching or replaying a programming-agent run.
 
 Setup each clone with `git config core.hooksPath tools/git-hooks` from the repo root. See `RUNBOOK.md`, "Git hooks", for dependency refresh and staged checks.
 
@@ -26,6 +26,7 @@ nix develop
 python -m unittest discover -s liveeval/tests -t .
 (cd sandbox && bun install && bun run check && bun test --timeout 60000)   # the container tests skip without podman; see sandbox/README.md
 (cd tools && python -m unittest discover -s . -p "test_*.py")
+(cd run-viewer && python -m unittest)
 (cd mod && ./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build)   # after mod changes
 ```
 

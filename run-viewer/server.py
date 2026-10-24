@@ -1,0 +1,87 @@
+"""Serves the run viewer: one page per programming-agent run, read from its records, live runs included (README.md)."""
+
+import argparse
+import json
+import re
+import threading
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+import records
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+PAGES = {"/": ("index.html", "text/html; charset=utf-8"), "/code-display.js": ("code-display.js", "text/javascript; charset=utf-8")}
+RUN_PATH = re.compile(r"^/api/runs/([^/]+)$")
+FRAME_PATH = re.compile(r"^/api/runs/([^/]+)/frames/([0-9a-f]{64})$")
+
+
+def handler(runs_root: Path, evals_root: Path) -> type[BaseHTTPRequestHandler]:
+    def run_dirs(run_id: str) -> tuple[Path, Path] | None:
+        run_dir = runs_root / run_id
+        if run_id in {".", ".."} or "/" in run_id or not records.is_run(run_dir):
+            return None
+        return run_dir, evals_root / run_id
+
+    class Handler(BaseHTTPRequestHandler):
+        def send(self, status: HTTPStatus, body: bytes, content_type: str, headers: dict[str, str] | None = None) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def json(self, value: object, headers: dict[str, str] | None = None) -> None:
+            self.send(HTTPStatus.OK, json.dumps(value).encode(), "application/json", headers)
+
+        def do_GET(self) -> None:
+            path = unquote(urlsplit(self.path).path)
+            if path in PAGES:
+                name, content_type = PAGES[path]
+                self.send(HTTPStatus.OK, (HERE / name).read_bytes(), content_type, {"Cache-Control": "no-cache"})
+            elif path == "/api/runs":
+                self.json(records.list_runs(runs_root, evals_root))
+            elif (match := FRAME_PATH.match(path)) and (dirs := run_dirs(match[1])):
+                png = records.frame_png(dirs[0] / "records" / "blobs", match[2])
+                if png is None:
+                    self.send(HTTPStatus.NOT_FOUND, b"no such frame", "text/plain")
+                else:
+                    self.send(HTTPStatus.OK, png, "image/png", {"Cache-Control": "public, max-age=31536000, immutable"})
+            elif (match := RUN_PATH.match(path)) and (dirs := run_dirs(match[1])):
+                tag = f'"{records.version(*dirs)}"'
+                if self.headers.get("If-None-Match") == tag:
+                    self.send(HTTPStatus.NOT_MODIFIED, b"", "application/json", {"ETag": tag})
+                else:
+                    self.json(records.read_run(*dirs), {"ETag": tag, "Cache-Control": "no-cache"})
+            else:
+                self.send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    return Handler
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", action="append", required=True, help="an address to listen on; repeat for more")
+    parser.add_argument("--port", type=int, default=8771)
+    parser.add_argument("--runs-root", type=Path, default=REPO / "logs" / "programming-runs")
+    parser.add_argument("--evals-root", type=Path, default=REPO / "logs" / "runs")
+    args = parser.parse_args()
+    servers = [ThreadingHTTPServer((host, args.port), handler(args.runs_root, args.evals_root)) for host in args.host]
+    for server in servers:
+        print(f"run viewer on http://{server.server_address[0]}:{server.server_address[1]}/", flush=True)
+    threads = [threading.Thread(target=server.serve_forever) for server in servers]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+
+if __name__ == "__main__":
+    main()

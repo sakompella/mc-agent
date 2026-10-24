@@ -23,6 +23,7 @@ Other places to look:
 - `../sandbox/README.md` has the agent (`agent`), the sandbox launcher, the broker, `program run` and the seccomp profile pin; `../mcsdk/README.md` the SDK's calls and errors.
 - `../server/PAPER_CONFIG.md` lists every Paper setting changed and why.
 - `../viewer/README.md` has the 3D viewer page that draws the viewer feed.
+- `../run-viewer/README.md` has the page that shows a programming-agent run, live or replayed.
 - `../testbots/README.md` has the scripted test bots.
 - `../eval/README.md` and `../eval/DECISION_MODELS.md` have the offline eval set and every decision model tried.
 - `../bench/RESULTS.md` has the renderer and server benchmarks.

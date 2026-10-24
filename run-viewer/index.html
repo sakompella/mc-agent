@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run viewer</title>
+<!-- Layout and palette after claude-paint's studio viewer (https://github.com/aliceisjustplaying/claude-paint, studio/, MIT, (c) 2026 alice). -->
+<style>
+  :root {
+    color-scheme: dark;
+    --bg:#0b0b0d; --panel:#111114; --panel2:#16161b; --line:#1f1f26;
+    --fg:#f0f0f2; --soft:#d4d4da; --dim:#aeaeb6; --faint:#85858e;
+    --acc:#f2b865; --live:#e0564f; --blue:#7d9fd4; --ok:#8fcf8a; --bad:#e0564f;
+    --eval:#c792ea; --evalbg:#1a1420;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing:border-box } html, body { height:100% } [hidden] { display:none !important }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.5 -apple-system, system-ui, sans-serif; display:grid;
+         grid-template-rows:auto minmax(0,1fr) auto; overflow:hidden }
+  * { scrollbar-color:#27272e transparent }
+  button, select { font:inherit; font-size:13px; color:var(--soft); background:var(--panel2); border:1px solid var(--line); border-radius:7px; padding:4px 10px; cursor:pointer }
+  button:hover, select:hover { color:var(--fg); border-color:#30303a }
+
+  header { display:flex; align-items:center; gap:14px; padding:8px 14px; background:var(--panel); border-bottom:1px solid var(--line); min-width:0 }
+  #who { min-width:0; max-width:46vw; display:flex; align-items:baseline; gap:8px; text-align:left }
+  #who .t { font-weight:600; color:var(--fg); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  #who .m { font-size:12px; color:var(--dim); white-space:nowrap }
+  #doing { flex:1; min-width:0; color:var(--dim); font:13px var(--mono); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  #stats { flex:none; display:flex; gap:16px; font-size:12px; color:var(--dim) } #stats b { color:var(--fg); font:600 14px var(--mono) }
+  #badge { flex:none; font-size:11px; font-weight:700; letter-spacing:.12em; padding:3px 10px; border-radius:999px; border:1px solid var(--line) }
+  #badge:empty { display:none }
+  #badge.live { color:#fff; background:var(--live); border-color:var(--live) }
+  #badge.replay { color:var(--blue); border-color:#2b3b58 }
+  #clock { flex:none; font:18px var(--mono); font-variant-numeric:tabular-nums }
+
+  main { display:grid; grid-template-columns:minmax(0,46fr) minmax(0,54fr); min-height:0 }
+  main > *, #right > * { min-width:0 }
+  .pane { min-height:0; display:flex; flex-direction:column; border-right:1px solid var(--line) }
+  .pane > h4 { margin:0; padding:8px 14px 6px; font-size:11px; font-weight:600; letter-spacing:.14em; color:var(--dim); text-transform:uppercase; display:flex; gap:10px; align-items:baseline }
+  .pane > h4 .meta { text-transform:none; letter-spacing:0; font:12px var(--mono); color:var(--faint); overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+  #code { flex:1 1 60%; min-height:0; overflow:auto; background:var(--panel); font:12.5px/1.55 var(--mono); padding:6px 0 }
+  .code-line { display:flex; white-space:pre } .code-line.new { background:#1f2a1d }
+  .code-line { white-space:normal } .ln { flex:none; width:3.2em; padding-right:10px; text-align:right; color:#4b4b55; user-select:none } .src { color:var(--soft); white-space:pre-wrap; overflow-wrap:anywhere; min-width:0 }
+  .k { color:#c792ea } .s { color:#c3e88d } .n { color:#f78c6c } .c { color:#6b6b78; font-style:italic } .f { color:#82aaff } .m { color:#ffcb6b }
+  #out { flex:1 1 40%; min-height:0; overflow:auto; margin:0; padding:8px 14px; font:12px/1.5 var(--mono); color:var(--soft); white-space:pre-wrap; overflow-wrap:anywhere; border-top:1px solid var(--line) }
+  #out .err { color:var(--bad) } #out .log { color:var(--dim) } #out .lbl { color:var(--faint); font-size:11px; letter-spacing:.1em }
+  .ok { color:var(--ok) } .bad { color:var(--bad) }
+
+  #right { display:grid; grid-template-rows:minmax(0,58fr) minmax(0,42fr); min-height:0 }
+  #view { position:relative; min-height:0; background:#000; display:flex; align-items:center; justify-content:center }
+  #view > img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain }
+  #cap { position:absolute; left:10px; top:8px; font-size:12px; padding:2px 8px; border-radius:6px; background:rgba(0,0,0,.65); color:var(--soft) }
+  #cap.look { color:#111; background:var(--acc); font-weight:600 }
+  #inset { position:absolute; right:10px; bottom:10px; width:24%; border:2px solid var(--acc); border-radius:4px; background:#000 }
+  #inset img { display:block; width:100% } #inset b { position:absolute; left:4px; top:2px; font-size:10px; color:#111; background:var(--acc); padding:0 5px; border-radius:3px }
+  #nopic { color:var(--faint) }
+  #words { min-height:0; overflow:auto; padding:6px 16px 14px; border-top:1px solid var(--line) }
+  .w { margin:8px 0; color:var(--fg); white-space:pre-wrap; overflow-wrap:anywhere }
+  .w .tm { font:11px var(--mono); color:var(--faint); margin-right:8px; cursor:pointer }
+  .w.th { color:var(--dim); font-style:italic; border-left:2px solid #34343e; padding-left:10px }
+  .w.user { color:var(--acc) } .w.user::before { content:"user  "; font:11px var(--mono); color:var(--faint) }
+  .chip { display:inline-block; font:11.5px var(--mono); color:var(--soft); background:var(--panel2); border:1px solid var(--line); border-radius:6px; padding:0 7px; margin:2px 4px 2px 0; cursor:pointer; max-width:calc(100% - 48px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom }
+  .chip.look { border-color:#5b4a2c; color:var(--acc) } .chip.fail { border-color:#5a2a28; color:var(--bad) }
+  details.w summary { cursor:pointer; color:var(--soft) } details.w pre { white-space:pre-wrap; font:12px var(--mono); color:var(--dim); margin:4px 0 }
+
+  footer { background:var(--panel); border-top:1px solid var(--line); padding:6px 14px 8px; display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 14px; align-items:center }
+  #evaluator { grid-column:1 / -1; display:flex; gap:12px; align-items:center; background:var(--evalbg); border:1px dashed #4a3560; border-radius:7px; padding:4px 10px; font-size:12.5px; color:var(--soft); min-width:0; overflow:hidden; white-space:nowrap }
+  #evaluator .lbl { color:var(--eval); font-size:10.5px; font-weight:700; letter-spacing:.12em }
+  .ms { font:12px var(--mono); color:var(--faint) } .ms.got { color:var(--eval) }
+  #controls { display:flex; gap:6px; align-items:center }
+  #track { position:relative; height:58px; cursor:pointer; user-select:none }
+  #track .bar { position:absolute; left:0; right:0; top:38px; height:8px; background:#1c1c22; border-radius:4px }
+  #track .fill { position:absolute; left:0; top:38px; height:8px; background:#3a3a46; border-radius:4px }
+  #track .tick { position:absolute; top:36px; width:1px; height:12px; background:#5e5e6d }
+  #track .tick.look { background:var(--acc); top:48px; height:6px }
+  #track .tick.code { background:var(--blue); top:32px; height:6px }
+  #track .mark { position:absolute; top:2px; transform:translateX(-50%); font:10.5px var(--mono); color:var(--eval); white-space:nowrap }
+  #track .mark.end { transform:translateX(-100%) } #track .mark.end::after { left:100% }
+  #track .mark::after { content:""; position:absolute; left:50%; top:14px; width:2px; height:32px; background:var(--eval) }
+  #track .mark.low { top:14px } #track .mark.low::after { top:13px; height:20px }
+  #head { position:absolute; top:28px; width:2px; height:30px; background:var(--fg); transform:translateX(-1px); pointer-events:none }
+
+  #picker { position:fixed; z-index:5; top:48px; left:12px; width:min(1100px, calc(100vw - 24px)); max-height:calc(100vh - 64px); overflow:auto; background:#17171c; border:1px solid #33333d; border-radius:10px; padding:8px 12px 12px; box-shadow:0 16px 48px rgba(0,0,0,.65) }
+  #picker table { width:100%; border-collapse:collapse; font-size:13px }
+  #picker th { text-align:left; font-size:11px; color:var(--dim); font-weight:600; letter-spacing:.08em; padding:4px 8px; position:sticky; top:-8px; background:#17171c }
+  #picker td { padding:4px 8px; border-top:1px solid var(--line); white-space:nowrap; font-variant-numeric:tabular-nums }
+  #picker tr.run { cursor:pointer } #picker tr.run:hover td { background:#202027 } #picker tr.on td { background:#221e17 }
+  #picker .id { font:12px var(--mono); color:var(--soft) } .lv { color:var(--live); font-weight:700 }
+</style>
+<script src="code-display.js"></script>
+</head>
+<body>
+<header>
+  <button id="who" title="Pick a run"><span class="t">Pick a run</span><span class="m"></span></button>
+  <div id="doing"></div>
+  <div id="stats"></div>
+  <span id="badge"></span>
+  <span id="clock">0:00</span>
+</header>
+<main>
+  <section class="pane">
+    <h4>Code <span class="meta" id="codemeta"></span></h4>
+    <div id="code"></div>
+    <pre id="out"></pre>
+  </section>
+  <section id="right">
+    <div id="view"><img id="img" alt="" hidden><span id="nopic">no frame yet</span><span id="cap" hidden></span><div id="inset" hidden><b>last look</b><img alt=""></div></div>
+    <div class="pane"><h4>Words</h4><div id="words"></div></div>
+  </section>
+</main>
+<footer>
+  <div id="evaluator" hidden></div>
+  <div id="controls">
+    <button id="play" title="Play or pause (space)">▶</button>
+    <select id="speed" title="Playback speed"><option>1</option><option>2</option><option selected>5</option><option>10</option><option>30</option></select>
+  </div>
+  <div id="track"><div class="bar"></div><div class="fill"></div><div id="head"></div></div>
+</footer>
+<div id="picker" hidden></div>
+<script>
+const { esc, codeHTML } = CodeDisplay;
+const $ = id => document.getElementById(id);
+const clockText = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const frameUrl = name => `/api/runs/${encodeURIComponent(run.id)}/frames/${name}`;
+const summarize = v => v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v, null, 1);
+
+let run = null, etag = null, t = 0, playing = false, following = false, lastFrameAt = null;
+const journal = [];
+
+function end() { return run.endedAt ?? Math.max(Date.now(), run.moments.at(-1)?.at ?? run.startedAt); }
+function lastBefore(kinds, at) { let found = null; for (const m of run.moments) { if (m.at > at) break; if (kinds.has(m.kind)) found = m; } return found; }
+function before(kind, at) { return run.moments.filter(m => m.kind === kind && m.at <= at); }
+
+async function showPicker() {
+  const runs = await (await fetch('/api/runs')).json();
+  const rows = runs.map(r => {
+    const size = r.frameSize ? `${r.frameSize.width}x${r.frameSize.height}` : '';
+    const result = r.done ? `done ${clockText(r.timeToDoneS * 1000)}` : r.end ?? '';
+    return `<tr class="run${run && r.id === run.id ? ' on' : ''}" data-id="${esc(r.id)}"><td>${new Date(r.startedAt).toLocaleString()}</td><td class="id">${esc(r.id)}</td>
+      <td>${esc(r.task ?? r.objective ?? '')}</td><td>${esc(r.set ?? '')}</td><td>${size}</td><td>${r.status === 'running' ? '<span class="lv">LIVE</span>' : esc(result)}</td></tr>`;
+  }).join('');
+  $('picker').innerHTML = `<table><tr><th>STARTED</th><th>RUN</th><th>TASK</th><th>SET</th><th>FRAME</th><th>RESULT</th></tr>${rows}</table>`;
+  $('picker').hidden = false;
+}
+$('who').onclick = () => $('picker').hidden ? showPicker() : ($('picker').hidden = true);
+$('picker').onclick = e => { const row = e.target.closest('tr.run'); if (row) { $('picker').hidden = true; open(row.dataset.id, null); } };
+
+async function open(id, atSeconds) {
+  const url = new URL(location.href); url.searchParams.set('run', id); url.searchParams.delete('t'); history.replaceState(null, '', url);
+  run = null; etag = null; playing = false;
+  await load(id);
+  t = atSeconds == null ? (run.status === 'running' ? end() : run.startedAt) : run.startedAt + atSeconds * 1000;
+  following = run.status === 'running' && atSeconds == null;
+  render();
+}
+
+async function load(id) {
+  const res = await fetch(`/api/runs/${encodeURIComponent(id)}`, { headers: etag ? { 'If-None-Match': etag } : {} });
+  if (res.status === 304) return false;
+  etag = res.headers.get('ETag');
+  run = await res.json();
+  buildRun();
+  return true;
+}
+
+function buildRun() {
+  const ev = run.evaluator;
+  $('who').querySelector('.t').textContent = run.id;
+  const size = run.frameSize ? `${run.frameSize.width}x${run.frameSize.height}` : '';
+  $('who').querySelector('.m').textContent = [run.objective, run.model, run.set, size].filter(Boolean).join(' · ') + ' ▾';
+  $('badge').textContent = run.status === 'running' ? 'LIVE' : 'REPLAY';
+  $('badge').className = run.status === 'running' ? 'live' : 'replay';
+  journal.length = 0;
+  const words = $('words'); words.innerHTML = '';
+  for (const m of run.moments) {
+    const node = wordNode(m);
+    if (!node) continue;
+    node.dataset.at = m.at; node.hidden = true;
+    const time = document.createElement('span'); time.className = 'tm'; time.textContent = clockText(m.at - run.startedAt);
+    node.prepend(time);
+    words.append(node); journal.push(node);
+  }
+  const span = end() - run.startedAt;
+  const pos = at => `${Math.min(100, Math.max(0, (at - run.startedAt) / span * 100))}%`;
+  const track = $('track');
+  track.querySelectorAll('.tick, .mark').forEach(n => n.remove());
+  const add = (cls, at, text) => { const n = document.createElement('div'); n.className = cls; n.style.left = pos(at); if (text) n.textContent = text; n.title = clockText(at - run.startedAt) + (text ? ` ${text}` : ''); track.append(n); };
+  for (const m of run.moments) {
+    if (m.kind === 'turn') add('tick', m.at);
+    else if (m.kind === 'look') add('tick look', m.at);
+    else if (m.kind === 'eval' || m.kind === 'job') add('tick code', m.at);
+  }
+  let lastMark = -1;
+  for (const ms of ev?.milestones ?? []) {
+    const at = (ms.at - run.startedAt) / span;
+    add(`mark${at > 0.9 ? ' end' : ''}${at - lastMark < 0.08 ? ' low' : ''}`, ms.at, ms.name.replaceAll('_', ' '));
+    lastMark = at - lastMark < 0.08 ? -1 : at;
+  }
+  $('evaluator').hidden = !ev;
+}
+
+function wordNode(m) {
+  const div = cls => { const n = document.createElement('div'); n.className = `w ${cls}`; return n; };
+  const chip = (cls, text) => `<span class="chip ${cls}" data-at="${m.at}">${esc(text)}</span>`;
+  if (m.kind === 'user') { const n = div('user'); n.append(m.text); return n; }
+  if (m.kind === 'words') {
+    const n = div(m.text ? '' : 'th');
+    n.innerHTML = (m.thinking && m.text ? `<div class="w th">${esc(m.thinking)}</div>` : '') + esc(m.text || m.thinking);
+    return n;
+  }
+  if (m.kind === 'eval') { const n = div(''); n.innerHTML = chip(m.ok ? '' : 'fail', `repl_eval${m.takeControl ? ' (control)' : ''}: ${m.code.split('\n')[0]}`); return n; }
+  if (m.kind === 'look') { const n = div(''); n.innerHTML = chip('look', `${m.via}: ${m.label}`); return n; }
+  if (m.kind === 'job') { const n = div(''); n.innerHTML = chip(m.state === 'failed' ? 'fail' : '', `job ${m.program ?? m.job}: ${m.state}`); return n; }
+  if (m.kind === 'tool') {
+    const n = document.createElement('details'); n.className = 'w';
+    n.innerHTML = `<summary>${chip(m.ok ? '' : 'fail', `${m.name} ${JSON.stringify(m.args)}`)}</summary><pre>${esc(m.result)}</pre>`;
+    return n;
+  }
+  if (m.kind === 'llm') {
+    const n = document.createElement('details'); n.className = 'w';
+    let prompt = m.prompt; try { prompt = JSON.parse(m.prompt).prompt ?? m.prompt; } catch {}
+    n.innerHTML = `<summary>${chip(m.status === 'ok' ? '' : 'fail', `${m.name} (${m.alias}): ${prompt ?? ''}`)}</summary><pre>${esc(m.answer ?? m.status)}</pre>`;
+    return n;
+  }
+  return null;
+}
+
+function renderCode(at) {
+  const m = lastBefore(new Set(['eval', 'job']), at);
+  if (!m) { $('code').innerHTML = ''; $('out').textContent = ''; $('codemeta').textContent = ''; return; }
+  const codes = run.moments.filter(x => x.kind === 'eval' || x.kind === 'job');
+  const i = codes.indexOf(m);
+  const running = m.end == null || m.end > at;
+  const prev = codes.slice(0, i).reverse().find(x => x.kind === m.kind);
+  if ($('code').dataset.at !== String(m.at)) {
+    $('code').innerHTML = codeHTML(m.kind === 'eval' ? m.code : m.source ?? '(the job\'s source was not recorded)', m.kind === 'eval' ? prev?.code : prev?.source);
+    $('code').dataset.at = m.at;
+  }
+  const status = running ? 'running' : m.kind === 'eval' ? (m.ok ? 'ok' : 'error') : m.state;
+  const took = m.end != null ? ` · ${((m.end - m.at) / 1000).toFixed(1)} s` : '';
+  $('codemeta').innerHTML = `${m.kind === 'eval' ? 'repl_eval' : `job ${esc(m.program ?? m.job)}`} ${i + 1}/${codes.length} · <span class="${status === 'ok' || status === 'running' || status === 'done' ? 'ok' : 'bad'}">${status}</span>${took}${m.takeControl ? ' · takeControl' : ''}`;
+  const parts = [];
+  if (running) parts.push('<span class="lbl">RUNNING</span>');
+  else if (m.kind === 'eval') {
+    if (m.logs?.length) parts.push('<span class="lbl">LOGS</span>\n' + m.logs.map(l => `<span class="log">${esc(summarize(l))}</span>`).join('\n'));
+    if (m.error) parts.push(`<span class="lbl">ERROR</span>\n<span class="err">${esc(summarize(m.error))}</span>`);
+    parts.push('<span class="lbl">RESULT</span>\n' + esc(summarize(m.result)));
+  } else {
+    if (m.endReason) parts.push(`<span class="lbl">ENDED</span>\n<span class="err">${esc(m.endReason)}</span>`);
+    for (const stream of ['stdout', 'stderr', 'log']) if (m[stream]) parts.push(`<span class="lbl">${stream.toUpperCase()}</span>\n${esc(m[stream])}`);
+  }
+  $('out').innerHTML = parts.join('\n\n');
+}
+
+function renderView(at) {
+  const m = lastBefore(new Set(['look', 'frame']), at);
+  $('nopic').hidden = !!m; $('img').hidden = !m; $('cap').hidden = !m;
+  if (!m) { $('inset').hidden = true; return; }
+  if (lastFrameAt !== m.at) { $('img').src = frameUrl(m.image); lastFrameAt = m.at; }
+  const look = m.kind === 'look' ? m : lastBefore(new Set(['look']), at);
+  $('cap').className = m.kind === 'look' ? 'look' : '';
+  $('cap').textContent = m.kind === 'look' ? `the agent looked at this · ${m.via}` : `newest observed frame · ${clockText(m.at - run.startedAt)} · the model did not see it`;
+  $('inset').hidden = m.kind === 'look' || !look;
+  if (look && m.kind !== 'look') { const img = $('inset').querySelector('img'); const src = frameUrl(look.image); if (!img.src.endsWith(src)) img.src = src; }
+}
+
+function renderWords(at) {
+  let atBottom = $('words').scrollHeight - $('words').scrollTop - $('words').clientHeight < 40;
+  let changed = false;
+  for (const node of journal) { const hide = +node.dataset.at > at; if (node.hidden !== hide) { node.hidden = hide; changed = true; } }
+  if (changed && (atBottom || playing || following)) $('words').scrollTop = $('words').scrollHeight;
+}
+
+function renderStats(at) {
+  const turns = before('turn', at), calls = before('llm', at);
+  const cost = [...turns, ...calls].reduce((sum, m) => sum + (m.cost || 0), 0);
+  const tokens = [...turns, ...calls].reduce((sum, m) => sum + Object.values(m.tokens || {}).reduce((a, b) => a + b, 0), 0);
+  $('stats').innerHTML = `<span>turns <b>${turns.length}</b></span><span>model calls <b>${calls.length}</b></span><span>tokens <b>${(tokens / 1000).toFixed(0)}k</b></span><span>spend <b>$${cost.toFixed(2)}</b></span>`;
+  const now = lastBefore(new Set(['eval', 'job', 'tool', 'look', 'llm', 'words']), at);
+  $('doing').textContent = now ? `${clockText(now.at - run.startedAt)} ${now.kind === 'words' ? (now.text || now.thinking).split('\n')[0] : now.kind === 'eval' ? 'repl_eval ' + now.code.split('\n')[0] : now.name ?? now.via ?? now.program ?? now.kind}` : '';
+}
+
+function renderEvaluator(at) {
+  const ev = run.evaluator; if (!ev) return;
+  const milestones = ev.milestones.map(ms => `<span class="ms${ms.at <= at ? ' got' : ''}">${esc(ms.name)} ${clockText(ms.at - run.startedAt)}</span>`).join(' ');
+  const outcome = ev.done ? `done in ${clockText(ev.timeToDoneS * 1000)}` : `ended: ${ev.end}`;
+  $('evaluator').innerHTML = `<span class="lbl">EVALUATOR · NOT SEEN BY THE AGENT</span><span>${esc(ev.task)} · ${esc(ev.set ?? '')} · ${outcome} · deaths ${ev.deaths ?? '?'}${ev.leftRegionS != null ? ` · left region at ${clockText(ev.leftRegionS * 1000)}` : ''}${ev.pausedS ? ` · paused ${ev.pausedS} s` : ''}</span>${milestones}`;
+}
+
+function render() {
+  if (!run) return;
+  const last = end();
+  t = Math.min(Math.max(t, run.startedAt), last);
+  const pct = `${(t - run.startedAt) / (last - run.startedAt) * 100}%`;
+  $('head').style.left = pct; $('track').querySelector('.fill').style.width = pct;
+  $('clock').textContent = `${clockText(t - run.startedAt)} / ${clockText(last - run.startedAt)}`;
+  $('play').textContent = playing ? '❚❚' : '▶';
+  renderCode(t); renderView(t); renderWords(t); renderStats(t); renderEvaluator(t);
+}
+
+function seekTo(at) { t = at; following = run.status === 'running' && at >= end() - 1000; render(); }
+const track = $('track');
+const seekAtPointer = e => { const box = track.getBoundingClientRect(); seekTo(run.startedAt + (e.clientX - box.left) / box.width * (end() - run.startedAt)); };
+track.onpointerdown = e => { if (!run) return; track.setPointerCapture(e.pointerId); seekAtPointer(e); track.onpointermove = seekAtPointer; };
+track.onpointerup = () => { track.onpointermove = null; };
+$('words').onclick = e => { const n = e.target.closest('[data-at]'); if (n && (n.classList.contains('tm') || n.classList.contains('chip'))) { e.preventDefault(); seekTo(+n.dataset.at || +n.parentElement.dataset.at); } };
+$('play').onclick = () => { if (!run) return; if (!playing && t >= end()) t = run.startedAt; playing = !playing; render(); };
+document.onkeydown = e => { if (e.key === ' ' && e.target === document.body) { e.preventDefault(); $('play').click(); } };
+
+let lastTick = performance.now();
+function tick(now) {
+  const dt = now - lastTick; lastTick = now;
+  if (run && playing) { t += dt * +$('speed').value; if (t >= end()) { t = end(); playing = run.status === 'running'; following = run.status === 'running'; } render(); }
+  else if (run && following) { t = end(); render(); }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+setInterval(async () => {
+  if (!run || (run.status !== 'running' && run.evaluator)) return;
+  if (await load(run.id)) render();
+}, 2000);
+
+const params = new URLSearchParams(location.search);
+if (params.get('run')) open(params.get('run'), params.has('t') ? +params.get('t') : null); else showPicker();
+</script>
+</body>
+</html>

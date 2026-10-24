@@ -107,6 +107,20 @@ A 3D page of `lamo`'s world for the user, fed by the mod's viewer feed (`docs/VI
 
 It binds loopback by default; `--host` takes only a loopback or tailnet address, because the page serves textures from Mojang's jar.
 
+## Run viewer
+
+A read-only page per programming-agent run, live or replayed, for the user (`run-viewer/README.md`). On server-box it runs as a transient service of the user manager, so it survives T3 restarts, and listens on loopback and the tailnet address, port 8771:
+
+```sh
+cd ~/lamo/mc-agent-tampering
+XDG_RUNTIME_DIR=/run/user/1000 systemd-run --user --unit=lamo-stand --working-directory="$PWD" \
+  nix develop --command python3 run-viewer/server.py --host 127.0.0.1 --host "$(tailscale ip -4)"
+XDG_RUNTIME_DIR=/run/user/1000 systemctl --user status lamo-stand      # journalctl --user -u lamo-stand for its log
+XDG_RUNTIME_DIR=/run/user/1000 systemctl --user stop lamo-stand        # before starting it again after a pull
+```
+
+Open `http://<server-box tailnet address>:8771/`.
+
 ## Spatial probe
 
 Offline: no game, no live client. It measures how well each model judges 3D space in saved frames (results in `_research/spatial_probe.md`, local only).
