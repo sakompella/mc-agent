@@ -8,11 +8,16 @@ import type { Observation } from "../../mcsdk/src/types.ts";
 import type { AiRequest, AiResults } from "./ai-protocol.ts";
 import type { Images } from "./images.ts";
 import type { Refusal } from "./protocol.ts";
+import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
 import type { Json } from "./trace.ts";
 
 export type ModelAlias = { route: string; model: string; paid: boolean } & ({ kind: "llm"; target: Model<Api> } | { kind: "decision"; target: ClassifierModel<ClassifierApi> });
 
-export type AiOptions = { aliases: Readonly<Record<string, ModelAlias>>; models: Models; images: Images; records: string; secrets?: readonly string[]; spendUsd?: number; callsPerRun?: number; callsPerExecution?: number };
+/**
+ * `fetchAs` is the run's fetch for one model call of a service (`RateLimits` in `rate-limits.ts`), which waits out refusals with the run paused.
+ * Each attempt of a call has `attemptMs` (default 60 s) to answer; the waits between attempts do not count.
+ */
+export type AiOptions = { aliases: Readonly<Record<string, ModelAlias>>; models: Models; images: Images; records: string; fetchAs: RateLimits["fetchAs"]; secrets?: readonly string[]; spendUsd?: number; callsPerRun?: number; callsPerExecution?: number; attemptMs?: number };
 
 export type AiResult = { result: Result<AiResults[keyof AiResults], Refusal>; attrs: Record<string, Json> };
 
@@ -85,19 +90,7 @@ export const createAi = (options: AiOptions) => {
 			spentBy.set(execution, (spentBy.get(execution) ?? 0) + cost);
 		};
 
-		const send: typeof globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-			for (let attempt = 0; ; attempt++) {
-				const response = await fetch(input, init);
-				statuses.push(response.status);
-
-				if (attempt !== 0 || (response.status !== 429 && response.status !== 529)) return response;
-				const seconds = Number(response.headers.get("retry-after") ?? "0.1");
-
-				if (!Number.isFinite(seconds) || seconds < 0 || seconds > 2) return response;
-				await response.body?.cancel();
-				await Bun.sleep(seconds * 1000);
-			}
-		}, { preconnect: globalThis.fetch.preconnect });
+		const send = options.fetchAs(request.model, { statuses, attemptMs: options.attemptMs ?? 60_000 });
 
 		attrs.httpStatuses = statuses;
 		attrs.tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -112,7 +105,7 @@ export const createAi = (options: AiOptions) => {
 			if (request.kind === "llm.generate" && alias.kind === "llm") {
 				const schema = request.schema;
 				const prompt = schema === undefined ? request.prompt : `${request.prompt}\nReturn only JSON matching this schema: ${JSON.stringify(schema)}`;
-				const answer = await options.models.completeSimple(alias.target, { messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...images], timestamp: Date.now() }] }, { fetch: send, maxTokens: 4096, maxRetries: 0, maxRetryDelayMs: 2000, timeoutMs: 60000 });
+				const answer = await options.models.completeSimple(alias.target, { messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...images], timestamp: Date.now() }] }, { fetch: send, maxTokens: 4096, maxRetries: 0, maxRetryDelayMs: 2000, timeoutMs: NO_CALL_DEADLINE_MS });
 				usage = answer.usage;
 				attrs.tokens = { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite };
 				charge(alias.paid ? usage.cost.total : 0);
@@ -129,7 +122,7 @@ export const createAi = (options: AiOptions) => {
 					value = JSON.parse(text);
 				}
 			} else if (request.kind === "decision.query" && alias.kind === "decision") {
-				const answer = await options.models.classify(alias.target, { state: { prompt: request.prompt }, images, questions: { decision: { type: "choice", instructions: request.prompt, criteria: request.choices } } }, { fetch: send, maxRetries: 0, timeoutMs: 60000 });
+				const answer = await options.models.classify(alias.target, { state: { prompt: request.prompt }, images, questions: { decision: { type: "choice", instructions: request.prompt, criteria: request.choices } } }, { fetch: send, maxRetries: 0, timeoutMs: NO_CALL_DEADLINE_MS });
 				usage = answer.usage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 				attrs.tokens = { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite };
 				charge(alias.paid ? usage.cost.total : 0);

@@ -12,17 +12,20 @@ import { systemClock } from "../../agent-ts/src/clock.ts";
 import { GameSim } from "../../agent-ts/src/sim/game-sim.ts";
 import { World } from "../../agent-ts/src/sim/world.ts";
 import { connect } from "../../mcsdk/src/client.ts";
+import { RATE_LIMIT_POLICY, type RateLimitPolicy } from "../../agent-ts/src/rate-limit.ts";
 import { createAi, type ModelAlias } from "../src/ai.ts";
 import { createImages } from "../src/images.ts";
 import { MAX_IMAGE_BYTES, readWorkspaceImage } from "../src/workspace-image.ts";
+import { runRateLimits } from "../src/rate-limits.ts";
 import { startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
 import { openTraceFile } from "../src/trace.ts";
 import { ask, readTrace, tempRun } from "./support.ts";
 
-const fixture = async (cap = 5) => {
+const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY, attemptMs?: number) => {
 	let text = "a tree";
 	let status = 200;
+	let retryAfter = "0";
 	let failures = 0;
 	let delay = 0;
 	let badDecision = false;
@@ -33,7 +36,7 @@ const fixture = async (cap = 5) => {
 
 		if (delay) await Bun.sleep(delay);
 
-		if (failures-- > 0) return new Response("fake-secret", { status, headers: { "retry-after": "0" } });
+		if (failures-- > 0) return new Response("fake-secret", { status, headers: { "retry-after": retryAfter } });
 
 		if (new URL(request.url).pathname.endsWith("decisions")) return Response.json({ answers: { decision: { probabilities: badDecision ? { other: 1 } : { left: 0.8, right: 0.2 } } }, usage: { input_tokens: 10, output_tokens: 2, cost: 0.1 } });
 		const body = `event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { id: "msg_test", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } })}\n\nevent: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\nevent: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } })}\n\nevent: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\nevent: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}\n\nevent: message_stop\ndata: {"type":"message_stop"}\n\n`;
@@ -56,8 +59,9 @@ const fixture = async (cap = 5) => {
 	void sim.start();
 	const game = new Game(sim, systemClock);
 	(await game.start()).unwrap();
+	const { fetchAs } = runRateLimits(run.layout.rateLimits, { pause: async () => true, resume: async () => undefined, giveUp: () => undefined }, policy);
 	const images = createImages(async (path) => readWorkspaceImage(run.layout.workspace, path));
-	const ai = createAi({ aliases, models, images, records: run.layout.records, secrets: ["fake-secret"], spendUsd: cap });
+	const ai = createAi({ aliases, models, images, records: run.layout.records, fetchAs, secrets: ["fake-secret"], spendUsd: cap, attemptMs });
 	const broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, ai, images })).unwrap();
 
 	const sdk = async () => {
@@ -69,7 +73,7 @@ const fixture = async (cap = 5) => {
 		return connect(run.layout.socket, result.token);
 	};
 
-	return { ...run, sdk, requests, set: (next: { text?: string; status?: number; failures?: number; delay?: number; badDecision?: boolean }) => { text = next.text ?? text; status = next.status ?? status; failures = next.failures ?? failures; delay = next.delay ?? delay; badDecision = next.badDecision ?? badDecision; }, stop: async () => { await broker.stop(); trace.close(); sim.stop(); server.stop(true); run.remove(); } };
+	return { ...run, sdk, requests, set: (next: { text?: string; status?: number; retryAfter?: string; failures?: number; delay?: number; badDecision?: boolean }) => { text = next.text ?? text; status = next.status ?? status; retryAfter = next.retryAfter ?? retryAfter; failures = next.failures ?? failures; delay = next.delay ?? delay; badDecision = next.badDecision ?? badDecision; }, stop: async () => { await broker.stop(); trace.close(); sim.stop(); server.stop(true); run.remove(); } };
 };
 
 test("SDK AI calls use clean context, resolve frames and validate structured answers over the broker", async () => {
@@ -114,22 +118,41 @@ test("typed decisions return choices and probabilities, count paid spend, and le
 	} finally { await run.stop(); }
 });
 
-test("429 and 529 retries are bounded, visible in the trace, and never expose provider errors", async () => {
-	const run = await fixture();
+test("429 and 529 are waited out and sent again, every attempt visible in the trace, and a wait past the pause bound returns the refusal", async () => {
+	for (const status of [429, 529]) {
+		const run = await fixture(5, { firstWaitMs: 10, maxWaitMs: 40, maxPauseMs: 500 });
+
+		try {
+			const sdk = await run.sdk();
+
+			run.set({ status, failures: 3 });
+			expect(await sdk.llm.generate({ model: "vision", prompt: "retry" })).toMatchObject({ ok: true });
+			expect(readTrace(run.layout.trace).at(-1)?.attrs.httpStatuses).toEqual([status, status, status, 200]);
+			run.set({ failures: 2, retryAfter: "" });
+			expect(await sdk.llm.generate({ model: "vision", prompt: "backoff" })).toMatchObject({ ok: true });
+			run.set({ failures: 99, retryAfter: "1" });
+			expect(await sdk.llm.generate({ model: "vision", prompt: "fail" })).toMatchObject({ ok: false, error: { kind: "ModelError" } });
+			expect(readTrace(run.layout.trace).at(-1)?.attrs.httpStatuses).toEqual([status]);
+			expect(readFileSync(run.layout.rateLimits, "utf8")).toContain('"kind":"rate-limit-give-up","service":"vision"');
+			expect(readFileSync(run.layout.trace, "utf8")).not.toContain("fake-secret");
+		} finally { await run.stop(); }
+	}
+});
+
+test("each attempt of a call has its own time limit, which waits between attempts do not count, for both AI APIs", async () => {
+	const run = await fixture(5, RATE_LIMIT_POLICY, 300);
 
 	try {
 		const sdk = await run.sdk();
+		const calls = [() => sdk.llm.generate({ model: "vision", prompt: "wait" }), () => sdk.decision.query({ model: "fast", prompt: "pick", choices: { left: "left", right: "right" } })];
 
-		for (const status of [429, 529]) {
-			run.set({ status, failures: 1 });
-			expect(await sdk.llm.generate({ model: "vision", prompt: "retry" })).toMatchObject({ ok: true });
-			expect(readTrace(run.layout.trace).at(-1)?.attrs.httpStatuses).toEqual([status, 200]);
-			run.set({ failures: 5 });
-			expect(await sdk.llm.generate({ model: "vision", prompt: "fail" })).toMatchObject({ ok: false, error: { kind: "ModelError" } });
-			expect(readTrace(run.layout.trace).at(-1)?.attrs.httpStatuses).toEqual([status, status]);
+		for (const call of calls) {
+			run.set({ status: 429, failures: 1, retryAfter: "1", delay: 0 });
+			expect(await call()).toMatchObject({ ok: true });
+			expect(readTrace(run.layout.trace).at(-1)?.attrs.httpStatuses).toEqual([429, 200]);
+			run.set({ delay: 600 });
+			expect(await call()).toMatchObject({ ok: false, error: { kind: "ModelError" } });
 		}
-
-		expect(readFileSync(run.layout.trace, "utf8")).not.toContain("fake-secret");
 	} finally { await run.stop(); }
 });
 

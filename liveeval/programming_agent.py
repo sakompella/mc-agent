@@ -38,15 +38,16 @@ def trace_use(lines: list[dict]) -> dict:
     """What the run's trace counts. `mind_turns` are the main loop's replies; `model_calls` has them as `mind`, and the calls agent code made
     by API, counting only calls that reached the route. An input is applied when its game action was answered `Applied`, and refused when it
     came back as a plumbing error or the broker refused it (no control, say); one whose application is unknown is neither, as in a step log.
-    `rate_limited_calls` are main-loop replies that failed with a refusal and model calls that got a 429 or 529, retried or not: the
-    programming agent never pauses the game. `cost_usd` sums the recorded cost, None when nothing recorded one."""
+    `rate_limited_calls` are main-loop replies that failed with a refusal and model calls whose last answer was a 429 or 529: the agent
+    waits out every refusal with the game frozen (`pause_events`) until its pause bound, so only a refusal it gave up on counts.
+    `cost_usd` sums the recorded cost, None when nothing recorded one."""
     turns = [line for line in lines if line["kind"] == "turn"]
     calls = [line for line in lines if line["kind"] == "model-call" and line["attrs"].get("httpStatuses")]
     actions = [line for line in lines if line["kind"] == "game-action"]
     refused_by_broker = [line for line in lines if line["kind"] == "event" and line["status"] == "refused" and line["name"] in GAME_ACTIONS]
     costs = [cost for line in turns + calls if isinstance(cost := line["attrs"].get("cost"), (int, float))]
     rate_limited = sum(isinstance(error := line["attrs"].get("error"), str) and bool(run.RATE_LIMITED.search(error)) for line in turns)
-    rate_limited += sum(any(status in (429, 529) for status in line["attrs"]["httpStatuses"]) for line in calls)
+    rate_limited += sum(line["attrs"]["httpStatuses"][-1] in (429, 529) for line in calls)
     return {
         "mind_turns": len(turns),
         "model_calls": {"mind": len(turns), **Counter(line["name"] for line in calls)},
@@ -88,6 +89,10 @@ class ProgrammingAgent:
             except OSError as error:
                 raise RunFailed(f"agent did not start: {error}") from error
 
+    def pause_events(self, run_dir: Path) -> Path:
+        """The agent's `records/rate-limits.jsonl`, outside its workspace, which its code cannot write."""
+        return self.runs_root / run_dir.name / "records" / "rate-limits.jsonl"
+
     def ended(self) -> bool:
         return self.process is not None and self.process.poll() is not None
 
@@ -105,7 +110,7 @@ class ProgrammingAgent:
 
     def report(self, run_dir: Path) -> dict:
         """The controller agent's fields, from the agent's records and trace, plus its jobs, REPL evaluations and PaperCut reports.
-        `agent_outcome` is how the main loop ended (`time` or `stopped`), None when the evaluator stopped it and it wrote no end."""
+        `agent_outcome` is how the main loop ended (`time`, `stopped` or `rate-limited`), None when the evaluator stopped it and it wrote no end."""
         records = self.runs_root / run_dir.name
         manifest_file = records / "records" / "manifest.json"
         if not manifest_file.exists():

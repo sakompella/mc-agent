@@ -131,6 +131,10 @@ class Contestant(Protocol):
 
     def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None: ...
 
+    def pause_events(self, run_dir: Path) -> Path:
+        """The file its `rate-limit-wait` and `rate-limit-resume` lines go to (`pause.py`)."""
+        ...
+
     def ended(self) -> bool:
         """Whether it stopped on its own."""
         ...
@@ -205,6 +209,9 @@ class Human:
     def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
         print(f"{self.player}: {task.objective}  ({seconds:g} s; Ctrl-C ends it early)", file=sys.stderr, flush=True)
 
+    def pause_events(self, run_dir: Path) -> Path:
+        return run_dir / "events.jsonl"
+
     def ended(self) -> bool:
         return False
 
@@ -242,6 +249,9 @@ class Agent:
                 )
             except OSError as error:
                 raise RunFailed(f"agent did not start: {error}") from error
+
+    def pause_events(self, run_dir: Path) -> Path:
+        return run_dir / "events.jsonl"
 
     def ended(self) -> bool:
         return self.process is not None and self.process.poll() is not None
@@ -383,7 +393,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
             run.build_scene(rcon, scene, player)
             run.set_respawn(rcon, scene.start, player)
             sleep(SETTLE_S)
-            pauses = pause.Pauses(run_dir / "events.jsonl", lambda frozen: run.mark_frozen(run.CHANGES, frozen), clock)
+            pauses = pause.Pauses(contestant.pause_events(run_dir), lambda frozen: run.mark_frozen(run.CHANGES, frozen), clock)
             contestant.start(task, seconds, run_dir, context)
             watched = watch(rcon, task, player, seconds, contestant.ended, pauses, sleep)
             with run.Rcon() as scoring:  # not the polling connection, which Ctrl-C may have cut mid-reply
@@ -405,6 +415,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
         "seconds": seconds,
         "run_s": round(watched.run_s, 1),
         "paused_s": round(pauses.paused_s(), 1),
+        "unresumed_wait": pauses.unresumed(),
         "end": watched.end,
         "done": task.goal.name in watched.seen,
         "time_to_done_s": watched.seen.get(task.goal.name),

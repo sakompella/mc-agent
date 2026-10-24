@@ -1,0 +1,293 @@
+import { expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { MemoryStorage } from "@earendil-works/pi-durable";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
+import type { Static } from "typebox";
+import { systemClock } from "../../agent-ts/src/clock.ts";
+import { GameSim } from "../../agent-ts/src/sim/game-sim.ts";
+import { World } from "../../agent-ts/src/sim/world.ts";
+import { connect } from "../../mcsdk/src/client.ts";
+import { imageRef } from "../src/launcher.ts";
+import { runAgent } from "../src/agent.ts";
+import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
+import { openMainLoop } from "../src/main-loop.ts";
+import { type PauseLine, runRateLimits } from "../src/rate-limits.ts";
+import { hostLaunch, hostUnshare, readTrace, SIM_SET, simRun, simRuntime, type Started, tempRun } from "./support.ts";
+
+/** One Anthropic messages stream answering `text` and ending the turn. */
+const answer = (text: string): Response =>
+	new Response(
+		[
+			{ type: "message_start", message: { id: "msg_test", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } },
+			{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+			{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+			{ type: "content_block_stop", index: 0 },
+			{ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 2 } },
+			{ type: "message_stop" },
+		]
+			.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+			.join(""),
+		{ headers: { "content-type": "text/event-stream" } },
+	);
+
+/** A model service that answers the next `refusals` requests with `status` and `Retry-After: retryAfter`, and every other one with text, each after `delayMs`. */
+const scriptedService = () => {
+	const script = { refusals: 0, status: 429, retryAfter: "1", delayMs: 0 };
+
+	const server = Bun.serve({ port: 0, fetch: async (request) => {
+		await request.text();
+		await Bun.sleep(script.delayMs);
+
+		if (script.refusals <= 0) return answer("ok");
+		script.refusals -= 1;
+
+		return new Response("busy", { status: script.status, headers: { "retry-after": script.retryAfter } });
+	} });
+
+	return { script, env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.port}`, ANTHROPIC_API_KEY: "test-key" }, stop: () => server.stop(true) };
+};
+
+const AI_CONFIG = { aliases: { main: { route: "claude", model: "claude-haiku-5-5" } } } satisfies Static<typeof AiConfig>;
+
+const pauseLines = (file: string): PauseLine[] => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter((line) => line !== "").map((line) => JSON.parse(line)) : []);
+
+const until = async (held: () => boolean, ms = 10_000): Promise<void> => {
+	const end = performance.now() + ms;
+
+	while (!held() && performance.now() < end) await Bun.sleep(10);
+
+	if (!held()) throw new Error("timed out waiting");
+};
+
+/** Walks in short holds and prints how each move came back. */
+const WALKS = `import { mcsdk } from "mcsdk";
+
+for (;;) {
+	const moved = await mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 100 });
+
+	console.log(moved.ok ? "ok" : moved.error.kind);
+	if (!moved.ok) await Bun.sleep(20);
+}
+`;
+
+test("a main-loop call answered 429 then 200 pauses the run: the walking job loses control and its keys until the wait ends, then gets both back, and the pause is written for the evaluator", async () => {
+	const service = scriptedService();
+	const t = await simRuntime({ aiConfig: AI_CONFIG, env: service.env });
+
+	try {
+		const { runtime } = t;
+		const ai = runtime.ai;
+
+		if (ai === null || ai.aliases.main?.kind !== "llm") throw new Error("no main alias");
+		t.write("walk.ts", WALKS);
+		const { job } = (await runtime.program.run({ program: "walk.ts", args: null, takeControl: true, timeLimitMs: null, startedBy: null })).unwrap();
+		const printed = () => runtime.program.status(job)?.stdout ?? "";
+
+		await until(() => t.sim.heldKeys.includes("forward"));
+		service.script.refusals = 1;
+		const loop = await openMainLoop({ runtime, storage: new MemoryStorage(), models: ai.models, model: { provider: ai.aliases.main.target.provider, modelId: ai.aliases.main.target.id }, alias: "main", instructions: "You play.", disabled: [] });
+
+		await loop.deliver({ kind: "user", text: "go" });
+		await until(() => pauseLines(runtime.layout.rateLimits).length > 0);
+		await until(() => printed().includes("NoControl"));
+		const whilePaused = pauseLines(runtime.layout.rateLimits);
+		await until(() => !t.sim.heldKeys.includes("forward"), 500);
+		expect(whilePaused).toEqual([expect.objectContaining({ kind: "rate-limit-wait", service: "main-loop", status: 429, wait_ms: 1000, retry_after_ms: 1000 })]);
+		await until(() => pauseLines(runtime.layout.rateLimits).length === 2);
+		await until(() => printed().slice(printed().lastIndexOf("NoControl")).includes("ok"));
+		await until(() => readTrace(runtime.layout.trace).some((line) => line.kind === "turn"));
+		await loop.stop();
+		const record = await runtime.program.cancel(job, "cancel");
+
+		expect(pauseLines(runtime.layout.rateLimits)[1]).toMatchObject({ kind: "rate-limit-resume", paused_ms: expect.any(Number) });
+		expect(record?.controlHeld.length).toBe(2);
+		expect(readTrace(runtime.layout.trace).filter((line) => line.kind === "turn").map((line) => [line.status, line.attrs.error])).toEqual([["ok", null]]);
+	} finally {
+		await t.stop();
+		service.stop();
+	}
+});
+
+test("a wait is written only once control is held back and the holder's keys are released, however long releasing them takes", async () => {
+	const service = scriptedService();
+	const t = await simRuntime({ aiConfig: AI_CONFIG, env: service.env });
+
+	try {
+		const { runtime } = t;
+		const ai = runtime.ai;
+
+		if (ai === null || ai.aliases.main?.kind !== "llm") throw new Error("no main alias");
+		t.write("walk.ts", WALKS);
+		const { job } = (await runtime.program.run({ program: "walk.ts", args: null, takeControl: true, timeLimitMs: null, startedBy: null })).unwrap();
+
+		await until(() => t.sim.heldKeys.includes("forward"));
+		const revoke = t.sim.revoke.bind(t.sim);
+		let revoked = false;
+
+		t.sim.revoke = async (...args) => {
+			await Bun.sleep(400);
+			const receipt = await revoke(...args);
+
+			revoked = true;
+
+			return receipt;
+		};
+
+		service.script.refusals = 1;
+		const answered = ai.models.completeSimple(ai.aliases.main.target, { messages: [{ role: "user", content: "go", timestamp: Date.now() }] });
+
+		await until(() => pauseLines(runtime.layout.rateLimits).length > 0);
+		expect({ revoked, forward: t.sim.heldKeys.includes("forward") }).toEqual({ revoked: true, forward: false });
+		expect((await answered).stopReason).toBe("stop");
+		await runtime.program.cancel(job, "cancel");
+	} finally {
+		await t.stop();
+		service.stop();
+	}
+});
+
+test("a pause that cannot hold input back is given up on at its first wait, and no wait is written", async () => {
+	const service = scriptedService();
+	const run = tempRun("pause-test-");
+	let gaveUp = 0;
+	const { fetchAs } = runRateLimits(run.layout.rateLimits, { pause: async () => false, resume: async () => undefined, giveUp: () => void (gaveUp += 1) });
+
+	service.script.refusals = 1;
+
+	try {
+		expect((await fetchAs("probe", { attemptMs: 10_000 })(service.env.ANTHROPIC_BASE_URL)).status).toBe(200);
+		expect(gaveUp).toBe(1);
+		expect(pauseLines(run.layout.rateLimits)).toEqual([expect.objectContaining({ kind: "rate-limit-give-up", service: "probe", status: 429 })]);
+	} finally {
+		run.remove();
+		service.stop();
+	}
+});
+
+test("each attempt of a main-loop call has its own time limit, which the waits between attempts do not count", async () => {
+	const service = scriptedService();
+	const run = tempRun("pause-test-");
+	const { fetchAs } = runRateLimits(run.layout.rateLimits, { pause: async () => true, resume: async () => undefined, giveUp: () => undefined });
+	const ai = configuredAiOptions(AI_CONFIG, run.layout.records, fetchAs, service.env, 1500);
+	const main = ai.aliases.main;
+
+	const ask = async () => {
+		if (main?.kind !== "llm") throw new Error("no main alias");
+
+		return (await ai.models.completeSimple(main.target, { messages: [{ role: "user", content: "go", timestamp: Date.now() }] })).stopReason;
+	};
+
+	try {
+		service.script.refusals = 2;
+		expect(await ask()).toBe("stop");
+		expect(pauseLines(run.layout.rateLimits).map((line) => line.kind)).toEqual(["rate-limit-wait", "rate-limit-resume", "rate-limit-wait", "rate-limit-resume"]);
+		service.script.delayMs = 2000;
+		expect(await ask()).toBe("error");
+	} finally {
+		run.remove();
+		service.stop();
+	}
+});
+
+const agentRun = (env: Record<string, string>, seconds: number, maxPauseMs: number) => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "agent-test-")));
+	const sim = new GameSim({ clock: systemClock, world: new World() });
+	const started: Started[] = [];
+
+	void sim.start();
+
+	return {
+		root,
+		ran: runAgent({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, aiConfig: AI_CONFIG, env, launch: hostLaunch(started), unshare: hostUnshare, rateLimitPolicy: { firstWaitMs: 100, maxWaitMs: 1000, maxPauseMs }, objective: "wait", model: "main", seconds, set: SIM_SET, disabled: [] }),
+		remove: () => {
+			sim.stop();
+			rmSync(root, { recursive: true, force: true });
+		},
+	};
+};
+
+test("the agent's time cap stands still while the run is paused", async () => {
+	const service = scriptedService();
+	const run = agentRun(service.env, 1, 60_000);
+
+	service.script.refusals = 1;
+	service.script.retryAfter = "2";
+
+	try {
+		const start = performance.now();
+		const { outcome, layout } = (await run.ran).unwrap();
+
+		expect(outcome).toEqual({ ended: "time" });
+		expect(performance.now() - start).toBeGreaterThan(2900);
+		expect(pauseLines(layout.rateLimits).map((line) => line.kind)).toEqual(["rate-limit-wait", "rate-limit-resume"]);
+	} finally {
+		run.remove();
+		service.stop();
+	}
+});
+
+test("a wait past the pause bound ends the agent's run as rate-limited, with no resume", async () => {
+	const service = scriptedService();
+	const run = agentRun(service.env, 60, 300);
+
+	service.script.refusals = 1_000;
+	service.script.status = 529;
+	service.script.retryAfter = "5";
+
+	try {
+		const { outcome, layout } = (await run.ran).unwrap();
+
+		expect(outcome).toEqual({ ended: "rate-limited" });
+		expect(pauseLines(layout.rateLimits)).toEqual([expect.objectContaining({ kind: "rate-limit-wait", service: "main-loop", status: 529, wait_ms: 300 }), expect.objectContaining({ kind: "rate-limit-give-up", service: "main-loop", status: 529 })]);
+		expect(JSON.parse(readFileSync(layout.manifest, "utf8")).outcome).toEqual({ ended: "rate-limited" });
+	} finally {
+		run.remove();
+		service.stop();
+	}
+});
+
+type Step = { kind: "grant" | "revoke"; who: number } | { kind: "pause" | "resume" };
+
+test("only the last execution granted control and not revoked holds it, and none while the run is paused", async () => {
+	const run = await simRun();
+
+	try {
+		const executions = await Promise.all([0, 1, 2].map(() => run.register()));
+		const clients = executions.map(({ token }) => connect(run.layout.socket, token));
+
+		await hegel.testAsync(async (tc) => {
+			const steps: Step[] = tc.draw(gs.arrays(gs.oneOf(gs.sampledFrom(["pause", "resume"] as const).map((kind): Step => ({ kind })), gs.tuples(gs.sampledFrom(["grant", "revoke"] as const), gs.integers({ minValue: 0, maxValue: 2 })).map(([kind, who]): Step => ({ kind, who }))), { maxSize: 12 }));
+			let holder: number | null = null;
+			let paused = false;
+
+			await run.runtime({ kind: "control.resume" });
+
+			for (const execution of executions) await run.runtime({ kind: "control.revoke", execution: execution.execution });
+
+			for (const step of steps) {
+				if ("who" in step) {
+					await run.runtime({ kind: `control.${step.kind}`, execution: executions[step.who]?.execution ?? "" });
+
+					if (step.kind === "grant") holder = step.who;
+					else if (holder === step.who) holder = null;
+				} else {
+					await run.runtime({ kind: `control.${step.kind}` });
+					paused = step.kind === "pause";
+				}
+
+				const held = await Promise.all(clients.map(async (client) => {
+					const status = await client.core.control.status();
+
+					return status.ok && status.value.held;
+				}));
+
+				expect(held).toEqual([0, 1, 2].map((who) => !paused && holder === who));
+			}
+		}, { testCases: 40 });
+	} finally {
+		await run.stop();
+	}
+});

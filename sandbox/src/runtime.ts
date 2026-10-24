@@ -3,6 +3,7 @@ import { createConnection } from "node:net";
 import { join, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
 import type { Clock } from "../../agent-ts/src/clock.ts";
+import type { RateLimitPolicy } from "../../agent-ts/src/rate-limit.ts";
 import type { GamePortV2 } from "../../agent-ts/src/port.ts";
 import { Value } from "typebox/value";
 import { AiConfig, aiLimits, configuredAiOptions } from "./ai-config.ts";
@@ -18,6 +19,7 @@ import { type BlobRef, type Programs, startPrograms } from "./jobs.ts";
 import { type BadSpec, brokerSocketAt, type Container, type ExecutionToken, executionToken, hostPath, type ImageRef, launch, type Refused, type SandboxSpec, unshare, workspaceUnder } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
 import { LOG_LIMITS, type ActionOutcome, type Refusal, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
+import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
 import { type Repl, startRepl } from "./repl.ts";
 import { type Json, openTraceFile, spanId, type Trace, type TraceLine } from "./trace.ts";
 
@@ -36,7 +38,7 @@ const WORKSPACE_IMAGE = resolve(import.meta.dir, "workspace-image.ts");
 /**
  * One run's directory, below the runs root: the workspace (the only part mounted read-write), the control area (the broker's sockets and the trace, never mounted)
  * and the agent records: the manifest, the SDK the run used and its documentation (each mounted read-only), a record per job, blobs named by their sha256,
- * the PaperCut log, the main loop's session store and its text export, and the workspace as the run left it.
+ * the PaperCut log, the main loop's session store and its text export, the rate-limit pause lines the evaluator follows, and the workspace as the run left it.
  */
 export const runLayout = (runsRoot: string, run: string) => {
 	const dir = join(runsRoot, run);
@@ -55,6 +57,7 @@ export const runLayout = (runsRoot: string, run: string) => {
 		papercuts: join(records, "papercut.jsonl"),
 		session: join(records, "session.sqlite"),
 		conversation: join(records, "conversation.txt"),
+		rateLimits: join(records, "rate-limits.jsonl"),
 		savedWorkspace: join(records, "workspace"),
 		socket: join(dir, "control", "broker.sock"),
 		runtimeSocket: join(dir, "control", "runtime.sock"),
@@ -129,8 +132,9 @@ export type Unshare = (command: readonly string[]) => Promise<Result<string, Ref
 /**
  * `aiConfig` is the host-side model table of `--ai-config`, unparsed; without it AI calls are refused. Its route credentials come from `env`.
  * `about` is what the manifest says of the run that the runtime cannot find out itself.
+ * `rateLimitPolicy` bounds the waits of the run's rate-limit pause, and `onRateLimit` hears when the pause has held input back, when it ended and when it was given up on.
  */
-export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; launch?: Launch; unshare?: Unshare };
+export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; launch?: Launch; unshare?: Unshare; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>> };
 
 /** A PaperCut report (#75): friction the agent met in the SDK or the harness, what it expected and what happened. */
 export type PaperCut = { summary: string; expected: string; happened: string; reproduce: string | null };
@@ -236,10 +240,40 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	if (trace.isErr()) return failed(trace.error.message);
 
+	let paused = false;
+
+	const rateLimits = runRateLimits(
+		layout.rateLimits,
+		{
+			pause: async () => {
+				paused = true;
+				const at = new Date().toISOString();
+				const answered = await ask<"control.pause">({ kind: "control.pause" });
+
+				if (answered.isErr()) return false;
+
+				if (answered.value.held !== null) programs.controlMoved(answered.value.held, null, at);
+				options.onRateLimit?.pause?.();
+
+				return true;
+			},
+			resume: async () => {
+				paused = false;
+				const at = new Date().toISOString();
+				const answered = await ask<"control.resume">({ kind: "control.resume" });
+
+				if (answered.isOk() && answered.value.held !== null) programs.controlMoved(null, answered.value.held, at);
+				options.onRateLimit?.resume?.();
+			},
+			giveUp: () => options.onRateLimit?.giveUp?.(),
+		},
+		options.rateLimitPolicy,
+	);
+
 	const aiOptions = Result.try(() => {
 		if (config === null) throw new Error("invalid AI config");
 
-		return config === undefined ? null : configuredAiOptions(config, layout.records, options.env);
+		return config === undefined ? null : configuredAiOptions(config, layout.records, rateLimits.fetchAs, options.env);
 	});
 
 	if (aiOptions.isErr()) {
@@ -305,6 +339,8 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 			return (await ask<"control.grant">({ kind: "control.grant", execution })).map(({ previous }) => {
 				programs.controlMoved(previous, execution, at);
+
+				if (paused) programs.controlMoved(execution, null, at);
 			});
 		},
 		revoke: async (execution) => {

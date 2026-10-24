@@ -614,7 +614,7 @@ AGENT = textwrap.dedent(
         calls.append({"service": "mind", "error": {"why": "transport", "message": "HTTP 429: slow down"}})
     open(run_dir + "/calls.jsonl", "w").write("".join(json.dumps(c) + "\\n" for c in calls))
     if "--waited" in sys.argv:
-        open(run_dir + "/events.jsonl", "w").write(json.dumps({"kind": "rate-limit-wait", "service": "mind", "status": 429}) + "\\n")
+        open(run_dir + "/events.jsonl", "w").write(json.dumps({"kind": "rate-limit-wait", "service": "mind", "status": 429}) + "\\n" + json.dumps({"kind": "rate-limit-resume", "paused_ms": 10}) + "\\n")
     stop = lambda *_: (print("outcome: stopped", flush=True), sys.exit(0))
     signal.signal(signal.SIGTERM, stop)
     if "--quits" in sys.argv:
@@ -742,7 +742,7 @@ PROGRAMMING_AGENT = textwrap.dedent(
         line("tool-call", "program_run"),
         line("game-action", "move", command="c1"), line("game-action", "look", command="c2"), line("game-action", "gui.click", "error", error="StaleScreen"),
         line("game-action", "move", "unknown", error="ApplicationUnknown"), line("event", "move", "refused", code="no-control"),
-        line("model-call", "decision.query", cost=0.002, httpStatuses=[200]), line("model-call", "llm.generate", cost=0, httpStatuses=[529, 200] if "--retried" in sys.argv else [200]),
+        line("model-call", "decision.query", cost=0.002, httpStatuses=[200]), line("model-call", "llm.generate", cost=0, httpStatuses=[529, 529] if "--gave-up-call" in sys.argv else [529, 200]),
         line("model-call", "llm.generate", "refused", code="busy"),
         line("observation", "observe"),
     ]
@@ -752,6 +752,14 @@ PROGRAMMING_AGENT = textwrap.dedent(
     manifest = os.path.join(run, "records", "manifest.json")
     end = lambda outcome: (json.dump({"status": "finished", "outcome": outcome}, open(manifest, "w")), sys.exit(0))
     json.dump({"status": "running", "outcome": None}, open(manifest, "w"))
+    pauses = os.path.join(run, "records", "rate-limits.jsonl")
+    pause = lambda kind: open(pauses, "a").write(json.dumps({"t": "x", "kind": kind, "service": "main-loop", "status": 429}) + "\\n")
+    if "--paused" in sys.argv:
+        pause("rate-limit-wait"), time.sleep(0.5), pause("rate-limit-resume")
+    if "--gave-up" in sys.argv:
+        pause("rate-limit-wait"), time.sleep(0.3), pause("rate-limit-give-up"), end({"ended": "rate-limited"})
+    if "--stopped-waiting" in sys.argv:
+        pause("rate-limit-wait"), time.sleep(0.3), end({"ended": "stopped"})
     if "--fails" in sys.argv:
         end({"failed": "the bridge did not answer"})
     if "--killed" in sys.argv:
@@ -797,11 +805,28 @@ class ProgrammingAgentFlow(Sandbox):
         self.assertEqual(counted, {"mind_turns": 2, "model_calls": {"mind": 2, "decision.query": 1, "llm.generate": 1}, "inputs_applied": 2, "inputs_refused": 2, "rate_limited_calls": 0, "status": "ok", "jobs": 1, "repl_evaluations": 2, "papercuts": 2})
         self.assertAlmostEqual(result["cost_usd"], 0.002)
 
-    def test_a_refused_main_loop_turn_or_a_429_or_529_an_agent_call_got_makes_the_run_rate_limited(self):
-        for flag in ("--refused", "--retried"):
+    def test_a_refused_main_loop_turn_or_a_429_or_529_as_a_calls_last_answer_makes_the_run_rate_limited(self):
+        for flag in ("--refused", "--gave-up-call"):
             with self.subTest(flag=flag):
                 result, _ = self.play("table", self.agent(flag), TABLE_RUN, real_pause=0.05, run_id=flag)
                 self.assertEqual((result["rate_limited_calls"], result["status"]), (1, "rate-limited"))
+
+    def test_the_game_is_frozen_while_the_agent_waits_out_a_rate_limit_and_the_run_stays_valid(self):
+        result, world = self.play("table", self.agent("--paused"), [at(30, give("minecraft:crafting_table"))], real_pause=0.05)
+        self.assertEqual([c for c in world.sent if c.startswith("tick ")], ["tick freeze", "tick unfreeze"])
+        self.assertGreater(result["paused_s"], 0)
+        self.assertEqual((result["done"], result["rate_limited_calls"], result["status"]), (True, 0, "ok"))
+
+    def test_an_agent_that_gave_up_waiting_is_rate_limited_and_the_game_is_unfrozen(self):
+        result, world = self.play("table", self.agent("--gave-up"), TABLE_RUN, real_pause=0.05)
+        self.assertEqual([c for c in world.sent if c.startswith("tick ")], ["tick freeze", "tick unfreeze"])
+        self.assertEqual((result["end"], result["agent_outcome"], result["status"]), ("contestant-ended", "rate-limited", "rate-limited"))
+
+    def test_an_agent_stopped_during_a_wait_that_never_resumed_is_rate_limited_and_the_game_is_unfrozen(self):
+        result, world = self.play("table", self.agent("--stopped-waiting"), TABLE_RUN, real_pause=0.05)
+        self.assertEqual([c for c in world.sent if c.startswith("tick ")], ["tick freeze", "tick unfreeze"])
+        self.assertEqual((result["agent_outcome"], result["status"]), ("stopped", "rate-limited"))
+        self.assertTrue(result["unresumed_wait"])
 
     def test_an_agent_that_ends_at_its_own_time_cap_ends_the_run_with_one_last_poll(self):
         result, _ = self.play("table", self.agent("--quits"), [at(0, give("minecraft:oak_log"))], real_pause=0.3)

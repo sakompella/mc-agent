@@ -7,7 +7,7 @@ export type EventBody =
 	| { kind: "hud.changed"; hud: Hud | null }
 	| { kind: "death" }
 	| { kind: "control.granted"; execution: string }
-	| { kind: "control.lost"; execution: string; reason: "preempted" | "ended" }
+	| { kind: "control.lost"; execution: string; reason: "preempted" | "ended" | "paused" }
 	| { kind: "gap"; from: number; to: number };
 
 export type GameEvent = EventBody & { seq: number; time: string };
