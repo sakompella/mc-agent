@@ -1,0 +1,47 @@
+# Run viewer
+
+A read-only page per programming-agent run, built from the run's records (`docs/LOGS.md`, "Programming agent runs"). It is for the user; the agent never sees it. A run in progress updates as its records grow; a finished one replays.
+
+- **Code** (left): the agent's code for each `repl_eval`, or a job's program, highlighted, with its result, logs and error. Lines new since the previous evaluation are marked when it revises it.
+- **What the agent saw** (right): the image its model was last shown (`view_image`, or an image sent with `llm.generate` from code). Between looks, the newest frame the broker observed, labelled as not seen by the model, with the last look in the corner.
+- **Words**: user messages and events, the model's text and thinking, and a chip for each tool call, look, model call from code and job. Click a time or a chip to jump there.
+- **Header**: the run, its objective, model, set and frame size; turns, model calls from code, tokens and spend up to the playhead.
+- **Evaluator** (footer, purple, dashed): the evaluator's score from `logs/runs/<run id>/result.json` and its milestones, also drawn on the timeline. This is privileged data and kept apart from what the agent saw.
+- **Timeline**: grey ticks are turns, blue ticks code, amber ticks looks. Drag to scrub, space to play, the select sets the speed.
+
+`?run=<run id>&t=<seconds>` opens a run at a time. Without `run` the page lists the runs, newest first, with task, set, frame size and result.
+
+## Run it
+
+```sh
+nix develop
+python3 run-viewer/server.py --host 127.0.0.1 --host "$(tailscale ip -4)"   # http://<address>:8771/
+```
+
+`--runs-root` (default `logs/programming-runs`) and `--evals-root` (default `logs/runs`) point it elsewhere. The server opens the session store read-only and writes nothing. RUNBOOK.md, "Run viewer", starts it as a service on server-box.
+
+## Where the moments come from
+
+| Moment | Source |
+|---|---|
+| user, words, `repl_eval`, other tool calls, `view_image` looks | `records/session.sqlite`, the main conversation, with each tool call joined to its result |
+| turns and their spend, model calls from code and the images they sent | `control/trace.jsonl` (`turn` and `model-call` spans) and the blobs they name |
+| jobs | `records/jobs/<job>.json` and the source and output blobs they name |
+| observed frames | the PNG blobs in `records/blobs/`, at the time each was written |
+| milestones | `result.json`, seconds of play from the run's start |
+
+The trace names an observation's frame but not its blob, so a frame's time is its blob's modification time. The broker writes the blob as it observes the frame, and writes it again when the frame is shown to a model, so a frame later looked at appears only at the look. A copy of the records that does not keep modification times loses the observed frames' times.
+
+Milestones are placed at the run's start plus their seconds of play. A run paused for a model rate limit (the evaluator's `paused_s`) places milestones after the pause early by the time paused.
+
+## Tests
+
+```sh
+(cd run-viewer && python3 -m unittest)
+```
+
+They build a small run in a temporary directory and read it through `records.py` and the server.
+
+## Credit
+
+The layout, palette and code highlighting follow claude-paint's studio viewer (https://github.com/aliceisjustplaying/claude-paint, `studio/`), MIT licence, copyright (c) 2026 alice. `code-display.js` is adapted from its `studio/code-display.js`.
