@@ -4,7 +4,8 @@
 Policy:
   guard breach (exit 30-34)  -> record run/guard-breach.json and stop. Never relaunch.
   clean exit (0)             -> stop.
-  any other exit (a crash)   -> wait for the server and relaunch, at most MAX_RESTARTS times.
+  signal exit               -> stop; the game may be orphaned.
+  other nonzero exit        -> wait for the server and relaunch, at most MAX_RESTARTS times.
 
 Game output goes to run/logs/client.log, rotated at 10 MB (3 files kept).
 The process tree's RSS is sampled every 5 minutes into run/logs/client-rss.log.
@@ -133,6 +134,8 @@ def main() -> int:
         log.write(f"[loop] client exited with {code}\n".encode())
         if stopping.is_set() or code == 0:
             return 0
+        if code < 0:
+            return 128 - code
         if code in BREACH_CODES:
             record_breach(code)
             return code

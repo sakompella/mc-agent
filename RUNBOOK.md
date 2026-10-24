@@ -276,11 +276,19 @@ Run these steps on server-box. The transient tunnel service runs in hp's user ma
 
 Use `tools/mc.sh --set lamo_c start-client` to start it again without resetting the server world. Never stop `lamo` or `lamo_b` to use this set. Do not restart the Mac's T3 or OrbStack services. Mac client shutdown boots out only this set's LaunchAgent; the loop signals its child guard, which kills only the game process group it started. It never kills by process-name pattern. A bound bridge port refuses another start with `BridgePortInUse` and the listener PID when available. A SIGKILL cannot run cleanup; do not kill the guard or loop that way.
 
+If the guard dies by a signal, the loop stops rather than starting a second game. If `start-client` reports `BridgePortInUse` after `stop-client`, recover on the Mac, not through hp's tunnel:
+
+1. Find the listener with `lsof -nP -iTCP:8771 -sTCP:LISTEN`. Use the reported PID, not a process-name search.
+2. Run `ps -ww -o pid=,pgid=,command= -p PID`. Verify that its command contains `-Dlamo.handshake=/Users/USER/.local/share/lamo/mc-agent-tampering-c/logs/hidden-client/handshake-`. If it does not, stop and identify the listener before sending any signal.
+3. Copy the PGID from that checked row. Run `kill -TERM -- -PGID` to stop the game's process group. Check the listener again. If the same checked group remains, use `kill -KILL -- -PGID`.
+4. Once port 8771 is free, run `tools/mc.sh --set lamo_c start-client` on server-box with the tunnel running.
+
 ## Guard and restarts
 
 The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) and a 20 ms tick. It still kills the game at once if the game is frontmost (exit 30), shows an on-screen window (31), the process list fails (32), or the handshake is missing (33). Guard log lines are capped at 20 MB, with a heartbeat every 5 minutes. The log also records `power_off`, `session_resigned` and `session_active` when macOS posts the matching NSWorkspace notice (restart, shutdown, logout, fast user switch). A failed window list is not a breach: the guard logs a `window_list_failed` event for the first failure of a run of failures, with `session_on_console` (the login session's on-console flag, null when macOS gives no session) and `power_off_seen`, and keeps sampling. The details tell a restart or logout from a real sampler fault. The summary counts `window_list_failures` (ticks) and `window_list_failure_streaks` (runs). When the on-screen list fails, that tick has no on-screen check (the full scan, every 10th tick, still checks if it worked); when only the full scan fails, that tick loses its window records. Every other check still runs. `tools/guard/guard` is gitignored and nothing builds it: after any change to `tools/guard/guard.swift`, rebuild it with `swiftc -O tools/guard/guard.swift -o tools/guard/guard`.
 
 - After a guard breach (30-34): no relaunch. `run/guard-breach.json` records the code and log tail; `status` shows it. Find the cause, then `tools/mc.sh up` (it moves the record aside).
+- Guard signal exits: no relaunch, since the game may still be running. Check and stop an orphan as above.
 - Other client crashes: relaunched by `tools/mc_client_loop.py`, at most 3 times, 10 s apart.
 - Server: on server-box and the M4 nothing restarts it after a crash or a reboot; `tools/mc.sh up` starts it again. (The VM's systemd unit restarted it, `Restart=on-failure`.) After a server restart, run `tools/mc.sh down && tools/mc.sh up`; the client does not rejoin by itself.
 

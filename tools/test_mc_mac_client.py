@@ -40,6 +40,37 @@ class MacPlistTests(unittest.TestCase):
                 self.assertEqual(plist["StandardOutPath"], str(root / logs / "client.out"))
                 self.assertNotIn("KeepAlive", plist)
 
+    def test_loop_stops_after_signal_but_restarts_after_crash(self):
+        code = r"""
+import importlib.util
+import signal
+import tempfile
+from pathlib import Path
+from unittest.mock import Mock, patch
+spec = importlib.util.spec_from_file_location("client_loop", "tools/mc_client_loop.py")
+loop = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(loop)
+with tempfile.TemporaryDirectory() as directory:
+    for exit_code in (-signal.SIGKILL, -signal.SIGTERM, 1):
+        with patch.object(loop, "LOGS", Path(directory)), \
+             patch.object(loop, "RotatingLog"), \
+             patch.object(loop.signal, "signal"), \
+             patch.object(loop, "stopping", Mock(is_set=Mock(return_value=False))), \
+             patch.object(loop, "server_up", return_value=True), \
+             patch.object(loop, "run_once", side_effect=[exit_code, 0]) as run:
+            result = loop.main()
+            if exit_code < 0:
+                assert run.call_count == 1, (exit_code, run.call_count)
+                assert result == 128 - exit_code, result
+                loop.stopping.wait.assert_not_called()
+            else:
+                assert run.call_count == 2, run.call_count
+                assert result == 0, result
+                loop.stopping.wait.assert_called_once_with(10)
+"""
+        done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_loop_cleans_its_child_when_wait_raises(self):
         code = r"""
 import importlib.util
