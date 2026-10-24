@@ -23,6 +23,7 @@ const OPUS_MEDIUM: ModelSpec = { id: "claude-opus-5-5", thinking: { kind: "adapt
 const CLAUDE_MODELS = [
 	{ id: SONNET_MEDIUM.id, name: "Claude Sonnet 5.5" },
 	{ id: OPUS_MEDIUM.id, name: "Claude Opus 5.5" },
+	{ id: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
 ] as const;
 
 /** The streams with every request sent by `send` as a call of `service`, which the trace names it under. */

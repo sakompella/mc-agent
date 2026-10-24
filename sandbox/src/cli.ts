@@ -21,7 +21,7 @@ const USAGE = `usage:
                                    and run PROGRAM.ts in a sandbox container until it ends; exit with its status
   bun src/cli.ts agent --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--ai-config FILE] [--model ALIAS] [--seconds N] [--max-pause-minutes M] [--run-id ID] [--player NAME] [--server ADDRESS] [--disable-tool NAME]... OBJECTIVE...
                                    run the programming agent on OBJECTIVE for N seconds of play (default 600), its main loop on the model
-                                   ALIAS of FILE (default main; without FILE, main is claude-sonnet-5-5 on claude);
+                                   ALIAS of FILE (default main; without FILE, main is claude-opus-5-5 on claude);
                                    each line on stdin reaches it as a user message. Paused for rate limits for M minutes in all
                                    (default 15), it ends as rate-limited
   bun src/cli.ts launch --workspace-root DIR --workspace DIR --docs DIR --sdk DIR --socket PATH --image IMAGE [-- COMMAND...]

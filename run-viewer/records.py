@@ -132,7 +132,16 @@ class Turn(TypedDict):
     error: Any
 
 
-Moment = User | Words | Eval | Tool | Look | Llm | Job | Frame | Turn
+class Log(TypedDict):
+    kind: Literal["log"]
+    at: int
+    execution: str | None
+    event: str
+    level: str
+    fields: dict
+
+
+Moment = User | Words | Eval | Tool | Look | Llm | Job | Frame | Turn | Log
 
 
 class Run(TypedDict):
@@ -309,7 +318,18 @@ def read_trace(path: Path, blobs: Path) -> list[Moment]:
     moments: list[Moment] = []
     for span in _jsonl(path):
         attrs = span["attrs"]
-        if span["kind"] == "turn":
+        if span["kind"] == "log":
+            moments.append(
+                {
+                    "kind": "log",
+                    "at": ms(span["start"]),
+                    "execution": span.get("execution"),
+                    "event": span["name"],
+                    "level": attrs.get("level", "info"),
+                    "fields": {key: value for key, value in attrs.items() if key != "level"},
+                }
+            )
+        elif span["kind"] == "turn":
             moments.append(
                 {
                     "kind": "turn",

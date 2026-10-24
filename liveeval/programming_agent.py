@@ -29,7 +29,7 @@ LABEL = "programming"
 SANDBOX_IMAGE = json.loads((ROOT / "sandbox" / "image.json").read_text())
 IMAGE = f"{SANDBOX_IMAGE['name']}:{SANDBOX_IMAGE['tag']}"
 RUNS_ROOT = ROOT / "logs" / "programming-runs"
-AI_CONFIG = {"aliases": {"main": {"route": "claude", "model": "claude-opus-5-5"}}}
+AI_CONFIG = json.loads((ROOT / "sandbox" / "ai-defaults.json").read_text())
 PASSED_ENV = ("PATH", "HOME", "TMPDIR", "XDG_CACHE_HOME")  # all of the evaluator's environment the agent gets; its routes' keys come from ROOT's .env
 GAME_ACTIONS = frozenset({"move", "look", "interact", "gui.click", "say", "stop"})
 

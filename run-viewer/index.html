@@ -210,6 +210,11 @@ function wordNode(m) {
   }
   if (m.kind === 'eval') { const n = div(''); n.innerHTML = chip(m.ok ? '' : 'fail', `repl_eval${m.takeControl ? ' (control)' : ''}: ${m.code.split('\n')[0]}`); return n; }
   if (m.kind === 'look') { const n = div(''); n.innerHTML = chip('look', `${m.via}: ${m.label}`); return n; }
+  if (m.kind === 'log') {
+    const n = div('');
+    n.innerHTML = chip(m.level === 'error' ? 'fail' : '', `${m.level} ${m.event}`) + ` <span>${esc(m.execution ?? '')} ${esc(JSON.stringify(m.fields))}</span>`;
+    return n;
+  }
   if (m.kind === 'job') { const n = div(''); n.innerHTML = chip(m.state === 'failed' ? 'fail' : '', `job ${m.program ?? m.job}: ${m.state}`); return n; }
   if (m.kind === 'tool') {
     const n = document.createElement('details'); n.className = 'w';

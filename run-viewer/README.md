@@ -4,7 +4,7 @@ A read-only page per programming-agent run, built from the run's records (`docs/
 
 - **Code** (left): the agent's code for each `repl_eval`, or a job's program, highlighted, with its result, logs and error. Lines new since the previous evaluation are marked when it revises it.
 - **What the agent saw** (right): the image its model was last shown (`view_image`, or an image sent with `llm.generate` from code). Between looks, the newest frame the broker observed, labelled as not seen by the model, with the last look in the corner.
-- **Words**: user messages and events, the model's text and thinking, and a chip for each tool call, look, model call from code and job. Click a time or a chip to jump there.
+- **Words**: user messages and events, the model's text and thinking, and a chip for each tool call, look, model call from code and job. Agent logs show their severity, event, execution and fields. Click a time or a chip to jump there.
 - **Header**: the run, its objective, model, set and frame size; turns, model calls from code, tokens and spend up to the playhead.
 - **Evaluator** (footer, purple, dashed): the evaluator's score from `logs/runs/<run id>/result.json` and its milestones, also drawn on the timeline. This is privileged data and kept apart from what the agent saw.
 - **Timeline**: grey ticks are turns, blue ticks code, amber ticks looks. Drag to scrub, space to play, the select sets the speed.
@@ -26,6 +26,7 @@ python3 run-viewer/server.py --host 127.0.0.1 --host "$(tailscale ip -4)"   # ht
 |---|---|
 | user, words, `repl_eval`, other tool calls, `view_image` looks | `records/session.sqlite`, the main conversation, with each tool call joined to its result |
 | turns and their spend, model calls from code and the images they sent | `control/trace.jsonl` (`turn` and `model-call` spans) and the blobs they name |
+| agent logs with severity and execution | `control/trace.jsonl` (`log` spans) |
 | jobs | `records/jobs/<job>.json` and the source and output blobs they name |
 | observed frames | the PNG blobs in `records/blobs/`, at the time each was written |
 | milestones | `result.json`, seconds of play from the run's start |

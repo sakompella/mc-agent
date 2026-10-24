@@ -25,7 +25,7 @@ const Axis = Type.Union([Type.Literal(-1), Type.Literal(0), Type.Literal(1)]);
 const HelperRead = Type.Union([Type.Literal("heightGrid"), Type.Literal("crosshair"), Type.Literal("entities")]);
 
 /** The longest move a program may ask for, in milliseconds. */
-export const MAX_MOVE_MS = 10_000;
+export const MAX_MOVE_MS = 30_000;
 
 export const LOG_LIMITS = { logRecords: 10_000, logBytes: 50_000_000 } as const;
 
@@ -52,7 +52,7 @@ const SANDBOX_SCHEMAS = [
 	closed("interact", InteractArgs),
 	closed("gui.click", GuiClickArgs),
 	closed("control.status", {}),
-	closed("log", { event: Type.String({ pattern: "^[a-z][a-z0-9_.-]{0,63}$" }), fields: Type.Optional(Type.Record(Type.String({ maxLength: 64 }), Scalar, { maxProperties: 32 })) }),
+	closed("log", { level: Type.Optional(Type.Union([Type.Literal("info"), Type.Literal("warn"), Type.Literal("error")])), event: Type.String({ pattern: "^[a-z][a-z0-9_.-]{0,63}$" }), fields: Type.Optional(Type.Record(Type.String({ maxLength: 64 }), Scalar, { maxProperties: 32 })) }),
 ] as const;
 
 const ExecutionRef = { execution: Type.String({ minLength: 1, maxLength: 64 }) };

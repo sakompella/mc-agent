@@ -102,7 +102,7 @@ describe("the closed request set", () => {
 		};
 
 		expect(refusal({ durationMs: 0 })).toEqual({ code: "bad-request", field: "/durationMs" });
-		expect(refusal({ durationMs: 10_001 })).toEqual({ code: "bad-request", field: "/durationMs" });
+		expect(refusal({ durationMs: 30_001 })).toEqual({ code: "bad-request", field: "/durationMs" });
 		expect(refusal({ strafe: 2 })).toEqual({ code: "bad-request", field: "/strafe" });
 		expect(refusal({ durationMs: undefined })).toEqual({ code: "bad-request", field: "/durationMs" });
 	});
@@ -485,7 +485,7 @@ describe("per-run log quotas", () => {
 		const connection = rawConnection(run.layout.socket);
 		const event = "quota.bytes";
 		const fields = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`f${index}`, "界".repeat(4096)]));
-		const bytes = Buffer.byteLength(JSON.stringify({ event, fields }), "utf8");
+		const bytes = Buffer.byteLength(JSON.stringify({ level: "info", event, fields }), "utf8");
 		const count = Math.floor(50_000_000 / bytes);
 
 		try {
@@ -497,16 +497,16 @@ describe("per-run log quotas", () => {
 			const remaining = 50_000_000 - count * bytes;
 			const tail: Record<string, string> = {};
 
-			while (Buffer.byteLength(JSON.stringify({ event, fields: tail }), "utf8") < remaining) {
+			while (Buffer.byteLength(JSON.stringify({ level: "info", event, fields: tail }), "utf8") < remaining) {
 				const key = `f${Object.keys(tail).length}`;
 
 				tail[key] = "";
-				const available = remaining - Buffer.byteLength(JSON.stringify({ event, fields: tail }), "utf8");
+				const available = remaining - Buffer.byteLength(JSON.stringify({ level: "info", event, fields: tail }), "utf8");
 
 				tail[key] = "x".repeat(Math.min(4096, available));
 			}
 
-			expect(Buffer.byteLength(JSON.stringify({ event, fields: tail }), "utf8")).toBe(remaining);
+			expect(Buffer.byteLength(JSON.stringify({ level: "info", event, fields: tail }), "utf8")).toBe(remaining);
 			expect(await connection.send({ id: "exact", kind: "log", event, fields: tail })).toMatchObject({ ok: true });
 			expect(await connection.send({ id: "past", kind: "log", event: "must.not.persist", fields: { text: "refused-secret-marker" } })).toMatchObject({ ok: false, error: { code: "quota" } });
 			const recorded = readFileSync(run.layout.trace, "utf8");

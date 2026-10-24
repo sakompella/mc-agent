@@ -26,7 +26,7 @@ export type Axis = -1 | 0 | 1;
 
 export type Gait = "walk" | "sprint" | "sneak";
 
-/** Keys held for `durationMs` (1 to 10 000). A newer move replaces a running one. Sprint needs `forward` 1. */
+/** Keys held for `durationMs` (1 to 30 000). A newer move replaces a running one. Sprint needs `forward` 1. */
 export type MoveArgs = { forward: Axis; strafe: Axis; gait?: Gait; jump?: boolean; durationMs: number };
 
 /** A turn of the camera by relative degrees: yaw -180 to 180 (positive turns right), pitch -90 to 90 (positive looks down). */

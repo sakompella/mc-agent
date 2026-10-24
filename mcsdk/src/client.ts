@@ -1,3 +1,4 @@
+import { logMember, type Log, type LogRequest } from "./log.ts";
 import { mindMember, type ForkRequest } from "./mind.ts";
 import { reflexMember } from "./reflex.ts";
 import { createConnection, type Socket } from "node:net";
@@ -13,7 +14,7 @@ const PROTOCOL = 1;
 type Refusal = { code: string; message: string; field?: string };
 
 /** Every request this SDK sends, without its id. */
-type Request = ForkRequest | AiRequest | ({ kind: "events.read" } & EventsArgs) | { kind: "hello"; token: string } | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | { kind: "stop" } | InteractRequest | { kind: "control.status" };
+type Request = LogRequest | ForkRequest | AiRequest | ({ kind: "events.read" } & EventsArgs) | { kind: "hello"; token: string } | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | { kind: "stop" } | InteractRequest | { kind: "control.status" };
 
 type GameAction = Extract<Request, { kind: "move" | "look" | "say" | "stop" | "interact" | "gui.click" }>;
 
@@ -40,7 +41,7 @@ export type Core = InteractCore & {
 	};
 };
 
-export type Mcsdk = { readonly core: Core; readonly waitFor: WaitFor } & ReturnType<typeof aiMembers> & { readonly reflex: ReturnType<typeof reflexMember>; readonly mind: ReturnType<typeof mindMember> };
+export type Mcsdk = { readonly log: Log; readonly core: Core; readonly waitFor: WaitFor } & ReturnType<typeof aiMembers> & { readonly reflex: ReturnType<typeof reflexMember>; readonly mind: ReturnType<typeof mindMember> };
 
 const inFlight = new WeakMap<Mcsdk, () => ActionSummary[]>();
 
@@ -218,6 +219,7 @@ export const connectAs = (socketPath: string, token: () => string): Mcsdk => {
 
 	const sdk: Mcsdk = Object.freeze({
 		core: Object.freeze(core),
+		log: logMember((request) => current().exchange(request)),
 		waitFor: createWaitFor(events, core.observe),
 		...ai,
 		reflex: Object.freeze(reflexMember(core, ai.decision)),

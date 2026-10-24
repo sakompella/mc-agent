@@ -3,6 +3,8 @@ import { executionToken } from "./execution.ts";
 
 export type * from "./types.ts";
 
+export type { Log, LogFields, LogLevel, LogOutcome } from "./log.ts";
+
 export type * from "./events.ts";
 
 export type { AiJson, AiError, AiOutcome, GenerateArgs, DecisionArgs, Decision, ModelImage, ImageProblem } from "./ai.ts";

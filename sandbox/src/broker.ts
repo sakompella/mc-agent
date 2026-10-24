@@ -227,9 +227,9 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			}
 
 			case "log":
-				if (!reserveLog(JSON.stringify({ event: request.event, fields: request.fields ?? {} }))) return refused(id, { code: "quota", message: "the run log record or text limit was reached" }, request.kind);
+				if (!reserveLog(JSON.stringify({ level: request.level ?? "info", event: request.event, fields: request.fields ?? {} }))) return refused(id, { code: "quota", message: "the run log record or text limit was reached" }, request.kind);
 
-				return { response: ok<"log">({ span }), kind: "log", name: request.event, status: "ok", attrs: request.fields ?? {} };
+				return { response: ok<"log">({ span }), kind: "log", name: request.event, status: "ok", attrs: { ...request.fields, level: request.level ?? "info" } };
 
 			case "observe": {
 				const [off] = request.reads ?? [];

@@ -13,7 +13,7 @@ import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from
 export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit"> & { objective: string; model: string; seconds: number; set: Manifest["set"]; disabled: readonly ToolName[] };
 
 /** The AI configuration of an `agent` run given none: the main loop's alias `main`. */
-export const DEFAULT_AI_CONFIG = { aliases: { main: { route: "claude", model: "claude-sonnet-5-5" } } } as const;
+export { default as DEFAULT_AI_CONFIG } from "../ai-defaults.json";
 
 /** How a run of the programming agent ended: its time cap passed, it was stopped, or it was paused for rate limits for the policy's `maxPauseMs` in all. */
 export type AgentOutcome = { ended: "time" | "stopped" | "rate-limited" };

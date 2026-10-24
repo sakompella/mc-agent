@@ -175,7 +175,7 @@ The sandbox socket (`/run/broker.sock` in the container). A connection answers o
 | `ping` | `{}` | `{pong: true}` |
 | `hello` | `{token}` | `{run, execution, protocol: 1}` |
 | `observe` | `{reads?, pixels?}` | the SDK's `Observation`, with an open menu's slots by group and the carried stack, and with `pixels: true` the frame's `pixels`, `{width, height, rgba}` with the RGBA bytes in base64, decoded by the broker with `pngjs` (pinned in `package.json`). Any helper read is refused `read-off`; a client with no frame, or with `pixels` a frame that is not a PNG, `client-gone` |
-| `move` | `{forward, strafe, gait?, jump?, durationMs}` | the SDK's `Outcome<Applied>`, when the hold ends |
+| `move` | `{forward, strafe, gait?, jump?, durationMs}` (1 to 30,000 ms) | the SDK's `Outcome<Applied>`, when the hold ends |
 | `look` | `{yaw, pitch}` | `Outcome<Applied>`, when the client applied it |
 | `interact` | `{input}`: `{click}`, `{hold, durationMs}` or `{key}` | `Outcome<Applied>`: a click or key when the client applied it, a hold when it ends |
 | `gui.click` | `{target, button?, shift?, screen}`: `target` is `{group, index}` or `{x, y}` | `Outcome<Applied>`, when the client applied it. The broker reads the newest frame: a screen id other than `screen` is `StaleScreen`, a slot it does not show `BadArgument`; otherwise the click goes out as chosen on that frame, and the mod refuses it (`StaleScreen`) if another screen opened since |
@@ -183,7 +183,7 @@ The sandbox socket (`/run/broker.sock` in the container). A connection answers o
 | `stop` | `{}` | `Outcome<Applied>`, when the release is applied. It moves the fence, so input in flight is refused |
 | `events.read` | `{cursor, waitMs?}`: cursor starts at 0; null returns only the head, wait is 0 to 5000 ms | `{cursor, events}`: bounded, sequence-ordered journal with dropped-range gaps |
 | `control.status` | `{}` | `{held}`: whether this execution holds control |
-| `log` | `{event, fields?}`: `event` is `[a-z][a-z0-9_.-]{0,63}`, `fields` at most 32 string, number, boolean or null values | `{span}`: the span of its trace line |
+| `log` | `{event, fields?, level?}` (`info`, `warn` or `error`, default `info`): `event` is `[a-z][a-z0-9_.-]{0,63}`, `fields` at most 32 string, number, boolean or null values | `{span}`: the span of its trace line |
 
 The arguments and results are the SDK's (`../mcsdk/README.md`). A game action the bridge refused, or whose application is unknown, is not a refusal: it is an `Outcome` with a plumbing error. AI calls are described under "AI routes" below. Their request kinds are `llm.generate` and `decision.query`, with the arguments from the SDK.
 
@@ -193,7 +193,7 @@ Every request and its answer, refusals included, is one line of `control/trace.j
 
 The set is closed. The broker offers no request that starts a process or a container, and it must not import one. Only the launcher starts containers. To add a kind, add its schema to `protocol.ts`, its result to `SandboxResults` or `RuntimeResults`, and a case to the broker's `answer` or `answerRuntime`; the compiler flags a missing case or result.
 
-Logs and runtime-submitted spans (`trace.write`) share a per-run cap of 10,000 records and 50 MB (50,000,000 bytes) of UTF-8 JSON text. A log counts its `{event, fields}` payload, with absent fields counted as `{}`; a submitted span counts its `line`. A request that would exceed either cap is refused with `quota` before its content is recorded. Refused requests consume no quota. Automatic request and refusal trace lines do not count toward these limits. The manifest records the caps as `limits.logRecords` and `limits.logBytes`. Connection counts are not yet limited.
+Logs and runtime-submitted spans (`trace.write`) share a per-run cap of 10,000 records and 50 MB (50,000,000 bytes) of UTF-8 JSON text. A log counts its `{level, event, fields}` payload, with absent fields counted as `{}`; a submitted span counts its `line`. A request that would exceed either cap is refused with `quota` before its content is recorded. Refused requests consume no quota. Automatic request and refusal trace lines do not count toward these limits. The manifest records the caps as `limits.logRecords` and `limits.logBytes`. Connection counts are not yet limited.
 
 ## Tests
 
@@ -203,7 +203,7 @@ That last file skips with a message (`SKIPPED sandbox container tests: ...`) onl
 
 ## agent
 
-`agent` starts a runtime as `program run` does and runs the programming agent's main loop on it (`src/main-loop.ts`, ADR-0042) until `--seconds` of play pass (time paused for a rate limit does not count), SIGINT or SIGTERM, or the rate-limit pause is given up on ("Rate limits" below). The run id defaults to `YYYYMMDD-HHMMSS-agent`. The main loop is one durable pi-durable conversation in `records/session.sqlite`, compacted at the thresholds `COMPACTION` in `src/main-loop.ts` sets. Its model is the alias `--model` (default `main`) of the AI configuration, which must be an `llm` alias. Without `--ai-config` the configuration is `DEFAULT_AI_CONFIG` (`src/agent.ts`): `main` is `claude-sonnet-5-5` on `claude`. The objective is its first user message; each line on stdin is another.
+`agent` starts a runtime as `program run` does and runs the programming agent's main loop on it (`src/main-loop.ts`, ADR-0042) until `--seconds` of play pass (time paused for a rate limit does not count), SIGINT or SIGTERM, or the rate-limit pause is given up on ("Rate limits" below). The run id defaults to `YYYYMMDD-HHMMSS-agent`. The main loop is one durable pi-durable conversation in `records/session.sqlite`, compacted at the thresholds `COMPACTION` in `src/main-loop.ts` sets. Its model is the alias `--model` (default `main`) of the AI configuration, which must be an `llm` alias. Without `--ai-config` the configuration is `DEFAULT_AI_CONFIG` (`src/agent.ts`): `main` is `claude-opus-5-5` on `claude`. `sandbox/ai-defaults.json` is the shared table for the CLI and liveeval. It also exposes `haiku`, `sonnet` and `opus` for `llm.generate` on the Claude 5.5 routes. The objective is its first user message; each line on stdin is another.
 
 Its tools are `repl_eval`, `program_run`, `program_status`, `program_cancel`, `papercut`, `say` and `view_image`: the runtime's `repl.eval`, `program.run`, `program.status`, `program.cancel`, `papercut`, `say` and `image`, renamed since model APIs allow no dot in a tool name. `view_image` takes `{path}` or `{frame}` and answers with the image after its text, read as AI calls read images (below); its trace span names the image's blob. It is the only tool whose result holds an image. A result is cut at 20,000 characters (`MAX_RESULT_CHARS`). Each conversation has a tool policy document, `ToolPolicy`, of the tools disabled in it; `--disable-tool` disables one in the main conversation. A disabled tool stays listed, and a before-tool hook answers a call of it with `ToolDisabled` and does nothing else. User messages, chat messages from other players and the end of each job reach the conversation as events, steering a reply in progress; each has an id, so it goes in once.
 
