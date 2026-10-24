@@ -70,7 +70,7 @@ def rescore_run(row: dict, rules: dict[str, Callable[[Scene], Rule]]) -> dict[st
     started_wall = json.loads((run_dir / "positions.jsonl").read_text().splitlines()[0])["started_wall"]
     clock = server_telemetry.ClockOffset(server["clock_offset_s"], server["clock_rtt_ms"])
     events = server_telemetry.parse_events((run_dir / "server.jsonl").read_text())
-    ticks = [e for e in events if e.get("player") == "lamo" and e["type"] == "tick"]
+    ticks = [e for e in events if e.get("player") == result.get("set", row.get("set", "lamo")) and e["type"] == "tick"]
     out = {}
     for name, make in rules.items():
         reached_at = reach_time(ticks, make(scene), started_wall, clock)
@@ -93,7 +93,7 @@ def main(argv: list[str]) -> None:
             if row["status"] != "ok":
                 continue
             if hurt_by_rate_limits(row):
-                print(json.dumps({"file": path.name, "left_out": "rate_limited", "arm": row["arm"], "layout": row["layout"], "pass": row["pass"], "rate_limited_calls": row["result"]["rate_limited_calls"], "run_dir": row["run_dir"]}))
+                print(json.dumps({"file": path.name, "left_out": "rate_limited", "arm": row["arm"], "layout": row["layout"], "pass": row["pass"], "rate_limited_calls": row["result"].get("rate_limited_calls", 0), "run_dir": row["run_dir"]}))
                 continue
             scored = rescore_run(row, rules)
             for name in rules:
