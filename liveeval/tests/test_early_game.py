@@ -11,7 +11,7 @@ import textwrap
 import time
 import unittest
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from unittest import mock
 
@@ -774,6 +774,30 @@ PROGRAMMING_AGENT = textwrap.dedent(
 
 
 class ProgrammingAgentFlow(Sandbox):
+    def setUp(self):
+        super().setUp()
+        self.token = self.root / "bridge-token"
+        self.token.write_text("test-token")
+        setting = mock.patch.object(run, "SET", replace(run.SET, bridge_token_file=self.token))
+        setting.start()
+        self.addCleanup(setting.stop)
+        self.frame = mock.patch.object(programming_agent.urllib.request, "urlopen")
+        self.urlopen = self.frame.start()
+        self.addCleanup(self.frame.stop)
+        self.urlopen.return_value.__enter__.return_value.headers = {"X-Source-Width": "1280", "X-Source-Height": "720"}
+
+    def test_the_result_records_the_mods_source_frame_dimensions(self):
+        result, _ = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
+        self.assertEqual(result["source_frame_size"], {"width": 1280, "height": 720})
+        request = self.urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, f"{run.SET.bridge_url}/frame?format=png&size=source")
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
+
+    def test_missing_source_frame_headers_fail_before_the_agent_starts(self):
+        self.urlopen.return_value.__enter__.return_value.headers = {}
+        with self.assertRaisesRegex(run.RunFailed, "source frame size"):
+            self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
+
     def agent(self, *flags: str) -> programming_agent.ProgrammingAgent:
         script = self.root / "programming_agent.py"
         script.write_text(PROGRAMMING_AGENT)

@@ -70,6 +70,7 @@ class ArgumentTests(unittest.TestCase):
             "server and world": ["--server", "h:1", "--world", "w"],
             "server without a port": ["--server", "host", "--world", "w"],
             "neither server nor world": [],
+            **{f"bad resolution {value}": ["--world", "w", "--resolution", value] for value in ("0x480", "854x0", "-1x720", "1280X720", "1x2x3", "720", " 854x480")},
             "unknown option": ["--bogus", "x", "--world", "w"],
             "option without a value": ["--world"],
         }
@@ -106,6 +107,23 @@ class ArgumentTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("run: ", result.stderr)
         self.assertIn(" setup", result.stderr)
+
+    def test_cage_uses_the_requested_resolution_and_runs_the_game(self):
+        tools = self.checkout.root / "fake-tools"
+        (tools / "bin").mkdir(parents=True)
+        calls = self.checkout.root / "calls"
+        for command in ("wlr-randr", "xdotool"):
+            executable = tools / "bin" / command
+            executable.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n')
+            executable.chmod(0o755)
+        log = self.checkout.root / "game.log"
+        result = subprocess.run(
+            ["bash", str(self.checkout.root / "client/linux/in_cage.sh"), str(log), "echo", "game started"],
+            env=self.checkout.env | {"LAMO_TOOLS": str(tools), "LAMO_CLIENT_RESOLUTION": "1920x1080", "CALLS": str(calls)}, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--output HEADLESS-1 --custom-mode 1920x1080", calls.read_text())
+        self.assertEqual(log.read_text().strip(), "game started")
 
     def test_a_relative_token_file_is_made_absolute(self):
         script = self.checkout.root / "client" / "linux" / "run.sh"
@@ -153,9 +171,18 @@ class SetOptionTests(unittest.TestCase):
         functions = f'source <(sed -n "/^die()/p; /^load_set()/,/^}}/p; /^parse_set()/,/^}}/p" {script})'
         env = {k: v for k, v in self.checkout.env.items() if k != "LAMO_SET"} | ({"LAMO_SET": lamo_set} if lamo_set else {})
         return subprocess.run(
-            ["bash", "-c", f'{functions}; ROOT={self.checkout.root}; parse_set "$@"; echo "$NAME $PORT $NODE $TOKEN_FILE $SERVER $WORLD"', "parse", *args],
+            ["bash", "-c", f'{functions}; ROOT={self.checkout.root}; parse_set "$@"; echo "$NAME $PORT $NODE $TOKEN_FILE $SERVER $WORLD"; echo "$RESOLUTION" >&2', "parse", *args],
             env=env, capture_output=True, text=True,
         )
+
+    def test_resolution_defaults_to_854x480_and_the_flag_overrides_the_set(self):
+        self.assertEqual(self.parsed().stderr.strip(), "854x480")
+        settings = self.checkout.root / "run" / "sets" / "lamo_b.env"
+        settings.write_text(SET_B_ENV + "MC_CLIENT_RESOLUTION=1280x720\n")
+        self.assertEqual(self.parsed("--set", "lamo_b").stderr.strip(), "1280x720")
+        for args in (("--set", "lamo_b", "--resolution", "1920x1080"), ("--resolution", "1920x1080", "--set", "lamo_b")):
+            result = self.parsed(*args)
+            self.assertEqual((result.returncode, result.stderr.strip()), (0, "1920x1080"))
 
     def test_a_set_gives_its_player_port_node_token_and_server(self):
         self.assertEqual(self.parsed("--set", "lamo_b").stdout.split(), ["lamo_b", "8767", "129", "/t/lamo_b.token", "100.1.2.3:25566"])

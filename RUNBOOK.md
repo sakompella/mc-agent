@@ -165,7 +165,7 @@ The agent reads `run/bridge-token` again at each start.
 
 ## Client on server-box
 
-`client/linux/run.sh` runs one hidden client on a Linux host with NixOS's system Mesa (server-box), detached like `server/run.sh start`: `setsid`, a pid file, logs. On a host with a systemd user manager both start their process in a scope of that manager (`systemd-run --user --scope`), so a game started from a service, such as an agent session under T3 Code, does not die when that service stops or is killed for memory. The client runs under `cage` (a headless Wayland compositor with XWayland) on a chosen render node, at 854x480 with the 30 FPS cap from `client/options.template.txt`. The instance is built by `client/setup_instances.py` (the `sodium-min` mods, `config/lamo.json`, `options.txt`), rebuilt on every start.
+`client/linux/run.sh` runs one hidden client on a Linux host with NixOS's system Mesa (server-box), detached like `server/run.sh start`: `setsid`, a pid file, logs. On a host with a systemd user manager both start their process in a scope of that manager (`systemd-run --user --scope`), so a game started from a service, such as an agent session under T3 Code, does not die when that service stops or is killed for memory. The client runs under `cage` (a headless Wayland compositor with XWayland) on a chosen render node, at 854x480 by default with the 30 FPS cap from `client/options.template.txt`. The instance is built by `client/setup_instances.py` (the `sodium-min` mods, `config/lamo.json`, `options.txt`), rebuilt on every start.
 
 A set is one client: its own player name, bridge port, token and render node. Its files are in `run/client/<name>/`: `instance/` (the game directory), `bridge-token` (made on the first start, mode 600), `run.pid`, `client.log`, `cage.log`. The bridge listens on `127.0.0.1:<port>` and needs that set's token.
 
@@ -174,12 +174,15 @@ source ~/lamo/env.sh                       # caches, temp files and JVM temp dir
 client/linux/run.sh setup                  # once: the pinned tools, and Minecraft 1.21.11 with Fabric into client/main
 client/linux/run.sh build-mod              # once, and after mod changes: mod/build/libs/lamo-0.1.0.jar with the pinned JDK
 client/linux/run.sh start --name lamo --port 8766 --node 128 --server 100.x.y.z:25565
+client/linux/run.sh start --set lamo_b --resolution 1280x720  # window and headless output size; restart first if running
 client/linux/run.sh health --name lamo --port 8766    # bridge /health, sending the set's token
 client/linux/run.sh status --name lamo     # running pid N, or stopped (exit 1)
 client/linux/run.sh stop --name lamo       # ends everything the set started; leaves other sets alone
 ```
 
 `--name` defaults to `client/player_name.txt`, `--port` to 8766, `--node` to 128 (`/dev/dri/renderD128`; the second card is 129). `start` needs `--server HOST:PORT` (quick play into that server) or `--world NAME` (a singleplayer world in `run/client/<name>/instance/saves/`). A second set is a second call with another `--name`, `--port` and `--node`. Run `setup` before starting sets at the same time, so they do not install the game together. `--token-file FILE` uses a token you made yourself; it must exist (a relative path is taken from the current directory). `start` on a running set does nothing and exits 0. `stop` ends the set's session only when one of its processes names the set's directory in its environment, so a stale `run.pid` never reaches another session. It also ends what is left of a set whose cage died. A second `start` of the same set while the first is still starting is refused.
+
+`start --resolution WIDTHxHEIGHT` overrides `MC_CLIENT_RESOLUTION` in a set's env file; without either the size stays 854x480. FOV stays 90. Programming-agent liveeval results record `source_frame_size` from the mod's `X-Source-Width` and `X-Source-Height` headers before the agent starts, not from the requested window size.
 
 The tools (cage, wlr-randr, xdotool, curl, python3, portablemc, the X and GL libraries, the JDK) come from one pinned nixpkgs, with the GC root `~/lamo/gcroots/lamo-client`. The JDK must be built against the glibc of the system Mesa in `/run/opengl-driver` (2.44 today); a JDK on an older glibc cannot load it. When a system update moves that glibc, move `NIXPKGS` in `client/linux/run.sh`. XWayland keeps its socket in `/tmp/.X11-unix`, the one thing the launcher puts outside `~/lamo`.
 

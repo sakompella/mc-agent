@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # One hidden client under cage on a render node of a Linux host with NixOS's system Mesa (server-box), detached like server/run.sh.
 # Usage: run.sh setup | build-mod | start | stop | status | health   [--set SET] [--name NAME] [--port PORT] [--node N] [--token-file FILE]
-#                                                                      [--server HOST:PORT | --world NAME]   (start only)
+#                                                                      [--server HOST:PORT | --world NAME] [--resolution WIDTHxHEIGHT]   (start only)
 # A set is one client with its own player name, bridge port, token and render node. Its files are in run/client/NAME/ (instance/
 # is the game directory, run.pid, client.log, cage.log; the directory is also cage's XDG_RUNTIME_DIR).
 # --set SET, else LAMO_SET=SET, takes those from the set's settings file (run/site.env for lamo, else run/sets/SET.env; run/set.env.example):
-# MC_PLAYER, MC_CLIENT_PORT, MC_CLIENT_NODE, MC_CLIENT_TOKEN_FILE, and MC_SERVER_HOST:MC_SERVER_PORT for start. The other options override it.
+# MC_PLAYER, MC_CLIENT_PORT, MC_CLIENT_NODE, MC_CLIENT_TOKEN_FILE, MC_CLIENT_RESOLUTION, and MC_SERVER_HOST:MC_SERVER_PORT for start. The other options override it.
 # --server quick-plays into a multiplayer server, --world into a singleplayer world in instance/saves/.
 # Source ~/lamo/env.sh first. The tools come from one pinned nixpkgs, kept alive by a GC root in ~/lamo/gcroots.
 set -euo pipefail
@@ -33,25 +33,29 @@ load_set() {  # after the options are read: the set's file gives what they leave
     source "$file"
   fi
   NAME=${MC_PLAYER:-$NAME}; PORT=${MC_CLIENT_PORT:-$PORT}; NODE=${MC_CLIENT_NODE:-$NODE}; TOKEN_FILE=${MC_CLIENT_TOKEN_FILE:-$TOKEN_FILE}
+  RESOLUTION=${MC_CLIENT_RESOLUTION:-$RESOLUTION}
   [[ -n $SERVER || -n $WORLD ]] || SERVER=${MC_SERVER_HOST:-127.0.0.1}:${MC_SERVER_PORT:-25565}
 }
 
 parse_set() {
-  local set_name=${LAMO_SET:-} name="" port="" node="" token_file=""
+  local set_name=${LAMO_SET:-} name="" port="" node="" token_file="" resolution=""
   SERVER=""; WORLD=""
   while (($#)); do
     (($# >= 2)) || die "$1 needs a value"
     case $1 in
       --set) set_name=$2 ;;
       --name) name=$2 ;; --port) port=$2 ;; --node) node=$2 ;; --token-file) token_file=$2 ;;
-      --server) SERVER=$2 ;; --world) WORLD=$2 ;;
+      --server) SERVER=$2 ;; --world) WORLD=$2 ;; --resolution) resolution=$2 ;;
       *) die "unknown option $1" ;;
     esac
     shift 2
   done
+  RESOLUTION=854x480
   NAME=$(tr -d '[:space:]' < "$ROOT/client/player_name.txt"); PORT=8766; NODE=128; TOKEN_FILE=""
   [[ -z $set_name ]] || load_set "$set_name"
   NAME=${name:-$NAME}; PORT=${port:-$PORT}; NODE=${node:-$NODE}; TOKEN_FILE=${token_file:-$TOKEN_FILE}
+  RESOLUTION=${resolution:-$RESOLUTION}
+  [[ $RESOLUTION =~ ^[1-9][0-9]*x[1-9][0-9]*$ ]] || die "resolution must be positive WIDTHxHEIGHT: $RESOLUTION"
   [[ $NAME =~ ^[A-Za-z0-9_]{3,16}$ ]] || die "player name must be 3 to 16 letters, digits or _: $NAME"
   [[ $PORT =~ ^[0-9]+$ ]] || die "bridge port must be a number: $PORT"
   ((PORT >= 1024 && PORT <= 65535)) || die "bridge port must be 1024 to 65535: $PORT"
@@ -134,10 +138,10 @@ case "${1:-}" in
     if [[ -n $WORLD ]]; then join=(--join-world "$WORLD"); else join=(--join-server "${SERVER%:*}" --join-server-port "${SERVER##*:}"); fi
     export XDG_RUNTIME_DIR=$SET_DIR WLR_BACKENDS=headless WLR_RENDERER=gles2 WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1
     export WLR_RENDER_DRM_DEVICE=/dev/dri/renderD$NODE
-    export LAMO_TOOLS=$TOOLS
+    export LAMO_TOOLS=$TOOLS LAMO_CLIENT_RESOLUTION=$RESOLUTION
     user_scope setsid "$TOOLS/bin/cage" -d -- "$HERE/in_cage.sh" "$SET_DIR/client.log" \
       "$TOOLS/bin/portablemc" --main-dir "$ROOT/client/main" start --mc-dir "$SET_DIR/instance" --jvm "$JDK/bin/java" \
-      --jvm-arg=-Xms512M,-Xmx5G -u "$NAME" --resolution 854x480 "${join[@]}" "$FABRIC" \
+      --jvm-arg=-Xms512M,-Xmx5G -u "$NAME" --resolution "$RESOLUTION" "${join[@]}" "$FABRIC" \
       > "$SET_DIR/cage.log" 2>&1 < /dev/null 9>&- &
     pid=$!
     echo "$pid" > "$PIDFILE"

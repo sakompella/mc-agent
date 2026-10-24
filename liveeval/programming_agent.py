@@ -13,6 +13,7 @@ import contextlib
 import json
 import os
 import subprocess
+import urllib.request
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -72,11 +73,20 @@ class ProgrammingAgent:
     player: str = PLAYER
     process: subprocess.Popen | None = None
     terminated: bool = False
+    source_frame_size: dict[str, int] | None = None
 
     def admitted(self, rcon, task: Task, clock: Callable[[], float], sleep: Callable[[float], None]) -> contextlib.AbstractContextManager:
         return contextlib.nullcontext()
 
     def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
+        try:
+            request = urllib.request.Request(f"{run.SET.bridge_url}/frame?format=png&size=source", headers={"Authorization": f"Bearer {run.SET.bridge_token_file.read_text().strip()}"})
+            with urllib.request.urlopen(request, timeout=5) as response:
+                self.source_frame_size = {axis: int(response.headers.get(f"X-Source-{axis.title()}")) for axis in ("width", "height")}
+                if any(value <= 0 for value in self.source_frame_size.values()):
+                    raise ValueError("non-positive frame size")
+        except (OSError, ValueError, TypeError) as error:
+            raise RunFailed("client did not report its source frame size") from error
         ai_config = run_dir / "ai-config.json"
         ai_config.write_text(json.dumps(AI_CONFIG))
         self.runs_root.mkdir(parents=True, exist_ok=True)
@@ -127,6 +137,7 @@ class ProgrammingAgent:
             "agent_cmd": list(self.command),
             "agent_args": list(self.args),
             "agent_run_dir": str(records),
+            "source_frame_size": self.source_frame_size,
             "agent_outcome": None if outcome is None else outcome["ended"],
             **trace_use(json_lines(records / "control" / "trace.jsonl")),
             "jobs": len(list((records / "records" / "jobs").glob("*.json"))),
