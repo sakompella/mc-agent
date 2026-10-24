@@ -16,7 +16,11 @@ cd "$SERVER_DIR"
 # cgroup of whatever started this script and does not stop when that service stops or is killed for memory.
 user_scope() {
   local fd manager=/run/user/$(id -u) keep=(-u XDG_RUNTIME_DIR)
-  for fd in /proc/$BASHPID/fd/*; do fd=${fd##*/}; ((fd > 2)) && eval "exec $fd>&-"; done 2>/dev/null  # a caller's lock fd must not live on in the game
+  # Do not redirect this loop: closing Bash's saved stderr fd would leave stderr redirected.
+  for fd in /proc/$BASHPID/fd/*; do
+    fd=${fd##*/}
+    [[ -e /proc/$BASHPID/fd/$fd ]] && ((fd > 2)) && eval "exec $fd>&-"  # a caller's lock fd must not live on in the game
+  done
   [[ -n ${XDG_RUNTIME_DIR+x} ]] && keep=("XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR")
   if command -v systemd-run >/dev/null 2>&1 && [[ -S $manager/systemd/private ]]; then
     XDG_RUNTIME_DIR=$manager exec systemd-run --user --scope --quiet --collect -- env "${keep[@]}" "$@"

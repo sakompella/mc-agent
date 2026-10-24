@@ -108,6 +108,33 @@ class ArgumentTests(unittest.TestCase):
         self.assertIn("run: ", result.stderr)
         self.assertIn(" setup", result.stderr)
 
+    @unittest.skipUnless(Path("/dev/dri/renderD128").is_char_device(), "start requires a render node")
+    def test_cage_start_failure_keeps_stdout_and_stderr_in_the_log(self):
+        root = self.checkout.root
+        tools = Path(self.checkout.env["LAMO"]) / "gcroots/lamo-client/tools/bin"
+        tools.mkdir(parents=True)
+        fake_bin = root / "bin"
+        fake_bin.mkdir()
+        for path, body in (
+            (fake_bin / "nix", "exit 0"),
+            (tools / "cage", "echo Starting cage\necho Cage failed >&2\nexit 1"),
+            (root / "client/setup_instances.py", ""),
+        ):
+            path.write_text("#!/bin/sh\n" + body + "\n")
+            path.chmod(0o755)
+        (tools / "python3").symlink_to(sys.executable)
+        mod = root / "mod/build/libs/lamo-0.1.0.jar"
+        mod.parent.mkdir(parents=True)
+        mod.touch()
+        self.checkout.env["PATH"] = f"{fake_bin}:{os.environ['PATH']}"
+        result = self.checkout.run("start", "--world", "w")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("cage.log", result.stderr)
+        self.assertFalse((self.checkout.set_dir("lamo") / "run.pid").exists())
+        console = (self.checkout.set_dir("lamo") / "cage.log").read_text()
+        self.assertIn("Starting cage", console)
+        self.assertIn("Cage failed", console)
+
     def test_cage_uses_the_requested_resolution_and_runs_the_game(self):
         tools = self.checkout.root / "fake-tools"
         (tools / "bin").mkdir(parents=True)

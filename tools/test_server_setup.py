@@ -236,12 +236,14 @@ class RunShStartTests(RunShCase):
         self.assertIn("build --out-link .nix/jdk21_headless", self.calls.read_text())
 
     def test_a_server_that_dies_at_launch_fails_start_and_leaves_no_pid_file(self):
-        executable(self.tmp / "jdk" / "bin" / "java", "#!/bin/sh\necho Unrecognized option >&2\nexit 1\n")
+        executable(self.tmp / "jdk" / "bin" / "java", "#!/bin/sh\necho Starting JVM\necho Unrecognized option >&2\nexit 1\n")
         started = self.start()
         self.assertEqual(started.returncode, 1)
         self.assertIn("console-paper.log", started.stderr)
         self.assertFalse((self.tmp / "server" / "run.pid").exists())
-        self.assertIn("Unrecognized option", (self.tmp / "server" / "logs" / "console-paper.log").read_text())
+        console = (self.tmp / "server" / "logs" / "console-paper.log").read_text()
+        self.assertIn("Starting JVM", console)
+        self.assertIn("Unrecognized option", console)
 
 
 class RunShStopTests(unittest.TestCase):
