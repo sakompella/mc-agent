@@ -13,6 +13,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict
 
+import tracks
+
 PNG_BASE64 = b"iVBORw0K"  # a blob is a PNG frame when its text is base64 that starts with the PNG signature
 
 
@@ -34,6 +36,8 @@ class Evaluator(TypedDict):
     deaths: int | None
     leftRegionS: float | None
     milestones: list[Milestone]
+    region: list[int] | None
+    track: tracks.Track | None
 
 
 class User(TypedDict):
@@ -223,7 +227,7 @@ def list_runs(runs_root: Path, evals_root: Path) -> list[RunSummary]:
     return sorted(runs, key=lambda run: run["startedAt"], reverse=True)
 
 
-def evaluator(result: dict | None, started_at: int) -> Evaluator | None:
+def evaluator(result: dict | None, started_at: int, track: tracks.Track | None) -> Evaluator | None:
     """Milestone times are seconds of play from the run's start; a run paused for a model rate limit (`pausedS`) places later ones early."""
     if result is None:
         return None
@@ -239,6 +243,8 @@ def evaluator(result: dict | None, started_at: int) -> Evaluator | None:
         "deaths": result.get("deaths"),
         "leftRegionS": result.get("left_region_s"),
         "milestones": sorted(milestones, key=lambda milestone: milestone["at"]),
+        "region": result.get("region"),
+        "track": track,
     }
 
 
@@ -439,7 +445,7 @@ def read_run(run_dir: Path, eval_dir: Path) -> Run:
         "model": main.get("model"),
         "set": (result or {}).get("set") or manifest.get("set", {}).get("player"),
         "frameSize": (result or {}).get("source_frame_size"),
-        "evaluator": evaluator(result, started_at),
+        "evaluator": evaluator(result, started_at, tracks.track(eval_dir)),
         "moments": sorted(moments, key=lambda moment: moment["at"]),
     }
 
@@ -447,7 +453,7 @@ def read_run(run_dir: Path, eval_dir: Path) -> Run:
 def version(run_dir: Path, eval_dir: Path) -> str:
     """Changes whenever a file the run is read from changes, so a live run can be polled cheaply."""
     paths = [run_dir / "records" / name for name in ("manifest.json", "session.sqlite", "session.sqlite-wal", "jobs", "blobs")]
-    paths += [run_dir / "control" / "trace.jsonl", eval_dir / "result.json", eval_dir / "client-frames" / "index.jsonl"]
+    paths += [run_dir / "control" / "trace.jsonl", eval_dir / "result.json", eval_dir / "client-frames" / "index.jsonl", eval_dir / "server.jsonl"]
     stamps = [f"{path.stat().st_mtime_ns}:{path.stat().st_size}" if path.exists() else "-" for path in paths]
     return hashlib.sha256("|".join(stamps).encode()).hexdigest()[:16]
 

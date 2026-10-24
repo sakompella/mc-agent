@@ -7,13 +7,19 @@ import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 import records
+import tracks
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-PAGES = {"/": ("index.html", "text/html; charset=utf-8"), "/code-display.js": ("code-display.js", "text/javascript; charset=utf-8")}
+PAGES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/heatmap": ("heatmap.html", "text/html; charset=utf-8"),
+    "/code-display.js": ("code-display.js", "text/javascript; charset=utf-8"),
+    "/arena-map.js": ("arena-map.js", "text/javascript; charset=utf-8"),
+}
 RUN_PATH = re.compile(r"^/api/runs/([^/]+)$")
 FRAME_PATH = re.compile(r"^/api/runs/([^/]+)/frames/([0-9a-f]{64})$")
 CLIENT_FRAME_PATH = re.compile(r"^/api/runs/([^/]+)/client-frames/([0-9]+\.jpg)$")
@@ -40,12 +46,20 @@ def handler(runs_root: Path, evals_root: Path) -> type[BaseHTTPRequestHandler]:
             self.send(HTTPStatus.OK, json.dumps(value).encode(), "application/json", headers)
 
         def do_GET(self) -> None:
-            path = unquote(urlsplit(self.path).path)
+            url = urlsplit(self.path)
+            path = unquote(url.path)
             if path in PAGES:
                 name, content_type = PAGES[path]
                 self.send(HTTPStatus.OK, (HERE / name).read_bytes(), content_type, {"Cache-Control": "no-cache"})
             elif path == "/api/runs":
                 self.json(records.list_runs(runs_root, evals_root))
+            elif path == "/api/heatmap":
+                try:
+                    filters = tracks.Filters.parse(dict(parse_qsl(url.query)))
+                except ValueError as error:
+                    self.send(HTTPStatus.BAD_REQUEST, str(error).encode(), "text/plain")
+                    return
+                self.json(tracks.heatmap(evals_root, filters))
             elif (match := FRAME_PATH.match(path)) and (dirs := run_dirs(match[1])):
                 png = records.frame_png(dirs[0] / "records" / "blobs", match[2])
                 if png is None:
