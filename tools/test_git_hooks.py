@@ -12,7 +12,9 @@ HOOKS = Path(__file__).resolve().parent / "git-hooks"
 
 class GitHooksTest(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(dir=Path.home() / "lamo/tmp")
+        scratch = HOOKS.parent.parent / ".scratch"
+        scratch.mkdir(exist_ok=True)
+        self.temp = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name)
         self.repo = self.base / "repo"
