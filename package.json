@@ -4,7 +4,7 @@
   "description": "Lint tooling only.",
   "type": "module",
   "scripts": {
-    "lint": "oxlint sandbox mcsdk testbots viewer"
+    "lint": "oxlint sandbox mcsdk testbots viewer run-viewer"
   },
   "devDependencies": {
     "@oxlint/plugins": "1.87.0",
