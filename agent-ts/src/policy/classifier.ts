@@ -4,7 +4,6 @@ import type { DecisionFailure } from "../domain.ts";
 import { text } from "../ids.ts";
 import {
 	type ActionAnswer,
-	type CallUsage,
 	type ChoiceSet,
 	choiceIds,
 	type ControlPacket,
@@ -15,7 +14,7 @@ import {
 	proposalOf,
 	type ReadFrame,
 } from "./policy.ts";
-import { serviceNotesOf } from "./wire.ts";
+import { type CallUsage, serviceNotesOf } from "./wire.ts";
 
 const ACTION_QUESTION = "action";
 

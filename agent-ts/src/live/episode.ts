@@ -17,7 +17,8 @@ import { deciderFlashModel, deciderModel, deciderProvider, mercuryModel } from "
 import { sonnetGui } from "../policy/gui-sonnet.ts";
 import { haikuMockModel, haikuMockProvider } from "../policy/haiku-mock.ts";
 import type { ActionMode, ControllerPath, WorldPath } from "../domain.ts";
-import { type CallUsage, type ControlPolicy, type GuiPolicy, INSTINCT_CHOICE_SET, type PolicyResult, type ReviewPolicy } from "../policy/policy.ts";
+import type { CallUsage } from "../policy/wire.ts";
+import { type ControlPolicy, type GuiPolicy, INSTINCT_CHOICE_SET, type PolicyResult, type ReviewPolicy } from "../policy/policy.ts";
 import { RunRecorder, runDirectory } from "../recorder.ts";
 import { RATE_LIMIT_POLICY, rateLimitedFetch } from "../rate-limit.ts";
 import { playTime } from "./play-time.ts";

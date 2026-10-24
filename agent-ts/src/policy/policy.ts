@@ -2,12 +2,10 @@ import { type Result, TaggedError } from "better-result";
 import { type ActionProposal, type DecisionFailure, degrees, type Direction, type ImageRef, type MotorIntent } from "../domain.ts";
 import type { BoundedText, ObservationId, Revision } from "../ids.ts";
 import { text } from "../ids.ts";
+import type { CallUsage } from "./wire.ts";
 
 /** Reads the bytes of a frame the hub kept. The packets carry only the content id. */
 export type ReadFrame = (image: ImageRef) => Uint8Array;
-
-/** What a call cost, as the service reported it. `inputTokens` is everything the model read, cached or not. */
-export type CallUsage = { inputTokens: number; outputTokens: number; costUsd: number | null };
 
 /** A model call that failed. `why` is what the session records. `usage` is what the service billed for it, when it said. */
 export class DecisionError extends TaggedError("DecisionError")<{ why: DecisionFailure; message: string; usage?: CallUsage }> {}

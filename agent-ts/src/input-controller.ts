@@ -4,8 +4,10 @@ import { type AcceptedAction, type ActionOutcome, type ActionState, type CancelR
 import type { ActionId, BootId, BridgeInstant, CommandId, ControlFence, ControlSessionId, Instant, ObservationId, SessionId } from "./ids.ts";
 import { bridgeInstant, commandId as makeCommandId, elapsed, fence as controlFence, instant, plus, text } from "./ids.ts";
 import type { ErrorSink } from "./errors.ts";
-import type { HubEvent } from "./observation.ts";
 import type { AdmissionReceipt, BridgeFrameRef, BridgeInput, BridgeKey, ControlSession, GamePortV2, PortError, StopReceipt, SubmitRefusal } from "./port.ts";
+
+/** The frame stream as the guard reads it: a frame's signals, or that frames stopped or flow again. */
+export type GuardEvent = { kind: "frame"; frame: { observation: { signals: readonly VisualSignal[] } } } | { kind: "stalled" } | { kind: "flowing" };
 
 export type InputConfig = {
 	/** How long one submitted hold lasts at the bridge. A refresh keeps the action's own hard end. */
@@ -452,11 +454,11 @@ export class InputController {
 	}
 
 	/** What the guard does with a frame: stop a running action when one of its conditions holds. */
-	onHub(event: HubEvent): void {
+	onHub(event: GuardEvent): void {
 		for (const slot of SLOTS) this.guard(slot, event);
 	}
 
-	private guard(slot: InputSlot, event: HubEvent): void {
+	private guard(slot: InputSlot, event: GuardEvent): void {
 		const entry = this.slots[slot];
 
 		if (entry === null) return;

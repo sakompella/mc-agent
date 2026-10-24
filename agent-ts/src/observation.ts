@@ -5,6 +5,7 @@ import type { FrameStore } from "./frames.ts";
 import type { BootId, ObservationId } from "./ids.ts";
 import { instant, observationId, text } from "./ids.ts";
 import type { PictureReads } from "./picture-notes.ts";
+import { REF_MEMORY } from "./live/bridge-port.ts";
 import type { BridgeFrame, BridgeFrameRef, GamePortV2 } from "./port.ts";
 import { unreportedScreen, type ScreenState } from "./screen.ts";
 
@@ -253,6 +254,3 @@ export class FrameHub implements ObservationHub {
 		for (const listener of this.listeners) listener(event);
 	}
 }
-
-/** How many frames' names the hub keeps; the bridge port keeps as many screen numbers, so a slow GUI answer still finds its frame's. */
-export const REF_MEMORY = 512;

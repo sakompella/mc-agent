@@ -25,13 +25,15 @@ import {
 	type SubmitRefusal,
 } from "../port.ts";
 import { parseCrosshair } from "../crosshair.ts";
-import { REF_MEMORY } from "../observation.ts";
 import { parseEntities } from "../entities.ts";
 import { type Ahead, DEFAULT_AHEAD, DEFAULT_FROM, type GridFrom, parseHeightGrid } from "../height-grid.ts";
 import type { ScreenState } from "../screen.ts";
 import { noTrace, serverTiming, type Trace, tenths } from "../trace.ts";
 import { ModControl } from "./mod-control.ts";
 import { parseModScreen } from "./mod-screen.ts";
+
+/** How many screen numbers the bridge port keeps, and the frame hub as many frames' names, so a slow GUI answer still finds its frame's. */
+export const REF_MEMORY = 512;
 
 /** The body of `POST /input` (mod/README.md). Every hold carries `hold_ms`, so the mod lets go by itself even if this process dies. */
 export type InputBody = {
