@@ -1,12 +1,11 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { Context } from "@earendil-works/chord";
 import type { AssistantMessage, ImageContent, Message, Models } from "@earendil-works/pi-ai";
-import { createRegistry, defineDoc, defineExtension, defineTool, GenerationTask, Harness, hook, type ModelRef, type Storage, type ConversationId, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
+import { type CompactionPolicy, createRegistry, defineDoc, defineExtension, defineTool, GenerationTask, Harness, hook, type ModelRef, type Storage, type ConversationId, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
 import { Result } from "better-result";
 import { writeFileSync } from "node:fs";
 import { Value } from "typebox/value";
 import { type Static, type TSchema, Type } from "typebox";
-import { DEFAULT_COMPACTION, piPolicy } from "../../agent-ts/src/compaction.ts";
 import type { GameEvent } from "../../mcsdk/src/events.ts";
 import type { JobRecord, JobStatus } from "./jobs.ts";
 import type { ForkTask } from "./fork.ts";
@@ -21,6 +20,9 @@ export { TOOL_NAMES, type ToolName } from "./tool-names.ts";
  * returns `ToolDisabled` and does nothing. A fork starts with the policy of the conversation it forks.
  */
 export const ToolPolicy = defineDoc<{ disabled: ToolName[] }>({ kind: "lamo.tool-policy", version: 1, scope: "conversation", history: "latest", fork: "current", initial: () => ({ disabled: [] }) });
+
+/** pi-durable's compaction thresholds for the main conversation, sized for a 1M-token window. */
+const COMPACTION: CompactionPolicy = { enabled: true, reserveTokens: 64_000, keepRecentTokens: 40_000, backgroundTokens: 120_000 };
 
 /** The longest tool result the model gets, in characters. A longer one is cut, and the result says how much was cut. */
 export const MAX_RESULT_CHARS = 20_000;
@@ -282,7 +284,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		}),
 	);
 
-	const harness = await Harness.open(options.storage, { models: options.models, registry, settings: { compaction: piPolicy(DEFAULT_COMPACTION), toolExecution: "sequential" } }, context);
+	const harness = await Harness.open(options.storage, { models: options.models, registry, settings: { compaction: COMPACTION, toolExecution: "sequential" } }, context);
 	const root = await harness.root(context, { agent: { model: options.model, thinkingLevel: "medium", instructions: options.instructions, tools } });
 
 	await root.commit(async (tx) => {
