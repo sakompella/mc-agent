@@ -95,7 +95,7 @@ test("SDK AI calls use clean context, resolve frames and validate structured ans
 		expect(await sdk.llm.generate({ model: "vision", prompt: "count", schema })).toMatchObject({ ok: false, error: { kind: "ModelError" } });
 		const before = run.requests.length;
 		expect(await sdk.llm.generate({ model: "nope", prompt: "test" })).toMatchObject({ ok: false, error: { kind: "UnknownAlias" } });
-		expect(await sdk.llm.generate({ model: "vision", prompt: "test", images: ["external-image"] })).toMatchObject({ ok: false, error: { kind: "UnknownFrame" } });
+		expect(await sdk.llm.generate({ model: "vision", prompt: "test", images: ["external-image"] })).toMatchObject({ ok: false, error: { kind: "UnknownFrame", message: expect.stringContaining("observe in this run") } });
 		expect(run.requests.length).toBe(before);
 		const spans = readTrace(run.layout.trace).filter((line) => line.kind === "model-call");
 		expect(spans[0]?.attrs).toMatchObject({ alias: "vision", model: "claude-haiku-5-5", cost: 0, tokens: { input: 10, output: 2 }, httpStatuses: [200] });
