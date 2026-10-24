@@ -8,15 +8,9 @@ import { Value } from "typebox/value";
  * field for coordinates, for what is where in the world, for distances, for mob health, for the hotbar or for anything out of view,
  * and `parseScreenState` refuses a value that carries one. A model may be told only what this type can hold.
  */
-export const SCREEN_KINDS = ["game", "inventory", "container", "crafting", "chat", "death", "disconnect", "menu", "other"] as const;
+const SCREEN_KINDS = ["game", "inventory", "container", "crafting", "chat", "death", "disconnect", "menu", "other"] as const;
 
 export type ScreenKind = (typeof SCREEN_KINDS)[number];
-
-/** The screens in which the agent walks: the others belong to the GUI controller. */
-export const isGameScreen = (kind: ScreenKind): boolean => kind === "game";
-
-/** The screens the GUI controller works: not the game world, and not death or disconnect, which hold no input for it. */
-export const isGuiScreen = (kind: ScreenKind): boolean => !isGameScreen(kind) && kind !== "death" && kind !== "disconnect";
 
 /** Slots are shown only while one of these is open. */
 const SLOT_SCREENS: readonly ScreenKind[] = ["inventory", "container", "crafting"];
@@ -35,7 +29,7 @@ export type SlotGroup = (typeof SLOT_GROUPS)[number];
 export type SlotState = { slot: number; place: { group: SlotGroup; index: number } | null; item: string | null; count: number; tooltip: string | null };
 
 /** The stack on the mouse cursor while a menu is open. */
-export type CarriedStack = { item: string; count: number };
+type CarriedStack = { item: string; count: number };
 
 /** `hud` is null while the HUD is not shown, or when the mod does not report it. `carried` is null while nothing is carried. */
 export type ScreenState = { kind: ScreenKind; title: string | null; hud: Hud | null; slots: readonly SlotState[]; carried: CarriedStack | null };
@@ -77,30 +71,6 @@ export function parseScreenState(raw: JsonValue): Result<ScreenState, BadScreenS
 
 	return Result.ok(raw);
 }
-
-/** The game world always shows the HUD, so a game screen without one is a screen the mod did not report. */
-const UNREPORTED = "The game does not report the screen or the HUD here, so the game world is assumed. Read open menus, health and hunger from the picture.";
-
-/** The screen as text for a request: the open screen, the HUD values, and slot contents while one is open. No hotbar. */
-export function renderScreenState(state: ScreenState): string {
-	const parts = [`Screen: ${state.kind}${state.title === null ? "" : ` "${state.title}"`}.`];
-	const { hud } = state;
-
-	if (hud === null) parts.push(isGameScreen(state.kind) ? UNREPORTED : "The HUD is not shown.");
-	else parts.push(`Health ${hud.health}, hunger ${hud.hunger}, armor ${hud.armor}${hud.air === null ? "" : `, air ${hud.air}`}, XP level ${hud.xpLevel}.`);
-
-	if (state.slots.length > 0) {
-		parts.push("Open slots:", ...state.slots.map((s) => `- slot ${s.slot}: ${s.item === null ? "empty" : `${s.count} ${s.item}${s.tooltip === null ? "" : ` (${s.tooltip})`}`}`));
-	}
-
-	return parts.join("\n");
-}
-
-/**
- * What the agent knows of the screen when the mod reports none: nothing. The game world is assumed, because the movement controller
- * walks only there, and the text says that menus and the HUD must be read from the picture.
- */
-export const unreportedScreen = (): ScreenState => ({ kind: "game", title: null, hud: null, slots: [], carried: null });
 
 export const FULL_HUD: Hud = { health: 20, hunger: 20, armor: 0, air: null, xpLevel: 0 };
 

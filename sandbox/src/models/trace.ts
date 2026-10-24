@@ -4,13 +4,13 @@ import { Result } from "better-result";
 import { Value } from "typebox/value";
 
 /** The bridge's own timing of one response, from its `Server-Timing` header: each named part's duration in ms. */
-export type BridgeTiming = Readonly<Record<string, number>>;
+type BridgeTiming = Readonly<Record<string, number>>;
 
 /** `GET /frame` and the reads that follow it, as `BridgePort.newestFrame` makes them. `frame` is the `X-Frame-Id`, null when no frame came. */
-export type FrameSpan = { span: "frame"; frame: number | null; status: number | null; headers_ms: number | null; body_ms: number | null; bytes: number; age_ms: number | null; bridge: BridgeTiming | null; reads_ms: number };
+type FrameSpan = { span: "frame"; frame: number | null; status: number | null; headers_ms: number | null; body_ms: number | null; bytes: number; age_ms: number | null; bridge: BridgeTiming | null; reads_ms: number };
 
 /** One `POST /input`. `seq` is the mod's number for it, `status` its HTTP status and `received_at_ms` the mod's epoch time of receiving it, each null when no answer gave it. */
-export type InputSpan = { span: "input"; kind: string; command: string | null; seq: number | null; status: number | null; received_at_ms: number | null; bridge: BridgeTiming | null };
+type InputSpan = { span: "input"; kind: string; command: string | null; seq: number | null; status: number | null; received_at_ms: number | null; bridge: BridgeTiming | null };
 
 /**
  * How long the newest input the mod's client tick took (applied, or refused like a stale click) waited for it, from the mod receiving it: its
@@ -18,7 +18,7 @@ export type InputSpan = { span: "input"; kind: string; command: string | null; s
  * ago the mod says it was. One per newest input a status poll sees taken; older inputs taken before the same poll have none, and they waited
  * longer, so in bursts this is a lower bound.
  */
-export type TickSpan = { span: "tick"; seq: number };
+type TickSpan = { span: "tick"; seq: number };
 
 /**
  * One HTTP request to a model service. `queue_ms` runs from the moment the caller asked for the call to this request going out, so it holds
@@ -48,7 +48,7 @@ export type ModelSpan = {
 };
 
 /** A wait before a model request goes out again, after the service refused it with `status` (429 or 529). `retry_after_ms` is the wait the service asked for, null when it named none. */
-export type RateLimitSpan = { span: "rate-limit"; service: string; status: number; retry_after_ms: number | null };
+type RateLimitSpan = { span: "rate-limit"; service: string; status: number; retry_after_ms: number | null };
 
 /** A timing record: when it started on the agent's clock (the clock of the events' `at`, in ms) and how long it took. */
 export type Span = (FrameSpan | InputSpan | TickSpan | ModelSpan | RateLimitSpan) & { at: number; ms: number };
@@ -88,7 +88,7 @@ export const inModelCall = <T>(trace: Trace, service: string, frame: string | nu
 export const currentService = (): string => calls.getStore()?.service ?? "unknown";
 
 /** What a request body says about itself: the model asked for, and the pictures it carries as base64 data or data URLs with their decoded size. */
-export type RequestFacts = { model: string | null; images: number; image_bytes: number };
+type RequestFacts = { model: string | null; images: number; image_bytes: number };
 
 const BASE64_IMAGE = /(?:;base64,|"type":"base64","media_type":"image\/[a-z]+","data":")([A-Za-z0-9+/]*)(=*)/gu;
 

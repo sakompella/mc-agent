@@ -14,7 +14,7 @@ import { Name } from "./sight.ts";
  */
 export type HeightGrid = { from?: 0; turn: string; rows: readonly (readonly (string | null)[])[]; names?: readonly (readonly (string | null)[])[] };
 
-export class BadHeightGrid extends TaggedError("BadHeightGrid")<{ message: string }> {}
+class BadHeightGrid extends TaggedError("BadHeightGrid")<{ message: string }> {}
 
 /** A height in half blocks: `0`, `+0.5`, `-1.5`, `+12`. */
 const LEVEL = "(0|[+-](0\\.5|[1-9][0-9]{0,3}(\\.5)?))";
@@ -24,9 +24,9 @@ const Cell = Type.String({ pattern: `^(${LEVEL}|${LEVEL}\\.\\.${LEVEL}\\?|>=${LE
 const Turn = Type.String({ pattern: "^grid (lined up with your view|turned (15|30|45)° (left|right) of your view)$" });
 
 /** The numbers of cells ahead a run may ask for with `--grid-ahead`. */
-export const ASKABLE_AHEAD = [5, 6, 7, 8, 9, 10] as const;
+const ASKABLE_AHEAD = [5, 6, 7, 8, 9, 10] as const;
 
-export const GRID_FROM = [0, 1] as const;
+const GRID_FROM = [0, 1] as const;
 
 export type GridFrom = (typeof GRID_FROM)[number];
 
@@ -38,7 +38,7 @@ export type Ahead = (typeof ASKABLE_AHEAD)[number];
 export const DEFAULT_AHEAD: Ahead = 5;
 
 /** The most cells ahead a grid has. */
-export const MAX_AHEAD: Ahead = 10;
+const MAX_AHEAD: Ahead = 10;
 
 const Row = Type.Array(Cell, { minItems: DEFAULT_AHEAD, maxItems: MAX_AHEAD + 1 });
 
@@ -88,29 +88,4 @@ export function parseHeightGrid(raw: JsonValue, withNames = false, ahead: number
 	if (withNames) return Value.Check(NamedHeightGridSchema, raw) && inOrder(raw) && nullsHaveNames(raw) && reaches(raw, ahead, from) ? Result.ok(raw) : bad;
 
 	return Value.Check(HeightGridSchema, raw) && inOrder(raw) && reaches(raw, ahead, from) ? Result.ok(raw) : bad;
-}
-
-/** What a height grid's text block in the conversation starts with. It sits right after the picture it belongs to. */
-export const HEIGHT_GRID_LABEL = "Height grid: ";
-
-const ROW_NAMES = ["far left", "left", "centre", "right", "far right"] as const;
-
-const NAMES_LEGEND = " A cell is the height, then the name of what the rays met on top of that column, when they met a block or fluid; a name alone means they met that surface and no height is given; cells are separated by |.";
-
-/** A cell with names on: the height and the name, one of them, or `?` for a cell with neither (the parser admits no such cell). */
-const named = (height: string | null, name: string | null): string => (height === null ? (name ?? "?") : name === null ? height : `${height} ${name}`);
-
-/**
- * The grid as a few lines, for the value of a "Height grid" field: what a cell means with the grid's turn, then one row per lateral offset,
- * each from the nearest block out. With names a cell is its height, then its name if it has one (a name alone where there is no height), and `|` separates cells.
- */
-export function renderHeightGrid(grid: HeightGrid): string {
-	const { names } = grid;
-	const cells = (row: readonly (string | null)[], i: number): string => (names === undefined ? row.join(" ") : row.map((height, j) => named(height, names[i]?.[j] ?? null)).join(" | "));
-	const rows = ROW_NAMES.map((name, i) => `${name}: ${cells(grid.rows[i] ?? [], i)}`);
-	const from = grid.from ?? DEFAULT_FROM;
-	const last = (grid.rows[0]?.length ?? DEFAULT_AHEAD) + from - 1;
-	const legend = `ground height of each block column against your feet (0), in half blocks, ${from} to ${last} blocks ahead, ${grid.turn}; a trailing ? marks bounds, not an exact height.${names === undefined ? "" : NAMES_LEGEND}${from === 0 ? " The first cell of each row is beside your own column; the centre row starts at your own column. Only this frame is read; unseen cells stay ?." : ""}`;
-
-	return [legend, ...rows].join("\n");
 }

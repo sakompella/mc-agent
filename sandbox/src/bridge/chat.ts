@@ -28,9 +28,7 @@ export type ChatCursor = { boot: BootId; seq: number };
  */
 export type ChatRead = { boot: BootId; oldest: number; newest: number; events: readonly ChatArrival[] };
 
-/** A chat message the agent sent. Its id is made from the journal, so a send repeated after a restart carries the same id. */
-
-export class BadChat extends TaggedError("BadChat")<{ message: string }> {}
+class BadChat extends TaggedError("BadChat")<{ message: string }> {}
 
 const WireEvent = Type.Object({ seq: Type.Integer({ minimum: 1 }), sender: Type.Union([Type.Null(), Type.String()]), own: Type.Boolean(), text: Type.String() }, { additionalProperties: false });
 
@@ -59,7 +57,7 @@ export function parseChatSent(raw: JsonValue): Result<void, BadChat> {
 export const isAhead = (cursor: ChatCursor | null, boot: BootId, seq: number): boolean => cursor === null || cursor.boot !== boot || seq > cursor.seq;
 
 /** What a read adds to the journal, in order: a sync event, if the cursor has to jump, then the arrivals. */
-export type ChatIntake = {
+type ChatIntake = {
 	sync: { kind: "chat-start"; boot: BootId; after: number } | { kind: "chat-gap"; boot: BootId; after: number; lost: number | null } | null;
 	arrivals: readonly ChatArrival[];
 };
@@ -80,12 +78,3 @@ export function chatIntake(cursor: ChatCursor | null, read: ChatRead): ChatIntak
 
 	return { sync: lost > 0 ? { kind: "chat-gap", boot, after: oldest - 1, lost } : null, arrivals: ordered.filter((e) => e.seq > cursor.seq) };
 }
-
-/** The arrival as a journal event, or null when the session already has it. The journal gets each arrival once. */
-export const chatEventFor = (cursor: ChatCursor | null, arrival: ChatArrival): { kind: "chat"; arrival: ChatArrival } | null => (isAhead(cursor, arrival.boot, arrival.seq) ? { kind: "chat", arrival } : null);
-
-/** The one place a chat message becomes text for the model. Every sender is worded the same way. */
-export const chatNotice = (arrival: ChatArrival): string => (arrival.sender === null ? `The game's chat showed: "${arrival.text}"` : `${arrival.sender} wrote in chat: "${arrival.text}"`);
-
-/** The conversation's key for an arrival, so a delivery repeated after a crash is the same input and not a second one. */
-export const chatRequestId = (arrival: Pick<ChatArrival, "boot" | "seq">): string => `chat-${arrival.boot}-${arrival.seq}`;

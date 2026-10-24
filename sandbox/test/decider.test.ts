@@ -1,10 +1,7 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { describe, expect, test } from "bun:test";
 import type { JsonValue } from "@earendil-works/chord";
 import { type ClassifierContext, createModels } from "@earendil-works/pi-ai";
-import { deciderApiKey, deciderFlashModel, deciderModel, deciderProvider, deciderRequest, envFileValue, mercuryModel, normalizeAnswer, stateText } from "../src/models/decider.ts";
+import { deciderFlashModel, deciderModel, deciderProvider, deciderRequest, mercuryModel, normalizeAnswer, stateText } from "../src/models/decider.ts";
 import { HttpError, scrub, serviceNotesOf } from "../src/models/wire.ts";
 
 const SECRET = "sk-test-SECRET-0123456789";
@@ -12,10 +9,6 @@ const SECRET = "sk-test-SECRET-0123456789";
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
 
 const ACTIONS = ["forward-short", "look-left", "stop"] as const;
-
-const tmp = mkdtempSync(join(tmpdir(), "decider-"));
-
-afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 type SentRequest = { url: string; headers: Record<string, string>; body: any };
 
@@ -203,23 +196,6 @@ describe("decider service", () => {
 	test("the state text is the objective first, then one line for each other field", () => {
 		expect(stateText({ objective: "go", input_held: "nothing", last_outcomes: ["a", "b"] })).toBe('Objective: go\nInput held: nothing\nLast outcomes: ["a","b"]');
 		expect(deciderRequest(deciderModel(), { state: { objective: "go" }, questions: { ok: { type: "bool", instructions: "?", criteria: { true: "t", false: "f" } } } }).state).toEqual(["Objective: go"]);
-	});
-});
-
-describe("the Decider key", () => {
-	test("the environment wins over the .env file, and the file is parsed like dotenv", () => {
-		const file = join(tmp, "env-a");
-		writeFileSync(file, `# comment\nOTHER=1\nexport OPENROUTER_API_KEY="${SECRET}"\n`);
-		expect(envFileValue(file, "OPENROUTER_API_KEY")).toBe(SECRET);
-		expect(envFileValue(file, "MISSING")).toBeUndefined();
-		expect(deciderApiKey({}, file)).toBe(SECRET);
-		expect(deciderApiKey({ OPENROUTER_API_KEY: "from-env" }, file)).toBe("from-env");
-		writeFileSync(join(tmp, "env-b"), "OPENROUTER_API_KEY=plain\n");
-		expect(envFileValue(join(tmp, "env-b"), "OPENROUTER_API_KEY")).toBe("plain");
-	});
-
-	test("a missing key names the variable and nothing else", () => {
-		expect(() => deciderApiKey({}, join(tmp, "absent"))).toThrow("OPENROUTER_API_KEY is not set");
 	});
 });
 

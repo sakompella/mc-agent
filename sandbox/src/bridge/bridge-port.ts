@@ -33,7 +33,7 @@ import { ModControl } from "./mod-control.ts";
 import { parseModScreen } from "./mod-screen.ts";
 
 /** How many screen numbers the bridge port keeps, and the frame hub as many frames' names, so a slow GUI answer still finds its frame's. */
-export const REF_MEMORY = 512;
+const REF_MEMORY = 512;
 
 /** The body of `POST /input` (mod/README.md). Every hold carries `hold_ms`, so the mod lets go by itself even if this process dies. */
 export type InputBody = {
@@ -80,7 +80,7 @@ export type BridgePortOptions = {
 };
 
 /** The zlib levels the mod's `/frame` takes. The PNG is lossless at each; only its size and encode time change. */
-export const PNG_LEVELS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+const PNG_LEVELS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
 export type PngLevel = (typeof PNG_LEVELS)[number];
 

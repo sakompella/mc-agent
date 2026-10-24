@@ -12,7 +12,6 @@ import { BridgePort, type InputBody, type PngLevel, type ReadRefusal } from "../
 import { SimChat } from "./sim/sim-chat.ts";
 import { parseModScreen } from "../src/bridge/mod-screen.ts";
 import type { BridgeInput, ControlSession, SubmitCommand } from "../src/bridge/port.ts";
-import { renderScreenState, unreportedScreen } from "../src/bridge/screen.ts";
 import type { Span } from "../src/models/trace.ts";
 
 const FRAME = new Uint8Array(readFileSync(join(import.meta.dir, "fixtures", "frame.png")));
@@ -443,7 +442,7 @@ describe("BridgePort over the current bridge", () => {
 		bridge.stop();
 	});
 
-	test("without GET /screen the frames carry no screen, and the agent is told the screen and HUD are not reported", async () => {
+	test("without GET /screen the frames carry no screen", async () => {
 		const bridge = new FakeBridge();
 		const port = portOf(bridge);
 		expect((await port.capabilities()).unwrap("caps").screenReported).toBe(false);
@@ -451,7 +450,6 @@ describe("BridgePort over the current bridge", () => {
 		expect(frame).toMatchObject({ ref: { seq: 7 }, screenId: null, ageMsAtFetch: 12, screen: null });
 		bridge.screenId = 4;
 		expect((await port.newestFrame()).unwrap("numbered frame")).toMatchObject({ screenId: 4 });
-		expect(renderScreenState(unreportedScreen())).toContain("does not report the screen");
 		bridge.frameStatus = 503;
 		expect((await port.newestFrame()).unwrap("503")).toBeNull();
 		bridge.stop();
@@ -1018,12 +1016,10 @@ describe("the input controller over BridgePort", () => {
 	});
 });
 
-
 describe("live pixels and the mod's screen", () => {
-	test("empty slots from the open menu remain named destinations in the GUI packet", () => {
+	test("empty slots from the open menu stay slots, with nothing in them", () => {
 		const screen = parseModScreen({ screen: "inventory", title: "Crafting", slots: [{ index: 9, name: "Oak Log", count: 1 }, { index: 36, count: 0 }] }).unwrap("inventory");
 		expect(screen.slots).toEqual([{ slot: 9, place: null, item: "Oak Log", count: 1, tooltip: null }, { slot: 36, place: null, item: null, count: 0, tooltip: null }]);
-		expect(renderScreenState(screen)).toContain("- slot 9: 1 Oak Log\n- slot 36: empty");
 	});
 
 	test("the mod's player menu while crafting: every slot has its group and index there, and the carried stack comes along", () => {

@@ -60,7 +60,7 @@ const refusal = (reason: string | undefined): SubmitRefusal => {
 	}
 };
 
-export const CONTROL_LEASE_MS = 1000;
+const CONTROL_LEASE_MS = 1000;
 
 const RENEW_MS = 300;
 

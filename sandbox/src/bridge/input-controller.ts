@@ -7,9 +7,9 @@ import type { ErrorSink } from "./errors.ts";
 import type { AdmissionReceipt, BridgeFrameRef, BridgeInput, BridgeKey, ControlSession, GamePortV2, PortError, StopReceipt, SubmitRefusal } from "./port.ts";
 
 /** The frame stream as the guard reads it: a frame's signals, or that frames stopped or flow again. */
-export type GuardEvent = { kind: "frame"; frame: { observation: { signals: readonly VisualSignal[] } } } | { kind: "stalled" } | { kind: "flowing" };
+type GuardEvent = { kind: "frame"; frame: { observation: { signals: readonly VisualSignal[] } } } | { kind: "stalled" } | { kind: "flowing" };
 
-export type InputConfig = {
+type InputConfig = {
 	/** How long one submitted hold lasts at the bridge. A refresh keeps the action's own hard end. */
 	leaseMs: number;
 	refreshMs: number;
@@ -18,11 +18,11 @@ export type InputConfig = {
 	resyncEveryMs: number;
 };
 
-export const DEFAULT_INPUT: InputConfig = { leaseMs: 250, refreshMs: 100, maxClockUncertaintyMs: 100, resyncEveryMs: 30_000 };
+const DEFAULT_INPUT: InputConfig = { leaseMs: 250, refreshMs: 100, maxClockUncertaintyMs: 100, resyncEveryMs: 30_000 };
 
-export type InputSnapshot = { fence: ControlFence; generation: number; session: ControlSessionId | null; hold: AcceptedAction | null; pulse: AcceptedAction | null; clock: { offsetMs: number; uncertaintyMs: number } | null };
+type InputSnapshot = { fence: ControlFence; generation: number; session: ControlSessionId | null; hold: AcceptedAction | null; pulse: AcceptedAction | null; clock: { offsetMs: number; uncertaintyMs: number } | null };
 
-export type InputDeps = {
+type InputDeps = {
 	port: GamePortV2;
 	clock: Clock;
 	session: SessionId;

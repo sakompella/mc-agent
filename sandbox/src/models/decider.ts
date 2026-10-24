@@ -3,8 +3,6 @@
  * `pplx_request` and `normalize_answers` in `eval/adapters.py`: state is an array of the text and the image parts, and
  * every question is a `choice` question. A bool question goes out as a yes/no choice and comes back as a probability.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { JsonValue } from "@earendil-works/chord";
 import {
 	type ClassifierAnswer,
@@ -18,75 +16,42 @@ import {
 import { Result } from "better-result";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
-import { REPO_ROOT } from "./paths.ts";
 import { abortableSleep, BadReply, choiceIds, dataUrl, guarded, HttpError, noteService, OptionalCount, parseReply, readJson, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "./wire.ts";
 
-export const DECIDER_API = "openrouter-decider-alpha";
+const DECIDER_API = "openrouter-decider-alpha";
 
-export const DECIDER_PROVIDER = "openrouter-decider";
+const DECIDER_PROVIDER = "openrouter-decider";
 
 /** Pinned to the dated name so a new model behind `perplexity/pplx-decider-v1.2` cannot replace it unannounced; if Perplexity retires this one, calls fail instead. It replaced v1.1 27B, which lost its endpoints (ADR-0019). */
-export const DECIDER_MODEL_ID = "perplexity/pplx-decider-v1.2-20261016";
+const DECIDER_MODEL_ID = "perplexity/pplx-decider-v1.2-20261016";
 
 /** Decider Flash v1.2 takes the Decider's request on the same route, at half the price. */
-export const DECIDER_FLASH_MODEL_ID = "perplexity/pplx-decider-flash-v1.2";
+const DECIDER_FLASH_MODEL_ID = "perplexity/pplx-decider-flash-v1.2";
 
 /** Mercury Decide takes the Decider's request on the same route (`eval/adapters.py` sends both with `pplx_request`). */
-export const MERCURY_MODEL_ID = "inception/mercury-decide";
+const MERCURY_MODEL_ID = "inception/mercury-decide";
 
-export const DECIDER_BASE_URL = "https://openrouter.ai/api/alpha";
+const DECIDER_BASE_URL = "https://openrouter.ai/api/alpha";
 
 const USER_AGENT = "clef-minecraft-eval/1.0";
 
-const KEY_NAME = "OPENROUTER_API_KEY";
-
 const RETRY_STATUSES = [429, 502, 503, 504];
 
-/** A wait longer than this is not worth it for a controller that decides twice a second. */
+/** A wait longer than this is not worth it: the answer would be about a frame the game has moved past. */
 const MAX_RETRY_WAIT_MS = 5_000;
 
 const DEFAULT_RETRY_WAIT_MS = 1_000;
 
 const SUM_TOLERANCE = 0.002;
 
-export type DeciderOptions = {
+type DeciderOptions = {
 	/** Default: `DECIDER_BASE_URL`. */
 	baseUrl?: string;
-	/** The key, read when a call starts. Default: `$OPENROUTER_API_KEY`, else the repo's `.env`. */
-	apiKey?: () => string;
+	/** The key, read when a call starts. */
+	apiKey: () => string;
 	fetch?: typeof globalThis.fetch;
 	sleep?: Sleep;
 };
-
-/** The value of `name` in a dotenv file, or undefined. The file is read and never printed. */
-export function envFileValue(file: string, name: string): string | undefined {
-	let text: string;
-
-	try {
-		text = readFileSync(file, "utf8");
-	} catch {
-		return undefined;
-	}
-
-	for (const line of text.split("\n")) {
-		const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/u.exec(line);
-
-		if (match?.[1] !== name) continue;
-		const value = match[2]!.replace(/^(["'])(.*)\1$/u, "$2");
-
-		return value === "" ? undefined : value;
-	}
-
-	return undefined;
-}
-
-export function deciderApiKey(env: Record<string, string | undefined> = process.env, envFile: string = join(REPO_ROOT, ".env")): string {
-	const key = env[KEY_NAME] || envFileValue(envFile, KEY_NAME);
-
-	if (!key) throw new Error(`${KEY_NAME} is not set in the environment or in the repo .env`);
-
-	return key;
-}
 
 const decisionsModel = (id: string, name: string, inputCost: number, baseUrl: string): ClassifierModel<typeof DECIDER_API> => ({
 	id,
@@ -115,7 +80,7 @@ export function stateText(state: ClassifierContext["state"]): string {
 		.join("\n");
 }
 
-export type DeciderRequest = {
+type DeciderRequest = {
 	model: string;
 	state: (string | { type: "image_url"; image_url: { url: string } })[];
 	questions: Record<string, { type: "choice"; instructions: string; criteria: Record<string, string> }>;
@@ -155,12 +120,12 @@ const BodySchema = Type.Object(BodyFields);
 /** The reply is the body, or wraps it in `result` next to a `success` flag. */
 const ReplySchema = Type.Object({ ...BodyFields, success: Type.Optional(Type.Boolean()), result: Type.Optional(BodySchema) });
 
-export type DeciderAnswer = Static<typeof AnswerSchema>;
+type DeciderAnswer = Static<typeof AnswerSchema>;
 
-export type DeciderBody = Static<typeof BodySchema>;
+type DeciderBody = Static<typeof BodySchema>;
 
 /** The body of a reply, unwrapped from `result` when it is wrapped. A reply that reports a failure is an error. */
-export function parseDeciderReply(reply: JsonValue): Result<DeciderBody, BadReply> {
+function parseDeciderReply(reply: JsonValue): Result<DeciderBody, BadReply> {
 	const parsed = parseReply(ReplySchema, reply, "response");
 
 	if (parsed.isErr()) return Result.err(parsed.error);
@@ -225,8 +190,8 @@ const retryWaitMs = (headers: Headers): number => {
 	return Number.isFinite(ms) ? Math.max(0, ms) : DEFAULT_RETRY_WAIT_MS;
 };
 
-export function deciderProvider(options: DeciderOptions = {}): Provider {
-	const { apiKey = deciderApiKey, fetch: send = globalThis.fetch, sleep = abortableSleep } = options;
+export function deciderProvider(options: DeciderOptions): Provider {
+	const { apiKey, fetch: send = globalThis.fetch, sleep = abortableSleep } = options;
 
 	/** One retry at most, and only when the service says to wait: 429, 502, 503 or 504 with a short Retry-After. A spent quota is not retried. */
 	const post = async (url: string, key: string, body: DeciderRequest, signal: AbortSignal | undefined, requestFetch: typeof globalThis.fetch = send, maxRetries = 1): Promise<JsonValue> => {

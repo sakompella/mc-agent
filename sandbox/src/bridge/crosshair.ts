@@ -2,7 +2,7 @@ import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result, TaggedError } from "better-result";
 import { Value } from "typebox/value";
-import { Blocks, distanceText, Name } from "./sight.ts";
+import { Blocks, Name } from "./sight.ts";
 
 /**
  * What the crosshair is on, from the lamo mod (ADR-0030, `mod/README.md` "Crosshair target"): the display name of the block, fluid or
@@ -11,7 +11,7 @@ import { Blocks, distanceText, Name } from "./sight.ts";
  */
 export type Crosshair = { kind: "nothing" } | { kind: "target"; name: string; blocks: number | null };
 
-export class BadCrosshair extends TaggedError("BadCrosshair")<{ message: string }> {}
+class BadCrosshair extends TaggedError("BadCrosshair")<{ message: string }> {}
 
 /** The body of `GET /crosshair`. Exactly one of these three, with no other key. */
 const CrosshairSchema = Type.Union([
@@ -26,12 +26,4 @@ export function parseCrosshair(raw: JsonValue): Result<Crosshair, BadCrosshair> 
 	if (raw.name === null) return Result.ok({ kind: "nothing" });
 
 	return Result.ok({ kind: "target", name: raw.name, blocks: "blocks" in raw ? raw.blocks : null });
-}
-
-/** What the crosshair's text block in the conversation starts with. It sits right after the picture it belongs to. */
-export const CROSSHAIR_LABEL = "Crosshair: ";
-
-/** The value of a "Crosshair" field: `Stone, about 4 blocks away`, `Stone, more than 12 blocks away` or `nothing`. */
-export function renderCrosshair(crosshair: Crosshair): string {
-	return crosshair.kind === "nothing" ? "nothing" : `${crosshair.name}, ${distanceText(crosshair.blocks)}`;
 }

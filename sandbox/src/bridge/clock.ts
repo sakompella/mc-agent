@@ -4,11 +4,11 @@ export type Clock = { now(): number; sleep(ms: number): Promise<void> };
 export const systemClock: Clock = { now: () => Math.round(performance.now()), sleep: (ms) => Bun.sleep(ms) };
 
 /** A simulated run exceeded its own limit. It is a bug in a test or in the code under it, not an expected failure. */
-export class DeadlineExceeded extends Error {
+class DeadlineExceeded extends Error {
 	override readonly name = "DeadlineExceeded";
 }
 
-export type ClockLimits = {
+type ClockLimits = {
 	/** The most virtual time a clock may reach. */
 	virtualMs: number;
 	/** The most real time a clock may spend advancing. */
@@ -17,7 +17,7 @@ export type ClockLimits = {
 	timers: number;
 };
 
-export const DEFAULT_LIMITS: ClockLimits = { virtualMs: 4 * 3_600_000, wallMs: 120_000, timers: 5_000_000 };
+const DEFAULT_LIMITS: ClockLimits = { virtualMs: 4 * 3_600_000, wallMs: 120_000, timers: 5_000_000 };
 
 /**
  * Time that moves only when `advance` says so. Sleeps wake in order, and each wake lets the awaited work run before the next one fires,

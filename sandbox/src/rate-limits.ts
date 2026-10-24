@@ -3,7 +3,7 @@ import { appendFileSync } from "node:fs";
 import { RATE_LIMIT_POLICY, type RateLimitPolicy, type Refusal, rateLimitedFetch } from "./models/rate-limit.ts";
 import { inModelCall, noTrace } from "./models/trace.ts";
 
-/** A line of the run's `rate-limits.jsonl`: the lines of these kinds in the controller agent's `events.jsonl`, which the evaluator follows (`liveeval/pause.py`). */
+/** A line of the run's `rate-limits.jsonl`: the lines the evaluator follows (`liveeval/pause.py`). */
 export type PauseLine =
 	| { kind: "rate-limit-wait"; service: string; status: number; wait_ms: number; retry_after_ms: number | null }
 	| { kind: "rate-limit-resume"; paused_ms: number }

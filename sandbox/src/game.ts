@@ -18,7 +18,7 @@ const applied = (command: CommandId, appliedAt: number, ended?: sdk.Applied["end
 
 const unknown = (command: CommandId): Outcome => err({ kind: "ApplicationUnknown", phase: "application", command });
 
-/** The input controller's refusals as the SDK's plumbing errors. It only gives the first five; the rest belong to the controller agent's gate. */
+/** The input controller's refusals as the SDK's plumbing errors. It gives only the first five. */
 const REJECTED: Record<Rejection, sdk.PlumbingError> = {
 	"stale-fence": { kind: "StaleCommand", phase: "ownership" },
 	"wrong-screen": { kind: "StaleScreen", phase: "application" },
@@ -77,7 +77,7 @@ const RELEASE_WAIT_MS = 1000;
 type Waiting = { slot: "hold" | "pulse"; command: CommandId; appliedAt: BridgeInstant | null; settle: (outcome: Outcome) => void };
 
 /**
- * The game as the broker drives it: one bridge port and the controller agent's input controller, which owns the leases, fences and command ids.
+ * The game as the broker drives it: one bridge port and the input controller, which owns the leases, fences and command ids.
  * Every input of every execution goes through here, so there is one sender. A hold is renewed here, never by the program.
  */
 export class Game {
@@ -107,7 +107,6 @@ export class Game {
 	}
 
 	private async onEvent(body: EventBody): Promise<void> {
-		if (body.kind !== "action") return;
 		const entry = this.waiting.get(body.action);
 
 		if (entry === undefined) return;
