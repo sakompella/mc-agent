@@ -1,7 +1,7 @@
 """The game stops while the agent waits out a model rate limit.
 
-The agent never touches RCON. While it waits out a refusal it releases every key, its controllers decide nothing and it writes a
-`rate-limit-wait` line to its events.jsonl, and a `rate-limit-resume` line when the wait is over. The evaluator follows those lines and
+The agent never touches RCON. While it waits out a refusal it releases every key and writes a `rate-limit-wait` line to its
+pause events file (`ProgrammingAgent.pause_events`), and a `rate-limit-resume` line when the wait is over. The evaluator follows those lines and
 freezes the server's ticks for the time between (`tick freeze`, `tick unfreeze`), so the world does not move on while the agent cannot
 act. Paused time is left out of the scored times and reported as `paused_s`.
 """

@@ -13,7 +13,7 @@ stone pickaxe grant stay true, so those three are not.
 A run clears the player's inventory and revokes every advancement first, so a human plays under a test name (`human_` and 1 to 10 lowercase
 letters or digits), never as a real player. The server is offline-mode, so the run whitelists that name and removes it afterwards only if it
 added it, tells the human how to join, and starts once the name is on the server.
-The arena, the spawnpoint and the world settings are put back as in `run.py` and `session.py`; the game mode stays survival. The arena is a larger
+The arena, the spawnpoint and the world settings are put back with `run.py`; the game mode stays survival. The arena is a larger
 region than the box (`REGION`: 24 blocks under it, 8 over it and 8 round it), because the player can dig, build and walk out; the result says whether
 it was ever outside (`left_region`). What is not put back is listed in docs/LIVE_TESTS.md.
 The agent is stopped when the task is done, so its model calls and inputs count up to that moment.
@@ -34,7 +34,6 @@ from pathlib import Path
 from typing import NamedTuple, Protocol
 
 from liveeval import pause, programming_agent, run
-from liveeval.chat import whitelisted
 from liveeval.run import WORLD_SETTINGS
 from liveeval.scene import ARENA_BOX, Scene
 from liveeval.tasks import MILESTONES, TASKS, Milestone, Task
@@ -44,7 +43,7 @@ import site_env  # noqa: E402  (bench/ is on the path since `run` was imported)
 POLL_S = 1.0
 DEPTH_BELOW_FLOOR = 24  # blocks under the floor row. A guess, not measured: more than a 30-minute pickaxe run should dig (docs/LIVE_TESTS.md says why)
 HEIGHT_ABOVE_BOX = 8  # blocks backed up over the box top, for a pillar or a tower
-MARGIN = 8  # blocks backed up round the box. No more than area.ARENA_CLEARANCE, so the region's chunks are chunks no area may touch
+MARGIN = 8  # blocks backed up round the box
 SETTLE_S = 1.0  # after the scene is built, as `run_scene` waits, so the client has the blocks before the contestant starts
 
 
@@ -154,6 +153,11 @@ def is_online(rcon, player: str) -> bool:
     if reply.startswith("Test failed"):
         return False
     raise run.UnexpectedReply(f"whether {player} is online is not in this reply: {reply[:200]}")
+
+
+def whitelisted(reply: str) -> list[str]:
+    """The names in the reply to `whitelist list`: "There are 2 whitelisted players: a, b" or "There are no whitelisted players"."""
+    return [name.strip() for name in reply.partition(":")[2].split(",") if name.strip()]
 
 
 @dataclass
@@ -332,7 +336,6 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
     }
     result["status"] = run.result_status(result)
     (run_dir / "result.json").write_text(json.dumps(result))
-    run.index_run(run_dir)
     return result
 
 
@@ -340,12 +343,8 @@ def run_cli(scene: Scene, args: argparse.Namespace) -> dict:
     """The `early_game:<seed>` command line of `run.main`."""
     if args.task not in TASKS:
         raise SystemExit(f"{scene.family} needs --task {'|'.join(TASKS)}")
-    if args.objective:
-        raise SystemExit("--objective does not apply: the task gives the objective")
     if args.human and (args.agent_args or args.label):
         raise SystemExit("--human runs no agent: leave --agent-args and --label out")
-    if args.agent_cmd != shlex.join(run.DEFAULT_AGENT_CMD):
-        raise SystemExit("early-game tasks run the programming agent (sandbox/src/cli.ts agent): leave --agent-cmd out")
     task = TASKS[args.task]
     if args.human:
         try:

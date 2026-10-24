@@ -1,1 +1,0 @@
-{"label": "cruise-decider-fix", "agent_args": "--mind opus --mode cruise --movement sonnet --instinct decider --height-grid"}

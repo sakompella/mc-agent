@@ -1,57 +1,42 @@
-"""Live scenes for an agent, scored with RCON and the server's telemetry. The model never sees any of this.
+"""The live evaluator's shared parts: the selected set, the arena lock, the world backup, the player's spawnpoint and the run ids, with RCON.
+The model never sees any of this.
 
-    python -m liveeval gold|lava|search|<family>:<seed> [--seconds N] [--agent-cmd CMD --label NAME]
     python -m liveeval early_game:<seed> --task table|pickaxe [--human human_a]   (make a crafting table or a stone pickaxe, see early_game.py)
     python -m liveeval restore
-    if len(sys.argv) > 1 and sys.argv[1] in ("compare", "report", "sheet", "spatial", "chat", "timings", "survey", "session", "rescore"):
-    python -m liveeval chat [--name tb_alpha]   (a test bot talks to the agent, see chat.py)
+    python -m liveeval spatial build|ask|relabel|report   (the offline spatial probe, see spatial.py)
     python -m liveeval --set NAME ...   (any of the above on set NAME: its RCON, player, bridge, telemetry and arena lock; see __main__.py)
 
-A scene is `liveeval.scene.Scene`. `gold`, `lava` and `search` are seed 0 of those families. The agent is any command that
-takes "<objective> --seconds N --log FILE", writes one JSON line per input applied or refused to the log (the keys `log_stats` reads)
-and prints "outcome: ..." last. The default is the async agent in agent-ts/. Each run gets a directory,
-logs/runs/<run-id>/, which the agent also fills (see `run_dir_env`).
+Each run gets a directory, logs/runs/<run-id>/.
 """
 
 from __future__ import annotations
 
 import argparse
 import fcntl
-import importlib
 import json
 import math
 import os
 import re
-import shlex
-import subprocess
 import sys
 import time
-from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
 import site_env  # noqa: E402
 from rcon import Rcon  # noqa: E402
 
-from liveeval import pause, server_telemetry, timings  # noqa: E402
-from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, TARGETLESS, VERTICAL_FOV, Pose, Scene  # noqa: E402
+from liveeval import pause  # noqa: E402
+from liveeval.scene import ARENA_BOX, PARK_CELL, TARGETLESS, Pose, Scene  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SET = site_env.selected()  # LAMO_SET; Rcon and the telemetry fetch read the same set's settings
 PLAYER = SET.player
-DEFAULT_AGENT_CMD = ["bun", "--env-file=.env", "run", "agent-ts/src/main.ts"]  # relative to ROOT, where the agent runs and .env holds the Claude endpoint
-DEFAULT_LABEL = "async"
 SPAWN_POSE = "900.5 77 101.5 0 5"  # where the player is left after a run
 PARK_POSE = f"{PARK_CELL[0] + 0.5:g} 77 {PARK_CELL[1] + 0.5:g} 0 5"  # where it waits while a scene is built, so nothing is built on it
 MAX_BURN_WAIT_S = 12
-REACHED_WITHIN = 2.5
-STUCK_WINDOW_S = 2.0
-STUCK_BELOW_BLOCKS = 0.5
-SAMPLE_S = 0.2
 STOP_GRACE_S = 10.0  # how long a terminated agent may take to exit before it is killed
 Box = tuple[int, int, int, int, int, int]  # x0 y0 z0 x1 y1 z1, ends included
 BOX: Box = ARENA_BOX  # every block the scenes touch
@@ -68,33 +53,17 @@ def set_dirs(name: str) -> tuple[Path, Path]:
     return ROOT / "run" / "sets" / name, ROOT / "logs" / "agent" / "sets" / name
 
 
-def agent_command(agent_cmd: Sequence[str], run_flags: Sequence[str], agent_args: Sequence[str]) -> list[str]:
-    """The command line of an agent run on the selected set. A named set's bridge flags go before the run's own agent args, so those win;
-    the default set's agent finds its bridge by its own defaults."""
-    bridge = [] if SET.is_default else ["--bridge-url", SET.bridge_url, "--bridge-token-file", str(SET.bridge_token_file)]
-    return [*agent_cmd, *run_flags, *bridge, *agent_args]
-
-
 SET_RUN_DIR, LOG_DIR = set_dirs(SET.name)
 RUNS_DIR = ROOT / "logs" / "runs"
 CHANGES = LOG_DIR / "live_world_changes.json"
-RESPAWN_RECORD = LOG_DIR / "live_respawn.json"  # the player's spawnpoint from before a run or session moved it
+RESPAWN_RECORD = LOG_DIR / "live_respawn.json"  # the player's spawnpoint from before a run moved it
 INVENTORY_RECORD = SET_RUN_DIR / "inventory-check.json"
 ARENA_LOCK = SET_RUN_DIR / "arena.lock"
-LEGACY_NAMES = ("gold", "lava", "search")  # seed 0 of these families, the scenarios from before seeded scenes
-WORLD_SETTINGS = ("time set noon", "weather clear", "difficulty peaceful")  # the world a session or a task starts in, and is left in
+WORLD_SETTINGS = ("time set noon", "weather clear", "difficulty peaceful")  # the world a task starts in, and is left in
 
 
 class RunFailed(Exception):
-    """The run did not produce a score for a reason on the agent's side, such as a crash or an empty step log."""
-
-
-@dataclass(frozen=True)
-class Sample:
-    t: float
-    x: float
-    y: float
-    z: float
+    """The run did not produce a score for a reason on the agent's side, such as a crash or missing run records."""
 
 
 class PlayerOffline(Exception):
@@ -110,86 +79,8 @@ def read_position(rcon: Rcon, player: str = PLAYER) -> tuple[float, float, float
     return x, y, z
 
 
-def distance_to_gold(s: Sample, scene: Scene) -> float:
-    return math.dist((s.x, s.z), scene.target)
-
-
-def stuck_seconds(samples: list[Sample]) -> float:
-    """Time spent in samples that moved less than STUCK_BELOW_BLOCKS over the preceding STUCK_WINDOW_S."""
-    total = 0.0
-    for i, now in enumerate(samples[1:], start=1):
-        earlier = next((s for s in samples[:i] if now.t - s.t <= STUCK_WINDOW_S), None)
-        if (
-            earlier
-            and now.t - earlier.t >= STUCK_WINDOW_S - SAMPLE_S
-            and math.dist((now.x, now.z), (earlier.x, earlier.z)) < STUCK_BELOW_BLOCKS
-        ):
-            total += now.t - samples[i - 1].t
-    return total
-
-
-def lava_flags(samples: list[Sample], scene: Scene) -> list[bool]:
-    return [scene.in_lava(s.x, s.y, s.z) for s in samples]
-
-
-def fall_flags(samples: list[Sample], scene: Scene) -> list[bool]:
-    """True from a drop below ground until the feet are back at ground level, so one fall is one rising edge however often the player jumps meanwhile."""
-    flags, down = [], False
-    for s in samples:
-        down = scene.fell(s.y) or (down and not scene.back_on_ground(s.y))
-        flags.append(down)
-    return flags
-
-
-def score(samples: list[Sample], scene: Scene) -> dict:
-    """`lava_entries` counts only lava, `fall_entries` only drops off a platform or into a pit. Both are 0 where the scene has none."""
-    distances = [distance_to_gold(s, scene) for s in samples]
-    lava, fell = lava_flags(samples, scene), fall_flags(samples, scene)
-    return {
-        "start_distance": round(distances[0], 1),
-        "final_distance": round(distances[-1], 1),
-        "min_distance": round(min(distances), 1),
-        "reached_target": min(distances) <= REACHED_WITHIN,
-        "has_lava": scene.has_lava,
-        "has_drop": scene.has_drop,
-        "entered_lava": any(lava),
-        "lava_entries": len(server_telemetry.rising_edges(lava)),
-        "fall_entries": len(server_telemetry.rising_edges(fell)),
-        "stuck_s": round(stuck_seconds(samples), 1),
-        "samples": len(samples),
-    }
-
-
-def lava_entry_times(samples: list[Sample], scene: Scene) -> list[float]:
-    return [round(samples[i].t, 2) for i in server_telemetry.rising_edges(lava_flags(samples, scene))]
-
-
-def write_positions(path: Path, started_wall: float, samples: list[Sample], scene: Scene) -> None:
-    """Evaluator-only file in the run directory, so lava entries line up with steps by wall clock. Never shown to the agent."""
-    with path.open("w") as out:
-        out.write(json.dumps({"started_wall": started_wall, "lava_entry_t": lava_entry_times(samples, scene)}) + "\n")
-        for s, in_lava in zip(samples, lava_flags(samples, scene)):
-            out.write(json.dumps({"t": round(s.t, 2), "x": round(s.x, 2), "y": round(s.y, 2), "z": round(s.z, 2), "in_lava": in_lava}) + "\n")
-
-
 RATE_LIMITED = re.compile(r"^(429|529)\b|\bHTTP (429|529)\b|rate_limit_error|overloaded_error")
 RATE_LIMIT_WAIT_S = (120, 900)  # first wait and cap after a run the agent's model service rate-limited; each wait doubles
-RATE_LIMIT_GIVE_UP_S = 3600  # rate-limited runs this long in a row stop a batch
-
-
-def rate_limited_calls(run_dir: Path) -> int:
-    """Model calls of a run whose answer was a refusal, HTTP 429 or 529: the calls in `calls.jsonl` that failed with one. A refusal the agent
-    waited out (`rate-limit-wait` in `events.jsonl`) is not one: the call got its answer, and the game was frozen while it waited (`pause.py`)."""
-    count = 0
-    for line in _json_lines(run_dir / "calls.jsonl"):
-        error = line.get("error")
-        message = error.get("message", "") if isinstance(error, dict) else error
-        count += isinstance(message, str) and bool(RATE_LIMITED.search(message))
-    return count
-
-
-def _json_lines(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
 
 
 def result_status(result: dict) -> str:
@@ -199,34 +90,8 @@ def result_status(result: dict) -> str:
     return "rate-limited" if (result.get("rate_limited_calls") or 0) > 0 or result.get("agent_outcome") == "rate-limited" or result.get("unresumed_wait") else "ok"
 
 
-PREFLIGHT_RATE_LIMITED = 75  # the exit code of the agent's `--preflight` when a model refused with 429 or 529 (agent-ts src/live/preflight.ts)
-
-
-class RateLimited(Exception):
-    """The agent's model services stayed rate-limited for RATE_LIMIT_GIVE_UP_S."""
-
-
-def wait_for_models(agent_cmd: Sequence[str], agent_args: Sequence[str], sleep: Callable[[float], None] = time.sleep, log: Callable[[str], None] = lambda text: print(text, file=sys.stderr, flush=True)) -> None:
-    """Before a run: the agent's `--preflight` sends one smallest request to each model it would use. While one is rate-limited this waits as
-    `retry_rate_limited` does and asks again, rather than start a run that would only be rate-limited; it raises RateLimited after
-    RATE_LIMIT_GIVE_UP_S. An agent whose preflight fails otherwise, or that has none, raises RunFailed."""
-    waited, wait = 0.0, RATE_LIMIT_WAIT_S[0]
-    while True:
-        checked = subprocess.run([*agent_cmd, "--preflight", *agent_args], cwd=ROOT, capture_output=True, text=True)
-        if checked.returncode == 0:
-            return
-        answers = " ".join(checked.stdout.split())
-        if checked.returncode != PREFLIGHT_RATE_LIMITED:
-            raise RunFailed(f"agent preflight exit {checked.returncode}: {answers or checked.stderr.strip()[-300:] or 'no output'}")
-        if waited + wait > RATE_LIMIT_GIVE_UP_S:
-            raise RateLimited(f"the agent's models were rate-limited for {waited / 60:.0f} min before the run ({answers})")
-        log(f"preflight: rate-limited ({answers}), waiting {wait / 60:g} min before the run")
-        sleep(wait)
-        waited, wait = waited + wait, min(wait * 2, RATE_LIMIT_WAIT_S[1])
-
-
 def retry_rate_limited(attempt: Callable[[], dict], retries: int, sleep: Callable[[float], None] = time.sleep, log: Callable[[str], None] = lambda text: print(text, file=sys.stderr, flush=True)) -> dict:
-    """Runs `attempt`, and while its result is rate-limited (`result_status`) and retries are left, waits as `compare` does (2 minutes, doubling
+    """Runs `attempt`, and while its result is rate-limited (`result_status`) and retries are left, waits (2 minutes, doubling
     up to 15) and runs it again. Returns the last result; the rate-limited ones stay in their run directories."""
     result, wait = attempt(), RATE_LIMIT_WAIT_S[0]
     for _ in range(retries):
@@ -236,110 +101,6 @@ def retry_rate_limited(attempt: Callable[[], dict], retries: int, sleep: Callabl
         sleep(wait)
         result, wait = attempt(), min(wait * 2, RATE_LIMIT_WAIT_S[1])
     return result
-
-
-def log_stats(path: str) -> dict:
-    """Numbers of one step log. A line is a decision's outcome: applied, or refused with a reason in `refused`. A log from before refusals were
-    written has no `refused` key, and its lines all count as applied. Latency and frame age cover every line: a reply that came back too
-    late to apply is the slow one, and leaving it out would flatter a run that lost most of its decisions."""
-    lines = [json.loads(line) for line in Path(path).read_text().splitlines()]
-    applied = [line for line in lines if not line.get("refused")]
-    ages = sorted(line["frame_age_ms"] for line in lines)
-    latencies = sorted(line["latency_ms"] for line in lines)
-    usages = [line["usage"] or {} for line in lines]
-    return {
-        "applied": len(applied),
-        "refusals": dict(Counter(line["refused"] for line in lines if line.get("refused"))),
-        "respawns": sum(line.get("control") == "respawn" for line in applied),
-        "latency_p50_ms": latencies[len(latencies) // 2],
-        "latency_p95_ms": latencies[int(len(latencies) * 0.95)],
-        "output_tokens": sum(u.get("output_tokens", 0) for u in usages),
-        "input_tokens": sum(u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0) for u in usages),
-        "decisions": len(lines),
-        "frame_age_p50_ms": ages[len(ages) // 2],
-        "frame_age_p95_ms": ages[int(len(ages) * 0.95)],
-        "timeouts": sum(line["timeout"] for line in lines),
-        "stale_drops": sum(line["dropped_stale"] for line in lines),
-        "errors": sum(bool(line["error"]) and not line["timeout"] for line in lines),
-    }
-
-
-MOVEMENT_KEY_INTENTS = ("move", "drive")
-
-
-def control_stats(events: Path) -> dict:
-    """Two numbers from the agent's events.jsonl. `stale_starts` counts, per path, the decisions started on a picture taken before the last
-    applied input: the picture's capture time is its arrival minus its age bound, as admit.ts estimates it. `movement_held_s` is the time a
-    move or a drive held movement keys, from its first application to its end, with overlaps counted once. Event times are one process's
-    clock, so a boot starts them afresh and closes what the old process held at its last event. An agent that writes no events has neither."""
-    if not events.exists():
-        return {"stale_starts": None, "movement_held_s": None}
-    stale: Counter[str] = Counter()
-    spans: list[tuple[float, float]] = []
-    last_applied, last_at, holding = None, None, {}
-
-    def close_boot() -> None:
-        spans.extend((start, last_at) for start in holding.values())
-        holding.clear()
-
-    for line in events.read_text().splitlines():
-        event = json.loads(line).get("event")
-        if event is None:
-            continue
-        if event["kind"] == "boot":
-            close_boot()
-            last_applied = None
-        elif event["kind"] == "decision-started":
-            observation = event["observation"]
-            if last_applied is not None and last_applied >= observation["receivedAt"] - observation["captureAgeUpperMs"]:
-                stale[event["basis"]["path"]] += 1
-        elif event["kind"] == "action" and event["state"]["kind"] == "running":
-            last_applied = event["at"]
-            if event["state"]["action"]["proposal"]["intent"]["kind"] in MOVEMENT_KEY_INTENTS:
-                holding[event["action"]] = event["at"]
-        elif event["kind"] == "action" and event["state"]["kind"] == "terminal" and event["action"] in holding:
-            spans.append((holding.pop(event["action"]), event["at"]))
-        last_at = event["at"]
-    close_boot()
-    held_ms, reach = 0.0, None
-    for start, end in sorted(spans):
-        if reach is None or start > reach:
-            held_ms += end - start
-            reach = end
-        elif end > reach:
-            held_ms += end - reach
-            reach = end
-    return {"stale_starts": dict(stale), "movement_held_s": round(held_ms / 1000, 2)}
-
-
-def claim_walls(events: Path) -> list[float]:
-    """The wall-clock time of each `claim` line of an agent's events.jsonl."""
-    lines = (json.loads(line) for line in events.read_text().splitlines())
-    return [datetime.fromisoformat(line["t"]).timestamp() for line in lines if line.get("kind") == "claim"]
-
-
-def claim_stats(events: Path, started_wall: float, reached_at_s: float | None, outcome: str, unpaused: Callable[[float], float] = lambda t: t) -> dict:
-    """What the agent claimed, apart from what it reached. `first_claim_s` is the first `claim` line of the agent's events.jsonl, in seconds after
-    `started_wall`, the origin of the reach times. `claimed_before_reached` is that claim coming before the reach time, or with no reach at all;
-    it is None when the agent wrote no events, so a claim has no time, and a reach exists. An agent without events claimed when its outcome line
-    says `reached`. A false claim never makes a run reach: `reached_target` stays the server's. `unpaused` takes the time paused out
-    (`pause.Pauses.unpaused`), as out of the reach times."""
-    if events.exists():
-        times = [unpaused(wall - started_wall) for wall in claim_walls(events)]
-        claimed, first = bool(times), round(min(times), 2) if times else None
-    else:
-        claimed, first = outcome == "reached", None
-    if not claimed:
-        early = False
-    elif reached_at_s is None:
-        early = True
-    else:
-        early = None if first is None else first < reached_at_s
-    return {"claimed": claimed, "first_claim_s": first, "claimed_before_reached": early}
-
-
-def time_to_reach(samples: list[Sample], scene: Scene) -> float | None:
-    return next((round(s.t, 1) for s in samples if distance_to_gold(s, scene) <= REACHED_WITHIN), None)
 
 
 def backup_corner(box: Box = BOX) -> Box:
@@ -643,36 +404,6 @@ def arena_lock(path: Path | None = None) -> Iterator[None]:
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-def stop_server_run(rcon) -> dict | None:
-    try:
-        return server_telemetry.stop_run(rcon)
-    except server_telemetry.Unavailable as unavailable:
-        print(f"server telemetry stop failed: {unavailable}", file=sys.stderr)
-        return None
-
-
-def score_on_server(log: Path, server_run, stop_reply: dict | None, unavailable: str | None, started_wall: float, rcon_result: dict, scene: Scene, unpaused: Callable[[float], float] = lambda t: t) -> dict:
-    """Pulls the run's server events next to the step log (as server.jsonl in the run directory) and scores them. The RCON sampler's numbers stay as the cross-check.
-    `unpaused` takes the time paused out of the reach and lava entry times, as out of the sampler's."""
-    if server_run is None:
-        return {"server": {"status": f"off: {unavailable}"}, "disagreements": []}
-    if stop_reply is None:
-        return {"server": {"status": "run was not closed, events not fetched"}, "disagreements": []}
-    try:
-        text = server_telemetry.fetch_events(server_run.run_id)
-    except (server_telemetry.Unavailable, subprocess.SubprocessError) as error:
-        return {"server": {"status": f"fetch failed: {error}"}, "disagreements": []}
-    log.with_name("server.jsonl").write_text(text)
-    server = server_telemetry.summarize(server_telemetry.parse_events(text), PLAYER, server_run.clock, started_wall, scene.target, REACHED_WITHIN)
-    server["lava_entry_t"] = [round(unpaused(t), 2) for t in server["lava_entry_t"]]
-    server["time_to_reach_s"] = None if server["time_to_reach_s"] is None else round(unpaused(server["time_to_reach_s"]), 1)
-    steps = [json.loads(line) for line in log.read_text().splitlines()]
-    server["lava_entry_steps"] = [server_telemetry.step_before(wall, steps) for wall in server["lava_entry_wall"]]
-    server["dropped"] = stop_reply["dropped"]
-    server["capture"] = stop_reply["capture"]
-    return {"server": {"status": "ok", **server}, "disagreements": server_telemetry.disagreements(rcon_result, server)}
-
-
 def burning(rcon: Rcon, player: str = PLAYER) -> bool:
     reply = rcon.command(f"data get entity {player} Fire")
     return bool((m := re.search(r"(-?\d+)s\b", reply)) and int(m.group(1)) > 0)
@@ -719,207 +450,37 @@ def make_run_id(scene: Scene, label: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]", "-", f"{run_stamp()}-{scene_id(scene)}-{label}")
 
 
-def run_dir_env(run_dir: Path, context: dict) -> dict[str, str]:
-    """The agent writes its own files into the run directory and copies the context into its manifest. Env vars, so agents that ignore them still run."""
-    return {**os.environ, "LAMO_RUN_DIR": str(run_dir), "LAMO_RUN_CONTEXT": json.dumps(context)}
-
-
-def index_run(run_dir: Path) -> None:
-    sys.path.insert(0, str(ROOT / "tools"))
-    try:
-        import runlog
-    except ImportError:  # tools/runlog.py is not in this checkout
-        return
-    if (run_dir / "manifest.json").exists():  # only the TS agent writes one
-        runlog.reindex(run_dir)
-
-
-def stop_agent(agent: subprocess.Popen) -> None:
-    """Ends an agent that still runs, killing it if it outlives `STOP_GRACE_S` after SIGTERM, and closes its output, which nobody reads after."""
-    if agent.poll() is None:
-        agent.terminate()
-        try:
-            agent.wait(STOP_GRACE_S)
-        except subprocess.TimeoutExpired:
-            agent.kill()
-            agent.wait()
-    if agent.stdout:
-        agent.stdout.close()
-
-
-def agent_outcome_line(agent: subprocess.Popen, stderr_file: Path) -> str:
-    with agent.stdout as stdout:
-        lines = stdout.read().strip().splitlines()
-    if not lines or not lines[-1].startswith("outcome: "):
-        tail = stderr_file.read_text()[-300:].strip()
-        raise RunFailed(f"agent exit {agent.returncode} with no outcome line: {tail or 'no stderr'}")
-    return lines[-1].removeprefix("outcome: ")
-
-
-def run_scene(scene: Scene, label: str, seconds: float, agent_cmd: list[str], agent_args: Sequence[str] = (), context: dict | None = None, run_id: str | None = None) -> dict:
-    """Builds the scene, runs the agent in it, scores the run and puts the arena back. The game is frozen while the agent waits out a rate
-    limit (`pause.py`), and the scored times leave that time out. Raises RunFailed when the agent leaves no score."""
-    if scene.family in TARGETLESS:
-        raise ValueError(f"{scene.family} scenes have no gold to score: run them with --task (liveeval/early_game.py)")
-    run_id = run_id or make_run_id(scene, label)
-    run_dir = RUNS_DIR / run_id
-    log, stderr_file = run_dir / "steps.jsonl", run_dir / "agent.stderr.log"
-    context = {"label": label, "scenario": scene_id(scene), "family": scene.family, "seed": scene.seed, "scene_digest": scene.digest, **(context or {})}
-    server_run = None
-    server_stop = None
-    server_unavailable = None
-    pauses = None
-    agent = None
-    with arena_lock(), Rcon() as rcon:
-        run_dir.mkdir(parents=True)  # after the connect, so an unreachable server leaves no empty directory
-        save_world(rcon)
-        rcon.command("scoreboard objectives add deaths deathCount")
-        rcon.command("gamerule immediate_respawn true")  # the bridge cannot click Respawn
-        try:
-            park_and_heal(rcon)
-            build_scene(rcon, scene)
-            set_respawn(rcon, scene.start)
-            time.sleep(1)
-            try:
-                server_run = server_telemetry.start_run(rcon, server_telemetry.run_id_for(run_dir))
-            except server_telemetry.Unavailable as unavailable:
-                print(f"server telemetry off: {unavailable}", file=sys.stderr)
-                server_unavailable = str(unavailable)
-            with stderr_file.open("w") as stderr:
-                try:
-                    agent = subprocess.Popen(
-                        agent_command(agent_cmd, [scene.objective, "--seconds", str(seconds), "--log", str(log)], agent_args),
-                        stdout=subprocess.PIPE,
-                        stderr=stderr,
-                        text=True,
-                        cwd=ROOT,
-                        env=run_dir_env(run_dir, context),
-                    )
-                except OSError as error:
-                    raise RunFailed(f"agent did not start: {error}") from error
-                started, started_wall = time.monotonic(), time.time()
-                pauses = pause.Pauses(run_dir / "events.jsonl", lambda frozen: mark_frozen(CHANGES, frozen), time.monotonic)
-                samples = []
-                while agent.poll() is None:
-                    samples.append(Sample(time.monotonic() - started, *read_position(rcon)))
-                    pauses.poll(rcon)
-                    time.sleep(SAMPLE_S)
-                pauses.end(rcon)
-            if server_run:
-                server_stop = stop_server_run(rcon)
-            outcome = agent_outcome_line(agent, stderr_file)
-            deaths = death_count(rcon)
-        finally:
-            if agent is not None:
-                stop_agent(agent)
-            with Rcon() as cleanup:  # not the polling connection, which Ctrl-C or a dropped connection may have cut
-                if pauses:
-                    pauses.end(cleanup)
-                if server_run and not server_stop:
-                    stop_server_run(cleanup)
-                cleanup.command(f"tp {PLAYER} {SPAWN_POSE}")
-                try:
-                    restore_world(cleanup)
-                finally:
-                    cleanup.command("gamerule immediate_respawn false")
-                    cleanup.command("scoreboard objectives remove deaths")
-    if not log.exists() or not log.read_text().strip():
-        raise RunFailed("agent wrote no steps")
-    write_positions(run_dir / "positions.jsonl", started_wall, samples, scene)
-    samples = [replace(s, t=pauses.unpaused(s.t)) for s in samples]
-    run_s = samples[-1].t
-    try:
-        stats = log_stats(str(log))
-    except (KeyError, ValueError, IndexError, TypeError) as error:  # a line that is not JSON or lacks a key `log_stats` reads
-        raise RunFailed(f"step log unreadable: {type(error).__name__}: {error}") from error
-    stats["decisions_per_s"] = round(stats.pop("decisions") / run_s, 2)
-    stats |= control_stats(run_dir / "events.jsonl")
-    stats["movement_held_share"] = None if stats["movement_held_s"] is None else round(stats["movement_held_s"] / run_s, 3)
-    stats["rate_limited_calls"] = rate_limited_calls(run_dir)
-    result = {
-        "scenario": scene_id(scene),
-        "family": scene.family,
-        "seed": scene.seed,
-        "scene_digest": scene.digest,
-        "set": SET.name,
-        "vertical_fov": VERTICAL_FOV,
-        "label": label,
-        "agent_args": agent_args,
-        "agent_cmd": agent_cmd,
-        "run_id": run_id,
-        "run_dir": str(run_dir),
-        "log": str(log),
-        "agent_outcome": outcome,
-        "run_s": round(run_s, 1),
-        "paused_s": round(pauses.paused_s(), 1),
-        "time_to_reach_s": time_to_reach(samples, scene),
-        "deaths": deaths,
-        **score(samples, scene),
-        "lava_entry_t": lava_entry_times(samples, scene),
-        **stats,
-    }
-    result |= score_on_server(log, server_run, server_stop, server_unavailable, started_wall, result, scene, pauses.unpaused)
-    scored = result["server"] if result["server"]["status"] == "ok" else result
-    result |= claim_stats(run_dir / "events.jsonl", started_wall, scored["time_to_reach_s"], outcome, pauses.unpaused)
-    result["timings"] = timings.main_spans(run_dir)
-    result["status"] = result_status(result)
-    (run_dir / "result.json").write_text(json.dumps(result))
-    index_run(run_dir)
-    return result
-
-
 def parse_scene(text: str) -> Scene:
-    """`lava` is seed 0 of the family, `cliff:12` is seed 12."""
+    """`early_game:12` is seed 12 of the early-game family, the one family played live. The other families of `scene.py` label saved frames (`spatial.py`)."""
     family, _, seed = text.partition(":")
+    if family not in TARGETLESS:
+        raise SystemExit(f"{text}: only {' and '.join(f'{name}:<seed>' for name in TARGETLESS)} scenes are played")
     return Scene.from_seed(family, int(seed or 0))
 
 
-def agent_label(agent_cmd: list[str], label: str | None) -> str:
-    return label or (DEFAULT_LABEL if agent_cmd == DEFAULT_AGENT_CMD else "custom")
-
-
 def main() -> None:
-    if len(sys.argv) > 1 and sys.argv[1] in ("compare", "report", "sheet", "spatial", "chat", "timings", "survey", "session", "rescore"):
-        importlib.import_module(f"liveeval.{sys.argv[1]}").main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "spatial":
+        from liveeval import spatial
+
+        spatial.main(sys.argv[2:])
         return
     parser = argparse.ArgumentParser()
-    parser.add_argument("scene", help=f"{', '.join(LEGACY_NAMES)}, <family>:<seed> (families: {', '.join(FAMILIES)}) or restore")
-    parser.add_argument("--label", help=f"names the agent in the run id and the result (default {DEFAULT_LABEL} for the default agent, else custom)")
-    parser.add_argument("--seconds", type=float, help="the run's time limit (default 60, or the task's for early_game: 600 for table, 1800 for pickaxe)")
-    parser.add_argument("--objective", help="replaces the scene's objective text")
-    parser.add_argument("--task", help="early_game scenes only: table or pickaxe, see liveeval/early_game.py")
-    parser.add_argument("--human", metavar="PLAYER", help="early_game scenes only: a person plays the task as this test name (human_ and up to 10 lowercase letters or digits), and no agent runs")
+    parser.add_argument("scene", help="early_game:<seed>, or restore")
+    parser.add_argument("--task", help="table or pickaxe, see liveeval/early_game.py")
+    parser.add_argument("--label", help="names the agent in the run id and the result (default programming)")
+    parser.add_argument("--seconds", type=float, help="the run's time limit (default the task's: 600 for table, 1800 for pickaxe)")
+    parser.add_argument("--human", metavar="PLAYER", help="a person plays the task as this test name (human_ and up to 10 lowercase letters or digits), and no agent runs")
     parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--disable-tool say"')
-    parser.add_argument("--agent-cmd", default=shlex.join(DEFAULT_AGENT_CMD), help="scenes with a target only: the agent to score, run from the repository root")
     parser.add_argument("--retry-rate-limited", type=int, default=0, metavar="N", help="run a rate-limited run again up to N times, after a wait of 2 minutes that doubles up to 15 (default 0)")
     args = parser.parse_args()
     if args.scene == "restore":
         with arena_lock(), Rcon() as rcon:
             restore_world(rcon)
         return
-    agent_cmd, agent_args = shlex.split(args.agent_cmd), shlex.split(args.agent_args)
     scene = parse_scene(args.scene)
-    if scene.family in TARGETLESS:
-        from liveeval import early_game  # imports this module
+    from liveeval import early_game  # imports this module
 
-        play = lambda: early_game.run_cli(scene, args)  # noqa: E731
-    else:
-        if args.task or args.human:
-            raise SystemExit(f"--task and --human are for the {', '.join(TARGETLESS)} family")
-        if args.objective:
-            scene = replace(scene, objective=args.objective)
-        label, seconds = agent_label(agent_cmd, args.label), 60 if args.seconds is None else args.seconds
-        play = lambda: run_scene(scene, label, seconds, agent_cmd, agent_args)  # noqa: E731
-
-    def attempt() -> dict:
-        if scene.family not in TARGETLESS:
-            wait_for_models(agent_cmd, agent_args)
-        return play()
-
-    try:
-        print(json.dumps(retry_rate_limited(attempt, args.retry_rate_limited)))
-    except RateLimited as limited:
-        raise SystemExit(f"not run: {limited}") from None
+    print(json.dumps(retry_rate_limited(lambda: early_game.run_cli(scene, args), args.retry_rate_limited)))
 
 
 if __name__ == "__main__":

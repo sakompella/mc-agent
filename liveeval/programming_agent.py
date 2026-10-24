@@ -37,7 +37,7 @@ GAME_ACTIONS = frozenset({"move", "look", "interact", "gui.click", "say", "stop"
 def trace_use(lines: list[dict]) -> dict:
     """What the run's trace counts. `mind_turns` are the main loop's replies; `model_calls` has them as `mind`, and the calls agent code made
     by API, counting only calls that reached the route. An input is applied when its game action was answered `Applied`, and refused when it
-    came back as a plumbing error or the broker refused it (no control, say); one whose application is unknown is neither, as in a step log.
+    came back as a plumbing error or the broker refused it (no control, say); one whose application is unknown is neither.
     `rate_limited_calls` are main-loop replies that failed with a refusal and model calls whose last answer was a 429 or 529: the agent
     waits out every refusal with the game frozen (`pause_events`) until its pause bound, so only a refusal it gave up on counts.
     `cost_usd` sums the recorded cost, None when nothing recorded one."""

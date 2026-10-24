@@ -3,7 +3,6 @@ import io
 import json
 import os
 import re
-import shlex
 import signal
 import sys
 import tempfile
@@ -15,7 +14,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from unittest import mock
 
-from liveeval import area, early_game, programming_agent, run
+from liveeval import early_game, programming_agent, run
 from liveeval.early_game import TASKS, Human
 from liveeval.scene import ARENA_BOX, Scene
 from liveeval.tests.fake_server import answer_respawn_query, answer_world_copy
@@ -170,7 +169,6 @@ class Sandbox(unittest.TestCase):
             mock.patch.object(run, "CHANGES", self.root / "changes.json"),
             mock.patch.object(run, "RESPAWN_RECORD", self.root / "respawn.json"),
             mock.patch.object(run, "ARENA_LOCK", self.root / "arena.lock"),
-            mock.patch.object(run, "index_run"),
             mock.patch.object(early_game.site_env, "server_address", return_value=("mc.example", 25570)),
         ):
             patch.start()
@@ -449,9 +447,6 @@ class RestoredRegion(Sandbox):
         self.assertEqual((min(b[0] for b in saved), min(b[1] for b in saved), min(b[2] for b in saved), max(b[3] for b in saved), max(b[4] for b in saved), max(b[5] for b in saved)), whole)
         self.assertTrue(all(volume <= 32768 for volume in volumes))
 
-    def test_the_margin_stays_inside_the_chunks_that_areas_already_keep_clear_of_the_arena(self):
-        self.assertLessEqual(early_game.MARGIN, area.ARENA_CLEARANCE)
-
     def test_the_backup_is_walled_in_before_the_first_clone_and_the_walls_come_down_after_the_last_clone_back(self):
         _, world = self.play("table", Human(HUMAN), TABLE_RUN)
         walls = [i for i, c in enumerate(world.sent) if c.startswith("fill") and c.endswith(run.SHELL_BLOCK)]
@@ -460,12 +455,6 @@ class RestoredRegion(Sandbox):
         self.assertLess(max(walls), min(clones))
         for face in run.shell_faces(run.backup_corner(early_game.REGION)):
             self.assertGreater(world.sent.index(f"fill {' '.join(map(str, face))} air"), max(clones))
-
-    def test_the_walls_and_their_forceloaded_chunks_are_chunks_that_no_area_may_touch(self):
-        x0, z0, x1, z1 = run.backup_chunks(early_game.REGION, shell=True)
-        for corner in ((x0, z0), (x0, z1), (x1, z0), (x1, z1)):
-            self.assertTrue(area.near_arena((*corner, *corner)), corner)
-
 
 class LeavingTheRegion(Sandbox):
     X0, Y0, Z0, X1, Y1, Z1 = early_game.REGION
@@ -766,7 +755,7 @@ class ProgrammingAgentFlow(Sandbox):
 
 class CommandLine(unittest.TestCase):
     def args(self, **given) -> argparse.Namespace:
-        defaults = {"task": "table", "seconds": None, "objective": None, "human": None, "label": None, "agent_args": "", "agent_cmd": shlex.join(run.DEFAULT_AGENT_CMD)}
+        defaults = {"task": "table", "seconds": None, "human": None, "label": None, "agent_args": ""}
         return argparse.Namespace(**{**defaults, **given})
 
     def run_cli(self, **given):
@@ -794,14 +783,9 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(self.run_cli(label="opus").args[2].label, "opus")
 
     def test_the_command_line_refuses_what_makes_no_sense(self):
-        for given in ({"task": None}, {"task": "axe"}, {"objective": "walk"}, {"human": HUMAN, "label": "x"}, {"human": HUMAN, "agent_args": "--disable-tool say"}, {"agent_cmd": "python a.py"}):
+        for given in ({"task": None}, {"task": "axe"}, {"human": HUMAN, "label": "x"}, {"human": HUMAN, "agent_args": "--disable-tool say"}):
             with self.assertRaises(SystemExit, msg=str(given)):
                 self.run_cli(**given)
-
-    def test_an_early_game_scene_is_not_a_gold_run(self):
-        with self.assertRaisesRegex(ValueError, "--task"):
-            run.run_scene(SCENE, "x", 1.0, ["true"])
-
 
 if __name__ == "__main__":
     unittest.main()
