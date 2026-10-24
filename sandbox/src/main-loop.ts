@@ -9,6 +9,7 @@ import { type Static, type TSchema, Type } from "typebox";
 import type { GameEvent } from "../../mcsdk/src/events.ts";
 import type { JobRecord, JobStatus } from "./jobs.ts";
 import type { ForkTask } from "./fork.ts";
+import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
 import { type Json, spanId } from "./trace.ts";
 import type { ToolName } from "./tool-names.ts";
@@ -27,8 +28,16 @@ const COMPACTION: CompactionPolicy = { enabled: true, reserveTokens: 64_000, kee
 /** The longest tool result the model gets, in characters. A longer one is cut, and the result says how much was cut. */
 export const MAX_RESULT_CHARS = 20_000;
 
-/** What reaches the main conversation as an event while it works: a message from the user, a chat message from the game, or the end of a job. */
-export type MainLoopEvent = { kind: "user"; text: string } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "job-ended"; record: JobRecord };
+/** What reaches the main conversation as an event while it works: a message from the user, a chat message from the game, the end of a job, or a death. */
+export type MainLoopEvent = { kind: "user"; text: string } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "job-ended"; record: JobRecord } | { kind: "death"; death: Death };
+
+const deathText = ({ frame, respawn }: Death): string => {
+	const seen = frame === null ? "You died. No frame of the death screen was kept." : `You died. The death screen is frame ${frame}; view_image shows it.`;
+
+	const pressed = respawn === null ? "Auto-respawn is off: the death screen stays until your code presses respawn." : respawn.ok ? "The runtime pressed respawn." : `The runtime's respawn press failed: ${respawn.error.kind}.`;
+
+	return `${seen} ${pressed}`;
+};
 
 const eventText = (event: MainLoopEvent): string => {
 	switch (event.kind) {
@@ -41,11 +50,14 @@ const eventText = (event: MainLoopEvent): string => {
 
 			return `Job ${record.job} (${record.program}) ended: ${record.state}. ${record.endReason ?? ""}`.trim();
 		}
+
+		case "death":
+			return deathText(event.death);
 	}
 };
 
 /** One id per event, so an event submitted twice goes into the conversation once. */
-const requestIdOf = (event: MainLoopEvent, n: number): string => (event.kind === "chat" ? `chat-${event.event.seq}` : event.kind === "job-ended" ? `job-ended-${event.record.job}` : `user-${n}`);
+const requestIdOf = (event: MainLoopEvent, n: number): string => (event.kind === "chat" ? `chat-${event.event.seq}` : event.kind === "job-ended" ? `job-ended-${event.record.job}` : event.kind === "death" ? `death-${event.death.seq}` : `user-${n}`);
 
 const clip = (text: string): string => (text.length <= MAX_RESULT_CHARS ? text : `${text.slice(0, MAX_RESULT_CHARS)}\n[${text.length - MAX_RESULT_CHARS} more characters cut]`);
 
@@ -67,7 +79,7 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 		"Your code runs in a sandbox with no network. It imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its documentation is at /docs in the sandbox: README.md, and the package's declarations with their doc comments in api/. Code can read them.",
 		"The workspace is /work. What you write there stays for the whole run. REPL imports resolve as from a file in /work, and programs are .ts files there.",
 		`Model aliases for mcsdk.llm.generate: ${named("llm")}. For mcsdk.decision.query: ${named("decision")}.`,
-		"While you work, events arrive as user messages: messages from the user, chat messages from the game, and the end of each job.",
+		"While you work, events arrive as user messages: messages from the user, chat messages from the game, the end of each job, and each death.",
 		`A tool result longer than ${MAX_RESULT_CHARS} characters is cut.`,
 	].join("\n\n");
 };
@@ -107,7 +119,7 @@ const exportLines = (message: Message): string[] => {
 
 /**
  * The programming agent's main loop (ADR-0042): one durable pi-durable conversation whose tools run code in the runtime's REPL and jobs.
- * User messages, chat from the game and job ends are put into it as events while jobs run. A before-tool hook applies the conversation's tool policy.
+ * User messages, chat from the game, job ends and deaths are put into it as events while jobs run. A before-tool hook applies the conversation's tool policy.
  * Every reply is a `turn` line of the trace and every tool call a `tool-call` line under it; an evaluation or a job hangs under the call that started it.
  */
 export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> => {
@@ -346,11 +358,14 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 
 	const intake = readChat();
 
+	runtime.deaths.listen((death) => void deliver({ kind: "death", death }));
+
 	return {
 		deliver,
 		stop: async () => {
 			reading = false;
 			runtime.forks.listen(null);
+			runtime.deaths.listen(null);
 			await intake;
 			await root.abort(context);
 			await Promise.all([...forkConversations].map((fork) => fork.abort(context)));

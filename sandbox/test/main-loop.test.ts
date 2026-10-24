@@ -7,6 +7,7 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { type MainLoop, openMainLoop, TOOL_NAMES, type ToolName } from "../src/main-loop.ts";
 import type { TraceLine } from "../src/trace.ts";
+import { World } from "./sim/world.ts";
 import { readTrace, SIM_SET, type SimRuntime, simRuntime } from "./support.ts";
 
 type Call = ReturnType<typeof fauxToolCall>;
@@ -184,6 +185,28 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		expect(traced.map((line) => line.status)).toEqual(["ok", "error", "error", "error", "ok"]);
 		expect(readFileSync(join(t.runtime.layout.blobs, String(traced[0]?.attrs.blob)), "utf8")).toBe(png.toString("base64"));
+		await t.stop();
+	}, 60_000);
+
+	test("a death arrives as an event naming the kept frame, after the respawn press, and view_image shows that frame", async () => {
+		const world = new World([], { autoRespawnMs: null });
+		const t = await simRuntime({ about: ABOUT }, world);
+
+		const model = scriptedModel((heard) => {
+			const frame = /frame (\S+);/.exec(heard)?.[1];
+
+			return frame === undefined ? [] : [fauxToolCall("view_image", { frame })];
+		});
+
+		const loop = await open(t, model);
+
+		world.screen = "death";
+		await until(() => model.results.some((result) => result.tool === "view_image"));
+		await loop.stop();
+
+		expect(model.heard).toEqual([expect.stringMatching(/^You died\. The death screen is frame \S+; view_image shows it\. The runtime pressed respawn\.$/)]);
+		expect(world.taps).toEqual(["respawn"]);
+		expect(model.results.find((result) => result.tool === "view_image")).toMatchObject({ isError: false, images: [{ mimeType: "image/png" }] });
 		await t.stop();
 	}, 60_000);
 
