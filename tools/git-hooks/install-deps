@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+root=$(git rev-parse --show-toplevel) || exit 0
+cd "$root" || exit 0
+for dir in . sandbox mcsdk; do
+    [[ -f "$dir/package.json" ]] || continue
+    git diff --quiet "$1" "$2" -- "$dir/package.json" "$dir/bun.lock" && continue
+    printf 'git hooks: bun install in %s\n' "$dir"
+    if command -v bun >/dev/null 2>&1; then
+        (cd "$dir" && bun install)
+    elif command -v nix >/dev/null 2>&1; then
+        nix develop "$root" -c bun install --cwd "$root/$dir"
+    else
+        printf 'git hooks: Bun and Nix unavailable; run bun install in %s\n' "$dir" >&2
+        continue
+    fi
+    if [[ $? != 0 ]]; then
+        printf 'git hooks: install failed in %s; retry bun install there\n' "$dir" >&2
+    fi
+done
+exit 0

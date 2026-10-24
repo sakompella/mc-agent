@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+[[ "$3" == 1 ]] || exit 0
+"$(dirname "$0")/install-deps" "$1" "$2"
+exit 0

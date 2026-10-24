@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+"$(dirname "$0")/install-deps" ORIG_HEAD HEAD
+exit 0

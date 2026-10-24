@@ -17,6 +17,8 @@ Layout in one line each:
 - `server/` and `server-plugin/` are the Paper server setup and its telemetry plugin; `bench/` has the server and renderer benchmarks.
 - `testbots/` are scripted players for live tests, `viewer/` the user's 3D viewer.
 
+Setup each clone with `git config core.hooksPath tools/git-hooks` from the repo root. See `RUNBOOK.md`, "Git hooks", for dependency refresh and staged checks.
+
 Checks, from the repo root. None needs the game. Run `nix develop` first for the pinned Bun and Python environment. On Linux it also supplies libstdc++ for Hegel; no manual `LD_LIBRARY_PATH` is needed.
 
 ```sh

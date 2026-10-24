@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -e
+cd "$(git rev-parse --show-toplevel)"
+git diff --cached --check
+if [[ -x node_modules/.bin/oxlint ]]; then
+    lint="$PWD/node_modules/.bin/oxlint"
+elif command -v oxlint >/dev/null 2>&1; then
+    lint=$(command -v oxlint)
+else
+    exit 0
+fi
+mkdir -p .scratch
+snapshot=$(mktemp -d "$PWD/.scratch/staged.XXXXXXXX")
+trap 'rm -rf "$snapshot"' EXIT
+files=()
+while IFS= read -r -d '' file; do
+    case "$file" in
+        *.ts|*.tsx)
+            mkdir -p "$snapshot/$(dirname "$file")"
+            git show ":$file" > "$snapshot/$file"
+            files+=("$snapshot/$file")
+            ;;
+    esac
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+if (( ${#files[@]} )); then
+    "$lint" -c "$PWD/.oxlintrc.json" "${files[@]}"
+fi
