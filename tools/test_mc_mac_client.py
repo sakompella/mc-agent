@@ -33,9 +33,37 @@ class MacPlistTests(unittest.TestCase):
                 plist = plistlib.loads((root / "run/launchd" / f"{label}.plist").read_bytes())
                 self.assertEqual(plist["Label"], label)
                 self.assertEqual(plist["EnvironmentVariables"]["LAMO_SET"], name)
-                self.assertEqual(plist["ProgramArguments"][:3], ["/usr/bin/nice", "-n", "10"])
+                if name == "lamo":
+                    self.assertEqual(Path(plist["ProgramArguments"][0]).name, "python3")
+                else:
+                    self.assertEqual(plist["ProgramArguments"][:3], ["/usr/bin/nice", "-n", "10"])
                 self.assertEqual(plist["StandardOutPath"], str(root / logs / "client.out"))
                 self.assertNotIn("KeepAlive", plist)
+
+    def test_loop_cleans_its_child_when_wait_raises(self):
+        code = r"""
+import importlib.util
+import signal
+from unittest.mock import Mock, patch
+spec = importlib.util.spec_from_file_location("client_loop", "tools/mc_client_loop.py")
+loop = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(loop)
+child = Mock()
+child.wait.side_effect = [RuntimeError("wait failed"), 0]
+child.poll.return_value = None
+with patch.object(loop.subprocess, "Popen", return_value=child), patch.object(loop.threading, "Thread"):
+    try:
+        loop.run_once(Mock())
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("wait error swallowed")
+child.send_signal.assert_called_once_with(signal.SIGTERM)
+assert child.wait.call_count == 2
+assert loop.child is None
+"""
+        done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
 
 
 if __name__ == "__main__":

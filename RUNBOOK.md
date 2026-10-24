@@ -243,28 +243,38 @@ MC_CLIENT_DIR=/Users/USER/.local/share/lamo/mc-agent-tampering-c
 
 The Mac checkout has its own `run/sets/lamo_c.env`, with the same player, server address and ports, but no `MC_CLIENT_SSH`. Its `MC_CLIENT_TOKEN_FILE` names the Mac's absolute token path. Copy the same secret token to each host, mode 600, without printing it. The bridge binds only to loopback on the Mac. Port 8771 avoids the Mac instance and viewer ports 8766 through 8770.
 
-Start the tunnel on server-box in its user manager, not T3's service cgroup:
+Check `ssh mac-a 'uptime; memory_pressure'` before starting. Do not run more than two heavy jobs on the fanless M4. Named Mac clients run with `nice -n 10`, a separate launchd label, `dev.lamo.mc.lamo_c.client`, and an instance and logs below `run/client/lamo_c/`. The default Mac client keeps its original priority and `kickstart -k` restart path. Starting a named client also prints load and free-memory readings.
 
-```sh
-XDG_RUNTIME_DIR=/run/user/1000 systemd-run --user --scope --quiet --collect --unit=lamo-c-bridge \
-  ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-  -L 127.0.0.1:8771:127.0.0.1:8771 mac-a
-```
+Run these steps on server-box. The transient tunnel service runs in hp's user manager, outside T3's service cgroup. It creates no persistent unit. Restart it after a lost SSH connection. `status` and `up` check the bridge on hp through this tunnel, not only on the Mac.
 
-This foreground command stays in a terminal of its own. Restart it after a lost SSH connection. It creates no persistent unit. Stop only this scope with `XDG_RUNTIME_DIR=/run/user/1000 systemctl --user stop lamo-c-bridge.scope` when it is no longer needed.
+1. Start the tunnel.
 
-Check `ssh mac-a 'uptime; memory_pressure'` before starting. Do not run more than two heavy jobs on the fanless M4. Named Mac clients run with `nice -n 10`, a separate launchd label, `dev.lamo.mc.lamo_c.client`, and an instance and logs below `run/client/lamo_c/`. Starting also prints load and free-memory readings. Stop the client whenever no run needs it:
+   ```sh
+   XDG_RUNTIME_DIR=/run/user/1000 systemd-run --user --quiet --collect --unit=lamo-c-bridge \
+     ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+     -L 127.0.0.1:8771:127.0.0.1:8771 mac-a
+   ```
 
-```sh
-tools/mc.sh --set lamo_c up             # create/start only this set's server and client
-tools/mc.sh --set lamo_c stop-client    # leave Paper running, stop only this Mac client
-tools/mc.sh --set lamo_c start-client   # start it again without resetting the server world
-tools/mc.sh --set lamo_c status
-flock ~/lamo/tmp/live-lamo_c.lock python -m liveeval --set lamo_c early_game:3 --task pickaxe --agent programming --seconds 120 --label m4-smoke
-tools/mc.sh --set lamo_c stop-client
-```
+2. Start this set and check it. Hold its lock for the whole live check.
 
-Hold the lock for the whole live check. Never stop `lamo` or `lamo_b` to use this set. Do not restart the Mac's T3 or OrbStack services. Mac client shutdown boots out only this set's LaunchAgent; the loop signals its child guard, which kills only the game process group it started. It never kills by process-name pattern.
+   ```sh
+   tools/mc.sh --set lamo_c up
+   tools/mc.sh --set lamo_c status
+   ```
+
+3. Stop the client whenever no run needs it, leaving Paper running.
+
+   ```sh
+   tools/mc.sh --set lamo_c stop-client
+   ```
+
+4. Stop only the tunnel service.
+
+   ```sh
+   XDG_RUNTIME_DIR=/run/user/1000 systemctl --user stop lamo-c-bridge.service
+   ```
+
+Use `tools/mc.sh --set lamo_c start-client` to start it again without resetting the server world. Never stop `lamo` or `lamo_b` to use this set. Do not restart the Mac's T3 or OrbStack services. Mac client shutdown boots out only this set's LaunchAgent; the loop signals its child guard, which kills only the game process group it started. It never kills by process-name pattern. A bound bridge port refuses another start with `BridgePortInUse` and the listener PID when available. A SIGKILL cannot run cleanup; do not kill the guard or loop that way.
 
 ## Guard and restarts
 

@@ -44,7 +44,7 @@ def agent(name: str, argv: list[str], cwd: Path, keep_alive: dict | None) -> dic
 
 AGENTS = {
     # No KeepAlive: tools/mc_client_loop.py owns the restart policy (3 crashes, never after a guard breach).
-    "client": agent("client", ["/usr/bin/nice", "-n", "10", PYTHON, str(ROOT / "tools/mc_client_loop.py")], ROOT, None),
+    "client": agent("client", (["/usr/bin/nice", "-n", "10"] if SET != "lamo" else []) + [PYTHON, str(ROOT / "tools/mc_client_loop.py")], ROOT, None),
 }
 
 

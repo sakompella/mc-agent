@@ -91,12 +91,19 @@ def run_once(log: RotatingLog) -> int:
     cmd = [sys.executable, str(ROOT / "tools/run_hidden_client.py"), INSTANCE, "world",
            "--deadline-ms", "0", "--sample-ms", str(GUARD_TICK_MS), "--handshake-ms", "30000"]
     child = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
-    threading.Thread(target=watch_rss, args=(child,), daemon=True).start()
-    reader = threading.Thread(target=lambda: [log.write(line) for line in child.stdout], daemon=True)
-    reader.start()
-    code = child.wait()
-    reader.join(timeout=5)
-    return code
+    proc = child
+    try:
+        threading.Thread(target=watch_rss, args=(proc,), daemon=True).start()
+        reader = threading.Thread(target=lambda: [log.write(line) for line in proc.stdout], daemon=True)
+        reader.start()
+        code = proc.wait()
+        reader.join(timeout=5)
+        return code
+    finally:
+        if proc.poll() is None:
+            proc.send_signal(signal.SIGTERM)
+            proc.wait()
+        child = None
 
 
 def on_term(_signum, _frame) -> None:

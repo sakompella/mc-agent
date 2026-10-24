@@ -87,7 +87,8 @@ if [[ -n ${MC_CLIENT_SSH:-} && ${MC_CLIENT_PLATFORM:-Linux} == Darwin ]]; then
   client_restart() { client_stop; client_start; }
   client_state() { client_run client-status; }
   client_tail() { $MC_CLIENT_SSH "tail -n 20 ${1:+-F }$(quoted "$CLIENT_DIR/run/client/$PLAYER/logs/client.log")"; }
-  bridge_health() { client_run client-health; }
+  BRIDGE=http://127.0.0.1:${MC_CLIENT_PORT:-8766}
+  bridge_health() { bridge_get /health; }
 elif [[ -n ${MC_CLIENT_SSH:-} || $(uname -s) == Linux ]]; then
   CLIENT_WITHOUT_LOCAL_GUARD=1
   if [[ -n ${MC_CLIENT_SSH:-} ]]; then  # word-split on purpose: MC_CLIENT_SSH is a command line
@@ -131,11 +132,20 @@ else
     if [[ -n $(agent_pid client || true) ]]; then
       echo "client already running"
     else
+      if python3 -c 'import socket, sys; s = socket.socket(); s.settimeout(1); sys.exit(s.connect_ex(("127.0.0.1", int(sys.argv[1]))))' "${MC_CLIENT_PORT:-8766}"; then
+        local pid
+        pid=$(lsof -nP -tiTCP:"${MC_CLIENT_PORT:-8766}" -sTCP:LISTEN 2>/dev/null || true)
+        echo "BridgePortInUse: set $LAMO_SET port ${MC_CLIENT_PORT:-8766}${pid:+ PID $pid}; refusing to start another client" >&2
+        return 1
+      fi
       load_agent client
       launchctl kickstart -k "$DOMAIN/$(label client)"
     fi
   }
-  client_restart() { client_stop; client_prepare; client_start; }
+  client_restart() {
+    if [[ $LAMO_SET == lamo ]]; then launchctl kickstart -k "$DOMAIN/$(label client)"
+    else client_stop; client_prepare; client_start; fi
+  }
   client_stop() {
     unload_agent client
     if [[ $LAMO_SET == lamo ]]; then retire_old_agent; fi
