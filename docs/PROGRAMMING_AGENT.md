@@ -81,7 +81,3 @@ The broker takes the mod's control session and renews its lease independently of
 ## Versions
 
 The project stays on 1.21.11 (ADR-0012). The latest check is in `results/2026-10-22-version-check.md`.
-
-## Open questions
-
-- When the new agent becomes the default, ADR-0020, ADR-0021, ADR-0023, ADR-0024, ADR-0033 and ADR-0013 need updating or deleting.
