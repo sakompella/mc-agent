@@ -8,7 +8,6 @@ Writes bench/results/<variant>-idle-<timestamp>.json.
 """
 import argparse, json, shlex, socket, statistics, subprocess, time
 from datetime import datetime
-from pathlib import Path
 
 import site_env
 from rcon import Rcon

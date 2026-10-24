@@ -32,6 +32,7 @@ class GitHooksTest(unittest.TestCase):
             self.write(f"{directory}/package.json", "{}\n")
             self.write(f"{directory}/bun.lock", "base\n")
         shutil.copytree(HOOKS, self.repo / "tools/git-hooks")
+        shutil.copyfile(HOOKS.parent.parent / "ruff.toml", self.repo / "ruff.toml")
         self.commit()
         self.git("config", "core.hooksPath", "tools/git-hooks")
 
@@ -127,13 +128,58 @@ class GitHooksTest(unittest.TestCase):
         self.tool("oxlint", "exit 1\n")
         self.assertNotEqual(self.run_command("git", "commit", "-qm", "bad lint").returncode, 0)
 
-    def test_missing_linter_is_silent_and_fast(self):
+    def test_python_checks_staged_contents_only(self):
+        ruff = shutil.which("ruff")
+        if not ruff:
+            self.skipTest("Ruff not on PATH; run inside nix develop")
+        (self.bin / "ruff").symlink_to(ruff)
+        self.write("tools/space name.py", "print(undefined_name)\n")
+        self.git("add", "tools/space name.py")
+        self.write("tools/space name.py", "print('valid working tree')\n")
+        result = self.run_command("git", "commit", "-qm", "bad Python")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("F821", result.stdout + result.stderr)
+        self.git("add", "tools/space name.py")
+        self.write("tools/space name.py", "print(undefined_name)\n")
+        started = time.monotonic()
+        self.git("commit", "-qm", "valid staged Python")
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_shell_checks_staged_contents_only(self):
+        shellcheck = shutil.which("shellcheck")
+        if not shellcheck:
+            self.skipTest("ShellCheck not on PATH; run inside nix develop")
+        (self.bin / "shellcheck").symlink_to(shellcheck)
+        self.write("tools/space name.sh", "#!/bin/bash\nif true; then\n")
+        self.git("add", "tools/space name.sh")
+        self.write("tools/space name.sh", "#!/bin/bash\necho valid\n")
+        result = self.run_command("git", "commit", "-qm", "bad shell")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SC", result.stdout + result.stderr)
+        self.git("add", "tools/space name.sh")
+        self.write("tools/space name.sh", "#!/bin/bash\nif true; then\n")
+        started = time.monotonic()
+        self.git("commit", "-qm", "valid staged shell")
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_nix_resolves_python_linter_once(self):
+        self.tool("nix", 'printf "%s\\n" "$*" >> "$HOOK_LOG"\nprintf "%s\\n" "$PWD/ruff-stub"\n')
+        self.write("ruff-stub", "#!/usr/bin/env bash\nexit 0\n")
+        (self.repo / "ruff-stub").chmod(0o755)
+        self.write("tools/a.py", "print(1)\n")
+        self.write("tools/b.py", "print(2)\n")
+        self.git("add", "tools/a.py", "tools/b.py")
+        self.git("commit", "-qm", "Nix lint")
+        self.assertEqual(len(self.calls()), 1)
+        self.assertIn("develop", self.calls()[0])
+
+    def test_missing_linter_is_reported_and_fast(self):
         self.write("good.ts", "fine\n")
         self.git("add", "good.ts")
         started = time.monotonic()
         result = self.run_command("git", "commit", "-qm", "no lint installed")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stderr, "")
+        self.assertIn("Oxlint unavailable", result.stderr)
         self.assertLess(time.monotonic() - started, 5)
 
 

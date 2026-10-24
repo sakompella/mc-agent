@@ -394,7 +394,7 @@ class HumanFlow(Sandbox):
     def test_after_ctrl_c_the_score_and_the_cleanup_use_a_new_connection_because_the_one_that_was_interrupted_is_not_trusted(self):
         clock = FakeClock()
         world = FakeWorld(clock, TABLE_RUN[:1])
-        connections: list[Connection] = []
+        connections: list["Connection"] = []
 
         class Connection:
             """The first connection is cut by Ctrl-C and fails from then on, as a socket left half way through a reply does."""

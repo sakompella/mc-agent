@@ -22,7 +22,9 @@ This sets clone-local config, not global or system config. Linked worktrees shar
 
 After a merge or branch checkout, the hooks run `bun install` in each of the root, `sandbox/` and `mcsdk/` whose `package.json` or `bun.lock` changed. File checkouts do not install. Without Bun on PATH they use `nix develop -c`. Install failures print a warning but do not fail Git; retry the named install before running code.
 
-Pre-commit checks staged whitespace and lints the staged contents of changed `.ts` and `.tsx` files if Oxlint is installed locally or on PATH. It does not install tools or lint unstaged edits. Staged TypeScript files are copied to a temporary directory under `.scratch/` and linted in one batch with the root config, then removed. Run commits inside `nix develop` when the installed Oxlint needs Bun for its JavaScript plugins. Full type checks and tests belong in pre-push or CI, not the fast pre-commit hook. No pre-push hook is installed.
+Pre-commit checks staged whitespace and lints staged contents in one batch per language. It checks `.ts` and `.tsx` with Oxlint, Python files under `liveeval/`, `tools/`, `bench/`, `eval/`, `client/` and `server/` with Ruff, and `.sh` files and the tracked hooks with ShellCheck. Files are copied from the index to a temporary directory under `.scratch/`, then removed. Unstaged edits are not linted. Ruff uses the staged root `ruff.toml` with F and E9 rules. Formatting is not enforced because the Python tree does not pass `ruff format --check`. ShellCheck checks error-severity findings; the tree has existing lower-severity findings. Neither Gradle build configures a Kotlin linter, so Kotlin is not linted here.
+
+Linters come from PATH, then `nix develop`; Oxlint also uses the root local install first. An unavailable linter prints one skip line. The dev shell supplies Ruff and ShellCheck. Run commits inside `nix develop` when the installed Oxlint needs Bun for its JavaScript plugins. Full type checks and tests belong in pre-push or CI, not the fast pre-commit hook. No pre-push hook is installed.
 
 Run `python3 -m unittest tools/test_git_hooks.py` to test the hooks against scratch Git repositories.
 

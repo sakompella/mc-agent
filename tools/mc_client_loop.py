@@ -13,7 +13,6 @@ The process tree's RSS is sampled every 5 minutes into run/logs/client-rss.log.
 from __future__ import annotations
 
 import json
-import os
 import signal
 import socket
 import subprocess

@@ -24,6 +24,8 @@
             packages = [
               pkgs.bun
               pkgs.python3
+              pkgs.ruff
+              pkgs.shellcheck
             ];
             env = pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
               LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ];

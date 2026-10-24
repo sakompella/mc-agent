@@ -10,7 +10,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from adapters import (
     D1_MODELS,
-    DECISION_MODELS,
     D1SystemOne,
     ACTION_CHOICES,
     AXES_VARIANTS,

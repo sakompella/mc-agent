@@ -75,7 +75,7 @@ def build(
     work_dir: str, server: str | None = None, *,
     username: str | None = None, gc_log: Path | None = None,
 ) -> list[str]:
-    child, parent = load(VERSION), load(child_parent := "1.21.11")
+    child, parent = load(VERSION), load("1.21.11")
     features = {"is_quick_play_multiplayer": True, "has_custom_resolution": True}
     classpath = library_paths(parent["libraries"]) + library_paths(child["libraries"])
     classpath.append(MAIN / "versions" / VERSION / f"{VERSION}.jar")  # portablemc stores the client jar here
