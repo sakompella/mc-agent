@@ -17,6 +17,7 @@ The arena, the spawnpoint and the world settings are put back with `run.py`; the
 region than the box (`REGION`: 24 blocks under it, 8 over it and 8 round it), because the player can dig, build and walk out; the result says whether
 it was ever outside (`left_region`). What is not put back is listed in docs/LIVE_TESTS.md.
 The agent is stopped when the task is done, so its model calls and inputs count up to that moment.
+The server's telemetry for the run is kept as `server.jsonl` (`server_recording`).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ import contextlib
 import json
 import re
 import shlex
+import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -33,7 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple, Protocol
 
-from liveeval import pause, programming_agent, run
+from liveeval import pause, programming_agent, run, server_telemetry
 from liveeval.run import WORLD_SETTINGS
 from liveeval.scene import ARENA_BOX, Scene
 from liveeval.tasks import MILESTONES, TASKS, Milestone, Task
@@ -258,6 +260,29 @@ def watch(rcon, task: Task, player: str, seconds: float, ended: Callable[[], boo
         return Watched("stopped", played(), progress.seen, left)
 
 
+@contextlib.contextmanager
+def server_recording(rcon, run_dir: Path) -> Iterator[dict]:
+    """Records the server's telemetry for the run (the player's position every sample, deaths, damage) into `run_dir/server.jsonl`.
+    Yields the result's `server` entry, filled in when the recording ends: `status` and the clock offset that puts the server's times on this
+    machine's clock. Without the plugin the run goes on unrecorded."""
+    try:
+        server_run = server_telemetry.start_run(rcon, server_telemetry.run_id_for(run_dir))
+    except server_telemetry.Unavailable as error:
+        yield {"status": f"unavailable: {error}"}
+        return
+    server = {"status": "recording", "clock_offset_s": round(server_run.clock.seconds, 4), "clock_rtt_ms": round(server_run.clock.rtt_ms, 1)}
+    try:
+        yield server
+    finally:
+        try:
+            with run.Rcon() as stopping:  # not the polling connection, which Ctrl-C may have cut mid-reply
+                server_telemetry.stop_run(stopping)
+            (run_dir / "server.jsonl").write_text(server_telemetry.fetch_events(server_run.run_id))
+            server["status"] = "ok"
+        except (server_telemetry.Unavailable, subprocess.SubprocessError) as error:
+            server["status"] = f"unavailable: {error}"
+
+
 def put_back(contestant: Contestant, pauses: pause.Pauses | None) -> None:
     """Stops the contestant, then unfreezes the game and puts the player, the arena and the world settings back over a new connection: the one that
     polled may have been cut by Ctrl-C or an error in the middle of a reply. Every step runs even when an earlier one raises."""
@@ -302,8 +327,9 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
             run.set_respawn(rcon, scene.start, player)
             sleep(SETTLE_S)
             pauses = pause.Pauses(contestant.pause_events(run_dir), lambda frozen: run.mark_frozen(run.CHANGES, frozen), clock)
-            contestant.start(task, seconds, run_dir, context)
-            watched = watch(rcon, task, player, seconds, contestant.ended, pauses, sleep)
+            with server_recording(rcon, run_dir) as server:
+                contestant.start(task, seconds, run_dir, context)
+                watched = watch(rcon, task, player, seconds, contestant.ended, pauses, sleep)
             with run.Rcon() as scoring:  # not the polling connection, which Ctrl-C may have cut mid-reply
                 deaths = run.death_count(scoring, player)
         finally:
@@ -332,6 +358,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
         "region": list(REGION),
         "left_region": watched.left_region_s is not None,
         "left_region_s": watched.left_region_s,
+        "server": server,
         **contestant.report(run_dir),
     }
     result["status"] = run.result_status(result)

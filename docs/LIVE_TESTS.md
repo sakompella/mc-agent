@@ -100,7 +100,7 @@ The agent is stopped when the task is done (SIGTERM, then SIGKILL after 10 s if 
 | `rate_limited_calls` | Turns that failed with a 429, 529 or overload error, and model calls whose last answer was a 429 or 529. Refusals waited out are not counted |
 | `agent_outcome`, `agent_cmd`, `agent_args`, `status` | `agent_outcome` is the agent's manifest outcome: `time` (its own cap), `stopped` or `rate-limited`, and `null` when the evaluator stopped it before it wrote one; a `failed` outcome or no records fails the run. `status` is `ok`, or `rate-limited` ("Rate limits" above); it is `ok` for a human |
 
-Apart from `left_region`, positions and server telemetry are not recorded for these runs.
+The server's telemetry for the run (`server.jsonl`, `docs/LOGS.md`) is kept next to the result: the agent's player's position every server tick, deaths and damage, from before the contestant starts until before the player is sent back. `server` in the result says whether it was recorded (`ok`, or `unavailable:` and why) and holds the clock offset (`clock_offset_s`, server clock minus this machine's) that puts its times on this machine's clock. The plugin tracks only the set's player, so a human's run has no samples. The run viewer draws the path and heatmaps from it (`run-viewer/README.md`).
 
 ### The agent
 

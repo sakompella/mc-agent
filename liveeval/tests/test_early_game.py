@@ -225,6 +225,38 @@ class Paused(Sandbox):
         self.assertEqual((result["end"], result["run_s"], result["paused_s"]), ("contestant-ended", 4.0, 4.0))
 
 
+class TelemetryWorld(FakeWorld):
+    """A FakeWorld whose server has the lamo-telemetry plugin, its clock 2 s ahead of this machine's."""
+
+    def command(self, text: str) -> str:
+        words = text.split()
+        if words[:2] != ["lamo", "run"]:
+            return super().command(text)
+        self.sent.append(text)
+        return json.dumps({"ok": True, "active": False, "server_ms": round((time.time() + 2.0) * 1000)})
+
+
+class ServerRecording(Sandbox):
+    def test_the_server_records_the_run_from_before_the_contestant_starts_until_before_the_player_is_sent_back(self):
+        clock = FakeClock()
+        world = TelemetryWorld(clock, TABLE_RUN)
+        samples = '{"type": "tick", "player": "human_a", "x": 900.5, "y": 77.0, "z": 101.5}\n'
+        with mock.patch.object(early_game.server_telemetry, "fetch_events", return_value=samples) as fetch:
+            result, _ = self.play("table", Human(HUMAN), world=world)
+        sent = world.sent
+        self.assertLess(sent.index(f"lamo run start {result['run_id']}"), sent.index("lamo run stop"))
+        self.assertLess(sent.index("lamo run stop"), sent.index(f"tp {HUMAN} {run.SPAWN_POSE}"))
+        fetch.assert_called_once_with(result["run_id"])
+        self.assertEqual((Path(result["run_dir"]) / "server.jsonl").read_text(), samples)
+        self.assertEqual(result["server"]["status"], "ok")
+        self.assertAlmostEqual(result["server"]["clock_offset_s"], 2.0, places=1)
+
+    def test_without_the_plugin_the_run_is_scored_and_says_it_was_not_recorded(self):
+        result, _ = self.play("table", Human(HUMAN), TABLE_RUN)
+        self.assertEqual((result["done"], result["server"]["status"][:11]), (True, "unavailable"))
+        self.assertFalse((Path(result["run_dir"]) / "server.jsonl").exists())
+
+
 class HumanFlow(Sandbox):
     def test_a_human_who_makes_the_table_is_done_when_it_shows_up_in_their_inventory(self):
         result, _ = self.play("table", Human(HUMAN), TABLE_RUN)
@@ -278,7 +310,7 @@ class HumanFlow(Sandbox):
         self.assertLess(index[f"tp {HUMAN} {run.SPAWN_POSE}"], max(i for i, c in enumerate(sent) if c.startswith("clone")))
         self.assertEqual(world.respawn, ORIGINAL_SPAWN)
         self.assertEqual(sent[-2:], ["scoreboard objectives remove deaths", f"whitelist remove {HUMAN}"])
-        self.assertEqual([c for c in sent if "lamo" in c], [f"tp lamo {run.PARK_POSE}", f"tp lamo {run.SPAWN_POSE}"])
+        self.assertEqual([c for c in sent if c.startswith("tp lamo")], [f"tp lamo {run.PARK_POSE}", f"tp lamo {run.SPAWN_POSE}"])
 
     def test_the_agents_player_waits_in_the_box_corner_while_a_human_plays_and_is_sent_back_after(self):
         _, world = self.play("table", Human(HUMAN), TABLE_RUN)
