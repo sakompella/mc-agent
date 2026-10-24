@@ -375,6 +375,7 @@ Results are dated files in `results/`. They are frozen records and are never edi
 | 2026-10-23-early-game-pickaxe-reruns.md | Early-game stone pickaxe: controller agent reruns p2 (not valid) and p3 |
 | 2026-10-23-early-game-pickaxe-programming-agent.md | Early-game stone pickaxe: the programming agent's first runs |
 | 2026-10-24-programming-agent-frame-size.md | The programming agent at three frame sizes (854x480, 1280x720, 1920x1080) |
+| 2026-10-24-five-minute-comparison.md | Five-minute pickaxe runs: three programming-agent frame sizes on hp and within-set controller comparisons |
 
 Plus the dated files of the sandbox, server-box and version checks (`results/2026-10-22-sandbox-probes.md`, `results/2026-10-19-hp-client-test.md`, `results/2026-10-22-version-check.md`).
 
