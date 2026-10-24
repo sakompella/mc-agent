@@ -146,7 +146,7 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 - Java 21, Aikar's flags with `-Xms256M -Xmx3G` (`AIKAR_FLAGS` in `server/run.sh`). On server-box the JDK comes from the nixpkgs revision pinned in `run.sh`; on a Mac from `JAVA_HOME` or `java_home -v 21`; in the VM from apt (`openjdk-21-jre-headless`). Seed 424242.
 - On first start Paper moves the nether and end into `world_nether` and `world_the_end`. Back up `server/world*` before switching variants.
 - `server/run.sh start|run lithium` or `vanilla` still runs Fabric. `tools/mc.sh` always starts `paper`.
-- The hidden client stays Fabric 1.21.11 with Sodium and lamo.
+- The hidden client stays Fabric 1.21.11 with Sodium, lamo and spark 1.10.170. `client/mods.json` pins spark and its sha512; every instance installs it on Linux and the Mac, with Fabric API for spark's command API dependency.
 
 ## Ports and files
 
@@ -335,8 +335,12 @@ tools/mc.sh --set lamo_b sync-server   # the server directory of a set, from run
 What it does, in order (all safe to repeat):
 
 1. Over ssh only: copies the tracked server files to `~/$MC_SERVER_DIR` there (`server/` and `bench/site_env.py`), and the four `run/site.env` keys the server needs (mode 600).
-2. Runs `server/run.sh setup` in the target (through ssh on a remote host): downloads the pinned Paper jar and checks its sha256, then `server/setup_server.py` writes `server.properties` from `server/server.properties.template` plus `MC_SERVER_HOST`, `MC_SERVER_PORT`, `MC_RCON_PORT` and `MC_RCON_PASSWORD` (a missing key stops it by name), adds the names in `server/whitelist.txt` to `whitelist.json` (names added later, for example over RCON, stay), and copies the tracked config: `server/config/`, `server/spigot.yml`, `server/eula.txt`, and `server/plugin-config/<plugin>/` into `plugins/<plugin>/` (spark profiler off, bStats on).
+2. Runs `server/run.sh setup` in the target (through ssh on a remote host): downloads the pinned Paper and CoreProtect CE 24.1 jars and checks their sha256 hashes, then `server/setup_server.py` writes `server.properties` from `server/server.properties.template` plus `MC_SERVER_HOST`, `MC_SERVER_PORT`, `MC_RCON_PORT` and `MC_RCON_PASSWORD` (a missing key stops it by name), adds the names in `server/whitelist.txt` to `whitelist.json` (names added later, for example over RCON, stay), and copies the tracked config: `server/config/`, `server/spigot.yml`, `server/eula.txt`, and `server/plugin-config/<plugin>/` into `plugins/<plugin>/` (spark profiler off, bStats on, CoreProtect using SQLite).
 3. Builds the `lamo-telemetry` jar (`server-plugin/lamo-telemetry`, reproducible, same sha256 everywhere), then copies it and `client/player_name.txt` into `plugins/`, checking the sha256 on the server side.
+
+CoreProtect CE 24.1 supports Paper 1.21.11, as listed by the [Modrinth release](https://modrinth.com/plugin/coreprotect/version/3sehX6Sg). `server/run.sh` pins its URL and sha256. Its SQLite database is `plugins/CoreProtect/database.db` inside each set's server directory. It is evaluator-only and never enters agent inputs, as required by ADR-0030.
+
+With Paper stopped, `server/run.sh start paper --fresh` archives the database and any SQLite sidecars into `plugins/CoreProtect/archive/<UTC timestamp>-<unique suffix>/` before removing the worlds. Startup also archives old CoreProtect data when `world/level.dat` is missing, before Paper generates a world from the seed. Ordinary restarts and `sync-server` preserve the database. The evaluator's arena restores and `tools/mc.sh reset`, which only teleports the player, do not archive it. Keep archives until they are no longer needed; setup never purges them.
 
 The world is not part of it: Paper generates it from `level-seed=424242` on the first start. `run.sh start` and `run.sh run` call `setup` first, so the systemd unit (`run.sh run paper`) and a Mac start (`tools/mc.sh up`, or `server/run.sh start` by hand) use the same code. Paper needs outbound HTTPS once, to fetch `kotlin-stdlib` for the plugin.
 
@@ -347,7 +351,7 @@ Files outside git that a server uses, and where they come from:
 | `server.properties` | `server/server.properties.template` + `run/site.env` (holds the RCON password; mode 600) |
 | `whitelist.json` | `server/whitelist.txt` (UUIDs are the offline-mode ones, computed from the names) |
 | `config/*.yml`, `spigot.yml`, `eula.txt` | tracked in `server/` |
-| `plugins/spark/config.json`, `plugins/bStats/config.yml` | tracked in `server/plugin-config/` |
+| `plugins/spark/config.json`, `plugins/bStats/config.yml`, `plugins/CoreProtect/config.yml` | tracked in `server/plugin-config/` |
 | `plugins/lamo-telemetry.jar`, `plugins/LamoTelemetry/player_name.txt` | built by `sync-server` |
 | `paper-1.21.11-132.jar` | downloaded by `run.sh`, hash-checked |
 | `world*/`, `logs/`, `cache/`, `libraries/`, `versions/`, `bukkit.yml`, `commands.yml`, `help.yml`, `permissions.yml`, `ops.json`, `banned-*.json`, `usercache.json`, `version_history.json`, `run.pid`, `.variant`, `plugins/.paper-remapped/`, `plugins/LamoTelemetry/runs/` | generated by Paper, the plugin or `run.sh`; gitignored |

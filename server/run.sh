@@ -47,6 +47,9 @@ PAPER_BUILD=132
 PAPER_JAR=paper-1.21.11-$PAPER_BUILD.jar
 PAPER_SHA256=5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba
 PAPER_URL=https://fill-data.papermc.io/v1/objects/$PAPER_SHA256/$PAPER_JAR
+COREPROTECT_JAR=CoreProtect-CE-24.1.jar
+COREPROTECT_SHA256=a2acef7c06ef201355cef07d591a6055dfed358ad768faaaaaf4e276865ecc97
+COREPROTECT_URL=https://cdn.modrinth.com/data/Lu3KuzdV/versions/3sehX6Sg/CoreProtect-CE-24.1.jar
 mkdir -p logs mods
 
 # Aikar's flags (https://docs.papermc.io/paper/aikars-flags). Owner chose -Xms256M instead of Xms=Xmx.
@@ -72,20 +75,40 @@ fetch_paper() {
   paper_sha_ok || { rm -f "$PAPER_JAR"; echo "paper sha256 mismatch" >&2; exit 3; }
 }
 
+fetch_coreprotect() {
+  mkdir -p plugins
+  local jar=plugins/$COREPROTECT_JAR
+  [[ -f $jar && $(sha256 "$jar") == "$COREPROTECT_SHA256" ]] && return 0
+  curl -fsSL -o "$jar.new" "$COREPROTECT_URL"
+  [[ $(sha256 "$jar.new") == "$COREPROTECT_SHA256" ]] || { rm -f "$jar.new"; echo "CoreProtect sha256 mismatch" >&2; exit 3; }
+  mv "$jar.new" "$jar"
+}
+
+archive_coreprotect() {
+  local files=() file archive
+  for file in plugins/CoreProtect/database.db*; do [[ -f $file ]] && files+=("$file"); done
+  [[ ${#files[@]} -gt 0 ]] || return 0
+  mkdir -p plugins/CoreProtect/archive
+  archive=$(mktemp -d "plugins/CoreProtect/archive/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")
+  mv "${files[@]}" "$archive/"
+  echo "CoreProtect archived to $archive"
+}
+
 render_config() { local python; python=$(default_python); "$python" "$HERE/setup_server.py" "$SERVER_DIR"; }
 
 is_running() { [[ -f $PIDFILE ]] && kill -0 "$(cat $PIDFILE)" 2>/dev/null; }
 
 case "${1:-}" in
-  setup) fetch_paper; render_config ;;
+  setup) fetch_paper; fetch_coreprotect; render_config ;;
   start|run)
     variant=${2:-paper}
     case $variant in
-      paper) fetch_paper; launch_jar=$PAPER_JAR; jvm_flags=("${AIKAR_FLAGS[@]}") ;;
+      paper) fetch_paper; fetch_coreprotect; launch_jar=$PAPER_JAR; jvm_flags=("${AIKAR_FLAGS[@]}") ;;
       lithium|vanilla) [[ -d mods-$variant ]] || { echo "no mods-$variant" >&2; exit 2; }; launch_jar=fabric-server-launch.jar; jvm_flags=("${FABRIC_FLAGS[@]}") ;;
       *) echo "unknown variant $variant" >&2; exit 2 ;;
     esac
     is_running && { echo "already running ($(cat $PIDFILE))"; exit 1; }
+    if [[ ${3:-} == --fresh || ! -f world/level.dat ]]; then archive_coreprotect; fi
     [[ ${3:-} == --fresh ]] && rm -rf world world_nether world_the_end
     if [[ -n ${JAVA_HOME:-} ]]; then JAVA=$JAVA_HOME/bin/java; else JAVA=$(default_java); fi
     render_config

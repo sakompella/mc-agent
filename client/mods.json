@@ -1,4 +1,9 @@
 {
+ "spark": {
+  "file": "spark-1.10.170-fabric.jar",
+  "url": "https://cdn.modrinth.com/data/l6YH9Als/versions/gonLOAU1/spark-1.10.170-fabric.jar",
+  "sha512": "7460ac92a1241f373238b7afe3c9e8dc67101d3cc6d95322f9a86b7db4dc3be5da5e3ce80ad9653bff682f796a79cd8384851e0ed757b468f2f52b6bde71cb00"
+ },
  "sodium": {
   "file": "sodium-fabric-0.8.15-beta.1+mc1.21.11.jar",
   "url": "https://cdn.modrinth.com/data/AANobbMI/versions/RB7CDjTS/sodium-fabric-0.8.15-beta.1%2Bmc1.21.11.jar",

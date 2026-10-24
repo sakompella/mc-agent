@@ -22,6 +22,8 @@ REPO = Path(__file__).resolve().parent.parent
 SITE = {"MC_SERVER_HOST": "127.0.0.1", "MC_SERVER_PORT": "25566", "MC_RCON_PORT": "25576", "MC_RCON_PASSWORD": "s3cret-for-tests"}
 PINNED_SHA256 = re.search(r"^PAPER_SHA256=(\w+)", (REPO / "server" / "run.sh").read_text(), re.M).group(1)
 
+COREPROTECT_SHA256 = "a2acef7c06ef201355cef07d591a6055dfed358ad768faaaaaf4e276865ecc97"
+
 spec = importlib.util.spec_from_file_location("setup_server", REPO / "server" / "setup_server.py")
 setup_server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(setup_server)
@@ -80,6 +82,7 @@ class SetupServerTests(unittest.TestCase):
             "config/paper-global.yml": "config/paper-global.yml",
             "plugins/spark/config.json": "plugin-config/spark/config.json",
             "plugins/bStats/config.yml": "plugin-config/bStats/config.yml",
+            "plugins/CoreProtect/config.yml": "plugin-config/CoreProtect/config.yml",
         }
         for installed, tracked in tracked_for.items():
             self.assertEqual((self.dir / installed).read_bytes(), (REPO / "server" / tracked).read_bytes(), installed)
@@ -122,7 +125,8 @@ class RunShCase(unittest.TestCase):
     def fake_os(self, name: str, jar_sha256: str = PINNED_SHA256) -> None:
         executable(self.bin / "uname", f"#!/bin/sh\necho {name}\n")
         for tool in ("sha256sum", "shasum"):
-            executable(self.bin / tool, f'#!/bin/sh\necho "{tool}" >> "$CALLS"\necho "{jar_sha256}  $*"\n')
+            coreprotect_sha = COREPROTECT_SHA256 if jar_sha256 == PINNED_SHA256 else jar_sha256
+            executable(self.bin / tool, f'#!/bin/sh\necho "{tool}" >> "$CALLS"\ncase "$*" in *CoreProtect*) echo "{coreprotect_sha}  $*" ;; *) echo "{jar_sha256}  $*" ;; esac\n')
 
     def env(self, **extra: str) -> dict[str, str]:
         return {**os.environ, **SITE, "PATH": f"{self.bin}:{os.environ['PATH']}", "CALLS": str(self.calls), "SERVER_DIR": str(self.tmp / "server"), **extra}
@@ -139,6 +143,7 @@ class RunShSetupTests(RunShCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual({call for call in self.calls.read_text().split() if call.startswith("sha")}, {"sha256sum"})
         self.assertTrue((self.tmp / "server" / "paper-1.21.11-132.jar").exists())
+        self.assertTrue((self.tmp / "server/plugins/CoreProtect-CE-24.1.jar").exists())
         self.assertIn("level-seed=424242", (self.tmp / "server" / "server.properties").read_text())
 
     def test_linux_with_nix_renders_the_config_with_python_from_the_pinned_nixpkgs(self):
@@ -153,7 +158,7 @@ class RunShSetupTests(RunShCase):
         (self.bin / "nix").unlink()
         system = self.tmp / "system"  # a PATH without the real nix this machine may have
         system.mkdir()
-        for tool in ("dirname", "mkdir", "cut", "rm"):
+        for tool in ("dirname", "mkdir", "cut", "rm", "mv"):
             (system / tool).symlink_to(shutil.which(tool))
         (system / "python3").symlink_to(sys.executable)
         done = subprocess.run([shutil.which("bash"), str(REPO / "server" / "run.sh"), "setup"], env=self.env(PATH=f"{self.bin}:{system}"), capture_output=True, text=True)
@@ -172,11 +177,24 @@ class RunShSetupTests(RunShCase):
         self.assertEqual(done.returncode, 3)
         self.assertFalse(list((self.tmp / "server").glob("*.jar")))
 
+    def test_coreprotect_wrong_hash_is_refused_without_replacing_installed_jar(self):
+        self.fake_os("Linux")
+        self.assertEqual(self.setup().returncode, 0)
+        jar = self.tmp / "server/plugins/CoreProtect-CE-24.1.jar"
+        jar.write_bytes(b"previous")
+        for tool in ("sha256sum", "shasum"):
+            executable(self.bin / tool, f'#!/bin/sh\ncase "$*" in *CoreProtect*) echo bad ;; *) echo "{PINNED_SHA256}" ;; esac\n')
+        done = self.setup()
+        self.assertEqual(done.returncode, 3)
+        self.assertIn("CoreProtect sha256 mismatch", done.stderr)
+        self.assertEqual(jar.read_bytes(), b"previous")
+        self.assertFalse(jar.with_suffix(".jar.new").exists())
+
     def test_setup_twice_downloads_the_jar_once(self):
         self.fake_os("Linux")
         self.setup()
         self.setup()
-        self.assertEqual(len([c for c in self.calls.read_text().splitlines() if c.startswith("curl")]), 1)
+        self.assertEqual(len([c for c in self.calls.read_text().splitlines() if c.startswith("curl")]), 2)
 
 
 class RunShStartTests(RunShCase):
@@ -188,10 +206,10 @@ class RunShStartTests(RunShCase):
         self.java_args = self.tmp / "java-args"
         executable(self.tmp / "jdk" / "bin" / "java", f'#!/bin/sh\nprintf "%s\\n" "$@" > {self.java_args}\nexec sleep 300\n')
 
-    def start(self, after_exit=lambda caller_pgid: None, java_home: bool = True) -> subprocess.CompletedProcess:
+    def start(self, after_exit=lambda caller_pgid: None, java_home: bool = True, fresh: bool = False) -> subprocess.CompletedProcess:
         """run.sh start as the last command of a caller with its own process group; after_exit gets that group's id."""
         env = self.env(JAVA_HOME=str(self.tmp / "jdk")) if java_home else {k: v for k, v in self.env().items() if k != "JAVA_HOME"}
-        caller = subprocess.Popen(["bash", str(REPO / "server" / "run.sh"), "start", "paper"], env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        caller = subprocess.Popen(["bash", str(REPO / "server" / "run.sh"), "start", "paper", *(["--fresh"] if fresh else [])], env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         out, err = caller.communicate()
         after_exit(caller.pid)
         return subprocess.CompletedProcess(caller.args, caller.returncode, out, err)
@@ -213,6 +231,31 @@ class RunShStartTests(RunShCase):
         if pidfile.exists():
             with contextlib.suppress(ProcessLookupError):
                 os.kill(int(pidfile.read_text()), signal.SIGKILL)
+
+    def test_map_reset_archives_sqlite_and_sidecars_but_restart_keeps_them(self):
+        for fresh, existing_world in ((False, True), (True, True), (False, False)):
+            with self.subTest(fresh=fresh, existing_world=existing_world):
+                server = self.tmp / "server"
+                shutil.rmtree(server, ignore_errors=True)
+                coreprotect = server / "plugins/CoreProtect"
+                coreprotect.mkdir(parents=True)
+                original = {name: name.encode() for name in ("database.db", "database.db-wal", "database.db-shm")}
+                for name, data in original.items():
+                    (coreprotect / name).write_bytes(data)
+                if existing_world:
+                    (server / "world").mkdir()
+                    (server / "world/level.dat").touch()
+                try:
+                    started = self.start(fresh=fresh)
+                    self.assertEqual(started.returncode, 0, started.stderr)
+                    archived = list((coreprotect / "archive").glob("*"))
+                    reset = fresh or not existing_world
+                    self.assertEqual(len(archived), int(reset))
+                    location = archived[0] if reset else coreprotect
+                    self.assertEqual({name: (location / name).read_bytes() for name in original}, original)
+                    self.assertEqual((coreprotect / "database.db").exists(), not reset)
+                finally:
+                    self.stop_server()
 
     def test_java_runs_without_jline_so_end_of_file_on_stdin_does_not_loop_the_prompt(self):
         self.addCleanup(self.stop_server)
@@ -288,7 +331,7 @@ class SyncServerTests(unittest.TestCase):
         executable(self.bin / "curl", '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && echo jar > "$2"; shift; done\n')
         for tool in ("sha256sum", "shasum"):  # the pinned jar's hash for the jar, the real tool for the plugin
             real = shutil.which(tool)
-            executable(self.bin / tool, f'#!/bin/sh\ncase "$*" in *paper-1.21.11*) echo "{PINNED_SHA256}  $*" ;; *) exec {real or "false"} "$@" ;; esac\n')
+            executable(self.bin / tool, f'#!/bin/sh\ncase "$*" in *paper-1.21.11*) echo "{PINNED_SHA256}  $*" ;; *CoreProtect*) echo "{COREPROTECT_SHA256}  $*" ;; *) exec {real or "false"} "$@" ;; esac\n')
         executable(self.bin / "systemctl", '#!/bin/sh\necho "systemctl $*" >> "$CALLS"\n')
         executable(self.bin / "ssh", f'#!/bin/sh\necho "ssh $*" >> "$CALLS"\nshift\ncd "{self.home}" && exec bash -c "$*"\n')
 
@@ -342,6 +385,7 @@ class SyncServerTests(unittest.TestCase):
         vm = self.home / "clef-server"
         self.assertTrue(os.access(vm / "server" / "run.sh", os.X_OK))
         self.assertTrue((vm / "bench" / "site_env.py").exists())
+        self.assertTrue((vm / "server/plugins/CoreProtect-CE-24.1.jar").exists())
         self.assertEqual(stat.S_IMODE((vm / "run" / "site.env").stat().st_mode), 0o600)
         self.assertEqual(set(re.findall(r"^(\w+)=", (vm / "run" / "site.env").read_text(), re.M)), set(SITE))
         self.assertIn(f"rcon.password={SITE['MC_RCON_PASSWORD']}", (vm / "server" / "server.properties").read_text())

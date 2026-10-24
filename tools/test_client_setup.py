@@ -26,6 +26,21 @@ def fov_degrees(options: dict[str, str]) -> float:
 
 
 class ClientSetupTest(unittest.TestCase):
+    def test_every_instance_installs_spark(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bridge = root / "lamo.jar"
+            bridge.write_bytes(b"bridge")
+            cache = root / "cache"
+            cache.mkdir()
+            for mod in setup.MODS.values():
+                (cache / mod["file"]).write_bytes(mod["file"].encode())
+            with patch.object(setup, "CLIENT", root), patch.object(setup, "BRIDGE_JAR", bridge), patch.object(setup, "MRPACK", root / "absent"), patch.object(setup, "fetch", side_effect=lambda mod: cache / mod["file"]):
+                for name, (port, keys) in setup.INSTANCES.items():
+                    setup.build(name, port, keys)
+                    for key in ("spark", "fabric-api"):
+                        self.assertEqual((root / name / "mods" / setup.MODS[key]["file"]).read_bytes(), setup.MODS[key]["file"].encode())
+
     def test_each_instance_uses_six_chunk_distances(self):
         with tempfile.TemporaryDirectory() as directory:
             client = Path(directory)
