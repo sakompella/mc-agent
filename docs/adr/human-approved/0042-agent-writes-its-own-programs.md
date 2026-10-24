@@ -39,4 +39,4 @@ The agent is a programming agent. It writes the behaviour; the harness supplies 
 
 ## Evidence
 
-`docs/PROGRAMMING_AGENT.md`, which sets out the design, and its four spec issues (#75 to #78). The audit of 2026-10-22 the direction came from is git-ignored and local to the server host.
+`docs/PROGRAMMING_AGENT.md`, which sets out the design, and its spec issues (#75 to #78, and #117 for the main loop's tools). The audit of 2026-10-22 the direction came from is git-ignored and local to the server host.

@@ -4,12 +4,13 @@ The direction: an agent that writes and runs its own TypeScript programs. Decisi
 
 ## Specs
 
-The detail lives in four spec issues:
+The detail lives in these spec issues:
 
 - [#75](https://github.com/sakompella/mc-agent-tampering/issues/75): the `mcsdk` SDK and the agent runtime (REPL, saved programs, jobs, the main loop).
 - [#76](https://github.com/sakompella/mc-agent-tampering/issues/76): the broker protocol between the sandbox and the host.
 - [#77](https://github.com/sakompella/mc-agent-tampering/issues/77): run storage and traces.
 - [#78](https://github.com/sakompella/mc-agent-tampering/issues/78): a control session in the mod.
+- [#117](https://github.com/sakompella/mc-agent-tampering/issues/117): the main loop on pi's coding tools, with asynchronous `bash` and `parallel`.
 
 ## The idea
 
