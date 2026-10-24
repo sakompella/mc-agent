@@ -21,7 +21,7 @@ internal object BridgeHttp {
     private val frameQuery = Regex(FRAME_PARAM)
     private val chatQuery = Regex("after=(0|[1-9][0-9]{0,17})")
     private val encoders = Semaphore(2)
-    private val frameOptions = setOf("format", "width", "height", "quality", "level")
+    private val frameOptions = setOf("format", "width", "height", "size", "quality", "level")
 
     // java.lang.String.split semantics: trailing empty parts are dropped, so "width=1&" is valid.
     private val queryParts = Pattern.compile("&")
@@ -239,14 +239,19 @@ internal object BridgeHttp {
         val q = query(x.requestURI.rawQuery)
         val format = q["format"] ?: "jpeg"
         require(format == "jpeg" || format == "png") { "format must be jpeg or png" }
-        val width = integer(q, "width", 640, 1..1920)
-        val height = integer(q, "height", 360, 1..1080)
+        val source = q["size"] == "source"
+        require(q["size"] == null || source) { "size must be source" }
+        require(!source || ("width" !in q && "height" !in q)) { "size=source cannot be combined with width or height" }
+        val requestedWidth = integer(q, "width", 640, 1..1920)
+        val requestedHeight = integer(q, "height", 360, 1..1080)
         val quality = integer(q, "quality", 85, 1..100)
         val level = integer(q, "level", PngEncoder.LEVEL, 0..9)
         if (!encoders.tryAcquire()) return json(x, 429, mapOf("error" to "Encoder busy"))
         try {
             // Sample the latest snapshot only after admission. There is no frame queue.
             val f = Lamo.newest ?: return json(x, 503, mapOf("error" to "No frame yet"))
+            val width = if (source) f.image.width else requestedWidth
+            val height = if (source) f.image.height else requestedHeight
             val start = System.nanoTime()
             val scaled = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
             val graphics = scaled.createGraphics()

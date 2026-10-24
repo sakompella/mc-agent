@@ -10,10 +10,65 @@ import { GameSim } from "../../agent-ts/src/sim/game-sim.ts";
 import { World } from "../../agent-ts/src/sim/world.ts";
 import { connect } from "../../mcsdk/src/client.ts";
 import { startBroker } from "../src/broker.ts";
-import { Game } from "../src/game.ts";
+import { Game, programmingBridgePort } from "../src/game.ts";
+import { BridgePort } from "../../agent-ts/src/live/bridge-port.ts";
+import { PNG } from "pngjs";
 import { ActionOutcomeSchema, parseSandboxRequest, SANDBOX_KINDS } from "../src/protocol.ts";
 import { type Json, openTraceFile } from "../src/trace.ts";
 import { ask, type SimRun, simRun, tempRun } from "./support.ts";
+
+test("programming observe requests the source frame; the controller keeps its default size", async () => {
+	const queries: URLSearchParams[] = [];
+	const image = new PNG({ width: 854, height: 480 });
+
+	image.data.fill(127);
+
+	const png = PNG.sync.write(image);
+
+	const bridge = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => {
+		const url = new URL(request.url);
+
+		if (url.pathname !== "/frame") return new Response("", { status: 404 });
+		queries.push(url.searchParams);
+
+		return new Response(png, { headers: { "X-Frame-Id": "73", "X-Captured-At-Ms": String(Date.now()), "X-Age-Ms": "0" } });
+	} });
+
+	const options = { baseUrl: bridge.url.toString().replace(/\/$/, ""), token: "test", clock: systemClock };
+	const run = tempRun("source-frame-");
+	const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
+	const game = new Game(programmingBridgePort(options), systemClock);
+	const broker = (await startBroker({ run: "source-frame", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game })).unwrap();
+
+	try {
+		const registered = await ask(run.layout.runtimeSocket, JSON.stringify({ id: "r", kind: "execution.register" }));
+		// SAFETY: execution.register returns the one-use token on the private runtime socket.
+		const token = (registered.result as { token: string }).token;
+		const sdk = connect(run.layout.socket, token);
+		const seen = await sdk.core.observe({ pixels: true });
+		expect(seen.ok).toBe(true);
+
+		if (!seen.ok) throw new Error(seen.error.kind);
+		expect(seen.value.frame).toEndWith(":73");
+		expect(seen.value.pixels).toMatchObject({ width: 854, height: 480 });
+		expect(seen.value.pixels?.rgba).toEqual(new Uint8Array(image.data));
+		expect(new Uint8Array(Buffer.from(seen.value.png, "base64"))).toEqual(new Uint8Array(png));
+		expect(queries[0]?.get("size")).toBe("source");
+		expect(queries[0]?.has("width")).toBe(false);
+		expect(queries[0]?.has("height")).toBe(false);
+		const controller = new BridgePort(options);
+		expect((await controller.newestFrame()).isOk()).toBe(true);
+		expect(queries[1]?.get("width")).toBe("640");
+		expect(queries[1]?.get("height")).toBe("360");
+		expect(queries[1]?.has("size")).toBe(false);
+		await controller.close();
+	} finally {
+		await broker.stop();
+		trace.close();
+		run.remove();
+		await bridge.stop(true);
+	}
+});
 
 const drawFields = (tc: hegel.TestCase): Record<string, string | number | boolean | null> =>
 	Object.fromEntries(tc.draw(gs.arrays(gs.tuples(gs.text({ maxSize: 64 }), gs.oneOf<string | number | boolean | null>(gs.text({ maxSize: 40 }), gs.integers(), gs.booleans(), gs.just(null))), { maxSize: 8 })));

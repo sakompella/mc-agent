@@ -1,0 +1,62 @@
+package dev.lamo
+
+import com.sun.net.httpserver.HttpServer
+import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import javax.imageio.ImageIO
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+
+class SourceFrameTest {
+    @Test
+    fun sourceFramePreservesPixelsAndIdentityWhileDefaultStaysSmall() {
+        val address = InetAddress.getLoopbackAddress()
+        val server = HttpServer.create(InetSocketAddress(address, 0), 0)
+        val config = BridgeConfig("127.0.0.1", address, server.address.port, "test-token", 50, SourceAllowlist.parse(null))
+        val control = ControlSession()
+        val previous = Lamo.newest
+        server.createContext("/") { BridgeHttp.handle(it, config, control) }
+        server.start()
+        try {
+            val client = HttpClient.newHttpClient()
+            fun get(query: String): HttpResponse<ByteArray> = client.send(
+                HttpRequest.newBuilder(URI("http://localhost:${server.address.port}/frame?format=png$query"))
+                    .header("Authorization", "Bearer test-token").GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray()
+            )
+            for ((width, height) in listOf(854 to 480, 913 to 517)) {
+                val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
+                image.setRGB(width - 1, height - 1, 0x123456)
+                Lamo.newest = Lamo.Frame(42, System.currentTimeMillis(), 0.0, 0.0, image, 9)
+                val source = get("&size=source")
+                assertEquals(200, source.statusCode())
+                val decoded = ImageIO.read(ByteArrayInputStream(source.body()))
+                assertEquals(width, decoded.width)
+                assertEquals(height, decoded.height)
+                assertEquals(image.getRGB(width - 1, height - 1), decoded.getRGB(width - 1, height - 1))
+                assertEquals("42", source.headers().firstValue("X-Frame-Id").orElseThrow())
+                assertEquals("9", source.headers().firstValue("X-Screen-Id").orElseThrow())
+                assertEquals(width.toString(), source.headers().firstValue("X-Frame-Width").orElseThrow())
+                assertEquals(height.toString(), source.headers().firstValue("X-Source-Height").orElseThrow())
+                val default = ImageIO.read(ByteArrayInputStream(get("").body()))
+                assertEquals(640, default.width)
+                assertEquals(360, default.height)
+                val explicit = ImageIO.read(ByteArrayInputStream(get("&width=320&height=180").body()))
+                assertEquals(320, explicit.width)
+                assertEquals(180, explicit.height)
+            }
+            for (query in listOf("&size=other", "&size=source&width=640", "&size=source&height=360")) {
+                assertEquals(400, get(query).statusCode())
+            }
+        } finally {
+            Lamo.newest = previous
+            server.stop(0)
+        }
+    }
+}

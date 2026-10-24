@@ -17,7 +17,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **server**: the Paper 1.21.11 Minecraft server on the server host, built from `server/` by `tools/mc.sh sync-server`. Its settings are recorded in `server/PAPER_CONFIG.md`.
 - **hidden client**: the Fabric client on the client machine that `lamo` plays through, kept off screen by the **guard**.
 - **bridge**: the `lamo` mod inside the hidden client. It serves frames and accepts input over HTTP.
-- **frame**: one screenshot from the bridge, 640x360, with an id and an age.
+- **frame**: one screenshot from the bridge, with an id and an age. The controller agent requests 640x360; the programming agent requests the full source size, 854x480 at the default client window size.
 - **frame age**: how old a frame is when it's used.
 - **telemetry**: server-side event logs about tracked players, written by the plugin in `server-plugin/`. Evaluator data only.
 - **model endpoint**: the Anthropic- or OpenAI-compatible service that model calls go to (ADR-0007). Code knows only its endpoints in the root `.env`: `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` (Anthropic-compatible) and `OPENAI_BASE_URL` and `OPENAI_API_KEY` (OpenAI-compatible), never the service behind them. Instinct's decision models go through OpenRouter instead (ADR-0019) and are paid.

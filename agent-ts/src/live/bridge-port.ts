@@ -71,6 +71,8 @@ export type BridgePortOptions = {
 	entities?: boolean;
 	/** The zlib level of the frame PNG (`--png-level`). Unset or null: the request names none and the mod uses its default, level 1. */
 	pngLevel?: PngLevel | null;
+	/** Source resolution, or an explicit output size. Defaults to 640x360. */
+	frameSize?: "source" | { width: number; height: number };
 	/** Where the timing of every frame fetch and input post goes. Default: nowhere. */
 	trace?: Trace;
 };
@@ -92,8 +94,6 @@ const READ_PATH: Record<ReadName, string> = { heightGrid: "/height-grid", crossh
 
 /** The longest `hold_ms` the mod accepts. */
 const MAX_HOLD_MS = 5000;
-
-const FRAME_QUERY = "format=png&width=640&height=360";
 
 const STATUS_MEMORY = 128;
 
@@ -331,7 +331,9 @@ export class BridgePort implements GamePortV2 {
 		const { trace } = this;
 		const at = trace.now();
 		const sinceStart = () => tenths(trace.now() - at);
-		const timed = this.get(`/frame?${FRAME_QUERY}${level}`).then((answer) => ({ answer, headersMs: sinceStart() }));
+		const size = this.options.frameSize ?? { width: 640, height: 360 };
+		const query = size === "source" ? "size=source" : `width=${size.width}&height=${size.height}`;
+		const timed = this.get(`/frame?format=png&${query}${level}`).then((answer) => ({ answer, headersMs: sinceStart() }));
 		const [{ answer, headersMs }, screen] = await Promise.all([timed, this.screen()]);
 		const span = { span: "frame" as const, at: tenths(at), frame: null, status: null, headers_ms: null, body_ms: null, bytes: 0, age_ms: null, bridge: null, reads_ms: 0 };
 
