@@ -15,7 +15,7 @@ export type ModelAlias = { route: string; model: string; paid: boolean } & ({ ki
 
 /**
  * `fetchAs` is the run's fetch for one model call of a service (`RateLimits` in `rate-limits.ts`), which waits out refusals with the run paused.
- * Each attempt of a call has `attemptMs` (default 60 s) to answer; the waits between attempts do not count.
+ * Each attempt has `attemptMs` (default 60 s) for headers, then the same deadline to finish the body; waits between attempts do not count.
  */
 export type AiOptions = { aliases: Readonly<Record<string, ModelAlias>>; models: Models; images: Images; records: string; fetchAs: RateLimits["fetchAs"]; secrets?: readonly string[]; spendUsd?: number; callsPerRun?: number; callsPerExecution?: number; attemptMs?: number };
 

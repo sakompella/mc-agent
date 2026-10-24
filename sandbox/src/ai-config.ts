@@ -23,7 +23,7 @@ const sendingBy = (provider: Provider, send: typeof globalThis.fetch): Provider 
 /** The service the main loop's model calls are waited out as, in `rate-limits.jsonl`. */
 const MAIN_LOOP_SERVICE = "main-loop";
 
-/** Each attempt of a main-loop call has the model clients' default deadline, ten minutes, to answer. */
+/** Each main-loop attempt has ten minutes for headers, then ten minutes to finish the body. */
 const MAIN_LOOP_ATTEMPT_MS = 600_000;
 
 export const configuredAiOptions = (raw: Static<typeof AiConfig>, records: string, fetchAs: RateLimits["fetchAs"], env: NodeJS.ProcessEnv = process.env, mainLoopAttemptMs = MAIN_LOOP_ATTEMPT_MS): Omit<AiOptions, "images"> => {

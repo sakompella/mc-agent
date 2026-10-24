@@ -29,12 +29,15 @@ const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY, att
 	let failures = 0;
 	let delay = 0;
 	let badDecision = false;
+	let stallBody = false;
 	const requests: unknown[] = [];
 
 	const server = Bun.serve({ port: 0, fetch: async (request) => {
 		requests.push(await request.json());
 
 		if (delay) await Bun.sleep(delay);
+
+		if (stallBody) return new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode("{")); } }));
 
 		if (failures-- > 0) return new Response("fake-secret", { status, headers: { "retry-after": retryAfter } });
 
@@ -73,7 +76,7 @@ const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY, att
 		return connect(run.layout.socket, result.token);
 	};
 
-	return { ...run, sdk, requests, set: (next: { text?: string; status?: number; retryAfter?: string; failures?: number; delay?: number; badDecision?: boolean }) => { text = next.text ?? text; status = next.status ?? status; retryAfter = next.retryAfter ?? retryAfter; failures = next.failures ?? failures; delay = next.delay ?? delay; badDecision = next.badDecision ?? badDecision; }, stop: async () => { await broker.stop(); trace.close(); sim.stop(); server.stop(true); run.remove(); } };
+	return { ...run, sdk, requests, set: (next: { text?: string; status?: number; retryAfter?: string; failures?: number; delay?: number; badDecision?: boolean; stallBody?: boolean }) => { text = next.text ?? text; status = next.status ?? status; retryAfter = next.retryAfter ?? retryAfter; failures = next.failures ?? failures; delay = next.delay ?? delay; badDecision = next.badDecision ?? badDecision; stallBody = next.stallBody ?? stallBody; }, stop: async () => { await broker.stop(); trace.close(); sim.stop(); server.stop(true); run.remove(); } };
 };
 
 test("SDK AI calls use clean context, resolve frames and validate structured answers over the broker", async () => {
@@ -155,6 +158,23 @@ test("each attempt of a call has its own time limit, which waits between attempt
 		}
 	} finally { await run.stop(); }
 });
+
+test("both broker AI APIs end stalled bodies and free their call slots", async () => {
+	const run = await fixture(5, RATE_LIMIT_POLICY, 100);
+
+	try {
+		const sdk = await run.sdk();
+		const calls = [() => sdk.llm.generate({ model: "vision", prompt: "wait" }), () => sdk.decision.query({ model: "fast", prompt: "pick", choices: { left: "left", right: "right" } })];
+
+		for (const call of calls) {
+			run.set({ stallBody: true });
+			expect(await call()).toMatchObject({ ok: false, error: { kind: "ModelError" } });
+			expect(readTrace(run.layout.trace).at(-1)?.attrs.httpStatuses).toEqual([200]);
+			run.set({ stallBody: false });
+			expect(await call()).toMatchObject({ ok: true });
+		}
+	} finally { await run.stop(); }
+}, 3000);
 
 test("calls beyond two per execution or four per run are refused without queueing", async () => {
 	const run = await fixture();

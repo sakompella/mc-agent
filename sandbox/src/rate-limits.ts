@@ -15,7 +15,7 @@ export type PauseLine =
  */
 export type PauseEffects = { pause: () => Promise<boolean>; resume: () => Promise<void>; giveUp: () => void };
 
-/** One model call: each attempt has `attemptMs` to answer, and its HTTP status goes to `statuses` when given. Waits between attempts do not count. */
+/** One model call: each attempt has `attemptMs` for headers, then `attemptMs` to finish its body. Its HTTP status goes to `statuses` when given. Waits between attempts do not count. */
 export type CallLimits = { attemptMs: number; statuses?: number[] };
 
 /** The largest timer delay. A model client's own deadline counts the rate-limit waits; set to this it never ends a call, and `CallLimits.attemptMs` limits each attempt instead. */
@@ -35,8 +35,34 @@ const attempt: typeof globalThis.fetch = Object.assign(
 			const response = await fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, late.signal]) : late.signal });
 
 			call.statuses?.push(response.status);
+			clearTimeout(timer);
 
-			return response;
+			if (response.body === null) return response;
+			const reader = response.body.getReader();
+			const bodyTimer = setTimeout(() => late.abort(new DOMException(`answer body unfinished after ${call.attemptMs} ms`, "TimeoutError")), call.attemptMs);
+
+			const body = new ReadableStream<Uint8Array>({
+				async pull(controller) {
+					try {
+						const next = await reader.read();
+
+						if (next.done) {
+							clearTimeout(bodyTimer);
+							controller.close();
+						} else controller.enqueue(next.value);
+					} catch (error) {
+						clearTimeout(bodyTimer);
+						controller.error(error);
+					}
+				},
+				cancel(reason) {
+					clearTimeout(bodyTimer);
+
+					return reader.cancel(reason);
+				},
+			});
+
+			return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
 		} finally {
 			clearTimeout(timer);
 		}

@@ -35,11 +35,13 @@ const answer = (text: string): Response =>
 
 /** A model service that answers the next `refusals` requests with `status` and `Retry-After: retryAfter`, and every other one with text, each after `delayMs`. */
 const scriptedService = () => {
-	const script = { refusals: 0, status: 429, retryAfter: "1", delayMs: 0 };
+	const script = { refusals: 0, status: 429, retryAfter: "1", delayMs: 0, stallBody: false };
 
 	const server = Bun.serve({ port: 0, fetch: async (request) => {
 		await request.text();
 		await Bun.sleep(script.delayMs);
+
+		if (script.stallBody) return new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode("event: message_start\ndata: {")); } }), { headers: { "content-type": "text/event-stream" } });
 
 		if (script.refusals <= 0) return answer("ok");
 		script.refusals -= 1;
@@ -191,6 +193,27 @@ test("each attempt of a main-loop call has its own time limit, which the waits b
 		service.stop();
 	}
 });
+
+test("a main-loop model call ends when the service stalls mid-body", async () => {
+	const service = scriptedService();
+	const run = tempRun("body-deadline-test-");
+	const { fetchAs } = runRateLimits(run.layout.rateLimits, { pause: async () => true, resume: async () => undefined, giveUp: () => undefined });
+	const ai = configuredAiOptions(AI_CONFIG, run.layout.records, fetchAs, service.env, 100);
+	const main = ai.aliases.main;
+
+	try {
+		if (main?.kind !== "llm") throw new Error("no main alias");
+		service.script.stallBody = true;
+		const result = await ai.models.completeSimple(main.target, { messages: [{ role: "user", content: "go", timestamp: Date.now() }] });
+
+		expect(result.stopReason).toBe("error");
+		service.script.stallBody = false;
+		expect((await ai.models.completeSimple(main.target, { messages: [{ role: "user", content: "go", timestamp: Date.now() }] })).stopReason).toBe("stop");
+	} finally {
+		run.remove();
+		service.stop();
+	}
+}, 2000);
 
 const agentRun = (env: Record<string, string>, seconds: number, maxPauseMs: number) => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "agent-test-")));
