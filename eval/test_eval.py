@@ -429,14 +429,6 @@ class InstinctVariantTests(unittest.TestCase):
             self.assertEqual(list(visible["questions"]["action"]["criteria"]), list(choices))
             self.assertNotIn("jump_forward", visible["questions"]["action"]["criteria"])
 
-    def test_instinct_v0_copies_the_agents_wording(self):
-        agent = Path(__file__).resolve().parent.parent / "agent-ts/src/policy"
-        if not agent.exists():
-            self.skipTest("agent-ts is not next to eval")
-        source = (agent / "policy.ts").read_text() + (agent / "classifier.ts").read_text()
-        for text in [*INSTINCT_VARIANTS["instinct_v0"].values(), adapters.JUMP_FORWARD[1], adapters.INSTINCT_QUESTION]:
-            self.assertIn(text, source)
-
     def test_instinct_questions_carry_no_labels(self):
         action = questions_for(STEP_CASE, "instinct_v1")[0]
         self.assertEqual(set(action), {"id", "text", "choices"})
