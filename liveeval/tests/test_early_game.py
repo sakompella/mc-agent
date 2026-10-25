@@ -626,6 +626,10 @@ PROGRAMMING_AGENT = textwrap.dedent(
     manifest = os.path.join(run, "records", "manifest.json")
     started = {"code": {"commit": "0445f10dbf580def86dd3a8311d551b6ca370688", "dirty": True, "diffSha256": "9f2c41aa" + "0" * 56, "untrackedSha256": None}, "models": {"main": {"route": "claude", "model": "claude-opus-5-5"}}, "switches": {"heightGrid": False, "crosshair": True, "entities": False, "pngLevel": None}, "knowledge": {"seedSha256": None}, "versions": {"image": "localhost/lamo-sandbox:latest", "imageId": "5a1db0c4"}, "mainModel": "main", "tools": {"available": ["bash", "say"], "disabled": ["say"]}, "limits": {"spendUsd": 5, "timeCapS": 600}, "pause": {"firstWaitMs": 2000, "maxWaitMs": 60000, "maxPauseMs": 900000}}
     end = lambda outcome: (json.dump({**started, "mainModel": "changed-after-the-start", "status": "finished", "outcome": outcome}, open(manifest, "w")), sys.exit(0))
+    if "--killed" in sys.argv:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    else:
+        signal.signal(signal.SIGTERM, lambda *_: end({"ended": "stopped"}))
     json.dump({**started, "status": "running", "outcome": None}, open(manifest, "w"))
     pauses = os.path.join(run, "records", "rate-limits.jsonl")
     pause = lambda kind: open(pauses, "a").write(json.dumps({"t": "x", "kind": kind, "service": "main-loop", "status": 429}) + "\\n")
@@ -637,10 +641,6 @@ PROGRAMMING_AGENT = textwrap.dedent(
         pause("rate-limit-wait"), time.sleep(0.3), end({"ended": "stopped"})
     if "--fails" in sys.argv:
         end({"failed": "the bridge did not answer"})
-    if "--killed" in sys.argv:
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    else:
-        signal.signal(signal.SIGTERM, lambda *_: end({"ended": "stopped"}))
     if "--quits" in sys.argv:
         end({"ended": "time"})
     import subprocess
