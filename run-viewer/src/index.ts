@@ -1,8 +1,9 @@
 import * as ArenaMap from './arena-map.ts';
 import { codeHTML, esc } from './code-display.ts';
+import { CODE, type Code, codePane } from './code-pane.ts';
 import { byId, fetchJson, within } from './dom.ts';
 import type { Box } from './arena-map.ts';
-import type { Bash, Eval, Execution, Job, Json, Kind, Moment, MomentOf, Run, RunSummary } from './run.ts';
+import type { Bash, Json, Kind, Moment, MomentOf, Run, RunSummary } from './run.ts';
 
 const who = byId('who', HTMLButtonElement), picker = byId('picker', HTMLDivElement), words = byId('words', HTMLDivElement);
 
@@ -290,11 +291,6 @@ function wordNode(m: Moment): HTMLElement | null {
 
 const STREAMS = ['stdout', 'stderr', 'log'] as const;
 
-/** What the code pane shows: a program an execution ran, a bash command, and in older runs a REPL evaluation or a job. */
-const CODE = ['eval', 'job', 'bash', 'execution'] as const;
-
-type Code = MomentOf<typeof CODE[number]>;
-
 const section = (label: string, text: string, cls = ''): string => `<span class="lbl">${label}</span>\n${cls ? `<span class="${cls}">${esc(text)}</span>` : esc(text)}`;
 
 function bashOutput(m: Bash): string[] {
@@ -341,20 +337,6 @@ function codeOutput(r: Run, m: Code): string[] {
 }
 
 /** The code a moment shows, and the code before it that it revises: the previous run of the same program, or the previous code of its kind. */
-interface Shown {
-  text: string;
-  previous: string | null | undefined;
-}
-
-function codeOf(m: Code, earlier: readonly Code[]): Shown {
-  switch (m.kind) {
-    case 'eval': return { text: m.code, previous: earlier.find((x): x is Eval => x.kind === 'eval')?.code };
-    case 'job': return { text: m.source ?? '(the job\'s source was not recorded)', previous: earlier.find((x): x is Job => x.kind === 'job')?.source };
-    case 'bash': return { text: m.command, previous: earlier.find((x): x is Bash => x.kind === 'bash')?.command };
-    case 'execution': return { text: m.source ?? (m.end == null ? '(the source is recorded when the execution ends)' : '(the source was not recorded)'), previous: earlier.find((x): x is Execution => x.kind === 'execution' && x.program === m.program)?.source };
-  }
-}
-
 function codeTitle(m: Code): string {
   switch (m.kind) {
     case 'eval': return `repl_eval${m.takeControl ? ' · takeControl' : ''}`;
@@ -364,40 +346,29 @@ function codeTitle(m: Code): string {
   }
 }
 
-function codeStatus(m: Code, running: boolean): string {
-  if (running) return 'running';
-
-  switch (m.kind) {
-    case 'eval': return m.ok ? 'ok' : 'error';
-    case 'job': return m.state ?? '?';
-    case 'bash': return m.status ?? 'running';
-    case 'execution': return 'ended';
-  }
-}
+/** The moment and code the pane shows now, so it is drawn again only when either changes, as when an execution's source arrives. */
+let shownCode: string | null = null;
 
 function renderCode(r: Run, at: number): void {
-  const m = lastBefore(r, CODE, at);
+  const pane = codePane(r, at);
 
-  if (!m) {
-    code.innerHTML = ''; out.textContent = ''; codemeta.textContent = '';
+  if (!pane) {
+    code.innerHTML = ''; out.textContent = ''; codemeta.textContent = ''; shownCode = null;
 
     return;
   }
 
-  const codes = r.moments.filter((x): x is Code => isOneOf(x, CODE));
-  const i = codes.indexOf(m);
-  const running = m.end == null || m.end > at;
+  const { moment: m, running, status } = pane;
+  const key = `${m.kind} ${m.at}\0${pane.text}\0${pane.previous ?? ''}`;
 
-  if (code.dataset.at !== String(m.at)) {
-    const { text, previous } = codeOf(m, codes.slice(0, i).reverse());
-    code.innerHTML = codeHTML(text, previous ?? undefined);
-    code.dataset.at = String(m.at);
+  if (shownCode !== key) {
+    code.innerHTML = codeHTML(pane.text, pane.previous ?? undefined);
+    shownCode = key;
   }
 
-  const status = codeStatus(m, running);
   const took = m.end != null ? ` · ${((m.end - m.at) / 1000).toFixed(1)} s` : '';
   const good = ['ok', 'running', 'done', 'ended', 'exit 0', 'finished'].includes(status);
-  codemeta.innerHTML = `${codeTitle(m)} ${i + 1}/${codes.length} · <span class="${good ? 'ok' : 'bad'}">${esc(status)}</span>${took}`;
+  codemeta.innerHTML = `${codeTitle(m)} ${pane.index + 1}/${pane.count} · <span class="${good ? 'ok' : 'bad'}">${esc(status)}</span>${took}`;
   out.innerHTML = (running ? ['<span class="lbl">RUNNING</span>'] : codeOutput(r, m)).join('\n\n');
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Result } from "better-result";
@@ -43,6 +43,32 @@ describe("a run's documentation", () => {
 		} finally {
 			await t.stop();
 		}
+	});
+});
+
+/** A program that overwrites its own file before its first SDK call. */
+const REWRITES_ITSELF = `import { writeFileSync } from "node:fs";
+import { mcsdk } from "mcsdk";
+
+writeFileSync(process.argv[1] ?? "", "// a replacement that never ran\\n");
+await mcsdk.core.observe();
+`;
+
+describe("an execution's source", () => {
+	test("is the program as it was when it imported mcsdk, though it rewrites its own file before its first SDK call", async () => {
+		const t = await simRuntime();
+		const program = join(t.runtime.layout.workspace, "rewrites.ts");
+
+		writeFileSync(program, REWRITES_ITSELF);
+		const ran = Bun.spawn([process.execPath, "run", program], { cwd: t.runtime.layout.workspace, env: { ...process.env, MCSDK_BROKER: t.runtime.layout.socket }, stdout: "inherit", stderr: "inherit" });
+
+		expect(await ran.exited).toBe(0);
+		await t.runtime.stop();
+		const execution = readTrace(t.runtime.layout.trace).find((line) => line.kind === "execution");
+
+		expect(readFileSync(program, "utf8")).toStartWith("// a replacement");
+		expect(execution?.attrs).toMatchObject({ program, source: new Bun.CryptoHasher("sha256").update(REWRITES_ITSELF).digest("hex") });
+		t.remove();
 	});
 });
 
