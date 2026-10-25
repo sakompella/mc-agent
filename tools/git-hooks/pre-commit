@@ -6,9 +6,16 @@ mkdir -p .scratch
 snapshot=$(mktemp -d "$PWD/.scratch/staged.XXXXXXXX")
 trap 'rm -rf "$snapshot"' EXIT
 ts=()
+typecheck=()
 python=()
 shell=()
 while IFS= read -r -d '' file; do
+    case "$file" in
+        sandbox/*.ts|sandbox/*.tsx|mcsdk/*.ts|mcsdk/*.tsx) typecheck+=(sandbox) ;;
+        run-viewer/*.ts|run-viewer/*.tsx) typecheck+=(run-viewer) ;;
+        testbots/*.ts|testbots/*.tsx) typecheck+=(testbots) ;;
+        viewer/*.ts|viewer/*.tsx|viewer/*.svelte) typecheck+=(viewer) ;;
+    esac
     case "$file" in
         *.ts|*.tsx) ts+=("$snapshot/$file") ;;
         liveeval/*.py|tools/*.py|bench/*.py|eval/*.py|client/*.py|server/*.py)
@@ -37,6 +44,16 @@ if (( ${#ts[@]} )); then
         "$lint" -c "$PWD/.oxlintrc.json" "${ts[@]}"
     else
         printf 'git hooks: Oxlint unavailable; skipping TypeScript lint\n' >&2
+    fi
+fi
+if (( ${#typecheck[@]} )); then
+    if bun=$(find_tool bun); then
+        while IFS= read -r package; do
+            printf 'git hooks: type check %s\n' "$package"
+            (cd "$package" && "$bun" run check)
+        done < <(printf '%s\n' "${typecheck[@]}" | sort -u)
+    else
+        printf 'git hooks: Bun unavailable; skipping type check\n' >&2
     fi
 fi
 if (( ${#python[@]} )); then

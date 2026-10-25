@@ -23,12 +23,12 @@ class GitHooksTest(unittest.TestCase):
         self.bin.mkdir()
         self.log = self.base / "calls"
         self.env = {**os.environ, "PATH": str(self.bin), "HOOK_LOG": str(self.log)}
-        for name in ("git", "bash", "dirname", "mkdir", "mktemp", "rm", "cat"):
+        for name in ("git", "bash", "dirname", "mkdir", "mktemp", "rm", "cat", "sort"):
             (self.bin / name).symlink_to(shutil.which(name))
         self.git("init", "-b", "main")
         self.git("config", "user.name", "Hook test")
         self.git("config", "user.email", "hook@example.invalid")
-        for directory in (".", "sandbox", "mcsdk", "run-viewer"):
+        for directory in (".", "sandbox", "mcsdk", "run-viewer", "testbots", "viewer"):
             self.write(f"{directory}/package.json", "{}\n")
             self.write(f"{directory}/bun.lock", "base\n")
         shutil.copytree(HOOKS, self.repo / "tools/git-hooks")
@@ -74,6 +74,17 @@ class GitHooksTest(unittest.TestCase):
         self.log.unlink()
         self.git("merge", "--no-ff", "dependency", "-m", "merge dependency")
         self.assertEqual(self.calls(), [f"{self.repo}/sandbox install", f"{self.repo}/mcsdk install", f"{self.repo}/run-viewer install"])
+
+    def test_merge_installs_testbots_and_viewer(self):
+        self.tool("bun", 'printf "%s %s\\n" "$PWD" "$*" >> "$HOOK_LOG"\n')
+        self.git("checkout", "-b", "dependency")
+        self.write("testbots/bun.lock", "new\n")
+        self.write("viewer/bun.lock", "new\n")
+        self.commit()
+        self.git("checkout", "main")
+        self.log.unlink()
+        self.git("merge", "--no-ff", "dependency", "-m", "merge dependency")
+        self.assertEqual(self.calls(), [f"{self.repo}/testbots install", f"{self.repo}/viewer install"])
 
     def test_checkout_ignores_file_checkouts_and_unrelated_changes(self):
         self.tool("bun", 'printf "install\\n" >> "$HOOK_LOG"\n')
@@ -128,6 +139,33 @@ class GitHooksTest(unittest.TestCase):
         self.git("add", "bad.ts")
         self.tool("oxlint", "exit 1\n")
         self.assertNotEqual(self.run_command("git", "commit", "-qm", "bad lint").returncode, 0)
+
+    def test_type_check_runs_once_per_package_with_staged_sources(self):
+        self.tool("bun", 'printf "%s %s\\n" "${PWD##*/}" "$*" >> "$HOOK_LOG"\n')
+        for name in ("sandbox/a.ts", "sandbox/b.ts", "mcsdk/src/c.ts", "viewer/App.svelte",
+                     "testbots/d.ts", "run-viewer/README.md", "liveeval/e.ts"):
+            self.write(name, "x\n")
+            self.git("add", name)
+        self.git("commit", "-qm", "sources")
+        self.assertEqual(self.calls(), ["sandbox run check", "testbots run check", "viewer run check"])
+
+    def test_type_check_skips_unrelated_changes_and_blocks_failures(self):
+        self.tool("bun", 'printf "%s\\n" "$*" >> "$HOOK_LOG"\nexit 1\n')
+        self.write("sandbox/notes.md", "x\n")
+        self.write("viewer/server/a.py", "x\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "no sources")
+        self.assertEqual(self.calls(), [])
+        self.write("run-viewer/src/a.ts", "x\n")
+        self.git("add", ".")
+        self.assertNotEqual(self.run_command("git", "commit", "-qm", "broken types").returncode, 0)
+
+    def test_missing_bun_skips_type_check(self):
+        self.write("sandbox/a.ts", "x\n")
+        self.git("add", ".")
+        result = self.run_command("git", "commit", "-qm", "no bun")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Bun unavailable", result.stderr)
 
     def test_python_checks_staged_contents_only(self):
         ruff = shutil.which("ruff")
