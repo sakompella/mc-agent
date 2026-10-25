@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from unittest import mock
 
-from liveeval import early_game, programming_agent, run
+from liveeval import early_game, interventions, programming_agent, run
 from liveeval.early_game import TASKS, Human
 from liveeval.scene import ARENA_BOX, Scene
 from liveeval.tests.fake_bridge import FakeBridge, client_answers
@@ -184,12 +184,12 @@ class Sandbox(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def play(self, task: str, contestant, events=(), seconds: float | None = None, world: FakeWorld | None = None, real_pause: float = 0.0, connect: Callable[[], object] | None = None, run_id: str | None = None):
+    def play(self, task: str, contestant, events=(), seconds: float | None = None, world: FakeWorld | None = None, real_pause: float = 0.0, connect: Callable[[], object] | None = None, run_id: str | None = None, plan: tuple = ()):
         clock = world.clock if world else FakeClock(real_pause)
         world = world or FakeWorld(clock, list(events), player=contestant.player)
         with mock.patch.object(run, "Rcon", connect or (lambda: world)), mock.patch.object(sys, "stderr", io.StringIO()) as stderr:
             try:
-                result = early_game.run_task(SCENE, TASKS[task], contestant, seconds, run_id=run_id, clock=clock.now, sleep=clock.sleep)
+                result = early_game.run_task(SCENE, TASKS[task], contestant, seconds, run_id=run_id, clock=clock.now, sleep=clock.sleep, plan=plan)
             finally:
                 self.stderr = stderr.getvalue()
         return result, world
@@ -626,6 +626,10 @@ PROGRAMMING_AGENT = textwrap.dedent(
     manifest = os.path.join(run, "records", "manifest.json")
     started = {"code": {"commit": "0445f10dbf580def86dd3a8311d551b6ca370688", "dirty": True, "diffSha256": "9f2c41aa" + "0" * 56, "untrackedSha256": None}, "models": {"main": {"route": "claude", "model": "claude-opus-5-5"}}, "switches": {"heightGrid": False, "crosshair": True, "entities": False, "pngLevel": None}, "knowledge": {"seedSha256": None}, "versions": {"image": "localhost/lamo-sandbox:latest", "imageId": "5a1db0c4"}, "mainModel": "main", "tools": {"available": ["bash", "say"], "disabled": ["say"]}, "limits": {"spendUsd": 5, "timeCapS": 600}, "pause": {"firstWaitMs": 2000, "maxWaitMs": 60000, "maxPauseMs": 900000}}
     end = lambda outcome: (json.dump({**started, "mainModel": "changed-after-the-start", "status": "finished", "outcome": outcome}, open(manifest, "w")), sys.exit(0))
+    if "--killed" in sys.argv:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    else:
+        signal.signal(signal.SIGTERM, lambda *_: end({"ended": "stopped"}))
     json.dump({**started, "status": "running", "outcome": None}, open(manifest, "w"))
     pauses = os.path.join(run, "records", "rate-limits.jsonl")
     pause = lambda kind: open(pauses, "a").write(json.dumps({"t": "x", "kind": kind, "service": "main-loop", "status": 429}) + "\\n")
@@ -637,13 +641,22 @@ PROGRAMMING_AGENT = textwrap.dedent(
         pause("rate-limit-wait"), time.sleep(0.3), end({"ended": "stopped"})
     if "--fails" in sys.argv:
         end({"failed": "the bridge did not answer"})
-    if "--killed" in sys.argv:
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    else:
-        signal.signal(signal.SIGTERM, lambda *_: end({"ended": "stopped"}))
     if "--quits" in sys.argv:
         end({"ended": "time"})
+    import subprocess
+    open(os.path.join(run, "child.pid"), "w").write(str(subprocess.Popen(["sleep", "60"]).pid))
+    for message in sys.stdin:
+        open(os.path.join(run, "received.txt"), "a").write(message)
     time.sleep(60)
+    """
+)
+RECONCILE = textwrap.dedent(
+    """
+    import json, os, sys
+    manifest = os.path.join(sys.argv[1], "records", "manifest.json")
+    before = json.load(open(manifest))
+    json.dump({**before, "status": "interrupted", "outcome": {"interrupted": {"reconciledAt": "t"}}}, open(manifest, "w"))
+    print(json.dumps({"fence": "released", "containers": [], "bash": [], "executions": [], "manifest": before["status"]}))
     """
 )
 
@@ -691,9 +704,31 @@ class ProgrammingAgentFlow(Sandbox):
             self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
 
     def agent(self, *flags: str) -> programming_agent.ProgrammingAgent:
-        script = self.root / "programming_agent.py"
+        script, reconcile = self.root / "programming_agent.py", self.root / "reconcile.py"
         script.write_text(PROGRAMMING_AGENT)
-        return programming_agent.ProgrammingAgent("programming", tuple(flags), (sys.executable, str(script)), self.root / "agent-runs")
+        reconcile.write_text(RECONCILE)
+        return programming_agent.ProgrammingAgent("programming", tuple(flags), (sys.executable, str(script)), self.root / "agent-runs", reconcile_command=(sys.executable, str(reconcile)))
+
+    def test_planned_messages_reach_the_agents_stdin_one_line_each_and_are_recorded_with_when_they_went(self):
+        plan = interventions.plan([interventions.Message(4, "Continue."), interventions.Message(2, "Stop the running work now.")], None)
+        result, _ = self.play("table", self.agent(), [at(9, give("minecraft:crafting_table"))], real_pause=0.1, plan=plan)
+        self.assertEqual((self.records(result) / "received.txt").read_text(), "Stop the running work now.\nContinue.\n")
+        self.assertEqual(result["interventions"], [{"kind": "message", "at_s": 2, "text": "Stop the running work now.", "sent_s": 2.0, "delivered": True}, {"kind": "message", "at_s": 4, "text": "Continue.", "sent_s": 4.0, "delivered": True}])
+        self.assertEqual((result["end"], result["status"]), ("done", "ok"))
+        description = json.loads((Path(result["run_dir"]) / "run.json").read_text())["description"]
+        self.assertEqual(description["interventions"], [step.planned() for step in plan])
+
+    def test_a_planned_kill_ends_the_run_as_killed_with_its_process_group_dead_and_the_run_reconciled_and_still_valid(self):
+        plan = interventions.plan([interventions.Message(1, "Hello.")], interventions.Kill(3))
+        agent = self.agent("--killed")
+        result, world = self.play("table", agent, TABLE_RUN, real_pause=0.1, plan=plan)
+        self.assertEqual((result["end"], result["done"], result["agent_outcome"], result["status"]), ("killed", False, "interrupted", "ok"))
+        self.assertEqual(agent.process.returncode, -signal.SIGKILL)
+        kill = result["interventions"][-1]
+        self.assertEqual((kill["kind"], kill["sent_s"], kill["signal"], kill["reconcile"]["exit_code"], kill["reconcile"]["settled"]["manifest"]), ("kill", 3.0, "SIGKILL", 0, "running"))
+        child = int((self.records(result) / "child.pid").read_text())
+        self.assertFalse(Path(f"/proc/{child}").exists() and Path(f"/proc/{child}/stat").read_text().split()[2] != "Z", "the agent's child died with it")
+        self.assertTrue(any(c.startswith("clone") for c in world.sent), "the arena is put back")
 
     def records(self, result) -> Path:
         return self.root / "agent-runs" / result["run_id"]
@@ -816,7 +851,7 @@ class ProgrammingAgentFlow(Sandbox):
 
 class CommandLine(unittest.TestCase):
     def args(self, **given) -> argparse.Namespace:
-        defaults = {"task": "table", "seconds": None, "human": None, "label": None, "agent_args": ""}
+        defaults = {"task": "table", "seconds": None, "human": None, "label": None, "agent_args": "", "stall_seconds": None, "message_at": [], "kill_at": None}
         return argparse.Namespace(**{**defaults, **given})
 
     def run_cli(self, **given):
@@ -843,8 +878,13 @@ class CommandLine(unittest.TestCase):
         self.assertEqual((type(contestant), contestant.label, contestant.args), (programming_agent.ProgrammingAgent, "programming", ("--disable-tool", "parallel")))
         self.assertEqual(self.run_cli(label="opus").args[2].label, "opus")
 
+    def test_the_command_line_plans_messages_in_time_order_and_the_kill_last(self):
+        call = self.run_cli(message_at=["20:Continue.", "5:Stop: now."], kill_at=30.0)
+        self.assertEqual(call.kwargs["plan"], (interventions.Message(5, "Stop: now."), interventions.Message(20, "Continue."), interventions.Kill(30)))
+
     def test_the_command_line_refuses_what_makes_no_sense(self):
-        for given in ({"task": None}, {"task": "axe"}, {"human": HUMAN, "label": "x"}, {"human": HUMAN, "agent_args": "--disable-tool parallel"}):
+        nonsense = ({"message_at": ["5"]}, {"message_at": ["x:hello"]}, {"message_at": ["5: "]}, {"message_at": ["40:late"], "kill_at": 30.0}, {"kill_at": -1.0}, {"human": HUMAN, "kill_at": 5.0}, {"human": HUMAN, "message_at": ["5:hi"]})
+        for given in ({"task": None}, {"task": "axe"}, {"human": HUMAN, "label": "x"}, {"human": HUMAN, "agent_args": "--disable-tool parallel"}, *nonsense):
             with self.assertRaises(SystemExit, msg=str(given)):
                 self.run_cli(**given)
 

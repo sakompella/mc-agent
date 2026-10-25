@@ -84,9 +84,20 @@ class Trial(TypedDict):
     ended_at: str  # UTC, when the record was written
 
 
+class ReachScore(TypedDict):
+    """A reach run's distances to the gold (None before the first sample), the last time it got nearer, its falls and its stall bound (`reach.py`)."""
+
+    start_distance: float | None
+    min_distance: float | None
+    final_distance: float | None
+    last_progress_s: float
+    falls: int
+    stall_s: float
+
+
 class Verifier(TypedDict):
     rewards: dict[str, float]  # {"done": 1.0 or 0.0}, as Harbor's verifier result
-    end: str  # done, time, contestant-ended or stopped
+    end: str  # done, time, contestant-ended, stopped, and for the reach task stalled, or killed when the evaluator killed the agent
     done: bool
     time_to_done_s: float | None
     run_s: float
@@ -95,6 +106,27 @@ class Verifier(TypedDict):
     region: list[int]
     left_region: bool
     left_region_s: float | None
+    reach: NotRequired[ReachScore]  # the reach task's runs only
+
+
+class Intervention(TypedDict):
+    """A user message or a kill the evaluator plans to send the agent at `at_s` seconds of play (`early_game.Message`, `early_game.Kill`)."""
+
+    kind: str  # "message" or "kill"
+    at_s: float
+    text: NotRequired[str]  # a message's
+
+
+class Reconcile(TypedDict):
+    exit_code: int
+    settled: dict | None  # what `reconcile` printed (sandbox/README.md, "Stop and reconcile"); None when it printed no JSON
+
+
+class Sent(Intervention):
+    sent_s: float  # when it went, in seconds of play, as fine as the poll
+    delivered: NotRequired[bool]  # a message's: false when the agent had already exited
+    signal: NotRequired[str]  # a kill's: SIGKILL, to the agent's process group
+    reconcile: NotRequired[Reconcile]  # a kill's, run right after it
 
 
 class Validity(TypedDict):
@@ -184,8 +216,9 @@ class Description(TypedDict):
     server: Server
     client: Client
     agent: AgentSettings | None  # None for a human: no agent ran
-    verifier: str  # `early_game.VERIFIER`
+    verifier: str  # `early_game.VERIFIER`, or a reach task's `ReachTask.verifier`
     restoration: Restoration
+    interventions: NotRequired[list[Intervention]]  # only when some are planned, so a run without any compares with runs from before the field
     agent_manifest: ManifestRead | None  # which manifest `agent` was read from; None for a human and before it was read. Not compared.
 
 
@@ -227,6 +260,7 @@ class Scored(Common):
     validity: Validity
     usage: Usage | None  # None for a human
     recordings: Recordings
+    interventions: NotRequired[list[Sent]]  # those sent, when some were planned
 
 
 class Failed(Common):
@@ -385,6 +419,7 @@ def scored(result: dict, agent: Agent, started_at: str, ended_at: str, descripti
             region=result["region"],
             left_region=result["left_region"],
             left_region_s=result["left_region_s"],
+            **({"reach": result["reach"]} if "reach" in result else {}),
         ),
         validity=Validity(
             status=run.result_status(result),
@@ -406,6 +441,7 @@ def scored(result: dict, agent: Agent, started_at: str, ended_at: str, descripti
             **{key: result[key] for key in ("bash_commands", "executions", "repl_evaluations", "jobs") if key in result},
         ),
         recordings=Recordings(server=result.get("server"), client_frames=result.get("client_frames")),
+        **({"interventions": result["interventions"]} if "interventions" in result else {}),
     )
 
 
@@ -432,7 +468,8 @@ def result(record: Scored) -> dict:
         "run_s": verifier["run_s"],
         "paused_s": validity["paused_s"],
         "unresumed_wait": validity["unresumed_wait"],
-        **{key: verifier[key] for key in ("end", "done", "time_to_done_s", "milestones", "deaths", "region", "left_region", "left_region_s")},
+        **{key: verifier[key] for key in ("end", "done", "time_to_done_s", "milestones", "deaths", "region", "left_region", "left_region_s", "reach") if key in verifier},
+        **({"interventions": record["interventions"]} if "interventions" in record else {}),
         "server": record["recordings"]["server"],
     }
     if record["usage"] is None:

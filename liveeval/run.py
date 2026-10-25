@@ -2,6 +2,8 @@
 The model never sees any of this.
 
     python -m liveeval early_game:<seed> --task table|pickaxe [--human human_a]   (make a crafting table or a stone pickaxe, see early_game.py)
+    python -m liveeval cliff_ledge:<seed> --task reach [--stall-seconds N]   (walk to the gold block, see reach.py)
+    python -m liveeval ... [--message-at SECONDS:TEXT]... [--kill-at SECONDS]   (a user message or a kill mid-run, see interventions.py)
     python -m liveeval restore
     python -m liveeval spatial build|ask|relabel|report   (the offline spatial probe, see spatial.py)
     python -m liveeval history [TASK]   (a task's runs by agent version, from their run.json; see run_record.py)
@@ -33,6 +35,8 @@ from rcon import Rcon  # noqa: E402
 
 from liveeval import pause  # noqa: E402
 from liveeval.scene import ARENA_BOX, PARK_CELL, TARGETLESS, Pose, Scene  # noqa: E402
+
+PLAYED = (*TARGETLESS, "cliff_ledge")  # the families played live: early_game with its tasks, cliff_ledge with the reach task (reach.py)
 
 ROOT = Path(__file__).resolve().parent.parent
 SET = site_env.selected()  # LAMO_SET; Rcon and the telemetry fetch read the same set's settings
@@ -454,10 +458,11 @@ def make_run_id(scene: Scene, label: str) -> str:
 
 
 def parse_scene(text: str) -> Scene:
-    """`early_game:12` is seed 12 of the early-game family, the one family played live. The other families of `scene.py` label saved frames (`spatial.py`)."""
+    """`early_game:12` is seed 12 of the early-game family. Only the `PLAYED` families are played live; the other families of `scene.py` label
+    saved frames (`spatial.py`)."""
     family, _, seed = text.partition(":")
-    if family not in TARGETLESS:
-        raise SystemExit(f"{text}: only {' and '.join(f'{name}:<seed>' for name in TARGETLESS)} scenes are played")
+    if family not in PLAYED:
+        raise SystemExit(f"{text}: only {' and '.join(f'{name}:<seed>' for name in PLAYED)} scenes are played")
     return Scene.from_seed(family, int(seed or 0))
 
 
@@ -483,11 +488,14 @@ def main() -> None:
         backfill.main(sys.argv[2:])
         return
     parser = argparse.ArgumentParser()
-    parser.add_argument("scene", help="early_game:<seed>, or restore")
-    parser.add_argument("--task", help="table or pickaxe, see liveeval/early_game.py")
+    parser.add_argument("scene", help="early_game:<seed>, cliff_ledge:<seed>, or restore")
+    parser.add_argument("--task", help="table or pickaxe for early_game (liveeval/early_game.py), reach for cliff_ledge (liveeval/reach.py)")
+    parser.add_argument("--stall-seconds", type=float, help="end a reach run as stalled after this many seconds of play without getting nearer the gold (default 60)")
     parser.add_argument("--label", help="names the agent in the run id and the result (default programming)")
-    parser.add_argument("--seconds", type=float, help="the run's time limit (default the task's: 600 for table, 1800 for pickaxe)")
+    parser.add_argument("--seconds", type=float, help="the run's time limit (default the task's: 600 for table, 1800 for pickaxe, 180 for reach)")
     parser.add_argument("--human", metavar="PLAYER", help="a person plays the task as this test name (human_ and up to 10 lowercase letters or digits), and no agent runs")
+    parser.add_argument("--message-at", action="append", default=[], metavar="SECONDS:TEXT", help="send the agent TEXT as a user message after SECONDS of play (repeatable; see liveeval/interventions.py)")
+    parser.add_argument("--kill-at", type=float, metavar="SECONDS", help="SIGKILL the agent after SECONDS of play, then reconcile its run: the run ends as killed")
     parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--disable-tool parallel"')
     parser.add_argument("--retry-rate-limited", type=int, default=0, metavar="N", help="run a rate-limited run again up to N times, after a wait of 2 minutes that doubles up to 15 (default 0)")
     args = parser.parse_args()

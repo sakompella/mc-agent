@@ -1,5 +1,6 @@
 """The programming agent as the early-game contestant: `sandbox/src/cli.ts agent` (sandbox/README.md, "agent") on the selected set, its
-main loop on Opus over the configured route. The evaluator runs and stops it, and reads its counts from the run's records afterwards.
+main loop on Opus over the configured route. The evaluator runs and stops it, can send it user messages on its stdin or kill it mid-run
+(`interventions.py`), and reads its counts from the run's records afterwards.
 
 The agent's run lives under `RUNS_ROOT/<run-id>/` (docs/LOGS.md, "Programming agent runs") with the evaluator's run id, so both sides line up.
 The evaluator's own directory is `run.RUNS_DIR/<run-id>/`, outside `RUNS_ROOT`, where the launcher accepts workspaces, and is never mounted
@@ -14,6 +15,7 @@ import hashlib
 import json
 import os
 import shlex
+import signal
 import socket
 import subprocess
 import time
@@ -31,6 +33,7 @@ from liveeval.tasks import Task
 import site_env  # noqa: E402  (bench/ is on the path since `run` was imported)
 
 COMMAND = ("bun", "--env-file=../.env", "src/cli.ts", "agent")  # run from sandbox/, as its README says; ROOT's .env holds the endpoint
+RECONCILE_COMMAND = ("bun", "src/cli.ts", "reconcile")  # from sandbox/ too, after a planned kill (`kill`)
 LABEL = "programming"
 MANIFEST_WAIT_S = 120  # the runtime inspects the image and writes its manifest before it starts a container
 SANDBOX_IMAGE = json.loads((ROOT / "sandbox" / "image.json").read_text())
@@ -73,6 +76,10 @@ def trace_use(lines: list[dict]) -> dict:
     }
 
 
+def agent_env() -> dict[str, str]:
+    return {name: os.environ[name] for name in PASSED_ENV if name in os.environ}
+
+
 def json_lines(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
 
@@ -83,9 +90,12 @@ class ProgrammingAgent:
     args: tuple[str, ...] = ()
     command: tuple[str, ...] = COMMAND
     runs_root: Path = RUNS_ROOT
+    reconcile_command: tuple[str, ...] = RECONCILE_COMMAND
     player: str = PLAYER
     process: subprocess.Popen | None = None
     terminated: bool = False
+    killed: bool = False
+    run_dir: Path | None = None
     source_frame_size: dict[str, int] | None = None
     started_settings: run_record.AgentSettings | None = None
     started_manifest: run_record.ManifestRead | None = None
@@ -132,10 +142,11 @@ class ProgrammingAgent:
         flags = ["--runs-root", str(self.runs_root), "--run-id", run_dir.name, "--image", IMAGE, "--bridge", run.SET.bridge_url, "--token-file", str(run.SET.bridge_token_file)]
         flags += ["--ai-config", str(ai_config), "--player", self.player, "--server", f"{host}:{port}", "--seconds", f"{seconds:g}"]
         flags += ["--liveeval-set", run.SET.name]  # host-side only: `reconcile` names this set's arena restore
+        self.run_dir = run_dir
         self.client_frames = client_frames.Recording(run_dir, run.SET.bridge_url, token)
         with (run_dir / "agent.stderr.log").open("w") as output:
             try:
-                self.process = subprocess.Popen([*self.command, *flags, *self.args, task.objective], stdin=subprocess.DEVNULL, stdout=output, stderr=output, cwd=ROOT / "sandbox", env={name: os.environ[name] for name in PASSED_ENV if name in os.environ})
+                self.process = subprocess.Popen([*self.command, *flags, *self.args, task.objective], stdin=subprocess.PIPE, stdout=output, stderr=output, cwd=ROOT / "sandbox", env=agent_env(), start_new_session=True)
             except OSError as error:
                 raise RunFailed(f"agent did not start: {error}") from error
         self.started_settings, self.started_manifest = self.wait_for_manifest(run_dir)
@@ -162,10 +173,39 @@ class ProgrammingAgent:
     def ended(self) -> bool:
         return self.process is not None and self.process.poll() is not None
 
+    def send(self, text: str) -> bool:
+        """Writes `text` as one line to the agent's stdin, which its main loop takes as a user message. False when it had already exited."""
+        if self.ended():
+            return False
+        try:
+            self.process.stdin.write(f"{text}\n".encode())
+            self.process.stdin.flush()
+        except BrokenPipeError:
+            return False
+        return True
+
+    def kill(self) -> run_record.Reconcile:
+        """SIGKILL to the agent's process group (its own session since `start`), so the runtime gets no chance to clean up, then `reconcile` of
+        its run, which ends its control session, removes its containers and marks what was open interrupted. Its stderr goes to
+        `reconcile.stderr.log` in the evaluator's run directory."""
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(self.process.pid, signal.SIGKILL)
+        self.process.wait()
+        self.killed = True
+        with (self.run_dir / "reconcile.stderr.log").open("w") as errors:
+            settled = subprocess.run([*self.reconcile_command, str(self.runs_root / self.run_dir.name)], stdout=subprocess.PIPE, stderr=errors, text=True, cwd=ROOT / "sandbox", env=agent_env())
+        try:
+            printed = json.loads(settled.stdout)
+        except json.JSONDecodeError:
+            printed = None
+        return run_record.Reconcile(exit_code=settled.returncode, settled=printed)
+
     def stop(self) -> None:
         try:
             if self.process is None:
                 return
+            with contextlib.suppress(BrokenPipeError):
+                self.process.stdin.close()
             if self.process.poll() is None:
                 self.process.terminate()
                 self.terminated = True
@@ -190,17 +230,18 @@ class ProgrammingAgent:
     def report(self, run_dir: Path) -> dict:
         """Its turns, model calls, inputs and cost from the agent's records and trace, its bash commands, executions and papercut reports, and what
         recording the client's screen kept and cost (`client_frames.Recording.summary`).
-        `agent_outcome` is how the main loop ended (`time`, `stopped` or `rate-limited`), None when the evaluator stopped it and it wrote no end."""
+        `agent_outcome` is how the main loop ended (`time`, `stopped` or `rate-limited`), `interrupted` when the evaluator killed it and
+        `reconcile` settled its run, and None when the evaluator stopped or killed it and nothing wrote an end."""
         records = self.runs_root / run_dir.name
         manifest_file = records / "records" / "manifest.json"
         outcome = json.loads(manifest_file.read_text())["outcome"]
-        if outcome is None and not self.terminated:
+        if outcome is None and not (self.terminated or self.killed):
             raise RunFailed(f"agent exit {self.process.returncode} without an outcome in {manifest_file}")
-        if outcome is not None and "ended" not in outcome:
+        if outcome is not None and "ended" not in outcome and not (self.killed and "interrupted" in outcome):
             raise RunFailed(f"agent failed: {outcome}")
         return {
             "client_frames": self.client_frames.summary(),
-            "agent_outcome": None if outcome is None else outcome["ended"],
+            "agent_outcome": None if outcome is None else outcome.get("ended", "interrupted"),
             **trace_use(json_lines(records / "control" / "trace.jsonl")),
             "bash_commands": len(list((records / "records" / "bash").glob("*.json"))),
             "papercuts": len(json_lines(records / "records" / "papercut.jsonl")),
