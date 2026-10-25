@@ -49,7 +49,7 @@ type Report = { fence: string | null; containers: string[]; bash: number[]; exec
  * One run of the real CLI, `agent` or `program run`, in its own process, against a mod bridge and a Claude route in this one: `script` answers the main loop's requests.
  * `reconcile` runs `reconcile RUN_DIR` in another process and answers what it printed.
  */
-const cliRun = (root: string, run: string, command: "agent" | "program", script: (n: number) => RouteReply = () => "hang") => {
+const cliRun = (root: string, run: string, command: "agent" | "program", script: (n: number) => RouteReply = () => "hang", source = WALK) => {
 	const bridge = new ModBridge(TOKEN);
 	const route = new ClaudeRoute(script);
 	const tokenFile = join(root, `${run}.token`);
@@ -59,7 +59,7 @@ const cliRun = (root: string, run: string, command: "agent" | "program", script:
 
 	writeFileSync(tokenFile, TOKEN);
 	writeFileSync(aiConfig, JSON.stringify({ aliases: { main: { route: "claude", model: "claude-opus-5-5" } } }));
-	writeFileSync(program, WALK);
+	writeFileSync(program, source);
 	const common = ["--runs-root", root, "--run-id", run, "--image", IMAGE, "--bridge", bridge.url, "--token-file", tokenFile, "--liveeval-set", "crash_set"];
 
 	const proc = Bun.spawn(["bun", "src/cli.ts", ...(command === "agent" ? ["agent", ...common, "--ai-config", aiConfig, "--seconds", "600", "walk"] : ["program", "run", ...common, program])], {
@@ -198,6 +198,22 @@ describe.skipIf(skip !== null)(skip === null ? "a runtime killed with SIGKILL, t
 			expect(first.report.executions).toHaveLength(1);
 			expect(t.manifest().status).toBe("interrupted");
 			await settledTwice(t, first);
+		} finally {
+			t.close();
+		}
+	}, 120_000);
+
+	test("a program run whose bridge fails the release at stop names the failed step and exits 1", async () => {
+		const t = cliRun(root, "release-fails", "program", undefined, `import { mcsdk } from "mcsdk";\n\nawait mcsdk.core.takeControl();\nawait mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 1500 });\n`);
+
+		try {
+			await until(() => t.bridge.held.includes("forward"), "the held move");
+			t.bridge.failRelease = true;
+			const [code, stderr] = await Promise.all([t.proc.exited, new Response(t.proc.stderr).text()]);
+
+			expect(code).toBe(1);
+			expect(stderr).toContain("cleanup step failed: broker: game");
+			expect(t.manifest()).toMatchObject({ status: "finished", stopFailures: [{ step: "broker: game" }] });
 		} finally {
 			t.close();
 		}

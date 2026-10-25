@@ -16,6 +16,8 @@ export class ModBridge {
 	private hold: { keys: string[]; until: number } | null = null;
 	private readonly commands: { receipt: object; state: "applied"; appliedAtMs: number }[] = [];
 	private readonly server: ReturnType<typeof Bun.serve>;
+	/** While true `POST /control/release` answers 500 and changes nothing, as a mod failing inside would. */
+	failRelease = false;
 
 	constructor(readonly token: string) {
 		this.server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => this.handle(request) });
@@ -99,6 +101,8 @@ export class ModBridge {
 
 				return Response.json({ ...stamp, generation: this.generation, fencedAtMs: now });
 			case "/control/release":
+				if (this.failRelease) return new Response("release failed", { status: 500 });
+
 				if (!ours) return rejected;
 				this.current = null;
 				this.hold = null;

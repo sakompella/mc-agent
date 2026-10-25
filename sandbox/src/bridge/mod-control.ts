@@ -265,15 +265,15 @@ export class ModControl {
 		this.epoch++;
 	}
 
+	/** Stops renewing and releases the session. Throws when the release did not reach the bridge or the bridge failed it; a session that had lapsed or was replaced is no failure. */
 	async close(): Promise<void> {
 		this.cancel();
 		const current = this.current;
 		this.current = null;
 
-		if (current !== null) {
-			const released = await this.request("/control/release", { session: current.session.id });
+		if (current === null) return;
+		const released = await this.release(current.session.id);
 
-			if (released.isOk()) await released.value.arrayBuffer();
-		}
+		if (released.isErr()) throw released.error;
 	}
 }

@@ -13,7 +13,7 @@ import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bas
 import type { ForkTask } from "./fork.ts";
 import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
-import { once, runSteps, type StepFailure } from "./steps.ts";
+import { once, runSteps, type Step, type StepFailure } from "./steps.ts";
 import { type Json, spanId } from "./trace.ts";
 import type { ToolName } from "./tool-names.ts";
 
@@ -134,6 +134,18 @@ const exportLines = (message: Message): string[] => {
  * Every reply is a `turn` line of the trace and every tool call a `tool-call` line under it; a bash command hangs under the call that started it.
  */
 export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> => {
+	const opened: Step[] = [];
+
+	try {
+		return await openSteps(options, opened);
+	} catch (error) {
+		await runSteps(opened.toReversed());
+		throw error;
+	}
+};
+
+/** Opens the main loop, adding the cleanup of each part to `opened` as it opens, so a failure part way closes what had opened. */
+const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<MainLoop> => {
 	const { runtime } = options;
 	let turn: string | null = null;
 	const forkTurns = new Map<ConversationId, string>();
@@ -193,6 +205,8 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 	const deliver = async (event: MainLoopEvent): Promise<void> => void (await submit(event));
 
 	let env = await options.startEnv();
+
+	opened.push({ name: "environment", run: () => env.cleanup(context) });
 	let restarts = 0;
 	let restarting: Promise<SandboxEnv> | null = null;
 
@@ -358,6 +372,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 	);
 
 	const harness = await Harness.open(options.storage, { models: options.models, registry, settings: { compaction: COMPACTION, toolExecution: "sequential" }, env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : forkEnvs.get(conversationId)) }, context);
+	opened.push({ name: "harness", run: () => harness.close(context) });
 	const root = await harness.root(context, { agent: { model: options.model, thinkingLevel: "medium", instructions: options.instructions, tools } });
 
 	await root.commit(async (tx) => {
@@ -411,6 +426,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		const work = runFork(task).catch(async () => runtime.forkAnswer(task.fork, { ok: false, error: "the fork failed" })).finally(() => activeForks.delete(work));
 		activeForks.add(work);
 	});
+	opened.push({ name: "fork intake", run: () => runtime.forks.listen(null) });
 	let reading = true;
 	const head = await runtime.events.read(null, 0);
 

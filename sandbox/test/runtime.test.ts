@@ -7,6 +7,8 @@ import { connect } from "../../mcsdk/src/client.ts";
 import { systemClock } from "../src/bridge/clock.ts";
 import type { GamePortV2 } from "../src/bridge/port.ts";
 import { imageRef } from "../src/launcher.ts";
+import { programmingBridgePort } from "../src/game.ts";
+import { ModBridge } from "./sim/mod-bridge.ts";
 import { deciderModel } from "../src/models/decider.ts";
 import { runLayout, startRuntime } from "../src/runtime.ts";
 import { GameSim } from "./sim/game-sim.ts";
@@ -169,4 +171,39 @@ test("a stop whose broker cannot close the game still removes the sockets, close
 	expect(readTrace(layout.trace).some((line) => line.name === "workspace.saved")).toBe(true);
 	sim.stop();
 	rmSync(root, { recursive: true, force: true });
+});
+
+describe("a stop on the real bridge port", () => {
+	const stopOn = async (before: (bridge: ModBridge) => void) => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
+		const bridge = new ModBridge("stop-test-token");
+		const port = programmingBridgePort({ baseUrl: bridge.url, token: "stop-test-token", clock: systemClock });
+		const runtime = (await startRuntime({ runsRoot: root, run: "stop", image: imageRef("unused.test/image:1").unwrap(), port, clock: systemClock, about: SIM_ABOUT, unshare: hostUnshare, inspectImage: async () => Result.ok(SIM_IMAGE_ID) })).unwrap();
+
+		before(bridge);
+		const failures = await runtime.stop();
+		const manifest = JSON.parse(readFileSync(runtime.layout.manifest, "utf8"));
+
+		bridge.stop();
+		rmSync(root, { recursive: true, force: true });
+
+		return { failures, manifest, session: bridge.session };
+	};
+
+	test("records a release the bridge failed, and one that never reached it, as the game step's failure", async () => {
+		for (const before of [(bridge: ModBridge) => { bridge.failRelease = true; }, (bridge: ModBridge) => bridge.stop()]) {
+			const { failures, manifest } = await stopOn(before);
+
+			expect(failures.map(({ step }) => step)).toEqual(["broker: game"]);
+			expect(manifest.stopFailures).toEqual(failures);
+		}
+	});
+
+	test("releases its session, and takes a session a newer run replaced as no failure", async () => {
+		expect(await stopOn(() => undefined)).toMatchObject({ failures: [], session: null });
+		const replaced = await stopOn((bridge) => void bridge.acquire());
+
+		expect(replaced.failures).toEqual([]);
+		expect(replaced.session).not.toBeNull();
+	});
 });

@@ -309,10 +309,12 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	const broker = await startBroker({ forks, images, papercut, deaths: { autoRespawn, onDeath }, ai, blob, run: options.run, socketPath: layout.socket, forkSocketPath: layout.forkSocket, runtimeSocketPath: layout.runtimeSocket, trace: trace.value, game });
 
 	if (broker.isErr()) {
-		await game.close();
-		trace.value.close();
+		const closed = await runSteps([
+			{ name: "game", run: () => game.close() },
+			{ name: "trace", run: () => trace.value.close() },
+		]);
 
-		return failed(broker.error.message);
+		return failed([broker.error.message, ...closed.map(({ step, message }) => `${step}: ${message}`)].join("; "));
 	}
 
 	let asked = 0;

@@ -414,3 +414,23 @@ describe("the agent's own knowledge folders", () => {
 		}
 	}, 60_000);
 });
+
+test("a main loop that fails to open after its environment started cleans the environment up once and stops taking forks", async () => {
+	const t = await simRuntime({ about: ABOUT });
+	const storage = new MemoryStorage();
+	let cleanups = 0;
+
+	storage.scanTasks = async () => {
+		throw new Error("the session store failed");
+	};
+
+	try {
+		const opening = openMainLoop({ runtime: t.runtime, storage, models: scriptedModel(() => []).models, model: MODEL, alias: "main", instructions: "You play.", disabled: [], startEnv: async () => Object.assign(await hostEnv(t.runtime.layout.workspace), { cleanup: async () => void (cleanups += 1) }) });
+
+		await expect(opening).rejects.toThrow("the session store failed");
+		expect(cleanups).toBe(1);
+		expect(await t.runtime.forks.start({ fork: "f", execution: "x", parent: "p", task: "t" })).toMatchObject({ error: { message: "the main conversation is not running" } });
+	} finally {
+		await t.stop();
+	}
+});
