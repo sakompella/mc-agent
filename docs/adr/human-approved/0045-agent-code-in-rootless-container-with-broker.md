@@ -24,7 +24,7 @@ The REPL and every job run in a rootless podman container. A broker outside the 
 - The workspace mount makes podman change the owner of everything in it, so the launcher accepts a workspace only below one configured root, never through a symlink.
 - Host tools read the workspace through `podman unshare`, because its files belong to a subordinate uid.
 - The host user that runs the broker must not be able to reach root through podman. A user in the `podman` group can use the rootful socket, which is root. That is a host setting outside this repo (issue #57).
-- The launcher enforces memory, process and per-file size limits, plus a soft workspace total. The broker bounds requests in flight and response size. Values and enforcement are in `sandbox/README.md`. CPU time is not capped.
+- The launcher enforces memory, process and per-file size limits, plus a soft workspace total. The broker bounds requests in flight and response size. Values and enforcement are in `docs/sandbox-resource-limits.md`. CPU time is not capped.
 
 ## Evidence
 
