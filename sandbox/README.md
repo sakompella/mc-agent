@@ -23,6 +23,9 @@ src/control.ts     ownership of control: who may send game input, the fence move
 src/rate-limits.ts the run's rate-limit pause: every model call waits out a 429 or 529, and the pause is written for the evaluator
 src/broker.ts      the broker: the two unix sockets, executions, control
 src/runtime.ts     the runtime of one run: the run directory, the broker, the REPL and the jobs
+src/container-env.ts  one conversation's ExecutionEnv, on a kept launcher container
+src/env-server.ts the in-image NodeExecutionEnv server, on private stdio
+src/env-protocol.ts the stdio requests, replies, output and watch notifications
 src/repl.ts        the REPL: one worker container kept across evaluations, each evaluation an execution of its own
 src/jobs.ts        jobs: a container each, their records and how they end
 src/program.ts     program run: one job on a new runtime
@@ -93,6 +96,14 @@ Keep the workspace and `control/` apart: only the workspace is mounted, so the t
 - A job's record (`JobRecord` in `src/jobs.ts`) names its run, the span that started it, the program, `sourceHash` (the sha256 of the source that ran), its arguments, state, times, exit, end reason, each span of time it held control (UTC), its stdout, stderr and log lines as blobs, and `spendUsd`, what its paid model calls cost by the broker's accounting, a billed malformed answer included. Stdout and stderr keep their first million characters and note how many more were dropped.
 
 The host reads the workspace only to save it when the run stops (`src/copy-tree.ts`) and to read an image file an AI call or `view_image` names (`src/workspace-image.ts`, under "AI routes"), and neither follows a link or opens anything but a regular file. A job's source comes from the job itself, since a file in the workspace may be a symlink the program planted.
+
+## Container ExecutionEnv
+
+`ContainerExecutionEnv.start(spec)` starts one kept container for one conversation. The spec has the launcher's workspace, SDK, docs, broker socket and image. The adapter chooses the baked `/opt/lamo/env-server.js` command and keeps its stdin open. It implements pi-durable's `ExecutionEnv` at `/work`; callers may change `cwd`. `cleanup` kills the container and all of its processes. Separate conversations call `start` separately, including forks whose spec names the restricted broker socket.
+
+The adapter and server communicate over the launcher's private stdio, not the game broker. This adds no socket, mount or broker request. The server uses pi-durable's `NodeExecutionEnv`. Open readers remain open across calls, watch notifications stream back, and each command has independent cancellation and output streams. Upstream starts each command in its own process group, so cancelling one does not kill another. `exec` accepts an argv array or shell string, environment variables, a timeout, output callbacks and spill options. A caller can redirect full command logs into `/work/.bash` and set command IDs and `MCSDK_PARENT` without changing the transport. Async bash policy and main-loop wiring are separate from this adapter.
+
+The Nix image bundles the server from hash-pinned pi-durable, chord, pi-telemetry and typebox tarballs. Keep these versions aligned with `sandbox/package.json` when upgrading. No host `node_modules` or source tree is mounted. Rebuild and load both images after changing the server. `test/container-env.test.ts` runs upstream's `registerEnvConformance` against fresh real containers, plus filesystem and lifecycle checks.
 
 ## The launcher
 
