@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AssistantMessage, createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type Message, type TranscriptContext } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
@@ -290,7 +291,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 				expect(result?.isError).toBe(kinds.some((kind) => kind !== "read"));
 				expect(result?.text.match(/ToolDisabled/g)?.length ?? 0).toBe(kinds.filter((kind) => kind === "write").length);
 			}, { testCases: 15 });
-			expect(readdirSync(t.runtime.layout.workspace)).toEqual(["note.txt"]);
+			expect(readdirSync(t.runtime.layout.workspace).sort()).toEqual(["note.txt", "skills", "wiki"]);
 		} finally {
 			await loop.stop();
 			await t.stop();
@@ -348,7 +349,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			await loop.stop();
 
 			expect([...model.listed].sort()).toEqual([...TOOL_NAMES].sort());
-			expect(readdirSync(layout.workspace)).toEqual(["walk.ts"]);
+			expect(readdirSync(layout.workspace).sort()).toEqual(["skills", "walk.ts", "wiki"]);
 			expect(readFileSync(join(layout.workspace, "walk.ts"), "utf8")).toBe(WALK);
 			expect(readdirSync(layout.bash)).toEqual([]);
 			expect(existsSync(layout.papercuts)).toBe(false);
@@ -357,4 +358,59 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			expect(readTrace(layout.trace).filter((line) => line.kind === "tool-call").every((line) => line.status === "refused")).toBe(true);
 		}, 120_000);
 	});
+});
+
+describe("the agent's own knowledge folders", () => {
+	const seedDir = (): string => {
+		const dir = mkdtempSync(join(tmpdir(), "knowledge-seed-"));
+
+		mkdirSync(join(dir, "skills"));
+		mkdirSync(join(dir, "wiki"));
+		writeFileSync(join(dir, "skills", "walk.ts"), WALK);
+		writeFileSync(join(dir, "wiki", "doors.md"), "doors open with use\n");
+		writeFileSync(join(dir, "notes.txt"), "outside the two folders\n");
+
+		return dir;
+	};
+
+	const play = async (more: { knowledgeSeed?: string }) => {
+		const t = await simRuntime({ about: ABOUT, ...more });
+		const model = scriptedModel((heard) => (heard.startsWith("User message") ? [fauxToolCall("bash", { command: "ls -A skills wiki; echo learned > wiki/new.md" })] : []));
+		const loop = await open(t, model);
+
+		await loop.deliver({ kind: "user", text: "look" });
+		await until(() => model.results.some((result) => result.tool === "bash"));
+		await loop.stop();
+		await t.runtime.stop({ ended: "stopped" });
+
+		return { t, listing: model.results.find((result) => result.tool === "bash")?.text ?? "", manifest: JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")) };
+	};
+
+	test("start empty in a run, which the manifest records, and what the agent writes there is kept with the workspace", async () => {
+		const { t, listing, manifest } = await play({});
+
+		try {
+			expect(listing).toEndWith("skills:\n\nwiki:\n");
+			expect(manifest.knowledge).toEqual({ seedSha256: null });
+			expect(readFileSync(join(t.runtime.layout.savedWorkspace, "wiki", "new.md"), "utf8")).toBe("learned\n");
+		} finally {
+			t.remove();
+		}
+	}, 60_000);
+
+	test("hold a seed's two folders when the run was seeded, with the hash of what was seeded in the manifest, and leave the seed as it was", async () => {
+		const seed = seedDir();
+		const { t, listing, manifest } = await play({ knowledgeSeed: seed });
+
+		try {
+			expect(listing).toContain("walk.ts");
+			expect(listing).toContain("doors.md");
+			expect(listing).not.toContain("notes.txt");
+			expect(manifest.knowledge.seedSha256).toMatch(/^[0-9a-f]{64}$/);
+			expect(readdirSync(join(seed, "wiki"))).toEqual(["doors.md"]);
+		} finally {
+			t.remove();
+			rmSync(seed, { recursive: true });
+		}
+	}, 60_000);
 });

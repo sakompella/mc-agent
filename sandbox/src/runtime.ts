@@ -15,6 +15,7 @@ import { createForks, type Forks } from "./fork.ts";
 import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
 import type { ImageRead } from "./workspace-image.ts";
 import { Game } from "./game.ts";
+import { prepareKnowledge } from "./knowledge.ts";
 import { imageId, type ImageRef, type Refused, unshare } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
 import { LOG_LIMITS, type Papercut, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
@@ -113,8 +114,9 @@ export type InspectImage = (image: ImageRef) => Promise<Result<string, Refused>>
  * `about` is what the manifest says of the run that the runtime cannot find out itself.
  * `rateLimitPolicy` bounds the waits of the run's rate-limit pause, and `onRateLimit` hears when the pause has held input back, when it ended and when it was given up on.
  * `autoRespawn` (default on) has the broker press respawn shortly after each death; off, agent code presses it itself.
+ * `knowledgeSeed` names a directory whose `skills` and `wiki` folders fill the workspace's own; without it they start empty.
  */
-export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; unshare?: Unshare; inspectImage?: InspectImage; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>; autoRespawn?: boolean };
+export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; unshare?: Unshare; inspectImage?: InspectImage; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>; autoRespawn?: boolean; knowledgeSeed?: string };
 
 /** The runtime of one run: its directory, the broker the sandbox's executions talk to, and what the main loop needs beside them. */
 export type Runtime = {
@@ -162,8 +164,11 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	const layout = runLayout(options.runsRoot, options.run);
 	const fail = (message: string) => Result.err(new RuntimeFailed({ message }));
 
+	let seedSha256: string | null = null;
+
 	const made = Result.try(() => {
 		for (const dir of [layout.dir, layout.workspace, layout.control, layout.records, layout.blobs]) mkdirSync(dir, { mode: 0o700 });
+		seedSha256 = prepareKnowledge(layout.workspace, options.knowledgeSeed ?? null);
 		copySdk(layout.sdk);
 		writeDocs(layout.docs);
 	});
@@ -184,6 +189,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		versions: hostVersions(options.image, inspected.isOk() ? inspected.value : null),
 		world: { seed: null, scene: null, snapshot: null },
 		set: about.set,
+		knowledge: { seedSha256 },
 		switches: { heightGrid: false, crosshair: false, entities: false, pngLevel: null, autoRespawn },
 		models: config?.aliases ?? {},
 		mainModel: about.mainModel,
