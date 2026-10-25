@@ -8,6 +8,7 @@ import type { Observation } from "../../mcsdk/src/types.ts";
 import type { AiRequest, AiResults } from "./ai-protocol.ts";
 import type { Images } from "./images.ts";
 import type { Refusal } from "./protocol.ts";
+import { type JsonSchema, structuredOutput } from "./models/structured-output.ts";
 import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
 import type { Json } from "./trace.ts";
 
@@ -62,6 +63,10 @@ export const createAi = (options: AiOptions) => {
 		attrs.route = scrub(alias.route);
 
 		if ((request.kind === "llm.generate") !== (alias.kind === "llm")) return refuse("bad-request", "the alias does not support this AI API");
+		// SAFETY: the broker parsed the request from one JSON line, so its schema is JSON.
+		const answerFormat = request.kind === "llm.generate" && request.schema !== undefined ? structuredOutput(alias.target.api, request.schema as JsonSchema) : Result.ok(undefined);
+
+		if (answerFormat.isErr()) return refuseWith({ code: "bad-request", message: `the schema at /schema${answerFormat.error.pointer}: ${answerFormat.error.message}`, field: `/schema${answerFormat.error.pointer}` });
 		const images: ImageContent[] = [];
 
 		for (const [index, ref] of (request.images ?? []).entries()) {
@@ -104,8 +109,7 @@ export const createAi = (options: AiOptions) => {
 
 			if (request.kind === "llm.generate" && alias.kind === "llm") {
 				const schema = request.schema;
-				const prompt = schema === undefined ? request.prompt : `${request.prompt}\nReturn only JSON matching this schema: ${JSON.stringify(schema)}`;
-				const answer = await options.models.completeSimple(alias.target, { messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...images], timestamp: Date.now() }] }, { fetch: send, maxTokens: 4096, maxRetries: 0, maxRetryDelayMs: 2000, timeoutMs: NO_CALL_DEADLINE_MS });
+				const answer = await options.models.completeSimple(alias.target, { messages: [{ role: "user", content: [{ type: "text", text: request.prompt }, ...images], timestamp: Date.now() }] }, { fetch: send, maxTokens: 4096, maxRetries: 0, maxRetryDelayMs: 2000, timeoutMs: NO_CALL_DEADLINE_MS, onPayload: answerFormat.value });
 				usage = answer.usage;
 				attrs.tokens = { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite };
 				charge(alias.paid ? usage.cost.total : 0);
