@@ -1,6 +1,6 @@
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall, fauxText, type ToolResultMessage } from "@earendil-works/pi-ai";
@@ -131,7 +131,7 @@ test("SDK mind.fork sees committed main history, returns through fork.answer, an
 	};
 
 	faux.setResponses([respond]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-test", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), disabled: ["edit"] });
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-test", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: ["papercut"] });
 
 	try {
 		await loop.deliver({ kind: "user", text: "remember walnut" });
@@ -173,12 +173,12 @@ test("a fork cannot answer through parallel and must answer directly to end", as
 	};
 
 	faux.setResponses([respond]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-parallel", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-parallel", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
 
 	try {
 		await loop.deliver({ kind: "user", text: "hello" });
 		await Bun.sleep(100);
-		const reply = await run.runtime.repl.eval({ code: 'const { mcsdk } = await import("mcsdk"); await mcsdk.mind.fork({ task: "parallel-fork-task" })', timeoutMs: 10000, takeControl: false, supersede: false, startedBy: null });
+		const reply = await run.runtime.repl.eval({ code: 'const { mcsdk } = await import("mcsdk"); await mcsdk.mind.fork({ task: "parallel-fork-task", tools: ["parallel"] })', timeoutMs: 10000, takeControl: false, supersede: false, startedBy: null });
 
 		expect(reply.unwrap().result).toEqual({ ok: true, value: "direct answer" });
 		expect(nestedResult?.isError).toBe(true);
@@ -190,11 +190,11 @@ test("a fork cannot answer through parallel and must answer directly to end", as
 	}
 }, 30000);
 
-test("a fork of a main conversation that disables read gets ToolDisabled, and the image is not read", async () => {
+test("a fork runs selected bash without blocking the caller's awaiting execution", async () => {
 	const run = await simRuntime();
-	const faux = fauxProvider({ provider: "fork-image", models: [{ id: "faux", input: ["text", "image"] }] });
+	const faux = fauxProvider({ provider: "fork-bash", models: [{ id: "faux", input: ["text"] }] });
 	const models = createModels();
-	let viewed: ToolResultMessage | undefined;
+	let result = "";
 
 	models.setProvider(faux.provider);
 
@@ -203,33 +203,29 @@ test("a fork of a main conversation that disables read gets ToolDisabled, and th
 		const last = ctx.messages.at(-1);
 
 		if (last?.role === "toolResult") {
-			viewed = last;
+			result = JSON.stringify(last);
 
-			return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "seen" })], { stopReason: "toolUse" });
+			return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "computed" })], { stopReason: "toolUse" });
 		}
 
-		if (JSON.stringify(ctx.messages).includes("image-task")) return fauxAssistantMessage([fauxToolCall("read", { path: "crop.png" })], { stopReason: "toolUse" });
+		if (JSON.stringify(ctx.messages).includes("compute-task")) return fauxAssistantMessage([fauxToolCall("bash", { command: "printf 42 > fork-result; cat fork-result" })], { stopReason: "toolUse" });
 
 		return fauxAssistantMessage(fauxText("ready"));
 	};
 
 	faux.setResponses([respond]);
-	writeFileSync(join(run.runtime.layout.workspace, "crop.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-image", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), disabled: ["read"] });
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-bash", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
 
 	try {
 		await loop.deliver({ kind: "user", text: "hello" });
-		await Bun.sleep(100);
-		const reply = await run.runtime.repl.eval({ code: 'const { mcsdk } = await import("mcsdk"); await mcsdk.mind.fork({ task: "image-task" })', timeoutMs: 10000, takeControl: false, supersede: false, startedBy: null });
+		const sdk = connect(run.runtime.layout.socket);
+		const reply = await sdk.mind.fork({ task: "compute-task", tools: ["bash"] });
 
-		expect(reply.unwrap().result).toEqual({ ok: true, value: "seen" });
-		expect(viewed?.isError).toBe(true);
-		expect(JSON.stringify(viewed?.content)).toContain("ToolDisabled");
-		expect(viewed?.content.some((block) => block.type === "image")).toBe(false);
-		expect(readTrace(run.runtime.layout.trace).find((line) => line.kind === "tool-call" && line.name === "read")?.status).toBe("refused");
+		expect(reply).toEqual({ ok: true, value: "computed" });
+		expect(result).toContain("42");
+		expect(readFileSync(join(run.runtime.layout.workspace, "fork-result"), "utf8")).toBe("42");
 	} finally { await loop.stop(); await run.stop(); }
 }, 30000);
-
 
 test("ending the caller cancels a pending fork and releases its broker slot", async () => {
 	const run = await simRuntime();
@@ -244,7 +240,7 @@ test("ending the caller cancels a pending fork and releases its broker slot", as
 
 		return fauxAssistantMessage(fauxText("aborted"), { stopReason: "aborted" });
 	}]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-cancel", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-cancel", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
 
 	try {
 		await loop.deliver({ kind: "user", text: "hello" });

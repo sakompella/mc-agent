@@ -61,6 +61,7 @@ export const runLayout = (runsRoot: string, run: string) => {
 		rateLimits: join(records, "rate-limits.jsonl"),
 		savedWorkspace: join(records, "workspace"),
 		socket: join(dir, "control", "broker.sock"),
+		forkSocket: join(dir, "control", "fork.sock"),
 		runtimeSocket: join(dir, "control", "runtime.sock"),
 		trace: join(dir, "control", "trace.jsonl"),
 	};
@@ -140,7 +141,6 @@ export type Runtime = {
 	readonly forks: Forks;
 	forkAnswer(fork: string, answer: Extract<RuntimeRequest, { kind: "fork.answer" }>["answer"]): Promise<void>;
 	readonly repl: Repl;
-	createForkRepl(): Repl;
 	readonly program: Programs;
 	/** The run's event journal, as the broker keeps it. */
 	readonly events: Pick<EventStream, "read">;
@@ -323,7 +323,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	const papercut = (report: Papercut, stamp: { execution: string; span: string }, claimed: { parent: string | null }): void =>
 		appendFileSync(layout.papercuts, `${JSON.stringify({ stamp: { run: options.run, ...stamp, sdk: sdkVersion(), at: new Date().toISOString() }, claimed, report: { ...report, reproduce: report.reproduce ?? null } })}\n`, { mode: 0o600 });
 
-	const broker = await startBroker({ forks, images, papercut, deaths: { autoRespawn, onDeath }, ai, blob: (text) => blob(text).sha256, executions, run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
+	const broker = await startBroker({ forks, images, papercut, deaths: { autoRespawn, onDeath }, ai, blob: (text) => blob(text).sha256, executions, run: options.run, socketPath: layout.socket, forkSocketPath: layout.forkSocket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
 
 	if (broker.isErr()) {
 		await game.close();
@@ -377,7 +377,6 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		forks,
 		forkAnswer: async (fork, answer) => { await ask<"fork.answer">({ kind: "fork.answer", fork, answer }); },
 		repl,
-		createForkRepl: () => startRepl(host),
 		program: programs,
 		events: game.events,
 		deaths: {

@@ -113,6 +113,8 @@ export type MainLoopOptions = {
 	disabled: readonly ToolName[];
 	/** Starts the main conversation's sandbox environment, where `bash`, `read`, `write` and `edit` act: at open, and again at the next use after one ended. `stop` cleans up the newest. */
 	startEnv: () => Promise<SandboxEnv>;
+	/** Starts a separate container on the restricted fork socket. */
+	startForkEnv?: () => Promise<SandboxEnv>;
 	/** How long `bash` waits before it answers `running`; `BASH_WAIT_MS` unless given. */
 	bashWaitMs?: number;
 };
@@ -144,7 +146,8 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 	const { runtime } = options;
 	let turn: string | null = null;
 	const forkTurns = new Map<ConversationId, string>();
-	const forkRepls = new Map<ConversationId, Runtime["repl"]>();
+	const forkEnvs = new Map<ConversationId, SandboxEnv>();
+	const bashConversations = new Map<string, ConversationId>();
 	let delivered = 0;
 	const forkTasks = new Map<ConversationId, ForkTask>();
 	const activeForks = new Set<Promise<void>>();
@@ -220,7 +223,20 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		return restarting;
 	};
 
-	const bash = openBashCommands({ records: runtime.layout.bash, waitMs: options.bashWaitMs ?? BASH_WAIT_MS, trace: runtime.trace, ended: (record) => submit({ kind: "bash-ended", record }) });
+	const bash = openBashCommands({ records: runtime.layout.bash, waitMs: options.bashWaitMs ?? BASH_WAIT_MS, trace: runtime.trace, ended: async (record) => {
+		const conversation = bashConversations.get(record.parent);
+
+		bashConversations.delete(record.parent);
+
+		if (conversation === root.id) return submit({ kind: "bash-ended", record });
+		const fork = [...forkConversations].find((entry) => entry.id === conversation);
+
+		if (!open || fork === undefined) return false;
+		await fork.submit({ type: "input", content: eventText({ kind: "bash-ended", record }), whenBusy: "steer", requestId: `bash-${record.id}` }, context);
+
+		return true;
+	} });
+
 	const waitS = (options.bashWaitMs ?? BASH_WAIT_MS) / 1000;
 
 	const parallelTool = defineTool({
@@ -263,8 +279,11 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 			Type.Object({ command: Type.String({ minLength: 1, description: "Bash command to execute" }), timeout: Type.Optional(Type.Number({ exclusiveMinimum: 0, description: "Timeout in seconds (optional, no default timeout)" })), async: Type.Optional(Type.Boolean({ description: "default false" })) }),
 			async (args, span, { abortSignal }, api) => {
 				if (api.env === undefined) return { text: "No execution environment in this conversation", ok: false };
+				bashConversations.set(span, api.conversationId);
 				const answer = await bash.run(args, span, api.env, abortSignal);
 				const { record } = answer;
+
+				if (answer.kind === "ended") bashConversations.delete(span);
 
 				if (answer.kind === "running") return { text: `running, id ${record.id}. Output so far is in ${record.log}; its end arrives as a message.`, ok: true, attrs: { bash: record.id, running: true } };
 				const { status } = answer.record.end;
@@ -334,11 +353,10 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 						const policy = await api.snapshot(ToolPolicy, api.conversationId, context);
 
 						const fork = forkTasks.get(api.conversationId);
-						const noControl = fork !== undefined && ["program_run", "program_cancel", "say", "bash"].includes(call.name);
-						const notSelected = fork !== undefined && ["repl_eval", "program_status"].includes(call.name) && !(fork.tools ?? []).some((name) => name === call.name);
-						const takeControl = fork !== undefined && call.name === "repl_eval" && Value.Check(Type.Object({ takeControl: Type.Literal(true) }), call.arguments);
+						const legacyTool = fork !== undefined && !["parallel", "bash", "fork_answer"].includes(call.name);
+						const notSelected = fork !== undefined && call.name !== "fork_answer" && !(fork.tools ?? []).some((name) => name === call.name);
 
-						if (!noControl && !notSelected && !takeControl && !(policy?.disabled ?? []).some((name) => name === call.name)) return undefined;
+						if (!legacyTool && !notSelected && !(policy?.disabled ?? []).some((name) => name === call.name)) return undefined;
 						const at = new Date().toISOString();
 
 						await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? turn, kind: "tool-call", name: call.name, start: at, end: at, status: "refused", attrs: { error: "ToolDisabled" } });
@@ -372,7 +390,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		}),
 	);
 
-	const harness = await Harness.open(options.storage, { models: options.models, registry, settings: { compaction: COMPACTION, toolExecution: "sequential" }, env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : undefined) }, context);
+	const harness = await Harness.open(options.storage, { models: options.models, registry, settings: { compaction: COMPACTION, toolExecution: "sequential" }, env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : forkEnvs.get(conversationId)) }, context);
 	const root = await harness.root(context, { agent: { model: options.model, thinkingLevel: "medium", instructions: options.instructions, tools } });
 
 	await root.commit(async (tx) => {
@@ -390,21 +408,24 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		}
 
 		const fork = await root.fork(at, { ownership: { kind: "ownerless" }, agent: { tools: [...tools, answerTool] } }, context);
+
+		if (options.startForkEnv === undefined) throw new Error("fork environment is not configured");
+		const forkEnv = await options.startForkEnv();
+
 		forkTasks.set(fork.id, task);
-		const repl = runtime.createForkRepl();
-		forkRepls.set(fork.id, repl);
+		forkEnvs.set(fork.id, forkEnv);
 		forkConversations.add(fork);
 		const cancel = () => void fork.abort(context);
 		task.signal.addEventListener("abort", cancel, { once: true });
 
 		try {
-			if (task.signal.aborted) return;
+			if (!open || task.signal.aborted) return;
 			await fork.submit({ type: "input", content: `${task.task}\nReturn your final answer with fork_answer.`, requestId: task.fork }, context);
 			await fork.waitForIdle(context);
 			await runtime.forkAnswer(task.fork, { ok: false, error: "the fork ended without fork_answer" });
 		} finally {
-			await repl.stop();
-			forkRepls.delete(fork.id);
+			await forkEnv.cleanup(context);
+			forkEnvs.delete(fork.id);
 			task.signal.removeEventListener("abort", cancel);
 			forkTasks.delete(fork.id);
 			forkTurns.delete(fork.id);

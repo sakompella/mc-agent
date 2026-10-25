@@ -13,13 +13,13 @@ import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from
  * A run of the programming agent: its objective, the alias of its main loop's model, its time cap in seconds of play, its set and the tools disabled
  * in its main conversation. The time cap stands still while the run is paused for a rate limit (`rateLimitPolicy`).
  */
-export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit"> & { objective: string; model: string; seconds: number; set: Manifest["set"]; disabled: readonly ToolName[]; startEnv?: (layout: RunLayout) => Promise<SandboxEnv> };
+export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit"> & { objective: string; model: string; seconds: number; set: Manifest["set"]; disabled: readonly ToolName[]; startEnv?: (layout: RunLayout) => Promise<SandboxEnv>; startForkEnv?: (layout: RunLayout) => Promise<SandboxEnv> };
 
 /** The main conversation's environment: a kept sandbox container on the run's workspace, docs, SDK and broker socket. */
 const containerEnv =
-	(runsRoot: string, image: ImageRef) =>
+	(runsRoot: string, image: ImageRef, capability: "main" | "fork" = "main") =>
 	async (layout: RunLayout): Promise<SandboxEnv> =>
-		ContainerExecutionEnv.start(workspaceUnder(runsRoot, layout.workspace).andThen((workspace) => hostPath(layout.docs).andThen((docs) => hostPath(layout.sdk).andThen((sdk) => brokerSocketAt(layout.socket).map((brokerSocket) => ({ workspace, docs, sdk, brokerSocket, image }))))).unwrap());
+		ContainerExecutionEnv.start(workspaceUnder(runsRoot, layout.workspace).andThen((workspace) => hostPath(layout.docs).andThen((docs) => hostPath(layout.sdk).andThen((sdk) => brokerSocketAt(capability === "main" ? layout.socket : layout.forkSocket).map((brokerSocket) => ({ workspace, docs, sdk, brokerSocket, image }))))).unwrap());
 
 /** The AI configuration of an `agent` run given none: the main loop's alias `main`. */
 export { default as DEFAULT_AI_CONFIG } from "../ai-defaults.json";
@@ -67,6 +67,7 @@ export const runAgent = async (options: AgentRun, onStarted: (control: { deliver
 			instructions: systemPrompt({ player: options.set.player, aliases: ai.aliases }),
 			disabled: options.disabled,
 			startEnv: () => startEnv(layout),
+			startForkEnv: () => (options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork"))(layout),
 		}),
 	);
 

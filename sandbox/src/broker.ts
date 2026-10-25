@@ -36,7 +36,7 @@ const MAX_LINE_CHARS = 64 * 1024;
  */
 type Execution = { id: string; span: string; claimedParent: string | null; program: string | null; source: string | null; startedAt: string; ended: boolean; socket: Socket; said: number; modelCalls: Set<Promise<unknown>> };
 
-type Connection = { socket: Socket; execution: Execution | null };
+type Connection = { socket: Socket; capability: "main" | "fork"; execution: Execution | null };
 
 /** One answer and how its trace line reads. `line` is the whole trace line of a request that is one. */
 type Answered<Results> = { response: Response<Results>; kind: TraceLine["kind"]; name: string; status: TraceLine["status"]; attrs: Record<string, Json>; line?: Omit<TraceLine, "run"> };
@@ -45,6 +45,8 @@ export type BrokerOptions = {
 	run: string;
 	/** The socket mounted into the container, mode 0666 so the container's mapped uid can connect. */
 	socketPath: string;
+	/** Restricted sandbox socket. Defaults beside the main socket. */
+	forkSocketPath?: string;
 	/** The runtime's socket, mode 0600, never mounted. */
 	runtimeSocketPath: string;
 	trace: Trace;
@@ -132,8 +134,9 @@ const serve = (path: string, mode: number, handlers: Handlers): Promise<Result<S
 export const startBroker = async (options: BrokerOptions): Promise<Result<Broker, BrokerNotStarted>> => {
 	const { run, trace, game } = options;
 	const now = options.now ?? (() => new Date());
+	const forkSocketPath = options.forkSocketPath ?? `${options.socketPath}.fork`;
 
-	for (const path of [options.socketPath, options.runtimeSocketPath]) {
+	for (const path of [options.socketPath, forkSocketPath, options.runtimeSocketPath]) {
 		const dirMode = Result.try(() => statSync(dirname(path)).mode);
 
 		if (dirMode.isErr()) return Result.err(new BrokerNotStarted({ message: `the directory of ${path} cannot be read` }));
@@ -212,6 +215,8 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		}
 
 		if (execution === null) return refused(id, { code: "not-bound", message: "send hello first" }, request.kind);
+
+		if (connection.capability === "fork" && ["control.take", "control.release", "say"].includes(request.kind)) return refused(id, { code: "no-control", message: "this socket cannot control the player or send chat" }, request.kind);
 
 		switch (request.kind) {
 			case "mind.fork": {
@@ -306,8 +311,8 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	};
 
 	/** Answers one line of the sandbox socket and traces it. A log request is its own trace line. */
-	const onSandboxLine = async (line: string, socket: Socket): Promise<string> => {
-		const connection = connections.get(socket) ?? { socket, execution: null };
+	const onSandboxLine = async (line: string, socket: Socket, capability: Connection["capability"]): Promise<string> => {
+		const connection = connections.get(socket) ?? { socket, capability, execution: null };
 
 		connections.set(socket, connection);
 		const start = now().toISOString();
@@ -386,13 +391,22 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		write({ execution: execution?.id ?? null, span: spanId(), parent: execution?.span ?? null, kind: "event", name: "request", start: at, end: at, status: "refused", attrs: { ...TOO_LARGE } });
 	};
 
-	const sandbox = await serve(options.socketPath, 0o666, { line: onSandboxLine, tooLarge: (socket) => traceTooLarge(connections.get(socket)?.execution ?? null), close: onSandboxClose });
+	const sandbox = await serve(options.socketPath, 0o666, { line: (line, socket) => onSandboxLine(line, socket, "main"), tooLarge: (socket) => traceTooLarge(connections.get(socket)?.execution ?? null), close: onSandboxClose });
 
 	if (sandbox.isErr()) return Result.err(sandbox.error);
+	const fork = await serve(forkSocketPath, 0o666, { line: (line, socket) => onSandboxLine(line, socket, "fork"), tooLarge: (socket) => traceTooLarge(connections.get(socket)?.execution ?? null), close: onSandboxClose });
+
+	if (fork.isErr()) {
+		sandbox.value.close();
+
+		return Result.err(fork.error);
+	}
+
 	const runtime = await serve(options.runtimeSocketPath, 0o600, { line: onRuntimeLine, tooLarge: () => traceTooLarge(null), close: () => undefined });
 
 	if (runtime.isErr()) {
 		sandbox.value.close();
+		fork.value.close();
 
 		return Result.err(runtime.error);
 	}
@@ -429,9 +443,9 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 			await game.close();
 
-			for (const server of [sandbox.value, runtime.value]) server.close();
+			for (const server of [sandbox.value, fork.value, runtime.value]) server.close();
 
-			for (const path of [options.socketPath, options.runtimeSocketPath]) rmSync(path, { force: true });
+			for (const path of [options.socketPath, forkSocketPath, options.runtimeSocketPath]) rmSync(path, { force: true });
 		},
 	});
 };
