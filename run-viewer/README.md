@@ -2,7 +2,8 @@
 
 A read-only page per programming-agent run, built from the run's records (`docs/LOGS.md`, "Programming agent runs"). It is for the user; the agent never sees it. A run in progress updates as its records grow; a finished one replays.
 
-- **Code** (left): the program each execution ran, highlighted, with the bash command that started it and that command's status and output; or a bash command itself, with its status and whole saved log (`.bash/<id>.log` of the saved workspace, else the tail its record keeps). Lines new since the previous run of the same program are marked. A command or execution with no end is running while the run is live and interrupted once it has stopped. Older runs show each `repl_eval` or job program with its result, logs and error.
+- **Code** (left, first tab): the program each execution ran, highlighted, with the bash command that started it and that command's status and output; or a bash command itself, with its status and whole saved log (`.bash/<id>.log` of the saved workspace, else the tail its record keeps). Lines new since the previous run of the same program are marked. A command or execution with no end is running while the run is live and interrupted once it has stopped. Older runs show each `repl_eval` or job program with its result, logs and error.
+- **Intent** and **Story** (left, the other tabs): summaries of what the agent's code is meant to do, written by a model from the run's records ("Summaries" below). Each is labelled a summary, its time jumps to its start, and its chips (bash commands, programs, looks) jump to the raw evidence; a file it names opens to the code written to it. Summaries after the playhead are dimmed, the one it is in is marked.
 - **What the agent saw** (right): the image its model was last shown (a `read` of an image file, `view_image` in older runs, or an image sent with `llm.generate` from code). Between looks, the newest frame the broker observed, labelled as not seen by the model, with the last look in the corner.
 - **Client** (beside it, purple, dashed): the hidden client's own screen as the evaluator recorded it, about once a second (`client-frames/` in `docs/LOGS.md`), with the inventory, crafting and chat screens the agent's frames may not show. Evaluator data: the agent never saw it. A purple dashed strip on the timeline marks where these frames exist. A run without them has no client view.
 - **Words**: user messages and events, the model's text and thinking, and a chip for each tool call, look, execution, model call from code and (older runs) job. The calls a `parallel` call made are listed under it, each with its own arguments and result. Agent logs show their severity, event, execution and fields. Click a time or a chip to jump there.
@@ -30,9 +31,20 @@ nix develop
 python3 run-viewer/server.py --host 127.0.0.1 --host "$(tailscale ip -4)"   # http://<address>:8771/
 ```
 
-`--runs-root` (default `logs/programming-runs`) and `--evals-root` (default `logs/runs`) point it elsewhere. The server opens the session store read-only and writes nothing.
+`--runs-root` (default `logs/programming-runs`) and `--evals-root` (default `logs/runs`) point it elsewhere. The server opens the session store read-only and writes only the summaries' cache (below).
 
 The pages' scripts are strict TypeScript in `src/` (`index.ts` and `heatmap.ts`, each a page's entry). The server bundles them with `bun build` when it starts and serves them from memory, so it needs `bun` on its `PATH` (`nix develop` has it) and a restart picks up a change. Nothing built is committed. RUNBOOK.md, "Run viewer", starts it as a service on server-box.
+
+## Summaries
+
+The server asks `gpt-6-luna` over the configured route (`OPENAI_BASE_URL` and `OPENAI_API_KEY` in `--env-file`, default the root `.env`), thinking off, with strict structured output (#150). The agent is never asked to explain itself (ADR-0042) and never sees a summary. Without the endpoint, or with `--no-summaries`, the tabs say summaries are off.
+
+- An **intent** line covers a stretch of activity that holds 10 tool calls and spans 30 s, whichever comes later, and the stretch the run ends with: one sentence for the stretch, and one per file written or changed in it (for a change, what it now does differently).
+- A **story** paragraph closes at a natural boundary: a bash command ends, a user message or event arrives (a death, a chat advancement), or 8 model turns have passed. Never sooner than a minute after the last one, never more than 3 minutes after its first activity, and none for a stretch with no activity.
+
+The model reads the run's own records: what the agent wrote, ran, read, said and thought, and what came back, with a file written before shown as a diff. It never reads the evaluator's data (milestones, positions, client frames). Stretches are cut by rules on the times the records first hold each moment. A live run's stretch is ready 20 s after its end, once every record source has had time to write what falls in it; it is then frozen in the cache with its evidence, so records that land later never change it. The server makes a run's missing summaries while a page shows the run, oldest first, one call at a time, and never makes the same request twice, however many pages ask. The page asks for new ones every 3 s while some are still to come or the run is live.
+
+Each answer is cached by the hash of its request in `--summaries-root` (default `logs/run-summaries`), one `<run id>.json` per run, never in the run's directory, where the agent could see it. The file records every call made, usable or not, with the tokens its reply reports (the most it could have taken when the reply reports none, or the call failed); their sum is the run's summary spend, shown above the tabs. No call starts that could take a run past `--summary-tokens` (default 400,000).
 
 ## Where the moments come from
 
@@ -60,7 +72,7 @@ Milestones are placed at the run's start plus their seconds of play. A run pause
 (cd run-viewer && bun install && bun run check && bun test)
 ```
 
-The Python tests build a small run in a temporary directory and read it through `records.py`, `tracks.py` and the server, and stream from a fake bridge through `live.py`. `bun run check` type-checks `src/` and `test/`; `bun test` holds property tests of the code highlighting and the map bounds.
+The Python tests build a small run in a temporary directory and read it through `records.py`, `tracks.py`, `summaries.py` (with a fake model) and the server, and stream from a fake bridge through `live.py`. `bun run check` type-checks `src/` and `test/`; `bun test` holds property tests of the code highlighting, the map bounds and the code a summary's file opens to.
 
 ## Credit
 
