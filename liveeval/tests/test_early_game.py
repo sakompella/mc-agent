@@ -816,7 +816,7 @@ class ProgrammingAgentFlow(Sandbox):
 
 class CommandLine(unittest.TestCase):
     def args(self, **given) -> argparse.Namespace:
-        defaults = {"task": "table", "seconds": None, "human": None, "label": None, "agent_args": ""}
+        defaults = {"task": "table", "seconds": None, "human": None, "label": None, "agent_args": "", "stall_seconds": None}
         return argparse.Namespace(**{**defaults, **given})
 
     def run_cli(self, **given):
