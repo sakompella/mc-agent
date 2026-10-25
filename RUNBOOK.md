@@ -437,7 +437,7 @@ The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Ta
 
 ## Sandbox on server-box
 
-Agent-written code will run in a rootless podman container behind a broker (`sandbox/README.md`, ADR-0045). The commands live in that README; these are the host settings for server-box.
+Agent-written code runs in a rootless podman container behind a broker (`sandbox/README.md`, ADR-0045). The commands live in that README; these are the host settings for server-box.
 
 ```sh
 source ~/lamo/env.sh
