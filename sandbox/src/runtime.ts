@@ -185,7 +185,7 @@ const askRuntime = <K extends RuntimeRequest["kind"]>(socketPath: string, reques
 
 /**
  * Starts a run: makes its directory and writes its manifest, takes the game's control session, starts the broker, and gives back the REPL and the jobs.
- * Nothing holds control until the runtime grants it: `program.run` takes it by default, `repl.eval` when asked.
+ * Nothing holds control until an execution takes it with `control.take`.
  */
 export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runtime, RuntimeFailed>> => {
 	const layout = runLayout(options.runsRoot, options.run);
