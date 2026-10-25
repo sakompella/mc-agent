@@ -614,7 +614,7 @@ PROGRAMMING_AGENT = textwrap.dedent(
     open(os.path.join(run, "records", "jobs", "j1.json"), "w").write("{}")
     open(os.path.join(run, "records", "papercut.jsonl"), "w").write('{"summary": "a"}\\n{"summary": "b"}\\n')
     manifest = os.path.join(run, "records", "manifest.json")
-    started = {"code": {"commit": "0445f10dbf580def86dd3a8311d551b6ca370688", "dirty": True, "diffSha256": "9f2c41aa" + "0" * 56}, "models": {"main": {"route": "claude", "model": "claude-opus-5-5"}}, "switches": {"heightGrid": False, "crosshair": True, "entities": False, "pngLevel": None}}
+    started = {"code": {"commit": "0445f10dbf580def86dd3a8311d551b6ca370688", "dirty": True, "diffSha256": "9f2c41aa" + "0" * 56, "untrackedSha256": None}, "models": {"main": {"route": "claude", "model": "claude-opus-5-5"}}, "switches": {"heightGrid": False, "crosshair": True, "entities": False, "pngLevel": None}}
     end = lambda outcome: (json.dump({**started, "status": "finished", "outcome": outcome}, open(manifest, "w")), sys.exit(0))
     json.dump({**started, "status": "running", "outcome": None}, open(manifest, "w"))
     pauses = os.path.join(run, "records", "rate-limits.jsonl")
