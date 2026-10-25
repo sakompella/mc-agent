@@ -47,6 +47,7 @@ object Lamo : ClientModInitializer {
 
     @Volatile internal var newest: Frame? = null
     @Volatile internal var health: Map<String, Any> = mapOf("ok" to false)
+    private val modVersion: String by lazy { FabricLoader.getInstance().getModContainer("lamo").orElseThrow().metadata.version.friendlyString }
 
     /** The newest screen snapshot, written on the client thread once per tick; HTTP threads only read it. */
     @Volatile internal var screen: ScreenReport? = null
@@ -145,8 +146,8 @@ object Lamo : ClientModInitializer {
         try {
             val limits = mc.framerateLimitTracker
             health = mapOf(
-                "ok" to true, "minecraft_version" to "1.21.11", "renderer" to rendererInfo(),
-                "window_width" to mc.window.width, "window_height" to mc.window.height, "fps" to mc.fps,
+                "ok" to true, "minecraft_version" to "1.21.11", "mod_version" to modVersion, "renderer" to rendererInfo(),
+                "window_width" to mc.window.width, "window_height" to mc.window.height, "fov" to mc.options.fov().get(), "fps" to mc.fps,
                 "throttle_reason" to limits.throttleReason.toString(), "fps_limit" to limits.framerateLimit, "display_ms" to displayMs,
             )
         } catch (e: Exception) {
