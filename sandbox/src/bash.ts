@@ -11,15 +11,15 @@ export const BASH_WAIT_MS = 60_000;
 /** The most of a log's end that an answer or an end event shows, so it fits the main loop's result cap. */
 const TAIL_BYTES = 16 * 1024;
 
-/** How a command ended: it exited (a signal shows as 128 + its number), its `timeout` passed, the tool call waiting on it was aborted, the run ended, or the environment failed. */
-export type BashStatus = { kind: "exited"; code: number } | { kind: "timed-out" } | { kind: "aborted" } | { kind: "run-ended" } | { kind: "failed"; message: string };
+/** How a command ended: it exited (a signal shows as 128 + its number), its `timeout` passed, the tool call waiting on it was aborted, the run ended, the environment failed, or the runtime died first and `reconcile` ended it. */
+export type BashStatus = { kind: "exited"; code: number } | { kind: "timed-out" } | { kind: "aborted" } | { kind: "run-ended" } | { kind: "failed"; message: string } | { kind: "interrupted" };
 
 /**
  * One bash command, as `records/bash/<id>.json` holds it. It is written when the command starts, with `end` null, and whole again when it ends.
  * `id` counts from 1 in the run. `span` is the command's trace span, the `MCSDK_PARENT` of its executions; `parent` is the tool call that started it.
  * `log` is its whole output, in the sandbox. `end.event` says whether its end went into the conversation as an event: the record is written with it false when the command ends, and again with it true once the event was submitted.
  * `sourceRevision` is the workspace's source revision at the start, null until the main loop records file revisions.
- * Nothing records `interrupted`: a reader infers it from a record whose `end` is null in a run that has stopped, as when the host died before the command ended.
+ * A command whose runtime died before it ended keeps `end` null until `reconcile` writes it `interrupted`.
  */
 export type BashRecord = {
 	id: number;
@@ -60,6 +60,8 @@ export const statusText = (status: BashStatus, timeoutS: number | null): string 
 			return "ended by the run's end";
 		case "failed":
 			return `failed: ${status.message}`;
+		case "interrupted":
+			return "interrupted: the runtime died first";
 	}
 };
 

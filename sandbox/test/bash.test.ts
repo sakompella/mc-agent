@@ -257,12 +257,10 @@ const withContainer = async (use: (t: SimRuntime, envs: ContainerExecutionEnv[],
 
 	const start = async (model: ReturnType<typeof scriptedModel>, bashWaitMs: number): Promise<MainLoop> => {
 		const loop = await open(t, model, startEnv, bashWaitMs);
-		let stopped: Promise<void> | null = null;
-		const once: MainLoop = { deliver: loop.deliver, stop: () => (stopped ??= loop.stop()) };
 
-		loops.push(once);
+		loops.push(loop);
 
-		return once;
+		return loop;
 	};
 
 	try {

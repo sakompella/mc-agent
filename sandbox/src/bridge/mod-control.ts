@@ -223,6 +223,20 @@ export class ModControl {
 		return Result.ok({ generation: raw.value.generation, installedAt: bridgeInstant(raw.value.fencedAtMs) });
 	}
 
+	/** Ends control session `session` if it is still the bridge's, which releases its keys; one that ended already or was replaced by a newer one is left alone. */
+	async release(session: ControlSessionId): PortResult<"released" | "not-held"> {
+		const response = await this.request("/control/release", { session });
+
+		if (response.isErr()) return Result.err(response.error);
+		const raw = await Result.tryPromise(() => response.value.json());
+
+		if (raw.isErr()) return this.error("release unreadable");
+
+		if (Value.Check(ControlRefusal, raw.value)) return Result.ok("not-held");
+
+		return response.value.ok && Value.Check(Type.Object(Stamp), raw.value) ? Result.ok("released") : this.error("release refused or unreadable");
+	}
+
 	async status(): PortResult<InputStatus> {
 		const response = await this.request("/control/status");
 
@@ -251,15 +265,15 @@ export class ModControl {
 		this.epoch++;
 	}
 
+	/** Stops renewing and releases the session. Throws when the release did not reach the bridge or the bridge failed it; a session that had lapsed or was replaced is no failure. */
 	async close(): Promise<void> {
 		this.cancel();
 		const current = this.current;
 		this.current = null;
 
-		if (current !== null) {
-			const released = await this.request("/control/release", { session: current.session.id });
+		if (current === null) return;
+		const released = await this.release(current.session.id);
 
-			if (released.isOk()) await released.value.arrayBuffer();
-		}
+		if (released.isErr()) throw released.error;
 	}
 }

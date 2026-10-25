@@ -131,6 +131,7 @@ class ProgrammingAgent:
         host, port = site_env.server_address()
         flags = ["--runs-root", str(self.runs_root), "--run-id", run_dir.name, "--image", IMAGE, "--bridge", run.SET.bridge_url, "--token-file", str(run.SET.bridge_token_file)]
         flags += ["--ai-config", str(ai_config), "--player", self.player, "--server", f"{host}:{port}", "--seconds", f"{seconds:g}"]
+        flags += ["--liveeval-set", run.SET.name]  # host-side only: `reconcile` names this set's arena restore
         self.client_frames = client_frames.Recording(run_dir, run.SET.bridge_url, token)
         with (run_dir / "agent.stderr.log").open("w") as output:
             try:

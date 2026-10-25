@@ -97,9 +97,7 @@ describe.skipIf(!available)("the main loop's file tools and the papercut command
 				: [],
 		);
 
-		const opened = await openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv, disabled: [] });
-		let stopping: Promise<void> | null = null;
-		const loop = { deliver: opened.deliver, stop: () => (stopping ??= opened.stop()) };
+		const loop = await openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv, disabled: [] });
 
 		try {
 			await loop.deliver({ kind: "user", text: "go" });

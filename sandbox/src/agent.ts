@@ -3,11 +3,13 @@ import { playTime } from "./bridge/play-time.ts";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Result } from "better-result";
 import { ContainerExecutionEnv } from "./container-env.ts";
-import { brokerSocketAt, hostPath, type ImageRef, workspaceUnder } from "./launcher.ts";
-import { type MainLoop, openMainLoop, type SandboxEnv, systemPrompt, type ToolName } from "./main-loop.ts";
+import { brokerSocketAt, hostPath, type ImageRef, runLabel, workspaceUnder } from "./launcher.ts";
+import { type MainLoop, MainLoopNotOpened, openMainLoop, type SandboxEnv, systemPrompt, type ToolName } from "./main-loop.ts";
 import type { Manifest } from "./manifest.ts";
 import { TOOL_NAMES } from "./tool-names.ts";
 import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from "./runtime.ts";
+import { runSteps, type Step, type StepFailure } from "./steps.ts";
+import type { Json } from "./trace.ts";
 
 /**
  * A run of the programming agent: its objective, the alias of its main loop's model, its time cap in seconds of play, its set and the tools disabled
@@ -15,11 +17,11 @@ import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from
  */
 export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit"> & { objective: string; model: string; seconds: number; set: Manifest["set"]; disabled: readonly ToolName[]; startEnv?: (layout: RunLayout) => Promise<SandboxEnv>; startForkEnv?: (layout: RunLayout) => Promise<SandboxEnv> };
 
-/** One conversation's environment: a kept sandbox container on the run's workspace, docs, SDK and selected broker socket. */
+/** One conversation's environment: a kept sandbox container on the run's workspace, docs, SDK and selected broker socket, labelled with the run. */
 export const containerEnv =
 	(runsRoot: string, image: ImageRef, capability: "main" | "fork") =>
 	async (layout: RunLayout): Promise<ContainerExecutionEnv> =>
-		ContainerExecutionEnv.start(workspaceUnder(runsRoot, layout.workspace).andThen((workspace) => hostPath(layout.docs).andThen((docs) => hostPath(layout.sdk).andThen((sdk) => brokerSocketAt(capability === "main" ? layout.socket : layout.forkSocket).map((brokerSocket) => ({ workspace, docs, sdk, brokerSocket, image }))))).unwrap());
+		ContainerExecutionEnv.start(workspaceUnder(runsRoot, layout.workspace).andThen((workspace) => hostPath(layout.docs).andThen((docs) => hostPath(layout.sdk).andThen((sdk) => brokerSocketAt(capability === "main" ? layout.socket : layout.forkSocket).map((brokerSocket) => ({ workspace, docs, sdk, brokerSocket, image, run: runLabel(layout.dir) }))))).unwrap());
 
 /** The AI configuration of an `agent` run given none: the main loop's alias `main`. */
 export { default as DEFAULT_AI_CONFIG } from "../ai-defaults.json";
@@ -29,10 +31,10 @@ export type AgentOutcome = { ended: "time" | "stopped" | "rate-limited" };
 
 /**
  * `agent`: starts a runtime and the main loop, gives the main loop the objective as the first user message, and stops both at the time cap, on `stop`,
- * or when the run's rate-limit pause is given up on.
+ * or when the run's rate-limit pause is given up on. Whatever fails after the runtime started, every cleanup step of what had opened runs, the main loop's first, and `failures` names those that failed.
  * `onStarted` gets the main loop's `deliver`, for user messages, and `stop`.
  */
-export const runAgent = async (options: AgentRun, onStarted: (control: { deliver: MainLoop["deliver"]; stop: () => void }) => void = () => undefined): Promise<Result<{ layout: RunLayout; outcome: AgentOutcome }, RuntimeFailed>> => {
+export const runAgent = async (options: AgentRun, onStarted: (control: { deliver: MainLoop["deliver"]; stop: () => void }) => void = () => undefined): Promise<Result<{ layout: RunLayout; outcome: AgentOutcome; failures: StepFailure[] }, RuntimeFailed>> => {
 	const { promise: ended, resolve: end } = Promise.withResolvers<AgentOutcome>();
 	const limit = playTime(options.seconds * 1000, options.clock, () => end({ ended: "time" }));
 
@@ -44,21 +46,19 @@ export const runAgent = async (options: AgentRun, onStarted: (control: { deliver
 
 	if (runtime.isErr()) return Result.err(runtime.error);
 	const { layout, ai } = runtime.value;
-	const alias = ai?.aliases[options.model];
+	const opened: Step[] = [];
+	const stop = async (outcome: Json, earlier: readonly StepFailure[] = []): Promise<StepFailure[]> => runtime.value.stop(outcome, [...earlier, ...(await runSteps(opened.toReversed()))]);
 
-	if (ai === null || alias === undefined || alias.kind !== "llm") {
-		const message = `the main loop's model alias ${options.model} is not an llm alias of the AI configuration`;
+	try {
+		const alias = ai?.aliases[options.model];
 
-		await runtime.value.stop({ failed: message });
+		if (ai === null || alias === undefined || alias.kind !== "llm") throw new Error(`the main loop's model alias ${options.model} is not an llm alias of the AI configuration`);
+		const startEnv = options.startEnv ?? containerEnv(options.runsRoot, options.image, "main");
+		const storage = await openNodeSqliteStorage(layout.session);
 
-		return Result.err(new RuntimeFailed({ message }));
-	}
+		opened.push({ name: "session store", run: () => storage.close(BACKGROUND_CONTEXT) });
 
-	const startEnv = options.startEnv ?? containerEnv(options.runsRoot, options.image, "main");
-	const storage = await openNodeSqliteStorage(layout.session);
-
-	const opened = await Result.tryPromise(() =>
-		openMainLoop({
+		const loop = await openMainLoop({
 			runtime: runtime.value,
 			storage,
 			models: ai.models,
@@ -68,28 +68,19 @@ export const runAgent = async (options: AgentRun, onStarted: (control: { deliver
 			disabled: options.disabled,
 			startEnv: () => startEnv(layout),
 			startForkEnv: () => (options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork"))(layout),
-		}),
-	);
+		});
 
-	if (opened.isErr()) {
-		const message = `the main loop did not open: ${String(opened.error)}`;
+		opened.push({ name: "main loop", run: loop.stop });
+		limit.start();
+		onStarted({ deliver: loop.deliver, stop: () => end({ ended: "stopped" }) });
+		await loop.deliver({ kind: "user", text: options.objective });
+		const outcome = await ended;
 
-		await storage.close(BACKGROUND_CONTEXT);
-		await runtime.value.stop({ failed: message });
+		return Result.ok({ layout, outcome, failures: await stop(outcome) });
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		const failures = await stop({ failed: message }, error instanceof MainLoopNotOpened ? error.failures.map(({ step, message }) => ({ step: `main loop: ${step}`, message })) : []);
 
-		return Result.err(new RuntimeFailed({ message }));
+		return Result.err(new RuntimeFailed({ message: [message, ...failures.map(({ step, message }) => `${step}: ${message}`)].join("; ") }));
 	}
-
-	const loop = opened.value;
-
-	limit.start();
-	onStarted({ deliver: loop.deliver, stop: () => end({ ended: "stopped" }) });
-	await loop.deliver({ kind: "user", text: options.objective });
-	const outcome = await ended;
-
-	await loop.stop();
-	await storage.close(BACKGROUND_CONTEXT);
-	await runtime.value.stop(outcome);
-
-	return Result.ok({ layout, outcome });
 };

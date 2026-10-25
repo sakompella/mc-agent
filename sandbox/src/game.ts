@@ -4,7 +4,7 @@ import { EventStream } from "./events.ts";
 import type { Clock } from "./bridge/clock.ts";
 import type { AcceptedAction, ActionOutcome, CancelReason, EventBody, MotorIntent, Rejection } from "./bridge/domain.ts";
 import { degrees, slotOf } from "./bridge/domain.ts";
-import { type ActionId, type BridgeInstant, chatSendId, type CommandId, type ControlFence, commandId, instant, mintId, type ObservationId, observationId, sessionId, text } from "./bridge/ids.ts";
+import { type ActionId, type BridgeInstant, chatSendId, type CommandId, type ControlFence, type ControlSessionId, commandId, instant, mintId, type ObservationId, observationId, sessionId, text } from "./bridge/ids.ts";
 import { InputController } from "./bridge/input-controller.ts";
 import type { BridgeFrame, BridgeFrameRef, BridgeKey, GamePortV2, PortError } from "./bridge/port.ts";
 import type * as sdk from "../../mcsdk/src/types.ts";
@@ -99,6 +99,11 @@ export class Game {
 
 	async close(): Promise<void> {
 		await this.port.close?.();
+	}
+
+	/** The bridge's control session the game took at `start`; null before. */
+	get controlSession(): ControlSessionId | null {
+		return this.input.inspect().session;
 	}
 
 	/** Takes the bridge's control session, which fences every earlier one and releases whatever it held. */

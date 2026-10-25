@@ -579,7 +579,7 @@ def read_run(run_dir: Path, eval_dir: Path) -> Run:
     result = _json(eval_dir / "result.json")
     started_at = ms(manifest["startedAt"])
     blobs = records / "blobs"
-    commands = read_bash(records / "bash", records / "workspace", manifest["status"] == "finished")
+    commands = read_bash(records / "bash", records / "workspace", manifest["status"] != "running")
     by_span = {command["span"]: command["id"] for command in commands}
     traced = read_trace(run_dir / "control" / "trace.jsonl", blobs)
     for moment in traced:

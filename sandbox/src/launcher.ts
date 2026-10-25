@@ -76,7 +76,17 @@ export type SandboxSpec = {
 	readonly interactive: boolean;
 	readonly image: ImageRef;
 	readonly command: readonly string[];
+	/** The run the container belongs to, as its `lamo.run` label: what `removeRunContainers` finds it by after the runtime died. */
+	readonly run?: RunLabel;
 };
+
+/** The `lamo.run` label of a run's containers: 16 hex digits of the sha256 of its run directory. */
+export type RunLabel = Brand<string, "RunLabel">;
+
+const RUN_LABEL_KEY = "lamo.run";
+
+// SAFETY: the label is hex digits of a hash.
+export const runLabel = (runDir: string): RunLabel => new Bun.CryptoHasher("sha256").update(runDir).digest("hex").slice(0, 16) as RunLabel;
 
 /** The name the launcher gives a container, so that it can kill it: `lamo-sandbox-` and 16 hex digits. */
 export type ContainerName = Brand<string, "ContainerName">;
@@ -136,7 +146,7 @@ const FIXED_FLAGS: readonly string[] = [
 const CONFIG_FILES = { containers: "containers.conf", storage: "storage.conf", registries: "registries.conf", mounts: "mounts.conf", seccomp: "seccomp.json", hooks: "hooks.d" } as const;
 
 /**
- * The whole podman command line. Every flag but the five host paths, the config directory, the container's name and `--interactive` is a constant; the command comes after the image so it cannot be read as an option.
+ * The whole podman command line. Every flag but the five host paths, the config directory, the container's name, its run label and `--interactive` is a constant; the command comes after the image so it cannot be read as an option.
  * The namespaces and the proxy are set on the command line, which beats PODMAN_USERNS and the caller's proxy variables.
  * In rootless podman `--userns host` is the user's own user namespace: container root is the host user and every other uid is a subordinate one, which is why the process runs as 1000.
  * `--default-mounts-file` names the launcher's empty mounts.conf, so no system or user mounts.conf adds a mount; containers.conf cannot set it.
@@ -162,6 +172,7 @@ export const podmanArgs = (spec: SandboxSpec, configDir: HostPath, name: Contain
 	"--mount",
 	`type=bind,source=${spec.brokerSocket},target=${BROKER_SOCKET_MOUNT}`,
 	...(spec.interactive ? ["--interactive"] : []),
+	...(spec.run === undefined ? [] : ["--label", `${RUN_LABEL_KEY}=${spec.run}`]),
 	spec.image,
 	...spec.command,
 ];
@@ -465,6 +476,23 @@ export const unshare = async (command: readonly string[], env: NodeJS.ProcessEnv
 	rmSync(prepared.value.configDir, { recursive: true, force: true });
 
 	return output;
+};
+
+/** Removes every container of the run labelled `run`, running or not, after the checks of `checkPodman`, and answers their names. Removing none is no error, so a second call changes nothing. */
+export const removeRunContainers = async (run: RunLabel, env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string[], Refused>> => {
+	const prepared = await preparePodman(env, stateRoot);
+
+	if (prepared.isErr()) return Result.err(prepared.error);
+	const { podman, configDir } = prepared.value;
+	const listed = await podmanOutput(podman, prepared.value.env, ["ps", "--all", "--filter", `label=${RUN_LABEL_KEY}=${run}`, "--format", "{{.Names}}"]);
+	const found = listed.map((text) => text.split("\n").filter((name) => name !== ""));
+	const removed: Result<string, Refused> = found.isOk() && found.value.length > 0 ? await podmanOutput(podman, prepared.value.env, ["rm", "--force", "--ignore", "--time", "0", ...found.value]) : Result.ok("");
+
+	rmSync(configDir, { recursive: true, force: true });
+
+	if (found.isErr()) return Result.err(found.error);
+
+	return removed.isErr() ? Result.err(removed.error) : Result.ok(found.value);
 };
 
 /**

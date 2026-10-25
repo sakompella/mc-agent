@@ -3,7 +3,7 @@ import type { Context, JsonValue } from "@earendil-works/chord";
 import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
 import { type CompactionPolicy, createRegistry, defineDoc, defineExtension, defineTool, GenerationTask, Harness, hook, type ModelRef, type Storage, type ConversationId, type ToolExecutionApi, type ToolExecutionResult, type ToolRegistration, ToolTask } from "@earendil-works/pi-durable";
 import { createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
-import { Result } from "better-result";
+import { Result, TaggedError } from "better-result";
 import { writeFileSync } from "node:fs";
 import { Value } from "typebox/value";
 import { type Static, type TObject, type TSchema, type TString, Type } from "typebox";
@@ -13,6 +13,7 @@ import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bas
 import type { ForkTask } from "./fork.ts";
 import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
+import { once, runSteps, type Step, type StepFailure } from "./steps.ts";
 import { type Json, spanId } from "./trace.ts";
 import type { ToolName } from "./tool-names.ts";
 
@@ -112,8 +113,8 @@ export type MainLoopOptions = {
 export type MainLoop = {
 	/** Puts an event into the main conversation. It steers a run in progress, or starts one. */
 	deliver(event: MainLoopEvent): Promise<void>;
-	/** Stops the event intake and the conversation, killing a bash command it waits on, and writes the conversation's text export into the records. */
-	stop(): Promise<void>;
+	/** Stops the event intake and the conversation, killing a bash command it waits on, and writes the conversation's text export into the records: every step, whatever became of the others. Answers the steps that failed; a second call answers the same. */
+	stop(): Promise<StepFailure[]>;
 };
 
 /** One line of the text export per message, in order. */
@@ -127,12 +128,26 @@ const exportLines = (message: Message): string[] => {
 	return message.content.map((block) => (block.type === "text" ? `[assistant] ${block.text}` : block.type === "thinking" ? `[thinking] ${block.thinking}` : `[call ${block.name}] ${JSON.stringify(block.arguments)}`));
 };
 
+/** The main loop failed part way through opening: why, and the cleanup steps of what had opened that failed in turn. */
+export class MainLoopNotOpened extends TaggedError("MainLoopNotOpened")<{ message: string; cause: unknown; failures: StepFailure[] }> {}
+
 /**
  * The programming agent's main loop (ADR-0042): one durable pi-durable conversation whose tools act in its sandbox environment.
  * User messages, chat from the game, the ends of bash commands and deaths are put into it as events while it works. A before-tool hook applies the conversation's tool policy.
  * Every reply is a `turn` line of the trace and every tool call a `tool-call` line under it; a bash command hangs under the call that started it.
  */
 export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> => {
+	const opened: Step[] = [];
+
+	try {
+		return await openSteps(options, opened);
+	} catch (error) {
+		throw new MainLoopNotOpened({ message: error instanceof Error ? error.message : String(error), cause: error, failures: await runSteps(opened.toReversed()) });
+	}
+};
+
+/** Opens the main loop, adding the cleanup of each part to `opened` as it opens, so a failure part way closes what had opened. */
+const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<MainLoop> => {
 	const { runtime } = options;
 	let turn: string | null = null;
 	const forkTurns = new Map<ConversationId, string>();
@@ -192,6 +207,8 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 	const deliver = async (event: MainLoopEvent): Promise<void> => void (await submit(event));
 
 	let env = await options.startEnv();
+
+	opened.push({ name: "environment", run: () => env.cleanup(context) });
 	let restarts = 0;
 	let restarting: Promise<SandboxEnv> | null = null;
 
@@ -357,6 +374,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 	);
 
 	const harness = await Harness.open(options.storage, { models: options.models, registry, settings: { compaction: COMPACTION, toolExecution: "sequential" }, env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : forkEnvs.get(conversationId)) }, context);
+	opened.push({ name: "harness", run: () => harness.close(context) });
 	const root = await harness.root(context, { agent: { model: options.model, thinkingLevel: "medium", instructions: options.instructions, tools } });
 
 	await root.commit(async (tx) => {
@@ -410,6 +428,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		const work = runFork(task).catch(async () => runtime.forkAnswer(task.fork, { ok: false, error: "the fork failed" })).finally(() => activeForks.delete(work));
 		activeForks.add(work);
 	});
+	opened.push({ name: "fork intake", run: () => runtime.forks.listen(null) });
 	let reading = true;
 	const head = await runtime.events.read(null, 0);
 
@@ -432,21 +451,28 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 
 	return {
 		deliver,
-		stop: async () => {
+		stop: once(() => {
 			open = false;
 			reading = false;
 			runtime.forks.listen(null);
 			runtime.deaths.listen(null);
-			await intake;
-			await root.abort(context);
-			await bash.stop();
-			await env.cleanup(context);
-			await Promise.all([...forkConversations].map((fork) => fork.abort(context)));
-			await Promise.all(activeForks);
-			const view = await root.context(context);
 
-			writeFileSync(runtime.layout.conversation, `${view.entries.flatMap((entry) => (entry.model ?? []).flatMap(exportLines)).join("\n")}\n`, { mode: 0o600 });
-			await harness.close(context);
-		},
+			return runSteps([
+				{ name: "chat intake", run: () => intake },
+				{ name: "conversation", run: () => root.abort(context) },
+				{ name: "bash commands", run: () => bash.stop() },
+				{ name: "environment", run: () => env.cleanup(context) },
+				{ name: "forks", run: async () => { await Promise.all([...forkConversations].map((fork) => fork.abort(context))); await Promise.all(activeForks); } },
+				{
+					name: "conversation export",
+					run: async () => {
+						const view = await root.context(context);
+
+						writeFileSync(runtime.layout.conversation, `${view.entries.flatMap((entry) => (entry.model ?? []).flatMap(exportLines)).join("\n")}\n`, { mode: 0o600 });
+					},
+				},
+				{ name: "harness", run: () => harness.close(context) },
+			]);
+		}),
 	};
 };

@@ -1,6 +1,7 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { RateLimitPolicy } from "./models/rate-limit.ts";
+import type { StepFailure } from "./steps.ts";
 import type { Json } from "./trace.ts";
 
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -10,11 +11,14 @@ export const TRACE_SCHEMA = 1;
 
 export type ModelTable = Record<string, { route: string; model: string }>;
 
-/** What a run says about itself (#77), in `records/manifest.json`: written when it starts, with status `running`, and again when it ends. */
+/**
+ * What a run says about itself (#77), in `records/manifest.json`: written when it starts, with status `running`, and again when it ends, `finished`, with the cleanup steps that failed.
+ * `reconcile` marks a run whose runtime died `interrupted`.
+ */
 export type Manifest = {
 	run: string;
 	traceSchema: number;
-	status: "running" | "finished";
+	status: "running" | "finished" | "interrupted";
 	startedAt: string;
 	endedAt: string | null;
 	/** What ran the run: the programming agent's main loop, or `program run`. */
@@ -38,6 +42,8 @@ export type Manifest = {
 	pause: RateLimitPolicy;
 	objective: string;
 	outcome: Json | null;
+	/** The cleanup steps that failed when the run stopped; empty before. */
+	stopFailures: readonly StepFailure[];
 };
 
 /** What the caller knows of a run that the runtime cannot find out itself. */
