@@ -15,7 +15,7 @@ import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from
  */
 export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit"> & { objective: string; model: string; seconds: number; set: Manifest["set"]; disabled: readonly ToolName[]; startEnv?: (layout: RunLayout) => Promise<SandboxEnv>; startForkEnv?: (layout: RunLayout) => Promise<SandboxEnv> };
 
-/** The main conversation's environment: a kept sandbox container on the run's workspace, docs, SDK and broker socket. */
+/** One conversation's environment: a kept sandbox container on the run's workspace, docs, SDK and selected broker socket. */
 export const containerEnv =
 	(runsRoot: string, image: ImageRef, capability: "main" | "fork") =>
 	async (layout: RunLayout): Promise<ContainerExecutionEnv> =>

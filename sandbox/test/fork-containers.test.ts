@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall, fauxText } from "@earendil-works/pi-ai";
+import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall, fauxText, type ToolResultMessage } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { connect } from "../../mcsdk/src/client.ts";
 import { containerEnv } from "../src/agent.ts";
@@ -51,6 +51,7 @@ test.skipIf(!available)("fork containers share work, isolate tmp, refuse raw con
 	const faux = fauxProvider({ provider: "fork-container", models: [{ id: "faux", input: ["text"] }] });
 	const models = createModels();
 	const envs: ContainerExecutionEnv[] = [];
+	const fileResults: ToolResultMessage[] = [];
 	let result = "";
 	let zombieTurns = 0;
 
@@ -86,7 +87,7 @@ socket.write(JSON.stringify(requests[index++]) + "\n");
 			zombieTurns++;
 			await Bun.sleep(300);
 
-			return fauxAssistantMessage([fauxToolCall("say", { text: "zombie chat" }), fauxToolCall("repl_eval", { code: 'const { mcsdk } = await import("mcsdk"); await mcsdk.core.takeControl()', takeControl: true })], { stopReason: "toolUse" });
+			return fauxAssistantMessage([fauxToolCall("write", { path: "zombie-escaped", content: "bad" }), fauxToolCall("bash", { command: "say zombie-chat" })], { stopReason: "toolUse" });
 		}
 
 		if (last?.role === "toolResult" && JSON.stringify(ctx.messages).includes("cleanup-task")) {
@@ -98,11 +99,35 @@ socket.write(JSON.stringify(requests[index++]) + "\n");
 			return fauxAssistantMessage(fauxText("cancelled"), { stopReason: "aborted" });
 		}
 
+		if (last?.role === "toolResult" && JSON.stringify(ctx.messages).includes("write-task")) {
+			fileResults.push(last);
+
+			if (last.toolName === "write") return fauxAssistantMessage([fauxToolCall("read", { path: "fork-written" })], { stopReason: "toolUse" });
+
+			return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "written" })], { stopReason: "toolUse" });
+		}
+
+		if (last?.role === "toolResult" && JSON.stringify(ctx.messages).includes("files-task")) {
+			fileResults.push(last);
+
+			if (fileResults.length === 1) return fauxAssistantMessage([fauxToolCall("edit", { path: "/tmp/fork-file", oldText: "walnut", newText: "oak" })], { stopReason: "toolUse" });
+
+			if (fileResults.length === 2) return fauxAssistantMessage([fauxToolCall("read", { path: "crop.png" })], { stopReason: "toolUse" });
+
+			if (fileResults.length === 3) return fauxAssistantMessage([fauxToolCall("write", { path: "not-selected", content: "bad" })], { stopReason: "toolUse" });
+
+			return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "files checked" })], { stopReason: "toolUse" });
+		}
+
 		if (last?.role === "toolResult") {
 			result = JSON.stringify(last);
 
 			return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "checked" })], { stopReason: "toolUse" });
 		}
+
+		if (JSON.stringify(ctx.messages).includes("write-task")) return fauxAssistantMessage([fauxToolCall("write", { path: "fork-written", content: "birch" })], { stopReason: "toolUse" });
+
+		if (JSON.stringify(ctx.messages).includes("files-task")) return fauxAssistantMessage([fauxToolCall("read", { path: "/tmp/fork-file" })], { stopReason: "toolUse" });
 
 		if (JSON.stringify(ctx.messages).includes("zombie-task")) return fauxAssistantMessage([fauxToolCall("bash", { command: "sleep 300", async: true })], { stopReason: "toolUse" });
 
@@ -118,6 +143,7 @@ socket.write(JSON.stringify(requests[index++]) + "\n");
 	const start = async (socket: string) => {
 		const env = await containerEnv(run.root, imageRef(IMAGE).unwrap(), socket === run.runtime.layout.socket ? "main" : "fork")(run.runtime.layout);
 
+		if (socket === run.runtime.layout.forkSocket) await env.writeFile("/tmp/fork-file", "walnut", BACKGROUND_CONTEXT);
 		envs.push(env);
 
 		return env;
@@ -127,7 +153,10 @@ socket.write(JSON.stringify(requests[index++]) + "\n");
 	const mainEnv = await start(run.runtime.layout.socket);
 	await mainEnv.exec("echo main > /tmp/main-only; echo shared-workspace > shared", undefined, BACKGROUND_CONTEXT);
 	await mainEnv.writeFile("raw.ts", raw, BACKGROUND_CONTEXT);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-container", modelId: "faux" }, alias: "main", instructions: "Play.", disabled: [], startEnv: async () => mainEnv, startForkEnv: () => start(run.runtime.layout.forkSocket) });
+	const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3foAAAAASUVORK5CYII=", "base64");
+
+	await mainEnv.writeFile("crop.png", png, BACKGROUND_CONTEXT);
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-container", modelId: "faux" }, alias: "main", instructions: "Play.", disabled: ["edit"], startEnv: async () => mainEnv, startForkEnv: () => start(run.runtime.layout.forkSocket) });
 
 	try {
 		await loop.deliver({ kind: "user", text: "hello" });
@@ -143,10 +172,24 @@ socket.write(JSON.stringify(requests[index++]) + "\n");
 		expect(await sdk.core.control.status()).toEqual({ ok: true, value: { held: true } });
 		expect(run.sim.chat.sent).toEqual([]);
 
+		expect(await sdk.mind.fork({ task: "files-task", tools: ["read", "edit"] })).toEqual({ ok: true, value: "files checked" });
+		expect(JSON.stringify(fileResults[0]?.content)).toContain("walnut");
+		expect(fileResults[1]?.isError).toBe(true);
+		expect(JSON.stringify(fileResults[1]?.content)).toContain("ToolDisabled");
+		expect(fileResults[2]?.content).toContainEqual({ type: "image", mimeType: "image/png", data: png.toString("base64") });
+		expect(fileResults[3]?.isError).toBe(true);
+		expect(JSON.stringify(fileResults[3]?.content)).toContain("ToolDisabled");
+		expect(await mainEnv.exists("not-selected", BACKGROUND_CONTEXT)).toMatchObject({ ok: true, value: false });
+		expect(await mainEnv.exists("/tmp/fork-file", BACKGROUND_CONTEXT)).toMatchObject({ ok: true, value: false });
+
+		expect(await sdk.mind.fork({ task: "write-task", tools: ["read", "write"] })).toEqual({ ok: true, value: "written" });
+		expect(await mainEnv.readTextFile("fork-written", BACKGROUND_CONTEXT)).toMatchObject({ ok: true, value: "birch" });
+
 		expect(await sdk.mind.fork({ task: "zombie-task", tools: ["bash"] })).toEqual({ ok: true, value: "checked" });
 		await until(() => envs.at(-1)?.closed === true);
 		await Bun.sleep(500);
 		expect(zombieTurns).toBe(0);
+		expect(await mainEnv.exists("zombie-escaped", BACKGROUND_CONTEXT)).toMatchObject({ ok: true, value: false });
 		expect(run.sim.chat.sent).toEqual([]);
 		expect(await sdk.core.control.status()).toEqual({ ok: true, value: { held: true } });
 		const forkExecutions = readTrace(run.runtime.layout.trace).filter((line) => line.kind === "execution" && line.attrs.socket === "fork");

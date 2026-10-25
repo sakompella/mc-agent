@@ -1,6 +1,6 @@
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall, fauxText, type ToolResultMessage } from "@earendil-works/pi-ai";
@@ -131,7 +131,7 @@ test("SDK mind.fork sees committed main history, returns through fork.answer, an
 	};
 
 	faux.setResponses([respond]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-test", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: ["papercut"] });
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-test", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: ["edit"] });
 
 	try {
 		await loop.deliver({ kind: "user", text: "remember walnut" });
@@ -273,3 +273,52 @@ test("property: an already-cancelled reflex cannot dispatch any move for any val
 		expect(run.lines().some((line) => line.name === "move" || line.name === "decision.query")).toBe(false);
 	} finally { await run.stop(); }
 });
+
+for (const disableRead of [false, true]) test(`fork file tools edit shared files and ${disableRead ? "inherit disabled" : "read"} images`, async () => {
+	const run = await simRuntime();
+	const faux = fauxProvider({ provider: "fork-files", models: [{ id: "faux", input: ["text", "image"] }] });
+	const models = createModels();
+	const results: ToolResultMessage[] = [];
+	const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3foAAAAASUVORK5CYII=", "base64");
+
+	models.setProvider(faux.provider);
+	writeFileSync(join(run.runtime.layout.workspace, "crop.png"), png);
+
+	const respond: Parameters<typeof faux.setResponses>[0][number] = (ctx) => {
+		faux.appendResponses([respond]);
+		const last = ctx.messages.at(-1);
+
+		if (last?.role === "toolResult") {
+			results.push(last);
+
+			if (results.length === 1) return fauxAssistantMessage([fauxToolCall("edit", { path: "note", oldText: "walnut", newText: "oak" })], { stopReason: "toolUse" });
+
+			if (results.length === 2) return fauxAssistantMessage([fauxToolCall("read", { path: "crop.png" })], { stopReason: "toolUse" });
+
+			return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "done" })], { stopReason: "toolUse" });
+		}
+
+		if (JSON.stringify(ctx.messages).includes("file-task")) return fauxAssistantMessage([fauxToolCall("write", { path: "note", content: "walnut" })], { stopReason: "toolUse" });
+
+		return fauxAssistantMessage(fauxText("ready"));
+	};
+
+	faux.setResponses([respond]);
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-files", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: disableRead ? ["read"] : [] });
+
+	try {
+		await loop.deliver({ kind: "user", text: "hello" });
+		const sdk = connect(run.runtime.layout.socket);
+
+		expect(await sdk.mind.fork({ task: "file-task", tools: ["read", "write", "edit"] })).toEqual({ ok: true, value: "done" });
+		expect(readFileSync(join(run.runtime.layout.workspace, "note"), "utf8")).toBe("oak");
+		expect(results[0]?.isError).toBe(false);
+		expect(results[1]?.isError).toBe(false);
+		expect(results[2]?.isError).toBe(disableRead);
+
+		if (disableRead) {
+			expect(JSON.stringify(results[2]?.content)).toContain("ToolDisabled");
+			expect(results[2]?.content.some((block) => block.type === "image")).toBe(false);
+		} else expect(results[2]?.content).toContainEqual({ type: "image", mimeType: "image/png", data: png.toString("base64") });
+	} finally { await loop.stop(); await run.stop(); }
+}, 30000);

@@ -361,10 +361,9 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 
 						const fork = forkTasks.get(api.conversationId);
 						const endedFork = api.conversationId !== root.id && (fork === undefined || finishedForks.has(api.conversationId));
-						const legacyTool = api.conversationId !== root.id && !["parallel", "bash", "fork_answer"].includes(call.name);
 						const notSelected = fork !== undefined && call.name !== "fork_answer" && !(fork.tools ?? []).some((name) => name === call.name);
 
-						if (!endedFork && !legacyTool && !notSelected && !(policy?.disabled ?? []).some((name) => name === call.name)) return undefined;
+						if (!endedFork && !notSelected && !(policy?.disabled ?? []).some((name) => name === call.name)) return undefined;
 						const at = new Date().toISOString();
 
 						await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? turn, kind: "tool-call", name: call.name, start: at, end: at, status: "refused", attrs: { error: "ToolDisabled", reason: endedFork ? "fork-ended-or-missing" : "tool-policy", conversation: api.conversationId } });
@@ -415,7 +414,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 			return;
 		}
 
-		const fork = await root.fork(at, { ownership: { kind: "ownerless" }, agent: { tools: [...tools, answerTool] } }, context);
+		const fork = await root.fork(at, { ownership: { kind: "ownerless" }, agent: { tools: [...tools.filter((entry) => ["read", "write", "edit", "bash", "parallel"].includes(entry.name)), answerTool] } }, context);
 
 		if (options.startForkEnv === undefined) throw new Error("fork environment is not configured");
 		const forkEnv = await options.startForkEnv();
