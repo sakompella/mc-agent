@@ -189,7 +189,7 @@ export const SIM_ABOUT: RunAbout = { harness: "program-run", objective: "a test"
 export type SimRuntime = { root: string; sim: GameSim; runtime: Runtime; write: (program: string, source: string) => void; stop: () => Promise<void>; remove: () => void };
 
 /** A runtime against the game simulator playing `world` in real time, with the model table, route variables and switches in `more`, and every frame `framePng` when given. Programs import `mcsdk` through a `node_modules` beside the run. */
-export const simRuntime = async (more: Partial<Pick<RuntimeOptions, "aiConfig" | "env" | "about" | "rateLimitPolicy" | "onRateLimit" | "autoRespawn">> = {}, world: World = new World(), framePng?: Uint8Array): Promise<SimRuntime> => {
+export const simRuntime = async (more: Partial<Pick<RuntimeOptions, "aiConfig" | "env" | "about" | "rateLimitPolicy" | "onRateLimit" | "autoRespawn" | "knowledgeSeed" | "unshare">> = {}, world: World = new World(), framePng?: Uint8Array): Promise<SimRuntime> => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
 
 	mkdirSync(join(root, "node_modules"));

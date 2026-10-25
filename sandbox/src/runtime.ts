@@ -15,6 +15,7 @@ import { createForks, type Forks } from "./fork.ts";
 import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
 import type { ImageRead } from "./workspace-image.ts";
 import { Game } from "./game.ts";
+import { prepareKnowledge } from "./knowledge.ts";
 import { imageId, type ImageRef, type Refused, unshare } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
 import { LOG_LIMITS, type Papercut, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
@@ -31,6 +32,8 @@ const PACKAGE = resolve(import.meta.dir, "..");
 const TSRS = join(PACKAGE, "node_modules", ".bin", "tsrs");
 
 const COPY_TREE = resolve(import.meta.dir, "copy-tree.ts");
+
+const KNOWLEDGE = resolve(import.meta.dir, "knowledge.ts");
 
 const WORKSPACE_IMAGE = resolve(import.meta.dir, "workspace-image.ts");
 
@@ -113,8 +116,9 @@ export type InspectImage = (image: ImageRef) => Promise<Result<string, Refused>>
  * `about` is what the manifest says of the run that the runtime cannot find out itself.
  * `rateLimitPolicy` bounds the waits of the run's rate-limit pause, and `onRateLimit` hears when the pause has held input back, when it ended and when it was given up on.
  * `autoRespawn` (default on) has the broker press respawn shortly after each death; off, agent code presses it itself.
+ * `knowledgeSeed` names a directory whose `skills` and `wiki` folders fill the workspace's own, copied as root of the containers' user namespace; without it they start empty.
  */
-export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; unshare?: Unshare; inspectImage?: InspectImage; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>; autoRespawn?: boolean };
+export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; unshare?: Unshare; inspectImage?: InspectImage; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>; autoRespawn?: boolean; knowledgeSeed?: string };
 
 /** The runtime of one run: its directory, the broker the sandbox's executions talk to, and what the main loop needs beside them. */
 export type Runtime = {
@@ -169,6 +173,15 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	});
 
 	if (made.isErr()) return fail(`cannot make the run directory ${layout.dir}: ${String(made.error)}`);
+	const unshareCommand: Unshare = options.unshare ?? ((command) => unshare(command));
+
+	const seeded =
+		options.knowledgeSeed === undefined
+			? Result.try(() => prepareKnowledge(layout.workspace, null))
+			: (await unshareCommand([process.execPath, KNOWLEDGE, resolve(options.knowledgeSeed), layout.workspace])).andThen((text) => Result.try(() => String(JSON.parse(text))));
+
+	if (seeded.isErr()) return fail(`cannot make the knowledge folders ${options.knowledgeSeed === undefined ? "" : `from the seed ${options.knowledgeSeed}: `}${String(seeded.error)}`);
+	const seedSha256 = seeded.value;
 	const { aiConfig, about, autoRespawn = true } = options;
 	const inspected = await (options.inspectImage ?? ((image) => imageId(image)))(options.image);
 	const config = aiConfig === undefined ? undefined : Value.Check(AiConfig, aiConfig) ? aiConfig : null;
@@ -184,6 +197,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		versions: hostVersions(options.image, inspected.isOk() ? inspected.value : null),
 		world: { seed: null, scene: null, snapshot: null },
 		set: about.set,
+		knowledge: { seedSha256 },
 		switches: { heightGrid: false, crosshair: false, entities: false, pngLevel: null, autoRespawn },
 		models: config?.aliases ?? {},
 		mainModel: about.mainModel,
@@ -251,8 +265,6 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 		return failed(`the game's control session: ${started.error.message}`);
 	}
-
-	const unshareCommand: Unshare = options.unshare ?? ((command) => unshare(command));
 
 	// SAFETY: workspace-image.ts prints one ImageRead as JSON.
 	const images = createImages(async (path) => (await unshareCommand([process.execPath, WORKSPACE_IMAGE, layout.workspace, path])).andThen((text) => Result.try(() => JSON.parse(text) as ImageRead)).unwrapOr<ImageRead>({ ok: false, reason: "unreadable" }));

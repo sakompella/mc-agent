@@ -166,6 +166,7 @@ class AgentSettings(TypedDict):
     resources: dict | None  # the manifest's limits: spend, model calls in flight, log size, time cap
     pause: dict | None  # the rate-limit pause policy
     switches: dict | None
+    knowledge: dict | None  # {"seedSha256": ...}: the sha256 of what /work/skills and /work/wiki started with, null when empty
     args: list[str]
 
 
@@ -313,6 +314,7 @@ def agent_settings(manifest: dict, args: list[str]) -> AgentSettings:
         resources=manifest.get("limits"),
         pause=manifest.get("pause"),
         switches=manifest.get("switches"),
+        knowledge=manifest.get("knowledge"),
         args=args,
     )
 

@@ -106,7 +106,7 @@ class Written(AgentSandbox):
         self.assertEqual(description["agent"], {
             "image_id": "5a1db0c4", "models": {"main": "claude/claude-opus-5-5"}, "main_model": "main", "tools": {"available": ["bash", "say"], "disabled": ["say"]},
             "resources": {"spendUsd": 5, "timeCapS": 600}, "pause": {"firstWaitMs": 2000, "maxWaitMs": 60000, "maxPauseMs": 900000},
-            "switches": {"heightGrid": False, "crosshair": True, "entities": False, "pngLevel": None}, "args": ["--disable-tool", "say"],
+            "switches": {"heightGrid": False, "crosshair": True, "entities": False, "pngLevel": None}, "knowledge": {"seedSha256": None}, "args": ["--disable-tool", "say"],
         })
         self.assertEqual((description["set"], description["verifier"], description["restoration"]["method"]), (run.SET.name, early_game.VERIFIER, "region-clone"))
         self.assertEqual(run_record.unknown(description), [])
@@ -163,7 +163,7 @@ def described(set_name: str = "lamo", agent: dict | None = None, **client) -> ru
         client=run_record.Client(machine="hp", minecraft="1.21.11", mod="0.1.0", mod_sha256="cd34", renderer="OpenGL / NVE7 / Mesa", frame={"width": 854, "height": 480}, fov=90) | client,  # type: ignore[typeddict-item]
         agent=run_record.AgentSettings(
             image_id="5a1db0c4", models={"main": "claude/claude-opus-5-5"}, main_model="main", tools={"available": ["bash"], "disabled": []},
-            resources={"spendUsd": 5}, pause={"maxPauseMs": 900000}, switches={"heightGrid": False, "pngLevel": None}, args=[],
+            resources={"spendUsd": 5}, pause={"maxPauseMs": 900000}, switches={"heightGrid": False, "pngLevel": None}, knowledge={"seedSha256": None}, args=[],
         ) | (agent or {}),  # type: ignore[typeddict-item]
         verifier="early_game-0123456789ab",
         restoration=run_record.Restoration(method="region-clone", region=[0, 0, 0, 1, 1, 1], world_settings=["time set noon"]),
@@ -234,10 +234,11 @@ class History(unittest.TestCase):
             record("e", "aaaaaaaaaaaa", "2026-10-24T13:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}}, renderer="Metal / Apple M4")),
             record("f", "aaaaaaaaaaaa", "2026-10-24T14:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}}, fov=70)),
             record("g", "aaaaaaaaaaaa", "2026-10-24T15:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}}, mod_sha256="ef56")),
+            record("h", "aaaaaaaaaaaa", "2026-10-24T16:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}, "knowledge": {"seedSha256": "ab" * 32}})),
         )
         rows = table("early_game-3/pickaxe", "--runs", str(runs))
-        self.assertEqual([row[5] for row in rows[1:]], ["2", "1", "1", "1", "1", "1"])
-        self.assertEqual(len({row[3] for row in rows[1:]}), 6)
+        self.assertEqual([row[5] for row in rows[1:]], ["2", "1", "1", "1", "1", "1", "1"])
+        self.assertEqual(len({row[3] for row in rows[1:]}), 7)
         self.assertEqual(len({row[0] for row in rows[1:]}), 1)
 
     def test_a_run_whose_description_is_missing_or_partly_unknown_is_a_row_of_its_own(self):

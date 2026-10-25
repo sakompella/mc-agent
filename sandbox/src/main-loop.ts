@@ -76,7 +76,7 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 	return [
 		`You are a player in Minecraft${options.player === null ? "" : `, named ${options.player}`}. You act in the game by writing and running TypeScript.`,
 		"Your tools are read, write, edit and bash, which act in a sandbox with no network, and parallel, which runs several tool calls at once. read shows a PNG, JPEG, GIF or WebP file as an image.",
-		"The workspace is /work. What you write there stays for the whole run. A program is a .ts file there, run with `bun run` from bash.",
+		"The workspace is /work. What you write there stays for the whole run. A program is a .ts file there, run with `bun run` from bash. /work/skills and /work/wiki are folders of your own.",
 		"Code imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its documentation is at /docs in the sandbox: README.md, and the package's declarations with their doc comments in api/.",
 		"One command is on the sandbox's PATH beside the shell's: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` files a papercut report for the user about something in the SDK or the harness that got in your way. You cannot read reports back.",
 		`Model aliases for mcsdk.llm.generate: ${named("llm")}. For mcsdk.decision.query: ${named("decision")}.`,
