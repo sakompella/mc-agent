@@ -61,6 +61,12 @@ class SetFileTests(unittest.TestCase):
         named = self.load("lamo_b", site_env.selected)
         self.assertEqual((named.name, named.player, named.bridge_url, named.bridge_token_file), ("lamo_b", "lamo_b", "http://127.0.0.1:8767", Path("/t/b.token")))
 
+    def test_the_sets_are_the_default_and_each_set_file(self):
+        self.assertEqual(site_env.names(), ["lamo", "lamo_b", "lamo_c"])
+
+    def test_a_set_by_name_ignores_lamo_set(self):
+        self.assertEqual(self.load("lamo_b", lambda: site_env.named("lamo")), self.load(None, site_env.selected))
+
     def test_a_named_set_without_its_bridge_settings_stops_with_their_names(self):
         with self.assertRaisesRegex(SystemExit, "MC_CLIENT_TOKEN_FILE"):
             self.load("lamo_c", site_env.selected)
