@@ -25,42 +25,28 @@ class CrosshairReport(val name: String?, val blocks: Int?) {
     fun json(): String = KEEPING_NULLS.toJson(wire())
 }
 
-/** Where an entity is across the screen, in fifths of its width. */
-enum class Across(val text: String) {
-    FAR_LEFT("far left"), LEFT("left"), CENTRE("centre"), RIGHT("right"), FAR_RIGHT("far right");
-
-    companion object {
-        /** [x] is a normalized device coordinate, -1 at the left edge to 1 at the right. */
-        fun at(x: Double) = entries[floor((x + 1) / 2 * entries.size).toInt().coerceIn(0, entries.size - 1)]
+/**
+ * The part of the frame an entity's seen points span: fractions of the frame's width and height from its top left, as a click names a
+ * point. How big it is gives the entity's apparent size.
+ */
+class ScreenBox(val left: Double, val top: Double, val right: Double, val bottom: Double) {
+    init {
+        require(left in 0.0..right && right <= 1.0 && top in 0.0..bottom && bottom <= 1.0) { "not a box inside the frame: $left $top $right $bottom" }
     }
+
+    fun wire(): Map<String, Double> = mapOf("left" to left, "top" to top, "right" to right, "bottom" to bottom)
 }
 
-/** Where an entity is down the screen, in thirds of its height. */
-enum class Height(val text: String) {
-    HIGH("high"), MIDDLE("middle"), LOW("low");
-
-    companion object {
-        /** [y] is a normalized device coordinate, 1 at the top edge to -1 at the bottom. */
-        fun at(y: Double) = entries[floor((1 - y) / 2 * entries.size).toInt().coerceIn(0, entries.size - 1)]
-    }
-}
-
-/** One entity in view: its kind (the entity type's display name), where it is on the screen and its distance in whole blocks up to [Sight.NEAR]. */
-class SightedEntity(val kind: String, val across: Across, val height: Height, val blocks: Int?) {
+/** One entity in view: its kind (the entity type's display name) and the box of the frame its seen part spans. */
+class SightedEntity(val kind: String, val box: ScreenBox) {
     init {
         require(Sight.isName(kind)) { "not a display name: $kind" }
-        require(blocks == null || blocks in 1..Sight.NEAR) { "a distance is whole blocks from 1 to ${Sight.NEAR}" }
     }
 
-    fun wire(): Map<String, Any> = buildMap {
-        put("kind", kind)
-        put("across", across.text)
-        put("height", height.text)
-        blocks?.let { put("blocks", it) }
-    }
+    fun wire(): Map<String, Any> = mapOf("kind" to kind, "box" to box.wire())
 }
 
-/** What GET /entities may say (ADR-0030, entities in view): at most [Sight.MAX_ENTITIES] entities, nearest first. The whole allow-list. */
+/** What GET /entities may say (ADR-0030, entities in view): at most [Sight.MAX_ENTITIES] entities, the largest box first. The whole allow-list. */
 class EntitiesReport(val entities: List<SightedEntity>) {
     init {
         require(entities.size <= Sight.MAX_ENTITIES) { "at most ${Sight.MAX_ENTITIES} entities" }
@@ -77,7 +63,7 @@ class Candidate(val kind: String, val box: Box, val drawn: Boolean)
  * [SightReader] is the glue.
  */
 object Sight {
-    /** Past this many whole blocks a read gives no distance (ADR-0030; about three times a player's build reach). */
+    /** Past this many whole blocks the crosshair gives no distance (ADR-0030; about three times a player's build reach). */
     const val NEAR = 12
 
     const val MAX_ENTITIES = 8
@@ -104,28 +90,28 @@ object Sight {
     }
 
     /**
-     * The entities in view, nearest first. An entity is in view when some sample point on its box is on the screen, not under [mask], and
-     * in line of sight from the eye: not behind a block of [world] that occludes or collides ([BlockView.sightBlocker]). Where it is on the screen is the centre of the extent of
+     * The entities in view, the largest box first. An entity is in view when some sample point on its box is on the screen, not under [mask],
+     * and in line of sight from the eye: not behind a block of [world] that occludes or collides ([BlockView.sightBlocker]). Its box spans
      * those visible points. Entities beyond [range] (how far the frame draws) and entities the player is not shown are left out.
      */
     fun entities(view: FrameView, world: VoxelWorld, mask: ScreenMask, candidates: List<Candidate>, range: Double): EntitiesReport {
         val blockers = VoxelWorld { x, y, z -> world.at(x, y, z).sightBlocker }
-        val seen = candidates.filter { it.drawn && isName(it.kind) }.mapNotNull { candidate ->
-            val distance = (candidate.box.centre() - view.eye).length()
-            if (distance > range) return@mapNotNull null
+        val seen = candidates.filter { it.drawn && isName(it.kind) && (it.box.centre() - view.eye).length() <= range }.mapNotNull { candidate ->
             val shown = samples(candidate.box).mapNotNull { point ->
                 view.onScreen(point)?.takeIf { !mask.covers(it) && inLineOfSight(blockers, view.eye, point) }
             }
-            if (shown.isEmpty()) null
-            else SightedEntity(
-                candidate.kind,
-                Across.at((shown.minOf { it.first } + shown.maxOf { it.first }) / 2),
-                Height.at((shown.minOf { it.second } + shown.maxOf { it.second }) / 2),
-                wholeBlocks(distance),
-            ) to distance
+            if (shown.isEmpty()) null else SightedEntity(candidate.kind, spanning(shown))
         }
-        return EntitiesReport(seen.sortedBy { it.second }.take(MAX_ENTITIES).map { it.first })
+        return EntitiesReport(seen.sortedByDescending { (it.box.right - it.box.left) * (it.box.bottom - it.box.top) }.take(MAX_ENTITIES))
     }
+
+    /** The box spanning [points], each in normalized device coordinates (x -1 at the left edge, y 1 at the top). */
+    private fun spanning(points: List<Pair<Double, Double>>) = ScreenBox(
+        (points.minOf { it.first } + 1) / 2,
+        (1 - points.maxOf { it.second }) / 2,
+        (points.maxOf { it.first } + 1) / 2,
+        (1 - points.minOf { it.second }) / 2,
+    )
 
     /** Corners, edge middles, face centres and centre of [box]: where an entity is looked for on the screen. */
     private fun samples(box: Box): List<Vector3> {
