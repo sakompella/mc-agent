@@ -2,7 +2,7 @@ import * as ArenaMap from './arena-map.ts';
 import { codeHTML, esc } from './code-display.ts';
 import { byId, fetchJson, within } from './dom.ts';
 import type { Box } from './arena-map.ts';
-import type { Eval, Job, Json, Kind, Moment, MomentOf, Run, RunSummary } from './run.ts';
+import type { Bash, Eval, Execution, Job, Json, Kind, Moment, MomentOf, Run, RunSummary } from './run.ts';
 
 const who = byId('who', HTMLButtonElement), picker = byId('picker', HTMLDivElement), words = byId('words', HTMLDivElement);
 
@@ -136,7 +136,7 @@ function buildRun(r: Run): void {
   for (const m of r.moments) {
     if (m.kind === 'turn') add('tick', m.at);
     else if (m.kind === 'look') add('tick look', m.at);
-    else if (m.kind === 'eval' || m.kind === 'job') add('tick code', m.at);
+    else if (isOneOf(m, CODE)) add('tick code', m.at);
   }
 
   const clients = r.moments.filter(m => m.kind === 'client');
@@ -274,39 +274,109 @@ function wordNode(m: Moment): HTMLElement | null {
     case 'look': return div('', chip('look', `${m.via}: ${m.label}`));
     case 'log': return div('', chip(m.level === 'error' ? 'fail' : '', `${m.level} ${m.event}`) + ` <span>${esc(m.execution ?? '')} ${esc(JSON.stringify(m.fields))}</span>`);
     case 'job': return div('', chip(m.state === 'failed' ? 'fail' : '', `job ${m.program ?? m.job}: ${m.state}`));
-    case 'tool': return details(chip(m.ok ? '' : 'fail', `${m.name} ${JSON.stringify(m.args)}`), m.result);
+    case 'execution': return div('', chip('', `execution ${m.program ?? m.execution}${m.bash == null ? '' : ` · bash ${m.bash}`}`));
+    case 'tool': {
+      const n = details(chip(m.ok ? '' : 'fail', `${m.index == null ? '' : `[${m.index}] `}${m.name} ${JSON.stringify(m.args)}`), m.result);
+
+      if (m.batch != null) n.classList.add('nested');
+
+      return n;
+    }
+
     case 'llm': return details(chip(m.status === 'ok' ? '' : 'fail', `${m.name} (${m.alias}): ${promptOf(m.prompt) ?? ''}`), m.answer ?? m.status);
-    case 'frame': case 'client': case 'turn': return null;
+    case 'bash': case 'frame': case 'client': case 'turn': return null;
   }
 }
 
 const STREAMS = ['stdout', 'stderr', 'log'] as const;
 
-function codeOutput(m: Eval | Job): string[] {
-  const parts: string[] = [];
+/** What the code pane shows: a program an execution ran, a bash command, and in older runs a REPL evaluation or a job. */
+const CODE = ['eval', 'job', 'bash', 'execution'] as const;
 
-  if (m.kind === 'eval') {
-    if (m.logs?.length) parts.push('<span class="lbl">LOGS</span>\n' + m.logs.map(l => `<span class="log">${esc(summarize(l))}</span>`).join('\n'));
+type Code = MomentOf<typeof CODE[number]>;
 
-    if (m.error) parts.push(`<span class="lbl">ERROR</span>\n<span class="err">${esc(summarize(m.error))}</span>`);
-    parts.push('<span class="lbl">RESULT</span>\n' + esc(summarize(m.result)));
+const section = (label: string, text: string, cls = ''): string => `<span class="lbl">${label}</span>\n${cls ? `<span class="${cls}">${esc(text)}</span>` : esc(text)}`;
 
-    return parts;
-  }
+function bashOutput(m: Bash): string[] {
+  const parts = m.status ? [section('ENDED', m.status, m.status === 'exit 0' ? '' : 'err')] : [];
+  const output = m.output ?? m.tail;
 
-  if (m.endReason) parts.push(`<span class="lbl">ENDED</span>\n<span class="err">${esc(m.endReason)}</span>`);
-
-  for (const stream of STREAMS) {
-    const text = m[stream];
-
-    if (text) parts.push(`<span class="lbl">${stream.toUpperCase()}</span>\n${esc(text)}`);
-  }
+  if (output) parts.push(section(m.output == null ? 'OUTPUT (TAIL)' : 'OUTPUT', output));
 
   return parts;
 }
 
+function codeOutput(r: Run, m: Code): string[] {
+  switch (m.kind) {
+    case 'eval': {
+      const parts: string[] = [];
+
+      if (m.logs?.length) parts.push('<span class="lbl">LOGS</span>\n' + m.logs.map(l => `<span class="log">${esc(summarize(l))}</span>`).join('\n'));
+
+      if (m.error) parts.push(section('ERROR', summarize(m.error), 'err'));
+      parts.push(section('RESULT', summarize(m.result)));
+
+      return parts;
+    }
+
+    case 'job': {
+      const parts = m.endReason ? [section('ENDED', m.endReason, 'err')] : [];
+
+      for (const stream of STREAMS) {
+        const text = m[stream];
+
+        if (text) parts.push(section(stream.toUpperCase(), text));
+      }
+
+      return parts;
+    }
+
+    case 'bash': return bashOutput(m);
+    case 'execution': {
+      const command = r.moments.find((x): x is Bash => x.kind === 'bash' && x.id === m.bash);
+
+      return command ? [section(`BASH ${command.id}`, command.command), ...bashOutput(command)] : [];
+    }
+  }
+}
+
+/** The code a moment shows, and the code before it that it revises: the previous run of the same program, or the previous code of its kind. */
+interface Shown {
+  text: string;
+  previous: string | null | undefined;
+}
+
+function codeOf(m: Code, earlier: readonly Code[]): Shown {
+  switch (m.kind) {
+    case 'eval': return { text: m.code, previous: earlier.find((x): x is Eval => x.kind === 'eval')?.code };
+    case 'job': return { text: m.source ?? '(the job\'s source was not recorded)', previous: earlier.find((x): x is Job => x.kind === 'job')?.source };
+    case 'bash': return { text: m.command, previous: earlier.find((x): x is Bash => x.kind === 'bash')?.command };
+    case 'execution': return { text: m.source ?? (m.end == null ? '(the source is recorded when the execution ends)' : '(the source was not recorded)'), previous: earlier.find((x): x is Execution => x.kind === 'execution' && x.program === m.program)?.source };
+  }
+}
+
+function codeTitle(m: Code): string {
+  switch (m.kind) {
+    case 'eval': return `repl_eval${m.takeControl ? ' · takeControl' : ''}`;
+    case 'job': return `job ${esc(m.program ?? m.job)}`;
+    case 'bash': return `bash ${m.id}${m.mode === 'async' ? ' · async' : ''}`;
+    case 'execution': return `execution ${esc(m.execution)} · ${esc(m.program ?? '?')}${m.bash == null ? '' : ` · bash ${m.bash}`}`;
+  }
+}
+
+function codeStatus(m: Code, running: boolean): string {
+  if (running) return 'running';
+
+  switch (m.kind) {
+    case 'eval': return m.ok ? 'ok' : 'error';
+    case 'job': return m.state ?? '?';
+    case 'bash': return m.status ?? 'running';
+    case 'execution': return 'ended';
+  }
+}
+
 function renderCode(r: Run, at: number): void {
-  const m = lastBefore(r, ['eval', 'job'], at);
+  const m = lastBefore(r, CODE, at);
 
   if (!m) {
     code.innerHTML = ''; out.textContent = ''; codemeta.textContent = '';
@@ -314,21 +384,21 @@ function renderCode(r: Run, at: number): void {
     return;
   }
 
-  const codes = r.moments.filter(x => isOneOf(x, ['eval', 'job']));
-  const i = codes.indexOf(m), earlier = codes.slice(0, i).reverse();
+  const codes = r.moments.filter((x): x is Code => isOneOf(x, CODE));
+  const i = codes.indexOf(m);
   const running = m.end == null || m.end > at;
 
   if (code.dataset.at !== String(m.at)) {
-    code.innerHTML = m.kind === 'eval'
-      ? codeHTML(m.code, earlier.find((x): x is Eval => x.kind === 'eval')?.code)
-      : codeHTML(m.source ?? '(the job\'s source was not recorded)', earlier.find((x): x is Job => x.kind === 'job')?.source);
+    const { text, previous } = codeOf(m, codes.slice(0, i).reverse());
+    code.innerHTML = codeHTML(text, previous ?? undefined);
     code.dataset.at = String(m.at);
   }
 
-  const status = running ? 'running' : m.kind === 'eval' ? (m.ok ? 'ok' : 'error') : m.state;
+  const status = codeStatus(m, running);
   const took = m.end != null ? ` · ${((m.end - m.at) / 1000).toFixed(1)} s` : '';
-  codemeta.innerHTML = `${m.kind === 'eval' ? 'repl_eval' : `job ${esc(m.program ?? m.job)}`} ${i + 1}/${codes.length} · <span class="${status === 'ok' || status === 'running' || status === 'done' ? 'ok' : 'bad'}">${status}</span>${took}${m.kind === 'eval' && m.takeControl ? ' · takeControl' : ''}`;
-  out.innerHTML = (running ? ['<span class="lbl">RUNNING</span>'] : codeOutput(m)).join('\n\n');
+  const good = ['ok', 'running', 'done', 'ended', 'exit 0', 'finished'].includes(status);
+  codemeta.innerHTML = `${codeTitle(m)} ${i + 1}/${codes.length} · <span class="${good ? 'ok' : 'bad'}">${esc(status)}</span>${took}`;
+  out.innerHTML = (running ? ['<span class="lbl">RUNNING</span>'] : codeOutput(r, m)).join('\n\n');
 }
 
 function renderView(r: Run, at: number): void {
@@ -345,7 +415,7 @@ function renderView(r: Run, at: number): void {
 
   const look = m.kind === 'look' ? m : lastBefore(r, ['look'], at);
   cap.className = m.kind === 'look' ? 'look' : '';
-  cap.textContent = m.kind === 'look' ? `the agent looked at this · ${m.via}` : `newest observed frame · ${clockText(m.at - r.startedAt)} · the model did not see it`;
+  cap.textContent = m.kind === 'look' ? `the agent looked at this · ${m.via}${m.via === 'read' ? ` ${m.label}` : ''}` : `newest observed frame · ${clockText(m.at - r.startedAt)} · the model did not see it`;
   inset.hidden = m.kind === 'look' || !look;
 
   if (look && m.kind !== 'look') {
@@ -377,13 +447,14 @@ function renderWords(at: number): void {
   if (changed && (atBottom || playing || following)) words.scrollTop = words.scrollHeight;
 }
 
-function doing(m: MomentOf<'eval' | 'job' | 'tool' | 'look' | 'llm' | 'words'>): string {
+function doing(m: MomentOf<'eval' | 'job' | 'bash' | 'execution' | 'tool' | 'look' | 'llm' | 'words'>): string {
   switch (m.kind) {
     case 'words': return firstLine(m.text || m.thinking);
     case 'eval': return 'repl_eval ' + firstLine(m.code);
+    case 'bash': return 'bash ' + firstLine(m.command);
     case 'tool': case 'llm': return m.name;
     case 'look': return m.via;
-    case 'job': return m.program ?? m.kind;
+    case 'job': case 'execution': return m.program ?? m.kind;
   }
 }
 
@@ -393,7 +464,7 @@ function renderStats(r: Run, at: number): void {
   const cost = spent.reduce((sum, m) => sum + (m.cost || 0), 0);
   const tokens = spent.reduce((sum, m) => sum + Object.values(m.tokens || {}).reduce((a, b) => a + b, 0), 0);
   byId('stats', HTMLDivElement).innerHTML = `<span>turns <b>${turns}</b></span><span>model calls <b>${calls}</b></span><span>tokens <b>${(tokens / 1000).toFixed(0)}k</b></span><span>spend <b>$${cost.toFixed(2)}</b></span>`;
-  const now = lastBefore(r, ['eval', 'job', 'tool', 'look', 'llm', 'words'], at);
+  const now = lastBefore(r, ['eval', 'job', 'bash', 'execution', 'tool', 'look', 'llm', 'words'], at);
   byId('doing', HTMLDivElement).textContent = now ? `${clockText(now.at - r.startedAt)} ${doing(now)}` : '';
 }
 

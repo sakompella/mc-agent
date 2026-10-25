@@ -101,11 +101,11 @@ def handler(runs_root: Path, evals_root: Path, feeds: live.Feeds) -> type[BaseHT
             elif (match := LIVE_PATH.match(path)) and (feed := feeds.get(match[1])):
                 self.stream(feed)
             elif (match := FRAME_PATH.match(path)) and (dirs := run_dirs(match[1])):
-                png = records.frame_png(dirs[0] / "records" / "blobs", match[2])
-                if png is None:
+                found = records.image(dirs[0] / "records", match[2])
+                if found is None:
                     self.send(HTTPStatus.NOT_FOUND, b"no such frame", "text/plain")
                 else:
-                    self.send(HTTPStatus.OK, png, "image/png", {"Cache-Control": "public, max-age=31536000, immutable"})
+                    self.send(HTTPStatus.OK, found[0], found[1], {"Cache-Control": "public, max-age=31536000, immutable"})
             elif (match := CLIENT_FRAME_PATH.match(path)) and (dirs := run_dirs(match[1])):
                 jpeg = records.client_frame(dirs[1], match[2])
                 if jpeg is None:

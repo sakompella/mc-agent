@@ -43,6 +43,7 @@ def write_session(path: Path, messages: list[dict]) -> None:
 
 
 def make_run(root: Path, run_id: str = "20270115-120000-early_game-3-pickaxe-fixture", started: int = START) -> tuple[Path, Path]:
+    """A run from before bash: a `repl_eval`, a `view_image` and a job."""
     run_dir, eval_dir = root / "programming-runs" / run_id, root / "runs" / run_id
     records_dir, blobs = run_dir / "records", run_dir / "records" / "blobs"
     for directory in (blobs, records_dir / "jobs", run_dir / "control", eval_dir):
@@ -181,7 +182,7 @@ class RecordsTest(unittest.TestCase):
             [(look["via"], look["image"]) for look in looks], [("view_image", records.blob_name(SEEN)), ("llm.generate", records.blob_name(FRAME))]
         )
         for look in looks:
-            self.assertIn(records.frame_png(self.run_dir / "records" / "blobs", look["image"]), {PNG, PNG + b"seen"})
+            self.assertIn(records.image(self.run_dir / "records", look["image"]), {(PNG, "image/png"), (PNG + b"seen", "image/png")})
 
     def test_observed_frames_are_png_blobs_at_their_write_time(self) -> None:
         frames = {moment["image"]: moment["at"] for moment in self.of("frame")}
@@ -219,6 +220,117 @@ class RecordsTest(unittest.TestCase):
         run = records.read_run(self.run_dir, self.eval_dir)
         self.assertIsNone(run["evaluator"])
         self.assertFalse([moment for moment in run["moments"] if moment["kind"] in {"eval", "words", "user"}])
+
+
+CROP = b"\xff\xd8\xff\xe0a crop the agent saved"
+WALK = "import { mcsdk } from 'mcsdk';\nawait mcsdk.core.takeControl();\n"
+
+
+def make_bash_run(root: Path) -> tuple[Path, Path]:
+    """A run of the agent with bash: a command that ran a program, one interrupted by the run's end, a `read` of a JPEG the conversation
+    alone holds, and a `parallel` call of a failing command, a `read` and a `write`."""
+    run_id = "20270116-120000-early_game-3-pickaxe-bash"
+    run_dir, eval_dir = root / "programming-runs" / run_id, root / "runs" / run_id
+    records_dir = run_dir / "records"
+    for directory in (records_dir / "blobs", records_dir / "bash", records_dir / "workspace" / ".bash", run_dir / "control", eval_dir):
+        directory.mkdir(parents=True)
+    manifest = {"run": run_id, "status": "finished", "startedAt": iso(START), "endedAt": iso(START + 60_000), "objective": "Make a stone pickaxe.", "set": {"player": "lamo"}, "models": {}, "mainModel": "main"}
+    (records_dir / "manifest.json").write_text(json.dumps(manifest))
+    crop = base64.b64encode(CROP).decode()
+    batch = [
+        {"recipient_name": "bash", "parameters": {"command": "exit 3"}},
+        {"recipient_name": "read", "parameters": {"path": "crop.jpg"}},
+        {"recipient_name": "write", "parameters": {"path": "note.txt", "content": "x"}},
+    ]
+    write_session(
+        records_dir / "session.sqlite",
+        [
+            {"role": "user", "content": "User message: Make a stone pickaxe.", "timestamp": START + 100},
+            {
+                "role": "assistant",
+                "timestamp": START + 1_000,
+                "durationMs": 1_000,
+                "content": [
+                    {"type": "toolCall", "id": "b1", "name": "bash", "arguments": {"command": "bun run walk.ts"}},
+                    {"type": "toolCall", "id": "r1", "name": "read", "arguments": {"path": "crop.jpg"}},
+                    {"type": "toolCall", "id": "p1", "name": "parallel", "arguments": {"tool_uses": batch}},
+                ],
+            },
+            {"role": "toolResult", "toolCallId": "b1", "toolName": "bash", "isError": False, "timestamp": START + 5_000, "content": [{"type": "text", "text": "exit code 0. Output (tail of /work/.bash/1.log):\nwalked\n"}]},
+            {"role": "toolResult", "toolCallId": "r1", "toolName": "read", "isError": False, "timestamp": START + 5_100, "content": [{"type": "text", "text": "Read image file [image/jpeg]"}, {"type": "image", "mimeType": "image/jpeg", "data": crop}]},
+            {
+                "role": "toolResult",
+                "toolCallId": "p1",
+                "toolName": "parallel",
+                "isError": True,
+                "timestamp": START + 6_000,
+                "content": [
+                    {"type": "text", "text": "[0] bash (error)\n"},
+                    {"type": "text", "text": "exit code 3. Output (tail of /work/.bash/2.log):\n"},
+                    {"type": "text", "text": "[1] read\n"},
+                    {"type": "text", "text": "Read image file [image/jpeg]"},
+                    {"type": "image", "mimeType": "image/jpeg", "data": crop},
+                    {"type": "text", "text": "[2] write\n"},
+                    {"type": "text", "text": "Successfully wrote 1 bytes to note.txt"},
+                ],
+            },
+        ],
+    )
+    commands = [
+        {"id": 1, "command": "bun run walk.ts", "mode": "waited", "span": "span-bash-1", "parent": "span-call-1", "log": "/work/.bash/1.log", "timeoutS": None, "startedAt": iso(START + 2_000), "sourceRevision": None, "end": {"at": iso(START + 5_000), "status": {"kind": "exited", "code": 0}, "tail": "walked\n", "event": False}},
+        {"id": 2, "command": "sleep 100", "mode": "async", "span": "span-bash-2", "parent": "span-call-2", "log": "/work/.bash/2.log", "timeoutS": None, "startedAt": iso(START + 5_500), "sourceRevision": None, "end": None},
+    ]
+    for command in commands:
+        (records_dir / "bash" / f"{command['id']}.json").write_text(json.dumps(command))
+    (records_dir / "workspace" / ".bash" / "1.log").write_text("starting\nwalked\n")
+    (records_dir / "blobs" / records.blob_name(WALK)).write_text(WALK)
+    trace = [
+        {"execution": "x-1", "kind": "event", "name": "hello", "start": iso(START + 2_500), "end": iso(START + 2_500), "status": "ok", "parent": "e-span", "attrs": {"claimedParent": "span-bash-1", "program": "/work/walk.ts"}},
+        {"execution": "x-2", "kind": "event", "name": "hello", "start": iso(START + 5_600), "end": iso(START + 5_600), "status": "ok", "parent": "e-span-2", "attrs": {"claimedParent": "made-up", "program": "/work/watch.ts"}},
+        {"execution": "x-1", "kind": "execution", "name": "execution", "start": iso(START + 2_500), "end": iso(START + 4_900), "status": "ok", "parent": "span-bash-1", "attrs": {"socket": "main", "fork": None, "program": "/work/walk.ts", "source": records.blob_name(WALK), "spendUsd": 0}},
+    ]
+    (run_dir / "control" / "trace.jsonl").write_text("".join(json.dumps(span) + "\n" for span in trace))
+    return run_dir, eval_dir
+
+
+class BashRunTest(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.run_dir, self.eval_dir = make_bash_run(Path(temp.name))
+        self.parsed = records.read_run(self.run_dir, self.eval_dir)
+
+    def of(self, kind: str) -> list:
+        return [moment for moment in self.parsed["moments"] if moment["kind"] == kind]
+
+    def test_calls_inside_parallel_follow_it_in_batch_order_with_their_own_results_and_errors(self) -> None:
+        tools = [(t["name"], t.get("batch"), t.get("index"), t["ok"], None if t["name"] == "parallel" else t["result"]) for t in self.of("tool")]
+        self.assertEqual(
+            tools,
+            [
+                ("bash", None, None, True, "exit code 0. Output (tail of /work/.bash/1.log):\nwalked\n"),
+                ("read", None, None, True, "Read image file [image/jpeg]"),
+                ("parallel", None, None, False, None),
+                ("bash", "p1", 0, False, "exit code 3. Output (tail of /work/.bash/2.log):\n"),
+                ("read", "p1", 1, True, "Read image file [image/jpeg]"),
+                ("write", "p1", 2, True, "Successfully wrote 1 bytes to note.txt"),
+            ],
+        )
+        self.assertEqual(self.of("tool")[3]["args"], {"command": "exit 3"})
+
+    def test_images_read_are_looks_served_from_the_conversation_with_their_type(self) -> None:
+        looks = self.of("look")
+        self.assertEqual([(look["via"], look["label"]) for look in looks], [("read", "crop.jpg"), ("read", "crop.jpg")])
+        self.assertEqual(records.image(self.run_dir / "records", looks[0]["image"]), (CROP, "image/jpeg"))
+        self.assertIsNone(records.image(self.run_dir / "records", records.blob_name("nothing")))
+
+    def test_bash_commands_carry_their_status_and_whole_saved_log_and_one_left_running_was_interrupted(self) -> None:
+        commands = [(c["id"], c["status"], c["output"], c["tail"], c["end"]) for c in self.of("bash")]
+        self.assertEqual(commands, [(1, "exit 0", "starting\nwalked\n", "walked\n", START + 5_000), (2, "interrupted", None, None, None)])
+
+    def test_executions_carry_their_source_and_the_bash_command_they_claimed_and_an_open_one_shows_from_its_hello(self) -> None:
+        executions = [(e["execution"], e["program"], e["source"], e["bash"], e["at"], e["end"]) for e in self.of("execution")]
+        self.assertEqual(executions, [("x-1", "/work/walk.ts", WALK, 1, START + 2_500, START + 4_900), ("x-2", "/work/watch.ts", None, None, START + 5_600, None)])
 
 
 class ServerTest(unittest.TestCase):
