@@ -15,6 +15,7 @@ import os
 import shlex
 import socket
 import subprocess
+import time
 import urllib.request
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -30,6 +31,7 @@ import site_env  # noqa: E402  (bench/ is on the path since `run` was imported)
 
 COMMAND = ("bun", "--env-file=../.env", "src/cli.ts", "agent")  # run from sandbox/, as its README says; ROOT's .env holds the endpoint
 LABEL = "programming"
+MANIFEST_WAIT_S = 120  # the runtime inspects the image and writes its manifest before it starts a container
 SANDBOX_IMAGE = json.loads((ROOT / "sandbox" / "image.json").read_text())
 IMAGE = f"{SANDBOX_IMAGE['name']}:{SANDBOX_IMAGE['tag']}"
 RUNS_ROOT = ROOT / "logs" / "programming-runs"
@@ -83,6 +85,7 @@ class ProgrammingAgent:
     process: subprocess.Popen | None = None
     terminated: bool = False
     source_frame_size: dict[str, int] | None = None
+    started_settings: run_record.AgentSettings | None = None
     client_frames: client_frames.Recording | None = None
 
     def admitted(self, rcon, task: Task, clock: Callable[[], float], sleep: Callable[[float], None]) -> contextlib.AbstractContextManager:
@@ -109,6 +112,7 @@ class ProgrammingAgent:
             machine=shlex.split(ssh)[-1] if ssh else socket.gethostname(),
             minecraft=health.get("minecraft_version"),
             mod=health.get("mod_version"),
+            mod_sha256=health.get("mod_sha256"),
             renderer=health.get("renderer"),
             frame=cast(run_record.Frame | None, self.source_frame_size),
             fov=health.get("fov"),
@@ -130,6 +134,20 @@ class ProgrammingAgent:
                 self.process = subprocess.Popen([*self.command, *flags, *self.args, task.objective], stdin=subprocess.DEVNULL, stdout=output, stderr=output, cwd=ROOT / "sandbox", env={name: os.environ[name] for name in PASSED_ENV if name in os.environ})
             except OSError as error:
                 raise RunFailed(f"agent did not start: {error}") from error
+        self.started_settings = self.wait_for_manifest(run_dir)
+
+    def wait_for_manifest(self, run_dir: Path) -> run_record.AgentSettings:
+        """The agent's settings from the manifest its runtime writes before the agent acts, once it is there."""
+        manifest = self.runs_root / run_dir.name / run_record.AGENT_FILES["agent_manifest"]
+        deadline = time.monotonic() + MANIFEST_WAIT_S
+        while not manifest.exists():
+            if self.ended():
+                tail = (run_dir / "agent.stderr.log").read_text()[-300:].strip()
+                raise RunFailed(f"agent exit {self.process.returncode} with no run records: {tail or 'no output'}")
+            if time.monotonic() > deadline:
+                raise RunFailed(f"agent wrote no manifest in {MANIFEST_WAIT_S} s")
+            time.sleep(0.05)
+        return run_record.agent_settings(self.runs_root / run_dir.name, list(self.args))
 
     def pause_events(self, run_dir: Path) -> Path:
         """The agent's `records/rate-limits.jsonl`, outside its workspace, which its code cannot write."""
@@ -158,7 +176,7 @@ class ProgrammingAgent:
         return run_record.agent_record(LABEL, self.label, list(self.command), list(self.args), self.source_frame_size, self.runs_root / run_dir.name)
 
     def settings(self, run_dir: Path) -> run_record.AgentSettings:
-        return run_record.agent_settings(self.runs_root / run_dir.name, list(self.args))
+        return self.started_settings or run_record.agent_settings(None, list(self.args))
 
     def report(self, run_dir: Path) -> dict:
         """Its turns, model calls, inputs and cost from the agent's records and trace, its jobs, REPL evaluations and papercut reports, and what
@@ -166,9 +184,6 @@ class ProgrammingAgent:
         `agent_outcome` is how the main loop ended (`time`, `stopped` or `rate-limited`), None when the evaluator stopped it and it wrote no end."""
         records = self.runs_root / run_dir.name
         manifest_file = records / "records" / "manifest.json"
-        if not manifest_file.exists():
-            tail = (run_dir / "agent.stderr.log").read_text()[-300:].strip()
-            raise RunFailed(f"agent exit {self.process.returncode} with no run records: {tail or 'no output'}")
         outcome = json.loads(manifest_file.read_text())["outcome"]
         if outcome is None and not self.terminated:
             raise RunFailed(f"agent exit {self.process.returncode} without an outcome in {manifest_file}")

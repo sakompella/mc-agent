@@ -242,7 +242,7 @@ class TelemetryWorld(FakeWorld):
         if words[:2] != ["lamo", "run"]:
             return super().command(text)
         self.sent.append(text)
-        return json.dumps({"ok": True, "active": False, "plugin_version": "0.1.0", "server_ms": round((time.time() + 2.0) * 1000)})
+        return json.dumps({"ok": True, "active": False, "plugin_version": "0.1.0", "plugin_sha256": "ab12", "server_version": "1.21.11-132-c5eb079 (MC: 1.21.11)", "server_ms": round((time.time() + 2.0) * 1000)})
 
 
 class ServerRecording(Sandbox):
@@ -624,7 +624,7 @@ PROGRAMMING_AGENT = textwrap.dedent(
     open(os.path.join(run, "records", "papercut.jsonl"), "w").write('{"summary": "a"}\\n{"summary": "b"}\\n')
     manifest = os.path.join(run, "records", "manifest.json")
     started = {"code": {"commit": "0445f10dbf580def86dd3a8311d551b6ca370688", "dirty": True, "diffSha256": "9f2c41aa" + "0" * 56, "untrackedSha256": None}, "models": {"main": {"route": "claude", "model": "claude-opus-5-5"}}, "switches": {"heightGrid": False, "crosshair": True, "entities": False, "pngLevel": None}, "versions": {"image": "localhost/lamo-sandbox:latest", "imageId": "5a1db0c4"}, "mainModel": "main", "tools": {"available": ["bash", "say"], "disabled": ["say"]}, "limits": {"spendUsd": 5, "timeCapS": 600}, "pause": {"firstWaitMs": 2000, "maxWaitMs": 60000, "maxPauseMs": 900000}}
-    end = lambda outcome: (json.dump({**started, "status": "finished", "outcome": outcome}, open(manifest, "w")), sys.exit(0))
+    end = lambda outcome: (json.dump({**started, "mainModel": "changed-after-the-start", "status": "finished", "outcome": outcome}, open(manifest, "w")), sys.exit(0))
     json.dump({**started, "status": "running", "outcome": None}, open(manifest, "w"))
     pauses = os.path.join(run, "records", "rate-limits.jsonl")
     pause = lambda kind: open(pauses, "a").write(json.dumps({"t": "x", "kind": kind, "service": "main-loop", "status": 429}) + "\\n")

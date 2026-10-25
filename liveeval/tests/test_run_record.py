@@ -82,19 +82,21 @@ class Written(Sandbox):
         rows = table("early_game-1/table", "--runs", str(run.RUNS_DIR))
         self.assertEqual([(row[2], row[5], row[6], row[7]) for row in rows[1:]], [(f"{COMMIT[:12]}-dirty-9f2c41aa", "1", "1", "0"), ("unknown", "1", "1", "0"), ("unknown", "1", "1", "0")])
 
-    def test_the_description_holds_what_the_server_the_client_and_the_agents_manifest_said_before_the_attempt(self):
-        server_dir = self.root / "server-dir"
-        (server_dir / "server").mkdir(parents=True)
-        (server_dir / "server" / "version_history.json").write_text(json.dumps({"currentVersion": "1.21.11-132-c5eb079 (MC: 1.21.11)"}))
-        settings = mock.patch.object(run, "SET", replace(run.SET, settings={**run.SET.settings, "MC_SERVER_DIR": str(server_dir)}))
-        settings.start()
-        self.addCleanup(settings.stop)
+    def test_the_description_is_written_before_the_attempt_from_what_the_server_the_client_and_the_agents_first_manifest_said(self):
         world = TelemetryWorld(FakeClock(0.05), TABLE_RUN, player=run.PLAYER)
-        with mock.patch.object(early_game.server_telemetry, "fetch_events", return_value=""):
-            result, _ = self.play("table", self.agent("--disable-tool", "say"), world=world)
-        description = self.files(result["run_id"])[0]["description"]
-        self.assertEqual(description["server"], {"paper": "1.21.11-132-c5eb079 (MC: 1.21.11)", "telemetry_plugin": "0.1.0"})
-        self.assertEqual(description["client"], {"machine": socket.gethostname(), "minecraft": "1.21.11", "mod": "0.1.0", "renderer": "OpenGL / test", "frame": {"width": 1280, "height": 720}, "fov": 90})
+        written_at_start = []
+        watch = early_game.watch
+
+        def first_poll(*args, **kwargs):
+            written_at_start.append(json.loads((run.RUNS_DIR / "described" / run_record.DESCRIPTION).read_text()))
+            return watch(*args, **kwargs)
+
+        with mock.patch.object(early_game.server_telemetry, "fetch_events", return_value=""), mock.patch.object(early_game, "watch", first_poll):
+            self.play("table", self.agent("--disable-tool", "say"), world=world, run_id="described")
+        description = self.files("described")[0]["description"]
+        self.assertEqual(written_at_start, [description])
+        self.assertEqual(description["server"], {"paper": "1.21.11-132-c5eb079 (MC: 1.21.11)", "telemetry_plugin": "0.1.0", "telemetry_plugin_sha256": "ab12"})
+        self.assertEqual(description["client"], {"machine": socket.gethostname(), "minecraft": "1.21.11", "mod": "0.1.0", "mod_sha256": "cd34", "renderer": "OpenGL / test", "frame": {"width": 1280, "height": 720}, "fov": 90})
         self.assertEqual(description["agent"], {
             "image_id": "5a1db0c4", "models": {"main": "claude/claude-opus-5-5"}, "main_model": "main", "tools": {"available": ["bash", "say"], "disabled": ["say"]},
             "resources": {"spendUsd": 5, "timeCapS": 600}, "pause": {"firstWaitMs": 2000, "maxWaitMs": 60000, "maxPauseMs": 900000},
@@ -103,11 +105,28 @@ class Written(Sandbox):
         self.assertEqual((description["set"], description["verifier"], description["restoration"]["method"]), (run.SET.name, early_game.VERIFIER, "region-clone"))
         self.assertEqual(run_record.unknown(description), [])
 
+    def test_a_remote_servers_identity_is_what_it_reports_over_rcon_never_a_local_file(self):
+        server_dir = self.root / "server-dir"
+        (server_dir / "server").mkdir(parents=True)
+        (server_dir / "server" / "version_history.json").write_text(json.dumps({"currentVersion": "LOCAL-NOT-REMOTE"}))
+        settings = mock.patch.object(run, "SET", replace(run.SET, settings={**run.SET.settings, "MC_SERVER_SSH": "ssh remote-host", "MC_SERVER_DIR": str(server_dir)}))
+        settings.start()
+        self.addCleanup(settings.stop)
+        with mock.patch.object(early_game.server_telemetry, "fetch_events", return_value=""):
+            self.play("table", self.agent(), world=TelemetryWorld(FakeClock(0.05), TABLE_RUN, player=run.PLAYER), run_id="remote")
+        self.assertEqual(self.files("remote")[0]["description"]["server"]["paper"], "1.21.11-132-c5eb079 (MC: 1.21.11)")
+
+    def test_an_attempt_cut_short_during_play_leaves_its_description_and_no_record(self):
+        with mock.patch.object(early_game, "watch", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.play("table", self.agent(), TABLE_RUN, real_pause=0.05, run_id="cut")
+        self.assertFalse((run.RUNS_DIR / "cut" / run_record.FILE).exists())
+        self.assertEqual(json.loads((run.RUNS_DIR / "cut" / run_record.DESCRIPTION).read_text())["agent"]["main_model"], "main")
+
     def test_a_human_plays_on_a_client_the_evaluator_cannot_see_so_its_run_compares_with_none(self):
         self.play("table", Human(HUMAN), TABLE_RUN, real_pause=0.05, run_id="human")
         description = self.files("human")[0]["description"]
         self.assertIsNone(description["agent"])
-        self.assertEqual(run_record.unknown(description)[:2], ["server.paper", "server.telemetry_plugin"])
+        self.assertEqual(run_record.unknown(description)[:3], ["server.paper", "server.telemetry_plugin", "server.telemetry_plugin_sha256"])
         self.assertIn("client.fov", run_record.unknown(description))
         self.assertIsNone(run_record.comparison(description))
 
@@ -115,8 +134,8 @@ class Written(Sandbox):
 def described(set_name: str = "lamo", agent: dict | None = None, **client) -> run_record.Description:
     return run_record.Description(
         set=set_name,
-        server=run_record.Server(paper="1.21.11-132-c5eb079 (MC: 1.21.11)", telemetry_plugin="0.1.0"),
-        client=run_record.Client(machine="hp", minecraft="1.21.11", mod="0.1.0", renderer="OpenGL / NVE7 / Mesa", frame={"width": 854, "height": 480}, fov=90) | client,  # type: ignore[typeddict-item]
+        server=run_record.Server(paper="1.21.11-132-c5eb079 (MC: 1.21.11)", telemetry_plugin="0.1.0", telemetry_plugin_sha256="ab12"),
+        client=run_record.Client(machine="hp", minecraft="1.21.11", mod="0.1.0", mod_sha256="cd34", renderer="OpenGL / NVE7 / Mesa", frame={"width": 854, "height": 480}, fov=90) | client,  # type: ignore[typeddict-item]
         agent=run_record.AgentSettings(
             image_id="5a1db0c4", models={"main": "claude/claude-opus-5-5"}, main_model="main", tools={"available": ["bash"], "disabled": []},
             resources={"spendUsd": 5}, pause={"maxPauseMs": 900000}, switches={"heightGrid": False, "pngLevel": None}, args=[],
@@ -180,7 +199,7 @@ class History(unittest.TestCase):
         self.assertEqual({row[3] for row in rows[1:]}, {run_record.comparison(described())})
         self.assertEqual(table("--runs", str(runs)), [["early_game-3/pickaxe", "6"], ["early_game-3/table", "1"]])
 
-    def test_runs_split_by_set_client_and_agent_settings_and_reordered_maps_and_equal_numbers_do_not_split_them(self):
+    def test_runs_split_by_set_client_mod_build_and_agent_settings_and_reordered_maps_and_equal_numbers_do_not_split_them(self):
         runs = self.runs(
             record("a", "aaaaaaaaaaaa", "2026-10-24T09:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}})),
             record("b", "aaaaaaaaaaaa", "2026-10-24T10:00:00.000Z", cap_s=600.0, description=described(agent={"models": {"decider": "r/d", "main": "r/m"}, "pause": {"maxPauseMs": 900000.0}})),
@@ -188,10 +207,11 @@ class History(unittest.TestCase):
             record("d", "aaaaaaaaaaaa", "2026-10-24T12:00:00.000Z", cap_s=600, description=described("lamo_b", agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}})),
             record("e", "aaaaaaaaaaaa", "2026-10-24T13:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}}, renderer="Metal / Apple M4")),
             record("f", "aaaaaaaaaaaa", "2026-10-24T14:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}}, fov=70)),
+            record("g", "aaaaaaaaaaaa", "2026-10-24T15:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}}, mod_sha256="ef56")),
         )
         rows = table("early_game-3/pickaxe", "--runs", str(runs))
-        self.assertEqual([row[5] for row in rows[1:]], ["2", "1", "1", "1", "1"])
-        self.assertEqual(len({row[3] for row in rows[1:]}), 5)
+        self.assertEqual([row[5] for row in rows[1:]], ["2", "1", "1", "1", "1", "1"])
+        self.assertEqual(len({row[3] for row in rows[1:]}), 6)
         self.assertEqual(len({row[0] for row in rows[1:]}), 1)
 
     def test_a_run_whose_description_is_missing_or_partly_unknown_is_a_row_of_its_own(self):

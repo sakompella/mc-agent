@@ -30,6 +30,7 @@ from liveeval import client_frames, run
 SCHEMA_VERSION: Literal[1] = 1
 FILE = "run.json"
 RESULT = "result.json"  # `result(record)`, written beside a scored record
+DESCRIPTION = "description.json"  # the trial description, written before the attempt; the record copies it
 AGENT_FILES = {  # pointer name: path below the agent's run directory (docs/LOGS.md, "Programming agent runs")
     "agent_manifest": "records/manifest.json",
     "trace": "control/trace.jsonl",
@@ -135,8 +136,9 @@ class Frame(TypedDict):
 class Server(TypedDict):
     """What the set's server ran, read host-side before the attempt. None where the server did not say."""
 
-    paper: str | None  # Paper's `currentVersion` in the server directory's version_history.json
-    telemetry_plugin: str | None  # the version `/lamo run status` reports
+    paper: str | None  # the server's own version, as `/lamo run status` reports it
+    telemetry_plugin: str | None  # the plugin's release
+    telemetry_plugin_sha256: str | None  # of the jar the server loaded it from
 
 
 class Client(TypedDict):
@@ -144,7 +146,8 @@ class Client(TypedDict):
 
     machine: str | None  # the host it renders on: the set's MC_CLIENT_SSH host, else the evaluator's
     minecraft: str | None
-    mod: str | None
+    mod: str | None  # the mod's release
+    mod_sha256: str | None  # of the jar the client loaded it from
     renderer: str | None
     frame: Frame | None  # the source frame size, as the agent's frames come
     fov: int | None
@@ -181,8 +184,8 @@ class Description(TypedDict):
     restoration: Restoration
 
 
-UNKNOWN_SERVER = Server(paper=None, telemetry_plugin=None)
-UNKNOWN_CLIENT = Client(machine=None, minecraft=None, mod=None, renderer=None, frame=None, fov=None)
+UNKNOWN_SERVER = Server(paper=None, telemetry_plugin=None, telemetry_plugin_sha256=None)
+UNKNOWN_CLIENT = Client(machine=None, minecraft=None, mod=None, mod_sha256=None, renderer=None, frame=None, fov=None)
 
 
 class Failure(TypedDict):
@@ -285,7 +288,7 @@ def agent_record(name: str, label: str, cmd: list[str], args: list[str], source_
     )
 
 
-def agent_settings(agent_dir: Path, args: list[str]) -> AgentSettings:
+def agent_settings(agent_dir: Path | None, args: list[str]) -> AgentSettings:
     manifest = manifest_of(agent_dir)
     return AgentSettings(
         image_id=manifest.get("versions", {}).get("imageId"),
@@ -435,6 +438,10 @@ def result(record: Scored) -> dict:
 
 def write(run_dir: Path, record: RunRecord) -> None:
     (run_dir / FILE).write_text(json.dumps(record, indent=2) + "\n")
+
+
+def write_description(run_dir: Path, description: Description) -> None:
+    (run_dir / DESCRIPTION).write_text(json.dumps(description, indent=2) + "\n")
 
 
 def load(path: Path) -> RunRecord:

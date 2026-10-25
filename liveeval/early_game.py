@@ -152,7 +152,7 @@ class Contestant(Protocol):
         ...
 
     def settings(self, run_dir: Path) -> run_record.AgentSettings | None:
-        """What its agent ran with, or None when no agent ran."""
+        """What its agent runs with, as fixed when `start` returned; unknown before. None when no agent runs."""
         ...
 
     def report(self, run_dir: Path) -> dict:
@@ -250,14 +250,13 @@ class Human:
         return {}
 
 
-def server_versions(rcon, server_dir: str | None) -> run_record.Server:
-    """Paper's version from the version_history.json it keeps in `server_dir`/server, and the telemetry plugin's from `/lamo run status`."""
-    history = Path(server_dir) / "server" / "version_history.json" if server_dir else None
+def server_versions(rcon) -> run_record.Server:
+    """What the server reports of itself over RCON, in `/lamo run status`: Paper's version and the telemetry plugin's release and jar."""
     try:
-        plugin = server_telemetry.command(rcon, "run status").get("plugin_version")
+        status = server_telemetry.command(rcon, "run status")
     except server_telemetry.Unavailable:
-        plugin = None
-    return run_record.Server(paper=json.loads(history.read_text()).get("currentVersion") if history and history.exists() else None, telemetry_plugin=plugin)
+        status = {}
+    return run_record.Server(paper=status.get("server_version"), telemetry_plugin=status.get("plugin_version"), telemetry_plugin_sha256=status.get("plugin_sha256"))
 
 
 class Watched(NamedTuple):
@@ -354,15 +353,17 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
     pauses = None
     started_at = None
     server_facts, client_facts = run_record.UNKNOWN_SERVER, run_record.UNKNOWN_CLIENT
+    described: run_record.Description | None = None
 
     def description() -> run_record.Description:
-        return run_record.Description(set=run.SET.name, server=server_facts, client=client_facts, agent=contestant.settings(run_dir), verifier=VERIFIER, restoration=RESTORATION)
+        """The description written before the attempt, or for an attempt that failed before it, what was known by then."""
+        return described or run_record.Description(set=run.SET.name, server=server_facts, client=client_facts, agent=contestant.settings(run_dir), verifier=VERIFIER, restoration=RESTORATION)
 
     try:
         with run.arena_lock(), run.Rcon() as rcon, contestant.admitted(rcon, task, clock, sleep):
             run_dir.mkdir(parents=True)
             started_at = run_record.utc_now()
-            server_facts, client_facts = server_versions(rcon, run.SET.settings.get("MC_SERVER_DIR")), contestant.client()
+            server_facts, client_facts = server_versions(rcon), contestant.client()
             run.save_world(rcon, region=REGION, shell=True)
             rcon.command("scoreboard objectives add deaths deathCount")
             rcon.command("gamerule immediate_respawn false")  # the death screen shows: the programming agent's runtime presses Respawn, a human clicks it
@@ -376,6 +377,8 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
                 pauses = pause.Pauses(contestant.pause_events(run_dir), lambda frozen: run.mark_frozen(run.CHANGES, frozen), clock)
                 with server_recording(rcon, run_dir) as server:
                     contestant.start(task, seconds, run_dir, context)
+                    described = description()
+                    run_record.write_description(run_dir, described)
                     watched = watch(rcon, task, player, seconds, contestant.ended, pauses, sleep)
                 with run.Rcon() as scoring:  # not the polling connection, which Ctrl-C may have cut mid-reply
                     deaths = run.death_count(scoring, player)

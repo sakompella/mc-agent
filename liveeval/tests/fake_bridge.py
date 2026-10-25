@@ -44,7 +44,7 @@ class FakeBridge:
         self.server.server_close()
 
 
-HEALTH = {"ok": True, "minecraft_version": "1.21.11", "mod_version": "0.1.0", "renderer": "OpenGL / test", "window_width": 1280, "window_height": 720, "fov": 90}
+HEALTH = {"ok": True, "minecraft_version": "1.21.11", "mod_version": "0.1.0", "mod_sha256": "cd34", "renderer": "OpenGL / test", "window_width": 1280, "window_height": 720, "fov": 90}
 SOURCE_FRAME = {"X-Source-Width": "1280", "X-Source-Height": "720"}
 
 
