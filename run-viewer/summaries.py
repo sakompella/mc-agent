@@ -1,13 +1,14 @@
 """Summaries of a run for the user's page (README.md, "Summaries"): intent lines and story paragraphs a model writes from the run's
 records. The agent is never asked to explain itself and never sees them (ADR-0042).
 
-The run's activity becomes `Entry`s, each at the time the records first hold it, and is cut into `Window`s by rules on those times alone,
-so a window that is ready never changes as a live run grows. An intent window closes once it holds `INTENT_CALLS` tool calls and spans
+The run's activity becomes `Entry`s, each at the time the records first hold it, and is cut into `Window`s by rules on those times. An intent window closes once it holds `INTENT_CALLS` tool calls and spans
 `INTENT_MS`. A story window closes at a natural boundary (a bash command ends, a user message or event such as a death or a chat
 advancement, `STORY_TURNS` model turns), no sooner than `STORY_MIN_MS` after the last one and no later than `STORY_MAX_MS` after its
-first activity; a stretch with no activity has none. The request for a window is keyed by its hash and its answer cached per run in
+first activity; a stretch with no activity has none. A window is ready once the run has stopped, or `SETTLE_MS` after its end; it is then
+frozen with its evidence in the cache, so records that arrive later never change it. The request for a window is keyed by its hash and its answer cached per run in
 `<summaries root>/<run id>.json`, outside the run's directory. A worker thread asks the model, oldest window first, for the windows a page
-last asked about, and never starts a call that could take the run's tokens past its cap.
+last asked about, never twice for one request, and never starts a call that could take the run's tokens past its cap. Every call it
+makes, usable or not, counts towards the cap.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ import threading
 import time
 import urllib.request
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal, TypedDict
 
@@ -35,6 +36,7 @@ STORY_MAX_MS = 180_000
 EVIDENCE_CHARS = 24_000
 CHARS_PER_TOKEN = 3  # a high guess, so the estimate of a call's tokens before it is made errs high
 RETRY_MS = 30_000
+SETTLE_MS = 20_000  # how long after a window's end every record source has written what falls in it
 CALL_TIMEOUT_S = 120
 
 Kind = Literal["intent", "story"]
@@ -82,13 +84,15 @@ class Summaries(TypedDict):
     stories: list[Summary]
 
 
-class Answer(TypedDict):
-    answer: dict
-    inputTokens: int
-    outputTokens: int
+class Reply(TypedDict):
+    """A model's reply: the text of its answer, if it gave one, and the tokens it reports, if it does."""
+
+    output: str | None
+    inputTokens: int | None
+    outputTokens: int | None
 
 
-Ask = Callable[[dict], Answer]
+Ask = Callable[[dict], Reply]
 
 
 @dataclass(frozen=True)
@@ -230,11 +234,12 @@ def timeline(run: records.Run) -> Timeline:
     return Timeline(run["startedAt"], entries, sorted(turns), max(settled, last) if stopped else settled, stopped)
 
 
-def intent_windows(line: Timeline) -> list[Window]:
-    """Each closes once it holds `INTENT_CALLS` tool calls and spans `INTENT_MS`, whichever comes later; the last closes with the run."""
+def intent_windows(line: Timeline, start: int) -> list[Window]:
+    """From `start`, each closes once it holds `INTENT_CALLS` tool calls and spans `INTENT_MS`, whichever comes later; the last closes
+    with the run."""
     calls = [entry.at for entry in line.entries if entry.call]
     windows: list[Window] = []
-    start, i = line.started_at, 0
+    i = 0
     while True:
         while i < len(calls) and calls[i] <= start:
             i += 1
@@ -252,13 +257,12 @@ def intent_windows(line: Timeline) -> list[Window]:
     return windows
 
 
-def story_windows(line: Timeline) -> list[Window]:
-    """Each starts at its first activity and closes at its first boundary, but not before `STORY_MIN_MS` after the previous close nor
+def story_windows(line: Timeline, previous: int) -> list[Window]:
+    """After `previous`, each starts at its first activity and closes at its first boundary, but not before `STORY_MIN_MS` after the previous close nor
     after `STORY_MAX_MS` from its start; a boundary is a bash command's end, a user message or event, or the end of the `STORY_TURNS`th
     model turn in the window. The last closes with the run."""
     natural = [entry.at for entry in line.entries if entry.boundary]
     windows: list[Window] = []
-    previous = line.started_at
     while True:
         first = next((entry.at for entry in line.entries if entry.at > previous), None)
         if first is None:
@@ -369,15 +373,55 @@ def parse(kind: Kind, answer: object) -> tuple[str, list[FileIntent]]:
 def endpoint(base_url: str, api_key: str) -> Ask:
     """Asks the Responses endpoint (`OPENAI_BASE_URL`)."""
 
-    def ask(body: dict) -> Answer:
+    def ask(body: dict) -> Reply:
         sent = urllib.request.Request(f"{base_url.rstrip('/')}/responses", json.dumps(body).encode(), {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"})
         with urllib.request.urlopen(sent, timeout=CALL_TIMEOUT_S) as response:
             reply = json.load(response)
-        text = next(part["text"] for item in reply["output"] if item["type"] == "message" for part in item["content"] if part["type"] == "output_text")
+        texts = [part.get("text") for item in reply.get("output") or [] if item.get("type") == "message" for part in item.get("content") or [] if part.get("type") == "output_text"]
         usage = reply.get("usage") or {}
-        return {"answer": json.loads(text), "inputTokens": usage.get("input_tokens", 0), "outputTokens": usage.get("output_tokens", 0)}
+        return {"output": texts[0] if texts else None, "inputTokens": usage.get("input_tokens"), "outputTokens": usage.get("output_tokens")}
 
     return ask
+
+
+class Frozen(TypedDict):
+    """A window as it was when it first became ready, with its evidence: what it summarizes never changes after."""
+
+    kind: Kind
+    start: int
+    end: int
+    evidence: str
+    links: Links
+
+
+class Attempt(TypedDict):
+    """One call made, usable or not. `estimated` when the reply gave no usage, so the tokens are the most the call could have taken."""
+
+    key: str
+    at: int
+    inputTokens: int
+    outputTokens: int
+    estimated: bool
+    error: str | None
+
+
+class Cache(TypedDict):
+    windows: list[Frozen]
+    answers: dict[str, dict]
+    attempts: list[Attempt]
+
+
+def _spend(cache: Cache) -> Spend:
+    attempts = cache["attempts"]
+    return {"calls": len(attempts), "inputTokens": sum(a["inputTokens"] for a in attempts), "outputTokens": sum(a["outputTokens"] for a in attempts)}
+
+
+def _spent(cache: Cache) -> int:
+    return sum(a["inputTokens"] + a["outputTokens"] for a in cache["attempts"])
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
 
 
 @dataclass
@@ -391,62 +435,85 @@ class _Wanted:
 
 @dataclass
 class Summarizer:
-    """Serves a run's summaries from its cache file and makes the missing ones on a worker thread. `ask` None turns summaries off."""
+    """Serves a run's summaries from its cache file and makes the missing ones on one worker thread. `ask` None turns summaries off.
+
+    A window becomes ready once the run has stopped or `SETTLE_MS` has passed since its end with the conversation past it, so records
+    from every source have landed; it is then frozen in the cache, and later records never change it. Views and the worker read and
+    write the cache under one lock, and the worker skips a request already answered, so no request is made twice. Every call made is an
+    attempt in the cache, and the run's spend is their sum."""
 
     root: Path
     ask: Ask | None
     cap_tokens: int
+    clock: Callable[[], int] = _now_ms
     _wanted: dict[str, _Wanted] = field(default_factory=dict)
-    _changed: threading.Condition = field(default_factory=threading.Condition)
+    _lock: threading.Condition = field(default_factory=threading.Condition)
     _worker: threading.Thread | None = None
 
     def path(self, run_id: str) -> Path:
         return self.root / f"{run_id}.json"
 
-    def cached(self, run_id: str) -> dict[str, dict]:
+    def _load(self, run_id: str) -> Cache:
         try:
-            return json.loads(self.path(run_id).read_text())["answers"]
+            return json.loads(self.path(run_id).read_text())
         except FileNotFoundError:
-            return {}
+            return {"windows": [], "answers": {}, "attempts": []}
+
+    def _save(self, run_id: str, cache: Cache) -> None:
+        self.root.mkdir(parents=True, exist_ok=True)
+        temporary = self.path(run_id).with_suffix(".tmp")
+        temporary.write_text(json.dumps(cache))
+        os.replace(temporary, self.path(run_id))
+
+    def _freeze(self, run: records.Run, cache: Cache) -> bool:
+        """Adds the windows that became ready since the last frozen one of each kind; whether there were any."""
+        line = timeline(run)
+        if not line.stopped:
+            line = replace(line, settled=min(line.settled, self.clock() - SETTLE_MS))
+        last = {kind: max((w["end"] for w in cache["windows"] if w["kind"] == kind), default=run["startedAt"]) for kind in ("intent", "story")}
+        ready = intent_windows(line, last["intent"]) + story_windows(line, last["story"])
+        cache["windows"] += [{"kind": w.kind, "start": w.start, "end": w.end, "evidence": evidence(line, w), "links": links(line, w)} for w in ready]
+        return bool(ready)
 
     def view(self, run: records.Run) -> Summaries:
         """The run's summaries so far; the ready windows not yet summarized are queued for the worker."""
-        answers = self.cached(run["id"])
-        spend: Spend = {"calls": len(answers), "inputTokens": sum(a["inputTokens"] for a in answers.values()), "outputTokens": sum(a["outputTokens"] for a in answers.values())}
-        line = timeline(run)
-        done: dict[Kind, list[Summary]] = {"intent": [], "story": []}
-        bodies: list[tuple[int, str, Kind, dict]] = []
-        pending = 0
-        previous: str | None = None
-        chained = True
-        for window in sorted(intent_windows(line) + story_windows(line), key=lambda w: (w.end, w.kind)):
-            if window.kind == "story" and not chained:
-                pending += 1
-                continue
-            body = request(window.kind, evidence(line, window), previous if window.kind == "story" else None)
-            answer = answers.get(key(body))
-            if answer is None:
-                pending += 1
-                bodies.append((window.end, key(body), window.kind, body))
-                chained = chained and window.kind != "story"
-                continue
-            text, files = parse(window.kind, answer["answer"])
-            linked = links(line, window)
-            written = [f for f in files if f["path"] in linked["files"]]
-            done[window.kind].append({"kind": window.kind, "start": window.start, "end": window.end, "text": text, "files": written, "links": linked})
-            if window.kind == "story":
-                previous = text
-        state: Literal["on", "off", "capped"] = "off" if self.ask is None else "capped" if bodies and spend["inputTokens"] + spend["outputTokens"] + estimate(bodies[0][3]) > self.cap_tokens else "on"
-        with self._changed:
+        with self._lock:
+            cache = self._load(run["id"])
+            if self._freeze(run, cache):
+                self._save(run["id"], cache)
+            done: dict[Kind, list[Summary]] = {"intent": [], "story": []}
+            bodies: list[tuple[str, Kind, dict]] = []
+            pending = 0
+            previous: str | None = None
+            chained = True
+            for window in sorted(cache["windows"], key=lambda w: (w["end"], w["kind"])):
+                kind = window["kind"]
+                if kind == "story" and not chained:
+                    pending += 1
+                    continue
+                body = request(kind, window["evidence"], previous if kind == "story" else None)
+                answer = cache["answers"].get(key(body))
+                if answer is None:
+                    pending += 1
+                    bodies.append((key(body), kind, body))
+                    chained = chained and kind != "story"
+                    continue
+                text, files = parse(kind, answer["answer"])
+                written = [f for f in files if f["path"] in window["links"]["files"]]
+                done[kind].append({"kind": kind, "start": window["start"], "end": window["end"], "text": text, "files": written, "links": window["links"]})
+                if kind == "story":
+                    previous = text
+            fits = not bodies or _spent(cache) + estimate(bodies[0][2]) <= self.cap_tokens
+            state: Literal["on", "off", "capped"] = "off" if self.ask is None else "on" if fits else "capped"
             wanted = self._wanted.get(run["id"])
             error = wanted.error if wanted else None
             if state == "on" and bodies:
-                self._wanted[run["id"]] = _Wanted([(k, kind, body) for _, k, kind, body in bodies], wanted.retry_at if wanted else 0.0, error)
+                self._wanted[run["id"]] = _Wanted(bodies, wanted.retry_at if wanted else 0.0, error)
                 self._start()
-                self._changed.notify()
+                self._lock.notify()
             else:
                 self._wanted.pop(run["id"], None)
-        return {"state": state, "model": MODEL, "spend": spend, "capTokens": self.cap_tokens, "pending": pending, "error": error, "intents": done["intent"], "stories": done["story"]}
+            return {"state": state, "model": MODEL, "spend": _spend(cache), "capTokens": self.cap_tokens, "pending": pending, "error": error, "intents": done["intent"], "stories": done["story"]}
 
     def _start(self) -> None:
         if self._worker is None:
@@ -454,40 +521,49 @@ class Summarizer:
             self._worker.start()
 
     def _next(self) -> tuple[str, str, Kind, dict]:
-        with self._changed:
-            while True:
-                now = time.monotonic()
-                ready = [(run_id, w) for run_id, w in self._wanted.items() if w.bodies and w.retry_at <= now]
-                if ready:
-                    run_id, wanted = ready[0]
+        """The next call to make: the oldest wanted request not already answered that fits under its run's cap."""
+        while True:
+            now = time.monotonic()
+            for run_id, wanted in list(self._wanted.items()):
+                if wanted.retry_at > now:
+                    continue
+                cache = self._load(run_id)
+                wanted.bodies = [b for b in wanted.bodies if b[0] not in cache["answers"]]
+                if wanted.bodies and _spent(cache) + estimate(wanted.bodies[0][2]) <= self.cap_tokens:
                     return (run_id, *wanted.bodies[0])
-                waits = [w.retry_at - now for w in self._wanted.values() if w.bodies]
-                self._changed.wait(min(waits) if waits else None)
+                del self._wanted[run_id]
+            waits = [w.retry_at - now for w in self._wanted.values()]
+            self._lock.wait(min(waits) if waits else None)
+
+    def _attempt(self, body: dict, kind: Kind) -> tuple[Attempt, dict | None]:
+        """Makes the call and returns its attempt, with the answer when it is usable."""
+        assert self.ask is not None
+        attempt: Attempt = {"key": key(body), "at": self.clock(), "inputTokens": 0, "outputTokens": 0, "estimated": True, "error": None}
+        try:
+            reply = self.ask(body)
+        except Exception as error:  # a failed call is shown on the page and retried; nothing else may stop the worker
+            return {**attempt, "inputTokens": estimate(body), "error": f"{type(error).__name__}: {error}"}, None
+        given = reply["inputTokens"] is not None and reply["outputTokens"] is not None
+        tokens = (reply["inputTokens"] or 0, reply["outputTokens"] or 0) if given else (estimate(body), 0)
+        attempt = {**attempt, "inputTokens": tokens[0], "outputTokens": tokens[1], "estimated": not given}
+        try:
+            answer = json.loads(reply["output"] or "")
+            parse(kind, answer)
+        except ValueError as error:
+            return {**attempt, "error": f"unusable answer: {error}"}, None
+        return attempt, answer
 
     def _work(self) -> None:
-        assert self.ask is not None
         while True:
-            run_id, body_key, kind, body = self._next()
-            answers = self.cached(run_id)
-            spent = sum(a["inputTokens"] + a["outputTokens"] for a in answers.values())
-            if spent + estimate(body) > self.cap_tokens:
-                with self._changed:
-                    self._wanted.pop(run_id, None)
-                continue
-            try:
-                answer = self.ask(body)
-                parse(kind, answer["answer"])
-            except Exception as error:  # a failed call is shown on the page and retried; nothing else may stop the worker
-                with self._changed:
-                    if (wanted := self._wanted.get(run_id)) is not None:
-                        wanted.retry_at, wanted.error = time.monotonic() + RETRY_MS / 1000, f"{type(error).__name__}: {error}"
-                continue
-            answers[body_key] = {"kind": kind, "at": int(time.time() * 1000), **answer}
-            self.root.mkdir(parents=True, exist_ok=True)
-            temporary = self.path(run_id).with_suffix(".tmp")
-            temporary.write_text(json.dumps({"model": MODEL, "answers": answers}))
-            os.replace(temporary, self.path(run_id))
-            with self._changed:
+            with self._lock:
+                run_id, body_key, kind, body = self._next()
+            attempt, answer = self._attempt(body, kind)
+            with self._lock:
+                cache = self._load(run_id)
+                cache["attempts"].append(attempt)
+                if answer is not None:
+                    cache["answers"][body_key] = {"kind": kind, "answer": answer}
+                self._save(run_id, cache)
                 if (wanted := self._wanted.get(run_id)) is not None:
-                    wanted.bodies = [b for b in wanted.bodies if b[0] != body_key]
-                    wanted.error = None
+                    wanted.error = attempt["error"]
+                    wanted.retry_at = 0.0 if answer is not None else time.monotonic() + RETRY_MS / 1000
