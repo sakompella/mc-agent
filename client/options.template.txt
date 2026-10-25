@@ -5,6 +5,7 @@ renderDistance:6
 fov:0.5
 simulationDistance:6
 maxFps:30
+inactivityFpsLimit:"minimized"
 enableVsync:false
 graphicsPreset:"custom"
 renderClouds:"false"

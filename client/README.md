@@ -4,13 +4,13 @@ Instance files, plus the Linux launcher in `linux/`. On the M4 `tools/mc.sh up` 
 
 | Instance | Port | Mods |
 |---|---|---|
-| `sodium-min` | 8766 | Sodium 0.8.15-beta.1, Lithium 0.21.4, Fabric Language Kotlin 1.14.2, lamo |
-| `vulkan-min` | 8767 | VulkanMod 0.6.8, Lithium 0.21.4, Fabric Language Kotlin 1.14.2, lamo |
+| `sodium-min` | 8766 | Sodium 0.8.15-beta.1, Lithium 0.21.4, Fabric Language Kotlin 1.14.2, lamo, spark 1.10.170, Fabric API |
+| `vulkan-min` | 8767 | VulkanMod 0.6.8, Lithium 0.21.4, Fabric Language Kotlin 1.14.2, lamo, spark 1.10.170, Fabric API |
 | `sodium-full` | 8768 | sodium-min + Fabric API, Cloth Config, FerriteCore, ImmediatelyFast, Entity Culling, More Culling, ScalableLux, Krypton, C2ME, ModernFix, BadOptimizations, ZFastNoise, Better Block Entities |
 
 The bridge ports above are taken. The viewer feed (`../docs/VIEWER_FEED.md`) and the viewer page (`../viewer/README.md`) use 8769 and 8770 by default.
 
-The lamo mod is written in Kotlin and needs Fabric Language Kotlin in every instance. Sodium bundles the Fabric API modules it needs. Fabric API is only in `sodium-full` (Entity Culling needs it).
+The lamo mod is written in Kotlin and needs Fabric Language Kotlin in every instance. Sodium bundles the Fabric API modules it needs. Every instance also installs Fabric API for spark's command API dependency.
 Lithium does not need it. `vulkan-min` has no Sodium: Sodium declares `breaks vulkanmod`.
 
 `sodium-min` is the default Mac instance (`tools/mc_client_loop.py`). Named Mac sets use an isolated `run/client/<player>/instance/` with their own port, token and player. `tools/mc.sh --set NAME start-client` and `stop-client` control only that client. See the third-set instructions in `../RUNBOOK.md`. `python3 client/setup_instances.py` builds all three, but `sodium-min`'s mods, config and `options.txt` are git-ignored, so a fresh checkout has no tracked `sodium-min` directory. `sodium-full` and `vulkan-min` keep a tracked `options.txt` and some config. Each instance's `config/lamo.json` includes its port, an absolute `token_file` pointing to the repository's `run/bridge-token`, and an `allow` list of `127.0.0.0/8` and `::1`. The bridge keeps its loopback bind default and requires the token. Setup neither reads nor creates the token file; it must exist before the client starts. `lamo.example.json` shows the extra bind and allowlist settings for a bridge that other machines reach; setup does not copy its placeholder addresses.
@@ -19,7 +19,7 @@ Lithium does not need it. `vulkan-min` has no Sodium: Sodium declares `breaks vu
 - `main/` shared game dir (versions, libraries, assets). Installed with `portablemc start --dry`. Git-ignored.
 - `<instance>/` work dir: `mods/`, `config/`, `options.txt`. Mods are git-ignored.
 - `mods.json` mod URLs and sha512. `setup_instances.py` downloads, verifies and builds the instances.
-- `options.template.txt` shared options (854x480, FOV 90, low render settings, sound 0).
+- `options.template.txt` shared options (854x480, FOV 90, 30 FPS, no AFK throttle, low render settings, sound 0).
 - `make_launch_cmd.py` builds the java command from the version JSONs. `launch_cmd.txt` is the template.
 - `check_mods.py` checks `depends`, `breaks` and `conflicts`, including nested jars.
 
@@ -48,6 +48,9 @@ See [A human player](../docs/LIVE_TESTS.md#a-human-player). Use a throwaway test
 name because the evaluator clears its inventory and advancements.
 
 ## Linux launcher
+
+The options template sets `inactivityFpsLimit:"minimized"`. Idle clients keep the configured 30 FPS cap. Minecraft still limits iconified windows, but cage does not iconify the game. The hidden-mode throttle mixin applies only to launches with `-Dlamo.hidden=true`, not the Linux cage launcher.
+
 `linux/run.sh` starts one client under `cage` (headless Wayland, XWayland) on a render node of server-box, detached with a pid file and logs, and stops it again. It takes the player name, bridge port, token file and render node per set, so several clients can run side by side, one per card: `run.sh start --name lamo_a --port 8767 --node 129 --server HOST:PORT`. `--world NAME` joins a singleplayer world instead. Other commands: `setup`, `build-mod`, `stop`, `status`, `health`. `RUNBOOK.md` ("Client on server-box") has the setup, the pinned nixpkgs, and `tools/mc.sh`'s `MC_CLIENT_*` keys.
 
 - Each set gets its own instance in `run/client/<name>/instance/`, built by `setup_instances.py --instance sodium-min --dest ... --port ... --token-file ...` (the same mods, config and `options.txt` as `sodium-min`) and rebuilt on every start. The token file is `run/client/<name>/bridge-token`, made on the first start.
