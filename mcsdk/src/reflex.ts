@@ -42,7 +42,7 @@ const choices = {
 
 /** Instinct on the same calls as agent code. It never takes control or retries a failed call. */
 export const reflexMember = (core: Core, decision: Mcsdk["decision"]) => ({
-	run: async ({ instruction, model = "instinct", maxMs, signal }: ReflexArgs): Promise<ReflexOutcome> => {
+	run: async ({ instruction, model = "decision", maxMs, signal }: ReflexArgs): Promise<ReflexOutcome> => {
 		if (instruction.trim() === "" || !Number.isSafeInteger(maxMs) || maxMs < 0) return { ok: false, error: { kind: "BadArgument", message: "instruction must not be blank and maxMs must be a nonnegative safe integer" } };
 		const deadline = performance.now() + maxMs;
 		let timer: ReturnType<typeof setTimeout> | undefined;
