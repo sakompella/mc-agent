@@ -94,6 +94,18 @@
   #path { flex:1; min-height:0; width:100%; cursor:crosshair }
   #pathkey { padding:4px 12px 8px; font:11px var(--mono); color:var(--dim) }
   #pathkey .start { color:var(--ok) } #pathkey .death { color:var(--bad) } #pathkey .ms { color:var(--eval) }
+  #tabs { display:flex; gap:4px } #tabs button { font-size:11px; letter-spacing:.1em; text-transform:uppercase; padding:1px 8px; color:var(--dim) }
+  #tabs button.on { color:var(--fg); border-color:#3a3a46; background:#202027 }
+  .sums { flex:1; min-height:0; overflow:auto; background:var(--panel); padding:4px 14px 14px }
+  .sum { margin:10px 0; padding-left:10px; border-left:2px solid #2b3b58 } .sum.future { opacity:.4 } .sum.now { border-left-color:var(--acc) }
+  .sum .tm { font:11px var(--mono); color:var(--faint); cursor:pointer }
+  .sum .tm::after { content:" summary"; color:var(--blue); letter-spacing:.06em }
+  .sum .text { color:var(--fg) }
+  .sum details.file { margin:3px 0 0 12px; font-size:13px; color:var(--soft) } .sum details.file summary { cursor:pointer }
+  .sum .path { font:12px var(--mono); color:var(--blue) }
+  .sumcode { margin:4px 0; padding:4px 0; background:var(--bg); font:12px/1.5 var(--mono); max-height:320px; overflow:auto }
+  .sum .ev:empty { display:none } .sums .none { color:var(--faint); font-size:13px }
+  #story .sum .text { font-size:14.5px; line-height:1.6 }
   a.button { font-size:13px; color:var(--soft); background:var(--panel2); border:1px solid var(--line); border-radius:7px; padding:4px 10px; text-decoration:none }
   a.button:hover { color:var(--fg); border-color:#30303a }
 
@@ -122,10 +134,12 @@
   <span id="clock">0:00</span>
 </header>
 <main>
-  <section class="pane">
-    <h4>Code <span class="meta" id="codemeta"></span></h4>
+  <section class="pane" id="left">
+    <h4><span id="tabs"><button data-tab="code" class="on">Code</button><button data-tab="intent">Intent</button><button data-tab="story">Story</button></span><span class="meta" id="codemeta"></span><span class="meta" id="summeta" hidden></span></h4>
     <div id="code"></div>
     <pre id="out"></pre>
+    <div id="intent" class="sums" hidden></div>
+    <div id="story" class="sums" hidden></div>
   </section>
   <section id="right">
     <div id="views">

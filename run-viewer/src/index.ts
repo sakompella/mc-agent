@@ -2,8 +2,9 @@ import * as ArenaMap from './arena-map.ts';
 import { codeHTML, esc } from './code-display.ts';
 import { CODE, type Code, codePane } from './code-pane.ts';
 import { byId, fetchJson, within } from './dom.ts';
+import { statusText, summaryHTML } from './summaries.ts';
 import type { Box } from './arena-map.ts';
-import type { Bash, Json, Kind, Moment, MomentOf, Run, RunSummary } from './run.ts';
+import type { Bash, Json, Kind, Moment, MomentOf, Run, RunSummary, Summaries, Summary } from './run.ts';
 
 const who = byId('who', HTMLButtonElement), picker = byId('picker', HTMLDivElement), words = byId('words', HTMLDivElement);
 
@@ -14,6 +15,8 @@ const img = byId('img', HTMLImageElement), nopic = byId('nopic', HTMLSpanElement
 const client = byId('client', HTMLDivElement), views = byId('views', HTMLDivElement), track = byId('track', HTMLDivElement);
 
 const pathCanvas = byId('path', HTMLCanvasElement), pathpane = byId('pathpane', HTMLElement), pathkey = byId('pathkey', HTMLDivElement);
+
+const tabs = byId('tabs', HTMLSpanElement), intentPane = byId('intent', HTMLDivElement), storyPane = byId('story', HTMLDivElement), summeta = byId('summeta', HTMLSpanElement);
 
 const play = byId('play', HTMLButtonElement), speed = byId('speed', HTMLSelectElement), lives = byId('lives', HTMLDivElement), live = byId('live', HTMLSpanElement);
 
@@ -78,8 +81,9 @@ picker.onclick = e => {
 
 async function openRun(id: string, atSeconds: number | null): Promise<void> {
   const url = new URL(location.href); url.searchParams.set('run', id); url.searchParams.delete('t'); history.replaceState(null, '', url);
-  run = null; etag = null; playing = false;
+  run = null; etag = null; playing = false; summaries = null; shownSummaries = null;
   const opened = await load(id);
+  void loadSummaries(id);
   t = atSeconds == null ? (opened.status === 'running' ? end(opened) : opened.startedAt) : opened.startedAt + atSeconds * 1000;
   following = opened.status === 'running' && atSeconds == null;
   render();
@@ -456,8 +460,72 @@ function render(): void {
   byId('head', HTMLDivElement).style.left = pct; within(track, '.fill', HTMLDivElement).style.width = pct;
   byId('clock', HTMLSpanElement).textContent = `${clockText(t - run.startedAt)} / ${clockText(last - run.startedAt)}`;
   play.textContent = playing ? '❚❚' : '▶';
-  renderCode(run, t); renderView(run, t); renderClient(run, t); renderWords(t); renderStats(run, t); renderEvaluator(run, t); renderPath(run, t);
+  renderCode(run, t); renderSummaries(t); renderView(run, t); renderClient(run, t); renderWords(t); renderStats(run, t); renderEvaluator(run, t); renderPath(run, t);
 }
+
+type Tab = 'code' | 'intent' | 'story';
+
+let summaries: Summaries | null = null, shownSummaries: string | null = null, tab: Tab = 'code';
+
+const summaryPanes: Record<Exclude<Tab, 'code'>, HTMLDivElement> = { intent: intentPane, story: storyPane };
+
+const EMPTY: Record<Exclude<Tab, 'code'>, string> = {
+  intent: 'No intent lines yet: one comes for each 10 tool calls and at least 30 s of activity, and one when the run ends.',
+  story: 'No story yet: a paragraph comes when a program run ends, a user message or event arrives, or after 8 model turns, at most one a minute.',
+};
+
+async function loadSummaries(id: string): Promise<void> {
+  const fresh = await fetchJson<Summaries>(`/api/runs/${encodeURIComponent(id)}/summaries`);
+  const text = JSON.stringify(fresh);
+
+  if (!run || run.id !== id || text === shownSummaries) return;
+  summaries = fresh; shownSummaries = text;
+  const shown = run;
+  const list = (items: Summary[], pane: Exclude<Tab, 'code'>): string => items.length ? items.map(s => summaryHTML(shown, s)).join('') : `<p class="none">${EMPTY[pane]}</p>`;
+  intentPane.innerHTML = list(fresh.intents, 'intent'); storyPane.innerHTML = list(fresh.stories, 'story');
+  summeta.textContent = statusText(fresh);
+  render();
+}
+
+function showTab(next: Tab): void {
+  tab = next;
+
+  for (const b of tabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.tab === next);
+  code.hidden = out.hidden = codemeta.hidden = next !== 'code';
+  intentPane.hidden = next !== 'intent'; storyPane.hidden = next !== 'story'; summeta.hidden = next === 'code';
+
+  if (run) render();
+}
+
+tabs.onclick = e => {
+  const b = e.target instanceof HTMLButtonElement ? e.target : null;
+
+  if (b?.dataset.tab === 'code' || b?.dataset.tab === 'intent' || b?.dataset.tab === 'story') showTab(b.dataset.tab);
+};
+
+/** Summaries after the playhead are dimmed, the one it is inside is marked and kept in view. */
+function renderSummaries(at: number): void {
+  if (tab === 'code') return;
+  const pane = summaryPanes[tab];
+  let now: HTMLElement | null = null;
+
+  for (const n of pane.querySelectorAll<HTMLElement>('.sum')) {
+    const start = Number(n.dataset.start), end = Number(n.dataset.end);
+    n.classList.toggle('future', start >= at);
+    const inside = start < at && at <= end;
+
+    if (inside && !n.classList.contains('now')) now = n;
+    n.classList.toggle('now', inside);
+  }
+
+  now?.scrollIntoView({ block: 'nearest' });
+}
+
+for (const pane of Object.values(summaryPanes)) pane.onclick = e => {
+  const n = e.target instanceof Element ? e.target.closest('.tm, .chip') : null;
+
+  if (n instanceof HTMLElement && n.dataset.at) seekTo(Number(n.dataset.at));
+};
 
 function seekTo(at: number): void {
   if (!run) return;
@@ -527,6 +595,10 @@ function tick(now: number): void {
 }
 
 requestAnimationFrame(tick);
+
+setInterval(() => {
+  if (run && summaries?.state === 'on' && (summaries.pending > 0 || run.status === 'running')) void loadSummaries(run.id);
+}, 3000);
 
 setInterval(async () => {
   if (!run || (run.status !== 'running' && run.evaluator)) return;

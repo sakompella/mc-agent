@@ -1,4 +1,4 @@
-// What server.py serves: records.py's Run and RunSummary, tracks.py's Track and Heatmap. Keep them in step with those TypedDicts.
+// What server.py serves: records.py's Run and RunSummary, summaries.py's Summaries, tracks.py's Track and Heatmap. Keep them in step with those TypedDicts.
 
 export type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
 
@@ -192,6 +192,39 @@ export interface Run {
   frameSize: FrameSize | null;
   evaluator: Evaluator | null;
   moments: Moment[];
+}
+
+export interface Links {
+  bash: number[];
+  executions: string[];
+  files: string[];
+  frames: string[];
+}
+
+export interface FileIntent {
+  path: string;
+  intent: string;
+}
+
+/** summaries.py's Summary: what a window of activity from `start` (exclusive) to `end` was meant to do, written by a model, not the agent. */
+export interface Summary {
+  kind: 'intent' | 'story';
+  start: number;
+  end: number;
+  text: string;
+  files: FileIntent[];
+  links: Links;
+}
+
+export interface Summaries {
+  state: 'on' | 'off' | 'capped';
+  model: string;
+  spend: { calls: number; inputTokens: number; outputTokens: number };
+  capTokens: number;
+  pending: number;
+  error: string | null;
+  intents: Summary[];
+  stories: Summary[];
 }
 
 export interface RunSummary {
