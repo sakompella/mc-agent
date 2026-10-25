@@ -128,14 +128,14 @@ const exportLines = (message: Message): string[] => {
 	return message.content.map((block) => (block.type === "text" ? `[assistant] ${block.text}` : block.type === "thinking" ? `[thinking] ${block.thinking}` : `[call ${block.name}] ${JSON.stringify(block.arguments)}`));
 };
 
+/** The main loop failed part way through opening: why, and the cleanup steps of what had opened that failed in turn. */
+export class MainLoopNotOpened extends TaggedError("MainLoopNotOpened")<{ message: string; cause: unknown; failures: StepFailure[] }> {}
+
 /**
  * The programming agent's main loop (ADR-0042): one durable pi-durable conversation whose tools act in its sandbox environment.
  * User messages, chat from the game, the ends of bash commands and deaths are put into it as events while it works. A before-tool hook applies the conversation's tool policy.
  * Every reply is a `turn` line of the trace and every tool call a `tool-call` line under it; a bash command hangs under the call that started it.
  */
-/** The main loop failed part way through opening: why, and the cleanup steps of what had opened that failed in turn. */
-export class MainLoopNotOpened extends TaggedError("MainLoopNotOpened")<{ message: string; cause: unknown; failures: StepFailure[] }> {}
-
 export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> => {
 	const opened: Step[] = [];
 
