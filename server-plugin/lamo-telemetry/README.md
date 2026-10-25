@@ -22,7 +22,7 @@ Console and RCON only (permission `lamo.admin`, default op; the tracked player i
 | --- | --- |
 | `/lamo run start <id>` | Opens `runs/<id>.jsonl`. Refuses a second open run and a reused id. The id matches `[A-Za-z0-9][A-Za-z0-9._-]{0,79}`. Reply has `server_ms` and `tick`. |
 | `/lamo run stop` | Writes `run_stop`, flushes and closes the file, then replies with the event count, bytes, counts by type, dropped records and the capture cost. The file is complete when the reply arrives. |
-| `/lamo run status` | Run state, queue length, dropped records, tracked players, `server_ms`, `tick` and the main-thread capture cost. |
+| `/lamo run status` | Run state, queue length, dropped records, tracked players, `server_ms`, `tick`, the main-thread capture cost, and what runs: `plugin_version`, `plugin_sha256` (of the jar the server loaded) and `server_version` (Paper's). |
 
 ## Output
 

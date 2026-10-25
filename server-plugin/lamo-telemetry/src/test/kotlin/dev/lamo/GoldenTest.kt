@@ -231,7 +231,7 @@ class GoldenTest {
     @Test
     fun theCommandRepliesAreTheLinesTheEvaluatorParses(@TempDir dir: Path) {
         Recorder(dir, 1_000, log).use { recorder ->
-            val command = LamoCommand(recorder, CaptureCost(), TrackedPlayers.of(listOf("Zed", " alpha ")), 2, "0.1.0") { Fakes.TICK }
+            val command = LamoCommand(recorder, CaptureCost(), TrackedPlayers.of(listOf("Zed", " alpha ")), 2, Build("0.1.0", "ab12", "test-server")) { Fakes.TICK }
             val lamo = object : Command("lamo") {
                 override fun execute(sender: CommandSender, commandLabel: String, args: Array<String>) = false
             }

@@ -9,12 +9,15 @@ import org.bukkit.command.TabExecutor
  * `/lamo run start <id>`, `run stop` and `run status`. Every reply is one line of JSON with an `ok` field, so the
  * evaluator can parse what comes back over RCON.
  */
+/** What runs: this plugin's release, the sha256 of the jar it was loaded from (null when it was not loaded from a file), and the server's version. */
+internal data class Build(val plugin: String, val pluginSha256: String?, val server: String)
+
 internal class LamoCommand(
     private val recorder: Recorder,
     private val cost: CaptureCost,
     private val tracked: TrackedPlayers,
     private val sampleEveryTicks: Int,
-    private val version: String,
+    private val build: Build,
     private val currentTick: () -> Int,
 ) : TabExecutor {
     sealed interface Parsed {
@@ -81,7 +84,7 @@ internal class LamoCommand(
         recorder.emit(
             Event(
                 currentTick().toLong(), now, null, "run_start",
-                mapOf("run" to id.value, "tracked" to tracked.names.sorted(), "sample_every_ticks" to sampleEveryTicks, "plugin_version" to version),
+                mapOf("run" to id.value, "tracked" to tracked.names.sorted(), "sample_every_ticks" to sampleEveryTicks, "plugin_version" to build.plugin),
             ),
         )
         return mapOf("ok" to true, "run" to id.value, "file" to "runs/${id.value}.jsonl", "server_ms" to now, "tick" to currentTick())
@@ -100,7 +103,9 @@ internal class LamoCommand(
             "tracked" to tracked.names.sorted(),
             "sample_every_ticks" to sampleEveryTicks,
             "capture" to cost.snapshot(),
-            "plugin_version" to version,
+            "plugin_version" to build.plugin,
+            "plugin_sha256" to build.pluginSha256,
+            "server_version" to build.server,
             "server_ms" to System.currentTimeMillis(),
             "tick" to currentTick(),
         )

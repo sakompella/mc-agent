@@ -1,6 +1,8 @@
 package dev.lamo
 
 import java.io.IOException
+import java.security.MessageDigest
+import java.util.HexFormat
 import org.bukkit.Bukkit
 import org.bukkit.plugin.java.JavaPlugin
 
@@ -19,7 +21,7 @@ class LamoTelemetryPlugin : JavaPlugin() {
             val recorder = Recorder(dataDir, maxOf(1_000, config.getInt("queue-capacity", 200_000)), logger)
             val cost = CaptureCost()
             val telemetry = Telemetry(recorder, tracked, cost)
-            val command = LamoCommand(recorder, cost, tracked, sampleEvery, pluginMeta.version, Bukkit::getCurrentTick)
+            val command = LamoCommand(recorder, cost, tracked, sampleEvery, Build(pluginMeta.version, jarSha256(), Bukkit.getVersion()), Bukkit::getCurrentTick)
             running = Running(recorder, command)
             val lamo = requireNotNull(getCommand("lamo"))
             lamo.setExecutor(command)
@@ -32,6 +34,9 @@ class LamoTelemetryPlugin : JavaPlugin() {
             server.pluginManager.disablePlugin(this)
         }
     }
+
+    private fun jarSha256(): String? =
+        file.takeIf { it.isFile }?.let { HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(it.readBytes())) }
 
     override fun onDisable() {
         val session = running ?: return
