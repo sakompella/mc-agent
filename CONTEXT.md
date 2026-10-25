@@ -66,7 +66,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 ## Testing
 
-- **run**: from the agent's start until its memory is cleared. Killing and restarting the program doesn't end a run. In live eval, each attempt clears memory first, so each attempt is one run.
+- **run**: from the agent's start until its memory is cleared. In live eval, each attempt clears memory first, so each attempt is one run. A run whose runtime died is **interrupted**: `reconcile` settles what it left (`sandbox/README.md`, "Stop and reconcile"), and starting again is a new run, not a resume.
 - **objective**: the task given to the agent, such as "Make a crafting table.". It reaches the agent as its first user message.
 - **scene**: the blocks, start pose and objective of one live eval attempt, as data (`liveeval/scene.py`). `Scene.from_seed(family, seed)` is deterministic.
 - **family**: a kind of scene. `early_game` is the one played live. The others (`gold`, `lava`, `lava_side`, `two_pools`, `cliff`, `cliff_ledge`, `search`, `wall`, `doorway`, `step_beside`) were the controller agent's scenes; they stay to label the saved frames of its runs for the spatial probe.
