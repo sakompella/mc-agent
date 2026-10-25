@@ -3,7 +3,8 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createModels } from "@earendil-works/pi-ai";
+import { createModels, createProvider, type Model } from "@earendil-works/pi-ai";
+import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { claudeProvider } from "../src/models/claude.ts";
@@ -14,6 +15,7 @@ import { World } from "./sim/world.ts";
 import { connect } from "../../mcsdk/src/client.ts";
 import { RATE_LIMIT_POLICY, type RateLimitPolicy } from "../src/models/rate-limit.ts";
 import { createAi, type ModelAlias } from "../src/ai.ts";
+import type { JsonSchema } from "../src/models/structured-output.ts";
 import { createImages } from "../src/images.ts";
 import { MAX_IMAGE_BYTES, readWorkspaceImage } from "../src/workspace-image.ts";
 import { runRateLimits } from "../src/rate-limits.ts";
@@ -41,6 +43,19 @@ const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY, att
 
 		if (failures-- > 0) return new Response("fake-secret", { status, headers: { "retry-after": retryAfter } });
 
+		if (new URL(request.url).pathname.endsWith("responses")) {
+			const message = { type: "message", id: "msg_test", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] };
+
+			const events = [
+				{ type: "response.output_item.added", output_index: 0, item: { ...message, status: "in_progress", content: [] } },
+				{ type: "response.output_text.delta", output_index: 0, content_index: 0, item_id: "msg_test", delta: text },
+				{ type: "response.output_item.done", output_index: 0, item: message },
+				{ type: "response.completed", response: { id: "resp_test", status: "completed", output: [message], usage: { input_tokens: 10, output_tokens: 2, total_tokens: 12, input_tokens_details: { cached_tokens: 0 } } } },
+			];
+
+			return new Response(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+		}
+
 		if (new URL(request.url).pathname.endsWith("decisions")) return Response.json({ answers: { decision: { probabilities: badDecision ? { other: 1 } : { left: 0.8, right: 0.2 } } }, usage: { input_tokens: 10, output_tokens: 2, cost: 0.1 } });
 		const body = `event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { id: "msg_test", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } })}\n\nevent: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\nevent: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } })}\n\nevent: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\nevent: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}\n\nevent: message_stop\ndata: {"type":"message_stop"}\n\n`;
 
@@ -55,7 +70,9 @@ const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY, att
 	const target = claude.getModels().find((model) => model.id === "claude-haiku-5-5");
 
 	if (!target) throw new Error("missing scripted model");
-	const aliases = { vision: { route: "claude", model: target.id, paid: false, kind: "llm", target }, fast: { route: "openrouter-decider", model: deciderModel(baseUrl).id, paid: true, kind: "decision", target: deciderModel(baseUrl) } } satisfies Record<string, ModelAlias>;
+	const codex: Model<"openai-responses"> = { id: "gpt-6-luna", name: "gpt-6-luna", provider: "gpt", api: "openai-responses", baseUrl, reasoning: true, input: ["text", "image"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200000, maxTokens: 32768 };
+	models.setProvider(createProvider({ id: "gpt", models: [codex], auth: { apiKey: { name: "endpoint key", resolve: async () => ({ auth: { apiKey: "fake-secret" } }) } }, api: openAIResponsesApi() }));
+	const aliases = { vision: { route: "claude", model: target.id, paid: false, kind: "llm", target }, codex: { route: "gpt", model: codex.id, paid: false, kind: "llm", target: codex }, fast: { route: "openrouter-decider", model: deciderModel(baseUrl).id, paid: true, kind: "decision", target: deciderModel(baseUrl) } } satisfies Record<string, ModelAlias>;
 	const run = tempRun("ai-test-");
 	const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
 	const sim = new GameSim({ clock: systemClock, world: new World() });
@@ -98,6 +115,31 @@ test("SDK AI calls use clean context, resolve frames and validate structured ans
 		expect(Value.Check(Type.Number({ minimum: 0 }), spans[0]?.attrs.latencyMs)).toBe(true);
 
 		for (const line of spans.filter((line) => line.status === "ok")) for (const field of ["requestBlob", "answerBlob"]) expect(readFileSync(`${run.layout.records}/blobs/${line.attrs[field]}`, "utf8")).not.toContain("fake-secret");
+	} finally { await run.stop(); }
+});
+
+test("a schema goes to each route as its native structured output, the answer is still checked against all of it, and a schema strict output cannot take is refused before any model call", async () => {
+	const run = await fixture();
+
+	try {
+		const sdk = await run.sdk();
+		const schema = { type: "object", properties: { count: { type: "integer", minimum: 0 }, tags: { type: "array", items: { type: "string" }, uniqueItems: true } }, required: ["count", "tags"] };
+		const closed = (count: JsonSchema, tags: JsonSchema) => ({ type: "object", properties: { count, tags }, required: ["count", "tags"], additionalProperties: false });
+		run.set({ text: '{"count":3,"tags":["a"]}' });
+
+		for (const model of ["vision", "codex"]) expect(await sdk.llm.generate({ model, prompt: "count", schema })).toEqual({ ok: true, value: { count: 3, tags: ["a"] } });
+		const [claude, codex] = run.requests.slice(-2);
+
+		expect(claude).toHaveProperty(["output_config", "format"], { type: "json_schema", schema: closed({ type: "integer" }, { type: "array", items: { type: "string" } }) });
+		expect(codex).toHaveProperty("text", { format: { type: "json_schema", name: "answer", strict: true, schema: closed({ type: "integer", minimum: 0 }, { type: "array", items: { type: "string" } }) } });
+		expect(JSON.stringify(run.requests.slice(-2))).not.toContain("Return only JSON");
+		run.set({ text: '{"count":-1,"tags":["a","a"]}' });
+		expect(await sdk.llm.generate({ model: "vision", prompt: "count", schema })).toMatchObject({ ok: false, error: { kind: "ModelError" } });
+		const before = run.requests.length;
+
+		expect(await sdk.llm.generate({ model: "codex", prompt: "count", schema: { ...schema, required: ["count"] } })).toMatchObject({ ok: false, error: { kind: "BadArgument", message: expect.stringContaining("/schema/properties/tags") } });
+		expect(await sdk.llm.generate({ model: "vision", prompt: "count", schema: { type: "array", items: { type: "integer" } } })).toMatchObject({ ok: false, error: { kind: "BadArgument" } });
+		expect(run.requests.length).toBe(before);
 	} finally { await run.stop(); }
 });
 
