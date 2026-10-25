@@ -1,4 +1,4 @@
-/** Baselines and headroom are recorded in docs/sandbox-resource-limits.md. */
+/** Baselines and headroom are recorded in sandbox/README.md. */
 export const RESOURCE_LIMITS = {
 	memoryBytes: 512 * 1024 * 1024,
 	pids: 128,
