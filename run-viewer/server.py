@@ -16,6 +16,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 import live
 import records
+import summaries
 import tracks
 
 HERE = Path(__file__).resolve().parent
@@ -29,6 +30,7 @@ PAGES = {
 }
 SCRIPT_ENTRIES = ("index.ts", "heatmap.ts")
 RUN_PATH = re.compile(r"^/api/runs/([^/]+)$")
+SUMMARIES_PATH = re.compile(r"^/api/runs/([^/]+)/summaries$")
 FRAME_PATH = re.compile(r"^/api/runs/([^/]+)/frames/([0-9a-f]{64})$")
 CLIENT_FRAME_PATH = re.compile(r"^/api/runs/([^/]+)/client-frames/([0-9]+\.jpg)$")
 LIVE_PATH = re.compile(r"^/api/sets/([^/]+)/live$")
@@ -51,7 +53,7 @@ def set_bridges() -> dict[str, live.Bridge]:
     return {s.name: live.Bridge(s.bridge_url, s.bridge_token_file) for s in sets}
 
 
-def handler(runs_root: Path, evals_root: Path, feeds: live.Feeds) -> type[BaseHTTPRequestHandler]:
+def handler(runs_root: Path, evals_root: Path, feeds: live.Feeds, summarizer: summaries.Summarizer) -> type[BaseHTTPRequestHandler]:
     def run_dirs(run_id: str) -> tuple[Path, Path] | None:
         run_dir = runs_root / run_id
         if run_id in {".", ".."} or "/" in run_id or not records.is_run(run_dir):
@@ -112,6 +114,8 @@ def handler(runs_root: Path, evals_root: Path, feeds: live.Feeds) -> type[BaseHT
                     self.send(HTTPStatus.NOT_FOUND, b"no such client frame", "text/plain")
                 else:
                     self.send(HTTPStatus.OK, jpeg, "image/jpeg", {"Cache-Control": "public, max-age=31536000, immutable"})
+            elif (match := SUMMARIES_PATH.match(path)) and (dirs := run_dirs(match[1])):
+                self.json(summarizer.view(records.read_run(*dirs)), {"Cache-Control": "no-cache"})
             elif (match := RUN_PATH.match(path)) and (dirs := run_dirs(match[1])):
                 tag = f'"{records.version(*dirs)}"'
                 if self.headers.get("If-None-Match") == tag:
@@ -135,10 +139,17 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8771)
     parser.add_argument("--runs-root", type=Path, default=REPO / "logs" / "programming-runs")
     parser.add_argument("--evals-root", type=Path, default=REPO / "logs" / "runs")
+    parser.add_argument("--summaries-root", type=Path, default=REPO / "logs" / "run-summaries", help="where each run's summaries are cached")
+    parser.add_argument("--summary-tokens", type=int, default=400_000, help="the most tokens a run's summaries may take")
+    parser.add_argument("--env-file", type=Path, default=REPO / ".env", help="the file with OPENAI_BASE_URL and OPENAI_API_KEY, the endpoint for summaries")
+    parser.add_argument("--no-summaries", action="store_true")
     args = parser.parse_args()
     scripts()
     feeds = live.Feeds(set_bridges)
-    servers = [ThreadingHTTPServer((host, args.port), handler(args.runs_root, args.evals_root, feeds)) for host in args.host]
+    endpoint = site_env.load(args.env_file)
+    ask = None if args.no_summaries or not endpoint.get("OPENAI_BASE_URL") else summaries.endpoint(endpoint["OPENAI_BASE_URL"], endpoint.get("OPENAI_API_KEY", ""))
+    summarizer = summaries.Summarizer(args.summaries_root, ask, args.summary_tokens)
+    servers = [ThreadingHTTPServer((host, args.port), handler(args.runs_root, args.evals_root, feeds, summarizer)) for host in args.host]
     for server in servers:
         print(f"run viewer on http://{server.server_address[0]}:{server.server_address[1]}/", flush=True)
     threads = [threading.Thread(target=server.serve_forever) for server in servers]

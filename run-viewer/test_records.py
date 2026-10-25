@@ -15,6 +15,7 @@ from pathlib import Path
 import live
 import records
 import server
+import summaries
 
 START = 1_800_000_000_000
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(40))
@@ -339,7 +340,7 @@ class ServerTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.run_dir, _ = make_run(self.root)
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), server.handler(self.root / "programming-runs", self.root / "runs", live.Feeds(dict)))
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), server.handler(self.root / "programming-runs", self.root / "runs", live.Feeds(dict), summaries.Summarizer(self.root / "summaries", None, 1_000)))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -363,6 +364,11 @@ class ServerTest(unittest.TestCase):
                 json.dumps({"kind": "turn", "name": "main", "start": iso(START + 30_000), "end": iso(START + 31_000), "status": "ok", "attrs": {}}) + "\n"
             )
         self.assertEqual(self.get(path, {"If-None-Match": headers["ETag"]})[0], 200)
+
+    def test_a_runs_summaries_are_served_apart_from_it_and_say_when_they_are_off(self) -> None:
+        status, _, body = self.get(f"/api/runs/{self.run_dir.name}/summaries")
+        self.assertEqual((status, json.loads(body)["state"]), (200, "off"))
+        self.assertEqual(self.get("/api/runs/no-such-run/summaries")[0], 404)
 
     def test_a_live_run_changes_when_a_client_frame_is_recorded(self) -> None:
         path = f"/api/runs/{self.run_dir.name}"

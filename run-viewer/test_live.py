@@ -8,6 +8,7 @@ from pathlib import Path
 
 import live
 import server
+import summaries
 
 TOKEN = "bridge-token"
 CAPTURE_PERIOD_S = 0.05
@@ -64,7 +65,7 @@ class Live(unittest.TestCase):
         self.bridge = FakeBridge()
         self.addCleanup(self.bridge.close)
         bridges = {"lamo": live.Bridge(f"http://127.0.0.1:{self.bridge.server.server_address[1]}", token_file)}
-        self.viewer = ThreadingHTTPServer(("127.0.0.1", 0), server.handler(root / "programming-runs", root / "runs", live.Feeds(lambda: bridges)))
+        self.viewer = ThreadingHTTPServer(("127.0.0.1", 0), server.handler(root / "programming-runs", root / "runs", live.Feeds(lambda: bridges), summaries.Summarizer(root / "summaries", None, 1_000)))
         threading.Thread(target=self.viewer.serve_forever, daemon=True).start()
         self.addCleanup(self.viewer.server_close)
         self.addCleanup(self.viewer.shutdown)
