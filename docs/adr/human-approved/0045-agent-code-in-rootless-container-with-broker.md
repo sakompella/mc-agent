@@ -6,7 +6,7 @@
 
 ## Context
 
-Today's agent is fair only because it has no file, shell or network tool. Agent-written code changes that. As the same operating-system user, a program could read the evaluator's files in its run directory (`positions.jsonl`, `server.jsonl`, `result.json`, `targets.jsonl`), `LAMO_RUN_CONTEXT` in its environment, the bridge and viewer-feed tokens, the RCON password and the model keys, and reach RCON and the viewer feed. Disabling tools by name stops none of that.
+An agent with no file, shell or network tool is fair by construction. Agent-written code changes that. As the same operating-system user, a program could read the evaluator's files in its run directory (`positions.jsonl`, `server.jsonl`, `result.json`, `targets.jsonl`), `LAMO_RUN_CONTEXT` in its environment, the bridge and viewer-feed tokens, the RCON password and the model keys, and reach RCON and the viewer feed. Disabling tools by name stops none of that.
 
 ## Decision
 
