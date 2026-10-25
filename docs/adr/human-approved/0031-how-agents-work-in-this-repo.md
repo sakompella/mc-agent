@@ -14,7 +14,7 @@ Agents and the workers they start need a few standing rules for how to work in t
 
 Workers and verification:
 
-- Workers are Opus (`claude/claude-opus-5-5`) or Sol (`gpt/gpt-6.1-sol`), Every model, writer or reviewer, runs at medium effort.
+- Workers are Opus (`claude/claude-opus-5-5`) or Sol (`gpt/gpt-6.1-sol`). Every model, writer or reviewer, runs at medium effort.
 - A code change gets one reviewer from the other model family than its writer: Sol reviews what Opus writes, Opus reviews what Sol writes, until the reviewer approves. Small code changes need no review. Docs changes, especially straightforward ones, need no review subagent; the coordinating agent checks them itself.
 - A branch with several commits lands with an explicit `--no-ff` merge commit. A single small commit lands on main directly, with no merge commit.
 - Verify every worker's output yourself before reporting. Run the tests, read the diffs and check live state.

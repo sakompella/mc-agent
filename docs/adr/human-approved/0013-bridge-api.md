@@ -12,7 +12,7 @@ The agent process can stall or crash mid-action.
 
 HTTP on a configured loopback port, with a token and a source allowlist. Reads: `/frame` (scaled, or full size with `size=source`), `/screen`, `/chat` and the optional `/height-grid`, `/crosshair` and `/entities`; `/health` and `/stats` report status. `POST /chat` sends a chat message, and `/input` takes keys, look and clicks (ADR-0039). Held keys expire through `hold_ms`; a 3 s watchdog releases everything if no input arrives; a `respawn` tap works only on the death screen.
 
-The broker holds a control session: `/control/acquire`, `/control/renew`, `/control/stop`, `/control/release` and `/control/status`. A session fences input by lease and generation, and a lapsed lease releases every key, so a dead broker leaves the player still. Without a session, plain `/input` works as before.
+The broker holds a control session: `/control/acquire`, `/control/renew`, `/control/stop`, `/control/release` and `/control/status`. A session fences input by lease and generation, and a lapsed lease releases every key, so a dead broker leaves the player still. Without a session, plain `/input` is accepted.
 
 ## Consequences
 
