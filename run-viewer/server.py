@@ -1,19 +1,25 @@
 """Serves the run viewer: one page per programming-agent run, read from its records, live runs included (README.md)."""
 
 import argparse
+import contextlib
 import json
 import re
+import sys
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
+import live
 import records
 import tracks
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+sys.path.insert(0, str(REPO / "bench"))
+import site_env  # noqa: E402
+
 PAGES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/heatmap": ("heatmap.html", "text/html; charset=utf-8"),
@@ -23,9 +29,16 @@ PAGES = {
 RUN_PATH = re.compile(r"^/api/runs/([^/]+)$")
 FRAME_PATH = re.compile(r"^/api/runs/([^/]+)/frames/([0-9a-f]{64})$")
 CLIENT_FRAME_PATH = re.compile(r"^/api/runs/([^/]+)/client-frames/([0-9]+\.jpg)$")
+LIVE_PATH = re.compile(r"^/api/sets/([^/]+)/live$")
+LIVE_BOUNDARY = "frame"
 
 
-def handler(runs_root: Path, evals_root: Path) -> type[BaseHTTPRequestHandler]:
+def set_bridges() -> dict[str, live.Bridge]:
+    sets = map(site_env.named, site_env.names())
+    return {s.name: live.Bridge(s.bridge_url, s.bridge_token_file) for s in sets}
+
+
+def handler(runs_root: Path, evals_root: Path, feeds: live.Feeds) -> type[BaseHTTPRequestHandler]:
     def run_dirs(run_id: str) -> tuple[Path, Path] | None:
         run_dir = runs_root / run_id
         if run_id in {".", ".."} or "/" in run_id or not records.is_run(run_dir):
@@ -45,6 +58,16 @@ def handler(runs_root: Path, evals_root: Path) -> type[BaseHTTPRequestHandler]:
         def json(self, value: object, headers: dict[str, str] | None = None) -> None:
             self.send(HTTPStatus.OK, json.dumps(value).encode(), "application/json", headers)
 
+        def stream(self, feed: live.Feed) -> None:
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", f"multipart/x-mixed-replace; boundary={LIVE_BOUNDARY}")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            with contextlib.closing(feed.watch()) as frames, contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                for jpeg in frames:
+                    self.wfile.write(f"--{LIVE_BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: {len(jpeg)}\r\n\r\n".encode() + jpeg + b"\r\n")
+                    self.wfile.flush()
+
         def do_GET(self) -> None:
             url = urlsplit(self.path)
             path = unquote(url.path)
@@ -60,6 +83,10 @@ def handler(runs_root: Path, evals_root: Path) -> type[BaseHTTPRequestHandler]:
                     self.send(HTTPStatus.BAD_REQUEST, str(error).encode(), "text/plain")
                     return
                 self.json(tracks.heatmap(evals_root, filters))
+            elif path == "/api/sets":
+                self.json(feeds.names())
+            elif (match := LIVE_PATH.match(path)) and (feed := feeds.get(match[1])):
+                self.stream(feed)
             elif (match := FRAME_PATH.match(path)) and (dirs := run_dirs(match[1])):
                 png = records.frame_png(dirs[0] / "records" / "blobs", match[2])
                 if png is None:
@@ -94,7 +121,8 @@ def main() -> None:
     parser.add_argument("--runs-root", type=Path, default=REPO / "logs" / "programming-runs")
     parser.add_argument("--evals-root", type=Path, default=REPO / "logs" / "runs")
     args = parser.parse_args()
-    servers = [ThreadingHTTPServer((host, args.port), handler(args.runs_root, args.evals_root)) for host in args.host]
+    feeds = live.Feeds(set_bridges)
+    servers = [ThreadingHTTPServer((host, args.port), handler(args.runs_root, args.evals_root, feeds)) for host in args.host]
     for server in servers:
         print(f"run viewer on http://{server.server_address[0]}:{server.server_address[1]}/", flush=True)
     threads = [threading.Thread(target=server.serve_forever) for server in servers]

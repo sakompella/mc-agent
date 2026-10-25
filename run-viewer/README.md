@@ -11,6 +11,12 @@ A read-only page per programming-agent run, built from the run's records (`docs/
 - **Path** (right column, purple, dashed, only when the evaluator recorded positions): the player's feet from above on a grid of block coordinates (x east to the right, z south down), bright up to the playhead and faint after it, with the start, the end, deaths, milestones and the player now. Click it to jump to the nearest moment the player stood there. Evaluator data, like the band below.
 - **Timeline**: grey ticks are turns, blue ticks code, amber ticks looks. Drag to scrub, space to play, the select sets the speed.
 
+## Live
+
+The header has a toggle per set (`bench/site_env.py`: the default set and each `run/sets/NAME.env`), off when the page opens. While one is on, a purple dashed box streams that set's client screen as it is now, as MJPEG from `/api/sets/<set>/live`. It is not part of any run: nothing is written, and the agent never sees it.
+
+The server asks the set's bridge for frames (`/frame`, JPEG at the source size) only while a page shows the stream, and stops when the last one closes it, closes the tab or hides it. All pages watching a set share one poller, so the stream holds at most one of the bridge's two encoder slots and never takes both from the agent. The poller asks again one capture period after its last request, about one request per new frame. The bridge captures at most every other rendered frame (one readback in flight), so a client at 30 FPS streams at about 15.
+
 `?run=<run id>&t=<seconds>` opens a run at a time. Without `run` the page lists the runs, newest first, with task, set, frame size and result.
 
 ## Heatmap
@@ -49,7 +55,7 @@ Milestones are placed at the run's start plus their seconds of play. A run pause
 (cd run-viewer && python3 -m unittest)
 ```
 
-They build a small run in a temporary directory and read it through `records.py`, `tracks.py` and the server.
+They build a small run in a temporary directory and read it through `records.py`, `tracks.py` and the server, and stream from a fake bridge through `live.py`.
 
 ## Credit
 

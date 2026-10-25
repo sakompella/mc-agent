@@ -109,7 +109,7 @@ It binds loopback by default; `--host` takes only a loopback or tailnet address,
 
 ## Run viewer
 
-A read-only page per programming-agent run, live or replayed, for the user (`run-viewer/README.md`). On server-box it runs as a transient service of the user manager, so it survives T3 restarts, and listens on loopback and the tailnet address, port 8771:
+A read-only page per programming-agent run, live or replayed, for the user, with a stream of each set's client screen when turned on (`run-viewer/README.md`). On server-box it runs as a transient service of the user manager, so it survives T3 restarts, and listens on loopback and the tailnet address, port 8771:
 
 ```sh
 cd ~/lamo/mc-agent-tampering
