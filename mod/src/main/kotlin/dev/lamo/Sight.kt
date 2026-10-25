@@ -91,14 +91,17 @@ object Sight {
 
     /**
      * The entities in view, the largest box first. An entity is in view when some sample point on its box is on the screen, not under [mask],
-     * and in line of sight from the eye: not behind a block of [world] that occludes or collides ([BlockView.sightBlocker]). Its box spans
-     * those visible points. Entities beyond [range] (how far the frame draws) and entities the player is not shown are left out.
+     * and in line of sight from the eye: not behind a block of [world] that occludes or collides ([BlockView.sightBlocker]), nor behind the
+     * box of another entity the player is shown. Its box spans those visible points. Entities beyond [range] (how far the frame draws) and
+     * entities the player is not shown are left out.
      */
     fun entities(view: FrameView, world: VoxelWorld, mask: ScreenMask, candidates: List<Candidate>, range: Double): EntitiesReport {
         val blockers = VoxelWorld { x, y, z -> world.at(x, y, z).sightBlocker }
-        val seen = candidates.filter { it.drawn && isName(it.kind) && (it.box.centre() - view.eye).length() <= range }.mapNotNull { candidate ->
+        val drawn = candidates.filter { it.drawn }
+        val seen = drawn.filter { isName(it.kind) && (it.box.centre() - view.eye).length() <= range }.mapNotNull { candidate ->
+            val others = drawn.filter { it !== candidate }.map { it.box }
             val shown = samples(candidate.box).mapNotNull { point ->
-                view.onScreen(point)?.takeIf { !mask.covers(it) && inLineOfSight(blockers, view.eye, point) }
+                view.onScreen(point)?.takeIf { !mask.covers(it) && inLineOfSight(blockers, others, view.eye, point) }
             }
             if (shown.isEmpty()) null else SightedEntity(candidate.kind, spanning(shown))
         }
@@ -121,10 +124,10 @@ object Sight {
         return xs.flatMap { x -> ys.flatMap { y -> zs.map { z -> Vector3(x, y, z) } } }
     }
 
-    private fun inLineOfSight(blockers: VoxelWorld, eye: Vector3, point: Vector3): Boolean {
+    private fun inLineOfSight(blockers: VoxelWorld, entities: List<Box>, eye: Vector3, point: Vector3): Boolean {
         val toPoint = point - eye
         val distance = toPoint.length()
         if (distance < CLEARANCE) return true
-        return RayCaster.cast(blockers, emptyList(), eye, toPoint * (1 / distance), distance - CLEARANCE).end == RayEnd.Clear
+        return RayCaster.cast(blockers, entities, eye, toPoint * (1 / distance), distance - CLEARANCE).end == RayEnd.Clear
     }
 }

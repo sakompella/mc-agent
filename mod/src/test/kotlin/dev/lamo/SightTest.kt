@@ -230,9 +230,10 @@ class SightTest {
     @HegelTest
     fun theEightLargestBoxesAreListedLargestFirst(tc: TestCase) {
         val rig = tc.draw(rigs, "rig")
-        val placements = tc.draw(lists(composite<Triple<Double, Double, Double>> { t: TestCase -> Triple(t.draw(range(2.0, 40.0)), t.draw(range(-0.7, 0.7)), t.draw(range(-0.7, 0.7))) }).minSize(1).maxSize(14), "placements")
-        val candidates = placements.mapIndexed { i, (depth, right, up) -> mob("Mob ${'A' + i}", rig.at(depth, right, up)) }
-        // Entities hide nothing, so in the open each one's box is the box it has alone.
+        // Far enough apart across the screen that no entity's box hides another's, so each one's box is the box it has alone.
+        val depths = tc.draw(lists(range(8.0, 40.0)).minSize(1).maxSize(9), "depths")
+        val ups = tc.draw(lists(range(-0.7, 0.7)).minSize(depths.size).maxSize(depths.size), "ups")
+        val candidates = depths.mapIndexed { i, depth -> mob("Mob ${'A' + i}", rig.at(depth, -0.8 + 0.2 * i, ups[i])) }
         val alone = candidates.map { listed(rig, OPEN, listOf(it)).single().box.area() }
         val got = listed(rig, OPEN, candidates)
         assertEquals(minOf(8, candidates.size), got.size)
@@ -240,6 +241,35 @@ class SightTest {
         val smallestListed = got.last().box.area()
         val left = candidates.indices.filter { "Mob ${'A' + it}" !in got.map { e -> e.kind } }
         assertTrue(left.all { alone[it] <= smallestListed }, "no entity left out has a larger box than one listed")
+    }
+
+    /** The box with corners [a] and [b]. */
+    private fun boxBetween(a: Vector3, b: Vector3) = Box(minOf(a.x, b.x), minOf(a.y, b.y), minOf(a.z, b.z), maxOf(a.x, b.x), maxOf(a.y, b.y), maxOf(a.z, b.z))
+
+    @HegelTest
+    fun anEntityWhollyBehindAnotherIsNeverListed(tc: TestCase) {
+        val rig = Rig(Vector3(0.5, 64.0, 0.5), tc.draw(sampledFrom(listOf(0.0, 90.0, 180.0, 270.0)), "yaw"), 0.0)
+        val front = tc.draw(range(3.0, 6.0), "front")
+        val rear = front + tc.draw(range(3.0, 20.0), "behind")
+        val big = Candidate("Iron Golem", boxBetween(rig.at(front, 0.0, 0.0) - Vector3(2.0, 2.0, 2.0), rig.at(front, 0.0, 0.0) + Vector3(2.0, 2.0, 2.0)), drawn = true)
+        val hidden = mob("Zombie", rig.at(rear, tc.draw(range(-0.03, 0.03), "right"), tc.draw(range(-0.03, 0.03), "up")))
+        assertEquals(listOf("Zombie"), listed(rig, OPEN, listOf(hidden)).map { it.kind }, "alone it is in view")
+        assertEquals(listOf("Iron Golem"), listed(rig, OPEN, listOf(big, hidden)).map { it.kind })
+        val unseen = Candidate(big.kind, big.box, drawn = false)
+        assertEquals(listOf("Zombie"), listed(rig, OPEN, listOf(unseen, hidden)).map { it.kind }, "an entity the player is not shown hides nothing")
+    }
+
+    @Test
+    fun anEntityPartlyBehindAnotherIsBoxedOnlyWhereItShows() {
+        val rig = Rig(Vector3(0.0, 0.0, 0.0), 0.0, 0.0)
+        val rear = mob("Zombie", rig.at(10.0, 0.0, 0.0))
+        val leftHalf = Candidate("Cow", boxBetween(rig.at(5.0, -1.0, -1.0), rig.at(5.5, 0.0, 1.0)), drawn = true)
+        val alone = listed(rig, OPEN, listOf(rear)).single().box
+        val partly = listed(rig, OPEN, listOf(leftHalf, rear)).single { it.kind == "Zombie" }.box
+        assertTrue(partly.left > alone.left && partly.left >= 0.5 - 1e-9, "its hidden left part is not in its box: ${partly.wire()}")
+        assertEquals(alone.right, partly.right, 1e-12)
+        assertEquals(alone.top, partly.top, 1e-12)
+        assertEquals(alone.bottom, partly.bottom, 1e-12)
     }
 
     @HegelTest
@@ -286,7 +316,7 @@ class SightTest {
     fun aKindThatIsNotAPlainDisplayNameIsDroppedBeforeTheCap() {
         val rig = Rig(Vector3(0.0, 0.0, 0.0), 0.0, 0.0)
         val bad = listOf("Zombie 2", "", "Ñandú", "Zombie\n", "-Zombie", "x".repeat(49)).mapIndexed { i, kind -> mob(kind, rig.at(2.0 + i * 0.1, 0.0, 0.0)) }
-        val good = mob("Item", rig.at(20.0, 0.0, 0.0))
+        val good = mob("Item", rig.at(20.0, 0.6, 0.0))
         assertEquals(listOf("Item"), listed(rig, OPEN, bad + good).map { it.kind })
     }
 
