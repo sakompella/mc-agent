@@ -9,6 +9,9 @@ import { type Image, type ImageRead, MAX_IMAGE_BYTES, type WorkspaceImagePath, w
 /** How many of the run's newest frames a model call or the main loop may name. */
 export const KEPT_FRAMES = 128;
 
+/** How many of the run's newest death screens' frames stay nameable however many frames are observed after them. */
+export const KEPT_DEATH_FRAMES = 16;
+
 const PROBLEM_TEXT: Record<ImageProblem, string> = {
 	"outside-workspace": "the path is not below /work",
 	symlink: "the file or a directory on its way is a symlink",
@@ -20,7 +23,7 @@ const PROBLEM_TEXT: Record<ImageProblem, string> = {
 };
 
 /**
- * The images agent code may name: the run's newest frames, which the broker remembers as it observes them, the frames it keeps for the whole run (each death screen's),
+ * The images agent code may name: the run's newest frames, which the broker remembers as it observes them, the newest death screens' frames, which it keeps however many frames come after them,
  * and PNG and JPEG files in the workspace, which `read` reads from the host side.
  * `resolve` gives one as a model takes it, or the refusal of a frame that is neither recent nor kept or a file that is not a readable image.
  */
@@ -36,6 +39,8 @@ export const createImages = (read: (path: WorkspaceImagePath) => Promise<ImageRe
 		},
 		keep: (observation: Observation): void => {
 			kept.set(observation.frame, observation.png);
+
+			if (kept.size > KEPT_DEATH_FRAMES) kept.delete(kept.keys().next().value ?? "");
 		},
 		resolve: async (ref: ModelImage): Promise<Result<Image, Refusal>> => {
 			if (!Value.Check(ImageFileRef, ref)) {
