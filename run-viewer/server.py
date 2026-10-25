@@ -2,9 +2,12 @@
 
 import argparse
 import contextlib
+import functools
 import json
 import re
+import subprocess
 import sys
+import tempfile
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,14 +26,24 @@ import site_env  # noqa: E402
 PAGES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/heatmap": ("heatmap.html", "text/html; charset=utf-8"),
-    "/code-display.js": ("code-display.js", "text/javascript; charset=utf-8"),
-    "/arena-map.js": ("arena-map.js", "text/javascript; charset=utf-8"),
 }
+SCRIPT_ENTRIES = ("index.ts", "heatmap.ts")
 RUN_PATH = re.compile(r"^/api/runs/([^/]+)$")
 FRAME_PATH = re.compile(r"^/api/runs/([^/]+)/frames/([0-9a-f]{64})$")
 CLIENT_FRAME_PATH = re.compile(r"^/api/runs/([^/]+)/client-frames/([0-9]+\.jpg)$")
 LIVE_PATH = re.compile(r"^/api/sets/([^/]+)/live$")
 LIVE_BOUNDARY = "frame"
+
+
+@functools.cache
+def scripts() -> dict[str, bytes]:
+    """The pages' scripts by URL path, bundled from src/ with `bun build` once per process. Nothing built is written to the repo."""
+    with tempfile.TemporaryDirectory() as out:
+        entries = [str(HERE / "src" / entry) for entry in SCRIPT_ENTRIES]
+        built = subprocess.run(["bun", "build", "--target=browser", f"--outdir={out}", *entries], capture_output=True, text=True)
+        if built.returncode != 0:
+            raise RuntimeError(f"bun build failed:\n{built.stdout}{built.stderr}")
+        return {f"/{path.name}": path.read_bytes() for path in Path(out).glob("*.js")}
 
 
 def set_bridges() -> dict[str, live.Bridge]:
@@ -105,6 +118,8 @@ def handler(runs_root: Path, evals_root: Path, feeds: live.Feeds) -> type[BaseHT
                     self.send(HTTPStatus.NOT_MODIFIED, b"", "application/json", {"ETag": tag})
                 else:
                     self.json(records.read_run(*dirs), {"ETag": tag, "Cache-Control": "no-cache"})
+            elif path in scripts():
+                self.send(HTTPStatus.OK, scripts()[path], "text/javascript; charset=utf-8", {"Cache-Control": "no-cache"})
             else:
                 self.send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 
@@ -121,6 +136,7 @@ def main() -> None:
     parser.add_argument("--runs-root", type=Path, default=REPO / "logs" / "programming-runs")
     parser.add_argument("--evals-root", type=Path, default=REPO / "logs" / "runs")
     args = parser.parse_args()
+    scripts()
     feeds = live.Feeds(set_bridges)
     servers = [ThreadingHTTPServer((host, args.port), handler(args.runs_root, args.evals_root, feeds)) for host in args.host]
     for server in servers:

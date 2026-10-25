@@ -26,7 +26,6 @@
   aside h4 { margin:4px 0 6px; font-size:11px; letter-spacing:.14em; color:var(--dim) }
   aside a { display:block; font:11.5px var(--mono); color:var(--soft); text-decoration:none; padding:2px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis } aside a:hover { color:var(--fg) }
 </style>
-<script src="arena-map.js"></script>
 </head>
 <body>
 <header><a class="button" href="/">runs</a><span class="t">Heatmap of the player's positions</span><span class="lbl">EVALUATOR · NOT SEEN BY THE AGENT</span></header>
@@ -43,77 +42,6 @@
   <div id="mapwrap"><canvas id="map"></canvas><div id="tip" hidden></div><div id="meaning"></div></div>
   <aside><h4 id="count">RUNS</h4><div id="runs"></div></aside>
 </main>
-<script>
-const $ = id => document.getElementById(id);
-const form = $('filters');
-const FILTERS = ['task', 'scene', 'agent', 'frame', 'since', 'until'];
-let heat = null, map = null;
-
-// Magma's stops. A log scale, so the few cells where runs start or wait do not wash out the rest; any time at all is visibly above nothing.
-const RAMP = [[59, 15, 112], [140, 41, 129], [222, 73, 104], [254, 159, 109], [252, 253, 191]];
-const color = f => {
-  const at = f * (RAMP.length - 1), i = Math.min(RAMP.length - 2, Math.floor(at)), w = at - i;
-  return `rgb(${RAMP[i].map((c, k) => Math.round(c + (RAMP[i + 1][k] - c) * w)).join()})`;
-};
-const level = (value, max) => 0.12 + 0.88 * Math.log1p(value) / Math.log1p(max);
-
-function query() {
-  const params = new URLSearchParams();
-  for (const name of [...FILTERS, 'metric']) if (form.elements[name].value) params.set(name, form.elements[name].value);
-  return params;
-}
-
-async function load() {
-  const params = query();
-  history.replaceState(null, '', `?${params}`);
-  params.delete('metric');
-  heat = await (await fetch(`/api/heatmap?${params}`)).json();
-  for (const name of ['task', 'scene', 'agent', 'frame']) {
-    const select = form.elements[name], chosen = select.value;
-    select.innerHTML = `<option value="">all</option>` + heat.options[name].map(v => `<option${v === chosen ? ' selected' : ''}>${v}</option>`).join('');
-  }
-  $('count').textContent = `${heat.runs.length} RUNS`;
-  $('runs').innerHTML = heat.runs.map(r => `<a href="/?run=${encodeURIComponent(r.id)}" title="${r.id}">${r.id}</a>`).join('');
-  draw();
-}
-
-function draw() {
-  const metric = form.elements.metric.value, cells = heat.cells;
-  const regions = [...new Map(heat.runs.filter(r => r.region).map(r => [r.region.join(), r.region])).values()];
-  map = ArenaMap.frame($('map'), ArenaMap.bounds(regions, cells.map(c => ({ x: c.x + 0.5, z: c.z + 0.5 }))));
-  const max = Math.max(1e-9, ...cells.map(c => c[metric]));
-  for (const c of cells) { map.ctx.fillStyle = color(level(c[metric], max)); map.ctx.fillRect(map.x(c.x), map.z(c.z), Math.ceil(map.cell), Math.ceil(map.cell)); }
-  for (const region of regions) ArenaMap.region(map, region);
-  const runs = heat.runs.length, every = heat.sampleS.join(' or ');
-  const meaning = metric === 'dwellS'
-    ? `<b>Dwell</b>: seconds the player's feet were in each block column (x, z; height ignored), summed over the ${runs} runs. Counted from position samples every ${every} s of server time, each worth that long.`
-    : `<b>Visits</b>: times a run came into each block column (x, z; height ignored) from another one, summed over the ${runs} runs, from position samples every ${every} s.`;
-  $('meaning').innerHTML = `${meaning} Dashed: the arena region the evaluator restores. Log colour scale.
-    <div id="scale">0 <canvas id="bar" width="220" height="10"></canvas> ${metric === 'dwellS' ? `${max.toFixed(1)} s` : max}</div>`;
-  const bar = $('bar').getContext('2d');
-  for (let i = 0; i < 220; i++) { bar.fillStyle = color(0.12 + 0.88 * i / 219); bar.fillRect(i, 0, 1, 10); }
-}
-
-$('map').onmousemove = e => {
-  if (!map || !heat) return;
-  const box = $('map').getBoundingClientRect(), px = e.clientX - box.left, py = e.clientY - box.top;
-  const block = map.toBlock(px, py), x = Math.floor(block.x), z = Math.floor(block.z);
-  const cell = heat.cells.find(c => c.x === x && c.z === z);
-  $('tip').hidden = false; $('tip').style.left = `${px + 14}px`; $('tip').style.top = `${py + 10}px`;
-  $('tip').textContent = cell ? `x ${x} z ${z} · dwell ${cell.dwellS.toFixed(2)} s (${(cell.dwellS / heat.runs.length).toFixed(2)} s a run) · visits ${cell.visits}` : `x ${x} z ${z} · never`;
-};
-$('map').onmouseleave = () => { $('tip').hidden = true; };
-form.onchange = e => e.target.name === 'metric' ? (history.replaceState(null, '', `?${query()}`), draw()) : load();
-addEventListener('resize', () => heat && draw());
-
-const params = new URLSearchParams(location.search);
-for (const name of FILTERS) if (params.has(name)) {
-  const field = form.elements[name];
-  if (field.tagName === 'SELECT') field.innerHTML = `<option>${params.get(name)}</option>`;
-  field.value = params.get(name);
-}
-if (params.has('metric')) form.elements.metric.value = params.get('metric');
-load();
-</script>
+<script type="module" src="/heatmap.js"></script>
 </body>
 </html>

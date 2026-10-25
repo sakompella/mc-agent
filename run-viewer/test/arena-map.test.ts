@@ -1,0 +1,30 @@
+import { expect, test } from 'bun:test';
+import * as hegel from '@hegeldev/hegel';
+import * as gs from '@hegeldev/hegel/generators';
+import { bounds } from '../src/arena-map.ts';
+import type { Region } from '../src/run.ts';
+
+const coordinate = gs.integers({ minValue: -30_000_000, maxValue: 30_000_000 });
+
+test('the map holds every region and point with room around them, and at least 16 blocks a side', () => {
+  hegel.test(tc => {
+    const regions: Region[] = tc.draw(gs.arrays(gs.tuples(coordinate, coordinate, coordinate, gs.integers({ minValue: 0, maxValue: 200 }), gs.integers({ minValue: 0, maxValue: 200 })), { maxSize: 3 }))
+      .map(([x, y, z, dx, dz]) => [x, y, z, x + dx, y, z + dz]);
+
+    const points = tc.draw(gs.arrays(gs.tuples(coordinate, coordinate), { maxSize: 20 })).map(([x, z]) => ({ x: x + 0.5, z: z - 0.25 }));
+    const box = bounds(regions, points);
+
+    expect(box.x1 - box.x0).toBeGreaterThanOrEqual(16);
+    expect(box.z1 - box.z0).toBeGreaterThanOrEqual(16);
+
+    for (const r of regions) {
+      expect(r[0] - box.x0).toBeGreaterThanOrEqual(2); expect(box.x1 - (r[3] + 1)).toBeGreaterThanOrEqual(2);
+      expect(r[2] - box.z0).toBeGreaterThanOrEqual(2); expect(box.z1 - (r[5] + 1)).toBeGreaterThanOrEqual(2);
+    }
+
+    for (const p of points) {
+      expect(Math.floor(p.x) - box.x0).toBeGreaterThanOrEqual(2); expect(box.x1 - Math.floor(p.x) - 1).toBeGreaterThanOrEqual(2);
+      expect(Math.floor(p.z) - box.z0).toBeGreaterThanOrEqual(2); expect(box.z1 - Math.floor(p.z) - 1).toBeGreaterThanOrEqual(2);
+    }
+  });
+});

@@ -30,7 +30,9 @@ nix develop
 python3 run-viewer/server.py --host 127.0.0.1 --host "$(tailscale ip -4)"   # http://<address>:8771/
 ```
 
-`--runs-root` (default `logs/programming-runs`) and `--evals-root` (default `logs/runs`) point it elsewhere. The server opens the session store read-only and writes nothing. RUNBOOK.md, "Run viewer", starts it as a service on server-box.
+`--runs-root` (default `logs/programming-runs`) and `--evals-root` (default `logs/runs`) point it elsewhere. The server opens the session store read-only and writes nothing.
+
+The pages' scripts are strict TypeScript in `src/` (`index.ts` and `heatmap.ts`, each a page's entry). The server bundles them with `bun build` when it starts and serves them from memory, so it needs `bun` on its `PATH` (`nix develop` has it) and a restart picks up a change. Nothing built is committed. RUNBOOK.md, "Run viewer", starts it as a service on server-box.
 
 ## Where the moments come from
 
@@ -53,10 +55,11 @@ Milestones are placed at the run's start plus their seconds of play. A run pause
 
 ```sh
 (cd run-viewer && python3 -m unittest)
+(cd run-viewer && bun install && bun run check && bun test)
 ```
 
-They build a small run in a temporary directory and read it through `records.py`, `tracks.py` and the server, and stream from a fake bridge through `live.py`.
+The Python tests build a small run in a temporary directory and read it through `records.py`, `tracks.py` and the server, and stream from a fake bridge through `live.py`. `bun run check` type-checks `src/` and `test/`; `bun test` holds property tests of the code highlighting and the map bounds.
 
 ## Credit
 
-The layout, palette and code highlighting follow claude-paint's studio viewer (https://github.com/aliceisjustplaying/claude-paint, `studio/`), MIT licence, copyright (c) 2026 alice. `code-display.js` is adapted from its `studio/code-display.js`.
+The layout, palette and code highlighting follow claude-paint's studio viewer (https://github.com/aliceisjustplaying/claude-paint, `studio/`), MIT licence, copyright (c) 2026 alice. `src/code-display.ts` is adapted from its `studio/code-display.js`.

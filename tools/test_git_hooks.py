@@ -28,7 +28,7 @@ class GitHooksTest(unittest.TestCase):
         self.git("init", "-b", "main")
         self.git("config", "user.name", "Hook test")
         self.git("config", "user.email", "hook@example.invalid")
-        for directory in (".", "sandbox", "mcsdk"):
+        for directory in (".", "sandbox", "mcsdk", "run-viewer"):
             self.write(f"{directory}/package.json", "{}\n")
             self.write(f"{directory}/bun.lock", "base\n")
         shutil.copytree(HOOKS, self.repo / "tools/git-hooks")
@@ -68,11 +68,12 @@ class GitHooksTest(unittest.TestCase):
         self.write("sandbox/bun.lock", "new\n")
         self.write("sandbox/package.json", '{"new": true}\n')
         self.write("mcsdk/package.json", '{"new": true}\n')
+        self.write("run-viewer/bun.lock", "new\n")
         self.commit()
         self.git("checkout", "main")
         self.log.unlink()
         self.git("merge", "--no-ff", "dependency", "-m", "merge dependency")
-        self.assertEqual(self.calls(), [f"{self.repo}/sandbox install", f"{self.repo}/mcsdk install"])
+        self.assertEqual(self.calls(), [f"{self.repo}/sandbox install", f"{self.repo}/mcsdk install", f"{self.repo}/run-viewer install"])
 
     def test_checkout_ignores_file_checkouts_and_unrelated_changes(self):
         self.tool("bun", 'printf "install\\n" >> "$HOOK_LOG"\n')

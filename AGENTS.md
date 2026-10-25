@@ -26,7 +26,7 @@ nix develop
 python -m unittest discover -s liveeval/tests -t .
 (cd sandbox && bun install && bun run check && bun test --timeout 60000)   # the container tests skip without podman; see sandbox/README.md
 (cd tools && python -m unittest discover -s . -p "test_*.py")
-(cd run-viewer && python -m unittest)
+(cd run-viewer && python -m unittest && bun install && bun run check && bun test)
 (cd mod && ./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build)   # after mod changes
 ```
 
