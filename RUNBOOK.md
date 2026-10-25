@@ -270,7 +270,7 @@ The sets use the main server-box checkout's `run/`:
 | --- | --- | --- | --- | --- | --- | --- |
 | `lamo` | `run/site.env` | `~/lamo/server/server` | 25565, 25575 | `lamo` | 8766, `run/bridge-token` | 128 |
 | `lamo_b` | `run/sets/lamo_b.env` | `~/lamo/server-b/server` | 25566, 25576 | `lamo_b` | 8767, `run/sets/lamo_b.token` | 129 |
-| `lamo_c` | `run/sets/lamo_c.env` | `~/lamo/server-c/server` | 25567, 25577 | `lamo_c` | 8771, `run/sets/lamo_c.token` | M4 |
+| `lamo_c` | `run/sets/lamo_c.env` | `~/lamo/server-c/server` | 25567, 25577 | `lamo_c` | 8773, `run/sets/lamo_c.token` | M4 |
 
 Make a new set (here `lamo_c`):
 
@@ -291,7 +291,7 @@ MC_CLIENT_SSH="ssh mac-a"
 MC_CLIENT_DIR=/Users/USER/.local/share/lamo/mc-agent-tampering-c
 ```
 
-The Mac checkout has its own `run/sets/lamo_c.env`, with the same player, server address and ports, but no `MC_CLIENT_SSH`. Its `MC_CLIENT_TOKEN_FILE` names the Mac's absolute token path. Copy the same secret token to each host, mode 600, without printing it. The bridge binds only to loopback on the Mac. Port 8771 avoids the Mac instance and viewer ports 8766 through 8770.
+The Mac checkout has its own `run/sets/lamo_c.env`, with the same player, server address and ports, but no `MC_CLIENT_SSH`. Its `MC_CLIENT_TOKEN_FILE` names the Mac's absolute token path. Copy the same secret token to each host, mode 600, without printing it. The bridge binds only to loopback on the Mac. Port 8773 avoids the Mac instance and viewer ports 8766 through 8770 and hp's run viewer on 8771.
 
 Check `ssh mac-a 'uptime; memory_pressure'` before starting. Do not run more than two heavy jobs on the fanless M4. Named Mac clients run with `nice -n 10`, a separate launchd label, `dev.lamo.mc.lamo_c.client`, and an instance and logs below `run/client/lamo_c/`. The default Mac client keeps its original priority and `kickstart -k` restart path. Starting a named client also prints load and free-memory readings.
 
@@ -302,7 +302,7 @@ Run these steps on server-box. The transient tunnel service runs in hp's user ma
    ```sh
    XDG_RUNTIME_DIR=/run/user/1000 systemd-run --user --quiet --collect --unit=lamo-c-bridge \
      ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-     -L 127.0.0.1:8771:127.0.0.1:8771 mac-a
+     -L 127.0.0.1:8773:127.0.0.1:8773 mac-a
    ```
 
 2. Start this set and check it. Hold its lock for the whole live check.
@@ -328,10 +328,10 @@ Use `tools/mc.sh --set lamo_c start-client` to start it again without resetting 
 
 If the guard dies by a signal, the loop stops rather than starting a second game. If `start-client` reports `BridgePortInUse` after `stop-client`, recover on the Mac, not through hp's tunnel:
 
-1. Find the listener with `lsof -nP -iTCP:8771 -sTCP:LISTEN`. Use the reported PID, not a process-name search.
+1. Find the listener with `lsof -nP -iTCP:8773 -sTCP:LISTEN`. Use the reported PID, not a process-name search.
 2. Run `ps -ww -o pid=,pgid=,command= -p PID`. Verify that its command contains `-Dlamo.handshake=/Users/USER/.local/share/lamo/mc-agent-tampering-c/logs/hidden-client/handshake-`. If it does not, stop and identify the listener before sending any signal.
 3. Copy the PGID from that checked row. Run `kill -TERM -- -PGID` to stop the game's process group. Check the listener again. If the same checked group remains, use `kill -KILL -- -PGID`.
-4. Once port 8771 is free, run `tools/mc.sh --set lamo_c start-client` on server-box with the tunnel running.
+4. Once port 8773 is free, run `tools/mc.sh --set lamo_c start-client` on server-box with the tunnel running.
 
 ## Guard and restarts
 
