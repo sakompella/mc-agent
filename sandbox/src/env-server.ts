@@ -1,6 +1,6 @@
 import { BACKGROUND_CONTEXT, withAbortSignal, type Context } from "@earendil-works/chord/context";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import { err, FileError, type BinaryReader, type DirReader, type TextLineReader, type FileWatcher, type Result } from "@earendil-works/pi-durable/env";
+import { err, FileError, ExecutionError, type BinaryReader, type DirReader, type TextLineReader, type FileWatcher, type Result } from "@earendil-works/pi-durable/env";
 import { readRequests, send, type Request, type WireValue } from "./env-protocol.ts";
 
 import { Type } from "typebox";
@@ -170,8 +170,11 @@ async function invoke(request: Extract<Request, { kind: "call" }>, context: Cont
 		case "exec": {
 			if (!Value.Check(Command, a) || !Value.Check(ExecOptions, b)) break;
 
-			return env.exec(
-				a,
+			if (Array.isArray(a) && (a.length === 0 || Bun.which(a[0] ?? "", { PATH: b.env?.PATH ?? process.env.PATH ?? "" }) === null))
+				return err<never, ExecutionError>(new ExecutionError("spawn_error", "Program not found"));
+
+			const result = await env.exec(
+				["/bin/lamo-process-guardian", ...(Value.Check(Type.String(), a) ? ["/bin/bash", "-c", a] : a)],
 				{
 					...b,
 					onOutput: (text, _context, info) =>
@@ -184,6 +187,8 @@ async function invoke(request: Extract<Request, { kind: "call" }>, context: Cont
 				},
 				context,
 			);
+
+			return result;
 		}
 
 		case "watch": {

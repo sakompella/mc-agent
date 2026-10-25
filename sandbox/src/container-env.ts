@@ -13,10 +13,14 @@ import {
 	type WatchChange,
 	type ShellExecOptions,
 	type ShellExecResult,
+	type FileErrorCode,
+	type ExecutionErrorCode,
 } from "@earendil-works/pi-durable/env";
 import { Readable, Writable } from "node:stream";
 import { launch, type SandboxSpec, type Container } from "./launcher.ts";
-import { readReplies, send, type Reply, type WireValue } from "./env-protocol.ts";
+import { readReplies, send, type Reply, type WireValue, validResult, Change, ENV_STDERR_BYTES, ENV_STARTUP_MS, ENV_ABORT_MS } from "./env-protocol.ts";
+
+import { Value } from "typebox/value";
 
 export class ContainerExecutionEnv implements ExecutionEnv {
 	readonly id = `container:${crypto.randomUUID()}`;
@@ -28,6 +32,7 @@ export class ContainerExecutionEnv implements ExecutionEnv {
 			resolve: (value: WireValue) => void;
 			output?: ShellExecOptions["onOutput"];
 			context: Context;
+			method: string;
 		}
 	>();
 	private readonly watchers = new Map<number, (change: WatchChange) => void>();
@@ -37,12 +42,14 @@ export class ContainerExecutionEnv implements ExecutionEnv {
 		this.input = new Writable({
 			write: (chunk: Buffer, _encoding, callback) => {
 				container.proc.stdin?.write(chunk);
-				callback();
+				void Promise.resolve(container.proc.stdin?.flush()).then(
+					() => callback(),
+					(error: Error) => callback(error),
+				);
 			},
 		});
-		void new Response(container.proc.stderr).text().then((stderr) => {
-			this.fail(`Environment container ended: ${stderr}`);
-		});
+		this.input.on("error", (error: Error) => this.fail(error.message));
+		void this.readStderr().catch((error: Error) => this.fail(error.message));
 		void readReplies(Readable.fromWeb(container.proc.stdout), (reply) => this.receive(reply)).catch((error: Error) => this.fail(String(error)));
 	}
 	static async start(spec: Omit<SandboxSpec, "command" | "interactive" | "executionToken">): Promise<ContainerExecutionEnv> {
@@ -59,7 +66,9 @@ export class ContainerExecutionEnv implements ExecutionEnv {
 		).unwrap();
 
 		const env = new ContainerExecutionEnv(container);
+		const timer = setTimeout(() => env.fail("Environment startup timed out"), ENV_STARTUP_MS);
 		const ready = await env.absolutePath(".", BACKGROUND_CONTEXT);
+		clearTimeout(timer);
 
 		if (!ready.ok) {
 			await env.cleanup(BACKGROUND_CONTEXT);
@@ -68,16 +77,38 @@ export class ContainerExecutionEnv implements ExecutionEnv {
 
 		return env;
 	}
+	private async readStderr(): Promise<void> {
+		let tail = Buffer.alloc(0);
+
+		for await (const chunk of Readable.fromWeb(this.container.proc.stderr)) {
+			const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+			tail = Buffer.concat([tail, bytes.subarray(-ENV_STDERR_BYTES)]).subarray(-ENV_STDERR_BYTES);
+		}
+
+		this.fail(`Environment container ended: ${tail.toString("utf8")}`);
+	}
+	private failure(method: string, message: string, code: FileErrorCode & ExecutionErrorCode = "unknown"): WireValue {
+		return method === "close" ? undefined : method === "exec" ? err<never, ExecutionError>(new ExecutionError(code, message)) : err<never, FileError>(new FileError(code, message));
+	}
 	private fail(message: string): void {
+		if (this.stopped) return;
 		this.stopped = true;
 
-		for (const call of this.pending.values()) call.resolve(err<never, FileError>(new FileError("unknown", message)));
+		for (const call of this.pending.values()) call.resolve(this.failure(call.method, message));
 		this.pending.clear();
 		this.watchers.clear();
+		void this.container.kill().catch(() => undefined);
 	}
+
 	private receive(reply: Reply): void {
 		if (reply.kind === "change") {
-			// SAFETY: WatchChange is produced only by the baked upstream NodeExecutionEnv.
+			if (!Value.Check(Change, reply.value) || ("error" in reply.value && !(reply.value.error instanceof FileError))) {
+				this.fail("Invalid environment watch change");
+
+				return;
+			}
+
+			// SAFETY: Change was checked above, including its error instance.
 			this.watchers.get(reply.id)?.(reply.value as WatchChange);
 
 			return;
@@ -88,6 +119,12 @@ export class ContainerExecutionEnv implements ExecutionEnv {
 		if (call === undefined) return;
 
 		if (reply.kind === "output") {
+			if (call.method !== "exec") {
+				this.fail("Unexpected environment output");
+
+				return;
+			}
+
 			try {
 				call.output?.(reply.text, call.context, { stream: reply.stream });
 			} catch {
@@ -99,36 +136,72 @@ export class ContainerExecutionEnv implements ExecutionEnv {
 			return;
 		}
 
+		// SAFETY: validResult checks this method's complete result contract before dispatch.
+		const value = reply.value as WireValue;
+
+		if (!validResult(call.method, value)) {
+			this.fail("Invalid environment result");
+
+			return;
+		}
+
 		this.pending.delete(reply.id);
-		// SAFETY: the baked server serializes only upstream result values.
-		call.resolve(reply.value as WireValue);
+		call.resolve(value);
 	}
 	private async call<T>(method: string, args: unknown[], context: Context, target = 0, output?: ShellExecOptions["onOutput"], change?: (change: WatchChange) => void): Promise<T> {
-		if (this.stopped) throw new Error("Environment container is closed");
+		if (this.stopped) {
+			// SAFETY: failure builds the upstream method-specific error result.
+			return this.failure(method, "Environment container is closed") as T;
+		}
+
 		const id = ++this.sequence;
 
 		if (change !== undefined) this.watchers.set(id, change);
-		const abort = () => send(this.input, { kind: "cancel", id });
+		let abortTimer: ReturnType<typeof setTimeout> | undefined;
+
+		const abort = () => {
+			try {
+				send(this.input, { kind: "cancel", id });
+			} catch {
+				this.fail("Cannot cancel environment call");
+			}
+
+			abortTimer ??= setTimeout(() => {
+				const call = this.pending.get(id);
+				call?.resolve(this.failure(method, "Environment cancellation timed out", "aborted"));
+				this.pending.delete(id);
+				this.fail("Environment did not acknowledge cancellation");
+			}, ENV_ABORT_MS);
+		};
 
 		const result = new Promise<WireValue>((resolve) => {
-			this.pending.set(id, { resolve, output, context });
-			send(this.input, {
-				kind: "call",
-				id,
-				target,
-				method,
-				args,
-				cwd: this.cwd,
-				aborted: context.abortSignal?.aborted ?? false,
-			});
+			this.pending.set(id, { resolve, output, context, method });
+
+			try {
+				send(this.input, {
+					kind: "call",
+					id,
+					target,
+					method,
+					args,
+					cwd: this.cwd,
+					aborted: context.abortSignal?.aborted ?? false,
+				});
+			} catch (error) {
+				this.fail(String(error));
+			}
+
 			context.abortSignal?.addEventListener("abort", abort, { once: true });
+
+			if (context.abortSignal?.aborted) abort();
 		});
 
 		try {
-			// SAFETY: The baked server returns the upstream method's result over private launcher stdio.
+			// SAFETY: receive validates the method-specific result; fail constructs typed errors.
 			return (await result) as T;
 		} finally {
 			context.abortSignal?.removeEventListener("abort", abort);
+			clearTimeout(abortTimer);
 		}
 	}
 	async cleanup(_context: Context): Promise<void> {
@@ -277,12 +350,11 @@ export class ContainerExecutionEnv implements ExecutionEnv {
 	}
 	async watch(...args: Parameters<ExecutionEnv["watch"]>): Promise<Result<FileWatcher, FileError>> {
 		const [targets, onChange, context] = args;
-		const id = this.sequence + 1;
 
 		const result = await this.call<Result<{ handle: number; mode: FileWatcher["mode"] }, FileError>>("watch", [targets], context, 0, undefined, onChange);
 
 		if (!result.ok) {
-			this.watchers.delete(id);
+			for (const [watchId, callback] of this.watchers) if (callback === onChange) this.watchers.delete(watchId);
 
 			return result;
 		}
@@ -293,7 +365,8 @@ export class ContainerExecutionEnv implements ExecutionEnv {
 				mode: result.value.mode,
 				close: async (ctx) => {
 					await this.call("close", [], ctx, result.value.handle);
-					this.watchers.delete(id);
+
+					for (const [watchId, callback] of this.watchers) if (callback === onChange) this.watchers.delete(watchId);
 				},
 			},
 		};

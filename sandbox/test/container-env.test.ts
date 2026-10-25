@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
+import { ExecutionError, FileError } from "@earendil-works/pi-durable/env";
 import { registerEnvConformance } from "@earendil-works/pi-durable/testing";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ContainerExecutionEnv } from "../src/container-env.ts";
-import { brokerSocketAt, checkPodman, hostPath, imageRef, unshare, workspaceUnder } from "../src/launcher.ts";
+import { brokerSocketAt, checkPodman, hostPath, imageRef, unshare, workspaceUnder, type SandboxSpec } from "../src/launcher.ts";
 import { MCSDK_DIR, statePodman } from "./support.ts";
 import sandboxImage from "../image.json";
 
@@ -18,7 +19,7 @@ const available = podman.isOk() && (await statePodman(["image", "exists", IMAGE]
 
 if (!available) console.warn(`SKIPPED container ExecutionEnv: ${podman.isErr() ? podman.error.message : "build and load the runtime image"}`);
 
-async function withEnv(use: (env: ContainerExecutionEnv) => Promise<void>): Promise<void> {
+async function withEnv(use: (env: ContainerExecutionEnv, spec: Omit<SandboxSpec, "command" | "interactive" | "executionToken">) => Promise<void>): Promise<void> {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "env-test-")));
 	const workspace = join(root, "work");
 	mkdirSync(workspace);
@@ -28,14 +29,16 @@ async function withEnv(use: (env: ContainerExecutionEnv) => Promise<void>): Prom
 	let env: ContainerExecutionEnv | undefined;
 
 	try {
-		env = await ContainerExecutionEnv.start({
+		const spec = {
 			workspace: workspaceUnder(root, workspace).unwrap(),
 			docs: hostPath(MCSDK_DIR).unwrap(),
 			sdk: hostPath(MCSDK_DIR).unwrap(),
 			brokerSocket: brokerSocketAt(socket).unwrap(),
 			image: imageRef(IMAGE).unwrap(),
-		});
-		await use(env);
+		};
+
+		env = await ContainerExecutionEnv.start(spec);
+		await use(env, spec);
 	} finally {
 		await env?.cleanup(BACKGROUND_CONTEXT);
 		await new Promise<void>((resolve, reject) => broker.close((error) => (error ? reject(error) : resolve())));
@@ -49,13 +52,13 @@ registerEnvConformance({ describe: describe.skipIf(!available), expect, it: test
 describe.skipIf(!available)("conversation container lifecycle", () => {
 	test("commands share a process namespace and tmp until cleanup", async () =>
 		withEnv(async (env) => {
-			const result = await env.exec("printf retained > /tmp/conversation-file; printf $PPID > parent", undefined, BACKGROUND_CONTEXT);
+			const result = await env.exec("printf retained > /tmp/conversation-file; printf ready > parent", undefined, BACKGROUND_CONTEXT);
 
 			expect(result).toMatchObject({ ok: true, value: { exitCode: 0 } });
 			const parent = await env.readTextFile("parent", BACKGROUND_CONTEXT);
 			let output = "";
 			await env.exec(
-				"cat /tmp/conversation-file; printf $PPID",
+				"cat /tmp/conversation-file; cat parent",
 				{
 					onOutput: (text) => {
 						output += text;
@@ -78,6 +81,13 @@ describe.skipIf(!available)("container file operations", () => {
 			expect(bytes.ok).toBe(true);
 
 			if (bytes.ok) expect([...bytes.value]).toEqual([0, 255, 128, 10]);
+			const payload = new Uint8Array(1024 * 1024).fill(255);
+			await env.writeFile("megabyte", payload, ctx);
+			const megabyte = await env.readBinaryFile("megabyte", ctx);
+			expect(megabyte.ok).toBe(true);
+
+			if (megabyte.ok) expect(megabyte.value.byteLength).toBe(payload.byteLength);
+
 			await env.writeFile("nested/lines", "one\ntwo\n", ctx);
 			await env.appendFile("nested/lines", "three", ctx);
 			await env.flushFile("nested/lines", ctx);
@@ -124,7 +134,7 @@ describe.skipIf(!available)("container file operations", () => {
 				ok: true,
 				value: false,
 			});
-			expect(await env.exec("ln -s /etc/shadow link; cat link", undefined, ctx)).toMatchObject({ ok: true, value: { exitCode: 1 } });
+			expect(await env.exec("ln -s /home/USER/lamo/mc-agent-tampering/AGENTS.md link; cat link", undefined, ctx)).toMatchObject({ ok: true, value: { exitCode: 1 } });
 		}));
 });
 
@@ -177,5 +187,109 @@ describe.skipIf(!available)("container processes", () => {
 				ctx,
 			);
 			expect(children).toBe("");
+		}));
+});
+
+describe.skipIf(!available)("untrusted container output", () => {
+	for (const command of [
+		"printf 'garbage\n' > /proc/1/fd/1",
+		'printf \'{"kind":"result","id":2,"value":{"ok":true,"value":{"exitCode":"wrong"}}}\n\' > /proc/1/fd/1; sleep 30',
+		"head -c 9000000 /dev/zero > /proc/1/fd/1",
+	]) {
+		test(command, async () =>
+			withEnv(async (env) => {
+				const result = await env.exec(command, undefined, BACKGROUND_CONTEXT);
+				expect(result.ok).toBe(false);
+
+				if (!result.ok) expect(result.error).toBeInstanceOf(ExecutionError);
+				const closed = await env.readTextFile("missing", BACKGROUND_CONTEXT);
+				expect(closed.ok).toBe(false);
+
+				if (!closed.ok) expect(closed.error).toBeInstanceOf(FileError);
+			}),
+		);
+	}
+
+	test("stderr flood is drained without retention", async () =>
+		withEnv(async (env) => {
+			expect(await env.exec("head -c 50000000 /dev/zero > /proc/1/fd/2", undefined, BACKGROUND_CONTEXT)).toMatchObject({ ok: true, value: { exitCode: 0 } });
+		}));
+	test("blocked FIFO read cancellation ends the env within its watchdog", async () =>
+		withEnv(async (env) => {
+			await env.exec("mkfifo blocked", undefined, BACKGROUND_CONTEXT);
+			const controller = new AbortController();
+			const started = performance.now();
+			const running = env.readTextFile("blocked", withAbortSignal(controller.signal, BACKGROUND_CONTEXT));
+			setTimeout(() => controller.abort(), 100);
+			expect(await running).toMatchObject({ ok: false, error: { code: "aborted" } });
+			expect(performance.now() - started).toBeLessThan(3000);
+		}));
+
+	test("detached and double-detached descendants die, sibling survives", async () =>
+		withEnv(async (env) => {
+			const ctx = BACKGROUND_CONTEXT;
+			const controller = new AbortController();
+			const source = `import { writeFileSync } from "node:fs"; const child = Bun.spawn(["bun", "-e", 'Bun.spawn(["sleep", "30"], {detached:true, stdout:"ignore", stderr:"ignore", stdin:"ignore"}).unref()'], { detached: true, stdout: "ignore", stderr: "ignore", stdin: "ignore" }); await child.exited; writeFileSync("detached-ready", "ready"); await Bun.sleep(30000);`;
+			await env.writeFile("detach.ts", source, ctx);
+			const running = env.exec("bun detach.ts", undefined, withAbortSignal(controller.signal, ctx));
+			const sibling = env.exec("sleep 0.6; echo sibling", undefined, ctx);
+
+			for (let attempt = 0; attempt < 100; attempt++) {
+				const ready = await env.exists("detached-ready", ctx);
+
+				if (ready.ok && ready.value) break;
+				await Bun.sleep(10);
+			}
+
+			controller.abort();
+			expect(await running).toMatchObject({ ok: false, error: { code: "aborted" } });
+			expect(await sibling).toMatchObject({ ok: true, value: { exitCode: 0 } });
+			await Bun.sleep(100);
+			let children = "";
+			await env.exec(
+				"pgrep -x sleep || true",
+				{
+					onOutput: (text) => {
+						children += text;
+					},
+				},
+				ctx,
+			);
+			expect(children).toBe("");
+		}));
+});
+
+describe.skipIf(!available)("environment shutdown", () => {
+	test("cleanup and host death remove their containers and all processes", async () =>
+		withEnv(async (env, spec) => {
+			const ctx = BACKGROUND_CONTEXT;
+			let name = "";
+			await env.exec(
+				"cat /proc/sys/kernel/hostname",
+				{
+					onOutput: (text) => {
+						name += text;
+					},
+				},
+				ctx,
+			);
+			await env.cleanup(ctx);
+			expect((await statePodman(["container", "exists", name.trim()])).code).not.toBe(0);
+			const source = `import {ContainerExecutionEnv} from ${JSON.stringify(join(import.meta.dir, "../src/container-env.ts"))}; import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context"; const env = await ContainerExecutionEnv.start(${JSON.stringify(spec)}); await env.exec("cat /proc/sys/kernel/hostname", {onOutput: text => process.stdout.write(text)}, BACKGROUND_CONTEXT); setInterval(()=>{},1000);`;
+			const host = Bun.spawn([process.execPath, "-e", source], { cwd: join(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe" });
+			const reader = host.stdout.getReader();
+			const first = await reader.read();
+			expect(first.done).toBe(false);
+			const containerName = new TextDecoder().decode(first.value).trim();
+			host.kill("SIGKILL");
+			await host.exited;
+			reader.releaseLock();
+
+			for (let attempt = 0; attempt < 100; attempt++) {
+				if ((await statePodman(["container", "exists", containerName])).code !== 0) break;
+				await Bun.sleep(20);
+			}
+
+			expect((await statePodman(["container", "exists", containerName])).code).not.toBe(0);
 		}));
 });

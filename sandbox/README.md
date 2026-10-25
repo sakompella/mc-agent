@@ -24,7 +24,7 @@ src/rate-limits.ts the run's rate-limit pause: every model call waits out a 429 
 src/broker.ts      the broker: the two unix sockets, executions, control
 src/runtime.ts     the runtime of one run: the run directory, the broker, the REPL and the jobs
 src/container-env.ts  one conversation's ExecutionEnv, on a kept launcher container
-src/env-server.ts the in-image NodeExecutionEnv server, on private stdio
+src/env-server.ts the in-image NodeExecutionEnv server, on stdio
 src/env-protocol.ts the stdio requests, replies, output and watch notifications
 src/repl.ts        the REPL: one worker container kept across evaluations, each evaluation an execution of its own
 src/jobs.ts        jobs: a container each, their records and how they end
@@ -101,7 +101,7 @@ The host reads the workspace only to save it when the run stops (`src/copy-tree.
 
 `ContainerExecutionEnv.start(spec)` starts one kept container for one conversation. The spec has the launcher's workspace, SDK, docs, broker socket and image. The adapter chooses the baked `/opt/lamo/env-server.js` command and keeps its stdin open. It implements pi-durable's `ExecutionEnv` at `/work`; callers may change `cwd`. `cleanup` kills the container and all of its processes. Separate conversations call `start` separately, including forks whose spec names the restricted broker socket.
 
-The adapter and server communicate over the launcher's private stdio, not the game broker. This adds no socket, mount or broker request. The server uses pi-durable's `NodeExecutionEnv`. Open readers remain open across calls, watch notifications stream back, and each command has independent cancellation and output streams. Upstream starts each command in its own process group, so cancelling one does not kill another. `exec` accepts an argv array or shell string, environment variables, a timeout, output callbacks and spill options. A caller can redirect full command logs into `/work/.bash` and set command IDs and `MCSDK_PARENT` without changing the transport. Async bash policy and main-loop wiring are separate from this adapter.
+The adapter and server communicate over the launcher's stdio, not the game broker. This adds no socket, mount or broker request. The server uses pi-durable's `NodeExecutionEnv`. Open readers remain open across calls, watch notifications stream back, and each command has independent cancellation and output streams. Each command runs under a static Linux subreaper helper. Its guardian leaves the command process group; a parent-death signal triggers descendant cleanup after upstream kills that group. The guardian stops and kills descendants through `/proc`, including detached or double-forked descendants, and reaps them without touching sibling commands. `exec` accepts an argv array or shell string, environment variables, a timeout, output callbacks and spill options. A caller can redirect full command logs into `/work/.bash` and set command IDs and `MCSDK_PARENT` without changing the transport. Async bash policy and main-loop wiring are separate from this adapter.
 
 The Nix image bundles the server from hash-pinned pi-durable, chord, pi-telemetry and typebox tarballs. Keep these versions aligned with `sandbox/package.json` when upgrading. No host `node_modules` or source tree is mounted. Rebuild and load both images after changing the server. `test/container-env.test.ts` runs upstream's `registerEnvConformance` against fresh real containers, plus filesystem and lifecycle checks.
 
@@ -260,3 +260,5 @@ Every model call of a run, the main loop's and the broker's, goes through one ra
 ## Not done
 
 CPU and memory limits for runaway programs are untested (server-box has no systemd user session, so podman falls back to cgroupfs).
+
+The stdio channel is reachable by code in the container. It is not an authentication boundary. Replies are parsed against the pending method's result shape. A valid forged reply only lies to the same agent and grants no host capability. Malformed lines and results end the environment with typed errors. `ENV_LINE_BYTES` limits a message to 8 MiB, and `ENV_WRITE_QUEUE_BYTES` limits queued host writes to 16 MiB. Positional reads use upstream's 1 MiB maximum, about 1.4 MiB after base64; the 8 MiB limit leaves room for larger tool file results. `ENV_STDERR_BYTES` retains only the last 16 KiB of diagnostics, while draining the rest. These bounds do not limit workspace log files. `ENV_STARTUP_MS` bounds startup at 10 seconds. `ENV_ABORT_MS` ends an unresponsive environment after one second without a cancellation reply. `exec` returns `ExecutionError`; file calls return `FileError`, including calls after shutdown.

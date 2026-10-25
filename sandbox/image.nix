@@ -19,6 +19,14 @@ let
     url = "https://registry.npmjs.org/typebox/-/typebox-1.3.27.tgz";
     hash = "sha256-WiiLzT1o9EVn3oSxheBNIF731bU2AoRrw9sw/dIZ3aM=";
   };
+  processGuardian = pkgs.pkgsStatic.stdenv.mkDerivation {
+    pname = "sandbox-process-guardian";
+    version = "1";
+    src = ./process-guardian.c;
+    dontUnpack = true;
+    buildPhase = "$CC -O2 -Wall -Wextra -Werror $src -o process-guardian";
+    installPhase = "mkdir -p $out/bin; cp process-guardian $out/bin/lamo-process-guardian";
+  };
   envServer = pkgs.runCommand "sandbox-env-server" { nativeBuildInputs = [ pkgs.bun ]; } (
     pkgs.lib.concatStringsSep "\n" (pkgs.lib.mapAttrsToList (name: tarball: ''
       mkdir -p node_modules/@earendil-works/${name}
@@ -58,6 +66,7 @@ let
         pkgs.procps
         sdk
         envServer
+        processGuardian
         root
       ]
       ++ contents;
