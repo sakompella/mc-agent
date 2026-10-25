@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
-import { mcsdk, type Papercut } from "../src/index.ts";
+import { filePapercut, type Papercut } from "../src/client.ts";
+import { executionScope } from "../src/execution.ts";
 
 const USAGE = 'usage: papercut "summary" --expected "..." --happened "..." [--reproduce "..."]';
 
@@ -25,7 +26,7 @@ const report: Papercut = { summary: positionals[0] ?? "", expected: values.expec
 
 if (values.reproduce !== undefined) report.reproduce = values.reproduce;
 
-const filed = await mcsdk.papercut(report);
+const filed = await filePapercut(process.env.MCSDK_BROKER ?? "/run/broker.sock", executionScope.current().hello(), report);
 
 if (filed.ok) console.log("recorded");
 else {

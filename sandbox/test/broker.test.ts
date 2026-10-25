@@ -8,7 +8,7 @@ import { Value } from "typebox/value";
 import { systemClock } from "../src/bridge/clock.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
-import { connect } from "../../mcsdk/src/client.ts";
+import { connect, filePapercut } from "../../mcsdk/src/client.ts";
 import { startBroker } from "../src/broker.ts";
 import { Game, programmingBridgePort } from "../src/game.ts";
 import { BridgePort } from "../src/bridge/bridge-port.ts";
@@ -228,11 +228,10 @@ describe("the broker on real sockets, against the game simulator", () => {
 	});
 
 	test("a papercut is handed on stamped with its execution and the parent it named, needs no control, and a report out of its bounds is BadArgument", async () => {
-		const sdk = connect(run.layout.socket, { parent: "bash-span" });
 		const report = { summary: "walk has no way to say how far", expected: "a distance", happened: "only Applied" };
 
-		expect(await sdk.papercut(report)).toEqual({ ok: true, value: { recorded: true } });
-		expect(await sdk.papercut({ ...report, summary: "x".repeat(501) })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "summary" } });
+		expect(await filePapercut(run.layout.socket, { parent: "bash-span" }, report)).toEqual({ ok: true, value: { recorded: true } });
+		expect(await filePapercut(run.layout.socket, {}, { ...report, summary: "x".repeat(501) })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "summary" } });
 		const filed = run.papercuts.at(-1);
 		const traced = run.lines().find((line) => line.kind === "papercut");
 

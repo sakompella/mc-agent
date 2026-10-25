@@ -6,7 +6,7 @@ The SDK agent-written programs import inside the sandbox (ADR-0042). It talks on
 import { mcsdk } from "mcsdk";
 ```
 
-`mcsdk` is one frozen object. `core` is the plumbing, `waitFor` is the supplied predicate waiter, `reflex` is the supplied fast controller, `llm`, `decision` and `mind` are the AI APIs, and `papercut` files a papercut report.
+`mcsdk` is one frozen object. `core` is the plumbing, `waitFor` is the supplied predicate waiter, `reflex` is the supplied fast controller, and `llm`, `decision` and `mind` are the AI APIs.
 
 ## Results
 
@@ -86,11 +86,9 @@ An event name matches `[a-z][a-z0-9_.-]{0,63}`. Fields contain at most 32 keys o
 
 The default model aliases for `llm.generate` are `haiku`, `sonnet` and `opus`, on the Claude 5.5 routes. `main` also names Opus. A run may supply a different alias table.
 
-## `mcsdk.papercut` and the `papercut` command
+## The `papercut` command
 
-`papercut({ summary, expected, happened, reproduce? })` files a papercut report for the user: something in the SDK or the harness got in the way (a confusing interface, a missing affordance, a suspected bug). `summary` is 1 to 500 characters, `expected` and `happened` 1 to 4000, `reproduce` at most 8000. It returns `{ ok: true, value: { recorded: true } }`, or `BadArgument` at the field out of bounds. The broker stamps the report with the run, this execution and the span it hangs under (the bash command that started it) and keeps it outside the workspace; reports cannot be read back. It needs no control.
-
-The sandbox has it as a command on `PATH`, `commands/papercut.ts`, run by its `#!/usr/bin/env bun` shebang: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` prints `recorded`, and exits 2 on bad usage and 1 when the report is refused.
+`papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` is on the sandbox's `PATH` (`commands/papercut.ts`, run by its `#!/usr/bin/env bun` shebang). It files a papercut report for the user: something in the SDK or the harness got in the way (a confusing interface, a missing affordance, a suspected bug). The summary is 1 to 500 characters, `--expected` and `--happened` 1 to 4000, `--reproduce` at most 8000. It prints `recorded`, exits 2 on bad usage and 1 when the report is refused. The broker stamps the report with the run and the bash command it came from and keeps it outside the workspace; reports cannot be read back. It is not part of `mcsdk`.
 
 ## Images for the main loop
 

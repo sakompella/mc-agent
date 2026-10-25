@@ -227,7 +227,7 @@ The system prompt (`systemPrompt`) says what the agent can do and nothing on how
 
 ## The papercut command
 
-`papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` is on the container's `PATH` as `/bin/papercut`, a link to `/node_modules/mcsdk/commands/papercut.ts`: one TypeScript file run by its `#!/usr/bin/env bun` shebang, so it follows the run's mounted SDK. It sends the sandbox request `papercut` through `mcsdk.papercut`, prints `recorded`, and exits 2 on bad usage and 1 when the broker refuses. The broker hands the report to the runtime, which appends it to `records/papercut.jsonl` with the run, the execution, the report's span, the execution's parent (the bash command that ran it), the SDK version and the time; the trace gets a `papercut` line under the execution. The records are never mounted, so nothing in the sandbox can read a report back.
+`papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` is on the container's `PATH` as `/bin/papercut`, a link to `/node_modules/mcsdk/commands/papercut.ts`: one TypeScript file run by its `#!/usr/bin/env bun` shebang, so it follows the run's mounted SDK. It sends the sandbox request `papercut` over a broker connection of its own (`filePapercut` in `mcsdk/src/client.ts`, not part of `mcsdk`), prints `recorded`, and exits 2 on bad usage and 1 when the broker refuses. The broker hands the report to the runtime, which appends it to `records/papercut.jsonl` with the run, the execution, the report's span, the execution's parent (the bash command that ran it), the SDK version and the time; the trace gets a `papercut` line under the execution. The records are never mounted, so nothing in the sandbox can read a report back.
 
 ## Bash
 
