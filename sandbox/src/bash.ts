@@ -108,7 +108,7 @@ const logTail = async (env: ExecutionEnv, path: string): Promise<string> => {
  * whatever the command leaves running when it ends. A command that answers `running` is no longer the call's: it ends by itself, by `kill`, by its timeout or at `stop`,
  * and then `ended` hears it, once, and answers whether it put the end into the conversation. A call waits at most `waitMs` for its answer, log and record included.
  */
-export const openBashCommands = (options: { records: string; waitMs: number; trace: Runtime["trace"]; ended: (record: EndedBash) => Promise<boolean> }): BashCommands => {
+export const openBashCommands = (options: { records: string; waitMs: number; trace: Runtime["trace"]; started?: (record: BashRecord) => void; ended: (record: EndedBash) => Promise<boolean> }): BashCommands => {
 	const running = new Map<number, { controller: AbortController; done: Promise<void> }>();
 	let last = 0;
 
@@ -129,6 +129,7 @@ export const openBashCommands = (options: { records: string; waitMs: number; tra
 		const controller = new AbortController();
 		const inline = Promise.withResolvers<EndedBash>();
 
+		options.started?.(record);
 		write(record);
 		const script = `mkdir -p ${quoted(dir)} && exec >${quoted(record.log)} 2>&1\n${args.command}`;
 

@@ -139,6 +139,7 @@ export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; p
 export type Runtime = {
 	readonly layout: RunLayout;
 	readonly forks: Forks;
+	recordForkParent(parent: string, fork: string): void;
 	forkAnswer(fork: string, answer: Extract<RuntimeRequest, { kind: "fork.answer" }>["answer"]): Promise<void>;
 	readonly repl: Repl;
 	readonly program: Programs;
@@ -375,6 +376,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	return Result.ok({
 		layout,
 		forks,
+		recordForkParent: broker.value.recordForkParent,
 		forkAnswer: async (fork, answer) => { await ask<"fork.answer">({ kind: "fork.answer", fork, answer }); },
 		repl,
 		program: programs,

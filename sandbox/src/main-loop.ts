@@ -152,6 +152,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 	const forkTasks = new Map<ConversationId, ForkTask>();
 	const activeForks = new Set<Promise<void>>();
 	const forkConversations = new Set<Awaited<ReturnType<Harness["root"]>>>();
+	const finishedForks = new Set<ConversationId>();
 
 	/** Runs one tool call as a span under the current turn, and traces it with its status. A call that throws is an error result. */
 	const traced = async (tool: ToolName, run: (span: string) => Promise<ToolDone>, conversation: ConversationId): Promise<ToolExecutionResult> => {
@@ -223,7 +224,12 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		return restarting;
 	};
 
-	const bash = openBashCommands({ records: runtime.layout.bash, waitMs: options.bashWaitMs ?? BASH_WAIT_MS, trace: runtime.trace, ended: async (record) => {
+	const bash = openBashCommands({ records: runtime.layout.bash, waitMs: options.bashWaitMs ?? BASH_WAIT_MS, trace: runtime.trace, started: (record) => {
+		const conversation = bashConversations.get(record.parent);
+		const task = conversation === undefined ? undefined : forkTasks.get(conversation);
+
+		if (task !== undefined) runtime.recordForkParent(record.span, task.fork);
+	}, ended: async (record) => {
 		const conversation = bashConversations.get(record.parent);
 
 		bashConversations.delete(record.parent);
@@ -231,7 +237,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		if (conversation === root.id) return submit({ kind: "bash-ended", record });
 		const fork = [...forkConversations].find((entry) => entry.id === conversation);
 
-		if (!open || fork === undefined) return false;
+		if (!open || fork === undefined || finishedForks.has(fork.id)) return false;
 		await fork.submit({ type: "input", content: eventText({ kind: "bash-ended", record }), whenBusy: "steer", requestId: `bash-${record.id}` }, context);
 
 		return true;
@@ -333,6 +339,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 			const task = forkTasks.get(api.conversationId);
 
 			if (task === undefined) return { output: [{ type: "text", text: "ToolDisabled: this is not a fork" }], isError: true };
+			finishedForks.add(api.conversationId);
 			const at = new Date().toISOString();
 			await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? task.parent, kind: "tool-call", name: "fork_answer", start: at, end: at, status: "ok", attrs: { fork: task.fork } });
 			await runtime.forkAnswer(task.fork, { ok: true, value: answer });
@@ -353,13 +360,14 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 						const policy = await api.snapshot(ToolPolicy, api.conversationId, context);
 
 						const fork = forkTasks.get(api.conversationId);
-						const legacyTool = fork !== undefined && !["parallel", "bash", "fork_answer"].includes(call.name);
+						const endedFork = api.conversationId !== root.id && (fork === undefined || finishedForks.has(api.conversationId));
+						const legacyTool = api.conversationId !== root.id && !["parallel", "bash", "fork_answer"].includes(call.name);
 						const notSelected = fork !== undefined && call.name !== "fork_answer" && !(fork.tools ?? []).some((name) => name === call.name);
 
-						if (!legacyTool && !notSelected && !(policy?.disabled ?? []).some((name) => name === call.name)) return undefined;
+						if (!endedFork && !legacyTool && !notSelected && !(policy?.disabled ?? []).some((name) => name === call.name)) return undefined;
 						const at = new Date().toISOString();
 
-						await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? turn, kind: "tool-call", name: call.name, start: at, end: at, status: "refused", attrs: { error: "ToolDisabled" } });
+						await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? turn, kind: "tool-call", name: call.name, start: at, end: at, status: "refused", attrs: { error: "ToolDisabled", reason: endedFork ? "fork-ended-or-missing" : "tool-policy", conversation: api.conversationId } });
 
 						return { block: `ToolDisabled: ${call.name} is disabled in this conversation` };
 					},
@@ -371,14 +379,14 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 						const span = spanId();
 						const fork = forkTasks.get(api.conversationId);
 
-						if (fork === undefined) turn = span;
+						if (api.conversationId === root.id) turn = span;
 						else forkTurns.set(api.conversationId, span);
 						await runtime.trace({
 							execution: null,
 							span,
 							parent: fork?.parent ?? null,
 							kind: "turn",
-							name: fork === undefined ? "main" : "fork",
+							name: api.conversationId === root.id ? "main" : "fork",
 							start: new Date(end.getTime() - (message.durationMs ?? 0)).toISOString(),
 							end: end.toISOString(),
 							status: message.stopReason === "error" || message.stopReason === "aborted" ? "error" : "ok",
@@ -415,7 +423,12 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		forkTasks.set(fork.id, task);
 		forkEnvs.set(fork.id, forkEnv);
 		forkConversations.add(fork);
-		const cancel = () => void fork.abort(context);
+
+		const cancel = () => {
+			finishedForks.add(fork.id);
+			void fork.abort(context);
+		};
+
 		task.signal.addEventListener("abort", cancel, { once: true });
 
 		try {
@@ -424,12 +437,14 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 			await fork.waitForIdle(context);
 			await runtime.forkAnswer(task.fork, { ok: false, error: "the fork ended without fork_answer" });
 		} finally {
+			finishedForks.add(fork.id);
+			forkConversations.delete(fork);
+			await fork.abort(context);
 			await forkEnv.cleanup(context);
 			forkEnvs.delete(fork.id);
 			task.signal.removeEventListener("abort", cancel);
 			forkTasks.delete(fork.id);
 			forkTurns.delete(fork.id);
-			forkConversations.delete(fork);
 		}
 	};
 

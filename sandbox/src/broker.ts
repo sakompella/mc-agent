@@ -34,7 +34,7 @@ const MAX_LINE_CHARS = 64 * 1024;
  * One connection from the sandbox that said `hello`: a process the agent started, or one REPL evaluation. `span` is the execution's span; every request of the execution hangs under it.
  * `claimedParent` and `program` are what the process said of itself in `hello`, claims from inside the sandbox that only label the trace; `source` names the program's source as a blob.
  */
-type Execution = { id: string; span: string; claimedParent: string | null; program: string | null; source: string | null; startedAt: string; ended: boolean; socket: Socket; said: number; modelCalls: Set<Promise<unknown>> };
+type Execution = { id: string; span: string; claimedParent: string | null; program: string | null; source: string | null; startedAt: string; ended: boolean; capability: "main" | "fork"; fork: string | null; socket: Socket; said: number; modelCalls: Set<Promise<unknown>> };
 
 type Connection = { socket: Socket; capability: "main" | "fork"; execution: Execution | null };
 
@@ -68,7 +68,7 @@ export type BrokerOptions = {
 
 export class BrokerNotStarted extends TaggedError("BrokerNotStarted")<{ message: string }> {}
 
-export type Broker = { stop: () => Promise<void> };
+export type Broker = { recordForkParent: (parent: string, fork: string) => void; stop: () => Promise<void> };
 
 const refusalOf = <Results>(id: string | null, error: Refusal): Response<Results> => ({ id, ok: false, error });
 
@@ -145,6 +145,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	}
 
 	const executions = new Map<string, Execution>();
+	const forkParents = new Map<string, string>();
 	const connections = new WeakMap<Socket, Connection>();
 
 	const control = new Ownership<Execution>(game, {
@@ -205,7 +206,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 			if (request.protocol !== PROTOCOL_VERSION) return refused(id, { code: "bad-request", message: `this broker speaks protocol ${PROTOCOL_VERSION}`, field: "/protocol" }, "hello");
 			const source = request.program?.source ?? null;
-			const started: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), claimedParent: request.parent ?? null, program: request.program?.path ?? null, source: source === null ? null : (options.blob?.(source) ?? null), startedAt: now().toISOString(), ended: false, socket, said: 0, modelCalls: new Set() };
+			const started: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), claimedParent: request.parent ?? null, program: request.program?.path ?? null, source: source === null ? null : (options.blob?.(source) ?? null), startedAt: now().toISOString(), ended: false, capability: connection.capability, fork: connection.capability === "fork" ? (forkParents.get(request.parent ?? "") ?? null) : null, socket, said: 0, modelCalls: new Set() };
 
 			executions.set(started.id, started);
 			connection.execution = started;
@@ -335,7 +336,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		await control.revoke(execution);
 		execution.socket.end(`${JSON.stringify(refusalOf(null, { code: "execution-ended", message: "this execution has ended" }))}\n`);
 		await Promise.all(execution.modelCalls);
-		write({ execution: execution.id, span: execution.span, parent: execution.claimedParent, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: { program: execution.program, source: execution.source, spendUsd: options.ai?.spentOn(execution.id) ?? 0 } });
+		write({ execution: execution.id, span: execution.span, parent: execution.claimedParent, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: { socket: execution.capability, fork: execution.fork, program: execution.program, source: execution.source, spendUsd: options.ai?.spentOn(execution.id) ?? 0 } });
 	};
 
 	const answerRuntime = async (request: RuntimeRequest): Promise<Answered<RuntimeResults>> => {
@@ -433,6 +434,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				});
 
 	return Result.ok({
+		recordForkParent: (parent, fork) => { forkParents.set(parent, fork); },
 		stop: async () => {
 			const watched = deathWatch?.stop();
 

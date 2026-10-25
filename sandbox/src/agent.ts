@@ -16,9 +16,9 @@ import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from
 export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit"> & { objective: string; model: string; seconds: number; set: Manifest["set"]; disabled: readonly ToolName[]; startEnv?: (layout: RunLayout) => Promise<SandboxEnv>; startForkEnv?: (layout: RunLayout) => Promise<SandboxEnv> };
 
 /** The main conversation's environment: a kept sandbox container on the run's workspace, docs, SDK and broker socket. */
-const containerEnv =
-	(runsRoot: string, image: ImageRef, capability: "main" | "fork" = "main") =>
-	async (layout: RunLayout): Promise<SandboxEnv> =>
+export const containerEnv =
+	(runsRoot: string, image: ImageRef, capability: "main" | "fork") =>
+	async (layout: RunLayout): Promise<ContainerExecutionEnv> =>
 		ContainerExecutionEnv.start(workspaceUnder(runsRoot, layout.workspace).andThen((workspace) => hostPath(layout.docs).andThen((docs) => hostPath(layout.sdk).andThen((sdk) => brokerSocketAt(capability === "main" ? layout.socket : layout.forkSocket).map((brokerSocket) => ({ workspace, docs, sdk, brokerSocket, image }))))).unwrap());
 
 /** The AI configuration of an `agent` run given none: the main loop's alias `main`. */
@@ -54,7 +54,7 @@ export const runAgent = async (options: AgentRun, onStarted: (control: { deliver
 		return Result.err(new RuntimeFailed({ message }));
 	}
 
-	const startEnv = options.startEnv ?? containerEnv(options.runsRoot, options.image);
+	const startEnv = options.startEnv ?? containerEnv(options.runsRoot, options.image, "main");
 	const storage = await openNodeSqliteStorage(layout.session);
 
 	const opened = await Result.tryPromise(() =>
