@@ -404,12 +404,13 @@ def _blob_text(blobs: Path, name: str | None) -> str | None:
 
 def read_trace(path: Path, blobs: Path) -> list[Moment]:
     """The main loop's turns, the executions, their logs and the model calls agent code made, with the images those calls sent.
-    An execution is known from its `hello` line while it is open, and its `execution` span, with its source, once it ended."""
+    An execution is one of a program bun ran (a fork's or an older run's REPL connection names none), known from its `hello` line while it
+    is open, and from its `execution` span, with its source, once it ended."""
     moments: list[Moment] = []
     executions: dict[str, Execution] = {}
     for span in _jsonl(path):
         attrs = span["attrs"]
-        if span["kind"] == "event" and span["name"] == "hello" and span["status"] == "ok" and span.get("execution"):
+        if span["kind"] == "event" and span["name"] == "hello" and span["status"] == "ok" and span.get("execution") and attrs.get("program"):
             program = attrs.get("program")
             executions[span["execution"]] = {
                 "kind": "execution",
@@ -422,7 +423,7 @@ def read_trace(path: Path, blobs: Path) -> list[Moment]:
                 "bash": None,
                 "spendUsd": None,
             }
-        elif span["kind"] == "execution":
+        elif span["kind"] == "execution" and attrs.get("program"):
             started = executions.get(span["execution"])
             executions[span["execution"]] = {
                 "kind": "execution",
