@@ -6,6 +6,7 @@ The model never sees any of this.
     python -m liveeval spatial build|ask|relabel|report   (the offline spatial probe, see spatial.py)
     python -m liveeval history [TASK]   (a task's runs by agent version, from their run.json; see run_record.py)
     python -m liveeval backfill-run-records   (one-off: run.json for runs from before it, see backfill.py)
+    python -m liveeval export-harbor RUN_DIR... --out JOB_DIR   (the runs as a Harbor job, see harbor_export.py)
     python -m liveeval --set NAME ...   (any of the above on set NAME: its RCON, player, bridge, telemetry and arena lock; see __main__.py)
 
 Each run gets a directory, logs/runs/<run-id>/, with result.json and run.json.
@@ -470,6 +471,11 @@ def main() -> None:
         from liveeval import run_record
 
         run_record.main(sys.argv[2:])
+        return
+    if len(sys.argv) > 1 and sys.argv[1] == "export-harbor":
+        from liveeval import harbor_export
+
+        harbor_export.main(sys.argv[2:])
         return
     if len(sys.argv) > 1 and sys.argv[1] == "backfill-run-records":
         from liveeval import backfill
