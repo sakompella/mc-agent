@@ -118,7 +118,7 @@ Each run writes `run.json`, the run record ([LOGS.md](LOGS.md), "The run record"
 
 `python -m liveeval backfill-run-records` wrote records once for the runs from before them (`liveeval/backfill.py`), marked `backfilled`. It skips, with the reason, a run with no `result.json` (it failed and the error was not kept), one that is not early-game, and one whose `result.json` or agent records lack a field the record needs.
 
-`python -m liveeval export-harbor RUN_DIR... --out JOB_DIR` writes the runs that have a `run.json` as one Harbor job, a trial per run, and names the others with the reason ([LOGS.md](LOGS.md), "Harbor export"). `harbor view` takes the directory above `JOB_DIR`. Harbor never joins liveeval's environment: check an export, or run `test_harbor_export.py`'s Harbor test, with an interpreter that has the pinned release (`harbor_export.HARBOR_VERSION`):
+`python -m liveeval export-harbor RUN_DIR... --out JOB_DIR [--include-raw]` writes the runs that have a `run.json` as one Harbor job, a trial per run, and names the others with the reason. `JOB_DIR` must be new, empty or an earlier export, which it replaces; `--include-raw` adds the agent's own logs, only scrubbed ([LOGS.md](LOGS.md), "Harbor export"). `harbor view` takes the directory above `JOB_DIR`. Harbor never joins liveeval's environment: check an export, or run `test_harbor_export.py`'s Harbor test, with an interpreter that has the pinned release (`harbor_export.HARBOR_VERSION`):
 
 ```sh
 uv venv -p 3.12 ~/lamo/tmp/harbor-0.24.0 && VIRTUAL_ENV=~/lamo/tmp/harbor-0.24.0 uv pip install harbor==0.24.0

@@ -23,9 +23,11 @@ from pydantic import BaseModel, ValidationError
 
 
 def ignored(written: object, kept: object, path: str = "") -> list[str]:
-    """The keys of `written` that the model dropped: a name Harbor does not have."""
+    """The keys of `written`, at any depth, that the model dropped: a name Harbor does not have."""
     if isinstance(written, dict) and isinstance(kept, dict):
         return [found for key, value in written.items() for found in ([f"{path}{key}"] if key not in kept else ignored(value, kept[key], f"{path}{key}."))]
+    if isinstance(written, list) and isinstance(kept, list):
+        return [found for index, (value, kept_value) in enumerate(zip(written, kept, strict=True)) for found in ignored(value, kept_value, f"{path.rstrip('.')}[{index}].")]
     return []
 
 
