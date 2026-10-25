@@ -135,3 +135,38 @@ test("the runtime writes its manifest before it first asks anything of the game"
 	sim.stop();
 	rmSync(root, { recursive: true, force: true });
 });
+
+test("a stop whose broker cannot close the game still removes the sockets, closes the trace and finishes the manifest, names the failed step, and answers the same when called again", async () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
+	const sim = new GameSim({ clock: systemClock, world: new World() });
+
+	const port: GamePortV2 = {
+		capabilities: () => sim.capabilities(),
+		time: () => sim.time(),
+		newestFrame: () => sim.newestFrame(),
+		readScreen: () => sim.readScreen(),
+		acquire: (session) => sim.acquire(session),
+		submit: (command) => sim.submit(command),
+		revoke: (session, generation) => sim.revoke(session, generation),
+		status: (session) => sim.status(session),
+		readChat: (after) => sim.readChat(after),
+		sendChat: (id, text) => sim.sendChat(id, text),
+		close: async () => {
+			throw new Error("the bridge is gone");
+		},
+	};
+
+	void sim.start();
+	const runtime = (await startRuntime({ runsRoot: root, run: "stopping", image: imageRef("unused.test/image:1").unwrap(), port, clock: systemClock, about: SIM_ABOUT, unshare: hostUnshare, inspectImage: async () => Result.ok(SIM_IMAGE_ID) })).unwrap();
+	const { layout } = runtime;
+	const earlier = [{ step: "main loop", message: "earlier" }];
+	const failures = await runtime.stop({ ended: "stopped" }, earlier);
+
+	expect(failures).toEqual([...earlier, { step: "broker: game", message: "the bridge is gone" }]);
+	expect(await runtime.stop({ ended: "time" })).toBe(failures);
+	expect([layout.socket, layout.forkSocket, layout.runtimeSocket].filter((path) => existsSync(path))).toEqual([]);
+	expect(JSON.parse(readFileSync(layout.manifest, "utf8"))).toMatchObject({ status: "finished", outcome: { ended: "stopped" }, stopFailures: failures });
+	expect(readTrace(layout.trace).some((line) => line.name === "workspace.saved")).toBe(true);
+	sim.stop();
+	rmSync(root, { recursive: true, force: true });
+});
