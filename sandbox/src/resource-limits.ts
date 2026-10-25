@@ -7,6 +7,8 @@ export const RESOURCE_LIMITS = {
 	workspaceSoftEntries: 10_000,
 	workspaceSampleMs: 1000,
 	brokerRequestsInFlight: 16,
+	brokerRefusalsPerWindow: 32,
+	brokerRefusalWindowMs: 1000,
 	brokerResponseBytes: 16 * 1024 * 1024,
 } as const;
 

@@ -34,7 +34,7 @@ const fakeContainers = (running: Map<string, string[]>): ReconcileDeps => ({
 	},
 });
 
-const bashRecord = (id: number, ended: boolean): BashRecord => ({ id, command: "sleep 600", mode: "async", span: `b${id}`, parent: "p", log: `/work/.bash/${id}.log`, timeoutS: null, startedAt: "2026-10-25T00:00:00.000Z", sourceRevision: null, end: ended ? { at: "2026-10-25T00:00:01.000Z", status: { kind: "exited", code: 0 }, tail: "", event: true } : null });
+const bashRecord = (id: number, ended: boolean): BashRecord => ({ id, command: "sleep 600", mode: "async", span: `b${id}`, parent: "p", log: `/work/.bash/${id}.log`, timeoutS: null, startedAt: "2026-10-25T00:00:00.000Z", sourceRevision: null, end: ended ? { at: "2026-10-25T00:00:01.000Z", status: { kind: "exited", code: 0 }, tail: "", event: true, lastInFlight: null } : null });
 
 /** A run whose runtime died: its host record names `session` on `bridge`, its manifest says `running`, and it has bash records and executions, some of them never ended. */
 const deadRun = async (layout: RunLayout, bridge: ModBridge, session: string, bash: boolean[], executions: boolean[]) => {

@@ -69,6 +69,8 @@ const plumbingErrorOf = (refusal: Refusal, reads: readonly HelperRead[]): Plumbi
 
 		case "no-control":
 			return { kind: "NoControl", phase: "ownership" };
+		case "busy":
+			return { kind: "Busy", phase: "dispatch" };
 		case "client-gone":
 			return { kind: "ClientGone", phase: "dispatch" };
 		case "execution-ended":

@@ -110,7 +110,7 @@ export const reconcile = async (layout: RunLayout, deps: ReconcileDeps = { remov
 					const record: BashRecord = JSON.parse(readFileSync(path, "utf8"));
 
 					if (record.end !== null) continue;
-					writeFileSync(`${path}.tmp`, `${JSON.stringify({ ...record, end: { at, status: { kind: "interrupted" }, tail: "", event: false } } satisfies BashRecord)}\n`, { mode: 0o600 });
+					writeFileSync(`${path}.tmp`, `${JSON.stringify({ ...record, end: { at, status: { kind: "interrupted" }, tail: "", event: false, lastInFlight: null } } satisfies BashRecord)}\n`, { mode: 0o600 });
 					renameSync(`${path}.tmp`, path);
 					done.bash.push(record.id);
 				}
