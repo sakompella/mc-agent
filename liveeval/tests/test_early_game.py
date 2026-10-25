@@ -603,7 +603,7 @@ PROGRAMMING_AGENT = textwrap.dedent(
     import json, os, signal, sys, time
     flags = dict(zip(sys.argv[1:-1:2], sys.argv[2::2]))
     run = os.path.join(flags["--runs-root"], flags["--run-id"])
-    for part in ("records/jobs", "control"):
+    for part in ("records/bash", "control"):
         os.makedirs(os.path.join(run, part), exist_ok=True)
     json.dump({"argv": sys.argv[1:], "env": sorted(os.environ), "ai": json.load(open(flags["--ai-config"]))}, open(os.path.join(run, "argv.json"), "w"))
     def line(kind, name, status="ok", **attrs):
@@ -611,8 +611,8 @@ PROGRAMMING_AGENT = textwrap.dedent(
     trace = [
         line("turn", "main", cost=0, error=None, tokens={"input": 2, "output": 140, "cacheRead": 2134, "cacheWrite": 0}),
         line("turn", "main", "error", cost=0, error='429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}' if "--refused" in sys.argv else "aborted"),
-        line("tool-call", "repl_eval"), line("tool-call", "repl_eval", "error"), line("tool-call", "repl_eval", "refused", error="ToolDisabled"),
-        line("tool-call", "program_run"),
+        line("tool-call", "bash"), line("tool-call", "bash", "error"), line("tool-call", "bash", "refused", error="ToolDisabled"),
+        line("execution", "execution"), line("execution", "execution"), line("event", "hello"),
         line("game-action", "move", command="c1"), line("game-action", "look", command="c2"), line("game-action", "gui.click", "error", error="StaleScreen"),
         line("game-action", "move", "unknown", error="ApplicationUnknown"), line("event", "move", "refused", code="no-control"),
         line("model-call", "decision.query", cost=0.002, httpStatuses=[200], tokens={"input": 900, "output": 3, "cacheRead": 0, "cacheWrite": 0}), line("model-call", "llm.generate", cost=0, httpStatuses=[529, 529] if "--gave-up-call" in sys.argv else [529, 200]),
@@ -620,7 +620,8 @@ PROGRAMMING_AGENT = textwrap.dedent(
         line("observation", "observe"),
     ]
     open(os.path.join(run, "control", "trace.jsonl"), "w").write("".join(json.dumps(l) + "\\n" for l in trace))
-    open(os.path.join(run, "records", "jobs", "j1.json"), "w").write("{}")
+    for command in ("1", "2", "3"):
+        open(os.path.join(run, "records", "bash", command + ".json"), "w").write("{}")
     open(os.path.join(run, "records", "papercut.jsonl"), "w").write('{"summary": "a"}\\n{"summary": "b"}\\n')
     manifest = os.path.join(run, "records", "manifest.json")
     started = {"code": {"commit": "0445f10dbf580def86dd3a8311d551b6ca370688", "dirty": True, "diffSha256": "9f2c41aa" + "0" * 56, "untrackedSha256": None}, "models": {"main": {"route": "claude", "model": "claude-opus-5-5"}}, "switches": {"heightGrid": False, "crosshair": True, "entities": False, "pngLevel": None}, "versions": {"image": "localhost/lamo-sandbox:latest", "imageId": "5a1db0c4"}, "mainModel": "main", "tools": {"available": ["bash", "say"], "disabled": ["say"]}, "limits": {"spendUsd": 5, "timeCapS": 600}, "pause": {"firstWaitMs": 2000, "maxWaitMs": 60000, "maxPauseMs": 900000}}
@@ -714,10 +715,10 @@ class ProgrammingAgentFlow(Sandbox):
         self.assertNotIn(str(self.root / "agent-runs"), result["run_dir"])
         self.assertEqual((result["done"], result["agent_outcome"], result["agent_run_dir"]), (True, "stopped", str(self.records(result))))
 
-    def test_the_result_counts_turns_calls_inputs_and_cost_from_the_trace_and_jobs_evaluations_and_papercuts_from_the_records(self):
+    def test_the_result_counts_turns_calls_inputs_executions_and_cost_from_the_trace_and_bash_commands_and_papercuts_from_the_records(self):
         result, _ = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
-        counted = {key: result[key] for key in ("mind_turns", "model_calls", "inputs_applied", "inputs_refused", "rate_limited_calls", "status", "jobs", "repl_evaluations", "papercuts")}
-        self.assertEqual(counted, {"mind_turns": 2, "model_calls": {"mind": 2, "decision.query": 1, "llm.generate": 1}, "inputs_applied": 2, "inputs_refused": 2, "rate_limited_calls": 0, "status": "ok", "jobs": 1, "repl_evaluations": 2, "papercuts": 2})
+        counted = {key: result[key] for key in ("mind_turns", "model_calls", "inputs_applied", "inputs_refused", "rate_limited_calls", "status", "bash_commands", "executions", "papercuts")}
+        self.assertEqual(counted, {"mind_turns": 2, "model_calls": {"mind": 2, "decision.query": 1, "llm.generate": 1}, "inputs_applied": 2, "inputs_refused": 2, "rate_limited_calls": 0, "status": "ok", "bash_commands": 3, "executions": 2, "papercuts": 2})
         self.assertAlmostEqual(result["cost_usd"], 0.002)
 
     def test_a_refused_main_loop_turn_or_a_429_or_529_as_a_calls_last_answer_makes_the_run_rate_limited(self):

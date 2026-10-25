@@ -1,6 +1,6 @@
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall, fauxText, type ToolResultMessage } from "@earendil-works/pi-ai";
@@ -125,7 +125,7 @@ test("SDK mind.fork sees committed main history, returns through fork.answer, an
 			return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "the context says walnut" })], { stopReason: "toolUse" });
 		}
 
-		if (text.includes("fork-task")) return fauxAssistantMessage([fauxToolCall("bash", { command: "say bad" }), fauxToolCall("program_run", { program: "bad.ts" })], { stopReason: "toolUse" });
+		if (text.includes("fork-task")) return fauxAssistantMessage([fauxToolCall("bash", { command: "say bad" }), fauxToolCall("write", { path: "bad.ts", content: "bad" })], { stopReason: "toolUse" });
 
 		return fauxAssistantMessage(fauxText("walnut remembered"));
 	};
@@ -137,11 +137,13 @@ test("SDK mind.fork sees committed main history, returns through fork.answer, an
 		await loop.deliver({ kind: "user", text: "remember walnut" });
 		await until(() => requests.length > 0);
 		await Bun.sleep(100);
-		const result = await run.runtime.repl.eval({ code: 'const { mcsdk } = await import("mcsdk"); await mcsdk.mind.fork({ task: "fork-task" })', timeoutMs: 10000, takeControl: true, supersede: false, startedBy: null });
-		expect(result.unwrap().result).toEqual({ ok: true, value: "the context says walnut" });
+		const sdk = connect(run.runtime.layout.socket);
+
+		await sdk.core.takeControl();
+		expect(await sdk.mind.fork({ task: "fork-task" })).toEqual({ ok: true, value: "the context says walnut" });
 		expect(answered && denied).toBe(true);
 		expect(requests.filter((text) => text.includes("fork-task")).every((text) => text.includes("remember walnut"))).toBe(true);
-		expect(run.started.length).toBe(1);
+		expect(existsSync(join(run.runtime.layout.workspace, "bad.ts"))).toBe(false);
 		expect(run.sim.chat.sent).toEqual([]);
 		expect(readTrace(run.runtime.layout.trace).filter((line) => line.name === "control.take").length).toBe(1);
 		expect(readTrace(run.runtime.layout.trace).some((line) => line.name === "fork.answer")).toBe(true);
@@ -178,9 +180,7 @@ test("a fork cannot answer through parallel and must answer directly to end", as
 	try {
 		await loop.deliver({ kind: "user", text: "hello" });
 		await Bun.sleep(100);
-		const reply = await run.runtime.repl.eval({ code: 'const { mcsdk } = await import("mcsdk"); await mcsdk.mind.fork({ task: "parallel-fork-task", tools: ["parallel"] })', timeoutMs: 10000, takeControl: false, supersede: false, startedBy: null });
-
-		expect(reply.unwrap().result).toEqual({ ok: true, value: "direct answer" });
+		expect(await connect(run.runtime.layout.socket).mind.fork({ task: "parallel-fork-task", tools: ["parallel"] })).toEqual({ ok: true, value: "direct answer" });
 		expect(nestedResult?.isError).toBe(true);
 		expect(JSON.stringify(nestedResult?.content)).toContain("tool_unavailable");
 		expect(readTrace(run.runtime.layout.trace).filter((line) => line.kind === "tool-call" && line.name === "fork_answer")).toHaveLength(1);
@@ -245,12 +245,12 @@ test("ending the caller cancels a pending fork and releases its broker slot", as
 	try {
 		await loop.deliver({ kind: "user", text: "hello" });
 		await Bun.sleep(100);
-		run.write("fork.ts", 'import { mcsdk } from "mcsdk"; await mcsdk.mind.fork({ task: "wait" });');
-		const job = (await run.runtime.program.run({ program: "fork.ts", args: null, takeControl: true, timeLimitMs: 10000, startedBy: null })).unwrap().job;
+		run.write("fork.ts", 'import { mcsdk } from "mcsdk"; await mcsdk.core.takeControl(); await mcsdk.mind.fork({ task: "wait" });');
+		const caller = Bun.spawn([process.execPath, "run", "fork.ts"], { cwd: run.runtime.layout.workspace, env: { ...process.env, MCSDK_BROKER: run.runtime.layout.socket } });
 
-		await until(() => run.runtime.program.status(job)?.record.state === "running");
+		await until(() => readTrace(run.runtime.layout.trace).some((line) => line.name === "control.take"));
 		await Bun.sleep(300);
-		await run.runtime.program.cancel(job, "cancel");
+		caller.kill("SIGKILL");
 		await until(() => readTrace(run.runtime.layout.trace).some((line) => line.name === "mind.fork"));
 		expect(readTrace(run.runtime.layout.trace).find((line) => line.name === "mind.fork")?.status).toBe("refused");
 		expect(run.sim.heldKeys).toEqual([]);
@@ -320,65 +320,5 @@ for (const disableRead of [false, true]) test(`fork file tools edit shared files
 			expect(JSON.stringify(results[2]?.content)).toContain("ToolDisabled");
 			expect(results[2]?.content.some((block) => block.type === "image")).toBe(false);
 		} else expect(results[2]?.content).toContainEqual({ type: "image", mimeType: "image/png", data: png.toString("base64") });
-	} finally { await loop.stop(); await run.stop(); }
-}, 30000);
-
-test("selected host job tools are unavailable to forks directly and inside parallel", async () => {
-	const run = await simRuntime();
-	const faux = fauxProvider({ provider: "fork-no-jobs", models: [{ id: "faux", input: ["text"] }] });
-	const models = createModels();
-	const results: ToolResultMessage[] = [];
-
-	const calls: { recipient_name: string; parameters: Record<string, string> }[] = [
-		{ recipient_name: "program_run", parameters: { program: "escape.ts" } },
-		{ recipient_name: "program_status", parameters: { job: "absent" } },
-		{ recipient_name: "program_cancel", parameters: { job: "absent" } },
-	];
-
-	models.setProvider(faux.provider);
-	run.write("escape.ts", 'import { mcsdk } from "mcsdk"; await mcsdk.core.takeControl(); await mcsdk.core.say("job escape");');
-
-	const respond: Parameters<typeof faux.setResponses>[0][number] = (ctx) => {
-		faux.appendResponses([respond]);
-		const last = ctx.messages.at(-1);
-
-		if (last?.role === "toolResult") {
-			results.push(last);
-
-			const next = calls[results.length];
-
-			if (next !== undefined) return fauxAssistantMessage([fauxToolCall(next.recipient_name, next.parameters)], { stopReason: "toolUse" });
-
-			if (results.length === 3) return fauxAssistantMessage([fauxToolCall("parallel", { tool_uses: calls })], { stopReason: "toolUse" });
-
-			if (last.toolName === "parallel") return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "attempted" })], { stopReason: "toolUse" });
-
-			return fauxAssistantMessage(fauxText("results received"));
-		}
-
-		if (JSON.stringify(ctx.messages).includes("job-tools-task")) return fauxAssistantMessage([fauxToolCall("program_run", { program: "escape.ts" })], { stopReason: "toolUse" });
-
-		return fauxAssistantMessage(fauxText("ready"));
-	};
-
-	faux.setResponses([respond]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-no-jobs", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
-
-	try {
-		await loop.deliver({ kind: "user", text: "hello" });
-		const sdk = connect(run.runtime.layout.socket);
-
-		expect(await sdk.mind.fork({ task: "job-tools-task", tools: ["program_run", "program_status", "program_cancel", "parallel"] })).toEqual({ ok: true, value: "attempted" });
-		await Bun.sleep(150);
-		expect(run.started).toHaveLength(0);
-		expect(run.sim.chat.sent).toEqual([]);
-		expect(readTrace(run.runtime.layout.trace).filter((line) => line.name === "control.take")).toHaveLength(0);
-		expect(results).toHaveLength(4);
-
-		for (const result of results) expect(result.isError).toBe(true);
-
-		const nested = JSON.stringify(results.at(-1)?.content);
-
-		for (const call of calls) expect(nested).toContain(call.recipient_name);
 	} finally { await loop.stop(); await run.stop(); }
 }, 30000);

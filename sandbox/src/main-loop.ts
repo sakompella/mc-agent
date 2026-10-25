@@ -10,7 +10,6 @@ import { type Static, type TObject, type TSchema, type TString, Type } from "typ
 import type { GameEvent } from "../../mcsdk/src/events.ts";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bash.ts";
-import type { JobRecord, JobStatus } from "./jobs.ts";
 import type { ForkTask } from "./fork.ts";
 import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
@@ -18,8 +17,6 @@ import { type Json, spanId } from "./trace.ts";
 import type { ToolName } from "./tool-names.ts";
 
 export { TOOL_NAMES, type ToolName } from "./tool-names.ts";
-
-const FORK_TOOLS: readonly ToolName[] = ["read", "write", "edit", "bash", "parallel"];
 
 /**
  * The tool policy of one conversation: the tools disabled in it. A disabled tool stays in the conversation's tool list, and a call of it
@@ -35,8 +32,8 @@ export const MAX_RESULT_CHARS = 20_000;
 
 const PARALLEL_CONTENT = Type.Union([Type.Object({ type: Type.Literal("text"), text: Type.String() }), Type.Object({ type: Type.Literal("image"), mimeType: Type.Union([Type.Literal("image/png"), Type.Literal("image/jpeg"), Type.Literal("image/gif"), Type.Literal("image/webp")]), data: Type.String() })]);
 
-/** What reaches the main conversation as an event while it works: a message from the user, a chat message from the game, the end of a job or of a bash command that answered `running`, a restart of the sandbox environment, or a death. */
-export type MainLoopEvent = { kind: "user"; text: string } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "job-ended"; record: JobRecord } | { kind: "bash-ended"; record: EndedBash } | { kind: "env-restarted"; restart: number } | { kind: "death"; death: Death };
+/** What reaches the main conversation as an event while it works: a message from the user, a chat message from the game, the end of a bash command that answered `running`, a restart of the sandbox environment, or a death. */
+export type MainLoopEvent = { kind: "user"; text: string } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "bash-ended"; record: EndedBash } | { kind: "env-restarted"; restart: number } | { kind: "death"; death: Death };
 
 const deathText = ({ frame, respawn }: Death): string => {
 	const seen = frame === null ? "You died. No frame of the death screen was kept." : `You died. The death screen is frame ${frame}.`;
@@ -52,12 +49,6 @@ const eventText = (event: MainLoopEvent): string => {
 			return `User message: ${event.text}`;
 		case "chat":
 			return `Chat from ${event.event.sender ?? "the server"}: ${event.event.text}`;
-		case "job-ended": {
-			const { record } = event;
-
-			return `Job ${record.job} (${record.program}) ended: ${record.state}. ${record.endReason ?? ""}`.trim();
-		}
-
 		case "bash-ended":
 			return `bash ${event.record.id} ended: ${endedText(event.record)}`;
 		case "env-restarted":
@@ -68,14 +59,11 @@ const eventText = (event: MainLoopEvent): string => {
 };
 
 /** One id per event, so an event submitted twice goes into the conversation once. */
-const requestIdOf = (event: MainLoopEvent, n: number): string => (event.kind === "chat" ? `chat-${event.event.seq}` : event.kind === "job-ended" ? `job-ended-${event.record.job}` : event.kind === "bash-ended" ? `bash-${event.record.id}` : event.kind === "env-restarted" ? `env-restarted-${event.restart}` : event.kind === "death" ? `death-${event.death.seq}` : `user-${n}`);
+const requestIdOf = (event: MainLoopEvent, n: number): string => (event.kind === "chat" ? `chat-${event.event.seq}` : event.kind === "bash-ended" ? `bash-${event.record.id}` : event.kind === "env-restarted" ? `env-restarted-${event.restart}` : event.kind === "death" ? `death-${event.death.seq}` : `user-${n}`);
 
 const clip = (text: string): string => (text.length <= MAX_RESULT_CHARS ? text : `${text.slice(0, MAX_RESULT_CHARS)}\n[${text.length - MAX_RESULT_CHARS} more characters cut]`);
 
 const json = <T,>(value: T): string => JSON.stringify(value, null, 1);
-
-/** What the model gets of a job: its record, and its output and log lines so far. */
-const statusText = ({ record, stdout, stderr, log }: JobStatus): string => json({ record, stdout, stderr, log: log.map((line) => ({ event: line.name, fields: line.attrs, at: line.start })) });
 
 /**
  * The system prompt: what the agent can do, and nothing on how to do it well (ADR-0042). It lists the tools and the commands and says where the
@@ -92,8 +80,8 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 		"Code imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its documentation is at /docs in the sandbox: README.md, and the package's declarations with their doc comments in api/.",
 		"One command is on the sandbox's PATH beside the shell's: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` files a papercut report for the user about something in the SDK or the harness that got in your way. You cannot read reports back.",
 		`Model aliases for mcsdk.llm.generate: ${named("llm")}. For mcsdk.decision.query: ${named("decision")}.`,
-		"While you work, events arrive as user messages: messages from the user, chat messages from the game, the end of each job and of each bash command that answered running, a restart of the sandbox environment, and each death.",
-		`A bash or program tool result is cut at ${MAX_RESULT_CHARS} characters.`,
+		"While you work, events arrive as user messages: messages from the user, chat messages from the game, the end of each bash command that answered running, a restart of the sandbox environment, and each death.",
+		`A bash result is cut at ${MAX_RESULT_CHARS} characters.`,
 	].join("\n\n");
 };
 
@@ -140,9 +128,9 @@ const exportLines = (message: Message): string[] => {
 };
 
 /**
- * The programming agent's main loop (ADR-0042): one durable pi-durable conversation whose tools act in its sandbox environment and run jobs.
- * User messages, chat from the game, job ends and deaths are put into it as events while jobs run. A before-tool hook applies the conversation's tool policy.
- * Every reply is a `turn` line of the trace and every tool call a `tool-call` line under it; an evaluation or a job hangs under the call that started it.
+ * The programming agent's main loop (ADR-0042): one durable pi-durable conversation whose tools act in its sandbox environment.
+ * User messages, chat from the game, the ends of bash commands and deaths are put into it as events while it works. A before-tool hook applies the conversation's tool policy.
+ * Every reply is a `turn` line of the trace and every tool call a `tool-call` line under it; a bash command hangs under the call that started it.
  */
 export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> => {
 	const { runtime } = options;
@@ -299,37 +287,6 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 				return { text: endedText(answer.record), ok: status.kind === "exited" && status.code === 0, attrs: { bash: record.id, running: false } };
 			},
 		),
-		tool(
-			"program_run",
-			"Starts a program, a .ts file in the workspace, as a job in its own process, and returns its id at once. The job gets args as JSON in process.argv[2]. With takeControl (the default) it takes control of the player and preempts the holder. A job ends finished, failed, cancelled, preempted, crashed or timed-out (past timeLimitMs); its end arrives as an event.",
-			Type.Object({ program: Type.String({ minLength: 1 }), args: Type.Optional(Type.Unknown()), takeControl: Type.Optional(Type.Boolean({ description: "default true" })), timeLimitMs: Type.Optional(Type.Integer({ minimum: 1 })) }),
-			async (args, span) => {
-				// SAFETY: the arguments came from the model's JSON tool call, so `args` is JSON.
-				const started = await runtime.program.run({ program: args.program, args: (args.args ?? null) as JobRecord["args"], takeControl: args.takeControl ?? true, timeLimitMs: args.timeLimitMs ?? null, startedBy: span });
-
-				if (started.isErr()) return { text: started.error.message, ok: false };
-				const { job } = started.value;
-
-				void runtime.program.ended(job)?.then((record) => deliver({ kind: "job-ended", record }));
-
-				return { text: json({ job }), ok: true, attrs: { job } };
-			},
-		),
-		tool("program_status", "A job's record, with its stdout, stderr and log lines so far.", Type.Object({ job: Type.String({ minLength: 1 }) }), async (args) => {
-			const status = runtime.program.status(args.job);
-
-			return status === null ? { text: `no job ${args.job}`, ok: false } : { text: statusText(status), ok: true, attrs: { job: args.job } };
-		}),
-		tool(
-			"program_cancel",
-			"Ends a job: its process ends, which frees its control. reason cancel (the default) ends it as cancelled, preempt as preempted. Returns its final record.",
-			Type.Object({ job: Type.String({ minLength: 1 }), reason: Type.Optional(Type.Union([Type.Literal("cancel"), Type.Literal("preempt")])) }),
-			async (args) => {
-				const record = await runtime.program.cancel(args.job, args.reason ?? "cancel");
-
-				return record === null ? { text: `no job ${args.job}`, ok: false } : { text: json(record), ok: true, attrs: { job: args.job, state: record.state } };
-			},
-		),
 	];
 
 	const answerTool = defineTool({
@@ -416,7 +373,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 			return;
 		}
 
-		const fork = await root.fork(at, { ownership: { kind: "ownerless" }, agent: { tools: [...tools.filter((entry) => FORK_TOOLS.some((name) => name === entry.name)), answerTool] } }, context);
+		const fork = await root.fork(at, { ownership: { kind: "ownerless" }, agent: { tools: [...tools, answerTool] } }, context);
 
 		if (options.startForkEnv === undefined) throw new Error("fork environment is not configured");
 		const forkEnv = await options.startForkEnv();

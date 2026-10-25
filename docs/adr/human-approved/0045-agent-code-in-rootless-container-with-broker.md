@@ -10,7 +10,7 @@ Today's agent is fair only because it has no file, shell or network tool. Agent-
 
 ## Decision
 
-The REPL and every job run in a rootless podman container. A broker outside the container is the only process that holds the bridge token, the model keys and the control session.
+Every process of agent code runs in a rootless podman container. A broker outside the container is the only process that holds the bridge token, the model keys and the control session.
 
 - The container gets the agent's workspace (read-write), the SDK documentation (read-only) and one unix socket to the broker. A read-only launcher gate contains only a readiness file, written after cgroup verification. Nothing else is mounted: no repo, no run directory, no `.env`, no token, no site settings, no podman socket.
 - It runs with no network, no capabilities, `no-new-privileges`, a read-only root, a non-root process and a seccomp profile that refuses new namespaces and mounts. The full flag list is in `sandbox/README.md` ("The launcher").

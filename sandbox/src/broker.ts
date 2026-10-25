@@ -32,7 +32,7 @@ import { type Json, spanId, type Trace, type TraceLine } from "./trace.ts";
 const MAX_LINE_CHARS = 64 * 1024;
 
 /**
- * One connection from the sandbox that said `hello`: a process the agent started, or one REPL evaluation. `span` is the execution's span; every request of the execution hangs under it.
+ * One connection from the sandbox that said `hello`: a process the agent started. `span` is the execution's span; every request of the execution hangs under it.
  * `claimedParent` and `program` are what the process said of itself in `hello`, claims from inside the sandbox that only label the trace; `source` names the program's source as a blob.
  */
 type Execution = { id: string; span: string; claimedParent: string | null; program: string | null; source: string | null; startedAt: string; ended: boolean; capability: "main" | "fork"; fork: string | null; socket: Socket; said: number; modelCalls: Set<Promise<unknown>> };
@@ -62,8 +62,6 @@ export type BrokerOptions = {
 	blob?: (text: string) => string;
 	/** Keeps a papercut report where nothing in the sandbox can read it, stamped with the execution that filed it and the report's span, with the parent its execution claimed beside the stamp. */
 	papercut: (report: Papercut, stamp: { execution: string; span: string }, claimed: { parent: string | null }) => void;
-	/** Hears each execution start, with the parent it claimed, each move of who may send input (either may be none), and each take of control from its holder. */
-	executions?: { started: (execution: string, parent: string | null) => void; controlMoved: (from: string | null, to: string | null) => void; controlTaken: (from: string, by: string) => void };
 	now?: () => Date;
 };
 
@@ -178,10 +176,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	const forkParents = new Map<string, string>();
 	const connections = new WeakMap<Socket, Connection>();
 
-	const control = new Ownership<Execution>(game, {
-		moved: (from, to) => options.executions?.controlMoved(from?.id ?? null, to?.id ?? null),
-		taken: (from, by) => options.executions?.controlTaken(from.id, by.id),
-	});
+	const control = new Ownership<Execution>(game);
 
 	const logUsage = { records: 0, bytes: 0 };
 
@@ -240,7 +235,6 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 			executions.set(started.id, started);
 			connection.execution = started;
-			options.executions?.started(started.id, started.claimedParent);
 
 			return { response: ok<"hello">({ run, execution: started.id, protocol: PROTOCOL_VERSION }), kind: "event", name: "hello", status: "ok", attrs: { claimedParent: started.claimedParent, program: started.program } };
 		}

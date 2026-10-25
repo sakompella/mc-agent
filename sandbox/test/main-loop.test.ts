@@ -5,8 +5,8 @@ import { type AssistantMessage, createModels, fauxAssistantMessage, fauxProvider
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import type { BashRecord } from "../src/bash.ts";
 import { type MainLoop, openMainLoop, TOOL_NAMES, type ToolName } from "../src/main-loop.ts";
-import type { TraceLine } from "../src/trace.ts";
 import { World } from "./sim/world.ts";
 import { hostEnv, readTrace, SIM_IMAGE_ID, SIM_SET, type SimRuntime, simRuntime } from "./support.ts";
 import { RATE_LIMIT_POLICY } from "../src/models/rate-limit.ts";
@@ -75,31 +75,33 @@ const FRAME_PNG = new Uint8Array(readFileSync(join(import.meta.dir, "fixtures", 
 
 const WALK = `import { mcsdk } from "mcsdk";
 
+await mcsdk.core.takeControl();
 await mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 1500 });
 console.log("walked");
 `;
 
 const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, disabled: readonly ToolName[] = []): Promise<MainLoop> =>
-	openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv: () => hostEnv(t.runtime.layout.workspace), disabled });
+	openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv: () => hostEnv(t.runtime.layout.workspace, t.runtime.layout.socket), disabled });
 
 const ABOUT = { harness: "programming-agent", objective: "walk", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] } } as const;
 
 describe("the main loop, with a scripted model, against the game simulator", () => {
-	test("its tools write, run, edit and read files; a chat message arrives while a job runs, and the job's end arrives as an event; the trace, the manifest and the records follow", async () => {
+	test("its tools write, run, edit and read files; a chat message arrives while a program runs, and its bash command's end arrives as an event; the trace, the manifest and the records follow", async () => {
 		const t = await simRuntime({ about: ABOUT });
-		let job = "";
-		let stateAtChat: string | null = null;
+		let endAtChat: BashRecord["end"] | "unread" = "unread";
 
 		const model = scriptedModel((heard) => {
-			if (heard.startsWith("User message: walk")) return [fauxToolCall("write", { path: "walk.ts", content: WALK }), fauxToolCall("program_run", { program: "walk.ts" })];
+			if (heard.startsWith("User message: walk")) return [fauxToolCall("write", { path: "walk.ts", content: WALK }), fauxToolCall("bash", { command: `${process.execPath} run walk.ts`, async: true })];
 
 			if (heard.startsWith("Chat from aditya")) {
-				stateAtChat = t.runtime.program.status(job)?.record.state ?? null;
+				const record: BashRecord = JSON.parse(readFileSync(join(t.runtime.layout.bash, "1.json"), "utf8"));
+
+				endAtChat = record.end;
 
 				return [fauxToolCall("edit", { path: "walk.ts", edits: [{ oldText: "walked", newText: "walked far" }] })];
 			}
 
-			if (heard.startsWith(`Job ${job}`)) return [fauxToolCall("read", { path: "walk.ts", offset: 4 })];
+			if (heard.startsWith("bash 1 ended")) return [fauxToolCall("read", { path: "walk.ts", offset: 5 })];
 
 			return [];
 		});
@@ -107,34 +109,31 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const loop = await open(t, model);
 
 		await loop.deliver({ kind: "user", text: "walk" });
-		await until(() => model.results.some((result) => result.tool === "program_run"));
-		job = JSON.parse(model.results.find((result) => result.tool === "program_run")?.text ?? "{}").job;
 		await until(() => t.sim.heldKeys.includes("forward"));
 		t.sim.chat.arrive("aditya", "hello there");
-		await until(() => model.heard.some((heard) => heard.startsWith(`Job ${job}`)) && model.results.some((result) => result.tool === "read"));
+		await until(() => model.heard.some((heard) => heard.startsWith("bash 1 ended")) && model.results.some((result) => result.tool === "read"));
 		await loop.stop();
 		await t.runtime.stop({ ended: "stopped" });
 
-		expect(model.heard).toEqual(["User message: walk", "Chat from aditya: hello there", `Job ${job} (walk.ts) ended: finished. the process exited with code 0`]);
-		expect(stateAtChat === "running").toBe(true);
+		expect(model.heard).toEqual(["User message: walk", "Chat from aditya: hello there", expect.stringMatching(/^bash 1 ended: exit code 0\. Output \(tail of \S+\/\.bash\/1\.log\):\nwalked\n$/)]);
+		expect(endAtChat).toBeNull();
+		expect(model.results.find((result) => result.tool === "bash")?.text).toStartWith("running, id 1.");
 		expect(model.results.find((result) => result.tool === "read")).toMatchObject({ isError: false, text: 'console.log("walked far");\n' });
 
 		const trace = readTrace(t.runtime.layout.trace);
 		const calls = trace.filter((line) => line.kind === "tool-call");
 		const turns = new Set(trace.filter((line) => line.kind === "turn").map((line) => line.span));
-		const call = (name: string): TraceLine | undefined => calls.find((line) => line.name === name);
+		const record = JSON.parse(readFileSync(join(t.runtime.layout.bash, "1.json"), "utf8"));
 
 		expect(calls.map((line) => [line.name, line.status, line.attrs.path ?? null])).toEqual([
 			["write", "ok", "walk.ts"],
-			["program_run", "ok", null],
+			["bash", "ok", null],
 			["edit", "ok", "walk.ts"],
 			["read", "ok", "walk.ts"],
 		]);
 		expect(calls.every((line) => line.parent !== null && turns.has(line.parent))).toBe(true);
-		const record = t.runtime.program.status(job)?.record;
-
-		expect(record?.executions).toHaveLength(1);
-		expect(trace.find((line) => line.kind === "execution" && line.execution === record?.executions[0])).toMatchObject({ parent: call("program_run")?.span, attrs: { source: record?.sourceHash } });
+		expect(record).toMatchObject({ id: 1, mode: "async", parent: calls[1]?.span, end: { status: { kind: "exited", code: 0 }, event: true } });
+		expect(trace.find((line) => line.kind === "execution")).toMatchObject({ parent: record.span, attrs: { program: join(t.runtime.layout.workspace, "walk.ts"), source: new Bun.CryptoHasher("sha256").update(WALK).digest("hex") } });
 		expect(new Set(trace.map((line) => line.span)).size).toBe(trace.length);
 
 		const { layout } = t.runtime;
@@ -143,7 +142,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		expect(manifest).toMatchObject({ run: "run-1", status: "finished", harness: "programming-agent", mainModel: "main", objective: "walk", outcome: { ended: "stopped" }, models: {}, limits: { spendUsd: 5, modelCallsInFlight: 4, modelCallsInFlightPerExecution: 2, logRecords: 10_000, logBytes: 50_000_000, timeCapS: 60 }, switches: { heightGrid: false, crosshair: false, entities: false }, versions: { imageId: SIM_IMAGE_ID }, tools: { available: [...TOOL_NAMES], disabled: [] }, pause: RATE_LIMIT_POLICY });
 		expect(Date.parse(manifest.endedAt)).toBeGreaterThanOrEqual(Date.parse(manifest.startedAt));
 		expect(readFileSync(join(layout.savedWorkspace, "walk.ts"), "utf8")).toBe(WALK.replace("walked", "walked far"));
-		expect(readFileSync(layout.conversation, "utf8")).toContain(`[call program_run] {"program":"walk.ts"}`);
+		expect(readFileSync(layout.conversation, "utf8")).toContain(`[call bash] {"command":"${process.execPath} run walk.ts","async":true}`);
 		expect(readdirSync(join(layout.docs, "api"))).toContain("index.d.ts");
 		t.remove();
 	}, 60_000);
@@ -154,9 +153,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		t.write("save.ts", `import { mcsdk } from "mcsdk";\n\nconst seen = await mcsdk.core.observe();\n\nif (seen.ok) await Bun.write("frame.png", Buffer.from(seen.value.png, "base64"));\n`);
 
 		const model = scriptedModel((heard) => {
-			if (heard === "User message: look") return [fauxToolCall("program_run", { program: "save.ts" })];
-
-			if (heard.startsWith("Job ")) return [fauxToolCall("read", { path: "frame.png" }), fauxToolCall("read", { path: "gone.png" })];
+			if (heard === "User message: look") return [fauxToolCall("bash", { command: `${process.execPath} run save.ts` }), fauxToolCall("read", { path: "frame.png" }), fauxToolCall("read", { path: "gone.png" })];
 
 			return [];
 		});
@@ -217,9 +214,9 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 	test("a tool whose runtime call throws still gets its tool-call span, with status error", async () => {
 		const t = await simRuntime({ about: ABOUT });
-		const model = scriptedModel((heard) => (heard === "User message: greet" ? [fauxToolCall("program_cancel", { job: "x-1" })] : []));
-		const runtime = { ...t.runtime, program: { ...t.runtime.program, cancel: () => Promise.reject(new Error("the runtime socket closed")) } };
-		const loop = await openMainLoop({ runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv: () => hostEnv(runtime.layout.workspace), disabled: [] });
+		const model = scriptedModel((heard) => (heard === "User message: greet" ? [fauxToolCall("bash", { command: "true" })] : []));
+		const failing = async () => Object.assign(await hostEnv(t.runtime.layout.workspace), { exec: () => { throw new Error("the environment's channel closed"); } });
+		const loop = await openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv: failing, disabled: [] });
 
 		await loop.deliver({ kind: "user", text: "greet" });
 		await until(() => model.results.length > 0);
@@ -227,10 +224,10 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		const trace = readTrace(t.runtime.layout.trace);
 		const turns = new Set(trace.filter((line) => line.kind === "turn").map((line) => line.span));
-		const call = trace.find((line) => line.kind === "tool-call" && line.name === "program_cancel");
+		const call = trace.find((line) => line.kind === "tool-call" && line.name === "bash");
 
-		expect(model.results).toEqual([{ tool: "program_cancel", text: expect.stringContaining("the runtime socket closed"), images: [], isError: true }]);
-		expect(call).toMatchObject({ status: "error", attrs: { error: expect.stringContaining("the runtime socket closed") } });
+		expect(model.results).toEqual([{ tool: "bash", text: expect.stringContaining("the environment's channel closed"), images: [], isError: true }]);
+		expect(call).toMatchObject({ status: "error", attrs: { error: expect.stringContaining("the environment's channel closed") } });
 		expect(turns.has(call?.parent ?? "none")).toBe(true);
 		await t.stop();
 	}, 60_000);
@@ -244,7 +241,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const model = scriptedModel(() => [fauxToolCall("parallel", { tool_uses: [
 			{ recipient_name: "bash", parameters: { command: "sleep 0.3; echo slow" } },
 			{ recipient_name: "read", parameters: { path: "frame.png" } },
-			{ recipient_name: "program_status", parameters: { job: "missing" } },
+			{ recipient_name: "bash", parameters: { command: "echo failed; exit 3" } },
 			{ recipient_name: "edit", parameters: { path: "note.txt", edits: [{ oldText: "kept", newText: "changed" }] } },
 			{ recipient_name: "parallel", parameters: { tool_uses: [] } },
 		] })]);
@@ -256,10 +253,10 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			await until(() => model.results.length === 1);
 			const result = model.results[0];
 			expect(result).toMatchObject({ tool: "parallel", isError: true, images: [{ mimeType: "image/png", data: Buffer.from(FRAME_PNG).toString("base64") }] });
-			expect(result?.text).toMatch(/\[0\] bash[\s\S]*slow[\s\S]*\[1\] read[\s\S]*\[2\] program_status \(error\)[\s\S]*no job missing[\s\S]*\[3\] edit \(error\)[\s\S]*ToolDisabled[\s\S]*\[4\] parallel \(error\)/);
+			expect(result?.text).toMatch(/\[0\] bash[\s\S]*slow[\s\S]*\[1\] read[\s\S]*\[2\] bash \(error\)[\s\S]*exit code 3[\s\S]*\[3\] edit \(error\)[\s\S]*ToolDisabled[\s\S]*\[4\] parallel \(error\)/);
 			expect(readFileSync(join(t.runtime.layout.workspace, "note.txt"), "utf8")).toBe("kept\n");
 			const calls = readTrace(t.runtime.layout.trace).filter((line) => line.kind === "tool-call");
-			const slow = calls.find((line) => line.name === "bash");
+			const slow = calls.find((line) => line.name === "bash" && line.attrs.bash === 1);
 			const image = calls.find((line) => line.name === "read");
 			expect(Date.parse(image?.end ?? "")).toBeLessThan(Date.parse(slow?.end ?? ""));
 			expect(Date.parse(image?.start ?? "")).toBeGreaterThanOrEqual(Date.parse(slow?.start ?? ""));
@@ -280,9 +277,9 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		try {
 			await hegel.testAsync(async (tc) => {
-				const kinds = tc.draw(gs.arrays(gs.sampledFrom(["write", "program_status", "missing", "read"]), { minSize: 0, maxSize: 6 }));
+				const kinds = tc.draw(gs.arrays(gs.sampledFrom(["write", "missing", "read"]), { minSize: 0, maxSize: 6 }));
 
-				uses = kinds.map((recipient_name, i): ToolUse => ({ recipient_name, parameters: recipient_name === "write" ? { path: `blocked-${i}`, content: "x" } : recipient_name === "program_status" ? { job: `absent-${i}` } : recipient_name === "read" ? { path: "note.txt" } : {} }));
+				uses = kinds.map((recipient_name, i): ToolUse => ({ recipient_name, parameters: recipient_name === "write" ? { path: `blocked-${i}`, content: "x" } : recipient_name === "read" ? { path: "note.txt" } : {} }));
 				const before = model.results.length;
 
 				await loop.deliver({ kind: "user", text: `case ${++cases}` });
@@ -311,7 +308,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			await t.stop();
 		});
 
-		test("property: stays listed, and any call of it returns ToolDisabled and changes nothing in the workspace, the jobs, the papercut log, the chat or the keys", async () => {
+		test("property: stays listed, and any call of it returns ToolDisabled and changes nothing in the workspace, the bash records, the papercut log, the chat or the keys", async () => {
 			let pending: Call[] = [];
 			const model = scriptedModel(() => pending);
 			const loop = await open(t, model, TOOL_NAMES);
@@ -328,11 +325,6 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 						return fauxToolCall(tool, { path: "planted.ts", content: "1" });
 					case "edit":
 						return fauxToolCall(tool, { path: "walk.ts", edits: [{ oldText: "walked", newText: "planted" }] });
-					case "program_run":
-						return fauxToolCall(tool, { program: "walk.ts" });
-					case "program_status":
-					case "program_cancel":
-						return fauxToolCall(tool, { job: "x-1" });
 					case "bash":
 						return fauxToolCall(tool, { command: "touch planted" });
 				}
@@ -358,10 +350,9 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			expect([...model.listed].sort()).toEqual([...TOOL_NAMES].sort());
 			expect(readdirSync(layout.workspace)).toEqual(["walk.ts"]);
 			expect(readFileSync(join(layout.workspace, "walk.ts"), "utf8")).toBe(WALK);
-			expect(readdirSync(layout.jobs)).toEqual([]);
+			expect(readdirSync(layout.bash)).toEqual([]);
 			expect(existsSync(layout.papercuts)).toBe(false);
 			expect(t.sim.chat.sent).toEqual([]);
-			expect(t.started).toEqual([]);
 			expect(readTrace(layout.trace).filter((line) => line.kind === "game-action" || line.kind === "execution")).toEqual([]);
 			expect(readTrace(layout.trace).filter((line) => line.kind === "tool-call").every((line) => line.status === "refused")).toBe(true);
 		}, 120_000);

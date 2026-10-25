@@ -56,12 +56,11 @@ export class ContainerExecutionEnv implements ExecutionEnv {
 		void this.readStderr().catch((error: Error) => this.fail(error.message));
 		void readReplies(Readable.fromWeb(container.proc.stdout), (reply) => this.receive(reply)).catch((error: Error) => this.fail(String(error)));
 	}
-	static async start(spec: Omit<SandboxSpec, "command" | "interactive" | "parent">): Promise<ContainerExecutionEnv> {
+	static async start(spec: Omit<SandboxSpec, "command" | "interactive">): Promise<ContainerExecutionEnv> {
 		const container = (
 			await launch(
 				{
 					...spec,
-					parent: null,
 					interactive: true,
 					command: ["/bin/lamo-process-guardian", "--init", "bun", "/opt/lamo/env-server.js"],
 				},

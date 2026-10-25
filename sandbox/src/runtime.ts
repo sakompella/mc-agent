@@ -15,14 +15,12 @@ import { createForks, type Forks } from "./fork.ts";
 import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
 import type { ImageRead } from "./workspace-image.ts";
 import { Game } from "./game.ts";
-import { type BlobRef, type Programs, startPrograms } from "./jobs.ts";
-import { type BadSpec, brokerSocketAt, type Container, hostPath, imageId, type ImageRef, launch, type ParentSpan, parentSpan, type Refused, type SandboxSpec, unshare, workspaceUnder } from "./launcher.ts";
+import { imageId, type ImageRef, type Refused, unshare } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
 import { LOG_LIMITS, type Papercut, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
 import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
-import { type Repl, startRepl } from "./repl.ts";
 import type { Death } from "./respawn.ts";
-import { type Json, openTraceFile, spanId, type Trace, type TraceLine } from "./trace.ts";
+import { type Json, openTraceFile, spanId } from "./trace.ts";
 
 /** The SDK's own directory, copied into each run. */
 const SDK_SOURCE = resolve(import.meta.dir, "..", "..", "mcsdk");
@@ -38,7 +36,7 @@ const WORKSPACE_IMAGE = resolve(import.meta.dir, "workspace-image.ts");
 
 /**
  * One run's directory, below the runs root: the workspace (the only part mounted read-write), the control area (the broker's sockets and the trace, never mounted)
- * and the agent records: the manifest, the SDK the run used and its documentation (each mounted read-only), a record per job, blobs named by their sha256,
+ * and the agent records: the manifest, the SDK the run used and its documentation (each mounted read-only), a record per bash command, blobs named by their sha256,
  * the papercut log, the main loop's session store and its text export, the rate-limit pause lines the evaluator follows, and the workspace as the run left it.
  */
 export const runLayout = (runsRoot: string, run: string) => {
@@ -53,7 +51,6 @@ export const runLayout = (runsRoot: string, run: string) => {
 		manifest: join(records, "manifest.json"),
 		sdk: join(records, "sdk"),
 		docs: join(records, "docs"),
-		jobs: join(records, "jobs"),
 		bash: join(records, "bash"),
 		blobs: join(records, "blobs"),
 		papercuts: join(records, "papercut.jsonl"),
@@ -105,23 +102,6 @@ const writeDocs = (to: string): void => {
 
 export class RuntimeFailed extends TaggedError("RuntimeFailed")<{ message: string }> {}
 
-/** Starts one sandbox container. The runtime's is the launcher's `launch` with output piped; a test may run the same commands another way. */
-export type Launch = (spec: SandboxSpec) => Promise<Result<Container<"pipe">, Refused>>;
-
-/** What the REPL and the jobs share: the container launch and the run's records. */
-export type Host = {
-	readonly run: string;
-	readonly layout: RunLayout;
-	/** Starts a container running `command`, whose executions hang under the span `parent`; the REPL's evaluations each name their own. */
-	start(parent: string | null, command: string[], interactive: boolean): Promise<Result<Container<"pipe">, Refused | BadSpec>>;
-	/** What an execution's paid model calls cost so far, in US dollars. */
-	spentOn(execution: string): number;
-	/** Stores `text` once under its sha256 in the records. */
-	blob(text: string): BlobRef;
-	/** The log lines an execution sent, as the trace has them. */
-	logOf(execution: string): TraceLine[];
-};
-
 /** Runs a command as root of the containers' user namespace, where the workspace's files belong to the runtime: the launcher's `unshare`; a test may run it directly. */
 export type Unshare = (command: readonly string[]) => Promise<Result<string, Refused>>;
 
@@ -134,16 +114,14 @@ export type InspectImage = (image: ImageRef) => Promise<Result<string, Refused>>
  * `rateLimitPolicy` bounds the waits of the run's rate-limit pause, and `onRateLimit` hears when the pause has held input back, when it ended and when it was given up on.
  * `autoRespawn` (default on) has the broker press respawn shortly after each death; off, agent code presses it itself.
  */
-export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; launch?: Launch; unshare?: Unshare; inspectImage?: InspectImage; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>; autoRespawn?: boolean };
+export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; unshare?: Unshare; inspectImage?: InspectImage; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>; autoRespawn?: boolean };
 
-/** The runtime of one run: the REPL and the jobs, run in sandbox containers through one broker, and what the main loop needs beside them. */
+/** The runtime of one run: its directory, the broker the sandbox's executions talk to, and what the main loop needs beside them. */
 export type Runtime = {
 	readonly layout: RunLayout;
 	readonly forks: Forks;
 	recordForkParent(parent: string, fork: string): void;
 	forkAnswer(fork: string, answer: Extract<RuntimeRequest, { kind: "fork.answer" }>["answer"]): Promise<void>;
-	readonly repl: Repl;
-	readonly program: Programs;
 	/** The run's event journal, as the broker keeps it. */
 	readonly events: Pick<EventStream, "read">;
 	/** Hears each death once the broker handled it: its kept frame and the respawn press. One listener at a time; null stops it. The newest `KEPT_DEATH_FRAMES` deaths handled while none listens wait for the next. */
@@ -152,7 +130,7 @@ export type Runtime = {
 	readonly ai: Pick<AiOptions, "aliases" | "models"> | null;
 	/** Writes a span or event of the main loop into the run's trace, through the broker. */
 	trace(line: Extract<RuntimeRequest, { kind: "trace.write" }>["line"]): Promise<void>;
-	/** Ends the jobs and the REPL, keeps a copy of the workspace in the records, stops the broker and finishes the manifest with `outcome`. */
+	/** Keeps a copy of the workspace in the records, stops the broker and finishes the manifest with `outcome`. Call it once nothing runs in the sandbox. */
 	stop(outcome?: Json): Promise<void>;
 };
 
@@ -177,7 +155,7 @@ const askRuntime = <K extends RuntimeRequest["kind"]>(socketPath: string, reques
 	});
 
 /**
- * Starts a run: makes its directory and writes its manifest, takes the game's control session, starts the broker, and gives back the REPL and the jobs.
+ * Starts a run: makes its directory and writes its manifest, takes the game's control session and starts the broker.
  * Nothing holds control until an execution takes it with `control.take`.
  */
 export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runtime, RuntimeFailed>> => {
@@ -185,7 +163,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	const fail = (message: string) => Result.err(new RuntimeFailed({ message }));
 
 	const made = Result.try(() => {
-		for (const dir of [layout.dir, layout.workspace, layout.control, layout.records, layout.jobs, layout.blobs]) mkdirSync(dir, { mode: 0o700 });
+		for (const dir of [layout.dir, layout.workspace, layout.control, layout.records, layout.blobs]) mkdirSync(dir, { mode: 0o700 });
 		copySdk(layout.sdk);
 		writeDocs(layout.docs);
 	});
@@ -274,24 +252,6 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		return failed(`the game's control session: ${started.error.message}`);
 	}
 
-	const logs = new Map<string, TraceLine[]>();
-
-	const traceKeepingLogs: Trace = {
-		write: (line) => {
-			const written = trace.value.write(line);
-
-			if (written.isOk() && line.kind === "log" && line.execution !== null) {
-				const lines = logs.get(line.execution);
-
-				if (lines === undefined) logs.set(line.execution, [line]);
-				else lines.push(line);
-			}
-
-			return written;
-		},
-	};
-
-	const launchContainer: Launch = options.launch ?? ((spec) => launch(spec, "pipe"));
 	const unshareCommand: Unshare = options.unshare ?? ((command) => unshare(command));
 
 	// SAFETY: workspace-image.ts prints one ImageRead as JSON.
@@ -307,25 +267,20 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	const ai = aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images });
 
-	const blob = (text: string): BlobRef => {
+	/** Stores `text` once under its sha256 in the records, and names it by that hash. */
+	const blob = (text: string): string => {
 		const sha256 = new Bun.CryptoHasher("sha256").update(text).digest("hex");
 
 		writeFileSync(join(layout.blobs, sha256), text, { flag: "w", mode: 0o600 });
 
-		return { sha256, bytes: Buffer.byteLength(text) };
-	};
-
-	const executions = {
-		started: (execution: string, parent: string | null) => programs.executionStarted(execution, parent),
-		controlMoved: (from: string | null, to: string | null) => programs.controlMoved(from, to, new Date().toISOString()),
-		controlTaken: (from: string, by: string) => programs.controlTaken(from, by),
+		return sha256;
 	};
 
 	/** Appends a report to the papercut log, in the records, which nothing in the sandbox can read: the stamp the host made (run, execution, span, SDK version, time) apart from the parent the execution claimed, and the report. */
 	const papercut = (report: Papercut, stamp: { execution: string; span: string }, claimed: { parent: string | null }): void =>
 		appendFileSync(layout.papercuts, `${JSON.stringify({ stamp: { run: options.run, ...stamp, sdk: sdkVersion(), at: new Date().toISOString() }, claimed, report: { ...report, reproduce: report.reproduce ?? null } })}\n`, { mode: 0o600 });
 
-	const broker = await startBroker({ forks, images, papercut, deaths: { autoRespawn, onDeath }, ai, blob: (text) => blob(text).sha256, executions, run: options.run, socketPath: layout.socket, forkSocketPath: layout.forkSocket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
+	const broker = await startBroker({ forks, images, papercut, deaths: { autoRespawn, onDeath }, ai, blob, run: options.run, socketPath: layout.socket, forkSocketPath: layout.forkSocket, runtimeSocketPath: layout.runtimeSocket, trace: trace.value, game });
 
 	if (broker.isErr()) {
 		await game.close();
@@ -338,26 +293,6 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	const id = (): string => `rt${++asked}`;
 	// SAFETY: adding the id to a request of kind K without its id gives back a request of kind K; the spread of a union loses that pairing.
 	const ask = <K extends RuntimeRequest["kind"]>(request: Omit<Extract<RuntimeRequest, { kind: K }>, "id">) => askRuntime<K>(layout.runtimeSocket, { id: id(), ...request } as Extract<RuntimeRequest, { kind: K }>);
-
-	const host: Host = {
-		run: options.run,
-		layout,
-		start: async (parent, command, interactive) => {
-			const span: Result<ParentSpan | null, BadSpec> = parent === null ? Result.ok(null) : parentSpan(parent);
-
-			const spec = workspaceUnder(options.runsRoot, layout.workspace).andThen((workspace) =>
-				hostPath(layout.docs).andThen((docs) => hostPath(layout.sdk).andThen((sdk) => brokerSocketAt(layout.socket).andThen((brokerSocket) => span.map((named) => ({ workspace, docs, sdk, brokerSocket, parent: named, interactive, image: options.image, command }))))),
-			);
-
-			return spec.isErr() ? Result.err(spec.error) : launchContainer(spec.value);
-		},
-		spentOn: (execution) => ai?.spentOn(execution) ?? 0,
-		blob,
-		logOf: (execution) => [...(logs.get(execution) ?? [])],
-	};
-
-	const programs = startPrograms(host);
-	const repl = startRepl(host);
 
 	const writeTrace: Runtime["trace"] = async (line) => {
 		const written = await ask<"trace.write">({ kind: "trace.write", line });
@@ -379,8 +314,6 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		forks,
 		recordForkParent: broker.value.recordForkParent,
 		forkAnswer: async (fork, answer) => { await ask<"fork.answer">({ kind: "fork.answer", fork, answer }); },
-		repl,
-		program: programs,
 		events: game.events,
 		deaths: {
 			listen: (hear) => {
@@ -395,7 +328,6 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		ai: aiOptions.value,
 		trace: writeTrace,
 		stop: async (outcome = null) => {
-			await Promise.all([programs.stop(), repl.stop()]);
 			await saveWorkspace();
 			await broker.value.stop();
 			trace.value.close();

@@ -79,6 +79,8 @@ export interface Tool {
   args: Json;
   ok: boolean;
   result: string;
+  batch?: string;
+  index?: number;
 }
 
 export interface Look {
@@ -117,6 +119,31 @@ export interface Job {
   log: string | null;
 }
 
+export interface Bash {
+  kind: 'bash';
+  at: number;
+  end: number | null;
+  id: number;
+  command: string;
+  mode: string;
+  span: string;
+  status: string | null;
+  tail: string | null;
+  output: string | null;
+}
+
+export interface Execution {
+  kind: 'execution';
+  at: number;
+  end: number | null;
+  execution: string;
+  program: string | null;
+  source: string | null;
+  claimedParent: string | null;
+  bash: number | null;
+  spendUsd: number | null;
+}
+
 export interface Frame {
   kind: 'frame';
   at: number;
@@ -148,7 +175,7 @@ export interface Log {
   fields: Json;
 }
 
-export type Moment = User | Words | Eval | Tool | Look | Llm | Job | Frame | Client | Turn | Log;
+export type Moment = User | Words | Eval | Tool | Look | Llm | Job | Bash | Execution | Frame | Client | Turn | Log;
 
 export type Kind = Moment['kind'];
 

@@ -47,7 +47,8 @@ def trace_use(lines: list[dict]) -> dict:
     came back as a plumbing error or the broker refused it (no control, say); one whose application is unknown is neither.
     `rate_limited_calls` are main-loop replies that failed with a refusal and model calls whose last answer was a 429 or 529: the agent
     waits out every refusal with the game frozen (`pause_events`) until its pause bound, so only a refusal it gave up on counts.
-    `cost_usd` sums the recorded cost, None when nothing recorded one; `tokens` sums the tokens of the turns and of those calls."""
+    `executions` are the broker connections agent code opened that ended. `cost_usd` sums the recorded cost, None when nothing recorded one;
+    `tokens` sums the tokens of the turns and of those calls."""
     turns = [line for line in lines if line["kind"] == "turn"]
     calls = [line for line in lines if line["kind"] == "model-call" and line["attrs"].get("httpStatuses")]
     actions = [line for line in lines if line["kind"] == "game-action"]
@@ -67,7 +68,7 @@ def trace_use(lines: list[dict]) -> dict:
         "inputs_applied": sum(line["status"] == "ok" for line in actions),
         "inputs_refused": sum(line["status"] == "error" for line in actions) + len(refused_by_broker),
         "rate_limited_calls": rate_limited,
-        "repl_evaluations": sum(line["kind"] == "tool-call" and line["name"] == "repl_eval" and line["status"] != "refused" for line in lines),
+        "executions": sum(line["kind"] == "execution" for line in lines),
         "tokens": tokens,
     }
 
@@ -186,7 +187,7 @@ class ProgrammingAgent:
         return self.started_manifest
 
     def report(self, run_dir: Path) -> dict:
-        """Its turns, model calls, inputs and cost from the agent's records and trace, its jobs, REPL evaluations and papercut reports, and what
+        """Its turns, model calls, inputs and cost from the agent's records and trace, its bash commands, executions and papercut reports, and what
         recording the client's screen kept and cost (`client_frames.Recording.summary`).
         `agent_outcome` is how the main loop ended (`time`, `stopped` or `rate-limited`), None when the evaluator stopped it and it wrote no end."""
         records = self.runs_root / run_dir.name
@@ -200,6 +201,6 @@ class ProgrammingAgent:
             "client_frames": self.client_frames.summary(),
             "agent_outcome": None if outcome is None else outcome["ended"],
             **trace_use(json_lines(records / "control" / "trace.jsonl")),
-            "jobs": len(list((records / "records" / "jobs").glob("*.json"))),
+            "bash_commands": len(list((records / "records" / "bash").glob("*.json"))),
             "papercuts": len(json_lines(records / "records" / "papercut.jsonl")),
         }

@@ -154,7 +154,8 @@ def exported(record: RunRecord, raw: bool = False) -> dict[str, Any]:
         "validity": pick(validity, "status", "paused_s", "unresumed_wait", "rate_limited_calls") | {"agent_outcome": validity["agent_outcome"] if validity["agent_outcome"] in (None, *AGENT_OUTCOMES) else "other"},
         "usage": None
         if usage is None
-        else pick(usage, "cost_usd", "mind_turns", "inputs_applied", "inputs_refused", "repl_evaluations", "jobs", "papercuts")
+        else pick(usage, "cost_usd", "mind_turns", "inputs_applied", "inputs_refused", "papercuts")
+        | {key: usage[key] for key in ("bash_commands", "executions", "repl_evaluations", "jobs") if key in usage}
         | {"tokens": pick(usage["tokens"], "input", "output", "cache_read", "cache_write"), "model_calls": scalars(usage["model_calls"])},
     }
 

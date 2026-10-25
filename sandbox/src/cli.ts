@@ -1,5 +1,4 @@
 import { readFileSync, realpathSync } from "node:fs";
-import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { Result } from "better-result";
 import { systemClock } from "./bridge/clock.ts";
@@ -18,7 +17,8 @@ const USAGE = `usage:
   bun src/cli.ts seccomp-pin TAG   vendor the profile of a containers/common tag and write the pin
   bun src/cli.ts program run --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--ai-config FILE] [--player NAME] [--server ADDRESS] [--no-auto-respawn] PROGRAM.ts
                                    make the run DIR/ID, start the broker on the bridge at URL with the token in FILE,
-                                   and run PROGRAM.ts in a sandbox container until it ends; exit with its status.
+                                   and run PROGRAM.ts with bun run in a sandbox container until it ends; exit with its status.
+                                   The program takes control itself (mcsdk.core.takeControl()) before it acts.
                                    The broker presses respawn a second after each death unless --no-auto-respawn
   bun src/cli.ts agent --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--ai-config FILE] [--model ALIAS] [--seconds N] [--max-pause-minutes M] [--run-id ID] [--player NAME] [--server ADDRESS] [--disable-tool NAME]... [--no-auto-respawn] OBJECTIVE...
                                    run the programming agent on OBJECTIVE for N seconds of play (default 600), its main loop on the model
@@ -68,7 +68,7 @@ const specOf = (): Result<SandboxSpec, BadSpec> =>
 	workspaceUnder(values["workspace-root"] ?? "", values.workspace ?? "").andThen((workspace) =>
 		hostPath(values.docs ?? "").andThen((docs) =>
 			hostPath(values.sdk ?? "").andThen((sdk) =>
-				brokerSocketAt(values.socket ?? "").andThen((brokerSocket) => imageRef(values.image ?? "").map((image) => ({ workspace, docs, sdk, brokerSocket, parent: null, interactive: false, image, command: rest }))),
+				brokerSocketAt(values.socket ?? "").andThen((brokerSocket) => imageRef(values.image ?? "").map((image) => ({ workspace, docs, sdk, brokerSocket, interactive: false, image, command: rest }))),
 			),
 		),
 	);
@@ -106,17 +106,16 @@ const runProgramCommand = async (): Promise<number> => {
 	const port = programmingBridgePort({ baseUrl: bridge, token: token.value, clock: systemClock, onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })) });
 	const run = values["run-id"] ?? newRunId(new Date(), "program");
 
-	const ran = await runProgram({ runsRoot: realpathSync(runsRoot), run, program, image: image.value, port, clock: systemClock, set: { player: values.player ?? null, server: values.server ?? null, client: bridge }, autoRespawn: !values["no-auto-respawn"], aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")) }, (cancel) => {
-		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, cancel);
+	const ran = await runProgram({ runsRoot: realpathSync(runsRoot), run, program, image: image.value, port, clock: systemClock, set: { player: values.player ?? null, server: values.server ?? null, client: bridge }, autoRespawn: !values["no-auto-respawn"], aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")) }, (kill) => {
+		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, kill);
 	});
 
 	if (ran.isErr()) return failed(ran.error.message);
-	const { layout, record } = ran.value;
+	const { layout, code, infrastructure } = ran.value;
 
-	for (const [blob, stream] of [[record.stdout, process.stdout], [record.stderr, process.stderr]] as const) if (blob !== null) stream.write(readFileSync(join(layout.blobs, blob.sha256)));
-	console.error(`run ${run}: ${layout.dir}; job ${record.job} ${record.state}: ${record.endReason}; trace ${layout.trace}`);
+	console.error(`run ${run}: ${layout.dir}; exit ${code}${infrastructure === null ? "" : `; ${JSON.stringify(infrastructure)}`}; trace ${layout.trace}`);
 
-	return record.exit !== null && "code" in record.exit ? record.exit.code : 1;
+	return code;
 };
 
 const runAgentCommand = async (): Promise<number> => {

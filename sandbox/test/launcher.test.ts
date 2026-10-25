@@ -10,7 +10,6 @@ import {
 	brokerSocketAt,
 	type ContainerName,
 	DOCS_MOUNT,
-	parentSpan,
 	type HostPath,
 	hostPath,
 	imageRef,
@@ -36,20 +35,17 @@ import {
 const path = (raw: string): HostPath => hostPath(raw).unwrap();
 
 // SAFETY: these tests only format a command line from the paths, and no container starts, so no directory or socket needs to exist.
-const specOf = (workspace: string, docs: string, sdk: string, brokerSocket: string, parent: string, image: string, command: readonly string[]): SandboxSpec => ({
+const specOf = (workspace: string, docs: string, sdk: string, brokerSocket: string, image: string, command: readonly string[]): SandboxSpec => ({
 	workspace: workspace as Workspace,
 	docs: path(docs),
 	sdk: path(sdk),
 	brokerSocket: brokerSocket as BrokerSocket,
-	parent: parentSpan(parent).unwrap(),
 	interactive: true,
 	image: imageRef(image).unwrap(),
 	command,
 });
 
-const CANON_PARENT = "0123456789abcdef";
-
-const CANON = specOf("/h/workspace", "/h/docs", "/h/sdk", "/h/broker.sock", CANON_PARENT, "example.test/image:1", ["probe", "--flag"]);
+const CANON = specOf("/h/workspace", "/h/docs", "/h/sdk", "/h/broker.sock", "example.test/image:1", ["probe", "--flag"]);
 
 const CANON_CONFIG = path("/h/podman");
 
@@ -61,7 +57,7 @@ const flagsBeforeImage = (spec: SandboxSpec, configDir: HostPath, name: Containe
 const drawSegments = (tc: hegel.TestCase): string => tc.draw(gs.arrays(gs.text({ minSize: 1, maxSize: 8 }).filter((s) => !/[,\n\0/]/.test(s) && s !== "." && s !== ".."), { minSize: 1, maxSize: 5 })).join("/");
 
 describe("the podman command line", () => {
-	test("is the launcher's mounts.conf, the fixed flags, the container's name, the generated profile, the workspace read-write, the docs and the SDK read-only, the broker socket, the parent span, stdin kept open, then the image and the command", () => {
+	test("is the launcher's mounts.conf, the fixed flags, the container's name, the generated profile, the workspace read-write, the docs and the SDK read-only, the broker socket, stdin kept open, then the image and the command", () => {
 		const args = podmanArgs(CANON, CANON_CONFIG, CANON_NAME);
 
 		expect(args).toEqual([
@@ -113,8 +109,6 @@ describe("the podman command line", () => {
 			`type=bind,source=/h/sdk,target=${SDK_MOUNT},ro`,
 			"--mount",
 			`type=bind,source=/h/broker.sock,target=${BROKER_SOCKET_MOUNT}`,
-			"--env",
-			`MCSDK_PARENT=${CANON_PARENT}`,
 			"--interactive",
 			"example.test/image:1",
 			"probe",
@@ -123,15 +117,14 @@ describe("the podman command line", () => {
 		expect(podmanArgs({ ...CANON, interactive: false }, CANON_CONFIG, CANON_NAME)).toEqual(args.filter((arg) => arg !== "--interactive"));
 	});
 
-	test("differs between specs only in the five host paths, the config directory, the container's name, the parent span, whether stdin stays open, the image and the command", () => {
+	test("differs between specs only in the five host paths, the config directory, the container's name, whether stdin stays open, the image and the command", () => {
 		hegel.test((tc) => {
 			const workspace = `/w/${drawSegments(tc)}`;
 			const docs = `/d/${drawSegments(tc)}`;
 			const sdk = `/k/${drawSegments(tc)}`;
 			const socket = `/s/${drawSegments(tc)}`;
 			const configDir = `/p/${drawSegments(tc)}`;
-			const parent = tc.draw(gs.text({ alphabet: "0123456789abcdef", minSize: 16, maxSize: 16 }));
-			const spec = { ...specOf(workspace, docs, sdk, socket, parent, "img", tc.draw(gs.arrays(gs.text(), { maxSize: 5 }))), interactive: tc.draw(gs.booleans()) };
+			const spec = { ...specOf(workspace, docs, sdk, socket, "img", tc.draw(gs.arrays(gs.text(), { maxSize: 5 }))), interactive: tc.draw(gs.booleans()) };
 			const name = newContainerName();
 
 			const masked = flagsBeforeImage(spec, path(configDir), name).map((arg) =>
@@ -141,8 +134,7 @@ describe("the podman command line", () => {
 					.replace(spec.sdk, "/h/sdk")
 					.replace(spec.brokerSocket, "/h/broker.sock")
 					.replace(configDir, "/h/podman")
-					.replace(name, CANON_NAME)
-					.replace(parent, CANON_PARENT),
+					.replace(name, CANON_NAME),
 			);
 
 			expect(masked).toEqual(flagsBeforeImage({ ...CANON, interactive: spec.interactive, command: spec.command }, CANON_CONFIG, CANON_NAME));

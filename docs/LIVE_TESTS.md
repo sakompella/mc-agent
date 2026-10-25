@@ -99,7 +99,7 @@ The agent is stopped when the task is done (SIGTERM, then SIGKILL after 10 s if 
 | `model_calls` | The turns as `mind`, and by API (`llm.generate`, `decision.query`) the model calls agent code made that reached the route |
 | `cost_usd` | The cost the turns and those calls recorded, else `null`. |
 | `inputs_applied`, `inputs_refused` | Game actions answered `Applied`, and those answered with a plumbing error or refused by the broker (no control). One whose application is unknown counts as neither |
-| `jobs`, `repl_evaluations`, `papercuts` | Job records, `repl_eval` tool calls that ran, and lines of `papercut.jsonl` |
+| `bash_commands`, `executions`, `papercuts` | Bash command records, `execution` lines of the trace (broker connections of agent code that ended), and lines of `papercut.jsonl`. Records from before bash have `jobs` and `repl_evaluations` instead |
 | `client_frames` | Recording the client's screen (`docs/LOGS.md`, `client-frames/`): `frames` and `bytes` kept, `busy` polls the bridge answered 429, `failed` polls, and `cpu_s`, the poller's CPU seconds |
 | `rate_limited_calls` | Turns that failed with a 429, 529 or overload error, and model calls whose last answer was a 429 or 529. Refusals waited out are not counted |
 | `agent_outcome`, `agent_cmd`, `agent_args`, `status` | `agent_outcome` is the agent's manifest outcome: `time` (its own cap), `stopped` or `rate-limited`, and `null` when the evaluator stopped it before it wrote one; a `failed` outcome or no records fails the run. `status` is `ok`, or `rate-limited` ("Rate limits" above); it is `ok` for a human |
@@ -110,7 +110,7 @@ The server's telemetry for the run (`server.jsonl`, `docs/LOGS.md`) is kept next
 
 The contestant is the programming agent (`liveeval/programming_agent.py`): `bun --env-file=../.env src/cli.ts agent` from `sandbox/`, on the selected set's bridge, player and server, with the task's objective and cap. Its main loop's model is the alias `main`, `claude-opus-5-5` on `claude`; the table is written to `ai-config.json` in the evaluator's run directory. There is no preflight.
 
-The agent's run is `logs/programming-runs/<run-id>/` (`docs/LOGS.md`, "Programming agent runs") under the evaluator's run id. The evaluator's own directory, `logs/runs/<run-id>/`, is not below that root, so the launcher never mounts it. The agent process gets only `PATH`, `HOME`, `TMPDIR` and `XDG_CACHE_HOME` of the evaluator's environment, so no `LAMO_RUN_DIR`, context or model key; its routes' keys come from the repo's `.env`. When it is stopped it ends its jobs and saves its workspace within the same 10 s grace before it is killed. The result's counts come from the agent's trace and records (the table above).
+The agent's run is `logs/programming-runs/<run-id>/` (`docs/LOGS.md`, "Programming agent runs") under the evaluator's run id. The evaluator's own directory, `logs/runs/<run-id>/`, is not below that root, so the launcher never mounts it. The agent process gets only `PATH`, `HOME`, `TMPDIR` and `XDG_CACHE_HOME` of the evaluator's environment, so no `LAMO_RUN_DIR`, context or model key; its routes' keys come from the repo's `.env`. When it is stopped it ends its bash commands and saves its workspace within the same 10 s grace before it is killed. The result's counts come from the agent's trace and records (the table above).
 
 ### Comparing agent versions
 

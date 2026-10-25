@@ -11,9 +11,9 @@ import { Game } from "../src/game.ts";
 import { type Papercut, PROTOCOL_VERSION } from "../src/protocol.ts";
 import { Result } from "better-result";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import { type Container, imageRef, LAUNCHER_STATE, podmanEnv, Refused, SDK_MOUNT, stateDirAt, WORKSPACE_MOUNT, writeConfigDir } from "../src/launcher.ts";
+import { imageRef, LAUNCHER_STATE, podmanEnv, Refused, stateDirAt, writeConfigDir } from "../src/launcher.ts";
 import type { RunAbout } from "../src/manifest.ts";
-import { type Launch, type Runtime, type RuntimeOptions, runLayout, startRuntime, type Unshare } from "../src/runtime.ts";
+import { type Runtime, type RuntimeOptions, runLayout, startRuntime, type Unshare } from "../src/runtime.ts";
 import { type Json, openTraceFile, readTraceFile, type TraceFile, type TraceLine } from "../src/trace.ts";
 
 export const SANDBOX_DIR = join(import.meta.dir, "..");
@@ -163,32 +163,8 @@ export const simRun = async (world: World = new World()): Promise<SimRun> => {
 	};
 };
 
-/** Where the SDK is on this host. A host-process launch maps the container's `/node_modules/mcsdk` here. */
+/** Where the SDK is on this host. A run's programs on the host import it through a `node_modules` beside the run. */
 export const MCSDK_DIR = join(SANDBOX_DIR, "..", "mcsdk");
-
-/**
- * The runtime's launch run as host processes instead of containers: the same commands, with the container paths mapped to the host's and the broker socket given in `MCSDK_BROKER`.
- * Each process it starts is added to `started` with its command. `kill` sends SIGKILL, as `podman kill` does.
- */
-/** The environment a container's command runs with on the host. */
-type ContainerEnv = { PATH: string; MCSDK_BROKER: string; MCSDK_PARENT?: string };
-
-export const hostLaunch =
-	(started: Started[]): Launch =>
-	async (spec) => {
-		const command = spec.command.map((arg) => (arg === "bun" ? process.execPath : arg.replace(SDK_MOUNT, MCSDK_DIR).replace(WORKSPACE_MOUNT, spec.workspace)));
-		const env: ContainerEnv = { PATH: process.env.PATH ?? "", MCSDK_BROKER: spec.brokerSocket };
-
-		if (spec.parent !== null) env.MCSDK_PARENT = spec.parent;
-		const proc = Bun.spawn(command, { cwd: spec.workspace, env, stdin: spec.interactive ? "pipe" : "ignore", stdout: "pipe", stderr: "pipe" });
-		const container = { proc, kill: async () => void proc.kill("SIGKILL") };
-
-		started.push({ command: spec.command, container });
-
-		return Result.ok(container);
-	};
-
-export type Started = { command: readonly string[]; container: Container<"pipe"> };
 
 /** The runtime's `unshare` for a run whose workspace belongs to the test's own user: the command, run directly. */
 export const hostUnshare: Unshare = async (command) => {
@@ -197,8 +173,9 @@ export const hostUnshare: Unshare = async (command) => {
 	return ran.code === 0 ? Result.ok(ran.stdout) : Result.err(new Refused({ message: ran.stderr }));
 };
 
-/** A host environment rooted at a run's workspace, as the main loop's in tests that run no container. It never ends. */
-export const hostEnv = async (workspace: string): Promise<NodeExecutionEnv & { closed: false }> => Object.assign(new NodeExecutionEnv({ cwd: workspace, shellPath: Bun.which("bash") ?? "/bin/bash" }), { closed: false as const });
+/** A host environment rooted at a run's workspace, as the main loop's in tests that run no container; with `brokerSocket` its commands' programs reach that broker. It never ends. */
+export const hostEnv = async (workspace: string, brokerSocket?: string): Promise<NodeExecutionEnv & { closed: false }> =>
+	Object.assign(new NodeExecutionEnv({ cwd: workspace, shellPath: Bun.which("bash") ?? "/bin/bash", shellEnv: brokerSocket === undefined ? undefined : { ...process.env, MCSDK_BROKER: brokerSocket } }), { closed: false as const });
 
 /** What the simulator runtime's image inspection answers. */
 export const SIM_IMAGE_ID = "sim-image-id";
@@ -209,9 +186,9 @@ export const SIM_SET = { player: "sim", server: null, client: null };
 export const SIM_ABOUT: RunAbout = { harness: "program-run", objective: "a test", set: SIM_SET, mainModel: null, timeCapS: null, tools: null };
 
 /** `stop` stops the runtime and removes the run; `remove` only removes it, after a test stopped the runtime itself to read what it left. */
-export type SimRuntime = { root: string; sim: GameSim; runtime: Runtime; started: Started[]; write: (program: string, source: string) => void; stop: () => Promise<void>; remove: () => void };
+export type SimRuntime = { root: string; sim: GameSim; runtime: Runtime; write: (program: string, source: string) => void; stop: () => Promise<void>; remove: () => void };
 
-/** A runtime whose REPL and jobs are host processes, against the game simulator playing `world` in real time, with the model table, route variables and switches in `more`, and every frame `framePng` when given. Programs import `mcsdk` through a `node_modules` beside the run. */
+/** A runtime against the game simulator playing `world` in real time, with the model table, route variables and switches in `more`, and every frame `framePng` when given. Programs import `mcsdk` through a `node_modules` beside the run. */
 export const simRuntime = async (more: Partial<Pick<RuntimeOptions, "aiConfig" | "env" | "about" | "rateLimitPolicy" | "onRateLimit" | "autoRespawn">> = {}, world: World = new World(), framePng?: Uint8Array): Promise<SimRuntime> => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
 
@@ -220,14 +197,12 @@ export const simRuntime = async (more: Partial<Pick<RuntimeOptions, "aiConfig" |
 	const sim = new GameSim({ clock: systemClock, world, framePng });
 
 	void sim.start();
-	const started: Started[] = [];
-	const runtime = (await startRuntime({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, about: SIM_ABOUT, launch: hostLaunch(started), unshare: hostUnshare, inspectImage: async () => Result.ok(SIM_IMAGE_ID), ...more })).unwrap();
+	const runtime = (await startRuntime({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, about: SIM_ABOUT, unshare: hostUnshare, inspectImage: async () => Result.ok(SIM_IMAGE_ID), ...more })).unwrap();
 
 	return {
 		root,
 		sim,
 		runtime,
-		started,
 		write: (program, source) => writeFileSync(join(runtime.layout.workspace, program), source),
 		stop: async () => {
 			await runtime.stop();
