@@ -3,6 +3,8 @@
     python -m liveeval early_game:<seed> --task table|pickaxe [--seconds N] [--label NAME] [--agent-args "..."]   (the programming agent, programming_agent.py)
     python -m liveeval early_game:<seed> --task table|pickaxe --human human_a [--seconds N]
 
+`run_task` also plays the reach task (`reach.py`), and sends a planned user message or kill (`interventions.py`).
+
 The objective is two or three plain words and no hint. The evaluator scores over RCON and the player never sees it: it polls what the
 player carries and which advancements it holds about once a second, and the task is done when the player has its item or advancement.
 Time to done, and the time each milestone of the chain was first seen, are in seconds after the contestant started and as fine as the poll,
@@ -34,9 +36,10 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple, Protocol
+from typing import NamedTuple, Protocol, cast
 
-from liveeval import pause, programming_agent, reach, run, run_record, server_telemetry
+from liveeval import interventions, pause, programming_agent, reach, run, run_record, server_telemetry
+from liveeval.interventions import Interventions
 from liveeval.reach import ReachTask
 from liveeval.run import WORLD_SETTINGS
 from liveeval.scene import ARENA_BOX, TARGETLESS, Scene
@@ -314,9 +317,10 @@ class Watched(NamedTuple):
     left_region_s: float | None  # when the player was first seen outside `REGION`, as the scored times are
 
 
-def watch(rcon, score: Scoring, player: str, seconds: float, ended: Callable[[], bool], pauses: pause.Pauses, sleep: Callable[[float], None]) -> Watched:
+def watch(rcon, score: Scoring, player: str, seconds: float, ended: Callable[[], bool], pauses: pause.Pauses, sleep: Callable[[float], None], steps: Interventions) -> Watched:
     """Polls every `score.poll_s` until it ends the run (`done`, or `stalled`), `seconds` of play have passed (`time`), the contestant
-    stopped by itself (`contestant-ended`, after one last poll) or Ctrl-C (`stopped`). Each poll also freezes or unfreezes the game as the agent's
+    stopped by itself (`contestant-ended`, after one last poll), the planned kill (`killed`) or Ctrl-C (`stopped`). Each poll takes the
+    planned steps that are due (`interventions.py`) after it scored. Each poll also freezes or unfreezes the game as the agent's
     rate-limit pauses say (`pause.py`). Returns how it ended, the seconds it played and when the player was first outside the restored region,
     in seconds of play after the start of `pauses`: paused time is left out, as it is from what `score` is fed."""
     left = None
@@ -334,6 +338,8 @@ def watch(rcon, score: Scoring, player: str, seconds: float, ended: Callable[[],
                 left = round(at, 1)
             if end := score.end(at):
                 return Watched(end, played(), left)
+            if steps.due(at):
+                return Watched("killed", played(), left)
             if over:
                 return Watched("contestant-ended", played(), left)
             if played() >= seconds:
@@ -388,14 +394,16 @@ def put_back(contestant: Contestant, pauses: pause.Pauses | None) -> None:
                         rcon.command(command)
 
 
-def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, seconds: float | None = None, context: dict | None = None, run_id: str | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> dict:
+def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, seconds: float | None = None, context: dict | None = None, run_id: str | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep, plan: tuple[interventions.Step, ...] = ()) -> dict:
     """Builds the scene, puts the player on its start with nothing, starts the contestant, scores until the task is done or stalled, the time is
     up or the contestant ends, and puts the arena back. Writes the run record and the result row of it, and returns the row (`run_record`).
     Raises RunFailed when an agent leaves no score and StartNotClean when the clear did not take; an attempt that fails once its run
-    directory is made leaves a failed run record."""
+    directory is made leaves a failed run record. `plan` is sent to a contestant that takes messages and kills (`interventions.Steerable`)."""
     seconds = task.seconds if seconds is None else seconds
     player = contestant.player
     score = scoring(task, scene)
+    steps = Interventions(cast(interventions.Steerable, contestant) if plan else None, plan)
+    planned = {"interventions": [step.planned() for step in plan]} if plan else {}
     run_id = run_id or run.make_run_id(scene, f"{task.name}-{contestant.label}")
     run_dir = run.RUNS_DIR / run_id
     scene_fields = {"scenario": run.scene_id(scene), "family": scene.family, "seed": scene.seed, "scene_digest": scene.digest}
@@ -407,7 +415,7 @@ def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, secon
 
     def description() -> run_record.Description:
         """What is known of the attempt's conditions: the evaluator's part from before the contestant starts, the agent's once its manifest is read."""
-        return run_record.Description(set=run.SET.name, server=server_facts, client=client_facts, agent=contestant.settings(run_dir), verifier=score.verifier, restoration=RESTORATION, agent_manifest=contestant.manifest())
+        return run_record.Description(set=run.SET.name, server=server_facts, client=client_facts, agent=contestant.settings(run_dir), verifier=score.verifier, restoration=RESTORATION, agent_manifest=contestant.manifest(), **planned)
 
     def write_description() -> None:
         run_record.write_description(run_dir, run_record.Described(task=attempted, description=description()))
@@ -432,7 +440,7 @@ def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, secon
                 with server_recording(rcon, run_dir) as server:
                     contestant.start(task, seconds, run_dir, context)
                     write_description()
-                    watched = watch(rcon, score, player, seconds, contestant.ended, pauses, sleep)
+                    watched = watch(rcon, score, player, seconds, contestant.ended, pauses, sleep, steps)
                 with run.Rcon() as counting:  # not the polling connection, which Ctrl-C may have cut mid-reply
                     deaths = run.death_count(counting, player)
             finally:
@@ -456,6 +464,7 @@ def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, secon
             "left_region": watched.left_region_s is not None,
             "left_region_s": watched.left_region_s,
             "server": server,
+            **({"interventions": steps.sent} if plan else {}),
             **contestant.report(run_dir),
         }
     except Exception as error:
@@ -477,8 +486,12 @@ def run_cli(scene: Scene, args: argparse.Namespace) -> dict:
         raise SystemExit(f"{scene.family} needs --task reach")
     if args.stall_seconds is not None and args.task != "reach":
         raise SystemExit("--stall-seconds is for --task reach")
-    if args.human and (args.agent_args or args.label):
-        raise SystemExit("--human runs no agent: leave --agent-args and --label out")
+    if args.human and (args.agent_args or args.label or args.message_at or args.kill_at is not None):
+        raise SystemExit("--human runs no agent: leave --agent-args, --label, --message-at and --kill-at out")
+    try:
+        plan = interventions.plan([interventions.parse_message(text) for text in args.message_at], None if args.kill_at is None else interventions.Kill(args.kill_at))
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
     if args.task == "reach":
         task: Task | ReachTask = ReachTask() if args.stall_seconds is None else ReachTask(args.stall_seconds)
     else:
@@ -490,4 +503,4 @@ def run_cli(scene: Scene, args: argparse.Namespace) -> dict:
             raise SystemExit(str(error)) from error
     else:
         contestant = programming_agent.ProgrammingAgent(args.label or programming_agent.LABEL, tuple(shlex.split(args.agent_args)))
-    return run_task(scene, task, contestant, args.seconds)
+    return run_task(scene, task, contestant, args.seconds, plan=plan)
