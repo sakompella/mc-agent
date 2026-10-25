@@ -58,7 +58,7 @@ An HTTP server inside the client mod. The agent reaches it at `127.0.0.1:8766`. 
 - `/height-grid`, `/crosshair` and `/entities` answer for one frame (`?frame=N`, with `X-Frame-Id: N` back, 503 when the mod has none for it). The agent asks for none of them: the broker refuses these helper reads (`read-off`, `../sandbox/README.md` "The broker"; ADR-0030). The grid can carry the names of what its rays met (`&names=1`) and K columns ahead instead of 5 (`&ahead=K`, 5 to 10, after `names`; `../mod/README.md` "How far ahead"). The mod computes one only while someone asks for it.
 - Watchdog. If no `/input` arrives for 3 s, the mod releases every key.
 
-The API never returns coordinates, exact distances or server state. What it says about blocks and entities is what the frame shows: ground heights, the name of what is under the crosshair and the kinds of entities in view, with distances in whole blocks up to 12.
+The API never returns coordinates, exact distances or server state. What it says about blocks and entities is what the frame shows: ground heights, the name of what is under the crosshair with its distance in whole blocks up to 12, and the kinds of entities in view with the box of the frame each covers.
 
 ## Watch as a spectator
 

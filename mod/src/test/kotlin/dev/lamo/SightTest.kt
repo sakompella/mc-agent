@@ -114,14 +114,6 @@ class SightTest {
         assertEquals(if (rounded <= 12) rounded else null, report.blocks)
     }
 
-    @HegelTest
-    fun anEntityGivesWholeBlocksExactlyUpToTwelve(tc: TestCase) {
-        val (rig, centre) = tc.draw(inOpenView, "placed")
-        val entity = listed(rig, OPEN, listOf(mob("Zombie", centre))).single()
-        val rounded = Math.round((centre - rig.eye).length()).toInt()
-        if (rounded <= 12) assertEquals(maxOf(1, rounded), entity.blocks) else assertNull(entity.blocks)
-    }
-
     // What the crosshair is on
 
     @Test
@@ -224,51 +216,107 @@ class SightTest {
         assertEquals(1, listed(rig, OPEN, listOf(mob("Cow", ahead))).size)
         assertEquals(0, listed(rig, OPEN, listOf(mob("Cow", ahead)), mask = ScreenMask(100, 100, emptyList(), fullScreen = true)).size)
         assertEquals(0, listed(rig, OPEN, listOf(mob("Cow", ahead)), mask = ScreenMask(100, 100, listOf(ScreenRect(0.0, 0.0, 100.0, 100.0)))).size)
-        // A wide entity with the right half of the screen masked: only its left part is seen, so it is not right of centre.
+        // A wide entity with the right half of the screen masked: only its left part is seen, so its box stops at the mask.
         val wide = Candidate("Cow", Box(-6.0, -1.0, 9.0, 6.0, 1.0, 11.0), drawn = true)
-        assertEquals(Across.CENTRE, listed(rig, OPEN, listOf(wide)).single().across)
+        assertTrue(listed(rig, OPEN, listOf(wide)).single().box.let { it.left < 0.5 && it.right > 0.5 })
         val rightHalf = ScreenMask(100, 100, listOf(ScreenRect(50.0, 0.0, 100.0, 100.0)))
-        assertTrue(listed(rig, OPEN, listOf(wide), mask = rightHalf).single().across.ordinal < Across.CENTRE.ordinal)
+        assertTrue(listed(rig, OPEN, listOf(wide), mask = rightHalf).single().box.right < 0.5)
     }
 
     // Who is listed, in what order, and where on the screen
 
+    private fun ScreenBox.area() = (right - left) * (bottom - top)
+
     @HegelTest
-    fun theNearestEightAreListedNearestFirst(tc: TestCase) {
+    fun theEightLargestBoxesAreListedLargestFirst(tc: TestCase) {
         val rig = tc.draw(rigs, "rig")
-        val placements = tc.draw(lists(composite<Triple<Double, Double, Double>> { t: TestCase -> Triple(t.draw(range(2.0, 40.0)), t.draw(range(-0.7, 0.7)), t.draw(range(-0.7, 0.7))) }).minSize(1).maxSize(14), "placements")
-        val centres = placements.map { (depth, right, up) -> rig.at(depth, right, up) }
-        val candidates = centres.mapIndexed { i, c -> mob("Mob ${'A' + i}", c) }
-        // Distance is to the entity's box centre, which rounding can move by an ulp from the drawn centre and so swap near ties.
-        val expected = candidates.indices.sortedBy { (candidates[it].box.centre() - rig.eye).length() }.take(8).map { "Mob ${'A' + it}" }
+        // Far enough apart across the screen that no entity's box hides another's, so each one's box is the box it has alone.
+        val depths = tc.draw(lists(range(8.0, 40.0)).minSize(1).maxSize(9), "depths")
+        val ups = tc.draw(lists(range(-0.7, 0.7)).minSize(depths.size).maxSize(depths.size), "ups")
+        val candidates = depths.mapIndexed { i, depth -> mob("Mob ${'A' + i}", rig.at(depth, -0.8 + 0.2 * i, ups[i])) }
+        val alone = candidates.map { listed(rig, OPEN, listOf(it)).single().box.area() }
         val got = listed(rig, OPEN, candidates)
-        assertEquals(expected, got.map { it.kind })
-        val blocks = got.map { it.blocks ?: Int.MAX_VALUE }
-        assertEquals(blocks.sorted(), blocks)
+        assertEquals(minOf(8, candidates.size), got.size)
+        assertEquals(got.map { it.box.area() }.sortedDescending(), got.map { it.box.area() })
+        val smallestListed = got.last().box.area()
+        val left = candidates.indices.filter { "Mob ${'A' + it}" !in got.map { e -> e.kind } }
+        assertTrue(left.all { alone[it] <= smallestListed }, "no entity left out has a larger box than one listed")
+    }
+
+    /** The box with corners [a] and [b]. */
+    private fun boxBetween(a: Vector3, b: Vector3) = Box(minOf(a.x, b.x), minOf(a.y, b.y), minOf(a.z, b.z), maxOf(a.x, b.x), maxOf(a.y, b.y), maxOf(a.z, b.z))
+
+    @HegelTest
+    fun anEntityWhollyBehindAnotherIsNeverListed(tc: TestCase) {
+        val rig = Rig(Vector3(0.5, 64.0, 0.5), tc.draw(sampledFrom(listOf(0.0, 90.0, 180.0, 270.0)), "yaw"), 0.0)
+        val front = tc.draw(range(3.0, 6.0), "front")
+        val rear = front + tc.draw(range(3.0, 20.0), "behind")
+        val big = Candidate("Iron Golem", boxBetween(rig.at(front, 0.0, 0.0) - Vector3(2.0, 2.0, 2.0), rig.at(front, 0.0, 0.0) + Vector3(2.0, 2.0, 2.0)), drawn = true)
+        val hidden = mob("Zombie", rig.at(rear, tc.draw(range(-0.03, 0.03), "right"), tc.draw(range(-0.03, 0.03), "up")))
+        assertEquals(listOf("Zombie"), listed(rig, OPEN, listOf(hidden)).map { it.kind }, "alone it is in view")
+        assertEquals(listOf("Iron Golem"), listed(rig, OPEN, listOf(big, hidden)).map { it.kind })
+        val unseen = Candidate(big.kind, big.box, drawn = false)
+        assertEquals(listOf("Zombie"), listed(rig, OPEN, listOf(unseen, hidden)).map { it.kind }, "an entity the player is not shown hides nothing")
     }
 
     @Test
-    fun anEntityIsPlacedInFifthsAcrossAndThirdsDown() {
+    fun anEntityPartlyBehindAnotherIsBoxedOnlyWhereItShows() {
         val rig = Rig(Vector3(0.0, 0.0, 0.0), 0.0, 0.0)
-        fun place(right: Double, up: Double) = listed(rig, OPEN, listOf(mob("Cow", rig.at(8.0, right, up)))).single().let { it.across to it.height }
-        assertEquals(Across.CENTRE to Height.MIDDLE, place(0.0, 0.0))
-        assertEquals(Across.LEFT to Height.HIGH, place(-0.5, 0.7))
-        assertEquals(Across.FAR_RIGHT to Height.LOW, place(0.85, -0.85))
-        assertEquals(Across.FAR_LEFT to Height.MIDDLE, place(-0.85, 0.0))
-        assertEquals(Across.RIGHT to Height.MIDDLE, place(0.5, 0.0))
+        val rear = mob("Zombie", rig.at(10.0, 0.0, 0.0))
+        val leftHalf = Candidate("Cow", boxBetween(rig.at(5.0, -1.0, -1.0), rig.at(5.5, 0.0, 1.0)), drawn = true)
+        val alone = listed(rig, OPEN, listOf(rear)).single().box
+        val partly = listed(rig, OPEN, listOf(leftHalf, rear)).single { it.kind == "Zombie" }.box
+        assertTrue(partly.left > alone.left && partly.left >= 0.5 - 1e-9, "its hidden left part is not in its box: ${partly.wire()}")
+        assertEquals(alone.right, partly.right, 1e-12)
+        assertEquals(alone.top, partly.top, 1e-12)
+        assertEquals(alone.bottom, partly.bottom, 1e-12)
+    }
+
+    @HegelTest
+    fun theBoxHoldsTheEntitysCentreWhereTheScreenShowsIt(tc: TestCase) {
+        val (rig, centre) = tc.draw(inOpenView, "placed")
+        val box = listed(rig, OPEN, listOf(mob("Cow", centre))).single().box
+        val (x, y) = rig.view.onScreen(centre)!!
+        val across = (x + 1) / 2
+        val down = (1 - y) / 2
+        assertTrue(box.left <= across && across <= box.right && box.top <= down && down <= box.bottom, "($across, $down) in ${box.wire()}")
     }
 
     @Test
-    fun theFifthsAndThirdsCoverTheScreenInOrder() {
-        assertEquals(listOf(Across.FAR_LEFT, Across.FAR_LEFT, Across.LEFT, Across.CENTRE, Across.RIGHT, Across.FAR_RIGHT, Across.FAR_RIGHT), listOf(-1.0, -0.61, -0.59, 0.0, 0.59, 0.61, 1.0).map { Across.at(it) })
-        assertEquals(listOf(Height.HIGH, Height.HIGH, Height.MIDDLE, Height.MIDDLE, Height.LOW, Height.LOW), listOf(1.0, 0.34, 0.32, -0.32, -0.34, -1.0).map { Height.at(it) })
+    fun aBoxIsWhereTheEntityIsFromTheTopLeft() {
+        val rig = Rig(Vector3(0.0, 0.0, 0.0), 0.0, 0.0)
+        fun box(right: Double, up: Double) = listed(rig, OPEN, listOf(mob("Cow", rig.at(8.0, right, up)))).single().box
+        assertTrue(box(-0.6, 0.6).let { it.right < 0.5 && it.bottom < 0.5 }, "up and left is in the top left")
+        assertTrue(box(0.6, -0.6).let { it.left > 0.5 && it.top > 0.5 }, "down and right is in the bottom right")
+        val ahead = box(0.0, 0.0)
+        assertTrue(ahead.left < 0.5 && ahead.right > 0.5 && ahead.top < 0.5 && ahead.bottom > 0.5, "straight ahead spans the centre")
+        assertTrue(ahead.bottom - ahead.top > ahead.right - ahead.left, "a standing mob is taller than wide")
+    }
+
+    @HegelTest
+    fun theSameEntityFartherAwayHasASmallerBox(tc: TestCase) {
+        val rig = tc.draw(rigs, "rig")
+        val near = tc.draw(range(3.0, 30.0), "near")
+        val farther = tc.draw(range(1.5, 4.0), "farther")
+        val right = tc.draw(range(-0.5, 0.5), "right")
+        val up = tc.draw(range(-0.5, 0.5), "up")
+        val boxes = listOf(near, near * farther).map { listed(rig, OPEN, listOf(mob("Cow", rig.at(it, right, up)))).single().box }
+        assertTrue(boxes[1].area() < boxes[0].area(), "${boxes.map { it.wire() }}")
+    }
+
+    @HegelTest
+    fun aBoxIsAlwaysInsideTheFrame(tc: TestCase) {
+        val rig = tc.draw(rigs, "rig")
+        val depth = tc.draw(range(0.5, 20.0), "depth")
+        val box = listed(rig, OPEN, listOf(mob("Cow", rig.at(depth, tc.draw(range(-1.3, 1.3), "right"), tc.draw(range(-1.3, 1.3), "up"))))).singleOrNull()?.box
+        if (box != null) assertTrue(box.left >= 0 && box.right <= 1 && box.top >= 0 && box.bottom <= 1 && box.left <= box.right && box.top <= box.bottom)
     }
 
     @Test
     fun aKindThatIsNotAPlainDisplayNameIsDroppedBeforeTheCap() {
         val rig = Rig(Vector3(0.0, 0.0, 0.0), 0.0, 0.0)
         val bad = listOf("Zombie 2", "", "Ñandú", "Zombie\n", "-Zombie", "x".repeat(49)).mapIndexed { i, kind -> mob(kind, rig.at(2.0 + i * 0.1, 0.0, 0.0)) }
-        val good = mob("Item", rig.at(20.0, 0.0, 0.0))
+        val good = mob("Item", rig.at(20.0, 0.6, 0.0))
         assertEquals(listOf("Item"), listed(rig, OPEN, bad + good).map { it.kind })
     }
 
@@ -298,19 +346,22 @@ class SightTest {
     @Test
     fun theEntitiesWireHasExactlyTheseKeys() {
         assertEquals(setOf("entities"), EntitiesReport::class.java.declaredFields.map { it.name }.toSet())
-        assertEquals(setOf("kind", "across", "height", "blocks"), SightedEntity::class.java.declaredFields.map { it.name }.toSet())
-        val report = EntitiesReport(listOf(SightedEntity("Zombie", Across.LEFT, Height.MIDDLE, 6), SightedEntity("Iron Golem", Across.FAR_RIGHT, Height.HIGH, null)))
+        assertEquals(setOf("kind", "box"), SightedEntity::class.java.declaredFields.map { it.name }.toSet())
+        assertEquals(setOf("left", "top", "right", "bottom"), ScreenBox::class.java.declaredFields.map { it.name }.toSet())
+        val report = EntitiesReport(listOf(SightedEntity("Iron Golem", ScreenBox(0.5, 0.25, 0.75, 1.0)), SightedEntity("Zombie", ScreenBox(0.0, 0.5, 0.125, 0.75))))
         assertEquals(
             mapOf("entities" to listOf(
-                mapOf("kind" to "Zombie", "across" to "left", "height" to "middle", "blocks" to 6),
-                mapOf("kind" to "Iron Golem", "across" to "far right", "height" to "high"),
+                mapOf("kind" to "Iron Golem", "box" to mapOf("left" to 0.5, "top" to 0.25, "right" to 0.75, "bottom" to 1.0)),
+                mapOf("kind" to "Zombie", "box" to mapOf("left" to 0.0, "top" to 0.5, "right" to 0.125, "bottom" to 0.75)),
             )),
             report.wire(),
         )
-        assertThrows(IllegalArgumentException::class.java) { SightedEntity("Zombie", Across.LEFT, Height.LOW, 13) }
-        assertThrows(IllegalArgumentException::class.java) { SightedEntity("Zombie", Across.LEFT, Height.LOW, 0) }
-        assertThrows(IllegalArgumentException::class.java) { SightedEntity("Zombie9", Across.LEFT, Height.LOW, 3) }
-        assertThrows(IllegalArgumentException::class.java) { EntitiesReport(List(9) { SightedEntity("Zombie", Across.LEFT, Height.LOW, 3) }) }
+        assertThrows(IllegalArgumentException::class.java) { ScreenBox(0.5, 0.0, 0.4, 1.0) }
+        assertThrows(IllegalArgumentException::class.java) { ScreenBox(0.0, 0.6, 1.0, 0.5) }
+        assertThrows(IllegalArgumentException::class.java) { ScreenBox(-0.1, 0.0, 0.5, 0.5) }
+        assertThrows(IllegalArgumentException::class.java) { ScreenBox(0.0, 0.0, 0.5, 1.1) }
+        assertThrows(IllegalArgumentException::class.java) { SightedEntity("Zombie9", ScreenBox(0.0, 0.0, 0.1, 0.1)) }
+        assertThrows(IllegalArgumentException::class.java) { EntitiesReport(List(9) { SightedEntity("Zombie", ScreenBox(0.0, 0.0, 0.1, 0.1)) }) }
     }
 
     private companion object {

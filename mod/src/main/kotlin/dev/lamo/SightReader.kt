@@ -39,7 +39,7 @@ internal object SightReader {
         is Stop.Entity -> null
     }
 
-    /** The entities in view of the frame, nearest first. */
+    /** The entities in view of the frame, the largest box first. */
     fun entities(mc: Minecraft): EntitiesReport? = entitiesTimer.time {
         val frame = HeightGridReader.drawnFrame(mc) ?: return@time null
         val candidates = entitiesNear(frame).map { Candidate(kind(it), box(it, frame.partialTick), drawnToPlayer(mc, frame, it)) }

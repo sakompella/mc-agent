@@ -11,19 +11,25 @@ const blocks = gs.integers({ minValue: 1, maxValue: 12 });
 
 const crosshairBodies = gs.oneOf<{ name: string | null; blocks?: number }>(gs.just({ name: null }), name.map((n) => ({ name: n })), gs.record({ name, blocks }));
 
-type EntityBody = { kind: string; across: string; height: string; blocks?: number };
+type BoxBody = { left: number; top: number; right: number; bottom: number };
 
-const place = { kind: name, across: gs.sampledFrom(["far left", "left", "centre", "right", "far right"]), height: gs.sampledFrom(["high", "middle", "low"]) };
+const fraction = gs.floats({ minValue: 0, maxValue: 1 });
 
-/** An entity as the mod writes it: the distance is left out, not null, when it is past 12 blocks. */
-const entityBodies = gs.oneOf<EntityBody>(gs.record(place), gs.record({ ...place, blocks }));
+/** Two edges of a box in order, as fractions of the frame. */
+const edges = gs.tuples(fraction, fraction).map(([a, b]) => [Math.min(a, b), Math.max(a, b)] as const);
+
+const boxBodies = gs.tuples(edges, edges).map(([[left, right], [top, bottom]]): BoxBody => ({ left, top, right, bottom }));
+
+const entityBodies = gs.record({ kind: name, box: boxBodies });
 
 const entitiesBodies = gs.arrays(entityBodies, { maxSize: MAX_ENTITIES }).map((entities) => ({ entities }));
+
+const frameSizes = gs.record({ width: gs.integers({ minValue: 1, maxValue: 1920 }), height: gs.integers({ minValue: 1, maxValue: 1080 }) });
 
 /** What the parsers get is what came off the wire: JSON, with no key whose value is undefined. */
 const wire = <T>(value: T): JsonValue => JSON.parse(JSON.stringify(value));
 
-const KEYS = ["name", "blocks", "kind", "across", "height", "entities"];
+const KEYS = ["name", "blocks", "kind", "box", "left", "top", "right", "bottom", "entities"];
 
 const scalar = gs.oneOf<JsonValue>(gs.just(null), gs.booleans(), gs.integers({ minValue: -20, maxValue: 20 }), gs.floats({ allowNan: false, allowInfinity: false }), gs.text({ maxSize: 20 }), name);
 
@@ -49,6 +55,9 @@ const readableOnly = (target: { name: string; blocks: number | null }): void => 
 const withDigit = gs.tuples(name, gs.integers({ minValue: 0, maxValue: 60 }), gs.integers({ minValue: 0, maxValue: 9 })).map(([n, at, digit]) => `${n.slice(0, at)}${digit}${n.slice(at)}`);
 
 const extraKey = gs.tuples(gs.text({ minSize: 1 }).filter((k) => !KEYS.includes(k)), json);
+
+/** The source frame at the default window size. */
+const FRAME = { width: 854, height: 480 };
 
 const BAD_NAMES = ["", " Stone", "Stone4", "Stone 4", "x=10", "10 20 30", "-Stone", "Zombie, 12", "Stone\n", "Stöne", "a".repeat(49), 5, [], {}];
 
@@ -99,50 +108,90 @@ describe("the crosshair target", () => {
 	});
 });
 
+/** A box of whole pixels inside a frame `size` pixels across on that axis, at least one pixel wide. */
+const inFrame = (first: number, last: number, size: number): void => {
+	expect(Number.isInteger(first) && Number.isInteger(last)).toBe(true);
+	expect(0 <= first && first < last && last <= size).toBe(true);
+};
+
 describe("the entities in view", () => {
-	test("every body the mod can write parses, keeps its order and its distances", () => {
+	test("every body the mod can write parses in order, each box the smallest run of whole pixels that covers it", () => {
 		hegel.test((tc) => {
 			const body = tc.draw(entitiesBodies);
-			const entities = parseEntities(wire(body)).unwrap("entities");
-			expect(entities.map((e) => [e.kind, e.blocks])).toEqual(body.entities.map((e) => [e.kind, e.blocks ?? null]));
+			const frame = tc.draw(frameSizes);
+			const entities = parseEntities(wire(body), frame).unwrap("entities");
+			expect(entities.map((e) => e.kind)).toEqual(body.entities.map((e) => e.kind));
+
+			entities.forEach(({ box }, i) => {
+				const sent = body.entities[i]!.box;
+				inFrame(box.left, box.right, frame.width);
+				inFrame(box.top, box.bottom, frame.height);
+				expect(box.left <= sent.left * frame.width && sent.right * frame.width <= box.right).toBe(true);
+				expect(box.top <= sent.top * frame.height && sent.bottom * frame.height <= box.bottom).toBe(true);
+				expect(box.right - box.left).toBeLessThanOrEqual(Math.max(1, Math.ceil((sent.right - sent.left) * frame.width) + 1));
+				expect(box.bottom - box.top).toBeLessThanOrEqual(Math.max(1, Math.ceil((sent.bottom - sent.top) * frame.height) + 1));
+			});
 		});
 	});
 
-	test("whatever JSON the parser accepts has no digit but the distances", () => {
+	test("whatever JSON the parser accepts is kinds without a digit and boxes of whole pixels inside the frame", () => {
 		hegel.test((tc) => {
-			parseEntities(tc.draw(json)).match({ ok: (entities) => entities.forEach((e) => readableOnly({ name: e.kind, blocks: e.blocks })), err: () => undefined });
+			const frame = tc.draw(frameSizes);
+			parseEntities(tc.draw(json), frame).match({
+				ok: (entities) =>
+					entities.forEach((e) => {
+						expect(e.kind).not.toMatch(/\d/u);
+						inFrame(e.box.left, e.box.right, frame.width);
+						inFrame(e.box.top, e.box.bottom, frame.height);
+					}),
+				err: () => undefined,
+			});
 		});
 	});
 
-	test("a kind with a digit in it, or an entity or a body with a key of its own, is refused", () => {
+	test("a kind with a digit in it, or an entity, box or body with a key of its own, is refused", () => {
 		hegel.test((tc) => {
 			const entity = tc.draw(entityBodies);
 			const [key, value] = tc.draw(extraKey);
-			expect(parseEntities({ entities: [{ ...entity, kind: tc.draw(withDigit) }] }).isErr()).toBe(true);
-			expect(parseEntities({ entities: [{ ...entity, [key]: value }] }).isErr()).toBe(true);
-			expect(parseEntities({ entities: [], [key]: value }).isErr()).toBe(true);
+			expect(parseEntities({ entities: [{ ...entity, kind: tc.draw(withDigit) }] }, FRAME).isErr()).toBe(true);
+			expect(parseEntities({ entities: [{ ...entity, [key]: value }] }, FRAME).isErr()).toBe(true);
+			expect(parseEntities({ entities: [{ ...entity, box: { ...entity.box, [key]: value } }] }, FRAME).isErr()).toBe(true);
+			expect(parseEntities({ entities: [], [key]: value }, FRAME).isErr()).toBe(true);
 		});
 	});
 
-	test("a bad kind, a place off the screen, a distance out of range, a ninth entity, an extra key or a bare list is refused", () => {
-		const one = { kind: "Zombie", across: "left", height: "middle", blocks: 6 };
+	test("a box at an edge or as thin as a point is still a pixel inside the frame", () => {
+		const boxOf = (box: BoxBody) => parseEntities({ entities: [{ kind: "Cow", box }] }, FRAME).unwrap("box")[0]!.box;
+		expect(boxOf({ left: 1, top: 1, right: 1, bottom: 1 })).toEqual({ left: 853, top: 479, right: 854, bottom: 480 });
+		expect(boxOf({ left: 0, top: 0, right: 0, bottom: 0 })).toEqual({ left: 0, top: 0, right: 1, bottom: 1 });
+		expect(boxOf({ left: 0, top: 0, right: 1, bottom: 1 })).toEqual({ left: 0, top: 0, right: 854, bottom: 480 });
+		expect(boxOf({ left: 0.5, top: 0.5, right: 0.5, bottom: 0.5 })).toEqual({ left: 427, top: 240, right: 428, bottom: 241 });
+	});
+
+	test("a bad kind, a box out of the frame or out of order, a distance or direction, a ninth entity, an extra key or a bare list is refused", () => {
+		const box = { left: 0.2, top: 0.3, right: 0.4, bottom: 0.9 };
+		const one = { kind: "Zombie", box };
 		const bodyOf = (entity: JsonValue): JsonValue => ({ entities: [entity] });
 
-		for (const bad of [...BAD_NAMES, null]) expect(parseEntities(bodyOf({ kind: bad, across: "left", height: "middle" })).isErr()).toBe(true);
+		for (const bad of [...BAD_NAMES, null]) expect(parseEntities(bodyOf({ kind: bad, box }), FRAME).isErr()).toBe(true);
 
-		for (const across of ["", "Left", "far", "middle", "centre left", 2]) expect(parseEntities(bodyOf({ ...one, across })).isErr()).toBe(true);
+		for (const edge of ["left", "top", "right", "bottom"] as const) {
+			for (const value of [-0.1, 1.1, "0.5", null]) expect(parseEntities(bodyOf({ ...one, box: { ...box, [edge]: value } }), FRAME).isErr()).toBe(true);
+			const { [edge]: _, ...missing } = box;
+			expect(parseEntities(bodyOf({ ...one, box: missing }), FRAME).isErr()).toBe(true);
+		}
 
-		for (const height of ["", "High", "top", "left", 1]) expect(parseEntities(bodyOf({ ...one, height })).isErr()).toBe(true);
-
-		for (const b of [0, 13, 5.5, "5", null]) expect(parseEntities(bodyOf({ ...one, blocks: b })).isErr()).toBe(true);
-		expect(parseEntities(bodyOf({ kind: "Zombie", across: "left" })).isErr()).toBe(true);
-		expect(parseEntities(bodyOf({ ...one, id: 17 })).isErr()).toBe(true);
-		expect(parseEntities({ entities: Array.from({ length: MAX_ENTITIES + 1 }, () => one) }).isErr()).toBe(true);
-		expect(parseEntities({ entities: Array.from({ length: MAX_ENTITIES }, () => one) }).isOk()).toBe(true);
-		expect(parseEntities({ entities: [], count: 0 }).isErr()).toBe(true);
+		expect(parseEntities(bodyOf({ ...one, box: { ...box, left: 0.5 } }), FRAME).isErr()).toBe(true);
+		expect(parseEntities(bodyOf({ ...one, box: { ...box, top: 0.95 } }), FRAME).isErr()).toBe(true);
+		expect(parseEntities(bodyOf({ ...one, blocks: 6 }), FRAME).isErr()).toBe(true);
+		expect(parseEntities(bodyOf({ kind: "Zombie", across: "left", height: "middle" }), FRAME).isErr()).toBe(true);
+		expect(parseEntities(bodyOf({ ...one, id: 17 }), FRAME).isErr()).toBe(true);
+		expect(parseEntities({ entities: Array.from({ length: MAX_ENTITIES + 1 }, () => one) }, FRAME).isErr()).toBe(true);
+		expect(parseEntities({ entities: Array.from({ length: MAX_ENTITIES }, () => one) }, FRAME).isOk()).toBe(true);
+		expect(parseEntities({ entities: [], count: 0 }, FRAME).isErr()).toBe(true);
 
 		const notLists: JsonValue[] = [[one], {}, null, { entities: null }, { entities: one }];
 
-		for (const bad of notLists) expect(parseEntities(bad).isErr()).toBe(true);
+		for (const bad of notLists) expect(parseEntities(bad, FRAME).isErr()).toBe(true);
 	});
 });

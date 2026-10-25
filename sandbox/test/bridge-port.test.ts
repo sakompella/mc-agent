@@ -96,6 +96,8 @@ class FakeBridge {
 	frameStatus = 200;
 	/** The `X-Screen-Id` of every frame; null for an older mod that sends none. */
 	screenId: number | null = null;
+	/** The `X-Frame-Width` and `X-Frame-Height` of every frame; null to send neither. */
+	frameSize: { width: number; height: number } | null = { width: 640, height: 360 };
 	/** The `Server-Timing` header of every frame and input answer, and with it the input's `X-Received-At-Ms`; null for a mod that sends neither. */
 	serverTiming: string | null = null;
 	/** Whether `GET /input` says when the newest applied input was received, as a mod with timing does. */
@@ -188,6 +190,11 @@ class FakeBridge {
 		const headers = new Headers({ "X-Frame-Id": "7", "X-Age-Ms": "12", "X-Captured-At-Ms": String(this.wall() - 12) });
 
 		if (this.screenId !== null) headers.set("X-Screen-Id", String(this.screenId));
+
+		if (this.frameSize !== null) {
+			headers.set("X-Frame-Width", String(this.frameSize.width));
+			headers.set("X-Frame-Height", String(this.frameSize.height));
+		}
 
 		if (this.serverTiming !== null) headers.set("Server-Timing", this.serverTiming);
 
@@ -639,7 +646,7 @@ describe("BridgePort over the current bridge", () => {
 
 	describe.each([
 		{ switch: "crosshair", path: "/crosshair", body: { name: "Stone", blocks: 4 }, parsed: { kind: "target", name: "Stone", blocks: 4 } },
-		{ switch: "entities", path: "/entities", body: { entities: [{ kind: "Zombie", across: "left", height: "middle", blocks: 6 }] }, parsed: [{ kind: "Zombie", across: "left", height: "middle", blocks: 6 }] },
+		{ switch: "entities", path: "/entities", body: { entities: [{ kind: "Zombie", box: { left: 0.25, top: 0.5, right: 0.5, bottom: 1 } }] }, parsed: [{ kind: "Zombie", box: { left: 160, top: 180, right: 320, bottom: 360 } }] },
 	] as const)("the --$switch switch", (read) => {
 		const endpoint = (bridge: FakeBridge) => (read.switch === "crosshair" ? bridge.crosshair : bridge.entities);
 
@@ -674,7 +681,7 @@ describe("BridgePort over the current bridge", () => {
 			expect((await port.newestFrame()).unwrap("503")).toMatchObject({ ref: { seq: 7 }, [read.switch]: null });
 			mod.body = { ...read.body, pos: [10, 64, -3] };
 			expect((await port.newestFrame()).unwrap("a coordinate under an extra key")?.[read.switch]).toBeNull();
-			mod.body = read.switch === "crosshair" ? { name: "x=10 y=64" } : { entities: [{ kind: "10 64 -3", across: "left", height: "low" }] };
+			mod.body = read.switch === "crosshair" ? { name: "x=10 y=64" } : { entities: [{ kind: "10 64 -3", box: { left: 0, top: 0, right: 1, bottom: 1 } }] };
 			expect((await port.newestFrame()).unwrap("a coordinate for a name")?.[read.switch]).toBeNull();
 			mod.body = { unrelated: true };
 			expect((await port.newestFrame()).unwrap("malformed")?.[read.switch]).toBeNull();
@@ -703,6 +710,17 @@ describe("BridgePort over the current bridge", () => {
 			expect((await port.newestFrame()).unwrap("first picture")?.[read.switch]).toEqual(read.parsed);
 			bridge.stop();
 		});
+	});
+
+	test("entities are boxed in the pixels of the frame they came with, and a frame without its size carries none", async () => {
+		const bridge = new FakeBridge();
+		bridge.entities.body = { entities: [{ kind: "Cow", box: { left: 0.1, top: 0.2, right: 0.3, bottom: 0.4 } }] };
+		bridge.frameSize = { width: 854, height: 480 };
+		const port = portOf(bridge, 150, { entities: true });
+		expect((await port.newestFrame()).unwrap("source size")?.entities).toEqual([{ kind: "Cow", box: { left: 85, top: 96, right: 257, bottom: 192 } }]);
+		bridge.frameSize = null;
+		expect((await port.newestFrame()).unwrap("no size")?.entities).toBeNull();
+		bridge.stop();
 	});
 
 	test("with all three switches on, a frame carries all three reads of its own frame", async () => {

@@ -41,7 +41,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **chat gap**: chat the agent cannot have: the game client restarted, or its buffer dropped messages before they were read. It is an event of its own (ADR-0033).
 - **height grid**: the table of ground heights in front of `lamo`, five rows of 5 columns ahead (up to 10), with an optional leading rank 0 for the agent's own column and those beside it, built only from what the screen shows (ADR-0030). Each cell may also carry the display name of what the grid's rays met on top of that column, and a fluid cell shows its name alone. A helper read: the mod serves it and the broker refuses it (`read-off`).
 - **crosshair target**: the name of the block, fluid or entity under the crosshair, with its distance in whole blocks up to 12; past that, the name only. A helper read the broker refuses (ADR-0030).
-- **entities in view**: the list of entities the frame draws, nearest first: kind, where on the screen (fifths across, thirds down) and distance in whole blocks up to 12. A helper read the broker refuses (ADR-0030).
+- **entities in view**: the list of entities the frame draws, the largest first: kind and the box of the frame its visible part covers, in pixels. A helper read the broker refuses (ADR-0030).
 - **entity**: a mob, player, dropped item or other non-block thing in the world. _Avoid_: object.
 
 ## The programming agent
