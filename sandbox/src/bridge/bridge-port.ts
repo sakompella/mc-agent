@@ -25,7 +25,7 @@ import {
 	type SubmitRefusal,
 } from "./port.ts";
 import { parseCrosshair } from "./crosshair.ts";
-import { parseEntities } from "./entities.ts";
+import { type FrameSize, parseEntities } from "./entities.ts";
 import { type Ahead, DEFAULT_AHEAD, DEFAULT_FROM, type GridFrom, parseHeightGrid } from "./height-grid.ts";
 import type { ScreenState } from "./screen.ts";
 import { noTrace, serverTiming, type Trace, tenths } from "../models/trace.ts";
@@ -107,6 +107,14 @@ const screenIdOf = (header: string | null): number | null => {
 	const id = Number(header);
 
 	return Number.isSafeInteger(id) && id >= 1 ? id : null;
+};
+
+/** The frame's size from its `X-Frame-Width` and `X-Frame-Height`, or null when either is missing or not a positive whole number. */
+const frameSizeOf = (headers: Headers): FrameSize | null => {
+	const width = Number(headers.get("X-Frame-Width") ?? Number.NaN);
+	const height = Number(headers.get("X-Frame-Height") ?? Number.NaN);
+
+	return Number.isSafeInteger(width) && width >= 1 && Number.isSafeInteger(height) && height >= 1 ? { width, height } : null;
 };
 
 const TAP_NAME: Record<TapKey, string> = {
@@ -299,7 +307,8 @@ export class BridgePort implements GamePortV2 {
 	 * apart, until each of them has come.
 	 */
 	async warmReads(): Promise<void> {
-		await Promise.all([this.read("heightGrid", 0, this.parseGrid), this.read("crosshair", 0, parseCrosshair), this.read("entities", 0, parseEntities)]);
+		const unused = () => Result.ok(null);
+		await Promise.all(READ_NAMES.map((name) => this.read(name, 0, unused)));
 
 		for (let attempt = 0; attempt < 20; attempt++) {
 			const awaited = READ_NAMES.filter((name) => this.endpoints[name] === "on");
@@ -376,7 +385,9 @@ export class BridgePort implements GamePortV2 {
 		const screenId = screenIdOf(response.headers.get("X-Screen-Id"));
 		this.noteScreen(seq, screenId);
 		const capturedAtUtc = new Date(Number.isFinite(captured) ? captured : Date.now() - age).toISOString();
-		const [heightGrid, crosshair, entities] = await Promise.all([this.read("heightGrid", seq, this.parseGrid), this.read("crosshair", seq, parseCrosshair), this.read("entities", seq, parseEntities)]);
+		const frameSize = frameSizeOf(response.headers);
+		const entitiesRead = frameSize === null ? Promise.resolve(null) : this.read("entities", seq, (raw) => parseEntities(raw, frameSize));
+		const [heightGrid, crosshair, entities] = await Promise.all([this.read("heightGrid", seq, this.parseGrid), this.read("crosshair", seq, parseCrosshair), entitiesRead]);
 		trace.write({ ...answered, frame: seq, body_ms: bodyMs, bytes: png.byteLength, age_ms: age, reads_ms: tenths(sinceStart() - bodyMs), ms: sinceStart() });
 
 		return Result.ok({ ref: { boot: this.boot, seq }, screenId, png, ageMsAtFetch: age, capturedAtUtc, screen, heightGrid, crosshair, entities });
