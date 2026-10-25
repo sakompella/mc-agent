@@ -4,7 +4,7 @@ The user keeps every log, so any decision can be replayed, studied, used to impr
 
 ## One directory per run
 
-`logs/runs/<run-id>/`. The run id is `YYYYMMDD-HHMMSS-<scene>-<label>` in local time; an early-game run's is `YYYYMMDD-HHMMSS-early_game-<seed>-<task>-<label>`. `liveeval` writes the evaluator's files there: `result.json` (the score, `LIVE_TESTS.md`), and for an agent run `ai-config.json` (its model table), `agent.stderr.log` and `client-frames/`. The programming agent keeps its own records apart ("Programming agent runs" below).
+`logs/runs/<run-id>/`. The run id is `YYYYMMDD-HHMMSS-<scene>-<label>` in local time; an early-game run's is `YYYYMMDD-HHMMSS-early_game-<seed>-<task>-<label>`. `liveeval` writes the evaluator's files there: `result.json` (the score, `LIVE_TESTS.md`), `run.json` (the run record, below), and for an agent run `ai-config.json` (its model table), `agent.stderr.log` and `client-frames/`. The programming agent keeps its own records apart ("Programming agent runs" below).
 
 The controller agent (tag `controller-agent-final`) wrote its files into the same directory, as in the table below (for example `20261010-062301-gold-0-async`). It stamped its own times in UTC (`...Z`), `liveeval` and the old harness in local time. `tools/logs_archive.py` reads both.
 
@@ -24,6 +24,7 @@ The controller agent (tag `controller-agent-final`) wrote its files into the sam
 | `targets.jsonl` | `liveeval session` | An open session only: each gold target shown, with its cells, `placed_wall` and `reached_wall` (`docs/LIVE_TESTS.md` at tag `controller-agent-final`, "Open sessions in the normal world"). Its `positions.jsonl` has no lava column. Both hold coordinates, and the run directory is the agent's own: the agent only writes there and must not read it. |
 | `agent.stderr.log` | `liveeval` | What the agent printed to stderr. |
 | `client-frames/` | `liveeval` | A programming-agent run only: the client's own screen about once a second while the agent runs, as `<capture ms>.jpg` (source size, JPEG quality 70), and `index.jsonl` with one line per frame kept, oldest first: `at` (the client's capture time, ms since the epoch), `file`, `frame` and `screen` (the bridge's ids), `bytes` and `encode_ms`. Evaluator data: never mounted for the agent, shown in the run viewer. |
+| `run.json` | `liveeval` | An early-game task run only: the run record ("The run record" below). |
 | `init.txt`, `bot.jsonl`, `script.jsonl`, `agent-<n>.stdout.log`, `agent-<n>.stderr.log`, `bot.out.log` | `liveeval chat` | The chat test only (`docs/LIVE_TESTS.md` at tag `controller-agent-final`, "Chat test"): the opening message, the test bot's events, the script's steps, and the output of each agent process and of the bot. Its `result.json` is the chat result, not a scene score. The run id is `<YYYYMMDD-HHMMSS>-chat`. |
 
 Privileged data (positions, telemetry, the scene) is in the evaluator's files and in the manifest `context`. It never reaches a model request. `calls.jsonl` and `session.jsonl` hold what the models were sent and what they answered, and nothing else.
@@ -43,6 +44,23 @@ Privileged data (positions, telemetry, the scene) is in the evaluator's files an
 ## The index
 
 `logs/runs/index.jsonl` has one line per run, keyed by `run_id`. It holds times, harness, label, model and thinking, prompt, objective, outcome, steps, scene family and seed, git commit and dirty flag, bytes, a `result` summary (reached, time, lava entries, deaths, latency) once `liveeval` has scored the run, and `archived` once the run is packed. The controller agent appended the line when a run ended, and `liveeval` replaced it with the result on it (`tools/runlog.py`, `reindex`). The old logs are in it too (below). Programming agent runs are not in it.
+
+## The run record
+
+Every scored early-game run also leaves `run.json` beside `result.json`: one record in a versioned shape that stays stable as the agent changes, so runs of one task can be compared across versions of the agent (`python -m liveeval history`, `LIVE_TESTS.md`). `result.json` keeps its own fields. The types are in `liveeval/run_record.py`; its sections follow Harbor's trial result, so an export would be a mapping:
+
+| Section | Holds |
+|---|---|
+| `schema_version` | `1`. A change a reader of version 1 could misread gets a new number, and the reader refuses numbers it does not know. |
+| `task` | `id` (`<scene>/<task>`, as `early_game-3/pickaxe`), and `version`, a short sha256 of the scene digest, the objective and the time cap: two runs of one version played the same task. |
+| `agent` | Its name (`programming` or `human`), label, and `version`: the first 12 digits of the commit in the agent's manifest, with `-dirty-` and the first 8 of its diff's sha256 when the tree was dirty (`null` for a human). Then what else sets its runs apart: model aliases, the client's frame size, the manifest's switches and the extra agent flags. |
+| `trial` | Run id, set, host, player, and start and end in UTC. |
+| `verifier` | `rewards` (`{"done": 1.0}` or `0.0`), and how the run ended, time to done, milestones, deaths and `left_region`. |
+| `validity` | `status` (`ok`, or `rate-limited`: not a valid score), paused time, the unresumed wait, rate-limited calls and the agent's outcome. |
+| `usage` | Cost, tokens summed from the trace's turns and model calls, and the result's counts. `null` for a human. |
+| `files`, `evaluator_files` | Paths relative to the run directory of the result, the agent's manifest, trace, conversation, session, jobs, blobs, PaperCut log, rate-limit log and workspace copy, and the client frames' index, for each that exists; and the names of everything in the evaluator's run directory. |
+
+A run that fails without a score (`RunFailed`) writes neither file.
 
 ## The session store becomes text
 
