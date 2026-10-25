@@ -87,20 +87,34 @@ class Exported(AgentSandbox):
     def test_the_job_names_no_host_address_user_or_absolute_path_and_a_human_trial_claims_no_container(self):
         secrets = {"hostname": "secret-build-host", "user": "someone_else", "path": "/data/private/results", "ipv6": "fd7a:115c:a1e0::42"}
 
-        def add_unknown_fields(record: dict) -> None:
+        def add_private_text(record: dict) -> None:
             record["future_metadata"] = secrets
             record["trial"]["future"] = secrets
+            record["trial"]["run_id"] += "-secret-build-host"
+            record["agent"]["label"] = "secret-build-host"
+            record["agent"]["args"] = record["description"]["agent"]["args"] = ["--label", "secret-build-host", "--disable-tool", "say", "--model", "fd7a:115c:a1e0::42"]
             record["agent"]["switches"]["future"] = "secret-build-host"
             record["description"]["server"]["future"] = secrets
             record["description"]["agent"]["tools"]["future"] = ["someone_else"]
             record["verifier"]["milestones"]["secret-build-host"] = 1.0
 
-        self.edit("agent", add_unknown_fields)
+        self.edit("agent", add_private_text)
+        self.edit("failed", lambda record: record["failure"].update(message="Connection refused by secret-build-host at fd7a:115c:a1e0::42 for someone_else"))
         self.export()
         private = re.compile("|".join([*map(re.escape, secrets.values()), rf"\b{re.escape(socket.gethostname())}\b", rf"\b{re.escape(Path.home().name)}\b", re.escape(str(Path.home())), re.escape(str(self.root)), r"\b(?!127\.)\d{1,3}(\.\d{1,3}){3}\b"]))
         self.assertEqual({name: private.findall(text.decode()) for name, text in tree(self.job).items() if private.search(text.decode())}, {})
+        agent = json.loads((self.job / "agent-label-dc2535e1" / "config.json").read_text())["agent"]["kwargs"]
+        self.assertEqual((agent["label"], agent["args"]), ("label-dc2535e1", ["--disable-tool", "say"]))
         human = json.loads((self.job / "human" / "config.json").read_text())["environment"]
         self.assertEqual((human.get("type"), human["kwargs"]["note"]), (None, harbor_export.HUMAN_ENVIRONMENT))
+
+    def test_raw_text_shows_in_full_with_this_machines_names_and_any_address_still_cut(self):
+        self.edit("failed", lambda record: record["failure"].update(message=f"refused by {socket.gethostname()} at fd7a:115c:a1e0::42 and 10.0.0.7 for someone_else"))
+        self.export()
+        self.assertNotIn("someone_else", (self.job / "failed" / "result.json").read_text())
+        self.export("--include-raw")
+        message = self.trial("failed")["exception_info"]["exception_message"]
+        self.assertEqual(message, "refused by <host> at <address> and <address> for someone_else")
 
     @skipUnless(HARBOR_PYTHON, "set HARBOR_PYTHON to an interpreter with harbor==" + harbor_export.HARBOR_VERSION)
     def test_harbors_own_models_load_the_job_and_its_viewer_reads_every_trial_and_a_misspelled_field_at_any_depth_fails(self):

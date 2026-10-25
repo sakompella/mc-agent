@@ -4,24 +4,27 @@
     python -m liveeval export-harbor RUN_DIR... --out JOB_DIR [--include-raw]
 
 `JOB_DIR` is one Harbor job, a trial per run named by its run id; `harbor view` takes the directory that holds it. An export may leave this
-machine, so it is built from an allow-list: `exported` takes each field it maps by name and keeps nothing else, and `scrub` then cuts host
-paths, addresses and names from all it writes. `--include-raw` adds copies of the agent's own logs, which no allow-list covers.
+machine, so it is built from an allow-list: `exported` takes each field it maps by name and keeps nothing else, and free text (a failure's
+message, the agent's flags, the run's label) only in a reduced form; `scrub` then cuts host paths, addresses and known names from all it
+writes. `--include-raw` adds that text in full and copies of the agent's own logs, which no allow-list covers.
 `harbor_check.py` checks a job directory with Harbor's own models and viewer, in an environment that has Harbor `HARBOR_VERSION`.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
+import socket
 import sys
 import uuid
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from liveeval import run_record
+from liveeval import run, run_record
 from liveeval.run_record import RunRecord
 
 HARBOR_VERSION = "0.24.0"  # the release the export is checked against
@@ -30,23 +33,60 @@ MARK = ".liveeval-harbor-export"  # in a job directory this command wrote, which
 RECORD = "record.json"  # in artifacts/: the fields of run.json that `exported` keeps
 RAW_LOGS = ("agent_manifest", "trace", "conversation", "papercuts", "rate_limits")  # copied to agent/ with --include-raw
 RATE_LIMITED = "ApiRateLimitError"  # Harbor's exception for a refused model call: a rate-limited run is an errored trial with no reward
+HOSTNAME = re.compile(r"[A-Za-z][A-Za-z0-9-]{1,62}\Z")
 HUMAN_ENVIRONMENT = "none: a human played at a Minecraft client"  # Harbor has no environment type for that, so a human trial names none and Harbor reads its default
+LABELS = ("programming", "human")  # labels shown as they are; any other is the operator's own text, shown as its digest
+AGENT_OUTCOMES = ("time", "stopped", "rate-limited")  # `ProgrammingAgent.report`'s agent_outcome
+AGENT_FLAGS = {  # the agent flags shown without --include-raw (sandbox/src/cli.ts), and the values each takes
+    "--model": re.compile(r"[A-Za-z_][A-Za-z0-9_.]*\Z"),
+    "--disable-tool": re.compile(r"[A-Za-z_][A-Za-z0-9_.]*\Z"),
+    "--max-pause-minutes": re.compile(r"\d+(\.\d+)?\Z"),
+    "--seconds": re.compile(r"\d+(\.\d+)?\Z"),
+    "--no-auto-respawn": None,
+}
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*\Z")  # a key or name the export keeps from a map whose keys the record does not fix
 MODEL = re.compile(r"[\w.-]+/[\w.:@-]+\Z")  # "route/model"
 PRIVATE = (  # what `scrub` replaces in everything the export writes
     (re.compile(r"(?<![\w.~-])/(?:home|Users|root|nix|tmp|mnt|srv|opt|var|run|etc|data|media)/[^\s\"'<>]*"), lambda match: match.group().rstrip("/").rpartition("/")[2]),
     (re.compile(r"\b(?!127\.)\d{1,3}(?:\.\d{1,3}){3}\b"), lambda _: "<address>"),
+    (re.compile(r"(?<![\w:])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)?::(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)?)(?![\w:])"), lambda _: "<address>"),
     (re.compile(r"\b[\w-]+\.(?:local|lan|ts\.net)\b"), lambda _: "<host>"),
     (re.compile(rf"\b{re.escape(Path.home().name)}\b"), lambda _: "<user>"),
 )
 
 
+def known_hosts() -> list[str]:
+    """This machine's names and the hosts every set's settings name (server, client node, SSH targets), longest first."""
+    settings = [run.site_env.load(path) for path in (run.site_env.SITE_ENV, *sorted(run.site_env.SETS_DIR.glob("*.env"))) if path.exists()]
+    values = [socket.gethostname(), socket.getfqdn(), *(value for each in settings for key, value in each.items() if key.endswith(("_HOST", "_NODE", "_SSH")))]
+    words = {part for value in values for word in re.split(r"[\s@]+", value) for part in (word, word.split(".")[0]) if HOSTNAME.match(part) and part != "ssh"}
+    return sorted(words, key=len, reverse=True)
+
+
 def scrub(text: str) -> str:
-    """The second layer: `text` with each absolute host path cut to its last part, and each address other than loopback, host name in a
-    local or tailnet domain and this user's name replaced."""
+    """The second layer: `text` with each absolute host path cut to its last part, and each IPv4 address other than loopback, IPv6
+    address, host name in a local or tailnet domain or known to this machine (`known_hosts`) and this user's name replaced."""
     for pattern, replacement in PRIVATE:
         text = pattern.sub(replacement, text)
-    return text
+    hosts = known_hosts()
+    return re.sub(rf"(?<![\w.-])(?:{'|'.join(map(re.escape, hosts))})(?![\w-])", "<host>", text) if hosts else text
+
+
+def flags(args: list[str]) -> list[str]:
+    """The agent flags of `AGENT_FLAGS` with values they take; anything else, which may be any text, is left out."""
+    shown: list[str] = []
+    for index, arg in enumerate(args):
+        if arg in AGENT_FLAGS:
+            value = AGENT_FLAGS[arg]
+            if value is None:
+                shown.append(arg)
+            elif index + 1 < len(args) and value.match(args[index + 1]):
+                shown += [arg, args[index + 1]]
+    return shown
+
+
+def label(text: str) -> str:
+    return text if text in LABELS else f"label-{hashlib.sha256(text.encode()).hexdigest()[:8]}"
 
 
 def scalars(mapping: Mapping[str, object] | None) -> dict[str, object] | None:
@@ -68,17 +108,21 @@ def pick(section: Mapping[str, Any], *keys: str) -> dict[str, Any]:
     return {key: section[key] for key in keys}
 
 
-def exported(record: RunRecord) -> dict[str, Any]:
-    """The fields of the record that the export carries, each taken by name. A field the record gains later stays out until it is added here."""
-    agent = record["agent"]
+def exported(record: RunRecord, raw: bool = False) -> dict[str, Any]:
+    """The fields of the record that the export carries, each taken by name. A field the record gains later stays out until it is added here.
+    Free text shows in full only when `raw`: else a label not in `LABELS` is its digest, also in the run id, flags are those `flags`
+    keeps, and a failure's message is left out."""
+    agent, trial = record["agent"], record["trial"]
+    shown_label = agent["label"] if raw else label(agent["label"])
+    run_id = trial["run_id"].removesuffix(agent["label"]) + shown_label if trial["run_id"].endswith(f"-{agent['label']}") else trial["run_id"]
     projection: dict[str, Any] = {
         "schema_version": record["schema_version"],
         "outcome": record["outcome"],
         "backfilled": record["backfilled"],
         "task": pick(record["task"], "id", "name", "scenario", "family", "seed", "scene_digest", "objective", "cap_s", "version"),
-        "agent": pick(agent, "name", "label", "version", "commit", "dirty", "diff_sha256", "untracked_sha256")
-        | {"models": models(agent["models"]), "switches": scalars(agent["switches"]), "source_frame_size": scalars(agent["source_frame_size"]), "args": list(agent["args"])},
-        "trial": pick(record["trial"], "run_id", "set", "player", "started_at", "ended_at"),
+        "agent": pick(agent, "name", "version", "commit", "dirty", "diff_sha256", "untracked_sha256")
+        | {"label": shown_label, "models": models(agent["models"]), "switches": scalars(agent["switches"]), "source_frame_size": scalars(agent["source_frame_size"]), "args": agent["args"] if raw else flags(agent["args"])},
+        "trial": pick(trial, "set", "player", "started_at", "ended_at") | {"run_id": run_id},
     }
     if description := record.get("description"):
         settings, client = description["agent"], description["client"]
@@ -95,18 +139,19 @@ def exported(record: RunRecord) -> dict[str, Any]:
                 "resources": scalars(settings["resources"]),
                 "pause": scalars(settings["pause"]),
                 "switches": scalars(settings["switches"]),
-                "args": list(settings["args"]),
+                "args": settings["args"] if raw else flags(settings["args"]),
             },
             "verifier": description["verifier"],
             "restoration": pick(description["restoration"], "method", "region", "world_settings"),
         }
     if record["outcome"] == "failed":
-        return projection | {"failure": pick(record["failure"], "type", "message")}
+        kind = record["failure"]["type"] if NAME.match(record["failure"]["type"]) else "Exception"
+        return projection | {"failure": {"type": kind, "message": record["failure"]["message"] if raw else f"{kind}: the attempt ended without a score; its message is left out (--include-raw adds it)"}}
     verifier, validity, usage = record["verifier"], record["validity"], record["usage"]
     return projection | {
         "verifier": pick(verifier, "end", "done", "time_to_done_s", "run_s", "deaths", "region", "left_region", "left_region_s")
         | {"rewards": scalars(verifier["rewards"]), "milestones": scalars(verifier["milestones"])},
-        "validity": pick(validity, "status", "paused_s", "unresumed_wait", "rate_limited_calls", "agent_outcome"),
+        "validity": pick(validity, "status", "paused_s", "unresumed_wait", "rate_limited_calls") | {"agent_outcome": validity["agent_outcome"] if validity["agent_outcome"] in (None, *AGENT_OUTCOMES) else "other"},
         "usage": None
         if usage is None
         else pick(usage, "cost_usd", "mind_turns", "inputs_applied", "inputs_refused", "repl_evaluations", "jobs", "papercuts")
@@ -250,7 +295,7 @@ def write_json(path: Path, value: object) -> None:
 
 
 def write_trial(run_dir: Path, record: RunRecord, job_dir: Path, job_id: uuid.UUID, include_raw: bool) -> dict:
-    shown = exported(record)
+    shown = exported(record, include_raw)
     trial_dir = job_dir / shown["trial"]["run_id"]
     for part in ("agent", "verifier", "artifacts"):
         (trial_dir / part).mkdir(parents=True)
