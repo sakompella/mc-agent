@@ -308,7 +308,7 @@ def put_back(contestant: Contestant, pauses: pause.Pauses | None) -> None:
                 try:
                     run.restore_respawn(rcon, contestant.player, forget_if_offline=contestant.player != run.PLAYER)
                 finally:
-                    for command in (*WORLD_SETTINGS, "gamerule immediate_respawn false", "scoreboard objectives remove deaths"):
+                    for command in (*WORLD_SETTINGS, "scoreboard objectives remove deaths"):
                         rcon.command(command)
 
 
@@ -331,7 +331,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
             started_at = run_record.utc_now()
             run.save_world(rcon, region=REGION, shell=True)
             rcon.command("scoreboard objectives add deaths deathCount")
-            rcon.command("gamerule immediate_respawn true")  # the bridge cannot click Respawn, and a human gets the same rule
+            rcon.command("gamerule immediate_respawn false")  # the death screen shows: the programming agent's runtime presses Respawn, a human clicks it
             try:
                 if player != run.PLAYER:
                     rcon.command(f"tp {run.PLAYER} {run.PARK_POSE}")  # the agent's player is not left standing where the scene is built around a human
