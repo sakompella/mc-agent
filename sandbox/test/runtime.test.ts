@@ -5,7 +5,7 @@ import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { deciderModel } from "../src/models/decider.ts";
-import { type EvalRequest, KEPT_EVALUATIONS } from "../src/repl.ts";
+import type { EvalRequest } from "../src/repl.ts";
 import type { TraceLine } from "../src/trace.ts";
 import { readTrace, type SimRuntime, simRuntime } from "./support.ts";
 
@@ -34,6 +34,9 @@ const HANDOFF_MS = 100;
 
 /** The wall-clock time of a reading of the simulator's clock (`performance.now`), to compare with the UTC times of a job record. */
 const wallOf = (clockMs: number): number => performance.timeOrigin + clockMs;
+
+/** Whether `commandId` names an input of one of the job's executions. */
+const ofJob = (t: SimRuntime, job: string) => (commandId: string): boolean => (t.runtime.program.status(job)?.record.executions ?? []).some((execution) => commandId.startsWith(`${execution}.`));
 
 const waitFor = async (held: () => boolean, ms = 3000): Promise<void> => {
 	const until = performance.now() + ms;
@@ -161,50 +164,6 @@ describe("the REPL, against the game simulator", () => {
 	});
 });
 
-describe("the REPL's open executions", () => {
-	let t: SimRuntime;
-
-	beforeAll(async () => {
-		t = await simRuntime();
-	});
-
-	afterAll(async () => {
-		await t.stop();
-	});
-
-	/** Keeps a helper whose calls run as this evaluation when `call` is called later from another one. */
-	const KEEP_HELPER = `import { mcsdk } from "mcsdk";
-(globalThis.helpers ??= []).push((() => {
-	const { promise, resolve } = Promise.withResolvers();
-
-	return { call: resolve, result: promise.then(async () => {
-		const looked = await mcsdk.core.look({ yaw: 1, pitch: 0 });
-		const seen = await mcsdk.core.observe();
-
-		return { look: looked.ok || looked.error.kind, observe: seen.ok || seen.error.kind };
-	}) };
-})())`;
-
-	const openExecutions = (): number => {
-		const trace = readTrace(t.runtime.layout.trace);
-		const ended = new Set(trace.filter((line) => line.kind === "execution").map((line) => line.execution));
-
-		return trace.filter((line) => line.name === "execution.register" && !ended.has(String(line.attrs.execution))).length;
-	};
-
-	test("past the newest KEPT_EVALUATIONS finished evaluations, the older ones end: their helpers get ClientGone, while the newer ones' observe and get NoControl", async () => {
-		const older = 3;
-
-		for (let i = 0; i < KEPT_EVALUATIONS + older; i++) expect((await t.runtime.repl.eval(evaluation(KEEP_HELPER))).unwrap()).toMatchObject({ ok: true, result: i + 1 });
-		await waitFor(() => openExecutions() === KEPT_EVALUATIONS);
-		expect(openExecutions()).toBe(KEPT_EVALUATIONS);
-
-		const results = (await t.runtime.repl.eval(evaluation("for (const helper of globalThis.helpers) helper.call(); await Promise.all(globalThis.helpers.map((helper) => helper.result))"))).unwrap();
-
-		expect(results).toMatchObject({ ok: true, result: [...Array.from({ length: older }, () => ({ look: "ClientGone", observe: "ClientGone" })), ...Array.from({ length: KEPT_EVALUATIONS }, () => ({ look: "NoControl", observe: true }))] });
-	});
-});
-
 describe("jobs, against the game simulator", () => {
 	let t: SimRuntime;
 
@@ -261,7 +220,7 @@ describe("jobs, against the game simulator", () => {
 
 		await waitFor(() => program.status(killed.job)?.record.state === "running");
 		await Bun.sleep(200);
-		await t.started.find(({ command }) => command.at(-1) === "1")?.container.kill();
+		await t.started.find(({ command }) => command.at(-2) === "1")?.container.kill();
 		const [failed, crashed, timedOut] = await Promise.all([throws, killed, limited].map(({ job }) => program.ended(job)));
 
 		expect(failed).toMatchObject({ state: "failed", exit: { code: 1 } });
@@ -288,18 +247,18 @@ describe("jobs, against the game simulator", () => {
 		await waitFor(() => t.sim.heldKeys.length > 0);
 		const second = (await program.run(run("walks.ts"))).unwrap();
 		const preempted = await program.ended(first.job);
-		const releasedBy = wallOf(Math.max(...t.sim.holds.filter((hold) => hold.commandId.startsWith(`${first.job}.`)).map((hold) => hold.toClock ?? Number.POSITIVE_INFINITY)));
+		const releasedBy = wallOf(Math.max(...t.sim.holds.filter((hold) => ofJob(t, first.job)(hold.commandId)).map((hold) => hold.toClock ?? Number.POSITIVE_INFINITY)));
 
 		expect(preempted).toMatchObject({ state: "preempted", endReason: `preempted by ${second.job}` });
 		expect(releasedBy - Date.parse(preempted?.controlHeld[0]?.to ?? "")).toBeLessThan(HANDOFF_MS);
-		await waitFor(() => t.sim.holds.some((hold) => hold.commandId.startsWith(`${second.job}.`)));
+		await waitFor(() => t.sim.holds.some((hold) => ofJob(t, second.job)(hold.commandId)));
 		expect(t.sim.heldKeys).toEqual(["forward"]);
 		expect(await program.cancel(second.job, "cancel")).toMatchObject({ state: "cancelled" });
 		await waitFor(() => t.sim.heldKeys.length === 0, HANDOFF_MS);
 		expect(t.sim.heldKeys).toEqual([]);
 	});
 
-	test("cancel revokes control before it ends the process, even one that ignores SIGTERM in a loop", async () => {
+	test("cancel ends even a job that ignores SIGTERM in a loop: it is killed after the grace, and its keys go with its connection", async () => {
 		const { program } = t.runtime;
 
 		t.write("stubborn.ts", `import { mcsdk } from "mcsdk";\n\nprocess.removeAllListeners("SIGTERM");\nprocess.on("SIGTERM", () => undefined);\nvoid mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 8000 });\nawait Bun.sleep(300);\nfor (;;) {}\n`);
@@ -309,9 +268,8 @@ describe("jobs, against the game simulator", () => {
 		await Bun.sleep(400);
 		const cancelling = program.cancel(job, "cancel");
 
-		await waitFor(() => t.sim.heldKeys.length === 0, 900);
+		await waitFor(() => t.sim.heldKeys.length === 0, 1000 + HANDOFF_MS);
 		expect(t.sim.heldKeys).toEqual([]);
-		expect(program.status(job)?.record.endedAt).toBeNull();
 		expect(await cancelling).toMatchObject({ state: "cancelled", exit: { code: 137 } });
 	});
 
@@ -368,15 +326,15 @@ describe("a job's spend", () => {
 
 type Step = { kind: "run"; takeControl: boolean } | { kind: "cancel"; job: number; reason: "cancel" | "preempt" } | { kind: "die"; job: number } | { kind: "wait"; ms: number };
 
-/** Whether `line` is the broker's answer to a runtime request that took control from `job`: a grant to another, a revoke, or its end. The input sent before it may still apply until then. */
-const tookControlFrom = (line: TraceLine, job: string): boolean =>
-	(line.name === "control.grant" && line.attrs.previous === job) || (line.name === "control.revoke" && line.attrs.execution === job && line.attrs.revoked === true) || (line.name === "execution.end" && line.attrs.execution === job);
+/** Whether `line` is the broker's trace of `execution` losing control: another execution's take, its own release, or its end. The input sent before it may still apply until then. */
+const tookControlFrom = (line: TraceLine, execution: string): boolean =>
+	(line.name === "control.take" && line.attrs.previous === execution && line.execution !== execution) || (line.name === "control.release" && line.execution === execution && line.attrs.released === true) || (line.kind === "execution" && line.execution === execution);
 
 /** How far apart the runtime's UTC times and the simulator's clock may be, in milliseconds. */
 const CLOCK_SLACK_MS = 5;
 
 describe("ownership under any interleaving", () => {
-	test("property: for any runs, cancels, preemptions and process deaths, no input of a job applies after its control was revoked, and its keys go within one lease", async () => {
+	test("property: for any runs, cancels, preemptions and process deaths, no input of a job applies after it lost control, and its keys go within one lease", async () => {
 		const t = await simRuntime();
 		let applied = 0;
 
@@ -407,14 +365,14 @@ describe("ownership under any interleaving", () => {
 						const { job } = (await t.runtime.program.run({ ...run("stubborn-walks.ts", { takeControl: step.takeControl }), args: jobs.length })).unwrap();
 
 						jobs.push(job);
-						await waitFor(() => t.sim.applied.some((applied) => applied.commandId.startsWith(`${job}.`)) || t.runtime.program.status(job)?.record.endedAt !== null, step.takeControl ? 3000 : 300);
+						await waitFor(() => t.sim.applied.some((applied) => ofJob(t, job)(applied.commandId)) || t.runtime.program.status(job)?.record.endedAt !== null, step.takeControl ? 3000 : 300);
 					}
 
 					const index = step.kind === "cancel" || step.kind === "die" ? step.job % Math.max(jobs.length, 1) : -1;
 					const job = jobs[index];
 
 					if (job !== undefined && step.kind === "cancel") pending.push(t.runtime.program.cancel(job, step.reason));
-					const process = step.kind === "die" ? t.started.find(({ command }) => command.at(-1) === String(index)) : undefined;
+					const process = step.kind === "die" ? t.started.find(({ command }) => command.at(-2) === String(index)) : undefined;
 
 					if (job !== undefined && process !== undefined && !diedAt.has(job)) {
 						diedAt.set(job, wallOf(performance.now()));
@@ -425,15 +383,16 @@ describe("ownership under any interleaving", () => {
 				await Promise.all(pending);
 				await Bun.sleep(LEASE_MS);
 				await Promise.all(jobs.map((job) => t.runtime.program.cancel(job, "cancel")));
-				applied += t.sim.applied.filter((input) => jobs.some((job) => input.commandId.startsWith(`${job}.`))).length;
+				applied += t.sim.applied.filter((input) => jobs.some((job) => ofJob(t, job)(input.commandId))).length;
 
 				const trace = readTrace(t.runtime.layout.trace);
 
 				for (const job of jobs) {
 					const held = (t.runtime.program.status(job)?.record.controlHeld.length ?? 0) > 0;
-					const revokedAt = held ? Math.min(...trace.filter((line) => tookControlFrom(line, job)).map((line) => Date.parse(line.end ?? line.start))) : Number.NEGATIVE_INFINITY;
+					const executions = t.runtime.program.status(job)?.record.executions ?? [];
+					const revokedAt = held ? Math.min(...trace.filter((line) => executions.some((execution) => tookControlFrom(line, execution))).map((line) => Date.parse(line.end ?? line.start))) : Number.NEGATIVE_INFINITY;
 					const releaseBy = Math.min(revokedAt, diedAt.get(job) ?? Number.POSITIVE_INFINITY) + LEASE_MS;
-					const mine = (commandId: string) => commandId.startsWith(`${job}.`);
+					const mine = ofJob(t, job);
 
 					expect(t.sim.applied.filter((applied) => mine(applied.commandId) && wallOf(applied.appliedClock) > revokedAt + CLOCK_SLACK_MS)).toEqual([]);
 					expect(t.sim.holds.filter((hold) => mine(hold.commandId) && wallOf(hold.toClock ?? Number.POSITIVE_INFINITY) > releaseBy + CLOCK_SLACK_MS)).toEqual([]);

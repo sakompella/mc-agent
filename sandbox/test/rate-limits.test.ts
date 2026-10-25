@@ -9,13 +9,12 @@ import type { Static } from "typebox";
 import { systemClock } from "../src/bridge/clock.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
-import { connect } from "../../mcsdk/src/client.ts";
 import { imageRef } from "../src/launcher.ts";
 import { runAgent } from "../src/agent.ts";
 import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
 import { openMainLoop } from "../src/main-loop.ts";
 import { type PauseLine, runRateLimits } from "../src/rate-limits.ts";
-import { hostEnv, hostLaunch, hostUnshare, readTrace, SIM_SET, simRun, simRuntime, type Started, tempRun } from "./support.ts";
+import { hostEnv, hostLaunch, hostUnshare, rawExecution, readTrace, SIM_SET, simRun, simRuntime, type Started, tempRun } from "./support.ts";
 
 /** One Anthropic messages stream answering `text` and ending the turn. */
 const answer = (text: string): Response =>
@@ -272,40 +271,38 @@ test("a wait past the pause bound ends the agent's run as rate-limited, with no 
 	}
 });
 
-type Step = { kind: "grant" | "revoke"; who: number } | { kind: "pause" | "resume" };
+type Step = { kind: "take" | "release"; who: number } | { kind: "pause" | "resume" };
 
-test("only the last execution granted control and not revoked holds it, and none while the run is paused", async () => {
+test("only the last execution that took control and did not release it holds it, and none while the run is paused", async () => {
 	const run = await simRun();
 
 	try {
-		const executions = await Promise.all([0, 1, 2].map(() => run.register()));
-		const clients = executions.map(({ token }) => connect(run.layout.socket, token));
+		const executions = await Promise.all([0, 1, 2].map(() => rawExecution(run.layout.socket)));
+		let asked = 0;
+		const ask = (who: number, kind: string) => executions[who]?.send({ id: `r${++asked}`, kind });
 
 		await hegel.testAsync(async (tc) => {
-			const steps: Step[] = tc.draw(gs.arrays(gs.oneOf(gs.sampledFrom(["pause", "resume"] as const).map((kind): Step => ({ kind })), gs.tuples(gs.sampledFrom(["grant", "revoke"] as const), gs.integers({ minValue: 0, maxValue: 2 })).map(([kind, who]): Step => ({ kind, who }))), { maxSize: 12 }));
+			const steps: Step[] = tc.draw(gs.arrays(gs.oneOf(gs.sampledFrom(["pause", "resume"] as const).map((kind): Step => ({ kind })), gs.tuples(gs.sampledFrom(["take", "release"] as const), gs.integers({ minValue: 0, maxValue: 2 })).map(([kind, who]): Step => ({ kind, who }))), { maxSize: 12 }));
 			let holder: number | null = null;
 			let paused = false;
 
 			await run.runtime({ kind: "control.resume" });
 
-			for (const execution of executions) await run.runtime({ kind: "control.revoke", execution: execution.execution });
+			for (const who of [0, 1, 2]) await ask(who, "control.release");
 
 			for (const step of steps) {
 				if ("who" in step) {
-					await run.runtime({ kind: `control.${step.kind}`, execution: executions[step.who]?.execution ?? "" });
+					await ask(step.who, `control.${step.kind}`);
 
-					if (step.kind === "grant") holder = step.who;
+					if (step.kind === "take") holder = step.who;
 					else if (holder === step.who) holder = null;
 				} else {
 					await run.runtime({ kind: `control.${step.kind}` });
 					paused = step.kind === "pause";
 				}
 
-				const held = await Promise.all(clients.map(async (client) => {
-					const status = await client.core.control.status();
-
-					return status.ok && status.value.held;
-				}));
+				// SAFETY: the broker answers control.status with whether the execution holds control.
+				const held = await Promise.all([0, 1, 2].map(async (who) => ((await ask(who, "control.status"))?.result as { held: boolean } | undefined)?.held));
 
 				expect(held).toEqual([0, 1, 2].map((who) => !paused && holder === who));
 			}

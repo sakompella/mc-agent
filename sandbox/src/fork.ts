@@ -13,7 +13,7 @@ export type ForkTask = { fork: string; execution: string; parent: string; signal
 
 type Pending = { task: ForkTask; settle: (answer: Result<string, Refusal>) => void; abort: AbortController };
 
-/** Host-only intake for a fork request. It never passes the caller's token to the fork. */
+/** Host-only intake for a fork request. It never passes the caller's execution to the fork. */
 export const createForks = () => {
 	const pending = new Map<string, Pending>();
 	let handler: ((task: ForkTask) => void) | null = null;

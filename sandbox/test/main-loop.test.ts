@@ -124,8 +124,10 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		expect(calls.map((line) => line.name)).toEqual(["repl_eval", "program_run", "say", "papercut"]);
 		expect(calls.every((line) => line.parent !== null && turns.has(line.parent))).toBe(true);
-		expect(trace.find((line) => line.kind === "execution" && line.execution === job)?.parent).toBe(call("program_run")?.span ?? "none");
-		expect(trace.some((line) => line.kind === "execution" && line.parent === call("repl_eval")?.span)).toBe(true);
+		const record = t.runtime.program.status(job)?.record;
+
+		expect(record?.executions).toHaveLength(1);
+		expect(trace.find((line) => line.kind === "execution" && line.execution === record?.executions[0])).toMatchObject({ parent: call("program_run")?.span, attrs: { source: record?.sourceHash } });
 		expect(trace.find((line) => line.kind === "game-action" && line.name === "say")).toMatchObject({ parent: call("say")?.span, status: "ok" });
 		expect(trace.find((line) => line.kind === "papercut")).toMatchObject({ parent: call("papercut")?.span, attrs: { summary: "walk has no way to say how far", sdk: "0.1.0" } });
 		expect(new Set(trace.map((line) => line.span)).size).toBe(trace.length);

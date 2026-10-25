@@ -20,7 +20,7 @@ import { runRateLimits } from "../src/rate-limits.ts";
 import { startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
 import { openTraceFile } from "../src/trace.ts";
-import { ask, readTrace, tempRun } from "./support.ts";
+import { readTrace, tempRun } from "./support.ts";
 
 const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY, attemptMs?: number) => {
 	let text = "a tree";
@@ -67,14 +67,7 @@ const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY, att
 	const ai = createAi({ aliases, models, images, records: run.layout.records, fetchAs, secrets: ["fake-secret"], spendUsd: cap, attemptMs });
 	const broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, ai, images })).unwrap();
 
-	const sdk = async () => {
-		const answer = await ask(run.layout.runtimeSocket, JSON.stringify({ id: crypto.randomUUID(), kind: "execution.register" }));
-		const result = answer.result;
-
-		if (!Value.Check(Type.Object({ token: Type.String() }), result)) throw new Error("registration failed");
-
-		return connect(run.layout.socket, result.token);
-	};
+	const sdk = () => connect(run.layout.socket);
 
 	return { ...run, sdk, requests, set: (next: { text?: string; status?: number; retryAfter?: string; failures?: number; delay?: number; badDecision?: boolean; stallBody?: boolean }) => { text = next.text ?? text; status = next.status ?? status; retryAfter = next.retryAfter ?? retryAfter; failures = next.failures ?? failures; delay = next.delay ?? delay; badDecision = next.badDecision ?? badDecision; stallBody = next.stallBody ?? stallBody; }, stop: async () => { await broker.stop(); trace.close(); sim.stop(); server.stop(true); run.remove(); } };
 };

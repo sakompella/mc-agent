@@ -16,7 +16,7 @@ import type { Image, ImageRead } from "./workspace-image.ts";
 import type { ModelImage } from "../../mcsdk/src/ai.ts";
 import { Game } from "./game.ts";
 import { type BlobRef, type Programs, startPrograms } from "./jobs.ts";
-import { type BadSpec, brokerSocketAt, type Container, type ExecutionToken, executionToken, hostPath, type ImageRef, launch, type Refused, type SandboxSpec, unshare, workspaceUnder } from "./launcher.ts";
+import { type BadSpec, brokerSocketAt, type Container, hostPath, type ImageRef, launch, type ParentSpan, parentSpan, type Refused, type SandboxSpec, unshare, workspaceUnder } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
 import { LOG_LIMITS, type ActionOutcome, type Refusal, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
 import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
@@ -106,22 +106,14 @@ export class RuntimeFailed extends TaggedError("RuntimeFailed")<{ message: strin
 /** Starts one sandbox container. The runtime's is the launcher's `launch` with output piped; a test may run the same commands another way. */
 export type Launch = (spec: SandboxSpec) => Promise<Result<Container<"pipe">, Refused>>;
 
-/** What the REPL and the jobs share: the broker's runtime socket, the container launch and the run's records. */
+/** What the REPL and the jobs share: the container launch and the run's records. */
 export type Host = {
 	readonly run: string;
 	readonly layout: RunLayout;
-	/** A new execution and the token its process binds its broker connection with. `parent` is the span of the tool call that started it, if any. */
-	register(parent: string | null): Promise<Result<{ execution: string; token: ExecutionToken }, RuntimeFailed>>;
-	/** Ends an execution: its control, if it held it, is revoked, and its connections are refused and closed. Resolves with what its paid model calls cost, in US dollars, once they settled; 0 for an execution that had ended. */
-	end(execution: string): Promise<number>;
-	/** Ends an execution, as `end` does, unless a request of it is being answered. Resolves with whether it ended. */
-	endIdle(execution: string): Promise<boolean>;
-	/** Gives control to `execution`. A job that held it is preempted. */
-	takeControl(execution: string): Promise<Result<void, RuntimeFailed>>;
-	/** Takes control from `execution` if it holds it: the fence moves, so none of its input in flight applies, and its keys are released. */
-	revoke(execution: string): Promise<void>;
-	/** Starts a container running `command` as the execution `token` binds, or, for the REPL, whose evaluations each bring their own, as none. */
-	start(token: ExecutionToken | null, command: string[], interactive: boolean): Promise<Result<Container<"pipe">, Refused | BadSpec>>;
+	/** Starts a container running `command`, whose executions hang under the span `parent`; the REPL's evaluations each name their own. */
+	start(parent: string | null, command: string[], interactive: boolean): Promise<Result<Container<"pipe">, Refused | BadSpec>>;
+	/** What an execution's paid model calls cost so far, in US dollars. */
+	spentOn(execution: string): number;
 	/** Stores `text` once under its sha256 in the records. */
 	blob(text: string): BlobRef;
 	/** The log lines an execution sent, as the trace has them. */
@@ -245,29 +237,19 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	if (trace.isErr()) return failed(trace.error.message);
 
-	let paused = false;
-
 	const rateLimits = runRateLimits(
 		layout.rateLimits,
 		{
 			pause: async () => {
-				paused = true;
-				const at = new Date().toISOString();
 				const answered = await ask<"control.pause">({ kind: "control.pause" });
 
 				if (answered.isErr()) return false;
-
-				if (answered.value.held !== null) programs.controlMoved(answered.value.held, null, at);
 				options.onRateLimit?.pause?.();
 
 				return true;
 			},
 			resume: async () => {
-				paused = false;
-				const at = new Date().toISOString();
-				const answered = await ask<"control.resume">({ kind: "control.resume" });
-
-				if (answered.isOk() && answered.value.held !== null) programs.controlMoved(null, answered.value.held, at);
+				await ask<"control.resume">({ kind: "control.resume" });
 				options.onRateLimit?.resume?.();
 			},
 			giveUp: () => options.onRateLimit?.giveUp?.(),
@@ -327,7 +309,22 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		else hearDeath(death);
 	};
 
-	const broker = await startBroker({ forks, images, deaths: { autoRespawn, onDeath }, ai: aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images }), run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
+	const ai = aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images });
+
+	const blob = (text: string): BlobRef => {
+		const sha256 = new Bun.CryptoHasher("sha256").update(text).digest("hex");
+
+		writeFileSync(join(layout.blobs, sha256), text, { flag: "w", mode: 0o600 });
+
+		return { sha256, bytes: Buffer.byteLength(text) };
+	};
+
+	const executions = {
+		started: (execution: string, parent: string | null) => programs.executionStarted(execution, parent),
+		controlMoved: (from: string | null, to: string | null) => programs.controlMoved(from, to, new Date().toISOString()),
+	};
+
+	const broker = await startBroker({ forks, images, deaths: { autoRespawn, onDeath }, ai, blob: (text) => blob(text).sha256, executions, run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
 
 	if (broker.isErr()) {
 		await game.close();
@@ -344,38 +341,17 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	const host: Host = {
 		run: options.run,
 		layout,
-		register: async (parent) => (await ask<"execution.register">({ kind: "execution.register", parent })).andThen(({ execution, token }) => executionToken(token).map((parsed) => ({ execution, token: parsed })).mapError((error) => new RuntimeFailed({ message: error.message }))),
-		end: async (execution) => (await ask<"execution.end">({ kind: "execution.end", execution })).map(({ spendUsd }) => spendUsd).unwrapOr(0),
-		endIdle: async (execution) => (await ask<"execution.endIdle">({ kind: "execution.endIdle", execution })).map(({ ended }) => ended).unwrapOr(false),
-		takeControl: async (execution) => {
-			const at = new Date().toISOString();
+		start: async (parent, command, interactive) => {
+			const span: Result<ParentSpan | null, BadSpec> = parent === null ? Result.ok(null) : parentSpan(parent);
 
-			return (await ask<"control.grant">({ kind: "control.grant", execution })).map(({ previous }) => {
-				programs.controlMoved(previous, execution, at);
-
-				if (paused) programs.controlMoved(execution, null, at);
-			});
-		},
-		revoke: async (execution) => {
-			const at = new Date().toISOString();
-			const revoked = await ask<"control.revoke">({ kind: "control.revoke", execution });
-
-			if (revoked.isOk() && revoked.value.revoked) programs.controlMoved(execution, null, at);
-		},
-		start: async (token, command, interactive) => {
 			const spec = workspaceUnder(options.runsRoot, layout.workspace).andThen((workspace) =>
-				hostPath(layout.docs).andThen((docs) => hostPath(layout.sdk).andThen((sdk) => brokerSocketAt(layout.socket).map((brokerSocket) => ({ workspace, docs, sdk, brokerSocket, executionToken: token, interactive, image: options.image, command })))),
+				hostPath(layout.docs).andThen((docs) => hostPath(layout.sdk).andThen((sdk) => brokerSocketAt(layout.socket).andThen((brokerSocket) => span.map((named) => ({ workspace, docs, sdk, brokerSocket, parent: named, interactive, image: options.image, command }))))),
 			);
 
 			return spec.isErr() ? Result.err(spec.error) : launchContainer(spec.value);
 		},
-		blob: (text) => {
-			const sha256 = new Bun.CryptoHasher("sha256").update(text).digest("hex");
-
-			writeFileSync(join(layout.blobs, sha256), text, { flag: "w", mode: 0o600 });
-
-			return { sha256, bytes: Buffer.byteLength(text) };
-		},
+		spentOn: (execution) => ai?.spentOn(execution) ?? 0,
+		blob,
 		logOf: (execution) => [...(logs.get(execution) ?? [])],
 	};
 
@@ -402,7 +378,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		forks,
 		forkAnswer: async (fork, answer) => { await ask<"fork.answer">({ kind: "fork.answer", fork, answer }); },
 		repl,
-		createForkRepl: () => startRepl({ ...host, takeControl: async () => Result.err(new RuntimeFailed({ message: "forks cannot take control" })) }),
+		createForkRepl: () => startRepl(host),
 		program: programs,
 		events: game.events,
 		deaths: {

@@ -3,14 +3,14 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { format } from "node:util";
 import vm from "node:vm";
-import { actionsInFlight } from "./client.ts";
-import { type EvalResult, executionToken, type Json, type ReplReply, type ReplRequest } from "./execution.ts";
+import { actionsInFlight, releaseFor } from "./client.ts";
+import { type EvalResult, executionScope, type Json, type ReplReply, type ReplRequest } from "./execution.ts";
 import { mcsdk } from "./index.ts";
 
 /**
  * The REPL in the sandbox: `bun run repl-worker.ts WORKSPACE`. It reads one `ReplRequest` per line on stdin and writes one `ReplReply` per line on stdout.
  * Each evaluation is TypeScript run at the top level of this one process, so what it declares stays for the next; `await` and `import` work, and imports resolve as from a file in WORKSPACE.
- * Each evaluation acts as its own execution, named by the token that comes with it, and so does everything its code starts.
+ * Each evaluation acts as its own execution, over a connection of its own, and so does everything its code starts. It takes control first when asked, and lets go of it when the runtime releases it.
  * Evaluations are not queued: a new one starts at once beside any still running. Output goes to the evaluation whose code wrote it, and is dropped once that one was answered; output from outside any evaluation goes to the newest.
  */
 const [workspace = "/work"] = process.argv.slice(2);
@@ -21,9 +21,13 @@ const MAX_LOG_LINES = 1000;
 const transpiler = new Bun.Transpiler({ loader: "ts", replMode: true });
 
 /** The evaluation the running code belongs to, for everything its code starts, timers and promises included. */
-const evaluationScope = new AsyncLocalStorage<{ eval: number; token: string }>();
+const evaluationScope = new AsyncLocalStorage<{ eval: number; parent: string | null }>();
 
-executionToken.current = () => evaluationScope.getStore()?.token ?? "";
+executionScope.current = () => {
+	const scope = evaluationScope.getStore();
+
+	return { key: String(scope?.eval ?? 0), hello: () => (scope?.parent === null || scope?.parent === undefined ? {} : { parent: scope.parent }) };
+};
 
 const logs = new Map<number, string[]>();
 
@@ -63,7 +67,7 @@ const withoutOurFrames = (text: string): string => {
 	return ours === -1 ? text : text.slice(0, ours);
 };
 
-const evaluate = async (n: number, code: string): Promise<void> => {
+const evaluate = async (n: number, code: string, takeControl: boolean): Promise<void> => {
 	newest = n;
 	logs.set(n, []);
 
@@ -71,6 +75,10 @@ const evaluate = async (n: number, code: string): Promise<void> => {
 		send({ repl: "result", eval: n, result: { ...result, logs: logs.get(n) ?? [], activeActions: actionsInFlight(mcsdk) } });
 		logs.delete(n);
 	};
+
+	const taken = takeControl ? await mcsdk.core.takeControl() : null;
+
+	if (taken !== null && !taken.ok) return reply({ ok: false, result: null, error: { kind: "exception", message: `the evaluation could not take control: ${taken.error.kind}` } });
 
 	try {
 		// SAFETY: Bun's REPL transform wraps a final expression in { value }; a final statement can resolve to undefined.
@@ -89,8 +97,8 @@ createInterface({ input: process.stdin })
 		// SAFETY: only the runtime writes to this process's stdin, one `ReplRequest` per line.
 		const request = JSON.parse(line) as ReplRequest;
 
-		if ("ping" in request) send({ repl: "pong", ping: request.ping });
-		else void evaluationScope.run({ eval: request.eval, token: request.token }, () => evaluate(request.eval, request.code));
+		if ("release" in request) void releaseFor(mcsdk, String(request.release)).then(() => send({ repl: "released", release: request.release }));
+		else void evaluationScope.run({ eval: request.eval, parent: request.parent }, () => evaluate(request.eval, request.code, request.takeControl));
 	})
 	.on("close", () => process.exit(0));
 

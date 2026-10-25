@@ -68,7 +68,7 @@ const specOf = (): Result<SandboxSpec, BadSpec> =>
 	workspaceUnder(values["workspace-root"] ?? "", values.workspace ?? "").andThen((workspace) =>
 		hostPath(values.docs ?? "").andThen((docs) =>
 			hostPath(values.sdk ?? "").andThen((sdk) =>
-				brokerSocketAt(values.socket ?? "").andThen((brokerSocket) => imageRef(values.image ?? "").map((image) => ({ workspace, docs, sdk, brokerSocket, executionToken: null, interactive: false, image, command: rest }))),
+				brokerSocketAt(values.socket ?? "").andThen((brokerSocket) => imageRef(values.image ?? "").map((image) => ({ workspace, docs, sdk, brokerSocket, parent: null, interactive: false, image, command: rest }))),
 			),
 		),
 	);

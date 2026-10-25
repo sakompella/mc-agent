@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { systemClock } from "../src/bridge/clock.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
+import { connect, type Mcsdk } from "../../mcsdk/src/client.ts";
 import { type Broker, startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
+import { PROTOCOL_VERSION } from "../src/protocol.ts";
 import { Result } from "better-result";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { type Container, imageRef, LAUNCHER_STATE, podmanEnv, Refused, SDK_MOUNT, stateDirAt, WORKSPACE_MOUNT, writeConfigDir } from "../src/launcher.ts";
@@ -64,14 +66,54 @@ export const ask = (socketPath: string, line: string): Promise<Record<string, Js
 		});
 	});
 
-/** `register` registers an execution; `control` registers one and grants it control, as `program.run` does; `runtime` sends one runtime request. */
+/** A raw connection: write lines, read answer lines in the order they come. */
+export const rawConnection = (socketPath: string) => {
+	const socket = createConnection(socketPath);
+	const lines: Record<string, Json>[] = [];
+	let pending = "";
+
+	socket.setEncoding("utf8");
+	socket.on("data", (chunk: string) => {
+		const parts = (pending + chunk).split("\n");
+
+		pending = parts.pop() ?? "";
+		lines.push(...parts.map((part) => JSON.parse(part)));
+	});
+
+	const closed = new Promise<void>((done) => socket.on("close", () => done()));
+
+	return {
+		socket,
+		closed,
+		send: async (request: Record<string, Json>): Promise<Record<string, Json>> => {
+			socket.write(`${JSON.stringify(request)}\n`);
+
+			for (;;) {
+				const answer = lines.find((line) => line.id === request.id);
+
+				if (answer !== undefined) return answer;
+				await Bun.sleep(5);
+			}
+		},
+	};
+};
+
+/** A raw connection that said `hello`, and the execution the broker made of it. */
+export const rawExecution = async (socketPath: string, hello: Record<string, Json> = {}) => {
+	const connection = rawConnection(socketPath);
+	const answer = await connection.send({ id: "hello", kind: "hello", protocol: PROTOCOL_VERSION, ...hello });
+
+	// SAFETY: the broker answers hello with the execution it made.
+	return { ...connection, execution: (answer.result as { execution: string }).execution };
+};
+
+/** `control` connects a new execution that has taken control; `runtime` sends one runtime request. */
 export type SimRun = ReturnType<typeof tempRun> & {
 	sim: GameSim;
 	world: World;
 	broker: Broker;
 	trace: TraceFile;
-	register: () => Promise<{ execution: string; token: string }>;
-	control: () => Promise<{ execution: string; token: string }>;
+	control: () => Promise<Mcsdk>;
 	runtime: (request: Record<string, Json>) => Promise<Record<string, Json>>;
 	lines: () => TraceLine[];
 	stop: () => Promise<void>;
@@ -91,26 +133,18 @@ export const simRun = async (world: World = new World()): Promise<SimRun> => {
 	let asked = 0;
 	const runtime = (request: Record<string, Json>) => ask(run.layout.runtimeSocket, JSON.stringify({ id: `rt${++asked}`, ...request }));
 
-	const register = async () => {
-		const answer = await runtime({ kind: "execution.register" });
-
-		// SAFETY: the runtime socket answers a register with the execution and its token.
-		return (answer as { result: { execution: string; token: string } }).result;
-	};
-
 	return {
 		...run,
 		sim,
 		world,
 		broker,
 		trace,
-		register,
 		control: async () => {
-			const registered = await register();
+			const sdk = connect(run.layout.socket);
 
-			await runtime({ kind: "control.grant", execution: registered.execution });
+			await sdk.core.takeControl();
 
-			return registered;
+			return sdk;
 		},
 		runtime,
 		lines: () => readTrace(run.layout.trace),
@@ -130,11 +164,16 @@ export const MCSDK_DIR = join(SANDBOX_DIR, "..", "mcsdk");
  * The runtime's launch run as host processes instead of containers: the same commands, with the container paths mapped to the host's and the broker socket given in `MCSDK_BROKER`.
  * Each process it starts is added to `started` with its command. `kill` sends SIGKILL, as `podman kill` does.
  */
+/** The environment a container's command runs with on the host. */
+type ContainerEnv = { PATH: string; MCSDK_BROKER: string; MCSDK_PARENT?: string };
+
 export const hostLaunch =
 	(started: Started[]): Launch =>
 	async (spec) => {
 		const command = spec.command.map((arg) => (arg === "bun" ? process.execPath : arg.replace(SDK_MOUNT, MCSDK_DIR).replace(WORKSPACE_MOUNT, spec.workspace)));
-		const env = { PATH: process.env.PATH ?? "", MCSDK_TOKEN: spec.executionToken ?? "", MCSDK_BROKER: spec.brokerSocket };
+		const env: ContainerEnv = { PATH: process.env.PATH ?? "", MCSDK_BROKER: spec.brokerSocket };
+
+		if (spec.parent !== null) env.MCSDK_PARENT = spec.parent;
 		const proc = Bun.spawn(command, { cwd: spec.workspace, env, stdin: spec.interactive ? "pipe" : "ignore", stdout: "pipe", stderr: "pipe" });
 		const container = { proc, kill: async () => void proc.kill("SIGKILL") };
 

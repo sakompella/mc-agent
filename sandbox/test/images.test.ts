@@ -12,7 +12,7 @@ import { Game } from "../src/game.ts";
 import { isInside } from "../src/paths.ts";
 import { openTraceFile, type TraceFile } from "../src/trace.ts";
 import { workspaceImagePath } from "../src/workspace-image.ts";
-import { ask, tempRun } from "./support.ts";
+import { tempRun } from "./support.ts";
 
 /** A 3x2 PNG ImageMagick wrote from known RGBA bytes, as 4-bit indexed colour with a transparent palette entry. */
 const KNOWN_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACBAMAAABvWnspAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAASUExURQoUHv8AAAD/AAAA/////wAAADSp8AsAAAABdFJOU4CtXltGAAAAAWJLR0QEj2jZUQAAAAd0SU1FB+oKFxY4MaKfhsAAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTAtMjNUMjI6NTY6NDYrMDA6MDD8H7UiAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTEwLTIzVDIyOjU2OjQ2KzAwOjAwjUINngAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMC0yM1QyMjo1Njo0OSswMDowMCwfXKgAAAAOSURBVAjXYxAyYHBlAAABqgCIU1PmSAAAAABJRU5ErkJggg==";
@@ -75,10 +75,7 @@ describe("observe with pixels, against a simulator serving a chosen picture", ()
 		(await game.start()).unwrap();
 		trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
 		broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game })).unwrap();
-		const registered = await ask(run.layout.runtimeSocket, JSON.stringify({ id: "rt1", kind: "execution.register" }));
-
-		// SAFETY: the runtime socket answers a register with the execution and its token.
-		sdk = connect(run.layout.socket, (registered.result as { token: string }).token);
+		sdk = connect(run.layout.socket);
 	});
 
 	afterAll(async () => {

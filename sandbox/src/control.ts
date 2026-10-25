@@ -3,7 +3,7 @@ import type { Game } from "./game.ts";
 import type { ActionOutcome } from "./protocol.ts";
 
 /**
- * Who may send game input: at most one execution at a time, the one the runtime last granted control to, and none while the run is paused.
+ * Who may send game input: at most one execution at a time, the one that took control last, and none while the run is paused.
  * Every handoff moves the fence before it waits for anything, so the old holder's input in flight is refused and its keys are released, and of two handoffs in flight the later one holds.
  * A pause keeps the holder, and handoffs during it change the holder with no input to fence; the holder gets control back when the pause ends.
  */
@@ -12,7 +12,11 @@ export class Ownership<Execution extends { readonly id: string }> {
 	private paused = false;
 	private current: ControlFence = controlFence(1);
 
-	constructor(private readonly game: Game) {}
+	/** `onMove` hears every change of who may send input, from one execution to another (either may be none), once the old holder's keys are released. */
+	constructor(
+		private readonly game: Game,
+		private readonly onMove: (from: Execution | null, to: Execution | null) => void = () => undefined,
+	) {}
 
 	/** The fence every input is sent under. Input sent under an older one is refused. */
 	get fence(): ControlFence {
@@ -36,6 +40,7 @@ export class Ownership<Execution extends { readonly id: string }> {
 		this.game.events.append({ kind: "control.granted", execution: to.id });
 
 		if (from !== null) await this.moveFence("preempted");
+		this.onMove(from, to);
 
 		return from;
 	}
@@ -48,6 +53,7 @@ export class Ownership<Execution extends { readonly id: string }> {
 		if (this.paused) return true;
 		this.game.events.append({ kind: "control.lost", execution: from.id, reason: "ended" });
 		await this.moveFence("ended");
+		this.onMove(from, null);
 
 		return true;
 	}
@@ -62,6 +68,7 @@ export class Ownership<Execution extends { readonly id: string }> {
 		if (held === null) return null;
 		this.game.events.append({ kind: "control.lost", execution: held.id, reason: "paused" });
 		await this.moveFence("ended");
+		this.onMove(held, null);
 
 		return held;
 	}
@@ -71,7 +78,10 @@ export class Ownership<Execution extends { readonly id: string }> {
 		if (!this.paused) return this.holder;
 		this.paused = false;
 
-		if (this.holder !== null) this.game.events.append({ kind: "control.granted", execution: this.holder.id });
+		if (this.holder !== null) {
+			this.onMove(null, this.holder);
+			this.game.events.append({ kind: "control.granted", execution: this.holder.id });
+		}
 
 		return this.holder;
 	}

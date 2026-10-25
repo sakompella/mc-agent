@@ -9,12 +9,12 @@ import { createEvents, createWaitFor, type Events, type EventsArgs, type WaitFor
 import type { Applied, ControlStatus, HelperRead, LookArgs, MoveArgs, Observation, ObservationFor, ObserveArgs, Outcome, PlumbingError } from "./types.ts";
 
 /** The broker protocol this SDK speaks. */
-const PROTOCOL = 1;
+const PROTOCOL = 2;
 
 type Refusal = { code: string; message: string; field?: string };
 
 /** Every request this SDK sends, without its id. */
-type Request = LogRequest | ForkRequest | AiRequest | ({ kind: "events.read" } & EventsArgs) | { kind: "hello"; token: string } | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | { kind: "stop" } | InteractRequest | { kind: "control.status" };
+type Request = LogRequest | ForkRequest | AiRequest | ({ kind: "events.read" } & EventsArgs) | ({ kind: "hello"; protocol: number } & Hello) | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | { kind: "stop" } | InteractRequest | { kind: "control.status" | "control.take" | "control.release" };
 
 type GameAction = Extract<Request, { kind: "move" | "look" | "say" | "stop" | "interact" | "gui.click" }>;
 
@@ -31,10 +31,14 @@ export type Core = InteractCore & {
 	move(args: MoveArgs): Promise<Outcome<Applied>>;
 	/** Turns the camera by relative degrees and resolves when the client applied the turn. */
 	look(args: LookArgs): Promise<Outcome<Applied>>;
-	/** Sends one chat message as the player. */
+	/** Sends one chat message as the player. Chat holds no key, so it needs no control. */
 	say(text: string): Promise<Outcome<Applied>>;
 	/** Ends this program's hold and look at once, and resolves when the keys are released. */
 	stop(): Promise<Outcome<Applied>>;
+	/** Takes control of the player from whoever holds it; the newest taker holds it. The old holder's input in flight is refused and its keys released. `held` is false only while the run is paused; control comes back when the pause ends. */
+	takeControl(): Promise<Outcome<ControlStatus>>;
+	/** Lets go of control, if this program holds it: its input in flight ends and its keys are released, and no one holds control. Ending the program does the same. */
+	releaseControl(): Promise<Outcome<ControlStatus>>;
 	readonly control: {
 		/** Whether this program holds control. Only the holder's game actions are sent; the others are `NoControl`. */
 		status(): Promise<Outcome<ControlStatus>>;
@@ -43,10 +47,19 @@ export type Core = InteractCore & {
 
 export type Mcsdk = { readonly log: Log; readonly core: Core; readonly waitFor: WaitFor } & ReturnType<typeof aiMembers> & { readonly reflex: ReturnType<typeof reflexMember>; readonly mind: ReturnType<typeof mindMember> };
 
-const inFlight = new WeakMap<Mcsdk, () => ActionSummary[]>();
+/** What an execution says of itself in `hello`: the span it hangs under, and the path and source of the program it runs. */
+export type Hello = { parent?: string; program?: { path: string; source: string | null } };
+
+/** Which connection a call goes over, and what that connection says in `hello` when it opens. A program has one; the REPL worker one per evaluation. */
+export type Scope = { key: string; hello: () => Hello };
+
+const replHooks = new WeakMap<Mcsdk, { inFlight: () => ActionSummary[]; release: (key: string) => Promise<void> }>();
 
 /** The game actions of `sdk` that have not resolved yet, of the execution it acts as now. For the REPL worker, which reports them with each evaluation. */
-export const actionsInFlight = (sdk: Mcsdk): ActionSummary[] => inFlight.get(sdk)?.() ?? [];
+export const actionsInFlight = (sdk: Mcsdk): ActionSummary[] => replHooks.get(sdk)?.inFlight() ?? [];
+
+/** Lets go of control on the connection `key` names, if it is open, and resolves once the broker answered. For the REPL worker, when an evaluation is done with or abandoned. */
+export const releaseFor = (sdk: Mcsdk, key: string): Promise<void> => replHooks.get(sdk)?.release(key) ?? Promise.resolve();
 
 /** The plumbing error a refusal stands for. A refusal no correct SDK call can get is a bug here, so it throws. */
 const plumbingErrorOf = (refusal: Refusal, reads: readonly HelperRead[]): PlumbingError => {
@@ -75,11 +88,11 @@ const plumbingErrorOf = (refusal: Refusal, reads: readonly HelperRead[]): Plumbi
 };
 
 /**
- * One execution's connection to the broker at `socketPath`, bound by the one-use `token` it sends in `hello`.
+ * One execution's connection to the broker at `socketPath`: the broker makes the execution when the connection says `hello`, and ends it when the connection closes.
  * It opens on the first exchange and holds the process open only while an exchange waits.
- * A broker that cannot be reached, that hangs up before `hello` is answered, or that refuses `hello` (the execution ended or its token is spent) leaves a closed socket, so that exchange and every later one is `client-gone`, as after an execution ends.
+ * A broker that cannot be reached or that hangs up leaves a closed socket, so that exchange and every later one is `client-gone`. A broker that refuses `hello` speaks another protocol, and every exchange throws.
  */
-const brokerConnection = (socketPath: string, token: string) => {
+const brokerConnection = (socketPath: string, hello: () => Hello) => {
 	const waiting = new Map<string, (answer: Answer) => void>();
 	let sent = 0;
 	let opened: Promise<Socket> | null = null;
@@ -126,47 +139,44 @@ const brokerConnection = (socketPath: string, token: string) => {
 			socket.on("close", hangUp);
 			socket.on("error", () => ready(socket));
 			socket.on("connect", async () => {
-				const hello = await exchange(socket, { kind: "hello", token });
+				const said = await exchange(socket, { kind: "hello", protocol: PROTOCOL, ...hello() });
 
-				if (!hello.ok) {
-					socket.destroy();
+				if (said.ok) return ready(socket);
+				socket.destroy();
 
-					return ready(socket);
-				}
-
-				// SAFETY: the broker answers `hello` with its run, the execution and its protocol version.
-				const { protocol } = hello.result as { protocol: number };
-
-				if (protocol !== PROTOCOL) return refuse(new Error(`mcsdk speaks broker protocol ${PROTOCOL}, the broker ${protocol}`));
-				ready(socket);
+				if (said.error.code === "client-gone") return ready(socket);
+				refuse(new Error(`mcsdk speaks broker protocol ${PROTOCOL}; the broker refused hello: ${said.error.message}`));
 			});
 		});
 
 	return {
 		exchange: async (request: Request): Promise<Answer> => exchange(await (opened ??= open()), request),
+		/** The exchange over the connection if it was opened; none otherwise, so it opens no execution. */
+		exchangeIfOpen: async (request: Request): Promise<Answer | null> => (opened === null ? null : exchange(await opened, request)),
 		acting: new Map<number, { request: GameAction; since: number }>(),
 	};
 };
 
 /**
- * The SDK over the broker at `socketPath`. Each call acts as the execution whose token `token()` names when the call is made, over that execution's own connection.
- * A job's token is fixed. The REPL worker names the token of the evaluation a call comes from, so code left running from an earlier evaluation acts as that evaluation's execution, which no longer holds control.
+ * The SDK over the broker at `socketPath`. Each call goes over the connection `scope()` names when the call is made, so it acts as that connection's execution.
+ * A program has one scope. The REPL worker names the evaluation a call comes from, so code left running from an earlier evaluation acts as that evaluation's execution.
  */
-export const connectAs = (socketPath: string, token: () => string): Mcsdk => {
+export const connectAs = (socketPath: string, scope: () => Scope): Mcsdk => {
 	const connections = new Map<string, ReturnType<typeof brokerConnection>>();
 	let acts = 0;
 
 	const current = (): ReturnType<typeof brokerConnection> => {
-		const named = token();
-		const known = connections.get(named);
+		const { key, hello } = scope();
+		const known = connections.get(key);
 
 		if (known !== undefined) return known;
-		const opened = brokerConnection(socketPath, named);
+		const opened = brokerConnection(socketPath, hello);
 
-		connections.set(named, opened);
+		connections.set(key, opened);
 
 		return opened;
 	};
+
 
 	const call = async (request: Request, reads: readonly HelperRead[] = []): Promise<{ ok: true; result: unknown } | { ok: false; error: PlumbingError }> => {
 		const answer = await current().exchange(request);
@@ -183,6 +193,13 @@ export const connectAs = (socketPath: string, token: () => string): Mcsdk => {
 
 		// SAFETY: the broker answers every game action with an `Outcome<Applied>`, and `hello` checked it speaks this protocol.
 		return answer.ok ? (answer.result as Outcome<Applied>) : answer;
+	};
+
+	const controlCall = async (kind: "control.status" | "control.take" | "control.release"): Promise<Outcome<ControlStatus>> => {
+		const answer = await call({ kind });
+
+		// SAFETY: the broker answers each control request with a `ControlStatus`, and `hello` checked it speaks this protocol.
+		return answer.ok ? { ok: true, value: answer.result as ControlStatus } : answer;
 	};
 
 	const events = createEvents(call);
@@ -205,14 +222,9 @@ export const connectAs = (socketPath: string, token: () => string): Mcsdk => {
 		say: (text) => act({ kind: "say", text }),
 		stop: () => act({ kind: "stop" }),
 		...interactCore(act),
-		control: Object.freeze({
-			status: async (): Promise<Outcome<ControlStatus>> => {
-				const answer = await call({ kind: "control.status" });
-
-				// SAFETY: the broker answers `control.status` with a `ControlStatus`, and `hello` checked it speaks this protocol.
-				return answer.ok ? { ok: true, value: answer.result as ControlStatus } : answer;
-			},
-		}),
+		takeControl: () => controlCall("control.take"),
+		releaseControl: () => controlCall("control.release"),
+		control: Object.freeze({ status: () => controlCall("control.status") }),
 	};
 
 	const ai = aiMembers((request) => current().exchange(request));
@@ -226,10 +238,13 @@ export const connectAs = (socketPath: string, token: () => string): Mcsdk => {
 		mind: mindMember((request) => current().exchange(request)),
 	});
 
-	inFlight.set(sdk, () => [...(connections.get(token())?.acting.values() ?? [])].map(({ request: { kind, ...args }, since }) => ({ kind, args, runningMs: Math.round(performance.now() - since) })));
+	replHooks.set(sdk, {
+		inFlight: () => [...(connections.get(scope().key)?.acting.values() ?? [])].map(({ request: { kind, ...args }, since }) => ({ kind, args, runningMs: Math.round(performance.now() - since) })),
+		release: async (key) => void (await connections.get(key)?.exchangeIfOpen({ kind: "control.release" })),
+	});
 
 	return sdk;
 };
 
-/** The SDK as the one execution whose token is `token`. */
-export const connect = (socketPath: string, token: string): Mcsdk => connectAs(socketPath, () => token);
+/** The SDK as one execution, which says `hello` in its `hello`. */
+export const connect = (socketPath: string, hello: Hello = {}): Mcsdk => connectAs(socketPath, () => ({ key: "", hello: () => hello }));

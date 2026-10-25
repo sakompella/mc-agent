@@ -5,7 +5,7 @@ import type { EvalResult, ReplReply, ReplRequest } from "../../mcsdk/src/executi
 import { type Container, SDK_MOUNT, WORKSPACE_MOUNT } from "./launcher.ts";
 import type { Host } from "./runtime.ts";
 
-/** One evaluation of TypeScript in the REPL: the code, how long it may run, whether the REPL takes control for it (preempting a job that holds it), whether it supersedes an evaluation still running, and the span of the tool call that asked for it. */
+/** One evaluation of TypeScript in the REPL: the code, how long it may run, whether it takes control through the SDK before its code runs (preempting the holder), whether it supersedes an evaluation still running, and the span of the tool call that asked for it. */
 export type EvalRequest = { code: string; timeoutMs: number; takeControl: boolean; supersede: boolean; startedBy: string | null };
 
 /** The evaluation did not start: another is running and this one did not ask to supersede it, or the REPL could not start. */
@@ -15,28 +15,24 @@ export type Repl = {
 	eval(request: EvalRequest): Promise<Result<EvalResult, EvalRefused>>;
 	/** Cancels the running evaluation, if any. */
 	cancel(): Promise<void>;
-	/** Revokes the newest evaluation's control, answering it as cancelled if it runs, then kills the worker and ends every evaluation's execution still open. */
+	/** Releases the newest evaluation's control, answering it as cancelled if it runs, then kills the worker, which ends every evaluation's execution. */
 	stop(): Promise<void>;
 };
 
-/** How long the worker may take to answer a ping after an evaluation was abandoned before it is restarted. */
-const PING_MS = 1000;
+/** How long the worker may take to answer a release after an evaluation was abandoned before it is restarted. */
+const RELEASE_MS = 1000;
 
 /** The most lines of stray output (written past `console`) one evaluation keeps. */
 const MAX_STRAY_LINES = 1000;
 
-/** How many finished evaluations, the newest, keep their executions open, so code they left running may still observe, read events, log and call models. */
-export const KEPT_EVALUATIONS = 32;
-
-/** The worker and the executions of its evaluations still open, oldest first. */
-type Worker = { container: Container<"pipe">; send: (request: ReplRequest) => void; results: Map<number, (reply: Extract<ReplReply, { repl: "result" }>) => void>; pongs: Map<number, () => void>; stray: string[]; executions: Set<string> };
+type Worker = { container: Container<"pipe">; send: (request: ReplRequest) => void; results: Map<number, (reply: Extract<ReplReply, { repl: "result" }>) => void>; releases: Map<number, () => void>; stray: string[] };
 
 /** One evaluation, run as an execution of its own. It keeps control, if it took it, until the next evaluation starts, it is abandoned or the REPL stops, so input it left in flight goes on until then. */
-type Evaluation = { n: number; execution: string; startedAt: number; settle: (result: EvalResult) => void; done: boolean; timer: Timer | null };
+type Evaluation = { n: number; startedAt: number; settle: (result: EvalResult) => void; done: boolean; timer: Timer | null };
 
 const ReplReplyLine = Type.Union([
 	Type.Object({ repl: Type.Literal("ready") }),
-	Type.Object({ repl: Type.Literal("pong"), ping: Type.Number() }),
+	Type.Object({ repl: Type.Literal("released"), release: Type.Number() }),
 	Type.Object({ repl: Type.Literal("result"), eval: Type.Number(), result: Type.Object({}, { additionalProperties: true }) }),
 ]);
 
@@ -57,25 +53,16 @@ const eachLine = async (stream: ReadableStream<Uint8Array>, onLine: (line: strin
 
 /**
  * The run's REPL: one worker (`repl-worker.ts`) in a container of its own, started at the first evaluation and kept, so its state lives across evaluations.
- * Each evaluation is an execution of its own, so control is granted to that evaluation and to nothing else. One evaluation runs at a time.
- * An evaluation that times out, is cancelled or is superseded is answered at once, after its control was revoked. Only a newer evaluation's execution can get control, so none of its input applies after, whatever of its code goes on running.
+ * Each evaluation is an execution of its own, over its own broker connection, and takes control through the SDK when asked. One evaluation runs at a time.
+ * An evaluation that times out, is cancelled or is superseded is answered at once, after the worker released its control, so none of its input applies after unless its code takes control again.
  * An earlier evaluation's execution stays open without control, so its code still running may observe, read events, log and call models, and its game actions are `NoControl`.
- * The executions of the newest `KEPT_EVALUATIONS` finished evaluations stay open, and so does any with a request being answered; once one more finishes, the older idle ones end, and their code's calls are `ClientGone`, as after the REPL stops.
- * A worker that does not answer after a timeout or a cancel is killed, the executions of its evaluations end, and the next evaluation starts a new one, with no state.
+ * A worker that does not answer a release after a timeout or a cancel is killed, which ends the executions of its evaluations, and the next evaluation starts a new one, with no state.
  */
 export const startRepl = (host: Host): Repl => {
 	let worker: Promise<Result<Worker, EvalRefused>> | null = null;
 	let active: Worker | null = null;
 	let newest: Evaluation | null = null;
 	let evaluations = 0;
-	let pings = 0;
-
-	const endOldIdle = async (live: Worker): Promise<void> => {
-		const running = newest !== null && !newest.done ? newest.execution : null;
-		const finished = [...live.executions].filter((execution) => execution !== running);
-
-		for (const execution of finished.slice(0, -KEPT_EVALUATIONS)) if (await host.endIdle(execution)) live.executions.delete(execution);
-	};
 
 	const answer = (evaluation: Evaluation, result: Omit<EvalResult, "elapsedMs">): void => {
 		if (evaluation.done) return;
@@ -83,20 +70,16 @@ export const startRepl = (host: Host): Repl => {
 
 		if (evaluation.timer !== null) clearTimeout(evaluation.timer);
 		evaluation.settle({ ...result, elapsedMs: Math.round(performance.now() - evaluation.startedAt) });
-
-		if (active !== null) void endOldIdle(active);
 	};
 
 	const failed = (kind: NonNullable<EvalResult["error"]>["kind"], message: string): Omit<EvalResult, "elapsedMs"> => ({ ok: false, result: null, logs: [], error: { kind, message }, activeActions: [] });
 
-	/** Kills the worker, then ends its evaluations' executions without waiting for their model calls to settle. */
+	/** Kills the worker. Its connections close with it, which ends its evaluations' executions. */
 	const stopWorker = async (live: Worker): Promise<void> => {
 		if (active !== live) return;
 		active = null;
 		worker = null;
 		await live.container.kill();
-
-		for (const execution of live.executions) void host.end(execution);
 	};
 
 	const startWorker = async (): Promise<Result<Worker, EvalRefused>> => {
@@ -111,9 +94,8 @@ export const startRepl = (host: Host): Repl => {
 			container: container.value,
 			send: (request) => void proc.stdin?.write(`${JSON.stringify(request)}\n`),
 			results: new Map(),
-			pongs: new Map(),
+			releases: new Map(),
 			stray: [],
-			executions: new Set(),
 		};
 
 		const onLine = (line: string): void => {
@@ -130,7 +112,7 @@ export const startRepl = (host: Host): Repl => {
 			const typed = reply as ReplReply;
 
 			if (typed.repl === "ready") onReady(true);
-			else if (typed.repl === "pong") live.pongs.get(typed.ping)?.();
+			else if (typed.repl === "released") live.releases.get(typed.release)?.();
 			else live.results.get(typed.eval)?.(typed);
 		};
 
@@ -143,7 +125,6 @@ export const startRepl = (host: Host): Repl => {
 			await stopWorker(live);
 
 			if (newest === null) return;
-			await host.revoke(newest.execution);
 			answer(newest, failed("exception", `the REPL process ended (exit ${code}); its state is gone`));
 		});
 
@@ -153,27 +134,26 @@ export const startRepl = (host: Host): Repl => {
 		return Result.ok(live);
 	};
 
-	/** Whether the worker still answers, so it is not stuck in a loop. */
-	const answers = (live: Worker): Promise<boolean> => {
-		const ping = ++pings;
+	/** Has the worker release the evaluation's control, and resolves with whether it did in time; a worker that does not is stuck in a loop. */
+	const release = (live: Worker, evaluation: Evaluation): Promise<boolean> => {
 		const { promise, resolve } = Promise.withResolvers<boolean>();
-		const timer = setTimeout(() => resolve(false), PING_MS);
+		const timer = setTimeout(() => resolve(false), RELEASE_MS);
 
-		live.pongs.set(ping, () => {
+		live.releases.set(evaluation.n, () => {
 			clearTimeout(timer);
 			resolve(true);
 		});
-		live.send({ ping });
+		live.send({ release: evaluation.n });
 
-		return promise.finally(() => live.pongs.delete(ping));
+		return promise.finally(() => live.releases.delete(evaluation.n));
 	};
 
 	const abandon = async (evaluation: Evaluation, kind: "timeout" | "cancelled" | "superseded", message: string): Promise<void> => {
 		const live = active;
 
 		live?.results.delete(evaluation.n);
-		await host.revoke(evaluation.execution);
-		const stuck = kind !== "superseded" && live !== null && !(await answers(live));
+		const released = live !== null && (await release(live, evaluation));
+		const stuck = kind !== "superseded" && live !== null && !released;
 
 		if (stuck) await stopWorker(live);
 		answer(evaluation, failed(kind, stuck ? `${message}; the REPL did not answer, so it was killed, and its state is gone` : `${message}; its code may still be running in the REPL, but without control, so its game actions are refused`));
@@ -181,41 +161,24 @@ export const startRepl = (host: Host): Repl => {
 
 	return {
 		eval: async (request) => {
-			const registered = await host.register(request.startedBy);
-
-			if (registered.isErr()) return Result.err(new EvalRefused({ message: registered.error.message }));
-			const { execution, token } = registered.value;
 			const previous = newest;
 
-			if (previous !== null && !previous.done && !request.supersede) {
-				await host.end(execution);
-
-				return Result.err(new EvalRefused({ message: "an evaluation is running; ask to supersede it" }));
-			}
+			if (previous !== null && !previous.done && !request.supersede) return Result.err(new EvalRefused({ message: "an evaluation is running; ask to supersede it" }));
 
 			const { promise, resolve } = Promise.withResolvers<EvalResult>();
-			const evaluation: Evaluation = { n: ++evaluations, execution, startedAt: performance.now(), settle: resolve, done: false, timer: null };
+			const evaluation: Evaluation = { n: ++evaluations, startedAt: performance.now(), settle: resolve, done: false, timer: null };
 
 			newest = evaluation;
 
-			if (previous !== null) await (previous.done ? host.revoke(previous.execution) : abandon(previous, "superseded", "a newer evaluation superseded this one"));
+			if (previous !== null) await (previous.done ? (active === null ? undefined : release(active, previous)) : abandon(previous, "superseded", "a newer evaluation superseded this one"));
 			worker ??= startWorker();
 			const live = await worker;
 
 			if (live.isErr()) {
 				worker = null;
-				await host.end(execution);
 				answer(evaluation, failed("exception", live.error.message));
 
 				return Result.err(live.error);
-			}
-
-			live.value.executions.add(execution);
-
-			if (!evaluation.done && request.takeControl) {
-				const taken = await host.takeControl(execution);
-
-				if (taken.isErr()) answer(evaluation, failed("exception", `the REPL could not take control: ${taken.error.message}`));
 			}
 
 			if (!evaluation.done) {
@@ -227,7 +190,7 @@ export const startRepl = (host: Host): Repl => {
 					answer(evaluation, { ...reply.result, logs: [...reply.result.logs, ...stray] });
 				});
 				evaluation.timer = setTimeout(() => void abandon(evaluation, "timeout", `the evaluation ran past ${request.timeoutMs} ms`), request.timeoutMs);
-				live.value.send({ eval: evaluation.n, token, code: request.code });
+				live.value.send({ eval: evaluation.n, code: request.code, takeControl: request.takeControl, parent: request.startedBy });
 			}
 
 			return Result.ok(await promise);
@@ -242,7 +205,8 @@ export const startRepl = (host: Host): Repl => {
 
 			if (last !== null) {
 				active?.results.delete(last.n);
-				await host.revoke(last.execution);
+
+				if (active !== null) await release(active, last);
 				answer(last, failed("cancelled", "the REPL stopped"));
 			}
 
