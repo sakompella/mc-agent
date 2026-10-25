@@ -4,7 +4,7 @@ import { hostname, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Result } from "better-result";
 import { readTrace, runIn, SANDBOX_DIR, type SimRun, simRun, statePodman } from "./support.ts";
-import { brokerSocketAt, checkPodman, hostPath, imageRef, launch, loadImage, refusalOfMapping, ROOTFUL_SOCKET, stateDirAt, WORKSPACE_MOUNT, workspaceUnder } from "../src/launcher.ts";
+import { brokerSocketAt, checkPodman, hostPath, imageId, imageRef, launch, loadImage, refusalOfMapping, ROOTFUL_SOCKET, stateDirAt, WORKSPACE_MOUNT, workspaceUnder } from "../src/launcher.ts";
 
 const IMAGE = process.env.LAMO_SANDBOX_TEST_IMAGE ?? "localhost/lamo-sandbox-probe:latest";
 
@@ -103,6 +103,14 @@ test.skipIf(skip !== null)("the launcher accepts this host's podman", async () =
 	const podman = await checkPodman(hostEnv());
 
 	expect(podman.isErr() ? podman.error.message : null).toBeNull();
+});
+
+test.skipIf(skip !== null)("an image reference resolves to the id of the image the store holds under it, and a reference to no image is refused", async () => {
+	const listed = (await statePodman(["images", "--no-trunc", "--format", "{{.Repository}}:{{.Tag}} {{.ID}}"])).stdout.split("\n").map((line) => line.split(" "));
+	const resolved = await imageId(imageRef(IMAGE).unwrap(), hostEnv());
+
+	expect(resolved.isOk() ? `sha256:${resolved.value}` : resolved.error.message).toBe(listed.find(([name]) => name === IMAGE)?.[1] ?? "not listed");
+	expect((await imageId(imageRef("localhost/no-such-image:1").unwrap(), hostEnv())).isErr()).toBe(true);
 });
 
 const cli = (...args: string[]): string[] => [process.execPath, "src/cli.ts", ...args];

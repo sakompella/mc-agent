@@ -8,7 +8,8 @@ import * as gs from "@hegeldev/hegel/generators";
 import { type MainLoop, openMainLoop, TOOL_NAMES, type ToolName } from "../src/main-loop.ts";
 import type { TraceLine } from "../src/trace.ts";
 import { World } from "./sim/world.ts";
-import { hostEnv, readTrace, SIM_SET, type SimRuntime, simRuntime } from "./support.ts";
+import { hostEnv, readTrace, SIM_IMAGE_ID, SIM_SET, type SimRuntime, simRuntime } from "./support.ts";
+import { RATE_LIMIT_POLICY } from "../src/models/rate-limit.ts";
 
 type Call = ReturnType<typeof fauxToolCall>;
 
@@ -81,7 +82,7 @@ console.log("walked");
 const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, disabled: readonly ToolName[] = []): Promise<MainLoop> =>
 	openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv: () => hostEnv(t.runtime.layout.workspace), disabled });
 
-const ABOUT = { harness: "programming-agent", objective: "walk", set: SIM_SET, mainModel: "main", timeCapS: 60 } as const;
+const ABOUT = { harness: "programming-agent", objective: "walk", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] } } as const;
 
 describe("the main loop, with a scripted model, against the game simulator", () => {
 	test("its tools write, run, edit and read files; a chat message arrives while a job runs, and the job's end arrives as an event; the trace, the manifest and the records follow", async () => {
@@ -139,7 +140,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const { layout } = t.runtime;
 		const manifest = JSON.parse(readFileSync(layout.manifest, "utf8"));
 
-		expect(manifest).toMatchObject({ run: "run-1", status: "finished", harness: "programming-agent", mainModel: "main", objective: "walk", outcome: { ended: "stopped" }, models: {}, limits: { spendUsd: 5, modelCallsInFlight: 4, modelCallsInFlightPerExecution: 2, logRecords: 10_000, logBytes: 50_000_000, timeCapS: 60 }, switches: { heightGrid: false, crosshair: false, entities: false } });
+		expect(manifest).toMatchObject({ run: "run-1", status: "finished", harness: "programming-agent", mainModel: "main", objective: "walk", outcome: { ended: "stopped" }, models: {}, limits: { spendUsd: 5, modelCallsInFlight: 4, modelCallsInFlightPerExecution: 2, logRecords: 10_000, logBytes: 50_000_000, timeCapS: 60 }, switches: { heightGrid: false, crosshair: false, entities: false }, versions: { imageId: SIM_IMAGE_ID }, tools: { available: [...TOOL_NAMES], disabled: [] }, pause: RATE_LIMIT_POLICY });
 		expect(Date.parse(manifest.endedAt)).toBeGreaterThanOrEqual(Date.parse(manifest.startedAt));
 		expect(readFileSync(join(layout.savedWorkspace, "walk.ts"), "utf8")).toBe(WALK.replace("walked", "walked far"));
 		expect(readFileSync(layout.conversation, "utf8")).toContain(`[call program_run] {"program":"walk.ts"}`);

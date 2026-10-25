@@ -6,6 +6,7 @@ import { ContainerExecutionEnv } from "./container-env.ts";
 import { brokerSocketAt, hostPath, type ImageRef, workspaceUnder } from "./launcher.ts";
 import { type MainLoop, openMainLoop, type SandboxEnv, systemPrompt, type ToolName } from "./main-loop.ts";
 import type { Manifest } from "./manifest.ts";
+import { TOOL_NAMES } from "./tool-names.ts";
 import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from "./runtime.ts";
 
 /**
@@ -37,7 +38,7 @@ export const runAgent = async (options: AgentRun, onStarted: (control: { deliver
 
 	const runtime = await startRuntime({
 		...options,
-		about: { harness: "programming-agent", objective: options.objective, set: options.set, mainModel: options.model, timeCapS: options.seconds },
+		about: { harness: "programming-agent", objective: options.objective, set: options.set, mainModel: options.model, timeCapS: options.seconds, tools: { available: TOOL_NAMES, disabled: options.disabled } },
 		onRateLimit: { pause: limit.pause, resume: limit.resume, giveUp: () => end({ ended: "rate-limited" }) },
 	});
 

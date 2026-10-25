@@ -12,7 +12,7 @@ export type ProgramRun = Omit<RuntimeOptions, "about"> & { program: string; set:
  * `onStarted` gets a function that cancels the job. Resolves with the job's final record.
  */
 export const runProgram = async (options: ProgramRun, onStarted: (cancel: () => void) => void = () => undefined): Promise<Result<{ layout: RunLayout; record: JobRecord }, RuntimeFailed>> => {
-	const runtime = await startRuntime({ ...options, about: { harness: "program-run", objective: `program run ${basename(options.program)}`, set: options.set, mainModel: null, timeCapS: null } });
+	const runtime = await startRuntime({ ...options, about: { harness: "program-run", objective: `program run ${basename(options.program)}`, set: options.set, mainModel: null, timeCapS: null, tools: null } });
 
 	if (runtime.isErr()) return Result.err(runtime.error);
 	const { layout, program, stop } = runtime.value;

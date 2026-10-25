@@ -431,6 +431,18 @@ export const loadImage = async (tarball: string, env: NodeJS.ProcessEnv = proces
 	return output;
 };
 
+/** The id of the image `image` names in the store the launcher runs images from, after the checks of `checkPodman`. */
+export const imageId = async (image: ImageRef, env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> => {
+	const prepared = await preparePodman(env, stateRoot);
+
+	if (prepared.isErr()) return Result.err(prepared.error);
+	const output = await podmanOutput(prepared.value.podman, prepared.value.env, ["image", "inspect", "--format", "{{.Id}}", image]);
+
+	rmSync(prepared.value.configDir, { recursive: true, force: true });
+
+	return output.map((id) => id.trim());
+};
+
 /** Runs `command` as root of the user namespace the containers run in, through `podman unshare` with the launcher's environment, after the checks of `checkPodman`. Resolves with its stdout. */
 export const unshare = async (command: readonly string[], env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> => {
 	const prepared = await preparePodman(env, stateRoot);
