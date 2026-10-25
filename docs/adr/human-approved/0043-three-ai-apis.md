@@ -26,4 +26,4 @@ Agent code gets three AI APIs, kept separate:
 
 ## Evidence
 
-`docs/PROGRAMMING_AGENT.md`; the user's comments of 2026-10-22.
+The user's comments of 2026-10-22.

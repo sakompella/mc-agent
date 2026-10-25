@@ -5,7 +5,6 @@ Each file answers one question.
 | File | Question |
 | --- | --- |
 | [adr/](adr/README.md) | What was decided, and who approved it? |
-| [PROGRAMMING_AGENT.md](PROGRAMMING_AGENT.md) | What is the design of the agent? |
 | [STACK.md](STACK.md) | What are the server, client and bridge, and how do I watch it? |
 | [LIVE_TESTS.md](LIVE_TESTS.md) | How is the agent scored in the game? Results are in [results/](results/). |
 | [LOGS.md](LOGS.md) | What does a run log, where, and how long is it kept? |

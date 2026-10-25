@@ -6,7 +6,7 @@
 
 ## Context
 
-The earlier setup had two TypeScript harnesses. The goal-first one (`agent-ts/`, one rebuilt v0.1-style request per step) became the agent while the blocking one (`agent-ts-blocking/`) remained pending the user's decision. Live comparisons between them were mostly noise. The async agent replaced both: one long-lived conversation, mostly async tools, a movement controller and a GUI controller. It became the controller agent (`CONTEXT.md`), and the programming agent (`docs/PROGRAMMING_AGENT.md`, ADR-0042) later replaced it.
+The earlier setup had two TypeScript harnesses. The goal-first one (`agent-ts/`, one rebuilt v0.1-style request per step) became the agent while the blocking one (`agent-ts-blocking/`) remained pending the user's decision. Live comparisons between them were mostly noise. The async agent replaced both: one long-lived conversation, mostly async tools, a movement controller and a GUI controller. It became the controller agent (`CONTEXT.md`), and the programming agent (ADR-0042) later replaced it.
 
 ## Decision
 

@@ -2,7 +2,7 @@
 
 To check the stack, run a short live eval (`python -m liveeval early_game:3 --task table --seconds 60`). Historical setup notes remain in `docs/history/`.
 
-Current machine roles: the M4 is the client machine, server-box the server host, the M5 the inference host. Work lives almost entirely on server-box (`docs/PROGRAMMING_AGENT.md`, "Machines").
+Current machine roles: the M4 is the client machine, server-box the server host, the M5 the inference host. Work lives almost entirely on server-box (measurements: `docs/results/2026-10-19-hp-client-test.md`).
 
 The Paper server runs on `server-box` (NixOS, x86_64, on the tailnet), started over ssh with `server/run.sh` in `~/lamo/server/server`; there is no systemd unit there. See "Server on server-box". The M4 itself can host the server too, and the old VM (`mac-b-vm`, on the M5) is an unused fallback; "Switch the server host" says how to move. The hidden client runs on the M4 as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`, and joins the server over Tailscale. The agent runs on the M4 beside the client. The M5 currently runs user-approved Python inference in `~/sandbox`; this assignment is not a strict inference-host restriction.
 

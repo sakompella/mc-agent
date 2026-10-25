@@ -1,6 +1,6 @@
 # sandbox
 
-Where agent-written code runs, and the one process it may talk to (`docs/PROGRAMMING_AGENT.md`, ADR-0045): a launcher, a broker that drives the game for the run's programs, a pinned seccomp profile, the runtime that runs the REPL and jobs through them, `program run`, which runs one program as one job, and `agent`, the programming agent's main loop on that runtime. AI calls go through the broker and pi-ai, with the route credentials held outside the container. The SDK the programs import is `../mcsdk/`.
+Where agent-written code runs, and the one process it may talk to (ADR-0045): a launcher, a broker that drives the game for the run's programs, a pinned seccomp profile, the runtime that runs the REPL and jobs through them, `program run`, which runs one program as one job, and `agent`, the programming agent's main loop on that runtime. AI calls go through the broker and pi-ai, with the route credentials held outside the container. The SDK the programs import is `../mcsdk/`.
 
 It is a package at the repo root because it is the agent and its runtime, and it is TypeScript on bun, so it does not belong in `tools/` (shell and Python).
 

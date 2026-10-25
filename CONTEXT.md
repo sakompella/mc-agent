@@ -6,7 +6,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 - **lamo**: the agent's Minecraft player. A play on "LM" (language model). The name lives in `client/player_name.txt`.
 - **user**: the person who runs this project and approves decisions (see `docs/adr/human-approved/`). In the game they are just another **player**, and the agent may ignore them. _Avoid_: owner.
-- **client machine**, **server host**, **inference host**: the three machine roles. The client machine is the M4, the server host is server-box and the inference host is the M5. Work lives almost entirely on server-box unless a measurement shows a benefit elsewhere (`docs/PROGRAMMING_AGENT.md`, "Machines"). The server host is whichever machine `run/site.env` names (`RUNBOOK.md`).
+- **client machine**, **server host**, **inference host**: the three machine roles. The client machine is the M4, the server host is server-box and the inference host is the M5. Work lives almost entirely on server-box unless a measurement shows a benefit elsewhere (`RUNBOOK.md`). The server host is whichever machine `run/site.env` names (`RUNBOOK.md`).
 - **M4**: the MacBook Air that runs the Minecraft clients. Hostname `mac-a`. A laptop: it moves and its Wi-Fi drops.
 - **M5**: the MacBook Air that runs model inference when asked, only Python inference the user approved, in `~/sandbox`. Machine assignment is operational guidance, not a strict inference-host restriction.
 - **server-box**: an always-on Linux machine (NixOS, x86_64, 12 threads, 31 GB, no GPU for ML, on the tailnet) that is the server host. All our files there live under `~/lamo`. Clients run there through the Linux launcher (`client/linux/run.sh`).
@@ -25,7 +25,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 ## The agent
 
-- **agent**: the program that turns frames into input: the **programming agent** (`sandbox/`, `docs/PROGRAMMING_AGENT.md`), the only agent. **v0.1** is the tagged version, `v0.1`: the Python loop with one model, Claude Sonnet 5.5, doing everything.
+- **agent**: the program that turns frames into input: the **programming agent** (`sandbox/`), the only agent. **v0.1** is the tagged version, `v0.1`: the Python loop with one model, Claude Sonnet 5.5, doing everything.
 - **controller agent**: the agent before the programming agent: a mind that gave instructions to controllers which chose each input. It is at tag `controller-agent-final` (`agent-ts/`); the results in `docs/results/` from before then measure it. _Avoid_: old agent.
 - **player**: a human playing Minecraft (for example the user joining the server). The AI is **the agent**, never "the player"; its in-game character is `lamo`.
 - **harness**: the loop around the model: the programming agent's main loop (`sandbox/src/main-loop.ts`). The goal-first and blocking harnesses are at tag `harnesses-final` (ADR-0020), and the Python harness at tag `v0.1`.
@@ -46,7 +46,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 ## The programming agent
 
-- **programming agent**: the agent that writes and runs its own TypeScript programs (`docs/PROGRAMMING_AGENT.md`, ADR-0042 to ADR-0045).
+- **programming agent**: the agent that writes and runs its own TypeScript programs (ADR-0042 to ADR-0045).
 
 - **program**: a TypeScript file the agent writes and saves in its workspace, then runs with `bun run` from `bash`.
 - **bash command**: one call of the main loop's `bash` tool, with its own id and log file. It answers inline if it ends within 60 s, else `running, id N`, and its end then arrives as an event. `async: true` answers at once.

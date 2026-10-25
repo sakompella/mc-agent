@@ -1,6 +1,6 @@
 # mcsdk
 
-The SDK agent-written programs import inside the sandbox (`docs/PROGRAMMING_AGENT.md`, ADR-0042). It talks only to the broker, on `/run/broker.sock` (or `MCSDK_BROKER`), as the execution named by `MCSDK_TOKEN`. The launcher mounts this directory read-only at `/node_modules/mcsdk`, and at `/docs` the documentation the runtime generates from it: this README and, in `api/`, the declarations of `src/index.ts` with their doc comments. The SDK has no external dependencies and needs no `bun install`, on the host or in the container. The host broker installs its own dependencies in `sandbox/` as described in `sandbox/README.md`.
+The SDK agent-written programs import inside the sandbox (ADR-0042). It talks only to the broker, on `/run/broker.sock` (or `MCSDK_BROKER`), as the execution named by `MCSDK_TOKEN`. The launcher mounts this directory read-only at `/node_modules/mcsdk`, and at `/docs` the documentation the runtime generates from it: this README and, in `api/`, the declarations of `src/index.ts` with their doc comments. The SDK has no external dependencies and needs no `bun install`, on the host or in the container. The host broker installs its own dependencies in `sandbox/` as described in `sandbox/README.md`.
 
 ```ts
 import { mcsdk } from "mcsdk";
