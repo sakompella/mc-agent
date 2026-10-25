@@ -14,7 +14,7 @@ import { Game, programmingBridgePort } from "../src/game.ts";
 import { BridgePort } from "../src/bridge/bridge-port.ts";
 import { PNG } from "pngjs";
 import { ActionOutcomeSchema, parseSandboxRequest, PROTOCOL_VERSION, SANDBOX_KINDS } from "../src/protocol.ts";
-import { openTraceFile, type TraceLine } from "../src/trace.ts";
+import { type Json, openTraceFile, type TraceLine } from "../src/trace.ts";
 import { rawConnection, rawExecution, type SimRun, simRun, tempRun } from "./support.ts";
 
 /** One lease of a hold, in milliseconds: the longest the mod keeps keys held without a renewal. */
@@ -156,6 +156,112 @@ describe("the broker on real sockets, against the game simulator", () => {
 		await waitUntil(() => run.lines().some((line) => line.kind === "execution" && line.execution === execution));
 		expect(run.lines().find((line) => line.kind === "execution" && line.execution === execution)).toMatchObject({ parent: "bash-span", attrs: { program: "/work/walk.ts", spendUsd: 0 } });
 		second.socket.end();
+	});
+
+	test("repeated refusals close only the offending execution and bound its trace", async () => {
+		const connection = await rawExecution(run.layout.socket);
+		const other = await rawExecution(run.layout.socket);
+		const requests = ["move", "observe", "invalid"];
+
+		for (let i = 0; i < 32; i++) {
+			const kind = requests[i % requests.length];
+			const fields: Record<string, Json> = kind === "move" ? { forward: 1, strafe: 0, durationMs: 1 } : kind === "observe" ? { reads: ["crosshair"] } : {};
+
+			expect(await connection.send({ id: `refusal-${i}`, kind: kind ?? "invalid", ...fields })).toMatchObject({ ok: false });
+		}
+
+		expect(await connection.send({ id: "capped", kind: "ping" })).toMatchObject({ ok: false, error: { code: "busy" } });
+		await connection.closed;
+		expect(await other.send({ id: "ok", kind: "ping" })).toMatchObject({ ok: true });
+		await waitUntil(() => run.lines().some((line) => line.kind === "execution" && line.execution === connection.execution));
+		const lines = run.lines().filter((line) => line.execution === connection.execution);
+
+		expect(lines.filter((line) => line.name === "execution.rate-limit")).toHaveLength(1);
+		expect(lines.find((line) => line.kind === "execution")?.attrs).toMatchObject({ requests: 34, refusals: 33 });
+		other.socket.end();
+	});
+
+	test.each(["log", "game"])("the SDK returns Busy for a rate-limited %s call, then ClientGone", async (kind) => {
+		const sdk = await run.control();
+
+		await sdk.core.releaseControl();
+
+		for (let i = 0; i < 32; i++) expect(await sdk.core.move({ forward: 1, strafe: 0, durationMs: 1 })).toMatchObject({ ok: false, error: { kind: "NoControl" } });
+		const call = () => kind === "log" ? sdk.log.info("probe.capped") : sdk.core.move({ forward: 1, strafe: 0, durationMs: 1 });
+
+		expect(await call()).toEqual({ ok: false, error: { kind: "Busy", phase: "dispatch" } });
+		expect(await call()).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
+	});
+
+	test("the refusal window resets without disconnecting the execution", async () => {
+		const connection = await rawExecution(run.layout.socket);
+
+		for (let i = 0; i < 32; i++) expect(await connection.send({ id: `refused-${i}`, kind: "invalid" })).toMatchObject({ ok: false });
+		await Bun.sleep(1050);
+		expect(await connection.send({ id: "after-window", kind: "ping" })).toMatchObject({ ok: true });
+		connection.socket.end();
+		await connection.closed;
+	});
+
+	test("a bash command keeps the newest pending call, omits completed calls, and retains a call at hang-up", async () => {
+		const isolated = await simRun();
+		const parent = "bash-pending-test";
+
+		isolated.broker.bashCalls.start(parent);
+		const connection = await rawExecution(isolated.layout.socket, { parent });
+		const other = await rawExecution(isolated.layout.socket, { parent });
+
+		expect(await connection.send({ id: "done", kind: "ping" })).toMatchObject({ ok: true });
+		expect(await connection.send({ id: "first", kind: "events.read", cursor: null, waitMs: 500 })).toMatchObject({ ok: true });
+		expect(isolated.broker.bashCalls.end(parent)).toBeNull();
+		isolated.broker.bashCalls.start(parent);
+		const cursor = await connection.send({ id: "head", kind: "events.read", cursor: null });
+		// SAFETY: the real broker answers events.read with its current cursor.
+		const head = (cursor.result as { cursor: number }).cursor;
+		const pending = connection.send({ id: "pending", kind: "events.read", cursor: head, waitMs: 500 });
+
+		await Bun.sleep(20);
+		other.socket.write(`${JSON.stringify({ id: "newest", kind: "events.read", cursor: head, waitMs: 500 })}\n`);
+
+		await Bun.sleep(20);
+		expect(isolated.broker.bashCalls.end(parent)).toMatchObject({ request: "newest", execution: other.execution });
+		isolated.broker.bashCalls.start(parent);
+		other.socket.end();
+		await other.closed;
+		expect(isolated.broker.bashCalls.end(parent)).toMatchObject({ request: "newest", execution: other.execution });
+		await pending;
+		connection.socket.end();
+		await connection.closed;
+		await isolated.stop();
+	});
+
+	test("execution counters count UTF-8 request and response bytes, including hello", async () => {
+		const connection = rawConnection(run.layout.socket);
+
+		const messages: Record<string, Json>[] = [
+			{ id: "hello", kind: "hello", protocol: PROTOCOL_VERSION },
+			{ id: "log", kind: "log", event: "counter", fields: { text: "雪" } },
+			{ id: "refused", kind: "unknown" },
+		];
+
+		let responseBytes = 0;
+		let execution: unknown;
+
+		for (const message of messages) {
+			const response = await connection.send(message);
+
+			if (message.kind === "hello") {
+				// SAFETY: the real broker answers a valid hello with its execution id.
+				execution = (response.result as { execution: string }).execution;
+			}
+
+			responseBytes += Buffer.byteLength(JSON.stringify(response)) + 1;
+		}
+
+		connection.socket.end();
+		await connection.closed;
+		await waitUntil(() => run.lines().some((line) => line.kind === "execution" && line.execution === execution));
+		expect(run.lines().find((line) => line.kind === "execution" && line.execution === execution)?.attrs).toMatchObject({ requests: 3, refusals: 1, requestBytes: messages.reduce((bytes, message) => bytes + Buffer.byteLength(JSON.stringify(message)) + 1, 0), responseBytes });
 	});
 
 	test("observe gives the newest frame and the screen; a helper read is off", async () => {

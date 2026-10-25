@@ -127,15 +127,17 @@ describe("the podman command line", () => {
 			const spec = { ...specOf(workspace, docs, sdk, socket, "img", tc.draw(gs.arrays(gs.text(), { maxSize: 5 }))), interactive: tc.draw(gs.booleans()) };
 			const name = newContainerName();
 
-			const masked = flagsBeforeImage(spec, path(configDir), name).map((arg) =>
-				arg
-					.replace(spec.workspace, "/h/workspace")
-					.replace(spec.docs, "/h/docs")
-					.replace(spec.sdk, "/h/sdk")
-					.replace(spec.brokerSocket, "/h/broker.sock")
-					.replace(configDir, "/h/podman")
-					.replace(name, CANON_NAME),
-			);
+			const replacements = new Map([
+				[spec.workspace, "/h/workspace"],
+				[spec.docs, "/h/docs"],
+				[spec.sdk, "/h/sdk"],
+				[spec.brokerSocket, "/h/broker.sock"],
+				[configDir, "/h/podman"],
+				[name, CANON_NAME],
+			]);
+
+			const pattern = new RegExp([...replacements.keys()].sort((a, b) => b.length - a.length).map(RegExp.escape).join("|"), "g");
+			const masked = flagsBeforeImage(spec, path(configDir), name).map((arg) => arg.replace(pattern, (match) => replacements.get(match) ?? match));
 
 			expect(masked).toEqual(flagsBeforeImage({ ...CANON, interactive: spec.interactive, command: spec.command }, CANON_CONFIG, CANON_NAME));
 		});

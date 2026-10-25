@@ -32,11 +32,13 @@ import { type Json, spanId, type Trace, type TraceLine } from "./trace.ts";
 
 const MAX_LINE_CHARS = 64 * 1024;
 
+export type InFlightCall = { execution: string; request: string; kind: string; span: string; start: string };
+
 /**
  * One connection from the sandbox that said `hello`: a process the agent started. `span` is the execution's span; every request of the execution hangs under it.
  * `claimedParent` and `program` are what the process said of itself in `hello`, claims from inside the sandbox that only label the trace; `source` names the program's source as a blob.
  */
-type Execution = { id: string; span: string; claimedParent: string | null; program: string | null; source: string | null; startedAt: string; ended: boolean; capability: "main" | "fork"; fork: string | null; socket: Socket; said: number; modelCalls: Set<Promise<unknown>> };
+type Execution = { id: string; span: string; claimedParent: string | null; program: string | null; source: string | null; startedAt: string; ended: boolean; capability: "main" | "fork"; fork: string | null; socket: Socket; said: number; modelCalls: Set<Promise<unknown>>; usage: { requests: number; refusals: number; requestBytes: number; responseBytes: number }; refusals: { since: number; count: number }; inFlight: Map<string, InFlightCall>; calls: Set<Promise<void>> };
 
 type Connection = { socket: Socket; capability: "main" | "fork"; execution: Execution | null };
 
@@ -69,7 +71,7 @@ export type BrokerOptions = {
 export class BrokerNotStarted extends TaggedError("BrokerNotStarted")<{ message: string }> {}
 
 /** `stop` ends the executions, gives up the game's control session and closes the sockets, each step whatever became of the others; it answers the steps that failed, and a second call answers the same. */
-export type Broker = { recordForkParent: (parent: string, fork: string) => void; stop: () => Promise<StepFailure[]> };
+export type Broker = { bashCalls: { start: (span: string) => void; end: (span: string) => InFlightCall | null }; recordForkParent: (parent: string, fork: string) => void; stop: () => Promise<StepFailure[]> };
 
 const refusalOf = <Results>(id: string | null, error: Refusal): Response<Results> => ({ id, ok: false, error });
 
@@ -176,6 +178,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 	const executions = new Map<string, Execution>();
 	const forkParents = new Map<string, string>();
+	const bashCalls = new Map<string, InFlightCall | null>();
 	const connections = new WeakMap<Socket, Connection>();
 
 	const control = new Ownership<Execution>(game);
@@ -224,8 +227,6 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		const ok = <K extends keyof SandboxResults>(result: SandboxResults[K]) => ({ id, ok: true as const, result });
 		const { execution, socket } = connection;
 
-		if (execution?.ended === true) return refused(id, { code: "execution-ended", message: "this execution has ended" }, request.kind);
-
 		if (request.kind === "ping") return { response: ok<"ping">({ pong: true }), kind: "event", name: "ping", status: "ok", attrs: {} };
 
 		if (request.kind === "hello") {
@@ -233,7 +234,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 			if (request.protocol !== PROTOCOL_VERSION) return refused(id, { code: "bad-request", message: `this broker speaks protocol ${PROTOCOL_VERSION}`, field: "/protocol" }, "hello");
 			const source = request.program?.source ?? null;
-			const started: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), claimedParent: request.parent ?? null, program: request.program?.path ?? null, source: source === null ? null : (options.blob?.(source) ?? null), startedAt: now().toISOString(), ended: false, capability: connection.capability, fork: connection.capability === "fork" ? (forkParents.get(request.parent ?? "") ?? null) : null, socket, said: 0, modelCalls: new Set() };
+			const started: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), claimedParent: request.parent ?? null, program: request.program?.path ?? null, source: source === null ? null : (options.blob?.(source) ?? null), startedAt: now().toISOString(), ended: false, capability: connection.capability, fork: connection.capability === "fork" ? (forkParents.get(request.parent ?? "") ?? null) : null, socket, said: 0, modelCalls: new Set(), usage: { requests: 0, refusals: 0, requestBytes: 0, responseBytes: 0 }, refusals: { since: now().getTime(), count: 0 }, inFlight: new Map(), calls: new Set() };
 
 			executions.set(started.id, started);
 			connection.execution = started;
@@ -345,24 +346,83 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		const start = now().toISOString();
 		const span = spanId();
 		const request = parseSandboxRequest(line);
-		const answered = request.isOk() ? await answer(request.value, connection, span) : refused<SandboxResults>(request.error.id, refusalFields(request.error), "request");
-		const { execution } = connection;
-		const traced = write({ execution: execution?.id ?? null, span, parent: execution?.span ?? null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs });
-		const response = traced || answered.kind !== "log" ? answered.response : refusalOf(answered.response.id, { code: "trace-failed", message: "the trace file could not be written" });
+		const before = connection.execution;
 
-		return `${JSON.stringify(response)}\n`;
+		if (before?.ended === true) return "";
+
+		if (before !== null) {
+			const at = now().getTime();
+
+			if (at - before.refusals.since >= RESOURCE_LIMITS.brokerRefusalWindowMs) before.refusals = { since: at, count: 0 };
+
+			if (before.refusals.count >= RESOURCE_LIMITS.brokerRefusalsPerWindow) {
+				const response = `${JSON.stringify(refusalOf(request.isOk() ? request.value.id : request.error.id, { code: "busy", message: "this execution exceeded the refusal rate limit; connection closed" }))}\n`;
+
+				before.usage.requests++;
+				before.usage.refusals++;
+				before.usage.requestBytes += Buffer.byteLength(line) + 1;
+				before.usage.responseBytes += Buffer.byteLength(response);
+				write({ execution: before.id, span, parent: before.span, kind: "event", name: "execution.rate-limit", start, end: start, status: "refused", attrs: { code: "busy", message: "this execution exceeded the refusal rate limit; connection closed" } });
+				socket.write(response);
+				void end(before);
+
+				return "";
+			}
+
+			if (request.isOk()) before.inFlight.set(span, { execution: before.id, request: request.value.id, kind: request.value.kind, span, start });
+		}
+
+		const settled = Promise.withResolvers<void>();
+
+		before?.calls.add(settled.promise);
+
+		try {
+			const answered = request.isOk() ? await answer(request.value, connection, span) : refused<SandboxResults>(request.error.id, refusalFields(request.error), "request");
+
+			const { execution } = connection;
+			const traced = write({ execution: execution?.id ?? null, span, parent: execution?.span ?? null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs });
+			const response = traced || answered.kind !== "log" ? answered.response : refusalOf(answered.response.id, { code: "trace-failed", message: "the trace file could not be written" });
+
+			const encoded = `${JSON.stringify(response)}\n`;
+
+			if (execution !== null) {
+				execution.usage.requests++;
+				execution.usage.requestBytes += Buffer.byteLength(line) + 1;
+				execution.usage.responseBytes += Buffer.byteLength(encoded);
+
+				if (!response.ok || answered.status === "error" || answered.status === "unknown") {
+					execution.usage.refusals++;
+					execution.refusals.count++;
+				}
+			}
+
+			return encoded;
+		} finally {
+			before?.inFlight.delete(span);
+			settled.resolve();
+			before?.calls.delete(settled.promise);
+		}
 	};
 
-	/** Ends an execution: its control, if it held it, is freed at once and its connection is closed; its span is written once its model calls settled, with what its paid ones cost. */
+	/** Ends an execution: its control, if it held it, is freed at once and its connection is closed; its span is written once all in-flight calls settle, with request and byte counters and what its paid model calls cost. */
 	const end = async (execution: Execution): Promise<void> => {
 		if (execution.ended) return;
 		execution.ended = true;
+		const pending = [...execution.inFlight.values()].at(-1) ?? null;
+		const parent = execution.claimedParent;
+
+		if (parent !== null && bashCalls.has(parent) && pending !== null) {
+			const previous = bashCalls.get(parent);
+
+			if (previous == null || pending.start >= previous.start) bashCalls.set(parent, pending);
+		}
+
 		forks.cancel(execution.id);
 		executions.delete(execution.id);
 		await control.revoke(execution);
 		execution.socket.end(`${JSON.stringify(refusalOf(null, { code: "execution-ended", message: "this execution has ended" }))}\n`);
-		await Promise.all(execution.modelCalls);
-		write({ execution: execution.id, span: execution.span, parent: execution.claimedParent, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: { socket: execution.capability, fork: execution.fork, program: execution.program, source: execution.source, spendUsd: options.ai?.spentOn(execution.id) ?? 0 } });
+		await Promise.all([...execution.modelCalls, ...execution.calls]);
+		write({ execution: execution.id, span: execution.span, parent: execution.claimedParent, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: { socket: execution.capability, fork: execution.fork, program: execution.program, source: execution.source, spendUsd: options.ai?.spentOn(execution.id) ?? 0, ...execution.usage } });
 	};
 
 	const answerRuntime = async (request: RuntimeRequest): Promise<Answered<RuntimeResults>> => {
@@ -460,6 +520,22 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				});
 
 	return Result.ok({
+		bashCalls: {
+			start: (span) => { bashCalls.set(span, null); },
+			end: (span) => {
+				let last = bashCalls.get(span) ?? null;
+
+				for (const execution of executions.values()) {
+					if (execution.claimedParent !== span) continue;
+
+					for (const pending of execution.inFlight.values()) if (last === null || pending.start >= last.start) last = pending;
+				}
+
+				bashCalls.delete(span);
+
+				return last;
+			},
+		},
 		recordForkParent: (parent, fork) => { forkParents.set(parent, fork); },
 		stop: once(() =>
 			runSteps([

@@ -88,7 +88,7 @@ Keep the workspace and `control/` apart: only the workspace is mounted, so the t
 
 `startRuntime` (`src/runtime.ts`) makes the run's directory, takes the game's control session and starts the broker. Agent code runs as processes in sandbox containers: the main conversation's and each fork's (`src/container-env.ts`), or `program run`'s. Every process that connects to the broker is an execution of its own, with its trace span, its logs, its spend and the program's source (the broker's sandbox socket, below). All go through the one broker and the one workspace. Nothing holds control until an execution takes it through the SDK; the runtime only pauses and resumes it, on the runtime socket.
 
-The host reads the workspace only to save it when the run stops (`src/copy-tree.ts`) and to read an image file an AI call names (`src/workspace-image.ts`, under "AI routes"), and neither follows a link or opens anything but a regular file. An execution's source comes from its own `hello`, since a file in the workspace may be a symlink the program planted.
+The host reads the workspace only to save it when the run stops (`src/copy-tree.ts`) and to read an image file an AI call names (`src/workspace-image.ts`, under "AI routes"), and neither follows a link or opens anything but a regular file. An execution's source comes from its own `hello`, since a file in the workspace may be a symlink the program planted. The finished execution trace span includes `requests`, `refusals`, `requestBytes` and `responseBytes`. These count hello and every complete nonblank request line after it, including invalid requests. Bytes are UTF-8 JSON lines including their newline, before the transport response-size limit; the final unsolicited hang-up message is excluded.
 
 ## Stop and reconcile
 
@@ -218,7 +218,7 @@ Every request and its answer, refusals included, is one line of `control/trace.j
 
 The set is closed. The broker offers no request that starts a process or a container, and it must not import one. Only the launcher starts containers. To add a kind, add its schema to `protocol.ts`, its result to `SandboxResults` or `RuntimeResults`, and a case to the broker's `answer` or `answerRuntime`; the compiler flags a missing case or result.
 
-Logs and runtime-submitted spans (`trace.write`) share a per-run cap of 10,000 records and 50 MB (50,000,000 bytes) of UTF-8 JSON text. A log counts its `{level, event, fields}` payload, with absent fields counted as `{}`; a submitted span counts its `line`. A request that would exceed either cap is refused with `quota` before its content is recorded. Refused requests consume no quota. Automatic request and refusal trace lines do not count toward these limits. The manifest records the caps as `limits.logRecords` and `limits.logBytes`. Connection counts are not yet limited.
+Logs and runtime-submitted spans (`trace.write`) share a per-run cap of 10,000 records and 50 MB (50,000,000 bytes) of UTF-8 JSON text. A log counts its `{level, event, fields}` payload, with absent fields counted as `{}`; a submitted span counts its `line`. A request that would exceed either cap is refused with `quota` before its content is recorded. Refused requests consume no quota. Automatic request and refusal trace lines do not count toward these limits. Each execution permits 32 refusals in a fixed 1000 ms window. A later request in that window gets `busy`, closes that connection and releases its control; other executions are unaffected. Protocol refusals and failed action outcomes count alike. The window resets on the first request after it expires. The broker records the disconnect reason in an `execution.rate-limit` trace event. The manifest records the refusal limits in `limits.resources` and the log caps as `limits.logRecords` and `limits.logBytes`. Connection counts are not yet limited.
 
 ## Tests
 
@@ -252,7 +252,9 @@ Each command has one record, `records/bash/ID.json` (`BashRecord` in `src/bash.t
 | `log` | the log's path in the sandbox, `/work/.bash/ID.log` |
 | `startedAt` | when it started |
 | `sourceRevision` | the workspace's source revision at the start; null until the main loop records file revisions |
-| `end` | null while it runs; else `{at, status, tail, event}` |
+| `end` | null while it runs; else `{at, status, tail, event, lastInFlight}` |
+
+`lastInFlight` is null when no pending call was seen, otherwise `{execution, request, kind, span, start}` for the newest SDK request still pending at execution hang-up or command end. End events and inline answers include that call after the status. Completed calls are omitted. The parent link is the execution's claim, not trusted process ancestry.
 
 `status` is `{kind: "exited", code}` (a signal shows as 128 + its number), `timed-out`, `aborted` (the call waiting on it was aborted), `run-ended` (the main loop stopped while it ran), `{kind: "failed", message}` (the environment failed, its container crashed for one) or `interrupted` (the runtime died first, and `reconcile` wrote the end). `event` says whether its end went into the conversation as an event: the end is written with `event` false, and again with it true once the event was submitted, so a stop that drops the event leaves it false. A record whose runtime died keeps `end` null until `reconcile` writes it. Executions are recorded apart from commands: a command may start several, or none. When a command ends, a `bash` trace span from its start to its end hangs under its tool call, with its id, mode, log, status, exit code and `event`.
 

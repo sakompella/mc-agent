@@ -2,6 +2,7 @@ import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/conte
 import type { ExecutionEnv, ExecutionError, Result, ShellExecResult } from "@earendil-works/pi-durable/env";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { InFlightCall } from "./broker.ts";
 import type { Runtime } from "./runtime.ts";
 import { spanId } from "./trace.ts";
 
@@ -31,7 +32,7 @@ export type BashRecord = {
 	timeoutS: number | null;
 	startedAt: string;
 	sourceRevision: string | null;
-	end: { at: string; status: BashStatus; tail: string; event: boolean } | null;
+	end: { at: string; status: BashStatus; tail: string; event: boolean; lastInFlight: InFlightCall | null } | null;
 };
 
 export type EndedBash = BashRecord & { end: NonNullable<BashRecord["end"]> };
@@ -65,7 +66,7 @@ export const statusText = (status: BashStatus, timeoutS: number | null): string 
 	}
 };
 
-export const endedText = ({ end, log, timeoutS }: EndedBash): string => `${statusText(end.status, timeoutS)}. Output (tail of ${log}):\n${end.tail}`;
+export const endedText = ({ end, log, timeoutS }: EndedBash): string => `${statusText(end.status, timeoutS)}.${end.lastInFlight == null ? "" : ` Last in-flight call: ${end.lastInFlight.kind} (request ${end.lastInFlight.request}, execution ${end.lastInFlight.execution}, started ${end.lastInFlight.start}).`} Output (tail of ${log}):\n${end.tail}`;
 
 const RUN_END = "run-end";
 
@@ -110,7 +111,7 @@ const logTail = async (env: ExecutionEnv, path: string): Promise<string> => {
  * whatever the command leaves running when it ends. A command that answers `running` is no longer the call's: it ends by itself, by `kill`, by its timeout or at `stop`,
  * and then `ended` hears it, once, and answers whether it put the end into the conversation. A call waits at most `waitMs` for its answer, log and record included.
  */
-export const openBashCommands = (options: { records: string; waitMs: number; trace: Runtime["trace"]; started?: (record: BashRecord) => void; ended: (record: EndedBash) => Promise<boolean> }): BashCommands => {
+export const openBashCommands = (options: { records: string; waitMs: number; trace: Runtime["trace"]; lastInFlight?: (span: string) => InFlightCall | null; started?: (record: BashRecord) => void; ended: (record: EndedBash) => Promise<boolean> }): BashCommands => {
 	const running = new Map<number, { controller: AbortController; done: Promise<void> }>();
 	let last = 0;
 
@@ -138,8 +139,9 @@ export const openBashCommands = (options: { records: string; waitMs: number; tra
 		const done = env.exec(script, { env: { MCSDK_PARENT: record.span }, inheritEnv: true, timeout: args.timeout }, withAbortSignal(controller.signal, BACKGROUND_CONTEXT)).then(async (result): Promise<void> => {
 			const at = new Date().toISOString();
 			const status = statusOf(result, controller.signal);
+			const lastInFlight = options.lastInFlight?.(record.span) ?? null;
 			const tail = await logTail(env, record.log);
-			const ended: EndedBash = { ...record, end: { at, status, tail, event: false } };
+			const ended: EndedBash = { ...record, end: { at, status, tail, event: false, lastInFlight } };
 
 			write(ended);
 

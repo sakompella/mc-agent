@@ -78,7 +78,7 @@ const walker = (socket: string) => {
 
 			moves.push(moved.ok ? "ok" : moved.error.kind);
 
-			if (!moved.ok) await Bun.sleep(20);
+			if (!moved.ok) await Bun.sleep(50);
 		}
 	})();
 

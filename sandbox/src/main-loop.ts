@@ -231,7 +231,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		return restarting;
 	};
 
-	const bash = openBashCommands({ records: runtime.layout.bash, waitMs: options.bashWaitMs ?? BASH_WAIT_MS, trace: runtime.trace, started: (record) => {
+	const bash = openBashCommands({ records: runtime.layout.bash, waitMs: options.bashWaitMs ?? BASH_WAIT_MS, trace: runtime.trace, lastInFlight: runtime.bashCalls.end, started: (record) => {
+		runtime.bashCalls.start(record.span);
 		const conversation = bashConversations.get(record.parent);
 		const task = conversation === undefined ? undefined : forkTasks.get(conversation);
 

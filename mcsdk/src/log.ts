@@ -22,6 +22,7 @@ export const logMember = (send: (request: LogRequest) => Promise<{ ok: true; res
 
 		switch (answer.error.code) {
 			case "bad-request": return { ok: false, error: { kind: "BadArgument", phase: "validation", field: (answer.error.field ?? "").replace(/^\//, ""), message: answer.error.message } };
+			case "busy": return { ok: false, error: { kind: "Busy", phase: "dispatch" } };
 			case "quota": return { ok: false, error: { kind: "Quota", message: answer.error.message } };
 			case "client-gone": return { ok: false, error: { kind: "ClientGone", phase: "dispatch" } };
 			case "execution-ended": return { ok: false, error: { kind: "Cancelled", phase: "ownership", reason: "control-lost" } };

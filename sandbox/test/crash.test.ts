@@ -111,13 +111,13 @@ const settledTwice = async (t: ReturnType<typeof cliRun>, first: { code: number;
 	expect(t.bashRecords().every((record) => record.end !== null)).toBe(true);
 	expect(t.bridge.held).toEqual([]);
 	const manifestBytes = readFileSync(t.layout.manifest, "utf8");
-	const traceBytes = readFileSync(t.layout.trace, "utf8");
+	const traceBytes = existsSync(t.layout.trace) ? readFileSync(t.layout.trace, "utf8") : null;
 	const second = await t.reconcile();
 
 	expect(second.code).toBe(0);
 	expect(second.report).toMatchObject({ containers: [], bash: [], executions: [], manifest: first.report.manifest === "running" ? "interrupted" : first.report.manifest });
 	expect(readFileSync(t.layout.manifest, "utf8")).toBe(manifestBytes);
-	expect(readFileSync(t.layout.trace, "utf8")).toBe(traceBytes);
+	expect(existsSync(t.layout.trace) ? readFileSync(t.layout.trace, "utf8") : null).toBe(traceBytes);
 };
 
 describe.skipIf(skip !== null)(skip === null ? "a runtime killed with SIGKILL, then reconciled" : `a runtime killed with SIGKILL, then reconciled [SKIPPED: ${skip}]`, () => {

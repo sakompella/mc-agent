@@ -9,7 +9,7 @@ import { Value } from "typebox/value";
 import { AiConfig, aiLimits, configuredAiOptions } from "./ai-config.ts";
 import { type AiOptions, createAi } from "./ai.ts";
 import { RESOURCE_LIMITS } from "./resource-limits.ts";
-import { startBroker } from "./broker.ts";
+import { type Broker, startBroker } from "./broker.ts";
 import type { EventStream } from "./events.ts";
 import { createForks, type Forks } from "./fork.ts";
 import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
@@ -128,6 +128,7 @@ export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; p
 export type Runtime = {
 	readonly layout: RunLayout;
 	readonly forks: Forks;
+	readonly bashCalls: Broker["bashCalls"];
 	recordForkParent(parent: string, fork: string): void;
 	forkAnswer(fork: string, answer: Extract<RuntimeRequest, { kind: "fork.answer" }>["answer"]): Promise<void>;
 	/** The run's event journal, as the broker keeps it. */
@@ -341,6 +342,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	return Result.ok({
 		layout,
 		forks,
+		bashCalls: broker.value.bashCalls,
 		recordForkParent: broker.value.recordForkParent,
 		forkAnswer: async (fork, answer) => { await ask<"fork.answer">({ kind: "fork.answer", fork, answer }); },
 		events: game.events,

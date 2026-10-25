@@ -23,10 +23,12 @@ A game action (`move`, `look`, `interact`, `gui.click`, `say`, `stop`) resolves 
 | `NoControl` | ownership | this execution does not hold control |
 | `StaleCommand` | ownership | the broker refused the input as older than its fence |
 | `StaleScreen` | application | the screen a `gui.click` was chosen on is gone |
-| `Busy` | dispatch | the input could not be sent in time |
+| `Busy` | dispatch | the input could not be sent in time, or this execution exceeded the refusal rate limit |
 | `ClientGone` | dispatch | the game client or the broker does not answer |
 | `ApplicationUnknown` | application | the input may or may not have been applied; `command` names it |
 | `Cancelled` | ownership | another execution took control (`preempted`) or this one lost it (`control-lost`) |
+
+Each execution permits 32 refusals in a fixed 1000 ms window. The next request in that window returns `Busy`, disconnects the execution and releases its control. Protocol refusals and failed game action outcomes count alike. The SDK does not reconnect; all later calls return `ClientGone`. Other executions are unaffected.
 
 Only one execution holds control at a time: the one that took it last with `core.takeControl()`. Nothing holds control until a program takes it. Losing control, to another taker, by `core.releaseControl()` or by the holder ending, ends the holder's input in flight and releases its keys; its later game actions are `NoControl`. `say` holds no key and needs no control. While the run is paused for a model rate limit, no execution holds control: the holder's input in flight ends and its keys are released, its game actions are `NoControl`, and control comes back to it when the pause ends.
 
@@ -82,7 +84,7 @@ Both calls return `{ ok: true, value }` or `{ ok: false, error: { kind, message 
 
 `log.info(event, fields?)`, `log.warn(event, fields?)` and `log.error(event, fields?)` write structured events through the broker. They require no game control. Each event is traced with its execution and appears in the run viewer.
 
-An event name matches `[a-z][a-z0-9_.-]{0,63}`. Fields contain at most 32 keys of at most 64 characters, with string, finite number, boolean or null values. `level` is reserved for the severity in the trace. Calls return `{ ok: true, value: { span } }` or an error outcome with `BadArgument`, `Quota`, `ClientGone` or `Cancelled`. Logs share the run's 10,000-record and 50 MB quota with runtime-submitted spans.
+An event name matches `[a-z][a-z0-9_.-]{0,63}`. Fields contain at most 32 keys of at most 64 characters, with string, finite number, boolean or null values. `level` is reserved for the severity in the trace. Calls return `{ ok: true, value: { span } }` or an error outcome with `BadArgument`, `Quota`, `Busy`, `ClientGone` or `Cancelled`. Logs share the run's 10,000-record and 50 MB quota with runtime-submitted spans.
 
 The default model aliases for `llm.generate` are `haiku`, `sonnet` and `opus`, on the Claude 5.5 routes. `main` also names Opus. A run may supply a different alias table.
 

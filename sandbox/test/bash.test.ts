@@ -96,6 +96,26 @@ describe("bash in the main loop, on a host environment", () => {
 		await t.stop();
 	}, 60_000);
 
+	test("a killed program's bash end event preserves its pending SDK call", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		t.write("waiting.ts", 'import { mcsdk } from "mcsdk"; await mcsdk.core.takeControl(); await mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 30000 });');
+		const model = scriptedModel((heard) => heard === "User message: go" ? [fauxToolCall("bash", { command: "bun run waiting.ts", async: true })] : heard === "User message: kill" ? [fauxToolCall("bash", { command: "pkill -f '^bun run waiting.ts$'" })] : []);
+		const loop = await open(t, model, () => hostEnv(t.runtime.layout.workspace, t.runtime.layout.socket), 5_000);
+
+		try {
+			await loop.deliver({ kind: "user", text: "go" });
+			await until(() => t.sim.heldKeys.includes("forward"));
+			await loop.deliver({ kind: "user", text: "kill" });
+			await until(() => ended(model, 1).length === 1);
+			expect(ended(model, 1)[0]).toContain("Last in-flight call: move");
+			expect(records(t)[0]?.end?.lastInFlight).toMatchObject({ kind: "move", request: expect.any(String), execution: expect.stringMatching(/^x-/), start: expect.any(String), span: expect.any(String) });
+			await until(() => !t.sim.heldKeys.includes("forward"));
+		} finally {
+			await loop.stop();
+			await t.stop();
+		}
+	}, 60_000);
+
 	test("property: a command answers ended or running, and each that answered running has its end arrive once, with its record", async () => {
 		const t = await simRuntime({ about: ABOUT });
 		let pending: Call[] = [];
