@@ -227,8 +227,6 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		const ok = <K extends keyof SandboxResults>(result: SandboxResults[K]) => ({ id, ok: true as const, result });
 		const { execution, socket } = connection;
 
-		if (execution?.ended === true) return refused(id, { code: "execution-ended", message: "this execution has ended" }, request.kind);
-
 		if (request.kind === "ping") return { response: ok<"ping">({ pong: true }), kind: "event", name: "ping", status: "ok", attrs: {} };
 
 		if (request.kind === "hello") {
@@ -406,7 +404,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		}
 	};
 
-	/** Ends an execution: its control, if it held it, is freed at once and its connection is closed; its span is written once its model calls settled, with what its paid ones cost. */
+	/** Ends an execution: its control, if it held it, is freed at once and its connection is closed; its span is written once all in-flight calls settle, with request and byte counters and what its paid model calls cost. */
 	const end = async (execution: Execution): Promise<void> => {
 		if (execution.ended) return;
 		execution.ended = true;

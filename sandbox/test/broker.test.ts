@@ -181,6 +181,18 @@ describe("the broker on real sockets, against the game simulator", () => {
 		other.socket.end();
 	});
 
+	test.each(["log", "game"])("the SDK returns Busy for a rate-limited %s call, then ClientGone", async (kind) => {
+		const sdk = await run.control();
+
+		await sdk.core.releaseControl();
+
+		for (let i = 0; i < 32; i++) expect(await sdk.core.move({ forward: 1, strafe: 0, durationMs: 1 })).toMatchObject({ ok: false, error: { kind: "NoControl" } });
+		const call = () => kind === "log" ? sdk.log.info("probe.capped") : sdk.core.move({ forward: 1, strafe: 0, durationMs: 1 });
+
+		expect(await call()).toEqual({ ok: false, error: { kind: "Busy", phase: "dispatch" } });
+		expect(await call()).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
+	});
+
 	test("the refusal window resets without disconnecting the execution", async () => {
 		const connection = await rawExecution(run.layout.socket);
 
