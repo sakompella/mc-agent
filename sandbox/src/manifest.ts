@@ -29,7 +29,7 @@ export type Manifest = {
 	/** The run's one table of model aliases, and the alias of the main loop's model, if a main loop ran. */
 	models: ModelTable;
 	mainModel: string | null;
-	limits: { spendUsd: number; modelCallsInFlight: number; modelCallsInFlightPerExecution: number; logRecords: number; logBytes: number; timeCapS: number | null };
+	limits: { resources?: typeof import("./resource-limits.ts").RESOURCE_LIMITS; spendUsd: number; modelCallsInFlight: number; modelCallsInFlightPerExecution: number; logRecords: number; logBytes: number; timeCapS: number | null };
 	/** The main conversation's tools and those disabled in it; null when no main loop ran. */
 	tools: { available: readonly string[]; disabled: readonly string[] } | null;
 	/** How long the run waits out a rate limit with the game paused. */

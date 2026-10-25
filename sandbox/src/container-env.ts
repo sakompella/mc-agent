@@ -89,7 +89,8 @@ export class ContainerExecutionEnv implements ExecutionEnv {
 			tail = Buffer.concat([tail, bytes.subarray(-ENV_STDERR_BYTES)]).subarray(-ENV_STDERR_BYTES);
 		}
 
-		this.fail(`Environment container ended: ${tail.toString("utf8")}`);
+		const infrastructure = await this.container.infrastructure;
+		this.fail(`Environment container ended: ${infrastructure ? JSON.stringify(infrastructure) : tail.toString("utf8")}`);
 	}
 	private failure(method: string, message: string, code: FileErrorCode & ExecutionErrorCode = "unknown"): WireValue {
 		return method === "close" ? undefined : method === "exec" ? err<never, ExecutionError>(new ExecutionError(code, message)) : err<never, FileError>(new FileError(code, message));
@@ -212,13 +213,23 @@ export class ContainerExecutionEnv implements ExecutionEnv {
 	async cleanup(_context: Context): Promise<void> {
 		await this.container.kill();
 		await this.container.proc.exited;
+		await this.container.infrastructure;
 		this.input.destroy();
 		this.fail("Environment container is closed");
 	}
-	exec(command: string | readonly string[], options: ShellExecOptions | undefined, context: Context): Promise<Result<ShellExecResult, ExecutionError>> {
+	async exec(command: string | readonly string[], options: ShellExecOptions | undefined, context: Context): Promise<Result<ShellExecResult, ExecutionError>> {
 		const { onOutput, ...remote } = options ?? {};
 
-		return this.call("exec", [command, remote], context, 0, onOutput);
+		const result = await this.call<Result<ShellExecResult, ExecutionError>>("exec", [command, remote], context, 0, onOutput);
+		const infrastructure = await this.container.checkLimits?.();
+
+		if (infrastructure?.kind === "ResourceLimit") {
+			this.fail(`ResourceLimit: ${infrastructure.resource}`);
+
+			return err(new ExecutionError("unknown", `ResourceLimit: ${infrastructure.resource}`));
+		}
+
+		return result;
 	}
 	absolutePath(path: string, context: Context): Promise<Result<string, FileError>> {
 		return this.call("absolutePath", [path], context);

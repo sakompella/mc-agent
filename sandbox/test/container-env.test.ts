@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ContainerExecutionEnv } from "../src/container-env.ts";
-import { brokerSocketAt, checkPodman, hostPath, imageRef, unshare, workspaceUnder, type SandboxSpec } from "../src/launcher.ts";
+import { brokerSocketAt, checkPodman, hostPath, imageRef, launch, requireSystemd, unshare, workspaceUnder, type SandboxSpec } from "../src/launcher.ts";
 import { MCSDK_DIR, statePodman } from "./support.ts";
 import sandboxImage from "../image.json";
 
@@ -313,6 +313,9 @@ describe.skipIf(!available)("large transfers and command paths", () => {
 			expect(await env.readTextFile("large.txt", ctx)).toMatchObject({ ok: false, error: { code: "invalid" } });
 			expect(await env.readTextLines("large.txt", undefined, ctx)).toMatchObject({ ok: false, error: { code: "invalid" } });
 			expect(await env.exists("large.txt", ctx)).toMatchObject({ ok: true, value: true });
+			let peak = "";
+			await env.exec("cat /sys/fs/cgroup/memory.peak", { onOutput: (text) => { peak += text; } }, ctx);
+			expect(Number(peak.trim())).toBeLessThan(256 * 1024 * 1024);
 			const reader = await env.openBinaryReader("large.txt", undefined, ctx);
 
 			if (!reader.ok) throw reader.error;
@@ -351,5 +354,92 @@ describe.skipIf(!available)("large transfers and command paths", () => {
 			);
 			expect(children).toBe("");
 			expect(await env.exec("kill -TERM $PPID; sleep 5; echo never", undefined, ctx)).toMatchObject({ ok: true, value: { exitCode: 143 } });
+		}));
+});
+
+describe.skipIf(!available)("container resource limits", () => {
+	test("forty short programs never fail launch after they have run", async () =>
+		withEnv(async (_env, spec) => {
+			for (let batch = 0; batch < 10; batch++) {
+				await Promise.all(Array.from({ length: 4 }, async () => {
+					const launched = await launch({ ...spec, interactive: false, parent: null, command: ["bash", "-c", "printf completed"] }, "pipe");
+
+					expect(launched.isOk()).toBe(true);
+
+					if (launched.isErr()) throw launched.error;
+					const container = launched.value;
+					const [code, stdout] = await Promise.all([container.proc.exited, new Response(container.proc.stdout).text(), new Response(container.proc.stderr).text()]);
+
+					expect(code).toBe(0);
+					expect(stdout).toBe("completed");
+					await container.infrastructure;
+				}));
+			}
+		}), 60_000);
+
+	test("a missing user bus refuses the launcher before container startup", async () => {
+		const result = await requireSystemd("podman", { PATH: process.env.PATH ?? "", DBUS_SESSION_BUS_ADDRESS: "unix:path=/does-not-exist/bus" });
+
+		expect(result.isErr()).toBe(true);
+
+		if (result.isErr()) expect(result.error).toMatchObject({ message: "systemd user bus is unavailable" });
+	});
+
+	test("plain exit codes and launcher kills have no resource diagnosis", async () =>
+		withEnv(async (_env, spec) => {
+			for (const code of [137, 153]) {
+				const container = (await launch({ ...spec, interactive: false, parent: null, command: ["bash", "-c", `exit ${code}`] }, "pipe")).unwrap();
+
+				expect(await container.proc.exited).toBe(code);
+				expect(await container.infrastructure).toBeNull();
+			}
+
+			const container = (await launch({ ...spec, interactive: false, parent: null, command: ["bash", "-c", "trap '' TERM; sleep 30"] }, "pipe")).unwrap();
+
+			await container.kill();
+			expect(await container.proc.exited).toBe(137);
+			expect(await container.infrastructure).toBeNull();
+		}));
+
+	test("file writes stop at the hard file limit and workspace growth ends the environment", async () =>
+		withEnv(async (env) => {
+			const file = await env.exec("head -c 70000000 /dev/zero > too-large", undefined, BACKGROUND_CONTEXT);
+
+			expect(file).toMatchObject({ ok: true });
+
+			if (file.ok) expect(file.value.exitCode).not.toBe(0);
+
+			const result = await env.exec("rm too-large; for n in 1 2 3 4 5; do truncate -s 60000000 file$n; done; sleep 10", undefined, BACKGROUND_CONTEXT);
+
+			expect(result.ok).toBe(false);
+
+			if (!result.ok) expect(result.error.message).toContain("workspace");
+		}));
+
+	test("cgroups enforce memory and process limits before adversarial workloads", async () =>
+		withEnv(async (env) => {
+			let output = "";
+			const result = await env.exec("cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.swap.max /sys/fs/cgroup/pids.max", { onOutput: (text) => { output += text; } }, BACKGROUND_CONTEXT);
+			expect(result).toMatchObject({ ok: true, value: { exitCode: 0 } });
+			expect(output.trim().split("\n")).toEqual(["536870912", "0", "128"]);
+		}));
+
+	test("memory exhaustion ends the environment with a typed infrastructure error", async () =>
+		withEnv(async (env) => {
+			const result = await env.exec(["bun", "-e", "const held=[]; while(true) held.push(Buffer.alloc(16*1024*1024,1))"], undefined, BACKGROUND_CONTEXT);
+			expect(result.ok).toBe(false);
+
+			if (!result.ok) {
+				expect(result.error).toBeInstanceOf(ExecutionError);
+				expect(result.error.message).toContain("ResourceLimit: memory");
+			}
+		}));
+
+	test("a fork bomb ends inside the process bound", async () =>
+		withEnv(async (env) => {
+			const result = await env.exec("bomb() { bomb | bomb & }; bomb; wait", undefined, BACKGROUND_CONTEXT);
+			expect(result.ok).toBe(false);
+
+			if (!result.ok) expect(result.error.message).toContain("ResourceLimit: pids");
 		}));
 });

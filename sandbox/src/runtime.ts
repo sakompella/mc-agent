@@ -8,6 +8,7 @@ import type { GamePortV2 } from "./bridge/port.ts";
 import { Value } from "typebox/value";
 import { AiConfig, aiLimits, configuredAiOptions } from "./ai-config.ts";
 import { type AiOptions, createAi } from "./ai.ts";
+import { RESOURCE_LIMITS } from "./resource-limits.ts";
 import { startBroker } from "./broker.ts";
 import type { EventStream } from "./events.ts";
 import { createForks, type Forks } from "./fork.ts";
@@ -208,7 +209,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		switches: { heightGrid: false, crosshair: false, entities: false, pngLevel: null, autoRespawn },
 		models: config?.aliases ?? {},
 		mainModel: about.mainModel,
-		limits: { ...aiLimits(config ?? undefined), ...LOG_LIMITS, timeCapS: about.timeCapS },
+		limits: { resources: RESOURCE_LIMITS, ...aiLimits(config ?? undefined), ...LOG_LIMITS, timeCapS: about.timeCapS },
 		tools: about.tools,
 		pause: options.rateLimitPolicy ?? RATE_LIMIT_POLICY,
 		objective: about.objective,

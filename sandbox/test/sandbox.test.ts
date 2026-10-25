@@ -324,11 +324,13 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 		expect(readFileSync(join(run.docs, "README.md"), "utf8")).toBe(DOCS_TEXT);
 	});
 
-	test("nothing else from the host is mounted: only the workspace, the docs, the SDK, the broker socket and what podman makes itself", () => {
+	test("only workspace, docs, SDK, broker socket, read-only start gate and Podman infrastructure are mounted", () => {
 		const hostBacked = hostBackedMounts(probed);
 
-		expect(hostBacked.map((mount) => mount.mountpoint).sort()).toEqual(["/docs", "/node_modules/mcsdk", "/run/broker.sock", "/work"]);
+		expect(hostBacked.map((mount) => mount.mountpoint).sort()).toEqual(["/docs", "/node_modules/mcsdk", "/run/broker.sock", "/run/launcher", "/work"]);
 		expect(hostBacked.find((mount) => mount.mountpoint === "/node_modules/mcsdk")?.options).toContain("ro");
+		expect(hostBacked.find((mount) => mount.mountpoint === "/run/launcher")?.options).toContain("ro");
+		expect(hostBacked.find((mount) => mount.mountpoint === "/run/launcher")?.root).toMatch(/\/config-[^/]+\/gate$/);
 		expect(hostBacked.find((mount) => mount.mountpoint === "/docs")?.root.endsWith(`/${basename(runDir)}/docs`)).toBe(true);
 		expect(hostBacked.find((mount) => mount.mountpoint === "/node_modules/mcsdk")?.root.endsWith(`/${basename(runDir)}/sdk`)).toBe(true);
 		expect(hostBacked.find((mount) => mount.mountpoint === "/work")?.root.endsWith(`/${basename(runDir)}/run-1/workspace`)).toBe(true);
@@ -584,11 +586,15 @@ describe.skipIf(skip !== null)("an image store the launcher does not own", () =>
 			command: ["cat", "/secret.txt"],
 		};
 
-		const { proc } = (await launch(spec, "pipe", { ...hostEnv(), XDG_DATA_HOME: dataHome }, newState())).unwrap();
-		const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+		const result = await launch(spec, "pipe", { ...hostEnv(), XDG_DATA_HOME: dataHome }, newState());
 
-		expect(stdout).not.toContain(SECRET.trim());
-		expect(code).not.toBe(0);
+		expect(result.isErr()).toBe(true);
+
+		if (result.isErr()) {
+			expect(result.error.message).toContain("podman exited 125");
+			expect(result.error.message).toContain("image not known");
+			expect(result.error.message).not.toContain(SECRET.trim());
+		}
 	}, 120_000);
 
 	test("linked in as the launcher's store makes the launcher refuse", async () => {
@@ -681,7 +687,7 @@ describe.skipIf(skip !== null)("podman reads only the configuration the launcher
 		const { probed } = entry.run;
 		const { marker } = entry;
 
-		expect(hostBackedMounts(probed).map((mount) => mount.mountpoint).sort()).toEqual(["/docs", "/node_modules/mcsdk", "/run/broker.sock", "/work"]);
+		expect(hostBackedMounts(probed).map((mount) => mount.mountpoint).sort()).toEqual(["/docs", "/node_modules/mcsdk", "/run/broker.sock", "/run/launcher", "/work"]);
 		expect(probed.env_names).not.toContain("INJECTED_SECRET");
 		expect(probed.dev_entries).not.toContain("injected");
 		expect(probed.groups).toEqual([1000]);

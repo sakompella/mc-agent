@@ -1,3 +1,4 @@
+import { RESOURCE_LIMITS } from "./resource-limits.ts";
 import { chmodSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname } from "node:path";
@@ -89,32 +90,61 @@ const TOO_LARGE: Refusal = { code: "too-large", message: `a request line is at m
 const serve = (path: string, mode: number, handlers: Handlers): Promise<Result<Server, BrokerNotStarted>> =>
 	new Promise((started) => {
 		const server = createServer((socket) => {
-			let pending = "";
-
-			const refuseTooLarge = (): void => {
-				socket.off("data", onData);
-				handlers.tooLarge(socket);
-				socket.end(`${JSON.stringify(refusalOf(null, TOO_LARGE))}\n`);
-			};
-
-			const onData = (chunk: string): void => {
-				const lines = (pending + chunk).split("\n");
-
-				pending = lines.pop() ?? "";
-
-				for (const line of lines) {
-					if (line.length > MAX_LINE_CHARS) return refuseTooLarge();
-
-					if (line.trim() !== "") void handlers.line(line, socket).then((answer) => socket.writable && socket.write(answer));
-				}
-
-				if (pending.length > MAX_LINE_CHARS) refuseTooLarge();
-			};
-
 			socket.setEncoding("utf8");
 			socket.on("error", () => socket.destroy());
 			socket.on("close", () => handlers.close(socket));
-			socket.on("data", onData);
+			void (async () => {
+				let pending = "";
+				const requests = new Set<Promise<void>>();
+
+				for await (const chunk of socket) {
+					pending += String(chunk);
+					let newline: number;
+
+					while ((newline = pending.indexOf("\n")) >= 0) {
+						const line = pending.slice(0, newline);
+						pending = pending.slice(newline + 1);
+
+						if (line.length > MAX_LINE_CHARS) {
+							handlers.tooLarge(socket);
+							socket.end(`${JSON.stringify(refusalOf(null, TOO_LARGE))}\n`);
+
+							return;
+						}
+
+						if (line.trim() === "") continue;
+
+						while (requests.size >= RESOURCE_LIMITS.brokerRequestsInFlight) await Promise.race(requests);
+
+						const request = handlers.line(line, socket).then(async (answer) => {
+							if (!socket.writable) return;
+							const bounded = Buffer.byteLength(answer) <= RESOURCE_LIMITS.brokerResponseBytes ? answer : `${JSON.stringify(refusalOf(JSON.parse(line).id ?? null, TOO_LARGE))}\n`;
+
+							if (!socket.write(bounded)) await new Promise<void>((resolve) => {
+								const done = () => {
+									socket.off("drain", done);
+									socket.off("close", done);
+									resolve();
+								};
+
+								socket.once("drain", done);
+								socket.once("close", done);
+							});
+						}).catch(() => { socket.destroy(); }).finally(() => requests.delete(request));
+
+						requests.add(request);
+					}
+
+					if (pending.length > MAX_LINE_CHARS) {
+						handlers.tooLarge(socket);
+						socket.end(`${JSON.stringify(refusalOf(null, TOO_LARGE))}\n`);
+
+						return;
+					}
+				}
+
+				await Promise.all(requests);
+			})().catch(() => socket.destroy());
 		});
 
 		server.on("error", (error) => started(Result.err(new BrokerNotStarted({ message: `cannot listen on ${path}: ${String(error)}` }))));

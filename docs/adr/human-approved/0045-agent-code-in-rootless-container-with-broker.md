@@ -12,7 +12,7 @@ Today's agent is fair only because it has no file, shell or network tool. Agent-
 
 The REPL and every job run in a rootless podman container. A broker outside the container is the only process that holds the bridge token, the model keys and the control session.
 
-- The container gets the agent's workspace (read-write), the SDK documentation (read-only) and one unix socket to the broker. Nothing else is mounted: no repo, no run directory, no `.env`, no token, no site settings, no podman socket.
+- The container gets the agent's workspace (read-write), the SDK documentation (read-only) and one unix socket to the broker. A read-only launcher gate contains only a readiness file, written after cgroup verification. Nothing else is mounted: no repo, no run directory, no `.env`, no token, no site settings, no podman socket.
 - It runs with no network, no capabilities, `no-new-privileges`, a read-only root, a non-root process and a seccomp profile that refuses new namespaces and mounts. The full flag list is in `sandbox/README.md` ("The launcher").
 - The process's uid must map to a subordinate host uid with no host groups, never to the user who runs the sandbox. In rootless podman the container's root still maps to that user, and inherited settings, a planted pause process, a store the caller names or a containers.conf could otherwise map the process to the host user or add host files. So the launcher pins the user namespace, gives podman a minimal environment, a configuration and a store of its own, and checks the uid and gid maps before each launch.
 - Game actions and all three AI APIs (ADR-0043) go through the broker, which records their spans and spend. The broker offers no way to start a container or a shell. Its request kinds, refusals and caps are in the broker spec (#76).
@@ -24,7 +24,7 @@ The REPL and every job run in a rootless podman container. A broker outside the 
 - The workspace mount makes podman change the owner of everything in it, so the launcher accepts a workspace only below one configured root, never through a symlink.
 - Host tools read the workspace through `podman unshare`, because its files belong to a subordinate uid.
 - The host user that runs the broker must not be able to reach root through podman. A user in the `podman` group can use the rootful socket, which is root. That is a host setting outside this repo (issue #57).
-- CPU, memory and process limits for runaway programs are not set by this decision.
+- The launcher enforces memory, process and per-file size limits, plus a soft workspace total. The broker bounds requests in flight and response size. Values and enforcement are in `sandbox/README.md`. CPU time is not capped.
 
 ## Evidence
 

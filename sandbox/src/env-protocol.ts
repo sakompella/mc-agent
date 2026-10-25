@@ -82,11 +82,6 @@ export type WireValue =
 	| { $fileError: string; message: string; path?: string }
 	| { $executionError: string; message: string; spillPath?: string };
 
-const BufferJson = Type.Object({
-	type: Type.Literal("Buffer"),
-	data: Type.Array(Type.Number()),
-});
-
 const Bytes = Type.Object({ $bytes: Type.String() });
 
 const FileFailure = Type.Object({
@@ -121,28 +116,24 @@ export type Request = Static<typeof RequestSchema>;
 
 export type Reply = Static<typeof ReplySchema>;
 
+type Encoded = undefined | null | boolean | number | string | Encoded[] | { [key: string]: Encoded };
+
+function encode(value: WireValue | Request | Reply): Encoded {
+	if (value instanceof Uint8Array) return { $bytes: Buffer.from(value).toString("base64") };
+
+	if (value instanceof FileError) return { $fileError: value.code, message: value.message, path: value.path };
+
+	if (value instanceof ExecutionError) return { $executionError: value.code, message: value.message, spillPath: value.spillPath };
+
+	if (Array.isArray(value)) return value.map(encode);
+
+	if (value instanceof Object) return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, encode(field)]));
+
+	return value;
+}
+
 export function send(stream: Writable, message: Request | Reply): void {
-	const line = `${JSON.stringify(message, (_key, value: WireValue) => {
-		if (value instanceof Uint8Array) return { $bytes: Buffer.from(value).toString("base64") };
-
-		if (Value.Check(BufferJson, value)) return { $bytes: Buffer.from(value.data).toString("base64") };
-
-		if (value instanceof FileError)
-			return {
-				$fileError: value.code,
-				message: value.message,
-				path: value.path,
-			};
-
-		if (value instanceof ExecutionError)
-			return {
-				$executionError: value.code,
-				message: value.message,
-				spillPath: value.spillPath,
-			};
-
-		return value;
-	})}\n`;
+	const line = `${JSON.stringify(encode(message))}\n`;
 
 	if (Buffer.byteLength(line) > ENV_LINE_BYTES || stream.writableLength + Buffer.byteLength(line) > ENV_WRITE_QUEUE_BYTES) throw new Error("Environment message exceeds limit");
 	stream.write(line);
