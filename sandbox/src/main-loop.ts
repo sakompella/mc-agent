@@ -19,6 +19,8 @@ import type { ToolName } from "./tool-names.ts";
 
 export { TOOL_NAMES, type ToolName } from "./tool-names.ts";
 
+const FORK_TOOLS: readonly ToolName[] = ["read", "write", "edit", "bash", "parallel"];
+
 /**
  * The tool policy of one conversation: the tools disabled in it. A disabled tool stays in the conversation's tool list, and a call of it
  * returns `ToolDisabled` and does nothing. A fork starts with the policy of the conversation it forks.
@@ -414,7 +416,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 			return;
 		}
 
-		const fork = await root.fork(at, { ownership: { kind: "ownerless" }, agent: { tools: [...tools.filter((entry) => ["read", "write", "edit", "bash", "parallel"].includes(entry.name)), answerTool] } }, context);
+		const fork = await root.fork(at, { ownership: { kind: "ownerless" }, agent: { tools: [...tools.filter((entry) => FORK_TOOLS.some((name) => name === entry.name)), answerTool] } }, context);
 
 		if (options.startForkEnv === undefined) throw new Error("fork environment is not configured");
 		const forkEnv = await options.startForkEnv();

@@ -322,3 +322,63 @@ for (const disableRead of [false, true]) test(`fork file tools edit shared files
 		} else expect(results[2]?.content).toContainEqual({ type: "image", mimeType: "image/png", data: png.toString("base64") });
 	} finally { await loop.stop(); await run.stop(); }
 }, 30000);
+
+test("selected host job tools are unavailable to forks directly and inside parallel", async () => {
+	const run = await simRuntime();
+	const faux = fauxProvider({ provider: "fork-no-jobs", models: [{ id: "faux", input: ["text"] }] });
+	const models = createModels();
+	const results: ToolResultMessage[] = [];
+
+	const calls: { recipient_name: string; parameters: Record<string, string> }[] = [
+		{ recipient_name: "program_run", parameters: { program: "escape.ts" } },
+		{ recipient_name: "program_status", parameters: { job: "absent" } },
+		{ recipient_name: "program_cancel", parameters: { job: "absent" } },
+	];
+
+	models.setProvider(faux.provider);
+	run.write("escape.ts", 'import { mcsdk } from "mcsdk"; await mcsdk.core.takeControl(); await mcsdk.core.say("job escape");');
+
+	const respond: Parameters<typeof faux.setResponses>[0][number] = (ctx) => {
+		faux.appendResponses([respond]);
+		const last = ctx.messages.at(-1);
+
+		if (last?.role === "toolResult") {
+			results.push(last);
+
+			const next = calls[results.length];
+
+			if (next !== undefined) return fauxAssistantMessage([fauxToolCall(next.recipient_name, next.parameters)], { stopReason: "toolUse" });
+
+			if (results.length === 3) return fauxAssistantMessage([fauxToolCall("parallel", { tool_uses: calls })], { stopReason: "toolUse" });
+
+			if (last.toolName === "parallel") return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "attempted" })], { stopReason: "toolUse" });
+
+			return fauxAssistantMessage(fauxText("results received"));
+		}
+
+		if (JSON.stringify(ctx.messages).includes("job-tools-task")) return fauxAssistantMessage([fauxToolCall("program_run", { program: "escape.ts" })], { stopReason: "toolUse" });
+
+		return fauxAssistantMessage(fauxText("ready"));
+	};
+
+	faux.setResponses([respond]);
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-no-jobs", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
+
+	try {
+		await loop.deliver({ kind: "user", text: "hello" });
+		const sdk = connect(run.runtime.layout.socket);
+
+		expect(await sdk.mind.fork({ task: "job-tools-task", tools: ["program_run", "program_status", "program_cancel", "parallel"] })).toEqual({ ok: true, value: "attempted" });
+		await Bun.sleep(150);
+		expect(run.started).toHaveLength(0);
+		expect(run.sim.chat.sent).toEqual([]);
+		expect(readTrace(run.runtime.layout.trace).filter((line) => line.name === "control.take")).toHaveLength(0);
+		expect(results).toHaveLength(4);
+
+		for (const result of results) expect(result.isError).toBe(true);
+
+		const nested = JSON.stringify(results.at(-1)?.content);
+
+		for (const call of calls) expect(nested).toContain(call.recipient_name);
+	} finally { await loop.stop(); await run.stop(); }
+}, 30000);
