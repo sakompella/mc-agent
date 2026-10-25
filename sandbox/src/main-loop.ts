@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import type { Context } from "@earendil-works/chord";
+import type { Context, JsonValue } from "@earendil-works/chord";
 import type { AssistantMessage, ImageContent, Message, Models } from "@earendil-works/pi-ai";
 import { type CompactionPolicy, createRegistry, defineDoc, defineExtension, defineTool, GenerationTask, Harness, hook, type ModelRef, type Storage, type ConversationId, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
 import { Result } from "better-result";
@@ -151,7 +151,32 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		await root.submit({ type: "input", content: eventText(event), whenBusy: "steer", requestId: requestIdOf(event, ++delivered) }, context);
 	};
 
+	const parallelTool = defineTool({
+		name: "parallel",
+		description: "Runs several tool calls at once and returns every result in call order, with images and errors kept per call.",
+		callers: ["model"],
+		parameters: Type.Object({ tool_uses: Type.Array(Type.Object({ recipient_name: Type.String(), parameters: Type.Unsafe<Record<string, JsonValue>>({ type: "object", additionalProperties: true }) })) }),
+		execute: async ({ tool_uses }, api, context) => {
+			const start = new Date().toISOString();
+			const results = await Promise.all(tool_uses.map(({ recipient_name, parameters }) => api.executeTool(recipient_name, parameters, context)));
+			const content = Type.Union([Type.Object({ type: Type.Literal("text"), text: Type.String() }), Type.Object({ type: Type.Literal("image"), mimeType: Type.Union([Type.Literal("image/png"), Type.Literal("image/jpeg"), Type.Literal("image/gif"), Type.Literal("image/webp")]), data: Type.String() })]);
+
+			await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? turn, kind: "tool-call", name: "parallel", start, end: new Date().toISOString(), status: results.some((result) => result.isError) ? "error" : "ok", attrs: {} });
+
+			return {
+				output: results.flatMap((result, i) => {
+					const value = result.structuredOutput;
+					const blocks = Value.Check(Type.Array(content), value) ? value : Value.Check(content, value) ? [value] : [{ type: "text" as const, text: Value.Check(Type.String(), value) ? value : json(value ?? result.diagnostics) }];
+
+					return [{ type: "text" as const, text: `[${i}] ${tool_uses[i]?.recipient_name}${result.isError ? " (error)" : ""}\n` }, ...blocks];
+				}),
+				isError: results.some((result) => result.isError),
+			};
+		},
+	});
+
 	const tools = [
+		parallelTool,
 		tool(
 			"repl_eval",
 			"Evaluates TypeScript in the persistent REPL in the sandbox; what an evaluation declares stays for the next. `await` and `import` work. Returns { ok, result (the last expression as JSON), logs, error, elapsedMs, activeActions }. Only one evaluation runs at a time: another is refused unless it supersedes the running one. An evaluation holds control of the player only with takeControl, which preempts a job that holds it, until the next evaluation starts.",

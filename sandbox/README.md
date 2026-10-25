@@ -82,6 +82,10 @@ It then takes the game's control session through the bridge at `--bridge` with t
 
 Keep the workspace and `control/` apart: only the workspace is mounted, so the trace file and the sockets stay out of the container. The trace file is opened once with `O_NOFOLLOW` (a symlink at that path is refused) and written through that descriptor, and one inside the workspace is refused. The broker makes the sandbox socket mode 0666 (the container user is a different uid on the host) and the runtime socket 0600, and refuses to start unless their directory is closed to group and others.
 
+## Parallel calls
+
+`parallel({ tool_uses: [{ recipient_name, parameters }] })` runs the named tools concurrently. Results stay in call order, each headed `[i] tool`, with images preserved. The result is an error if any call failed, and still contains every call's result. Each nested call passes through the conversation's tool policy. Disabled tools remain listed and return `ToolDisabled` without side effects. `parallel` is model-only and cannot call itself.
+
 ## The runtime
 
 `startRuntime` (`src/runtime.ts`) makes the run's directory, takes the game's control session, starts the broker, and gives back the REPL and the jobs of the run. Each job runs in a sandbox container of its own, as an execution of its own; the REPL runs in one kept container, and each evaluation is an execution of its own. All go through the one broker and the one workspace. The runtime alone grants and revokes control, on the runtime socket; nothing holds control until it does.

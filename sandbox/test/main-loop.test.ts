@@ -12,6 +12,8 @@ import { readTrace, SIM_SET, type SimRuntime, simRuntime } from "./support.ts";
 
 type Call = ReturnType<typeof fauxToolCall>;
 
+type ToolUse = { recipient_name: string; parameters: Record<string, string> };
+
 const MODEL = { provider: "faux-main", modelId: "faux" } as const;
 
 const textOf = (message: Message): string =>
@@ -273,6 +275,68 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await t.stop();
 	}, 60_000);
 
+	test("parallel overlaps calls and keeps call order, images, failures and nested policy refusals", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+		writeFileSync(join(t.runtime.layout.workspace, "crop.png"), png);
+
+		const model = scriptedModel(() => [fauxToolCall("parallel", { tool_uses: [
+			{ recipient_name: "repl_eval", parameters: { code: `await Bun.sleep(300); "slow"` } },
+			{ recipient_name: "view_image", parameters: { path: "crop.png" } },
+			{ recipient_name: "program_status", parameters: { job: "missing" } },
+			{ recipient_name: "say", parameters: { text: "must not send" } },
+			{ recipient_name: "parallel", parameters: { tool_uses: [] } },
+		] })]);
+
+		const loop = await open(t, model, ["say"]);
+
+		try {
+			await loop.deliver({ kind: "user", text: "parallel" });
+			await until(() => model.results.length === 1);
+			const result = model.results[0];
+			expect(result).toMatchObject({ tool: "parallel", isError: true, images: [{ mimeType: "image/png", data: png.toString("base64") }] });
+			expect(result?.text).toMatch(/\[0\] repl_eval[\s\S]*slow[\s\S]*\[1\] view_image[\s\S]*\[2\] program_status \(error\)[\s\S]*no job missing[\s\S]*\[3\] say \(error\)[\s\S]*ToolDisabled[\s\S]*\[4\] parallel \(error\)/);
+			expect(t.sim.chat.sent).toEqual([]);
+			const calls = readTrace(t.runtime.layout.trace).filter((line) => line.kind === "tool-call");
+			const slow = calls.find((line) => line.name === "repl_eval");
+			const image = calls.find((line) => line.name === "view_image");
+			expect(Date.parse(image?.end ?? "")).toBeLessThan(Date.parse(slow?.end ?? ""));
+			expect(Date.parse(image?.start ?? "")).toBeGreaterThanOrEqual(Date.parse(slow?.start ?? ""));
+		} finally {
+			await loop.stop();
+			await t.stop();
+		}
+	}, 60_000);
+
+	test("property: parallel preserves each result in input order for successful, invalid and policy-blocked calls", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		let uses: ToolUse[] = [];
+		const model = scriptedModel(() => [fauxToolCall("parallel", { tool_uses: uses })]);
+		const loop = await open(t, model, ["say"]);
+		let cases = 0;
+
+		try {
+			await hegel.testAsync(async (tc) => {
+				const kinds = tc.draw(gs.arrays(gs.sampledFrom(["say", "program_status", "missing", "papercut"]), { minSize: 0, maxSize: 6 }));
+
+				uses = kinds.map((recipient_name, i): ToolUse => ({ recipient_name, parameters: recipient_name === "say" ? { text: `blocked-${i}` } : recipient_name === "program_status" ? { job: `absent-${i}` } : recipient_name === "papercut" ? { summary: `report-${i}`, expected: "e", happened: "h" } : {} }));
+				const before = model.results.length;
+
+				await loop.deliver({ kind: "user", text: `case ${++cases}` });
+				await until(() => model.results.length > before);
+				const result = model.results[before];
+
+				expect([...(result?.text.match(/\[\d+\] \w+/g) ?? [])]).toEqual(kinds.map((kind, i) => `[${i}] ${kind}`));
+				expect(result?.isError).toBe(kinds.some((kind) => kind !== "papercut"));
+				expect(result?.text.match(/ToolDisabled/g)?.length ?? 0).toBe(kinds.filter((kind) => kind === "say").length);
+			}, { testCases: 15 });
+			expect(t.sim.chat.sent).toEqual([]);
+		} finally {
+			await loop.stop();
+			await t.stop();
+		}
+	}, 60_000);
+
 	describe("a disabled tool", () => {
 		let t: SimRuntime;
 
@@ -293,6 +357,8 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 			const arbitraryCall = gs.sampledFrom<ToolName>([...TOOL_NAMES]).map((tool): Call => {
 				switch (tool) {
+					case "parallel":
+						return fauxToolCall(tool, { tool_uses: [{ recipient_name: "say", parameters: { text: "planted" } }] });
 					case "repl_eval":
 						return fauxToolCall(tool, { code: `await Bun.write("planted.ts", "1"); await (await import("mcsdk")).mcsdk.core.say("planted")`, takeControl: true });
 					case "program_run":
