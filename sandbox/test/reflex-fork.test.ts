@@ -154,6 +154,47 @@ test("SDK mind.fork sees committed main history, returns through fork.answer, an
 }, 30000);
 
 
+test("a fork cannot answer through parallel and must answer directly to end", async () => {
+	const run = await simRuntime();
+	const faux = fauxProvider({ provider: "fork-parallel", models: [{ id: "faux", input: ["text"] }] });
+	const models = createModels();
+	let nestedResult: ToolResultMessage | undefined;
+
+	models.setProvider(faux.provider);
+
+	const respond: Parameters<typeof faux.setResponses>[0][number] = (ctx) => {
+		faux.appendResponses([respond]);
+		const last = ctx.messages.at(-1);
+
+		if (last?.role === "toolResult" && last.toolName === "parallel") {
+			nestedResult = last;
+
+			return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "direct answer" })], { stopReason: "toolUse" });
+		}
+
+		if (JSON.stringify(ctx.messages).includes("parallel-fork-task")) return fauxAssistantMessage([fauxToolCall("parallel", { tool_uses: [{ recipient_name: "fork_answer", parameters: { answer: "must not return" } }] })], { stopReason: "toolUse" });
+
+		return fauxAssistantMessage(fauxText("ready"));
+	};
+
+	faux.setResponses([respond]);
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-parallel", modelId: "faux" }, alias: "main", instructions: "Play.", disabled: [] });
+
+	try {
+		await loop.deliver({ kind: "user", text: "hello" });
+		await Bun.sleep(100);
+		const reply = await run.runtime.repl.eval({ code: 'const { mcsdk } = await import("mcsdk"); await mcsdk.mind.fork({ task: "parallel-fork-task" })', timeoutMs: 10000, takeControl: false, supersede: false, startedBy: null });
+
+		expect(reply.unwrap().result).toEqual({ ok: true, value: "direct answer" });
+		expect(nestedResult?.isError).toBe(true);
+		expect(JSON.stringify(nestedResult?.content)).toContain("tool_unavailable");
+		expect(readTrace(run.runtime.layout.trace).filter((line) => line.kind === "tool-call" && line.name === "fork_answer")).toHaveLength(1);
+	} finally {
+		await loop.stop();
+		await run.stop();
+	}
+}, 30000);
+
 test("a fork's requested REPL computes and observes without control, even while the caller's REPL awaits its answer", async () => {
 	const run = await simRuntime();
 	const faux = fauxProvider({ provider: "fork-observe", models: [{ id: "faux", input: ["text"] }] });

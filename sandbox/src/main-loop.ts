@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import type { Context } from "@earendil-works/chord";
+import type { Context, JsonValue } from "@earendil-works/chord";
 import type { AssistantMessage, ImageContent, Message, Models } from "@earendil-works/pi-ai";
 import { type CompactionPolicy, createRegistry, defineDoc, defineExtension, defineTool, GenerationTask, Harness, hook, type ModelRef, type Storage, type ConversationId, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
 import { Result } from "better-result";
@@ -20,13 +20,15 @@ export { TOOL_NAMES, type ToolName } from "./tool-names.ts";
  * The tool policy of one conversation: the tools disabled in it. A disabled tool stays in the conversation's tool list, and a call of it
  * returns `ToolDisabled` and does nothing. A fork starts with the policy of the conversation it forks.
  */
-export const ToolPolicy = defineDoc<{ disabled: ToolName[] }>({ kind: "lamo.tool-policy", version: 1, scope: "conversation", history: "latest", fork: "current", initial: () => ({ disabled: [] }) });
+export const ToolPolicy = defineDoc<{ disabled: ToolName[] }>({ kind: "lamo.tool-policy", version: 1, scope: "conversation", history: "latest", fork: "current", initial: () => ({ disabled: [] }), checkpointWhen: () => false });
 
 /** pi-durable's compaction thresholds for the main conversation, sized for a 1M-token window. */
 const COMPACTION: CompactionPolicy = { enabled: true, reserveTokens: 64_000, keepRecentTokens: 40_000, backgroundTokens: 120_000 };
 
 /** The longest tool result the model gets, in characters. A longer one is cut, and the result says how much was cut. */
 export const MAX_RESULT_CHARS = 20_000;
+
+const PARALLEL_CONTENT = Type.Union([Type.Object({ type: Type.Literal("text"), text: Type.String() }), Type.Object({ type: Type.Literal("image"), mimeType: Type.Union([Type.Literal("image/png"), Type.Literal("image/jpeg"), Type.Literal("image/gif"), Type.Literal("image/webp")]), data: Type.String() })]);
 
 /** What reaches the main conversation as an event while it works: a message from the user, a chat message from the game, the end of a job, or a death. */
 export type MainLoopEvent = { kind: "user"; text: string } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "job-ended"; record: JobRecord } | { kind: "death"; death: Death };
@@ -80,7 +82,7 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 		"The workspace is /work. What you write there stays for the whole run. REPL imports resolve as from a file in /work, and programs are .ts files there.",
 		`Model aliases for mcsdk.llm.generate: ${named("llm")}. For mcsdk.decision.query: ${named("decision")}.`,
 		"While you work, events arrive as user messages: messages from the user, chat messages from the game, the end of each job, and each death.",
-		`A tool result longer than ${MAX_RESULT_CHARS} characters is cut.`,
+		`Each individual call's result text is cut at ${MAX_RESULT_CHARS} characters. A parallel result combines those bounded results.`,
 	].join("\n\n");
 };
 
@@ -141,7 +143,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 
 		await runtime.trace({ execution: null, span, parent, kind: "tool-call", name: tool, start, end: new Date().toISOString(), status: done.ok ? "ok" : "error", attrs: done.attrs ?? {} });
 
-		return { content: [{ type: "text", text: clip(done.text) }, ...(done.images ?? [])], isError: !done.ok };
+		return { output: [{ type: "text", text: clip(done.text) }, ...(done.images ?? [])], isError: !done.ok };
 	};
 
 	const tool = <P extends TSchema>(name: ToolName, description: string, parameters: P, run: (args: Static<P>, span: string, context: Context, conversation: ConversationId) => Promise<ToolDone>) =>
@@ -151,7 +153,37 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		await root.submit({ type: "input", content: eventText(event), whenBusy: "steer", requestId: requestIdOf(event, ++delivered) }, context);
 	};
 
+	const parallelTool = defineTool({
+		name: "parallel",
+		description: "Runs up to 64 tool calls at once and returns every result in call order, with images and errors kept per call.",
+		callers: ["model"],
+		parameters: Type.Object({ tool_uses: Type.Array(Type.Object({ recipient_name: Type.String(), parameters: Type.Unsafe<Record<string, JsonValue>>({ type: "object", additionalProperties: true }) }), { maxItems: 64 }) }),
+		execute: async ({ tool_uses }, api, context) => {
+			const start = new Date().toISOString();
+			let ok = false;
+
+			try {
+				const results = await Promise.all(tool_uses.map(({ recipient_name, parameters }) => api.executeTool(recipient_name, parameters, context)));
+
+				ok = results.every((result) => !result.isError);
+
+				return {
+					output: results.flatMap((result, i) => {
+						const value = result.structuredOutput;
+						const blocks = Value.Check(Type.Array(PARALLEL_CONTENT), value) ? value : Value.Check(PARALLEL_CONTENT, value) ? [value] : [{ type: "text" as const, text: Value.Check(Type.String(), value) ? value : json(value ?? result.diagnostics) }];
+
+						return [{ type: "text" as const, text: `[${i}] ${tool_uses[i]?.recipient_name}${result.isError ? " (error)" : ""}\n` }, ...blocks];
+					}),
+					isError: !ok,
+				};
+			} finally {
+				await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? turn, kind: "tool-call", name: "parallel", start, end: new Date().toISOString(), status: ok ? "ok" : "error", attrs: {} });
+			}
+		},
+	});
+
 	const tools = [
+		parallelTool,
 		tool(
 			"repl_eval",
 			"Evaluates TypeScript in the persistent REPL in the sandbox; what an evaluation declares stays for the next. `await` and `import` work. Returns { ok, result (the last expression as JSON), logs, error, elapsedMs, activeActions }. Only one evaluation runs at a time: another is refused unless it supersedes the running one. An evaluation holds control of the player only with takeControl, which preempts a job that holds it, until the next evaluation starts.",
@@ -232,17 +264,18 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 
 	const answerTool = defineTool({
 		name: "fork_answer",
+		callers: ["model"],
 		description: "Ends this fork with its final answer to the calling program.",
 		parameters: Type.Object({ answer: Type.String({ maxLength: 48000 }) }),
 		execute: async ({ answer }, api) => {
 			const task = forkTasks.get(api.conversationId);
 
-			if (task === undefined) return { content: [{ type: "text", text: "ToolDisabled: this is not a fork" }], isError: true };
+			if (task === undefined) return { output: [{ type: "text", text: "ToolDisabled: this is not a fork" }], isError: true };
 			const at = new Date().toISOString();
 			await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? task.parent, kind: "tool-call", name: "fork_answer", start: at, end: at, status: "ok", attrs: { fork: task.fork } });
 			await runtime.forkAnswer(task.fork, { ok: true, value: answer });
 
-			return { content: [{ type: "text", text: "answered" }], control: { terminate: true } };
+			return { output: [{ type: "text", text: "answered" }], control: { terminate: true } };
 		},
 	});
 
