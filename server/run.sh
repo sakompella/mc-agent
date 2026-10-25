@@ -50,6 +50,9 @@ PAPER_URL=https://fill-data.papermc.io/v1/objects/$PAPER_SHA256/$PAPER_JAR
 COREPROTECT_JAR=CoreProtect-CE-24.1.jar
 COREPROTECT_SHA256=a2acef7c06ef201355cef07d591a6055dfed358ad768faaaaaf4e276865ecc97
 COREPROTECT_URL=https://cdn.modrinth.com/data/Lu3KuzdV/versions/3sehX6Sg/CoreProtect-CE-24.1.jar
+BLUEMAP_JAR=bluemap-5.16-paper.jar
+BLUEMAP_SHA256=79dbaeb260532dbd56624f8bce8ab22fbca158ae4a2860b04fcceffb9e4676ca
+BLUEMAP_URL=https://cdn.modrinth.com/data/swbUV1cr/versions/Vb2ZE8bR/bluemap-5.16-paper.jar
 mkdir -p logs mods
 
 # Aikar's flags (https://docs.papermc.io/paper/aikars-flags). Owner chose -Xms256M instead of Xms=Xmx.
@@ -94,16 +97,28 @@ archive_coreprotect() {
   echo "CoreProtect archived to $archive"
 }
 
+fetch_bluemap() {
+  local jar=plugins/$BLUEMAP_JAR
+  [[ -f $jar && $(sha256 "$jar") == "$BLUEMAP_SHA256" ]] && return 0
+  mkdir -p plugins
+  curl -fsSL -o "$jar.new" "$BLUEMAP_URL"
+  if [[ $(sha256 "$jar.new") != "$BLUEMAP_SHA256" ]]; then
+    rm -f "$jar.new"
+    echo "bluemap sha256 mismatch" >&2; exit 3
+  fi
+  mv "$jar.new" "$jar"
+}
+
 render_config() { local python; python=$(default_python); "$python" "$HERE/setup_server.py" "$SERVER_DIR"; }
 
 is_running() { [[ -f $PIDFILE ]] && kill -0 "$(cat $PIDFILE)" 2>/dev/null; }
 
 case "${1:-}" in
-  setup) fetch_paper; fetch_coreprotect; render_config ;;
+  setup) fetch_paper; fetch_coreprotect; fetch_bluemap; render_config ;;
   start|run)
     variant=${2:-paper}
     case $variant in
-      paper) fetch_paper; fetch_coreprotect; launch_jar=$PAPER_JAR; jvm_flags=("${AIKAR_FLAGS[@]}") ;;
+      paper) fetch_paper; fetch_coreprotect; fetch_bluemap; launch_jar=$PAPER_JAR; jvm_flags=("${AIKAR_FLAGS[@]}") ;;
       lithium|vanilla) [[ -d mods-$variant ]] || { echo "no mods-$variant" >&2; exit 2; }; launch_jar=fabric-server-launch.jar; jvm_flags=("${FABRIC_FLAGS[@]}") ;;
       *) echo "unknown variant $variant" >&2; exit 2 ;;
     esac

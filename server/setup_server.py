@@ -12,6 +12,7 @@ with the key's name. The Paper jar, the lamo-telemetry jar and the world are not
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -77,6 +78,12 @@ def tracked_copies() -> Iterable[tuple[Path, str]]:
 
 def setup(server_dir: Path, values: Mapping[str, str]) -> list[str]:
     """Bring server_dir up to date. Returns the files it wrote."""
+    host = ipaddress.ip_address(values["MC_SERVER_HOST"])
+    if not (host.is_loopback or host in ipaddress.ip_network("100.64.0.0/10") or host in ipaddress.ip_network("fd7a:115c:a1e0::/48")):
+        raise SystemExit("setup: BlueMap requires a loopback or tailnet MC_SERVER_HOST")
+    port = int(values.get("MC_BLUEMAP_PORT", str(8100 + int(values["MC_SERVER_PORT"]) - 25565)))
+    if not 1 <= port <= 65535:
+        raise SystemExit("setup: MC_BLUEMAP_PORT must be between 1 and 65535")
     wrote: list[str] = []
 
     def put(relative: str, data: bytes, mode: int | None = None) -> None:
@@ -95,7 +102,11 @@ def setup(server_dir: Path, values: Mapping[str, str]) -> list[str]:
         names.append(values["MC_PLAYER"])
     put("whitelist.json", json.dumps(with_players(entries, names), indent=2).encode())
     for src, relative in tracked_copies():
-        put(relative, src.read_bytes())
+        if relative.endswith(".template"):
+            text = string.Template(src.read_text()).substitute(BLUEMAP_HOST=json.dumps(str(host)), BLUEMAP_PORT=port)
+            put(relative.removesuffix(".template"), text.encode())
+        else:
+            put(relative, src.read_bytes())
     return wrote
 
 

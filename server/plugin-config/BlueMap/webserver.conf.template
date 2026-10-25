@@ -1,0 +1,4 @@
+enabled: true
+webroot: "bluemap/web"
+ip: ${BLUEMAP_HOST}
+port: ${BLUEMAP_PORT}

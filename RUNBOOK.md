@@ -182,6 +182,37 @@ tools/mc.sh up
 
 The agent reads `run/bridge-token` again at each start.
 
+## BlueMap for Aditya and outer-loop agents
+
+`sync-server` installs BlueMap 5.16 for Paper 1.21.11 with a pinned SHA-256 in `server/run.sh`.
+Each set serves one map, `arena`, with perspective, flat and free-flight views and live player markers.
+Rendering uses one low-priority thread. The render mask covers the arena plus 32 blocks on every horizontal side
+(x 848..952, z 58..172). Nether and End maps are not generated.
+BlueMap downloads Mojang's client resources under its accepted EULA, like the textured viewer.
+Generated data and web assets stay in the server's `bluemap/` directory.
+
+`MC_BLUEMAP_PORT` in the set file selects the HTTP port. Its default is 8100 plus the game port minus 25565.
+On server-box, `lamo` uses 8100 and `lamo_b` uses 8101.
+BlueMap 5.16 supports one bind address, not a list. It binds only `MC_SERVER_HOST`, which setup restricts to
+loopback or a tailnet IP. On server-box use `http://100.64.0.7:8100/` or `http://100.64.0.7:8101/`,
+including from hp itself. No wildcard, LAN or public listener is used. For a loopback-only tunnel from another host,
+use `ssh -L 8100:100.64.0.7:8100 server-box` and open `http://127.0.0.1:8100/`.
+
+An outer-loop agent can read these URLs, replacing the port for the set:
+
+- `http://100.64.0.7:8100/maps/arena/settings.json` for map metadata.
+- `http://100.64.0.7:8100/maps/arena/live/players.json` for live players.
+- `http://100.64.0.7:8100/maps/arena/live/markers.json` for marker sets.
+
+Terrain updates follow saved chunks and can lag the game. These are not run-history endpoints.
+The page, its coordinates, JSON and tiles are privileged server data under ADR-0030.
+They are for Aditya and outer-loop agents only. Never pass them into the playing agent's prompts,
+workspace, SDK, broker or sandbox. The sandbox has no network and no BlueMap mounts.
+
+Apply changes with `tools/mc.sh --set NAME sync-server`. Restart only the server under the set's live lock,
+with the coordinator's permission; the client may need to reconnect separately. Do not use `mc.sh down` to
+restart only Paper, since it also stops the hidden client.
+
 ## Client on server-box
 
 `client/linux/run.sh` runs one hidden client on a Linux host with NixOS's system Mesa (server-box), detached like `server/run.sh start`: `setsid`, a pid file, logs. On a host with a systemd user manager both start their process in a scope of that manager (`systemd-run --user --scope`), so a game started from a service, such as an agent session under T3 Code, does not die when that service stops or is killed for memory. The client runs under `cage` (a headless Wayland compositor with XWayland) on a chosen render node, at 854x480 by default with the 30 FPS cap from `client/options.template.txt`. The instance is built by `client/setup_instances.py` (the `sodium-min` mods, `config/lamo.json`, `options.txt`), rebuilt on every start.

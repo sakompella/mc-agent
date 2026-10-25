@@ -20,6 +20,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SITE = {"MC_SERVER_HOST": "127.0.0.1", "MC_SERVER_PORT": "25566", "MC_RCON_PORT": "25576", "MC_RCON_PASSWORD": "s3cret-for-tests"}
+BLUEMAP_SHA256 = re.search(r"^BLUEMAP_SHA256=(\w+)", (REPO / "server" / "run.sh").read_text(), re.M).group(1)
 PINNED_SHA256 = re.search(r"^PAPER_SHA256=(\w+)", (REPO / "server" / "run.sh").read_text(), re.M).group(1)
 
 COREPROTECT_SHA256 = "a2acef7c06ef201355cef07d591a6055dfed358ad768faaaaaf4e276865ecc97"
@@ -61,7 +62,7 @@ class SetupServerTests(unittest.TestCase):
             expanded.write("difficulty=easy\nmax-tick-time=60000\n")
         self.assertEqual(setup_server.setup(self.dir, SITE), [])
         (self.dir / "server.properties").chmod(0o644)
-        self.assertEqual(setup_server.setup(self.dir, {**SITE, "MC_SERVER_PORT": "25570"}), ["server.properties"])
+        self.assertEqual(setup_server.setup(self.dir, {**SITE, "MC_SERVER_PORT": "25570"}), ["server.properties", "plugins/BlueMap/webserver.conf"])
         self.assertEqual(stat.S_IMODE((self.dir / "server.properties").stat().st_mode), 0o600)
 
     def test_values_java_properties_would_read_back_differently_are_escaped_and_stay_stable(self):
@@ -101,6 +102,25 @@ class SetupServerTests(unittest.TestCase):
         entries = json.loads((self.dir / "whitelist.json").read_text())
         self.assertIn({"uuid": setup_server.offline_uuid("lamo_b"), "name": "lamo_b"}, entries)
 
+    def test_bluemap_uses_each_sets_address_and_port_and_is_idempotent(self):
+        for host, game_port, map_port in (("127.0.0.1", "25565", "8100"), ("100.64.0.7", "25566", "8101")):
+            site = {**SITE, "MC_SERVER_HOST": host, "MC_SERVER_PORT": game_port}
+            target = self.dir / game_port
+            setup_server.setup(target, site)
+            conf = (target / "plugins/BlueMap/webserver.conf").read_text()
+            self.assertIn(f'ip: "{host}"', conf)
+            self.assertIn(f"port: {map_port}", conf)
+            self.assertFalse((target / "plugins/BlueMap/webserver.conf.template").exists())
+            self.assertEqual(setup_server.setup(target, site), [])
+            setup_server.setup(target, {**site, "MC_BLUEMAP_PORT": "8200"})
+            self.assertIn("port: 8200", (target / "plugins/BlueMap/webserver.conf").read_text())
+
+    def test_bluemap_refuses_public_lan_and_wildcard_listeners(self):
+        for host in ("0.0.0.0", "::", "192.168.1.2", "8.8.8.8"):
+            with self.subTest(host=host), self.assertRaisesRegex(SystemExit, "loopback or tailnet"):
+                setup_server.setup(self.dir, {**SITE, "MC_SERVER_HOST": host})
+        self.assertFalse(self.dir.exists())
+
     def test_offline_uuid_is_the_one_an_offline_mode_server_gave_lamo(self):
         self.assertEqual(setup_server.offline_uuid("lamo"), "08e4f26f-39ff-30f5-96cd-61e3fc6a3949")
 
@@ -126,7 +146,7 @@ class RunShCase(unittest.TestCase):
         executable(self.bin / "uname", f"#!/bin/sh\necho {name}\n")
         for tool in ("sha256sum", "shasum"):
             coreprotect_sha = COREPROTECT_SHA256 if jar_sha256 == PINNED_SHA256 else jar_sha256
-            executable(self.bin / tool, f'#!/bin/sh\necho "{tool}" >> "$CALLS"\ncase "$*" in *CoreProtect*) echo "{coreprotect_sha}  $*" ;; *) echo "{jar_sha256}  $*" ;; esac\n')
+            executable(self.bin / tool, f'#!/bin/sh\necho "{tool}" >> "$CALLS"\ncase "$*" in *CoreProtect*) echo "{coreprotect_sha}  $*" ;; *bluemap*) echo "{BLUEMAP_SHA256 if jar_sha256 == PINNED_SHA256 else jar_sha256}  $*" ;; *) echo "{jar_sha256}  $*" ;; esac\n')
 
     def env(self, **extra: str) -> dict[str, str]:
         return {**os.environ, **SITE, "PATH": f"{self.bin}:{os.environ['PATH']}", "CALLS": str(self.calls), "SERVER_DIR": str(self.tmp / "server"), **extra}
@@ -190,11 +210,24 @@ class RunShSetupTests(RunShCase):
         self.assertEqual(jar.read_bytes(), b"previous")
         self.assertFalse(jar.with_suffix(".jar.new").exists())
 
+    def test_bluemap_wrong_hash_keeps_the_installed_jar(self):
+        self.fake_os("Linux")
+        self.assertEqual(self.setup().returncode, 0)
+        jar = self.tmp / "server/plugins/bluemap-5.16-paper.jar"
+        jar.write_bytes(b"previous")
+        for tool in ("sha256sum", "shasum"):
+            executable(self.bin / tool, f'#!/bin/sh\ncase "$*" in *bluemap*) echo bad ;; *CoreProtect*) echo "{COREPROTECT_SHA256}" ;; *) echo "{PINNED_SHA256}" ;; esac\n')
+        done = self.setup()
+        self.assertEqual(done.returncode, 3)
+        self.assertIn("bluemap sha256 mismatch", done.stderr)
+        self.assertEqual(jar.read_bytes(), b"previous")
+        self.assertFalse(jar.with_suffix(".jar.new").exists())
+
     def test_setup_twice_downloads_the_jar_once(self):
         self.fake_os("Linux")
         self.setup()
         self.setup()
-        self.assertEqual(len([c for c in self.calls.read_text().splitlines() if c.startswith("curl")]), 2)
+        self.assertEqual(len([c for c in self.calls.read_text().splitlines() if c.startswith("curl")]), 3)
 
 
 class RunShStartTests(RunShCase):
@@ -331,7 +364,7 @@ class SyncServerTests(unittest.TestCase):
         executable(self.bin / "curl", '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && echo jar > "$2"; shift; done\n')
         for tool in ("sha256sum", "shasum"):  # the pinned jar's hash for the jar, the real tool for the plugin
             real = shutil.which(tool)
-            executable(self.bin / tool, f'#!/bin/sh\ncase "$*" in *paper-1.21.11*) echo "{PINNED_SHA256}  $*" ;; *CoreProtect*) echo "{COREPROTECT_SHA256}  $*" ;; *) exec {real or "false"} "$@" ;; esac\n')
+            executable(self.bin / tool, f'#!/bin/sh\ncase "$*" in *paper-1.21.11*) echo "{PINNED_SHA256}  $*" ;; *CoreProtect*) echo "{COREPROTECT_SHA256}  $*" ;; *bluemap*) echo "{BLUEMAP_SHA256}  $*" ;; *) exec {real or "false"} "$@" ;; esac\n')
         executable(self.bin / "systemctl", '#!/bin/sh\necho "systemctl $*" >> "$CALLS"\n')
         executable(self.bin / "ssh", f'#!/bin/sh\necho "ssh $*" >> "$CALLS"\nshift\ncd "{self.home}" && exec bash -c "$*"\n')
 
