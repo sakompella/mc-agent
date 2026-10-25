@@ -155,6 +155,10 @@ class Contestant(Protocol):
         """What its agent runs with, as fixed when `start` returned; unknown before. None when no agent runs."""
         ...
 
+    def manifest(self) -> run_record.ManifestRead | None:
+        """The manifest its settings were read from, once `start` returned. None when no agent runs."""
+        ...
+
     def report(self, run_dir: Path) -> dict:
         """Result fields of its own. Called after the arena is restored. Raises RunFailed when an agent left no score."""
         ...
@@ -244,6 +248,9 @@ class Human:
         return run_record.UNKNOWN_CLIENT
 
     def settings(self, run_dir: Path) -> run_record.AgentSettings | None:
+        return None
+
+    def manifest(self) -> run_record.ManifestRead | None:
         return None
 
     def report(self, run_dir: Path) -> dict:
@@ -353,17 +360,21 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
     pauses = None
     started_at = None
     server_facts, client_facts = run_record.UNKNOWN_SERVER, run_record.UNKNOWN_CLIENT
-    described: run_record.Description | None = None
+    attempted = run_record.task_record(scene_fields, task.name, task.objective, seconds)
 
     def description() -> run_record.Description:
-        """The description written before the attempt, or for an attempt that failed before it, what was known by then."""
-        return described or run_record.Description(set=run.SET.name, server=server_facts, client=client_facts, agent=contestant.settings(run_dir), verifier=VERIFIER, restoration=RESTORATION)
+        """What is known of the attempt's conditions: the evaluator's part from before the contestant starts, the agent's once its manifest is read."""
+        return run_record.Description(set=run.SET.name, server=server_facts, client=client_facts, agent=contestant.settings(run_dir), verifier=VERIFIER, restoration=RESTORATION, agent_manifest=contestant.manifest())
+
+    def write_description() -> None:
+        run_record.write_description(run_dir, run_record.Described(task=attempted, description=description()))
 
     try:
         with run.arena_lock(), run.Rcon() as rcon, contestant.admitted(rcon, task, clock, sleep):
             run_dir.mkdir(parents=True)
             started_at = run_record.utc_now()
             server_facts, client_facts = server_versions(rcon), contestant.client()
+            write_description()
             run.save_world(rcon, region=REGION, shell=True)
             rcon.command("scoreboard objectives add deaths deathCount")
             rcon.command("gamerule immediate_respawn false")  # the death screen shows: the programming agent's runtime presses Respawn, a human clicks it
@@ -377,8 +388,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
                 pauses = pause.Pauses(contestant.pause_events(run_dir), lambda frozen: run.mark_frozen(run.CHANGES, frozen), clock)
                 with server_recording(rcon, run_dir) as server:
                     contestant.start(task, seconds, run_dir, context)
-                    described = description()
-                    run_record.write_description(run_dir, described)
+                    write_description()
                     watched = watch(rcon, task, player, seconds, contestant.ended, pauses, sleep)
                 with run.Rcon() as scoring:  # not the polling connection, which Ctrl-C may have cut mid-reply
                     deaths = run.death_count(scoring, player)
@@ -409,7 +419,6 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
         }
     except Exception as error:
         if started_at is not None:
-            attempted = run_record.task_record(scene_fields, task.name, task.objective, seconds)
             run_record.write(run_dir, run_record.failed(attempted, contestant.agent(run_dir), run_id, player, run_dir, started_at, description(), error))
         raise
     record = run_record.scored(fields, contestant.agent(run_dir), started_at, run_record.utc_now(), description())

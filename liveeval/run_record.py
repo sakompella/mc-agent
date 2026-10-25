@@ -182,6 +182,19 @@ class Description(TypedDict):
     agent: AgentSettings | None  # None for a human: no agent ran
     verifier: str  # `early_game.VERIFIER`
     restoration: Restoration
+    agent_manifest: ManifestRead | None  # which manifest `agent` was read from; None for a human and before it was read. Not compared.
+
+
+class ManifestRead(TypedDict):
+    path: str  # relative to the evaluator's run directory
+    sha256: str  # of the bytes `agent` was read from; the runtime rewrites the manifest when the run ends
+
+
+class Described(TypedDict):
+    """`description.json`: the task and the description, written before the contestant starts and again once the agent's manifest is read."""
+
+    task: Task
+    description: Description
 
 
 UNKNOWN_SERVER = Server(paper=None, telemetry_plugin=None, telemetry_plugin_sha256=None)
@@ -288,8 +301,7 @@ def agent_record(name: str, label: str, cmd: list[str], args: list[str], source_
     )
 
 
-def agent_settings(agent_dir: Path | None, args: list[str]) -> AgentSettings:
-    manifest = manifest_of(agent_dir)
+def agent_settings(manifest: dict, args: list[str]) -> AgentSettings:
     return AgentSettings(
         image_id=manifest.get("versions", {}).get("imageId"),
         models=models_of(manifest) if "models" in manifest else None,
@@ -313,7 +325,7 @@ def unknown(description: Description | None) -> list[str]:
 
 def comparison(description: Description | None) -> str | None:
     """The digest that runs played under the same conditions share, or None when any of them is unknown: such a run compares with no other."""
-    return None if unknown(description) else digest(description)
+    return None if unknown(description) else digest({name: value for name, value in description.items() if name != "agent_manifest"})
 
 
 def task_record(scene: dict, name: str, objective: str, cap_s: float) -> Task:
@@ -440,8 +452,11 @@ def write(run_dir: Path, record: RunRecord) -> None:
     (run_dir / FILE).write_text(json.dumps(record, indent=2) + "\n")
 
 
-def write_description(run_dir: Path, description: Description) -> None:
-    (run_dir / DESCRIPTION).write_text(json.dumps(description, indent=2) + "\n")
+def write_description(run_dir: Path, described: Described) -> None:
+    """Whole, through a temporary file, so a reader never sees half of it."""
+    temporary = run_dir / f"{DESCRIPTION}.tmp"
+    temporary.write_text(json.dumps(described, indent=2) + "\n")
+    temporary.replace(run_dir / DESCRIPTION)
 
 
 def load(path: Path) -> RunRecord:

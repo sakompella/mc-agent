@@ -1,4 +1,6 @@
 import contextlib
+import hashlib
+import subprocess
 import io
 import json
 import os
@@ -88,7 +90,7 @@ class Written(Sandbox):
         watch = early_game.watch
 
         def first_poll(*args, **kwargs):
-            written_at_start.append(json.loads((run.RUNS_DIR / "described" / run_record.DESCRIPTION).read_text()))
+            written_at_start.append(json.loads((run.RUNS_DIR / "described" / run_record.DESCRIPTION).read_text())["description"])
             return watch(*args, **kwargs)
 
         with mock.patch.object(early_game.server_telemetry, "fetch_events", return_value=""), mock.patch.object(early_game, "watch", first_poll):
@@ -105,6 +107,25 @@ class Written(Sandbox):
         self.assertEqual((description["set"], description["verifier"], description["restoration"]["method"]), (run.SET.name, early_game.VERIFIER, "region-clone"))
         self.assertEqual(run_record.unknown(description), [])
 
+    def test_the_evaluators_part_is_written_before_the_agent_process_starts_and_the_agents_part_names_the_manifest_it_came_from(self):
+        popen = subprocess.Popen
+        at_launch = []
+
+        def launch(*args, **kwargs):
+            at_launch.append(json.loads((run.RUNS_DIR / "launched" / run_record.DESCRIPTION).read_text()))
+            return popen(*args, **kwargs)
+
+        with mock.patch.object(programming_agent.subprocess, "Popen", launch):
+            self.play("table", self.agent(), TABLE_RUN, real_pause=0.05, run_id="launched")
+        before, after = at_launch[0], json.loads((run.RUNS_DIR / "launched" / run_record.DESCRIPTION).read_text())
+        self.assertEqual(before["task"]["id"], "early_game-1/table")
+        self.assertEqual((before["description"]["client"]["mod_sha256"], before["description"]["agent_manifest"]), ("cd34", None))
+        self.assertEqual(before["description"] | {"agent": None, "agent_manifest": None}, after["description"] | {"agent": None, "agent_manifest": None})
+        manifest = run.RUNS_DIR / "launched" / after["description"]["agent_manifest"]["path"]
+        self.assertEqual(manifest.resolve(), (self.root / "agent-runs" / "launched" / "records" / "manifest.json").resolve())
+        self.assertNotEqual(after["description"]["agent_manifest"]["sha256"], hashlib.sha256(manifest.read_bytes()).hexdigest())
+        self.assertEqual(self.files("launched")[0]["description"], after["description"])
+
     def test_a_remote_servers_identity_is_what_it_reports_over_rcon_never_a_local_file(self):
         server_dir = self.root / "server-dir"
         (server_dir / "server").mkdir(parents=True)
@@ -120,7 +141,7 @@ class Written(Sandbox):
         with mock.patch.object(early_game, "watch", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             self.play("table", self.agent(), TABLE_RUN, real_pause=0.05, run_id="cut")
         self.assertFalse((run.RUNS_DIR / "cut" / run_record.FILE).exists())
-        self.assertEqual(json.loads((run.RUNS_DIR / "cut" / run_record.DESCRIPTION).read_text())["agent"]["main_model"], "main")
+        self.assertEqual(json.loads((run.RUNS_DIR / "cut" / run_record.DESCRIPTION).read_text())["description"]["agent"]["main_model"], "main")
 
     def test_a_human_plays_on_a_client_the_evaluator_cannot_see_so_its_run_compares_with_none(self):
         self.play("table", Human(HUMAN), TABLE_RUN, real_pause=0.05, run_id="human")
@@ -142,6 +163,7 @@ def described(set_name: str = "lamo", agent: dict | None = None, **client) -> ru
         ) | (agent or {}),  # type: ignore[typeddict-item]
         verifier="early_game-0123456789ab",
         restoration=run_record.Restoration(method="region-clone", region=[0, 0, 0, 1, 1, 1], world_settings=["time set noon"]),
+        agent_manifest=run_record.ManifestRead(path="../agent/records/manifest.json", sha256="0" * 64),
     )
 
 
@@ -252,6 +274,9 @@ class Comparison(unittest.TestCase):
             self.assertEqual(run_record.comparison(two), key)
             changed = described(fov=rng.choice([70, 80, 100]))
             self.assertNotEqual(run_record.comparison(changed), run_record.comparison(described()))
+
+    def test_which_manifest_the_agents_settings_were_read_from_does_not_split_runs(self):
+        self.assertEqual(run_record.comparison(described() | {"agent_manifest": run_record.ManifestRead(path="elsewhere", sha256="1" * 64)}), run_record.comparison(described()))
 
     def test_a_humans_missing_agent_is_not_unknown(self):
         self.assertEqual(run_record.unknown(described() | {"agent": None}), [])

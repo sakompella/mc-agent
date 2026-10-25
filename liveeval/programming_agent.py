@@ -10,6 +10,7 @@ While the agent runs, the evaluator records the client's own screen there (`clie
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import shlex
@@ -86,6 +87,7 @@ class ProgrammingAgent:
     terminated: bool = False
     source_frame_size: dict[str, int] | None = None
     started_settings: run_record.AgentSettings | None = None
+    started_manifest: run_record.ManifestRead | None = None
     client_frames: client_frames.Recording | None = None
 
     def admitted(self, rcon, task: Task, clock: Callable[[], float], sleep: Callable[[float], None]) -> contextlib.AbstractContextManager:
@@ -134,10 +136,10 @@ class ProgrammingAgent:
                 self.process = subprocess.Popen([*self.command, *flags, *self.args, task.objective], stdin=subprocess.DEVNULL, stdout=output, stderr=output, cwd=ROOT / "sandbox", env={name: os.environ[name] for name in PASSED_ENV if name in os.environ})
             except OSError as error:
                 raise RunFailed(f"agent did not start: {error}") from error
-        self.started_settings = self.wait_for_manifest(run_dir)
+        self.started_settings, self.started_manifest = self.wait_for_manifest(run_dir)
 
-    def wait_for_manifest(self, run_dir: Path) -> run_record.AgentSettings:
-        """The agent's settings from the manifest its runtime writes before the agent acts, once it is there."""
+    def wait_for_manifest(self, run_dir: Path) -> tuple[run_record.AgentSettings, run_record.ManifestRead]:
+        """The agent's settings from the manifest its runtime writes before it first asks anything of the game, once it is there."""
         manifest = self.runs_root / run_dir.name / run_record.AGENT_FILES["agent_manifest"]
         deadline = time.monotonic() + MANIFEST_WAIT_S
         while not manifest.exists():
@@ -147,7 +149,9 @@ class ProgrammingAgent:
             if time.monotonic() > deadline:
                 raise RunFailed(f"agent wrote no manifest in {MANIFEST_WAIT_S} s")
             time.sleep(0.05)
-        return run_record.agent_settings(self.runs_root / run_dir.name, list(self.args))
+        written = manifest.read_bytes()
+        read = run_record.ManifestRead(path=os.path.relpath(manifest, run_dir), sha256=hashlib.sha256(written).hexdigest())
+        return run_record.agent_settings(json.loads(written), list(self.args)), read
 
     def pause_events(self, run_dir: Path) -> Path:
         """The agent's `records/rate-limits.jsonl`, outside its workspace, which its code cannot write."""
@@ -176,7 +180,10 @@ class ProgrammingAgent:
         return run_record.agent_record(LABEL, self.label, list(self.command), list(self.args), self.source_frame_size, self.runs_root / run_dir.name)
 
     def settings(self, run_dir: Path) -> run_record.AgentSettings:
-        return self.started_settings or run_record.agent_settings(None, list(self.args))
+        return self.started_settings or run_record.agent_settings({}, list(self.args))
+
+    def manifest(self) -> run_record.ManifestRead | None:
+        return self.started_manifest
 
     def report(self, run_dir: Path) -> dict:
         """Its turns, model calls, inputs and cost from the agent's records and trace, its jobs, REPL evaluations and papercut reports, and what
