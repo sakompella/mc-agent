@@ -4,7 +4,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { Result } from "better-result";
 import { ContainerExecutionEnv } from "./container-env.ts";
 import { brokerSocketAt, hostPath, type ImageRef, runLabel, workspaceUnder } from "./launcher.ts";
-import { type MainLoop, openMainLoop, type SandboxEnv, systemPrompt, type ToolName } from "./main-loop.ts";
+import { type MainLoop, MainLoopNotOpened, openMainLoop, type SandboxEnv, systemPrompt, type ToolName } from "./main-loop.ts";
 import type { Manifest } from "./manifest.ts";
 import { TOOL_NAMES } from "./tool-names.ts";
 import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from "./runtime.ts";
@@ -47,7 +47,7 @@ export const runAgent = async (options: AgentRun, onStarted: (control: { deliver
 	if (runtime.isErr()) return Result.err(runtime.error);
 	const { layout, ai } = runtime.value;
 	const opened: Step[] = [];
-	const stop = async (outcome: Json): Promise<StepFailure[]> => runtime.value.stop(outcome, await runSteps(opened.toReversed()));
+	const stop = async (outcome: Json, earlier: readonly StepFailure[] = []): Promise<StepFailure[]> => runtime.value.stop(outcome, [...earlier, ...(await runSteps(opened.toReversed()))]);
 
 	try {
 		const alias = ai?.aliases[options.model];
@@ -79,7 +79,7 @@ export const runAgent = async (options: AgentRun, onStarted: (control: { deliver
 		return Result.ok({ layout, outcome, failures: await stop(outcome) });
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
-		const failures = await stop({ failed: message });
+		const failures = await stop({ failed: message }, error instanceof MainLoopNotOpened ? error.failures.map(({ step, message }) => ({ step: `main loop: ${step}`, message })) : []);
 
 		return Result.err(new RuntimeFailed({ message: [message, ...failures.map(({ step, message }) => `${step}: ${message}`)].join("; ") }));
 	}

@@ -3,7 +3,7 @@ import type { Context, JsonValue } from "@earendil-works/chord";
 import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
 import { type CompactionPolicy, createRegistry, defineDoc, defineExtension, defineTool, GenerationTask, Harness, hook, type ModelRef, type Storage, type ConversationId, type ToolExecutionApi, type ToolExecutionResult, type ToolRegistration, ToolTask } from "@earendil-works/pi-durable";
 import { createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
-import { Result } from "better-result";
+import { Result, TaggedError } from "better-result";
 import { writeFileSync } from "node:fs";
 import { Value } from "typebox/value";
 import { type Static, type TObject, type TSchema, type TString, Type } from "typebox";
@@ -133,14 +133,16 @@ const exportLines = (message: Message): string[] => {
  * User messages, chat from the game, the ends of bash commands and deaths are put into it as events while it works. A before-tool hook applies the conversation's tool policy.
  * Every reply is a `turn` line of the trace and every tool call a `tool-call` line under it; a bash command hangs under the call that started it.
  */
+/** The main loop failed part way through opening: why, and the cleanup steps of what had opened that failed in turn. */
+export class MainLoopNotOpened extends TaggedError("MainLoopNotOpened")<{ message: string; cause: unknown; failures: StepFailure[] }> {}
+
 export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> => {
 	const opened: Step[] = [];
 
 	try {
 		return await openSteps(options, opened);
 	} catch (error) {
-		await runSteps(opened.toReversed());
-		throw error;
+		throw new MainLoopNotOpened({ message: error instanceof Error ? error.message : String(error), cause: error, failures: await runSteps(opened.toReversed()) });
 	}
 };
 

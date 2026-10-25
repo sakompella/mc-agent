@@ -7,7 +7,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import type { BashRecord } from "../src/bash.ts";
-import { type MainLoop, openMainLoop, TOOL_NAMES, type ToolName } from "../src/main-loop.ts";
+import { type MainLoop, MainLoopNotOpened, openMainLoop, TOOL_NAMES, type ToolName } from "../src/main-loop.ts";
 import { World } from "./sim/world.ts";
 import { hostEnv, readTrace, SIM_IMAGE_ID, SIM_SET, type SimRuntime, simRuntime } from "./support.ts";
 import { RATE_LIMIT_POLICY } from "../src/models/rate-limit.ts";
@@ -430,6 +430,24 @@ test("a main loop that fails to open after its environment started cleans the en
 		await expect(opening).rejects.toThrow("the session store failed");
 		expect(cleanups).toBe(1);
 		expect(await t.runtime.forks.start({ fork: "f", execution: "x", parent: "p", task: "t" })).toMatchObject({ error: { message: "the main conversation is not running" } });
+	} finally {
+		await t.stop();
+	}
+});
+
+test("a main loop whose cleanup fails after a failed opening keeps both the opening's error and the failed cleanup step", async () => {
+	const t = await simRuntime({ about: ABOUT });
+	const storage = new MemoryStorage();
+
+	storage.scanTasks = async () => {
+		throw new Error("the session store failed");
+	};
+
+	try {
+		const opening = openMainLoop({ runtime: t.runtime, storage, models: scriptedModel(() => []).models, model: MODEL, alias: "main", instructions: "You play.", disabled: [], startEnv: async () => Object.assign(await hostEnv(t.runtime.layout.workspace), { cleanup: async () => { throw new Error("the environment would not stop"); } }) });
+
+		await expect(opening).rejects.toBeInstanceOf(MainLoopNotOpened);
+		await expect(opening).rejects.toMatchObject({ message: "the session store failed", failures: [{ step: "environment", message: "the environment would not stop" }] });
 	} finally {
 		await t.stop();
 	}
