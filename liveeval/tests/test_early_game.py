@@ -52,6 +52,8 @@ class FakeWorld:
         self.respawn = ORIGINAL_SPAWN.replace(HUMAN, player)
         self.position = (900.5, 77.0, 101.5)
         self.sent: list[str] = []
+        self.immediate_respawn = False
+        self.deaths: list[bool] = []  # at each death, whether immediate_respawn skipped the death screen
 
     def __enter__(self):
         return self
@@ -115,13 +117,20 @@ class FakeWorld:
             x, y, z, yaw, pitch = words[2:]
             self.respawn = f'{self.player} has the following entity data: {{dimension: "minecraft:overworld", forced: 1b, pitch: {float(pitch)}f, pos: [I; {x}, {y}, {z}], yaw: {float(yaw)}f}}'
             return f"Set spawn point to {x}, {y}, {z} [{yaw}] in minecraft:overworld for {self.player}"
+        if text.startswith("gamerule immediate_respawn "):
+            self.immediate_respawn = words[2] == "true"
+            return f"Gamerule immediate_respawn is now set to: {words[2]}"
         if text.startswith("scoreboard players get"):
-            return f"Can't get value of deaths for {self.player}; none is set"
+            return f"{self.player} has {len(self.deaths)} [deaths]" if self.deaths else f"Can't get value of deaths for {self.player}; none is set"
         return answer_world_copy(text)
 
 
 def at(seconds: float, change: Callable[[FakeWorld], None]) -> tuple[float, Callable[[FakeWorld], None]]:
     return T0 + seconds, change
+
+
+def die(world: FakeWorld) -> None:
+    world.deaths.append(world.immediate_respawn)
 
 
 def give(item: str, count: int = 1):
@@ -667,6 +676,13 @@ class ProgrammingAgentFlow(Sandbox):
         self.assertTrue(kept)
         self.assertEqual(result["client_frames"]["frames"], len(kept))
         self.assertFalse(any(path.name in kept or path.name == "client-frames" for path in self.records(result).rglob("*")))
+
+    def test_each_death_shows_the_death_screen_for_the_agents_runtime_to_respawn_from_and_the_deaths_are_counted(self):
+        world = FakeWorld(FakeClock(0.05), [*TABLE_RUN, at(3, die), at(8, die)], player=run.PLAYER)
+        world.immediate_respawn = True
+        result, _ = self.play("table", self.agent(), world=world)
+        self.assertEqual(world.deaths, [False, False])
+        self.assertEqual(result["deaths"], 2)
 
     def test_missing_source_frame_headers_fail_before_the_agent_starts(self):
         self.urlopen.return_value.__enter__.return_value.headers = {}

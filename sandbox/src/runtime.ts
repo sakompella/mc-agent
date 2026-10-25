@@ -11,7 +11,7 @@ import { type AiOptions, createAi } from "./ai.ts";
 import { startBroker } from "./broker.ts";
 import type { EventStream } from "./events.ts";
 import { createForks, type Forks } from "./fork.ts";
-import { createImages } from "./images.ts";
+import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
 import type { Image, ImageRead } from "./workspace-image.ts";
 import type { ModelImage } from "../../mcsdk/src/ai.ts";
 import { Game } from "./game.ts";
@@ -21,6 +21,7 @@ import { codeRevision, hostVersions, type Manifest, type RunAbout, sdkVersion, T
 import { LOG_LIMITS, type ActionOutcome, type Refusal, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
 import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
 import { type Repl, startRepl } from "./repl.ts";
+import type { Death } from "./respawn.ts";
 import { type Json, openTraceFile, spanId, type Trace, type TraceLine } from "./trace.ts";
 
 /** The SDK's own directory, copied into each run. */
@@ -133,8 +134,9 @@ export type Unshare = (command: readonly string[]) => Promise<Result<string, Ref
  * `aiConfig` is the host-side model table of `--ai-config`, unparsed; without it AI calls are refused. Its route credentials come from `env`.
  * `about` is what the manifest says of the run that the runtime cannot find out itself.
  * `rateLimitPolicy` bounds the waits of the run's rate-limit pause, and `onRateLimit` hears when the pause has held input back, when it ended and when it was given up on.
+ * `autoRespawn` (default on) has the broker press respawn shortly after each death; off, agent code presses it itself.
  */
-export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; launch?: Launch; unshare?: Unshare; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>> };
+export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; launch?: Launch; unshare?: Unshare; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>; autoRespawn?: boolean };
 
 /** A PaperCut report (#75): friction the agent met in the SDK or the harness, what it expected and what happened. */
 export type PaperCut = { summary: string; expected: string; happened: string; reproduce: string | null };
@@ -152,6 +154,8 @@ export type Runtime = {
 	readonly program: Programs;
 	/** The run's event journal, as the broker keeps it. */
 	readonly events: Pick<EventStream, "read">;
+	/** Hears each death once the broker handled it: its kept frame and the respawn press. One listener at a time; null stops it. The newest `KEPT_DEATH_FRAMES` deaths handled while none listens wait for the next. */
+	readonly deaths: { listen(hear: ((death: Death) => void) | null): void };
 	/** The run's model table, for the main loop's own model; null without an AI configuration. */
 	readonly ai: Pick<AiOptions, "aliases" | "models"> | null;
 	/** A recent frame or a workspace image, as a model takes it, saved as a blob; or why it was refused. */
@@ -201,7 +205,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	});
 
 	if (made.isErr()) return fail(`cannot make the run directory ${layout.dir}: ${String(made.error)}`);
-	const { aiConfig, about } = options;
+	const { aiConfig, about, autoRespawn = true } = options;
 	const config = aiConfig === undefined ? undefined : Value.Check(AiConfig, aiConfig) ? aiConfig : null;
 
 	let manifest: Manifest = {
@@ -215,7 +219,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		versions: hostVersions(options.image),
 		world: { seed: null, scene: null, snapshot: null },
 		set: about.set,
-		switches: { heightGrid: false, crosshair: false, entities: false, pngLevel: null },
+		switches: { heightGrid: false, crosshair: false, entities: false, pngLevel: null, autoRespawn },
 		models: config?.aliases ?? {},
 		mainModel: about.mainModel,
 		limits: { ...aiLimits(config ?? undefined), ...LOG_LIMITS, timeCapS: about.timeCapS },
@@ -314,7 +318,15 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	// SAFETY: workspace-image.ts prints one ImageRead as JSON.
 	const images = createImages(async (path) => (await unshareCommand([process.execPath, WORKSPACE_IMAGE, layout.workspace, path])).andThen((text) => Result.try(() => JSON.parse(text) as ImageRead)).unwrapOr<ImageRead>({ ok: false, reason: "unreadable" }));
 	const forks = createForks();
-	const broker = await startBroker({ forks, images, ai: aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images }), run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
+	let hearDeath: ((death: Death) => void) | null = null;
+	let unheard: Death[] = [];
+
+	const onDeath = (death: Death): void => {
+		if (hearDeath === null) unheard = [...unheard, death].slice(-KEPT_DEATH_FRAMES);
+		else hearDeath(death);
+	};
+
+	const broker = await startBroker({ forks, images, deaths: { autoRespawn, onDeath }, ai: aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images }), run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
 
 	if (broker.isErr()) {
 		await game.close();
@@ -392,6 +404,16 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		createForkRepl: () => startRepl({ ...host, takeControl: async () => Result.err(new RuntimeFailed({ message: "forks cannot take control" })) }),
 		program: programs,
 		events: game.events,
+		deaths: {
+			listen: (hear) => {
+				hearDeath = hear;
+
+				if (hear === null) return;
+
+				for (const death of unheard) hear(death);
+				unheard = [];
+			},
+		},
 		ai: aiOptions.value,
 		image: async (ref) => (await images.resolve(ref)).map((image) => ({ ...image, blob: host.blob(image.data).sha256 })),
 		say: (text, parent) => ask<"say">({ kind: "say", text, parent }),
