@@ -1,5 +1,8 @@
 import itertools
+import json
+from http.client import HTTPMessage
 import threading
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -39,3 +42,26 @@ class FakeBridge:
     def close(self) -> None:
         self.server.shutdown()
         self.server.server_close()
+
+
+HEALTH = {"ok": True, "minecraft_version": "1.21.11", "mod_version": "0.1.0", "renderer": "OpenGL / test", "window_width": 1280, "window_height": 720, "fov": 90}
+SOURCE_FRAME = {"X-Source-Width": "1280", "X-Source-Height": "720"}
+
+
+def client_answers(health: dict | None = None, headers: dict | None = None):
+    """A stand-in for `urlopen` as the programming agent asks the client about itself: `health` for `/health`, and `headers` on a frame,
+    with lowercased names, which an HTTP client may get."""
+    health = HEALTH if health is None else health
+    headers = SOURCE_FRAME if headers is None else headers
+
+    def urlopen(request, timeout: float):
+        response = mock.MagicMock()
+        health_asked = request.full_url.endswith("/health")
+        response.__enter__.return_value.read.return_value = json.dumps(health).encode() if health_asked else b"png"
+        message = HTTPMessage()
+        for name, value in ({} if health_asked else headers).items():
+            message[name.lower()] = value
+        response.__enter__.return_value.headers = message
+        return response
+
+    return urlopen

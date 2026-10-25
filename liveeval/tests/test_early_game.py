@@ -17,7 +17,7 @@ from unittest import mock
 from liveeval import early_game, programming_agent, run
 from liveeval.early_game import TASKS, Human
 from liveeval.scene import ARENA_BOX, Scene
-from liveeval.tests.fake_bridge import FakeBridge
+from liveeval.tests.fake_bridge import FakeBridge, client_answers
 from liveeval.tests.fake_server import answer_respawn_query, answer_world_copy
 
 HUMAN = "human_a"
@@ -242,7 +242,7 @@ class TelemetryWorld(FakeWorld):
         if words[:2] != ["lamo", "run"]:
             return super().command(text)
         self.sent.append(text)
-        return json.dumps({"ok": True, "active": False, "server_ms": round((time.time() + 2.0) * 1000)})
+        return json.dumps({"ok": True, "active": False, "plugin_version": "0.1.0", "server_ms": round((time.time() + 2.0) * 1000)})
 
 
 class ServerRecording(Sandbox):
@@ -623,7 +623,7 @@ PROGRAMMING_AGENT = textwrap.dedent(
     open(os.path.join(run, "records", "jobs", "j1.json"), "w").write("{}")
     open(os.path.join(run, "records", "papercut.jsonl"), "w").write('{"summary": "a"}\\n{"summary": "b"}\\n')
     manifest = os.path.join(run, "records", "manifest.json")
-    started = {"code": {"commit": "0445f10dbf580def86dd3a8311d551b6ca370688", "dirty": True, "diffSha256": "9f2c41aa" + "0" * 56, "untrackedSha256": None}, "models": {"main": {"route": "claude", "model": "claude-opus-5-5"}}, "switches": {"heightGrid": False, "crosshair": True, "entities": False, "pngLevel": None}}
+    started = {"code": {"commit": "0445f10dbf580def86dd3a8311d551b6ca370688", "dirty": True, "diffSha256": "9f2c41aa" + "0" * 56, "untrackedSha256": None}, "models": {"main": {"route": "claude", "model": "claude-opus-5-5"}}, "switches": {"heightGrid": False, "crosshair": True, "entities": False, "pngLevel": None}, "versions": {"image": "localhost/lamo-sandbox:latest", "imageId": "5a1db0c4"}, "mainModel": "main", "tools": {"available": ["bash", "say"], "disabled": ["say"]}, "limits": {"spendUsd": 5, "timeCapS": 600}, "pause": {"firstWaitMs": 2000, "maxWaitMs": 60000, "maxPauseMs": 900000}}
     end = lambda outcome: (json.dump({**started, "status": "finished", "outcome": outcome}, open(manifest, "w")), sys.exit(0))
     json.dump({**started, "status": "running", "outcome": None}, open(manifest, "w"))
     pauses = os.path.join(run, "records", "rate-limits.jsonl")
@@ -660,12 +660,12 @@ class ProgrammingAgentFlow(Sandbox):
         self.frame = mock.patch.object(programming_agent.urllib.request, "urlopen")
         self.urlopen = self.frame.start()
         self.addCleanup(self.frame.stop)
-        self.urlopen.return_value.__enter__.return_value.headers = {"X-Source-Width": "1280", "X-Source-Height": "720"}
+        self.urlopen.side_effect = client_answers()
 
     def test_the_result_records_the_mods_source_frame_dimensions(self):
         result, _ = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
         self.assertEqual(result["source_frame_size"], {"width": 1280, "height": 720})
-        request = self.urlopen.call_args.args[0]
+        request = self.urlopen.call_args_list[-1].args[0]
         self.assertEqual(request.full_url, f"{run.SET.bridge_url}/frame?format=png&size=source")
         self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
 
@@ -685,7 +685,7 @@ class ProgrammingAgentFlow(Sandbox):
         self.assertEqual(result["deaths"], 2)
 
     def test_missing_source_frame_headers_fail_before_the_agent_starts(self):
-        self.urlopen.return_value.__enter__.return_value.headers = {}
+        self.urlopen.side_effect = client_answers(headers={})
         with self.assertRaisesRegex(run.RunFailed, "source frame size"):
             self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
 

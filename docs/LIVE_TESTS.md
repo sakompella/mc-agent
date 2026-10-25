@@ -7,7 +7,7 @@ python -m liveeval early_game:3 --task table                                    
 python -m liveeval early_game:3 --task pickaxe --label opus --agent-args "--disable-tool say"   # 1800 s
 python -m liveeval early_game:3 --task pickaxe --human human_a                    # no agent; a person plays as human_a
 python -m liveeval restore                                                        # undo a run that was cut short
-python -m liveeval history early_game-3/pickaxe                                   # that task's runs by agent version
+python -m liveeval history early_game-3/pickaxe                                   # that task's runs by agent version and trial description
 python -m liveeval backfill-run-records                                           # one-off: run.json for runs from before it
 ```
 
@@ -113,7 +113,7 @@ The agent's run is `logs/programming-runs/<run-id>/` (`docs/LOGS.md`, "Programmi
 
 ### Comparing agent versions
 
-Each run writes `run.json`, the run record ([LOGS.md](LOGS.md), "The run record"), and `result.json` is written from it. A run that fails once its directory is made (`RunFailed`, `StartNotClean`, an RCON error) still writes a record, with the error and no score. `python -m liveeval history` lists the tasks that have records and how many runs each has. `python -m liveeval history early_game-3/pickaxe` prints one row per task version (scene, objective and cap), agent version (commit, tracked diff and untracked files) and settings (frame size, models, switches, flags), in the order each first ran: runs, failed runs, valid runs, done runs, the done rate and the median and best time to done over valid runs, and the first and last start. A run whose agent version is not known gets a row of its own, `unknown`. `--runs DIR` reads another runs directory.
+Each run writes `run.json`, the run record ([LOGS.md](LOGS.md), "The run record"), and `result.json` is written from it. A run that fails once its directory is made (`RunFailed`, `StartNotClean`, an RCON error) still writes a record, with the error and no score. `python -m liveeval history` lists the tasks that have records and how many runs each has. `python -m liveeval history early_game-3/pickaxe` prints one row per task version (scene, objective and cap), agent version (commit, tracked diff and untracked files) and trial description (set, server and client versions, renderer, frame size and FOV, the agent's image, models, tools, limits and pause policy, the verifier and the restoration; [LOGS.md](LOGS.md), "The run record"), in the order each first ran: `attempts`, `failed` attempts, `valid` runs and `completed` runs, the completion rate over valid runs, `median_completed_s` and the best time to done over completed valid runs, and the first and last start. The `trial` column is the description's hash, `unknown:` and the fields not known, or `none` for a record without one. A run whose agent version or trial description is not known, in whole or part, gets a row of its own. The `settings` column shows frame size, models, switches and flags. `--runs DIR` reads another runs directory.
 
 `python -m liveeval backfill-run-records` wrote records once for the runs from before them (`liveeval/backfill.py`), marked `backfilled`. It skips, with the reason, a run with no `result.json` (it failed and the error was not kept), one that is not early-game, and one whose `result.json` or agent records lack a field the record needs.
 

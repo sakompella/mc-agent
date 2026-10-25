@@ -12,12 +12,15 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shlex
+import socket
 import subprocess
 import urllib.request
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 from liveeval import client_frames, run, run_record
 from liveeval.run import PLAYER, ROOT, RunFailed
@@ -85,16 +88,36 @@ class ProgrammingAgent:
     def admitted(self, rcon, task: Task, clock: Callable[[], float], sleep: Callable[[float], None]) -> contextlib.AbstractContextManager:
         return contextlib.nullcontext()
 
-    def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
+    def client(self) -> run_record.Client:
+        """The set's client as its bridge reports itself: `/health`, and the source frame size of `/frame`, which `start` needs."""
         token = run.SET.bridge_token_file.read_text().strip()
-        try:
-            request = urllib.request.Request(f"{run.SET.bridge_url}/frame?format=png&size=source", headers={"Authorization": f"Bearer {token}"})
-            with urllib.request.urlopen(request, timeout=5) as response:
-                self.source_frame_size = {axis: int(response.headers.get(f"X-Source-{axis.title()}")) for axis in ("width", "height")}
-                if any(value <= 0 for value in self.source_frame_size.values()):
-                    raise ValueError("non-positive frame size")
-        except (OSError, ValueError, TypeError) as error:
-            raise RunFailed("client did not report its source frame size") from error
+
+        def get(path: str) -> tuple[bytes, Mapping[str, str]] | None:
+            request = urllib.request.Request(f"{run.SET.bridge_url}{path}", headers={"Authorization": f"Bearer {token}"})
+            try:
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    return response.read(), response.headers
+            except OSError:
+                return None
+
+        health = json.loads(answer[0]) if (answer := get("/health")) else {}
+        if frame := get("/frame?format=png&size=source"):
+            size = {axis: int(frame[1].get(f"X-Source-{axis.title()}") or 0) for axis in ("width", "height")}
+            self.source_frame_size = size if all(value > 0 for value in size.values()) else None
+        ssh = run.SET.settings.get("MC_CLIENT_SSH")
+        return run_record.Client(
+            machine=shlex.split(ssh)[-1] if ssh else socket.gethostname(),
+            minecraft=health.get("minecraft_version"),
+            mod=health.get("mod_version"),
+            renderer=health.get("renderer"),
+            frame=cast(run_record.Frame | None, self.source_frame_size),
+            fov=health.get("fov"),
+        )
+
+    def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
+        if self.source_frame_size is None:
+            raise RunFailed("client did not report its source frame size")
+        token = run.SET.bridge_token_file.read_text().strip()
         ai_config = run_dir / "ai-config.json"
         ai_config.write_text(json.dumps(AI_CONFIG))
         self.runs_root.mkdir(parents=True, exist_ok=True)
@@ -133,6 +156,9 @@ class ProgrammingAgent:
 
     def agent(self, run_dir: Path) -> run_record.Agent:
         return run_record.agent_record(LABEL, self.label, list(self.command), list(self.args), self.source_frame_size, self.runs_root / run_dir.name)
+
+    def settings(self, run_dir: Path) -> run_record.AgentSettings:
+        return run_record.agent_settings(self.runs_root / run_dir.name, list(self.args))
 
     def report(self, run_dir: Path) -> dict:
         """Its turns, model calls, inputs and cost from the agent's records and trace, its jobs, REPL evaluations and papercut reports, and what
