@@ -18,7 +18,8 @@ export type Manifest = {
 	endedAt: string | null;
 	/** What ran the run: the programming agent's main loop, or `program run`. */
 	harness: "programming-agent" | "program-run";
-	code: { commit: string | null; dirty: boolean; diffSha256: string | null };
+	/** `dirty` when tracked files differ from the commit, and the sha256 of that diff; the sha256 of the untracked files git does not ignore, their paths and contents. */
+	code: { commit: string | null; dirty: boolean; diffSha256: string | null; untrackedSha256: string | null };
 	/** Null where nothing the runtime reads reports the version. */
 	versions: { minecraft: string | null; mod: string | null; paper: string | null; telemetryPlugin: string | null; sdk: string; runtime: string | null; bun: string; podman: string | null; image: string; seccompPin: string };
 	world: { seed: string | null; scene: { family: string; seed: number } | { area: string } | null; snapshot: string | null };
@@ -35,19 +36,31 @@ export type Manifest = {
 /** What the caller knows of a run that the runtime cannot find out itself. */
 export type RunAbout = Pick<Manifest, "harness" | "objective" | "set" | "mainModel"> & { timeCapS: number | null };
 
-const output = (command: string[]): string | null => {
-	const ran = Bun.spawnSync(command, { cwd: REPO, stdout: "pipe", stderr: "ignore" });
+const output = (command: string[], cwd = REPO): string | null => {
+	const ran = Bun.spawnSync(command, { cwd, stdout: "pipe", stderr: "ignore" });
 
 	return ran.success ? ran.stdout.toString() : null;
 };
 
-/** The repository's commit, whether the tree differs from it, and the sha256 of that difference. */
-export const codeRevision = (): Manifest["code"] => {
-	const commit = output(["git", "rev-parse", "HEAD"])?.trim() ?? null;
-	const dirty = (output(["git", "status", "--porcelain"]) ?? "") !== "";
-	const diff = dirty ? output(["git", "diff", "HEAD", "--binary"]) : null;
+/** The repository's commit, what tracked files differ from it, and what untracked files it has: either changes the code that ran. */
+export const codeRevision = (repo = REPO): Manifest["code"] => {
+	const commit = output(["git", "rev-parse", "HEAD"], repo)?.trim() ?? null;
+	const diff = output(["git", "diff", "HEAD", "--binary"], repo) ?? "";
+	const untracked = (output(["git", "ls-files", "--others", "--exclude-standard", "-z"], repo) ?? "").split("\0").filter((path) => path !== "").sort();
+	const files = new Bun.CryptoHasher("sha256");
 
-	return { commit, dirty, diffSha256: diff === null ? null : new Bun.CryptoHasher("sha256").update(diff).digest("hex") };
+	for (const path of untracked) {
+		const content = readFileSync(join(repo, path));
+
+		files.update(`${path}\0${content.byteLength}\0`).update(content);
+	}
+
+	return {
+		commit,
+		dirty: diff !== "",
+		diffSha256: diff === "" ? null : new Bun.CryptoHasher("sha256").update(diff).digest("hex"),
+		untrackedSha256: untracked.length === 0 ? null : files.digest("hex"),
+	};
 };
 
 export const sdkVersion = (): string => JSON.parse(readFileSync(join(REPO, "mcsdk", "package.json"), "utf8")).version;

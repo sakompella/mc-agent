@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple, Protocol
 
-from liveeval import pause, programming_agent, run, server_telemetry
+from liveeval import pause, programming_agent, run, run_record, server_telemetry
 from liveeval.run import WORLD_SETTINGS
 from liveeval.scene import ARENA_BOX, Scene
 from liveeval.tasks import MILESTONES, TASKS, Milestone, Task
@@ -139,6 +139,10 @@ class Contestant(Protocol):
 
     def stop(self) -> None: ...
 
+    def agent(self, run_dir: Path) -> run_record.Agent:
+        """Who played, as far as the run got."""
+        ...
+
     def report(self, run_dir: Path) -> dict:
         """Result fields of its own. Called after the arena is restored. Raises RunFailed when an agent left no score."""
         ...
@@ -221,8 +225,11 @@ class Human:
     def stop(self) -> None:
         pass
 
+    def agent(self, run_dir: Path) -> run_record.Agent:
+        return run_record.agent_record("human", self.label, [], [], None, None)
+
     def report(self, run_dir: Path) -> dict:
-        return {"mode": "human"}
+        return {}
 
 
 class Watched(NamedTuple):
@@ -307,62 +314,71 @@ def put_back(contestant: Contestant, pauses: pause.Pauses | None) -> None:
 
 def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | None = None, context: dict | None = None, run_id: str | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> dict:
     """Builds the scene, puts the player on its start with nothing, starts the contestant, scores until the task is done, the time is up or the
-    contestant ends, and puts the arena back. Raises RunFailed when an agent leaves no score and StartNotClean when the clear did not take."""
+    contestant ends, and puts the arena back. Writes the run record and the result row of it, and returns the row (`run_record`).
+    Raises RunFailed when an agent leaves no score and StartNotClean when the clear did not take; an attempt that fails once its run
+    directory is made leaves a failed run record."""
     seconds = task.seconds if seconds is None else seconds
     player = contestant.player
     run_id = run_id or run.make_run_id(scene, f"{task.name}-{contestant.label}")
     run_dir = run.RUNS_DIR / run_id
-    context = {"label": contestant.label, "scenario": run.scene_id(scene), "family": scene.family, "seed": scene.seed, "scene_digest": scene.digest, "task": task.name, **(context or {})}
+    scene_fields = {"scenario": run.scene_id(scene), "family": scene.family, "seed": scene.seed, "scene_digest": scene.digest}
+    context = {"label": contestant.label, **scene_fields, "task": task.name, **(context or {})}
     pauses = None
-    with run.arena_lock(), run.Rcon() as rcon, contestant.admitted(rcon, task, clock, sleep):
-        run_dir.mkdir(parents=True)
-        run.save_world(rcon, region=REGION, shell=True)
-        rcon.command("scoreboard objectives add deaths deathCount")
-        rcon.command("gamerule immediate_respawn true")  # the bridge cannot click Respawn, and a human gets the same rule
-        try:
-            if player != run.PLAYER:
-                rcon.command(f"tp {run.PLAYER} {run.PARK_POSE}")  # the agent's player is not left standing where the scene is built around a human
-            prepare_player(rcon, player)
-            run.build_scene(rcon, scene, player)
-            run.set_respawn(rcon, scene.start, player)
-            sleep(SETTLE_S)
-            pauses = pause.Pauses(contestant.pause_events(run_dir), lambda frozen: run.mark_frozen(run.CHANGES, frozen), clock)
-            with server_recording(rcon, run_dir) as server:
-                contestant.start(task, seconds, run_dir, context)
-                watched = watch(rcon, task, player, seconds, contestant.ended, pauses, sleep)
-            with run.Rcon() as scoring:  # not the polling connection, which Ctrl-C may have cut mid-reply
-                deaths = run.death_count(scoring, player)
-        finally:
-            put_back(contestant, pauses)
-    result = {
-        "task": task.name,
-        "objective": task.objective,
-        "scenario": run.scene_id(scene),
-        "family": scene.family,
-        "seed": scene.seed,
-        "scene_digest": scene.digest,
-        "set": run.SET.name,
-        "label": contestant.label,
-        "player": player,
-        "run_id": run_id,
-        "run_dir": str(run_dir),
-        "seconds": seconds,
-        "run_s": round(watched.run_s, 1),
-        "paused_s": round(pauses.paused_s(), 1),
-        "unresumed_wait": pauses.unresumed(),
-        "end": watched.end,
-        "done": task.goal.name in watched.seen,
-        "time_to_done_s": watched.seen.get(task.goal.name),
-        "milestones": watched.seen,
-        "deaths": deaths,
-        "region": list(REGION),
-        "left_region": watched.left_region_s is not None,
-        "left_region_s": watched.left_region_s,
-        "server": server,
-        **contestant.report(run_dir),
-    }
-    result["status"] = run.result_status(result)
-    (run_dir / "result.json").write_text(json.dumps(result))
+    started_at = None
+    try:
+        with run.arena_lock(), run.Rcon() as rcon, contestant.admitted(rcon, task, clock, sleep):
+            run_dir.mkdir(parents=True)
+            started_at = run_record.utc_now()
+            run.save_world(rcon, region=REGION, shell=True)
+            rcon.command("scoreboard objectives add deaths deathCount")
+            rcon.command("gamerule immediate_respawn true")  # the bridge cannot click Respawn, and a human gets the same rule
+            try:
+                if player != run.PLAYER:
+                    rcon.command(f"tp {run.PLAYER} {run.PARK_POSE}")  # the agent's player is not left standing where the scene is built around a human
+                prepare_player(rcon, player)
+                run.build_scene(rcon, scene, player)
+                run.set_respawn(rcon, scene.start, player)
+                sleep(SETTLE_S)
+                pauses = pause.Pauses(contestant.pause_events(run_dir), lambda frozen: run.mark_frozen(run.CHANGES, frozen), clock)
+                with server_recording(rcon, run_dir) as server:
+                    contestant.start(task, seconds, run_dir, context)
+                    watched = watch(rcon, task, player, seconds, contestant.ended, pauses, sleep)
+                with run.Rcon() as scoring:  # not the polling connection, which Ctrl-C may have cut mid-reply
+                    deaths = run.death_count(scoring, player)
+            finally:
+                put_back(contestant, pauses)
+        fields = {
+            "task": task.name,
+            "objective": task.objective,
+            **scene_fields,
+            "set": run.SET.name,
+            "player": player,
+            "run_id": run_id,
+            "run_dir": str(run_dir),
+            "seconds": seconds,
+            "run_s": round(watched.run_s, 1),
+            "paused_s": round(pauses.paused_s(), 1),
+            "unresumed_wait": pauses.unresumed(),
+            "end": watched.end,
+            "done": task.goal.name in watched.seen,
+            "time_to_done_s": watched.seen.get(task.goal.name),
+            "milestones": watched.seen,
+            "deaths": deaths,
+            "region": list(REGION),
+            "left_region": watched.left_region_s is not None,
+            "left_region_s": watched.left_region_s,
+            "server": server,
+            **contestant.report(run_dir),
+        }
+    except Exception as error:
+        if started_at is not None:
+            attempted = run_record.task_record(scene_fields, task.name, task.objective, seconds)
+            run_record.write(run_dir, run_record.failed(attempted, contestant.agent(run_dir), run_id, player, run_dir, started_at, error))
+        raise
+    record = run_record.scored(fields, contestant.agent(run_dir), started_at, run_record.utc_now())
+    run_record.write(run_dir, record)
+    result = run_record.result(record)
+    (run_dir / run_record.RESULT).write_text(json.dumps(result))
     return result
 
 
