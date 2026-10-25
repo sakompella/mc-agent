@@ -54,11 +54,11 @@ class ReachRun(Sandbox):
         self.assertEqual((result["end"], result["done"], result["reach"]["last_progress_s"]), ("stalled", False, 0.0))
         self.assertAlmostEqual(result["run_s"], 5.0, delta=0.25)
 
-    def test_only_getting_half_a_block_nearer_than_the_last_progress_puts_off_the_stall(self):
-        result = self.reach([at(3, walk_to(*toward_gold(0.4))), at(4, walk_to(*toward_gold(0.9))), at(6, walk_to(*toward_gold(0.6)))], ReachTask(stall_s=5))
-        self.assertEqual((result["end"], result["reach"]["last_progress_s"]), ("stalled", 4.0))
-        self.assertAlmostEqual(result["run_s"], 9.0, delta=0.25)
-        self.assertEqual(result["reach"]["min_distance"], round(START_DISTANCE - 0.9, 1))
+    def test_going_back_and_forth_is_no_progress_and_ends_as_stalled(self):
+        events = [at(1, walk_to(*toward_gold(1))), *[at(2 + n, walk_to(*toward_gold(0.5 if n % 2 else 1))) for n in range(10)]]
+        result = self.reach(events, ReachTask(stall_s=5))
+        self.assertEqual((result["end"], result["reach"]["last_progress_s"]), ("stalled", 1.2), "seen at the first poll after the step")
+        self.assertAlmostEqual(result["run_s"], 6.2, delta=0.25)
 
     def test_a_fall_into_the_pit_is_one_fall_however_often_the_player_jumps_in_it_until_back_on_the_ground(self):
         pit = (GOLD_X, PIT, 105.5)
@@ -67,8 +67,36 @@ class ReachRun(Sandbox):
         self.assertEqual(result["reach"]["falls"], 2)
 
 
+def to_top(position: tuple[float, float, float]) -> float:
+    return math.dist(position, (GOLD_X, GROUND, GOLD_Z))
+
+
+def feed(score: reach.Reach, positions, step_s: float = reach.POLL_S) -> str | None:
+    end = None
+    for n, position in enumerate(positions):
+        score.poll(None, HUMAN, n * step_s, position)
+        if end := score.end(n * step_s):
+            return end
+    return end
+
+
 class ReachScoring(unittest.TestCase):
-    def test_over_random_walks_a_stall_comes_only_after_the_bound_and_done_only_after_a_held_arrival(self):
+    def test_slow_steady_walking_toward_the_gold_never_stalls(self):
+        positions = [toward_gold(0.005 * n * reach.POLL_S) for n in range(int(61 / reach.POLL_S) + 1)]
+        self.assertIsNone(feed(reach.Reach(SCENE, ReachTask()), positions))
+
+    def test_standing_still_stalls_at_the_bound(self):
+        score = reach.Reach(SCENE, ReachTask(stall_s=10))
+        self.assertEqual(feed(score, [START] * 100), "stalled")
+        self.assertEqual(score.fields()["reach"]["last_progress_s"], 0.0)
+
+    def test_climbing_out_of_the_pit_is_progress_though_no_nearer_on_the_ground(self):
+        pit, ledge, out = (GOLD_X, PIT, 104.5), (GOLD_X, LEDGE, 104.5), (GOLD_X, GROUND, 104.5)
+        score = reach.Reach(SCENE, ReachTask(stall_s=3))
+        self.assertIsNone(feed(score, [pit] * 10 + [ledge] * 10 + [out] * 10, step_s=0.2))
+        self.assertEqual(score.fields()["reach"]["last_progress_s"], 4.0)
+
+    def test_over_random_walks_a_stall_comes_exactly_when_no_sample_got_nearer_for_the_bound_and_done_only_after_a_held_arrival(self):
         for seed in range(200):
             rng = random.Random(seed)
             score = reach.Reach(SCENE, ReachTask(stall_s=rng.choice((1.0, 3.0, 10.0))))
@@ -76,16 +104,19 @@ class ReachScoring(unittest.TestCase):
             while end is None and t < 60:
                 x, y, z = rng.choice((START, (GOLD_X + rng.uniform(-3, 3), rng.choice((GROUND, GROUND + 1, PIT)), GOLD_Z + rng.uniform(-3, 3)), toward_gold(rng.uniform(0, 12), rng.choice((GROUND, LEDGE, PIT)))))
                 score.poll(None, HUMAN, t, (x, y, z))
-                samples.append((t, math.dist((x, z), (GOLD_X, GOLD_Z)) <= reach.REACHED_WITHIN and y >= GROUND - 0.5))
+                samples.append((t, (x, y, z)))
                 end, t = score.end(t), round(t + 0.2, 1)
+            nearest = [min(to_top(position) for _, position in samples[: n + 1]) for n in range(len(samples))]
+            record_at = [min(moment for (moment, _), least in zip(samples[: n + 1], nearest) if least == nearest[n]) for n in range(len(samples))]
+            gaps = [moment - record for (moment, _), record in zip(samples, record_at)]
             fields = score.fields()
             with self.subTest(seed=seed):
                 self.assertLessEqual(fields["reach"]["min_distance"], min(fields["reach"]["start_distance"], fields["reach"]["final_distance"]))
-                if end == "stalled":
-                    self.assertGreaterEqual(samples[-1][0] - fields["reach"]["last_progress_s"], score.task.stall_s)
+                self.assertEqual(end == "stalled", gaps[-1] >= score.task.stall_s)
+                self.assertTrue(all(gap < score.task.stall_s for gap in gaps[:-1]))
                 if end == "done":
-                    held = [ok for moment, ok in samples if fields["time_to_done_s"] <= moment <= fields["time_to_done_s"] + reach.ARRIVAL_HOLD_S]
-                    self.assertTrue(all(held) and len(held) > reach.ARRIVAL_HOLD_S / reach.POLL_S, seed)
+                    arrived = [math.dist((p[0], p[2]), (GOLD_X, GOLD_Z)) <= reach.REACHED_WITHIN and p[1] >= GROUND - 0.5 for moment, p in samples if fields["time_to_done_s"] <= moment <= fields["time_to_done_s"] + reach.ARRIVAL_HOLD_S]
+                    self.assertTrue(all(arrived) and len(arrived) > reach.ARRIVAL_HOLD_S / reach.POLL_S, seed)
                 self.assertEqual(fields["done"], end == "done")
 
 
