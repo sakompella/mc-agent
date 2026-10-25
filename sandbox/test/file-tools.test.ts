@@ -70,7 +70,7 @@ console.log(seen.ok ? "saved" : seen.error.kind);
 
 describe.skipIf(!available)("the main loop's file tools and the papercut command, in a sandbox container on the run's broker", () => {
 	test("write, edit and read act on /work; read shows a frame a program saved; papercut runs by name and its report is stamped, with the parent its execution claimed, where the sandbox cannot read it", async () => {
-		const t = await simRuntime({ about: { harness: "programming-agent", objective: "files", set: SIM_SET, mainModel: "main", timeCapS: 60 } }, new World(), FRAME_PNG);
+		const t = await simRuntime({ about: { harness: "programming-agent", objective: "files", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: null } }, new World(), FRAME_PNG);
 		const { layout } = t.runtime;
 		const spec = { workspace: workspaceUnder(t.root, layout.workspace).unwrap(), docs: hostPath(layout.docs).unwrap(), sdk: hostPath(layout.sdk).unwrap(), brokerSocket: brokerSocketAt(layout.socket).unwrap(), image: imageRef(IMAGE).unwrap() };
 		const envs: ContainerExecutionEnv[] = [];
