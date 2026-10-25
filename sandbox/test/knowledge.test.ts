@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import { checkPodman, unshare } from "../src/launcher.ts";
 import { KNOWLEDGE_DIRS, prepareKnowledge } from "../src/knowledge.ts";
+import { simRuntime } from "./support.ts";
 
 type Files = Record<string, string>;
 
@@ -82,4 +84,71 @@ test("a seed with any one file changed, added or removed has another hash", () =
 		},
 		{ testCases: 40 },
 	);
+});
+
+test("seeds with the same files and different directories have different hashes", () => {
+	const seed = scratch();
+	const other = scratch();
+	const dirs = [scratch(), scratch()];
+
+	try {
+		place(seed, { "wiki/a.md": "x" });
+		place(other, { "wiki/a.md": "x" });
+		mkdirSync(join(other, "wiki", "empty"));
+
+		expect(prepareKnowledge(dirs[0] ?? "", seed)).not.toBe(prepareKnowledge(dirs[1] ?? "", other));
+	} finally {
+		for (const dir of [seed, other, ...dirs]) rmSync(dir, { recursive: true });
+	}
+});
+
+test("a missing seed, and a seed holding a symlink, are refused, and the hash is of the bytes copied", () => {
+	const seed = scratch();
+	const dirs = [scratch(), scratch(), scratch()];
+
+	try {
+		place(seed, { "wiki/a.md": "x" });
+		symlinkSync("/etc/hostname", join(seed, "wiki", "link"));
+
+		expect(() => prepareKnowledge(dirs[0] ?? "", join(seed, "nowhere"))).toThrow();
+		expect(() => prepareKnowledge(dirs[1] ?? "", seed)).toThrow("neither a file nor a directory");
+		rmSync(join(seed, "wiki", "link"));
+		const hash = prepareKnowledge(dirs[2] ?? "", seed);
+
+		const same = place(scratch(), { "wiki/a.md": "x" });
+		const sameWorkspace = scratch();
+
+		expect(hash).toBe(prepareKnowledge(sameWorkspace, same));
+		rmSync(same, { recursive: true });
+		rmSync(sameWorkspace, { recursive: true });
+	} finally {
+		for (const dir of [seed, ...dirs]) rmSync(dir, { recursive: true });
+	}
+});
+
+const podman = await checkPodman(process.env);
+
+test.skipIf(podman.isErr())("a seed owned by a subordinate uid, as an earlier run's saved workspace is, seeds a run", async () => {
+	const seed = place(scratch(), { "skills/a.ts": "a", "wiki/deep/b.md": "b" });
+	const asContainerUser = async (...command: string[]) => (await unshare(command)).unwrap();
+	const reference = scratch();
+
+	try {
+		const expected = prepareKnowledge(reference, seed);
+
+		await asContainerUser("chown", "-R", "1000:1000", seed);
+		await asContainerUser("chmod", "-R", "go-rwx", seed);
+		const t = await simRuntime({ knowledgeSeed: seed, unshare: (command) => unshare(command) });
+
+		try {
+			expect(tree(t.runtime.layout.workspace)).toEqual({ "skills/a.ts": "a", "wiki/deep/b.md": "b" });
+			await t.runtime.stop();
+			expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).knowledge).toEqual({ seedSha256: expected });
+		} finally {
+			t.remove();
+		}
+	} finally {
+		await asContainerUser("rm", "-rf", seed);
+		rmSync(reference, { recursive: true });
+	}
 });

@@ -108,6 +108,13 @@ class Exported(AgentSandbox):
         human = json.loads((self.job / "human" / "config.json").read_text())["environment"]
         self.assertEqual((human.get("type"), human["kwargs"]["note"]), (None, harbor_export.HUMAN_ENVIRONMENT))
 
+    def test_a_record_whose_description_predates_the_knowledge_field_exports_with_it_unknown(self):
+        self.edit("agent", lambda record: record["description"]["agent"].pop("knowledge"))
+        printed, _ = self.export()
+        self.assertIn("4 exported", printed)
+        settings = json.loads((self.job / "agent" / "config.json").read_text())["agent"]["kwargs"]["settings"]
+        self.assertIsNone(settings["knowledge"])
+
     def test_raw_text_shows_in_full_with_this_machines_names_and_any_address_still_cut(self):
         self.edit("failed", lambda record: record["failure"].update(message=f"refused by {socket.gethostname()} at fd7a:115c:a1e0::42 and 10.0.0.7 for someone_else"))
         self.export()
