@@ -9,7 +9,7 @@ A bot's name starts with `tb_`, is whitelisted for the test, and is never scored
 ```sh
 cd testbots
 bun install          # applies patches/mineflayer@4.39.0.patch
-bun run check        # tsc --noEmit
+bun run check        # tsrs --noEmit
 bun test             # offline tests against a local protocol server, no game needed
 ```
 
