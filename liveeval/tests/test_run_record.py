@@ -23,7 +23,9 @@ from liveeval.tests.test_early_game import HUMAN, PROGRAMMING_AGENT, TABLE_RUN, 
 COMMIT = "0445f10dbf580def86dd3a8311d551b6ca370688"
 
 
-class Written(Sandbox):
+class AgentSandbox(Sandbox):
+    """A Sandbox with a fake bridge and client, for runs of the fake programming agent."""
+
     def setUp(self):
         super().setUp()
         token = self.root / "bridge-token"
@@ -47,6 +49,8 @@ class Written(Sandbox):
         result = run_dir / "result.json"
         return json.loads((run_dir / "run.json").read_text()), json.loads(result.read_text()) if result.exists() else None
 
+
+class Written(AgentSandbox):
     def test_result_json_is_the_projection_of_run_json_for_a_human_and_an_agent(self):
         for name, contestant in (("human", Human(HUMAN)), ("agent", self.agent("--disable-tool", "say"))):
             with self.subTest(name):
