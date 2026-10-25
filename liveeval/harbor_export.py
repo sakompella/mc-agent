@@ -139,6 +139,7 @@ def exported(record: RunRecord, raw: bool = False) -> dict[str, Any]:
                 "resources": scalars(settings["resources"]),
                 "pause": scalars(settings["pause"]),
                 "switches": scalars(settings["switches"]),
+                "knowledge": None if settings["knowledge"] is None else pick(settings["knowledge"], "seedSha256"),
                 "args": settings["args"] if raw else flags(settings["args"]),
             },
             "verifier": description["verifier"],
