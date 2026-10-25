@@ -701,11 +701,11 @@ class ProgrammingAgentFlow(Sandbox):
     def test_the_agent_gets_the_objective_the_set_and_its_model_and_nothing_of_the_evaluator(self):
         evaluators = {"LAMO_RUN_DIR": "/evaluator/run", "LAMO_RUN_CONTEXT": "{}", "ANTHROPIC_API_KEY": "host-key"}
         with mock.patch.dict(os.environ, evaluators):
-            result, _ = self.play("pickaxe", self.agent("--disable-tool", "say"), PICKAXE_RUN, real_pause=0.05)
+            result, _ = self.play("pickaxe", self.agent("--disable-tool", "parallel"), PICKAXE_RUN, real_pause=0.05)
         given = json.loads((self.records(result) / "argv.json").read_text())
         flags = dict(zip(given["argv"][:-1:2], given["argv"][1::2]))
         self.assertEqual(given["argv"][-1], "Make a stone pickaxe.")
-        self.assertEqual((flags["--run-id"], flags["--player"], flags["--server"], flags["--seconds"], flags["--disable-tool"]), (result["run_id"], run.PLAYER, "mc.example:25570", "1800", "say"))
+        self.assertEqual((flags["--run-id"], flags["--player"], flags["--server"], flags["--seconds"], flags["--disable-tool"]), (result["run_id"], run.PLAYER, "mc.example:25570", "1800", "parallel"))
         self.assertEqual((flags["--bridge"], flags["--token-file"]), (run.SET.bridge_url, str(run.SET.bridge_token_file)))
         image = json.loads((run.ROOT / "sandbox" / "image.json").read_text())
         self.assertEqual(flags["--image"], f"{image['name']}:{image['tag']}")
@@ -839,12 +839,12 @@ class CommandLine(unittest.TestCase):
             self.assertEqual(self.run_cli(human=name).args[2], Human(name))
 
     def test_an_agent_run_runs_the_programming_agent_with_its_flags(self):
-        contestant = self.run_cli(agent_args="--disable-tool say").args[2]
-        self.assertEqual((type(contestant), contestant.label, contestant.args), (programming_agent.ProgrammingAgent, "programming", ("--disable-tool", "say")))
+        contestant = self.run_cli(agent_args="--disable-tool parallel").args[2]
+        self.assertEqual((type(contestant), contestant.label, contestant.args), (programming_agent.ProgrammingAgent, "programming", ("--disable-tool", "parallel")))
         self.assertEqual(self.run_cli(label="opus").args[2].label, "opus")
 
     def test_the_command_line_refuses_what_makes_no_sense(self):
-        for given in ({"task": None}, {"task": "axe"}, {"human": HUMAN, "label": "x"}, {"human": HUMAN, "agent_args": "--disable-tool say"}):
+        for given in ({"task": None}, {"task": "axe"}, {"human": HUMAN, "label": "x"}, {"human": HUMAN, "agent_args": "--disable-tool parallel"}):
             with self.assertRaises(SystemExit, msg=str(given)):
                 self.run_cli(**given)
 

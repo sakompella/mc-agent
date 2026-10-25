@@ -488,7 +488,7 @@ def main() -> None:
     parser.add_argument("--label", help="names the agent in the run id and the result (default programming)")
     parser.add_argument("--seconds", type=float, help="the run's time limit (default the task's: 600 for table, 1800 for pickaxe)")
     parser.add_argument("--human", metavar="PLAYER", help="a person plays the task as this test name (human_ and up to 10 lowercase letters or digits), and no agent runs")
-    parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--disable-tool say"')
+    parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--disable-tool parallel"')
     parser.add_argument("--retry-rate-limited", type=int, default=0, metavar="N", help="run a rate-limited run again up to N times, after a wait of 2 minutes that doubles up to 15 (default 0)")
     args = parser.parse_args()
     if args.scene == "restore":
