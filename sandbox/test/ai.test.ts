@@ -139,7 +139,14 @@ test("a schema goes to each route as its native structured output, the answer is
 
 		expect(await sdk.llm.generate({ model: "codex", prompt: "count", schema: { ...schema, required: ["count"] } })).toMatchObject({ ok: false, error: { kind: "BadArgument", message: expect.stringContaining("/schema/properties/tags") } });
 		expect(await sdk.llm.generate({ model: "vision", prompt: "count", schema: { type: "array", items: { type: "integer" } } })).toMatchObject({ ok: false, error: { kind: "BadArgument" } });
+		expect(await sdk.llm.generate({ model: "codex", prompt: "count", schema: { type: "object", properties: { x: { type: "string", not: { enum: ["bad"] } } }, required: ["x"] } })).toMatchObject({ ok: false, error: { kind: "BadArgument", message: expect.stringContaining("/schema/properties/x/not") } });
+		const nullable = (inner: JsonSchema): JsonSchema => ({ type: "object", properties: { x: { type: ["object", "null"], properties: { a: { type: "string" } }, ...inner } }, required: ["x"] });
+
+		expect(await sdk.llm.generate({ model: "codex", prompt: "count", schema: nullable({}) })).toMatchObject({ ok: false, error: { kind: "BadArgument", message: expect.stringContaining("/schema/properties/x/properties/a") } });
 		expect(run.requests.length).toBe(before);
+		run.set({ text: '{"x":null}' });
+		expect(await sdk.llm.generate({ model: "codex", prompt: "count", schema: nullable({ required: ["a"] }) })).toEqual({ ok: true, value: { x: null } });
+		expect(run.requests.at(-1)).toHaveProperty(["text", "format", "schema", "properties", "x"], { type: ["object", "null"], properties: { a: { type: "string" } }, required: ["a"], additionalProperties: false });
 	} finally { await run.stop(); }
 });
 

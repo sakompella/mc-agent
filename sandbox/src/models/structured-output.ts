@@ -29,13 +29,19 @@ const RESPONSES: AnswerFormat = {
 	attach: (schema) => (payload) => (Value.Check(ResponsesPayload, payload) ? { ...payload, text: { format: { type: "json_schema", name: "answer", strict: true, schema } } } : undefined),
 };
 
-const SUBSCHEMA = new Set(["items", "not"]);
+const SUBSCHEMA = new Set(["items"]);
 
-const SUBSCHEMA_LISTS = new Set(["prefixItems", "anyOf", "oneOf", "allOf"]);
+const SUBSCHEMA_LISTS = new Set(["prefixItems", "anyOf"]);
+
+/** Keywords strict output refuses on both routes: everything but `anyOf` that combines or conditions schemas. */
+const REFUSED = new Set(["allOf", "oneOf", "not", "if", "then", "else", "dependentRequired", "dependentSchemas"]);
 
 const SUBSCHEMA_MAPS = new Set(["properties", "$defs", "definitions"]);
 
 const isObject = (value: Json): value is JsonSchema => value instanceof Object && !Array.isArray(value);
+
+/** Whether `node` describes objects, alone (`type: "object"`) or in a union such as `type: ["object", "null"]`. */
+const describesObjects = (node: JsonSchema): boolean => node.type === "object" || (Array.isArray(node.type) && node.type.includes("object"));
 
 const escapePointer = (key: string): string => key.replaceAll("~", "~0").replaceAll("/", "~1");
 
@@ -52,8 +58,8 @@ const objectProblem = (node: JsonSchema, at: string): SchemaProblem | undefined 
 
 /**
  * The provider's native request for an answer that fits `schema`, as a pi-ai `onPayload` hook (Claude's `output_config.format`, or strict
- * Responses `text.format`). Strict output needs an object at the root and every object schema closed with every property required, so
- * another schema is a problem; a missing `additionalProperties` is sent as false. The keywords the API rejects are left out, so the
+ * Responses `text.format`). Strict output needs an object at the root, every object schema closed with every property required, and no
+ * combining keyword but `anyOf`, so another schema is a problem; a missing `additionalProperties` is sent as false. The keywords the API rejects are left out, so the
  * answer must still be checked against the whole schema.
  */
 export const structuredOutput = (api: string, schema: JsonSchema): Result<OnPayload, SchemaProblem> => {
@@ -63,12 +69,13 @@ export const structuredOutput = (api: string, schema: JsonSchema): Result<OnPayl
 	const problems: SchemaProblem[] = schema.type === "object" ? [] : [{ pointer: "/type", message: "the root of an answer schema must have type object" }];
 
 	const walk = (node: JsonSchema, at: string): JsonSchema => {
-		const problem = node.type === "object" ? objectProblem(node, at) : undefined;
+		const refused = Object.keys(node).find((key) => REFUSED.has(key));
+		const problem = refused === undefined ? (describesObjects(node) ? objectProblem(node, at) : undefined) : { pointer: `${at}/${refused}`, message: `strict structured output does not take ${refused}; use anyOf, or check the answer after the call` };
 
 		if (problem !== undefined) problems.push(problem);
 		const kept = Object.fromEntries(Object.entries(node).filter(([key]) => !format.unsupported.has(key)).map(([key, value]) => [key, inner(key, value, `${at}/${escapePointer(key)}`)]));
 
-		return node.type === "object" ? { ...kept, additionalProperties: false } : kept;
+		return describesObjects(node) ? { ...kept, additionalProperties: false } : kept;
 	};
 
 	const inner = (key: string, value: Json, at: string): Json => {
