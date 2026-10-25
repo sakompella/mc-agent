@@ -227,18 +227,24 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(run.sim.chat.sent.at(-1)?.text).toBe("said without control");
 	});
 
-	test("a papercut is handed on stamped with its execution and the parent it named, needs no control, and a report out of its bounds is BadArgument", async () => {
+	test("property: a papercut's stamp is the broker's, whatever parent its execution claims; the claim is recorded apart, needs no control, and a report out of its bounds is BadArgument", async () => {
 		const report = { summary: "walk has no way to say how far", expected: "a distance", happened: "only Applied" };
 
-		expect(await filePapercut(run.layout.socket, { parent: "bash-span" }, report)).toEqual({ ok: true, value: { recorded: true } });
-		expect(await filePapercut(run.layout.socket, {}, { ...report, summary: "x".repeat(501) })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "summary" } });
-		const filed = run.papercuts.at(-1);
-		const traced = run.lines().find((line) => line.kind === "papercut");
+		await hegel.testAsync(async (tc) => {
+			const claimed = tc.draw(gs.optional(gs.text({ alphabet: "abcdef-0123456789", minSize: 1, maxSize: 64 })));
+			const before = run.papercuts.length;
 
-		expect(run.papercuts.filter((cut) => cut.summary === report.summary)).toHaveLength(1);
-		expect(filed).toEqual({ ...report, execution: expect.any(String), span: expect.any(String), parent: "bash-span" });
-		expect(traced?.span).toBe(filed?.span ?? "");
-		expect(traced).toMatchObject({ execution: filed?.execution, status: "ok", attrs: { summary: report.summary } });
+			expect(await filePapercut(run.layout.socket, claimed === null ? {} : { parent: claimed }, report)).toEqual({ ok: true, value: { recorded: true } });
+			const filed = run.papercuts.at(-1);
+			const traced = run.lines().filter((line) => line.kind === "papercut").at(-1);
+			const execution = run.lines().find((line) => line.name === "hello" && line.execution === filed?.stamp.execution);
+
+			expect(run.papercuts.length).toBe(before + 1);
+			expect(filed).toEqual({ report, stamp: { execution: expect.stringMatching(/^x-/), span: traced?.span ?? "" }, claimed: { parent: claimed ?? null } });
+			expect(traced).toMatchObject({ execution: filed?.stamp.execution, parent: execution?.parent, status: "ok", attrs: { summary: report.summary } });
+			expect(execution?.attrs.claimedParent).toBe(claimed ?? null);
+		}, { testCases: 20 });
+		expect(await filePapercut(run.layout.socket, {}, { ...report, summary: "x".repeat(501) })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "summary" } });
 	});
 
 	test("a take preempts the holder: its hold is cancelled, its next action gets NoControl, and the take names it", async () => {

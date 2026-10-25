@@ -69,7 +69,7 @@ console.log(seen.ok ? "saved" : seen.error.kind);
 `;
 
 describe.skipIf(!available)("the main loop's file tools and the papercut command, in a sandbox container on the run's broker", () => {
-	test("write, edit and read act on /work; read shows a frame a program saved; papercut runs by name and its report is stamped where the sandbox cannot read it", async () => {
+	test("write, edit and read act on /work; read shows a frame a program saved; papercut runs by name and its report is stamped, with the parent its execution claimed, where the sandbox cannot read it", async () => {
 		const t = await simRuntime({ about: { harness: "programming-agent", objective: "files", set: SIM_SET, mainModel: "main", timeCapS: 60 } }, new World(), FRAME_PNG);
 		const { layout } = t.runtime;
 		const spec = { workspace: workspaceUnder(t.root, layout.workspace).unwrap(), docs: hostPath(layout.docs).unwrap(), sdk: hostPath(layout.sdk).unwrap(), brokerSocket: brokerSocketAt(layout.socket).unwrap(), image: imageRef(IMAGE).unwrap() };
@@ -118,9 +118,9 @@ describe.skipIf(!available)("the main loop's file tools and the papercut command
 			const trace = readTrace(layout.trace);
 			const bash = trace.filter((line) => line.kind === "bash");
 			const filed = readFileSync(layout.papercuts, "utf8").trim().split("\n").map((line) => JSON.parse(line));
-			const execution = trace.find((line) => line.kind === "execution" && line.execution === filed[0]?.execution);
+			const execution = trace.find((line) => line.kind === "execution" && line.execution === filed[0]?.stamp.execution);
 
-			expect(filed).toEqual([{ run: "run-1", execution: expect.any(String), span: trace.find((line) => line.kind === "papercut")?.span, parent: bash[1]?.span, sdk: "0.1.0", at: expect.any(String), summary: "walk has no distance", expected: "a distance", happened: "only Applied", reproduce: null }]);
+			expect(filed).toEqual([{ stamp: { run: "run-1", execution: expect.any(String), span: trace.find((line) => line.kind === "papercut")?.span, sdk: "0.1.0", at: expect.any(String) }, claimed: { parent: bash[1]?.span }, report: { summary: "walk has no distance", expected: "a distance", happened: "only Applied", reproduce: null } }]);
 			expect(execution).toMatchObject({ parent: bash[1]?.span, attrs: { program: "/node_modules/mcsdk/commands/papercut.ts" } });
 			expect(trace.filter((line) => line.kind === "tool-call").map((line) => line.name)).toEqual(["write", "edit", "bash", "read", "read", "bash", "bash"]);
 		} finally {

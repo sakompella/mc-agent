@@ -313,8 +313,9 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		controlTaken: (from: string, by: string) => programs.controlTaken(from, by),
 	};
 
-	/** Appends a report, stamped with the run and the SDK version, to the papercut log, in the records, which nothing in the sandbox can read. */
-	const papercut = (report: Papercut, stamp: { execution: string; span: string; parent: string | null }): void => appendFileSync(layout.papercuts, `${JSON.stringify({ run: options.run, ...stamp, sdk: sdkVersion(), at: new Date().toISOString(), ...report, reproduce: report.reproduce ?? null })}\n`, { mode: 0o600 });
+	/** Appends a report to the papercut log, in the records, which nothing in the sandbox can read: the stamp the host made (run, execution, span, SDK version, time) apart from the parent the execution claimed, and the report. */
+	const papercut = (report: Papercut, stamp: { execution: string; span: string }, claimed: { parent: string | null }): void =>
+		appendFileSync(layout.papercuts, `${JSON.stringify({ stamp: { run: options.run, ...stamp, sdk: sdkVersion(), at: new Date().toISOString() }, claimed, report: { ...report, reproduce: report.reproduce ?? null } })}\n`, { mode: 0o600 });
 
 	const broker = await startBroker({ forks, images, papercut, deaths: { autoRespawn, onDeath }, ai, blob: (text) => blob(text).sha256, executions, run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
 

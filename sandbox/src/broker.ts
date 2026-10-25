@@ -32,9 +32,9 @@ const MAX_LINE_CHARS = 64 * 1024;
 
 /**
  * One connection from the sandbox that said `hello`: a process the agent started, or one REPL evaluation. `span` is the execution's span; every request of the execution hangs under it.
- * `parent` and `program` are what the process said of itself in `hello`; `source` names the program's source as a blob.
+ * `claimedParent` and `program` are what the process said of itself in `hello`, claims from inside the sandbox that only label the trace; `source` names the program's source as a blob.
  */
-type Execution = { id: string; span: string; parent: string | null; program: string | null; source: string | null; startedAt: string; ended: boolean; socket: Socket; said: number; modelCalls: Set<Promise<unknown>> };
+type Execution = { id: string; span: string; claimedParent: string | null; program: string | null; source: string | null; startedAt: string; ended: boolean; socket: Socket; said: number; modelCalls: Set<Promise<unknown>> };
 
 type Connection = { socket: Socket; execution: Execution | null };
 
@@ -57,9 +57,9 @@ export type BrokerOptions = {
 	deaths?: { autoRespawn: boolean; onDeath: (death: Death) => void };
 	/** Stores a program's source once and names it, for the execution's trace span. Without it the source is not kept. */
 	blob?: (text: string) => string;
-	/** Keeps a papercut report where nothing in the sandbox can read it, with the execution that filed it, the report's span and the execution's parent. */
-	papercut: (report: Papercut, stamp: { execution: string; span: string; parent: string | null }) => void;
-	/** Hears each execution start, with the parent it named, each move of who may send input (either may be none), and each take of control from its holder. */
+	/** Keeps a papercut report where nothing in the sandbox can read it, stamped with the execution that filed it and the report's span, with the parent its execution claimed beside the stamp. */
+	papercut: (report: Papercut, stamp: { execution: string; span: string }, claimed: { parent: string | null }) => void;
+	/** Hears each execution start, with the parent it claimed, each move of who may send input (either may be none), and each take of control from its holder. */
 	executions?: { started: (execution: string, parent: string | null) => void; controlMoved: (from: string | null, to: string | null) => void; controlTaken: (from: string, by: string) => void };
 	now?: () => Date;
 };
@@ -202,13 +202,13 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 			if (request.protocol !== PROTOCOL_VERSION) return refused(id, { code: "bad-request", message: `this broker speaks protocol ${PROTOCOL_VERSION}`, field: "/protocol" }, "hello");
 			const source = request.program?.source ?? null;
-			const started: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), parent: request.parent ?? null, program: request.program?.path ?? null, source: source === null ? null : (options.blob?.(source) ?? null), startedAt: now().toISOString(), ended: false, socket, said: 0, modelCalls: new Set() };
+			const started: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), claimedParent: request.parent ?? null, program: request.program?.path ?? null, source: source === null ? null : (options.blob?.(source) ?? null), startedAt: now().toISOString(), ended: false, socket, said: 0, modelCalls: new Set() };
 
 			executions.set(started.id, started);
 			connection.execution = started;
-			options.executions?.started(started.id, started.parent);
+			options.executions?.started(started.id, started.claimedParent);
 
-			return { response: ok<"hello">({ run, execution: started.id, protocol: PROTOCOL_VERSION }), kind: "event", name: "hello", status: "ok", attrs: { parent: started.parent, program: started.program } };
+			return { response: ok<"hello">({ run, execution: started.id, protocol: PROTOCOL_VERSION }), kind: "event", name: "hello", status: "ok", attrs: { claimedParent: started.claimedParent, program: started.program } };
 		}
 
 		if (execution === null) return refused(id, { code: "not-bound", message: "send hello first" }, request.kind);
@@ -287,7 +287,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			case "papercut": {
 				const { id: _id, kind: _kind, ...report } = request;
 
-				options.papercut(report, { execution: execution.id, span, parent: execution.parent });
+				options.papercut(report, { execution: execution.id, span }, { parent: execution.claimedParent });
 
 				return { response: ok<"papercut">({ recorded: true }), kind: "papercut", name: request.kind, status: "ok", attrs: { summary: request.summary } };
 			}
@@ -330,7 +330,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		await control.revoke(execution);
 		execution.socket.end(`${JSON.stringify(refusalOf(null, { code: "execution-ended", message: "this execution has ended" }))}\n`);
 		await Promise.all(execution.modelCalls);
-		write({ execution: execution.id, span: execution.span, parent: execution.parent, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: { program: execution.program, source: execution.source, spendUsd: options.ai?.spentOn(execution.id) ?? 0 } });
+		write({ execution: execution.id, span: execution.span, parent: execution.claimedParent, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: { program: execution.program, source: execution.source, spendUsd: options.ai?.spentOn(execution.id) ?? 0 } });
 	};
 
 	const answerRuntime = async (request: RuntimeRequest): Promise<Answered<RuntimeResults>> => {

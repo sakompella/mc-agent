@@ -165,9 +165,10 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 	const tool = <P extends TSchema>(name: ToolName, description: string, parameters: P, run: (args: Static<P>, span: string, context: Context, api: ToolExecutionApi) => Promise<ToolDone>) =>
 		defineTool({ name, description, parameters, execute: (args: Static<P>, api, context) => traced(name, (span) => run(args, span, context, api), api.conversationId) });
 
-	/** One of pi's file tools as pi-durable ships it, each call traced as a tool-call span with the path it named. */
+	/** One of pi's file tools as pi-durable ships it, its description saying where paths lead, and each call traced as a tool-call span with the path it named. */
 	const fileTool = <P extends TObject<{ path: TString }>, D extends JsonValue>(registration: ToolRegistration<P, D>): ToolRegistration<P, D> => ({
 		...registration,
+		description: `${registration.description} It acts in the sandbox container as its user: a relative path resolves against /work, and an absolute one names any file the container lets it reach, /docs and /tmp included.`,
 		execute: async (args, api, context) => {
 			const start = new Date().toISOString();
 			let ok = false;

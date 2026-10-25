@@ -108,7 +108,7 @@ export const rawExecution = async (socketPath: string, hello: Record<string, Jso
 };
 
 /** A papercut report as the broker handed it on, with its stamp. */
-export type PapercutFiled = Papercut & { execution: string; span: string; parent: string | null };
+export type PapercutFiled = { report: Papercut; stamp: { execution: string; span: string }; claimed: { parent: string | null } };
 
 /** `control` connects a new execution that has taken control; `runtime` sends one runtime request; `papercuts` are the reports the broker handed on. */
 export type SimRun = ReturnType<typeof tempRun> & {
@@ -134,7 +134,7 @@ export const simRun = async (world: World = new World()): Promise<SimRun> => {
 	(await game.start()).unwrap();
 	const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
 	const papercuts: PapercutFiled[] = [];
-	const broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, papercut: (report, stamp) => papercuts.push({ ...stamp, ...report }) })).unwrap();
+	const broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, papercut: (report, stamp, claimed) => papercuts.push({ report, stamp, claimed }) })).unwrap();
 	let asked = 0;
 	const runtime = (request: Record<string, Json>) => ask(run.layout.runtimeSocket, JSON.stringify({ id: `rt${++asked}`, ...request }));
 

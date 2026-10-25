@@ -88,7 +88,7 @@ The default model aliases for `llm.generate` are `haiku`, `sonnet` and `opus`, o
 
 ## The `papercut` command
 
-`papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` is on the sandbox's `PATH` (`commands/papercut.ts`, run by its `#!/usr/bin/env bun` shebang). It files a papercut report for the user: something in the SDK or the harness got in the way (a confusing interface, a missing affordance, a suspected bug). The summary is 1 to 500 characters, `--expected` and `--happened` 1 to 4000, `--reproduce` at most 8000. It prints `recorded`, exits 2 on bad usage and 1 when the report is refused. The broker stamps the report with the run and the bash command it came from and keeps it outside the workspace; reports cannot be read back. It is not part of `mcsdk`.
+`papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` is on the sandbox's `PATH` (`commands/papercut.ts`, run by its `#!/usr/bin/env bun` shebang). It files a papercut report for the user: something in the SDK or the harness got in the way (a confusing interface, a missing affordance, a suspected bug). The summary is 1 to 500 characters, `--expected` and `--happened` 1 to 4000, `--reproduce` at most 8000. It prints `recorded`, exits 2 on bad usage and 1 when the report is refused. The broker stamps the report with the run and its execution, records the bash command it claims to come from (`MCSDK_PARENT`) as a claim, and keeps it outside the workspace; reports cannot be read back. It is not part of `mcsdk`.
 
 ## Images for the main loop
 
