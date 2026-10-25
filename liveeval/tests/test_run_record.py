@@ -1,6 +1,8 @@
 import contextlib
 import io
 import json
+import os
+from datetime import datetime
 import sys
 import tempfile
 import unittest
@@ -9,7 +11,7 @@ from pathlib import Path
 from typing import cast
 from unittest import mock
 
-from liveeval import programming_agent, run, run_record
+from liveeval import backfill, programming_agent, run, run_record
 from liveeval.early_game import Human
 from liveeval.tests.fake_bridge import FakeBridge
 from liveeval.tests.test_early_game import HUMAN, PROGRAMMING_AGENT, TABLE_RUN, Sandbox
@@ -168,3 +170,63 @@ class AgentVersion(unittest.TestCase):
         for code, version in cases:
             with self.subTest(code=code):
                 self.assertEqual(run_record.agent_version(code), version)
+
+
+OLD_RESULT = {
+    "task": "pickaxe", "objective": "Make a stone pickaxe.", "scenario": "early_game-3", "family": "early_game", "seed": 3, "scene_digest": "bb7e0ff966ff",
+    "set": "lamo", "label": "opus", "player": "lamo", "run_id": "20261023-101500-early_game-3-pickaxe-opus", "seconds": 1800, "run_s": 900.4, "paused_s": 0,
+    "unresumed_wait": False, "end": "done", "done": True, "time_to_done_s": 880.2, "milestones": {"log": 30.1, "stone_pickaxe": 880.2}, "deaths": 1,
+    "region": [872, 52, 82, 928, 92, 148], "left_region": False, "left_region_s": None, "mode": "agent", "agent": "programming",
+    "agent_cmd": ["bun", "src/cli.ts", "agent"], "agent_args": [], "source_frame_size": {"width": 854, "height": 480}, "agent_outcome": "stopped",
+    "mind_turns": 40, "model_calls": {"mind": 40}, "cost_usd": 0, "inputs_applied": 90, "inputs_refused": 1, "rate_limited_calls": 0, "repl_evaluations": 30,
+    "jobs": 0, "papercuts": 2, "status": "ok",
+}
+
+
+class Backfill(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.runs = self.root / "runs"
+
+    def old_run(self, run_id: str, result: dict | None, manifest: dict | None = None) -> Path:
+        run_dir = self.runs / run_id
+        run_dir.mkdir(parents=True)
+        agent_dir = self.root / "agent-runs" / run_id
+        if result is not None:
+            (run_dir / "result.json").write_text(json.dumps(result | {"run_id": run_id, "run_dir": f"/elsewhere/{run_id}", "agent_run_dir": str(agent_dir)}))
+        if manifest is not None:
+            (agent_dir / "records").mkdir(parents=True)
+            (agent_dir / "control").mkdir()
+            (agent_dir / "records" / "manifest.json").write_text(json.dumps(manifest))
+            (agent_dir / "control" / "trace.jsonl").write_text(json.dumps({"kind": "turn", "status": "ok", "name": "main", "attrs": {"tokens": {"input": 5, "output": 7}}}) + "\n")
+        return run_dir
+
+    def test_old_runs_get_a_backfilled_record_where_their_files_allow_and_a_reason_where_not(self):
+        manifest = {"code": {"commit": COMMIT, "dirty": False, "diffSha256": None}, "models": {"main": {"route": "claude", "model": "claude-opus-5-5"}}, "switches": {"heightGrid": True}}
+        good = self.old_run("20261023-101500-early_game-3-pickaxe-opus", OLD_RESULT, manifest)
+        self.old_run("20261023-111500-early_game-3-pickaxe-old", {key: value for key, value in OLD_RESULT.items() if key != "unresumed_wait"}, manifest)
+        self.old_run("20261023-121500-early_game-3-pickaxe-gone", OLD_RESULT)
+        self.old_run("20261023-131500-early_game-3-pickaxe-crashed", None)
+        self.old_run("20261023-141500-gold-0-baseline", {"scene": "gold", "family": "gold"})
+        kept = self.old_run("20261023-151500-early_game-3-pickaxe-kept", OLD_RESULT, manifest)
+        (kept / "run.json").write_text("{}")
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            backfill.main(["--runs", str(self.runs)])
+        lines = output.getvalue().splitlines()
+        self.assertEqual(lines[-1], "1 written, 5 skipped")
+        self.assertIn("skip   20261023-111500-early_game-3-pickaxe-old: result.json lacks unresumed_wait", lines)
+        self.assertTrue(any(line.startswith("skip   20261023-121500-early_game-3-pickaxe-gone: no agent manifest") for line in lines))
+        self.assertIn("skip   20261023-131500-early_game-3-pickaxe-crashed: no result.json", lines)
+        self.assertIn("skip   20261023-141500-gold-0-baseline: not an early-game run", lines)
+        self.assertIn("skip   20261023-151500-early_game-3-pickaxe-kept: has a run record", lines)
+        self.assertEqual((kept / "run.json").read_text(), "{}")
+        record = cast(run_record.Scored, run_record.load(good / "run.json"))
+        assert record["usage"] is not None
+        self.assertEqual((record["backfilled"], record["agent"]["version"], record["trial"]["run_dir"]), (True, COMMIT[:12], str(good)))
+        self.assertEqual(record["task"]["version"], run_record.task_version("bb7e0ff966ff", "Make a stone pickaxe.", 1800.0))
+        self.assertEqual(record["usage"]["tokens"], {"input": 5, "output": 7, "cache_read": 0, "cache_write": 0})
+        self.assertEqual(record["trial"]["ended_at"], run_record.utc(datetime.fromtimestamp(os.path.getmtime(good / "result.json"))))
+        old = json.loads((good / "result.json").read_text())
+        self.assertEqual(run_record.result(record), old | {"run_dir": str(good), "server": None, "client_frames": None, "tokens": record["usage"]["tokens"]})
