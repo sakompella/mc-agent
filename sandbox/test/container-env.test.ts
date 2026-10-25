@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ContainerExecutionEnv } from "../src/container-env.ts";
-import { brokerSocketAt, checkPodman, hostPath, imageRef, launch, unshare, workspaceUnder, type SandboxSpec } from "../src/launcher.ts";
+import { brokerSocketAt, checkPodman, hostPath, imageRef, launch, requireSystemd, unshare, workspaceUnder, type SandboxSpec } from "../src/launcher.ts";
 import { MCSDK_DIR, statePodman } from "./support.ts";
 import sandboxImage from "../image.json";
 
@@ -313,6 +313,9 @@ describe.skipIf(!available)("large transfers and command paths", () => {
 			expect(await env.readTextFile("large.txt", ctx)).toMatchObject({ ok: false, error: { code: "invalid" } });
 			expect(await env.readTextLines("large.txt", undefined, ctx)).toMatchObject({ ok: false, error: { code: "invalid" } });
 			expect(await env.exists("large.txt", ctx)).toMatchObject({ ok: true, value: true });
+			let peak = "";
+			await env.exec("cat /sys/fs/cgroup/memory.peak", { onOutput: (text) => { peak += text; } }, ctx);
+			expect(Number(peak.trim())).toBeLessThan(256 * 1024 * 1024);
 			const reader = await env.openBinaryReader("large.txt", undefined, ctx);
 
 			if (!reader.ok) throw reader.error;
@@ -355,13 +358,28 @@ describe.skipIf(!available)("large transfers and command paths", () => {
 });
 
 describe.skipIf(!available)("container resource limits", () => {
-	test("a fast entrypoint kill reports likely memory exhaustion when cgroup evidence is gone", async () =>
-		withEnv(async (_env, spec) => {
-			const container = (await launch({ ...spec, interactive: false, executionToken: null, command: ["bun", "-e", "const held=[]; while(true) held.push(Buffer.alloc(16*1024*1024,1))"] }, "pipe")).unwrap();
-			const [code] = await Promise.all([container.proc.exited, new Response(container.proc.stdout).text(), new Response(container.proc.stderr).text()]);
+	test("a missing user bus refuses the launcher before container startup", async () => {
+		const result = await requireSystemd("podman", { PATH: process.env.PATH ?? "", DBUS_SESSION_BUS_ADDRESS: "unix:path=/does-not-exist/bus" });
 
-			expect(code).toBe(137);
-			expect(await container.infrastructure).toEqual({ kind: "ContainerExit", code: 137, message: "killed (likely memory limit)" });
+		expect(result.isErr()).toBe(true);
+
+		if (result.isErr()) expect(result.error).toMatchObject({ message: "systemd user bus is unavailable" });
+	});
+
+	test("plain exit codes and launcher kills have no resource diagnosis", async () =>
+		withEnv(async (_env, spec) => {
+			for (const code of [137, 153]) {
+				const container = (await launch({ ...spec, interactive: false, executionToken: null, command: ["bash", "-c", `exit ${code}`] }, "pipe")).unwrap();
+
+				expect(await container.proc.exited).toBe(code);
+				expect(await container.infrastructure).toBeNull();
+			}
+
+			const container = (await launch({ ...spec, interactive: false, executionToken: null, command: ["bash", "-c", "trap '' TERM; sleep 30"] }, "pipe")).unwrap();
+
+			await container.kill();
+			expect(await container.proc.exited).toBe(137);
+			expect(await container.infrastructure).toBeNull();
 		}));
 
 	test("file writes stop at the hard file limit and workspace growth ends the environment", async () =>

@@ -82,7 +82,6 @@ export type WireValue =
 	| { $fileError: string; message: string; path?: string }
 	| { $executionError: string; message: string; spillPath?: string };
 
-
 const Bytes = Type.Object({ $bytes: Type.String() });
 
 const FileFailure = Type.Object({

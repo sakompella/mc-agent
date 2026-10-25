@@ -151,12 +151,12 @@ const CONFIG_FILES = { containers: "containers.conf", storage: "storage.conf", r
  * The namespaces and the proxy are set on the command line, which beats PODMAN_USERNS and the caller's proxy variables.
  * In rootless podman `--userns host` is the user's own user namespace: container root is the host user and every other uid is a subordinate one, which is why the process runs as 1000.
  * `--default-mounts-file` names the launcher's empty mounts.conf, so no system or user mounts.conf adds a mount; containers.conf cannot set it.
- * `--log-level=error` keeps podman's warnings (such as its fallback to cgroupfs without a systemd user session) out of the program's stderr.
+ * Podman warnings stay visible, including cgroup-manager fallback.
  */
 export const podmanArgs = (spec: SandboxSpec, configDir: HostPath, name: ContainerName): string[] => [
 	"--default-mounts-file",
 	join(configDir, CONFIG_FILES.mounts),
-	"--log-level=error",
+	"--log-level=warn",
 	"--cgroup-manager=systemd",
 	"run",
 	...FIXED_FLAGS,
@@ -387,6 +387,15 @@ export const writeConfigDir = (state: StateDir): Result<HostPath, Refused> =>
 			return Result.err(new Refused({ message: `cannot write podman's configuration in ${dir}: ${String(written.error)}` }));
 		});
 
+export const requireSystemd = async (podman: string, env: Record<string, string>): Promise<Result<void, Refused>> => {
+	const bus = env.DBUS_SESSION_BUS_ADDRESS?.replace(/^unix:path=/, "");
+
+	if (!bus || !Result.try(() => statSync(bus).isSocket()).unwrapOr(false)) return Result.err(new Refused({ message: "systemd user bus is unavailable" }));
+	const manager = await podmanOutput(podman, env, ["--cgroup-manager=systemd", "info", "--format", "{{.Host.CgroupManager}}"]);
+
+	return manager.isOk() && manager.value.trim() === "systemd" ? Result.ok(undefined) : Result.err(new Refused({ message: "podman requires a working systemd user manager" }));
+};
+
 type PreparedPodman = { readonly podman: string; readonly configDir: HostPath; readonly env: Record<string, string> };
 
 /** The podman binary and the config directory the launcher would use, with its state in `stateRoot`, if it would run at all. The caller removes the directory. */
@@ -405,6 +414,14 @@ const preparePodman = async (env: NodeJS.ProcessEnv, stateRoot: string): Promise
 	if (configDir.isErr()) return Result.err(configDir.error);
 	const prepared = { podman, configDir: configDir.value, env: podmanEnv(env.PATH ?? "", configDir.value, state.value) };
 	const store = { configFile: join(prepared.configDir, CONFIG_FILES.storage), ...storeOf(state.value) };
+	const manager = await requireSystemd(podman, prepared.env);
+
+	if (manager.isErr()) {
+		rmSync(prepared.configDir, { recursive: true, force: true });
+
+		return Result.err(manager.error);
+	}
+
 	const info = await readPodmanInfo(podman, prepared.env);
 
 	const hostRefusal = info.isErr()
@@ -478,25 +495,51 @@ export const launch = async <Stdio extends "inherit" | "pipe">(spec: SandboxSpec
 	if (prepared.isErr()) return Result.err(prepared.error);
 	const { podman, configDir } = prepared.value;
 	const name = newContainerName();
-	const proc = Bun.spawn([podman, ...podmanArgs(spec, configDir, name)], { env: prepared.value.env, stdin: spec.interactive ? "pipe" : "ignore", stdout: stdio, stderr: stdio });
+	const gated = { ...spec, command: ["/bin/bash", "-c", 'while [ ! -e /tmp/.launcher-ready ]; do sleep 0.01; done; rm /tmp/.launcher-ready; exec "$@"', "sandbox-start", ...spec.command] };
+	const proc = Bun.spawn([podman, ...podmanArgs(gated, configDir, name)], { env: prepared.value.env, stdin: spec.interactive ? "pipe" : "ignore", stdout: stdio, stderr: stdio });
 
 	let limit: InfrastructureResult | null = null;
+	let launcherKilled = false;
 
 	const kill = async (): Promise<void> => {
+		launcherKilled = true;
+
 		if (proc.exitCode === null) await podmanOutput(podman, prepared.value.env, ["kill", "--signal", "KILL", name]);
 	};
 
+	let cgroupPath = "";
+	const deadline = Date.now() + 10_000;
+
+	while (proc.exitCode === null && Date.now() < deadline) {
+		const inspected = await podmanOutput(podman, prepared.value.env, ["inspect", "--format", "{{.State.CgroupPath}}", name]);
+
+		if (inspected.isOk() && inspected.value.trim().startsWith("/")) {
+			cgroupPath = join("/sys/fs/cgroup", inspected.value.trim());
+
+			if (Result.try(() => statSync(join(cgroupPath, "memory.max")).isFile()).unwrapOr(false)) break;
+		}
+
+		await Bun.sleep(10);
+	}
+
+	const enforced = Result.try(() => readFileSync(join(cgroupPath, "memory.max"), "utf8").trim() === String(RESOURCE_LIMITS.memoryBytes) && readFileSync(join(cgroupPath, "pids.max"), "utf8").trim() === String(RESOURCE_LIMITS.pids)).unwrapOr(false);
+
+	if (!enforced) {
+		await kill();
+		await proc.exited;
+		rmSync(configDir, { recursive: true, force: true });
+
+		return Result.err(new Refused({ message: "container cgroup limits do not match required memory and process limits" }));
+	}
+
+	await podmanOutput(podman, prepared.value.env, ["exec", name, "touch", "/tmp/.launcher-ready"]);
 	let sampling: Promise<void> | null = null;
 
 	const checkLimits = async (): Promise<InfrastructureResult | null> => {
-		const cgroup = await podmanOutput(podman, prepared.value.env, ["inspect", "--format", "{{.State.CgroupPath}}", name]);
+		for (const [file, event, resource] of [["memory.events", "oom_kill", "memory"], ["pids.events", "max", "pids"]] as const) {
+			const events = Result.try(() => readFileSync(join(cgroupPath, file), "utf8")).unwrapOr("");
 
-		if (cgroup.isOk() && cgroup.value.trim().startsWith("/")) {
-			for (const [file, event, resource] of [["memory.events", "oom_kill", "memory"], ["pids.events", "max", "pids"]] as const) {
-				const events = Result.try(() => readFileSync(join("/sys/fs/cgroup", cgroup.value.trim(), file), "utf8")).unwrapOr("");
-
-				if (new RegExp(`${event} [1-9][0-9]*`).test(events)) limit = { kind: "ResourceLimit", resource };
-			}
+			if (new RegExp(`${event} [1-9][0-9]*`).test(events)) limit = { kind: "ResourceLimit", resource };
 		}
 
 		return limit;
@@ -522,9 +565,7 @@ export const launch = async <Stdio extends "inherit" | "pipe">(spec: SandboxSpec
 		clearInterval(timer);
 		await sampling;
 
-		if (code === 153) limit = { kind: "ResourceLimit", resource: "file-size" };
-
-		if (code === 137 && limit === null) limit = { kind: "ContainerExit", code, message: "killed (likely memory limit)" };
+		if (code === 137 && proc.signalCode === "SIGKILL" && !launcherKilled && limit === null) limit = { kind: "ContainerExit", code, message: "killed (likely memory limit)" };
 
 		rmSync(configDir, { recursive: true, force: true });
 

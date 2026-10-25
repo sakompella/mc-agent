@@ -67,7 +67,7 @@ describe("the podman command line", () => {
 		expect(args).toEqual([
 			"--default-mounts-file",
 			"/h/podman/mounts.conf",
-			"--log-level=error",
+			"--log-level=warn",
 			"--cgroup-manager=systemd",
 			"run",
 			"--rm",

@@ -13,7 +13,11 @@ while (directories.length > 0 && bytes <= RESOURCE_LIMITS.workspaceSoftBytes && 
 
 	if (directory === undefined) break;
 
-	for (const name of readdirSync(directory)) {
+	let names: string[];
+
+	try { names = readdirSync(directory); } catch { continue; }
+
+	for (const name of names) {
 		const path = join(directory, name);
 		let stat;
 

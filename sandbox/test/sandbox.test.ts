@@ -584,11 +584,11 @@ describe.skipIf(skip !== null)("an image store the launcher does not own", () =>
 			command: ["cat", "/secret.txt"],
 		};
 
-		const { proc } = (await launch(spec, "pipe", { ...hostEnv(), XDG_DATA_HOME: dataHome }, newState())).unwrap();
-		const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+		const result = await launch(spec, "pipe", { ...hostEnv(), XDG_DATA_HOME: dataHome }, newState());
 
-		expect(stdout).not.toContain(SECRET.trim());
-		expect(code).not.toBe(0);
+		expect(result.isErr()).toBe(true);
+
+		if (result.isErr()) expect(result.error.message).not.toContain(SECRET.trim());
 	}, 120_000);
 
 	test("linked in as the launcher's store makes the launcher refuse", async () => {
