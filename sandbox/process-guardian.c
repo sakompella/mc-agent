@@ -4,6 +4,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/prctl.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -40,6 +41,18 @@ static void kill_children(pid_t parent) {
 
 int main(int argc, char **argv) {
     if (argc < 2) return 127;
+    if (strcmp(argv[1], "--init") == 0) {
+        if (argc < 3) return 127;
+        pid_t server = fork();
+        if (server < 0) return 127;
+        if (server == 0) { execvp(argv[2], argv + 2); _exit(127); }
+        int status;
+        for (;;) {
+            pid_t ended = waitpid(-1, &status, 0);
+            if (ended == server) return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+            if (ended < 0 && errno != EINTR) return 127;
+        }
+    }
     /* Upstream kills the wrapper's process group. The session-separated subreaper
        survives that kill, receives PDEATHSIG, then kills and reaps its descendants. */
     pid_t wrapper = getpid();
@@ -56,6 +69,7 @@ int main(int argc, char **argv) {
     sigaction(SIGTERM, &action, NULL);
     if (prctl(PR_SET_PDEATHSIG, SIGTERM) < 0) return 127;
     if (getppid() != wrapper) stopping = 1;
+    if (stopping) return 128 + SIGTERM;
     pid_t child = fork();
     if (child < 0) return 127;
     if (child == 0) {
@@ -73,6 +87,7 @@ int main(int argc, char **argv) {
         if (ended < 0 && errno != EINTR) break;
         usleep(10000);
     }
+    if (stopping) result = 128 + SIGTERM;
     do {
         kill_children(getpid());
         while (waitpid(-1, NULL, WNOHANG) > 0) {}

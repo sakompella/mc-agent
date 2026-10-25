@@ -6,6 +6,8 @@ import { Value } from "typebox/value";
 
 // Container code can write this channel via /proc/1/fd/1. Replies are untrusted.
 // A valid forgery can only lie to the same agent; it grants no host capability.
+export const ENV_WRITE_CHUNK_BYTES = 512 * 1024;
+
 export const ENV_LINE_BYTES = 8 * 1024 * 1024;
 
 export const ENV_STDERR_BYTES = 16 * 1024;
@@ -147,7 +149,8 @@ export function send(stream: Writable, message: Request | Reply): void {
 }
 
 async function* lines(stream: Readable): AsyncGenerator<string> {
-	let buffered = Buffer.alloc(0);
+	let buffered: Buffer[] = [];
+	let length = 0;
 
 	for await (const chunk of stream) {
 		const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
@@ -156,17 +159,23 @@ async function* lines(stream: Readable): AsyncGenerator<string> {
 		for (let index = 0; index < bytes.length; index++) {
 			if (bytes[index] !== 10) continue;
 
-			if (buffered.length + index - start > ENV_LINE_BYTES) throw new Error("Environment line exceeds limit");
-			yield Buffer.concat([buffered, bytes.subarray(start, index)]).toString("utf8");
-			buffered = Buffer.alloc(0);
+			if (length + index - start > ENV_LINE_BYTES) throw new Error("Environment line exceeds limit");
+			buffered.push(bytes.subarray(start, index));
+			yield Buffer.concat(buffered).toString("utf8");
+			buffered = [];
+			length = 0;
 			start = index + 1;
 		}
 
-		if (buffered.length + bytes.length - start > ENV_LINE_BYTES) throw new Error("Environment line exceeds limit");
-		buffered = Buffer.concat([buffered, bytes.subarray(start)]);
+		if (length + bytes.length - start > ENV_LINE_BYTES) throw new Error("Environment line exceeds limit");
+
+		if (start < bytes.length) {
+			buffered.push(bytes.subarray(start));
+			length += bytes.length - start;
+		}
 	}
 
-	if (buffered.length !== 0) throw new Error("Incomplete environment line");
+	if (length !== 0) throw new Error("Incomplete environment line");
 }
 
 function decode(line: string): WireValue {

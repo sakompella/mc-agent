@@ -134,7 +134,10 @@ describe.skipIf(!available)("container file operations", () => {
 				ok: true,
 				value: false,
 			});
-			expect(await env.exec("ln -s /home/USER/lamo/mc-agent-tampering/AGENTS.md link; cat link", undefined, ctx)).toMatchObject({ ok: true, value: { exitCode: 1 } });
+			expect(await env.exec(`ln -s ${JSON.stringify(join(import.meta.dir, "container-env.test.ts"))} link; cat link`, undefined, ctx)).toMatchObject({
+				ok: true,
+				value: { exitCode: 1 },
+			});
 		}));
 });
 
@@ -172,6 +175,7 @@ describe.skipIf(!available)("container processes", () => {
 
 			expect(seen).toBe(true);
 			controller.abort();
+			await env.writeFile("release-sibling", "", ctx);
 			expect(await running).toMatchObject({ ok: false, error: { code: "aborted" } });
 			expect(await other).toMatchObject({ ok: true, value: { exitCode: 0 } });
 			expect(output).toBe("independent");
@@ -232,7 +236,7 @@ describe.skipIf(!available)("untrusted container output", () => {
 			const source = `import { writeFileSync } from "node:fs"; const child = Bun.spawn(["bun", "-e", 'Bun.spawn(["sleep", "30"], {detached:true, stdout:"ignore", stderr:"ignore", stdin:"ignore"}).unref()'], { detached: true, stdout: "ignore", stderr: "ignore", stdin: "ignore" }); await child.exited; writeFileSync("detached-ready", "ready"); await Bun.sleep(30000);`;
 			await env.writeFile("detach.ts", source, ctx);
 			const running = env.exec("bun detach.ts", undefined, withAbortSignal(controller.signal, ctx));
-			const sibling = env.exec("sleep 0.6; echo sibling", undefined, ctx);
+			const sibling = env.exec("while [ ! -e release-sibling ]; do sleep 0.05; done; echo sibling", undefined, ctx);
 
 			for (let attempt = 0; attempt < 100; attempt++) {
 				const ready = await env.exists("detached-ready", ctx);
@@ -242,6 +246,7 @@ describe.skipIf(!available)("untrusted container output", () => {
 			}
 
 			controller.abort();
+			await env.writeFile("release-sibling", "", ctx);
 			expect(await running).toMatchObject({ ok: false, error: { code: "aborted" } });
 			expect(await sibling).toMatchObject({ ok: true, value: { exitCode: 0 } });
 			await Bun.sleep(100);
@@ -291,5 +296,60 @@ describe.skipIf(!available)("environment shutdown", () => {
 			}
 
 			expect((await statePodman(["container", "exists", containerName])).code).not.toBe(0);
+		}));
+});
+
+describe.skipIf(!available)("large transfers and command paths", () => {
+	test("oversized reads return typed errors and chunked writes keep the env alive", async () =>
+		withEnv(async (env) => {
+			const ctx = BACKGROUND_CONTEXT;
+			const binary = new Uint8Array(7 * 1024 * 1024).fill(255);
+			expect(await env.writeFile("large.bin", binary, ctx)).toMatchObject({ ok: true });
+			expect(await env.exec("wc -c < large.bin", undefined, ctx)).toMatchObject({ ok: true, value: { exitCode: 0 } });
+			const read = await env.readBinaryFile("large.bin", ctx);
+			expect(read).toMatchObject({ ok: false, error: { code: "invalid" } });
+			const text = "é".repeat(5 * 1024 * 1024);
+			expect(await env.writeFile("large.txt", text, ctx)).toMatchObject({ ok: true });
+			expect(await env.readTextFile("large.txt", ctx)).toMatchObject({ ok: false, error: { code: "invalid" } });
+			expect(await env.readTextLines("large.txt", undefined, ctx)).toMatchObject({ ok: false, error: { code: "invalid" } });
+			expect(await env.exists("large.txt", ctx)).toMatchObject({ ok: true, value: true });
+			const reader = await env.openBinaryReader("large.txt", undefined, ctx);
+
+			if (!reader.ok) throw reader.error;
+			expect(await reader.value.read(512 * 1024 - 2, 4, ctx)).toMatchObject({ ok: true, value: Uint8Array.from([195, 169, 195, 169]) });
+			await reader.value.close(ctx);
+		}));
+	test("relative argv resolves against cwd and normal completion kills background descendants", async () =>
+		withEnv(async (env) => {
+			const ctx = BACKGROUND_CONTEXT;
+			await env.writeFile("sub/run.sh", "#!/bin/bash\nprintf relative", ctx);
+			await env.exec("chmod +x sub/run.sh", undefined, ctx);
+			let output = "";
+			expect(
+				await env.exec(
+					["./run.sh"],
+					{
+						cwd: "sub",
+						onOutput: (text) => {
+							output += text;
+						},
+					},
+					ctx,
+				),
+			).toMatchObject({ ok: true, value: { exitCode: 0 } });
+			expect(output).toBe("relative");
+			expect(await env.exec("sleep 30 & echo started", undefined, ctx)).toMatchObject({ ok: true, value: { exitCode: 0 } });
+			let children = "";
+			await env.exec(
+				"pgrep -x sleep || true",
+				{
+					onOutput: (text) => {
+						children += text;
+					},
+				},
+				ctx,
+			);
+			expect(children).toBe("");
+			expect(await env.exec("kill -TERM $PPID; sleep 5; echo never", undefined, ctx)).toMatchObject({ ok: true, value: { exitCode: 143 } });
 		}));
 });

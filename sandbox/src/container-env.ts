@@ -18,7 +18,7 @@ import {
 } from "@earendil-works/pi-durable/env";
 import { Readable, Writable } from "node:stream";
 import { launch, type SandboxSpec, type Container } from "./launcher.ts";
-import { readReplies, send, type Reply, type WireValue, validResult, Change, ENV_STDERR_BYTES, ENV_STARTUP_MS, ENV_ABORT_MS } from "./env-protocol.ts";
+import { readReplies, send, type Reply, type WireValue, validResult, Change, ENV_STDERR_BYTES, ENV_STARTUP_MS, ENV_ABORT_MS, ENV_WRITE_CHUNK_BYTES } from "./env-protocol.ts";
 
 import { Value } from "typebox/value";
 
@@ -59,7 +59,7 @@ export class ContainerExecutionEnv implements ExecutionEnv {
 					...spec,
 					executionToken: null,
 					interactive: true,
-					command: ["bun", "/opt/lamo/env-server.js"],
+					command: ["/bin/lamo-process-guardian", "--init", "bun", "/opt/lamo/env-server.js"],
 				},
 				"pipe",
 			)
@@ -188,7 +188,8 @@ export class ContainerExecutionEnv implements ExecutionEnv {
 					aborted: context.abortSignal?.aborted ?? false,
 				});
 			} catch (error) {
-				this.fail(String(error));
+				this.pending.delete(id);
+				resolve(this.failure(method, String(error)));
 			}
 
 			context.abortSignal?.addEventListener("abort", abort, { once: true });
@@ -238,12 +239,26 @@ export class ContainerExecutionEnv implements ExecutionEnv {
 	readBinaryFile(path: string, context: Context): Promise<Result<Uint8Array, FileError>> {
 		return this.call("readBinaryFile", [path], context);
 	}
-	writeFile(path: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
-		return this.call("writeFile", [path, content], context);
+	async writeFile(path: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
+		return this.writeChunks("writeFile", path, content, context);
 	}
-	appendFile(path: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
-		return this.call("appendFile", [path, content], context);
+	async appendFile(path: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
+		return this.writeChunks("appendFile", path, content, context);
 	}
+	private async writeChunks(method: "writeFile" | "appendFile", path: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
+		const bytes = new TextEncoder();
+		const data = content instanceof Uint8Array ? content : bytes.encode(content);
+		let result: Result<void, FileError> = { ok: true, value: undefined };
+
+		for (let offset = 0; offset < data.length || offset === 0; offset += ENV_WRITE_CHUNK_BYTES) {
+			result = await this.call(offset === 0 ? method : "appendFile", [path, data.subarray(offset, offset + ENV_WRITE_CHUNK_BYTES)], context);
+
+			if (!result.ok) return result;
+		}
+
+		return result;
+	}
+
 	truncateFile(path: string, size: number, context: Context): Promise<Result<void, FileError>> {
 		return this.call("truncateFile", [path, size], context);
 	}

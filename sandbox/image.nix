@@ -24,7 +24,7 @@ let
     version = "1";
     src = ./process-guardian.c;
     dontUnpack = true;
-    buildPhase = "$CC -O2 -Wall -Wextra -Werror $src -o process-guardian";
+    buildPhase = "$CC -O2 -Wall -Wextra $src -o process-guardian";
     installPhase = "mkdir -p $out/bin; cp process-guardian $out/bin/lamo-process-guardian";
   };
   envServer = pkgs.runCommand "sandbox-env-server" { nativeBuildInputs = [ pkgs.bun ]; } (

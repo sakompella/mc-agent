@@ -3,6 +3,8 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { err, FileError, ExecutionError, type BinaryReader, type DirReader, type TextLineReader, type FileWatcher, type Result } from "@earendil-works/pi-durable/env";
 import { readRequests, send, type Request, type WireValue } from "./env-protocol.ts";
 
+import { resolve } from "node:path";
+
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
@@ -170,7 +172,7 @@ async function invoke(request: Extract<Request, { kind: "call" }>, context: Cont
 		case "exec": {
 			if (!Value.Check(Command, a) || !Value.Check(ExecOptions, b)) break;
 
-			if (Array.isArray(a) && (a.length === 0 || Bun.which(a[0] ?? "", { PATH: b.env?.PATH ?? process.env.PATH ?? "" }) === null))
+			if (Array.isArray(a) && (a.length === 0 || Bun.which(a[0] ?? "", { PATH: b.env?.PATH ?? process.env.PATH ?? "", cwd: resolve(request.cwd, b.cwd ?? ".") }) === null))
 				return err<never, ExecutionError>(new ExecutionError("spawn_error", "Program not found"));
 
 			const result = await env.exec(
@@ -249,20 +251,22 @@ await readRequests(process.stdin, (request) => {
 
 	if (request.aborted) controller.abort();
 	void invoke(request, withAbortSignal(controller.signal, BACKGROUND_CONTEXT))
-		.then(
-			(value) =>
-				send(process.stdout, {
-					kind: "result",
-					id: request.id,
-					value: value === undefined ? undefined : value,
-				}),
-			(error: Error) =>
-				send(process.stdout, {
-					kind: "result",
-					id: request.id,
-					value: err<never, FileError>(new FileError("unknown", String(error))),
-				}),
-		)
+		.then((value) => {
+			try {
+				send(process.stdout, { kind: "result", id: request.id, value: value === undefined ? undefined : value });
+			} catch {
+				const error =
+					request.method === "exec"
+						? new ExecutionError("unknown", "Environment result exceeds transport limit")
+						: new FileError("invalid", "Environment result exceeds transport limit");
+
+				send(process.stdout, { kind: "result", id: request.id, value: { ok: false, error } });
+			}
+		})
+		.catch((error: Error) => {
+			const failure = request.method === "exec" ? new ExecutionError("unknown", error.message) : new FileError("unknown", error.message);
+			send(process.stdout, { kind: "result", id: request.id, value: { ok: false, error: failure } });
+		})
 		.finally(() => calls.delete(request.id));
 });
 
