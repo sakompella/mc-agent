@@ -164,10 +164,15 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 
 	let open = true;
 
-	const deliver = async (event: MainLoopEvent): Promise<void> => {
-		if (!open) return;
+	/** Puts an event into the conversation unless the loop is stopping; answers whether it did. */
+	const submit = async (event: MainLoopEvent): Promise<boolean> => {
+		if (!open) return false;
 		await root.submit({ type: "input", content: eventText(event), whenBusy: "steer", requestId: requestIdOf(event, ++delivered) }, context);
+
+		return true;
 	};
+
+	const deliver = async (event: MainLoopEvent): Promise<void> => void (await submit(event));
 
 	let env = await options.startEnv();
 	let restarts = 0;
@@ -192,7 +197,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		return restarting;
 	};
 
-	const bash = openBashCommands({ records: runtime.layout.bash, waitMs: options.bashWaitMs ?? BASH_WAIT_MS, trace: runtime.trace, ended: (record) => void deliver({ kind: "bash-ended", record }) });
+	const bash = openBashCommands({ records: runtime.layout.bash, waitMs: options.bashWaitMs ?? BASH_WAIT_MS, trace: runtime.trace, ended: (record) => submit({ kind: "bash-ended", record }) });
 	const waitS = (options.bashWaitMs ?? BASH_WAIT_MS) / 1000;
 
 	const parallelTool = defineTool({

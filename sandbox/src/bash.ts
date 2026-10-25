@@ -17,7 +17,7 @@ export type BashStatus = { kind: "exited"; code: number } | { kind: "timed-out" 
 /**
  * One bash command, as `records/bash/<id>.json` holds it. It is written when the command starts, with `end` null, and whole again when it ends.
  * `id` counts from 1 in the run. `span` is the command's trace span, the `MCSDK_PARENT` of its executions; `parent` is the tool call that started it.
- * `log` is its whole output, in the sandbox. `end.event` says whether its end went into the conversation as an event (it answered `running`).
+ * `log` is its whole output, in the sandbox. `end.event` says whether its end went into the conversation as an event: the record is written with it false when the command ends, and again with it true once the event was submitted.
  * `sourceRevision` is the workspace's source revision at the start, null until the main loop records file revisions.
  * Nothing records `interrupted`: a reader infers it from a record whose `end` is null in a run that has stopped, as when the host died before the command ended.
  */
@@ -106,12 +106,11 @@ const logTail = async (env: ExecutionEnv, path: string): Promise<string> => {
 /**
  * The run's bash commands. Each runs as `bash -c` in the environment with its output in `<cwd>/.bash/<id>.log`, under the environment's guardian, which kills
  * whatever the command leaves running when it ends. A command that answers `running` is no longer the call's: it ends by itself, by `kill`, by its timeout or at `stop`,
- * and then `ended` hears it, once.
+ * and then `ended` hears it, once, and answers whether it put the end into the conversation. A call waits at most `waitMs` for its answer, log and record included.
  */
-export const openBashCommands = (options: { records: string; waitMs: number; trace: Runtime["trace"]; ended: (record: EndedBash) => void }): BashCommands => {
-	const running = new Map<number, { controller: AbortController; done: Promise<EndedBash> }>();
+export const openBashCommands = (options: { records: string; waitMs: number; trace: Runtime["trace"]; ended: (record: EndedBash) => Promise<boolean> }): BashCommands => {
+	const running = new Map<number, { controller: AbortController; done: Promise<void> }>();
 	let last = 0;
-	let stopping = false;
 
 	mkdirSync(options.records, { recursive: true, mode: 0o700 });
 
@@ -128,22 +127,29 @@ export const openBashCommands = (options: { records: string; waitMs: number; tra
 		const record: BashRecord = { id, command: args.command, mode: args.async === true ? "async" : "waited", span: spanId(), parent, log: `${dir}/${id}.log`, timeoutS: args.timeout ?? null, startedAt: new Date().toISOString(), sourceRevision: null, end: null };
 		let answered: "not yet" | "ended" | "running" = record.mode === "async" ? "running" : "not yet";
 		const controller = new AbortController();
+		const inline = Promise.withResolvers<EndedBash>();
 
 		write(record);
 		const script = `mkdir -p ${quoted(dir)} && exec >${quoted(record.log)} 2>&1\n${args.command}`;
 
-		const done = env.exec(script, { env: { MCSDK_PARENT: record.span }, inheritEnv: true, timeout: args.timeout }, withAbortSignal(controller.signal, BACKGROUND_CONTEXT)).then(async (result): Promise<EndedBash> => {
-			if (answered === "not yet") answered = "ended";
+		const done = env.exec(script, { env: { MCSDK_PARENT: record.span }, inheritEnv: true, timeout: args.timeout }, withAbortSignal(controller.signal, BACKGROUND_CONTEXT)).then(async (result): Promise<void> => {
+			const at = new Date().toISOString();
 			const status = statusOf(result, controller.signal);
-			const ended: EndedBash = { ...record, end: { at: new Date().toISOString(), status, tail: await logTail(env, record.log), event: answered === "running" && !stopping } };
+			const tail = await logTail(env, record.log);
+			const ended: EndedBash = { ...record, end: { at, status, tail, event: false } };
 
 			write(ended);
-			await options.trace({ execution: null, span: record.span, parent, kind: "bash", name: "bash", start: record.startedAt, end: ended.end.at, status: status.kind === "exited" && status.code === 0 ? "ok" : "error", attrs: { id, mode: record.mode, log: record.log, status: status.kind, exitCode: status.kind === "exited" ? status.code : null, event: ended.end.event } });
+
+			if (answered === "not yet") {
+				answered = "ended";
+				inline.resolve(ended);
+			}
+
+			const event = answered === "running" && (await options.ended(ended));
+
+			if (event) write({ ...ended, end: { ...ended.end, event } });
+			await options.trace({ execution: null, span: record.span, parent, kind: "bash", name: "bash", start: record.startedAt, end: at, status: status.kind === "exited" && status.code === 0 ? "ok" : "error", attrs: { id, mode: record.mode, log: record.log, status: status.kind, exitCode: status.kind === "exited" ? status.code : null, event } });
 			running.delete(id);
-
-			if (ended.end.event) options.ended(ended);
-
-			return ended;
 		});
 
 		running.set(id, { controller, done });
@@ -162,7 +168,7 @@ export const openBashCommands = (options: { records: string; waitMs: number; tra
 
 		if (signal?.aborted === true) abort();
 
-		const ended = await Promise.race([done, waited.promise]).finally(() => {
+		const ended = await Promise.race([inline.promise, waited.promise]).finally(() => {
 			clearTimeout(timer);
 			signal?.removeEventListener("abort", abort);
 		});
@@ -173,7 +179,6 @@ export const openBashCommands = (options: { records: string; waitMs: number; tra
 	return {
 		run,
 		stop: async () => {
-			stopping = true;
 			const left = [...running.values()];
 
 			for (const command of left) command.controller.abort(RUN_END);

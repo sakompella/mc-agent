@@ -2,16 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type AssistantMessage, createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type Message, type TranscriptContext } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import { type ExecutionEnv, FileError } from "@earendil-works/pi-durable/env";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { chmodSync, readdirSync, readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
-import type { BashRecord } from "../src/bash.ts";
+import { type BashRecord, type EndedBash, openBashCommands } from "../src/bash.ts";
 import { ContainerExecutionEnv } from "../src/container-env.ts";
 import { brokerSocketAt, checkPodman, hostPath, imageRef, unshare, workspaceUnder } from "../src/launcher.ts";
 import { type MainLoop, openMainLoop, type SandboxEnv } from "../src/main-loop.ts";
+import type { Runtime } from "../src/runtime.ts";
 import { hostEnv, readTrace, SIM_SET, type SimRuntime, simRuntime, statePodman } from "./support.ts";
 import sandboxImage from "../image.json";
 
@@ -161,6 +163,56 @@ describe("bash in the main loop, on a host environment", () => {
 		expect(model.heard.filter((heard) => heard.startsWith("bash"))).toHaveLength(1);
 		await t.stop();
 	}, 60_000);
+});
+
+describe("bash commands, their answer and their end event", () => {
+	const commandsIn = (dir: string, waitMs: number, ended: (record: EndedBash) => Promise<boolean>) => {
+		const traced: Parameters<Runtime["trace"]>[0][] = [];
+		const commands = openBashCommands({ records: join(dir, "records"), waitMs, trace: async (line) => void traced.push(line), ended });
+
+		return { commands, traced, record: (id: number): BashRecord => JSON.parse(readFileSync(join(dir, "records", `${id}.json`), "utf8")) };
+	};
+
+	test("a command that ends before the wait still answers by the wait when reading its log stalls, and its end then arrives once", async () => {
+		const dir = realpathSync(mkdtempSync(join(tmpdir(), "bash-wait-")));
+		const reader = Promise.withResolvers<Awaited<ReturnType<ExecutionEnv["openBinaryReader"]>>>();
+		const env = Object.assign(await hostEnv(dir), { openBinaryReader: () => reader.promise });
+		const heard: EndedBash[] = [];
+		const { commands, record } = commandsIn(dir, 50, async (ended) => heard.push(ended) > 0);
+		const answer = commands.run({ command: "true" }, "call", env, undefined);
+
+		expect(await Promise.race([answer, Bun.sleep(2_000).then(() => "no answer")])).toMatchObject({ kind: "running", record: { id: 1 } });
+		reader.resolve({ ok: false, error: new FileError("unknown", "gated") });
+		await commands.stop();
+
+		expect(heard.map((ended) => ended.id)).toEqual([1]);
+		expect(record(1).end).toMatchObject({ status: { kind: "exited", code: 0 }, event: true });
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	test("a record says its end went in as an event only once the event was submitted", async () => {
+		const dir = realpathSync(mkdtempSync(join(tmpdir(), "bash-event-")));
+		const submitted = [Promise.withResolvers<boolean>(), Promise.withResolvers<boolean>()];
+		const { commands, traced, record } = commandsIn(dir, 60_000, (ended) => submitted[ended.id - 1]?.promise ?? Promise.resolve(false));
+		const env = await hostEnv(dir);
+
+		await commands.run({ command: "true", async: true }, "call", env, undefined);
+		await commands.run({ command: "true", async: true }, "call", env, undefined);
+
+		for (let tries = 0; tries < 200 && (record(1).end === null || record(2).end === null); tries++) await Bun.sleep(10);
+
+		expect([record(1).end?.event, record(2).end?.event]).toEqual([false, false]);
+		submitted[0]?.resolve(false);
+		submitted[1]?.resolve(true);
+		await commands.stop();
+
+		expect([record(1).end?.event, record(2).end?.event]).toEqual([false, true]);
+		expect(traced.map(({ attrs }) => [attrs.id, attrs.event])).toEqual([
+			[1, false],
+			[2, true],
+		]);
+		rmSync(dir, { recursive: true, force: true });
+	});
 });
 
 const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? `${sandboxImage.name}:${sandboxImage.tag}`;
