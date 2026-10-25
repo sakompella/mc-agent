@@ -56,8 +56,8 @@ export type BrokerOptions = {
 	deaths?: { autoRespawn: boolean; onDeath: (death: Death) => void };
 	/** Stores a program's source once and names it, for the execution's trace span. Without it the source is not kept. */
 	blob?: (text: string) => string;
-	/** Hears each execution start, with the parent it named, and each move of control between executions (either may be none). */
-	executions?: { started: (execution: string, parent: string | null) => void; controlMoved: (from: string | null, to: string | null) => void };
+	/** Hears each execution start, with the parent it named, each move of who may send input (either may be none), and each take of control from its holder. */
+	executions?: { started: (execution: string, parent: string | null) => void; controlMoved: (from: string | null, to: string | null) => void; controlTaken: (from: string, by: string) => void };
 	now?: () => Date;
 };
 
@@ -140,7 +140,12 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 	const executions = new Map<string, Execution>();
 	const connections = new WeakMap<Socket, Connection>();
-	const control = new Ownership<Execution>(game, (from, to) => options.executions?.controlMoved(from?.id ?? null, to?.id ?? null));
+
+	const control = new Ownership<Execution>(game, {
+		moved: (from, to) => options.executions?.controlMoved(from?.id ?? null, to?.id ?? null),
+		taken: (from, by) => options.executions?.controlTaken(from.id, by.id),
+	});
+
 	let mainSaid = 0;
 	const logUsage = { records: 0, bytes: 0 };
 

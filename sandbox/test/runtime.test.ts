@@ -7,7 +7,7 @@ import * as gs from "@hegeldev/hegel/generators";
 import { deciderModel } from "../src/models/decider.ts";
 import type { EvalRequest } from "../src/repl.ts";
 import type { TraceLine } from "../src/trace.ts";
-import { readTrace, type SimRuntime, simRuntime } from "./support.ts";
+import { ask, rawExecution, readTrace, type SimRuntime, simRuntime } from "./support.ts";
 
 /** One lease of a hold, in milliseconds: the longest the mod keeps keys held without a renewal. */
 const LEASE_MS = 250;
@@ -247,7 +247,10 @@ describe("jobs, against the game simulator", () => {
 		await waitFor(() => t.sim.heldKeys.length > 0);
 		const second = (await program.run(run("walks.ts"))).unwrap();
 		const preempted = await program.ended(first.job);
-		const releasedBy = wallOf(Math.max(...t.sim.holds.filter((hold) => ofJob(t, first.job)(hold.commandId)).map((hold) => hold.toClock ?? Number.POSITIVE_INFINITY)));
+		const firstHolds = () => t.sim.holds.filter((hold) => ofJob(t, first.job)(hold.commandId));
+
+		await waitFor(() => firstHolds().every((hold) => hold.toClock !== null), HANDOFF_MS);
+		const releasedBy = wallOf(Math.max(...firstHolds().map((hold) => hold.toClock ?? Number.POSITIVE_INFINITY)));
 
 		expect(preempted).toMatchObject({ state: "preempted", endReason: `preempted by ${second.job}` });
 		expect(releasedBy - Date.parse(preempted?.controlHeld[0]?.to ?? "")).toBeLessThan(HANDOFF_MS);
@@ -256,6 +259,25 @@ describe("jobs, against the game simulator", () => {
 		expect(await program.cancel(second.job, "cancel")).toMatchObject({ state: "cancelled" });
 		await waitFor(() => t.sim.heldKeys.length === 0, HANDOFF_MS);
 		expect(t.sim.heldKeys).toEqual([]);
+	});
+
+	test("a job whose control another execution takes while the run is paused ends preempted, before the pause ends", async () => {
+		const { program, layout } = t.runtime;
+
+		t.write("walks.ts", WALKS);
+		const walking = (await program.run(run("walks.ts"))).unwrap();
+
+		await waitFor(() => t.sim.heldKeys.length > 0);
+		await ask(layout.runtimeSocket, JSON.stringify({ id: "pause", kind: "control.pause" }));
+		const other = await rawExecution(layout.socket);
+
+		try {
+			await other.send({ id: "take", kind: "control.take" });
+			expect(await program.ended(walking.job)).toMatchObject({ state: "preempted", endReason: `preempted by ${other.execution}` });
+		} finally {
+			await ask(layout.runtimeSocket, JSON.stringify({ id: "resume", kind: "control.resume" }));
+			other.socket.destroy();
+		}
 	});
 
 	test("cancel ends even a job that ignores SIGTERM in a loop: it is killed after the grace, and its keys go with its connection", async () => {

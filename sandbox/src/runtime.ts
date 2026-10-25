@@ -322,6 +322,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	const executions = {
 		started: (execution: string, parent: string | null) => programs.executionStarted(execution, parent),
 		controlMoved: (from: string | null, to: string | null) => programs.controlMoved(from, to, new Date().toISOString()),
+		controlTaken: (from: string, by: string) => programs.controlTaken(from, by),
 	};
 
 	const broker = await startBroker({ forks, images, deaths: { autoRespawn, onDeath }, ai, blob: (text) => blob(text).sha256, executions, run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
