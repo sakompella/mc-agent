@@ -495,8 +495,15 @@ export const launch = async <Stdio extends "inherit" | "pipe">(spec: SandboxSpec
 	if (prepared.isErr()) return Result.err(prepared.error);
 	const { podman, configDir } = prepared.value;
 	const name = newContainerName();
-	const gated = { ...spec, command: ["/bin/bash", "-c", 'while [ ! -e /tmp/.launcher-ready ]; do sleep 0.01; done; rm /tmp/.launcher-ready; exec "$@"', "sandbox-start", ...spec.command] };
-	const proc = Bun.spawn([podman, ...podmanArgs(gated, configDir, name)], { env: prepared.value.env, stdin: spec.interactive ? "pipe" : "ignore", stdout: stdio, stderr: stdio });
+	const gateDir = join(configDir, "gate");
+
+	mkdirSync(gateDir, { mode: 0o755 });
+	const gated = { ...spec, command: ["/bin/bash", "-c", 'while [ ! -e /run/launcher/ready ]; do sleep 0.01; done; exec "$@"', "sandbox-start", ...spec.command] };
+	const args = podmanArgs(gated, configDir, name);
+	const imageIndex = args.length - gated.command.length - 1;
+
+	args.splice(imageIndex, 0, "--mount", `type=bind,source=${gateDir},target=/run/launcher,ro`);
+	const proc = Bun.spawn([podman, ...args], { env: prepared.value.env, stdin: spec.interactive ? "pipe" : "ignore", stdout: stdio, stderr: stdio });
 
 	let limit: InfrastructureResult | null = null;
 	let launcherKilled = false;
@@ -540,14 +547,14 @@ export const launch = async <Stdio extends "inherit" | "pipe">(spec: SandboxSpec
 		return Result.err(new Refused({ message: "container cgroup limits do not match required memory and process limits" }));
 	}
 
-	const released = await podmanOutput(podman, prepared.value.env, ["exec", name, "touch", "/tmp/.launcher-ready"]);
+	const released = Result.try(() => writeFileSync(join(gateDir, "ready"), "", { mode: 0o644 }));
 
-	if (released.isErr() && proc.exitCode === null) {
+	if (released.isErr()) {
 		await kill();
 		await proc.exited;
 		rmSync(configDir, { recursive: true, force: true });
 
-		return Result.err(released.error);
+		return Result.err(new Refused({ message: `cannot release container start gate: ${String(released.error)}` }));
 	}
 
 	let sampling: Promise<void> | null = null;

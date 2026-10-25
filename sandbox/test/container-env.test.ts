@@ -358,6 +358,25 @@ describe.skipIf(!available)("large transfers and command paths", () => {
 });
 
 describe.skipIf(!available)("container resource limits", () => {
+	test("forty short programs never fail launch after they have run", async () =>
+		withEnv(async (_env, spec) => {
+			for (let batch = 0; batch < 10; batch++) {
+				await Promise.all(Array.from({ length: 4 }, async () => {
+					const launched = await launch({ ...spec, interactive: false, parent: null, command: ["bash", "-c", "printf completed"] }, "pipe");
+
+					expect(launched.isOk()).toBe(true);
+
+					if (launched.isErr()) throw launched.error;
+					const container = launched.value;
+					const [code, stdout] = await Promise.all([container.proc.exited, new Response(container.proc.stdout).text(), new Response(container.proc.stderr).text()]);
+
+					expect(code).toBe(0);
+					expect(stdout).toBe("completed");
+					await container.infrastructure;
+				}));
+			}
+		}), 60_000);
+
 	test("a missing user bus refuses the launcher before container startup", async () => {
 		const result = await requireSystemd("podman", { PATH: process.env.PATH ?? "", DBUS_SESSION_BUS_ADDRESS: "unix:path=/does-not-exist/bus" });
 
