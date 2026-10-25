@@ -19,7 +19,7 @@ const available = podman.isOk() && (await statePodman(["image", "exists", IMAGE]
 
 if (!available) console.warn(`SKIPPED container ExecutionEnv: ${podman.isErr() ? podman.error.message : "build and load the runtime image"}`);
 
-async function withEnv(use: (env: ContainerExecutionEnv, spec: Omit<SandboxSpec, "command" | "interactive" | "parent">) => Promise<void>): Promise<void> {
+async function withEnv(use: (env: ContainerExecutionEnv, spec: Omit<SandboxSpec, "command" | "interactive">) => Promise<void>): Promise<void> {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "env-test-")));
 	const workspace = join(root, "work");
 	mkdirSync(workspace);

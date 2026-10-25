@@ -6,9 +6,8 @@ import { systemClock } from "../src/bridge/clock.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
 import { checkPodman, imageRef, launch } from "../src/launcher.ts";
-import { runProgram } from "../src/program.ts";
-import { type Launch, startRuntime } from "../src/runtime.ts";
-import { readTrace, runIn, SIM_ABOUT, SIM_SET, statePodman } from "./support.ts";
+import { type LaunchProgram, runProgram } from "../src/program.ts";
+import { readTrace, runIn, SIM_SET, statePodman } from "./support.ts";
 import sandboxImage from "../image.json";
 
 const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? `${sandboxImage.name}:${sandboxImage.tag}`;
@@ -27,6 +26,7 @@ if (skip !== null) console.warn(`SKIPPED program container tests: ${skip}`);
 
 const WALK = `import { mcsdk } from "mcsdk";
 
+await mcsdk.core.takeControl();
 const results = [];
 results.push(await mcsdk.core.observe());
 results.push(await mcsdk.core.look({ yaw: 90, pitch: 0 }));
@@ -37,6 +37,7 @@ console.log(JSON.stringify(results.map((r) => (r.ok ? Object.keys(r.value).sort(
 
 const DIES = `import { mcsdk } from "mcsdk";
 
+await mcsdk.core.takeControl();
 void mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 8000 });
 await Bun.sleep(1500);
 process.exit(3);
@@ -45,6 +46,7 @@ process.exit(3);
 const CRAFT = `import { mcsdk } from "mcsdk";
 
 const { core } = mcsdk;
+await core.takeControl();
 const look = async () => {
 	const seen = await core.observe();
 
@@ -69,8 +71,8 @@ console.log(JSON.stringify({ kind: open.screen?.kind, log, results: results.map(
 `;
 
 /** The real launcher, noting when each container exited. */
-const noting = (exits: number[]): Launch => async (spec) => {
-	const container = await launch(spec, "pipe");
+const noting = (exits: number[]): LaunchProgram => async (spec) => {
+	const container = await launch(spec, "inherit");
 
 	if (container.isOk()) void container.value.proc.exited.then(() => exits.push(performance.now()));
 
@@ -111,16 +113,17 @@ describe.skipIf(skip !== null)(skip === null ? "programs in the sandbox containe
 		rmSync(root, { recursive: true, force: true });
 	});
 
-	test("program run imports mcsdk, observes, looks, walks and says a line; each input is applied and traced under its job", async () => {
+	test("program run runs the program with bun run; it imports mcsdk, takes control, observes, looks, walks and says a line; each input is applied and traced under its execution", async () => {
 		const { sim, ran } = await runSource(root, "walk", WALK);
-		const { record, layout } = ran.unwrap();
+		const { code, layout } = ran.unwrap();
 		const lines = readTrace(layout.trace);
-		const execution = lines.find((line) => line.kind === "execution");
+		const executions = lines.filter((line) => line.kind === "execution");
+		const execution = executions[0];
 		const actions = lines.filter((line) => line.kind === "game-action");
 
-		expect(record).toMatchObject({ state: "finished", exit: { code: 0 }, program: "program.ts" });
-		expect(record.executions).toEqual([execution?.execution ?? "none"]);
-		expect(execution).toMatchObject({ parent: record.job, attrs: { source: record.sourceHash } });
+		expect(code).toBe(0);
+		expect(executions).toHaveLength(1);
+		expect(execution).toMatchObject({ parent: null, attrs: { program: "/work/program.ts", source: new Bun.CryptoHasher("sha256").update(WALK).digest("hex") } });
 		expect(actions.map((line) => [line.name, line.status])).toEqual([
 			["look", "ok"],
 			["move", "ok"],
@@ -139,10 +142,10 @@ describe.skipIf(skip !== null)(skip === null ? "programs in the sandbox containe
 
 		world.wood = 2;
 		const { ran } = await runSource(root, "craft", CRAFT, world);
-		const { record, layout } = ran.unwrap();
+		const { code, layout } = ran.unwrap();
 		const clicks = readTrace(layout.trace).filter((line) => line.kind === "game-action" && line.name === "gui.click");
 
-		expect(record).toMatchObject({ state: "finished", exit: { code: 0 } });
+		expect(code).toBe(0);
 		expect(world.taps).toEqual(["inventory", "close_screen"]);
 		expect(world.clicks.map(({ at, modifier }) => [at, modifier])).toEqual([
 			[{ slot: 36 }, "none"],
@@ -156,33 +159,8 @@ describe.skipIf(skip !== null)(skip === null ? "programs in the sandbox containe
 	test("a program that exits in the middle of a move lets go of the keys within one lease", async () => {
 		const { ran, heldAt, exitedAt } = await runSource(root, "dies", DIES);
 
-		expect(ran.unwrap().record).toMatchObject({ state: "failed", exit: { code: 3 } });
+		expect(ran.unwrap().code).toBe(3);
 		expect(heldAt.length).toBeGreaterThan(0);
 		expect(Math.max(...heldAt) - exitedAt).toBeLessThan(250);
 	}, 120_000);
-
-	test("a REPL evaluation writes a program and a job runs it, each in its own container; cancel kills a job that ignores SIGTERM", async () => {
-		const sim = new GameSim({ clock: systemClock, world: new World() });
-
-		void sim.start();
-		const runtime = (await startRuntime({ runsRoot: root, run: "repl", image: imageRef(IMAGE).unwrap(), port: sim, clock: systemClock, about: SIM_ABOUT })).unwrap();
-		const { repl, program } = runtime;
-		const evaluate = async (code: string) => (await repl.eval({ code, timeoutMs: 30_000, takeControl: false, supersede: false, startedBy: null })).unwrap();
-		const walk = `import { mcsdk } from "mcsdk";\n\nconsole.log(JSON.stringify(await mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 500 })));\n`;
-		const stubborn = `process.on("SIGTERM", () => undefined);\nfor (;;) {}\n`;
-
-		expect(await evaluate(`import { mcsdk } from "mcsdk"; const seen = await mcsdk.core.observe(); seen.ok && seen.value.screen`)).toMatchObject({ ok: true, result: { kind: "game" } });
-		expect(await evaluate(`await Bun.write("/work/walk.ts", ${JSON.stringify(walk)}); await Bun.write("/work/stubborn.ts", ${JSON.stringify(stubborn)}); seen.ok`)).toMatchObject({ ok: true, result: true });
-		const walked = (await program.run({ program: "walk.ts", args: null, takeControl: true, timeLimitMs: null, startedBy: null })).unwrap();
-		const record = await program.ended(walked.job);
-
-		expect(record).toMatchObject({ state: "finished", exit: { code: 0 }, sourceHash: new Bun.CryptoHasher("sha256").update(walk).digest("hex") });
-		expect(program.status(walked.job)?.stdout).toContain(`"ended":"duration"`);
-		const stuck = (await program.run({ program: "stubborn.ts", args: null, takeControl: false, timeLimitMs: null, startedBy: null })).unwrap();
-
-		while (program.status(stuck.job)?.record.sourceHash === null) await Bun.sleep(50);
-		expect(await program.cancel(stuck.job, "cancel")).toMatchObject({ state: "cancelled", exit: { code: 137 } });
-		await runtime.stop();
-		sim.stop();
-	}, 180_000);
 });

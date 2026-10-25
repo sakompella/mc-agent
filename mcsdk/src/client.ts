@@ -2,7 +2,6 @@ import { logMember, type Log, type LogRequest } from "./log.ts";
 import { mindMember, type ForkRequest } from "./mind.ts";
 import { reflexMember } from "./reflex.ts";
 import { createConnection, type Socket } from "node:net";
-import type { ActionSummary } from "./execution.ts";
 import { aiMembers, type AiRequest } from "./ai.ts";
 import { type InteractCore, type InteractRequest, interactCore } from "./interact.ts";
 import { createEvents, createWaitFor, type Events, type EventsArgs, type WaitFor } from "./events.ts";
@@ -52,17 +51,6 @@ export type Mcsdk = { readonly log: Log; readonly core: Core; readonly waitFor: 
 
 /** What an execution says of itself in `hello`: the span it hangs under, and the path and source of the program it runs. */
 export type Hello = { parent?: string; program?: { path: string; source: string | null } };
-
-/** Which connection a call goes over, and what that connection says in `hello` when it opens. A program has one; the REPL worker one per evaluation. */
-export type Scope = { key: string; hello: () => Hello };
-
-const replHooks = new WeakMap<Mcsdk, { inFlight: () => ActionSummary[]; release: (key: string) => Promise<void> }>();
-
-/** The game actions of `sdk` that have not resolved yet, of the execution it acts as now. For the REPL worker, which reports them with each evaluation. */
-export const actionsInFlight = (sdk: Mcsdk): ActionSummary[] => replHooks.get(sdk)?.inFlight() ?? [];
-
-/** Lets go of control on the connection `key` names, if it is open, and resolves once the broker answered. For the REPL worker, when an evaluation is done with or abandoned. */
-export const releaseFor = (sdk: Mcsdk, key: string): Promise<void> => replHooks.get(sdk)?.release(key) ?? Promise.resolve();
 
 /** The plumbing error a refusal stands for. A refusal no correct SDK call can get is a bug here, so it throws. */
 const plumbingErrorOf = (refusal: Refusal, reads: readonly HelperRead[]): PlumbingError => {
@@ -152,47 +140,21 @@ const brokerConnection = (socketPath: string, hello: () => Hello) => {
 			});
 		});
 
-	return {
-		exchange: async (request: Request): Promise<Answer> => exchange(await (opened ??= open()), request),
-		/** The exchange over the connection if it was opened; none otherwise, so it opens no execution. */
-		exchangeIfOpen: async (request: Request): Promise<Answer | null> => (opened === null ? null : exchange(await opened, request)),
-		acting: new Map<number, { request: GameAction; since: number }>(),
-	};
+	return { exchange: async (request: Request): Promise<Answer> => exchange(await (opened ??= open()), request) };
 };
 
-/**
- * The SDK over the broker at `socketPath`. Each call goes over the connection `scope()` names when the call is made, so it acts as that connection's execution.
- * A program has one scope. The REPL worker names the evaluation a call comes from, so code left running from an earlier evaluation acts as that evaluation's execution.
- */
-export const connectAs = (socketPath: string, scope: () => Scope): Mcsdk => {
-	const connections = new Map<string, ReturnType<typeof brokerConnection>>();
-	let acts = 0;
-
-	const current = (): ReturnType<typeof brokerConnection> => {
-		const { key, hello } = scope();
-		const known = connections.get(key);
-
-		if (known !== undefined) return known;
-		const opened = brokerConnection(socketPath, hello);
-
-		connections.set(key, opened);
-
-		return opened;
-	};
-
+/** The SDK as one execution over the broker at `socketPath`, which says `hello()` in its `hello` when its connection opens at the first call. */
+export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mcsdk => {
+	const { exchange } = brokerConnection(socketPath, hello);
 
 	const call = async (request: Request, reads: readonly HelperRead[] = []): Promise<{ ok: true; result: unknown } | { ok: false; error: PlumbingError }> => {
-		const answer = await current().exchange(request);
+		const answer = await exchange(request);
 
 		return answer.ok ? answer : { ok: false, error: plumbingErrorOf(answer.error, reads) };
 	};
 
 	const act = async (request: GameAction): Promise<Outcome<Applied>> => {
-		const { acting } = current();
-		const key = ++acts;
-
-		acting.set(key, { request, since: performance.now() });
-		const answer = await call(request).finally(() => acting.delete(key));
+		const answer = await call(request);
 
 		// SAFETY: the broker answers every game action with an `Outcome<Applied>`, and `hello` checked it speaks this protocol.
 		return answer.ok ? (answer.result as Outcome<Applied>) : answer;
@@ -230,23 +192,16 @@ export const connectAs = (socketPath: string, scope: () => Scope): Mcsdk => {
 		control: Object.freeze({ status: () => controlCall("control.status") }),
 	};
 
-	const ai = aiMembers((request) => current().exchange(request));
+	const ai = aiMembers(exchange);
 
-	const sdk: Mcsdk = Object.freeze({
+	return Object.freeze({
 		core: Object.freeze(core),
-		log: logMember((request) => current().exchange(request)),
+		log: logMember(exchange),
 		waitFor: createWaitFor(events, core.observe),
 		...ai,
 		reflex: Object.freeze(reflexMember(core, ai.decision)),
-		mind: mindMember((request) => current().exchange(request)),
+		mind: mindMember(exchange),
 	});
-
-	replHooks.set(sdk, {
-		inFlight: () => [...(connections.get(scope().key)?.acting.values() ?? [])].map(({ request: { kind, ...args }, since }) => ({ kind, args, runningMs: Math.round(performance.now() - since) })),
-		release: async (key) => void (await connections.get(key)?.exchangeIfOpen({ kind: "control.release" })),
-	});
-
-	return sdk;
 };
 
 /** Files a papercut report over a connection of its own, which says `hello` in its `hello`. For the `papercut` command; not part of `mcsdk`. */
@@ -256,6 +211,3 @@ export const filePapercut = async (socketPath: string, hello: Hello, report: Pap
 	// SAFETY: the broker answers a papercut with `{ recorded: true }`, and `hello` checked it speaks this protocol.
 	return answer.ok ? { ok: true, value: answer.result as { recorded: true } } : { ok: false, error: plumbingErrorOf(answer.error, []) };
 };
-
-/** The SDK as one execution, which says `hello` in its `hello`. */
-export const connect = (socketPath: string, hello: Hello = {}): Mcsdk => connectAs(socketPath, () => ({ key: "", hello: () => hello }));

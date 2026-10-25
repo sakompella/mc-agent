@@ -16,7 +16,7 @@ export type PlumbingError =
 	| { kind: "Busy"; phase: "dispatch" }
 	| { kind: "ClientGone"; phase: "dispatch" }
 	| { kind: "ApplicationUnknown"; phase: "application"; command: CommandId }
-	| { kind: "Cancelled"; phase: "ownership"; reason: "job-cancelled" | "preempted" | "control-lost" };
+	| { kind: "Cancelled"; phase: "ownership"; reason: "preempted" | "control-lost" };
 
 /** What every call resolves to. An expected failure is a value, never an exception. */
 export type Outcome<T> = { ok: true; value: T } | { ok: false; error: PlumbingError };

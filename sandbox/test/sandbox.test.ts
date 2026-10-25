@@ -580,7 +580,6 @@ describe.skipIf(skip !== null)("an image store the launcher does not own", () =>
 			docs: hostPath(join(scratch, "docs")).unwrap(),
 			sdk: hostPath(join(scratch, "docs")).unwrap(),
 			brokerSocket: brokerSocketAt(join(scratch, "broker.sock")).unwrap(),
-			parent: null,
 			interactive: false,
 			image: imageRef(CRAFTED_IMAGE).unwrap(),
 			command: ["cat", "/secret.txt"],

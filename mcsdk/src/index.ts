@@ -1,5 +1,5 @@
-import { connectAs, type Mcsdk } from "./client.ts";
-import { executionScope } from "./execution.ts";
+import { connect, type Mcsdk } from "./client.ts";
+import { programHello } from "./execution.ts";
 
 export type * from "./types.ts";
 
@@ -19,6 +19,6 @@ export type { Core, Mcsdk } from "./client.ts";
 
 /**
  * The whole SDK as one object. `mcsdk.core` is the plumbing. In the sandbox it talks to the broker at `/run/broker.sock` (or `MCSDK_BROKER`)
- * over one connection, which is this program's execution, or in the REPL over the connection of the evaluation the calling code came from.
+ * over one connection, which is this program's execution.
  */
-export const mcsdk: Mcsdk = connectAs(process.env.MCSDK_BROKER ?? "/run/broker.sock", () => executionScope.current());
+export const mcsdk: Mcsdk = connect(process.env.MCSDK_BROKER ?? "/run/broker.sock", programHello);

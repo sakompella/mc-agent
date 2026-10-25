@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import { connect } from "../../mcsdk/src/client.ts";
 import type { Observation } from "../../mcsdk/src/types.ts";
 import { createImages, KEPT_DEATH_FRAMES, KEPT_FRAMES } from "../src/images.ts";
 import { type Death, RESPAWN_DELAY_MS } from "../src/respawn.ts";
@@ -74,9 +75,10 @@ describe("deaths, against the game simulator", () => {
 		await Bun.sleep(RESPAWN_DELAY_MS + 500);
 		expect(world.screen).toBe("death");
 		expect(world.taps).toEqual([]);
-		const pressed = await t.runtime.repl.eval({ code: `const { mcsdk } = await import("mcsdk"); (await mcsdk.core.interact({ key: "respawn" })).ok`, timeoutMs: 10_000, takeControl: true, supersede: false, startedBy: null });
+		const sdk = connect(t.runtime.layout.socket);
 
-		expect(pressed.isOk() && pressed.value.result).toBe(true);
+		await sdk.core.takeControl();
+		expect((await sdk.core.interact({ key: "respawn" })).ok).toBe(true);
 		expect(world.screen).toBe("game");
 		await t.runtime.stop();
 		expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches.autoRespawn).toBe(false);

@@ -14,7 +14,8 @@ import { runAgent } from "../src/agent.ts";
 import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
 import { openMainLoop } from "../src/main-loop.ts";
 import { type PauseLine, runRateLimits } from "../src/rate-limits.ts";
-import { hostEnv, hostLaunch, hostUnshare, rawExecution, readTrace, SIM_SET, simRun, simRuntime, type Started, tempRun } from "./support.ts";
+import { connect } from "../../mcsdk/src/client.ts";
+import { hostEnv, hostUnshare, rawExecution, readTrace, SIM_SET, simRun, simRuntime, tempRun } from "./support.ts";
 
 /** One Anthropic messages stream answering `text` and ending the turn. */
 const answer = (text: string): Response =>
@@ -63,18 +64,28 @@ const until = async (held: () => boolean, ms = 10_000): Promise<void> => {
 	if (!held()) throw new Error("timed out waiting");
 };
 
-/** Walks in short holds and prints how each move came back. */
-const WALKS = `import { mcsdk } from "mcsdk";
+/** An execution that takes control and walks in short holds until stopped, noting how each move came back. */
+const walker = (socket: string) => {
+	const sdk = connect(socket);
+	const moves: string[] = [];
+	let walking = true;
 
-for (;;) {
-	const moved = await mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 100 });
+	const walked = (async () => {
+		await sdk.core.takeControl();
 
-	console.log(moved.ok ? "ok" : moved.error.kind);
-	if (!moved.ok) await Bun.sleep(20);
-}
-`;
+		while (walking) {
+			const moved = await sdk.core.move({ forward: 1, strafe: 0, durationMs: 100 });
 
-test("a main-loop call answered 429 then 200 pauses the run: the walking job loses control and its keys until the wait ends, then gets both back, and the pause is written for the evaluator", async () => {
+			moves.push(moved.ok ? "ok" : moved.error.kind);
+
+			if (!moved.ok) await Bun.sleep(20);
+		}
+	})();
+
+	return { moves, printed: () => moves.join("\n"), stop: async () => { walking = false; await walked; } };
+};
+
+test("a main-loop call answered 429 then 200 pauses the run: the walking execution loses control and its keys until the wait ends, then gets both back, and the pause is written for the evaluator", async () => {
 	const service = scriptedService();
 	const t = await simRuntime({ aiConfig: AI_CONFIG, env: service.env });
 
@@ -83,9 +94,8 @@ test("a main-loop call answered 429 then 200 pauses the run: the walking job los
 		const ai = runtime.ai;
 
 		if (ai === null || ai.aliases.main?.kind !== "llm") throw new Error("no main alias");
-		t.write("walk.ts", WALKS);
-		const { job } = (await runtime.program.run({ program: "walk.ts", args: null, takeControl: true, timeLimitMs: null, startedBy: null })).unwrap();
-		const printed = () => runtime.program.status(job)?.stdout ?? "";
+		const walking = walker(runtime.layout.socket);
+		const { printed } = walking;
 
 		await until(() => t.sim.heldKeys.includes("forward"));
 		service.script.refusals = 1;
@@ -101,10 +111,9 @@ test("a main-loop call answered 429 then 200 pauses the run: the walking job los
 		await until(() => printed().slice(printed().lastIndexOf("NoControl")).includes("ok"));
 		await until(() => readTrace(runtime.layout.trace).some((line) => line.kind === "turn"));
 		await loop.stop();
-		const record = await runtime.program.cancel(job, "cancel");
+		await walking.stop();
 
 		expect(pauseLines(runtime.layout.rateLimits)[1]).toMatchObject({ kind: "rate-limit-resume", paused_ms: expect.any(Number) });
-		expect(record?.controlHeld.length).toBe(2);
 		expect(readTrace(runtime.layout.trace).filter((line) => line.kind === "turn").map((line) => [line.status, line.attrs.error])).toEqual([["ok", null]]);
 	} finally {
 		await t.stop();
@@ -121,8 +130,7 @@ test("a wait is written only once control is held back and the holder's keys are
 		const ai = runtime.ai;
 
 		if (ai === null || ai.aliases.main?.kind !== "llm") throw new Error("no main alias");
-		t.write("walk.ts", WALKS);
-		const { job } = (await runtime.program.run({ program: "walk.ts", args: null, takeControl: true, timeLimitMs: null, startedBy: null })).unwrap();
+		const walking = walker(runtime.layout.socket);
 
 		await until(() => t.sim.heldKeys.includes("forward"));
 		const revoke = t.sim.revoke.bind(t.sim);
@@ -143,7 +151,7 @@ test("a wait is written only once control is held back and the holder's keys are
 		await until(() => pauseLines(runtime.layout.rateLimits).length > 0);
 		expect({ revoked, forward: t.sim.heldKeys.includes("forward") }).toEqual({ revoked: true, forward: false });
 		expect((await answered).stopReason).toBe("stop");
-		await runtime.program.cancel(job, "cancel");
+		await walking.stop();
 	} finally {
 		await t.stop();
 		service.stop();
@@ -217,13 +225,12 @@ test("a main-loop model call ends when the service stalls mid-body", async () =>
 const agentRun = (env: Record<string, string>, seconds: number, maxPauseMs: number) => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "agent-test-")));
 	const sim = new GameSim({ clock: systemClock, world: new World() });
-	const started: Started[] = [];
 
 	void sim.start();
 
 	return {
 		root,
-		ran: runAgent({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, aiConfig: AI_CONFIG, env, launch: hostLaunch(started), unshare: hostUnshare, rateLimitPolicy: { firstWaitMs: 100, maxWaitMs: 1000, maxPauseMs }, objective: "wait", model: "main", seconds, set: SIM_SET, disabled: [], startEnv: (layout) => hostEnv(layout.workspace) }),
+		ran: runAgent({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, aiConfig: AI_CONFIG, env, unshare: hostUnshare, rateLimitPolicy: { firstWaitMs: 100, maxWaitMs: 1000, maxPauseMs }, objective: "wait", model: "main", seconds, set: SIM_SET, disabled: [], startEnv: (layout) => hostEnv(layout.workspace) }),
 		remove: () => {
 			sim.stop();
 			rmSync(root, { recursive: true, force: true });

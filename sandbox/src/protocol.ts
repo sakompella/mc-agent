@@ -168,7 +168,7 @@ export const PlumbingErrorSchema = Type.Union([
 	errorOf("Busy", { phase: PHASE.dispatch }),
 	errorOf("ClientGone", { phase: PHASE.dispatch }),
 	errorOf("ApplicationUnknown", { phase: PHASE.application, command: Type.String() }),
-	errorOf("Cancelled", { phase: PHASE.ownership, reason: Type.Union([Type.Literal("job-cancelled"), Type.Literal("preempted"), Type.Literal("control-lost")]) }),
+	errorOf("Cancelled", { phase: PHASE.ownership, reason: Type.Union([Type.Literal("preempted"), Type.Literal("control-lost")]) }),
 ]);
 
 export const ActionOutcomeSchema = Type.Union([
