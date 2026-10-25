@@ -74,7 +74,9 @@ The description was added to version 1 rather than making a version 2: no field 
 - `config.json` and `result.json`: Harbor's `TrialConfig` and `TrialResult`.
 - `agent/`: copies of the agent's manifest, trace, conversation, papercut log and rate-limit log.
 - `verifier/reward.json`: the rewards, for a valid scored run; `verifier/test-stdout.txt`: the record's `verifier` and `validity` sections, for a scored run.
-- `artifacts/run.json`: a copy of the record. `artifacts/manifest.json` lists it, and lists the agent's session, jobs, blobs and workspace, the client frames and `result.json` as `skipped`, with their paths: they are large or not the agent's logs.
+- `artifacts/run.json`: a copy of the record without the host, the client's machine and the absolute run directories. `artifacts/manifest.json` lists it, and lists the agent's session, jobs, blobs and workspace, the client frames and `result.json` as `skipped`, with their paths relative to the run directory: they are large or not the agent's logs.
+
+An export may leave this machine, so it names no host, address, user or absolute host path. Besides the fields left out, every file it writes or copies has each absolute host path cut to its last part, each address other than loopback and each host name in a `.local`, `.lan` or tailnet domain replaced, and this user's name replaced (`harbor_export.scrub`). Paths in Harbor's fields (`trial_uri`, `trials_dir`, `jobs_dir`) are relative to the jobs directory.
 
 Trial and job ids are uuid5 of the run ids, so exporting the same runs again writes the same files. The pinned Harbor release (`harbor_export.HARBOR_VERSION`) checks the format: `liveeval/harbor_check.py` (`LIVE_TESTS.md`).
 
@@ -86,7 +88,7 @@ Trial and job ids are uuid5 of the run ids, so exporting the same runs again wri
 | `task.cap_s` | `config.agent.override_timeout_sec` |
 | `trial.run_id` | `trial_name` and the directory; `id` is its uuid5 |
 | `trial.started_at`, `ended_at` | `started_at`, `finished_at` |
-| `trial.set`, `host`, `player`; `description` server, client, verifier, restoration | `config.environment.kwargs`; `config.environment.type` is `podman` |
+| `trial.set`, `player`; `description` server, client (without its machine), verifier, restoration | `config.environment.kwargs`; `config.environment.type` is `podman` for an agent. Harbor has no type for a human at a client, so a human trial names none (Harbor reads its default, `docker`) and `kwargs.note` says so |
 | `agent.name`, `agent.version` | `agent_info.name`, `agent_info.version` (`unknown` when null) |
 | the main model of `agent.models` (the description's `main_model` alias, else `main`) | `agent_info.model_info` (provider = route), `config.agent.model_name` |
 | `agent` label, models, switches, frame size, command, flags, commit and hashes; `description.agent` | `config.agent.kwargs` (`settings` for the description's part) |
@@ -98,7 +100,7 @@ Trial and job ids are uuid5 of the run ids, so exporting the same runs again wri
 | `usage` counts, `validity` | `agent_result.metadata` |
 | `files` trace, conversation, manifest, papercuts, rate limits | copies in `agent/` |
 
-No home in Harbor, so only in `artifacts/run.json` and, for scored runs, `verifier/test-stdout.txt`: `task` objective, seed and scene digest; `verifier` end, time to done, milestones, deaths, region and leaving it; `recordings`; `evaluator_files`; `backfilled`; `description.agent_manifest`. Harbor counts a run without a reward as 0 in its mean, so its mean counts rate-limited and failed runs, which `history` leaves out. There is no ATIF trajectory (`agent/trajectory.json`), and pass@k is left empty.
+Left out: `trial.host`, `trial.run_dir`, `agent.run_dir`, `description.client.machine`. No home in Harbor, so only in `artifacts/run.json` and, for scored runs, `verifier/test-stdout.txt`: `task` objective, seed and scene digest; `verifier` end, time to done, milestones, deaths, region and leaving it; `recordings`; `evaluator_files`; `backfilled`; `description.agent_manifest`. Harbor counts a run without a reward as 0 in its mean, so its mean counts rate-limited and failed runs, which `history` leaves out. There is no ATIF trajectory (`agent/trajectory.json`), and pass@k is left empty.
 
 ## The session store becomes text
 

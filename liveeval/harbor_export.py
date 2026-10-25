@@ -1,6 +1,6 @@
 """Export run records to Harbor's job and trial directories, so Harbor's viewer, and anyone who reads Harbor's format, can read our runs.
 `run.json` stays the authority: each trial carries a copy of it, and what Harbor has no field for stays only there. docs/LOGS.md,
-"Harbor export", maps the fields.
+"Harbor export", maps the fields. An export may leave this machine, so it names no host, address, user or absolute host path (`scrub`).
 
     python -m liveeval export-harbor RUN_DIR... --out JOB_DIR
 
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
+import re
 import sys
 import uuid
 from pathlib import Path
@@ -25,6 +25,13 @@ HARBOR_VERSION = "0.24.0"  # the release the export is checked against
 IDS = uuid.UUID("5d0f1c7e-8a52-4c1b-9a3e-6f2b7c41d9a0")  # namespace of the trial and job ids, so exporting a run again gives it the same id
 AGENT_LOGS = ("agent_manifest", "trace", "conversation", "papercuts", "rate_limits")  # copied to agent/; the agent's other records are listed in artifacts/manifest.json, not copied
 RATE_LIMITED = "ApiRateLimitError"  # Harbor's exception for a refused model call: a rate-limited run is an errored trial with no reward
+HUMAN_ENVIRONMENT = "none: a human played at a Minecraft client"  # Harbor has no environment type for that, so a human trial names none and Harbor reads its default
+PRIVATE = (  # what `scrub` replaces in everything the export writes
+    (re.compile(r"(?<![\w.~-])/(?:home|Users|root|nix|tmp|mnt|srv|opt|var|run|etc)/[^\s\"'<>]*"), lambda match: match.group().rstrip("/").rpartition("/")[2]),
+    (re.compile(r"\b(?!127\.)\d{1,3}(?:\.\d{1,3}){3}\b"), lambda _: "<address>"),
+    (re.compile(r"\b[\w-]+\.(?:local|lan|ts\.net)\b"), lambda _: "<host>"),
+    (re.compile(rf"\b{re.escape(Path.home().name)}\b"), lambda _: "<user>"),
+)
 
 
 def main_model(record: RunRecord) -> str | None:
@@ -38,6 +45,23 @@ def model_info(model: str | None) -> dict[str, object] | None:
         return None
     provider, _, name = model.rpartition("/")
     return {"name": name, "provider": provider or None}
+
+
+def scrub(text: str) -> str:
+    """`text` with each absolute host path cut to its last part, and each address other than loopback, host name in a local or tailnet
+    domain and this user's name replaced."""
+    for pattern, replacement in PRIVATE:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def shareable(record: RunRecord) -> dict:
+    """The record without the fields that name this machine: the host, the client's machine and the absolute run directories."""
+    trial = {key: value for key, value in record["trial"].items() if key not in ("host", "run_dir")}
+    shared = dict(record) | {"trial": trial, "agent": {key: value for key, value in record["agent"].items() if key != "run_dir"}}
+    if description := record.get("description"):
+        shared["description"] = description | {"client": {key: value for key, value in description["client"].items() if key != "machine"}}
+    return shared
 
 
 def valid(record: RunRecord) -> TypeGuard[Scored]:
@@ -72,23 +96,21 @@ def agent_result(record: RunRecord) -> dict[str, object] | None:
     }
 
 
-def trial_config(record: RunRecord, job_dir: Path, job_id: uuid.UUID) -> dict[str, object]:
-    task, agent, trial = record["task"], record["agent"], record["trial"]
-    description = record.get("description")
+def trial_config(record: RunRecord, job_name: str, job_id: uuid.UUID) -> dict[str, object]:
+    shared = shareable(record)
+    task, agent, trial, description = shared["task"], shared["agent"], shared["trial"], shared.get("description")
+    environment = {"set": trial["set"], "player": trial["player"]} | ({key: value for key, value in description.items() if key not in ("set", "agent", "agent_manifest")} if description else {})
     return {
         "task": {"name": task["id"], "ref": task["version"], "source": task["family"]},
         "trial_name": trial["run_id"],
-        "trials_dir": str(job_dir),
+        "trials_dir": job_name,
         "agent": {
             "name": agent["name"],
             "model_name": main_model(record),
             "override_timeout_sec": task["cap_s"],
             "kwargs": {key: value for key, value in agent.items() if key not in ("name", "version", "run_dir")} | ({"settings": description["agent"]} if description else {}),
         },
-        "environment": {
-            "type": "podman",
-            "kwargs": {"set": trial["set"], "host": trial["host"], "player": trial["player"]} | ({key: value for key, value in description.items() if key not in ("set", "agent", "agent_manifest")} if description else {}),
-        },
+        "environment": {"kwargs": {"note": HUMAN_ENVIRONMENT} | environment} if agent["name"] == "human" else {"type": "podman", "kwargs": environment},
         "job_id": str(job_id),
     }
 
@@ -99,11 +121,11 @@ def trial_result(record: RunRecord, trial_dir: Path, job_id: uuid.UUID) -> dict[
         "id": str(uuid.uuid5(IDS, trial["run_id"])),
         "task_name": task["id"],
         "trial_name": trial["run_id"],
-        "trial_uri": trial_dir.resolve().as_uri(),
+        "trial_uri": f"{trial_dir.parent.name}/{trial_dir.name}",
         "task_id": {"org": task["scenario"], "name": task["name"], "ref": task["version"]},
         "source": task["family"],
         "task_checksum": task["version"],
-        "config": trial_config(record, trial_dir.parent, job_id),
+        "config": trial_config(record, trial_dir.parent.name, job_id),
         "agent_info": {"name": agent["name"], "version": agent["version"] or "unknown", "model_info": model_info(main_model(record))},
         "agent_result": agent_result(record),
         "verifier_result": {"rewards": record["verifier"]["rewards"]} if valid(record) else None,
@@ -157,8 +179,12 @@ def job_stats(results: list[dict]) -> dict[str, object]:
     }
 
 
+def write_text(path: Path, text: str) -> None:
+    path.write_text(scrub(text), errors="surrogateescape")
+
+
 def write_json(path: Path, value: object) -> None:
-    path.write_text(json.dumps(value, indent=2) + "\n")
+    write_text(path, json.dumps(value, indent=2) + "\n")
 
 
 def write_trial(run_dir: Path, record: RunRecord, job_dir: Path, job_id: uuid.UUID) -> dict:
@@ -169,16 +195,15 @@ def write_trial(run_dir: Path, record: RunRecord, job_dir: Path, job_id: uuid.UU
     files = record["files"]
     for name in AGENT_LOGS:
         if name in files:
-            shutil.copy2(run_dir / files[name], trial_dir / "agent" / Path(files[name]).name)
+            write_text(trial_dir / "agent" / Path(files[name]).name, (run_dir / files[name]).read_text(errors="surrogateescape"))
     if valid(record):
         write_json(trial_dir / "verifier" / "reward.json", record["verifier"]["rewards"])
     if record["outcome"] == "scored":
         write_json(trial_dir / "verifier" / "test-stdout.txt", {"verifier": record["verifier"], "validity": record["validity"]})
-    shutil.copy2(run_dir / run_record.FILE, trial_dir / "artifacts" / run_record.FILE)
-    elsewhere = [(name, (run_dir / path).resolve()) for name, path in files.items() if name not in AGENT_LOGS]
+    write_json(trial_dir / "artifacts" / run_record.FILE, shareable(record))
     write_json(trial_dir / "artifacts" / "manifest.json", [
-        {"source": str((run_dir / run_record.FILE).resolve()), "destination": run_record.FILE, "type": "file", "status": "ok"},
-        *({"source": str(source), "destination": name, "type": "directory" if source.is_dir() else "file", "status": "skipped"} for name, source in elsewhere),
+        {"source": run_record.FILE, "destination": run_record.FILE, "type": "file", "status": "ok"},
+        *({"source": path, "destination": name, "type": "directory" if (run_dir / path).is_dir() else "file", "status": "skipped"} for name, path in files.items() if name not in AGENT_LOGS),
     ])
     write_json(trial_dir / "config.json", result["config"])
     write_json(trial_dir / "result.json", result)
@@ -208,8 +233,8 @@ def export(run_dirs: list[Path], job_dir: Path) -> dict[Path, str]:
     configs = [result["config"] for result in results]
     write_json(job_dir / "config.json", {
         "job_name": job_dir.name,
-        "jobs_dir": str(job_dir.parent),
-        "environment": {"type": "podman"},
+        "jobs_dir": ".",
+        "environment": {"type": "podman"} if all(config["environment"].get("type") == "podman" for config in configs) else {"kwargs": {"note": "per trial"}},
         "agents": list({json.dumps(agent := {"name": config["agent"]["name"], "model_name": config["agent"]["model_name"]}, sort_keys=True): agent for config in configs}.values()),
         "tasks": list({json.dumps(config["task"], sort_keys=True): config["task"] for config in configs}.values()),
     })

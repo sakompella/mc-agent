@@ -1,5 +1,7 @@
 import json
 import os
+import re
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -50,7 +52,8 @@ class Exported(AgentSandbox):
         self.assertEqual((agent["task_name"], agent["agent_info"]["model_info"], agent["config"]["agent"]["override_timeout_sec"]), ("early_game-1/table", {"name": "claude-opus-5-5", "provider": "claude"}, 600.0))
         self.assertEqual({key: agent["agent_result"][key] for key in ("n_input_tokens", "n_cache_tokens", "n_output_tokens")}, {"n_input_tokens": 902 + 2134, "n_cache_tokens": 2134, "n_output_tokens": 143})
         record = run.RUNS_DIR / "agent" / "run.json"
-        self.assertEqual((self.job / "agent" / "artifacts" / "run.json").read_bytes(), record.read_bytes())
+        copy, original = json.loads((self.job / "agent" / "artifacts" / "run.json").read_text()), json.loads(record.read_text())
+        self.assertEqual((copy["task"], copy["verifier"], copy["usage"], sorted(copy["trial"])), (original["task"], original["verifier"], original["usage"], sorted(set(original["trial"]) - {"host", "run_dir"})))
         trace = run.RUNS_DIR / "agent" / json.loads(record.read_text())["files"]["trace"]
         self.assertEqual((self.job / "agent" / "agent" / "trace.jsonl").read_bytes(), trace.read_bytes())
         stats = json.loads((self.job / "result.json").read_text())["stats"]
@@ -61,6 +64,13 @@ class Exported(AgentSandbox):
         first = tree(self.job)
         self.export()
         self.assertEqual(tree(self.job), first)
+
+    def test_the_job_names_no_host_address_user_or_absolute_path_and_a_human_trial_claims_no_container(self):
+        self.export()
+        private = re.compile(rf"\b{re.escape(socket.gethostname())}\b|\b{re.escape(Path.home().name)}\b|{re.escape(str(Path.home()))}|{re.escape(str(self.root))}|\b(?!127\.)\d{{1,3}}(\.\d{{1,3}}){{3}}\b")
+        self.assertEqual({name: private.findall(text.decode()) for name, text in tree(self.job).items() if private.search(text.decode())}, {})
+        human = json.loads((self.job / "human" / "config.json").read_text())["environment"]
+        self.assertEqual((human.get("type"), human["kwargs"]["note"]), (None, harbor_export.HUMAN_ENVIRONMENT))
 
     @skipUnless(HARBOR_PYTHON, "set HARBOR_PYTHON to an interpreter with harbor==" + harbor_export.HARBOR_VERSION)
     def test_harbors_own_models_load_the_job_and_its_viewer_reads_every_trial(self):
