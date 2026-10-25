@@ -49,11 +49,14 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **programming agent**: the agent that writes and runs its own TypeScript programs (ADR-0042 to ADR-0045).
 
 - **program**: a TypeScript file the agent writes and saves in its workspace, then runs with `bun run` from `bash`.
+- **main loop**: the programming agent's one durable conversation (`sandbox/src/main-loop.ts`, ADR-0042). Its tools are `read`, `write`, `edit`, `bash` and `parallel`. User messages, chat from other players, the end of a bash command that answered `running`, and deaths reach it as events.
 - **bash command**: one call of the main loop's `bash` tool, with its own id and log file. It answers inline if it ends within 60 s, else `running, id N`, and its end then arrives as an event. `async: true` answers at once.
 - **workspace**: the agent's writable directory of programs, notes and skills. The only host directory its code can write; anything else it writes (for example in `/tmp`) is lost with the container.
 - **sandbox**: the rootless container agent code runs in, with no network; it sees only the workspace, the SDK and its documentation (read-only) and the broker's socket. Its launcher is the **sandbox launcher** (`sandbox/src/launcher.ts`), not the Linux client launcher.
 - **broker**: the process outside the sandbox that holds the bridge token, the model keys and control of the player, and carries out game actions and AI calls for agent code. It answers game actions and AI calls and writes trace records.
 - **execution**: one connection to the broker from the sandbox: a process the agent started. It begins with `hello`; every request on it is the execution's, and only the execution holding **control** may send game actions. An execution takes control with an SDK call, and the newest taker holds it.
+- **control**: the right to send game actions. One execution holds it: the newest to take it, with `mcsdk.core.takeControl()`. It passes when another execution takes it, and ends when the holder releases it, hangs up or ends, or while a model rate limit pauses the run.
+- **fork**: a separate conversation that `mcsdk.mind.fork` starts from the main loop's latest entry (ADR-0043), in its own container on the same workspace. Its broker socket refuses control and chat.
 - **trace**: the run's one JSONL file of spans and events, each with run, execution, span and parent ids, written only by the broker.
 - **slot group**: a part of an open menu as the game's menu structure names it (`hotbar`, `inventory`, `armor`, `offhand`, `crafting`, `result`, `container`), the same in every menu of a kind. The SDK names a slot by its group and its index in the group, never by scene.
 - **waitFor**: a supplied porcelain command that waits until a predicate over events and observations holds or a timeout passes, and reports only which of the two happened.
