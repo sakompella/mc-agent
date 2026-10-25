@@ -58,6 +58,36 @@ const ask = (fetch: typeof globalThis.fetch, trace: Trace, body: string, signal?
 const refusedGen = gs.composite((tc): Refused => ({ status: tc.draw(gs.sampledFrom([429, 529] as const)), retryAfterS: tc.draw(gs.oneOf(gs.just(null), gs.integers({ minValue: 0, maxValue: 240 }))) }));
 
 describe("rateLimitedFetch", () => {
+	test("early timer wakes neither return a bounded refusal nor leave its pause unfinished, even after the request aborts", async () => {
+		for (const aborted of [false, true]) {
+			const { clock, trace, told, hooks } = onVirtualClock();
+			const { send, bodies } = service([{ status: 529, retryAfterS: 181 }]);
+			const abort = new AbortController();
+
+			const sleep = async (ms: number, signal?: AbortSignal) => {
+				await clock.sleep(ms > 1 ? ms - 0.5 : ms);
+				signal?.throwIfAborted();
+			};
+
+			let finished = false;
+
+			const pending = ask(rateLimitedFetch(send, hooks, { policy: POLICY, trace, sleep }), trace, "a", abort.signal)
+				.then((response) => response.status, () => "aborted")
+				.finally(() => { finished = true; });
+
+			await clock.advance(1);
+
+			if (aborted) abort.abort(new Error("call ended"));
+			await clock.advance(BOUND_MS - 1.5);
+			expect(told).toEqual([["pause", 0]]);
+			expect(finished).toBe(aborted);
+			await clock.advance(0.5);
+			expect(await pending).toBe(aborted ? "aborted" : 529);
+			expect(told).toEqual([["pause", 0], ["give-up", BOUND_MS]]);
+			expect(bodies).toEqual(["a"]);
+		}
+	});
+
 	test("refusals are waited out, Retry-After when named and doubling waits otherwise; the refusal comes back only once the run has been paused for the whole bound", async () => {
 		await hegel.testAsync(async (tc) => {
 			const refusals = tc.draw(gs.arrays(refusedGen, { maxSize: 10 }));
