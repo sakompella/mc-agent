@@ -20,7 +20,7 @@ export { TOOL_NAMES, type ToolName } from "./tool-names.ts";
  * The tool policy of one conversation: the tools disabled in it. A disabled tool stays in the conversation's tool list, and a call of it
  * returns `ToolDisabled` and does nothing. A fork starts with the policy of the conversation it forks.
  */
-export const ToolPolicy = defineDoc<{ disabled: ToolName[] }>({ kind: "lamo.tool-policy", version: 1, scope: "conversation", history: "latest", fork: "current", initial: () => ({ disabled: [] }) });
+export const ToolPolicy = defineDoc<{ disabled: ToolName[] }>({ kind: "lamo.tool-policy", version: 1, scope: "conversation", history: "latest", fork: "current", initial: () => ({ disabled: [] }), checkpointWhen: () => false });
 
 /** pi-durable's compaction thresholds for the main conversation, sized for a 1M-token window. */
 const COMPACTION: CompactionPolicy = { enabled: true, reserveTokens: 64_000, keepRecentTokens: 40_000, backgroundTokens: 120_000 };
@@ -141,7 +141,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 
 		await runtime.trace({ execution: null, span, parent, kind: "tool-call", name: tool, start, end: new Date().toISOString(), status: done.ok ? "ok" : "error", attrs: done.attrs ?? {} });
 
-		return { content: [{ type: "text", text: clip(done.text) }, ...(done.images ?? [])], isError: !done.ok };
+		return { output: [{ type: "text", text: clip(done.text) }, ...(done.images ?? [])], isError: !done.ok };
 	};
 
 	const tool = <P extends TSchema>(name: ToolName, description: string, parameters: P, run: (args: Static<P>, span: string, context: Context, conversation: ConversationId) => Promise<ToolDone>) =>
@@ -237,12 +237,12 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		execute: async ({ answer }, api) => {
 			const task = forkTasks.get(api.conversationId);
 
-			if (task === undefined) return { content: [{ type: "text", text: "ToolDisabled: this is not a fork" }], isError: true };
+			if (task === undefined) return { output: [{ type: "text", text: "ToolDisabled: this is not a fork" }], isError: true };
 			const at = new Date().toISOString();
 			await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? task.parent, kind: "tool-call", name: "fork_answer", start: at, end: at, status: "ok", attrs: { fork: task.fork } });
 			await runtime.forkAnswer(task.fork, { ok: true, value: answer });
 
-			return { content: [{ type: "text", text: "answered" }], control: { terminate: true } };
+			return { output: [{ type: "text", text: "answered" }], control: { terminate: true } };
 		},
 	});
 
