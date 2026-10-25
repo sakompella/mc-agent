@@ -68,7 +68,7 @@ const RuntimeTraceLine = Type.Object(
 		execution: Type.Union([Type.String({ maxLength: 64 }), Type.Null()]),
 		span: Type.String({ minLength: 1, maxLength: 64 }),
 		...Parent,
-		kind: Type.Union([Type.Literal("turn"), Type.Literal("tool-call"), Type.Literal("papercut"), Type.Literal("event")]),
+		kind: Type.Union([Type.Literal("turn"), Type.Literal("tool-call"), Type.Literal("papercut"), Type.Literal("event"), Type.Literal("bash")]),
 		name: Type.String({ minLength: 1, maxLength: 128 }),
 		start: Type.String(),
 		end: Type.Union([Type.String(), Type.Null()]),

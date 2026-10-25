@@ -54,6 +54,7 @@ export const runLayout = (runsRoot: string, run: string) => {
 		sdk: join(records, "sdk"),
 		docs: join(records, "docs"),
 		jobs: join(records, "jobs"),
+		bash: join(records, "bash"),
 		blobs: join(records, "blobs"),
 		papercuts: join(records, "papercut.jsonl"),
 		session: join(records, "session.sqlite"),

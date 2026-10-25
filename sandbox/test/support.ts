@@ -8,6 +8,7 @@ import { World } from "./sim/world.ts";
 import { type Broker, startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
 import { Result } from "better-result";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { type Container, imageRef, LAUNCHER_STATE, podmanEnv, Refused, SDK_MOUNT, stateDirAt, WORKSPACE_MOUNT, writeConfigDir } from "../src/launcher.ts";
 import type { RunAbout } from "../src/manifest.ts";
 import { type Launch, type Runtime, type RuntimeOptions, runLayout, startRuntime, type Unshare } from "../src/runtime.ts";
@@ -150,6 +151,9 @@ export const hostUnshare: Unshare = async (command) => {
 
 	return ran.code === 0 ? Result.ok(ran.stdout) : Result.err(new Refused({ message: ran.stderr }));
 };
+
+/** A host environment rooted at a run's workspace, as the main loop's in tests that run no container. */
+export const hostEnv = (workspace: string): NodeExecutionEnv => new NodeExecutionEnv({ cwd: workspace, shellPath: Bun.which("bash") ?? "/bin/bash" });
 
 /** The set of a run against the simulator. */
 export const SIM_SET = { player: "sim", server: null, client: null };
