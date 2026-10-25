@@ -4,7 +4,7 @@ The user keeps every log, so any decision can be replayed, studied, used to impr
 
 ## One directory per run
 
-`logs/runs/<run-id>/`. The run id is `YYYYMMDD-HHMMSS-<scene>-<label>` in local time; an early-game run's is `YYYYMMDD-HHMMSS-early_game-<seed>-<task>-<label>`. `liveeval` writes the evaluator's files there: `result.json` (the score, `LIVE_TESTS.md`), `run.json` (the run record, below), and for an agent run `ai-config.json` (its model table), `agent.stderr.log` and `client-frames/`. The programming agent keeps its own records apart ("Programming agent runs" below).
+`logs/runs/<run-id>/`. The run id is `YYYYMMDD-HHMMSS-<scene>-<label>` in local time; an early-game run's is `YYYYMMDD-HHMMSS-early_game-<seed>-<task>-<label>`. `liveeval` writes the evaluator's files there: `run.json` (the run record, below), `result.json` (the score as a flat row, written from it, `LIVE_TESTS.md`), and for an agent run `ai-config.json` (its model table), `agent.stderr.log` and `client-frames/`. The programming agent keeps its own records apart ("Programming agent runs" below).
 
 The controller agent (tag `controller-agent-final`) wrote its files into the same directory, as in the table below (for example `20261010-062301-gold-0-async`). It stamped its own times in UTC (`...Z`), `liveeval` and the old harness in local time. `tools/logs_archive.py` reads both.
 
@@ -47,20 +47,22 @@ Privileged data (positions, telemetry, the scene) is in the evaluator's files an
 
 ## The run record
 
-Every scored early-game run also leaves `run.json` beside `result.json`: one record in a versioned shape that stays stable as the agent changes, so runs of one task can be compared across versions of the agent (`python -m liveeval history`, `LIVE_TESTS.md`). `result.json` keeps its own fields. The types are in `liveeval/run_record.py`; its sections follow Harbor's trial result, so an export would be a mapping:
+Every early-game run leaves `run.json`: one record in a versioned shape that stays stable as the agent changes, so runs of one task can be compared across versions of the agent (`python -m liveeval history`, `LIVE_TESTS.md`). It is the evaluator's record of the run; `result.json` is written from it, for the readers that take the flat row. The types are in `liveeval/run_record.py`; its sections follow Harbor's trial result, so an export would be a mapping:
 
 | Section | Holds |
 |---|---|
-| `schema_version` | `1`. A change a reader of version 1 could misread gets a new number, and the reader refuses numbers it does not know. |
-| `task` | `id` (`<scene>/<task>`, as `early_game-3/pickaxe`), and `version`, a short sha256 of the scene digest, the objective and the time cap: two runs of one version played the same task. |
-| `agent` | Its name (`programming` or `human`), label, and `version`: the first 12 digits of the commit in the agent's manifest, with `-dirty-` and the first 8 of its diff's sha256 when the tree was dirty (`null` for a human). Then what else sets its runs apart: model aliases, the client's frame size, the manifest's switches and the extra agent flags. |
-| `trial` | Run id, set, host, player, and start and end in UTC. |
-| `verifier` | `rewards` (`{"done": 1.0}` or `0.0`), and how the run ended, time to done, milestones, deaths and `left_region`. |
+| `schema_version`, `backfilled` | `1`. A change a reader of version 1 could misread gets a new number, and the reader refuses numbers it does not know. `backfilled` is true for a record written later from an older run's `result.json`. |
+| `outcome` | `scored`, or `failed`: the attempt ended without a score, and `failure` holds the exception's type and message in place of `verifier`, `validity`, `usage` and `recordings`. |
+| `task` | `id` (`<scene>/<task>`, as `early_game-3/pickaxe`), scene, objective and cap, and `version`, a short sha256 of the scene digest, the objective and the cap: two runs of one version played the same task. |
+| `agent` | Its name (`programming` or `human`), label, command, flags and run directory, and `version`. The version is the first 12 digits of the commit in the agent's manifest, then `-dirty-` and the first 8 of the sha256 of the tracked diff when tracked files differ from it, then `-untracked-` and the first 8 of the sha256 of the untracked files git does not ignore (their paths and contents) when there are any. It is `null` for a human, and for a dirty manifest from before untracked files were hashed, whose code is not known. Then what else sets its runs apart: model aliases, the client's frame size and the manifest's switches. |
+| `trial` | Run id, set, host, player, the run directory, and in UTC when the directory was made and when the record was written. |
+| `verifier` | `rewards` (`{"done": 1.0}` or `0.0`), and how the run ended, time to done, milestones, deaths, the restored region and whether and when the player left it. |
 | `validity` | `status` (`ok`, or `rate-limited`: not a valid score), paused time, the unresumed wait, rate-limited calls and the agent's outcome. |
-| `usage` | Cost, tokens summed from the trace's turns and model calls, and the result's counts. `null` for a human. |
+| `usage` | Cost, tokens and the counts of the trace and records. `null` for a human. |
+| `recordings` | The summaries of the server's telemetry and of the client frames. |
 | `files`, `evaluator_files` | Paths relative to the run directory of the result, the agent's manifest, trace, conversation, session, jobs, blobs, PaperCut log, rate-limit log and workspace copy, and the client frames' index, for each that exists; and the names of everything in the evaluator's run directory. |
 
-A run that fails without a score (`RunFailed`) writes neither file.
+Version identity is canonical: every number is hashed as a float, so a cap of 300 and 300.0 are one task version, and maps are hashed with sorted keys, so model tables or switches in another order are one setting.
 
 ## The session store becomes text
 

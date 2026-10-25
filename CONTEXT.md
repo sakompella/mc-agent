@@ -69,7 +69,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **family**: a kind of scene. `early_game` is the one played live. The others (`gold`, `lava`, `lava_side`, `two_pools`, `cliff`, `cliff_ledge`, `search`, `wall`, `doorway`, `step_beside`) were the controller agent's scenes; they stay to label the saved frames of its runs for the spatial probe.
 - **arena**: the fixed area where scenes are built, saved and restored. One run at a time, enforced by `run/arena.lock`.
 - **live eval**: running and scoring early-game tasks in the real game with `python -m liveeval`.
-- **run record**: a scored run's `run.json`, in a versioned shape that names the task version and the agent version, so runs of one task compare across changes to the agent (`docs/LOGS.md`, "The run record"). _Avoid_: trial, which is Harbor's word for it.
+- **run record**: a run's `run.json`, scored or failed, in a versioned shape that names the task version and the agent version, so runs of one task compare across changes to the agent (`docs/LOGS.md`, "The run record"). _Avoid_: trial, which is Harbor's word for it.
 - **live check**: any short run in the real game that checks one change; it writes a run directory like a live eval run. _Avoid_: smoke test.
 - **eval set**: the offline screenshots in `eval/`, built with RCON. A diagnostic only (ADR-0017).
 - **case**: one eval screenshot with its questions and acceptable answers.
