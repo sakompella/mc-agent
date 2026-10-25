@@ -23,8 +23,8 @@ export type BrokerSocket = Brand<string, "BrokerSocket">;
 /** An image reference that cannot be read as a podman option. */
 export type ImageRef = Brand<string, "ImageRef">;
 
-/** The one-use token that binds a program's broker connection to its execution (`hello`). It is for ownership, not security: the container is the boundary. */
-export type ExecutionToken = Brand<string, "ExecutionToken">;
+/** The trace span a container's executions hang under: the SDK sends it in `hello`. A label of the agent's own trace, not a capability. */
+export type ParentSpan = Brand<string, "ParentSpan">;
 
 export class BadSpec extends TaggedError("BadSpec")<{ message: string }> {}
 
@@ -62,16 +62,16 @@ export const brokerSocketAt = (raw: string): Result<BrokerSocket, BadSpec> =>
 		Result.try(() => lstatSync(path).isSocket()).unwrapOr(false) ? Result.ok(path as BrokerSocket) : Result.err(new BadSpec({ message: `${path} is not a unix socket` })),
 	);
 
-export const executionToken = (raw: string): Result<ExecutionToken, BadSpec> =>
-	// SAFETY: the pattern admits only the 32 hex digits the broker makes.
-	/^[0-9a-f]{32}$/.test(raw) ? Result.ok(raw as ExecutionToken) : Result.err(new BadSpec({ message: "an execution token is 32 hex digits" }));
+export const parentSpan = (raw: string): Result<ParentSpan, BadSpec> =>
+	// SAFETY: the pattern admits only the letters, digits, `-` and `_` of a span id, at most 64.
+	/^[A-Za-z0-9_-]{1,64}$/.test(raw) ? Result.ok(raw as ParentSpan) : Result.err(new BadSpec({ message: "a parent span is 1 to 64 letters, digits, - or _" }));
 
 export const imageRef = (raw: string): Result<ImageRef, BadSpec> =>
 	// SAFETY: the pattern admits only a non-empty reference with no whitespace that does not start with a dash.
 	/^[^\s-]\S*$/.test(raw) ? Result.ok(raw as ImageRef) : Result.err(new BadSpec({ message: `${JSON.stringify(raw)} is not an image reference` }));
 
 /**
- * What a sandbox container is given: its workspace, the SDK documentation and the SDK (both read-only), the broker's socket, the execution token of the program it runs, if any, whether its stdin stays open, the image and the command to run. Nothing else varies.
+ * What a sandbox container is given: its workspace, the SDK documentation and the SDK (both read-only), the broker's socket, the span its executions hang under, if any, whether its stdin stays open, the image and the command to run. Nothing else varies.
  * The SDK directory, like the docs, must be readable by other users: the container user is a different uid on the host.
  */
 export type SandboxSpec = {
@@ -79,7 +79,7 @@ export type SandboxSpec = {
 	readonly docs: HostPath;
 	readonly sdk: HostPath;
 	readonly brokerSocket: BrokerSocket;
-	readonly executionToken: ExecutionToken | null;
+	readonly parent: ParentSpan | null;
 	readonly interactive: boolean;
 	readonly image: ImageRef;
 	readonly command: readonly string[];
@@ -98,8 +98,8 @@ export const DOCS_MOUNT = "/docs";
 /** Where `import { mcsdk } from "mcsdk"` finds the SDK: bun looks for a bare import in `node_modules` up to the root. */
 export const SDK_MOUNT = "/node_modules/mcsdk";
 
-/** The variable the SDK reads its execution token from. */
-export const TOKEN_VARIABLE = "MCSDK_TOKEN";
+/** The variable the SDK reads the span its executions hang under from. */
+export const PARENT_VARIABLE = "MCSDK_PARENT";
 
 export const BROKER_SOCKET_MOUNT = "/run/broker.sock";
 
@@ -142,7 +142,7 @@ const FIXED_FLAGS: readonly string[] = [
 const CONFIG_FILES = { containers: "containers.conf", storage: "storage.conf", registries: "registries.conf", mounts: "mounts.conf", seccomp: "seccomp.json", hooks: "hooks.d" } as const;
 
 /**
- * The whole podman command line. Every flag but the five host paths, the config directory, the container's name, the token and `--interactive` is a constant; the command comes after the image so it cannot be read as an option.
+ * The whole podman command line. Every flag but the five host paths, the config directory, the container's name, the parent span and `--interactive` is a constant; the command comes after the image so it cannot be read as an option.
  * The namespaces and the proxy are set on the command line, which beats PODMAN_USERNS and the caller's proxy variables.
  * In rootless podman `--userns host` is the user's own user namespace: container root is the host user and every other uid is a subordinate one, which is why the process runs as 1000.
  * `--default-mounts-file` names the launcher's empty mounts.conf, so no system or user mounts.conf adds a mount; containers.conf cannot set it.
@@ -166,7 +166,7 @@ export const podmanArgs = (spec: SandboxSpec, configDir: HostPath, name: Contain
 	`type=bind,source=${spec.sdk},target=${SDK_MOUNT},ro`,
 	"--mount",
 	`type=bind,source=${spec.brokerSocket},target=${BROKER_SOCKET_MOUNT}`,
-	...(spec.executionToken === null ? [] : ["--env", `${TOKEN_VARIABLE}=${spec.executionToken}`]),
+	...(spec.parent === null ? [] : ["--env", `${PARENT_VARIABLE}=${spec.parent}`]),
 	...(spec.interactive ? ["--interactive"] : []),
 	spec.image,
 	...spec.command,

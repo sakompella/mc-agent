@@ -31,8 +31,7 @@ test("reflex asks the default decision alias when the caller names no model", as
 	const run = await simRun();
 
 	try {
-		const registration = await run.control();
-		const sdk = connect(run.layout.socket, registration.token);
+		const sdk = await run.control();
 		const asked: string[] = [];
 
 		const reflex = reflexMember(sdk.core, { query: async (args) => {
@@ -63,8 +62,7 @@ test("SDK logs preserve scalar fields, severity and execution without control", 
 	const run = await simRun();
 
 	try {
-		const execution = await run.register();
-		const sdk = connect(run.layout.socket, execution.token);
+		const sdk = connect(run.layout.socket);
 
 		for (const level of ["info", "warn", "error"] as const) {
 			const answer = await sdk.log[level]("agent.check", { text: "hello", count: 2, flag: false, absent: null });
@@ -72,12 +70,11 @@ test("SDK logs preserve scalar fields, severity and execution without control", 
 			expect(answer.ok).toBe(true);
 
 			if (!answer.ok) throw new Error(answer.error.kind);
-			expect(run.lines().find((line) => line.span === answer.value.span)).toMatchObject({ kind: "log", name: "agent.check", execution: execution.execution, attrs: { level, text: "hello", count: 2, flag: false, absent: null } });
+			expect(run.lines().find((line) => line.span === answer.value.span)).toMatchObject({ kind: "log", name: "agent.check", execution: expect.stringMatching(/^x-/), attrs: { level, text: "hello", count: 2, flag: false, absent: null } });
 		}
 
 		expect(await sdk.log.info("bad event")).toMatchObject({ ok: false, error: { kind: "BadArgument" } });
-		await run.runtime({ kind: "execution.end", execution: execution.execution });
-		expect(await sdk.log.info("ended")).toMatchObject({ ok: false, error: { kind: "ClientGone" } });
+		expect(new Set(run.lines().filter((line) => line.kind === "log").map((line) => line.execution)).size).toBe(1);
 	} finally {
 		await run.stop();
 	}

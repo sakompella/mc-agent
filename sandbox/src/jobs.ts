@@ -6,7 +6,7 @@ import { Value } from "typebox/value";
 import type { Json } from "../../mcsdk/src/execution.ts";
 import { type Container, SDK_MOUNT, WORKSPACE_MOUNT } from "./launcher.ts";
 import type { Host } from "./runtime.ts";
-import type { TraceLine } from "./trace.ts";
+import { spanId, type TraceLine } from "./trace.ts";
 
 /** A job is `starting` until its container runs, then `running`, then in one end state, which it never leaves. */
 export type JobState = "starting" | "running" | "finished" | "failed" | "cancelled" | "preempted" | "crashed" | "timed-out";
@@ -19,6 +19,7 @@ export type BlobRef = { sha256: string; bytes: number };
 
 /**
  * What a job keeps (#75). `program` is its path in the workspace and `sourceHash` names the exact source that ran, kept as a blob; it is null until the job's process read it.
+ * `executions` are the broker connections its process opened, each an execution of its own.
  * `stdout`, `stderr` and `log` (its log lines from the trace, as JSON lines) are blobs once the job has ended. `controlHeld` holds each span of time it held control, in UTC.
  * `spendUsd` is what its paid model calls cost, in US dollars, from the broker's accounting once they settled; it is 0 until the job has ended.
  */
@@ -29,6 +30,7 @@ export type JobRecord = {
 	program: string;
 	sourceHash: string | null;
 	args: Json;
+	executions: string[];
 	state: JobState;
 	startedAt: string;
 	endedAt: string | null;
@@ -46,7 +48,7 @@ export type JobStatus = { record: JobRecord; stdout: string; stderr: string; log
 
 /**
  * A program to run as a job: a `.ts` file by its path in the workspace, the arguments it gets as JSON in `process.argv[2]`, whether it takes control (preempting the holder), the time it may run, if limited, and the span of the tool call that started it.
- * A job that holds control and loses it to another execution is preempted.
+ * A job that takes control does so through the SDK before its program runs. A job that holds control and loses it to another execution is preempted.
  */
 export type RunRequest = { program: string; args: Json; takeControl: boolean; timeLimitMs: number | null; startedBy: string | null };
 
@@ -56,12 +58,16 @@ export type Programs = {
 	/** Starts a job and resolves with its id as soon as the broker knows it, before its container runs. */
 	run(request: RunRequest): Promise<Result<{ job: string }, ProgramNotRun>>;
 	status(job: string): JobStatus | null;
-	/** Revokes the job's control, then ends its process, and resolves with its final record. `preempt` ends it as preempted, `cancel` as cancelled. */
+	/** Ends the job's process, which frees its control, and resolves with its final record. `preempt` ends it as preempted, `cancel` as cancelled. */
 	cancel(job: string, reason: "cancel" | "preempt"): Promise<JobRecord | null>;
 	/** The job's final record, once it has ended. */
 	ended(job: string): Promise<JobRecord> | null;
-	/** Control moved from one execution to another (either may be none) at `at`, the UTC time the runtime asked for it. A job that loses control is preempted. */
+	/** An execution started under the span `parent`: a job's, when that is the job's id. */
+	executionStarted(execution: string, parent: string | null): void;
+	/** Who may send input moved from one execution to another (either may be none) at `at`, the UTC time the broker told of it. */
 	controlMoved(from: string | null, to: string | null, at: string): void;
+	/** An execution took control from another; the job of the one it was taken from is preempted, unless both are the same job's. */
+	controlTaken(from: string, by: string): void;
 	/** Cancels every job still running and resolves when all have ended. */
 	stop(): Promise<void>;
 };
@@ -108,6 +114,9 @@ const programPath = (raw: string): Result<string, ProgramNotRun> => {
 	return path === raw && path.endsWith(".ts") && !path.startsWith("/") && !path.startsWith("../") && !/[\0\n]/.test(path) ? Result.ok(path) : Result.err(new ProgramNotRun({ message: `${JSON.stringify(raw)} is not the normalized path of a .ts file in the workspace` }));
 };
 
+/** The span a job's executions hang under: the tool call that started it, or the job itself. */
+const spanOf = (job: Job): string => job.record.startedBy ?? job.record.job;
+
 const exitState = (exit: NonNullable<JobRecord["exit"]>): Extract<JobState, "finished" | "failed" | "crashed"> => ("error" in exit ? "failed" : exit.code === 0 ? "finished" : exit.code > 128 ? "crashed" : "failed");
 
 const exitReason = (exit: NonNullable<JobRecord["exit"]>): string => ("error" in exit ? exit.error : exit.code > 128 ? `the process died of signal ${exit.code - 128}` : `the process exited with code ${exit.code}`);
@@ -123,6 +132,7 @@ const drain = async (stream: ReadableStream<Uint8Array>, onText: (text: string) 
 /** The jobs of one run. Each runs `job-runner.ts` in a container of its own with its own execution, beside the REPL and the other jobs. */
 export const startPrograms = (host: Host): Programs => {
 	const jobs = new Map<string, Job>();
+	const jobOf = (execution: string | null): Job | undefined => (execution === null ? undefined : [...jobs.values()].find((job) => job.record.executions.includes(execution)));
 	const now = (): string => new Date().toISOString();
 	const save = (job: Job): void => writeFileSync(join(host.layout.jobs, `${job.record.job}.json`), `${JSON.stringify(job.record, null, 2)}\n`, { mode: 0o600 });
 
@@ -132,11 +142,10 @@ export const startPrograms = (host: Host): Programs => {
 		if (open !== undefined && open.to === null) open.to = at;
 	};
 
-	/** Asks a job to end: control first, so none of its input applies after, then its process, which gets SIGTERM and, after the grace, is killed. */
+	/** Asks a job to end: its process gets SIGTERM and, after the grace, is killed. Its connections close with it, which frees its control and releases its keys. */
 	const end = async (job: Job, ending: Ending): Promise<void> => {
 		if (job.ending !== null || job.record.endedAt !== null) return;
 		job.ending = ending;
-		await host.revoke(job.record.job);
 
 		if (job.container !== null) await terminate(job.container);
 	};
@@ -149,12 +158,9 @@ export const startPrograms = (host: Host): Programs => {
 	};
 
 	const finish = async (job: Job, exit: NonNullable<JobRecord["exit"]>): Promise<void> => {
-		const endedAt = now();
-
-		const spendUsd = await host.end(job.record.job);
-
-		closeControl(job, endedAt);
-		const log = host.logOf(job.record.job);
+		closeControl(job, now());
+		const spendUsd = job.record.executions.reduce((sum, execution) => sum + host.spentOn(execution), 0);
+		const log = job.record.executions.flatMap((execution) => host.logOf(execution));
 
 		job.record = {
 			...job.record,
@@ -193,9 +199,9 @@ export const startPrograms = (host: Host): Programs => {
 		});
 	};
 
-	const start = async (job: Job, token: Parameters<Host["start"]>[0], timeLimitMs: number | null): Promise<void> => {
-		const command = ["bun", "run", `${SDK_MOUNT}/src/job-runner.ts`, `${WORKSPACE_MOUNT}/${job.record.program}`, JSON.stringify(job.record.args)];
-		const container = await host.start(token, command, false);
+	const start = async (job: Job, takeControl: boolean, timeLimitMs: number | null): Promise<void> => {
+		const command = ["bun", "run", `${SDK_MOUNT}/src/job-runner.ts`, `${WORKSPACE_MOUNT}/${job.record.program}`, JSON.stringify(job.record.args), takeControl ? "take" : "leave"];
+		const container = await host.start(spanOf(job), command, false);
 
 		if (container.isErr()) return finish(job, { error: container.error.message });
 		job.container = container.value;
@@ -219,14 +225,11 @@ export const startPrograms = (host: Host): Programs => {
 			const program = programPath(request.program);
 
 			if (program.isErr()) return Result.err(program.error);
-			const registered = await host.register(request.startedBy);
-
-			if (registered.isErr()) return Result.err(new ProgramNotRun({ message: registered.error.message }));
-			const { execution, token } = registered.value;
+			const id = `j-${spanId().slice(0, 8)}`;
 			const { promise, resolve } = Promise.withResolvers<JobRecord>();
 
 			const job: Job = {
-				record: { job: execution, run: host.run, startedBy: request.startedBy, program: program.value, sourceHash: null, args: request.args, state: "starting", startedAt: now(), endedAt: null, exit: null, endReason: null, controlHeld: [], stdout: null, stderr: null, log: null, spendUsd: 0 },
+				record: { job: id, run: host.run, startedBy: request.startedBy, program: program.value, sourceHash: null, args: request.args, executions: [], state: "starting", startedAt: now(), endedAt: null, exit: null, endReason: null, controlHeld: [], stdout: null, stderr: null, log: null, spendUsd: 0 },
 				ending: null,
 				container: null,
 				stdout: new Output(),
@@ -235,22 +238,11 @@ export const startPrograms = (host: Host): Programs => {
 				settle: resolve,
 			};
 
-			jobs.set(execution, job);
+			jobs.set(id, job);
 			save(job);
+			void start(job, request.takeControl, request.timeLimitMs);
 
-			if (request.takeControl) {
-				const taken = await host.takeControl(execution);
-
-				if (taken.isErr()) {
-					await finish(job, { error: `could not take control: ${taken.error.message}` });
-
-					return Result.ok({ job: execution });
-				}
-			}
-
-			void start(job, token, request.timeLimitMs);
-
-			return Result.ok({ job: execution });
+			return Result.ok({ job: id });
 		},
 		status: (id) => {
 			const job = jobs.get(id);
@@ -266,17 +258,28 @@ export const startPrograms = (host: Host): Programs => {
 			return job.ended;
 		},
 		ended: (id) => jobs.get(id)?.ended ?? null,
+		executionStarted: (execution, parent) => {
+			const job = [...jobs.values()].find((candidate) => spanOf(candidate) === parent);
+
+			if (job === undefined) return;
+			job.record.executions.push(execution);
+			save(job);
+		},
 		controlMoved: (from, to, at) => {
-			const lost = from === null ? undefined : jobs.get(from);
-			const gained = to === null ? undefined : jobs.get(to);
+			const lost = jobOf(from);
+			const gained = jobOf(to);
 
-			if (lost !== undefined && from !== to) {
-				closeControl(lost, at);
+			if (lost === gained) return;
 
-				if (to !== null) void end(lost, { state: "preempted", reason: `preempted by ${to}` });
-			}
+			if (lost !== undefined) closeControl(lost, at);
 
-			if (gained !== undefined && from !== to) gained.record.controlHeld.push({ from: at, to: null });
+			gained?.record.controlHeld.push({ from: at, to: null });
+		},
+		controlTaken: (from, by) => {
+			const lost = jobOf(from);
+			const taker = jobOf(by);
+
+			if (lost !== undefined && lost !== taker) void end(lost, { state: "preempted", reason: `preempted by ${taker?.record.job ?? by}` });
 		},
 		stop: async () => {
 			const running = [...jobs.values()].filter((job) => job.record.endedAt === null);

@@ -22,8 +22,7 @@ test("reflex follows typed choices on the caller's SDK, holds through a slow dec
 	const run = await simRun();
 
 	try {
-		const registration = await run.control();
-		const sdk = connect(run.layout.socket, registration.token);
+		const sdk = await run.control();
 		let calls = 0;
 
 		const reflex = reflexMember(sdk.core, { query: async (args) => {
@@ -52,8 +51,7 @@ test("losing control during a reflex drive cancels it and releases held input", 
 	const run = await simRun();
 
 	try {
-		const registration = await run.control();
-		const sdk = connect(run.layout.socket, registration.token);
+		const sdk = await run.control();
 
 		const reflex = reflexMember(sdk.core, { query: async (args) => {
 			const choice = "forward-medium";
@@ -77,8 +75,7 @@ test("unknown fork tools are rejected as BadArgument before a fork starts", asyn
 	const run = await simRun();
 
 	try {
-		const registration = await run.register();
-		const sdk = connect(run.layout.socket, registration.token);
+		const sdk = connect(run.layout.socket);
 		const result = await sdk.mind.fork({ task: "inspect", tools: ["unknown_tool"] });
 
 		expect(result).toMatchObject({ ok: false, error: { kind: "BadArgument" } });
@@ -89,8 +86,7 @@ test("reflex expiry and cancellation do not dispatch a late model answer", async
 	const run = await simRun();
 
 	try {
-		const registration = await run.control();
-		const sdk = connect(run.layout.socket, registration.token);
+		const sdk = await run.control();
 
 		const reflex = reflexMember(sdk.core, { query: async () => {
 			await Bun.sleep(300);
@@ -148,7 +144,7 @@ test("SDK mind.fork sees committed main history, returns through fork.answer, an
 		expect(requests.filter((text) => text.includes("fork-task")).every((text) => text.includes("remember walnut"))).toBe(true);
 		expect(run.started.length).toBe(1);
 		expect(run.sim.chat.sent).toEqual([]);
-		expect(readTrace(run.runtime.layout.trace).filter((line) => line.name === "control.grant").length).toBe(1);
+		expect(readTrace(run.runtime.layout.trace).filter((line) => line.name === "control.take").length).toBe(1);
 		expect(readTrace(run.runtime.layout.trace).some((line) => line.name === "fork.answer")).toBe(true);
 	} finally { await loop.stop(); await run.stop(); }
 }, 30000);
@@ -228,7 +224,7 @@ test("a fork's requested REPL computes and observes without control, even while 
 		expect(result).toContain("NoControl");
 		expect(result).toContain('42');
 		expect(result).toContain('image');
-		expect(readTrace(run.runtime.layout.trace).filter((line) => line.name === "control.grant").length).toBe(1);
+		expect(readTrace(run.runtime.layout.trace).filter((line) => line.name === "control.take").length).toBe(1);
 		expect(run.sim.heldKeys).toEqual([]);
 	} finally { await loop.stop(); await run.stop(); }
 }, 30000);
@@ -328,8 +324,7 @@ test("property: an already-cancelled reflex cannot dispatch any move for any val
 	const run = await simRun();
 
 	try {
-		const registration = await run.control();
-		const sdk = connect(run.layout.socket, registration.token);
+		const sdk = await run.control();
 
 		await hegel.testAsync(async (tc) => {
 			const maxMs = tc.draw(gs.integers({ minValue: 0, maxValue: 100000 }));

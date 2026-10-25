@@ -30,12 +30,12 @@ import { type Json, spanId, type Trace, type TraceLine } from "./trace.ts";
 const MAX_LINE_CHARS = 64 * 1024;
 
 /**
- * A program the runtime registered: a REPL evaluation or a job. Its token binds one connection with `hello` and is then spent.
- * `span` is the execution's span; every request of the execution hangs under it. `answering` counts its requests not answered yet.
+ * One connection from the sandbox that said `hello`: a process the agent started, or one REPL evaluation. `span` is the execution's span; every request of the execution hangs under it.
+ * `parent` and `program` are what the process said of itself in `hello`; `source` names the program's source as a blob.
  */
-type Execution = { id: string; span: string; parent: string | null; startedAt: string; token: string | null; ended: boolean; sockets: Set<Socket>; said: number; modelCalls: Set<Promise<unknown>>; answering: number };
+type Execution = { id: string; span: string; parent: string | null; program: string | null; source: string | null; startedAt: string; ended: boolean; socket: Socket; said: number; modelCalls: Set<Promise<unknown>> };
 
-type Connection = { execution: Execution | null };
+type Connection = { socket: Socket; execution: Execution | null };
 
 /** One answer and how its trace line reads. `parent` is the span a runtime request hangs under; `line` is the whole trace line of a request that is one. */
 type Answered<Results> = { response: Response<Results>; kind: TraceLine["kind"]; name: string; status: TraceLine["status"]; attrs: Record<string, Json>; parent?: string | null; line?: Omit<TraceLine, "run"> };
@@ -54,6 +54,10 @@ export type BrokerOptions = {
 	forks?: Forks;
 	/** Watch for deaths: keep each death screen's frame, trace the death, press respawn after a short delay when `autoRespawn` is on, and tell `onDeath`. */
 	deaths?: { autoRespawn: boolean; onDeath: (death: Death) => void };
+	/** Stores a program's source once and names it, for the execution's trace span. Without it the source is not kept. */
+	blob?: (text: string) => string;
+	/** Hears each execution start, with the parent it named, each move of who may send input (either may be none), and each take of control from its holder. */
+	executions?: { started: (execution: string, parent: string | null) => void; controlMoved: (from: string | null, to: string | null) => void; controlTaken: (from: string, by: string) => void };
 	now?: () => Date;
 };
 
@@ -117,8 +121,9 @@ const serve = (path: string, mode: number, handlers: Handlers): Promise<Result<S
 
 /**
  * The broker: the one process that drives the game for a run's programs. It listens on two sockets in directories closed to group and others.
- * The sandbox socket takes the closed set of `SandboxRequest`; a connection is bound to one execution by `hello` and answers nothing but `ping` before it.
- * The runtime socket registers and ends executions and grants and revokes control; only the execution holding control may send game actions.
+ * The sandbox socket takes the closed set of `SandboxRequest`. Each connection that says `hello` is an execution of its own, and answers nothing but `ping` before it; it ends when the connection closes.
+ * An execution takes control with `control.take`, and the newest taker holds it; only the holder may send game actions. Control is freed by `control.release` and by the holder hanging up.
+ * The runtime socket pauses and resumes control, answers forks, and writes the runtime's own trace lines.
  * Every request and its answer become one line of the run's trace.
  */
 export const startBroker = async (options: BrokerOptions): Promise<Result<Broker, BrokerNotStarted>> => {
@@ -134,9 +139,13 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	}
 
 	const executions = new Map<string, Execution>();
-	const byToken = new Map<string, Execution>();
 	const connections = new WeakMap<Socket, Connection>();
-	const control = new Ownership<Execution>(game);
+
+	const control = new Ownership<Execution>(game, {
+		moved: (from, to) => options.executions?.controlMoved(from?.id ?? null, to?.id ?? null),
+		taken: (from, by) => options.executions?.controlTaken(from.id, by.id),
+	});
+
 	let mainSaid = 0;
 	const logUsage = { records: 0, bytes: 0 };
 
@@ -167,8 +176,6 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				return game.move(execution.id, control.fence, { forward: request.forward, strafe: request.strafe, gait: request.gait, jump: request.jump, durationMs: request.durationMs });
 			case "look":
 				return game.look(execution.id, control.fence, { yaw: request.yaw, pitch: request.pitch });
-			case "say":
-				return game.say(`${execution.id}.say${++execution.said}`, request.text);
 			case "stop":
 				return control.stop();
 			case "interact":
@@ -182,24 +189,27 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	const answer = async (request: SandboxRequest, connection: Connection, span: string): Promise<Answered<SandboxResults>> => {
 		const { id } = request;
 		const ok = <K extends keyof SandboxResults>(result: SandboxResults[K]) => ({ id, ok: true as const, result });
-		const { execution } = connection;
+		const { execution, socket } = connection;
 
 		if (execution?.ended === true) return refused(id, { code: "execution-ended", message: "this execution has ended" }, request.kind);
 
 		if (request.kind === "ping") return { response: ok<"ping">({ pong: true }), kind: "event", name: "ping", status: "ok", attrs: {} };
 
 		if (request.kind === "hello") {
-			const bound = execution === null ? byToken.get(request.token) : undefined;
+			if (execution !== null) return refused(id, { code: "bad-request", message: "this connection said hello already" }, "hello");
 
-			if (bound === undefined) return refused(id, { code: "not-bound", message: "no execution waits for this token, or this connection is bound already" }, "hello");
-			byToken.delete(request.token);
-			bound.token = null;
-			connection.execution = bound;
+			if (request.protocol !== PROTOCOL_VERSION) return refused(id, { code: "bad-request", message: `this broker speaks protocol ${PROTOCOL_VERSION}`, field: "/protocol" }, "hello");
+			const source = request.program?.source ?? null;
+			const started: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), parent: request.parent ?? null, program: request.program?.path ?? null, source: source === null ? null : (options.blob?.(source) ?? null), startedAt: now().toISOString(), ended: false, socket, said: 0, modelCalls: new Set() };
 
-			return { response: ok<"hello">({ run, execution: bound.id, protocol: PROTOCOL_VERSION }), kind: "event", name: "hello", status: "ok", attrs: {} };
+			executions.set(started.id, started);
+			connection.execution = started;
+			options.executions?.started(started.id, started.parent);
+
+			return { response: ok<"hello">({ run, execution: started.id, protocol: PROTOCOL_VERSION }), kind: "event", name: "hello", status: "ok", attrs: { parent: started.parent, program: started.program } };
 		}
 
-		if (execution === null) return refused(id, { code: "not-bound", message: "send hello with the execution token first" }, request.kind);
+		if (execution === null) return refused(id, { code: "not-bound", message: "send hello first" }, request.kind);
 
 		switch (request.kind) {
 			case "mind.fork": {
@@ -254,9 +264,26 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			case "control.status":
 				return { response: ok<"control.status">({ held: control.holds(execution) }), kind: "event", name: request.kind, status: "ok", attrs: {} };
 
+			case "control.take": {
+				const previous = (await control.grant(execution))?.id ?? null;
+
+				return { response: ok<"control.take">({ held: control.holds(execution) }), kind: "event", name: request.kind, status: "ok", attrs: { previous } };
+			}
+
+			case "control.release": {
+				const released = await control.revoke(execution);
+
+				return { response: ok<"control.release">({ held: false }), kind: "event", name: request.kind, status: "ok", attrs: { released } };
+			}
+
+			case "say": {
+				const outcome = await game.say(`${execution.id}.say${++execution.said}`, request.text);
+
+				return { response: ok<"say">(outcome), kind: "game-action", name: request.kind, status: outcomeStatus(outcome), attrs: { request: id, text: request.text, ...outcomeAttrs(outcome) } };
+			}
+
 			case "move":
 			case "look":
-			case "say":
 			case "stop":
 			case "interact":
 			case "gui.click": {
@@ -270,38 +297,30 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 	/** Answers one line of the sandbox socket and traces it. A log request is its own trace line. */
 	const onSandboxLine = async (line: string, socket: Socket): Promise<string> => {
-		const connection = connections.get(socket) ?? { execution: null };
+		const connection = connections.get(socket) ?? { socket, execution: null };
 
 		connections.set(socket, connection);
 		const start = now().toISOString();
 		const span = spanId();
 		const request = parseSandboxRequest(line);
-		const asking = connection.execution;
-
-		if (asking !== null) asking.answering += 1;
 		const answered = request.isOk() ? await answer(request.value, connection, span) : refused<SandboxResults>(request.error.id, refusalFields(request.error), "request");
-
-		if (asking !== null) asking.answering -= 1;
 		const { execution } = connection;
-
-		if (execution !== null) execution.sockets.add(socket);
 		const traced = write({ execution: execution?.id ?? null, span, parent: execution?.span ?? null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs });
 		const response = traced || answered.kind !== "log" ? answered.response : refusalOf(answered.response.id, { code: "trace-failed", message: "the trace file could not be written" });
 
 		return `${JSON.stringify(response)}\n`;
 	};
 
+	/** Ends an execution: its control, if it held it, is freed at once and its connection is closed; its span is written once its model calls settled, with what its paid ones cost. */
 	const end = async (execution: Execution): Promise<void> => {
+		if (execution.ended) return;
 		execution.ended = true;
 		forks.cancel(execution.id);
 		executions.delete(execution.id);
-
-		if (execution.token !== null) byToken.delete(execution.token);
 		await control.revoke(execution);
-
-		for (const socket of execution.sockets) socket.end(`${JSON.stringify(refusalOf(null, { code: "execution-ended", message: "this execution has ended" }))}\n`);
+		execution.socket.end(`${JSON.stringify(refusalOf(null, { code: "execution-ended", message: "this execution has ended" }))}\n`);
 		await Promise.all(execution.modelCalls);
-		write({ execution: execution.id, span: execution.span, parent: execution.parent, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: {} });
+		write({ execution: execution.id, span: execution.span, parent: execution.parent, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: { program: execution.program, source: execution.source, spendUsd: options.ai?.spentOn(execution.id) ?? 0 } });
 	};
 
 	const answerRuntime = async (request: RuntimeRequest): Promise<Answered<RuntimeResults>> => {
@@ -310,54 +329,6 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		switch (request.kind) {
 			case "fork.answer":
 				return { response: { id, ok: true, result: { answered: forks.answer(request) } }, kind: "event", name: request.kind, status: "ok", attrs: { fork: request.fork } };
-			case "execution.register": {
-				const token = crypto.randomUUID().replaceAll("-", "");
-				const execution: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), parent: request.parent ?? null, startedAt: now().toISOString(), token, ended: false, sockets: new Set(), said: 0, modelCalls: new Set(), answering: 0 };
-
-				executions.set(execution.id, execution);
-				byToken.set(token, execution);
-
-				return { response: { id, ok: true, result: { execution: execution.id, token } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id } };
-			}
-
-			case "execution.end": {
-				const execution = executions.get(request.execution);
-
-				if (execution === undefined || execution.ended) return refused(id, { code: "execution-ended", message: "no running execution has this id" }, request.kind);
-				await end(execution);
-
-				return { response: { id, ok: true, result: { spendUsd: options.ai?.spentOn(execution.id) ?? 0 } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id } };
-			}
-
-			case "execution.endIdle": {
-				const execution = executions.get(request.execution);
-
-				if (execution === undefined || execution.ended) return refused(id, { code: "execution-ended", message: "no running execution has this id" }, request.kind);
-				const ended = execution.answering === 0;
-
-				if (ended) await end(execution);
-
-				return { response: { id, ok: true, result: { ended } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id, ended } };
-			}
-
-			case "control.grant": {
-				const execution = executions.get(request.execution);
-
-				if (execution === undefined || execution.ended) return refused(id, { code: "execution-ended", message: "no running execution has this id" }, request.kind);
-				const previous = (await control.grant(execution))?.id ?? null;
-
-				return { response: { id, ok: true, result: { previous } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id, previous } };
-			}
-
-			case "control.revoke": {
-				const execution = executions.get(request.execution);
-
-				if (execution === undefined || execution.ended) return refused(id, { code: "execution-ended", message: "no running execution has this id" }, request.kind);
-				const revoked = await control.revoke(execution);
-
-				return { response: { id, ok: true, result: { revoked } }, kind: "event", name: request.kind, status: "ok", attrs: { execution: execution.id, revoked } };
-			}
-
 			case "control.pause": {
 				const held = (await control.pause())?.id ?? null;
 
@@ -397,14 +368,11 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		return `${JSON.stringify(response)}\n`;
 	};
 
-	/** A program that dies or hangs up lets go of the keys at once, not when the runtime notices. */
+	/** A program that ends or hangs up lets go of the keys at once. */
 	const onSandboxClose = (socket: Socket): void => {
 		const execution = connections.get(socket)?.execution;
 
-		if (execution !== null && execution !== undefined) {
-			forks.cancel(execution.id);
-			void control.revoke(execution);
-		}
+		if (execution !== null && execution !== undefined) void end(execution);
 	};
 
 	/** Traces the refusal of a line too large to read. The line itself is not kept. */
@@ -453,7 +421,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			game.events.stop();
 			await watched;
 
-			for (const execution of executions.values()) if (!execution.ended) await end(execution);
+			for (const execution of executions.values()) await end(execution);
 
 			await game.close();
 

@@ -119,7 +119,8 @@ describe.skipIf(skip !== null)(skip === null ? "programs in the sandbox containe
 		const actions = lines.filter((line) => line.kind === "game-action");
 
 		expect(record).toMatchObject({ state: "finished", exit: { code: 0 }, program: "program.ts" });
-		expect(execution?.execution).toBe(record.job);
+		expect(record.executions).toEqual([execution?.execution ?? "none"]);
+		expect(execution).toMatchObject({ parent: record.job, attrs: { source: record.sourceHash } });
 		expect(actions.map((line) => [line.name, line.status])).toEqual([
 			["look", "ok"],
 			["move", "ok"],

@@ -12,7 +12,7 @@ import type { ImageProblem } from "../../mcsdk/src/ai.ts";
 import type { WireObservation } from "../../mcsdk/src/client.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 const RequestId = Type.String({ minLength: 1, maxLength: 64 });
 
@@ -36,13 +36,25 @@ const LookArgs = { yaw: Type.Number({ minimum: -180, maximum: 180 }), pitch: Typ
 const ObserveArgs = { reads: Type.Optional(Type.Array(HelperRead, { maxItems: 3 })), pixels: Type.Optional(Type.Boolean()) };
 
 /** Chat as a player can type it: not blank, no control character, DEL or section sign (the server disconnects a client that sends one). */
+/** The most of a program's source `hello` carries, in characters. A longer source is sent as null. */
+export const MAX_SOURCE_CHARS = 48_000;
+
+const SpanRef = Type.Union([Type.String({ minLength: 1, maxLength: 64 }), Type.Null()]);
+
+/** What an execution says of itself: the span of the bash command that started it, and the path and source of the program it runs. Claims from inside the sandbox, which only label the agent's own trace. */
+const HelloArgs = {
+	protocol: Type.Integer(),
+	parent: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+	program: Type.Optional(Type.Object({ path: Type.String({ minLength: 1, maxLength: 4096 }), source: Type.Union([Type.String({ maxLength: MAX_SOURCE_CHARS }), Type.Null()]) }, { additionalProperties: false })),
+};
+
 const ChatText = Type.String({ maxLength: 256, pattern: "^[^\\u0000-\\u001f\\u007f\\u00a7]*[^\\s\\u0000-\\u001f\\u007f\\u00a7][^\\u0000-\\u001f\\u007f\\u00a7]*$" });
 
 const SANDBOX_SCHEMAS = [
 	...AI_SCHEMAS,
 	ForkSchema,
 	closed("ping", {}),
-	closed("hello", { token: Type.String({ pattern: "^[0-9a-f]{32}$" }) }),
+	closed("hello", HelloArgs),
 	closed("observe", ObserveArgs),
 	EventsReadSchema,
 	closed("move", MoveArgs),
@@ -52,12 +64,10 @@ const SANDBOX_SCHEMAS = [
 	closed("interact", InteractArgs),
 	closed("gui.click", GuiClickArgs),
 	closed("control.status", {}),
+	closed("control.take", {}),
+	closed("control.release", {}),
 	closed("log", { level: Type.Optional(Type.Union([Type.Literal("info"), Type.Literal("warn"), Type.Literal("error")])), event: Type.String({ pattern: "^[a-z][a-z0-9_.-]{0,63}$" }), fields: Type.Optional(Type.Record(Type.String({ maxLength: 64 }), Scalar, { maxProperties: 32 })) }),
 ] as const;
-
-const ExecutionRef = { execution: Type.String({ minLength: 1, maxLength: 64 }) };
-
-const SpanRef = Type.Union([Type.String({ minLength: 1, maxLength: 64 }), Type.Null()]);
 
 /** The span a runtime request hangs under in the trace: the main loop's tool call that asked for it, or none. */
 const Parent = { parent: SpanRef };
@@ -80,11 +90,6 @@ const RuntimeTraceLine = Type.Object(
 
 const RUNTIME_SCHEMAS = [
 	ForkAnswerSchema,
-	closed("execution.register", { parent: Type.Optional(SpanRef) }),
-	closed("execution.end", ExecutionRef),
-	closed("execution.endIdle", ExecutionRef),
-	closed("control.grant", ExecutionRef),
-	closed("control.revoke", ExecutionRef),
 	closed("control.pause", {}),
 	closed("control.resume", {}),
 	closed("trace.write", { line: RuntimeTraceLine }),
@@ -104,8 +109,8 @@ export const RuntimeRequest = Type.Union([...RUNTIME_SCHEMAS]);
 
 export type RuntimeRequest = Static<typeof RuntimeRequest>;
 
-/** The game actions: the kinds that only the execution holding control may send. */
-export type GameAction = Extract<SandboxRequest, { kind: "move" | "look" | "say" | "stop" | "interact" | "gui.click" }>;
+/** The game actions: the kinds that only the execution holding control may send. Chat holds no key, so `say` needs no control. */
+export type GameAction = Extract<SandboxRequest, { kind: "move" | "look" | "stop" | "interact" | "gui.click" }>;
 
 export type ActionOutcome = sdk.Outcome<sdk.Applied>;
 
@@ -122,21 +127,15 @@ export type SandboxResults = AiResults & {
 	interact: ActionOutcome;
 	"gui.click": ActionOutcome;
 	"control.status": sdk.ControlStatus;
+	/** Whether this execution holds control now: it does unless the run is paused. */
+	"control.take": sdk.ControlStatus;
+	"control.release": sdk.ControlStatus;
 	/** The span of the trace line the log became. */
 	log: { span: string };
 };
 
 export type RuntimeResults = {
 	"fork.answer": { answered: boolean };
-	"execution.register": { execution: string; token: string };
-	/** What the execution's paid model calls cost, in US dollars, once every call it had in flight settled. */
-	"execution.end": { spendUsd: number };
-	/** Whether the execution ended: only one with no request being answered does. */
-	"execution.endIdle": { ended: boolean };
-	/** The execution that held control before, if any. Its input in flight was refused and its keys released. */
-	"control.grant": { previous: string | null };
-	/** Whether the execution held control until now. */
-	"control.revoke": { revoked: boolean };
 	/** The holder, which keeps control but may send no input until `control.resume`; its input in flight was refused and its keys released. */
 	"control.pause": { held: string | null };
 	/** The holder, which may send input again. */

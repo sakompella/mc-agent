@@ -41,7 +41,7 @@ export type Pixels = { width: number; height: number; rgba: Uint8Array };
 /** What `observe(args)` resolves to: an `Observation`, with `pixels` when `args` asked for them. */
 export type ObservationFor<A extends ObserveArgs> = A extends { pixels: true } ? Observation & { pixels: Pixels } : Observation;
 
-/** Whether this execution holds control, and so may send game input. The runtime grants control; another execution can take it at any time. */
+/** Whether this execution holds control, and so may send game input. An execution takes control with `takeControl()`; another can take it at any time. */
 export type ControlStatus = { held: boolean };
 
 export type ScreenKind = "game" | "inventory" | "container" | "crafting" | "chat" | "death" | "disconnect" | "menu" | "other";

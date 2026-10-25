@@ -283,7 +283,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		}),
 		tool(
 			"program_cancel",
-			"Ends a job: its control is revoked first, then its process ends. reason cancel (the default) ends it as cancelled, preempt as preempted. Returns its final record.",
+			"Ends a job: its process ends, which frees its control. reason cancel (the default) ends it as cancelled, preempt as preempted. Returns its final record.",
 			Type.Object({ job: Type.String({ minLength: 1 }), reason: Type.Optional(Type.Union([Type.Literal("cancel"), Type.Literal("preempt")])) }),
 			async (args) => {
 				const record = await runtime.program.cancel(args.job, args.reason ?? "cancel");

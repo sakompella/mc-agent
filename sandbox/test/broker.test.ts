@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { createConnection } from "node:net";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
@@ -13,9 +13,22 @@ import { startBroker } from "../src/broker.ts";
 import { Game, programmingBridgePort } from "../src/game.ts";
 import { BridgePort } from "../src/bridge/bridge-port.ts";
 import { PNG } from "pngjs";
-import { ActionOutcomeSchema, parseSandboxRequest, SANDBOX_KINDS } from "../src/protocol.ts";
-import { type Json, openTraceFile } from "../src/trace.ts";
-import { ask, type SimRun, simRun, tempRun } from "./support.ts";
+import { ActionOutcomeSchema, parseSandboxRequest, PROTOCOL_VERSION, SANDBOX_KINDS } from "../src/protocol.ts";
+import { openTraceFile, type TraceLine } from "../src/trace.ts";
+import { rawConnection, rawExecution, type SimRun, simRun, tempRun } from "./support.ts";
+
+/** One lease of a hold, in milliseconds: the longest the mod keeps keys held without a renewal. */
+const LEASE_MS = 250;
+
+/** How far apart the broker's UTC times and the simulator's clock may be, in milliseconds. */
+const CLOCK_SLACK_MS = 5;
+
+const waitUntil = async (held: () => boolean, ms = 3000): Promise<void> => {
+	const until = performance.now() + ms;
+
+	while (!held() && performance.now() < until) await Bun.sleep(5);
+	expect(held()).toBe(true);
+};
 
 test("programming observe requests the source frame; the controller keeps its default size", async () => {
 	const queries: URLSearchParams[] = [];
@@ -41,10 +54,7 @@ test("programming observe requests the source frame; the controller keeps its de
 	const broker = (await startBroker({ run: "source-frame", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game })).unwrap();
 
 	try {
-		const registered = await ask(run.layout.runtimeSocket, JSON.stringify({ id: "r", kind: "execution.register" }));
-		// SAFETY: execution.register returns the one-use token on the private runtime socket.
-		const token = (registered.result as { token: string }).token;
-		const sdk = connect(run.layout.socket, token);
+		const sdk = connect(run.layout.socket);
 		const seen = await sdk.core.observe({ pixels: true });
 		expect(seen.ok).toBe(true);
 
@@ -108,38 +118,6 @@ describe("the closed request set", () => {
 	});
 });
 
-/** A raw connection: write lines, read answer lines in the order they come. */
-const rawConnection = (socketPath: string) => {
-	const socket = createConnection(socketPath);
-	const lines: Record<string, Json>[] = [];
-	let pending = "";
-
-	socket.setEncoding("utf8");
-	socket.on("data", (chunk: string) => {
-		const parts = (pending + chunk).split("\n");
-
-		pending = parts.pop() ?? "";
-		lines.push(...parts.map((part) => JSON.parse(part)));
-	});
-
-	const closed = new Promise<void>((done) => socket.on("close", () => done()));
-
-	return {
-		socket,
-		closed,
-		send: async (request: Record<string, Json>): Promise<Record<string, Json>> => {
-			socket.write(`${JSON.stringify(request)}\n`);
-
-			for (;;) {
-				const answer = lines.find((line) => line.id === request.id);
-
-				if (answer !== undefined) return answer;
-				await Bun.sleep(5);
-			}
-		},
-	};
-};
-
 describe("the broker on real sockets, against the game simulator", () => {
 	let run: SimRun;
 
@@ -156,22 +134,32 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(statSync(run.layout.runtimeSocket).mode & 0o777).toBe(0o600);
 	});
 
-	test("before hello only ping is answered; a token binds one connection once", async () => {
-		const { token } = await run.control();
+	test("before hello only ping is answered; each connection that says hello is an execution of its own, once", async () => {
 		const first = rawConnection(run.layout.socket);
 		const second = rawConnection(run.layout.socket);
 
 		expect(await first.send({ id: "p", kind: "ping" })).toEqual({ id: "p", ok: true, result: { pong: true } });
 		expect(await first.send({ id: "o", kind: "observe" })).toMatchObject({ ok: false, error: { code: "not-bound" } });
-		expect(await first.send({ id: "h", kind: "hello", token })).toMatchObject({ ok: true, result: { run: "run-1", protocol: 1 } });
-		expect(await second.send({ id: "h", kind: "hello", token })).toMatchObject({ ok: false, error: { code: "not-bound" } });
+		expect(await first.send({ id: "v", kind: "hello", protocol: 1 })).toMatchObject({ ok: false, error: { code: "bad-request", field: "/protocol" } });
+		const hello = await first.send({ id: "h", kind: "hello", protocol: PROTOCOL_VERSION, parent: "bash-span", program: { path: "/work/walk.ts", source: "walk()" } });
+		const other = await second.send({ id: "h", kind: "hello", protocol: PROTOCOL_VERSION });
+		// SAFETY: the broker answers hello with the execution it made.
+		const execution = (hello.result as { execution: string }).execution;
+
+		expect(hello).toMatchObject({ ok: true, result: { run: "run-1", execution: expect.stringMatching(/^x-/), protocol: PROTOCOL_VERSION } });
+		expect(other).toMatchObject({ ok: true, result: { execution: expect.stringMatching(/^x-/) } });
+		expect(other.result).not.toEqual(hello.result);
+		expect(await first.send({ id: "h2", kind: "hello", protocol: PROTOCOL_VERSION })).toMatchObject({ ok: false, error: { code: "bad-request" } });
 		expect(await first.send({ id: "l", kind: "log", event: "probe.hello", fields: { n: 1 } })).toMatchObject({ ok: true });
 		first.socket.end();
+		await first.closed;
+		await waitUntil(() => run.lines().some((line) => line.kind === "execution" && line.execution === execution));
+		expect(run.lines().find((line) => line.kind === "execution" && line.execution === execution)).toMatchObject({ parent: "bash-span", attrs: { program: "/work/walk.ts", spendUsd: 0 } });
 		second.socket.end();
 	});
 
 	test("observe gives the newest frame and the screen; a helper read is off", async () => {
-		const sdk = connect(run.layout.socket, (await run.control()).token);
+		const sdk = await run.control();
 		const seen = await sdk.core.observe();
 
 		expect(seen.ok && seen.value.screen).toEqual({ id: expect.any(Number), kind: "game", title: null });
@@ -180,7 +168,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 	});
 
 	test("a move holds forward, strafe and sprint together until its duration ends, then lets go", async () => {
-		const sdk = connect(run.layout.socket, (await run.control()).token);
+		const sdk = await run.control();
 		const moved = sdk.core.move({ forward: 1, strafe: 1, gait: "sprint", durationMs: 600 });
 
 		await Bun.sleep(300);
@@ -191,7 +179,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 	});
 
 	test("bad arguments come back as BadArgument at their field", async () => {
-		const sdk = connect(run.layout.socket, (await run.control()).token);
+		const sdk = await run.control();
 
 		expect(await sdk.core.move({ forward: 0, strafe: 1, gait: "sprint", durationMs: 100 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "gait" } });
 		expect(await sdk.core.move({ forward: 1, strafe: 0, durationMs: 0 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "durationMs" } });
@@ -199,7 +187,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 	});
 
 	test("look and say are applied; a newer move replaces the running one, and stop ends it as stopped", async () => {
-		const sdk = connect(run.layout.socket, (await run.control()).token);
+		const sdk = await run.control();
 		const looks = run.sim.applied.filter((a) => a.kind === "look").length;
 
 		expect(await sdk.core.look({ yaw: 30, pitch: -5 })).toMatchObject({ ok: true, value: { command: expect.any(String) } });
@@ -220,55 +208,61 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(run.sim.heldKeys).toEqual([]);
 	});
 
-	test("a registered execution has no control until it is granted; control.status says which one holds it", async () => {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+	test("a new execution has no control until it takes it; control.status says which one holds it", async () => {
+		const sdk = connect(run.layout.socket);
 
 		expect(await sdk.core.control.status()).toEqual({ ok: true, value: { held: false } });
 		expect(await sdk.core.look({ yaw: 10, pitch: 0 })).toEqual({ ok: false, error: { kind: "NoControl", phase: "ownership" } });
-		const holder = connect(run.layout.socket, (await run.control()).token);
+		const holder = await run.control();
 
 		expect(await holder.core.control.status()).toEqual({ ok: true, value: { held: true } });
 		expect(await sdk.core.control.status()).toEqual({ ok: true, value: { held: false } });
 	});
 
-	test("a grant takes control: the older holder's hold is cancelled, its next action gets NoControl, and the grant names it", async () => {
-		const first = await run.control();
-		const older = connect(run.layout.socket, first.token);
+	test("chat needs no control", async () => {
+		await run.control();
+		const sdk = connect(run.layout.socket);
+
+		expect(await sdk.core.say("said without control")).toMatchObject({ ok: true });
+		expect(run.sim.chat.sent.at(-1)?.text).toBe("said without control");
+	});
+
+	test("a take preempts the holder: its hold is cancelled, its next action gets NoControl, and the take names it", async () => {
+		const older = await run.control();
 		const held = older.core.move({ forward: 1, strafe: 0, durationMs: 5000 });
 
 		await Bun.sleep(300);
-		const second = await run.register();
-		const granted = await run.runtime({ kind: "control.grant", execution: second.execution });
-		const newer = connect(run.layout.socket, second.token);
+		const newer = connect(run.layout.socket);
 
-		expect(granted).toMatchObject({ ok: true, result: { previous: first.execution } });
+		expect(await newer.core.takeControl()).toEqual({ ok: true, value: { held: true } });
 		expect(await held).toEqual({ ok: false, error: { kind: "Cancelled", phase: "ownership", reason: "preempted" } });
 		expect(await older.core.look({ yaw: 10, pitch: 0 })).toEqual({ ok: false, error: { kind: "NoControl", phase: "ownership" } });
 		expect(await newer.core.look({ yaw: 10, pitch: 0 })).toMatchObject({ ok: true });
+		const take = run.lines().findLast((line) => line.name === "control.take");
+
+		expect(take?.attrs.previous).toEqual(expect.stringMatching(/^x-/));
+		expect(take?.attrs.previous).not.toBe(take?.execution);
 	});
 
-	test("a revoke releases the holder's keys at once and leaves no one in control; a revoke of another execution changes nothing", async () => {
+	test("a release lets go of the holder's keys at once and leaves no one in control; a release by another execution changes nothing", async () => {
 		const holder = await run.control();
-		const other = await run.register();
-		const sdk = connect(run.layout.socket, holder.token);
-		const held = sdk.core.move({ forward: 1, strafe: 0, durationMs: 5000 });
+		const other = connect(run.layout.socket);
+		const held = holder.core.move({ forward: 1, strafe: 0, durationMs: 5000 });
 
 		await Bun.sleep(300);
 		expect(run.sim.heldKeys).toEqual(["forward"]);
-		expect(await run.runtime({ kind: "control.revoke", execution: other.execution })).toMatchObject({ ok: true, result: { revoked: false } });
+		expect(await other.core.releaseControl()).toEqual({ ok: true, value: { held: false } });
 		expect(run.sim.heldKeys).toEqual(["forward"]);
-		expect(await run.runtime({ kind: "control.revoke", execution: holder.execution })).toMatchObject({ ok: true, result: { revoked: true } });
+		expect(await holder.core.releaseControl()).toEqual({ ok: true, value: { held: false } });
 		expect(run.sim.heldKeys).toEqual([]);
 		expect(await held).toMatchObject({ ok: false, error: { kind: "Cancelled" } });
-		expect(await sdk.core.control.status()).toEqual({ ok: true, value: { held: false } });
-		expect(await run.runtime({ kind: "control.grant", execution: "x-nobody" })).toMatchObject({ ok: false, error: { code: "execution-ended" } });
+		expect(await holder.core.control.status()).toEqual({ ok: true, value: { held: false } });
 	});
 
-	test("a program that dies mid-move lets go of the keys within one lease", async () => {
-		const { token } = await run.control();
-		const program = rawConnection(run.layout.socket);
+	test("a program that dies mid-move lets go of the keys within one lease, and its execution ends", async () => {
+		const program = await rawExecution(run.layout.socket);
 
-		await program.send({ id: "h", kind: "hello", token });
+		await program.send({ id: "t", kind: "control.take" });
 		program.socket.write(`${JSON.stringify({ id: "m", kind: "move", forward: 1, strafe: 0, durationMs: 8000 })}\n`);
 		await Bun.sleep(400);
 		expect(run.sim.heldKeys).toEqual(["forward"]);
@@ -278,87 +272,90 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 		while (run.sim.heldKeys.length > 0 && performance.now() - diedAt < 2000) await Bun.sleep(5);
 		expect(performance.now() - diedAt).toBeLessThan(250 + 100);
+		await waitUntil(() => run.lines().some((line) => line.kind === "execution" && line.execution === program.execution));
 	});
 
-	test("ending an execution refuses its connection and closes it", async () => {
-		const { execution, token } = await run.control();
-		const program = rawConnection(run.layout.socket);
+	test("property: for any takes, releases, hang-ups and moves in flight, the newest taker still connected holds control, and no input of an execution applies after it lost control", async () => {
+		type Step = { kind: "take" | "release" | "hang-up" | "move"; who: number; gapMs: number };
 
-		await program.send({ id: "h", kind: "hello", token });
-		expect(await ask(run.layout.runtimeSocket, JSON.stringify({ id: "e", kind: "execution.end", execution }))).toMatchObject({ ok: true });
-		await program.closed;
-		expect(await ask(run.layout.runtimeSocket, JSON.stringify({ id: "e2", kind: "execution.end", execution }))).toMatchObject({ ok: false, error: { code: "execution-ended" } });
-	});
-
-	test("ending an idle execution leaves one whose move still holds open, and ends it once the move is answered", async () => {
-		const { execution, token } = await run.control();
-		const sdk = connect(run.layout.socket, token);
-		const held = sdk.core.move({ forward: 1, strafe: 0, durationMs: 600 });
-
-		await Bun.sleep(100);
-		expect(await run.runtime({ kind: "execution.endIdle", execution })).toMatchObject({ ok: true, result: { ended: false } });
-		expect(await held).toMatchObject({ ok: true });
-		expect(await run.runtime({ kind: "execution.endIdle", execution })).toMatchObject({ ok: true, result: { ended: true } });
-		await Bun.sleep(100);
-		expect(await sdk.core.observe()).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
-	});
-
-	test("concurrent grants leave control with the last one sent, whatever their timing", async () => {
-		const runtime = rawConnection(run.layout.runtimeSocket);
-		let burst = 0;
+		const step = gs.tuples(gs.sampledFrom<Step["kind"]>(["take", "take", "release", "hang-up", "move", "move"]), gs.integers({ minValue: 0, maxValue: 2 }), gs.integers({ minValue: 0, maxValue: 40 })).map(([kind, who, gapMs]): Step => ({ kind, who, gapMs }));
+		let asked = 0;
 
 		await hegel.testAsync(
 			async (tc) => {
-				const gapsMs = tc.draw(gs.arrays(gs.integers({ minValue: 0, maxValue: 5 }), { minSize: 1, maxSize: 3 }));
-				const registered = await Promise.all([0, ...gapsMs].map(() => run.register()));
-				const granting = [];
+				const steps = tc.draw(gs.arrays(step, { minSize: 1, maxSize: 10 }));
+				const programs = await Promise.all([0, 1, 2].map(() => rawExecution(run.layout.socket)));
+				const gone = new Set<number>();
+				let holder: number | null = null;
 
-				for (const [i, { execution }] of registered.entries()) {
-					granting.push(runtime.send({ id: `g${++burst}`, kind: "control.grant", execution }));
+				for (const { kind, who, gapMs } of steps) {
+					const program = programs[who];
 
-					if (i < gapsMs.length) await Bun.sleep(gapsMs[i] ?? 0);
+					if (program === undefined || gone.has(who)) continue;
+
+					if (kind === "hang-up") {
+						program.socket.destroy();
+						gone.add(who);
+
+						if (holder === who) holder = null;
+					} else if (kind === "move") void program.send({ id: `m${++asked}`, kind: "move", forward: 1, strafe: 0, durationMs: 200 });
+					else {
+						await program.send({ id: `c${++asked}`, kind: `control.${kind}` });
+
+						if (kind === "take") holder = who;
+						else if (holder === who) holder = null;
+					}
+
+					await Bun.sleep(gapMs);
 				}
 
-				await Promise.all(granting);
-				const looks = await Promise.all(registered.map(({ token }) => connect(run.layout.socket, token).core.look({ yaw: 1, pitch: 0 })));
+				await waitUntil(() => programs.every((program, who) => !gone.has(who) || run.lines().some((line) => line.kind === "execution" && line.execution === program.execution)));
+				const live = [0, 1, 2].filter((who) => !gone.has(who));
+				// SAFETY: the broker answers control.status with whether the execution holds control.
+				const held = await Promise.all(live.map(async (who) => ((await programs[who]?.send({ id: `s${++asked}`, kind: "control.status" }))?.result as { held: boolean } | undefined)?.held));
 
-				expect(looks.at(-1)).toMatchObject({ ok: true });
-				expect(looks.slice(0, -1).every((look) => !look.ok && look.error.kind === "NoControl")).toBe(true);
+				expect(held).toEqual(live.map((who) => who === holder));
+
+				for (const program of programs) program.socket.destroy();
+				await Promise.all(programs.map((program) => program.closed));
+				await Bun.sleep(LEASE_MS);
+				const lines = run.lines();
+
+				for (const { execution } of programs) {
+					const at = (line: TraceLine) => Date.parse(line.end ?? line.start);
+					const gained = lines.filter((line) => line.name === "control.take" && line.execution === execution).map((line) => Date.parse(line.start));
+					const lost = lines.filter((line) => (line.name === "control.take" && line.attrs.previous === execution && line.execution !== execution) || (line.name === "control.release" && line.execution === execution && line.attrs.released === true) || (line.kind === "execution" && line.execution === execution)).map(at);
+					const applied = run.sim.applied.filter((input) => input.commandId.startsWith(`${execution}.`)).map((input) => performance.timeOrigin + input.appliedClock);
+
+					for (const loss of lost) {
+						const regained = Math.min(...gained.filter((gain) => gain > loss), Number.POSITIVE_INFINITY);
+
+						expect(applied.filter((time) => time > loss + CLOCK_SLACK_MS && time < regained)).toEqual([]);
+					}
+				}
 			},
-			{ testCases: 10 },
+			{ testCases: 15 },
 		);
-		runtime.socket.end();
-	}, 60_000);
+	}, 120_000);
 
 	test("a broker that cannot be reached is ClientGone, not a throw", async () => {
-		const sdk = connect(join(run.root, "no-broker.sock"), "0".repeat(32));
+		const sdk = connect(join(run.root, "no-broker.sock"));
 
 		expect(await sdk.core.observe()).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
 		expect(await sdk.core.look({ yaw: 1, pitch: 0 })).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
 	});
 
-	test("a spent token is ClientGone on every call, not a throw", async () => {
-		const { token } = await run.control();
+	test("a broker that refuses hello speaks another protocol, and every call throws", async () => {
+		const path = join(run.root, "other-protocol.sock");
+		const other = createServer((socket) => socket.on("data", () => socket.write(`${JSON.stringify({ id: "r1", ok: false, error: { code: "bad-request", message: "this broker speaks protocol 9" } })}\n`)));
 
-		expect(await connect(run.layout.socket, token).core.observe()).toMatchObject({ ok: true });
-		const reused = connect(run.layout.socket, token);
-
-		expect(await reused.core.observe()).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
-		expect(await reused.core.look({ yaw: 1, pitch: 0 })).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
-	});
-
-	test("a call after the execution ended resolves at once instead of waiting forever", async () => {
-		const { execution, token } = await run.control();
-		const sdk = connect(run.layout.socket, token);
-
-		expect(await sdk.core.observe()).toMatchObject({ ok: true });
-		await ask(run.layout.runtimeSocket, JSON.stringify({ id: "e", kind: "execution.end", execution }));
-		await Bun.sleep(100);
-		expect(await sdk.core.look({ yaw: 10, pitch: 0 })).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
+		await new Promise<void>((listening) => other.listen(path, listening));
+		await expect(connect(path).core.observe()).rejects.toThrow("protocol 9");
+		other.close();
 	});
 
 	test("property: whatever a program sends, no game-action result carries a field outside its closed schema", async () => {
-		const sdk = connect(run.layout.socket, (await run.control()).token);
+		const sdk = await run.control();
 		const axis = gs.sampledFrom<-1 | 0 | 1>([-1, 0, 1]);
 
 		await hegel.testAsync(
@@ -381,9 +378,8 @@ describe("the broker on real sockets, against the game simulator", () => {
 		);
 	}, 60_000);
 
-	test("every request is one trace line; game actions hang under their execution's span; no token is in the trace", async () => {
-		const { token } = await run.control();
-		const sdk = connect(run.layout.socket, token);
+	test("every request is one trace line; game actions hang under their execution's span", async () => {
+		const sdk = await run.control();
 
 		await sdk.core.look({ yaw: 5, pitch: 0 });
 		const lines = run.lines();
@@ -394,9 +390,8 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(new Set(lines.map((line) => line.span)).size).toBe(lines.length);
 		expect(lines.every((line) => line.run === "run-1")).toBe(true);
 		expect(actions.every((line) => line.parent !== null && line.execution !== null)).toBe(true);
-		expect(readFileSync(run.layout.trace, "utf8")).not.toContain(token);
 		expect(lines.filter((line) => line.kind === "log" && line.name === "probe.hello")).toHaveLength(1);
-		expect(lines.filter((line) => line.kind === "execution").every((line) => line.parent === null)).toBe(true);
+		expect(lines.filter((line) => line.kind === "execution").every((line) => line.parent === null || line.parent === "bash-span")).toBe(true);
 		expect(spans.size).toBe(lines.length);
 	});
 });
@@ -409,7 +404,7 @@ describe("the broker's sockets", () => {
 		expect(await program.send({ id: "x", kind: "ping", pad: "x" })).toMatchObject({ ok: false, error: { code: "bad-request", field: "/pad" } });
 		program.socket.write("not json\n");
 		expect(await program.send({ id: "y", kind: "ping" })).toMatchObject({ ok: true });
-		await program.send({ id: "h", kind: "hello", token: (await run.control()).token });
+		await program.send({ id: "h", kind: "hello", protocol: PROTOCOL_VERSION });
 		program.socket.write(`${"x".repeat(70_000)}\n`);
 		await program.closed;
 		const refusals = run.lines().filter((line) => line.status === "refused" && line.attrs.code === "too-large");
@@ -445,7 +440,7 @@ describe("per-run log quotas", () => {
 		const line = { execution: null, span: "submitted", parent: null, kind: "tool-call", name: "submitted", start: "t", end: "t", status: "ok", attrs: {} };
 
 		try {
-			for (const connection of [first, second]) expect(await connection.send({ id: "hello", kind: "hello", token: (await run.register()).token })).toMatchObject({ ok: true });
+			for (const connection of [first, second]) expect(await connection.send({ id: "hello", kind: "hello", protocol: PROTOCOL_VERSION })).toMatchObject({ ok: true });
 
 			for (let batch = 0; batch < 100; batch += 1) {
 				const answers = await Promise.all(Array.from({ length: 100 }, (_, offset) => {
@@ -472,7 +467,7 @@ describe("per-run log quotas", () => {
 		const connection = rawConnection(fresh.layout.socket);
 
 		try {
-			await connection.send({ id: "hello", kind: "hello", token: (await fresh.register()).token });
+			await connection.send({ id: "hello", kind: "hello", protocol: PROTOCOL_VERSION });
 			expect(await connection.send({ id: "log", kind: "log", event: "fresh.run" })).toMatchObject({ ok: true });
 		} finally {
 			connection.socket.destroy();
@@ -489,7 +484,7 @@ describe("per-run log quotas", () => {
 		const count = Math.floor(50_000_000 / bytes);
 
 		try {
-			await connection.send({ id: "hello", kind: "hello", token: (await run.register()).token });
+			await connection.send({ id: "hello", kind: "hello", protocol: PROTOCOL_VERSION });
 
 			for (let index = 0; index < count; index += 1) expect(await connection.send({ id: `bytes${index}`, kind: "log", event, fields })).toMatchObject({ ok: true });
 			expect(await connection.send({ id: "too-much", kind: "log", event, fields })).toMatchObject({ ok: false, error: { code: "quota" } });

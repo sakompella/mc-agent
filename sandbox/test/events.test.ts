@@ -7,7 +7,7 @@ import { World } from "./sim/world.ts";
 import { connect } from "../../mcsdk/src/client.ts";
 import { EventStream } from "../src/events.ts";
 import { parseSandboxRequest } from "../src/protocol.ts";
-import { ask, simRun } from "./support.ts";
+import { rawExecution, simRun } from "./support.ts";
 
 const unwrap = <T>(value: { ok: true; value: T } | { ok: false; error: unknown }): T => {
 	if (!value.ok) throw new Error(JSON.stringify(value.error));
@@ -53,7 +53,7 @@ test("the broker polls chat, reports drops and restarts, and keeps readers indep
 	const run = await simRun();
 
 	try {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket);
 		const start = unwrap(await sdk.core.events.read({ cursor: 0 }));
 		const waiting = sdk.core.events.read({ cursor: start.cursor, waitMs: 5000 });
 
@@ -93,17 +93,23 @@ test("readers see grants and loss of control even without control", async () => 
 	const run = await simRun();
 
 	try {
-		const first = await run.control();
-		const sdk = connect(run.layout.socket, first.token);
+		const first = await rawExecution(run.layout.socket);
+		const sdk = connect(run.layout.socket);
+
+		await first.send({ id: "take", kind: "control.take" });
 		const start = unwrap(await sdk.core.events.read({ cursor: 0 }));
-		const second = await run.control();
+		const second = await rawExecution(run.layout.socket);
+
+		await second.send({ id: "take", kind: "control.take" });
 		const batch = unwrap(await sdk.core.events.read({ cursor: start.cursor }));
 
 		expect(batch.events.map(({ kind }) => kind)).toEqual(["control.lost", "control.granted"]);
 		expect(batch.events[0]).toMatchObject({ execution: first.execution, reason: "preempted" });
 		expect(batch.events[1]).toMatchObject({ execution: second.execution });
-		await ask(run.layout.runtimeSocket, JSON.stringify({ id: "end", kind: "execution.end", execution: second.execution }));
-		expect(unwrap(await sdk.core.events.read({ cursor: batch.cursor })).events).toContainEqual(expect.objectContaining({ kind: "control.lost", execution: second.execution, reason: "ended" }));
+		second.socket.destroy();
+		await second.closed;
+		expect(unwrap(await sdk.core.events.read({ cursor: batch.cursor, waitMs: 1000 })).events).toContainEqual(expect.objectContaining({ kind: "control.lost", execution: second.execution, reason: "ended" }));
+		first.socket.destroy();
 	} finally {
 		await run.stop();
 	}
@@ -113,7 +119,7 @@ test("waitFor sees new events and observations and reports only whether its pred
 	const run = await simRun();
 
 	try {
-		const sdk = connect(run.layout.socket, (await run.control()).token);
+		const sdk = await run.control();
 		const waiting = sdk.waitFor((input) => input.kind === "event" && input.event.kind === "chat" && input.event.text === "answer me", { timeoutMs: 2000 });
 		const arrival = setTimeout(() => run.sim.chat.arrive("Alex", "answer me"), 300);
 
@@ -138,7 +144,7 @@ test("screen, HUD and death changes come from the simulator's screen snapshot", 
 	const run = await simRun(world);
 
 	try {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket);
 		const start = unwrap(await sdk.core.events.read({ cursor: 0 }));
 
 		world.screen = "death";
@@ -218,7 +224,7 @@ test("waitFor ignores matching events journaled before the call", async () => {
 	const run = await simRun();
 
 	try {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket);
 		const before = unwrap(await sdk.core.events.read({ cursor: 0 }));
 		run.sim.chat.arrive("Alex", "already answered");
 		const old = unwrap(await sdk.core.events.read({ cursor: before.cursor, waitMs: 2000 }));
@@ -234,7 +240,7 @@ test("head-only reads omit history and future cursors are refused", async () => 
 	const run = await simRun();
 
 	try {
-		const sdk = connect(run.layout.socket, (await run.register()).token);
+		const sdk = connect(run.layout.socket);
 		const all = unwrap(await sdk.core.events.read({ cursor: 0 }));
 		expect(all.events.length).toBeGreaterThan(0);
 		expect(unwrap(await sdk.core.events.read({ cursor: null, waitMs: 5000 }))).toEqual({ cursor: all.cursor, events: [] });
