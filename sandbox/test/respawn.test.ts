@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import type { Observation } from "../../mcsdk/src/types.ts";
-import { createImages, KEPT_FRAMES } from "../src/images.ts";
+import { createImages, KEPT_DEATH_FRAMES, KEPT_FRAMES } from "../src/images.ts";
 import { type Death, RESPAWN_DELAY_MS } from "../src/respawn.ts";
 import { World } from "./sim/world.ts";
 import { readTrace, type SimRuntime, simRuntime } from "./support.ts";
@@ -83,24 +83,45 @@ describe("deaths, against the game simulator", () => {
 		expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches.autoRespawn).toBe(false);
 		t.remove();
 	}, 60_000);
+	test("a run that starts on the death screen handles that death too, and a listener that comes after it still hears it", async () => {
+		const world = new World([], { autoRespawnMs: null });
+
+		world.screen = "death";
+		const t = await simRuntime({}, world);
+
+		await until(() => readTrace(t.runtime.layout.trace).some((line) => line.name === "death"));
+		const deaths: Death[] = [];
+
+		t.runtime.deaths.listen((death) => deaths.push(death));
+		expect(world.taps).toEqual(["respawn"]);
+		expect(deaths).toHaveLength(1);
+		expect(deaths[0]?.respawn?.ok).toBe(true);
+		expect((await t.runtime.image(deaths[0]?.frame ?? "")).isOk()).toBe(true);
+		await t.stop();
+	}, 60_000);
 });
 
 const observation = (frame: string): Observation => ({ frame, png: `png of ${frame}`, capturedAt: new Date(0).toISOString(), screen: null, hud: null, slots: [], carried: null });
 
-test("property: a kept frame resolves however many frames are observed after it, while a frame only observed goes after KEPT_FRAMES newer ones", async () => {
+test("property: a death's frame resolves however many frames are observed after it until KEPT_DEATH_FRAMES newer deaths, while a frame only observed goes after KEPT_FRAMES newer ones", async () => {
 	await hegel.testAsync(
 		async (tc) => {
 			const images = createImages(async () => ({ ok: false, reason: "missing" }));
-			const newer = tc.draw(gs.integers({ minValue: 0, maxValue: 3 * KEPT_FRAMES }));
+			const deaths = tc.draw(gs.integers({ minValue: 0, maxValue: 2 * KEPT_DEATH_FRAMES }));
+			const observed = tc.draw(gs.integers({ minValue: 0, maxValue: 2 * KEPT_FRAMES }));
 
 			images.remember(observation("seen"));
 			images.keep(observation("death"));
 
-			for (let n = 0; n < newer; n++) images.remember(observation(`f${n}`));
+			for (let n = 0; n < Math.max(deaths, observed); n++) {
+				if (n < deaths) images.keep(observation(`death-${n}`));
 
-			expect((await images.resolve("death")).isOk()).toBe(true);
-			expect((await images.resolve("seen")).isOk()).toBe(newer < KEPT_FRAMES);
+				if (n < observed) images.remember(observation(`f${n}`));
+			}
+
+			expect((await images.resolve("death")).isOk()).toBe(deaths < KEPT_DEATH_FRAMES);
+			expect((await images.resolve("seen")).isOk()).toBe(observed < KEPT_FRAMES);
 		},
-		{ testCases: 100 },
+		{ testCases: 200 },
 	);
 });

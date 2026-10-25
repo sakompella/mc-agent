@@ -15,7 +15,7 @@ export type Death = { seq: number; at: string; frame: string | null; respawn: Ac
 export type DeathWatch = {
 	events: Pick<EventStream, "read">;
 	observe: () => Promise<Observation | null>;
-	/** Keeps the death screen's frame viewable however many frames are observed after it. */
+	/** Keeps the death screen's frame viewable however many frames are observed after it, until `KEPT_DEATH_FRAMES` newer deaths. */
 	keep: (observation: Observation) => void;
 	/** Presses respawn; null leaves the death screen to agent code. */
 	respawn: (() => Promise<ActionOutcome>) | null;
@@ -23,7 +23,7 @@ export type DeathWatch = {
 	onDeath: (death: Death) => void;
 };
 
-/** Follows the run's event journal from its head and handles each `death` in turn. `stop` resolves once the death being handled, if any, is done. */
+/** Follows the run's event journal from its start, so a run that starts on the death screen handles that death too, and handles each `death` in turn. `stop` resolves once the death being handled, if any, is done. */
 export const watchDeaths = (watch: DeathWatch) => {
 	let watching = true;
 
@@ -40,7 +40,7 @@ export const watchDeaths = (watch: DeathWatch) => {
 	};
 
 	const follow = async (): Promise<void> => {
-		let { cursor } = await watch.events.read(null, 0);
+		let cursor = 0;
 
 		while (watching) {
 			const batch = await watch.events.read(cursor, 1000);

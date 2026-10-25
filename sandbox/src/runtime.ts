@@ -11,7 +11,7 @@ import { type AiOptions, createAi } from "./ai.ts";
 import { startBroker } from "./broker.ts";
 import type { EventStream } from "./events.ts";
 import { createForks, type Forks } from "./fork.ts";
-import { createImages } from "./images.ts";
+import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
 import type { Image, ImageRead } from "./workspace-image.ts";
 import type { ModelImage } from "../../mcsdk/src/ai.ts";
 import { Game } from "./game.ts";
@@ -154,7 +154,7 @@ export type Runtime = {
 	readonly program: Programs;
 	/** The run's event journal, as the broker keeps it. */
 	readonly events: Pick<EventStream, "read">;
-	/** Hears each death once the broker handled it: its kept frame and the respawn press. One listener at a time; null stops it. */
+	/** Hears each death once the broker handled it: its kept frame and the respawn press. One listener at a time; null stops it. The newest `KEPT_DEATH_FRAMES` deaths handled while none listens wait for the next. */
 	readonly deaths: { listen(hear: ((death: Death) => void) | null): void };
 	/** The run's model table, for the main loop's own model; null without an AI configuration. */
 	readonly ai: Pick<AiOptions, "aliases" | "models"> | null;
@@ -319,7 +319,14 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	const images = createImages(async (path) => (await unshareCommand([process.execPath, WORKSPACE_IMAGE, layout.workspace, path])).andThen((text) => Result.try(() => JSON.parse(text) as ImageRead)).unwrapOr<ImageRead>({ ok: false, reason: "unreadable" }));
 	const forks = createForks();
 	let hearDeath: ((death: Death) => void) | null = null;
-	const broker = await startBroker({ forks, images, deaths: { autoRespawn, onDeath: (death) => hearDeath?.(death) }, ai: aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images }), run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
+	let unheard: Death[] = [];
+
+	const onDeath = (death: Death): void => {
+		if (hearDeath === null) unheard = [...unheard, death].slice(-KEPT_DEATH_FRAMES);
+		else hearDeath(death);
+	};
+
+	const broker = await startBroker({ forks, images, deaths: { autoRespawn, onDeath }, ai: aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images }), run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
 
 	if (broker.isErr()) {
 		await game.close();
@@ -400,6 +407,11 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		deaths: {
 			listen: (hear) => {
 				hearDeath = hear;
+
+				if (hear === null) return;
+
+				for (const death of unheard) hear(death);
+				unheard = [];
 			},
 		},
 		ai: aiOptions.value,
