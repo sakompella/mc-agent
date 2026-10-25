@@ -32,6 +32,8 @@ type Probed = {
 	mount_tmpfs: number | null;
 	thread_runs: boolean;
 	subprocess_runs: boolean;
+	tmp_file: { content: string; uid: number };
+	tmp_mode: number;
 	workspace_write: number | null;
 	workspace_entries: string[];
 	docs_write: number | null;
@@ -225,6 +227,13 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 		await stopRun(run);
 	});
 
+	test("the runtime image runs bash, coreutils, findutils, grep, sed and procps", async () => {
+		const ran = await runIn(cli("launch", "--workspace-root", run.dir, "--workspace", run.workspace, "--docs", run.docs, "--sdk", run.sdk, "--socket", run.socketPath, "--image", process.env.LAMO_SANDBOX_BUN_IMAGE ?? "localhost/lamo-sandbox:latest", "--", "bash", "-c", "set -euo pipefail; printf 'shell tools\\n' > /tmp/tools; cat /tmp/tools | grep shell | sed 's/shell/available/'; find /tmp -maxdepth 1 -name tools; ps -o comm= -p $$; sleep 30 & child=$!; pkill -TERM -P $$; wait \"$child\" || test \"$?\" -eq 143"));
+
+		expect(ran.code).toBe(0);
+		expect(ran.stdout.trim().split("\n")).toEqual(["available tools", "/tmp/tools", "bash"]);
+	});
+
 	test("ping goes through the broker socket, and the broker refuses a request kind it does not have", () => {
 		expect(probed.ping).toEqual({ id: "p", ok: true, result: { pong: true } });
 		expect(probed.unknown_kind).toMatchObject({ ok: false, error: { code: "unknown-kind" } });
@@ -288,6 +297,11 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 		const journal = await runIn(["journalctl", "--quiet", "--output=cat", `--since=@${run.startedAt}`, `_UID=${HOST_UID}`]);
 
 		expect(journal.stdout.includes(basename(runDir))).toBe(false);
+	});
+
+	test("/tmp accepts a temporary file owned by the sandbox user and has sticky world-writable permissions", () => {
+		expect(probed.tmp_file).toEqual({ content: "temporary file", uid: 1000 });
+		expect(probed.tmp_mode).toBe(0o1777);
 	});
 
 	test("the root filesystem is read-only", () => {

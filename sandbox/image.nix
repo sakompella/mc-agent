@@ -19,10 +19,19 @@ let
       tag = runtimeImage.tag;
       contents = [
         pkgs.bun
+        pkgs.bash
+        pkgs.coreutils
+        pkgs.findutils
+        pkgs.gnugrep
+        pkgs.gnused
+        pkgs.procps
         sdk
         root
       ]
       ++ contents;
+      extraCommands = ''
+        chmod 1777 tmp
+      '';
       config = {
         User = "1000:1000";
         WorkingDir = "/work";
@@ -38,6 +47,5 @@ in
   runtime = image runtimeImage.name [ ];
   probe = image "localhost/lamo-sandbox-probe" [
     pkgs.python3
-    pkgs.coreutils
   ];
 }

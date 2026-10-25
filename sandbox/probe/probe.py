@@ -6,6 +6,7 @@ import platform
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 
 BROKER = "/run/broker.sock"
@@ -97,6 +98,13 @@ def write_workspace():
         handle.write("written inside the container")
 
 
+def write_tmp():
+    with tempfile.NamedTemporaryFile(dir="/tmp", mode="w+") as handle:
+        handle.write("temporary file")
+        handle.seek(0)
+        return {"content": handle.read(), "uid": os.stat(handle.name).st_uid}
+
+
 def thread_runs():
     ran = []
     worker = threading.Thread(target=lambda: ran.append(True))
@@ -128,6 +136,8 @@ def main(loopback_port):
         "mount_tmpfs": errno_of(mount_tmpfs),
         "thread_runs": thread_runs(),
         "subprocess_runs": subprocess.run(["true"]).returncode == 0,
+        "tmp_file": write_tmp(),
+        "tmp_mode": os.stat("/tmp").st_mode & 0o7777,
         "workspace_write": errno_of(write_workspace),
         "workspace_entries": sorted(os.listdir("/work")),
         "docs_write": errno_of(write_docs),

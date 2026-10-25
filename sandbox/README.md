@@ -64,9 +64,9 @@ nix develop -c bun sandbox/src/cli.ts load "$LAMO/tmp/sandbox-runtime"
 nix develop -c bun sandbox/src/cli.ts load "$LAMO/tmp/sandbox-probe"
 ```
 
-Set the output paths to any writable location if `$LAMO` is unset. The runtime image is `localhost/lamo-sandbox:latest`. `image.json` defines its name and tag for the Nix build, CLI default and liveeval programming agent. The program container tests use the same image. It contains Bun, its library closure and `mcsdk` with its README. It has no Nix executable or system package manager. The launcher mounts the run's recorded SDK and docs over the baked copies so a run uses its recorded revision. The image sets no entrypoint, so the launcher chooses each command.
+Set the output paths to any writable location if `$LAMO` is unset. The runtime image is `localhost/lamo-sandbox:latest`. `image.json` defines its name and tag for the Nix build, CLI default and liveeval programming agent. The program container tests use the same image. It contains Bun, bash, coreutils, findutils, grep, sed, procps, their library closures and `mcsdk` with its README. `/tmp` has mode 1777 and is writable by the sandbox user in the container's temporary filesystem; the root stays read-only. It has no Nix executable or system package manager. The launcher mounts the run's recorded SDK and docs over the baked copies so a run uses its recorded revision. The image sets no entrypoint, so the launcher chooses each command.
 
-`localhost/lamo-sandbox-probe:latest` adds Python and coreutils for the syscall probe. Only the isolation tests use it; jobs and the REPL use the smaller runtime image. `LAMO_SANDBOX_BUN_IMAGE` and `LAMO_SANDBOX_TEST_IMAGE` can override the corresponding test images. Image names use a fixed local tag; rebuild and load after changing the pin. SDK changes take effect through the run's read-only mounts without an image rebuild.
+`localhost/lamo-sandbox-probe:latest` adds Python for the syscall probe. Only the isolation tests use it; jobs and the REPL use the smaller runtime image. `LAMO_SANDBOX_BUN_IMAGE` and `LAMO_SANDBOX_TEST_IMAGE` can override the corresponding test images. Image names use a fixed local tag; rebuild and load after changing the pin. SDK changes take effect through the run's read-only mounts without an image rebuild.
 
 ## program run
 
