@@ -14,7 +14,7 @@ const PROTOCOL = 2;
 type Refusal = { code: string; message: string; field?: string };
 
 /** Every request this SDK sends, without its id. */
-type Request = LogRequest | ForkRequest | AiRequest | ({ kind: "events.read" } & EventsArgs) | ({ kind: "hello"; protocol: number } & Hello) | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | { kind: "stop" } | InteractRequest | { kind: "control.status" | "control.take" | "control.release" };
+type Request = LogRequest | ForkRequest | AiRequest | ({ kind: "events.read" } & EventsArgs) | ({ kind: "hello"; protocol: number } & Hello) | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | ({ kind: "papercut" } & Papercut) | { kind: "stop" } | InteractRequest | { kind: "control.status" | "control.take" | "control.release" };
 
 type GameAction = Extract<Request, { kind: "move" | "look" | "say" | "stop" | "interact" | "gui.click" }>;
 
@@ -44,6 +44,9 @@ export type Core = InteractCore & {
 		status(): Promise<Outcome<ControlStatus>>;
 	};
 };
+
+/** A papercut report: what got in the way in the SDK or the harness (at most 500 characters), what was expected and what happened (at most 4000 each), and how to see it again (at most 8000). */
+export type Papercut = { summary: string; expected: string; happened: string; reproduce?: string };
 
 export type Mcsdk = { readonly log: Log; readonly core: Core; readonly waitFor: WaitFor } & ReturnType<typeof aiMembers> & { readonly reflex: ReturnType<typeof reflexMember>; readonly mind: ReturnType<typeof mindMember> };
 
@@ -244,6 +247,14 @@ export const connectAs = (socketPath: string, scope: () => Scope): Mcsdk => {
 	});
 
 	return sdk;
+};
+
+/** Files a papercut report over a connection of its own, which says `hello` in its `hello`. For the `papercut` command; not part of `mcsdk`. */
+export const filePapercut = async (socketPath: string, hello: Hello, report: Papercut): Promise<Outcome<{ recorded: true }>> => {
+	const answer = await brokerConnection(socketPath, () => hello).exchange({ kind: "papercut", ...report });
+
+	// SAFETY: the broker answers a papercut with `{ recorded: true }`, and `hello` checked it speaks this protocol.
+	return answer.ok ? { ok: true, value: answer.result as { recorded: true } } : { ok: false, error: plumbingErrorOf(answer.error, []) };
 };
 
 /** The SDK as one execution, which says `hello` in its `hello`. */

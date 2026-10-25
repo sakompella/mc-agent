@@ -13,6 +13,7 @@ import { type Death, watchDeaths } from "./respawn.ts";
 import {
 	type ActionOutcome,
 	type GameAction,
+	type Papercut,
 	PROTOCOL_VERSION,
 	LOG_LIMITS,
 	parseRuntimeRequest,
@@ -31,14 +32,14 @@ const MAX_LINE_CHARS = 64 * 1024;
 
 /**
  * One connection from the sandbox that said `hello`: a process the agent started, or one REPL evaluation. `span` is the execution's span; every request of the execution hangs under it.
- * `parent` and `program` are what the process said of itself in `hello`; `source` names the program's source as a blob.
+ * `claimedParent` and `program` are what the process said of itself in `hello`, claims from inside the sandbox that only label the trace; `source` names the program's source as a blob.
  */
-type Execution = { id: string; span: string; parent: string | null; program: string | null; source: string | null; startedAt: string; ended: boolean; socket: Socket; said: number; modelCalls: Set<Promise<unknown>> };
+type Execution = { id: string; span: string; claimedParent: string | null; program: string | null; source: string | null; startedAt: string; ended: boolean; socket: Socket; said: number; modelCalls: Set<Promise<unknown>> };
 
 type Connection = { socket: Socket; execution: Execution | null };
 
-/** One answer and how its trace line reads. `parent` is the span a runtime request hangs under; `line` is the whole trace line of a request that is one. */
-type Answered<Results> = { response: Response<Results>; kind: TraceLine["kind"]; name: string; status: TraceLine["status"]; attrs: Record<string, Json>; parent?: string | null; line?: Omit<TraceLine, "run"> };
+/** One answer and how its trace line reads. `line` is the whole trace line of a request that is one. */
+type Answered<Results> = { response: Response<Results>; kind: TraceLine["kind"]; name: string; status: TraceLine["status"]; attrs: Record<string, Json>; line?: Omit<TraceLine, "run"> };
 
 export type BrokerOptions = {
 	run: string;
@@ -49,14 +50,16 @@ export type BrokerOptions = {
 	trace: Trace;
 	game: Game;
 	ai?: Ai;
-	/** The frames and workspace images AI calls and the main loop may name; the broker remembers each frame it observes. */
+	/** The frames and workspace images AI calls may name; the broker remembers each frame it observes. */
 	images?: Images;
 	forks?: Forks;
 	/** Watch for deaths: keep each death screen's frame, trace the death, press respawn after a short delay when `autoRespawn` is on, and tell `onDeath`. */
 	deaths?: { autoRespawn: boolean; onDeath: (death: Death) => void };
 	/** Stores a program's source once and names it, for the execution's trace span. Without it the source is not kept. */
 	blob?: (text: string) => string;
-	/** Hears each execution start, with the parent it named, each move of who may send input (either may be none), and each take of control from its holder. */
+	/** Keeps a papercut report where nothing in the sandbox can read it, stamped with the execution that filed it and the report's span, with the parent its execution claimed beside the stamp. */
+	papercut: (report: Papercut, stamp: { execution: string; span: string }, claimed: { parent: string | null }) => void;
+	/** Hears each execution start, with the parent it claimed, each move of who may send input (either may be none), and each take of control from its holder. */
 	executions?: { started: (execution: string, parent: string | null) => void; controlMoved: (from: string | null, to: string | null) => void; controlTaken: (from: string, by: string) => void };
 	now?: () => Date;
 };
@@ -146,7 +149,6 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		taken: (from, by) => options.executions?.controlTaken(from.id, by.id),
 	});
 
-	let mainSaid = 0;
 	const logUsage = { records: 0, bytes: 0 };
 
 	const reserveLog = (text: string): boolean => {
@@ -200,13 +202,13 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 			if (request.protocol !== PROTOCOL_VERSION) return refused(id, { code: "bad-request", message: `this broker speaks protocol ${PROTOCOL_VERSION}`, field: "/protocol" }, "hello");
 			const source = request.program?.source ?? null;
-			const started: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), parent: request.parent ?? null, program: request.program?.path ?? null, source: source === null ? null : (options.blob?.(source) ?? null), startedAt: now().toISOString(), ended: false, socket, said: 0, modelCalls: new Set() };
+			const started: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), claimedParent: request.parent ?? null, program: request.program?.path ?? null, source: source === null ? null : (options.blob?.(source) ?? null), startedAt: now().toISOString(), ended: false, socket, said: 0, modelCalls: new Set() };
 
 			executions.set(started.id, started);
 			connection.execution = started;
-			options.executions?.started(started.id, started.parent);
+			options.executions?.started(started.id, started.claimedParent);
 
-			return { response: ok<"hello">({ run, execution: started.id, protocol: PROTOCOL_VERSION }), kind: "event", name: "hello", status: "ok", attrs: { parent: started.parent, program: started.program } };
+			return { response: ok<"hello">({ run, execution: started.id, protocol: PROTOCOL_VERSION }), kind: "event", name: "hello", status: "ok", attrs: { claimedParent: started.claimedParent, program: started.program } };
 		}
 
 		if (execution === null) return refused(id, { code: "not-bound", message: "send hello first" }, request.kind);
@@ -282,6 +284,14 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				return { response: ok<"say">(outcome), kind: "game-action", name: request.kind, status: outcomeStatus(outcome), attrs: { request: id, text: request.text, ...outcomeAttrs(outcome) } };
 			}
 
+			case "papercut": {
+				const { id: _id, kind: _kind, ...report } = request;
+
+				options.papercut(report, { execution: execution.id, span }, { parent: execution.claimedParent });
+
+				return { response: ok<"papercut">({ recorded: true }), kind: "papercut", name: request.kind, status: "ok", attrs: { summary: request.summary } };
+			}
+
 			case "move":
 			case "look":
 			case "stop":
@@ -320,7 +330,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		await control.revoke(execution);
 		execution.socket.end(`${JSON.stringify(refusalOf(null, { code: "execution-ended", message: "this execution has ended" }))}\n`);
 		await Promise.all(execution.modelCalls);
-		write({ execution: execution.id, span: execution.span, parent: execution.parent, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: { program: execution.program, source: execution.source, spendUsd: options.ai?.spentOn(execution.id) ?? 0 } });
+		write({ execution: execution.id, span: execution.span, parent: execution.claimedParent, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: { program: execution.program, source: execution.source, spendUsd: options.ai?.spentOn(execution.id) ?? 0 } });
 	};
 
 	const answerRuntime = async (request: RuntimeRequest): Promise<Answered<RuntimeResults>> => {
@@ -349,12 +359,6 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				// SAFETY: the line was parsed from JSON, so its attributes are JSON.
 				return { response: { id, ok: true, result: { span: line.span } }, kind: line.kind, name: line.name, status: line.status, attrs: {}, line: { ...line, attrs: line.attrs as Record<string, Json> } };
 			}
-
-			case "say": {
-				const outcome = await game.say(`main.say${++mainSaid}`, request.text);
-
-				return { response: { id, ok: true, result: outcome }, kind: "game-action", name: "say", status: outcomeStatus(outcome), attrs: { text: request.text, ...outcomeAttrs(outcome) }, parent: request.parent };
-			}
 		}
 	};
 
@@ -362,7 +366,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		const start = now().toISOString();
 		const request = parseRuntimeRequest(line);
 		const answered = request.isOk() ? await answerRuntime(request.value) : refused<RuntimeResults>(request.error.id, refusalFields(request.error), "request");
-		const traced = write(answered.line ?? { execution: null, span: spanId(), parent: answered.parent ?? null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs });
+		const traced = write(answered.line ?? { execution: null, span: spanId(), parent: null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs });
 		const response = traced || answered.line === undefined ? answered.response : refusalOf(answered.response.id, { code: "trace-failed", message: "the trace file could not be written" });
 
 		return `${JSON.stringify(response)}\n`;

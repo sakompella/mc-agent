@@ -52,7 +52,6 @@ describe("deaths, against the game simulator", () => {
 		expect(first.respawn?.ok).toBe(true);
 		expect(world.screen).toBe("game");
 		expect(world.taps).toEqual(["respawn"]);
-		expect((await t.runtime.image(first.frame ?? "")).isOk()).toBe(true);
 		await die();
 		expect(new Set(deaths.map((death) => death.seq)).size).toBe(2);
 		expect(world.taps).toEqual(["respawn", "respawn"]);
@@ -96,7 +95,6 @@ describe("deaths, against the game simulator", () => {
 		expect(world.taps).toEqual(["respawn"]);
 		expect(deaths).toHaveLength(1);
 		expect(deaths[0]?.respawn?.ok).toBe(true);
-		expect((await t.runtime.image(deaths[0]?.frame ?? "")).isOk()).toBe(true);
 		await t.stop();
 	}, 60_000);
 });

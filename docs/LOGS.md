@@ -36,7 +36,7 @@ Privileged data (positions, telemetry, the scene) is in the evaluator's files an
 | Part | Holds |
 |---|---|
 | `workspace/` | What the agent's code wrote. The only part mounted into the sandbox (read-write, at `/work`). Its files belong to the container user, a subordinate uid, so read them with `podman unshare`. |
-| `control/` | `broker.sock`, `runtime.sock` and `trace.jsonl`: one line per span or event (tool call, execution, model call, game action, observation, log, PaperCut report), each with run, execution, span and parent ids. Never mounted, and written only by the broker. |
+| `control/` | `broker.sock`, `runtime.sock` and `trace.jsonl`: one line per span or event (tool call, execution, model call, game action, observation, log, papercut report), each with run, execution, span and parent ids. Never mounted, and written only by the broker. |
 | `records/` | `manifest.json` (`status` `running`, then `finished` with the end time and outcome), `sdk/` and `docs/` (the SDK the run used and its generated docs, mounted read-only), `jobs/<job>.json`, `blobs/<sha256>` (model bodies, job sources and output), `papercut.jsonl`, `rate-limits.jsonl` (the rate-limit pause's `rate-limit-wait`, `rate-limit-resume` and `rate-limit-give-up` lines, which the evaluator follows; `sandbox/README.md`, "Rate limits"), and `workspace/`, the workspace copied at the end without its symlinks, FIFOs, sockets and devices. An `agent` run adds `session.sqlite`, the main loop's pi-durable store, and `conversation.txt`, its conversation as text. Both stay. |
 
 `run-viewer/` shows these runs, live or replayed. `tools/logs_archive.py` reads a run's top-level `manifest.json`, so it neither converts nor packs these runs. The evaluator's records of a run go under a separate root named by the same run id, never below the runs root and never mounted (#77). `liveeval` uses `logs/programming-runs/` as the runs root and keeps its own files in `logs/runs/<run-id>/` (`LIVE_TESTS.md`, "The agent").
@@ -60,7 +60,7 @@ Every early-game run leaves `run.json`: one record in a versioned shape that sta
 | `validity` | `status` (`ok`, or `rate-limited`: not a valid score), paused time, the unresumed wait, rate-limited calls and the agent's outcome. |
 | `usage` | Cost, tokens and the counts of the trace and records. `null` for a human. |
 | `recordings` | The summaries of the server's telemetry and of the client frames. |
-| `files`, `evaluator_files` | Paths relative to the run directory of the result, the agent's manifest, trace, conversation, session, jobs, blobs, PaperCut log, rate-limit log and workspace copy, and the client frames' index, for each that exists; and the names of everything in the evaluator's run directory. |
+| `files`, `evaluator_files` | Paths relative to the run directory of the result, the agent's manifest, trace, conversation, session, jobs, blobs, papercut log, rate-limit log and workspace copy, and the client frames' index, for each that exists; and the names of everything in the evaluator's run directory. |
 
 Version identity is canonical: every number is hashed as a float, so a cap of 300 and 300.0 are one task version, and maps are hashed with sorted keys, so model tables or switches in another order are one setting.
 

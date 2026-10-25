@@ -8,7 +8,7 @@ import { Value } from "typebox/value";
 import { systemClock } from "../src/bridge/clock.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
-import { connect } from "../../mcsdk/src/client.ts";
+import { connect, filePapercut } from "../../mcsdk/src/client.ts";
 import { startBroker } from "../src/broker.ts";
 import { Game, programmingBridgePort } from "../src/game.ts";
 import { BridgePort } from "../src/bridge/bridge-port.ts";
@@ -51,7 +51,7 @@ test("programming observe requests the source frame; the controller keeps its de
 	const run = tempRun("source-frame-");
 	const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
 	const game = new Game(programmingBridgePort(options), systemClock);
-	const broker = (await startBroker({ run: "source-frame", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game })).unwrap();
+	const broker = (await startBroker({ run: "source-frame", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game , papercut: () => undefined })).unwrap();
 
 	try {
 		const sdk = connect(run.layout.socket);
@@ -225,6 +225,26 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 		expect(await sdk.core.say("said without control")).toMatchObject({ ok: true });
 		expect(run.sim.chat.sent.at(-1)?.text).toBe("said without control");
+	});
+
+	test("property: a papercut's stamp is the broker's, whatever parent its execution claims; the claim is recorded apart, needs no control, and a report out of its bounds is BadArgument", async () => {
+		const report = { summary: "walk has no way to say how far", expected: "a distance", happened: "only Applied" };
+
+		await hegel.testAsync(async (tc) => {
+			const claimed = tc.draw(gs.optional(gs.text({ alphabet: "abcdef-0123456789", minSize: 1, maxSize: 64 })));
+			const before = run.papercuts.length;
+
+			expect(await filePapercut(run.layout.socket, claimed === null ? {} : { parent: claimed }, report)).toEqual({ ok: true, value: { recorded: true } });
+			const filed = run.papercuts.at(-1);
+			const traced = run.lines().filter((line) => line.kind === "papercut").at(-1);
+			const execution = run.lines().find((line) => line.name === "hello" && line.execution === filed?.stamp.execution);
+
+			expect(run.papercuts.length).toBe(before + 1);
+			expect(filed).toEqual({ report, stamp: { execution: expect.stringMatching(/^x-/), span: traced?.span ?? "" }, claimed: { parent: claimed ?? null } });
+			expect(traced).toMatchObject({ execution: filed?.stamp.execution, parent: execution?.parent, status: "ok", attrs: { summary: report.summary } });
+			expect(execution?.attrs.claimedParent).toBe(claimed ?? null);
+		}, { testCases: 20 });
+		expect(await filePapercut(run.layout.socket, {}, { ...report, summary: "x".repeat(501) })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "summary" } });
 	});
 
 	test("a take preempts the holder: its hold is cancelled, its next action gets NoControl, and the take names it", async () => {
@@ -423,7 +443,7 @@ describe("the broker's sockets", () => {
 		chmodSync(open, 0o755);
 		const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
 		const game = new Game(new GameSim({ clock: systemClock, world: new World() }), systemClock);
-		const started = await startBroker({ run: "r", socketPath: join(open, "broker.sock"), runtimeSocketPath: run.layout.runtimeSocket, trace, game });
+		const started = await startBroker({ run: "r", socketPath: join(open, "broker.sock"), runtimeSocketPath: run.layout.runtimeSocket, trace, game , papercut: () => undefined });
 
 		expect(started.isErr()).toBe(true);
 		trace.close();

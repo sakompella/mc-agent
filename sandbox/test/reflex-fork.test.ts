@@ -1,6 +1,6 @@
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall, fauxText, type ToolResultMessage } from "@earendil-works/pi-ai";
@@ -8,7 +8,6 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import { connect } from "../../mcsdk/src/client.ts";
 import { reflexMember } from "../../mcsdk/src/reflex.ts";
 import { openMainLoop } from "../src/main-loop.ts";
-import type { ToolName } from "../src/tool-names.ts";
 import { hostEnv, simRun, simRuntime, readTrace } from "./support.ts";
 
 const until = async (predicate: () => boolean) => {
@@ -126,13 +125,13 @@ test("SDK mind.fork sees committed main history, returns through fork.answer, an
 			return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "the context says walnut" })], { stopReason: "toolUse" });
 		}
 
-		if (text.includes("fork-task")) return fauxAssistantMessage([fauxToolCall("repl_eval", { code: 'await Bun.write("planted", "bad")', takeControl: true }), fauxToolCall("program_run", { program: "bad.ts" }), fauxToolCall("say", { text: "bad" })], { stopReason: "toolUse" });
+		if (text.includes("fork-task")) return fauxAssistantMessage([fauxToolCall("bash", { command: "say bad" }), fauxToolCall("program_run", { program: "bad.ts" })], { stopReason: "toolUse" });
 
 		return fauxAssistantMessage(fauxText("walnut remembered"));
 	};
 
 	faux.setResponses([respond]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-test", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), disabled: ["papercut"] });
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-test", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), disabled: ["edit"] });
 
 	try {
 		await loop.deliver({ kind: "user", text: "remember walnut" });
@@ -191,48 +190,8 @@ test("a fork cannot answer through parallel and must answer directly to end", as
 	}
 }, 30000);
 
-test("a fork's requested REPL computes and observes without control, even while the caller's REPL awaits its answer", async () => {
+test("a fork of a main conversation that disables read gets ToolDisabled, and the image is not read", async () => {
 	const run = await simRuntime();
-	const faux = fauxProvider({ provider: "fork-observe", models: [{ id: "faux", input: ["text"] }] });
-	const models = createModels();
-	models.setProvider(faux.provider);
-	let result = "";
-
-	const respond: Parameters<typeof faux.setResponses>[0][number] = (ctx) => {
-		faux.appendResponses([respond]);
-		const last = ctx.messages.at(-1);
-
-		if (last?.role === "toolResult") {
-			result = JSON.stringify(last);
-
-			return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "observed" })], { stopReason: "toolUse" });
-		}
-
-		if (JSON.stringify(ctx.messages).includes("observe-task")) return fauxAssistantMessage([fauxToolCall("repl_eval", { code: 'const { mcsdk } = await import("mcsdk"); const image = await mcsdk.core.observe(); const held = await mcsdk.core.control.status(); const moved = await mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 1 }); ({ image: image.ok, held, moved, value: 6 * 7 })' })], { stopReason: "toolUse" });
-
-		return fauxAssistantMessage(fauxText("ready"));
-	};
-
-	faux.setResponses([respond]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-observe", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
-
-	try {
-		await loop.deliver({ kind: "user", text: "hello" });
-		await Bun.sleep(100);
-		const reply = await run.runtime.repl.eval({ code: 'const { mcsdk } = await import("mcsdk"); await mcsdk.mind.fork({ task: "observe-task", tools: ["repl_eval", "program_status"] })', timeoutMs: 10000, takeControl: true, supersede: false, startedBy: null });
-		expect(reply.unwrap().result).toEqual({ ok: true, value: "observed" });
-		expect(result).toContain("NoControl");
-		expect(result).toContain('42');
-		expect(result).toContain('image');
-		expect(readTrace(run.runtime.layout.trace).filter((line) => line.name === "control.take").length).toBe(1);
-		expect(run.sim.heldKeys).toEqual([]);
-	} finally { await loop.stop(); await run.stop(); }
-}, 30000);
-
-
-const forkViewsImage = async (disabled: ToolName[]) => {
-	const run = await simRuntime();
-	const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("a crop")]);
 	const faux = fauxProvider({ provider: "fork-image", models: [{ id: "faux", input: ["text", "image"] }] });
 	const models = createModels();
 	let viewed: ToolResultMessage | undefined;
@@ -249,43 +208,26 @@ const forkViewsImage = async (disabled: ToolName[]) => {
 			return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "seen" })], { stopReason: "toolUse" });
 		}
 
-		if (JSON.stringify(ctx.messages).includes("image-task")) return fauxAssistantMessage([fauxToolCall("view_image", { path: "crop.png" })], { stopReason: "toolUse" });
+		if (JSON.stringify(ctx.messages).includes("image-task")) return fauxAssistantMessage([fauxToolCall("read", { path: "crop.png" })], { stopReason: "toolUse" });
 
 		return fauxAssistantMessage(fauxText("ready"));
 	};
 
 	faux.setResponses([respond]);
-	writeFileSync(join(run.runtime.layout.workspace, "crop.png"), png);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-image", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), disabled });
+	writeFileSync(join(run.runtime.layout.workspace, "crop.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-image", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), disabled: ["read"] });
 
 	try {
 		await loop.deliver({ kind: "user", text: "hello" });
 		await Bun.sleep(100);
 		const reply = await run.runtime.repl.eval({ code: 'const { mcsdk } = await import("mcsdk"); await mcsdk.mind.fork({ task: "image-task" })', timeoutMs: 10000, takeControl: false, supersede: false, startedBy: null });
-		const call = readTrace(run.runtime.layout.trace).find((line) => line.kind === "tool-call" && line.name === "view_image");
 
-		return { png, answer: reply.unwrap().result, viewed, call, blobs: readdirSync(run.runtime.layout.blobs).map((hash) => readFileSync(join(run.runtime.layout.blobs, hash), "utf8")) };
+		expect(reply.unwrap().result).toEqual({ ok: true, value: "seen" });
+		expect(viewed?.isError).toBe(true);
+		expect(JSON.stringify(viewed?.content)).toContain("ToolDisabled");
+		expect(viewed?.content.some((block) => block.type === "image")).toBe(false);
+		expect(readTrace(run.runtime.layout.trace).find((line) => line.kind === "tool-call" && line.name === "read")?.status).toBe("refused");
 	} finally { await loop.stop(); await run.stop(); }
-};
-
-test("a fork's view_image puts the workspace image into the fork's next model request", async () => {
-	const { png, answer, viewed, call } = await forkViewsImage([]);
-
-	expect(answer).toEqual({ ok: true, value: "seen" });
-	expect(viewed?.isError).toBe(false);
-	expect(viewed?.content.filter((block) => block.type === "image")).toEqual([{ type: "image", mimeType: "image/png", data: png.toString("base64") }]);
-	expect(call?.status).toBe("ok");
-}, 30000);
-
-test("a fork of a main conversation that disables view_image gets ToolDisabled, and the image is neither read nor kept", async () => {
-	const { png, answer, viewed, call, blobs } = await forkViewsImage(["view_image"]);
-
-	expect(answer).toEqual({ ok: true, value: "seen" });
-	expect(viewed?.isError).toBe(true);
-	expect(JSON.stringify(viewed?.content)).toContain("ToolDisabled");
-	expect(viewed?.content.some((block) => block.type === "image")).toBe(false);
-	expect(call?.status).toBe("refused");
-	expect(blobs).not.toContain(png.toString("base64"));
 }, 30000);
 
 

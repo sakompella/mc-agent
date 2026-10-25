@@ -8,7 +8,7 @@ import { World } from "./sim/world.ts";
 import { connect, type Mcsdk } from "../../mcsdk/src/client.ts";
 import { type Broker, startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
-import { PROTOCOL_VERSION } from "../src/protocol.ts";
+import { type Papercut, PROTOCOL_VERSION } from "../src/protocol.ts";
 import { Result } from "better-result";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { type Container, imageRef, LAUNCHER_STATE, podmanEnv, Refused, SDK_MOUNT, stateDirAt, WORKSPACE_MOUNT, writeConfigDir } from "../src/launcher.ts";
@@ -107,7 +107,10 @@ export const rawExecution = async (socketPath: string, hello: Record<string, Jso
 	return { ...connection, execution: (answer.result as { execution: string }).execution };
 };
 
-/** `control` connects a new execution that has taken control; `runtime` sends one runtime request. */
+/** A papercut report as the broker handed it on, with its stamp. */
+export type PapercutFiled = { report: Papercut; stamp: { execution: string; span: string }; claimed: { parent: string | null } };
+
+/** `control` connects a new execution that has taken control; `runtime` sends one runtime request; `papercuts` are the reports the broker handed on. */
 export type SimRun = ReturnType<typeof tempRun> & {
 	sim: GameSim;
 	world: World;
@@ -115,6 +118,7 @@ export type SimRun = ReturnType<typeof tempRun> & {
 	trace: TraceFile;
 	control: () => Promise<Mcsdk>;
 	runtime: (request: Record<string, Json>) => Promise<Record<string, Json>>;
+	papercuts: PapercutFiled[];
 	lines: () => TraceLine[];
 	stop: () => Promise<void>;
 };
@@ -129,7 +133,8 @@ export const simRun = async (world: World = new World()): Promise<SimRun> => {
 
 	(await game.start()).unwrap();
 	const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
-	const broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game })).unwrap();
+	const papercuts: PapercutFiled[] = [];
+	const broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, papercut: (report, stamp, claimed) => papercuts.push({ report, stamp, claimed }) })).unwrap();
 	let asked = 0;
 	const runtime = (request: Record<string, Json>) => ask(run.layout.runtimeSocket, JSON.stringify({ id: `rt${++asked}`, ...request }));
 
@@ -147,6 +152,7 @@ export const simRun = async (world: World = new World()): Promise<SimRun> => {
 			return sdk;
 		},
 		runtime,
+		papercuts,
 		lines: () => readTrace(run.layout.trace),
 		stop: async () => {
 			await broker.stop();
@@ -202,13 +208,13 @@ export const SIM_ABOUT: RunAbout = { harness: "program-run", objective: "a test"
 /** `stop` stops the runtime and removes the run; `remove` only removes it, after a test stopped the runtime itself to read what it left. */
 export type SimRuntime = { root: string; sim: GameSim; runtime: Runtime; started: Started[]; write: (program: string, source: string) => void; stop: () => Promise<void>; remove: () => void };
 
-/** A runtime whose REPL and jobs are host processes, against the game simulator playing `world` in real time, with the model table, route variables and switches in `more`. Programs import `mcsdk` through a `node_modules` beside the run. */
-export const simRuntime = async (more: Partial<Pick<RuntimeOptions, "aiConfig" | "env" | "about" | "rateLimitPolicy" | "onRateLimit" | "autoRespawn">> = {}, world: World = new World()): Promise<SimRuntime> => {
+/** A runtime whose REPL and jobs are host processes, against the game simulator playing `world` in real time, with the model table, route variables and switches in `more`, and every frame `framePng` when given. Programs import `mcsdk` through a `node_modules` beside the run. */
+export const simRuntime = async (more: Partial<Pick<RuntimeOptions, "aiConfig" | "env" | "about" | "rateLimitPolicy" | "onRateLimit" | "autoRespawn">> = {}, world: World = new World(), framePng?: Uint8Array): Promise<SimRuntime> => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
 
 	mkdirSync(join(root, "node_modules"));
 	symlinkSync(MCSDK_DIR, join(root, "node_modules", "mcsdk"));
-	const sim = new GameSim({ clock: systemClock, world });
+	const sim = new GameSim({ clock: systemClock, world, framePng });
 
 	void sim.start();
 	const started: Started[] = [];

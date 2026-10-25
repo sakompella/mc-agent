@@ -41,12 +41,14 @@ let
     ''
   );
   sdk = pkgs.runCommand "mcsdk" { } ''
-    mkdir -p $out/node_modules/mcsdk $out/docs
-    cp -r ${../mcsdk}/src ${../mcsdk}/package.json $out/node_modules/mcsdk/
+    mkdir -p $out/node_modules/mcsdk $out/docs $out/bin
+    cp -r ${../mcsdk}/src ${../mcsdk}/commands ${../mcsdk}/package.json $out/node_modules/mcsdk/
     cp ${../mcsdk}/README.md $out/docs/README.md
+    ln -s /node_modules/mcsdk/commands/papercut.ts $out/bin/papercut
   '';
   root = pkgs.runCommand "sandbox-root" { } ''
-    mkdir -p $out/etc $out/tmp $out/run $out/var/tmp $out/work
+    mkdir -p $out/etc $out/tmp $out/run $out/var/tmp $out/work $out/usr/bin
+    ln -s ${pkgs.coreutils}/bin/env $out/usr/bin/env
     echo 'sandbox:x:1000:1000::/work:/bin/false' > $out/etc/passwd
     echo 'sandbox:x:1000:' > $out/etc/group
     touch $out/etc/hosts
