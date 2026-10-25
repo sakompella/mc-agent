@@ -223,6 +223,20 @@ export class ModControl {
 		return Result.ok({ generation: raw.value.generation, installedAt: bridgeInstant(raw.value.fencedAtMs) });
 	}
 
+	/** Ends control session `session` if it is still the bridge's, which releases its keys; one that ended already or was replaced by a newer one is left alone. */
+	async release(session: ControlSessionId): PortResult<"released" | "not-held"> {
+		const response = await this.request("/control/release", { session });
+
+		if (response.isErr()) return Result.err(response.error);
+		const raw = await Result.tryPromise(() => response.value.json());
+
+		if (raw.isErr()) return this.error("release unreadable");
+
+		if (Value.Check(ControlRefusal, raw.value)) return Result.ok("not-held");
+
+		return response.value.ok && Value.Check(Type.Object(Stamp), raw.value) ? Result.ok("released") : this.error("release refused or unreadable");
+	}
+
 	async status(): PortResult<InputStatus> {
 		const response = await this.request("/control/status");
 

@@ -15,7 +15,7 @@ export type TraceLine = {
 	name: string;
 	start: string;
 	end: string | null;
-	status: "ok" | "refused" | "error" | "unknown";
+	status: "ok" | "refused" | "error" | "unknown" | "interrupted";
 	attrs: Record<string, Json>;
 };
 

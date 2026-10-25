@@ -678,6 +678,18 @@ export class BridgePort implements GamePortV2 {
 		return Result.ok({ generation: this.generation, installedAt: bridgeInstant(installedAt) });
 	}
 
+	/**
+	 * Ends another process's control session `session` if it still holds control, so its keys are released: `not-held` when it ended or a newer session replaced it, which is left alone.
+	 * A mod without control routes has no sessions to end: its holds lapse at their own `hold_ms`.
+	 */
+	async releaseSession(session: ControlSessionId): PortResult<"released" | "not-held" | "no-control-routes"> {
+		const control = await this.probeControl();
+
+		if (control.isErr()) return Result.err(control.error);
+
+		return this.native ? this.native.release(session) : Result.ok("no-control-routes");
+	}
+
 	async readChat(after: number): PortResult<ChatRead> {
 		const answer = await this.get(`/chat?after=${after}`);
 

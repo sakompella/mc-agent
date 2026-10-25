@@ -16,10 +16,12 @@ import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
 import type { ImageRead } from "./workspace-image.ts";
 import { Game } from "./game.ts";
 import { prepareKnowledge } from "./knowledge.ts";
-import { imageId, type ImageRef, type Refused, unshare } from "./launcher.ts";
+import { imageId, type ImageRef, type Refused, runLabel, unshare } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
 import { LOG_LIMITS, type Papercut, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
 import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
+import { type HostLaunch, type HostRecord, processStart, writeHostRecord } from "./reconcile.ts";
+import { runSteps, type StepFailure } from "./steps.ts";
 import type { Death } from "./respawn.ts";
 import { type Json, openTraceFile, spanId } from "./trace.ts";
 
@@ -38,7 +40,7 @@ const KNOWLEDGE = resolve(import.meta.dir, "knowledge.ts");
 const WORKSPACE_IMAGE = resolve(import.meta.dir, "workspace-image.ts");
 
 /**
- * One run's directory, below the runs root: the workspace (the only part mounted read-write), the control area (the broker's sockets and the trace, never mounted)
+ * One run's directory, below the runs root: the workspace (the only part mounted read-write), the control area (the broker's sockets, the trace and the host record, never mounted)
  * and the agent records: the manifest, the SDK the run used and its documentation (each mounted read-only), a record per bash command, blobs named by their sha256,
  * the papercut log, the main loop's session store and its text export, the rate-limit pause lines the evaluator follows, and the workspace as the run left it.
  */
@@ -65,6 +67,7 @@ export const runLayout = (runsRoot: string, run: string) => {
 		forkSocket: join(dir, "control", "fork.sock"),
 		runtimeSocket: join(dir, "control", "runtime.sock"),
 		trace: join(dir, "control", "trace.jsonl"),
+		host: join(dir, "control", "host.json"),
 	};
 };
 
@@ -117,8 +120,9 @@ export type InspectImage = (image: ImageRef) => Promise<Result<string, Refused>>
  * `rateLimitPolicy` bounds the waits of the run's rate-limit pause, and `onRateLimit` hears when the pause has held input back, when it ended and when it was given up on.
  * `autoRespawn` (default on) has the broker press respawn shortly after each death; off, agent code presses it itself.
  * `knowledgeSeed` names a directory whose `skills` and `wiki` folders fill the workspace's own, copied as root of the containers' user namespace; without it they start empty.
+ * `host` is what the host record keeps of how the run was launched, for `reconcile`; without it the record names no bridge.
  */
-export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; unshare?: Unshare; inspectImage?: InspectImage; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>; autoRespawn?: boolean; knowledgeSeed?: string };
+export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; unshare?: Unshare; inspectImage?: InspectImage; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>; autoRespawn?: boolean; knowledgeSeed?: string; host?: HostLaunch };
 
 /** The runtime of one run: its directory, the broker the sandbox's executions talk to, and what the main loop needs beside them. */
 export type Runtime = {
@@ -134,8 +138,11 @@ export type Runtime = {
 	readonly ai: Pick<AiOptions, "aliases" | "models"> | null;
 	/** Writes a span or event of the main loop into the run's trace, through the broker. */
 	trace(line: Extract<RuntimeRequest, { kind: "trace.write" }>["line"]): Promise<void>;
-	/** Keeps a copy of the workspace in the records, stops the broker and finishes the manifest with `outcome`. Call it once nothing runs in the sandbox. */
-	stop(outcome?: Json): Promise<void>;
+	/**
+	 * Keeps a copy of the workspace in the records, stops the broker and finishes the manifest with `outcome` and the failed steps: `failures`, the caller's, and its own. Each step runs whatever became of the others.
+	 * Answers every failure; a second call answers what the first did. Call it once nothing runs in the sandbox.
+	 */
+	stop(outcome?: Json, failures?: readonly StepFailure[]): Promise<StepFailure[]>;
 };
 
 /** One request on the runtime socket. */
@@ -173,6 +180,9 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	});
 
 	if (made.isErr()) return fail(`cannot make the run directory ${layout.dir}: ${String(made.error)}`);
+	let host: HostRecord = { ...(options.host ?? { bridge: null, liveevalSet: null }), pid: process.pid, pidStart: processStart(process.pid), containers: runLabel(layout.dir), controlSession: null };
+
+	writeHostRecord(layout.host, host);
 	const unshareCommand: Unshare = options.unshare ?? ((command) => unshare(command));
 
 	const seeded =
@@ -206,10 +216,11 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		pause: options.rateLimitPolicy ?? RATE_LIMIT_POLICY,
 		objective: about.objective,
 		outcome: null,
+		stopFailures: [],
 	};
 
-	const finish = (outcome: Json): void => {
-		manifest = { ...manifest, status: "finished", endedAt: new Date().toISOString(), outcome };
+	const finish = (outcome: Json, stopFailures: readonly StepFailure[] = []): void => {
+		manifest = { ...manifest, status: "finished", endedAt: new Date().toISOString(), outcome, stopFailures };
 		writeManifest(layout.manifest, manifest);
 	};
 
@@ -266,6 +277,9 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		return failed(`the game's control session: ${started.error.message}`);
 	}
 
+	host = { ...host, controlSession: game.controlSession };
+	writeHostRecord(layout.host, host);
+
 	// SAFETY: workspace-image.ts prints one ImageRead as JSON.
 	const images = createImages(async (path) => (await unshareCommand([process.execPath, WORKSPACE_IMAGE, layout.workspace, path])).andThen((text) => Result.try(() => JSON.parse(text) as ImageRead)).unwrapOr<ImageRead>({ ok: false, reason: "unreadable" }));
 	const forks = createForks();
@@ -302,6 +316,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	}
 
 	let asked = 0;
+	let stopping: Promise<StepFailure[]> | null = null;
 	const id = (): string => `rt${++asked}`;
 	// SAFETY: adding the id to a request of kind K without its id gives back a request of kind K; the spread of a union loses that pairing.
 	const ask = <K extends RuntimeRequest["kind"]>(request: Omit<Extract<RuntimeRequest, { kind: K }>, "id">) => askRuntime<K>(layout.runtimeSocket, { id: id(), ...request } as Extract<RuntimeRequest, { kind: K }>);
@@ -339,11 +354,18 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		},
 		ai: aiOptions.value,
 		trace: writeTrace,
-		stop: async (outcome = null) => {
-			await saveWorkspace();
-			await broker.value.stop();
-			trace.value.close();
-			finish(outcome);
-		},
+		stop: (outcome = null, failures = []) =>
+			(stopping ??= (async () => {
+				const own = await runSteps([
+					{ name: "workspace copy", run: saveWorkspace },
+					{ name: "broker", run: broker.value.stop },
+					{ name: "trace", run: () => trace.value.close() },
+				]);
+
+				const all = [...failures, ...own];
+				const written = await runSteps([{ name: "manifest", run: () => finish(outcome, all) }]);
+
+				return [...all, ...written];
+			})()),
 	});
 };

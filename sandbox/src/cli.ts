@@ -1,4 +1,5 @@
 import { readFileSync, realpathSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { Result } from "better-result";
 import { systemClock } from "./bridge/clock.ts";
@@ -8,23 +9,28 @@ import { type BadSpec, brokerSocketAt, hostPath, imageRef, launch, loadImage, ty
 import { DEFAULT_AI_CONFIG, runAgent } from "./agent.ts";
 import { TOOL_NAMES, type ToolName } from "./main-loop.ts";
 import { runProgram } from "./program.ts";
-import { newRunId } from "./runtime.ts";
+import { reconcile } from "./reconcile.ts";
+import { newRunId, runLayout } from "./runtime.ts";
+import type { StepFailure } from "./steps.ts";
 import { hardenedText, pinTag } from "./seccomp.ts";
 import sandboxImage from "../image.json";
 
 const USAGE = `usage:
   bun src/cli.ts seccomp           print the hardened seccomp profile
   bun src/cli.ts seccomp-pin TAG   vendor the profile of a containers/common tag and write the pin
-  bun src/cli.ts program run --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--ai-config FILE] [--player NAME] [--server ADDRESS] [--no-auto-respawn] PROGRAM.ts
+  bun src/cli.ts program run --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--ai-config FILE] [--player NAME] [--server ADDRESS] [--no-auto-respawn] [--liveeval-set NAME] PROGRAM.ts
                                    make the run DIR/ID, start the broker on the bridge at URL with the token in FILE,
                                    and run PROGRAM.ts with bun run in a sandbox container until it ends; exit with its status.
                                    The program takes control itself (mcsdk.core.takeControl()) before it acts.
                                    The broker presses respawn a second after each death unless --no-auto-respawn
-  bun src/cli.ts agent --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--ai-config FILE] [--model ALIAS] [--seconds N] [--max-pause-minutes M] [--run-id ID] [--player NAME] [--server ADDRESS] [--disable-tool NAME]... [--no-auto-respawn] [--seed-knowledge DIR] OBJECTIVE...
+  bun src/cli.ts agent --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--ai-config FILE] [--model ALIAS] [--seconds N] [--max-pause-minutes M] [--run-id ID] [--player NAME] [--server ADDRESS] [--disable-tool NAME]... [--no-auto-respawn] [--seed-knowledge DIR] [--liveeval-set NAME] OBJECTIVE...
                                    run the programming agent on OBJECTIVE for N seconds of play (default 600), its main loop on the model
                                    ALIAS of FILE (default main; without FILE, main is claude-opus-5-5 on claude);
                                    each line on stdin reaches it as a user message. Paused for rate limits for M minutes in all
-                                   (default 15), it ends as rate-limited
+                                   (default 15), it ends as rate-limited. --liveeval-set names the evaluator's set, for reconcile
+  bun src/cli.ts reconcile RUN_DIR  settle a run whose runtime died: end its control session if it still holds the bridge, remove its containers,
+                                   mark its open bash commands and executions and its running manifest interrupted, and print the arena restore
+                                   when liveeval started it (--liveeval-set). Safe to run again. Refuses while the runtime lives
   bun src/cli.ts launch --workspace-root DIR --workspace DIR --docs DIR --sdk DIR --socket PATH --image IMAGE [-- COMMAND...]
                                    run COMMAND in a sandbox container; exit with its status.
                                    DIR for --workspace must be a real directory below --workspace-root: podman
@@ -54,6 +60,7 @@ const { positionals, values } = parseArgs({
 		"disable-tool": { type: "string", multiple: true, default: [] },
 		"no-auto-respawn": { type: "boolean", default: false },
 		"seed-knowledge": { type: "string" },
+		"liveeval-set": { type: "string" },
 	},
 });
 
@@ -64,6 +71,15 @@ const failed = (message: string): number => {
 
 	return 1;
 };
+
+/** Prints each cleanup step that failed, and answers the exit status: 1 if one did, else `code`. */
+const reportFailures = (failures: readonly StepFailure[], code: number): number => {
+	for (const { step, message } of failures) console.error(`cleanup step failed: ${step}: ${message}`);
+
+	return failures.length > 0 ? 1 : code;
+};
+
+const hostOf = (bridge: string, tokenFile: string) => ({ bridge: { url: bridge, tokenFile: realpathSync(tokenFile) }, liveevalSet: values["liveeval-set"] ?? null });
 
 const specOf = (): Result<SandboxSpec, BadSpec> =>
 	workspaceUnder(values["workspace-root"] ?? "", values.workspace ?? "").andThen((workspace) =>
@@ -107,16 +123,16 @@ const runProgramCommand = async (): Promise<number> => {
 	const port = programmingBridgePort({ baseUrl: bridge, token: token.value, clock: systemClock, onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })) });
 	const run = values["run-id"] ?? newRunId(new Date(), "program");
 
-	const ran = await runProgram({ runsRoot: realpathSync(runsRoot), run, program, image: image.value, port, clock: systemClock, set: { player: values.player ?? null, server: values.server ?? null, client: bridge }, autoRespawn: !values["no-auto-respawn"], aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")) }, (kill) => {
+	const ran = await runProgram({ runsRoot: realpathSync(runsRoot), run, program, image: image.value, port, clock: systemClock, set: { player: values.player ?? null, server: values.server ?? null, client: bridge }, host: hostOf(bridge, tokenFile), autoRespawn: !values["no-auto-respawn"], aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")) }, (kill) => {
 		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, kill);
 	});
 
 	if (ran.isErr()) return failed(ran.error.message);
-	const { layout, code, infrastructure } = ran.value;
+	const { layout, code, infrastructure, failures } = ran.value;
 
 	console.error(`run ${run}: ${layout.dir}; exit ${code}${infrastructure === null ? "" : `; ${JSON.stringify(infrastructure)}`}; trace ${layout.trace}`);
 
-	return code;
+	return reportFailures(failures, code);
 };
 
 const runAgentCommand = async (): Promise<number> => {
@@ -143,7 +159,7 @@ const runAgentCommand = async (): Promise<number> => {
 	const run = values["run-id"] ?? newRunId(new Date(), "agent");
 	const set = { player: values.player ?? null, server: values.server ?? null, client: bridge };
 
-	const ran = await runAgent({ runsRoot: realpathSync(runsRoot), run, image: image.value, port, clock: systemClock, aiConfig: aiConfig === undefined ? DEFAULT_AI_CONFIG : JSON.parse(readFileSync(aiConfig, "utf8")), objective, model: values.model, seconds, rateLimitPolicy: { ...RATE_LIMIT_POLICY, maxPauseMs: maxPauseMinutes * 60_000 }, autoRespawn: !values["no-auto-respawn"], knowledgeSeed: values["seed-knowledge"], set, disabled: disabled.filter((name): name is ToolName => name !== undefined) }, ({ deliver, stop }) => {
+	const ran = await runAgent({ runsRoot: realpathSync(runsRoot), run, image: image.value, port, clock: systemClock, aiConfig: aiConfig === undefined ? DEFAULT_AI_CONFIG : JSON.parse(readFileSync(aiConfig, "utf8")), objective, model: values.model, seconds, rateLimitPolicy: { ...RATE_LIMIT_POLICY, maxPauseMs: maxPauseMinutes * 60_000 }, autoRespawn: !values["no-auto-respawn"], knowledgeSeed: values["seed-knowledge"], set, host: hostOf(bridge, tokenFile), disabled: disabled.filter((name): name is ToolName => name !== undefined) }, ({ deliver, stop }) => {
 		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stop);
 		void (async () => {
 			for await (const line of console) if (line.trim() !== "") await deliver({ kind: "user", text: line.trim() });
@@ -153,7 +169,24 @@ const runAgentCommand = async (): Promise<number> => {
 	if (ran.isErr()) return failed(ran.error.message);
 	console.error(`run ${run}: ${ran.value.layout.dir}; ended: ${ran.value.outcome.ended}; trace ${ran.value.layout.trace}`);
 
-	return 0;
+	return reportFailures(ran.value.failures, 0);
+};
+
+const runReconcile = async (runDir: string | undefined): Promise<number> => {
+	if (runDir === undefined) return failed(USAGE);
+	const real = Result.try(() => realpathSync(runDir));
+
+	if (real.isErr()) return failed(`no run directory ${runDir}`);
+	const settled = await reconcile(runLayout(dirname(real.value), basename(real.value)));
+
+	if (settled.isErr()) return failed("running" in settled.error ? `the run's runtime is still alive (pid ${settled.error.running}); stop it first` : settled.error.message);
+	const { failures, restore, ...done } = settled.value;
+
+	console.log(JSON.stringify(done));
+
+	if (restore !== null) console.error(`liveeval started this run: unless its evaluator restored the arena, run from the repo root: ${restore}`);
+
+	return reportFailures(failures, 0);
 };
 
 const runLaunch = async (): Promise<number> => {
@@ -189,6 +222,8 @@ const run = (): Promise<number> | number => {
 			return runProgramCommand();
 		case "agent":
 			return runAgentCommand();
+		case "reconcile":
+			return runReconcile(rest[0]);
 		case "launch":
 			return runLaunch();
 		case "load":
