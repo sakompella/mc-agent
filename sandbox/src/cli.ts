@@ -111,9 +111,9 @@ const runProgramCommand = async (): Promise<number> => {
 	});
 
 	if (ran.isErr()) return failed(ran.error.message);
-	const { layout, code } = ran.value;
+	const { layout, code, infrastructure } = ran.value;
 
-	console.error(`run ${run}: ${layout.dir}; exit ${code}; trace ${layout.trace}`);
+	console.error(`run ${run}: ${layout.dir}; exit ${code}${infrastructure === null ? "" : `; ${JSON.stringify(infrastructure)}`}; trace ${layout.trace}`);
 
 	return code;
 };
