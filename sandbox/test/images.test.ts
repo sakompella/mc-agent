@@ -74,7 +74,7 @@ describe("observe with pixels, against a simulator serving a chosen picture", ()
 
 		(await game.start()).unwrap();
 		trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
-		broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game })).unwrap();
+		broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game , papercut: () => undefined })).unwrap();
 		sdk = connect(run.layout.socket);
 	});
 

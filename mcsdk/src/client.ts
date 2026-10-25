@@ -14,7 +14,7 @@ const PROTOCOL = 2;
 type Refusal = { code: string; message: string; field?: string };
 
 /** Every request this SDK sends, without its id. */
-type Request = LogRequest | ForkRequest | AiRequest | ({ kind: "events.read" } & EventsArgs) | ({ kind: "hello"; protocol: number } & Hello) | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | { kind: "stop" } | InteractRequest | { kind: "control.status" | "control.take" | "control.release" };
+type Request = LogRequest | ForkRequest | AiRequest | ({ kind: "events.read" } & EventsArgs) | ({ kind: "hello"; protocol: number } & Hello) | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | ({ kind: "papercut" } & Papercut) | { kind: "stop" } | InteractRequest | { kind: "control.status" | "control.take" | "control.release" };
 
 type GameAction = Extract<Request, { kind: "move" | "look" | "say" | "stop" | "interact" | "gui.click" }>;
 
@@ -45,7 +45,16 @@ export type Core = InteractCore & {
 	};
 };
 
-export type Mcsdk = { readonly log: Log; readonly core: Core; readonly waitFor: WaitFor } & ReturnType<typeof aiMembers> & { readonly reflex: ReturnType<typeof reflexMember>; readonly mind: ReturnType<typeof mindMember> };
+/** A papercut report: what got in the way in the SDK or the harness (at most 500 characters), what was expected and what happened (at most 4000 each), and how to see it again (at most 8000). */
+export type Papercut = { summary: string; expected: string; happened: string; reproduce?: string };
+
+export type Mcsdk = {
+	readonly log: Log;
+	readonly core: Core;
+	readonly waitFor: WaitFor;
+	/** Files a papercut report for the user, stamped by the broker with the run and this execution. Reports cannot be read back. */
+	papercut(report: Papercut): Promise<Outcome<{ recorded: true }>>;
+} & ReturnType<typeof aiMembers> & { readonly reflex: ReturnType<typeof reflexMember>; readonly mind: ReturnType<typeof mindMember> };
 
 /** What an execution says of itself in `hello`: the span it hangs under, and the path and source of the program it runs. */
 export type Hello = { parent?: string; program?: { path: string; source: string | null } };
@@ -232,6 +241,12 @@ export const connectAs = (socketPath: string, scope: () => Scope): Mcsdk => {
 	const sdk: Mcsdk = Object.freeze({
 		core: Object.freeze(core),
 		log: logMember((request) => current().exchange(request)),
+		papercut: async (report: Papercut) => {
+			const answer = await call({ kind: "papercut", ...report });
+
+			// SAFETY: the broker answers a papercut with `{ recorded: true }`, and `hello` checked it speaks this protocol.
+			return answer.ok ? { ok: true as const, value: answer.result as { recorded: true } } : answer;
+		},
 		waitFor: createWaitFor(events, core.observe),
 		...ai,
 		reflex: Object.freeze(reflexMember(core, ai.decision)),

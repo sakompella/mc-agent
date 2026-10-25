@@ -13,6 +13,7 @@ import { type Death, watchDeaths } from "./respawn.ts";
 import {
 	type ActionOutcome,
 	type GameAction,
+	type Papercut,
 	PROTOCOL_VERSION,
 	LOG_LIMITS,
 	parseRuntimeRequest,
@@ -37,8 +38,8 @@ type Execution = { id: string; span: string; parent: string | null; program: str
 
 type Connection = { socket: Socket; execution: Execution | null };
 
-/** One answer and how its trace line reads. `parent` is the span a runtime request hangs under; `line` is the whole trace line of a request that is one. */
-type Answered<Results> = { response: Response<Results>; kind: TraceLine["kind"]; name: string; status: TraceLine["status"]; attrs: Record<string, Json>; parent?: string | null; line?: Omit<TraceLine, "run"> };
+/** One answer and how its trace line reads. `line` is the whole trace line of a request that is one. */
+type Answered<Results> = { response: Response<Results>; kind: TraceLine["kind"]; name: string; status: TraceLine["status"]; attrs: Record<string, Json>; line?: Omit<TraceLine, "run"> };
 
 export type BrokerOptions = {
 	run: string;
@@ -49,13 +50,15 @@ export type BrokerOptions = {
 	trace: Trace;
 	game: Game;
 	ai?: Ai;
-	/** The frames and workspace images AI calls and the main loop may name; the broker remembers each frame it observes. */
+	/** The frames and workspace images AI calls may name; the broker remembers each frame it observes. */
 	images?: Images;
 	forks?: Forks;
 	/** Watch for deaths: keep each death screen's frame, trace the death, press respawn after a short delay when `autoRespawn` is on, and tell `onDeath`. */
 	deaths?: { autoRespawn: boolean; onDeath: (death: Death) => void };
 	/** Stores a program's source once and names it, for the execution's trace span. Without it the source is not kept. */
 	blob?: (text: string) => string;
+	/** Keeps a papercut report where nothing in the sandbox can read it, with the execution that filed it, the report's span and the execution's parent. */
+	papercut: (report: Papercut, stamp: { execution: string; span: string; parent: string | null }) => void;
 	/** Hears each execution start, with the parent it named, each move of who may send input (either may be none), and each take of control from its holder. */
 	executions?: { started: (execution: string, parent: string | null) => void; controlMoved: (from: string | null, to: string | null) => void; controlTaken: (from: string, by: string) => void };
 	now?: () => Date;
@@ -146,7 +149,6 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		taken: (from, by) => options.executions?.controlTaken(from.id, by.id),
 	});
 
-	let mainSaid = 0;
 	const logUsage = { records: 0, bytes: 0 };
 
 	const reserveLog = (text: string): boolean => {
@@ -282,6 +284,14 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				return { response: ok<"say">(outcome), kind: "game-action", name: request.kind, status: outcomeStatus(outcome), attrs: { request: id, text: request.text, ...outcomeAttrs(outcome) } };
 			}
 
+			case "papercut": {
+				const { id: _id, kind: _kind, ...report } = request;
+
+				options.papercut(report, { execution: execution.id, span, parent: execution.parent });
+
+				return { response: ok<"papercut">({ recorded: true }), kind: "papercut", name: request.kind, status: "ok", attrs: { summary: request.summary } };
+			}
+
 			case "move":
 			case "look":
 			case "stop":
@@ -349,12 +359,6 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				// SAFETY: the line was parsed from JSON, so its attributes are JSON.
 				return { response: { id, ok: true, result: { span: line.span } }, kind: line.kind, name: line.name, status: line.status, attrs: {}, line: { ...line, attrs: line.attrs as Record<string, Json> } };
 			}
-
-			case "say": {
-				const outcome = await game.say(`main.say${++mainSaid}`, request.text);
-
-				return { response: { id, ok: true, result: outcome }, kind: "game-action", name: "say", status: outcomeStatus(outcome), attrs: { text: request.text, ...outcomeAttrs(outcome) }, parent: request.parent };
-			}
 		}
 	};
 
@@ -362,7 +366,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		const start = now().toISOString();
 		const request = parseRuntimeRequest(line);
 		const answered = request.isOk() ? await answerRuntime(request.value) : refused<RuntimeResults>(request.error.id, refusalFields(request.error), "request");
-		const traced = write(answered.line ?? { execution: null, span: spanId(), parent: answered.parent ?? null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs });
+		const traced = write(answered.line ?? { execution: null, span: spanId(), parent: null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs });
 		const response = traced || answered.line === undefined ? answered.response : refusalOf(answered.response.id, { code: "trace-failed", message: "the trace file could not be written" });
 
 		return `${JSON.stringify(response)}\n`;

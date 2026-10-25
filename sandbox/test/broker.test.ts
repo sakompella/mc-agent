@@ -51,7 +51,7 @@ test("programming observe requests the source frame; the controller keeps its de
 	const run = tempRun("source-frame-");
 	const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
 	const game = new Game(programmingBridgePort(options), systemClock);
-	const broker = (await startBroker({ run: "source-frame", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game })).unwrap();
+	const broker = (await startBroker({ run: "source-frame", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game , papercut: () => undefined })).unwrap();
 
 	try {
 		const sdk = connect(run.layout.socket);
@@ -225,6 +225,21 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 		expect(await sdk.core.say("said without control")).toMatchObject({ ok: true });
 		expect(run.sim.chat.sent.at(-1)?.text).toBe("said without control");
+	});
+
+	test("a papercut is handed on stamped with its execution and the parent it named, needs no control, and a report out of its bounds is BadArgument", async () => {
+		const sdk = connect(run.layout.socket, { parent: "bash-span" });
+		const report = { summary: "walk has no way to say how far", expected: "a distance", happened: "only Applied" };
+
+		expect(await sdk.papercut(report)).toEqual({ ok: true, value: { recorded: true } });
+		expect(await sdk.papercut({ ...report, summary: "x".repeat(501) })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "summary" } });
+		const filed = run.papercuts.at(-1);
+		const traced = run.lines().find((line) => line.kind === "papercut");
+
+		expect(run.papercuts.filter((cut) => cut.summary === report.summary)).toHaveLength(1);
+		expect(filed).toEqual({ ...report, execution: expect.any(String), span: expect.any(String), parent: "bash-span" });
+		expect(traced?.span).toBe(filed?.span ?? "");
+		expect(traced).toMatchObject({ execution: filed?.execution, status: "ok", attrs: { summary: report.summary } });
 	});
 
 	test("a take preempts the holder: its hold is cancelled, its next action gets NoControl, and the take names it", async () => {
@@ -423,7 +438,7 @@ describe("the broker's sockets", () => {
 		chmodSync(open, 0o755);
 		const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
 		const game = new Game(new GameSim({ clock: systemClock, world: new World() }), systemClock);
-		const started = await startBroker({ run: "r", socketPath: join(open, "broker.sock"), runtimeSocketPath: run.layout.runtimeSocket, trace, game });
+		const started = await startBroker({ run: "r", socketPath: join(open, "broker.sock"), runtimeSocketPath: run.layout.runtimeSocket, trace, game , papercut: () => undefined });
 
 		expect(started.isErr()).toBe(true);
 		trace.close();

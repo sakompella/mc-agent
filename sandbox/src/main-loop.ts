@@ -1,11 +1,12 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { Context, JsonValue } from "@earendil-works/chord";
-import type { AssistantMessage, ImageContent, Message, Models } from "@earendil-works/pi-ai";
-import { type CompactionPolicy, createRegistry, defineDoc, defineExtension, defineTool, GenerationTask, Harness, hook, type ModelRef, type Storage, type ConversationId, type ToolExecutionApi, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
+import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
+import { type CompactionPolicy, createRegistry, defineDoc, defineExtension, defineTool, GenerationTask, Harness, hook, type ModelRef, type Storage, type ConversationId, type ToolExecutionApi, type ToolExecutionResult, type ToolRegistration, ToolTask } from "@earendil-works/pi-durable";
+import { createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import { Result } from "better-result";
 import { writeFileSync } from "node:fs";
 import { Value } from "typebox/value";
-import { type Static, type TSchema, Type } from "typebox";
+import { type Static, type TObject, type TSchema, type TString, Type } from "typebox";
 import type { GameEvent } from "../../mcsdk/src/events.ts";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bash.ts";
@@ -36,7 +37,7 @@ const PARALLEL_CONTENT = Type.Union([Type.Object({ type: Type.Literal("text"), t
 export type MainLoopEvent = { kind: "user"; text: string } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "job-ended"; record: JobRecord } | { kind: "bash-ended"; record: EndedBash } | { kind: "env-restarted"; restart: number } | { kind: "death"; death: Death };
 
 const deathText = ({ frame, respawn }: Death): string => {
-	const seen = frame === null ? "You died. No frame of the death screen was kept." : `You died. The death screen is frame ${frame}; view_image shows it.`;
+	const seen = frame === null ? "You died. No frame of the death screen was kept." : `You died. The death screen is frame ${frame}.`;
 
 	const pressed = respawn === null ? "Auto-respawn is off: the death screen stays until your code presses respawn." : respawn.ok ? "The runtime pressed respawn." : `The runtime's respawn press failed: ${respawn.error.kind}.`;
 
@@ -75,8 +76,8 @@ const json = <T,>(value: T): string => JSON.stringify(value, null, 1);
 const statusText = ({ record, stdout, stderr, log }: JobStatus): string => json({ record, stdout, stderr, log: log.map((line) => ({ event: line.name, fields: line.attrs, at: line.start })) });
 
 /**
- * The system prompt: what the agent can do, and nothing on how to do it well (ADR-0042). The tools describe themselves; this names the
- * sandbox, the SDK, its documentation, the workspace, the model aliases and the events.
+ * The system prompt: what the agent can do, and nothing on how to do it well (ADR-0042). It lists the tools and the commands and says where the
+ * documentation is; the tools describe themselves. It names the sandbox, the SDK, the workspace, the model aliases and the events.
  */
 export const systemPrompt = (options: { player: string | null; aliases: Readonly<Record<string, { kind: "llm" | "decision" }>> }): string => {
 	const aliases = Object.entries(options.aliases);
@@ -84,16 +85,18 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 
 	return [
 		`You are a player in Minecraft${options.player === null ? "" : `, named ${options.player}`}. You act in the game by writing and running TypeScript.`,
-		"Your code runs in a sandbox with no network. It imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its documentation is at /docs in the sandbox: README.md, and the package's declarations with their doc comments in api/. Code can read them.",
-		"The workspace is /work. What you write there stays for the whole run. REPL imports resolve as from a file in /work, and programs are .ts files there.",
+		"Your tools are read, write, edit and bash, which act in a sandbox with no network, and parallel, which runs several tool calls at once. read shows a PNG, JPEG, GIF or WebP file as an image.",
+		"The workspace is /work. What you write there stays for the whole run. A program is a .ts file there, run with `bun run` from bash.",
+		"Code imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its documentation is at /docs in the sandbox: README.md, and the package's declarations with their doc comments in api/.",
+		"One command is on the sandbox's PATH beside the shell's: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` files a papercut report for the user about something in the SDK or the harness that got in your way. You cannot read reports back.",
 		`Model aliases for mcsdk.llm.generate: ${named("llm")}. For mcsdk.decision.query: ${named("decision")}.`,
 		"While you work, events arrive as user messages: messages from the user, chat messages from the game, the end of each job and of each bash command that answered running, a restart of the sandbox environment, and each death.",
-		`Each individual call's result text is cut at ${MAX_RESULT_CHARS} characters. A parallel result combines those bounded results.`,
+		`A bash or program tool result is cut at ${MAX_RESULT_CHARS} characters.`,
 	].join("\n\n");
 };
 
-/** What a tool call answers: the text the model gets and the images after it, whether it went well, and the attributes of its trace span. */
-type ToolDone = { text: string; images?: ImageContent[]; ok: boolean; attrs?: Record<string, Json> };
+/** What a tool call answers: the text the model gets, whether it went well, and the attributes of its trace span. */
+type ToolDone = { text: string; ok: boolean; attrs?: Record<string, Json> };
 
 /** A sandbox environment that says whether it has ended: its container crashed or was cleaned up. */
 export type SandboxEnv = ExecutionEnv & { readonly closed: boolean };
@@ -108,7 +111,7 @@ export type MainLoopOptions = {
 	instructions: string;
 	/** The tools disabled in the main conversation. */
 	disabled: readonly ToolName[];
-	/** Starts the main conversation's sandbox environment, where `bash` runs: at open, and again at the next use after one ended. `stop` cleans up the newest. */
+	/** Starts the main conversation's sandbox environment, where `bash`, `read`, `write` and `edit` act: at open, and again at the next use after one ended. `stop` cleans up the newest. */
 	startEnv: () => Promise<SandboxEnv>;
 	/** How long `bash` waits before it answers `running`; `BASH_WAIT_MS` unless given. */
 	bashWaitMs?: number;
@@ -117,7 +120,7 @@ export type MainLoopOptions = {
 export type MainLoop = {
 	/** Puts an event into the main conversation. It steers a run in progress, or starts one. */
 	deliver(event: MainLoopEvent): Promise<void>;
-	/** Stops the event intake and the conversation, cancelling an evaluation it runs, and writes the conversation's text export into the records. */
+	/** Stops the event intake and the conversation, killing a bash command it waits on, and writes the conversation's text export into the records. */
 	stop(): Promise<void>;
 };
 
@@ -133,7 +136,7 @@ const exportLines = (message: Message): string[] => {
 };
 
 /**
- * The programming agent's main loop (ADR-0042): one durable pi-durable conversation whose tools run code in the runtime's REPL and jobs.
+ * The programming agent's main loop (ADR-0042): one durable pi-durable conversation whose tools act in its sandbox environment and run jobs.
  * User messages, chat from the game, job ends and deaths are put into it as events while jobs run. A before-tool hook applies the conversation's tool policy.
  * Every reply is a `turn` line of the trace and every tool call a `tool-call` line under it; an evaluation or a job hangs under the call that started it.
  */
@@ -156,11 +159,30 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 
 		await runtime.trace({ execution: null, span, parent, kind: "tool-call", name: tool, start, end: new Date().toISOString(), status: done.ok ? "ok" : "error", attrs: done.attrs ?? {} });
 
-		return { output: [{ type: "text", text: clip(done.text) }, ...(done.images ?? [])], isError: !done.ok };
+		return { output: [{ type: "text", text: clip(done.text) }], isError: !done.ok };
 	};
 
 	const tool = <P extends TSchema>(name: ToolName, description: string, parameters: P, run: (args: Static<P>, span: string, context: Context, api: ToolExecutionApi) => Promise<ToolDone>) =>
 		defineTool({ name, description, parameters, execute: (args: Static<P>, api, context) => traced(name, (span) => run(args, span, context, api), api.conversationId) });
+
+	/** One of pi's file tools as pi-durable ships it, each call traced as a tool-call span with the path it named. */
+	const fileTool = <P extends TObject<{ path: TString }>, D extends JsonValue>(registration: ToolRegistration<P, D>): ToolRegistration<P, D> => ({
+		...registration,
+		execute: async (args, api, context) => {
+			const start = new Date().toISOString();
+			let ok = false;
+
+			try {
+				const result = await registration.execute(args, api, context);
+
+				ok = result.isError !== true;
+
+				return result;
+			} finally {
+				await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? turn, kind: "tool-call", name: registration.name, start, end: new Date().toISOString(), status: ok ? "ok" : "error", attrs: { path: args.path } });
+			}
+		},
+	});
 
 	let open = true;
 
@@ -231,6 +253,9 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 
 	const tools = [
 		parallelTool,
+		fileTool(createReadTool()),
+		fileTool(createWriteTool()),
+		fileTool(createEditTool()),
 		tool(
 			"bash",
 			`Runs a bash command in /work in the sandbox and waits up to ${waitS} s. A command that ends by then answers with its exit code and the tail of its output. One still running answers \`running, id N\`, and its end (exit code and output tail) arrives later as a message. \`async: true\` answers \`running, id N\` at once. A command's whole output goes to /work/.bash/N.log, which you can read while it runs. A command owns every process it starts: whatever it leaves running when it ends is killed, so start long-running work as its own command with \`async: true\`, not with \`&\`. Stop a command with kill or pkill. \`timeout\` (seconds) ends the command after that long.`,
@@ -244,20 +269,6 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 				const { status } = answer.record.end;
 
 				return { text: endedText(answer.record), ok: status.kind === "exited" && status.code === 0, attrs: { bash: record.id, running: false } };
-			},
-		),
-		tool(
-			"repl_eval",
-			"Evaluates TypeScript in the persistent REPL in the sandbox; what an evaluation declares stays for the next. `await` and `import` work. Returns { ok, result (the last expression as JSON), logs, error, elapsedMs, activeActions }. Only one evaluation runs at a time: another is refused unless it supersedes the running one. An evaluation holds control of the player only with takeControl, which preempts a job that holds it, until the next evaluation starts.",
-			Type.Object({ code: Type.String({ minLength: 1 }), timeoutMs: Type.Optional(Type.Integer({ minimum: 1, maximum: 600_000, description: "default 30000" })), takeControl: Type.Optional(Type.Boolean({ description: "default false" })), supersede: Type.Optional(Type.Boolean({ description: "default false" })) }),
-			async (args, span, { abortSignal }, api) => {
-				const repl = forkRepls.get(api.conversationId) ?? runtime.repl;
-				const cancel = () => void repl.cancel();
-
-				abortSignal?.addEventListener("abort", cancel);
-				const answered = await repl.eval({ code: args.code, timeoutMs: args.timeoutMs ?? 30_000, takeControl: args.takeControl ?? false, supersede: args.supersede ?? false, startedBy: span }).finally(() => abortSignal?.removeEventListener("abort", cancel));
-
-				return answered.isOk() ? { text: json(answered.value), ok: true, attrs: { ok: answered.value.ok, error: answered.value.error?.kind ?? null } } : { text: answered.error.message, ok: false };
 			},
 		),
 		tool(
@@ -291,37 +302,6 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 				return record === null ? { text: `no job ${args.job}`, ok: false } : { text: json(record), ok: true, attrs: { job: args.job, state: record.state } };
 			},
 		),
-		tool(
-			"papercut",
-			"Files a PaperCut report for the user: something in the SDK or the harness got in your way (a confusing interface, a missing affordance, a suspected bug). It is stamped with the run and where you were. You cannot read reports back.",
-			Type.Object({ summary: Type.String({ minLength: 1, maxLength: 500 }), expected: Type.String({ minLength: 1, maxLength: 4000 }), happened: Type.String({ minLength: 1, maxLength: 4000 }), reproduce: Type.Optional(Type.String({ maxLength: 8000 })) }),
-			async (args, span) => {
-				await runtime.papercut({ summary: args.summary, expected: args.expected, happened: args.happened, reproduce: args.reproduce ?? null }, { execution: null, span: spanId(), parent: span });
-
-				return { text: "recorded", ok: true };
-			},
-		),
-		tool(
-			"view_image",
-			"Shows you one image: a PNG or JPEG file in the workspace (path, relative to /work or absolute below it, at most 3 MiB) or one of the run's 128 newest frames (frame, the frame id of an observation). Give exactly one of path and frame.",
-			Type.Object({ path: Type.Optional(Type.String({ minLength: 1 })), frame: Type.Optional(Type.String({ minLength: 1 })) }),
-			async (args): Promise<ToolDone> => {
-				const ref = args.path === undefined ? args.frame : args.frame === undefined ? { path: args.path } : undefined;
-
-				if (ref === undefined) return { text: "BadArgument: give exactly one of path and frame", ok: false };
-				const image = await runtime.image(ref);
-
-				if (image.isErr()) return { text: `${image.error.code === "unknown-frame" ? "UnknownFrame" : `BadImage (${image.error.reason})`}: ${image.error.message}`, ok: false, attrs: { error: image.error.reason ?? image.error.code } };
-				const { mimeType, data, blob } = image.value;
-
-				return { text: args.path ?? `frame ${args.frame}`, images: [{ type: "image", mimeType, data }], ok: true, attrs: { blob, mimeType } };
-			},
-		),
-		tool("say", "Sends one chat message as the player. It needs no control. Returns that the input was applied, or a plumbing error.", Type.Object({ text: Type.String({ minLength: 1, maxLength: 256 }) }), async (args, span) => {
-			const said = await runtime.say(args.text, span);
-
-			return said.isOk() ? { text: json(said.value), ok: said.value.ok } : { text: said.error.message, ok: false };
-		}),
 	];
 
 	const answerTool = defineTool({

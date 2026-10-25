@@ -15,7 +15,7 @@ export type { ReflexArgs, ReflexEnd, ReflexOutcome } from "./reflex.ts";
 
 export type { ForkArgs } from "./mind.ts";
 
-export type { Core, Mcsdk } from "./client.ts";
+export type { Core, Mcsdk, Papercut } from "./client.ts";
 
 /**
  * The whole SDK as one object. `mcsdk.core` is the plumbing. In the sandbox it talks to the broker at `/run/broker.sock` (or `MCSDK_BROKER`)

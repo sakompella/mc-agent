@@ -12,13 +12,12 @@ import { startBroker } from "./broker.ts";
 import type { EventStream } from "./events.ts";
 import { createForks, type Forks } from "./fork.ts";
 import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
-import type { Image, ImageRead } from "./workspace-image.ts";
-import type { ModelImage } from "../../mcsdk/src/ai.ts";
+import type { ImageRead } from "./workspace-image.ts";
 import { Game } from "./game.ts";
 import { type BlobRef, type Programs, startPrograms } from "./jobs.ts";
 import { type BadSpec, brokerSocketAt, type Container, hostPath, type ImageRef, launch, type ParentSpan, parentSpan, type Refused, type SandboxSpec, unshare, workspaceUnder } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
-import { LOG_LIMITS, type ActionOutcome, type Refusal, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
+import { LOG_LIMITS, type Papercut, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
 import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
 import { type Repl, startRepl } from "./repl.ts";
 import type { Death } from "./respawn.ts";
@@ -39,7 +38,7 @@ const WORKSPACE_IMAGE = resolve(import.meta.dir, "workspace-image.ts");
 /**
  * One run's directory, below the runs root: the workspace (the only part mounted read-write), the control area (the broker's sockets and the trace, never mounted)
  * and the agent records: the manifest, the SDK the run used and its documentation (each mounted read-only), a record per job, blobs named by their sha256,
- * the PaperCut log, the main loop's session store and its text export, the rate-limit pause lines the evaluator follows, and the workspace as the run left it.
+ * the papercut log, the main loop's session store and its text export, the rate-limit pause lines the evaluator follows, and the workspace as the run left it.
  */
 export const runLayout = (runsRoot: string, run: string) => {
 	const dir = join(runsRoot, run);
@@ -76,11 +75,12 @@ export const newRunId = (at: Date, word: "program" | "agent"): string => {
 	return `${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}-${word}`;
 };
 
-/** Makes a tree readable by every user, since the container user is a subordinate uid. */
+/** Makes a tree readable by every user, since the container user is a subordinate uid, and keeps what was executable (the SDK's commands) executable. */
 const openToAll = (path: string): void => {
-	const directory = statSync(path).isDirectory();
+	const stat = statSync(path);
+	const directory = stat.isDirectory();
 
-	chmodSync(path, directory ? 0o755 : 0o644);
+	chmodSync(path, directory || (stat.mode & 0o100) !== 0 ? 0o755 : 0o644);
 
 	if (directory) for (const entry of readdirSync(path)) openToAll(join(path, entry));
 };
@@ -131,12 +131,6 @@ export type Unshare = (command: readonly string[]) => Promise<Result<string, Ref
  */
 export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; launch?: Launch; unshare?: Unshare; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>; autoRespawn?: boolean };
 
-/** A PaperCut report (#75): friction the agent met in the SDK or the harness, what it expected and what happened. */
-export type PaperCut = { summary: string; expected: string; happened: string; reproduce: string | null };
-
-/** Where a PaperCut report came from: the execution that filed it (none for the main loop), the report's own span and the span it hangs under. */
-export type PaperCutStamp = { execution: string | null; span: string; parent: string | null };
-
 /** The runtime of one run: the REPL and the jobs, run in sandbox containers through one broker, and what the main loop needs beside them. */
 export type Runtime = {
 	readonly layout: RunLayout;
@@ -151,14 +145,8 @@ export type Runtime = {
 	readonly deaths: { listen(hear: ((death: Death) => void) | null): void };
 	/** The run's model table, for the main loop's own model; null without an AI configuration. */
 	readonly ai: Pick<AiOptions, "aliases" | "models"> | null;
-	/** A recent frame or a workspace image, as a model takes it, saved as a blob; or why it was refused. */
-	image(ref: ModelImage): Promise<Result<Image & { blob: string }, Refusal>>;
-	/** Sends one chat message as the player, outside the ownership of control, since chat holds no key. */
-	say(text: string, parent: string | null): Promise<Result<ActionOutcome, RuntimeFailed>>;
 	/** Writes a span or event of the main loop into the run's trace, through the broker. */
 	trace(line: Extract<RuntimeRequest, { kind: "trace.write" }>["line"]): Promise<void>;
-	/** Appends a report, stamped with the run, the SDK version and the program revision, to the PaperCut log, which nothing in the sandbox can read. */
-	papercut(report: PaperCut, stamp: PaperCutStamp): Promise<void>;
 	/** Ends the jobs and the REPL, keeps a copy of the workspace in the records, stops the broker and finishes the manifest with `outcome`. */
 	stop(outcome?: Json): Promise<void>;
 };
@@ -325,7 +313,10 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		controlTaken: (from: string, by: string) => programs.controlTaken(from, by),
 	};
 
-	const broker = await startBroker({ forks, images, deaths: { autoRespawn, onDeath }, ai, blob: (text) => blob(text).sha256, executions, run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
+	/** Appends a report, stamped with the run and the SDK version, to the papercut log, in the records, which nothing in the sandbox can read. */
+	const papercut = (report: Papercut, stamp: { execution: string; span: string; parent: string | null }): void => appendFileSync(layout.papercuts, `${JSON.stringify({ run: options.run, ...stamp, sdk: sdkVersion(), at: new Date().toISOString(), ...report, reproduce: report.reproduce ?? null })}\n`, { mode: 0o600 });
+
+	const broker = await startBroker({ forks, images, papercut, deaths: { autoRespawn, onDeath }, ai, blob: (text) => blob(text).sha256, executions, run: options.run, socketPath: layout.socket, runtimeSocketPath: layout.runtimeSocket, trace: traceKeepingLogs, game });
 
 	if (broker.isErr()) {
 		await game.close();
@@ -393,17 +384,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			},
 		},
 		ai: aiOptions.value,
-		image: async (ref) => (await images.resolve(ref)).map((image) => ({ ...image, blob: host.blob(image.data).sha256 })),
-		say: (text, parent) => ask<"say">({ kind: "say", text, parent }),
 		trace: writeTrace,
-		papercut: async (report, stamp) => {
-			const at = new Date().toISOString();
-			const program = stamp.execution === null ? null : (programs.status(stamp.execution)?.record.sourceHash ?? null);
-			const line = { run: options.run, ...stamp, program, sdk: sdkVersion(), at, ...report };
-
-			appendFileSync(layout.papercuts, `${JSON.stringify(line)}\n`, { mode: 0o600 });
-			await writeTrace({ ...stamp, kind: "papercut", name: "papercut", start: at, end: at, status: "ok", attrs: { summary: report.summary, program, sdk: line.sdk } });
-		},
 		stop: async (outcome = null) => {
 			await Promise.all([programs.stop(), repl.stop()]);
 			await saveWorkspace();

@@ -9,7 +9,7 @@ import { ForkSchema, ForkAnswerSchema } from "./fork.ts";
 import { EventsReadSchema } from "./events.ts";
 import type { EventsBatch } from "../../mcsdk/src/events.ts";
 import type { ImageProblem } from "../../mcsdk/src/ai.ts";
-import type { WireObservation } from "../../mcsdk/src/client.ts";
+import type { Papercut as SdkPapercut, WireObservation } from "../../mcsdk/src/client.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
 export const PROTOCOL_VERSION = 2;
@@ -50,6 +50,9 @@ const HelloArgs = {
 
 const ChatText = Type.String({ maxLength: 256, pattern: "^[^\\u0000-\\u001f\\u007f\\u00a7]*[^\\s\\u0000-\\u001f\\u007f\\u00a7][^\\u0000-\\u001f\\u007f\\u00a7]*$" });
 
+/** A papercut report (#75): friction the agent met in the SDK or the harness, what it expected and what happened, and how to see it again. */
+const PapercutArgs = { summary: Type.String({ minLength: 1, maxLength: 500 }), expected: Type.String({ minLength: 1, maxLength: 4000 }), happened: Type.String({ minLength: 1, maxLength: 4000 }), reproduce: Type.Optional(Type.String({ maxLength: 8000 })) };
+
 const SANDBOX_SCHEMAS = [
 	...AI_SCHEMAS,
 	ForkSchema,
@@ -60,6 +63,7 @@ const SANDBOX_SCHEMAS = [
 	closed("move", MoveArgs),
 	closed("look", LookArgs),
 	closed("say", { text: ChatText }),
+	closed("papercut", PapercutArgs),
 	closed("stop", {}),
 	closed("interact", InteractArgs),
 	closed("gui.click", GuiClickArgs),
@@ -93,7 +97,6 @@ const RUNTIME_SCHEMAS = [
 	closed("control.pause", {}),
 	closed("control.resume", {}),
 	closed("trace.write", { line: RuntimeTraceLine }),
-	closed("say", { text: ChatText, ...Parent }),
 ] as const;
 
 /**
@@ -103,6 +106,8 @@ const RUNTIME_SCHEMAS = [
 export const SandboxRequest = Type.Union([...SANDBOX_SCHEMAS]);
 
 export type SandboxRequest = Static<typeof SandboxRequest>;
+
+export type Papercut = Omit<Extract<SandboxRequest, { kind: "papercut" }>, "id" | "kind">;
 
 /** What the runtime may ask, on the socket that stays in the run's control area and is never mounted. */
 export const RuntimeRequest = Type.Union([...RUNTIME_SCHEMAS]);
@@ -123,6 +128,7 @@ export type SandboxResults = AiResults & {
 	move: ActionOutcome;
 	look: ActionOutcome;
 	say: ActionOutcome;
+	papercut: { recorded: true };
 	stop: ActionOutcome;
 	interact: ActionOutcome;
 	"gui.click": ActionOutcome;
@@ -141,8 +147,6 @@ export type RuntimeResults = {
 	/** The holder, which may send input again. */
 	"control.resume": { held: string | null };
 	"trace.write": { span: string };
-	/** The main loop's chat. Chat holds no key, so it needs no control. */
-	say: ActionOutcome;
 };
 
 const PHASE = { validation: Type.Literal("validation"), ownership: Type.Literal("ownership"), application: Type.Literal("application"), dispatch: Type.Literal("dispatch") };
@@ -180,7 +184,8 @@ const _sameContract: [
 	Same<Omit<Extract<SandboxRequest, { kind: "move" }>, "id" | "kind">, sdk.MoveArgs>,
 	Same<Omit<Extract<SandboxRequest, { kind: "look" }>, "id" | "kind">, sdk.LookArgs>,
 	Same<Omit<Extract<SandboxRequest, { kind: "observe" }>, "id" | "kind">, sdk.ObserveArgs>,
-] = [true, true, true, true];
+	Same<Papercut, SdkPapercut>,
+] = [true, true, true, true, true];
 
 void _sameContract;
 
