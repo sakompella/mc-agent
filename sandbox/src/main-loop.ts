@@ -28,6 +28,8 @@ const COMPACTION: CompactionPolicy = { enabled: true, reserveTokens: 64_000, kee
 /** The longest tool result the model gets, in characters. A longer one is cut, and the result says how much was cut. */
 export const MAX_RESULT_CHARS = 20_000;
 
+const PARALLEL_CONTENT = Type.Union([Type.Object({ type: Type.Literal("text"), text: Type.String() }), Type.Object({ type: Type.Literal("image"), mimeType: Type.Union([Type.Literal("image/png"), Type.Literal("image/jpeg"), Type.Literal("image/gif"), Type.Literal("image/webp")]), data: Type.String() })]);
+
 /** What reaches the main conversation as an event while it works: a message from the user, a chat message from the game, the end of a job, or a death. */
 export type MainLoopEvent = { kind: "user"; text: string } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "job-ended"; record: JobRecord } | { kind: "death"; death: Death };
 
@@ -80,7 +82,7 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 		"The workspace is /work. What you write there stays for the whole run. REPL imports resolve as from a file in /work, and programs are .ts files there.",
 		`Model aliases for mcsdk.llm.generate: ${named("llm")}. For mcsdk.decision.query: ${named("decision")}.`,
 		"While you work, events arrive as user messages: messages from the user, chat messages from the game, the end of each job, and each death.",
-		`A tool result longer than ${MAX_RESULT_CHARS} characters is cut.`,
+		`Each individual call's result text is cut at ${MAX_RESULT_CHARS} characters. A parallel result combines those bounded results.`,
 	].join("\n\n");
 };
 
@@ -153,25 +155,30 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 
 	const parallelTool = defineTool({
 		name: "parallel",
-		description: "Runs several tool calls at once and returns every result in call order, with images and errors kept per call.",
+		description: "Runs up to 64 tool calls at once and returns every result in call order, with images and errors kept per call.",
 		callers: ["model"],
-		parameters: Type.Object({ tool_uses: Type.Array(Type.Object({ recipient_name: Type.String(), parameters: Type.Unsafe<Record<string, JsonValue>>({ type: "object", additionalProperties: true }) })) }),
+		parameters: Type.Object({ tool_uses: Type.Array(Type.Object({ recipient_name: Type.String(), parameters: Type.Unsafe<Record<string, JsonValue>>({ type: "object", additionalProperties: true }) }), { maxItems: 64 }) }),
 		execute: async ({ tool_uses }, api, context) => {
 			const start = new Date().toISOString();
-			const results = await Promise.all(tool_uses.map(({ recipient_name, parameters }) => api.executeTool(recipient_name, parameters, context)));
-			const content = Type.Union([Type.Object({ type: Type.Literal("text"), text: Type.String() }), Type.Object({ type: Type.Literal("image"), mimeType: Type.Union([Type.Literal("image/png"), Type.Literal("image/jpeg"), Type.Literal("image/gif"), Type.Literal("image/webp")]), data: Type.String() })]);
+			let ok = false;
 
-			await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? turn, kind: "tool-call", name: "parallel", start, end: new Date().toISOString(), status: results.some((result) => result.isError) ? "error" : "ok", attrs: {} });
+			try {
+				const results = await Promise.all(tool_uses.map(({ recipient_name, parameters }) => api.executeTool(recipient_name, parameters, context)));
 
-			return {
-				output: results.flatMap((result, i) => {
-					const value = result.structuredOutput;
-					const blocks = Value.Check(Type.Array(content), value) ? value : Value.Check(content, value) ? [value] : [{ type: "text" as const, text: Value.Check(Type.String(), value) ? value : json(value ?? result.diagnostics) }];
+				ok = results.every((result) => !result.isError);
 
-					return [{ type: "text" as const, text: `[${i}] ${tool_uses[i]?.recipient_name}${result.isError ? " (error)" : ""}\n` }, ...blocks];
-				}),
-				isError: results.some((result) => result.isError),
-			};
+				return {
+					output: results.flatMap((result, i) => {
+						const value = result.structuredOutput;
+						const blocks = Value.Check(Type.Array(PARALLEL_CONTENT), value) ? value : Value.Check(PARALLEL_CONTENT, value) ? [value] : [{ type: "text" as const, text: Value.Check(Type.String(), value) ? value : json(value ?? result.diagnostics) }];
+
+						return [{ type: "text" as const, text: `[${i}] ${tool_uses[i]?.recipient_name}${result.isError ? " (error)" : ""}\n` }, ...blocks];
+					}),
+					isError: !ok,
+				};
+			} finally {
+				await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? turn, kind: "tool-call", name: "parallel", start, end: new Date().toISOString(), status: ok ? "ok" : "error", attrs: {} });
+			}
 		},
 	});
 
@@ -257,6 +264,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 
 	const answerTool = defineTool({
 		name: "fork_answer",
+		callers: ["model"],
 		description: "Ends this fork with its final answer to the calling program.",
 		parameters: Type.Object({ answer: Type.String({ maxLength: 48000 }) }),
 		execute: async ({ answer }, api) => {
