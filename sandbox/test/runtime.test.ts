@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
@@ -7,7 +7,14 @@ import * as gs from "@hegeldev/hegel/generators";
 import { deciderModel } from "../src/models/decider.ts";
 import type { EvalRequest } from "../src/repl.ts";
 import type { TraceLine } from "../src/trace.ts";
-import { ask, rawExecution, readTrace, type SimRuntime, simRuntime } from "./support.ts";
+import { Result } from "better-result";
+import { systemClock } from "../src/bridge/clock.ts";
+import type { GamePortV2 } from "../src/bridge/port.ts";
+import { imageRef } from "../src/launcher.ts";
+import { runLayout, startRuntime } from "../src/runtime.ts";
+import { GameSim } from "./sim/game-sim.ts";
+import { World } from "./sim/world.ts";
+import { ask, hostLaunch, hostUnshare, rawExecution, readTrace, SIM_ABOUT, SIM_IMAGE_ID, type SimRuntime, simRuntime } from "./support.ts";
 
 /** One lease of a hold, in milliseconds: the longest the mod keeps keys held without a renewal. */
 const LEASE_MS = 250;
@@ -427,4 +434,39 @@ describe("ownership under any interleaving", () => {
 		expect(applied).toBeGreaterThan(0);
 		await t.stop();
 	}, 240_000);
+});
+
+test("the runtime writes its manifest before it first asks anything of the game", async () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
+	const manifest = runLayout(root, "first").manifest;
+	const sim = new GameSim({ clock: systemClock, world: new World() });
+	const manifestWhenAsked: boolean[] = [];
+
+	const asked = <T>(answer: () => T): T => {
+		manifestWhenAsked.push(existsSync(manifest));
+
+		return answer();
+	};
+
+	const port: GamePortV2 = {
+		capabilities: () => asked(() => sim.capabilities()),
+		time: () => asked(() => sim.time()),
+		newestFrame: () => asked(() => sim.newestFrame()),
+		readScreen: () => asked(() => sim.readScreen()),
+		acquire: (session) => asked(() => sim.acquire(session)),
+		submit: (command) => asked(() => sim.submit(command)),
+		revoke: (session, generation) => asked(() => sim.revoke(session, generation)),
+		status: (session) => asked(() => sim.status(session)),
+		readChat: (after) => asked(() => sim.readChat(after)),
+		sendChat: (id, text) => asked(() => sim.sendChat(id, text)),
+	};
+
+	void sim.start();
+	const runtime = (await startRuntime({ runsRoot: root, run: "first", image: imageRef("unused.test/image:1").unwrap(), port, clock: systemClock, about: SIM_ABOUT, launch: hostLaunch([]), unshare: hostUnshare, inspectImage: async () => Result.ok(SIM_IMAGE_ID) })).unwrap();
+
+	expect(manifestWhenAsked.length).toBeGreaterThan(0);
+	expect(manifestWhenAsked.every(Boolean)).toBe(true);
+	await runtime.stop();
+	sim.stop();
+	rmSync(root, { recursive: true, force: true });
 });
