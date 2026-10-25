@@ -96,7 +96,7 @@ class Written(Sandbox):
         self.assertEqual(description["server"], {"paper": "1.21.11-132-c5eb079 (MC: 1.21.11)", "telemetry_plugin": "0.1.0"})
         self.assertEqual(description["client"], {"machine": socket.gethostname(), "minecraft": "1.21.11", "mod": "0.1.0", "renderer": "OpenGL / test", "frame": {"width": 1280, "height": 720}, "fov": 90})
         self.assertEqual(description["agent"], {
-            "image": "5a1db0c4", "models": {"main": "claude/claude-opus-5-5"}, "main_model": "main", "tools": {"available": ["bash", "say"], "disabled": ["say"]},
+            "image_id": "5a1db0c4", "models": {"main": "claude/claude-opus-5-5"}, "main_model": "main", "tools": {"available": ["bash", "say"], "disabled": ["say"]},
             "resources": {"spendUsd": 5, "timeCapS": 600}, "pause": {"firstWaitMs": 2000, "maxWaitMs": 60000, "maxPauseMs": 900000},
             "switches": {"heightGrid": False, "crosshair": True, "entities": False, "pngLevel": None}, "args": ["--disable-tool", "say"],
         })
@@ -118,7 +118,7 @@ def described(set_name: str = "lamo", agent: dict | None = None, **client) -> ru
         server=run_record.Server(paper="1.21.11-132-c5eb079 (MC: 1.21.11)", telemetry_plugin="0.1.0"),
         client=run_record.Client(machine="hp", minecraft="1.21.11", mod="0.1.0", renderer="OpenGL / NVE7 / Mesa", frame={"width": 854, "height": 480}, fov=90) | client,  # type: ignore[typeddict-item]
         agent=run_record.AgentSettings(
-            image="5a1db0c4", models={"main": "claude/claude-opus-5-5"}, main_model="main", tools={"available": ["bash"], "disabled": []},
+            image_id="5a1db0c4", models={"main": "claude/claude-opus-5-5"}, main_model="main", tools={"available": ["bash"], "disabled": []},
             resources={"spendUsd": 5}, pause={"maxPauseMs": 900000}, switches={"heightGrid": False, "pngLevel": None}, args=[],
         ) | (agent or {}),  # type: ignore[typeddict-item]
         verifier="early_game-0123456789ab",

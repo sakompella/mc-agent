@@ -70,7 +70,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **arena**: the fixed area where scenes are built, saved and restored. One run at a time, enforced by `run/arena.lock`.
 - **live eval**: running and scoring early-game tasks in the real game with `python -m liveeval`.
 - **run record**: a run's `run.json`, scored or failed, in a versioned shape that names the task version and the agent version, so runs of one task compare across changes to the agent (`docs/LOGS.md`, "The run record"). _Avoid_: trial, which is Harbor's word for it.
-- **trial description**: the part of a run record that says what an attempt was played under, fixed before it started: set, server and client versions, renderer, frame size and FOV, the agent's image and settings, the verifier and the restoration. Unknown fields stay `null`, and a run with one compares with no other.
+- **trial description**: the part of a run record that says what an attempt was played under, fixed before it started: set, server and client versions, renderer, frame size and FOV, the agent's image id and settings, the verifier and the restoration. Unknown fields stay `null`, and a run with one compares with no other.
 - **live check**: any short run in the real game that checks one change; it writes a run directory like a live eval run. _Avoid_: smoke test.
 - **eval set**: the offline screenshots in `eval/`, built with RCON. A diagnostic only (ADR-0017).
 - **case**: one eval screenshot with its questions and acceptable answers.
