@@ -26,10 +26,10 @@ import { type Json, openTraceFile, spanId, type Trace, type TraceLine } from "./
 /** The SDK's own directory, copied into each run. */
 const SDK_SOURCE = resolve(import.meta.dir, "..", "..", "mcsdk");
 
-/** The sandbox package, whose `node_modules` holds `tsc` and the bun types it emits the SDK's declarations against. */
+/** The sandbox package, whose `node_modules` holds `tsrs` and the bun types it emits the SDK's declarations against. */
 const PACKAGE = resolve(import.meta.dir, "..");
 
-const TSC = join(PACKAGE, "node_modules", ".bin", "tsc");
+const TSRS = join(PACKAGE, "node_modules", ".bin", "tsrs");
 
 const COPY_TREE = resolve(import.meta.dir, "copy-tree.ts");
 
@@ -92,13 +92,13 @@ const copySdk = (to: string): void => {
 	openToAll(to);
 };
 
-/** The SDK's documentation, generated from its source: its readme, and the declarations of its public surface with their doc comments, which `tsc` emits from `src/index.ts`. */
+/** The SDK's documentation, generated from its source: its readme, and the declarations of its public surface with their doc comments, which `tsrs` emits from `src/index.ts`. */
 const writeDocs = (to: string): void => {
 	mkdirSync(to);
 	copyFileSync(join(SDK_SOURCE, "README.md"), join(to, "README.md"));
-	const emitted = Bun.spawnSync([TSC, "--ignoreConfig", "--declaration", "--emitDeclarationOnly", "--skipLibCheck", "--target", "esnext", "--module", "preserve", "--moduleResolution", "bundler", "--allowImportingTsExtensions", "--rewriteRelativeImportExtensions", "--types", "bun", "--outDir", join(to, "api"), join(SDK_SOURCE, "src", "index.ts")], { cwd: PACKAGE, stdout: "pipe", stderr: "pipe" });
+	const emitted = Bun.spawnSync([TSRS, "--ignoreConfig", "--declaration", "--emitDeclarationOnly", "--skipLibCheck", "--target", "esnext", "--module", "preserve", "--moduleResolution", "bundler", "--allowImportingTsExtensions", "--rewriteRelativeImportExtensions", "--types", "bun", "--outDir", join(to, "api"), join(SDK_SOURCE, "src", "index.ts")], { cwd: PACKAGE, stdout: "pipe", stderr: "pipe" });
 
-	if (!emitted.success) throw new Error(`tsc could not emit the SDK's declarations: ${emitted.stdout.toString()}${emitted.stderr.toString()}`);
+	if (!emitted.success) throw new Error(`tsrs could not emit the SDK's declarations: ${emitted.stdout.toString()}${emitted.stderr.toString()}`);
 	openToAll(to);
 };
 

@@ -30,6 +30,8 @@ python -m unittest discover -s liveeval/tests -t .
 (cd mod && ./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build)   # after mod changes
 ```
 
+Type checks and declaration emit use `tsrs`, oxc's Rust port of the TypeScript 7 compiler, pinned in each package's `package.json`. Only `viewer/` still has the `typescript` package, as the library `svelte-check` loads.
+
 Lint the TS packages with `bun install && bun run lint` from the repo root. It runs Oxlint with the vendored anti-slop rules (`tools/oxlint/anti-slop/`, provenance in its `UPSTREAM.md`). The root `package.json` holds lint tooling only. Fix findings in source. Don't suppress rules or lower severities, and avoid `oxlint-disable` or `eslint-disable` comments. Use one only when no honest fix exists, scope it to a single line and rule, and give the reason on the same line.
 
 JVM code is Kotlin (ADR-0025): write new code in Kotlin and replace existing Java where Kotlin works. A file that must stay Java says why.

@@ -40,7 +40,7 @@ The fake feed follows the mod's rules (no `Origin` header, Bearer token) and str
 ## Checks
 
 ```sh
-bun run check   # svelte-check and tsc, strict
+bun run check   # svelte-check and tsrs, strict
 bun test        # feed frames and section packing (Hegel), block state parsing, host allowlist and feed config
 ```
 

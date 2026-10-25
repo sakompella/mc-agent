@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Scripted mineflayer bots that act as other players in live tests (ADR-0026).",
   "scripts": {
-    "check": "tsc --noEmit -p .",
+    "check": "tsrs --noEmit -p .",
     "test": "bun test",
     "live-check": "bun run src/live-check.ts"
   },
@@ -21,7 +21,7 @@
     "fast-check": "4.10.2",
     "minecraft-data": "3.117.0",
     "prismarine-chunk": "1.41.0",
-    "typescript": "7.0.2"
+    "tsrs": "0.18.0-ts7.1.0-dev.20260929"
   },
   "overrides": {
     "minecraft-data": "3.117.0",

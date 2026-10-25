@@ -16,6 +16,8 @@ import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
 import { ask, hostLaunch, hostUnshare, rawExecution, readTrace, SIM_ABOUT, SIM_IMAGE_ID, type SimRuntime, simRuntime } from "./support.ts";
 
+const SDK_SOURCE = join(import.meta.dir, "..", "..", "mcsdk");
+
 /** One lease of a hold, in milliseconds: the longest the mod keeps keys held without a renewal. */
 const LEASE_MS = 250;
 
@@ -324,6 +326,20 @@ describe("a run's documentation", () => {
 			await t.stop();
 		} finally {
 			process.chdir(from);
+		}
+	});
+
+	test("declares the SDK's exported types with their doc comments", async () => {
+		const t = await simRuntime();
+
+		try {
+			const documented = [...readFileSync(join(SDK_SOURCE, "src", "types.ts"), "utf8").matchAll(/^\/\*\* .+ \*\/(?=\nexport type )/gm)].map((match) => match[0]);
+			const declared = readFileSync(join(t.runtime.layout.docs, "api", "types.d.ts"), "utf8");
+
+			expect(documented.length).toBeGreaterThan(0);
+			expect(documented.filter((comment) => !declared.includes(comment))).toEqual([]);
+		} finally {
+			await t.stop();
 		}
 	});
 });

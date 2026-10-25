@@ -50,7 +50,7 @@ bun src/cli.ts program run --runs-root RUNS --image localhost/lamo-sandbox:lates
 bun src/cli.ts agent --runs-root RUNS --image localhost/lamo-sandbox:latest --bridge http://127.0.0.1:8767 --token-file TOKEN [--ai-config AI.json] [--model ALIAS] [--seconds 600] [--disable-tool NAME]... [--no-auto-respawn] OBJECTIVE...
 bun src/cli.ts launch --workspace-root RUNS --workspace RUN/workspace --docs DOCS --sdk SDK --socket RUN/control/broker.sock --image IMAGE -- COMMAND...
 bun src/cli.ts load IMAGE.tar         # put the images of a podman save tarball into the launcher's store
-bun run check                         # tsc
+bun run check                         # tsrs
 bun test --timeout 60000              # properties, the broker on a real socket, and a real container
 ```
 
@@ -77,7 +77,7 @@ Set the output paths to any writable location if `$LAMO` is unset. The runtime i
 
 - `workspace/`, the only part mounted read-write; the program is copied there as `program.ts`;
 - `control/`, never mounted: `broker.sock`, `fork.sock`, `runtime.sock` and `trace.jsonl`;
-- `records/`: `records/manifest.json`, the run's manifest (`Manifest` in `src/manifest.ts`, #77), written with status `running` at the start and again with `finished`, the end time and the outcome at the end; `records/sdk/` is a copy of `../mcsdk` (mode 0755 and 0644, since the container user is another uid), the SDK the run used, mounted read-only as the SDK; `records/docs/`, mounted read-only as `/docs`, is the SDK's README and the declarations `tsc` emits from its `src/index.ts`, with their doc comments, in `api/`; `records/jobs/JOB.json`, each job's record; `records/bash/ID.json`, each bash command's record ("Bash" below); `records/papercut.jsonl`, the papercut reports; `records/blobs/SHA256`, the bodies the records name; `records/workspace/`, a copy of the workspace made when the run stops, inside the containers' user namespace (`podman unshare`) since its files belong to the container user. It copies directories and regular files only: symlinks, FIFOs, sockets and devices are skipped, and the `workspace.saved` trace event lists them. An `agent` run adds `records/session.sqlite`, the main loop's pi-durable store, and `records/conversation.txt`, its conversation as text.
+- `records/`: `records/manifest.json`, the run's manifest (`Manifest` in `src/manifest.ts`, #77), written with status `running` at the start and again with `finished`, the end time and the outcome at the end; `records/sdk/` is a copy of `../mcsdk` (mode 0755 and 0644, since the container user is another uid), the SDK the run used, mounted read-only as the SDK; `records/docs/`, mounted read-only as `/docs`, is the SDK's README and the declarations `tsrs` emits from its `src/index.ts`, with their doc comments, in `api/`; `records/jobs/JOB.json`, each job's record; `records/bash/ID.json`, each bash command's record ("Bash" below); `records/papercut.jsonl`, the papercut reports; `records/blobs/SHA256`, the bodies the records name; `records/workspace/`, a copy of the workspace made when the run stops, inside the containers' user namespace (`podman unshare`) since its files belong to the container user. It copies directories and regular files only: symlinks, FIFOs, sockets and devices are skipped, and the `workspace.saved` trace event lists them. An `agent` run adds `records/session.sqlite`, the main loop's pi-durable store, and `records/conversation.txt`, its conversation as text.
 
 The bridge port takes a native mod session with a 1000 ms lease and renews it every 300 ms, including while the broker is idle. Transient renewal failures retry within the remaining lease. Losing the lease reports `control_lost`; it never takes control again. If the broker dies, the mod releases input by the lease expiry on its next tick. Normal shutdown releases the session. Mods without `/control/status` use the bridge port's legacy emulation.
 
@@ -168,7 +168,7 @@ One broker per run, started by the runtime. The programming agent requests the f
 
 Input counts as applied only when the game thread reports it: a 202 from `POST /input` means queued, and outcomes, records and traces say applied or unknown, never one for the other (ADR-0044). On the native session path the mod checks the session, generation, sequence and deadline on arrival. A stop moves the generation before it answers, and the next tick drops older queued input and releases held keys; session expiry releases them too, even if the broker dies. The 404-only legacy path has only a local fence, so input in flight may outlive a stop by its remaining `hold_ms`.
 
-The SDK's types come from `../mcsdk/src/types.ts` by relative path, type-checked under the sandbox's `tsc`, and `protocol.ts` fails to compile when its schemas and those types drift apart.
+The SDK's types come from `../mcsdk/src/types.ts` by relative path, type-checked under the sandbox's `tsrs`, and `protocol.ts` fails to compile when its schemas and those types drift apart.
 
 One JSON object per line in, one per line out, on each socket. A request has a string `id` (1 to 64 characters) and a `kind`; a line is at most 65536 characters, and the broker hangs up on a longer one. A response is `{id, ok: true, result}` or `{id, ok: false, error: {code, message, field?}}`; `field` is a JSON pointer into the request, for `bad-request` and `read-off`.
 
