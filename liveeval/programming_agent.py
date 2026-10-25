@@ -135,7 +135,7 @@ class ProgrammingAgent:
         return run_record.agent_record(LABEL, self.label, list(self.command), list(self.args), self.source_frame_size, self.runs_root / run_dir.name)
 
     def report(self, run_dir: Path) -> dict:
-        """Its turns, model calls, inputs and cost from the agent's records and trace, its jobs, REPL evaluations and PaperCut reports, and what
+        """Its turns, model calls, inputs and cost from the agent's records and trace, its jobs, REPL evaluations and papercut reports, and what
         recording the client's screen kept and cost (`client_frames.Recording.summary`).
         `agent_outcome` is how the main loop ended (`time`, `stopped` or `rate-limited`), None when the evaluator stopped it and it wrote no end."""
         records = self.runs_root / run_dir.name

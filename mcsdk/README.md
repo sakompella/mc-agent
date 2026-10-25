@@ -6,7 +6,7 @@ The SDK agent-written programs import inside the sandbox (ADR-0042). It talks on
 import { mcsdk } from "mcsdk";
 ```
 
-`mcsdk` is one frozen object. `core` is the plumbing, `waitFor` is the supplied predicate waiter, `reflex` is the supplied fast controller, and `llm`, `decision` and `mind` are the AI APIs.
+`mcsdk` is one frozen object. `core` is the plumbing, `waitFor` is the supplied predicate waiter, `reflex` is the supplied fast controller, `llm`, `decision` and `mind` are the AI APIs, and `papercut` files a papercut report.
 
 ## Results
 
@@ -37,7 +37,7 @@ Only one execution holds control at a time: the one that took it last with `core
 - `look({ yaw, pitch })` turns the camera by relative degrees, yaw -180 to 180 (positive turns right), pitch -90 to 90 (positive looks down), and resolves when the client applied the turn.
 - `interact(input)` takes one of `{ click: "attack" | "use" }`, a button clicked once; `{ hold: "attack" | "use", durationMs }`, a button held for `durationMs` (1 to 10 000), which is a hold like a move: it replaces the running hold and is replaced by a newer one, the broker renews it in leases, and it resolves when it ends; or `{ key }`, one key pressed: `inventory`, `close-screen`, `drop`, `respawn` or `hotbar-1` to `hotbar-9`. A click or a key resolves when the client applied it.
 - `gui.click({ target, button?, shift?, screen })` clicks the open screen as a mouse does. `target` is a slot, `{ group, index }`, or a point, `{ x, y }` in fractions 0 to 1 of the frame from its top left. `button` is `left` (the default) or `right`; `shift` holds shift for the click. `screen` is the `screen.id` of the observation the click was chosen on; if another screen is open by then, the click is `StaleScreen` and lands nowhere. A slot the screen does not show is `BadArgument` at `target`. It resolves when the client applied the click.
-- `say(text)` sends one chat message as the player: 1 to 256 characters, not blank, no control characters or section sign. It needs no control.
+- `say(text)` sends one chat message as the player: 1 to 256 characters, not blank, no control characters or section sign. It needs no control. Chat has no command and no tool of its own: code calls `say`.
 - `stop()` ends this execution's hold and turn, refuses its input still in flight, and resolves when the keys are released.
 - `takeControl()` makes this execution the holder of control, the newest taker, and resolves with `{ held }` once the old holder's input in flight is refused and its keys are released. `held` is false only while the run is paused; control comes back when the pause ends.
 - `releaseControl()` lets go of control if this execution holds it: its input in flight ends, its keys are released, and no one holds control. It resolves with `{ held: false }`.
@@ -72,7 +72,7 @@ The predicate receives `{ kind: "event", event }` for each new event after the c
 - `mcsdk.llm.generate({ model, prompt, images?, schema? })` makes one clean-context model call. It returns text, or parsed JSON checked against the optional plain JSON Schema object. A schema result has type `AiJson`; callers narrow it before reading fields. No schema-builder package is installed in the container.
 - `mcsdk.decision.query({ model, prompt, images?, choices })` returns `{ choice, probabilities }`. `choices` maps choice ids to their descriptions. The result preserves those ids in its type and probability map.
 
-`model` is an alias from the run's model table, not an upstream model id. `images` is an array of at most 8 images, each a frame id returned by `core.observe` or `{ path }`, a PNG or JPEG file in the workspace (relative to `/work` or absolute below it). The broker retains the last 128 distinct frame ids returned by observations in this run, in insertion order, regardless of PNG size or elapsed time. Observing the same id again does not refresh its retention position. This retention is shared with the main loop's `view_image` tool. An id never observed, from another run, or evicted by later distinct observations returns `UnknownFrame` with no image; frame ids are opaque, not predictable counters.
+`model` is an alias from the run's model table, not an upstream model id. `images` is an array of at most 8 images, each a frame id returned by `core.observe` or `{ path }`, a PNG or JPEG file in the workspace (relative to `/work` or absolute below it). The broker retains the last 128 distinct frame ids returned by observations in this run, in insertion order, regardless of PNG size or elapsed time. Observing the same id again does not refresh its retention position. An id never observed, from another run, or evicted by later distinct observations returns `UnknownFrame` with no image; frame ids are opaque, not predictable counters.
 
 The broker reads a file from the host side of the workspace, and only a regular file of at most 3 MiB below the workspace, reached through no symlink; a PNG or JPEG is told by its first bytes, not its name. The broker never accepts image URLs or bytes in an AI request.
 
@@ -86,6 +86,16 @@ An event name matches `[a-z][a-z0-9_.-]{0,63}`. Fields contain at most 32 keys o
 
 The default model aliases for `llm.generate` are `haiku`, `sonnet` and `opus`, on the Claude 5.5 routes. `main` also names Opus. A run may supply a different alias table.
 
+## `mcsdk.papercut` and the `papercut` command
+
+`papercut({ summary, expected, happened, reproduce? })` files a papercut report for the user: something in the SDK or the harness got in the way (a confusing interface, a missing affordance, a suspected bug). `summary` is 1 to 500 characters, `expected` and `happened` 1 to 4000, `reproduce` at most 8000. It returns `{ ok: true, value: { recorded: true } }`, or `BadArgument` at the field out of bounds. The broker stamps the report with the run, this execution and the span it hangs under (the bash command that started it) and keeps it outside the workspace; reports cannot be read back. It needs no control.
+
+The sandbox has it as a command on `PATH`, `commands/papercut.ts`, run by its `#!/usr/bin/env bun` shebang: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` prints `recorded`, and exits 2 on bad usage and 1 when the report is refused.
+
+## Images for the main loop
+
+The main loop's `read` shows a PNG, JPEG, GIF or WebP file as an image. A frame becomes one by writing an observation's `png` to a file: `await Bun.write("/work/frame.png", Buffer.from(observation.png, "base64"))`.
+
 ## `mcsdk.reflex.run`
 
 `reflex.run({ instruction, model?, maxMs, signal? })` follows the instruction with repeated `decision.query` calls and the caller's `core` calls. `model` defaults to the alias `decision`. The alias must support decisions. It chooses a held walking direction, a jump, a relative look or a stop. The drive stays held while a decision waits. Decisions start at most twice a second. It supplies no retries.
@@ -96,7 +106,7 @@ It returns an outcome containing `{ ended: "handed-back", reason }`, `{ ended: "
 
 `mind.fork({ task, tools? })` returns an AI outcome containing the fork's final text answer. The runtime creates a separate durable conversation from the main conversation's latest committed entry. Later main messages and fork messages stay separate. The broker holds the SDK request open until the runtime sends `fork.answer`, after the fork calls `fork_answer`. A fork that ends without that call returns `ModelError`.
 
-The fork inherits the main conversation's tool policy. Disabled tools remain listed and return `ToolDisabled` without side effects. `tools` is an optional array of inherited tool names. An unknown tool name returns `BadArgument` before a fork starts. `program_run`, `program_cancel`, `say` and `bash` are always disabled. `repl_eval` and `program_status` are disabled unless named in `tools`. `papercut`, `view_image` and `parallel` follow the inherited policy. Each call inside `parallel` also gets the fork's restrictions. `fork_answer` must be called directly, never inside `parallel`. A requested `repl_eval` uses a separate persistent REPL for that fork, with no control. Asking for `takeControl: true` returns `ToolDisabled`; game actions from its code return `NoControl`. Observations and model calls remain available. The fork never receives the caller's execution token. Ending the caller ends the fork. No transcript is merged back into the main conversation.
+The fork inherits the main conversation's tool policy. Disabled tools remain listed and return `ToolDisabled` without side effects. `tools` is an optional array of inherited tool names. An unknown tool name returns `BadArgument` before a fork starts. `program_run`, `program_cancel` and `bash` are always disabled. `program_status` is disabled unless named in `tools`. `read`, `write`, `edit` and `parallel` follow the inherited policy. Each call inside `parallel` also gets the fork's restrictions. `fork_answer` must be called directly, never inside `parallel`. The fork never receives the caller's execution token. Ending the caller ends the fork. No transcript is merged back into the main conversation.
 
 ## Runners
 
