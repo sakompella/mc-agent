@@ -581,3 +581,35 @@ describe("the trace file", () => {
 		run.remove();
 	});
 });
+
+test("a flood stops dispatch at sixteen requests until answers complete", async () => {
+	const run = await simRun();
+	const { token } = await run.register();
+	const client = createConnection(run.layout.socket);
+	client.setEncoding("utf8");
+	let received = "";
+	client.on("data", (chunk) => { received += chunk; });
+
+	try {
+		await new Promise<void>((resolve) => client.once("connect", resolve));
+		client.write(`${JSON.stringify({ id: "hello", kind: "hello", token })}\n`);
+
+		while (!received.includes("\n")) await Bun.sleep(10);
+		client.write(`${JSON.stringify({ id: "head", kind: "events.read", cursor: null })}\n`);
+
+		while (received.trim().split("\n").length < 2) await Bun.sleep(10);
+		const head: { result: { cursor: number } } = JSON.parse(received.trim().split("\n")[1] ?? "");
+		const start = run.lines().length;
+		client.write(Array.from({ length: 64 }, (_, i) => JSON.stringify({ id: `wait${i}`, kind: "events.read", cursor: head.result.cursor, waitMs: 300 })).join("\n") + "\n");
+		await Bun.sleep(100);
+		expect(received).toContain("hello");
+		expect(run.lines().length - start).toBe(0);
+		await Bun.sleep(300);
+		expect(run.lines().length - start).toBe(16);
+
+		while (run.lines().length - start < 64) await Bun.sleep(20);
+	} finally {
+		client.destroy();
+		await run.stop();
+	}
+});

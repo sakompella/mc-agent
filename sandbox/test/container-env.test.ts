@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ContainerExecutionEnv } from "../src/container-env.ts";
-import { brokerSocketAt, checkPodman, hostPath, imageRef, unshare, workspaceUnder, type SandboxSpec } from "../src/launcher.ts";
+import { brokerSocketAt, checkPodman, hostPath, imageRef, launch, unshare, workspaceUnder, type SandboxSpec } from "../src/launcher.ts";
 import { MCSDK_DIR, statePodman } from "./support.ts";
 import sandboxImage from "../image.json";
 
@@ -351,5 +351,58 @@ describe.skipIf(!available)("large transfers and command paths", () => {
 			);
 			expect(children).toBe("");
 			expect(await env.exec("kill -TERM $PPID; sleep 5; echo never", undefined, ctx)).toMatchObject({ ok: true, value: { exitCode: 143 } });
+		}));
+});
+
+describe.skipIf(!available)("container resource limits", () => {
+	test("a fast entrypoint kill reports likely memory exhaustion when cgroup evidence is gone", async () =>
+		withEnv(async (_env, spec) => {
+			const container = (await launch({ ...spec, interactive: false, executionToken: null, command: ["bun", "-e", "const held=[]; while(true) held.push(Buffer.alloc(16*1024*1024,1))"] }, "pipe")).unwrap();
+			const [code] = await Promise.all([container.proc.exited, new Response(container.proc.stdout).text(), new Response(container.proc.stderr).text()]);
+
+			expect(code).toBe(137);
+			expect(await container.infrastructure).toEqual({ kind: "ContainerExit", code: 137, message: "killed (likely memory limit)" });
+		}));
+
+	test("file writes stop at the hard file limit and workspace growth ends the environment", async () =>
+		withEnv(async (env) => {
+			const file = await env.exec("head -c 70000000 /dev/zero > too-large", undefined, BACKGROUND_CONTEXT);
+
+			expect(file).toMatchObject({ ok: true });
+
+			if (file.ok) expect(file.value.exitCode).not.toBe(0);
+
+			const result = await env.exec("rm too-large; for n in 1 2 3 4 5; do truncate -s 60000000 file$n; done; sleep 10", undefined, BACKGROUND_CONTEXT);
+
+			expect(result.ok).toBe(false);
+
+			if (!result.ok) expect(result.error.message).toContain("workspace");
+		}));
+
+	test("cgroups enforce memory and process limits before adversarial workloads", async () =>
+		withEnv(async (env) => {
+			let output = "";
+			const result = await env.exec("cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.swap.max /sys/fs/cgroup/pids.max", { onOutput: (text) => { output += text; } }, BACKGROUND_CONTEXT);
+			expect(result).toMatchObject({ ok: true, value: { exitCode: 0 } });
+			expect(output.trim().split("\n")).toEqual(["536870912", "0", "128"]);
+		}));
+
+	test("memory exhaustion ends the environment with a typed infrastructure error", async () =>
+		withEnv(async (env) => {
+			const result = await env.exec(["bun", "-e", "const held=[]; while(true) held.push(Buffer.alloc(16*1024*1024,1))"], undefined, BACKGROUND_CONTEXT);
+			expect(result.ok).toBe(false);
+
+			if (!result.ok) {
+				expect(result.error).toBeInstanceOf(ExecutionError);
+				expect(result.error.message).toContain("ResourceLimit: memory");
+			}
+		}));
+
+	test("a fork bomb ends inside the process bound", async () =>
+		withEnv(async (env) => {
+			const result = await env.exec("bomb() { bomb | bomb & }; bomb; wait", undefined, BACKGROUND_CONTEXT);
+			expect(result.ok).toBe(false);
+
+			if (!result.ok) expect(result.error.message).toContain("ResourceLimit: pids");
 		}));
 });

@@ -5,6 +5,7 @@ import { Result, TaggedError, type UnhandledException } from "better-result";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { isInside } from "./paths.ts";
+import { RESOURCE_LIMITS, type InfrastructureResult } from "./resource-limits.ts";
 import { hardenedText } from "./seccomp.ts";
 
 declare const tag: unique symbol;
@@ -110,6 +111,10 @@ const CONTAINER_USER = `${CONTAINER_ID}:${CONTAINER_ID}`;
 
 const FIXED_FLAGS: readonly string[] = [
 	"--rm",
+	"--memory", String(RESOURCE_LIMITS.memoryBytes),
+	"--memory-swap", String(RESOURCE_LIMITS.memoryBytes),
+	"--pids-limit", String(RESOURCE_LIMITS.pids),
+	"--ulimit", `fsize=${RESOURCE_LIMITS.fileBytes}:${RESOURCE_LIMITS.fileBytes}`,
 	"--network",
 	"none",
 	"--cap-drop",
@@ -152,6 +157,7 @@ export const podmanArgs = (spec: SandboxSpec, configDir: HostPath, name: Contain
 	"--default-mounts-file",
 	join(configDir, CONFIG_FILES.mounts),
 	"--log-level=error",
+	"--cgroup-manager=systemd",
 	"run",
 	...FIXED_FLAGS,
 	"--name",
@@ -234,6 +240,7 @@ export const podmanConfigFiles = (configDir: HostPath, state: StateDir) => ({
 export const podmanEnv = (callerPath: string, configDir: HostPath, state: StateDir) => ({
 	PATH: callerPath,
 	XDG_RUNTIME_DIR: join(state, STATE_LAYOUT.runtime),
+	DBUS_SESSION_BUS_ADDRESS: `unix:path=/run/user/${process.getuid?.()}/bus`,
 	HOME: configDir,
 	XDG_CONFIG_HOME: configDir,
 	CONTAINERS_CONF: join(configDir, CONFIG_FILES.containers),
@@ -459,7 +466,7 @@ export const unshare = async (command: readonly string[], env: NodeJS.ProcessEnv
  * A running sandbox container. `proc` is its podman process: the container's stdio (stdin only when `interactive`) and its exit status. A signal sent to `proc` reaches the program, which ignores it unless it set a handler, since it is the container's first process.
  * `kill` ends the container at once, whatever its program does.
  */
-export type Container<Stdio extends "inherit" | "pipe"> = { readonly proc: Bun.Subprocess<"pipe" | "ignore", Stdio, Stdio>; readonly kill: () => Promise<void> };
+export type Container<Stdio extends "inherit" | "pipe"> = { readonly proc: Bun.Subprocess<"pipe" | "ignore", Stdio, Stdio>; readonly checkLimits?: () => Promise<InfrastructureResult | null>; readonly infrastructure?: Promise<InfrastructureResult | null>; readonly kill: () => Promise<void> };
 
 /**
  * The one way to start a sandbox container. It starts nothing unless the checks of `checkPodman` pass. Podman gets `podmanEnv`, not `env`.
@@ -473,11 +480,56 @@ export const launch = async <Stdio extends "inherit" | "pipe">(spec: SandboxSpec
 	const name = newContainerName();
 	const proc = Bun.spawn([podman, ...podmanArgs(spec, configDir, name)], { env: prepared.value.env, stdin: spec.interactive ? "pipe" : "ignore", stdout: stdio, stderr: stdio });
 
-	void proc.exited.then(() => rmSync(configDir, { recursive: true, force: true }));
+	let limit: InfrastructureResult | null = null;
 
 	const kill = async (): Promise<void> => {
 		if (proc.exitCode === null) await podmanOutput(podman, prepared.value.env, ["kill", "--signal", "KILL", name]);
 	};
 
-	return Result.ok({ proc, kill });
+	let sampling: Promise<void> | null = null;
+
+	const checkLimits = async (): Promise<InfrastructureResult | null> => {
+		const cgroup = await podmanOutput(podman, prepared.value.env, ["inspect", "--format", "{{.State.CgroupPath}}", name]);
+
+		if (cgroup.isOk() && cgroup.value.trim().startsWith("/")) {
+			for (const [file, event, resource] of [["memory.events", "oom_kill", "memory"], ["pids.events", "max", "pids"]] as const) {
+				const events = Result.try(() => readFileSync(join("/sys/fs/cgroup", cgroup.value.trim(), file), "utf8")).unwrapOr("");
+
+				if (new RegExp(`${event} [1-9][0-9]*`).test(events)) limit = { kind: "ResourceLimit", resource };
+			}
+		}
+
+		return limit;
+	};
+
+	const timer = setInterval(() => {
+		if (sampling || proc.exitCode !== null) return;
+		sampling = (async () => {
+			await checkLimits();
+			const usage = await podmanOutput(podman, prepared.value.env, ["unshare", process.execPath, resolve(import.meta.dir, "workspace-usage.ts"), spec.workspace]);
+
+			if (usage.isOk()) {
+				const parsed: unknown = JSON.parse(usage.value);
+
+				if (Value.Check(Type.Object({ bytes: Type.Number(), entries: Type.Number() }), parsed) && (parsed.bytes > RESOURCE_LIMITS.workspaceSoftBytes || parsed.entries > RESOURCE_LIMITS.workspaceSoftEntries)) limit = { kind: "ResourceLimit", resource: "workspace" };
+			}
+
+			if (limit !== null) await kill();
+		})().catch(() => kill()).finally(() => { sampling = null; });
+	}, RESOURCE_LIMITS.workspaceSampleMs);
+
+	const infrastructure = proc.exited.then(async (code): Promise<InfrastructureResult | null> => {
+		clearInterval(timer);
+		await sampling;
+
+		if (code === 153) limit = { kind: "ResourceLimit", resource: "file-size" };
+
+		if (code === 137 && limit === null) limit = { kind: "ContainerExit", code, message: "killed (likely memory limit)" };
+
+		rmSync(configDir, { recursive: true, force: true });
+
+		return limit;
+	});
+
+	return Result.ok({ proc, kill, infrastructure, checkLimits });
 };

@@ -1,3 +1,4 @@
+import type { InfrastructureResult } from "./resource-limits.ts";
 import { writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { Result, TaggedError } from "better-result";
@@ -34,6 +35,7 @@ export type JobRecord = {
 	state: JobState;
 	startedAt: string;
 	endedAt: string | null;
+	infrastructure?: InfrastructureResult;
 	exit: { code: number } | { error: string } | null;
 	endReason: string | null;
 	controlHeld: { from: string; to: string | null }[];
@@ -161,6 +163,7 @@ export const startPrograms = (host: Host): Programs => {
 		closeControl(job, now());
 		const spendUsd = job.record.executions.reduce((sum, execution) => sum + host.spentOn(execution), 0);
 		const log = job.record.executions.flatMap((execution) => host.logOf(execution));
+		const infrastructure = await job.container?.infrastructure;
 
 		job.record = {
 			...job.record,
@@ -173,6 +176,9 @@ export const startPrograms = (host: Host): Programs => {
 			log: host.blob(log.map((line) => `${JSON.stringify(line)}\n`).join("")),
 			spendUsd,
 		};
+
+		if (infrastructure) job.record.infrastructure = infrastructure;
+
 		save(job);
 		job.settle(job.record);
 	};
