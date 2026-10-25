@@ -2,10 +2,10 @@
 
 A read-only page per programming-agent run, built from the run's records (`docs/LOGS.md`, "Programming agent runs"). It is for the user; the agent never sees it. A run in progress updates as its records grow; a finished one replays.
 
-- **Code** (left): the agent's code for each `repl_eval`, or a job's program, highlighted, with its result, logs and error. Lines new since the previous evaluation are marked when it revises it.
-- **What the agent saw** (right): the image its model was last shown (`view_image`, or an image sent with `llm.generate` from code). Between looks, the newest frame the broker observed, labelled as not seen by the model, with the last look in the corner.
+- **Code** (left): the program each execution ran, highlighted, with the bash command that started it and that command's status and output; or a bash command itself, with its status and whole saved log (`.bash/<id>.log` of the saved workspace, else the tail its record keeps). Lines new since the previous run of the same program are marked. Older runs show each `repl_eval` or job program with its result, logs and error.
+- **What the agent saw** (right): the image its model was last shown (a `read` of an image file, `view_image` in older runs, or an image sent with `llm.generate` from code). Between looks, the newest frame the broker observed, labelled as not seen by the model, with the last look in the corner.
 - **Client** (beside it, purple, dashed): the hidden client's own screen as the evaluator recorded it, about once a second (`client-frames/` in `docs/LOGS.md`), with the inventory, crafting and chat screens the agent's frames may not show. Evaluator data: the agent never saw it. A purple dashed strip on the timeline marks where these frames exist. A run without them has no client view.
-- **Words**: user messages and events, the model's text and thinking, and a chip for each tool call, look, model call from code and job. Agent logs show their severity, event, execution and fields. Click a time or a chip to jump there.
+- **Words**: user messages and events, the model's text and thinking, and a chip for each tool call, look, execution, model call from code and (older runs) job. The calls a `parallel` call made are listed under it, each with its own arguments and result. Agent logs show their severity, event, execution and fields. Click a time or a chip to jump there.
 - **Header**: the run, its objective, model, set and frame size; turns, model calls from code, tokens and spend up to the playhead.
 - **Evaluator** (footer, purple, dashed): the evaluator's score from `logs/runs/<run id>/result.json` and its milestones, also drawn on the timeline. This is privileged data and kept apart from what the agent saw.
 - **Path** (right column, purple, dashed, only when the evaluator recorded positions): the player's feet from above on a grid of block coordinates (x east to the right, z south down), bright up to the playhead and faint after it, with the start, the end, deaths, milestones and the player now. Click it to jump to the nearest moment the player stood there. Evaluator data, like the band below.
@@ -38,10 +38,12 @@ The pages' scripts are strict TypeScript in `src/` (`index.ts` and `heatmap.ts`,
 
 | Moment | Source |
 |---|---|
-| user, words, `repl_eval`, other tool calls, `view_image` looks | `records/session.sqlite`, the main conversation, with each tool call joined to its result |
+| user, words, tool calls (those inside `parallel` too), `read` and `view_image` looks, older runs' `repl_eval` | `records/session.sqlite`, the main conversation, with each tool call joined to its result; a `read` image is served from it |
 | turns and their spend, model calls from code and the images they sent | `control/trace.jsonl` (`turn` and `model-call` spans) and the blobs they name |
 | agent logs with severity and execution | `control/trace.jsonl` (`log` spans) |
-| jobs | `records/jobs/<job>.json` and the source and output blobs they name |
+| bash commands | `records/bash/<id>.json`, and `records/workspace/.bash/<id>.log` once the run saved its workspace; one with no end in a finished run was interrupted |
+| executions | `control/trace.jsonl`: the `hello` event while open, the `execution` span with its source blob once ended; the bash command is the one whose span the execution claimed as its parent |
+| jobs (older runs) | `records/jobs/<job>.json` and the source and output blobs they name |
 | observed frames | the PNG blobs in `records/blobs/`, at the time each was written |
 | milestones | `result.json`, seconds of play from the run's start |
 | client frames | `logs/runs/<run id>/client-frames/index.jsonl`, at the client's capture time |
