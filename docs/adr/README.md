@@ -27,7 +27,7 @@ Rules:
 | [0015](human-approved/0015-live-eval.md) | Live scoring in a restored arena | user |
 | [0016](human-approved/0016-keep-adaptive-thinking.md) | Keep adaptive thinking at medium effort | user |
 | [0017](human-approved/0017-offline-eval-diagnostic-only.md) | The offline eval set is a diagnostic | user |
-| [0019](human-approved/0019-fast-controller-decider.md) | Fast decisions use the decision model chosen by latency, quality and cost | user |
+| [0019](human-approved/0019-fast-controller-decider.md) | Agent code asks for decisions through a generic alias; the model behind it is chosen by latency, quality and cost | user |
 | [0020](human-approved/0020-async-agent-only.md) | One agent in the tree; earlier agents are removed and kept at tags | user |
 | [0022](human-approved/0022-no-guards-general-mechanisms-only.md) | No guards against mistakes; general mechanisms only | user |
 | [0023](human-approved/0023-simple-open-prompts-no-owner-framing.md) | Simple, open prompts with no owner or assistant framing | user |

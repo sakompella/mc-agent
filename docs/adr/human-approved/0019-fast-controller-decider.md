@@ -10,7 +10,7 @@ Reflex (`reflex.run`, ADR-0042) and agent code that calls `decision.query` (ADR-
 
 ## Decision
 
-The decision model a run's AI config names for `decision.query` is whichever gives the best trade-off of latency, decision quality and cost. This is a choice based on evidence, not a strict model requirement. The current pick is pinned Decider v1.2, `perplexity/pplx-decider-v1.2-20261016`; Mercury Decide is the backup.
+Agent code asks for a decision through a generic alias, `decision`, which is also `reflex.run`'s default model. The alias is opaque: the code never names the model behind it. `sandbox/ai-defaults.json` maps it to the model that gives the best trade-off of latency, decision quality and cost, an evidence-based choice and not a strict model requirement. The current pick is pinned Decider v1.2, `perplexity/pplx-decider-v1.2-20261016`, on OpenRouter; Mercury Decide is the backup. Its calls are paid and count against the run's spend cap.
 
 A production switch needs offline screening and paired live runs under ADR-0017. Paid spend stays within campaign caps and is logged per request. Decision models may use OpenRouter; Claude and GPT calls use their own endpoints under ADR-0007. Stand-ins may test the harness without claiming evidence about a decision model's play.
 
