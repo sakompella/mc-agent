@@ -1,12 +1,14 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { Context, JsonValue } from "@earendil-works/chord";
 import type { AssistantMessage, ImageContent, Message, Models } from "@earendil-works/pi-ai";
-import { type CompactionPolicy, createRegistry, defineDoc, defineExtension, defineTool, GenerationTask, Harness, hook, type ModelRef, type Storage, type ConversationId, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
+import { type CompactionPolicy, createRegistry, defineDoc, defineExtension, defineTool, GenerationTask, Harness, hook, type ModelRef, type Storage, type ConversationId, type ToolExecutionApi, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
 import { Result } from "better-result";
 import { writeFileSync } from "node:fs";
 import { Value } from "typebox/value";
 import { type Static, type TSchema, Type } from "typebox";
 import type { GameEvent } from "../../mcsdk/src/events.ts";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bash.ts";
 import type { JobRecord, JobStatus } from "./jobs.ts";
 import type { ForkTask } from "./fork.ts";
 import type { Death } from "./respawn.ts";
@@ -30,8 +32,8 @@ export const MAX_RESULT_CHARS = 20_000;
 
 const PARALLEL_CONTENT = Type.Union([Type.Object({ type: Type.Literal("text"), text: Type.String() }), Type.Object({ type: Type.Literal("image"), mimeType: Type.Union([Type.Literal("image/png"), Type.Literal("image/jpeg"), Type.Literal("image/gif"), Type.Literal("image/webp")]), data: Type.String() })]);
 
-/** What reaches the main conversation as an event while it works: a message from the user, a chat message from the game, the end of a job, or a death. */
-export type MainLoopEvent = { kind: "user"; text: string } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "job-ended"; record: JobRecord } | { kind: "death"; death: Death };
+/** What reaches the main conversation as an event while it works: a message from the user, a chat message from the game, the end of a job or of a bash command that answered `running`, a restart of the sandbox environment, or a death. */
+export type MainLoopEvent = { kind: "user"; text: string } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "job-ended"; record: JobRecord } | { kind: "bash-ended"; record: EndedBash } | { kind: "env-restarted"; restart: number } | { kind: "death"; death: Death };
 
 const deathText = ({ frame, respawn }: Death): string => {
 	const seen = frame === null ? "You died. No frame of the death screen was kept." : `You died. The death screen is frame ${frame}; view_image shows it.`;
@@ -53,13 +55,17 @@ const eventText = (event: MainLoopEvent): string => {
 			return `Job ${record.job} (${record.program}) ended: ${record.state}. ${record.endReason ?? ""}`.trim();
 		}
 
+		case "bash-ended":
+			return `bash ${event.record.id} ended: ${endedText(event.record)}`;
+		case "env-restarted":
+			return "The sandbox environment had ended, and a fresh one started: every process that ran in it was killed. /work is kept.";
 		case "death":
 			return deathText(event.death);
 	}
 };
 
 /** One id per event, so an event submitted twice goes into the conversation once. */
-const requestIdOf = (event: MainLoopEvent, n: number): string => (event.kind === "chat" ? `chat-${event.event.seq}` : event.kind === "job-ended" ? `job-ended-${event.record.job}` : event.kind === "death" ? `death-${event.death.seq}` : `user-${n}`);
+const requestIdOf = (event: MainLoopEvent, n: number): string => (event.kind === "chat" ? `chat-${event.event.seq}` : event.kind === "job-ended" ? `job-ended-${event.record.job}` : event.kind === "bash-ended" ? `bash-${event.record.id}` : event.kind === "env-restarted" ? `env-restarted-${event.restart}` : event.kind === "death" ? `death-${event.death.seq}` : `user-${n}`);
 
 const clip = (text: string): string => (text.length <= MAX_RESULT_CHARS ? text : `${text.slice(0, MAX_RESULT_CHARS)}\n[${text.length - MAX_RESULT_CHARS} more characters cut]`);
 
@@ -81,13 +87,16 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 		"Your code runs in a sandbox with no network. It imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its documentation is at /docs in the sandbox: README.md, and the package's declarations with their doc comments in api/. Code can read them.",
 		"The workspace is /work. What you write there stays for the whole run. REPL imports resolve as from a file in /work, and programs are .ts files there.",
 		`Model aliases for mcsdk.llm.generate: ${named("llm")}. For mcsdk.decision.query: ${named("decision")}.`,
-		"While you work, events arrive as user messages: messages from the user, chat messages from the game, the end of each job, and each death.",
+		"While you work, events arrive as user messages: messages from the user, chat messages from the game, the end of each job and of each bash command that answered running, a restart of the sandbox environment, and each death.",
 		`Each individual call's result text is cut at ${MAX_RESULT_CHARS} characters. A parallel result combines those bounded results.`,
 	].join("\n\n");
 };
 
 /** What a tool call answers: the text the model gets and the images after it, whether it went well, and the attributes of its trace span. */
 type ToolDone = { text: string; images?: ImageContent[]; ok: boolean; attrs?: Record<string, Json> };
+
+/** A sandbox environment that says whether it has ended: its container crashed or was cleaned up. */
+export type SandboxEnv = ExecutionEnv & { readonly closed: boolean };
 
 export type MainLoopOptions = {
 	runtime: Runtime;
@@ -99,6 +108,10 @@ export type MainLoopOptions = {
 	instructions: string;
 	/** The tools disabled in the main conversation. */
 	disabled: readonly ToolName[];
+	/** Starts the main conversation's sandbox environment, where `bash` runs: at open, and again at the next use after one ended. `stop` cleans up the newest. */
+	startEnv: () => Promise<SandboxEnv>;
+	/** How long `bash` waits before it answers `running`; `BASH_WAIT_MS` unless given. */
+	bashWaitMs?: number;
 };
 
 export type MainLoop = {
@@ -146,12 +159,46 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		return { output: [{ type: "text", text: clip(done.text) }, ...(done.images ?? [])], isError: !done.ok };
 	};
 
-	const tool = <P extends TSchema>(name: ToolName, description: string, parameters: P, run: (args: Static<P>, span: string, context: Context, conversation: ConversationId) => Promise<ToolDone>) =>
-		defineTool({ name, description, parameters, execute: (args: Static<P>, api, context) => traced(name, (span) => run(args, span, context, api.conversationId), api.conversationId) });
+	const tool = <P extends TSchema>(name: ToolName, description: string, parameters: P, run: (args: Static<P>, span: string, context: Context, api: ToolExecutionApi) => Promise<ToolDone>) =>
+		defineTool({ name, description, parameters, execute: (args: Static<P>, api, context) => traced(name, (span) => run(args, span, context, api), api.conversationId) });
 
-	const deliver = async (event: MainLoopEvent): Promise<void> => {
+	let open = true;
+
+	/** Puts an event into the conversation unless the loop is stopping; answers whether it did. */
+	const submit = async (event: MainLoopEvent): Promise<boolean> => {
+		if (!open) return false;
 		await root.submit({ type: "input", content: eventText(event), whenBusy: "steer", requestId: requestIdOf(event, ++delivered) }, context);
+
+		return true;
 	};
+
+	const deliver = async (event: MainLoopEvent): Promise<void> => void (await submit(event));
+
+	let env = await options.startEnv();
+	let restarts = 0;
+	let restarting: Promise<SandboxEnv> | null = null;
+
+	/** The live environment; one that ended is replaced by a fresh one, once however many calls ask, and the conversation is told. */
+	const currentEnv = (): SandboxEnv | Promise<SandboxEnv> => {
+		if (!env.closed) return env;
+
+		restarting ??= options
+			.startEnv()
+			.then((fresh) => {
+				env = fresh;
+				void deliver({ kind: "env-restarted", restart: ++restarts });
+
+				return fresh;
+			})
+			.finally(() => {
+				restarting = null;
+			});
+
+		return restarting;
+	};
+
+	const bash = openBashCommands({ records: runtime.layout.bash, waitMs: options.bashWaitMs ?? BASH_WAIT_MS, trace: runtime.trace, ended: (record) => submit({ kind: "bash-ended", record }) });
+	const waitS = (options.bashWaitMs ?? BASH_WAIT_MS) / 1000;
 
 	const parallelTool = defineTool({
 		name: "parallel",
@@ -185,11 +232,26 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 	const tools = [
 		parallelTool,
 		tool(
+			"bash",
+			`Runs a bash command in /work in the sandbox and waits up to ${waitS} s. A command that ends by then answers with its exit code and the tail of its output. One still running answers \`running, id N\`, and its end (exit code and output tail) arrives later as a message. \`async: true\` answers \`running, id N\` at once. A command's whole output goes to /work/.bash/N.log, which you can read while it runs. A command owns every process it starts: whatever it leaves running when it ends is killed, so start long-running work as its own command with \`async: true\`, not with \`&\`. Stop a command with kill or pkill. \`timeout\` (seconds) ends the command after that long.`,
+			Type.Object({ command: Type.String({ minLength: 1, description: "Bash command to execute" }), timeout: Type.Optional(Type.Number({ exclusiveMinimum: 0, description: "Timeout in seconds (optional, no default timeout)" })), async: Type.Optional(Type.Boolean({ description: "default false" })) }),
+			async (args, span, { abortSignal }, api) => {
+				if (api.env === undefined) return { text: "No execution environment in this conversation", ok: false };
+				const answer = await bash.run(args, span, api.env, abortSignal);
+				const { record } = answer;
+
+				if (answer.kind === "running") return { text: `running, id ${record.id}. Output so far is in ${record.log}; its end arrives as a message.`, ok: true, attrs: { bash: record.id, running: true } };
+				const { status } = answer.record.end;
+
+				return { text: endedText(answer.record), ok: status.kind === "exited" && status.code === 0, attrs: { bash: record.id, running: false } };
+			},
+		),
+		tool(
 			"repl_eval",
 			"Evaluates TypeScript in the persistent REPL in the sandbox; what an evaluation declares stays for the next. `await` and `import` work. Returns { ok, result (the last expression as JSON), logs, error, elapsedMs, activeActions }. Only one evaluation runs at a time: another is refused unless it supersedes the running one. An evaluation holds control of the player only with takeControl, which preempts a job that holds it, until the next evaluation starts.",
 			Type.Object({ code: Type.String({ minLength: 1 }), timeoutMs: Type.Optional(Type.Integer({ minimum: 1, maximum: 600_000, description: "default 30000" })), takeControl: Type.Optional(Type.Boolean({ description: "default false" })), supersede: Type.Optional(Type.Boolean({ description: "default false" })) }),
-			async (args, span, { abortSignal }, conversation) => {
-				const repl = forkRepls.get(conversation) ?? runtime.repl;
+			async (args, span, { abortSignal }, api) => {
+				const repl = forkRepls.get(api.conversationId) ?? runtime.repl;
 				const cancel = () => void repl.cancel();
 
 				abortSignal?.addEventListener("abort", cancel);
@@ -291,7 +353,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 						const policy = await api.snapshot(ToolPolicy, api.conversationId, context);
 
 						const fork = forkTasks.get(api.conversationId);
-						const noControl = fork !== undefined && ["program_run", "program_cancel", "say"].includes(call.name);
+						const noControl = fork !== undefined && ["program_run", "program_cancel", "say", "bash"].includes(call.name);
 						const notSelected = fork !== undefined && ["repl_eval", "program_status"].includes(call.name) && !(fork.tools ?? []).some((name) => name === call.name);
 						const takeControl = fork !== undefined && call.name === "repl_eval" && Value.Check(Type.Object({ takeControl: Type.Literal(true) }), call.arguments);
 
@@ -329,7 +391,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		}),
 	);
 
-	const harness = await Harness.open(options.storage, { models: options.models, registry, settings: { compaction: COMPACTION, toolExecution: "sequential" } }, context);
+	const harness = await Harness.open(options.storage, { models: options.models, registry, settings: { compaction: COMPACTION, toolExecution: "sequential" }, env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : undefined) }, context);
 	const root = await harness.root(context, { agent: { model: options.model, thinkingLevel: "medium", instructions: options.instructions, tools } });
 
 	await root.commit(async (tx) => {
@@ -396,11 +458,14 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 	return {
 		deliver,
 		stop: async () => {
+			open = false;
 			reading = false;
 			runtime.forks.listen(null);
 			runtime.deaths.listen(null);
 			await intake;
 			await root.abort(context);
+			await bash.stop();
+			await env.cleanup(context);
 			await Promise.all([...forkConversations].map((fork) => fork.abort(context)));
 			await Promise.all(activeForks);
 			const view = await root.context(context);

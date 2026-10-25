@@ -38,6 +38,10 @@ export class ContainerExecutionEnv implements ExecutionEnv {
 	private readonly watchers = new Map<number, (change: WatchChange) => void>();
 	private readonly input: Writable;
 	private stopped = false;
+	/** Whether the environment has ended: its container failed or was cleaned up. */
+	get closed(): boolean {
+		return this.stopped;
+	}
 	private constructor(private readonly container: Container<"pipe">) {
 		this.input = new Writable({
 			write: (chunk: Buffer, _encoding, callback) => {
