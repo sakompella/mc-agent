@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple, Protocol
 
-from liveeval import pause, programming_agent, run, server_telemetry
+from liveeval import pause, programming_agent, run, run_record, server_telemetry
 from liveeval.run import WORLD_SETTINGS
 from liveeval.scene import ARENA_BOX, Scene
 from liveeval.tasks import MILESTONES, TASKS, Milestone, Task
@@ -328,8 +328,10 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
             sleep(SETTLE_S)
             pauses = pause.Pauses(contestant.pause_events(run_dir), lambda frozen: run.mark_frozen(run.CHANGES, frozen), clock)
             with server_recording(rcon, run_dir) as server:
+                started_at = run_record.utc_now()
                 contestant.start(task, seconds, run_dir, context)
                 watched = watch(rcon, task, player, seconds, contestant.ended, pauses, sleep)
+                ended_at = run_record.utc_now()
             with run.Rcon() as scoring:  # not the polling connection, which Ctrl-C may have cut mid-reply
                 deaths = run.death_count(scoring, player)
         finally:
@@ -363,6 +365,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
     }
     result["status"] = run.result_status(result)
     (run_dir / "result.json").write_text(json.dumps(result))
+    run_record.write(run_dir, run_record.build(result, started_at, ended_at))
     return result
 
 

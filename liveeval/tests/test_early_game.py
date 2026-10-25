@@ -600,13 +600,13 @@ PROGRAMMING_AGENT = textwrap.dedent(
     def line(kind, name, status="ok", **attrs):
         return {"run": flags["--run-id"], "execution": None, "span": "s", "parent": None, "kind": kind, "name": name, "start": "t", "end": "t", "status": status, "attrs": attrs}
     trace = [
-        line("turn", "main", cost=0, error=None),
+        line("turn", "main", cost=0, error=None, tokens={"input": 2, "output": 140, "cacheRead": 2134, "cacheWrite": 0}),
         line("turn", "main", "error", cost=0, error='429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}' if "--refused" in sys.argv else "aborted"),
         line("tool-call", "repl_eval"), line("tool-call", "repl_eval", "error"), line("tool-call", "repl_eval", "refused", error="ToolDisabled"),
         line("tool-call", "program_run"),
         line("game-action", "move", command="c1"), line("game-action", "look", command="c2"), line("game-action", "gui.click", "error", error="StaleScreen"),
         line("game-action", "move", "unknown", error="ApplicationUnknown"), line("event", "move", "refused", code="no-control"),
-        line("model-call", "decision.query", cost=0.002, httpStatuses=[200]), line("model-call", "llm.generate", cost=0, httpStatuses=[529, 529] if "--gave-up-call" in sys.argv else [529, 200]),
+        line("model-call", "decision.query", cost=0.002, httpStatuses=[200], tokens={"input": 900, "output": 3, "cacheRead": 0, "cacheWrite": 0}), line("model-call", "llm.generate", cost=0, httpStatuses=[529, 529] if "--gave-up-call" in sys.argv else [529, 200]),
         line("model-call", "llm.generate", "refused", code="busy"),
         line("observation", "observe"),
     ]
@@ -614,8 +614,9 @@ PROGRAMMING_AGENT = textwrap.dedent(
     open(os.path.join(run, "records", "jobs", "j1.json"), "w").write("{}")
     open(os.path.join(run, "records", "papercut.jsonl"), "w").write('{"summary": "a"}\\n{"summary": "b"}\\n')
     manifest = os.path.join(run, "records", "manifest.json")
-    end = lambda outcome: (json.dump({"status": "finished", "outcome": outcome}, open(manifest, "w")), sys.exit(0))
-    json.dump({"status": "running", "outcome": None}, open(manifest, "w"))
+    started = {"code": {"commit": "0445f10dbf580def86dd3a8311d551b6ca370688", "dirty": True, "diffSha256": "9f2c41aa" + "0" * 56}, "models": {"main": {"route": "claude", "model": "claude-opus-5-5"}}, "switches": {"heightGrid": False, "crosshair": True, "entities": False, "pngLevel": None}}
+    end = lambda outcome: (json.dump({**started, "status": "finished", "outcome": outcome}, open(manifest, "w")), sys.exit(0))
+    json.dump({**started, "status": "running", "outcome": None}, open(manifest, "w"))
     pauses = os.path.join(run, "records", "rate-limits.jsonl")
     pause = lambda kind: open(pauses, "a").write(json.dumps({"t": "x", "kind": kind, "service": "main-loop", "status": 429}) + "\\n")
     if "--paused" in sys.argv:
