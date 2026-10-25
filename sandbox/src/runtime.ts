@@ -3,7 +3,7 @@ import { createConnection } from "node:net";
 import { join, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
 import type { Clock } from "./bridge/clock.ts";
-import type { RateLimitPolicy } from "./models/rate-limit.ts";
+import { RATE_LIMIT_POLICY, type RateLimitPolicy } from "./models/rate-limit.ts";
 import type { GamePortV2 } from "./bridge/port.ts";
 import { Value } from "typebox/value";
 import { AiConfig, aiLimits, configuredAiOptions } from "./ai-config.ts";
@@ -15,7 +15,7 @@ import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
 import type { ImageRead } from "./workspace-image.ts";
 import { Game } from "./game.ts";
 import { type BlobRef, type Programs, startPrograms } from "./jobs.ts";
-import { type BadSpec, brokerSocketAt, type Container, hostPath, type ImageRef, launch, type ParentSpan, parentSpan, type Refused, type SandboxSpec, unshare, workspaceUnder } from "./launcher.ts";
+import { type BadSpec, brokerSocketAt, type Container, hostPath, imageId, type ImageRef, launch, type ParentSpan, parentSpan, type Refused, type SandboxSpec, unshare, workspaceUnder } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
 import { LOG_LIMITS, type Papercut, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
 import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
@@ -123,13 +123,16 @@ export type Host = {
 /** Runs a command as root of the containers' user namespace, where the workspace's files belong to the runtime: the launcher's `unshare`; a test may run it directly. */
 export type Unshare = (command: readonly string[]) => Promise<Result<string, Refused>>;
 
+/** The id of the image a reference names: the launcher's `imageId`; a test may answer it directly. */
+export type InspectImage = (image: ImageRef) => Promise<Result<string, Refused>>;
+
 /**
  * `aiConfig` is the host-side model table of `--ai-config`, unparsed; without it AI calls are refused. Its route credentials come from `env`.
  * `about` is what the manifest says of the run that the runtime cannot find out itself.
  * `rateLimitPolicy` bounds the waits of the run's rate-limit pause, and `onRateLimit` hears when the pause has held input back, when it ended and when it was given up on.
  * `autoRespawn` (default on) has the broker press respawn shortly after each death; off, agent code presses it itself.
  */
-export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; launch?: Launch; unshare?: Unshare; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>; autoRespawn?: boolean };
+export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; launch?: Launch; unshare?: Unshare; inspectImage?: InspectImage; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>; autoRespawn?: boolean };
 
 /** The runtime of one run: the REPL and the jobs, run in sandbox containers through one broker, and what the main loop needs beside them. */
 export type Runtime = {
@@ -187,6 +190,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	if (made.isErr()) return fail(`cannot make the run directory ${layout.dir}: ${String(made.error)}`);
 	const { aiConfig, about, autoRespawn = true } = options;
+	const inspected = await (options.inspectImage ?? ((image) => imageId(image)))(options.image);
 	const config = aiConfig === undefined ? undefined : Value.Check(AiConfig, aiConfig) ? aiConfig : null;
 
 	let manifest: Manifest = {
@@ -197,13 +201,15 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		endedAt: null,
 		harness: about.harness,
 		code: codeRevision(),
-		versions: hostVersions(options.image),
+		versions: hostVersions(options.image, inspected.isOk() ? inspected.value : null),
 		world: { seed: null, scene: null, snapshot: null },
 		set: about.set,
 		switches: { heightGrid: false, crosshair: false, entities: false, pngLevel: null, autoRespawn },
 		models: config?.aliases ?? {},
 		mainModel: about.mainModel,
 		limits: { ...aiLimits(config ?? undefined), ...LOG_LIMITS, timeCapS: about.timeCapS },
+		tools: about.tools,
+		pause: options.rateLimitPolicy ?? RATE_LIMIT_POLICY,
 		objective: about.objective,
 		outcome: null,
 	};

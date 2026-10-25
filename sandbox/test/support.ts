@@ -200,10 +200,13 @@ export const hostUnshare: Unshare = async (command) => {
 /** A host environment rooted at a run's workspace, as the main loop's in tests that run no container. It never ends. */
 export const hostEnv = async (workspace: string): Promise<NodeExecutionEnv & { closed: false }> => Object.assign(new NodeExecutionEnv({ cwd: workspace, shellPath: Bun.which("bash") ?? "/bin/bash" }), { closed: false as const });
 
+/** What the simulator runtime's image inspection answers. */
+export const SIM_IMAGE_ID = "sim-image-id";
+
 /** The set of a run against the simulator. */
 export const SIM_SET = { player: "sim", server: null, client: null };
 
-export const SIM_ABOUT: RunAbout = { harness: "program-run", objective: "a test", set: SIM_SET, mainModel: null, timeCapS: null };
+export const SIM_ABOUT: RunAbout = { harness: "program-run", objective: "a test", set: SIM_SET, mainModel: null, timeCapS: null, tools: null };
 
 /** `stop` stops the runtime and removes the run; `remove` only removes it, after a test stopped the runtime itself to read what it left. */
 export type SimRuntime = { root: string; sim: GameSim; runtime: Runtime; started: Started[]; write: (program: string, source: string) => void; stop: () => Promise<void>; remove: () => void };
@@ -218,7 +221,7 @@ export const simRuntime = async (more: Partial<Pick<RuntimeOptions, "aiConfig" |
 
 	void sim.start();
 	const started: Started[] = [];
-	const runtime = (await startRuntime({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, about: SIM_ABOUT, launch: hostLaunch(started), unshare: hostUnshare, ...more })).unwrap();
+	const runtime = (await startRuntime({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, about: SIM_ABOUT, launch: hostLaunch(started), unshare: hostUnshare, inspectImage: async () => Result.ok(SIM_IMAGE_ID), ...more })).unwrap();
 
 	return {
 		root,

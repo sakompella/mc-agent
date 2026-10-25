@@ -10,14 +10,19 @@ While the agent runs, the evaluator records the client's own screen there (`clie
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
+import shlex
+import socket
 import subprocess
+import time
 import urllib.request
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 from liveeval import client_frames, run, run_record
 from liveeval.run import PLAYER, ROOT, RunFailed
@@ -27,6 +32,7 @@ import site_env  # noqa: E402  (bench/ is on the path since `run` was imported)
 
 COMMAND = ("bun", "--env-file=../.env", "src/cli.ts", "agent")  # run from sandbox/, as its README says; ROOT's .env holds the endpoint
 LABEL = "programming"
+MANIFEST_WAIT_S = 120  # the runtime inspects the image and writes its manifest before it starts a container
 SANDBOX_IMAGE = json.loads((ROOT / "sandbox" / "image.json").read_text())
 IMAGE = f"{SANDBOX_IMAGE['name']}:{SANDBOX_IMAGE['tag']}"
 RUNS_ROOT = ROOT / "logs" / "programming-runs"
@@ -80,21 +86,44 @@ class ProgrammingAgent:
     process: subprocess.Popen | None = None
     terminated: bool = False
     source_frame_size: dict[str, int] | None = None
+    started_settings: run_record.AgentSettings | None = None
+    started_manifest: run_record.ManifestRead | None = None
     client_frames: client_frames.Recording | None = None
 
     def admitted(self, rcon, task: Task, clock: Callable[[], float], sleep: Callable[[float], None]) -> contextlib.AbstractContextManager:
         return contextlib.nullcontext()
 
-    def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
+    def client(self) -> run_record.Client:
+        """The set's client as its bridge reports itself: `/health`, and the source frame size of `/frame`, which `start` needs."""
         token = run.SET.bridge_token_file.read_text().strip()
-        try:
-            request = urllib.request.Request(f"{run.SET.bridge_url}/frame?format=png&size=source", headers={"Authorization": f"Bearer {token}"})
-            with urllib.request.urlopen(request, timeout=5) as response:
-                self.source_frame_size = {axis: int(response.headers.get(f"X-Source-{axis.title()}")) for axis in ("width", "height")}
-                if any(value <= 0 for value in self.source_frame_size.values()):
-                    raise ValueError("non-positive frame size")
-        except (OSError, ValueError, TypeError) as error:
-            raise RunFailed("client did not report its source frame size") from error
+
+        def get(path: str) -> tuple[bytes, Mapping[str, str]] | None:
+            request = urllib.request.Request(f"{run.SET.bridge_url}{path}", headers={"Authorization": f"Bearer {token}"})
+            try:
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    return response.read(), response.headers
+            except OSError:
+                return None
+
+        health = json.loads(answer[0]) if (answer := get("/health")) else {}
+        if frame := get("/frame?format=png&size=source"):
+            size = {axis: int(frame[1].get(f"X-Source-{axis.title()}") or 0) for axis in ("width", "height")}
+            self.source_frame_size = size if all(value > 0 for value in size.values()) else None
+        ssh = run.SET.settings.get("MC_CLIENT_SSH")
+        return run_record.Client(
+            machine=shlex.split(ssh)[-1] if ssh else socket.gethostname(),
+            minecraft=health.get("minecraft_version"),
+            mod=health.get("mod_version"),
+            mod_sha256=health.get("mod_sha256"),
+            renderer=health.get("renderer"),
+            frame=cast(run_record.Frame | None, self.source_frame_size),
+            fov=health.get("fov"),
+        )
+
+    def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
+        if self.source_frame_size is None:
+            raise RunFailed("client did not report its source frame size")
+        token = run.SET.bridge_token_file.read_text().strip()
         ai_config = run_dir / "ai-config.json"
         ai_config.write_text(json.dumps(AI_CONFIG))
         self.runs_root.mkdir(parents=True, exist_ok=True)
@@ -107,6 +136,22 @@ class ProgrammingAgent:
                 self.process = subprocess.Popen([*self.command, *flags, *self.args, task.objective], stdin=subprocess.DEVNULL, stdout=output, stderr=output, cwd=ROOT / "sandbox", env={name: os.environ[name] for name in PASSED_ENV if name in os.environ})
             except OSError as error:
                 raise RunFailed(f"agent did not start: {error}") from error
+        self.started_settings, self.started_manifest = self.wait_for_manifest(run_dir)
+
+    def wait_for_manifest(self, run_dir: Path) -> tuple[run_record.AgentSettings, run_record.ManifestRead]:
+        """The agent's settings from the manifest its runtime writes before it first asks anything of the game, once it is there."""
+        manifest = self.runs_root / run_dir.name / run_record.AGENT_FILES["agent_manifest"]
+        deadline = time.monotonic() + MANIFEST_WAIT_S
+        while not manifest.exists():
+            if self.ended():
+                tail = (run_dir / "agent.stderr.log").read_text()[-300:].strip()
+                raise RunFailed(f"agent exit {self.process.returncode} with no run records: {tail or 'no output'}")
+            if time.monotonic() > deadline:
+                raise RunFailed(f"agent wrote no manifest in {MANIFEST_WAIT_S} s")
+            time.sleep(0.05)
+        written = manifest.read_bytes()
+        read = run_record.ManifestRead(path=os.path.relpath(manifest, run_dir), sha256=hashlib.sha256(written).hexdigest())
+        return run_record.agent_settings(json.loads(written), list(self.args)), read
 
     def pause_events(self, run_dir: Path) -> Path:
         """The agent's `records/rate-limits.jsonl`, outside its workspace, which its code cannot write."""
@@ -134,15 +179,18 @@ class ProgrammingAgent:
     def agent(self, run_dir: Path) -> run_record.Agent:
         return run_record.agent_record(LABEL, self.label, list(self.command), list(self.args), self.source_frame_size, self.runs_root / run_dir.name)
 
+    def settings(self, run_dir: Path) -> run_record.AgentSettings:
+        return self.started_settings or run_record.agent_settings({}, list(self.args))
+
+    def manifest(self) -> run_record.ManifestRead | None:
+        return self.started_manifest
+
     def report(self, run_dir: Path) -> dict:
         """Its turns, model calls, inputs and cost from the agent's records and trace, its jobs, REPL evaluations and papercut reports, and what
         recording the client's screen kept and cost (`client_frames.Recording.summary`).
         `agent_outcome` is how the main loop ended (`time`, `stopped` or `rate-limited`), None when the evaluator stopped it and it wrote no end."""
         records = self.runs_root / run_dir.name
         manifest_file = records / "records" / "manifest.json"
-        if not manifest_file.exists():
-            tail = (run_dir / "agent.stderr.log").read_text()[-300:].strip()
-            raise RunFailed(f"agent exit {self.process.returncode} with no run records: {tail or 'no output'}")
         outcome = json.loads(manifest_file.read_text())["outcome"]
         if outcome is None and not self.terminated:
             raise RunFailed(f"agent exit {self.process.returncode} without an outcome in {manifest_file}")

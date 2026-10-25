@@ -9,6 +9,7 @@ import dev.lamo.feed.ViewerFeed
 import dev.lamo.mixin.KeyMappingAccessor
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.loader.api.FabricLoader
+import net.fabricmc.loader.api.metadata.ModOrigin
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
@@ -20,6 +21,9 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.awt.image.BufferedImage
 import java.net.InetSocketAddress
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -47,6 +51,14 @@ object Lamo : ClientModInitializer {
 
     @Volatile internal var newest: Frame? = null
     @Volatile internal var health: Map<String, Any> = mapOf("ok" to false)
+    private val mod by lazy { FabricLoader.getInstance().getModContainer("lamo").orElseThrow() }
+    private val modVersion: String by lazy { mod.metadata.version.friendlyString }
+
+    /** The sha256 of the jar this mod was loaded from; null when it was not loaded from one jar, as in a development run. */
+    private val modSha256: String? by lazy {
+        mod.origin.takeIf { it.kind == ModOrigin.Kind.PATH }?.paths?.singleOrNull()?.takeIf { Files.isRegularFile(it) }
+            ?.let { HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(it))) }
+    }
 
     /** The newest screen snapshot, written on the client thread once per tick; HTTP threads only read it. */
     @Volatile internal var screen: ScreenReport? = null
@@ -145,10 +157,10 @@ object Lamo : ClientModInitializer {
         try {
             val limits = mc.framerateLimitTracker
             health = mapOf(
-                "ok" to true, "minecraft_version" to "1.21.11", "renderer" to rendererInfo(),
-                "window_width" to mc.window.width, "window_height" to mc.window.height, "fps" to mc.fps,
+                "ok" to true, "minecraft_version" to "1.21.11", "mod_version" to modVersion, "renderer" to rendererInfo(),
+                "window_width" to mc.window.width, "window_height" to mc.window.height, "fov" to mc.options.fov().get(), "fps" to mc.fps,
                 "throttle_reason" to limits.throttleReason.toString(), "fps_limit" to limits.framerateLimit, "display_ms" to displayMs,
-            )
+            ) + listOfNotNull(modSha256?.let { "mod_sha256" to it })
         } catch (e: Exception) {
             // Renderer startup may not be complete.
         }

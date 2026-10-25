@@ -14,6 +14,7 @@ import { ContainerExecutionEnv } from "../src/container-env.ts";
 import { brokerSocketAt, checkPodman, hostPath, imageRef, unshare, workspaceUnder } from "../src/launcher.ts";
 import { type MainLoop, openMainLoop, type SandboxEnv } from "../src/main-loop.ts";
 import type { Runtime } from "../src/runtime.ts";
+import { TOOL_NAMES } from "../src/tool-names.ts";
 import { hostEnv, readTrace, SIM_SET, type SimRuntime, simRuntime, statePodman } from "./support.ts";
 import sandboxImage from "../image.json";
 
@@ -21,7 +22,7 @@ type Call = ReturnType<typeof fauxToolCall>;
 
 const MODEL = { provider: "faux-bash", modelId: "faux" } as const;
 
-const ABOUT = { harness: "programming-agent", objective: "bash", set: SIM_SET, mainModel: "main", timeCapS: 60 } as const;
+const ABOUT = { harness: "programming-agent", objective: "bash", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] } } as const;
 
 const textOf = (message: Message): string => (message.role === "assistant" ? "" : !Array.isArray(message.content) ? message.content : message.content.map((block) => (block.type === "text" ? block.text : "")).join(""));
 

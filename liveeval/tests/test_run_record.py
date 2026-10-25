@@ -1,7 +1,11 @@
 import contextlib
+import hashlib
+import subprocess
 import io
 import json
 import os
+import random
+import socket
 from datetime import datetime
 import sys
 import tempfile
@@ -11,10 +15,10 @@ from pathlib import Path
 from typing import cast
 from unittest import mock
 
-from liveeval import backfill, programming_agent, run, run_record
+from liveeval import backfill, early_game, programming_agent, run, run_record
 from liveeval.early_game import Human
-from liveeval.tests.fake_bridge import FakeBridge
-from liveeval.tests.test_early_game import HUMAN, PROGRAMMING_AGENT, TABLE_RUN, Sandbox
+from liveeval.tests.fake_bridge import FakeBridge, client_answers
+from liveeval.tests.test_early_game import HUMAN, PROGRAMMING_AGENT, TABLE_RUN, FakeClock, Sandbox, TelemetryWorld
 
 COMMIT = "0445f10dbf580def86dd3a8311d551b6ca370688"
 
@@ -29,7 +33,7 @@ class Written(Sandbox):
         setting = mock.patch.object(run, "SET", replace(run.SET, bridge_url=bridge.url, bridge_token_file=token))
         frame = mock.patch.object(programming_agent.urllib.request, "urlopen")
         setting.start()
-        frame.start().return_value.__enter__.return_value.headers = {"X-Source-Width": "1280", "X-Source-Height": "720"}
+        frame.start().side_effect = client_answers()
         self.addCleanup(setting.stop)
         self.addCleanup(frame.stop)
 
@@ -78,10 +82,92 @@ class Written(Sandbox):
             self.assertIn(message, record["failure"]["message"])
             self.assertEqual(record["task"]["id"], "early_game-1/table")
         rows = table("early_game-1/table", "--runs", str(run.RUNS_DIR))
-        self.assertEqual([(row[2], row[4], row[5], row[6]) for row in rows[1:]], [(f"{COMMIT[:12]}-dirty-9f2c41aa", "1", "1", "0"), ("unknown", "1", "1", "0"), ("unknown", "1", "1", "0")])
+        self.assertEqual([(row[2], row[5], row[6], row[7]) for row in rows[1:]], [(f"{COMMIT[:12]}-dirty-9f2c41aa", "1", "1", "0"), ("unknown", "1", "1", "0"), ("unknown", "1", "1", "0")])
+
+    def test_the_description_is_written_before_the_attempt_from_what_the_server_the_client_and_the_agents_first_manifest_said(self):
+        world = TelemetryWorld(FakeClock(0.05), TABLE_RUN, player=run.PLAYER)
+        written_at_start = []
+        watch = early_game.watch
+
+        def first_poll(*args, **kwargs):
+            written_at_start.append(json.loads((run.RUNS_DIR / "described" / run_record.DESCRIPTION).read_text())["description"])
+            return watch(*args, **kwargs)
+
+        with mock.patch.object(early_game.server_telemetry, "fetch_events", return_value=""), mock.patch.object(early_game, "watch", first_poll):
+            self.play("table", self.agent("--disable-tool", "say"), world=world, run_id="described")
+        description = self.files("described")[0]["description"]
+        self.assertEqual(written_at_start, [description])
+        self.assertEqual(description["server"], {"paper": "1.21.11-132-c5eb079 (MC: 1.21.11)", "telemetry_plugin": "0.1.0", "telemetry_plugin_sha256": "ab12"})
+        self.assertEqual(description["client"], {"machine": socket.gethostname(), "minecraft": "1.21.11", "mod": "0.1.0", "mod_sha256": "cd34", "renderer": "OpenGL / test", "frame": {"width": 1280, "height": 720}, "fov": 90})
+        self.assertEqual(description["agent"], {
+            "image_id": "5a1db0c4", "models": {"main": "claude/claude-opus-5-5"}, "main_model": "main", "tools": {"available": ["bash", "say"], "disabled": ["say"]},
+            "resources": {"spendUsd": 5, "timeCapS": 600}, "pause": {"firstWaitMs": 2000, "maxWaitMs": 60000, "maxPauseMs": 900000},
+            "switches": {"heightGrid": False, "crosshair": True, "entities": False, "pngLevel": None}, "args": ["--disable-tool", "say"],
+        })
+        self.assertEqual((description["set"], description["verifier"], description["restoration"]["method"]), (run.SET.name, early_game.VERIFIER, "region-clone"))
+        self.assertEqual(run_record.unknown(description), [])
+
+    def test_the_evaluators_part_is_written_before_the_agent_process_starts_and_the_agents_part_names_the_manifest_it_came_from(self):
+        popen = subprocess.Popen
+        at_launch = []
+
+        def launch(*args, **kwargs):
+            at_launch.append(json.loads((run.RUNS_DIR / "launched" / run_record.DESCRIPTION).read_text()))
+            return popen(*args, **kwargs)
+
+        with mock.patch.object(programming_agent.subprocess, "Popen", launch):
+            self.play("table", self.agent(), TABLE_RUN, real_pause=0.05, run_id="launched")
+        before, after = at_launch[0], json.loads((run.RUNS_DIR / "launched" / run_record.DESCRIPTION).read_text())
+        self.assertEqual(before["task"]["id"], "early_game-1/table")
+        self.assertEqual((before["description"]["client"]["mod_sha256"], before["description"]["agent_manifest"]), ("cd34", None))
+        self.assertEqual(before["description"] | {"agent": None, "agent_manifest": None}, after["description"] | {"agent": None, "agent_manifest": None})
+        manifest = run.RUNS_DIR / "launched" / after["description"]["agent_manifest"]["path"]
+        self.assertEqual(manifest.resolve(), (self.root / "agent-runs" / "launched" / "records" / "manifest.json").resolve())
+        self.assertNotEqual(after["description"]["agent_manifest"]["sha256"], hashlib.sha256(manifest.read_bytes()).hexdigest())
+        self.assertEqual(self.files("launched")[0]["description"], after["description"])
+
+    def test_a_remote_servers_identity_is_what_it_reports_over_rcon_never_a_local_file(self):
+        server_dir = self.root / "server-dir"
+        (server_dir / "server").mkdir(parents=True)
+        (server_dir / "server" / "version_history.json").write_text(json.dumps({"currentVersion": "LOCAL-NOT-REMOTE"}))
+        settings = mock.patch.object(run, "SET", replace(run.SET, settings={**run.SET.settings, "MC_SERVER_SSH": "ssh remote-host", "MC_SERVER_DIR": str(server_dir)}))
+        settings.start()
+        self.addCleanup(settings.stop)
+        with mock.patch.object(early_game.server_telemetry, "fetch_events", return_value=""):
+            self.play("table", self.agent(), world=TelemetryWorld(FakeClock(0.05), TABLE_RUN, player=run.PLAYER), run_id="remote")
+        self.assertEqual(self.files("remote")[0]["description"]["server"]["paper"], "1.21.11-132-c5eb079 (MC: 1.21.11)")
+
+    def test_an_attempt_cut_short_during_play_leaves_its_description_and_no_record(self):
+        with mock.patch.object(early_game, "watch", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.play("table", self.agent(), TABLE_RUN, real_pause=0.05, run_id="cut")
+        self.assertFalse((run.RUNS_DIR / "cut" / run_record.FILE).exists())
+        self.assertEqual(json.loads((run.RUNS_DIR / "cut" / run_record.DESCRIPTION).read_text())["description"]["agent"]["main_model"], "main")
+
+    def test_a_human_plays_on_a_client_the_evaluator_cannot_see_so_its_run_compares_with_none(self):
+        self.play("table", Human(HUMAN), TABLE_RUN, real_pause=0.05, run_id="human")
+        description = self.files("human")[0]["description"]
+        self.assertIsNone(description["agent"])
+        self.assertEqual(run_record.unknown(description)[:3], ["server.paper", "server.telemetry_plugin", "server.telemetry_plugin_sha256"])
+        self.assertIn("client.fov", run_record.unknown(description))
+        self.assertIsNone(run_record.comparison(description))
 
 
-def record(run_id: str, version: str | None, started_at: str, done_s: float | None = None, status: str = "ok", cap_s: float = 300, task: str = "pickaxe", **agent) -> dict:
+def described(set_name: str = "lamo", agent: dict | None = None, **client) -> run_record.Description:
+    return run_record.Description(
+        set=set_name,
+        server=run_record.Server(paper="1.21.11-132-c5eb079 (MC: 1.21.11)", telemetry_plugin="0.1.0", telemetry_plugin_sha256="ab12"),
+        client=run_record.Client(machine="hp", minecraft="1.21.11", mod="0.1.0", mod_sha256="cd34", renderer="OpenGL / NVE7 / Mesa", frame={"width": 854, "height": 480}, fov=90) | client,  # type: ignore[typeddict-item]
+        agent=run_record.AgentSettings(
+            image_id="5a1db0c4", models={"main": "claude/claude-opus-5-5"}, main_model="main", tools={"available": ["bash"], "disabled": []},
+            resources={"spendUsd": 5}, pause={"maxPauseMs": 900000}, switches={"heightGrid": False, "pngLevel": None}, args=[],
+        ) | (agent or {}),  # type: ignore[typeddict-item]
+        verifier="early_game-0123456789ab",
+        restoration=run_record.Restoration(method="region-clone", region=[0, 0, 0, 1, 1, 1], world_settings=["time set noon"]),
+        agent_manifest=run_record.ManifestRead(path="../agent/records/manifest.json", sha256="0" * 64),
+    )
+
+
+def record(run_id: str, version: str | None, started_at: str, done_s: float | None = None, status: str = "ok", cap_s: float = 300, task: str = "pickaxe", description: run_record.Description | None = None, **agent) -> dict:
     return {
         "schema_version": 1,
         "backfilled": False,
@@ -95,6 +181,7 @@ def record(run_id: str, version: str | None, started_at: str, done_s: float | No
         "recordings": {"server": None, "client_frames": None},
         "files": {"result": "result.json"},
         "evaluator_files": ["result.json"],
+        "description": description or described(),
     }
 
 
@@ -125,35 +212,74 @@ class History(unittest.TestCase):
             record("t1", "bbbbbbbbbbbb", "2026-10-25T12:00:00.000Z", done_s=90, task="table"),
         )
         rows = table("early_game-3/pickaxe", "--runs", str(runs))
-        self.assertEqual(rows[0][:11], ["task", "cap_s", "agent", "settings", "runs", "failed", "valid", "done", "rate", "median_s", "best_s"])
-        self.assertEqual([row[1:3] + row[4:11] for row in rows[1:]], [
+        self.assertEqual(rows[0][:12], ["task", "cap_s", "agent", "trial", "settings", "attempts", "failed", "valid", "completed", "rate", "median_completed_s", "best_s"])
+        self.assertEqual([row[1:3] + row[5:12] for row in rows[1:]], [
             ["300", "aaaaaaaaaaaa", "3", "0", "2", "1", "50%", "280", "280"],
             ["300", "bbbbbbbbbbbb", "2", "0", "2", "2", "100%", "175", "150"],
             ["1800", "bbbbbbbbbbbb", "1", "0", "1", "1", "100%", "400", "400"],
         ])
+        self.assertEqual({row[3] for row in rows[1:]}, {run_record.comparison(described())})
         self.assertEqual(table("--runs", str(runs)), [["early_game-3/pickaxe", "6"], ["early_game-3/table", "1"]])
 
-    def test_equal_caps_and_reordered_maps_are_one_version_and_one_row_and_real_differences_split(self):
+    def test_runs_split_by_set_client_mod_build_and_agent_settings_and_reordered_maps_and_equal_numbers_do_not_split_them(self):
         runs = self.runs(
-            record("a", "aaaaaaaaaaaa", "2026-10-24T09:00:00.000Z", cap_s=600, models={"main": "r/m", "decider": "r/d"}, switches={"crosshair": True, "pngLevel": 6}),
-            record("b", "aaaaaaaaaaaa", "2026-10-24T10:00:00.000Z", cap_s=600.0, models={"decider": "r/d", "main": "r/m"}, switches={"pngLevel": 6.0, "crosshair": True}),
-            record("c", "aaaaaaaaaaaa", "2026-10-24T11:00:00.000Z", cap_s=600, models={"main": "r/other", "decider": "r/d"}, switches={"crosshair": True, "pngLevel": 6}),
-            record("d", "aaaaaaaaaaaa", "2026-10-24T12:00:00.000Z", cap_s=600, models={"main": "r/m", "decider": "r/d"}, switches={"crosshair": False, "pngLevel": 6}),
-            record("e", "aaaaaaaaaaaa", "2026-10-24T13:00:00.000Z", cap_s=600, models={"main": "r/m", "decider": "r/d"}, switches={"crosshair": True, "pngLevel": 6}, source_frame_size={"width": 1280, "height": 720}),
+            record("a", "aaaaaaaaaaaa", "2026-10-24T09:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}})),
+            record("b", "aaaaaaaaaaaa", "2026-10-24T10:00:00.000Z", cap_s=600.0, description=described(agent={"models": {"decider": "r/d", "main": "r/m"}, "pause": {"maxPauseMs": 900000.0}})),
+            record("c", "aaaaaaaaaaaa", "2026-10-24T11:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 0}})),
+            record("d", "aaaaaaaaaaaa", "2026-10-24T12:00:00.000Z", cap_s=600, description=described("lamo_b", agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}})),
+            record("e", "aaaaaaaaaaaa", "2026-10-24T13:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}}, renderer="Metal / Apple M4")),
+            record("f", "aaaaaaaaaaaa", "2026-10-24T14:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}}, fov=70)),
+            record("g", "aaaaaaaaaaaa", "2026-10-24T15:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}}, mod_sha256="ef56")),
         )
         rows = table("early_game-3/pickaxe", "--runs", str(runs))
-        self.assertEqual([row[4] for row in rows[1:]], ["2", "1", "1", "1"])
-        self.assertEqual(rows[1][3:5], ["854x480 decider=r/d main=r/m crosshair pngLevel=6", "2"])
+        self.assertEqual([row[5] for row in rows[1:]], ["2", "1", "1", "1", "1", "1"])
+        self.assertEqual(len({row[3] for row in rows[1:]}), 6)
         self.assertEqual(len({row[0] for row in rows[1:]}), 1)
+
+    def test_a_run_whose_description_is_missing_or_partly_unknown_is_a_row_of_its_own(self):
+        missing = record("old", "aaaaaaaaaaaa", "2026-10-24T08:00:00.000Z", done_s=100)
+        del missing["description"]
+        runs = self.runs(
+            missing,
+            record("x", "aaaaaaaaaaaa", "2026-10-24T09:00:00.000Z", done_s=100, description=described(fov=None, mod=None)),
+            record("y", "aaaaaaaaaaaa", "2026-10-24T10:00:00.000Z", done_s=100, description=described(fov=None, mod=None)),
+            record("z", "aaaaaaaaaaaa", "2026-10-24T11:00:00.000Z", done_s=100),
+        )
+        self.assertEqual([(row[3], row[5]) for row in table("early_game-3/pickaxe", "--runs", str(runs))[1:]], [("none", "1"), ("unknown: mod,fov", "1"), ("unknown: mod,fov", "1"), (run_record.comparison(described()), "1")])
 
     def test_runs_whose_agent_version_is_unknown_are_never_pooled(self):
         runs = self.runs(record("x", None, "2026-10-24T09:00:00.000Z", done_s=100), record("y", None, "2026-10-24T10:00:00.000Z", done_s=100))
-        self.assertEqual([row[2] + " " + row[4] for row in table("early_game-3/pickaxe", "--runs", str(runs))[1:]], ["unknown 1", "unknown 1"])
+        self.assertEqual([row[2] + " " + row[5] for row in table("early_game-3/pickaxe", "--runs", str(runs))[1:]], ["unknown 1", "unknown 1"])
 
     def test_a_record_of_a_schema_version_it_does_not_know_is_refused(self):
         runs = self.runs({**record("x", "aaaaaaaaaaaa", "2026-10-24T09:00:00.000Z"), "schema_version": 2})
         with self.assertRaisesRegex(ValueError, "schema_version 2"):
             table("early_game-3/pickaxe", "--runs", str(runs))
+
+
+class Comparison(unittest.TestCase):
+    FIELDS = (("server", "paper"), ("server", "telemetry_plugin"), *(("client", name) for name in run_record.Client.__annotations__), *(("agent", name) for name in run_record.AgentSettings.__annotations__ if name != "args"))
+
+    def test_two_descriptions_compare_exactly_when_nothing_in_them_is_unknown_and_they_are_equal_up_to_key_order_and_number_type(self):
+        rng = random.Random(140)
+        for _ in range(300):
+            blanked = {field for field in self.FIELDS if rng.random() < 0.08}
+            one = described()
+            for section, name in blanked:
+                one[section][name] = None  # type: ignore[literal-required]
+            two = json.loads(json.dumps(one), parse_int=float, object_pairs_hook=lambda pairs: dict(rng.sample(pairs, len(pairs))))
+            key = run_record.comparison(one)
+            self.assertEqual(key is None, bool(blanked))
+            self.assertEqual(sorted(run_record.unknown(one)), sorted(f"{section}.{name}" for section, name in blanked))
+            self.assertEqual(run_record.comparison(two), key)
+            changed = described(fov=rng.choice([70, 80, 100]))
+            self.assertNotEqual(run_record.comparison(changed), run_record.comparison(described()))
+
+    def test_which_manifest_the_agents_settings_were_read_from_does_not_split_runs(self):
+        self.assertEqual(run_record.comparison(described() | {"agent_manifest": run_record.ManifestRead(path="elsewhere", sha256="1" * 64)}), run_record.comparison(described()))
+
+    def test_a_humans_missing_agent_is_not_unknown(self):
+        self.assertEqual(run_record.unknown(described() | {"agent": None}), [])
 
 
 class AgentVersion(unittest.TestCase):

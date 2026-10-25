@@ -1,5 +1,6 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { RateLimitPolicy } from "./models/rate-limit.ts";
 import type { Json } from "./trace.ts";
 
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -20,8 +21,8 @@ export type Manifest = {
 	harness: "programming-agent" | "program-run";
 	/** `dirty` when tracked files differ from the commit, and the sha256 of that diff; the sha256 of the untracked files git does not ignore, their paths and contents. */
 	code: { commit: string | null; dirty: boolean; diffSha256: string | null; untrackedSha256: string | null };
-	/** Null where nothing the runtime reads reports the version. */
-	versions: { minecraft: string | null; mod: string | null; paper: string | null; telemetryPlugin: string | null; sdk: string; runtime: string | null; bun: string; podman: string | null; image: string; seccompPin: string };
+	/** Null where nothing the runtime reads reports the version. `imageId` is the id podman gave `image` when the run started. */
+	versions: { minecraft: string | null; mod: string | null; paper: string | null; telemetryPlugin: string | null; sdk: string; runtime: string | null; bun: string; podman: string | null; image: string; imageId: string | null; seccompPin: string };
 	world: { seed: string | null; scene: { family: string; seed: number } | { area: string } | null; snapshot: string | null };
 	set: { player: string | null; server: string | null; client: string | null };
 	switches: { heightGrid: boolean; crosshair: boolean; entities: boolean; pngLevel: number | null; autoRespawn: boolean };
@@ -29,12 +30,16 @@ export type Manifest = {
 	models: ModelTable;
 	mainModel: string | null;
 	limits: { spendUsd: number; modelCallsInFlight: number; modelCallsInFlightPerExecution: number; logRecords: number; logBytes: number; timeCapS: number | null };
+	/** The main conversation's tools and those disabled in it; null when no main loop ran. */
+	tools: { available: readonly string[]; disabled: readonly string[] } | null;
+	/** How long the run waits out a rate limit with the game paused. */
+	pause: RateLimitPolicy;
 	objective: string;
 	outcome: Json | null;
 };
 
 /** What the caller knows of a run that the runtime cannot find out itself. */
-export type RunAbout = Pick<Manifest, "harness" | "objective" | "set" | "mainModel"> & { timeCapS: number | null };
+export type RunAbout = Pick<Manifest, "harness" | "objective" | "set" | "mainModel" | "tools"> & { timeCapS: number | null };
 
 const output = (command: string[], cwd = REPO): string | null => {
 	const ran = Bun.spawnSync(command, { cwd, stdout: "pipe", stderr: "ignore" });
@@ -65,11 +70,11 @@ export const codeRevision = (repo = REPO): Manifest["code"] => {
 
 export const sdkVersion = (): string => JSON.parse(readFileSync(join(REPO, "mcsdk", "package.json"), "utf8")).version;
 
-export const hostVersions = (image: string): Manifest["versions"] => {
+export const hostVersions = (image: string, imageId: string | null): Manifest["versions"] => {
 	const pin = JSON.parse(readFileSync(join(REPO, "sandbox", "seccomp", "pin.json"), "utf8"));
 	const podman = Bun.which("podman") === null ? null : (output(["podman", "--version"])?.trim() ?? null);
 
-	return { minecraft: null, mod: null, paper: null, telemetryPlugin: null, sdk: sdkVersion(), runtime: null, bun: Bun.version, podman, image, seccompPin: `${pin.tag} ${pin.commit}` };
+	return { minecraft: null, mod: null, paper: null, telemetryPlugin: null, sdk: sdkVersion(), runtime: null, bun: Bun.version, podman, image, imageId, seccompPin: `${pin.tag} ${pin.commit}` };
 };
 
 /** Writes the manifest whole, through a temporary file, so a reader never sees half of it. */

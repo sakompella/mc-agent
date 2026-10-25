@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import dataclasses
 import json
 import re
 import shlex
@@ -57,6 +58,9 @@ def restored_region(box: run.Box = ARENA_BOX) -> run.Box:
 
 
 REGION = restored_region()
+RESTORATION = run_record.Restoration(method="region-clone", region=list(REGION), world_settings=list(WORLD_SETTINGS))
+VERIFIER_REVISION = 1  # bump when how a milestone is seen changes; the poll and the milestones table are in the digest already
+VERIFIER = f"early_game-{run_record.digest([VERIFIER_REVISION, POLL_S, [dataclasses.asdict(milestone) for milestone in MILESTONES]])}"
 
 
 class StartNotClean(Exception):
@@ -141,6 +145,18 @@ class Contestant(Protocol):
 
     def agent(self, run_dir: Path) -> run_record.Agent:
         """Who played, as far as the run got."""
+        ...
+
+    def client(self) -> run_record.Client:
+        """The client it plays through, as that client reports itself before the run starts."""
+        ...
+
+    def settings(self, run_dir: Path) -> run_record.AgentSettings | None:
+        """What its agent runs with, as fixed when `start` returned; unknown before. None when no agent runs."""
+        ...
+
+    def manifest(self) -> run_record.ManifestRead | None:
+        """The manifest its settings were read from, once `start` returned. None when no agent runs."""
         ...
 
     def report(self, run_dir: Path) -> dict:
@@ -228,8 +244,26 @@ class Human:
     def agent(self, run_dir: Path) -> run_record.Agent:
         return run_record.agent_record("human", self.label, [], [], None, None)
 
+    def client(self) -> run_record.Client:
+        return run_record.UNKNOWN_CLIENT
+
+    def settings(self, run_dir: Path) -> run_record.AgentSettings | None:
+        return None
+
+    def manifest(self) -> run_record.ManifestRead | None:
+        return None
+
     def report(self, run_dir: Path) -> dict:
         return {}
+
+
+def server_versions(rcon) -> run_record.Server:
+    """What the server reports of itself over RCON, in `/lamo run status`: Paper's version and the telemetry plugin's release and jar."""
+    try:
+        status = server_telemetry.command(rcon, "run status")
+    except server_telemetry.Unavailable:
+        status = {}
+    return run_record.Server(paper=status.get("server_version"), telemetry_plugin=status.get("plugin_version"), telemetry_plugin_sha256=status.get("plugin_sha256"))
 
 
 class Watched(NamedTuple):
@@ -325,10 +359,22 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
     context = {"label": contestant.label, **scene_fields, "task": task.name, **(context or {})}
     pauses = None
     started_at = None
+    server_facts, client_facts = run_record.UNKNOWN_SERVER, run_record.UNKNOWN_CLIENT
+    attempted = run_record.task_record(scene_fields, task.name, task.objective, seconds)
+
+    def description() -> run_record.Description:
+        """What is known of the attempt's conditions: the evaluator's part from before the contestant starts, the agent's once its manifest is read."""
+        return run_record.Description(set=run.SET.name, server=server_facts, client=client_facts, agent=contestant.settings(run_dir), verifier=VERIFIER, restoration=RESTORATION, agent_manifest=contestant.manifest())
+
+    def write_description() -> None:
+        run_record.write_description(run_dir, run_record.Described(task=attempted, description=description()))
+
     try:
         with run.arena_lock(), run.Rcon() as rcon, contestant.admitted(rcon, task, clock, sleep):
             run_dir.mkdir(parents=True)
             started_at = run_record.utc_now()
+            server_facts, client_facts = server_versions(rcon), contestant.client()
+            write_description()
             run.save_world(rcon, region=REGION, shell=True)
             rcon.command("scoreboard objectives add deaths deathCount")
             rcon.command("gamerule immediate_respawn false")  # the death screen shows: the programming agent's runtime presses Respawn, a human clicks it
@@ -342,6 +388,7 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
                 pauses = pause.Pauses(contestant.pause_events(run_dir), lambda frozen: run.mark_frozen(run.CHANGES, frozen), clock)
                 with server_recording(rcon, run_dir) as server:
                     contestant.start(task, seconds, run_dir, context)
+                    write_description()
                     watched = watch(rcon, task, player, seconds, contestant.ended, pauses, sleep)
                 with run.Rcon() as scoring:  # not the polling connection, which Ctrl-C may have cut mid-reply
                     deaths = run.death_count(scoring, player)
@@ -372,10 +419,9 @@ def run_task(scene: Scene, task: Task, contestant: Contestant, seconds: float | 
         }
     except Exception as error:
         if started_at is not None:
-            attempted = run_record.task_record(scene_fields, task.name, task.objective, seconds)
-            run_record.write(run_dir, run_record.failed(attempted, contestant.agent(run_dir), run_id, player, run_dir, started_at, error))
+            run_record.write(run_dir, run_record.failed(attempted, contestant.agent(run_dir), run_id, player, run_dir, started_at, description(), error))
         raise
-    record = run_record.scored(fields, contestant.agent(run_dir), started_at, run_record.utc_now())
+    record = run_record.scored(fields, contestant.agent(run_dir), started_at, run_record.utc_now(), description())
     run_record.write(run_dir, record)
     result = run_record.result(record)
     (run_dir / run_record.RESULT).write_text(json.dumps(result))

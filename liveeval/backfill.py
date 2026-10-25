@@ -44,7 +44,7 @@ def backfilled(run_dir: Path) -> run_record.Scored | str:
         result["tokens"] = programming_agent.trace_use(programming_agent.json_lines(agent_dir / run_record.AGENT_FILES["trace"]))["tokens"]
     started_at = datetime.strptime(run_dir.name[:15], "%Y%m%d-%H%M%S").astimezone(UTC)
     ended_at = datetime.fromtimestamp((run_dir / run_record.RESULT).stat().st_mtime, UTC)
-    return run_record.scored(result | {"run_dir": str(run_dir)}, agent, run_record.utc(started_at), run_record.utc(ended_at), backfilled=True)
+    return run_record.scored(result | {"run_dir": str(run_dir)}, agent, run_record.utc(started_at), run_record.utc(ended_at), None, backfilled=True)
 
 
 def main(argv: list[str]) -> None:
