@@ -11,6 +11,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import records
+import live
 import server
 import tracks
 from test_records import START, make_run
@@ -136,7 +137,7 @@ class RunTrackTest(unittest.TestCase):
 
     def test_the_server_answers_a_heatmap_and_refuses_a_bad_date(self) -> None:
         record(self.eval_dir, [(900.5, 101.5)])
-        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.handler(self.run_dir.parent, self.eval_dir.parent))
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.handler(self.run_dir.parent, self.eval_dir.parent, live.Feeds(dict)))
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
