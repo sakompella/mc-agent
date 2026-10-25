@@ -1,8 +1,8 @@
 """`run.json`: the evaluator's record of one early-game attempt in a stable, versioned shape, so that runs of one task can be compared across
 versions of the agent. It is the authority: `early_game.run_task` writes it, and writes `result.json`, the flat row older readers take, as
 `result(record)` of it. An attempt that fails without a score still leaves a record (`Failed`), so a version's failures count.
-Its sections follow Harbor's trial result (`task`, `agent`, `verifier` and its rewards, timing, usage, files), so an export to Harbor would
-be a mapping. docs/LOGS.md, "The run record", explains the sections.
+Its sections follow Harbor's trial result (`task`, `agent`, `verifier` and its rewards, timing, usage, files); `harbor_export.py` maps
+them. docs/LOGS.md, "The run record", explains the sections.
 
     python -m liveeval history                        (every task with run records, and how many runs each has)
     python -m liveeval history early_game-3/pickaxe   (that task's runs by task version, agent version and trial description: attempts, valid and completed runs, and times)

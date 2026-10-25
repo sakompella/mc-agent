@@ -47,7 +47,7 @@ Privileged data (positions, telemetry, the scene) is in the evaluator's files an
 
 ## The run record
 
-Every early-game run leaves `run.json`: one record in a versioned shape that stays stable as the agent changes, so runs of one task can be compared across versions of the agent (`python -m liveeval history`, `LIVE_TESTS.md`). It is the evaluator's record of the run; `result.json` is written from it, for the readers that take the flat row. The types are in `liveeval/run_record.py`; its sections follow Harbor's trial result, so an export would be a mapping:
+Every early-game run leaves `run.json`: one record in a versioned shape that stays stable as the agent changes, so runs of one task can be compared across versions of the agent (`python -m liveeval history`, `LIVE_TESTS.md`). It is the evaluator's record of the run; `result.json` is written from it, for the readers that take the flat row. The types are in `liveeval/run_record.py`; its sections follow Harbor's trial result, and "Harbor export" below maps them:
 
 | Section | Holds |
 |---|---|
@@ -66,6 +66,41 @@ Every early-game run leaves `run.json`: one record in a versioned shape that sta
 Version identity is canonical: every number is hashed as a float, so a cap of 300 and 300.0 are one task version, and maps are hashed with sorted keys, so model tables or switches in another order are one setting. Two runs played under the same conditions when their trial descriptions hash alike (`run_record.comparison`). A run whose description is missing or has a `null` field (a client that did not report its FOV, a human's own client, an agent that wrote no manifest) compares with no other run.
 
 The description was added to version 1 rather than making a version 2: no field changed its meaning, a reader that does not know it reads the rest as before, and a record without it reads as unknown conditions.
+
+## Harbor export
+
+`python -m liveeval export-harbor` (`liveeval/harbor_export.py`) writes run records as a [Harbor](https://github.com/harbor-framework/harbor) job directory, so Harbor's viewer and other readers of its format can read them. `run.json` stays the authority. The job directory has `config.json` (Harbor's `JobConfig`), `result.json` (its `JobResult`, without the trial results, as Harbor writes it while a job runs) and one directory per run, named by the run id, with:
+
+- `config.json` and `result.json`: Harbor's `TrialConfig` and `TrialResult`.
+- `agent/`: empty, unless `--include-raw` copies the agent's manifest, trace, conversation, papercut log and rate-limit log there. `--include-raw` also shows the free text below in full. None of that is covered by the allow-list, so the export only scrubs it: read it before it leaves the machine.
+- `verifier/reward.json`: the rewards, for a valid scored run; `verifier/test-stdout.txt`: the record's `verifier` and `validity` sections, for a scored run.
+- `artifacts/record.json`: the fields of the record that the export carries (`harbor_export.exported`), listed in `artifacts/manifest.json`.
+
+An export may leave this machine, so it names no host, address, user or absolute host path. It is built from an allow-list: `exported` takes each field of the record by name, and a field the record gains later stays out until it is added there. From maps whose keys the record does not fix (switches, limits, milestones, model-call counts) it keeps only entries with a plain name and a number, flag or null. Text a person or program wrote shows only in a reduced form: a failure's type with a fixed message in place of its own; of the agent's flags, only those of a closed list (`--model`, `--disable-tool`, `--max-pause-minutes`, `--seconds`, `--no-auto-respawn`) with values of the expected form; a label other than `programming` or `human` as `label-` and the first 8 hex digits of its sha256, in the run id too; an agent outcome outside `time`, `stopped` and `rate-limited` as `other`. `--include-raw` shows that text in full. As a second layer, every file it writes or copies has each absolute host path cut to its last part, and each IPv4 address other than loopback, each IPv6 address, each host name in a `.local`, `.lan` or tailnet domain, each host this machine or any set's settings name (`_HOST`, `_NODE` and `_SSH` keys) and this user's name replaced (`harbor_export.scrub`). Patterns cannot find every private word in free text, which is why the text itself stays out by default. Paths in Harbor's fields (`trial_uri`, `trials_dir`, `jobs_dir`) are relative to the jobs directory.
+
+`--out` must be new, empty or a job this command wrote (it leaves `.liveeval-harbor-export` there); such a job is replaced whole, so no file of an earlier export, such as the reward of a run since found invalid, survives. Trial and job ids are uuid5 of the run ids, so exporting the same runs again writes the same files. The pinned Harbor release (`harbor_export.HARBOR_VERSION`) checks the format: `liveeval/harbor_check.py` (`LIVE_TESTS.md`).
+
+| run.json | Harbor |
+|---|---|
+| `task.id` (`early_game-3/pickaxe`) | `task_name`; `task_id` is a package id: org = scene, name = task, ref = `task.version` |
+| `task.version` | `task_checksum`, `task_id.ref`, `config.task.ref` |
+| `task.family` | `source` (the dataset in Harbor's evaluation key) |
+| `task.cap_s` | `config.agent.override_timeout_sec` |
+| `trial.run_id` (its label part reduced, below) | `trial_name` and the directory; `id` is its uuid5 |
+| `trial.started_at`, `ended_at` | `started_at`, `finished_at` |
+| `trial.set`, `player`; `description` server, client (without its machine), verifier, restoration | `config.environment.kwargs`; `config.environment.type` is `podman` for an agent. Harbor has no type for a human at a client, so a human trial names none (Harbor reads its default, `docker`) and `kwargs.note` says so |
+| `agent.name`, `agent.version` | `agent_info.name`, `agent_info.version` (`unknown` when null) |
+| the main model of `agent.models` (the description's `main_model` alias, else `main`) | `agent_info.model_info` (provider = route), `config.agent.model_name` |
+| `agent` label, models, switches, frame size, flags, commit and hashes; `description.agent` | `config.agent.kwargs` (`settings` for the description's part) |
+| `verifier.rewards` of a valid scored run | `verifier_result.rewards`, `verifier/reward.json` |
+| a `rate-limited` run | `exception_info` of type `ApiRateLimitError`, no `verifier_result` |
+| `outcome: failed`, `failure` | `exception_info` (`exception_type`, `exception_message`; no traceback), no `agent_result` |
+| `usage.tokens` | `agent_result.n_input_tokens` (input + cache reads + cache writes), `n_cache_tokens` (cache reads), `n_output_tokens`; cache writes also in `metadata` |
+| `usage.cost_usd` | `agent_result.cost_usd` |
+| `usage` counts, `validity` | `agent_result.metadata` |
+| `files` trace, conversation, manifest, papercuts, rate limits | copies in `agent/` with `--include-raw` |
+
+Left out: `trial.host`, `trial.run_dir`, `agent.run_dir`, `agent.cmd`, `description.client.machine`, `description.agent_manifest`, `recordings`, `files`, `evaluator_files`, and any field not named in `exported`. No home in Harbor, so only in `artifacts/record.json` and, for scored runs, `verifier/test-stdout.txt`: `task` objective, seed and scene digest; `verifier` end, time to done, milestones, deaths, region and leaving it; `backfilled`. Harbor counts a run without a reward as 0 in its mean, so its mean counts rate-limited and failed runs, which `history` leaves out. There is no ATIF trajectory (`agent/trajectory.json`), and pass@k is left empty.
 
 ## The session store becomes text
 

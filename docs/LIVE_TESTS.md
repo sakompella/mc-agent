@@ -9,6 +9,7 @@ python -m liveeval early_game:3 --task pickaxe --human human_a                  
 python -m liveeval restore                                                        # undo a run that was cut short
 python -m liveeval history early_game-3/pickaxe                                   # that task's runs by agent version and trial description
 python -m liveeval backfill-run-records                                           # one-off: run.json for runs from before it
+python -m liveeval export-harbor logs/runs/*/ --out ~/lamo/tmp/harbor/jobs/runs     # the runs as a Harbor job (LOGS.md, "Harbor export")
 ```
 
 ## Rate limits
@@ -116,6 +117,16 @@ The agent's run is `logs/programming-runs/<run-id>/` (`docs/LOGS.md`, "Programmi
 Each run writes `run.json`, the run record ([LOGS.md](LOGS.md), "The run record"), and `result.json` is written from it. A run that fails once its directory is made (`RunFailed`, `StartNotClean`, an RCON error) still writes a record, with the error and no score. `python -m liveeval history` lists the tasks that have records and how many runs each has. `python -m liveeval history early_game-3/pickaxe` prints one row per task version (scene, objective and cap), agent version (commit, tracked diff and untracked files) and trial description (set, server and client versions, renderer, frame size and FOV, the agent's image id, models, tools, limits and pause policy, the verifier and the restoration; [LOGS.md](LOGS.md), "The run record"), in the order each first ran: `attempts`, `failed` attempts, `valid` runs and `completed` runs, the completion rate over valid runs, `median_completed_s` and the best time to done over completed valid runs, and the first and last start. The `trial` column is the description's hash, `unknown:` and the fields not known, or `none` for a record without one. A run whose agent version or trial description is not known, in whole or part, gets a row of its own. The `settings` column shows frame size, models, switches and flags. `--runs DIR` reads another runs directory.
 
 `python -m liveeval backfill-run-records` wrote records once for the runs from before them (`liveeval/backfill.py`), marked `backfilled`. It skips, with the reason, a run with no `result.json` (it failed and the error was not kept), one that is not early-game, and one whose `result.json` or agent records lack a field the record needs.
+
+`python -m liveeval export-harbor RUN_DIR... --out JOB_DIR [--include-raw]` writes the runs that have a `run.json` as one Harbor job, a trial per run, and names the others with the reason. `JOB_DIR` must be new, empty or an earlier export, which it replaces; `--include-raw` adds the agent's own logs and the full text of failure messages, flags and labels, only scrubbed ([LOGS.md](LOGS.md), "Harbor export"). `harbor view` takes the directory above `JOB_DIR`. Harbor never joins liveeval's environment: check an export, or run `test_harbor_export.py`'s Harbor test, with an interpreter that has the pinned release (`harbor_export.HARBOR_VERSION`):
+
+```sh
+uv venv -p 3.12 ~/lamo/tmp/harbor-0.24.0 && VIRTUAL_ENV=~/lamo/tmp/harbor-0.24.0 uv pip install harbor==0.24.0
+HARBOR_TELEMETRY=off ~/lamo/tmp/harbor-0.24.0/bin/python liveeval/harbor_check.py JOB_DIR    # Harbor's models, stats and viewer API; exits 1 on a problem
+HARBOR_PYTHON=~/lamo/tmp/harbor-0.24.0/bin/python python -m unittest liveeval.tests.test_harbor_export
+```
+
+`HARBOR_TELEMETRY=off` keeps Harbor from reporting to its telemetry service.
 
 ### A human player
 
