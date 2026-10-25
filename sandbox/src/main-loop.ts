@@ -13,6 +13,7 @@ import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bas
 import type { ForkTask } from "./fork.ts";
 import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
+import { once, runSteps, type StepFailure } from "./steps.ts";
 import { type Json, spanId } from "./trace.ts";
 import type { ToolName } from "./tool-names.ts";
 
@@ -112,8 +113,8 @@ export type MainLoopOptions = {
 export type MainLoop = {
 	/** Puts an event into the main conversation. It steers a run in progress, or starts one. */
 	deliver(event: MainLoopEvent): Promise<void>;
-	/** Stops the event intake and the conversation, killing a bash command it waits on, and writes the conversation's text export into the records. */
-	stop(): Promise<void>;
+	/** Stops the event intake and the conversation, killing a bash command it waits on, and writes the conversation's text export into the records: every step, whatever became of the others. Answers the steps that failed; a second call answers the same. */
+	stop(): Promise<StepFailure[]>;
 };
 
 /** One line of the text export per message, in order. */
@@ -432,21 +433,28 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 
 	return {
 		deliver,
-		stop: async () => {
+		stop: once(() => {
 			open = false;
 			reading = false;
 			runtime.forks.listen(null);
 			runtime.deaths.listen(null);
-			await intake;
-			await root.abort(context);
-			await bash.stop();
-			await env.cleanup(context);
-			await Promise.all([...forkConversations].map((fork) => fork.abort(context)));
-			await Promise.all(activeForks);
-			const view = await root.context(context);
 
-			writeFileSync(runtime.layout.conversation, `${view.entries.flatMap((entry) => (entry.model ?? []).flatMap(exportLines)).join("\n")}\n`, { mode: 0o600 });
-			await harness.close(context);
-		},
+			return runSteps([
+				{ name: "chat intake", run: () => intake },
+				{ name: "conversation", run: () => root.abort(context) },
+				{ name: "bash commands", run: () => bash.stop() },
+				{ name: "environment", run: () => env.cleanup(context) },
+				{ name: "forks", run: async () => { await Promise.all([...forkConversations].map((fork) => fork.abort(context))); await Promise.all(activeForks); } },
+				{
+					name: "conversation export",
+					run: async () => {
+						const view = await root.context(context);
+
+						writeFileSync(runtime.layout.conversation, `${view.entries.flatMap((entry) => (entry.model ?? []).flatMap(exportLines)).join("\n")}\n`, { mode: 0o600 });
+					},
+				},
+				{ name: "harness", run: () => harness.close(context) },
+			]);
+		}),
 	};
 };

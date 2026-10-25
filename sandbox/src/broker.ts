@@ -27,6 +27,7 @@ import {
 	type SandboxRequest,
 	type SandboxResults,
 } from "./protocol.ts";
+import { once, runSteps, type StepFailure } from "./steps.ts";
 import { type Json, spanId, type Trace, type TraceLine } from "./trace.ts";
 
 const MAX_LINE_CHARS = 64 * 1024;
@@ -67,7 +68,8 @@ export type BrokerOptions = {
 
 export class BrokerNotStarted extends TaggedError("BrokerNotStarted")<{ message: string }> {}
 
-export type Broker = { recordForkParent: (parent: string, fork: string) => void; stop: () => Promise<void> };
+/** `stop` ends the executions, gives up the game's control session and closes the sockets, each step whatever became of the others; it answers the steps that failed, and a second call answers the same. */
+export type Broker = { recordForkParent: (parent: string, fork: string) => void; stop: () => Promise<StepFailure[]> };
 
 const refusalOf = <Results>(id: string | null, error: Refusal): Response<Results> => ({ id, ok: false, error });
 
@@ -459,20 +461,23 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 	return Result.ok({
 		recordForkParent: (parent, fork) => { forkParents.set(parent, fork); },
-		stop: async () => {
-			const watched = deathWatch?.stop();
+		stop: once(() =>
+			runSteps([
+				{
+					name: "game events",
+					run: async () => {
+						const watched = deathWatch?.stop();
 
-			game.events.stop();
-			await watched;
-
-			for (const execution of executions.values()) await end(execution);
-
-			await game.close();
-
-			for (const server of [sandbox.value, fork.value, runtime.value]) server.close();
-
-			for (const path of [options.socketPath, forkSocketPath, options.runtimeSocketPath]) rmSync(path, { force: true });
-		},
+						game.events.stop();
+						await watched;
+					},
+				},
+				...[...executions.values()].map((execution) => ({ name: `execution ${execution.id}`, run: () => end(execution) })),
+				{ name: "game", run: () => game.close() },
+				...[sandbox.value, fork.value, runtime.value].map((server) => ({ name: "socket server", run: () => void server.close() })),
+				...[options.socketPath, forkSocketPath, options.runtimeSocketPath].map((path) => ({ name: `socket ${path}`, run: () => rmSync(path, { force: true }) })),
+			]),
+		),
 	});
 };
 
