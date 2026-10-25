@@ -4,6 +4,7 @@
 - Date: 2026-10-09
 - Approved by: the user, 2026-10-20
 - Amended by the user, 2026-10-20, with the fair-play capability limit and explicit F3 ban.
+- Amended by the user, 2026-10-25: structured reads of what is on screen, and the test each must pass.
 
 ## Context
 
@@ -39,6 +40,15 @@ Not allowed:
 - facts computed from hidden state (paths, reach, rays that pass through or behind what is drawn).
 
 The objective, the user's messages and the agent's own past actions, reasons and notes are allowed as before. The agent may also keep numeric estimates built only from its own inputs, such as a heading summed from its own look turns or a distance estimated from how long it held a movement key (the user, 2026-10-10). A human couldn't track them this precisely, but that isn't a real advantage over human play. These estimates must come from the commands the agent sent, never from game state, and they drift when a move is blocked; treat them as estimates. Privileged data may still be used to build scenes and to score runs, never as model input.
+
+## Structured reads
+
+The agent may get structured data about what is on screen, added one read at a time as papercut reports show something is missing; the user approves each new read (the user, 2026-10-25). Every read must pass all of these:
+
+1. It describes what is visible on screen in that frame: drawn, in view and not behind other blocks. Nothing off-screen, occluded or in unloaded chunks.
+2. A normal, possibly skilled, player could reasonably get it from what is visible. Values are no more precise than a player can judge: screen positions and apparent sizes rather than block distances, and coarse buckets where a player only estimates.
+3. It is never coordinates, facing as numbers or debug-screen data. This is stricter than a vanilla player, who can press F3, and is deliberate.
+4. Input stays human-like (relative looks, bounded moves), so a read cannot become a superhuman aimbot on its own.
 
 ## Height-grid names
 
