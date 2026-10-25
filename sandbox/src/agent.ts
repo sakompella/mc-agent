@@ -4,8 +4,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { Result } from "better-result";
 import { ContainerExecutionEnv } from "./container-env.ts";
 import { brokerSocketAt, hostPath, type ImageRef, workspaceUnder } from "./launcher.ts";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
-import { type MainLoop, openMainLoop, systemPrompt, type ToolName } from "./main-loop.ts";
+import { type MainLoop, openMainLoop, type SandboxEnv, systemPrompt, type ToolName } from "./main-loop.ts";
 import type { Manifest } from "./manifest.ts";
 import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from "./runtime.ts";
 
@@ -13,12 +12,12 @@ import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from
  * A run of the programming agent: its objective, the alias of its main loop's model, its time cap in seconds of play, its set and the tools disabled
  * in its main conversation. The time cap stands still while the run is paused for a rate limit (`rateLimitPolicy`).
  */
-export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit"> & { objective: string; model: string; seconds: number; set: Manifest["set"]; disabled: readonly ToolName[]; startEnv?: (layout: RunLayout) => Promise<ExecutionEnv> };
+export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit"> & { objective: string; model: string; seconds: number; set: Manifest["set"]; disabled: readonly ToolName[]; startEnv?: (layout: RunLayout) => Promise<SandboxEnv> };
 
 /** The main conversation's environment: a kept sandbox container on the run's workspace, docs, SDK and broker socket. */
 const containerEnv =
 	(runsRoot: string, image: ImageRef) =>
-	async (layout: RunLayout): Promise<ExecutionEnv> =>
+	async (layout: RunLayout): Promise<SandboxEnv> =>
 		ContainerExecutionEnv.start(workspaceUnder(runsRoot, layout.workspace).andThen((workspace) => hostPath(layout.docs).andThen((docs) => hostPath(layout.sdk).andThen((sdk) => brokerSocketAt(layout.socket).map((brokerSocket) => ({ workspace, docs, sdk, brokerSocket, image }))))).unwrap());
 
 /** The AI configuration of an `agent` run given none: the main loop's alias `main`. */
@@ -55,28 +54,31 @@ export const runAgent = async (options: AgentRun, onStarted: (control: { deliver
 	}
 
 	const startEnv = options.startEnv ?? containerEnv(options.runsRoot, options.image);
-	const env = await Result.tryPromise(() => startEnv(layout));
+	const storage = await openNodeSqliteStorage(layout.session);
 
-	if (env.isErr()) {
-		const message = `the main conversation's sandbox environment: ${String(env.error)}`;
+	const opened = await Result.tryPromise(() =>
+		openMainLoop({
+			runtime: runtime.value,
+			storage,
+			models: ai.models,
+			model: { provider: alias.target.provider, modelId: alias.target.id },
+			alias: options.model,
+			instructions: systemPrompt({ player: options.set.player, aliases: ai.aliases }),
+			disabled: options.disabled,
+			startEnv: () => startEnv(layout),
+		}),
+	);
 
+	if (opened.isErr()) {
+		const message = `the main loop did not open: ${String(opened.error)}`;
+
+		await storage.close(BACKGROUND_CONTEXT);
 		await runtime.value.stop({ failed: message });
 
 		return Result.err(new RuntimeFailed({ message }));
 	}
 
-	const storage = await openNodeSqliteStorage(layout.session);
-
-	const loop = await openMainLoop({
-		runtime: runtime.value,
-		storage,
-		models: ai.models,
-		model: { provider: alias.target.provider, modelId: alias.target.id },
-		alias: options.model,
-		instructions: systemPrompt({ player: options.set.player, aliases: ai.aliases }),
-		disabled: options.disabled,
-		env: env.value,
-	});
+	const loop = opened.value;
 
 	limit.start();
 	onStarted({ deliver: loop.deliver, stop: () => end({ ended: "stopped" }) });
@@ -84,7 +86,6 @@ export const runAgent = async (options: AgentRun, onStarted: (control: { deliver
 	const outcome = await ended;
 
 	await loop.stop();
-	await env.value.cleanup(BACKGROUND_CONTEXT);
 	await storage.close(BACKGROUND_CONTEXT);
 	await runtime.value.stop(outcome);
 

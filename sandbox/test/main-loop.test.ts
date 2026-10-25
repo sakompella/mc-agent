@@ -77,7 +77,7 @@ console.log("walked");
 `;
 
 const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, disabled: readonly ToolName[] = []): Promise<MainLoop> =>
-	openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", env: hostEnv(t.runtime.layout.workspace), disabled });
+	openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv: () => hostEnv(t.runtime.layout.workspace), disabled });
 
 const ABOUT = { harness: "programming-agent", objective: "walk", set: SIM_SET, mainModel: "main", timeCapS: 60 } as const;
 
@@ -241,7 +241,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		faux.setResponses([fauxAssistantMessage([], { stopReason: "error", errorMessage: rateLimited }), fauxAssistantMessage(fauxText("ok"))]);
 		models.setProvider(faux.provider);
-		const loop = await openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models, model: MODEL, alias: "main", instructions: "You play.", env: hostEnv(t.runtime.layout.workspace), disabled: [] });
+		const loop = await openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models, model: MODEL, alias: "main", instructions: "You play.", startEnv: () => hostEnv(t.runtime.layout.workspace), disabled: [] });
 		const turns = () => readTrace(t.runtime.layout.trace).filter((line) => line.kind === "turn");
 
 		await loop.deliver({ kind: "user", text: "walk" });
@@ -259,7 +259,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const t = await simRuntime({ about: ABOUT });
 		const model = scriptedModel((heard) => (heard === "User message: greet" ? [fauxToolCall("say", { text: "hello" })] : []));
 		const runtime = { ...t.runtime, say: () => Promise.reject(new Error("the runtime socket closed")) };
-		const loop = await openMainLoop({ runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", env: hostEnv(runtime.layout.workspace), disabled: [] });
+		const loop = await openMainLoop({ runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv: () => hostEnv(runtime.layout.workspace), disabled: [] });
 
 		await loop.deliver({ kind: "user", text: "greet" });
 		await until(() => model.results.length > 0);

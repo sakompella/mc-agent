@@ -32,8 +32,8 @@ export const MAX_RESULT_CHARS = 20_000;
 
 const PARALLEL_CONTENT = Type.Union([Type.Object({ type: Type.Literal("text"), text: Type.String() }), Type.Object({ type: Type.Literal("image"), mimeType: Type.Union([Type.Literal("image/png"), Type.Literal("image/jpeg"), Type.Literal("image/gif"), Type.Literal("image/webp")]), data: Type.String() })]);
 
-/** What reaches the main conversation as an event while it works: a message from the user, a chat message from the game, the end of a job or of a bash command that answered `running`, or a death. */
-export type MainLoopEvent = { kind: "user"; text: string } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "job-ended"; record: JobRecord } | { kind: "bash-ended"; record: EndedBash } | { kind: "death"; death: Death };
+/** What reaches the main conversation as an event while it works: a message from the user, a chat message from the game, the end of a job or of a bash command that answered `running`, a restart of the sandbox environment, or a death. */
+export type MainLoopEvent = { kind: "user"; text: string } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "job-ended"; record: JobRecord } | { kind: "bash-ended"; record: EndedBash } | { kind: "env-restarted"; restart: number } | { kind: "death"; death: Death };
 
 const deathText = ({ frame, respawn }: Death): string => {
 	const seen = frame === null ? "You died. No frame of the death screen was kept." : `You died. The death screen is frame ${frame}; view_image shows it.`;
@@ -57,13 +57,15 @@ const eventText = (event: MainLoopEvent): string => {
 
 		case "bash-ended":
 			return `bash ${event.record.id} ended: ${endedText(event.record)}`;
+		case "env-restarted":
+			return "The sandbox environment had ended, and a fresh one started: every process that ran in it was killed. /work is kept.";
 		case "death":
 			return deathText(event.death);
 	}
 };
 
 /** One id per event, so an event submitted twice goes into the conversation once. */
-const requestIdOf = (event: MainLoopEvent, n: number): string => (event.kind === "chat" ? `chat-${event.event.seq}` : event.kind === "job-ended" ? `job-ended-${event.record.job}` : event.kind === "bash-ended" ? `bash-${event.record.id}` : event.kind === "death" ? `death-${event.death.seq}` : `user-${n}`);
+const requestIdOf = (event: MainLoopEvent, n: number): string => (event.kind === "chat" ? `chat-${event.event.seq}` : event.kind === "job-ended" ? `job-ended-${event.record.job}` : event.kind === "bash-ended" ? `bash-${event.record.id}` : event.kind === "env-restarted" ? `env-restarted-${event.restart}` : event.kind === "death" ? `death-${event.death.seq}` : `user-${n}`);
 
 const clip = (text: string): string => (text.length <= MAX_RESULT_CHARS ? text : `${text.slice(0, MAX_RESULT_CHARS)}\n[${text.length - MAX_RESULT_CHARS} more characters cut]`);
 
@@ -85,13 +87,16 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 		"Your code runs in a sandbox with no network. It imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its documentation is at /docs in the sandbox: README.md, and the package's declarations with their doc comments in api/. Code can read them.",
 		"The workspace is /work. What you write there stays for the whole run. REPL imports resolve as from a file in /work, and programs are .ts files there.",
 		`Model aliases for mcsdk.llm.generate: ${named("llm")}. For mcsdk.decision.query: ${named("decision")}.`,
-		"While you work, events arrive as user messages: messages from the user, chat messages from the game, the end of each job and of each bash command that answered running, and each death.",
+		"While you work, events arrive as user messages: messages from the user, chat messages from the game, the end of each job and of each bash command that answered running, a restart of the sandbox environment, and each death.",
 		`Each individual call's result text is cut at ${MAX_RESULT_CHARS} characters. A parallel result combines those bounded results.`,
 	].join("\n\n");
 };
 
 /** What a tool call answers: the text the model gets and the images after it, whether it went well, and the attributes of its trace span. */
 type ToolDone = { text: string; images?: ImageContent[]; ok: boolean; attrs?: Record<string, Json> };
+
+/** A sandbox environment that says whether it has ended: its container crashed or was cleaned up. */
+export type SandboxEnv = ExecutionEnv & { readonly closed: boolean };
 
 export type MainLoopOptions = {
 	runtime: Runtime;
@@ -103,8 +108,8 @@ export type MainLoopOptions = {
 	instructions: string;
 	/** The tools disabled in the main conversation. */
 	disabled: readonly ToolName[];
-	/** The main conversation's sandbox environment, where `bash` runs. Its owner cleans it up after `stop`. */
-	env: ExecutionEnv;
+	/** Starts the main conversation's sandbox environment, where `bash` runs: at open, and again at the next use after one ended. `stop` cleans up the newest. */
+	startEnv: () => Promise<SandboxEnv>;
 	/** How long `bash` waits before it answers `running`; `BASH_WAIT_MS` unless given. */
 	bashWaitMs?: number;
 };
@@ -162,6 +167,29 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 	const deliver = async (event: MainLoopEvent): Promise<void> => {
 		if (!open) return;
 		await root.submit({ type: "input", content: eventText(event), whenBusy: "steer", requestId: requestIdOf(event, ++delivered) }, context);
+	};
+
+	let env = await options.startEnv();
+	let restarts = 0;
+	let restarting: Promise<SandboxEnv> | null = null;
+
+	/** The live environment; one that ended is replaced by a fresh one, once however many calls ask, and the conversation is told. */
+	const currentEnv = (): SandboxEnv | Promise<SandboxEnv> => {
+		if (!env.closed) return env;
+
+		restarting ??= options
+			.startEnv()
+			.then((fresh) => {
+				env = fresh;
+				void deliver({ kind: "env-restarted", restart: ++restarts });
+
+				return fresh;
+			})
+			.finally(() => {
+				restarting = null;
+			});
+
+		return restarting;
 	};
 
 	const bash = openBashCommands({ records: runtime.layout.bash, waitMs: options.bashWaitMs ?? BASH_WAIT_MS, trace: runtime.trace, ended: (record) => void deliver({ kind: "bash-ended", record }) });
@@ -358,7 +386,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 		}),
 	);
 
-	const harness = await Harness.open(options.storage, { models: options.models, registry, settings: { compaction: COMPACTION, toolExecution: "sequential" }, env: ({ conversationId }): ExecutionEnv | undefined => (conversationId === root.id ? options.env : undefined) }, context);
+	const harness = await Harness.open(options.storage, { models: options.models, registry, settings: { compaction: COMPACTION, toolExecution: "sequential" }, env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : undefined) }, context);
 	const root = await harness.root(context, { agent: { model: options.model, thinkingLevel: "medium", instructions: options.instructions, tools } });
 
 	await root.commit(async (tx) => {
@@ -432,6 +460,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 			await intake;
 			await root.abort(context);
 			await bash.stop();
+			await env.cleanup(context);
 			await Promise.all([...forkConversations].map((fork) => fork.abort(context)));
 			await Promise.all(activeForks);
 			const view = await root.context(context);

@@ -19,7 +19,7 @@ export type BashStatus = { kind: "exited"; code: number } | { kind: "timed-out" 
  * `id` counts from 1 in the run. `span` is the command's trace span, the `MCSDK_PARENT` of its executions; `parent` is the tool call that started it.
  * `log` is its whole output, in the sandbox. `end.event` says whether its end went into the conversation as an event (it answered `running`).
  * `sourceRevision` is the workspace's source revision at the start, null until the main loop records file revisions.
- * A run that is no longer live with a record whose `end` is null was interrupted: the host died before the command ended.
+ * Nothing records `interrupted`: a reader infers it from a record whose `end` is null in a run that has stopped, as when the host died before the command ended.
  */
 export type BashRecord = {
 	id: number;

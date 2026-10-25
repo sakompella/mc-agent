@@ -152,8 +152,8 @@ export const hostUnshare: Unshare = async (command) => {
 	return ran.code === 0 ? Result.ok(ran.stdout) : Result.err(new Refused({ message: ran.stderr }));
 };
 
-/** A host environment rooted at a run's workspace, as the main loop's in tests that run no container. */
-export const hostEnv = (workspace: string): NodeExecutionEnv => new NodeExecutionEnv({ cwd: workspace, shellPath: Bun.which("bash") ?? "/bin/bash" });
+/** A host environment rooted at a run's workspace, as the main loop's in tests that run no container. It never ends. */
+export const hostEnv = async (workspace: string): Promise<NodeExecutionEnv & { closed: false }> => Object.assign(new NodeExecutionEnv({ cwd: workspace, shellPath: Bun.which("bash") ?? "/bin/bash" }), { closed: false as const });
 
 /** The set of a run against the simulator. */
 export const SIM_SET = { player: "sim", server: null, client: null };

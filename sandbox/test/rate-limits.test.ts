@@ -90,7 +90,7 @@ test("a main-loop call answered 429 then 200 pauses the run: the walking job los
 
 		await until(() => t.sim.heldKeys.includes("forward"));
 		service.script.refusals = 1;
-		const loop = await openMainLoop({ runtime, storage: new MemoryStorage(), models: ai.models, model: { provider: ai.aliases.main.target.provider, modelId: ai.aliases.main.target.id }, alias: "main", instructions: "You play.", env: hostEnv(runtime.layout.workspace), disabled: [] });
+		const loop = await openMainLoop({ runtime, storage: new MemoryStorage(), models: ai.models, model: { provider: ai.aliases.main.target.provider, modelId: ai.aliases.main.target.id }, alias: "main", instructions: "You play.", startEnv: () => hostEnv(runtime.layout.workspace), disabled: [] });
 
 		await loop.deliver({ kind: "user", text: "go" });
 		await until(() => pauseLines(runtime.layout.rateLimits).length > 0);
@@ -224,7 +224,7 @@ const agentRun = (env: Record<string, string>, seconds: number, maxPauseMs: numb
 
 	return {
 		root,
-		ran: runAgent({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, aiConfig: AI_CONFIG, env, launch: hostLaunch(started), unshare: hostUnshare, rateLimitPolicy: { firstWaitMs: 100, maxWaitMs: 1000, maxPauseMs }, objective: "wait", model: "main", seconds, set: SIM_SET, disabled: [], startEnv: async (layout) => hostEnv(layout.workspace) }),
+		ran: runAgent({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, aiConfig: AI_CONFIG, env, launch: hostLaunch(started), unshare: hostUnshare, rateLimitPolicy: { firstWaitMs: 100, maxWaitMs: 1000, maxPauseMs }, objective: "wait", model: "main", seconds, set: SIM_SET, disabled: [], startEnv: (layout) => hostEnv(layout.workspace) }),
 		remove: () => {
 			sim.stop();
 			rmSync(root, { recursive: true, force: true });

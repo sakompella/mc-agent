@@ -136,7 +136,7 @@ test("SDK mind.fork sees committed main history, returns through fork.answer, an
 	};
 
 	faux.setResponses([respond]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-test", modelId: "faux" }, alias: "main", instructions: "Play.", env: hostEnv(run.runtime.layout.workspace), disabled: ["papercut"] });
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-test", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), disabled: ["papercut"] });
 
 	try {
 		await loop.deliver({ kind: "user", text: "remember walnut" });
@@ -178,7 +178,7 @@ test("a fork cannot answer through parallel and must answer directly to end", as
 	};
 
 	faux.setResponses([respond]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-parallel", modelId: "faux" }, alias: "main", instructions: "Play.", env: hostEnv(run.runtime.layout.workspace), disabled: [] });
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-parallel", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
 
 	try {
 		await loop.deliver({ kind: "user", text: "hello" });
@@ -218,7 +218,7 @@ test("a fork's requested REPL computes and observes without control, even while 
 	};
 
 	faux.setResponses([respond]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-observe", modelId: "faux" }, alias: "main", instructions: "Play.", env: hostEnv(run.runtime.layout.workspace), disabled: [] });
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-observe", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
 
 	try {
 		await loop.deliver({ kind: "user", text: "hello" });
@@ -260,7 +260,7 @@ const forkViewsImage = async (disabled: ToolName[]) => {
 
 	faux.setResponses([respond]);
 	writeFileSync(join(run.runtime.layout.workspace, "crop.png"), png);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-image", modelId: "faux" }, alias: "main", instructions: "Play.", env: hostEnv(run.runtime.layout.workspace), disabled });
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-image", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), disabled });
 
 	try {
 		await loop.deliver({ kind: "user", text: "hello" });
@@ -306,7 +306,7 @@ test("ending the caller cancels a pending fork and releases its broker slot", as
 
 		return fauxAssistantMessage(fauxText("aborted"), { stopReason: "aborted" });
 	}]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-cancel", modelId: "faux" }, alias: "main", instructions: "Play.", env: hostEnv(run.runtime.layout.workspace), disabled: [] });
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-cancel", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
 
 	try {
 		await loop.deliver({ kind: "user", text: "hello" });
