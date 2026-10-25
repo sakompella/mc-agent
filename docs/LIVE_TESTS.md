@@ -133,7 +133,7 @@ Before the first run of a changed task, look at these, with no model call: (1) a
 
 ## Results
 
-Results are dated files in `results/`. They are frozen records and are never edited; a new test gets a new file. Results of 2026-10-09 and 2026-10-10 are in history/live-results-2026-10-09.md. The client's FOV went from 70 to 90 on 2026-10-15 (ADR-0004): do not pool runs from before that date with later ones.
+Results are dated files in `results/`. They are frozen records and are never edited; a new test gets a new file. Results of 2026-10-09 and 2026-10-10 are in history/live-results-2026-10-09.md. The client's FOV went from 70 to 90 on 2026-10-15 (ADR-0004): do not pool runs from before that date with later ones. Frames from server-box's Mesa renderer differ from the M4's: compare a new result with a baseline rerun on server-box, not with old M4 runs.
 
 | File | What it holds |
 | --- | --- |

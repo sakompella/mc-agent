@@ -10,7 +10,9 @@ The agent process can stall or crash mid-action.
 
 ## Decision
 
-HTTP on port 8766 with a token and a source allowlist: `/frame`, `/input`, `/stats`, `/health`. Held keys expire through `hold_ms`; a 3 s watchdog releases everything if no input arrives; a `respawn` tap works only on the death screen.
+HTTP on a configured loopback port, with a token and a source allowlist. Reads: `/frame` (scaled, or full size with `size=source`), `/screen`, `/chat` and the optional `/height-grid`, `/crosshair` and `/entities`; `/health` and `/stats` report status. `POST /chat` sends a chat message, and `/input` takes keys, look and clicks (ADR-0039). Held keys expire through `hold_ms`; a 3 s watchdog releases everything if no input arrives; a `respawn` tap works only on the death screen.
+
+The broker holds a control session: `/control/acquire`, `/control/renew`, `/control/stop`, `/control/release` and `/control/status`. A session fences input by lease and generation, and a lapsed lease releases every key, so a dead broker leaves the player still. Without a session, plain `/input` is accepted.
 
 ## Consequences
 
@@ -18,7 +20,7 @@ A stalled agent leaves the player still, not running.
 
 ## Evidence
 
-mod/README.md. The API has grown since, with the same token, allowlist and expiring input: `/screen`, `/height-grid`, `/crosshair`, `/entities`, `/chat`, clicks (ADR-0039) and timing headers. `mod/README.md` lists them all.
+`mod/README.md` lists every endpoint, field and refusal; `mod/src/main/kotlin/dev/lamo/BridgeHttp.kt` routes them.
 
 ## Note (2026-10-15)
 

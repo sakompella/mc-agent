@@ -2,23 +2,52 @@ import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { connect } from "../../mcsdk/src/client.ts";
+import { reflexMember } from "../../mcsdk/src/reflex.ts";
 import defaults from "../ai-defaults.json";
 import { Value } from "typebox/value";
 import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
 import { parseSandboxRequest } from "../src/protocol.ts";
 import { simRun } from "./support.ts";
 
-test("every default alias resolves through the configured provider", () => {
+test("every default alias resolves through the configured provider, and the decision alias is the paid one", () => {
 	const ai = configuredAiOptions(Value.Parse(AiConfig, defaults), "/unused", () => fetch, { ANTHROPIC_BASE_URL: "http://localhost", ANTHROPIC_API_KEY: "fake" });
 
 	for (const [name, configured] of Object.entries(defaults.aliases)) {
 		const alias = ai.aliases[name];
-		expect(alias?.paid).toBe(false);
-		expect(alias?.kind).toBe("llm");
-		expect(ai.models.getModel("claude", configured.model)?.id).toBe(configured.model);
+
+		if (name === "decision") {
+			expect(alias).toMatchObject({ kind: "decision", paid: true });
+			expect(alias?.target.id).toBe(configured.model);
+		} else {
+			expect(alias).toMatchObject({ kind: "llm", paid: false });
+			expect(ai.models.getModel("claude", configured.model)?.id).toBe(configured.model);
+		}
 	}
 
 	expect(defaults.aliases.main).toEqual(defaults.aliases.opus);
+});
+
+test("reflex asks the default decision alias when the caller names no model", async () => {
+	const run = await simRun();
+
+	try {
+		const registration = await run.control();
+		const sdk = connect(run.layout.socket, registration.token);
+		const asked: string[] = [];
+
+		const reflex = reflexMember(sdk.core, { query: async (args) => {
+			asked.push(args.model);
+
+			// SAFETY: ask-main is one of the supplied choices; the cast only satisfies the generic return type.
+			return { ok: true, value: { choice: "ask-main", probabilities: {} } } as Awaited<ReturnType<typeof sdk.decision.query<typeof args.choices>>>;
+		} });
+
+		await reflex.run({ instruction: "walk", maxMs: 1000 });
+		expect(asked.length).toBeGreaterThan(0);
+		expect(asked.every((model) => model in defaults.aliases)).toBe(true);
+	} finally {
+		await run.stop();
+	}
 });
 
 test("the broker accepts integer move durations through 30 seconds only", () => {

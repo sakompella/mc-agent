@@ -1,6 +1,6 @@
 # mcsdk
 
-The SDK agent-written programs import inside the sandbox (`docs/PROGRAMMING_AGENT.md`, ADR-0042). It talks only to the broker, on `/run/broker.sock` (or `MCSDK_BROKER`), as the execution named by `MCSDK_TOKEN`. The launcher mounts this directory read-only at `/node_modules/mcsdk`, and at `/docs` the documentation the runtime generates from it: this README and, in `api/`, the declarations of `src/index.ts` with their doc comments. The SDK has no external dependencies and needs no `bun install`, on the host or in the container. The host broker installs its own dependencies in `sandbox/` as described in `sandbox/README.md`.
+The SDK agent-written programs import inside the sandbox (ADR-0042). It talks only to the broker, on `/run/broker.sock` (or `MCSDK_BROKER`), as the execution named by `MCSDK_TOKEN`. The launcher mounts this directory read-only at `/node_modules/mcsdk`, and at `/docs` the documentation the runtime generates from it: this README and, in `api/`, the declarations of `src/index.ts` with their doc comments. The SDK has no external dependencies and needs no `bun install`, on the host or in the container. The host broker installs its own dependencies in `sandbox/` as described in `sandbox/README.md`.
 
 ```ts
 import { mcsdk } from "mcsdk";
@@ -86,7 +86,7 @@ The default model aliases for `llm.generate` are `haiku`, `sonnet` and `opus`, o
 
 ## `mcsdk.reflex.run`
 
-`reflex.run({ instruction, model?, maxMs, signal? })` follows the instruction with repeated `decision.query` calls and the caller's `core` calls. `model` defaults to the alias `instinct`. The alias must support decisions. It chooses a held walking direction, a jump, a relative look or a stop. The drive stays held while a decision waits. Decisions start at most twice a second. It supplies no retries.
+`reflex.run({ instruction, model?, maxMs, signal? })` follows the instruction with repeated `decision.query` calls and the caller's `core` calls. `model` defaults to the alias `decision`. The alias must support decisions. It chooses a held walking direction, a jump, a relative look or a stop. The drive stays held while a decision waits. Decisions start at most twice a second. It supplies no retries.
 
 It returns an outcome containing `{ ended: "handed-back", reason }`, `{ ended: "expired" }` or `{ ended: "cancelled" }`. A non-game screen, `not-movement` or `ask-main` hands back. `maxMs` is a nonnegative safe integer. The optional AbortSignal cancels the loop. Lost control cancels it; plumbing and model failures return error outcomes. It stops its input before resolving and never grants or revokes control. The calling execution still holds control if it held it throughout.
 
