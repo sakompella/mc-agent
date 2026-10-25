@@ -10,6 +10,6 @@ export const RESOURCE_LIMITS = {
 	brokerResponseBytes: 16 * 1024 * 1024,
 } as const;
 
-export type ResourceLimit = "memory" | "pids" | "file-size" | "workspace";
+export type ResourceLimit = "memory" | "pids" | "workspace";
 
 export type InfrastructureResult = { kind: "ResourceLimit"; resource: ResourceLimit } | { kind: "ContainerExit"; code: number; message: string };

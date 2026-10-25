@@ -522,6 +522,14 @@ export const launch = async <Stdio extends "inherit" | "pipe">(spec: SandboxSpec
 		await Bun.sleep(10);
 	}
 
+	if (proc.exitCode !== null) {
+		const stderr = proc.stderr instanceof ReadableStream ? await new Response(proc.stderr).text() : "see inherited stderr";
+
+		rmSync(configDir, { recursive: true, force: true });
+
+		return Result.err(new Refused({ message: `podman exited ${proc.exitCode}: ${stderr.trim()}` }));
+	}
+
 	const enforced = Result.try(() => readFileSync(join(cgroupPath, "memory.max"), "utf8").trim() === String(RESOURCE_LIMITS.memoryBytes) && readFileSync(join(cgroupPath, "pids.max"), "utf8").trim() === String(RESOURCE_LIMITS.pids)).unwrapOr(false);
 
 	if (!enforced) {
@@ -532,7 +540,16 @@ export const launch = async <Stdio extends "inherit" | "pipe">(spec: SandboxSpec
 		return Result.err(new Refused({ message: "container cgroup limits do not match required memory and process limits" }));
 	}
 
-	await podmanOutput(podman, prepared.value.env, ["exec", name, "touch", "/tmp/.launcher-ready"]);
+	const released = await podmanOutput(podman, prepared.value.env, ["exec", name, "touch", "/tmp/.launcher-ready"]);
+
+	if (released.isErr() && proc.exitCode === null) {
+		await kill();
+		await proc.exited;
+		rmSync(configDir, { recursive: true, force: true });
+
+		return Result.err(released.error);
+	}
+
 	let sampling: Promise<void> | null = null;
 
 	const checkLimits = async (): Promise<InfrastructureResult | null> => {

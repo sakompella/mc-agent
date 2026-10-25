@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { createConnection, createServer } from "node:net";
 import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
@@ -584,7 +584,6 @@ describe("the trace file", () => {
 
 test("a flood stops dispatch at sixteen requests until answers complete", async () => {
 	const run = await simRun();
-	const { token } = await run.register();
 	const client = createConnection(run.layout.socket);
 	client.setEncoding("utf8");
 	let received = "";
@@ -592,7 +591,7 @@ test("a flood stops dispatch at sixteen requests until answers complete", async 
 
 	try {
 		await new Promise<void>((resolve) => client.once("connect", resolve));
-		client.write(`${JSON.stringify({ id: "hello", kind: "hello", token })}\n`);
+		client.write(`${JSON.stringify({ id: "hello", kind: "hello", protocol: PROTOCOL_VERSION })}\n`);
 
 		while (!received.includes("\n")) await Bun.sleep(10);
 		client.write(`${JSON.stringify({ id: "head", kind: "events.read", cursor: null })}\n`);

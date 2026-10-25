@@ -369,13 +369,13 @@ describe.skipIf(!available)("container resource limits", () => {
 	test("plain exit codes and launcher kills have no resource diagnosis", async () =>
 		withEnv(async (_env, spec) => {
 			for (const code of [137, 153]) {
-				const container = (await launch({ ...spec, interactive: false, executionToken: null, command: ["bash", "-c", `exit ${code}`] }, "pipe")).unwrap();
+				const container = (await launch({ ...spec, interactive: false, parent: null, command: ["bash", "-c", `exit ${code}`] }, "pipe")).unwrap();
 
 				expect(await container.proc.exited).toBe(code);
 				expect(await container.infrastructure).toBeNull();
 			}
 
-			const container = (await launch({ ...spec, interactive: false, executionToken: null, command: ["bash", "-c", "trap '' TERM; sleep 30"] }, "pipe")).unwrap();
+			const container = (await launch({ ...spec, interactive: false, parent: null, command: ["bash", "-c", "trap '' TERM; sleep 30"] }, "pipe")).unwrap();
 
 			await container.kill();
 			expect(await container.proc.exited).toBe(137);

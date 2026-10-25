@@ -588,7 +588,11 @@ describe.skipIf(skip !== null)("an image store the launcher does not own", () =>
 
 		expect(result.isErr()).toBe(true);
 
-		if (result.isErr()) expect(result.error.message).not.toContain(SECRET.trim());
+		if (result.isErr()) {
+			expect(result.error.message).toContain("podman exited 125");
+			expect(result.error.message).toContain("image not known");
+			expect(result.error.message).not.toContain(SECRET.trim());
+		}
 	}, 120_000);
 
 	test("linked in as the launcher's store makes the launcher refuse", async () => {
