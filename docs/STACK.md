@@ -29,7 +29,7 @@ The `lamo-telemetry` plugin (`../server-plugin/lamo-telemetry/`, installed by `t
 
 - Runs are marked over RCON: `lamo run start <id>`, `lamo run stop`, `lamo run status`. Each run is one file, `plugins/LamoTelemetry/runs/<id>.jsonl` on the server host.
 - `liveeval/` marks every run and pulls the file over the server host's ssh target (`MC_SERVER_SSH`), or reads it on disk for a server on the client machine. The plugin opens no port. Format and event list: `../server-plugin/lamo-telemetry/README.md`.
-- Cost. Capture takes about 55 us of main-thread time per tick. Inside one server process, tick time with recording on minus off was +0.04 +/- 0.03 ms with the player idle and 0.00 +/- 0.06 ms with an agent walking (mean of 5 s `tick query` windows, 24 to 36 per state). Measure again with `bench/plugin_overhead.py`.
+- Cost. Measured 2026-10-09: capture took about 55 us of main-thread time per tick, and inside one server process tick time with recording on minus off was +0.04 +/- 0.03 ms with the player idle and 0.00 +/- 0.06 ms with an agent walking (mean of 5 s `tick query` windows, 24 to 36 per state). `bench/plugin_overhead.py` measures the tick time again.
 - A run left open by a dead process is closed by the next `liveeval` run. The server needs a restart to load a changed jar. Restart it only while holding `run/arena.lock` (see LIVE_TESTS.md).
 
 ## Client
