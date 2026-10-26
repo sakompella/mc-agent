@@ -615,7 +615,8 @@ describe("the input controller over BridgePort", () => {
 		expect(await outcome(walk.id)).toEqual({ kind: "expired" });
 		const holds = bridge.inputs.filter((b) => b.hold !== undefined);
 		expect(holds.length).toBeGreaterThan(1);
-		expect(holds.every((b) => b.hold_ms !== undefined && b.hold_ms <= 250)).toBe(true);
+		// 251: the mod and local clocks each count whole milliseconds, so a sample can be one off.
+		expect(holds.every((b) => b.hold_ms !== undefined && b.hold_ms <= 251)).toBe(true);
 		bridge.stop();
 	});
 
