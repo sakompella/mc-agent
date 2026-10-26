@@ -45,13 +45,13 @@
   #inset img { display:block; width:100% } #inset b { position:absolute; left:4px; top:2px; font-size:10px; color:#111; background:var(--acc); padding:0 5px; border-radius:3px }
   #nopic { position:absolute; inset:0; display:grid; place-items:center; color:var(--faint); padding:20px; text-align:center }
 
-  #evalrow { flex:none; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; background:var(--evalbg); border:1px dashed var(--evalline); border-radius:8px; padding:8px 12px; font-size:12.5px; color:var(--soft) }
+  #evalrow { flex:none; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:12px; background:var(--evalbg); border:1px dashed var(--evalline); border-radius:8px; padding:6px 10px; font-size:12.5px; color:var(--soft) }
   #evalfacts { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; align-content:flex-start }
   #clienttoggle { font-size:12px; padding:2px 9px; color:var(--eval); border:1px dashed var(--evalline); background:transparent }
   #clienttoggle.on { background:#2a1f35; border-color:var(--eval) }
-  #pathbox { display:flex; flex-direction:column; gap:2px }
-  #path { width:300px; height:170px; cursor:crosshair; background:#141019; border-radius:4px }
-  #pathkey { font:10.5px var(--mono); color:var(--dim) } #pathkey .start { color:var(--ok) } #pathkey .death { color:var(--bad) } #pathkey .ms { color:var(--eval) }
+  #pathbox { display:flex; align-items:flex-end; gap:8px }
+  #path { width:200px; height:84px; cursor:crosshair; background:#141019; border-radius:4px }
+  #pathkey { font:10.5px var(--mono); color:var(--dim); max-width:150px; order:-1; text-align:right } #pathkey .start { color:var(--ok) } #pathkey .death { color:var(--bad) } #pathkey .ms { color:var(--eval) }
 
   #side { min-width:0; min-height:0; display:flex; flex-direction:column; border-left:1px solid var(--line); background:var(--panel) }
   #sidehead { display:flex; align-items:center; gap:10px; padding:7px 12px; border-bottom:1px solid var(--line) }
@@ -93,7 +93,7 @@
   details.program { margin:4px 0 } details.program > summary { cursor:pointer; font:12px var(--mono); color:var(--soft) }
   .nested { margin-left:3.4em; border-left:1px solid var(--line); padding-left:6px }
   .chip { display:inline-block; font:11.5px var(--mono); color:var(--soft); background:var(--panel2); border:1px solid var(--line); border-radius:6px; padding:0 7px; margin:1px 4px 1px 0; cursor:pointer; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom }
-  .chip.look { border-color:#5b4a2c; color:var(--acc) } .chip.look.on { background:var(--acc); color:#111 }
+  .chips { padding:0 6px 2px 3.6em } .chip.look { border-color:#5b4a2c; color:var(--acc) } .chip.look.on { background:var(--acc); color:#111 }
   .jt { font:12px/1.5 var(--mono); margin-left:1.1em } .jt > summary { margin-left:-1.1em; cursor:pointer; color:var(--soft) }
   .jl { font:12px/1.5 var(--mono); margin-left:1.1em; white-space:pre-wrap; overflow-wrap:anywhere }
   .out > .jt, .out > .jl { margin-left:1.1em }

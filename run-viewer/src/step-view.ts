@@ -1,6 +1,6 @@
 import { codeHTML, esc } from './code-display.ts';
 import { jsonHTML, outputHTML } from './json-view.ts';
-import { pathOf, type CallStep, type Program, type Step } from './steps.ts';
+import { pathOf, stepKey, type CallStep, type Program, type Step } from './steps.ts';
 import type { Bash, Look, Run } from './run.ts';
 
 export const clockText = (ms: number): string => {
@@ -38,11 +38,12 @@ function commandHTML(r: Run, command: Bash): string {
   return `${label('ENDED')}<span class="status ${cls}">${esc(text)}</span>${log ? label(command.output == null ? 'OUTPUT (TAIL)' : 'OUTPUT') + output(log) : ''}`;
 }
 
-function programHTML(r: Run, { execution: x, previous }: Program): string {
+/** A program's source, or a note when the command that ran it already shows it, as a heredoc does. */
+function programHTML(r: Run, { execution: x, previous }: Program, command = ''): string {
   const missing = x.end != null ? '(the source was not recorded)' : r.status === 'running' ? '(the source is recorded when the program ends)' : '(the run stopped before the program ended, so its source was not recorded)';
   const status = ended(r, x.end == null ? null : 'ended');
 
-  return `<details class="program"><summary>program ${esc(x.program ?? x.execution)} · <span class="status ${status.cls}">${status.text}</span> ${took(x.at, x.end)}</summary>${x.source == null ? `<p class="none">${missing}</p>` : code(x.source, previous)}</details>`;
+  return `<details class="program"><summary>program ${esc(x.program ?? x.execution)} · <span class="status ${status.cls}">${status.text}</span> ${took(x.at, x.end)}</summary>${x.source == null ? `<p class="none">${missing}</p>` : x.source.trim() && command.includes(x.source.trim()) ? '<p class="none">The source is in the command above.</p>' : code(x.source, previous)}</details>`;
 }
 
 const time = (r: Run, at: number): string => `<span class="tm" data-at="${at}">${clockText(at - r.startedAt)}</span>`;
@@ -57,9 +58,7 @@ function head(r: Run, at: number | null, name: string, line: string, extra: stri
 
 function callHTML(r: Run, s: CallStep, top: boolean): string {
   const { tool } = s, at = top ? s.at : null, name = tool.index == null ? tool.name : `[${tool.index}] ${tool.name}`;
-  const attrs = top ? ` data-at="${s.at}"` : '';
-
-  if (s.looks.length) return `<div class="step call row"${attrs}>${at == null ? '' : time(r, at)}${s.looks.map(lookChip).join('')}</div>`;
+  const attrs = top ? ` data-at="${s.at}" data-key="${esc(stepKey(s))}"` : '';
 
   if (s.nested.length) {
     const failed = tool.ok ? '' : '<span class="status bad">failed</span>';
@@ -75,9 +74,10 @@ function callHTML(r: Run, s: CallStep, top: boolean): string {
   const extra = `${more}${status ? `<span class="status ${status.cls}">${esc(status.text)}</span>` : ''}<span class="took">${took(s.command?.at ?? tool.at, s.command ? s.command.end : tool.end)}</span>`;
   const shown = s.code == null ? jsonHTML(tool.args) : code(s.code, s.previous);
   const result = s.command ? commandHTML(r, s.command) : tool.result ? label('RESULT') + output(tool.result) : '';
-  const programs = s.programs.length ? label('PROGRAMS') + s.programs.map(p => programHTML(r, p)).join('') : '';
+  const programs = s.programs.length ? label('PROGRAMS') + s.programs.map(p => programHTML(r, p, s.code ?? '')).join('') : '';
+  const looks = s.looks.length ? `<div class="chips">${s.looks.map(lookChip).join('')}</div>` : '';
 
-  return `<details class="step call"${attrs} data-call="${esc(tool.id)}"><summary>${head(r, at, name, line, extra)}${gist(tool.id)}</summary><div class="body expanded">${shown}${programs}${result}</div></details>`;
+  return `<details class="step call"${attrs} data-call="${esc(tool.id)}"><summary>${head(r, at, name, line, extra)}${looks}${gist(tool.id)}</summary><div class="body expanded">${shown}${programs}${result}</div></details>`;
 }
 
 /** The prompt a model call from code sent: the request's `prompt` when it is JSON with one, else the request as it is. */
@@ -91,24 +91,24 @@ function promptOf(request: string | null): string {
   }
 }
 
-const folded = (r: Run, at: number, name: string, line: string, status: Status | null, body: string): string =>
-  `<details class="step call" data-at="${at}"><summary>${head(r, at, name, line, status ? `<span class="status ${status.cls}">${esc(status.text)}</span>` : '')}</summary><div class="body expanded">${body}</div></details>`;
+const folded = (r: Run, s: Step, name: string, line: string, status: Status | null, body: string): string =>
+  `<details class="step call" data-at="${s.at}" data-key="${esc(stepKey(s))}"><summary>${head(r, s.at, name, line, status ? `<span class="status ${status.cls}">${esc(status.text)}</span>` : '')}</summary><div class="body expanded">${body}</div></details>`;
 
 /** One row of the step list: a thought, a user message, a tool call folded to one line with its summary under it, a look chip, or what code did on its own. */
 export function stepHTML(r: Run, s: Step): string {
   switch (s.kind) {
     case 'call': return callHTML(r, s, true);
-    case 'user': return `<div class="step user row" data-at="${s.at}">${time(r, s.at)}<span class="who">user</span><span class="text">${esc(s.text)}</span></div>`;
-    case 'words': return `<div class="step thought row" data-at="${s.at}">${time(r, s.at)}<div class="body">${s.thinking ? `<div class="th">${esc(s.thinking)}</div>` : ''}${s.text ? `<div class="said">${esc(s.text)}</div>` : ''}</div></div>`;
-    case 'look': return `<div class="step row" data-at="${s.at}">${time(r, s.at)}${lookChip(s)}</div>`;
+    case 'user': return `<div class="step user row" data-at="${s.at}" data-key="${esc(stepKey(s))}">${time(r, s.at)}<span class="who">user</span><span class="text">${esc(s.text)}</span></div>`;
+    case 'words': return `<div class="step thought row" data-at="${s.at}" data-key="${esc(stepKey(s))}">${time(r, s.at)}<div class="body">${s.thinking ? `<div class="th">${esc(s.thinking)}</div>` : ''}${s.text ? `<div class="said">${esc(s.text)}</div>` : ''}</div></div>`;
+    case 'look': return `<div class="step row" data-at="${s.at}" data-key="${esc(stepKey(s))}">${time(r, s.at)}${lookChip(s)}</div>`;
     case 'llm': {
       const status: Status | null = s.status === 'ok' ? null : { text: s.status, cls: 'bad' };
 
-      return folded(r, s.at, 'model call', `${s.alias ?? s.name}: ${firstLine(promptOf(s.prompt))}`, status, `${label('PROMPT')}<pre class="plain">${esc(promptOf(s.prompt))}</pre>${label('ANSWER')}${output(s.answer ?? s.status)}`);
+      return folded(r, s, 'model call', `${s.alias ?? s.name}: ${firstLine(promptOf(s.prompt))}`, status, `${label('PROMPT')}<pre class="plain">${esc(promptOf(s.prompt))}</pre>${label('ANSWER')}${output(s.answer ?? s.status)}`);
     }
 
-    case 'log': return folded(r, s.at, 'log', `${s.level} ${s.event}`, s.level === 'error' ? { text: 'error', cls: 'bad' } : null, jsonHTML(s.fields));
-    case 'execution': return folded(r, s.at, 'program', s.program ?? s.execution, null, programHTML(r, { execution: s, previous: null }));
-    case 'bash': return folded(r, s.at, 'bash', firstLine(s.command), ended(r, s.status), code(s.command) + commandHTML(r, s));
+    case 'log': return folded(r, s, 'log', `${s.level} ${s.event}`, s.level === 'error' ? { text: 'error', cls: 'bad' } : null, jsonHTML(s.fields));
+    case 'execution': return folded(r, s, 'program', s.program ?? s.execution, null, programHTML(r, { execution: s, previous: null }));
+    case 'bash': return folded(r, s, 'bash', firstLine(s.command), ended(r, s.status), code(s.command) + commandHTML(r, s));
   }
 }

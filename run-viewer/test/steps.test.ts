@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import * as hegel from '@hegeldev/hegel';
 import * as gs from '@hegeldev/hegel/generators';
-import { codeOf, pathOf, steps, type CallStep, type Step } from '../src/steps.ts';
+import { codeOf, pathOf, stepKey, steps, type CallStep, type Step } from '../src/steps.ts';
 import type { Moment, Run, Tool } from '../src/run.ts';
 
 const START = 1_800_000_000_000;
@@ -76,5 +76,16 @@ test('a write is marked against the last write of the same file that worked', ()
 
       expect(call.previous).toBe(before ? codeOf(before) : null);
     }
+  });
+});
+
+test("each step's key is its own and stays the same as the run grows", () => {
+  hegel.test(tc => {
+    const all = moments(tc), cut = tc.draw(gs.integers({ minValue: 0, maxValue: all.length }));
+    const keys = steps(run(all)).map(stepKey), earlier = steps(run(all.slice(0, cut))).map(stepKey);
+
+    expect(new Set(keys).size).toBe(keys.length);
+
+    for (const key of earlier) expect(keys).toContain(key);
   });
 });

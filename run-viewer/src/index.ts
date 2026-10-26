@@ -3,6 +3,7 @@ import { esc } from './code-display.ts';
 import { byId, fetchJson, within } from './dom.ts';
 import { papercutHTML } from './papercut-list.ts';
 import { scale, type Scale } from './scale.ts';
+import { shownAt } from './shown.ts';
 import { clockText, stepHTML } from './step-view.ts';
 import { steps } from './steps.ts';
 import { statusText, storyHTML } from './summaries.ts';
@@ -27,29 +28,15 @@ const frameUrl = (run: Run, name: string): string => `/api/runs/${encodeURICompo
 
 const clientFrameUrl = (run: Run, name: string): string => `/api/runs/${encodeURIComponent(run.id)}/client-frames/${name}`;
 
-let run: Run | null = null, etag: string | null = null, t = 0, playing = false, following = false, showClient = false, lastImage: string | null = null;
+let run: Run | null = null, etag: string | null = null, t = 0, playing = false, following = false, showClient = false, lastImage: string | null = null, picked: string | null = null;
 
 let timeline: Scale = scale(0, 1, []), stepNodes: HTMLElement[] = [], lookNodes: HTMLElement[] = [], shownStep: HTMLElement | null | undefined;
-
-const isOneOf = <K extends Kind>(m: Moment, kinds: readonly K[]): m is MomentOf<K> => kinds.some(kind => kind === m.kind);
 
 /** When the run ends on the page: now while it runs, else its end, or its last moment if it has no end or a moment came after. */
 function end(r: Run): number {
   const last = r.moments.at(-1)?.at ?? r.startedAt;
 
   return r.status === 'running' ? Math.max(Date.now(), last) : Math.max(r.endedAt ?? last, last);
-}
-
-function lastBefore<K extends Kind>(r: Run, kinds: readonly K[], at: number): MomentOf<K> | null {
-  let found: MomentOf<K> | null = null;
-
-  for (const m of r.moments) {
-    if (m.at > at) break;
-
-    if (isOneOf(m, kinds)) found = m;
-  }
-
-  return found;
 }
 
 const firstAfter = <K extends Kind>(r: Run, kind: K, at: number): MomentOf<K> | undefined => r.moments.find((m): m is MomentOf<K> => m.kind === kind && m.at > at);
@@ -108,10 +95,12 @@ function buildRun(r: Run): void {
   const badge = byId('badge', HTMLSpanElement);
   badge.textContent = r.status === 'running' ? 'LIVE' : 'REPLAY';
   badge.className = r.status === 'running' ? 'live' : 'replay';
-  const list = steps(r);
+  const list = steps(r), unfolded = unfoldedSteps(), scrolled = stepsPane.scrollTop, current = shownStep?.dataset.key;
   stepsPane.innerHTML = list.length ? list.map(s => stepHTML(r, s)).join('') : '<p class="none">No steps yet.</p>';
   stepNodes = [...stepsPane.querySelectorAll<HTMLElement>(':scope > .step')];
-  shownStep = undefined;
+  unfold(unfolded);
+  stepsPane.scrollTop = scrolled;
+  shownStep = current === undefined ? undefined : stepNodes.find(n => n.dataset.key === current);
   applyCallLines();
   const looks = r.moments.filter(m => m.kind === 'look');
   looksPane.innerHTML = looks.length
@@ -123,12 +112,34 @@ function buildRun(r: Run): void {
   buildEvaluator(r);
 }
 
+/** The folds open in each step, by the step's key: -1 for the step itself, else the index of the fold within it. */
+function unfoldedSteps(): Map<string, number[]> {
+  return new Map(stepNodes.flatMap(n => {
+    const open = [n, ...n.querySelectorAll('details')].flatMap((d, i) => d instanceof HTMLDetailsElement && d.open ? [i - 1] : []);
+
+    return open.length && n.dataset.key ? [[n.dataset.key, open] as const] : [];
+  }));
+}
+
+function unfold(unfolded: ReadonlyMap<string, readonly number[]>): void {
+  for (const n of stepNodes) {
+    const folds = [n, ...n.querySelectorAll('details')];
+
+    for (const i of unfolded.get(n.dataset.key ?? '') ?? []) {
+      const d = folds[i + 1];
+
+      if (d instanceof HTMLDetailsElement) d.open = true;
+    }
+  }
+}
+
 const pct = (at: number): string => `${timeline.pos(at) * 100}%`;
 
 function buildLanes(r: Run): void {
   const ev = r.evaluator, deaths = ev?.track?.deaths ?? [];
-  const activity = [...r.moments.filter(m => m.kind !== 'client').map(m => m.at), ...ev?.milestones.map(ms => ms.at) ?? [], ...deaths];
-  timeline = scale(r.startedAt, end(r), activity);
+  const finish = end(r), until = (m: Moment): number => 'end' in m ? m.end ?? (r.status === 'running' ? finish : m.at) : m.at;
+  const activity = [...r.moments.flatMap(m => m.kind === 'client' ? [] : [[m.at, until(m)] as const]), ...[...ev?.milestones.map(ms => ms.at) ?? [], ...deaths].map(at => [at, at] as const)];
+  timeline = scale(r.startedAt, finish, activity);
   const ticks: string[] = [];
 
   for (const m of r.moments) {
@@ -247,7 +258,7 @@ function renderFrame(r: Run, at: number): void {
   evalfacts.querySelector('#clienttoggle')?.classList.toggle('on', showClient);
 
   if (showClient) {
-    const m = lastBefore(r, ['client'], at), next = firstAfter(r, 'client', at);
+    const m = shownAt(r, ['client'], at), next = firstAfter(r, 'client', at);
     img.hidden = cap.hidden = !m; nopic.hidden = !!m; inset.hidden = true;
     nopic.textContent = next ? `No client frame yet. The first is at ${clockText(next.at - r.startedAt)}.` : 'No client frames in this run.';
 
@@ -258,7 +269,7 @@ function renderFrame(r: Run, at: number): void {
     return;
   }
 
-  const m = lastBefore(r, ['look', 'frame'], at);
+  const m = shownAt(r, ['look', 'frame'], at, picked);
   img.hidden = cap.hidden = !m; nopic.hidden = !!m;
 
   if (!m) {
@@ -270,7 +281,7 @@ function renderFrame(r: Run, at: number): void {
   }
 
   showImage(frameUrl(r, m.image));
-  const look = m.kind === 'look' ? m : lastBefore(r, ['look'], at);
+  const look = m.kind === 'look' ? m : shownAt(r, ['look'], at, picked);
   cap.className = m.kind === 'look' ? 'look' : '';
   cap.textContent = m.kind === 'look' ? `SEEN BY THE AGENT · ${clockText(m.at - r.startedAt)} · ${m.via} ${m.label}` : `observed, not shown to the model · ${clockText(m.at - r.startedAt)}`;
   inset.hidden = m.kind === 'look' || !look;
@@ -295,9 +306,9 @@ function renderSteps(at: number): void {
 }
 
 function renderLooks(r: Run, at: number): void {
-  const look = lastBefore(r, ['look'], at);
+  const look = shownAt(r, ['look'], at, picked);
 
-  for (const n of lookNodes) { n.classList.toggle('future', Number(n.dataset.at) > at); n.classList.toggle('on', look != null && Number(n.dataset.at) === look.at); }
+  for (const n of lookNodes) { n.classList.toggle('future', Number(n.dataset.at) > at); n.classList.toggle('on', look != null && Number(n.dataset.at) === look.at && n.dataset.image === look.image); }
 }
 
 const thousands = (n: number): string => n < 1000 ? String(n) : `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
@@ -316,7 +327,7 @@ function renderStats(r: Run, at: number): void {
   }
 
   const spend = cost > 0 ? `<span>spend <b>$${cost.toFixed(2)}</b></span>` : '';
-  byId('stats', HTMLDivElement).innerHTML = `<span>turns <b>${turns}</b></span><span>model calls <b>${calls}</b></span><span>tokens <b>${thousands(input)}</b> in <b>${thousands(output)}</b> out <b>${thousands(cached)}</b> cached</span>${spend}`;
+  byId('stats', HTMLDivElement).innerHTML = `<span>turns <b>${turns}</b></span><span title="model calls the agent's programs made, apart from its own turns">AI calls from code <b>${calls}</b></span><span>tokens <b>${thousands(input)}</b> in <b>${thousands(output)}</b> out <b>${thousands(cached)}</b> cached</span>${spend}`;
 }
 
 function render(): void {
@@ -409,7 +420,9 @@ function renderStories(at: number): void {
 for (const pane of [stepsPane, storyPane, looksPane, papercutPane]) pane.onclick = e => {
   const n = e.target instanceof Element ? e.target.closest('.tm, .chip, figure') : null;
 
-  if (n instanceof HTMLElement && n.dataset.at) { e.preventDefault(); seekTo(Number(n.dataset.at)); }
+  if (!(n instanceof HTMLElement) || !n.dataset.at) return;
+  e.preventDefault();
+  seekTo(Number(n.dataset.at), n.dataset.image ?? null);
 };
 
 evalfacts.onclick = e => {
@@ -417,9 +430,13 @@ evalfacts.onclick = e => {
   showClient = !showClient; lastImage = null; render();
 };
 
-function seekTo(at: number): void {
+/** Moves the playhead; picking a look also shows that image, the agent's, rather than the client's screen. */
+function seekTo(at: number, look: string | null = null): void {
   if (!run) return;
-  t = at; following = run.status === 'running' && at >= end(run) - 1000; render();
+  t = at; picked = look; following = run.status === 'running' && at >= end(run) - 1000;
+
+  if (look !== null) showClient = false;
+  render();
 }
 
 const seekAtPointer = (e: PointerEvent): void => {
@@ -466,7 +483,7 @@ function tick(now: number): void {
   const dt = now - lastTick; lastTick = now;
 
   if (run && playing) {
-    t += dt * Number(speed.value);
+    t += dt * Number(speed.value); picked = null;
     t = timeline.folds.find(f => t > f.start && t < f.end)?.end ?? t;
 
     if (t >= end(run)) { t = end(run); playing = run.status === 'running'; following = run.status === 'running'; }

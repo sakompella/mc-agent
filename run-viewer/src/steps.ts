@@ -93,3 +93,14 @@ export function steps(r: Run): Step[] {
 
   return r.moments.flatMap(m => step(m) ?? []);
 }
+
+/** A step's name that stays the same as the run grows, so the page keeps what was unfolded when it draws the steps again. */
+export function stepKey(s: Step): string {
+  switch (s.kind) {
+    case 'call': return `call:${s.tool.id}`;
+    case 'execution': return `program:${s.execution}`;
+    case 'bash': return `bash:${s.id}`;
+    case 'look': return `look:${s.at}:${s.image}`;
+    case 'user': case 'words': case 'llm': case 'log': return `${s.kind}:${s.at}`;
+  }
+}
