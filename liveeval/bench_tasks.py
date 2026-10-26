@@ -211,6 +211,11 @@ def bell(rng: random.Random) -> Draw:
     return Draw(f"Ring the bell exactly {RINGS} times.", lambda events: Score(BELL_RING, RINGS, exactly=True), (Place(0, 3, "setblock ~ ~ ~ minecraft:bell[attachment=floor]"),))
 
 
+def bed(rng: random.Random) -> Draw:
+    flock = ["white"] * 6 + rng.sample(["orange", "lime", "light_blue", "brown", "black", "pink"], 3)
+    return Draw("Sleep in a bed.", lambda events: Advancement("minecraft:adventure/sleep_in_bed"), tuple(sheep(rng, colour, 16, 60) for colour in flock), drawn={"sheep": flock})
+
+
 LOGS = ("oak_log", "spruce_log", "birch_log", "jungle_log", "acacia_log", "dark_oak_log", "mangrove_log", "cherry_log", "pale_oak_log")
 
 
@@ -236,6 +241,7 @@ TASKS = {
         BenchTask("T8", 300, (surface("grass", GRASS, 20, 60), surface("water", WATER, 24, 0, 0)), pen),
         BenchTask("T9a", 900, (Structure("village", "#minecraft:village", 150, 300),), fixed("Ring the village bell.", lambda: Score(BELL_RING, 1))),
         BenchTask("T9b", 600, (), bell),
+        BenchTask("T10", 900, (surface("leaves", LEAVES, 32, 12), surface("grass", GRASS, 64, 200)), bed, Rules(difficulty="easy", time=9000, daylight_cycle=True)),
         BenchTask("T11", 900, (surface("leaves", LEAVES, 64, 300),), fixed("Collect as many logs as you can.", lambda: PeakRate(mined(LOGS)))),
     )
 }
