@@ -2,7 +2,7 @@
 
 A Paper plugin that records what happens to the agent player on the server. It is evaluator data only, like RCON. Nothing from it ever reaches the agent.
 
-Paper 1.21.11, Kotlin 2.4.21 on JVM 21 (ADR-0025), Gradle 9.2.1 (wrapper). The only runtime dependency is `kotlin-stdlib`. The jar does not bundle it: `plugin.yml` lists it under `libraries` and Paper downloads it from Maven Central (through Paper's default mirror) the first time the plugin loads, then keeps it in the server's `libraries/` folder. The server needs outbound HTTPS once.
+Paper 1.21.11, Kotlin 2.4.21 on JVM 21 (ADR-0025), Gradle 9.2.1 (wrapper). JSON encoding uses Gson from Paper. The only additional runtime dependency is `kotlin-stdlib`. The jar does not bundle it: `plugin.yml` lists it under `libraries` and Paper downloads it from Maven Central (through Paper's default mirror) the first time the plugin loads, then keeps it in the server's `libraries/` folder. The server needs outbound HTTPS once.
 
 ## Build and install
 

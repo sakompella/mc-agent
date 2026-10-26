@@ -188,6 +188,10 @@ class FetchEventsTest(unittest.TestCase):
 
 
 class ParseTest(unittest.TestCase):
+    def test_chat_unicode_separators_are_not_record_boundaries(self):
+        event = {"type": "chat", "message": "one\u2028two\u2029three\u0085four"}
+        self.assertEqual(parse_events(json.dumps(event, ensure_ascii=False) + "\n"), [event])
+
     def test_parses_jsonl(self):
         self.assertEqual(parse_events('{"a":1}\n\n{"a":2}\n'), [{"a": 1}, {"a": 2}])
 

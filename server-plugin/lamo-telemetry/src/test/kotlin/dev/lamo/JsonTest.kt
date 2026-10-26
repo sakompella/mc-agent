@@ -6,6 +6,14 @@ import org.junit.jupiter.api.assertThrows
 
 class JsonTest {
     @Test
+    fun chatUnicodeSeparatorsRoundTripInOneJsonRecord() {
+        val message = "one\u2028two\u2029three\u0085four"
+        val line = Json.line(Event(1, 2, "lamo", "chat", mapOf("message" to message)))
+        assertEquals(message, com.google.gson.JsonParser.parseString(line).asJsonObject["message"].asString)
+        assertEquals(1, line.split('\n').size)
+    }
+
+    @Test
     fun recordHasTheFixedKeysThenTheFields() {
         val event = Event(12, 1_700_000_000_123L, "lamo", "damage", mapOf("cause" to "LAVA", "amount" to 4.0))
         assertEquals("""{"tick":12,"ms":1700000000123,"player":"lamo","type":"damage","cause":"LAVA","amount":4.0}""", Json.line(event))
