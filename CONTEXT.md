@@ -36,7 +36,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **hold**: held keys: a move or a held interaction, renewed in short leases. A new hold replaces the old one, and a stop ends the hold and the pulse.
 - **look**: a camera turn, up to 90 degrees, as a pulse. In v0.1 a camera turn was a **turn** of 15, 45 or 90 degrees; today **turn** means one model turn of the main loop.
 - **watchdog**: the bridge's 3 s timer that releases every key if input stops.
-- **input controller**: the code that sends input to the bridge as short leases and stops it on pixel checks (`sandbox/src/bridge/input-controller.ts`).
+- **input controller**: the code that sends input to the bridge as short leases, under the newest fence, in a hold slot and a pulse slot (`sandbox/src/bridge/input-controller.ts`).
 - **chat event**: one chat message the game client receives, from any sender, put into the run's events once. The agent may answer or ignore it. _Avoid_: steering (the old inbox-file messages).
 - **chat gap**: chat the agent cannot have: the game client restarted, or its buffer dropped messages before they were read. It is an event of its own (ADR-0033).
 - **height grid**: the table of ground heights in front of `lamo`, five rows of 5 columns ahead (up to 10), with an optional leading rank 0 for the agent's own column and those beside it, built only from what the screen shows (ADR-0030). Each cell may also carry the display name of what the grid's rays met on top of that column, and a fluid cell shows its name alone. A helper read: the mod serves it and the broker refuses it (`read-off`).

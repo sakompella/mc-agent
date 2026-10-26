@@ -4,7 +4,7 @@ import { EventStream } from "./events.ts";
 import type { Clock } from "./bridge/clock.ts";
 import type { AcceptedAction, ActionOutcome, CancelReason, EventBody, MotorIntent, Rejection } from "./bridge/domain.ts";
 import { degrees, slotOf } from "./bridge/domain.ts";
-import { type ActionId, type BridgeInstant, chatSendId, type CommandId, type ControlFence, type ControlSessionId, commandId, instant, mintId, type ObservationId, observationId, sessionId, text } from "./bridge/ids.ts";
+import { type ActionId, type BridgeInstant, chatSendId, type CommandId, type ControlFence, type ControlSessionId, commandId, instant, mintId, type ObservationId, observationId, sessionId } from "./bridge/ids.ts";
 import { InputController } from "./bridge/input-controller.ts";
 import type { BridgeFrame, BridgeFrameRef, BridgeKey, GamePortV2, PortError } from "./bridge/port.ts";
 import type * as sdk from "../../mcsdk/src/types.ts";
@@ -18,7 +18,7 @@ const applied = (command: CommandId, appliedAt: number, ended?: sdk.Applied["end
 
 const unknown = (command: CommandId): Outcome => err({ kind: "ApplicationUnknown", phase: "application", command });
 
-/** The input controller's refusals as the SDK's plumbing errors. It gives only the first five. */
+/** The input controller's refusals as the SDK's plumbing errors. */
 const REJECTED: Record<Rejection, sdk.PlumbingError> = {
 	"stale-fence": { kind: "StaleCommand", phase: "ownership" },
 	"wrong-screen": { kind: "StaleScreen", phase: "application" },
@@ -27,12 +27,6 @@ const REJECTED: Record<Rejection, sdk.PlumbingError> = {
 	"stale-frame": { kind: "ClientGone", phase: "dispatch" },
 	capability: { kind: "ClientGone", phase: "dispatch" },
 	"clock-uncertain": { kind: "ClientGone", phase: "dispatch" },
-	"stale-basis": { kind: "StaleCommand", phase: "ownership" },
-	"intervening-input": { kind: "StaleCommand", phase: "ownership" },
-	"wrong-owner": { kind: "StaleCommand", phase: "ownership" },
-	mode: { kind: "StaleCommand", phase: "ownership" },
-	"wrong-mode": { kind: "StaleCommand", phase: "ownership" },
-	"never-applied": { kind: "StaleCommand", phase: "ownership" },
 };
 
 /** Why the broker ends an execution's input: its own `stop`, another execution taking control, or the execution ending or losing its connection. */
@@ -56,7 +50,6 @@ const resultOf = (outcome: ActionOutcome, seen: { command: CommandId; appliedAt:
 		case "superseded":
 			return ended("replaced");
 		case "expired":
-		case "condition-met":
 			return ended("duration");
 	}
 };
@@ -94,7 +87,7 @@ export class Game {
 		private readonly clock: Clock,
 	) {
 		this.events = new EventStream(port);
-		this.input = new InputController({ port, clock, session: sessionId("broker"), emit: (body) => this.onEvent(body), frameRefOf: (id) => this.basis.get(id) ?? null, lastChangeAt: () => clock.now() });
+		this.input = new InputController({ port, clock, session: sessionId("broker"), emit: (body) => this.onEvent(body), frameRefOf: (id) => this.basis.get(id) ?? null });
 	}
 
 	async close(): Promise<void> {
@@ -173,12 +166,10 @@ export class Game {
 		const basedOn = observationId(id);
 
 		if (frame !== undefined) this.basis.set(basedOn, frame);
-		const now = this.clock.now();
-		const action: AcceptedAction = { id, decision: null, path: "direct", fence, basedOn, issuedAt: instant(now), validUntil: instant(now + ms), proposal: { intent, stopWhen: [], reason: text(`mcsdk ${intent.kind}`) } };
-		const slot = slotOf(intent);
-		const done = new Promise<Outcome>((settle) => this.waiting.set(id, { slot, command: commandId(`${id}.1`), appliedAt: null, settle }));
+		const action: AcceptedAction = { id, fence, basedOn, validUntil: instant(this.clock.now() + ms), intent };
+		const done = new Promise<Outcome>((settle) => this.waiting.set(id, { slot: slotOf(intent), command: commandId(`${id}.1`), appliedAt: null, settle }));
 
-		await this.input.replace(action, [slot]);
+		await this.input.replace(action);
 
 		return done;
 	}
@@ -190,7 +181,7 @@ export class Game {
 	}
 
 	async look(prefix: string, fence: ControlFence, args: sdk.LookArgs): Promise<Outcome> {
-		return this.send(prefix, fence, { kind: "look", yaw: degrees(args.yaw), pitch: degrees(args.pitch), overMs: 0 }, ONE_SHOT_MS);
+		return this.send(prefix, fence, { kind: "look", yaw: degrees(args.yaw), pitch: degrees(args.pitch) }, ONE_SHOT_MS);
 	}
 
 	/** Says `text` in chat once under `id`; a repeated id sends nothing. */

@@ -2,14 +2,13 @@ import { describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { VirtualClock } from "../src/bridge/clock.ts";
-import type { AcceptedAction, ActionProposal, DecisionPath, EventBody, InputSlot, Observation, VisualSignal } from "../src/bridge/domain.ts";
-import { degrees, INTERACT_MS, slotOf } from "../src/bridge/domain.ts";
-import { bootId, bridgeInstant, commandId, controlSessionId, fence as fenceOf, instant, mintId, observationId, sessionId, text } from "../src/bridge/ids.ts";
+import type { AcceptedAction, EventBody, MotorIntent } from "../src/bridge/domain.ts";
+import { degrees } from "../src/bridge/domain.ts";
+import { bootId, bridgeInstant, commandId, controlSessionId, fence as fenceOf, instant, mintId, observationId, sessionId } from "../src/bridge/ids.ts";
 import { InputController } from "../src/bridge/input-controller.ts";
-import { initialScreen } from "../src/bridge/screen.ts";
 import { checkBridgeLog, GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
-import type { BridgeFrameRef } from "../src/bridge/port.ts";
+import type { BridgeFrameRef, BridgeKey } from "../src/bridge/port.ts";
 
 const SESSION = sessionId("s");
 
@@ -27,12 +26,11 @@ class Bench {
 	private n = 0;
 
 	constructor() {
-		this.input = new InputController({ port: this.sim, clock: this.clock, session: SESSION, emit: async (body) => void this.events.push(body), frameRefOf: (id) => (this.forgotten.has(id) ? null : this.frame), lastChangeAt: () => 0 });
+		this.input = new InputController({ port: this.sim, clock: this.clock, session: SESSION, emit: async (body) => void this.events.push(body), frameRefOf: (id) => (this.forgotten.has(id) ? null : this.frame) });
 	}
 
-	/** Starts an action as the session would say: it ends its own slot, and both when it is a stop. */
-	replace(action: AcceptedAction, ends: readonly InputSlot[] = action.proposal.intent.kind === "stop" ? ["hold", "pulse"] : [slotOf(action.proposal.intent)]) {
-		return this.input.replace(action, ends);
+	replace(action: AcceptedAction) {
+		return this.input.replace(action);
 	}
 
 	async boot(): Promise<void> {
@@ -52,10 +50,10 @@ class Bench {
 		return { session, generation };
 	}
 
-	action(proposal: ActionProposal, ms = 600, fence = 1, path: DecisionPath = "direct"): AcceptedAction {
+	action(intent: MotorIntent, ms = 600, fence = 1): AcceptedAction {
 		this.n += 1;
 
-		return { id: mintId<"Action">("act", this.n), decision: null, path, fence: fenceOf(fence), basedOn: observationId("o1"), issuedAt: instant(this.clock.now()), validUntil: instant(this.clock.now() + ms), proposal };
+		return { id: mintId<"Action">("act", this.n), fence: fenceOf(fence), basedOn: observationId("o1"), validUntil: instant(this.clock.now() + ms), intent };
 	}
 
 	terminal(id: string) {
@@ -63,7 +61,11 @@ class Bench {
 	}
 }
 
-const hold = (direction: "forward" | "back" = "forward", duration: 250 | 500 | 1000 = 1000): ActionProposal => ({ intent: { kind: "move", direction, gait: "walk", jump: false, duration }, stopWhen: [{ kind: "death" }], reason: text("go", 20) });
+const hold = (...keys: BridgeKey[]): MotorIntent => ({ kind: "keys", keys: keys.length === 0 ? ["forward"] : keys });
+
+const look = (yaw = 15): MotorIntent => ({ kind: "look", yaw: degrees(yaw), pitch: degrees(0) });
+
+const tap: MotorIntent = { kind: "tap", key: "inventory" };
 
 const forwardKeys = (b: Bench) => b.sim.heldKeys;
 
@@ -178,7 +180,7 @@ describe("the input controller", () => {
 	test("a hold that expires after admission but before its first lease settles replace", async () => {
 		const b = new Bench();
 		await b.boot();
-		const action = b.action(hold(), 3);
+		const action = b.action(hold(), 2);
 		let now = b.clock.now();
 
 		b.clock.now = () => now++;
@@ -193,7 +195,7 @@ describe("the input controller", () => {
 	test("a hold is leased in short pieces and ends at its own hard deadline, with the bridge's clock a week away from ours", async () => {
 		const b = new Bench();
 		await b.boot();
-		const action = b.action(hold("forward", 1000), 1000);
+		const action = b.action(hold(), 1000);
 		await b.clock.until(b.replace(action));
 		await b.clock.advance(1400);
 		const leases = b.sim.applied.filter((a) => a.commandId.startsWith(action.id));
@@ -207,7 +209,7 @@ describe("the input controller", () => {
 		expect(b.world.travelled).toBeGreaterThan(2);
 	});
 
-	test("a newer action replaces the running one, and an action under an older fence is refused before it reaches the bridge", async () => {
+	test("a newer hold replaces the running one, and an action under an older fence is refused before it reaches the bridge", async () => {
 		const b = new Bench();
 		await b.boot();
 		const first = b.action(hold("forward"), 1000);
@@ -228,10 +230,22 @@ describe("the input controller", () => {
 		expect(checkBridgeLog(b.sim, 120)).toEqual([]);
 	});
 
+	test("a hold that replaces another holds only its own keys", async () => {
+		const b = new Bench();
+		await b.boot();
+		await b.clock.until(b.replace(b.action(hold("forward", "jump"), 5000)));
+		await b.clock.advance(300);
+		expect([...forwardKeys(b)].sort()).toEqual(["forward", "jump"]);
+		await b.clock.until(b.replace(b.action(hold("forward"), 5000)));
+		await b.clock.advance(300);
+		expect(forwardKeys(b)).toEqual(["forward"]);
+		expect(checkBridgeLog(b.sim, 120)).toEqual([]);
+	});
+
 	test("a stop that lands before the bridge answers the first command still settles replace, with the action's terminal state", async () => {
 		const b = new Bench();
 		await b.boot();
-		const action = b.action(hold("forward", 1000), 1000);
+		const action = b.action(hold(), 1000);
 		const first = b.replace(action);
 		await b.clock.until(b.input.stop(fenceOf(5), "safety"));
 		const state = await b.clock.until(first, 1000);
@@ -241,7 +255,7 @@ describe("the input controller", () => {
 	test("a newer action that supersedes one before its first answer settles the older replace", async () => {
 		const b = new Bench();
 		await b.boot();
-		const first = b.action(hold("forward", 1000), 1000);
+		const first = b.action(hold("forward"), 1000);
 		const older = b.replace(first);
 		const second = b.action(hold("back"), 400);
 		await b.clock.until(b.replace(second));
@@ -249,34 +263,44 @@ describe("the input controller", () => {
 		expect(state).toMatchObject({ kind: "terminal", id: first.id, outcome: { kind: "superseded", by: second.id } });
 	});
 
-	/** Hands the input controller a frame that carries `signal`, one tick after the move began. */
-	const frameWith = async (b: Bench, signal: VisualSignal): Promise<void> => {
-		const frame = (await b.clock.until(b.sim.newestFrame())).unwrap("f")!;
-		const observation: Observation = { id: observationId("o9"), signals: [signal], screen: initialScreen(), bridgeBoot: frame.ref.boot, frameSeq: frame.ref.seq, capturedAtUtc: frame.capturedAtUtc, receivedAt: instant(b.clock.now()), captureAgeUpperMs: 10, image: { sha256: "x", bytes: 1 } };
-		b.input.onHub({ kind: "frame", frame: { observation } });
-	};
-
-	test("a stop condition that fires releases the keys within a lease and says why", async () => {
+	test("a refused hold still ends the hold it replaces: its keys let go within a lease and its slot is empty", async () => {
 		const b = new Bench();
 		await b.boot();
-		const action = b.action(hold("forward", 1000), 1000);
-		await b.clock.until(b.replace(action));
+		const running = b.action(hold(), 5000);
+		await b.clock.until(b.replace(running));
 		await b.clock.advance(300);
-		await frameWith(b, { kind: "death", seen: text("the death screen", 40) });
-		const stoppedAt = b.clock.now();
-		await b.clock.advance(400);
-		expect(b.terminal(action.id)[0]).toMatchObject({ kind: "condition-met", condition: { kind: "death" } });
+		expect(forwardKeys(b)).toEqual(["forward"]);
+		const gone = observationId("gone");
+		b.forgotten.add(gone);
+		const refused = { ...b.action(hold("back"), 1000), basedOn: gone };
+		const state = await b.clock.until(b.replace(refused));
+		expect(state).toMatchObject({ kind: "terminal", outcome: { kind: "rejected", reason: "stale-frame" } });
+		expect(b.terminal(running.id)).toEqual([{ kind: "superseded", by: refused.id }]);
+		await b.clock.advance(300);
 		expect(forwardKeys(b)).toEqual([]);
-		const hold0 = b.sim.holds.at(-1)!;
-		expect(hold0.toClock! - stoppedAt).toBeLessThanOrEqual(300);
+		expect(b.input.inspect()).toMatchObject({ hold: null, pulse: null });
+	});
+
+	test("an action whose fence is stale ends nothing: newer input keeps running", async () => {
+		const b = new Bench();
+		await b.boot();
+		await b.clock.until(b.input.stop(fenceOf(2), "request"));
+		const running = b.action(hold(), 5000, 2);
+		await b.clock.until(b.replace(running));
+		await b.clock.advance(300);
+		const late = b.action(hold("back"), 1000, 1);
+		const state = await b.clock.until(b.replace(late));
+		expect(state).toMatchObject({ kind: "terminal", outcome: { kind: "rejected", reason: "stale-fence" } });
+		await b.clock.advance(300);
+		expect(forwardKeys(b)).toEqual(["forward"]);
+		expect(b.terminal(running.id)).toEqual([]);
 	});
 
 	test("a lost answer is retried under the same command id and applied once", async () => {
 		const b = new Bench();
 		await b.boot();
 		b.sim.faults.loseResponses = 1;
-		const action = b.action({ intent: { kind: "tap", key: "inventory" }, stopWhen: [], reason: text("open", 10) }, 800);
-		await b.clock.until(b.replace(action));
+		await b.clock.until(b.replace(b.action(tap, 800)));
 		await b.clock.advance(300);
 		expect(b.sim.applied.filter((a) => a.kind === "tap")).toHaveLength(1);
 		expect(b.world.taps).toEqual(["inventory"]);
@@ -286,7 +310,7 @@ describe("the input controller", () => {
 		const b = new Bench();
 		await b.boot();
 		b.sim.faults.loseResponses = 2;
-		const action = b.action({ intent: { kind: "tap", key: "inventory" }, stopWhen: [], reason: text("open", 10) }, 800);
+		const action = b.action(tap, 800);
 		const state = await b.clock.until(b.replace(action));
 		expect(state).toMatchObject({ kind: "terminal", outcome: { kind: "application-unknown" } });
 		expect(b.terminal(action.id)[0]).toMatchObject({ kind: "application-unknown" });
@@ -298,23 +322,20 @@ describe("the input controller", () => {
 		const b = new Bench();
 		await b.boot();
 		b.sim.faults.dropSubmits = 1;
-		const action = b.action({ intent: { kind: "tap", key: "inventory" }, stopWhen: [], reason: text("open", 10) }, 800);
-		await b.clock.until(b.replace(action));
+		await b.clock.until(b.replace(b.action(tap, 800)));
 		await b.clock.advance(300);
 		expect(b.world.taps).toEqual(["inventory"]);
 	});
 });
 
 describe("the input controller's two slots", () => {
-	const look = (yaw = 15): ActionProposal => ({ intent: { kind: "look", yaw: degrees(yaw), pitch: degrees(0), overMs: 0 }, stopWhen: [], reason: text("turn", 20) });
-
-	test("a look from the same path goes out once beside a running hold, and the hold keeps its keys and its lease loop", async () => {
+	test("a look goes out once beside a running hold, and the hold keeps its keys and its lease loop", async () => {
 		const b = new Bench();
 		await b.boot();
-		const walk = b.action(hold("forward", 1000), 1000, 1, "movement");
+		const walk = b.action(hold(), 1000);
 		await b.clock.until(b.replace(walk));
 		await b.clock.advance(200);
-		const turn = b.action(look(), 600, 1, "movement");
+		const turn = b.action(look(), 600);
 		await b.clock.until(b.replace(turn));
 		await b.clock.advance(200);
 		expect(b.sim.applied.filter((a) => a.kind === "look")).toHaveLength(1);
@@ -326,25 +347,15 @@ describe("the input controller's two slots", () => {
 		expect(checkBridgeLog(b.sim, 120)).toEqual([]);
 	});
 
-	test("an action from another path supersedes the hold and the pulse", async () => {
-		const b = new Bench();
-		await b.boot();
-		const walk = b.action(hold("forward", 1000), 1000, 1, "movement");
-		await b.clock.until(b.replace(walk));
-		const tap = b.action({ intent: { kind: "tap", key: "inventory" }, stopWhen: [], reason: text("open", 10) }, 800, 1, "direct");
-		await b.clock.until(b.replace(tap, ["hold", "pulse"]));
-		expect(b.terminal(walk.id)).toEqual([{ kind: "superseded", by: tap.id }]);
-	});
-
 	test("a pulse that replaces one not yet applied ends it as superseded, and a stop of the fence ends both slots", async () => {
 		const b = new Bench();
 		await b.boot();
-		const walk = b.action(hold("forward", 1000), 1000, 1, "movement");
+		const walk = b.action(hold(), 1000);
 		await b.clock.until(b.replace(walk));
 		b.sim.faults.extraTransportMs = 300;
-		const first = b.action(look(15), 600, 1, "movement");
+		const first = b.action(look(15), 600);
 		const older = b.replace(first);
-		const second = b.action(look(-15), 600, 1, "movement");
+		const second = b.action(look(-15), 600);
 		const newer = b.replace(second);
 		await b.clock.until(older, 1000);
 		expect(b.terminal(first.id)).toEqual([{ kind: "superseded", by: second.id }]);
@@ -356,49 +367,29 @@ describe("the input controller's two slots", () => {
 	});
 });
 
-describe("a drive at the bridge", () => {
-	test("holds its keys without a gap until its own end, renewing short leases, and is applied once", async () => {
-		const b = new Bench();
-		await b.boot();
-		const drive = b.action({ intent: { kind: "drive", direction: "forward", gait: "walk", jump: false }, stopWhen: [{ kind: "death" }], reason: text("forward-medium", 20) }, 5000, 1, "instinct");
-		await b.clock.until(b.replace(drive));
-		await b.clock.advance(60);
-		const gaps: number[] = [];
+const HELD: readonly BridgeKey[] = ["forward", "back", "left", "right", "jump", "sneak", "sprint", "attack", "use"];
 
-		for (let at = 0; at < 4800; at += 20) {
-			if (forwardKeys(b).length === 0) gaps.push(at);
-			await b.clock.advance(20);
-		}
-
-		expect(gaps).toEqual([]);
-		expect(b.sim.holds.every((h) => h.deadline - h.from <= 260)).toBe(true);
-		expect(b.events.filter((e) => e.kind === "action" && e.state.kind === "running")).toHaveLength(1);
-		await b.clock.advance(400);
-		expect(b.terminal(drive.id)).toEqual([{ kind: "expired" }]);
-		expect(forwardKeys(b)).toEqual([]);
-		expect(checkBridgeLog(b.sim, 120)).toEqual([]);
-	});
-});
-
-describe("a held interaction at the bridge", () => {
-	test("keeps its button down without a gap through every lease renewal, for each duration the mind can ask, 5000 ms included", () =>
+describe("a hold at the bridge", () => {
+	test("keeps exactly its keys down without a gap through every lease renewal until its own end, is reported running once, then lets go", () =>
 		hegel.testAsync(
 			async (tc) => {
-				const duration = tc.draw(gs.sampledFrom(INTERACT_MS));
-				const button = tc.draw(gs.sampledFrom(["attack", "use"] as const));
+				const keys = [...new Set([tc.draw(gs.sampledFrom(HELD)), ...tc.draw(gs.arrays(gs.sampledFrom(HELD), { maxSize: 3 }))])].sort();
+				const durationMs = tc.draw(gs.integers({ minValue: 250, maxValue: 5000 }));
 				const b = new Bench();
 				await b.boot();
-				const action = b.action({ intent: { kind: "hold-interaction", button, duration, anchor: null }, stopWhen: [], reason: text("break the log", 20) }, duration);
+				const action = b.action({ kind: "keys", keys }, durationMs);
 				await b.clock.until(b.replace(action));
 				await b.clock.advance(60);
-				const gaps: number[] = [];
+				const wrong: number[] = [];
 
 				while (b.clock.now() < action.validUntil - 60) {
-					if (!b.sim.heldKeys.includes(button)) gaps.push(b.clock.now());
+					if ([...b.sim.heldKeys].sort().join("+") !== keys.join("+")) wrong.push(b.clock.now());
 					await b.clock.advance(20);
 				}
 
-				expect(gaps).toEqual([]);
+				expect(wrong).toEqual([]);
+				expect(b.sim.holds.every((h) => h.deadline - h.from <= 260)).toBe(true);
+				expect(b.events.filter((e) => e.kind === "action" && e.state.kind === "running")).toHaveLength(1);
 				await b.clock.advance(400);
 				expect(b.sim.heldKeys).toEqual([]);
 				expect(b.terminal(action.id)).toEqual([{ kind: "expired" }]);
@@ -406,122 +397,4 @@ describe("a held interaction at the bridge", () => {
 			},
 			{ testCases: 12 },
 		));
-});
-
-describe("a drive that jumps at the bridge", () => {
-	test("holds forward and jump together through every renewal until its own end", async () => {
-		const b = new Bench();
-		await b.boot();
-		const drive = b.action({ intent: { kind: "drive", direction: "forward", gait: "walk", jump: true }, stopWhen: [{ kind: "death" }], reason: text("jump-forward", 20) }, 3000, 1, "instinct");
-		await b.clock.until(b.replace(drive));
-		await b.clock.advance(60);
-		const seen = new Set<string>();
-
-		for (let at = 0; at < 2800; at += 20) {
-			seen.add([...forwardKeys(b)].sort().join("+"));
-			await b.clock.advance(20);
-		}
-
-		expect([...seen]).toEqual(["forward+jump"]);
-		expect(b.sim.holds.length).toBeGreaterThan(5);
-		await b.clock.advance(400);
-		expect(forwardKeys(b)).toEqual([]);
-		expect(checkBridgeLog(b.sim, 120)).toEqual([]);
-	});
-
-	describe("jump is let go before the drive's own end", () => {
-		const jumping: ActionProposal = { intent: { kind: "drive", direction: "forward", gait: "walk", jump: true }, stopWhen: [{ kind: "death" }], reason: text("jump-forward", 20) };
-		const plain: ActionProposal = { intent: { kind: "drive", direction: "forward", gait: "walk", jump: false }, stopWhen: [{ kind: "death" }], reason: text("forward-medium", 20) };
-		const stop: ActionProposal = { intent: { kind: "stop" }, stopWhen: [], reason: text("stop", 20) };
-
-		const jumpingBench = async () => {
-			const b = new Bench();
-			await b.boot();
-			await b.clock.until(b.replace(b.action(jumping, 5000, 1, "instinct")));
-			await b.clock.advance(300);
-			expect([...forwardKeys(b)].sort()).toEqual(["forward", "jump"]);
-
-			return b;
-		};
-
-		test("a plain drive that replaces it keeps forward and lets jump go", async () => {
-			const b = await jumpingBench();
-			await b.clock.until(b.replace(b.action(plain, 5000, 1, "instinct")));
-			await b.clock.advance(300);
-			expect(forwardKeys(b)).toEqual(["forward"]);
-			expect(checkBridgeLog(b.sim, 120)).toEqual([]);
-		});
-
-		test("a stop lets everything go", async () => {
-			const b = await jumpingBench();
-			await b.clock.until(b.replace(b.action(stop, 1000, 1, "instinct")));
-			await b.clock.advance(100);
-			expect(forwardKeys(b)).toEqual([]);
-			expect(checkBridgeLog(b.sim, 120)).toEqual([]);
-		});
-	});
-});
-
-describe("the slots an action ends are the session's, not the input controller's own", () => {
-	const drive: ActionProposal = { intent: { kind: "drive", direction: "forward", gait: "walk", jump: false }, stopWhen: [{ kind: "death" }], reason: text("forward-medium", 20) };
-	const stop: ActionProposal = { intent: { kind: "stop" }, stopWhen: [], reason: text("stop", 20) };
-
-	test("a stop the input controller refuses still ends the old drive: its keys let go within a lease and its slot is empty", async () => {
-		const b = new Bench();
-		await b.boot();
-		const running = b.action(drive, 5000, 1, "instinct");
-		await b.clock.until(b.replace(running));
-		await b.clock.advance(300);
-		expect(forwardKeys(b)).toEqual(["forward"]);
-		const gone = observationId("gone");
-		b.forgotten.add(gone);
-		const refused = { ...b.action(stop, 1000, 1, "instinct"), basedOn: gone };
-		const state = await b.clock.until(b.replace(refused));
-		expect(state).toMatchObject({ kind: "terminal", outcome: { kind: "rejected", reason: "stale-frame" } });
-		expect(b.terminal(running.id)).toEqual([{ kind: "superseded", by: refused.id }]);
-		await b.clock.advance(300);
-		expect(forwardKeys(b)).toEqual([]);
-		expect(b.input.inspect()).toMatchObject({ hold: null, pulse: null });
-	});
-
-	test("a hold that stops renewing lets go within a lease and ends cancelled with the reason it is given", async () => {
-		const b = new Bench();
-		await b.boot();
-		const running = b.action(drive, 5000, 1, "instinct");
-		await b.clock.until(b.replace(running));
-		await b.clock.advance(300);
-		await b.clock.until(b.input.stopRenewing(running.id, "mode"));
-		await b.clock.advance(300);
-		expect(forwardKeys(b)).toEqual([]);
-		expect(b.terminal(running.id)).toEqual([{ kind: "cancelled", reason: "mode" }]);
-	});
-
-	test("an action whose fence is stale ends nothing: newer input keeps running", async () => {
-		const b = new Bench();
-		await b.boot();
-		await b.clock.until(b.input.stop(fenceOf(2), "request"));
-		const running = b.action(drive, 5000, 2, "instinct");
-		await b.clock.until(b.replace(running));
-		await b.clock.advance(300);
-		const late = b.action(stop, 1000, 1, "instinct");
-		const state = await b.clock.until(b.replace(late));
-		expect(state).toMatchObject({ kind: "terminal", outcome: { kind: "rejected", reason: "stale-fence" } });
-		await b.clock.advance(300);
-		expect(forwardKeys(b)).toEqual(["forward"]);
-		expect(b.terminal(running.id)).toEqual([]);
-	});
-
-	test("it ends the slots it is told and no others, whatever the paths of what runs", async () => {
-		const b = new Bench();
-		await b.boot();
-		const walk = b.action(hold("forward", 1000), 1000, 1, "movement");
-		await b.clock.until(b.replace(walk));
-		const turn = b.action({ intent: { kind: "look", yaw: degrees(15), pitch: degrees(0), overMs: 0 }, stopWhen: [], reason: text("turn", 20) }, 600, 1, "movement");
-		await b.clock.until(b.replace(turn, ["hold", "pulse"]));
-		expect(b.terminal(walk.id)).toEqual([{ kind: "superseded", by: turn.id }]);
-		const next = b.action(hold("back", 1000), 1000, 1, "movement");
-		await b.clock.until(b.replace(next, ["hold"]));
-		await b.clock.advance(200);
-		expect(b.terminal(turn.id).filter((o) => o.kind === "superseded")).toEqual([]);
-	});
 });
