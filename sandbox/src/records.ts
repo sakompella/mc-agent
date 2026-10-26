@@ -1,7 +1,9 @@
 /**
  * What a reader of a run's records imports (`docs/LOGS.md`, "Programming agent runs"): the types of the records the runtime writes, a parser for each, and the conversation's types.
- * The manifest, bash records and papercut lines name their schema version; a parser reads this version's and those from before versions, and refuses any other.
+ * The manifest, bash records and papercut lines name their schema version; a parser reads this version's and those from before versions since the REPL was removed, and refuses any other version and REPL-era records.
  */
+export { RecordFromReplEra, RecordVersionUnknown, REPL_ERA_READERS } from "./record-parser.ts";
+
 export { parseTraceLine, TraceLineInvalid, type TraceLine, type Json } from "./trace.ts";
 
 export { parseRecordedManifest, ManifestInvalid, MANIFEST_VERSION, TRACE_SCHEMA, type Manifest, type HistoricalManifest, type RecordedManifest } from "./manifest.ts";

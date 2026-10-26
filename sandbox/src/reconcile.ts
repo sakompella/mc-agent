@@ -7,7 +7,7 @@ import { controlSessionId } from "./bridge/ids.ts";
 import type { BashRecord } from "./bash.ts";
 import { programmingBridgePort } from "./game.ts";
 import { removeRunContainers, type RunLabel } from "./launcher.ts";
-import { type Manifest, writeManifest } from "./manifest.ts";
+import { type Manifest, type RecordedManifest, writeManifest } from "./manifest.ts";
 import { recordParser } from "./record-parser.ts";
 import type { RunLayout } from "./runtime.ts";
 import { runSteps, type StepFailure } from "./steps.ts";
@@ -148,8 +148,8 @@ export const reconcile = async (layout: RunLayout, deps: ReconcileDeps = { remov
 		{
 			name: "manifest",
 			run: () => {
-				// SAFETY: the runtime wrote the manifest as a Manifest.
-				const manifest: Manifest = JSON.parse(readFileSync(layout.manifest, "utf8"));
+				// SAFETY: the runtime wrote the manifest, of this version or from before manifests had versions; the rewrite below keeps whichever it was.
+				const manifest: RecordedManifest = JSON.parse(readFileSync(layout.manifest, "utf8"));
 
 				done.manifest = manifest.status;
 

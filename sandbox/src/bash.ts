@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { type Static, Type } from "typebox";
 import { InFlightCall } from "./broker.ts";
 import type { Activity } from "./idle.ts";
-import { recordParser, UNVERSIONED } from "./record-parser.ts";
+import { recordParser, versionedRecordParser } from "./record-parser.ts";
 import type { Runtime } from "./runtime.ts";
 import { spanId } from "./trace.ts";
 
@@ -55,19 +55,17 @@ export const BashRecord = Type.Object({ schemaVersion: Type.Literal(BASH_RECORD_
 export type BashRecord = Static<typeof BashRecord>;
 
 /** A bash record from before records had versions, whose end may lack `lastInFlight`. */
-export const HistoricalBashRecord = Type.Object({ ...UNVERSIONED, ...BashFields, end: Type.Union([Type.Object({ ...BashEnd.properties, lastInFlight: Type.Optional(BashEnd.properties.lastInFlight) }), Type.Null()]) });
+export const HistoricalBashRecord = Type.Object({ ...BashFields, end: Type.Union([Type.Object({ ...BashEnd.properties, lastInFlight: Type.Optional(BashEnd.properties.lastInFlight) }), Type.Null()]) });
 
 export type HistoricalBashRecord = Static<typeof HistoricalBashRecord>;
 
-export const RecordedBashRecord = Type.Union([BashRecord, HistoricalBashRecord]);
-
-export type RecordedBashRecord = Static<typeof RecordedBashRecord>;
+export type RecordedBashRecord = BashRecord | HistoricalBashRecord;
 
 export class BashRecordInvalid extends TaggedError("BashRecordInvalid")<{ message: string }> {}
 
 export const parseBashRecord = recordParser(BashRecord, BashRecordInvalid);
 
-export const parseRecordedBashRecord = recordParser(RecordedBashRecord, BashRecordInvalid);
+export const parseRecordedBashRecord = versionedRecordParser({ name: "bash record", version: BASH_RECORD_VERSION, current: BashRecord, historical: HistoricalBashRecord, Invalid: BashRecordInvalid });
 
 export type EndedBash = BashRecord & { end: NonNullable<BashRecord["end"]> };
 

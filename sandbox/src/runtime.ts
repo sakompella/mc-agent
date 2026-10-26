@@ -23,7 +23,7 @@ import { imageId, type ImageRef, type Refused, runLabel, unshare } from "./launc
 import { codeRevision, hostVersions, type Manifest, MANIFEST_VERSION, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
 import { LOG_LIMITS, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
 import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
-import { recordParser, UNVERSIONED } from "./record-parser.ts";
+import { recordParser, versionedRecordParser } from "./record-parser.ts";
 import { type HostLaunch, type HostRecord, processStart, writeHostRecord } from "./reconcile.ts";
 import { runSteps, type StepFailure } from "./steps.ts";
 import type { Death } from "./respawn.ts";
@@ -96,33 +96,19 @@ export const PapercutLine = Type.Object({ schemaVersion: Type.Literal(PAPERCUT_L
 
 export type PapercutLine = Static<typeof PapercutLine>;
 
-/** A papercut line from before lines had versions: stamped, perhaps without its phase, or from before stamps, one flat object whose execution may be null. */
-export const HistoricalPapercutLine = Type.Union([
-	Type.Object({ ...UNVERSIONED, ...PapercutFields, stamp: Type.Object({ ...PapercutStamp.properties, phase: Type.Optional(PapercutStamp.properties.phase) }) }),
-	Type.Object({
-		...UNVERSIONED,
-		run: Type.String(),
-		execution: Type.Union([Type.String(), Type.Null()]),
-		span: Type.String(),
-		parent: Type.Union([Type.String(), Type.Null()]),
-		program: Type.Union([Type.String(), Type.Null()]),
-		sdk: Type.String(),
-		at: Type.String(),
-		...PapercutFields.report.properties,
-	}),
-]);
+/** A papercut line from before lines had versions, after the REPL was removed: its stamp may lack the phase. */
+export const HistoricalPapercutLine = Type.Object({ ...PapercutFields, stamp: Type.Object({ ...PapercutStamp.properties, phase: Type.Optional(PapercutStamp.properties.phase) }) });
 
 export type HistoricalPapercutLine = Static<typeof HistoricalPapercutLine>;
 
-export const RecordedPapercutLine = Type.Union([PapercutLine, HistoricalPapercutLine]);
-
-export type RecordedPapercutLine = Static<typeof RecordedPapercutLine>;
+export type RecordedPapercutLine = PapercutLine | HistoricalPapercutLine;
 
 export class PapercutLineInvalid extends TaggedError("PapercutLineInvalid")<{ message: string }> {}
 
 export const parsePapercutLine = recordParser(PapercutLine, PapercutLineInvalid);
 
-export const parseRecordedPapercutLine = recordParser(RecordedPapercutLine, PapercutLineInvalid);
+/** A papercut line of any run since the REPL was removed. A REPL-era line is one flat object, without `stamp`. */
+export const parseRecordedPapercutLine = versionedRecordParser({ name: "papercut line", version: PAPERCUT_LINE_VERSION, current: PapercutLine, historical: HistoricalPapercutLine, replEra: Type.Object({ stamp: Type.Optional(Type.Never()) }), Invalid: PapercutLineInvalid });
 
 /** A local time stamp and a word, as run ids are elsewhere (`docs/LOGS.md`): `YYYYMMDD-HHMMSS-program` or `YYYYMMDD-HHMMSS-agent`. */
 export const newRunId = (at: Date, word: "program" | "agent"): string => {

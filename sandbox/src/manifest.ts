@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { TaggedError } from "better-result";
 import { type Static, Type } from "typebox";
 import { RateLimitPolicy } from "./models/rate-limit.ts";
-import { recordParser, UNVERSIONED } from "./record-parser.ts";
+import { recordParser, versionedRecordParser } from "./record-parser.ts";
 import { ResourceLimits } from "./resource-limits.ts";
 import { StepFailure } from "./steps.ts";
 import { JsonValue } from "./trace.ts";
@@ -74,38 +74,27 @@ export const Manifest = Type.Object({ schemaVersion: Type.Literal(MANIFEST_VERSI
 
 export type Manifest = Static<typeof Manifest>;
 
-/** A manifest from before manifests had versions: the fields added since may be absent, which says nothing of their value. */
+/** A manifest from before manifests had versions, after the REPL was removed: the fields added since may be absent, which says nothing of their value. */
 export const HistoricalManifest = Type.Object({
-	...UNVERSIONED,
 	...ManifestFields,
-	code: Type.Object({ ...Code.properties, untrackedSha256: Type.Optional(NullableString) }),
-	versions: Type.Object({ ...Versions.properties, imageId: Type.Optional(NullableString), sdkLibraries: Type.Optional(Versions.properties.sdkLibraries), sdkLibrariesSha256: Type.Optional(Type.String()) }),
+	versions: Type.Object({ ...Versions.properties, sdkLibraries: Type.Optional(Versions.properties.sdkLibraries), sdkLibrariesSha256: Type.Optional(Type.String()) }),
 	knowledge: Type.Optional(Knowledge),
-	limits: Type.Object({
-		...Limits.properties,
-		resources: Type.Optional(Type.Object({ ...ResourceLimits.properties, brokerRefusalsPerWindow: Type.Optional(Type.Number()), brokerRefusalWindowMs: Type.Optional(Type.Number()) })),
-		logRecords: Type.Optional(Type.Number()),
-		logBytes: Type.Optional(Type.Number()),
-	}),
-	tools: Type.Optional(Tools),
-	pause: Type.Optional(RateLimitPolicy),
+	limits: Type.Object({ ...Limits.properties, resources: Type.Object({ ...ResourceLimits.properties, brokerRefusalsPerWindow: Type.Optional(Type.Number()), brokerRefusalWindowMs: Type.Optional(Type.Number()) }) }),
 	stopFailures: Type.Optional(ManifestFields.stopFailures),
 });
 
 export type HistoricalManifest = Static<typeof HistoricalManifest>;
 
-/** A manifest of any run: of this version, or from before manifests had versions. */
-export const RecordedManifest = Type.Union([Manifest, HistoricalManifest]);
-
-export type RecordedManifest = Static<typeof RecordedManifest>;
+/** A manifest of any run since the REPL was removed. */
+export type RecordedManifest = Manifest | HistoricalManifest;
 
 export class ManifestInvalid extends TaggedError("ManifestInvalid")<{ message: string }> {}
 
 /** A manifest of this version, as the runtime writes it now. */
 export const parseManifest = recordParser(Manifest, ManifestInvalid);
 
-/** A manifest of any run: one that names another version, or breaks its version's schema, is invalid. */
-export const parseRecordedManifest = recordParser(RecordedManifest, ManifestInvalid);
+/** A manifest of any run since the REPL was removed. A REPL-era manifest is the one without `tools`. */
+export const parseRecordedManifest = versionedRecordParser({ name: "manifest", version: MANIFEST_VERSION, current: Manifest, historical: HistoricalManifest, replEra: Type.Object({ tools: Type.Optional(Type.Never()) }), Invalid: ManifestInvalid });
 
 /** What the caller knows of a run that the runtime cannot find out itself. */
 export type RunAbout = Pick<Manifest, "harness" | "objective" | "set" | "mainModel" | "tools"> & { timeCapS: number | null };
@@ -147,7 +136,7 @@ export const hostVersions = (image: string, imageId: string | null, sdkLibraries
 };
 
 /** Writes the manifest whole, through a temporary file, so a reader never sees half of it. */
-export const writeManifest = (path: string, manifest: Manifest): void => {
+export const writeManifest = (path: string, manifest: RecordedManifest): void => {
 	writeFileSync(`${path}.tmp`, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
 	renameSync(`${path}.tmp`, path);
 };
