@@ -88,18 +88,25 @@ class CodeMetricsTest(unittest.TestCase):
         self.assertEqual((got["executions"], got["game_requests"], got["papercuts"]), (1, 0, {"play": 1, "post_run": 2}))
         self.assertEqual(got["program_s"], 10)
 
-    def test_plumbing_errors_and_ai_calls_are_counted_by_kind(self):
+    def test_plumbing_errors_count_the_executions_that_met_each_kind_once_whoever_answered(self):
         got = self.metrics([
             action("a", 1, "error", error="NoControl"),
             action("a", 2, "error", error="NoControl"),
-            action("a", 3, "unknown", error="ApplicationUnknown"),
-            action("a", 4),
-            line("model-call", "ai.generate", 5),
-            line("model-call", "ai.generate", 6),
-            line("model-call", "ai.fork", 7),
+            line("event", "gui.click", 3, status="refused", execution="a", code="no-control"),
+            line("event", "move", 4, status="refused", execution="b", code="bad-request"),
+            line("event", "move", 5, status="refused", execution="c", code="bad-request"),
+            line("event", "request", 6, status="refused", execution="c", code="bad-json"),
+            action("b", 7, "unknown", error="ApplicationUnknown"),
+            action("b", 8),
         ])
-        self.assertEqual(got["plumbing_errors"], {"ApplicationUnknown": 1, "NoControl": 2})
+        self.assertEqual(got["plumbing_errors"], {"ApplicationUnknown": 1, "BadArgument": 2, "NoControl": 1})
+
+    def test_ai_calls_are_counted_by_kind(self):
+        got = self.metrics([line("model-call", "ai.generate", 5), line("model-call", "ai.generate", 6), line("model-call", "ai.fork", 7)])
         self.assertEqual(got["ai_calls"], {"ai.fork": 1, "ai.generate": 2})
+
+    def test_lines_left_is_unknown_when_no_workspace_was_saved(self):
+        self.assertIsNone(code_metrics.of_run([], self.workspace / "missing")["lines_left"])
 
     def test_lines_left_counts_the_programs_in_the_workspace_and_not_its_hidden_or_other_files(self):
         (self.workspace / "skills").mkdir()
@@ -124,6 +131,8 @@ class CodeMeansTest(unittest.TestCase):
         zero = code_metrics.of_run([], Path("/nonexistent"))
         tallies = [bench.Tally(cap_s=60, code=[zero | {"executions": 2}, zero | {"executions": 5}]), bench.Tally(cap_s=60)]
         self.assertEqual(bench.code_means(tallies)["executions"], 3.5)
+        unsaved = bench.Tally(cap_s=60, code=[zero | {"lines_left": None}, zero | {"lines_left": 10}])
+        self.assertEqual(bench.code_means([unsaved])["lines_left"], 10)
         self.assertEqual(bench.code_means([bench.Tally(cap_s=60)]), {})
 
 

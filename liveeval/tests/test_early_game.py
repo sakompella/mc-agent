@@ -773,7 +773,7 @@ class ProgrammingAgentFlow(Sandbox):
     def test_the_result_has_the_code_metrics_of_the_trace(self):
         result, _ = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
         code = result["code"]
-        self.assertEqual((code["executions"], code["game_requests"], code["plumbing_errors"]), (2, 4, {"ApplicationUnknown": 1, "StaleScreen": 1}))
+        self.assertEqual((code["executions"], code["game_requests"], code["plumbing_errors"]), (2, 4, {"ApplicationUnknown": 1, "NoControl": 1, "StaleScreen": 1}))
         self.assertEqual(code["ai_calls"], {})
 
     def test_a_refused_main_loop_turn_or_a_429_or_529_as_a_calls_last_answer_makes_the_run_rate_limited(self):

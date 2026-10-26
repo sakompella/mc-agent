@@ -392,9 +392,10 @@ MEAN_CODE_METRICS = ("executions", "distinct_programs", "reruns", "lines_left", 
 
 
 def code_means(tallies: Iterable[Tally]) -> dict[str, float]:
-    """The mean of each of `MEAN_CODE_METRICS` over the runs of a condition that have code metrics; empty with none."""
+    """The mean of each of `MEAN_CODE_METRICS` over the runs of a condition that have it; a metric no run has is left out."""
     runs = [metrics for tally in tallies for metrics in tally.code]
-    return {name: round(statistics.fmean(sorted(metrics[name] for metrics in runs)), 3) for name in MEAN_CODE_METRICS} if runs else {}
+    known = {name: sorted(metrics[name] for metrics in runs if metrics[name] is not None) for name in MEAN_CODE_METRICS}
+    return {name: round(statistics.fmean(values), 3) for name, values in known.items() if values}
 
 
 def report(records: list[run_record.RunRecord]) -> dict:

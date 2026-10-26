@@ -14,6 +14,8 @@ from typing import TypedDict
 
 LONG_EXECUTION_S = 30
 PROGRAM_SUFFIXES = (".ts", ".js")
+GAME_ACTIONS = frozenset({"move", "look", "interact", "gui.click", "say", "stop"})
+REFUSAL_KINDS = {"bad-request": "BadArgument", "execution-ended": "Cancelled", "no-control": "NoControl", "client-gone": "ClientGone", "busy": "Busy"}  # the SDK's kind of a refusal code (mcsdk/src/refusal.ts)
 AI_CALLS = ("ai.generate", "ai.decide", "ai.fork")
 
 Interval = tuple[float, float]
@@ -29,13 +31,13 @@ class CodeMetrics(TypedDict):
     distinct_programs: int
     reruns: int  # executions of a source that had already run
     revisions: dict[str, int]  # per program path, the sources it ran
-    lines_left: int  # lines in the programs left in the workspace at the end
+    lines_left: int | None  # lines in the programs left in the workspace at the end; None when none was saved
     game_requests: int  # game actions programs sent
     long_run_share: float | None  # of those, the share sent by executions that lived over LONG_EXECUTION_S; None with none sent
     program_s: float  # at least one program running
     turn_s: float  # the main model in a turn
     idle_s: float  # no turn, bash command or program running
-    plumbing_errors: dict[str, int]  # game actions that came back as a plumbing error, by kind
+    plumbing_errors: dict[str, int]  # per kind, the executions whose game requests met it, answered by the bridge or refused by the broker
     ai_calls: dict[str, int]  # by API
     first_input_s: float | None  # from the first line to the first game action
     first_revision_s: float | None  # from the first line to the first run of a program path with a source other than its last
@@ -104,18 +106,24 @@ def of_run(trace: list[dict], workspace: Path) -> CodeMetrics:
     long_actions = sum(lifetime.get(line["execution"], 0) > LONG_EXECUTION_S for line in actions)
     intervals = {kind: [interval for line in of_kind(kind) if (interval := span(line))] for kind in ("execution", "turn", "bash")}
     busy = sum(intervals.values(), [])
+    plumbing_errors = {
+        (line["execution"], line["attrs"]["error"] if line["kind"] == "game-action" else REFUSAL_KINDS.get(line["attrs"]["code"], line["attrs"]["code"]))
+        for line in played
+        if (line["kind"] == "game-action" and line["status"] in ("error", "unknown") and "error" in line["attrs"])
+        or (line["kind"] == "event" and line["status"] == "refused" and line["name"] in GAME_ACTIONS)
+    }
     return CodeMetrics(
         executions=len(executions),
         distinct_programs=len(set(sources)),
         reruns=len(sources) - len(set(sources)),
         revisions={path: len(set(ran)) for path, ran in sorted(ran_at.items())},
-        lines_left=lines_left(workspace) if workspace.is_dir() else 0,
+        lines_left=lines_left(workspace) if workspace.is_dir() else None,
         game_requests=len(actions),
         long_run_share=round(long_actions / len(actions), 3) if actions else None,
         program_s=round(covered(intervals["execution"], window), 3),
         turn_s=round(covered(intervals["turn"], window), 3),
         idle_s=round((window[1] - window[0]) - covered(busy, window), 3),
-        plumbing_errors=dict(sorted(Counter(line["attrs"]["error"] for line in actions if line["status"] in ("error", "unknown") and "error" in line["attrs"]).items())),
+        plumbing_errors=dict(sorted(Counter(kind for _, kind in plumbing_errors).items())),
         ai_calls=dict(sorted(Counter(line["name"] for line in of_kind("model-call") if line["name"] in AI_CALLS).items())),
         first_input_s=round(seconds(actions[0]["start"]) - t0, 3) if actions else None,
         first_revision_s=None if first_revision is None else round(first_revision, 3),

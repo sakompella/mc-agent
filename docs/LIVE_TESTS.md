@@ -118,16 +118,16 @@ The agent's run is `logs/programming-runs/<run-id>/` (`docs/LOGS.md`, "Programmi
 
 #### Code metrics
 
-`code` in the run record says what the agent's code did. `liveeval/code_metrics.py` counts it from the trace and the workspace saved at the end; it describes and never scores. The played window runs from the first trace line to the post-run phase, and everything but `papercuts` leaves out what starts after it.
+`code` in the run record says what the agent's code did. `liveeval/code_metrics.py` counts it from the trace and the workspace saved at the end; it describes and never scores. The played window runs from the first trace line to the post-run phase, and everything but `papercuts` and `lines_left` leaves out what starts after it.
 
 | Field | What it counts |
 |---|---|
 | `executions`, `distinct_programs`, `reruns` | `execution` lines; their distinct sources (sha256); the executions of a source that had already run |
 | `revisions` | Per program path, the distinct sources run at it |
-| `lines_left` | Lines of `.ts` and `.js` files in the saved workspace, leaving out hidden directories and `node_modules` |
+| `lines_left` | Lines of `.ts` and `.js` files in the workspace saved at the end (after the post-run turn), leaving out hidden directories and `node_modules`; `null` when none was saved |
 | `game_requests`, `long_run_share` | `game-action` lines; the share of them sent by executions that lived over 30 s, `null` with none |
 | `program_s`, `turn_s`, `idle_s` | Seconds with at least one program running; with the main model in a turn; with no turn, bash command or program running |
-| `plumbing_errors` | Game actions answered with a plumbing error (or an unknown application), by kind. The trace does not say how a program ended, so these are counted per action, not per program |
+| `plumbing_errors` | Per kind, the executions whose game requests met it: answered with it by the bridge (or an unknown application) or refused by the broker (`no-control` is `NoControl`, `bad-request` `BadArgument`). A request that does not parse names no game action and is left out. The trace does not say how a program ended, so this is not the programs that ended with one |
 | `ai_calls` | `ai.generate`, `ai.decide` and `ai.fork` lines, including refused ones |
 | `first_input_s`, `first_revision_s` | Seconds from the first trace line to the first game action, and to the first run of a path with a source other than the one it ran last; `null` with none |
 | `papercuts` | `papercut` lines in play and after the post-run phase starts |
