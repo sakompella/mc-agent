@@ -2,7 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Effect, Layer, Schedule } from "effect";
+import { type Duration, Effect, Layer, Schedule } from "effect";
+import { TestClock } from "effect/testing";
 import { type Reply, SummaryCallFailed, SummaryModel, Summarizer } from "../../src/server/summaries.ts";
 import type { Json } from "../../src/server/python.ts";
 import type { Run, Summaries } from "../../src/wire.ts";
@@ -114,13 +115,54 @@ test("the tokens a call reports count toward the cap, so a run stops being summa
 	expect(summaries).toMatchObject({ state: "capped", spend: { calls: 1, inputTokens: cap, outputTokens: 0 } });
 });
 
-test("a failed call is counted at its estimated tokens, shown, and not retried at once", async () => {
-	const model = fakeModel(() => Effect.fail(new SummaryCallFailed({ reason: "HttpError: 502" })));
+test("a failed call counts no tokens toward the cap, is shown, and is not retried at once", async () => {
+	const model = fakeModel(() => Effect.fail(new SummaryCallFailed({ reason: "HttpError: 429" })));
 	const summaries = await viewWith(cacheRoot(), 1_000_000, model.layer, (view) => view.pipe(Effect.tap(() => Effect.sleep("300 millis")), Effect.andThen(view)));
 
 	expect(model.asked.length).toBe(1);
-	expect(summaries.error).toBe("HttpError: 502");
-	expect(summaries.spend.calls).toBe(1);
-	expect(summaries.spend.inputTokens).toBeGreaterThan(0);
+	expect(summaries).toMatchObject({ state: "on", error: "HttpError: 429", spend: { calls: 1, inputTokens: 0, outputTokens: 0 } });
 	expect(summaries.pending).toBeGreaterThan(0);
+});
+
+test("a reply that reports no usage counts no tokens", async () => {
+	const model = fakeModel((body) => Effect.succeed({ output: JSON.stringify(answerTo(body)), inputTokens: undefined, outputTokens: undefined }));
+	const summaries = await viewWith(cacheRoot(), 1_000_000, model.layer, settled);
+
+	expect(summaries.spend).toMatchObject({ inputTokens: 0, outputTokens: 0 });
+	expect(summaries.spend.calls).toBeGreaterThan(0);
+});
+
+/** Lets the worker fiber run on real time while the test clock stands still. */
+const letRun = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+test("failed calls in a row wait 30 s, 2 min and 10 min, then stop until the run asks for something new", async () => {
+	const model = fakeModel(() => Effect.fail(new SummaryCallFailed({ reason: "HttpError: 429" })));
+
+	const later: Run = {
+		...RUN,
+		moments: [
+			...RUN.moments,
+			{ kind: "tool", id: "call-new", at: START + 9 * MINUTE, end: START + 9 * MINUTE + 1000, name: "write", args: { path: "/work/new.ts", content: Array.from({ length: 30 }, (_, line) => `console.log("new line ${line}");`).join("\n") }, ok: true, result: "written" },
+		],
+	};
+
+	const askedAfter = await Summarizer.use((summarizer) =>
+		Effect.gen(function* () {
+			const asked: Array<number> = [];
+			const step = (wait: Duration.Input) => TestClock.adjust(wait).pipe(Effect.andThen(summarizer.view(RUN)), Effect.andThen(letRun), Effect.tap(() => Effect.sync(() => asked.push(model.asked.length))));
+
+			yield* step(0);
+			yield* step("29 seconds");
+			yield* step("1 second");
+			yield* step("2 minutes");
+			yield* step("10 minutes");
+			yield* step("1 hour");
+			yield* summarizer.view(later).pipe(Effect.andThen(letRun));
+			asked.push(model.asked.length);
+
+			return asked;
+		}),
+	).pipe(Effect.provide(Summarizer.layerWithModel(cacheRoot(), 1_000_000).pipe(Layer.provide(model.layer))), Effect.provide(TestClock.layer()), Effect.runPromise);
+
+	expect(askedAfter).toEqual([1, 1, 2, 3, 4, 4, 5]);
 });

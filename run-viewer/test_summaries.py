@@ -192,7 +192,7 @@ class SummarizerTest(unittest.TestCase):
         view = self.settle(summarizer, run)
         self.assertEqual((len(self.calls), len(set(self.calls)), view["spend"]["calls"], view["pending"]), (2, 2, 2, 0))
 
-    def test_unusable_replies_count_their_tokens_and_a_reply_without_usage_counts_the_most_it_could_have_taken(self) -> None:
+    def test_unusable_replies_count_their_tokens_and_a_reply_without_usage_counts_none(self) -> None:
         run_dir, eval_dir = make_bash_run(self.root)
         run = records.read_run(run_dir, eval_dir)
         view = self.settle(self.summarizer(self.asking(lambda body: {"output": "{not json", "inputTokens": 50, "outputTokens": 5})), run)
@@ -202,22 +202,29 @@ class SummarizerTest(unittest.TestCase):
         self.assertEqual(cache["answers"], {})
         (self.root / "summaries" / f"{run['id']}.json").unlink()
         view = self.settle(self.summarizer(self.asking(lambda body: {"output": None, "inputTokens": None, "outputTokens": None})), run)
-        first = summaries.request("call", summaries.timeline(run).calls[0].evidence)
-        self.assertEqual(view["spend"]["inputTokens"], summaries.estimate(first))
+        self.assertEqual((view["spend"]["calls"], view["spend"]["inputTokens"], view["spend"]["outputTokens"]), (1, 0, 0))
 
-    def test_failed_calls_count_towards_the_cap_until_no_call_can_start(self) -> None:
+    def test_failed_calls_count_no_tokens_and_wait_30_s_2_min_and_10_min_then_stop_until_something_new_is_asked_for(self) -> None:
         run_dir, eval_dir = make_bash_run(self.root)
         run = records.read_run(run_dir, eval_dir)
-        cap = summaries.estimate(summaries.request("call", summaries.timeline(run).calls[0].evidence)) + 200
 
         def refuse(body: dict) -> summaries.Reply:
-            raise OSError("the endpoint is down")
+            raise OSError("429 Too Many Requests")
 
-        summarizer = self.summarizer(self.asking(refuse), cap=cap)
-        view = self.settle(summarizer, run)
-        self.assertEqual(view["error"], "OSError: the endpoint is down")
-        self.assertGreater(view["spend"]["inputTokens"], 0)
-        self.assertEqual(summarizer.view(run)["state"], "capped")
+        summarizer = self.summarizer(self.asking(refuse))
+        asked = []
+        for wait_ms in (0, 29_000, 1_000, 120_000, 600_000, 3_600_000):
+            self.now += wait_ms
+            view = summarizer.view(run)
+            time.sleep(0.05)
+            asked.append(len(self.calls))
+        self.assertEqual(asked, [1, 1, 2, 3, 4, 4])
+        self.assertEqual((view["state"], view["error"], view["spend"]["inputTokens"]), ("on", "OSError: 429 Too Many Requests", 0))
+        written = next(m for m in run["moments"] if m.get("id") == "p1.2")
+        later = {**run, "moments": [*run["moments"], {**written, "id": "p9.1", "args": {"path": "other.txt", "content": "five\nsix\nseven\neight"}}]}
+        summarizer.view(later)
+        time.sleep(0.05)
+        self.assertEqual(len(self.calls), 5)
 
     def test_without_an_endpoint_summaries_are_off(self) -> None:
         run_dir, eval_dir = make_bash_run(self.root)
