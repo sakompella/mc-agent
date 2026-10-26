@@ -35,7 +35,7 @@ class ClientSetupTest(unittest.TestCase):
             cache.mkdir()
             for mod in setup.MODS.values():
                 (cache / mod["file"]).write_bytes(mod["file"].encode())
-            with patch.object(setup, "CLIENT", root), patch.object(setup, "BRIDGE_JAR", bridge), patch.object(setup, "MRPACK", root / "absent"), patch.object(setup, "fetch", side_effect=lambda mod: cache / mod["file"]):
+            with patch.object(setup, "CLIENT", root), patch.object(setup, "BRIDGE_JAR", bridge), patch.object(setup, "fetch", side_effect=lambda mod: cache / mod["file"]):
                 for name, (port, keys) in setup.INSTANCES.items():
                     setup.build(name, port, keys)
                     for key in ("spark", "fabric-api"):
@@ -46,7 +46,7 @@ class ClientSetupTest(unittest.TestCase):
             client = Path(directory)
             bridge = client / "lamo.jar"
             bridge.write_bytes(b"fixture")
-            with patch.object(setup, "CLIENT", client), patch.object(setup, "BRIDGE_JAR", bridge), patch.object(setup, "MRPACK", client / "absent.mrpack"), patch.object(setup, "fetch", return_value=bridge):
+            with patch.object(setup, "CLIENT", client), patch.object(setup, "BRIDGE_JAR", bridge), patch.object(setup, "fetch", return_value=bridge):
                 for name, (port, keys) in setup.INSTANCES.items():
                     setup.build(name, port, keys)
                     options = read_options(client / name / "options.txt")
@@ -60,7 +60,7 @@ class ClientSetupTest(unittest.TestCase):
             client = root / "client"
             bridge = root / "lamo.jar"
             bridge.write_bytes(b"fixture")
-            with patch.object(setup, "ROOT", root), patch.object(setup, "CLIENT", client), patch.object(setup, "BRIDGE_JAR", bridge), patch.object(setup, "MRPACK", root / "absent.mrpack"):
+            with patch.object(setup, "ROOT", root), patch.object(setup, "CLIENT", client), patch.object(setup, "BRIDGE_JAR", bridge):
                 for name, (port, _) in setup.INSTANCES.items():
                     with self.subTest(instance=name):
                         setup.build(name, port, [])
@@ -103,11 +103,6 @@ class ClientSetupTest(unittest.TestCase):
         with patch.object(setup, "build") as build, patch("builtins.print"):
             setup.main([])
         self.assertEqual([c.args[0] for c in build.call_args_list], list(setup.INSTANCES))
-
-    def test_tracked_instance_options_use_the_evaluator_fov(self):
-        for name in ("sodium-full", "vulkan-min"):  # sodium-min's options.txt is not tracked
-            path = ROOT / "client" / name / "options.txt"
-            self.assertEqual(fov_degrees(read_options(path)), scene.VERTICAL_FOV, path)
 
 
 if __name__ == "__main__":

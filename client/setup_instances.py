@@ -1,37 +1,24 @@
 #!/usr/bin/env python3
-"""Create the three client instances (mods, config, options.txt). Never launches anything.
+"""Create the client instance (mods, config, options.txt). Never launches anything.
 
 With --instance it builds just that one, and --dest, --port and --token-file place it somewhere else with its own
 bridge port and token file (client/linux/run.sh does this for each set).
 
 Downloads each mod into client/_mods_cache, checks its sha512, then copies it into
-client/<instance>/mods. The pack configs come from the Simply Optimized & Up to Date
-1.21.11 mrpack in _research/tmp (skipped if the file is missing).
+client/<instance>/mods.
 """
-import argparse, hashlib, json, shutil, urllib.request, zipfile
+import argparse, hashlib, json, shutil, urllib.request
 from pathlib import Path
 
 CLIENT = Path(__file__).resolve().parent
 ROOT = CLIENT.parent
 CACHE = CLIENT / "_mods_cache"
 BRIDGE_JAR = ROOT / "mod/build/libs/lamo-0.1.0.jar"
-MRPACK = ROOT / "_research/tmp/simply-optimized-up-to-date-1.21.11.mrpack"
 
 MODS = json.loads((CLIENT / "mods.json").read_text())
 INSTANCES = {
     "sodium-min": (8766, ["sodium", "lithium", "kotlin", "spark", "fabric-api"]),
-    "vulkan-min": (8767, ["vulkan", "lithium", "kotlin", "spark", "fabric-api"]),
-    "sodium-full": (8768, [
-        "sodium", "lithium", "kotlin", "spark", "fabric-api", "cloth", "ferrite", "if", "ec", "mc", "sl",
-        "krypton", "c2me", "modernfix", "badopt", "zfn", "bbe",
-    ]),
 }
-# pack configs that match a mod in sodium-full (c2me.toml skipped: pack targets c2me 0.3.7, we use 0.4.0-alpha)
-PACK_CONFIGS = [
-    "badoptimizations.txt", "entityculling.json", "ferritecore.mixin.properties",
-    "immediatelyfast.json", "lithium.properties", "modernfix-mixins.properties",
-    "moreculling.toml", "sodium-options.json",
-]
 OPTIONS = (CLIENT / "options.template.txt").read_text()
 
 
@@ -63,10 +50,6 @@ def build(name: str, port: int, mod_keys: list[str], *, dest: Path | None = None
         "allow": ["127.0.0.0/8", "::1"],
     }
     (cfg / "lamo.json").write_text(json.dumps(bridge_config, indent=2) + "\n")
-    if name == "sodium-full" and MRPACK.exists():
-        with zipfile.ZipFile(MRPACK) as z:
-            for conf in PACK_CONFIGS:
-                (cfg / conf).write_bytes(z.read(f"overrides/config/{conf}"))
 
 
 def main(argv: list[str] | None = None) -> None:

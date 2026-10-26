@@ -27,11 +27,7 @@ object HiddenMode {
     /** Mixin target descriptor for GLFW.glfwCreateWindow, shared by the window-creation hooks in WindowMixin. */
     const val GLFW_CREATE_WINDOW = "Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J"
 
-    private val ENABLED = run {
-        // An old launcher would pass the pre-rename property. Ignoring it would show the window.
-        if (System.getProperty("clef.hidden") != null) halt(EXIT_SETUP_FAILED, "clef.hidden was renamed to lamo.hidden")
-        parseEnabled(System.getProperty("lamo.hidden"))
-    }
+    private val ENABLED = parseEnabled(System.getProperty("lamo.hidden"))
 
     @JvmStatic
     fun enabled(): Boolean = ENABLED

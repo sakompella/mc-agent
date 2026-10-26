@@ -59,8 +59,6 @@ def main() -> int:
     args = p.parse_args()
 
     instance = ROOT / "client" / args.instance
-    if stale := list((instance / "mods").glob("clef-bridge*.jar")):
-        raise SystemExit(f"remove {stale[0]}: clef-bridge was renamed to lamo, and both would load")
     mods = list((instance / "mods").glob("lamo*.jar"))
     if len(mods) != 1 or sha256(mods[0]) != sha256(BRIDGE_JAR):
         raise SystemExit(f"{instance}/mods must hold exactly one lamo jar equal to {BRIDGE_JAR}")
