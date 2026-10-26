@@ -160,6 +160,8 @@ export class Sets extends Context.Service<
 		readonly selectedName: Effect.Effect<string, ConfigInvalid>;
 		readonly selected: Effect.Effect<GameSet, ConfigInvalid>;
 		named(name: string): Effect.Effect<GameSet, ConfigInvalid>;
+		/** Every setting of the set, the environment laid over its file. */
+		settings(name: string): Effect.Effect<Settings, ConfigInvalid>;
 		server(name: string): Effect.Effect<ServerAddress, ConfigInvalid>;
 		readonly names: Effect.Effect<ReadonlyArray<string>>;
 	}
@@ -266,7 +268,7 @@ export class Sets extends Context.Service<
 					Effect.map((stems) => [DEFAULT_SET, ...stems]),
 				);
 
-				return Sets.of({ selectedName, selected: Effect.flatMap(selectedName, named), named, server, names });
+				return Sets.of({ selectedName, selected: Effect.flatMap(selectedName, named), named, settings: settingsOf, server, names });
 			}),
 		);
 }
