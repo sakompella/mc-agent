@@ -720,3 +720,34 @@ test("a flood stops dispatch at sixteen requests until answers complete", async 
 		await run.stop();
 	}
 });
+
+
+test("the SDK gets only requested helpers from the observed frame, on either sandbox socket", async () => {
+	const run = tempRun("helper-frame-");
+	const helpers = { heightGrid: { turn: "grid lined up with your view", rows: [["0"]] }, crosshair: { kind: "target", name: "Stone", blocks: 3 } as const, entities: [{ kind: "Pig", box: { left: 10, top: 20, right: 30, bottom: 40 } }] };
+	const sim = new GameSim({ clock: systemClock, world: new World(), ...helpers });
+
+	void sim.start();
+	const game = new Game(sim, systemClock);
+	const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
+	const broker = (await startBroker({ run: "helpers", socketPath: run.layout.socket, forkSocketPath: run.layout.forkSocket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, reads: ["heightGrid", "crosshair", "entities"], papercut: () => undefined })).unwrap();
+
+	try {
+		for (const socket of [run.layout.socket, run.layout.forkSocket]) {
+			const sdk = connect(socket);
+
+			expect(await sdk.core.observe({ reads: ["heightGrid", "crosshair", "entities"] })).toMatchObject({ ok: true, value: helpers });
+			const one = await sdk.core.observe({ reads: ["entities"] });
+
+			if (!one.ok) throw new Error(one.error.kind);
+			expect(one.value.entities).toEqual(helpers.entities);
+			expect(one.value).not.toHaveProperty("heightGrid");
+			expect(one.value).not.toHaveProperty("crosshair");
+		}
+	} finally {
+		await broker.stop();
+		trace.close();
+		sim.stop();
+		run.remove();
+	}
+});

@@ -54,7 +54,7 @@ export type BridgePortOptions = {
 	timeoutMs?: number;
 	/** The most a chat send may take. The mod waits up to 2 s for the client thread to take the message, so the default is longer. */
 	sendChatTimeoutMs?: number;
-	/** Ask the mod for its height grid with every frame (`--height-grid`). Off by default: then `/height-grid` is never requested. */
+	/** Ask the mod for its height grid with every frame (`agent --reads heightGrid`). Off by default: then `/height-grid` is never requested. */
 	heightGrid?: boolean;
 	/** With the height grid, also ask for the name of what the rays met in each column (`?names=1`). The run enables names with the grid unless `--no-grid-names` is set. */
 	gridNames?: boolean;
@@ -64,9 +64,9 @@ export type BridgePortOptions = {
 	gridFrom?: GridFrom;
 	/** Told once per read when the mod refuses its request with a 400 (a mod older than the query, say): the read is then not asked again. Default: nobody is told. */
 	onRefusedRead?: (refusal: ReadRefusal) => void;
-	/** The same for the crosshair target (`--crosshair`, `/crosshair`). */
+	/** The same for the crosshair target (`agent --reads crosshair`, `/crosshair`). */
 	crosshair?: boolean;
-	/** The same for the entities in view (`--entities`, `/entities`). */
+	/** The same for the entities in view (`agent --reads entities`, `/entities`). */
 	entities?: boolean;
 	/** The zlib level of the frame PNG (`--png-level`). Unset or null: the request names none and the mod uses its default, level 1. */
 	pngLevel?: PngLevel | null;

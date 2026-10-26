@@ -1,3 +1,4 @@
+import type { HelperRead } from "../../mcsdk/src/public.ts";
 import { RESOURCE_LIMITS } from "./resource-limits.ts";
 import { chmodSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
@@ -55,6 +56,7 @@ export type BrokerOptions = {
 	runtimeSocketPath: string;
 	trace: Trace;
 	game: Game;
+	reads?: readonly HelperRead[];
 	ai?: Ai;
 	/** The frames and workspace images AI calls may name; the broker remembers each frame it observes. */
 	images?: Images;
@@ -280,10 +282,11 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				return { response: ok<"log">({ span }), kind: "log", name: request.event, status: "ok", attrs: { ...request.fields, level: request.level ?? "info" } };
 
 			case "observe": {
-				const [off] = request.reads ?? [];
+				const offIndex = (request.reads ?? []).findIndex((read) => !options.reads?.includes(read));
+				const off = request.reads?.[offIndex];
 
-				if (off !== undefined) return refused(id, { code: "read-off", message: `the helper read ${off} is off in this run`, field: "/reads/0" }, "observe");
-				const observation = await game.observe();
+				if (off !== undefined) return refused(id, { code: "read-off", message: `the helper read ${off} is off in this run`, field: `/reads/${offIndex}` }, "observe");
+				const observation = await game.observe(request.reads);
 
 				if (observation === null) return refused(id, { code: "client-gone", message: "the game client has no frame or does not answer" }, "observe");
 

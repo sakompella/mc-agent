@@ -53,7 +53,7 @@ class SightTest {
         Candidate(kind, Box(centre.x - 0.3, centre.y - 0.9, centre.z - 0.3, centre.x + 0.3, centre.y + 0.9, centre.z + 0.3), drawn)
 
     private fun listed(rig: Rig, world: VoxelWorld, candidates: List<Candidate>, mask: ScreenMask = NO_MASK, range: Double = 1000.0) =
-        Sight.entities(rig.view, world, mask, candidates, range).entities
+        Sight.entities(rig.view, world, mask, candidates, range, 854, 480).entities
 
     private fun range(min: Double, max: Double) = doubles().min(min).max(max)
 
@@ -64,7 +64,7 @@ class SightTest {
 
     private val inOpenView = composite<Pair<Rig, Vector3>> { tc: TestCase ->
         val rig = tc.draw(rigs)
-        rig to rig.at(tc.draw(range(2.0, 40.0)), tc.draw(range(-0.8, 0.8)), tc.draw(range(-0.8, 0.8)))
+        rig to rig.at(tc.draw(range(2.0, 18.0)), tc.draw(range(-0.8, 0.8)), tc.draw(range(-0.8, 0.8)))
     }
 
     /** A wall one block thick across the whole world at block layer [wallZ], an entity on its far side and a camera on its near side looking at it. */
@@ -77,10 +77,10 @@ class SightTest {
         val wallZ = tc.draw(integers().min(-100).max(100))
         val x = tc.draw(offGrid(-100.0, 100.0))
         val y = tc.draw(offGrid(-60.0, 60.0))
-        val nearGap = tc.draw(range(0.5, 10.0))
-        val farGap = tc.draw(range(0.0, 20.0))
-        val dx = tc.draw(range(-15.0, 15.0))
-        val dy = tc.draw(range(-15.0, 15.0))
+        val nearGap = tc.draw(range(0.5, 5.0))
+        val farGap = tc.draw(range(0.0, 10.0))
+        val dx = tc.draw(range(-5.0, 5.0))
+        val dy = tc.draw(range(-5.0, 5.0))
         val jitter = tc.draw(lists(range(-0.3, 0.3)).minSize(2).maxSize(2))
         val eye = Vector3(x, y, wallZ - nearGap)
         val centre = Vector3(x + dx, y + dy, wallZ + 2.0 + farGap)
@@ -185,7 +185,7 @@ class SightTest {
     @HegelTest
     fun anEntityOffTheScreenIsNeverListed(tc: TestCase) {
         val rig = tc.draw(rigs, "rig")
-        val depth = tc.draw(range(6.0, 40.0), "depth")
+        val depth = tc.draw(range(6.0, 28.0), "depth")
         val beyond = tc.draw(range(2.2, 5.0), "beyond")
         val side = tc.draw(integers().min(0).max(3), "side")
         val sign = if (side % 2 == 0) 1.0 else -1.0
@@ -231,7 +231,7 @@ class SightTest {
     fun theEightLargestBoxesAreListedLargestFirst(tc: TestCase) {
         val rig = tc.draw(rigs, "rig")
         // Far enough apart across the screen that no entity's box hides another's, so each one's box is the box it has alone.
-        val depths = tc.draw(lists(range(8.0, 40.0)).minSize(1).maxSize(9), "depths")
+        val depths = tc.draw(lists(range(8.0, 18.0)).minSize(1).maxSize(9), "depths")
         val ups = tc.draw(lists(range(-0.7, 0.7)).minSize(depths.size).maxSize(depths.size), "ups")
         val candidates = depths.mapIndexed { i, depth -> mob("Mob ${'A' + i}", rig.at(depth, -0.8 + 0.2 * i, ups[i])) }
         val alone = candidates.map { listed(rig, OPEN, listOf(it)).single().box.area() }
@@ -296,8 +296,8 @@ class SightTest {
     @HegelTest
     fun theSameEntityFartherAwayHasASmallerBox(tc: TestCase) {
         val rig = tc.draw(rigs, "rig")
-        val near = tc.draw(range(3.0, 30.0), "near")
-        val farther = tc.draw(range(1.5, 4.0), "farther")
+        val near = tc.draw(range(3.0, 9.0), "near")
+        val farther = tc.draw(range(1.5, 3.0), "farther")
         val right = tc.draw(range(-0.5, 0.5), "right")
         val up = tc.draw(range(-0.5, 0.5), "up")
         val boxes = listOf(near, near * farther).map { listed(rig, OPEN, listOf(mob("Cow", rig.at(it, right, up)))).single().box }
@@ -341,6 +341,27 @@ class SightTest {
         assertThrows(IllegalArgumentException::class.java) { CrosshairReport("Stone", 13) }
         assertThrows(IllegalArgumentException::class.java) { CrosshairReport(null, 3) }
         assertThrows(IllegalArgumentException::class.java) { CrosshairReport("Stone 3", null) }
+    }
+
+    @HegelTest
+    fun entitiesPastTheDistanceCapAreDroppedEvenWhenTheFrameDrawsThem(tc: TestCase) {
+        val rig = Rig(Vector3(0.0, 0.0, 0.0), 0.0, 0.0)
+        val distance = tc.draw(range(48.001, 95.0), "distance")
+        fun at(depth: Double) = Sight.entities(rig.view, OPEN, NO_MASK, listOf(mob("Cow", rig.at(depth, 0.0, 0.0))), 100.0, 4000, 4000).entities
+        assertTrue(at(distance).isEmpty())
+        assertEquals(1, at(48.0).size)
+    }
+
+    @HegelTest
+    fun everyReportedVisibleBoxMeetsThePixelCapAtTheSourceResolution(tc: TestCase) {
+        val rig = Rig(Vector3(0.0, 0.0, 0.0), 0.0, 0.0)
+        val candidate = mob("Cow", rig.at(tc.draw(range(2.0, 47.0)), 0.0, 0.0))
+        val width = tc.draw(integers().min(16).max(2000))
+        val height = tc.draw(integers().min(16).max(1200))
+        val reference = Sight.entities(rig.view, OPEN, NO_MASK, listOf(candidate), 100.0, 10000, 10000).entities.single().box
+        val got = Sight.entities(rig.view, OPEN, NO_MASK, listOf(candidate), 100.0, width, height).entities
+        val largeEnough = (reference.right - reference.left) * width >= 4 && (reference.bottom - reference.top) * height >= 4
+        assertEquals(largeEnough, got.isNotEmpty())
     }
 
     @Test
