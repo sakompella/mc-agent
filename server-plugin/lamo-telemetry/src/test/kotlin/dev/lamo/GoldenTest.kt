@@ -177,7 +177,7 @@ class GoldenTest {
             AsyncChatEvent(false, who, emptySet(), ChatRenderer.defaultRenderer(), Component.text(text), Component.text("raw"), Fakes.fake<SignedMessage>())
 
         Recorder(dir, 10_000, log).use { recorder ->
-            val telemetry = Telemetry(recorder, TrackedPlayers.of(listOf("alpha")), CaptureCost())
+            val telemetry = Telemetry(recorder, TrackedPlayers.of(listOf("alpha")))
             val id = RunId("handlers")
             Fakes.online.clear()
             Fakes.online.addAll(listOf(alpha, bravo, shouting))
@@ -231,7 +231,7 @@ class GoldenTest {
     @Test
     fun theCommandRepliesAreTheLinesTheEvaluatorParses(@TempDir dir: Path) {
         Recorder(dir, 1_000, log).use { recorder ->
-            val command = LamoCommand(recorder, CaptureCost(), TrackedPlayers.of(listOf("Zed", " alpha ")), 2, Build("0.1.0", "ab12", "test-server"), ScriptedWorlds) { Fakes.TICK }
+            val command = LamoCommand(recorder, TrackedPlayers.of(listOf("Zed", " alpha ")), 2, Build("0.1.0", "ab12", "test-server"), ScriptedWorlds) { Fakes.TICK }
             val lamo = object : Command("lamo") {
                 override fun execute(sender: CommandSender, commandLabel: String, args: Array<String>) = false
             }

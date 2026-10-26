@@ -1,9 +1,0 @@
-# Players to record, matched without regard to case. Empty means: read the name from player_name.txt in this
-# folder. tools/mc.sh sync-server copies client/player_name.txt there.
-players: []
-
-# Position sample period in server ticks. 1 is every tick (20 per second).
-sample-every-ticks: 1
-
-# Records waiting for the writer thread. Past this, new records are dropped and counted, never blocking the server.
-queue-capacity: 200000

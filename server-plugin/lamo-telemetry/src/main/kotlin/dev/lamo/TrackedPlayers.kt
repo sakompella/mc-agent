@@ -18,13 +18,7 @@ internal data class TrackedPlayers(val names: Set<String>) {
                     .toSet(),
             )
 
-        /** The configured list, or the one name in [fallbackFile] when the list is empty. */
-        fun load(configured: List<String>, fallbackFile: Path): TrackedPlayers {
-            val fromConfig = of(configured)
-            if (fromConfig.names.isNotEmpty() || !Files.exists(fallbackFile)) {
-                return fromConfig
-            }
-            return of(Files.readAllLines(fallbackFile))
-        }
+        /** The name in [file], which `tools/mc.sh sync-server` writes from the set's player; none when it is missing. */
+        fun load(file: Path): TrackedPlayers = of(if (Files.exists(file)) Files.readAllLines(file) else emptyList())
     }
 }

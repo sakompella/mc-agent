@@ -50,12 +50,10 @@ class RunIdAndCommandTest {
     }
 
     @Test
-    fun configuredNamesWinAndTheFileIsTheFallback(@TempDir dir: Path) {
+    fun theTrackedNameComesFromThePlayerFile(@TempDir dir: Path) {
         val file = dir.resolve("player_name.txt")
         Files.writeString(file, "lamo\n")
-        assertEquals(TrackedPlayers.of(listOf("Other")), TrackedPlayers.load(listOf("Other"), file))
-        assertEquals(TrackedPlayers.of(listOf("LAMO")), TrackedPlayers.load(emptyList(), file))
-        assertTrue(TrackedPlayers.load(emptyList(), file).has("Lamo"))
-        assertEquals(emptySet<String>(), TrackedPlayers.load(emptyList(), dir.resolve("missing.txt")).names)
+        assertTrue(TrackedPlayers.load(file).has("Lamo"))
+        assertEquals(emptySet<String>(), TrackedPlayers.load(dir.resolve("missing.txt")).names)
     }
 }

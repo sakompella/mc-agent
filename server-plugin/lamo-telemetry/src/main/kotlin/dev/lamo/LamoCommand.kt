@@ -5,16 +5,15 @@ import org.bukkit.command.Command
 import org.bukkit.command.CommandSender
 import org.bukkit.command.TabExecutor
 
+/** What runs: this plugin's release, the sha256 of the jar it was loaded from (null when it was not loaded from a file), and the server's version. */
+internal data class Build(val plugin: String, val pluginSha256: String?, val server: String)
+
 /**
  * `/lamo run start <id>`, `run stop`, `run status`, and `world create|load|unload` for task worlds ([Worlds]). Every reply is one line of JSON with an `ok` field, so the
  * evaluator can parse what comes back over RCON.
  */
-/** What runs: this plugin's release, the sha256 of the jar it was loaded from (null when it was not loaded from a file), and the server's version. */
-internal data class Build(val plugin: String, val pluginSha256: String?, val server: String)
-
 internal class LamoCommand(
     private val recorder: Recorder,
-    private val cost: CaptureCost,
     private val tracked: TrackedPlayers,
     private val sampleEveryTicks: Int,
     private val build: Build,
@@ -81,7 +80,6 @@ internal class LamoCommand(
             "by_type" to summary.byType,
             "dropped" to recorder.dropped,
             "io_errors" to recorder.ioErrors,
-            "capture" to cost.snapshot(),
             "server_ms" to now,
             "tick" to currentTick(),
         )
@@ -89,7 +87,6 @@ internal class LamoCommand(
 
     private fun start(id: RunId): Map<String, Any?> {
         recorder.startRun(id)
-        cost.reset()
         val now = System.currentTimeMillis()
         recorder.emit(
             Event(
@@ -112,7 +109,6 @@ internal class LamoCommand(
             "io_errors" to recorder.ioErrors,
             "tracked" to tracked.names.sorted(),
             "sample_every_ticks" to sampleEveryTicks,
-            "capture" to cost.snapshot(),
             "plugin_version" to build.plugin,
             "plugin_sha256" to build.pluginSha256,
             "server_version" to build.server,
