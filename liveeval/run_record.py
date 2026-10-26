@@ -252,7 +252,7 @@ class Failure(TypedDict):
 
 class Common(TypedDict):
     schema_version: Literal[1]
-    backfilled: bool  # written later from an older run's result.json by `backfill.py`
+    backfilled: bool  # true in a record the retired `backfill-run-records` command wrote later from an older run's result.json
     task: Task
     agent: Agent
     trial: Trial
@@ -409,12 +409,12 @@ def common(task: Task, agent: Agent, run_id: str, set_name: str, player: str, ru
     return record if description is None else record | {"description": description}
 
 
-def scored(result: dict, agent: Agent, started_at: str, ended_at: str, description: Description | None, backfilled: bool = False, task: Task | None = None) -> Scored:
+def scored(result: dict, agent: Agent, started_at: str, ended_at: str, description: Description | None, task: Task | None = None) -> Scored:
     """The record of a scored run from its result fields: the score, and for an agent the counts `ProgrammingAgent.report` adds. `task` is a
     bench run's task section; an arena run's is made from the result."""
     run_dir = Path(result["run_dir"])
     task = task or task_record(result, result["task"], result["objective"], result["seconds"])
-    record = common(task, agent, result["run_id"], result["set"], result["player"], run_dir, started_at, ended_at, backfilled, (RESULT,), description)
+    record = common(task, agent, result["run_id"], result["set"], result["player"], run_dir, started_at, ended_at, False, (RESULT,), description)
     return Scored(
         **record,
         outcome="scored",
