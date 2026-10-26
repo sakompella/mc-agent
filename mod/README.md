@@ -272,7 +272,7 @@ The minimized setting disables the AFK/unfocused reduction, but a truly minimize
 
 ## Verification
 
-`./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" test` checks strict input parsing and statistics. `python3 tests/replay_protocol.py --token-file ../run/bridge-token` prints a normalized transcript of every request case above; diff two transcripts to check that a change kept the protocol. Hash changes alone are not proof of movement. Inspect captured frames to check the visual result.
+`./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build` checks input parsing, statistics and mixin targets. `python3 tests/replay_protocol.py --token-file ../run/bridge-token` prints a normalized transcript of every request case above; diff two transcripts to check that a change kept the protocol. Hash changes alone are not proof of movement. Inspect captured frames to check the visual result.
 
 Measurements and renderer results are in `../docs/results/2026-10-07-hidden-renderer-timing.md` and `../bench/RESULTS.md`, dated 2026-10-07. Linux software-renderer timings are not estimates of Apple M4 performance.
 
