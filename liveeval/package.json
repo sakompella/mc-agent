@@ -4,6 +4,8 @@
   "type": "module",
   "exports": {
     "./bench-report": "./src/bench-report.ts",
+    "./bench-scoring": "./src/bench-scoring.ts",
+    "./bench-tasks": "./src/bench-tasks.ts",
     "./code-metrics": "./src/code-metrics.ts",
     "./draw-revision": "./src/draw-revision.ts",
     "./early-game": "./src/early-game.ts",
