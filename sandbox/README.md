@@ -30,6 +30,18 @@ src/program.ts     program run: one program in one container on a new runtime
 src/main-loop.ts   the main loop: one pi-durable conversation, its tools, its tool policy and its events
 src/agent.ts       agent: the main loop on a new runtime, until its time cap
 src/manifest.ts    the run's manifest (#77)
+src/ai.ts          the AI calls agent code makes through the broker: aliases, limits, spend and the records of each call
+src/ai-config.ts   the run's model aliases and AI limits, from its configuration
+src/ai-protocol.ts the AI request and result schemas
+src/bash.ts        the main loop's bash commands and their records
+src/blobs.ts       bodies in the records, named by their sha256
+src/fork.ts        fork requests from agent code to the main loop
+src/knowledge.ts   the agent's skills and wiki folders, and a seed for them
+src/reconcile.ts   cleans up after a run whose runtime died
+src/resource-limits.ts  the container and broker resource limits
+src/steps.ts       cleanup as a list of named steps
+src/tool-names.ts  the main loop's tool names
+src/workspace-usage.ts  the workspace size watchdog's measure
 src/copy-tree.ts   copies the workspace into the records at the end, without following links
 src/cli.ts         the commands below
 seccomp/           pin.json and the vendored upstream profile it pins
