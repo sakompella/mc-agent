@@ -128,23 +128,76 @@ export interface Filters {
 
 export class FilterInvalid extends Error {}
 
-const ISO_DATE = /^(\d{4})-?(\d{2})-?(\d{2})$/;
+const DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
-const DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const DAY_MS = 86_400_000;
 
-/** Python's `date.fromisoformat(text).isoformat()` for the forms a page sends; its error message for any other. */
-const isoDate = (text: string): string => {
-	const parts = ISO_DATE.exec(text);
-	const [year, month, day] = [Number(parts?.[1]), Number(parts?.[2]), Number(parts?.[3])];
+const isLeap = (year: number): boolean => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
 
-	if (parts === null) throw new FilterInvalid(`Invalid isoformat string: ${pythonStr([text]).slice(1, -1)}`);
+/** The `count` ASCII digits at `at`, or undefined. */
+const digits = (text: string, at: number, count: number): number | undefined => {
+	const part = text.slice(at, at + count);
 
-	if (month < 1 || month > 12) throw new FilterInvalid("month must be in 1..12");
-	const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+	return part.length === count && /^[0-9]+$/.test(part) ? Number(part) : undefined;
+};
 
-	if (day < 1 || day > (month === 2 && !leap ? 28 : (DAYS[month - 1] ?? 31))) throw new FilterInvalid("day is out of range for month");
+/** The midnight starting a day of the proleptic Gregorian calendar, in UTC; any year, 1 to 99 included. */
+const midnight = (year: number, month: number, day: number): Date => {
+	const date = new Date(0);
+	date.setUTCFullYear(year, month - 1, day);
 
-	return `${parts[1]}-${parts[2]}-${parts[3]}`;
+	return date;
+};
+
+/** The day of an ISO week date, as Python's `_isoweek_to_gregorian` finds it: week 1 holds the year's first Thursday. Undefined for a week or weekday the year does not have. */
+const fromIsoWeek = (year: number, week: number, weekday: number): Date | undefined => {
+	const firstWeekday = (midnight(year, 1, 1).getUTCDay() + 6) % 7;
+	const weeks = firstWeekday === 3 || (firstWeekday === 2 && isLeap(year)) ? 53 : 52;
+
+	if (year < 1 || year > 9999 || week < 1 || week > weeks || weekday < 1 || weekday > 7) return undefined;
+	const weekOneMonday = 1 - firstWeekday + (firstWeekday > 3 ? 7 : 0);
+
+	return new Date(midnight(year, 1, weekOneMonday).getTime() + ((week - 1) * 7 + weekday - 1) * DAY_MS);
+};
+
+/** The year, month and day Python's C `parse_isoformat_date` reads: `YYYY-MM-DD`, `YYYYMMDD` and the week dates `YYYY-Www[-D]` and `YYYYWww[D]`, the dash used throughout or nowhere; characters after the last field are not read. */
+const isoParts = (text: string): readonly [number, number, number] | undefined => {
+	const year = digits(text, 0, 4);
+
+	if (year === undefined || ![7, 8, 10].includes(text.length)) return undefined;
+	const dashed = text.charAt(4) === "-";
+	const at = dashed ? 5 : 4;
+	const separated = (position: number): boolean => (text.charAt(position) === "-") === dashed;
+
+	if (text.charAt(at) === "W") {
+		const week = digits(text, at + 1, 2);
+		const weekday = text.length > at + 3 ? (separated(at + 3) ? digits(text, at + 3 + (dashed ? 1 : 0), 1) : undefined) : 1;
+		const day = week === undefined || weekday === undefined ? undefined : fromIsoWeek(year, week, weekday);
+
+		return day === undefined ? undefined : [day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate()];
+	}
+
+	const month = digits(text, at, 2);
+	const day = separated(at + 2) ? digits(text, at + 2 + (dashed ? 1 : 0), 2) : undefined;
+
+	return month === undefined || day === undefined ? undefined : [year, month, day];
+};
+
+/** Python 3.14's `date.fromisoformat(text).isoformat()`, with its error message for a text it refuses. */
+export const isoDate = (text: string): string => {
+	const parts = isoParts(text);
+
+	if (parts === undefined) throw new FilterInvalid(`Invalid isoformat string: ${pythonStr([text]).slice(1, -1)}`);
+	const [year, month, day] = parts;
+
+	if (year < 1 || year > 9999) throw new FilterInvalid(`year must be in 1..9999, not ${year}`);
+
+	if (month < 1 || month > 12) throw new FilterInvalid(`month must be in 1..12, not ${month}`);
+	const days = month === 2 && isLeap(year) ? 29 : (DAYS[month - 1] ?? 31);
+
+	if (day < 1 || day > days) throw new FilterInvalid(`day ${day} must be in range 1..${days} for month ${month} in year ${year}`);
+
+	return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 };
 
 /** The filters a query names; a date Python's `date.fromisoformat` refuses is a `FilterInvalid` with its message. */
