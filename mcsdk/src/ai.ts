@@ -1,8 +1,8 @@
 import { Result } from "better-result";
 import { refusalError, type Refusal } from "./refusal.ts";
-import type { Ai, AiJson, AiOutcome, GenerateArgs, DecisionArgs, Decision, ForkArgs } from "./public.ts";
+import type { Ai, AiJson, AiOutcome, BrokerRequest, GenerateArgs, DecisionArgs, Decision, ForkArgs } from "./public.ts";
 
-export type AiRequest = ({ kind: "ai.generate" } & GenerateArgs) | ({ kind: "ai.decide" } & DecisionArgs) | ({ kind: "ai.fork" } & ForkArgs);
+type AiRequest = Extract<BrokerRequest, { kind: "ai.generate" | "ai.decide" | "ai.fork" }>;
 
 export type AiAnswer = { ok: true; result: unknown } | { ok: false; error: Refusal };
 

@@ -1,8 +1,8 @@
 import { Result } from "better-result";
 import { refusalError, type Refusal } from "./refusal.ts";
-import type { Log, LogFields, LogLevel, LogOutcome } from "./public.ts";
+import type { BrokerRequest, Log, LogFields, LogLevel, LogOutcome } from "./public.ts";
 
-export type LogRequest = { kind: "log"; level: LogLevel; event: string; fields?: LogFields };
+type LogRequest = Extract<BrokerRequest, { kind: "log" }>;
 
 export const logMember = (send: (request: LogRequest) => Promise<{ ok: true; result: unknown } | { ok: false; error: Refusal }>): Log => {
 	const write = async (level: LogLevel, event: string, fields?: LogFields): Promise<LogOutcome> => {

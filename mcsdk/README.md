@@ -45,6 +45,7 @@ Only one execution holds control at a time: the one that took it last with `core
 - `releaseControl()` lets go of control if this execution holds it: its input in flight ends, its keys are released, and no one holds control. It resolves with `{ held: false }`.
 - `events.read({ cursor, waitMs? })` returns `{ cursor, events }`. The cursor is the last sequence read, starting at 0. A null cursor returns the head cursor with no events or wait. A cursor past the head is refused as `BadArgument`. A read removes nothing. `waitMs` defaults to 0 and is an integer from 0 to 5000. It waits only when no newer event is available.
 - `events.stream({ cursor? })` is an async generator of event outcomes. It starts at cursor 0 by default and stops after a plumbing error.
+- `send(request)` sends one request of any kind the broker takes, `{ kind, ...args }`, and resolves with the broker's answer as it is: `Ok` with its result, or `Err` with its refusal, `{ code, message, field?, reason? }`. A game action's result is its outcome as JSON, `{ ok, value }` or `{ ok, error }`, and an observation's pixels stay base64. `BrokerRequests` in the declarations lists every kind with its arguments and result; the calls above are built on them. The broker checks a sent request as it checks every other.
 
 ### Events
 

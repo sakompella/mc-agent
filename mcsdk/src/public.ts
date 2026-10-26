@@ -162,7 +162,57 @@ export type ReflexEnd = { ended: "handed-back"; reason: string } | { ended: "exp
 
 export type ReflexOutcome = Result<ReflexEnd, PlumbingError | AiError>;
 
+export type ErrorCode = "bad-json" | "bad-request" | "unknown-kind" | "too-large" | "not-bound" | "execution-ended" | "no-control" | "read-off" | "client-gone" | "trace-failed" | "unknown-alias" | "unknown-frame" | "spend-cap" | "busy" | "quota" | "model-error" | "bad-image";
+
+/** A request the broker refused, as it says so. `field` is a JSON pointer into the request at what was refused, for `bad-request` and `read-off`; `reason` says what is wrong with the image of a `bad-image`. */
+export type Refusal = { code: ErrorCode; message: string; field?: string; reason?: ImageProblem };
+
+/** A game action's outcome as the broker sends it, as JSON. */
+export type WireOutcome<T> = { ok: true; value: T } | { ok: false; error: PlumbingError };
+
+/** An observation as the broker sends it: the pixels' bytes are base64. */
+export type WireObservation = Observation & { pixels?: { width: number; height: number; rgba: string } };
+
+/** A papercut report: what got in the way in the SDK or the harness (at most 500 characters), what was expected and what happened (at most 4000 each), and how to see it again (at most 8000). */
+export type Papercut = { summary: string; expected: string; happened: string; reproduce?: string };
+
+/** What an execution says of itself in `hello`: the span it hangs under, and the path and source of the program it runs. */
+export type Hello = { parent?: string; program?: { path: string; source: string | null } };
+
+/**
+ * Every request kind the broker takes from the sandbox, with its arguments and the result it answers. The SDK's calls are built on these;
+ * `core.send` sends any of them as it is. The connection says `hello` before its first request, so another `hello` is refused.
+ */
+export type BrokerRequests = {
+	ping: { args: {}; result: { pong: true } };
+	hello: { args: { protocol: number } & Hello; result: { run: string; execution: string; protocol: number } };
+	observe: { args: ObserveArgs; result: WireObservation };
+	"events.read": { args: EventsArgs; result: EventsBatch };
+	move: { args: MoveArgs; result: WireOutcome<Applied> };
+	look: { args: LookArgs; result: WireOutcome<Applied> };
+	interact: { args: { input: InteractInput }; result: WireOutcome<Applied> };
+	"gui.click": { args: ClickArgs; result: WireOutcome<Applied> };
+	say: { args: { text: string }; result: WireOutcome<Applied> };
+	stop: { args: {}; result: WireOutcome<Applied> };
+	"control.status": { args: {}; result: ControlStatus };
+	"control.take": { args: {}; result: ControlStatus };
+	"control.release": { args: {}; result: ControlStatus };
+	log: { args: { level?: LogLevel; event: string; fields?: LogFields }; result: { span: string } };
+	papercut: { args: Papercut; result: { recorded: true } };
+	"ai.generate": { args: GenerateArgs; result: AiJson };
+	"ai.decide": { args: DecisionArgs; result: Decision };
+	"ai.fork": { args: ForkArgs; result: string };
+};
+
+/** One broker request: its `kind` and its arguments. */
+export type BrokerRequest = { [K in keyof BrokerRequests]: { kind: K } & BrokerRequests[K]["args"] }[keyof BrokerRequests];
+
+/** The broker's answer to `request`: its result, or its refusal. */
+export type BrokerAnswer<R extends BrokerRequest> = Result<BrokerRequests[R["kind"]]["result"], Refusal>;
+
 export type Core = InteractCore & {
+	/** Sends one request of any kind the broker takes and resolves with the broker's answer as it is: the result, or the refusal. The broker checks it as it checks every request. */
+	send<R extends BrokerRequest>(request: R): Promise<BrokerAnswer<R>>;
 	readonly events: Events;
 	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack, and with `pixels: true` the frame's pixels. A helper read in `reads` that the run has off is `ReadOff`. */
 	observe<A extends ObserveArgs = ObserveArgs>(args?: A): Promise<Outcome<ObservationFor<A>>>;

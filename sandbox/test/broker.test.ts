@@ -328,6 +328,19 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(await sdk.core.control.status()).toEqual(Result.ok({ held: false }));
 	});
 
+	test("send answers any request kind as the broker answers it: a result, a game action's outcome as JSON, or a refusal", async () => {
+		const holder = await run.control();
+		const other = connect(run.layout.socket);
+
+		expect(await holder.core.send({ kind: "ping" })).toEqual(Result.ok({ pong: true }));
+		expect(await holder.core.send({ kind: "control.status" })).toEqual(Result.ok({ held: true }));
+		expect(await holder.core.send({ kind: "look", yaw: 10, pitch: 0 })).toMatchObject({ status: "ok", value: { ok: true, value: { command: expect.any(String) } } });
+		expect(await holder.core.send({ kind: "look", yaw: 999, pitch: 0 })).toMatchObject({ status: "error", error: { code: "bad-request", field: "/yaw" } });
+		expect(await holder.core.send({ kind: "hello", protocol: PROTOCOL_VERSION })).toMatchObject({ status: "error", error: { code: "bad-request" } });
+		expect(await other.core.send({ kind: "look", yaw: 10, pitch: 0 })).toMatchObject({ status: "error", error: { code: "no-control" } });
+		expect(await other.core.send({ kind: "ai.generate", model: "haiku", prompt: "hello" })).toMatchObject({ status: "error", error: { code: "unknown-alias" } });
+	});
+
 	test("chat needs no control", async () => {
 		await run.control();
 		const sdk = connect(run.layout.socket);

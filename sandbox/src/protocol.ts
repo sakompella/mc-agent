@@ -185,7 +185,9 @@ const _sameContract: [
 	Same<Omit<Extract<SandboxRequest, { kind: "look" }>, "id" | "kind">, sdk.LookArgs>,
 	Same<Omit<Extract<SandboxRequest, { kind: "observe" }>, "id" | "kind">, sdk.ObserveArgs>,
 	Same<Papercut, SdkPapercut>,
-] = [true, true, true, true, true];
+	Same<SandboxResults, { [K in keyof sdk.BrokerRequests]: sdk.BrokerRequests[K]["result"] }>,
+	Same<SandboxRequest["kind"], sdk.BrokerRequest["kind"]>,
+] = [true, true, true, true, true, true, true];
 
 void _sameContract;
 
