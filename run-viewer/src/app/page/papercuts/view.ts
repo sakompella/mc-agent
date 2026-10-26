@@ -5,7 +5,7 @@ import { defineView } from "foldkit/submodel";
 import { papercutView } from "../../../view/papercut.ts";
 import type { Papercut } from "../../../wire.ts";
 import { runRouter } from "../../route.ts";
-import { type Choice, type Draft, Message, type Model, select, VERDICTS } from "./main.ts";
+import { type Choice, type Draft, Message, type Model, saving, select, VERDICTS } from "./main.ts";
 
 type H = HtmlBuilder<Message>;
 
@@ -32,14 +32,14 @@ const formView = (h: H, draft: Draft): Html =>
 			field(h, "reason", "reason", draft.reason, (text) => Message.TypedReason({ text })),
 			field(h, "evidence", "evidence", draft.evidence, (text) => Message.TypedEvidence({ text })),
 			h.button([h.Type("submit"), h.Disabled(draft.saving)], [draft.saving ? "saving" : "save"]),
-			h.button([h.Type("button"), h.OnClick(Message.ClosedDraft())], ["cancel"]),
+			h.button([h.Type("button"), h.Disabled(draft.saving), h.OnClick(Message.ClosedDraft())], ["cancel"]),
 			...Option.toArray(Option.map(draft.error, (error) => h.span([h.Class("error")], [error]))),
 		],
 	);
 
 const decideView = (h: H, model: Model, item: Papercut): ReadonlyArray<Html> =>
 	Option.match(Option.filter(model.draft, (draft) => draft.report === item.id), {
-		onNone: () => [h.button([h.Class("decidebtn"), h.OnClick(Message.OpenedDraft({ report: item.id }))], ["decide"])],
+		onNone: () => [h.button([h.Class("decidebtn"), h.Disabled(saving(model)), h.OnClick(Message.OpenedDraft({ report: item.id }))], ["decide"])],
 		onSome: (draft) => [formView(h, draft)],
 	});
 

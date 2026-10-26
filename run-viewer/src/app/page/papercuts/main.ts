@@ -133,16 +133,21 @@ export const enter = (model: Model, wanted: Readonly<{ decision: Option.Option<s
 
 const drafted = (model: Model, change: (draft: Draft) => Draft): Return => ({ model: modifyFields(model, { draft: (draft) => Option.map(draft, change) }) });
 
+/** A decision on its way to the log keeps its form: it cannot be closed or replaced until the viewer answers, so the answer always finds the form it was sent from. */
+export const saving = (model: Model): boolean => Option.exists(model.draft, (draft) => draft.saving);
+
 export const update = (model: Model, message: Message): Return =>
 	Message.match<Return>(message, {
 		LoadedReports: ({ reports }) => ({ model: modifyFields(model, { reports: () => Reports.Success({ data: reports }) }) }),
 		FailedReports: ({ error }) => ({ model: modifyFields(model, { reports: () => Reports.Failure({ error }) }) }),
 		ChoseDecision: ({ choice }) => ({ model, commands: [ShowChoice({ url: papercutsRouter({ decision: choice }) })] }),
 		CompletedUrlChange: () => ({ model }),
-		OpenedDraft: ({ report }) => ({
-			model: modifyFields(model, { draft: () => Option.some({ report, decision: "waiting", reason: "", evidence: "", commit: "", saving: false, error: Option.none() }) }),
-		}),
-		ClosedDraft: () => ({ model: modifyFields(model, { draft: () => Option.none() }) }),
+		OpenedDraft: ({ report }) =>
+			saving(model)
+				? { model }
+				: { model: modifyFields(model, { draft: () => Option.some({ report, decision: "waiting", reason: "", evidence: "", commit: "", saving: false, error: Option.none() }) }) },
+		ClosedDraft: () => (saving(model) ? { model } : { model: modifyFields(model, { draft: () => Option.none() }) }),
+
 		ChoseVerdict: ({ decision }) => drafted(model, (draft) => ({ ...draft, decision })),
 		TypedReason: ({ text }) => drafted(model, (draft) => ({ ...draft, reason: text })),
 		TypedEvidence: ({ text }) => drafted(model, (draft) => ({ ...draft, evidence: text })),

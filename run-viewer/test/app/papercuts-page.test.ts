@@ -108,22 +108,25 @@ test("a decision the server refuses stays in the form with the reason, and a sav
 	);
 });
 
-test("a late answer for one report does not touch the form open on another", () => {
-	const typing: ReadonlyArray<Message> = [
+test("a form whose save is pending cannot be closed, reopened or replaced, so its answer finds it", () => {
+	const sent: ReadonlyArray<Message> = [
 		Message.OpenedDraft({ report: "a" }),
 		Message.TypedReason({ text: "r" }),
 		Message.TypedEvidence({ text: "e" }),
 		Message.SubmittedDraft(),
+		Message.ClosedDraft(),
+		Message.OpenedDraft({ report: "a" }),
 		Message.OpenedDraft({ report: "b" }),
-		Message.TypedReason({ text: "unsaved" }),
 	];
 
-	const open = typing.reduce((model, message) => update(model, message).model, loaded([papercut("a", null), papercut("b", null)]));
-	const failed = update(open, Message.FailedDecision({ report: "a", error: "late" })).model;
-	const saved = update(open, Message.SavedDecision({ report: "a" })).model;
+	const pending = sent.reduce((model, message) => update(model, message).model, loaded([papercut("a", null), papercut("b", null)]));
 
-	expect(Option.map(failed.draft, (draft) => [draft.report, draft.reason, draft.error])).toEqual(Option.some(["b", "unsaved", Option.none()]));
-	expect(Option.map(saved.draft, (draft) => [draft.report, draft.reason])).toEqual(Option.some(["b", "unsaved"]));
+	const draft = (model: Model) => Option.map(model.draft, (open) => [open.report, open.reason, open.saving]);
+
+	expect(draft(pending)).toEqual(Option.some(["a", "r", true]));
+	expect(draft(update(pending, Message.SavedDecision({ report: "a" })).model)).toEqual(Option.none());
+	expect(draft(update(pending, Message.FailedDecision({ report: "a", error: "no" })).model)).toEqual(Option.some(["a", "r", false]));
+	expect(draft(update(update(pending, Message.FailedDecision({ report: "a", error: "no" })).model, Message.ClosedDraft()).model)).toEqual(Option.none());
 });
 
 const shell = (page: Model): AppModel => ({
