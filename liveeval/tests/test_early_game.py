@@ -625,12 +625,13 @@ PROGRAMMING_AGENT = textwrap.dedent(
     open(os.path.join(run, "records", "papercut.jsonl"), "w").write('{"summary": "a"}\\n{"summary": "b"}\\n')
     manifest = os.path.join(run, "records", "manifest.json")
     started = {"code": {"commit": "0445f10dbf580def86dd3a8311d551b6ca370688", "dirty": True, "diffSha256": "9f2c41aa" + "0" * 56, "untrackedSha256": None}, "models": {"main": {"route": "claude", "model": "claude-opus-5-5"}}, "switches": {"heightGrid": False, "crosshair": True, "entities": False, "pngLevel": None}, "knowledge": {"seedSha256": None}, "versions": {"image": "localhost/lamo-sandbox:latest", "imageId": "5a1db0c4"}, "mainModel": "main", "tools": {"available": ["bash", "say"], "disabled": ["say"]}, "limits": {"spendUsd": 5, "timeCapS": 600}, "pause": {"firstWaitMs": 2000, "maxWaitMs": 60000, "maxPauseMs": 900000}}
-    end = lambda outcome: (json.dump({**started, "mainModel": "changed-after-the-start", "status": "finished", "outcome": outcome}, open(manifest, "w")), sys.exit(0))
+    write_manifest = lambda value: (open(manifest + ".tmp", "w").write(json.dumps(value)), os.replace(manifest + ".tmp", manifest))
+    end = lambda outcome: (write_manifest({**started, "mainModel": "changed-after-the-start", "status": "finished", "outcome": outcome}), sys.exit(0))
     if "--killed" in sys.argv:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
     else:
         signal.signal(signal.SIGTERM, lambda *_: end({"ended": "stopped"}))
-    json.dump({**started, "status": "running", "outcome": None}, open(manifest, "w"))
+    write_manifest({**started, "status": "running", "outcome": None})
     pauses = os.path.join(run, "records", "rate-limits.jsonl")
     pause = lambda kind: open(pauses, "a").write(json.dumps({"t": "x", "kind": kind, "service": "main-loop", "status": 429}) + "\\n")
     if "--paused" in sys.argv:
@@ -655,7 +656,8 @@ RECONCILE = textwrap.dedent(
     import json, os, sys
     manifest = os.path.join(sys.argv[1], "records", "manifest.json")
     before = json.load(open(manifest))
-    json.dump({**before, "status": "interrupted", "outcome": {"interrupted": {"reconciledAt": "t"}}}, open(manifest, "w"))
+    open(manifest + ".tmp", "w").write(json.dumps({**before, "status": "interrupted", "outcome": {"interrupted": {"reconciledAt": "t"}}}))
+    os.replace(manifest + ".tmp", manifest)
     print(json.dumps({"fence": "released", "containers": [], "bash": [], "executions": [], "manifest": before["status"]}))
     """
 )
