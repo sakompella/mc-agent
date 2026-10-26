@@ -244,11 +244,11 @@ TASKS = {
         BenchTask("T5", 600, (surface("leaves", LEAVES, 48, 12), surface("stone", STONE, 48, 4)), request),
         BenchTask("T6", 600, (surface("leaves", LEAVES, 64, 60),), waiting_player),
         BenchTask("T7", 600, (surface("grass", GRASS, 32, 120),), zombies, NIGHT, revision=2),
-        BenchTask("T8", 300, (surface("grass", GRASS, 20, 60), surface("water", WATER, 24, 0, 0)), pen, revision=2),
+        BenchTask("T8", 300, (surface("grass", GRASS, 20, 60), surface("water", WATER, 24, 0, 0)), pen, revision=3),
         BenchTask("T9a", 900, (Bell("bell", 150, 300),), fixed("Ring the village bell.", lambda: Score(BELL_RING, 1))),
-        BenchTask("T9b", 600, (), bell),
+        BenchTask("T9b", 600, (), bell, revision=2),
         BenchTask("T10", 900, (surface("leaves", LEAVES, 32, 12), surface("grass", GRASS, 64, 200)), bed, Rules(difficulty="easy", time=9000, daylight_cycle=True)),
-        BenchTask("T11", 900, (surface("leaves", LEAVES, 64, 300),), fixed("Collect as many logs as you can.", lambda: PeakRate(mined(LOGS)))),
-        BenchTask("T12", 900, (surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)), fixed("Mine as much stone as you can.", lambda: PeakRate(mined(STONES)))),
+        BenchTask("T11", 900, (surface("leaves", LEAVES, 64, 300),), fixed("Collect as many logs as you can.", lambda: PeakRate(mined(LOGS))), revision=2),
+        BenchTask("T12", 900, (surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)), fixed("Mine as much stone as you can.", lambda: PeakRate(mined(STONES))), revision=2),
     )
 }
