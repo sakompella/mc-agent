@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
 import { Effect, Option, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import { type Difference, diff, type Json } from "./diff.ts";
@@ -25,6 +27,8 @@ interface Request {
 	readonly body: Option.Option<string>;
 	readonly sender: Sender;
 	readonly maskTimes: boolean;
+	/** The answer may be a refusal or a miss; a server error is never right. */
+	readonly optional: boolean;
 }
 
 const NO_RUN = "-";
@@ -38,9 +42,12 @@ const get = (url: string, template: string = url, run: string = NO_RUN, headers:
 	body: Option.none(),
 	sender: "none",
 	maskTimes: false,
+	optional: false,
 });
 
-const post = (sender: Sender, contentType: string, body: string): Request => ({
+const optionally = (request: Request): Request => ({ ...request, optional: true });
+
+const post = (sender: Sender, contentType: string, body: string, accepted = false): Request => ({
 	...get("/api/papercuts/decisions", "/api/papercuts/decisions"),
 	template: `POST /api/papercuts/decisions (${sender} origin, ${contentType})`,
 	method: "POST",
@@ -48,6 +55,7 @@ const post = (sender: Sender, contentType: string, body: string): Request => ({
 	body: Option.some(body),
 	sender,
 	maskTimes: true,
+	optional: !accepted,
 });
 
 const RECORDED = ["content-type", "etag", "cache-control"];
@@ -94,8 +102,42 @@ interface Asked {
 const ask = (old: Server, now: Server) => (request: Request): Effect.Effect<Asked> =>
 	Effect.all([attempt(old, request), attempt(now, request)], { concurrency: 2 }).pipe(Effect.map(([was, is]) => ({ request, old: was, new: is })));
 
-const differences = (asked: ReadonlyArray<Asked>): ReadonlyArray<Difference> =>
-	asked.flatMap(({ request, old, new: now }) => diff(old, now, `${request.template}#`, request.maskTimes).map((delta) => ({ run: request.run, ...delta })));
+const Status = Schema.Struct({ status: Schema.Int });
+
+const statusOf = (answer: Json): number => Option.match(Schema.decodeUnknownOption(Status)(answer), { onNone: () => 0, onSome: (seen) => seen.status });
+
+const failed = (request: Request, answer: Json): boolean => {
+	const status = statusOf(answer);
+
+	return status === 0 || status >= 500 || (!request.optional && status >= 400);
+};
+
+/** Two servers that fail the same way agree, so a failure on either side is a difference of its own. */
+const failures = (asked: ReadonlyArray<Asked>): ReadonlyArray<Difference> =>
+	asked.flatMap(({ request, old, new: now }) =>
+		failed(request, old) || failed(request, now) ? [{ run: request.run, path: `${request.template}#/unexpected-status`, old: Option.some(statusOf(old)), new: Option.some(statusOf(now)) }] : [],
+	);
+
+const differences = (asked: ReadonlyArray<Asked>): ReadonlyArray<Difference> => [
+	...asked.flatMap(({ request, old, new: now }) => diff(old, now, `${request.template}#`, request.maskTimes).map((delta) => ({ run: request.run, ...delta }))),
+	...failures(asked),
+];
+
+const runsIn = async (runs: string): Promise<number> => {
+	const names = await readdir(runs).catch(() => []);
+	const found = await Promise.all(names.map((name) => Bun.file(join(runs, name, "records", "manifest.json")).exists()));
+
+	return found.filter(Boolean).length;
+};
+
+/** The runs a root holds, against the runs each server lists: an empty or short listing would leave nothing to compare. */
+const discovery = (held: number, runs: Asked): ReadonlyArray<Difference> => {
+	const listed = (answer: Json): number => Option.match(Schema.decodeUnknownOption(Ids)(answer), { onNone: () => 0, onSome: (seen) => seen.body.length });
+	const [old, now] = [listed(runs.old), listed(runs.new)];
+	const short = held === 0 || old !== held || now !== held;
+
+	return short ? [{ run: NO_RUN, path: `discovery#/runs (the root holds ${held})`, old: Option.some(old), new: Option.some(now) }] : [];
+};
 
 const Ids = Schema.Struct({ body: Schema.Array(Schema.Struct({ id: Schema.String })) });
 
@@ -132,7 +174,7 @@ const heatmapRequests = (asked: Asked): ReadonlyArray<Request> => {
 	const facets = (["task", "scene", "agent", "frame"] as const).flatMap((name) => unique(seen.flatMap((one) => one.body.options[name])).map((value) => query(name, value)));
 	const days = [...dates.slice(0, 1).map((day) => query("since", day)), ...dates.slice(-1).map((day) => query("until", day)), "?since=not-a-date"];
 
-	return [...facets, ...days].map((search) => get(`/api/heatmap${search}`, "/api/heatmap?filter"));
+	return [...facets, ...days].map((search) => optionally(get(`/api/heatmap${search}`, "/api/heatmap?filter")));
 };
 
 const imageRequests = (id: string, asked: Asked): ReadonlyArray<Request> => {
@@ -146,6 +188,16 @@ const imageRequests = (id: string, asked: Asked): ReadonlyArray<Request> => {
 	];
 };
 
+const MapSettings = Schema.Struct({ body: Schema.Struct({ lowres: Schema.Struct({ tileSize: Schema.Tuple([Schema.Int, Schema.Int]) }), startPos: Schema.Tuple([Schema.Number, Schema.Number]) }) });
+
+/** The low-res tiles (LOD 1) around the map's start position; some are missing, and both servers must say so alike. */
+const tileRequests = (set: string, settings: Asked): ReadonlyArray<Request> => {
+	const found = both(MapSettings, settings)[0];
+	const centre = found === undefined ? [] : [[Math.floor(found.body.startPos[0] / found.body.lowres.tileSize[0]), Math.floor(found.body.startPos[1] / found.body.lowres.tileSize[1])] as const];
+
+	return centre.flatMap(([x, z]) => [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dz) => optionally(get(`/api/sets/${set}/map/tiles/1/x${x + dx}/z${z + dz}.png`, "/api/sets/:set/map/tiles/1/x:x/z:z.png")))));
+};
+
 const decisionRequests = (reports: ReadonlyArray<string>): ReadonlyArray<Request> => {
 	const decision = (report: string) => JSON.stringify({ report, decision: "waiting", reason: "the comparison harness", evidence: "the comparison harness" });
 
@@ -154,11 +206,9 @@ const decisionRequests = (reports: ReadonlyArray<string>): ReadonlyArray<Request
 		post("foreign", "application/json", decision("x")),
 		post("own", "text/plain", decision("x")),
 		post("own", "application/json", decision("no-such-report")),
-		...reports.slice(0, 1).map((report) => post("own", "application/json", decision(report))),
+		...reports.slice(0, 1).map((report) => post("own", "application/json", decision(report), true)),
 	];
 };
-
-const Status = Schema.Struct({ status: Schema.Int });
 
 /** How the old server answered, e.g. `200×5600 404×190`: a comparison of two servers that both fail proves nothing. */
 const tally = (asked: ReadonlyArray<Asked>): string => {
@@ -183,12 +233,14 @@ const compareRoot = (logs: string, oldCommand: string, newCommand: string) =>
 				heatmap: one(get("/api/heatmap")),
 			});
 
-			const unknown = yield* batch([get("/api/nothing"), get("/api/runs/no-such-run", "/api/runs/:run", "no-such-run"), get("/api/runs/no-such-run/summaries", "/api/runs/:run/summaries", "no-such-run")]);
+			const unknown = yield* batch([get("/api/nothing"), get("/api/runs/no-such-run", "/api/runs/:run", "no-such-run"), get("/api/runs/no-such-run/summaries", "/api/runs/:run/summaries", "no-such-run")].map(optionally));
 			const ids = unique(both(Ids, overview.runs).flatMap((seen) => seen.body.map((run) => run.id)));
+			const held = yield* Effect.promise(() => runsIn(roots.runs));
 			const sets = unique(both(Names, overview.sets).flatMap((seen) => seen.body));
 
 			const filters = yield* batch(heatmapRequests(overview.heatmap));
-			const maps = yield* batch(sets.map((name) => get(`/api/sets/${name}/map/settings.json`, "/api/sets/:set/map/settings.json")));
+			const maps = yield* batch(sets.map((name) => optionally(get(`/api/sets/${name}/map/settings.json`, "/api/sets/:set/map/settings.json"))));
+			const tiles = yield* batch(maps.flatMap((settings, index) => tileRequests(sets[index] ?? "", settings)));
 
 			const perRun = yield* Effect.forEach(ids, (id) =>
 				Effect.gen(function* () {
@@ -214,9 +266,9 @@ const compareRoot = (logs: string, oldCommand: string, newCommand: string) =>
 				[get("/api/papercuts", "/api/papercuts (after decisions)"), ...ids.slice(0, 1).map((id) => get(`/api/papercuts?run=${id}`, "/api/papercuts?run=:run (after decisions)", id))].map((request) => ({ ...request, maskTimes: true })),
 			);
 
-			const asked = [...Object.values(overview), ...unknown, ...filters, ...maps, ...perRun.flat(), ...decisions, ...decided];
+			const asked = [...Object.values(overview), ...unknown, ...filters, ...maps, ...tiles, ...perRun.flat(), ...decisions, ...decided];
 
-			return { root: logs, requests: asked.length, statuses: tally(asked), differences: differences(asked) } satisfies Findings;
+			return { root: logs, requests: asked.length, statuses: tally(asked), differences: [...discovery(held, overview.runs), ...differences(asked)] } satisfies Findings;
 		}),
 	);
 

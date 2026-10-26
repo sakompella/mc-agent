@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { Effect } from "effect";
+import { readFileSync } from "node:fs";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { rootsOf, start } from "../src/compare/server.ts";
 
 const REPO = new URL("../../", import.meta.url).pathname;
 
@@ -83,3 +86,43 @@ test.skipIf(!Bun.which("python3"))("a changed server is found, and listing the d
 	expect(listed.output).not.toContain("known entries nothing matched");
 	expect(listed.code).toBe(0);
 }, 90_000);
+
+const FAKE = join(REPO, "tools/test/fake-viewer.ts");
+
+const fake = (mode: string): string => `bun ${FAKE} {port} ${mode}`;
+
+test("two servers that both fail do not pass", async () => {
+	const { output, code } = await compare("--new", fake("500"), "--old", fake("500"));
+	expect(output).toContain("/api/runs#/unexpected-status");
+	expect(code).toBe(1);
+}, 60_000);
+
+test("two servers that list no runs do not pass while the root holds one", async () => {
+	const { output, code } = await compare("--new", fake("same"), "--old", fake("same"));
+	expect(output).toContain("discovery#/runs (the root holds 1)");
+	expect(code).toBe(1);
+}, 60_000);
+
+test("a different map tile is a difference", async () => {
+	const { output } = await compare("--new", fake("changed"), "--old", fake("original"));
+	expect(output).toContain("GET /api/sets/:set/map/tiles/1/x:x/z:z.png#/body/sha256");
+}, 60_000);
+
+test("a server that exits or never answers leaves no process and no copy behind", async () => {
+	const scratch = await mkdtemp(join(work, "scratch-"));
+	const pidFile = join(scratch, "pid");
+	const before = process.env.TMPDIR;
+	process.env.TMPDIR = scratch;
+
+	try {
+		for (const command of ["python3 -V", `bun ${FAKE} {port} hang ${pidFile}`]) {
+			const failure = await Effect.runPromise(Effect.scoped(start("x", command, rootsOf(logs), REPO, 3)).pipe(Effect.flip));
+			expect(failure._tag).toBe("StartFailed");
+		}
+	} finally {
+		process.env.TMPDIR = before;
+	}
+
+	expect((await readdir(scratch)).filter((name) => name.startsWith("compare-"))).toEqual([]);
+	expect(() => process.kill(Number(readFileSync(pidFile, "utf8")), 0)).toThrow();
+}, 60_000);

@@ -17,8 +17,10 @@ Starts `--old` (default `python3 run-viewer/server.py`) and `--new` (default `bu
 - `/api/runs`, `/api/sets`, `/api/papercuts`, `/api/heatmap`, and unknown paths and runs.
 - `/api/heatmap` under each task, scene, agent and frame size the old answer offers, a first and a last date, and a bad date.
 - For each run: `/api/runs/<id>`, again with its ETag as `If-None-Match`, `/api/runs/<id>/summaries` (the cache only), `/api/papercuts?run=<id>`, and every frame and client frame the run names (compared by SHA-256).
-- Each set's BlueMap `settings.json`.
+- Each set's BlueMap `settings.json` and the nine low-res tiles around its start position (bytes by SHA-256; a tile both lack must be missing alike).
 - The papercut decision POST: refused (no Origin, another Origin, not JSON, an unknown report) and accepted, then the papercuts again.
+
+A request that fails (HTTP 500 or no answer on either side; 4xx too, except for the requests that probe refusals and misses) is a difference of its own, `#/unexpected-status`, so servers that fail alike do not pass. So is a run listing shorter than the runs the root holds (`discovery#/runs`). Both can be listed in `known.json`.
 
 The decision log and the summaries' cache are copied per server before it starts, so no server writes to the logs. The live stream is not compared.
 
