@@ -3,6 +3,7 @@ import { AsyncData } from "foldkit";
 import { createLazy, type Html, type HtmlBuilder } from "foldkit/html";
 import { defineView } from "foldkit/submodel";
 import { runRouter } from "../../route.ts";
+import { papercutView } from "../../../view/papercut.ts";
 import { shownAt } from "../../../view/shown.ts";
 import type { Papercut, Run, RunSummary, Summaries } from "../../../wire.ts";
 import { FrameSource, KeepInView, Message, type Model, Shown, SPEEDS, Speed, type Tab, type Watch } from "./main.ts";
@@ -370,24 +371,8 @@ const looksOf = (h: H, run: Run, reached: number, picked: Option.Option<string>)
 	);
 };
 
-const papercutView = (h: H, run: Run, item: Papercut): Html => {
-	const field = (name: string, text: string | null): ReadonlyArray<Html> => (text ? [h.div([h.Class("field")], [h.span([h.Class("lbl")], [name]), text])] : []);
-	const decision = item.decision;
-
-	return h.keyed("article")(item.id, [h.Class("cut")], [
-		h.div([h.Class("head")], [timeView(h, run, run.startedAt + item.offsetS * 1000, clockText(item.offsetS * 1000)), h.span([h.Class("run")], [item.run])]),
-		h.h3([], [item.summary]),
-		...field("expected", item.expected),
-		...field("happened", item.happened),
-		...field("reproduce", item.reproduce),
-		decision === null
-			? h.div([h.Class("decision undecided")], ["no decision yet"])
-			: h.div([h.Class(`decision ${decision.decision}`)], [h.b([], [decision.decision]), ...(decision.commit === null ? [] : [" ", h.span([h.Class("commit")], [decision.commit])]), ` ${decision.reason}`, h.div([h.Class("evidence")], [decision.evidence])]),
-	]);
-};
-
 const papercutsOf = (h: H, run: Run, papercuts: ReadonlyArray<Papercut>): Html =>
-	h.div([h.Class("pane papercuts")], papercuts.length === 0 ? [h.p([h.Class("none")], ["No papercuts filed in this run."])] : papercuts.toReversed().map((item) => papercutView(h, run, item)));
+	h.div([h.Class("pane papercuts")], papercuts.length === 0 ? [h.p([h.Class("none")], ["No papercuts filed in this run."])] : papercuts.toReversed().map((item) => papercutView(h, item, timeView(h, run, run.startedAt + item.offsetS * 1000, clockText(item.offsetS * 1000)))));
 
 const tabLabel = (tab: Tab, watch: Watch): string => {
 	const count = Match.value(tab).pipe(
