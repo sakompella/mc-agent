@@ -33,7 +33,8 @@
     "ScreenEffectRendererStaticMixin",
     "GuiOverlayMixin",
     "EntityRendererAccessor",
-    "ViewerFeedLevelMixin"
+    "ViewerFeedLevelMixin",
+    "DeathScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1
