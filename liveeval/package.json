@@ -3,7 +3,12 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./run-record": "./src/run-record.ts"
+    "./bench-report": "./src/bench-report.ts",
+    "./code-metrics": "./src/code-metrics.ts",
+    "./harbor-export": "./src/harbor-export.ts",
+    "./history": "./src/history.ts",
+    "./run-record": "./src/run-record.ts",
+    "./run-records": "./src/run-records.ts"
   },
   "scripts": {
     "check": "tsrs --noEmit -p .",
@@ -11,6 +16,7 @@
   },
   "dependencies": {
     "@effect/platform-bun": "catalog:",
+    "@lamo/tools": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
