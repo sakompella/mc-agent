@@ -153,7 +153,7 @@ class ClientHostTests(unittest.TestCase):
 
     def test_up_names_the_clients_bridge_and_token_file_not_the_macs(self):
         out = self.checkout.mc("up")
-        self.assertIn("up. bridge: 127.0.0.1:8771 on the client host (token: run/client/lamo/bridge-token there)", out)
+        self.assertIn("up. bridge: 127.0.0.1:8771 on the client host (token: run/bridge-token there)", out)
         self.assertNotIn("8766", out)
 
     def test_down_stops_the_server_even_when_the_client_host_is_unreachable(self):

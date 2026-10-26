@@ -81,14 +81,15 @@ def selected() -> Set:
 
 def named(name: str) -> Set:
     """The set NAME. Its player is MC_PLAYER, else the name in client/player_name.txt. A named set's bridge is MC_CLIENT_PORT and
-    MC_CLIENT_TOKEN_FILE, which it must have; the default set's is the bridge every program finds without flags (8766, run/bridge-token)."""
+    MC_CLIENT_TOKEN_FILE, which it must have; the default set's is the bridge every program finds without flags (8766), with its token in
+    MC_CLIENT_TOKEN_FILE, else run/bridge-token as client/linux/run.sh defaults it."""
     path = set_file(name)
     if name != DEFAULT_SET and not path.exists():
         raise SystemExit(f"set {name} has no settings file {path} (keys in run/set.env.example)")
     settings = load(path)
     player = settings.get("MC_PLAYER") or (ROOT / "client" / "player_name.txt").read_text().strip()
     if name == DEFAULT_SET:
-        return Set(name, settings, player, "http://127.0.0.1:8766", ROOT / "run" / "bridge-token")
+        return Set(name, settings, player, "http://127.0.0.1:8766", Path(settings.get("MC_CLIENT_TOKEN_FILE", ROOT / "run" / "bridge-token")))
     missing = [key for key in ("MC_CLIENT_PORT", "MC_CLIENT_TOKEN_FILE") if key not in settings]
     if missing:
         raise SystemExit(f"set {name} needs {' and '.join(missing)} in {set_file(name)}")

@@ -11,6 +11,10 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
+import site_env  # noqa: E402
 
 LINUX = Path(__file__).resolve().parents[1] / "client" / "linux"
 
@@ -228,7 +232,16 @@ class SetOptionTests(unittest.TestCase):
     def test_the_default_set_is_run_site_env_with_the_launchers_defaults(self):
         name, port, node, token, server = self.parsed("--set", "lamo").stdout.split()
         self.assertEqual((name, port, node, server), ("lamo", "8766", "128", "100.9.9.9:25565"))
-        self.assertTrue(token.endswith("/run/client/lamo/bridge-token"))
+        self.assertEqual(token, str(self.checkout.root / "run" / "bridge-token"))
+
+    def test_the_launcher_and_the_readers_take_the_default_sets_token_from_the_same_file(self):
+        for site_env_text in ("MC_SERVER_HOST=100.9.9.9\n", f"MC_CLIENT_TOKEN_FILE={self.checkout.root}/elsewhere\n"):
+            with self.subTest(site_env_text):
+                (self.checkout.root / "run" / "site.env").write_text(site_env_text)
+                launcher_token = self.parsed("--set", "lamo").stdout.split()[3]
+                with mock.patch.object(site_env, "SITE_ENV", self.checkout.root / "run" / "site.env"), mock.patch.object(site_env, "ROOT", self.checkout.root):
+                    reader_token = site_env.named("lamo").bridge_token_file
+                self.assertEqual(launcher_token, str(reader_token))
 
     def test_a_set_without_a_file_or_with_a_path_for_a_name_is_refused(self):
         for name in ("lamo_c", "../sets/lamo_b"):
