@@ -4,6 +4,9 @@ The game rewrites the whole file when a setting changes, so only these keys are 
 
 from __future__ import annotations
 
+import shlex
+import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -39,17 +42,21 @@ def read(path: Path) -> dict[str, str] | None:
     return guarded(path.read_text()) if path.exists() else None
 
 
-def gamma(set_name: str) -> float | None:
-    """The brightness the set's client has, `gamma` in its options.txt (1.0 is 'Bright'); None where the file is not on this host."""
-    value = (read(options_path(set_name)) or {}).get("gamma")
-    return None if value is None else float(value)
+def fetch(set_name: str, settings: Mapping[str, str]) -> dict[str, str] | None:
+    """The guarded settings of the set's client: from its host over ssh where the set names `MC_CLIENT_SSH`, else from this host's instance.
+    None where the file cannot be had."""
+    if not (ssh := settings.get("MC_CLIENT_SSH")):
+        return read(options_path(set_name))
+    remote = f"{settings['MC_CLIENT_DIR']}/run/client/{set_name}/instance/options.txt"
+    shown = subprocess.run([*shlex.split(ssh), "cat", shlex.quote(remote)], capture_output=True, text=True, timeout=30)
+    return guarded(shown.stdout) if shown.returncode == 0 else None
 
 
-def expected(set_name: str) -> dict[str, str] | None:
+def expected(set_name: str, settings: Mapping[str, str]) -> dict[str, str] | None:
     """The guarded settings the set's client should have: those it had when first seen standard, kept in `baseline_path`, so a run that
     changed one is not taken for the new normal by the next. The first run on a client that agrees with the template stores them. None where
     the client's file is not on this host."""
-    current = read(options_path(set_name))
+    current = fetch(set_name, settings)
     stored = baseline_path(set_name)
     if current is None:
         return None

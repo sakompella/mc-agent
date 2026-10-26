@@ -22,37 +22,63 @@ class Guarded(unittest.TestCase):
             self.assertIsNone(client_options.read(Path(directory) / "options.txt"))
 
 
-class Gamma(unittest.TestCase):
-    def test_a_clients_brightness_is_read_from_its_options_and_unknown_without_them(self):
-        with tempfile.TemporaryDirectory() as directory, mock.patch.object(client_options, "INSTANCES", Path(directory)):
-            self.assertIsNone(client_options.gamma("set"))
-            path = client_options.options_path("set")
-            path.parent.mkdir(parents=True)
-            path.write_text(FILE)
-            self.assertEqual(client_options.gamma("set"), 1.0)
-
-
 class Expected(unittest.TestCase):
     def test_the_first_standard_look_at_a_client_is_kept_and_a_later_change_does_not_replace_it(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(client_options, "INSTANCES", Path(directory)):
             path = client_options.options_path("set")
             path.parent.mkdir(parents=True)
             path.write_text(FILE)
-            self.assertEqual(client_options.expected("set"), client_options.guarded(FILE))
+            self.assertEqual(client_options.expected("set", {}), client_options.guarded(FILE))
             path.write_text(FILE.replace("guiScale:0", "guiScale:3"))
-            self.assertEqual(client_options.expected("set")["guiScale"], "0")
+            self.assertEqual(client_options.expected("set", {})["guiScale"], "0")
 
     def test_a_client_that_already_differs_from_the_template_is_not_taken_for_the_standard(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(client_options, "INSTANCES", Path(directory)):
             path = client_options.options_path("set")
             path.parent.mkdir(parents=True)
             path.write_text(FILE.replace("fov:0.5", "fov:0.0"))
-            client_options.expected("set")
+            client_options.expected("set", {})
             self.assertFalse(client_options.baseline_path("set").exists())
 
     def test_a_client_that_is_not_here_has_no_expectation(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(client_options, "INSTANCES", Path(directory)):
-            self.assertIsNone(client_options.expected("set"))
+            self.assertIsNone(client_options.expected("set", {}))
+
+
+class Deploy(unittest.TestCase):
+    def test_a_client_still_at_the_old_brightness_is_flagged_until_it_is_rebuilt(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(client_options, "INSTANCES", Path(directory)):
+            path = client_options.options_path("set")
+            path.parent.mkdir(parents=True)
+            baseline = FILE.replace("gamma:1.0\n", "")
+            client_options.baseline_path("set").write_text(baseline)
+            path.write_text(FILE.replace("gamma:1.0", "gamma:0.5"))
+            before = client_options.expected("set", {})
+            self.assertEqual(client_options.changed(before, client_options.fetch("set", {})), ["gamma"])
+            path.write_text(FILE)
+            self.assertEqual(client_options.changed(before, client_options.fetch("set", {})), [])
+
+
+class Remote(unittest.TestCase):
+    SETTINGS = {"MC_CLIENT_SSH": "ssh mac -p 22", "MC_CLIENT_DIR": "/Users/a b/checkout"}
+
+    def test_a_remote_clients_options_come_from_its_host_and_never_from_a_copy_here(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(client_options, "INSTANCES", Path(directory)):
+            path = client_options.options_path("set")
+            path.parent.mkdir(parents=True)
+            path.write_text(FILE.replace("gamma:1.0", "gamma:0.5"))
+            with mock.patch.object(client_options.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=FILE)) as ran:
+                self.assertEqual(client_options.fetch("set", self.SETTINGS)["gamma"], "1.0")
+            self.assertEqual(ran.call_args.args[0], ["ssh", "mac", "-p", "22", "cat", "'/Users/a b/checkout/run/client/set/instance/options.txt'"])
+
+    def test_a_remote_file_that_cannot_be_read_is_not_checked_though_a_copy_is_here(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(client_options, "INSTANCES", Path(directory)):
+            path = client_options.options_path("set")
+            path.parent.mkdir(parents=True)
+            path.write_text(FILE)
+            with mock.patch.object(client_options.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="")):
+                self.assertIsNone(client_options.fetch("set", self.SETTINGS))
+                self.assertIsNone(client_options.expected("set", self.SETTINGS))
 
 
 class Changed(unittest.TestCase):

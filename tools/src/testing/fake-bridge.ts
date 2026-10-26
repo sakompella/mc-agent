@@ -9,6 +9,7 @@ export const FAKE_HEALTH = {
 	window_width: 1280,
 	window_height: 720,
 	fov: 90,
+	gamma: 1,
 };
 
 export interface FakeBridgeRequest {

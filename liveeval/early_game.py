@@ -418,7 +418,6 @@ def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, secon
     pauses = None
     started_at = None
     server_facts, client_facts = run_record.UNKNOWN_SERVER, run_record.UNKNOWN_CLIENT
-    options_file = client_options.options_path(run.SET.name)
     options_before = None
     attempted = run_record.task_record(scene_fields, task.name, task.objective, seconds)
 
@@ -434,7 +433,7 @@ def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, secon
             run_dir.mkdir(parents=True)
             started_at = run_record.utc_now()
             server_facts, client_facts = server_versions(rcon), contestant.client()
-            options_before = client_options.expected(run.SET.name)
+            options_before = client_options.expected(run.SET.name, run.SET.settings)
             write_description()
             run.save_world(rcon, region=REGION, shell=True)
             rcon.command("scoreboard objectives add deaths deathCount")
@@ -453,7 +452,7 @@ def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, secon
                     watched = watch(rcon, score, player, seconds, contestant.ended, pauses, sleep, steps)
                 with run.Rcon() as counting:  # not the polling connection, which Ctrl-C may have cut mid-reply
                     deaths = run.death_count(counting, player)
-                options_changed = client_options.changed(options_before, client_options.read(options_file))
+                options_changed = client_options.changed(options_before, client_options.fetch(run.SET.name, run.SET.settings))
                 unresumed = pauses.unresumed()  # before the post-run turn, whose rate limits do not count against the run
                 if watched.end not in UNFINISHED_ENDS:
                     contestant.finish()

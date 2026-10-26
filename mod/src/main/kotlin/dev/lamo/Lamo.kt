@@ -158,9 +158,9 @@ object Lamo : ClientModInitializer {
             val limits = mc.framerateLimitTracker
             health = mapOf(
                 "ok" to true, "minecraft_version" to "1.21.11", "mod_version" to modVersion, "renderer" to rendererInfo(),
-                "window_width" to mc.window.width, "window_height" to mc.window.height, "fov" to mc.options.fov().get(), "fps" to mc.fps,
+                "window_width" to mc.window.width, "window_height" to mc.window.height, "fps" to mc.fps,
                 "throttle_reason" to limits.throttleReason.toString(), "fps_limit" to limits.framerateLimit, "display_ms" to displayMs,
-            ) + listOfNotNull(modSha256?.let { "mod_sha256" to it })
+            ) + lookSettings(mc.options.fov().get(), mc.options.gamma().get()) + listOfNotNull(modSha256?.let { "mod_sha256" to it })
         } catch (e: Exception) {
             // Renderer startup may not be complete.
         }

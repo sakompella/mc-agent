@@ -186,7 +186,7 @@ class Client(TypedDict):
     renderer: str | None
     frame: Frame | None  # the source frame size, as the agent's frames come
     fov: int | None
-    gamma: float | None  # from the client's options.txt, so None for a client on another host
+    gamma: float | None  # brightness; 1.0 is 'Bright'
 
 
 class AgentSettings(TypedDict):

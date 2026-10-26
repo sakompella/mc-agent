@@ -306,7 +306,6 @@ def run_bench(task: BenchTask, run_seed: int, contestant: Contestant, template: 
     pauses = None
     started_at = None
     server_facts, client_facts = run_record.UNKNOWN_SERVER, run_record.UNKNOWN_CLIENT
-    options_file = client_options.options_path(run.SET.name)
     options_before = None
 
     def description() -> run_record.Description:
@@ -320,7 +319,7 @@ def run_bench(task: BenchTask, run_seed: int, contestant: Contestant, template: 
             run_dir.mkdir(parents=True)
             started_at = run_record.utc_now()
             server_facts, client_facts = early_game.server_versions(rcon), contestant.client()
-            options_before = client_options.expected(run.SET.name)
+            options_before = client_options.expected(run.SET.name, run.SET.settings)
             write_description()
             take_down(rcon)
             run.write_atomic(WORLD_RECORD, json.dumps({"world": worlds.WORLD, "run_dir": str(run_dir)}))
@@ -346,7 +345,7 @@ def run_bench(task: BenchTask, run_seed: int, contestant: Contestant, template: 
                     watched = early_game.watch(rcon, score, player, seconds, contestant.ended, pauses, sleep, interventions.Interventions(None, ()), region=None)
                 with run.Rcon() as counting:
                     deaths = run.death_count(counting, player)
-                options_changed = client_options.changed(options_before, client_options.read(options_file))
+                options_changed = client_options.changed(options_before, client_options.fetch(run.SET.name, run.SET.settings))
                 unresumed = pauses.unresumed()  # before the post-run turn, whose rate limits do not count against the run
                 if watched.end not in early_game.UNFINISHED_ENDS:
                     contestant.finish()

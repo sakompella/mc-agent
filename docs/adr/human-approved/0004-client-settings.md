@@ -20,7 +20,7 @@ The client heap uses 500 MiB initially and at most 2560 MiB, after the user requ
 
 Frames can be up to about 33 ms older than at 120 FPS; that is small next to model latency.
 
-The field of view changed from 70 to 90 on 2026-10-15 (issue #1). A 16:9 view now spans about 61 degrees to each side instead of 51. Runs from before 2026-10-15 were captured at 70 and are not pooled with later ones. A run's trial description records the FOV the client reported (`description.client.fov`, docs/LOGS.md). The offline eval images (tag `eval-final`) were made at 70, and its generator placed the left and right golds for 70. Brightness changed from 0.5 to 1.0 on 2026-10-26; a run's description records it (`description.client.gamma`, read from the client's `options.txt`), so runs before and after do not compare. A built instance keeps its old `options.txt` until `client/setup_instances.py` rebuilds it or its `fov` or `gamma` line is edited.
+The field of view changed from 70 to 90 on 2026-10-15 (issue #1). A 16:9 view now spans about 61 degrees to each side instead of 51. Runs from before 2026-10-15 were captured at 70 and are not pooled with later ones. A run's trial description records the FOV the client reported (`description.client.fov`, docs/LOGS.md). The offline eval images (tag `eval-final`) were made at 70, and its generator placed the left and right golds for 70. Brightness changed from 0.5 to 1.0 on 2026-10-26; a run's description records it (`description.client.gamma`, from the bridge's `/health`), so runs before and after do not compare. A built instance keeps its old `options.txt` until `client/setup_instances.py` rebuilds it or its `fov` or `gamma` line is edited.
 
 ## Evidence
 

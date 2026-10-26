@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import cast
 from unittest import mock
 
-from liveeval import client_options, early_game, programming_agent, run, run_record
+from liveeval import early_game, programming_agent, run, run_record
 from liveeval.early_game import Human
 from liveeval.tests.fake_bridge import FakeBridge, client_answers
 from liveeval.tests.test_early_game import HUMAN, PROGRAMMING_AGENT, TABLE_RUN, FakeClock, Sandbox, TelemetryWorld
@@ -96,9 +96,6 @@ class Written(AgentSandbox):
         self.assertEqual([(row[2], row[5], row[6], row[7]) for row in rows[1:]], [(f"{COMMIT[:12]}-dirty-9f2c41aa", "1", "1", "0"), ("unknown", "1", "1", "0"), ("unknown", "1", "1", "0")])
 
     def test_the_description_is_written_before_the_attempt_from_what_the_server_the_client_and_the_agents_first_manifest_said(self):
-        options = client_options.options_path(run.SET.name)
-        options.parent.mkdir(parents=True, exist_ok=True)
-        options.write_text("gamma:1.0\n")
         world = TelemetryWorld(FakeClock(0.05), TABLE_RUN, player=run.PLAYER)
         written_at_start = []
         watch = early_game.watch

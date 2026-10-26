@@ -28,7 +28,7 @@ from typing import cast
 
 import site_env
 
-from liveeval import client_frames, client_options, code_metrics, run, run_record
+from liveeval import client_frames, code_metrics, run, run_record
 from liveeval.code_metrics import GAME_ACTIONS
 from liveeval.run import PLAYER, ROOT, RunFailed
 from liveeval.tasks import Task
@@ -133,7 +133,7 @@ class ProgrammingAgent:
             renderer=health.get("renderer"),
             frame=cast(run_record.Frame | None, self.source_frame_size),
             fov=health.get("fov"),
-            gamma=client_options.gamma(run.SET.name),
+            gamma=health.get("gamma"),
         )
 
     def start(self, task: Task, seconds: float, run_dir: Path) -> None:

@@ -32,6 +32,7 @@ export const Health = Schema.Struct({
 	window_width: Schema.Int,
 	window_height: Schema.Int,
 	fov: Schema.Number,
+	gamma: Schema.optional(Schema.Number),
 	fps: Schema.optional(Schema.Number),
 	throttle_reason: Schema.optional(Schema.String),
 	fps_limit: Schema.optional(Schema.Number),
