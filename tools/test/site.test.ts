@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { BunServices } from "@effect/platform-bun";
 import { Effect, Redacted } from "effect";
+import { fixtureCheckout } from "../src/testing/fixture-checkout.ts";
 import { ConfigInvalid, type Environment, parseSettings, Sets, withEnvironment } from "../src/site.ts";
 
 const key = gs.fromRegex("[A-Z][A-Z0-9_]{0,10}", { fullmatch: true });
@@ -53,20 +52,7 @@ test("the environment overrides the keys the file has and any MC_ key, and no ot
 	});
 });
 
-const checkout = (): string => {
-	const root = mkdtempSync(join(tmpdir(), "sets-test-"));
-
-	mkdirSync(join(root, "run", "sets"), { recursive: true });
-	mkdirSync(join(root, "client"));
-	writeFileSync(join(root, "client", "player_name.txt"), "lamo\n");
-	writeFileSync(join(root, "run", "site.env"), "MC_SERVER_HOST=10.0.0.1\nMC_SERVER_PORT=25565\nMC_RCON_PASSWORD='a b'\nm5_ssh() { ssh x; }\nMC_SERVER_SSH=\"ssh -o ConnectTimeout=10 me@host\"\n");
-	writeFileSync(join(root, "run", "sets", "lamo_b.env"), "MC_SERVER_PORT=25566\nMC_PLAYER=lamo_b\nMC_CLIENT_PORT=8767\nMC_CLIENT_TOKEN_FILE=/t/b.token\n");
-	writeFileSync(join(root, "run", "sets", "lamo_c.env"), "MC_CLIENT_PORT=8768\n");
-
-	return root;
-};
-
-const withSets = <A, E>(environment: Environment, program: Effect.Effect<A, E, Sets>, root = checkout()): Promise<A> =>
+const withSets = <A, E>(environment: Environment, program: Effect.Effect<A, E, Sets>, root = fixtureCheckout()): Promise<A> =>
 	program.pipe(Effect.provide(Sets.layer(root, environment)), Effect.provide(BunServices.layer), Effect.runPromise);
 
 test("without LAMO_SET the set is the default one, from run/site.env, with the bridge every program finds without flags", async () => {

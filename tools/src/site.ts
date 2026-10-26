@@ -45,6 +45,9 @@ export class GameSet extends Schema.Class<GameSet>("GameSet")({
 	}
 }
 
+/** Where the set `name` keeps its settings under the checkout at `root`. */
+export const settingsFile = (root: string, name: string): string => (name === DEFAULT_SET ? join(root, "run", "site.env") : join(root, "run", "sets", `${name}.env`));
+
 export interface ServerAddress {
 	readonly host: string;
 	readonly port: number;
@@ -100,7 +103,7 @@ export class Sets extends Context.Service<
 			Effect.gen(function* () {
 				const fs = yield* FileSystem.FileSystem;
 				const setsDir = join(root, "run", "sets");
-				const fileOf = (name: string): string => (name === DEFAULT_SET ? join(root, "run", "site.env") : join(setsDir, `${name}.env`));
+				const fileOf = (name: string): string => settingsFile(root, name);
 
 				const selectedName = Effect.suspend(() => {
 					const name = environment["LAMO_SET"] || DEFAULT_SET;
