@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from unittest import mock
 
-from liveeval import early_game, interventions, programming_agent, run, run_record
+from liveeval import client_options, early_game, interventions, programming_agent, run, run_record
 from liveeval.early_game import TASKS, Human
 from liveeval.scene import ARENA_BOX, Scene
 from liveeval.tests.fake_bridge import FakeBridge, client_answers
@@ -180,6 +180,7 @@ class Sandbox(unittest.TestCase):
             mock.patch.object(run, "CHANGES", self.root / "changes.json"),
             mock.patch.object(run, "RESPAWN_RECORD", self.root / "respawn.json"),
             mock.patch.object(run, "ARENA_LOCK", self.root / "arena.lock"),
+            mock.patch.object(client_options, "INSTANCES", self.root / "clients"),
             mock.patch.object(early_game.site_env, "server_address", return_value=("mc.example", 25570)),
         ):
             patch.start()
@@ -265,6 +266,42 @@ class ServerRecording(Sandbox):
         result, _ = self.play("table", Human(HUMAN), TABLE_RUN)
         self.assertEqual((result["done"], result["server"]["status"][:11]), (True, "unavailable"))
         self.assertFalse((Path(result["run_dir"]) / "server.jsonl").exists())
+
+
+class ClientOptions(Sandbox):
+    def write_options(self, **settings: str) -> Path:
+        path = client_options.options_path(run.SET.name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("version:4671\nmaxFps:30\nfov:0.5\nrenderDistance:6\nguiScale:0\nkey_key.use:key.mouse.right\n" + "".join(f"{name}:{value}\n" for name, value in settings.items()))
+        return path
+
+    def play_changing(self, path: Path, text: str):
+        def start(*_):
+            path.write_text(text)
+
+        with mock.patch.object(Human, "start", side_effect=start):
+            return self.play("table", Human(HUMAN), TABLE_RUN)[0]
+
+    def test_a_run_that_changes_a_guarded_setting_is_not_comparable_and_names_it(self):
+        path = self.write_options()
+        result = self.play_changing(path, path.read_text().replace("renderDistance:6", "renderDistance:32").replace("key.mouse.right", "key.keyboard.f"))
+        self.assertEqual((result["status"], result["client_options_changed"]), ("options-changed", ["key_key.use", "renderDistance"]))
+        record = json.loads((Path(result["run_dir"]) / "run.json").read_text())
+        self.assertEqual((record["validity"]["status"], record["validity"]["client_options_changed"]), ("options-changed", ["key_key.use", "renderDistance"]))
+
+    def test_a_setting_the_run_does_not_guard_may_change(self):
+        path = self.write_options()
+        result = self.play_changing(path, path.read_text().replace("maxFps:30", "maxFps:60"))
+        self.assertEqual((result["status"], result["client_options_changed"]), ("ok", []))
+
+    def test_a_client_that_differs_from_the_template_is_not_comparable_though_the_run_changed_nothing(self):
+        self.write_options(fov="0.0")
+        result, _ = self.play("table", Human(HUMAN), TABLE_RUN)
+        self.assertEqual((result["status"], result["client_options_changed"]), ("options-changed", ["fov"]))
+
+    def test_a_client_whose_options_are_not_on_this_host_is_not_checked(self):
+        result, _ = self.play("table", Human(HUMAN), TABLE_RUN)
+        self.assertEqual((result["status"], result["client_options_changed"]), ("ok", []))
 
 
 class HumanFlow(Sandbox):

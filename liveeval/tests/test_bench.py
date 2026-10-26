@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from unittest import mock
 
-from liveeval import bench, bench_scoring, bench_tasks, run, run_record, server_telemetry, worlds
+from liveeval import bench, bench_scoring, bench_tasks, client_options, run, run_record, server_telemetry, worlds
 from liveeval.bench_scoring import Answer, PeakRate, Score, numbers_in, peak_rate
 from liveeval.bench_tasks import TASKS
 from liveeval.early_game import Human
@@ -94,6 +94,7 @@ class Bench(unittest.TestCase):
             mock.patch.object(run, "RUNS_DIR", self.root / "runs"),
             mock.patch.object(run, "RESPAWN_RECORD", self.root / "respawn.json"),
             mock.patch.object(run, "ARENA_LOCK", self.root / "arena.lock"),
+            mock.patch.object(client_options, "INSTANCES", self.root / "clients"),
             mock.patch.object(bench, "WORLD_RECORD", self.root / "bench_world.json"),
             mock.patch.object(bench.early_game.site_env, "server_address", return_value=("mc.example", 25570)),
             mock.patch.object(sys, "stderr", io.StringIO()),

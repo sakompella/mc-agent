@@ -57,7 +57,7 @@ Every early-game run leaves `run.json`: one record in a versioned shape that sta
 | `trial` | Run id, set, host, player, the run directory, and in UTC when the directory was made and when the record was written. |
 | `verifier` | `rewards` (`{"done": 1.0}` or `0.0`), and how the run ended, time to done, milestones, deaths, the restored region and whether and when the player left it; for the reach task also `reach`, its distances, falls and stall bound (`LIVE_TESTS.md`, "The reach task"). |
 | `interventions` | Only in a run with a plan: each user message or kill the evaluator sent and what it did (`LIVE_TESTS.md`, "Messages and kills mid-run"). |
-| `validity` | `status` (`ok`, or `rate-limited`: not a valid score), paused time, the unresumed wait, rate-limited calls and the agent's outcome. |
+| `validity` | `status` (`ok`, or `rate-limited` or `options-changed`: not a valid score), `client_options_changed` (the guarded client settings that differ from the template or from before the run), paused time, the unresumed wait, rate-limited calls and the agent's outcome. |
 | `usage` | Cost, tokens and the counts of the trace and records. `null` for a human. |
 | `code` | What the agent's code did: executions, programs, reruns, time running programs against time in a turn and idle, game requests and plumbing errors, AI calls, papercuts (`LIVE_TESTS.md`, "Code metrics"). Only for an agent, and not in records from before it. It stays out of the Harbor export. |
 | `recordings` | The summaries of the server's telemetry and of the client frames. |

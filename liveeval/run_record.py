@@ -131,7 +131,8 @@ class Sent(Intervention):
 
 
 class Validity(TypedDict):
-    status: str  # "ok", or "rate-limited": not a valid score (docs/LIVE_TESTS.md, "Rate limits")
+    status: str  # "ok", or "rate-limited" or "options-changed": not a valid score (docs/LIVE_TESTS.md, "Rate limits", "Client options")
+    client_options_changed: list[str]  # the guarded client settings that differ from the template or from before the run
     paused_s: float
     unresumed_wait: bool
     rate_limited_calls: int
@@ -429,6 +430,7 @@ def scored(result: dict, agent: Agent, started_at: str, ended_at: str, descripti
         ),
         validity=Validity(
             status=run.result_status(result),
+            client_options_changed=result.get("client_options_changed", []),
             paused_s=result["paused_s"],
             unresumed_wait=result["unresumed_wait"],
             rate_limited_calls=result.get("rate_limited_calls", 0),
@@ -474,6 +476,7 @@ def result(record: Scored) -> dict:
         "run_s": verifier["run_s"],
         "paused_s": validity["paused_s"],
         "unresumed_wait": validity["unresumed_wait"],
+        "client_options_changed": validity["client_options_changed"],
         **{key: verifier[key] for key in ("end", "done", "time_to_done_s", "milestones", "deaths", "region", "left_region", "left_region_s", "reach", "bench") if key in verifier},
         **({"interventions": record["interventions"]} if "interventions" in record else {}),
         "server": record["recordings"]["server"],

@@ -369,4 +369,4 @@ class Backfill(unittest.TestCase):
         self.assertEqual(record["usage"]["tokens"], {"input": 5, "output": 7, "cache_read": 0, "cache_write": 0})
         self.assertEqual(record["trial"]["ended_at"], run_record.utc(datetime.fromtimestamp(os.path.getmtime(good / "result.json"))))
         old = json.loads((good / "result.json").read_text())
-        self.assertEqual(run_record.result(record), old | {"run_dir": str(good), "server": None, "client_frames": None, "tokens": record["usage"]["tokens"]})
+        self.assertEqual(run_record.result(record), old | {"run_dir": str(good), "client_options_changed": [], "server": None, "client_frames": None, "tokens": record["usage"]["tokens"]})
