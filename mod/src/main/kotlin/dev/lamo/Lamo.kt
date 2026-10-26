@@ -294,7 +294,7 @@ object Lamo : ClientModInitializer {
                 taps.add(action)
             }
             Minecraft.getInstance().player?.turn(request.yawDeg / 0.15, request.pitchDeg / 0.15)
-            request.click?.let(::click) ?: true
+            request.click?.let(::click)
         }, heldKeys = {
             for (action in holds.expire(now)) down(action, false)
             (holds.held + taps).map { it.wire }.sorted()
@@ -304,21 +304,29 @@ object Lamo : ClientModInitializer {
         publishScreen()
     }
 
-    /** Presses and releases the click's point on the open screen as a mouse would, or refuses it (false) and does nothing; see [GuiClick.decide]. */
-    private fun click(click: ClickRequest): Boolean {
+    /** Presses and releases the click's point on the open screen as a mouse would, or refuses it (the reason) and does nothing; see [GuiClick.decide]. */
+    private fun click(click: ClickRequest): ControlSession.Refusal? {
         val mc = Minecraft.getInstance()
         val screen = mc.screen
         val open = screens.observe(screen)
-        val press = GuiClick.decide(click, open.takeIf { screen != null }, mc.window.guiScaledWidth, mc.window.guiScaledHeight) { index ->
+        val kind = screen?.let { ScreenReader.kindOf(it.javaClass) } ?: ScreenKind.OTHER
+        val decision = GuiClick.decide(click, open.takeIf { screen != null }, kind, mc.window.guiScaledWidth, mc.window.guiScaledHeight) { index ->
             screen?.let { ContainerSlots.center(it, index) }
         }
-        if (screen == null || press == null) return false
+        val press = when (decision) {
+            is GuiClick.Decision.Refused -> {
+                if (decision.reason == ControlSession.Refusal.SCREEN_NOT_CLICKABLE) LOG.info("Click refused: the {} screen takes no clicks", kind.wire)
+                return decision.reason
+            }
+            is GuiClick.Decision.Press -> decision.press
+        }
+        if (screen == null) return ControlSession.Refusal.STALE_SCREEN
         val event = MouseButtonEvent(press.x, press.y, MouseButtonInfo(press.button, press.modifiers))
         try {
             screen.mouseClicked(event, false)
         } catch (e: RuntimeException) {
             LOG.warn("Click failed", e)
-            return false
+            return ControlSession.Refusal.STALE_SCREEN
         }
         // The press has landed and may have moved an item, so a failing release still counts the click as applied.
         try {
@@ -327,7 +335,7 @@ object Lamo : ClientModInitializer {
         } catch (e: RuntimeException) {
             LOG.warn("Click release failed", e)
         }
-        return true
+        return null
     }
 
     private fun publishScreen() {

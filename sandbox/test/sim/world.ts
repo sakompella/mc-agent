@@ -189,6 +189,11 @@ export class World {
 		else if (key === "close_screen" && this.screen === "inventory") this.screen = "game";
 	}
 
+	/** Whether the open screen takes a click, as the mod does: the death screen takes none, every screen the simulator has otherwise. */
+	takesClick(): boolean {
+		return this.screen !== "death";
+	}
+
 	click(click: World["clicks"][number]): void {
 		this.clicks.push(click);
 	}

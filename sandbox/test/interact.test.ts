@@ -120,6 +120,20 @@ describe("interact and gui.click through the broker, against the game simulator"
 		await inGame(sdk);
 	});
 
+	test("the death screen takes no click: ScreenNotClickable, and nothing reaches the screen", async () => {
+		const sdk = await run.control();
+
+		run.world.screen = "death";
+		await Bun.sleep(120);
+		const { screen } = await seen(sdk);
+		const id = screen?.id ?? 0;
+		const clicks = run.world.clicks.length;
+
+		expect(await sdk.core.gui.click({ target: { x: 0.5, y: 0.59 }, screen: id })).toEqual(Result.err({ kind: "ScreenNotClickable", phase: "application" }));
+		expect(await sdk.core.gui.click({ target: { x: 0.5, y: 0.7 }, screen: id })).toEqual(Result.err({ kind: "ScreenNotClickable", phase: "application" }));
+		expect(run.world.clicks.length).toBe(clicks);
+	});
+
 	test("a click on a screen that is gone is StaleScreen and reaches no screen", async () => {
 		const sdk = await run.control();
 

@@ -30,7 +30,7 @@ export type Manifest = {
 	set: { player: string | null; server: string | null; client: string | null };
 	/** The sha256 of the files `/work/skills` and `/work/wiki` were filled with at the start; null when they started empty. */
 	knowledge: { seedSha256: string | null };
-	switches: { heightGrid: boolean; crosshair: boolean; entities: boolean; pngLevel: number | null; autoRespawn: boolean };
+	switches: { heightGrid: boolean; crosshair: boolean; entities: boolean; pngLevel: number | null };
 	/** The run's one table of model aliases, and the alias of the main loop's model, if a main loop ran. */
 	models: ModelTable;
 	mainModel: string | null;

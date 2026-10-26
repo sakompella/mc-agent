@@ -48,9 +48,9 @@ export type ControlSession = { id: ControlSessionId; generation: number; boot: B
 
 /**
  * `unsupported`: the bridge cannot take this input, or answered 4xx to it; a click whose frame came with no screen number (an older mod) is
- * one. `stale-screen`: a click's screen was gone when the game's tick reached it, so it did nothing; the bridge says so only afterwards, in `status`.
+ * one. `stale-screen`: a click's screen was gone when the game's tick reached it, so it did nothing; the bridge says so only afterwards, in `status`. `screen-not-clickable`: the screen is open but takes no click there (only item menus take clicks), reported the same way.
  */
-export type SubmitRefusal = "expired" | "stale-generation" | "bad-sequence" | "boot-mismatch" | "queue-full" | "unsupported" | "stale-screen";
+export type SubmitRefusal = "expired" | "stale-generation" | "bad-sequence" | "boot-mismatch" | "queue-full" | "unsupported" | "stale-screen" | "screen-not-clickable";
 
 /** The answer to a submit. `admitted` means queued for the next tick, not applied. A repeated command id gets its first receipt back. */
 export type AdmissionReceipt = { commandId: CommandId; boot: BootId; duplicate: boolean } & ({ result: "admitted"; admittedAt: BridgeInstant } | { result: "rejected"; reason: SubmitRefusal });

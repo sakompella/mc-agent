@@ -199,12 +199,11 @@ export type InspectImage = (image: ImageRef) => Promise<Result<string, Refused>>
  * `aiConfig` is the host-side model table of `--ai-config`, unparsed; without it AI calls are refused. Its route credentials come from `env`.
  * `about` is what the manifest says of the run that the runtime cannot find out itself.
  * `rateLimitPolicy` bounds the waits of the run's rate-limit pause, and `onRateLimit` hears when the pause has held input back, when it ended and when it was given up on.
- * `autoRespawn` (default on) has the broker press respawn shortly after each death; off, agent code presses it itself.
  * `knowledgeSeed` names a directory whose `skills` and `wiki` folders fill the workspace's own, copied as root of the containers' user namespace; without it they start empty.
  * `reads` is the run's helper allow-list, empty by default, recorded in the manifest and enforced by the broker.
  * `host` is what the host record keeps of how the run was launched, for `reconcile`; without it the record names no bridge.
  */
-export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePort; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; unshare?: Unshare; inspectImage?: InspectImage; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>; autoRespawn?: boolean; knowledgeSeed?: string; reads?: readonly HelperRead[]; host?: HostLaunch };
+export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePort; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; unshare?: Unshare; inspectImage?: InspectImage; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>; knowledgeSeed?: string; reads?: readonly HelperRead[]; host?: HostLaunch };
 
 /** The runtime of one run: its directory, the broker the sandbox's executions talk to, and what the main loop needs beside them. */
 export type Runtime = {
@@ -282,7 +281,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	if (seeded.isErr()) return fail(`cannot make the knowledge folders ${options.knowledgeSeed === undefined ? "" : `from the seed ${options.knowledgeSeed}: `}${String(seeded.error)}`);
 	const seedSha256 = seeded.value;
-	const { aiConfig, about, autoRespawn = true } = options;
+	const { aiConfig, about } = options;
 	const inspected = await (options.inspectImage ?? ((image) => imageId(image)))(options.image);
 	const config = aiConfig === undefined ? undefined : Value.Check(AiConfig, aiConfig) ? aiConfig : null;
 
@@ -297,7 +296,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		versions: hostVersions(options.image, inspected.isOk() ? inspected.value : null, made.value),
 		set: about.set,
 		knowledge: { seedSha256 },
-		switches: { heightGrid: options.reads?.includes("heightGrid") ?? false, crosshair: options.reads?.includes("crosshair") ?? false, entities: options.reads?.includes("entities") ?? false, pngLevel: null, autoRespawn },
+		switches: { heightGrid: options.reads?.includes("heightGrid") ?? false, crosshair: options.reads?.includes("crosshair") ?? false, entities: options.reads?.includes("entities") ?? false, pngLevel: null },
 		models: config?.aliases ?? {},
 		mainModel: about.mainModel,
 		limits: { resources: RESOURCE_LIMITS, ...aiLimits(config ?? undefined), ...LOG_LIMITS, timeCapS: about.timeCapS },
@@ -388,7 +387,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	const papercut: BrokerOptions["papercut"] = (report, stamp, claimed) =>
 		appendFileSync(layout.papercuts, `${JSON.stringify({ stamp: { run: options.run, ...stamp, sdk: sdkVersion(), at: new Date().toISOString() }, claimed, report: { ...report, reproduce: report.reproduce ?? null } })}\n`, { mode: 0o600 });
 
-	const broker = await startBroker({ reads: options.reads, forks, images, papercut, deaths: { autoRespawn, onDeath }, ai, blob, run: options.run, socketPath: layout.socket, forkSocketPath: layout.forkSocket, runtimeSocketPath: layout.runtimeSocket, trace: trace.value, game });
+	const broker = await startBroker({ reads: options.reads, forks, images, papercut, deaths: { onDeath }, ai, blob, run: options.run, socketPath: layout.socket, forkSocketPath: layout.forkSocket, runtimeSocketPath: layout.runtimeSocket, trace: trace.value, game });
 
 	if (broker.isErr()) {
 		const closed = await runSteps([

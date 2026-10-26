@@ -14,6 +14,8 @@ enum class ScreenKind(
     val showsHud: Boolean = false,
     /** Inventory or container slots are drawn. */
     val showsSlots: Boolean = false,
+    /** A click lands on it. Only the item menus take clicks: the buttons of the death, pause and title-side screens leave the game or change its settings. */
+    val takesClicks: Boolean = showsSlots,
 ) {
     WORLD("world", showsHud = true),
     INVENTORY("inventory", showsSlots = true),

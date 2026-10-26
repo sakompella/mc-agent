@@ -42,7 +42,7 @@ const oneShot = (intent: Exclude<MotorIntent, { kind: "keys" }>): BridgeInput =>
 	}
 };
 
-const REFUSAL: Record<SubmitRefusal, Rejection> = { expired: "expired", "stale-generation": "stale-fence", "bad-sequence": "unsupported", "boot-mismatch": "stale-frame", "queue-full": "unsupported", unsupported: "unsupported", "stale-screen": "wrong-screen" };
+const REFUSAL: Record<SubmitRefusal, Rejection> = { expired: "expired", "stale-generation": "stale-fence", "bad-sequence": "unsupported", "boot-mismatch": "stale-frame", "queue-full": "unsupported", unsupported: "unsupported", "stale-screen": "wrong-screen", "screen-not-clickable": "screen-not-clickable" };
 
 type Submitted = { receipt: AdmissionReceipt } | { unknown: CommandId };
 

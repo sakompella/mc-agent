@@ -6,6 +6,7 @@ import com.google.gson.JsonParser
 import java.util.zip.ZipFile
 import kotlin.system.exitProcess
 import org.objectweb.asm.ClassReader
+import org.objectweb.asm.Opcodes
 import org.objectweb.asm.Type
 import org.objectweb.asm.tree.AnnotationNode
 import org.objectweb.asm.tree.ClassNode
@@ -57,6 +58,21 @@ private fun startMixin(mixinNames: Set<String>): MixinEnvironment {
     return MixinEnvironment.getCurrentEnvironment()
 }
 
+/** Handlers that cancel their method at its head, so the original body never runs: the method calling it must return before calling anything of its own class's world. */
+private val HEAD_CANCELS = setOf("lamo\$noButtons")
+
+private fun callsHeadCancel(node: ClassNode) = node.methods.count { method -> method.instructions.any { it is MethodInsnNode && HEAD_CANCELS.any(it.name::endsWith) } }
+
+private const val CALLBACK_INFO = "org/spongepowered/asm/mixin/injection/callback/CallbackInfo"
+
+/** Names the methods that call a head-cancelling handler but reach a call to something else before their first return. */
+private fun cancelsNotAtHead(node: ClassNode): List<String> = node.methods.filter { method ->
+    method.instructions.any { it is MethodInsnNode && HEAD_CANCELS.any(it.name::endsWith) }
+}.filter { method ->
+    val beforeReturn = method.instructions.takeWhile { it.opcode !in Opcodes.IRETURN..Opcodes.RETURN }
+    beforeReturn.any { it is MethodInsnNode && it.owner != node.name && it.owner != CALLBACK_INFO }
+}.map { it.name }
+
 /** Prints what Mixin did to one target. Returns whether it counts as a failure. */
 private fun applyTo(env: MixinEnvironment, target: String): Boolean {
     val before = OfflineWorld.bytes(target)
@@ -84,13 +100,14 @@ private fun applyTo(env: MixinEnvironment, target: String): Boolean {
                 if (!found) unresolved += "${method.name} -> $owner.$name"
             }
         }
+        val notAtHead = cancelsNotAtHead(node)
         val unchanged = before.contentEquals(after)
         println(
             "TARGET $target: ${if (unchanged) "FAILED UNCHANGED" else "TRANSFORMED"}" +
                 " interfaces=${node.interfaces.filter { it.startsWith("dev/lamo") }}" +
-                " addedMethods=${added.map { it.name }}\n    refsToMixinPackageInHandlerCode=$mixinRefs\n    selfRefsMissingInTarget=$unresolved",
+                " addedMethods=${added.map { it.name }} headCancelCalls=${callsHeadCancel(node)} headCancelsNotAtHead=$notAtHead\n    refsToMixinPackageInHandlerCode=$mixinRefs\n    selfRefsMissingInTarget=$unresolved",
         )
-        unchanged || mixinRefs.isNotEmpty() || unresolved.isNotEmpty()
+        unchanged || mixinRefs.isNotEmpty() || unresolved.isNotEmpty() || notAtHead.isNotEmpty()
     } catch (t: Throwable) {
         println("TARGET $target: FAILED ${t.javaClass.name}: ${t.message?.lines()?.firstOrNull().orEmpty()}")
         generateSequence(t.cause) { it.cause }.forEach { println("    caused by ${it.javaClass.name}: ${it.message?.lines()?.firstOrNull().orEmpty()}") }

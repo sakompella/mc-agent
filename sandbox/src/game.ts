@@ -22,6 +22,7 @@ const unknown = (command: CommandId): Outcome => err({ kind: "ApplicationUnknown
 const REJECTED: Record<Rejection, sdk.PlumbingError> = {
 	"stale-fence": { kind: "StaleCommand", phase: "ownership" },
 	"wrong-screen": { kind: "StaleScreen", phase: "application" },
+	"screen-not-clickable": { kind: "ScreenNotClickable", phase: "application" },
 	expired: { kind: "Busy", phase: "dispatch" },
 	unsupported: { kind: "Busy", phase: "dispatch" },
 	"stale-frame": { kind: "ClientGone", phase: "dispatch" },

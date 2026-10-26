@@ -32,7 +32,7 @@ from pathlib import Path
 import site_env
 from rcon import Rcon
 
-from liveeval import pause
+from liveeval import client_options, pause
 from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, Pose, Scene
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -88,9 +88,12 @@ RATE_LIMIT_WAIT_S = (120, 900)  # first wait and cap after a run the agent's mod
 
 
 def result_status(result: dict) -> str:
-    """`rate-limited` for a run that is not a valid score, because a model call got a refusal as its answer, the agent ended it as
+    """`options-changed` for a run in which a guarded client setting differs from the template or from before the run (`client_options`), else
+    `rate-limited` for a run that is not a valid score, because a model call got a refusal as its answer, the agent ended it as
     rate-limited (paused for its whole bound) or it ended during a wait that never resumed; else `ok`. Refusals waited out while the game
     was frozen leave a run valid."""
+    if result.get("client_options_changed"):
+        return client_options.STATUS
     return "rate-limited" if (result.get("rate_limited_calls") or 0) > 0 or result.get("agent_outcome") == "rate-limited" or result.get("unresumed_wait") else "ok"
 
 
