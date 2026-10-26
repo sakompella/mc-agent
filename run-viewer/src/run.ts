@@ -58,21 +58,10 @@ export interface Words {
   thinking: string;
 }
 
-export interface Eval {
-  kind: 'eval';
-  at: number;
-  end: number;
-  code: string;
-  takeControl: boolean;
-  ok: boolean;
-  result: Json;
-  logs?: Json[];
-  error?: Json;
-  elapsedMs?: number | null;
-}
-
+/** A tool call joined to its result. A call `parallel` made names it (`batch`) and its place in it (`index`); a `bash` call names the command it started. */
 export interface Tool {
   kind: 'tool';
+  id: string;
   at: number;
   end: number;
   name: string;
@@ -81,6 +70,7 @@ export interface Tool {
   result: string;
   batch?: string;
   index?: number;
+  bash?: number;
 }
 
 export interface Look {
@@ -89,6 +79,7 @@ export interface Look {
   image: string;
   via: string;
   label: string;
+  call: string | null;
 }
 
 export interface Llm {
@@ -103,20 +94,6 @@ export interface Llm {
   prompt: string | null;
   answer: string | null;
   images: string[];
-}
-
-export interface Job {
-  kind: 'job';
-  at: number;
-  end: number | null;
-  job: string;
-  program: string | null;
-  state: string | null;
-  endReason: string | null;
-  source: string | null;
-  stdout: string | null;
-  stderr: string | null;
-  log: string | null;
 }
 
 export interface Bash {
@@ -175,7 +152,7 @@ export interface Log {
   fields: Json;
 }
 
-export type Moment = User | Words | Eval | Tool | Look | Llm | Job | Bash | Execution | Frame | Client | Turn | Log;
+export type Moment = User | Words | Tool | Look | Llm | Bash | Execution | Frame | Client | Turn | Log;
 
 export type Kind = Moment['kind'];
 
@@ -197,23 +174,21 @@ export interface Run {
 export interface Links {
   bash: number[];
   executions: string[];
-  files: string[];
   frames: string[];
 }
 
-export interface FileIntent {
-  path: string;
-  intent: string;
-}
-
-/** summaries.py's Summary: what a window of activity from `start` (exclusive) to `end` was meant to do, written by a model, not the agent. */
-export interface Summary {
-  kind: 'intent' | 'story';
+/** summaries.py's Story: a paragraph on a window of activity from `start` (exclusive) to `end`, written by a model, not the agent. */
+export interface Story {
   start: number;
   end: number;
   text: string;
-  files: FileIntent[];
   links: Links;
+}
+
+/** summaries.py's CallLine: one line on a complicated tool call, by the call's id. */
+export interface CallLine {
+  call: string;
+  text: string;
 }
 
 export interface Summaries {
@@ -223,8 +198,8 @@ export interface Summaries {
   capTokens: number;
   pending: number;
   error: string | null;
-  intents: Summary[];
-  stories: Summary[];
+  calls: CallLine[];
+  stories: Story[];
 }
 
 export interface RunSummary {

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import * as hegel from '@hegeldev/hegel';
 import * as gs from '@hegeldev/hegel/generators';
-import { bounds } from '../src/arena-map.ts';
+import { bounds, stillAt } from '../src/arena-map.ts';
 import type { Region } from '../src/run.ts';
 
 const coordinate = gs.integers({ minValue: -30_000_000, maxValue: 30_000_000 });
@@ -33,4 +33,14 @@ test('a box holds a million points', () => {
   const points = Array.from({ length: 1_000_000 }, (_, i) => ({ x: i % 1000, z: -(i % 777) }));
 
   expect(bounds([], points)).toEqual({ x0: -2, z0: -778, x1: 1002, z1: 3 });
+});
+
+test('the feet stayed put when every sample is within a block of the first', () => {
+  hegel.test(tc => {
+    const steps = tc.draw(gs.arrays(gs.tuples(gs.floats({ minValue: -3, maxValue: 3 }), gs.floats({ minValue: -3, maxValue: 3 })), { maxSize: 20 }));
+    const points = steps.map(([dx, dz]) => ({ x: 900.5 + dx, z: 110.5 + dz }));
+    const still = points.every(p => Math.abs(p.x - 900.5 - (steps[0]?.[0] ?? 0)) < 1 && Math.abs(p.z - 110.5 - (steps[0]?.[1] ?? 0)) < 1);
+
+    expect(stillAt(points)).toEqual(points.length && still ? points[0] ?? null : null);
+  });
 });

@@ -1,14 +1,16 @@
-"""Summaries of a run for the user's page (README.md, "Summaries"): intent lines and story paragraphs a model writes from the run's
-records. The agent is never asked to explain itself and never sees them (ADR-0042).
+"""Summaries of a run for the user's page (README.md, "Summaries"): a line for each complicated tool call and story paragraphs, which a
+model writes from the run's records. The agent is never asked to explain itself and never sees them (ADR-0042).
 
-The run's activity becomes `Entry`s, each at the time the records first hold it, and is cut into `Window`s by rules on those times. An intent window closes once it holds `INTENT_CALLS` tool calls and spans
-`INTENT_MS`. A story window closes at a natural boundary (a bash command ends, a user message or event such as a death or a chat
-advancement, `STORY_TURNS` model turns), no sooner than `STORY_MIN_MS` after the last one and no later than `STORY_MAX_MS` after its
-first activity; a stretch with no activity has none. A window is ready once the run has stopped, or `SETTLE_MS` after its end; it is then
-frozen with its evidence in the cache, so records that arrive later never change it. The request for a window is keyed by its hash and its answer cached per run in
-`<summaries root>/<run id>.json`, outside the run's directory. A worker thread asks the model, oldest window first, for the windows a page
-last asked about, never twice for one request, and never starts a call that could take the run's tokens past its cap. Every call it
-makes, usable or not, counts towards the cap.
+The run's activity becomes `Entry`s, each at the time the records first hold it. A call is complicated when its code (a command, a
+program, a file it writes or an edit) has `CALL_LINES` lines or `CALL_CHARS` characters; its line is asked for once its result is in,
+from the call and the agent's last thought before it, which never change after. Story `Window`s are cut by rules on the entries' times:
+a window closes at a natural boundary (a bash command ends, a user message or event such as a death or a chat advancement,
+`STORY_TURNS` model turns), no sooner than `STORY_MIN_MS` after the last one and no later than `STORY_MAX_MS` after its first activity;
+a stretch with no activity has none. A window is ready once the run has stopped, or `SETTLE_MS` after its end; it is then frozen with
+its evidence in the cache, so records that arrive later never change it. Each request is keyed by its hash and its answer cached per
+run in `<summaries root>/<run id>.json`, outside the run's directory. A worker thread asks the model, oldest first, for the requests a
+page last asked about, never twice for one request, and never starts a call that could take the run's tokens past its cap. Every call
+it makes, usable or not, counts towards the cap.
 """
 
 from __future__ import annotations
@@ -28,8 +30,8 @@ from typing import Literal, TypedDict
 import records
 
 MODEL = "gpt-6-luna"
-INTENT_CALLS = 10
-INTENT_MS = 30_000
+CALL_LINES = 4
+CALL_CHARS = 240
 STORY_TURNS = 8
 STORY_MIN_MS = 60_000
 STORY_MAX_MS = 180_000
@@ -39,30 +41,29 @@ RETRY_MS = 30_000
 SETTLE_MS = 20_000  # how long after a window's end every record source has written what falls in it
 CALL_TIMEOUT_S = 120
 
-Kind = Literal["intent", "story"]
+Kind = Literal["call", "story"]
 
 
 class Links(TypedDict):
     bash: list[int]
     executions: list[str]
-    files: list[str]
     frames: list[str]
 
 
-class FileIntent(TypedDict):
-    path: str
-    intent: str
+class Story(TypedDict):
+    """A story paragraph: its window, `start` (exclusive) to `end`, ms since the epoch, and what it summarizes."""
 
-
-class Summary(TypedDict):
-    """A window's summary: `start` (exclusive) to `end`, ms since the epoch, and what it summarizes."""
-
-    kind: Kind
     start: int
     end: int
     text: str
-    files: list[FileIntent]
     links: Links
+
+
+class CallLine(TypedDict):
+    """The line for a complicated tool call, by its id."""
+
+    call: str
+    text: str
 
 
 class Spend(TypedDict):
@@ -80,8 +81,8 @@ class Summaries(TypedDict):
     capTokens: int
     pending: int
     error: str | None
-    intents: list[Summary]
-    stories: list[Summary]
+    calls: list[CallLine]
+    stories: list[Story]
 
 
 class Reply(TypedDict):
@@ -99,28 +100,35 @@ Ask = Callable[[dict], Reply]
 class Entry:
     at: int
     text: str
-    call: bool = False
     boundary: bool = False
     bash: tuple[int, ...] = ()
     executions: tuple[str, ...] = ()
-    files: tuple[str, ...] = ()
     frames: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class Window:
-    kind: Kind
     start: int
     end: int
 
 
 @dataclass(frozen=True)
+class Call:
+    """A complicated tool call: its id, when its result came back, and what its line is written from."""
+
+    id: str
+    at: int
+    evidence: str
+
+
+@dataclass(frozen=True)
 class Timeline:
-    """What the windows are cut from: the entries in time order, the ends of model turns, and `settled`, the time up to
-    which the records are complete (the run's end once it stopped, else the newest moment of the conversation)."""
+    """What the summaries are made from: the entries in time order, the complicated calls, the ends of model turns, and `settled`, the
+    time up to which the records are complete (the run's end once it stopped, else the newest moment of the conversation)."""
 
     started_at: int
     entries: list[Entry]
+    calls: list[Call]
     turns: list[int]
     settled: int
     stopped: bool
@@ -148,6 +156,20 @@ def _apply(content: str | None, edits: list[dict]) -> str | None:
     return content
 
 
+def code_of(tool: records.Tool) -> str | None:
+    """The code a call carries: a command, a program, a file's content or an edit's replacements; None for a call with none."""
+    args = tool["args"]
+    if tool["name"] == "edit":
+        edits = args.get("edits") or [args]
+        return "\n".join(f"{e.get('oldText')}\n{e.get('newText')}" for e in edits if isinstance(e, dict))
+    return next((args[name] for name in ("command", "code", "content") if isinstance(args.get(name), str)), None)
+
+
+def complicated(tool: records.Tool) -> bool:
+    code = code_of(tool)
+    return code is not None and (code.count("\n") + 1 >= CALL_LINES or len(code) >= CALL_CHARS)
+
+
 def _file_entry(at: int, tool: records.Tool, files: dict[str, str]) -> Entry:
     """A write or edit, as a diff against the file as the run last wrote it when the run wrote it before."""
     path = str(tool["args"].get("path", ""))
@@ -160,11 +182,11 @@ def _file_entry(at: int, tool: records.Tool, files: dict[str, str]) -> Entry:
     failed = "" if tool["ok"] else f" (failed: {clip(tool['result'], 300)})"
     if after is None:
         changes = "\n".join(f"- {clip(str(e.get('oldText')), 800)}\n+ {clip(str(e.get('newText')), 800)}" for e in edits)
-        return Entry(at, f"edited {path}{failed}, replacing:\n{changes}", call=True, files=(path,))
+        return Entry(at, f"edited {path}{failed}, replacing:\n{changes}")
     if tool["ok"]:
         files[path] = after
     body = f"wrote {path}{failed}:\n{clip(after, 6000)}" if before is None else f"changed {path}{failed}:\n{clip(_diff(path, before, after), 6000)}"
-    return Entry(at, body, call=True, files=(path,))
+    return Entry(at, body)
 
 
 def _tool_entry(tool: records.Tool, files: dict[str, str]) -> Entry | None:
@@ -174,11 +196,11 @@ def _tool_entry(tool: records.Tool, files: dict[str, str]) -> Entry | None:
     if name in {"write", "edit"}:
         return _file_entry(at, tool, files)
     status = "" if tool["ok"] else " (error)"
-    if name == "bash":
-        return Entry(at, f"ran{status}: {clip(str(args.get('command', '')), 1500)}\n-> {clip(tool['result'], 800)}", call=True)
+    if (code := code_of(tool)) is not None:
+        return Entry(at, f"ran {name}{status}:\n{clip(code, 3000)}\n-> {clip(tool['result'], 800)}")
     if name == "read":
-        return Entry(at, f"read{status} {args.get('path', '')}: {clip(tool['result'], 300)}", call=True)
-    return Entry(at, f"called {name}{status} {clip(json.dumps(args), 600)}\n-> {clip(tool['result'], 400)}", call=True)
+        return Entry(at, f"read{status} {args.get('path', '')}: {clip(tool['result'], 300)}")
+    return Entry(at, f"called {name}{status} {clip(json.dumps(args), 600)}\n-> {clip(tool['result'], 400)}")
 
 
 def timeline(run: records.Run) -> Timeline:
@@ -186,8 +208,10 @@ def timeline(run: records.Run) -> Timeline:
     when it started and when it ended. Frames, client frames and the evaluator are never read."""
     files: dict[str, str] = {}
     entries: list[Entry] = []
+    calls: list[Call] = []
     turns: list[int] = []
     conversation: list[int] = []
+    thought = ""
     for m in sorted(run["moments"], key=lambda m: m.get("end") or m["at"] if m["kind"] == "tool" else m["at"]):
         match m["kind"]:
             case "user":
@@ -195,15 +219,14 @@ def timeline(run: records.Run) -> Timeline:
                 entries.append(Entry(m["at"], f"user message or event: {clip(m['text'], 800)}", boundary=True))
             case "words":
                 conversation.append(m["at"])
-                said = "\n".join(filter(None, [m["thinking"] and f"agent thought: {clip(m['thinking'], 1200)}", m["text"] and f"agent said: {clip(m['text'], 1200)}"]))
-                entries.append(Entry(m["at"], said))
+                thought = "\n".join(filter(None, [m["thinking"] and f"agent thought: {clip(m['thinking'], 1200)}", m["text"] and f"agent said: {clip(m['text'], 1200)}"]))
+                entries.append(Entry(m["at"], thought))
             case "tool":
                 conversation.append(m["at"])
                 if (entry := _tool_entry(m, files)) is not None:
                     entries.append(entry)
-            case "eval":
-                conversation.append(m["at"])
-                entries.append(Entry(m["end"], f"ran REPL code:\n{clip(m['code'], 3000)}\n-> {clip(json.dumps(m['result']), 400)}", call=True))
+                    if complicated(m):
+                        calls.append(Call(m["id"], entry.at, f"{thought}\n\n{entry.text}" if thought else entry.text))
             case "look":
                 entries.append(Entry(m["at"], f"looked at an image ({m['via']} {m['label']})", frames=(m["image"],)))
             case "execution":
@@ -219,10 +242,6 @@ def timeline(run: records.Run) -> Timeline:
                     entries.append(Entry(m["end"], f"bash {m['id']} ended: {m['status']}", bash=(m["id"],), boundary=True))
             case "llm":
                 entries.append(Entry(m["end"], f"code asked {m['name']}: {clip(m['prompt'] or '', 600)}\n-> {clip(m['answer'] or m['status'], 400)}", frames=tuple(m["images"])))
-            case "job":
-                entries.append(Entry(m["at"], f"job {m['program'] or m['job']} started:\n{clip(m['source'] or '', 3000)}"))
-                if m["end"] is not None:
-                    entries.append(Entry(m["end"], f"job {m['program'] or m['job']} ended: {m['state']} {m['endReason'] or ''}\n{clip(m['stdout'] or '', 400)}"))
             case "log":
                 entries.append(Entry(m["at"], f"program log {m['level']} {m['event']} {clip(json.dumps(m['fields']), 300)}"))
             case "turn":
@@ -231,30 +250,7 @@ def timeline(run: records.Run) -> Timeline:
     stopped = run["status"] != "running"
     last = max([entry.at for entry in entries] + turns + [run["startedAt"]])
     settled = (run["endedAt"] or last) if stopped else max(conversation, default=run["startedAt"])
-    return Timeline(run["startedAt"], entries, sorted(turns), max(settled, last) if stopped else settled, stopped)
-
-
-def intent_windows(line: Timeline, start: int) -> list[Window]:
-    """From `start`, each closes once it holds `INTENT_CALLS` tool calls and spans `INTENT_MS`, whichever comes later; the last closes
-    with the run."""
-    calls = [entry.at for entry in line.entries if entry.call]
-    windows: list[Window] = []
-    i = 0
-    while True:
-        while i < len(calls) and calls[i] <= start:
-            i += 1
-        if i + INTENT_CALLS <= len(calls):
-            end = max(calls[i + INTENT_CALLS - 1], start + INTENT_MS)
-            end = min(end, line.settled) if line.stopped else end
-        elif line.stopped and i < len(calls):
-            end = line.settled
-        else:
-            break
-        if end > line.settled:
-            break
-        windows.append(Window("intent", start, end))
-        start = end
-    return windows
+    return Timeline(run["startedAt"], entries, calls, sorted(turns), max(settled, last) if stopped else settled, stopped)
 
 
 def story_windows(line: Timeline, previous: int) -> list[Window]:
@@ -275,7 +271,7 @@ def story_windows(line: Timeline, previous: int) -> list[Window]:
             end = min(end, line.settled)
         if end > line.settled:
             break
-        windows.append(Window("story", previous, end))
+        windows.append(Window(previous, end))
         previous = end
     return windows
 
@@ -295,7 +291,7 @@ def links(line: Timeline, window: Window) -> Links:
     def gather[T](pick: Callable[[Entry], Iterable[T]]) -> list[T]:
         return list(dict.fromkeys(item for entry in inside for item in pick(entry)))
 
-    return {"bash": gather(lambda e: e.bash), "executions": gather(lambda e: e.executions), "files": gather(lambda e: e.files), "frames": gather(lambda e: e.frames)}
+    return {"bash": gather(lambda e: e.bash), "executions": gather(lambda e: e.executions), "frames": gather(lambda e: e.frames)}
 
 
 ABOUT = (
@@ -306,10 +302,9 @@ ABOUT = (
     "evidence; do not guess at what it does not show. The stretch is one part of a longer run: do not remark on where it starts or ends."
 )
 
-INTENT = ABOUT + (
-    " Answer with `intent`: one sentence on what the agent is getting done in this stretch; and `files`: one entry per file written or "
-    "changed in it, `path` exactly as given, `intent` one sentence on what the code is meant to do, or, for a change to a file it wrote "
-    "before, what the change makes it do differently. An empty list if it wrote no file."
+CALL = ABOUT + (
+    " This stretch is a single tool call, with the agent's last thought before it. Answer with `line`: one short sentence, at most 15 "
+    "words, on what the call does, or for a file it writes, what that code is meant to do. Say how it went only when its result shows it."
 )
 
 STORY = ABOUT + (
@@ -319,29 +314,22 @@ STORY = ABOUT + (
 
 STRING = {"type": "string"}
 SCHEMAS: dict[Kind, dict] = {
-    "intent": {
-        "type": "object",
-        "properties": {
-            "intent": STRING,
-            "files": {"type": "array", "items": {"type": "object", "properties": {"path": STRING, "intent": STRING}, "required": ["path", "intent"], "additionalProperties": False}},
-        },
-        "required": ["intent", "files"],
-        "additionalProperties": False,
-    },
+    "call": {"type": "object", "properties": {"line": STRING}, "required": ["line"], "additionalProperties": False},
     "story": {"type": "object", "properties": {"paragraph": STRING}, "required": ["paragraph"], "additionalProperties": False},
 }
-MAX_OUTPUT_TOKENS: dict[Kind, int] = {"intent": 800, "story": 500}
+FIELDS: dict[Kind, str] = {"call": "line", "story": "paragraph"}
+MAX_OUTPUT_TOKENS: dict[Kind, int] = {"call": 100, "story": 500}
 
 
 def request(kind: Kind, evidence_text: str, previous: str | None = None) -> dict:
-    """The Responses request for a window: strict structured output (#150), thinking off."""
+    """The Responses request for a call or a story window: strict structured output (#150), thinking off."""
     context = f"Previous paragraph:\n{previous}\n\n" if previous else ""
     return {
         "model": MODEL,
         "reasoning": {"effort": "none"},
         "store": False,
         "max_output_tokens": MAX_OUTPUT_TOKENS[kind],
-        "instructions": INTENT if kind == "intent" else STORY,
+        "instructions": CALL if kind == "call" else STORY,
         "input": [{"role": "user", "content": [{"type": "input_text", "text": f"{context}Activity:\n{evidence_text}"}]}],
         "text": {"format": {"type": "json_schema", "name": kind, "strict": True, "schema": SCHEMAS[kind]}},
     }
@@ -356,18 +344,12 @@ def estimate(body: dict) -> int:
     return len(json.dumps(body)) // CHARS_PER_TOKEN + body["max_output_tokens"]
 
 
-def parse(kind: Kind, answer: object) -> tuple[str, list[FileIntent]]:
-    """The summary text and file intents in a model's answer, which the schema shapes; raises ValueError on any other."""
-    if not isinstance(answer, dict):
-        raise ValueError("the answer is not an object")
-    if kind == "story":
-        if not isinstance(paragraph := answer.get("paragraph"), str):
-            raise ValueError("the answer has no paragraph")
-        return paragraph, []
-    files = answer.get("files")
-    if not isinstance(intent := answer.get("intent"), str) or not isinstance(files, list):
-        raise ValueError("the answer has no intent and files")
-    return intent, [{"path": f["path"], "intent": f["intent"]} for f in files if isinstance(f, dict) and isinstance(f.get("path"), str) and isinstance(f.get("intent"), str)]
+def parse(kind: Kind, answer: object) -> str:
+    """The text in a model's answer, which the schema shapes; raises ValueError on any other."""
+    field_name = FIELDS[kind]
+    if not isinstance(answer, dict) or not isinstance(text := answer.get(field_name), str):
+        raise ValueError(f"the answer has no {field_name}")
+    return text
 
 
 def endpoint(base_url: str, api_key: str) -> Ask:
@@ -385,9 +367,10 @@ def endpoint(base_url: str, api_key: str) -> Ask:
 
 
 class Frozen(TypedDict):
-    """A window as it was when it first became ready, with its evidence: what it summarizes never changes after."""
+    """A story window as it was when it first became ready, with its evidence: what it summarizes never changes after. Caches written
+    before call lines also hold `intent` windows, which nothing reads."""
 
-    kind: Kind
+    kind: str
     start: int
     end: int
     evidence: str
@@ -426,7 +409,7 @@ def _now_ms() -> int:
 
 @dataclass
 class _Wanted:
-    """A run's calls still to make, oldest window first, from the latest view of it."""
+    """A run's calls still to make, oldest first, from the latest view of it."""
 
     bodies: list[tuple[str, Kind, dict]]
     retry_at: float = 0.0
@@ -437,7 +420,7 @@ class _Wanted:
 class Summarizer:
     """Serves a run's summaries from its cache file and makes the missing ones on one worker thread. `ask` None turns summaries off.
 
-    A window becomes ready once the run has stopped or `SETTLE_MS` has passed since its end with the conversation past it, so records
+    A story window becomes ready once the run has stopped or `SETTLE_MS` has passed since its end with the conversation past it, so records
     from every source have landed; it is then frozen in the cache, and later records never change it. Views and the worker read and
     write the cache under one lock, and the worker skips a request already answered, so no request is made twice. Every call made is an
     attempt in the cache, and the run's spend is their sum."""
@@ -465,44 +448,49 @@ class Summarizer:
         temporary.write_text(json.dumps(cache))
         os.replace(temporary, self.path(run_id))
 
-    def _freeze(self, run: records.Run, cache: Cache) -> bool:
-        """Adds the windows that became ready since the last frozen one of each kind; whether there were any."""
-        line = timeline(run)
+    def _freeze(self, run: records.Run, line: Timeline, cache: Cache) -> bool:
+        """Adds the story windows that became ready since the last frozen one; whether there were any."""
         if not line.stopped:
             line = replace(line, settled=min(line.settled, self.clock() - SETTLE_MS))
-        last = {kind: max((w["end"] for w in cache["windows"] if w["kind"] == kind), default=run["startedAt"]) for kind in ("intent", "story")}
-        ready = intent_windows(line, last["intent"]) + story_windows(line, last["story"])
-        cache["windows"] += [{"kind": w.kind, "start": w.start, "end": w.end, "evidence": evidence(line, w), "links": links(line, w)} for w in ready]
+        last = max((w["end"] for w in cache["windows"] if w["kind"] == "story"), default=run["startedAt"])
+        ready = story_windows(line, last)
+        cache["windows"] += [{"kind": "story", "start": w.start, "end": w.end, "evidence": evidence(line, w), "links": links(line, w)} for w in ready]
         return bool(ready)
 
     def view(self, run: records.Run) -> Summaries:
-        """The run's summaries so far; the ready windows not yet summarized are queued for the worker."""
+        """The run's summaries so far; the ready requests not yet answered are queued for the worker, oldest first. A story paragraph
+        follows the one before it, so none is asked for while an earlier one is missing."""
         with self._lock:
+            line = timeline(run)
             cache = self._load(run["id"])
-            if self._freeze(run, cache):
+            if self._freeze(run, line, cache):
                 self._save(run["id"], cache)
-            done: dict[Kind, list[Summary]] = {"intent": [], "story": []}
-            bodies: list[tuple[str, Kind, dict]] = []
+            wanted_bodies: list[tuple[int, str, Kind, dict]] = []
             pending = 0
+            calls: list[CallLine] = []
+            for call in line.calls:
+                body = request("call", call.evidence)
+                if (answer := cache["answers"].get(key(body))) is None:
+                    pending += 1
+                    wanted_bodies.append((call.at, key(body), "call", body))
+                else:
+                    calls.append({"call": call.id, "text": parse("call", answer["answer"])})
+            stories: list[Story] = []
             previous: str | None = None
-            chained = True
-            for window in sorted(cache["windows"], key=lambda w: (w["end"], w["kind"])):
-                kind = window["kind"]
-                if kind == "story" and not chained:
+            missing = False
+            for window in sorted((w for w in cache["windows"] if w["kind"] == "story"), key=lambda w: w["end"]):
+                if missing:
                     pending += 1
                     continue
-                body = request(kind, window["evidence"], previous if kind == "story" else None)
-                answer = cache["answers"].get(key(body))
-                if answer is None:
+                body = request("story", window["evidence"], previous)
+                if (answer := cache["answers"].get(key(body))) is None:
                     pending += 1
-                    bodies.append((key(body), kind, body))
-                    chained = chained and kind != "story"
+                    missing = True
+                    wanted_bodies.append((window["end"], key(body), "story", body))
                     continue
-                text, files = parse(kind, answer["answer"])
-                written = [f for f in files if f["path"] in window["links"]["files"]]
-                done[kind].append({"kind": kind, "start": window["start"], "end": window["end"], "text": text, "files": written, "links": window["links"]})
-                if kind == "story":
-                    previous = text
+                previous = parse("story", answer["answer"])
+                stories.append({"start": window["start"], "end": window["end"], "text": previous, "links": window["links"]})
+            bodies = [(body_key, kind, body) for _, body_key, kind, body in sorted(wanted_bodies, key=lambda b: b[0])]
             fits = not bodies or _spent(cache) + estimate(bodies[0][2]) <= self.cap_tokens
             state: Literal["on", "off", "capped"] = "off" if self.ask is None else "on" if fits else "capped"
             wanted = self._wanted.get(run["id"])
@@ -513,7 +501,7 @@ class Summarizer:
                 self._lock.notify()
             else:
                 self._wanted.pop(run["id"], None)
-            return {"state": state, "model": MODEL, "spend": _spend(cache), "capTokens": self.cap_tokens, "pending": pending, "error": error, "intents": done["intent"], "stories": done["story"]}
+            return {"state": state, "model": MODEL, "spend": _spend(cache), "capTokens": self.cap_tokens, "pending": pending, "error": error, "calls": calls, "stories": stories}
 
     def _start(self) -> None:
         if self._worker is None:

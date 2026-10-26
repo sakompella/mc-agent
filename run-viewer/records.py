@@ -14,6 +14,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict
 
+import legacy
 import tracks
 
 PNG_BASE64 = b"iVBORw0K"  # a blob is a PNG frame when its text is base64 that starts with the PNG signature
@@ -56,26 +57,12 @@ class Words(TypedDict):
     thinking: str
 
 
-class Eval(TypedDict):
-    """A `repl_eval` call of a run from before the REPL was removed: `at` when the model asked for it, `end` when its report came back.
-    `result` is the report's text if it was not JSON."""
-
-    kind: Literal["eval"]
-    at: int
-    end: int
-    code: str
-    takeControl: bool
-    ok: bool
-    result: Any
-    logs: NotRequired[list]
-    error: NotRequired[Any]
-    elapsedMs: NotRequired[int | None]
-
-
 class Tool(TypedDict):
-    """A tool call joined to its result. A call made inside `parallel` names that call (`batch`, its tool call id) and its place in it (`index`)."""
+    """A tool call joined to its result, named by its call id. A call made inside `parallel` names that call (`batch`) and its place in it
+    (`index`), and its id is `<batch>.<index>`. A `bash` call names the command it started (`bash`)."""
 
     kind: Literal["tool"]
+    id: str
     at: int
     end: int
     name: str
@@ -84,17 +71,19 @@ class Tool(TypedDict):
     result: str
     batch: NotRequired[str]
     index: NotRequired[int]
+    bash: NotRequired[int]
 
 
 class Look(TypedDict):
-    """An image the agent's model was shown: by `read` of an image file (`label` its path), by `view_image` in older runs, or sent with a
-    model call from code (`via` its name)."""
+    """An image the agent's model was shown: in a tool call's result (`call`, `via` the tool, `label` the path it names), or sent with a
+    model call from code (`via` its name, no `call`)."""
 
     kind: Literal["look"]
     at: int
     image: str
     via: str
     label: str
+    call: str | None
 
 
 class Llm(TypedDict):
@@ -109,22 +98,6 @@ class Llm(TypedDict):
     prompt: str | None
     answer: str | None
     images: list[str]
-
-
-class Job(TypedDict):
-    """A job of a run from before jobs were removed (`records/jobs/<job>.json`)."""
-
-    kind: Literal["job"]
-    at: int
-    end: int | None
-    job: str
-    program: str | None
-    state: str | None
-    endReason: str | None
-    source: str | None
-    stdout: str | None
-    stderr: str | None
-    log: str | None
 
 
 class Bash(TypedDict):
@@ -193,7 +166,7 @@ class Log(TypedDict):
     fields: dict
 
 
-Moment = User | Words | Eval | Tool | Look | Llm | Job | Bash | Execution | Frame | Client | Turn | Log
+Moment = User | Words | Tool | Look | Llm | Bash | Execution | Frame | Client | Turn | Log
 
 
 class Run(TypedDict):
@@ -296,42 +269,22 @@ def blob_name(base64_text: str) -> str:
     return hashlib.sha256(base64_text.encode()).hexdigest()
 
 
-def _image_look(at: int, image: dict, via: str, label: str) -> Look:
-    return {"kind": "look", "at": at, "image": blob_name(image["data"]), "via": via, "label": label}
+def _image_look(at: int, image: dict, via: str, label: str, call: str) -> Look:
+    return {"kind": "look", "at": at, "image": blob_name(image["data"]), "via": via, "label": label, "call": call}
 
 
 def _tool_moments(call: dict, result: dict) -> list[Moment]:
     content = result["content"]
     text = _text_of(content)
-    at, end = call["at"], result["timestamp"]
-    if call["name"] == "repl_eval":
-        args = call["arguments"]
-        moment: Eval = {
-            "kind": "eval",
-            "at": at,
-            "end": end,
-            "code": args.get("code", ""),
-            "takeControl": bool(args.get("takeControl")),
-            "ok": not result["isError"],
-            "result": text,
-        }
-        try:
-            report = json.loads(text)
-        except json.JSONDecodeError:
-            return [moment]
-        if isinstance(report, dict) and "ok" in report:
-            moment["ok"], moment["result"], moment["error"] = bool(report["ok"]), report.get("result"), report.get("error")
-            moment["logs"], moment["elapsedMs"] = report.get("logs") or [], report.get("elapsedMs")
-        return [moment]
+    end = result["timestamp"]
     images = [part for part in content if part["type"] == "image"]
-    if call["name"] == "view_image" and images:
-        return [_image_look(end, images[0], "view_image", text)]
-    tool: Tool = {"kind": "tool", "at": at, "end": end, "name": call["name"], "args": call["arguments"], "ok": not result["isError"], "result": text}
+    if legacy.shown_only(call) and images:
+        return [_image_look(end, images[0], call["name"], text, call["id"])]
+    args = call["arguments"]
+    tool: Tool = {"kind": "tool", "id": call["id"], "at": call["at"], "end": end, "name": call["name"], "args": args, "ok": legacy.ok(call, result, text), "result": text}
     if call["name"] == "parallel":
         return [tool, *_batch_moments(call, content, end)]
-    if call["name"] == "read":
-        return [tool, *(_image_look(end, image, "read", call["arguments"].get("path", "")) for image in images)]
-    return [tool]
+    return [tool, *(_image_look(end, image, call["name"], str(args.get("path", "")), call["id"]) for image in images)]
 
 
 BATCH_HEADER = re.compile(r"^\[(\d+)\] (\S+)( \(error\))?\n$")  # the text block `parallel` puts before each nested call's result
@@ -339,7 +292,7 @@ BATCH_HEADER = re.compile(r"^\[(\d+)\] (\S+)( \(error\))?\n$")  # the text block
 
 def _batch_moments(call: dict, content: list[dict], end: int) -> list[Moment]:
     """The calls a `parallel` call made, in call order, each with its arguments and the part of the result that is its own."""
-    uses = call["arguments"].get("tool_uses") or []
+    uses = call["arguments"].get("tool_uses")
     parts: dict[int, tuple[bool, list[dict]]] = {}
     current: list[dict] | None = None
     for part in content:
@@ -350,12 +303,12 @@ def _batch_moments(call: dict, content: list[dict], end: int) -> list[Moment]:
         elif current is not None:
             current.append(part)
     moments: list[Moment] = []
-    for index, use in enumerate(uses):
+    for index, use in enumerate(uses if isinstance(uses, list) else []):  # a model can send the list as a string, which `parallel` refuses
         ok, own = parts.get(index, (False, []))
-        name, args = use.get("recipient_name", "?"), use.get("parameters") or {}
-        moments.append({"kind": "tool", "at": call["at"], "end": end, "name": name, "args": args, "ok": ok, "result": _text_of(own), "batch": call["id"], "index": index})
-        if name == "read":
-            moments.extend(_image_look(end, image, "read", args.get("path", "")) for image in own if image["type"] == "image")
+        name, args = (use.get("recipient_name", "?"), use.get("parameters") or {}) if isinstance(use, dict) else ("?", {})
+        nested = f"{call['id']}.{index}"
+        moments.append({"kind": "tool", "id": nested, "at": call["at"], "end": end, "name": name, "args": args, "ok": ok, "result": _text_of(own), "batch": call["id"], "index": index})
+        moments.extend(_image_look(end, image, name, str(args.get("path", "")), nested) for image in own if image["type"] == "image")
     return moments
 
 
@@ -365,6 +318,8 @@ def read_session(path: Path) -> list[Moment]:
         return []
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'entries'").fetchone() is None:  # a run that just started has not made its tables yet
+            return []
         rows = db.execute(
             "SELECT record FROM entries WHERE conversation_id = (SELECT min(id) FROM conversations WHERE owner_conversation_id IS NULL) ORDER BY id"
         ).fetchall()
@@ -460,7 +415,7 @@ def read_trace(path: Path, blobs: Path) -> list[Moment]:
                 }
             )
         elif span["kind"] == "model-call":
-            images = attrs.get("imageBlobs", attrs.get("frameBlobs", []))  # runs before 2026-10-23 named them frameBlobs
+            images = legacy.image_blobs(attrs)
             at = ms(span["start"])
             moments.append(
                 {
@@ -478,33 +433,10 @@ def read_trace(path: Path, blobs: Path) -> list[Moment]:
                 }
             )
             moments.extend(
-                {"kind": "look", "at": at, "image": image, "via": span["name"], "label": f"{span['name']} image {i + 1} of {len(images)}"}
+                {"kind": "look", "at": at, "image": image, "via": span["name"], "label": f"{span['name']} image {i + 1} of {len(images)}", "call": None}
                 for i, image in enumerate(images)
             )
     return [*moments, *executions.values()]
-
-
-def _job_moment(job: dict, blobs: Path) -> Job:
-    def stream(name: str) -> str | None:
-        return _blob_text(blobs, (job.get(name) or {}).get("sha256"))
-
-    return {
-        "kind": "job",
-        "at": ms(job["startedAt"]),
-        "end": ms(job["endedAt"]) if job.get("endedAt") else None,
-        "job": job["job"],
-        "program": job.get("program"),
-        "state": job.get("state"),
-        "endReason": job.get("endReason"),
-        "source": _blob_text(blobs, job.get("sourceHash")),
-        "stdout": stream("stdout"),
-        "stderr": stream("stderr"),
-        "log": stream("log"),
-    }
-
-
-def read_jobs(jobs: Path, blobs: Path) -> list[Moment]:
-    return [_job_moment(json.loads(path.read_text()), blobs) for path in sorted(jobs.glob("*.json"))] if jobs.is_dir() else []
 
 
 LOG_CHARS = 200_000  # the most of a bash command's log the page gets, from its end
@@ -573,6 +505,22 @@ def read_client_frames(client_frames: Path) -> list[Moment]:
     return [{"kind": "client", "at": line["at"], "image": line["file"]} for line in read_jsonl(client_frames / "index.jsonl")]
 
 
+def _join_bash(tools: list[Tool], commands: list[Bash]) -> None:
+    """Names on each `bash` call the command it started: the first unclaimed one with its command that started after the call."""
+    free = list(commands)
+    for tool in sorted((m for m in tools if m["name"] == "bash"), key=lambda m: m["at"]):
+        found = next((c for c in free if c["command"] == tool["args"].get("command") and c["at"] >= tool["at"]), None)
+        if found is not None:
+            tool["bash"] = found["id"]
+            free.remove(found)
+
+
+def ended_at(manifest: dict) -> int | None:
+    """When the run ended: its end time, or for an interrupted run the time `reconcile` settled it."""
+    ended = manifest.get("endedAt") or ((manifest.get("outcome") or {}).get("interrupted") or {}).get("reconciledAt")
+    return ms(ended) if ended else None
+
+
 def read_run(run_dir: Path, eval_dir: Path) -> Run:
     records = run_dir / "records"
     manifest = read_json(records / "manifest.json")
@@ -585,11 +533,12 @@ def read_run(run_dir: Path, eval_dir: Path) -> Run:
     for moment in traced:
         if moment["kind"] == "execution":
             moment["bash"] = by_span.get(moment["claimedParent"] or "")
+    session = read_session(records / "session.sqlite")
+    _join_bash([m for m in session if m["kind"] == "tool"], commands)
     moments = [
-        *read_session(records / "session.sqlite"),
+        *session,
         *traced,
         *commands,
-        *read_jobs(records / "jobs", blobs),
         *read_frames(blobs),
         *read_client_frames(eval_dir / "client-frames"),
     ]
@@ -597,7 +546,7 @@ def read_run(run_dir: Path, eval_dir: Path) -> Run:
     return {
         "id": run_dir.name,
         "startedAt": started_at,
-        "endedAt": ms(manifest["endedAt"]) if manifest.get("endedAt") else None,
+        "endedAt": ended_at(manifest),
         "status": manifest["status"],
         "objective": manifest.get("objective"),
         "model": main.get("model"),
@@ -610,7 +559,7 @@ def read_run(run_dir: Path, eval_dir: Path) -> Run:
 
 def version(run_dir: Path, eval_dir: Path) -> str:
     """Changes whenever a file the run is read from changes, so a live run can be polled cheaply."""
-    paths = [run_dir / "records" / name for name in ("manifest.json", "session.sqlite", "session.sqlite-wal", "jobs", "bash", "blobs")]
+    paths = [run_dir / "records" / name for name in ("manifest.json", "session.sqlite", "session.sqlite-wal", "bash", "blobs")]
     paths += [run_dir / "control" / "trace.jsonl", eval_dir / "result.json", eval_dir / "client-frames" / "index.jsonl", eval_dir / "server.jsonl"]
     stamps = [f"{path.stat().st_mtime_ns}:{path.stat().st_size}" if path.exists() else "-" for path in paths]
     return hashlib.sha256("|".join(stamps).encode()).hexdigest()[:16]

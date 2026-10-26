@@ -1,7 +1,7 @@
 // A plain top-down grid of block coordinates for the run viewer's evaluator maps: x grows east (right), z grows south (down).
 import type { Region } from './run.ts';
 
-const LABEL_EVERY = 8, MIN_SPAN = 16;
+const LABEL_EVERY = 8, MIN_SPAN = 16, LABEL_PX = 28;
 
 export interface Point {
   x: number;
@@ -23,6 +23,15 @@ export interface ArenaMap {
   x: (bx: number) => number;
   z: (bz: number) => number;
   toBlock: (px: number, py: number) => Point;
+}
+
+const STILL_BLOCKS = 1;
+
+/** Where the feet stayed when no sample is a block or more from the first; null when they moved or there are none. */
+export function stillAt(points: readonly Point[]): Point | null {
+  const first = points[0];
+
+  return first && points.every(p => Math.abs(p.x - first.x) < STILL_BLOCKS && Math.abs(p.z - first.z) < STILL_BLOCKS) ? first : null;
 }
 
 export function bounds(regions: readonly Region[], points: readonly Point[]): Box {
@@ -64,6 +73,7 @@ export function frame(canvas: HTMLCanvasElement, box: Box): ArenaMap {
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = '#0e0e12'; ctx.fillRect(map.x(box.x0), map.z(box.z0), cell * (box.x1 - box.x0), cell * (box.z1 - box.z0));
   ctx.font = '10px ui-monospace, Menlo, monospace'; ctx.fillStyle = '#85858e';
+  const labelEvery = LABEL_EVERY * 2 ** Math.max(0, Math.ceil(Math.log2(LABEL_PX / (cell * LABEL_EVERY))));
 
   for (let x = box.x0; x <= box.x1; x++) {
     const major = x % LABEL_EVERY === 0;
@@ -71,7 +81,7 @@ export function frame(canvas: HTMLCanvasElement, box: Box): ArenaMap {
     if (!major && cell < 5) continue;
     ctx.strokeStyle = major ? '#2a2a33' : '#17171d'; ctx.beginPath(); ctx.moveTo(map.x(x), map.z(box.z0)); ctx.lineTo(map.x(x), map.z(box.z1)); ctx.stroke();
 
-    if (major && x !== box.x0) { ctx.textAlign = 'center'; ctx.fillText(String(x), map.x(x), map.z(box.z0) - 6); }
+    if (x % labelEvery === 0 && x !== box.x0) { ctx.textAlign = 'center'; ctx.fillText(String(x), map.x(x), map.z(box.z0) - 6); }
   }
 
   for (let z = box.z0; z <= box.z1; z++) {
@@ -80,7 +90,7 @@ export function frame(canvas: HTMLCanvasElement, box: Box): ArenaMap {
     if (!major && cell < 5) continue;
     ctx.strokeStyle = major ? '#2a2a33' : '#17171d'; ctx.beginPath(); ctx.moveTo(map.x(box.x0), map.z(z)); ctx.lineTo(map.x(box.x1), map.z(z)); ctx.stroke();
 
-    if (major && z !== box.z0) { ctx.textAlign = 'right'; ctx.fillText(String(z), map.x(box.x0) - 4, map.z(z) + 3); }
+    if (z % labelEvery === 0 && z !== box.z0) { ctx.textAlign = 'right'; ctx.fillText(String(z), map.x(box.x0) - 4, map.z(z) + 3); }
   }
 
   ctx.textAlign = 'right'; ctx.fillStyle = '#c792ea'; ctx.fillText('z╲x', map.x(box.x0) - 4, map.z(box.z0) - 6);

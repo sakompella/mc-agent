@@ -1,61 +1,45 @@
 import * as ArenaMap from './arena-map.ts';
-import { codeHTML, esc } from './code-display.ts';
-import { CODE, type Code, codePane } from './code-pane.ts';
+import { esc } from './code-display.ts';
 import { byId, fetchJson, within } from './dom.ts';
 import { papercutHTML } from './papercut-list.ts';
-import { statusText, summaryHTML } from './summaries.ts';
+import { scale, type Scale } from './scale.ts';
+import { shownAt } from './shown.ts';
+import { clockText, stepHTML } from './step-view.ts';
+import { steps } from './steps.ts';
+import { statusText, storyHTML } from './summaries.ts';
 import type { Box } from './arena-map.ts';
-import type { Bash, Json, Kind, Moment, MomentOf, Papercut, Run, RunSummary, Summaries, Summary } from './run.ts';
+import type { Kind, Moment, MomentOf, Papercut, Run, RunSummary, Summaries } from './run.ts';
 
-const who = byId('who', HTMLButtonElement), picker = byId('picker', HTMLDivElement), words = byId('words', HTMLDivElement);
+const who = byId('who', HTMLButtonElement), picker = byId('picker', HTMLDivElement), stepsPane = byId('steps', HTMLDivElement);
 
-const code = byId('code', HTMLDivElement), out = byId('out', HTMLPreElement), codemeta = byId('codemeta', HTMLSpanElement);
+const img = byId('img', HTMLImageElement), nopic = byId('nopic', HTMLSpanElement), cap = byId('cap', HTMLSpanElement), inset = byId('inset', HTMLDivElement), frame = byId('frame', HTMLDivElement);
 
-const img = byId('img', HTMLImageElement), nopic = byId('nopic', HTMLSpanElement), cap = byId('cap', HTMLSpanElement), inset = byId('inset', HTMLDivElement);
+const evalrow = byId('evalrow', HTMLDivElement), evalfacts = byId('evalfacts', HTMLDivElement), pathbox = byId('pathbox', HTMLDivElement);
 
-const client = byId('client', HTMLDivElement), views = byId('views', HTMLDivElement), track = byId('track', HTMLDivElement);
+const pathCanvas = byId('path', HTMLCanvasElement), pathkey = byId('pathkey', HTMLDivElement);
 
-const pathCanvas = byId('path', HTMLCanvasElement), pathpane = byId('pathpane', HTMLElement), pathkey = byId('pathkey', HTMLDivElement);
+const tracks = byId('tracks', HTMLDivElement), agentlane = byId('agentlane', HTMLDivElement), evallane = byId('evallane', HTMLDivElement), outcome = byId('outcome', HTMLSpanElement);
 
-const tabs = byId('tabs', HTMLSpanElement), intentPane = byId('intent', HTMLDivElement), storyPane = byId('story', HTMLDivElement), papercutPane = byId('papercuts', HTMLDivElement), summeta = byId('summeta', HTMLSpanElement);
+const tabs = byId('tabs', HTMLSpanElement), storyPane = byId('story', HTMLDivElement), looksPane = byId('looks', HTMLDivElement), papercutPane = byId('papercuts', HTMLDivElement), summeta = byId('summeta', HTMLSpanElement);
 
 const play = byId('play', HTMLButtonElement), speed = byId('speed', HTMLSelectElement), lives = byId('lives', HTMLDivElement), live = byId('live', HTMLSpanElement);
-
-const clockText = (ms: number): string => {
-  const s = Math.max(0, Math.floor(ms / 1000));
-
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
 
 const frameUrl = (run: Run, name: string): string => `/api/runs/${encodeURIComponent(run.id)}/frames/${name}`;
 
 const clientFrameUrl = (run: Run, name: string): string => `/api/runs/${encodeURIComponent(run.id)}/client-frames/${name}`;
 
-const summarize = (v: Json | undefined): string => v == null ? '' : v instanceof Object ? JSON.stringify(v, null, 1) : String(v);
+let run: Run | null = null, etag: string | null = null, t = 0, playing = false, following = false, showClient = false, lastImage: string | null = null, picked: string | null = null;
 
-const firstLine = (text: string): string => text.split('\n')[0] ?? '';
+let timeline: Scale = scale(0, 1, []), stepNodes: HTMLElement[] = [], lookNodes: HTMLElement[] = [], shownStep: HTMLElement | null | undefined;
 
-let run: Run | null = null, etag: string | null = null, t = 0, playing = false, following = false, lastFrameAt: number | null = null, lastClientAt: number | null = null;
+/** When the run ends on the page: now while it runs, else its end, or its last moment if it has no end or a moment came after. */
+function end(r: Run): number {
+  const last = r.moments.at(-1)?.at ?? r.startedAt;
 
-const journal: HTMLElement[] = [];
-
-const isOneOf = <K extends Kind>(m: Moment, kinds: readonly K[]): m is MomentOf<K> => kinds.some(kind => kind === m.kind);
-
-function end(r: Run): number { return r.endedAt ?? Math.max(Date.now(), r.moments.at(-1)?.at ?? r.startedAt); }
-
-function lastBefore<K extends Kind>(r: Run, kinds: readonly K[], at: number): MomentOf<K> | null {
-  let found: MomentOf<K> | null = null;
-
-  for (const m of r.moments) {
-    if (m.at > at) break;
-
-    if (isOneOf(m, kinds)) found = m;
-  }
-
-  return found;
+  return r.status === 'running' ? Math.max(Date.now(), last) : Math.max(r.endedAt ?? last, last);
 }
 
-function before<K extends Kind>(r: Run, kind: K, at: number): MomentOf<K>[] { return r.moments.filter((m): m is MomentOf<K> => isOneOf(m, [kind]) && m.at <= at); }
+const firstAfter = <K extends Kind>(r: Run, kind: K, at: number): MomentOf<K> | undefined => r.moments.find((m): m is MomentOf<K> => m.kind === kind && m.at > at);
 
 async function showPicker(): Promise<void> {
   const runs = await fetchJson<RunSummary[]>('/api/runs');
@@ -65,7 +49,7 @@ async function showPicker(): Promise<void> {
     const result = r.done ? `done ${clockText((r.timeToDoneS ?? 0) * 1000)}` : r.end ?? '';
 
     return `<tr class="run${run && r.id === run.id ? ' on' : ''}" data-id="${esc(r.id)}"><td>${new Date(r.startedAt).toLocaleString()}</td><td class="id">${esc(r.id)}</td>
-      <td>${esc(r.task ?? r.objective ?? '')}</td><td>${esc(r.set ?? '')}</td><td>${size}</td><td>${r.status === 'running' ? '<span class="lv">LIVE</span>' : esc(result)}</td></tr>`;
+      <td>${esc(r.task ?? r.objective ?? '')}</td><td>${esc(r.set ?? '')}</td><td>${size}</td><td>${r.status === 'running' ? '<span class="lv">LIVE</span>' : esc(result || r.status)}</td></tr>`;
   }).join('');
 
   picker.innerHTML = `<table><tr><th>STARTED</th><th>RUN</th><th>TASK</th><th>SET</th><th>FRAME</th><th>RESULT</th></tr>${rows}</table>`;
@@ -82,7 +66,7 @@ picker.onclick = e => {
 
 async function openRun(id: string, atSeconds: number | null): Promise<void> {
   const url = new URL(location.href); url.searchParams.set('run', id); url.searchParams.delete('t'); history.replaceState(null, '', url);
-  run = null; etag = null; playing = false; summaries = null; shownSummaries = null; shownPapercuts = null;
+  run = null; etag = null; playing = false; summaries = null; shownSummaries = null; shownPapercuts = null; showClient = false;
   const opened = await load(id);
   void loadSummaries(id);
   void loadPapercuts(id);
@@ -104,73 +88,105 @@ async function load(id: string): Promise<Run> {
   return fresh;
 }
 
+function buildRun(r: Run): void {
+  within(who, '.t', HTMLSpanElement).textContent = r.objective ?? r.id;
+  const size = r.frameSize ? `${r.frameSize.width}×${r.frameSize.height}` : '';
+  within(who, '.m', HTMLSpanElement).textContent = [r.id, r.model, r.set, size].filter(Boolean).join(' · ') + ' ▾';
+  const badge = byId('badge', HTMLSpanElement);
+  badge.textContent = r.status === 'running' ? 'LIVE' : 'REPLAY';
+  badge.className = r.status === 'running' ? 'live' : 'replay';
+  const list = steps(r), unfolded = unfoldedSteps(), scrolled = stepsPane.scrollTop, current = shownStep?.dataset.key;
+  stepsPane.innerHTML = list.length ? list.map(s => stepHTML(r, s)).join('') : '<p class="none">No steps yet.</p>';
+  stepNodes = [...stepsPane.querySelectorAll<HTMLElement>(':scope > .step')];
+  unfold(unfolded);
+  stepsPane.scrollTop = scrolled;
+  shownStep = current === undefined ? undefined : stepNodes.find(n => n.dataset.key === current);
+  applyCallLines();
+  const looks = r.moments.filter(m => m.kind === 'look');
+  looksPane.innerHTML = looks.length
+    ? looks.map(m => `<figure data-at="${m.at}" data-image="${m.image}"><img loading="lazy" alt="" src="${frameUrl(r, m.image)}"><figcaption>${clockText(m.at - r.startedAt)} · ${esc(m.label || m.via)}</figcaption></figure>`).join('')
+    : '<p class="none">The agent never looked at the game in this run.</p>';
+  lookNodes = [...looksPane.querySelectorAll<HTMLElement>('figure')];
+  within(tabs, '[data-tab=looks]', HTMLButtonElement).textContent = looks.length ? `Looks ${looks.length}` : 'Looks';
+  buildLanes(r);
+  buildEvaluator(r);
+}
+
+/** The folds open in each step, by the step's key: -1 for the step itself, else the index of the fold within it. */
+function unfoldedSteps(): Map<string, number[]> {
+  return new Map(stepNodes.flatMap(n => {
+    const open = [n, ...n.querySelectorAll('details')].flatMap((d, i) => d instanceof HTMLDetailsElement && d.open ? [i - 1] : []);
+
+    return open.length && n.dataset.key ? [[n.dataset.key, open] as const] : [];
+  }));
+}
+
+function unfold(unfolded: ReadonlyMap<string, readonly number[]>): void {
+  for (const n of stepNodes) {
+    const folds = [n, ...n.querySelectorAll('details')];
+
+    for (const i of unfolded.get(n.dataset.key ?? '') ?? []) {
+      const d = folds[i + 1];
+
+      if (d instanceof HTMLDetailsElement) d.open = true;
+    }
+  }
+}
+
+const pct = (at: number): string => `${timeline.pos(at) * 100}%`;
+
+function buildLanes(r: Run): void {
+  const ev = r.evaluator, deaths = ev?.track?.deaths ?? [];
+  const finish = end(r), until = (m: Moment): number => 'end' in m ? m.end ?? (r.status === 'running' ? finish : m.at) : m.at;
+  const activity = [...r.moments.flatMap(m => m.kind === 'client' ? [] : [[m.at, until(m)] as const]), ...[...ev?.milestones.map(ms => ms.at) ?? [], ...deaths].map(at => [at, at] as const)];
+  timeline = scale(r.startedAt, finish, activity);
+  const ticks: string[] = [];
+
+  for (const m of r.moments) {
+    const cls = m.kind === 'turn' ? 'tick' : m.kind === 'user' ? 'tick user' : m.kind === 'look' ? 'tick look' : m.kind === 'bash' || m.kind === 'execution' ? 'tick code' : null;
+
+    if (cls) ticks.push(`<div class="${cls}" style="left:${pct(m.at)}" title="${clockText(m.at - r.startedAt)} ${m.kind}"></div>`);
+  }
+
+  agentlane.innerHTML = ticks.join('');
+  tracks.querySelectorAll('.fold').forEach(n => n.remove());
+  tracks.insertAdjacentHTML('afterbegin', timeline.folds.map(f => `<div class="fold" style="left:${pct(f.start)};width:calc(${pct(f.end)} - ${pct(f.start)})" title="nothing happened for ${clockText(f.end - f.start)}">idle ${clockText(f.end - f.start)}</div>`).join(''));
+  const clients = r.moments.filter(m => m.kind === 'client'), first = clients[0], last = clients.at(-1);
+  const strip = first && last ? `<div class="clients" style="left:${pct(first.at)};width:calc(${pct(last.at)} - ${pct(first.at)})" title="client frames the evaluator recorded"></div>` : '';
+  let previous = -1, low = false;
+
+  const marks = (ev?.milestones ?? []).map(ms => {
+    const at = timeline.pos(ms.at);
+    low = at - previous < 0.08 ? !low : false; previous = at;
+
+    return `<div class="mark${low ? ' low' : ''}" style="left:${pct(ms.at)}" title="${clockText(ms.at - r.startedAt)} ${esc(ms.name)}">${esc(ms.name.replaceAll('_', ' '))}</div>`;
+  });
+
+  const deathMarks = deaths.map(at => `<div class="died" style="left:${pct(at)}" title="died at ${clockText(at - r.startedAt)}">✕</div>`);
+  evallane.innerHTML = strip + marks.join('') + deathMarks.join('');
+  evallane.hidden = byId('evallbl', HTMLSpanElement).hidden = !ev && !clients.length;
+  outcome.className = ev?.done ? 'done' : '';
+  outcome.textContent = !ev ? '' : ev.done ? `done in ${clockText((ev.timeToDoneS ?? 0) * 1000)}` : `${ev.end === 'time' ? 'out of time' : ev.end} at ${clockText(ev.runS * 1000)}`;
+}
+
 let pathBox: Box | null = null, pathDrawnAt: number | null = null, pathMap: ArenaMap.ArenaMap | null = null;
 
 const JUMP_BLOCKS = 4;  // a longer step between samples is a teleport (a respawn), not walking, so the line breaks there
 
-function buildRun(r: Run): void {
-  const ev = r.evaluator;
-  within(who, '.t', HTMLSpanElement).textContent = r.id;
-  const size = r.frameSize ? `${r.frameSize.width}x${r.frameSize.height}` : '';
-  within(who, '.m', HTMLSpanElement).textContent = [r.objective, r.model, r.set, size].filter(Boolean).join(' · ') + ' ▾';
-  const badge = byId('badge', HTMLSpanElement);
-  badge.textContent = r.status === 'running' ? 'LIVE' : 'REPLAY';
-  badge.className = r.status === 'running' ? 'live' : 'replay';
-  journal.length = 0;
-  words.innerHTML = '';
-
-  for (const m of r.moments) {
-    const node = wordNode(m);
-
-    if (!node) continue;
-    node.dataset.at = String(m.at); node.hidden = true;
-    const time = document.createElement('span'); time.className = 'tm'; time.textContent = clockText(m.at - r.startedAt);
-    node.prepend(time);
-    words.append(node); journal.push(node);
-  }
-
-  const span = end(r) - r.startedAt;
-  const pos = (at: number): string => `${Math.min(100, Math.max(0, (at - r.startedAt) / span * 100))}%`;
-  track.querySelectorAll('.tick, .mark, .clients').forEach(n => n.remove());
-
-  const add = (cls: string, at: number, text?: string): void => {
-    const n = document.createElement('div'); n.className = cls; n.style.left = pos(at);
-
-    if (text) n.textContent = text;
-    n.title = clockText(at - r.startedAt) + (text ? ` ${text}` : ''); track.append(n);
-  };
-
-  for (const m of r.moments) {
-    if (m.kind === 'turn') add('tick', m.at);
-    else if (m.kind === 'look') add('tick look', m.at);
-    else if (isOneOf(m, CODE)) add('tick code', m.at);
-  }
-
-  const clients = r.moments.filter(m => m.kind === 'client');
-  const first = clients[0], last = clients.at(-1);
-  client.hidden = !clients.length; views.classList.toggle('two', clients.length > 0);
-
-  if (first && last) {
-    const strip = document.createElement('div'); strip.className = 'clients'; strip.title = 'client frames the evaluator recorded';
-    strip.style.left = pos(first.at); strip.style.width = `calc(${pos(last.at)} - ${pos(first.at)})`; track.append(strip);
-  }
-
-  let lastMark = -1;
-
-  for (const ms of ev?.milestones ?? []) {
-    const at = (ms.at - r.startedAt) / span;
-    add(`mark${at > 0.9 ? ' end' : ''}${at - lastMark < 0.08 ? ' low' : ''}`, ms.at, ms.name.replaceAll('_', ' '));
-    lastMark = at - lastMark < 0.08 ? -1 : at;
-  }
-
-  byId('evaluator', HTMLDivElement).hidden = !ev;
-  const positions = ev?.track;
-  pathpane.hidden = !positions;
-  within(document, 'main', HTMLElement).classList.toggle('mapped', !!positions);
-  pathBox = positions ? ArenaMap.bounds([], positions.samples) : null;
+function buildEvaluator(r: Run): void {
+  const ev = r.evaluator, positions = ev?.track, clients = r.moments.some(m => m.kind === 'client');
+  evalrow.hidden = !ev && !clients;
+  const still = positions ? ArenaMap.stillAt(positions.samples) : null;
+  const moved = positions && !still && positions.samples.length > 0;
+  pathbox.hidden = !moved;
+  pathBox = moved ? ArenaMap.bounds([], positions.samples) : null;
   pathDrawnAt = null;
 
-  if (positions) pathkey.innerHTML = `feet every ${positions.sampleS} s · ${positions.samples.length} samples<br><span class="start">● start</span> ■ end <span class="death">✕ death</span> <span class="ms">◆ milestone</span> ○ now · click to jump`;
+  if (moved) pathkey.innerHTML = `path · ${positions.samples.length} samples · <span class="start">● start</span> ■ end <span class="death">✕ death</span> <span class="ms">◆ milestone</span> ○ now`;
+  const facts = ev ? [ev.task, ev.set, ev.deaths == null ? null : `deaths ${ev.deaths}`, ev.leftRegionS == null ? null : `left the region at ${clockText(ev.leftRegionS * 1000)}`, ev.pausedS ? `paused ${ev.pausedS} s` : null] : [];
+  const stayed = still ? `Did not move: stayed at x ${Math.floor(still.x)}, z ${Math.floor(still.z)}.` : null;
+  const toggle = clients ? `<button id="clienttoggle" title="Show the client's own screen, which the evaluator recorded and the agent never saw">client screen</button>` : '';
+  evalfacts.innerHTML = `<span class="tag" title="Evaluator data: the agent never saw it">EVAL ONLY</span>${toggle}${[...facts, stayed].flatMap(f => f ? [`<span>${esc(String(f))}</span>`] : []).join('')}`;
 }
 
 function sampleAt(samples: readonly { at: number }[], at: number): number {
@@ -220,179 +236,54 @@ function renderPath(r: Run, at: number): void {
     if (s) draw(map.x(s.x), map.z(s.z));
   };
 
-  mark(0, (x, z) => { ctx.fillStyle = '#8fcf8a'; ctx.beginPath(); ctx.arc(x, z, 5, 0, 7); ctx.fill(); });
-  mark(samples.length - 1, (x, z) => { ctx.strokeStyle = '#f0f0f2'; ctx.lineWidth = 2; ctx.strokeRect(x - 5, z - 5, 10, 10); });
-  const labels: { x: number; y: number }[] = [];
+  mark(0, (x, z) => { ctx.fillStyle = '#8fcf8a'; ctx.beginPath(); ctx.arc(x, z, 4, 0, 7); ctx.fill(); });
+  mark(samples.length - 1, (x, z) => { ctx.strokeStyle = '#f0f0f2'; ctx.lineWidth = 2; ctx.strokeRect(x - 4, z - 4, 8, 8); });
 
   for (const ms of ev.milestones) mark(sampleAt(samples, ms.at), (x, z) => {
-    ctx.fillStyle = ms.at <= at ? '#c792ea' : '#5b4a6e'; ctx.beginPath(); ctx.moveTo(x, z - 6); ctx.lineTo(x + 5, z); ctx.lineTo(x, z + 6); ctx.lineTo(x - 5, z); ctx.fill();
-    let y = z + 3;
-
-    while (labels.some(l => Math.abs(l.x - x) < 90 && Math.abs(l.y - y) < 11)) y += 11;
-    labels.push({ x, y });
-    ctx.font = '10px ui-monospace, Menlo, monospace'; ctx.textAlign = 'left'; ctx.fillText(ms.name.replaceAll('_', ' '), x + 8, y);
+    ctx.fillStyle = ms.at <= at ? '#c792ea' : '#5b4a6e'; ctx.beginPath(); ctx.moveTo(x, z - 5); ctx.lineTo(x + 4, z); ctx.lineTo(x, z + 5); ctx.lineTo(x - 4, z); ctx.fill();
   });
 
   for (const death of positions.deaths) mark(sampleAt(samples, death), (x, z) => {
-    ctx.strokeStyle = '#e0564f'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x - 5, z - 5); ctx.lineTo(x + 5, z + 5); ctx.moveTo(x + 5, z - 5); ctx.lineTo(x - 5, z + 5); ctx.stroke();
+    ctx.strokeStyle = '#e0564f'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x - 4, z - 4); ctx.lineTo(x + 4, z + 4); ctx.moveTo(x + 4, z - 4); ctx.lineTo(x - 4, z + 4); ctx.stroke();
   });
-  mark(now, (x, z) => { ctx.fillStyle = '#f0f0f2'; ctx.strokeStyle = '#0b0b0d'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, z, 6, 0, 7); ctx.fill(); ctx.stroke(); });
+  mark(now, (x, z) => { ctx.fillStyle = '#f0f0f2'; ctx.strokeStyle = '#0b0b0d'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, z, 5, 0, 7); ctx.fill(); ctx.stroke(); });
 }
 
-/** The prompt a model call from code sent: the request's `prompt` when it is JSON with one, else the request as it is. */
-function promptOf(request: string | null): string | null {
-  try {
-    const parsed: { prompt?: string | null } | null = JSON.parse(request ?? 'null');
-
-    return parsed?.prompt ?? request;
-  } catch {
-    return request;
-  }
+function showImage(src: string): void {
+  if (lastImage !== src) { img.src = src; lastImage = src; }
 }
 
-function wordNode(m: Moment): HTMLElement | null {
-  const div = (cls: string, html = ''): HTMLDivElement => {
-    const n = document.createElement('div');
-    n.className = `w ${cls}`;
-    n.innerHTML = html;
+function renderFrame(r: Run, at: number): void {
+  frame.classList.toggle('client', showClient);
+  evalfacts.querySelector('#clienttoggle')?.classList.toggle('on', showClient);
 
-    return n;
-  };
+  if (showClient) {
+    const m = shownAt(r, ['client'], at), next = firstAfter(r, 'client', at);
+    img.hidden = cap.hidden = !m; nopic.hidden = !!m; inset.hidden = true;
+    nopic.textContent = next ? `No client frame yet. The first is at ${clockText(next.at - r.startedAt)}.` : 'No client frames in this run.';
 
-  const chip = (cls: string, text: string): string => `<span class="chip ${cls}" data-at="${m.at}">${esc(text)}</span>`;
-
-  const details = (summary: string, body: string): HTMLDetailsElement => {
-    const n = document.createElement('details'); n.className = 'w';
-    n.innerHTML = `<summary>${summary}</summary><pre>${esc(body)}</pre>`;
-
-    return n;
-  };
-
-  switch (m.kind) {
-    case 'user': {
-      const n = div('user');
-      n.append(m.text);
-
-      return n;
-    }
-
-    case 'words': return div(m.text ? '' : 'th', (m.thinking && m.text ? `<div class="w th">${esc(m.thinking)}</div>` : '') + esc(m.text || m.thinking));
-    case 'eval': return div('', chip(m.ok ? '' : 'fail', `repl_eval${m.takeControl ? ' (control)' : ''}: ${firstLine(m.code)}`));
-    case 'look': return div('', chip('look', `${m.via}: ${m.label}`));
-    case 'log': return div('', chip(m.level === 'error' ? 'fail' : '', `${m.level} ${m.event}`) + ` <span>${esc(m.execution ?? '')} ${esc(JSON.stringify(m.fields))}</span>`);
-    case 'job': return div('', chip(m.state === 'failed' ? 'fail' : '', `job ${m.program ?? m.job}: ${m.state}`));
-    case 'execution': return div('', chip('', `execution ${m.program ?? m.execution}${m.bash == null ? '' : ` · bash ${m.bash}`}`));
-    case 'tool': {
-      const n = details(chip(m.ok ? '' : 'fail', `${m.index == null ? '' : `[${m.index}] `}${m.name} ${JSON.stringify(m.args)}`), m.result);
-
-      if (m.batch != null) n.classList.add('nested');
-
-      return n;
-    }
-
-    case 'llm': return details(chip(m.status === 'ok' ? '' : 'fail', `${m.name} (${m.alias}): ${promptOf(m.prompt) ?? ''}`), m.answer ?? m.status);
-    case 'bash': case 'frame': case 'client': case 'turn': return null;
-  }
-}
-
-const STREAMS = ['stdout', 'stderr', 'log'] as const;
-
-const section = (label: string, text: string, cls = ''): string => `<span class="lbl">${label}</span>\n${cls ? `<span class="${cls}">${esc(text)}</span>` : esc(text)}`;
-
-function bashOutput(m: Bash): string[] {
-  const parts = m.status ? [section('ENDED', m.status, m.status === 'exit 0' ? '' : 'err')] : [];
-  const output = m.output ?? m.tail;
-
-  if (output) parts.push(section(m.output == null ? 'OUTPUT (TAIL)' : 'OUTPUT', output));
-
-  return parts;
-}
-
-function codeOutput(r: Run, m: Code): string[] {
-  switch (m.kind) {
-    case 'eval': {
-      const parts: string[] = [];
-
-      if (m.logs?.length) parts.push('<span class="lbl">LOGS</span>\n' + m.logs.map(l => `<span class="log">${esc(summarize(l))}</span>`).join('\n'));
-
-      if (m.error) parts.push(section('ERROR', summarize(m.error), 'err'));
-      parts.push(section('RESULT', summarize(m.result)));
-
-      return parts;
-    }
-
-    case 'job': {
-      const parts = m.endReason ? [section('ENDED', m.endReason, 'err')] : [];
-
-      for (const stream of STREAMS) {
-        const text = m[stream];
-
-        if (text) parts.push(section(stream.toUpperCase(), text));
-      }
-
-      return parts;
-    }
-
-    case 'bash': return bashOutput(m);
-    case 'execution': {
-      const command = r.moments.find((x): x is Bash => x.kind === 'bash' && x.id === m.bash);
-
-      return command ? [section(`BASH ${command.id}`, command.command), ...bashOutput(command)] : [];
-    }
-  }
-}
-
-/** The code a moment shows, and the code before it that it revises: the previous run of the same program, or the previous code of its kind. */
-function codeTitle(m: Code): string {
-  switch (m.kind) {
-    case 'eval': return `repl_eval${m.takeControl ? ' · takeControl' : ''}`;
-    case 'job': return `job ${esc(m.program ?? m.job)}`;
-    case 'bash': return `bash ${m.id}${m.mode === 'async' ? ' · async' : ''}`;
-    case 'execution': return `execution ${esc(m.execution)} · ${esc(m.program ?? '?')}${m.bash == null ? '' : ` · bash ${m.bash}`}`;
-  }
-}
-
-/** The moment and code the pane shows now, so it is drawn again only when either changes, as when an execution's source arrives. */
-let shownCode: string | null = null;
-
-function renderCode(r: Run, at: number): void {
-  const pane = codePane(r, at);
-
-  if (!pane) {
-    code.innerHTML = ''; out.textContent = ''; codemeta.textContent = ''; shownCode = null;
+    if (!m) return;
+    showImage(clientFrameUrl(r, m.image));
+    cap.className = 'client'; cap.textContent = `EVAL ONLY · the client's own screen · ${clockText(m.at - r.startedAt)}`;
 
     return;
   }
 
-  const { moment: m, running, status } = pane;
-  const key = `${m.kind} ${m.at}\0${pane.text}\0${pane.previous ?? ''}`;
-
-  if (shownCode !== key) {
-    code.innerHTML = codeHTML(pane.text, pane.previous ?? undefined);
-    shownCode = key;
-  }
-
-  const took = m.end != null ? ` · ${((m.end - m.at) / 1000).toFixed(1)} s` : '';
-  const good = ['ok', 'running', 'done', 'ended', 'exit 0', 'finished'].includes(status);
-  codemeta.innerHTML = `${codeTitle(m)} ${pane.index + 1}/${pane.count} · <span class="${good ? 'ok' : 'bad'}">${esc(status)}</span>${took}`;
-  out.innerHTML = (running ? ['<span class="lbl">RUNNING</span>'] : codeOutput(r, m)).join('\n\n');
-}
-
-function renderView(r: Run, at: number): void {
-  const m = lastBefore(r, ['look', 'frame'], at);
-  nopic.hidden = !!m; img.hidden = !m; cap.hidden = !m;
+  const m = shownAt(r, ['look', 'frame'], at, picked);
+  img.hidden = cap.hidden = !m; nopic.hidden = !!m;
 
   if (!m) {
     inset.hidden = true;
+    const next = firstAfter(r, 'look', at);
+    nopic.textContent = next ? `No look yet: the agent has not seen the game at ${clockText(at - r.startedAt)}. First look at ${clockText(next.at - r.startedAt)}.` : 'The agent never looked at the game in this run.';
 
     return;
   }
 
-  if (lastFrameAt !== m.at) { img.src = frameUrl(r, m.image); lastFrameAt = m.at; }
-
-  const look = m.kind === 'look' ? m : lastBefore(r, ['look'], at);
+  showImage(frameUrl(r, m.image));
+  const look = m.kind === 'look' ? m : shownAt(r, ['look'], at, picked);
   cap.className = m.kind === 'look' ? 'look' : '';
-  cap.textContent = m.kind === 'look' ? `the agent looked at this · ${m.via}${m.via === 'read' ? ` ${m.label}` : ''}` : `newest observed frame · ${clockText(m.at - r.startedAt)} · the model did not see it`;
+  cap.textContent = m.kind === 'look' ? `SEEN BY THE AGENT · ${clockText(m.at - r.startedAt)} · ${m.via} ${m.label}` : `observed, not shown to the model · ${clockText(m.at - r.startedAt)}`;
   inset.hidden = m.kind === 'look' || !look;
 
   if (look && m.kind !== 'look') {
@@ -402,81 +293,68 @@ function renderView(r: Run, at: number): void {
   }
 }
 
-function renderClient(r: Run, at: number): void {
-  const m = lastBefore(r, ['client'], at), clientImg = within(client, 'img', HTMLImageElement);
-  clientImg.hidden = !m; within(client, '.nopic', HTMLSpanElement).hidden = !!m;
+/** Steps after the playhead are dimmed and the one it is at is marked and kept in view. */
+function renderSteps(at: number): void {
+  const now = stepNodes.findLast(n => Number(n.dataset.at) <= at) ?? null;
 
-  if (m && lastClientAt !== m.at) { clientImg.src = clientFrameUrl(r, m.image); lastClientAt = m.at; }
+  if (now === shownStep) return;
+  shownStep = now;
 
-  within(client, '.cap span', HTMLSpanElement).textContent = m ? clockText(m.at - r.startedAt) : '';
+  for (const n of stepNodes) { n.classList.toggle('future', Number(n.dataset.at) > at); n.classList.toggle('now', n === now); }
+
+  now?.scrollIntoView({ block: 'nearest' });
 }
 
-function renderWords(at: number): void {
-  const atBottom = words.scrollHeight - words.scrollTop - words.clientHeight < 40;
-  let changed = false;
+function renderLooks(r: Run, at: number): void {
+  const look = shownAt(r, ['look'], at, picked);
 
-  for (const node of journal) {
-    const hide = Number(node.dataset.at) > at;
-
-    if (node.hidden !== hide) { node.hidden = hide; changed = true; }
-  }
-
-  if (changed && (atBottom || playing || following)) words.scrollTop = words.scrollHeight;
+  for (const n of lookNodes) { n.classList.toggle('future', Number(n.dataset.at) > at); n.classList.toggle('on', look != null && Number(n.dataset.at) === look.at && n.dataset.image === look.image); }
 }
 
-function doing(m: MomentOf<'eval' | 'job' | 'bash' | 'execution' | 'tool' | 'look' | 'llm' | 'words'>): string {
-  switch (m.kind) {
-    case 'words': return firstLine(m.text || m.thinking);
-    case 'eval': return 'repl_eval ' + firstLine(m.code);
-    case 'bash': return 'bash ' + firstLine(m.command);
-    case 'tool': case 'llm': return m.name;
-    case 'look': return m.via;
-    case 'job': case 'execution': return m.program ?? m.kind;
-  }
-}
+const thousands = (n: number): string => n < 1000 ? String(n) : `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
 
+/** Turns, model calls from code, tokens and spend up to the playhead. Cache reads and writes are counted apart; a spend of 0 is a route priced at 0, so it is not shown. */
 function renderStats(r: Run, at: number): void {
-  const spent = [...before(r, 'turn', at), ...before(r, 'llm', at)];
-  const turns = before(r, 'turn', at).length, calls = before(r, 'llm', at).length;
-  const cost = spent.reduce((sum, m) => sum + (m.cost || 0), 0);
-  const tokens = spent.reduce((sum, m) => sum + Object.values(m.tokens || {}).reduce((a, b) => a + b, 0), 0);
-  byId('stats', HTMLDivElement).innerHTML = `<span>turns <b>${turns}</b></span><span>model calls <b>${calls}</b></span><span>tokens <b>${(tokens / 1000).toFixed(0)}k</b></span><span>spend <b>$${cost.toFixed(2)}</b></span>`;
-  const now = lastBefore(r, ['eval', 'job', 'bash', 'execution', 'tool', 'look', 'llm', 'words'], at);
-  byId('doing', HTMLDivElement).textContent = now ? `${clockText(now.at - r.startedAt)} ${doing(now)}` : '';
-}
+  let turns = 0, calls = 0, input = 0, output = 0, cached = 0, cost = 0;
 
-function renderEvaluator(r: Run, at: number): void {
-  const ev = r.evaluator;
+  for (const m of r.moments) {
+    if (m.at > at) break;
 
-  if (!ev) return;
-  const milestones = ev.milestones.map(ms => `<span class="ms${ms.at <= at ? ' got' : ''}">${esc(ms.name)} ${clockText(ms.at - r.startedAt)}</span>`).join(' ');
-  const outcome = ev.done ? `done in ${clockText((ev.timeToDoneS ?? 0) * 1000)}` : `ended: ${ev.end}`;
-  byId('evaluator', HTMLDivElement).innerHTML = `<span class="lbl">EVALUATOR · NOT SEEN BY THE AGENT</span><span>${esc(ev.task)} · ${esc(ev.set ?? '')} · ${outcome} · deaths ${ev.deaths ?? '?'}${ev.leftRegionS != null ? ` · left region at ${clockText(ev.leftRegionS * 1000)}` : ''}${ev.pausedS ? ` · paused ${ev.pausedS} s` : ''}</span>${milestones}`;
+    if (m.kind !== 'turn' && m.kind !== 'llm') continue;
+
+    if (m.kind === 'turn') turns++; else calls++;
+    input += m.tokens.input ?? 0; output += m.tokens.output ?? 0; cached += (m.tokens.cacheRead ?? 0) + (m.tokens.cacheWrite ?? 0); cost += m.cost || 0;
+  }
+
+  const spend = cost > 0 ? `<span>spend <b>$${cost.toFixed(2)}</b></span>` : '';
+  byId('stats', HTMLDivElement).innerHTML = `<span>turns <b>${turns}</b></span><span title="model calls the agent's programs made, apart from its own turns">AI calls from code <b>${calls}</b></span><span>tokens <b>${thousands(input)}</b> in <b>${thousands(output)}</b> out <b>${thousands(cached)}</b> cached</span>${spend}`;
 }
 
 function render(): void {
   if (!run) return;
   const last = end(run);
   t = Math.min(Math.max(t, run.startedAt), last);
-  const pct = `${(t - run.startedAt) / (last - run.startedAt) * 100}%`;
-  byId('head', HTMLDivElement).style.left = pct; within(track, '.fill', HTMLDivElement).style.width = pct;
-  byId('clock', HTMLSpanElement).textContent = `${clockText(t - run.startedAt)} / ${clockText(last - run.startedAt)}`;
+  const place = pct(t);
+  byId('head', HTMLDivElement).style.left = place; byId('fill', HTMLDivElement).style.width = place;
+  byId('clock', HTMLSpanElement).innerHTML = `${clockText(t - run.startedAt)} <small>/ ${clockText(last - run.startedAt)}</small>`;
   play.textContent = playing ? '❚❚' : '▶';
-  renderCode(run, t); renderSummaries(t); renderView(run, t); renderClient(run, t); renderWords(t); renderStats(run, t); renderEvaluator(run, t); renderPath(run, t);
+  renderFrame(run, t); renderSteps(t); renderLooks(run, t); renderStories(t); renderStats(run, t); renderPath(run, t);
 }
 
-type Tab = 'code' | 'intent' | 'story' | 'papercuts';
+type Tab = 'steps' | 'story' | 'looks' | 'papercuts';
 
-type SummaryTab = 'intent' | 'story';
+const TABS: readonly Tab[] = ['steps', 'story', 'looks', 'papercuts'];
 
-let summaries: Summaries | null = null, shownSummaries: string | null = null, tab: Tab = 'code';
+let summaries: Summaries | null = null, shownSummaries: string | null = null, tab: Tab = 'steps';
 
-const summaryPanes: Record<SummaryTab, HTMLDivElement> = { intent: intentPane, story: storyPane };
+/** Puts each call's summary line under its call. */
+function applyCallLines(): void {
+  for (const line of summaries?.calls ?? []) {
+    const n = stepsPane.querySelector(`[data-gist="${CSS.escape(line.call)}"]`);
 
-const EMPTY: Record<SummaryTab, string> = {
-  intent: 'No intent lines yet: one comes for each 10 tool calls and at least 30 s of activity, and one when the run ends.',
-  story: 'No story yet: a paragraph comes when a program run ends, a user message or event arrives, or after 8 model turns, at most one a minute.',
-};
+    if (n) { n.textContent = line.text; n.setAttribute('data-by', summaries?.model ?? ''); }
+  }
+}
 
 async function loadSummaries(id: string): Promise<void> {
   const fresh = await fetchJson<Summaries>(`/api/runs/${encodeURIComponent(id)}/summaries`);
@@ -485,9 +363,9 @@ async function loadSummaries(id: string): Promise<void> {
   if (!run || run.id !== id || text === shownSummaries) return;
   summaries = fresh; shownSummaries = text;
   const shown = run;
-  const list = (items: Summary[], pane: SummaryTab): string => items.length ? items.map(s => summaryHTML(shown, s)).join('') : `<p class="none">${EMPTY[pane]}</p>`;
-  intentPane.innerHTML = list(fresh.intents, 'intent'); storyPane.innerHTML = list(fresh.stories, 'story');
+  storyPane.innerHTML = fresh.stories.length ? fresh.stories.map(s => storyHTML(shown, s)).join('') : `<p class="none">${fresh.state === 'off' ? 'Summaries are off.' : 'No story yet: a paragraph comes at a natural break in the run, at most one a minute.'}</p>`;
   summeta.textContent = statusText(fresh);
+  applyCallLines();
   render();
 }
 
@@ -510,25 +388,24 @@ function showTab(next: Tab): void {
   tab = next;
 
   for (const b of tabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.tab === next);
-  code.hidden = out.hidden = codemeta.hidden = next !== 'code';
-  intentPane.hidden = next !== 'intent'; storyPane.hidden = next !== 'story'; papercutPane.hidden = next !== 'papercuts'; summeta.hidden = next === 'code' || next === 'papercuts';
+  stepsPane.hidden = next !== 'steps'; storyPane.hidden = next !== 'story'; looksPane.hidden = next !== 'looks'; papercutPane.hidden = next !== 'papercuts';
+  summeta.hidden = next !== 'steps' && next !== 'story';
 
   if (run) render();
 }
 
 tabs.onclick = e => {
-  const b = e.target instanceof HTMLButtonElement ? e.target : null;
+  const chosen = TABS.find(name => e.target instanceof HTMLButtonElement && e.target.dataset.tab === name);
 
-  if (b?.dataset.tab === 'code' || b?.dataset.tab === 'intent' || b?.dataset.tab === 'story' || b?.dataset.tab === 'papercuts') showTab(b.dataset.tab);
+  if (chosen) showTab(chosen);
 };
 
-/** Summaries after the playhead are dimmed, the one it is inside is marked and kept in view. */
-function renderSummaries(at: number): void {
-  if (tab === 'code' || tab === 'papercuts') return;
-  const pane = summaryPanes[tab];
+/** Paragraphs after the playhead are dimmed, the one it is inside is marked and kept in view. */
+function renderStories(at: number): void {
+  if (tab !== 'story') return;
   let now: HTMLElement | null = null;
 
-  for (const n of pane.querySelectorAll<HTMLElement>('.sum')) {
+  for (const n of storyPane.querySelectorAll<HTMLElement>('.sum')) {
     const start = Number(n.dataset.start), end = Number(n.dataset.end);
     n.classList.toggle('future', start >= at);
     const inside = start < at && at <= end;
@@ -540,37 +417,40 @@ function renderSummaries(at: number): void {
   now?.scrollIntoView({ block: 'nearest' });
 }
 
-for (const pane of [...Object.values(summaryPanes), papercutPane]) pane.onclick = e => {
-  const n = e.target instanceof Element ? e.target.closest('.tm, .chip') : null;
+for (const pane of [stepsPane, storyPane, looksPane, papercutPane]) pane.onclick = e => {
+  const n = e.target instanceof Element ? e.target.closest('.tm, .chip, figure') : null;
 
-  if (n instanceof HTMLElement && n.dataset.at) seekTo(Number(n.dataset.at));
+  if (!(n instanceof HTMLElement) || !n.dataset.at) return;
+  e.preventDefault();
+  seekTo(Number(n.dataset.at), n.dataset.image ?? null);
 };
 
-function seekTo(at: number): void {
+evalfacts.onclick = e => {
+  if (!(e.target instanceof HTMLButtonElement) || e.target.id !== 'clienttoggle') return;
+  showClient = !showClient; lastImage = null; render();
+};
+
+/** Moves the playhead; picking a look also shows that image, the agent's, rather than the client's screen. */
+function seekTo(at: number, look: string | null = null): void {
   if (!run) return;
-  t = at; following = run.status === 'running' && at >= end(run) - 1000; render();
+  t = at; picked = look; following = run.status === 'running' && at >= end(run) - 1000;
+
+  if (look !== null) showClient = false;
+  render();
 }
 
 const seekAtPointer = (e: PointerEvent): void => {
   if (!run) return;
-  const box = track.getBoundingClientRect();
-  seekTo(run.startedAt + (e.clientX - box.left) / box.width * (end(run) - run.startedAt));
+  const box = tracks.getBoundingClientRect();
+  seekTo(timeline.at((e.clientX - box.left) / box.width));
 };
 
-track.onpointerdown = e => {
+tracks.onpointerdown = e => {
   if (!run) return;
-  track.setPointerCapture(e.pointerId); seekAtPointer(e); track.onpointermove = seekAtPointer;
+  tracks.setPointerCapture(e.pointerId); seekAtPointer(e); tracks.onpointermove = seekAtPointer;
 };
 
-track.onpointerup = () => { track.onpointermove = null; };
-
-words.onclick = e => {
-  const n = e.target instanceof Element ? e.target.closest('[data-at]') : null;
-
-  if (n instanceof HTMLElement && (n.classList.contains('tm') || n.classList.contains('chip'))) {
-    e.preventDefault(); seekTo(Number(n.dataset.at) || Number(n.parentElement?.dataset.at));
-  }
-};
+tracks.onpointerup = () => { tracks.onpointermove = null; };
 
 pathCanvas.onclick = e => {
   const samples = run?.evaluator?.track?.samples, first = samples?.[0];
@@ -603,7 +483,8 @@ function tick(now: number): void {
   const dt = now - lastTick; lastTick = now;
 
   if (run && playing) {
-    t += dt * Number(speed.value);
+    t += dt * Number(speed.value); picked = null;
+    t = timeline.folds.find(f => t > f.start && t < f.end)?.end ?? t;
 
     if (t >= end(run)) { t = end(run); playing = run.status === 'running'; following = run.status === 'running'; }
 
@@ -626,6 +507,7 @@ setInterval(async () => {
   const shown = run;
 
   if (await load(shown.id) !== shown) render();
+  else if (shown.status === 'running') buildLanes(shown);
 }, 2000);
 
 const liveSrc = (name: string): string => `/api/sets/${encodeURIComponent(name)}/live`;
