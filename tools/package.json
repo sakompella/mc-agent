@@ -2,12 +2,16 @@
   "name": "@lamo/tools",
   "private": true,
   "type": "module",
+  "exports": {
+    "./site": "./src/site.ts"
+  },
   "scripts": {
     "check": "tsrs --noEmit -p .",
     "test": "bun test"
   },
   "dependencies": {
     "@effect/platform-bun": "catalog:",
+    "@lamo/liveeval": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

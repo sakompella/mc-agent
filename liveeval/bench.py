@@ -4,7 +4,6 @@
     python -m liveeval bench template T3 [--seed S] [--as NAME]      (draw seeds until one meets T3's criteria, and save its world as the template)
     python -m liveeval bench T3:<run seed> [--template NAME] [--human human_a] [--seconds N] [--label NAME] [--agent-args "..."]
     python -m liveeval bench restore                                 (take down a task world a dead run left up)
-    python -m liveeval bench report RUN_DIR...                       (success rate, censored time and peak rate per task)
 
 A run takes the set's arena lock, puts the task world back from its template (`worlds.reset`, which refuses a template that changed), sets
 the world's rules, runs the draw's setup round the start, brings in the draw's test bots, puts the player on the start with nothing but the
@@ -23,18 +22,17 @@ import math
 import random
 import re
 import shlex
-import statistics
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NamedTuple, Protocol, cast
+from typing import NamedTuple, Protocol
 
 import site_env
 
-from liveeval import client_options, code_metrics, early_game, interventions, pause, programming_agent, run, run_record, server_telemetry, worlds
+from liveeval import client_options, early_game, interventions, pause, programming_agent, run, run_record, server_telemetry, worlds
 from liveeval.bench_scoring import Verifier
 from liveeval.bench_tasks import TASKS, BenchTask, Bot, Draw, Place
 from liveeval.early_game import Contestant, Human
@@ -384,119 +382,6 @@ def run_bench(task: BenchTask, run_seed: int, contestant: Contestant, template: 
     return result
 
 
-def rmst(times: list[float | None], cap_s: float) -> float:
-    """Restricted mean time to done: a run that never got there counts at the cap."""
-    return statistics.fmean(cap_s if done is None else min(done, cap_s) for done in times)
-
-
-@dataclass
-class Tally:
-    cap_s: float
-    attempts: list[run_record.RunRecord] = field(default_factory=list)
-    runs: int = 0
-    done: int = 0
-    times: list[float | None] = field(default_factory=list)
-    peak_rates: list[float] = field(default_factory=list)
-    code: list[code_metrics.CodeMetrics] = field(default_factory=list)
-
-
-def counts(records: list[run_record.RunRecord]) -> dict:
-    scored = [record for record in records if record["outcome"] == "scored"]
-    valid = [record for record in scored if record["validity"]["status"] == "ok"]
-    failures: dict[str, int] = {}
-    invalid: dict[str, int] = {}
-    for record in records:
-        if record["outcome"] == "failed":
-            reason = record["failure"]["type"]
-            failures[reason] = failures.get(reason, 0) + 1
-        elif record["validity"]["status"] != "ok":
-            reason = record["validity"]["status"]
-            invalid[reason] = invalid.get(reason, 0) + 1
-    return {
-        "scheduled": None,
-        "attempted": len(records),
-        "scored": len(scored),
-        "valid": len(valid),
-        "completed": sum(record["verifier"]["done"] for record in valid),
-        "excluded": len(records) - len(valid),
-        "infrastructure_failures": dict(sorted(failures.items())),
-        "invalid_scores": dict(sorted(invalid.items())),
-        "game_failures": sum(not record["verifier"]["done"] for record in valid if "peak_rate" not in record["verifier"]["rewards"]),
-    }
-
-
-def summary(tally: Tally) -> dict:
-    totals = {"counts": counts(tally.attempts), "runs": tally.runs}
-    if not tally.runs:
-        return totals
-    if tally.peak_rates:
-        return {**totals, "peak_rate_per_min": round(statistics.fmean(tally.peak_rates), 3), "log_peak_rate": round(statistics.fmean(math.log1p(rate) for rate in tally.peak_rates), 3)}
-    restricted = rmst(tally.times, tally.cap_s)
-    return {**totals, "success_rate": round(tally.done / tally.runs, 3), "rmst_s": round(restricted, 1), "time_score": round(1 - restricted / tally.cap_s, 3)}
-
-
-TASK_OWN = ("verifier", "restoration")  # the parts of a bench run's trial description that follow its task: they split tasks, not conditions
-
-
-MEAN_CODE_METRICS = ("executions", "distinct_programs", "reruns", "lines_left", "game_requests", "program_s", "turn_s", "idle_s")
-
-
-def code_means(tallies: Iterable[Tally]) -> dict[str, float]:
-    """The mean of each of `MEAN_CODE_METRICS` over the runs of a condition that have it; a metric no run has is left out."""
-    runs = [metrics for tally in tallies for metrics in tally.code]
-    known = {name: sorted(metrics[name] for metrics in runs if metrics[name] is not None) for name in MEAN_CODE_METRICS}
-    return {name: round(statistics.fmean(values), 3) for name, values in known.items() if values}
-
-
-def report(records: list[run_record.RunRecord]) -> dict:
-    """Counts every supplied bench attempt, including failed and invalid ones, per condition and task version.
-    Scores use valid runs only. Headlines require every bench task, including each supplied task version, to have a valid score.
-    No schedule is recorded by this input format, so scheduled counts are unknown rather than inferred from attempts."""
-    conditions: dict[tuple[str, str], dict[tuple[str, str], Tally]] = {}
-    for record in records:
-        if record["task"]["family"] != "bench":
-            continue
-        agent = record["agent"]["version"] or ("human" if record["agent"]["name"] == "human" else None)
-        description = record.get("description")
-        trial = description and run_record.comparison(cast(run_record.Description, {name: value for name, value in description.items() if name not in TASK_OWN}))
-        key = (agent or f"unknown {record['trial']['run_id']}", trial or f"unknown {record['trial']['run_id']}")
-        task = record["task"]
-        version = run_record.digest([task["version"], *((description or {}).get(name) for name in TASK_OWN)])
-        tally = conditions.setdefault(key, {}).setdefault((task["name"], version), Tally(cap_s=task["cap_s"]))
-        tally.attempts.append(record)
-        if record["outcome"] != "scored" or record["validity"]["status"] != "ok":
-            continue
-        verifier = record["verifier"]
-        tally.runs += 1
-        tally.done += verifier["done"]
-        tally.times.append(verifier["time_to_done_s"])
-        if "peak_rate" in verifier["rewards"]:
-            tally.peak_rates.append(verifier["rewards"]["peak_rate"])
-        if "code" in record:
-            tally.code.append(record["code"])
-    shown = []
-    for (agent, trial), tallies in sorted(conditions.items()):
-        names = [name for name, _ in tallies]
-        tasks = {(name if names.count(name) == 1 else f"{name}@{version[:8]}"): summary(tally) for (name, version), tally in sorted(tallies.items())}
-        goals = [task for task in tasks.values() if "success_rate" in task]
-        missing = sorted(set(TASKS) - set(names))
-        unscored = sorted(name for name, task in tasks.items() if not task["runs"])
-        complete = not missing and not unscored and not trial.startswith("unknown ") and not agent.startswith("unknown ")
-        shown.append({
-            "agent": agent,
-            "trial": trial,
-            "tasks": tasks,
-            "counts": counts([record for tally in tallies.values() for record in tally.attempts]),
-            "headline": "complete" if complete else "incomplete",
-            "missing_tasks": missing,
-            "unscored_tasks": unscored,
-            "bench_score": round(statistics.fmean(task["success_rate"] for task in goals), 3) if complete and goals else None,
-            "time_score": round(statistics.fmean(task["time_score"] for task in goals), 3) if complete and goals else None,
-            **({"code": means} if (means := code_means(tallies.values())) else {}),
-        })
-    return {"conditions": shown}
-
-
 def random_seeds(rng: random.Random) -> Iterator[int]:
     while True:
         yield rng.randrange(-(2**63), 2**63)
@@ -517,9 +402,6 @@ def main(argv: list[str]) -> None:
     if argv[:1] == ["restore"]:
         with run.arena_lock(), run.Rcon() as rcon:
             take_down(rcon)
-        return
-    if argv[:1] == ["report"]:
-        print(json.dumps(report([run_record.load(Path(path) / run_record.FILE) for path in argv[1:]]), indent=2))
         return
     if argv[:1] == ["template"]:
         parser = argparse.ArgumentParser(prog="python -m liveeval bench template")

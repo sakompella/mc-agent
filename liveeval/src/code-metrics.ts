@@ -1,0 +1,206 @@
+import { join, sep } from "node:path";
+import { Effect, FileSystem, Option, Predicate } from "effect";
+import { parseTraceLine, type TraceLine } from "../../sandbox/src/records.ts";
+import { round, sum } from "./python-numbers.ts";
+import type { CodeMetrics } from "./run-record.ts";
+import { byText, RecordUnreadable } from "./run-records.ts";
+
+export const LONG_EXECUTION_S = 30;
+
+const PROGRAM_SUFFIXES = [".ts", ".js"];
+
+const GAME_ACTIONS: ReadonlySet<string> = new Set(["move", "look", "interact", "gui.click", "say", "stop"]);
+
+/** The SDK's kind of a broker refusal code (`mcsdk/src/refusal.ts`). */
+const REFUSAL_KINDS: ReadonlyMap<string, string> = new Map([
+	["bad-request", "BadArgument"],
+	["execution-ended", "Cancelled"],
+	["no-control", "NoControl"],
+	["client-gone", "ClientGone"],
+	["busy", "Busy"],
+]);
+
+const AI_CALLS: ReadonlySet<string> = new Set(["ai.generate", "ai.decide", "ai.fork"]);
+
+type Interval = readonly [start: number, end: number];
+
+const seconds = (stamp: string): number => Date.parse(stamp) / 1000;
+
+const span = (line: TraceLine): Interval | undefined => (line.end === null ? undefined : [seconds(line.start), seconds(line.end)]);
+
+const spans = (lines: ReadonlyArray<TraceLine>): ReadonlyArray<Interval> =>
+	lines.flatMap((line) => {
+		const interval = span(line);
+
+		return interval === undefined ? [] : [interval];
+	});
+
+const byStartThenEnd = (left: Interval, right: Interval): number => left[0] - right[0] || left[1] - right[1];
+
+const union = (intervals: ReadonlyArray<Interval>): ReadonlyArray<Interval> =>
+	intervals.toSorted(byStartThenEnd).reduce<Array<[number, number]>>((merged, [start, end]) => {
+		const last = merged.at(-1);
+
+		if (last !== undefined && start <= last[1]) last[1] = Math.max(last[1], end);
+		else merged.push([start, end]);
+
+		return merged;
+	}, []);
+
+const covered = (intervals: ReadonlyArray<Interval>, [from, to]: Interval): number => {
+	const clipped = intervals.flatMap(([start, end]): Interval[] => {
+		const [clippedStart, clippedEnd] = [Math.max(start, from), Math.min(end, to)];
+
+		return clippedStart < clippedEnd ? [[clippedStart, clippedEnd]] : [];
+	});
+
+	return sum(union(clipped).map(([start, end]) => end - start));
+};
+
+const text = (value: TraceLine["attrs"][string] | undefined): string | undefined => (Predicate.isString(value) && value !== "" ? value : undefined);
+
+const tally = (keys: Iterable<string>): Record<string, number> => {
+	const counts = new Map<string, number>();
+
+	for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
+
+	return Object.fromEntries([...counts].toSorted(([left], [right]) => byText(left, right)));
+};
+
+const plumbingError = (line: TraceLine): string | undefined => {
+	if (line.kind === "game-action") return (line.status === "error" || line.status === "unknown") && "error" in line.attrs ? String(line.attrs["error"]) : undefined;
+
+	if (line.kind !== "event" || line.status !== "refused") return undefined;
+	const code = String(line.attrs["code"]);
+
+	return GAME_ACTIONS.has(line.name) || (line.name === "request" && code === "bad-request") ? (REFUSAL_KINDS.get(code) ?? code) : undefined;
+};
+
+/**
+ * What the agent's code did, from the run's trace lines in the order written and the lines of the programs left in its workspace (null when none was saved).
+ * The played window runs from the first line to the post-run phase, or the last end without one; everything but `papercuts` leaves out what started after it.
+ */
+export const codeMetrics = (trace: ReadonlyArray<TraceLine>, linesLeft: number | null): CodeMetrics => {
+	const t0 = trace.length === 0 ? 0 : trace.reduce((first, line) => Math.min(first, seconds(line.start)), Infinity);
+	const postRunLine = trace.find((line) => line.kind === "phase" && line.name === "post-run");
+	const postRun = postRunLine === undefined ? undefined : seconds(postRunLine.start);
+	const ends = spans(trace);
+	const window: Interval = [t0, postRun ?? (ends.length === 0 ? t0 : ends.reduce((last, [, end]) => Math.max(last, end), -Infinity))];
+	const cutoff = postRun ?? Infinity;
+	const played = trace.filter((line) => seconds(line.start) < cutoff);
+	const ofKind = (kind: TraceLine["kind"]) => played.filter((line) => line.kind === kind);
+	const executions = ofKind("execution").toSorted((left, right) => byText(left.start, right.start));
+	const sources = executions.flatMap((line) => text(line.attrs["source"]) ?? []);
+	const ranAt = new Map<string, string[]>();
+	let firstRevision: number | undefined;
+
+	for (const line of executions) {
+		const path = text(line.attrs["program"]);
+		const source = text(line.attrs["source"]);
+
+		if (path === undefined || source === undefined) continue;
+		const before = ranAt.get(path) ?? [];
+
+		if (before.length > 0 && before.at(-1) !== source && firstRevision === undefined) firstRevision = seconds(line.start) - t0;
+		before.push(source);
+		ranAt.set(path, before);
+	}
+
+	const actions = ofKind("game-action");
+
+	const lifetime = new Map(executions.flatMap((line) => {
+		const interval = span(line);
+
+		return interval === undefined ? [] : [[line.execution, interval[1] - interval[0]] as const];
+	}));
+
+	const longActions = actions.filter((line) => (lifetime.get(line.execution) ?? 0) > LONG_EXECUTION_S).length;
+	const intervalsOf = (kind: TraceLine["kind"]) => spans(ofKind(kind));
+	const busy = [...intervalsOf("execution"), ...intervalsOf("turn"), ...intervalsOf("bash")];
+
+	const plumbing = new Set(played.flatMap((line) => {
+		const kind = plumbingError(line);
+
+		return kind === undefined ? [] : [JSON.stringify([line.execution, kind])];
+	}));
+
+	const distinct = new Set(sources).size;
+	const firstAction = actions[0];
+
+	return {
+		executions: executions.length,
+		distinct_programs: distinct,
+		reruns: sources.length - distinct,
+		revisions: Object.fromEntries([...ranAt].toSorted(([left], [right]) => byText(left, right)).map(([path, ran]) => [path, new Set(ran).size])),
+		lines_left: linesLeft,
+		game_requests: actions.length,
+		long_run_share: actions.length === 0 ? null : round(longActions / actions.length, 3),
+		program_s: round(covered(intervalsOf("execution"), window), 3),
+		turn_s: round(covered(intervalsOf("turn"), window), 3),
+		idle_s: round(window[1] - window[0] - covered(busy, window), 3),
+		plumbing_errors: tally([...plumbing].map((key) => String(JSON.parse(key)[1]))),
+		ai_calls: tally(ofKind("model-call").flatMap((line) => (AI_CALLS.has(line.name) ? [line.name] : []))),
+		first_input_s: firstAction === undefined ? null : round(seconds(firstAction.start) - t0, 3),
+		first_revision_s: firstRevision === undefined ? null : round(firstRevision, 3),
+		papercuts: {
+			play: played.filter((line) => line.kind === "papercut").length,
+			post_run: trace.filter((line) => line.kind === "papercut" && seconds(line.start) >= cutoff).length,
+		},
+	};
+};
+
+const LINE_BREAKS = new Set(["\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]);
+
+/** Lines as Python's `str.splitlines` counts them: `\r\n` is one break, and a last line break ends a line and starts none. */
+const lineCount = (content: string): number => {
+	const chars = [...content];
+	const breaks = chars.filter((char, index) => LINE_BREAKS.has(char) && !(char === "\r" && chars[index + 1] === "\n")).length;
+
+	return breaks + (content === "" || LINE_BREAKS.has(chars.at(-1) ?? "") ? 0 : 1);
+};
+
+const isProgram = (relative: string): boolean =>
+	PROGRAM_SUFFIXES.some((suffix) => relative.endsWith(suffix)) && !relative.split(sep).some((part) => part.startsWith(".") || part === "node_modules");
+
+/** The lines of the programs (`.ts`, `.js`) left in `workspace`, outside hidden directories and `node_modules`; null when it was not saved. */
+export const linesLeft = (workspace: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+		const info = yield* fs.stat(workspace).pipe(Effect.option);
+
+		if (Option.isNone(info) || info.value.type !== "Directory") return null;
+		const entries = yield* fs.readDirectory(workspace, { recursive: true });
+
+		const programs = yield* Effect.filter(entries.filter(isProgram), (relative) =>
+			fs.stat(join(workspace, relative)).pipe(Effect.map((found) => found.type === "File"), Effect.orElseSucceed(() => false)),
+		);
+
+		const decoder = new TextDecoder();
+		const counts = yield* Effect.forEach(programs, (relative) => fs.readFile(join(workspace, relative)).pipe(Effect.map((bytes) => lineCount(decoder.decode(bytes)))));
+
+		return counts.reduce((total, count) => total + count, 0);
+	}).pipe(Effect.mapError((error) => new RecordUnreadable({ path: workspace, reason: error.message })));
+
+/** The trace of a run, or no lines when it has none. A line that is not a trace line, as a live run's half-written last line, makes it unreadable. */
+export const readTrace = (path: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+
+		if (!(yield* fs.exists(path))) return [];
+		const content = yield* fs.readFileString(path);
+
+		return yield* Effect.forEach(
+			content.split("\n").filter((line) => line.trim() !== ""),
+			(line, index) => {
+				const parsed = parseTraceLine(line);
+
+				return parsed.isOk() ? Effect.succeed(parsed.value) : Effect.fail(new RecordUnreadable({ path, reason: `line ${index + 1}: ${parsed.error.message}` }));
+			},
+		);
+	}).pipe(Effect.catchTag("PlatformError", (error) => Effect.fail(new RecordUnreadable({ path, reason: error.message }))));
+
+/** The code metrics of the agent's run directory: its trace and the workspace it saved at the end. */
+export const agentRunMetrics = (agentRunDir: string) =>
+	Effect.all([readTrace(join(agentRunDir, "control", "trace.jsonl")), linesLeft(join(agentRunDir, "records", "workspace"))]).pipe(
+		Effect.map(([trace, lines]) => codeMetrics(trace, lines)),
+	);

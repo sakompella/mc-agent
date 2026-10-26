@@ -1,11 +1,9 @@
 """`run.json`: the evaluator's record of one early-game attempt in a stable, versioned shape, so that runs of one task can be compared across
 versions of the agent. It is the authority: `early_game.run_task` writes it, and writes `result.json`, the flat row older readers take, as
 `result(record)` of it. An attempt that fails without a score still leaves a record (`Failed`), so a version's failures count.
-Its sections follow Harbor's trial result (`task`, `agent`, `verifier` and its rewards, timing, usage, files); `harbor_export.py` maps
-them. docs/LOGS.md, "The run record", explains the sections.
-
-    python -m liveeval history                        (every task with run records, and how many runs each has)
-    python -m liveeval history early_game-3/pickaxe   (that task's runs by task version, agent version and trial description: attempts, valid and completed runs, and times)
+Its sections follow Harbor's trial result (`task`, `agent`, `verifier` and its rewards, timing, usage, files); the Harbor export
+(`liveeval/src/harbor-export.ts`) maps them. docs/LOGS.md, "The run record", explains the sections. The readers (`history`, the bench
+report, the Harbor export) are TypeScript, in `liveeval/src/`, and read the record through `liveeval/src/run-record.ts`.
 
 A change that a v1 reader could misread bumps `SCHEMA_VERSION`; `load` refuses a version it does not know. The trial description
 (`description`) was added to v1 as a new field: a v1 reader that does not know it reads the rest as before, and a record without it
@@ -14,12 +12,10 @@ compares with no other.
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import os
 import socket
-import statistics
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -517,77 +513,3 @@ def load(path: Path) -> RunRecord:
     if record.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"{path}: schema_version {record.get('schema_version')!r}, this reader knows {SCHEMA_VERSION}")
     return cast(RunRecord, record)
-
-
-def records(runs_dir: Path) -> list[RunRecord]:
-    """Every run record below `runs_dir`, oldest start first."""
-    return sorted((load(path) for path in runs_dir.glob(f"*/{FILE}")), key=lambda record: record["trial"]["started_at"])
-
-
-def shown(agent: Agent) -> str:
-    frame = agent["source_frame_size"]
-    switches = [name if value is True else f"{name}={value:g}" for name, value in sorted(agent["switches"].items()) if value not in (False, None)]
-    parts = [f"{frame['width']}x{frame['height']}" if frame else "", *(f"{alias}={model}" for alias, model in sorted(agent["models"].items())), *switches, *agent["args"]]
-    return " ".join(part for part in parts if part) or "-"
-
-
-def trial_shown(description: Description | None) -> str:
-    missing = unknown(description)
-    if not missing:
-        return cast(str, comparison(description))
-    return "none" if description is None else "unknown: " + ",".join(path.rpartition(".")[2] for path in missing)
-
-
-def history(task_id: str, runs: Iterable[RunRecord]) -> str:
-    """A table of the task's attempts, one row per task version, agent version and trial description, in the order each first ran.
-    `attempts` counts every record, `failed` those that left no score, `valid` the scored runs whose `validity.status` is ok, and `completed`
-    the valid runs that reached the goal; the rate and times are over valid runs. A run whose agent version or trial description is not
-    known, in whole or in part, is a row of its own: nothing says it played under the same conditions as another."""
-    groups: dict[tuple[str, str, str], list[RunRecord]] = {}
-    for record in runs:
-        if record["task"]["id"] == task_id:
-            known = record["agent"]["version"] or ("human" if record["agent"]["name"] == "human" else None)
-            key = (record["task"]["version"], known or record["trial"]["run_id"], comparison(record.get("description")) or record["trial"]["run_id"])
-            groups.setdefault(key, []).append(record)
-    if not groups:
-        return f"no run records of {task_id}"
-    header = ("task", "cap_s", "agent", "trial", "settings", "attempts", "failed", "valid", "completed", "rate", "median_completed_s", "best_s", "first", "last")
-    rows = [header]
-    for group in groups.values():
-        first = group[0]
-        valid = [record["verifier"] for record in group if record["outcome"] == "scored" and record["validity"]["status"] == "ok"]
-        times = [time for verifier in valid if (time := verifier["time_to_done_s"]) is not None]
-        rows.append((
-            first["task"]["version"],
-            f"{first['task']['cap_s']:g}",
-            first["agent"]["version"] or ("human" if first["agent"]["name"] == "human" else "unknown"),
-            trial_shown(first.get("description")),
-            shown(first["agent"]),
-            str(len(group)),
-            str(sum(record["outcome"] == "failed" for record in group)),
-            str(len(valid)),
-            str(len(times)),
-            f"{len(times) / len(valid):.0%}" if valid else "-",
-            f"{statistics.median(times):g}" if times else "-",
-            f"{min(times):g}" if times else "-",
-            first["trial"]["started_at"][:16].replace("T", " "),
-            group[-1]["trial"]["started_at"][:16].replace("T", " "),
-        ))
-    widths = [max(len(row[column]) for row in rows) for column in range(len(header))]
-    return "\n".join("  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip() for row in rows)
-
-
-def tasks(runs: Iterable[RunRecord]) -> str:
-    counts: dict[str, int] = {}
-    for record in runs:
-        counts[record["task"]["id"]] = counts.get(record["task"]["id"], 0) + 1
-    return "\n".join(f"{task}  {count}" for task, count in sorted(counts.items())) or "no run records"
-
-
-def main(argv: list[str]) -> None:
-    parser = argparse.ArgumentParser(prog="python -m liveeval history")
-    parser.add_argument("task", nargs="?", help="a task id, as early_game-3/pickaxe; without it, every task with run records")
-    parser.add_argument("--runs", type=Path, default=run.RUNS_DIR, help=f"the runs directory (default {run.RUNS_DIR})")
-    args = parser.parse_args(argv)
-    runs = records(args.runs)
-    print(history(args.task, runs) if args.task else tasks(runs))

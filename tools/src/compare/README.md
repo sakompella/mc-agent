@@ -5,6 +5,7 @@ Runs the old code and the new code on the same recorded runs and lists every dif
 ```sh
 nix develop
 bun tools/src/compare/cli.ts viewer --roots logs                      # Python server against the Effect server
+bun tools/src/compare/cli.ts readers --roots logs                     # the Python readers of run records against liveeval/src/
 bun tools/src/compare/cli.ts viewer --roots logs --new "python3 other/run-viewer/server.py --host 127.0.0.1 --port {port} --runs-root {runs} --evals-root {evals} --decisions {decisions} --summaries-root {summaries} --no-summaries"
 ```
 
@@ -26,6 +27,17 @@ The decision log and the summaries' cache are copied per server before it starts
 
 A command is split on spaces. `{port}`, `{runs}`, `{evals}`, `{decisions}`, `{summaries}` and `{repo}` (the checkout, with a trailing slash) are filled in.
 
+## Stage `readers`
+
+Runs the Python readers of run records, from a `git archive` of the commit before they were deleted (`--python CHECKOUT` takes another checkout), and the TypeScript ones in `liveeval/src/` over the same roots:
+
+- Each `runs/<id>/run.json`: read through the run-record Schema and written back, against the file (`run.json#`), and its trial comparison and task version (`digests#`).
+- Each `programming-runs/<id>/` with a trace: the code metrics (`code-metrics#`).
+- `history` of the runs directory and of each of its tasks, and `bench report` of every record.
+- `export-harbor` of every run directory, plain and with `--include-raw`, compared file by file as text, so `1` against `1.0` is a difference here. The export scrubs the hosts that `--settings` (default this checkout) names in `run/site.env` and `run/sets/`.
+
+A run that both sides refuse is no difference, whatever the error is called.
+
 ## Reading the output
 
 ```
@@ -35,7 +47,7 @@ logs: 5792 requests (old answered 200×5600 304×40 404×150), 2 differences (0 
     new 1792800000001
 ```
 
-A path is the request, `#`, and where the two answers differ: `/` before a key, `[n]` before an index (`~`, `/` and `[` in a key are written `~0`, `~1`, `~2`). Object key order and `1` against `1.0` are not differences. Strings that name the servers' own directories are made `<server>`. The tally shows what the old server answered: two servers that both fail agree.
+A path is the request, `#`, and where the two answers differ: `/` before a key, `[n]` before an index (`~`, `/` and `[` in a key are written `~0`, `~1`, `~2`). Object key order and, but for the Harbor export, `1` against `1.0` are not differences. Strings that name the servers' own directories are made `<server>`. The tally shows what the old server answered: two servers that both fail agree.
 
 ## known.json
 

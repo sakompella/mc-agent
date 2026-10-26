@@ -163,65 +163,6 @@ class Bench(unittest.TestCase):
         result, _, _, _ = self.play("T7", [at(4, die)], seconds=60)
         self.assertEqual((result["end"], result["done"], result["deaths"]), ("died", False, 1))
 
-    def test_report_gives_the_success_rate_the_censored_time_and_the_peak_rate(self):
-        records = [bench_record("T1", True, 100), bench_record("T1", False, None), bench_record("T11", False, None, peak=math.e - 1, cap=900)]
-        (condition,) = bench.report(records)["conditions"]
-        self.assertEqual({key: value for key, value in condition["tasks"]["T1"].items() if key != "counts"}, {"runs": 2, "success_rate": 0.5, "rmst_s": 200.0, "time_score": 0.333})
-        self.assertEqual(condition["tasks"]["T11"]["log_peak_rate"], 1.0)
-        self.assertIsNone(condition["bench_score"])
-        self.assertEqual(condition["headline"], "incomplete")
-
-    def test_report_counts_excluded_attempts_without_calling_them_game_failures(self):
-        good = bench_record("T1", True, 10)
-        game_failure = bench_record("T1", False, None)
-        invalid = bench_record("T1", True, 20)
-        invalid["validity"]["status"] = "options-changed"
-        failed = bench_record("T3", False, None)
-        failed.update(outcome="failed", failure={"type": "ConnectionError", "message": "offline"})
-        del failed["verifier"], failed["validity"]
-        records = [good, game_failure, invalid, failed]
-        condition, = bench.report(records)["conditions"]
-        self.assertEqual(condition["counts"], {
-            "scheduled": None, "attempted": 4, "scored": 3, "valid": 2, "completed": 1, "excluded": 2,
-            "infrastructure_failures": {"ConnectionError": 1}, "invalid_scores": {"options-changed": 1}, "game_failures": 1,
-        })
-        self.assertEqual(condition["tasks"]["T3"]["runs"], 0)
-        self.assertEqual(condition["unscored_tasks"], ["T3"])
-        self.assertIsNone(condition["bench_score"])
-        self.assertEqual(bench.report(records), bench.report(list(reversed(records))))
-
-    def test_headline_requires_every_task_to_have_a_valid_score(self):
-        records = [bench_record(task, True, 10, peak=1 if task in ("T11", "T12") else None) for task in TASKS]
-        condition, = bench.report(records)["conditions"]
-        self.assertEqual((condition["headline"], condition["bench_score"]), ("complete", 1.0))
-        records[-1]["validity"]["status"] = "rate-limited"
-        condition, = bench.report(records)["conditions"]
-        self.assertEqual(condition["headline"], "incomplete")
-        self.assertIsNone(condition["time_score"])
-
-    def test_complete_headline_averages_task_scores_instead_of_selecting_the_best(self):
-        records = [bench_record(task, True, 150, peak=1 if task in ("T11", "T12") else None) for task in TASKS]
-        records.append(bench_record("T1", False, None))
-        condition, = bench.report(records)["conditions"]
-        goals = [task for task in condition["tasks"].values() if "success_rate" in task]
-        self.assertEqual(condition["bench_score"], round(sum(task["success_rate"] for task in goals) / len(goals), 3))
-        self.assertEqual(condition["time_score"], round(sum(task["time_score"] for task in goals) / len(goals), 3))
-        self.assertLess(condition["bench_score"], 1)
-        self.assertLess(condition["time_score"], 0.5)
-
-    def test_unknown_conditions_never_publish_a_headline_even_with_all_required_tasks(self):
-        for unknown in ("agent", "trial"):
-            with self.subTest(unknown=unknown), mock.patch.dict(bench.TASKS, {"T1": TASKS["T1"]}, clear=True):
-                record = bench_record("T1", True, 10, known=unknown != "trial")
-                if unknown == "agent":
-                    record["agent"]["version"] = None
-                condition, = bench.report([record])["conditions"]
-                self.assertEqual(condition["missing_tasks"], [])
-                self.assertEqual(condition["unscored_tasks"], [])
-                self.assertEqual(condition["headline"], "incomplete")
-                self.assertIsNone(condition["bench_score"])
-                self.assertIsNone(condition["time_score"])
-
     def test_cleanup_attempts_every_step_and_keeps_recovery_record_after_failures(self):
         world = BenchWorld(FakeClock())
         contestant = mock.Mock(player=HUMAN)
@@ -259,41 +200,6 @@ class Bench(unittest.TestCase):
         bench.take_down(world)
         self.assertFalse(bench.WORLD_RECORD.exists())
 
-    def test_report_keeps_apart_what_was_not_played_alike_whatever_the_order(self):
-        records = [
-            bench_record("T1", False, None, cap=20),
-            bench_record("T1", True, 100),
-            bench_record("T1", True, 50, agent="other-agent"),
-            bench_record("T1", True, 50, trial_set="lamo_b"),
-            bench_record("T1", True, 50, known=False),
-            bench_record("T3", False, None),
-        ]
-        rng = random.Random(4)
-        first = bench.report(records)
-        for _ in range(20):
-            rng.shuffle(records)
-            self.assertEqual(bench.report(records), first)
-        self.assertEqual(len(first["conditions"]), 4)
-        main = next(c for c in first["conditions"] if c["agent"] == "agent-1" and set(c["tasks"]) >= {"T3"})
-        capped = {name: task for name, task in main["tasks"].items() if name.startswith("T1@")}
-        self.assertEqual(sorted((task["rmst_s"], task["time_score"]) for task in capped.values()), [(20.0, 0.0), (100.0, 0.667)])
-
-
-def bench_record(task: str, done: bool, time: float | None, cap: float = 300, peak: float | None = None, agent: str = "agent-1", trial_set: str = "lamo", known: bool = True) -> dict:
-    """A scored bench run record with the fields `bench.report` reads."""
-    description = {"set": trial_set, "server": {"paper": "p"}, "client": {"mod": "m"}, "agent": {"model": "x"}, "verifier": f"bench-{task}", "restoration": {"method": "world-template"}, "agent_manifest": None}
-    if not known:
-        description["server"] = {"paper": None}
-    rewards = {"done": float(done)} | ({} if peak is None else {"peak_rate": peak})
-    return {
-        "task": {"family": "bench", "name": task, "cap_s": cap, "version": f"{task}-{cap:g}"},
-        "agent": {"name": "programming", "version": agent},
-        "trial": {"run_id": f"{task}-{cap:g}-{agent}-{trial_set}-{known}-{done}-{time}"},
-        "description": description,
-        "outcome": "scored",
-        "validity": {"status": "ok"},
-        "verifier": {"done": done, "time_to_done_s": time, "rewards": rewards},
-    }
 
 
 class Draws(unittest.TestCase):

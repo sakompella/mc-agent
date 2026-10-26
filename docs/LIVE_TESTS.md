@@ -9,9 +9,11 @@ python -m liveeval early_game:3 --task pickaxe --human human_a                  
 python -m liveeval cliff_ledge:0 --task reach --stall-seconds 30                   # walk to the gold block, 180 s; stalled after 30 s without getting nearer
 python -m liveeval early_game:3 --task table --kill-at 120   # a kill at 120 s of play
 python -m liveeval restore                                                        # undo a run that was cut short
-python -m liveeval history early_game-3/pickaxe                                   # that task's runs by agent version and trial description
-python -m liveeval export-harbor logs/runs/*/ --out ~/lamo/tmp/harbor/jobs/runs     # the runs as a Harbor job (LOGS.md, "Harbor export")
+bun run liveeval history early_game-3/pickaxe                                     # that task's runs by agent version and trial description
+bun run liveeval export-harbor logs/runs/*/ --out ~/lamo/tmp/harbor/jobs/runs       # the runs as a Harbor job (LOGS.md, "Harbor export")
 ```
+
+The runners are Python (`python -m liveeval`); the readers of their records are TypeScript, in `liveeval/src/` (`bun run liveeval --help` from the repo root).
 
 ## Rate limits
 
@@ -122,7 +124,7 @@ The agent's run is `logs/programming-runs/<run-id>/` (`docs/LOGS.md`, "Programmi
 
 #### Code metrics
 
-`code` in the run record says what the agent's code did. `liveeval/code_metrics.py` counts it from the trace and the workspace saved at the end; it describes and never scores. The played window runs from the first trace line to the post-run phase, and everything but `papercuts` and `lines_left` leaves out what starts after it.
+`code` in the run record says what the agent's code did. `liveeval/code_metrics.py` counts it from the trace and the workspace saved at the end, and `bun run liveeval code-metrics AGENT_RUN_DIR` (`liveeval/src/code-metrics.ts`) counts it the same way for any agent run; it describes and never scores. The played window runs from the first trace line to the post-run phase, and everything but `papercuts` and `lines_left` leaves out what starts after it.
 
 | Field | What it counts |
 |---|---|
@@ -140,17 +142,17 @@ The agent's run is `logs/programming-runs/<run-id>/` (`docs/LOGS.md`, "Programmi
 
 ### Comparing agent versions
 
-Each run writes `run.json`, the run record ([LOGS.md](LOGS.md), "The run record"), and `result.json` is written from it. A run that fails once its directory is made (`RunFailed`, `StartNotClean`, an RCON error) still writes a record, with the error and no score. `python -m liveeval history` lists the tasks that have records and how many runs each has. `python -m liveeval history early_game-3/pickaxe` prints one row per task version (scene, objective and cap), agent version (commit, tracked diff and untracked files) and trial description (set, server and client versions, renderer, frame size and FOV, the agent's image id, models, tools, limits and pause policy, the verifier and the restoration; [LOGS.md](LOGS.md), "The run record"), in the order each first ran: `attempts`, `failed` attempts, `valid` runs and `completed` runs, the completion rate over valid runs, `median_completed_s` and the best time to done over completed valid runs, and the first and last start. The `trial` column is the description's hash, `unknown:` and the fields not known, or `none` for a record without one. A run whose agent version or trial description is not known, in whole or part, gets a row of its own. The `settings` column shows frame size, models, switches and flags. `--runs DIR` reads another runs directory.
+Each run writes `run.json`, the run record ([LOGS.md](LOGS.md), "The run record"), and `result.json` is written from it. A run that fails once its directory is made (`RunFailed`, `StartNotClean`, an RCON error) still writes a record, with the error and no score. `bun run liveeval history` lists the tasks that have records and how many runs each has. `bun run liveeval history early_game-3/pickaxe` prints one row per task version (scene, objective and cap), agent version (commit, tracked diff and untracked files) and trial description (set, server and client versions, renderer, frame size and FOV, the agent's image id, models, tools, limits and pause policy, the verifier and the restoration; [LOGS.md](LOGS.md), "The run record"), in the order each first ran: `attempts`, `failed` attempts, `valid` runs and `completed` runs, the completion rate over valid runs, `median_completed_s` and the best time to done over completed valid runs, and the first and last start. The `trial` column is the description's hash, `unknown:` and the fields not known, or `none` for a record without one. A run whose agent version or trial description is not known, in whole or part, gets a row of its own. The `settings` column shows frame size, models, switches and flags. `--runs DIR` reads another runs directory.
 
-`python -m liveeval export-harbor RUN_DIR... --out JOB_DIR [--include-raw]` writes the runs that have a `run.json` as one Harbor job, a trial per run, and names the others with the reason. `JOB_DIR` must be new, empty or an earlier export, which it replaces; `--include-raw` adds the agent's own logs and the full text of failure messages, flags and labels, only scrubbed ([LOGS.md](LOGS.md), "Harbor export"). `harbor view` takes the directory above `JOB_DIR`. Harbor never joins liveeval's environment: check an export, or run `test_harbor_export.py`'s Harbor test, with an interpreter that has the pinned release (`harbor_export.HARBOR_VERSION`):
+`bun run liveeval export-harbor RUN_DIR... --out JOB_DIR [--include-raw]` writes the runs that have a `run.json` as one Harbor job, a trial per run, and names the others with the reason. `JOB_DIR` must be new, empty or an earlier export, which it replaces; `--include-raw` adds the agent's own logs and the full text of failure messages, flags and labels, only scrubbed ([LOGS.md](LOGS.md), "Harbor export"). `harbor view` takes the directory above `JOB_DIR`. Harbor never joins liveeval's environment. `harbor-check` checks an export with Harbor's own Python code (`liveeval/harbor_check.py`), run by an interpreter that has the pinned release (`HARBOR_VERSION` in `liveeval/src/harbor-export.ts`), or by `uv run` without `--python`. The Harbor test of `liveeval/test/harbor-export.test.ts` runs when `HARBOR_PYTHON` names such an interpreter:
 
 ```sh
 uv venv -p 3.12 ~/lamo/tmp/harbor-0.24.0 && VIRTUAL_ENV=~/lamo/tmp/harbor-0.24.0 uv pip install harbor==0.24.0
-HARBOR_TELEMETRY=off ~/lamo/tmp/harbor-0.24.0/bin/python liveeval/harbor_check.py JOB_DIR    # Harbor's models, stats and viewer API; exits 1 on a problem
-HARBOR_PYTHON=~/lamo/tmp/harbor-0.24.0/bin/python python -m unittest liveeval.tests.test_harbor_export
+bun run liveeval harbor-check JOB_DIR --python ~/lamo/tmp/harbor-0.24.0/bin/python    # Harbor's models, stats and viewer API; exits 1 on a problem
+(cd liveeval && HARBOR_PYTHON=~/lamo/tmp/harbor-0.24.0/bin/python bun test test/harbor-export.test.ts)
 ```
 
-`HARBOR_TELEMETRY=off` keeps Harbor from reporting to its telemetry service.
+`harbor-check` sets `HARBOR_TELEMETRY=off`, which keeps Harbor from reporting to its telemetry service.
 
 ### A human player
 
@@ -184,7 +186,7 @@ python -m liveeval bench template T3               # once per task (and per held
 python -m liveeval bench T3:7                      # run seed 7, the programming agent
 python -m liveeval bench T3:7 --human human_a      # a human plays it
 python -m liveeval bench restore                   # take down a task world a dead run left up
-python -m liveeval bench report logs/runs/*bench*  # success rate, censored time, peak rate per task
+bun run liveeval bench report logs/runs/*bench*    # success rate, censored time, peak rate per task
 ```
 
 `--set NAME` goes first, as for every liveeval command. A run takes the set's arena lock, puts the task world back, sets its rules (difficulty, time of day, whether the day passes, mob spawning), runs the setup of the run's draw round the start (animals, sheep of chosen colours, a pen of cows, a bell), brings in the task's test bot, puts the player on the start with nothing but the task's kit, and starts the contestant with the objective. It ends when the verifier says the task is done (or `answered`, `overshot`, `died`), at the cap, or when the contestant ends. Then the player goes back to the main world's spawn with nothing, the bot leaves, and the task world is unloaded without saving.
@@ -216,7 +218,7 @@ T8 is scored from chat: during a run the telemetry plugin records every player's
 
 `run.json` is the run record of an early-game run (docs/LOGS.md, "The run record") with these differences: the task is `bench/<task>` of family `bench`, its `seed` is the run seed and `drawn` what the seed chose; `scene_digest` is the start of the template's sha256; the task version follows the task's revision, the template and the cap, not the draw. `description.restoration` is `world-template` with the template's name, seed and sha256, and `description.verifier` names the task's verifier. The verifier section has no arena region; `verifier.bench` holds the task's own fields (the count, what was said, the closest distance to the bot, the peak rate and its samples) and `max_distance_from_start`, how far the player got from the start horizontally. A throughput task's `rewards` has `peak_rate`. The bot's events are in `bots/`, its output in `<bot>.log`.
 
-`bench report` reads every supplied bench run record, including failed and invalid attempts. It splits them into conditions, as `liveeval history` does, one per agent version and trial description (`run_record.comparison`). A run whose agent version or description is unknown, in whole or in part, is a condition of its own. Early infrastructure failures may have an unknown description and therefore cannot be assigned to the condition they were intended to run under. The order of the run directories does not matter.
+`bench report` reads every supplied bench run record, including failed and invalid attempts. It splits them into conditions, as `liveeval history` does, one per agent version and trial description (`comparison` in `liveeval/src/run-record.ts`). A run whose agent version or description is unknown, in whole or in part, is a condition of its own. Early infrastructure failures may have an unknown description and therefore cannot be assigned to the condition they were intended to run under. The order of the run directories does not matter.
 
 Each condition and task version has a `counts` block:
 

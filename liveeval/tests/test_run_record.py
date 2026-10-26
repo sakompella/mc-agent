@@ -1,7 +1,5 @@
-import contextlib
 import hashlib
 import subprocess
-import io
 import json
 import random
 import socket
@@ -92,8 +90,6 @@ class Written(AgentSandbox):
             self.assertEqual((record["outcome"], record["failure"]["type"], record["agent"]["version"]), ("failed", "RunFailed", version))
             self.assertIn(message, record["failure"]["message"])
             self.assertEqual(record["task"]["id"], "early_game-1/table")
-        rows = table("early_game-1/table", "--runs", str(run.RUNS_DIR))
-        self.assertEqual([(row[2], row[5], row[6], row[7]) for row in rows[1:]], [(f"{COMMIT[:12]}-dirty-9f2c41aa", "1", "1", "0"), ("unknown", "1", "1", "0"), ("unknown", "1", "1", "0")])
 
     def test_the_description_is_written_before_the_attempt_from_what_the_server_the_client_and_the_agents_first_manifest_said(self):
         world = TelemetryWorld(FakeClock(0.05), TABLE_RUN, player=run.PLAYER)
@@ -177,96 +173,6 @@ def described(set_name: str = "lamo", agent: dict | None = None, **client) -> ru
         agent_manifest=run_record.ManifestRead(path="../agent/records/manifest.json", sha256="0" * 64),
     )
 
-
-def record(run_id: str, version: str | None, started_at: str, done_s: float | None = None, status: str = "ok", cap_s: float = 300, task: str = "pickaxe", description: run_record.Description | None = None, **agent) -> dict:
-    return {
-        "schema_version": 1,
-        "backfilled": False,
-        "outcome": "scored",
-        "task": run_record.task_record({"scenario": "early_game-3", "family": "early_game", "seed": 3, "scene_digest": "bb7e0ff966ff"}, task, "Make a stone pickaxe.", cap_s),
-        "agent": run_record.agent_record("programming", "programming", [], [], {"width": 854, "height": 480}, None) | {"version": version, "models": {"main": "claude/claude-opus-5-5"}, "switches": {"heightGrid": False}} | agent,
-        "trial": {"run_id": run_id, "set": "lamo", "host": "hp", "player": "lamo", "run_dir": "/runs/" + run_id, "started_at": started_at, "ended_at": started_at},
-        "verifier": {"rewards": {"done": float(done_s is not None)}, "end": "done" if done_s else "time", "done": done_s is not None, "time_to_done_s": done_s, "run_s": done_s or cap_s, "milestones": {}, "deaths": 0, "region": [0, 0, 0, 1, 1, 1], "left_region": False, "left_region_s": None},
-        "validity": {"status": status, "paused_s": 0, "unresumed_wait": False, "rate_limited_calls": int(status != "ok"), "agent_outcome": "stopped"},
-        "usage": None,
-        "recordings": {"server": None, "client_frames": None},
-        "files": {"result": "result.json"},
-        "evaluator_files": ["result.json"],
-        "description": description or described(),
-    }
-
-
-def table(*argv: str) -> list[list[str]]:
-    """What `python -m liveeval history` prints, as cells."""
-    with contextlib.redirect_stdout(io.StringIO()) as output:
-        run_record.main(list(argv))
-    return [[cell.strip() for cell in line.split("  ") if cell.strip()] for line in output.getvalue().splitlines()]
-
-
-class History(unittest.TestCase):
-    def runs(self, *records: dict) -> Path:
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        for each in records:
-            (Path(directory.name) / each["trial"]["run_id"]).mkdir()
-            (Path(directory.name) / each["trial"]["run_id"] / "run.json").write_text(json.dumps(each))
-        return Path(directory.name)
-
-    def test_runs_of_a_task_are_grouped_by_task_and_agent_version_in_the_order_they_first_ran_and_rated_on_valid_runs(self):
-        runs = self.runs(
-            record("b1", "bbbbbbbbbbbb", "2026-10-25T09:00:00.000Z", done_s=200),
-            record("a1", "aaaaaaaaaaaa", "2026-10-24T09:00:00.000Z", done_s=280),
-            record("a2", "aaaaaaaaaaaa", "2026-10-24T10:00:00.000Z"),
-            record("a3", "aaaaaaaaaaaa", "2026-10-24T11:00:00.000Z", status="rate-limited"),
-            record("b2", "bbbbbbbbbbbb", "2026-10-25T10:00:00.000Z", done_s=150),
-            record("b3", "bbbbbbbbbbbb", "2026-10-25T11:00:00.000Z", done_s=400, cap_s=1800),
-            record("t1", "bbbbbbbbbbbb", "2026-10-25T12:00:00.000Z", done_s=90, task="table"),
-        )
-        rows = table("early_game-3/pickaxe", "--runs", str(runs))
-        self.assertEqual(rows[0][:12], ["task", "cap_s", "agent", "trial", "settings", "attempts", "failed", "valid", "completed", "rate", "median_completed_s", "best_s"])
-        self.assertEqual([row[1:3] + row[5:12] for row in rows[1:]], [
-            ["300", "aaaaaaaaaaaa", "3", "0", "2", "1", "50%", "280", "280"],
-            ["300", "bbbbbbbbbbbb", "2", "0", "2", "2", "100%", "175", "150"],
-            ["1800", "bbbbbbbbbbbb", "1", "0", "1", "1", "100%", "400", "400"],
-        ])
-        self.assertEqual({row[3] for row in rows[1:]}, {run_record.comparison(described())})
-        self.assertEqual(table("--runs", str(runs)), [["early_game-3/pickaxe", "6"], ["early_game-3/table", "1"]])
-
-    def test_runs_split_by_set_client_mod_build_and_agent_settings_and_reordered_maps_and_equal_numbers_do_not_split_them(self):
-        runs = self.runs(
-            record("a", "aaaaaaaaaaaa", "2026-10-24T09:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}})),
-            record("b", "aaaaaaaaaaaa", "2026-10-24T10:00:00.000Z", cap_s=600.0, description=described(agent={"models": {"decider": "r/d", "main": "r/m"}, "pause": {"maxPauseMs": 900000.0}})),
-            record("c", "aaaaaaaaaaaa", "2026-10-24T11:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 0}})),
-            record("d", "aaaaaaaaaaaa", "2026-10-24T12:00:00.000Z", cap_s=600, description=described("lamo_b", agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}})),
-            record("e", "aaaaaaaaaaaa", "2026-10-24T13:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}}, renderer="Metal / Apple M4")),
-            record("f", "aaaaaaaaaaaa", "2026-10-24T14:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}}, fov=70)),
-            record("g", "aaaaaaaaaaaa", "2026-10-24T15:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}}, mod_sha256="ef56")),
-            record("h", "aaaaaaaaaaaa", "2026-10-24T16:00:00.000Z", cap_s=600, description=described(agent={"models": {"main": "r/m", "decider": "r/d"}, "pause": {"maxPauseMs": 900000}, "knowledge": {"seedSha256": "ab" * 32}})),
-        )
-        rows = table("early_game-3/pickaxe", "--runs", str(runs))
-        self.assertEqual([row[5] for row in rows[1:]], ["2", "1", "1", "1", "1", "1", "1"])
-        self.assertEqual(len({row[3] for row in rows[1:]}), 7)
-        self.assertEqual(len({row[0] for row in rows[1:]}), 1)
-
-    def test_a_run_whose_description_is_missing_or_partly_unknown_is_a_row_of_its_own(self):
-        missing = record("old", "aaaaaaaaaaaa", "2026-10-24T08:00:00.000Z", done_s=100)
-        del missing["description"]
-        runs = self.runs(
-            missing,
-            record("x", "aaaaaaaaaaaa", "2026-10-24T09:00:00.000Z", done_s=100, description=described(fov=None, mod=None)),
-            record("y", "aaaaaaaaaaaa", "2026-10-24T10:00:00.000Z", done_s=100, description=described(fov=None, mod=None)),
-            record("z", "aaaaaaaaaaaa", "2026-10-24T11:00:00.000Z", done_s=100),
-        )
-        self.assertEqual([(row[3], row[5]) for row in table("early_game-3/pickaxe", "--runs", str(runs))[1:]], [("none", "1"), ("unknown: mod,fov", "1"), ("unknown: mod,fov", "1"), (run_record.comparison(described()), "1")])
-
-    def test_runs_whose_agent_version_is_unknown_are_never_pooled(self):
-        runs = self.runs(record("x", None, "2026-10-24T09:00:00.000Z", done_s=100), record("y", None, "2026-10-24T10:00:00.000Z", done_s=100))
-        self.assertEqual([row[2] + " " + row[5] for row in table("early_game-3/pickaxe", "--runs", str(runs))[1:]], ["unknown 1", "unknown 1"])
-
-    def test_a_record_of_a_schema_version_it_does_not_know_is_refused(self):
-        runs = self.runs({**record("x", "aaaaaaaaaaaa", "2026-10-24T09:00:00.000Z"), "schema_version": 2})
-        with self.assertRaisesRegex(ValueError, "schema_version 2"):
-            table("early_game-3/pickaxe", "--runs", str(runs))
 
 
 class Comparison(unittest.TestCase):

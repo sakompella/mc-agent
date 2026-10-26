@@ -1,1 +1,14 @@
-[]
+[
+	{
+		"run": "*",
+		"path": "run.json#/usage/jobs",
+		"reason": "REPL-era counts are not part of the run-record Schema: a record's round trip drops them, and no reader shows them",
+		"issue": 166
+	},
+	{
+		"run": "*",
+		"path": "run.json#/usage/repl_evaluations",
+		"reason": "REPL-era counts are not part of the run-record Schema: a record's round trip drops them, and no reader shows them",
+		"issue": 166
+	}
+]

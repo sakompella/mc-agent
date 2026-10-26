@@ -154,7 +154,8 @@ const Recordings = Schema.Struct({
 	client_frames: Schema.NullOr(Schema.JsonObject),
 });
 
-const CodeMetrics = Schema.Struct({
+/** `code` in a scored record: what the agent's code did (`docs/LIVE_TESTS.md`, "Code metrics"). */
+export const CodeMetrics = Schema.Struct({
 	executions: Count,
 	distinct_programs: Count,
 	reruns: Count,
@@ -172,6 +173,8 @@ const CodeMetrics = Schema.Struct({
 	papercuts: Schema.Struct({ play: Count, post_run: Count }),
 });
 
+export type CodeMetrics = typeof CodeMetrics.Type;
+
 const Server = described({
 	paper: Schema.NullOr(Schema.String),
 	telemetry_plugin: Schema.NullOr(Schema.String),
@@ -186,6 +189,7 @@ const Client = described({
 	renderer: Schema.NullOr(Schema.String),
 	frame: Schema.NullOr(described({ width: Schema.Int, height: Schema.Int })),
 	fov: Schema.NullOr(Schema.Int),
+	gamma: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 });
 
 const AgentSettings = described({
@@ -254,6 +258,8 @@ export const RunRecord = Schema.Union([Scored, Failed]);
 
 export type RunRecord = typeof RunRecord.Type;
 
+export type Scored = typeof Scored.Type;
+
 const rowFields = {
 	task: Schema.String,
 	objective: Schema.String,
@@ -316,7 +322,8 @@ export const parseJson = (text: string): RecordJson =>
 
 const isArray = (value: RecordJson): value is readonly RecordJson[] => Array.isArray(value);
 
-const pythonFloat = (number: number): string => {
+/** Python's `repr` of a float. */
+export const pythonFloat = (number: number): string => {
 	if (Number.isNaN(number)) return "NaN";
 
 	if (!Number.isFinite(number)) return number > 0 ? "Infinity" : "-Infinity";
@@ -415,7 +422,7 @@ const unknownFields = (description: Description): string[] =>
 		Object.entries(fields).flatMap(([field, value]) => (value === null ? [`${section}.${field}`] : [])),
 	);
 
-const encodeDescription = Schema.encodeSync(Description);
+export const encodeDescription = Schema.encodeSync(Description);
 
 /** The digest runs played under the same conditions share: the description but `agent_manifest`. Null when it is missing or has an unknown field. */
 export const comparison = (description: Description | undefined): string | null => {
