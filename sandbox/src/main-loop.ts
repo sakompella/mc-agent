@@ -66,6 +66,9 @@ const clip = (text: string): string => (text.length <= MAX_RESULT_CHARS ? text :
 
 const json = <T,>(value: T): string => JSON.stringify(value, null, 1);
 
+/** How many answers a fork may give that are not taken before it ends with a model error. */
+const MAX_FORK_ANSWER_ATTEMPTS = 3;
+
 /** The longest answer a fork may give, in characters of text or of JSON. */
 const MAX_FORK_ANSWER_CHARS = 48_000;
 
@@ -172,6 +175,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const activeForks = new Set<Promise<void>>();
 	const forkConversations = new Set<Awaited<ReturnType<Harness["root"]>>>();
 	const finishedForks = new Set<ConversationId>();
+	const refusedAnswers = new Map<ConversationId, number>();
 
 	/** Traces a tool call that started at `start` and ends now, under its conversation's current turn. */
 	const traceToolCall = (call: { span: string; name: string; conversation: ConversationId; start: string; ok: boolean; attrs: Record<string, Json> }) =>
@@ -335,7 +339,18 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			if (task === undefined) return { output: [{ type: "text", text: "ToolDisabled: this is not a fork" }], isError: true };
 			const problem = answerProblem(answer, task.schema);
 
-			if (problem !== null) return { output: [{ type: "text", text: `the answer was not taken: ${problem}` }], isError: true };
+			if (problem !== null) {
+				const refused = (refusedAnswers.get(api.conversationId) ?? 0) + 1;
+
+				refusedAnswers.set(api.conversationId, refused);
+
+				if (refused < MAX_FORK_ANSWER_ATTEMPTS) return { output: [{ type: "text", text: `the answer was not taken: ${problem}` }], isError: true };
+				finishedForks.add(api.conversationId);
+				await runtime.forkAnswer(task.fork, { ok: false, error: `the fork gave ${refused} answers that were not taken; the last: ${problem}` });
+
+				return { output: [{ type: "text", text: `the answer was not taken, and this fork has ended: ${problem}` }], isError: true, control: { terminate: true } };
+			}
+
 			finishedForks.add(api.conversationId);
 			const at = new Date().toISOString();
 			await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? task.parent, kind: "tool-call", name: "fork_answer", start: at, end: at, status: "ok", attrs: { fork: task.fork } });
@@ -442,6 +457,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			task.signal.removeEventListener("abort", cancel);
 			forkTasks.delete(fork.id);
 			forkTurns.delete(fork.id);
+			refusedAnswers.delete(fork.id);
 		}
 	};
 

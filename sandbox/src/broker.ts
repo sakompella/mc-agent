@@ -259,7 +259,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				const slot = options.ai?.reserveFork(execution.id);
 
 				if (slot?.isErr()) return refused(id, slot.error, request.kind);
-				const answered = await forks.start({ fork: span, parent: span, execution: execution.id, task: request.task, tools: request.tools, schema }).finally(() => { if (slot?.isOk()) slot.value(); });
+				const answered = await forks.start({ fork: span, parent: span, execution: execution.id, task: request.task, tools: request.tools, schema: strict?.unwrap() }).finally(() => { if (slot?.isOk()) slot.value(); });
 
 				return { response: answered.isOk() ? ok<"ai.fork">(answered.value) : refusalOf(id, answered.error), kind: "model-call", name: request.kind, status: answered.isOk() ? "ok" : "refused", attrs: { fork: span } };
 			}

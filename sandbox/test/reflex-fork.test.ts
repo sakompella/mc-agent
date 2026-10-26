@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall, fauxText, type ToolResultMessage } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
+import type { JsonValue } from "@earendil-works/chord";
 import { connect } from "../../mcsdk/src/client.ts";
 import { reflexMember } from "../../mcsdk/src/reflex.ts";
 import { openMainLoop } from "../src/main-loop.ts";
@@ -191,10 +192,11 @@ test("a fork cannot answer through parallel and must answer directly to end", as
 	}
 }, 30000);
 
-test("a fork with a schema answers JSON that fits it: an answer that does not fit is a tool error naming where, and the fork answers again", async () => {
+test("a fork with a schema answers JSON that fits it, objects closed: an answer that does not fit is a tool error naming where, and the fork answers again", async () => {
 	const run = await simRuntime();
 	const faux = fauxProvider({ provider: "fork-schema", models: [{ id: "faux", input: ["text"] }] });
 	const models = createModels();
+	const answers: JsonValue[] = [{ logs: 3, at: { x: 1 }, extra: true }, { logs: 3, at: { x: 1, y: 2 } }, { logs: 3, at: { x: 1 } }];
 	const refusals: string[] = [];
 
 	models.setProvider(faux.provider);
@@ -203,19 +205,65 @@ test("a fork with a schema answers JSON that fits it: an answer that does not fi
 		faux.appendResponses([respond]);
 		const last = ctx.messages.at(-1);
 
-		if (last?.role === "toolResult" && last.toolName === "fork_answer") {
-			refusals.push(JSON.stringify(last.content));
+		if (last?.role === "toolResult" && last.toolName === "fork_answer") refusals.push(JSON.stringify(last.content));
 
-			return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: { logs: 3 } })], { stopReason: "toolUse" });
-		}
-
-		if (JSON.stringify(ctx.messages).includes("schema-fork-task")) return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: { logs: "three" } })], { stopReason: "toolUse" });
+		if (JSON.stringify(ctx.messages).includes("schema-fork-task")) return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: answers[refusals.length] ?? null })], { stopReason: "toolUse" });
 
 		return fauxAssistantMessage(fauxText("ready"));
 	};
 
 	faux.setResponses([respond]);
 	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-schema", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
+	const schema = { type: "object", properties: { logs: { type: "integer" }, at: { type: "object", properties: { x: { type: "integer" } }, required: ["x"] } }, required: ["logs", "at"] };
+
+	try {
+		await loop.deliver({ kind: "user", text: "hello" });
+		await Bun.sleep(100);
+		const sdk = connect(run.runtime.layout.socket);
+
+		expect(await sdk.ai.fork({ task: "schema-fork-task", schema })).toEqual(Result.ok({ logs: 3, at: { x: 1 } }));
+		expect(refusals.map((refusal) => /at (\/\S+):/.exec(refusal)?.[1])).toEqual(["/extra", "/at/y"]);
+		expect(await sdk.ai.fork({ task: "loose", schema: { type: "object", properties: { logs: { type: "integer" } } } })).toMatchObject({ status: "error", error: { kind: "BadArgument" } });
+	} finally {
+		await loop.stop();
+		await run.stop();
+	}
+}, 30000);
+
+test("a fork whose answers keep missing its schema ends after three with ModelError, and its environment is cleaned up; one that answers in time is taken", async () => {
+	const run = await simRuntime();
+	const faux = fauxProvider({ provider: "fork-retries", models: [{ id: "faux", input: ["text"] }] });
+	const models = createModels();
+	const attempts = { never: 0, late: 0 };
+	let cleaned = 0;
+
+	models.setProvider(faux.provider);
+
+	const respond: Parameters<typeof faux.setResponses>[0][number] = (ctx) => {
+		faux.appendResponses([respond]);
+		const task = (["never", "late"] as const).find((name) => JSON.stringify(ctx.messages[ctx.messages.length - 1 - ctx.messages.slice().reverse().findIndex((message) => message.role === "user")]).includes(`${name}-task`));
+
+		if (task === undefined) return fauxAssistantMessage(fauxText("ready"));
+		attempts[task] += 1;
+		const fits = task === "late" && attempts[task] === 3;
+
+		return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: fits ? { logs: 3 } : { logs: "three" } })], { stopReason: "toolUse" });
+	};
+
+	faux.setResponses([respond]);
+
+	const startForkEnv = async () => {
+		const env = await hostEnv(run.runtime.layout.workspace);
+		const cleanup = env.cleanup.bind(env);
+
+		return Object.assign(env, { cleanup: async (...args: Parameters<typeof cleanup>) => {
+			cleaned += 1;
+
+			return cleanup(...args);
+		} });
+	};
+
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-retries", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv, disabled: [] });
 	const schema = { type: "object", properties: { logs: { type: "integer" } }, required: ["logs"] };
 
 	try {
@@ -223,10 +271,12 @@ test("a fork with a schema answers JSON that fits it: an answer that does not fi
 		await Bun.sleep(100);
 		const sdk = connect(run.runtime.layout.socket);
 
-		expect(await sdk.ai.fork({ task: "schema-fork-task", schema })).toEqual(Result.ok({ logs: 3 }));
-		expect(refusals).toHaveLength(1);
-		expect(refusals[0]).toContain("/logs");
-		expect(await sdk.ai.fork({ task: "loose", schema: { type: "object", properties: { logs: { type: "integer" } } } })).toMatchObject({ status: "error", error: { kind: "BadArgument" } });
+		expect(await sdk.ai.fork({ task: "never-task", schema })).toMatchObject({ status: "error", error: { kind: "ModelError", message: expect.stringContaining("3 answers") } });
+		await Bun.sleep(200);
+		expect(attempts.never).toBe(3);
+		expect(cleaned).toBe(1);
+		expect(await sdk.ai.fork({ task: "late-task", schema })).toEqual(Result.ok({ logs: 3 }));
+		expect(attempts.late).toBe(3);
 	} finally {
 		await loop.stop();
 		await run.stop();
