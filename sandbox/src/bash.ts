@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { type Static, Type } from "typebox";
 import { InFlightCall } from "./broker.ts";
 import type { Activity } from "./idle.ts";
-import { recordParser } from "./record-parser.ts";
+import { recordParser, UNVERSIONED } from "./record-parser.ts";
 import type { Runtime } from "./runtime.ts";
 import { spanId } from "./trace.ts";
 
@@ -34,7 +34,11 @@ export type BashStatus = Static<typeof BashStatus>;
  * `log` is its whole output, in the sandbox. `end.event` says whether its end went into the conversation as an event: the record is written with it false when the command ends, and again with it true once the event was submitted.
  * A command whose runtime died before it ended keeps `end` null until `reconcile` writes it `interrupted`.
  */
-export const BashRecord = Type.Object({
+export const BASH_RECORD_VERSION = 1;
+
+const BashEnd = Type.Object({ at: Type.String(), status: BashStatus, tail: Type.String(), event: Type.Boolean(), lastInFlight: Type.Union([InFlightCall, Type.Null()]) });
+
+const BashFields = {
 	id: Type.Integer(),
 	command: Type.String(),
 	mode: Type.Union([Type.Literal("waited"), Type.Literal("async")]),
@@ -43,14 +47,27 @@ export const BashRecord = Type.Object({
 	log: Type.String(),
 	timeoutS: Type.Union([Type.Number(), Type.Null()]),
 	startedAt: Type.String(),
-	end: Type.Union([Type.Object({ at: Type.String(), status: BashStatus, tail: Type.String(), event: Type.Boolean(), lastInFlight: Type.Union([InFlightCall, Type.Null()]) }), Type.Null()]),
-});
+	end: Type.Union([BashEnd, Type.Null()]),
+};
+
+export const BashRecord = Type.Object({ schemaVersion: Type.Literal(BASH_RECORD_VERSION), ...BashFields });
 
 export type BashRecord = Static<typeof BashRecord>;
+
+/** A bash record from before records had versions, whose end may lack `lastInFlight`. */
+export const HistoricalBashRecord = Type.Object({ ...UNVERSIONED, ...BashFields, end: Type.Union([Type.Object({ ...BashEnd.properties, lastInFlight: Type.Optional(BashEnd.properties.lastInFlight) }), Type.Null()]) });
+
+export type HistoricalBashRecord = Static<typeof HistoricalBashRecord>;
+
+export const RecordedBashRecord = Type.Union([BashRecord, HistoricalBashRecord]);
+
+export type RecordedBashRecord = Static<typeof RecordedBashRecord>;
 
 export class BashRecordInvalid extends TaggedError("BashRecordInvalid")<{ message: string }> {}
 
 export const parseBashRecord = recordParser(BashRecord, BashRecordInvalid);
+
+export const parseRecordedBashRecord = recordParser(RecordedBashRecord, BashRecordInvalid);
 
 export type EndedBash = BashRecord & { end: NonNullable<BashRecord["end"]> };
 
@@ -145,7 +162,7 @@ export const openBashCommands = (options: { records: string; waitMs: number; tra
 	const run: BashCommands["run"] = async (args, parent, env, signal) => {
 		const id = ++last;
 		const dir = `${env.cwd}/.bash`;
-		const record: BashRecord = { id, command: args.command, mode: args.async === true ? "async" : "waited", span: spanId(), parent, log: `${dir}/${id}.log`, timeoutS: args.timeout ?? null, startedAt: new Date().toISOString(), end: null };
+		const record: BashRecord = { schemaVersion: BASH_RECORD_VERSION, id, command: args.command, mode: args.async === true ? "async" : "waited", span: spanId(), parent, log: `${dir}/${id}.log`, timeoutS: args.timeout ?? null, startedAt: new Date().toISOString(), end: null };
 		let answered: "not yet" | "ended" | "running" = record.mode === "async" ? "running" : "not yet";
 		const controller = new AbortController();
 		const inline = Promise.withResolvers<EndedBash>();

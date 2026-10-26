@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import type { Static, TSchema } from "typebox";
+import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
 /** A parser of one record's JSON text: text that is not JSON, or JSON of another shape, is an `Invalid` error naming the first place the record breaks its schema. */
@@ -15,3 +15,6 @@ export const recordParser =
 
 		return Result.err(new Invalid({ message: `${first?.instancePath === "" ? "the record" : first?.instancePath} ${first?.message ?? "does not match"}` }));
 	};
+
+/** The field a record from before records named their schema version lacks: a historical schema has it, so a record that names a version is never read as historical. */
+export const UNVERSIONED = { schemaVersion: Type.Optional(Type.Never()) };

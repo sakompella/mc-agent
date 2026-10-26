@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { ContainerExecutionEnv } from "../src/container-env.ts";
 import { brokerSocketAt, checkPodman, hostPath, imageRef, unshare, workspaceUnder } from "../src/launcher.ts";
 import { openMainLoop, type SandboxEnv } from "../src/main-loop.ts";
-import { messageText, parsePapercutLine } from "../src/records.ts";
+import { messageText } from "../src/records.ts";
+import { parsePapercutLine } from "../src/runtime.ts";
 import { World } from "./sim/world.ts";
 import { readTrace, SIM_SET, simRuntime, statePodman, testerSays } from "./support.ts";
 import sandboxImage from "../image.json";
@@ -120,7 +121,7 @@ describe.skipIf(!available)("the main loop's file tools and the papercut command
 			const filed = readFileSync(layout.papercuts, "utf8").trim().split("\n").map((line) => parsePapercutLine(line).unwrap());
 			const execution = trace.find((line) => line.kind === "execution" && line.execution === filed[0]?.stamp.execution);
 
-			expect<unknown>(filed).toEqual([{ stamp: { run: "run-1", execution: expect.any(String), span: trace.find((line) => line.kind === "papercut")?.span, phase: "play", sdk: mcsdkPackage.version, at: expect.any(String) }, claimed: { parent: bash[1]?.span }, report: { summary: "walk has no distance", expected: "a distance", happened: "only Applied", reproduce: null } }]);
+			expect<unknown>(filed).toEqual([{ schemaVersion: 1, stamp: { run: "run-1", execution: expect.any(String), span: trace.find((line) => line.kind === "papercut")?.span, phase: "play", sdk: mcsdkPackage.version, at: expect.any(String) }, claimed: { parent: bash[1]?.span }, report: { summary: "walk has no distance", expected: "a distance", happened: "only Applied", reproduce: null } }]);
 			expect(execution).toMatchObject({ parent: bash[1]?.span, attrs: { program: "/node_modules/mcsdk/commands/papercut.ts" } });
 			expect(trace.filter((line) => line.kind === "tool-call").map((line) => line.name)).toEqual(["write", "edit", "bash", "read", "read", "bash", "bash"]);
 		} finally {

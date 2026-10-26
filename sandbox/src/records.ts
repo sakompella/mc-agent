@@ -1,11 +1,14 @@
-/** What a reader of a run's records imports (`docs/LOGS.md`, "Programming agent runs"): the types of the records the runtime writes, a parser for each, and the conversation's types. */
+/**
+ * What a reader of a run's records imports (`docs/LOGS.md`, "Programming agent runs"): the types of the records the runtime writes, a parser for each, and the conversation's types.
+ * The manifest, bash records and papercut lines name their schema version; a parser reads this version's and those from before versions, and refuses any other.
+ */
 export { parseTraceLine, TraceLineInvalid, type TraceLine, type Json } from "./trace.ts";
 
-export { parseManifest, ManifestInvalid, TRACE_SCHEMA, type Manifest } from "./manifest.ts";
+export { parseRecordedManifest, ManifestInvalid, MANIFEST_VERSION, TRACE_SCHEMA, type Manifest, type HistoricalManifest, type RecordedManifest } from "./manifest.ts";
 
-export { parseBashRecord, BashRecordInvalid, type BashRecord, type BashStatus } from "./bash.ts";
+export { parseRecordedBashRecord, BashRecordInvalid, BASH_RECORD_VERSION, type BashRecord, type HistoricalBashRecord, type RecordedBashRecord, type BashStatus } from "./bash.ts";
 
-export { parsePapercutLine, PapercutLineInvalid, type PapercutLine } from "./runtime.ts";
+export { parseRecordedPapercutLine, PapercutLineInvalid, PAPERCUT_LINE_VERSION, type PapercutLine, type HistoricalPapercutLine, type RecordedPapercutLine } from "./runtime.ts";
 
 export { parsePauseLine, PauseLineInvalid, type PauseLine } from "./rate-limits.ts";
 

@@ -4,27 +4,43 @@ import * as gs from "@hegeldev/hegel/generators";
 import type { Result } from "better-result";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Json, parseBashRecord, parseHostRecord, parseManifest, parsePapercutLine, parsePauseLine, parseTraceLine } from "../src/records.ts";
+import { BASH_RECORD_VERSION, type Json, MANIFEST_VERSION, PAPERCUT_LINE_VERSION, parseHostRecord, parsePauseLine, parseRecordedBashRecord, parseRecordedManifest, parseRecordedPapercutLine, parseTraceLine } from "../src/records.ts";
+
+const FIXTURES = join(import.meta.dir, "fixtures");
 
 /** The records of a run on the lamo_b set (live-161-c), and the rate-limit lines of another live run (r1-live-1792799034), since live-161-c hit no rate limit. */
-const RUN = join(import.meta.dir, "fixtures", "recorded-run");
+const RUN = join(FIXTURES, "recorded-run");
 
-const read = (path: string): string => readFileSync(join(RUN, path), "utf8");
+/** Records of earlier runs, one of each shape the runtime wrote before records named their schema version. */
+const HISTORICAL = join(FIXTURES, "historical-records");
+
+const read = (path: string): string => readFileSync(path, "utf8");
 
 const lines = (path: string): string[] => read(path).split("\n").filter((line) => line !== "");
 
-/** Each record parser, the tag of its error, and the records of the recorded run it reads: the lines of a JSONL file or a whole JSON file. */
-const RECORDS: readonly { tag: string; parse: (text: string) => Result<unknown, { _tag: string; message: string }>; texts: readonly string[] }[] = [
-	{ tag: "TraceLineInvalid", parse: parseTraceLine, texts: lines("control/trace.jsonl") },
-	{ tag: "HostRecordInvalid", parse: parseHostRecord, texts: [read("control/host.json")] },
-	{ tag: "ManifestInvalid", parse: parseManifest, texts: [read("records/manifest.json")] },
-	{ tag: "BashRecordInvalid", parse: parseBashRecord, texts: readdirSync(join(RUN, "records", "bash")).map((name) => read(join("records", "bash", name))) },
-	{ tag: "PapercutLineInvalid", parse: parsePapercutLine, texts: lines("records/papercut.jsonl") },
-	{ tag: "PauseLineInvalid", parse: parsePauseLine, texts: lines("records/rate-limits.jsonl") },
+const files = (dir: string): string[] => readdirSync(dir).map((name) => read(join(dir, name)));
+
+type Parser = (text: string) => Result<unknown, { _tag: string; message: string }>;
+
+/** The schema version records of a kind name, and the recorded run's records of that kind, which have the shape this version writes, so naming the version makes them records of this version. */
+type Versioned = { number: number; unversioned: readonly string[] };
+
+/** Each record parser, the tag of its error, the records it reads (the recorded run's and earlier runs'), and its kind's schema version, if records of its kind have one. */
+const RECORDS: readonly { tag: string; parse: Parser; texts: readonly string[]; version: Versioned | null }[] = [
+	{ tag: "TraceLineInvalid", parse: parseTraceLine, texts: lines(join(RUN, "control", "trace.jsonl")), version: null },
+	{ tag: "HostRecordInvalid", parse: parseHostRecord, texts: [read(join(RUN, "control", "host.json"))], version: null },
+	{ tag: "PauseLineInvalid", parse: parsePauseLine, texts: lines(join(RUN, "records", "rate-limits.jsonl")), version: null },
+	{ tag: "ManifestInvalid", parse: parseRecordedManifest, texts: [read(join(RUN, "records", "manifest.json")), ...files(join(HISTORICAL, "manifests"))], version: { number: MANIFEST_VERSION, unversioned: [read(join(RUN, "records", "manifest.json"))] } },
+	{ tag: "BashRecordInvalid", parse: parseRecordedBashRecord, texts: [...files(join(RUN, "records", "bash")), ...files(join(HISTORICAL, "bash"))], version: { number: BASH_RECORD_VERSION, unversioned: files(join(RUN, "records", "bash")) } },
+	{ tag: "PapercutLineInvalid", parse: parseRecordedPapercutLine, texts: [...lines(join(RUN, "records", "papercut.jsonl")), ...lines(join(HISTORICAL, "papercut.jsonl"))], version: { number: PAPERCUT_LINE_VERSION, unversioned: lines(join(RUN, "records", "papercut.jsonl")) } },
 ];
 
-for (const { tag, parse, texts } of RECORDS) {
-	test(`every record of the recorded run that ${tag} guards parses`, () => {
+const outcome = (parsed: Result<unknown, { _tag: string }>): string => parsed.match({ ok: () => "parsed", err: (error) => error._tag });
+
+const object = (text: string): Record<string, Json> => JSON.parse(text);
+
+for (const { tag, parse, texts, version } of RECORDS) {
+	test(`every record that ${tag} guards, of the recorded run and of earlier runs, parses`, () => {
 		expect(texts.length).toBeGreaterThan(0);
 		expect(texts.flatMap((text) => parse(text).match({ ok: () => [], err: (error) => [error.message] }))).toEqual([]);
 	});
@@ -34,17 +50,40 @@ for (const { tag, parse, texts } of RECORDS) {
 			const text = tc.draw(gs.sampledFrom([...texts])).trimEnd();
 			const cut = tc.draw(gs.integers({ minValue: 0, maxValue: text.length - 1 }));
 
-			expect(parse(text.slice(0, cut)).match({ ok: () => "parsed", err: (error) => error._tag })).toBe(tag);
+			expect(outcome(parse(text.slice(0, cut)))).toBe(tag);
 		});
 	});
 
-	test(`property: a record without one of its keys is a ${tag}`, () => {
-		hegel.test((tc) => {
-			const record: Record<string, Json> = JSON.parse(tc.draw(gs.sampledFrom([...texts])));
-			const key = tc.draw(gs.sampledFrom(Object.keys(record)));
-			const { [key]: _dropped, ...rest } = record;
+	if (version === null) {
+		test(`property: a record without one of its keys is a ${tag}`, () => {
+			hegel.test((tc) => {
+				const record = object(tc.draw(gs.sampledFrom([...texts])));
+				const { [tc.draw(gs.sampledFrom(Object.keys(record)))]: _dropped, ...rest } = record;
 
-			expect(parse(JSON.stringify(rest)).match({ ok: () => "parsed", err: (error) => error._tag })).toBe(tag);
+				expect(outcome(parse(JSON.stringify(rest)))).toBe(tag);
+			});
+		});
+		continue;
+	}
+
+	const current = version.unversioned.map((text) => object(JSON.stringify({ schemaVersion: version.number, ...object(text) })));
+
+	test(`property: a record of version ${version.number} parses whole, and without one of its keys is a ${tag}, though an unversioned record may lack it`, () => {
+		expect(current.length).toBeGreaterThan(0);
+		hegel.test((tc) => {
+			const record = tc.draw(gs.sampledFrom(current));
+			const { [tc.draw(gs.sampledFrom(Object.keys(record).filter((key) => key !== "schemaVersion")))]: _dropped, ...rest } = record;
+
+			expect(outcome(parse(JSON.stringify(record)))).toBe("parsed");
+			expect(outcome(parse(JSON.stringify(rest)))).toBe(tag);
+		});
+	});
+
+	test(`property: a record that names any other version is a ${tag}`, () => {
+		hegel.test((tc) => {
+			const other = tc.draw(gs.oneOf<Json>(gs.integers().filter((n) => n !== version.number), gs.text(), gs.just(null)));
+
+			expect(outcome(parse(JSON.stringify({ ...tc.draw(gs.sampledFrom(current)), schemaVersion: other })))).toBe(tag);
 		});
 	});
 }
