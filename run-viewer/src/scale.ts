@@ -1,4 +1,4 @@
-/** Where times fall on the timeline. A stretch longer than `IDLE_MS` with no activity is folded to `FOLD_MS`, so a run that sat idle until its time cap does not squeeze its activity into the start of the bar. */
+/** Where times fall on the timeline. A stretch longer than `IDLE_MS` in which nothing is happening (no operation running, none starting) is folded to `FOLD_MS`, so a run that sat idle until its time cap does not squeeze its activity into the start of the bar. */
 export const IDLE_MS = 90_000;
 
 export const FOLD_MS = 15_000;
@@ -8,6 +8,9 @@ export interface Fold {
   end: number;
 }
 
+/** When something was happening: a moment is from its start to its end, or just its start. */
+export type Activity = readonly [number, number];
+
 export interface Scale {
   folds: Fold[];
   /** A time's place on the bar, 0 at the start and 1 at the end. */
@@ -16,15 +19,21 @@ export interface Scale {
   at(pos: number): number;
 }
 
-export function scale(start: number, end: number, activity: readonly number[]): Scale {
-  const points = [start, ...activity.filter(at => at > start && at < end).toSorted((a, b) => a - b), end];
+/** The stretches longer than `IDLE_MS` between `start` and `end` that no activity covers. */
+function idle(start: number, end: number, activity: readonly Activity[]): Fold[] {
+  const folds: Fold[] = [];
+  let busyUntil = start;
 
-  const folds = points.slice(1).flatMap((at, i) => {
-    const before = points[i] ?? start;
+  for (const [from, to] of [...activity, [end, end] as const].toSorted((a, b) => a[0] - b[0])) {
+    if (from - busyUntil > IDLE_MS) folds.push({ start: busyUntil, end: Math.min(from, end) });
+    busyUntil = Math.max(busyUntil, Math.min(to, end));
+  }
 
-    return at - before > IDLE_MS ? [{ start: before, end: at }] : [];
-  });
+  return folds.filter(f => f.end - f.start > IDLE_MS);
+}
 
+export function scale(start: number, end: number, activity: readonly Activity[]): Scale {
+  const folds = idle(start, end, activity);
   const shown = (at: number): number => folds.reduce((t, f) => t - Math.max(0, Math.min(at, f.end) - f.start) * (1 - FOLD_MS / (f.end - f.start)), at - start);
   const total = shown(end);
 
