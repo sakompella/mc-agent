@@ -39,8 +39,9 @@ test('the feet stayed put when every sample is within a block of the first', () 
   hegel.test(tc => {
     const steps = tc.draw(gs.arrays(gs.tuples(gs.floats({ minValue: -3, maxValue: 3 }), gs.floats({ minValue: -3, maxValue: 3 })), { maxSize: 20 }));
     const points = steps.map(([dx, dz]) => ({ x: 900.5 + dx, z: 110.5 + dz }));
-    const still = points.every(p => Math.abs(p.x - 900.5 - (steps[0]?.[0] ?? 0)) < 1 && Math.abs(p.z - 110.5 - (steps[0]?.[1] ?? 0)) < 1);
+    const first = points[0];
+    const still = first !== undefined && points.every(p => Math.abs(p.x - first.x) < 1 && Math.abs(p.z - first.z) < 1);
 
-    expect(stillAt(points)).toEqual(points.length && still ? points[0] ?? null : null);
+    expect(stillAt(points)).toEqual(still ? first : null);
   });
 });
