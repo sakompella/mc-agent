@@ -52,7 +52,7 @@ const scriptedService = () => {
 	return { script, env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.port}`, ANTHROPIC_API_KEY: "test-key" }, stop: () => server.stop(true) };
 };
 
-const AI_CONFIG = { aliases: { main: { route: "claude", model: "claude-haiku-5-5" } } } satisfies Static<typeof AiConfig>;
+const AI_CONFIG = { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } } } satisfies Static<typeof AiConfig>;
 
 const pauseLines = (file: string): PauseLine[] => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter((line) => line !== "").map((line) => JSON.parse(line)) : []);
 

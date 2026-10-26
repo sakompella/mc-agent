@@ -28,6 +28,53 @@ test("every default alias resolves through the configured provider, and the deci
 	expect(defaults.aliases.main).toEqual(defaults.aliases.opus);
 });
 
+const ROUTE_MODELS = { anthropic: "claude-haiku-5-5", openai: "gpt-6-luna", typesafeai: defaults.aliases.decision.model } as const;
+
+const PREFIXES = { anthropic: "ANTHROPIC", openai: "OPENAI", typesafeai: "TYPESAFEAI" } as const;
+
+test("a table starts when each Anthropic or OpenAI alias has its endpoint pair, maps every alias onto its route, and scrubs every key it is given", () => {
+	hegel.test((tc) => {
+		const routes = tc.draw(gs.arrays(gs.sampledFrom(["anthropic", "openai", "typesafeai"] as const), { maxSize: 4 }));
+		const env = Object.fromEntries(Object.values(PREFIXES).flatMap((prefix) => [`${prefix}_BASE_URL`, `${prefix}_API_KEY`].flatMap((name) => (tc.draw(gs.booleans()) ? [[name, name === `${prefix}_BASE_URL` ? "http://localhost" : `key-${prefix}`]] : []))));
+		const raw = Value.Parse(AiConfig, { aliases: Object.fromEntries(routes.map((route, index) => [`a${index}`, { route, model: ROUTE_MODELS[route] }])) });
+		const starts = routes.every((route) => route === "typesafeai" || (`${PREFIXES[route]}_BASE_URL` in env && `${PREFIXES[route]}_API_KEY` in env));
+		const ai = Result.try(() => configuredAiOptions(raw, "/unused", () => fetch, env));
+
+		expect(ai.isOk()).toBe(starts);
+
+		if (ai.isErr()) return;
+		expect(routes.map((route, index) => [ai.value.aliases[`a${index}`]?.route, ai.value.aliases[`a${index}`]?.kind])).toEqual(routes.map((route) => [route, route === "typesafeai" ? "decision" : "llm"]));
+		expect([...(ai.value.secrets ?? [])].sort()).toEqual(Object.entries(env).flatMap(([name, value]) => (name.endsWith("_API_KEY") ? [value] : [])).sort());
+	});
+});
+
+test("the TypeSafe endpoint is read at each decision, so the default table starts without it and only the decision fails", async () => {
+	const env: NodeJS.ProcessEnv = { ANTHROPIC_BASE_URL: "http://localhost", ANTHROPIC_API_KEY: "fake" };
+	const ai = configuredAiOptions(Value.Parse(AiConfig, defaults), "/unused", () => fetch, env);
+	const decision = ai.aliases.decision;
+
+	if (decision?.kind !== "decision") throw new Error("the default decision alias is not a decision model");
+	const ask = () => ai.models.classify(decision.target, { state: { prompt: "?" }, questions: { decision: { type: "choice", instructions: "?", criteria: { a: "a", b: "b" } } } });
+
+	expect((await ask()).errorMessage).toContain("TYPESAFEAI_BASE_URL");
+
+	const asked: string[] = [];
+
+	const service = Bun.serve({ port: 0, fetch: (request) => {
+		asked.push(`${new URL(request.url).pathname} ${request.headers.get("authorization")}`);
+
+		return Response.json({ answers: { decision: { probabilities: { a: 1, b: 0 } } } });
+	} });
+
+	try {
+		Object.assign(env, { TYPESAFEAI_BASE_URL: `http://127.0.0.1:${service.port}/v1`, TYPESAFEAI_API_KEY: "decision-key" });
+		expect((await ask()).answers.decision).toMatchObject({ choice: "a" });
+		expect(asked).toEqual(["/v1/decisions Bearer decision-key"]);
+	} finally {
+		service.stop(true);
+	}
+});
+
 test("reflex asks the default decision alias when the caller names no model", async () => {
 	const run = await simRun();
 

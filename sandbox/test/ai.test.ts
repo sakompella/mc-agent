@@ -67,13 +67,13 @@ const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY, att
 	const models = createModels();
 	const claude = claudeProvider({ baseUrl, apiKey: "fake-secret" }, "claude-haiku-5-5");
 	models.setProvider(claude);
-	models.setProvider(deciderProvider({ baseUrl, apiKey: () => "fake-secret" }));
+	models.setProvider(deciderProvider({ endpoint: () => ({ baseUrl, apiKey: "fake-secret" }) }));
 	const target = claude.getModels().find((model) => model.id === "claude-haiku-5-5");
 
 	if (!target) throw new Error("missing scripted model");
-	const codex: Model<"openai-responses"> = { id: "gpt-6-luna", name: "gpt-6-luna", provider: "gpt", api: "openai-responses", baseUrl, reasoning: true, input: ["text", "image"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200000, maxTokens: 32768 };
-	models.setProvider(createProvider({ id: "gpt", models: [codex], auth: { apiKey: { name: "endpoint key", resolve: async () => ({ auth: { apiKey: "fake-secret" } }) } }, api: openAIResponsesApi() }));
-	const aliases = { vision: { route: "claude", model: target.id, paid: false, kind: "llm", target }, codex: { route: "gpt", model: codex.id, paid: false, kind: "llm", target: codex }, fast: { route: "openrouter-decider", model: deciderModel(baseUrl).id, paid: true, kind: "decision", target: deciderModel(baseUrl) } } satisfies Record<string, ModelAlias>;
+	const codex: Model<"openai-responses"> = { id: "gpt-6-luna", name: "gpt-6-luna", provider: "openai", api: "openai-responses", baseUrl, reasoning: true, input: ["text", "image"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200000, maxTokens: 32768 };
+	models.setProvider(createProvider({ id: "openai", models: [codex], auth: { apiKey: { name: "OPENAI_API_KEY", resolve: async () => ({ auth: { apiKey: "fake-secret" } }) } }, api: openAIResponsesApi() }));
+	const aliases = { vision: { route: "anthropic", model: target.id, paid: false, kind: "llm", target }, codex: { route: "openai", model: codex.id, paid: false, kind: "llm", target: codex }, fast: { route: "typesafeai", model: deciderModel().id, paid: true, kind: "decision", target: deciderModel() } } satisfies Record<string, ModelAlias>;
 	const run = tempRun("ai-test-");
 	const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
 	const sim = new GameSim({ clock: systemClock, world: new World() });

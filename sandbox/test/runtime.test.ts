@@ -97,7 +97,7 @@ describe("an execution's spend", () => {
 			},
 		});
 
-		const t = await simRuntime({ aiConfig: { aliases: { fast: { route: "openrouter-decider", model: deciderModel().id } } }, env: { OPENROUTER_API_KEY: "fake-secret", OPENROUTER_BASE_URL: `http://127.0.0.1:${decisions.port}` } });
+		const t = await simRuntime({ aiConfig: { aliases: { fast: { route: "typesafeai", model: deciderModel().id } } }, env: { TYPESAFEAI_API_KEY: "fake-secret", TYPESAFEAI_BASE_URL: `http://127.0.0.1:${decisions.port}` } });
 		const paid = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/decides.ts", source: null } }));
 		const idle = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/idle.ts", source: null } }));
 		const choices = { left: "go left", right: "go right" };

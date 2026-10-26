@@ -58,7 +58,7 @@ const cliRun = (root: string, run: string, command: "agent" | "program", script:
 	const layout = runLayout(root, run);
 
 	writeFileSync(tokenFile, TOKEN);
-	writeFileSync(aiConfig, JSON.stringify({ aliases: { main: { route: "claude", model: "claude-opus-5-5" } } }));
+	writeFileSync(aiConfig, JSON.stringify({ aliases: { main: { route: "anthropic", model: "claude-opus-5-5" } } }));
 	writeFileSync(program, source);
 	const common = ["--runs-root", root, "--run-id", run, "--image", IMAGE, "--bridge", bridge.url, "--token-file", tokenFile, "--liveeval-set", "crash_set"];
 

@@ -1,5 +1,5 @@
 """The programming agent as the early-game contestant: `sandbox/src/cli.ts agent` (sandbox/README.md, "agent") on the selected set, its
-main loop on Opus over the configured route. The evaluator runs and stops it, can send it user messages on its stdin or kill it mid-run
+main loop on Opus over the Anthropic route. The evaluator runs and stops it, can send it user messages on its stdin or kill it mid-run
 (`interventions.py`), and reads its counts from the run's records afterwards.
 
 The agent's run lives under `RUNS_ROOT/<run-id>/` (docs/LOGS.md, "Programming agent runs") with the evaluator's run id, so both sides line up.
@@ -32,7 +32,7 @@ from liveeval import client_frames, run, run_record
 from liveeval.run import PLAYER, ROOT, RunFailed
 from liveeval.tasks import Task
 
-COMMAND = ("bun", "--env-file=../.env", "src/cli.ts", "agent")  # run from sandbox/, as its README says; ROOT's .env holds the endpoint
+COMMAND = ("bun", "--env-file=../.env", "src/cli.ts", "agent")  # run from sandbox/, as its README says; ROOT's .env holds the model endpoints
 RECONCILE_COMMAND = ("bun", "src/cli.ts", "reconcile")  # from sandbox/ too, after a planned kill (`kill`)
 LABEL = "programming"
 MANIFEST_WAIT_S = 120  # the runtime inspects the image and writes its manifest before it starts a container

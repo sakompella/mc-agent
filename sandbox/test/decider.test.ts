@@ -6,6 +6,8 @@ import { HttpError, scrub, serviceNotesOf } from "../src/models/wire.ts";
 
 const SECRET = "sk-test-SECRET-0123456789";
 
+const ENDPOINT = { baseUrl: "https://decisions.test/v1", apiKey: SECRET };
+
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
 
 const ACTIONS = ["forward-short", "look-left", "stop"] as const;
@@ -60,7 +62,7 @@ describe("decider service", () => {
 	const classifyWith = async (script: Parameters<typeof scriptedFetch>[0], clock = virtualSleep()) => {
 		const { fetch, sent } = scriptedFetch(script);
 		const models = createModels();
-		models.setProvider(deciderProvider({ apiKey: () => SECRET, fetch, sleep: clock.sleep }));
+		models.setProvider(deciderProvider({ endpoint: () => ENDPOINT, fetch, sleep: clock.sleep }));
 		const result = await models.classify(deciderModel(), CONTEXT());
 
 		return { result, sent, clock };
@@ -69,7 +71,7 @@ describe("decider service", () => {
 	test("the body is the pplx wire format: state is an array of text and an image part, criteria are objects", async () => {
 		const { result, sent } = await classifyWith([json({ model: "perplexity/pplx-decider-v1.2-20261016", answers: good, usage })]);
 		const request = sent[0]!;
-		expect(request.url).toBe("https://openrouter.ai/api/alpha/decisions");
+		expect(request.url).toBe(`${ENDPOINT.baseUrl}/decisions`);
 		expect(request.headers.authorization).toBe(`Bearer ${SECRET}`);
 		expect(request.body.model).toBe("perplexity/pplx-decider-v1.2-20261016");
 		expect(request.body.state).toHaveLength(2);
@@ -105,7 +107,7 @@ describe("decider service", () => {
 	test("Mercury Decide gets the Decider's body with its own model id, through the same endpoint and key", async () => {
 		const { fetch, sent } = scriptedFetch([json({ answers: good, usage }), json({ answers: good, usage })]);
 		const models = createModels();
-		models.setProvider(deciderProvider({ apiKey: () => SECRET, fetch }));
+		models.setProvider(deciderProvider({ endpoint: () => ENDPOINT, fetch }));
 		const [decider, mercury] = [await models.classify(deciderModel(), CONTEXT()), await models.classify(mercuryModel(), CONTEXT())];
 		expect(mercury.stopReason).toBe("stop");
 		expect(decider.model).toBe("perplexity/pplx-decider-v1.2-20261016");
@@ -119,7 +121,7 @@ describe("decider service", () => {
 		const unbilled = { input_tokens: 1225, output_tokens: 3 };
 		const { fetch, sent } = scriptedFetch([json({ answers: good, usage: unbilled }), json({ answers: good, usage: unbilled })]);
 		const models = createModels();
-		models.setProvider(deciderProvider({ apiKey: () => SECRET, fetch }));
+		models.setProvider(deciderProvider({ endpoint: () => ENDPOINT, fetch }));
 		const [decider, flash] = [await models.classify(deciderModel(), CONTEXT()), await models.classify(deciderFlashModel(), CONTEXT())];
 		expect(flash.stopReason).toBe("stop");
 		expect(flash.model).toBe("perplexity/pplx-decider-flash-v1.2");
@@ -202,7 +204,7 @@ describe("secrets", () => {
 	test("a service that echoes the key in an error body does not leak it into the error or the request", async () => {
 		const models = createModels();
 		const { fetch } = scriptedFetch([new Response(`invalid key ${SECRET}`, { status: 503 })]);
-		models.setProvider(deciderProvider({ apiKey: () => SECRET, fetch, sleep: virtualSleep().sleep }));
+		models.setProvider(deciderProvider({ endpoint: () => ENDPOINT, fetch, sleep: virtualSleep().sleep }));
 		const result = await models.classify(deciderModel(), CONTEXT());
 		expect(result.stopReason).toBe("error");
 		expect(result.errorMessage).not.toContain(SECRET);

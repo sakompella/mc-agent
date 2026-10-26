@@ -1,5 +1,5 @@
 /**
- * Perplexity Decider through OpenRouter's alpha decisions route (ADR-0019), outside the Claude endpoint. The wire format is the one of
+ * Decision models over the TypeSafe decisions request (ADR-0019), at the endpoint `TYPESAFEAI_BASE_URL` names. The wire format is the one of
  * `pplx_request` and `normalize_answers` in `eval/adapters.py`: state is an array of the text and the image parts, and
  * every question is a `choice` question. A bool question goes out as a yes/no choice and comes back as a probability.
  */
@@ -18,9 +18,9 @@ import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { abortableSleep, BadReply, choiceIds, dataUrl, guarded, HttpError, noteService, OptionalCount, parseReply, readJson, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "./wire.ts";
 
-const DECIDER_API = "openrouter-decider-alpha";
+const DECIDER_API = "typesafeai-decisions";
 
-const DECIDER_PROVIDER = "openrouter-decider";
+const DECIDER_PROVIDER = "typesafeai";
 
 /** Pinned to the dated name so a new model behind `perplexity/pplx-decider-v1.2` cannot replace it unannounced; if Perplexity retires this one, calls fail instead. It replaced v1.1 27B, which lost its endpoints (ADR-0019). */
 const DECIDER_MODEL_ID = "perplexity/pplx-decider-v1.2-20261016";
@@ -30,8 +30,6 @@ const DECIDER_FLASH_MODEL_ID = "perplexity/pplx-decider-flash-v1.2";
 
 /** Mercury Decide takes the Decider's request on the same route (`eval/adapters.py` sends both with `pplx_request`). */
 const MERCURY_MODEL_ID = "inception/mercury-decide";
-
-const DECIDER_BASE_URL = "https://openrouter.ai/api/alpha";
 
 const USER_AGENT = "mc-agent-tampering/1.0";
 
@@ -45,31 +43,30 @@ const DEFAULT_RETRY_WAIT_MS = 1_000;
 const SUM_TOLERANCE = 0.002;
 
 type DeciderOptions = {
-	/** Default: `DECIDER_BASE_URL`. */
-	baseUrl?: string;
-	/** The key, read when a call starts. */
-	apiKey: () => string;
+	/** The endpoint, read when a call starts. A call to `<baseUrl>/decisions` is sent with `apiKey` as its bearer token. */
+	endpoint: () => { baseUrl: string; apiKey: string };
 	fetch?: typeof globalThis.fetch;
 	sleep?: Sleep;
 };
 
-const decisionsModel = (id: string, name: string, inputCost: number, baseUrl: string): ClassifierModel<typeof DECIDER_API> => ({
+/** The model's `baseUrl` is empty: the endpoint gives it for each call. */
+const decisionsModel = (id: string, name: string, inputCost: number): ClassifierModel<typeof DECIDER_API> => ({
 	id,
 	name,
 	api: DECIDER_API,
 	provider: DECIDER_PROVIDER,
-	baseUrl,
+	baseUrl: "",
 	type: "classifier",
 	input: ["text", "image"],
 	cost: { input: inputCost, output: 0, cacheRead: 0, cacheWrite: 0 },
 	contextWindow: 32_000,
 });
 
-export const deciderModel = (baseUrl: string = DECIDER_BASE_URL) => decisionsModel(DECIDER_MODEL_ID, "Perplexity Decider v1.2", 0.02, baseUrl);
+export const deciderModel = () => decisionsModel(DECIDER_MODEL_ID, "Perplexity Decider v1.2", 0.02);
 
-export const deciderFlashModel = (baseUrl: string = DECIDER_BASE_URL) => decisionsModel(DECIDER_FLASH_MODEL_ID, "Perplexity Decider Flash v1.2", 0.01, baseUrl);
+export const deciderFlashModel = () => decisionsModel(DECIDER_FLASH_MODEL_ID, "Perplexity Decider Flash v1.2", 0.01);
 
-export const mercuryModel = (baseUrl: string = DECIDER_BASE_URL) => decisionsModel(MERCURY_MODEL_ID, "Mercury Decide", 0.02, baseUrl);
+export const mercuryModel = () => decisionsModel(MERCURY_MODEL_ID, "Mercury Decide", 0.02);
 
 const label = (key: string): string => `${key.charAt(0).toUpperCase()}${key.slice(1).replaceAll("_", " ")}`;
 
@@ -191,7 +188,7 @@ const retryWaitMs = (headers: Headers): number => {
 };
 
 export function deciderProvider(options: DeciderOptions): Provider {
-	const { apiKey, fetch: send = globalThis.fetch, sleep = abortableSleep } = options;
+	const { endpoint, fetch: send = globalThis.fetch, sleep = abortableSleep } = options;
 
 	/** One retry at most, and only when the service says to wait: 429, 502, 503 or 504 with a short Retry-After. A spent quota is not retried. */
 	const post = async (url: string, key: string, body: DeciderRequest, signal: AbortSignal | undefined, requestFetch: typeof globalThis.fetch = send, maxRetries = 1): Promise<JsonValue> => {
@@ -242,9 +239,9 @@ export function deciderProvider(options: DeciderOptions): Provider {
 
 	return createProvider({
 		id: DECIDER_PROVIDER,
-		name: "Decision models via OpenRouter",
-		auth: { apiKey: { name: "OpenRouter key", resolve: async () => ({ auth: { apiKey: apiKey() } }) } },
-		models: [deciderModel(options.baseUrl), deciderFlashModel(options.baseUrl), mercuryModel(options.baseUrl)],
+		name: "TypeSafe decision models",
+		auth: { apiKey: { name: "TYPESAFEAI_API_KEY", resolve: async () => ({ auth: endpoint() }) } },
+		models: [deciderModel(), deciderFlashModel(), mercuryModel()],
 		classifiers: { [DECIDER_API]: { classify } },
 	});
 }

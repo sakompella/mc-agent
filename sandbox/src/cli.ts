@@ -26,7 +26,7 @@ const USAGE = `usage:
                                    The broker presses respawn a second after each death unless --no-auto-respawn
   bun src/cli.ts agent --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--ai-config FILE] [--model ALIAS] [--seconds N] [--max-pause-minutes M] [--run-id ID] [--player NAME] [--server ADDRESS] [--disable-tool NAME]... [--no-auto-respawn] [--seed-knowledge DIR] [--reads entities,crosshair,heightGrid] [--liveeval-set NAME] OBJECTIVE...
                                    run the programming agent on OBJECTIVE for N seconds of play (default 600), its main loop on the model
-                                   ALIAS of FILE (default main; without FILE, main is claude-opus-5-5 on claude);
+                                   ALIAS of FILE (default main; without FILE, main is claude-opus-5-5 on anthropic);
                                    each line on stdin reaches it as a user message. Paused for rate limits for M minutes in all
                                    (default 15), it ends as rate-limited. --liveeval-set names the evaluator's set, for reconcile
   bun src/cli.ts reconcile RUN_DIR  settle a run whose runtime died: end its control session if it still holds the bridge, remove its containers,
