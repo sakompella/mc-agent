@@ -100,7 +100,7 @@ test("native sessions use the mod clock, retry commands, renew the latest lease 
 	}
 });
 
-test("a broken session endpoint never falls back to unfenced input", async () => {
+test.each([404, 503])("a bridge whose control status answers %d is refused and never sent unfenced input", async (status) => {
 	const paths: string[] = [];
 
 	const server = Bun.serve({
@@ -109,7 +109,7 @@ test("a broken session endpoint never falls back to unfenced input", async () =>
 		fetch(request) {
 			paths.push(new URL(request.url).pathname);
 
-			return new Response("broken", { status: 503 });
+			return new Response("broken", { status });
 		},
 	});
 
@@ -117,7 +117,8 @@ test("a broken session endpoint never falls back to unfenced input", async () =>
 
 	try {
 		expect((await port.acquire(sessionId("test"))).isErr()).toBe(true);
-		expect(paths).toEqual(["/control/status"]);
+		expect((await port.newestFrame()).isErr()).toBe(true);
+		expect(paths).toEqual(["/control/status", "/control/status"]);
 	} finally {
 		await port.close();
 		server.stop(true);

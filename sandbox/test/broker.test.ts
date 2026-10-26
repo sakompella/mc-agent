@@ -41,6 +41,8 @@ test("programming observe requests the source frame; the controller keeps its de
 	const bridge = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => {
 		const url = new URL(request.url);
 
+		if (url.pathname === "/control/status") return Response.json({ boot: "mod-boot", nowMs: Date.now() });
+
 		if (url.pathname !== "/frame") return new Response("", { status: 404 });
 		queries.push(url.searchParams);
 

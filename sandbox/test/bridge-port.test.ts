@@ -8,7 +8,8 @@ import type { AcceptedAction, ActionOutcome, ClickTarget, EventBody, MotorIntent
 import { bridgeInstant, type ChatSendId, chatSendId, commandId, fence, instant, mintId, observationId, sessionId, text } from "../src/bridge/ids.ts";
 import { InputController } from "../src/bridge/input-controller.ts";
 import type { Ahead, GridFrom, HeightGrid } from "../src/bridge/height-grid.ts";
-import { BridgePort, type InputBody, type PngLevel, type ReadRefusal } from "../src/bridge/bridge-port.ts";
+import { BridgePort, type PngLevel, type ReadRefusal } from "../src/bridge/bridge-port.ts";
+import { ModBridge } from "./sim/mod-bridge.ts";
 import { SimChat } from "./sim/sim-chat.ts";
 import { parseModScreen } from "../src/bridge/mod-screen.ts";
 import type { BridgeInput, ControlSession, SubmitCommand } from "../src/bridge/port.ts";
@@ -29,8 +30,6 @@ const MOD_GRID = {
 		["0", "0", "0", "0", "?"],
 	],
 };
-
-type Mode = "ok" | "slow" | "500" | "400" | "429" | "drop";
 
 /** One of the mod's reads of a frame, as it answers over HTTP: the body, or the status it answers instead. */
 class ReadEndpoint {
@@ -66,24 +65,14 @@ class ReadEndpoint {
 }
 
 /**
- * The current lamo bridge as mod/README.md describes it, over real HTTP: `/health`, `/frame`, `/input` and, when asked, `/screen`,
- * `/height-grid`, `/crosshair` and `/entities`. `POST /input` queues and numbers the request; the client tick drains the queue later, and
- * `GET /input` says how far it got.
+ * The current lamo bridge as mod/README.md describes it, over real HTTP: the control session and `/input` of the mod with control routes
+ * (`test/sim/mod-bridge.ts`), `/health`, `/frame` and, when asked, `/screen`, `/height-grid`, `/crosshair` and `/entities`.
  */
-class FakeBridge {
-	readonly inputs: InputBody[] = [];
-	/** How many inputs the mod has queued: the number of the newest. */
-	accepted = 0;
-	/** The number of the newest input the mod's tick has applied, and when (the mod's epoch milliseconds). */
-	appliedSeq = 0;
-	private appliedAt = 0;
-	/** While true the client tick does not run, so nothing is drained until `drain`. Otherwise a tick runs before every answer. */
-	holdQueue = false;
+class FakeBridge extends ModBridge {
 	/** Every path asked for, in order. */
 	readonly paths: string[] = [];
 	/** The `level` query of every `/frame` request, in order. */
 	readonly frameLevels: (string | null)[] = [];
-	mode: Mode = "ok";
 	screen: object | null = null;
 	readonly height = new ReadEndpoint();
 	readonly crosshair = new ReadEndpoint();
@@ -98,38 +87,24 @@ class FakeBridge {
 	screenId: number | null = null;
 	/** The `X-Frame-Width` and `X-Frame-Height` of every frame; null to send neither. */
 	frameSize: { width: number; height: number } | null = { width: 640, height: 360 };
-	/** The `Server-Timing` header of every frame and input answer, and with it the input's `X-Received-At-Ms`; null for a mod that sends neither. */
+	/** The `Server-Timing` header of every frame; null for a mod that sends none. */
 	serverTiming: string | null = null;
-	/** Whether `GET /input` says when the newest applied input was received, as a mod with timing does. */
-	receiptTimes = true;
-	/** When the mod received each input, by its number. */
-	private readonly receivedAt = new Map<number, number>();
-	/** The numbers the client tick refused (a click on a screen that was gone), as `GET /input` lists them; null for an older mod that lists none. */
-	refusedSeqs: number[] | null = null;
 	/** The game client's chat, which the fake serves at `/chat` as the mod does. */
 	readonly chat = new SimChat({ salt: "fake", capacity: 5 });
 	/** What the chat endpoint answers instead of its usual answer: a status, or `drop` to take the request and never answer. */
 	chatMode: "ok" | 409 | 500 | "garbage" | "drop-send" = "ok";
-	private readonly server: ReturnType<typeof Bun.serve>;
 
 	/** The mod's epoch milliseconds. A test that needs exact times replaces it. */
 	wall = (): number => Date.now();
 
-	/** Binds 127.0.0.1 itself, not every address: another program's listener on the same loopback port would otherwise answer in its place. */
 	constructor(port = 0) {
-		this.server = Bun.serve({ hostname: "127.0.0.1", port, fetch: (request) => this.handle(request) });
+		super(TOKEN, port);
 	}
 
-	get url(): string {
-		return `http://127.0.0.1:${this.server.port}`;
-	}
-
-	private async handle(request: Request): Promise<Response> {
+	protected override async handle(request: Request): Promise<Response> {
 		if (request.headers.get("Authorization") !== `Bearer ${TOKEN}`) return new Response("no", { status: 401 });
 		const path = new URL(request.url).pathname;
 		this.paths.push(path);
-
-		if (path === "/health") return Response.json({ ok: true });
 
 		const read = this.reads.get(path);
 
@@ -145,44 +120,7 @@ class FakeBridge {
 
 		if (path === "/chat") return this.handleChat(request);
 
-		if (path !== "/input") return new Response("", { status: 404 });
-
-		if (request.method === "GET") {
-			if (!this.holdQueue) this.drain();
-
-			const answer = { applied_seq: this.appliedSeq, applied_at_ms: this.appliedAt, now_ms: this.wall() };
-
-			const timed = this.receiptTimes ? { ...answer, received_at_ms: this.receivedAt.get(this.appliedSeq) ?? 0 } : answer;
-
-			return Response.json(this.refusedSeqs === null ? timed : { ...timed, refused_seqs: this.refusedSeqs.filter((seq) => seq <= this.appliedSeq) });
-		}
-
-		// SAFETY: the tests send only bodies the port built from InputBody.
-		const body = (await request.json()) as InputBody;
-		this.inputs.push(body);
-
-		switch (this.mode) {
-			case "ok": {
-				const seq = ++this.accepted;
-				this.receivedAt.set(seq, this.wall());
-
-				return Response.json({ ok: true, seq }, { status: 202, headers: this.serverTiming === null ? {} : { "Server-Timing": this.serverTiming, "X-Received-At-Ms": String(this.receivedAt.get(seq)) } });
-			}
-
-			case "slow": {
-				const seq = ++this.accepted;
-				await Bun.sleep(400);
-
-				return Response.json({ ok: true, seq }, { status: 202 });
-			}
-
-			case "drop":
-				this.accepted += 1;
-
-				return new Promise<Response>(() => undefined);
-			default:
-				return new Response("", { status: Number(this.mode) });
-		}
+		return super.handle(request);
 	}
 
 	private frameResponse(): Response {
@@ -199,15 +137,6 @@ class FakeBridge {
 		if (this.serverTiming !== null) headers.set("Server-Timing", this.serverTiming);
 
 		return new Response(FRAME, { headers });
-	}
-
-	/** The client tick: applies the queued inputs up to `upTo`, oldest first. */
-	drain(upTo = this.accepted): void {
-		const through = Math.min(upTo, this.accepted);
-
-		if (through <= this.appliedSeq) return;
-		this.appliedSeq = through;
-		this.appliedAt = this.wall();
 	}
 
 	private async handleChat(request: Request): Promise<Response> {
@@ -229,10 +158,6 @@ class FakeBridge {
 		if (this.chatMode === "drop-send") return new Promise<Response>(() => undefined);
 
 		return Response.json({ ok: true, id: body.id, duplicate: sent });
-	}
-
-	stop(): void {
-		void this.server.stop(true);
 	}
 }
 
@@ -271,182 +196,6 @@ describe("BridgePort over the current bridge", () => {
 		} finally {
 			void other.stop(true);
 		}
-	});
-
-	test("a 202 is admitted; once the mod has drained it, status shows it applied, and the hold went out with hold_ms", async () => {
-		const bridge = new FakeBridge();
-		const { port, control } = await opened(bridge);
-		const sent = command(port, control, { kind: "hold", keys: ["forward"] });
-		const receipt = (await port.submit(sent)).unwrap("submit");
-		expect(receipt).toMatchObject({ result: "admitted", duplicate: false });
-		const status = (await port.status(control.id)).unwrap("status");
-		expect(status.commands.find((c) => c.commandId === sent.commandId)).toMatchObject({ state: "applied" });
-		expect(status.held).toEqual(["forward"]);
-		expect(bridge.inputs.at(-1)).toMatchObject({ hold: ["forward"], release: [] });
-		expect(bridge.inputs.at(-1)?.hold_ms).toBeGreaterThan(200);
-		expect((await port.submit(sent)).unwrap("again")).toMatchObject({ result: "admitted", duplicate: true });
-		expect(bridge.inputs.filter((b) => b.hold !== undefined)).toHaveLength(1);
-		bridge.stop();
-	});
-
-	test("a 202 is queued: status says queued and nothing is held or released until the mod's drain covers it, then applied at the mod's time", async () => {
-		const bridge = new FakeBridge();
-		bridge.holdQueue = true;
-		const { port, control } = await opened(bridge);
-		const sent = command(port, control, { kind: "hold", keys: ["forward"] }, 2000);
-		expect((await port.submit(sent)).unwrap("submit")).toMatchObject({ result: "admitted" });
-		const before = (await port.status(control.id)).unwrap("status before the drain");
-		expect(before.commands.find((c) => c.commandId === sent.commandId)).toEqual({ commandId: sent.commandId, state: "queued" });
-		expect(before.held).toEqual([]);
-		bridge.drain();
-		const after = (await port.status(control.id)).unwrap("status after the drain");
-		const applied = after.commands.find((c) => c.commandId === sent.commandId);
-		expect(applied).toMatchObject({ state: "applied" });
-		expect(applied?.appliedAt).toBeLessThanOrEqual(systemClock.now());
-		expect(applied?.appliedAt).toBeGreaterThan(systemClock.now() - 2000);
-		expect(after.held).toEqual(["forward"]);
-		bridge.stop();
-	});
-
-	test("a release is reported released only when the mod has applied it, at the time the mod applied it", async () => {
-		const MOD_EPOCH = 1_700_000_000_000;
-		let now = systemClock.now();
-		const bridge = new FakeBridge();
-		bridge.holdQueue = true;
-		bridge.wall = () => MOD_EPOCH + now;
-		const port = new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: { now: () => now, sleep: systemClock.sleep }, timeoutMs: 150, sendChatTimeoutMs: 150 });
-		(await port.capabilities()).unwrap("capabilities");
-		const control = (await port.acquire(SESSION)).unwrap("acquire");
-		(await port.submit(command(port, control, { kind: "hold", keys: ["forward"] }, 4000))).unwrap("hold");
-		now += 100;
-		bridge.drain();
-		const heldAt = now;
-		now += 30;
-		const holding = (await port.status(control.id)).unwrap("held");
-		expect(holding.held).toEqual(["forward"]);
-		(await port.revoke(control.id, control.generation + 1)).unwrap("revoke");
-		now += 200;
-		const queued = (await port.status(control.id)).unwrap("queued release");
-		expect(queued.held).toEqual(["forward"]);
-		expect(queued.releasedAt).toBe(holding.releasedAt);
-		expect(holding.releasedAt).toBe(bridgeInstant(heldAt));
-		now += 150;
-		bridge.drain();
-		const releasedAt = now;
-		now += 30;
-		const released = (await port.status(control.id)).unwrap("applied release");
-		expect(released.held).toEqual([]);
-		expect(released.releasedAt).toBe(bridgeInstant(releasedAt));
-		bridge.stop();
-	});
-
-	test("the port calls a command applied exactly when the mod's applied number covers it", () =>
-		hegel.testAsync(async (tc) => {
-			const bridge = new FakeBridge();
-			bridge.holdQueue = true;
-
-			try {
-				const { port, control } = await opened(bridge, 5000);
-				const numbered: { id: string; seq: number }[] = [];
-
-				for (const step of tc.draw(gs.arrays(gs.sampledFrom(["hold", "look", "tap", "release", "drain-some", "drain-all"] as const), { maxSize: 10 }))) {
-					if (step === "drain-some") bridge.drain(tc.draw(gs.integers({ minValue: 0, maxValue: bridge.accepted })));
-					else if (step === "drain-all") bridge.drain();
-					else {
-						const input: BridgeInput = step === "hold" ? { kind: "hold", keys: ["forward"] } : step === "look" ? { kind: "look", yaw: 5, pitch: 0, overMs: 0 } : step === "tap" ? { kind: "tap", key: "inventory" } : { kind: "release" };
-						const sent = command(port, control, input, 5000);
-						(await port.submit(sent)).unwrap("submit");
-						numbered.push({ id: sent.commandId, seq: bridge.accepted });
-					}
-
-					const { commands } = (await port.status(control.id)).unwrap("status");
-
-					for (const { id, seq } of numbered) expect(commands.find((c) => c.commandId === id)?.state).toBe(seq <= bridge.appliedSeq ? "applied" : "queued");
-				}
-			} finally {
-				bridge.stop();
-			}
-		}));
-
-	test("every hold carries hold_ms within the mod's 1..5000 and never past its deadline", async () => {
-		const bridge = new FakeBridge();
-		const { port, control } = await opened(bridge);
-		await hegel.testAsync(
-			async (tc) => {
-				const lease = tc.draw(gs.integers({ minValue: 2, maxValue: 20_000 }));
-				const keys = tc.draw(gs.arrays(gs.sampledFrom(["forward", "back", "left", "right", "jump", "sneak"] as const), { minSize: 1, maxSize: 6, unique: true }));
-				const receipt = (await port.submit(command(port, control, { kind: "hold", keys }, lease))).unwrap("submit");
-				const body = bridge.inputs.at(-1)!;
-
-				if (receipt.result === "rejected") expect(receipt.reason).toBe("expired");
-				else {
-					expect(body.hold_ms).toBeGreaterThanOrEqual(1);
-					expect(body.hold_ms).toBeLessThanOrEqual(Math.min(5000, lease));
-				}
-			},
-			{ testCases: 60 },
-		);
-		expect(bridge.inputs.filter((b) => b.hold !== undefined).every((b) => b.hold_ms !== undefined)).toBe(true);
-		bridge.stop();
-	});
-
-	test("a timeout leaves the outcome unknown; a hold may be sent again, a tap is never sent twice", async () => {
-		const bridge = new FakeBridge();
-		const { port, control } = await opened(bridge);
-		bridge.mode = "slow";
-		const tap = command(port, control, { kind: "tap", key: "inventory" }, 1000);
-		expect((await port.submit(tap)).isErr()).toBe(true);
-		const taps = bridge.inputs.filter((b) => b.tap !== undefined).length;
-		bridge.mode = "ok";
-		const again = await port.submit(tap);
-		expect(again.isErr() && again.error.message).toContain("not sent again");
-		expect(bridge.inputs.filter((b) => b.tap !== undefined)).toHaveLength(taps);
-		bridge.mode = "drop";
-		const holdCommand = command(port, control, { kind: "hold", keys: ["forward"] }, 1000);
-		expect((await port.submit(holdCommand)).isErr()).toBe(true);
-		bridge.mode = "ok";
-		expect((await port.submit(holdCommand)).unwrap("resent")).toMatchObject({ result: "admitted" });
-		bridge.stop();
-	});
-
-	test("a 5xx is unknown, a 400 is refused as unsupported, a 429 is a full queue, and a click whose frame is unknown is refused without a request", async () => {
-		const bridge = new FakeBridge();
-		const { port, control } = await opened(bridge);
-		bridge.mode = "500";
-		expect((await port.submit(command(port, control, { kind: "release" }))).isErr()).toBe(true);
-		bridge.mode = "400";
-		expect((await port.submit(command(port, control, { kind: "look", yaw: 15, pitch: 0, overMs: 0 }))).unwrap("400")).toMatchObject({ result: "rejected", reason: "unsupported" });
-		bridge.mode = "429";
-		expect((await port.submit(command(port, control, { kind: "tap", key: "hotbar-2" }))).unwrap("429")).toMatchObject({ result: "rejected", reason: "queue-full" });
-		bridge.mode = "ok";
-		const sentBefore = bridge.inputs.length;
-		expect((await port.submit(command(port, control, { kind: "click", at: { x: 0.5, y: 0.5 }, button: "left", modifier: "none" }))).unwrap("click")).toMatchObject({ result: "rejected", reason: "unsupported" });
-		expect(bridge.inputs).toHaveLength(sentBefore);
-		bridge.stop();
-	});
-
-	test("a revoke sends release_all and fences the old generation, even when the release is lost", async () => {
-		const bridge = new FakeBridge();
-		const { port, control } = await opened(bridge);
-		(await port.submit(command(port, control, { kind: "hold", keys: ["forward"] }, 1000))).unwrap("hold");
-		const stop = (await port.revoke(control.id, control.generation + 1)).unwrap("revoke");
-		expect(stop.generation).toBe(control.generation + 1);
-		expect(bridge.inputs.at(-1)).toEqual({ release_all: true });
-		expect((await port.status(control.id)).unwrap("status").held).toEqual([]);
-		expect((await port.submit(command(port, control, { kind: "hold", keys: ["forward"] }))).unwrap("stale")).toMatchObject({ result: "rejected", reason: "stale-generation" });
-		bridge.mode = "drop";
-		const lost = (await port.revoke(control.id, stop.generation + 1)).unwrap("revoke while the bridge is silent");
-		expect(lost.generation).toBe(stop.generation + 1);
-		bridge.stop();
-	});
-
-	test("a hold replaces the held set: keys no longer held are released in the same request", async () => {
-		const bridge = new FakeBridge();
-		const { port, control } = await opened(bridge);
-		(await port.submit(command(port, control, { kind: "hold", keys: ["forward", "jump"] }))).unwrap("first");
-		(await port.submit(command(port, control, { kind: "hold", keys: ["left"] }))).unwrap("second");
-		expect(bridge.inputs.at(-1)).toMatchObject({ hold: ["left"], release: ["forward", "jump"] });
-		bridge.stop();
 	});
 
 	test("without GET /screen the frames carry no screen", async () => {
@@ -735,52 +484,22 @@ describe("BridgePort over the current bridge", () => {
 });
 
 describe("timing spans from BridgePort", () => {
-	test("a frame fetch and an input post each write one span, with the bridge's own times from its Server-Timing header", async () => {
+	test("a frame fetch writes one span, with the bridge's own times from its Server-Timing header", async () => {
 		const bridge = new FakeBridge();
 		bridge.serverTiming = "encode;dur=8.4, serve;dur=9.1";
 		const spans: Span[] = [];
 		const port = new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, trace: { now: () => performance.now(), write: (span) => spans.push(span) } });
-		const control = (await port.acquire(SESSION)).unwrap("acquire");
 		const frame = (await port.newestFrame()).unwrap("frame");
-		let wall = 5_000;
-		bridge.wall = () => wall;
-		bridge.holdQueue = true;
-		const sent = command(port, control, { kind: "look", yaw: 10, pitch: 0, overMs: 0 }, 1000);
-		(await port.submit(sent)).unwrap("submit");
-		wall = 5_040;
-		bridge.drain();
-		(await port.status(control.id)).unwrap("status");
-		(await port.status(control.id)).unwrap("status again");
 		bridge.stop();
 
-		expect(spans.map((s) => s.span)).toEqual(["input", "frame", "input", "tick"]);
-		const [release, fetched, look, tick] = spans;
-		expect(release).toMatchObject({ kind: "release", command: null, seq: 1, status: 202, bridge: { encode: 8.4, serve: 9.1 } });
-		expect(tick).toMatchObject({ seq: 2, ms: 40 });
+		expect(spans.map((s) => s.span)).toEqual(["frame"]);
+		const [fetched] = spans;
 		expect(fetched).toMatchObject({ frame: frame?.ref.seq, status: 200, bytes: FRAME.length, age_ms: 12, bridge: { encode: 8.4, serve: 9.1 } });
-		expect(look).toMatchObject({ kind: "look", command: sent.commandId, seq: 2, status: 202, received_at_ms: 5_000 });
 
-		if (fetched?.span !== "frame") throw new Error("the second span is the frame's");
+		if (fetched?.span !== "frame") throw new Error("the span is the frame's");
 		expect(fetched.headers_ms).not.toBeNull();
 		expect(fetched.headers_ms!).toBeLessThanOrEqual(fetched.body_ms!);
 		expect(fetched.body_ms!).toBeLessThanOrEqual(fetched.ms);
-	});
-
-	test("a mod that sends no timing gives input spans without a receipt time and no tick span", async () => {
-		const bridge = new FakeBridge();
-		bridge.receiptTimes = false;
-		const spans: Span[] = [];
-		const port = new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, trace: { now: () => performance.now(), write: (span) => spans.push(span) } });
-		const control = (await port.acquire(SESSION)).unwrap("acquire");
-		(await port.submit(command(port, control, { kind: "look", yaw: 10, pitch: 0, overMs: 0 }, 1000))).unwrap("submit");
-		(await port.status(control.id)).unwrap("status");
-		bridge.stop();
-
-		expect(spans.map((s) => s.span)).toEqual(["input", "input"]);
-		expect(spans.map((s) => (s.span === "input" ? [s.received_at_ms, s.bridge] : null))).toEqual([
-			[null, null],
-			[null, null],
-		]);
 	});
 });
 
@@ -850,71 +569,6 @@ describe("clicks over the current bridge", () => {
 		const posted = bridge.inputs.length;
 		expect((await port.submit(click(port, control))).unwrap("click")).toMatchObject({ result: "rejected", reason: "unsupported" });
 		expect(bridge.inputs).toHaveLength(posted);
-		expect((await port.status(control.id)).unwrap("status").commands.at(-1)).toMatchObject({ state: "rejected" });
-		bridge.stop();
-	});
-
-	test("a click the mod's tick refused is rejected stale-screen when the tick has passed it, and was never applied", async () => {
-		const bridge = new FakeBridge();
-		bridge.screenId = 9;
-		bridge.refusedSeqs = [];
-		bridge.holdQueue = true;
-		const { port, control } = await seen(bridge);
-		const sent = click(port, control);
-		(await port.submit(sent)).unwrap("submit");
-		bridge.refusedSeqs.push(bridge.accepted);
-		const before = (await port.status(control.id)).unwrap("status before the tick");
-		expect(before.commands.find((c) => c.commandId === sent.commandId)).toEqual({ commandId: sent.commandId, state: "queued" });
-		bridge.drain();
-		const after = (await port.status(control.id)).unwrap("status after the tick").commands.find((c) => c.commandId === sent.commandId);
-		expect(after).toMatchObject({ commandId: sent.commandId, state: "rejected", reason: "stale-screen" });
-		expect(after?.appliedAt).toBeUndefined();
-		bridge.stop();
-	});
-
-	test("of the clicks the tick has passed, exactly those it lists as refused are rejected and the rest applied", () =>
-		hegel.testAsync(async (tc) => {
-			const bridge = new FakeBridge();
-
-			try {
-				bridge.screenId = 2;
-				bridge.refusedSeqs = [];
-				bridge.holdQueue = true;
-				const { port, control } = await seen(bridge);
-				const sent: { id: string; seq: number; refused: boolean }[] = [];
-
-				for (const refused of tc.draw(gs.arrays(gs.booleans(), { minSize: 1, maxSize: 8 }))) {
-					const c = click(port, control);
-					(await port.submit(c)).unwrap("submit");
-					sent.push({ id: c.commandId, seq: bridge.accepted, refused });
-
-					if (refused) bridge.refusedSeqs.push(bridge.accepted);
-				}
-
-				bridge.drain(tc.draw(gs.integers({ minValue: 0, maxValue: bridge.accepted })));
-				const { commands } = (await port.status(control.id)).unwrap("status");
-
-				for (const { id, seq, refused } of sent) {
-					const state = commands.find((c) => c.commandId === id);
-					expect(state?.state).toBe(seq > bridge.appliedSeq ? "queued" : refused ? "rejected" : "applied");
-
-					if (state?.state === "rejected") expect(state.reason).toBe("stale-screen");
-				}
-			} finally {
-				bridge.stop();
-			}
-		}));
-
-	test("a click whose answer is lost is never sent again", async () => {
-		const bridge = new FakeBridge();
-		bridge.screenId = 1;
-		const { port, control } = await seen(bridge, 150);
-		bridge.mode = "slow";
-		const sent = click(port, control);
-		expect((await port.submit(sent)).isErr()).toBe(true);
-		bridge.mode = "ok";
-		expect((await port.submit(sent)).isErr()).toBe(true);
-		expect(bridge.inputs.filter((b) => b.click !== undefined)).toHaveLength(1);
 		bridge.stop();
 	});
 });
@@ -965,71 +619,15 @@ describe("the input controller over BridgePort", () => {
 		bridge.stop();
 	});
 
-	test("a bridge that stops answering makes the outcome unknown, not applied", async () => {
-		const bridge = new FakeBridge();
-		const { input, outcome } = await rig(bridge);
-		bridge.mode = "drop";
-		const tap = action({ kind: "tap", key: "hotbar-1" }, 1000);
-		await input.replace(tap, ["pulse"]);
-		expect(await outcome(tap.id)).toMatchObject({ kind: "application-unknown" });
-		expect(bridge.inputs.filter((b) => b.tap !== undefined)).toHaveLength(1);
-		bridge.stop();
-	});
-
-	test("a 202 the mod has not drained is not applied: no running state until its tick takes the input, then running follows", async () => {
-		const bridge = new FakeBridge();
-		bridge.holdQueue = true;
-		const { input, outcome, events } = await rig(bridge);
-		const tap = action({ kind: "tap", key: "hotbar-1" }, 3000);
-		await input.replace(tap, ["pulse"]);
-		await Bun.sleep(300);
-		expect(bridge.accepted).toBeGreaterThan(0);
-		expect(events.some((e) => e.kind === "action" && e.state.kind === "running")).toBe(false);
-		bridge.drain();
-		expect(await outcome(tap.id)).toEqual({ kind: "expired" });
-		const running = events.findIndex((e) => e.kind === "action" && e.state.kind === "running");
-		expect(running).toBeGreaterThanOrEqual(0);
-		bridge.stop();
-	});
-
-	test("an input the mod never drains ends with an unknown outcome, not as applied", async () => {
-		const bridge = new FakeBridge();
-		bridge.holdQueue = true;
-		const { input, outcome, events } = await rig(bridge);
-		const tap = action({ kind: "tap", key: "hotbar-1" }, 300);
-		await input.replace(tap, ["pulse"]);
-		expect(await outcome(tap.id)).toMatchObject({ kind: "application-unknown" });
-		expect(events.some((e) => e.kind === "action" && e.state.kind === "running")).toBe(false);
-		bridge.stop();
-	});
-
-	test("a click on a screen that is gone ends rejected wrong-screen, not expired, and one on the screen still open ends expired", async () => {
-		const bridge = new FakeBridge();
-		bridge.screenId = 6;
-		bridge.refusedSeqs = [];
-		bridge.holdQueue = true;
-		const { input, outcome } = await rig(bridge);
-		const stale = action({ kind: "ui-click", at: { slot: 9 }, button: "left", modifier: "none", screenEvidence: observationId("o1") }, 1500);
-		await input.replace(stale, ["pulse"]);
-		bridge.refusedSeqs.push(bridge.accepted);
-		bridge.drain();
-		expect(await outcome(stale.id)).toEqual({ kind: "rejected", reason: "wrong-screen" });
-		expect(bridge.inputs.at(-1)).toEqual({ click: { slot: 9, button: "left", shift: false, screen: 6 } });
-		bridge.holdQueue = false;
-		const live = action({ kind: "ui-click", at: { slot: 36 }, button: "right", modifier: "shift", screenEvidence: observationId("o1") }, 1500);
-		await input.replace(live, ["pulse"]);
-		expect(await outcome(live.id)).toEqual({ kind: "expired" });
-		expect(bridge.inputs.at(-1)).toEqual({ click: { slot: 36, button: "right", shift: true, screen: 6 } });
-		bridge.stop();
-	});
-
-	test("a stop sends release_all", async () => {
+	test("a stop fences the mod's control session, which lets go of the keys", async () => {
 		const bridge = new FakeBridge();
 		const { input } = await rig(bridge);
 		const walk = action({ kind: "move", direction: "forward", gait: "walk", jump: false, duration: 1000 }, 1000);
 		await input.replace(walk, ["hold"]);
+		expect(bridge.held).toEqual(["forward"]);
 		await input.stop(fence(2), "operator-stop");
-		expect(bridge.inputs.at(-1)).toEqual({ release_all: true });
+		expect(bridge.paths).toContain("/control/stop");
+		expect(bridge.held).toEqual([]);
 		bridge.stop();
 	});
 });
