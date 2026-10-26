@@ -208,6 +208,7 @@ An outer-loop agent can read these URLs, replacing the port for the set:
 - `http://100.64.0.7:8100/maps/arena/live/markers.json` for marker sets.
 
 Terrain updates follow saved chunks and can lag the game. These are not run-history endpoints.
+The run viewer's heatmap reads a set's low-res tiles from this directory to draw the map under it (`run-viewer/README.md`, "Heatmap").
 The page, its coordinates, JSON and tiles are privileged server data under ADR-0030.
 They are for Aditya and outer-loop agents only. Never pass them into the playing agent's prompts,
 workspace, SDK, broker or sandbox. The sandbox has no network and no BlueMap mounts.

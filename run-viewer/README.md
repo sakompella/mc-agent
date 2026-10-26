@@ -31,7 +31,11 @@ The decision log is `--decisions` (default `logs/papercuts/decisions.jsonl`), ou
 
 ## Heatmap
 
-`/heatmap` (the header's **heatmap** button) adds up the player's positions over every run in `--evals-root` the evaluator recorded positions for, chosen by task, scene, agent, frame size and a date range (the run id's date). Each cell is one block column, `floor(x)` by `floor(z)`, height ignored. **Dwell** is the seconds the player's feet were in the column, summed over the chosen runs: each position sample counts for the run's sample period (one server tick, 0.05 s, unless the plugin's `sample-every-ticks` says otherwise). **Visits** is how many times a run came into the column from another one. The colour scale is logarithmic. The filters go in the URL, so a heatmap can be linked.
+`/heatmap` (the header's **heatmap** button) adds up the player's positions over every run in `--evals-root` the evaluator recorded positions for, chosen by task, scene, agent, frame size and a date range (the run id's date). Each cell is one block column, `floor(x)` by `floor(z)`, height ignored. **Dwell** is the seconds the player's feet were in the column, summed over the runs shown: each position sample counts for the run's sample period (one server tick, 0.05 s, unless the plugin's `sample-every-ticks` says otherwise). **Visits** is how many times a run came into the column from another one. The colour scale is logarithmic. The filters go in the URL, so a heatmap can be linked.
+
+The list beside the map has a row per chosen run, newest first: its task and scene, agent and label, set, start, and how it ended (`done` and its time to done, else the evaluator's end and the run's length), in the run's colour. **only** shows that run alone (again: all of them), **hide** leaves it out of the heat, and **replay** opens it in the viewer when its records are there. Hovering a row draws its path in its colour, from a dot at the start to a square at the end; clicking it keeps the path drawn. **every path** draws the paths of all runs shown. A path joins the points where the feet came into each column, then where they ended.
+
+**map of** puts BlueMap's top-down render of a set's world under the heat (default: the set most of the chosen runs played on), with **opacity**. It is the world as it is now, not as it was in a run: the evaluator rebuilds the arena for each run. The server reads the set's map, `$MC_SERVER_DIR/server/bluemap/web/maps/arena` (RUNBOOK.md, "BlueMap for Aditya and outer-loop agents"), and only for sets whose server runs on this host. It serves the map's `settings.json` and its low-res tiles at LOD 1 (`tiles/1/x<tx>/z<tz>.png`), one pixel a block: tile (tx, tz) pixel (px, pz) is block (tx · size + px, tz · size + pz), with the size from `lowres.tileSize`. A tile is size + 1 pixels wide and twice that tall, the colours above each block's height and block light. The page shades each block by its height against its east and south neighbours, as BlueMap's own low-res view does in daylight. The arena's stone floor (x 880 to 920, z 90 to 140) lands on those blocks of the grid.
 
 ## Run it
 
@@ -40,7 +44,7 @@ nix develop
 python3 run-viewer/server.py --host 127.0.0.1 --host "$(tailscale ip -4)"   # http://<address>:8771/
 ```
 
-`--runs-root` (default `logs/programming-runs`) and `--evals-root` (default `logs/runs`) point it elsewhere. The server opens the session store read-only and writes only the summaries' cache (below) and the papercut decision log ("Papercuts").
+`--runs-root` (default `logs/programming-runs`) and `--evals-root` (default `logs/runs`) point it elsewhere. The server opens the session store and the sets' BlueMap maps read-only and writes only the summaries' cache (below) and the papercut decision log ("Papercuts").
 
 The pages' scripts are strict TypeScript in `src/` (`index.ts`, `heatmap.ts` and `papercuts.ts`, each a page's entry). The server bundles them with `bun build` when it starts and serves them from memory, so it needs `bun` on its `PATH` (`nix develop` has it) and a restart picks up a change. Nothing built is committed. RUNBOOK.md, "Run viewer", starts it as a service on server-box.
 
@@ -81,7 +85,7 @@ Milestones are placed at the run's start plus their seconds of play. A run pause
 (cd run-viewer && bun install && bun run check && bun test)
 ```
 
-The Python tests build a small run in a temporary directory and read it through `records.py`, `tracks.py`, `summaries.py` (with a fake model), `papercuts.py` and the server (reports of both log shapes, decisions posted and refused), and stream from a fake bridge through `live.py`. `bun run check` type-checks `src/` and `test/`; `bun test` holds property tests of the code highlighting, the map bounds, the code a summary's file opens to and the papercut filter.
+The Python tests build a small run in a temporary directory and read it through `records.py`, `tracks.py`, `summaries.py` (with a fake model), `papercuts.py` and the server (reports of both log shapes, decisions posted and refused, a set's BlueMap files served and others refused), and stream from a fake bridge through `live.py`. `bun run check` type-checks `src/` and `test/`; `bun test` holds property tests of the code highlighting, the map bounds, the code a summary's file opens to, the papercut filter, the heat added up over the runs shown and the map read from BlueMap's tiles.
 
 ## Credit
 
