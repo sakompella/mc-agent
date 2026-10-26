@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`mc-agent-tampering` is the whole project: a Minecraft agent that plays from screenshots, plus the hidden client, the bridge mod, the Paper server setup and the evaluation tools. It is one context, not a workspace monorepo. The repo is private.
+`mc-agent-tampering` is the whole project: a Minecraft agent that plays from screenshots, plus the hidden client, the bridge mod, the Paper server setup and the evaluation tools. It is one context. The root `package.json` is a Bun workspace of `liveeval/`, `run-viewer/` and `tools/`; the other TypeScript packages keep their own lockfiles. The repo is private.
 
 Start with:
 
@@ -27,13 +27,14 @@ python -m unittest discover -s liveeval/tests -t .
 (cd mcsdk && bun install --frozen-lockfile)
 (cd sandbox && bun install && bun run check && bun test --timeout 60000)   # the container tests skip without podman; see sandbox/README.md
 (cd tools && python -m unittest discover -s . -p "test_*.py")
-(cd run-viewer && python -m unittest && bun install && bun run check && bun test)
+bun install && bun run check && bun test   # the Bun workspace: liveeval, run-viewer, tools
+(cd run-viewer && python -m unittest)
 (cd mod && ./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build)   # after mod changes
 ```
 
-Type checks and declaration emit use `tsrs`, oxc's Rust port of the TypeScript 7 compiler, pinned in each package's `package.json`. Only `viewer/` still has the `typescript` package, as the library `svelte-check` loads.
+Type checks and declaration emit use `tsrs`, oxc's Rust port of the TypeScript 7 compiler, pinned in each package's `package.json` (for the workspace packages, in the root `catalog`). Only `viewer/` still has the `typescript` package, as the library `svelte-check` loads.
 
-Lint the TS packages with `bun install && bun run lint` from the repo root. It runs Oxlint with the vendored anti-slop rules (`tools/oxlint/anti-slop/`, provenance in its `UPSTREAM.md`). The root `package.json` holds lint tooling only. Fix findings in source. Don't suppress rules or lower severities, and avoid `oxlint-disable` or `eslint-disable` comments. Use one only when no honest fix exists, scope it to a single line and rule, and give the reason on the same line.
+Lint the TS packages with `bun install && bun run lint` from the repo root. It runs Oxlint with the vendored anti-slop rules (`tools/oxlint/anti-slop/`, provenance in its `UPSTREAM.md`). The Effect rules (`tools/oxlint/anti-slop/effect/`) apply to the workspace packages, and Foldkit's `@foldkit/oxlint-plugin` to `run-viewer/src/app/`. Fix findings in source. Don't suppress rules or lower severities, and avoid `oxlint-disable` or `eslint-disable` comments. Use one only when no honest fix exists, scope it to a single line and rule, and give the reason on the same line.
 
 JVM code is Kotlin (ADR-0025): write new code in Kotlin and replace existing Java where Kotlin works. A file that must stay Java says why.
 
