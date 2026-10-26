@@ -181,7 +181,7 @@ const describedPart = (description: Fields, raw: boolean): Fields => {
 	return {
 		set: description["set"] ?? null,
 		server: pick(description["server"], "paper", "telemetry_plugin", "telemetry_plugin_sha256"),
-		client: { ...pick(client, "minecraft", "mod", "mod_sha256", "renderer", "fov"), frame: scalars(field(client, "frame")) },
+		client: { ...pick(client, "minecraft", "mod", "mod_sha256", "renderer", "fov", "gamma"), frame: scalars(field(client, "frame")) },
 		agent: isFields(settings)
 			? {
 					...pick(settings, "image_id", "main_model"),

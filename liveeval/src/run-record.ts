@@ -189,6 +189,7 @@ const Client = described({
 	renderer: Schema.NullOr(Schema.String),
 	frame: Schema.NullOr(described({ width: Schema.Int, height: Schema.Int })),
 	fov: Schema.NullOr(Schema.Int),
+	gamma: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 });
 
 const AgentSettings = described({
