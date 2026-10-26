@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from unittest import mock
 
-from liveeval import bench, bench_scoring, bench_tasks, client_options, run, run_record, server_telemetry, worlds
+from liveeval import bench, bench_scoring, bench_tasks, client_options, pause, run, run_record, server_telemetry, worlds
 from liveeval.bench_scoring import Answer, PeakRate, Score, numbers_in, peak_rate
 from liveeval.bench_tasks import TASKS
 from liveeval.early_game import Human
@@ -166,9 +166,75 @@ class Bench(unittest.TestCase):
     def test_report_gives_the_success_rate_the_censored_time_and_the_peak_rate(self):
         records = [bench_record("T1", True, 100), bench_record("T1", False, None), bench_record("T11", False, None, peak=math.e - 1, cap=900)]
         (condition,) = bench.report(records)["conditions"]
-        self.assertEqual(condition["tasks"]["T1"], {"runs": 2, "success_rate": 0.5, "rmst_s": 200.0, "time_score": 0.333})
+        self.assertEqual({key: value for key, value in condition["tasks"]["T1"].items() if key != "counts"}, {"runs": 2, "success_rate": 0.5, "rmst_s": 200.0, "time_score": 0.333})
         self.assertEqual(condition["tasks"]["T11"]["log_peak_rate"], 1.0)
-        self.assertEqual(condition["bench_score"], 0.5)
+        self.assertIsNone(condition["bench_score"])
+        self.assertEqual(condition["headline"], "incomplete")
+
+    def test_report_counts_excluded_attempts_without_calling_them_game_failures(self):
+        good = bench_record("T1", True, 10)
+        game_failure = bench_record("T1", False, None)
+        invalid = bench_record("T1", True, 20)
+        invalid["validity"]["status"] = "options-changed"
+        failed = bench_record("T3", False, None)
+        failed.update(outcome="failed", failure={"type": "ConnectionError", "message": "offline"})
+        del failed["verifier"], failed["validity"]
+        records = [good, game_failure, invalid, failed]
+        condition, = bench.report(records)["conditions"]
+        self.assertEqual(condition["counts"], {
+            "scheduled": None, "attempted": 4, "scored": 3, "valid": 2, "completed": 1, "excluded": 2,
+            "infrastructure_failures": {"ConnectionError": 1}, "invalid_scores": {"options-changed": 1}, "game_failures": 1,
+        })
+        self.assertEqual(condition["tasks"]["T3"]["runs"], 0)
+        self.assertEqual(condition["unscored_tasks"], ["T3"])
+        self.assertIsNone(condition["bench_score"])
+        self.assertEqual(bench.report(records), bench.report(list(reversed(records))))
+
+    def test_headline_requires_every_task_to_have_a_valid_score(self):
+        records = [bench_record(task, True, 10, peak=1 if task in ("T11", "T12") else None) for task in TASKS]
+        condition, = bench.report(records)["conditions"]
+        self.assertEqual((condition["headline"], condition["bench_score"]), ("complete", 1.0))
+        records[-1]["validity"]["status"] = "rate-limited"
+        condition, = bench.report(records)["conditions"]
+        self.assertEqual(condition["headline"], "incomplete")
+        self.assertIsNone(condition["time_score"])
+
+    def test_cleanup_attempts_every_step_and_keeps_recovery_record_after_failures(self):
+        world = BenchWorld(FakeClock())
+        contestant = mock.Mock(player=HUMAN)
+        bot = mock.Mock(name="bot", **{"stop.side_effect": RuntimeError("stop failed")})
+        bot.name = "tb_helper"
+        pauses = mock.Mock(**{"end.side_effect": RuntimeError("pause failed")})
+        verifier = mock.Mock(**{"clear.side_effect": RuntimeError("clear failed")})
+        bench.WORLD_RECORD.write_text(json.dumps({"world": worlds.WORLD, "frozen": True}))
+        with mock.patch.object(run, "restore_respawn") as respawn, self.assertRaises(ExceptionGroup) as raised:
+            bench.put_back(lambda: world, contestant, [bot], pauses, verifier)
+        self.assertEqual(len(raised.exception.exceptions), 3)
+        contestant.stop.assert_called_once()
+        verifier.clear.assert_called_once_with(world)
+        respawn.assert_called_once()
+        self.assertIn("kick tb_helper", world.sent)
+        self.assertIn(pause.UNFREEZE, world.sent)
+        self.assertIn("scoreboard objectives remove deaths", world.sent)
+        self.assertIn(f"lamo world unload {worlds.WORLD} discard", world.sent)
+        self.assertTrue(bench.WORLD_RECORD.exists())
+
+    def test_take_down_attempts_unload_after_evacuation_fails_and_retains_recovery(self):
+        world = BenchWorld(FakeClock())
+        bench.WORLD_RECORD.write_text(json.dumps({"world": worlds.WORLD}))
+        command = world.command
+
+        def fail_evacuation(text):
+            if "as @a[distance=0..]" in text:
+                raise RuntimeError("evacuation failed")
+            return command(text)
+
+        with mock.patch.object(world, "command", fail_evacuation), self.assertRaises(ExceptionGroup):
+            bench.take_down(world)
+        self.assertIn(f"lamo world unload {worlds.WORLD} discard", world.sent)
+        self.assertTrue(bench.WORLD_RECORD.exists())
+        bench.take_down(world)
+        self.assertFalse(bench.WORLD_RECORD.exists())
 
     def test_report_keeps_apart_what_was_not_played_alike_whatever_the_order(self):
         records = [

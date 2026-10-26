@@ -185,14 +185,31 @@ def set_up(rcon, task: BenchTask, draw: Draw, start: tuple[int, int]) -> None:
             rcon.command(step)
 
 
-def take_down(rcon) -> None:
-    """Unfreezes the server if a run left it frozen, sends everyone in the task world to the main world's spawn and unloads the task world
-    without saving. Safe to repeat."""
+@dataclass
+class Cleanup:
+    failures: list[Exception] = field(default_factory=list)
+
+    def attempt(self, name: str, action: Callable[[], object]) -> None:
+        try:
+            action()
+        except Exception as error:
+            self.failures.append(RuntimeError(f"{name}: {error}"))
+
+    def finish(self) -> None:
+        if self.failures:
+            raise ExceptionGroup("Partial bench cleanup: " + "; ".join(str(error) for error in self.failures), self.failures)
+        WORLD_RECORD.unlink(missing_ok=True)
+
+
+def take_down(rcon, forget: bool = True) -> None:
+    """Attempts unfreeze, evacuation and unload independently. Keeps the recovery record if any step fails."""
+    cleanup = Cleanup()
     if WORLD_RECORD.exists() and json.loads(WORLD_RECORD.read_text()).get("frozen"):
-        rcon.command(pause.UNFREEZE)
-    rcon.command(f"execute in {worlds.KEY} positioned 0 0 0 as @a[distance=0..] in {run.OVERWORLD} run tp @s {run.SPAWN_POSE}")
-    worlds.unload(rcon)
-    WORLD_RECORD.unlink(missing_ok=True)
+        cleanup.attempt("unfreeze", lambda: rcon.command(pause.UNFREEZE))
+    cleanup.attempt("evacuate", lambda: rcon.command(f"execute in {worlds.KEY} positioned 0 0 0 as @a[distance=0..] in {run.OVERWORLD} run tp @s {run.SPAWN_POSE}"))
+    cleanup.attempt("unload", lambda: worlds.unload(rcon))
+    if forget or cleanup.failures:
+        cleanup.finish()
 
 
 @contextlib.contextmanager
@@ -248,28 +265,28 @@ def telemetry_events(run_dir: Path) -> Callable[[], list[dict]]:
 
 
 def put_back(rcon_factory: Callable[[], contextlib.AbstractContextManager], contestant: Contestant, bots: list[TestBot], pauses: pause.Pauses | None, verifier: Verifier) -> None:
-    """Stops the contestant and the bots, then over a new connection unfreezes the game, brings the players back to the main world, clears
-    the contestant, puts its spawnpoint back and takes the task world down. Every step runs even when an earlier one raises."""
+    """Attempts every cleanup step, reports all failures and forgets recovery state only after full restoration."""
+    cleanup = Cleanup()
+    cleanup.attempt("contestant stop", contestant.stop)
+    for bot in bots:
+        cleanup.attempt(f"bot {bot.name} stop", bot.stop)
     try:
-        contestant.stop()
-    finally:
-        for bot in bots:
-            bot.stop()
         with rcon_factory() as rcon:
             if pauses is not None:
-                pauses.end(rcon)
-            try:
-                for player in dict.fromkeys((contestant.player, run.PLAYER)):
-                    rcon.command(OVERWORLD_SPAWN.format(player=player))
-                rcon.command(f"clear {contestant.player}")
-                run.restore_respawn(rcon, contestant.player, forget_if_offline=contestant.player != run.PLAYER)
-            finally:
-                verifier.clear(rcon)
-                for command in (*WORLD_SETTINGS, "scoreboard objectives remove deaths"):
-                    rcon.command(command)
-                for bot in bots:
-                    rcon.command(f"kick {bot.name}")
-                take_down(rcon)
+                cleanup.attempt("pause end", lambda: pauses.end(rcon))
+            for player in dict.fromkeys((contestant.player, run.PLAYER)):
+                cleanup.attempt(f"return {player}", lambda: rcon.command(OVERWORLD_SPAWN.format(player=player)))
+            cleanup.attempt("clear contestant", lambda: rcon.command(f"clear {contestant.player}"))
+            cleanup.attempt("restore respawn", lambda: run.restore_respawn(rcon, contestant.player, forget_if_offline=contestant.player != run.PLAYER))
+            cleanup.attempt("verifier clear", lambda: verifier.clear(rcon))
+            for command in (*WORLD_SETTINGS, "scoreboard objectives remove deaths"):
+                cleanup.attempt(command, lambda: rcon.command(command))
+            for bot in bots:
+                cleanup.attempt(f"kick {bot.name}", lambda: rcon.command(f"kick {bot.name}"))
+            cleanup.attempt("task world", lambda: take_down(rcon, forget=False))
+    except Exception as error:
+        cleanup.failures.append(RuntimeError(f"cleanup connection: {error}"))
+    cleanup.finish()
 
 
 def run_bench(task: BenchTask, run_seed: int, contestant: Contestant, template: worlds.Template, seconds: float | None = None, run_id: str | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep, start_bot: StartBot = BotProcess.start, templates: Path | None = None, server: Path | None = None) -> dict:
@@ -376,6 +393,7 @@ def rmst(times: list[float | None], cap_s: float) -> float:
 @dataclass
 class Tally:
     cap_s: float
+    attempts: list[run_record.RunRecord] = field(default_factory=list)
     runs: int = 0
     done: int = 0
     times: list[float | None] = field(default_factory=list)
@@ -383,11 +401,39 @@ class Tally:
     code: list[code_metrics.CodeMetrics] = field(default_factory=list)
 
 
+def counts(records: list[run_record.RunRecord]) -> dict:
+    scored = [record for record in records if record["outcome"] == "scored"]
+    valid = [record for record in scored if record["validity"]["status"] == "ok"]
+    failures: dict[str, int] = {}
+    invalid: dict[str, int] = {}
+    for record in records:
+        if record["outcome"] == "failed":
+            reason = record["failure"]["type"]
+            failures[reason] = failures.get(reason, 0) + 1
+        elif record["validity"]["status"] != "ok":
+            reason = record["validity"]["status"]
+            invalid[reason] = invalid.get(reason, 0) + 1
+    return {
+        "scheduled": None,
+        "attempted": len(records),
+        "scored": len(scored),
+        "valid": len(valid),
+        "completed": sum(record["verifier"]["done"] for record in valid),
+        "excluded": len(records) - len(valid),
+        "infrastructure_failures": dict(sorted(failures.items())),
+        "invalid_scores": dict(sorted(invalid.items())),
+        "game_failures": sum(not record["verifier"]["done"] for record in valid if "peak_rate" not in record["verifier"]["rewards"]),
+    }
+
+
 def summary(tally: Tally) -> dict:
+    totals = {"counts": counts(tally.attempts), "runs": tally.runs}
+    if not tally.runs:
+        return totals
     if tally.peak_rates:
-        return {"runs": tally.runs, "peak_rate_per_min": round(statistics.fmean(tally.peak_rates), 3), "log_peak_rate": round(statistics.fmean(math.log1p(rate) for rate in tally.peak_rates), 3)}
+        return {**totals, "peak_rate_per_min": round(statistics.fmean(tally.peak_rates), 3), "log_peak_rate": round(statistics.fmean(math.log1p(rate) for rate in tally.peak_rates), 3)}
     restricted = rmst(tally.times, tally.cap_s)
-    return {"runs": tally.runs, "success_rate": round(tally.done / tally.runs, 3), "rmst_s": round(restricted, 1), "time_score": round(1 - restricted / tally.cap_s, 3)}
+    return {**totals, "success_rate": round(tally.done / tally.runs, 3), "rmst_s": round(restricted, 1), "time_score": round(1 - restricted / tally.cap_s, 3)}
 
 
 TASK_OWN = ("verifier", "restoration")  # the parts of a bench run's trial description that follow its task: they split tasks, not conditions
@@ -404,13 +450,12 @@ def code_means(tallies: Iterable[Tally]) -> dict[str, float]:
 
 
 def report(records: list[run_record.RunRecord]) -> dict:
-    """The valid scored bench runs, one condition per agent version and trial description, as `run_record.history` groups them. Per task
-    version in a condition: the success rate, the restricted mean time (`rmst`) and `1 - rmst/cap`, and for a throughput task the mean of
-    ln(1 + peak rate). A condition's bench score is the mean success rate over its tasks with a goal. The order of `records` does not
-    matter. A condition also has the means of its runs' code metrics (`code_means`), when they have any."""
+    """Counts every supplied bench attempt, including failed and invalid ones, per condition and task version.
+    Scores use valid runs only. Headlines require every bench task, including each supplied task version, to have a valid score.
+    No schedule is recorded by this input format, so scheduled counts are unknown rather than inferred from attempts."""
     conditions: dict[tuple[str, str], dict[tuple[str, str], Tally]] = {}
     for record in records:
-        if record["task"]["family"] != "bench" or record["outcome"] != "scored" or record["validity"]["status"] != "ok":
+        if record["task"]["family"] != "bench":
             continue
         agent = record["agent"]["version"] or ("human" if record["agent"]["name"] == "human" else None)
         description = record.get("description")
@@ -419,6 +464,9 @@ def report(records: list[run_record.RunRecord]) -> dict:
         task = record["task"]
         version = run_record.digest([task["version"], *((description or {}).get(name) for name in TASK_OWN)])
         tally = conditions.setdefault(key, {}).setdefault((task["name"], version), Tally(cap_s=task["cap_s"]))
+        tally.attempts.append(record)
+        if record["outcome"] != "scored" or record["validity"]["status"] != "ok":
+            continue
         verifier = record["verifier"]
         tally.runs += 1
         tally.done += verifier["done"]
@@ -432,12 +480,19 @@ def report(records: list[run_record.RunRecord]) -> dict:
         names = [name for name, _ in tallies]
         tasks = {(name if names.count(name) == 1 else f"{name}@{version[:8]}"): summary(tally) for (name, version), tally in sorted(tallies.items())}
         goals = [task for task in tasks.values() if "success_rate" in task]
+        missing = sorted(set(TASKS) - set(names))
+        unscored = sorted(name for name, task in tasks.items() if not task["runs"])
+        complete = not missing and not unscored and not trial.startswith("unknown ") and not agent.startswith("unknown ")
         shown.append({
             "agent": agent,
             "trial": trial,
             "tasks": tasks,
-            "bench_score": round(statistics.fmean(task["success_rate"] for task in goals), 3) if goals else None,
-            "time_score": round(statistics.fmean(task["time_score"] for task in goals), 3) if goals else None,
+            "counts": counts([record for tally in tallies.values() for record in tally.attempts]),
+            "headline": "complete" if complete else "incomplete",
+            "missing_tasks": missing,
+            "unscored_tasks": unscored,
+            "bench_score": round(statistics.fmean(task["success_rate"] for task in goals), 3) if complete and goals else None,
+            "time_score": round(statistics.fmean(task["time_score"] for task in goals), 3) if complete and goals else None,
             **({"code": means} if (means := code_means(tallies.values())) else {}),
         })
     return {"conditions": shown}
