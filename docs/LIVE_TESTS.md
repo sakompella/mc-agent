@@ -116,6 +116,24 @@ The contestant is the programming agent (`liveeval/programming_agent.py`): `bun 
 
 The agent's run is `logs/programming-runs/<run-id>/` (`docs/LOGS.md`, "Programming agent runs") under the evaluator's run id. The evaluator's own directory, `logs/runs/<run-id>/`, is not below that root, so the launcher never mounts it. The agent process gets only `PATH`, `HOME`, `TMPDIR` and `XDG_CACHE_HOME` of the evaluator's environment, so no `LAMO_RUN_DIR`, context or model key; its routes' keys come from the repo's `.env`. When it is stopped it ends its bash commands and saves its workspace within the same 10 s grace before it is killed. The result's counts come from the agent's trace and records (the table above).
 
+#### Code metrics
+
+`code` in the run record says what the agent's code did. `liveeval/code_metrics.py` counts it from the trace and the workspace saved at the end; it describes and never scores. The played window runs from the first trace line to the post-run phase, and everything but `papercuts` and `lines_left` leaves out what starts after it.
+
+| Field | What it counts |
+|---|---|
+| `executions`, `distinct_programs`, `reruns` | `execution` lines; their distinct sources (sha256); the executions of a source that had already run |
+| `revisions` | Per program path, the distinct sources run at it |
+| `lines_left` | Lines of `.ts` and `.js` files in the workspace saved at the end (after the post-run turn), leaving out hidden directories and `node_modules`; `null` when none was saved |
+| `game_requests`, `long_run_share` | `game-action` lines; the share of them sent by executions that lived over 30 s, `null` with none |
+| `program_s`, `turn_s`, `idle_s` | Seconds with at least one program running; with the main model in a turn; with no turn, bash command or program running |
+| `plumbing_errors` | Per kind, the executions whose game requests met it: answered with it by the bridge (or an unknown application) or refused by the broker (`no-control` is `NoControl`, `bad-request` `BadArgument`). A request refused for its arguments (`bad-request`, named `request` in the trace) counts as `BadArgument`, whatever it asked for; one that is not JSON or has an unknown kind is left out. The trace does not say how a program ended, so this is not the programs that ended with one |
+| `ai_calls` | `ai.generate`, `ai.decide` and `ai.fork` lines, including refused ones |
+| `first_input_s`, `first_revision_s` | Seconds from the first trace line to the first game action, and to the first run of a path with a source other than the one it ran last; `null` with none |
+| `papercuts` | `papercut` lines in play and after the post-run phase starts |
+
+`bench report` adds, per condition, the mean of `executions`, `distinct_programs`, `reruns`, `lines_left`, `game_requests`, `program_s`, `turn_s` and `idle_s` over its runs that have `code`.
+
 ### Comparing agent versions
 
 Each run writes `run.json`, the run record ([LOGS.md](LOGS.md), "The run record"), and `result.json` is written from it. A run that fails once its directory is made (`RunFailed`, `StartNotClean`, an RCON error) still writes a record, with the error and no score. `python -m liveeval history` lists the tasks that have records and how many runs each has. `python -m liveeval history early_game-3/pickaxe` prints one row per task version (scene, objective and cap), agent version (commit, tracked diff and untracked files) and trial description (set, server and client versions, renderer, frame size and FOV, the agent's image id, models, tools, limits and pause policy, the verifier and the restoration; [LOGS.md](LOGS.md), "The run record"), in the order each first ran: `attempts`, `failed` attempts, `valid` runs and `completed` runs, the completion rate over valid runs, `median_completed_s` and the best time to done over completed valid runs, and the first and last start. The `trial` column is the description's hash, `unknown:` and the fields not known, or `none` for a record without one. A run whose agent version or trial description is not known, in whole or part, gets a row of its own. The `settings` column shows frame size, models, switches and flags. `--runs DIR` reads another runs directory.

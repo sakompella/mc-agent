@@ -27,14 +27,14 @@ import statistics
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple, Protocol, cast
 
 import site_env
 
-from liveeval import early_game, interventions, pause, programming_agent, run, run_record, server_telemetry, worlds
+from liveeval import code_metrics, early_game, interventions, pause, programming_agent, run, run_record, server_telemetry, worlds
 from liveeval.bench_scoring import Verifier
 from liveeval.bench_tasks import TASKS, BenchTask, Bot, Draw, Place
 from liveeval.early_game import Contestant, Human
@@ -375,6 +375,7 @@ class Tally:
     done: int = 0
     times: list[float | None] = field(default_factory=list)
     peak_rates: list[float] = field(default_factory=list)
+    code: list[code_metrics.CodeMetrics] = field(default_factory=list)
 
 
 def summary(tally: Tally) -> dict:
@@ -387,11 +388,21 @@ def summary(tally: Tally) -> dict:
 TASK_OWN = ("verifier", "restoration")  # the parts of a bench run's trial description that follow its task: they split tasks, not conditions
 
 
+MEAN_CODE_METRICS = ("executions", "distinct_programs", "reruns", "lines_left", "game_requests", "program_s", "turn_s", "idle_s")
+
+
+def code_means(tallies: Iterable[Tally]) -> dict[str, float]:
+    """The mean of each of `MEAN_CODE_METRICS` over the runs of a condition that have it; a metric no run has is left out."""
+    runs = [metrics for tally in tallies for metrics in tally.code]
+    known = {name: sorted(metrics[name] for metrics in runs if metrics[name] is not None) for name in MEAN_CODE_METRICS}
+    return {name: round(statistics.fmean(values), 3) for name, values in known.items() if values}
+
+
 def report(records: list[run_record.RunRecord]) -> dict:
     """The valid scored bench runs, one condition per agent version and trial description, as `run_record.history` groups them. Per task
     version in a condition: the success rate, the restricted mean time (`rmst`) and `1 - rmst/cap`, and for a throughput task the mean of
     ln(1 + peak rate). A condition's bench score is the mean success rate over its tasks with a goal. The order of `records` does not
-    matter."""
+    matter. A condition also has the means of its runs' code metrics (`code_means`), when they have any."""
     conditions: dict[tuple[str, str], dict[tuple[str, str], Tally]] = {}
     for record in records:
         if record["task"]["family"] != "bench" or record["outcome"] != "scored" or record["validity"]["status"] != "ok":
@@ -409,6 +420,8 @@ def report(records: list[run_record.RunRecord]) -> dict:
         tally.times.append(verifier["time_to_done_s"])
         if "peak_rate" in verifier["rewards"]:
             tally.peak_rates.append(verifier["rewards"]["peak_rate"])
+        if "code" in record:
+            tally.code.append(record["code"])
     shown = []
     for (agent, trial), tallies in sorted(conditions.items()):
         names = [name for name, _ in tallies]
@@ -420,6 +433,7 @@ def report(records: list[run_record.RunRecord]) -> dict:
             "tasks": tasks,
             "bench_score": round(statistics.fmean(task["success_rate"] for task in goals), 3) if goals else None,
             "time_score": round(statistics.fmean(task["time_score"] for task in goals), 3) if goals else None,
+            **({"code": means} if (means := code_means(tallies.values())) else {}),
         })
     return {"conditions": shown}
 
