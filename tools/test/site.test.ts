@@ -24,14 +24,14 @@ test("a KEY=value line gives its value however it is quoted, with or without a c
 		const name = tc.draw(key);
 		const { text, value } = tc.draw(quoted);
 		const comment = tc.draw(gs.sampledFrom(["", "  # a comment", " #x=y"]));
-		const settings = Effect.runSync(parseSettings(`${name}=${text}${comment}\n`));
+		const settings = Effect.runSync(parseSettings("lamo", "site.env", `${name}=${text}${comment}\n`));
 
 		expect(settings.get(name)).toBe(value);
 	});
 });
 
 test("lines that are not plain KEY=value are not settings", () => {
-	const settings = Effect.runSync(parseSettings("# MC_A=1\nm5_ssh() { ssh x; }\nlower=1\n  MC_B=2\nexport MC_C=3\nMC_D=4\n"));
+	const settings = Effect.runSync(parseSettings("lamo", "site.env", "# MC_A=1\nm5_ssh() { ssh x; }\nlower=1\n  MC_B=2\nexport MC_C=3\nMC_D=4\n"));
 
 	expect([...settings]).toEqual([["MC_D", "4"]]);
 });

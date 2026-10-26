@@ -96,7 +96,7 @@ const typescriptReport = (root: string, environment: Environment) =>
 				const set = yield* sets.named(name);
 				const file = settingsFile(root, name);
 				const text = (yield* fs.exists(file)) ? yield* fs.readFileString(file) : "";
-				const settings = withEnvironment(yield* parseSettings(text), environment);
+				const settings = withEnvironment(yield* parseSettings(name, file, text), environment);
 
 				return {
 					settings: Object.fromEntries(settings),
@@ -120,7 +120,7 @@ const typescriptReport = (root: string, environment: Environment) =>
 
 const show = (field: string, json: string | undefined): string => (SECRET_KEY.test(field) ? "<differs>" : (json ?? "absent"));
 
-const masked = (settings: Readonly<Record<string, string>>): Readonly<Record<string, string>> =>
+export const masked = (settings: Readonly<Record<string, string>>): Readonly<Record<string, string>> =>
 	Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, SECRET_KEY.test(key) ? createHash("sha256").update(value).digest("hex").slice(0, 8) : value]));
 
 const compareReports = (python: Report, typescript: Report): ReadonlyArray<Difference> => {

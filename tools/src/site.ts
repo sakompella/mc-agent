@@ -1,6 +1,6 @@
 import { dirname, join, resolve } from "node:path";
 import { BunRuntime, BunServices } from "@effect/platform-bun";
-import { Array, ConfigProvider, Console, Context, Effect, FileSystem, Layer, Redacted, Schema } from "effect";
+import { Array, Console, Context, Effect, FileSystem, Layer, Redacted, Schema } from "effect";
 
 export const DEFAULT_SET = "lamo";
 
@@ -57,23 +57,91 @@ export type Environment = Readonly<Record<string, string | undefined>>;
 
 export type Settings = ReadonlyMap<string, string>;
 
-/** The plain `KEY=value` lines of a settings file. Shell functions and anything else are ignored, as `bash` sources the same file. */
-export const parseSettings = (text: string): Effect.Effect<Settings> =>
+const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
+
+const BLANK = new Set([" ", "\t", "\r", "\n"]);
+
+/** The words of a shell value as Python's `shlex.split(text, comments=True)` reads them: quotes, backslash escapes, a `#` comment. Undefined where a quote or an escape is left open. */
+const shellWords = (text: string): ReadonlyArray<string> | undefined => {
+	const words: Array<string> = [];
+	let word: string | undefined;
+	let at = 0;
+
+	while (at < text.length) {
+		const char = text.charAt(at);
+
+		if (BLANK.has(char)) {
+			if (word !== undefined) words.push(word);
+
+			word = undefined;
+			at += 1;
+		} else if (char === "#") {
+			break;
+		} else if (char === "\\") {
+			if (at + 1 >= text.length) return undefined;
+
+			word = (word ?? "") + text.charAt(at + 1);
+			at += 2;
+		} else if (char === "'") {
+			const end = text.indexOf("'", at + 1);
+
+			if (end < 0) return undefined;
+
+			word = (word ?? "") + text.slice(at + 1, end);
+			at = end + 1;
+		} else if (char === '"') {
+			let inside = "";
+			let cursor = at + 1;
+
+			while (text.charAt(cursor) !== '"') {
+				if (cursor >= text.length) return undefined;
+
+				const next = text.charAt(cursor + 1);
+
+				if (text.charAt(cursor) === "\\") {
+					if (cursor + 1 >= text.length) return undefined;
+
+					inside += next === '"' || next === "\\" ? next : `\\${next}`;
+					cursor += 2;
+				} else {
+					inside += text.charAt(cursor);
+					cursor += 1;
+				}
+			}
+
+			word = (word ?? "") + inside;
+			at = cursor + 1;
+		} else {
+			word = (word ?? "") + char;
+			at += 1;
+		}
+	}
+
+	if (word !== undefined) words.push(word);
+
+	return words;
+};
+
+/** The plain `KEY=value` lines of the settings file `file` of set `set`. Shell functions and anything else are ignored, as `bash` sources the same file; a value with an open quote is refused. */
+export const parseSettings = (set: string, file: string, text: string): Effect.Effect<Settings, ConfigInvalid> =>
 	Effect.gen(function* () {
 		const settings = new Map<string, string>();
 
-		for (const line of text.split("\n")) {
-			const key = ASSIGNMENT.exec(line)?.[1];
+		for (const line of text.split(LINE_BREAK)) {
+			const assignment = ASSIGNMENT.exec(line);
 
-			if (key === undefined) continue;
+			if (assignment === null) continue;
 
-			const node = yield* ConfigProvider.fromDotEnvContents(line, { preserveEmptyStrings: true }).load([key]);
+			const [, key = "", value = ""] = assignment;
+			const words = shellWords(value);
 
-			if (node?._tag === "Value") settings.set(key, node.value);
+			if (words === undefined) return yield* new ConfigInvalid({ set, file, key, reason: "has an open quote or escape" });
+
+			settings.set(key, words.length === 1 ? (words[0] ?? "") : words.join(" "));
 		}
 
 		return settings;
-	}).pipe(Effect.orDie);
+	});
 
 /** The environment overrides the file, for the keys the file has and any `MC_` key. */
 export const withEnvironment = (file: Settings, environment: Environment): Settings => {
@@ -123,7 +191,7 @@ export class Sets extends Context.Service<
 
 					const text = present ? yield* fs.readFileString(file).pipe(Effect.orDie) : "";
 
-					return withEnvironment(yield* parseSettings(text), environment);
+					return withEnvironment(yield* parseSettings(name, file, text), environment);
 				});
 
 				const portOf = (name: string, settings: Settings, key: string, fallback: number | undefined): Effect.Effect<number, ConfigInvalid> => {

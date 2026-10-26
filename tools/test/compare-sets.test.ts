@@ -3,7 +3,7 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { BunServices } from "@effect/platform-bun";
 import { Effect } from "effect";
-import { compareSets } from "../src/compare/sets.ts";
+import { compareSets, masked } from "../src/compare/sets.ts";
 import { fixtureCheckout } from "../src/testing/fixture-checkout.ts";
 
 const compare = (files: ReadonlyMap<string, string>, environment: Readonly<Record<string, string>> = {}) =>
@@ -26,17 +26,17 @@ test("a port out of range is accepted by site_env.py and refused by site.ts, whi
 	expect(differences.map((difference) => `${difference.set} ${difference.field}`)).toEqual(["lamo refused"]);
 });
 
-test("spaces inside an unquoted value are kept by site.ts and squeezed to one by site_env.py", async () => {
-	const differences = await compare(new Map([["run/site.env", "MC_NOTE=a   b\n"]]));
+test("shell escapes, adjacent quoted pieces and open quotes are read as site_env.py reads them", async () => {
+	const lines = ["MC_X=a\\ b", 'MC_X="a\\nb"', "MC_X='a'\"b\"", 'MC_X="a\\"b\\\\c"', "MC_X=a   b", "MC_X=''", 'MC_X="abc', "MC_X='abc", "MC_X=abc\\"];
 
-	expect(differences.map((difference) => `${difference.set} ${difference.field}`)).toEqual(["lamo settings"]);
+	for (const line of lines) expect(await compare(new Map([["run/site.env", `${line}\n`]]))).toEqual([]);
 });
 
-test("a difference never shows a password or a token", async () => {
-	const differences = await compare(new Map([["run/site.env", "MC_RCON_PASSWORD=hunter2   x\nMC_CLIENT_TOKEN=tok  en\n"]]));
+test("settings are shown with passwords and tokens hashed away", () => {
+	const shown = masked({ MC_RCON_PASSWORD: "hunter2", MC_CLIENT_TOKEN: "tok en", MC_PLAYER: "lamo" });
 
-	expect(differences.map((difference) => difference.field)).toContain("settings");
-	expect(JSON.stringify(differences)).not.toMatch(/hunter2|tok {2}en|tok en/);
+	expect(JSON.stringify(shown)).not.toMatch(/hunter2|tok en/);
+	expect(shown["MC_PLAYER"]).toBe("lamo");
 });
 
 test("settings files written with any quoting and comments are read the same by both", async () => {
@@ -46,8 +46,9 @@ test("settings files written with any quoting and comments are read the same by 
 		const spaced = tc.draw(gs.text({ maxSize: 12, alphabet: "ab c_" }));
 		const comment = tc.draw(gs.sampledFrom(["", "  # a comment", " #x=y"]));
 		const value = tc.draw(gs.sampledFrom([bare, `'${spaced}'`, `"${spaced}"`]));
+		const soup = tc.draw(gs.text({ maxSize: 10, alphabet: "ab '\"\\#" }));
 
-		return `${name}=${value}${comment}`;
+		return `${name}=${tc.draw(gs.sampledFrom([value + comment, soup]))}`;
 	});
 
 	await hegel.testAsync(
