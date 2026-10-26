@@ -9,7 +9,7 @@ export const LONG_EXECUTION_S = 30;
 
 const PROGRAM_SUFFIXES = [".ts", ".js"];
 
-const GAME_ACTIONS: ReadonlySet<string> = new Set(["move", "look", "interact", "gui.click", "say", "stop"]);
+export const GAME_ACTIONS: ReadonlySet<string> = new Set(["move", "look", "interact", "gui.click", "say", "stop"]);
 
 /** The SDK's kind of a broker refusal code (`mcsdk/src/refusal.ts`). */
 const REFUSAL_KINDS: ReadonlyMap<string, string> = new Map([

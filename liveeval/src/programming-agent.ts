@@ -1,0 +1,334 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { openSync } from "node:fs";
+import { hostname } from "node:os";
+import { relative } from "node:path";
+import { Bridge } from "@lamo/tools/bridge";
+import type { GameSet } from "@lamo/tools/site";
+import { Effect, FileSystem, Option, Predicate, Schema, type Scope } from "effect";
+import type { TraceLine } from "../../sandbox/src/records.ts";
+import { recordClientFrames, type Recording } from "./client-frames.ts";
+import { agentRunMetrics, GAME_ACTIONS, readTrace } from "./code-metrics.ts";
+import type { AgentReport, Client, Contestant, ManifestRead } from "./contestant.ts";
+import { AGENT_FILES, type AgentSettings, agentRecord, agentSettings, decodeManifest, type Manifest, UNKNOWN_CLIENT, type Usage } from "./run-files.ts";
+import { RunFailed } from "./world-backup.ts";
+
+export const LABEL = "programming";
+
+/** Run from sandbox/, as its README says; the checkout's .env holds the model endpoints. */
+const COMMAND = ["bun", "--env-file=../.env", "src/cli.ts", "agent"];
+
+const RECONCILE_COMMAND = ["bun", "src/cli.ts", "reconcile"];
+
+/** The runtime inspects the image and writes its manifest before it starts a container. */
+const MANIFEST_WAIT_MS = 120_000;
+
+/** The agent's post-run turn is bounded at 120 s (POST_RUN_LIMITS in sandbox/src/main-loop.ts), then it stops its runtime. */
+const POST_RUN_WAIT = "180 seconds";
+
+/** How long a terminated agent may take to exit before it is killed. */
+const STOP_GRACE = "10 seconds";
+
+/** All of the evaluator's environment the agent gets; its routes' keys come from the checkout's .env. */
+const PASSED_ENV = ["PATH", "HOME", "TMPDIR", "XDG_CACHE_HOME"];
+
+const RATE_LIMITED = /^(429|529)\b|\bHTTP (429|529)\b|rate_limit_error|overloaded_error/;
+
+const TOKEN_FIELDS = [
+	["input", "input"],
+	["output", "output"],
+	["cache_read", "cacheRead"],
+	["cache_write", "cacheWrite"],
+] as const;
+
+const decodeSettled = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
+
+const textOr = (value: Schema.Json | undefined, fallback: string): string => (Predicate.isString(value) ? value : fallback);
+
+const numberOr = (value: Schema.Json | undefined, fallback: number): number => (Predicate.isNumber(value) ? value : fallback);
+
+/**
+ * What the run's trace counts. `mind_turns` are the main loop's replies; `model_calls` has them as `mind`, and the calls agent code made
+ * that reached the route. An input is applied when its game action was answered `ok`, refused when it came back an error or the broker
+ * refused it. `rate_limited_calls` are refusals the agent gave up on before the post-run turn: replies that failed with one, and calls whose
+ * last answer was a 429 or 529. `cost_usd` is null when nothing recorded a cost.
+ */
+export interface TraceUse {
+	readonly usage: Omit<Usage, "papercuts" | "bash_commands">;
+	readonly rateLimitedCalls: number;
+}
+
+export const traceUse = (lines: ReadonlyArray<TraceLine>): TraceUse => {
+	const turns = lines.filter((line) => line.kind === "turn");
+	const calls = lines.filter((line) => line.kind === "model-call" && Array.isArray(line.attrs["httpStatuses"]) && line.attrs["httpStatuses"].length > 0);
+	const actions = lines.filter((line) => line.kind === "game-action");
+	const refusedByBroker = lines.filter((line) => line.kind === "event" && line.status === "refused" && GAME_ACTIONS.has(line.name));
+	const costs = [...turns, ...calls].flatMap((line) => (Predicate.isNumber(line.attrs["cost"]) ? [line.attrs["cost"]] : []));
+	const postRun = lines.find((line) => line.kind === "phase" && line.name === "post-run")?.start;
+	const played = (line: TraceLine): boolean => postRun === undefined || line.start < postRun;
+
+	const lastStatus = (line: TraceLine): Schema.Json | undefined => {
+		const statuses = line.attrs["httpStatuses"];
+
+		return Array.isArray(statuses) ? statuses.at(-1) : undefined;
+	};
+
+	const rateLimited =
+		turns.filter(played).filter((line) => RATE_LIMITED.test(textOr(line.attrs["error"], ""))).length +
+		calls.filter(played).filter((line) => lastStatus(line) === 429 || lastStatus(line) === 529).length;
+
+	const tokens = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
+
+	for (const line of [...turns, ...calls]) {
+		const used = line.attrs["tokens"];
+
+		if (!Predicate.isObject(used) || Array.isArray(used)) continue;
+
+		for (const [key, name] of TOKEN_FIELDS) tokens[key] += numberOr(used[name], 0);
+	}
+
+	const named = new Map<string, number>();
+
+	for (const line of calls) named.set(line.name, (named.get(line.name) ?? 0) + 1);
+
+	return {
+		usage: {
+			cost_usd: costs.length === 0 ? null : costs.reduce((total, cost) => total + cost, 0),
+			tokens,
+			mind_turns: turns.length,
+			model_calls: { mind: turns.length, ...Object.fromEntries(named) },
+			inputs_applied: actions.filter((line) => line.status === "ok").length,
+			inputs_refused: actions.filter((line) => line.status === "error").length + refusedByBroker.length,
+			executions: lines.filter((line) => line.kind === "execution").length,
+		},
+		rateLimitedCalls: rateLimited,
+	};
+};
+
+const agentEnv = (): Record<string, string> => Object.fromEntries(PASSED_ENV.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name] ?? ""]])));
+
+const exited = (child: ChildProcess): Effect.Effect<void> =>
+	child.exitCode !== null || child.signalCode !== null ? Effect.void : Effect.callback<void>((resume) => void child.once("exit", () => resume(Effect.void)));
+
+/** Whether the child exited within `wait`. */
+const exitsWithin = (child: ChildProcess, wait: Parameters<typeof Effect.sleep>[0]): Effect.Effect<boolean> => Effect.raceFirst(Effect.as(exited(child), true), Effect.as(Effect.sleep(wait), false));
+
+const jsonLines = (path: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+
+		return (yield* fs.exists(path)) ? (yield* fs.readFileString(path)).split("\n").filter((line) => line.trim() !== "").length : 0;
+	}).pipe(Effect.orElseSucceed(() => 0));
+
+const readManifest = (path: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+
+		const empty: Manifest = {};
+
+		return (yield* fs.exists(path)) ? Option.getOrElse(yield* Effect.option(Effect.flatMap(fs.readFileString(path), decodeManifest)), () => empty) : empty;
+	}).pipe(Effect.orElseSucceed((): Manifest => ({})));
+
+export interface ProgrammingAgentOptions {
+	readonly root: string;
+	readonly set: GameSet;
+	readonly server: { readonly host: string; readonly port: number };
+	readonly label: string;
+	readonly args: ReadonlyArray<string>;
+	readonly command?: ReadonlyArray<string>;
+	readonly reconcileCommand?: ReadonlyArray<string>;
+	readonly runsRoot?: string;
+	readonly image?: string;
+}
+
+/**
+ * The programming agent (`sandbox/src/cli.ts agent`) on the set. Its run lives under `runsRoot/<run-id>/` with the evaluator's run id; the
+ * evaluator's own directory is never mounted, and the process gets nothing of the evaluator's environment but PASSED_ENV.
+ */
+export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effect<Contestant, never, FileSystem.FileSystem> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+		const sandbox = `${options.root}/sandbox`;
+		const command = options.command ?? COMMAND;
+		const reconcileCommand = options.reconcileCommand ?? RECONCILE_COMMAND;
+		const runsRoot = options.runsRoot ?? `${options.root}/logs/programming-runs`;
+		const imageFile = JSON.parse(yield* fs.readFileString(`${sandbox}/image.json`).pipe(Effect.orDie));
+		const image = options.image ?? `${String(imageFile.name)}:${String(imageFile.tag)}`;
+		const player = options.set.player;
+		let child: ChildProcess | undefined;
+		let terminated = false;
+		let killed = false;
+		let runDir: string | undefined;
+		let sourceFrameSize: { readonly width: number; readonly height: number } | null = null;
+		let started: { readonly settings: AgentSettings; readonly manifest: ManifestRead } | undefined;
+		let frames: Recording | undefined;
+		let framesSummary: AgentReport["clientFrames"] = null;
+
+		const ended = Effect.sync(() => child !== undefined && (child.exitCode !== null || child.signalCode !== null));
+		const agentDir = (dir: string): string => `${runsRoot}/${dir.split("/").at(-1) ?? dir}`;
+
+		const client: Effect.Effect<Client, never, Bridge> = Effect.gen(function* () {
+			const bridge = yield* Bridge;
+			const health = yield* Effect.option(bridge.health);
+			const frame = yield* Effect.option(bridge.frame({ format: "png", size: "source" }));
+
+			sourceFrameSize = Option.getOrUndefined(frame)?.source ?? null;
+			const machine = options.set.clientSsh?.at(-1) ?? hostname();
+
+			if (Option.isNone(health)) return { ...UNKNOWN_CLIENT, machine, frame: sourceFrameSize };
+			const known = health.value;
+
+			return {
+				machine,
+				minecraft: known.minecraft_version,
+				mod: known.mod_version,
+				mod_sha256: known.mod_sha256 ?? null,
+				renderer: known.renderer,
+				frame: sourceFrameSize,
+				fov: known.fov,
+				gamma: known.gamma ?? null,
+			};
+		});
+
+		const waitForManifest = (dir: string) =>
+			Effect.gen(function* () {
+				const manifest = `${agentDir(dir)}/${AGENT_FILES.agent_manifest}`;
+				const deadline = Date.now() + MANIFEST_WAIT_MS;
+
+				while (!(yield* fs.exists(manifest).pipe(Effect.orElseSucceed(() => false)))) {
+					if (yield* ended) {
+						const tail = (yield* fs.readFileString(`${dir}/agent.stderr.log`).pipe(Effect.orElseSucceed(() => ""))).slice(-300).trim();
+
+						return yield* new RunFailed({ reason: `agent exit ${String(child?.exitCode ?? child?.signalCode)} with no run records: ${tail || "no output"}` });
+					}
+
+					if (Date.now() > deadline) return yield* new RunFailed({ reason: `agent wrote no manifest in ${MANIFEST_WAIT_MS / 1000} s` });
+					yield* Effect.sleep("50 millis");
+				}
+
+				const written = yield* fs.readFile(manifest).pipe(Effect.orDie);
+				const read = { path: relative(dir, manifest), sha256: createHash("sha256").update(written).digest("hex") };
+				const parsed = yield* decodeManifest(new TextDecoder().decode(written)).pipe(Effect.orElseSucceed((): Manifest => ({})));
+
+				return { settings: agentSettings(parsed, options.args), manifest: read };
+			});
+
+		const start = (objective: string, seconds: number, dir: string): Effect.Effect<void, RunFailed, Scope.Scope | Bridge | FileSystem.FileSystem> =>
+			Effect.gen(function* () {
+				if (sourceFrameSize === null) return yield* new RunFailed({ reason: "client did not report its source frame size" });
+				const aiConfig = `${dir}/ai-config.json`;
+
+				yield* fs.copyFile(`${sandbox}/ai-defaults.json`, aiConfig).pipe(Effect.orDie);
+				yield* fs.makeDirectory(runsRoot, { recursive: true }).pipe(Effect.orDie);
+
+				const flags = ['--runs-root', runsRoot, '--run-id', dir.split('/').at(-1) ?? dir, '--image', image, '--bridge', options.set.bridgeUrl, '--token-file', options.set.bridgeTokenFile, '--ai-config', aiConfig, '--player', player, '--server', `${options.server.host}:${options.server.port}`, '--seconds', String(seconds), '--liveeval-set', options.set.name];
+
+				runDir = dir;
+				frames = yield* recordClientFrames(dir);
+				const log = openSync(`${dir}/agent.stderr.log`, "w");
+				const [program = "bun", ...rest] = command;
+
+				child = yield* Effect.try({
+					try: () => spawn(program, [...rest, ...flags, ...options.args, objective], { cwd: sandbox, env: agentEnv(), stdio: ["ignore", log, log], detached: true }),
+					catch: (error) => new RunFailed({ reason: `agent did not start: ${String(error)}` }),
+				});
+				started = yield* waitForManifest(dir);
+			});
+
+		const stopFrames = Effect.gen(function* () {
+			if (frames !== undefined) framesSummary = { ...(yield* frames.stop) };
+			frames = undefined;
+		});
+
+		const stop = Effect.gen(function* () {
+			const running = child;
+
+			if (running !== undefined) {
+				if (!(yield* ended)) {
+					running.kill("SIGTERM");
+					terminated = true;
+				}
+
+				if (!(yield* exitsWithin(running, STOP_GRACE))) {
+					running.kill("SIGKILL");
+					yield* exited(running);
+				}
+			}
+		}).pipe(Effect.ensuring(stopFrames));
+
+		const kill = Effect.gen(function* () {
+			const running = child;
+			const dir = runDir;
+
+			if (running === undefined || dir === undefined) return { exit_code: -1, settled: null };
+
+			if (running.pid !== undefined) yield* Effect.sync(() => process.kill(-(running.pid ?? 0), "SIGKILL")).pipe(Effect.ignore);
+			yield* exited(running);
+			killed = true;
+			const [program = "bun", ...rest] = reconcileCommand;
+			const errors = openSync(`${dir}/reconcile.stderr.log`, "w");
+			const settled = spawn(program, [...rest, agentDir(dir)], { cwd: sandbox, env: agentEnv(), stdio: ["ignore", "pipe", errors] });
+			let printed = "";
+
+			settled.stdout?.on("data", (chunk: Buffer) => {
+				printed += chunk.toString();
+			});
+			yield* exited(settled);
+
+			return { exit_code: settled.exitCode ?? -1, settled: Option.getOrNull(decodeSettled(printed)) };
+		});
+
+		const finish = (cut: Effect.Effect<void>) =>
+			Effect.gen(function* () {
+				const running = child;
+
+				if (running === undefined || (yield* ended)) return;
+				running.kill("SIGUSR1");
+				yield* Effect.raceFirst(exitsWithin(running, POST_RUN_WAIT), Effect.as(cut, false));
+			});
+
+		const report = (dir: string) =>
+			Effect.gen(function* () {
+				const records = agentDir(dir);
+				const manifestFile = `${records}/${AGENT_FILES.agent_manifest}`;
+				const outcome = (yield* readManifest(manifestFile)).outcome ?? null;
+
+				if (outcome === null && !(terminated || killed)) return yield* new RunFailed({ reason: `agent exit ${String(child?.exitCode)} without an outcome in ${manifestFile}` });
+
+				if (outcome !== null && !("ended" in outcome) && !(killed && "interrupted" in outcome)) return yield* new RunFailed({ reason: `agent failed: ${JSON.stringify(outcome)}` });
+				const trace = yield* readTrace(`${records}/${AGENT_FILES.trace}`).pipe(Effect.mapError((error) => new RunFailed({ reason: error.message })));
+				const code = yield* agentRunMetrics(records).pipe(Effect.mapError((error) => new RunFailed({ reason: error.message })));
+				const bash = yield* fs.readDirectory(`${records}/${AGENT_FILES.bash}`).pipe(Effect.orElseSucceed(() => []));
+				const { usage, rateLimitedCalls } = traceUse(trace);
+				const idle = outcome !== null && "idleS" in outcome ? { idle_s: numberOr(outcome["idleS"], 0), last_turn_s: Predicate.isNumber(outcome["lastTurnS"]) ? outcome["lastTurnS"] : null } : {};
+
+				return {
+					usage: { ...usage, papercuts: yield* jsonLines(`${records}/${AGENT_FILES.papercuts}`), bash_commands: bash.filter((name) => name.endsWith(".json")).length, ...idle },
+					agentOutcome: outcome === null ? null : textOr(outcome["ended"], "interrupted"),
+					rateLimitedCalls,
+					clientFrames: framesSummary,
+					code,
+				};
+			});
+
+		return {
+			kind: "programming",
+			label: options.label,
+			player,
+			admitted: () => Effect.void,
+			client,
+			start,
+			pauseEvents: (dir) => `${agentDir(dir)}/${AGENT_FILES.rate_limits}`,
+			ended,
+			finish,
+			stop,
+			kill,
+			agent: (dir) =>
+				Effect.map(readManifest(`${agentDir(dir)}/${AGENT_FILES.agent_manifest}`), (manifest) =>
+					agentRecord({ name: "programming", label: options.label, cmd: command, args: options.args, sourceFrameSize, agentDir: agentDir(dir), manifest }),
+				),
+			settings: Effect.sync(() => started?.settings ?? agentSettings({}, options.args)),
+			manifest: Effect.sync(() => started?.manifest ?? null),
+			report,
+		} satisfies Contestant;
+	});

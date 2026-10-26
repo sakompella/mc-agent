@@ -1,7 +1,6 @@
 import type { Rcon } from "@lamo/tools/rcon";
-import type { Effect } from "effect";
+import type { Effect, Schema } from "effect";
 import type { Position, ReadFailure } from "./replies.ts";
-import type { RecordJson } from "./run-record.ts";
 
 /** How a run ended by its score. Python names them so in the run record's `verifier.end`. */
 export type End = "done" | "stalled" | "overshot" | "answered" | "died";
@@ -22,7 +21,7 @@ export interface ScoreFields {
 	readonly milestones?: Readonly<Record<string, number>>;
 	readonly reach?: ReachScore;
 	readonly rewards?: Readonly<Record<string, number>>;
-	readonly bench?: Readonly<Record<string, RecordJson>>;
+	readonly bench?: Schema.JsonObject;
 }
 
 /**
