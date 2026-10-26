@@ -41,10 +41,11 @@ class Evaluator(TypedDict):
     track: tracks.Track | None
 
 
-class User(TypedDict):
-    """A user message, or an event the runtime delivers as one (chat, a bash command's end, a death)."""
+class Event(TypedDict):
+    """What the runtime puts into the conversation as a user-role message: the start of the run, chat, a bash command's end, a death, the
+    end of the run. A run from before user messages were removed has those here too."""
 
-    kind: Literal["user"]
+    kind: Literal["event"]
     at: int
     text: str
 
@@ -165,7 +166,7 @@ class Log(TypedDict):
     fields: dict
 
 
-Moment = User | Words | Tool | Look | Llm | Bash | Execution | Frame | Client | Turn | Log
+Moment = Event | Words | Tool | Look | Llm | Bash | Execution | Frame | Client | Turn | Log
 
 
 class Run(TypedDict):
@@ -310,7 +311,7 @@ def _batch_moments(call: dict, content: list[dict], end: int) -> list[Moment]:
 
 
 def read_session(path: Path) -> list[Moment]:
-    """The main conversation: user messages and events, the model's words and thinking, and each tool call joined to its result."""
+    """The main conversation: events, the model's words and thinking, and each tool call joined to its result."""
     if not path.exists():
         return []
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
@@ -329,7 +330,7 @@ def read_session(path: Path) -> list[Moment]:
         for message in entry["model"]:
             role = message["role"]
             if role == "user":
-                moments.append({"kind": "user", "at": message["timestamp"], "text": _text_of(message["content"])})
+                moments.append({"kind": "event", "at": message["timestamp"], "text": _text_of(message["content"])})
             elif role == "assistant":
                 done = message["timestamp"] + message.get("durationMs", 0)
                 parts = message["content"]

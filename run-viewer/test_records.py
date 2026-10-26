@@ -64,7 +64,7 @@ def make_run(root: Path, run_id: str = "20270115-120000-early_game-3-pickaxe-fix
     write_session(
         records_dir / "session.sqlite",
         [
-            {"role": "user", "content": "User message: Make a stone pickaxe.", "timestamp": started + 100},
+            {"role": "user", "content": "The run has started.", "timestamp": started + 100},
             {
                 "role": "assistant",
                 "timestamp": started + 1_000,
@@ -165,7 +165,7 @@ class RecordsTest(unittest.TestCase):
         self.assertTrue(read["ok"])
 
     def test_the_main_conversation_gives_words_and_user_messages_without_forks(self) -> None:
-        self.assertEqual([moment["text"] for moment in self.of("user")], ["User message: Make a stone pickaxe."])
+        self.assertEqual([moment["text"] for moment in self.of("event")], ["The run has started."])
         self.assertEqual([(moment["text"], moment["thinking"]) for moment in self.of("words")], [("Checking the view.", "Look first.")])
 
     def test_looks_name_the_frame_blob_the_agent_was_shown(self) -> None:
@@ -210,7 +210,7 @@ class RecordsTest(unittest.TestCase):
         (self.run_dir / "records" / "session.sqlite").unlink()
         run = records.read_run(self.run_dir, self.eval_dir)
         self.assertIsNone(run["evaluator"])
-        self.assertFalse([moment for moment in run["moments"] if moment["kind"] in {"tool", "words", "user"}])
+        self.assertFalse([moment for moment in run["moments"] if moment["kind"] in {"tool", "words", "event"}])
 
     def test_an_interrupted_run_ends_when_it_was_reconciled(self) -> None:
         manifest_path = self.run_dir / "records" / "manifest.json"
@@ -248,7 +248,7 @@ def make_bash_run(root: Path) -> tuple[Path, Path]:
     write_session(
         records_dir / "session.sqlite",
         [
-            {"role": "user", "content": "User message: Make a stone pickaxe.", "timestamp": START + 100},
+            {"role": "user", "content": "The run has started.", "timestamp": START + 100},
             {
                 "role": "assistant",
                 "timestamp": START + 1_000,

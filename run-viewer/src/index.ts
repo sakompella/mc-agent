@@ -143,7 +143,7 @@ function buildLanes(r: Run): void {
   const ticks: string[] = [];
 
   for (const m of r.moments) {
-    const cls = m.kind === 'turn' ? 'tick' : m.kind === 'user' ? 'tick user' : m.kind === 'look' ? 'tick look' : m.kind === 'bash' || m.kind === 'execution' ? 'tick code' : null;
+    const cls = m.kind === 'turn' ? 'tick' : m.kind === 'event' ? 'tick event' : m.kind === 'look' ? 'tick look' : m.kind === 'bash' || m.kind === 'execution' ? 'tick code' : null;
 
     if (cls) ticks.push(`<div class="${cls}" style="left:${pct(m.at)}" title="${clockText(m.at - r.startedAt)} ${m.kind}"></div>`);
   }

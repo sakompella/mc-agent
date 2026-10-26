@@ -10,7 +10,7 @@ const run = (moments: Moment[]): Run => ({ id: 'r', startedAt: START, endedAt: n
 
 /** A run's moments: turns of words and tool calls; a bash call starts a command that runs programs, a read shows an image, a parallel call makes calls, and code asks a model about an image. */
 function moments(tc: hegel.TestCase): Moment[] {
-  const out: Moment[] = [{ kind: 'user', at: START + 1, text: 'go' }];
+  const out: Moment[] = [{ kind: 'event', at: START + 1, text: 'go' }];
   let at = START + 10, bashId = 0;
 
   const tool = (id: string, name: string, args: Tool['args'], extra: Partial<Tool> = {}): Tool => ({ kind: 'tool', id, at, end: at + 50, name, args, ok: tc.draw(gs.booleans()), result: 'r', ...extra });
