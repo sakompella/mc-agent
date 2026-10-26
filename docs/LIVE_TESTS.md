@@ -218,7 +218,18 @@ T8 is scored from chat: during a run the telemetry plugin records every player's
 
 `run.json` is the run record of an early-game run (docs/LOGS.md, "The run record") with these differences: the task is `bench/<task>` of family `bench`, its `seed` is the run seed and `drawn` what the seed chose; `scene_digest` is the start of the template's sha256; the task version follows the task's revision, the template and the cap, not the draw. `description.restoration` is `world-template` with the template's name, seed and sha256, and `description.verifier` names the task's verifier. The verifier section has no arena region; `verifier.bench` holds the task's own fields (the count, what was said, the closest distance to the bot, the peak rate and its samples) and `max_distance_from_start`, how far the player got from the start horizontally. A throughput task's `rewards` has `peak_rate`. The bot's events are in `bots/`, its output in `<bot>.log`.
 
-`bench report` reads run directories and splits them into conditions, as `liveeval history` does: one per agent version and trial description (`run_record.comparison`), and a run whose agent version or description is not known, in whole or in part, is a condition of its own. Within a condition it gives, per task version (template, revision and cap) over the valid runs, the success rate, the restricted mean time to done (a failed run counts at the cap) and `1 - rmst/cap`, and for T11 and T12 the mean peak rate and the mean of ln(1 + peak rate). A task is named by its id, with the start of its version after `@` when a condition holds more than one version of it. The bench score of a condition is the mean success rate over its tasks with a goal. The order of the run directories does not matter.
+`bench report` reads every supplied bench run record, including failed and invalid attempts. It splits them into conditions, as `liveeval history` does, one per agent version and trial description (`run_record.comparison`). A run whose agent version or description is unknown, in whole or in part, is a condition of its own. Early infrastructure failures may have an unknown description and therefore cannot be assigned to the condition they were intended to run under. The order of the run directories does not matter.
+
+Each condition and task version has a `counts` block:
+
+- `scheduled` is `null`. Run records contain no schedule, so never-attempted work cannot be counted.
+- `attempted` counts supplied records. `scored` counts those with a verifier result. `valid` counts scored records whose validity is `ok`.
+- `completed` counts valid records whose verifier reports `done`. `excluded` counts failed records and invalid scores.
+- `infrastructure_failures` counts failed records by exception type. `invalid_scores` counts invalid scores by validity reason. `game_failures` counts valid goal-task runs that did not finish, excluding throughput tasks.
+
+Metrics use only valid runs. Each task version (template, revision and cap) reports success rate, restricted mean time to done (an unfinished valid run counts at the cap), and `1 - rmst/cap`. T11 and T12 instead report mean peak rate and mean ln(1 + peak rate). A task is named by its id, with the start of its version after `@` when a condition holds more than one version.
+
+A condition's `headline` is `complete` only when every registered bench task and every supplied task version has at least one valid score, and the agent version and trial description are known. Otherwise it is `incomplete`, and `bench_score` and `time_score` are `null`. `missing_tasks` lists absent task names; `unscored_tasks` lists supplied task versions with no valid score. For a complete condition, `bench_score` is the mean success rate over goal-task versions, and `time_score` is the mean of their time scores. Each version has equal weight, so supplying two versions of one task gives that task two entries in the mean.
 
 ## The reach task
 

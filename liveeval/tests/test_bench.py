@@ -199,6 +199,29 @@ class Bench(unittest.TestCase):
         self.assertEqual(condition["headline"], "incomplete")
         self.assertIsNone(condition["time_score"])
 
+    def test_complete_headline_averages_task_scores_instead_of_selecting_the_best(self):
+        records = [bench_record(task, True, 150, peak=1 if task in ("T11", "T12") else None) for task in TASKS]
+        records.append(bench_record("T1", False, None))
+        condition, = bench.report(records)["conditions"]
+        goals = [task for task in condition["tasks"].values() if "success_rate" in task]
+        self.assertEqual(condition["bench_score"], round(sum(task["success_rate"] for task in goals) / len(goals), 3))
+        self.assertEqual(condition["time_score"], round(sum(task["time_score"] for task in goals) / len(goals), 3))
+        self.assertLess(condition["bench_score"], 1)
+        self.assertLess(condition["time_score"], 0.5)
+
+    def test_unknown_conditions_never_publish_a_headline_even_with_all_required_tasks(self):
+        for unknown in ("agent", "trial"):
+            with self.subTest(unknown=unknown), mock.patch.dict(bench.TASKS, {"T1": TASKS["T1"]}, clear=True):
+                record = bench_record("T1", True, 10, known=unknown != "trial")
+                if unknown == "agent":
+                    record["agent"]["version"] = None
+                condition, = bench.report([record])["conditions"]
+                self.assertEqual(condition["missing_tasks"], [])
+                self.assertEqual(condition["unscored_tasks"], [])
+                self.assertEqual(condition["headline"], "incomplete")
+                self.assertIsNone(condition["bench_score"])
+                self.assertIsNone(condition["time_score"])
+
     def test_cleanup_attempts_every_step_and_keeps_recovery_record_after_failures(self):
         world = BenchWorld(FakeClock())
         contestant = mock.Mock(player=HUMAN)
