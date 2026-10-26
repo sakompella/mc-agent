@@ -1,0 +1,112 @@
+{
+  "run": "live-161-c",
+  "traceSchema": 1,
+  "status": "finished",
+  "startedAt": "2026-10-26T06:26:12.885Z",
+  "endedAt": "2026-10-26T06:27:14.687Z",
+  "harness": "programming-agent",
+  "code": {
+    "commit": "707922d8c2fa0da1965d1763652d114491a28a41",
+    "dirty": false,
+    "diffSha256": null,
+    "untrackedSha256": null
+  },
+  "versions": {
+    "sdk": "0.2.0",
+    "sdkLibraries": {
+      "better-result": "3.0.1",
+      "sharp": "0.35.5",
+      "@img/sharp-libvips-linux-x64": "1.3.4",
+      "@img/sharp-libvips-linuxmusl-x64": "1.3.4",
+      "@img/sharp-linux-x64": "0.35.5",
+      "@img/sharp-linuxmusl-x64": "0.35.5",
+      "@img/colour": "1.1.0",
+      "detect-libc": "2.1.2",
+      "semver": "7.8.5"
+    },
+    "sdkLibrariesSha256": "1d9e52f7abba5c8372dd141c6e3225a4d7713e2a6d90c37c6ad2038c627b7346",
+    "bun": "1.4.2",
+    "podman": "podman version 5.8.9",
+    "image": "localhost/lamo-sandbox:latest",
+    "imageId": "bc88b6d0bc1e4039319c78f9eae78accaf3554db975a641cdc8d38f68e37755e",
+    "seccompPin": "common/v0.67.2 62c711d302a4349b959816d5f3d1b5d8b3a7df73"
+  },
+  "set": {
+    "player": "lamo_b",
+    "server": "127.0.0.1:25566",
+    "client": "http://127.0.0.1:8767"
+  },
+  "knowledge": {
+    "seedSha256": null
+  },
+  "switches": {
+    "heightGrid": false,
+    "crosshair": false,
+    "entities": false,
+    "pngLevel": null,
+    "autoRespawn": true
+  },
+  "models": {
+    "main": {
+      "route": "claude",
+      "model": "claude-opus-5-5"
+    },
+    "haiku": {
+      "route": "claude",
+      "model": "claude-haiku-5-5"
+    },
+    "sonnet": {
+      "route": "claude",
+      "model": "claude-sonnet-5-5"
+    },
+    "opus": {
+      "route": "claude",
+      "model": "claude-opus-5-5"
+    },
+    "decision": {
+      "route": "openrouter-decider",
+      "model": "perplexity/pplx-decider-v1.2-20261016"
+    }
+  },
+  "mainModel": "main",
+  "limits": {
+    "resources": {
+      "memoryBytes": 536870912,
+      "pids": 128,
+      "fileBytes": 67108864,
+      "workspaceSoftBytes": 268435456,
+      "workspaceSoftEntries": 10000,
+      "workspaceSampleMs": 1000,
+      "brokerRequestsInFlight": 16,
+      "brokerRefusalsPerWindow": 32,
+      "brokerRefusalWindowMs": 1000,
+      "brokerResponseBytes": 16777216
+    },
+    "spendUsd": 5,
+    "modelCallsInFlight": 4,
+    "modelCallsInFlightPerExecution": 2,
+    "logRecords": 10000,
+    "logBytes": 50000000,
+    "timeCapS": 600
+  },
+  "tools": {
+    "available": [
+      "parallel",
+      "bash",
+      "read",
+      "write",
+      "edit"
+    ],
+    "disabled": []
+  },
+  "pause": {
+    "firstWaitMs": 2000,
+    "maxWaitMs": 60000,
+    "maxPauseMs": 900000
+  },
+  "objective": "Walk forward a few blocks, then keep walking.",
+  "outcome": {
+    "ended": "finished"
+  },
+  "stopFailures": []
+}

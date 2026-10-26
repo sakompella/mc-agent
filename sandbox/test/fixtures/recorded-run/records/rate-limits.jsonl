@@ -1,0 +1,2 @@
+{"t":"2026-10-23T23:43:55.431Z","kind":"rate-limit-wait","service":"main-loop","status":429,"wait_ms":3000,"retry_after_ms":3000}
+{"t":"2026-10-23T23:43:58.425Z","kind":"rate-limit-resume","paused_ms":3000}

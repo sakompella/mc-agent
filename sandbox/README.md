@@ -30,6 +30,8 @@ src/program.ts     program run: one program in one container on a new runtime
 src/main-loop.ts   the main loop: one pi-durable conversation, its tools, its tool policy and its events
 src/agent.ts       agent: the main loop on a new runtime, until its time cap
 src/manifest.ts    the run's manifest (#77)
+src/records.ts     what a reader of a run's records imports: each record's type and parser, and the conversation's types
+src/record-parser.ts  a parser of one record's JSON against its schema, failing with the record's tagged error
 src/ai.ts          the AI calls agent code makes through the broker: aliases, limits, spend and the records of each call
 src/ai-config.ts   the run's model aliases and AI limits, from its configuration
 src/ai-protocol.ts the AI request and result schemas
