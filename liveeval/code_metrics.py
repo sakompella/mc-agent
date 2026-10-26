@@ -37,7 +37,7 @@ class CodeMetrics(TypedDict):
     program_s: float  # at least one program running
     turn_s: float  # the main model in a turn
     idle_s: float  # no turn, bash command or program running
-    plumbing_errors: dict[str, int]  # per kind, the executions whose game requests met it, answered by the bridge or refused by the broker
+    plumbing_errors: dict[str, int]  # per kind, the executions whose requests met it, answered by the bridge or refused by the broker
     ai_calls: dict[str, int]  # by API
     first_input_s: float | None  # from the first line to the first game action
     first_revision_s: float | None  # from the first line to the first run of a program path with a source other than its last
@@ -110,7 +110,7 @@ def of_run(trace: list[dict], workspace: Path) -> CodeMetrics:
         (line["execution"], line["attrs"]["error"] if line["kind"] == "game-action" else REFUSAL_KINDS.get(line["attrs"]["code"], line["attrs"]["code"]))
         for line in played
         if (line["kind"] == "game-action" and line["status"] in ("error", "unknown") and "error" in line["attrs"])
-        or (line["kind"] == "event" and line["status"] == "refused" and line["name"] in GAME_ACTIONS)
+        or (line["kind"] == "event" and line["status"] == "refused" and (line["name"] in GAME_ACTIONS or line["name"] == "request" and line["attrs"]["code"] == "bad-request"))
     }
     return CodeMetrics(
         executions=len(executions),

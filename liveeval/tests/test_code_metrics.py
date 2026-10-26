@@ -25,6 +25,10 @@ def action(id: str, at: float, status: str = "ok", **attrs) -> dict:
     return line("game-action", "move", at, at + 0.1, status, id, **attrs)
 
 
+# a line of a real trace (bench T1-0): the broker names a schema refusal `request`, not the game action
+BAD_ARGUMENT = {'run': 'x', 'execution': 'b', 'span': '14eb89731e3d42d6', 'parent': '373b31573ef249c7', 'kind': 'event', 'name': 'request', 'start': '2026-10-26T05:00:07.707Z', 'end': '2026-10-26T05:00:07.713Z', 'status': 'refused', 'attrs': {'code': 'bad-request', 'message': 'the move request does not fit its schema at /strafe', 'field': '/strafe'}}
+
+
 class CodeMetricsTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -93,8 +97,8 @@ class CodeMetricsTest(unittest.TestCase):
             action("a", 1, "error", error="NoControl"),
             action("a", 2, "error", error="NoControl"),
             line("event", "gui.click", 3, status="refused", execution="a", code="no-control"),
-            line("event", "move", 4, status="refused", execution="b", code="bad-request"),
-            line("event", "move", 5, status="refused", execution="c", code="bad-request"),
+            BAD_ARGUMENT | {"execution": "b"},
+            BAD_ARGUMENT | {"execution": "c", "start": stamp(5)},
             line("event", "request", 6, status="refused", execution="c", code="bad-json"),
             action("b", 7, "unknown", error="ApplicationUnknown"),
             action("b", 8),
