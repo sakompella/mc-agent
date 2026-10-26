@@ -5,7 +5,7 @@ import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Duration, Effect, Fiber } from "effect";
-import { appendRotating, type Client, Exit, keepClientRunning, runGuard, treeRssMb } from "../src/client-loop.ts";
+import { appendRotating, type Client, Exit, keepClientRunning, preparedRun, runGuard, treeRssMb } from "../src/client-loop.ts";
 
 /** A client that ends as `exits` say, one run after the other, and records what the loop did around them. */
 const fakeClient = (exits: ReadonlyArray<Exit>, serverUp: ReadonlyArray<boolean> = []) => {
@@ -118,4 +118,26 @@ test("stopping the loop sends the guard SIGTERM and waits for it to finish", asy
 	await Effect.runPromise(Fiber.interrupt(fiber));
 	expect(readFileSync(marker, "utf8")).toBe("term\n");
 	writeFileSync(marker, "");
+});
+
+test("a client whose preparation fails is a crash: logged, run again after ten seconds, and given up on after four", async () => {
+	const lines: Array<string> = [];
+	const pauses: Array<number> = [];
+	let tries = 0;
+
+	const client: Client = {
+		serverUp: Effect.succeed(true),
+		run: preparedRun(
+			Effect.suspend(() => (tries++ < 10 ? Effect.fail({ message: "the bridge jar is stale" }) : Effect.succeed("plan"))),
+			() => Effect.succeed(Exit.Exited({ code: 0 })),
+			(line) => Effect.sync(() => void lines.push(line)),
+		),
+		log: (line) => Effect.sync(() => void lines.push(line)),
+		recordBreach: () => Effect.void,
+		pause: (duration) => Effect.sync(() => void pauses.push(Duration.toSeconds(duration))),
+	};
+
+	expect(await Effect.runPromise(keepClientRunning(client))).toBe(1);
+	expect([tries, pauses]).toEqual([4, [10, 10, 10]]);
+	expect(lines).toContain("[loop] the bridge jar is stale");
 });

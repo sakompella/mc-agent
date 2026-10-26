@@ -92,6 +92,13 @@ export const keepClientRunning = (client: Client): Effect.Effect<number> =>
 		}
 	});
 
+/** One run of the client: `prepare` its command, then `start` it. A failed preparation (a stale jar, a missing launcher file) ends the run as a crash with code 1 and a line in the log, as the Python loop sees its hidden-client process fail, so the restart policy applies. */
+export const preparedRun = <Plan, Failure extends { readonly message: string }>(prepare: Effect.Effect<Plan, Failure>, start: (plan: Plan) => Effect.Effect<Exit>, log: (line: string) => Effect.Effect<void>): Effect.Effect<Exit> =>
+	prepare.pipe(
+		Effect.flatMap(start),
+		Effect.catch((failure) => Effect.as(log(`[loop] ${failure.message}`), Exit.Exited({ code: 1 }))),
+	);
+
 /** Appends to `path`; past LOG_LIMIT bytes the file becomes `path.1`, and each older one moves up, LOG_KEEP in all. */
 export const appendRotating = (path: string, chunk: string | Uint8Array): void => {
 	appendFileSync(path, chunk);
@@ -187,11 +194,11 @@ if (import.meta.main) {
 
 			const client: Client = {
 				serverUp: Effect.flatMap(sets.server(name), (address) => reachable(address.host, address.port)).pipe(Effect.orDie),
-				run: Effect.gen(function* () {
-					const plan = yield* guardPlan(CHECKOUT, instance, "world", { deadlineMs: 0, sampleMs: GUARD_TICK_MS, handshakeMs: 30_000 });
-
-					return yield* runGuard(plan.argv, plan.cwd, log, join(logs, "client-rss.log"));
-				}).pipe(Effect.provideService(Sets, sets), Effect.provideService(FileSystem.FileSystem, fs), Effect.orDie),
+				run: preparedRun(
+					guardPlan(CHECKOUT, instance, "world", { deadlineMs: 0, sampleMs: GUARD_TICK_MS, handshakeMs: 30_000 }).pipe(Effect.provideService(Sets, sets), Effect.provideService(FileSystem.FileSystem, fs)),
+					(plan) => runGuard(plan.argv, plan.cwd, log, join(logs, "client-rss.log")),
+					(line) => note(`${line}\n`),
+				),
 				log: (line) => note(`${line}\n`),
 				recordBreach: (code) =>
 					Effect.sync(() => {

@@ -156,8 +156,34 @@ export const feedCheck = (options: FeedCheckOptions) =>
 		};
 	}).pipe(Effect.scoped);
 
-if (import.meta.main) {
-	const command = Command.make(
+export interface Flags {
+	readonly out: string;
+	readonly feedPort: number;
+	readonly tokenFile: string;
+	readonly bridgePort: Option.Option<number>;
+	readonly bridgeTokenFile: Option.Option<string>;
+	readonly seconds: number;
+	readonly expectOff: boolean;
+	readonly blockChange: Option.Option<string>;
+}
+
+/** `--block-change X Y Z`, three integers as the Python tool takes them, as the one value `X,Y,Z` the flag parser reads. */
+export const joinBlockChange = (argv: ReadonlyArray<string>): ReadonlyArray<string> => {
+	const at = argv.indexOf("--block-change");
+
+	return at < 0 || argv.length < at + 4 ? argv : [...argv.slice(0, at), "--block-change", argv.slice(at + 1, at + 4).join(","), ...argv.slice(at + 4)];
+};
+
+/** The three integers of `X,Y,Z`, or nothing when it is anything else. */
+export const parseBlock = (text: string): readonly [number, number, number] | undefined => {
+	const parts = text.split(",");
+	const [x, y, z] = parts.map((part) => (/^-?\d+$/.test(part) ? Number(part) : Number.NaN));
+
+	return parts.length === 3 && Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(z) ? [x ?? 0, y ?? 0, z ?? 0] : undefined;
+};
+
+export const viewerFeedCheck = <E extends { readonly _tag: string }, R>(act: (flags: Flags) => Effect.Effect<void, E, R>) =>
+	Command.make(
 		"viewer-feed-check",
 		{
 			out: Argument.String("out"),
@@ -166,35 +192,37 @@ if (import.meta.main) {
 			bridgePort: Flag.Int("bridge-port").pipe(Flag.optional),
 			bridgeTokenFile: Flag.String("bridge-token-file").pipe(Flag.optional),
 			seconds: Flag.Finite("seconds").pipe(Flag.withDefault(30)),
-			expectOff: Flag.Boolean("expect-off"),
-			blockChange: Flag.String("block-change").pipe(Flag.optional, Flag.withDescription("X,Y,Z: after the measurements, set and clear this block with RCON")),
+			expectOff: Flag.Boolean("expect-off").pipe(Flag.withDefault(false)),
+			blockChange: Flag.String("block-change").pipe(Flag.optional, Flag.withDescription("X Y Z: after the measurements, set and clear this block with RCON")),
 		},
-		(flags) =>
-			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem;
-				const set = yield* (yield* Sets).selected;
-				const target = new GameSet({ ...set, bridgeUrl: Option.match(flags.bridgePort, { onNone: () => set.bridgeUrl, onSome: (port) => `http://127.0.0.1:${port}` }), bridgeTokenFile: Option.getOrElse(flags.bridgeTokenFile, () => set.bridgeTokenFile) });
-				const at = Option.map(flags.blockChange, (text) => text.split(",").map(Number));
-				const feedToken = flags.expectOff ? "" : (yield* fs.readFileString(flags.tokenFile).pipe(Effect.orDie)).trim();
-
-				if (Option.isSome(at) && at.value.length !== 3) return yield* fail(TOOL, "--block-change takes X,Y,Z");
-
-				const [x = 0, y = 0, z = 0] = Option.getOrElse(at, () => []);
-
-				const check = (rcon?: (command: string) => Effect.Effect<string, Error>) =>
-					feedCheck({ feedPort: flags.feedPort, feedToken, seconds: flags.seconds, expectOff: flags.expectOff, rcon, blockChange: Option.isSome(at) ? [x, y, z] : undefined }).pipe(Effect.provide(Bridge.layer(target)));
-
-				const summary = Option.isSome(at)
-					? yield* Effect.flatMap(Rcon, (rcon) => check((text) => rcon.command(text))).pipe(Effect.provide(Layer.unwrap(Effect.map(rconTarget(set, CHECKOUT), (found) => Rcon.layer(found)))))
-					: yield* check();
-
-				const text = JSON.stringify(summary, null, 2);
-
-				yield* fs.makeDirectory(resolve(flags.out), { recursive: true });
-				yield* fs.writeFileString(join(resolve(flags.out), "summary.json"), text);
-				yield* Console.log(text);
-			}).pipe(Effect.provide(Sets.layer(CHECKOUT, process.env)), Effect.provide(FetchHttpClient.layer)),
+		act,
 	);
 
-	runTool(Command.run(command, { version: "0.0.0" }));
-}
+const measure = (flags: Flags) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+		const set = yield* (yield* Sets).selected;
+		const target = new GameSet({ ...set, bridgeUrl: Option.match(flags.bridgePort, { onNone: () => set.bridgeUrl, onSome: (port) => `http://127.0.0.1:${port}` }), bridgeTokenFile: Option.getOrElse(flags.bridgeTokenFile, () => set.bridgeTokenFile) });
+		const at = Option.map(flags.blockChange, (text) => parseBlock(text));
+
+		if (Option.isSome(at) && at.value === undefined) return yield* fail(TOOL, "--block-change takes three integers: X Y Z");
+
+		const block = Option.getOrUndefined(at);
+		const feedToken = flags.expectOff ? "" : (yield* fs.readFileString(flags.tokenFile).pipe(Effect.orDie)).trim();
+
+		const check = (rcon?: (command: string) => Effect.Effect<string, Error>) =>
+			feedCheck({ feedPort: flags.feedPort, feedToken, seconds: flags.seconds, expectOff: flags.expectOff, rcon, blockChange: block }).pipe(Effect.provide(Bridge.layer(target)));
+
+		const summary =
+			block === undefined
+				? yield* check()
+				: yield* Effect.flatMap(Rcon, (rcon) => check((text) => rcon.command(text))).pipe(Effect.provide(Layer.unwrap(Effect.map(rconTarget(set, CHECKOUT), (found) => Rcon.layer(found)))));
+
+		const text = JSON.stringify(summary, null, 2);
+
+		yield* fs.makeDirectory(resolve(flags.out), { recursive: true });
+		yield* fs.writeFileString(join(resolve(flags.out), "summary.json"), text);
+		yield* Console.log(text);
+	}).pipe(Effect.provide(Sets.layer(CHECKOUT, process.env)), Effect.provide(FetchHttpClient.layer));
+
+if (import.meta.main) runTool(Command.runWith(viewerFeedCheck(measure), { version: "0.0.0" })(joinBlockChange(process.argv.slice(2))));

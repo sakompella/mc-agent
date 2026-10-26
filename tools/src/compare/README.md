@@ -44,10 +44,11 @@ A run that both sides refuse is no difference, whatever the error is called.
 bun tools/src/compare/tools.ts [CHECKOUT...]     # this checkout without arguments
 ```
 
-For the default set and each `run/sets/*.env` of the checkout, runs the Python host tool and the TypeScript one from the same checkout's `tools/src`:
+For the default set and each `run/sets/*.env` of the checkout, runs the Python host tool and the TypeScript one, each in its own scratch checkout. The scratch holds the tracked files of `server/`, `client/` and `tools/`, and links `run/`, the other directories of `client/` (instances, launcher files) and the dependencies, so the real checkout is only read and nothing untracked (a world, caches) is scanned. Only the files a tool writes are hashed.
 
-- `setup-server`: twice each, on copies of `server/`. Exit code, the line printed and the tree written (path, mode, sha256) must match, the second run's "up to date" included.
-- `check-mods` and `make-launch-cmd`: exit code, output and error output.
+- `setup-server`: twice each, on the scratch `server/`. Exit code, the line printed and every file of `server/` (path, mode, sha256) must match, the second run's "up to date" included.
+- `check-mods`: exit code and output.
+- `make-launch-cmd` without an instance (it writes `client/launch_cmd.txt`: exit code, output and that file), and with `sodium-min` and `human` when the checkout holds them, which resolves the selected set's server.
 
 Two runs that both fail agree when their exit codes do. The checkout needs the untracked inputs the tools read (`run/site.env`, `run/sets/`, the instances under `client/`); without them both sides fail alike and little is compared. It exits 1 on any difference. `known.json` is not read by this stage.
 
