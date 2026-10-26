@@ -1,5 +1,4 @@
-import type { GameEvent } from "../../mcsdk/src/events.ts";
-import type { Observation } from "../../mcsdk/src/types.ts";
+import type { GameEvent, Observation } from "../../mcsdk/src/public.ts";
 import type { EventStream } from "./events.ts";
 import type { ActionOutcome } from "./protocol.ts";
 

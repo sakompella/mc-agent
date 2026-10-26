@@ -1,4 +1,5 @@
-import { connect, type Mcsdk } from "./client.ts";
+import type { Mcsdk } from "./public.ts";
+import { connect } from "./client.ts";
 import { programHello } from "./execution.ts";
 
 export type * from "./public.ts";

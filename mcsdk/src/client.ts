@@ -4,10 +4,9 @@ import { reflexMember } from "./reflex.ts";
 import { createConnection, type Socket } from "node:net";
 import { aiMembers, type AiRequest } from "./ai.ts";
 import { type InteractRequest, interactCore } from "./interact.ts";
-import { createEvents, createWaitFor, type EventsArgs } from "./events.ts";
+import type { EventsArgs, Mcsdk, Observation, Core, Applied, ControlStatus, HelperRead, LookArgs, MoveArgs, ObservationFor, ObserveArgs, Outcome, PlumbingError } from "./public.ts";
+import { createEvents, createWaitFor } from "./events.ts";
 import { refusalError, type Refusal } from "./refusal.ts";
-import type { Mcsdk, Observation, Core } from "./public.ts";
-import type { Applied, ControlStatus, HelperRead, LookArgs, MoveArgs, ObservationFor, ObserveArgs, Outcome, PlumbingError } from "./types.ts";
 
 /** The broker protocol this SDK speaks. */
 const PROTOCOL = 2;
@@ -22,12 +21,8 @@ export type WireObservation = Observation & { pixels?: { width: number; height: 
 
 type Answer = { id: string; ok: true; result: unknown } | { id: string | null; ok: false; error: Refusal };
 
-export type { Core } from "./public.ts";
-
 /** A papercut report: what got in the way in the SDK or the harness (at most 500 characters), what was expected and what happened (at most 4000 each), and how to see it again (at most 8000). */
 export type Papercut = { summary: string; expected: string; happened: string; reproduce?: string };
-
-export type { Mcsdk } from "./public.ts";
 
 /** What an execution says of itself in `hello`: the span it hangs under, and the path and source of the program it runs. */
 export type Hello = { parent?: string; program?: { path: string; source: string | null } };

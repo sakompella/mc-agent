@@ -2,6 +2,7 @@ import type { ImageProblem, HelperRead, AiError, PlumbingError } from "./public.
 
 export type ErrorCode = "bad-json" | "bad-request" | "unknown-kind" | "too-large" | "not-bound" | "execution-ended" | "no-control" | "read-off" | "client-gone" | "trace-failed" | "unknown-alias" | "unknown-frame" | "spend-cap" | "busy" | "quota" | "model-error" | "bad-image";
 
+/** A refused request. `field` is a JSON pointer into the request at what was refused, for `bad-request` and `read-off`; `reason` says what is wrong with the image of a `bad-image`. */
 export type Refusal = { code: ErrorCode; message: string; field?: string; reason?: ImageProblem };
 
 type LogError = PlumbingError | { kind: "Quota" | "TraceFailed"; message: string };

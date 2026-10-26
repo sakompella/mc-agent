@@ -1,7 +1,4 @@
-import type { Observation, WaitFor, EventsArgs, EventsBatch, Events } from "./public.ts";
-import type { Outcome } from "./types.ts";
-
-export type { EventBody, GameEvent, EventsArgs, EventsBatch, Events, WaitInput, WaitFor } from "./public.ts";
+import type { Observation, WaitFor, EventsArgs, EventsBatch, Events, Outcome } from "./public.ts";
 
 type EventCall = (request: { kind: "events.read" } & EventsArgs) => Promise<{ ok: true; result: unknown } | { ok: false; error: Extract<Outcome<never>, { ok: false }>["error"] }>;
 

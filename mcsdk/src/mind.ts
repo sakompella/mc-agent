@@ -1,8 +1,6 @@
 import { refusalError } from "./refusal.ts";
-import type { AiAnswer, AiOutcome } from "./ai.ts";
-import type { Mind, ForkArgs } from "./public.ts";
-
-export type { ForkArgs } from "./public.ts";
+import type { AiOutcome, Mind, ForkArgs } from "./public.ts";
+import type { AiAnswer } from "./ai.ts";
 
 export type ForkRequest = { kind: "mind.fork" } & ForkArgs;
 

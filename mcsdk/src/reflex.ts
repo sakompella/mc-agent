@@ -1,8 +1,4 @@
-import type { Core, Mcsdk, Reflex, ReflexArgs, ReflexEnd, ReflexOutcome } from "./public.ts";
-import type { AiOutcome, Decision } from "./ai.ts";
-import type { MoveArgs, PlumbingError } from "./types.ts";
-
-export type { ReflexArgs, ReflexEnd, ReflexOutcome } from "./public.ts";
+import type { Core, Mcsdk, Reflex, ReflexArgs, ReflexEnd, ReflexOutcome, AiOutcome, Decision, MoveArgs, PlumbingError } from "./public.ts";
 
 type Movement = { failure: PlumbingError | null };
 

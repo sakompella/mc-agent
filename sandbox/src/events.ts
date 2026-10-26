@@ -1,7 +1,7 @@
 import { Type } from "typebox";
 import { chatIntake, type ChatCursor } from "./bridge/chat.ts";
 import type { GamePort } from "./bridge/port.ts";
-import type { EventBody, EventsBatch, GameEvent } from "../../mcsdk/src/events.ts";
+import type { EventBody, EventsBatch, GameEvent } from "../../mcsdk/src/public.ts";
 
 export const EventsReadSchema = Type.Object({
 	id: Type.String({ minLength: 1, maxLength: 64 }),

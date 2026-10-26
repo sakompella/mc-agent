@@ -23,6 +23,15 @@ from liveeval.tests.test_early_game import HUMAN, PROGRAMMING_AGENT, TABLE_RUN, 
 COMMIT = "0445f10dbf580def86dd3a8311d551b6ca370688"
 
 
+class JsonLinesTest(unittest.TestCase):
+    def test_unicode_separators_in_broker_records_round_trip(self):
+        event = {"kind": "log", "fields": {"message": "one\u2028two\u2029three\u0085four"}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trace.jsonl"
+            path.write_text(json.dumps(event, ensure_ascii=False) + "\n")
+            self.assertEqual(programming_agent.json_lines(path), [event])
+
+
 class AgentSandbox(Sandbox):
     """A Sandbox with a fake bridge and client, for runs of the fake programming agent."""
 

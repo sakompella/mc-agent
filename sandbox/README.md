@@ -189,7 +189,7 @@ One broker per run, started by the runtime. The programming agent requests the f
 
 Input counts as applied only when the game thread reports it: a 202 from `POST /input` means queued, and outcomes, records and traces say applied or unknown, never one for the other (ADR-0044). The mod checks the session, generation, sequence and deadline on arrival. A stop moves the generation before it answers, and the next tick drops older queued input and releases held keys; session expiry releases them too, even if the broker dies.
 
-The SDK's types come from `../mcsdk/src/types.ts` by relative path, type-checked under the sandbox's `tsrs`, and `protocol.ts` fails to compile when its schemas and those types drift apart.
+The SDK's types come from `../mcsdk/src/public.ts` by relative path, type-checked under the sandbox's `tsrs`, and `protocol.ts` fails to compile when its schemas and those types drift apart.
 
 One JSON object per line in, one per line out, on each socket. A request has a string `id` (1 to 64 characters) and a `kind`; a line is at most 65536 characters, and the broker hangs up on a longer one. A response is `{id, ok: true, result}` or `{id, ok: false, error: {code, message, field?}}`; `field` is a JSON pointer into the request, for `bad-request` and `read-off`.
 

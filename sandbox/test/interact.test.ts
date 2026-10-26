@@ -9,7 +9,7 @@ import type { BridgeFrame } from "../src/bridge/port.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
 import { connect } from "../../mcsdk/src/client.ts";
-import type { Mcsdk, Observation } from "../../mcsdk/src/index.ts";
+import type { Mcsdk, Observation } from "../../mcsdk/src/public.ts";
 import { Game } from "../src/game.ts";
 import { guiClick } from "../src/interact.ts";
 import { ActionOutcomeSchema } from "../src/protocol.ts";

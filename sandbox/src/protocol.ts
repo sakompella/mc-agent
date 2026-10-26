@@ -2,13 +2,13 @@ import type { Refusal } from "../../mcsdk/src/refusal.ts";
 import { Result, TaggedError } from "better-result";
 import { type Static, type TObject, Type } from "typebox";
 import { Value } from "typebox/value";
-import type * as sdk from "../../mcsdk/src/types.ts";
+import type * as sdk from "../../mcsdk/src/public.ts";
 import { GuiClickArgs, InteractArgs } from "./interact.ts";
 import type { Json } from "./trace.ts";
 import { AI_SCHEMAS, type AiResults } from "./ai-protocol.ts";
 import { ForkSchema, ForkAnswerSchema } from "./fork.ts";
 import { EventsReadSchema } from "./events.ts";
-import type { EventsBatch } from "../../mcsdk/src/events.ts";
+import type { EventsBatch } from "../../mcsdk/src/public.ts";
 import type { Papercut as SdkPapercut, WireObservation } from "../../mcsdk/src/client.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
@@ -191,7 +191,6 @@ void _sameContract;
 
 export type { ErrorCode } from "../../mcsdk/src/refusal.ts";
 
-/** A refused request. `field` is a JSON pointer into the request at what was refused, for `bad-request` and `read-off`; `reason` says what is wrong with the image of a `bad-image`. */
 export type { Refusal } from "../../mcsdk/src/refusal.ts";
 
 export class ProtocolError extends TaggedError("ProtocolError")<Refusal & { id: string | null }> {}

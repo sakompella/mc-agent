@@ -7,7 +7,7 @@ import { Result, TaggedError } from "better-result";
 import { writeFileSync } from "node:fs";
 import { Value } from "typebox/value";
 import { type Static, type TObject, type TSchema, type TString, Type } from "typebox";
-import type { GameEvent } from "../../mcsdk/src/events.ts";
+import type { GameEvent } from "../../mcsdk/src/public.ts";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bash.ts";
 import type { ForkTask } from "./fork.ts";

@@ -7,7 +7,7 @@ import { degrees, slotOf } from "./bridge/domain.ts";
 import { type ActionId, type BridgeInstant, chatSendId, type CommandId, type ControlFence, type ControlSessionId, commandId, instant, mintId, type ObservationId, observationId, sessionId } from "./bridge/ids.ts";
 import { InputController } from "./bridge/input-controller.ts";
 import type { BridgeFrame, BridgeFrameRef, BridgeKey, GamePort, PortError } from "./bridge/port.ts";
-import type * as sdk from "../../mcsdk/src/types.ts";
+import type * as sdk from "../../mcsdk/src/public.ts";
 import type { ActionOutcome as Outcome } from "./protocol.ts";
 
 export const programmingBridgePort = (options: Omit<BridgePortOptions, "frameSize">): BridgePort => new BridgePort({ ...options, frameSize: "source" });

@@ -1,8 +1,6 @@
 import { refusalError, type Refusal } from "./refusal.ts";
 import type { Mcsdk, AiJson, AiOutcome, GenerateArgs, DecisionArgs, Decision } from "./public.ts";
 
-export type { AiJson, ImageProblem, AiError, ModelImage, AiOutcome, GenerateArgs, DecisionArgs, Decision } from "./public.ts";
-
 export type AiRequest = ({ kind: "llm.generate" } & GenerateArgs) | ({ kind: "decision.query" } & DecisionArgs);
 
 export type AiAnswer = { ok: true; result: unknown } | { ok: false; error: Refusal };

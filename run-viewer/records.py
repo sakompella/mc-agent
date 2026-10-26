@@ -238,7 +238,7 @@ def read_jsonl(path: Path) -> list[dict]:
         text = path.read_text()
     except FileNotFoundError:
         return []
-    return [json.loads(line) for line in text.splitlines() if line.strip()]  # a live writer can leave a half line; it is never mid-file
+    return [json.loads(line) for line in text.split("\n") if line.strip()]  # a live writer can leave a half line; it is never mid-file
 
 
 def is_run(run_dir: Path) -> bool:
