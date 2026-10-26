@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Option } from "effect";
 import { Scene } from "foldkit/test";
 import { type Model as RunPageModel, init as runPageInit, Message as RunPageMessage, ScrubTimeline, Shown, update as runPageUpdate } from "../../src/app/page/run/main.ts";
+import { init as heatmapPageInit } from "../../src/app/page/heatmap/main.ts";
 import { Message, type Model, StreamLive, update, view } from "../../src/app/main.ts";
 import { AppRoute } from "../../src/app/route.ts";
 import type { Run, Summaries } from "../../src/wire.ts";
@@ -28,7 +29,7 @@ const page = [
 	RunPageMessage.LoadedSummaries({ id: run.id, summaries: failing }),
 ].reduce<RunPageModel>((model, message) => runPageUpdate(model, message).model, { ...runPageInit, shown: Shown.Opening({ id: run.id, t: Option.none() }) });
 
-const shell: Model = { route: AppRoute.Run({ run: Option.some(run.id), t: Option.none() }), sets: ["lamo", "lamo_b"], live: [], visible: true, runPage: page };
+const shell: Model = { route: AppRoute.Run({ run: Option.some(run.id), t: Option.none() }), sets: ["lamo", "lamo_b"], live: [], visible: true, runPage: page, heatmapPage: heatmapPageInit };
 
 /** The timeline's scrubber mounts with the page; a press at its left end leaves the playhead at the start. */
 const scrubberMounted = Scene.Mount.resolve(ScrubTimeline, RunPageMessage.ScrubbedTo({ fraction: 0 }));
