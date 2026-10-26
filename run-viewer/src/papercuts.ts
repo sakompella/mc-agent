@@ -1,6 +1,6 @@
 import { byId, fetchJson, within } from './dom.ts';
 import { esc } from './code-display.ts';
-import { type DecisionFilter, filterByDecision, papercutHTML, VERDICTS } from './papercut-list.ts';
+import { type DecisionFilter, decisionBody, filterByDecision, papercutHTML, VERDICTS } from './papercut-list.ts';
 import type { Papercut } from './run.ts';
 
 const list = byId('list', HTMLDivElement), filter = byId('filter', HTMLSelectElement), count = byId('count', HTMLSpanElement);
@@ -61,7 +61,7 @@ list.onsubmit = async e => {
   const res = await fetch('/api/papercuts/decisions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ report: form.dataset.report, decision: field('decision'), reason: field('reason'), evidence: field('evidence'), commit: field('commit') }),
+    body: JSON.stringify(decisionBody(form.dataset.report ?? '', { decision: field('decision'), reason: field('reason'), evidence: field('evidence'), commit: field('commit') })),
   });
 
   if (res.ok) await load(); else within(form, '.error', HTMLSpanElement).textContent = await res.text();

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import * as hegel from '@hegeldev/hegel';
 import * as gs from '@hegeldev/hegel/generators';
-import { filterByDecision, papercutHTML, VERDICTS } from '../src/papercut-list.ts';
+import { decisionBody, filterByDecision, papercutHTML, VERDICTS } from '../src/papercut-list.ts';
 import type { Papercut, Verdict } from '../src/run.ts';
 
 const papercut = (id: string, decision: Verdict | null): Papercut => ({
@@ -28,4 +28,14 @@ test('a report shows its decision, its commit and the evidence, and its text is 
   expect(html).toContain('&lt;b&gt;bold&lt;/b&gt;');
   expect(html).toContain('<b>fixed</b> <span class="commit">abc1234</span> why');
   expect(html).toContain('what');
+});
+
+test('a commit typed under fixed is sent only while the decision is fixed', () => {
+  hegel.test(tc => {
+    const decision = tc.draw(gs.sampledFrom<Verdict>(VERDICTS)), commit = tc.draw(gs.text({ maxSize: 12 }));
+    const body = decisionBody('id', { decision, reason: 'why', evidence: 'what', commit });
+
+    expect('commit' in body).toBe(decision === 'fixed');
+    expect(body.decision).toBe(decision);
+  });
 });

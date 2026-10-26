@@ -21,3 +21,27 @@ function decisionHTML(decision: Decision | null): string {
 export const papercutHTML = (item: Papercut, when: string, extra = ''): string =>
   `<article class="cut" data-id="${esc(item.id)}"><div class="head">${when}<span class="run">${esc(item.run)}</span></div><h3>${esc(item.summary)}</h3>`
   + `${section('expected', item.expected)}${section('happened', item.happened)}${section('reproduce', item.reproduce)}${decisionHTML(item.decision)}${extra}</article>`;
+
+export interface DecisionForm {
+  decision: string;
+  reason: string;
+  evidence: string;
+  commit: string;
+}
+
+export interface DecisionBody {
+  report: string;
+  decision: string;
+  reason: string;
+  evidence: string;
+  commit?: string;
+}
+
+/** The request body for a form: the commit goes only with a fix, whatever else was typed in its field. */
+export function decisionBody(report: string, form: DecisionForm): DecisionBody {
+  const body: DecisionBody = { report, decision: form.decision, reason: form.reason, evidence: form.evidence };
+
+  if (form.decision === 'fixed') body.commit = form.commit;
+
+  return body;
+}
