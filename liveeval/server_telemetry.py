@@ -16,9 +16,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+import site_env
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT / "bench"))
-import site_env  # noqa: E402
 
 CLOCK_PINGS = 5
 TIME_TOLERANCE_S = 0.5

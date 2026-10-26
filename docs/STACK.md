@@ -65,4 +65,4 @@ The API never returns coordinates, exact distances or server state. What it says
 Spectators do not appear in `lamo`'s screenshots.
 
 1. Join the server (`MC_SERVER_HOST`, port 25565) with Minecraft Release 1.21.11, from a machine on the tailnet. The name must be on the whitelist.
-2. Over RCON, run `gamemode spectator <name>`, then `spectate lamo <name>`. Use `bench/rcon.py "<cmd>"`.
+2. Over RCON, run `gamemode spectator <name>`, then `spectate lamo <name>`. Use `tools/rcon.py "<cmd>"`.

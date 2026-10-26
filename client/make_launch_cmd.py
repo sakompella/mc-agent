@@ -12,7 +12,7 @@ import json, shlex, sys
 from pathlib import Path
 
 CLIENT = Path(__file__).resolve().parent
-sys.path.insert(0, str(CLIENT.parent / "bench"))
+sys.path.insert(0, str(CLIENT.parent / "tools"))
 import site_env  # noqa: E402
 
 MAIN = CLIENT / "main"

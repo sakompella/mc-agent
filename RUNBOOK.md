@@ -91,12 +91,12 @@ Scripted mineflayer bots that act as other players in live tests (ADR-0026). The
 
 ```sh
 (cd testbots && bun install && bun run check && bun test)    # offline: a local protocol server, no game
-python3 bench/rcon.py "whitelist add tb_alpha"               # a bot must be whitelisted; names start with tb_
+python3 tools/rcon.py "whitelist add tb_alpha"               # a bot must be whitelisted; names start with tb_
 (cd testbots && bun run live-check --name tb_alpha)          # joins the real server, chats, leaves (LAMO_SET=lamo_b for that set's server)
-python3 bench/rcon.py "whitelist remove tb_alpha"            # when the test is over
+python3 tools/rcon.py "whitelist remove tb_alpha"            # when the test is over
 ```
 
-The live check takes the server of the set `LAMO_SET` names from `bench/site_env.py` and needs the server up (`tools/mc.sh up` starts it). It writes `logs/testbots/<UTC timestamp>-<name>/` with an events file and a summary, and exits 0 when the bot joined, chatted, heard a chat line and left. Only one live check runs at a time on the shared stack.
+The live check takes the server of the set `LAMO_SET` names from `tools/site_env.py` and needs the server up (`tools/mc.sh up` starts it). It writes `logs/testbots/<UTC timestamp>-<name>/` with an events file and a summary, and exits 0 when the bot joined, chatted, heard a chat line and left. Only one live check runs at a time on the shared stack.
 
 ## Viewer
 
@@ -158,7 +158,7 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 | Bridge (HTTP) | `127.0.0.1:8766` on the M4, loopback only (the agent runs beside the client). On a Linux client host, `127.0.0.1:<port>` there, one port and token per set ("Client on server-box") |
 | Minecraft server | `MC_SERVER_HOST:MC_SERVER_PORT`, today server-box's Tailscale IP, port 25565. Bound to that address only, offline mode, whitelist on (`lamo`, `owner_player`, and any `tb_` test bot or `human_` test name added for a run). |
 | RCON | `MC_SERVER_HOST:MC_RCON_PORT` (25575), same bind. Password: `MC_RCON_PASSWORD` in `run/site.env` (`sync-server` writes it into `server.properties`). |
-| Server files (server-box) | `~/lamo/server/server/`, `~/lamo/server/bench/`, `~/lamo/server/run/site.env` there, written by `sync-server`. |
+| Server files (server-box) | `~/lamo/server/server/`, `~/lamo/server/tools/`, `~/lamo/server/run/site.env` there, written by `sync-server`. |
 | Site settings | `run/site.env` (mode 600, not in git), documented in `run/site.env.example` |
 | Bridge token | `run/bridge-token` (mode 600, gitignored) |
 | Viewer feed (off by default) | `127.0.0.1` on the port in `client/sodium-min/config/lamo-viewer-feed.json`; token in `~/.local/state/lamo/viewer-feed-token`. See `docs/VIEWER_FEED.md`. |
@@ -266,7 +266,7 @@ client/linux/run.sh status --set lamo_b                                 # the se
 python -m liveeval --set lamo_b early_game:3 --task table --seconds 60   # the set's RCON, player, bridge and arena lock (docs/LIVE_TESTS.md)
 ```
 
-`--set` comes first in `mc.sh` and liveeval and wins over `LAMO_SET`. Both export `LAMO_SET`, which `bench/site_env.py` and `client/linux/run.sh` read, so `bench/rcon.py`, `server/setup_server.py`, the telemetry fetch and every liveeval command (the agent's bridge flags) use the same set. Without either nothing changes.
+`--set` comes first in `mc.sh` and liveeval and wins over `LAMO_SET`. Both export `LAMO_SET`, which `tools/site_env.py` and `client/linux/run.sh` read, so `tools/rcon.py`, `server/setup_server.py`, the telemetry fetch and every liveeval command (the agent's bridge flags) use the same set. Without either nothing changes.
 
 The sets use the main server-box checkout's `run/`:
 
@@ -369,7 +369,7 @@ tools/mc.sh --set lamo_b sync-server   # the server directory of a set, from run
 
 What it does, in order (all safe to repeat):
 
-1. Over ssh only: copies the tracked server files to `~/$MC_SERVER_DIR` there (`server/` and `bench/site_env.py`), and the four `run/site.env` keys the server needs (mode 600).
+1. Over ssh only: copies the tracked server files to `~/$MC_SERVER_DIR` there (`server/` and `tools/site_env.py`), and the four `run/site.env` keys the server needs (mode 600).
 2. Runs `server/run.sh setup` in the target (through ssh on a remote host): downloads the pinned Paper and CoreProtect CE 24.1 jars and checks their sha256 hashes, then `server/setup_server.py` writes `server.properties` from `server/server.properties.template` plus `MC_SERVER_HOST`, `MC_SERVER_PORT`, `MC_RCON_PORT` and `MC_RCON_PASSWORD` (a missing key stops it by name), adds the names in `server/whitelist.txt` to `whitelist.json` (names added later, for example over RCON, stay), and copies the tracked config: `server/config/`, `server/spigot.yml`, `server/eula.txt`, and `server/plugin-config/<plugin>/` into `plugins/<plugin>/` (spark profiler off, bStats on, CoreProtect using SQLite).
 3. Builds the `lamo-telemetry` jar (`server-plugin/lamo-telemetry`, reproducible, same sha256 everywhere), then copies it and `client/player_name.txt` into `plugins/`, checking the sha256 on the server side.
 
@@ -483,7 +483,7 @@ Run `down` before replacing `run/site.env`: `down` stops the server that the cur
 | `MC_SERVER_DIR` | `lamo/server` in the remote home | absolute path of the checkout whose `server/` holds the world |
 | `MC_SERVER_ENV` | `lamo/env.sh` | not set |
 
-The server runs in offline mode with the whitelist enforced. The tracked names are in `server/whitelist.txt`. Add a player for one test with `python3 bench/rcon.py "whitelist add <name>"`; a spectator needs this too.
+The server runs in offline mode with the whitelist enforced. The tracked names are in `server/whitelist.txt`. Add a player for one test with `python3 tools/rcon.py "whitelist add <name>"`; a spectator needs this too.
 
 ## Server on the M4
 

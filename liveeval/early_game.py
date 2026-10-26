@@ -38,14 +38,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple, Protocol, cast
 
+import site_env
+
 from liveeval import interventions, pause, programming_agent, reach, run, run_record, server_telemetry
 from liveeval.interventions import Interventions
 from liveeval.reach import ReachTask
 from liveeval.run import WORLD_SETTINGS
 from liveeval.scene import ARENA_BOX, TARGETLESS, Scene
 from liveeval.tasks import MILESTONES, TASKS, Milestone, Task
-
-import site_env  # noqa: E402  (bench/ is on the path since `run` was imported)
 
 POLL_S = 1.0
 DEPTH_BELOW_FLOOR = 24  # blocks under the floor row. A guess, not measured: more than a 30-minute pickaxe run should dig (docs/LIVE_TESTS.md says why)

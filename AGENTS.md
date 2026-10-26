@@ -13,7 +13,7 @@ Layout in one line each:
 
 - `sandbox/` holds the programming agent (`src/cli.ts agent`), the rootless-container launcher, the broker and the pinned seccomp profile that agent-written code runs behind (ADR-0045), and `program run`. `mcsdk/` is the SDK that code imports; `sandbox/` type-checks and tests it. Tag `controller-agent-final` has the controller agent (`agent-ts/`), tag `harnesses-final` the earlier harnesses (ADR-0020), and tag `v0.1` the Python loop.
 - `liveeval/` is the Python evaluator. It scores the programming agent or a human on early-game tasks in the real game (`python -m liveeval early_game:0 --task table`). `eval/` is the offline eval set (a diagnostic, ADR-0017).
-- `mod/` is the `lamo` bridge mod, `client/` the hidden client's instance setup, `tools/` the stack supervisor (`tools/mc.sh`) and the guard.
+- `mod/` is the `lamo` bridge mod, `client/` the hidden client's instance setup, `tools/` the stack supervisor (`tools/mc.sh`), the guard, and the set settings reader and RCON client every Python program shares (`site_env.py`, `rcon.py`).
 - `server/` and `server-plugin/` are the Paper server setup and its telemetry plugin; `bench/` has the server and renderer benchmarks.
 - `testbots/` are scripted players for live tests, `viewer/` the user's 3D viewer, `run-viewer/` the user's page for watching or replaying a programming-agent run.
 

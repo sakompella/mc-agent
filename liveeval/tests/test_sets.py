@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 IMPORT_RUN = """
 import json, sys
 from pathlib import Path
-sys.path.insert(0, "bench")
+sys.path.insert(0, "tools")
 import site_env
 site_env.SETS_DIR = Path(sys.argv[1])
 from liveeval import run

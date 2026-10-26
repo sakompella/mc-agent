@@ -15,7 +15,7 @@ class MacPlistTests(unittest.TestCase):
     def test_each_set_gets_its_label_logs_and_environment(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name in ("tools/mc_plists.py", "bench/site_env.py", "client/player_name.txt"):
+            for name in ("tools/mc_plists.py", "tools/site_env.py", "client/player_name.txt"):
                 dest = root / name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(ROOT / name, dest)
@@ -43,10 +43,12 @@ class MacPlistTests(unittest.TestCase):
     def test_loop_stops_after_signal_but_restarts_after_crash(self):
         code = r"""
 import importlib.util
+import sys
 import signal
 import tempfile
 from pathlib import Path
 from unittest.mock import Mock, patch
+sys.path.insert(0, "tools")
 spec = importlib.util.spec_from_file_location("client_loop", "tools/mc_client_loop.py")
 loop = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(loop)
@@ -74,8 +76,10 @@ with tempfile.TemporaryDirectory() as directory:
     def test_loop_cleans_its_child_when_wait_raises(self):
         code = r"""
 import importlib.util
+import sys
 import signal
 from unittest.mock import Mock, patch
+sys.path.insert(0, "tools")
 spec = importlib.util.spec_from_file_location("client_loop", "tools/mc_client_loop.py")
 loop = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(loop)

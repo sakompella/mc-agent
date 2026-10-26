@@ -30,12 +30,11 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
-import site_env  # noqa: E402
-from rcon import Rcon  # noqa: E402
+import site_env
+from rcon import Rcon
 
-from liveeval import pause  # noqa: E402
-from liveeval.scene import ARENA_BOX, PARK_CELL, TARGETLESS, Pose, Scene  # noqa: E402
+from liveeval import pause
+from liveeval.scene import ARENA_BOX, PARK_CELL, TARGETLESS, Pose, Scene
 
 PLAYED = (*TARGETLESS, "cliff_ledge")  # the families played live: early_game with its tasks, cliff_ledge with the reach task (reach.py)
 

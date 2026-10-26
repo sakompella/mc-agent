@@ -1,14 +1,12 @@
-"""bench/site_env.py: which file a set's settings come from, and the set's player and bridge. No game, no network."""
+"""tools/site_env.py: which file a set's settings come from, and the set's player and bridge. No game, no network."""
 
 import os
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
-import site_env  # noqa: E402
+import site_env
 
 
 class SetFileTests(unittest.TestCase):

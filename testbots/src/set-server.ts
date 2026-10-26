@@ -11,18 +11,18 @@ const Address = Type.Object({ host: Type.String(), port: Type.Integer({ minimum:
 const REPO_ROOT = join(import.meta.dir, "..", "..");
 
 /**
- * The game server of the set LAMO_SET names (the default set without it), as `bench/site_env.py` reads the set's settings for every
+ * The game server of the set LAMO_SET names (the default set without it), as `tools/site_env.py` reads the set's settings for every
  * other program, so the bots and the evaluator never disagree on which server a set is.
  */
 export function serverOfSet(environment: Readonly<Record<string, string | undefined>> = process.env): Result<Server, BadServerConfig> {
-	const done = Bun.spawnSync(["python3", join(REPO_ROOT, "bench", "site_env.py"), "address"], { env: { ...environment }, stderr: "pipe" });
+	const done = Bun.spawnSync(["python3", join(REPO_ROOT, "tools", "site_env.py"), "address"], { env: { ...environment }, stderr: "pipe" });
 
-	if (done.exitCode !== 0) return Result.err(new BadServerConfig({ message: `bench/site_env.py: ${done.stderr.toString().trim() || `exit ${done.exitCode}`}` }));
+	if (done.exitCode !== 0) return Result.err(new BadServerConfig({ message: `tools/site_env.py: ${done.stderr.toString().trim() || `exit ${done.exitCode}`}` }));
 
 	const address = Result.try(() => JSON.parse(done.stdout.toString()));
 
 	if (address.isErr() || !Value.Check(Address, address.value)) {
-		return Result.err(new BadServerConfig({ message: `bench/site_env.py printed no address: ${done.stdout.toString().slice(0, 120)}` }));
+		return Result.err(new BadServerConfig({ message: `tools/site_env.py printed no address: ${done.stdout.toString().slice(0, 120)}` }));
 	}
 
 	return Result.ok({ host: address.value.host, port: address.value.port });

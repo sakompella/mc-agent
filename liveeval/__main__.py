@@ -1,4 +1,4 @@
-"""`python -m liveeval --set NAME ...` runs any liveeval command on set NAME (bench/site_env.py). The flag comes first and becomes LAMO_SET
+"""`python -m liveeval --set NAME ...` runs any liveeval command on set NAME (tools/site_env.py). The flag comes first and becomes LAMO_SET
 before liveeval.run is imported, because that import reads the set's settings: its RCON, player, bridge, telemetry and arena lock."""
 
 import os

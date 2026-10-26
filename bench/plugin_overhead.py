@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT), str(ROOT / "bench")]
+sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 from rcon import Rcon  # noqa: E402
 
 from liveeval import programming_agent, run as live_eval, server_telemetry  # noqa: E402

@@ -11,9 +11,9 @@ import shutil
 import sys
 from pathlib import Path
 
+import site_env
+
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "bench"))
-import site_env  # noqa: E402
 
 SET = site_env.selected_set()
 LABEL = "dev.lamo.mc" + (f".{SET}" if SET != "lamo" else "")

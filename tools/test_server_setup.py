@@ -356,7 +356,7 @@ class SyncServerTests(unittest.TestCase):
         for name in filter(None, tracked):  # only tracked files: a real checkout's server/ also holds a world, logs and server.properties
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO / name, self.root / name)
-        for name in ("bench/site_env.py", "bench/rcon.py", "tools/mc.sh"):
+        for name in ("tools/site_env.py", "tools/rcon.py", "tools/mc.sh"):
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REPO / name, self.root / name)
         (self.root / "client").mkdir()
@@ -418,7 +418,7 @@ class SyncServerTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         server = self.home / "mc-server"
         self.assertTrue(os.access(server / "server" / "run.sh", os.X_OK))
-        self.assertTrue((server / "bench" / "site_env.py").exists())
+        self.assertTrue((server / "tools" / "site_env.py").exists())
         self.assertTrue((server / "server/plugins/CoreProtect-CE-24.1.jar").exists())
         self.assertEqual(stat.S_IMODE((server / "run" / "site.env").stat().st_mode), 0o600)
         self.assertEqual(set(re.findall(r"^(\w+)=", (server / "run" / "site.env").read_text(), re.M)), set(SITE))

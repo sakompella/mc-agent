@@ -32,14 +32,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple, Protocol, cast
 
+import site_env
+
 from liveeval import early_game, interventions, pause, programming_agent, run, run_record, server_telemetry, worlds
 from liveeval.bench_scoring import Verifier
 from liveeval.bench_tasks import TASKS, BenchTask, Bot, Draw, Place
 from liveeval.early_game import Contestant, Human
 from liveeval.run import WORLD_SETTINGS
 from liveeval.scene import Pose
-
-import site_env  # noqa: E402  (bench/ is on the path since `run` was imported)
 
 WORLD_RECORD = run.LOG_DIR / "bench_world.json"  # a run's task world is up; the next run or `bench restore` takes it down
 VERIFIER_REVISION = 1  # bump when how bench verifiers poll changes; a task's own changes bump its `revision`
