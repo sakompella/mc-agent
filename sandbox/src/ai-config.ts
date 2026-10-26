@@ -3,6 +3,7 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.l
 import { Type, type Static } from "typebox";
 import { claudeProvider } from "./models/claude.ts";
 import { deciderProvider } from "./models/decider.ts";
+import { ZERO_PRICE, listPrice, type Price } from "./models/prices.ts";
 import { AI_LIMITS, type AiOptions, type ModelAlias } from "./ai.ts";
 import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
 
@@ -37,6 +38,9 @@ const MAIN_LOOP_ATTEMPT_MS = 600_000;
 /**
  * The aliases of `raw` as model targets. The Anthropic and OpenAI endpoints are read here, so a run whose table names one without it does
  * not start; the TypeSafe endpoint is read at each call, so the default table runs without it and only `ai.decide` fails.
+ *
+ * Every route is paid unless the machine declares it zero-priced with `<prefix>_PRICE_ZERO=1`. A paid Claude or GPT model is priced at its list price
+ * and a paid route whose model has none does not start; a zero-priced route's models cost 0, so its calls never count against the spend cap.
  */
 export const configuredAiOptions = (raw: Static<typeof AiConfig>, records: string, fetchAs: RateLimits["fetchAs"], env: NodeJS.ProcessEnv = process.env, mainLoopAttemptMs = MAIN_LOOP_ATTEMPT_MS): Omit<AiOptions, "images"> => {
 	const endpoint = (route: Route) => {
@@ -51,31 +55,45 @@ export const configuredAiOptions = (raw: Static<typeof AiConfig>, records: strin
 		return { baseUrl: required(`${ENV_PREFIX[route]}_BASE_URL`), apiKey: required(`${ENV_PREFIX[route]}_API_KEY`) };
 	};
 
+	const isPriceZero = (route: Route): boolean => env[`${ENV_PREFIX[route]}_PRICE_ZERO`] === "1";
+
+	const price = (route: Route, model: string): Price => {
+		if (isPriceZero(route)) return ZERO_PRICE;
+		const listed = listPrice(model);
+
+		if (listed === undefined) throw new Error(`the ${route} route is paid and ${model} has no list price`);
+
+		return listed;
+	};
+
 	const models = createModels();
 	const mainLoop = fetchAs(MAIN_LOOP_SERVICE, { attemptMs: mainLoopAttemptMs });
 	const aliases: Record<string, ModelAlias> = {};
 
 	for (const [name, alias] of Object.entries(raw.aliases)) {
+		const paid = !isPriceZero(alias.route);
+
 		if (alias.route === "anthropic") {
-			const provider = claudeProvider(endpoint("anthropic"), alias.model);
+			price("anthropic", alias.model);
+			const provider = claudeProvider(endpoint("anthropic"), alias.model, (model) => price("anthropic", model));
 			models.setProvider(sendingBy(provider, mainLoop));
 			const target = provider.getModels().find((model) => model.id === alias.model);
 
 			if (target === undefined) throw new Error("Claude alias model is missing");
-			aliases[name] = { ...alias, kind: "llm", paid: false, target };
+			aliases[name] = { ...alias, kind: "llm", paid, target };
 		} else if (alias.route === "openai") {
 			const { baseUrl, apiKey } = endpoint("openai");
-			const target: Model<"openai-responses"> = { id: alias.model, name: alias.model, provider: "openai", api: "openai-responses", baseUrl, reasoning: true, input: ["text", "image"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200000, maxTokens: 32768 };
+			const target: Model<"openai-responses"> = { id: alias.model, name: alias.model, provider: "openai", api: "openai-responses", baseUrl, reasoning: true, input: ["text", "image"], cost: price("openai", alias.model), contextWindow: 200000, maxTokens: 32768 };
 			const previous = models.getModels("openai");
 			models.setProvider(sendingBy(createProvider({ id: "openai", models: [...previous, target], auth: { apiKey: { name: "OPENAI_API_KEY", resolve: async () => ({ auth: { apiKey } }) } }, api: openAIResponsesApi() }), mainLoop));
-			aliases[name] = { ...alias, kind: "llm", paid: false, target };
+			aliases[name] = { ...alias, kind: "llm", paid, target };
 		} else {
 			const provider = deciderProvider({ endpoint: () => endpoint("typesafeai") });
 			models.setProvider(provider);
 			const target = models.getModelOfType("classifier", provider.id, alias.model);
 
 			if (target === undefined) throw new Error("unknown decision model in AI config");
-			aliases[name] = { ...alias, kind: "decision", paid: true, target };
+			aliases[name] = { ...alias, kind: "decision", paid, target };
 		}
 	}
 

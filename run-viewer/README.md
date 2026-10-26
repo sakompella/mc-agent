@@ -48,7 +48,7 @@ The pages' scripts are strict TypeScript in `src/` (`index.ts`, `heatmap.ts` and
 
 ## Summaries
 
-The server asks `gpt-6-luna` over the configured route (`OPENAI_BASE_URL` and `OPENAI_API_KEY` in `--env-file`, default the root `.env`), thinking off, with strict structured output (#150). The agent is never asked to explain itself (ADR-0042) and never sees a summary. Summaries are optional: without the endpoint, or with `--no-summaries`, the page works the same with no summary lines and an empty Story.
+The server asks `gpt-6-luna` over the `openai` endpoint (`OPENAI_BASE_URL` and `OPENAI_API_KEY` in `--env-file`, default the root `.env`), thinking off, with strict structured output (#150). The agent is never asked to explain itself (ADR-0042) and never sees a summary. Summaries are optional: without the endpoint, or with `--no-summaries`, the page works the same with no summary lines and an empty Story.
 
 - A **call line** is one sentence on a complicated tool call: one whose code (a command, a program, a file it writes, an edit) has 4 lines or 240 characters. It is written from the call, its result and the agent's last thought before it, once the result is in.
 - A **story** paragraph closes at a natural boundary: a bash command ends, a user message or event arrives (a death, a chat advancement), or 8 model turns have passed. Never sooner than a minute after the last one, never more than 3 minutes after its first activity, and none for a stretch with no activity.

@@ -1,5 +1,5 @@
 /**
- * Decision models over the TypeSafe decisions request (ADR-0019), at the endpoint `TYPESAFEAI_BASE_URL` names. The wire format is the one of
+ * Decision models over the TypeSafe decisions request (ADR-0019), at the endpoint its caller gives. The wire format is the one of
  * `pplx_request` and `normalize_answers` in `eval/adapters.py`: state is an array of the text and the image parts, and
  * every question is a `choice` question. A bool question goes out as a yes/no choice and comes back as a probability.
  */

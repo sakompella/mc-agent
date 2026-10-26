@@ -65,7 +65,7 @@ python -m liveeval bench T3:7 [--human human_a]   # a bench task on natural terr
 
 It needs the stack up (`tools/mc.sh up`) and nothing but the standard library on the Python side. The agent runs from `sandbox/` (`docs/LIVE_TESTS.md`, "The agent"). The scene, the scoring and the arena lock are in `docs/LIVE_TESTS.md`.
 
-Claude calls need `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` in the repo root `.env`. The agent loads that file with `bun --env-file=../.env`. A variable already exported in the shell takes precedence over the `.env` file, so do not export `ANTHROPIC_BASE_URL` or `ANTHROPIC_API_KEY` in the shell.
+The model endpoints are pairs in the repo root `.env`, as `.env.example` lists them (ADR-0007): `ANTHROPIC_*` for Claude, `OPENAI_*` for GPT and `TYPESAFEAI_*` for `ai.decide`. The agent loads that file with `bun --env-file=../.env`. A variable already exported in the shell takes precedence over the `.env` file, so do not export these variables in the shell.
 
 ## Inventory, container and crafting live check
 
@@ -123,7 +123,7 @@ XDG_RUNTIME_DIR=/run/user/1000 systemctl --user stop lamo-stand        # before 
 
 Open `http://<server-box tailnet address>:8771/`.
 
-Its call summaries and Story tab call the `OPENAI_*` endpoint in the root `.env` and cache the answers in `logs/run-summaries/` (`run-viewer/README.md`, "Summaries"); `--no-summaries` turns them off.
+Its call summaries and Story tab call the `openai` endpoint in the root `.env` and cache the answers in `logs/run-summaries/` (`run-viewer/README.md`, "Summaries"); `--no-summaries` turns them off.
 
 ## Paper server
 

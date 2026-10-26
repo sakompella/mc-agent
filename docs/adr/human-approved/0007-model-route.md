@@ -21,7 +21,7 @@ Each pair is optional. Model aliases (`main`, `haiku`, `sonnet`, `opus`, `decisi
 
 ## Consequences
 
-Pointing a route at another service changes no code.
+Every route is paid unless the machine declares its endpoint zero-priced with `ANTHROPIC_PRICE_ZERO=1`, `OPENAI_PRICE_ZERO=1` or `TYPESAFEAI_PRICE_ZERO=1` beside the pair, in the same untracked config. A paid call costs its usage at the model's list price (a decision service's own reported cost when it gives one), and a paid route whose model has no list price does not start. A zero-priced route's calls cost 0. Pointing a route at another service changes no code.
 
 ## Evidence
 

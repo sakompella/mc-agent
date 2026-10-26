@@ -215,7 +215,7 @@ class SummarizerTest(unittest.TestCase):
 
         summarizer = self.summarizer(self.asking(refuse), cap=cap)
         view = self.settle(summarizer, run)
-        self.assertEqual(view["error"], "OSError: The endpoint is down")
+        self.assertEqual(view["error"], "OSError: the endpoint is down")
         self.assertGreater(view["spend"]["inputTokens"], 0)
         self.assertEqual(summarizer.view(run)["state"], "capped")
 

@@ -198,13 +198,13 @@ def main() -> None:
     parser.add_argument("--decisions", type=Path, default=REPO / "logs" / "papercuts" / "decisions.jsonl", help="the papercut decision log; the viewer appends to it")
     parser.add_argument("--summaries-root", type=Path, default=REPO / "logs" / "run-summaries", help="where each run's summaries are cached")
     parser.add_argument("--summary-tokens", type=int, default=400_000, help="the most tokens a run's summaries may take")
-    parser.add_argument("--env-file", type=Path, default=REPO / ".env", help="the file with OPENAI_BASE_URL and OPENAI_API_KEY, the endpoint for summaries")
+    parser.add_argument("--env-file", type=Path, default=REPO / ".env", help="the file with OPENAI_BASE_URL and OPENAI_API_KEY, the endpoint summaries ask")
     parser.add_argument("--no-summaries", action="store_true")
     args = parser.parse_args()
     scripts()
     feeds = live.Feeds(set_bridges)
     endpoint = site_env.load(args.env_file)
-    ask = None if args.no_summaries or not endpoint.get("OPENAI_BASE_URL") else summaries.endpoint(endpoint["OPENAI_BASE_URL"], endpoint.get("OPENAI_API_KEY", ""))
+    ask = None if args.no_summaries or not endpoint.get("OPENAI_BASE_URL") else summaries.openai_responses(endpoint["OPENAI_BASE_URL"], endpoint.get("OPENAI_API_KEY", ""))
     summarizer = summaries.Summarizer(args.summaries_root, ask, args.summary_tokens)
     servers = [ThreadingHTTPServer((host, args.port), handler(args.runs_root, args.evals_root, feeds, summarizer, papercuts.Decisions(args.decisions), set_maps())) for host in args.host]
     for server in servers:
