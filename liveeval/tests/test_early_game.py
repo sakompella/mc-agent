@@ -629,8 +629,10 @@ PROGRAMMING_AGENT = textwrap.dedent(
     end = lambda outcome: (write_manifest({**started, "mainModel": "changed-after-the-start", "status": "finished", "outcome": outcome}), sys.exit(0))
     if "--killed" in sys.argv:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGUSR1, signal.SIG_IGN)
     else:
         signal.signal(signal.SIGTERM, lambda *_: end({"ended": "stopped"}))
+        signal.signal(signal.SIGUSR1, lambda *_: end({"ended": "finished"}))
     write_manifest({**started, "status": "running", "outcome": None})
     pauses = os.path.join(run, "records", "rate-limits.jsonl")
     pause = lambda kind: open(pauses, "a").write(json.dumps({"t": "x", "kind": kind, "service": "main-loop", "status": 429}) + "\\n")
@@ -750,7 +752,7 @@ class ProgrammingAgentFlow(Sandbox):
         self.assertIn("PATH", given["env"])
         self.assertFalse(set(evaluators) & set(given["env"]))
         self.assertNotIn(str(self.root / "agent-runs"), result["run_dir"])
-        self.assertEqual((result["done"], result["agent_outcome"], result["agent_run_dir"]), (True, "stopped", str(self.records(result))))
+        self.assertEqual((result["done"], result["agent_outcome"], result["agent_run_dir"]), (True, "finished", str(self.records(result))))
 
     def test_the_result_counts_turns_calls_inputs_executions_and_cost_from_the_trace_and_bash_commands_and_papercuts_from_the_records(self):
         result, _ = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
@@ -781,13 +783,18 @@ class ProgrammingAgentFlow(Sandbox):
         self.assertEqual((result["agent_outcome"], result["status"]), ("stopped", "rate-limited"))
         self.assertTrue(result["unresumed_wait"])
 
+    def test_a_run_its_score_ended_tells_the_agent_the_run_is_over_and_the_agent_exits_by_itself(self):
+        agent = self.agent()
+        result, _ = self.play("table", agent, TABLE_RUN, real_pause=0.05)
+        self.assertEqual((result["end"], result["agent_outcome"], agent.terminated), ("done", "finished", False))
+
     def test_an_agent_that_ends_at_its_own_time_cap_ends_the_run_with_one_last_poll(self):
         result, _ = self.play("table", self.agent("--quits"), [at(0, give("minecraft:oak_log"))], real_pause=0.3)
         self.assertEqual((result["end"], result["agent_outcome"], result["milestones"]), ("contestant-ended", "time", {"log": 0.0}))
 
     def test_an_agent_killed_after_the_grace_keeps_the_score_with_no_outcome(self):
         agent = self.agent("--killed")
-        with mock.patch.object(run, "STOP_GRACE_S", 0.3):
+        with mock.patch.object(run, "STOP_GRACE_S", 0.3), mock.patch.object(programming_agent, "POST_RUN_WAIT_S", 0.3):
             result, world = self.play("table", agent, TABLE_RUN, real_pause=0.05)
         self.assertEqual((result["done"], agent.process.returncode, result["agent_outcome"]), (True, -signal.SIGKILL, None))
         self.assertTrue(any(c.startswith("clone") for c in world.sent))

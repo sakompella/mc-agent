@@ -326,6 +326,8 @@ def run_bench(task: BenchTask, run_seed: int, contestant: Contestant, template: 
                     watched = early_game.watch(rcon, score, player, seconds, contestant.ended, pauses, sleep, interventions.Interventions(None, ()), region=None)
                 with run.Rcon() as counting:
                     deaths = run.death_count(counting, player)
+                if watched.end not in early_game.UNFINISHED_ENDS:
+                    contestant.finish()
             finally:
                 put_back(run.Rcon, contestant, bots, pauses, verifier)
         fields = {
