@@ -13,9 +13,7 @@ import net.fabricmc.loader.api.metadata.ModOrigin
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
-import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.screens.DeathScreen
-import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.input.MouseButtonInfo
 import org.lwjgl.system.SharedLibrary
@@ -312,13 +310,12 @@ object Lamo : ClientModInitializer {
         val screen = mc.screen
         val open = screens.observe(screen)
         val kind = screen?.let { ScreenReader.kindOf(it.javaClass) } ?: ScreenKind.OTHER
-        val respawnButton = screen?.takeIf { kind == ScreenKind.DEATH }?.let(::firstButtonBounds)
-        val decision = GuiClick.decide(click, open.takeIf { screen != null }, kind, mc.window.guiScaledWidth, mc.window.guiScaledHeight, respawnButton) { index ->
+        val decision = GuiClick.decide(click, open.takeIf { screen != null }, kind, mc.window.guiScaledWidth, mc.window.guiScaledHeight) { index ->
             screen?.let { ContainerSlots.center(it, index) }
         }
         val press = when (decision) {
             is GuiClick.Decision.Refused -> {
-                if (decision.reason == ControlSession.Refusal.SCREEN_NOT_CLICKABLE) LOG.info("Click refused: nothing at that point of the {} screen takes a click", kind.wire)
+                if (decision.reason == ControlSession.Refusal.SCREEN_NOT_CLICKABLE) LOG.info("Click refused: the {} screen takes no clicks", kind.wire)
                 return decision.reason
             }
             is GuiClick.Decision.Press -> decision.press
@@ -340,11 +337,6 @@ object Lamo : ClientModInitializer {
         }
         return null
     }
-
-    /** The death screen's `init` adds its way back into the game (Respawn; Spectate in hardcore) before its Title Screen button, so the first button is the one to press (checked on 1.21.11). */
-    private fun firstButtonBounds(screen: Screen): ScreenRect? =
-        screen.children().filterIsInstance<Button>().firstOrNull()
-            ?.let { ScreenRect(it.x.toDouble(), it.y.toDouble(), (it.x + it.width).toDouble(), (it.y + it.height).toDouble()) }
 
     private fun publishScreen() {
         try {

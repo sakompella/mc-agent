@@ -69,7 +69,7 @@ The effect of names on play is measured, as for the height grid: the switch is p
 
 ## Consequences
 
-Screen and HUD state from the client mod can route input and can go into model requests as text hints. GUI input may name a point or an inventory slot that the mod turns into the same click (ADR-0039), and only on an item menu or the death screen's Respawn button: the mod refuses a click on the rest of the death screen and on the pause, chat, title, options, world-select and multiplayer screens, so agent input cannot reach settings or leave the game. Chat messages arrive as events when they're received, not as screen hints (ADR-0024). Every new input field must respect the fair-play limit and the bans above.
+Screen and HUD state from the client mod can route input and can go into model requests as text hints. GUI input may name a point or an inventory slot that the mod turns into the same click (ADR-0039), and only on an item menu: the mod refuses a click on the death, pause, chat, title, options, world-select and multiplayer screens, so agent input cannot reach settings or leave the game. Chat messages arrive as events when they're received, not as screen hints (ADR-0024). Every new input field must respect the fair-play limit and the bans above.
 
 ## Evidence
 

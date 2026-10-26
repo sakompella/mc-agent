@@ -49,32 +49,6 @@ class GuiClickTest {
     }
 
     @HegelTest
-    fun onTheDeathScreenOnlyAPointInsideTheRespawnButtonIsPressed(tc: TestCase) {
-        val click = tc.draw(clicks, "click")
-        val width = tc.draw(sizes, "width")
-        val height = tc.draw(sizes, "height")
-        val left = tc.draw(integers().min(0).max(width), "left").toDouble()
-        val top = tc.draw(integers().min(0).max(height), "top").toDouble()
-        val button = ScreenRect(left, top, left + tc.draw(integers().min(1).max(width), "buttonWidth"), top + tc.draw(integers().min(1).max(height), "buttonHeight"))
-        val point = click.target as ClickTarget.Point
-        val inside = button.contains(point.x * width, point.y * height)
-        val decision = GuiClick.decide(click, click.screen, ScreenKind.DEATH, width, height, button)
-        assertEquals(if (inside) GuiPress(point.x * width, point.y * height, click.button.glfw, if (click.shift) 1 else 0) else null, (decision as? Decision.Press)?.press)
-        if (!inside) assertEquals(Decision.Refused(Refusal.SCREEN_NOT_CLICKABLE), decision)
-    }
-
-    @HegelTest
-    fun theDeathScreenWithoutAButtonAndASlotTargetOnItTakeNoClick(tc: TestCase) {
-        val width = tc.draw(sizes, "width")
-        val height = tc.draw(sizes, "height")
-        val point = tc.draw(clicks, "point")
-        val slot = tc.draw(slotClicks, "slot")
-        assertEquals(Decision.Refused(Refusal.SCREEN_NOT_CLICKABLE), GuiClick.decide(point, point.screen, ScreenKind.DEATH, width, height, null))
-        val everywhere = ScreenRect(0.0, 0.0, width.toDouble(), height.toDouble())
-        assertEquals(Decision.Refused(Refusal.SCREEN_NOT_CLICKABLE), GuiClick.decide(slot, slot.screen, ScreenKind.DEATH, width, height, everywhere) { GuiPoint(1.0, 1.0) })
-    }
-
-    @HegelTest
     fun slotResolutionHappensOnlyOnTheMatchingScreen(tc: TestCase) {
         val click = tc.draw(slotClicks, "click")
         val open: Long? = when (tc.draw(sampledFrom(listOf("none", "same", "other")), "open")) {

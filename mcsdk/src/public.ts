@@ -141,7 +141,7 @@ export type InteractCore = {
 	/** Clicks or holds a button, or presses one key. A click or a key resolves when the client applied it; a hold replaces the running hold or move and resolves when it ends, with how it ended. */
 	interact(input: InteractInput): Promise<Outcome<Applied>>;
 	readonly gui: {
-		/** Clicks a slot or a point of the open screen as a mouse does, and resolves when the client applied the click. A click on a screen other than `screen` is `StaleScreen`; a click the open screen does not take (only item menus take clicks, the death screen only on its Respawn button) is `ScreenNotClickable`. */
+		/** Clicks a slot or a point of the open screen as a mouse does, and resolves when the client applied the click. A click on a screen other than `screen` is `StaleScreen`; a click the open screen does not take (only item menus take clicks) is `ScreenNotClickable`. */
 		click(args: ClickArgs): Promise<Outcome<Applied>>;
 	};
 };

@@ -183,7 +183,7 @@ export class GameSim implements GamePort {
 			return;
 		}
 
-		if (p.input.kind === "click" && !world.takesClick(p.input.at)) {
+		if (p.input.kind === "click" && !world.takesClick()) {
 			this.statuses.set(p.commandId, { ...status, state: "rejected", reason: "screen-not-clickable", endedAt: bridgeInstant(now) });
 
 			return;

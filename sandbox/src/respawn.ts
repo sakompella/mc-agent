@@ -7,18 +7,18 @@ export const RESPAWN_DELAY_MS = 1000;
 
 /**
  * One death as the broker handled it: the sequence and time of its `death` event in the journal, the frame kept from the death screen (null when the client gave none),
- * and what became of the respawn press (null with auto-respawn off, when agent code presses respawn itself).
+ * and what became of the respawn press.
  */
-export type Death = { seq: number; at: string; frame: string | null; respawn: ActionOutcome | null };
+export type Death = { seq: number; at: string; frame: string | null; respawn: ActionOutcome };
 
 export type DeathWatch = {
 	events: Pick<EventStream, "read">;
 	observe: () => Promise<Observation | null>;
 	/** Keeps the death screen's frame viewable however many frames are observed after it, until `KEPT_DEATH_FRAMES` newer deaths. */
 	keep: (observation: Observation) => void;
-	/** Presses respawn; null leaves the death screen to agent code. */
-	respawn: (() => Promise<ActionOutcome>) | null;
-	/** Hears each death once it is handled: after the press, or at once with auto-respawn off. */
+	/** Presses respawn. */
+	respawn: () => Promise<ActionOutcome>;
+	/** Hears each death once it is handled, after the press. */
 	onDeath: (death: Death) => void;
 };
 
@@ -32,7 +32,6 @@ export const watchDeaths = (watch: DeathWatch) => {
 		if (observation !== null) watch.keep(observation);
 		const seen = { seq, at: time, frame: observation?.frame ?? null };
 
-		if (watch.respawn === null) return { ...seen, respawn: null };
 		await Bun.sleep(RESPAWN_DELAY_MS);
 
 		return { ...seen, respawn: await watch.respawn() };

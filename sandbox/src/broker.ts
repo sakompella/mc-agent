@@ -62,8 +62,8 @@ export type BrokerOptions = {
 	/** The frames and workspace images AI calls may name; the broker remembers each frame it observes. */
 	images?: Images;
 	forks?: Forks;
-	/** Watch for deaths: keep each death screen's frame, trace the death, press respawn after a short delay when `autoRespawn` is on, and tell `onDeath`. */
-	deaths?: { autoRespawn: boolean; onDeath: (death: Death) => void };
+	/** Watch for deaths: keep each death screen's frame, trace the death, press respawn after a short delay, and tell `onDeath`. */
+	deaths?: { onDeath: (death: Death) => void };
 	/** Stores a program's source once and names it, for the execution's trace span. Without it the source is not kept. */
 	blob?: (text: string) => string;
 	/** Keeps a papercut report where nothing in the sandbox can read it, stamped with the execution that filed it, the report's span and the run's phase (`post-run` once game input is closed), with the parent its execution claimed beside the stamp. */
@@ -528,9 +528,9 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 						options.images?.keep(observation);
 						options.ai?.observe(observation);
 					},
-					respawn: deaths.autoRespawn ? () => interact(game, "respawn", control.fence, { key: "respawn" }) : null,
+					respawn: () => interact(game, "respawn", control.fence, { key: "respawn" }),
 					onDeath: (death) => {
-						write({ execution: null, span: spanId(), parent: null, kind: "event", name: "death", start: death.at, end: now().toISOString(), status: death.respawn === null ? "ok" : outcomeStatus(death.respawn), attrs: { seq: death.seq, frame: death.frame, respawn: death.respawn === null ? null : outcomeAttrs(death.respawn) } });
+						write({ execution: null, span: spanId(), parent: null, kind: "event", name: "death", start: death.at, end: now().toISOString(), status: outcomeStatus(death.respawn), attrs: { seq: death.seq, frame: death.frame, respawn: outcomeAttrs(death.respawn) } });
 						deaths.onDeath(death);
 					},
 				});

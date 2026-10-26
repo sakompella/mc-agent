@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { connect } from "../../mcsdk/src/client.ts";
 import type { Observation } from "../../mcsdk/src/public.ts";
 import { createImages, KEPT_DEATH_FRAMES, KEPT_FRAMES } from "../src/images.ts";
 import { type Death, RESPAWN_DELAY_MS } from "../src/respawn.ts";
@@ -18,9 +16,9 @@ const until = async (held: () => boolean, ms = 10_000): Promise<void> => {
 };
 
 /** A runtime against a world whose client never respawns by itself, and the deaths it hears. */
-const deadlyRun = async (autoRespawn: boolean): Promise<{ t: SimRuntime; world: World; deaths: Death[]; die: () => Promise<Death> }> => {
+const deadlyRun = async (): Promise<{ t: SimRuntime; world: World; deaths: Death[]; die: () => Promise<Death> }> => {
 	const world = new World([], { autoRespawnMs: null });
-	const t = await simRuntime({ autoRespawn }, world);
+	const t = await simRuntime({}, world);
 	const deaths: Death[] = [];
 
 	t.runtime.deaths.listen((death) => deaths.push(death));
@@ -45,12 +43,12 @@ const deadlyRun = async (autoRespawn: boolean): Promise<{ t: SimRuntime; world: 
 };
 
 describe("deaths, against the game simulator", () => {
-	test("with auto-respawn on, each death keeps the death screen's frame, is traced, and respawn is pressed after the delay", async () => {
-		const { t, world, deaths, die } = await deadlyRun(true);
+	test("each death keeps the death screen's frame, is traced, and respawn is pressed after the delay", async () => {
+		const { t, world, deaths, die } = await deadlyRun();
 		const first = await die();
 
 		expect(first.frame).not.toBeNull();
-		expect(first.respawn?.ok).toBe(true);
+		expect(first.respawn.ok).toBe(true);
 		expect(world.screen).toBe("game");
 		expect(world.taps).toEqual(["respawn"]);
 		await die();
@@ -62,28 +60,9 @@ describe("deaths, against the game simulator", () => {
 
 		expect(traced.map((line) => [line.kind, line.status, line.attrs.frame])).toEqual(deaths.map((death) => ["event", "ok", death.frame]));
 		expect(traced.every((line) => Date.parse(line.end ?? "") - Date.parse(line.start) >= RESPAWN_DELAY_MS)).toBe(true);
-		expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches.autoRespawn).toBe(true);
 		t.remove();
 	}, 60_000);
 
-	test("with auto-respawn off, the death is heard with its frame, the death screen stays, and agent code presses respawn itself", async () => {
-		const { t, world, die } = await deadlyRun(false);
-		const death = await die();
-
-		expect(death.frame).not.toBeNull();
-		expect(death.respawn).toBeNull();
-		await Bun.sleep(RESPAWN_DELAY_MS + 500);
-		expect(world.screen).toBe("death");
-		expect(world.taps).toEqual([]);
-		const sdk = connect(t.runtime.layout.socket);
-
-		await sdk.core.takeControl();
-		expect((await sdk.core.interact({ key: "respawn" })).isOk()).toBe(true);
-		expect(world.screen).toBe("game");
-		await t.runtime.stop();
-		expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches.autoRespawn).toBe(false);
-		t.remove();
-	}, 60_000);
 	test("a run that starts on the death screen handles that death too, and a listener that comes after it still hears it", async () => {
 		const world = new World([], { autoRespawnMs: null });
 
@@ -96,7 +75,7 @@ describe("deaths, against the game simulator", () => {
 		t.runtime.deaths.listen((death) => deaths.push(death));
 		expect(world.taps).toEqual(["respawn"]);
 		expect(deaths).toHaveLength(1);
-		expect(deaths[0]?.respawn?.ok).toBe(true);
+		expect(deaths[0]?.respawn.ok).toBe(true);
 		await t.stop();
 	}, 60_000);
 });

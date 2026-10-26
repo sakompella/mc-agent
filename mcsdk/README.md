@@ -23,7 +23,7 @@ A game action (`move`, `look`, `interact`, `gui.click`, `say`, `stop`) resolves 
 | `NoControl` | ownership | this execution does not hold control |
 | `StaleCommand` | ownership | the broker refused the input as older than its fence |
 | `StaleScreen` | application | the screen a `gui.click` was chosen on is gone |
-| `ScreenNotClickable` | application | the open screen takes no click there: only item menus take clicks, the death screen only on its Respawn button. Do not retry it; `core.interact({ key: "respawn" })` respawns |
+| `ScreenNotClickable` | application | the open screen takes no click there: only item menus take clicks, the death screen none: the runtime respawns the player itself. Do not retry it |
 | `Busy` | dispatch | the input could not be sent in time, or this execution exceeded the refusal rate limit |
 | `ClientGone` | dispatch | the game client or the broker does not answer |
 | `ApplicationUnknown` | application | the input may or may not have been applied; `command` names it |
@@ -39,7 +39,7 @@ Only one execution holds control at a time: the one that took it last with `core
 - `move({ forward, strafe, gait?, jump?, durationMs })` holds keys for `durationMs` (1 to 30 000) and resolves when the hold ends. `forward` and `strafe` are -1, 0 or 1 (back or forward, left or right). `gait` is `walk` (the default), `sprint` (needs `forward` 1) or `sneak`. A newer move replaces the running one. The broker renews the hold in leases, so the keys are released within one lease if the program dies.
 - `look({ yaw, pitch })` turns the camera by relative degrees, yaw -180 to 180 (positive turns right), pitch -90 to 90 (positive looks down), and resolves when the client applied the turn.
 - `interact(input)` takes one of `{ click: "attack" | "use" }`, a button clicked once; `{ hold: "attack" | "use", durationMs }`, a button held for `durationMs` (1 to 10 000), which is a hold like a move: it replaces the running hold and is replaced by a newer one, the broker renews it in leases, and it resolves when it ends; or `{ key }`, one key pressed: `inventory`, `close-screen`, `drop`, `respawn` or `hotbar-1` to `hotbar-9`. A click or a key resolves when the client applied it.
-- `gui.click({ target, button?, shift?, screen })` clicks the open screen as a mouse does. `target` is a slot, `{ group, index }`, or a point, `{ x, y }` in fractions 0 to 1 of the frame from its top left. `button` is `left` (the default) or `right`; `shift` holds shift for the click. `screen` is the `screen.id` of the observation the click was chosen on; if another screen is open by then, the click is `StaleScreen` and lands nowhere. A click the open screen does not take is `ScreenNotClickable`: only item menus take clicks, the death screen only on its Respawn button. A slot the screen does not show is `BadArgument` at `target`. It resolves when the client applied the click.
+- `gui.click({ target, button?, shift?, screen })` clicks the open screen as a mouse does. `target` is a slot, `{ group, index }`, or a point, `{ x, y }` in fractions 0 to 1 of the frame from its top left. `button` is `left` (the default) or `right`; `shift` holds shift for the click. `screen` is the `screen.id` of the observation the click was chosen on; if another screen is open by then, the click is `StaleScreen` and lands nowhere. A click the open screen does not take is `ScreenNotClickable`: only item menus take clicks. A slot the screen does not show is `BadArgument` at `target`. It resolves when the client applied the click.
 - `say(text)` sends one chat message as the player: 1 to 256 characters, not blank, no control characters or section sign. It needs no control. Chat has no command and no tool of its own: code calls `say`.
 - `stop()` ends this execution's hold and turn, refuses its input still in flight, and resolves when the keys are released.
 - `takeControl()` makes this execution the holder of control, the newest taker, and resolves with `{ held }` once the old holder's input in flight is refused and its keys are released. `held` is false only while the run is paused; control comes back when the pause ends.
@@ -58,7 +58,7 @@ Every event has a sequence number `seq` and a UTC `time` assigned when the broke
 | `chat.gap` | `lost`, the number of dropped bridge messages, or null after a client restart |
 | `screen.changed` | `screen`, with native screen `id`, `kind`, `title`, or null when unreported |
 | `hud.changed` | `hud`, or null when not shown |
-| `death` | no additional fields. Unless the run was started with `--no-auto-respawn`, the runtime presses `respawn` about a second later |
+| `death` | no additional fields. The runtime presses `respawn` about a second later |
 | `control.granted` | `execution`; also when a pause ends and the holder gets control back |
 | `control.lost` | `execution`, `reason` of `preempted`, `ended` (the holder let go or ended, or the run is over and game input closed) or `paused` (the run is paused while a model service's rate limit is waited out; the holder gets control back with a `control.granted` when it ends) |
 | `gap` | inclusive dropped sequence range `from`, `to` |

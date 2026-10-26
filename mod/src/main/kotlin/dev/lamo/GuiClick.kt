@@ -15,31 +15,21 @@ internal object GuiClick {
         data class Refused(val reason: ControlSession.Refusal) : Decision
     }
 
-    /**
-     * Resolves a target only after checking the open screen's identity and that its [kind] takes the click: the item menus take every click,
-     * the death screen only a point inside [respawnButton] (GUI pixels), and no other screen takes any.
-     */
+    /** Resolves a target only after checking the open screen's identity and that its [kind] takes clicks: only the item menus do. */
     fun decide(
         click: ClickRequest,
         openScreen: Long?,
         kind: ScreenKind,
         guiWidth: Int,
         guiHeight: Int,
-        respawnButton: ScreenRect? = null,
         slotCenter: (Int) -> GuiPoint? = { null },
     ): Decision {
         if (openScreen == null || openScreen != click.screen) return Decision.Refused(ControlSession.Refusal.STALE_SCREEN)
+        if (!kind.takesClicks) return Decision.Refused(ControlSession.Refusal.SCREEN_NOT_CLICKABLE)
         val point = when (val target = click.target) {
             is ClickTarget.Point -> GuiPoint(target.x * guiWidth, target.y * guiHeight)
-            is ClickTarget.Slot -> if (kind.takesClicks) slotCenter(target.index) else null
+            is ClickTarget.Slot -> slotCenter(target.index) ?: return Decision.Refused(ControlSession.Refusal.STALE_SCREEN)
         }
-        val takes = when {
-            kind.takesClicks -> true
-            kind == ScreenKind.DEATH -> point != null && respawnButton?.contains(point.x, point.y) == true
-            else -> false
-        }
-        if (!takes) return Decision.Refused(ControlSession.Refusal.SCREEN_NOT_CLICKABLE)
-        if (point == null) return Decision.Refused(ControlSession.Refusal.STALE_SCREEN)
         return Decision.Press(GuiPress(point.x, point.y, click.button.glfw, if (click.shift) MOD_SHIFT else 0))
     }
 }

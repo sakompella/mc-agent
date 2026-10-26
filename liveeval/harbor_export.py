@@ -43,7 +43,6 @@ AGENT_FLAGS = {  # the agent flags shown without --include-raw (sandbox/src/cli.
     "--disable-tool": re.compile(r"[A-Za-z_][A-Za-z0-9_.]*\Z"),
     "--max-pause-minutes": re.compile(r"\d+(\.\d+)?\Z"),
     "--seconds": re.compile(r"\d+(\.\d+)?\Z"),
-    "--no-auto-respawn": None,
 }
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*\Z")  # a key or name the export keeps from a map whose keys the record does not fix
 MODEL = re.compile(r"[\w.-]+/[\w.:@-]+\Z")  # "route/model"
