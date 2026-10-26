@@ -93,6 +93,7 @@ The default model aliases for `ai.generate` are `haiku`, `sonnet` and `opus`, on
 These libraries are vendored beside the SDK in `/node_modules`, pinned in `package.json` and `bun.lock`, and code imports them by name. The run's manifest lists every package of the mount with its version (`versions.sdkLibraries`).
 
 - `better-result` 3.0.1: the SDK's result type (`import { Result } from "better-result"`).
+- `sharp` 0.35.5: image decoding, encoding and pixel work on libvips (`import sharp from "sharp"`), with its prebuilt Linux x64 binaries.
 
 ## The `papercut` command
 

@@ -76,6 +76,7 @@ let
           "PATH=/bin"
           "HOME=/work"
           "BUN_INSTALL_CACHE_DIR=/tmp/bun"
+          "LD_LIBRARY_PATH=${pkgs.stdenv.cc.cc.lib}/lib"
         ];
       };
     };

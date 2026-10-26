@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PNG } from "pngjs";
 import { systemClock } from "../src/bridge/clock.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
 import { checkPodman, imageRef, launch } from "../src/launcher.ts";
 import { type LaunchProgram, runProgram } from "../src/program.ts";
-import { readTrace, runIn, SIM_SET, statePodman } from "./support.ts";
+import { MCSDK_DIR, readTrace, runIn, SIM_SET, statePodman } from "./support.ts";
 import sandboxImage from "../image.json";
 
 const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? `${sandboxImage.name}:${sandboxImage.tag}`;
@@ -70,6 +71,24 @@ await Bun.sleep(300);
 console.log(JSON.stringify({ kind: open.screen?.kind, log, results: results.map((r) => r.isOk()), after: (await look()).screen?.kind }));
 `;
 
+const DECODES = `import { mcsdk } from "mcsdk";
+import { Result } from "better-result";
+import sharp from "sharp";
+
+const seen = await mcsdk.core.observe({ pixels: true });
+
+if (seen.isErr()) throw new Error(seen.error.kind);
+const { png, pixels } = seen.value;
+const decoded = await Result.tryPromise(() => sharp(Buffer.from(png, "base64")).ensureAlpha().raw().toBuffer({ resolveWithObject: true }));
+
+if (decoded.isErr()) throw decoded.error;
+const { data, info } = decoded.value;
+const same = info.width === pixels.width && info.height === pixels.height && Buffer.compare(data, Buffer.from(pixels.rgba)) === 0;
+
+console.log(JSON.stringify({ same, width: info.width, height: info.height, sharp: sharp.versions }));
+process.exit(same ? 0 : 1);
+`;
+
 /** The real launcher, noting when each container exited. */
 const noting = (exits: number[]): LaunchProgram => async (spec) => {
 	const container = await launch(spec, "inherit");
@@ -80,8 +99,8 @@ const noting = (exits: number[]): LaunchProgram => async (spec) => {
 };
 
 /** Runs `source` with `program run` against the simulator, and notes when keys were held and when the container exited. */
-const runSource = async (root: string, run: string, source: string, world: World = new World()) => {
-	const sim = new GameSim({ clock: systemClock, world });
+const runSource = async (root: string, run: string, source: string, world: World = new World(), framePng?: Uint8Array) => {
+	const sim = new GameSim({ clock: systemClock, world, framePng });
 	const program = join(root, `${run}.ts`);
 	const heldAt: number[] = [];
 	const exits: number[] = [];
@@ -154,6 +173,19 @@ describe.skipIf(skip !== null)(skip === null ? "programs in the sandbox containe
 		]);
 		expect(clicks.map((line) => line.status)).toEqual(["ok", "ok", "ok"]);
 		expect(world.screen).toBe("game");
+	}, 120_000);
+
+	test("a program decodes the observation's PNG with the vendored sharp to the pixels the broker decodes, under the container's limits; the manifest lists the vendored libraries", async () => {
+		const frame = new PNG({ width: 854, height: 480 });
+
+		for (let i = 0; i < frame.data.length; i++) frame.data[i] = (i * 2654435761) >>> 24;
+		const { ran } = await runSource(root, "decodes", DECODES, new World(), PNG.sync.write(frame));
+		const { code, layout } = ran.unwrap();
+		const manifest = JSON.parse(readFileSync(layout.manifest, "utf8"));
+		const pinned = JSON.parse(readFileSync(join(MCSDK_DIR, "package.json"), "utf8")).dependencies;
+
+		expect(code).toBe(0);
+		expect(manifest.versions.sdkLibraries).toMatchObject(pinned);
 	}, 120_000);
 
 	test("a program that exits in the middle of a move lets go of the keys within one lease", async () => {

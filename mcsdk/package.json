@@ -5,6 +5,7 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "better-result": "3.0.1"
+    "better-result": "3.0.1",
+    "sharp": "0.35.5"
   }
 }
