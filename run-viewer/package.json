@@ -1,14 +1,20 @@
 {
-  "name": "lamo-run-viewer",
+  "name": "@lamo/run-viewer",
   "private": true,
   "type": "module",
   "scripts": {
     "check": "tsrs --noEmit -p .",
     "test": "bun test"
   },
+  "dependencies": {
+    "@effect/platform-browser": "catalog:",
+    "@effect/platform-bun": "catalog:",
+    "effect": "catalog:",
+    "foldkit": "catalog:"
+  },
   "devDependencies": {
     "@hegeldev/hegel": "^0.4.10",
-    "@types/bun": "latest",
-    "tsrs": "0.18.0-ts7.1.0-dev.20260929"
+    "@types/bun": "catalog:",
+    "tsrs": "catalog:"
   }
 }

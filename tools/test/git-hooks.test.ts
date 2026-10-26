@@ -1,0 +1,289 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+
+const hooks = resolve(import.meta.dir, "../git-hooks");
+
+const repoRoot = resolve(import.meta.dir, "../..");
+
+const packageDirs = [".", "sandbox", "mcsdk", "testbots", "viewer"];
+
+const linkedTools = ["git", "bash", "dirname", "mkdir", "mktemp", "rm", "cat", "sort"];
+
+let base = "";
+
+let repo = "";
+
+let bin = "";
+
+let log = "";
+
+function run(...args: string[]) {
+	const result = Bun.spawnSync(args, { cwd: repo, env: { PATH: bin, HOME: base, HOOK_LOG: log }, timeout: 10_000 });
+
+	return { code: result.exitCode, output: result.stdout.toString() + result.stderr.toString() };
+}
+
+function git(...args: string[]): void {
+	const result = run("git", ...args);
+
+	expect(result.code, result.output).toBe(0);
+}
+
+function write(name: string, text: string): void {
+	const path = join(repo, name);
+
+	mkdirSync(dirname(path), { recursive: true });
+	writeFileSync(path, text);
+}
+
+function tool(name: string, script: string): void {
+	const path = join(bin, name);
+
+	writeFileSync(path, `#!/usr/bin/env bash\n${script}`);
+	chmodSync(path, 0o755);
+}
+
+function linkTool(name: string): void {
+	const path = Bun.which(name);
+
+	if (path === null) throw new Error(`${name} is not on PATH`);
+	symlinkSync(path, join(bin, name));
+}
+
+function commit(): void {
+	git("add", ".");
+	git("commit", "-qm", "fixture");
+}
+
+function calls(): string[] {
+	return existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((line) => line !== "") : [];
+}
+
+function clearCalls(): void {
+	if (existsSync(log)) unlinkSync(log);
+}
+
+function commitTakes(message: string) {
+	const started = performance.now();
+	const result = run("git", "commit", "-qm", message);
+
+	return { ...result, seconds: (performance.now() - started) / 1000 };
+}
+
+const logPackageAndArgs = 'printf "%s %s\\n" "$PWD" "$*" >> "$HOOK_LOG"\n';
+
+const logDirAndArgs = 'printf "%s %s\\n" "${PWD##*/}" "$*" >> "$HOOK_LOG"\n';
+
+beforeEach(() => {
+	mkdirSync(join(repoRoot, ".scratch"), { recursive: true });
+	base = mkdtempSync(join(repoRoot, ".scratch", "hooks-"));
+	repo = join(base, "repo");
+	bin = join(base, "bin");
+	log = join(base, "calls");
+	mkdirSync(repo);
+	mkdirSync(bin);
+	linkedTools.forEach(linkTool);
+	git("init", "-b", "main");
+	git("config", "user.name", "Hook test");
+	git("config", "user.email", "hook@example.invalid");
+
+	for (const dir of packageDirs) {
+		write(`${dir}/package.json`, "{}\n");
+		write(`${dir}/bun.lock`, "base\n");
+	}
+
+	cpSync(hooks, join(repo, "tools/git-hooks"), { recursive: true });
+	cpSync(join(repoRoot, "ruff.toml"), join(repo, "ruff.toml"));
+	commit();
+	git("config", "core.hooksPath", "tools/git-hooks");
+});
+
+afterEach(() => {
+	rmSync(base, { recursive: true, force: true });
+});
+
+test("a merge installs once in each package whose manifest or lockfile changed", () => {
+	tool("bun", logPackageAndArgs);
+	git("checkout", "-b", "dependency");
+	write("sandbox/bun.lock", "new\n");
+	write("sandbox/package.json", '{"new": true}\n');
+	write("mcsdk/package.json", '{"new": true}\n');
+	write("bun.lock", "new\n");
+	write("viewer/bun.lock", "new\n");
+	commit();
+	git("checkout", "main");
+	clearCalls();
+	git("merge", "--no-ff", "dependency", "-m", "merge dependency");
+	expect(calls()).toEqual([`${repo} install`, `${repo}/sandbox install`, `${repo}/mcsdk install`, `${repo}/viewer install`]);
+});
+
+test("workspace packages install through the root, not on their own", () => {
+	tool("bun", logPackageAndArgs);
+	git("checkout", "-b", "dependency");
+	write("run-viewer/package.json", '{"new": true}\n');
+	write("run-viewer/bun.lock", "new\n");
+	commit();
+	git("checkout", "main");
+	expect(calls()).toEqual([]);
+});
+
+test("a checkout ignores file checkouts and unrelated changes", () => {
+	tool("bun", 'printf "install\\n" >> "$HOOK_LOG"\n');
+	git("checkout", "-b", "dependency");
+	write("bun.lock", "new\n");
+	commit();
+	expect(calls()).toEqual([]);
+	git("checkout", "main");
+	expect(calls()).toEqual(["install"]);
+	git("checkout", "dependency", "--", "bun.lock");
+	expect(calls()).toEqual(["install"]);
+});
+
+test("the Nix fallback and a failed install do not fail the checkout", () => {
+	tool("nix", 'printf "%s\\n" "$*" >> "$HOOK_LOG"\nexit 1\n');
+	git("checkout", "-b", "dependency");
+	write("bun.lock", "new\n");
+	commit();
+	const result = run("git", "checkout", "main");
+
+	expect(result.code, result.output).toBe(0);
+	expect(result.output).toContain("install failed");
+	expect(calls()).toEqual([`develop ${repo} -c bun install --cwd ${repo}/.`]);
+});
+
+test("missing install tools do not fail the checkout", () => {
+	git("checkout", "-b", "dependency");
+	write("bun.lock", "new\n");
+	commit();
+	const result = run("git", "checkout", "main");
+
+	expect(result.code, result.output).toBe(0);
+	expect(result.output).toContain("Bun and Nix unavailable");
+});
+
+test("pre-commit lints the index and skips deleted and unstaged files", () => {
+	tool("oxlint", 'shift 2\nfor file in "$@"; do printf "%s\\n" "${file##*/}" >> "$HOOK_LOG"; cat "$file" >> "$HOOK_LOG"; done\n');
+	write("space name.ts", "staged\n");
+	write("deleted.ts", "old\n");
+	commit();
+	clearCalls();
+	write("space name.ts", "index\n");
+	git("add", "space name.ts");
+	write("space name.ts", "unstaged\n");
+	git("rm", "deleted.ts");
+	write("unstaged.ts", "ignored\n");
+	const result = commitTakes("staged only");
+
+	expect(result.code, result.output).toBe(0);
+	expect(result.seconds).toBeLessThan(5);
+	expect(calls()).toEqual(["space name.ts", "index"]);
+});
+
+test("pre-commit lints with the staged Oxlint config", () => {
+	tool("oxlint", 'cat "$2" >> "$HOOK_LOG"\n');
+	write(".oxlintrc.json", "staged config\n");
+	git("add", ".oxlintrc.json");
+	write(".oxlintrc.json", "unstaged config\n");
+	write("a.ts", "x\n");
+	git("add", "a.ts");
+	git("commit", "-qm", "config");
+	expect(calls()).toEqual(["staged config"]);
+});
+
+test("pre-commit blocks staged whitespace and lint errors", () => {
+	write("bad.ts", "bad  \n");
+	git("add", "bad.ts");
+	expect(run("git", "commit", "-qm", "bad whitespace").code).not.toBe(0);
+	write("bad.ts", "bad\n");
+	git("add", "bad.ts");
+	tool("oxlint", "exit 1\n");
+	expect(run("git", "commit", "-qm", "bad lint").code).not.toBe(0);
+});
+
+test("the type check runs once in each package with staged sources", () => {
+	tool("bun", logDirAndArgs);
+	const sources = ["sandbox/a.ts", "sandbox/b.ts", "mcsdk/src/c.ts", "viewer/App.svelte", "testbots/d.ts", "run-viewer/README.md", "liveeval/src/e.ts", "tools/src/f.ts", "tools/oxlint/anti-slop/g.ts"];
+
+	for (const name of sources) write(name, "x\n");
+	git("add", ...sources);
+	git("commit", "-qm", "sources");
+	expect(calls()).toEqual(["liveeval run check", "sandbox run check", "testbots run check", "tools run check", "viewer run check"]);
+});
+
+test("the type check skips unrelated changes and blocks failures", () => {
+	tool("bun", 'printf "%s\\n" "$*" >> "$HOOK_LOG"\nexit 1\n');
+	write("sandbox/notes.md", "x\n");
+	write("viewer/server/a.py", "x\n");
+	git("add", ".");
+	git("commit", "-qm", "no sources");
+	expect(calls()).toEqual([]);
+	write("run-viewer/src/a.ts", "x\n");
+	git("add", ".");
+	expect(run("git", "commit", "-qm", "broken types").code).not.toBe(0);
+});
+
+test("a missing Bun skips the type check", () => {
+	write("sandbox/a.ts", "x\n");
+	git("add", ".");
+	const result = run("git", "commit", "-qm", "no bun");
+
+	expect(result.code, result.output).toBe(0);
+	expect(result.output).toContain("Bun unavailable");
+});
+
+test.skipIf(Bun.which("ruff") === null)("Ruff checks staged Python only", () => {
+	linkTool("ruff");
+	write("tools/space name.py", "print(undefined_name)\n");
+	git("add", "tools/space name.py");
+	write("tools/space name.py", "print('valid working tree')\n");
+	const bad = run("git", "commit", "-qm", "bad Python");
+
+	expect(bad.code).not.toBe(0);
+	expect(bad.output).toContain("F821");
+	git("add", "tools/space name.py");
+	write("tools/space name.py", "print(undefined_name)\n");
+	const good = commitTakes("valid staged Python");
+
+	expect(good.code, good.output).toBe(0);
+	expect(good.seconds).toBeLessThan(5);
+});
+
+test.skipIf(Bun.which("shellcheck") === null)("ShellCheck checks staged shell only", () => {
+	linkTool("shellcheck");
+	write("tools/space name.sh", "#!/bin/bash\nif true; then\n");
+	git("add", "tools/space name.sh");
+	write("tools/space name.sh", "#!/bin/bash\necho valid\n");
+	const bad = run("git", "commit", "-qm", "bad shell");
+
+	expect(bad.code).not.toBe(0);
+	expect(bad.output).toContain("SC");
+	git("add", "tools/space name.sh");
+	write("tools/space name.sh", "#!/bin/bash\nif true; then\n");
+	const good = commitTakes("valid staged shell");
+
+	expect(good.code, good.output).toBe(0);
+	expect(good.seconds).toBeLessThan(5);
+});
+
+test("Nix resolves the Python linter once", () => {
+	tool("nix", 'printf "%s\\n" "$*" >> "$HOOK_LOG"\nprintf "%s\\n" "$PWD/ruff-stub"\n');
+	write("ruff-stub", "#!/usr/bin/env bash\nexit 0\n");
+	chmodSync(join(repo, "ruff-stub"), 0o755);
+	write("tools/a.py", "print(1)\n");
+	write("tools/b.py", "print(2)\n");
+	git("add", "tools/a.py", "tools/b.py");
+	git("commit", "-qm", "Nix lint");
+	expect(calls()).toHaveLength(1);
+	expect(calls()[0]).toContain("develop");
+});
+
+test("a missing linter is reported and fast", () => {
+	write("good.ts", "fine\n");
+	git("add", "good.ts");
+	const result = commitTakes("no lint installed");
+
+	expect(result.code, result.output).toBe(0);
+	expect(result.output).toContain("Oxlint unavailable");
+	expect(result.seconds).toBeLessThan(5);
+});

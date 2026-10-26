@@ -1,12 +1,33 @@
 {
-  "name": "mc-agent-tampering-lint",
+  "name": "mc-agent-tampering",
   "private": true,
-  "description": "Lint tooling only.",
+  "description": "The Bun workspace (liveeval, run-viewer, tools) and the lint tooling.",
   "type": "module",
+  "workspaces": {
+    "packages": [
+      "liveeval",
+      "run-viewer",
+      "tools"
+    ],
+    "catalog": {
+      "@effect/platform-browser": "4.0.0",
+      "@effect/platform-bun": "4.0.0",
+      "@types/bun": "1.4.4",
+      "effect": "4.0.0",
+      "foldkit": "0.169.0",
+      "tsrs": "0.18.0-ts7.1.0-dev.20260929"
+    }
+  },
+  "overrides": {
+    "@effect/platform-node-shared": "4.0.0"
+  },
   "scripts": {
-    "lint": "oxlint sandbox mcsdk testbots viewer run-viewer"
+    "lint": "oxlint liveeval tools run-viewer sandbox mcsdk testbots viewer",
+    "check": "bun run --workspaces check",
+    "test": "bun run --workspaces test"
   },
   "devDependencies": {
+    "@foldkit/oxlint-plugin": "0.15.3",
     "@oxlint/plugins": "1.87.0",
     "oxlint": "1.87.0"
   }
