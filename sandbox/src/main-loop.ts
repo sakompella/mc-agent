@@ -94,13 +94,17 @@ const answerProblem = (answer: JsonValue, schema: JsonSchema = TEXT_ANSWER): str
 	return first === undefined ? null : `it does not fit ${schema === TEXT_ANSWER ? "text" : "the schema"} at ${first.instancePath === "" ? "its root" : first.instancePath}: ${first.message}`;
 };
 
-/** Seconds as the prompt says them: whole minutes in minutes. */
-const duration = (seconds: number): string => (seconds === 60 ? "1 minute" : seconds % 60 === 0 ? `${seconds / 60} minutes` : `${seconds} seconds`);
+/** Seconds as the prompt says them, in hours, minutes and seconds: "8 hours", "1 hour 30 minutes", "45 seconds". */
+const duration = (seconds: number): string => {
+	const parts: [number, string][] = [[Math.floor(seconds / 3600), "hour"], [Math.floor((seconds % 3600) / 60), "minute"], [seconds % 60, "second"]];
+
+	return parts.flatMap(([count, unit]) => (count === 0 ? [] : [`${count} ${unit}${count === 1 ? "" : "s"}`])).join(" ");
+};
 
 /**
  * The system prompt: what the agent can do, and nothing on how to do it well (ADR-0042). It lists the tools and the commands and says where the
  * documentation is; the tools describe themselves. It states the run: its objective, in a section of its own, its time limit of `seconds` of play, that no one answers during it, and its ends, at the
- * time limit, when the objective is done, or after `idleS` with nothing running. It names the sandbox, the SDK, the workspace, the model aliases and the labels of the messages.
+ * time limit or after `idleS` with nothing running, and early when the objective is done. It names the sandbox, the SDK, the workspace, the model aliases and the labels of the messages.
  */
 export const systemPrompt = (options: { player: string | null; aliases: Readonly<Record<string, { kind: "llm" | "decision" }>>; objective: string; seconds: number; idleS: number }): string => {
 	const aliases = Object.entries(options.aliases);
@@ -108,7 +112,7 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 
 	return [
 		`You are a player in Minecraft${options.player === null ? "" : `, named ${options.player}`}. You act in the game by writing and running TypeScript.`,
-		`This is a run with one objective, below. The run has a time limit of ${duration(options.seconds)} of play. No one answers questions or gives directions during the run. The run ends at the time limit, when the objective is done, or after ${duration(options.idleS)} in which no turn of yours and no bash command is running.`,
+		`This is a run with one objective, below. The run has a time limit of ${duration(options.seconds)} of play. No one answers questions or gives directions during the run. The run ends at the time limit, or after ${duration(options.idleS)} in which no turn of yours and no bash command is running. It may end early when the objective is done.`,
 		`Objective: ${options.objective}`,
 		"Your tools are read, write, edit and bash, which act in a sandbox with no network. read shows a PNG, JPEG, GIF or WebP file as an image. The tool calls of one message run at the same time, except in a message with a bash call, whose calls run one after another in their order.",
 		"The workspace is /work. What you write there stays for the whole run. A program is a .ts file there, run with `bun run` from bash. /work/skills and /work/wiki are folders of your own.",
