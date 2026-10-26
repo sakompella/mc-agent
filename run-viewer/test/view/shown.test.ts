@@ -1,8 +1,11 @@
 import { expect, test } from 'bun:test';
 import * as hegel from '@hegeldev/hegel';
 import * as gs from '@hegeldev/hegel/generators';
-import { shownAt } from '../src/shown.ts';
-import type { Look, Run } from '../src/run.ts';
+import { shownAt } from '../../src/view/shown.ts';
+import type { MomentOf } from '../../src/view/steps.ts';
+import type { Run } from '../../src/wire.ts';
+
+type Look = MomentOf<'look'>;
 
 const START = 1_800_000_000_000;
 

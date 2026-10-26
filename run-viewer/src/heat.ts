@@ -1,5 +1,5 @@
 // The heatmap page's runs: adding up the cells of the runs it shows, which runs those are, and how each is labelled.
-import { type Box, bounds } from './arena-map.ts';
+import { type Box, bounds } from './view/arena-map.ts';
 import type { Cell, HeatRun, Region, TrackedRun } from './run.ts';
 
 export const column = (x: number, z: number): string => `${x},${z}`;

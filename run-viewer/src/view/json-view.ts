@@ -1,5 +1,7 @@
 import { esc } from './code-display.ts';
-import type { Json } from './run.ts';
+import type { Schema } from 'effect';
+
+type Json = Schema.Json;
 
 const OPEN_DEPTH = 2;
 

@@ -1,5 +1,5 @@
 // A plain top-down grid of block coordinates for the run viewer's evaluator maps: x grows east (right), z grows south (down).
-import type { Region } from './run.ts';
+import type { Region } from '../run.ts';
 
 const LABEL_EVERY = 8, MIN_SPAN = 16, LABEL_PX = 28;
 
@@ -16,13 +16,8 @@ export interface Box {
   z1: number;
 }
 
-export interface ArenaMap {
+export interface ArenaMap extends Placement {
   ctx: CanvasRenderingContext2D;
-  cell: number;
-  box: Box;
-  x: (bx: number) => number;
-  z: (bz: number) => number;
-  toBlock: (px: number, py: number) => Point;
 }
 
 const STILL_BLOCKS = 1;
@@ -52,6 +47,42 @@ export function bounds(regions: readonly Region[], points: readonly Point[]): Bo
   return { x0, z0, x1, z1 };
 }
 
+/** Where a map of `box` falls on a `width` by `height` drawing: the size of a block, and block coordinates to pixels and back. Room is left for labels at the top and left. */
+export interface Placement {
+  cell: number;
+  box: Box;
+  x: (bx: number) => number;
+  z: (bz: number) => number;
+  toBlock: (px: number, py: number) => Point;
+}
+
+export function place(box: Box, width: number, height: number): Placement {
+  const margin = 26;
+  const cell = Math.min((width - margin - 14) / (box.x1 - box.x0), (height - margin - 6) / (box.z1 - box.z0));
+  const left = margin + (width - margin - 14 - cell * (box.x1 - box.x0)) / 2, top = margin + (height - margin - 6 - cell * (box.z1 - box.z0)) / 2;
+
+  return {
+    cell, box,
+    x: bx => left + (bx - box.x0) * cell,
+    z: bz => top + (bz - box.z0) * cell,
+    toBlock: (px, py) => ({ x: box.x0 + (px - left) / cell, z: box.z0 + (py - top) / cell }),
+  };
+}
+
+/** The x and z of the grid lines a map draws: every block when blocks are 5 pixels or more, else every `LABEL_EVERY`; `labelled` are the ones with a coordinate beside them. */
+export function gridLines(map: Placement, from: number, to: number): { at: number; major: boolean; labelled: boolean }[] {
+  const labelEvery = LABEL_EVERY * 2 ** Math.max(0, Math.ceil(Math.log2(LABEL_PX / (map.cell * LABEL_EVERY))));
+  const lines = [];
+
+  for (let at = from; at <= to; at++) {
+    const major = at % LABEL_EVERY === 0;
+
+    if (major || map.cell >= 5) lines.push({ at, major, labelled: at % labelEvery === 0 && at !== from });
+  }
+
+  return lines;
+}
+
 export function frame(canvas: HTMLCanvasElement, box: Box): ArenaMap {
   const ratio = devicePixelRatio || 1, width = canvas.clientWidth, height = canvas.clientHeight;
   canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
@@ -59,38 +90,22 @@ export function frame(canvas: HTMLCanvasElement, box: Box): ArenaMap {
 
   if (!ctx) throw new Error('the canvas has no 2d context');
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  const margin = 26;
-  const cell = Math.min((width - margin - 14) / (box.x1 - box.x0), (height - margin - 6) / (box.z1 - box.z0));
-  const left = margin + (width - margin - 14 - cell * (box.x1 - box.x0)) / 2, top = margin + (height - margin - 6 - cell * (box.z1 - box.z0)) / 2;
-
-  const map: ArenaMap = {
-    ctx, cell, box,
-    x: bx => left + (bx - box.x0) * cell,
-    z: bz => top + (bz - box.z0) * cell,
-    toBlock: (px, py) => ({ x: box.x0 + (px - left) / cell, z: box.z0 + (py - top) / cell }),
-  };
+  const map: ArenaMap = { ctx, ...place(box, width, height) };
 
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = '#0e0e12'; ctx.fillRect(map.x(box.x0), map.z(box.z0), cell * (box.x1 - box.x0), cell * (box.z1 - box.z0));
+  ctx.fillStyle = '#0e0e12'; ctx.fillRect(map.x(box.x0), map.z(box.z0), map.cell * (box.x1 - box.x0), map.cell * (box.z1 - box.z0));
   ctx.font = '10px ui-monospace, Menlo, monospace'; ctx.fillStyle = '#85858e';
-  const labelEvery = LABEL_EVERY * 2 ** Math.max(0, Math.ceil(Math.log2(LABEL_PX / (cell * LABEL_EVERY))));
 
-  for (let x = box.x0; x <= box.x1; x++) {
-    const major = x % LABEL_EVERY === 0;
-
-    if (!major && cell < 5) continue;
+  for (const { at: x, major, labelled } of gridLines(map, box.x0, box.x1)) {
     ctx.strokeStyle = major ? '#2a2a33' : '#17171d'; ctx.beginPath(); ctx.moveTo(map.x(x), map.z(box.z0)); ctx.lineTo(map.x(x), map.z(box.z1)); ctx.stroke();
 
-    if (x % labelEvery === 0 && x !== box.x0) { ctx.textAlign = 'center'; ctx.fillText(String(x), map.x(x), map.z(box.z0) - 6); }
+    if (labelled) { ctx.textAlign = 'center'; ctx.fillText(String(x), map.x(x), map.z(box.z0) - 6); }
   }
 
-  for (let z = box.z0; z <= box.z1; z++) {
-    const major = z % LABEL_EVERY === 0;
-
-    if (!major && cell < 5) continue;
+  for (const { at: z, major, labelled } of gridLines(map, box.z0, box.z1)) {
     ctx.strokeStyle = major ? '#2a2a33' : '#17171d'; ctx.beginPath(); ctx.moveTo(map.x(box.x0), map.z(z)); ctx.lineTo(map.x(box.x1), map.z(z)); ctx.stroke();
 
-    if (z % labelEvery === 0 && z !== box.z0) { ctx.textAlign = 'right'; ctx.fillText(String(z), map.x(box.x0) - 4, map.z(z) + 3); }
+    if (labelled) { ctx.textAlign = 'right'; ctx.fillText(String(z), map.x(box.x0) - 4, map.z(z) + 3); }
   }
 
   ctx.textAlign = 'right'; ctx.fillStyle = '#c792ea'; ctx.fillText('z╲x', map.x(box.x0) - 4, map.z(box.z0) - 6);

@@ -1,5 +1,5 @@
 import { byId, fetchJson, within } from './dom.ts';
-import { esc } from './code-display.ts';
+import { esc } from './view/code-display.ts';
 import { type DecisionFilter, decisionBody, filterByDecision, papercutHTML, VERDICTS } from './papercut-list.ts';
 import type { Papercut } from './run.ts';
 

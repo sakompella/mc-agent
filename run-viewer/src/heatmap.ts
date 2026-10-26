@@ -1,6 +1,6 @@
-import * as ArenaMap from './arena-map.ts';
+import * as ArenaMap from './view/arena-map.ts';
 import * as BlueMap from './bluemap.ts';
-import { esc } from './code-display.ts';
+import { esc } from './view/code-display.ts';
 import { byId, fetchJson } from './dom.ts';
 import { column, only, outcome, type Tally, tally, toggled } from './heat.ts';
 import type { Cell, Choice, Heatmap, HeatRun } from './run.ts';

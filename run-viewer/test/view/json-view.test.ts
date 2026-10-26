@@ -1,9 +1,11 @@
 import { expect, test } from 'bun:test';
 import * as hegel from '@hegeldev/hegel';
 import * as gs from '@hegeldev/hegel/generators';
-import { esc } from '../src/code-display.ts';
-import { jsonHTML } from '../src/json-view.ts';
-import type { Json } from '../src/run.ts';
+import { esc } from '../../src/view/code-display.ts';
+import { jsonHTML } from '../../src/view/json-view.ts';
+import type { Schema } from 'effect';
+
+type Json = Schema.Json;
 
 
 const value = (tc: hegel.TestCase, depth: number): Json => {
