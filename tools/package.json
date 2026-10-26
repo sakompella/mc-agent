@@ -6,7 +6,8 @@
     "./bridge": "./src/bridge.ts",
     "./site": "./src/site.ts",
     "./testing/fake-bridge": "./src/testing/fake-bridge.ts",
-    "./testing/fixture-checkout": "./src/testing/fixture-checkout.ts"
+    "./testing/fixture-checkout": "./src/testing/fixture-checkout.ts",
+    "./testing/fixture-set": "./src/testing/fixture-set.ts"
   },
   "scripts": {
     "check": "tsrs --noEmit -p .",

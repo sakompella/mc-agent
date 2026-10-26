@@ -1,0 +1,126 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Effect, Layer, Schedule } from "effect";
+import { type Reply, SummaryCallFailed, SummaryModel, Summarizer } from "../../src/server/summaries.ts";
+import type { Json } from "../../src/server/python.ts";
+import type { Run, Summaries } from "../../src/wire.ts";
+
+const START = 1_793_000_000_000;
+
+const MINUTE = 60_000;
+
+/** A finished run that wrote a long program every two minutes for ten minutes. */
+const RUN: Run = {
+	id: "20261026-summaries",
+	startedAt: START,
+	endedAt: START + 10 * MINUTE,
+	status: "finished",
+	objective: "Build a house.",
+	model: "claude-sonnet-5-5",
+	set: "lamo",
+	frameSize: null,
+	evaluator: null,
+	moments: Array.from({ length: 5 }, (_, index) => ({
+		kind: "tool" as const,
+		id: `call-${index}`,
+		at: START + index * 2 * MINUTE + 1000,
+		end: START + index * 2 * MINUTE + 2000,
+		name: "write",
+		args: { path: `/work/step-${index}.ts`, content: Array.from({ length: 30 }, (_, line) => `console.log("step ${index} line ${line}");`).join("\n") },
+		ok: true,
+		result: "written",
+	})),
+};
+
+let roots: Array<string> = [];
+
+const cacheRoot = (): string => {
+	const root = mkdtempSync(join(tmpdir(), "summaries-test-"));
+	roots.push(root);
+
+	return root;
+};
+
+afterEach(() => {
+	for (const root of roots) rmSync(root, { recursive: true, force: true });
+	roots = [];
+});
+
+/** A model that answers each request with a line or paragraph naming it, and remembers what it was asked. */
+const fakeModel = (reply: (body: Json, asked: number) => Effect.Effect<Reply, SummaryCallFailed> = (body) => Effect.succeed({ output: JSON.stringify(answerTo(body)), inputTokens: 10, outputTokens: 5 })) => {
+	const asked: Array<Json> = [];
+
+	const layer = Layer.succeed(SummaryModel, SummaryModel.of({ ask: (body) => Effect.suspend(() => {
+		asked.push(body);
+
+		return reply(body, asked.length);
+	}) }));
+
+	return { asked, layer };
+};
+
+const kindOf = (body: Json): string => JSON.stringify(body).includes('"name":"call"') ? "call" : "story";
+
+const answerTo = (body: Json): Json => (kindOf(body) === "call" ? { line: "It writes a step." } : { paragraph: "The agent wrote its steps." });
+
+const viewWith = <A>(root: string, cap: number, model: Layer.Layer<SummaryModel> | undefined, use: (view: Effect.Effect<Summaries>) => Effect.Effect<A>): Promise<A> =>
+	Summarizer.use((summarizer) => use(summarizer.view(RUN))).pipe(Effect.provide(model === undefined ? Summarizer.layer(root, cap) : Summarizer.layerWithModel(root, cap).pipe(Layer.provide(model))), Effect.runPromise);
+
+/** Views until nothing is pending, as the page polls. */
+const settled = (view: Effect.Effect<Summaries>) => view.pipe(Effect.repeat({ schedule: Schedule.spaced("20 millis"), until: (summaries) => summaries.pending === 0 }), Effect.timeout("5 seconds"), Effect.orDie);
+
+test("with a model, every call line and story paragraph is made once, even for pages viewing at the same time", async () => {
+	const model = fakeModel();
+	const summaries = await viewWith(cacheRoot(), 1_000_000, model.layer, (view) => Effect.all([view, view, view, view], { concurrency: "unbounded" }).pipe(Effect.andThen(settled(view))));
+
+	expect(summaries.state).toBe("on");
+	expect(summaries.calls.map((call) => call.call)).toEqual(RUN.moments.flatMap((moment) => (moment.kind === "tool" ? [moment.id] : [])));
+	expect(summaries.stories.length).toBeGreaterThan(0);
+	expect(summaries.stories.every((story) => story.text === "The agent wrote its steps.")).toBe(true);
+	expect(new Set(model.asked.map((body) => JSON.stringify(body))).size).toBe(model.asked.length);
+	expect(model.asked.length).toBe(summaries.calls.length + summaries.stories.length);
+	expect(summaries.spend).toEqual({ calls: model.asked.length, inputTokens: 10 * model.asked.length, outputTokens: 5 * model.asked.length });
+});
+
+test("summaries already in the cache are served from it, without asking the model again, and with summaries off", async () => {
+	const root = cacheRoot();
+	const first = await viewWith(root, 1_000_000, fakeModel().layer, settled);
+	const again = fakeModel();
+	const cached = await viewWith(root, 1_000_000, again.layer, (view) => view.pipe(Effect.tap(() => Effect.sleep("100 millis"))));
+	const off = await viewWith(root, 1_000_000, undefined, (view) => view);
+
+	expect(again.asked).toEqual([]);
+	expect(cached).toMatchObject({ state: "on", pending: 0, calls: first.calls, stories: first.stories });
+	expect(off).toMatchObject({ state: "off", pending: 0, calls: first.calls, stories: first.stories });
+});
+
+test("a run whose cap the next call would pass is capped and asks nothing", async () => {
+	const model = fakeModel();
+	const summaries = await viewWith(cacheRoot(), 10, model.layer, (view) => view.pipe(Effect.tap(() => Effect.sleep("100 millis")), Effect.andThen(view)));
+
+	expect(summaries.state).toBe("capped");
+	expect(summaries.pending).toBeGreaterThan(0);
+	expect(model.asked).toEqual([]);
+});
+
+test("the tokens a call reports count toward the cap, so a run stops being summarized when it is spent", async () => {
+	const cap = 20_000;
+	const model = fakeModel((body) => Effect.succeed({ output: JSON.stringify(answerTo(body)), inputTokens: cap, outputTokens: 0 }));
+	const summaries = await viewWith(cacheRoot(), cap, model.layer, (view) => view.pipe(Effect.tap(() => Effect.sleep("200 millis")), Effect.andThen(view)));
+
+	expect(model.asked.length).toBe(1);
+	expect(summaries).toMatchObject({ state: "capped", spend: { calls: 1, inputTokens: cap, outputTokens: 0 } });
+});
+
+test("a failed call is counted at its estimated tokens, shown, and not retried at once", async () => {
+	const model = fakeModel(() => Effect.fail(new SummaryCallFailed({ reason: "HttpError: 502" })));
+	const summaries = await viewWith(cacheRoot(), 1_000_000, model.layer, (view) => view.pipe(Effect.tap(() => Effect.sleep("300 millis")), Effect.andThen(view)));
+
+	expect(model.asked.length).toBe(1);
+	expect(summaries.error).toBe("HttpError: 502");
+	expect(summaries.spend.calls).toBe(1);
+	expect(summaries.spend.inputTokens).toBeGreaterThan(0);
+	expect(summaries.pending).toBeGreaterThan(0);
+});
