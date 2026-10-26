@@ -27,6 +27,9 @@ const FLASH_MS = 300;
 
 const MAX_HEALTH = 20;
 
+/** The death screen's Respawn button, as fractions of the frame. */
+const RESPAWN_BUTTON = { left: 0.35, right: 0.65, top: 0.5, bottom: 0.56 };
+
 export type WorldOptions = {
 	/** The client respawns the agent after this long on the death screen. Null leaves the death screen up until a respawn tap. */
 	autoRespawnMs?: number | null;
@@ -189,8 +192,19 @@ export class World {
 		else if (key === "close_screen" && this.screen === "inventory") this.screen = "game";
 	}
 
+	/** Whether the open screen takes this click as the mod does: the death screen only on its Respawn button, every screen the simulator has otherwise. */
+	takesClick(at: World["clicks"][number]["at"]): boolean {
+		if (this.screen !== "death") return true;
+
+		if ("slot" in at) return false;
+
+		return at.x >= RESPAWN_BUTTON.left && at.x <= RESPAWN_BUTTON.right && at.y >= RESPAWN_BUTTON.top && at.y <= RESPAWN_BUTTON.bottom;
+	}
+
 	click(click: World["clicks"][number]): void {
 		this.clicks.push(click);
+
+		if (this.screen === "death") this.respawn();
 	}
 
 	look(nowMs: number): void {

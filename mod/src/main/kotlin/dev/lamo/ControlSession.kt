@@ -24,7 +24,8 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
         @SerializedName("expired") EXPIRED,
         @SerializedName("queue-full") QUEUE_FULL,
         @SerializedName("bad-request") BAD_REQUEST,
-        @SerializedName("stale-screen") STALE_SCREEN;
+        @SerializedName("stale-screen") STALE_SCREEN,
+        @SerializedName("screen-not-clickable") SCREEN_NOT_CLICKABLE;
 
         val wire: String get() = name.lowercase().replace('_', '-')
     }
@@ -164,9 +165,9 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
         releasePending = true
     }
 
-    /** Callbacks run under the session lock; heldKeys may expire holds and release their keys. */
+    /** Callbacks run under the session lock; `apply` answers null when the input was applied, else the reason its click was refused; heldKeys may expire holds and release their keys. */
     @Synchronized
-    fun tick(now: Long, releaseKeys: () -> Unit, apply: (InputRequest) -> Boolean, heldKeys: () -> List<String>) {
+    fun tick(now: Long, releaseKeys: () -> Unit, apply: (InputRequest) -> Refusal?, heldKeys: () -> List<String>) {
         if (grant?.let { now >= it.lease.expiresAtMs } == true) {
             log(Refusal.LEASE_EXPIRED.wire)
             revoke(now)
@@ -182,11 +183,15 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
             when {
                 command.session != grant?.session || command.generation != generation -> end(command, CommandState.REVOKED, now)
                 command.deadlineMs <= now -> end(command, CommandState.EXPIRED, now, Refusal.EXPIRED)
-                apply(command.input) -> {
-                    if (command.input.releaseAll) lastReleaseAtMs = now
-                    end(command, CommandState.APPLIED, now)
+                else -> {
+                    val refusal = apply(command.input)
+                    if (refusal != null) {
+                        end(command, CommandState.REJECTED, now, refusal)
+                    } else {
+                        if (command.input.releaseAll) lastReleaseAtMs = now
+                        end(command, CommandState.APPLIED, now)
+                    }
                 }
-                else -> end(command, CommandState.REJECTED, now, Refusal.STALE_SCREEN)
             }
         }
         val currentKeys = heldKeys()

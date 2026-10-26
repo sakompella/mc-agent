@@ -168,6 +168,7 @@ export const PlumbingErrorSchema = Type.Union([
 	errorOf("NoControl", { phase: PHASE.ownership }),
 	errorOf("StaleCommand", { phase: PHASE.ownership }),
 	errorOf("StaleScreen", { phase: PHASE.application }),
+	errorOf("ScreenNotClickable", { phase: PHASE.application }),
 	errorOf("Busy", { phase: PHASE.dispatch }),
 	errorOf("ClientGone", { phase: PHASE.dispatch }),
 	errorOf("ApplicationUnknown", { phase: PHASE.application, command: Type.String() }),

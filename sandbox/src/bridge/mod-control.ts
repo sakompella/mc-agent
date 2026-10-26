@@ -17,7 +17,7 @@ const Renewed = Type.Object({ ...Stamp, generation: Type.Integer(), lease: Lease
 
 const Stopped = Type.Object({ ...Stamp, generation: Type.Integer(), fencedAtMs: Type.Number() });
 
-const Reasons = Type.Union(["no-session", "foreign-session", "lease-expired", "stale-generation", "bad-sequence", "expired", "queue-full", "bad-request", "stale-screen"].map((s) => Type.Literal(s)));
+const Reasons = Type.Union(["no-session", "foreign-session", "lease-expired", "stale-generation", "bad-sequence", "expired", "queue-full", "bad-request", "stale-screen", "screen-not-clickable"].map((s) => Type.Literal(s)));
 
 const ControlRefusal = Type.Object({ ...Stamp, result: Type.Literal("rejected"), reason: Reasons });
 
@@ -49,6 +49,7 @@ const refusal = (reason: string | undefined): SubmitRefusal => {
 		case "bad-sequence":
 		case "queue-full":
 		case "stale-screen":
+		case "screen-not-clickable":
 			return reason;
 		case "no-session":
 		case "foreign-session":

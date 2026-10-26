@@ -30,7 +30,7 @@ class ControlSessionTest {
         assertEquals(ControlSession.Refusal.EXPIRED, machine.admit(command(grant, 2, 1), 2).reason)
         assertEquals(QUEUE_FULL, machine.admit(command(grant, 3), 2).reason)
         var applications = 0
-        machine.tick(3, {}, { applications++; true }, { emptyList() })
+        machine.tick(3, {}, { applications++; null }, { emptyList() })
         assertEquals(1, applications)
         assertEquals(APPLIED, records(machine).first().state)
         assertEquals(3, records(machine).first().appliedAtMs)
@@ -47,7 +47,7 @@ class ControlSessionTest {
         val next = command(grant, 3).copy(generation = stopped.generation)
         machine.admit(next, 4)
         val events = mutableListOf<String>()
-        machine.tick(5, { events += "release" }, { events += "apply"; true }, { listOf("forward") })
+        machine.tick(5, { events += "release" }, { events += "apply"; null }, { listOf("forward") })
         assertEquals(listOf("release", "apply"), events)
         assertEquals(listOf(REVOKED, APPLIED), records(machine).map { it.state })
         assertEquals(5L, machine.status(5)["lastReleaseAtMs"])
@@ -83,14 +83,22 @@ class ControlSessionTest {
     }
 
     @Test
-    fun deadlineAndClickFailureAreVisibleInStatus() {
+    fun everyRefusalIsNamedOnTheWireAsItsSerializedName() {
+        for (refusal in ControlSession.Refusal.entries) {
+            val serialized = ControlSession.Refusal::class.java.getField(refusal.name).getAnnotation(com.google.gson.annotations.SerializedName::class.java)
+            assertEquals(serialized.value, refusal.wire)
+        }
+    }
+
+    @Test
+    fun deadlineAndClickRefusalAreVisibleInStatus() {
         val machine = ControlSession()
         val grant = machine.acquire(0)
         machine.admit(command(grant, 1, 2), 1)
         machine.admit(command(grant, 2), 1)
-        machine.tick(2, {}, { false }, { emptyList() })
+        machine.tick(2, {}, { ControlSession.Refusal.SCREEN_NOT_CLICKABLE }, { emptyList() })
         assertEquals(listOf(ControlSession.CommandState.EXPIRED, REJECTED), records(machine).map { it.state })
-        assertEquals(listOf(ControlSession.Refusal.EXPIRED, STALE_SCREEN), records(machine).map { it.reason })
+        assertEquals(listOf(ControlSession.Refusal.EXPIRED, ControlSession.Refusal.SCREEN_NOT_CLICKABLE), records(machine).map { it.reason })
     }
 
     @HegelTest
@@ -114,7 +122,7 @@ class ControlSessionTest {
                 assertEquals(generation, cmd.generation)
                 assertTrue(cmd.deadlineMs > now)
                 assertTrue(applied.add(cmd.sequence), "command applied twice")
-                true
+                null
             }, { emptyList() })
             if (expired) live = null
         }
@@ -204,7 +212,7 @@ class ControlSessionTest {
         val grant = machine.acquire(0, length)
         val keys = mutableSetOf<String>()
         machine.admit(command(grant, deadline = 10000), 0)
-        machine.tick(0, { keys.clear() }, { keys += it.hold.map { action -> action.wire }; true }, { keys.toList() })
+        machine.tick(0, { keys.clear() }, { keys += it.hold.map { action -> action.wire }; null }, { keys.toList() })
         assertEquals(setOf("forward"), keys)
         machine.tick(length + offset, { keys.clear() }, { fail("nothing queued") }, { keys.toList() })
         assertTrue(keys.isEmpty())
@@ -217,10 +225,10 @@ class ControlSessionTest {
         val machine = ControlSession()
         val grant = machine.acquire(0)
         val first = machine.admit(command(grant), 1)
-        machine.tick(2, {}, { true }, { emptyList() })
+        machine.tick(2, {}, { null }, { emptyList() })
         for (sequence in 2L..300L) {
             machine.admit(command(grant, sequence), 3)
-            machine.tick(4, {}, { true }, { emptyList() })
+            machine.tick(4, {}, { null }, { emptyList() })
         }
         assertEquals(256, records(machine).size)
         assertReceipt(first, machine.admit(command(grant), 5), duplicate = true)

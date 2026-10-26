@@ -23,6 +23,7 @@ A game action (`move`, `look`, `interact`, `gui.click`, `say`, `stop`) resolves 
 | `NoControl` | ownership | this execution does not hold control |
 | `StaleCommand` | ownership | the broker refused the input as older than its fence |
 | `StaleScreen` | application | the screen a `gui.click` was chosen on is gone |
+| `ScreenNotClickable` | application | the open screen takes no click there: only item menus take clicks, the death screen only on its Respawn button. Do not retry it; `core.interact({ key: "respawn" })` respawns |
 | `Busy` | dispatch | the input could not be sent in time, or this execution exceeded the refusal rate limit |
 | `ClientGone` | dispatch | the game client or the broker does not answer |
 | `ApplicationUnknown` | application | the input may or may not have been applied; `command` names it |

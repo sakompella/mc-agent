@@ -219,7 +219,7 @@ The sandbox socket (`/run/broker.sock` in the container). A connection answers o
 | `move` | `{forward, strafe, gait?, jump?, durationMs}` (1 to 30,000 ms) | the SDK's `Outcome<Applied>`, when the hold ends |
 | `look` | `{yaw, pitch}` | `Outcome<Applied>`, when the client applied it |
 | `interact` | `{input}`: `{click}`, `{hold, durationMs}` or `{key}` | `Outcome<Applied>`: a click or key when the client applied it, a hold when it ends |
-| `gui.click` | `{target, button?, shift?, screen}`: `target` is `{group, index}` or `{x, y}` | `Outcome<Applied>`, when the client applied it. The broker reads the newest frame: a screen id other than `screen` is `StaleScreen`, a slot it does not show `BadArgument`; otherwise the click goes out as chosen on that frame, and the mod refuses it (`StaleScreen`) if another screen opened since |
+| `gui.click` | `{target, button?, shift?, screen}`: `target` is `{group, index}` or `{x, y}` | `Outcome<Applied>`, when the client applied it. The broker reads the newest frame: a screen id other than `screen` is `StaleScreen`, a slot it does not show `BadArgument`; otherwise the click goes out as chosen on that frame, and the mod refuses it (`StaleScreen`) if another screen opened since, or (`ScreenNotClickable`) if the screen takes no click there: only item menus do, and the death screen only its Respawn button |
 | `say` | `{text}` | `Outcome<Applied>`; it needs no control |
 | `papercut` | `{summary, expected, happened, reproduce?}`: 1 to 500, 1 to 4000, 1 to 4000 and at most 8000 characters | `{recorded: true}`, once the runtime appended it to the papercut log ("The papercut command") |
 | `stop` | `{}` | `Outcome<Applied>`, when the release is applied. It moves the fence, so input in flight is refused |
