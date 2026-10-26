@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./site": "./src/site.ts"
+    "./bridge": "./src/bridge.ts",
+    "./site": "./src/site.ts",
+    "./testing/fake-bridge": "./src/testing/fake-bridge.ts",
+    "./testing/fixture-checkout": "./src/testing/fixture-checkout.ts"
   },
   "scripts": {
     "check": "tsrs --noEmit -p .",

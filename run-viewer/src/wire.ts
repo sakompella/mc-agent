@@ -1,0 +1,228 @@
+import { Schema } from "effect";
+
+/** Every JSON body the server answers with: encoded by the server, decoded by the page. Times are milliseconds since the epoch, durations seconds. */
+
+const Ms = Schema.Number;
+
+const Text = Schema.NullOr(Schema.String);
+
+export const FrameSize = Schema.Struct({ width: Schema.Int, height: Schema.Int });
+
+export const RunSummary = Schema.Struct({
+	id: Schema.String,
+	startedAt: Ms,
+	status: Schema.String,
+	task: Text,
+	objective: Text,
+	set: Text,
+	frameSize: Schema.NullOr(FrameSize),
+	done: Schema.NullOr(Schema.Boolean),
+	timeToDoneS: Schema.NullOr(Schema.Number),
+	end: Text,
+});
+
+export type RunSummary = typeof RunSummary.Type;
+
+export const Sample = Schema.Struct({ at: Ms, x: Schema.Number, y: Schema.Number, z: Schema.Number });
+
+/** The player's feet every `sampleS` seconds of server time, and when it died. */
+export const Track = Schema.Struct({ sampleS: Schema.Number, samples: Schema.Array(Sample), deaths: Schema.Array(Ms) });
+
+export type Track = typeof Track.Type;
+
+export const Milestone = Schema.Struct({ name: Schema.String, at: Ms });
+
+/** The evaluator's result: privileged, never shown to the agent. */
+export const Evaluator = Schema.Struct({
+	task: Schema.String,
+	set: Text,
+	end: Schema.String,
+	done: Schema.Boolean,
+	timeToDoneS: Schema.NullOr(Schema.Number),
+	runS: Schema.Number,
+	pausedS: Schema.Number,
+	deaths: Schema.NullOr(Schema.Int),
+	leftRegionS: Schema.NullOr(Schema.Number),
+	milestones: Schema.Array(Milestone),
+	region: Schema.NullOr(Schema.Array(Schema.Int)),
+	track: Schema.NullOr(Track),
+});
+
+export type Evaluator = typeof Evaluator.Type;
+
+/** What the runtime put into the conversation as a user-role message: the start of the run, chat, a bash command's end, a death, the end of the run. */
+export const EventMoment = Schema.Struct({ kind: Schema.Literal("event"), at: Ms, text: Schema.String });
+
+export const WordsMoment = Schema.Struct({ kind: Schema.Literal("words"), at: Ms, text: Schema.String, thinking: Schema.String });
+
+/** A tool call joined to its result. A call made inside `parallel` names that call (`batch`) and its place in it (`index`); a `bash` call names the command it started (`bash`). */
+export const ToolMoment = Schema.Struct({
+	kind: Schema.Literal("tool"),
+	id: Schema.String,
+	at: Ms,
+	end: Ms,
+	name: Schema.String,
+	args: Schema.Json,
+	ok: Schema.Boolean,
+	result: Schema.String,
+	batch: Schema.optionalKey(Schema.String),
+	index: Schema.optionalKey(Schema.Int),
+	bash: Schema.optionalKey(Schema.Int),
+});
+
+export type ToolMoment = typeof ToolMoment.Type;
+
+/** An image the agent's model was shown: in a tool call's result (`call`), or sent with a model call from code (no `call`). */
+export const LookMoment = Schema.Struct({ kind: Schema.Literal("look"), at: Ms, image: Schema.String, via: Schema.String, label: Schema.String, call: Text });
+
+export const LlmMoment = Schema.Struct({
+	kind: Schema.Literal("llm"),
+	at: Ms,
+	end: Ms,
+	name: Schema.String,
+	alias: Text,
+	status: Schema.String,
+	cost: Schema.Number,
+	tokens: Schema.Json,
+	prompt: Text,
+	answer: Text,
+	images: Schema.Array(Schema.String),
+});
+
+/** A bash command: `end` is null while it runs; `output` is its whole log once the run saved its workspace, `tail` the end its record keeps. */
+export const BashMoment = Schema.Struct({
+	kind: Schema.Literal("bash"),
+	at: Ms,
+	end: Schema.NullOr(Ms),
+	id: Schema.Int,
+	command: Schema.String,
+	mode: Schema.String,
+	span: Schema.String,
+	status: Text,
+	tail: Text,
+	output: Text,
+});
+
+/** A connection to the broker from the sandbox, open while `end` is null; `bash` is the command whose span it claimed. */
+export const ExecutionMoment = Schema.Struct({
+	kind: Schema.Literal("execution"),
+	at: Ms,
+	end: Schema.NullOr(Ms),
+	execution: Schema.String,
+	program: Text,
+	source: Text,
+	claimedParent: Text,
+	bash: Schema.NullOr(Schema.Int),
+	spendUsd: Schema.NullOr(Schema.Number),
+});
+
+/** A frame the broker observed; the model saw it only if a look names the same image. */
+export const FrameMoment = Schema.Struct({ kind: Schema.Literal("frame"), at: Ms, image: Schema.String });
+
+/** A frame of the client's own screen the evaluator recorded. Privileged: the agent never saw it. */
+export const ClientMoment = Schema.Struct({ kind: Schema.Literal("client"), at: Ms, image: Schema.String });
+
+export const TurnMoment = Schema.Struct({ kind: Schema.Literal("turn"), at: Ms, end: Ms, model: Text, tokens: Schema.Json, cost: Schema.Number, error: Schema.Json });
+
+export const LogMoment = Schema.Struct({ kind: Schema.Literal("log"), at: Ms, execution: Text, event: Schema.String, level: Schema.String, fields: Schema.Json });
+
+export const Moment = Schema.Union([EventMoment, WordsMoment, ToolMoment, LookMoment, LlmMoment, BashMoment, ExecutionMoment, FrameMoment, ClientMoment, TurnMoment, LogMoment]);
+
+export type Moment = typeof Moment.Type;
+
+/** A run: what it was, the evaluator's score if it scored it, and everything that happened, sorted by `at`. */
+export const Run = Schema.Struct({
+	id: Schema.String,
+	startedAt: Ms,
+	endedAt: Schema.NullOr(Ms),
+	status: Schema.String,
+	objective: Text,
+	model: Text,
+	set: Text,
+	frameSize: Schema.NullOr(FrameSize),
+	evaluator: Schema.NullOr(Evaluator),
+	moments: Schema.Array(Moment),
+});
+
+export type Run = typeof Run.Type;
+
+/** `dwellS`: seconds the player's feet were in the column, summed over the runs; `visits`: times it came into it from another column. */
+export const Cell = Schema.Struct({ x: Schema.Int, z: Schema.Int, dwellS: Schema.Number, visits: Schema.Int });
+
+export type Cell = typeof Cell.Type;
+
+/** A run the evaluator recorded positions for, with what the heatmap filters on, how it ended, its own cells and its path. `replay`: the viewer has its records. */
+export const HeatRun = Schema.Struct({
+	id: Schema.String,
+	task: Text,
+	scene: Schema.String,
+	agent: Schema.String,
+	label: Text,
+	set: Schema.String,
+	frame: Text,
+	date: Schema.String,
+	region: Schema.NullOr(Schema.Array(Schema.Int)),
+	end: Text,
+	done: Schema.Boolean,
+	timeToDoneS: Schema.NullOr(Schema.Number),
+	runS: Schema.NullOr(Schema.Number),
+	replay: Schema.Boolean,
+	sampleS: Schema.Number,
+	cells: Schema.Array(Cell),
+	path: Schema.Array(Schema.Tuple([Schema.Number, Schema.Number])),
+});
+
+export const HeatFacets = ["task", "scene", "agent", "frame"] as const;
+
+export const Heatmap = Schema.Struct({
+	runs: Schema.Array(HeatRun),
+	options: Schema.Struct({ task: Schema.Array(Schema.String), scene: Schema.Array(Schema.String), agent: Schema.Array(Schema.String), frame: Schema.Array(Schema.String) }),
+});
+
+export type Heatmap = typeof Heatmap.Type;
+
+export const Verdict = Schema.Literals(["fixed", "rejected", "not-a-bug", "waiting"]);
+
+/** A line of the decision log; the latest line for a report is its decision. */
+export const Decision = Schema.Struct({ report: Schema.String, decision: Verdict, reason: Schema.String, evidence: Schema.String, commit: Text, at: Schema.String });
+
+export type Decision = typeof Decision.Type;
+
+export const Papercut = Schema.Struct({
+	id: Schema.String,
+	run: Schema.String,
+	at: Ms,
+	offsetS: Schema.Number,
+	summary: Schema.String,
+	expected: Schema.String,
+	happened: Schema.String,
+	reproduce: Text,
+	decision: Schema.NullOr(Decision),
+});
+
+export type Papercut = typeof Papercut.Type;
+
+export const Papercuts = Schema.Array(Papercut);
+
+/** What a story paragraph summarizes. Windows frozen before files were dropped from the links still name them in `files`. */
+export const Links = Schema.Struct({ bash: Schema.Array(Schema.Int), executions: Schema.Array(Schema.String), frames: Schema.Array(Schema.String), files: Schema.optionalKey(Schema.Array(Schema.String)) });
+
+export type Links = typeof Links.Type;
+
+/** `state` is `on`, `off` (no endpoint, or `--no-summaries`) or `capped` (the run's tokens reached `capTokens`). */
+export const Summaries = Schema.Struct({
+	state: Schema.Literals(["on", "off", "capped"]),
+	model: Schema.String,
+	spend: Schema.Struct({ calls: Schema.Int, inputTokens: Schema.Int, outputTokens: Schema.Int }),
+	capTokens: Schema.Int,
+	pending: Schema.Int,
+	error: Text,
+	calls: Schema.Array(Schema.Struct({ call: Schema.String, text: Schema.String })),
+	stories: Schema.Array(Schema.Struct({ start: Ms, end: Ms, text: Schema.String, links: Links })),
+});
+
+export type Summaries = typeof Summaries.Type;
+
+export const SetNames = Schema.Array(Schema.String);
+
+export const RunSummaries = Schema.Array(RunSummary);
