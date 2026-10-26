@@ -59,6 +59,17 @@ const eventText = (event: MainLoopEvent): string => {
 	}
 };
 
+/** The bounds of the post-run turn: how long it may take, and how many output tokens its replies may use in all. */
+export type PostRunLimits = { ms: number; outputTokens: number };
+
+export const POST_RUN_LIMITS: PostRunLimits = { ms: 120_000, outputTokens: 20_000 };
+
+/** The one event of the post-run turn. */
+export const RUN_OVER = "The run is over, and game input is closed. If the SDK, the tools or the docs got in your way, file each problem with `papercut`, one report per problem. Then end your turn.";
+
+/** How the post-run turn ended: the conversation ended its turn, a limit of `PostRunLimits` passed, or the run was stopped. */
+type PostRunEnd = "turn-ended" | "time" | "tokens" | "stopped";
+
 /** One id per event, so an event submitted twice goes into the conversation once. */
 const requestIdOf = (event: MainLoopEvent, n: number): string => (event.kind === "chat" ? `chat-${event.event.seq}` : event.kind === "bash-ended" ? `bash-${event.record.id}` : event.kind === "env-restarted" ? `env-restarted-${event.restart}` : event.kind === "death" ? `death-${event.death.seq}` : `user-${n}`);
 
@@ -98,7 +109,7 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 		"Code imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its documentation is at /docs in the sandbox: README.md, and the package's declarations with their doc comments in api/.",
 		"One command is on the sandbox's PATH beside the shell's: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` files a papercut report for the user about something in the SDK or the harness that got in your way. You cannot read reports back.",
 		`Model aliases for mcsdk.ai.generate: ${named("llm")}. For mcsdk.ai.decide: ${named("decision")}.`,
-		"While you work, events arrive as user messages: messages from the user, chat messages from the game, the end of each bash command that answered running, a restart of the sandbox environment, and each death.",
+		"While you work, events arrive as user messages: messages from the user, chat messages from the game, the end of each bash command that answered running, a restart of the sandbox environment, each death, and the end of the run.",
 		`A bash result is cut at ${MAX_RESULT_CHARS} characters.`,
 	].join("\n\n");
 };
@@ -130,6 +141,11 @@ export type MainLoopOptions = {
 export type MainLoop = {
 	/** Puts an event into the main conversation. It steers a run in progress, or starts one. */
 	deliver(event: MainLoopEvent): Promise<void>;
+	/**
+	 * The post-run turn, at a natural end of the run: stops the intake of chat, deaths and forks, closes game input, ends the forks and the turn in progress, and sends the conversation the end of the run as an event.
+	 * It ends when the conversation ends its turn, at `limits`, or when `signal` aborts, and is one `phase` span `post-run` of the trace, which its turns hang under.
+	 */
+	postRun(limits: PostRunLimits, signal: AbortSignal): Promise<void>;
 	/** Stops the event intake and the conversation, killing a bash command it waits on, and writes the conversation's text export into the records: every step, whatever became of the others. Answers the steps that failed; a second call answers the same. */
 	stop(): Promise<StepFailure[]>;
 };
@@ -176,6 +192,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const forkConversations = new Set<Awaited<ReturnType<Harness["root"]>>>();
 	const finishedForks = new Set<ConversationId>();
 	const refusedAnswers = new Map<ConversationId, number>();
+	let postRun: { span: string; limits: PostRunLimits; outputTokens: number; spent: PromiseWithResolvers<PostRunEnd> } | null = null;
 
 	/** Traces a tool call that started at `start` and ends now, under its conversation's current turn. */
 	const traceToolCall = (call: { span: string; name: string; conversation: ConversationId; start: string; ok: boolean; attrs: Record<string, Json> }) =>
@@ -395,7 +412,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 						await runtime.trace({
 							execution: null,
 							span,
-							parent: fork?.parent ?? null,
+							parent: fork?.parent ?? (api.conversationId === root.id ? (postRun?.span ?? null) : null),
 							kind: "turn",
 							name: api.conversationId === root.id ? "main" : "fork",
 							start: new Date(end.getTime() - (message.durationMs ?? 0)).toISOString(),
@@ -403,6 +420,11 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 							status: message.stopReason === "error" || message.stopReason === "aborted" ? "error" : "ok",
 							attrs: { alias: options.alias, model: message.model, stopReason: message.stopReason, latencyMs: message.durationMs ?? null, tokens: { input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead, cacheWrite: message.usage.cacheWrite }, cost: message.usage.cost.total, error: message.errorMessage ?? null, toolCalls: message.content.flatMap((block) => (block.type === "toolCall" ? [block.name] : [])) },
 						});
+
+						if (api.conversationId !== root.id || postRun === null) return;
+						postRun.outputTokens += message.usage.output;
+
+						if (postRun.outputTokens >= postRun.limits.outputTokens) postRun.spent.resolve("tokens");
 					},
 				}),
 			],
@@ -488,6 +510,35 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 	return {
 		deliver,
+		postRun: async (limits, signal) => {
+			reading = false;
+			runtime.deaths.listen(null);
+			runtime.forks.listen(null);
+			await runtime.closeGame();
+			await Promise.all([...forkConversations].map((fork) => fork.abort(context)));
+			await root.abort(context);
+			const start = new Date().toISOString();
+			const phase = { span: spanId(), limits, outputTokens: 0, spent: Promise.withResolvers<PostRunEnd>() };
+			const stopped = Promise.withResolvers<PostRunEnd>();
+			const timer = setTimeout(() => phase.spent.resolve("time"), limits.ms);
+			const stop = () => stopped.resolve("stopped");
+
+			postRun = phase;
+			signal.addEventListener("abort", stop, { once: true });
+
+			if (signal.aborted) stop();
+
+			try {
+				await root.submit({ type: "input", content: RUN_OVER, requestId: "run-over" }, context);
+				const ended = await Promise.race([root.waitForIdle(context).then((): PostRunEnd => "turn-ended"), phase.spent.promise, stopped.promise]);
+
+				if (ended !== "turn-ended") await root.abort(context);
+				await runtime.trace({ execution: null, span: phase.span, parent: null, kind: "phase", name: "post-run", start, end: new Date().toISOString(), status: "ok", attrs: { ended, outputTokens: phase.outputTokens, limits } });
+			} finally {
+				clearTimeout(timer);
+				signal.removeEventListener("abort", stop);
+			}
+		},
 		stop: once(() => {
 			open = false;
 			reading = false;

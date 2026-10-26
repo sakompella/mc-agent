@@ -236,3 +236,33 @@ describe.skipIf(skip !== null)(skip === null ? "a runtime killed with SIGKILL, t
 		}
 	}, 120_000);
 });
+
+describe.skipIf(skip !== null)(skip === null ? "an agent run its caller finishes" : `an agent run its caller finishes [SKIPPED: ${skip}]`, () => {
+	let root = "";
+
+	beforeAll(() => {
+		root = realpathSync(mkdtempSync(join(tmpdir(), "finish-test-")));
+	});
+
+	afterAll(async () => {
+		await runIn(["podman", "unshare", "rm", "-rf", root]);
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	test("on SIGUSR1 during a held move: the keys are released, the post-run turn runs, and the CLI exits 0 with outcome finished", async () => {
+		const t = cliRun(root, "finished", "agent", (n): RouteReply => (n === 0 ? { calls: [{ name: "write", input: { path: "walk.ts", content: WALK } }, { name: "bash", input: { command: "bun run walk.ts", async: true } }] } : "text"));
+
+		try {
+			await until(() => t.bridge.held.includes("forward"), "the held move");
+			t.proc.kill("SIGUSR1");
+
+			expect(await t.proc.exited).toBe(0);
+			expect(t.bridge.held).toEqual([]);
+			expect(t.manifest()).toMatchObject({ status: "finished", outcome: { ended: "finished" }, stopFailures: [] });
+			expect(readFileSync(t.layout.trace, "utf8").split("\n").filter((line) => line.includes('"kind":"phase"')).map((line) => JSON.parse(line).name)).toEqual(["post-run"]);
+			expect(await t.labelled()).toEqual([]);
+		} finally {
+			t.close();
+		}
+	}, 180_000);
+});
