@@ -13,7 +13,7 @@ src/trace.ts       the run's trace file: one TraceLine per span or event
 src/events.ts      bridge polling and the bounded cursor event journal
 src/game.ts        the game side of the broker: the bridge port and the input controller
 src/bridge/        the game's I/O: the bridge port over the mod's HTTP API, the input controller's leases and fences, ids, screen and chat records
-src/models/        the model routes: the Claude provider, the Decider, answer schemas as native structured output, the rate-limited fetch and the timing spans of model calls
+src/models/        the model routes: the Claude provider, the Decider, answer schemas as native structured output, the rate-limited fetch and the service each model call counts under
 src/interact.ts    the interact and gui.click kinds: their argument schemas and how the broker sends them
 src/images.ts      the images agent code may name: the run's newest frames and workspace image files
 src/pixels.ts      a frame's pixels, decoded from its PNG

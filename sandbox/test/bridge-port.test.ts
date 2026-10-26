@@ -13,7 +13,6 @@ import { ModBridge } from "./sim/mod-bridge.ts";
 import { SimChat } from "./sim/sim-chat.ts";
 import { parseModScreen } from "../src/bridge/mod-screen.ts";
 import type { BridgeInput, ControlSession, SubmitCommand } from "../src/bridge/port.ts";
-import type { Span } from "../src/models/trace.ts";
 
 const FRAME = new Uint8Array(readFileSync(join(import.meta.dir, "fixtures", "frame.png")));
 
@@ -87,8 +86,6 @@ class FakeBridge extends ModBridge {
 	screenId: number | null = null;
 	/** The `X-Frame-Width` and `X-Frame-Height` of every frame; null to send neither. */
 	frameSize: { width: number; height: number } | null = { width: 640, height: 360 };
-	/** The `Server-Timing` header of every frame; null for a mod that sends none. */
-	serverTiming: string | null = null;
 	/** The game client's chat, which the fake serves at `/chat` as the mod does. */
 	readonly chat = new SimChat({ salt: "fake", capacity: 5 });
 	/** What the chat endpoint answers instead of its usual answer: a status, or `drop` to take the request and never answer. */
@@ -133,8 +130,6 @@ class FakeBridge extends ModBridge {
 			headers.set("X-Frame-Width", String(this.frameSize.width));
 			headers.set("X-Frame-Height", String(this.frameSize.height));
 		}
-
-		if (this.serverTiming !== null) headers.set("Server-Timing", this.serverTiming);
 
 		return new Response(FRAME, { headers });
 	}
@@ -480,26 +475,6 @@ describe("BridgePort over the current bridge", () => {
 		const frame = (await portOf(bridge, 150, { heightGrid: true, crosshair: true, entities: true }).newestFrame()).unwrap("frame");
 		expect(frame).toMatchObject({ heightGrid: MOD_GRID, crosshair: { kind: "nothing" }, entities: [] });
 		bridge.stop();
-	});
-});
-
-describe("timing spans from BridgePort", () => {
-	test("a frame fetch writes one span, with the bridge's own times from its Server-Timing header", async () => {
-		const bridge = new FakeBridge();
-		bridge.serverTiming = "encode;dur=8.4, serve;dur=9.1";
-		const spans: Span[] = [];
-		const port = new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, trace: { now: () => performance.now(), write: (span) => spans.push(span) } });
-		const frame = (await port.newestFrame()).unwrap("frame");
-		bridge.stop();
-
-		expect(spans.map((s) => s.span)).toEqual(["frame"]);
-		const [fetched] = spans;
-		expect(fetched).toMatchObject({ frame: frame?.ref.seq, status: 200, bytes: FRAME.length, age_ms: 12, bridge: { encode: 8.4, serve: 9.1 } });
-
-		if (fetched?.span !== "frame") throw new Error("the span is the frame's");
-		expect(fetched.headers_ms).not.toBeNull();
-		expect(fetched.headers_ms!).toBeLessThanOrEqual(fetched.body_ms!);
-		expect(fetched.body_ms!).toBeLessThanOrEqual(fetched.ms);
 	});
 });
 

@@ -1,5 +1,5 @@
 import { abortableSleep, type Sleep } from "./wire.ts";
-import { currentService, noTrace, tenths, type Trace } from "./trace.ts";
+import { currentService } from "./service.ts";
 
 /** What a model service answers when it has no capacity for the request now: rate limited (429) or overloaded (529). */
 const REFUSED_FOR_NOW = [429, 529];
@@ -43,21 +43,21 @@ export function retryAfterMs(headers: Headers, nowEpochMs: number = Date.now()):
  * is the service's `Retry-After`, or else doubles under `policy`. Waits pause the run: a pause lasts until the last wait that started in
  * it ends, even when its request was aborted. A wait that would take the run's paused time to `policy.maxPauseMs` waits only until then,
  * the refusal is returned as it came, and at the bound the run is given up on instead of resumed; after that every refusal is returned at
- * once. Waits recheck the monotonic deadline after each timer wake. Each wait is a `rate-limit` span on `trace`; an abort ends a request's wait at once.
+ * once. Waits recheck the monotonic deadline (`now`) after each timer wake; an abort ends a request's wait at once.
  */
-export function rateLimitedFetch(send: typeof globalThis.fetch, hooks: RateLimitHooks, options: { policy?: RateLimitPolicy; trace?: Trace; sleep?: Sleep } = {}): typeof globalThis.fetch {
-	const { policy = RATE_LIMIT_POLICY, trace = noTrace, sleep = abortableSleep } = options;
+export function rateLimitedFetch(send: typeof globalThis.fetch, hooks: RateLimitHooks, options: { policy?: RateLimitPolicy; now?: () => number; sleep?: Sleep } = {}): typeof globalThis.fetch {
+	const { policy = RATE_LIMIT_POLICY, now: clock = () => performance.now(), sleep = abortableSleep } = options;
 	let pausedBeforeMs = 0;
 	/** The pause now, if any; `atBound` is the refusal whose wait reached the bound, so the pause ends the run rather than resumes it. */
 	let pause: { from: number; until: number; atBound: Refusal | null } | null = null;
 	let gaveUp = false;
 
 	const sleepUntil = async (until: number, signal?: AbortSignal): Promise<void> => {
-		for (let left = until - trace.now(); left > 0; left = until - trace.now()) await sleep(left, signal);
+		for (let left = until - clock(); left > 0; left = until - clock()) await sleep(left, signal);
 	};
 
 	const endIfOver = (): void => {
-		if (pause === null || trace.now() < pause.until) return;
+		if (pause === null || clock() < pause.until) return;
 		const { from, until, atBound } = pause;
 		pausedBeforeMs += until - from;
 		pause = null;
@@ -72,7 +72,7 @@ export function rateLimitedFetch(send: typeof globalThis.fetch, hooks: RateLimit
 
 	/** How long this refusal waits, and whether it is the last: the pause may not reach `policy.maxPauseMs` in all. */
 	const hold = (refusal: Refusal, askedMs: number) => {
-		const now = trace.now();
+		const now = clock();
 		const from = pause?.from ?? now;
 		const latest = from + policy.maxPauseMs - pausedBeforeMs;
 		const until = Math.min(now + askedMs, latest);
@@ -96,13 +96,7 @@ export function rateLimitedFetch(send: typeof globalThis.fetch, hooks: RateLimit
 			const refusal: Refusal = { service, status: response.status, retryAfterMs: retryAfterMs(response.headers) };
 			const { waitMs, until, last } = hold(refusal, refusal.retryAfterMs ?? Math.min(policy.maxWaitMs, policy.firstWaitMs * 2 ** waits));
 			hooks.onWait({ ...refusal, waitMs });
-			const at = trace.now();
-
-			try {
-				await sleepUntil(until, init?.signal ?? undefined);
-			} finally {
-				trace.write({ span: "rate-limit", at: tenths(at), ms: tenths(trace.now() - at), service, status: refusal.status, retry_after_ms: refusal.retryAfterMs });
-			}
+			await sleepUntil(until, init?.signal ?? undefined);
 
 			if (last) return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
 		}

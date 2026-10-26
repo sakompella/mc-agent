@@ -41,7 +41,7 @@ export const configuredAiOptions = (raw: Static<typeof AiConfig>, records: strin
 
 	for (const [name, alias] of Object.entries(raw.aliases)) {
 		if (alias.route === "claude") {
-			const provider = claudeProvider({ baseUrl: required("ANTHROPIC_BASE_URL"), apiKey: required("ANTHROPIC_API_KEY") }, undefined, alias.model);
+			const provider = claudeProvider({ baseUrl: required("ANTHROPIC_BASE_URL"), apiKey: required("ANTHROPIC_API_KEY") }, alias.model);
 			models.setProvider(sendingBy(provider, mainLoop));
 			const target = provider.getModels().find((model) => model.id === alias.model);
 
