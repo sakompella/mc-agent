@@ -96,7 +96,7 @@ python3 tools/rcon.py "whitelist add tb_alpha"               # a bot must be whi
 python3 tools/rcon.py "whitelist remove tb_alpha"            # when the test is over
 ```
 
-The live check takes the server of the set `LAMO_SET` names from `tools/site_env.py` and needs the server up (`tools/mc.sh up` starts it). It writes `logs/testbots/<UTC timestamp>-<name>/` with an events file and a summary, and exits 0 when the bot joined, chatted, heard a chat line and left. Only one live check runs at a time on the shared stack.
+The live check takes the server of the set `LAMO_SET` names from `tools/src/site.ts` and needs the server up (`tools/mc.sh up` starts it). It writes `logs/testbots/<UTC timestamp>-<name>/` with an events file and a summary, and exits 0 when the bot joined, chatted, heard a chat line and left. Only one live check runs at a time on the shared stack.
 
 ## Viewer
 
@@ -251,7 +251,7 @@ client/linux/run.sh status --set lamo_b                                 # the se
 python -m liveeval --set lamo_b early_game:3 --task table --seconds 60   # the set's RCON, player, bridge and arena lock (docs/LIVE_TESTS.md)
 ```
 
-`--set` comes first in `mc.sh` and liveeval and wins over `LAMO_SET`. Both export `LAMO_SET`, which `tools/site_env.py` and `client/linux/run.sh` read, so `tools/rcon.py`, `server/setup_server.py`, the telemetry fetch and every liveeval command (the agent's bridge flags) use the same set. Without either nothing changes.
+`--set` comes first in `mc.sh` and liveeval and wins over `LAMO_SET`. Both export `LAMO_SET`, which `tools/site_env.py` and `client/linux/run.sh` read, so `tools/rcon.py`, `server/setup_server.py`, the telemetry fetch and every liveeval command (the agent's bridge flags) use the same set. Without either nothing changes. `bun tools/src/compare/sets.ts [CHECKOUT...]` reads every set of a checkout (this one without arguments) with `tools/site_env.py` and `tools/src/site.ts`, with and without environment overrides, and exits 1 on any difference, naming the set and the field but never a password or token.
 
 The sets use the main server-box checkout's `run/`:
 
