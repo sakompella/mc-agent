@@ -28,3 +28,9 @@ test('the map holds every region and point with room around them, and at least 1
     }
   });
 });
+
+test('a box holds a million points', () => {
+  const points = Array.from({ length: 1_000_000 }, (_, i) => ({ x: i % 1000, z: -(i % 777) }));
+
+  expect(bounds([], points)).toEqual({ x0: -2, z0: -778, x1: 1002, z1: 3 });
+});

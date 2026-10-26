@@ -184,7 +184,12 @@ class RunTrackTest(unittest.TestCase):
             self.assertEqual(json.loads(response.read())["lowres"]["tileSize"], [500, 500])
         with urllib.request.urlopen(f"{base}/api/sets/lamo_b/map/tiles/1/x-1/z2.png") as response:
             self.assertEqual((response.read(), response.headers["Content-Type"]), (b"tile", "image/png"))
-        for missing in ("lamo/map/settings.json", "lamo_b/map/tiles/1/x0/z0.png", "lamo_b/map/textures.json.gz", "lamo_b/map/tiles/1/x-1/../x-1/z2.png"):
+        other = self.run_dir.parent / "bluemap-b" / "maps" / "arena"
+        (other / "tiles" / "1" / "x0").mkdir(parents=True)
+        (other / "tiles" / "1" / "x0" / "z0.png").write_bytes(b"other set")
+        (arena / "tiles" / "1" / "x-1" / "z3.png").symlink_to(other / "tiles" / "1" / "x0" / "z0.png")
+        (arena / "tiles" / "1" / "x5").symlink_to(other / "tiles" / "1" / "x0")
+        for missing in ("lamo_b/map/tiles/1/x-1/z3.png", "lamo_b/map/tiles/1/x5/z0.png", "lamo/map/settings.json", "lamo_b/map/tiles/1/x0/z0.png", "lamo_b/map/textures.json.gz", "lamo_b/map/tiles/1/x-1/../x-1/z2.png"):
             with self.subTest(missing), self.assertRaises(urllib.error.HTTPError) as refused:
                 urllib.request.urlopen(f"{base}/api/sets/{missing}")
             refused.exception.close()

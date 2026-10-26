@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import * as hegel from '@hegeldev/hegel';
 import * as gs from '@hegeldev/hegel/generators';
-import { only, sum } from '../src/heat.ts';
+import { only, sum, tally } from '../src/heat.ts';
 import type { Cell, HeatRun } from '../src/run.ts';
 
 const cell = gs.tuples(gs.integers({ minValue: -3, maxValue: 3 }), gs.integers({ minValue: -3, maxValue: 3 }), gs.integers({ minValue: 1, maxValue: 400 }), gs.integers({ minValue: 1, maxValue: 9 }));
@@ -19,7 +19,7 @@ test('the heat of some runs is each column added up over them', () => {
       return run(String(i), [...unique.values()]);
     });
 
-    const columns = sum(runs);
+    const columns = [...sum(runs).values()];
 
     expect(new Set(columns.map(c => `${c.x},${c.z}`)).size).toBe(columns.length);
 
@@ -43,4 +43,15 @@ test('showing only a run hides the others, and asking again shows them all', () 
     expect(ids.filter(other => !solo.has(other))).toEqual(soloAlready ? ids : [id]);
     expect(only(ids, only(ids, new Set(), id), id).size).toBe(0);
   });
+});
+
+test('ten thousand runs on the same hundred columns tally to those columns and a box around them', () => {
+  const cells = Array.from({ length: 100 }, (_, i) => ({ x: 900 + (i % 10), z: 100 + Math.floor(i / 10), dwellS: 0.05, visits: 1 }));
+  const runs = Array.from({ length: 10_000 }, (_, i) => run(String(i), cells));
+  const counted = tally(runs, new Set(['0']));
+
+  expect(counted.cells.size).toBe(100);
+  expect(counted.cells.get('905,103')?.visits).toBe(9_999);
+  expect(counted.max.visits).toBe(9_999);
+  expect(counted.box).toEqual({ x0: 897, z0: 97, x1: 913, z1: 113 });
 });

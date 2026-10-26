@@ -2,8 +2,8 @@ import * as ArenaMap from './arena-map.ts';
 import * as BlueMap from './bluemap.ts';
 import { esc } from './code-display.ts';
 import { byId, fetchJson } from './dom.ts';
-import { colour, only, outcome, sum, toggled } from './heat.ts';
-import type { Cell, Choice, Heatmap, HeatRun, Region } from './run.ts';
+import { column, only, outcome, type Tally, tally, toggled } from './heat.ts';
+import type { Cell, Choice, Heatmap, HeatRun } from './run.ts';
 
 const form = byId('filters', HTMLFormElement), canvas = byId('map', HTMLCanvasElement), tip = byId('tip', HTMLDivElement), list = byId('runs', HTMLDivElement);
 
@@ -20,7 +20,7 @@ interface Terrain {
   image: HTMLCanvasElement | 'loading' | 'missing';
 }
 
-let heat: Heatmap | null = null, map: ArenaMap.ArenaMap | null = null, terrain: Terrain | null = null;
+let heat: Heatmap | null = null, counted: Tally | null = null, map: ArenaMap.ArenaMap | null = null, terrain: Terrain | null = null;
 
 let hidden = new Set<string>(), pinned = new Set<string>(), hovered: string | null = null;
 
@@ -80,12 +80,6 @@ function remember(): void {
   history.replaceState(null, '', `?${params}`);
 }
 
-const shown = (h: Heatmap): HeatRun[] => h.runs.filter(r => !hidden.has(r.id));
-
-const newestFirst = (h: Heatmap): HeatRun[] => [...h.runs].reverse();
-
-const colourOf = (h: Heatmap, id: string): string => colour(newestFirst(h).findIndex(r => r.id === id));
-
 async function load(): Promise<void> {
   const fresh = heat = await fetchJson<Heatmap>(`/api/heatmap?${filters()}`);
 
@@ -97,21 +91,22 @@ async function load(): Promise<void> {
   const sets = [...new Set(fresh.runs.map(r => r.set))], mapSet = field('mapset'), most = [...sets].sort((a, b) => fresh.runs.filter(r => r.set === b).length - fresh.runs.filter(r => r.set === a).length)[0];
   const keep = sets.includes(mapSet.value) ? mapSet.value : most;
   mapSet.innerHTML = sets.map(s => `<option${s === keep ? ' selected' : ''}>${esc(s)}</option>`).join('');
-  listRuns(fresh);
-  draw(fresh);
+  counted = tally(fresh.runs, hidden);
+  listRuns(counted);
+  draw(counted);
   remember();
 }
 
-function listRuns(h: Heatmap): void {
-  const on = shown(h).length;
-  byId('count', HTMLHeadingElement).innerHTML = `${h.runs.length} RUNS${on < h.runs.length ? ` · ${on} SHOWN <button type="button" data-act="all">show all</button>` : ''}`;
+function listRuns(t: Tally): void {
+  const on = t.shown.length;
+  byId('count', HTMLHeadingElement).innerHTML = `${t.runs.length} RUNS${on < t.runs.length ? ` · ${on} SHOWN <button type="button" data-act="all">show all</button>` : ''}`;
 
-  list.innerHTML = newestFirst(h).map((r, i) => {
+  list.innerHTML = [...t.runs].reverse().map(r => {
     const when = `${r.id.slice(4, 6)}-${r.id.slice(6, 8)} ${r.id.slice(9, 11)}:${r.id.slice(11, 13)}`, off = hidden.has(r.id);
     const replay = r.replay ? `<a href="/?run=${encodeURIComponent(r.id)}" title="open this run's replay">replay</a>` : '';
 
     return `<div class="run${off ? ' off' : ''}${pinned.has(r.id) ? ' pin' : ''}" data-id="${esc(r.id)}" title="${esc(r.id)}">
-      <span class="sw" style="background:${colour(i)}"></span>
+      <span class="sw" style="background:${t.colours.get(r.id) ?? ''}"></span>
       <div class="what"><div class="task">${esc(r.task ?? '')} <span>${esc(r.scene)}</span></div><div class="who">${esc(r.agent)}${r.label ? ` · ${esc(r.label)}` : ''} · ${esc(r.set)} · ${when}</div></div>
       <span class="out${r.done ? ' done' : ''}">${esc(outcome(r))}</span>
       <span class="acts"><button type="button" data-act="only" title="show only this run, or all again">only</button><button type="button" data-act="hide">${off ? 'show' : 'hide'}</button>${replay}</span>
@@ -153,7 +148,7 @@ async function loadTerrain(loading: Terrain): Promise<void> {
     loading.image = image;
   }
 
-  if (terrain === loading && heat) draw(heat);
+  if (terrain === loading && counted) draw(counted);
 }
 
 const sameBox = (a: ArenaMap.Box, b: ArenaMap.Box): boolean => a.x0 === b.x0 && a.z0 === b.z0 && a.x1 === b.x1 && a.z1 === b.z1;
@@ -202,12 +197,9 @@ function drawPath(drawn: ArenaMap.ArenaMap, run: HeatRun, stroke: string, strong
   ctx.restore();
 }
 
-function draw(h: Heatmap): void {
-  const which = metric(), on = shown(h), cells = sum(on);
-  const regions: Region[] = [...new Map(h.runs.flatMap(r => r.region ? [[r.region.join(), r.region] as const] : [])).values()];
-  const everywhere = h.runs.flatMap(r => r.cells.map(c => ({ x: c.x + 0.5, z: c.z + 0.5 })));
-  const drawn = map = ArenaMap.frame(canvas, ArenaMap.bounds(regions, everywhere));
-  const under = ground(drawn.box), max = Math.max(1e-9, ...cells.map(c => c[which])), { ctx, box } = drawn;
+function draw(t: Tally): void {
+  const which = metric(), drawn = map = ArenaMap.frame(canvas, t.box), max = t.max[which];
+  const under = ground(drawn.box), { ctx, box } = drawn;
 
   if (under?.image instanceof HTMLCanvasElement) {
     ctx.imageSmoothingEnabled = false; ctx.globalAlpha = Number(field('opacity').value) / 100;
@@ -215,18 +207,18 @@ function draw(h: Heatmap): void {
     ctx.globalAlpha = 0.8;
   }
 
-  for (const c of cells) { ctx.fillStyle = color(level(c[which], max)); ctx.fillRect(drawn.x(c.x), drawn.z(c.z), Math.ceil(drawn.cell), Math.ceil(drawn.cell)); }
+  for (const c of t.cells.values()) { ctx.fillStyle = color(level(c[which], max)); ctx.fillRect(drawn.x(c.x), drawn.z(c.z), Math.ceil(drawn.cell), Math.ceil(drawn.cell)); }
 
   ctx.globalAlpha = 1;
 
-  for (const region of regions) ArenaMap.region(drawn, region);
+  for (const region of t.regions) ArenaMap.region(drawn, region);
 
-  const marked = (r: HeatRun): boolean => pinned.has(r.id) || hovered === r.id;
+  const marked = (r: HeatRun): boolean => pinned.has(r.id) || hovered === r.id, colourOf = (r: HeatRun): string => t.colours.get(r.id) ?? '#fff';
 
-  for (const r of on) if (checked('paths') && !marked(r)) drawPath(drawn, r, colourOf(h, r.id), false);
+  for (const r of t.shown) if (checked('paths') && !marked(r)) drawPath(drawn, r, colourOf(r), false);
 
-  for (const r of h.runs) if (marked(r)) drawPath(drawn, r, colourOf(h, r.id), true);
-  const runs = on.length, every = [...new Set(on.map(r => r.sampleS))].join(' or ');
+  for (const r of t.runs) if (marked(r)) drawPath(drawn, r, colourOf(r), true);
+  const runs = t.shown.length, every = [...new Set(t.shown.map(r => r.sampleS))].join(' or ');
 
   const meaning = which === 'dwellS'
     ? `<b>Dwell</b>: seconds the player's feet were in each block column (x, z; height ignored), summed over the ${runs} runs shown. Counted from position samples every ${every} s of server time, each worth that long.`
@@ -241,16 +233,16 @@ function draw(h: Heatmap): void {
   for (let i = 0; i < 220; i++) { bar.fillStyle = color(0.12 + 0.88 * i / 219); bar.fillRect(i, 0, 1, 10); }
 }
 
-const tipText = (h: Heatmap, x: number, z: number, cell: Cell | undefined): string => cell
-  ? `x ${x} z ${z} · dwell ${cell.dwellS.toFixed(2)} s (${(cell.dwellS / Math.max(1, shown(h).length)).toFixed(2)} s a run) · visits ${cell.visits}`
+const tipText = (t: Tally, x: number, z: number, cell: Cell | undefined): string => cell
+  ? `x ${x} z ${z} · dwell ${cell.dwellS.toFixed(2)} s (${(cell.dwellS / Math.max(1, t.shown.length)).toFixed(2)} s a run) · visits ${cell.visits}`
   : `x ${x} z ${z} · never`;
 
 canvas.onmousemove = e => {
-  if (!map || !heat) return;
+  if (!map || !counted) return;
   const box = canvas.getBoundingClientRect(), px = e.clientX - box.left, py = e.clientY - box.top;
   const block = map.toBlock(px, py), x = Math.floor(block.x), z = Math.floor(block.z);
   tip.hidden = false; tip.style.left = `${px + 14}px`; tip.style.top = `${py + 10}px`;
-  tip.textContent = tipText(heat, x, z, sum(shown(heat)).find(c => c.x === x && c.z === z));
+  tip.textContent = tipText(counted, x, z, counted.cells.get(column(x, z)));
 };
 
 canvas.onmouseleave = () => { tip.hidden = true; };
@@ -264,10 +256,10 @@ const rowOf = (e: Event): HTMLElement | null => {
 list.onmouseover = e => {
   const id = rowOf(e)?.dataset.id ?? null;
 
-  if (id !== hovered && heat) { hovered = id; draw(heat); }
+  if (id !== hovered && counted) { hovered = id; draw(counted); }
 };
 
-list.onmouseleave = () => { if (hovered && heat) { hovered = null; draw(heat); } };
+list.onmouseleave = () => { if (hovered && counted) { hovered = null; draw(counted); } };
 
 byId('runlist', HTMLElement).onclick = e => {
   if (!heat || (e.target instanceof Element && e.target.closest('a'))) return;
@@ -278,7 +270,8 @@ byId('runlist', HTMLElement).onclick = e => {
   else if (act === 'only') hidden = only(heat.runs.map(r => r.id), hidden, id);
   else if (act === 'hide') hidden = toggled(hidden, id);
   else pinned = toggled(pinned, id);
-  listRuns(heat); draw(heat); remember();
+  counted = tally(heat.runs, hidden);
+  listRuns(counted); draw(counted); remember();
 };
 
 const REDRAW = new Set(['metric', 'map', 'mapset', 'paths']);
@@ -289,13 +282,13 @@ form.onchange = e => {
   if (REDRAW.has(name) || name === 'opacity') {
     remember();
 
-    if (heat) draw(heat);
+    if (counted) draw(counted);
   } else void load();
 };
 
-field('opacity').oninput = () => { if (heat) draw(heat); };
+field('opacity').oninput = () => { if (counted) draw(counted); };
 
-addEventListener('resize', () => { if (heat) draw(heat); });
+addEventListener('resize', () => { if (counted) draw(counted); });
 
 const params = new URLSearchParams(location.search);
 

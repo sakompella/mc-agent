@@ -68,6 +68,16 @@ def set_maps() -> dict[str, Path]:
     return maps
 
 
+def map_file(root: Path, relative: str) -> bytes | None:
+    """A file of a set's map, or None. A symlink anywhere below the map's directory is refused, so no file outside it is served."""
+    path = root
+    for part in relative.split("/"):
+        path = path / part
+        if path.is_symlink():
+            return None
+    return path.read_bytes() if path.is_file() and path.resolve().is_relative_to(root.resolve()) else None
+
+
 def handler(
     runs_root: Path, evals_root: Path, feeds: live.Feeds, summarizer: summaries.Summarizer, decisions: papercuts.Decisions, maps: dict[str, Path]
 ) -> type[BaseHTTPRequestHandler]:
@@ -121,8 +131,8 @@ def handler(
                 self.json(feeds.names())
             elif (match := LIVE_PATH.match(path)) and (feed := feeds.get(match[1])):
                 self.stream(feed)
-            elif (match := MAP_PATH.match(path)) and match[1] in maps and (file := maps[match[1]] / match[2]).is_file():
-                self.send(HTTPStatus.OK, file.read_bytes(), "application/json" if file.suffix == ".json" else "image/png", {"Cache-Control": "no-cache"})
+            elif (match := MAP_PATH.match(path)) and match[1] in maps and (body := map_file(maps[match[1]], match[2])) is not None:
+                self.send(HTTPStatus.OK, body, "application/json" if match[2].endswith(".json") else "image/png", {"Cache-Control": "no-cache"})
             elif (match := FRAME_PATH.match(path)) and (dirs := run_dirs(match[1])):
                 found = records.image(dirs[0] / "records", match[2])
                 if found is None:
