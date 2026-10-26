@@ -10,11 +10,11 @@ A review found that each scene type gets its own questions, so a no-pixel prior 
 
 ## Decision
 
-Use `eval/` results only to compare models on perception and as a sanity check, not to rank agents. Rank agents with live runs. The offline set may reject a model; only live runs may choose one.
+Use offline eval results only to compare models on perception and as a sanity check, not to rank agents. Rank agents with live runs. The offline set may reject a model; only live runs may choose one.
 
 ## Consequences
 
-`eval/perception-v2.jsonl` is the fixed question set for perception: the same questions and a neutral objective on every image. The original manifest still asks per-scene questions.
+The eval set and its generators are at tag `eval-final`, not in the tree. Its `eval/perception-v2.jsonl` is the fixed question set for perception: the same questions and a neutral objective on every image. The original manifest still asks per-scene questions.
 
 ## Evidence
 

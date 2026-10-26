@@ -167,7 +167,7 @@ wait_for() {  # seconds, description, command...
 server_done() { server_log | grep 'Done (' >/dev/null; }  # grep -q would close the pipe early; pipefail then fails
 bridge_up() { bridge_health | grep -q '"ok":true'; }
 
-# Force-loaded chunks keep ticking; a killed eval_gen or live_eval leaves its arenas loaded (3072 chunks once cost ~7 ms per tick).
+# Force-loaded chunks keep ticking; a killed live_eval leaves its arenas loaded (3072 chunks once cost ~7 ms per tick).
 set_scene() {
   for cmd in "forceload remove all" "time set noon" "weather clear" "difficulty peaceful" "gamerule spawn_mobs false" "gamerule advance_time false" "gamerule advance_weather false" "setworldspawn $SPAWN_XYZ"; do
     echo "rcon: $cmd -> $($RCON "$cmd")"

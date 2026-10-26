@@ -252,7 +252,7 @@ class Failure(TypedDict):
 
 class Common(TypedDict):
     schema_version: Literal[1]
-    backfilled: bool  # written later from an older run's result.json by `backfill.py`
+    backfilled: bool  # true in a record the retired `backfill-run-records` command wrote later from an older run's result.json
     task: Task
     agent: Agent
     trial: Trial
@@ -390,7 +390,7 @@ def task_record(scene: dict, name: str, objective: str, cap_s: float) -> Task:
     )
 
 
-def common(task: Task, agent: Agent, run_id: str, set_name: str, player: str, run_dir: Path, started_at: str, ended_at: str, backfilled: bool, beside: tuple[str, ...], description: Description | None) -> Common:
+def common(task: Task, agent: Agent, run_id: str, set_name: str, player: str, run_dir: Path, started_at: str, ended_at: str, beside: tuple[str, ...], description: Description | None) -> Common:
     """`beside` names the files written next to the record, which may not be there yet."""
     files = {"result": RESULT} if RESULT in beside else {}
     files |= {"client_frames": CLIENT_FRAMES} if (run_dir / CLIENT_FRAMES).exists() else {}
@@ -399,7 +399,7 @@ def common(task: Task, agent: Agent, run_id: str, set_name: str, player: str, ru
         files |= {name: os.path.relpath(agent_dir / path, run_dir) for name, path in AGENT_FILES.items() if (agent_dir / path).exists()}
     record = Common(
         schema_version=SCHEMA_VERSION,
-        backfilled=backfilled,
+        backfilled=False,
         task=task,
         agent=agent,
         trial=Trial(run_id=run_id, set=set_name, host=socket.gethostname(), player=player, run_dir=str(run_dir), started_at=started_at, ended_at=ended_at),
@@ -409,12 +409,12 @@ def common(task: Task, agent: Agent, run_id: str, set_name: str, player: str, ru
     return record if description is None else record | {"description": description}
 
 
-def scored(result: dict, agent: Agent, started_at: str, ended_at: str, description: Description | None, backfilled: bool = False, task: Task | None = None) -> Scored:
+def scored(result: dict, agent: Agent, started_at: str, ended_at: str, description: Description | None, task: Task | None = None) -> Scored:
     """The record of a scored run from its result fields: the score, and for an agent the counts `ProgrammingAgent.report` adds. `task` is a
     bench run's task section; an arena run's is made from the result."""
     run_dir = Path(result["run_dir"])
     task = task or task_record(result, result["task"], result["objective"], result["seconds"])
-    record = common(task, agent, result["run_id"], result["set"], result["player"], run_dir, started_at, ended_at, backfilled, (RESULT,), description)
+    record = common(task, agent, result["run_id"], result["set"], result["player"], run_dir, started_at, ended_at, (RESULT,), description)
     return Scored(
         **record,
         outcome="scored",
@@ -454,7 +454,7 @@ def scored(result: dict, agent: Agent, started_at: str, ended_at: str, descripti
 
 
 def failed(task: Task, agent: Agent, run_id: str, player: str, run_dir: Path, started_at: str, description: Description, error: Exception) -> Failed:
-    return Failed(**common(task, agent, run_id, run.SET.name, player, run_dir, started_at, utc_now(), False, (), description), outcome="failed", failure=Failure(type=type(error).__name__, message=str(error)))
+    return Failed(**common(task, agent, run_id, run.SET.name, player, run_dir, started_at, utc_now(), (), description), outcome="failed", failure=Failure(type=type(error).__name__, message=str(error)))
 
 
 def result(record: Scored) -> dict:

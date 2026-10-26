@@ -7,7 +7,6 @@ The model never sees any of this.
     python -m liveeval restore
     python -m liveeval bench T3:<run seed> | template T3 | tasks | restore | report   (the bench tasks on natural terrain, see bench.py)
     python -m liveeval history [TASK]   (a task's runs by agent version, from their run.json; see run_record.py)
-    python -m liveeval backfill-run-records   (one-off: run.json for runs from before it, see backfill.py)
     python -m liveeval export-harbor RUN_DIR... --out JOB_DIR   (the runs as a Harbor job, see harbor_export.py)
     python -m liveeval --set NAME ...   (any of the above on set NAME: its RCON, player, bridge, telemetry and arena lock; see __main__.py)
 
@@ -480,11 +479,6 @@ def main() -> None:
         from liveeval import bench
 
         bench.main(sys.argv[2:])
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "backfill-run-records":
-        from liveeval import backfill
-
-        backfill.main(sys.argv[2:])
         return
     parser = argparse.ArgumentParser()
     parser.add_argument("scene", help="early_game:<seed>, cliff_ledge:<seed>, or restore")

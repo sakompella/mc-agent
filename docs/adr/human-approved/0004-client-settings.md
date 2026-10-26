@@ -20,7 +20,7 @@ The client heap uses 500 MiB initially and at most 2560 MiB, after the user requ
 
 Frames can be up to about 33 ms older than at 120 FPS; that is small next to model latency.
 
-The field of view changed from 70 to 90 on 2026-10-15 (issue #1). A 16:9 view now spans about 61 degrees to each side instead of 51. Runs from before 2026-10-15 were captured at 70 and are not pooled with later ones. A run's trial description records the FOV the client reported (`description.client.fov`, docs/LOGS.md). The offline eval images in `eval/` were made at 70, and `tools/eval_gen.py` places its left and right golds for 70; regenerating at 90 puts most of them in the centre third. A built instance keeps its old `options.txt` until `client/setup_instances.py` rebuilds it or its `fov` line is edited.
+The field of view changed from 70 to 90 on 2026-10-15 (issue #1). A 16:9 view now spans about 61 degrees to each side instead of 51. Runs from before 2026-10-15 were captured at 70 and are not pooled with later ones. A run's trial description records the FOV the client reported (`description.client.fov`, docs/LOGS.md). The offline eval images (tag `eval-final`) were made at 70, and its generator placed the left and right golds for 70. A built instance keeps its old `options.txt` until `client/setup_instances.py` rebuilds it or its `fov` line is edited.
 
 ## Evidence
 

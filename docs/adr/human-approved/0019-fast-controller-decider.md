@@ -18,8 +18,8 @@ The capability and information limits are ADR-0030. Every model's actions use th
 
 ## Options
 
-The comparison of candidates (Decider, Mercury Decide, d1-ultra, Decider Flash, local small models, Mercury chat models) is in `eval/DECISION_MODELS.md`, "Options as of 2026-10-20". It screens candidates; it does not replace paired live runs.
+The comparison of candidates (Decider, Mercury Decide, d1-ultra, Decider Flash, local small models, Mercury chat models) is in `eval/DECISION_MODELS.md` at tag `eval-final`, "Options as of 2026-10-20". It screens candidates; it does not replace paired live runs.
 
 ## Evidence
 
-`eval/DECISION_MODELS.md`, `eval/results/2026-10-19-local-policy-exp1.md` and `.audit/ticket-program/reports/local-policy-exp1.md`.
+`eval/DECISION_MODELS.md` and `eval/results/2026-10-19-local-policy-exp1.md` at tag `eval-final`, and `.audit/ticket-program/reports/local-policy-exp1.md`.
