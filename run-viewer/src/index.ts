@@ -2,9 +2,10 @@ import * as ArenaMap from './arena-map.ts';
 import { codeHTML, esc } from './code-display.ts';
 import { CODE, type Code, codePane } from './code-pane.ts';
 import { byId, fetchJson, within } from './dom.ts';
+import { papercutHTML } from './papercut-list.ts';
 import { statusText, summaryHTML } from './summaries.ts';
 import type { Box } from './arena-map.ts';
-import type { Bash, Json, Kind, Moment, MomentOf, Run, RunSummary, Summaries, Summary } from './run.ts';
+import type { Bash, Json, Kind, Moment, MomentOf, Papercut, Run, RunSummary, Summaries, Summary } from './run.ts';
 
 const who = byId('who', HTMLButtonElement), picker = byId('picker', HTMLDivElement), words = byId('words', HTMLDivElement);
 
@@ -16,7 +17,7 @@ const client = byId('client', HTMLDivElement), views = byId('views', HTMLDivElem
 
 const pathCanvas = byId('path', HTMLCanvasElement), pathpane = byId('pathpane', HTMLElement), pathkey = byId('pathkey', HTMLDivElement);
 
-const tabs = byId('tabs', HTMLSpanElement), intentPane = byId('intent', HTMLDivElement), storyPane = byId('story', HTMLDivElement), summeta = byId('summeta', HTMLSpanElement);
+const tabs = byId('tabs', HTMLSpanElement), intentPane = byId('intent', HTMLDivElement), storyPane = byId('story', HTMLDivElement), papercutPane = byId('papercuts', HTMLDivElement), summeta = byId('summeta', HTMLSpanElement);
 
 const play = byId('play', HTMLButtonElement), speed = byId('speed', HTMLSelectElement), lives = byId('lives', HTMLDivElement), live = byId('live', HTMLSpanElement);
 
@@ -81,9 +82,10 @@ picker.onclick = e => {
 
 async function openRun(id: string, atSeconds: number | null): Promise<void> {
   const url = new URL(location.href); url.searchParams.set('run', id); url.searchParams.delete('t'); history.replaceState(null, '', url);
-  run = null; etag = null; playing = false; summaries = null; shownSummaries = null;
+  run = null; etag = null; playing = false; summaries = null; shownSummaries = null; shownPapercuts = null;
   const opened = await load(id);
   void loadSummaries(id);
+  void loadPapercuts(id);
   t = atSeconds == null ? (opened.status === 'running' ? end(opened) : opened.startedAt) : opened.startedAt + atSeconds * 1000;
   following = opened.status === 'running' && atSeconds == null;
   render();
@@ -463,13 +465,15 @@ function render(): void {
   renderCode(run, t); renderSummaries(t); renderView(run, t); renderClient(run, t); renderWords(t); renderStats(run, t); renderEvaluator(run, t); renderPath(run, t);
 }
 
-type Tab = 'code' | 'intent' | 'story';
+type Tab = 'code' | 'intent' | 'story' | 'papercuts';
+
+type SummaryTab = 'intent' | 'story';
 
 let summaries: Summaries | null = null, shownSummaries: string | null = null, tab: Tab = 'code';
 
-const summaryPanes: Record<Exclude<Tab, 'code'>, HTMLDivElement> = { intent: intentPane, story: storyPane };
+const summaryPanes: Record<SummaryTab, HTMLDivElement> = { intent: intentPane, story: storyPane };
 
-const EMPTY: Record<Exclude<Tab, 'code'>, string> = {
+const EMPTY: Record<SummaryTab, string> = {
   intent: 'No intent lines yet: one comes for each 10 tool calls and at least 30 s of activity, and one when the run ends.',
   story: 'No story yet: a paragraph comes when a program run ends, a user message or event arrives, or after 8 model turns, at most one a minute.',
 };
@@ -481,10 +485,25 @@ async function loadSummaries(id: string): Promise<void> {
   if (!run || run.id !== id || text === shownSummaries) return;
   summaries = fresh; shownSummaries = text;
   const shown = run;
-  const list = (items: Summary[], pane: Exclude<Tab, 'code'>): string => items.length ? items.map(s => summaryHTML(shown, s)).join('') : `<p class="none">${EMPTY[pane]}</p>`;
+  const list = (items: Summary[], pane: SummaryTab): string => items.length ? items.map(s => summaryHTML(shown, s)).join('') : `<p class="none">${EMPTY[pane]}</p>`;
   intentPane.innerHTML = list(fresh.intents, 'intent'); storyPane.innerHTML = list(fresh.stories, 'story');
   summeta.textContent = statusText(fresh);
   render();
+}
+
+let shownPapercuts: string | null = null;
+
+const papercutTime = (r: Run, item: Papercut): string => `<span class="tm" data-at="${r.startedAt + item.offsetS * 1000}">${clockText(item.offsetS * 1000)}</span>`;
+
+async function loadPapercuts(id: string): Promise<void> {
+  const items = await fetchJson<Papercut[]>(`/api/papercuts?run=${encodeURIComponent(id)}`);
+  const text = JSON.stringify(items);
+
+  if (!run || run.id !== id || text === shownPapercuts) return;
+  const shown = run;
+  shownPapercuts = text;
+  papercutPane.innerHTML = items.length ? items.toReversed().map(item => papercutHTML(item, papercutTime(shown, item))).join('') : '<p class="none">No papercuts filed in this run.</p>';
+  within(tabs, '[data-tab=papercuts]', HTMLButtonElement).textContent = items.length ? `Papercuts ${items.length}` : 'Papercuts';
 }
 
 function showTab(next: Tab): void {
@@ -492,7 +511,7 @@ function showTab(next: Tab): void {
 
   for (const b of tabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.tab === next);
   code.hidden = out.hidden = codemeta.hidden = next !== 'code';
-  intentPane.hidden = next !== 'intent'; storyPane.hidden = next !== 'story'; summeta.hidden = next === 'code';
+  intentPane.hidden = next !== 'intent'; storyPane.hidden = next !== 'story'; papercutPane.hidden = next !== 'papercuts'; summeta.hidden = next === 'code' || next === 'papercuts';
 
   if (run) render();
 }
@@ -500,12 +519,12 @@ function showTab(next: Tab): void {
 tabs.onclick = e => {
   const b = e.target instanceof HTMLButtonElement ? e.target : null;
 
-  if (b?.dataset.tab === 'code' || b?.dataset.tab === 'intent' || b?.dataset.tab === 'story') showTab(b.dataset.tab);
+  if (b?.dataset.tab === 'code' || b?.dataset.tab === 'intent' || b?.dataset.tab === 'story' || b?.dataset.tab === 'papercuts') showTab(b.dataset.tab);
 };
 
 /** Summaries after the playhead are dimmed, the one it is inside is marked and kept in view. */
 function renderSummaries(at: number): void {
-  if (tab === 'code') return;
+  if (tab === 'code' || tab === 'papercuts') return;
   const pane = summaryPanes[tab];
   let now: HTMLElement | null = null;
 
@@ -521,7 +540,7 @@ function renderSummaries(at: number): void {
   now?.scrollIntoView({ block: 'nearest' });
 }
 
-for (const pane of Object.values(summaryPanes)) pane.onclick = e => {
+for (const pane of [...Object.values(summaryPanes), papercutPane]) pane.onclick = e => {
   const n = e.target instanceof Element ? e.target.closest('.tm, .chip') : null;
 
   if (n instanceof HTMLElement && n.dataset.at) seekTo(Number(n.dataset.at));
@@ -597,6 +616,8 @@ function tick(now: number): void {
 requestAnimationFrame(tick);
 
 setInterval(() => {
+  if (run && run.status === 'running') void loadPapercuts(run.id);
+
   if (run && summaries?.state === 'on' && (summaries.pending > 0 || run.status === 'running')) void loadSummaries(run.id);
 }, 3000);
 
