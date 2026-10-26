@@ -151,9 +151,29 @@ export const Cell = Schema.Struct({ x: Schema.Int, z: Schema.Int, dwellS: Schema
 
 export type Cell = typeof Cell.Type;
 
-/** A run the evaluator recorded positions for, with what the heatmap filters on, how it ended, its own cells and its path. `replay`: the viewer has its records. */
+/** An arena region as the evaluator gives it: x0, y0, z0, x1, y1, z1, corners inclusive. */
+export const Region = Schema.Tuple([Schema.Int, Schema.Int, Schema.Int, Schema.Int, Schema.Int, Schema.Int]);
+
+export type Region = typeof Region.Type;
+
+/** Where a run played: the arena in the set's main world, rebuilt for each run; a template (a bench task's, or a free-play world's) put back into the set's task world; or a world its records do not name. */
+export const World = Schema.Union([
+	Schema.Struct({ kind: Schema.Literal("arena") }),
+	Schema.Struct({ kind: Schema.Literal("template"), name: Schema.String, seed: Schema.String }),
+	Schema.Struct({ kind: Schema.Literal("unrecorded") }),
+]);
+
+export type World = typeof World.Type;
+
+/** A world runs were recorded in: `key` names it in a URL, `newest` is its newest run on each set. */
+export const HeatWorld = Schema.Struct({ key: Schema.String, world: World, runs: Schema.Int, newest: Schema.Record(Schema.String, Schema.String) });
+
+export type HeatWorld = typeof HeatWorld.Type;
+
+/** A run the evaluator recorded positions for, with its world, what the heatmap filters on, how it ended, its own cells and its path. `replay`: the viewer has its records. */
 export const HeatRun = Schema.Struct({
 	id: Schema.String,
+	world: World,
 	task: Text,
 	scene: Schema.String,
 	agent: Schema.String,
@@ -161,7 +181,7 @@ export const HeatRun = Schema.Struct({
 	set: Schema.String,
 	frame: Text,
 	date: Schema.String,
-	region: Schema.NullOr(Schema.Array(Schema.Int)),
+	region: Schema.NullOr(Region),
 	end: Text,
 	done: Schema.Boolean,
 	timeToDoneS: Schema.NullOr(Schema.Number),
@@ -174,7 +194,12 @@ export const HeatRun = Schema.Struct({
 
 export const HeatFacets = ["task", "scene", "agent", "frame"] as const;
 
+export type HeatRun = typeof HeatRun.Type;
+
+/** The runs of one world (`world`, a `HeatWorld`'s key; null when there are none), with every world and the facets of the chosen one. */
 export const Heatmap = Schema.Struct({
+	worlds: Schema.Array(HeatWorld),
+	world: Text,
 	runs: Schema.Array(HeatRun),
 	options: Schema.Struct({ task: Schema.Array(Schema.String), scene: Schema.Array(Schema.String), agent: Schema.Array(Schema.String), frame: Schema.Array(Schema.String) }),
 });

@@ -254,5 +254,29 @@
 		"path": "tasks#/T10/revision",
 		"reason": "TypeScript draws T10 with draw-random v1 from revision 2; Python drew revisions up to 1",
 		"issue": 187
+	},
+	{
+		"run": "-",
+		"path": "GET /api/heatmap#/body",
+		"reason": "the TypeScript server shows one world at a time (the arena, a template with its seed, or a world not recorded): it adds the worlds and the chosen one, keeps only that world's runs, names each run's world, and offers that world's facets; server.py adds up every world on one grid",
+		"issue": 183
+	},
+	{
+		"run": "-",
+		"path": "GET /api/heatmap?filter#/body",
+		"reason": "the TypeScript server shows one world at a time (the arena, a template with its seed, or a world not recorded): it adds the worlds and the chosen one, keeps only that world's runs, names each run's world, and offers that world's facets; server.py adds up every world on one grid",
+		"issue": 183
+	},
+	{
+		"run": "-",
+		"path": "GET /api/sets/:set/map/settings.json#",
+		"reason": "each set's BlueMap maps are served as /api/sets/:set/maps/(arena|task)/..., so a bench world has its task map; the old /map/ path, the arena alone, is gone",
+		"issue": 183
+	},
+	{
+		"run": "-",
+		"path": "GET /api/sets/:set/map/tiles/1/x:x/z:z.png#",
+		"reason": "each set's BlueMap maps are served as /api/sets/:set/maps/(arena|task)/..., so a bench world has its task map; the old /map/ path, the arena alone, is gone",
+		"issue": 183
 	}
 ]
