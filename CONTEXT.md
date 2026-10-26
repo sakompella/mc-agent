@@ -69,13 +69,13 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 - **run**: from the agent's start until its memory is cleared. In live eval, each attempt clears memory first, so each attempt is one run. A run whose runtime died is **interrupted**: `reconcile` settles what it left (`sandbox/README.md`, "Stop and reconcile"), and starting again is a new run, not a resume.
 - **objective**: the task given to the agent, such as "Make a crafting table.". It is in the agent's system prompt, labelled `Objective:`.
-- **scene**: the blocks, start pose and objective of one live eval attempt, as data (`liveeval/scene.py`). `Scene.from_seed(family, seed)` is deterministic.
+- **scene**: the blocks, start pose and objective of one live eval attempt, as data (`liveeval/scene.py`, and `liveeval/src/scene.ts` at the family's next revision). `Scene.from_seed(family, seed)` and `drawScene(family, seed)` are deterministic.
 - **family**: a kind of scene: `early_game` or `cliff_ledge`. The controller agent's other families and the spatial probe that labelled its saved frames are at the tag `spatial-probe-final`.
 - **reach task**: "Walk to the gold block." on a `cliff_ledge` scene, done when the player stays by the gold, and **stalled** when it gets no nearer for a set time (`docs/LIVE_TESTS.md`, "The reach task").
 - **intervention**: a kill the evaluator sends the agent at a set time of play. A planned kill, followed by `reconcile`, is an expected end of the run, not a failure (`docs/LIVE_TESTS.md`, "Kills mid-run").
 - **arena**: the fixed area where scenes are built, saved and restored. One run at a time, enforced by `run/arena.lock`.
 - **live eval**: running and scoring early-game tasks, the reach task and bench tasks in the real game with `python -m liveeval`.
-- **bench task**: one of the short tasks on natural terrain in `liveeval/bench_tasks.py` (T1 to T12), played in the **task world** and scored from server state (`docs/LIVE_TESTS.md`, "Bench tasks").
+- **bench task**: one of the short tasks on natural terrain in `liveeval/bench_tasks.py` and `liveeval/src/bench-tasks.ts` (T1 to T12), played in the **task world** and scored from server state (`docs/LIVE_TESTS.md`, "Bench tasks").
 - **task world**: the world `bench_task` a bench task is played in, beside the main world, put back from its **template** before each run. _Avoid_: arena, for it.
 - **template**: a task's saved world from a scored seed, with the start, the border and the area round the start generated, and the sha256 of its files.
 - **draw**: what a bench run's seed chose for it: a colour, a count, a request, where a bot stands. The same task and run seed give the same draw.

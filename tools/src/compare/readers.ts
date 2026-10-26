@@ -147,7 +147,7 @@ const perRun = (runDirs: ReadonlyArray<string>, old: Json) =>
 			const record = read.value;
 			const encoded: Json = JSON.parse(JSON.stringify(encodeRecord(record), (_key, value: Json) => (Predicate.isBigInt(value) ? Number(value) : value)));
 			const task = record.task;
-			const now: Json = { comparison: comparison(record.description), task_version: task.family === "bench" ? null : taskVersion(task.scene_digest, task.objective, task.cap_s) };
+			const now: Json = { comparison: comparison(record.description), task_version: task.family === "bench" ? null : taskVersion(task.scene_digest, task.objective, task.cap_s, 0) };
 
 			return [...diff(file, encoded, "run.json#", false).map((delta) => ({ ...delta, run })), ...deltas(run, "digests#", fields(old)[run] ?? null, now)];
 		}).pipe(Effect.orDie),

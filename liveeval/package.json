@@ -4,11 +4,22 @@
   "type": "module",
   "exports": {
     "./bench-report": "./src/bench-report.ts",
+    "./bench-scoring": "./src/bench-scoring.ts",
+    "./bench-tasks": "./src/bench-tasks.ts",
     "./code-metrics": "./src/code-metrics.ts",
+    "./draw-revision": "./src/draw-revision.ts",
+    "./early-game": "./src/early-game.ts",
     "./harbor-export": "./src/harbor-export.ts",
     "./history": "./src/history.ts",
+    "./interventions": "./src/interventions.ts",
+    "./pause": "./src/pause.ts",
+    "./reach": "./src/reach.ts",
+    "./replies": "./src/replies.ts",
     "./run-record": "./src/run-record.ts",
-    "./run-records": "./src/run-records.ts"
+    "./run-records": "./src/run-records.ts",
+    "./scene": "./src/scene.ts",
+    "./scoring": "./src/scoring.ts",
+    "./tasks": "./src/tasks.ts"
   },
   "scripts": {
     "check": "tsrs --noEmit -p .",

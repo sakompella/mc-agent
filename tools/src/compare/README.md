@@ -6,6 +6,7 @@ Runs the old code and the new code on the same recorded runs and lists every dif
 nix develop
 bun tools/src/compare/cli.ts viewer --roots logs                      # Python server against the Effect server
 bun tools/src/compare/cli.ts readers --roots logs                     # the Python readers of run records against liveeval/src/
+bun tools/src/compare/cli.ts play --roots logs                        # the Python tasks, scenes and verifiers against liveeval/src/
 bun tools/src/compare/cli.ts viewer --roots logs --new "python3 other/run-viewer/server.py --host 127.0.0.1 --port {port} --runs-root {runs} --evals-root {evals} --decisions {decisions} --summaries-root {summaries} --no-summaries"
 ```
 
@@ -37,6 +38,15 @@ Runs the Python readers of run records, from a `git archive` of the commit befor
 - `export-harbor` of every run directory, plain and with `--include-raw`, compared file by file as text, so `1` against `1.0` is a difference here. The export scrubs the hosts that `--settings` (default this checkout) names in `run/site.env` and `run/sets/`.
 
 A run that both sides refuse is no difference, whatever the error is called.
+
+## Stage `play`
+
+Runs the Python tasks, scenes and verifiers, from a `git archive` of the `python-draws` tag (`--python CHECKOUT` takes another checkout), and the TypeScript ones in `liveeval/src/` on the bench and scene-family runs the roots hold. Other runs, as free play, have neither a task nor a scene; the tally counts them as skipped, by family.
+
+- The bench tasks as data (`tasks#`): cap, revision, rules and criteria; and the verifier ids of the early-game tasks, the reach task at each stall bound seen and every bench task (`verifier ids#`).
+- Each bench run's draw, as Python wrote it, read through the `Draw` Schema and written back (`draw#`); a fixed task's TypeScript draw for that seed (`fixed draw#`), and the commands that set up its rules and its draw at the start (`setup#`). A drawing task's TypeScript draw is not compared: it is drawn by draw-random v1 at the next revision (`liveeval/DRAW_RANDOM.md`).
+- Each early-game and cliff-ledge scene seen: its commands, digest (against the record's too), problems, ground, target and path length (`scene#`).
+- Each run's verifier replayed over the run's polls (`replay#`): a poll every `poll_s` of the run with the position and chat the server telemetry recorded, until a poll ends it. The game's other answers are made up, the same for both sides: what is counted climbs to the goal and past it, an advancement comes at half time, a one-life player dies at three tenths. Each poll's commands, its end and the verifier's fields at the end are compared. A replay that fails on either side stops at the failing poll, which Python is asked too, and is a difference (`replay#/error`, with each side's error name and message) even when both fail alike.
 
 ## Reading the output
 

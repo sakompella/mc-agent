@@ -106,12 +106,12 @@ const interventionFields = {
 
 const Intervention = described(interventionFields);
 
-const Reconcile = Schema.Struct({
+export const Reconcile = Schema.Struct({
 	exit_code: Schema.Int,
 	settled: Schema.NullOr(Schema.JsonObject),
 });
 
-const Sent = Schema.Struct({
+export const Sent = Schema.Struct({
 	...interventionFields,
 	sent_s: Seconds,
 	delivered: Schema.optionalKey(Schema.Boolean),
@@ -398,7 +398,9 @@ export const canonical = (value: RecordJson): string => write(value, (entries) =
 
 export const digest = (value: RecordJson): string => createHash("sha256").update(canonical(value)).digest("hex").slice(0, 12);
 
-export const taskVersion = (sceneDigest: string, objective: string, capS: number): string => digest([sceneDigest, objective, capS]);
+/** Runs of one version played the same task. A scene family's revision joins the digest from its first TypeScript revision on, so Python's versions stay as they were. */
+export const taskVersion = (sceneDigest: string, objective: string, capS: number, revision: number): string =>
+	digest(revision === 0 ? [sceneDigest, objective, capS] : [sceneDigest, objective, capS, revision]);
 
 /** The `code` section of the agent's manifest; manifests from before untracked files were hashed have no `untrackedSha256`. */
 export interface ManifestCode {

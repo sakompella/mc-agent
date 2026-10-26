@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { drawRandom } from "./draw-random.ts";
+import { type DrawRandom, drawRandom } from "./draw-random.ts";
 
 /** Frozen at the python-draws tag. Families had no explicit revision, represented here as 0. */
 export const lastPythonRevision = {
@@ -20,7 +20,7 @@ export class RevisionDrawnByPython extends Schema.TaggedError<RevisionDrawnByPyt
   }
 }
 
-export const drawRandomForRevision = (task: DrawName, seed: number, revision: number) => {
+export const drawRandomForRevision = (task: DrawName, seed: number, revision: number): Effect.Effect<DrawRandom, RevisionDrawnByPython> => {
   if (!Number.isSafeInteger(revision) || revision < 0) throw new RangeError("revision must be a nonnegative safe integer");
 
   if (revision <= lastPythonRevision[task]) {
