@@ -189,7 +189,6 @@ tools/probe/build/
 
 # Generated client reports and launch template
 client/launch_cmd.txt
-client/check_mods_output.txt
 
 # Per-instance runtime state
 client/*/debug/

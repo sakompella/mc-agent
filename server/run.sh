@@ -139,7 +139,7 @@ case "${1:-}" in
     rm -f $PIDFILE; echo stopped
     ;;
   status)
-    if is_running; then echo "running pid $(cat $PIDFILE) variant paper"; else echo "stopped"; exit 1; fi
+    if is_running; then echo "running pid $(cat $PIDFILE)"; else echo "stopped"; exit 1; fi
     ;;
   *) echo "usage: $0 setup | start [--fresh] | stop | status" >&2; exit 2;;
 esac

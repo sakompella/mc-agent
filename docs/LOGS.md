@@ -115,4 +115,4 @@ Left out: `trial.host`, `trial.run_dir`, `agent.run_dir`, `agent.cmd`, `descript
 
 ## Retention
 
-Keep run directories, session stores and frames unchanged. The controller agent's archive and index tools are available at tag `controller-agent-final` for reading earlier exported or packed runs. Programming-agent records and evaluator files remain separate, and neither is automatically removed.
+Keep run directories, session stores and frames unchanged. `logs/agent/` holds earlier step logs and results; `logs/runs/legacy-*/` holds runs exported from the earlier harness stores. The controller agent's archive and index tools are available at tag `controller-agent-final` for reading earlier exported or packed runs. Programming-agent records and evaluator files remain separate, and neither is automatically removed.

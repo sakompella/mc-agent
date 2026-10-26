@@ -297,9 +297,6 @@ class RunShStartTests(RunShCase):
         args = self.java_args.read_text().split()
         self.assertIn("-Dterminal.jline=false", args)
         self.assertEqual(args[args.index("-jar") + 1], "paper-1.21.11-132.jar")
-        status = subprocess.run(["bash", str(REPO / "server" / "run.sh"), "status"], env=self.env(), capture_output=True, text=True)
-        self.assertEqual(status.returncode, 0, status.stderr)
-        self.assertIn("variant paper", status.stdout)
 
     def test_the_server_survives_its_caller_killing_the_caller_s_process_group_right_after_start(self):
         self.addCleanup(self.stop_server)
@@ -416,7 +413,7 @@ class SyncServerTests(unittest.TestCase):
         self.assertEqual(self.calls.read_text(), "")
 
     def test_ssh_sync_server_copies_the_tracked_files_and_runs_setup_there(self):
-        site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@host"\nMC_SERVER_DIR=mc-server\nM5_SSH=other\n'
+        site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@host"\nMC_SERVER_DIR=mc-server\n'
         done = self.mc("sync-server", site_env=site_env)
         self.assertEqual(done.returncode, 0, done.stderr)
         server = self.home / "mc-server"
@@ -442,8 +439,6 @@ class SyncServerTests(unittest.TestCase):
         self.assertIn("lamo_b", {entry["name"] for entry in json.loads((set_dir / "server" / "whitelist.json").read_text())})
         self.assertEqual((set_dir / "server" / "plugins" / "LamoTelemetry" / "player_name.txt").read_text(), "lamo_b\n")
         self.assertFalse((self.root / "server" / "server.properties").exists())
-
-
 
 if __name__ == "__main__":
     unittest.main()
