@@ -206,7 +206,6 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		harness: about.harness,
 		code: codeRevision(),
 		versions: hostVersions(options.image, inspected.isOk() ? inspected.value : null),
-		world: { seed: null, scene: null, snapshot: null },
 		set: about.set,
 		knowledge: { seedSha256 },
 		switches: { heightGrid: false, crosshair: false, entities: false, pngLevel: null, autoRespawn },

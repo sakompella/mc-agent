@@ -25,9 +25,8 @@ export type Manifest = {
 	harness: "programming-agent" | "program-run";
 	/** `dirty` when tracked files differ from the commit, and the sha256 of that diff; the sha256 of the untracked files git does not ignore, their paths and contents. */
 	code: { commit: string | null; dirty: boolean; diffSha256: string | null; untrackedSha256: string | null };
-	/** Null where nothing the runtime reads reports the version. `imageId` is the id podman gave `image` when the run started. */
-	versions: { minecraft: string | null; mod: string | null; paper: string | null; telemetryPlugin: string | null; sdk: string; runtime: string | null; bun: string; podman: string | null; image: string; imageId: string | null; seccompPin: string };
-	world: { seed: string | null; scene: { family: string; seed: number } | { area: string } | null; snapshot: string | null };
+	/** `imageId` is the id podman gave `image` when the run started; `podman` is null when no podman is on the PATH. */
+	versions: { sdk: string; bun: string; podman: string | null; image: string; imageId: string | null; seccompPin: string };
 	set: { player: string | null; server: string | null; client: string | null };
 	/** The sha256 of the files `/work/skills` and `/work/wiki` were filled with at the start; null when they started empty. */
 	knowledge: { seedSha256: string | null };
@@ -82,7 +81,7 @@ export const hostVersions = (image: string, imageId: string | null): Manifest["v
 	const pin = JSON.parse(readFileSync(join(REPO, "sandbox", "seccomp", "pin.json"), "utf8"));
 	const podman = Bun.which("podman") === null ? null : (output(["podman", "--version"])?.trim() ?? null);
 
-	return { minecraft: null, mod: null, paper: null, telemetryPlugin: null, sdk: sdkVersion(), runtime: null, bun: Bun.version, podman, image, imageId, seccompPin: `${pin.tag} ${pin.commit}` };
+	return { sdk: sdkVersion(), bun: Bun.version, podman, image, imageId, seccompPin: `${pin.tag} ${pin.commit}` };
 };
 
 /** Writes the manifest whole, through a temporary file, so a reader never sees half of it. */
