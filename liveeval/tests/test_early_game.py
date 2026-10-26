@@ -608,7 +608,7 @@ PROGRAMMING_AGENT = textwrap.dedent(
         os.makedirs(os.path.join(run, part), exist_ok=True)
     json.dump({"argv": sys.argv[1:], "env": sorted(os.environ), "ai": json.load(open(flags["--ai-config"]))}, open(os.path.join(run, "argv.json"), "w"))
     def line(kind, name, status="ok", **attrs):
-        return {"run": flags["--run-id"], "execution": None, "span": "s", "parent": None, "kind": kind, "name": name, "start": "t", "end": "t", "status": status, "attrs": attrs}
+        return {"run": flags["--run-id"], "execution": None, "span": "s", "parent": None, "kind": kind, "name": name, "start": "2026-10-26T05:00:00.000Z", "end": "2026-10-26T05:00:00.000Z", "status": status, "attrs": attrs}
     trace = [
         line("turn", "main", cost=0, error=None, tokens={"input": 2, "output": 140, "cacheRead": 2134, "cacheWrite": 0}),
         line("turn", "main", "error", cost=0, error='429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}' if "--refused" in sys.argv else "aborted"),
@@ -637,7 +637,7 @@ PROGRAMMING_AGENT = textwrap.dedent(
     if "--post-run-429" in sys.argv:
         def post_run_refused(*_):
             refused = [line("phase", "post-run"), line("turn", "main", "error", error="429 rate_limit_error"), line("model-call", "llm.generate", httpStatuses=[429])]
-            open(os.path.join(run, "control", "trace.jsonl"), "a").write("".join(json.dumps({**l, "start": "u"}) + "\\n" for l in refused))
+            open(os.path.join(run, "control", "trace.jsonl"), "a").write("".join(json.dumps({**l, "start": "2026-10-26T05:01:00.000Z", "end": "2026-10-26T05:01:00.000Z"}) + "\\n" for l in refused))
             pause("rate-limit-wait")
             end({"ended": "finished"})
         signal.signal(signal.SIGUSR1, post_run_refused)
@@ -769,6 +769,12 @@ class ProgrammingAgentFlow(Sandbox):
         counted = {key: result[key] for key in ("mind_turns", "model_calls", "inputs_applied", "inputs_refused", "rate_limited_calls", "status", "bash_commands", "executions", "papercuts")}
         self.assertEqual(counted, {"mind_turns": 2, "model_calls": {"mind": 2, "decision.query": 1, "llm.generate": 1}, "inputs_applied": 2, "inputs_refused": 2, "rate_limited_calls": 0, "status": "ok", "bash_commands": 3, "executions": 2, "papercuts": 2})
         self.assertAlmostEqual(result["cost_usd"], 0.002)
+
+    def test_the_result_has_the_code_metrics_of_the_trace(self):
+        result, _ = self.play("table", self.agent(), TABLE_RUN, real_pause=0.05)
+        code = result["code"]
+        self.assertEqual((code["executions"], code["game_requests"], code["plumbing_errors"]), (2, 4, {"ApplicationUnknown": 1, "StaleScreen": 1}))
+        self.assertEqual(code["ai_calls"], {})
 
     def test_a_refused_main_loop_turn_or_a_429_or_529_as_a_calls_last_answer_makes_the_run_rate_limited(self):
         for flag in ("--refused", "--gave-up-call"):

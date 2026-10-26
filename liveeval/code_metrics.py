@@ -1,0 +1,126 @@
+"""What the agent's code did in one run, counted from records the runtime already keeps: the trace's execution, game-action, model-call, turn, bash and
+papercut lines, and the programs left in the workspace saved at the end. It describes; no number here is a score. docs/LIVE_TESTS.md, "Code metrics".
+
+A program is a source (its sha256); a program path is where the agent kept it. The played window runs from the first trace line to the post-run
+phase (the end of the trace when there is none), and every count but `papercuts` leaves out what started after it.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+from typing import TypedDict
+
+LONG_EXECUTION_S = 30
+PROGRAM_SUFFIXES = (".ts", ".js")
+AI_CALLS = ("ai.generate", "ai.decide", "ai.fork")
+
+Interval = tuple[float, float]
+
+
+class Papercuts(TypedDict):
+    play: int
+    post_run: int
+
+
+class CodeMetrics(TypedDict):
+    executions: int
+    distinct_programs: int
+    reruns: int  # executions of a source that had already run
+    revisions: dict[str, int]  # per program path, the sources it ran
+    lines_left: int  # lines in the programs left in the workspace at the end
+    game_requests: int  # game actions programs sent
+    long_run_share: float | None  # of those, the share sent by executions that lived over LONG_EXECUTION_S; None with none sent
+    program_s: float  # at least one program running
+    turn_s: float  # the main model in a turn
+    idle_s: float  # no turn, bash command or program running
+    plumbing_errors: dict[str, int]  # game actions that came back as a plumbing error, by kind
+    ai_calls: dict[str, int]  # by API
+    first_input_s: float | None  # from the first line to the first game action
+    first_revision_s: float | None  # from the first line to the first run of a program path with a source other than its last
+    papercuts: Papercuts
+
+
+def seconds(stamp: str) -> float:
+    return datetime.fromisoformat(stamp).timestamp()
+
+
+def span(line: dict) -> Interval | None:
+    return None if line["end"] is None else (seconds(line["start"]), seconds(line["end"]))
+
+
+def union(intervals: list[Interval]) -> list[Interval]:
+    merged: list[Interval] = []
+    for start, end in sorted(intervals):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def covered(intervals: list[Interval], window: Interval) -> float:
+    clipped = [(max(start, window[0]), min(end, window[1])) for start, end in intervals]
+    return sum(end - start for start, end in union([(start, end) for start, end in clipped if start < end]))
+
+
+def lines_left(workspace: Path) -> int:
+    programs = [
+        path
+        for path in workspace.rglob("*")
+        if path.suffix in PROGRAM_SUFFIXES and path.is_file() and not any(part.startswith(".") or part == "node_modules" for part in path.relative_to(workspace).parts)
+    ]
+    return sum(len(path.read_text(errors="replace").splitlines()) for path in programs)
+
+
+def of_run(trace: list[dict], workspace: Path) -> CodeMetrics:
+    """`trace` is the run's trace lines in the order written; `workspace` the directory saved at the end."""
+    starts = [seconds(line["start"]) for line in trace]
+    t0 = min(starts, default=0.0)
+    post_run = next((seconds(line["start"]) for line in trace if line["kind"] == "phase" and line["name"] == "post-run"), None)
+    ends = [end for line in trace if (end := span(line))]
+    window = (t0, post_run if post_run is not None else max((end for _, end in ends), default=t0))
+    cutoff = post_run if post_run is not None else float("inf")
+    played = [line for line in trace if seconds(line["start"]) < cutoff]
+    after = [line for line in trace if seconds(line["start"]) >= cutoff]
+
+    def of_kind(kind: str) -> list[dict]:
+        return [line for line in played if line["kind"] == kind]
+
+    executions = sorted(of_kind("execution"), key=lambda line: line["start"])
+    sources = [line["attrs"]["source"] for line in executions if line["attrs"].get("source")]
+    ran_at: dict[str, list[str]] = {}
+    first_revision: float | None = None
+    for line in executions:
+        path, source = line["attrs"].get("program"), line["attrs"].get("source")
+        if path and source:
+            before = ran_at.setdefault(path, [])
+            if before and before[-1] != source and first_revision is None:
+                first_revision = seconds(line["start"]) - t0
+            before.append(source)
+    actions = of_kind("game-action")
+    lifetime = {line["execution"]: (end - start) for line in executions if (interval := span(line)) for start, end in [interval]}
+    long_actions = sum(lifetime.get(line["execution"], 0) > LONG_EXECUTION_S for line in actions)
+    intervals = {kind: [interval for line in of_kind(kind) if (interval := span(line))] for kind in ("execution", "turn", "bash")}
+    busy = sum(intervals.values(), [])
+    return CodeMetrics(
+        executions=len(executions),
+        distinct_programs=len(set(sources)),
+        reruns=len(sources) - len(set(sources)),
+        revisions={path: len(set(ran)) for path, ran in sorted(ran_at.items())},
+        lines_left=lines_left(workspace) if workspace.is_dir() else 0,
+        game_requests=len(actions),
+        long_run_share=round(long_actions / len(actions), 3) if actions else None,
+        program_s=round(covered(intervals["execution"], window), 3),
+        turn_s=round(covered(intervals["turn"], window), 3),
+        idle_s=round((window[1] - window[0]) - covered(busy, window), 3),
+        plumbing_errors=dict(sorted(Counter(line["attrs"]["error"] for line in actions if line["status"] in ("error", "unknown") and "error" in line["attrs"]).items())),
+        ai_calls=dict(sorted(Counter(line["name"] for line in of_kind("model-call") if line["name"] in AI_CALLS).items())),
+        first_input_s=round(seconds(actions[0]["start"]) - t0, 3) if actions else None,
+        first_revision_s=None if first_revision is None else round(first_revision, 3),
+        papercuts=Papercuts(
+            play=sum(line["kind"] == "papercut" for line in played),
+            post_run=sum(line["kind"] == "papercut" for line in after),
+        ),
+    )

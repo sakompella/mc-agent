@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict, cast
 
-from liveeval import client_frames, run
+from liveeval import client_frames, code_metrics, run
 
 SCHEMA_VERSION: Literal[1] = 1
 FILE = "run.json"
@@ -267,6 +267,7 @@ class Scored(Common):
     usage: Usage | None  # None for a human
     recordings: Recordings
     interventions: NotRequired[list[Sent]]  # those sent, when some were planned
+    code: NotRequired[code_metrics.CodeMetrics]  # what the agent's code did (docs/LIVE_TESTS.md, "Code metrics"); absent for a human and for older runs
 
 
 class Failed(Common):
@@ -446,7 +447,7 @@ def scored(result: dict, agent: Agent, started_at: str, ended_at: str, descripti
             **{key: result[key] for key in ("bash_commands", "executions") if key in result},
         ),
         recordings=Recordings(server=result.get("server"), client_frames=result.get("client_frames")),
-        **({"interventions": result["interventions"]} if "interventions" in result else {}),
+        **{key: result[key] for key in ("interventions", "code") if key in result},
     )
 
 
@@ -490,6 +491,7 @@ def result(record: Scored) -> dict:
         "agent_outcome": validity["agent_outcome"],
         "rate_limited_calls": validity["rate_limited_calls"],
         **record["usage"],
+        **({"code": record["code"]} if "code" in record else {}),
         "status": validity["status"],
     }
 

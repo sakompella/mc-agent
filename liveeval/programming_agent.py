@@ -28,7 +28,7 @@ from typing import cast
 
 import site_env
 
-from liveeval import client_frames, run, run_record
+from liveeval import client_frames, code_metrics, run, run_record
 from liveeval.run import PLAYER, ROOT, RunFailed
 from liveeval.tasks import Task
 
@@ -252,10 +252,12 @@ class ProgrammingAgent:
             raise RunFailed(f"agent exit {self.process.returncode} without an outcome in {manifest_file}")
         if outcome is not None and "ended" not in outcome and not (self.killed and "interrupted" in outcome):
             raise RunFailed(f"agent failed: {outcome}")
+        trace = json_lines(records / "control" / "trace.jsonl")
         return {
             "client_frames": self.client_frames.summary(),
             "agent_outcome": None if outcome is None else outcome.get("ended", "interrupted"),
-            **trace_use(json_lines(records / "control" / "trace.jsonl")),
+            **trace_use(trace),
+            "code": code_metrics.of_run(trace, records / "records" / "workspace"),
             "bash_commands": len(list((records / "records" / "bash").glob("*.json"))),
             "papercuts": len(json_lines(records / "records" / "papercut.jsonl")),
         }
