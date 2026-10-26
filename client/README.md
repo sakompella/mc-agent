@@ -24,6 +24,9 @@ Lithium does not need it. `vulkan-min` has no Sodium: Sodium declares `breaks vu
 - `check_mods.py` checks `depends`, `breaks` and `conflicts`, including nested jars.
 
 ## Launch
+
+Both launchers use `-Xms500M -Xmx2560M`. These are Java heap bounds, not a process RSS floor or cap. Native libraries, graphics buffers and thread stacks use memory outside the heap. Render and simulation distance stay 6. The multiplayer server controls simulation.
+
 `tools/mc.sh up` starts the client. To see the java command, run `python3 client/make_launch_cmd.py sodium-min`, or fill `<WORK_DIR>` and `<SERVER>` in `launch_cmd.txt`. Run a hidden client only through `tools/run_hidden_client.py`, which wraps it in the guard. Named launchd client loops run at niceness 10; the default Mac client keeps its original priority. Shutdown signals the guard and its own game process group, never a name-matched process.
 Auto-join comes from `--quickPlayMultiplayer`, set to `MC_SERVER_HOST:MC_SERVER_PORT` in `run/site.env` (the server host, see `../RUNBOOK.md`; default `127.0.0.1:25565`). Add your own JVM flags. Username is the one line in `player_name.txt` (`lamo`), offline.
 

@@ -41,7 +41,7 @@ A hidden Fabric 1.21.11 client with Sodium, Lithium and the `lamo` mod. The inst
 | Frame cap | 30 FPS, VSync off | `client/options.template.txt` |
 | Render and simulation distance | 6 | `client/options.template.txt` |
 | Window | 854x480 | `client/options.template.txt` |
-| Java heap | `-Xms512M -Xmx5G` | `client/make_launch_cmd.py` |
+| Java heap | `-Xms500M -Xmx2560M` | `client/make_launch_cmd.py` |
 | Captured frames | the window's size (`size=source`) | `sandbox/src/bridge/bridge-port.ts` |
 
 ## Bridge

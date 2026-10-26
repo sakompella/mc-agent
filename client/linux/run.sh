@@ -145,7 +145,7 @@ case "${1:-}" in
     export LAMO_TOOLS=$TOOLS LAMO_CLIENT_RESOLUTION=$RESOLUTION
     user_scope setsid "$TOOLS/bin/cage" -d -- "$HERE/in_cage.sh" "$SET_DIR/client.log" \
       "$TOOLS/bin/portablemc" --main-dir "$ROOT/client/main" start --mc-dir "$SET_DIR/instance" --jvm "$JDK/bin/java" \
-      --jvm-arg=-Xms512M,-Xmx5G -u "$NAME" --resolution "$RESOLUTION" "${join[@]}" "$FABRIC" \
+      --jvm-arg=-Xms500M,-Xmx2560M -u "$NAME" --resolution "$RESOLUTION" "${join[@]}" "$FABRIC" \
       > "$SET_DIR/cage.log" 2>&1 < /dev/null 9>&- &
     pid=$!
     echo "$pid" > "$PIDFILE"

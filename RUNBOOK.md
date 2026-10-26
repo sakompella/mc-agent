@@ -348,7 +348,7 @@ The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) a
 ## Long runs
 
 - Server `player-idle-timeout=0`: no idle kick. The client has no AFK limiter: the bridge forces the frame limit to NONE (`throttle_reason` in `/health`).
-- Client heap is `-Xms512M -Xmx5G` (`EXTRA_JVM` in `client/make_launch_cmd.py`). RSS of the whole client tree is sampled to `run/logs/client-rss.log`; check it for growth.
+- Client heap is `-Xms500M -Xmx2560M` (`EXTRA_JVM` in `client/make_launch_cmd.py`). RSS of the whole client tree is sampled to `run/logs/client-rss.log`; check it for growth.
 - Paper rotates its own logs in the server directory (`logs/`).
 
 ## Reset

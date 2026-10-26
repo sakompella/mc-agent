@@ -10,9 +10,11 @@ The hidden client should use little CPU while giving the model fresh frames, and
 
 ## Decision
 
-30 FPS cap, VSync off, render and simulation distance 6, `-Xms512M -Xmx5G`, and a vertical field of view of 90 (the game's default is 70; most players use about 90, which shows more of the ground and the sides).
+30 FPS cap, VSync off, render and simulation distance 6, `-Xms500M -Xmx2560M`, and a vertical field of view of 90 (the game's default is 70; most players use about 90, which shows more of the ground and the sides).
 
 The field of view is `fov:0.5` in `client/options.template.txt` (the file stores (fov - 70) / 40). `liveeval/scene.py` holds the same number as `VERTICAL_FOV`, and the evaluator's camera (`spatial_labels`, the scenes' in-view test) derives from it.
+
+The client heap uses 500 MiB initially and at most 2560 MiB, after the user requested a smaller starting point on 2026-10-26. These are heap bounds, not process RSS bounds. The capacity check in `docs/results/2026-10-26-clients-capacity.md` found no failure with this heap in short camera-motion runs. It does not establish a long-session memory limit. Render and simulation distance stay 6. The multiplayer server controls simulation; lowering this client option does not reduce server simulation work.
 
 ## Consequences
 

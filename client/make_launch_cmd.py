@@ -20,8 +20,8 @@ JAVA = Path.home() / "Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/H
 VERSION = "fabric-1.21.11-0.19.5"
 OS, ARCH = "osx", "arm64"
 EXTRA_JVM = [
-    "-Xms512M",
-    "-Xmx5G",
+    "-Xms500M",
+    "-Xmx2560M",
     f"-Xlog:gc*:file={CLIENT.parent}/run/logs/client-gc.log:time,uptime,level,tags:filecount=3,filesize=10m",
 ]
 
