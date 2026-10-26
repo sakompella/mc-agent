@@ -26,7 +26,8 @@ def random_moments(rng: random.Random) -> list[dict]:
         moments.append({"kind": "words", "at": at, "text": "next", "thinking": ""})
         for i in range(rng.randint(0, 3)):
             end = at + rng.randint(1, 5_000)
-            moments.append({"kind": "tool", "at": at, "end": end, "name": "bash", "args": {"command": f"bun run {i}.ts"}, "ok": True, "result": "exit code 0"})
+            command = "\n".join(f"bun run {i}.ts" for _ in range(rng.choice([1, 1, 3, 4, 9])))
+            moments.append({"kind": "tool", "id": f"t{len(moments)}", "at": at, "end": end, "name": "bash", "args": {"command": command}, "ok": True, "result": "exit code 0"})
             if rng.random() < 0.3:
                 moments.append({"kind": "bash", "at": at + 1, "end": end, "id": len(moments), "command": "x", "mode": "waited", "span": "s", "status": "exit 0", "tail": "", "output": None})
         if rng.random() < 0.2:
@@ -63,16 +64,12 @@ def snapshot(arrivals: list[tuple[int, int, dict]], rng_lags: dict[int, int], no
 
 
 class WindowTest(unittest.TestCase):
-    def test_an_intent_line_covers_ten_tool_calls_and_thirty_seconds_and_a_finished_run_leaves_no_call_out(self) -> None:
+    def test_each_call_with_enough_code_gets_one_line_and_no_other_call_does(self) -> None:
         for seed in range(CASES):
-            line = summaries.timeline(run_of(random_moments(random.Random(seed)), running=False))
-            found = summaries.intent_windows(line, START)
-            calls = [e.at for e in line.entries if e.call]
-            self.assertEqual([w.start for w in found], [START, *[w.end for w in found]][: len(found)])
-            for window in found[:-1]:
-                self.assertGreaterEqual(len([at for at in calls if window.start < at <= window.end]), summaries.INTENT_CALLS)
-                self.assertGreaterEqual(window.end - window.start, summaries.INTENT_MS)
-            self.assertTrue(all(found and at <= found[-1].end for at in calls), f"seed {seed}")
+            moments = random_moments(random.Random(seed))
+            line = summaries.timeline(run_of(moments, running=False))
+            long = [m["id"] for m in moments if m["kind"] == "tool" and m["args"]["command"].count("\n") + 1 >= summaries.CALL_LINES]
+            self.assertEqual(sorted(call.id for call in line.calls), sorted(long), f"seed {seed}")
 
     def test_story_paragraphs_come_at_most_once_a_minute_at_least_every_three_minutes_of_activity_and_never_for_idle_time(self) -> None:
         for seed in range(CASES):
@@ -88,12 +85,12 @@ class WindowTest(unittest.TestCase):
 
 def usable(body: dict) -> summaries.Reply:
     kind = body["text"]["format"]["name"]
-    answer = {"paragraph": f"Story {summaries.key(body)[:8]}."} if kind == "story" else {"intent": f"Intent {summaries.key(body)[:8]}.", "files": [{"path": "note.txt", "intent": "A note."}, {"path": "invented.ts", "intent": "x"}]}
+    answer = {"paragraph": f"Story {summaries.key(body)[:8]}."} if kind == "story" else {"line": f"Call {summaries.key(body)[:8]}."}
     return {"output": json.dumps(answer), "inputTokens": 100, "outputTokens": 10}
 
 
 def shown(view: summaries.Summaries) -> set[tuple]:
-    return {(s["kind"], s["start"], s["end"], s["text"]) for s in view["intents"] + view["stories"]}
+    return {("call", c["call"], c["text"]) for c in view["calls"]} | {("story", s["start"], s["end"], s["text"]) for s in view["stories"]}
 
 
 class SummarizerTest(unittest.TestCase):
@@ -127,13 +124,12 @@ class SummarizerTest(unittest.TestCase):
         run = records.read_run(run_dir, eval_dir)
         before = set(run_dir.rglob("*"))
         view = self.settle(self.summarizer(self.asking()), run)
-        self.assertEqual((len(view["intents"]), len(view["stories"]), view["spend"]), (1, 1, {"calls": 2, "inputTokens": 200, "outputTokens": 20}))
-        self.assertEqual(view["intents"][0]["files"], [{"path": "note.txt", "intent": "A note."}])
-        self.assertEqual((view["intents"][0]["links"]["bash"], view["intents"][0]["links"]["files"]), ([1, 2], ["note.txt"]))
+        self.assertEqual((len(view["calls"]), len(view["stories"]), view["spend"]), (1, 1, {"calls": 2, "inputTokens": 200, "outputTokens": 20}))
+        self.assertEqual((view["calls"][0]["call"], view["stories"][0]["links"]["bash"]), ("p1.2", [1, 2]))
         self.assertEqual(set(run_dir.rglob("*")), before)
         self.assertEqual(list((self.root / "summaries").iterdir()), [self.root / "summaries" / f"{run['id']}.json"])
         again = self.summarizer(self.asking()).view(run)
-        self.assertEqual((len(self.calls), again["pending"], again["intents"]), (2, 0, view["intents"]))
+        self.assertEqual((len(self.calls), again["pending"], again["calls"]), (2, 0, view["calls"]))
 
     def test_a_live_runs_summaries_never_change_however_its_record_sources_arrive(self) -> None:
         for seed in range(LIVE_CASES):
@@ -200,19 +196,19 @@ class SummarizerTest(unittest.TestCase):
         run_dir, eval_dir = make_bash_run(self.root)
         run = records.read_run(run_dir, eval_dir)
         view = self.settle(self.summarizer(self.asking(lambda body: {"output": "{not json", "inputTokens": 50, "outputTokens": 5})), run)
-        self.assertEqual((view["spend"], view["intents"]), ({"calls": 1, "inputTokens": 50, "outputTokens": 5}, []))
+        self.assertEqual((view["spend"], view["calls"]), ({"calls": 1, "inputTokens": 50, "outputTokens": 5}, []))
         self.assertIn("unusable answer", view["error"] or "")
         cache = json.loads((self.root / "summaries" / f"{run['id']}.json").read_text())
         self.assertEqual(cache["answers"], {})
         (self.root / "summaries" / f"{run['id']}.json").unlink()
         view = self.settle(self.summarizer(self.asking(lambda body: {"output": None, "inputTokens": None, "outputTokens": None})), run)
-        self.assertGreater(view["spend"]["inputTokens"], 1_000)
+        first = summaries.request("call", summaries.timeline(run).calls[0].evidence)
+        self.assertEqual(view["spend"]["inputTokens"], summaries.estimate(first))
 
     def test_failed_calls_count_towards_the_cap_until_no_call_can_start(self) -> None:
         run_dir, eval_dir = make_bash_run(self.root)
         run = records.read_run(run_dir, eval_dir)
-        bodies = json.loads(json.dumps(summaries.request("intent", "x" * 3_000)))
-        cap = summaries.estimate(bodies) + 200
+        cap = summaries.estimate(summaries.request("call", summaries.timeline(run).calls[0].evidence)) + 200
 
         def refuse(body: dict) -> summaries.Reply:
             raise OSError("the endpoint is down")
