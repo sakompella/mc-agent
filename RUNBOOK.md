@@ -116,7 +116,7 @@ A read-only page per programming-agent run, live or replayed, for the user, with
 ```sh
 cd ~/lamo/mc-agent-tampering
 XDG_RUNTIME_DIR=/run/user/1000 systemd-run --user --unit=lamo-stand --working-directory="$PWD" \
-  nix develop --command python3 run-viewer/server.py --host 127.0.0.1 --host "$(tailscale ip -4)"
+  nix develop --command bun run-viewer/src/server/main.ts --host 127.0.0.1 --host "$(tailscale ip -4)"
 XDG_RUNTIME_DIR=/run/user/1000 systemctl --user status lamo-stand      # journalctl --user -u lamo-stand for its log
 XDG_RUNTIME_DIR=/run/user/1000 systemctl --user stop lamo-stand        # before starting it again after a pull
 ```

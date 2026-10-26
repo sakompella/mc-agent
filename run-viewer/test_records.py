@@ -1,7 +1,6 @@
 import base64
 import json
 import os
-import re
 import sqlite3
 import tempfile
 import threading
@@ -419,16 +418,6 @@ class ServerTest(unittest.TestCase):
         with (self.root / "runs" / self.run_dir.name / "client-frames" / "index.jsonl").open("a") as index:
             index.write(json.dumps({"at": START + 9_000, "file": f"{START + 9_000}.jpg"}) + "\n")
         self.assertEqual(self.get(path, {"If-None-Match": tag})[0], 200)
-
-    def test_each_page_script_it_loads_is_served(self) -> None:
-        for page in ("/", "/heatmap"):
-            html = self.get(page)[2].decode()
-            scripts = re.findall(r'<script type="module" src="([^"]+)">', html)
-            self.assertTrue(scripts, page)
-            for script in scripts:
-                status, headers, body = self.get(script)
-                self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
-                self.assertIn(b"getElementById", body)
 
     def test_frames_are_served_as_png_and_nothing_outside_the_runs_is(self) -> None:
         status, headers, body = self.get(f"/api/runs/{self.run_dir.name}/frames/{records.blob_name(FRAME)}")

@@ -5,6 +5,7 @@ import { Option } from "effect";
 import { Scene, Story } from "foldkit/test";
 import { type Model as AppModel, update as appUpdate, view as appView } from "../../src/app/main.ts";
 import { bodyOf, type Choice, choiceOf, enter, init, LoadReports, Message, type Model, SaveDecision, select, ShowChoice, update, VERDICTS, type Verdict } from "../../src/app/page/papercuts/main.ts";
+import { init as heatmapPageInit } from "../../src/app/page/heatmap/main.ts";
 import { init as runPageInit } from "../../src/app/page/run/main.ts";
 import { AppRoute } from "../../src/app/route.ts";
 import type { Papercut } from "../../src/wire.ts";
@@ -132,6 +133,7 @@ const shell = (page: Model): AppModel => ({
 	visible: true,
 	runPage: runPageInit,
 	papercutsPage: page,
+	heatmapPage: heatmapPageInit,
 });
 
 test("the page lists the reports, links each time to its run at that moment and opens a form to decide one", () => {

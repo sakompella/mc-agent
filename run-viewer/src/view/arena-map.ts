@@ -1,6 +1,6 @@
 // A plain top-down grid of block coordinates for the run viewer's evaluator maps: x grows east (right), z grows south (down).
 import { Canvas } from 'foldkit';
-import type { Region } from '../run.ts';
+import type { Region } from '../wire.ts';
 
 const LABEL_EVERY = 8, MIN_SPAN = 16, LABEL_PX = 28;
 

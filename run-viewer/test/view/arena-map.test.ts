@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import * as hegel from '@hegeldev/hegel';
 import * as gs from '@hegeldev/hegel/generators';
 import { bounds, stillAt } from '../../src/view/arena-map.ts';
-import type { Region } from '../../src/run.ts';
+import type { Region } from '../../src/wire.ts';
 
 const coordinate = gs.integers({ minValue: -30_000_000, maxValue: 30_000_000 });
 

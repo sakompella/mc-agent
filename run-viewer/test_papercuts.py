@@ -141,6 +141,3 @@ class PapercutsTest(unittest.TestCase):
         self.decide(self.items()[0]["id"])
         self.assertFalse(any(path.name == "decisions.jsonl" for path in (self.root / "programming-runs").rglob("*")))
         self.assertEqual(set(json.loads(self.log.read_text())), {"report", "decision", "reason", "evidence", "commit", "at"})
-
-    def test_the_page_is_served(self) -> None:
-        self.assertEqual(self.request("/papercuts")[0], 200)

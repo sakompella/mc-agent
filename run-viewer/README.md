@@ -37,25 +37,18 @@ The list beside the map has a row per chosen run, newest first: its task and sce
 
 **map of** puts BlueMap's top-down render of a set's world under the heat (default: the set the world's newest run played on), with **opacity**: the set's arena map for the arena, its task map for a template. It is the world as it is now, not as it was in a run: the evaluator rebuilds the arena for each run, and puts a template back into the task world before each bench run, so the task map shows whichever template the set last put back. The page says which, and warns when it is not the world shown. The server reads the set's maps, `$MC_SERVER_DIR/server/bluemap/web/maps/arena` and `.../maps/task` (RUNBOOK.md, "BlueMap for Aditya and outer-loop agents"), and only for sets whose server runs on this host. It serves each map's `settings.json` and its low-res tiles at LOD 1 at `/api/sets/<set>/maps/<arena|task>/settings.json` and `.../tiles/1/x<tx>/z<tz>.png`, one pixel a block: tile (tx, tz) pixel (px, pz) is block (tx · size + px, tz · size + pz), with the size from `lowres.tileSize`. A tile is size + 1 pixels wide and twice that tall, the colours above each block's height and block light. The page shades each block by its height against its east and south neighbours, as BlueMap's own low-res view does in daylight. The arena's stone floor (x 880 to 920, z 90 to 140) lands on those blocks of the grid.
 
-`server.py` still serves the old heatmap page, every world on one grid with the arena map at `/api/sets/<set>/map/`, until the TypeScript server replaces it.
-
 ## Run it
 
 ```sh
 nix develop
-python3 run-viewer/server.py --host 127.0.0.1 --host "$(tailscale ip -4)"   # http://<address>:8771/
+bun run-viewer/src/server/main.ts --host 127.0.0.1 --host "$(tailscale ip -4)"   # http://<address>:8771/
 ```
 
-The TypeScript server in `src/server/` (Effect on Bun) answers the same routes with the same flags and replaces `server.py` once the pages move to it:
+The server in `src/server/` is Effect on Bun. `server.py` and the Python readers beside it serve the API only, as the reference `bun tools/src/compare/cli.ts viewer` checks the TypeScript server against (`tools/src/compare/README.md`); they serve no page, and go when that stage of the comparison is retired.
 
-```sh
-nix develop
-bun run-viewer/src/server/main.ts --host 127.0.0.1 --port 8771
-```
+It reads records through the sandbox's parsers (`sandbox/src/records.ts`) and evaluator rows through `@lamo/liveeval/run-record`. A run from before the REPL was removed is not listed and answers 404 naming the tag `repl-era-readers-final`, whose readers open it; an evaluator row those parsers refuse is left out of the heatmap.
 
-It reads records through the sandbox's parsers (`sandbox/src/records.ts`) and evaluator rows through `@lamo/liveeval/run-record`. A run from before the REPL was removed is not listed and answers 404 naming the tag `repl-era-readers-final`, whose readers open it; an evaluator row those parsers refuse is left out of the heatmap. `bun tools/src/compare/cli.ts viewer` compares it with `server.py` over the log roots (`tools/src/compare/README.md`).
-
-`--runs-root` (default `logs/programming-runs`) and `--evals-root` (default `logs/runs`) point either server elsewhere. The server opens the session store and the sets' BlueMap maps read-only and writes only the summaries' cache (below) and the papercut decision log ("Papercuts").
+`--runs-root` (default `logs/programming-runs`) and `--evals-root` (default `logs/runs`) point the server elsewhere. The server opens the session store and the sets' BlueMap maps read-only and writes only the summaries' cache (below) and the papercut decision log ("Papercuts").
 
 The pages' scripts are strict TypeScript in `src/`: `app/entry.ts`, a Foldkit app with the run list, the run page, the papercuts page and the heatmap (`app/route.ts` reads the URL, `app/page/run/`, `app/page/papercuts/` and `app/page/heatmap/` hold each page's Model, update and view). `src/view/` holds the pure code they share: the step list, the timeline's scale, the path's placement, code highlighting and the JSON tree. The server bundles them with `bun build` when it starts and serves them from memory, so it needs `bun` on its `PATH` (`nix develop` has it) and a restart picks up a change. Nothing built is committed. RUNBOOK.md, "Run viewer", starts it as a service on server-box.
 
@@ -84,7 +77,7 @@ Each answer is cached by the hash of its request in `--summaries-root` (default 
 | client frames | `logs/runs/<run id>/client-frames/index.jsonl`, at the client's capture time |
 | positions, deaths (path and heatmap) | the evaluator's `server.jsonl` (`docs/LOGS.md`): the plugin's tick samples and death events for the run's player, put on the run's clock with `result.json`'s `server.clock_offset_s` |
 
-In `server.py`, runs from before the REPL was removed (2026-10-24) still load but read wrong (the TypeScript server refuses them, under "Run it"): a `repl_eval` shows as an unknown tool call and a `view_image` as a plain call. Check out the tag `repl-era-readers-final` to view them.
+`server.py` still loads runs from before the REPL was removed (2026-10-24) but reads them wrong (the TypeScript server refuses them, under "Run it"): a `repl_eval` shows as an unknown tool call and a `view_image` as a plain call. Check out the tag `repl-era-readers-final` to view them.
 
 The trace names an observation's frame but not its blob, so a frame's time is its blob's modification time. The broker writes the blob as it observes the frame, and writes it again when the frame is shown to a model, so a frame later looked at appears only at the look. A copy of the records that does not keep modification times loses the observed frames' times.
 

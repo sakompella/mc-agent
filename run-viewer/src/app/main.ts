@@ -119,7 +119,7 @@ const foldPapercutsPage = Update.foldChild({
 });
 
 /** Arriving at a route: the run, papercuts and heatmap pages open what the URL names. */
-const enter = (model: Model, route: AppRoute, href: string): Return => {
+const enter = (model: Model, route: AppRoute): Return => {
 	const routed = modifyFields(model, { route: () => route });
 
 	return AppRoute.match<Return>(route, {
@@ -137,7 +137,7 @@ export const update = (model: Model, message: Message): Return =>
 				Internal: ({ url }) => ({ model, commands: [Navigate({ url: urlToString(url) })] }),
 				External: ({ href }) => ({ model, commands: [LoadPage({ href })] }),
 			}),
-		ChangedUrl: ({ url }) => enter(model, urlToAppRoute(url), urlToString(url)),
+		ChangedUrl: ({ url }) => enter(model, urlToAppRoute(url)),
 		CompletedNavigation: () => ({ model }),
 		LoadedSets: ({ sets }) => ({ model: modifyFields(model, { sets: () => sets }) }),
 		FailedSets: () => ({ model }),
@@ -152,7 +152,7 @@ export const update = (model: Model, message: Message): Return =>
 // INIT
 
 export const init: Runtime.RoutingApplicationInit<Model, Message> = (url) => {
-	const first = enter({ route: AppRoute.NotFound({ path: "" }), sets: [], live: [], visible: true, runPage: RunPage.init, papercutsPage: PapercutsPage.init, heatmapPage: HeatmapPage.init }, urlToAppRoute(url), urlToString(url));
+	const first = enter({ route: AppRoute.NotFound({ path: "" }), sets: [], live: [], visible: true, runPage: RunPage.init, papercutsPage: PapercutsPage.init, heatmapPage: HeatmapPage.init }, urlToAppRoute(url));
 
 	return { model: first.model, commands: [...(first.commands ?? []), LoadSets()] };
 };
