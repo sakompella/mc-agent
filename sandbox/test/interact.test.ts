@@ -132,7 +132,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 		expect(await sdk.core.gui.click({ target: { x: 0.5, y: 0.7 }, screen: id })).toEqual(Result.err({ kind: "ScreenNotClickable", phase: "application" }));
 		expect(await sdk.core.gui.click({ target: { group: "hotbar", index: 0 }, screen: id })).toMatchObject({ status: "error" });
 		expect(run.world.clicks.length).toBe(clicks);
-		expect(await sdk.core.gui.click({ target: { x: 0.5, y: 0.53 }, screen: id })).toMatchObject({ status: "ok" });
+		expect(await sdk.core.gui.click({ target: { x: 0.5, y: 0.59 }, screen: id })).toMatchObject({ status: "ok" });
 		expect(run.world.clicks.length).toBe(clicks + 1);
 	});
 

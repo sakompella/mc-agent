@@ -63,6 +63,13 @@ class Exported(AgentSandbox):
         stats = json.loads((self.job / "result.json").read_text())["stats"]
         self.assertEqual((stats["n_completed_trials"], stats["n_errored_trials"], stats["evals"]["programming__claude-opus-5-5__early_game"]["metrics"]), (4, 2, [{"mean": (1 + 0) / 2}]))
 
+    def test_a_run_whose_client_options_changed_is_an_errored_trial_of_its_own_kind_naming_the_settings(self):
+        self.edit("agent", lambda record: record["validity"].update(status="options-changed", client_options_changed=["guiScale", "key_key.use"]))
+        self.export()
+        self.assertFalse((self.job / "agent" / "verifier" / "reward.json").exists())
+        info = self.trial("agent")["exception_info"]
+        self.assertEqual((info["exception_type"], info["exception_message"]), ("ClientOptionsChanged", "client options changed from the template or from before the run: guiScale, key_key.use"))
+
     def test_the_agents_own_logs_are_copied_only_when_asked(self):
         self.export()
         self.assertEqual(list((self.job / "agent" / "agent").iterdir()), [])

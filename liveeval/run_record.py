@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict, cast
 
-from liveeval import client_frames, code_metrics, run
+from liveeval import client_frames, client_options, code_metrics, run
 
 SCHEMA_VERSION: Literal[1] = 1
 FILE = "run.json"
@@ -477,6 +477,7 @@ def result(record: Scored) -> dict:
         "paused_s": validity["paused_s"],
         "unresumed_wait": validity["unresumed_wait"],
         "client_options_changed": validity["client_options_changed"],
+        **({"client_options_restore": client_options.RESTORE} if validity["client_options_changed"] else {}),
         **{key: verifier[key] for key in ("end", "done", "time_to_done_s", "milestones", "deaths", "region", "left_region", "left_region_s", "reach", "bench") if key in verifier},
         **({"interventions": record["interventions"]} if "interventions" in record else {}),
         "server": record["recordings"]["server"],

@@ -24,7 +24,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from liveeval import run, run_record
+from liveeval import client_options, run, run_record
 from liveeval.run_record import RunRecord
 
 HARBOR_VERSION = "0.24.0"  # the release the export is checked against
@@ -33,6 +33,7 @@ MARK = ".liveeval-harbor-export"  # in a job directory this command wrote, which
 RECORD = "record.json"  # in artifacts/: the fields of run.json that `exported` keeps
 RAW_LOGS = ("agent_manifest", "trace", "conversation", "papercuts", "rate_limits")  # copied to agent/ with --include-raw
 RATE_LIMITED = "ApiRateLimitError"  # Harbor's exception for a refused model call: a rate-limited run is an errored trial with no reward
+OPTIONS_CHANGED = "ClientOptionsChanged"  # a run whose client's guarded options differ from the template: an errored trial with no reward, not a model refusal
 HOSTNAME = re.compile(r"[A-Za-z][A-Za-z0-9-]{1,62}\Z")
 HUMAN_ENVIRONMENT = "none: a human played at a Minecraft client"  # Harbor has no environment type for that, so a human trial names none and Harbor reads its default
 LABELS = ("programming", "human")  # labels shown as they are; any other is the operator's own text, shown as its digest
@@ -153,7 +154,7 @@ def exported(record: RunRecord, raw: bool = False) -> dict[str, Any]:
     return projection | {
         "verifier": pick(verifier, "end", "done", "time_to_done_s", "run_s", "deaths", "region", "left_region", "left_region_s")
         | {"rewards": scalars(verifier["rewards"]), "milestones": scalars(verifier["milestones"])},
-        "validity": pick(validity, "status", "paused_s", "unresumed_wait", "rate_limited_calls") | {"agent_outcome": validity["agent_outcome"] if validity["agent_outcome"] in (None, *AGENT_OUTCOMES) else "other"},
+        "validity": pick(validity, "status", "paused_s", "unresumed_wait", "rate_limited_calls") | {"client_options_changed": names(validity.get("client_options_changed", [])), "agent_outcome": validity["agent_outcome"] if validity["agent_outcome"] in (None, *AGENT_OUTCOMES) else "other"},
         "usage": None
         if usage is None
         else pick(usage, "cost_usd", "mind_turns", "inputs_applied", "inputs_refused", "papercuts")
@@ -182,6 +183,8 @@ def valid(shown: dict[str, Any]) -> bool:
 def exception_info(shown: dict[str, Any]) -> dict[str, object] | None:
     if shown["outcome"] == "failed":
         kind, message = shown["failure"]["type"], shown["failure"]["message"]
+    elif not valid(shown) and shown["validity"]["status"] == client_options.STATUS:
+        kind, message = OPTIONS_CHANGED, f"client options changed from the template or from before the run: {', '.join(shown['validity']['client_options_changed'])}"
     elif not valid(shown):
         validity = shown["validity"]
         kind, message = RATE_LIMITED, f"{validity['status']}: {validity['rate_limited_calls']} refused model calls, agent outcome {validity['agent_outcome']}, unresumed wait {validity['unresumed_wait']}"

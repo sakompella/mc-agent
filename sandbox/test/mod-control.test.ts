@@ -202,6 +202,19 @@ test("status accepts transient tap keys and exposes only held BridgeKeys", async
 	}
 });
 
+test.each(["stale-screen", "screen-not-clickable"])("a click the mod rejected as %s is read from the status with that reason", async (reason) => {
+	const receipt = { boot: "boot", nowMs: 1234, commandId: "click", duplicate: false, result: "admitted", seq: 1 };
+	const commands = [{ receipt, state: "rejected", reason, endedAtMs: 1234 }];
+
+	const port = new BridgePort({ baseUrl: "http://mod", token: "test", clock: systemClock, fetch: async () => Response.json({ boot: "boot", nowMs: 1234, generation: 1, commands, heldKeys: [] }) });
+
+	try {
+		expect((await port.status(controlSessionId("test"))).unwrap().commands).toEqual([{ commandId: commandId("click"), state: "rejected", reason, endedAt: bridgeInstant(1234) }]);
+	} finally {
+		await port.close();
+	}
+});
+
 test("concurrent hold and pulse use one ordered sender without status reads", async () => {
 	let unblock: () => void = () => undefined;
 	const blocked = new Promise<void>((resolve) => { unblock = resolve; });

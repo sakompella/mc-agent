@@ -95,6 +95,7 @@ An export may leave this machine, so it names no host, address, user or absolute
 | `agent` label, models, switches, frame size, flags, commit and hashes; `description.agent` | `config.agent.kwargs` (`settings` for the description's part) |
 | `verifier.rewards` of a valid scored run | `verifier_result.rewards`, `verifier/reward.json` |
 | a `rate-limited` run | `exception_info` of type `ApiRateLimitError`, no `verifier_result` |
+| an `options-changed` run | `exception_info` of type `ClientOptionsChanged` naming the settings, no `verifier_result` |
 | `outcome: failed`, `failure` | `exception_info` (`exception_type`, `exception_message`; no traceback), no `agent_result` |
 | `usage.tokens` | `agent_result.n_input_tokens` (input + cache reads + cache writes), `n_cache_tokens` (cache reads), `n_output_tokens`; cache writes also in `metadata` |
 | `usage.cost_usd` | `agent_result.cost_usd` |

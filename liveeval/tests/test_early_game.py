@@ -289,6 +289,16 @@ class ClientOptions(Sandbox):
         record = json.loads((Path(result["run_dir"]) / "run.json").read_text())
         self.assertEqual((record["validity"]["status"], record["validity"]["client_options_changed"]), ("options-changed", ["key_key.use", "renderDistance"]))
 
+    def test_the_next_run_on_a_client_a_run_changed_is_not_comparable_either_and_the_result_says_how_to_restore_it(self):
+        path = self.write_options()
+        first = self.play_changing(path, path.read_text().replace("guiScale:0", "guiScale:4"))
+        self.assertEqual(first["client_options_restore"], client_options.RESTORE)
+        second, _ = self.play("table", Human(HUMAN), TABLE_RUN, run_id="second")
+        self.assertEqual((second["status"], second["client_options_changed"], second["client_options_restore"]), ("options-changed", ["guiScale"], client_options.RESTORE))
+        path.write_text(path.read_text().replace("guiScale:4", "guiScale:0"))
+        third, _ = self.play("table", Human(HUMAN), TABLE_RUN, run_id="third")
+        self.assertEqual((third["status"], third["client_options_changed"], "client_options_restore" in third), ("ok", [], False))
+
     def test_a_setting_the_run_does_not_guard_may_change(self):
         path = self.write_options()
         result = self.play_changing(path, path.read_text().replace("maxFps:30", "maxFps:60"))

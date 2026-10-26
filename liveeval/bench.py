@@ -303,7 +303,7 @@ def run_bench(task: BenchTask, run_seed: int, contestant: Contestant, template: 
             run_dir.mkdir(parents=True)
             started_at = run_record.utc_now()
             server_facts, client_facts = early_game.server_versions(rcon), contestant.client()
-            options_before = client_options.read(options_file)
+            options_before = client_options.expected(run.SET.name)
             write_description()
             take_down(rcon)
             run.write_atomic(WORLD_RECORD, json.dumps({"world": worlds.WORLD, "run_dir": str(run_dir)}))

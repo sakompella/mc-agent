@@ -28,7 +28,7 @@ const FLASH_MS = 300;
 const MAX_HEALTH = 20;
 
 /** The death screen's Respawn button, as fractions of the frame. */
-const RESPAWN_BUTTON = { left: 0.35, right: 0.65, top: 0.5, bottom: 0.56 };
+const RESPAWN_BUTTON = { left: 0.35, right: 0.65, top: 0.55, bottom: 0.63 };
 
 export type WorldOptions = {
 	/** The client respawns the agent after this long on the death screen. Null leaves the death screen up until a respawn tap. */

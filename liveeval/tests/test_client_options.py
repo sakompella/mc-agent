@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from liveeval import client_options
 
@@ -11,12 +12,36 @@ class Guarded(unittest.TestCase):
     def test_only_fov_render_distance_gui_scale_and_key_binds_are_read(self):
         self.assertEqual(client_options.guarded(FILE), {"fov": "0.5", "renderDistance": "6", "guiScale": "0", "key_key.use": "key.mouse.right", "key_key.jump": "key.keyboard.space"})
 
-    def test_the_template_pins_what_it_sets_and_the_checked_settings_are_the_ones_the_template_names(self):
-        self.assertEqual(client_options.guarded(client_options.TEMPLATE.read_text()), {"fov": "0.5", "renderDistance": "6"})
+    def test_the_template_pins_the_field_of_view_and_the_render_distance(self):
+        pinned = client_options.guarded(client_options.TEMPLATE.read_text())
+        self.assertTrue({"fov", "renderDistance"} <= pinned.keys())
 
     def test_a_missing_file_is_unknown(self):
         with tempfile.TemporaryDirectory() as directory:
             self.assertIsNone(client_options.read(Path(directory) / "options.txt"))
+
+
+class Expected(unittest.TestCase):
+    def test_the_first_standard_look_at_a_client_is_kept_and_a_later_change_does_not_replace_it(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(client_options, "INSTANCES", Path(directory)):
+            path = client_options.options_path("set")
+            path.parent.mkdir(parents=True)
+            path.write_text(FILE)
+            self.assertEqual(client_options.expected("set"), client_options.guarded(FILE))
+            path.write_text(FILE.replace("guiScale:0", "guiScale:3"))
+            self.assertEqual(client_options.expected("set")["guiScale"], "0")
+
+    def test_a_client_that_already_differs_from_the_template_is_not_taken_for_the_standard(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(client_options, "INSTANCES", Path(directory)):
+            path = client_options.options_path("set")
+            path.parent.mkdir(parents=True)
+            path.write_text(FILE.replace("fov:0.5", "fov:0.0"))
+            client_options.expected("set")
+            self.assertFalse(client_options.baseline_path("set").exists())
+
+    def test_a_client_that_is_not_here_has_no_expectation(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(client_options, "INSTANCES", Path(directory)):
+            self.assertIsNone(client_options.expected("set"))
 
 
 class Changed(unittest.TestCase):

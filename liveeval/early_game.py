@@ -434,7 +434,7 @@ def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, secon
             run_dir.mkdir(parents=True)
             started_at = run_record.utc_now()
             server_facts, client_facts = server_versions(rcon), contestant.client()
-            options_before = client_options.read(options_file)
+            options_before = client_options.expected(run.SET.name)
             write_description()
             run.save_world(rcon, region=REGION, shell=True)
             rcon.command("scoreboard objectives add deaths deathCount")

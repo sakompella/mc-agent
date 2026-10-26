@@ -341,7 +341,7 @@ object Lamo : ClientModInitializer {
         return null
     }
 
-    /** The death screen adds its way back into the game (Respawn; Spectate in hardcore) before its Title Screen button. */
+    /** The death screen's `init` adds its way back into the game (Respawn; Spectate in hardcore) before its Title Screen button, so the first button is the one to press (checked on 1.21.11). */
     private fun firstButtonBounds(screen: Screen): ScreenRect? =
         screen.children().filterIsInstance<Button>().firstOrNull()
             ?.let { ScreenRect(it.x.toDouble(), it.y.toDouble(), (it.x + it.width).toDouble(), (it.y + it.height).toDouble()) }
