@@ -1,6 +1,6 @@
 """One command makes a server directory from git plus run/site.env. These tests run the real server/setup_server.py,
 server/run.sh setup and tools/mc.sh sync-server against temporary directories, with fake curl, uname, sha256 tools, gradlew,
-systemctl and ssh. No Java starts, no network, and nothing in this checkout's server/ is written."""
+and ssh. No Java starts, no network, and nothing in this checkout's server/ is written."""
 
 import contextlib
 import importlib.util
@@ -242,7 +242,7 @@ class RunShStartTests(RunShCase):
     def start(self, after_exit=lambda caller_pgid: None, java_home: bool = True, fresh: bool = False) -> subprocess.CompletedProcess:
         """run.sh start as the last command of a caller with its own process group; after_exit gets that group's id."""
         env = self.env(JAVA_HOME=str(self.tmp / "jdk")) if java_home else {k: v for k, v in self.env().items() if k != "JAVA_HOME"}
-        caller = subprocess.Popen(["bash", str(REPO / "server" / "run.sh"), "start", "paper", *(["--fresh"] if fresh else [])], env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        caller = subprocess.Popen(["bash", str(REPO / "server" / "run.sh"), "start", *(["--fresh"] if fresh else [])], env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         out, err = caller.communicate()
         after_exit(caller.pid)
         return subprocess.CompletedProcess(caller.args, caller.returncode, out, err)
@@ -294,7 +294,12 @@ class RunShStartTests(RunShCase):
         self.addCleanup(self.stop_server)
         self.assertEqual(self.start().returncode, 0)
         self.assertTrue(self.wait_for(self.java_args))
-        self.assertIn("-Dterminal.jline=false", self.java_args.read_text().split())
+        args = self.java_args.read_text().split()
+        self.assertIn("-Dterminal.jline=false", args)
+        self.assertEqual(args[args.index("-jar") + 1], "paper-1.21.11-132.jar")
+        status = subprocess.run(["bash", str(REPO / "server" / "run.sh"), "status"], env=self.env(), capture_output=True, text=True)
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertIn("variant paper", status.stdout)
 
     def test_the_server_survives_its_caller_killing_the_caller_s_process_group_right_after_start(self):
         self.addCleanup(self.stop_server)
@@ -341,13 +346,13 @@ class RunShStopTests(unittest.TestCase):
 
 class SyncServerTests(unittest.TestCase):
     """tools/mc.sh sync-server in a temporary git checkout (real scripts, fake gradlew and curl), for the local setup and, through a
-    fake ssh that runs the command in a stand-in VM home directory, for the VM setup."""
+    fake ssh that runs the command in a stand-in server home directory, for the remote setup."""
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         tmp = Path(directory.name)
-        self.root, self.home, self.bin, self.calls = tmp / "checkout", tmp / "vmhome", tmp / "bin", tmp / "calls.log"
+        self.root, self.home, self.bin, self.calls = tmp / "checkout", tmp / "serverhome", tmp / "bin", tmp / "calls.log"
         self.calls.touch()
         self.home.mkdir()
         tracked = subprocess.run(["git", "ls-files", "-z", "server"], cwd=REPO, capture_output=True, text=True, check=True).stdout.split("\0")
@@ -365,7 +370,6 @@ class SyncServerTests(unittest.TestCase):
         for tool in ("sha256sum", "shasum"):  # the pinned jar's hash for the jar, the real tool for the plugin
             real = shutil.which(tool)
             executable(self.bin / tool, f'#!/bin/sh\ncase "$*" in *paper-1.21.11*) echo "{PINNED_SHA256}  $*" ;; *CoreProtect*) echo "{COREPROTECT_SHA256}  $*" ;; *bluemap*) echo "{BLUEMAP_SHA256}  $*" ;; *) exec {real or "false"} "$@" ;; esac\n')
-        executable(self.bin / "systemctl", '#!/bin/sh\necho "systemctl $*" >> "$CALLS"\n')
         executable(self.bin / "ssh", f'#!/bin/sh\necho "ssh $*" >> "$CALLS"\nshift\ncd "{self.home}" && exec bash -c "$*"\n')
 
     def mc(self, *args: str, site_env: str = "") -> subprocess.CompletedProcess:
@@ -405,26 +409,25 @@ class SyncServerTests(unittest.TestCase):
             self.assertIn(line, written)
 
     def test_ssh_sync_server_refuses_a_directory_the_server_does_not_run(self):
-        site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@vm"\nMC_SERVER_DIR=clef-server\n'
+        site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@host"\nMC_SERVER_DIR=mc-server\n'
         done = self.mc("sync-server", "/tmp/elsewhere", site_env=site_env)
         self.assertEqual(done.returncode, 2)
-        self.assertIn("over ssh the server directory is clef-server/server", done.stderr)
+        self.assertIn("over ssh the server directory is mc-server/server", done.stderr)
         self.assertEqual(self.calls.read_text(), "")
 
     def test_ssh_sync_server_copies_the_tracked_files_and_runs_setup_there(self):
-        site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@vm"\nMC_SERVER_DIR=clef-server\nM5_SSH=other\n'
+        site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@host"\nMC_SERVER_DIR=mc-server\nM5_SSH=other\n'
         done = self.mc("sync-server", site_env=site_env)
         self.assertEqual(done.returncode, 0, done.stderr)
-        vm = self.home / "clef-server"
-        self.assertTrue(os.access(vm / "server" / "run.sh", os.X_OK))
-        self.assertTrue((vm / "bench" / "site_env.py").exists())
-        self.assertTrue((vm / "server/plugins/CoreProtect-CE-24.1.jar").exists())
-        self.assertEqual(stat.S_IMODE((vm / "run" / "site.env").stat().st_mode), 0o600)
-        self.assertEqual(set(re.findall(r"^(\w+)=", (vm / "run" / "site.env").read_text(), re.M)), set(SITE))
-        self.assertIn(f"rcon.password={SITE['MC_RCON_PASSWORD']}", (vm / "server" / "server.properties").read_text())
-        self.assertEqual((vm / "server" / "plugins" / "lamo-telemetry.jar").read_text(), "plugin-jar\n")
+        server = self.home / "mc-server"
+        self.assertTrue(os.access(server / "server" / "run.sh", os.X_OK))
+        self.assertTrue((server / "bench" / "site_env.py").exists())
+        self.assertTrue((server / "server/plugins/CoreProtect-CE-24.1.jar").exists())
+        self.assertEqual(stat.S_IMODE((server / "run" / "site.env").stat().st_mode), 0o600)
+        self.assertEqual(set(re.findall(r"^(\w+)=", (server / "run" / "site.env").read_text(), re.M)), set(SITE))
+        self.assertIn(f"rcon.password={SITE['MC_RCON_PASSWORD']}", (server / "server" / "server.properties").read_text())
+        self.assertEqual((server / "server" / "plugins" / "lamo-telemetry.jar").read_text(), "plugin-jar\n")
         self.assertFalse((self.home / ".config").exists())
-        self.assertNotIn("systemctl", self.calls.read_text())
 
     def test_sync_server_of_a_named_set_builds_its_server_from_its_own_file(self):
         set_dir = self.root.parent / "server-b"
@@ -440,14 +443,6 @@ class SyncServerTests(unittest.TestCase):
         self.assertEqual((set_dir / "server" / "plugins" / "LamoTelemetry" / "player_name.txt").read_text(), "lamo_b\n")
         self.assertFalse((self.root / "server" / "server.properties").exists())
 
-    def test_ssh_sync_server_without_a_unit_installs_none(self):
-        site_env = "".join(f"{k}={v}\n" for k, v in SITE.items()) + 'MC_SERVER_SSH="ssh user@host"\nMC_SERVER_DIR=mc-server\n'
-        done = self.mc("sync-server", site_env=site_env)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertTrue(os.access(self.home / "mc-server" / "server" / "run.sh", os.X_OK))
-        self.assertTrue((self.home / "mc-server" / "server" / "server.properties").exists())
-        self.assertFalse((self.home / ".config").exists())
-        self.assertNotIn("systemctl", self.calls.read_text())
 
 
 if __name__ == "__main__":

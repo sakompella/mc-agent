@@ -37,7 +37,6 @@ class Checkout:
         (self.root / "run" / "site.env").write_text(site_env.replace("$SERVER_DIR", str(self.server_dir)))
         executable(self.root / "server" / "run.sh", FAKE_RUN_SH)
         (self.server_dir / "server" / "logs").mkdir(parents=True)
-        (self.server_dir / "server" / ".variant").write_text("paper\n")
         (self.server_dir / "server" / "logs" / "console-paper.log").write_text("[Server thread/INFO]: Done (3.1s)!\n")
         self.bin = directory / "bin"
         for tool in ("launchctl", "curl", "ssh", "pkill"):  # a real pkill would end the live game
@@ -386,7 +385,6 @@ class MacClientHostTests(unittest.TestCase):
         result = self.checkout.mc_result("--set", "lamo_c", "status")
         self.assertIn("unreachable", result.stdout)
         self.assertTrue(any(c.startswith("curl ") and "127.0.0.1:8771/health" in c for c in self.checkout.recorded()))
-        self.assertFalse(any("client-health" in c for c in self.checkout.recorded()))
 
 if __name__ == "__main__":
     unittest.main()

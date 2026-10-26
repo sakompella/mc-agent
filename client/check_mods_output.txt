@@ -1,6 +1,0 @@
-sodium-min: 3 top-level mods, 12 incl. nested
-  OK: no missing deps or mismatches
-vulkan-min: 3 top-level mods, 25 incl. nested
-  OK: no missing deps or mismatches
-sodium-full: 16 top-level mods, 106 incl. nested
-  note (nested, Loader skips it) java 21 !~ >=25  needed by c2me-opts-natives-math

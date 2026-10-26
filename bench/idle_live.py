@@ -1,17 +1,54 @@
 #!/usr/bin/env python3
 """Sample MSPT, RSS and CPU of the running server (client connected) for a fixed time.
 
-Same windows and result shape as server_bench.py idle; does not start or stop the server.
+Samples non-overlapping 5 s tick-query windows; does not start or stop the server.
 With MC_SERVER_SSH in run/site.env, the server's pid, RSS and CPU are read on that host over ssh,
 and the result gets the TCP round-trip time from this Mac to the game port.
 Writes bench/results/<variant>-idle-<timestamp>.json.
 """
-import argparse, json, shlex, socket, statistics, subprocess, time
+import argparse, json, re, shlex, socket, statistics, subprocess, time
 from datetime import datetime
+from pathlib import Path
 
 import site_env
 from rcon import Rcon
-from server_bench import RESULTS, SERVER, WINDOW_S, cpu_seconds, parse_tick_query, rss_mb, summarize
+ROOT = Path(__file__).resolve().parent.parent
+SERVER = ROOT / "server"
+RESULTS = ROOT / "bench" / "results"
+WINDOW_S = 5
+QUERY_RE = re.compile(
+    r"Average time per tick: ([\d.]+)ms.*?P50: ([\d.]+)ms P95: ([\d.]+)ms P99: ([\d.]+)ms\. Sample: (\d+)",
+    re.S,
+)
+
+
+def parse_tick_query(text):
+    m = QUERY_RE.search(text)
+    if not m:
+        raise ValueError(f"unparseable /tick query: {text!r}")
+    avg, p50, p95, p99, n = m.groups()
+    return {"avg": float(avg), "p50": float(p50), "p95": float(p95), "p99": float(p99), "ticks": int(n)}
+
+
+def cpu_seconds(pid, prefix=()):
+    out = subprocess.run([*prefix, "ps", "-o", "time=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    parts = [float(p) for p in out.replace("-", ":").split(":")]
+    return sum(v * 60**i for i, v in enumerate(reversed(parts)))
+
+
+def rss_mb(pid, prefix=()):
+    out = subprocess.run([*prefix, "ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True).stdout
+    return int(out.strip()) / 1024
+
+
+def summarize(samples):
+    mean = lambda key: statistics.fmean(s[key] for s in samples)
+    return {
+        "mspt_avg": mean("avg"), "mspt_p50": mean("p50"), "mspt_p95": mean("p95"),
+        "mspt_p99_worst": max(s["p99"] for s in samples), "mspt_p99_mean": mean("p99"),
+        "rss_mb_max": max(s["rss_mb"] for s in samples), "cpu_pct_mean": mean("cpu_pct"),
+        "windows": len(samples),
+    }
 
 
 def tcp_rtt_ms(host, port, n=30):
@@ -31,13 +68,12 @@ def main():
     args = ap.parse_args()
     env = site_env.load()
     prefix = tuple(shlex.split(env["MC_SERVER_SSH"])) if "MC_SERVER_SSH" in env else ()
+    variant = "paper"
     if prefix:
         ask = ["cat", shlex.quote(f"{env['MC_SERVER_DIR']}/server/run.pid")]
         pid = int(subprocess.run([*prefix, *ask], capture_output=True, text=True, check=True).stdout)
-        variant = "paper"
     else:
         pid = int((SERVER / "run.pid").read_text())
-        variant = (SERVER / ".variant").read_text().strip()
     host, port = site_env.server_address()
     rtt = tcp_rtt_ms(host, port)
     samples = []

@@ -20,7 +20,7 @@ Lithium does not need it. `vulkan-min` has no Sodium: Sodium declares `breaks vu
 - `<instance>/` work dir: `mods/`, `config/`, `options.txt`. Mods are git-ignored.
 - `mods.json` mod URLs and sha512. `setup_instances.py` downloads, verifies and builds the instances.
 - `options.template.txt` shared options (854x480, FOV 90, 30 FPS, no AFK throttle, low render settings, sound 0).
-- `make_launch_cmd.py` builds the java command from the version JSONs. `launch_cmd.txt` is the template.
+- `make_launch_cmd.py` builds the java command from the version JSONs. Running it without arguments generates the ignored `launch_cmd.txt` template.
 - `check_mods.py` checks `depends`, `breaks` and `conflicts`, including nested jars.
 
 ## Launch

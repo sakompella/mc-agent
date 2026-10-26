@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# Usage: run.sh setup | start [paper|lithium|vanilla] [--fresh] | run [paper|lithium|vanilla] | stop | status
-# "setup" fetches the pinned Paper jar and writes the config (server.properties, whitelist, plugin configs) from
-# the tracked files and run/site.env; "start" and "run" do the same first. "run" stays in the foreground (for
-# systemd in the VM, or launchd); "start" detaches.
-# paper (default) runs the pinned Paper jar. lithium and vanilla run Fabric; the variant
-# picks which jars in mods-<variant>/ are symlinked into mods/.
+# Usage: run.sh setup | start [--fresh] | stop | status
+# setup fetches the pinned Paper jar and writes config from tracked files and run/site.env.
+# start does the same first, then detaches.
 # SERVER_DIR (default: this script's directory) is where the world, logs and generated files go, so a server
 # can be built somewhere else from the same checkout. The tracked inputs always come from this script's directory.
 set -euo pipefail
@@ -32,7 +29,7 @@ case $(uname -s) in
     default_java() { local home; home=$(/usr/libexec/java_home -F -v 21) && echo "$home/bin/java"; }
     default_python() { echo python3; }
     sha256() { shasum -a 256 "$1" | cut -d' ' -f1; } ;;
-  Linux)  # with Nix (server-box): the pinned nixpkgs builds; without (the VM): apt's openjdk-21-jre-headless and python3 on PATH
+  Linux)  # Use pinned Nix builds when available, otherwise tools on PATH.
     default_java() { if command -v nix >/dev/null; then pinned_nix_tool jdk21_headless java; else echo java; fi; }
     default_python() { if command -v nix >/dev/null; then pinned_nix_tool python3 python3; else echo python3; fi; }
     sha256() { sha256sum "$1" | cut -d' ' -f1; } ;;
@@ -53,9 +50,9 @@ COREPROTECT_URL=https://cdn.modrinth.com/data/Lu3KuzdV/versions/3sehX6Sg/CorePro
 BLUEMAP_JAR=bluemap-5.16-paper.jar
 BLUEMAP_SHA256=79dbaeb260532dbd56624f8bce8ab22fbca158ae4a2860b04fcceffb9e4676ca
 BLUEMAP_URL=https://cdn.modrinth.com/data/swbUV1cr/versions/Vb2ZE8bR/bluemap-5.16-paper.jar
-mkdir -p logs mods
+mkdir -p logs
 
-# Aikar's flags (https://docs.papermc.io/paper/aikars-flags). Owner chose -Xms256M instead of Xms=Xmx.
+# Aikar's flags (https://docs.papermc.io/paper/aikars-flags). The user chose -Xms256M instead of Xms=Xmx.
 AIKAR_FLAGS=(
   -Xms256M -Xmx3G -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200
   -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch
@@ -65,7 +62,6 @@ AIKAR_FLAGS=(
   -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem
   -XX:MaxTenuringThreshold=1 -Dusing.aikars.flags=https://mcflags.emc.gs -Daikars.new.flags=true
 )
-FABRIC_FLAGS=(-Xms1G -Xmx3G)
 # The server's stdin is /dev/null. With JLine on, the console then reads end-of-file again and again and prints its "> " prompt
 # each time (about 40 KB/s into the console log). Without JLine it reads System.in line by line and stops at end-of-file.
 CONSOLE_FLAGS=(-Dterminal.jline=false)
@@ -74,7 +70,7 @@ paper_sha_ok() { [[ -f $PAPER_JAR && $(sha256 "$PAPER_JAR") == "$PAPER_SHA256" ]
 
 fetch_paper() {
   paper_sha_ok && return 0
-  curl -fsSL -A "clef-minecraft/1.0 (local dev server)" -o "$PAPER_JAR" "$PAPER_URL"
+  curl -fsSL -A "mc-agent-tampering/1.0 (local dev server)" -o "$PAPER_JAR" "$PAPER_URL"
   paper_sha_ok || { rm -f "$PAPER_JAR"; echo "paper sha256 mismatch" >&2; exit 3; }
 }
 
@@ -115,35 +111,24 @@ is_running() { [[ -f $PIDFILE ]] && kill -0 "$(cat $PIDFILE)" 2>/dev/null; }
 
 case "${1:-}" in
   setup) fetch_paper; fetch_coreprotect; fetch_bluemap; render_config ;;
-  start|run)
-    variant=${2:-paper}
-    case $variant in
-      paper) fetch_paper; fetch_coreprotect; fetch_bluemap; launch_jar=$PAPER_JAR; jvm_flags=("${AIKAR_FLAGS[@]}") ;;
-      lithium|vanilla) [[ -d mods-$variant ]] || { echo "no mods-$variant" >&2; exit 2; }; launch_jar=fabric-server-launch.jar; jvm_flags=("${FABRIC_FLAGS[@]}") ;;
-      *) echo "unknown variant $variant" >&2; exit 2 ;;
-    esac
+  start)
+    [[ $# == 1 || ( $# == 2 && $2 == --fresh ) ]] || { echo "usage: $0 start [--fresh]" >&2; exit 2; }
+    fetch_paper; fetch_coreprotect; fetch_bluemap
     is_running && { echo "already running ($(cat $PIDFILE))"; exit 1; }
-    if [[ ${3:-} == --fresh || ! -f world/level.dat ]]; then archive_coreprotect; fi
-    [[ ${3:-} == --fresh ]] && rm -rf world world_nether world_the_end
+    if [[ ${2:-} == --fresh || ! -f world/level.dat ]]; then archive_coreprotect; fi
+    [[ ${2:-} == --fresh ]] && rm -rf world world_nether world_the_end
     if [[ -n ${JAVA_HOME:-} ]]; then JAVA=$JAVA_HOME/bin/java; else JAVA=$(default_java); fi
     render_config
-    find mods -mindepth 1 -maxdepth 1 -delete
-    for jar in mods-$variant/*.jar; do [[ -e $jar ]] && ln -s "../$jar" "mods/$(basename "$jar")"; done
-    echo "$variant" > .variant
-    if [[ $1 == run ]]; then
-      echo $$ > $PIDFILE  # exec keeps this pid
-      exec "$JAVA" -Djava.awt.headless=true "${CONSOLE_FLAGS[@]}" "${jvm_flags[@]}" -jar "$launch_jar" nogui < /dev/null
-    fi
-    user_scope perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$JAVA" -Djava.awt.headless=true "${CONSOLE_FLAGS[@]}" "${jvm_flags[@]}" -jar "$launch_jar" nogui \
-      > "logs/console-$variant.log" 2>&1 < /dev/null &
+    user_scope perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$JAVA" -Djava.awt.headless=true "${CONSOLE_FLAGS[@]}" "${AIKAR_FLAGS[@]}" -jar "$PAPER_JAR" nogui \
+      > "logs/console-paper.log" 2>&1 < /dev/null &
     pid=$!
     echo $pid > $PIDFILE
     # Until perl has called setsid the server is in the caller's process group, and a caller that kills its group when it
     # ends (a shell harness, after its last command) kills it there. So wait for the new group.
     until ! kill -0 $pid 2>/dev/null || [[ $(ps -o pgid= -p $pid | tr -d ' ') == "$pid" ]]; do sleep 0.05; done
     sleep 1  # a JVM that cannot launch (bad flag, no JDK) is gone by now
-    is_running || { rm -f $PIDFILE; echo "$variant server exited at start; see $SERVER_DIR/logs/console-$variant.log" >&2; exit 1; }
-    echo "started $variant pid $pid"
+    is_running || { rm -f $PIDFILE; echo "paper server exited at start; see $SERVER_DIR/logs/console-paper.log" >&2; exit 1; }
+    echo "started paper pid $pid"
     ;;
   stop)
     is_running || { echo "not running"; rm -f $PIDFILE; exit 0; }
@@ -154,7 +139,7 @@ case "${1:-}" in
     rm -f $PIDFILE; echo stopped
     ;;
   status)
-    if is_running; then echo "running pid $(cat $PIDFILE) variant $(cat .variant 2>/dev/null)"; else echo "stopped"; exit 1; fi
+    if is_running; then echo "running pid $(cat $PIDFILE) variant paper"; else echo "stopped"; exit 1; fi
     ;;
-  *) echo "usage: $0 setup | start|run [paper|lithium|vanilla] [--fresh] | stop | status" >&2; exit 2;;
+  *) echo "usage: $0 setup | start [--fresh] | stop | status" >&2; exit 2;;
 esac
