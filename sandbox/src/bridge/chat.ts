@@ -53,9 +53,6 @@ export function parseChatSent(raw: JsonValue): Result<void, BadChat> {
 	return Value.Check(WireSent, raw) ? Result.ok(undefined) : Result.err(new BadChat({ message: "POST /chat did not answer a send" }));
 }
 
-/** Whether a position is past the cursor: a new boot, or a later number in the same boot. */
-export const isAhead = (cursor: ChatCursor | null, boot: BootId, seq: number): boolean => cursor === null || cursor.boot !== boot || seq > cursor.seq;
-
 /** What a read adds to the journal, in order: a sync event, if the cursor has to jump, then the arrivals. */
 type ChatIntake = {
 	sync: { kind: "chat-start"; boot: BootId; after: number } | { kind: "chat-gap"; boot: BootId; after: number; lost: number | null } | null;

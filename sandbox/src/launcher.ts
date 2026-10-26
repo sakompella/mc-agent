@@ -4,13 +4,11 @@ import { isAbsolute, join, posix, resolve } from "node:path";
 import { Result, TaggedError, type UnhandledException } from "better-result";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
+import type { Brand } from "./bridge/ids.ts";
 import { isInside } from "./paths.ts";
 import { RESOURCE_LIMITS, type InfrastructureResult } from "./resource-limits.ts";
 import { hardenedText } from "./seccomp.ts";
 
-declare const tag: unique symbol;
-
-type Brand<T, Name extends string> = T & { readonly [tag]: Name };
 
 /** An absolute, normalised path on the host that `--mount` can take: it has no comma, newline or NUL. */
 export type HostPath = Brand<string, "HostPath">;
