@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 
 from liveeval import bench_scoring
 from liveeval.bench_scoring import Advancement, Answer, Holds, Near, PeakRate, Score
-from liveeval.worlds import GRASS, LEAVES, STONE, WATER, Criterion, Surface
+from liveeval.worlds import GRASS, LEAVES, STONE, WATER, Criterion, Structure, Surface
 
 HELPER = "tb_helper"  # the one test bot a task has; ADR-0026 names
 
@@ -203,6 +203,9 @@ def pen(rng: random.Random) -> Draw:
     )
 
 
+BELL_RING = "minecraft.custom:minecraft.bell_ring"
+
+
 LOGS = ("oak_log", "spruce_log", "birch_log", "jungle_log", "acacia_log", "dark_oak_log", "mangrove_log", "cherry_log", "pale_oak_log")
 
 
@@ -226,6 +229,7 @@ TASKS = {
         BenchTask("T6", 600, (surface("leaves", LEAVES, 64, 60),), waiting_player),
         BenchTask("T7", 600, (surface("grass", GRASS, 32, 120),), zombies, NIGHT),
         BenchTask("T8", 300, (surface("grass", GRASS, 20, 60), surface("water", WATER, 24, 0, 0)), pen),
+        BenchTask("T9a", 900, (Structure("village", "#minecraft:village", 150, 300),), fixed("Ring the village bell.", lambda: Score(BELL_RING, 1))),
         BenchTask("T11", 900, (surface("leaves", LEAVES, 64, 300),), fixed("Collect as many logs as you can.", lambda: PeakRate(mined(LOGS)))),
     )
 }
