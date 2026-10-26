@@ -111,11 +111,10 @@ class Verifier(TypedDict):
 
 
 class Intervention(TypedDict):
-    """A user message or a kill the evaluator plans to send the agent at `at_s` seconds of play (`early_game.Message`, `early_game.Kill`)."""
+    """A kill the evaluator plans to send the agent at `at_s` seconds of play (`interventions.Kill`)."""
 
-    kind: str  # "message" or "kill"
+    kind: str  # "kill"
     at_s: float
-    text: NotRequired[str]  # a message's
 
 
 class Reconcile(TypedDict):
@@ -125,9 +124,8 @@ class Reconcile(TypedDict):
 
 class Sent(Intervention):
     sent_s: float  # when it went, in seconds of play, as fine as the poll
-    delivered: NotRequired[bool]  # a message's: false when the agent had already exited
-    signal: NotRequired[str]  # a kill's: SIGKILL, to the agent's process group
-    reconcile: NotRequired[Reconcile]  # a kill's, run right after it
+    signal: str  # SIGKILL, to the agent's process group
+    reconcile: Reconcile  # run right after it
 
 
 class Validity(TypedDict):

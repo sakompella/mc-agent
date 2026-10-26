@@ -707,8 +707,6 @@ PROGRAMMING_AGENT = textwrap.dedent(
         end({"ended": "idle", "idleS": 600.2, "lastTurnS": 40.5})
     import subprocess
     open(os.path.join(run, "child.pid"), "w").write(str(subprocess.Popen(["sleep", "60"]).pid))
-    for message in sys.stdin:
-        open(os.path.join(run, "received.txt"), "a").write(message)
     time.sleep(60)
     """
 )
@@ -772,17 +770,8 @@ class ProgrammingAgentFlow(Sandbox):
         reconcile.write_text(RECONCILE)
         return programming_agent.ProgrammingAgent("programming", tuple(flags), (sys.executable, str(script)), self.root / "agent-runs", reconcile_command=(sys.executable, str(reconcile)))
 
-    def test_planned_messages_reach_the_agents_stdin_one_line_each_and_are_recorded_with_when_they_went(self):
-        plan = interventions.plan([interventions.Message(4, "Continue."), interventions.Message(2, "Stop the running work now.")], None)
-        result, _ = self.play("table", self.agent(), [at(9, give("minecraft:crafting_table"))], real_pause=0.1, plan=plan)
-        self.assertEqual((self.records(result) / "received.txt").read_text(), "Stop the running work now.\nContinue.\n")
-        self.assertEqual(result["interventions"], [{"kind": "message", "at_s": 2, "text": "Stop the running work now.", "sent_s": 2.0, "delivered": True}, {"kind": "message", "at_s": 4, "text": "Continue.", "sent_s": 4.0, "delivered": True}])
-        self.assertEqual((result["end"], result["status"]), ("done", "ok"))
-        description = json.loads((Path(result["run_dir"]) / "run.json").read_text())["description"]
-        self.assertEqual(description["interventions"], [step.planned() for step in plan])
-
     def test_a_planned_kill_ends_the_run_as_killed_with_its_process_group_dead_and_the_run_reconciled_and_still_valid(self):
-        plan = interventions.plan([interventions.Message(1, "Hello.")], interventions.Kill(3))
+        plan = interventions.plan(interventions.Kill(3))
         agent = self.agent("--killed")
         result, world = self.play("table", agent, TABLE_RUN, real_pause=0.1, plan=plan)
         self.assertEqual((result["end"], result["done"], result["agent_outcome"], result["status"]), ("killed", False, "interrupted", "ok"))
@@ -965,7 +954,7 @@ class ProgrammingAgentFlow(Sandbox):
 
 class CommandLine(unittest.TestCase):
     def args(self, **given) -> argparse.Namespace:
-        defaults = {"task": "table", "seconds": None, "human": None, "label": None, "agent_args": "", "stall_seconds": None, "message_at": [], "kill_at": None}
+        defaults = {"task": "table", "seconds": None, "human": None, "label": None, "agent_args": "", "stall_seconds": None, "kill_at": None}
         return argparse.Namespace(**{**defaults, **given})
 
     def run_cli(self, **given):
@@ -992,12 +981,11 @@ class CommandLine(unittest.TestCase):
         self.assertEqual((type(contestant), contestant.label, contestant.args), (programming_agent.ProgrammingAgent, "programming", ("--disable-tool", "edit")))
         self.assertEqual(self.run_cli(label="opus").args[2].label, "opus")
 
-    def test_the_command_line_plans_messages_in_time_order_and_the_kill_last(self):
-        call = self.run_cli(message_at=["20:Continue.", "5:Stop: now."], kill_at=30.0)
-        self.assertEqual(call.kwargs["plan"], (interventions.Message(5, "Stop: now."), interventions.Message(20, "Continue."), interventions.Kill(30)))
+    def test_the_command_line_plans_the_kill(self):
+        self.assertEqual(self.run_cli(kill_at=30.0).kwargs["plan"], (interventions.Kill(30),))
 
     def test_the_command_line_refuses_what_makes_no_sense(self):
-        nonsense = ({"message_at": ["5"]}, {"message_at": ["x:hello"]}, {"message_at": ["5: "]}, {"message_at": ["40:late"], "kill_at": 30.0}, {"kill_at": -1.0}, {"human": HUMAN, "kill_at": 5.0}, {"human": HUMAN, "message_at": ["5:hi"]})
+        nonsense = ({"kill_at": -1.0}, {"human": HUMAN, "kill_at": 5.0})
         for given in ({"task": None}, {"task": "axe"}, {"human": HUMAN, "label": "x"}, {"human": HUMAN, "agent_args": "--disable-tool edit"}, *nonsense):
             with self.assertRaises(SystemExit, msg=str(given)):
                 self.run_cli(**given)

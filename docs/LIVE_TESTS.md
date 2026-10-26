@@ -1,13 +1,13 @@
 # Live tests
 
-`liveeval/` runs the programming agent, or seats a human, on an early-game task or the reach task in a built scene and scores it over RCON. It can also send the agent user messages, or kill it, at set times of a run. The model never sees the scoring or the plan.
+`liveeval/` runs the programming agent, or seats a human, on an early-game task or the reach task in a built scene and scores it over RCON. It can also kill the agent at a set time of a run. The model never sees the scoring or the plan.
 
 ```sh
 python -m liveeval early_game:3 --task table                                      # the programming agent, 600 s
 python -m liveeval early_game:3 --task pickaxe --label opus --agent-args "--disable-tool edit"   # 1800 s
 python -m liveeval early_game:3 --task pickaxe --human human_a                    # no agent; a person plays as human_a
 python -m liveeval cliff_ledge:0 --task reach --stall-seconds 30                   # walk to the gold block, 180 s; stalled after 30 s without getting nearer
-python -m liveeval early_game:3 --task table --message-at "60:Stop the running work now." --kill-at 120   # a user message at 60 s, a kill at 120 s
+python -m liveeval early_game:3 --task table --kill-at 120   # a kill at 120 s of play
 python -m liveeval restore                                                        # undo a run that was cut short
 python -m liveeval history early_game-3/pickaxe                                   # that task's runs by agent version and trial description
 python -m liveeval export-harbor logs/runs/*/ --out ~/lamo/tmp/harbor/jobs/runs     # the runs as a Harbor job (LOGS.md, "Harbor export")
@@ -97,7 +97,7 @@ Once the run has ended and been scored, the evaluator tells the agent the run is
 | `task`, `objective`, `mode` (`agent` or `human`), `player`, `label` | What ran and who played. A human's label is `human`; the run id is `<time>-early_game-<seed>-<task>-<label>` |
 | `done`, `time_to_done_s`, `end`, `seconds`, `run_s`, `paused_s`, `unresumed_wait` | The score and how the run ended. `seconds` is the cap; it, `run_s` and the times leave out `paused_s`, the time the game was frozen while the agent waited out a rate limit. `unresumed_wait` is true when the agent's last wait never resumed, which makes `status` `rate-limited` |
 | `milestones` | Milestone name to the second it was first seen; milestones never seen are absent. `{}` for the reach task, whose run has `reach` instead ("The reach task") |
-| `interventions` | Only with a plan: each message or kill sent and what it did ("Messages and kills mid-run") |
+| `interventions` | Only with a plan: the kill sent and what it did ("Kills mid-run") |
 | `deaths` | From the `deathCount` scoreboard |
 | `region`, `left_region`, `left_region_s` | The restored region (x0 y0 z0 x1 y1 z1), whether the player was ever outside it, and the first poll that saw it outside (seconds after the start; a step out and back within one poll is missed). A run with `left_region` true may have changed the world where nothing is put back |
 | `agent`, `agent_run_dir` | `programming`, and the agent's run directory |
@@ -206,7 +206,7 @@ The draw comes from `random.Random("<task>:<run seed>")`, as scenes do: the same
 | T11 | Collect as many logs as you can. | 15 min | none | never: scored by peak rate |
 | T12 | Mine as much stone as you can. | 15 min | none | never: scored by peak rate |
 
-Other tasks are peaceful at noon, and the day does not pass, so the light a run starts in stays. The objective is the agent's first message, labelled `Objective:`, a few plain words with no hint. Nothing the evaluator reads reaches the agent.
+Other tasks are peaceful at noon, and the day does not pass, so the light a run starts in stays. The objective is in the agent's system prompt, labelled `Objective:`, a few plain words with no hint. Nothing the evaluator reads reaches the agent.
 
 The peak rate of T11 and T12 is the most counted (logs, or stone, cobblestone and deepslate mined, from `minecraft.mined` statistics sampled every 5 s) in any 5 minutes of play, per minute. A gain over less than 5 minutes is still divided by 5 minutes, so a burst never counts as a whole window (RuneBench's minimum-window rule).
 
@@ -241,11 +241,11 @@ The evaluator reads the player's position every 0.2 s (`liveeval/reach.py`). Dis
 
 The result has `milestones` `{}` and a `reach` entry: `start_distance`, `min_distance` and `final_distance` (blocks, `null` when the run ended before the first sample), `last_progress_s`, `falls` and `stall_s`, the bound it ran with. The trial description's `verifier` is the reach scoring's version with the stall bound in it, so runs with different bounds never compare. The default cap is 180 s.
 
-## Messages and kills mid-run
+## Kills mid-run
 
-`--message-at SECONDS:TEXT` (repeatable) writes TEXT as one line to the agent's stdin after SECONDS of play, and the agent's main loop takes each line as a user message (`sandbox/README.md`, "agent"). `--kill-at SECONDS` sends SIGKILL to the agent's process group after SECONDS of play, the agent's runtime and broker with it, so nothing of the run gets to clean up, and then runs `bun src/cli.ts reconcile` on the agent's run (`sandbox/README.md`, "Stop and reconcile"), which ends its control session, removes its containers and marks its open bash commands, executions and manifest interrupted. Its stderr is kept as `reconcile.stderr.log`. The run then ends with `end` `killed` and the arena is put back as after any other end. A planned kill is an expected end, not a failure: the run is scored, `agent_outcome` is `interrupted` (or `null` if reconcile could not mark the manifest), and its `status` stays `ok`.
+`--kill-at SECONDS` sends SIGKILL to the agent's process group after SECONDS of play, the agent's runtime and broker with it, so nothing of the run gets to clean up, and then runs `bun src/cli.ts reconcile` on the agent's run (`sandbox/README.md`, "Stop and reconcile"), which ends its control session, removes its containers and marks its open bash commands, executions and manifest interrupted. Its stderr is kept as `reconcile.stderr.log`. The run then ends with `end` `killed` and the arena is put back as after any other end. A planned kill is an expected end, not a failure: the run is scored, `agent_outcome` is `interrupted` (or `null` if reconcile could not mark the manifest), and its `status` stays `ok`.
 
-Times are seconds of play, as the scored times are, so a rate-limit pause puts them off; each step goes at the first poll at or after its time. A message is one line, and nothing may come after the kill. Neither is for `--human`. The agent is told nothing of the plan: the trial description lists it under `interventions` (so a run with a plan compares only with runs with the same plan), and the result's `interventions` says what each step did: `sent_s`, and for a message `delivered` (false when the agent had already exited), for the kill `signal` and `reconcile` (`exit_code`, and `settled`, the JSON reconcile printed). Nothing resumes a killed run: starting again is a new run.
+The time is seconds of play, as the scored times are, so a rate-limit pause puts it off; the kill goes at the first poll at or after its time. It is not for `--human`. The agent is told nothing of the plan: the trial description lists it under `interventions` (so a run with a plan compares only with runs with the same plan), and the result's `interventions` says what the kill did: `sent_s`, `signal` and `reconcile` (`exit_code`, and `settled`, the JSON reconcile printed). Nothing resumes a killed run: starting again is a new run.
 
 ### A first live check
 

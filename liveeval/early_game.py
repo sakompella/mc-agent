@@ -3,7 +3,7 @@
     python -m liveeval early_game:<seed> --task table|pickaxe [--seconds N] [--label NAME] [--agent-args "..."]   (the programming agent, programming_agent.py)
     python -m liveeval early_game:<seed> --task table|pickaxe --human human_a [--seconds N]
 
-`run_task` also plays the reach task (`reach.py`), and sends a planned user message or kill (`interventions.py`).
+`run_task` also plays the reach task (`reach.py`), and sends a planned kill (`interventions.py`).
 
 The objective is two or three plain words and no hint. The evaluator scores over RCON and the player never sees it: it polls what the
 player carries and which advancements it holds about once a second, and the task is done when the player has its item or advancement.
@@ -402,15 +402,15 @@ def put_back(contestant: Contestant, pauses: pause.Pauses | None) -> None:
                         rcon.command(command)
 
 
-def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, seconds: float | None = None, run_id: str | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep, plan: tuple[interventions.Step, ...] = ()) -> dict:
+def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, seconds: float | None = None, run_id: str | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep, plan: tuple[interventions.Kill, ...] = ()) -> dict:
     """Builds the scene, puts the player on its start with nothing, starts the contestant, scores until the task is done or stalled, the time is
     up or the contestant ends, and puts the arena back. Writes the run record and the result row of it, and returns the row (`run_record`).
     Raises RunFailed when an agent leaves no score and StartNotClean when the clear did not take; an attempt that fails once its run
-    directory is made leaves a failed run record. `plan` is sent to a contestant that takes messages and kills (`interventions.Steerable`)."""
+    directory is made leaves a failed run record. `plan` is sent to a contestant that can be killed (`interventions.Killable`)."""
     seconds = task.seconds if seconds is None else seconds
     player = contestant.player
     score = scoring(task, scene)
-    steps = Interventions(cast(interventions.Steerable, contestant) if plan else None, plan)
+    steps = Interventions(cast(interventions.Killable, contestant) if plan else None, plan)
     planned = {"interventions": [step.planned() for step in plan]} if plan else {}
     run_id = run_id or run.make_run_id(scene, f"{task.name}-{contestant.label}")
     run_dir = run.RUNS_DIR / run_id
@@ -501,10 +501,10 @@ def run_cli(scene: Scene, args: argparse.Namespace) -> dict:
         raise SystemExit(f"{scene.family} needs --task reach")
     if args.stall_seconds is not None and args.task != "reach":
         raise SystemExit("--stall-seconds is for --task reach")
-    if args.human and (args.agent_args or args.label or args.message_at or args.kill_at is not None):
-        raise SystemExit("--human runs no agent: leave --agent-args, --label, --message-at and --kill-at out")
+    if args.human and (args.agent_args or args.label or args.kill_at is not None):
+        raise SystemExit("--human runs no agent: leave --agent-args, --label and --kill-at out")
     try:
-        plan = interventions.plan([interventions.parse_message(text) for text in args.message_at], None if args.kill_at is None else interventions.Kill(args.kill_at))
+        plan = interventions.plan(None if args.kill_at is None else interventions.Kill(args.kill_at))
     except ValueError as error:
         raise SystemExit(str(error)) from error
     if args.task == "reach":

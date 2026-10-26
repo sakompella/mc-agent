@@ -3,7 +3,7 @@ The model never sees any of this.
 
     python -m liveeval early_game:<seed> --task table|pickaxe [--human human_a]   (make a crafting table or a stone pickaxe, see early_game.py)
     python -m liveeval cliff_ledge:<seed> --task reach [--stall-seconds N]   (walk to the gold block, see reach.py)
-    python -m liveeval ... [--message-at SECONDS:TEXT]... [--kill-at SECONDS]   (a user message or a kill mid-run, see interventions.py)
+    python -m liveeval ... [--kill-at SECONDS]   (a kill mid-run, see interventions.py)
     python -m liveeval restore
     python -m liveeval bench T3:<run seed> | template T3 | tasks | restore | report   (the bench tasks on natural terrain, see bench.py)
     python -m liveeval history [TASK]   (a task's runs by agent version, from their run.json; see run_record.py)
@@ -487,7 +487,6 @@ def main() -> None:
     parser.add_argument("--label", help="names the agent in the run id and the result (default programming)")
     parser.add_argument("--seconds", type=float, help="the run's time limit (default the task's: 600 for table, 1800 for pickaxe, 180 for reach)")
     parser.add_argument("--human", metavar="PLAYER", help="a person plays the task as this test name (human_ and up to 10 lowercase letters or digits), and no agent runs")
-    parser.add_argument("--message-at", action="append", default=[], metavar="SECONDS:TEXT", help="send the agent TEXT as a user message after SECONDS of play (repeatable; see liveeval/interventions.py)")
     parser.add_argument("--kill-at", type=float, metavar="SECONDS", help="SIGKILL the agent after SECONDS of play, then reconcile its run: the run ends as killed")
     parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--disable-tool edit"')
     parser.add_argument("--retry-rate-limited", type=int, default=0, metavar="N", help="run a rate-limited run again up to N times, after a wait of 2 minutes that doubles up to 15 (default 0)")
