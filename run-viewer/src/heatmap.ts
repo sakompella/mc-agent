@@ -54,12 +54,30 @@ const color = (f: number): string => {
 
 const level = (value: number, max: number): number => 0.12 + 0.88 * Math.log1p(value) / Math.log1p(max);
 
-function query(): URLSearchParams {
+function filters(): URLSearchParams {
   const params = new URLSearchParams();
 
-  for (const name of [...FILTERS, 'metric']) if (field(name).value) params.set(name, field(name).value);
+  for (const name of FILTERS) if (field(name).value) params.set(name, field(name).value);
 
   return params;
+}
+
+/** The whole view, so a link or a reload opens it again: the filters, then what is drawn and which runs. Run ids have no commas. */
+function remember(): void {
+  const params = filters();
+  params.set('metric', field('metric').value);
+
+  if (checked('paths')) params.set('paths', 'on');
+
+  if (!checked('map')) params.set('map', 'off');
+
+  if (field('mapset').value) params.set('mapset', field('mapset').value);
+  params.set('opacity', field('opacity').value);
+
+  if (hidden.size) params.set('hide', [...hidden].join(','));
+
+  if (pinned.size) params.set('pin', [...pinned].join(','));
+  history.replaceState(null, '', `?${params}`);
 }
 
 const shown = (h: Heatmap): HeatRun[] => h.runs.filter(r => !hidden.has(r.id));
@@ -69,10 +87,7 @@ const newestFirst = (h: Heatmap): HeatRun[] => [...h.runs].reverse();
 const colourOf = (h: Heatmap, id: string): string => colour(newestFirst(h).findIndex(r => r.id === id));
 
 async function load(): Promise<void> {
-  const params = query();
-  history.replaceState(null, '', `?${params}`);
-  params.delete('metric');
-  const fresh = heat = await fetchJson<Heatmap>(`/api/heatmap?${params}`);
+  const fresh = heat = await fetchJson<Heatmap>(`/api/heatmap?${filters()}`);
 
   for (const name of CHOICES) {
     const select = field(name), chosen = select.value;
@@ -84,6 +99,7 @@ async function load(): Promise<void> {
   mapSet.innerHTML = sets.map(s => `<option${s === keep ? ' selected' : ''}>${esc(s)}</option>`).join('');
   listRuns(fresh);
   draw(fresh);
+  remember();
 }
 
 function listRuns(h: Heatmap): void {
@@ -262,7 +278,7 @@ byId('runlist', HTMLElement).onclick = e => {
   else if (act === 'only') hidden = only(heat.runs.map(r => r.id), hidden, id);
   else if (act === 'hide') hidden = toggled(hidden, id);
   else pinned = toggled(pinned, id);
-  listRuns(heat); draw(heat);
+  listRuns(heat); draw(heat); remember();
 };
 
 const REDRAW = new Set(['metric', 'map', 'mapset', 'paths']);
@@ -270,11 +286,11 @@ const REDRAW = new Set(['metric', 'map', 'mapset', 'paths']);
 form.onchange = e => {
   const name = e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement ? e.target.name : '';
 
-  if (REDRAW.has(name)) {
-    history.replaceState(null, '', `?${query()}`);
+  if (REDRAW.has(name) || name === 'opacity') {
+    remember();
 
     if (heat) draw(heat);
-  } else if (name !== 'opacity') void load();
+  } else void load();
 };
 
 field('opacity').oninput = () => { if (heat) draw(heat); };
@@ -293,8 +309,26 @@ for (const name of FILTERS) {
   input.value = value;
 }
 
-const chosenMetric = params.get('metric');
+for (const name of ['metric', 'opacity'] as const) {
+  const value = params.get(name);
 
-if (chosenMetric != null) field('metric').value = chosenMetric;
+  if (value != null) field(name).value = value;
+}
+
+const mapSet = params.get('mapset');
+
+if (mapSet != null) field('mapset').innerHTML = `<option selected>${esc(mapSet)}</option>`;
+
+for (const [name, on] of [['paths', params.get('paths') === 'on'], ['map', params.get('map') !== 'off']] as const) {
+  const box = field(name);
+
+  if (box instanceof HTMLInputElement) box.checked = on;
+}
+
+const ids = (name: string): Set<string> => new Set(params.get(name)?.split(',').filter(Boolean));
+
+hidden = ids('hide');
+
+pinned = ids('pin');
 
 void load();
