@@ -326,6 +326,25 @@ class BashRunTest(unittest.TestCase):
         self.assertEqual(records.image(self.run_dir / "records", looks[0]["image"]), (CROP, "image/jpeg"))
         self.assertIsNone(records.image(self.run_dir / "records", records.blob_name("nothing")))
 
+    def test_image_cache_replaces_each_runs_previous_snapshot(self) -> None:
+        directory = self.run_dir / "records"
+        session = directory / "session.sqlite"
+        name = records.blob_name(base64.b64encode(CROP).decode())
+        for i in range(12):
+            self.assertEqual(records.image(directory, name), (CROP, "image/jpeg"))
+            before = records._session_image_cache[session]
+            self.assertEqual(records.image(directory, name), (CROP, "image/jpeg"))
+            self.assertIs(records._session_image_cache[session], before)
+            db = sqlite3.connect(session)
+            try:
+                db.execute("INSERT INTO entries (record) SELECT record FROM entries LIMIT 1")
+                db.commit()
+            finally:
+                db.close()
+            records.image(directory, name)
+            self.assertIsNot(records._session_image_cache[session], before)
+        self.assertEqual(len([key for key in records._session_image_cache if key == session]), 1)
+
     def test_bash_commands_carry_their_status_and_whole_saved_log_and_one_left_running_was_interrupted(self) -> None:
         commands = [(c["id"], c["status"], c["output"], c["tail"], c["end"]) for c in self.of("bash")]
         self.assertEqual(commands, [(1, "exit 0", "starting\nwalked\n", "walked\n", START + 5_000), (2, "interrupted", None, None, None)])
