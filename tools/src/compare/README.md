@@ -23,7 +23,7 @@ Starts `--old` (default `python3 run-viewer/server.py`) and `--new` (default `bu
 
 A request that fails (HTTP 500 or no answer on either side; 4xx too, except for the requests that probe refusals and misses) is a difference of its own, `#/unexpected-status`, so servers that fail alike do not pass. So is a run listing shorter than the runs the root holds (`discovery#/runs`). Both can be listed in `known.json`.
 
-The decision log and the summaries' cache are copied per server before it starts, so no server writes to the logs. The live stream is not compared.
+The decision log and the summaries' cache are copied per server before it starts, so no server writes to the logs. A run whose manifest has no `endedAt` yet is still being recorded: its `programming-runs/` and `runs/` directories are copied (reflinks where the filesystem has them, else plain copies; sockets and unreadable directories are left out) into a scratch root, with links to everything else, and both servers read that copy. So a live run is compared as it was when the stage started, not skipped. The live stream is not compared.
 
 A command is split on spaces. `{port}`, `{runs}`, `{evals}`, `{decisions}`, `{summaries}` and `{repo}` (the checkout, with a trailing slash) are filled in.
 

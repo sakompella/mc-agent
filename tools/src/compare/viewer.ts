@@ -5,8 +5,9 @@ import { Effect, Option, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import { type Difference, diff, isFields, type Json } from "./diff.ts";
 import { wholeRuns } from "./known.ts";
+import { frozenRoots } from "./frozen.ts";
 import { conclude, type Findings, knownFile, readKnown, roots } from "./report.ts";
-import { rootsOf, type Roots, type Server, start } from "./server.ts";
+import { type Server, start } from "./server.ts";
 
 const REPO = new URL("../../../", import.meta.url).pathname;
 
@@ -259,7 +260,7 @@ const tally = (asked: ReadonlyArray<Asked>): string => {
 const compareRoot = (logs: string, oldCommand: string, newCommand: string, dropped: ReadonlySet<string>) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const roots: Roots = rootsOf(logs);
+			const { roots } = yield* frozenRoots(logs);
 			const old = yield* start("old", oldCommand, roots, REPO);
 			const now = yield* start("new", newCommand, roots, REPO);
 			const one = ask(old, now);
