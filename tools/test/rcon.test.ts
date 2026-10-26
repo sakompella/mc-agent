@@ -58,6 +58,25 @@ test("a command is answered with its own reply, in the order sent", async () => 
 	expect(replies).toEqual(["re: list", "re: say hi", ["list", "say hi"]]);
 });
 
+test("an answer the server splits into several packets is read whole, even when its packets are slow", async () => {
+	const text = "x".repeat(23);
+
+	const replies = await Effect.gen(function* () {
+		const server = yield* fakeRcon("secret", (command) => ({ text: `${command}:${text}`, packetSize: 5, delayMs: 40 }));
+
+		return yield* against(
+			server,
+			Effect.gen(function* () {
+				const rcon = yield* Rcon;
+
+				return [yield* rcon.command("a"), yield* rcon.command("b")];
+			}),
+		);
+	}).pipe(Effect.scoped, Effect.runPromise);
+
+	expect(replies).toEqual([`a:${text}`, `b:${text}`]);
+});
+
 test("a wrong password is RconUnavailable, not a connection", async () => {
 	const failure = await Effect.gen(function* () {
 		const server = yield* fakeRcon("secret", () => ({ text: "" }));

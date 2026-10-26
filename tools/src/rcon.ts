@@ -6,6 +6,9 @@ export const KIND_AUTH = 3;
 
 export const KIND_COMMAND = 2;
 
+/** A packet of a kind the server answers with the same id. The server reads one request at a time, so one sent after the first packet of an answer is echoed after the last. */
+export const KIND_ECHO = 0;
+
 const DEFAULT_TIMEOUT = Duration.seconds(30);
 
 const HEADER_BYTES = 10;
@@ -129,6 +132,33 @@ export class Rcon extends Context.Service<Rcon, { command(text: string): Effect.
 						}
 					});
 
+				const answer = (text: string) =>
+					Effect.gen(function* () {
+						const sent = lastId + 1;
+						const echoed = sent + 1;
+
+						lastId = echoed;
+						yield* Effect.sync(() => socket.write(encodePacket({ id: sent, kind: KIND_COMMAND, body: text })));
+
+						let reply = "";
+						let asked = false;
+
+						while (true) {
+							const packet = yield* Queue.take(inbox);
+
+							if (packet.id === echoed) return reply;
+
+							if (packet.id !== sent) continue;
+
+							reply += packet.body;
+
+							if (!asked) {
+								asked = true;
+								yield* Effect.sync(() => socket.write(encodePacket({ id: echoed, kind: KIND_ECHO, body: "" })));
+							}
+						}
+					});
+
 				const withinTimeout = <A>(effect: Effect.Effect<A, RconUnavailable>): Effect.Effect<A, RconUnavailable> =>
 					effect.pipe(Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(unavailable("timed out")) }));
 
@@ -139,12 +169,7 @@ export class Rcon extends Context.Service<Rcon, { command(text: string): Effect.
 				const oneAtATime = yield* Semaphore.make(1);
 
 				return Rcon.of({
-					command: (text) =>
-						request(KIND_COMMAND, text, (reply, sent) => reply.id === sent).pipe(
-							Effect.map((reply) => reply.body),
-							withinTimeout,
-							oneAtATime.withPermits(1),
-						),
+					command: (text) => answer(text).pipe(withinTimeout, oneAtATime.withPermits(1)),
 				});
 			}),
 		);

@@ -5,6 +5,8 @@ import { encodePacket, KIND_AUTH, KIND_COMMAND, splitPackets } from "../rcon.ts"
 export interface FakeRconReply {
 	readonly text: string;
 	readonly delayMs?: number;
+	/** The text goes out in packets of at most this many characters, as the game splits a long answer. */
+	readonly packetSize?: number;
 }
 
 export interface FakeRcon {
@@ -25,6 +27,11 @@ export const fakeRcon = (password: string, reply: (command: string) => FakeRconR
 
 			const server = net.createServer((connection) => {
 				let pending: Buffer = Buffer.alloc(0);
+				let tail = Promise.resolve();
+
+				const later = (write: () => void, delayMs = 0): void => {
+					tail = tail.then(() => new Promise<void>((done) => setTimeout(() => (write(), done()), delayMs)));
+				};
 
 				open.add(connection);
 
@@ -38,12 +45,17 @@ export const fakeRcon = (password: string, reply: (command: string) => FakeRconR
 						if (packet.kind === KIND_AUTH) {
 							connection.write(encodePacket({ id: packet.id, kind: 0, body: "" }));
 							connection.write(encodePacket({ id: packet.body === password ? packet.id : -1, kind: KIND_COMMAND, body: "" }));
-						} else {
+						} else if (packet.kind === KIND_COMMAND) {
 							commands.push(packet.body);
 
 							const answer = reply(packet.body);
+							const size = answer.packetSize ?? Math.max(answer.text.length, 1);
 
-							setTimeout(() => connection.write(encodePacket({ id: packet.id, kind: 0, body: answer.text })), answer.delayMs ?? 0);
+							for (let from = 0; from === 0 || from < answer.text.length; from += size) {
+								later(() => connection.write(encodePacket({ id: packet.id, kind: 0, body: answer.text.slice(from, from + size) })), from === 0 ? answer.delayMs : 0);
+							}
+						} else {
+							later(() => connection.write(encodePacket({ id: packet.id, kind: 0, body: `Unknown request ${packet.kind.toString(16)}` })));
 						}
 					}
 				});
