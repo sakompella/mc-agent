@@ -34,7 +34,8 @@ const EVIDENCE_CHARS = 24_000;
 /** A high guess, so the estimate of a call's tokens before it is made errs high. */
 const CHARS_PER_TOKEN = 3;
 
-const RETRY_MS = 30_000;
+/** How long a run waits after each failed call in a row; after the last, it waits for a request it has not asked for before. */
+const RETRY_MS = [30_000, 120_000, 600_000];
 
 /** How long after a window's end every record source has written what falls in it. */
 const SETTLE_MS = 20_000;
@@ -346,7 +347,10 @@ const decodeCache = Schema.decodeUnknownSync(Schema.fromJsonString(Cache));
 
 const decodeLinks = Schema.decodeUnknownSync(Links);
 
-const spent = (cache: Cache): number => cache.attempts.reduce((sum, one) => sum + one.inputTokens + one.outputTokens, 0);
+/** The tokens the provider reported for an attempt. Older caches hold guesses for calls it reported none for (`estimated`); those count 0. */
+const reported = (attempt: Attempt): Attempt => (attempt.estimated ? { ...attempt, inputTokens: 0, outputTokens: 0 } : attempt);
+
+const spent = (cache: Cache): number => cache.attempts.map(reported).reduce((sum, one) => sum + one.inputTokens + one.outputTokens, 0);
 
 /** A model's reply: the text of its answer, if it gave one, and the tokens it reports, if it does. */
 export interface Reply {
@@ -395,6 +399,7 @@ export class SummaryModel extends Context.Service<SummaryModel, { ask(body: Json
 interface Wanted {
 	bodies: ReadonlyArray<readonly [key: string, kind: Kind, body: ModelRequest]>;
 	retryAt: number;
+	failures: number;
 	error: string | null;
 }
 
@@ -491,13 +496,16 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 				const error = known?.error ?? null;
 
 				if (state === "on" && bodies.length > 0) {
-					wanted.set(run.id, { bodies, retryAt: known?.retryAt ?? 0, error });
+					const asksNew = known === undefined || bodies.some(([key]) => !known.bodies.some(([seen]) => seen === key));
+
+					wanted.set(run.id, { bodies, retryAt: asksNew ? 0 : known.retryAt, failures: asksNew ? 0 : known.failures, error });
 					yield* Queue.offer(wake, undefined);
 				} else {
 					wanted.delete(run.id);
 				}
 
-				const spend = { calls: current.attempts.length, inputTokens: current.attempts.reduce((sum, one) => sum + one.inputTokens, 0), outputTokens: current.attempts.reduce((sum, one) => sum + one.outputTokens, 0) };
+				const counted = current.attempts.map(reported);
+				const spend = { calls: counted.length, inputTokens: counted.reduce((sum, one) => sum + one.inputTokens, 0), outputTokens: counted.reduce((sum, one) => sum + one.outputTokens, 0) };
 
 				return { state, model: MODEL, spend, capTokens, pending, error, calls, stories };
 			});
@@ -514,7 +522,7 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 				wanted.delete(run);
 			}
 
-			const waits = [...wanted.values()].map((one) => one.retryAt - now);
+			const waits = [...wanted.values()].flatMap((one) => (Number.isFinite(one.retryAt) ? [one.retryAt - now] : []));
 
 			return { waitMs: waits.length === 0 ? undefined : Math.min(...waits) };
 		};
@@ -522,8 +530,7 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 		const attempt = (ask: SummaryModel["Service"], key: string, kind: Kind, body: ModelRequest, at: number) =>
 			ask.ask(body).pipe(
 				Effect.map((reply): readonly [Attempt, Json | undefined] => {
-					const given = reply.inputTokens !== undefined && reply.outputTokens !== undefined;
-					const tried: Attempt = { key, at, inputTokens: given ? (reply.inputTokens ?? 0) : estimate(body), outputTokens: given ? (reply.outputTokens ?? 0) : 0, estimated: !given, error: null };
+					const tried: Attempt = { key, at, inputTokens: reply.inputTokens ?? 0, outputTokens: reply.outputTokens ?? 0, estimated: false, error: null };
 					const answer = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(reply.output ?? ""));
 
 					if (answer === undefined) return [{ ...tried, error: "unusable answer: not JSON" }, undefined];
@@ -532,7 +539,7 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 
 					return [tried, answer];
 				}),
-				Effect.catchTag("SummaryCallFailed", (failed) => Effect.succeed([{ key, at, inputTokens: estimate(body), outputTokens: 0, estimated: true, error: failed.reason } satisfies Attempt, undefined] as const)),
+				Effect.catchTag("SummaryCallFailed", (failed) => Effect.succeed([{ key, at, inputTokens: 0, outputTokens: 0, estimated: false, error: failed.reason } satisfies Attempt, undefined] as const)),
 			);
 
 		const work = (ask: SummaryModel["Service"]) =>
@@ -552,8 +559,12 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 				const one = wanted.get(chosen.run);
 
 				if (one !== undefined) {
+					const failures = answer === undefined ? one.failures + 1 : 0;
+					const wait = failures === 0 ? 0 : (RETRY_MS[failures - 1] ?? Number.POSITIVE_INFINITY);
+
 					one.error = tried.error;
-					one.retryAt = answer === undefined ? (yield* Clock.currentTimeMillis) + RETRY_MS : 0;
+					one.failures = failures;
+					one.retryAt = (yield* Clock.currentTimeMillis) + wait;
 				}
 			});
 

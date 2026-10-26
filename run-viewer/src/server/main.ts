@@ -18,7 +18,7 @@ const VIEWER = join(HERE, "..");
 
 const REPO = join(VIEWER, "..");
 
-const SCRIPT_ENTRIES = ["index.ts", "heatmap.ts", "papercuts.ts"];
+const SCRIPT_ENTRIES = ["app/entry.ts", "heatmap.ts", "papercuts.ts"];
 
 class BundleFailed extends Schema.TaggedError<BundleFailed>()("BundleFailed", { logs: Schema.String }) {
 	override get message(): string {
@@ -67,7 +67,7 @@ const viewer = Command.make(
 		summariesRoot: Flag.String("summaries-root").pipe(Flag.withDefault(join(REPO, "logs", "run-summaries")), Flag.withDescription("where each run's summaries are cached")),
 		summaryTokens: Flag.Int("summary-tokens").pipe(Flag.withDefault(400_000), Flag.withDescription("the most tokens a run's summaries may take")),
 		envFile: Flag.String("env-file").pipe(Flag.withDefault(join(REPO, ".env")), Flag.withDescription("the file with OPENAI_BASE_URL and OPENAI_API_KEY, the endpoint summaries ask")),
-		noSummaries: Flag.Boolean("no-summaries"),
+		noSummaries: Flag.Boolean("no-summaries").pipe(Flag.withDefault(false)),
 	},
 	(flags) =>
 		Effect.gen(function* () {

@@ -1,4 +1,17 @@
-import type { Bash, Execution, Json, Llm, Log, Look, Moment, Run, Tool, EventMoment, Words } from './run.ts';
+import type { Schema } from 'effect';
+import type { Moment, Run } from '../wire.ts';
+
+type Json = Schema.Json;
+
+export type Kind = Moment['kind'];
+
+export type MomentOf<K extends Kind> = Extract<Moment, { readonly kind: K }>;
+
+type Tool = MomentOf<'tool'>;
+
+type Execution = MomentOf<'execution'>;
+
+type Look = MomentOf<'look'>;
 
 /** A program a bash command ran, with the source of the program's previous run, which its new lines are marked against. */
 export interface Program {
@@ -13,16 +26,16 @@ export interface CallStep {
   tool: Tool;
   code: string | null;
   previous: string | null;
-  command: Bash | null;
-  programs: Program[];
-  looks: Look[];
-  nested: CallStep[];
+  command: MomentOf<'bash'> | null;
+  programs: readonly Program[];
+  looks: readonly Look[];
+  nested: readonly CallStep[];
 }
 
 /** One row of the step list, in time order. Moments no tool call claims stand alone: a look sent by a model call from code, a program or command no call started. */
-export type Step = CallStep | EventMoment | Words | Look | Llm | Log | Execution | Bash;
+export type Step = CallStep | MomentOf<'event' | 'words' | 'look' | 'llm' | 'log' | 'execution' | 'bash'>;
 
-const isRecord = (value: Json | undefined): value is { readonly [key: string]: Json } => value instanceof Object && !Array.isArray(value);
+const isRecord = (value: Json | undefined): value is Schema.JsonObject => value instanceof Object && !Array.isArray(value);
 
 const text = (value: Json | undefined): string => value == null || value instanceof Object ? '' : String(value);
 

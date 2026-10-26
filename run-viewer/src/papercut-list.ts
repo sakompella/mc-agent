@@ -1,4 +1,4 @@
-import { esc } from './code-display.ts';
+import { esc } from './view/code-display.ts';
 import type { Decision, Papercut, Verdict } from './run.ts';
 
 export const VERDICTS: readonly Verdict[] = ['fixed', 'rejected', 'not-a-bug', 'waiting'];

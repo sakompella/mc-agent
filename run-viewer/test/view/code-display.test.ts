@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import * as hegel from '@hegeldev/hegel';
 import * as gs from '@hegeldev/hegel/generators';
-import { codeHTML } from '../src/code-display.ts';
+import { codeHTML } from '../../src/view/code-display.ts';
 
 const ENTITIES: ReadonlyMap<string, string> = new Map([['&amp;', '&'], ['&lt;', '<'], ['&gt;', '>'], ['&quot;', '"'], ['&#39;', "'"]]);
 

@@ -18,6 +18,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import math
 import os
 import threading
 import time
@@ -37,7 +38,7 @@ STORY_MIN_MS = 60_000
 STORY_MAX_MS = 180_000
 EVIDENCE_CHARS = 24_000
 CHARS_PER_TOKEN = 3  # a high guess, so the estimate of a call's tokens before it is made errs high
-RETRY_MS = 30_000
+RETRY_MS = (30_000, 120_000, 600_000)  # the wait after each failed call in a row; after the last, a run waits for a request it has not asked for before
 SETTLE_MS = 20_000  # how long after a window's end every record source has written what falls in it
 CALL_TIMEOUT_S = 120
 
@@ -395,12 +396,17 @@ class Cache(TypedDict):
 
 
 def _spend(cache: Cache) -> Spend:
-    attempts = cache["attempts"]
+    attempts = [_reported(a) for a in cache["attempts"]]
     return {"calls": len(attempts), "inputTokens": sum(a["inputTokens"] for a in attempts), "outputTokens": sum(a["outputTokens"] for a in attempts)}
 
 
+def _reported(attempt: Attempt) -> Attempt:
+    """The tokens the provider reported for an attempt. Older caches hold guesses for calls it reported none for (`estimated`); those count 0."""
+    return {**attempt, "inputTokens": 0, "outputTokens": 0} if attempt["estimated"] else attempt
+
+
 def _spent(cache: Cache) -> int:
-    return sum(a["inputTokens"] + a["outputTokens"] for a in cache["attempts"])
+    return sum(a["inputTokens"] + a["outputTokens"] for a in map(_reported, cache["attempts"]))
 
 
 def _now_ms() -> int:
@@ -412,7 +418,8 @@ class _Wanted:
     """A run's calls still to make, oldest first, from the latest view of it."""
 
     bodies: list[tuple[str, Kind, dict]]
-    retry_at: float = 0.0
+    retry_at: float = 0.0  # on the summarizer's clock, in ms
+    failures: int = 0
     error: str | None = None
 
 
@@ -496,7 +503,8 @@ class Summarizer:
             wanted = self._wanted.get(run["id"])
             error = wanted.error if wanted else None
             if state == "on" and bodies:
-                self._wanted[run["id"]] = _Wanted(bodies, wanted.retry_at if wanted else 0.0, error)
+                asks_new = wanted is None or any(b[0] not in {seen[0] for seen in wanted.bodies} for b in bodies)
+                self._wanted[run["id"]] = _Wanted(bodies, 0.0, 0, error) if asks_new else _Wanted(bodies, wanted.retry_at, wanted.failures, error)
                 self._start()
                 self._lock.notify()
             else:
@@ -511,7 +519,7 @@ class Summarizer:
     def _next(self) -> tuple[str, str, Kind, dict]:
         """The next call to make: the oldest wanted request not already answered that fits under its run's cap."""
         while True:
-            now = time.monotonic()
+            now = self.clock()
             for run_id, wanted in list(self._wanted.items()):
                 if wanted.retry_at > now:
                     continue
@@ -520,20 +528,18 @@ class Summarizer:
                 if wanted.bodies and _spent(cache) + estimate(wanted.bodies[0][2]) <= self.cap_tokens:
                     return (run_id, *wanted.bodies[0])
                 del self._wanted[run_id]
-            waits = [w.retry_at - now for w in self._wanted.values()]
-            self._lock.wait(min(waits) if waits else None)
+            waits = [w.retry_at - now for w in self._wanted.values() if math.isfinite(w.retry_at)]
+            self._lock.wait(min(waits) / 1000 if waits else None)
 
     def _attempt(self, body: dict, kind: Kind) -> tuple[Attempt, dict | None]:
         """Makes the call and returns its attempt, with the answer when it is usable."""
         assert self.ask is not None
-        attempt: Attempt = {"key": key(body), "at": self.clock(), "inputTokens": 0, "outputTokens": 0, "estimated": True, "error": None}
+        attempt: Attempt = {"key": key(body), "at": self.clock(), "inputTokens": 0, "outputTokens": 0, "estimated": False, "error": None}
         try:
             reply = self.ask(body)
         except Exception as error:  # a failed call is shown on the page and retried; nothing else may stop the worker
-            return {**attempt, "inputTokens": estimate(body), "error": f"{type(error).__name__}: {error}"}, None
-        given = reply["inputTokens"] is not None and reply["outputTokens"] is not None
-        tokens = (reply["inputTokens"] or 0, reply["outputTokens"] or 0) if given else (estimate(body), 0)
-        attempt = {**attempt, "inputTokens": tokens[0], "outputTokens": tokens[1], "estimated": not given}
+            return {**attempt, "error": f"{type(error).__name__}: {error}"}, None
+        attempt = {**attempt, "inputTokens": reply["inputTokens"] or 0, "outputTokens": reply["outputTokens"] or 0}
         try:
             answer = json.loads(reply["output"] or "")
             parse(kind, answer)
@@ -553,5 +559,6 @@ class Summarizer:
                     cache["answers"][body_key] = {"kind": kind, "answer": answer}
                 self._save(run_id, cache)
                 if (wanted := self._wanted.get(run_id)) is not None:
+                    wanted.failures = 0 if answer is not None else wanted.failures + 1
                     wanted.error = attempt["error"]
-                    wanted.retry_at = 0.0 if answer is not None else time.monotonic() + RETRY_MS / 1000
+                    wanted.retry_at = 0.0 if wanted.failures == 0 else self.clock() + RETRY_MS[wanted.failures - 1] if wanted.failures <= len(RETRY_MS) else math.inf

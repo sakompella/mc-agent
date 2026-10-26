@@ -1,4 +1,5 @@
-import type { Kind, MomentOf, Run } from './run.ts';
+import type { Run } from '../wire.ts';
+import type { Kind, MomentOf } from './steps.ts';
 
 /** The newest moment of `kinds` up to `at`. Of several at that same time, the look showing `picked` when there is one, else the last: several looks share a time when a model call sends several images or a `parallel` call reads several. */
 export function shownAt<K extends Kind>(r: Run, kinds: readonly K[], at: number, picked: string | null = null): MomentOf<K> | null {

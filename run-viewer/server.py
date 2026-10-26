@@ -30,7 +30,7 @@ PAGES = {
     "/heatmap": ("heatmap.html", "text/html; charset=utf-8"),
     "/papercuts": ("papercuts.html", "text/html; charset=utf-8"),
 }
-SCRIPT_ENTRIES = ("index.ts", "heatmap.ts", "papercuts.ts")
+SCRIPT_ENTRIES = ("app/entry.ts", "heatmap.ts", "papercuts.ts")
 MAX_DECISION_BYTES = 16_000
 RUN_PATH = re.compile(r"^/api/runs/([^/]+)$")
 SUMMARIES_PATH = re.compile(r"^/api/runs/([^/]+)/summaries$")
@@ -50,7 +50,7 @@ def scripts() -> dict[str, bytes]:
         built = subprocess.run(["bun", "build", "--target=browser", f"--outdir={out}", *entries], capture_output=True, text=True)
         if built.returncode != 0:
             raise RuntimeError(f"bun build failed:\n{built.stdout}{built.stderr}")
-        return {f"/{path.name}": path.read_bytes() for path in Path(out).glob("*.js")}
+        return {f"/{path.name}": path.read_bytes() for path in Path(out).rglob("*.js")}
 
 
 def set_bridges() -> dict[str, live.Bridge]:

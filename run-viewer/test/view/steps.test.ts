@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import * as hegel from '@hegeldev/hegel';
 import * as gs from '@hegeldev/hegel/generators';
-import { codeOf, pathOf, stepKey, steps, type CallStep, type Step } from '../src/steps.ts';
-import type { Moment, Run, Tool } from '../src/run.ts';
+import { codeOf, pathOf, stepKey, steps, type CallStep, type Step } from '../../src/view/steps.ts';
+import type { Moment, Run, ToolMoment as Tool } from '../../src/wire.ts';
 
 const START = 1_800_000_000_000;
 
