@@ -1,0 +1,35 @@
+import { Effect, Schema } from "effect";
+import { drawRandom } from "./draw-random.ts";
+
+/** Frozen at the python-draws tag. Families had no explicit revision, represented here as 0. */
+export const lastPythonRevision = {
+  T1: 1, T3: 1, T4: 1, T5: 1, T6: 1, T7: 2, T8: 3,
+  T9a: 1, T9b: 2, T10: 1, T11: 2, T12: 2,
+  early_game: 0, cliff_ledge: 0,
+};
+
+export type DrawName = keyof typeof lastPythonRevision;
+
+export class RevisionDrawnByPython extends Schema.TaggedError<RevisionDrawnByPython>()("RevisionDrawnByPython", {
+  task: Schema.String,
+  revision: Schema.Number,
+  command: Schema.String,
+}) {
+  override get message(): string {
+    return this.command;
+  }
+}
+
+export const drawRandomForRevision = (task: DrawName, seed: number, revision: number) => {
+  if (!Number.isSafeInteger(revision) || revision < 0) throw new RangeError("revision must be a nonnegative safe integer");
+
+  if (revision <= lastPythonRevision[task]) {
+    return Effect.fail(new RevisionDrawnByPython({
+      task,
+      revision,
+      command: `git worktree add /tmp/python-draws python-draws && python3 /tmp/python-draws/liveeval/python_draws.py ${task} ${seed}`,
+    }));
+  }
+
+  return Effect.sync(() => drawRandom(task, seed));
+};
