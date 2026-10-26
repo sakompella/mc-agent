@@ -8,7 +8,7 @@ clock offset `liveeval` measured (`result.json`, `server.clock_offset_s`). A hea
 import json
 import math
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
@@ -43,21 +43,34 @@ class Cell(TypedDict):
 
 
 class TrackedRun(TypedDict):
-    """A run the evaluator recorded positions for, with what the heatmap filters on."""
+    """A run the evaluator recorded positions for, with what the heatmap filters on and how it ended (`result.json`)."""
 
     id: str
     task: str | None
     scene: str
     agent: str
+    label: str | None
+    set: str
     frame: str | None
     date: str
     region: list[int] | None
+    end: str | None
+    done: bool
+    timeToDoneS: float | None
+    runS: float | None
+
+
+class HeatRun(TrackedRun):
+    """A chosen run with its own cells, which the page adds up over the runs it shows, and its path. `replay`: the viewer has its records."""
+
+    replay: bool
+    sampleS: float
+    cells: list[Cell]
+    path: list[tuple[float, float]]
 
 
 class Heatmap(TypedDict):
-    runs: list[TrackedRun]
-    sampleS: list[float]
-    cells: list[Cell]
+    runs: list[HeatRun]
     options: dict[str, list[str]]
 
 
@@ -105,9 +118,15 @@ def tracked_run(eval_dir: Path, result: dict) -> TrackedRun:
         "task": result.get("task"),
         "scene": result["scenario"],
         "agent": "human" if result.get("mode") == "human" else result.get("agent") or "controller",
+        "label": result.get("label"),
+        "set": result.get("set") or "lamo",
         "frame": f"{size['width']}x{size['height']}" if size else None,
         "date": date(int(eval_dir.name[:4]), int(eval_dir.name[4:6]), int(eval_dir.name[6:8])).isoformat(),
         "region": result.get("region"),
+        "end": result.get("end"),
+        "done": result.get("done") is True,
+        "timeToDoneS": result.get("time_to_done_s"),
+        "runS": result.get("run_s"),
     }
 
 
@@ -153,14 +172,25 @@ def cells(tracks: Iterable[Track]) -> list[Cell]:
     return [{"x": x, "z": z, "dwellS": round(seconds, 2), "visits": visits[(x, z)]} for (x, z), seconds in sorted(dwell.items())]
 
 
-def heatmap(evals_root: Path, filters: Filters) -> Heatmap:
+def path(one: Track) -> list[tuple[float, float]]:
+    """Where the feet came into each column, then where they ended: the run's path at the heatmap's resolution."""
+    points: list[tuple[float, float]] = []
+    previous = None
+    for sample in one["samples"]:
+        cell = (math.floor(sample["x"]), math.floor(sample["z"]))
+        if cell != previous:
+            points.append((sample["x"], sample["z"]))
+        previous = cell
+    if one["samples"] and points[-1] != (last := (one["samples"][-1]["x"], one["samples"][-1]["z"])):
+        points.append(last)
+    return points
+
+
+def heatmap(evals_root: Path, filters: Filters, replayable: Callable[[str], bool]) -> Heatmap:
     every = tracked_runs(evals_root)
-    runs = [run for run in every if filters.admit(run)]
-    chosen = [track(evals_root / run["id"]) for run in runs]
+    chosen = [(run, one) for run in every if filters.admit(run) and (one := track(evals_root / run["id"]))]
     options = {name: sorted({value for run in every if (value := run[name]) is not None}) for name in ("task", "scene", "agent", "frame")}
     return {
-        "runs": runs,
-        "sampleS": sorted({one["sampleS"] for one in chosen if one}),
-        "cells": cells(one for one in chosen if one),
+        "runs": [{**run, "replay": replayable(run["id"]), "sampleS": one["sampleS"], "cells": cells([one]), "path": path(one)} for run, one in chosen],
         "options": options,
     }

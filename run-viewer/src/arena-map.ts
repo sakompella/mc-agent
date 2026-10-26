@@ -26,17 +26,11 @@ export interface ArenaMap {
 }
 
 export function bounds(regions: readonly Region[], points: readonly Point[]): Box {
-  const xs: number[] = [], zs: number[] = [];
+  const corners = [...regions.map(r => [r[0], r[2], r[3] + 1, r[5] + 1] as const), ...points.map(p => [Math.floor(p.x), Math.floor(p.z), Math.floor(p.x) + 1, Math.floor(p.z) + 1] as const)];
 
-  for (const r of regions) {
-    xs.push(r[0], r[3] + 1); zs.push(r[2], r[5] + 1);
-  }
+  if (!corners.length) return { x0: 0, z0: 0, x1: MIN_SPAN, z1: MIN_SPAN };
 
-  for (const p of points) {
-    xs.push(Math.floor(p.x), Math.floor(p.x) + 1); zs.push(Math.floor(p.z), Math.floor(p.z) + 1);
-  }
-
-  if (!xs.length) return { x0: 0, z0: 0, x1: MIN_SPAN, z1: MIN_SPAN };
+  const reach = corners.reduce((b, [x0, z0, x1, z1]) => ({ x0: Math.min(b.x0, x0), z0: Math.min(b.z0, z0), x1: Math.max(b.x1, x1), z1: Math.max(b.z1, z1) }), { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity });
 
   const span = (lo: number, hi: number): [number, number] => {
     const grow = Math.max(2, Math.ceil((MIN_SPAN - (hi - lo)) / 2));
@@ -44,7 +38,7 @@ export function bounds(regions: readonly Region[], points: readonly Point[]): Bo
     return [lo - grow, hi + grow];
   };
 
-  const [x0, x1] = span(Math.min(...xs), Math.max(...xs)), [z0, z1] = span(Math.min(...zs), Math.max(...zs));
+  const [x0, x1] = span(reach.x0, reach.x1), [z0, z1] = span(reach.z0, reach.z1);
 
   return { x0, z0, x1, z1 };
 }

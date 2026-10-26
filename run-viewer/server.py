@@ -37,6 +37,8 @@ SUMMARIES_PATH = re.compile(r"^/api/runs/([^/]+)/summaries$")
 FRAME_PATH = re.compile(r"^/api/runs/([^/]+)/frames/([0-9a-f]{64})$")
 CLIENT_FRAME_PATH = re.compile(r"^/api/runs/([^/]+)/client-frames/([0-9]+\.jpg)$")
 LIVE_PATH = re.compile(r"^/api/sets/([^/]+)/live$")
+MAP_PATH = re.compile(r"^/api/sets/([^/]+)/map/(settings\.json|tiles/1/x-?[0-9]+/z-?[0-9]+\.png)$")
+MAP = "arena"  # the one map each set's BlueMap renders (server/plugin-config/BlueMap/maps/arena.conf)
 LIVE_BOUNDARY = "frame"
 
 
@@ -56,7 +58,29 @@ def set_bridges() -> dict[str, live.Bridge]:
     return {s.name: live.Bridge(s.bridge_url, s.bridge_token_file) for s in sets}
 
 
-def handler(runs_root: Path, evals_root: Path, feeds: live.Feeds, summarizer: summaries.Summarizer, decisions: papercuts.Decisions) -> type[BaseHTTPRequestHandler]:
+def set_maps() -> dict[str, Path]:
+    """Each set's BlueMap map directory, for the sets whose server runs on this host (no MC_SERVER_SSH). The viewer only reads it."""
+    maps = {}
+    for name in site_env.names():
+        settings = site_env.named(name).settings
+        if not settings.get("MC_SERVER_SSH"):
+            maps[name] = Path(settings.get("MC_SERVER_DIR") or REPO) / "server" / "bluemap" / "web" / "maps" / MAP
+    return maps
+
+
+def map_file(root: Path, relative: str) -> bytes | None:
+    """A file of a set's map, or None. A symlink anywhere below the map's directory is refused, so no file outside it is served."""
+    path = root
+    for part in relative.split("/"):
+        path = path / part
+        if path.is_symlink():
+            return None
+    return path.read_bytes() if path.is_file() and path.resolve().is_relative_to(root.resolve()) else None
+
+
+def handler(
+    runs_root: Path, evals_root: Path, feeds: live.Feeds, summarizer: summaries.Summarizer, decisions: papercuts.Decisions, maps: dict[str, Path]
+) -> type[BaseHTTPRequestHandler]:
     def run_dirs(run_id: str) -> tuple[Path, Path] | None:
         run_dir = runs_root / run_id
         if run_id in {".", ".."} or "/" in run_id or not records.is_run(run_dir):
@@ -102,11 +126,13 @@ def handler(runs_root: Path, evals_root: Path, feeds: live.Feeds, summarizer: su
                 except ValueError as error:
                     self.send(HTTPStatus.BAD_REQUEST, str(error).encode(), "text/plain")
                     return
-                self.json(tracks.heatmap(evals_root, filters))
+                self.json(tracks.heatmap(evals_root, filters, lambda run_id: records.is_run(runs_root / run_id)))
             elif path == "/api/sets":
                 self.json(feeds.names())
             elif (match := LIVE_PATH.match(path)) and (feed := feeds.get(match[1])):
                 self.stream(feed)
+            elif (match := MAP_PATH.match(path)) and match[1] in maps and (body := map_file(maps[match[1]], match[2])) is not None:
+                self.send(HTTPStatus.OK, body, "application/json" if match[2].endswith(".json") else "image/png", {"Cache-Control": "no-cache"})
             elif (match := FRAME_PATH.match(path)) and (dirs := run_dirs(match[1])):
                 found = records.image(dirs[0] / "records", match[2])
                 if found is None:
@@ -180,7 +206,7 @@ def main() -> None:
     endpoint = site_env.load(args.env_file)
     ask = None if args.no_summaries or not endpoint.get("OPENAI_BASE_URL") else summaries.endpoint(endpoint["OPENAI_BASE_URL"], endpoint.get("OPENAI_API_KEY", ""))
     summarizer = summaries.Summarizer(args.summaries_root, ask, args.summary_tokens)
-    servers = [ThreadingHTTPServer((host, args.port), handler(args.runs_root, args.evals_root, feeds, summarizer, papercuts.Decisions(args.decisions))) for host in args.host]
+    servers = [ThreadingHTTPServer((host, args.port), handler(args.runs_root, args.evals_root, feeds, summarizer, papercuts.Decisions(args.decisions), set_maps())) for host in args.host]
     for server in servers:
         print(f"run viewer on http://{server.server_address[0]}:{server.server_address[1]}/", flush=True)
     threads = [threading.Thread(target=server.serve_forever) for server in servers]

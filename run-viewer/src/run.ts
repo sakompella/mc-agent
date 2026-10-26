@@ -252,17 +252,29 @@ export interface TrackedRun {
   task: string | null;
   scene: string;
   agent: string;
+  label: string | null;
+  set: string;
   frame: string | null;
   date: string;
   region: Region | null;
+  end: string | null;
+  done: boolean;
+  timeToDoneS: number | null;
+  runS: number | null;
+}
+
+/** A chosen run with its own cells and its path: where the feet came into each column, then where they ended. */
+export interface HeatRun extends TrackedRun {
+  replay: boolean;
+  sampleS: number;
+  cells: Cell[];
+  path: (readonly [number, number])[];
 }
 
 export type Choice = 'task' | 'scene' | 'agent' | 'frame';
 
 export interface Heatmap {
-  runs: TrackedRun[];
-  sampleS: number[];
-  cells: Cell[];
+  runs: HeatRun[];
   options: Readonly<Record<Choice, string[]>>;
 }
 
