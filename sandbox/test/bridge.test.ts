@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { VirtualClock } from "../src/bridge/clock.ts";
+import { VirtualClock } from "./sim/virtual-clock.ts";
 import type { AcceptedAction, EventBody, MotorIntent } from "../src/bridge/domain.ts";
 import { degrees } from "../src/bridge/domain.ts";
 import { bootId, bridgeInstant, commandId, controlSessionId, fence as fenceOf, instant, mintId, observationId, sessionId } from "../src/bridge/ids.ts";

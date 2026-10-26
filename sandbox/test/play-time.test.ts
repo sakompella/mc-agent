@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { VirtualClock } from "../src/bridge/clock.ts";
+import { VirtualClock } from "./sim/virtual-clock.ts";
 import { playTime } from "../src/bridge/play-time.ts";
 
 describe("playTime", () => {

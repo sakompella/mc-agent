@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { RATE_LIMIT_POLICY, type RateLimitHooks, rateLimitedFetch, retryAfterMs } from "../src/models/rate-limit.ts";
-import { VirtualClock } from "../src/bridge/clock.ts";
+import { VirtualClock } from "./sim/virtual-clock.ts";
 import { inModelCall } from "../src/models/service.ts";
 
 /** A refusal as the fake service sends it: the status, and the `Retry-After` seconds when it names one. */

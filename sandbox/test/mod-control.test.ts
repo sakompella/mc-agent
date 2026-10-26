@@ -1,7 +1,8 @@
 import { Type } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
 import { expect, test } from "bun:test";
-import { systemClock, VirtualClock } from "../src/bridge/clock.ts";
+import { systemClock } from "../src/bridge/clock.ts";
+import { VirtualClock } from "./sim/virtual-clock.ts";
 import { bridgeInstant, commandId, sessionId } from "../src/bridge/ids.ts";
 import { BridgePort } from "../src/bridge/bridge-port.ts";
 import { ModControl } from "../src/bridge/mod-control.ts";
