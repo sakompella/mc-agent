@@ -19,7 +19,7 @@ export interface CallStep {
   nested: CallStep[];
 }
 
-/** One row of the step list, in time order. Moments no tool call claims stand alone: a look sent by a model call from code (or `view_image` in older runs), a program or command no call started. */
+/** One row of the step list, in time order. Moments no tool call claims stand alone: a look sent by a model call from code, a program or command no call started. */
 export type Step = CallStep | User | Words | Look | Llm | Log | Execution | Bash;
 
 const isRecord = (value: Json | undefined): value is { readonly [key: string]: Json } => value instanceof Object && !Array.isArray(value);
@@ -36,7 +36,7 @@ export function codeOf(tool: Tool): string | null {
     return edits.map(edit => isRecord(edit) ? `- ${text(edit.oldText)}\n+ ${text(edit.newText)}` : '').join('\n\n');
   }
 
-  const found = [args.command, args.code, args.content].find(value => value != null && !(value instanceof Object));
+  const found = [args.command, args.content].find(value => value != null && !(value instanceof Object));
 
   return found === undefined ? null : text(found);
 }

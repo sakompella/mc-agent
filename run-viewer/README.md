@@ -71,7 +71,7 @@ Each answer is cached by the hash of its request in `--summaries-root` (default 
 | client frames | `logs/runs/<run id>/client-frames/index.jsonl`, at the client's capture time |
 | positions, deaths (path and heatmap) | the evaluator's `server.jsonl` (`docs/LOGS.md`): the plugin's tick samples and death events for the run's player, put on the run's clock with `result.json`'s `server.clock_offset_s` |
 
-Runs from before the REPL was removed (2026-10-24) no longer open. Check out the tag `repl-era-readers-final` to view them.
+Runs from before the REPL was removed (2026-10-24) still load but read wrong: a `repl_eval` shows as an unknown tool call and a `view_image` as a plain call. Check out the tag `repl-era-readers-final` to view them.
 
 The trace names an observation's frame but not its blob, so a frame's time is its blob's modification time. The broker writes the blob as it observes the frame, and writes it again when the frame is shown to a model, so a frame later looked at appears only at the look. A copy of the records that does not keep modification times loses the observed frames' times.
 
