@@ -12,7 +12,7 @@ from pathlib import Path
 
 MC_SH = Path(__file__).parent / "mc.sh"
 RECORDING_SCRIPT = '#!/bin/sh\necho "$(basename "$0") $*" >> "$CALLS"\n'
-FAKE_RUN_SH = RECORDING_SCRIPT + 'echo "SERVER_DIR=$SERVER_DIR" >> "$CALLS"\necho "running pid 4242 variant paper"\n'
+FAKE_RUN_SH = RECORDING_SCRIPT + 'echo "SERVER_DIR=$SERVER_DIR" >> "$CALLS"\necho "running pid 4242"\n'
 
 
 def executable(path: Path, text: str) -> None:
@@ -37,7 +37,6 @@ class Checkout:
         (self.root / "run" / "site.env").write_text(site_env.replace("$SERVER_DIR", str(self.server_dir)))
         executable(self.root / "server" / "run.sh", FAKE_RUN_SH)
         (self.server_dir / "server" / "logs").mkdir(parents=True)
-        (self.server_dir / "server" / ".variant").write_text("paper\n")
         (self.server_dir / "server" / "logs" / "console-paper.log").write_text("[Server thread/INFO]: Done (3.1s)!\n")
         self.bin = directory / "bin"
         for tool in ("launchctl", "curl", "ssh", "pkill"):  # a real pkill would end the live game
@@ -68,7 +67,7 @@ class LocalServerTests(unittest.TestCase):
 
     def test_status_asks_the_local_run_sh_about_the_server_directory(self):
         out = self.checkout.mc("status")
-        self.assertIn("== server (server/run.sh on this Mac)\n  running pid 4242 variant paper", out)
+        self.assertIn("== server (server/run.sh on this Mac)\n  running pid 4242", out)
         self.assertIn("run.sh status", self.checkout.recorded())
         self.assertIn(f"SERVER_DIR={self.checkout.server_dir}/server", self.checkout.recorded())
         self.assertFalse([call for call in self.checkout.recorded() if call.startswith("ssh")])
@@ -99,7 +98,6 @@ class SshRunShServerTests(unittest.TestCase):
     def test_down_stops_the_remote_run_sh(self):
         self.checkout.mc("down")
         self.assertIn("ssh host bash mc-server/server/run.sh stop", self.checkout.recorded())
-        self.assertFalse([call for call in self.checkout.recorded() if "systemctl" in call])
 
     def test_every_remote_command_sources_mc_server_env_first(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -386,7 +384,6 @@ class MacClientHostTests(unittest.TestCase):
         result = self.checkout.mc_result("--set", "lamo_c", "status")
         self.assertIn("unreachable", result.stdout)
         self.assertTrue(any(c.startswith("curl ") and "127.0.0.1:8771/health" in c for c in self.checkout.recorded()))
-        self.assertFalse(any("client-health" in c for c in self.checkout.recorded()))
 
 if __name__ == "__main__":
     unittest.main()

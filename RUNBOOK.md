@@ -4,7 +4,7 @@ To check the stack, run a short live eval (`python -m liveeval early_game:3 --ta
 
 Current machine roles: the M4 is the client machine, server-box the server host, the M5 the inference host. Work lives almost entirely on server-box (measurements: `docs/results/2026-10-19-hp-client-test.md`).
 
-The Paper server runs on `server-box` (NixOS, x86_64, on the tailnet), started over ssh with `server/run.sh` in `~/lamo/server/server`; there is no systemd unit there. See "Server on server-box". The M4 itself can host the server too, and the old VM (`mac-b-vm`, on the M5) is an unused fallback; "Switch the server host" says how to move. The hidden client runs on the M4 as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`, and joins the server over Tailscale. The agent runs on the M4 beside the client. The M5 currently runs user-approved Python inference in `~/sandbox`; this assignment is not a strict inference-host restriction.
+The Paper server runs on `server-box` (NixOS, x86_64, on the tailnet), started over ssh with `server/run.sh` in `~/lamo/server/server`; there is no systemd unit there. See "Server on server-box". The M4 itself can host the server too, and "Switch the server host" says how to move. The hidden client runs on the M4 as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`, and joins the server over Tailscale. The agent runs on the M4 beside the client. The M5 currently runs user-approved Python inference in `~/sandbox`; this assignment is not a strict inference-host restriction.
 
 Machine-specific values (server address, ports, RCON password, ssh command) live in `run/site.env`, which is not in git. `run/site.env.example` documents every key.
 
@@ -31,13 +31,13 @@ Run `python3 -m unittest tools/test_git_hooks.py` to test the hooks against scra
 ## Commands
 
 ```sh
-tools/mc.sh up           # if the server is not running: sync-server (which builds the plugin with Gradle), then start it (run.sh over ssh, run.sh on the M4, or the VM unit) -> wait for Done -> RCON scene -> hidden client -> wait for /health
-tools/mc.sh down         # stop the client, then the server (run.sh stop or the VM unit; SIGTERM; Paper saves the worlds)
+tools/mc.sh up           # if the server is not running: sync-server (which builds the plugin with Gradle), then start it (run.sh over ssh, run.sh on the M4) -> wait for Done -> RCON scene -> hidden client -> wait for /health
+tools/mc.sh down         # stop the client, then the server (run.sh stop; SIGTERM; Paper saves the worlds)
 tools/mc.sh status       # client launchd state, server state, bridge /health, client RSS, latest guard events, any breach
-tools/mc.sh logs [-f] [server|client|guard]   # server logs: console-paper.log in the server directory (over ssh, or on the M4), or the VM journal
+tools/mc.sh logs [-f] [server|client|guard]   # server logs: console-paper.log in the server directory (over ssh, or on the M4)
 tools/mc.sh reset        # put lamo back at the spawn
 tools/mc.sh restart-client  # restart only the hidden client: launchctl kickstart -k on the Mac, client/linux/run.sh stop and start on Linux
-tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env: Paper jar (pinned, hash-checked), server.properties, whitelist, tracked config, lamo-telemetry jar. over ssh (server-box, VM): copies the tracked files there first. DIR defaults to $MC_SERVER_DIR/server and over ssh can be nothing else; safe to repeat
+tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env: Paper jar (pinned, hash-checked), server.properties, whitelist, tracked config, lamo-telemetry jar. over ssh (the server host): copies the tracked files there first. DIR defaults to $MC_SERVER_DIR/server and over ssh can be nothing else; safe to repeat
 ```
 
 `mc.sh` reaches the server host with `MC_SERVER_SSH` from `run/site.env`. Without `MC_SERVER_SSH` the server runs on the M4 instead; see "Server on the M4".
@@ -139,16 +139,15 @@ Labels come from the scene and the server's per-tick pose, never from a model, a
 
 The client's FOV went from 70 to 90 on 2026-10-15 (ADR-0004), and each run's `result.json` records `vertical_fov` (a run without it was captured at 70). `spatial build` skips runs from another FOV, `spatial relabel` refuses a set from another FOV, and the default set is `spatial-v2`. The offline eval images in `eval/` were made at 70, and `tools/eval_gen.py` places its left and right golds for 70. A built instance keeps its old `options.txt` until `client/setup_instances.py` rebuilds it or its `fov` line is edited.
 
-## Server variant
+## Paper server
 
 The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 54846016 bytes).
 
 - sha256: `5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba`
 - Source: `https://fill-data.papermc.io/v1/objects/<sha256>/paper-1.21.11-132.jar` (PaperMC downloads service, `/v3/projects/paper/versions/1.21.11/builds/latest`).
-- `server/run.sh` pins the build and the hash. `run.sh setup` (and `start` and `run`, which call it first) downloads the jar when missing and refuses a jar with a different hash. To change builds, edit `PAPER_BUILD` and `PAPER_SHA256` in `server/run.sh`.
-- Java 21, Aikar's flags with `-Xms256M -Xmx3G` (`AIKAR_FLAGS` in `server/run.sh`). On server-box the JDK comes from the nixpkgs revision pinned in `run.sh`; on a Mac from `JAVA_HOME` or `java_home -v 21`; in the VM from apt (`openjdk-21-jre-headless`). Seed 424242.
-- On first start Paper moves the nether and end into `world_nether` and `world_the_end`. Back up `server/world*` before switching variants.
-- `server/run.sh start|run lithium` or `vanilla` still runs Fabric. `tools/mc.sh` always starts `paper`.
+- `server/run.sh` pins the build and the hash. `run.sh setup` (and `start`, which calls it first) downloads the jar when missing and refuses a jar with a different hash. To change builds, edit `PAPER_BUILD` and `PAPER_SHA256` in `server/run.sh`.
+- Java 21, Aikar's flags with `-Xms256M -Xmx3G` (`AIKAR_FLAGS` in `server/run.sh`). On server-box the JDK comes from the nixpkgs revision pinned in `run.sh`; on a Mac from `JAVA_HOME` or `java_home -v 21`. Seed 424242.
+- On first start Paper moves the nether and end into `world_nether` and `world_the_end`.
 - The hidden client stays Fabric 1.21.11 with Sodium, lamo and spark 1.10.170. `client/mods.json` pins spark and its sha512; every instance installs it on Linux and the Mac, with Fabric API for spark's command API dependency.
 
 ## Ports and files
@@ -159,13 +158,12 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 | Minecraft server | `MC_SERVER_HOST:MC_SERVER_PORT`, today server-box's Tailscale IP, port 25565. Bound to that address only, offline mode, whitelist on (`lamo`, `owner_player`, and any `tb_` test bot or `human_` test name added for a run). |
 | RCON | `MC_SERVER_HOST:MC_RCON_PORT` (25575), same bind. Password: `MC_RCON_PASSWORD` in `run/site.env` (`sync-server` writes it into `server.properties`). |
 | Server files (server-box) | `~/lamo/server/server/`, `~/lamo/server/bench/`, `~/lamo/server/run/site.env` there, written by `sync-server`. |
-| Server files (VM, unused) | `~/clef-server/server/` (worlds, `server.properties`, `config/`, `plugins/`, `run.sh`), plus `~/clef-server/bench/` and `~/clef-server/run/site.env`, all written by `sync-server`. Not on the `/mnt/mac-b-share` share. |
 | Site settings | `run/site.env` (mode 600, not in git), documented in `run/site.env.example` |
 | Bridge token | `run/bridge-token` (mode 600, gitignored) |
 | Viewer feed (off by default) | `127.0.0.1` on the port in `client/sodium-min/config/lamo-viewer-feed.json`; token in `~/.local/state/lamo/viewer-feed-token`. See `docs/VIEWER_FEED.md`. |
 | Bridge config | `client/sodium-min/config/lamo.json`, not in git. `client/setup_instances.py` writes the port, `token_file` (`run/bridge-token`) and a loopback-only `allow`, so the bridge binds loopback and needs the token. `client/lamo.example.json` is the shape for a LAN bind with a token and an allowlist (`mod/README.md`, "Config"). |
 | LaunchAgent plists | `run/launchd/` (symlinked into `~/Library/LaunchAgents` while up) |
-| Logs | Server: `tools/mc.sh logs server` (server-box: `~/lamo/server/server/logs/console-paper.log` and `latest.log` beside it; VM: the journal). Client: `run/logs/client.log` (rotated, 3 x 10 MB), `run/logs/client-rss.log`, `logs/hidden-client/guard-world-*.jsonl` |
+| Logs | Server: `tools/mc.sh logs server` (server-box: `~/lamo/server/server/logs/console-paper.log` and `latest.log` beside it). Client: `run/logs/client.log` (rotated, 3 x 10 MB), `run/logs/client-rss.log`, `logs/hidden-client/guard-world-*.jsonl` |
 
 The bridge listens on `127.0.0.1:8766` only and needs the token in `run/bridge-token`: `setup_instances.py` writes `token_file` and a loopback-only `allow` but no `bind`, so the bind stays loopback. The agent and `liveeval` send the token; a request without it, `/health` included, gets 401.
 
@@ -344,7 +342,7 @@ The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) a
 - After a guard breach (30-34): no relaunch. `run/guard-breach.json` records the code and log tail; `status` shows it. Find the cause, then `tools/mc.sh up` (it moves the record aside).
 - Guard signal exits: no relaunch, since the game may still be running. Check and stop an orphan as above.
 - Other client crashes: relaunched by `tools/mc_client_loop.py`, at most 3 times, 10 s apart.
-- Server: on server-box and the M4 nothing restarts it after a crash or a reboot; `tools/mc.sh up` starts it again. (The VM's systemd unit restarted it, `Restart=on-failure`.) After a server restart, run `tools/mc.sh down && tools/mc.sh up`; the client does not rejoin by itself.
+- Server: on server-box and the M4 nothing restarts it after a crash or a reboot; `tools/mc.sh up` starts it again. After a server restart, run `tools/mc.sh down && tools/mc.sh up`; the client does not rejoin by itself.
 
 ## Long runs
 
@@ -358,7 +356,7 @@ The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) a
 
 ## Set up a server
 
-One command makes a server directory from git plus `run/site.env`, on a Mac or a Linux host. The machine that holds the server needs Java 21, python3 and curl (and perl for `server/run.sh start`; the VM unit uses `run`). The machine that runs `tools/mc.sh` needs git, tar and a JDK for the plugin's Gradle build.
+One command makes a server directory from git plus `run/site.env`, on a Mac or a Linux host. The machine that holds the server needs Java 21, python3, curl and perl. The machine that runs `tools/mc.sh` needs git, tar and a JDK for the plugin's Gradle build.
 
 ```sh
 tools/mc.sh sync-server          # server/ (or $MC_SERVER_DIR/server); tools/mc.sh up runs it first when the server is not running
@@ -375,9 +373,9 @@ What it does, in order (all safe to repeat):
 
 CoreProtect CE 24.1 supports Paper 1.21.11, as listed by the [Modrinth release](https://modrinth.com/plugin/coreprotect/version/3sehX6Sg). `server/run.sh` pins its URL and sha256. Its SQLite database is `plugins/CoreProtect/database.db` inside each set's server directory. It is evaluator-only and never enters agent inputs, as required by ADR-0030.
 
-With Paper stopped, `server/run.sh start paper --fresh` archives the database and any SQLite sidecars into `plugins/CoreProtect/archive/<UTC timestamp>-<unique suffix>/` before removing the worlds. Startup also archives old CoreProtect data when `world/level.dat` is missing, before Paper generates a world from the seed. Ordinary restarts and `sync-server` preserve the database. The evaluator's arena restores and `tools/mc.sh reset`, which only teleports the player, do not archive it. Keep archives until they are no longer needed; setup never purges them.
+With Paper stopped, `server/run.sh start --fresh` archives the database and any SQLite sidecars into `plugins/CoreProtect/archive/<UTC timestamp>-<unique suffix>/` before removing the worlds. Startup also archives old CoreProtect data when `world/level.dat` is missing, before Paper generates a world from the seed. Ordinary restarts and `sync-server` preserve the database. The evaluator's arena restores and `tools/mc.sh reset`, which only teleports the player, do not archive it. Keep archives until they are no longer needed; setup never purges them.
 
-The world is not part of it: Paper generates it from `level-seed=424242` on the first start. `run.sh start` and `run.sh run` call `setup` first, so the systemd unit (`run.sh run paper`) and a Mac start (`tools/mc.sh up`, or `server/run.sh start` by hand) use the same code. Paper needs outbound HTTPS once, to fetch `kotlin-stdlib` for the plugin.
+The world is not part of it: Paper generates it from `level-seed=424242` on the first start. `run.sh start` calls `setup` first, so `tools/mc.sh up` and a manual start use the same code. Paper needs outbound HTTPS once, to fetch `kotlin-stdlib` for the plugin.
 
 Files outside git that a server uses, and where they come from:
 
@@ -389,7 +387,7 @@ Files outside git that a server uses, and where they come from:
 | `plugins/spark/config.json`, `plugins/bStats/config.yml`, `plugins/CoreProtect/config.yml` | tracked in `server/plugin-config/` |
 | `plugins/lamo-telemetry.jar`, `plugins/LamoTelemetry/player_name.txt` | built by `sync-server` |
 | `paper-1.21.11-132.jar` | downloaded by `run.sh`, hash-checked |
-| `world*/`, `logs/`, `cache/`, `libraries/`, `versions/`, `bukkit.yml`, `commands.yml`, `help.yml`, `permissions.yml`, `ops.json`, `banned-*.json`, `usercache.json`, `version_history.json`, `run.pid`, `.variant`, `plugins/.paper-remapped/`, `plugins/LamoTelemetry/runs/` | generated by Paper, the plugin or `run.sh`; gitignored |
+| `world*/`, `logs/`, `cache/`, `libraries/`, `versions/`, `bukkit.yml`, `commands.yml`, `help.yml`, `permissions.yml`, `ops.json`, `banned-*.json`, `usercache.json`, `version_history.json`, `run.pid`, `plugins/.paper-remapped/`, `plugins/LamoTelemetry/runs/` | generated by Paper, the plugin or `run.sh`; gitignored |
 
 Moving the server to a new machine (a clean clone plus `run/site.env`):
 
@@ -399,13 +397,13 @@ git clone <repo> && cd mc-agent-tampering
 tools/mc.sh up                               # sets up the server directory, starts Paper, then the client (on the M4)
 ```
 
-On the M4 that is all: the client reads the same `run/site.env`. For a server that another machine's client joins, start only the server (`tools/mc.sh sync-server`, then `server/run.sh start paper`) and point that machine's `run/site.env` at it. Give the overrides to `server/run.sh`, not to `tools/mc.sh`: `mc.sh` sources `run/site.env` after it reads your environment, so it would win. `run.sh` lets the environment win over `run/site.env`. Start that second server with the same variables: `SERVER_DIR=/tmp/s MC_SERVER_PORT=25566 MC_RCON_PORT=25576 MC_RCON_PASSWORD=<other> server/run.sh start paper`, and stop it with `SERVER_DIR=/tmp/s server/run.sh stop` (SIGTERM to the pid in that directory's `run.pid`; Paper saves the worlds). A new world is a new world: nothing syncs worlds. To carry the old one, copy `server/world*` into the new server directory before the first start, with Paper stopped.
+On the M4 that is all: the client reads the same `run/site.env`. For a server that another machine's client joins, start only the server (`tools/mc.sh sync-server`, then `server/run.sh start`) and point that machine's `run/site.env` at it. Give the overrides to `server/run.sh`, not to `tools/mc.sh`: `mc.sh` sources `run/site.env` after it reads your environment, so it would win. `run.sh` lets the environment win over `run/site.env`. Start that second server with the same variables: `SERVER_DIR=/tmp/s MC_SERVER_PORT=25566 MC_RCON_PORT=25576 MC_RCON_PASSWORD=<other> server/run.sh start`, and stop it with `SERVER_DIR=/tmp/s server/run.sh stop` (SIGTERM to the pid in that directory's `run.pid`; Paper saves the worlds). A new world is a new world: nothing syncs worlds. To carry the old one, copy `server/world*` into the new server directory before the first start, with Paper stopped.
 
 Early-game runs (`python -m liveeval ...`) do not need the old world files. They rebuild the whole arena box, and `save_world` and `restore_world` clone the region that is there, whatever it holds.
 
 ## Server on server-box
 
-The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Tailscale IP (`100.64.0.7`), `MC_SERVER_SSH="ssh -o ConnectTimeout=10 server-box"`, `MC_SERVER_DIR=lamo/server`, `MC_SERVER_ENV=lamo/env.sh`. `tools/mc.sh` runs the copy of `server/run.sh` that `sync-server` put in `~/lamo/server/server` there, over ssh: `up` runs `run.sh start paper` (detached with `setsid`), `down` runs `run.sh stop` (SIGTERM; Paper saves the worlds), `status` runs `run.sh status`, and `logs server` reads `~/lamo/server/server/logs/console-paper.log` there. Every one of those ssh commands sources `~/lamo/env.sh` first. liveeval pulls the telemetry run file over the same ssh command.
+The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Tailscale IP (`100.64.0.7`), `MC_SERVER_SSH="ssh -o ConnectTimeout=10 server-box"`, `MC_SERVER_DIR=lamo/server`, `MC_SERVER_ENV=lamo/env.sh`. `tools/mc.sh` runs the copy of `server/run.sh` that `sync-server` put in `~/lamo/server/server` there, over ssh: `up` runs `run.sh start` (detached with `setsid`), `down` runs `run.sh stop` (SIGTERM; Paper saves the worlds), `status` runs `run.sh status`, and `logs server` reads `~/lamo/server/server/logs/console-paper.log` there. Every one of those ssh commands sources `~/lamo/env.sh` first. liveeval pulls the telemetry run file over the same ssh command.
 
 - One directory: everything of ours on server-box lives in `~/lamo`: the server (`~/lamo/server`), client tests and benchmarks (`~/lamo/sandbox/<task>`), caches (`~/lamo/cache`), uv's Pythons (`~/lamo/share/uv/python`), temp files (`~/lamo/tmp`) and Nix GC roots (`~/lamo/gcroots` for the client tests; the server's are in `~/lamo/server/server/.nix/`). Nothing else in `~`, no Nix profile installs, no systemd units, no crontab. `~/lamo/env.sh` is not in git; make it on a new host with these lines (source it before any work there):
 

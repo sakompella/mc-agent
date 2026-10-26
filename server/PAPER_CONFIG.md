@@ -6,17 +6,17 @@ Sources: https://docs.papermc.io/paper/vanilla and https://gist.github.com/Earth
 
 ## Location
 
-The server runs on the server host that `run/site.env` names (which machine: `RUNBOOK.md`), started over ssh with `server/run.sh`, with no systemd unit. It can also run on the client machine, and the old VM is an unused fallback. Layout and operation are in `RUNBOOK.md` ("Set up a server", "Server on server-box").
+The server runs on the server host that `run/site.env` names (which machine: `RUNBOOK.md`), started over ssh with `server/run.sh`, with no systemd unit. It can also run on the client machine. Layout and operation are in `RUNBOOK.md` ("Set up a server", "Server on server-box").
 
 - Files: all inputs are in git. `tools/mc.sh sync-server` builds a server directory from them: the pinned Paper jar (sha256 matches `PAPER_SHA256` in `run.sh`), `server.properties` from `server.properties.template` plus `run/site.env`, `whitelist.json` from `whitelist.txt`, `config/`, `spigot.yml`, `eula.txt`, and `plugin-config/` (spark profiler off, bStats on as ADR-0003 says). It installs the pinned, sha256-checked CoreProtect CE 24.1 jar with SQLite storage in `plugins/CoreProtect/`. CoreProtect data is evaluator-only; map resets archive it as described in `RUNBOOK.md`. It also builds the `lamo-telemetry` plugin and installs its jar in `plugins/` (`../server-plugin/lamo-telemetry/README.md`). Seed 424242, same flags on every host.
-- Process: `server/run.sh start paper` detaches and `run` stays in the foreground; `tools/mc.sh up` and `down` drive it, over ssh when `MC_SERVER_SSH` is set. Nothing restarts it after a crash.
+- Process: `server/run.sh start` detaches; `tools/mc.sh up` and `down` drive it, over ssh when `MC_SERVER_SSH` is set. Nothing restarts it after a crash.
 - Network: offline mode, so `server-ip` is `MC_SERVER_HOST`: the server host's Tailscale IP (never `0.0.0.0`), or `127.0.0.1` when the server runs on the client machine. Game port `MC_SERVER_PORT` and RCON `MC_RCON_PORT`. Whitelist on and enforced for `lamo` and `owner_player`. `server.properties` is not in git because it holds the RCON password; the template is, and the password lives only in `run/site.env`.
 - The spark background profiler is off (`plugin-config/spark/config.json`). With it on, OpenJDK 21.0.12.1 on aarch64 crashed with SIGSEGV in the profiler.
 - `server.properties.template` lists only the keys that differ from Paper's defaults: server address and ports, RCON, `online-mode=false`, whitelist on and enforced, `level-seed=424242`, `max-players=4`, `motd`, `pause-when-empty-seconds=60` (Paper's default is off), `player-idle-timeout=0`, `simulation-distance=6`, `view-distance=6`, `spawn-protection=0`. A server made from it matched the running `server.properties` of the time, when the server ran on the client machine, key for key (checked for issue #38, apart from ports and secrets).
 
 ## JVM
 
-`run.sh` passes Aikar's flags to the paper variant, with `-Xms256M -Xmx3G` (the user's choice; Aikar recommends Xms=Xmx). Java 21 accepts every flag. On Linux with Nix `run.sh` builds a pinned `jdk21_headless` (OpenJDK 21.0.12.1) from a fixed nixpkgs revision, so every host runs the same build. Linux without Nix uses `java` from the PATH (the VM used apt's `openjdk-21-jre-headless`); a Mac uses its JDK 21.
+`run.sh` passes Aikar's flags, with `-Xms256M -Xmx3G` (the user's choice; Aikar recommends Xms=Xmx). Java 21 accepts every flag. On Linux with Nix `run.sh` builds a pinned `jdk21_headless` (OpenJDK 21.0.12.1) from a fixed nixpkgs revision, so every host runs the same build. Linux without Nix uses `java` from the PATH; a Mac uses its JDK 21.
 
 ## Redstone
 

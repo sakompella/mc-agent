@@ -182,11 +182,13 @@ server/.fabric/
 bench/results/*.tmp
 _work/
 __pycache__/
-server/.variant
 server/*.json
 server/.fabric/
 tools/guard/guard
 tools/probe/build/
+
+# Generated client reports and launch template
+client/launch_cmd.txt
 
 # Per-instance runtime state
 client/*/debug/

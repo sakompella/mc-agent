@@ -1,18 +1,5 @@
 #!/usr/bin/env bash
-# Persistent Minecraft stack. The hidden client runs on this Mac as a user LaunchAgent. Settings come from run/site.env, or for
-# set NAME (--set NAME, else LAMO_SET=NAME) from run/sets/NAME.env (run/set.env.example): a server and a client with its own player, ports and token.
-# With MC_CLIENT_SSH and MC_CLIENT_PLATFORM=Darwin, client commands go to the remote checkout's named launchd client.
-# With MC_CLIENT_SSH set otherwise, the client runs on the Linux host it reaches (server-box), in cage, through client/linux/run.sh in the
-# checkout MC_CLIENT_DIR there (git is its sync; the mod jar is built there with run.sh build-mod). On a Linux host without MC_CLIENT_SSH it
-# runs through this checkout's client/linux/run.sh. MC_CLIENT_ENV, MC_CLIENT_NODE, MC_CLIENT_PORT and MC_CLIENT_TOKEN_FILE are the env file
-# to source, the render node number, the bridge port and the token file. The guard and client memory log are Mac-only.
-# With MC_SERVER_SSH set, the dedicated server runs on the Linux host it reaches,
-# with the copy of server/run.sh that sync-server put in ~/$MC_SERVER_DIR/server there.
-# Without it, the server runs on this Mac: this checkout's server/run.sh with its files in $MC_SERVER_DIR/server (default: this checkout).
-# MC_SERVER_ENV names a file on the ssh host that every command there sources first (server-box: lamo/env.sh, which keeps caches
-# and temp files under one directory).
-# sync-server makes a server directory from what is in git plus run/site.env (the Paper jar, config, whitelist, telemetry plugin);
-# up does it first when the server is not running, so a clean checkout plus run/site.env is enough.
+# Persistent Minecraft stack. Settings and host roles are in RUNBOOK.md.
 # Usage: tools/mc.sh [--set NAME] up | reset | down | status | start-client | stop-client | restart-client | sync-server [DIR] | logs [-f] [server|client|guard]
 set -euo pipefail
 
@@ -38,7 +25,7 @@ fi
 # shellcheck source=/dev/null
 [[ -f $SITE_FILE ]] && source "$SITE_FILE"
 PLAYER=${MC_PLAYER:-$(cat "$ROOT/client/player_name.txt")}
-# Open plains with a clear view (seed 424242), chosen from frames in logs/scene/grid2.jpg.
+# Open plains with a clear view (seed 424242).
 SPAWN_XYZ="900 77 101"
 SPAWN_POSE="900.5 77 101.5 0 5"
 
@@ -55,10 +42,7 @@ if [[ -n ${MC_SERVER_SSH:-} ]]; then
   SERVER=$(quoted "$MC_SERVER_DIR/server")  # quoted for the shell on the server, which reads the on_server strings
   run_sh() { on_server "bash $SERVER/run.sh $*"; }  # the copy sync-server put there; its server directory is its own directory
   server_where="server/run.sh over ssh"
-  server_start() { if run_sh status >/dev/null; then echo "server already running"; else cmd_sync_server; run_sh start paper; fi; }
-  server_stop() { run_sh stop; }
-  server_state() { echo "  $(run_sh status)"; }
-  console_log() { echo "$SERVER/logs/console-\$(cat $SERVER/.variant).log"; }  # run.sh truncates it on each start
+  console_log() { echo "$SERVER/logs/console-paper.log"; }  # run.sh truncates it on each start
   server_log() { on_server "cat $(console_log)"; }
   server_tail() { on_server "tail -n 20 ${1:+-F} $(console_log)"; }
 else
@@ -68,20 +52,20 @@ else
   run_sh_in() { local dir=$1; shift; SERVER_DIR=$dir "$ROOT/server/run.sh" "$@"; }
   run_sh() { run_sh_in "$SERVER" "$@"; }
   server_where="server/run.sh on this Mac"
-  server_start() { if run_sh status >/dev/null; then echo "server already running"; else cmd_sync_server; run_sh start paper; fi; }
-  server_stop() { run_sh stop; }
-  server_state() { echo "  $(run_sh status)"; }
-  console_log() { echo "$SERVER/logs/console-$(cat "$SERVER/.variant").log"; }  # run.sh truncates it on each start
+  console_log() { echo "$SERVER/logs/console-paper.log"; }  # run.sh truncates it on each start
   server_log() { cat "$(console_log)"; }
   server_tail() { tail -n 20 ${1:+-F} "$(console_log)"; }
 fi
+server_start() { if run_sh status >/dev/null; then echo "server already running"; else cmd_sync_server; run_sh start; fi; }
+server_stop() { run_sh stop; }
+server_state() { echo "  $(run_sh status)"; }
+client_prepare() { :; }
 if [[ -n ${MC_CLIENT_SSH:-} && ${MC_CLIENT_PLATFORM:-Linux} == Darwin ]]; then
   CLIENT_WITHOUT_LOCAL_GUARD=1
   CLIENT_DIR=${MC_CLIENT_DIR:?MC_CLIENT_DIR must name the checkout on the client host}
   client_where="launchd on the client host over ssh"
   bridge_where="127.0.0.1:${MC_CLIENT_PORT:-8766} through the SSH tunnel"
   client_run() { $MC_CLIENT_SSH "cd $(quoted "$CLIENT_DIR") && bash tools/mc.sh --set $(quoted "$LAMO_SET") $1"; }
-  client_prepare() { :; }
   client_start() { client_run start-client; }
   client_stop() { client_run stop-client; }
   client_restart() { client_stop; client_start; }
@@ -102,7 +86,6 @@ elif [[ -n ${MC_CLIENT_SSH:-} || $(uname -s) == Linux ]]; then
   fi
   token_option=${MC_CLIENT_TOKEN_FILE:+ --token-file $(quoted "$MC_CLIENT_TOKEN_FILE")}
   client_run() { local verb=$1; shift; on_client "bash $(quoted "$CLIENT_DIR/client/linux/run.sh") $verb --name $PLAYER --port ${MC_CLIENT_PORT:-8766}$token_option${*:+ $*}"; }
-  client_prepare() { :; }
   bridge_where="127.0.0.1:${MC_CLIENT_PORT:-8766} on the client host (token: ${MC_CLIENT_TOKEN_FILE:-run/client/$PLAYER/bridge-token} there)"
   client_start() {
     if client_run status >/dev/null; then echo "client already running"
@@ -128,7 +111,6 @@ else
     python3 "$ROOT/tools/mc_plists.py" >/dev/null
   }
   client_start() {
-    if [[ $LAMO_SET == lamo ]]; then retire_old_agent; fi
     if [[ -n $(agent_pid client || true) ]]; then
       echo "client already running"
     else
@@ -148,7 +130,6 @@ else
   }
   client_stop() {
     unload_agent client
-    if [[ $LAMO_SET == lamo ]]; then retire_old_agent; fi
   }
   client_state() { launchctl print "$DOMAIN/$(label client)" 2>/dev/null | grep -E '^\s(state|pid|last exit code|runs) =' || echo "  not loaded"; }
   client_tail() { tail -n 20 ${1:+-F} "$RUN/logs/client.log"; }
@@ -171,13 +152,6 @@ load_agent() {
 unload_agent() {
   is_loaded "$1" && launchctl bootout "$DOMAIN/$(label "$1")" || true
   rm -f "$AGENTS_DIR/$(label "$1").plist"
-}
-
-# Before the rename to lamo the client agent was dev.clef.mc.client. Boot it out so two clients never run.
-retire_old_agent() {
-  local old=dev.clef.mc.client
-  launchctl print "$DOMAIN/$old" >/dev/null 2>&1 && launchctl bootout "$DOMAIN/$old" || true
-  rm -f "$AGENTS_DIR/$old.plist" "$RUN/launchd/$old.plist"
 }
 
 agent_pid() { launchctl print "$DOMAIN/$(label "$1")" 2>/dev/null | awk '/^\tpid = /{print $3}'; }
@@ -226,7 +200,6 @@ cmd_down() {
   local client_status=0
   client_stop || { client_status=$?; echo "client stop failed (exit $client_status); stopping the server anyway" >&2; }
   server_stop
-  if [[ $(uname -s) == Darwin && $LAMO_SET == lamo ]]; then unload_agent server; fi
   echo down
   return "$client_status"
 }
@@ -325,7 +298,6 @@ case ${1:-} in
   start-client) client_prepare; client_start ;;
   stop-client) client_stop ;;
   client-status) client_state ;;
-  client-health) bridge_health ;;
   restart-client) client_restart ;;
   sync-server) shift; cmd_sync_server "$@" ;;
   logs) shift; cmd_logs "$@" ;;

@@ -6,18 +6,17 @@ The user keeps every log, so any decision can be replayed, studied, used to impr
 
 `logs/runs/<run-id>/`. The run id is `YYYYMMDD-HHMMSS-<scene>-<label>` in local time; an early-game run's is `YYYYMMDD-HHMMSS-early_game-<seed>-<task>-<label>`. `liveeval` writes the evaluator's files there: `run.json` (the run record, below), `result.json` (the score as a flat row, written from it, `LIVE_TESTS.md`), and for an agent run `ai-config.json` (its model table), `agent.stderr.log`, `client-frames/`, and after a planned kill `reconcile.stderr.log` (`LIVE_TESTS.md`, "Messages and kills mid-run"). The programming agent keeps its own records apart ("Programming agent runs" below).
 
-The controller agent (tag `controller-agent-final`) wrote its files into the same directory, as in the table below (for example `20261010-062301-gold-0-async`). It stamped its own times in UTC (`...Z`), `liveeval` and the old harness in local time. `tools/logs_archive.py` reads both.
+The controller agent (tag `controller-agent-final`) wrote its files into the same directory, as in the table below (for example `20261010-062301-gold-0-async`). It stamped its own times in UTC (`...Z`), `liveeval` and the old harness in local time.
 
 | File | Written by | Holds |
 |---|---|---|
-| `manifest.json` | agent | `status` (`running` while the agent lives, `finished` at the end, nothing else), start and end, outcome, steps, argv, limits, model and request fields, controllers, objective, label, and `context` (scene family, seed and digest from `liveeval`). Once the session is exported it also has `session_export` (below). |
+| `manifest.json` | agent | `status` (`running` while the agent lives, `finished` at the end, nothing else), start and end, outcome, steps, argv, limits, model and request fields, controllers, objective, label, and `context` (scene family, seed and digest from `liveeval`). |
 | `steps.jsonl` | agent | One line per decision outcome (`liveeval` reads it): the step, path, control and amount, reason, action and decision ids, the frame's age, latency, usage, timeout, `dropped_stale`, error and `refused`. `refused` is null for an input the bridge applied, and the rejection reason for a reply or action that was refused. A decision that failed, or an action that was superseded, cancelled or whose application is unknown, writes no line. `dropped_stale` is true for a `stale-basis` or `intervening-input` refusal. A log from before `refused` has no such key, and its lines are all applied. |
 | `calls.jsonl` | agent | One line per model call, the main model's and the movement and GUI controllers': service, model, latency, stop reason, usage, tool calls, text and thinking summary, and the error. A call on a classifier (instinct on the Decider or Mercury Decide) has `result.answer`: the probability of every choice, the service's `confidence`, the model it says answered and its provider. |
 | `timings.jsonl` | agent | One line per timing span: every frame fetch, model request and input post, with its parts and the bridge's own times . |
 | `events.jsonl` | agent | Every session event: boot, operator messages, turns, decisions, actions, `say` and `claim`, timers. Plus one `refused` line (`path`, `intent`, `reason`) for each reply or direct action the session did not admit (a hand-back, a failure or a GUI completion whose request is no longer current is refused the same way, with `intent` null), and an `error` line for each agent error. A refusal later, by the input controller or the bridge, is the action's `rejected` outcome on its `action` line. |
 | `frames/` | agent | The frames the controllers saw, named `<sha256[:16]>.png`, once per content. |
-| `session.sqlite` | agent | The agent's pi-durable store, with the whole conversation. Working state while the run lives. Becomes `session.jsonl` (below). |
-| `session.jsonl` | `tools/logs_archive.py` | The store as text, one line per row. |
+| `session.sqlite` | agent | The agent's pi-durable store, with the whole conversation. Kept unchanged after the run. |
 | `server.jsonl` | `liveeval` | The lamo-telemetry events of the run. Evaluator data only. |
 | `positions.jsonl` | `liveeval` | The RCON position samples and the lava entry times. |
 | `result.json` | `liveeval` | The full result row. An early-game task run (`LIVE_TESTS.md`, "Early-game tasks") writes a task score instead: `milestones`, `time_to_done_s`, `mind_turns`. It has `server.jsonl` but no `positions.jsonl`, and its run id is `<time>-early_game-<seed>-<task>-<label>`, with the label `human` for a human. |
@@ -27,7 +26,7 @@ The controller agent (tag `controller-agent-final`) wrote its files into the sam
 | `run.json` | `liveeval` | An early-game task run only: the run record ("The run record" below). |
 | `init.txt`, `bot.jsonl`, `script.jsonl`, `agent-<n>.stdout.log`, `agent-<n>.stderr.log`, `bot.out.log` | `liveeval chat` | The chat test only (`docs/LIVE_TESTS.md` at tag `controller-agent-final`, "Chat test"): the opening message, the test bot's events, the script's steps, and the output of each agent process and of the bot. Its `result.json` is the chat result, not a scene score. The run id is `<YYYYMMDD-HHMMSS>-chat`. |
 
-Privileged data (positions, telemetry, the scene) is in the evaluator's files and in the manifest `context`. It never reaches a model request. `calls.jsonl` and `session.jsonl` hold what the models were sent and what they answered, and nothing else.
+Privileged data (positions, telemetry, the scene) is in the evaluator's files and in the manifest `context`. It never reaches a model request. `calls.jsonl` and the session store hold what the models were sent and what they answered, and nothing else.
 
 ## Programming agent runs
 
@@ -39,11 +38,11 @@ Privileged data (positions, telemetry, the scene) is in the evaluator's files an
 | `control/` | `broker.sock`, `fork.sock`, `runtime.sock`, `host.json` (what `reconcile` finds a dead run's leftovers by; `sandbox/README.md`, "Stop and reconcile") and `trace.jsonl`: one line per span or event (turn, tool call, bash command, execution, model call, game action, observation, event, log, papercut report), each with run, execution, span and parent ids. The directory is never mounted; each sandbox gets only its broker socket. The broker writes the trace. Execution spans record `socket` as `main` or `fork`, and `fork` as the fork id when its claimed parent names a registered fork bash span, otherwise null. |
 | `records/` | `manifest.json` (`status` `running`, then `finished` with the end time, outcome and failed cleanup steps, or `interrupted` once `reconcile` settled a run whose runtime died), `sdk/` and `docs/` (the SDK the run used and its generated docs, mounted read-only), `bash/<id>.json` (each bash command's record; its whole log is `workspace/.bash/<id>.log`), `jobs/<job>.json` in runs from before bash, `blobs/<sha256>` (model bodies and program sources), `papercut.jsonl`, `rate-limits.jsonl` (the rate-limit pause's `rate-limit-wait`, `rate-limit-resume` and `rate-limit-give-up` lines, which the evaluator follows; `sandbox/README.md`, "Rate limits"), and `workspace/`, the workspace copied at the end without its symlinks, FIFOs, sockets and devices. An `agent` run adds `session.sqlite`, the main loop's pi-durable store, and `conversation.txt`, its conversation as text. Both stay. |
 
-`run-viewer/` shows these runs, live or replayed. It caches the summaries it has a model write of a run in `logs/run-summaries/<run-id>.json`, outside the run (`run-viewer/README.md`, "Summaries"). The decisions on the runs' papercut reports are `logs/papercuts/decisions.jsonl`, one line per decision, appended by the viewer (`run-viewer/README.md`, "Papercuts") and never inside a run. `tools/logs_archive.py` reads a run's top-level `manifest.json`, so it neither converts nor packs these runs. The evaluator's records of a run go under a separate root named by the same run id, never below the runs root and never mounted (#77). `liveeval` uses `logs/programming-runs/` as the runs root and keeps its own files in `logs/runs/<run-id>/` (`LIVE_TESTS.md`, "The agent").
+`run-viewer/` shows these runs, live or replayed. It caches the summaries it has a model write of a run in `logs/run-summaries/<run-id>.json`, outside the run (`run-viewer/README.md`, "Summaries"). The decisions on the runs' papercut reports are `logs/papercuts/decisions.jsonl`, one line per decision, appended by the viewer (`run-viewer/README.md`, "Papercuts") and never inside a run. The evaluator's records of a run go under a separate root named by the same run id, never below the runs root and never mounted (#77). `liveeval` uses `logs/programming-runs/` as the runs root and keeps its own files in `logs/runs/<run-id>/` (`LIVE_TESTS.md`, "The agent").
 
-## The index
+## Controller run index
 
-`logs/runs/index.jsonl` has one line per run, keyed by `run_id`. It holds times, harness, label, model and thinking, prompt, objective, outcome, steps, scene family and seed, git commit and dirty flag, bytes, a `result` summary (reached, time, lava entries, deaths, latency) once `liveeval` has scored the run, and `archived` once the run is packed. The controller agent appended the line when a run ended, and `liveeval` replaced it with the result on it (`tools/runlog.py`, `reindex`). The old logs are in it too (below). Programming agent runs are not in it.
+`logs/runs/index.jsonl` is the frozen index of controller-agent runs. Programming-agent runs are not in it. The controller run directories and their session stores stay as they are. Nothing converts, archives or deletes them automatically.
 
 ## The run record
 
@@ -103,18 +102,6 @@ An export may leave this machine, so it names no host, address, user or absolute
 
 Left out: `trial.host`, `trial.run_dir`, `agent.run_dir`, `agent.cmd`, `description.client.machine`, `description.agent_manifest`, `recordings`, `files`, `evaluator_files`, and any field not named in `exported`. No home in Harbor, so only in `artifacts/record.json` and, for scored runs, `verifier/test-stdout.txt`: `task` objective, seed and scene digest; `verifier` end, time to done, milestones, deaths, region and leaving it; `backfilled`. Harbor counts a run without a reward as 0 in its mean, so its mean counts rate-limited and failed runs, which `history` leaves out. There is no ATIF trajectory (`agent/trajectory.json`), and pass@k is left empty.
 
-## The session store becomes text
-
-`session.sqlite` in a controller agent run directory is its working state. Once the run is done, the user wants text, so `tools/logs_archive.py` converts it. A run is done when its manifest says `finished`. A `running` manifest means the agent may still write, and a killed agent leaves `running` forever. Neither is ever touched.
-
-For each finished run with a `session.sqlite` that nothing has written to for 10 minutes (`--grace-minutes`):
-
-1. It writes `session.jsonl`: a schema line, then one line `{"table": ..., "row": {...}}` per row of every table. A blob is `{"$blob": <base64>}`. A base64 PNG inside a row becomes `@@frame:<sha256>@@`, and the picture is the file `frames/<sha256[:16]>.png`. The recorder has saved most of these already, and the tool writes the rest.
-2. It rebuilds every row from the text and the frame files, and compares them with a fresh read of the database, table by table (an empty table too). It also runs `PRAGMA quick_check`.
-3. Only if all match, it writes `session_export` into `manifest.json` (file, rows per table, sha256 of the text) and deletes `session.sqlite`, `-wal` and `-shm`. If the check fails, the text is removed and the store stays.
-
-This runs as soon as a run is old enough to be quiet, not after `--days`. A crash between the steps is safe: the next pass redoes the export. The controller agent had no command that resumed a finished run from its store, and the text holds every row.
-
 ## Guard log
 
 `tools/guard/guard` writes `logs/hidden-client/guard-<stage>-<stamp>.jsonl`, one JSON object per line with `event` and `t_ms` (ms since the guard started). Past 20 MB only the critical events (`breach`, `summary`, `child_exited`, `window_list_failed`, `power_off`, `session_resigned`, `session_active`) are still written. The events that matter for a breach or a failure:
@@ -128,57 +115,4 @@ This runs as soon as a run is old enough to be quiet, not after `--days`. A cras
 
 ## Retention
 
-`python tools/logs_archive.py pack` (by hand or from cron) first exports sessions as above. It then packs each finished run older than 7 days (`--days`) into `logs/runs/<run-id>.tar.zst`, at zstd level 19 with long-distance matching. It reads the archive back and compares the sha256 of every file with the original before it removes the directory, and it puts `archived` on the index line. It never packs a run that is running, was killed, or still has a store. It also leaves a run alone that finished without an outcome (a live check). A second run changes nothing. `--dry-run` lists what it would do and touches nothing, `--keep-originals` keeps the directories.
-
-`python tools/logs_archive.py extract <run-id>` brings a run back and leaves a `.extracted` marker. After `--days` more days `pack` removes the extracted copy if it still matches the archive.
-
-PNG frames are stored as they are. Nothing re-encodes an image. Text compresses 7 to 20 times, frames 1.0 to 1.3 times (see "Sizes").
-
-## The old logs
-
-- The goal-first harness (removed, ADR-0020, tag `harnesses-final`) exported its store itself into `store.jsonl` and `frames/store-*.png`, checked it byte for byte, and set `store_deleted` in the manifest. `tools/logs_archive.py` takes those runs as they are.
-- `tools/logs_backfill.py` (removed after it ran; it's at tag `harnesses-final`) turned every old SQLite store (`logs/agent-ts`, `logs/agent-ts-blocking`) into `logs/runs/legacy-<dir>-<stamp>/` with `store.jsonl`, `frames/` and a manifest. Each store was checked twice (the TypeScript exporter byte for byte, a Python check against the database), and only then deleted. A store whose episode had no outcome yet was left alone.
-- Its `logs` command indexed the step logs and result files in `logs/agent/` (kind `steps` and `results`). Those files stay where they are, unchanged.
-
-## Sizes
-
-Two measurements. The first is a run of the goal-first harness, kept as a baseline: a real 90 s run through the real endpoint and bridge (`20261010-010837-live-proof`). The mac-b-vm VM was unreachable, so the client sat on a "Connection Lost" screen and no scene was built. The request, the response and the frames are real. The scoring files (`server.jsonl`, `positions.jsonl`, `result.json`) are not in this run.
-
-| | Total | Per step (31 steps) |
-|---|---|---|
-| Whole run directory | 8.08 MB | 261 kB |
-| `frames/` (33 PNGs, 110 to 255 kB each) | 7.77 MB | 250 kB |
-| `calls.jsonl` | 170 kB | 5.5 kB |
-| `steps.jsonl` | 36 kB | 1.2 kB |
-| `store.jsonl` (the goal-first store, once) | 101 kB | 3.3 kB |
-| `bridge_stats.jsonl`, `events.jsonl`, `manifest.json` | 10 kB | 0.3 kB |
-
-Frames are 96% of a run. Plan on 6 to 12 MB for a 90 s run at 20 to 40 steps. A run that `liveeval` scores adds `positions.jsonl` (about 450 samples) and `server.jsonl`.
-
-The second is a controller agent run scored by `liveeval` (`20261010-062301-gold-0-async`, 73 steps, 47 s). The whole directory is 11 MB, with 64 frames at 8.4 MB.
-
-| | Size |
-|---|---|
-| `session.sqlite` | 1.49 MB |
-| `session.jsonl` (the same rows, 733, as text) | 285 kB |
-| `server.jsonl` | 305 kB |
-| `events.jsonl` | 145 kB |
-| `calls.jsonl` | 44 kB |
-| `steps.jsonl` | 23 kB |
-
-Packed at level 19 with the session as text, that run's text part goes from 816 kB to 41 kB (19.8 times) and its frames from 9.10 MB to 7.01 MB (1.3 times). The archive is 7.05 MB.
-
-Packed (`tools/logs_archive.py`, level 19, long mode):
-
-| | Before | After | Ratio |
-|---|---|---|---|
-| This run, text (JSON and JSONL) | 316 kB | 36 kB | 8.8 |
-| This run, frames (PNG) | 7.77 MB | 7.73 MB | 1.00 |
-| 85 legacy runs from old stores, text | 5.03 MB | 0.74 MB | 6.8 |
-| 85 legacy runs, frames | 127.1 MB | 124.6 MB | 1.02 |
-
-The PNGs are already compressed, and the archive does not change them, so they take the same space packed. Their size is the cost of keeping the exact frame the model saw. A lossless PNG optimizer might save some, but it would change the file hash that `calls.jsonl` records, so it is not done.
-
-## Tests
-
-`(cd tools && python -m unittest discover -s . -p "test_*.py")` for the index and the archive, including the session export on synthetic run directories (finished, running, killed, already packed, a failed check).
+Keep run directories, session stores and frames unchanged. `logs/agent/` holds earlier step logs and results; `logs/runs/legacy-*/` holds runs exported from the earlier harness stores. The controller agent's archive and index tools are available at tag `controller-agent-final` for reading earlier exported or packed runs. Programming-agent records and evaluator files remain separate, and neither is automatically removed.

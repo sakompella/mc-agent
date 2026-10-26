@@ -19,7 +19,7 @@ Paper 1.21.11 build 132, started by `server/run.sh`. The script pins the build a
 | RCON | `MC_SERVER_HOST:MC_RCON_PORT`; host, port and password in `run/site.env` (untracked, see `run/site.env.example`) |
 | Idle kick | off (`player-idle-timeout=0`) |
 
-The `lithium` and `vanilla` variants of `run.sh` still run Fabric. Paper settings and the reason for each are in `../server/PAPER_CONFIG.md`.
+Paper settings and the reason for each are in `../server/PAPER_CONFIG.md`.
 
 `tools/mc.sh up` also clears leftover forceloaded chunks and sets noon, clear weather, peaceful, no mob spawns, and frozen time and weather. It puts `lamo` at the spawn, 900.5 77 101.5.
 
