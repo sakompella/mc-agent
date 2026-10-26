@@ -66,8 +66,8 @@ export type BrokerOptions = {
 	deaths?: { autoRespawn: boolean; onDeath: (death: Death) => void };
 	/** Stores a program's source once and names it, for the execution's trace span. Without it the source is not kept. */
 	blob?: (text: string) => string;
-	/** Keeps a papercut report where nothing in the sandbox can read it, stamped with the execution that filed it and the report's span, with the parent its execution claimed beside the stamp. */
-	papercut: (report: Papercut, stamp: { execution: string; span: string }, claimed: { parent: string | null }) => void;
+	/** Keeps a papercut report where nothing in the sandbox can read it, stamped with the execution that filed it, the report's span and the run's phase (`post-run` once game input is closed), with the parent its execution claimed beside the stamp. */
+	papercut: (report: Papercut, stamp: { execution: string; span: string; phase: "play" | "post-run" }, claimed: { parent: string | null }) => void;
 	now?: () => Date;
 };
 
@@ -163,7 +163,7 @@ const serve = (path: string, mode: number, handlers: Handlers): Promise<Result<S
  * The broker: the one process that drives the game for a run's programs. It listens on two sockets in directories closed to group and others.
  * The sandbox socket takes the closed set of `SandboxRequest`. Each connection that says `hello` is an execution of its own, and answers nothing but `ping` before it; it ends when the connection closes.
  * An execution takes control with `control.take`, and the newest taker holds it; only the holder may send game actions. Control is freed by `control.release` and by the holder hanging up.
- * The runtime socket pauses and resumes control, answers forks, and writes the runtime's own trace lines.
+ * The runtime socket pauses and resumes control, closes game input for good at the end of the run, answers forks, and writes the runtime's own trace lines.
  * Every request and its answer become one line of the run's trace.
  */
 export const startBroker = async (options: BrokerOptions): Promise<Result<Broker, BrokerNotStarted>> => {
@@ -249,6 +249,8 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 		if (connection.capability === "fork" && ["control.take", "control.release", "say"].includes(request.kind)) return refused(id, { code: "no-control", message: "this socket cannot control the player or send chat" }, request.kind);
 
+		if (control.closed && ["control.take", "say", "move", "look", "stop", "interact", "gui.click"].includes(request.kind)) return refused(id, { code: "no-control", message: "the run is over: game input is closed" }, request.kind);
+
 		switch (request.kind) {
 			case "ai.fork": {
 				// SAFETY: the broker parsed the request from one JSON line, so its schema is JSON.
@@ -329,7 +331,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			case "papercut": {
 				const { id: _id, kind: _kind, ...report } = request;
 
-				options.papercut(report, { execution: execution.id, span }, { parent: execution.claimedParent });
+				options.papercut(report, { execution: execution.id, span, phase: control.closed ? "post-run" : "play" }, { parent: execution.claimedParent });
 
 				return { response: ok<"papercut">({ recorded: true }), kind: "papercut", name: request.kind, status: "ok", attrs: { summary: request.summary } };
 			}
@@ -451,6 +453,11 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 				return { response: { id, ok: true, result: { held } }, kind: "event", name: request.kind, status: "ok", attrs: { held } };
 			}
+
+			case "control.close":
+				await control.close();
+
+				return { response: { id, ok: true, result: { closed: true } }, kind: "event", name: request.kind, status: "ok", attrs: {} };
 
 			case "trace.write": {
 				const { line } = request;

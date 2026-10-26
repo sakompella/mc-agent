@@ -28,7 +28,9 @@ const USAGE = `usage:
                                    run the programming agent on OBJECTIVE for N seconds of play (default 600), its main loop on the model
                                    ALIAS of FILE (default main; without FILE, main is claude-opus-5-5 on anthropic);
                                    each line on stdin reaches it as a user message. Paused for rate limits for M minutes in all
-                                   (default 15), it ends as rate-limited. --liveeval-set names the evaluator's set, for reconcile
+                                   (default 15), it ends as rate-limited. SIGUSR1 ends the run as finished; after it or the N seconds
+                                   the agent has a short post-run turn to file papercuts. SIGINT or SIGTERM stops it at once.
+                                   --liveeval-set names the evaluator's set, for reconcile
   bun src/cli.ts reconcile RUN_DIR  settle a run whose runtime died: end its control session if it still holds the bridge, remove its containers,
                                    mark its open bash commands and executions and its running manifest interrupted, and print the arena restore
                                    when liveeval started it (--liveeval-set). Safe to run again. Refuses while the runtime lives
@@ -168,7 +170,9 @@ const runAgentCommand = async (): Promise<number> => {
 	const run = values["run-id"] ?? newRunId(new Date(), "agent");
 	const set = { player: values.player ?? null, server: values.server ?? null, client: bridge };
 
-	const ran = await runAgent({ reads: reads.value, runsRoot: realpathSync(runsRoot), run, image: image.value, port, clock: systemClock, aiConfig: aiConfig === undefined ? DEFAULT_AI_CONFIG : JSON.parse(readFileSync(aiConfig, "utf8")), objective, model: values.model, seconds, rateLimitPolicy: { ...RATE_LIMIT_POLICY, maxPauseMs: maxPauseMinutes * 60_000 }, autoRespawn: !values["no-auto-respawn"], knowledgeSeed: values["seed-knowledge"], set, host: hostOf(bridge, tokenFile), disabled: disabled.filter((name): name is ToolName => name !== undefined) }, ({ deliver, stop }) => {
+	const ran = await runAgent({ reads: reads.value, runsRoot: realpathSync(runsRoot), run, image: image.value, port, clock: systemClock, aiConfig: aiConfig === undefined ? DEFAULT_AI_CONFIG : JSON.parse(readFileSync(aiConfig, "utf8")), objective, model: values.model, seconds, rateLimitPolicy: { ...RATE_LIMIT_POLICY, maxPauseMs: maxPauseMinutes * 60_000 }, autoRespawn: !values["no-auto-respawn"], knowledgeSeed: values["seed-knowledge"], set, host: hostOf(bridge, tokenFile), disabled: disabled.filter((name): name is ToolName => name !== undefined) }, ({ deliver, finish, stop }) => {
+		process.on("SIGUSR1", finish);
+
 		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stop);
 		void (async () => {
 			for await (const line of console) if (line.trim() !== "") await deliver({ kind: "user", text: line.trim() });

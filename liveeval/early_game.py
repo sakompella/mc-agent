@@ -52,6 +52,7 @@ DEPTH_BELOW_FLOOR = 24  # blocks under the floor row. A guess, not measured: mor
 HEIGHT_ABOVE_BOX = 8  # blocks backed up over the box top, for a pillar or a tower
 MARGIN = 8  # blocks backed up round the box
 SETTLE_S = 1.0  # after the scene is built, as `run_scene` waits, so the client has the blocks before the contestant starts
+UNFINISHED_ENDS = ("killed", "stopped")  # `watch` ends after which the contestant is not told the run is over: a planned kill, Ctrl-C
 
 
 def restored_region(box: run.Box = ARENA_BOX) -> run.Box:
@@ -186,6 +187,10 @@ class Contestant(Protocol):
         """Whether it stopped on its own."""
         ...
 
+    def finish(self) -> None:
+        """The run is over and scored: lets it end by itself, after an agent's post-run turn."""
+        ...
+
     def stop(self) -> None: ...
 
     def agent(self, run_dir: Path) -> run_record.Agent:
@@ -282,6 +287,9 @@ class Human:
 
     def ended(self) -> bool:
         return False
+
+    def finish(self) -> None:
+        pass
 
     def stop(self) -> None:
         pass
@@ -442,6 +450,9 @@ def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, secon
                     watched = watch(rcon, score, player, seconds, contestant.ended, pauses, sleep, steps)
                 with run.Rcon() as counting:  # not the polling connection, which Ctrl-C may have cut mid-reply
                     deaths = run.death_count(counting, player)
+                unresumed = pauses.unresumed()  # before the post-run turn, whose rate limits do not count against the run
+                if watched.end not in UNFINISHED_ENDS:
+                    contestant.finish()
             finally:
                 put_back(contestant, pauses)
         fields = {
@@ -455,7 +466,7 @@ def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, secon
             "seconds": seconds,
             "run_s": round(watched.run_s, 1),
             "paused_s": round(pauses.paused_s(), 1),
-            "unresumed_wait": pauses.unresumed(),
+            "unresumed_wait": unresumed,
             "end": watched.end,
             **score.fields(),
             "deaths": deaths,

@@ -11,7 +11,7 @@ import { AiConfig, aiLimits, configuredAiOptions } from "./ai-config.ts";
 import { type AiOptions, createAi } from "./ai.ts";
 import { writeBlob } from "./blobs.ts";
 import { RESOURCE_LIMITS } from "./resource-limits.ts";
-import { type Broker, startBroker } from "./broker.ts";
+import { type Broker, type BrokerOptions, startBroker } from "./broker.ts";
 import type { EventStream } from "./events.ts";
 import { createForks, type Forks } from "./fork.ts";
 import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
@@ -20,7 +20,7 @@ import { Game } from "./game.ts";
 import { prepareKnowledge } from "./knowledge.ts";
 import { imageId, type ImageRef, type Refused, runLabel, unshare } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
-import { LOG_LIMITS, type Papercut, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
+import { LOG_LIMITS, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
 import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
 import { type HostLaunch, type HostRecord, processStart, writeHostRecord } from "./reconcile.ts";
 import { runSteps, type StepFailure } from "./steps.ts";
@@ -219,6 +219,8 @@ export type Runtime = {
 	readonly deaths: { listen(hear: ((death: Death) => void) | null): void };
 	/** The run's model table, for the main loop's own model; null without an AI configuration. */
 	readonly ai: Pick<AiOptions, "aliases" | "models"> | null;
+	/** Closes game input for the rest of the run, through the broker: the holder loses control, its keys are released, and every later game request is refused. Papercuts filed from then on are stamped `post-run`. */
+	closeGame(): Promise<void>;
 	/** Writes a span or event of the main loop into the run's trace, through the broker. */
 	trace(line: Extract<RuntimeRequest, { kind: "trace.write" }>["line"]): Promise<void>;
 	/**
@@ -382,8 +384,8 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	const blob = (text: string): string => writeBlob(layout.blobs, text);
 
-	/** Appends a report to the papercut log, in the records, which nothing in the sandbox can read: the stamp the host made (run, execution, span, SDK version, time) apart from the parent the execution claimed, and the report. */
-	const papercut = (report: Papercut, stamp: { execution: string; span: string }, claimed: { parent: string | null }): void =>
+	/** Appends a report to the papercut log, in the records, which nothing in the sandbox can read: the stamp the host made (run, execution, span, phase, SDK version, time) apart from the parent the execution claimed, and the report. */
+	const papercut: BrokerOptions["papercut"] = (report, stamp, claimed) =>
 		appendFileSync(layout.papercuts, `${JSON.stringify({ stamp: { run: options.run, ...stamp, sdk: sdkVersion(), at: new Date().toISOString() }, claimed, report: { ...report, reproduce: report.reproduce ?? null } })}\n`, { mode: 0o600 });
 
 	const broker = await startBroker({ reads: options.reads, forks, images, papercut, deaths: { autoRespawn, onDeath }, ai, blob, run: options.run, socketPath: layout.socket, forkSocketPath: layout.forkSocket, runtimeSocketPath: layout.runtimeSocket, trace: trace.value, game });
@@ -436,6 +438,11 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			},
 		},
 		ai: aiOptions.value,
+		closeGame: async () => {
+			const closed = await ask<"control.close">({ kind: "control.close" });
+
+			if (closed.isErr()) throw closed.error;
+		},
 		trace: writeTrace,
 		stop: (outcome = null, failures = []) =>
 			(stopping ??= (async () => {

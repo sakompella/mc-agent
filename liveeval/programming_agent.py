@@ -1,6 +1,6 @@
 """The programming agent as the early-game contestant: `sandbox/src/cli.ts agent` (sandbox/README.md, "agent") on the selected set, its
-main loop on Opus over the Anthropic route. The evaluator runs and stops it, can send it user messages on its stdin or kill it mid-run
-(`interventions.py`), and reads its counts from the run's records afterwards.
+main loop on Opus over the Anthropic route. The evaluator runs it, tells it when the run is over (`finish`) and stops it, can send it user
+messages on its stdin or kill it mid-run (`interventions.py`), and reads its counts from the run's records afterwards.
 
 The agent's run lives under `RUNS_ROOT/<run-id>/` (docs/LOGS.md, "Programming agent runs") with the evaluator's run id, so both sides line up.
 The evaluator's own directory is `run.RUNS_DIR/<run-id>/`, outside `RUNS_ROOT`, where the launcher accepts workspaces, and is never mounted
@@ -36,6 +36,7 @@ COMMAND = ("bun", "--env-file=../.env", "src/cli.ts", "agent")  # run from sandb
 RECONCILE_COMMAND = ("bun", "src/cli.ts", "reconcile")  # from sandbox/ too, after a planned kill (`kill`)
 LABEL = "programming"
 MANIFEST_WAIT_S = 120  # the runtime inspects the image and writes its manifest before it starts a container
+POST_RUN_WAIT_S = 180  # the agent's post-run turn is bounded at 120 s (POST_RUN_LIMITS in sandbox/src/main-loop.ts), then it stops its runtime
 SANDBOX_IMAGE = json.loads((ROOT / "sandbox" / "image.json").read_text())
 IMAGE = f"{SANDBOX_IMAGE['name']}:{SANDBOX_IMAGE['tag']}"
 RUNS_ROOT = ROOT / "logs" / "programming-runs"
@@ -49,7 +50,8 @@ def trace_use(lines: list[dict]) -> dict:
     by API, counting only calls that reached the route. An input is applied when its game action was answered `Applied`, and refused when it
     came back as a plumbing error or the broker refused it (no control, say); one whose application is unknown is neither.
     `rate_limited_calls` are main-loop replies that failed with a refusal and model calls whose last answer was a 429 or 529: the agent
-    waits out every refusal with the game frozen (`pause_events`) until its pause bound, so only a refusal it gave up on counts.
+    waits out every refusal with the game frozen (`pause_events`) until its pause bound, so only a refusal it gave up on counts, and none
+    that started in the post-run turn (the `post-run` phase), which is after the score.
     `executions` are the broker connections agent code opened that ended. `cost_usd` sums the recorded cost, None when nothing recorded one;
     `tokens` sums the tokens of the turns and of those calls."""
     turns = [line for line in lines if line["kind"] == "turn"]
@@ -57,8 +59,10 @@ def trace_use(lines: list[dict]) -> dict:
     actions = [line for line in lines if line["kind"] == "game-action"]
     refused_by_broker = [line for line in lines if line["kind"] == "event" and line["status"] == "refused" and line["name"] in GAME_ACTIONS]
     costs = [cost for line in turns + calls if isinstance(cost := line["attrs"].get("cost"), (int, float))]
-    rate_limited = sum(isinstance(error := line["attrs"].get("error"), str) and bool(run.RATE_LIMITED.search(error)) for line in turns)
-    rate_limited += sum(line["attrs"]["httpStatuses"][-1] in (429, 529) for line in calls)
+    post_run = next((line["start"] for line in lines if line["kind"] == "phase" and line["name"] == "post-run"), None)
+    played_turns, played_calls = ([line for line in kind if post_run is None or line["start"] < post_run] for kind in (turns, calls))
+    rate_limited = sum(isinstance(error := line["attrs"].get("error"), str) and bool(run.RATE_LIMITED.search(error)) for line in played_turns)
+    rate_limited += sum(line["attrs"]["httpStatuses"][-1] in (429, 529) for line in played_calls)
     tokens = run_record.Tokens(input=0, output=0, cache_read=0, cache_write=0)
     for line in turns + calls:
         if isinstance(used := line["attrs"].get("tokens"), dict):
@@ -200,6 +204,15 @@ class ProgrammingAgent:
             printed = None
         return run_record.Reconcile(exit_code=settled.returncode, settled=printed)
 
+    def finish(self) -> None:
+        """Tells the agent the run is over (SIGUSR1), so it has its post-run turn and ends with outcome `finished`, and waits up to
+        POST_RUN_WAIT_S for it to exit; `stop` ends it if it has not. Ctrl-C ends the wait."""
+        if self.process is None or self.ended():
+            return
+        self.process.send_signal(signal.SIGUSR1)
+        with contextlib.suppress(subprocess.TimeoutExpired, KeyboardInterrupt):  # Ctrl-C cuts the turn short, not the scored run
+            self.process.wait(POST_RUN_WAIT_S)
+
     def stop(self) -> None:
         try:
             if self.process is None:
@@ -230,7 +243,7 @@ class ProgrammingAgent:
     def report(self, run_dir: Path) -> dict:
         """Its turns, model calls, inputs and cost from the agent's records and trace, its bash commands, executions and papercut reports, and what
         recording the client's screen kept and cost (`client_frames.Recording.summary`).
-        `agent_outcome` is how the main loop ended (`time`, `stopped` or `rate-limited`), `interrupted` when the evaluator killed it and
+        `agent_outcome` is how the main loop ended (`time`, `finished`, `stopped` or `rate-limited`), `interrupted` when the evaluator killed it and
         `reconcile` settled its run, and None when the evaluator stopped or killed it and nothing wrote an end."""
         records = self.runs_root / run_dir.name
         manifest_file = records / "records" / "manifest.json"

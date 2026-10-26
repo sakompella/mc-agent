@@ -362,7 +362,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 			const execution = run.lines().find((line) => line.name === "hello" && line.execution === filed?.stamp.execution);
 
 			expect(run.papercuts.length).toBe(before + 1);
-			expect(filed).toEqual({ report, stamp: { execution: expect.stringMatching(/^x-/), span: traced?.span ?? "" }, claimed: { parent: claimed ?? null } });
+			expect(filed).toEqual({ report, stamp: { execution: expect.stringMatching(/^x-/), span: traced?.span ?? "", phase: "play" }, claimed: { parent: claimed ?? null } });
 			expect(traced).toMatchObject({ execution: filed?.stamp.execution, parent: execution?.parent, status: "ok", attrs: { summary: report.summary } });
 			expect(execution?.attrs.claimedParent).toBe(claimed ?? null);
 		}, { testCases: 20 });
@@ -765,3 +765,40 @@ test("the SDK gets only requested helpers from the observed frame, on either san
 		run.remove();
 	}
 });
+
+test("property: once the runtime closes game input, the holder's keys are released and every game request of any execution is refused NoControl, a resume included; reads and papercuts still work, the papercuts stamped post-run", async () => {
+	const run = await simRun();
+
+	try {
+		const holder = await run.control();
+		const moving = holder.core.move({ forward: 1, strafe: 0, durationMs: 8000 });
+
+		await waitUntil(() => run.sim.heldKeys.includes("forward"));
+		expect(await filePapercut(run.layout.socket, {}, { summary: "during play", expected: "a", happened: "b" })).toEqual(Result.ok({ recorded: true }));
+		expect(await run.runtime({ kind: "control.close" })).toMatchObject({ ok: true, result: { closed: true } });
+		expect(await moving).toMatchObject({ status: "error" });
+		await waitUntil(() => run.sim.heldKeys.length === 0);
+		await run.runtime({ kind: "control.resume" });
+		const chats = run.sim.chat.sent.length;
+		const requests = [{ kind: "control.take" }, { kind: "say", text: "after the end" }, { kind: "move", forward: 1, strafe: 0, durationMs: 100 }, { kind: "look", yaw: 10, pitch: 0 }, { kind: "stop" }, { kind: "interact", input: { click: "attack" } }, { kind: "gui.click", target: { x: 0.5, y: 0.5 }, screen: 1 }] as const;
+
+		await hegel.testAsync(async (tc) => {
+			const request = tc.draw(gs.sampledFrom([...requests]));
+			const sdk = tc.draw(gs.booleans()) ? holder : connect(run.layout.socket);
+
+			expect(await sdk.core.send(request)).toMatchObject({ status: "error", error: { code: "no-control" } });
+		}, { testCases: 30 });
+		expect(run.sim.heldKeys).toEqual([]);
+		expect(run.sim.chat.sent.length).toBe(chats);
+		expect(await holder.core.control.status()).toEqual(Result.ok({ held: false }));
+		expect((await holder.core.observe()).isOk()).toBe(true);
+		expect(await holder.core.send({ kind: "events.read", cursor: null })).toMatchObject({ status: "ok" });
+		expect(await filePapercut(run.layout.socket, {}, { summary: "after the end", expected: "a", happened: "b" })).toEqual(Result.ok({ recorded: true }));
+		expect(run.papercuts.map(({ report, stamp }) => [report.summary, stamp.phase])).toEqual([
+			["during play", "play"],
+			["after the end", "post-run"],
+		]);
+	} finally {
+		await run.stop();
+	}
+}, 60_000);

@@ -36,7 +36,7 @@ RATE_LIMITED = "ApiRateLimitError"  # Harbor's exception for a refused model cal
 HOSTNAME = re.compile(r"[A-Za-z][A-Za-z0-9-]{1,62}\Z")
 HUMAN_ENVIRONMENT = "none: a human played at a Minecraft client"  # Harbor has no environment type for that, so a human trial names none and Harbor reads its default
 LABELS = ("programming", "human")  # labels shown as they are; any other is the operator's own text, shown as its digest
-AGENT_OUTCOMES = ("time", "stopped", "rate-limited")  # `ProgrammingAgent.report`'s agent_outcome
+AGENT_OUTCOMES = ("time", "finished", "stopped", "rate-limited")  # `ProgrammingAgent.report`'s agent_outcome
 AGENT_FLAGS = {  # the agent flags shown without --include-raw (sandbox/src/cli.ts), and the values each takes
     "--model": re.compile(r"[A-Za-z_][A-Za-z0-9_.]*\Z"),
     "--disable-tool": re.compile(r"[A-Za-z_][A-Za-z0-9_.]*\Z"),

@@ -59,7 +59,7 @@ Every event has a sequence number `seq` and a UTC `time` assigned when the broke
 | `hud.changed` | `hud`, or null when not shown |
 | `death` | no additional fields. Unless the run was started with `--no-auto-respawn`, the runtime presses `respawn` about a second later |
 | `control.granted` | `execution`; also when a pause ends and the holder gets control back |
-| `control.lost` | `execution`, `reason` of `preempted`, `ended` or `paused` (the run is paused while a model service's rate limit is waited out; the holder gets control back with a `control.granted` when it ends) |
+| `control.lost` | `execution`, `reason` of `preempted`, `ended` (the holder let go or ended, or the run is over and game input closed) or `paused` (the run is paused while a model service's rate limit is waited out; the holder gets control back with a `control.granted` when it ends) |
 | `gap` | inclusive dropped sequence range `from`, `to` |
 
 The journal retains 1024 events per run. Reading a dropped range returns a `gap` before the retained events. A gap's `seq` is the last dropped sequence; its `time` is the oldest retained event's time, not the time of the drop. Bridge chat already present at broker startup is not replayed. Control events name the execution whose control changed; reading events does not require control.
