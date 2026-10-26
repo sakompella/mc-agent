@@ -42,6 +42,7 @@
         "effect": "catalog:",
       },
       "devDependencies": {
+        "@hegeldev/hegel": "^0.4.10",
         "@types/bun": "catalog:",
         "tsrs": "catalog:",
       },
