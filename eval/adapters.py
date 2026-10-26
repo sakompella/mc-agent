@@ -10,7 +10,6 @@ import ssl
 import sys
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 
 D1_MODELS = {
@@ -320,140 +319,6 @@ DECISION_MODELS = {
 }
 
 
-def questions_text(request):
-    """The state and question block the Haiku request uses, so both chat-model arms read the same words."""
-    state = json.dumps(request["state"], separators=(",", ":"), ensure_ascii=False)
-    return "\n\n".join(
-        [f"State:\n{state}"]
-        + [
-            "\n".join(
-                [f"Question {qid}: {q['instructions']}"]
-                + [f"- {choice}: {meaning}" for choice, meaning in q["criteria"].items()]
-            )
-            for qid, q in request["questions"].items()
-        ]
-    )
-
-
-HAIKU_SYSTEM = (
-    "You are a fast decision service for an agent playing Minecraft. You judge one screenshot. "
-    "Answer every question with one of its allowed values, as one JSON object."
-)
-
-
-def haiku_request(request):
-    """The body `haikuRequest` in agent-ts/src/policy/haiku-mock.ts sent at tag controller-agent-final: structured output, thinking off."""
-    questions = request["questions"]
-    if any(q["type"] != "choice" for q in questions.values()):
-        raise ValueError("the Haiku backend answers choice questions only")
-    images = [
-        {
-            "type": "image",
-            "source": {"type": "base64", "media_type": "image/png", "data": url.split(",", 1)[1]},
-        }
-        for url in request.get("images", [])
-    ]
-    schema = {
-        "type": "object",
-        "properties": {
-            qid: {"type": "string", "enum": list(q["criteria"])} for qid, q in questions.items()
-        },
-        "required": list(questions),
-        "additionalProperties": False,
-    }
-    return {
-        "model": request["model"],
-        "max_tokens": 128,
-        "system": HAIKU_SYSTEM,
-        "thinking": {"type": "disabled"},
-        "output_config": {"format": {"type": "json_schema", "schema": schema}},
-        "messages": [
-            {"role": "user", "content": [*images, {"type": "text", "text": questions_text(request)}]}
-        ],
-    }
-
-
-def haiku_votes(replies, questions):
-    """Each reply names one choice per question; probabilities are vote shares, as `tally` in haiku-mock.ts.
-    With one sample the distribution is one-hot."""
-    picks = []
-    for reply in replies:
-        if reply.get("stop_reason") == "refusal":
-            raise ValueError("the model refused to answer")
-        text = "".join(b.get("text", "") for b in reply.get("content", []) if b.get("type") == "text")
-        values = json.loads(text)
-        for qid, q in questions.items():
-            if values.get(qid) not in q["criteria"]:
-                raise ValueError(f"no allowed value for {qid}: {values.get(qid)!r}")
-        picks.append(values)
-    return {
-        qid: {
-            "type": "choice",
-            "probabilities": {
-                choice: sum(p[qid] == choice for p in picks) / len(picks) for choice in q["criteria"]
-            },
-        }
-        for qid, q in questions.items()
-    }
-
-
-LUNA_SYSTEM = (
-    "You are a decision service for an agent playing Minecraft. You do not write text: you read the state, "
-    "including the screenshot, and answer every question with a probability for each of its options. "
-    "Each probability is your estimate that the option is the correct answer. "
-    "The probabilities of one question sum to 1."
-)
-
-
-def luna_request(request, reasoning_effort="none"):
-    """Plain gpt-6-luna on an OpenAI-compatible chat API, standing in for GPT-6 Luna Decisions.
-    the endpoint returns no logprobs, so the model states a distribution per question under a strict schema."""
-    questions = request["questions"]
-    if any(q["type"] != "choice" for q in questions.values()):
-        raise ValueError("the Luna emulation answers choice questions only")
-    schema = {
-        "type": "object",
-        "properties": {
-            qid: {
-                "type": "object",
-                "properties": {choice: {"type": "number"} for choice in q["criteria"]},
-                "required": list(q["criteria"]),
-                "additionalProperties": False,
-            }
-            for qid, q in questions.items()
-        },
-        "required": list(questions),
-        "additionalProperties": False,
-    }
-    images = [{"type": "image_url", "image_url": {"url": url}} for url in request.get("images", [])]
-    return {
-        "model": request["model"],
-        "reasoning_effort": reasoning_effort,
-        "response_format": {
-            "type": "json_schema",
-            "json_schema": {"name": "decisions", "strict": True, "schema": schema},
-        },
-        "messages": [
-            {"role": "system", "content": LUNA_SYSTEM},
-            {"role": "user", "content": [*images, {"type": "text", "text": questions_text(request)}]},
-        ],
-    }
-
-
-def luna_distributions(reply, questions):
-    """Stated probabilities, clipped at zero and renormalized. Returns the answers and each raw sum."""
-    values = json.loads(reply["choices"][0]["message"]["content"])
-    answers, raw_sums = {}, {}
-    for qid, q in questions.items():
-        stated = {c: max(0.0, float(values[qid][c])) for c in q["criteria"]}
-        total = sum(stated.values())
-        if not math.isfinite(total) or total <= 0:
-            raise ValueError(f"no usable distribution for {qid}: {values[qid]!r}")
-        raw_sums[qid] = total
-        answers[qid] = {"type": "choice", "probabilities": {c: p / total for c, p in stated.items()}}
-    return answers, raw_sums
-
-
 def pinned_revision(repo, revision=None):
     """A Hugging Face commit SHA as given, or the SHA a ref (default main) resolves to now."""
     if revision and len(revision) == 40 and all(c in "0123456789abcdef" for c in revision):
@@ -472,31 +337,10 @@ def pacing_interval(default_per_minute):
 
 
 class JevSystemOne:
-    """Shared DJev and Cloudflare HTTP transport. No credentials means no call."""
+    """OpenRouter Decisions HTTP transport. No credentials means no call."""
 
     def __init__(self, backend):
-        if backend == "clef_cloud":
-            account = os.environ["CF_ACCOUNT_ID"]
-            key = os.environ["CF_API_TOKEN"]
-            model = os.environ.get("CF_CLEF_MODEL", "@cf/cloudflare/clef-flash")
-            self.url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}"
-            self.model = None
-            self.interval = pacing_interval("20")
-        elif backend == "djev":
-            self.url = os.environ["DJEV_BASE_URL"].rstrip("/") + "/v1/systemone"
-            key = os.environ.get("DJEV_API_KEY", "")
-            self.model = os.environ.get("DJEV_MODEL")
-            self.interval = pacing_interval("60")
-        elif backend == "openjev":
-            self.url = (
-                os.environ.get("OPENJEV_BASE_URL", "https://api.codiv.ai").rstrip("/")
-                + "/v1/systemone"
-            )
-            key = os.environ["OPENJEV_API_KEY"]
-            self.model = os.environ.get("OPENJEV_MODEL", "openjev-latest")
-            self.headers_extra = {"User-Agent": "clef-minecraft-eval/1.0"}
-            self.interval = pacing_interval("60")
-        elif backend == "pplx":
+        if backend == "pplx":
             self.url = "https://openrouter.ai/api/alpha/decisions"
             key = os.environ["OPENROUTER_API_KEY"]
             self.model = os.environ.get("PPLX_MODEL", "perplexity/pplx-decider-v1.2-20261016")
@@ -528,45 +372,13 @@ class JevSystemOne:
                 self.label += "_reversed"
             self.headers_extra = {"User-Agent": "clef-minecraft-eval/1.0", **headers}
             self.interval = pacing_interval("60")
-        elif backend == "luna_emulated":
-            # An OpenAI-compatible chat API, paced slowly by default.
-            self.url = os.environ["OPENAI_BASE_URL"].rstrip("/") + "/chat/completions"
-            key = os.environ["OPENAI_API_KEY"]
-            self.model = os.environ.get("LUNA_MODEL", "gpt-6-luna")
-            self.reasoning_effort = os.environ.get("LUNA_REASONING_EFFORT", "none")
-            self.interval = pacing_interval("20")
-        elif backend == "haiku":
-            # The Anthropic Messages API.
-            self.url = os.environ["ANTHROPIC_BASE_URL"].rstrip("/") + "/v1/messages"
-            key = os.environ["ANTHROPIC_API_KEY"]
-            self.model = os.environ.get("HAIKU_MODEL", "claude-haiku-5-5")
-            self.samples = int(os.environ.get("HAIKU_SAMPLES", "1"))
-            if self.samples < 1:
-                raise ValueError("HAIKU_SAMPLES is a positive integer")
-            self.headers_extra = {"x-api-key": key, "anthropic-version": "2023-06-01"}
-            self.interval = pacing_interval("20")
         else:
             raise ValueError(backend)
         self.backend = backend
-        self.headers = {
-            "Content-Type": "application/json",
-            **getattr(self, "headers_extra", {}),
-        }
+        self.headers = {"Content-Type": "application/json", **self.headers_extra}
         if key:
             self.headers["Authorization"] = "Bearer " + key
         self.next_at = 0.0
-
-    def refresh_token_source(self):
-        """Reread the Cloudflare CLI's OAuth token after it expires; False if unchanged."""
-        path = os.environ.get("CF_TOKEN_FILE")
-        if not path:
-            return False
-        with open(path) as f:
-            token = json.load(f)["oauth_token"]
-        if self.headers.get("Authorization") == "Bearer " + token:
-            return False
-        self.headers["Authorization"] = "Bearer " + token
-        return True
 
     def post(self, request):
         """One paced request with retries. Returns the body and the seconds since the first attempt."""
@@ -581,8 +393,6 @@ class JevSystemOne:
                     result = json.load(response)
                 break
             except urllib.error.HTTPError as error:
-                if error.code == 401 and self.refresh_token_source():
-                    continue
                 if error.code not in (413, 429, 502, 503, 504, 529) or attempt == 3:
                     raise
                 if error.code == 429:
@@ -603,43 +413,6 @@ class JevSystemOne:
 
     def decide(self, case, image, variant):
         request = systemone_request(case, image, variant, self.model)
-        if self.backend == "haiku":
-            body = haiku_request(request)
-            sent = [self.post(body) for _ in range(self.samples)]
-            replies = [reply for reply, _ in sent]
-            usage = {
-                "input_tokens": sum(
-                    r["usage"].get(k) or 0
-                    for r in replies
-                    for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
-                ),
-                "output_tokens": sum(r["usage"].get("output_tokens") or 0 for r in replies),
-                "samples": self.samples,
-                "resolved_model": replies[0].get("model"),
-                "route": urllib.parse.urlsplit(self.url).netloc,
-                "api": "anthropic-messages",
-            }
-            # haiku-mock.ts sends its samples in parallel, so the slowest one stands for the decision.
-            latency = max(seconds for _, seconds in sent)
-            answers = haiku_votes(replies, request["questions"])
-            return normalize_answers(answers, questions_for(case, variant)), latency, usage
-        if self.backend == "luna_emulated":
-            reply, latency = self.post(luna_request(request, self.reasoning_effort))
-            answers, raw_sums = luna_distributions(reply, request["questions"])
-            usage = {
-                "input_tokens": reply["usage"].get("prompt_tokens") or 0,
-                "output_tokens": reply["usage"].get("completion_tokens") or 0,
-                "reasoning_tokens": (reply["usage"].get("completion_tokens_details") or {}).get("reasoning_tokens"),
-                "stated_probability_sums": raw_sums,
-                "reasoning_effort": self.reasoning_effort,
-                "resolved_model": reply.get("model"),
-                "route": urllib.parse.urlsplit(self.url).netloc,
-                "api": "openai-chat-completions",
-            }
-            return normalize_answers(answers, questions_for(case, variant)), latency, usage
-        # Cloudflare model selection belongs in the URL, not request body.
-        if "api.cloudflare.com/" in self.url:
-            request.pop("seed", None)
         if self.backend in ("pplx", "jev"):
             request = pplx_request(request)
         elif self.backend == "decisions":
@@ -653,12 +426,7 @@ class JevSystemOne:
                 }
             request = self.shape(request)
         result, latency = self.post(request)
-        if "success" in result and not result["success"]:
-            raise RuntimeError(result)
-        result = result.get("result", result)
-        usage = result.get("usage", {})
-        if self.backend in ("pplx", "jev", "decisions"):
-            usage = {**usage, "resolved_model": result.get("model"), "provider": result.get("provider")}
+        usage = {**result.get("usage", {}), "resolved_model": result.get("model"), "provider": result.get("provider")}
         if self.backend == "decisions":
             usage["request_shape"] = self.shape.__name__
         return normalize_answers(result["answers"], questions_for(case, variant)), latency, usage

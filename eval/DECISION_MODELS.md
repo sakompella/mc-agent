@@ -1,10 +1,10 @@
-# Decision models (Jev style) handoff
+# Decision models (Jev style)
 
-Status as of 2026-10-19. New that day: the local-policy runs (`eval/results/2026-10-19-local-policy-exp1.md`): Qwen3-VL-2B, decider-2b-vision and a DINOv2 probe fail their gates, and d1-ultra on `instinct_v1` gets 124 of 144, one short of the gate. New on 2026-10-18: `instinct_axes` (one question per control axis, see the variant table), the detector rows in section 2 (issue #33) and perception-v2 (issue #34). The 2026-10-17 entries below are unchanged. The Decider v1.2 and Decider Flash v1.2 runs (user decision 2026-10-17: v1.2 replaces v1.1 as the instinct Decider; v1.1 has no OpenRouter endpoints now) are scored in `eval/results/scores_20261017_instinct_v1_2.json` and `scores_20261017_instinct_v1_2_run2.json` and written up in `eval/results/2026-10-17-decider-v1-2.md`. Every number below comes from `eval/scores.json` and `eval/results/*.jsonl` unless it names another source. The 2026-10-15 rows (Decider rerun, Haiku 5.5, Jev 1.14) are scored in `eval/results/scores_20261015_jev_decider_haiku.json` and written up in `eval/results/2026-10-15-jev-decider-haiku.md`. The later 2026-10-15 run (GPT-6 Luna emulation through the endpoint, and the OpenRouter decision models that the guardrail refused) is scored in `eval/results/scores_20261015_decision_models.json` and written up in `eval/results/2026-10-15-decision-models.md`. The 2026-10-16 runs (the OpenRouter decision models the guardrail now allows: Jev 1.14 and 1.13, the three Clefs, Mercury Decide and its free variant, d1-ultra, Span-02, Luna Decisions, Classify-1) are scored in `eval/results/scores_20261016_new_models.json`, `scores_20261016_openrouter_c10.json` and `scores_20261016_jev_diagnostics.json`, and written up in `eval/results/2026-10-16-decision-models.md`. Detector rows (RF-DETR, YOLOE-26, SAM 3.1) are scored by the same script and sit in the same table (section 2, issue #33). The hostile columns of that table leak through the objective text and the hazard question has no negatives; perception-v2 (section 2, issue #34) fixes both. Read `eval/README.md` and `eval/DESIGN.md` for dataset and scoring rules.
+Every number below comes from `eval/scores.json` and `eval/results/*.jsonl` unless it names another source. `README.md` has how to run each backend and `DESIGN.md` the dataset and scoring rules.
 
 ## 1. What a decision model is here
 
-A decision model reads a state (text, optionally screenshots) plus typed questions. It returns probabilities, not generated text. Jev defined the "SystemOne" API. Clef, Clef-Flash, OpenJev, DJev and Perplexity Decider all follow it, with small protocol differences (section 3).
+A decision model reads a state (text, optionally screenshots) plus typed questions. It returns probabilities, not generated text. Jev defined the "SystemOne" API. Clef, Clef-Flash, OpenJev, DJev and Perplexity Decider all follow it,, with small protocol differences.
 
 Request shape (Jev/Clef/OpenJev):
 
@@ -24,7 +24,7 @@ The eval gives one 640x360 PNG, an objective and the questions. Per case: 1 acti
 | `compact` | Short action names |
 | `explicit` | Longer literal descriptions and objective framing |
 | `base_no_image` (`--no-image`) | Same as base, no pixels. Measures what labels leak without vision |
-| `noul_probe` | 24-case perception probe, local Clef only |
+| `noul_probe` | 24-case perception probe |
 | `instinct_v0` | The agent's own movement question as it was before `jump-forward` (10 choices) in place of the 9-action question. Labels: `labels/instinct-v1.jsonl` |
 | `instinct_v1` | `instinct_v0` plus `jump-forward` after `forward-medium`. Same labels file |
 | `jump_noul`, `jump_choice`, `instinct_v1_merged` | Jump as its own question next to `instinct_v0`'s movement question (Noul, or two-option Choice), and `instinct_v1` with one `forward` option. Labels: `instinct-v1.jsonl` (jump variants) and `instinct-v1-merged.jsonl` (derived). Written up in `eval/results/2026-10-18-instinct-jump-options.md`: a threshold on P(jump-forward) beat the flat question for Decider v1.2 and Mercury Decide on held-out cases by 2 to 4 answers in 144, a separate jump question and merging did not; not clear enough to change the agent |
@@ -265,161 +265,13 @@ Reading: the no-image baseline is at chance (Decider v1.2 with no image: 0.50 ±
 
 ## 3. How to call each one
 
-Run all commands from the repo root unless stated. Current machine assignments live in `RUNBOOK.md` and `CONTEXT.md`; the inference-host role is not a strict restriction. Runs are resumable by case id and variant, and refuse to resume if model-visible inputs changed.
-
-### Local Clef-Flash (MLX required)
-
-```sh
-cd ~/sandbox/clef-minecraft-bench
-export PATH=/opt/homebrew/bin:$PATH HF_HOME="$PWD/.hf-cache"
-uv run python eval/eval_run.py --backend local --output results/minecraft_eval.jsonl
-uv run python eval/eval_run.py --backend local --variants noul_probe --output results/minecraft_eval.jsonl
-uv run python eval/eval_run.py --backend local --variants base --no-image --output results/minecraft_eval.jsonl
-```
-
-Runtime revision is pinned by `minecraft_control/clef_runtime.py` on the M5. Needs `mlx-vlm>=0.7.4,<0.8`. The 4-bit build is 6.2 GB.
-
-### d1 (MPS required, no CPU fallback)
-
-```sh
-uv venv .venv-d1 --python 3.12
-uv pip install --python .venv-d1/bin/python "transformers>=5.15" torch torchvision pillow soundfile
-.venv-d1/bin/python eval/eval_run.py --backend d1 --model-id LiquidAI/d1-3B --output results/d1_eval.jsonl
-.venv-d1/bin/python eval/eval_run.py --backend d1 --model-id LiquidAI/d1-omni-600M --output results/d1_eval.jsonl
-```
-
-Add `--variants base --no-image` for the no-image runs. Uses `trust_remote_code=True`. Pin with `--revision <sha>`.
-
-### OpenJev (Codiv)
-
-| Item | Value |
-|---|---|
-| Endpoint | `https://api.codiv.ai/v1/systemone` |
-| Auth | Bearer key from `~/.config/codiv/api_key`, passed as `OPENJEV_API_KEY` (`export OPENJEV_API_KEY=$(cat ~/.config/codiv/api_key)`); never print it |
-| Quirk | A custom `User-Agent` is required (the adapter sends `clef-minecraft-eval/1.0`). Default Python agents get Cloudflare error 1010 |
-| Balance | No balance API. Docs advertise 100M free input tokens. The four OpenJev runs used about 540 tokens per decision |
-| Model | `openjev-latest` (env `OPENJEV_MODEL`). It can drift, so freeze a version if offered |
-| Rate | `EVAL_REQUESTS_PER_MINUTE`, default 60 |
-
-```sh
-python3 eval/eval_run.py --backend openjev --output eval/results/openjev_eval.jsonl
-python3 eval/eval_run.py --backend openjev --variants base --no-image --output eval/results/openjev_eval.jsonl
-```
-
-Read the key from the file into the environment variable the adapter expects. Check `eval/adapters.py` (`JevSystemOne`, `openjev` branch) for the variable name.
-
-### Cloudflare Workers AI (Clef-Flash and Clef 27B)
-
-| Item | Value |
-|---|---|
-| Endpoint | `POST https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/run/@cf/cloudflare/clef-flash` (or `.../clef`) |
-| Login | `bunx cf auth login` (device flow) |
-| Token file | `~/Library/Preferences/cloudflare/config/default.json` |
-| Account id | `bunx cf auth whoami` |
-| Env | `CF_ACCOUNT_ID`, `CF_API_TOKEN`, optional `CF_TOKEN_FILE` (re-read on 401 when the OAuth token expires), `CF_CLEF_MODEL` (default `@cf/cloudflare/clef-flash`) |
-| Quirk | The model is in the URL, so the adapter drops `seed` from the body |
-| Free tier | 10,000 Neurons per day. Clef-Flash $0.09 per M input tokens, Clef $0.24 per M. Output is not billed |
-| Rate | `EVAL_REQUESTS_PER_MINUTE`, default 20 in the adapter (client choice, not the provider limit) |
-
-```sh
-export CF_ACCOUNT_ID=... CF_TOKEN_FILE=~/Library/Preferences/cloudflare/config/default.json
-python3 eval/eval_run.py --backend clef_cloud --output eval/results/clef_cloud_flash_eval.jsonl
-CF_CLEF_MODEL=@cf/cloudflare/clef python3 eval/eval_run.py --backend clef_cloud --output eval/results/clef_cloud_27b_eval.jsonl
-```
-
-Result labels are `clef_cloud_flash` and `clef_cloud_27b`. `--no-image` works. Pricing notes: `_research/cloudflare_clef_pricing.md`.
-
-### Perplexity Decider via OpenRouter
-
-| Item | Value |
-|---|---|
-| Endpoint | `POST https://openrouter.ai/api/alpha/decisions` |
-| Source of path | The `openrouter` Python SDK, not the public docs |
-| Auth | `OPENROUTER_API_KEY` in `~/repos/projects/mc-agent-tampering/.env` (gitignored, never print) |
-| Model | `perplexity/pplx-decider-v1.2-20261016` (env `PPLX_MODEL`, the adapter's default since 2026-10-19), the dated Decider v1.2 the agent pins. Responses report the resolved model and a `cost` field. The 2026-10-06 and 2026-10-15 runs used `perplexity/pplx-decider-v1.1-27b` (resolved `pplx-decider-v1.1-27b-20261006`), which has had no OpenRouter endpoint since 2026-10-17 |
-| State shape | `state` must be an array: `[text, {"type":"image_url","image_url":{"url":"data:image/png;base64,..."}}]`. No top-level `images`. `pplx_request()` in `eval/adapters.py` does the conversion |
-| Price | $0.02 per M input tokens |
-| Rate | `EVAL_REQUESTS_PER_MINUTE`, default 60 |
-
-```sh
-set -a; . ~/repos/projects/mc-agent-tampering/.env; set +a
-python3 eval/eval_run.py --backend pplx --output eval/results/pplx_eval.jsonl
-python3 eval/eval_run.py --backend pplx --variants base --no-image --output eval/results/pplx_eval.jsonl
-```
-
-Perplexity's own docs describe `POST /v1/decisions` with the same image-in-state shape. Not tested here.
-
-### Claude Haiku 5.5 through the endpoint
-
-| Item | Value |
-|---|---|
-| Endpoint | `POST $ANTHROPIC_BASE_URL/v1/messages`, the Anthropic Messages API (`model-endpoint.example`) |
-| Auth | `ANTHROPIC_API_KEY` in the main checkout's `.env` (gitignored, never print), sent as `x-api-key` |
-| Model | `claude-haiku-5-5` (env `HAIKU_MODEL`), thinking disabled, structured output with one enum per question, the request of `agent-ts/src/policy/haiku-mock.ts` at tag `controller-agent-final` |
-| Probabilities | Vote shares over `HAIKU_SAMPLES` calls (default 1, so one-hot). Mean confidence is then 1.0 and ECE is the error rate |
-| Metadata | Each record has `usage.route`, `usage.api = "anthropic-messages"` and `usage.resolved_model` |
-| Rate | `EVAL_REQUESTS_PER_MINUTE`, default 20 (the adapter's default pacing, not an endpoint rate limit) |
-
-```sh
-set -a; . ~/repos/projects/mc-agent-tampering/.env; set +a
-python3 eval/eval_run.py --backend haiku --output eval/results/haiku_messages_eval.jsonl
-```
-
-### TypeSafe Jev through OpenRouter
-
-| Item | Value |
-|---|---|
-| Endpoint | `POST https://openrouter.ai/api/alpha/decisions`, model `typesafe/jev-1.14` (env `JEV_MODEL`) |
-| Images | Header `TypeSafe-Danger-Zone-Images: true`. The adapter puts the image in a `state` array as for the Decider. That shape is unconfirmed for Jev, so check that input tokens rise with the image before a full run |
-| Price | $0.042 per M input tokens, output free |
-| Status | Runs since 2026-10-16 (the guardrail allows it). `--backend decisions` with `DECISIONS_MODEL=typesafe/jev-1.14` is the current path; `DECISIONS_REQUEST_SHAPE=assets` drops the image on OpenRouter, so don't use it for an image run |
-
-```sh
-python3 eval/eval_run.py --backend jev --output eval/results/jev_1_14_eval.jsonl
-```
-
-With `~typesafe/jev-latest` the response resolves to `typesafe/jev-1.14-20261014`, so it needs no separate run.
-
-### Any OpenRouter decision model
-
-| Item | Value |
-|---|---|
-| Endpoint | `POST https://openrouter.ai/api/alpha/decisions`, `--backend decisions` with `DECISIONS_MODEL=<slug>` |
-| Labels and shapes | `DECISION_MODELS` in `eval/adapters.py`. Images go in a `state` array as `image_url` parts, the shape OpenRouter documents for every Decisions model. `DECISIONS_REQUEST_SHAPE=assets` sends TypeSafe's native `assets` shape instead |
-| Live check | `eval/run_decisions.sh <slug> <output>` runs 2 cases with and without the image, stops if input tokens don't rise, prints the cost estimate, then runs the full set. Use `EVAL_REQUESTS_PER_MINUTE=0 CONCURRENCY=10` for the 10-game load, and `MANIFEST=eval/perception-v2.jsonl` for another case set |
-| Classify-1 | `DECISION_MODELS` points it at `scaledown_request`: `state.text` plus the screenshot as `state.document` (image_url parts get a 400). Run the no-image row as `DECISIONS_MODEL=scaledown/classify-1 python3 eval/eval_run.py --backend decisions --variants base --no-image ...` |
-| Allowed models (2026-10-16) | Decider v1.1 lost its endpoints on 2026-10-17; Decider v1.2, Decider Flash v1.2 and the dated Mercury Decide slug are the models the later runs used. The 2026-10-16 list: Decider v1.1, d1-ultra, Span-02, Classify-1, GPT-6 Luna Decisions, Mercury Decide and :free, Clef Omni, Clef Flash, Clef, Jev 1.14, Jev Latest, Jev 1.13. `liquid/d1` and the text-only models (Drex, Microsoft-Decision-1, Solar, Span-01 family, Kev, Tev1) are still refused |
-| Probe | `python3 eval/probe_decisions.py eval/images/hazard-000.png <slug>...` makes one cheap call per model and prints the error body on refusal |
-
-### GPT-6 Luna emulation through the endpoint
-
-| Item | Value |
-|---|---|
-| Endpoint | `POST $OPENAI_BASE_URL/chat/completions`, key `OPENAI_API_KEY` from the main checkout's `.env` |
-| Model | `gpt-6-luna` (env `LUNA_MODEL`), `reasoning_effort` from `LUNA_REASONING_EFFORT`, default `none` |
-| Probabilities | Stated by the model under a strict schema with one number per option, then renormalized. The endpoint returns no logprobs and has no `/decisions` route |
-| Rate | `EVAL_REQUESTS_PER_MINUTE`, default 20, `0` for no pacing. Use `--concurrency 10` for the 10-game load. The runner stops when a `Retry-After` is over `EVAL_MAX_RETRY_WAIT_S` (default 900), and the run resumes by case id |
-
-```sh
-python3 eval/eval_run.py --backend luna_emulated --variants base --output eval/results/luna_emulated_eval.jsonl
-EVAL_REQUESTS_PER_MINUTE=0 python3 eval/eval_run.py --backend luna_emulated --variants base --concurrency 10 --output eval/results/luna_emulated_c10_eval.jsonl
-```
-
-### Score everything
-
-```sh
-python3 eval/score.py --results eval/results/*.jsonl --output eval/scores.json
-python3 eval/score.py --detections <dir>/<detector>.jsonl ... --output <scores.json>   # stored detector rows, see section 2
-python3 -m unittest discover -s eval -p test_eval.py
-```
-
-The scorer keys groups by `backend/variant`. Pass all result files, or earlier groups drop out of `scores.json`. Two files with the same backend and variant (for example `pplx_eval.jsonl` and `pplx_20261015_eval.jsonl`) can't be scored together, so score reruns into their own file. `eval/summarize_runs.py` prints the table columns from a scores file and its result files.
+See `README.md`, "Run a backend". The commands of the retired backends are in git history at `92d2c3e`.
 
 ## 4. What was ruled out, and what remains
 
 | Candidate | Outcome | Why |
 |---|---|---|
-| DJev (DiffusionGemma-26B Jev clone, `snowicarus/diffusiongemma-26b-djev-v10-step160`) | Blocked, never scored | About 48 GB at BF16 and 19 GB at NVFP4. No Mac build with image support (`mmastrac/diffgemma` is text only). Prime Intellect key rejected as unauthorized for availability and pod list. RunPod: no credentials. Colab Pro G4 attempt: the vLLM fork overlay failed against Colab's system Python, and it was stopped for cost. Spend: $0. Evidence: `eval/results/djev_eval_blocker.json`, `djev_prime_*.txt`, `djev_runpod_prices.txt`, `eval/_djev_pod.json`. Scripts: `eval/djev_colab/` |
+| DJev (DiffusionGemma-26B Jev clone, `snowicarus/diffusiongemma-26b-djev-v10-step160`) | Blocked, never scored | About 48 GB at BF16 and 19 GB at NVFP4. No Mac build with image support (`mmastrac/diffgemma` is text only). Prime Intellect key rejected as unauthorized for availability and pod list. RunPod: no credentials. Colab Pro G4 attempt: the vLLM fork overlay failed against Colab's system Python, and it was stopped for cost. Spend: $0. Evidence: `eval/results/djev_eval_blocker.json`, `djev_prime_*.txt`, `djev_runpod_prices.txt`. The Colab scripts were removed with the DJev backend (`92d2c3e` has them) |
 | Kev, APUS-OpenJev, Strands Decider, GLiNER-Decide, Laya, Von | Not run | Alternatives survey (`_research/decision_model_alternatives.md`) found them unfit |
 | Verdict | Not run | Text only, cannot take screenshots |
 | 27B local models | Not pursued | They fit the 32 GB M4 but take about 3 to 4 s per decision |
@@ -427,8 +279,6 @@ The scorer keys groups by `backend/variant`. Pass all result files, or earlier g
 | d1-3B, d1-omni-600M | Scored, rejected | Fast (p50 363 and 107 ms) but weak. See table. d1-3B scores 0% on obstacle, hazard and hostile at base |
 
 Tried since (2026-10-19, `eval/results/2026-10-19-local-policy-exp1.md`): Qwen3-VL-2B, decider-2b-vision and a DINOv2 probe on server-box's CPU. None passes its gates. Not tried: Qwen3.5-4B local (thinking off, short constrained answer), Vev-4B (NVIDIA-first, noncommercial weights, no Mac benchmark), JEV-27B-VL.
-
-DJev Colab details: the MCP server `colab` is in `~/.mcporter/mcporter.json` (`uvx git+https://github.com/googlecolab/colab-mcp`, lifecycle `keep-alive`). Its `BROWSER` env points at `~/.mcporter/colab-capture-url.sh`, which saves the auth URL to `~/.mcporter/colab-last-url`. Working copies of the setup are in `/tmp/djev_colab/` (also holds tokens, do not copy those). Safe copies: `eval/djev_colab/setup.sh` (installs the vLLM stack, pins `VLLM_BASE`, `VLLM_REF`, `DJEV_REF`, model revision `858cc144...`, starts the DJev server and a tunnel, reports progress to a relay) and `eval/djev_colab/overlay_vllm.py` (the overlay that failed).
 
 ## 5. Reviewer findings
 
@@ -454,14 +304,10 @@ Consequence for the new rows: pplx and Cloudflare 27B beat the 81.25% category-m
 |---|---|
 | Research notes | `_research/` (not in git, and only in the main checkout, not in worktrees): `decision_models.md`, `cloudflare_clef_pricing.md`, `full_review.md`, `_full_review_brief.md` |
 | Alternatives survey | `_research/decision_model_alternatives.md` |
-| Colab MCP | `~/.mcporter/mcporter.json` server `colab`, keep-alive. URL capture: `~/.mcporter/colab-capture-url.sh` |
-| DJev Colab scripts | `/tmp/djev_colab/`, safe copies in `eval/djev_colab/` |
-| DJev blocker evidence | `eval/results/djev_*`, `eval/_djev_pod.json` |
 | Eval code | `eval/adapters.py` (transports), `eval/eval_run.py` (runner), `eval/score.py` (the one scorer), `eval/detections.py` (detector rows as answers), `eval/perception_table.py`, `eval/perception_v2.py` (the perception-v2 case set), `eval/test_eval.py` |
 | Scores | `eval/scores.json` |
 | d1 report | `eval/D1_RESULTS.md` |
-| OpenRouter key | `OPENROUTER_API_KEY` in the main checkout's `.env` |
-| Credentials | Codiv `~/.config/codiv/api_key`. Cloudflare via `bunx cf auth login`. OpenRouter in the main checkout's `.env`. None are committed |
+| Credentials | `OPENROUTER_API_KEY` in the main checkout's `.env`. Not committed |
 
 ### Recommendation
 
@@ -471,7 +317,6 @@ Consequence for the new rows: pplx and Cloudflare 27B beat the 81.25% category-m
 | Second hosted model | Mercury Decide (`inception/mercury-decide`) | Same accuracy within noise, best obstacle score (62.5%), $0.0107 per 1,000, a different provider (hypothesis: useful if the Decider is rate-limited or down; untested). Weaker on open_path (66.7%), p95 1.4 s, and 96.5% self-agreement between runs |
 | Control-path stand-in | Claude Haiku 5.5 through the endpoint | 71.5% action, 41.7% on hazard actions, and one-hot confidence. Use only for testing the path (ADR-0019) |
 | Fallback | Clef 27B on Cloudflare | 79.9% base, free allowance, same SystemOne shape. Slower (p95 1680 ms) |
-| Offline eval runs | Local Clef-Flash 4-bit | Works without network. Use `compact` (54.9% action). Only the eval uses it; the agent runs no local model |
 
 Before trusting any of them near hazards: fix the schema leak in the action question and re-score on fresh scenes. The bridge input expiry exists now. Hostile and hazard leaks are fixed in perception-v2 only.
 

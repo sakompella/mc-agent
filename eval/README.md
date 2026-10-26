@@ -17,19 +17,34 @@ python3 eval/validate.py
 
 The generator uses disposable arenas and temporary block clones for natural scenes. Steps sit one block ahead and tall walls are at most six blocks away. Hazards are at 3-6 blocks; hostile mobs are at 2-5 blocks. Cliffs are six-block-deep dry pits. Skeletons wear helmets to prevent sunlight burning without a floating roof. It loads chunks before building, restores natural blocks, kills its tagged mobs, closes menus, and resets difficulty. RCON errors fail the run. Check the guard before continuing after any failure. Natural regeneration assumes the existing server world, including earlier terrain edits. The world seed is recorded in METADATA.json and case provenance. Surface height comes from the loaded heightmap; the exact pose and commands are recorded. World entity state and natural leaf decay are not snapshotted by clone, so this is block restoration, not a transactional world rollback.
 
-## Run local Clef
+## Run a backend
 
-For the existing local inference setup, copy this directory into `~/sandbox/clef-minecraft-bench/eval` on the host named in `RUNBOOK.md` and use that repo's environment. Other hosts may run inference with the required dependencies; the current machine assignment is not a restriction.
+`python3 eval/eval_run.py --backend <name> --output <file>` runs one backend over a manifest (`--manifest`, default `eval/manifest.jsonl`) and appends one record per case and variant. Runs are resumable by case ID and prompt variant. The runner fingerprints model-visible inputs and refuses to resume with changed inputs. Do not change cases under an existing output file. The three main variants are `base` (schema descriptions), `compact` (short action names), and `explicit` (longer literal descriptions and objective framing). `noul_probe` is a separate 24-case perception probe with binary noul questions normalized to yes/no distributions. `--no-image` runs `base` without pixels.
 
-```sh
-cd ~/sandbox/clef-minecraft-bench
-export PATH=/opt/homebrew/bin:$PATH HF_HOME="$PWD/.hf-cache"
-uv run python eval/eval_run.py --backend local --output results/minecraft_eval.jsonl
-uv run python eval/eval_run.py --backend local --variants noul_probe --output results/minecraft_eval.jsonl
-uv run python eval/eval_run.py --backend local --variants base --no-image --output results/minecraft_eval.jsonl
-```
+| Backend | Model | Runs on |
+|---|---|---|
+| `decisions` | any OpenRouter Decisions model, `DECISIONS_MODEL=<slug>` | OpenRouter |
+| `pplx` | Perplexity Decider, `PPLX_MODEL` (default `perplexity/pplx-decider-v1.2-20261016`) | OpenRouter |
+| `jev` | TypeSafe Jev, `JEV_MODEL` (default `typesafe/jev-1.14`) | OpenRouter |
+| `d1` | Liquid d1-3B or d1-omni-600M | a Mac with MPS, below |
+| `qwen_logits`, `decider_vision_logits`, `scene_probe` | local models and a probe | CPU, below |
 
-Runs are resumable by case ID and prompt variant. The runner fingerprints model-visible inputs and refuses to resume with changed inputs. Do not change cases under an existing output file. The three main variants are `base` (schema descriptions), `compact` (short action names), and `explicit` (longer literal descriptions and objective framing). `noul_probe` is a separate 24-case perception probe with binary noul questions normalized to yes/no distributions.
+The retired backends `local` (Clef-Flash on MLX), `clef_cloud`, `djev`, `openjev`, `haiku` and `luna_emulated` are removed; `92d2c3e` is the last commit that has them. Their result files still score, because `score.py` reads records, not backends.
+
+### OpenRouter Decisions models
+
+`decisions` is the general path: `POST https://openrouter.ai/api/alpha/decisions` with `OPENROUTER_API_KEY` from the main checkout's `.env` (gitignored, never print it). `DECISION_MODELS` in `adapters.py` gives each slug its result label, request shape and headers. `pplx` and `jev` are the same transport with fixed models and the older labels.
+
+- Images go in a `state` array as `image_url` parts, the shape OpenRouter documents for every Decisions model. `DECISIONS_REQUEST_SHAPE=assets` sends TypeSafe's native `assets` shape instead; OpenRouter drops the image from it, so it is not an image run.
+- Jev needs the header `TypeSafe-Danger-Zone-Images: true`; the adapter sends it. Its image shape is unconfirmed, so check that input tokens rise with the image before a full run.
+- Classify-1 (`scaledown/classify-1`) takes the screenshot as `state.document` (`scaledown_request`); `image_url` parts get a 400.
+- `DECISIONS_OPTION_ORDER=reversed` lists the options last to first. The result label gets `_reversed`.
+- `EVAL_REQUESTS_PER_MINUTE` defaults to 60; `0` turns pacing off. `--concurrency N` keeps N requests in flight. Retries and backoff are built in; the runner stops when a `Retry-After` is over `EVAL_MAX_RETRY_WAIT_S` (default 900), and the run resumes by case ID.
+- Responses report the resolved model and a `cost` field; both are kept in `usage`.
+- `eval/run_decisions.sh <slug> <output>` runs 2 cases with and without the image, stops if input tokens don't rise, prints the cost estimate, then runs the full set. `MANIFEST=eval/perception-v2.jsonl` picks another case set.
+- `python3 eval/probe_decisions.py eval/images/hazard-000.png <slug>...` makes one cheap call per model and prints the error body on refusal.
+
+The models tried and what each scored are in `DECISION_MODELS.md`.
 
 ## Instinct variants and label versions
 
@@ -106,34 +121,30 @@ What each template's best tuple is, per level, comes from the code (`python3 -c 
 ## Score
 
 ```sh
-python3 eval/score.py --results eval/results/minecraft_eval.jsonl
+python3 eval/score.py --results eval/results/*.jsonl --output eval/scores.json
 ```
+
+The scorer keys groups by `backend/variant`. Pass all result files, or earlier groups drop out of `scores.json`. Two files with the same backend and variant (for example `pplx_eval.jsonl` and `pplx_20261015_eval.jsonl`) can't be scored together, so score reruns into their own file. `eval/summarize_runs.py` prints the comparison-table columns from a scores file and its result files.
 
 Stored detector rows (`<detector>.jsonl` with a `frames.jsonl` beside it, from the detector harness removed on 2026-10-23; the last commit with it is `e9a8c34`) score through the same script: `python3 eval/score.py --detections logs/sam3/merged-20261018/sam3.1-mps.jsonl ...` (the main checkout's `logs/`, not committed). Each row becomes the answers `eval/detections.py` maps it to (hostile_visible, hazard, side), one group per confidence threshold (`sam3.1-mps/@0.3`); the questions a detector cannot answer are left out. `eval/perception_table.py` prints the table of `DECISION_MODELS.md` section 2.
 
 `overall` combines action and perception questions. Use `action` and `perception` for the fairer separated view. The underwater question is an all-no negative check, not a balanced underwater-recognition task. `recognition_nontrivial` excludes that constant question. The separate `base_no_image` run tests how much labels can be predicted without pixels. `action_by_setting` separates real terrain from arenas. Uniform random includes a seeded realization and exact expected accuracy. The category prior fits only the train split and is given category IDs. It is a category-aware reference, not a screenshot-only deployable agent. The 9-action confusion matrix uses the optional best label, so some off-diagonal entries can still be acceptable actions. Brier uses uniform acceptable-set targets; ECE uses top-1 correctness and 10 equal-width confidence bins. `ece_single_answer_10_bins` is the cleaner calibration view because multi-answer acceptance changes the meaning of top-1 confidence. Binary top-2 is always 100%, so use action top-2 when comparing policies.
 
-## HTTP backends
-
-`eval_run.py --backend clef_cloud` requires `CF_ACCOUNT_ID` and `CF_API_TOKEN`. Optional `CF_CLEF_MODEL` defaults to `@cf/cloudflare/clef-flash`. Use a different results file for the larger `@cf/cloudflare/clef` model. `--backend djev` requires `DJEV_BASE_URL`; `DJEV_API_KEY` and `DJEV_MODEL` are optional for your own server. The shared adapter posts to `/v1/systemone` for DJev and the Workers AI account URL for Clef. `EVAL_REQUESTS_PER_MINUTE` defaults to 20 for Clef cloud and 60 for DJev. HTTP retry/backoff and resumability are built in. Live runs of `@cf/cloudflare/clef-flash` and `@cf/cloudflare/clef` are in `results/clef_cloud_*`; the result label is `clef_cloud_flash` or `clef_cloud_27b` by model, and `--no-image` is allowed. Token and cost summary: `results/clef_cloud_usage.json`. Set `CF_TOKEN_FILE` to the Cloudflare CLI config to reread an expired OAuth token on 401.
-
-Sources checked 2026-10-07: DJev server https://raw.githubusercontent.com/mmastrac/djev/main/structured_server.py (request parsing and `jev_answer` inspected directly); Cloudflare https://developers.cloudflare.com/workers-ai/models/clef-flash/ and https://blog.cloudflare.com/clef-decision-models/ (see `_research/decision_models.md`, direct docs fetch returned 403). The historical local runtime was pinned by `minecraft_control/clef_runtime.py`; the old Clef subtree was removed on 2026-10-20 and remains in git history. Minecraft/Fabric provenance is in `mod/README.md`; version metadata sources are https://meta.fabricmc.net and https://api.modrinth.com/v2.
+Minecraft/Fabric provenance is in `mod/README.md`; version metadata sources are https://meta.fabricmc.net and https://api.modrinth.com/v2.
 
 ## Run d1 with MPS
 
-Use the same `~/sandbox/clef-minecraft-bench` checkout as local Clef. Keep d1 dependencies in a
-separate environment so they do not change Clef's environment. MPS is required. The adapter does not
-fall back to CPU or CUDA.
+Keep d1 dependencies in a separate environment so they do not change the repo's. MPS is required, so
+run it on a Mac. The adapter does not fall back to CPU or CUDA.
 
 ```sh
-cd ~/sandbox/clef-minecraft-bench
-export PATH=/opt/homebrew/bin:$PATH HF_HOME="$PWD/.hf-cache"
-uv venv .venv-d1 --python 3.12
-uv pip install --python .venv-d1/bin/python "transformers>=5.15" torch torchvision pillow soundfile
-.venv-d1/bin/python eval/eval_run.py --backend d1 --model-id LiquidAI/d1-3B --output results/d1_eval.jsonl
-.venv-d1/bin/python eval/eval_run.py --backend d1 --model-id LiquidAI/d1-omni-600M --output results/d1_eval.jsonl
-.venv-d1/bin/python eval/eval_run.py --backend d1 --model-id LiquidAI/d1-3B --variants base --no-image --output results/d1_eval.jsonl
-.venv-d1/bin/python eval/eval_run.py --backend d1 --model-id LiquidAI/d1-omni-600M --variants base --no-image --output results/d1_eval.jsonl
+export HF_HOME=~/sandbox/.hf-cache
+uv venv ~/sandbox/.venv-d1 --python 3.12
+uv pip install --python ~/sandbox/.venv-d1/bin/python "transformers>=5.15" torch torchvision pillow soundfile
+~/sandbox/.venv-d1/bin/python eval/eval_run.py --backend d1 --model-id LiquidAI/d1-3B --output eval/results/d1_eval.jsonl
+~/sandbox/.venv-d1/bin/python eval/eval_run.py --backend d1 --model-id LiquidAI/d1-omni-600M --output eval/results/d1_eval.jsonl
+~/sandbox/.venv-d1/bin/python eval/eval_run.py --backend d1 --model-id LiquidAI/d1-3B --variants base --no-image --output eval/results/d1_eval.jsonl
+~/sandbox/.venv-d1/bin/python eval/eval_run.py --backend d1 --model-id LiquidAI/d1-omni-600M --variants base --no-image --output eval/results/d1_eval.jsonl
 ```
 
 `d1-3B` uses bfloat16. `d1-omni-600M` uses float16, as its model card recommends. Both load with
