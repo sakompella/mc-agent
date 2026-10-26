@@ -6,11 +6,16 @@
     "./bench-report": "./src/bench-report.ts",
     "./code-metrics": "./src/code-metrics.ts",
     "./draw-revision": "./src/draw-revision.ts",
+    "./early-game": "./src/early-game.ts",
     "./harbor-export": "./src/harbor-export.ts",
     "./history": "./src/history.ts",
+    "./reach": "./src/reach.ts",
+    "./replies": "./src/replies.ts",
     "./run-record": "./src/run-record.ts",
     "./run-records": "./src/run-records.ts",
-    "./scene": "./src/scene.ts"
+    "./scene": "./src/scene.ts",
+    "./scoring": "./src/scoring.ts",
+    "./tasks": "./src/tasks.ts"
   },
   "scripts": {
     "check": "tsrs --noEmit -p .",
