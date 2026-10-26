@@ -12,3 +12,5 @@ export const parseReads = (text: string | undefined): Result<HelperRead[], Error
 
 	return Result.ok([...new Set(reads.filter((read) => read !== undefined))]);
 };
+
+export const helperReadOptions = (reads: readonly HelperRead[]) => ({ heightGrid: reads.includes("heightGrid"), gridNames: true, crosshair: reads.includes("crosshair"), entities: reads.includes("entities") });

@@ -1,4 +1,4 @@
-import { parseReads } from "./helper-reads.ts";
+import { helperReadOptions, parseReads } from "./helper-reads.ts";
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { parseArgs } from "node:util";
@@ -160,7 +160,7 @@ const runAgentCommand = async (): Promise<number> => {
 	const token = Result.try(() => readFileSync(tokenFile, "utf8").trim());
 
 	if (token.isErr()) return failed(`cannot read the bridge token file ${tokenFile}`);
-	const port = programmingBridgePort({ heightGrid: reads.value.includes("heightGrid"), crosshair: reads.value.includes("crosshair"), entities: reads.value.includes("entities"), baseUrl: bridge, token: token.value, clock: systemClock, onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })) });
+	const port = programmingBridgePort({ ...helperReadOptions(reads.value), baseUrl: bridge, token: token.value, clock: systemClock, onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })) });
 	const run = values["run-id"] ?? newRunId(new Date(), "agent");
 	const set = { player: values.player ?? null, server: values.server ?? null, client: bridge };
 

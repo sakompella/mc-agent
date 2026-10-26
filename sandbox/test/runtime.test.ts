@@ -228,6 +228,7 @@ describe("per-run helper reads", () => {
 		test(`allows exactly ${reads.join(",") || "no helpers"} and records the switches`, async () => {
 			const t = await simRuntime({ reads });
 			const sdk = connect(t.runtime.layout.socket);
+			const fork = connect(t.runtime.layout.forkSocket);
 
 			try {
 				expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches).toMatchObject({ heightGrid: reads.includes("heightGrid"), crosshair: reads.includes("crosshair"), entities: reads.includes("entities") });
@@ -239,7 +240,10 @@ describe("per-run helper reads", () => {
 						expect(answer.ok).toBe(true);
 
 						if (answer.ok) expect(answer.value).toHaveProperty(read);
-					} else expect(answer).toEqual({ ok: false, error: { kind: "ReadOff", phase: "validation", read } });
+					} else {
+						expect(answer).toEqual({ ok: false, error: { kind: "ReadOff", phase: "validation", read } });
+						expect(await fork.core.observe({ reads: [read] })).toEqual({ ok: false, error: { kind: "ReadOff", phase: "validation", read } });
+					}
 				}
 
 				const base = await sdk.core.observe();

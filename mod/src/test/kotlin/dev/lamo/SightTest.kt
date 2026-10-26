@@ -53,7 +53,7 @@ class SightTest {
         Candidate(kind, Box(centre.x - 0.3, centre.y - 0.9, centre.z - 0.3, centre.x + 0.3, centre.y + 0.9, centre.z + 0.3), drawn)
 
     private fun listed(rig: Rig, world: VoxelWorld, candidates: List<Candidate>, mask: ScreenMask = NO_MASK, range: Double = 1000.0) =
-        Sight.entities(rig.view, world, mask, candidates, range, 854, 480).entities
+        Sight.entities(rig.view, world, mask, candidates, range, 10000, 10000).entities
 
     private fun range(min: Double, max: Double) = doubles().min(min).max(max)
 
@@ -77,10 +77,10 @@ class SightTest {
         val wallZ = tc.draw(integers().min(-100).max(100))
         val x = tc.draw(offGrid(-100.0, 100.0))
         val y = tc.draw(offGrid(-60.0, 60.0))
-        val nearGap = tc.draw(range(0.5, 5.0))
-        val farGap = tc.draw(range(0.0, 10.0))
-        val dx = tc.draw(range(-5.0, 5.0))
-        val dy = tc.draw(range(-5.0, 5.0))
+        val nearGap = tc.draw(range(0.5, 10.0))
+        val farGap = tc.draw(range(0.0, 20.0))
+        val dx = tc.draw(range(-15.0, 15.0))
+        val dy = tc.draw(range(-15.0, 15.0))
         val jitter = tc.draw(lists(range(-0.3, 0.3)).minSize(2).maxSize(2))
         val eye = Vector3(x, y, wallZ - nearGap)
         val centre = Vector3(x + dx, y + dy, wallZ + 2.0 + farGap)
@@ -185,7 +185,7 @@ class SightTest {
     @HegelTest
     fun anEntityOffTheScreenIsNeverListed(tc: TestCase) {
         val rig = tc.draw(rigs, "rig")
-        val depth = tc.draw(range(6.0, 28.0), "depth")
+        val depth = tc.draw(range(6.0, 40.0), "depth")
         val beyond = tc.draw(range(2.2, 5.0), "beyond")
         val side = tc.draw(integers().min(0).max(3), "side")
         val sign = if (side % 2 == 0) 1.0 else -1.0
@@ -296,7 +296,7 @@ class SightTest {
     @HegelTest
     fun theSameEntityFartherAwayHasASmallerBox(tc: TestCase) {
         val rig = tc.draw(rigs, "rig")
-        val near = tc.draw(range(3.0, 9.0), "near")
+        val near = tc.draw(range(3.0, 12.0), "near")
         val farther = tc.draw(range(1.5, 3.0), "farther")
         val right = tc.draw(range(-0.5, 0.5), "right")
         val up = tc.draw(range(-0.5, 0.5), "up")
