@@ -318,8 +318,8 @@ OLD_RESULT = {
     "unresumed_wait": False, "end": "done", "done": True, "time_to_done_s": 880.2, "milestones": {"log": 30.1, "stone_pickaxe": 880.2}, "deaths": 1,
     "region": [872, 52, 82, 928, 92, 148], "left_region": False, "left_region_s": None, "mode": "agent", "agent": "programming",
     "agent_cmd": ["bun", "src/cli.ts", "agent"], "agent_args": [], "source_frame_size": {"width": 854, "height": 480}, "agent_outcome": "stopped",
-    "mind_turns": 40, "model_calls": {"mind": 40}, "cost_usd": 0, "inputs_applied": 90, "inputs_refused": 1, "rate_limited_calls": 0, "repl_evaluations": 30,
-    "jobs": 0, "papercuts": 2, "status": "ok",
+    "mind_turns": 40, "model_calls": {"mind": 40}, "cost_usd": 0, "inputs_applied": 90, "inputs_refused": 1, "rate_limited_calls": 0,
+    "papercuts": 2, "status": "ok",
 }
 
 

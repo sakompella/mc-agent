@@ -162,7 +162,7 @@ def code_of(tool: records.Tool) -> str | None:
     if tool["name"] == "edit":
         edits = args.get("edits") or [args]
         return "\n".join(f"{e.get('oldText')}\n{e.get('newText')}" for e in edits if isinstance(e, dict))
-    return next((args[name] for name in ("command", "code", "content") if isinstance(args.get(name), str)), None)
+    return next((args[name] for name in ("command", "content") if isinstance(args.get(name), str)), None)
 
 
 def complicated(tool: records.Tool) -> bool:

@@ -157,7 +157,7 @@ def exported(record: RunRecord, raw: bool = False) -> dict[str, Any]:
         "usage": None
         if usage is None
         else pick(usage, "cost_usd", "mind_turns", "inputs_applied", "inputs_refused", "papercuts")
-        | {key: usage[key] for key in ("bash_commands", "executions", "repl_evaluations", "jobs") if key in usage}
+        | {key: usage[key] for key in ("bash_commands", "executions") if key in usage}
         | {"tokens": pick(usage["tokens"], "input", "output", "cache_read", "cache_write"), "model_calls": scalars(usage["model_calls"])},
     }
 

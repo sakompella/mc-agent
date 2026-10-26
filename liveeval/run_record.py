@@ -37,7 +37,6 @@ AGENT_FILES = {  # pointer name: path below the agent's run directory (docs/LOGS
     "conversation": "records/conversation.txt",
     "session": "records/session.sqlite",
     "bash": "records/bash",
-    "jobs": "records/jobs",
     "blobs": "records/blobs",
     "papercuts": "records/papercut.jsonl",
     "rate_limits": "records/rate-limits.jsonl",
@@ -156,8 +155,6 @@ class Usage(TypedDict):
     papercuts: int
     bash_commands: NotRequired[int]
     executions: NotRequired[int]  # connections agent code opened to the broker
-    repl_evaluations: NotRequired[int]  # a run from before bash has these two instead of the two above
-    jobs: NotRequired[int]
 
 
 class Recordings(TypedDict):
@@ -446,7 +443,7 @@ def scored(result: dict, agent: Agent, started_at: str, ended_at: str, descripti
             inputs_applied=result["inputs_applied"],
             inputs_refused=result["inputs_refused"],
             papercuts=result["papercuts"],
-            **{key: result[key] for key in ("bash_commands", "executions", "repl_evaluations", "jobs") if key in result},
+            **{key: result[key] for key in ("bash_commands", "executions") if key in result},
         ),
         recordings=Recordings(server=result.get("server"), client_frames=result.get("client_frames")),
         **({"interventions": result["interventions"]} if "interventions" in result else {}),
