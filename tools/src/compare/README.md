@@ -51,4 +51,4 @@ A path is the request, `#`, and where the two answers differ: `/` before a key, 
 
 ## known.json
 
-A list of `{run, path, reason, issue}`. `run` is a run id or `*`; `path` matches a difference's path or anything below it (`GET /api/runs/:run#/body/moments` covers every moment); `reason` says why the difference is right; `issue` is the number of the issue that decided it. The harness names entries nothing matched, so they get removed when the difference goes.
+A list of `{run, path, reason, issue}`. `run` is a run id or `*`; `path` matches a difference's path or anything below it (`GET /api/runs/:run#/body/moments` covers every moment); `reason` says why the difference is right; `issue` is the number of the issue that decided it. An entry without `path` accepts the whole run: every difference under its id, and the listings (`/api/runs`, `/api/papercuts`, `/api/heatmap`) are compared without its items, which are then one difference per listing (`#/listing`) the entry matches. The harness names entries nothing matched, so they get removed when the difference goes.
