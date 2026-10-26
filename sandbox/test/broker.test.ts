@@ -750,10 +750,10 @@ test("the SDK gets only requested helpers from the observed frame, on either san
 		for (const socket of [run.layout.socket, run.layout.forkSocket]) {
 			const sdk = connect(socket);
 
-			expect(await sdk.core.observe({ reads: ["heightGrid", "crosshair", "entities"] })).toMatchObject({ ok: true, value: helpers });
+			expect(await sdk.core.observe({ reads: ["heightGrid", "crosshair", "entities"] })).toMatchObject({ status: "ok", value: helpers });
 			const one = await sdk.core.observe({ reads: ["entities"] });
 
-			if (!one.ok) throw new Error(one.error.kind);
+			if (one.isErr()) throw new Error(one.error.kind);
 			expect(one.value.entities).toEqual(helpers.entities);
 			expect(one.value).not.toHaveProperty("heightGrid");
 			expect(one.value).not.toHaveProperty("crosshair");

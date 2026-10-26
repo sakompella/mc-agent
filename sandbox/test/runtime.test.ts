@@ -264,24 +264,24 @@ describe("per-run helper reads", () => {
 					const answer = await sdk.core.observe({ reads: [read] });
 
 					if (reads.includes(read)) {
-						expect(answer.ok).toBe(true);
+						expect(answer.isOk()).toBe(true);
 
-						if (answer.ok) expect(answer.value).toHaveProperty(read);
+						if (answer.isOk()) expect(answer.value).toHaveProperty(read);
 					} else {
-						expect(answer).toEqual({ ok: false, error: { kind: "ReadOff", phase: "validation", read } });
-						expect(await fork.core.observe({ reads: [read] })).toEqual({ ok: false, error: { kind: "ReadOff", phase: "validation", read } });
+						expect(answer).toEqual(Result.err({ kind: "ReadOff", phase: "validation", read }));
+						expect(await fork.core.observe({ reads: [read] })).toEqual(Result.err({ kind: "ReadOff", phase: "validation", read }));
 					}
 				}
 
 				const base = await sdk.core.observe();
 
-				if (!base.ok) throw new Error(base.error.kind);
+				if (base.isErr()) throw new Error(base.error.kind);
 				expect(["heightGrid", "crosshair", "entities"].filter((read) => read in base.value)).toEqual([]);
 				const off = (["heightGrid", "crosshair", "entities"] as const).find((read) => !reads.includes(read));
 
 				const [enabled] = reads;
 
-				if (off !== undefined && enabled !== undefined) expect(await sdk.core.observe({ reads: [enabled, off] })).toEqual({ ok: false, error: { kind: "ReadOff", phase: "validation", read: off } });
+				if (off !== undefined && enabled !== undefined) expect(await sdk.core.observe({ reads: [enabled, off] })).toEqual(Result.err({ kind: "ReadOff", phase: "validation", read: off }));
 			} finally {
 				await t.stop();
 			}
