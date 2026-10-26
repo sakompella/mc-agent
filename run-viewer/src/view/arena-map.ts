@@ -1,4 +1,5 @@
 // A plain top-down grid of block coordinates for the run viewer's evaluator maps: x grows east (right), z grows south (down).
+import { Canvas } from 'foldkit';
 import type { Region } from '../run.ts';
 
 const LABEL_EVERY = 8, MIN_SPAN = 16, LABEL_PX = 28;
@@ -82,6 +83,26 @@ export function gridLines(map: Placement, from: number, to: number): { at: numbe
 
   return lines;
 }
+
+const LABEL_FONT = '10px ui-monospace, Menlo, monospace';
+
+/** The grid as canvas shapes: the box's ground, its lines and their coordinates. */
+export const grid = (map: Placement) => {
+  const { box } = map;
+
+  return [
+    Canvas.Rect({ x: map.x(box.x0), y: map.z(box.z0), width: map.cell * (box.x1 - box.x0), height: map.cell * (box.z1 - box.z0), fill: '#0e0e12' }),
+    ...gridLines(map, box.x0, box.x1).flatMap(({ at, major, labelled }) => [
+      Canvas.Path({ instructions: [Canvas.MoveTo({ x: map.x(at), y: map.z(box.z0) }), Canvas.LineTo({ x: map.x(at), y: map.z(box.z1) })], stroke: major ? '#2a2a33' : '#17171d', lineWidth: 1 }),
+      ...(labelled ? [Canvas.Text({ x: map.x(at), y: map.z(box.z0) - 6, content: String(at), font: LABEL_FONT, fill: '#85858e', align: 'Center' })] : []),
+    ]),
+    ...gridLines(map, box.z0, box.z1).flatMap(({ at, major, labelled }) => [
+      Canvas.Path({ instructions: [Canvas.MoveTo({ x: map.x(box.x0), y: map.z(at) }), Canvas.LineTo({ x: map.x(box.x1), y: map.z(at) })], stroke: major ? '#2a2a33' : '#17171d', lineWidth: 1 }),
+      ...(labelled ? [Canvas.Text({ x: map.x(box.x0) - 4, y: map.z(at) + 3, content: String(at), font: LABEL_FONT, fill: '#85858e', align: 'Right' })] : []),
+    ]),
+    Canvas.Text({ x: map.x(box.x0) - 4, y: map.z(box.z0) - 6, content: 'z╲x', font: LABEL_FONT, fill: '#c792ea', align: 'Right' }),
+  ];
+};
 
 export function frame(canvas: HTMLCanvasElement, box: Box): ArenaMap {
   const ratio = devicePixelRatio || 1, width = canvas.clientWidth, height = canvas.clientHeight;

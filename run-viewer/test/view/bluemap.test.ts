@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import * as hegel from '@hegeldev/hegel';
 import * as gs from '@hegeldev/hegel/generators';
-import { compose, tiles } from '../src/bluemap.ts';
+import { compose, tiles } from '../../src/view/bluemap.ts';
 
 const corner = gs.integers({ minValue: -60, maxValue: 60 }), span = gs.integers({ minValue: 1, maxValue: 25 });
 

@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { Effect, Option, Schema } from "effect";
+import { Data, Effect, Option, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import { type Difference, diff, isFields, type Json } from "./diff.ts";
 import { wholeRuns } from "./known.ts";
 import { frozenRoots } from "./frozen.ts";
 import { conclude, type Findings, knownFile, readKnown, roots } from "./report.ts";
 import { type Server, start } from "./server.ts";
+import { Sets } from "../site.ts";
 
 const REPO = new URL("../../../", import.meta.url).pathname;
 
@@ -18,6 +19,11 @@ const PYTHON = `python3 {repo}run-viewer/server.py ${FLAGS}`;
 const EFFECT = `bun {repo}run-viewer/src/server/main.ts ${FLAGS}`;
 
 type Sender = "none" | "own" | "foreign";
+
+/** What stands for the new server's answer on the old side: the old server asked the same, the old server asked where a route moved from, or, for a route the old server never had, the file the new one should send (`undefined`: there is none). */
+type OldSide = Data.TaggedEnum<{ Same: {}; Moved: { readonly url: string }; File: { readonly path: string | undefined } }>;
+
+const OldSide = Data.taggedEnum<OldSide>();
 
 /** One question asked of both servers. `template` names it for `known.json`: `:run` stands for `run`, and `:image` for a frame's name. */
 interface Request {
@@ -31,6 +37,7 @@ interface Request {
 	readonly maskTimes: boolean;
 	/** The answer may be a refusal or a miss; a server error is never right. */
 	readonly optional: boolean;
+	readonly old: OldSide;
 }
 
 const NO_RUN = "-";
@@ -45,6 +52,7 @@ const get = (url: string, template: string = url, run: string = NO_RUN, headers:
 	sender: "none",
 	maskTimes: false,
 	optional: false,
+	old: OldSide.Same(),
 });
 
 const optionally = (request: Request): Request => ({ ...request, optional: true });
@@ -101,8 +109,32 @@ interface Asked {
 	readonly new: Json;
 }
 
+const typeOf = (path: string): string => (path.endsWith(".json") ? "application/json" : "application/octet-stream");
+
+/** A file as a server would send it: its status and body. */
+const fileAnswer = async (path: string | undefined): Promise<Json> => {
+	const file = path === undefined ? undefined : Bun.file(path);
+
+	if (file === undefined || path === undefined || !(await file.exists())) return { status: 404 };
+
+	const bytes = await file.bytes();
+
+	return { status: 200, body: readBody(typeOf(path), new TextDecoder().decode(bytes), bytes) };
+};
+
+/** An answer's status, and its body when it found something: what a file on disk can be compared with. */
+const content = (answer: Json): Json => {
+	const status = statusOf(answer);
+
+	return status === 200 && isFields(answer) && answer["body"] !== undefined ? { status, body: answer["body"] } : { status };
+};
+
 const ask = (old: Server, now: Server) => (request: Request): Effect.Effect<Asked> =>
-	Effect.all([attempt(old, request), attempt(now, request)], { concurrency: 2 }).pipe(Effect.map(([was, is]) => ({ request, old: was, new: is })));
+	OldSide.$match(request.old, {
+		Same: () => Effect.all([attempt(old, request), attempt(now, request)], { concurrency: 2 }),
+		Moved: ({ url }) => Effect.all([attempt(old, { ...request, url }), attempt(now, request)], { concurrency: 2 }),
+		File: ({ path }) => Effect.all([Effect.promise(() => fileAnswer(path)), Effect.map(attempt(now, request), content)], { concurrency: 2 }),
+	}).pipe(Effect.map(([was, is]) => ({ request, old: was, new: is })));
 
 const Status = Schema.Struct({ status: Schema.Int });
 
@@ -230,12 +262,28 @@ const imageRequests = (id: string, asked: Asked): ReadonlyArray<Request> => {
 
 const MapSettings = Schema.Struct({ body: Schema.Struct({ lowres: Schema.Struct({ tileSize: Schema.Tuple([Schema.Int, Schema.Int]) }), startPos: Schema.Tuple([Schema.Number, Schema.Number]) }) });
 
-/** The low-res tiles (LOD 1) around the map's start position; some are missing, and both servers must say so alike. */
-const tileRequests = (set: string, settings: Asked): ReadonlyArray<Request> => {
+type MapName = "arena" | "task";
+
+/** Where a set's BlueMap maps are on this host, as the viewer finds them; none for a set whose server runs elsewhere or whose settings are refused. */
+const mapsDirOf = (name: string) =>
+	Effect.gen(function* () {
+		const set = yield* (yield* Sets).named(name);
+
+		return set.serverSsh === undefined ? Option.some(join(set.serverDir || REPO, "server", "bluemap", "web", "maps")) : Option.none();
+	}).pipe(Effect.catchTag("ConfigInvalid", () => Effect.succeed(Option.none<string>())));
+
+/** A file of a set's map. The arena map was served at `/map/`, so the old server is asked there; the old server has no task map, so the file in the set's BlueMap directory stands for it. */
+const mapRequest = (set: string, maps: Option.Option<string>, map: MapName, file: string, template: string): Request => ({
+	...optionally(get(`/api/sets/${set}/maps/${map}/${file}`, `/api/sets/:set/maps/${map}/${template}`)),
+	old: map === "arena" ? OldSide.Moved({ url: `/api/sets/${set}/map/${file}` }) : OldSide.File({ path: Option.getOrUndefined(Option.map(maps, (dir) => join(dir, map, file))) }),
+});
+
+/** The low-res tiles (LOD 1) around the map's start position; some are missing, and both sides must say so alike. */
+const tileRequests = (set: string, maps: Option.Option<string>, map: MapName, settings: Asked): ReadonlyArray<Request> => {
 	const found = both(MapSettings, settings)[0];
 	const centre = found === undefined ? [] : [[Math.floor(found.body.startPos[0] / found.body.lowres.tileSize[0]), Math.floor(found.body.startPos[1] / found.body.lowres.tileSize[1])] as const];
 
-	return centre.flatMap(([x, z]) => [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dz) => optionally(get(`/api/sets/${set}/map/tiles/1/x${x + dx}/z${z + dz}.png`, "/api/sets/:set/map/tiles/1/x:x/z:z.png")))));
+	return centre.flatMap(([x, z]) => [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dz) => mapRequest(set, maps, map, `tiles/1/x${x + dx}/z${z + dz}.png`, "tiles/1/x:x/z:z.png"))));
 };
 
 const decisionRequests = (reports: ReadonlyArray<string>): ReadonlyArray<Request> => {
@@ -279,8 +327,10 @@ const compareRoot = (logs: string, oldCommand: string, newCommand: string, dropp
 			const sets = unique(both(Names, overview.sets).flatMap((seen) => seen.body));
 
 			const filters = yield* batch(heatmapRequests(overview.heatmap));
-			const maps = yield* batch(sets.map((name) => optionally(get(`/api/sets/${name}/map/settings.json`, "/api/sets/:set/map/settings.json"))));
-			const tiles = yield* batch(maps.flatMap((settings, index) => tileRequests(sets[index] ?? "", settings)));
+			const mapsDirs = yield* Effect.forEach(sets, mapsDirOf);
+			const mapsOf = sets.flatMap((set, index) => (["arena", "task"] as const).map((map) => ({ set, map, dir: mapsDirs[index] ?? Option.none<string>() })));
+			const maps = yield* batch(mapsOf.map(({ set, map, dir }) => mapRequest(set, dir, map, "settings.json", "settings.json")));
+			const tiles = yield* batch(maps.flatMap((settings, index) => Option.toArray(Option.fromUndefinedOr(mapsOf[index])).flatMap(({ set, map, dir }) => tileRequests(set, dir, map, settings))));
 
 			const perRun = yield* Effect.forEach(ids, (id) =>
 				Effect.gen(function* () {
@@ -310,7 +360,7 @@ const compareRoot = (logs: string, oldCommand: string, newCommand: string, dropp
 
 			return { root: logs, requests: asked.length, statuses: tally(asked), differences: [...discovery(held, overview.runs, dropped), ...differences(asked, dropped)] } satisfies Findings;
 		}),
-	);
+	).pipe(Effect.provide(Sets.layer(REPO, process.env)));
 
 export const viewer = Command.make(
 	"viewer",

@@ -11,7 +11,7 @@ import { type RecordUnreadable, RunRecords, type RunNotFound } from "./run-recor
 import { Summarizer } from "./summaries.ts";
 import { FilterInvalid, heatmap, parseFilters } from "./tracks.ts";
 
-/** What the routes read from beyond the services: the evaluator's root, the pages, the bundled scripts, the decision log and each set's BlueMap map. */
+/** What the routes read from beyond the services: the evaluator's root, the pages, the bundled scripts, the decision log and each set's BlueMap maps. */
 export interface Site {
 	readonly evalsRoot: string;
 	readonly runsRoot: string;
@@ -23,7 +23,7 @@ export interface Site {
 
 const PAGES: ReadonlyMap<string, string> = new Map([
 	["/", "index.html"],
-	["/heatmap", "heatmap.html"],
+	["/heatmap", "index.html"],
 	["/papercuts", "papercuts.html"],
 ]);
 
@@ -124,7 +124,7 @@ const GET: ReadonlyArray<Route> = [
 			),
 	],
 	[
-		/^\/api\/sets\/([^/]+)\/map\/(settings\.json|tiles\/1\/x-?[0-9]+\/z-?[0-9]+\.png)$/,
+		/^\/api\/sets\/([^/]+)\/maps\/((?:arena|task)\/(?:settings\.json|tiles\/1\/x-?[0-9]+\/z-?[0-9]+\.png))$/,
 		(match, _, site) =>
 			Effect.sync(() => {
 				const [set = "", file = ""] = [match[1], match[2]];

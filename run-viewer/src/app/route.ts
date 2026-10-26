@@ -1,12 +1,13 @@
 import { pipe, Schema } from "effect";
 import { Route } from "foldkit";
 import { defineRouteUnion, literal } from "foldkit/route";
+import { HeatmapQuery, HeatmapView } from "./page/heatmap/query.ts";
 
-/** The page's URL as a value: `/?run=<id>&t=<seconds>` opens a run at a time, without `run` the run list; `/papercuts` and `/heatmap` are their own pages. */
+/** The page's URL as a value: `/?run=<id>&t=<seconds>` opens a run at a time, without `run` the run list; `/papercuts` is its own page, and `/heatmap?...` the heatmap as its query gives it. */
 export const AppRoute = defineRouteUnion({
 	Run: { run: Schema.Option(Schema.String), t: Schema.Option(Schema.Finite) },
 	Papercuts: {},
-	Heatmap: {},
+	Heatmap: HeatmapView.fields,
 	NotFound: { path: Schema.String },
 });
 
@@ -20,6 +21,6 @@ export const runRouter = pipe(
 
 export const papercutsRouter = pipe(literal("papercuts"), Route.mapTo(AppRoute.Papercuts));
 
-export const heatmapRouter = pipe(literal("heatmap"), Route.mapTo(AppRoute.Heatmap));
+export const heatmapRouter = pipe(literal("heatmap"), Route.query(HeatmapQuery), Route.mapTo(AppRoute.Heatmap));
 
 export const urlToAppRoute = Route.parseUrlWithFallback(Route.oneOf(runRouter, papercutsRouter, heatmapRouter), AppRoute.NotFound);

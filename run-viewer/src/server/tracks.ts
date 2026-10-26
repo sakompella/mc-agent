@@ -1,7 +1,8 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { Predicate } from "effect";
-import { type Cell, HeatFacets, type Heatmap, type Track } from "../wire.ts";
+import { Option, Predicate, Schema } from "effect";
+import { Described, parseJson } from "@lamo/liveeval/run-record";
+import { type Cell, HeatFacets, type Heatmap, type HeatWorld, type Region, type Track, type World } from "../wire.ts";
 import { fieldOf, type Json, pythonRound, pythonStr, pythonStrip, readText } from "./python.ts";
 import { readResult, type ResultRow } from "./run-records.ts";
 
@@ -65,9 +66,31 @@ export const trackOf = (evalDir: string, result: ResultRow): Track | undefined =
 	return track;
 };
 
-/** A run the evaluator recorded positions for, with what the heatmap filters on and how it ended. */
+const decodeDescribed = Schema.decodeUnknownOption(Described);
+
+/** The world a run played in, from its trial description's restoration: a template put back into the task world, or the arena. A run from before trial descriptions is in the arena when the evaluator gave it an arena region. */
+export const worldOf = (evalDir: string, result: ResultRow): World => {
+	const text = readText(join(evalDir, "description.json"));
+	const restoration = Option.fromUndefinedOr(text).pipe(Option.flatMap(Option.liftThrowable(parseJson)), Option.flatMap(decodeDescribed), Option.map((described) => described.description.restoration));
+
+	if (Option.isSome(restoration) && restoration.value.template !== undefined) return { kind: "template", name: restoration.value.template.name, seed: String(restoration.value.template.seed) };
+
+	return Option.exists(restoration, (restored) => restored.method === "region-clone") || result.region !== undefined ? { kind: "arena" } : { kind: "unrecorded" };
+};
+
+/** A world's name in a URL: `arena`, `template/<name>/<seed>` or `unrecorded`. */
+export const worldKey = (world: World): string => (world.kind === "template" ? `template/${world.name}/${world.seed}` : world.kind);
+
+const regionOf = (region: ReadonlyArray<number> | undefined): Region | null => {
+	const [x0, y0, z0, x1, y1, z1, ...rest] = region ?? [];
+
+	return x0 === undefined || y0 === undefined || z0 === undefined || x1 === undefined || y1 === undefined || z1 === undefined || rest.length > 0 ? null : [x0, y0, z0, x1, y1, z1];
+};
+
+/** A run the evaluator recorded positions for, with its world, what the heatmap filters on and how it ended. */
 export interface TrackedRun {
 	readonly id: string;
+	readonly world: World;
 	readonly task: string | null;
 	readonly scene: string;
 	readonly agent: string;
@@ -75,7 +98,7 @@ export interface TrackedRun {
 	readonly set: string;
 	readonly frame: string | null;
 	readonly date: string;
-	readonly region: ReadonlyArray<number> | null;
+	readonly region: Region | null;
 	readonly end: string | null;
 	readonly done: boolean;
 	readonly timeToDoneS: number | null;
@@ -83,11 +106,12 @@ export interface TrackedRun {
 	readonly track: Track;
 }
 
-const trackedRun = (id: string, result: ResultRow, track: Track): TrackedRun => {
+const trackedRun = (id: string, evalDir: string, result: ResultRow, track: Track): TrackedRun => {
 	const size = result.mode === "agent" ? result.source_frame_size : null;
 
 	return {
 		id,
+		world: worldOf(evalDir, result),
 		task: result.task,
 		scene: result.scenario,
 		agent: result.mode === "human" ? "human" : result.agent || "controller",
@@ -95,7 +119,7 @@ const trackedRun = (id: string, result: ResultRow, track: Track): TrackedRun => 
 		set: result.set || "lamo",
 		frame: size === null ? null : `${size.width}x${size.height}`,
 		date: `${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 8)}`,
-		region: result.region ?? null,
+		region: regionOf(result.region),
 		end: result.end,
 		done: result.done,
 		timeToDoneS: result.time_to_done_s,
@@ -113,14 +137,15 @@ const trackedRuns = (evalsRoot: string): ReadonlyArray<TrackedRun> =>
 			const result = isDirectory(dir) ? readResult(dir) : undefined;
 			const track = result === undefined ? undefined : trackOf(dir, result);
 
-			return result === undefined || track === undefined ? [] : [trackedRun(id, result, track)];
+			return result === undefined || track === undefined ? [] : [trackedRun(id, dir, result, track)];
 		})
 		.toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
 type Facet = (typeof HeatFacets)[number];
 
-/** Which runs a heatmap covers: an unset facet matches every run, and the dates (`YYYY-MM-DD`) are inclusive. */
+/** Which runs a heatmap covers: those of one world (by `worldKey`; unset, the world of the newest run the rest admit), an unset facet matches every run, and the dates (`YYYY-MM-DD`) are inclusive. */
 export interface Filters {
+	readonly world: string | undefined;
 	readonly facets: Readonly<Partial<Record<Facet, string>>>;
 	readonly since: string | undefined;
 	readonly until: string | undefined;
@@ -220,7 +245,7 @@ export const parseFilters = (query: URLSearchParams): Filters => {
 		return value === undefined ? [] : [[name, value]];
 	}));
 
-	return { facets, since: day("since"), until: day("until") };
+	return { world: given("world"), facets, since: day("since"), until: day("until") };
 };
 
 const admits = (filters: Filters, run: TrackedRun): boolean =>
@@ -270,10 +295,20 @@ export const path = (track: Track): ReadonlyArray<readonly [number, number]> => 
 
 const unique = (values: ReadonlyArray<string | null>): ReadonlyArray<string> => [...new Set(values.filter(Predicate.isNotNull))].toSorted();
 
+/** Each world with how many runs it holds and the newest of them on each set. */
+const worldsOf = (every: ReadonlyArray<TrackedRun>): ReadonlyArray<HeatWorld> =>
+	[...Map.groupBy(every, (run) => worldKey(run.world)).entries()].flatMap(([key, runs]) =>
+		Option.toArray(Option.fromUndefinedOr(runs[0])).map(({ world }) => ({ key, world, runs: runs.length, newest: Object.fromEntries(runs.map((run) => [run.set, run.id])) })),
+	);
+
+/** The runs of one world the filters admit, with every world to choose from; the facets offered are the world's own. */
 export const heatmap = (evalsRoot: string, filters: Filters, replayable: (run: string) => boolean): Heatmap => {
 	const every = trackedRuns(evalsRoot);
-	const options = { task: unique(every.map((run) => run.task)), scene: unique(every.map((run) => run.scene)), agent: unique(every.map((run) => run.agent)), frame: unique(every.map((run) => run.frame)) };
-	const runs = every.filter((run) => admits(filters, run)).map(({ track, ...run }) => ({ ...run, replay: replayable(run.id), sampleS: track.sampleS, cells: cells(track), path: path(track) }));
+	const newest = every.findLast((run) => admits(filters, run)) ?? every.at(-1);
+	const world = filters.world ?? (newest === undefined ? null : worldKey(newest.world));
+	const mine = every.filter((run) => worldKey(run.world) === world);
+	const options = { task: unique(mine.map((run) => run.task)), scene: unique(mine.map((run) => run.scene)), agent: unique(mine.map((run) => run.agent)), frame: unique(mine.map((run) => run.frame)) };
+	const runs = mine.filter((run) => admits(filters, run)).map(({ track, ...run }) => ({ ...run, replay: replayable(run.id), sampleS: track.sampleS, cells: cells(track), path: path(track) }));
 
-	return { runs, options };
+	return { worlds: worldsOf(every), world, runs, options };
 };

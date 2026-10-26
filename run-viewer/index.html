@@ -195,6 +195,50 @@
     a.run { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"task result" "id id" "started set"; gap:0 10px; padding:6px 4px }
     a.run .task { grid-area:task } a.run .result { grid-area:result; text-align:right } a.run .id { grid-area:id; font-size:11px } a.run .started { grid-area:started; color:var(--dim); font-size:11.5px } a.run .set { grid-area:set; color:var(--dim); font-size:11.5px; text-align:right } a.run .size { display:none }
   }
+
+  .page.heatmap { display:grid; grid-template-rows:auto auto minmax(0,1fr); grid-template-areas:"top" "filters" "main" }
+  .page.heatmap > .none, .page.heatmap > .err { padding:12px 14px; margin:0 }
+  .heattitle { flex:1; min-width:0; font-weight:650; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .filters { grid-area:filters; display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:8px 14px; background:var(--evalbg); border-bottom:1px dashed var(--evalline); font-size:12px; color:var(--dim) }
+  .filters label { display:flex; gap:6px; align-items:center; white-space:nowrap }
+  .filters input { font:inherit; font-size:13px; color:var(--soft); background:var(--panel2); border:1px solid var(--line); border-radius:7px; padding:3px 8px }
+  .filters input[type=range] { width:90px; padding:0 } .filters input[type=checkbox] { margin:0; padding:0 }
+  .filters .world { color:var(--eval); font-weight:600 } .filters .world select { color:var(--fg); border-color:var(--evalline); max-width:min(360px, 70vw) }
+  .heatmain { grid-area:main; display:grid; grid-template-columns:minmax(0,1fr) 400px; min-height:0 }
+  .heatstage { display:flex; flex-direction:column; min-width:0; min-height:0 }
+  .heatbox { position:relative; flex:1; min-height:0; overflow:hidden }
+  .heatbox canvas { position:absolute; inset:0; width:100%; height:100% }
+  .heatbox canvas.heat { cursor:crosshair; touch-action:pan-y }
+  .heatbox img.terrain { position:absolute; image-rendering:pixelated; pointer-events:none }
+  .heatbox .tip { position:absolute; pointer-events:none; font:11.5px var(--mono); background:rgba(0,0,0,.85); border:1px solid var(--evalline); border-radius:6px; padding:3px 8px; color:var(--fg); white-space:nowrap }
+  .meaning { padding:6px 14px 10px; font-size:12.5px; color:var(--soft) }
+  .meaning .scale { display:flex; align-items:center; gap:8px; font:11px var(--mono); color:var(--dim); margin-top:4px }
+  .meaning .bar { width:220px; height:10px; border-radius:2px }
+  .heatruns { border-left:1px solid var(--line); overflow:auto; padding:8px 12px; font-size:12px; background:var(--panel) }
+  .heatruns h4 { margin:4px 0 6px; font-size:11px; letter-spacing:.14em; color:var(--dim); display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center }
+  .heatruns button { font:11px var(--mono); color:var(--dim); background:var(--panel2); border:1px solid var(--line); border-radius:5px; padding:1px 6px }
+  .heatrun { padding:5px 6px; border:1px solid transparent; border-radius:7px }
+  .heatrun:hover { background:var(--panel2) } .heatrun.pin { border-color:var(--evalline); background:var(--evalbg) } .heatrun.off { opacity:.4 }
+  .heatrun button.pick { width:100%; display:grid; grid-template-columns:10px minmax(0,1fr) auto; gap:2px 8px; align-items:center; background:none; border:none; padding:0; text-align:left; font:inherit; color:inherit }
+  .heatrun .sw { width:10px; height:28px; border-radius:3px }
+  .heatrun .what { min-width:0; display:flex; flex-direction:column }
+  .heatrun .task { color:var(--fg); white-space:nowrap; overflow:hidden; text-overflow:ellipsis } .heatrun .task span { color:var(--dim) }
+  .heatrun .who { font:11px var(--mono); color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .heatrun .out { font:11.5px var(--mono); color:var(--dim) } .heatrun .out.done { color:var(--ok) }
+  .heatrun .acts { display:flex; gap:6px; align-items:center; padding:2px 0 0 18px }
+  .heatrun .acts a { font:11px var(--mono); color:var(--eval); text-decoration:none } .heatrun .acts a:hover { text-decoration:underline }
+  @media (max-width: 760px) {
+    .page.heatmap { display:block; overflow-y:auto }
+    .page.heatmap .lives { position:static; padding:6px 10px 0; pointer-events:auto }
+    .heattitle { font-size:14px; flex-basis:60% }
+    .filters { gap:6px 10px; padding:6px 10px }
+    .filters .world { flex-basis:100%; min-width:0 } .filters .world select { flex:1; min-width:0; max-width:none }
+    .heatmain { display:block }
+    .heatbox { flex:none; aspect-ratio:var(--blocks); min-height:200px; max-height:70dvh }
+    .meaning { padding:6px 10px 10px; font-size:12px }
+    .heatruns { border-left:none; border-top:1px solid var(--line); overflow:visible; padding:8px 10px 24px }
+    .heatrun .acts button, .heatrun .acts a { padding:4px 10px; font-size:12px }
+  }
 </style>
 </head>
 <body>

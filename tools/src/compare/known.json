@@ -254,5 +254,41 @@
 		"path": "tasks#/T10/revision",
 		"reason": "TypeScript draws T10 with draw-random v1 from revision 2; Python drew revisions up to 1",
 		"issue": 187
+	},
+	{
+		"run": "-",
+		"path": "GET /api/heatmap#/body/worlds",
+		"reason": "the TypeScript server shows one world at a time (#183): it lists the worlds runs played in and names the one shown; server.py has neither",
+		"issue": 183
+	},
+	{
+		"run": "-",
+		"path": "GET /api/heatmap#/body/world",
+		"reason": "the TypeScript server shows one world at a time (#183): it lists the worlds runs played in and names the one shown; server.py has neither",
+		"issue": 183
+	},
+	{
+		"run": "-",
+		"path": "GET /api/heatmap#/body/runs",
+		"reason": "the TypeScript server keeps only the shown world's runs (default: the newest run's) and names each run's world; server.py adds up every world's runs on one grid",
+		"issue": 183
+	},
+	{
+		"run": "-",
+		"path": "GET /api/heatmap?filter#/body/worlds",
+		"reason": "the TypeScript server shows one world at a time (#183): it lists the worlds runs played in and names the one shown; server.py has neither",
+		"issue": 183
+	},
+	{
+		"run": "-",
+		"path": "GET /api/heatmap?filter#/body/world",
+		"reason": "the TypeScript server shows one world at a time (#183): it lists the worlds runs played in and names the one shown; server.py has neither",
+		"issue": 183
+	},
+	{
+		"run": "-",
+		"path": "GET /api/heatmap?filter#/body/runs",
+		"reason": "the TypeScript server keeps only the shown world's runs (default: the newest run's) and names each run's world; server.py adds up every world's runs on one grid",
+		"issue": 183
 	}
 ]
