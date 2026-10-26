@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Schedule, Schema } from "effect";
 
-export class StartFailed extends Schema.TaggedError<StartFailed>()("StartFailed", { server: Schema.String, command: Schema.String }) {}
+export class StartFailed extends Schema.TaggedError<StartFailed>()("StartFailed", { server: Schema.String, command: Schema.String }) {
+	override get message(): string {
+		return `the ${this.server} server did not start: ${this.command}`;
+	}
+}
 
 /** One logs directory as the viewer reads it. */
 export interface Roots {

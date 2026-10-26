@@ -8,7 +8,7 @@ bun tools/src/compare/cli.ts viewer --roots logs                      # Python s
 bun tools/src/compare/cli.ts viewer --roots logs --new "python3 other/run-viewer/server.py --host 127.0.0.1 --port {port} --runs-root {runs} --evals-root {evals} --decisions {decisions} --summaries-root {summaries} --no-summaries"
 ```
 
-`--roots` is one or more logs directories (`programming-runs/`, `runs/`, `papercuts/`, `run-summaries/` below each). The harness only reads them. It exits 1 when a difference is not listed in `known.json`.
+`--roots` is a logs directory (repeat the flag for more) (`programming-runs/`, `runs/`, `papercuts/` and `run-summaries/` below it). The harness only reads them. It exits 1 when a difference is not listed in `known.json`.
 
 ## Stage `viewer`
 

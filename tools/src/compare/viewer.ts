@@ -81,6 +81,7 @@ const answer = async (server: Server, request: Request): Promise<Json> => {
 
 const attempt = (server: Server, request: Request) =>
 	Effect.tryPromise(() => answer(server, request)).pipe(
+		Effect.retry({ times: 3 }),
 		Effect.catch((failure) => Effect.succeed<Json>({ status: 0, failure: String(failure.cause) })),
 	);
 
@@ -173,7 +174,7 @@ const compareRoot = (logs: string, oldCommand: string, newCommand: string) =>
 			const old = yield* start("old", oldCommand, roots, REPO);
 			const now = yield* start("new", newCommand, roots, REPO);
 			const one = ask(old, now);
-			const batch = (requests: ReadonlyArray<Request>) => Effect.forEach(requests, one, { concurrency: 16 });
+			const batch = (requests: ReadonlyArray<Request>) => Effect.forEach(requests, one, { concurrency: 8 });
 
 			const overview = yield* Effect.all({
 				runs: one(get("/api/runs")),
