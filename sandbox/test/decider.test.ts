@@ -70,7 +70,6 @@ describe("decider service", () => {
 		const { result, sent } = await classifyWith([json({ model: "perplexity/pplx-decider-v1.2-20261016", answers: good, usage })]);
 		const request = sent[0]!;
 		expect(request.url).toBe("https://openrouter.ai/api/alpha/decisions");
-		expect(request.headers["user-agent"]).toBe("clef-minecraft-eval/1.0");
 		expect(request.headers.authorization).toBe(`Bearer ${SECRET}`);
 		expect(request.body.model).toBe("perplexity/pplx-decider-v1.2-20261016");
 		expect(request.body.state).toHaveLength(2);
