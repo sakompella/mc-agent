@@ -109,7 +109,7 @@ export const rawExecution = async (socketPath: string, hello: Record<string, Jso
 };
 
 /** A papercut report as the broker handed it on, with its stamp. */
-export type PapercutFiled = { report: Papercut; stamp: { execution: string; span: string }; claimed: { parent: string | null } };
+export type PapercutFiled = { report: Papercut; stamp: { execution: string; span: string; phase: "play" | "post-run" }; claimed: { parent: string | null } };
 
 /** `control` connects a new execution that has taken control; `runtime` sends one runtime request; `papercuts` are the reports the broker handed on. */
 export type SimRun = ReturnType<typeof tempRun> & {

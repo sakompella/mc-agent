@@ -82,7 +82,7 @@ const RuntimeTraceLine = Type.Object(
 		execution: Type.Union([Type.String({ maxLength: 64 }), Type.Null()]),
 		span: Type.String({ minLength: 1, maxLength: 64 }),
 		...Parent,
-		kind: Type.Union([Type.Literal("turn"), Type.Literal("tool-call"), Type.Literal("papercut"), Type.Literal("event"), Type.Literal("bash")]),
+		kind: Type.Union([Type.Literal("turn"), Type.Literal("tool-call"), Type.Literal("papercut"), Type.Literal("event"), Type.Literal("bash"), Type.Literal("phase")]),
 		name: Type.String({ minLength: 1, maxLength: 128 }),
 		start: Type.String(),
 		end: Type.Union([Type.String(), Type.Null()]),
@@ -96,6 +96,7 @@ const RUNTIME_SCHEMAS = [
 	ForkAnswerSchema,
 	closed("control.pause", {}),
 	closed("control.resume", {}),
+	closed("control.close", {}),
 	closed("trace.write", { line: RuntimeTraceLine }),
 ] as const;
 
@@ -146,6 +147,8 @@ export type RuntimeResults = {
 	"control.pause": { held: string | null };
 	/** The holder, which may send input again. */
 	"control.resume": { held: string | null };
+	/** Game input is closed for the rest of the run: the holder lost control, its input in flight was refused and its keys released, and every later game request is refused. */
+	"control.close": { closed: true };
 	"trace.write": { span: string };
 };
 

@@ -11,7 +11,7 @@ export type TraceLine = {
 	execution: string | null;
 	span: string;
 	parent: string | null;
-	kind: "turn" | "tool-call" | "execution" | "model-call" | "game-action" | "observation" | "event" | "log" | "papercut" | "bash";
+	kind: "turn" | "tool-call" | "execution" | "model-call" | "game-action" | "observation" | "event" | "log" | "papercut" | "bash" | "phase";
 	name: string;
 	start: string;
 	end: string | null;
