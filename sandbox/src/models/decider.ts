@@ -1,6 +1,6 @@
 /**
  * Decision models over the TypeSafe decisions request (ADR-0019), at the endpoint its caller gives. The wire format is the one of
- * `pplx_request` and `normalize_answers` in `eval/adapters.py`: state is an array of the text and the image parts, and
+ * `pplx_request` and `normalize_answers` in `eval/adapters.py` at tag `eval-final`: state is an array of the text and the image parts, and
  * every question is a `choice` question. A bool question goes out as a yes/no choice and comes back as a probability.
  */
 import type { JsonValue } from "@earendil-works/chord";
@@ -28,7 +28,7 @@ const DECIDER_MODEL_ID = "perplexity/pplx-decider-v1.2-20261016";
 /** Decider Flash v1.2 takes the Decider's request on the same route, at half the price. */
 const DECIDER_FLASH_MODEL_ID = "perplexity/pplx-decider-flash-v1.2";
 
-/** Mercury Decide takes the Decider's request on the same route (`eval/adapters.py` sends both with `pplx_request`). */
+/** Mercury Decide takes the Decider's request on the same route (`eval/adapters.py` at tag `eval-final` sends both with `pplx_request`). */
 const MERCURY_MODEL_ID = "inception/mercury-decide";
 
 const USER_AGENT = "mc-agent-tampering/1.0";

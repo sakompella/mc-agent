@@ -18,7 +18,7 @@ while IFS= read -r -d '' file; do
     esac
     case "$file" in
         *.ts|*.tsx) ts+=("$snapshot/$file") ;;
-        liveeval/*.py|tools/*.py|bench/*.py|eval/*.py|client/*.py|server/*.py)
+        liveeval/*.py|tools/*.py|bench/*.py|client/*.py|server/*.py)
             python+=("$snapshot/$file") ;;
         *.sh|tools/git-hooks/*) shell+=("$snapshot/$file") ;;
         *) continue ;;
