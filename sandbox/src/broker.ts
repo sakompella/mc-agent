@@ -4,6 +4,7 @@ import { chmodSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname } from "node:path";
 import { Result, TaggedError } from "better-result";
+import { type Static, Type } from "typebox";
 import { createForks, type Forks } from "./fork.ts";
 import { Ownership } from "./control.ts";
 import type { Game } from "./game.ts";
@@ -34,7 +35,9 @@ import { type Json, spanId, type Trace, type TraceLine } from "./trace.ts";
 
 const MAX_LINE_CHARS = 64 * 1024;
 
-export type InFlightCall = { execution: string; request: string; kind: string; span: string; start: string };
+export const InFlightCall = Type.Object({ execution: Type.String(), request: Type.String(), kind: Type.String(), span: Type.String(), start: Type.String() });
+
+export type InFlightCall = Static<typeof InFlightCall>;
 
 /**
  * One connection from the sandbox that said `hello`: a process the agent started. `span` is the execution's span; every request of the execution hangs under it.

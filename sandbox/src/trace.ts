@@ -1,23 +1,35 @@
 import { closeSync, constants, openSync, readFileSync, realpathSync, writeSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
+import { type Static, Type } from "typebox";
 import { isInside } from "./paths.ts";
+import { recordParser } from "./record-parser.ts";
 
 export type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
 
+/** Any JSON value. A value `JSON.parse` made is JSON, so the check accepts anything. */
+export const JsonValue = Type.Unsafe<Json>(Type.Unknown());
+
 /** One line of a run's trace (#77): a finished span or a point event, with the ids that make the run one tree. */
-export type TraceLine = {
-	run: string;
-	execution: string | null;
-	span: string;
-	parent: string | null;
-	kind: "turn" | "tool-call" | "execution" | "model-call" | "game-action" | "observation" | "event" | "log" | "papercut" | "bash" | "phase";
-	name: string;
-	start: string;
-	end: string | null;
-	status: "ok" | "refused" | "error" | "unknown" | "interrupted";
-	attrs: Record<string, Json>;
-};
+export const TraceLine = Type.Object({
+	run: Type.String(),
+	execution: Type.Union([Type.String(), Type.Null()]),
+	span: Type.String(),
+	parent: Type.Union([Type.String(), Type.Null()]),
+	kind: Type.Union([Type.Literal("turn"), Type.Literal("tool-call"), Type.Literal("execution"), Type.Literal("model-call"), Type.Literal("game-action"), Type.Literal("observation"), Type.Literal("event"), Type.Literal("log"), Type.Literal("papercut"), Type.Literal("bash"), Type.Literal("phase")]),
+	name: Type.String(),
+	start: Type.String(),
+	end: Type.Union([Type.String(), Type.Null()]),
+	status: Type.Union([Type.Literal("ok"), Type.Literal("refused"), Type.Literal("error"), Type.Literal("unknown"), Type.Literal("interrupted")]),
+	attrs: Type.Record(Type.String(), JsonValue),
+});
+
+export type TraceLine = Static<typeof TraceLine>;
+
+export class TraceLineInvalid extends TaggedError("TraceLineInvalid")<{ message: string }> {}
+
+/** A line of a finished or live run's trace. The line a live writer has not finished is invalid like any other. */
+export const parseTraceLine = recordParser(TraceLine, TraceLineInvalid);
 
 export class TraceNotOpened extends TaggedError("TraceNotOpened")<{ message: string }> {}
 
@@ -60,4 +72,4 @@ export const readTraceFile = (path: string): TraceLine[] =>
 	readFileSync(path, "utf8")
 		.split("\n")
 		.filter((line) => line !== "")
-		.map((line) => JSON.parse(line));
+		.map((line) => parseTraceLine(line).unwrap());

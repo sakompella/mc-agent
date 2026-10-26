@@ -1,3 +1,4 @@
+import { type Static, Type } from "typebox";
 import { abortableSleep, type Sleep } from "./wire.ts";
 import { currentService } from "./service.ts";
 
@@ -8,7 +9,9 @@ const REFUSED_FOR_NOW = [429, 529];
  * Waits double from `firstWaitMs` up to `maxWaitMs` unless the service names one. The run is paused from a refusal until the last wait
  * of it ends, and a run paused for `maxPauseMs` in all is given up on.
  */
-export type RateLimitPolicy = { firstWaitMs: number; maxWaitMs: number; maxPauseMs: number };
+export const RateLimitPolicy = Type.Object({ firstWaitMs: Type.Number(), maxWaitMs: Type.Number(), maxPauseMs: Type.Number() });
+
+export type RateLimitPolicy = Static<typeof RateLimitPolicy>;
 
 export const RATE_LIMIT_POLICY: RateLimitPolicy = { firstWaitMs: 2_000, maxWaitMs: 60_000, maxPauseMs: 15 * 60_000 };
 

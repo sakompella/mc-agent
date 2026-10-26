@@ -1,13 +1,25 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { appendFileSync } from "node:fs";
+import { TaggedError } from "better-result";
+import { type Static, Type } from "typebox";
 import { RATE_LIMIT_POLICY, type RateLimitPolicy, type Refusal, rateLimitedFetch } from "./models/rate-limit.ts";
 import { inModelCall } from "./models/service.ts";
+import { recordParser } from "./record-parser.ts";
 
-/** A line of the run's `rate-limits.jsonl`: the lines the evaluator follows (`liveeval/pause.py`). */
-export type PauseLine =
-	| { kind: "rate-limit-wait"; service: string; status: number; wait_ms: number; retry_after_ms: number | null }
-	| { kind: "rate-limit-resume"; paused_ms: number }
-	| { kind: "rate-limit-give-up"; service: string; status: number };
+const PauseEvent = Type.Union([
+	Type.Object({ kind: Type.Literal("rate-limit-wait"), service: Type.String(), status: Type.Number(), wait_ms: Type.Number(), retry_after_ms: Type.Union([Type.Number(), Type.Null()]) }),
+	Type.Object({ kind: Type.Literal("rate-limit-resume"), paused_ms: Type.Number() }),
+	Type.Object({ kind: Type.Literal("rate-limit-give-up"), service: Type.String(), status: Type.Number() }),
+]);
+
+/** A line of the run's `rate-limits.jsonl`, stamped `t` when it was written: the lines the evaluator follows (`liveeval/pause.py`). */
+export const PauseLine = Type.Intersect([Type.Object({ t: Type.String() }), PauseEvent]);
+
+export type PauseLine = Static<typeof PauseLine>;
+
+export class PauseLineInvalid extends TaggedError("PauseLineInvalid")<{ message: string }> {}
+
+export const parsePauseLine = recordParser(PauseLine, PauseLineInvalid);
 
 /**
  * What the run does when its pause starts, when it ends, and when it has lasted the policy's `maxPauseMs` and will not end. `pause` resolves
@@ -78,7 +90,7 @@ const attempt: typeof globalThis.fetch = Object.assign(
  * `fetchAs(service, call)` is the fetch of the model calls of `service`, each attempt limited as `call` says.
  */
 export const runRateLimits = (file: string, effects: PauseEffects, policy: RateLimitPolicy = RATE_LIMIT_POLICY) => {
-	const write = (line: PauseLine): void => appendFileSync(file, `${JSON.stringify({ t: new Date().toISOString(), ...line })}\n`, { mode: 0o600 });
+	const write = (line: Static<typeof PauseEvent>): void => appendFileSync(file, `${JSON.stringify({ t: new Date().toISOString(), ...line })}\n`, { mode: 0o600 });
 	let steps = Promise.resolve();
 	let held = true;
 	let gaveUp = false;

@@ -6,6 +6,7 @@ import { Result, TaggedError } from "better-result";
 import type { Clock } from "./bridge/clock.ts";
 import { RATE_LIMIT_POLICY, type RateLimitPolicy } from "./models/rate-limit.ts";
 import type { GamePort } from "./bridge/port.ts";
+import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { AiConfig, aiLimits, configuredAiOptions } from "./ai-config.ts";
 import { type AiOptions, createAi } from "./ai.ts";
@@ -22,6 +23,7 @@ import { imageId, type ImageRef, type Refused, runLabel, unshare } from "./launc
 import { codeRevision, hostVersions, type Manifest, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
 import { LOG_LIMITS, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
 import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
+import { recordParser } from "./record-parser.ts";
 import { type HostLaunch, type HostRecord, processStart, writeHostRecord } from "./reconcile.ts";
 import { runSteps, type StepFailure } from "./steps.ts";
 import type { Death } from "./respawn.ts";
@@ -78,6 +80,19 @@ export const runLayout = (runsRoot: string, run: string) => {
 };
 
 export type RunLayout = ReturnType<typeof runLayout>;
+
+/** A line of the run's papercut log: the stamp the host made (run, execution, span, phase, SDK version, time) apart from the parent the execution claimed, and the report. */
+export const PapercutLine = Type.Object({
+	stamp: Type.Object({ run: Type.String(), execution: Type.String(), span: Type.String(), phase: Type.Union([Type.Literal("play"), Type.Literal("post-run")]), sdk: Type.String(), at: Type.String() }),
+	claimed: Type.Object({ parent: Type.Union([Type.String(), Type.Null()]) }),
+	report: Type.Object({ summary: Type.String(), expected: Type.String(), happened: Type.String(), reproduce: Type.Union([Type.String(), Type.Null()]) }),
+});
+
+export type PapercutLine = Static<typeof PapercutLine>;
+
+export class PapercutLineInvalid extends TaggedError("PapercutLineInvalid")<{ message: string }> {}
+
+export const parsePapercutLine = recordParser(PapercutLine, PapercutLineInvalid);
 
 /** A local time stamp and a word, as run ids are elsewhere (`docs/LOGS.md`): `YYYYMMDD-HHMMSS-program` or `YYYYMMDD-HHMMSS-agent`. */
 export const newRunId = (at: Date, word: "program" | "agent"): string => {
@@ -383,9 +398,9 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	const blob = (text: string): string => writeBlob(layout.blobs, text);
 
-	/** Appends a report to the papercut log, in the records, which nothing in the sandbox can read: the stamp the host made (run, execution, span, phase, SDK version, time) apart from the parent the execution claimed, and the report. */
+	/** Appends a report to the papercut log, in the records, which nothing in the sandbox can read. */
 	const papercut: BrokerOptions["papercut"] = (report, stamp, claimed) =>
-		appendFileSync(layout.papercuts, `${JSON.stringify({ stamp: { run: options.run, ...stamp, sdk: sdkVersion(), at: new Date().toISOString() }, claimed, report: { ...report, reproduce: report.reproduce ?? null } })}\n`, { mode: 0o600 });
+		appendFileSync(layout.papercuts, `${JSON.stringify({ stamp: { run: options.run, ...stamp, sdk: sdkVersion(), at: new Date().toISOString() }, claimed, report: { ...report, reproduce: report.reproduce ?? null } } satisfies PapercutLine)}\n`, { mode: 0o600 });
 
 	const broker = await startBroker({ reads: options.reads, forks, images, papercut, deaths: { onDeath }, ai, blob, run: options.run, socketPath: layout.socket, forkSocketPath: layout.forkSocket, runtimeSocketPath: layout.runtimeSocket, trace: trace.value, game });
 

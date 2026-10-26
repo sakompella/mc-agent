@@ -1,5 +1,9 @@
+import { type Static, Type } from "typebox";
+
 /** A cleanup step that failed, by its name, and why. */
-export type StepFailure = { step: string; message: string };
+export const StepFailure = Type.Object({ step: Type.String(), message: Type.String() });
+
+export type StepFailure = Static<typeof StepFailure>;
 
 /** One cleanup step. A step may report failures of its own steps, which keep their names under its own. */
 export type Step = { name: string; run: () => Promise<void | readonly StepFailure[]> | void };

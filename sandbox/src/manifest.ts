@@ -1,49 +1,67 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { RateLimitPolicy } from "./models/rate-limit.ts";
-import type { StepFailure } from "./steps.ts";
-import type { Json } from "./trace.ts";
+import { TaggedError } from "better-result";
+import { type Static, Type } from "typebox";
+import { RateLimitPolicy } from "./models/rate-limit.ts";
+import { recordParser } from "./record-parser.ts";
+import { StepFailure } from "./steps.ts";
+import { JsonValue } from "./trace.ts";
 
 const REPO = resolve(import.meta.dir, "..", "..");
 
 /** The version of the trace's `TraceLine` schema. A reader of an old run checks it. */
 export const TRACE_SCHEMA = 1;
 
-export type ModelTable = Record<string, { route: string; model: string }>;
+const NullableString = Type.Union([Type.String(), Type.Null()]);
 
 /**
  * What a run says about itself (#77), in `records/manifest.json`: written when it starts, with status `running`, and again when it ends, `finished`, with the cleanup steps that failed.
  * `reconcile` marks a run whose runtime died `interrupted`.
  */
-export type Manifest = {
-	run: string;
-	traceSchema: number;
-	status: "running" | "finished" | "interrupted";
-	startedAt: string;
-	endedAt: string | null;
+export const Manifest = Type.Object({
+	run: Type.String(),
+	traceSchema: Type.Number(),
+	status: Type.Union([Type.Literal("running"), Type.Literal("finished"), Type.Literal("interrupted")]),
+	startedAt: Type.String(),
+	endedAt: NullableString,
 	/** What ran the run: the programming agent's main loop, or `program run`. */
-	harness: "programming-agent" | "program-run";
+	harness: Type.Union([Type.Literal("programming-agent"), Type.Literal("program-run")]),
 	/** `dirty` when tracked files differ from the commit, and the sha256 of that diff; the sha256 of the untracked files git does not ignore, their paths and contents. */
-	code: { commit: string | null; dirty: boolean; diffSha256: string | null; untrackedSha256: string | null };
+	code: Type.Object({ commit: NullableString, dirty: Type.Boolean(), diffSha256: NullableString, untrackedSha256: NullableString }),
 	/** `imageId` is the id podman gave `image` when the run started; `podman` is null when no podman is on the PATH. `sdkLibraries` are the libraries the SDK vendors, with their versions, and `sdkLibrariesSha256` names the shared bundle the run mounted them from. */
-	versions: { sdk: string; sdkLibraries: Record<string, string>; sdkLibrariesSha256: string; bun: string; podman: string | null; image: string; imageId: string | null; seccompPin: string };
-	set: { player: string | null; server: string | null; client: string | null };
+	versions: Type.Object({ sdk: Type.String(), sdkLibraries: Type.Record(Type.String(), Type.String()), sdkLibrariesSha256: Type.String(), bun: Type.String(), podman: NullableString, image: Type.String(), imageId: NullableString, seccompPin: Type.String() }),
+	set: Type.Object({ player: NullableString, server: NullableString, client: NullableString }),
 	/** The sha256 of the files `/work/skills` and `/work/wiki` were filled with at the start; null when they started empty. */
-	knowledge: { seedSha256: string | null };
-	switches: { heightGrid: boolean; crosshair: boolean; entities: boolean; pngLevel: number | null };
+	knowledge: Type.Object({ seedSha256: NullableString }),
+	switches: Type.Object({ heightGrid: Type.Boolean(), crosshair: Type.Boolean(), entities: Type.Boolean(), pngLevel: Type.Union([Type.Number(), Type.Null()]) }),
 	/** The run's one table of model aliases, and the alias of the main loop's model, if a main loop ran. */
-	models: ModelTable;
-	mainModel: string | null;
-	limits: { resources?: typeof import("./resource-limits.ts").RESOURCE_LIMITS; spendUsd: number; modelCallsInFlight: number; modelCallsInFlightPerExecution: number; logRecords: number; logBytes: number; timeCapS: number | null };
+	models: Type.Record(Type.String(), Type.Object({ route: Type.String(), model: Type.String() })),
+	mainModel: NullableString,
+	/** `resources` are `RESOURCE_LIMITS`. */
+	limits: Type.Object({
+		resources: Type.Optional(Type.Record(Type.String(), Type.Number())),
+		spendUsd: Type.Number(),
+		modelCallsInFlight: Type.Number(),
+		modelCallsInFlightPerExecution: Type.Number(),
+		logRecords: Type.Number(),
+		logBytes: Type.Number(),
+		timeCapS: Type.Union([Type.Number(), Type.Null()]),
+	}),
 	/** The main conversation's tools and those disabled in it; null when no main loop ran. */
-	tools: { available: readonly string[]; disabled: readonly string[] } | null;
+	tools: Type.Union([Type.Object({ available: Type.Immutable(Type.Array(Type.String())), disabled: Type.Immutable(Type.Array(Type.String())) }), Type.Null()]),
 	/** How long the run waits out a rate limit with the game paused. */
-	pause: RateLimitPolicy;
-	objective: string;
-	outcome: Json | null;
+	pause: RateLimitPolicy,
+	objective: Type.String(),
+	outcome: Type.Union([JsonValue, Type.Null()]),
 	/** The cleanup steps that failed when the run stopped; empty before. */
-	stopFailures: readonly StepFailure[];
-};
+	stopFailures: Type.Immutable(Type.Array(StepFailure)),
+});
+
+export type Manifest = Static<typeof Manifest>;
+
+export class ManifestInvalid extends TaggedError("ManifestInvalid")<{ message: string }> {}
+
+export const parseManifest = recordParser(Manifest, ManifestInvalid);
 
 /** What the caller knows of a run that the runtime cannot find out itself. */
 export type RunAbout = Pick<Manifest, "harness" | "objective" | "set" | "mainModel" | "tools"> & { timeCapS: number | null };
