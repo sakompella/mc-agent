@@ -6,7 +6,7 @@ import org.bukkit.command.CommandSender
 import org.bukkit.command.TabExecutor
 
 /**
- * `/lamo run start <id>`, `run stop` and `run status`. Every reply is one line of JSON with an `ok` field, so the
+ * `/lamo run start <id>`, `run stop`, `run status`, and `world create|load|unload` for task worlds ([Worlds]). Every reply is one line of JSON with an `ok` field, so the
  * evaluator can parse what comes back over RCON.
  */
 /** What runs: this plugin's release, the sha256 of the jar it was loaded from (null when it was not loaded from a file), and the server's version. */
@@ -18,6 +18,7 @@ internal class LamoCommand(
     private val tracked: TrackedPlayers,
     private val sampleEveryTicks: Int,
     private val build: Build,
+    private val worlds: Worlds,
     private val currentTick: () -> Int,
 ) : TabExecutor {
     sealed interface Parsed {
@@ -26,6 +27,12 @@ internal class LamoCommand(
         data object Stop : Parsed
 
         data object Status : Parsed
+
+        data class CreateWorld(val name: WorldName, val seed: Long) : Parsed
+
+        data class LoadWorld(val name: WorldName) : Parsed
+
+        data class UnloadWorld(val name: WorldName, val save: Boolean) : Parsed
 
         data class Invalid(val message: String) : Parsed
     }
@@ -37,8 +44,8 @@ internal class LamoCommand(
 
     override fun onTabComplete(sender: CommandSender, command: Command, alias: String, args: Array<String>): List<String> =
         when (args.size) {
-            1 -> listOf("run")
-            2 -> listOf("start", "stop", "status")
+            1 -> listOf("run", "world")
+            2 -> if (args[0] == "world") listOf("create", "load", "unload") else listOf("start", "stop", "status")
             else -> emptyList()
         }
 
@@ -48,6 +55,9 @@ internal class LamoCommand(
                 is Parsed.Start -> start(parsed.id)
                 Parsed.Stop -> stop("stop")
                 Parsed.Status -> status()
+                is Parsed.CreateWorld -> worlds.create(parsed.name, parsed.seed)
+                is Parsed.LoadWorld -> worlds.load(parsed.name)
+                is Parsed.UnloadWorld -> worlds.unload(parsed.name, parsed.save)
                 is Parsed.Invalid -> failure(parsed.message)
             }
         } catch (e: IllegalStateException) {
@@ -112,10 +122,12 @@ internal class LamoCommand(
     }
 
     companion object {
-        const val USAGE = "usage: /lamo run start <id> | run stop | run status"
+        const val USAGE =
+            "usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"
 
         fun parse(args: Array<String>): Parsed =
             when {
+                args.firstOrNull() == "world" -> parseWorld(args.drop(1))
                 args.firstOrNull() != "run" -> Parsed.Invalid(USAGE)
                 args.size == 3 && args[1] == "start" ->
                     try {
@@ -127,6 +139,27 @@ internal class LamoCommand(
                 args.size == 2 && args[1] == "status" -> Parsed.Status
                 else -> Parsed.Invalid(USAGE)
             }
+
+        private fun parseWorld(args: List<String>): Parsed {
+            val (verb, rest) = (args.firstOrNull() ?: return Parsed.Invalid(USAGE)) to args.drop(1)
+            val shape = when (verb) {
+                "create" -> rest.size == 2 && rest[1].toLongOrNull() != null
+                "load" -> rest.size == 1
+                "unload" -> rest.size == 2 && rest[1] in setOf("save", "discard")
+                else -> false
+            }
+            if (!shape) return Parsed.Invalid(USAGE)
+            val name = try {
+                WorldName(rest[0])
+            } catch (e: IllegalArgumentException) {
+                return Parsed.Invalid(e.message.orEmpty())
+            }
+            return when (verb) {
+                "create" -> Parsed.CreateWorld(name, rest[1].toLong())
+                "load" -> Parsed.LoadWorld(name)
+                else -> Parsed.UnloadWorld(name, rest[1] == "save")
+            }
+        }
 
         private fun failure(message: String?): Map<String, Any?> = mapOf("ok" to false, "error" to message)
     }

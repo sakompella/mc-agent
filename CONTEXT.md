@@ -73,7 +73,12 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **reach task**: "Walk to the gold block." on a `cliff_ledge` scene, done when the player stays by the gold, and **stalled** when it gets no nearer for a set time (`docs/LIVE_TESTS.md`, "The reach task").
 - **intervention**: a user message or a kill the evaluator sends the agent at a set time of play. A planned kill, followed by `reconcile`, is an expected end of the run, not a failure (`docs/LIVE_TESTS.md`, "Messages and kills mid-run").
 - **arena**: the fixed area where scenes are built, saved and restored. One run at a time, enforced by `run/arena.lock`.
-- **live eval**: running and scoring early-game tasks and the reach task in the real game with `python -m liveeval`.
+- **live eval**: running and scoring early-game tasks, the reach task and bench tasks in the real game with `python -m liveeval`.
+- **bench task**: one of the short tasks on natural terrain in `liveeval/bench_tasks.py` (T1 to T12), played in the **task world** and scored from server state (`docs/LIVE_TESTS.md`, "Bench tasks").
+- **task world**: the world `bench_task` a bench task is played in, beside the main world, put back from its **template** before each run. _Avoid_: arena, for it.
+- **template**: a task's saved world from a scored seed, with the start, the border and the area round the start generated, and the sha256 of its files.
+- **draw**: what a bench run's seed chose for it: a colour, a count, a request, where a bot stands. The same task and run seed give the same draw.
+- **peak rate**: the most a throughput task counts in any 5 minutes of play, per minute (T11, T12).
 - **run record**: a run's `run.json`, scored or failed, in a versioned shape that names the task version and the agent version, so runs of one task compare across changes to the agent (`docs/LOGS.md`, "The run record"). _Avoid_: trial, which is Harbor's word for it.
 - **trial description**: the part of a run record that says what an attempt was played under, fixed before it started: set, server and client versions, renderer, frame size and FOV, the agent's image id and settings, the verifier and the restoration. Unknown fields stay `null`, and a run with one compares with no other.
 - **live check**: any short run in the real game that checks one change; it writes a run directory like a live eval run. _Avoid_: smoke test.

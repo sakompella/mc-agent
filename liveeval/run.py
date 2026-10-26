@@ -5,6 +5,7 @@ The model never sees any of this.
     python -m liveeval cliff_ledge:<seed> --task reach [--stall-seconds N]   (walk to the gold block, see reach.py)
     python -m liveeval ... [--message-at SECONDS:TEXT]... [--kill-at SECONDS]   (a user message or a kill mid-run, see interventions.py)
     python -m liveeval restore
+    python -m liveeval bench T3:<run seed> | template T3 | tasks | restore | report   (the bench tasks on natural terrain, see bench.py)
     python -m liveeval spatial build|ask|relabel|report   (the offline spatial probe, see spatial.py)
     python -m liveeval history [TASK]   (a task's runs by agent version, from their run.json; see run_record.py)
     python -m liveeval backfill-run-records   (one-off: run.json for runs from before it, see backfill.py)
@@ -362,13 +363,13 @@ def respawn_record(player: str) -> Path:
     return RESPAWN_RECORD.with_name(f"{RESPAWN_RECORD.stem}_{player}{RESPAWN_RECORD.suffix}")
 
 
-def set_respawn(rcon: Rcon, pose: Pose, player: str = PLAYER) -> None:
+def set_respawn(rcon: Rcon, pose: Pose, player: str = PLAYER, dimension: str = OVERWORLD) -> None:
     """The player respawns at `pose` until `restore_respawn`. The spawnpoint it had is recorded first. A record of that player already on disk is the
     real one (an earlier run died before putting it back), so it is kept."""
     record = respawn_record(player)
     if not record.exists():
         write_atomic(record, json.dumps(asdict(read_respawn(rcon, player) or replace(WORLD_SPAWN, player=player))))
-    if not send_respawn(rcon, Respawn.at(pose, player)):
+    if not send_respawn(rcon, replace(Respawn.at(pose, player), dimension=dimension)):
         raise PlayerOffline(f"{player} left before its spawnpoint was set")
 
 
@@ -481,6 +482,11 @@ def main() -> None:
         from liveeval import harbor_export
 
         harbor_export.main(sys.argv[2:])
+        return
+    if len(sys.argv) > 1 and sys.argv[1] == "bench":
+        from liveeval import bench
+
+        bench.main(sys.argv[2:])
         return
     if len(sys.argv) > 1 and sys.argv[1] == "backfill-run-records":
         from liveeval import backfill

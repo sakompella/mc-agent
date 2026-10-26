@@ -130,10 +130,11 @@ internal class Telemetry(
         emit(player, "quit", mapOf("reason" to event.reason))
     }
 
-    /** Fires off the main thread. Only reads the event and enqueues. */
+    /** Fires off the main thread. Only reads the event and enqueues. During a run every player's chat is kept, so a scored answer can be put after the line it answers. */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onChat(event: AsyncChatEvent) {
-        val player = trackedPlayer(event.player) ?: return
+        val player = event.player
+        if (!tracked.has(player.name) && recorder.activeRun == null) return
         emit(player, "chat", mapOf("message" to plain(event.message())))
     }
 

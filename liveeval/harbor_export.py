@@ -105,7 +105,8 @@ def models(mapping: Mapping[str, str] | None) -> dict[str, str] | None:
 
 
 def pick(section: Mapping[str, Any], *keys: str) -> dict[str, Any]:
-    return {key: section[key] for key in keys}
+    """The named fields the section has: a bench run's has no arena region."""
+    return {key: section[key] for key in keys if key in section}
 
 
 def exported(record: RunRecord, raw: bool = False) -> dict[str, Any]:

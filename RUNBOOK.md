@@ -59,6 +59,7 @@ tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env
 ```sh
 python -m liveeval early_game:3 --task table|pickaxe [--human human_a]   # make a crafting table or a stone pickaxe, the programming agent or a human (docs/LIVE_TESTS.md)
 python -m liveeval restore               # put the arena back after a run that was cut short
+python -m liveeval bench T3:7 [--human human_a]   # a bench task on natural terrain; `bench template T3` makes its world first (docs/LIVE_TESTS.md, "Bench tasks")
 (cd sandbox && bun src/cli.ts reconcile ../logs/programming-runs/RUN_ID)   # settle an agent run whose runtime died; prints the restore above with its --set
 ```
 
@@ -91,11 +92,11 @@ Scripted mineflayer bots that act as other players in live tests (ADR-0026). The
 ```sh
 (cd testbots && bun install && bun run check && bun test)    # offline: a local protocol server, no game
 python3 bench/rcon.py "whitelist add tb_alpha"               # a bot must be whitelisted; names start with tb_
-(cd testbots && bun run live-check --name tb_alpha)          # joins the real server, chats, leaves
+(cd testbots && bun run live-check --name tb_alpha)          # joins the real server, chats, leaves (LAMO_SET=lamo_b for that set's server)
 python3 bench/rcon.py "whitelist remove tb_alpha"            # when the test is over
 ```
 
-The live check reads `MC_SERVER_HOST` and `MC_SERVER_PORT` from `run/site.env` and needs the server up (`tools/mc.sh up` starts it). It writes `logs/testbots/<UTC timestamp>-<name>/` with an events file and a summary, and exits 0 when the bot joined, chatted, heard a chat line and left. Only one live check runs at a time on the shared stack.
+The live check takes the server of the set `LAMO_SET` names from `bench/site_env.py` and needs the server up (`tools/mc.sh up` starts it). It writes `logs/testbots/<UTC timestamp>-<name>/` with an events file and a summary, and exits 0 when the bot joined, chatted, heard a chat line and left. Only one live check runs at a time on the shared stack.
 
 ## Viewer
 
@@ -186,7 +187,7 @@ The agent reads `run/bridge-token` again at each start.
 ## BlueMap for Aditya and outer-loop agents
 
 `sync-server` installs BlueMap 5.16 for Paper 1.21.11 with a pinned SHA-256 in `server/run.sh`.
-Each set serves one map, `arena`, with perspective, flat and free-flight views and live player markers.
+Each set serves two maps with perspective, flat and free-flight views and live player markers: `arena`, and `task`, the bench's task world (`bench_task`, docs/LIVE_TESTS.md, "Bench tasks") with no render mask, which shows what the current run has generated from the template and its own saves. Before a set's first bench run the task world has no folder and BlueMap skips that map.
 Rendering uses one low-priority thread. The render mask covers the arena plus 32 blocks on every horizontal side
 (x 848..952, z 58..172). Nether and End maps are not generated.
 BlueMap downloads Mojang's client resources under its accepted EULA, like the textured viewer.
@@ -204,6 +205,7 @@ An outer-loop agent can read these URLs, replacing the port for the set:
 - `http://100.64.0.7:8100/maps/arena/settings.json` for map metadata.
 - `http://100.64.0.7:8100/maps/arena/live/players.json` for live players.
 - `http://100.64.0.7:8100/maps/arena/live/markers.json` for marker sets.
+- The same under `maps/task/` for the task world.
 
 Terrain updates follow saved chunks and can lag the game. These are not run-history endpoints.
 The run viewer's heatmap reads a set's low-res tiles from this directory to draw the map under it (`run-viewer/README.md`, "Heatmap").

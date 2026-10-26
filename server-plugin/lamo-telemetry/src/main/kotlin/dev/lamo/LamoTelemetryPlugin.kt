@@ -21,7 +21,7 @@ class LamoTelemetryPlugin : JavaPlugin() {
             val recorder = Recorder(dataDir, maxOf(1_000, config.getInt("queue-capacity", 200_000)), logger)
             val cost = CaptureCost()
             val telemetry = Telemetry(recorder, tracked, cost)
-            val command = LamoCommand(recorder, cost, tracked, sampleEvery, Build(pluginMeta.version, jarSha256(), Bukkit.getVersion()), Bukkit::getCurrentTick)
+            val command = LamoCommand(recorder, cost, tracked, sampleEvery, Build(pluginMeta.version, jarSha256(), Bukkit.getVersion()), BukkitWorlds(server), Bukkit::getCurrentTick)
             running = Running(recorder, command)
             val lamo = requireNotNull(getCommand("lamo"))
             lamo.setExecutor(command)

@@ -23,6 +23,11 @@ Console and RCON only (permission `lamo.admin`, default op; the tracked player i
 | `/lamo run start <id>` | Opens `runs/<id>.jsonl`. Refuses a second open run and a reused id. The id matches `[A-Za-z0-9][A-Za-z0-9._-]{0,79}`. Reply has `server_ms` and `tick`. |
 | `/lamo run stop` | Writes `run_stop`, flushes and closes the file, then replies with the event count, bytes, counts by type, dropped records and the capture cost. The file is complete when the reply arrives. |
 | `/lamo run status` | Run state, queue length, dropped records, tracked players, `server_ms`, `tick`, the main-thread capture cost, and what runs: `plugin_version`, `plugin_sha256` (of the jar the server loaded) and `server_version` (Paper's). |
+| `/lamo world create <name> <seed>` | Deletes the folder `<name>` in the server directory, makes a new world there from `<seed>` and saves it. Refuses a loaded world. Reply has `key` (the dimension, as `minecraft:<name>` for `execute in`), `folder`, `seed` and `spawn`. |
+| `/lamo world load <name>` | Loads the world in folder `<name>`, which must hold a `level.dat`. Same reply. |
+| `/lamo world unload <name> save\|discard` | Unloads the world, saving it or not. Refuses while a player is in it. `was_loaded` is false when it was not loaded. |
+
+World names match `bench_[a-z0-9_]{1,40}`, so these commands never touch the server's own worlds. They are the bench's task worlds (`liveeval/bench.py`): the evaluator copies a template folder over a world while it is unloaded, then loads it. A world loads without keeping spawn chunks in memory; the evaluator force-loads what a task needs.
 
 ## Output
 
@@ -45,7 +50,7 @@ Every line has `tick` (server tick), `ms` (epoch ms on the server clock), `playe
 | `gamemode` | `mode`, `cause` |
 | `inventory_open`, `inventory_close` | `inventory` (type), `cancelled` / `reason`. The player's own inventory opens on the client only, so only its close reaches the server. |
 | `join`, `quit` | `at`, `mode` / `reason` |
-| `chat`, `command` | `message` / `command` |
+| `chat`, `command` | `message` / `command`. During a run, chat is recorded for every player, tracked or not, so a test bot's question and the agent's answer are in one file in order. |
 | `block_break`, `block_place` | `block`, `x`, `y`, `z`, and `replaced` for places |
 
 ## Design

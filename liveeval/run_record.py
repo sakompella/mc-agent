@@ -56,6 +56,7 @@ class Task(TypedDict):
     objective: str
     cap_s: float
     version: str  # `task_version` of the scene digest, objective and cap: runs of one version played the same task
+    drawn: NotRequired[dict]  # a bench run's draw: what its seed chose (bench_tasks.py)
 
 
 class Agent(TypedDict):
@@ -103,10 +104,11 @@ class Verifier(TypedDict):
     run_s: float
     milestones: dict[str, float]
     deaths: int
-    region: list[int]
-    left_region: bool
-    left_region_s: float | None
+    region: NotRequired[list[int]]  # the arena tasks' runs only, as the two below
+    left_region: NotRequired[bool]
+    left_region_s: NotRequired[float | None]
     reach: NotRequired[ReachScore]  # the reach task's runs only
+    bench: NotRequired[dict]  # a bench task's own fields (bench_scoring.py), with `max_distance_from_start`
 
 
 class Intervention(TypedDict):
@@ -202,9 +204,16 @@ class AgentSettings(TypedDict):
     args: list[str]
 
 
+class Template(TypedDict):
+    name: str
+    seed: int
+    sha256: str  # of the template's world folder (`worlds.tree_sha256`)
+
+
 class Restoration(TypedDict):
-    method: str  # "region-clone": `region` is cloned back from its backup, the player cleared, `world_settings` run
-    region: list[int]
+    method: str  # "region-clone": `region` is cloned back from its backup; "world-template": the task world is copied from `template`. Then the player is cleared and `world_settings` run
+    region: NotRequired[list[int]]
+    template: NotRequired[Template]
     world_settings: list[str]
 
 
@@ -401,25 +410,24 @@ def common(task: Task, agent: Agent, run_id: str, set_name: str, player: str, ru
     return record if description is None else record | {"description": description}
 
 
-def scored(result: dict, agent: Agent, started_at: str, ended_at: str, description: Description | None, backfilled: bool = False) -> Scored:
-    """The record of a scored run from its result fields: the score, and for an agent the counts `ProgrammingAgent.report` adds."""
+def scored(result: dict, agent: Agent, started_at: str, ended_at: str, description: Description | None, backfilled: bool = False, task: Task | None = None) -> Scored:
+    """The record of a scored run from its result fields: the score, and for an agent the counts `ProgrammingAgent.report` adds. `task` is a
+    bench run's task section; an arena run's is made from the result."""
     run_dir = Path(result["run_dir"])
-    record = common(task_record(result, result["task"], result["objective"], result["seconds"]), agent, result["run_id"], result["set"], result["player"], run_dir, started_at, ended_at, backfilled, (RESULT,), description)
+    task = task or task_record(result, result["task"], result["objective"], result["seconds"])
+    record = common(task, agent, result["run_id"], result["set"], result["player"], run_dir, started_at, ended_at, backfilled, (RESULT,), description)
     return Scored(
         **record,
         outcome="scored",
         verifier=Verifier(
-            rewards={"done": 1.0 if result["done"] else 0.0},
+            rewards={"done": 1.0 if result["done"] else 0.0, **result.get("rewards", {})},
             end=result["end"],
             done=result["done"],
             time_to_done_s=result["time_to_done_s"],
             run_s=result["run_s"],
             milestones=result["milestones"],
             deaths=result["deaths"],
-            region=result["region"],
-            left_region=result["left_region"],
-            left_region_s=result["left_region_s"],
-            **({"reach": result["reach"]} if "reach" in result else {}),
+            **{key: result[key] for key in ("region", "left_region", "left_region_s", "reach", "bench") if key in result},
         ),
         validity=Validity(
             status=run.result_status(result),
@@ -468,7 +476,7 @@ def result(record: Scored) -> dict:
         "run_s": verifier["run_s"],
         "paused_s": validity["paused_s"],
         "unresumed_wait": validity["unresumed_wait"],
-        **{key: verifier[key] for key in ("end", "done", "time_to_done_s", "milestones", "deaths", "region", "left_region", "left_region_s", "reach") if key in verifier},
+        **{key: verifier[key] for key in ("end", "done", "time_to_done_s", "milestones", "deaths", "region", "left_region", "left_region_s", "reach", "bench") if key in verifier},
         **({"interventions": record["interventions"]} if "interventions" in record else {}),
         "server": record["recordings"]["server"],
     }

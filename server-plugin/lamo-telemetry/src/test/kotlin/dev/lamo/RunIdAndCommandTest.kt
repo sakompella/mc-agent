@@ -26,6 +26,22 @@ class RunIdAndCommandTest {
     }
 
     @Test
+    fun parsesTheWorldCommands() {
+        assertEquals(LamoCommand.Parsed.CreateWorld(WorldName("bench_t1"), -7L), LamoCommand.parse(arrayOf("world", "create", "bench_t1", "-7")))
+        assertEquals(LamoCommand.Parsed.LoadWorld(WorldName("bench_t1")), LamoCommand.parse(arrayOf("world", "load", "bench_t1")))
+        assertEquals(LamoCommand.Parsed.UnloadWorld(WorldName("bench_t1"), save = false), LamoCommand.parse(arrayOf("world", "unload", "bench_t1", "discard")))
+        assertEquals(LamoCommand.Parsed.UnloadWorld(WorldName("bench_t1"), save = true), LamoCommand.parse(arrayOf("world", "unload", "bench_t1", "save")))
+    }
+
+    @Test
+    fun worldCommandsReachOnlyBenchWorlds() {
+        val others = listOf(arrayOf("world", "load", "world"), arrayOf("world", "create", "bench_t1"), arrayOf("world", "create", "bench_t1", "9223372036854775808"), arrayOf("world", "unload", "bench_t1", "maybe"), arrayOf("world", "load", "bench_../x"), arrayOf("world"))
+        for (args in others) {
+            assertInstanceOf(LamoCommand.Parsed.Invalid::class.java, LamoCommand.parse(args), args.joinToString(" "))
+        }
+    }
+
+    @Test
     fun rejectsEverythingElse() {
         val others = listOf(arrayOf(), arrayOf("run"), arrayOf("run", "start"), arrayOf("run", "start", "../x"), arrayOf("run", "stop", "x"), arrayOf("go"))
         for (args in others) {
